@@ -12,7 +12,7 @@ n8n has no global or instance-wide error workflow setting. Error workflows are
 assigned per target workflow through workflow settings:
 
 ```ts
-export default workflow('target-workflow-id', 'Target Workflow')
+export default workflow('Target Workflow')
   .settings({ errorWorkflow: 'published-error-workflow-id' })
   .add(triggerNode);
 ```

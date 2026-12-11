@@ -20,31 +20,15 @@ export const versionDescription: INodeTypeDescription = {
 			{
 				content: `<patterns>
 <pattern title="Combine two branches by matching key (combineByFields, default)">
-const usersApi = node({
-  type: 'n8n-nodes-base.httpRequest',
-  version: 4.2,
-  config: { name: 'Fetch Users', parameters: { url: 'https://api.example.com/users' } }
-});
+const usersApi = node('httpRequest', 'Fetch Users', { url: 'https://api.example.com/users' });
+const ordersApi = node('httpRequest', 'Fetch Orders', { url: 'https://api.example.com/orders' });
 
-const ordersApi = node({
-  type: 'n8n-nodes-base.httpRequest',
-  version: 4.2,
-  config: { name: 'Fetch Orders', parameters: { url: 'https://api.example.com/orders' } }
-});
-
-const mergeNode = merge({
-  type: 'n8n-nodes-base.merge',
-  version: 3.2,
-  config: {
-    name: 'Merge by ID',
-    parameters: {
-      mode: 'combine',
-      combineBy: 'combineByFields',
-      fieldsToMatchString: 'id',
-      joinMode: 'keepMatches',
-      outputDataFrom: 'both'
-    }
-  }
+const mergeNode = merge('Merge by ID', {
+  mode: 'combine',
+  combineBy: 'combineByFields',
+  fieldsToMatchString: 'id',
+  joinMode: 'keepMatches',
+  outputDataFrom: 'both'
 });
 
 // Wire each upstream branch to a specific merge input slot.
@@ -53,43 +37,17 @@ ordersApi.to(mergeNode.input(1));
 </pattern>
 
 <pattern title="Append items from parallel branches (append)">
-const branchA = node({
-  type: 'n8n-nodes-base.set',
-  version: 3.4,
-  config: { name: 'Branch A', parameters: {} }
-});
-
-const branchB = node({
-  type: 'n8n-nodes-base.set',
-  version: 3.4,
-  config: { name: 'Branch B', parameters: {} }
-});
-
-const mergeNode = merge({
-  type: 'n8n-nodes-base.merge',
-  version: 3.2,
-  config: {
-    name: 'Append',
-    parameters: { mode: 'append', numberInputs: 2 }
-  }
-});
+const mergeNode = merge('Append', { mode: 'append', numberInputs: 2 });
 
 branchA.to(mergeNode.input(0));
 branchB.to(mergeNode.input(1));
 </pattern>
 
 <pattern title="Three or more inputs with SQL (combineBySql)">
-const mergeNode = merge({
-  type: 'n8n-nodes-base.merge',
-  version: 3.2,
-  config: {
-    name: 'SQL Merge',
-    parameters: {
-      mode: 'combineBySql',
-      numberInputs: 3,
-      query: 'SELECT * FROM input1 LEFT JOIN input2 ON input1.id = input2.userId LEFT JOIN input3 ON input1.id = input3.userId'
-    }
-  }
+const mergeNode = merge('SQL Merge', {
+  mode: 'combineBySql',
+  numberInputs: 3,
+  query: 'SELECT * FROM input1 LEFT JOIN input2 ON input1.id = input2.userId LEFT JOIN input3 ON input1.id = input3.userId'
 });
 
 input1Node.to(mergeNode.input(0));

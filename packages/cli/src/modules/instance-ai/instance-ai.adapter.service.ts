@@ -3974,6 +3974,14 @@ export class InstanceAiAdapterService {
 		return this.nodeCatalogService ?? Container.get(NodeCatalogService);
 	}
 
+	/**
+	 * Latest version of an installed node type, for workflow code that gives no version.
+	 * Does not load the node catalog: it returns undefined until the catalog is initialized.
+	 */
+	getLatestNodeVersion(nodeType: string): number | undefined {
+		return this.getNodeCatalogService().getLatestNodeVersion(nodeType);
+	}
+
 	/** `shouldBypassCredentialTest` (eval-only) marks a credential the harness treats as
 	 *  connected; its live resource lookups are answered as unavailable. */
 	private createNodeAdapter(

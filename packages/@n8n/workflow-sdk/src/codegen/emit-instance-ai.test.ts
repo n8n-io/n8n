@@ -187,6 +187,96 @@ describe('emit-instance-ai', () => {
 
 			expect(out.startsWith(header)).toBe(true);
 		});
+
+		describe('compact syntax', () => {
+			const wf: WorkflowJSON = {
+				id: 'compact',
+				name: 'Compact',
+				nodes: [
+					{
+						id: 't',
+						name: 'Manual',
+						type: 'n8n-nodes-base.manualTrigger',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: {},
+					},
+					{
+						id: 'i',
+						name: 'Check',
+						type: 'n8n-nodes-base.if',
+						typeVersion: 2.2,
+						position: [100, 0],
+						parameters: {},
+					},
+					{
+						id: 'a',
+						name: 'Slack A',
+						type: 'n8n-nodes-base.slack',
+						typeVersion: 2.2,
+						position: [200, 0],
+						parameters: { channel: '#a' },
+						credentials: { slackApi: { id: 'cred-1', name: 'Team Slack' } },
+					},
+					{
+						id: 'b',
+						name: 'Slack B',
+						type: 'n8n-nodes-base.slack',
+						typeVersion: 2.2,
+						position: [200, 100],
+						parameters: { channel: '#b' },
+						credentials: { slackApi: { id: 'cred-1', name: 'Team Slack' } },
+					},
+				],
+				connections: {
+					Manual: { main: [[{ node: 'Check', type: 'main', index: 0 }]] },
+					Check: {
+						main: [
+							[{ node: 'Slack A', type: 'main', index: 0 }],
+							[{ node: 'Slack B', type: 'main', index: 0 }],
+						],
+					},
+				},
+			};
+
+			it('emits the object syntax by default', () => {
+				const out = emitInstanceAi(wf);
+
+				expect(out).toContain("type: 'n8n-nodes-base.slack'");
+				expect(out).toContain("const wf = workflow('compact', 'Compact');");
+			});
+
+			it('emits compact calls, imports their factories and hoists shared credentials', () => {
+				const out = emitInstanceAi(wf, { syntax: 'compact' });
+
+				expect(out.split('\n')[0]).toBe(
+					"import { workflow, trigger, node, ifElse, newCredential } from '@n8n/workflow-sdk';",
+				);
+				expect(out).toContain("const teamSlackCred = newCredential('Team Slack', 'cred-1');");
+				expect(out).toContain(
+					"const slack_A = node('slack', 'Slack A', { channel: '#a' }, { version: 2.2, credentials: { slackApi: teamSlackCred }, position: [200, 0] });",
+				);
+				expect(out).toContain(
+					"const check = ifElse('Check', {}, { version: 2.2, position: [100, 0] });",
+				);
+				expect(out).toContain("export default workflow('Compact')");
+				expect(out).not.toContain('type:');
+			});
+
+			it('leaves out the versions that `isLatestVersion` accepts', () => {
+				const out = emitInstanceAi(wf, {
+					syntax: 'compact',
+					isLatestVersion: (type) => type !== 'n8n-nodes-base.if',
+				});
+
+				expect(out).toContain(
+					"const check = ifElse('Check', {}, { version: 2.2, position: [100, 0] });",
+				);
+				expect(out).toContain(
+					"const slack_A = node('slack', 'Slack A', { channel: '#a' }, { credentials: { slackApi: teamSlackCred }, position: [200, 0] });",
+				);
+			});
+		});
 	});
 
 	describe('buildImports', () => {
@@ -247,6 +337,14 @@ describe('emit-instance-ai', () => {
 			// standalone calls in the emitted body
 			'runOnceForAllItems',
 			'runOnceForEachItem',
+			// Node type shorthands and default versions (the host configures them; the
+			// factories call them, a workflow body does not)
+			'resolveNodeType',
+			'shortenNodeType',
+			'resolveLatestNodeVersion',
+			'setNodeVersionResolver',
+			'registerNodeVersions',
+			'resetNodeVersions',
 			// Safe-access utilities (used inside .code() callbacks too)
 			'getProperty',
 			'hasProperty',
@@ -313,11 +411,9 @@ describe('emit-instance-ai', () => {
 			'filterPropertiesForVersion',
 			'generateDiscriminatedUnion',
 			'generateDiscriminatorSchemaFile',
-			'generateIndexFile',
 			'generateJsonSchemaFromData',
-			'generateNodeJSDoc',
 			'generateNodeTypeFile',
-			'generatePropertyJSDoc',
+			'generatePropertyComment',
 			'generatePropertyLine',
 			'generateResourceIndexSchemaFile',
 			'generateSchemaIndexFile',
@@ -328,7 +424,6 @@ describe('emit-instance-ai', () => {
 			'generateSubnodeUnionTypes',
 			'generateSubnodesFile',
 			'generateTypes',
-			'generateVersionIndexFile',
 			'getHighestVersion',
 			'getPackageName',
 			'getPropertiesForCombination',

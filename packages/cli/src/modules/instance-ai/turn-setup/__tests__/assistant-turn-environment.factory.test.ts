@@ -10,6 +10,7 @@ import {
 	type InstanceAiContext,
 	type SandboxConfig,
 } from '@n8n/instance-ai';
+import { resolveLatestNodeVersion, setNodeVersionResolver } from '@n8n/workflow-sdk';
 import { mock } from 'vitest-mock-extended';
 
 import { QuotaExhaustedStreamError } from '../assistant-credits';
@@ -38,6 +39,7 @@ function createSetupFactory() {
 		adapterService: {
 			createContext,
 			getNodeDefinitionDirs: vi.fn(() => []),
+			getLatestNodeVersion: vi.fn((_nodeType: string): number | undefined => undefined),
 			resolveExperimentGates: vi.fn(async () => ({
 				configEvalsEnabled: false,
 				conversationHistoryEnabled: false,
@@ -193,6 +195,23 @@ describe('AssistantTurnEnvironmentFactory', () => {
 
 			expect(workflowTasks).not.toBeInstanceOf(WorkflowTaskCoordinator);
 			expect(runtime.syncWorkflowTasks).toHaveBeenCalledTimes(1);
+		});
+
+		it('lets the SDK resolve the latest version of an installed node from the node catalog', async () => {
+			const { factory, fields } = createSetupFactory();
+			fields.adapterService.getLatestNodeVersion.mockImplementation((nodeType) =>
+				nodeType === 'n8n-nodes-community.thing' ? 7 : undefined,
+			);
+
+			try {
+				await factory.create(params, createRuntime());
+
+				// A community node has no generated definition, so only the resolver knows it.
+				expect(resolveLatestNodeVersion('n8n-nodes-community.thing')).toBe(7);
+				expect(resolveLatestNodeVersion('n8n-nodes-community.unknown')).toBeUndefined();
+			} finally {
+				setNodeVersionResolver(undefined);
+			}
 		});
 
 		it('refuses a thread that another user owns', async () => {

@@ -37,11 +37,32 @@ describe('Workflow Builder', () => {
 			}).toThrow(/workflow\(\) requires a string id as first argument/);
 		});
 
-		it('should throw a clear TypeError when name is not a string', () => {
+		it('should read a single string as the name and derive the id from it (short form)', () => {
+			const wf = workflow('My Test Workflow!');
+			expect(wf.name).toBe('My Test Workflow!');
+			expect(wf.id).toBe('my-test-workflow');
+			expect(wf.toJSON().name).toBe('My Test Workflow!');
+			// The same name always gives the same id.
+			expect(workflow('My Test Workflow!').id).toBe(wf.id);
+		});
+
+		it('should read an object after the name as the settings (short form)', () => {
+			const wf = workflow('Test Workflow', { timezone: 'America/New_York' });
+			expect(wf.name).toBe('Test Workflow');
+			expect(wf.id).toBe('test-workflow');
+			expect(wf.toJSON().settings?.timezone).toBe('America/New_York');
+		});
+
+		it('should use a fallback id when the name has no letters or digits (short form)', () => {
+			expect(workflow('???').id).toBe('workflow');
+			expect(workflow('???').name).toBe('???');
+		});
+
+		it('should throw a clear TypeError when a name follows an id that is not a string', () => {
 			expect(() => {
 				// @ts-expect-error intentional misuse
-				workflow('test-id', { name: 'Test Workflow' });
-			}).toThrow(/workflow\(\) requires a string name as second argument/);
+				workflow(42, 'Test Workflow');
+			}).toThrow(/workflow\(\) requires a string id as first argument, but received number/);
 		});
 	});
 
@@ -3576,11 +3597,21 @@ describe('Workflow Builder', () => {
 	});
 
 	describe('invalid input handling', () => {
-		it('should throw descriptive TypeError when name is an array', () => {
-			expect(() => {
+		it('should throw descriptive TypeError when an array follows the name', () => {
+			// With one string, the second argument is the settings. Nodes do not belong there.
+			const fn = () => {
 				// @ts-expect-error intentional misuse
 				workflow('Test', [trigger({ type: 'n8n-nodes-base.webhook', version: 2, config: {} })]);
-			}).toThrow(/workflow\(\) requires \(id: string, name: string\)/);
+			};
+			expect(fn).toThrow(TypeError);
+			expect(fn).toThrow(/Do not pass nodes or connections here/);
+		});
+
+		it('should throw descriptive TypeError when the name is not a string and settings follow', () => {
+			expect(() => {
+				// @ts-expect-error intentional misuse
+				workflow('test-id', { name: 'Test Workflow' }, { timezone: 'UTC' });
+			}).toThrow(/workflow\(\) requires a string name as second argument, but received object/);
 		});
 
 		it('should throw descriptive TypeError when id is not a string', () => {

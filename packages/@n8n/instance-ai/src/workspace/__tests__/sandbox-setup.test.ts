@@ -61,10 +61,11 @@ vi.mock('../sandbox-fs', () => ({
 }));
 
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
-import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { execFile, execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { jsonParse } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 
@@ -77,10 +78,13 @@ import {
 	isSandboxWorkspaceInitialized,
 	setupSandboxWorkspace,
 	type formatNodeCatalogLine as formatNodeCatalogLineFunction,
+	type formatNodeVersions as formatNodeVersionsFunction,
 } from '../sandbox-setup';
+import { SDK_GLOBAL_NAMES, SDK_GLOBALS_DTS, TSCONFIG_JSON } from '../sandbox-typescript';
 
 type SetupSandboxWorkspace = typeof setupSandboxWorkspace;
 type FormatNodeCatalogLine = typeof formatNodeCatalogLineFunction;
+type FormatNodeVersions = typeof formatNodeVersionsFunction;
 type LinkWorkspaceSdkIfEnabled = (
 	workspace: SandboxWorkspace,
 	root: string,
@@ -343,6 +347,77 @@ describe('BUILD_MJS', () => {
 		]);
 	});
 
+	describe('SDK preparation', () => {
+		// The workflow file reports what it sees when it is imported.
+		const REPORTING_WORKFLOW = `const seen = {
+  registered: globalThis.registeredVersions ?? null,
+  node: typeof node,
+  workflow: typeof workflow,
+  nodeJson: typeof nodeJson,
+};
+export default {
+  validate: () => ({ errors: [], warnings: [{ code: 'SEEN', message: JSON.stringify(seen) }] }),
+  toJSON: () => ({ name: 'wf', nodes: [], connections: {} }),
+};
+`;
+		const SDK_WITH_VERSIONS = `export const SDK_IMPORTABLE_FUNCTIONS = ['node', 'nodeJson'];
+export function node() {}
+export function workflow() {}
+export function registerNodeVersions(versions) { globalThis.registeredVersions = versions; }
+export function validateWorkflowBuilder() { return { lint: [] }; }
+`;
+
+		async function seenByWorkflowFile(sdkSource: string): Promise<unknown> {
+			await writeFile(join(dir, 'workflow.mjs'), REPORTING_WORKFLOW);
+			const result = await runBuild(sdkSource);
+			expect(result.success).toBe(true);
+			const [warning] = result.warnings as Array<{ message: string }>;
+			return jsonParse(warning.message);
+		}
+
+		it('registers node versions and sets SDK globals before it imports the workflow file', async () => {
+			await mkdir(join(dir, 'node-types'));
+			await writeFile(
+				join(dir, 'node-types', 'versions.json'),
+				JSON.stringify({ 'n8n-nodes-base.set': 3.4 }),
+			);
+
+			expect(await seenByWorkflowFile(SDK_WITH_VERSIONS)).toEqual({
+				registered: { 'n8n-nodes-base.set': 3.4 },
+				node: 'function',
+				// `workflow` is a global also when the SDK list does not have it.
+				workflow: 'function',
+				// The SDK lists this name and does not export it.
+				nodeJson: 'undefined',
+			});
+		});
+
+		it('still builds when the versions file is missing or is not JSON', async () => {
+			const withoutVersions = { registered: null, node: 'function', workflow: 'function' };
+			expect(await seenByWorkflowFile(SDK_WITH_VERSIONS)).toMatchObject(withoutVersions);
+
+			await mkdir(join(dir, 'node-types'));
+			await writeFile(join(dir, 'node-types', 'versions.json'), '{ not json');
+			expect(await seenByWorkflowFile(SDK_WITH_VERSIONS)).toMatchObject(withoutVersions);
+		});
+
+		it('still builds with an SDK that has no version registry and no list of functions', async () => {
+			await mkdir(join(dir, 'node-types'));
+			await writeFile(join(dir, 'node-types', 'versions.json'), JSON.stringify({ a: 1 }));
+
+			expect(
+				await seenByWorkflowFile(
+					'export function workflow() {}\nexport function validateWorkflowBuilder() { return { lint: [] }; }\n',
+				),
+			).toEqual({
+				registered: null,
+				node: 'undefined',
+				workflow: 'function',
+				nodeJson: 'undefined',
+			});
+		});
+	});
+
 	it('should still succeed when the SDK source lint throws', async () => {
 		const result = await runBuild(
 			"export function validateWorkflowBuilder() { throw new Error('lint crashed'); }\n",
@@ -352,6 +427,161 @@ describe('BUILD_MJS', () => {
 		expect(result.warnings).toEqual([
 			{ code: 'GRAPH', message: 'graph warning', severity: 'warning' },
 		]);
+	});
+});
+
+describe('BUILD_MJS with the workspace SDK', () => {
+	const exec = promisify(execFile);
+	const BUILD_TIMEOUT_MS = 60_000;
+	let dir: string;
+
+	type BuildOutput = {
+		success: boolean;
+		errors?: string[];
+		workflow?: { nodes: Array<{ name: string; type: string; typeVersion: number }> };
+	};
+
+	beforeEach(async () => {
+		dir = await mkdtemp(join(tmpdir(), 'instance-ai-build-mjs-sdk-'));
+		await mkdir(join(dir, 'node_modules', '@n8n'), { recursive: true });
+		await mkdir(join(dir, 'src'));
+		await symlink(
+			dirname(require.resolve('@n8n/workflow-sdk/package.json')),
+			join(dir, 'node_modules', '@n8n', 'workflow-sdk'),
+		);
+		await symlink(dirname(require.resolve('tsx/package.json')), join(dir, 'node_modules', 'tsx'));
+		vi.doUnmock('../sandbox-fs');
+		packWorkspaceSdkMockState.isEnabled = false;
+		vi.resetModules();
+		const { BUILD_MJS, PACKAGE_JSON } = await import('../sandbox-setup.js');
+		await writeFile(join(dir, 'package.json'), PACKAGE_JSON);
+		await writeFile(join(dir, 'build.mjs'), BUILD_MJS);
+	});
+
+	afterEach(async () => {
+		await rm(dir, { recursive: true, force: true });
+	});
+
+	async function writeVersions(versions: Record<string, number>): Promise<void> {
+		await mkdir(join(dir, 'node-types'), { recursive: true });
+		await writeFile(join(dir, 'node-types', 'versions.json'), JSON.stringify(versions));
+	}
+
+	/** Runs the build as the sandbox does. A failed build exits with code 1 and still prints JSON. */
+	async function build(source: string): Promise<BuildOutput> {
+		const file = join(dir, 'src', 'workflow.ts');
+		await writeFile(file, source);
+		const stdout = await exec(process.execPath, ['--import', 'tsx', 'build.mjs', file], {
+			cwd: dir,
+			timeout: BUILD_TIMEOUT_MS,
+		}).then(
+			(result) => result.stdout,
+			(error: { stdout?: string }) => error.stdout ?? '',
+		);
+		return jsonParse<BuildOutput>(stdout.trim().split('\n').pop() ?? '');
+	}
+
+	const nodeVersions = (output: BuildOutput) =>
+		Object.fromEntries(
+			(output.workflow?.nodes ?? []).map((node) => [node.name, [node.type, node.typeVersion]]),
+		);
+
+	it(
+		'builds a compact workflow file that has no import line and no node versions',
+		async () => {
+			await writeVersions({
+				'n8n-nodes-base.manualTrigger': 1,
+				'n8n-nodes-base.httpRequest': 4.2,
+				'n8n-nodes-base.if': 2.2,
+				'@n8n/n8n-nodes-langchain.agent': 3,
+				'@n8n/n8n-nodes-langchain.lmChatOpenAi': 1.2,
+				'n8n-nodes-community.thing': 7,
+			});
+
+			const output = await build(`const start = trigger('manualTrigger', 'Start');
+const fetchData = node('httpRequest', 'Fetch Data', { url: 'https://example.com' });
+const check = ifElse('Check', {
+  conditions: [{ leftValue: expr('{{ $json.ok }}'), rightValue: true, operator: { type: 'boolean', operation: 'equals' } }],
+});
+const model = languageModel('langchain.lmChatOpenAi', 'Model');
+const agent = node('langchain.agent', 'Agent', { text: 'Hello' }, { subnodes: { model } });
+const custom = node('n8n-nodes-community.thing', 'Custom');
+export default workflow('Compact')
+  .add(start)
+  .to(fetchData)
+  .to(check.onTrue(agent).onFalse(custom));
+`);
+
+			expect(output.errors).toBeUndefined();
+			expect(output.success).toBe(true);
+			expect(nodeVersions(output)).toEqual({
+				Start: ['n8n-nodes-base.manualTrigger', 1],
+				'Fetch Data': ['n8n-nodes-base.httpRequest', 4.2],
+				Check: ['n8n-nodes-base.if', 2.2],
+				Model: ['@n8n/n8n-nodes-langchain.lmChatOpenAi', 1.2],
+				Agent: ['@n8n/n8n-nodes-langchain.agent', 3],
+				Custom: ['n8n-nodes-community.thing', 7],
+			});
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	it(
+		'still builds a workflow file that has an import line and explicit versions',
+		async () => {
+			// No versions file: an older sandbox does not have one.
+			const output = await build(`import { workflow, node as sdkNode, trigger } from '@n8n/workflow-sdk';
+const start = trigger({ type: 'n8n-nodes-base.manualTrigger', version: 1, config: { name: 'Start' } });
+const done = sdkNode('noOp', 'Done', {}, { version: 1 });
+export default workflow('wf-id', 'With imports').add(start).to(done);
+`);
+
+			expect(output.errors).toBeUndefined();
+			expect(output.success).toBe(true);
+			expect(nodeVersions(output)).toEqual({
+				Start: ['n8n-nodes-base.manualTrigger', 1],
+				Done: ['n8n-nodes-base.noOp', 1],
+			});
+		},
+		BUILD_TIMEOUT_MS,
+	);
+
+	it(
+		'reports the node type when no version is known for it',
+		async () => {
+			await writeVersions({ 'n8n-nodes-base.manualTrigger': 1 });
+
+			const output = await build(`const start = trigger('manualTrigger', 'Start');
+const unknown = node('n8n-nodes-community.unknown', 'Unknown');
+export default workflow('Unknown').add(start).to(unknown);
+`);
+
+			expect(output.success).toBe(false);
+			expect(output.errors?.join('\n')).toContain(
+				"cannot find the latest version of node type 'n8n-nodes-community.unknown'",
+			);
+		},
+		BUILD_TIMEOUT_MS,
+	);
+});
+
+describe('SDK globals for the sandbox', () => {
+	it('declares each global with the type of the SDK export of the same name', async () => {
+		const sdk: Record<string, unknown> = await import('@n8n/workflow-sdk');
+
+		expect(SDK_GLOBAL_NAMES).toEqual(expect.arrayContaining(['workflow', 'node', 'trigger']));
+		for (const name of SDK_GLOBAL_NAMES) {
+			expect(typeof sdk[name], name).toBe('function');
+			expect(SDK_GLOBALS_DTS).toContain(
+				`declare const ${name}: typeof import('@n8n/workflow-sdk').${name};`,
+			);
+		}
+		// An import or an export would make the file a module, and its declarations local.
+		expect(SDK_GLOBALS_DTS).not.toMatch(/^\s*(import|export)\s/m);
+	});
+
+	it('includes the declaration file in the sandbox tsconfig', () => {
+		expect(jsonParse<{ include: string[] }>(TSCONFIG_JSON).include).toContain('sdk-globals.d.ts');
 	});
 });
 
@@ -480,13 +710,63 @@ describe('setupSandboxWorkspace', () => {
 		expect(writeFiles.mock.calls[0][0].map(({ path }) => path).sort()).toEqual([
 			'/home/daytona/workspace/build.mjs',
 			'/home/daytona/workspace/node-types/index.txt',
+			'/home/daytona/workspace/node-types/versions.json',
 			'/home/daytona/workspace/package.json',
+			'/home/daytona/workspace/sdk-globals.d.ts',
 			'/home/daytona/workspace/tsconfig.json',
 			'/home/daytona/workspace/workflow-diagnostics.mts',
 		]);
 		const singleWrites = writeFile.mock.calls.map(([path]) => path);
 		expect(singleWrites).not.toContain('/home/daytona/workspace/package.json');
 		expect(singleWrites).not.toContain('/home/daytona/workspace/node-types/index.txt');
+	});
+
+	it('writes the latest node versions and the SDK global declarations for the build', async () => {
+		const runInSandbox: RunInSandboxMock = vi.fn();
+		runInSandbox.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' });
+		const readFileViaSandbox: ReadFileViaSandboxMock = vi.fn();
+		readFileViaSandbox.mockResolvedValue(null);
+		const setup = loadSetupSandboxWorkspaceWithFsMocks(runInSandbox, readFileViaSandbox);
+		const written = new Map<string, string | Buffer>();
+		const writeFile = vi.fn<
+			(...args: [string, string | Buffer, { recursive?: boolean }?]) => Promise<void>
+		>(async (path, content) => {
+			await Promise.resolve();
+			written.set(path, content);
+		});
+		const context = createSetupContext();
+		const searchable = (node: Partial<SearchableNodeDescription>): SearchableNodeDescription => ({
+			name: 'n8n-nodes-base.noOp',
+			displayName: 'Node',
+			description: '',
+			version: 1,
+			inputs: ['main'],
+			outputs: ['main'],
+			...node,
+		});
+		(context.nodeService.listSearchable as Mock).mockResolvedValue([
+			searchable({ name: 'n8n-nodes-base.httpRequest', version: [4, 4.1, 4.2] }),
+			searchable({ name: 'n8n-nodes-community.thing', version: 2 }),
+		]);
+
+		await setup(createFilesystemWorkspace(writeFile), context);
+
+		const root = '/home/daytona/workspace';
+		expect(jsonParse(String(written.get(`${root}/node-types/versions.json`)))).toEqual({
+			'n8n-nodes-base.httpRequest': 4.2,
+			'n8n-nodes-community.thing': 2,
+		});
+		expect(written.get(`${root}/sdk-globals.d.ts`)).toBe(SDK_GLOBALS_DTS);
+		expect(written.get(`${root}/tsconfig.json`)).toBe(TSCONFIG_JSON);
+		const buildScript = String(written.get(`${root}/build.mjs`));
+		expect(buildScript).toContain("new URL('./node-types/versions.json', import.meta.url)");
+		expect(buildScript).toContain('registerNodeVersions(');
+		expect(buildScript).toContain("read('SDK_IMPORTABLE_FUNCTIONS')");
+		// The versions and the globals must be in place before the workflow file runs.
+		expect(buildScript.indexOf('await prepareSdk();')).toBeGreaterThan(-1);
+		expect(buildScript.indexOf('await prepareSdk();')).toBeLessThan(
+			buildScript.indexOf('await import(filePath)'),
+		);
 	});
 
 	it('skips the initialization marker read when the sandbox was just created', async () => {
@@ -1249,5 +1529,66 @@ describe('formatNodeCatalogLine', () => {
 		const result = formatNodeCatalogLine(node);
 
 		expect(result).toBe('n8n-nodes-base.code | Code | Run custom JavaScript code | v2');
+	});
+});
+
+describe('formatNodeVersions', () => {
+	let formatNodeVersions: FormatNodeVersions;
+
+	beforeAll(async () => {
+		vi.doUnmock('../sandbox-fs');
+		packWorkspaceSdkMockState.isEnabled = false;
+		vi.resetModules();
+		({ formatNodeVersions } = await import('../sandbox-setup.js'));
+	});
+
+	const searchable = (name: string, version: number | number[]): SearchableNodeDescription => ({
+		name,
+		displayName: name,
+		description: '',
+		version,
+		inputs: ['main'],
+		outputs: ['main'],
+	});
+
+	it('maps each node type to its highest version', () => {
+		const content = formatNodeVersions([
+			searchable('n8n-nodes-base.httpRequest', [4.2, 4, 4.1]),
+			searchable('n8n-nodes-base.noOp', 1),
+			searchable('@n8n/n8n-nodes-langchain.agent', [3, 3.1]),
+		]);
+
+		expect(jsonParse(content)).toEqual({
+			'n8n-nodes-base.httpRequest': 4.2,
+			'n8n-nodes-base.noOp': 1,
+			'@n8n/n8n-nodes-langchain.agent': 3.1,
+		});
+	});
+
+	it('uses the highest version of all descriptions of a versioned node', () => {
+		const content = formatNodeVersions([
+			searchable('n8n-nodes-base.set', [3, 3.4]),
+			searchable('n8n-nodes-base.set', [1, 2]),
+		]);
+
+		expect(jsonParse(content)).toEqual({ 'n8n-nodes-base.set': 3.4 });
+	});
+
+	it('leaves out a node that has no version', () => {
+		expect(jsonParse(formatNodeVersions([searchable('n8n-nodes-base.broken', [])]))).toEqual({});
+	});
+
+	it('writes one node type on each line', () => {
+		const content = formatNodeVersions([
+			searchable('n8n-nodes-base.noOp', 1),
+			searchable('n8n-nodes-base.set', 3.4),
+		]);
+
+		expect(content.split('\n')).toEqual([
+			'{',
+			' "n8n-nodes-base.noOp": 1,',
+			' "n8n-nodes-base.set": 3.4',
+			'}',
+		]);
 	});
 });

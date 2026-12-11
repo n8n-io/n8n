@@ -79,10 +79,12 @@ The run executes in the current conversation's project, so credentials shared
 with that project are usable. If it fails because a credential is not
 accessible there, fall back to the one-off workflow flow below.
 
-Call it with the same shape as a workflow-sdk node — `{ type, version,
-config: { parameters, credentials } }` plus `input` items. Read
-`get_node_types` first, as you would before configuring any
-node. Approval works exactly like `workflow_builder_executions(action="run")` — the same
+Call it with `{ type, version, config: { parameters, credentials } }` plus
+`input` items. This is a tool input, not SDK code: use the full node type ID
+(`n8n-nodes-base.slack`), an explicit `version`, and the full parameter shapes
+of the type definition. The SDK shorthands do not apply, so a resource locator
+needs `__rl: true`. Read `get_node_types` first, as you would before
+configuring any node. Approval works exactly like `workflow_builder_executions(action="run")` — the same
 run-approval card, admin policy, and session grants — and for a one-off that
 prompt is the consent gate. The returned output items are
 real, so the read-back rule below is satisfied by reading what came back —

@@ -18,9 +18,13 @@ import type * as GenerateTypesModule from '../generate-types/generate-types';
  * does the walk: every `{` opens a scope, and a member is a plain or quoted
  * name followed by an optional `?` and a `:`. Comments and string literals
  * are skipped.
+ *
+ * The generated definitions are TypeScript-like text: a member ends at the
+ * end of its line (there is no `;`), and an output type can declare several
+ * members of one type together (`a?, b?: string`).
  */
 function findDuplicateTypeMembers(source: string): string[] {
-	const memberPattern = /^(?:([A-Za-z_$][\w$]*)|'((?:\\.|[^'\\\n])*)')\s*\??\s*:/;
+	const memberPattern = /^(?:([A-Za-z_$][\w$]*)|'((?:\\.|[^'\\\n])*)')[ \t]*\??[ \t]*([:,])/;
 	const duplicates: string[] = [];
 	const scopes: Array<Set<string>> = [];
 	let expectMember = false;
@@ -40,7 +44,9 @@ function findDuplicateTypeMembers(source: string): string[] {
 			continue;
 		}
 		if (rest === '//') {
-			i = skipTo('\n', i + 2);
+			// Stop before the line break: it starts the next member.
+			i = skipTo('\n', i + 2) - 1;
+			if (source[i] !== '\n') i = source.length;
 			continue;
 		}
 
@@ -52,7 +58,8 @@ function findDuplicateTypeMembers(source: string): string[] {
 				if (scope.has(name)) duplicates.push(name);
 				scope.add(name);
 				i += match[0].length;
-				expectMember = false;
+				// After a comma comes the next name of a grouped declaration.
+				expectMember = match[3] === ',';
 				continue;
 			}
 		}
@@ -73,7 +80,7 @@ function findDuplicateTypeMembers(source: string): string[] {
 		} else if (ch === '}') {
 			scopes.pop();
 			expectMember = false;
-		} else if (ch === ';' || ch === ',') {
+		} else if (ch === ';' || ch === ',' || ch === '\n') {
 			expectMember = scopes.length > 0;
 		} else if (!/\s/.test(ch)) {
 			expectMember = false;
@@ -142,6 +149,7 @@ interface NodeProperty {
 		name: string;
 		displayName?: string;
 		type?: string;
+		typeOptions?: Record<string, unknown>;
 	}>;
 }
 
@@ -162,6 +170,7 @@ interface NodeTypeDescription {
 	schemaPath?: string;
 	builderHint?: {
 		message?: string;
+		searchHint?: string;
 		inputs?: Record<
 			string,
 			{
@@ -451,13 +460,13 @@ describe('generate-types', () => {
 	// =========================================================================
 
 	describe('mapPropertyType', () => {
-		it('should map string type with Expression wrapper', () => {
+		it('should map string type without an Expression wrapper', () => {
 			const prop: NodeProperty = { name: 'url', displayName: 'URL', type: 'string', default: '' };
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toBe('string | Expression<string>');
+			expect(result).toBe('string');
 		});
 
-		it('should map number type with Expression wrapper', () => {
+		it('should map number type without an Expression wrapper', () => {
 			const prop: NodeProperty = {
 				name: 'timeout',
 				displayName: 'Timeout',
@@ -465,10 +474,10 @@ describe('generate-types', () => {
 				default: 10000,
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toBe('number | Expression<number>');
+			expect(result).toBe('number');
 		});
 
-		it('should map boolean type with Expression wrapper', () => {
+		it('should map boolean type without an Expression wrapper', () => {
 			const prop: NodeProperty = {
 				name: 'enabled',
 				displayName: 'Enabled',
@@ -476,7 +485,7 @@ describe('generate-types', () => {
 				default: false,
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toBe('boolean | Expression<boolean>');
+			expect(result).toBe('boolean');
 		});
 
 		it('should map options type to union of literal values', () => {
@@ -492,7 +501,26 @@ describe('generate-types', () => {
 				default: 'GET',
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toBe("'GET' | 'POST' | 'PUT' | Expression<string>");
+			// No spaces around `|`: that is one token less for each value.
+			expect(result).toBe("'GET'|'POST'|'PUT'");
+		});
+
+		it('should not repeat a value that several options share', () => {
+			const prop: NodeProperty = {
+				name: 'method',
+				displayName: 'Method',
+				type: 'options',
+				options: [
+					{ name: 'GET', value: 'GET' },
+					{ name: 'COPY', value: 'COPY' },
+					{ name: 'COPY (WebDAV)', value: 'COPY' },
+				],
+				default: 'GET',
+			};
+			expect(generateTypes.mapPropertyType(prop)).toBe("'GET'|'COPY'");
+			expect(generateTypes.mapPropertyType({ ...prop, type: 'multiOptions' })).toBe(
+				"Array<'GET'|'COPY'>",
+			);
 		});
 
 		it('should map multiOptions type to array of union values', () => {
@@ -508,10 +536,10 @@ describe('generate-types', () => {
 				default: [],
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toBe("Array<'important' | 'urgent' | 'low'>");
+			expect(result).toBe("Array<'important'|'urgent'|'low'>");
 		});
 
-		it('should map json type to IDataObject | string | Expression', () => {
+		it('should map json type to object | string', () => {
 			const prop: NodeProperty = {
 				name: 'body',
 				displayName: 'Body',
@@ -519,7 +547,7 @@ describe('generate-types', () => {
 				default: '{}',
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toBe('IDataObject | string | Expression<string>');
+			expect(result).toBe('object | string');
 		});
 
 		it('should map resourceLocator type without modes to generic type', () => {
@@ -547,7 +575,7 @@ describe('generate-types', () => {
 			};
 			const result = generateTypes.mapPropertyType(prop);
 			expect(result).toBe(
-				"{ __rl: true; mode: 'list' | 'url' | 'id'; value: string; cachedResultName?: string }",
+				"{ __rl: true; mode: 'list'|'url'|'id'; value: string; cachedResultName?: string }",
 			);
 		});
 
@@ -561,9 +589,9 @@ describe('generate-types', () => {
 			const result = generateTypes.mapPropertyType(prop);
 			expect(result).not.toBe('unknown');
 			expect(result).toContain('__rl: true');
-			expect(result).toContain("mode: 'list' | 'id'");
+			expect(result).toContain("mode: 'list'|'id'");
 			expect(result).toContain('cachedResultName?: string');
-			expect(result).toContain('Expression<string>');
+			expect(result).not.toContain('Expression<');
 		});
 
 		it('should map filter type', () => {
@@ -601,7 +629,7 @@ describe('generate-types', () => {
 			};
 			const result = generateTypes.mapPropertyType(prop);
 			expect(result).toBe(
-				"{ __rl: true; mode: 'list' | 'url' | 'id' | 'name'; value: string; cachedResultName?: string }",
+				"{ __rl: true; mode: 'list'|'url'|'id'|'name'; value: string; cachedResultName?: string }",
 			);
 		});
 
@@ -657,7 +685,7 @@ describe('generate-types', () => {
 
 			const result = generateTypes.mapPropertyType(prop);
 
-			expect(result).toBe('ResourceMapperValue | Expression<string>');
+			expect(result).toBe('ResourceMapperValue');
 		});
 
 		it('should map resourceMapper with loadOptionsDependsOn and noDataExpression to structured mapper value', () => {
@@ -688,7 +716,7 @@ describe('generate-types', () => {
 				},
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toBe('Array<string | Expression<string>>');
+			expect(result).toBe('string[]');
 		});
 
 		it('should map fixedCollection type to proper nested interface', () => {
@@ -709,10 +737,45 @@ describe('generate-types', () => {
 				],
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			// fixedCollection should generate nested structure
-			expect(result).toContain('parameters?:');
-			expect(result).toContain('name?:');
-			expect(result).toContain('value?:');
+			// fixedCollection should generate nested structure. A short structure
+			// without comments goes on one line.
+			expect(result).toBe('{ parameters?: { name?: string; value?: string } }');
+		});
+
+		it('should use one tab for each nesting level and no semicolons', () => {
+			const prop: NodeProperty = {
+				name: 'queryParameters',
+				displayName: 'Query Parameters',
+				type: 'fixedCollection',
+				default: {},
+				typeOptions: { multipleValues: true },
+				options: [
+					{
+						displayName: 'Parameters',
+						name: 'parameters',
+						values: [
+							{
+								displayName: 'Name',
+								name: 'name',
+								type: 'string',
+								default: '',
+								description: 'The name of the query parameter',
+							},
+							{ displayName: 'Value', name: 'value', type: 'string', default: '' },
+						],
+					},
+				],
+			};
+			expect(generateTypes.mapPropertyType(prop)).toBe(
+				[
+					'{',
+					'\t\tparameters?: Array<{',
+					'\t\t\tname?: string // The name of the query parameter',
+					'\t\t\tvalue?: string',
+					'\t\t}>',
+					'\t}',
+				].join('\n'),
+			);
 		});
 
 		describe('same-named nested declarations', () => {
@@ -741,8 +804,8 @@ describe('generate-types', () => {
 				);
 
 				expect(result.match(/fieldName\?:/g)).toHaveLength(1);
-				expect(result).toContain('@displayOptions.show { fieldType: ["text"] }');
-				expect(result).toContain('@displayOptions.show { fieldSource: ["manual"] }');
+				expect(result).toContain('@displayOptions.show fieldType=text');
+				expect(result).toContain('@displayOptions.show fieldSource=manual');
 				expect(findDuplicateTypeMembers(`type T = ${result};`)).toEqual([]);
 			});
 
@@ -756,7 +819,7 @@ describe('generate-types', () => {
 				);
 
 				expect(result.match(/@displayOptions/g)).toHaveLength(1);
-				expect(result).toContain('@displayOptions.hide { fieldType: ["html"] }');
+				expect(result).toContain('@displayOptions.hide fieldType=html');
 			});
 
 			it('should union the values when show conditions differ in one key', () => {
@@ -768,12 +831,10 @@ describe('generate-types', () => {
 				);
 
 				expect(result.match(/@displayOptions/g)).toHaveLength(1);
-				expect(result).toContain(
-					'@displayOptions.show { fieldType: ["text", "number"], mode: ["manual"] }',
-				);
+				expect(result).toContain('@displayOptions.show fieldType=text|number, mode=manual');
 			});
 
-			it('should emit a union with per-member JSDoc when the types differ', () => {
+			it('should emit a union with a comment for each member when the types differ', () => {
 				// Slack's message.post `ephemeral`: a fixedCollection for channels, a boolean for users
 				const result = generateTypes.mapPropertyType(
 					collectionWith([
@@ -803,11 +864,9 @@ describe('generate-types', () => {
 
 				expect(result.match(/\n\s*ephemeral\?:/g)).toHaveLength(1);
 				expect(result).toMatch(
-					/ephemeral\?:\n\s*\/\*\*[^]*?@displayOptions\.show \{ \/select: \["channel"\] \}[^]*?\*\/\n\s*\| \{/,
+					/ephemeral\?:\n\t+\| \{ \/\/ [^\n]*@displayOptions\.show \/select=channel/,
 				);
-				expect(result).toMatch(
-					/@displayOptions\.show \{ \/select: \["user"\] \}[^]*?\*\/\n\s*\| boolean \| Expression<boolean>/,
-				);
+				expect(result).toMatch(/\n\t+\| boolean \/\/ [^\n]*@displayOptions\.show \/select=user/);
 				expect(findDuplicateTypeMembers(`type T = ${result};`)).toEqual([]);
 			});
 
@@ -886,8 +945,8 @@ describe('generate-types', () => {
 				const result = generateTypes.mapPropertyType(prop);
 
 				expect(result.match(/\n\s*condition\?:/g)).toHaveLength(1);
-				expect(result).toContain("| 'equals' | Expression<string>");
-				expect(result).toContain("| 'greater_than' | Expression<string>");
+				expect(result).toContain("| 'equals' // @displayOptions.show type=text");
+				expect(result).toContain("| 'greater_than' // @displayOptions.show type=number");
 				expect(findDuplicateTypeMembers(`type T = ${result};`)).toEqual([]);
 			});
 		});
@@ -917,7 +976,7 @@ describe('generate-types', () => {
 				],
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toContain('attendees?: Array<string | Expression<string>>');
+			expect(result).toContain('attendees?: string[]');
 		});
 
 		it('should map fixedCollection with multipleValues to array type', () => {
@@ -963,7 +1022,7 @@ describe('generate-types', () => {
 			expect(result).toContain('secondsInterval?:');
 		});
 
-		it('should emit a tuple type and required group key when minRequiredFields is set', () => {
+		it('should emit a required group key and @minItems when minRequiredFields is set', () => {
 			const prop: NodeProperty = {
 				name: 'filters',
 				displayName: 'Filters',
@@ -979,9 +1038,10 @@ describe('generate-types', () => {
 				],
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toContain('conditions: [');
+			expect(result).toContain('conditions: Array<');
 			expect(result).not.toContain('conditions?:');
-			expect(result).toContain('...Array<');
+			// The item type is written once. The tag carries the minimum.
+			expect(result.match(/keyName\?:/g)).toHaveLength(1);
 			expect(result).toContain('@minItems 1');
 		});
 
@@ -1069,12 +1129,10 @@ describe('generate-types', () => {
 			};
 			const result = generateTypes.mapPropertyType(prop);
 			// Should generate nested structure with proper types
-			expect(result).toContain('systemMessage?:');
-			expect(result).toContain('string | Expression<string>');
-			expect(result).toContain('maxIterations?:');
-			expect(result).toContain('number | Expression<number>');
-			expect(result).toContain('returnIntermediateSteps?:');
-			expect(result).toContain('boolean | Expression<boolean>');
+			expect(result).toContain('systemMessage?: string');
+			expect(result).toContain('maxIterations?: number');
+			expect(result).toContain('returnIntermediateSteps?: boolean');
+			expect(result).not.toContain('Expression<');
 		});
 
 		it('should handle options with dynamic loading', () => {
@@ -1087,7 +1145,7 @@ describe('generate-types', () => {
 			};
 			const result = generateTypes.mapPropertyType(prop);
 			// Dynamic options should fall back to string
-			expect(result).toBe('string | Expression<string>');
+			expect(result).toBe('string');
 		});
 
 		it('should include builderHint in nested fixedCollection properties', () => {
@@ -1169,7 +1227,7 @@ describe('generate-types', () => {
 				default: 'GET',
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toBe("'GET' | 'POST' | Expression<string>");
+			expect(result).toBe("'GET'|'POST'");
 			expect(result).not.toContain('PlaceholderValue');
 		});
 
@@ -1181,7 +1239,7 @@ describe('generate-types', () => {
 				default: '{}',
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toBe('IDataObject | string | Expression<string>');
+			expect(result).toBe('object | string');
 			expect(result).not.toContain('PlaceholderValue');
 		});
 
@@ -1193,7 +1251,7 @@ describe('generate-types', () => {
 				default: '',
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toBe('string | Expression<string>');
+			expect(result).toBe('string');
 			expect(result).not.toContain('PlaceholderValue');
 		});
 
@@ -1205,7 +1263,7 @@ describe('generate-types', () => {
 				default: '#ffffff',
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toBe('string | Expression<string>');
+			expect(result).toBe('string');
 			expect(result).not.toContain('PlaceholderValue');
 		});
 
@@ -1276,7 +1334,7 @@ describe('generate-types', () => {
 					noDataExpression: true,
 				};
 				const result = generateTypes.mapPropertyType(prop);
-				expect(result).toBe("'contact' | 'deal'");
+				expect(result).toBe("'contact'|'deal'");
 				expect(result).not.toContain('Expression');
 			});
 
@@ -1289,7 +1347,7 @@ describe('generate-types', () => {
 					noDataExpression: true,
 				};
 				const result = generateTypes.mapPropertyType(prop);
-				expect(result).toBe('IDataObject | string');
+				expect(result).toBe('object | string');
 				expect(result).not.toContain('Expression');
 			});
 
@@ -1346,31 +1404,24 @@ describe('generate-types', () => {
 					noDataExpression: true,
 				};
 				const result = generateTypes.mapPropertyType(prop);
-				expect(result).toBe("Array<'a' | 'b'>");
+				expect(result).toBe("Array<'a'|'b'>");
 			});
 
-			it('should still include Expression wrapper when noDataExpression is false', () => {
-				const prop: NodeProperty = {
-					name: 'url',
-					displayName: 'URL',
-					type: 'string',
-					default: '',
-					noDataExpression: false,
-				};
-				const result = generateTypes.mapPropertyType(prop);
-				expect(result).toContain('Expression');
-			});
-
-			it('should still include Expression wrapper when noDataExpression is undefined', () => {
-				const prop: NodeProperty = {
-					name: 'url',
-					displayName: 'URL',
-					type: 'string',
-					default: '',
-				};
-				const result = generateTypes.mapPropertyType(prop);
-				expect(result).toContain('Expression');
-			});
+			// Every parameter value may be an expression string, so the type is
+			// the same with and without `noDataExpression`.
+			it.each([false, undefined])(
+				'should not include an Expression wrapper when noDataExpression is %s',
+				(noDataExpression) => {
+					const prop: NodeProperty = {
+						name: 'url',
+						displayName: 'URL',
+						type: 'string',
+						default: '',
+						noDataExpression,
+					};
+					expect(generateTypes.mapPropertyType(prop)).toBe('string');
+				},
+			);
 		});
 	});
 
@@ -1662,16 +1713,16 @@ describe('generate-types', () => {
 			const result = generateTypes.generateDiscriminatedUnion(mockGmailNode);
 
 			// Should contain individual params types
-			expect(result).toContain('GmailMessageSendParams');
-			expect(result).toContain('GmailMessageGetParams');
-			expect(result).toContain('GmailLabelCreateParams');
+			expect(result).toContain('type MessageSendParams = {');
+			expect(result).toContain('type MessageGetParams = {');
+			expect(result).toContain('type LabelCreateParams = {');
 
 			// Should contain discriminator fields
 			expect(result).toContain("resource: 'message'");
 			expect(result).toContain("operation: 'send'");
 
-			// Should NOT contain a union params type (removed - individual node types use configs directly)
-			expect(result).not.toContain('GmailV21Params');
+			// Should NOT contain a params type for all the combinations together
+			expect(result).not.toMatch(/^type Params\b/m);
 		});
 
 		it('should route node-level extraTypeDefContent variations into matching narrowed types only', () => {
@@ -1724,16 +1775,15 @@ describe('generate-types', () => {
 
 			const result = generateTypes.generateDiscriminatedUnion(vectorStoreLikeNode);
 
-			// Each variation must land in its own narrowed type body — no cross-bleed.
-			const sections = result.split(/export type /);
-			const insertSection = sections.find((s) => s.startsWith('VectorStoreLikeInsertParams'));
-			const retrieveSection = sections.find((s) =>
-				s.startsWith('VectorStoreLikeRetrieveAsToolParams'),
-			);
+			// Each variation must land in the section of its own narrowed type — no cross-bleed.
+			const sections = result.split('\n\n');
+			const insertSection = sections.find((s) => s.includes('type InsertParams = {'));
+			const retrieveSection = sections.find((s) => s.includes('type RetrieveAsToolParams = {'));
 			expect(insertSection).toBeDefined();
 			expect(retrieveSection).toBeDefined();
 
-			expect(insertSection!).toContain('<pattern>insert example</pattern>');
+			// The content is in line comments, with its tags verbatim.
+			expect(insertSection!).toContain('// <pattern>insert example</pattern>');
 			expect(insertSection!).not.toContain('RAG example');
 
 			expect(retrieveSection!).toContain('<pattern>RAG example</pattern>');
@@ -1777,10 +1827,10 @@ describe('generate-types', () => {
 			const result = generateTypes.generateDiscriminatedUnion(node);
 			expect(result).not.toContain('unconditional only');
 
-			// File header emits it exactly once.
-			const header = generateTypes.generateNodeJSDoc(node);
-			expect(header).toContain('unconditional only');
-			expect(header.match(/unconditional only/g)?.length).toBe(1);
+			// The header of the run-time definition emits it exactly once.
+			const file = generateTypes.generateNodeTypeFile(node);
+			expect(file).toContain('// unconditional only');
+			expect(file.match(/unconditional only/g)?.length).toBe(1);
 		});
 
 		it('should skip variations whose displayOptions do not match the combo', () => {
@@ -1824,21 +1874,17 @@ describe('generate-types', () => {
 			expect(result).not.toContain('should NOT appear');
 		});
 
-		it('should generate simple interface for HTTP Request (no discriminators)', () => {
+		it('should generate one params type for HTTP Request (no discriminators)', () => {
 			const result = generateTypes.generateDiscriminatedUnion(mockHttpRequestNode);
 
-			// Should NOT have discriminated unions
-			expect(result).not.toContain('HttpRequestMessageSendParams');
-
-			// Should have a single params interface
-			expect(result).toContain('HttpRequestV42Params');
+			// Should have a single params type
+			expect(result.match(/^type \w+ = /gm)).toEqual(['type Params = ']);
 
 			// Should include authentication as a regular property (not split by it)
 			expect(result).toContain('authentication?:');
 			expect(result).toContain("'none'");
 			expect(result).toContain("'predefinedCredentialType'");
 			expect(result).toContain("'genericCredentialType'");
-			expect(result).toContain('interface');
 		});
 
 		it('should include promptType as a regular property in Agent node config', () => {
@@ -1886,8 +1932,8 @@ describe('generate-types', () => {
 
 			const result = generateTypes.generateDiscriminatedUnion(agentNode);
 
-			// Should have a single params interface (not split by promptType)
-			expect(result).toContain('LcAgentV31Params');
+			// Should have a single params type (not split by promptType)
+			expect(result.match(/^type \w+ = /gm)).toEqual(['type Params = ']);
 
 			// Should include promptType as a regular property with union type
 			expect(result).toContain('promptType?:');
@@ -1994,8 +2040,11 @@ describe('generate-types', () => {
 	// JSDoc Generation Tests
 	// =========================================================================
 
-	describe('generatePropertyJSDoc', () => {
-		it('should generate JSDoc with description', () => {
+	describe('generatePropertyComment', () => {
+		const commentOf = (prop: NodeProperty): string =>
+			generateTypes.generatePropertyComment(prop).join('\n');
+
+		it('should generate a line comment with the description', () => {
 			const prop: NodeProperty = {
 				name: 'url',
 				displayName: 'URL',
@@ -2003,8 +2052,97 @@ describe('generate-types', () => {
 				description: 'The URL to make the request to',
 				default: '',
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
-			expect(result).toContain('The URL to make the request to');
+			const result = commentOf(prop);
+			expect(result).toBe('// The URL to make the request to');
+		});
+
+		it('should pack the description and the tags into one line', () => {
+			const prop: NodeProperty = {
+				name: 'method',
+				displayName: 'Method',
+				type: 'options',
+				description: 'The request method to use',
+				default: 'GET',
+				displayOptions: { show: { sendRequest: [true] } },
+			};
+			expect(commentOf(prop)).toBe(
+				'// The request method to use @displayOptions.show sendRequest=true @default GET',
+			);
+		});
+
+		it.each([
+			['subject', 'Subject', undefined],
+			['options', 'Options', undefined],
+			['name', 'Name', 'Name'],
+			['emailType', 'Email Type', undefined],
+			['additionalFields', 'Additional Fields', 'Additional fields to add'],
+			['stringValue', 'Value', undefined],
+		])(
+			'should drop a description that only repeats the name %s',
+			(name, displayName, description) => {
+				const prop: NodeProperty = { name, displayName, description, type: 'string', default: '' };
+				expect(generateTypes.generatePropertyComment(prop)).toEqual([]);
+			},
+		);
+
+		it('should keep a display name that says more than the name', () => {
+			const prop: NodeProperty = {
+				name: 'assignments',
+				displayName: 'Fields to Set',
+				type: 'assignmentCollection',
+				default: {},
+			};
+			expect(commentOf(prop)).toBe('// Fields to Set');
+		});
+
+		it('should emit the text once when the builder hint holds the description', () => {
+			const prop: NodeProperty = {
+				name: 'model',
+				displayName: 'Model',
+				type: 'string',
+				description: 'The model to use.',
+				builderHint: { propertyHint: 'The model to use. Keep the default unless the user asks.' },
+				default: '',
+			};
+			expect(commentOf(prop)).toBe(
+				'// @builderHint The model to use. Keep the default unless the user asks.',
+			);
+		});
+
+		it('should emit the text once when the hint repeats the description', () => {
+			const prop: NodeProperty = {
+				name: 'limit',
+				displayName: 'Limit',
+				type: 'number',
+				description: 'Max number of results to return',
+				hint: 'Max number of results to return.',
+				default: 50,
+			};
+			expect(commentOf(prop)).toBe('// @hint Max number of results to return. @default 50');
+		});
+
+		it.each([{}, [], { values: [{ name: '', value: '' }] }, '', null])(
+			'should leave out the blank default %j',
+			(blankDefault) => {
+				const prop: NodeProperty = {
+					name: 'headers',
+					displayName: 'Headers',
+					type: 'fixedCollection',
+					default: blankDefault,
+				};
+				expect(generateTypes.generatePropertyComment(prop)).toEqual([]);
+			},
+		);
+
+		it('should leave out the default of a resource locator without a value', () => {
+			const prop: NodeProperty = {
+				name: 'channelId',
+				displayName: 'Channel',
+				type: 'resourceLocator',
+				default: { mode: 'list', value: '' },
+				modes: [{ name: 'list', typeOptions: { searchListMethod: 'getChannels' } }, { name: 'id' }],
+			};
+			expect(commentOf(prop)).toBe('// @searchListMethod getChannels');
 		});
 
 		it('should include @default annotation', () => {
@@ -2015,7 +2153,7 @@ describe('generate-types', () => {
 				description: 'Request timeout',
 				default: 10000,
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
+			const result = commentOf(prop);
 			expect(result).toContain('@default 10000');
 		});
 
@@ -2032,13 +2170,9 @@ describe('generate-types', () => {
 				description: 'Override default styling',
 				default: multiLineCSS,
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
-			// Should NOT include @default for multi-line strings (they break JSDoc)
-			expect(result).not.toContain('@default');
-			// But should still have valid JSDoc structure
-			expect(result).toContain('/**');
-			expect(result).toContain('*/');
-			expect(result).toContain('Override default styling');
+			const result = commentOf(prop);
+			// Should NOT include @default for multi-line strings (they are code, and long)
+			expect(result).toBe('// Override default styling');
 		});
 
 		it('should include @default for single-line string defaults', () => {
@@ -2049,39 +2183,48 @@ describe('generate-types', () => {
 				description: 'Default greeting message',
 				default: 'Hello, World!',
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
+			const result = commentOf(prop);
 			expect(result).toContain('@default Hello, World!');
 		});
 
-		it('should handle undefined description', () => {
+		it('should fall back to the display name when there is no description', () => {
 			const prop: NodeProperty = {
-				name: 'field',
-				displayName: 'Field',
+				name: 'text',
+				displayName: 'Prompt (User Message)',
 				type: 'string',
 				default: '',
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
-			// Should use displayName as fallback or return minimal JSDoc
-			expect(result).toBeTruthy();
+			expect(commentOf(prop)).toBe('// Prompt (User Message)');
 		});
 
-		it('should escape special characters in JSDoc', () => {
+		it('should decode HTML entities and strip HTML tags', () => {
 			const prop: NodeProperty = {
-				name: 'filter',
-				displayName: 'Filter',
-				type: 'string',
-				description: 'Filter with <html> & special "chars"',
+				name: 'looseTypeValidation',
+				displayName: 'Convert types where required',
+				type: 'boolean',
+				description:
+					'E.g. for booleans &lt;code&gt;"false"&lt;/code&gt; or <code>0</code> will be cast to <b>false</b> &amp; kept.<br>Applies to <token> values',
+				default: false,
+			};
+			expect(commentOf(prop)).toBe(
+				'// E.g. for booleans "false" or 0 will be cast to false & kept. Applies to <token> values @default false',
+			);
+		});
+
+		it('should drop the sentence that the editor shows on every dynamic list', () => {
+			const prop: NodeProperty = {
+				name: 'teamId',
+				displayName: 'Team Name or ID',
+				type: 'options',
+				description:
+					'The team to use. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+				typeOptions: { loadOptionsMethod: 'getTeams' },
 				default: '',
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
-			// Should escape HTML characters
-			expect(result).toContain('&lt;html&gt;');
-			// Should have valid JSDoc structure
-			expect(result).toContain('/**');
-			expect(result).toContain('*/');
+			expect(commentOf(prop)).toBe('// The team to use. @loadOptionsMethod getTeams');
 		});
 
-		it('should include hint in JSDoc when provided', () => {
+		it('should include hint in the comment when provided', () => {
 			const prop: NodeProperty = {
 				name: 'limit',
 				displayName: 'Limit',
@@ -2090,12 +2233,12 @@ describe('generate-types', () => {
 				hint: 'If empty, all the records will be returned',
 				default: 50,
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
+			const result = commentOf(prop);
 			// Should include hint with @hint tag
 			expect(result).toContain('@hint If empty, all the records will be returned');
 		});
 
-		it('should escape HTML in hint text', () => {
+		it('should keep the URL of a link as plain text', () => {
 			const prop: NodeProperty = {
 				name: 'schema',
 				displayName: 'Schema',
@@ -2104,13 +2247,23 @@ describe('generate-types', () => {
 				hint: 'Generate one at <a href="https://example.com">Example</a>',
 				default: '',
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
-			// Should escape HTML in hint
-			expect(result).toContain('@hint');
-			expect(result).toContain('&lt;a href=');
+			const result = commentOf(prop);
+			expect(result).toBe('// Output schema @hint Generate one at Example (https://example.com)');
 		});
 
-		it('should include displayOptions.show in JSDoc when provided', () => {
+		it('should drop a link to the general n8n documentation', () => {
+			const prop: NodeProperty = {
+				name: 'jsCode',
+				displayName: 'JavaScript',
+				type: 'string',
+				description:
+					'Code to run. Use <a href="https://docs.n8n.io/code/builtin/">built-in methods</a>. <a href="https://docs.n8n.io/nodes/n8n-nodes-base.function">Learn more</a>.',
+				default: '',
+			};
+			expect(commentOf(prop)).toBe('// Code to run. Use built-in methods.');
+		});
+
+		it('should include displayOptions.show in the comment when provided', () => {
 			const prop: NodeProperty = {
 				name: 'jsCode',
 				displayName: 'JavaScript Code',
@@ -2124,14 +2277,31 @@ describe('generate-types', () => {
 					},
 				},
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
+			const result = commentOf(prop);
 			// Should include @displayOptions.show tag with conditions
-			expect(result).toContain('@displayOptions.show');
-			expect(result).toContain('language: ["javaScript"]');
-			expect(result).toContain('mode: ["runOnceForAllItems"]');
+			expect(result).toContain('@displayOptions.show language=javaScript, mode=runOnceForAllItems');
 		});
 
-		it('should include displayOptions.hide in JSDoc when provided', () => {
+		it('should write a condition value that is not a plain word as JSON', () => {
+			const prop: NodeProperty = {
+				name: 'field',
+				displayName: 'Field',
+				type: 'string',
+				default: '',
+				displayOptions: {
+					show: {
+						enabled: [true],
+						label: ['true', '', 'two words'],
+						count: [{ _cnd: { gte: 2 } }],
+					},
+				},
+			};
+			expect(commentOf(prop)).toBe(
+				'// @displayOptions.show enabled=true, label="true"|""|"two words", count={"_cnd":{"gte":2}}',
+			);
+		});
+
+		it('should include displayOptions.hide in the comment when provided', () => {
 			const prop: NodeProperty = {
 				name: 'advancedField',
 				displayName: 'Advanced Field',
@@ -2144,10 +2314,9 @@ describe('generate-types', () => {
 					},
 				},
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
+			const result = commentOf(prop);
 			// Should include @displayOptions.hide tag with conditions
-			expect(result).toContain('@displayOptions.hide');
-			expect(result).toContain('mode: ["simple"]');
+			expect(result).toContain('@displayOptions.hide mode=simple');
 		});
 
 		it('should include both show and hide displayOptions when both provided', () => {
@@ -2166,14 +2335,12 @@ describe('generate-types', () => {
 					},
 				},
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
-			expect(result).toContain('@displayOptions.show');
-			expect(result).toContain('resource: ["contact", "deal"]');
-			expect(result).toContain('@displayOptions.hide');
-			expect(result).toContain('operation: ["delete"]');
+			const result = commentOf(prop);
+			expect(result).toContain('@displayOptions.show resource=contact|deal');
+			expect(result).toContain('@displayOptions.hide operation=delete');
 		});
 
-		it('should include builderHint in JSDoc when provided', () => {
+		it('should include builderHint in the comment when provided', () => {
 			const prop: NodeProperty = {
 				name: 'interval',
 				displayName: 'Trigger Interval',
@@ -2185,13 +2352,13 @@ describe('generate-types', () => {
 				},
 				default: {},
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
+			const result = commentOf(prop);
 			// Should include builderHint with @builderHint tag
 			expect(result).toContain('@builderHint You can add multiple intervals');
 			expect(result).toContain('Use Custom (Cron) for more specific scheduling patterns.');
 		});
 
-		it('should escape HTML in builderHint text', () => {
+		it('should strip HTML in builderHint text', () => {
 			const prop: NodeProperty = {
 				name: 'customCode',
 				displayName: 'Custom Code',
@@ -2202,10 +2369,26 @@ describe('generate-types', () => {
 				},
 				default: '',
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
-			// Should escape HTML in builderHint
-			expect(result).toContain('@builderHint');
-			expect(result).toContain('&lt;a href=');
+			const result = commentOf(prop);
+			expect(result).toContain(
+				'@builderHint See documentation (https://docs.example.com) for examples',
+			);
+		});
+
+		it('should keep the lines of a multi-line builderHint', () => {
+			const prop: NodeProperty = {
+				name: 'conditions',
+				displayName: 'Conditions',
+				type: 'filter',
+				builderHint: { propertyHint: 'Rules:\n- first rule\n\n- second rule' },
+				default: {},
+				displayOptions: { show: { mode: ['rules'] } },
+			};
+			expect(generateTypes.generatePropertyComment(prop)).toEqual([
+				'// @builderHint Rules:',
+				'// - first rule',
+				'// - second rule @displayOptions.show mode=rules',
+			]);
 		});
 
 		it('should include unconditional extraTypeDefContent variation below @builderHint, preserving line breaks and tags verbatim', () => {
@@ -2225,20 +2408,24 @@ describe('generate-types', () => {
 				},
 				default: {},
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
-			expect(result).toContain('@builderHint Pass the full resourceMapper object');
-			expect(result).toContain(' * <patterns>');
-			expect(result).toContain(' * <pattern title="autoMap">');
-			expect(result).toContain(" * columns: { mappingMode: 'autoMapInputData' }");
-			expect(result).toContain(' * </pattern>');
-			expect(result).toContain(' * </patterns>');
+			const result = commentOf(prop);
+			expect(result).toBe(
+				[
+					'// Column mapping @builderHint Pass the full resourceMapper object',
+					'// <patterns>',
+					'// <pattern title="autoMap">',
+					"// columns: { mappingMode: 'autoMapInputData' }",
+					'// </pattern>',
+					'// </patterns>',
+				].join('\n'),
+			);
 			// Angle brackets in variation content must NOT be HTML-escaped — the LLM
 			// must see the tags verbatim so it can use them as structural cues.
 			expect(result).not.toContain('&lt;patterns&gt;');
 			expect(result).not.toContain('&lt;pattern title=');
 		});
 
-		it('should escape closing JSDoc sequences inside variation content', () => {
+		it('should keep a closing block-comment sequence inside variation content verbatim', () => {
 			const prop: NodeProperty = {
 				name: 'foo',
 				displayName: 'Foo',
@@ -2250,14 +2437,13 @@ describe('generate-types', () => {
 				},
 				default: '',
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
-			// The literal "*/" would terminate the JSDoc block early; it must be escaped.
-			expect(result).not.toContain('block end */ inside');
-			expect(result).toContain('block end *\\/ inside');
+			const result = commentOf(prop);
+			// A line comment has no end marker, so the content needs no escape.
+			expect(result).toContain('// block end */ inside example');
 		});
 
 		it('should skip param-level variations whose displayOptions cannot be evaluated at file/property scope', () => {
-			// Param-level emission (generatePropertyJSDoc, generateNestedPropertyJSDoc) has
+			// Param-level emission (generatePropertyComment) has
 			// no discriminator combo, so any gated variation is dropped — those belong on the
 			// node-level builderHint where the codegen can route them per narrowed type.
 			const prop: NodeProperty = {
@@ -2274,22 +2460,68 @@ describe('generate-types', () => {
 				},
 				default: '',
 			};
-			const result = generateTypes.generatePropertyJSDoc(prop);
+			const result = commentOf(prop);
 			expect(result).toContain('always shown');
 			expect(result).not.toContain('gated content');
 		});
 	});
 
-	describe('generateNodeJSDoc', () => {
-		it('should generate node-level JSDoc with description', () => {
-			const result = generateTypes.generateNodeJSDoc(mockGmailNode);
-			expect(result).toContain('Gmail');
-			expect(result).toContain('Send and receive emails using Gmail');
+	describe('generateNodeTypeFile header', () => {
+		/** The comment lines above the first type of a definition. */
+		const headerOf = (node: NodeTypeDescription): string => {
+			const lines = generateTypes.generateNodeTypeFile(node).split('\n');
+			const end = lines.findIndex((line) => !line.startsWith('//'));
+			return lines.slice(0, end === -1 ? lines.length : end).join('\n');
+		};
+
+		it('should start with the display name, the version and the description', () => {
+			const result = generateTypes.generateNodeTypeFile(mockGmailNode);
+			expect(result.split('\n')[0]).toBe('// Gmail v2.1 — Send and receive emails using Gmail');
 		});
 
-		it('should include Node Types label', () => {
-			const result = generateTypes.generateNodeJSDoc(mockGmailNode);
-			expect(result).toContain('Node Types');
+		it('should show the compact SDK call with the credential keys on the second line', () => {
+			const result = generateTypes.generateNodeTypeFile(mockGmailNode);
+			expect(result.split('\n')[1]).toBe(
+				"// node('gmail', name, params, { credentials: { gmailOAuth2 } })",
+			);
+		});
+
+		it('should mark an optional credential and list the alternatives', () => {
+			const result = generateTypes.generateNodeTypeFile(mockHttpRequestNode);
+			expect(result.split('\n')[1]).toBe(
+				"// node('httpRequest', name, params, { credentials: { httpBasicAuth? | httpDigestAuth? | httpHeaderAuth? } })",
+			);
+		});
+
+		it('should name the version in the call when the node has a later version', () => {
+			const older = { ...mockGmailNode, version: [2], defaultVersion: 2.1 };
+			const [title, usage] = generateTypes.generateNodeTypeFile(older).split('\n');
+			expect(title).toBe('// Gmail v2 — Send and receive emails using Gmail');
+			expect(usage).toBe(
+				"// node('gmail', name, params, { version: 2, credentials: { gmailOAuth2 } })",
+			);
+		});
+
+		it('should keep the full node type of a package that has no short form', () => {
+			const community = { ...mockHttpRequestNode, name: 'n8n-nodes-acme.acme', credentials: [] };
+			expect(generateTypes.generateNodeTypeFile(community).split('\n')[1]).toBe(
+				"// node('n8n-nodes-acme.acme', name, params)",
+			);
+		});
+
+		it.each([
+			['n8n-nodes-base.if', 'ifElse(name, params)'],
+			['n8n-nodes-base.switch', 'switchCase(name, params)'],
+			['n8n-nodes-base.merge', 'merge(name, params)'],
+			['n8n-nodes-base.splitInBatches', 'splitInBatches(name, params)'],
+		])('should use the factory of its own for %s', (name, usage) => {
+			const node = { ...mockHttpRequestNode, name, credentials: [] };
+			expect(generateTypes.generateNodeTypeFile(node).split('\n')[1]).toBe(`// ${usage}`);
+		});
+
+		it('should show the tool variant of a node that is usable as a tool', () => {
+			const result = headerOf({ ...mockGmailNode, usableAsTool: true });
+			expect(result.split('\n')[2]).toBe("// As AI tool: tool('gmailTool', ...)");
 		});
 
 		it('should emit node-level @builderHint searchHint at the file header', () => {
@@ -2299,21 +2531,19 @@ describe('generate-types', () => {
 					searchHint: 'AI Agent — wire subnodes via the config object',
 				},
 			};
-			const result = generateTypes.generateNodeJSDoc(node);
-			expect(result).toContain('@builderHint AI Agent — wire subnodes via the config object');
+			const result = headerOf(node);
+			expect(result).toContain('// @builderHint AI Agent — wire subnodes via the config object');
 		});
 
-		it('should mark a hidden node as deprecated above its description', () => {
+		it('should mark a hidden node as deprecated above the call to copy', () => {
 			const node = { ...mockGmailNode, hidden: true };
 
-			const result = generateTypes.generateNodeJSDoc(node);
+			const result = headerOf(node);
 
-			expect(result).toContain('@deprecated');
+			expect(result).toContain('// @deprecated');
 			expect(result).toContain('Do not use it in a new workflow');
-			// The reader must meet the marker before the parameters.
-			expect(result.indexOf('@deprecated')).toBeLessThan(
-				result.indexOf('Send and receive emails using Gmail'),
-			);
+			// The reader must meet the marker before the call and the parameters.
+			expect(result.indexOf('@deprecated')).toBeLessThan(result.indexOf("node('gmail'"));
 		});
 
 		it('should name the replacement node from the builder hint of a hidden node', () => {
@@ -2323,14 +2553,14 @@ describe('generate-types', () => {
 				builderHint: { searchHint: 'Use `n8n-nodes-base.httpRequestTool` instead.' },
 			};
 
-			const result = generateTypes.generateNodeJSDoc(node);
+			const result = headerOf(node);
 
 			expect(result).toContain('@deprecated');
 			expect(result).toContain('@builderHint Use `n8n-nodes-base.httpRequestTool` instead.');
 		});
 
 		it('should not mark a visible node as deprecated', () => {
-			const result = generateTypes.generateNodeJSDoc(mockGmailNode);
+			const result = generateTypes.generateNodeTypeFile(mockGmailNode);
 
 			expect(result).not.toContain('@deprecated');
 		});
@@ -2348,10 +2578,10 @@ describe('generate-types', () => {
 					],
 				},
 			};
-			const result = generateTypes.generateNodeJSDoc(node);
+			const result = headerOf(node);
 			// Unconditional variation lands at file header.
-			expect(result).toContain(' * <pattern>always</pattern>');
-			// Gated variation does NOT — it's emitted per-combo via emitNodeHintForCombo.
+			expect(result).toContain('// <pattern>always</pattern>');
+			// Gated variation does NOT — it goes to the section of the combination it matches.
 			expect(result).not.toContain('insert-only');
 		});
 	});
@@ -2657,8 +2887,8 @@ describe('generate-types', () => {
 
 			const content = generateTypes.generateSingleVersionTypeFile(node, 2.7);
 			expect(content.match(/botProfile\?:/g)).toHaveLength(1);
-			expect(content).toContain('/** new');
-			expect(content).not.toContain('/** old');
+			expect(content).toContain('botProfile?: string // new');
+			expect(content).not.toContain('// old');
 		});
 	});
 
@@ -2679,9 +2909,9 @@ describe('generate-types', () => {
 				resource: 'message',
 				operation: 'post',
 			});
-			expect(line).toContain('text?: string | Expression<string>;');
-			expect(line).toContain('@displayOptions.show { messageType: ["text"] }');
-			expect(line).toContain('@required when the displayOptions conditions above match');
+			expect(line).toBe(
+				'\ttext?: string // Message Text @displayOptions.show messageType=text @required when shown',
+			);
 		});
 
 		it('should keep a property required when the combination satisfies every condition', () => {
@@ -2690,8 +2920,7 @@ describe('generate-types', () => {
 				operation: 'post',
 				messageType: 'text',
 			});
-			expect(line).toContain('text: string | Expression<string>;');
-			expect(line).not.toContain('@required');
+			expect(line).toBe('\ttext: string // Message Text');
 		});
 
 		it('should treat a hide on a discriminator the combination does not match as decided', () => {
@@ -2705,9 +2934,7 @@ describe('generate-types', () => {
 				displayOptions: { hide: { operation: ['execute'] } },
 			};
 			const line = generateTypes.generatePropertyLine(table, false, { operation: 'insert' });
-			expect(line).toContain('table: string | Expression<string>;');
-			expect(line).not.toContain('@displayOptions');
-			expect(line).not.toContain('@required');
+			expect(line).toBe('\ttable: string');
 		});
 
 		it('should keep a property required when only @version gates it', () => {
@@ -2716,14 +2943,25 @@ describe('generate-types', () => {
 				displayOptions: { show: { '@version': [{ _cnd: { gte: 2 } }] } },
 			};
 			const line = generateTypes.generatePropertyLine(prop, false);
-			expect(line).toContain('text: string | Expression<string>;');
-			expect(line).not.toContain('@required');
+			expect(line).toBe('\ttext: string // Message Text');
 		});
 
 		it('should not add the @required tag to an optional property', () => {
 			const line = generateTypes.generatePropertyLine({ ...text, required: false }, true);
-			expect(line).toContain('text?: string | Expression<string>;');
+			expect(line).toMatch(/^\ttext\?: string /);
 			expect(line).not.toContain('@required');
+		});
+
+		it('should put a comment of several lines above the property', () => {
+			const line = generateTypes.generatePropertyLine(
+				{ ...text, builderHint: { propertyHint: 'First line\nSecond line' }, displayOptions: {} },
+				false,
+			);
+			expect(line).toBe(
+				['\t// Message Text @builderHint First line', '\t// Second line', '\ttext: string'].join(
+					'\n',
+				),
+			);
 		});
 	});
 
@@ -2803,32 +3041,31 @@ describe('generate-types', () => {
 			expect(result).toContain('Gmail');
 			expect(result).toContain('Send and receive emails using Gmail');
 
-			// Should NOT have imports (simplified output for LLM)
-			expect(result).not.toMatch(/^import type/m);
+			// Should NOT have imports or exports: the text is read, not compiled
+			expect(result).not.toMatch(/^import /m);
+			expect(result).not.toMatch(/^export /m);
 
-			// Should have discriminated union types (with version suffix to avoid duplicates)
-			expect(result).toContain('GmailV21MessageSendParams');
-			expect(result).toContain('GmailV21Params');
-
-			// Should have credentials type
-			expect(result).toContain('GmailV21Credentials');
-			expect(result).toContain('gmailOAuth2');
+			// Should have one params type for each resource/operation, under a comment that names it
 			expect(result).toContain(
-				'config: NodeConfig<GmailV21Params> & { credentials?: GmailV21Credentials }',
+				'// resource=message, operation=send: Send an email\ntype MessageSendParams = {',
 			);
-			expect(result).not.toContain('credentials?: GmailV21Credentials;\n');
+			expect(result).toContain('type LabelCreateParams = {');
 
-			// Should have node type
-			expect(result).toContain('GmailNode');
-			expect(result).toContain("type: 'n8n-nodes-base.gmail'");
+			// Should show the node type and the credentials in the call to copy
+			expect(result).toContain("// node('gmail', name, params, { credentials: { gmailOAuth2 } })");
+
+			// Should NOT have the wrapper types that only made the file valid TypeScript
+			expect(result).not.toContain('NodeConfig<');
+			expect(result).not.toContain('CredentialReference');
+			expect(result).not.toContain('Expression<');
+			expect(result).not.toContain("type: 'n8n-nodes-base.gmail'");
 		});
 
 		it('should generate type file for HTTP Request (no discriminators)', () => {
 			const result = generateTypes.generateNodeTypeFile(mockHttpRequestNode);
 
-			// Should have simple interface
-			expect(result).toContain('HttpRequestV42Params');
-			expect(result).toContain('interface');
+			// Should have one params type
+			expect(result.match(/^type \w+ = /gm)).toEqual(['type Params = ']);
 
 			// Should have method options
 			expect(result).toContain("'GET'");
@@ -2838,8 +3075,27 @@ describe('generate-types', () => {
 		it('should mark trigger nodes correctly', () => {
 			const result = generateTypes.generateNodeTypeFile(mockTriggerNode);
 
-			// Should indicate it's a trigger
-			expect(result).toContain('isTrigger: true');
+			// Should show the trigger factory in the call to copy
+			expect(result.split('\n')[1]).toBe("// trigger('scheduleTrigger', name, params)");
+		});
+
+		it('should mark a node of the trigger group as a trigger when its outputs are dynamic', () => {
+			const webhookLike = { ...mockTriggerNode, outputs: '={{ $parameter.outputs }}' };
+			const result = generateTypes.generateNodeTypeFile(webhookLike);
+
+			expect(result.split('\n')[1]).toBe("// trigger('scheduleTrigger', name, params)");
+		});
+
+		it('should not mark a node with dynamic inputs as a trigger', () => {
+			// The inputs of AI Agent and Merge are an expression: unknown, not absent.
+			const agentLike = {
+				...mockHttpRequestNode,
+				credentials: [],
+				inputs: '={{ $parameter.inputs }}',
+			};
+			const result = generateTypes.generateNodeTypeFile(agentLike);
+
+			expect(result.split('\n')[1]).toBe("// node('httpRequest', name, params)");
 		});
 
 		it('should not mark AI sub-tool nodes as triggers', () => {
@@ -2859,7 +3115,10 @@ describe('generate-types', () => {
 
 			const result = generateTypes.generateNodeTypeFile(subToolNode);
 
-			expect(result).not.toContain('isTrigger: true');
+			expect(result).not.toContain('trigger(');
+			expect(result.split('\n')[1]).toBe(
+				"// tool('n8n-nodes-langchain.mcpClientTool', name, params)",
+			);
 		});
 
 		it('should generate types for constant expression connections (community node pattern)', () => {
@@ -2879,11 +3138,9 @@ describe('generate-types', () => {
 
 			const result = generateTypes.generateNodeTypeFile(dynamicNode);
 
-			expect(result).toContain("type: 'n8n-nodes-firecrawl.firecrawl'");
+			// No ai_* literals in the expression: no subnode slots, not a trigger
+			expect(result.split('\n')[1]).toBe("// node('n8n-nodes-firecrawl.firecrawl', name, params)");
 			expect(result).toContain('url');
-			// No ai_* literals in the expression: no subnode config, not a trigger
-			expect(result).not.toContain('SubnodeConfig');
-			expect(result).not.toContain('isTrigger: true');
 		});
 
 		it('should generate types for dynamic expression inputs (agent pattern)', () => {
@@ -2904,20 +3161,20 @@ describe('generate-types', () => {
 				properties: [{ name: 'prompt', displayName: 'Prompt', type: 'string', default: '' }],
 			};
 
-			// Legacy single-file generator (runtime synthesis path): generates
-			// the parameter types; it emits no subnode config for any node.
-			const legacyResult = generateTypes.generateNodeTypeFile(dynamicAgentNode);
-			expect(legacyResult).toContain('CustomAgentV1Params');
-			expect(legacyResult).toContain('prompt');
+			// ai_* types are extracted lexically from the expression source.
+			// Required status can't be reliably determined from expressions, so
+			// all are optional unless declared via builderHint.inputs.
+			const usage =
+				"// node('n8n-nodes-custom.customAgent', name, params, { subnodes: { model? (one or array), memory? } })";
 
-			// Per-version generator (build-time path): ai_* types are extracted
-			// lexically from the expression source. Required status can't be
-			// reliably determined from expressions, so all are optional unless
-			// declared via builderHint.inputs.
+			// Single-text generator (runtime synthesis path)
+			const runtimeResult = generateTypes.generateNodeTypeFile(dynamicAgentNode);
+			expect(runtimeResult.split('\n')[1]).toBe(usage);
+			expect(runtimeResult).toContain('prompt');
+
+			// Per-version generator (build-time path)
 			const versionResult = generateTypes.generateSingleVersionTypeFile(dynamicAgentNode, 1);
-			expect(versionResult).toContain('SubnodeConfig');
-			expect(versionResult).toContain('model?: LanguageModelInstance');
-			expect(versionResult).toContain('memory?: MemoryInstance');
+			expect(versionResult.split('\n')[1]).toBe(usage);
 		});
 
 		it('should emit helper type for resourceMapper properties', () => {
@@ -2945,12 +3202,114 @@ describe('generate-types', () => {
 
 			const result = generateTypes.generateNodeTypeFile(sheetsLikeNode);
 
-			expect(result).toContain('type ResourceMapperField = {');
-			expect(result).toContain('mappingMode: string;');
+			expect(result).toContain('type ResourceMapperValue = { mappingMode: string;');
 			expect(result).toContain('value?: null | Record<string, unknown>;');
-			expect(result).toContain('schema?: ResourceMapperField[]');
-			expect(result).toContain('columns?: ResourceMapperValue;');
-			expect(result).not.toContain('columns?: string;');
+			expect(result).toContain('matchingColumns?: string[];');
+			expect(result).toContain('schema?: Array<{ id?: string;');
+			expect(result).toContain('\tcolumns?: ResourceMapperValue //');
+			expect(result).not.toContain('columns?: string');
+		});
+
+		it('should emit no helper type that the parameters do not use', () => {
+			const result = generateTypes.generateNodeTypeFile(mockHttpRequestNode);
+
+			expect(result.match(/^type \w+/gm)).toEqual(['type Params']);
+		});
+
+		it('should describe the filter value in full for a node without the short form', () => {
+			const node: NodeTypeDescription = {
+				...mockHttpRequestNode,
+				name: 'n8n-nodes-acme.router',
+				properties: [
+					{ name: 'conditions', displayName: 'Conditions', type: 'filter', default: {} },
+				],
+			};
+			const result = generateTypes.generateNodeTypeFile(node);
+
+			expect(result).toContain(
+				"type FilterValue = { conditions: FilterCondition[]; combinator: 'and'|'or'; options: {",
+			);
+			expect(result).not.toContain('FilterCondition[] |');
+		});
+
+		it.each([
+			['n8n-nodes-base.if', 2.3],
+			['n8n-nodes-base.filter', 2.3],
+			['n8n-nodes-base.switch', 3.4],
+		])('should describe the short filter value as the one to write for %s', (name, version) => {
+			const node: NodeTypeDescription = {
+				...mockHttpRequestNode,
+				name,
+				version,
+				defaultVersion: version,
+				properties: [
+					{ name: 'conditions', displayName: 'Conditions', type: 'filter', default: {} },
+				],
+			};
+			const result = generateTypes.generateNodeTypeFile(node);
+
+			expect(result).toContain('// Write the conditions array.');
+			expect(result).toContain(
+				"type FilterValue = FilterCondition[] | { conditions: FilterCondition[]; combinator?: 'and'|'or'; options?: {",
+			);
+			expect(result).toContain('rightValue?: unknown');
+		});
+
+		it('should describe the short assignments value for Edit Fields (Set) v3.3+ only', () => {
+			const setNode = (name: string, version: number): NodeTypeDescription => ({
+				...mockHttpRequestNode,
+				name,
+				version,
+				defaultVersion: version,
+				properties: [
+					{
+						name: 'assignments',
+						displayName: 'Fields to Set',
+						type: 'assignmentCollection',
+						default: {},
+					},
+				],
+			});
+			const short =
+				'type AssignmentCollectionValue = Array<{ name: string; value: unknown; type?: ';
+			const full =
+				'type AssignmentCollectionValue = { assignments: Array<{ id: string; name: string; value: unknown; type: ';
+
+			const current = generateTypes.generateNodeTypeFile(setNode('n8n-nodes-base.set', 3.4));
+			expect(current).toContain('// Write the array of fields. The SDK adds id,');
+			expect(current).toContain(short);
+
+			expect(generateTypes.generateNodeTypeFile(setNode('n8n-nodes-base.set', 3.2))).toContain(
+				full,
+			);
+			expect(generateTypes.generateNodeTypeFile(setNode('n8n-nodes-acme.set', 3.4))).toContain(
+				full,
+			);
+		});
+
+		it('should name the resource locator type when the parameters use it several times', () => {
+			const locator = (name: string): NodeProperty => ({
+				name,
+				displayName: name,
+				type: 'resourceLocator',
+				default: { mode: 'list', value: '' },
+				modes: [{ name: 'list' }, { name: 'id' }],
+			});
+			const inline = "{ __rl: true; mode: 'list'|'id'; value: string; cachedResultName?: string }";
+			const withLocators = (properties: NodeProperty[]): string =>
+				generateTypes.generateNodeTypeFile({ ...mockHttpRequestNode, properties });
+
+			const one = withLocators([locator('channelId')]);
+			expect(one).toContain(`channelId?: ${inline}`);
+			expect(one).not.toContain('ResourceLocator<');
+
+			const two = withLocators([locator('channelId'), locator('userId')]);
+			expect(two).toContain(
+				'type ResourceLocator<Mode> = { __rl: true; mode: Mode; value: string; cachedResultName?: string }',
+			);
+			expect(two).toContain("channelId?: ResourceLocator<'list'|'id'>");
+			expect(two).toContain("userId?: ResourceLocator<'list'|'id'>");
+			expect(two).not.toContain(inline);
 		});
 
 		// Regression: required string with default: '' used to emit
@@ -2979,28 +3338,8 @@ describe('generate-types', () => {
 
 			const result = generateTypes.generateNodeTypeFile(splitOutLike);
 
-			expect(result).toMatch(/fieldToSplitOut:\s*string\s*\|/);
+			expect(result).toMatch(/^\tfieldToSplitOut: string\b/m);
 			expect(result).not.toMatch(/fieldToSplitOut\?:/);
-		});
-	});
-
-	describe('generateIndexFile', () => {
-		it('should generate re-exports for all nodes', () => {
-			const nodes = [mockHttpRequestNode, mockGmailNode];
-			const result = generateTypes.generateIndexFile(nodes);
-
-			// Should re-export all nodes
-			expect(result).toContain("export * from './nodes/n8n-nodes-base/httpRequest'");
-			expect(result).toContain("export * from './nodes/n8n-nodes-base/gmail'");
-
-			// Should have header
-			expect(result).toContain('Generated Node Types');
-			expect(result).toContain('Do not edit manually');
-
-			// Should have AllNodeTypes union
-			expect(result).toContain('AllNodeTypes');
-			expect(result).toContain('HttpRequestNode');
-			expect(result).toContain('GmailNode');
 		});
 	});
 
@@ -3078,6 +3417,26 @@ describe('generate-types', () => {
 			expect(
 				findDuplicateTypeMembers('type T = { a?: string; b?: { c?: 1; c?: 2 }; a?: 1 };'),
 			).toEqual(['c', 'a']);
+		});
+
+		it('findDuplicateTypeMembers should read members that end at the line end', () => {
+			const source = [
+				'type Params = {',
+				"\ta?: 'x' | 'y' // it's a { comment }",
+				'\tb?: { // opens a scope',
+				'\t\tc?: string',
+				'\t\tc?: number',
+				'\t}',
+				'\ta?: string',
+				'}',
+			].join('\n');
+			expect(findDuplicateTypeMembers(source)).toEqual(['c', 'a']);
+		});
+
+		it('findDuplicateTypeMembers should read the members of a grouped declaration', () => {
+			expect(
+				findDuplicateTypeMembers('type OutputItem = {\n\tid?, name?: string\n\tid?: number\n}'),
+			).toEqual(['id']);
 		});
 
 		it('should emit no duplicate members for same-named nested declarations', () => {
@@ -3178,7 +3537,7 @@ describe('generate-types', () => {
 	// =========================================================================
 
 	describe('credentialsSelect type handling', () => {
-		it('should map credentialsSelect type to string | Expression<string>', () => {
+		it('should map credentialsSelect type to string', () => {
 			const prop: NodeProperty = {
 				name: 'nodeCredentialType',
 				displayName: 'Credential Type',
@@ -3186,7 +3545,7 @@ describe('generate-types', () => {
 				default: '',
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toBe('string | Expression<string>');
+			expect(result).toBe('string');
 		});
 
 		it('should map genericAuthType credentialsSelect to union of known values', () => {
@@ -3207,10 +3566,10 @@ describe('generate-types', () => {
 			expect(result).toContain("'httpTemplatedCustomAuth'");
 			expect(result).toContain("'oAuth1Api'");
 			expect(result).toContain("'oAuth2Api'");
-			expect(result).toContain('Expression<string>');
+			expect(result).not.toContain('Expression<');
 		});
 
-		it('should emit steering JSDoc for genericAuthType', () => {
+		it('should emit a steering comment for genericAuthType', () => {
 			const prop: NodeProperty = {
 				name: 'genericAuthType',
 				displayName: 'Generic Auth Type',
@@ -3220,6 +3579,19 @@ describe('generate-types', () => {
 			const line = generateTypes.generatePropertyLine(prop, true);
 			expect(line).toContain('httpTemplatedCustomAuth');
 			expect(line).toContain('do NOT use httpBearerAuth');
+		});
+
+		it('should not add the steering comment when the node has a builder hint for genericAuthType', () => {
+			const prop: NodeProperty = {
+				name: 'genericAuthType',
+				displayName: 'Generic Auth Type',
+				type: 'credentialsSelect',
+				builderHint: { propertyHint: 'Default to httpTemplatedCustomAuth.' },
+				default: '',
+			};
+			const line = generateTypes.generatePropertyLine(prop, true);
+			expect(line).toContain('// @builderHint Default to httpTemplatedCustomAuth.');
+			expect(line).not.toContain('do NOT use httpBearerAuth');
 		});
 
 		it('should NOT skip credentialsSelect properties in type generation', () => {
@@ -3278,7 +3650,7 @@ describe('generate-types', () => {
 			expect(result).toContain('genericAuthType');
 		});
 
-		it('should include generic auth credentials in credentials interface when genericAuthType is present', () => {
+		it('should include generic auth credentials in the call to copy when genericAuthType is present', () => {
 			const nodeWithGenericAuth: NodeTypeDescription = {
 				name: 'n8n-nodes-base.httpRequest',
 				displayName: 'HTTP Request',
@@ -3300,21 +3672,10 @@ describe('generate-types', () => {
 
 			const result = generateTypes.generateNodeTypeFile(nodeWithGenericAuth);
 
-			// Credentials interface should include generic auth types
-			expect(result).toContain('HttpRequestV43Credentials');
-			expect(result).toContain('httpSslAuth');
-			expect(result).toContain('httpBasicAuth');
-			expect(result).toContain('httpBearerAuth');
-			expect(result).toContain('httpDigestAuth');
-			expect(result).toContain('httpHeaderAuth');
-			expect(result).toContain('httpQueryAuth');
-			expect(result).toContain('httpCustomAuth');
-			expect(result).toContain('oAuth1Api');
-			expect(result).toContain('oAuth2Api');
-
-			// Should include JSDoc comment explaining the genericAuthType relationship
-			expect(result).toContain(
-				"Generic auth credentials - set the 'genericAuthType' config parameter to select which one to use",
+			// The credential keys should include the generic auth types. The
+			// `genericAuthType` parameter in the same file selects one of them.
+			expect(result.split('\n')[1]).toBe(
+				"// node('httpRequest', name, params, { credentials: { httpSslAuth? | httpBasicAuth? | httpBearerAuth? | httpDigestAuth? | httpHeaderAuth? | httpQueryAuth? | httpCustomAuth? | httpTemplatedCustomAuth? | oAuth1Api? | oAuth2Api? } })",
 			);
 		});
 
@@ -3342,7 +3703,9 @@ describe('generate-types', () => {
 			const result = generateTypes.generateNodeTypeFile(nodeWithoutGenericAuth);
 
 			// Should have slackApi credential
-			expect(result).toContain('slackApi');
+			expect(result.split('\n')[1]).toBe(
+				"// node('slack', name, params, { credentials: { slackApi } })",
+			);
 
 			// Should NOT have generic auth credentials
 			expect(result).not.toContain('httpBasicAuth');
@@ -3373,8 +3736,7 @@ describe('generate-types', () => {
 			};
 			const result = generateTypes.mapPropertyType(prop);
 			// credentialsSelect should be mapped to string, not skipped
-			expect(result).toContain('credentialType');
-			expect(result).toContain('string | Expression<string>');
+			expect(result).toContain('credentialType?: string');
 			expect(result).toContain('timeout');
 		});
 
@@ -3401,11 +3763,10 @@ describe('generate-types', () => {
 			};
 			const result = generateTypes.mapPropertyType(prop);
 			// credentialsSelect should be mapped to string, not skipped
-			expect(result).toContain('credentialType');
-			expect(result).toContain('string | Expression<string>');
+			expect(result).toContain('credentialType?: string');
 		});
 
-		it('should generate JSDoc with displayOptions.show even without description', () => {
+		it('should generate a comment with displayOptions.show even without description', () => {
 			const prop: NodeProperty = {
 				name: 'genericAuthType',
 				displayName: 'Generic Auth Type',
@@ -3419,10 +3780,8 @@ describe('generate-types', () => {
 			};
 			const result = generateTypes.generatePropertyLine(prop, true);
 
-			// Should have JSDoc comment with displayOptions.show
-			expect(result).toContain('/**');
-			expect(result).toContain('@displayOptions.show');
-			expect(result).toContain('authentication: ["genericCredentialType"]');
+			// Should have a comment with displayOptions.show
+			expect(result).toContain('@displayOptions.show authentication=genericCredentialType');
 		});
 
 		it('should include displayOptions.show in generated Config for credentialsSelect properties', () => {
@@ -3462,9 +3821,8 @@ describe('generate-types', () => {
 
 			const result = generateTypes.generateDiscriminatedUnion(nodeWithCredentialsSelect);
 
-			// genericAuthType should have displayOptions.show in JSDoc
-			expect(result).toContain('@displayOptions.show');
-			expect(result).toContain('authentication: ["genericCredentialType"]');
+			// genericAuthType should have displayOptions.show in its comment
+			expect(result).toContain('@displayOptions.show authentication=genericCredentialType');
 		});
 	});
 
@@ -3564,11 +3922,8 @@ describe('generate-types', () => {
 
 			const result = generateTypes.generateNodeTypeFile(node);
 
-			expect(result).toMatch(
-				/@displayOptions\.show \{ resource: \["database"\], operation: \["executeQuery"\] \}/,
-			);
-			expect(result).not.toMatch(/@displayOptions\.hide.*useLegacySql/);
-			expect(result).not.toMatch(/@displayOptions\.show \{[^}]*useLegacySql/);
+			expect(result).toContain('@displayOptions.show resource=database, operation=executeQuery');
+			expect(result).not.toContain('useLegacySql');
 		});
 
 		// End-to-end via the discriminator-split codegen path. Pushbullet's `value`
@@ -3628,9 +3983,8 @@ describe('generate-types', () => {
 
 			const result = generateTypes.generateNodeTypeFile(node);
 
-			expect(result).toMatch(/@displayOptions\.hide \{ target: \["default"\] \}/);
-			expect(result).not.toMatch(/@displayOptions\.hide \{[^}]*device_iden/);
-			expect(result).not.toMatch(/@displayOptions\.show \{[^}]*target.*device_iden/);
+			expect(result).toContain('@displayOptions.hide target=default');
+			expect(result).not.toContain('device_iden');
 		});
 	});
 
@@ -3645,7 +3999,7 @@ describe('generate-types', () => {
 				version: 1, // Single number, not array
 			};
 			const result = generateTypes.generateNodeTypeFile(node);
-			expect(result).toContain('V1Params');
+			expect(result.split('\n')[0]).toMatch(/^\/\/ HTTP Request v1 /);
 		});
 
 		it('should handle null defaults', () => {
@@ -3656,7 +4010,7 @@ describe('generate-types', () => {
 				default: null,
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toBe('string | Expression<string>');
+			expect(result).toBe('string');
 		});
 
 		it('should handle options with numeric values', () => {
@@ -3672,7 +4026,7 @@ describe('generate-types', () => {
 				default: 1,
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toBe('1 | 2 | 3 | Expression<number>');
+			expect(result).toBe('1|2|3');
 		});
 
 		it('should handle options with boolean values', () => {
@@ -3687,7 +4041,7 @@ describe('generate-types', () => {
 				default: true,
 			};
 			const result = generateTypes.mapPropertyType(prop);
-			expect(result).toBe('true | false | Expression<boolean>');
+			expect(result).toBe('true|false');
 		});
 
 		it('should handle AI connection types in inputs/outputs', () => {
@@ -3707,8 +4061,12 @@ describe('generate-types', () => {
 				properties: [],
 			};
 			const result = generateTypes.generateNodeTypeFile(aiNode);
-			// Should handle AI inputs correctly
-			expect(result).toBeDefined();
+			// Should show the sub-node slots of the AI inputs in the call to copy
+			expect(result.split('\n')[1]).toBe(
+				"// node('langchain.agent', name, params, { subnodes: { model? (one or array), memory?, tools? (array) } })",
+			);
+			// A node without parameters has an empty params type
+			expect(result).toContain('type Params = {}');
 		});
 
 		it('should escape property names that are reserved words', () => {
@@ -4055,49 +4413,58 @@ describe('generate-types', () => {
 			});
 		});
 
-		describe('generateNodeTypeFile with @subnodeType JSDoc', () => {
-			it('should add @subnodeType JSDoc tag for language model nodes', () => {
-				const result = generateTypes.generateNodeTypeFile(mockLanguageModelNode);
+		describe('generateNodeTypeFile with the factory of an AI sub-node', () => {
+			/** The factory in the call to copy, on the second line of a definition. */
+			const factoryOf = (node: NodeTypeDescription): string | undefined =>
+				/^\/\/ (\w+)\(/.exec(generateTypes.generateNodeTypeFile(node).split('\n')[1])?.[1];
 
-				expect(result).toContain('@subnodeType ai_languageModel');
+			it('should show the languageModel factory for language model nodes', () => {
+				expect(factoryOf(mockLanguageModelNode)).toBe('languageModel');
 			});
 
-			it('should add @subnodeType JSDoc tag for tool nodes', () => {
-				const result = generateTypes.generateNodeTypeFile(mockToolCodeNode);
-
-				expect(result).toContain('@subnodeType ai_tool');
+			it('should show the tool factory for tool nodes', () => {
+				expect(factoryOf(mockToolCodeNode)).toBe('tool');
 			});
 
-			it('should add @subnodeType JSDoc tag for memory nodes', () => {
-				const result = generateTypes.generateNodeTypeFile(mockMemoryNode);
-
-				expect(result).toContain('@subnodeType ai_memory');
+			it('should show the memory factory for memory nodes', () => {
+				expect(factoryOf(mockMemoryNode)).toBe('memory');
 			});
 
-			it('should NOT add @subnodeType for nodes with main output', () => {
-				const result = generateTypes.generateNodeTypeFile(mockAgentNode);
-
-				expect(result).not.toContain('@subnodeType');
+			it('should show the node factory for nodes with main output', () => {
+				expect(factoryOf(mockAgentNode)).toBe('node');
 			});
 
-			it('should add @subnodeType for all AI subnode categories', () => {
-				const resultEmbedding = generateTypes.generateNodeTypeFile(mockEmbeddingNode);
-				expect(resultEmbedding).toContain('@subnodeType ai_embedding');
+			it('should show the factory of every AI subnode category', () => {
+				expect(factoryOf(mockEmbeddingNode)).toBe('embedding');
+				expect(factoryOf(mockVectorStoreNode)).toBe('vectorStore');
+				expect(factoryOf(mockRetrieverNode)).toBe('retriever');
+				expect(factoryOf(mockDocumentLoaderNode)).toBe('documentLoader');
+				expect(factoryOf(mockTextSplitterNode)).toBe('textSplitter');
+				expect(factoryOf(mockOutputParserNode)).toBe('outputParser');
+				expect(factoryOf({ ...mockOutputParserNode, outputs: ['ai_reranker'] })).toBe('reranker');
+			});
 
-				const resultVectorStore = generateTypes.generateNodeTypeFile(mockVectorStoreNode);
-				expect(resultVectorStore).toContain('@subnodeType ai_vectorStore');
+			it('should take the factory of a node with dynamic outputs from builderHint.outputs', () => {
+				const vectorStore = {
+					...mockVectorStoreNode,
+					outputs: '={{ $parameter.mode }}',
+					builderHint: {
+						outputs: {
+							main: { displayOptions: { show: { mode: ['insert'] } } },
+							ai_vectorStore: { displayOptions: { show: { mode: ['retrieve'] } } },
+							ai_tool: { displayOptions: { show: { mode: ['retrieve-as-tool'] } } },
+						},
+					},
+					properties: [],
+				};
+				const factoryForMode = (mode: string): string | undefined =>
+					/^\/\/ (\w+)\(/.exec(
+						generateTypes.generateDiscriminatorFile(vectorStore, 1, { mode }, []).split('\n')[1],
+					)?.[1];
 
-				const resultRetriever = generateTypes.generateNodeTypeFile(mockRetrieverNode);
-				expect(resultRetriever).toContain('@subnodeType ai_retriever');
-
-				const resultDocument = generateTypes.generateNodeTypeFile(mockDocumentLoaderNode);
-				expect(resultDocument).toContain('@subnodeType ai_document');
-
-				const resultTextSplitter = generateTypes.generateNodeTypeFile(mockTextSplitterNode);
-				expect(resultTextSplitter).toContain('@subnodeType ai_textSplitter');
-
-				const resultOutputParser = generateTypes.generateNodeTypeFile(mockOutputParserNode);
-				expect(resultOutputParser).toContain('@subnodeType ai_outputParser');
+				expect(factoryForMode('insert')).toBe('node');
+				expect(factoryForMode('retrieve')).toBe('vectorStore');
+				expect(factoryForMode('retrieve-as-tool')).toBe('tool');
 			});
 		});
 
@@ -4325,120 +4692,67 @@ describe('generate-types', () => {
 			});
 		});
 
-		describe('generateSharedFile', () => {
-			it('should generate _shared.ts with credentials for resource/operation node', () => {
-				const content = generateTypes.generateSharedFile(mockFreshserviceNode, 1);
-
-				// Should have header
-				expect(content).toContain('Freshservice Node - Version 1 - Shared Types');
-
-				// Should have credentials
-				expect(content).toContain('FreshserviceV1Credentials');
-				expect(content).toContain('freshserviceApi');
-				expect(content).not.toContain('credentials?: FreshserviceV1Credentials');
-
-				// Should have base type
-				expect(content).toContain('FreshserviceV1NodeBase');
-				expect(content).toContain("type: 'n8n-nodes-base.freshservice'");
-				expect(content).toContain('version: 1');
-
-				// Should NOT have imports or re-exports (simplified output for LLM)
-				expect(content).not.toMatch(/^import type/m);
-				expect(content).not.toMatch(/^export type \{.*\} from/m);
-			});
-
-			it('should generate _shared.ts without credentials for node without them', () => {
-				const content = generateTypes.generateSharedFile(mockAggregateNode, 1);
-
-				// Should NOT have credentials section with real credentials
-				expect(content).not.toContain('AggregateV1Credentials');
-
-				// Should have base type
-				expect(content).toContain('AggregateV1NodeBase');
-			});
-
-			it('should include helper types when needed', () => {
-				// Create a node with filter type (resourceLocator no longer uses helper types)
-				const nodeWithFilter: NodeTypeDescription = {
-					...mockFreshserviceNode,
-					properties: [
-						...mockFreshserviceNode.properties,
-						{
-							displayName: 'Filter',
-							name: 'filter',
-							type: 'filter',
-							default: {},
-						},
-					],
-				};
-
-				const content = generateTypes.generateSharedFile(nodeWithFilter, 1);
-				expect(content).toContain('FilterValue');
-			});
-		});
-
 		describe('generateDiscriminatorFile', () => {
 			it('should generate self-contained operation file for resource/operation combo', () => {
 				const combo = { resource: 'ticket', operation: 'get' };
 				const props = generateTypes.getPropertiesForCombination(mockFreshserviceNode, combo);
 
-				// New signature: importDepth instead of sharedImportPath
 				const content = generateTypes.generateDiscriminatorFile(
 					mockFreshserviceNode,
 					1,
 					combo,
 					props,
-					undefined,
-					6, // import depth for nested files (v1/resource_ticket/operation_get.ts)
 				);
 
-				// Should have header with discriminator info
-				expect(content).toContain('Discriminator: resource=ticket, operation=get');
-
-				// Should NOT have imports (simplified output for LLM)
-				expect(content).not.toMatch(/^import type/m);
-				expect(content).not.toContain("from '../_shared'");
-				expect(content).not.toContain("from './_shared'");
-
-				// Should have params type with discriminators
-				expect(content).toContain('FreshserviceV1TicketGetParams');
-				expect(content).toContain("resource: 'ticket'");
-				expect(content).toContain("operation: 'get'");
-
-				// Should have node type with inlined fields (not extending NodeBase)
-				expect(content).toContain('FreshserviceV1TicketGetNode');
-				expect(content).toContain("type: 'n8n-nodes-base.freshservice'");
-				expect(content).toContain('version: 1');
-				expect(content).not.toContain('FreshserviceV1NodeBase');
+				// The whole file: a header of two lines, then the parameters as one type
+				expect(content).toBe(
+					[
+						'// Freshservice v1 — resource=ticket, operation=get: Get a ticket',
+						"// node('freshservice', name, params, { credentials: { freshserviceApi } })",
+						'type Params = {',
+						"\tresource: 'ticket'",
+						"\toperation: 'get'",
+						'\tticketId: string',
+						'}',
+					].join('\n'),
+				);
 			});
 
 			it('should generate self-contained mode file for single discriminator', () => {
 				const combo = { mode: 'runOnceForAllItems' };
 				const props = generateTypes.getPropertiesForCombination(mockCodeNode, combo);
 
-				// New signature: importDepth instead of sharedImportPath
-				const content = generateTypes.generateDiscriminatorFile(
-					mockCodeNode,
-					2,
-					combo,
-					props,
-					undefined,
-					5, // import depth for flat files (v2/mode_run_once_for_all_items.ts)
+				const content = generateTypes.generateDiscriminatorFile(mockCodeNode, 2, combo, props);
+
+				expect(content).toBe(
+					[
+						'// Code v2 — mode=runOnceForAllItems',
+						"// node('code', name, params)",
+						'type Params = {',
+						"\tmode: 'runOnceForAllItems'",
+						'\tjsCode?: string // JavaScript Code',
+						'\titemsPerBatch?: number // @default 100',
+						'}',
+					].join('\n'),
 				);
+			});
 
-				// Should NOT have imports (simplified output for LLM)
-				expect(content).not.toMatch(/^import type/m);
-				expect(content).not.toContain("from './_shared'");
+			it('should name the version in the call for an older version only', () => {
+				const combo = { mode: 'runOnceForAllItems' };
+				const node = { ...mockCodeNode, version: [1, 2] };
 
-				// Should have params type
-				expect(content).toContain('CodeV2RunOnceForAllItemsParams');
-				expect(content).toContain("mode: 'runOnceForAllItems'");
-
-				// Should have node type with inlined fields
-				expect(content).toContain('CodeV2RunOnceForAllItemsNode');
-				expect(content).toContain("type: 'n8n-nodes-base.code'");
-				expect(content).toContain('version: 2');
-				expect(content).not.toContain('CodeV2NodeBase');
+				expect(generateTypes.generateDiscriminatorFile(node, 1, combo, []).split('\n')[1]).toBe(
+					"// node('code', name, params, { version: 1 })",
+				);
+				expect(generateTypes.generateDiscriminatorFile(node, 2, combo, []).split('\n')[1]).toBe(
+					"// node('code', name, params)",
+				);
+				// The caller knows the versions of the other descriptions of the node.
+				expect(
+					generateTypes
+						.generateDiscriminatorFile(node, 2, combo, [], undefined, { latestVersion: 3 })
+						.split('\n')[1],
+				).toBe("// node('code', name, params, { version: 2 })");
 			});
 
 			it('should include output type when schema is provided', () => {
@@ -4458,16 +4772,69 @@ describe('generate-types', () => {
 					combo,
 					props,
 					schema,
-					6,
 				);
 
-				// Should have output type
-				expect(content).toContain('FreshserviceV1TicketGetOutput');
-				expect(content).toContain('id?:');
-				expect(content).toContain('subject?:');
+				// Should end with the type of one output item
+				expect(content.split('\n').at(-1)).toBe(
+					'type OutputItem = { id?: number; subject?: string }',
+				);
+			});
 
-				// Node type should reference output wrapped in Items
-				expect(content).toContain('output?: Items<FreshserviceV1TicketGetOutput>');
+			it('should declare the output fields of one type together', () => {
+				const combo = { resource: 'ticket', operation: 'get' };
+				const schema = {
+					type: 'object',
+					required: ['id'],
+					properties: {
+						id: { type: 'string' },
+						count: { type: 'number' },
+						subject: { type: 'string' },
+						'created-at': { type: 'string' },
+						tags: { type: 'array', items: { type: 'string' } },
+						requester: {
+							type: 'object',
+							properties: { name: { type: 'string' }, email: { type: 'string' } },
+						},
+						description_text: { type: 'string' },
+						attachments: {
+							type: 'array',
+							items: {
+								type: 'object',
+								properties: {
+									attachment_url: { type: 'string' },
+									content_type: { type: 'string' },
+									name: { type: 'string' },
+									size: { type: 'number' },
+									updated_at: { type: 'string' },
+									thumbnail_id: { type: 'number' },
+								},
+							},
+						},
+					},
+				};
+
+				const content = generateTypes.generateDiscriminatorFile(
+					mockFreshserviceNode,
+					1,
+					combo,
+					[],
+					schema,
+				);
+
+				expect(content.slice(content.indexOf('type OutputItem'))).toBe(
+					[
+						'type OutputItem = {',
+						"\tid, subject?, 'created-at'?, description_text?: string",
+						'\tcount?: number',
+						'\ttags?: string[]',
+						'\trequester?: { name?, email?: string }',
+						'\tattachments?: Array<{',
+						'\t\tattachment_url?, content_type?, name?, updated_at?: string',
+						'\t\tsize?, thumbnail_id?: number',
+						'\t}>',
+						'}',
+					].join('\n'),
+				);
 			});
 
 			describe('parameter variants', () => {
@@ -4500,52 +4867,27 @@ describe('generate-types', () => {
 						combo,
 						generateTypes.getPropertiesForCombination(node, combo),
 						plainSchema,
-						6,
-						variants,
+						{ variantSchemas: variants },
 					);
+
+				/** The output types of a definition, each with the comment line above it. */
+				const outputTypesOf = (content: string): string[] =>
+					content.match(/^(?:\/\/ when [^\n]*\n)?type OutputItem\w* = /gm) ?? [];
 
 				it('emits an output type for each variant and keeps the plain one for the default', () => {
 					const content = generate([rawVariant]);
 
-					expect(content).toContain('export type FreshserviceV1TicketGetOutput = {');
-					expect(content).toContain('From?: string;');
-					expect(content).toContain('export type FreshserviceV1TicketGetSimpleFalseOutput = {');
-					expect(content).toContain('text?: string;');
+					expect(content).toContain('type OutputItem = { From?: string }');
+					expect(content).toContain('type OutputItemSimpleFalse = { text?: string }');
 				});
 
-				it('emits one node type for each parameter value, narrowing the parameter', () => {
+				it('names the parameter value of each output type in the comment above it', () => {
 					const content = generate([rawVariant]);
 
-					expect(content).toContain('export type FreshserviceV1TicketGetSimpleTrueNode = {');
-					expect(content).toContain(
-						'config: NodeConfig<FreshserviceV1TicketGetParams & { simple?: true }>',
-					);
-					expect(content).toContain('output?: Items<FreshserviceV1TicketGetOutput>;');
-					expect(content).toContain('export type FreshserviceV1TicketGetSimpleFalseNode = {');
-					expect(content).toContain(
-						'config: NodeConfig<FreshserviceV1TicketGetParams & { simple: false }>',
-					);
-					expect(content).toContain('output?: Items<FreshserviceV1TicketGetSimpleFalseOutput>;');
-				});
-
-				it('returns either output when the parameter is an expression', () => {
-					const content = generate([rawVariant]);
-
-					expect(content).toContain('export type FreshserviceV1TicketGetSimpleExpressionNode = {');
-					expect(content).toContain(
-						'config: NodeConfig<FreshserviceV1TicketGetParams & { simple: Expression<boolean> }>',
-					);
-					expect(content).toContain(
-						'output?: Items<FreshserviceV1TicketGetOutput | FreshserviceV1TicketGetSimpleFalseOutput>;',
-					);
-				});
-
-				it('exports the node type as a union of the parameter variants', () => {
-					const content = generate([rawVariant]);
-
-					expect(content).toMatch(
-						/export type FreshserviceV1TicketGetNode =\s+\| FreshserviceV1TicketGetSimpleTrueNode\s+\| FreshserviceV1TicketGetSimpleFalseNode\s+\| FreshserviceV1TicketGetSimpleExpressionNode;/,
-					);
+					expect(outputTypesOf(content)).toEqual([
+						'// when simple=true (default)\ntype OutputItem = ',
+						'// when simple=false\ntype OutputItemSimpleFalse = ',
+					]);
 				});
 
 				it('ignores a variant whose parameter the node does not have', () => {
@@ -4554,8 +4896,7 @@ describe('generate-types', () => {
 						mockFreshserviceNode,
 					);
 
-					expect(content).toContain('export type FreshserviceV1TicketGetNode = {');
-					expect(content).not.toContain('SimpleFalse');
+					expect(outputTypesOf(content)).toEqual(['type OutputItem = ']);
 				});
 
 				describe('options parameters', () => {
@@ -4583,31 +4924,32 @@ describe('generate-types', () => {
 					it('keeps the numeric type of numeric option values', () => {
 						const content = generate([modeVariant('1')], nodeWithOptions([0, 1]));
 
-						expect(content).toContain('{ format?: 0 }');
-						expect(content).toContain('{ format: 1 }');
-						expect(content).toContain('{ format: Expression<number> }');
-						expect(content).not.toContain("'1'");
+						expect(content).toContain('format?: 0|1');
+						expect(outputTypesOf(content)).toEqual([
+							'// when format=0 (default)\ntype OutputItem = ',
+							'// when format=1\ntype OutputItemFormat1 = ',
+						]);
 					});
 
-					it('keeps string option values as string literals', () => {
+					it('names string option values in the comment and in the type name', () => {
 						const content = generate([modeVariant('slow')], nodeWithOptions(['fast', 'slow']));
 
-						expect(content).toContain("{ format?: 'fast' }");
-						expect(content).toContain("{ format: 'slow' }");
-						expect(content).toContain('{ format: Expression<string> }');
+						expect(outputTypesOf(content)).toEqual([
+							'// when format=fast (default)\ntype OutputItem = ',
+							'// when format=slow\ntype OutputItemFormatSlow = ',
+						]);
 					});
 
 					it('ignores a variant whose value is not a number for numeric options', () => {
 						const content = generate([modeVariant('slow')], nodeWithOptions([0, 1]));
 
-						expect(content).toContain('export type FreshserviceV1TicketGetNode = {');
-						expect(content).not.toContain('FormatSlow');
+						expect(outputTypesOf(content)).toEqual(['type OutputItem = ']);
 					});
 
 					it('ignores a variant whose value would not be a safe type literal', () => {
 						const content = generate([modeVariant("x'y")], nodeWithOptions(['fast', "x'y"]));
 
-						expect(content).toContain('export type FreshserviceV1TicketGetNode = {');
+						expect(outputTypesOf(content)).toEqual(['type OutputItem = ']);
 					});
 
 					it('gives negative and positive numeric values different type names', () => {
@@ -4616,12 +4958,11 @@ describe('generate-types', () => {
 							nodeWithOptions([0, -1, 1]),
 						);
 
-						expect(content).toContain('{ format: -1 }');
-						expect(content).toContain('{ format: 1 }');
-						expect(content.match(/export type FreshserviceV1TicketGetFormat1Node =/g)).toHaveLength(
-							1,
-						);
-						expect(content).toContain('export type FreshserviceV1TicketGetFormatMinus1Node =');
+						expect(outputTypesOf(content)).toEqual([
+							'// when format=0 (default)\ntype OutputItem = ',
+							'// when format=-1\ntype OutputItemFormatMinus1 = ',
+							'// when format=1\ntype OutputItemFormat1 = ',
+						]);
 					});
 
 					it('ignores the variants when two values would get the same type name', () => {
@@ -4630,20 +4971,21 @@ describe('generate-types', () => {
 							nodeWithOptions(['fast', 'a-b', 'a_b']),
 						);
 
-						expect(content).toContain('export type FreshserviceV1TicketGetNode = {');
+						expect(outputTypesOf(content)).toEqual(['type OutputItem = ']);
 					});
 
 					it('types the variants of a boolean-valued options parameter', () => {
 						const content = generate([modeVariant('false')], nodeWithOptions([true, false]));
 
-						expect(content).toContain('{ format?: true }');
-						expect(content).toContain('{ format: false }');
-						expect(content).toContain('{ format: Expression<boolean> }');
+						expect(outputTypesOf(content)).toEqual([
+							'// when format=true (default)\ntype OutputItem = ',
+							'// when format=false\ntype OutputItemFormatFalse = ',
+						]);
 					});
 				});
 			});
 
-			it('should inline credentials interface when node has credentials', () => {
+			it('should show the credential keys in the call to copy', () => {
 				const combo = { resource: 'ticket', operation: 'get' };
 				const props = generateTypes.getPropertiesForCombination(mockFreshserviceNode, combo);
 
@@ -4652,20 +4994,14 @@ describe('generate-types', () => {
 					1,
 					combo,
 					props,
-					undefined,
-					6,
 				);
 
-				// Should have inline credentials interface
-				expect(content).toContain('interface Credentials');
-				// freshserviceApi is marked as required: true in the mock, so no ? mark
-				expect(content).toContain('freshserviceApi: CredentialReference');
-
-				// Node type should place credentials inside config, matching the builder API.
-				expect(content).toContain(
-					'config: NodeConfig<FreshserviceV1TicketGetParams> & { credentials?: Credentials };',
+				// freshserviceApi is marked as required: true in the mock, so no ? mark.
+				// Credentials are an option of the call, matching the builder API.
+				expect(content.split('\n')[1]).toBe(
+					"// node('freshservice', name, params, { credentials: { freshserviceApi } })",
 				);
-				expect(content).not.toContain('\n  credentials?: Credentials;\n');
+				expect(content).not.toContain('CredentialReference');
 			});
 
 			it('should inline helper types when properties need them', () => {
@@ -4703,16 +5039,17 @@ describe('generate-types', () => {
 					3,
 					combo,
 					props,
-					undefined,
-					5,
 				);
 
-				// Should have inline helper type definition
+				// Should have inline helper type definition, above the parameters
 				expect(content).toContain('type AssignmentCollectionValue');
 				expect(content).toContain('assignments: Array<');
+				expect(content.indexOf('type AssignmentCollectionValue')).toBeLessThan(
+					content.indexOf('type Params'),
+				);
 			});
 
-			it('should include SubnodeConfig for AI nodes with required embeddings', () => {
+			it('should show the sub-node slots of AI nodes with required embeddings', () => {
 				// Create a mock vector store node with required ai_embedding input using builderHint
 				const mockVectorStoreNodeWithEmbedding: NodeTypeDescription = {
 					name: '@n8n/n8n-nodes-langchain.vectorStoreInMemory',
@@ -4758,25 +5095,20 @@ describe('generate-types', () => {
 					1.3,
 					combo,
 					props,
-					undefined,
-					5,
 				);
 
-				// Should have SubnodeConfig section
-				expect(content).toContain('SubnodeConfig');
+				// The call to copy has the embedding slot as required (no ?). The
+				// node gives a tool to its parent, so the factory is tool().
+				expect(content.split('\n')[1]).toBe(
+					"// tool('langchain.vectorStoreInMemory', name, params, { subnodes: { embedding (one or array) } })",
+				);
 
-				// Should import EmbeddingInstance from base
-				expect(content).toContain('EmbeddingInstance');
-
-				// Should have embedding field as required (no ?)
-				expect(content).toContain('embedding: EmbeddingInstance');
-				expect(content).not.toContain('embedding?:');
-
-				// Node type should have subnodes field
-				expect(content).toContain('subnodes:');
+				// Should NOT have the instance types that only made the file valid TypeScript
+				expect(content).not.toContain('EmbeddingInstance');
+				expect(content).not.toContain('SubnodeConfig');
 			});
 
-			it('should include SubnodeConfig with optional subnodes when not required', () => {
+			it('should mark the sub-node slots that are not required as optional', () => {
 				// Create a mock node with builderHint specifying required/optional status
 				const mockNodeWithOptionalTool: NodeTypeDescription = {
 					name: '@n8n/n8n-nodes-langchain.agent',
@@ -4790,6 +5122,7 @@ describe('generate-types', () => {
 						},
 					},
 					inputs: [
+						{ type: 'main' },
 						{ type: 'ai_languageModel', required: true },
 						{ type: 'ai_tool' }, // optional - no required field
 					],
@@ -4813,19 +5146,12 @@ describe('generate-types', () => {
 					3.1,
 					combo,
 					props,
-					undefined,
-					5,
 				);
 
-				// Should have SubnodeConfig
-				expect(content).toContain('SubnodeConfig');
-
-				// model is required - no ?
-				expect(content).toContain('model: LanguageModelInstance');
-				expect(content).not.toContain('model?:');
-
-				// tools is optional - has ?
-				expect(content).toContain('tools?: ToolInstance[]');
+				// model is required - no ?. tools is optional - has ?
+				expect(content.split('\n')[1]).toBe(
+					"// node('langchain.agent', name, params, { subnodes: { model (one or array), tools? (array) } })",
+				);
 			});
 
 			it('should use builderHint.inputs for mode-specific subnode filtering', () => {
@@ -4890,17 +5216,17 @@ describe('generate-types', () => {
 					1.3,
 					retrieveCombo,
 					retrieveProps,
-					undefined,
-					5,
 				);
 
-				// Should have embedding (required)
-				expect(retrieveContent).toContain('embedding: EmbeddingInstance');
-				// Should have reranker with displayOptions JSDoc (optional)
-				expect(retrieveContent).toContain('@displayOptions.show { useReranker: [true] }');
-				expect(retrieveContent).toContain('reranker?: RerankerInstance');
-				// Should NOT have documentLoader (mode !== 'insert')
-				expect(retrieveContent).not.toContain('documentLoader');
+				// Should have embedding (required) and reranker (optional), and
+				// should NOT have documentLoader (mode !== 'insert')
+				expect(retrieveContent.split('\n')[1]).toBe(
+					"// tool('langchain.vectorStoreInMemory', name, params, { subnodes: { embedding (one or array), reranker? } })",
+				);
+				// Should say when the node takes the reranker
+				expect(retrieveContent.split('\n')[2]).toBe(
+					'// subnodes.reranker @displayOptions.show useReranker=true',
+				);
 
 				// Test for insert mode - should include ai_document
 				const insertCombo = { mode: 'insert' };
@@ -4914,16 +5240,12 @@ describe('generate-types', () => {
 					1.3,
 					insertCombo,
 					insertProps,
-					undefined,
-					5,
 				);
 
-				// Should have embedding
-				expect(insertContent).toContain('embedding: EmbeddingInstance');
-				// Should have reranker with displayOptions
-				expect(insertContent).toContain('reranker?: RerankerInstance');
-				// Should have documentLoader (mode === 'insert')
-				expect(insertContent).toContain('documentLoader: DocumentLoaderInstance');
+				// Should have embedding, reranker and documentLoader (mode === 'insert')
+				expect(insertContent.split('\n')[1]).toBe(
+					"// tool('langchain.vectorStoreInMemory', name, params, { subnodes: { embedding (one or array), reranker?, documentLoader (one or array) } })",
+				);
 			});
 		});
 
@@ -4952,79 +5274,16 @@ describe('generate-types', () => {
 			});
 		});
 
-		describe('generateResourceIndexFile', () => {
-			it('should generate index for a resource directory', () => {
-				const content = generateTypes.generateResourceIndexFile(mockFreshserviceNode, 1, 'ticket', [
-					'get',
-					'create',
-					'delete',
-				]);
-
-				// Should re-export operations
-				expect(content).toContain("export * from './operation_get'");
-				expect(content).toContain("export * from './operation_create'");
-				expect(content).toContain("export * from './operation_delete'");
-
-				// Should import node types for union
-				expect(content).toContain('FreshserviceV1TicketGetNode');
-				expect(content).toContain('FreshserviceV1TicketCreateNode');
-				expect(content).toContain('FreshserviceV1TicketDeleteNode');
-
-				// Should have combined resource node type
-				expect(content).toContain('FreshserviceV1TicketNode');
-			});
-		});
-
-		describe('generateSplitVersionIndexFile', () => {
-			it('should generate version index for resource/operation pattern without _shared re-export', () => {
-				const combinations = generateTypes.extractDiscriminatorCombinations(mockFreshserviceNode);
-				const tree = generateTypes.buildDiscriminatorTree(combinations);
-				const content = generateTypes.generateSplitVersionIndexFile(mockFreshserviceNode, 1, tree);
-
-				// Should NOT re-export from _shared (removed)
-				expect(content).not.toContain("export * from './_shared'");
-
-				// Should re-export resource directories
-				expect(content).toContain("export * from './resource_ticket'");
-				expect(content).toContain("export * from './resource_agent'");
-
-				// Should have combined node type
-				expect(content).toContain('FreshserviceV1Node');
-				expect(content).toContain('FreshserviceV1TicketNode');
-				expect(content).toContain('FreshserviceV1AgentNode');
-			});
-
-			it('should generate version index for single discriminator pattern without _shared re-export', () => {
-				const combinations = generateTypes.extractDiscriminatorCombinations(mockCodeNode);
-				const tree = generateTypes.buildDiscriminatorTree(combinations);
-				const content = generateTypes.generateSplitVersionIndexFile(mockCodeNode, 2, tree);
-
-				// Should NOT re-export from _shared (removed)
-				expect(content).not.toContain("export * from './_shared'");
-
-				// Should re-export mode files
-				expect(content).toContain("export * from './mode_run_once_for_all_items'");
-				expect(content).toContain("export * from './mode_run_once_for_each_item'");
-
-				// Should have combined node type
-				expect(content).toContain('CodeV2Node');
-			});
-		});
-
 		describe('planSplitVersionFiles', () => {
-			it('should plan correct file structure for resource/operation node without _shared.ts', () => {
+			it('should plan correct file structure for resource/operation node without index files', () => {
 				const plan = generateTypes.planSplitVersionFiles(mockFreshserviceNode, 1);
 
 				// Should NOT have _shared.ts (removed)
 				expect(plan.has('_shared.ts')).toBe(false);
 
-				// Should have version index without _shared re-export
-				expect(plan.has('index.ts')).toBe(true);
-				expect(plan.get('index.ts')).not.toContain("export * from './_shared'");
-
-				// Should have resource directories with index files
-				expect(plan.has('resource_ticket/index.ts')).toBe(true);
-				expect(plan.has('resource_agent/index.ts')).toBe(true);
+				// Should NOT have index.ts files: the node lookup lists the
+				// directories and reads the definition files by name
+				expect([...plan.keys()].filter((file) => file.endsWith('index.ts'))).toEqual([]);
 
 				// Should have operation files
 				expect(plan.has('resource_ticket/operation_get.ts')).toBe(true);
@@ -5037,19 +5296,22 @@ describe('generate-types', () => {
 				const ticketGetContent = plan.get('resource_ticket/operation_get.ts');
 				expect(ticketGetContent).toContain("resource: 'ticket'");
 				expect(ticketGetContent).toContain("operation: 'get'");
-				expect(ticketGetContent).toContain('FreshserviceV1TicketGetParams');
-				expect(ticketGetContent).toContain('FreshserviceV1TicketGetNode');
+				expect(ticketGetContent).toContain('type Params = {');
+
+				// The description in the header is the one of this resource
+				expect(plan.get('resource_agent/operation_get.ts')?.split('\n')[0]).toBe(
+					'// Freshservice v1 — resource=agent, operation=get: Get an agent',
+				);
 			});
 
-			it('should plan correct file structure for single discriminator node (mode) without _shared.ts', () => {
+			it('should plan correct file structure for single discriminator node (mode) without index files', () => {
 				const plan = generateTypes.planSplitVersionFiles(mockCodeNode, 2);
 
 				// Should NOT have _shared.ts (removed)
 				expect(plan.has('_shared.ts')).toBe(false);
 
-				// Should have version index without _shared re-export
-				expect(plan.has('index.ts')).toBe(true);
-				expect(plan.get('index.ts')).not.toContain("export * from './_shared'");
+				// Should NOT have index.ts files
+				expect([...plan.keys()].filter((file) => file.endsWith('index.ts'))).toEqual([]);
 
 				// Should have mode files (flat, not nested)
 				expect(plan.has('mode_run_once_for_all_items.ts')).toBe(true);
@@ -5058,8 +5320,7 @@ describe('generate-types', () => {
 				// Mode files should have correct content
 				const allItemsContent = plan.get('mode_run_once_for_all_items.ts');
 				expect(allItemsContent).toContain("mode: 'runOnceForAllItems'");
-				expect(allItemsContent).toContain('CodeV2RunOnceForAllItemsParams');
-				expect(allItemsContent).toContain('CodeV2RunOnceForAllItemsNode');
+				expect(allItemsContent).toContain('type Params = {');
 
 				// Should NOT have nested resource directories
 				expect([...plan.keys()].some((k) => k.startsWith('resource_'))).toBe(false);
@@ -5080,14 +5341,24 @@ describe('generate-types', () => {
 				expect(modeContent).not.toContain("from './_shared'");
 			});
 
-			it('should inline node type fields instead of using NodeBase', () => {
-				const plan = generateTypes.planSplitVersionFiles(mockFreshserviceNode, 1);
+			it('should name the version in the call of every file of an older version', () => {
+				const latest = generateTypes.planSplitVersionFiles(mockFreshserviceNode, 1);
+				const older = generateTypes.planSplitVersionFiles(mockFreshserviceNode, 1, {
+					latestVersion: 2,
+				});
+				const usageOf = (plan: Map<string, string>) =>
+					[...plan]
+						.filter(([file]) => file.endsWith('.ts'))
+						.map(([, content]) => content.split('\n')[1]);
 
-				// Operation files should have inline node type
-				const ticketGetContent = plan.get('resource_ticket/operation_get.ts');
-				expect(ticketGetContent).toContain("type: 'n8n-nodes-base.freshservice'");
-				expect(ticketGetContent).toContain('version: 1');
-				expect(ticketGetContent).not.toContain('FreshserviceV1NodeBase');
+				expect(new Set(usageOf(latest))).toEqual(
+					new Set(["// node('freshservice', name, params, { credentials: { freshserviceApi } })"]),
+				);
+				expect(new Set(usageOf(older))).toEqual(
+					new Set([
+						"// node('freshservice', name, params, { version: 1, credentials: { freshserviceApi } })",
+					]),
+				);
 			});
 
 			it('should generate schema files alongside type files for resource/operation pattern', () => {
@@ -5455,105 +5726,75 @@ describe('generate-types', () => {
 			});
 		});
 
-		describe('generateNarrowedSubnodeConfig', () => {
-			it('should generate narrowed config with only accepted subnodes', () => {
-				const aiInputTypes = [
-					{ type: 'ai_languageModel', required: false },
-					{ type: 'ai_memory', required: false },
-					{ type: 'ai_tool', required: false },
-					{ type: 'ai_outputParser', required: false },
-				];
-				const result = generateTypes.generateNarrowedSubnodeConfig(aiInputTypes, 'LcAgent', 'V31');
+		describe('sub-node slots in the call to copy', () => {
+			type AiInput = NonNullable<NonNullable<NodeTypeDescription['builderHint']>['inputs']>[string];
 
-				expect(result).toContain('export interface LcAgentV31SubnodeConfig');
-				expect(result).toContain('model?:');
-				expect(result).toContain('memory?:');
-				expect(result).toContain('tools?:');
-				expect(result).toContain('outputParser?:');
-				expect(result).not.toContain('vectorStore');
-				expect(result).not.toContain('embedding');
-				expect(result).not.toContain('retriever');
-			});
+			/** The header of a node that declares the given AI inputs. */
+			const headerOf = (inputs: Record<string, AiInput>): string[] => {
+				const node: NodeTypeDescription = {
+					name: '@n8n/n8n-nodes-langchain.agent',
+					displayName: 'AI Agent',
+					group: ['transform'],
+					version: 3.1,
+					builderHint: { inputs },
+					inputs: ['main'],
+					outputs: ['main'],
+					properties: [],
+				};
+				return generateTypes.generateSingleVersionTypeFile(node, 3.1).split('\n');
+			};
 
-			it('should return null for nodes with no AI inputs', () => {
-				const result = generateTypes.generateNarrowedSubnodeConfig([], 'Http', 'V42');
-				expect(result).toBeNull();
-			});
+			it('should show only the accepted sub-node slots', () => {
+				const [, usage] = headerOf({
+					ai_languageModel: {},
+					ai_memory: {},
+					ai_tool: {},
+					ai_outputParser: {},
+				});
 
-			it('should include correct instance types', () => {
-				const aiInputTypes = [
-					{ type: 'ai_languageModel', required: false },
-					{ type: 'ai_tool', required: false },
-				];
-				const result = generateTypes.generateNarrowedSubnodeConfig(aiInputTypes, 'LcAgent', 'V31');
-
-				expect(result).toContain('LanguageModelInstance');
-				expect(result).toContain('ToolInstance');
-			});
-
-			it('should handle array vs single instance correctly', () => {
-				const aiInputTypes = [
-					{ type: 'ai_languageModel', required: false },
-					{ type: 'ai_memory', required: false },
-					{ type: 'ai_tool', required: false },
-				];
-				const result = generateTypes.generateNarrowedSubnodeConfig(aiInputTypes, 'LcAgent', 'V31');
-
-				// model can be single or array
-				expect(result).toContain('model?: LanguageModelInstance | LanguageModelInstance[]');
-				// memory is single
-				expect(result).toContain('memory?: MemoryInstance');
-				// tools is array
-				expect(result).toContain('tools?: ToolInstance[]');
-			});
-
-			it('should generate non-optional field for required subnodes', () => {
-				const aiInputTypes = [
-					{ type: 'ai_languageModel', required: true },
-					{ type: 'ai_memory', required: false },
-				];
-				const result = generateTypes.generateNarrowedSubnodeConfig(aiInputTypes, 'LcAgent', 'V31');
-
-				// model is required - no ?
-				expect(result).toContain('model: LanguageModelInstance');
-				expect(result).not.toContain('model?:');
-				// memory is optional - has ?
-				expect(result).toContain('memory?: MemoryInstance');
-			});
-
-			it('should generate optional field when required is false', () => {
-				const aiInputTypes = [
-					{ type: 'ai_languageModel', required: false },
-					{ type: 'ai_tool', required: false },
-				];
-				const result = generateTypes.generateNarrowedSubnodeConfig(aiInputTypes, 'LcAgent', 'V31');
-
-				expect(result).toContain('model?: LanguageModelInstance');
-				expect(result).toContain('tools?: ToolInstance[]');
-			});
-
-			it('should add JSDoc comment for non-discriminator displayOptions', () => {
-				const aiInputTypes = [
-					{ type: 'ai_embedding', required: true },
-					{
-						type: 'ai_reranker',
-						required: false,
-						displayOptions: {
-							show: {
-								useReranker: [true],
-							},
-						},
-					},
-				];
-				const result = generateTypes.generateNarrowedSubnodeConfig(
-					aiInputTypes,
-					'LcVectorStore',
-					'V13',
+				expect(usage).toBe(
+					"// node('langchain.agent', name, params, { subnodes: { model? (one or array), memory?, tools? (array), outputParser? } })",
 				);
+			});
 
-				expect(result).toContain('embedding: EmbeddingInstance');
-				expect(result).toContain('@displayOptions.show { useReranker: [true] }');
-				expect(result).toContain('reranker?: RerankerInstance');
+			it('should show no subnodes option for nodes with no AI inputs', () => {
+				const [, usage] = headerOf({});
+
+				expect(usage).toBe("// node('langchain.agent', name, params)");
+			});
+
+			it('should say which slots take one sub-node, an array, or both', () => {
+				const [, usage] = headerOf({
+					ai_languageModel: { required: true },
+					ai_memory: { required: true },
+					ai_tool: { required: true },
+				});
+
+				// model can be single or array, memory is single, tools is array
+				expect(usage).toContain('subnodes: { model (one or array), memory, tools (array) }');
+			});
+
+			it('should mark only the slots that are not required with "?"', () => {
+				const [, usage] = headerOf({
+					ai_languageModel: { required: true },
+					ai_memory: { required: false },
+				});
+
+				expect(usage).toContain('subnodes: { model (one or array), memory? }');
+			});
+
+			it('should add a comment line for non-discriminator displayOptions', () => {
+				const [, usage, condition, firstType] = headerOf({
+					ai_embedding: { required: true },
+					ai_reranker: {
+						required: false,
+						displayOptions: { show: { useReranker: [true] } },
+					},
+				});
+
+				expect(usage).toContain('subnodes: { embedding (one or array), reranker? }');
+				expect(condition).toBe('// subnodes.reranker @displayOptions.show useReranker=true');
+				expect(firstType).toBe('type Params = {}');
 			});
 		});
 
@@ -5578,17 +5819,11 @@ describe('generate-types', () => {
 
 				const result = generateTypes.generateSingleVersionTypeFile(mockAgentNode, 3.1);
 
-				// Should have narrowed subnode config
-				expect(result).toContain('LcAgentV31SubnodeConfig');
-				expect(result).toContain('model?:');
-				expect(result).toContain('memory?:');
-				expect(result).toContain('tools?:');
-				expect(result).toContain('outputParser?:');
-
-				// Should NOT have vectorStore, embedding, retriever
-				expect(result).not.toContain('vectorStore?:');
-				expect(result).not.toContain('embedding?:');
-				expect(result).not.toContain('retriever?:');
+				// Should have the slots of the AI inputs, and no other slot
+				// (no vectorStore, embedding, retriever)
+				expect(result.split('\n')[1]).toBe(
+					"// node('langchain.agent', name, params, { subnodes: { model? (one or array), memory?, tools? (array), outputParser? } })",
+				);
 			});
 
 			it('should not generate narrowed subnode config for non-AI nodes', () => {
@@ -5605,11 +5840,11 @@ describe('generate-types', () => {
 
 				const result = generateTypes.generateSingleVersionTypeFile(mockHttpNode, 4.2);
 
-				// Should NOT have SubnodeConfig
-				expect(result).not.toContain('SubnodeConfig');
+				// Should NOT have a subnodes option
+				expect(result).not.toContain('subnodes');
 			});
 
-			it('should use subnode instance types when AI inputs exist (no imports in simplified output)', () => {
+			it('should not use the SDK instance types when AI inputs exist', () => {
 				const mockAgentNode: NodeTypeDescription = {
 					name: '@n8n/n8n-nodes-langchain.agent',
 					displayName: 'AI Agent',
@@ -5629,9 +5864,10 @@ describe('generate-types', () => {
 
 				// Should NOT have imports (simplified output for LLM)
 				expect(result).not.toMatch(/^import type/m);
-				// But should still use the instance types in the type definitions
-				expect(result).toContain('LanguageModelInstance');
-				expect(result).toContain('ToolInstance');
+				// The slot names are enough: each has a factory of the same name in the SDK
+				expect(result).toContain('subnodes: { model? (one or array), tools? (array) }');
+				expect(result).not.toContain('LanguageModelInstance');
+				expect(result).not.toContain('ToolInstance');
 			});
 
 			it('should generate non-optional fields for required AI inputs', () => {
@@ -5660,18 +5896,18 @@ describe('generate-types', () => {
 
 				const result = generateTypes.generateSingleVersionTypeFile(mockAgentNode, 3.1);
 
-				// model should be non-optional (required: true)
-				expect(result).toContain('model: LanguageModelInstance');
-				expect(result).not.toContain('model?:');
-				// memory should be optional (no required field)
-				expect(result).toContain('memory?: MemoryInstance');
-				// tools should be optional (no required field)
-				expect(result).toContain('tools?: ToolInstance[]');
+				// model should be non-optional (required: true). memory and tools
+				// should be optional (no required field)
+				expect(result).toContain('subnodes: { model (one or array), memory?, tools? (array) }');
 			});
 		});
 	});
 
-	describe('generated type files should be simplified (no imports, no section dividers)', () => {
+	describe('generated definition files should be simplified (no imports, no section dividers)', () => {
+		/** The lines of a definition that are neither a comment nor inside a type. */
+		const topLevelStatements = (content: string): string[] =>
+			content.split('\n').filter((line) => /^[A-Za-z]/.test(line));
+
 		describe('generateDiscriminatorFile', () => {
 			it('should NOT contain import type statements', () => {
 				const content = generateTypes.generateDiscriminatorFile(
@@ -5702,7 +5938,7 @@ describe('generate-types', () => {
 				expect(content).not.toMatch(/^\/\/ Node Type$/m);
 			});
 
-			it('should still contain valid type definitions', () => {
+			it('should contain the params type and no node wrapper type', () => {
 				const content = generateTypes.generateDiscriminatorFile(
 					mockGmailNode,
 					2,
@@ -5712,40 +5948,13 @@ describe('generate-types', () => {
 					),
 				);
 
-				expect(content).toContain('interface Credentials');
-				expect(content).toContain(
-					'config: NodeConfig<GmailV2MessageSendParams> & { credentials?: Credentials };',
+				expect(topLevelStatements(content)).toEqual(['type Params = {']);
+				expect(content).not.toContain('NodeConfig<');
+				expect(content).not.toContain('interface Credentials');
+				// The header carries what the wrapper type carried
+				expect(content.split('\n')[1]).toBe(
+					"// node('gmail', name, params, { version: 2, credentials: { gmailOAuth2 } })",
 				);
-				expect(content).not.toContain('\n  credentials?: Credentials;\n');
-				expect(content).toContain('export type');
-			});
-		});
-
-		describe('generateSharedFile', () => {
-			it('should NOT contain import type statements', () => {
-				const content = generateTypes.generateSharedFile(mockGmailNode, 2);
-
-				expect(content).not.toMatch(/^import type/m);
-			});
-
-			it('should NOT contain section dividers', () => {
-				const content = generateTypes.generateSharedFile(mockGmailNode, 2);
-
-				expect(content).not.toMatch(/^\/\/ =+$/m);
-				expect(content).not.toMatch(/^\/\/ Credentials$/m);
-				expect(content).not.toMatch(/^\/\/ Base Node Type$/m);
-			});
-
-			it('should NOT contain re-export statements', () => {
-				const content = generateTypes.generateSharedFile(mockGmailNode, 2);
-
-				expect(content).not.toMatch(/^export type \{.*\} from/m);
-			});
-
-			it('should still contain valid type definitions', () => {
-				const content = generateTypes.generateSharedFile(mockGmailNode, 2);
-
-				expect(content).toContain('export interface');
 			});
 		});
 
@@ -5765,11 +5974,15 @@ describe('generate-types', () => {
 				expect(content).not.toMatch(/^\/\/ Node Types$/m);
 			});
 
-			it('should still contain valid type definitions', () => {
+			it('should contain one params type for each combination and no wrapper type', () => {
 				const content = generateTypes.generateSingleVersionTypeFile(mockGmailNode, 2);
 
-				expect(content).toContain('export type');
-				expect(content).toContain('export interface');
+				// A built nodes-base adds the output types of the real Gmail schemas.
+				const statements = topLevelStatements(content);
+				expect(statements.filter((line) => /^type \w+Params = \{$/.test(line))).toHaveLength(9);
+				expect(
+					statements.filter((line) => !/^type \w+(?:Params|OutputItem\w*) = /.test(line)),
+				).toEqual([]);
 			});
 		});
 
@@ -5789,11 +6002,12 @@ describe('generate-types', () => {
 				expect(content).not.toMatch(/^\/\/ Node Types$/m);
 			});
 
-			it('should still contain valid type definitions', () => {
+			it('should contain one params type for each combination and no other statement', () => {
 				const content = generateTypes.generateNodeTypeFile(mockGmailNode);
 
-				expect(content).toContain('export type');
-				expect(content).toContain('export interface');
+				const statements = topLevelStatements(content);
+				expect(statements).toHaveLength(9);
+				expect(statements.every((line) => /^type \w+Params = \{$/.test(line))).toBe(true);
 			});
 		});
 	});
@@ -5806,8 +6020,7 @@ describe('generate-types', () => {
 				additionalProperties: { type: ['number', 'null'] },
 			});
 
-			expect(result).toContain('id?: string;');
-			expect(result).toContain('[key: string]: number | null | string | undefined;');
+			expect(result).toBe('{ id?: string; [key: string]: number | null | string | undefined }');
 		});
 
 		it('keeps the declared property types in the index signature union once', () => {
@@ -5817,7 +6030,7 @@ describe('generate-types', () => {
 				additionalProperties: { type: 'string' },
 			});
 
-			expect(result).toContain('[key: string]: string | undefined;');
+			expect(result).toContain('[key: string]: string | undefined }');
 		});
 
 		it('keeps nested object types intact in the index signature union', () => {
@@ -5827,9 +6040,13 @@ describe('generate-types', () => {
 				additionalProperties: { type: ['string', 'null'] },
 			});
 
-			expect(result).toContain('end?: string | null;');
-			expect(result).toMatch(
-				/\[key: string\]: string \| null \| \{[\s\S]*end\?: string \| null;[\s\S]*\} \| undefined;/,
+			expect(result).toBe(
+				[
+					'{',
+					'\tdate?: { end?: string | null }',
+					'\t[key: string]: string | null | { end?: string | null } | undefined',
+					'}',
+				].join('\n'),
 			);
 		});
 
@@ -6232,12 +6449,10 @@ describe('generate-types', () => {
 
 				const content = generateTypes.generateSingleVersionTypeFile(mockWebhookNode, 2);
 
-				// Should contain an Output type derived from the schema
-				expect(content).toContain('Output');
-				expect(content).toMatch(/export type \w+Output\b/);
-				// Should contain the schema properties
-				expect(content).toContain('body');
-				expect(content).toContain('webhookUrl');
+				// Should end with an output type derived from the schema, with its properties
+				expect(content.split('\n').at(-1)).toBe(
+					'type OutputItem = { body?: Record<string, unknown>; webhookUrl?: string }',
+				);
 			} finally {
 				cleanupTestDir(nodeName);
 			}
@@ -6295,9 +6510,9 @@ describe('orchestrateGeneration', () => {
 		const schemaFile = path.join(outputDir, 'nodes', 'n8n-nodes-base', 'testNode', 'v1.schema.js');
 		expect(fs.existsSync(schemaFile)).toBe(true);
 
-		// Verify index.ts generated
+		// Verify that no index.ts is generated: nothing reads it
 		const indexFile = path.join(outputDir, 'nodes', 'n8n-nodes-base', 'testNode', 'index.ts');
-		expect(fs.existsSync(indexFile)).toBe(true);
+		expect(fs.existsSync(indexFile)).toBe(false);
 	});
 
 	it('should skip hidden nodes', async () => {
@@ -6320,8 +6535,40 @@ describe('orchestrateGeneration', () => {
 		expect(result.nodeCount).toBe(0);
 	});
 
-	it('should generate root index.ts with all node exports', async () => {
+	it('should name the version in the definitions of the older versions only', async () => {
+		const versionOutputDir = path.join(outputDir, 'version-test');
+		const entry = (version: number | number[]): NodeTypeDescription => ({
+			name: 'n8n-nodes-base.nodeB',
+			displayName: 'Node B',
+			group: ['output'],
+			version,
+			properties: [] as NodeProperty[],
+			inputs: ['main'],
+			outputs: ['main'],
+		});
+
+		// The latest version comes from all the descriptions of the node together.
+		await mod.orchestrateGeneration({
+			nodes: [entry([1, 1.1]), entry(2)],
+			outputDir: versionOutputDir,
+		});
+
+		const usageOf = (file: string) =>
+			fs
+				.readFileSync(
+					path.join(versionOutputDir, 'nodes', 'n8n-nodes-base', 'nodeB', file),
+					'utf-8',
+				)
+				.split('\n')[1];
+		expect(usageOf('v1.ts')).toBe("// node('nodeB', name, params, { version: 1 })");
+		expect(usageOf('v11.ts')).toBe("// node('nodeB', name, params, { version: 1.1 })");
+		expect(usageOf('v2.ts')).toBe("// node('nodeB', name, params)");
+	});
+
+	it('should write no index.ts files and remove a root index.ts of an earlier run', async () => {
 		const indexOutputDir = path.join(outputDir, 'index-test');
+		await fs.promises.mkdir(indexOutputDir, { recursive: true });
+		await fs.promises.writeFile(path.join(indexOutputDir, 'index.ts'), 'export {};');
 
 		const nodes: NodeTypeDescription[] = [
 			{
@@ -6346,11 +6593,15 @@ describe('orchestrateGeneration', () => {
 
 		await mod.orchestrateGeneration({ nodes, outputDir: indexOutputDir });
 
-		const indexFile = path.join(indexOutputDir, 'index.ts');
-		expect(fs.existsSync(indexFile)).toBe(true);
-
-		const content = fs.readFileSync(indexFile, 'utf-8');
-		expect(content).toContain('nodeA');
-		expect(content).toContain('nodeB');
+		const files = await fs.promises.readdir(indexOutputDir, { recursive: true });
+		expect(files.filter((file) => path.basename(file) === 'index.ts')).toEqual([]);
+		// The definition files and the schema index files are still there.
+		expect(files.map((file) => file.split(path.sep).join('/'))).toEqual(
+			expect.arrayContaining([
+				'nodes/n8n-nodes-base/nodeA/v1.ts',
+				'nodes/n8n-nodes-base/nodeB/v2.ts',
+				'nodes/n8n-nodes-base/nodeB/v2.schema.js',
+			]),
+		);
 	});
 });

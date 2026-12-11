@@ -15,8 +15,8 @@
 				"assignments": {
 					"assignments": [
 						{
+							"id": "caption",
 							"name": "caption",
-							"value": "={{ $json.title }}",
 							"type": "string"
 						}
 					]

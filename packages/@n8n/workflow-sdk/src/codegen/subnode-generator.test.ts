@@ -153,6 +153,100 @@ describe('generateSubnodeCall', () => {
 	});
 });
 
+describe('generateSubnodeCall with compact syntax', () => {
+	function createGraph(...nodes: SemanticNode[]): SemanticGraph {
+		return {
+			nodes: new Map(nodes.map((node) => [node.name, node])),
+			roots: [],
+			cycleEdges: new Map(),
+		};
+	}
+
+	it('writes type, name, parameters and options as arguments', () => {
+		const node = createSemanticNode(
+			'Model',
+			'@n8n/n8n-nodes-langchain.lmChatOpenAi',
+			[],
+			{ model: { __rl: true, mode: 'id', value: 'gpt-4.1-mini' }, temperature: 0.7 },
+			[100, 200],
+		);
+		node.json.credentials = { openAiApi: { id: 'c1', name: 'OpenAI' } };
+		const ctx = { ...createGenerationContext(createGraph(node)), syntax: 'compact' as const };
+
+		const result = generateSubnodeCall(node, 'languageModel', ctx, { useVarRefs: false });
+
+		expect(result).toBe(
+			"languageModel('langchain.lmChatOpenAi', 'Model', { model: { mode: 'id', value: 'gpt-4.1-mini' }, temperature: 0.7 }, { version: 1, credentials: { openAiApi: newCredential('OpenAI', 'c1') }, position: [100, 200] })",
+		);
+	});
+
+	it('leaves out empty arguments and the latest version', () => {
+		const node = createSemanticNode('Gmail', 'n8n-nodes-base.gmailTool');
+		const ctx = { ...createGenerationContext(createGraph(node)), syntax: 'compact' as const };
+
+		expect(generateSubnodeCall(node, 'tool', ctx, { useVarRefs: false })).toBe(
+			"tool('gmailTool', 'Gmail', {}, { version: 1 })",
+		);
+		expect(
+			generateSubnodeCall(
+				node,
+				'tool',
+				{ ...ctx, isLatestVersion: () => true },
+				{ useVarRefs: false },
+			),
+		).toBe("tool('gmailTool', 'Gmail')");
+	});
+
+	it('writes nested subnodes inline or as variable references', () => {
+		const nested = createSemanticNode('Nested Model', '@n8n/n8n-nodes-langchain.lmChatOpenAi');
+		const parent = createSemanticNode('Tool', '@n8n/n8n-nodes-langchain.toolWorkflow', [
+			{ connectionType: 'ai_languageModel', subnodeName: 'Nested Model', index: 0 },
+		]);
+		const ctx = {
+			...createGenerationContext(createGraph(parent, nested)),
+			syntax: 'compact' as const,
+		};
+		ctx.nodeNameToVarName.set('Nested Model', 'nestedModel');
+
+		expect(generateSubnodeCall(parent, 'tool', ctx, { useVarRefs: true })).toBe(
+			"tool('langchain.toolWorkflow', 'Tool', {}, { version: 1, subnodes: { model: nestedModel } })",
+		);
+		expect(generateSubnodeCall(parent, 'tool', ctx, { useVarRefs: false })).toBe(
+			"tool('langchain.toolWorkflow', 'Tool', {}, { version: 1, subnodes: { model: languageModel('langchain.lmChatOpenAi', 'Nested Model', {}, { version: 1 }) } })",
+		);
+	});
+
+	it('leaves positions out when the context says so', () => {
+		const node = createSemanticNode(
+			'Model',
+			'@n8n/n8n-nodes-langchain.lmChatOpenAi',
+			[],
+			undefined,
+			[100, 200],
+		);
+		const ctx = {
+			...createGenerationContext(createGraph(node)),
+			syntax: 'compact' as const,
+			omitPositions: true,
+		};
+
+		expect(generateSubnodeCall(node, 'languageModel', ctx, { useVarRefs: false })).toBe(
+			"languageModel('langchain.lmChatOpenAi', 'Model', {}, { version: 1 })",
+		);
+	});
+
+	it('keeps the object syntax without the `syntax` option', () => {
+		const node = createSemanticNode('Model', '@n8n/n8n-nodes-langchain.lmChatOpenAi', [], {
+			model: { __rl: true, mode: 'id', value: 'gpt-4.1-mini' },
+		});
+		const ctx = createGenerationContext(createGraph(node));
+
+		expect(generateSubnodeCall(node, 'languageModel', ctx, { useVarRefs: false })).toBe(
+			"languageModel({ type: '@n8n/n8n-nodes-langchain.lmChatOpenAi', version: 1, config: { name: 'Model', parameters: { model: { __rl: true, mode: 'id', value: 'gpt-4.1-mini' } } } })",
+		);
+	});
+});
+
 describe('generateSubnodesConfig', () => {
 	it('generates config for single subnode', () => {
 		const subnode = createSemanticNode('Model', '@n8n/n8n-nodes-langchain.lmChatOpenAi');

@@ -64,13 +64,12 @@ function createContext(): InstanceAiContext {
 }
 
 /**
- * Rebuild the way the sandbox does: run the source, then serialize. The sandbox
- * compiles real TypeScript, so the import line get-as-code emits is fine there;
- * the SDK parser used here rejects imports, so strip it first.
+ * Rebuild the way the sandbox does: run the source, then serialize. The code from
+ * get-as-code has no import line: the sandbox build sets the SDK functions as
+ * globals, and the SDK parser used here has them in scope.
  */
 function rebuild(code: string): WorkflowJSON {
-	const body = code.replace(/^import\s[^\n]*\n+/gm, '');
-	return parseWorkflowCodeToBuilder(body).toJSON();
+	return parseWorkflowCodeToBuilder(code).toJSON();
 }
 
 async function getAsCode(): Promise<string> {
@@ -94,6 +93,23 @@ describe('get-as-code node identity', () => {
 		for (const node of SAVED_WORKFLOW.nodes) {
 			expect(code).toContain(`id: '${node.id}'`);
 		}
+	});
+
+	it('should emit the compact call form with the saved version of every node', async () => {
+		const code = await getAsCode();
+
+		expect(code).not.toContain('import ');
+		expect(code).toContain(
+			"trigger('manualTrigger', 'Manual Trigger', {}, { version: 1, id: 'saved-trigger' })",
+		);
+		expect(code).toContain(
+			"node('set', 'Status Marker', { mode: 'manual' }, { version: 3.4, id: 'saved-status-marker' })",
+		);
+
+		const rebuilt = rebuild(code);
+		expect(rebuilt.nodes.map((node) => [node.type, node.typeVersion])).toEqual(
+			SAVED_WORKFLOW.nodes.map((node) => [node.type, node.typeVersion]),
+		);
 	});
 
 	it('should preserve every node id when the generated code is rebuilt unchanged', async () => {
@@ -131,10 +147,9 @@ describe('get-as-code node identity', () => {
 		const code = await getAsCode();
 		// Add a node that declares no id, the way the agent extends the source: declare it above
 		// the builder and hang it off the end of the export chain.
-		const declaration =
-			"const added = node({ type: 'n8n-nodes-base.set', version: 3.4, config: { name: 'Added' } });\n\n";
-		const withAdded = `${code.replace('const wf = workflow(', `${declaration}const wf = workflow(`).trimEnd()}\n  .to(added)\n`;
-		expect(withAdded).toContain("name: 'Added'");
+		const declaration = "const added = node('set', 'Added', {}, { version: 3.4 });\n\n";
+		const withAdded = `${code.replace('export default workflow(', `${declaration}export default workflow(`).trimEnd()}\n  .to(added)\n`;
+		expect(withAdded).toContain(declaration);
 
 		const rebuilt = rebuild(withAdded);
 		const addedNode = rebuilt.nodes.find((node) => node.name === 'Added');

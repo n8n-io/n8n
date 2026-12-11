@@ -31,7 +31,7 @@ export class Agent extends VersionedNodeType {
 			defaultVersion: 3.1,
 			builderHint: {
 				searchHint:
-					"Wire model/memory/tools/outputParser via the SDK `subnodes` config object using factory functions (`languageModel()`, `memory()`, `tool()`, `outputParser()`). Inside subnodes, reference upstream data with `nodeJson(triggerNode, 'path')`, not `$json` — subnodes do not share the main predecessor's item context.",
+					"Wire model/memory/tools/outputParser via the `subnodes` option, using factory functions (`languageModel()`, `memory()`, `tool()`, `outputParser()`). Inside subnodes, reference upstream data with `nodeJson(triggerNode, 'path')`, not `$json` — subnodes do not share the main predecessor's item context.",
 				relatedNodes: [
 					{
 						nodeType: 'n8n-nodes-base.aggregate',
@@ -56,65 +56,42 @@ export class Agent extends VersionedNodeType {
 					{
 						content: `<patterns>
 <pattern title="Agent with model, memory, structured output parser">
-const chatTrigger = trigger({
-  type: '@n8n/n8n-nodes-langchain.chatTrigger',
-  version: 1.3,
-  config: {
-    name: 'Chat Trigger',
-    parameters: { public: false },
-    output: [{ sessionId: 'chat-session-id', chatInput: 'Hello' }]
-  }
+const chatTrigger = trigger(
+  'langchain.chatTrigger',
+  'Chat Trigger',
+  { public: false },
+  { output: [{ sessionId: 'chat-session-id', chatInput: 'Hello' }] }
+);
+
+const model = languageModel(
+  'langchain.lmChatOpenAi',
+  'OpenAI Chat Model',
+  { model: { mode: 'list', value: 'gpt-5.4' } },
+  { credentials: { openAiApi: newCredential('OpenAI account') } }
+);
+
+const parser = outputParser('langchain.outputParserStructured', 'Output Parser', {
+  schemaType: 'fromJson',
+  jsonSchemaExample: '{ "score": 75, "tier": "hot" }'
 });
 
-const model = languageModel({
-  type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
-  version: 1.3,
-  config: {
-    name: 'OpenAI Chat Model',
-    parameters: { model: { __rl: true, mode: 'list', value: 'gpt-5.4' } },
-    credentials: { openAiApi: { id: 'credId', name: 'OpenAI account' } }
-  }
+const memoryNode = memory('langchain.memoryBufferWindow', 'Conversation Memory', {
+  sessionIdType: 'customKey',
+  sessionKey: nodeJson(chatTrigger, 'sessionId'),
+  contextWindowLength: 10
 });
 
-const parser = outputParser({
-  type: '@n8n/n8n-nodes-langchain.outputParserStructured',
-  version: 1.3,
-  config: {
-    name: 'Output Parser',
-    parameters: {
-      schemaType: 'fromJson',
-      jsonSchemaExample: '{ "score": 75, "tier": "hot" }'
-    }
-  }
-});
-
-const memoryNode = memory({
-  type: '@n8n/n8n-nodes-langchain.memoryBufferWindow',
-  version: 1.3,
-  config: {
-    name: 'Conversation Memory',
-    parameters: {
-      sessionIdType: 'customKey',
-      sessionKey: nodeJson(chatTrigger, 'sessionId'),
-      contextWindowLength: 10
-    }
-  }
-});
-
-const agent = node({
-  type: '@n8n/n8n-nodes-langchain.agent',
-  version: 3.1,
-  config: {
-    name: 'AI Agent',
-    parameters: {
-      promptType: 'define',
-      text: expr('{{ $json.prompt }}'),
-      hasOutputParser: true,
-      options: { systemMessage: 'You are an expert...' }
-    },
-    subnodes: { model, memory: memoryNode, outputParser: parser }
-  }
-});
+const agent = node(
+  'langchain.agent',
+  'AI Agent',
+  {
+    promptType: 'define',
+    text: expr('{{ $json.prompt }}'),
+    hasOutputParser: true,
+    options: { systemMessage: 'You are an expert...' }
+  },
+  { subnodes: { model, memory: memoryNode, outputParser: parser } }
+);
 </pattern>
 
 <pattern title="Agent with a fallback model (primary + backup provider)">
@@ -125,41 +102,28 @@ const agent = node({
 // A NESTED array (model: [[a, b]]) means something else: both models on the SAME
 // input, which is not a fallback.
 
-const primaryModel = languageModel({
-  type: '@n8n/n8n-nodes-langchain.lmChatAnthropic',
-  version: 1.6,
-  config: {
-    name: 'Claude (Primary)',
-    parameters: { model: { __rl: true, mode: 'list', value: 'claude-sonnet-4-5' } }
-  }
+const primaryModel = languageModel('langchain.lmChatAnthropic', 'Claude (Primary)', {
+  model: { mode: 'list', value: 'claude-sonnet-4-5' }
 });
 
-const fallbackModel = languageModel({
-  type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
-  version: 1.3,
-  config: {
-    name: 'OpenAI (Fallback)',
-    parameters: { model: { __rl: true, mode: 'list', value: 'gpt-5.4' } }
-  }
+const fallbackModel = languageModel('langchain.lmChatOpenAi', 'OpenAI (Fallback)', {
+  model: { mode: 'list', value: 'gpt-5.4' }
 });
 
-const agentWithFallback = node({
-  type: '@n8n/n8n-nodes-langchain.agent',
-  version: 3.1,
-  config: {
-    name: 'AI Agent',
-    parameters: {
-      promptType: 'define',
-      text: expr('{{ $json.prompt }}'),
-      options: { systemMessage: 'You are an expert...' },
-      // REQUIRED with a second model: the agent only declares its Fallback Model
-      // input when this is on. Without it the second model is wired to an input
-      // that does not exist and never runs.
-      needsFallback: true
-    },
-    subnodes: { model: [primaryModel, fallbackModel] }
-  }
-});
+const agentWithFallback = node(
+  'langchain.agent',
+  'AI Agent',
+  {
+    promptType: 'define',
+    text: expr('{{ $json.prompt }}'),
+    options: { systemMessage: 'You are an expert...' },
+    // REQUIRED with a second model: the agent only declares its Fallback Model
+    // input when this is on. Without it the second model is wired to an input
+    // that does not exist and never runs.
+    needsFallback: true
+  },
+  { subnodes: { model: [primaryModel, fallbackModel] } }
+);
 </pattern>
 </patterns>`,
 					},

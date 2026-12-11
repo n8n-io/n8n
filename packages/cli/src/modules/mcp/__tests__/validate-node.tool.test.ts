@@ -48,6 +48,19 @@ describe('validate-node MCP tool', () => {
 			);
 			expect(typeof tool.handler).toBe('function');
 		});
+
+		test('describes itself as an optional check that create does not need', () => {
+			const { description } = createTool().config;
+
+			expect(description).toContain('Optional check of node configs before update_workflow');
+			expect(description).toContain(
+				'Not needed before create_workflow_from_code, which validates every node.',
+			);
+			// Scope of the check, and where the rest is checked.
+			expect(description).toContain('set isToolNode: true');
+			expect(description).toContain('Schema-level only');
+			expect(description).toContain('use validate_workflow');
+		});
 	});
 
 	describe('handler tests', () => {

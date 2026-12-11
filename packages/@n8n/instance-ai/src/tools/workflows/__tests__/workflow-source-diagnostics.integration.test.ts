@@ -8,6 +8,8 @@ import { promisify } from 'node:util';
 import {
 	loadWorkflowDiagnosticsWorker,
 	SANDBOX_TYPESCRIPT_VERSION,
+	SDK_GLOBALS_DTS,
+	SDK_GLOBALS_FILENAME,
 	TSCONFIG_JSON,
 	WORKFLOW_DIAGNOSTICS_FILENAME,
 } from '../../../workspace/sandbox-typescript';
@@ -27,6 +29,7 @@ describe('sandbox TypeScript diagnostics', () => {
 		);
 		await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'module' }));
 		await writeFile(join(root, 'tsconfig.json'), TSCONFIG_JSON);
+		await writeFile(join(root, SDK_GLOBALS_FILENAME), SDK_GLOBALS_DTS);
 		await symlink(dirname(require.resolve('tsx/package.json')), join(root, 'node_modules/tsx'));
 		await mkdir(join(root, 'node_modules/@types'));
 		await symlink(
@@ -60,13 +63,53 @@ describe('sandbox TypeScript diagnostics', () => {
 	}
 
 	it('returns both syntax errors in one result', async () => {
-		const diagnostics = await diagnose(`declare function tool(config: unknown): unknown;
-const first = tool({ config: { parameters: { value: true } });
-const second = tool({ config: { parameters: { value: true } });`);
+		const diagnostics = await diagnose(`declare function build(config: unknown): unknown;
+const first = build({ config: { parameters: { value: true } });
+const second = build({ config: { parameters: { value: true } });`);
 		expect(diagnostics).toEqual([
 			expect.stringMatching(/^src\/main.ts\(2,\d+\): error TS1005:/),
 			expect.stringMatching(/^src\/main.ts\(3,\d+\): error TS1005:/),
 		]);
+	});
+
+	describe('workflow file without the SDK import line', () => {
+		const COMPACT_SOURCE = `const start = trigger('manualTrigger', 'Start');
+const fetchData = node('httpRequest', 'Fetch Data', { url: 'https://example.com' });
+const check = ifElse('Check', { conditions: [] });
+const model = languageModel('langchain.lmChatOpenAi', 'Model');
+const agent = node('langchain.agent', 'Agent', { text: expr('{{ $json.text }}') }, { subnodes: { model } });
+export default workflow('Compact').add(start).to(fetchData).to(check.onTrue(agent));`;
+
+		it('accepts the SDK functions as globals', async () => {
+			expect(await diagnose(COMPACT_SOURCE)).toEqual([]);
+		});
+
+		it('gives the globals the types of the SDK exports', async () => {
+			const diagnostics = await diagnose(`const start = trigger('manualTrigger', 'Start');
+export default workflow('Typed').add(start).onDone();`);
+			expect(diagnostics).toEqual([
+				expect.stringContaining("src/main.ts(2,45): error TS2339: Property 'onDone'"),
+			]);
+		});
+
+		it('accepts an import that has the name of a global', async () => {
+			const diagnostics = await diagnose(`import { workflow, trigger } from '@n8n/workflow-sdk';
+const start = trigger('manualTrigger', 'Start');
+const done = node('noOp', 'Done');
+export default workflow('Mixed').add(start).to(done);`);
+			expect(diagnostics).toEqual([]);
+		});
+
+		it('reports the missing names in a sandbox that has no declaration file', async () => {
+			await rm(join(root, SDK_GLOBALS_FILENAME));
+
+			const diagnostics = await diagnose(COMPACT_SOURCE);
+			expect(diagnostics).toEqual(
+				expect.arrayContaining([
+					expect.stringContaining("error TS2304: Cannot find name 'workflow'"),
+				]),
+			);
+		});
 	});
 
 	it('returns SDK method errors and imported syntax and type errors together', async () => {

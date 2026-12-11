@@ -16,8 +16,8 @@ independent testing. Simple workflows should stay in one workflow.
 
 1. Write a source file for each supporting workflow, then build it with
    `workflow_builder_build_workflow` and `isSupportingWorkflow: true`.
-2. Give each supporting workflow an `executeWorkflowTrigger` (version 1.1) with
-   an explicit input schema.
+2. Give each supporting workflow an `executeWorkflowTrigger` with an explicit
+   input schema.
 3. Use the returned supporting `workflowId` in the main workflow's
    `executeWorkflow` node with `source: 'database'`.
 4. Create or edit the main workflow source file last, then save it with
@@ -30,19 +30,13 @@ independent testing. Simple workflows should stay in one workflow.
 Example supporting workflow trigger:
 
 ```ts
-const inputTrigger = trigger({
-  type: 'n8n-nodes-base.executeWorkflowTrigger',
-  version: 1.1,
-  config: {
-    parameters: {
-      inputSource: 'workflowInputs',
-      workflowInputs: {
-        values: [
-          { name: 'city', type: 'string' },
-          { name: 'units', type: 'string' },
-        ],
-      },
-    },
+const inputTrigger = trigger('executeWorkflowTrigger', 'When Called', {
+  inputSource: 'workflowInputs',
+  workflowInputs: {
+    values: [
+      { name: 'city', type: 'string' },
+      { name: 'units', type: 'string' },
+    ],
   },
 });
 ```
@@ -50,20 +44,13 @@ const inputTrigger = trigger({
 Example main-workflow reference:
 
 ```ts
-const getWeather = node({
-  type: 'n8n-nodes-base.executeWorkflow',
-  version: 1.2,
-  config: {
-    name: 'Get Weather Data',
-    parameters: {
-      source: 'database',
-      workflowId: { __rl: true, mode: 'id', value: 'SUPPORTING_WORKFLOW_ID' },
-      mode: 'once',
-      workflowInputs: {
-        mappingMode: 'defineBelow',
-        value: { city: expr('{{ $json.city }}'), units: 'metric' },
-      },
-    },
+const getWeather = node('executeWorkflow', 'Get Weather Data', {
+  source: 'database',
+  workflowId: { mode: 'id', value: 'SUPPORTING_WORKFLOW_ID' },
+  mode: 'once',
+  workflowInputs: {
+    mappingMode: 'defineBelow',
+    value: { city: expr('{{ $json.city }}'), units: 'metric' },
   },
 });
 ```

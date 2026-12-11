@@ -1125,7 +1125,7 @@ describe('workflows tool', () => {
 			expect(STRUCTURE_ONLY_NOTE).toContain('get-as-code');
 			expect(STRUCTURE_ONLY_NOTE).not.toContain('get-json');
 			const codegenInput = vi.mocked(generateWorkflowCode).mock.calls[0][0];
-			expect(codegenInput).toMatchObject({ name: 'Test WF' });
+			expect(codegenInput).toMatchObject({ workflow: { name: 'Test WF' }, syntax: 'compact' });
 			expect(JSON.stringify(codegenInput)).not.toContain('conditions');
 		});
 
@@ -1260,6 +1260,22 @@ describe('workflows tool', () => {
 				expect.objectContaining({ includeNodeIds: true, includePositions: false }),
 			);
 		});
+
+		/**
+		 * The agent writes the compact call form, so it reads the same form. Each node
+		 * keeps its version: without `isLatestVersion`, codegen never leaves a version out,
+		 * and an edit cannot move a node to another version.
+		 */
+		it('should ask codegen for the compact syntax with explicit versions', async () => {
+			const context = createMockContext();
+			const tool = createWorkflowToolRouter(context);
+
+			await executeTool(tool, { action: 'get-as-code', workflowId: 'wf1' }, {} as never);
+
+			const codegenInput = vi.mocked(generateWorkflowCode).mock.calls[0][0];
+			expect(codegenInput).toMatchObject({ syntax: 'compact' });
+			expect(codegenInput).not.toHaveProperty('isLatestVersion');
+		});
 	});
 
 	describe('get-as-code source file materialization', () => {
@@ -1341,11 +1357,10 @@ describe('workflows tool', () => {
 				filePath,
 				status: 'written',
 				nodeCount: 1,
-				nodes: [{ name: 'Start', type: 'n8n-nodes-base.manualTrigger', line: 3 }],
+				nodes: [{ name: 'Start', type: 'n8n-nodes-base.manualTrigger', line: 1 }],
 			});
-			expect(files.get(filePath)).toBe(
-				`import { workflow, trigger } from '@n8n/workflow-sdk';\n\n${GENERATED}`,
-			);
+			// No import line: the sandbox build sets the SDK functions as globals.
+			expect(files.get(filePath)).toBe(GENERATED);
 			await expect(getWorkflowSourceFileBinding(context, filePath)).resolves.toMatchObject({
 				workflowId: 'wf1',
 				workflowVersionId: 'v1',
@@ -1475,7 +1490,7 @@ describe('workflows tool', () => {
 			const tool = createWorkflowToolRouter(context, 'full');
 			await executeTool(tool, { action: 'get-as-code', workflowId: 'wf1' }, {} as never);
 			const filePath = 'src/workflows/test-wf.workflow.ts';
-			// Two lines prepended: the node declaration moves from line 3 to line 5 on disk.
+			// Two lines prepended: the node declaration moves from line 1 to line 3 on disk.
 			files.set(filePath, `// note\n// note\n${files.get(filePath)}`);
 
 			const result = await executeTool<{ status: string; nodes: Array<{ line: number }> }>(
@@ -1485,7 +1500,7 @@ describe('workflows tool', () => {
 			);
 
 			expect(result.status).toBe('conflict');
-			expect(result.nodes[0].line).toBe(5);
+			expect(result.nodes[0].line).toBe(3);
 		});
 
 		it('keeps the concurrency token on the old version when it reports a conflict', async () => {

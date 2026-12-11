@@ -88,9 +88,9 @@ on the workflow; members are the node handles (the \`const\` from \`node(...)\`)
 way connections reference nodes:
 
 \`\`\`typescript
-const fetch = node({ /* ... name: 'Fetch data' */ });
-const transform = node({ /* ... name: 'Transform' */ });
-export default workflow('id', 'My workflow')
+const fetch = node('httpRequest', 'Fetch data', { /* ... */ });
+const transform = node('set', 'Transform', { /* ... */ });
+export default workflow('My workflow')
   .add(fetch)
   .to(transform)
   .group('Ingestion', [fetch, transform], {

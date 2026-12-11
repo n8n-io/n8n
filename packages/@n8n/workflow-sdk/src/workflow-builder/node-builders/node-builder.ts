@@ -28,7 +28,7 @@ import {
 	isSplitInBatchesBuilder,
 	extractSplitInBatchesBuilder,
 } from '../type-guards';
-import { assertPlainObject } from '../validation-helpers';
+import { resolveNodeInput, type FixedTypeFactoryArgs, type NodeFactoryArgs } from './node-input';
 
 /**
  * Type guard to check if a value is an InputTarget
@@ -959,31 +959,32 @@ class SwitchCaseBuilderImpl<TOutput = unknown> implements SwitchCaseBuilder<TOut
  * ```
  */
 export function node<TNode extends NodeInput>(
-	input: TNode,
+	...args: NodeFactoryArgs<TNode>
 ): NodeInstance<TNode['type'], `${TNode['version']}`, unknown> {
-	assertPlainObject(
-		input,
-		'node',
-		"a configuration object { type, version, config }. Example: node({ type: 'n8n-nodes-base.httpRequest', version: 4.2, config: { parameters: {} } })",
-	);
-	const versionStr = String(input.version) as `${TNode['version']}`;
-	// Copy top-level output into config if present
-	const config: NodeConfig = input.output
-		? ({ ...input.config, output: input.output } as NodeConfig)
-		: (input.config as NodeConfig);
+	const input = resolveNodeInput('node', args);
 	return new NodeInstanceImpl<TNode['type'], `${TNode['version']}`, unknown>(
 		input.type,
-		versionStr,
-		config,
+		String(input.version) as `${TNode['version']}`,
+		input.config,
 	);
+}
+
+/** Create a node of a fixed type from compact or object-form arguments. */
+function fixedTypeNode<TType extends string, TOutput>(
+	fnName: string,
+	type: TType,
+	args: unknown[],
+): NodeInstance<TType, string, TOutput> {
+	const input = resolveNodeInput(fnName, args, type);
+	return new NodeInstanceImpl<TType, string, TOutput>(type, String(input.version), input.config);
 }
 
 /**
  * Config for ifElse() factory function
  */
 export interface IfElseFactoryConfig {
-	/** Node version (required) */
-	version: number;
+	/** Node version. Defaults to the latest version. */
+	version?: number;
 	/** Node configuration (name, parameters, etc.) */
 	config?: NodeConfig;
 }
@@ -1003,22 +1004,17 @@ export interface IfElseFactoryConfig {
  * ```
  */
 export function ifElse<TOutput = unknown>(
-	input: IfElseFactoryConfig,
+	...args: FixedTypeFactoryArgs<IfElseFactoryConfig>
 ): NodeInstance<'n8n-nodes-base.if', string, TOutput> {
-	assertPlainObject(input, 'ifElse', 'a config object { version, config }');
-	return node({
-		type: 'n8n-nodes-base.if',
-		version: input.version,
-		config: input.config ?? {},
-	}) as NodeInstance<'n8n-nodes-base.if', string, TOutput>;
+	return fixedTypeNode('ifElse', NODE_TYPES.IF, args);
 }
 
 /**
  * Config for merge() factory function
  */
 export interface MergeFactoryConfig {
-	/** Node version (required) */
-	version: number;
+	/** Node version. Defaults to the latest version. */
+	version?: number;
 	/** Node configuration (name, parameters, etc.) */
 	config?: NodeConfig;
 }
@@ -1043,22 +1039,17 @@ export interface MergeFactoryConfig {
  * ```
  */
 export function merge<TOutput = unknown>(
-	input: MergeFactoryConfig,
+	...args: FixedTypeFactoryArgs<MergeFactoryConfig>
 ): NodeInstance<'n8n-nodes-base.merge', string, TOutput> {
-	assertPlainObject(input, 'merge', 'a config object { version, config }');
-	return node({
-		type: 'n8n-nodes-base.merge',
-		version: input.version,
-		config: input.config ?? {},
-	}) as NodeInstance<'n8n-nodes-base.merge', string, TOutput>;
+	return fixedTypeNode('merge', NODE_TYPES.MERGE, args);
 }
 
 /**
  * Config for switchCase() factory function
  */
 export interface SwitchCaseFactoryConfig {
-	/** Node version (required) */
-	version: number;
+	/** Node version. Defaults to the latest version. */
+	version?: number;
 	/** Node configuration (name, parameters, etc.) */
 	config?: NodeConfig;
 }
@@ -1079,14 +1070,9 @@ export interface SwitchCaseFactoryConfig {
  * ```
  */
 export function switchCase<TOutput = unknown>(
-	input: SwitchCaseFactoryConfig,
+	...args: FixedTypeFactoryArgs<SwitchCaseFactoryConfig>
 ): NodeInstance<'n8n-nodes-base.switch', string, TOutput> {
-	assertPlainObject(input, 'switchCase', 'a config object { version, config }');
-	return node({
-		type: 'n8n-nodes-base.switch',
-		version: input.version,
-		config: input.config ?? {},
-	}) as NodeInstance<'n8n-nodes-base.switch', string, TOutput>;
+	return fixedTypeNode('switchCase', NODE_TYPES.SWITCH, args);
 }
 
 /**
@@ -1105,22 +1091,13 @@ export function switchCase<TOutput = unknown>(
  * ```
  */
 export function trigger<TTrigger extends TriggerInput>(
-	input: TTrigger,
+	...args: NodeFactoryArgs<TTrigger>
 ): TriggerInstance<TTrigger['type'], `${TTrigger['version']}`, unknown> {
-	assertPlainObject(
-		input,
-		'trigger',
-		"a configuration object { type, version, config }. Example: trigger({ type: 'n8n-nodes-base.webhook', version: 2, config: { parameters: {} } })",
-	);
-	const versionStr = String(input.version) as `${TTrigger['version']}`;
-	// Copy top-level output into config if present
-	const config: NodeConfig = input.output
-		? ({ ...input.config, output: input.output } as NodeConfig)
-		: (input.config as NodeConfig);
+	const input = resolveNodeInput('trigger', args);
 	return new TriggerInstanceImpl<TTrigger['type'], `${TTrigger['version']}`, unknown>(
 		input.type,
-		versionStr,
-		config,
+		String(input.version) as `${TTrigger['version']}`,
+		input.config,
 	);
 }
 

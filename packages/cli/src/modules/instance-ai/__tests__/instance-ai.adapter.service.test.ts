@@ -2416,6 +2416,21 @@ describe('createNodeAdapter', () => {
 		});
 	});
 
+	it('reads the latest node version from NodeCatalogService without loading the catalog', () => {
+		const nodeCatalogService = mock<NodeCatalogService>({
+			initialize: vi.fn().mockResolvedValue(undefined),
+			getNodeDefinitionDirs: vi.fn().mockReturnValue([]),
+			getLatestNodeVersion: vi.fn((nodeType: string) =>
+				nodeType === 'n8n-nodes-resend.resend' ? 2 : undefined,
+			),
+		});
+		const { service } = createNodeAdapterServiceForTests([], { nodeCatalogService });
+
+		expect(service.getLatestNodeVersion('n8n-nodes-resend.resend')).toBe(2);
+		expect(service.getLatestNodeVersion('n8n-nodes-resend.unknown')).toBeUndefined();
+		expect(nodeCatalogService.initialize).not.toHaveBeenCalled();
+	});
+
 	it('preserves bare MCP registry slug compatibility for type definitions', async () => {
 		const nodeCatalogService = mock<NodeCatalogService>({
 			initialize: vi.fn().mockResolvedValue(undefined),

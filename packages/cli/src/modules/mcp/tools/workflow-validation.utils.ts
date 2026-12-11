@@ -32,7 +32,7 @@ export function getSdkReferenceHint(
 		options.afterReference ??
 		`Rewrite the code using the documented patterns, then call ${CODE_BUILDER_VALIDATE_TOOL.toolName} again before creating or updating a workflow.`;
 
-	return `The code failed to parse as n8n Workflow SDK code. This usually means it does not follow the required SDK patterns. Before retrying, call ${MCP_GET_SDK_REFERENCE_TOOL.toolName} to read the Workflow SDK reference. Use workflow(), trigger()/node(), .add()/.to(), expr(), and newCredential() exactly as documented. ${afterReference}`;
+	return `The code failed to parse as n8n Workflow SDK code. If you have not read the Workflow SDK reference in this conversation, call ${MCP_GET_SDK_REFERENCE_TOOL.toolName} first. Use workflow(), trigger()/node(), .add()/.to(), expr(), and newCredential() exactly as documented. ${afterReference}`;
 }
 
 export type FoundWorkflow = NonNullable<

@@ -31,7 +31,7 @@ describe('getSdkReferenceHint', () => {
 		);
 
 		expect(hint).toContain('get_workflow_sdk_reference');
-		expect(hint).toContain('required SDK patterns');
+		expect(hint).toContain('failed to parse as n8n Workflow SDK code');
 	});
 
 	test('uses requested follow-up action', () => {

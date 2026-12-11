@@ -15,6 +15,11 @@ import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { synthesizeNodeTypeDef } from '@/modules/mcp-registry/synthesize-type-def';
 
 import { getModuleDisabledNodeTypes } from './module-gated-node-types';
+import {
+	createNodeVersionResolver,
+	indexLatestNodeVersions,
+	type LatestNodeVersionResolver,
+} from './node-version-resolver';
 import { findRegistryMatches, type RegistryCandidate } from './registry-lookup';
 
 export type NodeFilter = (nodeId: string) => boolean;
@@ -168,6 +173,9 @@ export class NodeCatalogService {
 	 */
 	private descriptionsById = new Map<string, INodeTypeDescription[]>();
 
+	/** Answers from the current descriptions. Replaced each time the descriptions are indexed. */
+	private nodeVersionResolver: LatestNodeVersionResolver = () => undefined;
+
 	private initPromise: Promise<void> | undefined;
 
 	/**
@@ -241,6 +249,14 @@ export class NodeCatalogService {
 
 	getNodeDefinitionDirs(): string[] {
 		return this.nodeDefinitionDirs;
+	}
+
+	/**
+	 * Latest version of an installed node type, which includes community and custom nodes.
+	 * Returns undefined for an unknown type, and for each type before {@link initialize}.
+	 */
+	getLatestNodeVersion(nodeType: string): number | undefined {
+		return this.nodeVersionResolver(nodeType);
 	}
 
 	/**
@@ -675,7 +691,7 @@ export class NodeCatalogService {
 
 	private async doInitialize(): Promise<void> {
 		const { NodeTypeParser: NodeTypeParserClass } = await import('@n8n/ai-utilities/node-catalog');
-		const { setSchemaBaseDirs } = await import('@n8n/workflow-sdk');
+		const { setSchemaBaseDirs, setNodeVersionResolver } = await import('@n8n/workflow-sdk');
 
 		await this.loadNodesAndCredentials.postProcessLoaders();
 		const { nodes: nodeTypeDescriptions } = await this.loadNodesAndCredentials.collectTypes();
@@ -685,6 +701,8 @@ export class NodeCatalogService {
 		this.nodeDefinitionDirs = await this.resolveBuiltinNodeDefinitionDirs();
 
 		setSchemaBaseDirs(this.nodeDefinitionDirs);
+		// Workflow code can omit a node version. The definition dirs have built-in nodes only.
+		setNodeVersionResolver(this.nodeVersionResolver);
 
 		this.logger.debug('NodeCatalogService initialized', {
 			nodeTypeCount: nodeTypeDescriptions.length,
@@ -699,6 +717,8 @@ export class NodeCatalogService {
 		const { nodes: nodeTypeDescriptions } = await this.loadNodesAndCredentials.collectTypes();
 		this.nodeTypeParser = new NodeTypeParserClass(nodeTypeDescriptions);
 		this.indexDescriptions(nodeTypeDescriptions);
+		const { setNodeVersionResolver } = await import('@n8n/workflow-sdk');
+		setNodeVersionResolver(this.nodeVersionResolver);
 
 		this.searchStates.clear();
 
@@ -725,6 +745,7 @@ export class NodeCatalogService {
 				this.descriptionsById.set(description.name, [description]);
 			}
 		}
+		this.nodeVersionResolver = createNodeVersionResolver(indexLatestNodeVersions(descriptions));
 	}
 
 	/**

@@ -59,7 +59,7 @@ export class AgentToolV3 implements INodeType {
 					noDataExpression: true,
 					builderHint: {
 						propertyHint:
-							'Set to `true` when you need structured JSON output. The agent then requires an `outputParser` entry in its `subnodes` config (typically an `outputParserStructured` node defined via the `outputParser({...})` SDK factory). With `hasOutputParser: false` the agent returns a plain string in `$json.output`.',
+							"Set to `true` when you need structured JSON output. The agent then requires an `outputParser` entry in its `subnodes` option, typically `outputParser('langchain.outputParserStructured', ...)`. With `hasOutputParser: false` the agent returns a plain string in `$json.output`.",
 					},
 				},
 				{

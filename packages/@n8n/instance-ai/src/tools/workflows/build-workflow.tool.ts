@@ -293,7 +293,11 @@ const setupRequirementOutputSchema = z.discriminatedUnion('status', [
 	}),
 ]);
 
-/** User-facing @n8n/workflow-sdk factories; used to auto-recover missing-import compile failures. */
+/**
+ * User-facing @n8n/workflow-sdk factories; used to auto-recover missing-import compile failures.
+ * The sandbox build script sets these names as globals, so the recovery only triggers in a
+ * sandbox that has an older build script.
+ */
 const SDK_IMPORTABLE_SYMBOLS = new Set<string>(SDK_IMPORTABLE_FUNCTIONS);
 
 const SDK_IMPORT_REGEX = /import\s*\{([^}]*)\}\s*from\s*['"]@n8n\/workflow-sdk['"]/;

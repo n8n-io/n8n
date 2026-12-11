@@ -157,6 +157,10 @@ describe('SnapshotManager.ensureImage', () => {
 		await expect(readFile(join(stagingDir, 'workflow-diagnostics.mts'), 'utf8')).resolves.toContain(
 			'typescript/unstable/async',
 		);
+		// The baked tsconfig includes this file.
+		await expect(readFile(join(stagingDir, 'sdk-globals.d.ts'), 'utf8')).resolves.toContain(
+			"declare const workflow: typeof import('@n8n/workflow-sdk').workflow;",
+		);
 		expect(stagingDir).toContain('n8n-snapshot-context-1.123.0');
 		await expect(
 			readFile(join(stagingDir, 'knowledge-base/best-practices/scheduling.md'), 'utf-8'),

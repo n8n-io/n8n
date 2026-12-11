@@ -65,40 +65,30 @@ export class SwitchV3 implements INodeType {
 						displayOptions: { show: { mode: ['rules'] } },
 						content: `<patterns>
 <pattern title="Switch with two cases plus a default branch">
-const routeByPriority = switchCase({
-  version: 3.2,
-  config: {
-    name: 'Route by Priority',
-    parameters: {
-      rules: {
-        values: [
-          {
-            outputKey: 'urgent',
-            conditions: {
-              options: { caseSensitive: false, leftValue: '', typeValidation: 'strict' },
-              conditions: [{ leftValue: expr('{{ $json.priority }}'), operator: { type: 'string', operation: 'equals' }, rightValue: 'urgent' }],
-              combinator: 'and'
-            }
-          },
-          {
-            outputKey: 'normal',
-            conditions: {
-              options: { caseSensitive: false, leftValue: '', typeValidation: 'strict' },
-              conditions: [{ leftValue: expr('{{ $json.priority }}'), operator: { type: 'string', operation: 'equals' }, rightValue: 'normal' }],
-              combinator: 'and'
-            }
-          }
-        ]
+// String equality ignores case here: object form with options { caseSensitive: false }. Other conditions: the bare array.
+const routeByPriority = switchCase('Route by Priority', {
+  rules: {
+    values: [
+      {
+        outputKey: 'urgent',
+        conditions: {
+          conditions: [{ leftValue: expr('{{ $json.priority }}'), operator: { type: 'string', operation: 'equals' }, rightValue: 'urgent' }],
+          options: { caseSensitive: false }
+        }
       },
-      options: {
-        fallbackOutput: 'extra',
-        renameFallbackOutput: 'Fallback'
+      {
+        outputKey: 'normal',
+        conditions: {
+          conditions: [{ leftValue: expr('{{ $json.priority }}'), operator: { type: 'string', operation: 'equals' }, rightValue: 'normal' }],
+          options: { caseSensitive: false }
+        }
       }
-    }
-  }
+    ]
+  },
+  options: { fallbackOutput: 'extra', renameFallbackOutput: 'Fallback' }
 });
 
-export default workflow('id', 'name')
+export default workflow('Route by priority')
   .add(startTrigger)
   .to(routeByPriority
     .onCase(0, processUrgent.to(notifyTeam))
@@ -180,7 +170,7 @@ export default workflow('id', 'name')
 					type: 'fixedCollection',
 					builderHint: {
 						propertyHint:
-							"Use `rules.values` (NOT `rules.rules`). Each rule needs `outputKey` and a complete `conditions` object with these three sibling keys: `combinator` ('and' | 'or'), `conditions` (array of condition objects), `options` (`{ caseSensitive, leftValue, typeValidation }`). Same shape as IF. Wire rule outputs by zero-based index with `.onCase(index, target)`; `outputKey` is the visible output label, not the `.onCase()` argument. Unwired cases silently drop their items. Default `caseSensitive: false` for string equality, only set `true` when specifically requested or confirmed by the user.",
+							"The key is `rules.values`. Each rule needs `outputKey` and `conditions`. Write `conditions` as the array of condition objects, same as IF; the SDK adds `combinator: 'and'` and case-sensitive `options`. For string equality, default to the object form `{ conditions: [...], options: { caseSensitive: false, leftValue: '', typeValidation: 'strict' } }`; match case only when the user requests or confirms it. Add `combinator: 'or'` in the same object form. Wire rule outputs by zero-based index with `.onCase(index, target)`; `outputKey` is the visible output label, not the `.onCase()` argument. Unwired cases silently drop their items.",
 					},
 					typeOptions: {
 						multipleValues: true,

@@ -13,16 +13,17 @@
  */
 // Import from source module to avoid the codegen/index.ts barrel cycle.
 import { generateCode } from './code-generator';
+import type { SyntaxOptions } from './compact-syntax';
 import { buildCompositeTree } from './composite-builder';
 import { annotateGraph } from './graph-annotator';
 import { buildSemanticGraph } from './semantic-graph';
 import type { WorkflowJSON } from '../types/base';
 
-function generateWorkflowCode(workflow: WorkflowJSON): string {
+function generateWorkflowCode(workflow: WorkflowJSON, syntaxOptions: SyntaxOptions): string {
 	const graph = buildSemanticGraph(workflow);
 	annotateGraph(graph);
 	const tree = buildCompositeTree(graph);
-	return generateCode(tree, workflow, graph, {});
+	return generateCode(tree, workflow, graph, syntaxOptions);
 }
 
 /**
@@ -67,7 +68,7 @@ export const SDK_IMPORTABLE_FUNCTIONS = [
 	'runOnceForEachItem',
 ] as const;
 
-export interface EmitInstanceAiOptions {
+export interface EmitInstanceAiOptions extends SyntaxOptions {
 	/**
 	 * Optional JSDoc header to prepend (already wrapped in a comment block).
 	 * Typically built from the curation manifest entry.
@@ -82,7 +83,10 @@ export interface EmitInstanceAiOptions {
  * hoisted shared credentials, and the workflow body.
  */
 export function emitInstanceAi(workflow: WorkflowJSON, opts: EmitInstanceAiOptions = {}): string {
-	const body = generateWorkflowCode(workflow);
+	const body = generateWorkflowCode(workflow, {
+		syntax: opts.syntax,
+		isLatestVersion: opts.isLatestVersion,
+	});
 	const dedupedBody = hoistSharedCredentials(body);
 	const importLine = buildImports(dedupedBody);
 

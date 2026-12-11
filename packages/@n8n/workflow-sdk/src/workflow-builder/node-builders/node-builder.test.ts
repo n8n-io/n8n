@@ -893,50 +893,93 @@ describe('Node Builder', () => {
 	});
 
 	describe('node() and trigger() invalid input handling', () => {
-		it('node() should throw a clear TypeError when called with a string instead of a config object', () => {
-			const fn = () => {
-				// @ts-expect-error intentional misuse
-				node('n8n-nodes-base.httpRequest', { url: 'https://example.com' });
-			};
-			expect(fn).toThrow(TypeError);
-			expect(fn).toThrow(/node\(\) requires a configuration object/);
+		it('node() should accept a node type string as its first argument (compact form)', () => {
+			const httpNode = node(
+				'n8n-nodes-base.httpRequest',
+				{ url: 'https://example.com' },
+				{ version: 4.2 },
+			);
+			expect(httpNode.type).toBe('n8n-nodes-base.httpRequest');
+			expect(httpNode.version).toBe('4.2');
+			expect(httpNode.config.parameters).toEqual({ url: 'https://example.com' });
 		});
 
-		it('trigger() should throw a clear TypeError when called with a string instead of a config object', () => {
-			const fn = () => {
-				// @ts-expect-error intentional misuse
-				trigger('n8n-nodes-base.webhook', { httpMethod: 'GET', path: 'test' });
-			};
-			expect(fn).toThrow(TypeError);
-			expect(fn).toThrow(/trigger\(\) requires a configuration object/);
+		it('trigger() should accept a node type string as its first argument (compact form)', () => {
+			const webhook = trigger(
+				'n8n-nodes-base.webhook',
+				'Webhook',
+				{ httpMethod: 'GET', path: 'test' },
+				{ version: 2 },
+			);
+			expect(webhook.type).toBe('n8n-nodes-base.webhook');
+			expect(webhook.version).toBe('2');
+			expect(webhook.name).toBe('Webhook');
+			expect(webhook.config.parameters).toEqual({ httpMethod: 'GET', path: 'test' });
+		});
+
+		it('node() should throw a clear error when the version is left out and the latest version is unknown', () => {
+			const fn = () => node('n8n-nodes-base.notARealNode', { url: 'https://example.com' });
+			expect(fn).toThrow(
+				"node(): cannot find the latest version of node type 'n8n-nodes-base.notARealNode'",
+			);
+			// The message shows how to pass the version.
+			expect(fn).toThrow('{ version: 1 }');
+		});
+
+		it('trigger() should throw a clear error when the version is left out and the latest version is unknown', () => {
+			const fn = () => trigger('n8n-nodes-base.notARealTrigger');
+			expect(fn).toThrow(
+				"trigger(): cannot find the latest version of node type 'n8n-nodes-base.notARealTrigger'",
+			);
+			expect(fn).toThrow('{ version: 1 }');
 		});
 
 		it('node() error message should include the received type and a usage example', () => {
-			let errorMessage = '';
-			try {
+			const fn = () => {
 				// @ts-expect-error intentional misuse
-				node('n8n-nodes-base.httpRequest');
-			} catch (e) {
-				errorMessage = (e as Error).message;
-			}
-			expect(errorMessage).toContain('string');
-			expect(errorMessage).toContain('type');
-			expect(errorMessage).toContain('version');
-			expect(errorMessage).toContain('config');
+				node(42);
+			};
+			expect(fn).toThrow(TypeError);
+			expect(fn).toThrow(/node\(\) needs a node type as its first argument, but received number/);
+			expect(fn).toThrow(/Example: node\('httpRequest', 'Node Name'/);
 		});
 
 		it('trigger() error message should include the received type and a usage example', () => {
-			let errorMessage = '';
-			try {
+			const fn = () => {
 				// @ts-expect-error intentional misuse
-				trigger('n8n-nodes-base.webhook');
-			} catch (e) {
-				errorMessage = (e as Error).message;
-			}
-			expect(errorMessage).toContain('string');
-			expect(errorMessage).toContain('type');
-			expect(errorMessage).toContain('version');
-			expect(errorMessage).toContain('config');
+				trigger(42);
+			};
+			expect(fn).toThrow(TypeError);
+			expect(fn).toThrow(
+				/trigger\(\) needs a node type as its first argument, but received number/,
+			);
+			expect(fn).toThrow(/Example: trigger\('httpRequest', 'Node Name'/);
+		});
+
+		it('node() should throw a clear TypeError when the object form has no type', () => {
+			const fn = () => {
+				// @ts-expect-error intentional misuse
+				node({ version: 4.2, config: { parameters: {} } });
+			};
+			expect(fn).toThrow(TypeError);
+			expect(fn).toThrow(/node\(\) needs a node type/);
+		});
+
+		it('node() and trigger() should throw a clear TypeError when parameters are not an object', () => {
+			const nodeCall = () => {
+				// @ts-expect-error intentional misuse
+				node('n8n-nodes-base.httpRequest', 'Fetch', 'https://example.com');
+			};
+			const triggerCall = () => {
+				// @ts-expect-error intentional misuse
+				trigger('n8n-nodes-base.webhook', 'Webhook', [{ path: 'test' }]);
+			};
+			expect(nodeCall).toThrow(TypeError);
+			expect(nodeCall).toThrow(/node\(\) parameters must be an object, but received string/);
+			expect(triggerCall).toThrow(TypeError);
+			expect(triggerCall).toThrow(
+				/trigger\(\) parameters must be an object, but received an array/,
+			);
 		});
 
 		it('node() should reject array input with a descriptive TypeError', () => {

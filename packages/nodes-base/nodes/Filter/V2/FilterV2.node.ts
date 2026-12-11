@@ -49,11 +49,8 @@ export class FilterV2 implements INodeType {
 						},
 					},
 					builderHint: {
-						propertyHint: `Must always contain these three sibling keys:
-- combinator: 'and' or 'or', default to 'and'
-- conditions: [ a list of condition objects ]
-- options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 1 }
-e.g.: { combinator: 'and', options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 }, conditions: [{ leftValue: expr('{{ $json.field }}'), rightValue: 'value', operator: { type: 'string', operation: 'equals' } }] }`,
+						propertyHint:
+							"Write the array of conditions: [{ leftValue: expr('{{ $json.status }}'), operator: { type: 'string', operation: 'equals' }, rightValue: 'active' }]. The SDK adds combinator 'and' and options (case-sensitive, strict type validation). Leave out rightValue for one-value operations (exists, notExists, empty, notEmpty, true, false). Use the object form { conditions: [...], combinator: 'or' } only to change the combinator or options.",
 					},
 				},
 				{

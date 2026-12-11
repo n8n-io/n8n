@@ -10,7 +10,7 @@ export default defineConfig({
 			specifier: '@n8n/eslint-plugin-community-nodes',
 		},
 	],
-	ignorePatterns: ['test-fixtures/**', 'scripts/**'],
+	ignorePatterns: ['test-fixtures/**', 'scripts/**', 'benchmarks/**'],
 	rules: {
 		'@n8n/community-nodes/no-builder-hint-leakage': 'error',
 	},

@@ -61,41 +61,23 @@ export class GuardrailsV2 implements INodeType {
 						},
 						content: `<patterns>
 <pattern title="Guardrails classify with separate Pass and Fail outputs">
-const model = languageModel({
-  type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
-  version: 1.3,
-  config: {
-    name: 'OpenAI Chat Model',
-    parameters: { model: { __rl: true, mode: 'list', value: 'gpt-5.4' } },
-    credentials: { openAiApi: { id: 'credId', name: 'OpenAI account' } }
-  }
-});
+const model = languageModel(
+  'langchain.lmChatOpenAi',
+  'OpenAI Chat Model',
+  { model: { mode: 'list', value: 'gpt-5.4' } },
+  { credentials: { openAiApi: newCredential('OpenAI account') } }
+);
 
-const guardrailsCheck = node({
-  type: '@n8n/n8n-nodes-langchain.guardrails',
-  version: 2,
-  config: {
-    name: 'Guardrails',
-    parameters: {
-      operation: 'classify',
-      text: expr('{{ $json.input }}'),
-      guardrails: { jailbreak: { value: { threshold: 0.7 } } }
-    },
-    subnodes: { model }
-  }
-});
-
-const passHandler = node({
-  type: 'n8n-nodes-base.set',
-  version: 3.4,
-  config: { name: 'Handle Pass', parameters: {} }
-});
-
-const failHandler = node({
-  type: 'n8n-nodes-base.set',
-  version: 3.4,
-  config: { name: 'Handle Fail', parameters: {} }
-});
+const guardrailsCheck = node(
+  'langchain.guardrails',
+  'Guardrails',
+  {
+    operation: 'classify',
+    text: expr('{{ $json.input }}'),
+    guardrails: { jailbreak: { value: { threshold: 0.7 } } }
+  },
+  { subnodes: { model } }
+);
 
 // output 0 = Pass, output 1 = Fail
 guardrailsCheck.output(0).to(passHandler);

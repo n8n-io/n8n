@@ -106,21 +106,14 @@ export class Code implements INodeType {
 				{
 					content: `<patterns>
 <pattern title="runOnceForAllItems with $input.all()">
-const codeNode = node({
-  type: 'n8n-nodes-base.code',
-  version: 2,
-  config: {
-    name: 'Process Data',
-    parameters: {
-      mode: 'runOnceForAllItems',
-      jsCode: \`
+const codeNode = node('code', 'Process Data', {
+  mode: 'runOnceForAllItems',
+  jsCode: \`
 const items = $input.all();
 return items.map(item => ({
   json: { ...item.json, processed: true }
 }));
 \`.trim()
-    }
-  }
 });
 </pattern>
 </patterns>`,

@@ -96,7 +96,9 @@ describe('workflows get-as-code integration', () => {
 		expect(result.code).not.toContain("newCredential('Gateway credits',");
 		// The source lands in the file the workflow is already bound to, ready to build.
 		expect(files.get(filePath)).toBe(result.code);
-		expect(files.get(filePath)).toMatch(/^import \{[^}]+\} from '@n8n\/workflow-sdk';\n/);
+		// Compact call form. No import line: the sandbox build sets the SDK functions as globals.
+		expect(files.get(filePath)).toMatch(/^const slack = node\('slack', 'Slack', /);
+		expect(files.get(filePath)).not.toContain('import ');
 		await expect(getWorkflowSourceFileBinding(context, filePath)).resolves.toMatchObject({
 			workflowVersionId: 'v-current',
 			workflowChecksum: 'checksum-current',

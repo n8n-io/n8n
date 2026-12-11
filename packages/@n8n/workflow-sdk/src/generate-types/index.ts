@@ -1,7 +1,8 @@
 /**
- * Type Generation Utilities
+ * Node Definition Generation Utilities
  *
- * Exports functions for generating TypeScript types from node definitions.
+ * Exports functions for generating the node definitions that builder agents
+ * read, and the Zod schemas that validate node parameters.
  * Used by both the build-time script and the runtime CLI service.
  */
 
@@ -14,8 +15,9 @@ export {
 	type VersionGroup,
 	type OutputSchema,
 	type JsonSchema,
-	type ConfigTypeInfo,
-	type DiscriminatedUnionResult,
+	type DefinitionOptions,
+	type DefinitionSection,
+	type PropertyCommentOptions,
 	// Core functions
 	mapPropertyType,
 	extractDiscriminatorCombinations,
@@ -24,8 +26,7 @@ export {
 	filterPropertiesForVersion,
 	generateDiscriminatedUnion,
 	buildDiscriminatorTree,
-	generatePropertyJSDoc,
-	generateNodeJSDoc,
+	generatePropertyComment,
 	generatePropertyLine,
 	groupVersionsByProperties,
 	getHighestVersion,
@@ -35,9 +36,7 @@ export {
 	versionToFileName,
 	// File generation
 	generateSingleVersionTypeFile,
-	generateVersionIndexFile,
 	generateNodeTypeFile,
-	generateIndexFile,
 	// Split version generation (for nodes with discriminators)
 	hasDiscriminatorPattern,
 	planSplitVersionFiles,
@@ -77,6 +76,9 @@ export {
 	generateSplitVersionIndexSchemaFile,
 	planSplitVersionSchemaFiles,
 } from './generate-zod-schemas';
+
+// Text format of the generated definitions
+export { DEFINITION_FORMAT_VERSION } from './definition-text';
 
 // JSON Schema inference from data
 export { generateJsonSchemaFromData } from './json-schema-from-data';

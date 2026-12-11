@@ -1,7 +1,8 @@
 import { v4 as uuid } from 'uuid';
 
-import { isSplitInBatchesType } from '../../constants/node-types';
+import { NODE_TYPES, isSplitInBatchesType } from '../../constants/node-types';
 import type {
+	IDataObject,
 	NodeInstance,
 	NodeConfig,
 	SplitInBatchesBuilder,
@@ -19,7 +20,7 @@ import {
 	isIfElseBuilder,
 	isSwitchCaseBuilder,
 } from '../node-builders/node-builder';
-import { assertPlainObject } from '../validation-helpers';
+import { resolveNodeInput, type NodeOptions } from '../node-builders/node-input';
 
 /**
  * Internal split in batches node implementation
@@ -355,16 +356,22 @@ class SplitInBatchesBuilderWithExistingNode implements SplitInBatchesBuilder<unk
  * ```
  */
 export function splitInBatches(
-	configOrNode:
+	configOrNode?:
 		| SplitInBatchesFactoryConfig
-		| NodeInstance<'n8n-nodes-base.splitInBatches', string, unknown>,
-	branches?: SplitInBatchesBranches,
+		| NodeInstance<'n8n-nodes-base.splitInBatches', string, unknown>
+		| string
+		| IDataObject,
+	branches?: SplitInBatchesBranches | IDataObject,
+	options?: NodeOptions,
 ): SplitInBatchesBuilder<unknown> {
-	assertPlainObject(
-		configOrNode,
-		'splitInBatches',
-		'a config object { version, config } or a NodeInstance',
-	);
+	// Compact form: splitInBatches('Name', { batchSize: 10 }) or the object form { version, config }
+	if (!isNodeInstance(configOrNode)) {
+		// Keep an inner `undefined`, so that options stay in the options position.
+		const args: unknown[] = [configOrNode, branches, options];
+		while (args.length > 0 && args[args.length - 1] === undefined) args.pop();
+		const input = resolveNodeInput('splitInBatches', args, NODE_TYPES.SPLIT_IN_BATCHES);
+		return new SplitInBatchesBuilderImpl({ version: input.version, config: input.config });
+	}
 	// Named object syntax: splitInBatches(node, { done, each })
 	if (
 		branches !== undefined &&
@@ -384,8 +391,9 @@ export function splitInBatches(
 			configOrNode as NodeInstance<'n8n-nodes-base.splitInBatches', string, unknown>,
 		);
 	}
-	// Otherwise, treat it as a SplitInBatchesFactoryConfig (new { version, config } pattern)
-	return new SplitInBatchesBuilderImpl(configOrNode);
+	throw new TypeError(
+		`splitInBatches() needs a Split In Batches node, but received a '${configOrNode.type}' node.`,
+	);
 }
 
 /**

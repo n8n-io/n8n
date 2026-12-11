@@ -10,6 +10,9 @@ test-fixtures/real-workflows/*.json
 test-fixtures/real-workflows/*.generated.ts
 test-fixtures/real-workflows/*.generated.ts.txt
 
+# Output of the efficiency benchmark (see benchmarks/efficiency/README.md)
+benchmarks/efficiency/results/
+
 # Compiled JS files from scripts (should use tsx to run directly)
 scripts/*.js
 scripts/*.js.map

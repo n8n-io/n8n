@@ -36,6 +36,17 @@ describe('summarizeWorkflowStructure', () => {
 		expect(summary).toContain('B');
 	});
 
+	it('renders the compact call form that the agent reads from get-as-code', async () => {
+		const summary = await summarizeWorkflowStructure('wf', nodes, { A: { main: edge } });
+
+		expect(summary).toContain("node('noOp', 'A', {}, { version: 1 })");
+		expect(summary).toContain("node('noOp', 'B', {}, {");
+		expect(summary).toContain("export default workflow('wf')");
+		expect(summary).not.toContain('config:');
+		// The fallback listing is not SDK code.
+		expect(summary).not.toContain('Nodes:');
+	});
+
 	describe('keys that resolve to object internals', () => {
 		afterEach(() => {
 			delete (Object.prototype as Record<string, unknown>).main;

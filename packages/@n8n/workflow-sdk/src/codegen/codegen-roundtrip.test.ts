@@ -12,7 +12,10 @@ import {
 } from '../__tests__/fixtures-download';
 import type { WorkflowJSON } from '../types/base';
 import { foldLegacyErrorConnections, normalizeConnections } from '../types/base';
+import { isPlainObject } from '../utils/safe-access';
 import { validateWorkflow, validateWorkflowBuilder } from '../validation';
+import { workflow as createWorkflow } from '../workflow-builder';
+import { expandParameterShorthands } from '../workflow-builder/node-builders/parameter-shorthands';
 import {
 	escapeNewlinesInExpressionStrings,
 	isPlaceholderValue,
@@ -2789,11 +2792,36 @@ describe('Codegen Roundtrip with Real Workflows', () => {
 			// Helper to normalize warnings for comparison
 			const normalizeWarning = (w: ExpectedWarning): string => `${w.code}:${w.nodeName ?? ''}`;
 
+			// Paths of the resource locators that carry `__rl: true`. `normalizeParams` adds the
+			// flag on both sides, so it cannot show a flag that the compact syntax lost.
+			const resourceLocatorPaths = (value: unknown, prefix = ''): string[] => {
+				if (typeof value !== 'object' || value === null) return [];
+				const own = !Array.isArray(value) && (value as { __rl?: unknown }).__rl === true;
+				return [
+					...(own ? [prefix] : []),
+					...Object.entries(value).flatMap(([key, entry]) =>
+						resourceLocatorPaths(entry, `${prefix}/${key}`),
+					),
+				];
+			};
+
+			// Every workflow runs once for each syntax. The object syntax keeps its test names.
+			const roundtripCases = (
+				[
+					{ syntax: 'object', label: '' },
+					{ syntax: 'compact', label: ' in compact syntax' },
+				] as const
+			).flatMap((mode) => workflows.map((testWorkflow) => ({ ...testWorkflow, ...mode })));
+
 			// Generate individual test for each workflow
-			workflows.forEach(({ id, name, json, nodeCount, expectedWarnings }) => {
-				it(`should roundtrip workflow ${id}: "${name}" (${nodeCount} nodes)`, () => {
+			roundtripCases.forEach(({ id, name, json, nodeCount, expectedWarnings, syntax, label }) => {
+				it(`should roundtrip workflow ${id}${label}: "${name}" (${nodeCount} nodes)`, () => {
+					const compact = syntax === 'compact';
+
 					// Generate TypeScript code
-					const code = generateWorkflowCode(json);
+					const code = compact
+						? generateWorkflowCode({ workflow: json, syntax })
+						: generateWorkflowCode(json);
 
 					// Parse back to builder and JSON
 					const builder = parseWorkflowCodeToBuilder(code);
@@ -2812,16 +2840,27 @@ describe('Codegen Roundtrip with Real Workflows', () => {
 							normalizeWarning(a).localeCompare(normalizeWarning(b)),
 						);
 
-					// Get expected warnings (from manifest or empty array)
-					const expected = (expectedWarnings ?? []).sort((a: ExpectedWarning, b: ExpectedWarning) =>
+					// Get expected warnings (from manifest or empty array). The warnings come from
+					// the workflow, not from the syntax: the object syntax is checked against the
+					// manifest, and the compact syntax against the object syntax.
+					const expected = (
+						compact
+							? parseWorkflowCodeToBuilder(generateWorkflowCode(json))
+									.validate()
+									.warnings.map((w): ExpectedWarning => ({ code: w.code, nodeName: w.nodeName }))
+							: (expectedWarnings ?? [])
+					).sort((a: ExpectedWarning, b: ExpectedWarning) =>
 						normalizeWarning(a).localeCompare(normalizeWarning(b)),
 					);
 
 					// Compare warnings
 					expect(actualWarnings).toEqual(expected);
 
-					// Verify basic structure
-					expect(parsedJson.id ?? '').toBe(json.id ?? '');
+					// Verify basic structure. The compact syntax writes `workflow(name)` for a
+					// workflow without an id, and that short form derives the id from the name.
+					const expectedId =
+						compact && !json.id ? createWorkflow(json.name ?? '').id : (json.id ?? '');
+					expect(parsedJson.id ?? '').toBe(expectedId);
 					expect(parsedJson.name ?? '').toBe(json.name ?? '');
 
 					// Verify node count
@@ -2838,9 +2877,23 @@ describe('Codegen Roundtrip with Real Workflows', () => {
 							// typeVersion: undefined is semantically equivalent to 1
 							// Compare as numbers since string typeVersions are normalized to numbers
 							expect(parsedNode.typeVersion).toBe(Number(originalNode.typeVersion ?? 1));
+							// The node factories fill the fields that the editor fills (filter options,
+							// assignment ids), so expand the original the same way for a fair comparison.
+							const originalParameters = isPlainObject(originalNode.parameters)
+								? expandParameterShorthands(
+										originalNode.type,
+										Number(originalNode.typeVersion ?? 1),
+										originalNode.parameters,
+									)
+								: originalNode.parameters;
 							expect(normalizeParams(parsedNode.parameters, parsedNode.type)).toEqual(
-								normalizeParams(originalNode.parameters, originalNode.type),
+								normalizeParams(originalParameters, originalNode.type),
 							);
+							if (compact) {
+								expect(resourceLocatorPaths(parsedNode.parameters)).toEqual(
+									expect.arrayContaining(resourceLocatorPaths(originalNode.parameters)),
+								);
+							}
 
 							if (originalNode.credentials && Object.keys(originalNode.credentials).length > 0) {
 								expect(parsedNode.credentials).toEqual(originalNode.credentials);

@@ -36,7 +36,8 @@ capability — or run `search_nodes(gatewayCreditsOnly=true)` — before
 committing, and prefer a covered result.
 
 Respect the constraints it reports:
-  - Set `typeVersion >= aiGateway.minVersion` when present.
+  - Use a node version `>= aiGateway.minVersion` when present. A new node
+    without `version` in its `options` uses the latest version.
   - Constrain `resource` / `operation` to entries in `aiGateway.operations` —
     a `Record<resource, operation[]>` map; nodes without a resource dimension
     use the marker key `__operation_only__`.

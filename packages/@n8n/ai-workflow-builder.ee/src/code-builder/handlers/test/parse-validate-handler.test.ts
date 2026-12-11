@@ -7,6 +7,7 @@ import {
 	connectRequiredSubnodeInputs,
 	describeAddedSubnodeConnection,
 	parseWorkflowCodeToBuilder,
+	registerNodeVersions,
 	validateWorkflow,
 	workflow,
 } from '@n8n/workflow-sdk';
@@ -18,6 +19,7 @@ import { ParseValidateHandler } from '../parse-validate-handler';
 // Mock the workflow-sdk module
 vi.mock('@n8n/workflow-sdk', () => ({
 	parseWorkflowCodeToBuilder: vi.fn(),
+	registerNodeVersions: vi.fn(),
 	resolveNodePorts: vi.fn(),
 	validateWorkflow: vi.fn(),
 	workflow: { fromJSON: vi.fn() },
@@ -28,6 +30,7 @@ vi.mock('@n8n/workflow-sdk', () => ({
 
 // Typed mock references
 const mockParseWorkflowCodeToBuilder = parseWorkflowCodeToBuilder as Mock;
+const mockRegisterNodeVersions = registerNodeVersions as Mock;
 const mockValidateWorkflow = validateWorkflow as Mock;
 const mockFromJSON = workflow.fromJSON as Mock;
 const mockConnectRequiredSubnodeInputs = connectRequiredSubnodeInputs as Mock;
@@ -405,6 +408,89 @@ describe('ParseValidateHandler', () => {
 			await expect(handler.parseAndValidate('invalid syntax')).rejects.toThrow(
 				'Failed to parse generated workflow code',
 			);
+		});
+
+		describe('node without a version that the SDK does not know', () => {
+			const unknownVersionError = (nodeType: string) =>
+				new Error(
+					`node(): cannot find the latest version of node type '${nodeType}'. Check that the node type is correct, or pass the version: node('${nodeType}', name, parameters, { version: 1 })`,
+				);
+			const mockBuilder = {
+				regenerateNodeIds: vi.fn(),
+				validate: vi.fn().mockReturnValue({ valid: true, errors: [], warnings: [] }),
+				generatePinData: vi.fn(),
+				toJSON: vi.fn().mockReturnValue({ id: 'test', name: 'Test', nodes: [], connections: {} }),
+			};
+			const providerWith = (versions: Record<string, number | number[]>) =>
+				({
+					getByNameAndVersion: vi.fn((name: string) => {
+						if (!(name in versions)) throw new Error(`Unrecognized node type: ${name}`);
+						return { description: { version: versions[name] } };
+					}),
+				}) as unknown as INodeTypes;
+
+			beforeEach(() => {
+				mockParseWorkflowCodeToBuilder.mockReset();
+				mockValidateWorkflow.mockReturnValue({ valid: true, errors: [], warnings: [] });
+			});
+
+			afterEach(() => {
+				// A parse that always throws must not stay for the next tests.
+				mockParseWorkflowCodeToBuilder.mockReset();
+			});
+
+			it('registers the latest version from the provider and parses the code again', async () => {
+				mockParseWorkflowCodeToBuilder
+					.mockImplementationOnce(() => {
+						throw unknownVersionError('n8n-nodes-community.first');
+					})
+					.mockImplementationOnce(() => {
+						throw unknownVersionError('n8n-nodes-community.second');
+					})
+					.mockReturnValue(mockBuilder);
+				const nodeTypesProvider = providerWith({
+					'n8n-nodes-community.first': [1, 1.2, 1.1],
+					'n8n-nodes-community.second': 3,
+				});
+
+				await new ParseValidateHandler({ nodeTypesProvider }).parseAndValidate('code');
+
+				expect(mockRegisterNodeVersions.mock.calls).toEqual([
+					[{ 'n8n-nodes-community.first': 1.2 }],
+					[{ 'n8n-nodes-community.second': 3 }],
+				]);
+				expect(mockParseWorkflowCodeToBuilder).toHaveBeenCalledTimes(3);
+			});
+
+			it('stops when the node type fails again after its registration', async () => {
+				mockParseWorkflowCodeToBuilder.mockImplementation(() => {
+					throw unknownVersionError('n8n-nodes-community.first');
+				});
+				const nodeTypesProvider = providerWith({ 'n8n-nodes-community.first': 2 });
+
+				await expect(
+					new ParseValidateHandler({ nodeTypesProvider }).parseAndValidate('code'),
+				).rejects.toThrow(
+					"cannot find the latest version of node type 'n8n-nodes-community.first'",
+				);
+				expect(mockRegisterNodeVersions).toHaveBeenCalledTimes(1);
+				expect(mockParseWorkflowCodeToBuilder).toHaveBeenCalledTimes(2);
+			});
+
+			it('keeps the SDK error when the provider does not know the node type', async () => {
+				mockParseWorkflowCodeToBuilder.mockImplementation(() => {
+					throw unknownVersionError('n8n-nodes-community.first');
+				});
+
+				for (const nodeTypesProvider of [undefined, providerWith({}), providerWith({ x: [] })]) {
+					await expect(
+						new ParseValidateHandler({ nodeTypesProvider }).parseAndValidate('code'),
+					).rejects.toThrow(
+						"cannot find the latest version of node type 'n8n-nodes-community.first'",
+					);
+				}
+				expect(mockRegisterNodeVersions).not.toHaveBeenCalled();
+			});
 		});
 	});
 

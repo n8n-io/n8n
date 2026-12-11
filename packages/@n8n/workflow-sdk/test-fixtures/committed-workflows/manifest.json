@@ -96,7 +96,7 @@
 		},
 		{
 			"id": 8,
-			"name": "Set node v3.4 assignment missing id field",
+			"name": "Set node v3.4 assignment missing value field",
 			"success": true,
 			"expectedBuilderErrors": [{ "code": "SET_INVALID_ASSIGNMENT", "nodeName": "Edit Fields" }]
 		},

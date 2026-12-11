@@ -23,7 +23,12 @@ import {
 import type { Logger } from '../logger';
 import type { BuilderTemplatesService } from './builder-templates-service';
 import { PACKAGE_JSON, TSCONFIG_JSON, BUILD_MJS, NPM_INSTALL_FLAGS } from './sandbox-setup';
-import { loadWorkflowDiagnosticsWorker, WORKFLOW_DIAGNOSTICS_FILENAME } from './sandbox-typescript';
+import {
+	loadWorkflowDiagnosticsWorker,
+	SDK_GLOBALS_DTS,
+	SDK_GLOBALS_FILENAME,
+	WORKFLOW_DIAGNOSTICS_FILENAME,
+} from './sandbox-typescript';
 import { stageWorkspaceFilesForImage } from './snapshot-image-context';
 
 export interface CreateSnapshotOptions {
@@ -198,6 +203,7 @@ export class SnapshotManager {
 		const workspaceFiles = new Map<string, string>(knowledgeBaseBundle.files);
 		workspaceFiles.set(`${DAYTONA_WORKSPACE_ROOT}/package.json`, PACKAGE_JSON);
 		workspaceFiles.set(`${DAYTONA_WORKSPACE_ROOT}/tsconfig.json`, TSCONFIG_JSON);
+		workspaceFiles.set(`${DAYTONA_WORKSPACE_ROOT}/${SDK_GLOBALS_FILENAME}`, SDK_GLOBALS_DTS);
 		workspaceFiles.set(`${DAYTONA_WORKSPACE_ROOT}/build.mjs`, BUILD_MJS);
 		workspaceFiles.set(
 			`${DAYTONA_WORKSPACE_ROOT}/${WORKFLOW_DIAGNOSTICS_FILENAME}`,

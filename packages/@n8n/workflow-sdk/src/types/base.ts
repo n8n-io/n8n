@@ -797,8 +797,8 @@ export type RerankerInstance<
  * Configuration for IF else
  */
 export interface IfElseConfig {
-	/** Node version (required) */
-	version: number;
+	/** Node version. Defaults to the latest version. */
+	version?: number;
 	/** Node configuration (name, parameters, etc.) */
 	config?: NodeConfig;
 }
@@ -823,8 +823,8 @@ export interface IfElseComposite {
  * Configuration for Switch case
  */
 export interface SwitchCaseConfig {
-	/** Node version (required) */
-	version: number;
+	/** Node version. Defaults to the latest version. */
+	version?: number;
 	/** Node configuration (name, parameters, etc.) */
 	config?: NodeConfig;
 }
@@ -1002,8 +1002,8 @@ export interface SwitchCaseBuilder<TOutput = unknown> {
  * Uses { version, config } pattern matching ifElse/merge/switchCase.
  */
 export interface SplitInBatchesFactoryConfig {
-	/** Node version (required) */
-	version: number | string;
+	/** Node version. Defaults to the latest version. */
+	version?: number | string;
 	/** Node configuration (name, parameters, etc.) */
 	config?: NodeConfig;
 }
@@ -1282,6 +1282,8 @@ export interface FromJSONOptions {
  */
 export interface WorkflowBuilderStatic {
 	(id: string, name: string, options?: WorkflowSettings | WorkflowBuilderOptions): WorkflowBuilder;
+	/** Short form: the workflow gets its id when it is saved. */
+	(name: string, options?: WorkflowSettings | WorkflowBuilderOptions): WorkflowBuilder;
 	fromJSON(json: WorkflowJSON, options?: FromJSONOptions): WorkflowBuilder;
 }
 

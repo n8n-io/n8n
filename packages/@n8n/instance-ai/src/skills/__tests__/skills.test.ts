@@ -99,6 +99,34 @@ describe('Instance AI skills', () => {
 		expect(skill).not.toMatch(/import \{\n(?:[^\n]*\n)*?\s*sticky,/);
 	});
 
+	// The object form `node({ type, version, config })` still parses, but each token of
+	// it is read on every build. The skill teaches the compact form only.
+	it('teaches only the compact SDK call form', () => {
+		const builderFiles = skillMarkdownFiles().filter((file) =>
+			file.startsWith('workflow-builder/'),
+		);
+		const objectForm =
+			/\b(?:node|trigger|ifElse|switchCase|merge|splitInBatches|tool|languageModel)\(\{/;
+
+		expect(builderFiles.length).toBeGreaterThan(1);
+		for (const file of builderFiles) {
+			const content = readFileSync(join(INSTANCE_AI_SKILLS_DIR, file), 'utf-8');
+			expect({
+				file,
+				objectForm: objectForm.test(content),
+				sdkImport: content.includes("from '@n8n/workflow-sdk'"),
+				twoArgumentWorkflow: /\bworkflow\('[^']*', '/.test(content),
+			}).toEqual({ file, objectForm: false, sdkImport: false, twoArgumentWorkflow: false });
+		}
+
+		const skill = readFileSync(
+			join(INSTANCE_AI_SKILLS_DIR, 'workflow-builder', 'SKILL.md'),
+			'utf-8',
+		);
+		expect(skill).toContain('node(type, name, parameters, options)');
+		expect(skill).toContain("export default workflow('Workflow name')");
+	});
+
 	it('loads the bundled credential-recipe-research skill', () => {
 		const source = loadInstanceAiSkills();
 		const recipeResearch = source.registry.skills.find(
@@ -443,9 +471,9 @@ describe('Instance AI skills', () => {
 		expect(loaded?.instructions).toContain('Verification');
 		expect(loaded?.instructions).toContain('Build/save success is not workflow-quality evidence');
 		expect(loaded?.instructions).toContain('postBuildFlow.required: true');
-		expect(loaded?.instructions).toContain('follow the inlined\n    `postBuildFlow.instructions`');
-		expect(loaded?.instructions).toContain(
-			'Do not call\n    `workflow_builder_verify_built_workflow` directly',
+		expect(loaded?.instructions).toMatch(/follow the inlined\s+`postBuildFlow\.instructions`/);
+		expect(loaded?.instructions).toMatch(
+			/Do not call\s+`workflow_builder_verify_built_workflow` directly/,
 		);
 		expect(loaded?.instructions).toContain('get_workflow_as_code(workflowId)');
 		expect(loaded?.instructions).toContain('n8n has no global error workflow setting');
@@ -469,17 +497,17 @@ describe('Instance AI skills', () => {
 		expect(postBuild).toContain('## Trigger URL Sharing');
 		expect(postBuild).toContain('{formBaseUrl}/{path}');
 		expect(postBuild).toContain('**Open chat** button');
-		expect(loaded?.instructions).toContain('batch\n`get_node_types`');
+		expect(loaded?.instructions).toMatch(/batch\s+`get_node_types`/);
 		expect(loaded?.instructions).toContain('together with the `load_skill` call');
-		expect(loaded?.instructions).toContain(
-			'never stop before the first\n`workflow_builder_build_workflow` call',
+		expect(loaded?.instructions).toMatch(
+			/never stop before the first\s+`workflow_builder_build_workflow` call/,
 		);
 		expect(loaded?.instructions).toContain('inspect it first via `debugging-executions`');
 		// The sandbox runs the published workflow-sdk, which does not yet warn about MOCK_OUTPUT_JSON_ENVELOPE.
 		expect(loaded?.instructions).toContain('mock `output` items are raw `$json` objects');
 		expect(loaded?.instructions).toMatch(/inline setup card in the n8n\s+Assistant panel/);
-		expect(loaded?.instructions).toContain(
-			'never ask for\nsetup values before the first successful build',
+		expect(loaded?.instructions).toMatch(
+			/never ask for\s+setup values before the first successful build/,
 		);
 		expect(loaded?.instructions).toContain('.to(isImportant)');
 		expect(loaded?.instructions).toContain('.onTrue(handleImportant)');
@@ -523,8 +551,8 @@ describe('Instance AI skills', () => {
 		expect(loaded?.instructions).toContain(
 			'Do not proactively offer, recommend, or mention publishing until a successful',
 		);
-		expect(loaded?.instructions).toContain(
-			'Do not offer publishing as an alternative or describe the workflow as ready to\nuse or publish',
+		expect(loaded?.instructions).toMatch(
+			/Do not offer publishing as an alternative or describe the workflow as ready to\s+use or publish/,
 		);
 
 		expect(loaded?.instructions).toMatch(
@@ -533,8 +561,8 @@ describe('Instance AI skills', () => {
 		expect(loaded?.instructions).toMatch(
 			/Let setup collect the choice when a service has multiple credentials of the\s+same type/,
 		);
-		expect(loaded?.instructions).toContain(
-			'Ask which auth type to use when a service supports more than one** only for a\nstandalone credential request',
+		expect(loaded?.instructions).toMatch(
+			/Ask which auth type to use when a service supports more than one\*\* only for a\s+standalone credential request/,
 		);
 		expect(loaded?.instructions).toMatch(
 			/In a\s+workflow build, never ask about the auth type, before or after the build/,
@@ -543,15 +571,15 @@ describe('Instance AI skills', () => {
 		expect(loaded?.instructions).toContain('`trigger-input-data-shapes`');
 		expect(loaded?.instructions).toContain('load the `publishing` reference');
 		expect(loaded?.instructions).toContain('load `error-workflows` and follow its');
-		expect(loaded?.instructions.length).toBeLessThan(35_000);
+		expect(loaded?.instructions.length).toBeLessThan(31_000);
 
 		// Step-specific sections live in the reference that owns the step.
 		const errorWorkflows = (await source.loadSkill('error-workflows'))?.instructions ?? '';
 		expect(errorWorkflows).toContain(
 			'ask once whether the user wants to build an error workflow for that workflow',
 		);
-		expect(loaded?.instructions).toContain(
-			'Do not replace this explicit opt-in with a generic "add\n    anything else?", publish, or test question.',
+		expect(loaded?.instructions).toMatch(
+			/Do not replace this explicit opt-in with a generic "add\s+anything else\?", publish, or test question\./,
 		);
 		expect(loaded?.instructions).toMatch(
 			/ask only whether the user wants the live test\. Do not\s+mention publishing or ask about the error workflow/,

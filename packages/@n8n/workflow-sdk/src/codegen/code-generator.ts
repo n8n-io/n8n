@@ -6,6 +6,15 @@
 
 import type { Schema } from 'n8n-workflow';
 
+import {
+	canUseCompactSyntax,
+	compactParameters,
+	fixedTypeFactory,
+	formatCompactNodeCall,
+	type CodeSyntax,
+	type IsLatestVersion,
+	type SyntaxOptions,
+} from './compact-syntax';
 import type {
 	CompositeTree,
 	CompositeNode,
@@ -39,6 +48,7 @@ import { formatValue, formatCredentials } from './subnode-generator';
 import type { SemanticGraph, SemanticNode, AiConnectionType } from './types';
 import { getVarName, getUniqueVarName } from './variable-names';
 import type { WorkflowJSON } from '../types/base';
+import { workflow as createWorkflow } from '../workflow-builder';
 
 /**
  * Execution context options for code generation
@@ -61,7 +71,7 @@ export interface ExecutionContextOptions {
 /**
  * Options for {@link generateCode}
  */
-export interface GenerateCodeOptions extends ExecutionContextOptions {
+export interface GenerateCodeOptions extends ExecutionContextOptions, SyntaxOptions {
 	/**
 	 * Emit each node's saved `id` into its config so a rebuild of the generated code
 	 * preserves node identity instead of minting fresh uuids. Off by default: only
@@ -94,6 +104,10 @@ interface GenerationContext {
 	nodesWithEmittableId?: ReadonlySet<string>;
 	/** Leave `position` out of every node, subnode, and sticky note. */
 	omitPositions?: boolean;
+	/** Call form of the node factories. */
+	syntax: CodeSyntax;
+	/** Compact syntax only: leave the version out when it is the latest. */
+	isLatestVersion?: IsLatestVersion;
 }
 
 /**
@@ -138,6 +152,97 @@ function getIndent(ctx: GenerationContext): string {
 }
 
 /**
+ * Add the output sample from the execution schema to the options of a compact call.
+ * `ctx` has the indentation level of the option entries.
+ */
+function appendCompactOutputSample(
+	options: string[],
+	node: SemanticNode,
+	ctx: GenerationContext,
+): void {
+	const nodeName = node.json.name;
+	const schema = nodeName ? ctx.nodeSchemas?.get(nodeName) : undefined;
+	if (!nodeName || !schema) return;
+
+	const outputSample = schemaToOutputSample(schema, ctx.valuesExcluded);
+	// An empty sample is not useful, so it is left out.
+	if (!outputSample || Object.keys(outputSample).length === 0) return;
+
+	const lines: string[] = [];
+	if (ctx.valuesExcluded) lines.push('// Output values redacted');
+	if (ctx.pinnedNodes?.has(nodeName)) {
+		lines.push('// Data is pinned. User must unpin node for real data');
+	}
+	lines.push(`output: [${formatValue(outputSample, ctx)}]`);
+	options.push(lines.join(`\n${getIndent(ctx)}`));
+}
+
+/**
+ * Generate a node factory call in the compact form:
+ * `factory(type, name, parameters, options)`.
+ * The options have the same keys, in the same order, as the config of the object form.
+ *
+ * Returns null when the node needs the object form.
+ */
+function generateCompactNodeCall(
+	node: SemanticNode,
+	factory: string,
+	ctx: GenerationContext,
+	extras: {
+		/** Generates the `subnodes` value. It gets the context of the option entries. */
+		subnodes?: (optionCtx: GenerationContext) => string | null;
+		withOutput?: boolean;
+	} = {},
+): string | null {
+	const fixedType = fixedTypeFactory(node.type) === factory;
+	if (!canUseCompactSyntax(node.json, fixedType)) return null;
+
+	const version = node.json.typeVersion ?? 1;
+	const parameters =
+		node.json.parameters && Object.keys(node.json.parameters).length > 0
+			? compactParameters(node.type, Number(version), node.json.parameters)
+			: undefined;
+
+	// An option value that spans lines sits one level inside the call.
+	const optionCtx = { ...ctx, indent: ctx.indent + 1 };
+	const options: string[] = [];
+
+	appendNodeId(options, node, ctx);
+
+	if (node.json.credentials && Object.keys(node.json.credentials).length > 0) {
+		options.push(`credentials: ${formatCredentials(node.json.credentials)}`);
+	}
+
+	const pos = node.json.position;
+	if (!ctx.omitPositions && pos && (pos[0] !== 0 || pos[1] !== 0)) {
+		options.push(`position: [${pos[0]}, ${pos[1]}]`);
+	}
+	appendNodeConfigOptions(options, node);
+
+	const subnodesConfig = extras.subnodes?.(optionCtx);
+	if (subnodesConfig) {
+		options.push(`subnodes: ${subnodesConfig}`);
+	}
+
+	if (extras.withOutput) {
+		appendCompactOutputSample(options, node, optionCtx);
+	}
+
+	return formatCompactNodeCall({
+		factory,
+		fixedType,
+		type: node.type,
+		name: node.json.name,
+		version,
+		parameters,
+		parametersCode: parameters ? formatValue(parameters, ctx) : undefined,
+		options,
+		isLatestVersion: ctx.isLatestVersion,
+		indent: ctx.indent,
+	});
+}
+
+/**
  * Generate a subnode builder call (languageModel, tool, memory, etc.)
  * Recursively includes nested subnodes if the subnode itself has subnodes.
  */
@@ -146,6 +251,13 @@ function generateSubnodeCall(
 	builderName: string,
 	ctx: GenerationContext,
 ): string {
+	if (ctx.syntax === 'compact') {
+		const compactCall = generateCompactNodeCall(subnodeNode, builderName, ctx, {
+			subnodes: (optionCtx) => generateSubnodesConfigForNode(subnodeNode, optionCtx),
+		});
+		if (compactCall !== null) return compactCall;
+	}
+
 	const parts: string[] = [];
 
 	parts.push(`type: '${subnodeNode.type}'`);
@@ -341,6 +453,13 @@ function generateSubnodeCallWithVarRefs(
 	builderName: string,
 	ctx: GenerationContext,
 ): string {
+	if (ctx.syntax === 'compact') {
+		const compactCall = generateCompactNodeCall(subnodeNode, builderName, ctx, {
+			subnodes: (optionCtx) => generateSubnodesConfigWithVarRefs(subnodeNode, optionCtx),
+		});
+		if (compactCall !== null) return compactCall;
+	}
+
 	const parts: string[] = [];
 
 	parts.push(`type: '${subnodeNode.type}'`);
@@ -714,11 +833,36 @@ function generateMergeCall(node: SemanticNode, ctx: GenerationContext): string {
 }
 
 /**
+ * Generate the compact call of a node in the main flow:
+ * `ifElse()`, `switchCase()` and `merge()` for their node types, `trigger()` or `node()` for the rest.
+ * A Split In Batches node stays a `node()` call, because `splitInBatches(loopNode)` wires a node instance.
+ */
+function generateCompactMainNodeCall(node: SemanticNode, ctx: GenerationContext): string | null {
+	const factory = fixedTypeFactory(node.type) ?? (isTriggerType(node.type) ? 'trigger' : 'node');
+
+	// The object form of merge() has no subnodes and no output sample. The compact form matches it.
+	if (isMergeType(node.type)) return generateCompactNodeCall(node, factory, ctx);
+
+	return generateCompactNodeCall(node, factory, ctx, {
+		subnodes: (optionCtx) =>
+			ctx.subnodeVariables.size > 0
+				? generateSubnodesConfigWithVarRefs(node, optionCtx)
+				: generateSubnodesConfig(node, optionCtx),
+		withOutput: true,
+	});
+}
+
+/**
  * Generate node call
  */
 function generateNodeCall(node: SemanticNode, ctx: GenerationContext): string {
 	if (isStickyNote(node.type)) {
 		return generateStickyCall(node, ctx);
+	}
+
+	if (ctx.syntax === 'compact') {
+		const compactCall = generateCompactMainNodeCall(node, ctx);
+		if (compactCall !== null) return compactCall;
 	}
 
 	if (isMergeType(node.type)) {
@@ -1389,6 +1533,11 @@ function flattenToWorkflowCalls(
 	return calls;
 }
 
+/** The id that the short form `workflow(name)` gives a workflow. */
+function shortFormWorkflowId(name: string): string {
+	return createWorkflow(name).id;
+}
+
 /**
  * Generate SDK code from a composite tree
  *
@@ -1423,7 +1572,10 @@ export function generateCode(
 			? collectNodesWithEmittableId(graph)
 			: undefined,
 		omitPositions: executionContext?.includePositions === false,
+		syntax: executionContext?.syntax ?? 'object',
+		isLatestVersion: executionContext?.isLatestVersion,
 	};
+	const compact = ctx.syntax === 'compact';
 
 	// Pre-register all node variable names to detect and resolve collisions.
 	// This ensures getVarName() lookups always find the deduplicated name,
@@ -1461,8 +1613,16 @@ export function generateCode(
 	const settingsStr =
 		json.settings && Object.keys(json.settings).length > 0 ? `, ${formatValue(json.settings)}` : '';
 
-	// Start with workflow variable declaration
-	lines.push(`const wf = workflow('${workflowId}', '${workflowName}'${settingsStr});`);
+	// The object form starts with the workflow variable declaration. The compact
+	// form chains the calls on `workflow(...)` itself.
+	let workflowHead = 'wf';
+	if (compact) {
+		// The id stays only when the short form `workflow(name)` does not give the same id.
+		const keepsId = !!json.id && json.id !== shortFormWorkflowId(json.name ?? '');
+		workflowHead = `workflow(${keepsId ? `'${workflowId}', ` : ''}'${workflowName}'${settingsStr})`;
+	} else {
+		lines.push(`const wf = workflow('${workflowId}', '${workflowName}'${settingsStr});`);
+	}
 
 	// Generate each root, flattening chains to workflow-level calls
 	ctx.indent = 1;
@@ -1547,7 +1707,7 @@ export function generateCode(
 	}
 
 	// Add workflow calls and return statement
-	lines.push('');
+	if (!compact) lines.push('');
 
 	// Add workflow-level execution status JSDoc if available
 	if (ctx.workflowStatusJSDoc) {
@@ -1560,10 +1720,10 @@ export function generateCode(
 	}
 
 	if (workflowCalls.length > 0) {
-		lines.push('export default wf');
+		lines.push(`export default ${workflowHead}`);
 		lines.push(...workflowCalls);
 	} else {
-		lines.push('export default wf');
+		lines.push(`export default ${workflowHead}`);
 	}
 
 	return lines.join('\n');

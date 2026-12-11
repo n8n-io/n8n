@@ -13,6 +13,7 @@
 import type { NodeExecutionSchema, Schema, IRunExecutionData } from 'n8n-workflow';
 
 import { generateCode } from './code-generator';
+import type { CodeSyntax, IsLatestVersion } from './compact-syntax';
 import { buildCompositeTree } from './composite-builder';
 import { buildNodeExecutionStatus, formatExecutionStatusJSDoc } from './execution-status';
 import { buildExpressionAnnotations } from './expression-annotator';
@@ -31,6 +32,7 @@ export type {
 } from './types';
 export type { CompositeTree, CompositeNode } from './composite-tree';
 export type { CompositeType, NodeSemantics } from './semantic-registry';
+export type { CodeSyntax, IsLatestVersion } from './compact-syntax';
 
 /**
  * Options for generateWorkflowCode with execution context
@@ -60,6 +62,19 @@ export interface GenerateWorkflowCodeOptions {
 	 * in the file invites a layout edit.
 	 */
 	includePositions?: boolean;
+	/**
+	 * Call form of the node factories. `'object'` is the default:
+	 * `node({ type, version, config: { name, parameters } })`.
+	 * `'compact'` writes `node(type, name, parameters, options)` with short node
+	 * types, and leaves out the parameter fields that the SDK fills in again.
+	 */
+	syntax?: CodeSyntax;
+	/**
+	 * Compact syntax only. Return true when `version` is the latest version of the
+	 * node type: the generated code then leaves the version out. Without this
+	 * callback, every node keeps its version.
+	 */
+	isLatestVersion?: IsLatestVersion;
 }
 
 // Re-export individual functions for testing and extension
@@ -122,6 +137,8 @@ export function generateWorkflowCode(input: WorkflowJSON | GenerateWorkflowCodeO
 		pinnedNodes,
 		includeNodeIds,
 		includePositions,
+		syntax,
+		isLatestVersion,
 	} = isOptionsObject(input)
 		? input
 		: {
@@ -133,6 +150,8 @@ export function generateWorkflowCode(input: WorkflowJSON | GenerateWorkflowCodeO
 				pinnedNodes: undefined,
 				includeNodeIds: undefined,
 				includePositions: undefined,
+				syntax: undefined,
+				isLatestVersion: undefined,
 			};
 
 	// Phase 1: Build semantic graph
@@ -169,5 +188,7 @@ export function generateWorkflowCode(input: WorkflowJSON | GenerateWorkflowCodeO
 		pinnedNodes: pinnedNodes ? new Set(pinnedNodes) : undefined,
 		includeNodeIds,
 		includePositions,
+		syntax,
+		isLatestVersion,
 	});
 }

@@ -1,5 +1,10 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Diagnostic } from 'typescript/unstable/async';
+
+// Declares the SDK functions that build.mjs sets as globals.
+// A sandbox from before this file existed does not have it.
+const SDK_GLOBALS_FILENAME = 'sdk-globals.d.ts';
 
 function formatMessage(diagnostic: Diagnostic, indent = ''): string {
 	return [
@@ -15,9 +20,11 @@ async function main(): Promise<void> {
 	const { API, DiagnosticCategory } = await import('typescript/unstable/async');
 	const cwd = process.cwd();
 	const configPath = path.join(cwd, `.workflow-diagnostics-${process.pid}.json`);
+	const sdkGlobalsPath = path.join(cwd, SDK_GLOBALS_FILENAME);
 	const config = JSON.stringify({
 		extends: './tsconfig.json',
-		files: [path.resolve(process.argv[2])],
+		// `include` is empty, so the SDK globals must be in `files`.
+		files: [...(existsSync(sdkGlobalsPath) ? [sdkGlobalsPath] : []), path.resolve(process.argv[2])],
 		include: [],
 	});
 	const api = new API({

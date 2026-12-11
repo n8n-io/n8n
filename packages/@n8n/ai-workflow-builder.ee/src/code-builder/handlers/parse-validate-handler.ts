@@ -11,15 +11,22 @@ import {
 	connectRequiredSubnodeInputs,
 	describeAddedSubnodeConnection,
 	parseWorkflowCodeToBuilder,
+	registerNodeVersions,
 	resolveNodePorts,
 	validateWorkflow,
 	workflow,
 } from '@n8n/workflow-sdk';
-import type { AddedSubnodeConnection, WorkflowJSON } from '@n8n/workflow-sdk';
+import type { AddedSubnodeConnection, WorkflowBuilder, WorkflowJSON } from '@n8n/workflow-sdk';
 import type { INodeTypes } from 'n8n-workflow';
 
 import type { ParseAndValidateResult, ValidationWarning } from '../types';
 import { stripImportStatements } from '../utils/extract-code';
+
+/**
+ * The SDK error for a node that has no version, when the SDK does not know the node type.
+ * The SDK has no typed error for this case, so the node type is read from the message.
+ */
+const UNKNOWN_LATEST_VERSION_ERROR = /cannot find the latest version of node type '([^']+)'/;
 
 /**
  * Error thrown when workflow code parsing fails.
@@ -82,6 +89,47 @@ export class ParseValidateHandler {
 	private connectRequiredInputs(json: WorkflowJSON): AddedSubnodeConnection[] {
 		if (!this.nodeTypesProvider) return [];
 		return connectRequiredSubnodeInputs(json, this.nodeTypesProvider);
+	}
+
+	/** Latest version of a node type that the provider knows. */
+	private latestVersionFromProvider(nodeType: string): number | undefined {
+		if (!this.nodeTypesProvider) return undefined;
+		try {
+			// Without a version, the provider returns the default version of the node.
+			const { version } = this.nodeTypesProvider.getByNameAndVersion(nodeType).description;
+			const versions = (Array.isArray(version) ? version : [version]).filter(
+				(candidate) => typeof candidate === 'number' && Number.isFinite(candidate),
+			);
+			return versions.length > 0 ? Math.max(...versions) : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+
+	/**
+	 * Parse workflow code to a builder.
+	 *
+	 * Code in the compact form can omit a node version. The SDK then needs the latest
+	 * version, which the host gives with a resolver or with node definition dirs. When
+	 * the SDK does not know a node type, the handler takes the version from its provider,
+	 * registers it, and parses the code again.
+	 */
+	private parseToBuilder(code: string): WorkflowBuilder {
+		const registered = new Set<string>();
+		for (;;) {
+			try {
+				return parseWorkflowCodeToBuilder(code);
+			} catch (error) {
+				const message = error instanceof Error ? error.message : '';
+				const nodeType = UNKNOWN_LATEST_VERSION_ERROR.exec(message)?.[1];
+				// A node type that fails again after its registration would loop forever.
+				if (nodeType === undefined || registered.has(nodeType)) throw error;
+				const version = this.latestVersionFromProvider(nodeType);
+				if (version === undefined) throw error;
+				registerNodeVersions({ [nodeType]: version });
+				registered.add(nodeType);
+			}
+		}
 	}
 
 	/**
@@ -235,7 +283,7 @@ export class ParseValidateHandler {
 		try {
 			// Parse the TypeScript code to WorkflowBuilder
 			this.logger?.debug('Parsing WorkflowCode', { codeLength: codeToParse.length });
-			const builder = parseWorkflowCodeToBuilder(codeToParse);
+			const builder = this.parseToBuilder(codeToParse);
 
 			// Preserve IDs of nodes that already exist (by name) so editing a workflow doesn't skew the diff.
 			const existingIdsByName = new Map(

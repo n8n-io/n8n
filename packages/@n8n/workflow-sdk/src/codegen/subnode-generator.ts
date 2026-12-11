@@ -8,6 +8,12 @@
 import { isRecord } from '@n8n/utils/is-record';
 
 import {
+	canUseCompactSyntax,
+	compactParameters,
+	formatCompactNodeCall,
+	type SyntaxOptions,
+} from './compact-syntax';
+import {
 	AI_CONNECTION_TO_CONFIG_KEY,
 	AI_CONNECTION_TO_BUILDER,
 	AI_ALWAYS_ARRAY_TYPES,
@@ -81,7 +87,7 @@ export interface SubnodeGeneratorOptions {
 /**
  * Context required for subnode generation
  */
-interface SubnodeGenerationContext {
+interface SubnodeGenerationContext extends SyntaxOptions {
 	graph: SemanticGraph;
 	nodeNameToVarName: Map<string, string>;
 	expressionAnnotations?: Map<string, string>;
@@ -287,6 +293,52 @@ function generateSubnodeConfigParts(
 }
 
 /**
+ * Generate a subnode builder call in the compact form:
+ * `builder(type, name, parameters, options)`.
+ */
+function generateCompactSubnodeCall(
+	node: SemanticNode,
+	builderName: string,
+	ctx: SubnodeGenerationContext,
+	options: SubnodeGeneratorOptions,
+): string {
+	const version = node.json.typeVersion ?? 1;
+	const parameters =
+		node.json.parameters && Object.keys(node.json.parameters).length > 0
+			? compactParameters(node.type, Number(version), node.json.parameters)
+			: undefined;
+
+	const optionParts: string[] = [];
+
+	if (node.json.credentials && Object.keys(node.json.credentials).length > 0) {
+		optionParts.push(`credentials: ${formatCredentials(node.json.credentials)}`);
+	}
+
+	const pos = node.json.position;
+	if (!ctx.omitPositions && pos && (pos[0] !== 0 || pos[1] !== 0)) {
+		optionParts.push(`position: [${pos[0]}, ${pos[1]}]`);
+	}
+
+	const nestedConfig = generateSubnodesConfig(node, ctx, options);
+	if (nestedConfig) {
+		optionParts.push(`subnodes: ${nestedConfig}`);
+	}
+
+	return formatCompactNodeCall({
+		factory: builderName,
+		fixedType: false,
+		type: node.type,
+		name: node.json.name,
+		version,
+		parameters,
+		parametersCode: parameters ? formatValue(parameters, ctx) : undefined,
+		options: optionParts,
+		isLatestVersion: ctx.isLatestVersion,
+		indent: 0,
+	});
+}
+
+/**
  * Generate a subnode builder call (languageModel, tool, memory, etc.)
  *
  * @param node - The subnode to generate a call for
@@ -301,6 +353,10 @@ export function generateSubnodeCall(
 	ctx: SubnodeGenerationContext,
 	options: SubnodeGeneratorOptions,
 ): string {
+	if (ctx.syntax === 'compact' && canUseCompactSyntax(node.json, false)) {
+		return generateCompactSubnodeCall(node, builderName, ctx, options);
+	}
+
 	const parts: string[] = [];
 
 	parts.push(`type: '${node.type}'`);

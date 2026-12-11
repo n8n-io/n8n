@@ -26,15 +26,15 @@ and create failure records with explicit source fields only on real error paths.
 
 ## Preserve Node Identity
 
-`config.id` is a node's stable identity in n8n, not a cosmetic field. Two nodes may
-never share one `id`; `workflow_builder_build_workflow` rejects the save with `DUPLICATE_NODE_ID`
-when they do, and the fix is to delete the `id` line from the node you added, not to
-invent a new value.
+The `id` in a node's `options` is its stable identity in n8n, not a cosmetic field. Two
+nodes may never share one `id`; `workflow_builder_build_workflow` rejects the save with
+`DUPLICATE_NODE_ID` when they do, and the fix is to delete the `id` from the node you
+added, not to invent a new value.
 
-If you rewrite a workflow file from scratch and lose the `id` lines, every node is
+If you rewrite a workflow file from scratch and lose the `id` values, every node is
 recorded as deleted and recreated: execution-log pairing, poll cursors and
-deduplication state all reset, and the version diff becomes unreadable. Carry the
-`id` lines through every rewrite.
+deduplication state all reset, and the version diff becomes unreadable. Carry each
+`id` through every rewrite.
 
 ## Keep Effects Independent
 

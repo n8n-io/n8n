@@ -30,12 +30,9 @@ export class SplitInBatchesV3 implements INodeType {
 				{
 					content: `<patterns>
 <pattern title="Per-item loop using splitInBatches with nextBatch">
-const sibNode = splitInBatches({
-  version: 3,
-  config: { name: 'Batch Process', parameters: { batchSize: 1 } }
-});
+const sibNode = splitInBatches('Batch Process', { batchSize: 1 });
 
-export default workflow('id', 'name')
+export default workflow('Process records')
   .add(startTrigger)
   .to(fetchRecords)
   .to(sibNode

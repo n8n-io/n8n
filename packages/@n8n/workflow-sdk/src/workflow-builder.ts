@@ -1410,9 +1410,20 @@ function isWorkflowBuilderOptions(
  */
 function createWorkflow(
 	id: string,
-	name: string,
-	options?: WorkflowSettings | WorkflowBuilderOptions,
+	nameOrOptions?: string | WorkflowSettings | WorkflowBuilderOptions,
+	maybeOptions?: WorkflowSettings | WorkflowBuilderOptions,
 ): WorkflowBuilder {
+	// Short form: workflow('My Workflow', settings?). The id comes from the name, so
+	// that a rebuild of the same code gives the same node ids.
+	if (typeof id === 'string' && typeof nameOrOptions !== 'string' && maybeOptions === undefined) {
+		const slug = id
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, '-')
+			.replace(/^-+|-+$/g, '');
+		return createWorkflow(slug || 'workflow', id, nameOrOptions);
+	}
+	const name = nameOrOptions as string;
+	const options = maybeOptions;
 	if (typeof id !== 'string') {
 		const receivedId = Array.isArray(id) ? 'an array' : typeof id;
 		throw new TypeError(

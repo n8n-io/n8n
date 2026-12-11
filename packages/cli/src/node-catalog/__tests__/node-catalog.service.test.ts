@@ -12,6 +12,8 @@ import { NodeCatalogService } from '../node-catalog.service';
 
 const MockNodeTypeParser = vi.fn();
 const mockSetSchemaBaseDirs = vi.fn();
+const mockSetNodeVersionResolver =
+	vi.fn<(resolver: (nodeType: string) => number | undefined) => void>();
 const mockSearchCodeBuilderNodes = vi.fn();
 const mockGetNodeTypes = vi.fn().mockReturnValue('get-result');
 const mockGetNodeTypeDefinition = vi.fn().mockReturnValue({
@@ -34,6 +36,8 @@ vi.mock('@n8n/ai-utilities/node-catalog', () => ({
 
 vi.mock('@n8n/workflow-sdk', () => ({
 	setSchemaBaseDirs: (...args: unknown[]) => mockSetSchemaBaseDirs(...(args as [string[]])),
+	setNodeVersionResolver: (resolver: (nodeType: string) => number | undefined) =>
+		mockSetNodeVersionResolver(resolver),
 	generateNodeTypeFile: (...args: unknown[]) => mockGenerateNodeTypeFile(...args),
 }));
 
@@ -140,6 +144,86 @@ describe('NodeCatalogService', () => {
 			for (const dir of dirs) {
 				expect(dir).toContain('node-definitions');
 			}
+		});
+	});
+
+	describe('node version resolver', () => {
+		const registeredResolver = () => {
+			const resolver = mockSetNodeVersionResolver.mock.lastCall?.[0];
+			if (!resolver) throw new Error('No node version resolver was registered');
+			return resolver;
+		};
+
+		beforeEach(() => {
+			loadNodesAndCredentials.collectTypes.mockResolvedValue({
+				nodes: [
+					// A versioned node has one description for each group of versions.
+					{ name: 'n8n-nodes-base.set', version: [1, 2] },
+					{ name: 'n8n-nodes-base.set', version: [3, 3.4, 3.2] },
+					{ name: 'n8n-nodes-base.gmail', version: 2.1 },
+					{ name: 'n8n-nodes-base.slackTool', version: 2.3 },
+					{ name: 'n8n-nodes-base.slack', version: 2.4 },
+					{ name: 'n8n-nodes-community.thing', version: 7 },
+				],
+			} as never);
+		});
+
+		test('knows no version before initialize', () => {
+			expect(service.getLatestNodeVersion('n8n-nodes-base.set')).toBeUndefined();
+			expect(mockSetNodeVersionResolver).not.toHaveBeenCalled();
+		});
+
+		test('registers a resolver for the loaded node types on initialize', async () => {
+			await service.initialize();
+
+			expect(mockSetNodeVersionResolver).toHaveBeenCalledTimes(1);
+			const resolve = registeredResolver();
+			expect(resolve('n8n-nodes-base.set')).toBe(3.4);
+			expect(resolve('n8n-nodes-base.gmail')).toBe(2.1);
+			// A community node has no generated definition, so only the resolver knows it.
+			expect(resolve('n8n-nodes-community.thing')).toBe(7);
+			expect(resolve('n8n-nodes-base.unknown')).toBeUndefined();
+			expect(service.getLatestNodeVersion('n8n-nodes-base.set')).toBe(3.4);
+		});
+
+		test('gives a tool variant the version of its base node when it has no entry', async () => {
+			await service.initialize();
+
+			const resolve = registeredResolver();
+			expect(resolve('n8n-nodes-base.gmailTool')).toBe(2.1);
+			expect(resolve('n8n-nodes-base.gmailHitlTool')).toBe(2.1);
+			// The tool variant has an entry, so the base node is not used.
+			expect(resolve('n8n-nodes-base.slackTool')).toBe(2.3);
+			expect(resolve('n8n-nodes-base.unknownTool')).toBeUndefined();
+		});
+
+		test('registers a new resolver when node types are refreshed', async () => {
+			await service.initialize();
+			const before = registeredResolver();
+
+			loadNodesAndCredentials.collectTypes.mockResolvedValue({
+				nodes: [
+					{ name: 'n8n-nodes-base.set', version: [3, 3.4, 3.5] },
+					{ name: 'n8n-nodes-community.added', version: 1 },
+				],
+			} as never);
+			await postProcessorCallback!();
+
+			expect(mockSetNodeVersionResolver).toHaveBeenCalledTimes(2);
+			const after = registeredResolver();
+			expect(after('n8n-nodes-base.set')).toBe(3.5);
+			expect(after('n8n-nodes-community.added')).toBe(1);
+			// The package was removed.
+			expect(after('n8n-nodes-community.thing')).toBeUndefined();
+			expect(service.getLatestNodeVersion('n8n-nodes-community.added')).toBe(1);
+			// The resolver from before the refresh is a snapshot.
+			expect(before('n8n-nodes-base.set')).toBe(3.4);
+		});
+
+		test('does not register a resolver on a refresh before initialize', async () => {
+			await postProcessorCallback!();
+
+			expect(mockSetNodeVersionResolver).not.toHaveBeenCalled();
 		});
 	});
 

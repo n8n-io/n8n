@@ -97,6 +97,23 @@ export {
 	merge,
 } from './workflow-builder/node-builders/node-builder';
 
+// Compact call form: node('httpRequest', 'Name', parameters, options)
+export type {
+	NodeOptions,
+	CompactNodeArgs,
+	NodeFactoryArgs,
+	FixedTypeFactoryArgs,
+} from './workflow-builder/node-builders/node-input';
+export {
+	resolveNodeType,
+	shortenNodeType,
+	resolveLatestNodeVersion,
+	setNodeVersionResolver,
+	registerNodeVersions,
+	resetNodeVersions,
+	type NodeVersionResolver,
+} from './node-versions';
+
 // Export MergeFactoryConfig type for merge() factory
 export type { MergeFactoryConfig } from './workflow-builder/node-builders/node-builder';
 

@@ -8,6 +8,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+import { DEFINITION_FORMAT_VERSION } from './definition-text';
 import { computeInputHash, generateNodeDefinitions } from './generate-node-defs-cli';
 
 const MINIMAL_NODE = {
@@ -204,6 +205,25 @@ describe('generate-node-defs-cli', () => {
 			const withExplicitEmpty = computeInputHash('content', '0.1.0', '');
 			expect(withDefault).toBe(withExplicitEmpty);
 		});
+
+		it('should produce different hashes for different definition format versions', () => {
+			const current = computeInputHash('content', '0.1.0', 'schema-hash');
+			const explicit = computeInputHash(
+				'content',
+				'0.1.0',
+				'schema-hash',
+				DEFINITION_FORMAT_VERSION,
+			);
+			const previous = computeInputHash(
+				'content',
+				'0.1.0',
+				'schema-hash',
+				DEFINITION_FORMAT_VERSION - 1,
+			);
+
+			expect(current).toBe(explicit);
+			expect(previous).not.toBe(current);
+		});
 	});
 
 	describe('parallel writes', () => {
@@ -218,21 +238,21 @@ describe('generate-node-defs-cli', () => {
 
 			await generateNodeDefinitions({ nodesJsonPath, outputDir });
 
-			// Each node should have v1.ts, v1.schema.js, and index.ts (3 files per node)
-			// Plus a root index.ts
+			// Each node should have v1.ts and v1.schema.js (2 files per node).
+			// There are no index.ts files: nothing reads them.
 			for (let i = 0; i < 5; i++) {
 				const nodeDir = path.join(outputDir, 'nodes', 'n8n-nodes-base', `parallelNode${i}`);
-				expect(fs.existsSync(path.join(nodeDir, 'v1.ts'))).toBe(true);
-				expect(fs.existsSync(path.join(nodeDir, 'v1.schema.js'))).toBe(true);
-				expect(fs.existsSync(path.join(nodeDir, 'index.ts'))).toBe(true);
+				expect((await fs.promises.readdir(nodeDir)).sort()).toEqual(['v1.schema.js', 'v1.ts']);
 
-				// Verify content is non-empty
+				// Verify the content is the definition of this node
 				const tsContent = await fs.promises.readFile(path.join(nodeDir, 'v1.ts'), 'utf-8');
-				expect(tsContent.length).toBeGreaterThan(0);
+				expect(tsContent.split('\n').slice(0, 2)).toEqual([
+					`// Parallel Node ${i} v1 — A node for CLI testing`,
+					`// node('parallelNode${i}', name, params)`,
+				]);
 			}
 
-			// Root index should exist
-			expect(fs.existsSync(path.join(outputDir, 'index.ts'))).toBe(true);
+			expect(fs.existsSync(path.join(outputDir, 'index.ts'))).toBe(false);
 		});
 	});
 });

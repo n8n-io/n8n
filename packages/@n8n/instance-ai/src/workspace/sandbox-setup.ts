@@ -11,9 +11,11 @@
  *   <workspace-root>/
  *     package.json                    # @n8n/workflow-sdk dependency
  *     tsconfig.json                   # strict, noEmit, skipLibCheck
+ *     sdk-globals.d.ts                # types of the SDK functions that build.mjs sets as globals
  *     node_modules/@n8n/workflow-sdk/ # full SDK with .d.ts types
  *     node-types/
  *       index.txt                     # searchable catalog: nodeType | displayName | description | version
+ *       versions.json                 # latest version per node type, read by build.mjs
  *     src/
  *       workflow.ts                   # agent writes main workflow here
  *     chunks/
@@ -50,6 +52,8 @@ import {
 import {
 	loadWorkflowDiagnosticsWorker,
 	SANDBOX_TYPESCRIPT_VERSION,
+	SDK_GLOBALS_DTS,
+	SDK_GLOBALS_FILENAME,
 	TSCONFIG_JSON,
 	WORKFLOW_DIAGNOSTICS_FILENAME,
 } from './sandbox-typescript';
@@ -301,14 +305,51 @@ export async function linkWorkspaceSdkIfEnabled(
 	});
 }
 
+/** Latest version of each node type. `build.mjs` reads this file from the sandbox. */
+export const NODE_VERSIONS_PATH = 'node-types/versions.json';
+
 /**
  * Runner script that executes a workflow TS file via tsx, calls validate() + toJSON(),
  * runs the SDK source lint, and outputs structured JSON to stdout.
  * Executed via: node --import tsx build.mjs ./src/workflow.ts
+ *
+ * A workflow file can omit node versions and the SDK import line. Thus the script
+ * registers the latest node versions and sets the SDK functions as globals before
+ * it imports the file. Each of the two steps is optional: an SDK that does not have
+ * the API, or a sandbox that does not have the versions file, still builds a file
+ * that has explicit versions and an import line.
  */
 export const BUILD_MJS = `import { readFileSync } from 'node:fs';
 const filePath = process.argv[2] || './src/workflow.ts';
+async function prepareSdk() {
+  let sdk;
+  try {
+    sdk = await import('@n8n/workflow-sdk');
+  } catch {
+    // The import of the workflow file reports a missing SDK.
+    return;
+  }
+  // The named exports of a CommonJS build can be on the default export only.
+  const read = (name) => sdk[name] ?? sdk.default?.[name];
+  try {
+    const registerNodeVersions = read('registerNodeVersions');
+    if (typeof registerNodeVersions === 'function') {
+      const versionsUrl = new URL('./${NODE_VERSIONS_PATH}', import.meta.url);
+      registerNodeVersions(JSON.parse(readFileSync(versionsUrl, 'utf8')));
+    }
+  } catch {
+    // Without the versions file, a node that has no version fails with a clear SDK error.
+  }
+  const importable = read('SDK_IMPORTABLE_FUNCTIONS');
+  const names = new Set([...(Array.isArray(importable) ? importable : []), 'workflow']);
+  for (const name of names) {
+    const value = read(name);
+    // An import in the workflow file shadows the global of the same name.
+    if (typeof value === 'function' && !(name in globalThis)) globalThis[name] = value;
+  }
+}
 try {
+  await prepareSdk();
   const mod = await import(filePath);
   const wf = mod.default;
   if (!wf || typeof wf.toJSON !== 'function') {
@@ -366,6 +407,29 @@ export function formatNodeCatalogLine(node: SearchableNodeDescription): string {
 	}
 
 	return parts.join(' | ');
+}
+
+function latestVersion(version: SearchableNodeDescription['version']): number | undefined {
+	const versions = (Array.isArray(version) ? version : [version]).filter(
+		(candidate) => typeof candidate === 'number' && Number.isFinite(candidate),
+	);
+	return versions.length > 0 ? Math.max(...versions) : undefined;
+}
+
+/**
+ * Build the content of the node versions file: `{ "<node type>": <latest version> }`.
+ * A versioned node has more than one description, so the highest version of all of them is used.
+ */
+export function formatNodeVersions(nodes: SearchableNodeDescription[]): string {
+	const latest = new Map<string, number>();
+	for (const node of nodes) {
+		const version = latestVersion(node.version);
+		if (version === undefined) continue;
+		const known = latest.get(node.name);
+		if (known === undefined || version > known) latest.set(node.name, version);
+	}
+	// One entry on each line. A text search in `node-types/` then returns short lines.
+	return JSON.stringify(Object.fromEntries(latest), null, 1);
 }
 
 /** Dirs the agent's `list_files` may probe; some providers 404 on missing dirs. */
@@ -632,6 +696,7 @@ export async function setupSandboxWorkspace(
 
 			files.set('package.json', PACKAGE_JSON);
 			files.set('tsconfig.json', TSCONFIG_JSON);
+			files.set(SDK_GLOBALS_FILENAME, SDK_GLOBALS_DTS);
 			files.set('build.mjs', BUILD_MJS);
 			files.set(WORKFLOW_DIAGNOSTICS_FILENAME, await loadWorkflowDiagnosticsWorker());
 
@@ -642,6 +707,7 @@ export async function setupSandboxWorkspace(
 			);
 			const catalogLines = nodeTypes.map(formatNodeCatalogLine);
 			files.set('node-types/index.txt', catalogLines.join('\n'));
+			files.set(NODE_VERSIONS_PATH, formatNodeVersions(nodeTypes));
 
 			// ── Write workspace files ──────────────────────────────────────────────
 

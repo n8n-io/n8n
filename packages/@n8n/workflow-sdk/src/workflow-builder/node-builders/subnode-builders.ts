@@ -33,6 +33,7 @@
 import { v4 as uuid } from 'uuid';
 
 import { normalizeNodeConfig } from './node-builder';
+import { resolveNodeInput, type NodeFactoryArgs } from './node-input';
 import { createFromAIExpression } from '../../expression';
 import type {
 	NodeConfig,
@@ -167,6 +168,36 @@ class SubnodeInstanceImpl<
 // Factory Functions
 // =============================================================================
 
+const FACTORY_NAMES: Record<string, string> = {
+	ai_languageModel: 'languageModel',
+	ai_memory: 'memory',
+	ai_tool: 'tool',
+	ai_outputParser: 'outputParser',
+	ai_embedding: 'embedding',
+	ai_vectorStore: 'vectorStore',
+	ai_retriever: 'retriever',
+	ai_document: 'documentLoader',
+	ai_textSplitter: 'textSplitter',
+	ai_reranker: 'reranker',
+};
+
+/**
+ * Create a subnode from the arguments of a subnode factory.
+ * Accepts the compact form `(type, name, parameters, options)` and the object form.
+ */
+function createSubnode<TNode extends NodeInput, TSubnodeType extends string>(
+	args: NodeFactoryArgs<TNode>,
+	subnodeType: TSubnodeType,
+): SubnodeInstanceImpl<TNode['type'], `${TNode['version']}`, unknown, TSubnodeType> {
+	const input = resolveNodeInput(FACTORY_NAMES[subnodeType] ?? 'subnode', args);
+	return new SubnodeInstanceImpl<TNode['type'], `${TNode['version']}`, unknown, TSubnodeType>(
+		input.type,
+		String(input.version) as `${TNode['version']}`,
+		input.config,
+		subnodeType,
+	);
+}
+
 /**
  * Create a language model subnode instance.
  *
@@ -186,15 +217,9 @@ class SubnodeInstanceImpl<
  * ```
  */
 export function languageModel<TNode extends NodeInput>(
-	input: TNode,
+	...args: NodeFactoryArgs<TNode>
 ): LanguageModelInstance<TNode['type'], `${TNode['version']}`, unknown> {
-	const versionStr = String(input.version) as `${TNode['version']}`;
-	return new SubnodeInstanceImpl<TNode['type'], `${TNode['version']}`, unknown, 'ai_languageModel'>(
-		input.type,
-		versionStr,
-		input.config as NodeConfig,
-		'ai_languageModel',
-	);
+	return createSubnode<TNode, 'ai_languageModel'>(args, 'ai_languageModel');
 }
 
 /**
@@ -213,15 +238,9 @@ export function languageModel<TNode extends NodeInput>(
  * ```
  */
 export function memory<TNode extends NodeInput>(
-	input: TNode,
+	...args: NodeFactoryArgs<TNode>
 ): MemoryInstance<TNode['type'], `${TNode['version']}`, unknown> {
-	const versionStr = String(input.version) as `${TNode['version']}`;
-	return new SubnodeInstanceImpl<TNode['type'], `${TNode['version']}`, unknown, 'ai_memory'>(
-		input.type,
-		versionStr,
-		input.config as NodeConfig,
-		'ai_memory',
-	);
+	return createSubnode<TNode, 'ai_memory'>(args, 'ai_memory');
 }
 
 // =============================================================================
@@ -263,15 +282,9 @@ export function memory<TNode extends NodeInput>(
  * ```
  */
 export function tool<TNode extends NodeInput>(
-	input: TNode,
+	...args: NodeFactoryArgs<TNode>
 ): ToolInstance<TNode['type'], `${TNode['version']}`, unknown> {
-	const versionStr = String(input.version) as `${TNode['version']}`;
-	return new SubnodeInstanceImpl<TNode['type'], `${TNode['version']}`, unknown, 'ai_tool'>(
-		input.type,
-		versionStr,
-		input.config as NodeConfig,
-		'ai_tool',
-	);
+	return createSubnode<TNode, 'ai_tool'>(args, 'ai_tool');
 }
 
 /**
@@ -290,15 +303,9 @@ export function tool<TNode extends NodeInput>(
  * ```
  */
 export function outputParser<TNode extends NodeInput>(
-	input: TNode,
+	...args: NodeFactoryArgs<TNode>
 ): OutputParserInstance<TNode['type'], `${TNode['version']}`, unknown> {
-	const versionStr = String(input.version) as `${TNode['version']}`;
-	return new SubnodeInstanceImpl<TNode['type'], `${TNode['version']}`, unknown, 'ai_outputParser'>(
-		input.type,
-		versionStr,
-		input.config as NodeConfig,
-		'ai_outputParser',
-	);
+	return createSubnode<TNode, 'ai_outputParser'>(args, 'ai_outputParser');
 }
 
 /**
@@ -317,15 +324,9 @@ export function outputParser<TNode extends NodeInput>(
  * ```
  */
 export function embedding<TNode extends NodeInput>(
-	input: TNode,
+	...args: NodeFactoryArgs<TNode>
 ): EmbeddingInstance<TNode['type'], `${TNode['version']}`, unknown> {
-	const versionStr = String(input.version) as `${TNode['version']}`;
-	return new SubnodeInstanceImpl<TNode['type'], `${TNode['version']}`, unknown, 'ai_embedding'>(
-		input.type,
-		versionStr,
-		input.config as NodeConfig,
-		'ai_embedding',
-	);
+	return createSubnode<TNode, 'ai_embedding'>(args, 'ai_embedding');
 }
 
 /**
@@ -344,15 +345,9 @@ export function embedding<TNode extends NodeInput>(
  * ```
  */
 export function vectorStore<TNode extends NodeInput>(
-	input: TNode,
+	...args: NodeFactoryArgs<TNode>
 ): VectorStoreInstance<TNode['type'], `${TNode['version']}`, unknown> {
-	const versionStr = String(input.version) as `${TNode['version']}`;
-	return new SubnodeInstanceImpl<TNode['type'], `${TNode['version']}`, unknown, 'ai_vectorStore'>(
-		input.type,
-		versionStr,
-		input.config as NodeConfig,
-		'ai_vectorStore',
-	);
+	return createSubnode<TNode, 'ai_vectorStore'>(args, 'ai_vectorStore');
 }
 
 /**
@@ -371,15 +366,9 @@ export function vectorStore<TNode extends NodeInput>(
  * ```
  */
 export function retriever<TNode extends NodeInput>(
-	input: TNode,
+	...args: NodeFactoryArgs<TNode>
 ): RetrieverInstance<TNode['type'], `${TNode['version']}`, unknown> {
-	const versionStr = String(input.version) as `${TNode['version']}`;
-	return new SubnodeInstanceImpl<TNode['type'], `${TNode['version']}`, unknown, 'ai_retriever'>(
-		input.type,
-		versionStr,
-		input.config as NodeConfig,
-		'ai_retriever',
-	);
+	return createSubnode<TNode, 'ai_retriever'>(args, 'ai_retriever');
 }
 
 /**
@@ -398,15 +387,9 @@ export function retriever<TNode extends NodeInput>(
  * ```
  */
 export function documentLoader<TNode extends NodeInput>(
-	input: TNode,
+	...args: NodeFactoryArgs<TNode>
 ): DocumentLoaderInstance<TNode['type'], `${TNode['version']}`, unknown> {
-	const versionStr = String(input.version) as `${TNode['version']}`;
-	return new SubnodeInstanceImpl<TNode['type'], `${TNode['version']}`, unknown, 'ai_document'>(
-		input.type,
-		versionStr,
-		input.config as NodeConfig,
-		'ai_document',
-	);
+	return createSubnode<TNode, 'ai_document'>(args, 'ai_document');
 }
 
 /**
@@ -425,15 +408,9 @@ export function documentLoader<TNode extends NodeInput>(
  * ```
  */
 export function textSplitter<TNode extends NodeInput>(
-	input: TNode,
+	...args: NodeFactoryArgs<TNode>
 ): TextSplitterInstance<TNode['type'], `${TNode['version']}`, unknown> {
-	const versionStr = String(input.version) as `${TNode['version']}`;
-	return new SubnodeInstanceImpl<TNode['type'], `${TNode['version']}`, unknown, 'ai_textSplitter'>(
-		input.type,
-		versionStr,
-		input.config as NodeConfig,
-		'ai_textSplitter',
-	);
+	return createSubnode<TNode, 'ai_textSplitter'>(args, 'ai_textSplitter');
 }
 
 /**
@@ -452,15 +429,9 @@ export function textSplitter<TNode extends NodeInput>(
  * ```
  */
 export function reranker<TNode extends NodeInput>(
-	input: TNode,
+	...args: NodeFactoryArgs<TNode>
 ): RerankerInstance<TNode['type'], `${TNode['version']}`, unknown> {
-	const versionStr = String(input.version) as `${TNode['version']}`;
-	return new SubnodeInstanceImpl<TNode['type'], `${TNode['version']}`, unknown, 'ai_reranker'>(
-		input.type,
-		versionStr,
-		input.config as NodeConfig,
-		'ai_reranker',
-	);
+	return createSubnode<TNode, 'ai_reranker'>(args, 'ai_reranker');
 }
 
 // =============================================================================

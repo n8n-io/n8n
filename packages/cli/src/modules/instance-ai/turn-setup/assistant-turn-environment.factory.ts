@@ -28,7 +28,7 @@ import {
 } from '@n8n/instance-ai';
 import { redactTelemetryProperties } from '@n8n/telemetry';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
-import { setSchemaBaseDirs } from '@n8n/workflow-sdk';
+import { setNodeVersionResolver, setSchemaBaseDirs } from '@n8n/workflow-sdk';
 import { UnexpectedError } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
 import { N8N_VERSION } from '@/constants';
@@ -440,6 +440,9 @@ export class AssistantTurnEnvironmentFactory {
 		if (nodeDefDirs.length > 0) {
 			setSchemaBaseDirs(nodeDefDirs);
 		}
+		// Workflow code can omit a node version. The definition dirs have built-in nodes only,
+		// and the node catalog also knows community and custom nodes.
+		setNodeVersionResolver((nodeType) => this.adapterService.getLatestNodeVersion(nodeType));
 
 		const skillScope: InstanceAiSkillScope = {
 			profile: selectedPrompt.profile,
