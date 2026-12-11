@@ -180,11 +180,12 @@ Column notes:
   users create options at the same time, so the database holds this rule,
   not the service.
 - `userId` references `user` with `ON DELETE CASCADE`. A deleted user
-  deletes the value row, so the value clears and the check constraint holds.
-  `n8n user-management:reset` (`commands/user-management/reset.ts:38`) and
-  `n8n ldap:reset` (`commands/ldap/reset.ts:126`) delete users without the
-  module handler, so they need this. Open decision 3 covers the move to a
-  transferee.
+  deletes the value row, so the value clears. A row delete has no conflict
+  with the check constraint. `n8n user-management:reset`
+  (`commands/user-management/reset.ts:38`) and `n8n ldap:reset`
+  (`commands/ldap/reset.ts:126`) delete users without the module handler, so
+  the FK must handle them. When a transfer applies, the handler moves the
+  value before the delete.
 
 Indexes:
 
@@ -641,9 +642,9 @@ Rules that hold for both options:
 2. A source control pull archives local-only definitions. It never deletes
    them, because values reference them with `ON DELETE RESTRICT`. An archived
    definition stays in the file with `archivedAt` set.
-3. A pull never archives a local-only option. Users create options on every
-   instance at the time of add, so a local-only option is normal. A pull
-   archives an option only when the source file marks it archived.
+3. A pull never archives an option. An import only adds options. Users
+   create options on every instance at the time of add. If a pull archived
+   them, validation would then reject values that exist on the target.
 4. User values travel as email addresses. Source control already maps owners
    by email (`personalEmail`,
    `source-control.ee/types/source-control-context.ts:52`). The import maps each
@@ -727,12 +728,13 @@ import finds or creates.
 - **Against:** an option renamed on the source arrives as a new option. The
   old option stays on the target with its values. Two conflicts remain, and
   each needs a rule:
-  - **Type mismatch.** The key exists on both sides with a different type,
-    for example single-select on dev and user on prod. Recommendation: the
-    import drops the values of that key and lists them.
+  - **Type clash.** The key exists on both sides with a different type,
+    for example single-select on dev and user on prod. Rule: the import
+    drops the values of that property and lists them in the result. For the
+    label and the required flag, the target keeps its own.
   - **Archived match.** The key or the label matches an archived definition
-    or option on the target. Recommendation: the import unarchives it, the
-    same as an admin unarchive.
+    or option on the target. Rule: the import treats it as missing for
+    values. It drops the values and lists them. It does not unarchive.
 
 ### Comparison
 
@@ -745,7 +747,7 @@ Source: [`promotion-identity.excalidraw`](properties-design/promotion-identity.e
 | Options created on both sides | Ids diverge, each pair clashes once, a re-key updates value rows | Same label, same option |
 | Same key created on both sides | Clash once, then a re-key | Match, or a type mismatch rule |
 | Option rename on source | Reaches target | New option on target, old one stays |
-| Conflict rules to build | Three policies, for definitions and options | Two rules: type mismatch, archived match |
+| Conflict rules to build | Three policies, for definitions and options | Two rules: type clash (drop and list), archived match (drop and list) |
 | Git diff of a workflow file | Uuids | Keys and labels |
 | Existing code to copy | Tag import decision | Option `findOrCreate` |
 | `properties.json` keyed by | Definition id | Definition key |
@@ -830,6 +832,17 @@ change nothing there in v1.
 **Recommendation: keep 50.** The limit keeps the filter bar and the
 definition response small. We raise it when a customer asks, with data.
 
+### Q3. Does a `PATCH` with only `properties` make a new workflow version?
+
+No answer is decided yet. What the code does today:
+`WorkflowService.update` makes a new `versionId` and saves a history version
+only when `nodes`, `connections`, `nodeGroups` or a versioned setting change
+(`packages/cli/src/workflows/workflow.service.ts:750-773`). Otherwise it
+keeps the current `versionId`. A `PATCH` that carries only `tags` therefore
+makes no version, and a `PATCH` with only `properties` follows the same
+path. A separate `PUT /workflows/:id/properties` route is therefore not
+needed for this reason.
+
 ## Open decisions
 
 1. **Identity across instances: A or B.** See the section above.
@@ -852,15 +865,15 @@ definition response small. We raise it when a customer asks, with data.
      no `archivedAt`. One rule is simpler, and tags already work this way.
    - **No `appliesTo`.** A definition applies to workflows and Agents. One
      less field to validate and to filter on.
-   - **Member deletion moves or clears a user value.** User deletion takes
-     `transferId`, which is a project id (`users.controller.ts:197`). A
-     module handler receives `deleteAllForUser(userId, { transferId, ctx })`
-     on both paths, before the account row goes
-     (`ownership-transfer.service.ts:131`). The Agents module uses this hook
-     (`modules/agents/register-user-deletion-handler.ts`). When the transfer
-     project is a personal project, the value moves to its owner. A team
-     project has no single member, so the value clears, the same as no
-     transfer.
+   - **Member deletion: move to the owner of a personal transfer project.**
+     The clear is settled: `ON DELETE CASCADE` removes the value row. The
+     open part is the move. User deletion takes `transferId`, which is a
+     project id (`users.controller.ts:197`). A module handler receives
+     `deleteAllForUser(userId, { transferId, ctx })` before the account row
+     goes (`ownership-transfer.service.ts:131`). The Agents module uses this
+     hook (`modules/agents/register-user-deletion-handler.ts`). When the
+     transfer project is a personal project, the value moves to its owner. A
+     team project has no single member, so the value clears.
 4. **Where the code lives.** Recommendation: a workspace module in
    `packages/modules/asset-properties`, with the entities, migrations and
    filter helper in `@n8n/db`. The product lead decides.
