@@ -240,7 +240,7 @@ async function move() {
 					:search-fn="searchDestinations"
 					:filter-fn="canMoveTo"
 					:readonly="moving"
-					:placeholder="i18n.baseText('settings.context.collections.move.destination.placeholder')"
+					:placeholder="i18n.baseText('projects.move.resource.modal.selectPlaceholder')"
 					:empty-options-text="i18n.baseText('settings.context.collections.move.destination.none')"
 					data-test-id="collection-move-destination"
 				/>

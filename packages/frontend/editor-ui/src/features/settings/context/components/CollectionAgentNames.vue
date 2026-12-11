@@ -46,7 +46,7 @@ function joinAgentNames(list: KnowledgeCollectionAgentDto[]) {
 					:class="$style.trigger"
 					:data-test-id="`${props.testIdPrefix}-trigger`"
 					>{{
-						i18n.baseText('settings.context.collections.delete.agentsTooltip.count', {
+						i18n.baseText('settings.context.collections.agentsCount', {
 							interpolate: { count: props.agents.length },
 						})
 					}}</span
