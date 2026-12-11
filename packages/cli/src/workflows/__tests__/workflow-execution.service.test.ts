@@ -1,4 +1,4 @@
-import type { Logger, ModuleName, ModuleRegistry } from '@n8n/backend-common';
+import { Logger, type ModuleName, type ModuleRegistry } from '@n8n/backend-common';
 import {
 	type EventService,
 	type InstanceWriteAccessService,
@@ -133,6 +133,7 @@ describe('WorkflowExecutionService', () => {
 	const policyLogger = mock<Logger>();
 	const errorReporter = mock<ErrorReporter>();
 	const defaultTestWebhooks = mock<TestWebhooks>();
+	let ownershipService: MockProxy<OwnershipService>;
 	let executionLimitRefusalLogger: ExecutionLimitRefusalLogger;
 	let workflowExecutionService: WorkflowExecutionService;
 
@@ -140,6 +141,7 @@ describe('WorkflowExecutionService', () => {
 
 	beforeEach(() => {
 		logger.scoped.mockReturnValue(policyLogger);
+		ownershipService = mockOwnershipService();
 		executionLimitRefusalLogger = new ExecutionLimitRefusalLogger(logger);
 		workflowExecutionService = new WorkflowExecutionService(
 			logger,
@@ -153,7 +155,7 @@ describe('WorkflowExecutionService', () => {
 			mock(),
 			mock(),
 			mock(),
-			mockOwnershipService(),
+			ownershipService,
 			mock(),
 			mock(),
 			mock(),
@@ -603,6 +605,39 @@ describe('WorkflowExecutionService', () => {
 					triggerKind: 'poll',
 					workflowId: 'wf-1',
 					projectId: 'test-project-id',
+					scope: 'project',
+					resetsAt: '2026-12-01T00:00:00.000Z',
+					skippedCount: 1,
+					nodeId: 'node-1',
+					nodeName: 'Poll Node',
+					pollIsBounded: false,
+				}),
+			);
+		});
+
+		test('falls back to the violation projectId when the project lookup fails on a refused poll', async () => {
+			Container.set(Logger, mock<Logger>());
+			ownershipService.getWorkflowProjectCached.mockRejectedValueOnce(new Error('lookup failed'));
+			const refusal = new PolicyViolationError([
+				{
+					kind: 'execution-limit',
+					checkId: 'execution-limit',
+					message: 'The execution limit of this project is reached',
+					projectId: 'violation-project-id',
+					scope: 'project',
+					resetsAt: '2026-12-01T00:00:00.000Z',
+				},
+			]);
+			workflowRunner.prepareNewExecution.mockRejectedValueOnce(new PreExecuteBlockedError(refusal));
+
+			await runPolledWorkflow();
+
+			expect(policyLogger.warn).toHaveBeenCalledWith(
+				'Execution limit refused a poll (workflowId=wf-1, projectId=violation-project-id, scope=project, resetsAt=2026-12-01T00:00:00.000Z)',
+				expect.objectContaining({
+					triggerKind: 'poll',
+					workflowId: 'wf-1',
+					projectId: 'violation-project-id',
 					scope: 'project',
 					resetsAt: '2026-12-01T00:00:00.000Z',
 					skippedCount: 1,

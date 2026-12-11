@@ -119,12 +119,18 @@ export class ExecutionLimitRefusalLogger {
 		const violations = extractExecutionLimitViolations(error);
 		if (violations.length === 0) return false;
 
+		const contextProjectId =
+			context.projectId !== undefined && context.projectId !== null && context.projectId.length > 0
+				? context.projectId
+				: null;
 		const violationProjectId =
-			violations.find((violation) => violation.projectId !== undefined)?.projectId ?? null;
+			violations.find(
+				(violation) => violation.projectId !== undefined && violation.projectId.length > 0,
+			)?.projectId ?? null;
 		const details: ExecutionLimitRefusalDetails = {
 			triggerKind: context.triggerKind,
 			workflowId: context.workflowId,
-			projectId: context.projectId ?? violationProjectId,
+			projectId: contextProjectId ?? violationProjectId,
 			scope: resolveScope(violations),
 			resetsAt: resolveResetTime(violations),
 			nodeId: context.nodeId,

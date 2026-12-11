@@ -1126,6 +1126,7 @@ describe('TriggerExecutionContextFactory', () => {
 							skippedCount: 1,
 							nodeId: 'node-1',
 							nodeName: 'Poll Node',
+							pollIsBounded: false,
 						}),
 					);
 				});
@@ -1456,6 +1457,45 @@ describe('TriggerExecutionContextFactory', () => {
 			);
 			expect(workflowExecutionService.runPolledWorkflow).not.toHaveBeenCalled();
 			expect(workflowExecutionService.runWorkflow).not.toHaveBeenCalled();
+		});
+
+		test('logs pollIsBounded when the execution limit refuses a bounded poll on engine v2', async () => {
+			engineV2Dispatcher.handlesWorkflow.mockReturnValue(true);
+			const refusal = new PolicyViolationError([
+				{
+					kind: 'execution-limit',
+					checkId: 'execution-limit',
+					message: 'The execution limit of this project is reached',
+					projectId: 'project-1',
+					scope: 'project',
+					resetsAt: '2026-12-01T00:00:00.000Z',
+				},
+			]);
+			workflowExecutionService.runPolledWorkflowV2.mockRejectedValueOnce(refusal);
+
+			await context.__runPoll(async () => {
+				context.declareBoundedPoll?.();
+				Object.assign(context.getWorkflowStaticData('node'), { lastItemId: 'a' });
+				context.__emit(pollData);
+			});
+			await sleep(0);
+
+			expect(scopedLogger.error).not.toHaveBeenCalled();
+			expect(scopedLogger.warn).toHaveBeenCalledTimes(1);
+			expect(scopedLogger.warn).toHaveBeenCalledWith(
+				'Execution limit refused a poll (workflowId=wf-1, projectId=project-1, scope=project, resetsAt=2026-12-01T00:00:00.000Z)',
+				expect.objectContaining({
+					triggerKind: 'poll',
+					workflowId: 'wf-1',
+					projectId: 'project-1',
+					scope: 'project',
+					resetsAt: '2026-12-01T00:00:00.000Z',
+					skippedCount: 1,
+					nodeId: 'node-1',
+					nodeName: 'Poll Node',
+					pollIsBounded: true,
+				}),
+			);
 		});
 
 		test('runs a migrated poll that carries a file on engine v2, and keeps the file', async () => {

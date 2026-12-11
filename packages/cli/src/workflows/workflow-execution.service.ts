@@ -242,7 +242,7 @@ export class WorkflowExecutionService {
 					!this.executionLimitRefusalLogger.logIfExecutionLimitRefusal(error.cause, {
 						triggerKind: 'poll',
 						workflowId: workflowData.id,
-						projectId,
+						projectId: projectId || undefined,
 						nodeId: node.id,
 						nodeName: node.name,
 						pollIsBounded,

@@ -146,6 +146,26 @@ describe('ExecutionLimitRefusalLogger', () => {
 		);
 	});
 
+	it('treats an empty context projectId as missing and falls back to the violation projectId', () => {
+		refusalLogger.logIfExecutionLimitRefusal(refusalError(), {
+			triggerKind: 'poll',
+			workflowId: 'wf-1',
+			projectId: '',
+		});
+
+		expect(policyLogger.warn).toHaveBeenCalledWith(
+			`Execution limit refused a poll (workflowId=wf-1, projectId=proj-1, scope=project, resetsAt=${RESETS_AT})`,
+			{
+				triggerKind: 'poll',
+				workflowId: 'wf-1',
+				projectId: 'proj-1',
+				scope: 'project',
+				resetsAt: RESETS_AT,
+				skippedCount: 1,
+			},
+		);
+	});
+
 	it.each([
 		['a plain error', new Error('boom')],
 		[

@@ -475,6 +475,7 @@ export class TriggerExecutionContextFactory {
 							workflowId: workflowData.id,
 							nodeId: node.id,
 							nodeName: node.name,
+							pollIsBounded,
 						})
 					) {
 						return;
