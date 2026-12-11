@@ -296,7 +296,8 @@ have"). The list filter is a subquery, like the tag filter today.
 [![Where it sits](properties-design/where-it-sits.svg)](properties-design/where-it-sits.excalidraw)
 
 Source: [`where-it-sits.excalidraw`](properties-design/where-it-sits.excalidraw).
-Open it on excalidraw.com to edit it.
+Open it on excalidraw.com to edit it. The SVG files are separate exports:
+after an edit, export the SVG again from excalidraw.com.
 
 Three options:
 
@@ -312,8 +313,10 @@ C is needed with A and with B. `WorkflowRepository.applyFilters` is in
 `@n8n/db` (`workflow.repository.ts:1764`), and `@n8n/db` imports neither
 `packages/cli` nor a module. Migrations are in `@n8n/db` for every module:
 the data-table migrations are in `packages/@n8n/db/src/migrations/`, but its
-entities are in the module. Our filter helper reads the tables, so the
-entities go in `@n8n/db` with it. The real choice is A or B.
+entities are in the module. The filter helper could use a table name
+string, but the entities in `@n8n/db` give it the table prefix and
+type-safe column names. The entities then register through `@n8n/db`, not
+through the module `entities()` hook. The real choice is A or B.
 
 ### How each touch point reaches the code
 
@@ -327,18 +330,18 @@ direction is permitted. Data-table is the worked reference.
 | List filter | `@n8n/db` helper (C) | `@n8n/db` helper (C) | None needed |
 | Source control import and export | Direct call | cli → module | `source-control-import.service.ee.ts:70` imports from `@n8n/backend-module-data-table` |
 | `.n8np` packages | Direct call | cli → module | `n8n-packages/entities/data-table/data-table-importer.ts:11` |
-| User deletion with `transferId` | Handler in `OwnershipTransferHandlerRegistry` | Module registers the same handler. No cli import | `data-table.module.ts:19` |
+| User deletion with `transferId` | Handler in `OwnershipTransferHandlerRegistry` | Module registers in the same registry. No cli import | Same registry as `data-table.module.ts:19` (`transferAll`). This is the first packaged user of `deleteAllForUser` |
 | Permissions | Scopes in `@n8n/permissions` | Same | Data-table depends on `@n8n/permissions` |
 | Public API | Controller in `public-api/v1` | Controller in cli → module | `data-tables.public.controller.ts:61` |
 | Option create: `workflow:update` on the resource | Direct `userHasScopes` | Module → cli through an adapter | See below |
 | Telemetry event map | Direct | cli imports the event map type | `events/maps/relay.event-map.ts:2` |
 | Admin settings page | editor-ui shell | `settingsPages` and `routes` in the module descriptor | `mcp-servers.module.ts`, `log-streaming.module.ts` |
-| Picker on the workflow and Agent pages, filter bar | editor-ui shell | Shell imports the module components | `WorkflowsView.vue:81` imports from `@n8n/frontend-module-promotions` |
+| Picker on the workflow and Agent pages, filter bar | editor-ui shell | Shell imports the module components | `WorkflowsView.vue:61` imports `InsightsSummary` from `@n8n/frontend-module-insights` |
 
 Data-table reaches cli only in the direction cli → module. cli loads it
-lazily in `modules/modules.manifest.ts:9`. cli also imports it in four
-places: source control export and import, `.n8np` packages and the public
-API. The module calls no cli code. It registers its handlers in shared
+lazily in `modules/modules.manifest.ts:9`. cli also imports it in about 40
+files, for example source control export and import, `.n8np` packages and
+the public API. The module calls no cli code. It registers its handlers in shared
 registries from `@n8n/backend-services`.
 
 **The one call in the other direction.** Option create checks
@@ -357,7 +360,8 @@ already do this (`modules.manifest.ts:14-55`).
 (`packages/@n8n/module-cli/frontend-module-guide.md`). The settings page fits
 `settingsPages`. No surface puts a component into the workflow page, the
 Agent page or the list filter bar. The shell imports those components from
-the module package, the same as it imports from the promotions module today.
+the module package, the same as `WorkflowsView.vue` imports `InsightsSummary`
+today.
 The components take data through props and `@n8n/stores`, because they
 cannot import `@/…`.
 
