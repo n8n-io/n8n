@@ -397,6 +397,44 @@ describe('readSpec', () => {
 			expect(operation.blockers).toEqual(['variant field "port"']);
 		});
 
+		it('should block variants that make one field required and optional', () => {
+			const operation = readUnion(
+				variant('webhook', { port: { type: 'number' } }, ['port']),
+				variant('syslog', { port: { type: 'number' } }, []),
+			);
+
+			expect(operation.blockers).toEqual(['variant field "port"']);
+		});
+
+		it('should read a field with a different description in each variant as one field', () => {
+			const operation = readUnion(
+				variant('webhook', { label: { type: 'string', description: 'Webhook label' } }, []),
+				variant('sentry', { label: { type: 'string', description: 'Sentry label' } }, []),
+			);
+
+			expect(operation.blockers).toEqual([]);
+			expect(operation.parameters[1]).toEqual({
+				name: 'label',
+				location: 'body',
+				required: false,
+				deprecated: false,
+				schema: { type: 'string', description: 'Webhook label' },
+				description: 'Webhook label',
+			});
+		});
+
+		it('should keep the description of the discriminator', () => {
+			const operation = readUnion(
+				{
+					...variant('webhook', {}, []),
+					properties: { type: { type: 'string', enum: ['webhook'], description: 'Kind' } },
+				},
+				variant('sentry', {}, []),
+			);
+
+			expect(operation.parameters[0].description).toBe('Kind');
+		});
+
 		it('should block a variant without a value for the discriminator', () => {
 			const operation = readUnion(variant('webhook', {}, []), {
 				type: 'object',

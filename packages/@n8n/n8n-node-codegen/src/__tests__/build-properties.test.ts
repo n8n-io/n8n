@@ -242,6 +242,24 @@ describe('buildProperties', () => {
 			expect(collections).toHaveLength(1);
 			expect(showOf(collections[0])).toEqual({});
 		});
+
+		it('should give no Options collection to a variant without optional fields', () => {
+			const collections = build(
+				row('createDestination', {
+					method: 'POST',
+					parameters: [
+						parameter('type', {
+							location: 'body',
+							required: true,
+							schema: { type: 'string', enum: ['webhook', 'sentry'], default: 'webhook' },
+						}),
+						parameter('method', { location: 'body', variantOf: ofVariant(['webhook']) }),
+					],
+				}),
+			).filter((property) => property.name === 'options');
+
+			expect(collections.map(showOf)).toEqual([{ type: ['webhook'] }]);
+		});
 	});
 
 	it('should give a paginated operation Return All and a Limit of at least 1, and send its query on each page', () => {

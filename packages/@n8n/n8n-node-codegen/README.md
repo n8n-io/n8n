@@ -74,7 +74,7 @@ The generator makes these parts of the node:
 | List with enum items | Multi-select field. The options are the enum values, sorted by name |
 | String parameter with `format: date-time` | Date and time field. The picker stores a time without a time zone. The node reads this time in the time zone of the workflow and sends it in ISO 8601 with the offset, for example `2024-03-10T09:30:00.000+01:00`. A value with a time zone keeps its point in time. The node does not send an empty value |
 | Successful response without a body | The node returns `{ "success": true }` |
-| Request body with `oneOf` and a `discriminator` | A required dropdown for the discriminator property, with the variant values. The default is the value of the first variant. Each field of a variant shows only for the values of its variants. Each variant gets its own `Options` collection. A `oneOf` without a `discriminator` becomes one JSON field |
+| Request body with `oneOf` and a `discriminator` | A required dropdown for the discriminator property, with the variant values. The default is the value of the first variant. Each field of a variant shows only for the values of its variants. Optional fields go in `Options`, and variants with the same optional fields share one collection. A `oneOf` without a `discriminator` becomes one JSON field |
 
 The schema of a parameter gives the type and the default of its field. If the
 schema has no default, a number gets its `minimum`, or `0` without a
@@ -174,7 +174,9 @@ blocker:
 - `… request body`: the request body is not JSON.
 - `… response`: the successful response is not JSON.
 - `variant field "…"`: two variants of a body with a `discriminator` give one
-  field different schemas.
+  field different schemas, or make it required in one variant and optional in
+  the other. A different description is allowed: the field takes the
+  description of the first variant.
 - `variant without "…"`: a variant of a body with a `discriminator` has no
   enum value for the discriminator property.
 
