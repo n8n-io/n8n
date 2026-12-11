@@ -59,11 +59,8 @@ export interface RoundProgress {
 	settledCount: number;
 }
 
-/** A round row with the count of its actions instead of the actions. */
-export interface RoundSummary {
+export interface NumberedRoundRecord extends RoundRecord {
 	round: number;
-	payload: Exclude<JsonValue, null>;
-	actionCount: number;
 }
 
 export interface SpawnedStepOutcome {
@@ -297,8 +294,8 @@ export interface StepStore {
 	 */
 	loadRoundProgress(stepId: string, round: number): Promise<RoundProgress | null>;
 
-	/** Every round of a step in round order, with the count of its actions instead of the actions. */
-	loadRoundSummaries(stepId: string): Promise<RoundSummary[]>;
+	/** Every round of a step, in round order. */
+	loadRounds(stepId: string): Promise<NumberedRoundRecord[]>;
 
 	/** Every spawned step of a declaring step, ordered by round and position. */
 	loadSpawnedStepOutcomes(declaringStepId: string): Promise<SpawnedStepOutcome[]>;

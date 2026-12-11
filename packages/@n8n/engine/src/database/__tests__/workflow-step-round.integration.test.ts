@@ -483,14 +483,14 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 			expect((await loadStep(stepId)).status).toBe(status);
 		});
 
-		it('loads the rounds of a step in round order without actions, and the outcomes of its spawned steps', async () => {
+		it('loads the rounds of a step in round order, and the outcomes of its spawned steps', async () => {
 			const { stepId } = await seedSpawnedRound('failed');
 			await setStatus(stepId, 'running');
 			await store.recordRound(stepId, 1, { actions: [], payload: 'second' });
 
-			expect(await store.loadRoundSummaries(stepId)).toEqual([
-				{ round: 0, payload: round.payload, actionCount: 2 },
-				{ round: 1, payload: 'second', actionCount: 0 },
+			expect(await store.loadRounds(stepId)).toEqual([
+				{ round: 0, ...round },
+				{ round: 1, actions: [], payload: 'second' },
 			]);
 			expect(await store.loadSpawnedStepOutcomes(stepId)).toEqual([
 				{

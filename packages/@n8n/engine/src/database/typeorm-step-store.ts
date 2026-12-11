@@ -42,7 +42,7 @@ import {
 	type NewStepRecord,
 	type RoundProgress,
 	type RoundRecord,
-	type RoundSummary,
+	type NumberedRoundRecord,
 	type SpawnedStepOutcome,
 	type StaleQueuedStep,
 	type StaleRunningStep,
@@ -513,9 +513,9 @@ export class TypeOrmStepStore implements StepStore {
 		return row ?? null;
 	}
 
-	async loadRoundSummaries(stepId: string): Promise<RoundSummary[]> {
-		return await this.repo.manager.query<RoundSummary[]>(
-			`SELECT round, payload, jsonb_array_length(actions) AS "actionCount"
+	async loadRounds(stepId: string): Promise<NumberedRoundRecord[]> {
+		return await this.repo.manager.query<NumberedRoundRecord[]>(
+			`SELECT round, actions, payload
 			 FROM workflow_step_round WHERE step_id = $1 ORDER BY round`,
 			[stepId],
 		);

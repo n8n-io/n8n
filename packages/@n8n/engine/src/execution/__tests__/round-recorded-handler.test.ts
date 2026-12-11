@@ -116,7 +116,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		loadRoundProgress: vi
 			.fn()
 			.mockResolvedValue({ actionCount: 2, settledCount: 0, spawnedCount: 0 }),
-		loadRoundSummaries: vi.fn(),
+		loadRounds: vi.fn(),
 		loadSpawnedStepOutcomes: vi.fn(),
 		resumeAfterRound: vi.fn().mockResolvedValue(true),
 		resumeStep: vi.fn(),

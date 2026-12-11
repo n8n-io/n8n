@@ -195,7 +195,6 @@ export type {
 	StepKind,
 	StepRecord,
 	ResumeCause,
-	RoundContinuation,
 	StepSlots,
 	ItemSource,
 	StepOutputSources,
@@ -210,6 +209,8 @@ export type {
 	ActionDeclaration,
 	ActionOutcome,
 	ActionsDeclaration,
+	Continuation,
+	ContinuationRound,
 } from './execution';
 
 export { retentionPolicyFromHours } from './retention';

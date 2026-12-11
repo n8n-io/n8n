@@ -1202,17 +1202,20 @@ describe('step execution (integration)', () => {
 				}),
 			]);
 
-			const answer = (q: number) => ({
-				status: 'completed',
-				outputs: [[{ json: { answer: [[{ json: { q } }]] } }]],
+			const answer = (nodeId: string, q: number) => ({
+				...action(nodeId, q),
+				outcome: { status: 'completed', outputs: [[{ json: { answer: rawInput(q) } }]] },
 			});
 			const firstRound = {
 				payload: { messages: ['hi'] },
-				outcomes: [
-					answer(1),
+				actions: [
+					answer('tool-a', 1),
 					{
-						status: 'failed',
-						error: expect.objectContaining({ message: 'tool-b broke' }) as unknown,
+						...action('tool-b', 0),
+						outcome: {
+							status: 'failed',
+							error: expect.objectContaining({ message: 'tool-b broke' }) as unknown,
+						},
 					},
 				],
 			};
@@ -1228,7 +1231,10 @@ describe('step execution (integration)', () => {
 				{ inputs: [{}], continuation: [firstRound], stepId: declaring[0].id },
 				{
 					inputs: [{}],
-					continuation: [firstRound, { payload: 'second', outcomes: [answer(2), answer(3)] }],
+					continuation: [
+						firstRound,
+						{ payload: 'second', actions: [answer('tool-a', 2), answer('tool-a', 3)] },
+					],
 					stepId: declaring[0].id,
 				},
 			]);
@@ -1286,7 +1292,7 @@ describe('step execution (integration)', () => {
 		const { execution, steps } = await runWorkflow(executor, [{}]);
 
 		expect(execution.status).toBe('completed');
-		expect(continuations).toEqual([undefined, [{ payload: 'empty', outcomes: [] }]]);
+		expect(continuations).toEqual([undefined, [{ payload: 'empty', actions: [] }]]);
 		expect(steps.find(({ nodeId }) => nodeId === 'node-a')?.outputs).toEqual([
 			[{ json: { done: true } }],
 		]);
@@ -1331,7 +1337,14 @@ describe('step execution (integration)', () => {
 				[
 					{
 						payload: 'inner',
-						outcomes: [{ status: 'completed', outputs: [[{ json: { from: 'tool' } }]] }],
+						actions: [
+							{
+								nodeId: 'tool',
+								inputs: { kind: 'raw', value: [] },
+								metadata: null,
+								outcome: { status: 'completed', outputs: [[{ json: { from: 'tool' } }]] },
+							},
+						],
 					},
 				],
 			],
@@ -1340,7 +1353,14 @@ describe('step execution (integration)', () => {
 				[
 					{
 						payload: 'outer',
-						outcomes: [{ status: 'completed', outputs: [[{ json: { from: 'agent-b' } }]] }],
+						actions: [
+							{
+								nodeId: 'agent-b',
+								inputs: { kind: 'raw', value: [] },
+								metadata: null,
+								outcome: { status: 'completed', outputs: [[{ json: { from: 'agent-b' } }]] },
+							},
+						],
 					},
 				],
 			],
