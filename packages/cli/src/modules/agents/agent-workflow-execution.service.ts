@@ -9,6 +9,7 @@ import type {
 	AgentJsonConfig,
 	AgentSkill,
 	AgentToolGuardrailConfig,
+	AgentModelGuardrailConfig,
 	BudgetGuardrailConfig,
 } from '@n8n/api-types';
 import {
@@ -129,6 +130,8 @@ interface WorkflowAgentStreamParams {
 	budget?: BudgetGuardrailConfig;
 	/** Saved tool guardrail config. Absent when the agent has none. */
 	toolGuardrails?: AgentToolGuardrailConfig[];
+	/** Saved model guardrail config. Absent when the agent has none. */
+	modelGuardrails?: AgentModelGuardrailConfig[];
 	/** Model instance for the jailbreak/nsfw/topicalAlignment guardrail kinds. */
 	guardrailModel?: LanguageModel;
 	guardrailWorkflowContext?: ReconstructedAgentRuntime['guardrailWorkflowContext'];
@@ -319,6 +322,7 @@ export class AgentWorkflowExecutionService {
 		budget?: BudgetGuardrailConfig;
 		modelCredentialGatewayManaged?: boolean;
 		toolGuardrails?: AgentToolGuardrailConfig[];
+		modelGuardrails?: AgentModelGuardrailConfig[];
 		guardrailModel?: LanguageModel;
 		guardrailWorkflowContext?: ReconstructedAgentRuntime['guardrailWorkflowContext'];
 		guardrailModelId?: string;
@@ -356,6 +360,7 @@ export class AgentWorkflowExecutionService {
 				budget: reconstructed.budget,
 				modelCredentialGatewayManaged: reconstructed.modelCredentialGatewayManaged,
 				toolGuardrails: reconstructed.toolGuardrails,
+				modelGuardrails: reconstructed.modelGuardrails,
 				guardrailModel: reconstructed.guardrailModel,
 				guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
 				guardrailModelId: reconstructed.guardrailModelId,
@@ -394,6 +399,7 @@ export class AgentWorkflowExecutionService {
 		budget?: BudgetGuardrailConfig;
 		modelCredentialGatewayManaged?: boolean;
 		toolGuardrails?: AgentToolGuardrailConfig[];
+		modelGuardrails?: AgentModelGuardrailConfig[];
 		guardrailModel?: LanguageModel;
 		guardrailWorkflowContext?: ReconstructedAgentRuntime['guardrailWorkflowContext'];
 		guardrailModelId?: string;
@@ -422,6 +428,7 @@ export class AgentWorkflowExecutionService {
 				budget: reconstructed.budget,
 				modelCredentialGatewayManaged: reconstructed.modelCredentialGatewayManaged,
 				toolGuardrails: reconstructed.toolGuardrails,
+				modelGuardrails: reconstructed.modelGuardrails,
 				guardrailModel: reconstructed.guardrailModel,
 				guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
 				guardrailModelId: reconstructed.guardrailModelId,
@@ -540,6 +547,7 @@ export class AgentWorkflowExecutionService {
 			sandboxScope,
 			budget,
 			toolGuardrails,
+			modelGuardrails,
 			guardrailModel,
 			guardrailWorkflowContext,
 			guardrailModelId,
@@ -599,15 +607,20 @@ export class AgentWorkflowExecutionService {
 				}),
 				...modelStreamStallOptions(this.aiConfig),
 				...(telemetry ? { telemetry } : {}),
+				// Only stored agents have a recorded thread that shows a title.
+				...(recordingParams
+					? { onThreadTitle: this.turnExecutionService.threadTitleHandler(recordingParams) }
+					: {}),
 			},
 			budgetInput,
 		);
 		// A workflow-invoked agent runs the same guardrail config a chat run
-		// does: the reconstruction result carries it alongside the registry it
-		// resolves refs against.
-		if (!toolGuardrails || !toolRegistry) return options;
+		// does. Model guardrails attach even when the agent has no tool
+		// guardrails. The registry resolves tool-guardrail refs.
+		if ((!toolGuardrails?.length && !modelGuardrails?.length) || !toolRegistry) return options;
 		return withToolGuardrails(options, {
 			toolGuardrails,
+			modelGuardrails,
 			toolRegistry,
 			guardrailModel,
 			guardrailWorkflowContext,
@@ -872,6 +885,7 @@ export class AgentWorkflowExecutionService {
 			snapshot,
 			modelCredentialGatewayManaged,
 			toolGuardrails,
+			modelGuardrails,
 			guardrailModel,
 			guardrailWorkflowContext,
 			guardrailModelId,
@@ -889,6 +903,7 @@ export class AgentWorkflowExecutionService {
 				budget,
 				modelCredentialGatewayManaged,
 				toolGuardrails,
+				modelGuardrails,
 				guardrailModel,
 				guardrailWorkflowContext,
 				guardrailModelId,
@@ -1026,6 +1041,7 @@ export class AgentWorkflowExecutionService {
 			budget: reconstructed.budget,
 			modelCredentialGatewayManaged: reconstructed.modelCredentialGatewayManaged,
 			toolGuardrails: reconstructed.toolGuardrails,
+			modelGuardrails: reconstructed.modelGuardrails,
 			guardrailModel: reconstructed.guardrailModel,
 			guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
 			guardrailModelId: reconstructed.guardrailModelId,
@@ -1115,6 +1131,7 @@ export class AgentWorkflowExecutionService {
 			resume: undefined,
 			modelCredentialGatewayManaged: compiled.modelCredentialGatewayManaged,
 			toolGuardrails: compiled.toolGuardrails,
+			modelGuardrails: compiled.modelGuardrails,
 			guardrailModel: compiled.guardrailModel,
 			guardrailWorkflowContext: compiled.guardrailWorkflowContext,
 			guardrailModelId: compiled.guardrailModelId,
@@ -1177,6 +1194,7 @@ export class AgentWorkflowExecutionService {
 			| 'resume'
 			| 'modelCredentialGatewayManaged'
 			| 'toolGuardrails'
+			| 'modelGuardrails'
 			| 'guardrailModel'
 			| 'guardrailWorkflowContext'
 			| 'guardrailModelId'
@@ -1287,6 +1305,7 @@ export class AgentWorkflowExecutionService {
 				budget: compiled.budget,
 				modelCredentialGatewayManaged: compiled.modelCredentialGatewayManaged,
 				toolGuardrails: compiled.toolGuardrails,
+				modelGuardrails: compiled.modelGuardrails,
 				guardrailModel: compiled.guardrailModel,
 				guardrailWorkflowContext: compiled.guardrailWorkflowContext,
 				guardrailModelId: compiled.guardrailModelId,

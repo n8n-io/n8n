@@ -4,6 +4,7 @@ import {
 	AGENT_SANDBOX_FILES_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG,
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
+	INSTANCE_AI_SANDBOX_FILES_FLAG,
 	KNOWLEDGE_COLLECTIONS_FLAG,
 	SELF_HEALING_FLAG,
 	WORKFLOWS_IN_SKILLS_FLAG,
@@ -292,6 +293,7 @@ describe('PostHog', () => {
 					flagKeys: [
 						AGENT_SANDBOX_FILES_FLAG,
 						INSTANCE_AI_CLOUD_BROWSER_FLAG,
+						INSTANCE_AI_SANDBOX_FILES_FLAG,
 						KNOWLEDGE_COLLECTIONS_FLAG,
 						SELF_HEALING_FLAG,
 						WORKFLOWS_IN_SKILLS_FLAG,
@@ -380,6 +382,7 @@ describe('PostHog', () => {
 					...flags,
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -411,6 +414,7 @@ describe('PostHog', () => {
 			expect(featureFlags).toEqual({
 				[AGENT_SANDBOX_FILES_FLAG]: false,
 				[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+				[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 				[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 				[SELF_HEALING_FLAG]: true,
 				[WORKFLOWS_IN_SKILLS_FLAG]: 'variant',
@@ -433,6 +437,7 @@ describe('PostHog', () => {
 				...flags,
 				[AGENT_SANDBOX_FILES_FLAG]: false,
 				[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+				[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 				[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 				[SELF_HEALING_FLAG]: false,
 				[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -443,6 +448,7 @@ describe('PostHog', () => {
 				...flags,
 				[AGENT_SANDBOX_FILES_FLAG]: false,
 				[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+				[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 				[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 				[SELF_HEALING_FLAG]: false,
 				[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -582,6 +588,7 @@ describe('PostHog', () => {
 				expect(flags).toEqual({
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -607,6 +614,7 @@ describe('PostHog', () => {
 				expect(flags).toEqual({
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -648,6 +656,7 @@ describe('PostHog', () => {
 					featureFlags: {
 						[AGENT_SANDBOX_FILES_FLAG]: false,
 						[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+						[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 						[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 						[SELF_HEALING_FLAG]: false,
 						[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -680,6 +689,7 @@ describe('PostHog', () => {
 				expect(flags).toEqual({
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -717,6 +727,7 @@ describe('PostHog', () => {
 				expect(flags).toEqual({
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -738,6 +749,7 @@ describe('PostHog', () => {
 				expect(flags).toEqual({
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -808,6 +820,7 @@ describe('PostHog', () => {
 				expect(flags).toEqual({
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -832,6 +845,7 @@ describe('PostHog', () => {
 				expect(flags).toEqual({
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,

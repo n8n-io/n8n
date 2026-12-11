@@ -315,12 +315,19 @@ test.describe(
 				{ projectId: project.id },
 			);
 
+			const mcp = await mainZero.workflows.importWorkflowFromFile(
+				'mcp-trigger/mcp-trigger-basic.json',
+				{ projectId: project.id },
+			);
+			const mcpNode = mcp.createdWorkflow.nodes?.find((node) => node.type.includes('mcpTrigger'));
+			const mcpPath = `mcp/${mcpNode?.parameters.path as string}`;
+
 			const schedule = await mainZero.workflows.createWorkflowFromDefinition(
 				makeScheduleTriggerWorkflow(2).toJSON() as IWorkflowBase,
 				{ projectId: project.id },
 			);
 
-			for (const { workflowId, createdWorkflow } of [form, chat]) {
+			for (const { workflowId, createdWorkflow } of [form, chat, mcp]) {
 				await mainZero.workflows.activateAndWaitForPublication(
 					workflowId,
 					createdWorkflow.versionId!,
@@ -361,6 +368,28 @@ test.describe(
 					message: expect.stringContaining(PROJECT_LIMIT_MESSAGE),
 				});
 				expect(await mainZero.workflows.getExecutions(chat.workflowId)).toHaveLength(0);
+			});
+
+			await test.step('mcp', async () => {
+				const session = await mainZero.mcp.streamableHttpInitialize(mcpPath);
+				const tools = await mainZero.mcp.listTools(session, mcpPath);
+				expect(tools.map((tool) => tool.name)).toEqual(['echo']);
+
+				const result = await mainZero.mcp.callTool(session, mcpPath, 'echo', {
+					message: 'blocked',
+				});
+				expect(result.isError).toBe(true);
+				expect(result.content[0].text).toContain(PROJECT_LIMIT_MESSAGE);
+				expect(result.content[0].text).not.toContain('Echo: blocked');
+				expect(await mainZero.workflows.getExecutions(mcp.workflowId)).toHaveLength(0);
+
+				await expect
+					.poll(async () => await blockedEvents(services.proxy, sinkPath), POLL)
+					.toEqual(
+						expect.arrayContaining([
+							expect.objectContaining({ workflowId: mcp.workflowId, projectId: project.id }),
+						]),
+					);
 			});
 
 			await test.step('schedule', async () => {

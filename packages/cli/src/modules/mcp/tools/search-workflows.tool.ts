@@ -59,6 +59,12 @@ const inputSchema = {
 		.describe(
 			`Whether a folderId search also covers that folder's subfolders (default: true). Set false to match only workflows directly inside the folder. Ignored when folderId is "${PROJECT_ROOT}", which always matches the project root only.`,
 		),
+	availableInMCP: z
+		.boolean()
+		.optional()
+		.describe(
+			'Filter by MCP access. Pass true to return only workflows that MCP tools can read, execute, or change. Pass false for workflows without MCP access enabled. Omit to return both.',
+		),
 } satisfies z.ZodRawShape;
 
 const outputSchema = {
@@ -84,7 +90,11 @@ const outputSchema = {
 						.number()
 						.nullable()
 						.describe('The number of triggers associated with the workflow'),
-					availableInMCP: z.boolean().describe('Whether the workflow is visible to MCP tools'),
+					availableInMCP: z
+						.boolean()
+						.describe(
+							'Whether MCP tools can read, execute, or change this workflow. When false, other MCP tools refuse it until the user enables MCP access in n8n.',
+						),
 					parentFolderId: z
 						.string()
 						.nullable()
@@ -104,7 +114,7 @@ const outputSchema = {
 } satisfies z.ZodRawShape;
 
 /**
- * 	Creates mcp tool definition for searching workflows with optional filters. Workflows can be filtered by name, project ID, folder, and tags.
+ * Creates mcp tool definition for searching workflows with optional filters. Workflows can be filtered by name, project ID, folder, tags, and MCP availability.
  * Returns a preview of each workflow including id, name, active status, creation and update timestamps, trigger count, folder and tags.
  */
 export const createSearchWorkflowsTool = (
@@ -117,7 +127,7 @@ export const createSearchWorkflowsTool = (
 		name: 'search_workflows',
 		config: {
 			description:
-				'Search for workflows with optional filters. Returns a preview of each workflow. Where workflows are organised into folders, narrow the search with folderId instead of scanning everything: reuse a parentFolderId from an earlier result, or resolve a folder name with search_folders when that tool is available.',
+				'Search for workflows with optional filters. Returns a preview of each workflow. Other MCP tools cannot read, execute, or change workflows with availableInMCP: false until the user enables MCP access in n8n. Pass availableInMCP: true to list only workflows that MCP tools can use. Where workflows are organised into folders, narrow the search with folderId instead of scanning everything: reuse a parentFolderId from an earlier result, or resolve a folder name with search_folders when that tool is available.',
 			inputSchema,
 			outputSchema,
 			annotations: {
@@ -136,8 +146,18 @@ export const createSearchWorkflowsTool = (
 			sortBy,
 			folderId,
 			includeSubfolders,
+			availableInMCP,
 		}: SearchWorkflowsParams) => {
-			const parameters = { limit, query, projectId, tags, sortBy, folderId, includeSubfolders };
+			const parameters = {
+				limit,
+				query,
+				projectId,
+				tags,
+				sortBy,
+				folderId,
+				includeSubfolders,
+				availableInMCP,
+			};
 			const telemetryPayload: UserCalledMCPToolEventPayload = {
 				user_id: user.id,
 				tool_name: 'search_workflows',
@@ -157,6 +177,7 @@ export const createSearchWorkflowsTool = (
 						sortBy,
 						folderId,
 						includeSubfolders,
+						availableInMCP,
 					},
 				);
 
@@ -255,6 +276,7 @@ export async function searchWorkflows(
 		sortBy = DEFAULT_SORT_BY,
 		folderId,
 		includeSubfolders = true,
+		availableInMCP,
 	}: SearchWorkflowsParams,
 ): Promise<SearchWorkflowsResult> {
 	const safeLimit = Math.min(Math.max(1, limit), MAX_RESULTS);
@@ -274,6 +296,7 @@ export async function searchWorkflows(
 			...(query ? { query } : {}),
 			...(projectId ? { projectId } : {}),
 			...(filterTags && filterTags.length > 0 ? { tags: filterTags } : {}),
+			...(availableInMCP !== undefined ? { availableInMCP } : {}),
 			...folderFilter,
 		},
 		select: {

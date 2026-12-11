@@ -244,6 +244,7 @@ export type {
 	GuardrailToolCallContext,
 	GuardrailDecision,
 	GuardrailModelCallDecision,
+	GuardrailModelCallOutcome,
 	GuardrailNotice,
 	GuardrailStop,
 	GuardrailToolCallOutcome,

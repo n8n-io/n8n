@@ -16,6 +16,7 @@ import {
 	getAgentTaskCancellation,
 	getAgentHitlChannels,
 	getAgentHitlChannelOptions,
+	getAgentSlackAccessOptions,
 	getIntegrationAccount,
 	getN8nChatAgent,
 	getN8nChatThread,
@@ -56,6 +57,25 @@ const restApiContext = { baseUrl: '/rest', pushRef: 'push-ref' };
 describe('useAgentApi', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	it('looks up Slack access options with the selected credential, search, and cursor', async () => {
+		const page = { options: [{ id: 'U1', kind: 'user', name: 'Alex' }], nextCursor: 'page-3' };
+		vi.mocked(makeRestApiRequest).mockResolvedValueOnce(page);
+
+		await expect(
+			getAgentSlackAccessOptions(restApiContext, 'project/1', 'agent/1', {
+				credentialId: 'cred-1',
+				query: 'alex',
+				cursor: 'page-2',
+			}),
+		).resolves.toEqual(page);
+		expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+			restApiContext,
+			'GET',
+			'/projects/project%2F1/agents/v2/agent%2F1/integrations/slack/access-options',
+			{ credentialId: 'cred-1', query: 'alex', cursor: 'page-2' },
+		);
 	});
 
 	describe('test run', () => {
@@ -302,6 +322,25 @@ describe('useAgentApi', () => {
 				['GET', '/agents/system/assistant/chat/thread-1/messages'],
 				['GET', '/agents/system/assistant/chat/thread-1/queue'],
 				['DELETE', '/agents/system/assistant/chat/runs/run-1'],
+			]);
+		});
+
+		it('stops only the turn of a system agent, not its background tasks', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue({ cancelRequested: true });
+
+			await cancelAgentChatRun(restApiContext, 'project-1', 'assistant', 'run-1', 'system');
+			await cancelAgentChatExecution(
+				restApiContext,
+				'project-1',
+				'assistant',
+				'thread-1',
+				'execution-1',
+				'system',
+			);
+
+			expect(vi.mocked(makeRestApiRequest).mock.calls.map((call) => call.slice(2))).toEqual([
+				['/agents/system/assistant/chat/runs/run-1', { scope: 'foreground' }],
+				['/agents/system/assistant/chat/thread-1/executions/execution-1', { scope: 'foreground' }],
 			]);
 		});
 

@@ -282,12 +282,12 @@ function filterLabel(filter: AccessFilter): string {
 const isRestrictedByDefault = (row: TypeAccessTableRow) =>
 	accessLabelKey(row.options, row.access) === RESTRICTED_BY_DEFAULT_KEY;
 
-// The access values and the Set by values do not overlap, so one filter value covers both.
+// The access values and the Set by values do not overlap, so one filter value covers both. A row
+// restricted by default shows under its own filter only, as its label does.
 const matchesAccess = (row: TypeAccessTableRow, filter: AccessFilter) =>
 	filter === 'all' ||
-	row.access === filter ||
 	row.setBy === filter ||
-	(filter === 'byDefault' && isRestrictedByDefault(row));
+	(isRestrictedByDefault(row) ? filter === 'byDefault' : row.access === filter);
 
 const matchesSource = (row: TypeAccessTableRow, source: SourceFilter) =>
 	source === 'all' || (source === 'community') === (row.community !== undefined);

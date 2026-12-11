@@ -47,20 +47,13 @@ export interface ProviderQuirks {
 	thinkingToProviderOptions?: (
 		thinking: ThinkingConfig,
 		modelId: string,
-		endpoint: ThinkingEndpoint,
 	) => Record<string, Record<string, unknown>>;
 	/** Default providerOptions for background side calls (observation, reflection, consolidation, titles). */
 	backgroundCallProviderOptions?: (modelId: string) => Record<string, JSONObject> | undefined;
 }
 
-/** Where the model's requests go, for options that only the provider's own API accepts. */
-export interface ThinkingEndpoint {
-	/** The model calls the provider's own API, not a proxy, gateway, or custom base URL. */
-	isOfficialApi: boolean;
-}
-
 /**
- * Shared Anthropic Messages thinking mapping (also used by Vertex Anthropic).
+ * Shared Anthropic Messages thinking mapping (also used by Vertex Anthropic and Bedrock).
  * `blockBinding` applies to the adaptive shape only: the budget shape does not accept it.
  */
 function anthropicThinkingToProviderOptions(
@@ -188,23 +181,23 @@ export const PROVIDER_QUIRKS: Partial<Record<ProviderId, ProviderQuirks>> = {
 		// QUIRK(anthropic): Anthropic binds signed thinking to the content before
 		// it. The runtime rewrites that content on purpose (mid-run observation,
 		// deferred tool and skill instructions), so ask Anthropic to drop stale
-		// thinking blocks instead of rejecting the request. Only Anthropic's own
-		// API accepts `block_binding`: proxies that forward to Vertex reject it.
-		thinkingToProviderOptions: (thinking, modelId, { isOfficialApi }) =>
-			anthropicThinkingToProviderOptions(
-				thinking,
-				modelId,
-				isOfficialApi ? { prefixMismatchBehavior: 'drop_block' } : undefined,
-			),
+		// thinking blocks instead of rejecting the request.
+		thinkingToProviderOptions: (thinking, modelId) =>
+			anthropicThinkingToProviderOptions(thinking, modelId, {
+				prefixMismatchBehavior: 'drop_block',
+			}),
 		backgroundCallProviderOptions: anthropicBackgroundCallProviderOptions,
 	},
 	// Vertex Claude uses AnthropicLanguageModel under the hood — providerOptions
 	// stay under the `anthropic` namespace even though the model id prefix differs.
+	// Vertex accepts `thinking-binding-controls-2026-08-01` via the `anthropic-beta` header.
 	'google-vertex-anthropic': {
 		providerOptionsNamespace: 'anthropic',
 		toolProviderOptionDefaults: { eagerInputStreaming: false },
 		thinkingToProviderOptions: (thinking, modelId) =>
-			anthropicThinkingToProviderOptions(thinking, modelId),
+			anthropicThinkingToProviderOptions(thinking, modelId, {
+				prefixMismatchBehavior: 'drop_block',
+			}),
 		backgroundCallProviderOptions: anthropicBackgroundCallProviderOptions,
 	},
 	'aws-bedrock': {

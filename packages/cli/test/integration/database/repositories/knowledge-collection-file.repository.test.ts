@@ -1,5 +1,5 @@
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
-import { isUniqueConstraintError } from '@n8n/db';
+import { isUniqueConstraintError, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 import { DataSource, type Repository } from '@n8n/typeorm';
@@ -129,9 +129,12 @@ describe('Knowledge collection repositories', () => {
 		it('throws not found when it adds an agent that does not exist to a collection', async () => {
 			const collectionId = await createCollection();
 
-			await expect(collectionRepo.addAgent(collectionId, 'missing-agent', {})).rejects.toThrow(
-				NotFoundError,
-			);
+			await expect(
+				Container.get(TransactionRunner).run(
+					{},
+					async (ctx) => await collectionRepo.addAgent(collectionId, 'missing-agent', ctx),
+				),
+			).rejects.toThrow(NotFoundError);
 		});
 
 		describe('findSearchableByAgent', () => {
