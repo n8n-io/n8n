@@ -37,7 +37,6 @@ export class AgentCredentialLookupService {
 	async decryptForUser(user: User, projectId: string, credentialId: string, expectedType: string) {
 		const usable = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
 			projectId,
-			excludePersonalRoute: true,
 			excludeResolvable: true,
 		});
 		if (!usable.some((item) => item.id === credentialId)) return null;

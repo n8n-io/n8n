@@ -248,6 +248,11 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	user?: User;
 	attributionUserId?: string;
 	/**
+	 * Publisher of a production run. Used when the run has no interactive user
+	 * and no attribution user. Project credentials do not need this id.
+	 */
+	publishedById?: string;
+	/**
 	 * The stored agent's service account (`agents.identityId`). Workflow tools stamp it
 	 * for attribution in log events only. Absent for inline agents.
 	 */
@@ -318,6 +323,12 @@ interface ToolRunIdentity {
 	agentId?: string;
 	integrationType?: string;
 	userId?: string;
+	/**
+	 * User the credential check uses. The interactive or attribution user, or
+	 * the publisher when a published run has neither. Absent closes the
+	 * personal route.
+	 */
+	actingUserId?: string;
 	previewChat?: boolean;
 	publishedN8nChat?: boolean;
 	agentServiceAccountId?: string;
@@ -622,6 +633,9 @@ export class AgentRuntimeReconstructionService {
 			subAgentDelegation,
 			user,
 			attributionUserId,
+			...(runType === 'production' && agentEntity.activeVersion?.publishedById
+				? { publishedById: agentEntity.activeVersion.publishedById }
+				: {}),
 			...(agentEntity.identityId ? { agentServiceAccountId: agentEntity.identityId } : {}),
 			instrumentation,
 			abortSignal,
@@ -721,7 +735,6 @@ export class AgentRuntimeReconstructionService {
 	private async loadAgentUsableCredentialIds(projectId: string, user: User): Promise<Set<string>> {
 		const usable = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
 			projectId,
-			excludePersonalRoute: true,
 			excludeResolvable: true,
 		});
 		return new Set(usable.map((credential) => credential.id));
@@ -759,7 +772,7 @@ export class AgentRuntimeReconstructionService {
 			}
 			const usableIds = credentialIds.length > 0 ? await loadUsableIds() : undefined;
 			if (usableIds && !credentialIds.every((id) => usableIds.has(id))) {
-				return denied('The tool uses a credential that agents cannot use yet');
+				return denied('The tool uses a credential that this agent cannot use');
 			}
 			return { credentialIds, workflowIds: [] };
 		}
@@ -1182,6 +1195,7 @@ export class AgentRuntimeReconstructionService {
 			integrationType,
 			user,
 			attributionUserId,
+			publishedById,
 			previewChat,
 			supportsHitl,
 			runtimeProfile,
@@ -1198,6 +1212,7 @@ export class AgentRuntimeReconstructionService {
 			previewChat,
 		);
 		const canResume = supportsHitl ?? runtimeProfile === 'top-level';
+		const interactiveUserId = attributionUserId ?? user?.id;
 		return {
 			projectId,
 			workflowToolExecutionMode,
@@ -1205,7 +1220,8 @@ export class AgentRuntimeReconstructionService {
 			usePublishedWorkflowVersion: runType === 'production',
 			agentId: memoryOwnerAgentId,
 			integrationType,
-			userId: attributionUserId ?? user?.id,
+			userId: interactiveUserId,
+			actingUserId: interactiveUserId ?? (runType === 'production' ? publishedById : undefined),
 			previewChat,
 			publishedN8nChat:
 				runType === 'production' &&
@@ -1446,6 +1462,7 @@ export class AgentRuntimeReconstructionService {
 					agentId: runIdentity.agentId,
 					instrumentToolAdditionalData,
 					guardModel: runIdentity.guardModel,
+					actingUserId: runIdentity.actingUserId,
 				});
 			}
 			return null;
@@ -1524,6 +1541,7 @@ export class AgentRuntimeReconstructionService {
 			agentId,
 			integrationType,
 			userId,
+			actingUserId: runIdentity.actingUserId,
 			previewChat,
 			publishedN8nChat,
 			agentServiceAccountId,
@@ -1879,6 +1897,7 @@ export class AgentRuntimeReconstructionService {
 			workflowToolExecutionMode,
 			subAgentDelegation,
 			user,
+			publishedById,
 			instrumentation,
 			backgroundTasksEnabled,
 		} = params;
@@ -1891,6 +1910,7 @@ export class AgentRuntimeReconstructionService {
 			workflowToolExecutionMode,
 			delegation: subAgentDelegation,
 			user,
+			publishedById,
 			instrumentation,
 			abortSignal: params.abortSignal,
 		};
@@ -1967,6 +1987,7 @@ export class AgentRuntimeReconstructionService {
 		delegation: SubAgentDelegationConfig;
 		parentWorkspaceHandle?: AgentSandboxRuntime;
 		user?: User;
+		publishedById?: string;
 		instrumentation?: AgentRuntimeInstrumentation;
 		rootSessionId?: string;
 		rootSessionCapUsd?: number;
@@ -1985,6 +2006,7 @@ export class AgentRuntimeReconstructionService {
 			delegation,
 			parentWorkspaceHandle,
 			user,
+			publishedById,
 			instrumentation,
 			rootSessionId,
 			rootSessionCapUsd,
@@ -2009,6 +2031,7 @@ export class AgentRuntimeReconstructionService {
 				workflowToolExecutionMode,
 				...(parentWorkspaceHandle !== undefined ? { parentWorkspaceHandle } : {}),
 				user,
+				publishedById,
 				instrumentation,
 				parentBudget: config.config?.guardrails?.budget,
 				runBackgroundSubAgent,
@@ -2071,6 +2094,7 @@ export class AgentRuntimeReconstructionService {
 		workflowToolExecutionMode: WorkflowToolExecutionMode;
 		delegation: SubAgentDelegationConfig;
 		user?: User;
+		publishedById?: string;
 		instrumentation?: AgentRuntimeInstrumentation;
 		parentWorkspaceHandle?: AgentSandboxRuntime;
 		rootSessionCapUsd?: number;

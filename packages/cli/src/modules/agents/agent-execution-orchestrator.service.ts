@@ -896,8 +896,18 @@ export class AgentExecutionOrchestratorService {
 		);
 		const { AgentsCredentialProvider } = await import('./adapters/agents-credential-provider.js');
 		const { CredentialsService } = await import('@/credentials/credentials.service.js');
-		// Preview runs resolve credentials as their user. n8n Chat and integrations resolve them project-wide.
+		// Preview runs resolve credentials as their user. A published run with no
+		// user uses the publisher for the personal route only.
 		const credentialUser = scope.runtime.user;
+		let publishedById: string | undefined;
+		if (!credentialUser && resume.usePublishedVersion) {
+			const { AgentRepository } = await import('./repositories/agent.repository.js');
+			const agent = await Container.get(AgentRepository).findByIdAndProjectId(
+				job.subAgentId ?? job.parentAgentId,
+				config.projectId,
+			);
+			publishedById = agent?.activeVersion?.publishedById ?? undefined;
+		}
 		await Container.get(SubAgentBackgroundRunner).resume(
 			job,
 			{ token: config.toolCallId, resumeData: config.resumeData },
@@ -909,7 +919,10 @@ export class AgentExecutionOrchestratorService {
 					config.projectId,
 					credentialUser,
 					job.subAgentId ?? undefined,
+					{},
+					publishedById,
 				),
+				...(publishedById !== undefined ? { publishedById } : {}),
 				runType: resume.usePublishedVersion ? 'production' : 'test',
 				workflowToolExecutionMode: resume.usePublishedVersion ? 'integrated' : 'manual',
 				user: credentialUser,

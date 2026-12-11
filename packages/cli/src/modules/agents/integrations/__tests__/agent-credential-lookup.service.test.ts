@@ -138,7 +138,7 @@ describe('AgentCredentialLookupService', () => {
 			]);
 		});
 
-		it('asks for the credentials the user can use without the personal route', async () => {
+		it('asks for the credentials the user can use, including the personal route', async () => {
 			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
 				{ id: CREDENTIAL_ID },
 			] as never);
@@ -151,7 +151,6 @@ describe('AgentCredentialLookupService', () => {
 			expect(getBaseMock).toHaveBeenCalledWith({ projectId: PROJECT_ID, userId: 'user-1' });
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 				projectId: PROJECT_ID,
-				excludePersonalRoute: true,
 				excludeResolvable: true,
 			});
 		});

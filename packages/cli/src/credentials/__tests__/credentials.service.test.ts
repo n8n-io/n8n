@@ -4034,6 +4034,33 @@ describe('CredentialsService', () => {
 				expect(result[0]).toMatchObject({ id: 'cred-personal', sharedRoute: 'personal' });
 			});
 
+			it('returns a personal-route credential and leaves out a project credential', async () => {
+				userRepository.findOne.mockResolvedValue(user);
+				userRepository.findPersonalOwnerForProject.mockResolvedValue(null);
+				const projectCredential = {
+					...regularCredential,
+					id: 'cred-project',
+					shared: [],
+				} as unknown as CredentialsEntity;
+				credentialsFinderService.findCredentialsForUser.mockResolvedValue([
+					makePersonalCredential(),
+					projectCredential,
+				]);
+				credentialsRepository.findAllCredentialsForProject.mockResolvedValue([projectCredential]);
+				projectService.getProjectRelationsForUser.mockResolvedValue([
+					mock<ProjectRelation>({ projectId: 'team-project' }),
+				]);
+
+				const result = await service.findPersonalRouteCredentials('user-1', 'team-project', [
+					'cred-personal',
+					'cred-project',
+				]);
+
+				expect(result).toEqual([
+					{ id: 'cred-personal', name: 'Personal Credential', type: 'apiKey' },
+				]);
+			});
+
 			it('includes a credential shared directly with the user when the user works in the project', async () => {
 				const sharedCredential = makePersonalCredential();
 				sharedCredential.shared = [

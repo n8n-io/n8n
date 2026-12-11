@@ -103,7 +103,6 @@ describe('Agent vector-store connection tests', () => {
 
 		expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 			projectId: 'project-1',
-			excludePersonalRoute: true,
 			excludeResolvable: true,
 		});
 		expect(credentialsService.findAllCredentialIdsForProject).toHaveBeenCalledWith('project-1');

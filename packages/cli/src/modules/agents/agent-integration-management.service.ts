@@ -458,7 +458,7 @@ export class AgentIntegrationManagementService {
 
 		const usableCredentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
 			user,
-			{ projectId: agent.projectId, excludePersonalRoute: true, excludeResolvable: true },
+			{ projectId: agent.projectId, excludeResolvable: true },
 		);
 		const credential = usableCredentials.find((item) => item.id === integration.credentialId);
 		if (

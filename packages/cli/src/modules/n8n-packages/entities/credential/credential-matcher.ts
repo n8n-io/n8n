@@ -102,7 +102,7 @@ export abstract class CredentialMatcher {
 				context.user,
 				{
 					projectId: context.projectId,
-					excludePersonalRoute: usedByAgent || context.excludePersonalRoute === true,
+					excludePersonalRoute: context.excludePersonalRoute === true,
 				},
 			);
 			const usableTypesById = new Map(

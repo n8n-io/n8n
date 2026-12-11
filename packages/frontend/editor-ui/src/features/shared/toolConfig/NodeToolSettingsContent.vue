@@ -224,8 +224,7 @@ const expressionResolveCtx = computed<ExpressionLocalResolveContext | undefined>
 	};
 });
 
-// Agents cannot use personal credentials yet. A saved selection that the
-// agent-scoped fetch no longer returns must block saving.
+// A saved selection that the agent-scoped fetch no longer returns must block saving.
 const agentCredentialsLoaded = ref(false);
 const hasUnavailableAgentCredential = computed(() => {
 	if (!props.forAgent || !agentCredentialsLoaded.value) return false;

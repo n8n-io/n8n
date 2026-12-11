@@ -919,7 +919,6 @@ describe('AgentIntegrationPersistenceService', () => {
 
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 				projectId,
-				excludePersonalRoute: true,
 				excludeResolvable: true,
 			});
 			expect(emitSetupCompleted).toHaveBeenCalledOnce();

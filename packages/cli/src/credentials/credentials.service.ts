@@ -674,9 +674,8 @@ export class CredentialsService {
 	 * for workflows that have not been saved yet.
 	 * @param options.excludePersonalRoute Skip the personal route, which lets a
 	 * user bring their own personal credentials into a team project they are a
-	 * member of. Agents set this because they do not support it yet. The
-	 * instance-wide shortcut for owners and admins in their personal project
-	 * stays in place.
+	 * member of. Skill sources set this. The instance-wide shortcut for owners
+	 * and admins in their personal project stays in place.
 	 * @param options.excludeResolvable Skip credentials that need an end-user identity.
 	 */
 	async getCredentialsAUserCanUseInAWorkflow(
@@ -753,6 +752,36 @@ export class CredentialsService {
 
 		await this.populateConnectedByMe(result, user);
 		return result;
+	}
+
+	/**
+	 * Credentials in `credentialIds` that this user can use in the project only
+	 * through the personal route. A credential the project or the instance
+	 * carries is not returned. Resolvable credentials are excluded.
+	 */
+	async findPersonalRouteCredentials(
+		userId: string,
+		projectId: string,
+		credentialIds: string[],
+	): Promise<Array<{ id: string; name: string; type: string }>> {
+		if (credentialIds.length === 0) return [];
+		const user = await this.userRepository.findOne({
+			where: { id: userId },
+			relations: ['role'],
+		});
+		if (!user) return [];
+		const wanted = new Set(credentialIds);
+		const usable = await this.getCredentialsAUserCanUseInAWorkflow(user, {
+			projectId,
+			excludeResolvable: true,
+		});
+		return usable
+			.filter((credential) => wanted.has(credential.id) && credential.sharedRoute === 'personal')
+			.map((credential) => ({
+				id: credential.id,
+				name: credential.name,
+				type: credential.type,
+			}));
 	}
 
 	/**

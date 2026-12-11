@@ -265,7 +265,11 @@ export class ChatIntegrationService {
 		implementation.validateConfig?.(integration);
 		if (!implementation.onBeforeConnect) return;
 
-		const credential = await this.decryptCredentialForProject(integration.credentialId, projectId);
+		const credential = await this.decryptCredentialForProject(
+			integration.credentialId,
+			projectId,
+			agentId,
+		);
 		await implementation.onBeforeConnect({
 			agentId,
 			projectId,
@@ -1128,13 +1132,18 @@ export class ChatIntegrationService {
 	private async decryptCredentialForProject(
 		credentialId: string,
 		projectId: string,
+		agentId: string,
 	): Promise<Record<string, unknown>> {
 		const projectCredentials =
 			await this.credentialsService.findAllCredentialIdsForProject(projectId);
 		const globalCredentials = await this.credentialsService.findAllGlobalCredentialIds(true);
-		const credential =
+		const carried =
 			projectCredentials.find((c) => c.id === credentialId) ??
 			globalCredentials.find((c) => c.id === credentialId);
+		// The publisher is a fallback. A project credential stays usable after
+		// the publisher loses their own access to it.
+		const credential =
+			carried ?? (await this.publisherPersonalCredential(agentId, projectId, credentialId));
 		if (!credential) {
 			throw new Error(
 				`Credential ${credentialId} not found or not accessible to project ${projectId}`,
@@ -1148,6 +1157,22 @@ export class ChatIntegrationService {
 			{ projectId },
 			{ kind: 'system', reason: 'integration' },
 		);
+	}
+
+	private async publisherPersonalCredential(
+		agentId: string,
+		projectId: string,
+		credentialId: string,
+	): Promise<{ id: string; name: string; type: string } | undefined> {
+		const agent = await this.agentRepository.findByIdAndProjectId(agentId, projectId);
+		const publisherId = agent?.activeVersion?.publishedById;
+		if (!publisherId) return undefined;
+		const [personal] = await this.credentialsService.findPersonalRouteCredentials(
+			publisherId,
+			projectId,
+			[credentialId],
+		);
+		return personal;
 	}
 
 	private buildWebhookUrl(agentId: string, projectId: string, platform: string): string {
@@ -1176,6 +1201,7 @@ export class ChatIntegrationService {
 		const decryptedData = await this.decryptCredentialForProject(
 			integration.credentialId,
 			projectId,
+			agentId,
 		);
 
 		return {

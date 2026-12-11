@@ -121,6 +121,11 @@ export interface SubAgentRunContext {
 	 */
 	user?: User;
 	/**
+	 * Publisher of the parent run. A published parent has no interactive user,
+	 * so the child uses this id for the personal route.
+	 */
+	publishedById?: string;
+	/**
 	 * Runtime instrumentation of the delegating parent run. Threaded into the
 	 * child's reconstruction so delegated runs share the parent's seams
 	 * (model fetch, MCP fetch, tool execution contexts).
@@ -443,6 +448,7 @@ export class SubAgentRunner {
 				rootSessionCapUsd: context.rootSessionCapUsd,
 				budgetForwarded: context.budgetForwarded,
 				user: context.user,
+				...(context.publishedById !== undefined ? { publishedById: context.publishedById } : {}),
 				instrumentation: context.instrumentation,
 				...(sandboxPrincipalHash !== undefined ? { sandboxPrincipalHash } : {}),
 				...(context.parentWorkspaceHandle !== undefined

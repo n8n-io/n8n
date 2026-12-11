@@ -60,8 +60,7 @@ interface ModelLookupOptions {
  * `@n8n/n8n-nodes-langchain` is loaded on this path.
  *
  * The credential must be usable by the user within the given project.
- * Agent lookups exclude resolvable credentials and credentials available only
- * through the personal route.
+ * Agent lookups exclude resolvable credentials.
  */
 @Service()
 export class BuilderModelLiveLookupService {
@@ -182,7 +181,7 @@ export class BuilderModelLiveLookupService {
 	) {
 		const usableCredentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
 			user,
-			{ projectId, excludePersonalRoute: true, excludeResolvable: true },
+			{ projectId, excludeResolvable: true },
 		);
 		const usable = usableCredentials.find((c) => c.id === credentialId);
 		if (!usable || !credentialTypes.includes(usable.type)) {

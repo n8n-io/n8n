@@ -31,6 +31,7 @@ import {
 import { UserError } from '@n8n/errors';
 import { v4 as uuid } from 'uuid';
 
+import { CredentialsService } from '@/credentials/credentials.service';
 import { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { findPolicyViolations, type NonEmptyViolations } from '@/policy/policy-violation.error';
@@ -125,8 +126,13 @@ export type EphemeralWorkflowToolLike = {
 	nodeName?: string;
 	/** Eval-only additionalData decoration (e.g. HTTP mock handler) — never set on production paths. */
 	configureAdditionalData?: (additionalData: IWorkflowExecuteAdditionalData) => void;
-	/** The `ctx` of the run that starts this execution. Credential checks use it in a later change. */
+	/** The `ctx` of the run that starts this execution. Credential checks do not read it. */
 	ctx?: OperationContext;
+	/**
+	 * User the personal route is checked against when the project does not carry
+	 * the credential. Absent means that route stays closed.
+	 */
+	actingUserId?: string;
 };
 
 export interface InlineNodeExecutionRequest {
@@ -146,8 +152,13 @@ export interface InlineNodeExecutionRequest {
 	nodeName?: string;
 	/** Eval-only additionalData decoration (e.g. HTTP mock handler) — never set on production paths. */
 	configureAdditionalData?: (additionalData: IWorkflowExecuteAdditionalData) => void;
-	/** The `ctx` of the run that starts this execution. Credential checks use it in a later change. */
+	/** The `ctx` of the run that starts this execution. Credential checks do not read it. */
 	ctx?: OperationContext;
+	/**
+	 * User the personal route is checked against when the project does not carry
+	 * the credential. Absent means that route stays closed.
+	 */
+	actingUserId?: string;
 }
 
 export interface NodeExecutionResult {
@@ -252,6 +263,7 @@ export class EphemeralNodeExecutor {
 		private readonly policyEnforcementService: PolicyEnforcementService,
 		private readonly credentialAccessRepository: CredentialAccessRepository,
 		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
+		private readonly credentialsService: CredentialsService,
 	) {}
 
 	/**
@@ -299,8 +311,10 @@ export class EphemeralNodeExecutor {
 	private async verifyCredentialDetailsForProject(
 		projectId: string,
 		details: Record<string, INodeCredentialsDetails>,
+		actingUserId?: string,
 	): Promise<Record<string, INodeCredentialsDetails>> {
 		const verified: Record<string, INodeCredentialsDetails> = {};
+		const missed: Array<{ credType: string; id: string }> = [];
 
 		for (const [credType, d] of Object.entries(details)) {
 			// Managed credentials have no stored row — the gateway mints them per
@@ -323,36 +337,70 @@ export class EphemeralNodeExecutor {
 			);
 
 			if (!credential) {
-				const [currentCredential] = await this.credentialAccessRepository.findCredentialNames([
-					d.id,
-				]);
-				const name = currentCredential ? ` "${currentCredential.name}"` : '';
-				throw new UserError(
-					`Credential${name} with ID "${d.id}" is not accessible or does not exist.`,
-					{ extra: { credType, credentialId: d.id } },
-				);
+				// No acting user: the personal route stays closed. Throw here so a
+				// later slot is not consulted first.
+				if (!actingUserId) return await this.throwInaccessibleCredential(credType, d.id);
+				missed.push({ credType, id: d.id });
+				continue;
 			}
 
-			if (credential.type !== credType) {
-				throw new UserError(
-					`Credential "${credential.name}" has type "${credential.type}" but the node expects credential slot "${credType}".`,
-					{
-						extra: {
-							credType,
-							actualType: credential.type,
-							credentialId: d.id,
-						},
-					},
-				);
-			}
-
+			this.assertCredentialSlotType(credType, credential);
 			verified[credType] = {
 				id: credential.id,
 				name: credential.name,
 			};
 		}
 
+		if (missed.length === 0 || !actingUserId) return verified;
+
+		const personal = await this.credentialsService.findPersonalRouteCredentials(
+			actingUserId,
+			projectId,
+			missed.map((miss) => miss.id),
+		);
+		const personalById = new Map(personal.map((credential) => [credential.id, credential]));
+		for (const miss of missed) {
+			const credential = personalById.get(miss.id);
+			if (!credential) return await this.throwInaccessibleCredential(miss.credType, miss.id);
+			this.assertCredentialSlotType(miss.credType, credential);
+			verified[miss.credType] = {
+				id: credential.id,
+				name: credential.name,
+			};
+		}
+
 		return verified;
+	}
+
+	private assertCredentialSlotType(
+		credType: string,
+		credential: { id: string; name: string; type: string },
+	): void {
+		if (credential.type === credType) return;
+		throw new UserError(
+			`Credential "${credential.name}" has type "${credential.type}" but the node expects credential slot "${credType}".`,
+			{
+				extra: {
+					credType,
+					actualType: credential.type,
+					credentialId: credential.id,
+				},
+			},
+		);
+	}
+
+	private async throwInaccessibleCredential(
+		credType: string,
+		credentialId: string,
+	): Promise<never> {
+		const [currentCredential] = await this.credentialAccessRepository.findCredentialNames([
+			credentialId,
+		]);
+		const name = currentCredential ? ` "${currentCredential.name}"` : '';
+		throw new UserError(
+			`Credential${name} with ID "${credentialId}" is not accessible or does not exist.`,
+			{ extra: { credType, credentialId } },
+		);
 	}
 
 	private validateNodeForExecution(
@@ -468,6 +516,7 @@ export class EphemeralNodeExecutor {
 		const credentials = await this.verifyCredentialDetailsForProject(
 			tool.projectId,
 			tool.credentials ?? {},
+			tool.actingUserId,
 		);
 		const parts = await this.buildEphemeralContextParts({ ...tool, credentials }, []);
 		await this.enforceRunPolicy(parts.node, tool.projectId);
@@ -675,6 +724,7 @@ export class EphemeralNodeExecutor {
 			fromDetails = await this.verifyCredentialDetailsForProject(
 				request.projectId,
 				request.credentialDetails,
+				request.actingUserId,
 			);
 		}
 
@@ -843,7 +893,11 @@ export class EphemeralNodeExecutor {
 		let credentials = tool.credentials;
 		if (credentials && Object.keys(credentials).length > 0) {
 			try {
-				credentials = await this.verifyCredentialDetailsForProject(tool.projectId, credentials);
+				credentials = await this.verifyCredentialDetailsForProject(
+					tool.projectId,
+					credentials,
+					tool.actingUserId,
+				);
 			} catch (error) {
 				this.logger.warn('supplyData tool introspection failed', {
 					nodeType: tool.nodeType,

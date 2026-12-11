@@ -560,6 +560,39 @@ describe('ChatIntegrationService', () => {
 
 			expect(createAdapter).not.toHaveBeenCalled();
 		});
+
+		it('decrypts the publisher personal-route credential when the project does not carry it', async () => {
+			const onBeforeConnect = vi.fn();
+			const integration = new FakeIntegration('slack', false);
+			Object.assign(integration, { onBeforeConnect });
+			const registry = new ChatIntegrationRegistry();
+			registry.register(integration);
+
+			const credentialsService = mock<CredentialsService>();
+			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
+			credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+			credentialsService.findPersonalRouteCredentials.mockResolvedValue([
+				{ id: 'cred-1', name: 'Personal Slack', type: 'slackApi' },
+			]);
+			const agentRepository = mock<AgentRepository>();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					activeVersion: { publishedById: 'publisher-1' } as ProjectAgent['activeVersion'],
+				}),
+			);
+			const { service } = buildServiceWith({ registry, credentialsService, agentRepository });
+
+			await service.validateBeforeConnect('agent-1', slackIntegration, 'project-1');
+
+			expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+				'publisher-1',
+				'project-1',
+				['cred-1'],
+			);
+			expect(onBeforeConnect).toHaveBeenCalledWith(
+				expect.objectContaining({ credentialId: 'cred-1' }),
+			);
+		});
 	});
 
 	describe('disconnectAll', () => {

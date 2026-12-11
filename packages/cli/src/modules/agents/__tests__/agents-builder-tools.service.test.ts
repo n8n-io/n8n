@@ -769,7 +769,7 @@ describe('AgentsBuilderToolsService', () => {
 			const { service, agentsService, credentialsPermissionChecker } = makeService();
 			agentsService.listBuilderChatIntegrations.mockResolvedValue([]);
 			agentsService.findById.mockResolvedValue(makeAgent(baseConfig));
-			// The agent's list leaves out personal credentials; the general list would include them.
+			// The card reads the agent list. The general list is a different set.
 			credentialService.list.mockResolvedValue([
 				{ id: 'personal', name: 'My Notion', type: 'notionApi' },
 			]);

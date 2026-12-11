@@ -405,12 +405,19 @@ export class AgentRuntimeCacheService {
 		// (so credential lookups are scoped to what this user can access) and
 		// the reconstruction service (so node/workflow tools the user can't run
 		// are dropped before the runtime is built).
+		// The publisher is a personal-route fallback only. Passing them as `user`
+		// would hide project credentials they can no longer read.
+		const publishedById =
+			user === undefined && usePublishedVersion
+				? (agentEntity.activeVersion?.publishedById ?? undefined)
+				: undefined;
 		const credentialProvider = createAgentCredentialProvider(
 			this.credentialsService,
 			projectId,
 			user,
 			agentId,
 			ctx,
+			publishedById,
 		);
 		const reconstruction = this.agentRuntimeReconstructionService.reconstructFromAgentEntity(
 			runSource,
