@@ -1381,6 +1381,7 @@ onMounted(async () => {
 				v-if="!showRecommendedEmptyState"
 				v-model="search"
 				:class="$style.search"
+				size="medium"
 				:placeholder="
 					i18n.baseText(
 						skillSyncEnabled
