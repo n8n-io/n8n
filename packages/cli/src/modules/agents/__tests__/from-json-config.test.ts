@@ -251,7 +251,7 @@ describe('buildFromJson()', () => {
 		expect(await build()).not.toContain('Preview chat policy');
 	});
 
-	// AGENT-1205: The preview chat policy must name n8n Assistant and include the n8n editor and MCP as other edit paths.
+	// AGENT-1205: The preview chat policy must name n8n Assistant, suggest it without claiming it is the only edit path, and include the n8n editor and MCP as other edit paths.
 	it('names n8n Assistant and mentions the n8n editor and MCP in the preview chat policy', async () => {
 		const agent = await buildFromJson(
 			makeConfig(),
@@ -267,7 +267,9 @@ describe('buildFromJson()', () => {
 		const instructions = agent.snapshot.instructions ?? '';
 		expect(instructions).toContain('n8n Assistant');
 		expect(instructions).not.toMatch(/\bAI Assistant\b/i);
-		expect(instructions).toMatch(/\beditor\b/i);
+		expect(instructions).toContain('suggest asking the n8n Assistant');
+		expect(instructions).toContain('Do not say the n8n Assistant is the only way to edit you');
+		expect(instructions).toContain('n8n editor');
 		expect(instructions).toMatch(/\bMCP\b/);
 	});
 
