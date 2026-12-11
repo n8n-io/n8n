@@ -227,6 +227,11 @@ export class HttpRequestV3 implements INodeType {
 					} else if (genericCredentialType === 'oAuth2Api') {
 						oAuth2Api = await this.getCredentials('oAuth2Api', itemIndex);
 						allowedDomains = getAllowedDomains(this.getNode(), oAuth2Api);
+					} else {
+						throw new NodeOperationError(
+							this.getNode(),
+							`Unsupported generic auth type "${genericCredentialType}"`,
+						);
 					}
 				} else if (authentication === 'predefinedCredentialType') {
 					nodeCredentialType = this.getNodeParameter('nodeCredentialType', itemIndex) as string;
