@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type {
 	AgentConfigValidationIssue,
+	AgentModelGuardrailConfig,
 	AgentToolGuardrailConfig,
 	AgentToolGuardrailKind,
 } from '@n8n/api-types';
@@ -68,10 +69,14 @@ const nodeTypesStore = useNodeTypesStore();
 const guardrails = computed(() => configuredToolGuardrails(props.config));
 const modelGuardrails = computed(() => configuredModelGuardrails(props.config));
 
+type GuardrailChip =
+	| { config: AgentToolGuardrailConfig; target: 'tool' }
+	| { config: AgentModelGuardrailConfig; target: 'model' };
+
 /** All guardrails in one list, each tagged with its target. */
-const allGuardrails = computed(() => [
-	...guardrails.value.map((config) => ({ config, target: 'tool' as GuardrailTarget })),
-	...modelGuardrails.value.map((config) => ({ config, target: 'model' as GuardrailTarget })),
+const allGuardrails = computed((): GuardrailChip[] => [
+	...guardrails.value.map((config) => ({ config, target: 'tool' as const })),
+	...modelGuardrails.value.map((config) => ({ config, target: 'model' as const })),
 ]);
 
 const { groupIssueMessages } = useAgentCapabilityIssueMessages(() => props.validationIssues);
@@ -241,12 +246,15 @@ function onModalRemove() {
 						>
 							<span :class="$style.chipLabel">
 								<span :class="$style.chipName">{{ guardrailDisplayName(entry.config, i18n) }}</span>
-								<span :class="$style.chipMeta" :title="scopeTitle(entry.config)">
+								<span
+									:class="$style.chipMeta"
+									:title="entry.target === 'tool' ? scopeTitle(entry.config) : undefined"
+								>
 									<span aria-hidden="true">·</span>
 									<template v-if="entry.target === 'model'">
 										{{ i18n.baseText('agents.builder.guardrails.chip.model') }}
 									</template>
-									<template v-else-if="entry.config.tools">
+									<template v-else-if="entry.target === 'tool' && entry.config.tools">
 										<span
 											v-for="group in toolIconGroups(entry.config)"
 											:key="group.key"
