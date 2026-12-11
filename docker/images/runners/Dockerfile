@@ -97,7 +97,7 @@ RUN uv pip install . && rm -rf /app/task-runner-python/src
 # ==============================================================================
 FROM ${ALPINE_IMAGE} AS launcher-downloader
 ARG TARGETPLATFORM
-ARG LAUNCHER_VERSION=1.6.1
+ARG LAUNCHER_VERSION=1.6.2
 
 RUN set -e; \
     case "$TARGETPLATFORM" in \
@@ -140,9 +140,10 @@ COPY --from=node-alpine /usr/local/bin/node /usr/local/bin/node
 
 # libstdc++ and libatomic are required by Node
 # libc6-compat is required by task-runner-launcher
+# uv installs extra Python packages, so the runtime does not need pip.
 RUN apk add --no-cache ca-certificates tini libstdc++ libatomic libc6-compat && \
     apk upgrade --no-cache && \
-    pip install --no-cache-dir "pip>=26.0" && \
+    python -m pip uninstall --yes pip && \
     apk del apk-tools
 
 # Bring pnpm over, to make the image easier to extend. pnpm 12 installs a
