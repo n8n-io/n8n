@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 
 import { BaseSandbox } from './base-sandbox';
 import { toShellCommand } from './shell-command';
+import type { N8nSandboxConfig } from './types';
 import { raceWithAbort } from '../../sdk/abort';
 import type {
 	AbortableOptions,
@@ -199,12 +200,8 @@ export class N8nSandboxServiceSandbox extends BaseSandbox {
 		const creation = this.client.createSandbox({
 			id: existingId,
 			ephemeral: this.options.ephemeral,
-<<<<<<< HEAD
 			egress: 'public',
-=======
-			egress: this.options.egress ?? 'public',
 			...(this.options.volumes?.length ? { volumes: this.options.volumes } : {}),
->>>>>>> 9130fa45 (feat(ai-builder): Initialize the Assistant sandbox from a shared volume (no-changelog) (#46232))
 		});
 		try {
 			return await this.withLifecycleTimeout(creation);
