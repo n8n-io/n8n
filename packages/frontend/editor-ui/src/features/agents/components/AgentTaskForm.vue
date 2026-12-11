@@ -7,14 +7,15 @@ import {
 	type AgentTaskDto,
 } from '@n8n/api-types';
 import {
+	N8nCombobox2,
 	N8nFormInput,
 	N8nIcon,
 	N8nInput,
 	N8nMarkdownEditor,
+	N8nSelect2,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type { IValidator, Validatable } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -177,7 +178,7 @@ const frequencyOptions = computed<Array<{ label: string; value: FrequencyOption 
 	{ value: 'custom', label: i18n.baseText('agents.builder.tasks.schedule.frequency.custom') },
 ]);
 
-function onFrequencyChange(value: unknown) {
+function onFrequencyChange(value: string | number | undefined) {
 	const match = frequencyOptions.value.find((option) => option.value === value);
 	if (match) {
 		frequency.value = match.value;
@@ -222,14 +223,21 @@ function onMinuteInput(value: string) {
 	scheduleTouched.value = true;
 }
 
-function onDayOfWeekChange(value: unknown) {
-	dayOfWeek.value = Number(value);
+function onDayOfWeekChange(value: string | number | undefined) {
+	if (typeof value !== 'number') return;
+	dayOfWeek.value = value;
 	scheduleTouched.value = true;
 }
 
-function onDayOfMonthChange(value: unknown) {
-	dayOfMonth.value = Number(value);
+function onDayOfMonthChange(value: string | number | undefined) {
+	if (typeof value !== 'number') return;
+	dayOfMonth.value = value;
 	scheduleTouched.value = true;
+}
+
+function onTimeChange(value: string | number | undefined) {
+	if (typeof value !== 'number') return;
+	selectedTime.value = value;
 }
 
 /**
@@ -331,8 +339,9 @@ function onCronInput(value: Validatable) {
 	scheduleTouched.value = true;
 }
 
-function onTimezoneChange(value: unknown) {
-	timezone.value = String(value);
+function onTimezoneChange(value: string | string[] | undefined) {
+	if (typeof value !== 'string') return;
+	timezone.value = value;
 	followsInstanceTimezone.value = false;
 	scheduleTouched.value = true;
 }
@@ -443,75 +452,55 @@ defineExpose({ save, remove, previewObjective, saving, deleting, visibleNameErro
 				<N8nText color="primary" bold size="small">*</N8nText>
 			</N8nText>
 			<div :class="$style.scheduleRow">
-				<N8nSelect
+				<N8nSelect2
 					:model-value="frequency"
+					:items="frequencyOptions"
 					:class="$style.frequencySelect"
+					size="large"
 					data-testid="agent-task-frequency"
 					@update:model-value="onFrequencyChange"
-				>
-					<N8nOption
-						v-for="option in frequencyOptions"
-						:key="option.value"
-						:value="option.value"
-						:label="option.label"
-					/>
-				</N8nSelect>
+				/>
 
 				<template v-if="frequency === 'weekly'">
 					<N8nText size="small" color="text-light">
 						{{ i18n.baseText('agents.builder.tasks.schedule.on') }}
 					</N8nText>
-					<N8nSelect
+					<N8nSelect2
 						:model-value="dayOfWeek"
+						:items="dayOfWeekOptions"
 						:class="$style.daySelect"
+						size="large"
 						data-testid="agent-task-day-of-week"
 						@update:model-value="onDayOfWeekChange"
-					>
-						<N8nOption
-							v-for="day in dayOfWeekOptions"
-							:key="day.value"
-							:value="day.value"
-							:label="day.label"
-						/>
-					</N8nSelect>
+					/>
 				</template>
 
 				<template v-if="frequency === 'monthly'">
 					<N8nText size="small" color="text-light">
 						{{ i18n.baseText('agents.builder.tasks.schedule.onDay') }}
 					</N8nText>
-					<N8nSelect
+					<N8nSelect2
 						:model-value="dayOfMonth"
+						:items="dayOfMonthOptions"
 						:class="$style.daySelect"
+						size="large"
 						data-testid="agent-task-day-of-month"
 						@update:model-value="onDayOfMonthChange"
-					>
-						<N8nOption
-							v-for="day in dayOfMonthOptions"
-							:key="day.value"
-							:value="day.value"
-							:label="day.label"
-						/>
-					</N8nSelect>
+					/>
 				</template>
 
 				<template v-if="showTime">
 					<N8nText size="small" color="text-light">
 						{{ i18n.baseText('agents.builder.tasks.schedule.at') }}
 					</N8nText>
-					<N8nSelect
+					<N8nSelect2
 						:model-value="selectedTime"
+						:items="timeOptions"
 						:class="$style.timeSelect"
+						size="large"
 						data-testid="agent-task-time"
-						@update:model-value="selectedTime = Number($event)"
-					>
-						<N8nOption
-							v-for="option in timeOptions"
-							:key="option.value"
-							:value="option.value"
-							:label="option.label"
-						/>
-					</N8nSelect>
+						@update:model-value="onTimeChange"
+					/>
 				</template>
 
 				<template v-if="frequency === 'hourly'">
@@ -546,22 +535,14 @@ defineExpose({ save, remove, previewObjective, saving, deleting, visibleNameErro
 				<N8nText size="small" color="text-light">
 					{{ i18n.baseText('agents.builder.tasks.schedule.in') }}
 				</N8nText>
-				<N8nSelect
+				<N8nCombobox2
 					:model-value="timezone"
+					:items="timezoneSelectOptions"
 					:class="$style.timezoneSelect"
 					:placeholder="i18n.baseText('agents.builder.tasks.schedule.timezone.placeholder')"
-					filterable
-					:limit-popper-width="true"
 					data-testid="agent-task-timezone"
 					@update:model-value="onTimezoneChange"
-				>
-					<N8nOption
-						v-for="option in timezoneSelectOptions"
-						:key="option.value"
-						:value="option.value"
-						:label="option.label"
-					/>
-				</N8nSelect>
+				/>
 			</div>
 			<div v-if="scheduleSummary" :class="$style.scheduleSummary">
 				<N8nText :class="$style.help" size="small">
