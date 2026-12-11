@@ -98,6 +98,7 @@ interface TopologyFlags {
 	engine?: string;
 	tunnel?: boolean;
 	mail?: boolean;
+	'code-sandbox'?: boolean;
 	'engine-tls'?: boolean;
 	slot?: string;
 }
@@ -140,6 +141,7 @@ function inputFromFlags(name: string, args: TopologyFlags): TopologyInput {
 	}
 	if (args.tunnel) input.tunnel = { provider: 'cloudflare' };
 	if (args.mail) input.mail = { provider: 'mailpit' };
+	if (args['code-sandbox']) input.codeSandbox = { provider: 'local' };
 	if (args['engine-tls']) input.engineTls = true;
 	const slot = parseSlot(args.slot, name);
 	if (slot !== undefined) input.slot = slot;
@@ -224,6 +226,10 @@ export const createCommand = defineCommand({
 			type: 'boolean',
 			description: 'Send the emails of n8n to a local Mailpit server',
 		},
+		'code-sandbox': {
+			type: 'boolean',
+			description: 'Run the Code nodes on a local sandbox service instead of the task runners',
+		},
 		'engine-tls': {
 			type: 'boolean',
 			description: 'With --engine remote: mutual TLS between the main and the engine',
@@ -257,6 +263,7 @@ export const createCommand = defineCommand({
 			args.engine,
 			args.tunnel,
 			args.mail,
+			args['code-sandbox'],
 			args['engine-tls'],
 			args.slot,
 		].some((value) => value !== undefined);
