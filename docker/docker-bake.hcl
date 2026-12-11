@@ -13,7 +13,7 @@ variable "DHI_REF" {
   default = "dhi.io/node:26.14.0-alpine3.24-dev@sha256:e6dc88b47aa160ead48c1c0cf4975a03bc7b83dd38ca443603c9fd17f28f3d86"
 }
 variable "DEBIAN_DHI_REF" {
-  default = "dhi.io/node:26.14.0-debian13-dev@sha256:4625f13a07e66c9fde6cdc55c6d4f664dfdcd4071bf1139e3d863b9a39bed2cb"
+  default = "dhi.io/node:26.14.0-debian13-dev@sha256:16766375b9d473df999760ff730a4fa327152bf2daf9bb874fc9b6eaa2a1fe66"
 }
 variable "NODE_22_DHI_REF" {
   default = "dhi.io/node:22.23.4-alpine3.24-dev@sha256:6074fc885bbf6a1c707d16189076cd2b9d989095abfc4f3f973dac93455bdae5"
@@ -69,7 +69,7 @@ variable "DEBIAN_PYTHON_IMAGE" {
   default = "python:3.13.18-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50"
 }
 variable "DISTROLESS_BASE_IMAGE" {
-  default = "gcr.io/distroless/cc-debian13:latest@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0"
+  default = "gcr.io/distroless/cc-debian13:latest@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a"
 }
 
 variable "N8N_VERSION" { default = "snapshot" }

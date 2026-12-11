@@ -18,7 +18,7 @@
     "build": "tsdown",
     "build:unchecked": "pnpm run build",
     "preview": "vite preview",
-    "typecheck": "vue-tsc --noEmit",
+    "typecheck": "vize check -c vize-check.config.mjs",
     "test": "vitest run",
     "test:dev": "vitest --silent=false",
     "lint": "oxlint src --quiet",
@@ -36,7 +36,7 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
-    "vue-tsc": "catalog:frontend"
+    "vize": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

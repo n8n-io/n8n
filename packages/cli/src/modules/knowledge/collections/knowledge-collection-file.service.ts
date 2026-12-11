@@ -20,6 +20,7 @@ import { cleanupUploadedTempFiles } from '../files/knowledge-upload.middleware';
 import { toKnowledgeCollectionFileDto, toKnowledgeContentFileName } from '../files/storage-naming';
 import { KnowledgeConfig } from '../knowledge.config';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
+import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
 import { KnowledgeProjectDeletionRepository } from '../repositories/knowledge-project-deletion.repository';
 import {
 	KnowledgeCollectionCatalogService,
@@ -31,6 +32,12 @@ import {
  * It also keeps the size in the range of the `int` column `knowledge_file.fileSizeBytes`.
  */
 const MAX_FILE_SIZE_BYTES = MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES;
+
+/** A stored collection file with the telemetry hash of its original bytes. */
+export interface KnowledgeCollectionFileUploadResult {
+	file: KnowledgeCollectionFileDto;
+	contentHash?: string;
+}
 
 /** Upload, listing, reading and deletion of the files of a knowledge collection. */
 @Service()
@@ -44,6 +51,7 @@ export class KnowledgeCollectionFileService {
 		private readonly knowledgeFileService: KnowledgeFileService,
 		private readonly config: KnowledgeConfig,
 		private readonly projectDeletionRepository: KnowledgeProjectDeletionRepository,
+		private readonly collectionRepository: KnowledgeCollectionRepository,
 		logger: Logger,
 	) {
 		this.logger = logger.scoped('knowledge');
@@ -72,7 +80,7 @@ export class KnowledgeCollectionFileService {
 	}: KnowledgeCollectionRef & {
 		user: User;
 		files: Express.Multer.File[];
-	}): Promise<KnowledgeCollectionFileDto[]> {
+	}): Promise<KnowledgeCollectionFileUploadResult[]> {
 		try {
 			await this.catalogService.getInProject(user, { projectId, collectionId }, 'agent:update');
 			this.knowledgeFileService.validateUploadMetadata(files);
@@ -80,16 +88,20 @@ export class KnowledgeCollectionFileService {
 			await this.validateUploadBatch({ collectionId, files });
 
 			const uploadedFiles: KnowledgeFile[] = [];
+			const results: KnowledgeCollectionFileUploadResult[] = [];
 			try {
 				for (const file of files) {
-					uploadedFiles.push(await this.storeFile({ user, projectId, collectionId, file }));
+					const contentHash = await this.knowledgeFileService.hashUploadedFileForTelemetry(file);
+					const stored = await this.storeFile({ user, projectId, collectionId, file });
+					uploadedFiles.push(stored);
+					results.push({ file: toKnowledgeCollectionFileDto(stored), contentHash });
 				}
 			} catch (error) {
 				await this.cleanupFailedUploadBatch(uploadedFiles);
 				throw error;
 			}
 
-			return uploadedFiles.map(toKnowledgeCollectionFileDto);
+			return results;
 		} finally {
 			await cleanupUploadedTempFiles(files);
 		}
@@ -216,8 +228,16 @@ export class KnowledgeCollectionFileService {
 		try {
 			return await this.projectDeletionRepository.withWritableProject(
 				projectId,
-				async (ctx) =>
-					await this.fileRepository.saveUploadedFile(
+				async (ctx) => {
+					// The fence covers only this project. A move that commits after the check
+					// in `uploadFiles` would put the file in a project that this upload did not fence.
+					if (
+						!(await this.collectionRepository.lockSharedInProject(collectionId, projectId, ctx))
+					) {
+						throw new NotFoundError('Knowledge collection not found');
+					}
+
+					return await this.fileRepository.saveUploadedFile(
 						{
 							id: fileId,
 							knowledgeCollectionId: collectionId,
@@ -229,7 +249,8 @@ export class KnowledgeCollectionFileService {
 							createdById: user.id,
 						},
 						ctx,
-					),
+					);
+				},
 				{},
 			);
 		} catch (error) {

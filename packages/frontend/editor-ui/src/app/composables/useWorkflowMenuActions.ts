@@ -72,6 +72,9 @@ export interface UseWorkflowMenuActionsOptions {
 	onExecutionsTab?: MaybeRefOrGetter<boolean>;
 	/** Whether the production checklist has actions to display. */
 	hasProductionChecklistActions?: MaybeRefOrGetter<boolean>;
+	/** Only the workflow editor can hand off its current workflow to the Assistant. */
+	showReviewWithAssistant?: MaybeRefOrGetter<boolean>;
+	onReviewWithAssistant?: () => Promise<void>;
 	/** Prefetch lightweight dependency counts whenever the target workflow changes. Defaults to true. */
 	prefetchDependencies?: boolean;
 	/** Optional document store accessor for serializing or syncing live workflow state. */
@@ -374,6 +377,15 @@ export function useWorkflowMenuActions(options: UseWorkflowMenuActionsOptions) {
 				disabled: current.isNewWorkflow,
 			},
 		];
+
+		if (toValue(options.showReviewWithAssistant)) {
+			workflowTools.unshift({
+				id: WORKFLOW_MENU_ACTIONS.REVIEW_WITH_ASSISTANT,
+				label: locale.baseText('menuActions.reviewWithAssistant'),
+				icon: { type: 'icon', value: 'n8n-assistant' },
+				disabled: current.isNewWorkflow,
+			});
+		}
 
 		if (canOpenSettings.value) {
 			workflowTools.push({
@@ -686,6 +698,10 @@ export function useWorkflowMenuActions(options: UseWorkflowMenuActionsOptions) {
 			}
 			case WORKFLOW_MENU_ACTIONS.PRODUCTION_CHECKLIST: {
 				options.onOpenProductionChecklist?.();
+				break;
+			}
+			case WORKFLOW_MENU_ACTIONS.REVIEW_WITH_ASSISTANT: {
+				await options.onReviewWithAssistant?.();
 				break;
 			}
 			case WORKFLOW_MENU_ACTIONS.VERSION_HISTORY: {

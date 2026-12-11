@@ -12,6 +12,7 @@ import {
 	useCommand,
 } from './commands/lifecycle';
 import {
+	attachCommand,
 	logsCommand,
 	openCommand,
 	panesCommand,
@@ -52,6 +53,7 @@ const rig = defineCommand({
 		edit: editCommand,
 		up: upCommand,
 		run: runCommand,
+		attach: attachCommand,
 		stop: stopCommand,
 		restart: restartCommand,
 		status: statusCommand,

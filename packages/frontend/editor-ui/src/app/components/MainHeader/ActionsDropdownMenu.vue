@@ -2,9 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, ref, useCssModule, useTemplateRef } from 'vue';
 import { N8nDropdownMenu, N8nIconButton } from '@n8n/design-system';
 import WorkflowProductionChecklist from '@/app/components/WorkflowProductionChecklist.vue';
+import HintPopover from '@/app/components/HintPopover.vue';
 import type { WorkflowDataUpdate } from '@n8n/rest-api-client';
 import { useToast } from '@n8n/composables/useToast';
+import { useStorage } from '@n8n/composables/useStorage';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useI18n } from '@n8n/i18n';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { LOCAL_STORAGE_REVIEW_WITH_ASSISTANT_HINT_DISMISSED } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useRoute, useRouter } from 'vue-router';
 import type { PermissionsRecord } from '@n8n/permissions';
@@ -14,6 +19,9 @@ import type { FolderShortInfo } from '@/features/core/folders/folders.types';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useMcpJsonNudgeTrigger } from '@/experiments/mcpJsonNudge/composables/useMcpJsonNudgeTrigger';
 import { useWorkflowMenuActions } from '@/app/composables/useWorkflowMenuActions';
+import { useEditorContext } from '@/app/composables/useEditorContext';
+import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 
 const props = defineProps<{
 	workflowPermissions: PermissionsRecord['workflow'];
@@ -35,6 +43,21 @@ const router = useRouter();
 const $style = useCssModule();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 const mcpJsonNudgeTrigger = useMcpJsonNudgeTrigger();
+const workflowTelemetry = useTelemetry();
+const { instanceAi } = useEditorContext();
+const instanceAiReady = useInstanceAiReady();
+const instanceAiCapability = useInstanceAiEditorCapability();
+const isWorkflowMenuOpen = ref(false);
+const reviewHintDismissed = useStorage(LOCAL_STORAGE_REVIEW_WITH_ASSISTANT_HINT_DISMISSED);
+
+// Only the editor host provides `openWorkflow`, so the entry point hides inside the Assistant.
+const showReviewWithAssistant = computed(
+	() =>
+		instanceAi.value &&
+		instanceAiReady.value &&
+		!!instanceAiCapability.openWorkflow &&
+		!props.isArchived,
+);
 
 const onExecutionsTab = computed(() => {
 	return [
@@ -60,6 +83,8 @@ const {
 		currentFolder: props.currentFolder,
 	}),
 	onExecutionsTab,
+	showReviewWithAssistant,
+	onReviewWithAssistant: reviewWithAssistant,
 	hasProductionChecklistActions: () => Boolean(productionChecklistRef.value?.hasActions),
 	getWorkflowDocumentStore: () => workflowDocumentStore?.value,
 	onRename: () => nodeViewEventBus.emit('renameWorkflow'),
@@ -75,6 +100,29 @@ const {
 		await router.push({ name: VIEWS.WORKFLOWS });
 	},
 });
+
+let isHandingOff = false;
+
+async function reviewWithAssistant() {
+	// The hand-off saves the workflow first, so a second click must not start a second thread.
+	if (isHandingOff) return;
+	isHandingOff = true;
+	// Using the item is enough: the hint must not point to it again.
+	reviewHintDismissed.value = 'true';
+	workflowTelemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_CLICKED_REVIEW_WITH_ASSISTANT, {
+		source: 'workflow_menu',
+		workflow_id: props.id,
+	});
+	try {
+		await instanceAiCapability.openWorkflow?.('workflow_menu', {
+			message:
+				'Review this workflow and list what I could improve, such as the logic, error handling and settings. Do not change anything until I say so.',
+			prefillType: 'handoff_workflow_review',
+		});
+	} finally {
+		isHandingOff = false;
+	}
+}
 
 function handleFileImport() {
 	const inputRef = importFileRef.value;
@@ -140,28 +188,40 @@ defineExpose({
 				:disable-auto-open="onExecutionsTab"
 			/>
 		</span>
-		<!-- sub-menu-max-height: ~12 rows of 32px; a longer submenu (e.g. dependencies) scrolls -->
-		<N8nDropdownMenu
-			:items="workflowMenuItems"
-			data-test-id="workflow-menu"
-			content-test-id="workflow-menu"
-			extra-popper-class="ignore-key-press-canvas"
-			placement="bottom-start"
-			max-height="var(--reka-dropdown-menu-content-available-height)"
-			:sub-menu-max-height="384"
-			@select="onWorkflowMenuSelect"
-			@update:model-value="onWorkflowMenuToggle"
+		<!-- The dropdown root renders no element, so a span anchors the hint. A comment inside the slot would become the anchor. -->
+		<HintPopover
+			:storage-key="LOCAL_STORAGE_REVIEW_WITH_ASSISTANT_HINT_DISMISSED"
+			:active="showReviewWithAssistant && !isNewWorkflow && !isWorkflowMenuOpen"
+			:title="locale.baseText('menuActions.reviewWithAssistant.hint.title')"
+			:body="locale.baseText('menuActions.reviewWithAssistant.hint.body')"
+			test-id="review-with-assistant-hint"
 		>
-			<template #trigger>
-				<N8nIconButton
-					variant="ghost"
-					size="medium"
-					icon="ellipsis"
-					icon-size="large"
-					:aria-label="locale.baseText('node.moreActions')"
-				/>
-			</template>
-		</N8nDropdownMenu>
+			<span :class="$style.hintTarget">
+				<!-- sub-menu-max-height: ~12 rows of 32px; a longer submenu (e.g. dependencies) scrolls -->
+				<N8nDropdownMenu
+					v-model="isWorkflowMenuOpen"
+					:items="workflowMenuItems"
+					data-test-id="workflow-menu"
+					content-test-id="workflow-menu"
+					extra-popper-class="ignore-key-press-canvas"
+					placement="bottom-start"
+					max-height="var(--reka-dropdown-menu-content-available-height)"
+					:sub-menu-max-height="384"
+					@select="onWorkflowMenuSelect"
+					@update:model-value="onWorkflowMenuToggle"
+				>
+					<template #trigger>
+						<N8nIconButton
+							variant="ghost"
+							size="medium"
+							icon="ellipsis"
+							icon-size="large"
+							:aria-label="locale.baseText('node.moreActions')"
+						/>
+					</template>
+				</N8nDropdownMenu>
+			</span>
+		</HintPopover>
 	</div>
 </template>
 <style lang="scss" module>
@@ -175,5 +235,8 @@ defineExpose({
 }
 .hiddenInput {
 	display: none;
+}
+.hintTarget {
+	display: flex;
 }
 </style>
