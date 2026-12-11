@@ -9,6 +9,8 @@ const SCHEMA_MAP_KEYS = new Set(['properties', 'patternProperties', '$defs', 'de
 /**
  * zod-to-openapi writes a discriminated union as a `oneOf` with no `type`. `.openapi()` cannot add
  * the `type` without replacing the union, so this function adds it to the generated document.
+ * A `$ref` variant counts as an object when the union has a `discriminator`, because OpenAPI
+ * allows a `discriminator` only on a union of objects.
  */
 export function addObjectTypeToObjectUnions(node: unknown): void {
 	if (Array.isArray(node)) {
@@ -25,7 +27,11 @@ export function addObjectTypeToObjectUnions(node: unknown): void {
 		node.type === undefined &&
 		Array.isArray(members) &&
 		members.length > 0 &&
-		members.every((member) => isRecord(member) && member.type === 'object')
+		members.every(
+			(member) =>
+				isRecord(member) &&
+				(member.type === 'object' || (node.discriminator !== undefined && '$ref' in member)),
+		)
 	) {
 		node.type = 'object';
 	}

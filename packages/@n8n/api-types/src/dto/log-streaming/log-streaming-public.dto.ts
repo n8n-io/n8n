@@ -182,29 +182,45 @@ const readOnlyIdSchema = readOnlyPublicSchema(logStreamingDestinationRequestRead
 // Responses carry stored destinations, which can predate the stricter host checks.
 export const logStreamingDestinationPublicSchema = z
 	.discriminatedUnion('type', [
-		publicWebhookSchema.extend({
-			id: idSchema,
-			url: storedDestinationHostSchemas.url.openapi(webhookDocs.url),
-		}),
-		publicSyslogSchema.extend({
-			id: idSchema,
-			host: storedDestinationHostSchemas.host.openapi(syslogDocs.host),
-		}),
-		publicSentrySchema.extend({
-			id: idSchema,
-			dsn: storedDestinationHostSchemas.url.openapi(sentryDocs.dsn),
-		}),
+		publicWebhookSchema
+			.extend({
+				id: idSchema,
+				url: storedDestinationHostSchemas.url.openapi(webhookDocs.url),
+			})
+			.openapi('LogStreamingWebhookDestination'),
+		publicSyslogSchema
+			.extend({
+				id: idSchema,
+				host: storedDestinationHostSchemas.host.openapi(syslogDocs.host),
+			})
+			.openapi('LogStreamingSyslogDestination'),
+		publicSentrySchema
+			.extend({
+				id: idSchema,
+				dsn: storedDestinationHostSchemas.url.openapi(sentryDocs.dsn),
+			})
+			.openapi('LogStreamingSentryDestination'),
 	])
 	.openapi(logStreamingDestinationDocs);
 const createLogStreamingDestinationPublicSchema = z
 	.discriminatedUnion('type', [
-		publicWebhookSchema.extend({ id: readOnlyIdSchema }),
-		publicSyslogSchema.extend({ id: readOnlyIdSchema }),
-		publicSentrySchema.extend({ id: readOnlyIdSchema }),
+		publicWebhookSchema
+			.extend({ id: readOnlyIdSchema })
+			.openapi('CreateLogStreamingWebhookDestination'),
+		publicSyslogSchema
+			.extend({ id: readOnlyIdSchema })
+			.openapi('CreateLogStreamingSyslogDestination'),
+		publicSentrySchema
+			.extend({ id: readOnlyIdSchema })
+			.openapi('CreateLogStreamingSentryDestination'),
 	])
 	.openapi(logStreamingDestinationDocs);
 const updateLogStreamingDestinationPublicSchema = z
-	.discriminatedUnion('type', [publicWebhookSchema, publicSyslogSchema, publicSentrySchema])
+	.discriminatedUnion('type', [
+		publicWebhookSchema.openapi('UpdateLogStreamingWebhookDestination'),
+		publicSyslogSchema.openapi('UpdateLogStreamingSyslogDestination'),
+		publicSentrySchema.openapi('UpdateLogStreamingSentryDestination'),
+	])
 	.openapi(logStreamingDestinationDocs);
 
 export type LogStreamingDestinationPublic = z.infer<typeof logStreamingDestinationPublicSchema>;

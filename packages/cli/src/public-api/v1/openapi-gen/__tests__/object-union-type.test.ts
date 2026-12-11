@@ -26,6 +26,16 @@ describe('addObjectTypeToObjectUnions', () => {
 		expect(schema).toEqual({ oneOf: [webhook, { $ref: '#/components/schemas/Syslog' }] });
 	});
 
+	it('adds `type: object` to a oneOf of $ref members that has a discriminator', () => {
+		const oneOf = [
+			{ $ref: '#/components/schemas/Webhook' },
+			{ $ref: '#/components/schemas/Syslog' },
+		];
+		const schema = { oneOf, discriminator: { propertyName: 'type' } };
+		addObjectTypeToObjectUnions(schema);
+		expect(schema).toEqual({ type: 'object', oneOf, discriminator: { propertyName: 'type' } });
+	});
+
 	it('normalizes a nested union under items', () => {
 		const schema = { type: 'array', items: { oneOf: [webhook, syslog] } };
 		addObjectTypeToObjectUnions(schema);

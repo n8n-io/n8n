@@ -1,6 +1,7 @@
 import { OpenAPIRegistry, OpenApiGeneratorV3 } from '@asteasolutions/zod-to-openapi';
 import type { RouteConfig } from '@asteasolutions/zod-to-openapi';
 import { UnexpectedError } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stringify } from 'yaml';
@@ -46,9 +47,22 @@ function schemaFileName(componentName: string): string {
 	return `${componentName[0].toLowerCase()}${componentName.slice(1)}.generated.yml`;
 }
 
+function rewriteDiscriminatorMapping(
+	discriminator: Record<string, unknown>,
+	toRef: (componentName: string) => string,
+): void {
+	const { mapping } = discriminator;
+	if (!isRecord(mapping)) return;
+
+	Object.entries(mapping).forEach(([value, ref]) => {
+		const match = typeof ref === 'string' && COMPONENT_SCHEMA_REF.exec(ref);
+		if (match) mapping[value] = toRef(match[1]);
+	});
+}
+
 /**
- * Rewrites every `$ref: '#/components/schemas/<Name>'` in an already-generated document node to a
- * file path, in place.
+ * Rewrites every `$ref: '#/components/schemas/<Name>'` and every `discriminator.mapping` target in
+ * an already-generated document node to a file path, in place.
  */
 function rewriteComponentRefs(node: unknown, toRef: (componentName: string) => string): void {
 	if (Array.isArray(node)) {
@@ -65,6 +79,12 @@ function rewriteComponentRefs(node: unknown, toRef: (componentName: string) => s
 		const match = key === '$ref' && typeof value === 'string' && COMPONENT_SCHEMA_REF.exec(value);
 		if (match) {
 			record[key] = toRef(match[1]);
+		} else if (
+			key === 'discriminator' &&
+			isRecord(value) &&
+			typeof value.propertyName === 'string'
+		) {
+			rewriteDiscriminatorMapping(value, toRef);
 		} else {
 			rewriteComponentRefs(value, toRef);
 		}

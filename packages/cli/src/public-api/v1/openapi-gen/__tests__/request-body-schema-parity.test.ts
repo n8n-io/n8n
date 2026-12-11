@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
 
+import { isRecord } from '@n8n/utils/is-record';
+
 import { resolvePublicApiRoutes } from '@/public-api/public-api-route-resolver';
 
 import { getDecoratorGeneratedOperations } from '../decorator-routes';
@@ -23,15 +25,40 @@ const SPEC_FILE_BY_HANDLER = new Map(
 	]),
 );
 
+function readSpecFile(file: string): unknown {
+	return parse(fs.readFileSync(file, 'utf8'));
+}
+
+// `/discover` inlines the component schemas and keeps only the `propertyName` of a
+// `discriminator`, so the spec file gets the same treatment before the comparison.
+function resolveFileRefs(node: unknown, dir: string): unknown {
+	if (Array.isArray(node)) return node.map((item) => resolveFileRefs(item, dir));
+	if (!isRecord(node)) return node;
+
+	if (typeof node.$ref === 'string') {
+		const file = path.resolve(dir, node.$ref);
+		return resolveFileRefs(readSpecFile(file), path.dirname(file));
+	}
+
+	return Object.fromEntries(
+		Object.entries(node).map(([key, value]) =>
+			key === 'discriminator' && isRecord(value) && typeof value.propertyName === 'string'
+				? [key, { propertyName: value.propertyName }]
+				: [key, resolveFileRefs(value, dir)],
+		),
+	);
+}
+
 function schemaInSpecFile(handlerName: string, mediaType: string): unknown {
 	const specFile = SPEC_FILE_BY_HANDLER.get(handlerName);
 	if (!specFile) throw new Error(`The build generated no spec file for ${handlerName}`);
 
-	const spec = parse(fs.readFileSync(path.join(V1_DIR, specFile), 'utf8')) as {
+	const fullPath = path.join(V1_DIR, specFile);
+	const spec = readSpecFile(fullPath) as {
 		requestBody?: { content?: Record<string, { schema?: unknown }> };
 	};
 
-	return spec.requestBody?.content?.[mediaType]?.schema;
+	return resolveFileRefs(spec.requestBody?.content?.[mediaType]?.schema, path.dirname(fullPath));
 }
 
 describe('buildRequestBodyJsonSchema', () => {
