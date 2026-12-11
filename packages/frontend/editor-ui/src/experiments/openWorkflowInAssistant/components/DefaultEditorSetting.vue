@@ -23,16 +23,18 @@ const toast = useToast();
 const rootEl = ref<HTMLElement | null>(null);
 const highlighted = ref(false);
 
-const editorItems = computed((): SelectOptionBase<DefaultEditor>[] => [
-	{
-		value: 'assistant',
-		label: i18n.baseText('experiments.openWorkflowInAssistant.setting.assistant'),
-	},
-	{
-		value: 'manual',
-		label: i18n.baseText('experiments.openWorkflowInAssistant.setting.manual'),
-	},
-]);
+const editorItems = computed(
+	(): Array<SelectOptionBase<DefaultEditor>> => [
+		{
+			value: 'assistant',
+			label: i18n.baseText('experiments.openWorkflowInAssistant.setting.assistant'),
+		},
+		{
+			value: 'manual',
+			label: i18n.baseText('experiments.openWorkflowInAssistant.setting.manual'),
+		},
+	],
+);
 
 const selected = computed({
 	get(): DefaultEditor {
