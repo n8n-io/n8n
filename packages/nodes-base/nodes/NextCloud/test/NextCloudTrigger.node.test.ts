@@ -1,5 +1,6 @@
 import { testPollingTriggerNode } from '@test/nodes/TriggerHelpers';
-import type { IDataObject, INode } from 'n8n-workflow';
+import { PollContext } from 'n8n-core';
+import type { ICredentialDataDecryptedObject, IDataObject, INode } from 'n8n-workflow';
 import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 import nock from 'nock';
 
@@ -48,13 +49,14 @@ const manyFiles = (count: number, modified: number) =>
 function fakeFolder({
 	resourceType = '<d:resourcetype><d:collection/></d:resourcetype>',
 	headers = { Date: serverDate },
-}: { resourceType?: string; headers?: Record<string, string> } = {}) {
+	path = /^\/remote\.php\/webdav\/+Finance$/,
+}: { resourceType?: string; headers?: Record<string, string>; path?: RegExp } = {}) {
 	return nock(root)
-		.intercept(/^\/remote\.php\/webdav\/+Finance$/, 'PROPFIND')
+		.intercept(path, 'PROPFIND')
 		.reply(207, multistatus([response('/remote.php/webdav/Finance/', resourceType)]), headers);
 }
 
-function fakeSearch(results: string[][], delaysMs: number[] = []) {
+function fakeSearch(results: string[][], elapsedMs: number[] = []) {
 	const bodies: string[] = [];
 	nock(root)
 		.get('/ocs/v2.php/cloud/user')
@@ -66,8 +68,10 @@ function fakeSearch(results: string[][], delaysMs: number[] = []) {
 				bodies.push(body);
 				return true;
 			})
-			.delay(delaysMs[index] ?? 0)
-			.reply(207, multistatus(items)),
+			.reply(() => {
+				vi.setSystemTime(Date.now() + (elapsedMs[index] ?? 0));
+				return [207, multistatus(items)];
+			}),
 	);
 	return bodies;
 }
@@ -82,16 +86,27 @@ const windowOf = (since: number, until: number) =>
 
 async function poll(
 	workflowStaticData: IDataObject,
-	options: { mode?: 'manual' | 'trigger'; pollBudgetMs?: number; path?: string } = {},
+	options: {
+		mode?: 'manual' | 'trigger';
+		pollBudgetMs?: number;
+		path?: string;
+		authentication?: 'accessToken' | 'oAuth2';
+		credential?: ICredentialDataDecryptedObject;
+	} = {},
 ) {
 	const declareBoundedPoll = vi.fn();
 	const { response: result } = await testPollingTriggerNode(NextCloudTrigger, {
-		credential,
+		credential: options.credential ?? credential,
 		mode: options.mode,
 		pollBudgetMs: options.pollBudgetMs,
 		declareBoundedPoll,
 		workflowStaticData,
-		node: { parameters: { authentication: 'accessToken', path: options.path ?? '/Finance/' } },
+		node: {
+			parameters: {
+				authentication: options.authentication ?? 'accessToken',
+				path: options.path ?? '/Finance/',
+			},
+		},
 	});
 	return { result, declareBoundedPoll };
 }
@@ -108,7 +123,13 @@ describe('Nextcloud Trigger', () => {
 		nock.enableNetConnect();
 	});
 
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+	});
+
 	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
 		nock.cleanAll();
 	});
 
@@ -135,6 +156,7 @@ describe('Nextcloud Trigger', () => {
 	describe('first poll', () => {
 		it('records the server time and emits nothing', async () => {
 			fakeFolder();
+			fakeSearch([[file('a.txt', 301, 'e1', now)]]);
 			const state: IDataObject = {};
 
 			const { result, declareBoundedPoll } = await poll(state);
@@ -145,8 +167,54 @@ describe('Nextcloud Trigger', () => {
 			expect(nock.isDone()).toBe(true);
 		});
 
+		it('searches by upload time once, so an old Nextcloud fails at publish', async () => {
+			fakeFolder();
+			const bodies = fakeSearch([[]]);
+
+			await poll({});
+
+			expect(bodies).toHaveLength(1);
+			expect(bodies[0]).toContain(windowOf(now, now));
+			expect(bodies[0]).toContain('<d:nresults>1</d:nresults>');
+		});
+
+		it('saves nothing when Nextcloud rejects the first search', async () => {
+			fakeFolder();
+			vi.mocked(searchFiles).mockRejectedValueOnce(apiError('400'));
+			const state: IDataObject = {};
+
+			await expect(poll(state)).rejects.toThrow('Nextcloud rejected the search');
+			expect(state).toEqual({});
+		});
+
+		it('watches the root folder by default', async () => {
+			fakeFolder({ path: /^\/remote\.php\/webdav\/*$/ });
+			const bodies = fakeSearch([[]]);
+			const state: IDataObject = {};
+
+			await poll(state, { path: '/' });
+
+			expect(state).toEqual({ folder: '/', since: now, seen: [] });
+			expect(bodies[0]).toContain('<d:href>/files/alice</d:href>');
+		});
+
+		it('works with the OAuth2 credential', async () => {
+			fakeFolder();
+			fakeSearch([[]]);
+			const state: IDataObject = {};
+
+			await poll(state, {
+				authentication: 'oAuth2',
+				credential: { webDavUrl: credential.webDavUrl, oauthTokenData: { access_token: 'token' } },
+			});
+
+			expect(state).toEqual({ folder: '/Finance', since: now, seen: [] });
+			expect(nock.isDone()).toBe(true);
+		});
+
 		it('starts again when the watched folder changes', async () => {
 			fakeFolder();
+			fakeSearch([[]]);
 			const state: IDataObject = { folder: '/Archive', since: now - 600, seen: [['1:a', now]] };
 
 			const { result } = await poll(state);
@@ -246,13 +314,41 @@ describe('Nextcloud Trigger', () => {
 			expect(state.since).toBe(now - LATE_WRITE_SECONDS);
 		});
 
-		it('emits a full one-second window instead of narrowing it further', async () => {
+		it('grows the next window from the last one that worked', async () => {
+			const since = now - 1000;
+			fakeFolder();
+			const bodies = fakeSearch([
+				manyFiles(WINDOW_LIMIT + 1, now - 20),
+				manyFiles(WINDOW_LIMIT + 1, since + 400),
+				[file('a.txt', 301, 'e1', since + 100)],
+				[file('b.txt', 302, 'e2', since + 600)],
+				[file('c.txt', 303, 'e3', now - 20)],
+			]);
+			const state: IDataObject = { folder: '/Finance', since, seen: [] };
+
+			const { result } = await poll(state);
+
+			expect(bodies).toHaveLength(5);
+			expect(bodies[2]).toContain(windowOf(since, since + 250));
+			expect(bodies[3]).toContain(windowOf(since + 251, since + 752));
+			expect(bodies[4]).toContain(windowOf(since + 753, now));
+			expect(emittedPaths(result)).toEqual(['/Finance/a.txt', '/Finance/b.txt', '/Finance/c.txt']);
+		});
+
+		it('emits a full one-second window instead of narrowing it further, with a warning', async () => {
+			const warn = vi.fn();
+			vi.spyOn(PollContext.prototype, 'logger', 'get').mockReturnValue({
+				warn,
+			} as unknown as PollContext['logger']);
 			fakeFolder();
 			const bodies = fakeSearch([manyFiles(WINDOW_LIMIT + 1, now)]);
 			const state: IDataObject = { folder: '/Finance', since: now, seen: [] };
 
 			const { result } = await poll(state);
 
+			expect(warn).toHaveBeenCalledWith(
+				expect.stringContaining(`more than ${WINDOW_LIMIT} files changed in "/Finance"`),
+			);
 			expect(bodies).toHaveLength(1);
 			expect(bodies[0]).toContain(windowOf(now, now));
 			expect(emittedPaths(result)).toHaveLength(WINDOW_LIMIT + 1);
@@ -362,12 +458,25 @@ describe('Nextcloud Trigger', () => {
 
 		it('names the version floor when Nextcloud rejects the search', async () => {
 			fakeFolder();
-			vi.mocked(searchFiles).mockRejectedValueOnce(apiError('400'));
+			const rejected = apiError('400');
+			vi.mocked(searchFiles).mockRejectedValueOnce(rejected);
 
 			const error = await failure(poll({ folder: '/Finance', since: now - 60, seen: [] }));
 
 			expect(error.message).toBe('Nextcloud rejected the search');
-			expect(error.description).toContain('32.0.7, 33.0.1 and 34');
+			expect(error.description).toContain('On Nextcloud 33 it needs 33.0.1 or later');
+			expect(error.failure).toEqual({ cause: 'configuration-invalid' });
+			expect(error.cause).toBe(rejected);
+		});
+
+		it('passes other search errors through unchanged', async () => {
+			fakeFolder();
+			const rejected = apiError('500');
+			vi.mocked(searchFiles).mockRejectedValueOnce(rejected);
+
+			const error = await failure(poll({ folder: '/Finance', since: now - 60, seen: [] }));
+
+			expect(error).toBe(rejected);
 		});
 
 		it('fails when the server sends no Date header', async () => {

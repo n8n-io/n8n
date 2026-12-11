@@ -13,7 +13,11 @@ import { readFolder, searchCondition, searchFiles } from './GenericFunctions';
 
 export const WINDOW_LIMIT = 1000;
 
+// Each poll reads these seconds again: a write that is still committing during a poll can carry a time before it
 export const LATE_WRITE_SECONDS = 10;
+
+const VERSION_FLOOR =
+	'This trigger needs Nextcloud 34 or later. On Nextcloud 33 it needs 33.0.1 or later, and on Nextcloud 32 it needs 32.0.7 or later.';
 
 const FILES_ONLY = '<d:not><d:is-collection/></d:not>';
 
@@ -72,7 +76,7 @@ export class NextCloudTrigger implements INodeType {
 		outputs: [NodeConnectionTypes.Main],
 		properties: [
 			{
-				displayName: 'This trigger needs Nextcloud 32.0.7, 33.0.1, 34 or later',
+				displayName: VERSION_FLOOR,
 				name: 'versionNotice',
 				type: 'notice',
 				default: '',
@@ -115,7 +119,7 @@ export class NextCloudTrigger implements INodeType {
 				default: '/',
 				placeholder: 'e.g. /invoices',
 				description:
-					'The folder to watch. Changes in its subfolders also start the workflow. A file moved or copied in from another folder does not, because Nextcloud keeps its old times.',
+					'The folder to watch. Changes in its subfolders also start the workflow. A file moved or copied in from another folder does not, because Nextcloud keeps its old times. Files that this workflow writes into the folder or its subfolders start it again, so write its output to another folder.',
 			},
 		],
 	};
@@ -149,9 +153,10 @@ export class NextCloudTrigger implements INodeType {
 		const search = async (where: string, limit: number) =>
 			await searchFiles.call(this, segments, where, limit).catch((error) => {
 				if (error instanceof NodeApiError && error.httpCode === '400') {
-					throw new NodeOperationError(this.getNode(), 'Nextcloud rejected the search', {
-						description:
-							'Nextcloud versions before 32.0.7, 33.0.1 and 34 cannot search by upload time. Update Nextcloud to use this trigger.',
+					throw new NodeOperationError(this.getNode(), error, {
+						message: 'Nextcloud rejected the search',
+						description: `Older Nextcloud versions cannot search by upload time. ${VERSION_FLOOR} Update Nextcloud to use this trigger.`,
+						failure: { cause: 'configuration-invalid' },
 					});
 				}
 				throw error;
@@ -170,6 +175,8 @@ export class NextCloudTrigger implements INodeType {
 		this.declareBoundedPoll?.();
 		const state = this.getWorkflowStaticData('node');
 		if (state.folder !== folder || typeof state.since !== 'number') {
+			// n8n runs this first poll on publish, so a Nextcloud that cannot search by upload time fails the publish
+			await search(changedBetween(serverTime, serverTime), 1);
 			Object.assign(state, { folder, since: serverTime, seen: [] });
 			return null;
 		}
@@ -181,12 +188,14 @@ export class NextCloudTrigger implements INodeType {
 					Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'number',
 			),
 		);
+		// The deadline is checked only before a search, so half the budget is left for a slow last search
 		const deadline = Date.now() + this.getPollBudgetMs() / 2;
 		const changes: IDataObject[] = [];
 		let drained = since - 1;
 		let until = serverTime;
 		while (drained < serverTime && Date.now() < deadline) {
 			const from = drained + 1;
+			// One result more than the limit tells a full window from one with too many files
 			const items = await search(changedBetween(from, until), WINDOW_LIMIT + 1);
 			if (items.length > WINDOW_LIMIT && until > from) {
 				until = from + Math.floor((until - from) / 2);
@@ -199,7 +208,7 @@ export class NextCloudTrigger implements INodeType {
 			}
 			changes.push(...items);
 			drained = until;
-			until = serverTime;
+			until = Math.min(serverTime, until + 2 * (until - from + 1));
 		}
 
 		const fresh = [...new Map(changes.map((item) => [changeKey(item), item])).values()]
