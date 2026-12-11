@@ -269,6 +269,7 @@
     "luxon": "catalog:",
     "mime-types": "catalog:",
     "moment-timezone": "catalog:",
+    "mongodb": "^6.17.0",
     "ms": "catalog:",
     "multer": "^2.5.0",
     "n8n-core": "workspace:*",

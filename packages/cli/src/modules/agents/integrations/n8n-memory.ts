@@ -10,11 +10,7 @@ import {
 	uniqueStrings,
 	type AgentDbMessage,
 	type BuiltEpisodicMemoryCaptureStore,
-	type BuiltEpisodicMemoryStore,
 	type BuiltMemory,
-	type BuiltObservationLogStore,
-	type BuiltObservationLogTaskLockStore,
-	type BuiltObservationResumeStore,
 	type EpisodicMemoryCaptureCandidate,
 	type EpisodicMemoryEntry,
 	type EpisodicMemoryEntrySource,
@@ -43,7 +39,6 @@ import {
 	type RetrievedEpisodicMemoryEntry,
 	type Thread,
 } from '@n8n/agents';
-import type { AgentMessageAuthor } from '@n8n/api-types';
 import type { OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { EntityManager, FindOperator, FindOptionsWhere } from '@n8n/typeorm';
@@ -56,7 +51,7 @@ import { AgentMemoryEntryCandidateEntity } from '../entities/agent-memory-entry-
 import { AgentMemoryEntryLockEntity } from '../entities/agent-memory-entry-lock.entity';
 import { AgentMemoryEntrySourceEntity } from '../entities/agent-memory-entry-source.entity';
 import { AgentMemoryEntryEntity } from '../entities/agent-memory-entry.entity';
-import type { AgentMessageEntity, AgentMessageOrigin } from '../entities/agent-message.entity';
+import type { AgentMessageEntity } from '../entities/agent-message.entity';
 import { AgentObservationCursorEntity } from '../entities/agent-observation-cursor.entity';
 import { AgentObservationLockEntity } from '../entities/agent-observation-lock.entity';
 import { AgentObservationEntity } from '../entities/agent-observation.entity';
@@ -64,8 +59,17 @@ import { AgentThreadEntity } from '../entities/agent-thread.entity';
 import { AgentMemoryEntryCandidateRepository } from '../repositories/agent-memory-entry-candidate.repository';
 import { AgentMemoryEntryLockRepository } from '../repositories/agent-memory-entry-lock.repository';
 import { AgentMemoryEntrySourceRepository } from '../repositories/agent-memory-entry-source.repository';
-import { AgentMemoryEntryRepository } from '../repositories/agent-memory-entry.repository';
+import {
+	AgentMemoryEntryRepository,
+	type MemoryEntrySourceFilter,
+	type MemorySourceFacetRow,
+} from '../repositories/agent-memory-entry.repository';
 import { AgentMemoryScopeRepository } from '../repositories/agent-memory-scope.repository';
+import type {
+	AgentMemoryEntriesListResult,
+	AgentMemoryStorage,
+	EpisodicMemorySourceWithMessageContext,
+} from './memory-storage/agent-memory-storage.interface';
 import { AgentMessageRepository } from '../repositories/agent-message.repository';
 import { AgentObservationCursorRepository } from '../repositories/agent-observation-cursor.repository';
 import { AgentObservationLockRepository } from '../repositories/agent-observation-lock.repository';
@@ -144,20 +148,9 @@ export class N8nMemory {
 	}
 }
 
-export type EpisodicMemorySourceWithMessageContext = EpisodicMemoryEntrySource & {
-	author?: AgentMessageAuthor;
-	origin?: AgentMessageOrigin;
-};
+export type { EpisodicMemorySourceWithMessageContext } from './memory-storage/agent-memory-storage.interface';
 
-export class N8nMemoryImpl
-	implements
-		BuiltMemory,
-		BuiltObservationLogStore,
-		BuiltObservationLogTaskLockStore,
-		BuiltObservationResumeStore,
-		BuiltEpisodicMemoryStore,
-		BuiltEpisodicMemoryCaptureStore
-{
+export class N8nMemoryImpl implements AgentMemoryStorage {
 	constructor(
 		private readonly agentId: string,
 		private readonly threadRepository: AgentThreadRepository,
@@ -912,6 +905,39 @@ export class N8nMemoryImpl
 				...(message?.origin ? { origin: message.origin } : {}),
 			};
 		});
+	}
+
+	async listActiveEpisodicEntries(opts: {
+		limit: number;
+		cursor?: { createdAt: Date; id: string };
+		filter?: MemoryEntrySourceFilter;
+	}): Promise<AgentMemoryEntriesListResult> {
+		const [rows, total] = await Promise.all([
+			this.memoryEntryRepository.listActiveByAgent(
+				this.agentId,
+				opts.limit + 1,
+				opts.cursor,
+				opts.filter ?? {},
+			),
+			this.memoryEntryRepository.countActiveByAgent(this.agentId, opts.filter ?? {}),
+		]);
+		return {
+			entries: rows.slice(0, opts.limit).map((entity) => this.toEpisodicMemoryEntry(entity)),
+			total,
+			hasMore: rows.length > opts.limit,
+		};
+	}
+
+	async getEpisodicSourceFacetRows(): Promise<MemorySourceFacetRow[]> {
+		return await this.memoryEntryRepository.findSourceFacetRows(this.agentId);
+	}
+
+	async markEpisodicEntryDeleted(entryId: string): Promise<boolean> {
+		return await this.memoryEntryRepository.markDeleted(this.agentId, entryId);
+	}
+
+	async deleteEpisodicCaptureCandidate(captureId: string): Promise<boolean> {
+		return await this.memoryEntryRepository.deleteCandidate(this.agentId, captureId, {});
 	}
 
 	private async applyEpisodicMemoryReflection(
