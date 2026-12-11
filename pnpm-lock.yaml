@@ -4449,6 +4449,9 @@ importers:
       '@n8n/eslint-plugin-community-nodes':
         specifier: workspace:*
         version: link:../eslint-plugin-community-nodes
+      '@n8n/tournament':
+        specifier: workspace:*
+        version: link:../tournament
       '@n8n/vitest-config':
         specifier: workspace:*
         version: link:../vitest-config
@@ -6096,6 +6099,9 @@ importers:
       '@n8n/playwright-janitor':
         specifier: workspace:*
         version: link:../quality/testing/janitor
+      '@n8n/tournament':
+        specifier: workspace:*
+        version: link:../@n8n/tournament
       '@n8n/typeorm':
         specifier: workspace:*
         version: link:../@n8n/typeorm
@@ -10621,6 +10627,9 @@ importers:
       '@n8n/playwright-janitor':
         specifier: workspace:*
         version: link:../quality/testing/janitor
+      '@n8n/tournament':
+        specifier: workspace:*
+        version: link:../@n8n/tournament
       '@n8n/typescript-config':
         specifier: workspace:*
         version: link:../@n8n/typescript-config
