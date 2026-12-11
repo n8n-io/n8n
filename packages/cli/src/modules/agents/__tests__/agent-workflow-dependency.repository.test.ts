@@ -255,7 +255,7 @@ describe('AgentWorkflowDependencyRepository', () => {
 		await runner.run({}, async (ctx) => {
 			await repository.refreshForAgent('agent-1', ctx);
 			expect(await repository.findByWorkflowIds(['wf-1'], ctx)).toEqual(dependencies);
-			await repository.removeForAgent('agent-1', ctx);
+			await repository.removeForAgent('agent-2', ctx);
 		});
 
 		expect(transaction).toHaveBeenCalledTimes(1);
@@ -265,8 +265,11 @@ describe('AgentWorkflowDependencyRepository', () => {
 			where: { workflowId: In(['wf-1']) },
 		});
 		expect(transactionManager.delete).toHaveBeenCalledTimes(2);
-		expect(transactionManager.delete).toHaveBeenCalledWith(AgentWorkflowDependency, {
+		expect(transactionManager.delete).toHaveBeenNthCalledWith(1, AgentWorkflowDependency, {
 			agentId: 'agent-1',
+		});
+		expect(transactionManager.delete).toHaveBeenNthCalledWith(2, AgentWorkflowDependency, {
+			agentId: 'agent-2',
 		});
 		expect(entityManager.findOne).not.toHaveBeenCalled();
 		expect(entityManager.find).not.toHaveBeenCalled();
