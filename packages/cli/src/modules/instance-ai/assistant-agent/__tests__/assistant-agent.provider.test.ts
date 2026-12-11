@@ -1604,7 +1604,6 @@ describe('AssistantAgentProvider', () => {
 						tool_call_id: 'tc-1',
 						tool_name: 'workflows',
 						severity: 'destructive',
-						approval_mode: 'unavailable',
 						runtime: 'agents',
 					},
 				);

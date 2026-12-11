@@ -59,7 +59,6 @@ function createSetupFactory() {
 				setupPanelEnabled: false,
 				setupPanelVariant: 'control',
 				folderExplorationEnabled: false,
-				approvalModesEnabled: false,
 				instanceContextEnabled: false,
 				nodeUsageEnabled: false,
 				preferencesNoteVariant: undefined as string | undefined,
@@ -505,18 +504,6 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(runtime.syncWorkflowTasks).toHaveBeenCalledTimes(1);
 		});
 
-		it('keeps Manual mode and the MCP settings as they are while approval modes are off', async () => {
-			const { factory, fields } = createSetupFactory();
-
-			const { context } = await factory.create(params, createRuntime());
-
-			// The context is a deep mock, so check that the mode was never set.
-			expect(Object.keys(context)).not.toContain('approvalMode');
-			expect(context.enforceAdminMcpPermissions).toBe(false);
-			expect(fields.approvalModeService.resolveMode).toHaveBeenCalledWith(user, false);
-			expect(fields.approvalReviewerFactory.create).not.toHaveBeenCalled();
-		});
-
 		it.each(['control', 'variant'])(
 			'passes the preferences note variant %s to the turn',
 			async (variant) => {
@@ -550,15 +537,11 @@ describe('AssistantTurnEnvironmentFactory', () => {
 
 		it('keeps the MCP settings of a user who picked Manual', async () => {
 			const { factory, fields } = createSetupFactory();
-			fields.adapterService.resolveExperimentGates.mockResolvedValue({
-				...(await fields.adapterService.resolveExperimentGates()),
-				approvalModesEnabled: true,
-			});
 			fields.approvalModeService.resolveMode.mockReturnValue('manual');
 
 			const { context } = await factory.create(params, createRuntime());
 
-			expect(fields.approvalModeService.resolveMode).toHaveBeenCalledWith(user, true);
+			expect(fields.approvalModeService.resolveMode).toHaveBeenCalledWith(user);
 			expect(context.approvalMode).toBe('manual');
 			expect(context.enforceAdminMcpPermissions).toBe(false);
 			expect(fields.approvalReviewerFactory.create).not.toHaveBeenCalled();
@@ -566,10 +549,6 @@ describe('AssistantTurnEnvironmentFactory', () => {
 
 		it('creates the Auto mode reviewer for a user in Auto mode', async () => {
 			const { factory, fields } = createSetupFactory();
-			fields.adapterService.resolveExperimentGates.mockResolvedValue({
-				...(await fields.adapterService.resolveExperimentGates()),
-				approvalModesEnabled: true,
-			});
 			fields.approvalModeService.resolveMode.mockReturnValue('auto');
 			const runtime = createRuntime({ recordModelUsage: vi.fn(), recordAutoApproval: vi.fn() });
 
@@ -612,10 +591,6 @@ describe('AssistantTurnEnvironmentFactory', () => {
 
 		it('creates the Auto mode reviewer in a thread that builds an agent', async () => {
 			const { factory, fields } = createSetupFactory();
-			fields.adapterService.resolveExperimentGates.mockResolvedValue({
-				...(await fields.adapterService.resolveExperimentGates()),
-				approvalModesEnabled: true,
-			});
 			fields.approvalModeService.resolveMode.mockReturnValue('auto');
 			const runtime = createRuntime({
 				memory: mock<AssistantTurnRuntime['memory']>({

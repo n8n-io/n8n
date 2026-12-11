@@ -684,9 +684,12 @@ function noTargets(): AssistantAgentTargetsState {
 	return { bound: null, pending: null, targets: [], previewSession: null };
 }
 
+// With loaded preferences, a send reports its telemetry at once.
+const initialState = { instanceAiSettings: { preferencesLoaded: true } };
+
 describe('AssistantAgentThreadView', () => {
 	beforeEach(() => {
-		setActivePinia(createTestingPinia());
+		setActivePinia(createTestingPinia({ initialState }));
 		sendMessageFromOutside.mockReset();
 		sendHostMessage.mockReset().mockResolvedValue('sent');
 		telemetryTrack.mockReset();
@@ -2271,7 +2274,7 @@ describe('AssistantAgentThreadView', () => {
 	describe('canvas nodes', () => {
 		beforeEach(() => {
 			// The store moves the staged nodes for real.
-			setActivePinia(createTestingPinia({ stubActions: false }));
+			setActivePinia(createTestingPinia({ stubActions: false, initialState }));
 		});
 
 		async function renderThread() {
@@ -2381,7 +2384,7 @@ describe('AssistantAgentThreadView', () => {
 			}) satisfies InstanceAiElementAttachment;
 
 		beforeEach(() => {
-			setActivePinia(createTestingPinia({ stubActions: false }));
+			setActivePinia(createTestingPinia({ stubActions: false, initialState }));
 		});
 
 		async function renderThread() {
@@ -2469,7 +2472,7 @@ describe('AssistantAgentThreadView', () => {
 
 		beforeEach(() => {
 			// The store moves the staged nodes for real.
-			setActivePinia(createTestingPinia({ stubActions: false }));
+			setActivePinia(createTestingPinia({ stubActions: false, initialState }));
 			stashAssistantAgentLaunch('thread-new', {
 				projectId: 'project-1',
 				source: 'website-template',

@@ -47,7 +47,6 @@ function createService() {
 		setupPanelEnabled: false,
 		nodeUsageEnabled: false,
 		folderExplorationEnabled: false,
-		approvalModesEnabled: false,
 		instanceContextEnabled: false,
 		assistantSkillsEnabled: false,
 		customMcpServersEnabled: false,

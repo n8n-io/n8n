@@ -1014,13 +1014,13 @@ export function setTraceModelId(
 	}
 }
 
-/** Without a mode, the approval modes are not available for the run, and the trace says so. */
+/** A run that is not a chat turn has no mode, so its trace records none. */
 export function setTraceApprovalMode(
 	tracing: InstanceAiTraceContext | undefined,
 	approvalMode: InstanceAiApprovalMode | undefined,
 ): void {
-	if (!tracing) return;
-	const metadata = { approval_mode: approvalMode ?? 'unavailable' };
+	if (!tracing || !approvalMode) return;
+	const metadata = { approval_mode: approvalMode };
 	appendRootRunMetadata(tracing.rootRun, metadata);
 	if (tracing.actorRun.id !== tracing.rootRun.id) {
 		appendRootRunMetadata(tracing.actorRun, metadata);

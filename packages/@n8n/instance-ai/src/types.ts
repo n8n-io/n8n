@@ -2198,7 +2198,7 @@ export interface InstanceAiContext {
 	 * when the review approves it. Absent means Manual mode.
 	 */
 	approvalReviewer?: InstanceAiApprovalReviewer;
-	/** The approval mode of this run. Absent while approval modes are off. */
+	/** The approval mode of this run. Absent for a run that is not a chat turn. */
 	approvalMode?: InstanceAiApprovalMode;
 	/**
 	 * When true, a user's MCP tool permissions can only make the admin's
