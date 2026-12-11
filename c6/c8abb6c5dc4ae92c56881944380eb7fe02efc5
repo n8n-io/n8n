@@ -1,0 +1,19 @@
+packages/@n8n/ai-workflow-builder.ee/evaluations/programmatic/evaluators/connections.test.ts
+  ai_agent 1-2,18
+packages/@n8n/ai-workflow-builder.ee/src/code-builder/handlers/test/parse-validate-handler-layout.test.ts
+  ai_agent 1-2,8
+pnpm-lock.yaml
+  ai_agent 1736-1738
+packages/@n8n/ai-workflow-builder.ee/evaluations/support/environment.ts
+  ai_agent 4,7,233-235
+packages/@n8n/ai-workflow-builder.ee/package.json
+  ai_agent 91
+packages/@n8n/ai-workflow-builder.ee/vitest.config.base.ts
+  ai_agent 11-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "c6c8abb6c5dc4ae92c56881944380eb7fe02efc5",
+  "prompts": {}
+}
