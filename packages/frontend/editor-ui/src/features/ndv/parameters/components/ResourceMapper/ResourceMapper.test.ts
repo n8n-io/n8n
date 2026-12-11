@@ -230,6 +230,43 @@ describe('ResourceMapper.vue', () => {
 		expect(fetchFieldsSpy).not.toHaveBeenCalled();
 	});
 
+	it('fetches the fields again when the credential is set after an empty first fetch', async () => {
+		// The first fetch goes out before the credential is auto-selected and returns nothing
+		fetchFieldsSpy.mockResolvedValueOnce({ fields: [] });
+		const { rerender } = renderComponent();
+		await waitAllPromises();
+		expect(fetchFieldsSpy).toHaveBeenCalledTimes(1);
+
+		await rerender({
+			node: {
+				...DEFAULT_SETUP.props?.node,
+				credentials: { googleSheetsOAuth2Api: { id: '1', name: 'Google Sheets account' } },
+			},
+		});
+		await waitAllPromises();
+
+		expect(fetchFieldsSpy).toHaveBeenCalledTimes(2);
+		expect(fetchFieldsSpy.mock.lastCall?.[0]).toMatchObject({
+			credentials: { googleSheetsOAuth2Api: { id: '1', name: 'Google Sheets account' } },
+		});
+	});
+
+	it('does not fetch the fields again on a credential change when fields are already loaded', async () => {
+		const { rerender } = renderComponent();
+		await waitAllPromises();
+		expect(fetchFieldsSpy).toHaveBeenCalledTimes(1);
+
+		await rerender({
+			node: {
+				...DEFAULT_SETUP.props?.node,
+				credentials: { googleSheetsOAuth2Api: { id: '2', name: 'Another account' } },
+			},
+		});
+		await waitAllPromises();
+
+		expect(fetchFieldsSpy).toHaveBeenCalledTimes(1);
+	});
+
 	it('renders add mode properly', async () => {
 		const { getByTestId, queryByTestId } = renderComponent(
 			{
