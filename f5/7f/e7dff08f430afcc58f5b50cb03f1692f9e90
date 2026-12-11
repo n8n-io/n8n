@@ -1,0 +1,30 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantAgentThreadView.vue
+  s_4bc66d0f1880c0::t_50b31f763b5de9 845,852,856-860
+packages/frontend/editor-ui/src/features/ai/shared/styles/_question-option-rows.scss
+  s_4bc66d0f1880c0::t_50b31f763b5de9 78
+packages/frontend/editor-ui/src/features/ai/instanceAi/InstanceAiThreadView.vue
+  s_4bc66d0f1880c0::t_4a65ef97e26eb8 184
+  s_4bc66d0f1880c0::t_50b31f763b5de9 172,178,183,185-189
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/usePostPublishOffer.ts
+  s_4bc66d0f1880c0::t_50b31f763b5de9 23-30,43,72,77-82,107,117-131
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/InstanceAiThreadView.test.ts
+  s_4bc66d0f1880c0::t_bd8817093129cc 4419-4429,4485-4490
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/AssistantAgentThreadView.test.ts
+  s_4bc66d0f1880c0::t_efa454e121ca0e 1988-2012,2019
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f57fe7dff08f430afcc58f5b50cb03f1692f9e90",
+  "prompts": {},
+  "sessions": {
+    "s_4bc66d0f1880c0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "03ff3a8d-8645-48de-8ed5-2cf714816376",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}
