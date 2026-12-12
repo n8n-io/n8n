@@ -15,7 +15,9 @@ vi.mock('@n8n/i18n', () => ({
 	}),
 }));
 
-vi.mock('@n8n/design-system', () => ({
+vi.mock('@n8n/design-system', async (importOriginal) => ({
+	N8nItem: (await importOriginal<typeof import('@n8n/design-system')>()).N8nItem,
+	N8nItemGroup: (await importOriginal<typeof import('@n8n/design-system')>()).N8nItemGroup,
 	N8nButton: {
 		template:
 			'<button :data-testid="$attrs[\'data-testid\']" :disabled="disabled" @click="$emit(\'click\')"><slot /></button>',

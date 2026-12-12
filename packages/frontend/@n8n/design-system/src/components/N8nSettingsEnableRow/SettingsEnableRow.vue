@@ -3,6 +3,7 @@ import { computed, useId } from 'vue';
 
 import N8nEnterpriseReadinessBadge from '../EnterpriseReadinessBadge/EnterpriseReadinessBadge.vue';
 import N8nPreviewBadge from '../PreviewBadge/PreviewBadge.vue';
+import { N8nItem } from '../N8nItem';
 import N8nSwitch from '../N8nSwitch';
 import N8nText from '../N8nText';
 import N8nTooltip from '../N8nTooltip';
@@ -77,83 +78,66 @@ function onEnabledChange(value: boolean) {
 </script>
 
 <template>
-	<div :class="$style.row">
-		<div :class="[$style.text, hasBadges && $style.withBadges]">
-			<div :class="$style.header">
-				<label :for="switchId">
-					<N8nText :class="$style.title" bold size="medium" color="text-dark">
-						{{ title }}
+	<div :class="$style.row" data-item>
+		<N8nItem size="medium" :description-lines="3">
+			<template #title>
+				<div :class="$style.header">
+					<label :for="switchId">
+						<N8nText :class="$style.title" bold step="sm" color="text-dark">
+							{{ title }}
+						</N8nText>
+					</label>
+					<span v-if="hasBadges" :class="$style.badges">
+						<N8nPreviewBadge
+							v-if="showPreviewBadge"
+							data-test-id="settings-enable-row-preview-badge"
+						/>
+						<N8nEnterpriseReadinessBadge
+							v-if="showEnterpriseReadinessBadge"
+							data-test-id="settings-enable-row-enterprise-readiness-badge"
+						/>
+					</span>
+				</div>
+			</template>
+			<template #description>
+				<label :for="switchId" :class="$style.block">
+					<N8nText :class="$style.description" step="sm" color="text-light">
+						{{ description }}
 					</N8nText>
 				</label>
-				<span v-if="hasBadges" :class="$style.badges">
-					<N8nPreviewBadge
-						v-if="showPreviewBadge"
-						data-test-id="settings-enable-row-preview-badge"
-					/>
-					<N8nEnterpriseReadinessBadge
-						v-if="showEnterpriseReadinessBadge"
-						data-test-id="settings-enable-row-enterprise-readiness-badge"
-					/>
-				</span>
-			</div>
-			<label :for="switchId">
-				<N8nText :class="$style.description" size="small" color="text-light">
-					{{ description }}
+				<N8nText
+					v-if="disabledReason"
+					:id="disabledReasonId"
+					:class="$style.block"
+					step="sm"
+					color="text-light"
+					data-test-id="settings-enable-row-disabled-reason"
+				>
+					{{ disabledReason }}
 				</N8nText>
-			</label>
-			<N8nText
-				v-if="disabledReason"
-				:id="disabledReasonId"
-				size="small"
-				color="text-light"
-				data-test-id="settings-enable-row-disabled-reason"
-			>
-				{{ disabledReason }}
-			</N8nText>
-		</div>
-		<N8nTooltip :disabled="!disabledReason" :content="disabledReason">
-			<N8nSwitch
-				v-bind="settingsSwitchProps"
-				:id="switchId"
-				:model-value="enabled"
-				:disabled="disabled"
-				:aria-label="title"
-				:aria-describedby="disabledReason ? disabledReasonId : undefined"
-				:data-test-id="switchTestId"
-				@update:model-value="onEnabledChange"
-			/>
-		</N8nTooltip>
-		<span :class="$style.divider" data-test-id="settings-row-divider" aria-hidden="true" />
+			</template>
+			<template #actions>
+				<N8nTooltip :disabled="!disabledReason" :content="disabledReason">
+					<N8nSwitch
+						v-bind="settingsSwitchProps"
+						:id="switchId"
+						:model-value="enabled"
+						:disabled="disabled"
+						:aria-label="title"
+						:aria-describedby="disabledReason ? disabledReasonId : undefined"
+						:data-test-id="switchTestId"
+						@update:model-value="onEnabledChange"
+					/>
+				</N8nTooltip>
+			</template>
+		</N8nItem>
 	</div>
 </template>
 
 <style lang="scss" module>
-@use '../../css/mixins/breakpoints' as breakpoints;
-
 .row {
 	position: relative;
-	display: flex;
-	flex-direction: row;
-	flex-wrap: nowrap;
-	align-items: center;
-	justify-content: space-between;
-	column-gap: var(--spacing--2xs);
-	row-gap: var(--spacing--xs);
-	padding: var(--spacing--sm);
-
-	@include breakpoints.breakpoint('xs-only') {
-		flex-wrap: wrap;
-	}
-}
-
-.text {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--5xs);
-
-	&.withBadges {
-		gap: var(--spacing--2xs);
-	}
+	width: 100%;
 }
 
 .header {
@@ -168,19 +152,14 @@ function onEnabledChange(value: boolean) {
 	cursor: pointer;
 }
 
+.block {
+	display: block;
+}
+
 .badges {
 	display: inline-flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--4xs);
-}
-
-.divider {
-	position: absolute;
-	bottom: 0;
-	left: var(--spacing--sm);
-	right: var(--spacing--sm);
-	height: 1px;
-	background: var(--border-color--subtle);
 }
 </style>

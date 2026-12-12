@@ -15,8 +15,8 @@ import {
 	N8nDialog,
 	N8nDialogBody,
 	N8nIcon,
-	N8nSettingsRow,
-	N8nSettingsRowGroup,
+	N8nItem,
+	N8nItemGroup,
 	N8nText,
 } from '@n8n/design-system';
 
@@ -86,21 +86,21 @@ const copyDebugInfoToClipboard = async () => {
 		@update:open="onDialogOpenUpdate"
 	>
 		<N8nDialogBody>
-			<N8nSettingsRowGroup>
-				<N8nSettingsRow :title="i18n.baseText('about.n8nVersion')">
-					<template #action>
-						<N8nText size="medium" color="text-dark" data-test-id="about-modal-version">
+			<N8nItemGroup :class="$style.group">
+				<N8nItem :title="i18n.baseText('about.n8nVersion')">
+					<template #actions>
+						<N8nText step="sm" color="text-dark" data-test-id="about-modal-version">
 							{{ rootStore.versionCli }}
 						</N8nText>
 					</template>
-				</N8nSettingsRow>
+				</N8nItem>
 
-				<N8nSettingsRow
+				<N8nItem
 					:title="i18n.baseText('about.instanceID')"
 					:description="rootStore.instanceId"
-					:max-description-lines="1"
+					:description-lines="1"
 				>
-					<template #action>
+					<template #actions>
 						<N8nButton
 							variant="outline"
 							size="medium"
@@ -110,34 +110,34 @@ const copyDebugInfoToClipboard = async () => {
 							@click="copyInstanceId"
 						/>
 					</template>
-				</N8nSettingsRow>
+				</N8nItem>
 
-				<N8nSettingsRow :title="i18n.baseText('about.sourceCode')" :description="SOURCE_CODE_HOST">
-					<template #action>
+				<N8nItem :title="i18n.baseText('about.sourceCode')" :description="SOURCE_CODE_HOST">
+					<template #actions>
 						<N8nButton variant="outline" size="medium" :href="SOURCE_CODE_URL" target="_blank">
 							{{ i18n.baseText('generic.open') }}
 							<N8nIcon icon="external-link" size="small" />
 						</N8nButton>
 					</template>
-				</N8nSettingsRow>
+				</N8nItem>
 
-				<N8nSettingsRow
+				<N8nItem
 					:title="i18n.baseText('about.license')"
 					:description="i18n.baseText('about.n8nLicense')"
 				>
-					<template #action>
+					<template #actions>
 						<N8nButton variant="outline" size="medium" :href="LICENSE_URL" target="_blank">
 							{{ i18n.baseText('generic.open') }}
 							<N8nIcon icon="external-link" size="small" />
 						</N8nButton>
 					</template>
-				</N8nSettingsRow>
+				</N8nItem>
 
-				<N8nSettingsRow
+				<N8nItem
 					:title="i18n.baseText('about.thirdPartyLicenses')"
 					:description="i18n.baseText('about.thirdPartyLicenses.description')"
 				>
-					<template #action>
+					<template #actions>
 						<N8nButton
 							variant="outline"
 							size="medium"
@@ -148,13 +148,13 @@ const copyDebugInfoToClipboard = async () => {
 							<N8nIcon icon="external-link" size="small" />
 						</N8nButton>
 					</template>
-				</N8nSettingsRow>
+				</N8nItem>
 
-				<N8nSettingsRow
+				<N8nItem
 					:title="i18n.baseText('about.debug.title')"
 					:description="i18n.baseText('about.debug.description')"
 				>
-					<template #action>
+					<template #actions>
 						<N8nButton
 							variant="outline"
 							size="medium"
@@ -164,8 +164,14 @@ const copyDebugInfoToClipboard = async () => {
 							@click="copyDebugInfoToClipboard"
 						/>
 					</template>
-				</N8nSettingsRow>
-			</N8nSettingsRowGroup>
+				</N8nItem>
+			</N8nItemGroup>
 		</N8nDialogBody>
 	</N8nDialog>
 </template>
+
+<style module lang="scss">
+.group {
+	--n8n-item-group--shadow: none;
+}
+</style>

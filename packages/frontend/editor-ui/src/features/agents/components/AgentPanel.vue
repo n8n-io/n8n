@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { N8nItemGroup } from '@n8n/design-system';
 import { useId } from 'vue';
 
 import AgentPanelHeader from './AgentPanelHeader.vue';
@@ -19,35 +20,50 @@ const headerId = useId();
 </script>
 
 <template>
-	<section :class="[$style.panelContainer, props.containerClass]" :aria-labelledby="headerId">
-		<slot v-if="$slots.header" name="header" :header-id="headerId" />
-		<AgentPanelHeader
-			v-else
-			:header-id="headerId"
-			:title="props.header"
-			:header-visibility="props.headerVisibility"
-			:description="props.description"
-		>
-			<template v-if="$slots['header-actions']" #actions>
-				<slot name="header-actions" />
-			</template>
-		</AgentPanelHeader>
-		<slot />
+	<section :class="$style.panel" :aria-labelledby="headerId">
+		<N8nItemGroup :class="[$style.panelContainer, props.containerClass]">
+			<slot v-if="$slots.header" name="header" :header-id="headerId" />
+			<AgentPanelHeader
+				v-else
+				:header-id="headerId"
+				:title="props.header"
+				:header-visibility="props.headerVisibility"
+				:description="props.description"
+			>
+				<template v-if="$slots['header-actions']" #actions>
+					<slot name="header-actions" />
+				</template>
+			</AgentPanelHeader>
+			<slot />
+		</N8nItemGroup>
 	</section>
 </template>
 
 <style module lang="scss">
-.panelContainer {
+.panel {
 	width: 100%;
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
+}
+
+.panelContainer {
 	--agent-panel-padding-inline: var(--spacing--sm);
-	padding-inline: var(--agent-panel-padding-inline);
-	padding-block: var(--spacing--md);
-	background-color: var(--background--surface);
-	border-radius: var(--radius);
-	border: var(--border);
-	box-shadow: var(--shadow--xs);
+	--agent-panel-gap: var(--spacing--sm);
+	--n8n-item--spacing-block: var(--agent-panel-gap);
+
+	&[data-divider] {
+		gap: var(--agent-panel-gap);
+		padding-inline: var(--agent-panel-padding-inline);
+		padding-block: var(--spacing--md);
+		border-radius: var(--radius);
+	}
+
+	> [data-item] {
+		width: auto;
+		margin-inline: calc(-1 * var(--agent-panel-padding-inline));
+		margin-block-start: calc(-1 * var(--agent-panel-gap));
+	}
+
+	> [data-item]:is(:last-child, :has(+ :not([data-item]))) {
+		margin-block-end: calc(-1 * var(--agent-panel-gap));
+	}
 }
 </style>

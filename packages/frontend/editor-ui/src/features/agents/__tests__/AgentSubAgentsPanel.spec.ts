@@ -141,6 +141,8 @@ vi.mock('../components/AgentModelSelector.vue', () => ({
 }));
 
 vi.mock('@n8n/design-system', async (importOriginal) => ({
+	N8nItem: (await importOriginal<typeof DesignSystem>()).N8nItem,
+	N8nItemGroup: (await importOriginal<typeof DesignSystem>()).N8nItemGroup,
 	N8nIconButton: (await importOriginal<typeof DesignSystem>()).N8nIconButton,
 	N8nInputNumber: {
 		props: ['modelValue', 'disabled', 'min', 'max', 'precision'],
