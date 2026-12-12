@@ -110,6 +110,19 @@ export class AgentWakeService {
 		return this.activeWakes.has(threadId);
 	}
 
+	/**
+	 * Run a wake that another caller drives, such as the eval harness. Like a
+	 * production wake, it gets no background-update cues for the results it delivers.
+	 */
+	async runAsActiveWake<T>(threadId: string, run: () => Promise<T>): Promise<T> {
+		this.activeWakes.add(threadId);
+		try {
+			return await run();
+		} finally {
+			this.activeWakes.delete(threadId);
+		}
+	}
+
 	async onParentTurnFinished(threadId: string): Promise<void> {
 		this.failures.delete(threadId);
 		const pending = await this.jobRepository.findWakeableUnconsumed(threadId);

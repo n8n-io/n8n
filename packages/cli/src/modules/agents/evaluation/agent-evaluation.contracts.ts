@@ -9,6 +9,7 @@ import type {
 import type { IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 import type { AgentJsonConfig, InstanceAiEvalAgentPinnedClock } from '@n8n/api-types';
 
+import type { AgentBackgroundJobStatus } from '../entities/agent-background-job.entity';
 import type { ReferencedToolKind } from '../tool-registry';
 
 export interface AgentEvaluationSkippedFeature {
@@ -140,3 +141,15 @@ export type PrepareWorkflowAgentForEval = (
 	config: AgentJsonConfig,
 	context?: { hasChatIntegrations?: boolean },
 ) => Promise<{ config: AgentJsonConfig; instrumentation: AgentRuntimeInstrumentation }>;
+
+/** The background jobs of an eval thread, as the eval harness waits on them. */
+export interface AgentEvaluationBackgroundJobs {
+	/** Jobs that still run. */
+	running: number;
+	/** Jobs that wait for an approval. The eval harness does not resume them. */
+	awaitingApproval: number;
+	/** Settled jobs whose results the parent did not receive yet, oldest first. */
+	unreceived: Array<{ id: string; title: string; status: AgentBackgroundJobStatus }>;
+	/** The message that delivers `unreceived`, as a production wake sends it. */
+	wakeMessage?: string;
+}

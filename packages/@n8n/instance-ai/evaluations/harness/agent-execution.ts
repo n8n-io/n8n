@@ -568,7 +568,7 @@ export async function executeAgentScenario(
 	const execMs = Date.now() - execStart;
 
 	logger.info(
-		`    [${scenario.name}] agent exec=${String(Math.round(execMs / 1000))}s (${String(transcript.length)} user turn(s), ${String(evalResult.toolCalls.length)} tool calls, ${String(evalResult.modelTurns.length)} model turns)`,
+		`    [${scenario.name}] agent exec=${String(Math.round(execMs / 1000))}s (${String(transcript.filter((turn) => turn.userMessage !== undefined).length)} user turn(s), ${String(evalResult.toolCalls.length)} tool calls, ${String(evalResult.modelTurns.length)} model turns)`,
 	);
 
 	const verifyStart = Date.now();

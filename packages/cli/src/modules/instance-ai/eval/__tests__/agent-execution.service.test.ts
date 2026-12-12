@@ -89,6 +89,11 @@ function setConfig(config: AgentJsonConfig) {
 		buildRuntime,
 	};
 	agentEvaluation.prepare.mockResolvedValue({ preparation });
+	agentEvaluation.evalBackgroundJobs.mockResolvedValue({
+		running: 0,
+		awaitingApproval: 0,
+		unreceived: [],
+	});
 }
 
 const seed = {
