@@ -18,7 +18,11 @@ import { stringify } from 'flatted';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
-import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
+import {
+	createWorkflowDocumentId,
+	useWorkflowDocumentStore,
+} from '@/app/stores/workflowDocument.store';
+import { createTestNode } from '@/__tests__/mocks';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
 import type { ExecutionStatus } from 'n8n-workflow';
@@ -435,6 +439,59 @@ describe('usePushConnection composable', () => {
 			await reconnect();
 
 			expect(showMessage).not.toHaveBeenCalled();
+		});
+
+		it('stops the spinner of a node that finished while the push connection was down on engine v2', async () => {
+			const V2_EXECUTION_ID = '019a3b2c-4d5e-7f60-8a1b-2c3d4e5f6a7b';
+			const executionState = useWorkflowExecutionStateStore(createWorkflowDocumentId(WORKFLOW_ID));
+			useWorkflowsStore().setWorkflowId(WORKFLOW_ID);
+			useExecutionDataStore(createExecutionDataId(V2_EXECUTION_ID)).setExecution({
+				id: V2_EXECUTION_ID,
+				status: 'running',
+				data: { resultData: { runData: {} } },
+			} as IExecutionResponse);
+			executionState.setActiveExecutionId(V2_EXECUTION_ID);
+			const workflowDocument = useWorkflowDocumentStore(createWorkflowDocumentId(WORKFLOW_ID));
+			workflowDocument.addNode(createTestNode({ id: 'fast-id', name: 'Fast' }));
+			workflowDocument.addNode(createTestNode({ id: 'slow-id', name: 'Slow' }));
+			executionState.executingNode.addExecutingNode('Fast', V2_EXECUTION_ID, 0, 1);
+			executionState.executingNode.addExecutingNode('Slow', V2_EXECUTION_ID, 1, 2);
+			// The progress read keys the runs by node id and holds no output.
+			vi.mocked(makeRestApiRequest).mockResolvedValue({
+				id: V2_EXECUTION_ID,
+				workflowId: WORKFLOW_ID,
+				status: 'running',
+				runsByNodeId: {
+					'fast-id': [
+						{
+							executionIndex: 5,
+							startTime: 1,
+							executionTime: 1,
+							source: [],
+							executionStatus: 'success',
+						},
+					],
+					'slow-id': [
+						{
+							executionIndex: 6,
+							startTime: 1,
+							executionTime: 0,
+							source: [],
+							executionStatus: 'running',
+						},
+					],
+				},
+			});
+			pushConnection.initialize();
+
+			await reconnect();
+
+			expect(executionState.executingNode.executingNode).toEqual(['Slow']);
+			expect(vi.mocked(makeRestApiRequest)).toHaveBeenCalledWith(
+				expect.anything(),
+				'GET',
+				`/executions/${V2_EXECUTION_ID}/progress`,
+			);
 		});
 
 		it('terminate stops the reconnect resync', async () => {
