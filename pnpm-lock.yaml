@@ -6435,7 +6435,7 @@ importers:
         specifier: 'catalog:'
         version: 14.3.3
       markdown-it-emoji:
-        specifier: ^2.0.2
+        specifier: 'catalog:'
         version: 2.0.2
       markdown-it-link-attributes:
         specifier: 'catalog:'
@@ -6508,7 +6508,7 @@ importers:
         specifier: 'catalog:'
         version: 14.2.0
       '@types/markdown-it-emoji':
-        specifier: ^2.0.2
+        specifier: 'catalog:'
         version: 2.0.5
       '@types/markdown-it-link-attributes':
         specifier: 'catalog:'
