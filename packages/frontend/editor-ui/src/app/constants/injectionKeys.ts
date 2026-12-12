@@ -39,6 +39,7 @@ export const ParameterInputModalContextKey: InjectionKey<{
 	openDialogs: Ref<Set<string>>;
 	appendTo: string;
 }> = Symbol('ParameterInputModalContext');
+export { ParameterSelectV2Key } from '@n8n/composables/injectionKeys';
 /**
  * Opts resource-locator dropdowns into teleporting to `<body>`. Defaults to
  * `false` (stay in the local stacking context, e.g. inside the NDV dialog).

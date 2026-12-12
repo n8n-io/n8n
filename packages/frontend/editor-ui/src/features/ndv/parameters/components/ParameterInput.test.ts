@@ -1,6 +1,7 @@
 import { computed, defineComponent, h, nextTick, reactive, ref, shallowRef } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import {
+	ParameterSelectV2Key,
 	NodeVersionNewParameterKey,
 	ToolConfigCredentialSelectedKey,
 	ParameterInputModalContextKey,
@@ -364,6 +365,65 @@ describe('ParameterInput.vue', () => {
 		expect(optionsInDropdown[1]).not.toHaveAttribute('aria-disabled', 'true');
 	});
 
+	test('renders options with N8nSelect2 when the host opts in', async () => {
+		const { getByRole, getByTestId, getByText, emitted } = renderComponent({
+			props: {
+				path: 'parameters.method',
+				parameter: createTestNodeProperties({
+					displayName: 'Method',
+					name: 'method',
+					type: 'options',
+					options: [
+						{ name: 'GET', value: 'GET' },
+						{ name: 'POST', value: 'POST', description: 'Send a body' },
+					],
+					default: 'POST',
+				}),
+				modelValue: 'POST',
+			},
+			global: {
+				provide: {
+					[ParameterSelectV2Key as symbol]: true,
+				},
+			},
+		});
+
+		expect(getByTestId('select-trigger')).toHaveTextContent('POST');
+		await userEvent.click(getByTestId('select-trigger'));
+		expect(getByText('Send a body')).toBeVisible();
+		await userEvent.click(getByRole('option', { name: 'GET' }));
+		expect(emitted('update')).toContainEqual([expect.objectContaining({ value: 'GET' })]);
+	});
+
+	test('matches a string model to a numeric option on the v2 select', async () => {
+		const { getByRole, getByTestId, emitted } = renderComponent({
+			props: {
+				path: 'facility',
+				parameter: createTestNodeProperties({
+					displayName: 'Facility',
+					name: 'facility',
+					type: 'options',
+					options: [
+						{ name: 'Kernel', value: 0 },
+						{ name: 'Local0', value: 16 },
+					],
+					default: '16',
+				}),
+				modelValue: '16',
+			},
+			global: {
+				provide: {
+					[ParameterSelectV2Key as symbol]: true,
+				},
+			},
+		});
+
+		expect(getByTestId('select-trigger')).toHaveTextContent('Local0');
+		await userEvent.click(getByTestId('select-trigger'));
+		await userEvent.click(getByRole('option', { name: 'Kernel' }));
+		expect(emitted('update')).toContainEqual([expect.objectContaining({ value: 0 })]);
+	});
+
 	it('shows the new tag only on a dropdown value that the node version added', async () => {
 		const { container, baseElement } = renderComponent({
 			props: {
@@ -424,6 +484,71 @@ describe('ParameterInput.vue', () => {
 		});
 
 		await userEvent.click(container.querySelector('.select-trigger') as HTMLElement);
+
+		const tags = baseElement.querySelectorAll('[data-test-id="parameter-new-tag"]');
+		expect(tags).toHaveLength(1);
+		expect(tags[0].closest('.list-option')).toHaveTextContent('Deleted');
+	});
+
+	test('shows the new tag on a v2 dropdown value that the node version added', async () => {
+		const { getByRole, getByTestId } = renderComponent({
+			props: {
+				path: 'parameters.resource',
+				parameter: createTestNodeProperties({
+					displayName: 'Resource',
+					name: 'resource',
+					type: 'options',
+					options: [
+						{ name: 'Message', value: 'message' },
+						{ name: 'Thread', value: 'thread' },
+					],
+					default: 'message',
+				}),
+				modelValue: 'message',
+			},
+			global: {
+				provide: {
+					[ParameterSelectV2Key as symbol]: true,
+					[NodeVersionNewParameterKey as symbol]: (path: string) =>
+						path === 'parameters.resource=thread',
+				},
+			},
+		});
+
+		await userEvent.click(getByTestId('select-trigger'));
+
+		const thread = getByRole('option', { name: /Thread/ });
+		const message = getByRole('option', { name: /Message/ });
+		expect(within(thread).getByTestId('parameter-new-tag')).toBeInTheDocument();
+		expect(within(message).queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
+	});
+
+	test('shows the new tag on a v2 multi-select value that the node version added', async () => {
+		const { baseElement, getByTestId } = renderComponent({
+			props: {
+				path: 'parameters.events',
+				parameter: createTestNodeProperties({
+					displayName: 'Events',
+					name: 'events',
+					type: 'multiOptions',
+					options: [
+						{ name: 'Created', value: 'created' },
+						{ name: 'Deleted', value: 'deleted' },
+					],
+					default: [],
+				}),
+				modelValue: [],
+			},
+			global: {
+				provide: {
+					[ParameterSelectV2Key as symbol]: true,
+					[NodeVersionNewParameterKey as symbol]: (path: string) =>
+						path === 'parameters.events=deleted',
+				},
+			},
+		});
+
+		await userEvent.click(getByTestId('select-trigger'));
 
 		const tags = baseElement.querySelectorAll('[data-test-id="parameter-new-tag"]');
 		expect(tags).toHaveLength(1);
