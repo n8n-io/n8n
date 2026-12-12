@@ -6,7 +6,7 @@ import { Container } from '@n8n/di';
 /**
  * Owns the `execution_ledger` and `execution_ledger_parked` tables, binds the row writer to the
  * core `ExecutionLedger`, and folds the ledger into the registered fold steps.
- * Opt-in for now: enable it with `N8N_ENABLED_MODULES=execution-ledger`.
+ * Enabled by default. Disable it with `N8N_DISABLED_MODULES=execution-ledger`.
  */
 @BackendModule({ name: 'execution-ledger', instanceTypes: ['main', 'worker', 'webhook'] })
 export class ExecutionLedgerModule implements ModuleInterface {
