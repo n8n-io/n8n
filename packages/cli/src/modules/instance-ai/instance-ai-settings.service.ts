@@ -98,7 +98,6 @@ import {
 import { parseEnvironmentPermissions, permissionKeys } from './environment-permissions';
 import { withModelName } from './model-config-name';
 import { InstanceAiThreadRepository } from './repositories/instance-ai-thread.repository';
-import { getNoEgressNamePrefixError } from './sandbox';
 import {
 	N8N_SANDBOX_SERVICE_URL_REQUIRED_MESSAGE,
 	normalizeSandboxProvider,
@@ -503,12 +502,6 @@ export class InstanceAiSettingsService {
 		if (sandboxStatus.unavailableReason) {
 			logger.warn(`Sandbox unavailable: ${sandboxStatus.unavailableReason}`);
 		}
-		// Only Daytona puts the prefix in the sandbox name.
-		const namePrefixError =
-			c.sandboxEgressEnabled || normalizeSandboxProvider(c.sandboxProvider) !== 'daytona'
-				? null
-				: getNoEgressNamePrefixError(c.sandboxNamePrefix);
-		if (namePrefixError) logger.error(namePrefixError);
 		// Validate the trusted domains at startup, so a typo shows before the first run.
 		this.getTrustedDomains();
 		if (this.invalidEnvironmentPermissions.length > 0) {
@@ -1967,20 +1960,6 @@ export class InstanceAiSettingsService {
 			update.daytonaCredentialId !== undefined ||
 			update.n8nSandboxCredentialId !== undefined ||
 			update.sandboxConnection !== undefined;
-
-		// Check the egress setting and provider that apply after the save: the request has
-		// only the changed fields. Only Daytona puts the prefix in the sandbox name.
-		if (
-			(touchesSandboxSettings || update.sandboxEgressEnabled !== undefined) &&
-			update.sandboxEnabled !== false &&
-			!(update.sandboxEgressEnabled ?? this.config.sandboxEgressEnabled) &&
-			normalizeSandboxProvider(
-				sandboxProviderOverride ?? update.sandboxProvider ?? this.config.sandboxProvider,
-			) === 'daytona'
-		) {
-			const namePrefixError = getNoEgressNamePrefixError(this.config.sandboxNamePrefix);
-			if (namePrefixError) throw new UnprocessableRequestError(namePrefixError);
-		}
 
 		if (!touchesSandboxSettings) return;
 
