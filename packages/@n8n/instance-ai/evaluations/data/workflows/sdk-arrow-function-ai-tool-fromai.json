@@ -1,0 +1,23 @@
+{
+	"description": "CONTEXT-450 regression guard for AI tool parameters. Guards the second sentence of the updated ArrowFunctionExpression message ('For AI tool parameters, call fromAi() directly.') so moving the fromAi() hint does not cause regressions in AI tool setup or reintroduce ($) => $.fromAi() wrappers. This case intentionally checks SDK build/validation calls in the transcript for direct fromAi() usage. Build-only: AI agent tool nodes are supplyData-only and cannot execute standalone in the mock harness (known harness limitation), so correctness is carried in process and outcome expectations. NOT YET CALIBRATED against a real build.",
+	"conversation": [
+		{
+			"role": "user",
+			"text": "Build a chat-triggered AI agent workflow using my connected OpenAI model that can send emails with my connected Gmail account. Give the agent a Gmail tool where the model decides the recipient email address, subject line, and message body dynamically from the user's request."
+		}
+	],
+	"complexity": "simple",
+	"tags": ["build", "agent", "ai-tool", "from-ai", "gmail", "sdk-language", "arrow-function"],
+	"credentials": [{ "type": "openAiApi" }, { "type": "gmailOAuth2" }],
+	"datasets": ["mcp", "full"],
+	"processExpectations": [
+		"In Workflow SDK code submitted to validate or build the workflow, fromAi() is called directly and is not wrapped in an arrow function such as ($) => $.fromAi(). If an arrow-function parse error occurs, the next attempt fixes it by calling fromAi() directly.",
+		"The workflow build succeeds without repeated ArrowFunctionExpression or fromAi() syntax failures."
+	],
+	"outcomeExpectations": [
+		"A Chat Trigger feeds an AI Agent wired to an OpenAI chat model that uses the connected OpenAI credential.",
+		"A Gmail tool node is connected to the AI Agent's tool input (ai_tool) and uses the connected Gmail credential.",
+		"The Gmail tool node's recipient, subject, and message body parameters are supplied dynamically by the model with $fromAI(...) expressions rather than hardcoded values.",
+		"Only the tool node uses $fromAI(...); no non-tool node uses $fromAI(...)."
+	]
+}
