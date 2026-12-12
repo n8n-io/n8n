@@ -1673,11 +1673,13 @@ describe('N8nMemory', () => {
 				reflection,
 			);
 
+			// Without a memory clock the repository dates copied sources itself.
 			expect(memoryEntryRepository.applyReflection).toHaveBeenCalledWith(
 				'agent-1',
 				'thread:thread-1',
 				reflection,
 				{},
+				undefined,
 			);
 			expect(result).toEqual({
 				droppedIds: ['noise'],

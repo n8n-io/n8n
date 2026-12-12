@@ -10,6 +10,7 @@ import {
 	WRITE_TODOS_TOOL_NAME,
 	type Agent as RuntimeAgent,
 	type CreateDelegateSubAgentToolOptions,
+	type MemoryClock,
 	BuiltTool,
 	createModel,
 	getCatalogModelId,
@@ -1104,7 +1105,8 @@ export class AgentRuntimeReconstructionService {
 				return resolved;
 			},
 			skills,
-			memoryFactory: this.getMemoryFactory(memoryOwnerAgentId),
+			memoryFactory: this.getMemoryFactory(memoryOwnerAgentId, instrumentation?.memoryClock),
+			memoryClock: instrumentation?.memoryClock,
 			buildMcpClient,
 			resolveManagedEmbeddingProviderOptions: async () =>
 				await this.resolveManagedEmbeddingProviderOptions(projectId),
@@ -1395,8 +1397,8 @@ export class AgentRuntimeReconstructionService {
 		return { sourcesById, availableSubAgents };
 	}
 
-	private getMemoryFactory(agentId: string): MemoryFactory {
-		return (_params: AgentJsonMemoryConfig) => this.n8nMemory.getImplementation(agentId);
+	private getMemoryFactory(agentId: string, clock?: MemoryClock): MemoryFactory {
+		return (_params: AgentJsonMemoryConfig) => this.n8nMemory.getImplementation(agentId, clock);
 	}
 
 	/**

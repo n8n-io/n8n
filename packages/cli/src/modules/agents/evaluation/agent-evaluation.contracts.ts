@@ -3,6 +3,7 @@ import type {
 	ExecutionOptions,
 	FetchFn,
 	McpToolCallSettledEvent,
+	MemoryClock,
 	RunOptions,
 	ToolCallInterceptor,
 } from '@n8n/agents';
@@ -115,6 +116,11 @@ export interface AgentRuntimeInstrumentation {
 	 * runs of a case that pins its date. Also applies to sub-agents.
 	 */
 	pinnedClock?: InstanceAiEvalAgentPinnedClock;
+	/**
+	 * Dates the Agent's memory instead of the real clock. Set by eval runs of a
+	 * case that pins its date. One clock serves every turn of the run.
+	 */
+	memoryClock?: MemoryClock;
 	/**
 	 * Transforms a configured sub-agent's config before its delegated runtime
 	 * is reconstructed (the child inherits this instrumentation, so its seams

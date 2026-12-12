@@ -212,6 +212,15 @@ function agentRunKey(agentRun: InstanceAiEvalAgentRunOptions | undefined): strin
 	});
 }
 
+/**
+ * Memory reads this clock. It starts at the pinned date and then moves on in
+ * real time, so each turn of the run dates its memory later than the one before.
+ */
+function memoryClockFrom(pinnedClock: InstanceAiEvalAgentPinnedClock): () => Date {
+	const offsetMs = new Date(pinnedClock.now).getTime() - Date.now();
+	return () => new Date(Date.now() + offsetMs);
+}
+
 /** The clock a run pins, or undefined to run on the real clock. */
 function pinnedClockOf(
 	agentRun: InstanceAiEvalAgentRunOptions | undefined,
@@ -921,7 +930,7 @@ export class EvalAgentExecutionService {
 		});
 
 		return {
-			...(pinnedClock ? { pinnedClock } : {}),
+			...(pinnedClock ? { pinnedClock, memoryClock: memoryClockFrom(pinnedClock) } : {}),
 			modelFetch: evidence.current.recorder.fetch,
 			mcpFetch: () => mcpFetch,
 			onMcpToolCallSettled: ({ serverName, toolName, modelToolName }) => {

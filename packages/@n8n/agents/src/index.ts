@@ -50,6 +50,7 @@ export type {
 	ReasoningLevel,
 	SerializableAgentState,
 	AgentRunState,
+	MemoryClock,
 	MemoryConfig,
 	ObservationLogMemoryConfig,
 	MemoryDescriptor,

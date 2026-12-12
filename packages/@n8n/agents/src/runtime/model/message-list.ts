@@ -4,6 +4,7 @@ import type { ModelMessage, SystemModelMessage } from 'ai';
 import { toAiMessages } from './messages';
 import { filterLlmMessages, getCreatedAt, markRuntimeMessage } from '../../sdk/message';
 import { detectLoadedSkills } from '../../skills/loaded-skills';
+import type { MemoryClock } from '../../types/sdk/memory';
 import type { SerializedMessageList } from '../../types/runtime/message-list';
 import type {
 	AgentDbMessage,
@@ -130,6 +131,13 @@ export class AgentMessageList {
 
 	private lastCreatedAt: number = 0;
 
+	/** Dates live messages. See {@link MemoryClock}. */
+	private readonly now: () => number;
+
+	constructor(clock?: MemoryClock) {
+		this.now = clock ? () => clock().getTime() : () => Date.now();
+	}
+
 	private toolContinuation?: SerializedMessageList['toolContinuation'];
 
 	/**
@@ -159,7 +167,7 @@ export class AgentMessageList {
 	 *   The message is a live, in-flight message.  Its existing createdAt (if any)
 	 *   is used as a hint, but it is bumped to max(hint, lastCreatedAt + 1) so
 	 *   every message in the list has a unique, ordered timestamp.
-	 *   If no createdAt is present, Date.now() is used as the hint.
+	 *   If no createdAt is present, the list's clock is used as the hint.
 	 */
 	private addMessage(message: AgentMessage, source: MessageSource): AgentDbMessage {
 		const id = 'id' in message && typeof message.id === 'string' ? message.id : crypto.randomUUID();
@@ -172,7 +180,7 @@ export class AgentMessageList {
 			this.lastCreatedAt = Math.max(this.lastCreatedAt, createdAt.getTime());
 		} else {
 			// Live message — use any existing createdAt as a hint, then ensure monotonicity
-			const hint = existing !== null ? existing.getTime() : Date.now();
+			const hint = existing !== null ? existing.getTime() : this.now();
 			const ts = Math.max(hint, this.lastCreatedAt + 1);
 			createdAt = new Date(ts);
 			this.lastCreatedAt = ts;
@@ -608,8 +616,8 @@ export class AgentMessageList {
 		};
 	}
 
-	static deserialize(data: SerializedMessageList): AgentMessageList {
-		const list = new AgentMessageList();
+	static deserialize(data: SerializedMessageList, clock?: MemoryClock): AgentMessageList {
+		const list = new AgentMessageList(clock);
 		const historyIdSet = new Set(data.historyIds);
 		const inputIdSet = new Set(data.inputIds);
 		const responseIdSet = new Set(data.responseIds);
