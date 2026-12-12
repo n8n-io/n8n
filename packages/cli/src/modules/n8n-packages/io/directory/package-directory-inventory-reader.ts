@@ -139,8 +139,8 @@ export class PackageDirectoryInventoryReader {
 	) {}
 
 	/**
-	 * Tag files are read only with `includeTags`. Apply does not use them, so a bad
-	 * tag file must not block it.
+	 * Tag files are read only with `includeTags`. The derived promotion package reads them,
+	 * so a damaged tag file stops a promotion Apply and names the file.
 	 */
 	async read(
 		source: PackageFileSource,

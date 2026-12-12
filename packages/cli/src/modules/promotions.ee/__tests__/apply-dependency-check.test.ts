@@ -90,6 +90,8 @@ function check(
 		facts: {
 			credentialProjectIds: new Set(),
 			unusableCredentials: new Map(),
+			credentialNames: new Map(),
+			workflowNames: new Map(),
 			appliedWorkflowIds,
 			removedWorkflowIds: new Set(),
 			selectableWorkflowIds: new Set(),
@@ -256,14 +258,19 @@ describe('missingWorkflowDependencies', () => {
 		]);
 	});
 
-	it('uses the name of the requirement row, and the id for a row without a name', () => {
-		const caller = workflow('caller', ALPHA.id, { calls: ['named', 'unnamed'] });
+	it('uses the name of the requirement row, then the readable name on this instance, then the id', () => {
+		const caller = workflow('caller', ALPHA.id, { calls: ['named', 'local', 'unnamed'] });
 
 		const names = check([caller], {
-			rows: [{ id: 'named', name: 'Notify' }, { id: 'unnamed' }],
+			rows: [{ id: 'named', name: 'Notify' }, { id: 'local' }, { id: 'unnamed' }],
+			workflowNames: new Map([
+				['named', 'Old name'],
+				['local', 'Helper'],
+			]),
 		}).map(({ id, name }) => [id, name]);
 
 		expect(names).toEqual([
+			['local', 'Helper'],
 			['named', 'Notify'],
 			['unnamed', 'unnamed'],
 		]);

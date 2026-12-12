@@ -9,9 +9,14 @@ import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schem
 /**
  * Reads a package from the files of one commit, as `readTreeAtCommit` returns them. Git already
  * checked the paths and the size limits, so the reader only looks files up.
+ *
+ * With `manifest`, the reader returns that manifest, which the caller derived from the files.
  */
 export class GitCommitPackageReader implements PackageReader {
-	constructor(private readonly files: ReadonlyMap<string, Buffer>) {}
+	constructor(
+		private readonly files: ReadonlyMap<string, Buffer>,
+		private readonly manifest?: PackageManifest,
+	) {}
 
 	async listEntries(): Promise<string[]> {
 		return [...this.files.keys()];
@@ -24,6 +29,7 @@ export class GitCommitPackageReader implements PackageReader {
 	}
 
 	async readManifest(): Promise<PackageManifest> {
+		if (this.manifest) return this.manifest;
 		const raw = this.files.get(MANIFEST_FILE);
 		if (!raw) throw new BadRequestError('Package is missing manifest.json');
 		try {

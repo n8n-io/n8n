@@ -33,11 +33,14 @@ export type PromoteDependencyFacts = {
 	workflowOwners: ReadonlyMap<string, DependencyOwner>;
 	/** The owner projects on which the user holds `project:read`. */
 	readableProjectIds: ReadonlySet<string>;
-	/** The credentials and workflows of personal projects that the user can read. */
+	/** The credentials and workflows outside the promoted projects that the user can read. */
 	readableCredentialIds: ReadonlySet<string>;
 	readableWorkflowIds: ReadonlySet<string>;
 	/** Every variable of this instance. `projectId` is `null` for a global variable. */
 	variables: ReadonlyArray<{ name: string; projectId: string | null }>;
+	/** Names on this instance. Only a dependency that the user can read takes one. */
+	credentialNames: ReadonlyMap<string, string>;
+	workflowNames: ReadonlyMap<string, string>;
 };
 
 export type PromoteDependencyCheck = {
@@ -85,22 +88,26 @@ function addCredentialRows(
 	for (const row of facts.manifest.requirements?.credentials ?? []) {
 		const consumers = consumersOfRow(row.usedBy);
 		if (consumers.length === 0) continue;
-		const item = { id: row.id, name: row.name ?? row.id, consumers };
 		if (!facts.existingCredentialIds.has(row.id)) {
-			result.warnings.push({ kind: 'credential', code: 'missing-on-source', ...item });
+			result.warnings.push({
+				kind: 'credential',
+				code: 'missing-on-source',
+				id: row.id,
+				name: row.name ?? row.id,
+				consumers,
+			});
 			continue;
 		}
 		const owner = facts.credentialOwners.get(row.id);
+		const readable = facts.readableCredentialIds.has(row.id);
 		const placement =
-			owner &&
-			placementOf(facts, owner, {
-				onBranch: onBranch.has(row.id),
-				readable: facts.readableCredentialIds.has(row.id),
-			});
+			owner && placementOf(facts, owner, { onBranch: onBranch.has(row.id), readable });
 		if (!placement) continue;
 		result.missingDependencies.push({
 			kind: 'credential',
-			...item,
+			id: row.id,
+			name: nameOf(row, facts.credentialNames, readable),
+			consumers,
 			...(row.type !== undefined ? { credentialType: row.type } : {}),
 			...placement,
 			blocking: false,
@@ -121,18 +128,28 @@ function addWorkflowRows(
 		if (exported.has(row.id)) continue;
 		const consumers = consumersOfRow(row.usedBy);
 		if (consumers.length === 0) continue;
-		const item = { id: row.id, name: row.name ?? row.id, consumers };
 		const owner = facts.workflowOwners.get(row.id);
 		if (!owner) {
-			result.warnings.push({ kind: 'workflow', code: 'missing-on-source', ...item });
+			result.warnings.push({
+				kind: 'workflow',
+				code: 'missing-on-source',
+				id: row.id,
+				name: row.name ?? row.id,
+				consumers,
+			});
 			continue;
 		}
-		const placement = placementOf(facts, owner, {
-			onBranch: onBranch.has(row.id),
-			readable: facts.readableWorkflowIds.has(row.id),
-		});
+		const readable = facts.readableWorkflowIds.has(row.id);
+		const placement = placementOf(facts, owner, { onBranch: onBranch.has(row.id), readable });
 		if (placement) {
-			result.missingDependencies.push({ kind: 'workflow', ...item, ...placement, blocking: false });
+			result.missingDependencies.push({
+				kind: 'workflow',
+				id: row.id,
+				name: nameOf(row, facts.workflowNames, readable),
+				consumers,
+				...placement,
+				blocking: false,
+			});
 		}
 	}
 }
@@ -179,6 +196,20 @@ function placementOf(
 		accessible: true,
 		project: { id: owner.id, name: owner.name },
 	};
+}
+
+/**
+ * A dependency that the user can read takes its name on this instance: a package derived from a
+ * branch names one that the branch lacks by its id. Otherwise the user sees only the name in the
+ * package, which the workflow shows anyway. `project:read` on the owner project is not enough,
+ * because a custom role can grant it without `credential:read` or `workflow:read`.
+ */
+function nameOf(
+	row: { id: string; name?: string },
+	localNames: ReadonlyMap<string, string>,
+	readable: boolean,
+): string {
+	return (readable ? localNames.get(row.id) : undefined) ?? row.name ?? row.id;
 }
 
 /** Groups the workflows of a requirement row by their project in the export. */

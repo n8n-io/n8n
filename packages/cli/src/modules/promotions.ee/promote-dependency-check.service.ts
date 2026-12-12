@@ -3,6 +3,7 @@ import {
 	CredentialsRepository,
 	SharedCredentialsRepository,
 	SharedWorkflowRepository,
+	WorkflowRepository,
 	type Project,
 	type User,
 } from '@n8n/db';
@@ -26,6 +27,7 @@ export class PromoteDependencyCheckService {
 		private readonly credentialsRepository: CredentialsRepository,
 		private readonly sharedCredentialsRepository: SharedCredentialsRepository,
 		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
+		private readonly workflowRepository: WorkflowRepository,
 		private readonly credentialsFinder: CredentialsFinderService,
 		private readonly workflowFinder: WorkflowFinderService,
 		private readonly projectService: ProjectService,
@@ -53,20 +55,23 @@ export class PromoteDependencyCheckService {
 			.map(({ id }) => id)
 			.filter((id) => !exportedWorkflowIds.has(id));
 
-		const [existingCredentialIds, credentialOwners, workflowOwners, variables] = await Promise.all([
-			this.credentialsRepository.findExistingIds(credentialIds),
-			this.sharedCredentialsRepository.findOwnerProjectsByCredentialIds(credentialIds),
-			this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(workflowIds),
-			// The unfiltered list, because a workflow resolves a variable that the user cannot see.
-			requirements?.variables?.length ? this.variablesService.getAllCached() : [],
-		]);
+		const [credentialNames, credentialOwners, workflowOwners, variables, workflowNames] =
+			await Promise.all([
+				// A credential that has no row is missing on this instance.
+				this.credentialsRepository.findNamesByIds(credentialIds),
+				this.sharedCredentialsRepository.findOwnerProjectsByCredentialIds(credentialIds),
+				this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(workflowIds),
+				// The unfiltered list, because a workflow resolves a variable that the user cannot see.
+				requirements?.variables?.length ? this.variablesService.getAllCached() : [],
+				workflowIds.length > 0 ? this.workflowRepository.findIn(workflowIds) : [],
+			]);
 		const promotedProjectIds = new Set(projectIds);
 
 		return checkPromoteDependencies({
 			manifest,
 			promotedProjectIds,
 			branchManifest,
-			existingCredentialIds: new Set(existingCredentialIds),
+			existingCredentialIds: new Set(credentialNames.map(({ id }) => id)),
 			credentialOwners: toOwners(credentialOwners),
 			workflowOwners: toOwners(workflowOwners),
 			...(await this.readAccess(user, promotedProjectIds, credentialOwners, workflowOwners)),
@@ -74,12 +79,14 @@ export class PromoteDependencyCheckService {
 				name: key,
 				projectId: project?.id ?? null,
 			})),
+			credentialNames: new Map(credentialNames.map(({ id, name }) => [id, name])),
+			workflowNames: new Map(workflowNames.map(({ id, name }) => [id, name])),
 		});
 	}
 
 	/**
 	 * What the user can read of the dependencies outside the promoted projects: the team projects
-	 * that own one, and the credentials and workflows of personal projects.
+	 * that own one, and the credentials and workflows that they own.
 	 */
 	private async readAccess(
 		user: User,
@@ -87,12 +94,14 @@ export class PromoteDependencyCheckService {
 		credentialOwners: ReadonlyMap<string, Project>,
 		workflowOwners: ReadonlyMap<string, Project>,
 	) {
-		const outside = (owners: ReadonlyMap<string, Project>, type: Project['type']) =>
-			[...owners].filter(([, owner]) => owner.type === type && !promotedProjectIds.has(owner.id));
+		const outside = (owners: ReadonlyMap<string, Project>) =>
+			[...owners].filter(([, owner]) => !promotedProjectIds.has(owner.id));
+		const outsideCredentials = outside(credentialOwners);
+		const outsideWorkflows = outside(workflowOwners);
 		const teamOwnerIds = [
 			...new Set(
-				[...outside(credentialOwners, 'team'), ...outside(workflowOwners, 'team')].map(
-					([, owner]) => owner.id,
+				[...outsideCredentials, ...outsideWorkflows].flatMap(([, owner]) =>
+					owner.type === 'team' ? owner.id : [],
 				),
 			),
 		];
@@ -101,12 +110,12 @@ export class PromoteDependencyCheckService {
 				? this.projectService.getProjectIdsWithScope(user, ['project:read'], teamOwnerIds)
 				: [],
 			this.credentialsFinder.findCredentialIdsWithScopeForUser(
-				outside(credentialOwners, 'personal').map(([id]) => id),
+				outsideCredentials.map(([id]) => id),
 				user,
 				['credential:read'],
 			),
 			this.workflowFinder.findWorkflowIdsWithScopeForUser(
-				outside(workflowOwners, 'personal').map(([id]) => id),
+				outsideWorkflows.map(([id]) => id),
 				user,
 				['workflow:read'],
 			),

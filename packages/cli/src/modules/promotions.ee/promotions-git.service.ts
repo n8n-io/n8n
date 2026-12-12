@@ -61,7 +61,8 @@ type PromotionGitPaths = {
 	trashFolder: string;
 };
 
-type GitOperation = {
+/** The repository, checkout and branch that one Git call works on. */
+export type GitOperation = {
 	remoteUrl: string;
 	credentials: PromotionGitCredentials;
 	paths: PromotionGitPaths;
