@@ -1,3 +1,4 @@
+import type { PromotionMissingProject } from '@n8n/api-types';
 import { capabilities, capabilityRegistry, type ProjectContext } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer, mockedStore } from '@n8n/frontend-test-utils';
 import type * as RestApiClient from '@n8n/rest-api-client';
@@ -209,5 +210,43 @@ describe('PromotionMissingProjectsDialog', () => {
 		expect(projectsApi.addProjectMembers).toHaveBeenCalledWith(expect.anything(), billing.id, [
 			{ userId: ina.id, role: 'project:admin' },
 		]);
+	});
+
+	// Reproduces LIGO-1653: each project row must display its icon next to the project name.
+	it('shows each project icon next to its name, falling back to the default icon', async () => {
+		const projects: PromotionMissingProject[] = [
+			{ ...billing, icon: { type: 'emoji', value: '💰' } },
+			{ ...marketing, icon: { type: 'icon', value: 'folder' } },
+			support,
+		];
+		renderDialog({
+			props: { open: true, environmentName: 'Development', projects },
+		});
+
+		await screen.findByTestId(`promotion-missing-project-${billing.id}`);
+
+		const billingCell = within(row(billing.id)).getAllByRole('cell')[1];
+		const billingEmoji = within(billingCell).getByText('💰');
+		expect(billingEmoji).toBeVisible();
+		expect(billingCell.querySelector('[data-icon]')).toBeNull();
+		expect(billingEmoji.compareDocumentPosition(within(billingCell).getByText('Billing'))).toBe(
+			Node.DOCUMENT_POSITION_FOLLOWING,
+		);
+
+		const marketingCell = within(row(marketing.id)).getAllByRole('cell')[1];
+		const marketingIcon = marketingCell.querySelector('[data-icon]');
+		expect(marketingIcon).toHaveAttribute('data-icon', 'folder');
+		expect(marketingIcon).toBeVisible();
+		expect(
+			marketingIcon?.compareDocumentPosition(within(marketingCell).getByText('Marketing')),
+		).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+		const supportCell = within(row(support.id)).getAllByRole('cell')[1];
+		const supportIcon = supportCell.querySelector('[data-icon]');
+		expect(supportIcon).toHaveAttribute('data-icon', 'layers');
+		expect(supportIcon).toBeVisible();
+		expect(supportIcon?.compareDocumentPosition(within(supportCell).getByText('Support'))).toBe(
+			Node.DOCUMENT_POSITION_FOLLOWING,
+		);
 	});
 });
