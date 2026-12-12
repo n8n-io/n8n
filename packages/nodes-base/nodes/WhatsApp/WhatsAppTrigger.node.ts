@@ -42,6 +42,21 @@ export const filterStatuses = (
 	return events;
 };
 
+/**
+ * Returns true when the callback URL is a webhook URL of this node on this instance: its origin is
+ * one of the instance's origins, and its path ends with `/<webhookId>/webhook`. The origin check
+ * matters because a copy of the workflow on another instance has the same webhook ID.
+ */
+const isOwnWebhookUrl = (callbackUrl: string, ownUrls: string[], webhookId: string | undefined) => {
+	if (!webhookId) return false;
+	if (!URL.canParse(callbackUrl)) return false;
+	const callback = new URL(callbackUrl);
+	const ownOrigins = ownUrls.filter((url) => URL.canParse(url)).map((url) => new URL(url).origin);
+	return (
+		ownOrigins.includes(callback.origin) && callback.pathname.endsWith(`/${webhookId}/webhook`)
+	);
+};
+
 export class WhatsAppTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'WhatsApp Trigger',
@@ -86,6 +101,13 @@ export class WhatsAppTrigger implements INodeType {
 				displayName:
 					'Due to Facebook API limitations, you can use just one WhatsApp trigger for each Facebook App',
 				name: 'whatsAppNotice',
+				type: 'notice',
+				default: '',
+			},
+			{
+				displayName:
+					'To receive messages, subscribe your Meta app to your WhatsApp Business Account. <a href="https://docs.n8n.io/integrations/builtin/trigger-nodes/n8n-nodes-base.whatsapptrigger/" target="_blank">More info</a>',
+				name: 'whatsAppSubscribeNotice',
 				type: 'notice',
 				default: '',
 			},
@@ -211,9 +233,28 @@ export class WhatsAppTrigger implements INodeType {
 				}
 
 				if (subscription.callback_url !== webhookUrl) {
+					if (
+						this.getMode() === 'manual' &&
+						isOwnWebhookUrl(
+							subscription.callback_url,
+							// The test URL can use another origin than the production URL, for example when
+							// only the legacy WEBHOOK_URL is set. n8n builds the REST API URL from the same
+							// base as the production webhook URL.
+							[webhookUrl, this.getRestApiUrl()],
+							this.getNode().webhookId,
+						)
+					) {
+						// The subscription is this node's production URL, because the workflow is published.
+						throw new NodeOperationError(
+							this.getNode(),
+							'This workflow is published, so WhatsApp sends events to its production URL. Unpublish the workflow to test this trigger in the editor, then publish it again.',
+							{ level: 'warning' },
+						);
+					}
+
 					throw new NodeOperationError(
 						this.getNode(),
-						`The WhatsApp App ID ${appId} already has a webhook subscription. Delete it or use another App before executing the trigger. Due to WhatsApp API limitations, you can have just one trigger per App.`,
+						`The Meta app ${appId} already sends WhatsApp events to another URL, for example a trigger in another workflow. Meta allows one WhatsApp trigger for each app. Use a different Meta app for this trigger.`,
 						{ level: 'warning' },
 					);
 				}
@@ -279,10 +320,26 @@ export class WhatsAppTrigger implements INodeType {
 			}
 		}
 
+		// Meta gets the normal reply, so the log is the only place that shows a failed check.
+		// Do not log the secret, the signatures, or the body.
+		const logContext = { nodeName: this.getNode().name, workflowId: this.getWorkflow().id };
+		const receivedSignature = headerData['x-hub-signature-256'];
+		if (typeof receivedSignature !== 'string' || receivedSignature === '') {
+			this.logger.warn(
+				'WhatsApp Trigger ignored a request without an X-Hub-Signature-256 header. Meta signs all webhook events, so this request did not come from Meta, or a proxy removed the header.',
+				logContext,
+			);
+			return {};
+		}
+
 		const computedSignature = createHmac('sha256', credentials.clientSecret as string)
 			.update(req.rawBody)
 			.digest('hex');
-		if (headerData['x-hub-signature-256'] !== `sha256=${computedSignature}`) {
+		if (receivedSignature !== `sha256=${computedSignature}`) {
+			this.logger.warn(
+				"WhatsApp Trigger ignored a request because its signature doesn't match. Make sure that the events come from the Meta app in the WhatsApp OAuth API credential. If you reset the App Secret in Meta, update the Client Secret in the credential.",
+				logContext,
+			);
 			return {};
 		}
 
