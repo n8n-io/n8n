@@ -30,6 +30,9 @@ concurrency:
 env:
   CACHE_KEY: ${{ github.sha }}-${{ github.event.inputs.package }}-build
 
+permissions:
+  contents: read
+
 jobs:
   bump-and-push:
     name: Bump version and push to master

@@ -30,6 +30,9 @@ on:
           - beta
           - stable
 
+permissions:
+  contents: read
+
 jobs:
   validate-inputs:
     name: Validate Inputs
@@ -110,6 +113,7 @@ jobs:
     timeout-minutes: 5
     environment: release
     permissions:
+      contents: read
       packages: write
     steps:
       - name: Checkout

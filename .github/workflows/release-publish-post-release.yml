@@ -28,10 +28,16 @@ on:
         required: true
         type: string
 
+permissions:
+  contents: read
+
 jobs:
   push-new-release-to-channel:
     name: Push new release to channel
     if: inputs.release_type != 'rc' && (inputs.track == 'beta' || inputs.track == 'stable')
+    permissions:
+      contents: read
+      packages: write
     uses: ./.github/workflows/release-push-to-channel.yml
     secrets: inherit
     with:
@@ -43,6 +49,9 @@ jobs:
     if: |
       inputs.release_type != 'rc' &&
       inputs.track == 'beta' && inputs.new_stable_version != ''
+    permissions:
+      contents: read
+      packages: write
     uses: ./.github/workflows/release-push-to-channel.yml
     secrets: inherit
     with:
@@ -66,6 +75,8 @@ jobs:
     if: |
       inputs.release_type != 'rc' &&
       inputs.track == 'beta' && inputs.new_stable_version != ''
+    permissions:
+      contents: write
     uses: ./.github/workflows/release-promote-github-release.yml
     secrets: inherit
     with:
@@ -85,6 +96,8 @@ jobs:
     if: |
       inputs.release_type != 'rc' &&
       (inputs.track == 'stable' || inputs.track == 'beta')
+    permissions:
+      contents: write
     uses: ./.github/workflows/release-set-stable-npm-packages-to-latest.yml
     secrets: inherit
 

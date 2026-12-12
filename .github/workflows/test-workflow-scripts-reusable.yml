@@ -17,6 +17,9 @@ on:
 env:
   NODE_OPTIONS: --max-old-space-size=7168
 
+permissions:
+  contents: read
+
 jobs:
   workflow-script-tests:
     name: Run tests for workflow scripts

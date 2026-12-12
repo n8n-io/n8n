@@ -34,6 +34,8 @@ on:
         required: false
         default: '3'
 
+permissions: {}
+
 jobs:
   run-discovery-evals:
     name: 'Run Discovery Evals'
