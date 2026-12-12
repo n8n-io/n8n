@@ -169,20 +169,20 @@ export class RenameKeys implements INodeType {
 		let item: INodeExecutionData;
 		let newItem: INodeExecutionData;
 		let renameKeys: IRenameKey[];
-		let value: any;
 
-		const renameKey = (key: IRenameKey) => {
-			if (key.currentKey === '' || key.newKey === '' || key.currentKey === key.newKey) {
+		const applyRenames = (keys: IRenameKey[]) => {
+			const moves: Array<{ key: IRenameKey; value: unknown }> = [];
+			for (const key of keys) {
 				// Ignore all which do not have all the values set or if the new key is equal to the current key
-				return;
+				if (key.currentKey === '' || key.newKey === '' || key.currentKey === key.newKey) continue;
+				const value = getOwnValue(item.json, key.currentKey);
+				if (value === undefined) continue;
+				moves.push({ key, value });
 			}
-			value = getOwnValue(item.json, key.currentKey);
-			if (value === undefined) {
-				return;
-			}
-			set(newItem.json, key.newKey, value);
-
-			unset(newItem.json, key.currentKey);
+			// Remove all old keys before writing new keys. Otherwise a rename can delete
+			// a value that an earlier rename wrote, for example when two keys swap.
+			for (const { key } of moves) unset(newItem.json, key.currentKey);
+			for (const { key, value } of moves) set(newItem.json, key.newKey, value);
 		};
 
 		const regexReplaceKey = (replacement: IDataObject) => {
@@ -245,7 +245,7 @@ export class RenameKeys implements INodeType {
 					newItem.binary = item.binary;
 				}
 
-				renameKeys.forEach(renameKey);
+				applyRenames(renameKeys);
 
 				regexReplacements.forEach(regexReplaceKey);
 
