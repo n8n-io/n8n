@@ -1,6 +1,6 @@
 import { useUsersStore } from '@n8n/stores/users.store';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
-import { fireEvent, waitFor, within } from '@testing-library/vue';
+import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { defineComponent } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
@@ -418,10 +418,10 @@ describe('VariableModal', () => {
 			expect(getByTestId('variable-modal-scope-select')).toBeInTheDocument();
 		});
 
-		it('disables scope options where the user cannot create variables', () => {
+		it('disables scope options where the user cannot create variables', async () => {
 			projectsStore.currentProjectId = undefined;
 
-			renderModal({
+			const { getByTestId } = renderModal({
 				props: {
 					mode: 'new',
 				},
@@ -429,13 +429,15 @@ describe('VariableModal', () => {
 				pinia,
 			});
 
-			const items = Array.from(document.querySelectorAll('li.el-select-dropdown__item'));
-			const find = (label: string) => items.find((li) => li.textContent?.includes(label));
+			const select = getByTestId('variable-modal-scope-select');
+			await userEvent.click(select.querySelector('button') ?? select);
+			const find = (label: string) =>
+				screen.getAllByRole('option').find((option) => option.textContent?.includes(label));
 
 			// has projectVariable:create → enabled
-			expect(find('Test Project')?.className).not.toContain('is-disabled');
+			expect(find('Test Project')).not.toHaveAttribute('data-disabled');
 			// no create scope → disabled
-			expect(find('No Access Project')?.className).toContain('is-disabled');
+			expect(find('No Access Project')).toHaveAttribute('data-disabled');
 		});
 
 		it('should hide scope field when scope is pre-selected via projectId prop', () => {
@@ -453,10 +455,10 @@ describe('VariableModal', () => {
 			expect(queryByTestId('variable-modal-scope-select')).not.toBeInTheDocument();
 		});
 
-		it('should list Global, Personal and team projects from myProjects in the scope dropdown', () => {
+		it('should list Global, Personal and team projects from myProjects in the scope dropdown', async () => {
 			projectsStore.currentProjectId = undefined;
 
-			const { getByText } = renderModal({
+			const { getByTestId } = renderModal({
 				props: {
 					mode: 'new',
 				},
@@ -464,9 +466,12 @@ describe('VariableModal', () => {
 				pinia,
 			});
 
-			expect(getByText('Global')).toBeInTheDocument();
-			expect(getByText('Personal')).toBeInTheDocument();
-			expect(getByText('Test Project')).toBeInTheDocument();
+			const select = getByTestId('variable-modal-scope-select');
+			await userEvent.click(select.querySelector('button') ?? select);
+
+			expect(screen.getByRole('option', { name: 'Global' })).toBeInTheDocument();
+			expect(screen.getByRole('option', { name: 'Personal' })).toBeInTheDocument();
+			expect(screen.getByRole('option', { name: 'Test Project' })).toBeInTheDocument();
 		});
 
 		it('should hide scope field when global scope is pre-selected via projectId prop', () => {
