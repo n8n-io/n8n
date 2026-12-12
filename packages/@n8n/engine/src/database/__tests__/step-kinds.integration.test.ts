@@ -1,4 +1,4 @@
-import type { DataSource, QueryRunner } from '@n8n/typeorm';
+import type { DataSource } from '@n8n/typeorm';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import postgresVersions from 'n8n-containers/postgres-versions.json';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -12,6 +12,7 @@ import { generateId } from '../generate-id';
 import { AddStepKindsAndWorkflowStepRound1796083200000 } from '../migrations/1796083200000-AddStepKindsAndWorkflowStepRound';
 import { TypeOrmExecutionViewStore } from '../typeorm-execution-view-store';
 import { TypeOrmStepStore } from '../typeorm-step-store';
+import { migrate, waitUntilBlockedOnLock } from './migration-helpers';
 
 describe('step kinds and workflow_step_round (integration)', () => {
 	let container: StartedPostgreSqlContainer;
@@ -127,19 +128,6 @@ describe('step kinds and workflow_step_round (integration)', () => {
 		await repo.save(repo.create({ ...record, actions: [], payload: {} }));
 	}
 
-	/** Runs the migration of the step kinds in a transaction, as `runMigrations` does. */
-	async function migrate(queryRunner: QueryRunner, direction: 'up' | 'down'): Promise<void> {
-		const migration = new AddStepKindsAndWorkflowStepRound1796083200000();
-		await queryRunner.startTransaction();
-		try {
-			await migration[direction](queryRunner);
-			await queryRunner.commitTransaction();
-		} catch (error) {
-			await queryRunner.rollbackTransaction();
-			throw error;
-		}
-	}
-
 	/**
 	 * The other tests need the schema of the newest migration. A new query runner,
 	 * because a query runner caches the tables it changed, also in a transaction
@@ -149,23 +137,11 @@ describe('step kinds and workflow_step_round (integration)', () => {
 		const queryRunner = dataSource.createQueryRunner();
 		await queryRunner.connect();
 		try {
-			if (!(await queryRunner.hasTable('workflow_step_round'))) await migrate(queryRunner, 'up');
+			if (!(await queryRunner.hasTable('workflow_step_round')))
+				await migrate(queryRunner, new AddStepKindsAndWorkflowStepRound1796083200000(), 'up');
 		} finally {
 			await queryRunner.release();
 		}
-	}
-
-	async function waitUntilBlockedOnLock(pid: number): Promise<void> {
-		for (let attempt = 0; attempt < 500; attempt++) {
-			const [{ blocked }] = await dataSource.query<Array<{ blocked: number }>>(
-				`SELECT count(*)::int AS blocked FROM pg_stat_activity
-				 WHERE pid = $1 AND wait_event_type = 'Lock'`,
-				[pid],
-			);
-			if (blocked > 0) return;
-			await new Promise((resolve) => setTimeout(resolve, 10));
-		}
-		throw new Error(`The backend ${pid} did not block on a lock`);
 	}
 
 	async function indexDefinition(name: string): Promise<string | undefined> {
@@ -678,7 +654,7 @@ describe('step kinds and workflow_step_round (integration)', () => {
 		const queryRunner = dataSource.createQueryRunner();
 		await queryRunner.connect();
 		try {
-			await migrate(queryRunner, 'down');
+			await migrate(queryRunner, new AddStepKindsAndWorkflowStepRound1796083200000(), 'down');
 
 			expect(await stepColumns()).toEqual([]);
 			expect(await roundTable()).toEqual([]);
@@ -741,7 +717,12 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			await deletion.connect();
 			let migrating: Promise<void> | undefined;
 			try {
-				if (direction === 'up') await migrate(migrationRunner, 'down');
+				if (direction === 'up')
+					await migrate(
+						migrationRunner,
+						new AddStepKindsAndWorkflowStepRound1796083200000(),
+						'down',
+					);
 				const [{ pid }] = (await migrationRunner.query('SELECT pg_backend_pid() AS pid')) as Array<{
 					pid: number;
 				}>;
@@ -751,10 +732,14 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				await deletion.startTransaction();
 				await deletion.query('LOCK TABLE workflow_execution IN ROW EXCLUSIVE MODE');
 
-				migrating = migrate(migrationRunner, direction);
+				migrating = migrate(
+					migrationRunner,
+					new AddStepKindsAndWorkflowStepRound1796083200000(),
+					direction,
+				);
 				// The test awaits it below. A deadlock can end it before that.
 				migrating.catch(() => {});
-				await waitUntilBlockedOnLock(pid);
+				await waitUntilBlockedOnLock(dataSource, pid);
 
 				await deletion.query('DELETE FROM workflow_execution WHERE id = $1', [executionId]);
 				await deletion.commitTransaction();

@@ -127,6 +127,7 @@ export type {
 	StepExecutionRequest,
 	StepInputSources,
 	StepExecutionResult,
+	StepJournalAppender,
 	SubExecutionDeclaration,
 	SubExecutionMode,
 } from './dependencies';

@@ -40,6 +40,7 @@ const DEFAULT_ALLOWED_FILES = [
 	'packages/@n8n/engine/src/database/run-migrations.ts',
 	'packages/@n8n/engine/src/database/typeorm-execution-store.ts',
 	'packages/@n8n/engine/src/database/typeorm-execution-view-store.ts',
+	'packages/@n8n/engine/src/database/typeorm-step-journal-store.ts',
 	'packages/@n8n/engine/src/database/typeorm-step-store.ts',
 	'packages/@n8n/engine/src/runtime/create-engine-runtime.ts',
 ];
