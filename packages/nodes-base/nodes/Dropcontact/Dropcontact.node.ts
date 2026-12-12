@@ -4,10 +4,24 @@ import type {
 	INodeExecutionData,
 	INodeType,
 	INodeTypeDescription,
+	IWebhookFunctions,
+	IWebhookResponseData,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, NodeApiError, requestPath } from 'n8n-workflow';
+import { Time } from '@n8n/constants';
+import {
+	NodeConnectionTypes,
+	NodeApiError,
+	requestPath,
+	sleepUnlessExecutionCancelled,
+} from 'n8n-workflow';
 
 import { dropcontactApiRequest, mapPairedItemsFrom } from './GenericFunction';
+import { defaultWebhookDescription } from '../Webhook/description';
+
+const POLL_INTERVAL_MS = 10 * Time.seconds.toMilliseconds;
+const CALLBACK_WAIT_MS = Time.hours.toMilliseconds;
+
+type DropcontactWebhookEvent = { data: { request_id: string; data: IDataObject[] } };
 
 export class Dropcontact implements INodeType {
 	description: INodeTypeDescription = {
@@ -24,6 +38,15 @@ export class Dropcontact implements INodeType {
 		usableAsTool: true,
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
+		webhooks: [
+			{
+				...defaultWebhookDescription,
+				path: '',
+				restartWebhook: true,
+				httpMethod: 'POST',
+				responseMode: 'onReceived',
+			},
+		],
 		credentials: [
 			{
 				name: 'dropcontactApi',
@@ -60,6 +83,8 @@ export class Dropcontact implements INodeType {
 					{
 						name: 'Fetch Request',
 						value: 'fetchRequest',
+						description: 'Get the contact data of an earlier Enrich request from its request ID',
+						action: 'Get enrich results',
 					},
 				],
 				default: 'enrich',
@@ -92,7 +117,7 @@ export class Dropcontact implements INodeType {
 				default: '',
 			},
 			{
-				displayName: 'Simplify Output (Faster)',
+				displayName: 'Return Request ID Only',
 				name: 'simplify',
 				type: 'boolean',
 				displayOptions: {
@@ -102,9 +127,24 @@ export class Dropcontact implements INodeType {
 					},
 				},
 				default: false,
-				// eslint-disable-next-line n8n-nodes-base/node-param-description-boolean-without-whether
 				description:
-					'When off, waits for the contact data before completing. Waiting time can be adjusted with Extend Wait Time option. When on, returns a request_id that can be used later in the Fetch Request operation.',
+					'Whether to return the request_id at once, without waiting for the contact data. Use the Fetch Request operation later to get the data.',
+			},
+			{
+				displayName: 'Use Callback',
+				name: 'useCallback',
+				type: 'boolean',
+				displayOptions: {
+					show: {
+						resource: ['contact'],
+						operation: ['enrich'],
+						simplify: [false],
+					},
+				},
+				default: false,
+				description:
+					'Whether Dropcontact calls this workflow back when the contact data is ready, instead of the node asking for it every 10 seconds. If the data is not ready after 1 hour, the node returns the request_id.',
+				hint: 'Only works if Dropcontact can reach your n8n instance from the internet. If you self-host n8n behind a firewall or on localhost, keep this off.',
 			},
 			{
 				displayName: 'Additional Fields',
@@ -204,11 +244,12 @@ export class Dropcontact implements INodeType {
 						displayOptions: {
 							show: {
 								'/simplify': [false],
+								'/useCallback': [false],
 							},
 						},
-						default: 45,
+						default: 160,
 						description:
-							'When not simplifying the response, data will be fetched in two steps. This parameter controls how long to wait (in seconds) before trying the second step.',
+							'Maximum time to wait (in seconds) for the contact data. The node checks every 10 seconds and returns as soon as the data is ready.',
 					},
 					{
 						displayName: 'French Company Enrich',
@@ -240,6 +281,14 @@ export class Dropcontact implements INodeType {
 		],
 	};
 
+	async webhook(this: IWebhookFunctions): Promise<IWebhookResponseData> {
+		const events: DropcontactWebhookEvent[] = this.getRequestObject().body;
+		const contacts = events.flatMap((event) => event.data.data);
+		return {
+			workflowData: [this.helpers.returnJsonArray(contacts)],
+		};
+	}
+
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const entryData = this.getInputData();
 		const resource = this.getNodeParameter('resource', 0);
@@ -253,6 +302,8 @@ export class Dropcontact implements INodeType {
 				const options = this.getNodeParameter('options', 0);
 				const data = [];
 				const simplify = this.getNodeParameter('simplify', 0) as boolean;
+				const useCallback =
+					!simplify && (this.getNodeParameter('useCallback', 0, false) as boolean);
 
 				const siren = options.siren === true ? true : false;
 				const language = options.language ? options.language : 'en';
@@ -268,11 +319,16 @@ export class Dropcontact implements INodeType {
 					data.push(body);
 				}
 
+				const requestBody: IDataObject = { data, siren, language };
+				if (useCallback) {
+					requestBody.custom_callback_url = this.getWorkflowDataProxy(0).$execution.resumeUrl;
+				}
+
 				responseData = (await dropcontactApiRequest.call(
 					this,
 					'POST',
-					requestPath`/batch`,
-					{ data, siren, language },
+					requestPath`/v1/enrich/all`,
+					requestBody,
 					{},
 				)) as { request_id: string; error: string; success: boolean };
 
@@ -292,18 +348,35 @@ export class Dropcontact implements INodeType {
 					}
 				}
 
-				if (!simplify) {
-					const waitTime = this.getNodeParameter('options.waitTime', 0, 45) as number;
+				if (useCallback && responseData.success) {
+					await this.putExecutionToWait(new Date(Date.now() + CALLBACK_WAIT_MS));
+					return [
+						this.helpers.constructExecutionMetaData(
+							this.helpers.returnJsonArray({ request_id: responseData.request_id }),
+							{ itemData: mapPairedItemsFrom(entryData) },
+						),
+					];
+				}
 
-					const delay = async (ms: any) => await new Promise((res) => setTimeout(res, ms * 1000));
-					await delay(waitTime);
-					responseData = await dropcontactApiRequest.call(
-						this,
-						'GET',
-						requestPath`/batch/${responseData.request_id}`,
-						{},
-						{},
-					);
+				if (!simplify && responseData.success) {
+					const waitTime = this.getNodeParameter('options.waitTime', 0, 160) as number;
+					const requestId: string = responseData.request_id;
+					const deadline = Date.now() + waitTime * Time.seconds.toMilliseconds;
+
+					do {
+						await sleepUnlessExecutionCancelled(
+							this,
+							Math.min(POLL_INTERVAL_MS, Math.max(0, deadline - Date.now())),
+						);
+						responseData = await dropcontactApiRequest.call(
+							this,
+							'GET',
+							requestPath`/v1/enrich/all/${requestId}`,
+							{},
+							{},
+						);
+					} while (!responseData.success && !responseData.error && Date.now() < deadline);
+
 					if (!responseData.success) {
 						if (this.continueOnFail()) {
 							const executionData = this.helpers.constructExecutionMetaData(
@@ -313,6 +386,8 @@ export class Dropcontact implements INodeType {
 								},
 							);
 							returnData.push(...executionData);
+						} else if (responseData.error) {
+							throw new NodeApiError(this.getNode(), { error: responseData.reason });
 						} else {
 							throw new NodeApiError(this.getNode(), {
 								error: responseData.reason,
@@ -328,7 +403,7 @@ export class Dropcontact implements INodeType {
 							returnData.push(...executionData);
 						});
 					}
-				} else {
+				} else if (simplify) {
 					const executionData = this.helpers.constructExecutionMetaData(
 						this.helpers.returnJsonArray(responseData as IDataObject[]),
 						{
@@ -345,7 +420,7 @@ export class Dropcontact implements INodeType {
 					responseData = (await dropcontactApiRequest.call(
 						this,
 						'GET',
-						requestPath`/batch/${requestId}`,
+						requestPath`/v1/enrich/all/${requestId}`,
 						{},
 						{},
 					)) as { request_id: string; error: string; success: boolean };
