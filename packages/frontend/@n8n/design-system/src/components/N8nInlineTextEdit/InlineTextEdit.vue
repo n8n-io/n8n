@@ -152,7 +152,6 @@ defineExpose({ forceFocus, forceCancel });
 				ref="input"
 				v-bind="getInputAriaAttrs()"
 				:size="1"
-				:class="$style.inlineRenameInput"
 				data-test-id="inline-edit-input"
 				:style="computedContentStyles"
 				@input="onInput($event.target.value)"
@@ -172,6 +171,8 @@ defineExpose({ forceFocus, forceCancel });
 	cursor: pointer;
 	width: fit-content;
 	position: relative;
+	/* With auto-resize, Reka sets `all: unset` inline on the input. The input can only inherit this value. */
+	line-height: var(--n8n-inline-text-edit--line-height, var(--line-height--md));
 
 	&::after {
 		content: '';
@@ -221,25 +222,8 @@ defineExpose({ forceFocus, forceCancel });
 	}
 }
 
-.inlineRenameInput {
-	margin: 0;
-	padding: 0;
-	border: 0;
-	font: inherit;
-	letter-spacing: inherit;
-	color: inherit;
-	background: transparent;
-	outline: none;
-}
-
-/* Keep after `font: inherit`, which also resets line-height. Both states then share the same baseline. */
-.inlineRenamePreview,
-.inlineRenameInput {
-	display: block;
-	line-height: var(--n8n-inline-text-edit--line-height, var(--line-height--md));
-}
-
 .inlineRenamePreview {
+	display: block;
 	width: fit-content;
 	white-space: nowrap;
 	text-overflow: ellipsis;
