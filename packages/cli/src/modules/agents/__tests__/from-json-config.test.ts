@@ -251,6 +251,35 @@ describe('buildFromJson()', () => {
 		expect(await build()).not.toContain('Preview chat policy');
 	});
 
+	// AGENT-1205: The preview chat policy must name n8n Assistant, suggest it without claiming it is the only edit path, and include the n8n editor and MCP as other edit paths.
+	it('names n8n Assistant and mentions the n8n editor and MCP in the preview chat policy', async () => {
+		const agent = await buildFromJson(
+			makeConfig(),
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider: makeMockCredentialProvider(),
+				memoryFactory: makeMockMemoryFactory(),
+				previewChat: true,
+			},
+		);
+
+		const instructions = agent.snapshot.instructions ?? '';
+		const policyStart = instructions.indexOf('### Preview chat policy');
+		expect(policyStart).toBeGreaterThan(-1);
+		const policy = instructions.slice(policyStart);
+		const editInstruction = policy
+			.split('\n')
+			.find((line) => line.includes('suggest asking the n8n Assistant'));
+
+		expect(instructions).not.toMatch(/\bAI Assistant\b/i);
+		expect(editInstruction).toContain('suggest asking the n8n Assistant to edit the agent');
+		expect(editInstruction).toContain('Do not say the n8n Assistant is the only way to edit you');
+		expect(editInstruction).toContain(
+			'if asked how to edit your setup, also mention that the user can edit you in the n8n editor or through MCP',
+		);
+	});
+
 	it('handles multi-slash model string for aggregator providers', async () => {
 		const agent = await buildFromJson(
 			makeConfig({ model: 'openrouter/amazon/nova-micro-v1' }),
