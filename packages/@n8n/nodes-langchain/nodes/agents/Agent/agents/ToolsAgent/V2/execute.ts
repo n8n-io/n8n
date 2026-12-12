@@ -20,6 +20,7 @@ import type { IExecuteFunctions, INodeExecutionData, ISupplyDataFunctions } from
 import assert from 'node:assert';
 
 import { loadMemory } from '@utils/agent-execution';
+import { consumeAgentStream } from '@utils/agent-execution/consumeAgentStream';
 import { createRunCancellation } from '@utils/agent-execution/createRunCancellation';
 import { getPromptInputByType } from '@utils/helpers';
 import {
@@ -169,8 +170,7 @@ async function processEventStream(
 	// so a missing end event is the only sign a run produced nothing usable.
 	const pendingChunksByRun = new Map<string, string[]>();
 
-	ctx.sendChunk('begin', itemIndex);
-	for await (const event of eventStream) {
+	await consumeAgentStream(ctx, itemIndex, eventStream, (event, send) => {
 		// Stream chat model tokens as they come in
 		switch (event.event) {
 			case 'on_chat_model_stream': {
@@ -192,7 +192,7 @@ async function processEventStream(
 				// Only a turn that produced no tool calls is the actual answer
 				if (toolCalls.length === 0) {
 					for (const chunkText of pending) {
-						ctx.sendChunk('item', itemIndex, chunkText);
+						send(chunkText);
 
 						agentResult.output += chunkText;
 					}
@@ -233,8 +233,8 @@ async function processEventStream(
 			default:
 				break;
 		}
-	}
-	ctx.sendChunk('end', itemIndex);
+	});
+	await Promise.resolve(ctx.sendChunk('end', itemIndex));
 
 	return agentResult;
 }
@@ -404,6 +404,7 @@ export async function toolsAgentExecute(
 					if (memory) {
 						memoryLoads++;
 					}
+					await Promise.resolve(this.sendChunk('begin', itemIndex));
 					const eventStream = executorWithTracing.streamEvents(
 						{
 							...invokeParams,

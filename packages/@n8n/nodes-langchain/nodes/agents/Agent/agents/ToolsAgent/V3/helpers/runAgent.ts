@@ -115,6 +115,7 @@ export async function runAgent(
 		if (memory && memoryHits) {
 			memoryHits.loads++;
 		}
+		await Promise.resolve(ctx.sendChunk('begin', itemIndex));
 		const eventStream = executorWithTracing.streamEvents(
 			{
 				...invokeParams,

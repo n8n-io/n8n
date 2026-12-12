@@ -917,11 +917,18 @@ describe('toolsAgentExecute', () => {
 				ensureWithConfig(mockExecutor) as any,
 			);
 
+			const delivered: string[] = [];
+			mockContext.sendChunk.mockImplementation(async (type, _index, content) => {
+				await new Promise<void>((resolve) => setImmediate(resolve));
+				delivered.push(type === 'item' ? String(content) : type);
+			});
+
 			const result = await toolsAgentExecute.call(mockContext);
 
 			expect(mockContext.sendChunk).toHaveBeenCalledWith('begin', 0);
 			expect(mockContext.sendChunk).toHaveBeenCalledWith('item', 0, 'Hello ');
 			expect(mockContext.sendChunk).toHaveBeenCalledWith('item', 0, 'world!');
+			expect(delivered).toEqual(['begin', 'Hello ', 'world!', 'end']);
 			expect(mockContext.sendChunk).toHaveBeenCalledWith('end', 0);
 			expect(mockExecutor.streamEvents).toHaveBeenCalledTimes(1);
 			expect(result[0]).toHaveLength(1);
