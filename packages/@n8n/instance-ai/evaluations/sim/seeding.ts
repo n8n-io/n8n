@@ -92,27 +92,63 @@ export function substituteStrings(value: unknown, substitute: (text: string) => 
 	}
 }
 
-const DATE_TOKEN = /\{\{(date|datetime):([+-]\d+)([dhm])(?:\|([^}]+))?\}\}/g;
+const DATE_TOKEN = /\{\{(date|datetime):([+-]\d+)(mo|[dhm])(?:\|([^}]+))?\}\}/g;
 const UNIT_MS = { d: 86_400_000, h: 3_600_000, m: 60_000 };
+
+/** The calendar fields of a moment in a time zone. */
+const localParts = (at: number, timeZone: string): Record<string, string> =>
+	Object.fromEntries(
+		new Intl.DateTimeFormat('en-CA', {
+			timeZone,
+			hourCycle: 'h23',
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit',
+			hour: '2-digit',
+			minute: '2-digit',
+		})
+			.formatToParts(at)
+			.map((part) => [part.type, part.value]),
+	);
+
+/** The same local time `months` calendar months away. A day past the end of that month becomes its last day. */
+const shiftMonths = (at: number, months: number, timeZone: string): number => {
+	const { year, month, day } = localParts(at, timeZone);
+	const target = Number(month) - 1 + months;
+	const lastDay = new Date(Date.UTC(Number(year), target + 1, 0)).getUTCDate();
+	return (
+		at +
+		Date.UTC(Number(year), target, Math.min(Number(day), lastDay)) -
+		Date.UTC(Number(year), Number(month) - 1, Number(day))
+	);
+};
 
 /**
  * Stored data is used on later days: a date the case gives relative to now is kept as
- * `{{date:+2d}}` (`YYYY-MM-DD`) or `{{datetime:-3h}}` (an ISO time), and filled in here. A
- * format can follow a `|`, from YYYY, MM, DD, HH and mm: `{{date:+2d|DD/MM}}`.
+ * `{{date:+2d}}` (`YYYY-MM-DD`), `{{date:-1mo|YYYY-MM}}` or `{{datetime:-3h}}` (an ISO time),
+ * and filled in here, as the date in `timeZone`. A format can follow a `|`, from YYYY, MM, DD,
+ * HH and mm: `{{date:+2d|DD/MM}}`.
  */
-export const fillDates = (text: string, now = Date.now()): string =>
+export const fillDates = (text: string, timeZone = 'UTC', now = Date.now()): string =>
 	text.replace(
 		DATE_TOKEN,
-		(_, kind: string, amount: string, unit: keyof typeof UNIT_MS, format?: string) => {
-			// ponytail: UTC only; add the world's timezone when a case needs a local date near midnight.
-			const iso = new Date(now + Number(amount) * UNIT_MS[unit]).toISOString();
-			if (!format) return kind === 'date' ? iso.slice(0, 10) : iso;
+		(_, kind: string, amount: string, unit: 'mo' | keyof typeof UNIT_MS, format?: string) => {
+			const at =
+				unit === 'mo'
+					? shiftMonths(now, Number(amount), timeZone)
+					: now + Number(amount) * UNIT_MS[unit];
+			const local = localParts(at, timeZone);
+			if (!format) {
+				return kind === 'date'
+					? `${local.year}-${local.month}-${local.day}`
+					: new Date(at).toISOString();
+			}
 			const parts: Record<string, string> = {
-				YYYY: iso.slice(0, 4),
-				MM: iso.slice(5, 7),
-				DD: iso.slice(8, 10),
-				HH: iso.slice(11, 13),
-				mm: iso.slice(14, 16),
+				YYYY: local.year,
+				MM: local.month,
+				DD: local.day,
+				HH: local.hour,
+				mm: local.minute,
 			};
 			return format.replace(/YYYY|MM|DD|HH|mm/g, (part) => parts[part]);
 		},
@@ -166,10 +202,15 @@ export async function seed(
 			) ?? pending[0];
 		pending.splice(pending.indexOf(service), 1);
 		const world = structuredClone(worlds[service.slug] ?? PERSONA_WORLD);
-		substituteStrings(world, (value) =>
-			[...known].reduce((result, [from, to]) => replaceWholeId(result, from, to), fillDates(value)),
-		);
+		const timeZone =
+			isRecord(world) && typeof world.timezone === 'string' ? world.timezone : undefined;
 		try {
+			substituteStrings(world, (value) =>
+				[...known].reduce(
+					(result, [from, to]) => replaceWholeId(result, from, to),
+					fillDates(value, timeZone),
+				),
+			);
 			Object.assign(seeded.refs, await admin.seedWorld(seeded.tenant, service.slug, world));
 		} catch (error) {
 			seeded.errors.push({ service: service.slug, message: getErrorMessage(error) });

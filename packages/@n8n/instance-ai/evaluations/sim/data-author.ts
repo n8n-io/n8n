@@ -82,7 +82,9 @@ Dates. The data is kept and used on later days. Never write a calendar date that
 that the case gives relative to now ("due in 2 days", "received yesterday"), write {{date:+2d}} or {{date:-1d}}
 (a YYYY-MM-DD date) or {{datetime:-3h}} (an ISO time) inside the value: it is filled in when the data is loaded,
 and you see the result when you read it back. For another format, add it after a "|", from YYYY, MM, DD, HH and
-mm: {{date:+2d|DD/MM}}. A date the case gives as a fixed date stays as written.
+mm: {{date:+2d|DD/MM}}. Count calendar months with "mo": last month is {{date:-1mo|YYYY-MM}}, never a number of
+days. The date is the date in the "timezone" of the world: set it to the time zone that the case names. A date the
+case gives as a fixed date stays as written.
 
 Gaps. When a service cannot hold something the case needs (a field it drops, a past date it will not take, an
 action it does not have), try another way to write it, at most three ways. If none works, leave it out and name
