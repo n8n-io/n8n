@@ -648,7 +648,7 @@ export abstract class BaseCommand<F = never> {
 
 			case 'sandbox': {
 				const { CodeSandboxModule } = await import('@n8n/backend-module-code-sandbox');
-				Container.get(CodeSandboxModule).start();
+				await Container.get(CodeSandboxModule).start();
 				return;
 			}
 
