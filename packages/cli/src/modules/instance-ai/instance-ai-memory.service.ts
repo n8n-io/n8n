@@ -279,6 +279,12 @@ function buildLogDerivedSnapshots(
 	return { entries };
 }
 
+/** The user who acts on a thread, also for a self-healing thread, which runs for a user. */
+function threadActorId(resourceId: string): string | undefined {
+	if (!isSelfHealingResourceId(resourceId)) return resourceId;
+	return resourceId.slice(SELF_HEALING_RESOURCE_PREFIX.length) || undefined;
+}
+
 @Service()
 export class InstanceAiMemoryService {
 	private readonly instanceAiConfig: InstanceAiConfig;
@@ -304,10 +310,7 @@ export class InstanceAiMemoryService {
 	/** Resolve the actor for background cleanup without granting thread access. */
 	async getThreadActorId(threadId: string): Promise<string | undefined> {
 		const thread = await this.agentMemory.getThread(threadId);
-		if (!thread) return undefined;
-		if (!isSelfHealingResourceId(thread.resourceId)) return thread.resourceId;
-
-		return thread.resourceId.slice(SELF_HEALING_RESOURCE_PREFIX.length) || undefined;
+		return thread ? threadActorId(thread.resourceId) : undefined;
 	}
 
 	async listThreadHistory(
@@ -766,7 +769,7 @@ export class InstanceAiMemoryService {
 	 * before the next thread once `signal` aborts.
 	 */
 	async cleanupExpiredThreads(
-		onThreadDeleted?: (threadId: string) => Promise<void>,
+		onThreadDeleted?: (threadId: string, actorId: string | undefined) => Promise<void>,
 		signal?: AbortSignal,
 	): Promise<number> {
 		const ttlDays = this.instanceAiConfig.threadTtlDays;
@@ -792,7 +795,7 @@ export class InstanceAiMemoryService {
 				if (signal?.aborted) break;
 				if (thread.updatedAt < cutoff) {
 					try {
-						await onThreadDeleted?.(thread.id);
+						await onThreadDeleted?.(thread.id, threadActorId(thread.resourceId));
 						await this.deleteThread(thread.id);
 						deletedCount++;
 						deletedInPage++;

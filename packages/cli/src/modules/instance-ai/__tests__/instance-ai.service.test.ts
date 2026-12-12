@@ -1068,7 +1068,11 @@ describe('InstanceAiService — runtime workspace setup', () => {
 		service.browserSessionService = { findMcpServer: vi.fn(() => undefined) };
 		service.threadGrantRepo = { findKeys: vi.fn(async () => new Set<string>()) };
 		service.sandboxService = new InstanceAiSandboxService({
-			config: { sandboxEnabled: true, sandboxProvider: 'daytona' } as InstanceAiConfig,
+			config: {
+				sandboxEnabled: true,
+				sandboxEgressEnabled: true,
+				sandboxProvider: 'daytona',
+			} as InstanceAiConfig,
 			logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 			errorReporter: { error: vi.fn() } as unknown as ErrorReporter,
 			runState: {
@@ -1419,7 +1423,11 @@ describe('InstanceAiService — runtime workspace setup', () => {
 		service.browserSessionService = { findMcpServer: vi.fn(() => undefined) };
 		service.threadGrantRepo = { findKeys: vi.fn(async () => new Set<string>()) };
 		service.sandboxService = new InstanceAiSandboxService({
-			config: { sandboxEnabled: true, sandboxProvider: 'daytona' } as InstanceAiConfig,
+			config: {
+				sandboxEnabled: true,
+				sandboxEgressEnabled: true,
+				sandboxProvider: 'daytona',
+			} as InstanceAiConfig,
 			logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 			errorReporter: { error: vi.fn() } as unknown as ErrorReporter,
 			runState: {
@@ -2364,11 +2372,11 @@ describe('InstanceAiService — expired data pruning', () => {
 
 type ExpiredThreadPruneServiceInternals = {
 	pruneExpiredThreads: (signal?: AbortSignal) => Promise<void>;
-	clearThreadState: MockedFunction<(threadId: string) => Promise<void>>;
+	clearThreadState: MockedFunction<(threadId: string, userId?: string) => Promise<void>>;
 	memoryService: {
 		cleanupExpiredThreads: MockedFunction<
 			(
-				onThreadDeleted?: (threadId: string) => Promise<void>,
+				onThreadDeleted?: (threadId: string, actorId: string | undefined) => Promise<void>,
 				signal?: AbortSignal,
 			) => Promise<number>
 		>;
@@ -2392,14 +2400,15 @@ describe('InstanceAiService — expired thread pruning', () => {
 	it('delegates to the memory service and clears state for deleted threads', async () => {
 		const service = createExpiredThreadPruneService();
 		service.memoryService.cleanupExpiredThreads.mockImplementation(async (onThreadDeleted) => {
-			await onThreadDeleted?.('thread-1');
+			await onThreadDeleted?.('thread-1', 'user-1');
 			return 1;
 		});
 
 		await service.pruneExpiredThreads();
 
 		expect(service.memoryService.cleanupExpiredThreads).toHaveBeenCalledTimes(1);
-		expect(service.clearThreadState).toHaveBeenCalledWith('thread-1');
+		// The owner lets sandbox cleanup authenticate through the Daytona proxy.
+		expect(service.clearThreadState).toHaveBeenCalledWith('thread-1', 'user-1');
 	});
 
 	it('passes the signal to the memory service', async () => {

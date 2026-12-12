@@ -452,7 +452,7 @@ describe('AssistantTurnEnvironmentFactory', () => {
 					async () => ({ enabled: sandboxEnabled, provider: 'local' }) as unknown as SandboxConfig,
 				);
 
-				const { context } = await factory.create(params, runtime);
+				const { context, orchestrationContext } = await factory.create(params, runtime);
 
 				expect(fields.skillsService.loadSkills).toHaveBeenCalledWith(
 					expect.objectContaining({ appBuildingEnabled: expected }),
@@ -460,6 +460,7 @@ describe('AssistantTurnEnvironmentFactory', () => {
 				);
 				expect(context.appService !== undefined).toBe(expected);
 				expect(context.workspace !== undefined).toBe(expected);
+				expect(orchestrationContext.sandboxNetworkAccessDisabled).toBe(false);
 			},
 		);
 
@@ -480,6 +481,28 @@ describe('AssistantTurnEnvironmentFactory', () => {
 				expect(context.workspaceRoot).toBe('/home/user/workspace');
 				expect(context.fallbackWorkspaceRoot).toBe('/home/daytona/workspace');
 				expect(orchestrationContext.workspaceRoot).toBe('/home/user/workspace');
+			},
+		);
+
+		it.each([
+			{ egress: undefined, expected: false },
+			{ egress: 'public', expected: false },
+			{ egress: 'none', expected: true },
+		])(
+			'tells the prompt whether the sandbox has network access (egress: $egress)',
+			async ({ egress, expected }) => {
+				const { factory, fields } = createSetupFactory();
+				fields.settingsService.getSandboxStatus.mockReturnValue({
+					workflowBuilderAvailable: true,
+				});
+				const runtime = createRuntime();
+				runtime.sandbox.resolveConfig = vi.fn(
+					async () => ({ enabled: true, provider: 'daytona', egress }) as unknown as SandboxConfig,
+				);
+
+				const { orchestrationContext } = await factory.create(params, runtime);
+
+				expect(orchestrationContext.sandboxNetworkAccessDisabled).toBe(expected);
 			},
 		);
 

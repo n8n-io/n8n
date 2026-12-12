@@ -2002,7 +2002,8 @@ export class InstanceAiService {
 	private async pruneExpiredThreads(signal?: AbortSignal): Promise<void> {
 		try {
 			await this.memoryService.cleanupExpiredThreads(
-				async (threadId) => await this.clearThreadState(threadId),
+				// The owner lets cleanup delete Daytona sandboxes through the proxy.
+				async (threadId, actorId) => await this.clearThreadState(threadId, actorId),
 				signal,
 			);
 		} catch (error: unknown) {

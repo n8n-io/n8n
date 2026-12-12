@@ -1764,6 +1764,34 @@ describe('InstanceAiMemoryService.cleanupExpiredThreads', () => {
 		dateNow.mockRestore();
 	});
 
+	it('gives the callback the user who acts on each expired thread', async () => {
+		const dateNow = vi
+			.spyOn(Date, 'now')
+			.mockReturnValue(new Date('2026-05-15T00:00:00.000Z').getTime());
+		const userThread = makeThread('expired-1', '2026-05-01T00:00:00.000Z');
+		const selfHealingThread = {
+			...makeThread('expired-2', '2026-05-02T00:00:00.000Z'),
+			resourceId: 'ia-self-healing:user-2',
+		};
+		mockListThreads.mockResolvedValue({
+			threads: [userThread, selfHealingThread],
+			total: 2,
+			page: 0,
+			hasMore: false,
+		});
+		const onThreadDeleted = vi.fn(async () => {});
+
+		const service = createService({ threadTtlDays: 7 });
+		await service.cleanupExpiredThreads(onThreadDeleted);
+
+		expect(onThreadDeleted.mock.calls).toEqual([
+			['expired-1', 'user-1'],
+			['expired-2', 'user-2'],
+		]);
+
+		dateNow.mockRestore();
+	});
+
 	it('stops before the next thread once the signal is aborted', async () => {
 		const dateNow = vi
 			.spyOn(Date, 'now')

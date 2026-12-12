@@ -20,9 +20,9 @@ import {
 } from '@n8n/instance-ai';
 import type { ErrorReporter } from 'n8n-core';
 import { lowercaseUuidSchema } from '@n8n/api-types';
-import { OperationalError, UnexpectedError } from '@n8n/errors';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { nanoid } from 'nanoid';
-import { v5 as uuidv5 } from 'uuid';
+import { v5 as uuidv5, validate as isUuid } from 'uuid';
 
 import { callAiServiceWithRetry } from '@/utils/ai-service-retry';
 
@@ -35,6 +35,20 @@ import { normalizeSandboxProvider, requireN8nSandboxServiceUrl } from '../sandbo
 const SANDBOX_NAME_MAX_LEN = 63;
 const SANDBOX_LABEL_MAX_LEN = 63;
 const NAME_PREFIX_SLUG_MAX_LEN = 24;
+/** Marks the names of sandboxes without outbound network access. */
+const NO_EGRESS_NAME_SUFFIX = '-noegress';
+const UUID_LENGTH = 36;
+/** Starts the names of v1 sandboxes without egress: `instance-ai-thread-<threadId>-noegress` is too long. */
+const V1_NO_EGRESS_NAME_START = 'instance-ai-';
+/** The longest prefix that fits in front of the name of a sandbox without egress, for each scheme. */
+const NO_EGRESS_NAME_PREFIX_MAX_LEN: Record<SandboxIdentityScheme, number> = {
+	assistant:
+		SANDBOX_NAME_MAX_LEN - ('assistant-'.length + UUID_LENGTH + NO_EGRESS_NAME_SUFFIX.length) - 1,
+	'instance-ai':
+		SANDBOX_NAME_MAX_LEN -
+		(V1_NO_EGRESS_NAME_START.length + UUID_LENGTH + NO_EGRESS_NAME_SUFFIX.length) -
+		1,
+};
 const DEFAULT_SANDBOX_TTL_MS = 15 * 60 * 1000;
 
 /** Cached runtime sandbox + workspace pair for a single thread. */
@@ -43,6 +57,8 @@ export type RuntimeSandboxEntry = {
 	sandbox: NonNullable<Awaited<ReturnType<typeof createSandbox>>>;
 	workspace: NonNullable<ReturnType<typeof createWorkspace>>;
 	configFingerprint: string;
+	/** The sandbox has no outbound network access, so setup cannot install packages. */
+	noEgress: boolean;
 	/** Prebaked bundles already verified in this sandbox, shared across runs. */
 	verifiedBundles: VerifiedWorkspaceBundles;
 	setupComplete: boolean;
@@ -52,6 +68,7 @@ export type RuntimeSandboxEntry = {
 };
 
 type SandboxCacheState = { fingerprint: string; config?: SandboxConfig };
+type DaytonaSandboxConfig = Extract<SandboxConfig, { enabled: true; provider: 'daytona' }>;
 
 function sandboxConfigFingerprint(config: object): string {
 	return createHash('sha256').update(JSON.stringify(config)).digest('hex');
@@ -77,30 +94,69 @@ function slugifySandboxLabel(value: string, maxLen: number): string {
  * How a thread id becomes a sandbox identity. Each scheme has its own base
  * name, so two runtimes that receive the same thread id never share a sandbox.
  * - `instance-ai`: the Assistant v1 runtime. Never change it: existing
- *   sandboxes are found again by this name.
+ *   sandboxes are found again by this name. Without egress, the thread id must
+ *   be a UUID.
  * - `assistant`: the Assistant agent on the Agents runtime. The thread id must
  *   be a lowercase UUID, and the name always keeps the full thread id.
  */
 export type SandboxIdentityScheme = 'instance-ai' | 'assistant';
 
-function getThreadScopedSandboxName(threadId: string, scheme: SandboxIdentityScheme): string {
+/**
+ * A sandbox without egress gets its own name: providers reattach a sandbox by its
+ * name, and keep the egress setting the sandbox was created with. Names of
+ * sandboxes with egress never change, so existing sandboxes are found again.
+ */
+function getThreadScopedSandboxName(
+	threadId: string,
+	scheme: SandboxIdentityScheme,
+	noEgress = false,
+): string {
 	if (scheme === 'assistant') {
 		// Daytona names are lowercase, so a thread id that is not canonical could
 		// give the same name as another thread id.
 		if (!lowercaseUuidSchema.safeParse(threadId).success) {
 			throw new UnexpectedError('The Assistant sandbox identity needs a lowercase UUID thread ID');
 		}
-		return `assistant-${threadId}`;
+		return `assistant-${threadId}${noEgress ? NO_EGRESS_NAME_SUFFIX : ''}`;
+	}
+	if (noEgress) {
+		// `instance-ai-thread-<threadId>-noegress` is one character too long, so this name
+		// starts differently. The name is never cut, so the thread id must be a UUID.
+		if (!isUuid(threadId)) {
+			throw new UnexpectedError('A v1 sandbox without egress needs a UUID thread ID');
+		}
+		// Lowercase, as the slug of the name with egress is.
+		return `${V1_NO_EGRESS_NAME_START}${threadId.toLowerCase()}${NO_EGRESS_NAME_SUFFIX}`;
 	}
 	return `instance-ai-thread-${threadId}`;
+}
+
+/**
+ * Returns an error message when the name prefix does not fit in front of the
+ * name of a sandbox without egress. The prefix and the thread id are never cut.
+ * Startup checks the Agents runtime limit. The v1 limit is shorter and is checked
+ * only when a v1 sandbox is created: v1 with a prefix and without egress is rare.
+ */
+export function getNoEgressNamePrefixError(
+	namePrefix: string,
+	scheme: SandboxIdentityScheme = 'assistant',
+): string | null {
+	const maxLength = NO_EGRESS_NAME_PREFIX_MAX_LEN[scheme];
+	const prefixSlug = slugifySandboxName(namePrefix, Number.MAX_SAFE_INTEGER);
+	if (prefixSlug.length <= maxLength) return null;
+	const runtime = scheme === 'assistant' ? 'Assistant' : 'Assistant v1';
+	return `N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most ${maxLength} characters when outbound network access from ${runtime} sandboxes is off. Use a shorter prefix.`;
 }
 
 function buildThreadScopedSandboxName(
 	threadId: string,
 	namePrefix: string | undefined,
 	scheme: SandboxIdentityScheme,
+	noEgress: boolean,
 ): string {
-	if (scheme === 'assistant') return buildAssistantSandboxName(threadId, namePrefix);
+	if (scheme === 'assistant' || noEgress) {
+		return buildUncutSandboxName(threadId, namePrefix, scheme, noEgress);
+	}
 
 	const parts: string[] = [];
 	if (namePrefix) {
@@ -122,8 +178,18 @@ function buildThreadScopedSandboxName(
  * is too long, shorten the prefix: it is the same for all threads of the
  * instance, so a shorter prefix cannot make two threads share a name.
  */
-function buildAssistantSandboxName(threadId: string, namePrefix: string | undefined): string {
-	const baseName = getThreadScopedSandboxName(threadId, 'assistant');
+function buildUncutSandboxName(
+	threadId: string,
+	namePrefix: string | undefined,
+	scheme: SandboxIdentityScheme,
+	noEgress: boolean,
+): string {
+	if (noEgress && namePrefix) {
+		const prefixError = getNoEgressNamePrefixError(namePrefix, scheme);
+		// An admin setting causes this, and a retry does not fix it.
+		if (prefixError) throw new UserError(prefixError);
+	}
+	const baseName = getThreadScopedSandboxName(threadId, scheme, noEgress);
 	const prefixBudget = Math.min(
 		NAME_PREFIX_SLUG_MAX_LEN,
 		SANDBOX_NAME_MAX_LEN - baseName.length - 1,
@@ -136,12 +202,14 @@ function buildThreadScopedSandboxLabels(
 	threadId: string,
 	namePrefix: string | undefined,
 	scheme: SandboxIdentityScheme,
+	noEgress: boolean,
 ): Record<string, string> {
-	const baseName = getThreadScopedSandboxName(threadId, scheme);
+	const baseName = getThreadScopedSandboxName(threadId, scheme, noEgress);
 	const labels: Record<string, string> = {
 		'n8n-builder': slugifySandboxLabel(baseName, SANDBOX_LABEL_MAX_LEN),
 		thread_id: slugifySandboxLabel(threadId, SANDBOX_LABEL_MAX_LEN),
 	};
+	if (noEgress) labels.egress = 'none';
 	if (namePrefix) labels.name_prefix = slugifySandboxLabel(namePrefix, SANDBOX_LABEL_MAX_LEN);
 	return labels;
 }
@@ -154,8 +222,15 @@ function buildThreadScopedSandboxLabels(
 const N8N_SANDBOX_THREAD_ID_NAMESPACE = '5e6c2f7a-93a1-4b0e-8f27-c1d6a3b9e514';
 
 /** The n8n sandbox service only accepts lowercase UUID ids, so hash the thread-scoped name into a stable UUIDv5. */
-function buildThreadScopedSandboxUuid(threadId: string, scheme: SandboxIdentityScheme): string {
-	return uuidv5(getThreadScopedSandboxName(threadId, scheme), N8N_SANDBOX_THREAD_ID_NAMESPACE);
+function buildThreadScopedSandboxUuid(
+	threadId: string,
+	scheme: SandboxIdentityScheme,
+	noEgress: boolean,
+): string {
+	return uuidv5(
+		getThreadScopedSandboxName(threadId, scheme, noEgress),
+		N8N_SANDBOX_THREAD_ID_NAMESPACE,
+	);
 }
 
 /**
@@ -170,17 +245,18 @@ function withThreadScopedSandboxIdentity(
 ): SandboxConfig {
 	if (!config.enabled) return config;
 
+	const noEgress = config.egress === 'none';
 	if (config.provider === 'n8n-sandbox') {
-		return { ...config, id: buildThreadScopedSandboxUuid(threadId, scheme) };
+		return { ...config, id: buildThreadScopedSandboxUuid(threadId, scheme, noEgress) };
 	}
 
-	const name = buildThreadScopedSandboxName(threadId, config.namePrefix, scheme);
+	const name = buildThreadScopedSandboxName(threadId, config.namePrefix, scheme, noEgress);
 	return {
 		...config,
 		id: name,
 		name,
 		labels: {
-			...buildThreadScopedSandboxLabels(threadId, config.namePrefix, scheme),
+			...buildThreadScopedSandboxLabels(threadId, config.namePrefix, scheme, noEgress),
 			...config.labels,
 		},
 	};
@@ -281,6 +357,7 @@ export class InstanceAiSandboxService {
 	getSandboxConfigFromEnv(): SandboxConfig {
 		const {
 			sandboxEnabled,
+			sandboxEgressEnabled,
 			sandboxProvider,
 			daytonaApiUrl,
 			daytonaApiKey,
@@ -306,10 +383,14 @@ export class InstanceAiSandboxService {
 			};
 		}
 
+		// Leave the field out when egress is on, so the config of existing sandboxes stays the same.
+		const egress = sandboxEgressEnabled ? {} : { egress: 'none' as const };
+
 		if (provider === 'daytona') {
 			return {
 				enabled: true,
 				provider: 'daytona',
+				...egress,
 				daytonaApiUrl: daytonaApiUrl || undefined,
 				daytonaApiKey: daytonaApiKey || undefined,
 				image: sandboxImage || undefined,
@@ -343,6 +424,7 @@ export class InstanceAiSandboxService {
 		return {
 			enabled: true,
 			provider: 'n8n-sandbox',
+			...egress,
 			serviceUrl: requireN8nSandboxServiceUrl(n8nSandboxServiceUrl),
 			apiKey: n8nSandboxServiceApiKey || undefined,
 			timeout: sandboxTimeout,
@@ -351,7 +433,7 @@ export class InstanceAiSandboxService {
 		};
 	}
 
-	async resolveSandboxConfig(user: User): Promise<SandboxConfig> {
+	async resolveSandboxConfig(user: Pick<User, 'id'>): Promise<SandboxConfig> {
 		const base = this.getSandboxConfigFromEnv();
 		if (!base.enabled) return base;
 		if (base.provider === 'daytona') {
@@ -386,25 +468,29 @@ export class InstanceAiSandboxService {
 				};
 			}
 
-			// Direct mode: Daytona credentials from env vars or admin credential
-			const daytona = await this.options.settingsService.resolveDaytonaConfig();
-			const daytonaApiKey = daytona.apiKey ?? base.daytonaApiKey;
-			if (!daytonaApiKey) {
-				throw new OperationalError(
-					'The Daytona sandbox is enabled in direct mode but no API key is configured. Set the Daytona API key environment variable or connect the Daytona credential.',
-				);
-			}
-			return {
-				...base,
-				daytonaApiUrl: daytona.apiUrl ?? base.daytonaApiUrl,
-				daytonaApiKey,
-			};
+			return await this.resolveDirectDaytonaConfig(base);
 		}
 		const sandbox = await this.options.settingsService.resolveN8nSandboxConfig();
 		return {
 			...base,
 			serviceUrl: sandbox.serviceUrl ?? base.serviceUrl,
 			apiKey: sandbox.apiKey ?? base.apiKey,
+		};
+	}
+
+	/** Direct mode: Daytona credentials from env vars or admin credential. */
+	private async resolveDirectDaytonaConfig(base: DaytonaSandboxConfig): Promise<SandboxConfig> {
+		const daytona = await this.options.settingsService.resolveDaytonaConfig();
+		const daytonaApiKey = daytona.apiKey ?? base.daytonaApiKey;
+		if (!daytonaApiKey) {
+			throw new OperationalError(
+				'The Daytona sandbox is enabled in direct mode but no API key is configured. Set the Daytona API key environment variable or connect the Daytona credential.',
+			);
+		}
+		return {
+			...base,
+			daytonaApiUrl: daytona.apiUrl ?? base.daytonaApiUrl,
+			daytonaApiKey,
 		};
 	}
 
@@ -530,6 +616,7 @@ export class InstanceAiSandboxService {
 
 		entry.setupPromise ??= setupSandboxWorkspace(entry.workspace, context, {
 			verifiedBundles: entry.verifiedBundles,
+			noEgress: entry.noEgress,
 		})
 			.then(() => {
 				entry.setupComplete = true;
@@ -610,6 +697,7 @@ export class InstanceAiSandboxService {
 			sandbox,
 			workspace,
 			configFingerprint: cacheState.fingerprint,
+			noEgress: config.egress === 'none',
 			verifiedBundles: new Map(),
 			setupComplete: false,
 			setupPromise: undefined,
@@ -698,57 +786,67 @@ export class InstanceAiSandboxService {
 				error: error instanceof Error ? error.message : String(error),
 			});
 		}
+		// The thread can also have a sandbox from before the egress setting changed.
+		await this.destroyUncachedSandbox(threadId, reason, userId, entry.sandbox.id);
 	}
 
 	/**
-	 * Delete the remote sandbox for a thread with no cache entry (after a
-	 * restart or an idle eviction). Only the n8n-sandbox provider supports
-	 * this: its id is recomputable from the thread id, and a delete for an id
-	 * that never existed is a cheap 404. Daytona is left to its own
-	 * auto-stop/auto-delete lifecycle.
+	 * Delete the remote sandboxes of a thread that are not in the cache: all of them
+	 * after a restart or an idle eviction, or the one from before the egress setting
+	 * changed. The identities are recomputable from the thread id, and a delete for a
+	 * sandbox that never existed is a cheap not-found. Daytona needs the user id of the
+	 * thread, because the assistant proxy authenticates as that user.
 	 */
 	private async destroyUncachedSandbox(
 		threadId: string,
 		reason: string,
 		userId?: string,
+		skipSandboxId?: string,
 	): Promise<void> {
 		try {
-			if (
-				!this.instanceAiConfig.sandboxEnabled ||
-				normalizeSandboxProvider(this.instanceAiConfig.sandboxProvider) !== 'n8n-sandbox'
-			)
-				return;
+			if (!this.instanceAiConfig.sandboxEnabled) return;
+			const provider = normalizeSandboxProvider(this.instanceAiConfig.sandboxProvider);
+			if (provider === 'daytona' && !userId && this.options.aiService.isProxyEnabled()) return;
 
 			await withSandboxLifecycleTrace(
 				threadId,
 				'destroy',
 				{ reason, cached: false },
 				async () => {
-					const base = this.getSandboxConfigFromEnv();
-					if (!base.enabled || base.provider !== 'n8n-sandbox') return;
-
-					const settings = await this.options.settingsService.resolveN8nSandboxConfig();
-					const config = withThreadScopedSandboxIdentity(
-						{
-							...base,
-							serviceUrl: settings.serviceUrl ?? base.serviceUrl,
-							apiKey: settings.apiKey ?? base.apiKey,
-						},
-						threadId,
-						this.identityScheme,
-					);
-					// Constructing the adapter makes no remote calls; destroy() issues the delete.
-					const sandbox = await createSandbox(config, {
-						logger: this.logger,
-						errorReporter: this.options.errorReporter,
-					});
-					await traceSandboxOperation(
-						'destroy-remote',
-						{
-							inputs: { sandboxId: sandbox?.id, provider: base.provider },
-						},
-						async () => await sandbox?.destroy?.(),
-					);
+					const resolved = await this.resolveCleanupSandboxConfig(provider, userId);
+					if (!resolved?.enabled) return;
+					// The egress setting can have changed since the sandbox was created, and each
+					// setting has its own identity, so delete both. A thread without a UUID can
+					// only have the sandbox with egress.
+					const configs: SandboxConfig[] = [
+						{ ...resolved, egress: undefined },
+						...(isUuid(threadId) ? [{ ...resolved, egress: 'none' as const }] : []),
+					];
+					for (const config of configs) {
+						const identified = withThreadScopedSandboxIdentity(
+							config,
+							threadId,
+							this.identityScheme,
+						);
+						if (identified.enabled && identified.id === skipSandboxId) continue;
+						// Constructing the adapter makes no remote calls; destroy() issues the delete.
+						const sandbox = await createSandbox(identified, {
+							logger: this.logger,
+							errorReporter: this.options.errorReporter,
+						});
+						await traceSandboxOperation(
+							'destroy-remote',
+							{
+								inputs: { sandboxId: sandbox?.id, provider: resolved.provider },
+							},
+							async () => {
+								// This process never started the sandbox. On Daytona, destroy() only deletes
+								// a sandbox the adapter acquired, and deleteRemote() deletes it by name.
+								if (sandbox?.deleteRemote) await sandbox.deleteRemote();
+								else await sandbox?.destroy?.();
+							},
+						);
+					}
 				},
 				{ resolveConfig: this.lifecycleTraceConfig(threadId, userId) },
 			);
@@ -759,6 +857,28 @@ export class InstanceAiSandboxService {
 				error: error instanceof Error ? error.message : String(error),
 			});
 		}
+	}
+
+	private async resolveCleanupSandboxConfig(
+		provider: ReturnType<typeof normalizeSandboxProvider>,
+		userId: string | undefined,
+	): Promise<SandboxConfig | undefined> {
+		const base = this.getSandboxConfigFromEnv();
+		if (!base.enabled) return undefined;
+		if (provider === 'daytona' && base.provider === 'daytona') {
+			// Only the proxy needs the user: it authenticates as the thread owner.
+			if (!this.options.aiService.isProxyEnabled()) {
+				return await this.resolveDirectDaytonaConfig(base);
+			}
+			return userId ? await this.resolveSandboxConfig({ id: userId }) : undefined;
+		}
+		if (base.provider !== 'n8n-sandbox') return undefined;
+		const settings = await this.options.settingsService.resolveN8nSandboxConfig();
+		return {
+			...base,
+			serviceUrl: settings.serviceUrl ?? base.serviceUrl,
+			apiKey: settings.apiKey ?? base.apiKey,
+		};
 	}
 
 	private lifecycleTraceConfig(threadId: string, userId?: string) {
