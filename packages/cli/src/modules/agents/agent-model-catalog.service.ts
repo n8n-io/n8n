@@ -20,6 +20,7 @@ import {
 } from './builder/builder-model-live-lookup.service';
 import type { ModelChoice } from './builder/model-lookup.types';
 import { AgentDefaultModelResolverService } from './agent-default-model-resolver.service';
+import { CHAT_MODEL_NODE_PROVIDER } from './json-config/chat-model-node';
 import { stripSnapshotSuffix } from './utils/model-snapshot-alias';
 import { normalizeProviderModelId } from './utils/provider-model-id';
 
@@ -84,6 +85,20 @@ export class AgentModelCatalogService {
 			);
 		}
 
+		if (provider === CHAT_MODEL_NODE_PROVIDER) {
+			return await this.modelsFromLiveLookup(
+				provider,
+				credentialId,
+				async () =>
+					await this.builderModelLiveLookupService.lookupChatModelNodeModels(
+						user,
+						projectId,
+						credentialId,
+					),
+				'endpoint-only',
+			);
+		}
+
 		const credentialType = getProviderCredentialType(provider);
 		if (!credentialType) return await this.unverifiedCatalog(provider);
 
@@ -118,7 +133,10 @@ export class AgentModelCatalogService {
 	}
 
 	private async unverifiedCatalog(provider: string): Promise<AgentProviderModelsResponse> {
-		if (provider === 'ollama') return { provider, verified: false, models: [] };
+		// These providers have no static catalog: only the credential can list their models.
+		if (provider === 'ollama' || provider === CHAT_MODEL_NODE_PROVIDER) {
+			return { provider, verified: false, models: [] };
+		}
 		const models = await this.getCatalogModels(provider);
 		return { provider, verified: false, models: Object.values(models) };
 	}
