@@ -17,6 +17,15 @@ describe('buildExecutionScopeKey', () => {
 		});
 	});
 
+	it('marks the key of a globally unique execution id', () => {
+		expect(buildExecutionScopeKey('42', 'webhook', true)).toEqual({
+			value: 'e:42',
+			singleUse: false,
+			executionId: '42',
+			hasGloballyUniqueExecutionId: true,
+		});
+	});
+
 	it('builds a new single-use key when the execution has no id', () => {
 		const first = buildExecutionScopeKey(undefined, 'manual');
 		const second = buildExecutionScopeKey(undefined, 'manual');

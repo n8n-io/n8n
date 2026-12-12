@@ -1,6 +1,7 @@
 import { SsrfProtectionService } from '@n8n/backend-network';
 import {
 	CodeExecutionBackend,
+	type CodeTaskRequest,
 	EventService,
 	toCodeTaskRequest,
 	UrlService,
@@ -82,6 +83,16 @@ class UnimplementedExternalSecretsProxy extends ExternalSecretsProxy {
 const unimplementedExternalSecretsProxy = new UnimplementedExternalSecretsProxy();
 
 /**
+ * Builds the code task request of an Engine v2 step. The execution id is a UUID v7,
+ * so the request says that the id is unique without the instance id.
+ */
+function toEngineCodeTaskRequest(
+	...args: Parameters<IWorkflowExecuteAdditionalData['startRunnerTask']>
+): CodeTaskRequest {
+	return { ...toCodeTaskRequest(...args), hasGloballyUniqueExecutionId: true };
+}
+
+/**
  * Builds the v1 `additionalData` for a step that runs on the engine v2 data
  * plane. Reads config only: the data plane has no control plane database, so
  * nothing here may query one. Both engine modes use it, so in-process mode
@@ -145,7 +156,7 @@ export class EngineAdditionalDataBuilder {
 			// The Code node's work goes to the code execution backend of this process, as on v1.
 			getRunnerStatus: (taskType) => this.codeExecutionBackend.getStatus(taskType),
 			startRunnerTask: async (...args) =>
-				await this.codeExecutionBackend.runTask(toCodeTaskRequest(...args)),
+				await this.codeExecutionBackend.runTask(toEngineCodeTaskRequest(...args)),
 			executeWorkflow: unimplemented('Sub-workflows (executeWorkflow)'),
 			executeAgent: unimplemented('Agents (executeAgent)'),
 			listAgents: unimplemented('Agents (listAgents)'),

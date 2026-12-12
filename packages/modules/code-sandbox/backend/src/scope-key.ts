@@ -7,15 +7,18 @@ export interface ScopeKey {
 	singleUse: boolean;
 	/** The execution of the scope. A single-use scope has none. */
 	executionId?: string;
+	/** If true, the execution id is unique without the instance id, so all instances share the scope. */
+	hasGloballyUniqueExecutionId?: boolean;
 }
 
 export function buildExecutionScopeKey(
 	executionId: string | undefined,
 	mode: WorkflowExecuteMode,
+	hasGloballyUniqueExecutionId?: boolean,
 ): ScopeKey {
 	if (!executionId) return { value: `r:${randomUUID()}`, singleUse: true };
 
 	const value = mode === 'manual' ? `e:${executionId}:manual` : `e:${executionId}`;
 
-	return { value, singleUse: false, executionId };
+	return { value, singleUse: false, executionId, hasGloballyUniqueExecutionId };
 }

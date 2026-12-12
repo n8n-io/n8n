@@ -32,6 +32,11 @@ export interface CodeTaskRequest {
 	mode: WorkflowExecuteMode;
 	envProviderState: EnvProviderState;
 	executeData?: IExecuteData;
+	/**
+	 * If true, the execution id is unique without the instance id, as on Engine v2.
+	 * Processes with different instance ids can then share what they keep for the execution.
+	 */
+	hasGloballyUniqueExecutionId?: boolean;
 }
 
 /** Builds a code task request from the arguments of `IWorkflowExecuteAdditionalData.startRunnerTask`. */

@@ -209,6 +209,7 @@ describe('EngineAdditionalDataBuilder', () => {
 				mode: 'manual',
 				envProviderState,
 				executeData: undefined,
+				hasGloballyUniqueExecutionId: true,
 			});
 		});
 	});
