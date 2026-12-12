@@ -253,6 +253,15 @@ function turnPartRole(part: TurnPart): AiTurnPartRole {
 }
 
 /**
+ * Only a confirmation of this message pauses the turn. A confirmation of an
+ * other message, such as a background task, must not hide live progress.
+ */
+const isAwaitingConfirmation = computed(() => {
+	if (props.messageId === undefined) return thread.isAwaitingConfirmation;
+	return thread.pendingConfirmations.some(({ messageId }) => messageId === props.messageId);
+});
+
+/**
  * In the variant of the activity trace v2 experiment, the work of a turn
  * collapses once the turn is over or waits for the user.
  * A failed turn stays open, so the steps that led to the error stay in view.
@@ -261,7 +270,7 @@ const collapsesWork = computed(() => {
 	if (!activityTraceV2.value || props.visibleEntries) return false;
 	const { status } = props.agentNode;
 	if (status === 'error') return false;
-	return status !== 'active' || thread.isAwaitingConfirmation;
+	return status !== 'active' || isAwaitingConfirmation.value;
 });
 
 function partToolCall(part: TurnPart | undefined): InstanceAiToolCallState | undefined {
@@ -424,7 +433,7 @@ function handleOpenTestChat(card: AssistantTestRunCardView, testChatId: string):
 									activityItems({
 										entries: block.entries,
 										active: block.active,
-										awaitingInput: block.active && thread.isAwaitingConfirmation,
+										awaitingInput: block.active && isAwaitingConfirmation,
 									})
 								"
 							/>
@@ -482,7 +491,7 @@ function handleOpenTestChat(card: AssistantTestRunCardView, testChatId: string):
 
 							<!-- The run is live but a committed answer settled the block behind it -->
 							<AiTypingIndicator
-								v-else-if="block.type === 'activity' && isQuiet && !thread.isAwaitingConfirmation"
+								v-else-if="block.type === 'activity' && isQuiet && !isAwaitingConfirmation"
 								:class="$style.typingIndicator"
 							/>
 

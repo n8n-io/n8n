@@ -662,6 +662,19 @@ describe('agent-run-reducer', () => {
 			expect(state.agentsById['root'].status).toBe('active');
 		});
 
+		it('follow-up run-start clears the end time of the previous run', () => {
+			const state = stateWithRun('run-1', 'root');
+			reduceEvent(state, makeTextDelta('run-1', 'root', 'Working on it'));
+			reduceEvent(state, makeRunFinish('run-1', 'root', 'completed'));
+			const startedAt = state.agentsById['root'].startedAt;
+			expect(state.agentsById['root'].completedAt).toBeDefined();
+
+			reduceEvent(state, makeRunStart('run-2', 'root'));
+
+			expect(state.agentsById['root'].startedAt).toBe(startedAt);
+			expect(state.agentsById['root'].completedAt).toBeUndefined();
+		});
+
 		it('follow-up run-start preserves root-only status/result/error', () => {
 			const state = stateWithRun('run-1', 'root');
 			const root = state.agentsById['root'];
