@@ -437,6 +437,8 @@ describe('Start - AuthRolesService initialization', () => {
 		it('should send the last code sandbox group drains after the executions ended and before the exit', async () => {
 			start['globalConfig'].codeExecution.backend = 'sandbox';
 			const activeExecutions = mockInstance(ActiveExecutions);
+			const executionsEnded = createDeferredPromise();
+			activeExecutions.shutdown.mockReturnValueOnce(executionsEnded.promise);
 			const lastGroupDrains = createDeferredPromise();
 			codeSandboxModule.sendLastGroupDrains.mockReturnValueOnce(lastGroupDrains.promise);
 			// @ts-expect-error - Accessing protected property for testing
@@ -444,8 +446,12 @@ describe('Start - AuthRolesService initialization', () => {
 			const exit = vi.spyOn(start, 'exitSuccessFully').mockResolvedValue(undefined);
 
 			const stopped = start.stopProcess();
+			await vi.waitFor(() => expect(activeExecutions.shutdown).toHaveBeenCalled());
+			await vi.dynamicImportSettled();
+			expect(codeSandboxModule.sendLastGroupDrains).not.toHaveBeenCalled();
+
+			executionsEnded.resolve();
 			await vi.waitFor(() => expect(codeSandboxModule.sendLastGroupDrains).toHaveBeenCalled());
-			expect(activeExecutions.shutdown).toHaveBeenCalled();
 			expect(exit).not.toHaveBeenCalled();
 
 			lastGroupDrains.resolve();

@@ -574,6 +574,8 @@ describe('Engine', () => {
 
 		it('sends the last code sandbox group drains after the data plane stopped and before the exit', async () => {
 			const codeSandboxModule = mockInstance(CodeSandboxModule);
+			const dataPlaneStopped = createDeferredPromise();
+			runtime.shutdown.mockReturnValueOnce(dataPlaneStopped.promise);
 			const lastGroupDrains = createDeferredPromise();
 			codeSandboxModule.sendLastGroupDrains.mockReturnValueOnce(lastGroupDrains.promise);
 			const engine = createEngine();
@@ -583,8 +585,12 @@ describe('Engine', () => {
 			try {
 				// @ts-expect-error - Accessing protected method for testing
 				const stopped = engine.stopProcess();
+				await vi.waitFor(() => expect(runtime.shutdown).toHaveBeenCalled());
+				await vi.dynamicImportSettled();
+				expect(codeSandboxModule.sendLastGroupDrains).not.toHaveBeenCalled();
+
+				dataPlaneStopped.resolve();
 				await vi.waitFor(() => expect(codeSandboxModule.sendLastGroupDrains).toHaveBeenCalled());
-				expect(runtime.shutdown).toHaveBeenCalled();
 				expect(exit).not.toHaveBeenCalled();
 
 				lastGroupDrains.resolve();

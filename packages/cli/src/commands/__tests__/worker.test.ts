@@ -324,6 +324,8 @@ describe('Worker', () => {
 
 		it('should send the last code sandbox group drains after the executions ended and before the exit', async () => {
 			const codeSandboxModule = mockInstance(CodeSandboxModule);
+			const executionsEnded = createDeferredPromise();
+			activeExecutions.shutdown.mockReturnValueOnce(executionsEnded.promise);
 			const lastGroupDrains = createDeferredPromise();
 			codeSandboxModule.sendLastGroupDrains.mockReturnValueOnce(lastGroupDrains.promise);
 			const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
@@ -334,8 +336,12 @@ describe('Worker', () => {
 
 			try {
 				const stopPromise = worker.stopProcess();
+				await vi.waitFor(() => expect(activeExecutions.shutdown).toHaveBeenCalled());
+				await vi.dynamicImportSettled();
+				expect(codeSandboxModule.sendLastGroupDrains).not.toHaveBeenCalled();
+
+				executionsEnded.resolve();
 				await vi.waitFor(() => expect(codeSandboxModule.sendLastGroupDrains).toHaveBeenCalled());
-				expect(activeExecutions.shutdown).toHaveBeenCalled();
 				expect(exitSpy).not.toHaveBeenCalled();
 
 				lastGroupDrains.resolve();
