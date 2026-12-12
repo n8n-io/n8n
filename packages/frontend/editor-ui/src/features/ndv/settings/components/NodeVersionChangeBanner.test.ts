@@ -187,6 +187,8 @@ const AUTHENTICATION_HEADLINE = 'Updated to version 2. Set the authentication ag
 const GREEN_HEADLINE = 'Updated to version 2. All parameters are set.';
 const CLOSING_LINE = 'This version can also change how the node behaves.';
 
+const NOTES_LINK = 'node-version-change-notes-link';
+
 const main = (node: string, index = 0) => ({ node, type: NodeConnectionTypes.Main, index });
 
 const basicAuth = { httpBasicAuth: { id: '1', name: 'My Basic Auth' } };
@@ -202,7 +204,9 @@ const renderBanner = (
 		capability = {},
 		dataSharing = true,
 		setupCompleted = true,
+		nodeType = typeV2,
 	}: {
+		nodeType?: INodeTypeDescription;
 		capability?: InstanceAiEditorCapability;
 		dataSharing?: boolean;
 		setupCompleted?: boolean;
@@ -225,7 +229,7 @@ const renderBanner = (
 				parameters: { token: 'set' },
 				...nodeOverrides,
 			}),
-			nodeType: typeV2,
+			nodeType,
 			change: {
 				setAside: [],
 				changedDefaults: [],
@@ -503,6 +507,29 @@ describe('NodeVersionChangeBanner', () => {
 
 		expect(getByTestId('node-version-change-banner')).toHaveTextContent(RED_HEADLINE);
 		expect(getByTestId('node-version-change-unused-credential')).toHaveTextContent(CREDENTIAL_HINT);
+	});
+
+	it('links to the new version on the node docs page', () => {
+		const nodeType = {
+			...typeV2,
+			codex: {
+				resources: {
+					primaryDocumentation: [
+						{ url: 'https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.set/' },
+					],
+				},
+			},
+		};
+		const link = renderBanner({}, {}, { nodeType }).getByTestId(NOTES_LINK);
+		expect(link).toHaveTextContent('Read more');
+		expect(link).toHaveAttribute('target', '_blank');
+
+		const url = new URL(link.getAttribute('href') ?? '');
+		expect(url.origin + url.pathname).toBe(
+			'https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.set/',
+		);
+		expect(url.hash).toBe('#node-version-2');
+		expect(url.searchParams.get('utm_medium')).toBe('node_version_change_banner');
 	});
 
 	describe('undo', () => {
