@@ -220,6 +220,7 @@ describe('GlobalConfig', () => {
 			errorTriggerType: 'n8n-nodes-base.errorTrigger',
 			include: [],
 			exclude: ['n8n-nodes-base.executeCommand', 'n8n-nodes-base.localFileTrigger'],
+			overrideSoftExclude: [],
 			pythonEnabled: true,
 			mergeSqlSandboxMemoryLimitMb: 64,
 			blockDeprecated: true,

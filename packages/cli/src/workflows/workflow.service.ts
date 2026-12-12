@@ -1346,6 +1346,39 @@ export class WorkflowService {
 		});
 	}
 
+	/**
+	 * Publishing an older version must not add or change a deprecated node, as a save could not.
+	 * The draft passed this check when it was saved, and the live version already runs, so a
+	 * deprecated node passes when it is unchanged from one of them.
+	 */
+	private async _validateDeprecatedNodesOnPublish(
+		user: User,
+		workflow: WorkflowEntity,
+		versionIdToActivate: string,
+		versionNodes: INode[],
+	) {
+		const liveVersionId = workflow.activeVersionId;
+		if (versionIdToActivate === workflow.versionId || versionIdToActivate === liveVersionId) return;
+
+		const baselines = [workflow.nodes];
+		if (liveVersionId) {
+			try {
+				const liveVersion = await this.workflowHistoryService.getVersion(
+					user,
+					workflow.id,
+					liveVersionId,
+					{ publishHistory: 'none' },
+				);
+				baselines.push(liveVersion.nodes);
+			} catch (error) {
+				// Without the live version, the draft is the only baseline, which is stricter.
+				if (!(error instanceof WorkflowHistoryVersionNotFoundError)) throw error;
+			}
+		}
+
+		this.deprecatedNodesValidationService.validateOnPublish(versionNodes, baselines, workflow.id);
+	}
+
 	// eslint-disable-next-line complexity
 	private async _activateWorkflow(
 		user: User,
@@ -1426,6 +1459,12 @@ export class WorkflowService {
 		await this._detectWebhookConflicts(workflow, versionToActivate);
 
 		await this._validateNodes(workflowId, versionToActivate.nodes, versionToActivate.connections);
+		await this._validateDeprecatedNodesOnPublish(
+			user,
+			workflow,
+			versionIdToActivate,
+			versionToActivate.nodes,
+		);
 		await this._validateDynamicCredentials(workflowId, versionToActivate.nodes, workflow.settings);
 		if (versionIdToActivate !== previousActiveVersionId) {
 			await this._validatePublisherCredentialAccess(workflowId, user, versionToActivate.nodes);

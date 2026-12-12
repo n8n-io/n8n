@@ -1,5 +1,5 @@
+import { NodesConfig } from '@n8n/config';
 import type { Logger } from '@n8n/backend-common';
-import type { NodesConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import type { EntityManager } from '@n8n/typeorm';
 import type { INode, INodeType } from 'n8n-workflow';
@@ -15,6 +15,7 @@ import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-v
 import type { ChatHubTool } from '../chat-hub-tool.entity';
 import type { ChatHubToolRepository } from '../chat-hub-tool.repository';
 import { ChatHubToolService } from '../chat-hub-tool.service';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 const mockDefinition: INode = {
 	parameters: {
@@ -85,6 +86,7 @@ describe('ChatHubToolService', () => {
 				logger,
 				mock<NodesConfig>({ blockDeprecated: true }),
 				nodeTypes as unknown as NodeTypes,
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
 			),
 		);
 	});

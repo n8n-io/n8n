@@ -1,3 +1,4 @@
+import { NodesConfig } from '@n8n/config';
 import type { Logger } from '@n8n/backend-common';
 import { RoutingNode, UnrecognizedNodeTypeError } from 'n8n-core';
 import type {
@@ -12,12 +13,17 @@ import { mock } from 'vitest-mock-extended';
 
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { NodeTypes } from '@/node-types';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 describe('NodeTypes', () => {
 	const logger = mock<Logger>();
 	const loadNodesAndCredentials = mock<LoadNodesAndCredentials>({ excludeNodes: [] });
 
-	const nodeTypes: NodeTypes = new NodeTypes(logger, loadNodesAndCredentials);
+	const nodeTypes: NodeTypes = new NodeTypes(
+		logger,
+		loadNodesAndCredentials,
+		new NodeSoftExcludeService(mock(), new NodesConfig()),
+	);
 
 	const nonVersionedNode: LoadedClass<INodeType> = {
 		sourcePath: '',
@@ -467,6 +473,62 @@ describe('NodeTypes', () => {
 				baseName: 'n8n-nodes-base.testNodeTool',
 				isSyntheticTool: false,
 			});
+		});
+	});
+
+	describe('soft-excluded node versions', () => {
+		const description = {
+			name: 'n8n-nodes-base.sharedDescription',
+			displayName: 'Shared Description',
+			version: [1, 2],
+			usableAsTool: true,
+			properties: [],
+		} as unknown as INodeTypeDescription;
+		const sharedNode: LoadedClass<INodeType> = {
+			sourcePath: '',
+			type: { description, supplyData: undefined },
+		};
+		const loader = mock<LoadNodesAndCredentials>({ excludeNodes: [] });
+		loader.getNode.mockReturnValue(sharedNode);
+		loader.recognizesNode.mockReturnValue(false);
+
+		const softExclude = new NodeSoftExcludeService(mock(), new NodesConfig());
+		softExclude.registerSource({
+			id: 'test',
+			load: async () => [
+				{
+					nodeType: 'n8n-nodes-base.sharedDescription',
+					version: 1,
+					mode: 'blocked',
+					reason: { message: 'Blocked' },
+				},
+			],
+		});
+		const blockingNodeTypes = new NodeTypes(logger, loader, softExclude);
+
+		beforeAll(async () => {
+			await softExclude.load();
+		});
+
+		beforeEach(() => {
+			loader.loaded.nodes = {};
+		});
+
+		it('should mark only the blocked version when versions share one description', () => {
+			const blocked = blockingNodeTypes.getByNameAndVersion('n8n-nodes-base.sharedDescription', 1);
+			const open = blockingNodeTypes.getByNameAndVersion('n8n-nodes-base.sharedDescription', 2);
+
+			expect(blocked.description.deprecated).toBe(true);
+			expect(blocked.description.hidden).toBe(true);
+			expect(open.description.deprecated).toBeUndefined();
+			expect(description.deprecated).toBeUndefined();
+		});
+
+		it('should mark the blocked version of a generated tool', () => {
+			const tool = blockingNodeTypes.getByNameAndVersion('n8n-nodes-base.sharedDescriptionTool', 1);
+
+			expect(tool.description.deprecated).toBe(true);
+			expect(tool.description.name).toBe('n8n-nodes-base.sharedDescriptionTool');
 		});
 	});
 

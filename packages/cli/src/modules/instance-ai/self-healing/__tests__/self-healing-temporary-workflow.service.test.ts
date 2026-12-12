@@ -12,7 +12,9 @@ import { mock } from 'vitest-mock-extended';
 
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import type { ExecutionService } from '@/executions/execution.service';
+import { DeprecatedNodesError } from '@/errors/response-errors/deprecated-nodes.error';
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import type { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import type { SelfHealingTemporaryWorkflowRepository } from '../database/self-healing-temporary-workflow.repository';
@@ -28,6 +30,7 @@ const executions = mock<ExecutionPersistence>();
 const executionService = mock<ExecutionService>();
 const logger = mock<Logger>();
 const users = mock<UserRepository>();
+const deprecatedNodesValidation = mock<DeprecatedNodesValidationService>();
 const service = new SelfHealingTemporaryWorkflowService(
 	workflows,
 	finder,
@@ -37,6 +40,7 @@ const service = new SelfHealingTemporaryWorkflowService(
 	executionService,
 	logger,
 	users,
+	deprecatedNodesValidation,
 );
 const user = mock<User>({ id: 'user', disabled: false });
 const graph: WorkflowSuggestionGraph = {
@@ -213,6 +217,29 @@ it.each(['access', 'project'])(
 		expect(workflows.createTemporary).not.toHaveBeenCalled();
 	},
 );
+
+it('compares the candidate nodes with the stored workflow for deprecated and blocked nodes', async () => {
+	original.nodes = [];
+
+	await service.create(input);
+
+	expect(deprecatedNodesValidation.validateOnUpdate).toHaveBeenCalledWith(
+		graph.nodes,
+		original.nodes,
+		'original',
+	);
+});
+
+it('creates no copy when the candidate adds or changes a deprecated or blocked node', async () => {
+	deprecatedNodesValidation.validateOnUpdate.mockImplementation(() => {
+		throw new DeprecatedNodesError('Cannot use a "n8n-nodes-base.git" node', { violations: [] });
+	});
+
+	await expect(service.create(input)).rejects.toThrow(DeprecatedNodesError);
+
+	expect(policy.enforceWorkflowSave).not.toHaveBeenCalled();
+	expect(workflows.createTemporary).not.toHaveBeenCalled();
+});
 
 it('creates the snapshot with the content policy clearance in one transaction', async () => {
 	const clearance = mock<Awaited<ReturnType<PolicyEnforcementService['enforceWorkflowSave']>>>();

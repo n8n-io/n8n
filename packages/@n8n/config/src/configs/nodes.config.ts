@@ -38,6 +38,14 @@ export class NodesConfig {
 	@Env('NODES_EXCLUDE')
 	exclude: JsonStringArray = ['n8n-nodes-base.executeCommand', 'n8n-nodes-base.localFileTrigger'];
 
+	/**
+	 * Node types that stay available when the Security Center disables or blocks them, as a JSON
+	 * array, for example `["n8n-nodes-base.git"]`. The node's tool variants stay available too.
+	 * Restart n8n after you change it.
+	 */
+	@Env('OVERRIDE_SOFT_EXCLUDE')
+	overrideSoftExclude: JsonStringArray = [];
+
 	/** Node type name used as the default error trigger when workflow execution fails. */
 	@Env('NODES_ERROR_TRIGGER_TYPE')
 	errorTriggerType: string = 'n8n-nodes-base.errorTrigger';

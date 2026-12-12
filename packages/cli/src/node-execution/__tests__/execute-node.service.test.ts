@@ -1,6 +1,6 @@
+import { NodesConfig } from '@n8n/config';
 import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
-import type { NodesConfig } from '@n8n/config';
 import { WorkflowRepository } from '@n8n/db';
 import type { Project, User } from '@n8n/db';
 import { InstanceSettings } from 'n8n-core';
@@ -24,6 +24,7 @@ import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-v
 
 import { ExecuteNodeService } from '../execute-node.service';
 import type { ExecuteNodeRequest } from '../execute-node.service';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 const testNodeDescription: INodeTypeDescription = {
 	displayName: 'Test',
@@ -72,6 +73,7 @@ describe('ExecuteNodeService', () => {
 		logger,
 		mock<NodesConfig>({ blockDeprecated: true }),
 		nodeTypes,
+		new NodeSoftExcludeService(mock(), new NodesConfig()),
 	);
 
 	const service = new ExecuteNodeService(

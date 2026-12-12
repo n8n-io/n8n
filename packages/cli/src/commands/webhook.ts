@@ -8,6 +8,7 @@ import { DeprecationService } from '@/deprecation/deprecation.service';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { LogStreamingEventRelay } from '@/events/relays/log-streaming.event-relay';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
 import { JwtService, Publisher, Subscriber } from '@n8n/backend-services';
 import { WebhookServer } from '@/webhooks/webhook-server';
@@ -100,6 +101,9 @@ export class Webhook extends BaseCommand {
 		Container.get(PubSubRegistry).init();
 
 		await this.executionContextHookRegistry.init();
+		// After the modules registered their sources, and after pub/sub subscribed, so no reload
+		// command published during startup is lost.
+		await Container.get(NodeSoftExcludeService).load();
 		await Container.get(LoadNodesAndCredentials).postProcessLoaders();
 	}
 

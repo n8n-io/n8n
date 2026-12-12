@@ -53,6 +53,7 @@ import { WebhookService } from '@/webhooks/webhook.service';
 import { WorkflowHookContextService } from '@/workflow-hook-context.service';
 import { WorkflowPublishBlockedError } from '@/errors/response-errors/workflow-publish-blocked.error';
 import type { WorkflowPublicationNotifier } from '@/workflows/publication/workflow-publication-notifier';
+import type { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { NodeGroupRulesFlagGate } from '@/workflows/node-group-rules-flag-gate';
 
@@ -88,6 +89,7 @@ const workflowValidationService = mockInstance(WorkflowValidationService);
 const nodeTypes = mockInstance(NodeTypes);
 const webhookServiceMock = mockInstance(WebhookService);
 const workflowPublishGuard = mock<WorkflowPublishGuardProxy>();
+const deprecatedNodesValidation = mock<DeprecatedNodesValidationService>();
 const workflowPublicationNotifier = mock<WorkflowPublicationNotifier>();
 const externalHooks = mock<ExternalHooks>();
 mockInstance(MessageEventBus);
@@ -147,7 +149,7 @@ beforeAll(async () => {
 		Container.get(NodeGroupRulesFlagGate), // nodeGroupRulesFlagGate
 		Container.get(ErrorWorkflowValidationService), // errorWorkflowValidationService
 		Container.get(RestrictedNodeTypesProviderProxy), // restrictedNodeTypesProvider
-		mock(),
+		deprecatedNodesValidation,
 		Container.get(ProjectScopeService), // projectScopeService
 		mock(),
 		Container.get(WorkflowVersionedSettingsService), // WorkflowVersionedSettingsService
@@ -580,6 +582,78 @@ describe('activateWorkflow()', () => {
 			workflowId: workflow.id,
 			versionId: newVersionId,
 			userId: owner.id,
+		});
+	});
+
+	describe('deprecated and blocked nodes', () => {
+		const node = (code: string): INode => ({
+			id: 'node-1',
+			name: 'Node',
+			type: 'n8n-nodes-base.noOp',
+			typeVersion: 1,
+			position: [0, 0],
+			parameters: { code },
+		});
+
+		beforeEach(() => {
+			deprecatedNodesValidation.validateOnPublish.mockReset();
+		});
+
+		test('compares an older version with the draft and the live version', async () => {
+			const owner = await createOwner();
+			const workflow = await createWorkflowWithHistory({ nodes: [node('draft')] }, owner);
+			const liveVersionId = uuid();
+			await createWorkflowHistoryItem(workflow.id, {
+				versionId: liveVersionId,
+				nodes: [node('live')],
+			});
+			await workflowService.activateWorkflow(owner, workflow.id, { versionId: liveVersionId });
+			const olderVersionId = uuid();
+			await createWorkflowHistoryItem(workflow.id, {
+				versionId: olderVersionId,
+				nodes: [node('older')],
+			});
+			deprecatedNodesValidation.validateOnPublish.mockReset();
+
+			await workflowService.activateWorkflow(owner, workflow.id, { versionId: olderVersionId });
+
+			expect(deprecatedNodesValidation.validateOnPublish).toHaveBeenCalledWith(
+				[expect.objectContaining({ parameters: { code: 'older' } })],
+				[
+					[expect.objectContaining({ parameters: { code: 'draft' } })],
+					[expect.objectContaining({ parameters: { code: 'live' } })],
+				],
+				workflow.id,
+			);
+		});
+
+		test('does not publish a version that the check refuses', async () => {
+			const owner = await createOwner();
+			const workflow = await createWorkflowWithHistory({ nodes: [node('draft')] }, owner);
+			const olderVersionId = uuid();
+			await createWorkflowHistoryItem(workflow.id, {
+				versionId: olderVersionId,
+				nodes: [node('older')],
+			});
+			deprecatedNodesValidation.validateOnPublish.mockImplementation(() => {
+				throw new UserError('Cannot modify a deprecated node');
+			});
+
+			await expect(
+				workflowService.activateWorkflow(owner, workflow.id, { versionId: olderVersionId }),
+			).rejects.toThrow('Cannot modify a deprecated node');
+
+			const stored = await workflowRepository.findOneByOrFail({ id: workflow.id });
+			expect(stored.activeVersionId).toBeNull();
+		});
+
+		test('skips the check when it publishes the draft', async () => {
+			const owner = await createOwner();
+			const workflow = await createWorkflowWithHistory({ nodes: [node('draft')] }, owner);
+
+			await workflowService.activateWorkflow(owner, workflow.id);
+
+			expect(deprecatedNodesValidation.validateOnPublish).not.toHaveBeenCalled();
 		});
 	});
 

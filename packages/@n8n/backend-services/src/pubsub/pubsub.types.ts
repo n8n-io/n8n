@@ -105,6 +105,7 @@ export namespace PubSub {
 		export type AgentTasksChanged = ToCommand<'agent-tasks-changed'>;
 		export type RedactionFloorChanged = ToCommand<'redaction-floor-changed'>;
 		export type ReloadTypeAvailabilityPolicies = ToCommand<'reload-type-availability-policies'>;
+		export type ReloadSoftExcludedNodes = ToCommand<'reload-soft-excluded-nodes'>;
 		export type ReloadExecutionLimits = ToCommand<'reload-execution-limits'>;
 		export type PromotionEnvironmentChanged = ToCommand<'promotion-environment-changed'>;
 	}
@@ -173,6 +174,7 @@ export namespace PubSub {
 		| Commands.AgentTasksChanged
 		| Commands.RedactionFloorChanged
 		| Commands.ReloadTypeAvailabilityPolicies
+		| Commands.ReloadSoftExcludedNodes
 		| Commands.ReloadExecutionLimits
 		| Commands.PromotionEnvironmentChanged;
 
