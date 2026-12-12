@@ -1,6 +1,6 @@
 import { CacheService, EventService, OAuthDiscoveryClient } from '@n8n/backend-services';
 import { testDb } from '@n8n/backend-test-utils';
-import type { User } from '@n8n/db';
+import { TransactionRunner, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { TrustedSourceConfigInput } from '@n8n/inbound-auth';
 import { DataSource, type Repository } from '@n8n/typeorm';
@@ -69,6 +69,37 @@ async function createSource(overrides: Record<string, unknown> = {}): Promise<{ 
 	const response = await ownerAgent.post('/trusted-sources').send(body(overrides));
 	expect(response.statusCode).toBe(200);
 	return response.body.data;
+}
+
+/** A source written by the SSO settings save, which the API cannot create. */
+async function createSsoSource(): Promise<{ id: string }> {
+	const write = await Container.get(TransactionRunner).run(
+		{},
+		async (ctx) =>
+			await store.saveSsoLogin(
+				{
+					name: 'SSO (OIDC)',
+					issuer: 'https://sso.example.com',
+					protocol: 'oidc',
+					config: {
+						version: 3,
+						authentication: { type: 'oauth2' },
+						surfaces: { 'sso-login': { audiences: ['sso-client'] } },
+						'sso-login': {
+							oidc: {
+								enabled: true,
+								discoveryEndpoint: 'https://sso.example.com/.well-known/openid-configuration',
+								clientId: 'sso-client',
+								clientSecret: 'sso-s3cret',
+							},
+						},
+					},
+				},
+				ctx,
+			),
+	);
+	await store.invalidateAfterSsoWrite(write);
+	return { id: write.rows[0].id };
 }
 
 async function bind(sourceId: string, subject: string) {
@@ -430,6 +461,20 @@ describe('GET /trusted-sources/:id', () => {
 		expect(response.body.data).toMatchObject({ id: SYSTEM_ID, managedBy: 'system' });
 	});
 
+	it('blanks the client secret of the SSO login block', async () => {
+		const { id } = await createSsoSource();
+
+		const response = await ownerAgent.get(`/trusted-sources/${id}`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.managedBy).toBe('admin');
+		expect(response.body.data.config['sso-login'].oidc).toMatchObject({
+			clientId: 'sso-client',
+			clientSecret: CREDENTIAL_BLANKING_VALUE,
+		});
+		expect(JSON.stringify(response.body)).not.toContain('sso-s3cret');
+	});
+
 	it('answers 403 for a member', async () => {
 		const { id } = await createSource();
 
@@ -470,6 +515,23 @@ describe('PATCH /trusted-sources/:id', () => {
 				roleMappingMode: 'off',
 			},
 		});
+	});
+
+	it('changes the rest of a source that holds the SSO login and keeps the login', async () => {
+		const { id } = await createSsoSource();
+
+		const response = await ownerAgent.patch(`/trusted-sources/${id}`).send({
+			name: 'Okta',
+			config: { version: 3, authentication: { type: 'oauth2' }, surfaces: { trigger: {} } },
+		});
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.name).toBe('Okta');
+		expect(Object.keys(response.body.data.config.surfaces).sort()).toEqual([
+			'sso-login',
+			'trigger',
+		]);
+		expect(response.body.data.config['sso-login'].oidc.clientId).toBe('sso-client');
 	});
 
 	it('emits trusted-source-updated with the facets of the config after the change', async () => {
@@ -682,6 +744,17 @@ describe('DELETE /trusted-sources/:id', () => {
 		expect(response.statusCode).toBe(400);
 		expect(response.body.message).toMatch(/system-managed/);
 		expect(await rows.findOneBy({ id: SYSTEM_ID })).not.toBeNull();
+		expect(emit).not.toHaveBeenCalledWith('trusted-source-deleted', expect.anything());
+	});
+
+	it('refuses a source that holds an enabled SSO login', async () => {
+		const { id } = await createSsoSource();
+
+		const response = await ownerAgent.delete(`/trusted-sources/${id}`);
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.message).toMatch(/Turn off the SSO login first/);
+		expect(await rows.findOneBy({ id })).not.toBeNull();
 		expect(emit).not.toHaveBeenCalledWith('trusted-source-deleted', expect.anything());
 	});
 

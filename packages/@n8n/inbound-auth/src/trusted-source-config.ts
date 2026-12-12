@@ -31,12 +31,14 @@ export const RoleMappingRuleSchema = z.object({
 });
 export type RoleMappingRule = z.infer<typeof RoleMappingRuleSchema>;
 
+// `sso-login` is the n8n sign-in itself: only the SSO settings save writes it.
 export const SurfaceIdSchema = z.enum([
 	'public-api',
 	'instance-mcp',
 	'trigger',
 	'apps',
 	'mcp-servers',
+	'sso-login',
 ]);
 export type SurfaceId = z.infer<typeof SurfaceIdSchema>;
 
@@ -150,6 +152,35 @@ export const IdentitySchema = IdentityV1Schema.extend({
 });
 export type TrustedSourceIdentity = z.infer<typeof IdentitySchema>;
 
+export const OidcPromptSchema = z.enum(['none', 'login', 'consent', 'select_account', 'create']);
+
+/** The OIDC sign-in of the n8n SSO login: its switch, its client and its settings. */
+export const OidcSsoLoginSchema = z.object({
+	enabled: z.boolean().default(false),
+	emailVerifiedRequired: z.boolean().optional(),
+	// As the admin entered it. Not `HttpsUrl`: the SSO page accepts an internal http IdP.
+	discoveryEndpoint: z.string().url(),
+	clientId: z.string().min(1),
+	// Plain text: the whole config document is encrypted at rest.
+	clientSecret: z.string().min(1),
+	prompt: OidcPromptSchema.default('select_account'),
+	acrValues: z.array(z.string()).default([]),
+	additionalScopes: z.string().default(''),
+	rpInitiatedLogoutEnabled: z.boolean().default(false),
+});
+export type OidcSsoLogin = z.infer<typeof OidcSsoLoginSchema>;
+
+/**
+ * What only the n8n SSO login reads, under the key of its surface. Each protocol has its own part,
+ * because one issuer can serve both an OIDC and a SAML login. The SSO client stays out of
+ * `authentication.client`, because a provider often registers a different client for triggers.
+ * Only the SSO settings save writes this block.
+ */
+export const SsoLoginSettingsSchema = z.object({
+	oidc: OidcSsoLoginSchema.optional(),
+});
+export type SsoLoginSettings = z.infer<typeof SsoLoginSettingsSchema>;
+
 export const TrustedSourceConfigV1Schema = z.object({
 	version: z.literal(1),
 	// No default: the authentication method is an explicit choice.
@@ -165,9 +196,13 @@ export const TrustedSourceConfigV2Schema = TrustedSourceConfigV1Schema.extend({
 });
 export type TrustedSourceConfigV2 = z.infer<typeof TrustedSourceConfigV2Schema>;
 export type TrustedSourceConfigV2Input = z.input<typeof TrustedSourceConfigV2Schema>;
-/** Same document as v2. The version marks system rows that have the `mcp-servers` surface. */
+/**
+ * Same document as v2. The version marks system rows that have the `mcp-servers` surface. The
+ * optional `sso-login` block needs no version: an older process strips it.
+ */
 export const TrustedSourceConfigV3Schema = TrustedSourceConfigV2Schema.extend({
 	version: z.literal(3),
+	'sso-login': SsoLoginSettingsSchema.optional(),
 });
 export type TrustedSourceConfigV3 = z.infer<typeof TrustedSourceConfigV3Schema>;
 export type TrustedSourceConfigV3Input = z.input<typeof TrustedSourceConfigV3Schema>;
@@ -291,6 +326,29 @@ export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 			}
 		}
 	});
+
+/**
+ * The config an admin may send through the trusted-sources API. The SSO login surface and
+ * settings are written only by the SSO settings save, so the API refuses them.
+ */
+export const apiTrustedSourceConfigSchema = trustedSourceConfigSchemaFor('admin').superRefine(
+	(config, ctx) => {
+		if (config.surfaces['sso-login'] !== undefined) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: "surface 'sso-login' is set from the SSO settings, not the trusted-sources API",
+				path: ['surfaces', 'sso-login'],
+			});
+		}
+		if (config.version === 3 && config['sso-login'] !== undefined) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: "'sso-login' is set from the SSO settings, not the trusted-sources API",
+				path: ['sso-login'],
+			});
+		}
+	},
+);
 
 /** What a step knows about the row besides its document. */
 export type ConfigMigrationContext = { managedBy: ManagedBy };

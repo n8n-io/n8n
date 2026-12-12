@@ -1,7 +1,13 @@
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import {
+	migrateToLatest,
+	trustedSourceConfigSchemaFor,
+	type TrustedSource,
+} from '@n8n/inbound-auth';
+import { CREDENTIAL_BLANKING_VALUE } from 'n8n-workflow';
 
-import { TrustedSourceController } from '../trusted-source.controller';
+import { redact, TrustedSourceController } from '../trusted-source.controller';
 
 describe('TrustedSourceController', () => {
 	const metadata = Container.get(ControllerRegistryMetadata).getControllerMetadata(
@@ -56,5 +62,74 @@ describe('TrustedSourceController', () => {
 				licenseFeature: undefined,
 			},
 		]);
+	});
+});
+
+describe('redact', () => {
+	const source = (config: Record<string, unknown>): TrustedSource => ({
+		id: 'source-1',
+		name: 'Acme',
+		type: 'oauth2',
+		issuer: 'https://idp.example.com',
+		managedBy: 'admin',
+		status: 'unchecked',
+		lastError: null,
+		lastCheckedAt: null,
+		firstAuthenticatedAt: null,
+		createdAt: '2026-12-04T00:00:00.000Z',
+		updatedAt: '2026-12-04T00:00:00.000Z',
+		config: migrateToLatest(
+			trustedSourceConfigSchemaFor('admin').parse({
+				version: 3,
+				authentication: { type: 'oauth2' },
+				surfaces: {},
+				...config,
+			}),
+			{ managedBy: 'admin' },
+		),
+		metadata: null,
+	});
+
+	it('blanks the client secret of the authentication block', () => {
+		const redacted = redact(
+			source({
+				authentication: {
+					type: 'oauth2',
+					client: { kind: 'registered', clientId: 'trigger-client', clientSecret: 'secret' },
+				},
+			}),
+		);
+
+		expect(redacted.config.authentication.client).toEqual({
+			kind: 'registered',
+			clientId: 'trigger-client',
+			clientSecret: CREDENTIAL_BLANKING_VALUE,
+		});
+	});
+
+	it('blanks the client secret of the sso-login block', () => {
+		const redacted = redact(
+			source({
+				'sso-login': {
+					oidc: {
+						enabled: true,
+						discoveryEndpoint: 'https://idp.example.com/.well-known/openid-configuration',
+						clientId: 'sso-client',
+						clientSecret: 'sso-secret',
+					},
+				},
+			}),
+		);
+
+		expect(redacted.config['sso-login']?.oidc).toMatchObject({
+			clientId: 'sso-client',
+			clientSecret: CREDENTIAL_BLANKING_VALUE,
+		});
+	});
+
+	it('returns a source without secrets unchanged', () => {
+		const plain = source({});
+
+		expect(redact(plain)).toBe(plain);
 	});
 });

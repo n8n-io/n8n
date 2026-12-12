@@ -44,20 +44,30 @@ function toSummary(source: TrustedSource): TrustedSourceSummary {
 	};
 }
 
-/** The stored secret never leaves the instance; the response carries the blanking value instead. */
-function redact(source: TrustedSource): TrustedSource {
-	const { client } = source.config.authentication;
-	if (client?.kind !== 'registered' || client.clientSecret === undefined) return source;
-	return {
-		...source,
-		config: {
-			...source.config,
+/** Stored secrets never leave the instance; the response carries the blanking value instead. */
+export function redact(source: TrustedSource): TrustedSource {
+	let { config } = source;
+	const { client } = config.authentication;
+	if (client?.kind === 'registered' && client.clientSecret !== undefined) {
+		config = {
+			...config,
 			authentication: {
-				...source.config.authentication,
+				...config.authentication,
 				client: { ...client, clientSecret: CREDENTIAL_BLANKING_VALUE },
 			},
-		},
-	};
+		};
+	}
+	const ssoLogin = config['sso-login'];
+	if (ssoLogin?.oidc) {
+		config = {
+			...config,
+			'sso-login': {
+				...ssoLogin,
+				oidc: { ...ssoLogin.oidc, clientSecret: CREDENTIAL_BLANKING_VALUE },
+			},
+		};
+	}
+	return config === source.config ? source : { ...source, config };
 }
 
 /**

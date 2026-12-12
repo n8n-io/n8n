@@ -1,7 +1,12 @@
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
-import { isAuthProviderType, SettingsRepository, type AuthProviderType } from '@n8n/db';
+import {
+	isAuthProviderType,
+	SettingsRepository,
+	type AuthProviderType,
+	type OperationContext,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 
 import config from '@/config';
@@ -27,6 +32,26 @@ export async function setCurrentAuthenticationMethod(
 		},
 		{ transaction: false },
 	);
+}
+
+/**
+ * Writes the authentication method in the caller's transaction, without changing the running
+ * process. Call `applyAuthenticationMethod` after the commit.
+ */
+export async function saveAuthenticationMethod(
+	authenticationMethod: AuthProviderType,
+	ctx: OperationContext,
+): Promise<void> {
+	await Container.get(SettingsRepository).upsertByKey(
+		'userManagement.authenticationMethod',
+		authenticationMethod,
+		true,
+		ctx,
+	);
+}
+
+export function applyAuthenticationMethod(authenticationMethod: AuthProviderType): void {
+	config.set('userManagement.authenticationMethod', authenticationMethod);
 }
 
 export async function reloadAuthenticationMethod(): Promise<void> {

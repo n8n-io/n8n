@@ -1,6 +1,7 @@
 import { UnexpectedError } from '@n8n/errors';
 
 import {
+	apiTrustedSourceConfigSchema,
 	JwtAlgorithmSchema,
 	migrateToLatest,
 	TrustedSourceConfigSchema,
@@ -281,6 +282,60 @@ describe('managedBy-gated fields', () => {
 		const document = withAuthentication({ client: { kind: 'registered', clientId: 'n8n' } });
 
 		expect(trustedSourceConfigSchemaFor('admin').safeParse(document).success).toBe(true);
+	});
+});
+
+describe('SSO login fields', () => {
+	const loginBlock = {
+		oidc: {
+			enabled: true,
+			discoveryEndpoint: 'https://idp.example.com/.well-known/openid-configuration',
+			clientId: 'sso-client',
+			clientSecret: 'sso-secret',
+		},
+	};
+	const ssoDocument = {
+		...fullyDefaultedDocument,
+		version: 3,
+		surfaces: { 'sso-login': { audiences: ['sso-client'] } },
+		'sso-login': loginBlock,
+	};
+
+	test('a stored admin row keeps the sso-login block with its defaults', () => {
+		const parsed = trustedSourceConfigSchemaFor('admin').parse(ssoDocument);
+
+		expect(parsed.version === 3 && parsed['sso-login']).toEqual({
+			oidc: {
+				...loginBlock.oidc,
+				prompt: 'select_account',
+				acrValues: [],
+				additionalScopes: '',
+				rpInitiatedLogoutEnabled: false,
+			},
+		});
+	});
+
+	test.each([
+		{
+			field: 'the sso-login surface',
+			document: { ...fullyDefaultedDocument, surfaces: { 'sso-login': {} } },
+			path: ['surfaces', 'sso-login'],
+		},
+		{
+			field: 'the sso-login block',
+			document: { ...fullyDefaultedDocument, version: 3, 'sso-login': loginBlock },
+			path: ['sso-login'],
+		},
+	])('the API schema refuses $field', ({ document, path }) => {
+		const result = apiTrustedSourceConfigSchema.safeParse(document);
+
+		expect(result.success).toBe(false);
+		expect(result.success ? [] : result.error.issues).toContainEqual(
+			expect.objectContaining({
+				path,
+				message: expect.stringContaining('not the trusted-sources API'),
+			}),
+		);
 	});
 });
 
