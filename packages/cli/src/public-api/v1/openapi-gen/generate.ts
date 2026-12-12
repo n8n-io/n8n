@@ -1,6 +1,7 @@
 import { OpenAPIRegistry, OpenApiGeneratorV3 } from '@asteasolutions/zod-to-openapi';
 import type { RouteConfig } from '@asteasolutions/zod-to-openapi';
 import { UnexpectedError } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stringify } from 'yaml';
@@ -12,9 +13,9 @@ import {
 	type NamedResponseDto,
 	type SchemaResolver,
 } from './decorator-routes';
+import { componentNameOf, isDiscriminator } from './component-refs';
 import { applySchemaModifiers } from './schema-modifiers';
 
-const COMPONENT_SCHEMA_REF = /^#\/components\/schemas\/(.+)$/;
 const SHARED_SCHEMA_DIR = 'shared/spec/schemas';
 const YAML_OPTS = { aliasDuplicateObjects: false, singleQuote: true, lineWidth: 0 } as const;
 
@@ -46,9 +47,22 @@ function schemaFileName(componentName: string): string {
 	return `${componentName[0].toLowerCase()}${componentName.slice(1)}.generated.yml`;
 }
 
+function rewriteDiscriminatorMapping(
+	discriminator: Record<string, unknown>,
+	toRef: (componentName: string) => string,
+): void {
+	const { mapping } = discriminator;
+	if (!isRecord(mapping)) return;
+
+	Object.entries(mapping).forEach(([value, ref]) => {
+		const name = componentNameOf(ref);
+		if (name) mapping[value] = toRef(name);
+	});
+}
+
 /**
- * Rewrites every `$ref: '#/components/schemas/<Name>'` in an already-generated document node to a
- * file path, in place.
+ * Rewrites every `$ref: '#/components/schemas/<Name>'` and every `discriminator.mapping` target in
+ * an already-generated document node to a file path, in place.
  */
 function rewriteComponentRefs(node: unknown, toRef: (componentName: string) => string): void {
 	if (Array.isArray(node)) {
@@ -62,9 +76,11 @@ function rewriteComponentRefs(node: unknown, toRef: (componentName: string) => s
 
 	const record = node as Record<string, unknown>;
 	Object.entries(record).forEach(([key, value]) => {
-		const match = key === '$ref' && typeof value === 'string' && COMPONENT_SCHEMA_REF.exec(value);
-		if (match) {
-			record[key] = toRef(match[1]);
+		const name = key === '$ref' ? componentNameOf(value) : undefined;
+		if (name) {
+			record[key] = toRef(name);
+		} else if (key === 'discriminator' && isDiscriminator(value)) {
+			rewriteDiscriminatorMapping(value, toRef);
 		} else {
 			rewriteComponentRefs(value, toRef);
 		}
