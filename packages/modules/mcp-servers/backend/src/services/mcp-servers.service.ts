@@ -20,6 +20,7 @@ import {
 	type McpServerProject,
 } from '../database/repositories/mcp-server.repository';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
+import { McpServerFilePort } from '../ports/file.port';
 import { RefreshTokenPort } from '../ports/refresh-token.port';
 import { classifyMcpServerBuilderError } from '../utils/mcp-server-builder-error';
 import type {
@@ -58,6 +59,7 @@ export class McpServersService {
 		private readonly resources: McpServerProtectedResource,
 		private readonly refreshTokens: RefreshTokenPort,
 		private readonly txRunner: TransactionRunner,
+		private readonly files: McpServerFilePort,
 	) {}
 
 	async create(
@@ -223,6 +225,8 @@ export class McpServersService {
 			if (!(await this.servers.softDelete(projectId, server.id))) {
 				throw new McpServerNotFoundError();
 			}
+			// The soft delete keeps the server row, so no cascade deletes the files.
+			await this.files.deleteAll({ projectId, serverId: server.id });
 			const serverAgeSeconds =
 				server.createdAt instanceof Date
 					? Math.max(0, Math.floor((Date.now() - server.createdAt.getTime()) / 1000))

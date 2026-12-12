@@ -4,7 +4,7 @@ Guidance for the knowledge module (`packages/cli/src/modules/knowledge`). See th
 
 ## Purpose
 
-The module owns knowledge for Agents: uploaded files and their retrieval, and external vector-store connections. The implementation moved here from `packages/cli/src/modules/agents/` in P0 of the plan, with no user-facing change. The agents module is the only consumer today. Background and decisions: [Knowledge module plan](https://app.notion.com/p/3f85b6e0c94f8147b598e8bb4508ac86) (internal).
+The module owns knowledge for Agents: uploaded files and their retrieval, and external vector-store connections. The implementation moved here from `packages/cli/src/modules/agents/` in P0 of the plan, with no user-facing change. The agents module is the main consumer. Custom MCP servers also store their uploaded files here (see "Files of custom MCP servers"). Background and decisions: [Knowledge module plan](https://app.notion.com/p/3f85b6e0c94f8147b598e8bb4508ac86) (internal).
 
 - `files/` holds uploaded-file knowledge: the file store (module init and disabled-module cleanup wire the configured blob backends), `KnowledgeFileService` (upload, list, read, delete; scope-based; `validateUploadMetadata`, `prepareUploadContent` and `readStoredContent` are public because the collection file service calls them), the upload middleware, the storage naming helpers and the upload error. A read returns the stored text, so a PDF reads as the text extracted at upload. Text above `KNOWLEDGE_FILE_CONTENT_MAX_BYTES` is cut at a line break, or at the limit when the last line break is in its first half. The read takes only the first `KNOWLEDGE_FILE_CONTENT_MAX_BYTES + 1` bytes from storage (`KnowledgeFileStore.readHead`), so a large file never loads whole.
 - `entities/` holds `AgentFile` (table `agent_files`) and the collection entities: `KnowledgeCollection`, `SharedKnowledgeCollection`, `KnowledgeFile` (table `knowledge_file`), `KnowledgeVectorStore` and `AgentKnowledgeDependency`. Code in this module imports them from `entities/index.ts`, and a new entity goes there too. `repositories/` holds the repository of `AgentFile` (`KnowledgeFileRepository`), and `KnowledgeCollectionRepository` and `KnowledgeCollectionFileRepository` for the collection tables.
@@ -54,6 +54,16 @@ Two Phase 1 decisions about the size of the mirror:
 
 Vector-store operations use a caller-supplied `CredentialProvider` from `@n8n/agents`. Agents supplies its `AgentsCredentialProvider` adapter.
 
+### Files of custom MCP servers
+
+A builder uploads files to a custom MCP server, and the server serves them to AI clients as MCP resources and through the `list_resources` and `read_resource` tools. The files are in `knowledge_mcp_server_file` (`KnowledgeMcpServerFile`), with the id of the server and of its project. `KnowledgeMcpServerFileService` in `mcp-server-files/` uploads, lists, reads and deletes them. It uses the same upload checks, limits, storage and stored text as the files of a collection. A server reads the stored text, so it needs no sandbox, no mirror and no retrieval.
+
+- The mcp-servers module checks the server and the user, and calls through its `McpServerFilePort`. The adapter is `packages/cli/src/modules/mcp-servers/file.adapter.ts`. It asks `KnowledgeAvailabilityService.isModuleActive()` first and loads the service lazily. With the module off, a server has no files.
+- An upload inserts its row through `KnowledgeProjectDeletionRepository.withWritableProject`, so a project delete never misses a file.
+- A server delete is a soft delete, so no cascade runs. The mcp-servers module calls `deleteAll`. Unlike the collection delete, it deletes the rows first and the content after, in separate calls and outside a transaction. A failure leaves only unused content, never a row without content. An upload that a server delete missed is removed by the mcp-servers module, which checks the server again after the upload.
+- A project delete and a user delete delete the content of the server files with the collection files (`KnowledgeProjectDeletionService`). The cascade from the project deletes the rows.
+- This is a first version. The knowledge team decides whether the files later move into the agent file table, when it becomes scope-based.
+
 ### What a consumer imports
 
 There is no barrel for the module. A consumer imports by path (`@/modules/knowledge/...`) and never re-exports a symbol of this module. The agents module uses this surface today:
@@ -67,6 +77,8 @@ There is no barrel for the module. A consumer imports by path (`@/modules/knowle
 - Collections: `collections/knowledge-collection-catalog.service.ts`, for the agents of a collection and the collections of an agent.
 - The entity `AgentKnowledgeDependency` from `entities/index.ts`, only for the agent count that `KnowledgeCollectionUsage` asks for.
 - The repository, `repositories/knowledge-file.repository.ts`, only for the telemetry totals (the publish event and the daily knowledge snapshot), behind `KnowledgeAvailabilityService`. A new consumer reads through the services, not the repository.
+
+The adapter of custom MCP servers (`packages/cli/src/modules/mcp-servers/file.adapter.ts`) imports `knowledge-availability.service.ts`, `mcp-server-files/knowledge-mcp-server-file.service.ts` and `files/knowledge-upload.middleware.ts`. It loads the last two lazily.
 
 Core imports one file: `ProjectService` calls `collections/knowledge-project-deletion.service.ts` during a project delete, while the module is active.
 
@@ -86,6 +98,7 @@ knowledge-collection-usage.ts            the boundary: the agent count of each c
 knowledge-collection-usage-proxy.ts      runtime binding of the collection usage
 knowledge-events.ts                      the boundary: what the module tells its consumers (EventService events)
 collections/                             collection services and routes
+mcp-server-files/                        the files of custom MCP servers
 entities/                                entity classes
 repositories/                            repositories
 files/                                   upload, storage and file service code
@@ -124,7 +137,7 @@ vector-stores/                           external vector-store connections, conn
 - Runtime reconstruction attaches the workspace but not the knowledge tools, and does not call `KnowledgeRetrievalService`.
 - The telemetry reads of the file totals (the publish event and the daily knowledge snapshot) report no files.
 - Agent and project deletion call `KnowledgeFileCleanupService` before the database cascade removes the file rows. Its cleanup repository reads storage references without entity metadata. It registers configured byte stores on demand and deletes the bytes through `KnowledgeFileStore`. The deletion hooks log cleanup failures and continue. `destroyKnowledgeSandbox` still runs: `KnowledgeRetrievalService.destroySandbox` reads no file row.
-- A project or user delete leaves the stored content of collection files: the knowledge steps of `ProjectService` and the user deletion handler run only while the module is active.
+- A project or user delete leaves the stored content of collection files and of custom MCP server files: the knowledge steps of `ProjectService` and the user deletion handler run only while the module is active. A server delete leaves the content of its files too, because `FileAdapter.deleteAll` does nothing while the module is off.
 - Vector stores keep working. They are plain code, not an entity.
 
 Each guard has a test. A new consumer, or a new knowledge call in the agents module, asks `KnowledgeAvailabilityService` and gets a test.

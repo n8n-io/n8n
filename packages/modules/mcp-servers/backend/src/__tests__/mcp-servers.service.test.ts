@@ -11,6 +11,7 @@ import type { McpServerRepository } from '../database/repositories/mcp-server.re
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { McpServerUrlReservedError } from '../errors/mcp-server-url-reserved.error';
 import { McpServerUrlTakenError } from '../errors/mcp-server-url-taken.error';
+import type { McpServerFilePort } from '../ports/file.port';
 import type { RefreshTokenPort } from '../ports/refresh-token.port';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
 import { McpServersService } from '../services/mcp-servers.service';
@@ -45,6 +46,7 @@ function setup() {
 	const resources = mock<McpServerProtectedResource>();
 	const refreshTokens = mock<RefreshTokenPort>();
 	const txRunner = mock<TransactionRunner>();
+	const files = mock<McpServerFilePort>();
 
 	txRunner.run.mockImplementation(
 		async <T>(ctx: OperationContext, fn: (ctx: OperationContext) => Promise<T>) => await fn(ctx),
@@ -66,8 +68,9 @@ function setup() {
 		resources,
 		refreshTokens,
 		txRunner,
+		files,
 	);
-	return { service, servers, tools, connections, blocks, events, refreshTokens };
+	return { service, servers, tools, connections, blocks, events, refreshTokens, files };
 }
 
 describe('McpServersService telemetry', () => {
@@ -155,6 +158,33 @@ describe('McpServersService telemetry', () => {
 			serverAgeSeconds: 1800,
 			toolCount: 5,
 		});
+	});
+
+	it('deletes the files of the server after the soft delete, because no cascade runs', async () => {
+		const { service, servers, tools, files } = setup();
+		servers.findInProject.mockResolvedValue(serverRow());
+		servers.softDelete.mockResolvedValue(true);
+		tools.countByServers.mockResolvedValue(new Map());
+
+		await service.delete(PROJECT_ID, SERVER_ID, ACTOR);
+
+		expect(files.deleteAll).toHaveBeenCalledExactlyOnceWith({
+			projectId: PROJECT_ID,
+			serverId: SERVER_ID,
+		});
+		expect(servers.softDelete.mock.invocationCallOrder[0]).toBeLessThan(
+			files.deleteAll.mock.invocationCallOrder[0],
+		);
+	});
+
+	it('keeps the files when another request deleted the server between the lookup and the soft delete', async () => {
+		const { service, servers, files } = setup();
+		servers.findInProject.mockResolvedValue(serverRow());
+		servers.softDelete.mockResolvedValue(false);
+
+		await expect(service.delete(PROJECT_ID, SERVER_ID, ACTOR)).rejects.toThrow();
+
+		expect(files.deleteAll).not.toHaveBeenCalled();
 	});
 
 	it('emits only mcp-server-created on successful create (no failure event)', async () => {

@@ -125,6 +125,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [invalid_auth_token](invalid_auth_token.md) | 2 |  | table |
 | [knowledge_collection](knowledge_collection.md) | 11 |  | table |
 | [knowledge_file](knowledge_file.md) | 11 |  | table |
+| [knowledge_mcp_server_file](knowledge_mcp_server_file.md) | 11 |  | table |
 | [knowledge_vector_store](knowledge_vector_store.md) | 12 |  | table |
 | [lease](lease.md) | 16 |  | table |
 | [lease_kind](lease_kind.md) | 7 |  | table |
@@ -406,6 +407,9 @@ erDiagram
 "knowledge_collection" }o--o| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "knowledge_file" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "knowledge_file" }o--|| "knowledge_collection" : "FOREIGN KEY (knowledgeCollectionId) REFERENCES knowledge_collection (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"knowledge_mcp_server_file" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"knowledge_mcp_server_file" }o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"knowledge_mcp_server_file" }o--|| "mcp_server" : "FOREIGN KEY (mcpServerId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "knowledge_vector_store" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "knowledge_vector_store" }o--o| "credentials_entity" : "FOREIGN KEY (embeddingCredentialId) REFERENCES credentials_entity (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "knowledge_vector_store" }o--o| "credentials_entity" : "FOREIGN KEY (credentialId) REFERENCES credentials_entity (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -1806,6 +1810,19 @@ erDiagram
   varchar_16_ knowledgeCollectionId FK
   varchar_255_ mimeType
   varchar_255_ name
+  TEXT storageKey
+  varchar_2_ storedAt
+  datetime_3_ updatedAt
+}
+"knowledge_mcp_server_file" {
+  datetime_3_ createdAt
+  varchar createdById FK
+  INTEGER fileSizeBytes
+  varchar_16_ id PK
+  varchar mcpServerId FK
+  varchar_255_ mimeType
+  varchar_255_ name
+  varchar_36_ projectId FK
   TEXT storageKey
   varchar_2_ storedAt
   datetime_3_ updatedAt

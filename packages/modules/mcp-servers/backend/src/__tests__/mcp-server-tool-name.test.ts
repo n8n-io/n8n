@@ -41,6 +41,11 @@ describe('uniqueToolName', () => {
 		expect(uniqueToolName('read_skill', new Set())).toBe('read_skill_2');
 	});
 
+	it('adds _2 to a name that the file tools use', () => {
+		expect(uniqueToolName('list_resources', new Set())).toBe('list_resources_2');
+		expect(uniqueToolName('read_resource', new Set())).toBe('read_resource_2');
+	});
+
 	it('adds _2 to a name that exists', () => {
 		expect(uniqueToolName('report', new Set(['report']))).toBe('report_2');
 	});
@@ -57,7 +62,14 @@ describe('uniqueToolName', () => {
 });
 
 describe('mcpServerToolNameSchema', () => {
-	it.each(['list_skills', 'read_skill'])('refuses "%s", which the skill tools use', (name) => {
-		expect(mcpServerToolNameSchema.safeParse(name).success).toBe(false);
-	});
+	it.each(['list_skills', 'read_skill', 'list_resources', 'read_resource'])(
+		'refuses "%s", which the skill and file tools use',
+		(name) => {
+			const result = mcpServerToolNameSchema.safeParse(name);
+			expect(result.success).toBe(false);
+			expect(result.error?.issues[0]?.message).toBe(
+				'The server uses this name for its skills or files.',
+			);
+		},
+	);
 });

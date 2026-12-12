@@ -1,4 +1,6 @@
 import type {
+	KnowledgeFileContentDto,
+	McpServerFileDto,
 	AddMcpServerAgentToolDto,
 	AddMcpServerNodeToolDto,
 	CreateMcpServerDto,
@@ -438,5 +440,57 @@ export async function listMcpServerToolCalls(
 		'GET',
 		`${serverPath(projectId, serverId)}/tool-calls`,
 		query,
+	);
+}
+
+/** The files that the server serves to AI clients. */
+export async function listMcpServerFiles(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerFileDto[]> {
+	return await makeRestApiRequest(context, 'GET', `${serverPath(projectId, serverId)}/files`);
+}
+
+export async function uploadMcpServerFiles(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	files: File[],
+): Promise<McpServerFileDto[]> {
+	const formData = new FormData();
+	for (const file of files) formData.append('files', file);
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/files`,
+		formData,
+	);
+}
+
+/** The stored text of a file. A PDF is its extracted text. */
+export async function getMcpServerFileContent(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	fileId: string,
+): Promise<KnowledgeFileContentDto & { file: McpServerFileDto }> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/files/${encodeURIComponent(fileId)}/content`,
+	);
+}
+
+export async function deleteMcpServerFile(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	fileId: string,
+): Promise<void> {
+	await makeRestApiRequest(
+		context,
+		'DELETE',
+		`${serverPath(projectId, serverId)}/files/${encodeURIComponent(fileId)}`,
 	);
 }

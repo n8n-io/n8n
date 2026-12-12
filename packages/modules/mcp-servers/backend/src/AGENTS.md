@@ -84,6 +84,7 @@ This package exposes three entrypoints in `package.json`:
 | `OAuthClientUsagePort`, `OAuthClientUse`     | Port for setting "Last used" of an OAuth client grant               | `packages/cli` (`OAuthClientUsageAdapter`)                              |
 | `RefreshTokenPort`                           | Port for revoking OAuth refresh tokens on block, restore, or delete | `packages/cli` (`RefreshTokenAdapter`, connections integration tests)   |
 | `SkillPort` and skill types                  | Port for checking, listing, and reading the skills of a server      | `packages/cli` (`SkillAdapter`)                                         |
+| `McpServerFilePort` and file types          | Port for uploading, listing, reading, and deleting the files of a server | `packages/cli` (`FileAdapter`, over the knowledge module)              |
 | `OAuthFlowStepsPort`, `OAuthFlowStepSignal`  | Port for subscribing to the steps of the shared OAuth server        | `packages/cli` (`OAuthFlowStepsAdapter`)                                |
 
 ### Exports of `@n8n/backend-module-mcp-servers/testing` (`src/testing/index.ts`)
@@ -122,7 +123,7 @@ flowchart LR
 
 Ownership across the boundary:
 
-- **This package owns** the port contracts (`WorkflowToolPort`, `AgentToolPort`, `NodeToolPort`, `TextDraftPort`, `OAuthClientNamePort`, `OAuthClientUsagePort`, `RefreshTokenPort`, `SkillPort`, `OAuthFlowStepsPort`), `McpServerAdapters`, and all custom MCP server business rules.
+- **This package owns** the port contracts (`WorkflowToolPort`, `AgentToolPort`, `NodeToolPort`, `TextDraftPort`, `OAuthClientNamePort`, `OAuthClientUsagePort`, `RefreshTokenPort`, `SkillPort`, `OAuthFlowStepsPort`, `McpServerFilePort`), `McpServerAdapters`, and all custom MCP server business rules.
 - **`packages/cli/src/modules/mcp-servers/` owns** the concrete adapters (`WorkflowToolAdapter`, `AgentToolAdapter`, `NodeToolAdapter`, `TextDraftAdapter`, `OAuthClientNameAdapter`, `OAuthClientUsageAdapter`, `RefreshTokenAdapter`, `SkillAdapter`, `OAuthFlowStepsAdapter`) that talk to CLI services. `SkillAdapter` uses the skill codec of the instance MCP (`packages/cli/src/modules/mcp/tools/skills/skill-codec.ts`), so both MCP servers serve skills in the same format.
 - **`packages/cli/src/modules/modules.manifest.ts` owns** the wiring. It registers a lazy `McpServerAdapters` resolver in `@n8n/di` before importing `@n8n/backend-module-mcp-servers/module`. `McpServersModule.init()` calls `resolve()` once the database is ready and binds each port in `Container`.
 

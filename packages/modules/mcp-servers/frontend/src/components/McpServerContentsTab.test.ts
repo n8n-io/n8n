@@ -53,7 +53,11 @@ vi.mock('../mcp-servers.permissions', () => ({
 	getMcpServerPermissions: () => ({ canList: true, canRead: true, ...permissions }),
 }));
 
-const settings = vi.hoisted(() => ({ isAgentsEnabled: true, isSkillsEnabled: true }));
+const settings = vi.hoisted(() => ({
+	isAgentsEnabled: true,
+	isSkillsEnabled: true,
+	moduleSettings: {},
+}));
 vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settings }));
 
 const toast = vi.hoisted(() => ({ showError: vi.fn(), showMessage: vi.fn() }));
@@ -1082,7 +1086,7 @@ describe('McpServerContentsTab', () => {
 			await userEvent.clear(nameInput);
 			await userEvent.type(nameInput, 'list_skills');
 			expect(screen.getByTestId('mcp-workflow-add-name-error')).toHaveTextContent(
-				'The server uses this name to give its skills to AI clients. Use another name.',
+				'The server uses this name to give its skills or files to AI clients. Use another name.',
 			);
 			await userEvent.click(addButton);
 			expect(api.addWorkflowTools).not.toHaveBeenCalled();
@@ -3029,7 +3033,7 @@ describe('McpServerContentsTab', () => {
 			await userEvent.type(nameInput, 'list_skills');
 
 			expect(screen.getByTestId('mcp-agent-add-name-error')).toHaveTextContent(
-				'The server uses this name to give its skills to AI clients. Use another name.',
+				'The server uses this name to give its skills or files to AI clients. Use another name.',
 			);
 		});
 
