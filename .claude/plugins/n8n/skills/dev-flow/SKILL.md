@@ -248,7 +248,16 @@ If none is available, or it hits the cap, fails, returns nothing or is over its 
 that, set `second_opinion_diff=skipped` in the state block and continue. On resume, `skipped` is
 final: do not run the pass again.
 
+**Depth.** Pick quick, standard or deep from the changed paths as `/n8n:changes-review` defines it (deep: the `REVIEW.md` deep list, auth, permissions, credentials, expression evaluation, webhooks and triggers, migrations, locks and queues, CI or release files, or any diff that adds a write, a delete, a lock or an auth check; quick: docs, copy, styles only). Quick runs the conventions lens (plus Vue when frontend changed) and skips the second opinion; deep adds mutation checks for the testing lens. Record the depth in the state block.
+
 Collect all findings, dedupe across lenses (any second-opinion pass included), and triage by severity. Findings the review contract marks as pre-existing do not enter the fix loop: list them as follow-ups for the PR body or the final report.
+Then **vote** on every `[BLOCKER]` and `[MAJOR]` as `/n8n:changes-review` Step 3 describes: 1, 2 or 3
+fresh `general-purpose` voters by depth, each given the findings as bare claims (claim, `file:line`,
+consequence) and not the lens's reasoning, each answering `CONFIRMED` / `REFUTED` / `UNSURE` /
+`PRE-EXISTING` with the line that shows it, and `LOWER` when no reachable trigger is shown. Keep what
+most voters confirm, at the tag most voters do not lower; record each dropped one in the plan file
+with its votes. Style and cleanup are `[MINOR]` at most, no vote. Wait for every voter before you
+triage.
 
 ## Phase 5 — Fix ↔ re-review loop (until clean)
 
@@ -261,7 +270,16 @@ instead of covering only the input the finding names.
 
 After fixing, **re-run the affected review lenses** on the new diff. Re-run the lenses whose findings were addressed, plus the architecture lens whenever a fix adds new logic (a function, query, parser or branch, not only a changed value or message): new code that repeats an existing rule, such as how a name is parsed, quoted or matched, drifts from it, and architecture owns comparing those paths. Repeat fix → re-review until
 **no `[BLOCKER]` or `[MAJOR]` findings remain** and the package test suite is green — or the
-3-round cap is hit, then escalate with the unresolved findings. Commit fixes atomically.
+3-round cap is hit, then escalate with the unresolved findings and ask whether the approach is
+right, rather than starting a fourth round. Commit fixes atomically.
+
+Keep the loop converging:
+- From round 2 on, a lens reviews the **fix diff only** (`git diff <last reviewed sha>..HEAD`) and
+  is given every finding already raised, so it repeats none.
+- A finding in code the fix did not touch is pre-existing: a follow-up, not another round, unless
+  this change adds a caller to it or claims to fix it.
+- Fix a finding by its class: grep for every instance of the pattern it names and fix them in the
+  same round, so the next round does not find the sibling.
 When the loop is clean, run the one second-opinion pass on the diff (Phase 4). Fix real findings,
 re-run the affected lenses and the package tests, and do not run the second opinion again. Then
 continue to Phase 6.
