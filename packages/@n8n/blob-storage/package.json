@@ -56,6 +56,7 @@
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
+    "@smithy/types": "4.13.1",
     "@types/lodash": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "oxlint": "catalog:",
