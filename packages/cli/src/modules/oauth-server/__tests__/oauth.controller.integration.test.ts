@@ -5,6 +5,7 @@ import type { Person } from '@n8n/db';
 import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { decode, type JwtPayload } from 'jsonwebtoken';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 
@@ -17,6 +18,7 @@ import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { createOwner } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
+import { AccessToken } from '../database/entities/oauth-access-token.entity';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
 import { UserConsent } from '../database/entities/oauth-user-consent.entity';
@@ -840,6 +842,17 @@ describe('OAuth Discovery - Cross-validation', () => {
 });
 
 describe('Full authorization-code flow (PKCE)', () => {
+	/**
+	 * Milliseconds between the stored expiry of an access token and its `exp` claim. The two read
+	 * the clock one after the other, so they can differ a little in either direction.
+	 */
+	const expiryDistance = async (accessToken: string) => {
+		const stored = await Container.get(DataSource)
+			.getRepository(AccessToken)
+			.findOneByOrFail({ token: accessToken });
+		return Math.abs(Number(stored.expiresAt) - (decode(accessToken) as JwtPayload).exp! * 1000);
+	};
+
 	beforeEach(async () => {
 		await mcpSettingsService.setEnabled(true);
 	});
@@ -925,6 +938,7 @@ describe('Full authorization-code flow (PKCE)', () => {
 			scope: grantedScopes.join(' '),
 		});
 		expect(tokenResponse.statusCode).toBe(200);
+		expect(await expiryDistance(tokenResponse.body.access_token)).toBeLessThan(5_000);
 
 		// 5. Refresh-token rotation
 		const refreshResponse = await testServer.restlessAgent
@@ -938,6 +952,7 @@ describe('Full authorization-code flow (PKCE)', () => {
 		expect(refreshResponse.statusCode).toBe(200);
 		expect(refreshResponse.body.access_token).toEqual(expect.any(String));
 		expect(refreshResponse.body.access_token).not.toBe(tokenResponse.body.access_token);
+		expect(await expiryDistance(refreshResponse.body.access_token)).toBeLessThan(5_000);
 	});
 
 	// A client that starts two authorization requests from one browser (a desktop

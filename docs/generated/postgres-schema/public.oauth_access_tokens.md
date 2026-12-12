@@ -6,6 +6,7 @@
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | clientId | varchar |  | false |  | [public.oauth_clients](public.oauth_clients.md) |  |
 | credentialId | uuid |  | true |  | [public.oauth_client_credential](public.oauth_client_credential.md) | ID of the credential with which the client logged in to get the token. NULL for a token that no credential of a service account opened, for example a token from the authorization-code flow |
+| expiresAt | bigint |  | true |  |  | Unix timestamp in milliseconds at which the token expires. NULL for a token that a version without this column wrote |
 | resource | varchar |  | true |  |  | RFC 8707 resource indicator the token was minted for. NULL on rows created before this column existed |
 | token | varchar |  | false |  |  |  |
 | userId | uuid |  | false |  | [public.user](public.user.md) |  |
@@ -27,6 +28,7 @@
 | Name | Definition |
 | ---- | ---------- |
 | IDX_oauth_access_tokens_credentialId | CREATE INDEX "IDX_oauth_access_tokens_credentialId" ON public.oauth_access_tokens USING btree ("credentialId") WHERE ("credentialId" IS NOT NULL) |
+| IDX_oauth_access_tokens_expiresAt | CREATE INDEX "IDX_oauth_access_tokens_expiresAt" ON public.oauth_access_tokens USING btree ("expiresAt") |
 | IDX_oauth_access_tokens_resource | CREATE INDEX "IDX_oauth_access_tokens_resource" ON public.oauth_access_tokens USING btree (resource) WHERE (resource IS NOT NULL) |
 | PK_dcd71f96a5d5f4bf79e67d322bf | CREATE UNIQUE INDEX "PK_dcd71f96a5d5f4bf79e67d322bf" ON public.oauth_access_tokens USING btree (token) |
 
@@ -42,6 +44,7 @@ erDiagram
 "public.oauth_access_tokens" {
   varchar clientId FK
   uuid credentialId FK
+  bigint expiresAt
   varchar resource
   varchar token
   uuid userId FK

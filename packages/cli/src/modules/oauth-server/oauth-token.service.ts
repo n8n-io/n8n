@@ -102,7 +102,13 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			userId,
 			async (ctx) => {
 				await this.accessTokenRepository.insertToken(
-					{ token: accessToken, clientId, userId, resource },
+					{
+						token: accessToken,
+						clientId,
+						userId,
+						resource,
+						expiresAt: Date.now() + Time.seconds.toMilliseconds * this.ACCESS_TOKEN_EXPIRY_SECONDS,
+					},
 					ctx,
 				);
 				await this.refreshTokenRepository.insertToken(
@@ -220,6 +226,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 					token: accessToken,
 					clientId,
 					userId: refreshTokenRecord.userId,
+					expiresAt: Date.now() + Time.seconds.toMilliseconds * this.ACCESS_TOKEN_EXPIRY_SECONDS,
 					resource: grantedResource,
 				},
 				ctx,

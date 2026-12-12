@@ -8,6 +8,7 @@ type NewAccessToken = {
 	token: string;
 	clientId: string;
 	userId: string;
+	expiresAt: number;
 	resource: string;
 	credentialId?: string;
 };
@@ -31,5 +32,25 @@ export class AccessTokenRepository extends BaseRepository<AccessToken> {
 	/** A token is active while its row exists; revocation deletes the row. */
 	async isActive(token: string): Promise<boolean> {
 		return await this.existsBy({ token });
+	}
+
+	/** Deletes up to `limit` tokens that expired before `cutoff`. Returns the rows affected. */
+	async deleteExpiredBatch(cutoff: number, limit: number, ctx: OperationContext): Promise<number> {
+		const manager = this.managerFor(ctx);
+		const batch = manager
+			.createQueryBuilder(AccessToken, 'accessToken')
+			.select('accessToken.token')
+			.where('accessToken.expiresAt < :cutoff', { cutoff })
+			.orderBy('accessToken.expiresAt', 'ASC')
+			.limit(limit);
+
+		const result = await manager
+			.createQueryBuilder()
+			.delete()
+			.from(AccessToken)
+			.where(`token IN (${batch.getQuery()})`)
+			.setParameters(batch.getParameters())
+			.execute();
+		return result.affected ?? 0;
 	}
 }
