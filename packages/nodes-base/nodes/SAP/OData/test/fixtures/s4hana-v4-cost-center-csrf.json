@@ -1,0 +1,36 @@
+{
+	"note": "Answer recorded from an S/4HANA system. Host, CSRF token, cookie values and user names are replaced.",
+	"request": {
+		"method": "GET",
+		"path": "/sap/opu/odata4/sap/api_cost_center/srvd_a2x/sap/costcenter/0001/",
+		"query": {
+			"sap-client": "100"
+		}
+	},
+	"response": {
+		"status": 200,
+		"headers": {
+			"content-type": "application/json;odata.metadata=minimal;charset=utf-8",
+			"odata-version": "4.0",
+			"x-csrf-token": "recorded-csrf-token",
+			"set-cookie": [
+				"sap-usercontext=recorded; path=/",
+				"MYSAPSSO2=recorded; path=/; secure; HttpOnly",
+				"SAP_SESSIONID_S4H_100=recorded; path=/; secure; HttpOnly"
+			]
+		},
+		"body": {
+			"@odata.context": "$metadata",
+			"value": [
+				{
+					"name": "A_CostCenterText_2",
+					"url": "A_CostCenterText_2"
+				},
+				{
+					"name": "A_CostCenter_2",
+					"url": "A_CostCenter_2"
+				}
+			]
+		}
+	}
+}

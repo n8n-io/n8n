@@ -1,0 +1,53 @@
+{
+	"note": "Answer recorded from an S/4HANA system. Host, CSRF token, cookie values and user names are replaced.",
+	"request": {
+		"method": "GET",
+		"path": "/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_BusinessPartner",
+		"query": {
+			"sap-client": "100",
+			"$top": "2",
+			"$select": "BusinessPartner,BusinessPartnerFullName,BusinessPartnerCategory,CreationDate",
+			"$filter": "BusinessPartner ge '17100001' and BusinessPartner le '17100002'"
+		}
+	},
+	"response": {
+		"status": 200,
+		"headers": {
+			"content-type": "application/json; charset=utf-8",
+			"dataserviceversion": "2.0",
+			"set-cookie": [
+				"sap-usercontext=recorded; path=/",
+				"MYSAPSSO2=recorded; path=/; secure; HttpOnly",
+				"SAP_SESSIONID_S4H_100=recorded; path=/; secure; HttpOnly"
+			]
+		},
+		"body": {
+			"d": {
+				"results": [
+					{
+						"__metadata": {
+							"id": "https://sap.example.test/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_BusinessPartner('17100001')",
+							"uri": "https://sap.example.test/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_BusinessPartner('17100001')",
+							"type": "API_BUSINESS_PARTNER.A_BusinessPartnerType"
+						},
+						"BusinessPartner": "17100001",
+						"BusinessPartnerCategory": "2",
+						"BusinessPartnerFullName": "Domestic US Customer 1",
+						"CreationDate": "/Date(1507161600000)/"
+					},
+					{
+						"__metadata": {
+							"id": "https://sap.example.test/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_BusinessPartner('17100002')",
+							"uri": "https://sap.example.test/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_BusinessPartner('17100002')",
+							"type": "API_BUSINESS_PARTNER.A_BusinessPartnerType"
+						},
+						"BusinessPartner": "17100002",
+						"BusinessPartnerCategory": "2",
+						"BusinessPartnerFullName": "Domestic US Customer 2",
+						"CreationDate": "/Date(1507161600000)/"
+					}
+				]
+			}
+		}
+	}
+}

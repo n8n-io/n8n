@@ -1,0 +1,17 @@
+{
+	"note": "Answer recorded from an S/4HANA system. Host, CSRF token, cookie values and user names are replaced.",
+	"request": {
+		"method": "DELETE",
+		"path": "/sap/opu/odata4/sap/api_cost_center/srvd_a2x/sap/costcenter/0001/A_CostCenter_2(ControllingArea='0001',CostCenter='N8NTEST001',ValidityEndDate=9999-12-31)",
+		"query": {
+			"sap-client": "100"
+		}
+	},
+	"response": {
+		"status": 204,
+		"headers": {
+			"odata-version": "4.0"
+		},
+		"body": ""
+	}
+}

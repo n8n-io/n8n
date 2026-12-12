@@ -1,0 +1,33 @@
+{
+	"note": "Answer recorded from the local CAP mock (sap-node-mock-cap), OData V4, not from an SAP system. CSRF token and cookie values are replaced.",
+	"request": {
+		"method": "POST",
+		"path": "/odata/v4/zmock/Tickets(1)/MockService.Hold",
+		"query": {
+			"sap-client": "100"
+		},
+		"body": {
+			"reason": "Waiting for parts",
+			"days": 3
+		}
+	},
+	"response": {
+		"status": 200,
+		"headers": {
+			"content-type": "application/json; charset=utf-8",
+			"odata-version": "4.0"
+		},
+		"body": {
+			"@odata.context": "../$metadata#Tickets/$entity",
+			"createdAt": "2026-11-23T13:11:27.120Z",
+			"createdBy": "anonymous",
+			"modifiedAt": "2026-11-23T13:13:17.022Z",
+			"modifiedBy": "privileged",
+			"ID": 1,
+			"Title": "Drucker defekt",
+			"Status": "H",
+			"Reason": "Waiting for parts",
+			"Days": 3
+		}
+	}
+}

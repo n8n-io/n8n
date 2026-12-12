@@ -1,0 +1,89 @@
+{
+	"note": "Answer recorded from the local CAP mock (sap-node-mock-cap), OData V4, not from an SAP system. CSRF token and cookie values are replaced.",
+	"request": {
+		"method": "GET",
+		"path": "/odata/v4/zmock/",
+		"query": {
+			"sap-client": "100"
+		}
+	},
+	"response": {
+		"status": 200,
+		"headers": {
+			"content-type": "application/json; charset=utf-8",
+			"odata-version": "4.0",
+			"x-csrf-token": "recorded-csrf-token",
+			"set-cookie": ["SAP_SESSIONID=recorded; Path=/; HttpOnly"]
+		},
+		"body": {
+			"@odata.context": "$metadata",
+			"@odata.metadataEtag": "W/\"v2WnryDghy0YgindhiY1Qk80qqRM1gbaDonvX1ojr3Y=\"",
+			"value": [
+				{
+					"name": "Customers",
+					"url": "Customers"
+				},
+				{
+					"name": "Orders",
+					"url": "Orders"
+				},
+				{
+					"name": "OrderItems",
+					"url": "OrderItems"
+				},
+				{
+					"name": "Products",
+					"url": "Products"
+				},
+				{
+					"name": "Assignments",
+					"url": "Assignments"
+				},
+				{
+					"name": "BigSet",
+					"url": "BigSet"
+				},
+				{
+					"name": "Hidden",
+					"url": "Hidden"
+				},
+				{
+					"name": "Validities",
+					"url": "Validities"
+				},
+				{
+					"name": "DateKeyed",
+					"url": "DateKeyed"
+				},
+				{
+					"name": "CodeKeyed",
+					"url": "CodeKeyed"
+				},
+				{
+					"name": "Stamps",
+					"url": "Stamps"
+				},
+				{
+					"name": "TimeKeyed",
+					"url": "TimeKeyed"
+				},
+				{
+					"name": "StampKeyed",
+					"url": "StampKeyed"
+				},
+				{
+					"name": "FlagKeyed",
+					"url": "FlagKeyed"
+				},
+				{
+					"name": "Measures",
+					"url": "Measures"
+				},
+				{
+					"name": "Tickets",
+					"url": "Tickets"
+				}
+			]
+		}
+	}
+}
