@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue';
-import { N8nCallout, N8nIcon, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nCallout, N8nIcon, N8nSelect2, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { AgentTelegramIntegrationSettings } from '@n8n/api-types';
 
@@ -125,6 +124,21 @@ const isDirty = computed<boolean>(() => {
 	return current.allowedUsers.some((entry, i) => entry !== saved.allowedUsers[i]);
 });
 
+const accessModeItems = computed(() => [
+	{
+		value: 'private',
+		label: i18n.baseText('agents.builder.addTrigger.telegram.accessMode.private'),
+	},
+	{
+		value: 'public',
+		label: i18n.baseText('agents.builder.addTrigger.telegram.accessMode.public'),
+	},
+]);
+
+function onAccessModeChange(value: string | number | undefined) {
+	if (value === 'private' || value === 'public') accessMode.value = value;
+}
+
 defineExpose({ currentSettings, validationError, isDirty });
 </script>
 
@@ -134,21 +148,14 @@ defineExpose({ currentSettings, validationError, isDirty });
 			<N8nText size="small" bold>
 				{{ i18n.baseText('agents.builder.addTrigger.telegram.accessMode.label') }}
 			</N8nText>
-			<N8nSelect
-				v-model="accessMode"
+			<N8nSelect2
+				:model-value="accessMode"
+				:items="accessModeItems"
 				size="medium"
 				:disabled="disabled"
 				data-testid="telegram-access-mode"
-			>
-				<N8nOption
-					value="private"
-					:label="i18n.baseText('agents.builder.addTrigger.telegram.accessMode.private')"
-				/>
-				<N8nOption
-					value="public"
-					:label="i18n.baseText('agents.builder.addTrigger.telegram.accessMode.public')"
-				/>
-			</N8nSelect>
+				@update:model-value="onAccessModeChange"
+			/>
 		</div>
 
 		<AgentSessionIdleTimeoutField v-model="sessionIdleTimeoutMinutes" :disabled="disabled" />
