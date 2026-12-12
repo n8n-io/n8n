@@ -35,17 +35,22 @@ describe('LeaseClaimer', () => {
 	let hold: ReturnType<typeof vi.fn<(lease: Lease<LeaseTransaction>) => Promise<void>>>;
 	let claimer: LeaseClaimer;
 
-	const clock: SessionClock = { monotonicMs: () => 0, wallMs: () => 1_800_000_000_000 };
+	const clock: SessionClock = {
+		monotonicMs: () => performance.now(),
+		wallMs: () => 1_800_000_000_000,
+	};
 
 	const untilAborted = async (lease: Lease<LeaseTransaction>) =>
 		await new Promise<void>((resolve) =>
 			lease.signal.addEventListener('abort', () => resolve(), { once: true }),
 		);
 
-	const row = (key: string, failedStartAttempts = 0) => ({
+	const row = (key: string, failedStartAttempts = 0, revokedAt: Date | null = null) => ({
 		key,
 		data: { name: key },
 		failedStartAttempts,
+		revokedAt,
+		lockedAt: new Date('2027-01-01T00:00:10.000Z'),
 	});
 
 	const heldLeases = () => hold.mock.calls.map(([lease]) => lease);
@@ -1378,6 +1383,68 @@ describe('LeaseClaimer', () => {
 				['test-kind', 1],
 				['test-kind', 0],
 			]);
+		});
+
+		describe('ready timing', () => {
+			const READY_AFTER_MS = 1500;
+
+			const readyAfterDelay = (times = 1) =>
+				hold.mockImplementation(async (lease) => {
+					await new Promise((resolve) => setTimeout(resolve, READY_AFTER_MS));
+					for (let i = 0; i < times; i++) await lease.ready();
+					await untilAborted(lease);
+				});
+
+			it('observes the time from claim to ready once', async () => {
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+				leases.markReadyIfStillHeld.mockResolvedValue(true);
+				readyAfterDelay(2);
+
+				await startAndPoll();
+				await vi.advanceTimersByTimeAsync(READY_AFTER_MS);
+
+				expect(metrics.recordClaimToReady.mock.calls).toEqual([['test-kind', 1.5]]);
+			});
+
+			it('observes no time when markReadyIfStillHeld fails', async () => {
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+				leases.markReadyIfStillHeld.mockResolvedValue(false);
+				hold.mockImplementation(async (lease) => {
+					await new Promise((resolve) => setTimeout(resolve, READY_AFTER_MS));
+					await lease.ready().catch(() => {});
+				});
+
+				await startAndPoll();
+				await vi.advanceTimersByTimeAsync(READY_AFTER_MS);
+
+				expect(metrics.recordClaimToReady).not.toHaveBeenCalled();
+				expect(metrics.recordHandover).not.toHaveBeenCalled();
+			});
+
+			it('observes the hand-over time from the revoke in database time plus claim to ready', async () => {
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([
+					row('a', 0, new Date('2027-01-01T00:00:04.000Z')),
+				]);
+				leases.markReadyIfStillHeld.mockResolvedValue(true);
+				readyAfterDelay(2);
+
+				await startAndPoll();
+				await vi.advanceTimersByTimeAsync(READY_AFTER_MS);
+
+				expect(metrics.recordHandover.mock.calls).toEqual([['test-kind', 7.5]]);
+			});
+
+			it('observes no hand-over time for a lease that was not revoked', async () => {
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+				leases.markReadyIfStillHeld.mockResolvedValue(true);
+				readyAfterDelay();
+
+				await startAndPoll();
+				await vi.advanceTimersByTimeAsync(READY_AFTER_MS);
+
+				expect(metrics.recordClaimToReady).toHaveBeenCalledTimes(1);
+				expect(metrics.recordHandover).not.toHaveBeenCalled();
+			});
 		});
 
 		describe('ready gauge', () => {

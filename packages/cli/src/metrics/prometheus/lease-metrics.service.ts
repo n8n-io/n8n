@@ -6,6 +6,7 @@ import { InstanceSettings } from 'n8n-core';
 import promClient from 'prom-client';
 
 import type { PrometheusMetricsCollector } from './base';
+import { DURATION_BUCKETS_SECONDS } from './constant';
 
 @Service()
 export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector, LeaseMetrics {
@@ -17,6 +18,12 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 	private claims!: promClient.Counter<'kind'>;
 	private sessionsLost!: promClient.Counter<'kind'>;
 	private fenceChecks!: promClient.Counter<'kind' | 'result'>;
+	private syncRounds!: promClient.Counter<'kind' | 'result'>;
+	private syncRowsInserted!: promClient.Counter<'kind'>;
+	private syncRowsRevoked!: promClient.Counter<'kind'>;
+	private syncRowsRemoved!: promClient.Counter<'kind'>;
+	private claimToReady!: promClient.Histogram<'kind'>;
+	private handover!: promClient.Histogram<'kind'>;
 
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
@@ -75,6 +82,44 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 			labelNames: ['kind', 'result'],
 		});
 
+		this.syncRounds = new promClient.Counter({
+			name: `${prefix}lease_sync_rounds_total`,
+			help: 'Total number of lease sync rounds of a kind by result: ok when the round committed, lock-busy when another instance held the sync lock, failed otherwise.',
+			labelNames: ['kind', 'result'],
+		});
+
+		this.syncRowsInserted = new promClient.Counter({
+			name: `${prefix}lease_sync_rows_inserted_total`,
+			help: 'Total number of lease rows of a kind that committed sync rounds of this instance inserted.',
+			labelNames: ['kind'],
+		});
+
+		this.syncRowsRevoked = new promClient.Counter({
+			name: `${prefix}lease_sync_rows_revoked_total`,
+			help: 'Total number of held lease rows of a kind that committed sync rounds of this instance revoked.',
+			labelNames: ['kind'],
+		});
+
+		this.syncRowsRemoved = new promClient.Counter({
+			name: `${prefix}lease_sync_rows_removed_total`,
+			help: 'Total number of lease rows of a kind that committed sync rounds of this instance deleted.',
+			labelNames: ['kind'],
+		});
+
+		this.claimToReady = new promClient.Histogram({
+			name: `${prefix}lease_claim_to_ready_seconds`,
+			help: 'Time from the claim of a lease of a kind by this instance to the moment the lease became ready.',
+			labelNames: ['kind'],
+			buckets: DURATION_BUCKETS_SECONDS,
+		});
+
+		this.handover = new promClient.Histogram({
+			name: `${prefix}lease_handover_seconds`,
+			help: 'Time from the revoke of a lease of a kind to the moment the lease became ready on its new holder on this instance.',
+			labelNames: ['kind'],
+			buckets: DURATION_BUCKETS_SECONDS,
+		});
+
 		this.initialized = true;
 	}
 
@@ -111,5 +156,27 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 	recordFenceCheck(kind: string, result: 'held' | 'refused'): void {
 		if (!this.initialized) return;
 		this.fenceChecks.inc({ kind, result });
+	}
+
+	recordSyncRound(kind: string, result: 'ok' | 'failed' | 'lock-busy'): void {
+		if (!this.initialized) return;
+		this.syncRounds.inc({ kind, result });
+	}
+
+	recordSyncRows(kind: string, rows: { inserted: number; revoked: number; removed: number }): void {
+		if (!this.initialized) return;
+		this.syncRowsInserted.inc({ kind }, rows.inserted);
+		this.syncRowsRevoked.inc({ kind }, rows.revoked);
+		this.syncRowsRemoved.inc({ kind }, rows.removed);
+	}
+
+	recordClaimToReady(kind: string, seconds: number): void {
+		if (!this.initialized) return;
+		this.claimToReady.observe({ kind }, seconds);
+	}
+
+	recordHandover(kind: string, seconds: number): void {
+		if (!this.initialized) return;
+		this.handover.observe({ kind }, seconds);
 	}
 }

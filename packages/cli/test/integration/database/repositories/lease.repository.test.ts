@@ -269,14 +269,26 @@ describe('LeaseRepository', () => {
 			expect(await claimableKeys({}, 2)).toEqual(['a', 'b']);
 		});
 
-		it('returns key, data and failed start attempts', async () => {
+		it('returns key, data, failed start attempts, revoke time and the database time of the claim', async () => {
 			await insertLease('a', { data: { name: 'x', n: 1 }, failedStartAttempts: 3 });
+			const before = await readDbNow();
 
 			const rows = await Container.get(TransactionRunner).run({}, async (ctx) => {
 				return await repository.lockAndFetchClaimable(filter(), 10, ctx);
 			});
 
-			expect(rows).toEqual([{ key: 'a', data: { name: 'x', n: 1 }, failedStartAttempts: 3 }]);
+			const after = await readDbNow();
+			expect(rows).toEqual([
+				{
+					key: 'a',
+					data: { name: 'x', n: 1 },
+					failedStartAttempts: 3,
+					revokedAt: null,
+					lockedAt: expect.any(Date),
+				},
+			]);
+			expect(rows[0].lockedAt.getTime()).toBeGreaterThanOrEqual(before);
+			expect(rows[0].lockedAt.getTime()).toBeLessThanOrEqual(after);
 		});
 	});
 
@@ -289,6 +301,19 @@ describe('LeaseRepository', () => {
 
 			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(true);
 			expect(await claimableKeys()).toEqual(['a']);
+		});
+
+		it('returns the revoke time of a revoked row', async () => {
+			const revokedAt = new Date(
+				Math.floor(Date.now() / 1000) * 1000 - (HANDOVER_SECONDS + 30) * 1000,
+			);
+			await insertLease('a', { leaseSessionId: await insertSession(), revokedAt });
+
+			const rows = await Container.get(TransactionRunner).run({}, async (ctx) => {
+				return await repository.lockAndFetchClaimable(filter(), 10, ctx);
+			});
+
+			expect(rows.map((row) => row.revokedAt?.getTime())).toEqual([revokedAt.getTime()]);
 		});
 
 		it.runIf(process.env.DB_TYPE === 'postgresdb')(
@@ -1606,8 +1631,8 @@ describe('LeaseRepository', () => {
 			const digests = await repository.fetchStoredDigests(kind, ['a', 'c', 'missing'], {});
 
 			expect([...digests].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
-				{ key: 'a', dataHash: 'hash-a', removed: false },
-				{ key: 'c', dataHash: 'hash-c', removed: false },
+				{ key: 'a', dataHash: 'hash-a', removed: false, held: false, revoked: false },
+				{ key: 'c', dataHash: 'hash-c', removed: false, held: false, revoked: false },
 			]);
 		});
 
@@ -1618,9 +1643,28 @@ describe('LeaseRepository', () => {
 			const digests = await repository.fetchStoredDigests(kind, ['a', 'b'], {});
 
 			expect([...digests].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
-				{ key: 'a', dataHash: 'hash-a', removed: true },
-				{ key: 'b', dataHash: 'hash-b', removed: false },
+				{ key: 'a', dataHash: 'hash-a', removed: true, held: false, revoked: false },
+				{ key: 'b', dataHash: 'hash-b', removed: false, held: false, revoked: false },
 			]);
+		});
+
+		it('reports which rows are held and which are revoked', async () => {
+			await insertLease('held', { leaseSessionId: ownSessionId });
+			await insertLease('revoked', {
+				leaseSessionId: ownSessionId,
+				revokedAt: new Date(Date.now() - 1000),
+			});
+			await insertLease('free');
+
+			const digests = await repository.fetchStoredDigests(kind, ['held', 'revoked', 'free'], {});
+
+			expect(
+				Object.fromEntries(digests.map(({ key, held, revoked }) => [key, { held, revoked }])),
+			).toEqual({
+				held: { held: true, revoked: false },
+				revoked: { held: true, revoked: true },
+				free: { held: false, revoked: false },
+			});
 		});
 
 		it('ignores rows of another kind', async () => {
