@@ -120,6 +120,16 @@ describe('GroupDrainBatch', () => {
 		expect(sentGroups().map((groups) => groups.length)).toEqual([100, 1]);
 	});
 
+	it('keeps the 10 000 groups that wait when one of them is added again', async () => {
+		groupsNamed(10_000).forEach((group) => batch.add(group));
+		batch.add('g0');
+
+		await vi.advanceTimersByTimeAsync(1_000);
+
+		expect(logger.warn).not.toHaveBeenCalled();
+		expect(sentGroups().flat()).toHaveLength(10_000);
+	});
+
 	it('drops the groups that wait when 10 000 groups wait', async () => {
 		groupsNamed(10_000).forEach((group) => batch.add(group));
 		batch.add('last');

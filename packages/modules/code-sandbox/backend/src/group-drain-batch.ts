@@ -49,7 +49,8 @@ export class GroupDrainBatch {
 			this.logger.warn('Dropped a code sandbox group that arrived after the last drain', {
 				group,
 			});
-		} else {
+		} else if (!this.waitingGroups.has(group)) {
+			// A group that waits takes no new place, and its send is already scheduled.
 			this.dropWaitingGroupsWhenFull();
 			this.waitingGroups.add(group);
 			this.scheduleSend();
