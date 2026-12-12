@@ -1,0 +1,54 @@
+import type { TriggerEventKeyRepository } from '@n8n/db';
+import { mock } from 'vitest-mock-extended';
+
+import { TriggerEventKeyPruningTask } from '../trigger-event-key-pruning.task';
+
+const BATCH_SIZE = 500;
+
+const repository = mock<TriggerEventKeyRepository>();
+
+let task: TriggerEventKeyPruningTask;
+let signal: AbortSignal;
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	task = new TriggerEventKeyPruningTask(repository);
+	signal = new AbortController().signal;
+});
+
+describe('TriggerEventKeyPruningTask', () => {
+	it('should run every 10 minutes once for the cluster, with retries and a takeover run on the fallback timer', () => {
+		expect(task.schedule).toEqual({ kind: 'interval', intervalSeconds: 600 });
+		expect(task.target).toEqual({
+			scope: 'cluster',
+			scheduler: { retryOnFailure: true },
+			leaderTimer: { runOnTakeover: true },
+		});
+	});
+
+	describe('run', () => {
+		it('should keep going after a short non-zero batch until a batch deletes nothing', async () => {
+			repository.deleteExpired
+				.mockResolvedValueOnce(BATCH_SIZE)
+				.mockResolvedValueOnce(BATCH_SIZE - 1)
+				.mockResolvedValueOnce(0);
+
+			await task.run(signal);
+
+			expect(repository.deleteExpired).toHaveBeenCalledTimes(3);
+			expect(repository.deleteExpired).toHaveBeenCalledWith(BATCH_SIZE, {});
+		});
+
+		it('should stop looping when the signal is aborted', async () => {
+			const controller = new AbortController();
+			repository.deleteExpired.mockImplementation(async () => {
+				controller.abort();
+				return BATCH_SIZE;
+			});
+
+			await task.run(controller.signal);
+
+			expect(repository.deleteExpired).toHaveBeenCalledTimes(1);
+		});
+	});
+});
