@@ -176,4 +176,68 @@ describe('convertMarkdownToHtml', () => {
 		expect(html).toContain('text');
 		expect(elapsedMs).toBeLessThan(200);
 	});
+
+	it('deduplicates repeated heading IDs and applies boolean/non-raw prefixes', () => {
+		expect(convertMarkdownToHtml('# Same\n\n# Same')).toBe(
+			'<h1 id="same">Same</h1>\n<h1 id="same-1">Same</h1>',
+		);
+		expect(convertMarkdownToHtml('# Intro', { prefixHeaderId: true })).toBe(
+			'<h1 id="sectionintro">Intro</h1>',
+		);
+		expect(convertMarkdownToHtml('# Intro', { prefixHeaderId: 'My Prefix ' })).toBe(
+			'<h1 id="myprefixintro">Intro</h1>',
+		);
+	});
+
+	it('leaves code spans and fenced code blocks untouched during preprocessing', () => {
+		const inlineCode = convertMarkdownToHtml('Keep `a*b*c` and a*b*c', {
+			literalMidWordAsterisks: true,
+		});
+		expect(inlineCode).toBe('<p>Keep <code>a*b*c</code> and a*b*c</p>');
+
+		const fenced = convertMarkdownToHtml('```\n#NotAHeading\n```', {
+			requireSpaceBeforeHeadingText: false,
+		});
+		expect(fenced).toBe('<pre><code>#NotAHeading\n</code></pre>');
+	});
+
+	it('supports wildcard image dimensions, smartIndentationFix, and splitAdjacentBlockquotes', () => {
+		expect(
+			convertMarkdownToHtml('![w](https://example.com/a.png =100x*)', {
+				parseImgDimensions: true,
+			}),
+		).toBe('<p><img src="https://example.com/a.png" alt="w" width="100"></p>');
+		expect(
+			convertMarkdownToHtml('![h](https://example.com/a.png =*x200)', {
+				parseImgDimensions: true,
+			}),
+		).toBe('<p><img src="https://example.com/a.png" alt="h" height="200"></p>');
+
+		expect(convertMarkdownToHtml('  indented text', { smartIndentationFix: true })).toBe(
+			'<p>indented text</p>',
+		);
+
+		const split = convertMarkdownToHtml('> first\n\n> second', {
+			splitAdjacentBlockquotes: true,
+		});
+		expect(split).toBe(
+			'<blockquote>\n<p>first</p>\n</blockquote>\n<blockquote>\n<p>second</p>\n</blockquote>',
+		);
+	});
+
+	it('excludes trailing parentheses from autolinked URLs and respects openLinksInNewWindow with encoded emails', () => {
+		const trimmed = convertMarkdownToHtml('See https://example.com/foo)', {
+			simplifiedAutoLink: true,
+			excludeTrailingPunctuationFromURLs: true,
+		});
+		expect(trimmed).toBe(
+			'<p>See <a href="https://example.com/foo">https://example.com/foo</a>)</p>',
+		);
+
+		const mailtoBlank = convertMarkdownToHtml('<user@example.com>', {
+			encodeEmails: true,
+			openLinksInNewWindow: true,
+		});
+		expect(mailtoBlank).toContain('target="_blank"');
+	});
 });

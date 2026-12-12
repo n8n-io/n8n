@@ -143,4 +143,50 @@ describe('boundedUntar', () => {
 
 		expect(Object.keys(result)).toHaveLength(0);
 	});
+
+	it('should accept entries at the exact entry-count and size limits', async () => {
+		const archive = createTar({
+			'a.bin': { content: Buffer.alloc(512) },
+			'b.bin': { content: Buffer.alloc(512) },
+		});
+
+		const result = await boundedUntar(archive, 1024, 2);
+
+		expect(Object.keys(result).sort()).toEqual(['a.bin', 'b.bin']);
+		expect(result['a.bin'].length).toBe(512);
+		expect(result['b.bin'].length).toBe(512);
+	});
+
+	it('should extract old-style and contiguous regular file entries', async () => {
+		const archive = createTar({
+			'old.txt': { content: 'legacy', typeflag: '\0' },
+			'contig.txt': { content: 'contiguous', typeflag: '7' },
+		});
+
+		const result = await boundedUntar(archive, 1024, 10);
+
+		expect(result['old.txt'].toString()).toBe('legacy');
+		expect(result['contig.txt'].toString()).toBe('contiguous');
+	});
+
+	it('should skip entries with unsafe object property names', async () => {
+		const archive = createTar({
+			'safe.txt': { content: 'ok' },
+			__proto__: { content: 'ignored' },
+		});
+
+		const result = await boundedUntar(archive, 1024, 10);
+
+		expect(Object.keys(result)).toEqual(['safe.txt']);
+		expect(Object.prototype.hasOwnProperty.call(result, '__proto__')).toBe(false);
+	});
+
+	it('should extract a high-compression-ratio gzip tar within the output limit', async () => {
+		const payload = Buffer.alloc(128 * 1024, 0x41);
+		const archive = Buffer.from(fflate.gzipSync(createTar({ 'zeros.bin': { content: payload } })));
+
+		const result = await boundedUntar(archive, 256 * 1024, 10);
+
+		expect(result['zeros.bin']).toEqual(payload);
+	});
 });
