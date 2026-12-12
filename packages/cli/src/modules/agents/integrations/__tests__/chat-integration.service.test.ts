@@ -626,27 +626,34 @@ describe('ChatIntegrationService', () => {
 			);
 		});
 
-		it('uses actingUserId on connect when the project does not carry the credential', async () => {
+		it('uses activeVersion.publishedById on connect when the project does not carry the credential', async () => {
 			const onBeforeConnect = vi.fn().mockRejectedValue(new Error('stop after decrypt'));
 			const integration = new FakeIntegration('slack', false);
 			Object.assign(integration, { onBeforeConnect });
 			const registry = new ChatIntegrationRegistry();
 			registry.register(integration);
 
+			const agentRepository = mock<AgentRepository>();
+			agentRepository.findByIdAndProjectId.mockResolvedValue({
+				id: 'agent-1',
+				projectId: 'project-1',
+				activeVersion: { publishedById: 'publisher-1' },
+			} as never);
 			const credentialsService = mock<CredentialsService>();
 			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
 			credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
 			credentialsService.findPersonalRouteCredentials.mockResolvedValue([
 				{ id: 'cred-1', name: 'Personal Slack', type: 'slackApi' },
 			]);
-			const { service } = buildServiceWith({ registry, credentialsService });
+			const { service } = buildServiceWith({ registry, credentialsService, agentRepository });
 
-			await expect(
-				service.connect('agent-1', slackIntegration, 'project-1', { actingUserId: 'user-1' }),
-			).rejects.toThrow('stop after decrypt');
+			await expect(service.connect('agent-1', slackIntegration, 'project-1')).rejects.toThrow(
+				'stop after decrypt',
+			);
 
+			expect(agentRepository.findByIdAndProjectId).toHaveBeenCalledWith('agent-1', 'project-1');
 			expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
-				'user-1',
+				'publisher-1',
 				'project-1',
 				['cred-1'],
 			);

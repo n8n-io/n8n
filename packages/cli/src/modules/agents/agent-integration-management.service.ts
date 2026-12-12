@@ -366,8 +366,9 @@ export class AgentIntegrationManagementService {
 		}
 
 		// `connect` runs the pre-connect hook itself; running it twice would repeat
-		// an external call for no benefit.
-		await this.chatService.connect(agent.id, add, agent.projectId, { actingUserId: user.id });
+		// an external call for no benefit. Live connects always resolve personal-route
+		// credentials against the agent's publisher so peer mains and restarts agree.
+		await this.chatService.connect(agent.id, add, agent.projectId);
 		return true;
 	}
 
@@ -459,16 +460,37 @@ export class AgentIntegrationManagementService {
 		integration: AgentIntegrationConfig,
 	): Promise<void> {
 		const implementation = this.registry.require(integration.type);
+		// On a published agent, runtimes and webhooks resolve personal-route
+		// credentials against `activeVersion.publishedById`, so another editor
+		// cannot attach a personal credential that the publisher cannot access.
+		const excludePersonalRoute =
+			agent.activeVersionId !== null && agent.activeVersion?.publishedById !== user.id;
 
 		const usableCredentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
 			user,
-			{ projectId: agent.projectId, excludeResolvable: true },
+			{
+				projectId: agent.projectId,
+				excludeResolvable: true,
+				...(excludePersonalRoute ? { excludePersonalRoute: true } : {}),
+			},
 		);
 		const credential = usableCredentials.find((item) => item.id === integration.credentialId);
 		if (
 			!credential ||
 			!(await findUsableMcpCredential(this.credentialsFinderService, credential.id, user))
 		) {
+			if (!credential && excludePersonalRoute) {
+				const personalCredentials = await this.credentialsService.findPersonalRouteCredentials(
+					user.id,
+					agent.projectId,
+					[integration.credentialId],
+				);
+				if (personalCredentials.length > 0) {
+					throw new BadRequestError(
+						'Only the user who published this agent can connect a channel with a personal credential. Share the credential with the project or republish the agent.',
+					);
+				}
+			}
 			throw new NotFoundError(`Credential "${integration.credentialId}" not found`);
 		}
 		if (!implementation.acceptedCredentialTypes(integration).includes(credential.type)) {

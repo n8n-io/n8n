@@ -56,6 +56,7 @@ import {
 } from './utils/extract-agent-workflow-refs';
 import {
 	findChangedCredentialReferences,
+	isUnchangedCredentialReference,
 	visitAgentCredentialReferences,
 } from './utils/visit-agent-credential-references';
 import {
@@ -101,16 +102,15 @@ export class AgentConfigPreparationService {
 			actor?: PolicyActor;
 		},
 	) {
+		const previousConfig = isNew ? null : composeJsonConfig(entity, previousSkillRefs);
+		const baseline = await this.normalizeConfigBaseline(previousConfig);
 		const { validatedConfig, credentialProvider } = await this.prepareConfig(
 			rawConfig,
 			entity.projectId,
 			user,
+			baseline,
 		);
-		await this.assertUsableCredentialChanges(
-			validatedConfig,
-			isNew ? null : composeJsonConfig(entity, previousSkillRefs),
-			user,
-		);
+		await this.assertUsableCredentialChanges(validatedConfig, baseline, user);
 		const previousSchema = entity.schema ? toAgentDocument(entity.schema, previousSkillRefs) : null;
 		const existingTaskIds = await this.reconcileConfigReferences(
 			entity,
@@ -209,14 +209,20 @@ export class AgentConfigPreparationService {
 		if (prepared.config !== null) {
 			const accessibleCredentials = await credentialProvider.list();
 			const accessibleIds = new Set(accessibleCredentials.map(({ id }) => id));
+			const baseline = await this.normalizeConfigBaseline(previousConfig);
 			visitAgentCredentialReferences(prepared.config, ({ id, path, managedToken }) => {
-				if (id && id !== managedToken && !accessibleIds.has(id)) {
+				if (
+					id &&
+					id !== managedToken &&
+					!accessibleIds.has(id) &&
+					!isUnchangedCredentialReference(prepared.config, baseline, path, id)
+				) {
 					throw new UserError(
 						`Credential "${id}" at ${path.join('.')} is missing or inaccessible.`,
 					);
 				}
 			});
-			await this.assertUsableCredentialChanges(prepared.config, previousConfig, user);
+			await this.assertUsableCredentialChanges(prepared.config, baseline, user);
 			if (prepared.config.tools !== undefined) {
 				await this.nodeToolAiGatewayService.assignManagedCredentials(
 					prepared.config.tools.filter((tool) => tool.enabled !== false),
@@ -339,15 +345,19 @@ export class AgentConfigPreparationService {
 		if (missing) throw new UserError(`Workflow "${missing}" is missing or inaccessible.`);
 	}
 
+	/** Apply schema defaults to a stored config so defaults do not count as changes. */
+	private async normalizeConfigBaseline(previous: unknown): Promise<unknown> {
+		if (!previous) return previous;
+		const normalized = await this.validateConfig(previous);
+		return normalized.valid ? normalized.config : previous;
+	}
+
 	/**
 	 * Reading a credential does not grant its use. A user may keep a credential
 	 * that the config already holds, but needs usage rights to add one or to
 	 * change the entry that holds it.
 	 */
-	private async assertUsableCredentialChanges(next: unknown, previous: unknown, user: User) {
-		// Apply the schema defaults to the stored config too, so a default does not count as a change.
-		const normalized = previous ? await this.validateConfig(previous) : undefined;
-		const baseline = normalized?.valid ? normalized.config : previous;
+	private async assertUsableCredentialChanges(next: unknown, baseline: unknown, user: User) {
 		for (const id of findChangedCredentialReferences(next, baseline)) {
 			if (!(await findUsableMcpCredential(this.credentialsFinderService, id, user))) {
 				throw new UserError(`Credential "${id}" is missing or inaccessible.`);
@@ -364,7 +374,7 @@ export class AgentConfigPreparationService {
 		return usable;
 	}
 
-	async prepareConfig(config: unknown, projectId: string, user: User) {
+	async prepareConfig(config: unknown, projectId: string, user: User, previousBaseline?: unknown) {
 		const credentialProvider = createAgentCredentialProvider(
 			this.credentialsService,
 			projectId,
@@ -375,9 +385,14 @@ export class AgentConfigPreparationService {
 			accessibleCredentials.map((credential) => credential.id),
 		);
 		const sanitizedBaseConfig = sanitizeAgentJsonConfig(config);
+		const parsedNext = previousBaseline
+			? AgentJsonConfigSchema.safeParse(sanitizedBaseConfig)
+			: undefined;
 		const sanitizedConfig = sanitizeUnknownAgentCredentials(
 			sanitizedBaseConfig,
 			accessibleCredentialIds,
+			previousBaseline,
+			parsedNext?.success ? parsedNext.data : sanitizedBaseConfig,
 		);
 
 		const result = await this.validateConfig(sanitizedConfig);

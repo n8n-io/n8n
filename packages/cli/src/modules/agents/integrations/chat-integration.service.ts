@@ -104,8 +104,6 @@ interface ConnectOptions {
 	ingressEnabled?: boolean;
 	skipExternalHooks?: boolean;
 	settings?: AgentIntegrationSettings;
-	/** User initiating a connect or pre-connect check. Used as personal-route fallback. */
-	actingUserId?: string;
 }
 
 interface DisconnectOptions {
@@ -405,13 +403,7 @@ export class ChatIntegrationService {
 
 		const integrationImpl = this.integrationRegistry.require(integration.type);
 
-		const ctx = await this.createConnectionContext(
-			agentId,
-			projectId,
-			integration,
-			ingressEnabled,
-			options.actingUserId,
-		);
+		const ctx = await this.createConnectionContext(agentId, projectId, integration, ingressEnabled);
 
 		// Pre-connect hook — webhook-based platforms use this to detect
 		// credential conflicts (e.g. a Telegram bot token already in use) and
@@ -1211,14 +1203,12 @@ export class ChatIntegrationService {
 		projectId: string,
 		integration: AgentIntegrationConfig,
 		ingressEnabled: boolean,
-		actingUserId?: string,
 	): Promise<AgentChatIntegrationContext> {
 		// Decrypt the integration credential to get platform tokens
 		const decryptedData = await this.decryptCredentialForProject(
 			integration.credentialId,
 			projectId,
 			agentId,
-			actingUserId,
 		);
 
 		return {
