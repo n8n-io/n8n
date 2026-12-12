@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import { Header, Pack, ReadEntry } from 'tar';
+import { WriteEntry, create } from 'tar';
 
 import type { PackageWriter } from '../package-writer';
 
@@ -14,33 +14,28 @@ function normaliseEntryPath(path: string): string {
 	return path.startsWith('./') ? path.slice(2) : path;
 }
 
-function fileEntry(path: string, content: Buffer): ReadEntry {
-	const entry = new ReadEntry(
-		new Header({
+function fileEntry(path: string, content: Buffer): WriteEntry {
+	return new WriteEntry(
+		{
 			path,
 			size: content.length,
 			mode: FILE_MODE,
 			mtime: FIXED_MTIME,
 			type: 'File',
-		}),
+		},
+		content,
 	);
-	entry.end(content);
-	return entry;
 }
 
-function directoryEntry(path: string): ReadEntry {
+function directoryEntry(path: string): WriteEntry {
 	const normalised = path.endsWith('/') ? path : `${path}/`;
-	const entry = new ReadEntry(
-		new Header({
-			path: normalised,
-			size: 0,
-			mode: DIRECTORY_MODE,
-			mtime: FIXED_MTIME,
-			type: 'Directory',
-		}),
-	);
-	entry.end();
-	return entry;
+	return new WriteEntry({
+		path: normalised,
+		size: 0,
+		mode: DIRECTORY_MODE,
+		mtime: FIXED_MTIME,
+		type: 'Directory',
+	});
 }
 
 export class TarPackageWriter implements PackageWriter {
@@ -65,21 +60,21 @@ export class TarPackageWriter implements PackageWriter {
 	}
 
 	finalize(): Readable {
-		const pack = new Pack({ gzip: { portable: true }, mtime: FIXED_MTIME });
+		const packEntries: WriteEntry[] = [];
 
 		if (this.manifest) {
-			pack.write(fileEntry(MANIFEST_PATH, this.manifest));
+			packEntries.push(fileEntry(MANIFEST_PATH, this.manifest));
 		}
 
 		for (const entry of this.entries) {
 			if (entry.kind === 'file') {
-				pack.write(fileEntry(entry.path, entry.content));
+				packEntries.push(fileEntry(entry.path, entry.content));
 			} else {
-				pack.write(directoryEntry(entry.path));
+				packEntries.push(directoryEntry(entry.path));
 			}
 		}
 
-		pack.end();
-		return Readable.from(pack);
+		const stream = create({ gzip: true, mtime: FIXED_MTIME }, packEntries);
+		return Readable.from(stream);
 	}
 }

@@ -2,7 +2,6 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isSafeObjectProperty, setSafeObjectProperty } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 import path from 'node:path';
-import type { ReadEntry } from 'tar';
 
 import { DecompressedSizeExceededError } from './DecompressedSizeExceededError';
 
@@ -38,81 +37,44 @@ export async function boundedUntar(
 	maxEntries: number,
 ): Promise<Record<string, Buffer>> {
 	// Lazy-load tar since it is only needed on this decompress path.
-	const { Parser } = await import('tar');
+	const { entries } = await import('tar');
 
-	return await new Promise<Record<string, Buffer>>((resolve, reject) => {
-		const result: Record<string, Buffer> = {};
-		let entryCount = 0;
-		let totalSize = 0;
-		let settled = false;
+	const result: Record<string, Buffer> = {};
+	let entryCount = 0;
+	let totalSize = 0;
 
-		const fail = (error: Error): void => {
-			if (settled) return;
-			settled = true;
-			try {
-				parser.abort(error);
-			} catch {
-				// abort can throw if the parser is already torn down; ignore and reject below
-			}
-			reject(error);
-		};
-
-		const parser = new Parser();
-
-		parser.on('entry', (entry: ReadEntry) => {
-			if (settled) {
-				entry.resume();
-				return;
-			}
-
+	try {
+		for await (const entry of entries(data, { maxDecompressionRatio: Infinity })) {
 			// Only surface regular files, mirroring how the zip path skips directories.
 			if (entry.type !== 'File' && entry.type !== 'OldFile' && entry.type !== 'ContiguousFile') {
-				entry.resume();
-				return;
+				continue;
 			}
 
 			// Skip entries that are absolute or reach outside the archive root.
 			if (escapesRoot(entry.path)) {
-				entry.resume();
-				return;
+				continue;
 			}
 
 			// Skip entries whose path would write to an unsafe object key (e.g. __proto__).
 			if (!isSafeObjectProperty(entry.path)) {
-				entry.resume();
-				return;
+				continue;
 			}
 
 			if (++entryCount > maxEntries) {
-				fail(new UserError(`The archive contains more than ${maxEntries} entries`));
-				entry.resume();
-				return;
+				throw new UserError(`The archive contains more than ${maxEntries} entries`);
 			}
 
 			totalSize += entry.size;
 			if (totalSize > maxOutputSize) {
-				fail(new DecompressedSizeExceededError(maxOutputSize));
-				entry.resume();
-				return;
+				throw new DecompressedSizeExceededError(maxOutputSize);
 			}
 
-			const chunks: Buffer[] = [];
-			entry.on('data', (chunk: Buffer) => chunks.push(chunk));
-			entry.on('end', () => {
-				if (!settled) setSafeObjectProperty(result, entry.path, Buffer.concat(chunks));
-			});
-			entry.on('error', (error: unknown) => fail(ensureError(error)));
-			entry.resume();
-		});
+			const content = Buffer.from(await entry.bytes());
+			setSafeObjectProperty(result, entry.path, content);
+		}
+	} catch (error) {
+		throw ensureError(error);
+	}
 
-		parser.on('error', (error: Error) => fail(ensureError(error)));
-		parser.on('end', () => {
-			if (!settled) {
-				settled = true;
-				resolve(result);
-			}
-		});
-
-		parser.end(data);
-	});
+	return result;
 }

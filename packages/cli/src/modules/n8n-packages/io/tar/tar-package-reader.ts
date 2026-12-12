@@ -1,6 +1,6 @@
 import { jsonParse } from 'n8n-workflow';
 import path from 'node:path';
-import { Parser, type ReadEntry } from 'tar';
+import { entries as readTarEntries, type ReadEntry } from 'tar';
 
 import { BadRequestError } from '@n8n/errors';
 
@@ -95,98 +95,65 @@ export class TarPackageReader implements PackageReader {
 		let entryCount = 0;
 		let firstFileSeen = false;
 
-		return await new Promise((resolve, reject) => {
+		// File path to read, null to skip a directory, or throws to reject.
+		const accept = (entry: ReadEntry): string | null => {
+			if (++entryCount > maxEntries) {
+				throw new BadRequestError('Package contains too many entries');
+			}
+			if (entry.type !== 'File' && entry.type !== 'Directory') {
+				throw new BadRequestError(`Package contains a disallowed entry type for "${entry.path}"`);
+			}
+
+			const safePath = this.validateEntryPath(entry.path);
+			if (entries.has(safePath)) {
+				throw new BadRequestError(`Package contains a duplicate entry for "${safePath}"`);
+			}
+			if (entry.type === 'Directory') return null;
+
+			if (!firstFileSeen) {
+				firstFileSeen = true;
+				if (safePath !== MANIFEST_PATH) {
+					throw new BadRequestError(
+						`Package must begin with ${MANIFEST_PATH} but found "${safePath}"`,
+					);
+				}
+			}
+			return safePath;
+		};
+
+		try {
 			// strict mode turns node-tar's recoverable warnings (bad checksums,
 			// malformed headers, forbidden linkpaths) into errors instead of
 			// silently skipping the offending entry and reading the rest.
-			const parser = new Parser({ strict: true });
-			let aborted = false;
-
-			const fail = (message: string): void => {
-				if (aborted) return;
-				aborted = true;
-				try {
-					parser.abort(new Error(message));
-				} catch {
-					// abort can throw if already torn down; swallow and reject below
-				}
-				reject(new BadRequestError(message));
-			};
-
-			// File path to read, null to skip a directory, or throws to reject.
-			const accept = (entry: ReadEntry): string | null => {
-				if (++entryCount > maxEntries) {
-					throw new BadRequestError('Package contains too many entries');
-				}
-				if (entry.type !== 'File' && entry.type !== 'Directory') {
-					throw new BadRequestError(`Package contains a disallowed entry type for "${entry.path}"`);
-				}
-
-				const safePath = this.validateEntryPath(entry.path);
-				if (entries.has(safePath)) {
-					throw new BadRequestError(`Package contains a duplicate entry for "${safePath}"`);
-				}
-				if (entry.type === 'Directory') return null;
-
-				if (!firstFileSeen) {
-					firstFileSeen = true;
-					if (safePath !== MANIFEST_PATH) {
-						throw new BadRequestError(
-							`Package must begin with ${MANIFEST_PATH} but found "${safePath}"`,
-						);
-					}
-				}
-				return safePath;
-			};
-
-			parser.on('entry', (entry: ReadEntry) => {
-				let validated: string | null = null;
-				if (!aborted) {
-					try {
-						validated = accept(entry);
-					} catch (error) {
-						fail(error instanceof BadRequestError ? error.message : 'Invalid package entry path');
-					}
-				}
-				if (validated === null) {
-					entry.resume();
-					return;
-				}
-				const safePath = validated;
+			for await (const entry of readTarEntries(this.buffer, {
+				strict: true,
+				maxDecompressionRatio: Infinity,
+			})) {
+				const safePath = accept(entry);
+				if (safePath === null) continue;
 
 				const chunks: Buffer[] = [];
 				let entryBytes = 0;
-				entry.on('data', (chunk: Buffer) => {
-					if (aborted) return;
+				for await (const chunk of entry.body) {
 					entryBytes += chunk.length;
 					if (entryBytes > maxEntryBytes) {
-						fail(
+						throw new BadRequestError(
 							`Package entry "${safePath}" exceeds the maximum allowed uncompressed size per entry`,
 						);
-						return;
 					}
 					totalUncompressedBytes += chunk.length;
 					if (totalUncompressedBytes > maxUncompressedBytes) {
-						fail('Package exceeds the maximum allowed uncompressed size');
-						return;
+						throw new BadRequestError('Package exceeds the maximum allowed uncompressed size');
 					}
-					chunks.push(chunk);
-				});
-				entry.on('end', () => {
-					if (!aborted) entries.set(safePath, Buffer.concat(chunks));
-				});
-				entry.resume();
-			});
+					chunks.push(Buffer.from(chunk));
+				}
+				entries.set(safePath, Buffer.concat(chunks));
+			}
+		} catch (error) {
+			if (error instanceof BadRequestError) throw error;
+			throw new BadRequestError('Failed to read package archive');
+		}
 
-			parser.on('error', () => {
-				if (aborted) return;
-				aborted = true;
-				reject(new BadRequestError('Failed to read package archive'));
-			});
-			parser.on('end', () => {
-				if (!aborted) resolve(entries);
-			});
-			parser.end(this.buffer);
-		});
+		return entries;
 	}
 }

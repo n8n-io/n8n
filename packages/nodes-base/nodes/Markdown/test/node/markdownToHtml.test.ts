@@ -1,0 +1,179 @@
+import { convertMarkdownToHtml } from '../../markdownToHtml';
+
+describe('convertMarkdownToHtml', () => {
+	it('generates default heading IDs and converts ellipses', () => {
+		const html = convertMarkdownToHtml(
+			'# Example Domain\n\n[More information...](https://example.com)',
+		);
+
+		expect(html).toBe(
+			'<h1 id="exampledomain">Example Domain</h1>\n<p><a href="https://example.com">More information…</a></p>',
+		);
+	});
+
+	it('wraps output in a complete HTML document when completeHTMLDocument is true', () => {
+		const html = convertMarkdownToHtml('# Hello', { completeHTMLDocument: true });
+
+		expect(html).toBe(
+			'<!DOCTYPE HTML>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body>\n<h1 id="hello">Hello</h1>\n</body>\n</html>',
+		);
+	});
+
+	it('adds target="_blank" to links when openLinksInNewWindow is true', () => {
+		const html = convertMarkdownToHtml('[Docs](https://docs.n8n.io)', {
+			openLinksInNewWindow: true,
+		});
+
+		expect(html).toBe('<p><a href="https://docs.n8n.io" target="_blank">Docs</a></p>');
+	});
+
+	it('auto-links URLs when simplifiedAutoLink is true and trims trailing punctuation when requested', () => {
+		const linked = convertMarkdownToHtml('Visit https://example.com/path!', {
+			simplifiedAutoLink: true,
+			excludeTrailingPunctuationFromURLs: true,
+		});
+
+		expect(linked).toBe(
+			'<p>Visit <a href="https://example.com/path">https://example.com/path</a>!</p>',
+		);
+	});
+
+	it('escapes backslash-escaped HTML tags when backslashEscapesHTMLTags is true', () => {
+		const html = convertMarkdownToHtml('\\<div>foo\\</div>', {
+			backslashEscapesHTMLTags: true,
+		});
+
+		expect(html).toBe('<p>&lt;div&gt;foo&lt;/div&gt;</p>');
+	});
+
+	it('supports customized, GitHub-compatible, prefixed, raw, and omitted header IDs', () => {
+		expect(convertMarkdownToHtml('# Hello World {#custom-id}', { customizedHeaderId: true })).toBe(
+			'<h1 id="custom-id">Hello World</h1>',
+		);
+
+		expect(convertMarkdownToHtml('# Hello World!', { ghCompatibleHeaderId: true })).toBe(
+			'<h1 id="hello-world">Hello World!</h1>',
+		);
+
+		expect(
+			convertMarkdownToHtml('# Title', { prefixHeaderId: 'sec-', rawPrefixHeaderId: true }),
+		).toBe('<h1 id="sec-title">Title</h1>');
+
+		expect(convertMarkdownToHtml("# It's Me", { rawHeaderId: true })).toBe(
+			'<h1 id="its-me">It\'s Me</h1>',
+		);
+
+		expect(convertMarkdownToHtml('# Title', { noHeaderId: true })).toBe('<h1>Title</h1>');
+	});
+
+	it('shifts heading levels according to headerLevelStart', () => {
+		expect(convertMarkdownToHtml('# Heading', { headerLevelStart: 3 })).toBe(
+			'<h3 id="heading">Heading</h3>',
+		);
+	});
+
+	it('respects requireSpaceBeforeHeadingText', () => {
+		expect(convertMarkdownToHtml('#NoSpace', { requireSpaceBeforeHeadingText: false })).toBe(
+			'<h1 id="nospace">NoSpace</h1>',
+		);
+		expect(convertMarkdownToHtml('#NoSpace', { requireSpaceBeforeHeadingText: true })).toBe(
+			'<p>#NoSpace</p>',
+		);
+	});
+
+	it('renders emojis when emoji is true', () => {
+		expect(convertMarkdownToHtml('Hello :smile:', { emoji: true })).toBe('<p>Hello 😄</p>');
+		expect(convertMarkdownToHtml('Hello :smile:', { emoji: false })).toBe('<p>Hello :smile:</p>');
+	});
+
+	it('encodes mailto links when encodeEmails is true and leaves them plain when false', () => {
+		const encoded = convertMarkdownToHtml('<user@example.com>', { encodeEmails: true });
+		expect(encoded).toContain('href="&#109;&#97;&#105;&#108;&#116;&#111;&#58;');
+		expect(encoded).not.toContain('user@example.com');
+
+		const plain = convertMarkdownToHtml('<user@example.com>', { encodeEmails: false });
+		expect(plain).toBe('<p><a href="mailto:user@example.com">user@example.com</a></p>');
+	});
+
+	it('controls fenced code blocks via ghCodeBlocks', () => {
+		const enabled = convertMarkdownToHtml('```js\nconst x = 1;\n```', { ghCodeBlocks: true });
+		expect(enabled).toContain('<pre><code class="language-js">');
+
+		const disabled = convertMarkdownToHtml('```js\nconst x = 1;\n```', { ghCodeBlocks: false });
+		expect(disabled).not.toContain('<pre>');
+	});
+
+	it('links GitHub mentions using ghMentions and ghMentionsLink', () => {
+		const html = convertMarkdownToHtml('Thanks @alice and @bob-1', {
+			ghMentions: true,
+			ghMentionsLink: 'https://example.org/users/{u}',
+		});
+
+		expect(html).toBe(
+			'<p>Thanks <a href="https://example.org/users/alice">@alice</a> and <a href="https://example.org/users/bob-1">@bob-1</a></p>',
+		);
+	});
+
+	it('renders task lists when tasklists is true', () => {
+		const html = convertMarkdownToHtml('- [x] Done\n- [ ] Todo', { tasklists: true });
+
+		expect(html).toContain('<li class="task-list-item"');
+		expect(html).toContain('type="checkbox" disabled');
+		expect(html).toContain(' checked> Done');
+		expect(html).toContain('> Todo');
+	});
+
+	it('keeps mid-word asterisks literal when literalMidWordAsterisks is true', () => {
+		expect(convertMarkdownToHtml('a*b*c', { literalMidWordAsterisks: true })).toBe('<p>a*b*c</p>');
+	});
+
+	it('parses image dimensions when parseImgDimensions is true', () => {
+		const html = convertMarkdownToHtml('![alt](https://example.com/a.png =100x200)', {
+			parseImgDimensions: true,
+		});
+
+		expect(html).toBe(
+			'<p><img src="https://example.com/a.png" alt="alt" width="100" height="200"></p>',
+		);
+	});
+
+	it('converts single newlines to <br> when simpleLineBreaks is true', () => {
+		expect(convertMarkdownToHtml('line1\nline2', { simpleLineBreaks: true })).toBe(
+			'<p>line1<br>\nline2</p>',
+		);
+	});
+
+	it('controls strikethrough and tables support', () => {
+		expect(convertMarkdownToHtml('~~old~~', { strikethrough: true })).toBe('<p><s>old</s></p>');
+		expect(convertMarkdownToHtml('~~old~~', { strikethrough: false })).toBe('<p>~~old~~</p>');
+
+		const mdTable = '| Name | Value |\n| --- | --- |\n| a | 1 |';
+		expect(convertMarkdownToHtml(mdTable, { tables: false })).not.toContain('<table>');
+
+		const renderedTable = convertMarkdownToHtml(mdTable, { tables: true, tablesHeaderId: true });
+		expect(renderedTable).toContain('<th id="name">Name</th>');
+		expect(renderedTable).toContain('<th id="value">Value</th>');
+	});
+
+	it('escapes special characters in table header IDs when tablesHeaderId is true', () => {
+		const mdTable = '| A" onmouseover="x | B |\n| --- | --- |\n| 1 | 2 |';
+		const rendered = convertMarkdownToHtml(mdTable, {
+			tables: true,
+			tablesHeaderId: true,
+			rawHeaderId: true,
+		});
+
+		expect(rendered).not.toContain('onmouseover="x"');
+		expect(rendered).toContain('<th id="a-onmouseover=x">');
+	});
+
+	it('completes quickly on deeply nested unclosed brackets', () => {
+		const input = '['.repeat(200) + 'text';
+		const start = performance.now();
+		const html = convertMarkdownToHtml(input);
+		const elapsedMs = performance.now() - start;
+
+		expect(html).toContain('text');
+		expect(elapsedMs).toBeLessThan(200);
+	});
+});

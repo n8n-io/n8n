@@ -3,9 +3,9 @@ import {
 	AGENT_SKILL_REFERENCE_MAX_COUNT,
 	AGENT_SKILL_REFERENCES_TOTAL_MAX_LENGTH,
 } from '@n8n/api-types';
-import type { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
-import { Parser, type ReadEntry } from 'tar';
+import type { Readable } from 'node:stream';
+import { entries as readTarEntries } from 'tar';
 
 import { isInside, SKILL_FILE, type SkillFileSelectionLimits } from './skill-discovery';
 import { SkillSourceReadError } from '../../errors/skill-source-read.error';
@@ -114,114 +114,105 @@ export async function readRepositoryArchive(
 	let bytes = 0;
 	let retainedBytes = 0;
 
-	return await new Promise((resolve, reject) => {
-		let settled = false;
-		const parser = new Parser({ strict: true });
-		const onAbort = () =>
-			fail(new SkillSourceReadError('unreachable', 'GitHub took too long to send the files.'));
-		const settle = () => {
-			settled = true;
-			signal?.removeEventListener('abort', onAbort);
-		};
-		const fail = (error: Error) => {
-			if (settled) return;
-			settle();
-			reject(error);
-			// Stops the download and the decompression, so the rest of the archive is not read.
-			parser.abort(error);
-			source.destroy();
-		};
+	const abortError = () =>
+		new SkillSourceReadError('unreachable', 'GitHub took too long to send the files.');
 
-		if (signal?.aborted) return onAbort();
-		signal?.addEventListener('abort', onAbort, { once: true });
+	if (signal?.aborted) {
+		source.destroy();
+		throw abortError();
+	}
 
-		parser.on('entry', (entry: ReadEntry) => {
+	const onAbort = () => source.destroy(abortError());
+	signal?.addEventListener('abort', onAbort, { once: true });
+
+	async function* boundedSource(): AsyncGenerator<Uint8Array> {
+		try {
+			for await (const rawChunk of source) {
+				if (signal?.aborted) throw abortError();
+				const chunk =
+					rawChunk instanceof Uint8Array
+						? rawChunk
+						: Buffer.from(typeof rawChunk === 'string' ? rawChunk : String(rawChunk));
+				downloaded += chunk.length;
+				if (downloaded > limits.maxDownloadBytes) {
+					throw new SkillSourceReadError(
+						'archive_too_large',
+						'The repository is too large for n8n to download.',
+					);
+				}
+				yield chunk;
+			}
+		} catch (error) {
+			if (error instanceof SkillSourceReadError) throw error;
+			if (signal?.aborted) throw abortError();
+			throw new SkillSourceReadError(
+				'unreachable',
+				'n8n could not download the files from GitHub.',
+				{
+					cause: error,
+				},
+			);
+		}
+	}
+
+	try {
+		for await (const entry of readTarEntries(boundedSource(), {
+			strict: true,
+			maxDecompressionRatio: Infinity,
+		})) {
+			if (signal?.aborted) throw abortError();
 			const path = withoutTopFolder(entry.path);
 			if (path === undefined || !isInside(path, root)) {
-				entry.resume();
-				return;
+				continue;
 			}
 			entries += 1;
 			bytes += entry.size;
 			if (entries > limits.maxEntries || bytes > limits.maxUncompressedBytes) {
-				entry.resume();
-				return fail(archiveTooLarge(root));
+				throw archiveTooLarge(root);
 			}
 			if (entry.type !== 'File') {
-				entry.resume();
-				return;
+				continue;
 			}
 			paths.push(path);
 			sizes.set(path, entry.size);
 			if (overflowed || !keep(path)) {
-				entry.resume();
-				return;
+				continue;
 			}
 			if (entry.size > limits.maxFileBytes) {
 				if (path.split('/').at(-1) !== SKILL_FILE) {
 					oversized.set(path, null);
-					entry.resume();
-					return;
+					continue;
 				}
 				const hash = createHash('sha256');
-				entry.on('data', (chunk: Buffer) => hash.update(chunk));
-				entry.on('end', () => {
-					if (!overflowed) oversized.set(path, hash.digest('hex'));
-				});
-				return;
+				for await (const chunk of entry.body) {
+					hash.update(chunk);
+				}
+				if (!overflowed) oversized.set(path, hash.digest('hex'));
+				continue;
 			}
 			retainedBytes += entry.size;
 			if (retainedBytes > limits.maxRetainedBytes) {
-				entry.resume();
-				if (onRetainedOverflow === 'fail') return fail(archiveTooLarge(root));
+				if (onRetainedOverflow === 'fail') throw archiveTooLarge(root);
 				overflowed = true;
 				files.clear();
 				oversized.clear();
-				return;
+				continue;
 			}
-			const chunks: Buffer[] = [];
-			entry.on('data', (chunk: Buffer) => chunks.push(chunk));
-			entry.on('end', () => {
-				if (!overflowed) files.set(path, Buffer.concat(chunks));
-			});
+			const content = Buffer.from(await entry.bytes());
+			if (!overflowed) files.set(path, content);
+		}
+	} catch (error) {
+		if (error instanceof SkillSourceReadError) throw error;
+		if (signal?.aborted) throw abortError();
+		throw new SkillSourceReadError('unreachable', 'GitHub sent an archive that n8n cannot read.', {
+			cause: error,
 		});
-		parser.on('error', (error: Error) =>
-			fail(
-				new SkillSourceReadError('unreachable', 'GitHub sent an archive that n8n cannot read.', {
-					cause: error,
-				}),
-			),
-		);
-		parser.on('end', () => {
-			if (settled) return;
-			settle();
-			resolve({ paths, files, oversized, overflowed, sizes });
-		});
+	} finally {
+		signal?.removeEventListener('abort', onAbort);
+		source.destroy();
+	}
 
-		source.on('data', (chunk: Buffer) => {
-			downloaded += chunk.length;
-			if (downloaded > limits.maxDownloadBytes) {
-				return fail(
-					new SkillSourceReadError(
-						'archive_too_large',
-						'The repository is too large for n8n to download.',
-					),
-				);
-			}
-			if (!parser.write(chunk)) {
-				source.pause();
-				parser.once('drain', () => source.resume());
-			}
-		});
-		source.on('end', () => parser.end());
-		source.on('error', (error: Error) =>
-			fail(
-				new SkillSourceReadError('unreachable', 'n8n could not download the files from GitHub.', {
-					cause: error,
-				}),
-			),
-		);
-	});
+	return { paths, files, oversized, overflowed, sizes };
 }
 
 /** `repo-<sha>/skills/a/SKILL.md` to `skills/a/SKILL.md`. Undefined for the top folder. */

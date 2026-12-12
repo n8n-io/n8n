@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import { Header, Parser } from 'tar';
+import { Header } from 'tar';
 import { gzipSync } from 'zlib';
 import { sha256 } from '@n8n/utils/sha256';
 
@@ -122,12 +122,12 @@ describe('readRepositoryArchive', () => {
 	});
 
 	it('stops reading the archive once it has too many entries', async () => {
-		const abort = vi.spyOn(Parser.prototype, 'abort');
+		const source = streamOf(archiveOf(emptyFiles(50_001)));
 
-		await expect(
-			readRepositoryArchive(streamOf(archiveOf(emptyFiles(50_001)))),
-		).rejects.toMatchObject({ reason: 'archive_too_large' });
-		expect(abort).toHaveBeenCalledTimes(1);
+		await expect(readRepositoryArchive(source)).rejects.toMatchObject({
+			reason: 'archive_too_large',
+		});
+		expect(source.destroyed).toBe(true);
 	});
 
 	it('stops reading the archive once its files are over the uncompressed size', async () => {
