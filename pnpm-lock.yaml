@@ -2450,6 +2450,9 @@ importers:
       '@n8n/code-task-contract':
         specifier: workspace:*
         version: link:../code-task-contract
+      '@n8n/tournament':
+        specifier: workspace:*
+        version: link:../tournament
       '@n8n/utils':
         specifier: workspace:*
         version: link:../utils
@@ -4765,6 +4768,9 @@ importers:
       '@n8n/errors':
         specifier: workspace:*
         version: link:../errors
+      '@n8n/tournament':
+        specifier: workspace:*
+        version: link:../tournament
       '@n8n/utils':
         specifier: workspace:*
         version: link:../utils
@@ -5423,6 +5429,9 @@ importers:
       '@n8n/telemetry':
         specifier: workspace:*
         version: link:../@n8n/telemetry
+      '@n8n/tournament':
+        specifier: workspace:*
+        version: link:../@n8n/tournament
       '@n8n/typeorm':
         specifier: workspace:*
         version: link:../@n8n/typeorm
