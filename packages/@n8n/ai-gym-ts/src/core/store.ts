@@ -1,0 +1,288 @@
+export type StoredRecord = Record<string, unknown>;
+
+/** A byte budget that the stores of the tenants of one Gym share. */
+export interface ByteBudget {
+	readonly maxBytes: number;
+	usedBytes: number;
+}
+
+interface Entry {
+	record: StoredRecord;
+	bytes: number;
+}
+
+/**
+ * The records that each new tenant of a service has, built once for a Gym and shared by its
+ * tenants. A tenant reads them until it writes its own copy of a record. The records are
+ * frozen, so no tenant can change them for another tenant.
+ */
+export class SeedTemplate {
+	readonly kinds = new Map<string, ReadonlyMap<string, Entry>>();
+
+	readonly records: number = 0;
+
+	readonly bytes: number = 0;
+
+	constructor(rows: Iterable<[kind: string, key: string, record: StoredRecord]>) {
+		let records = 0;
+		let bytes = 0;
+		const kinds = new Map<string, Map<string, Entry>>();
+		for (const [kind, key, record] of rows) {
+			let entries = kinds.get(kind);
+			if (!entries) {
+				entries = new Map();
+				kinds.set(kind, entries);
+			}
+			const size = Buffer.byteLength(key, 'utf8') + jsonBytes(record);
+			if (!entries.has(key)) records++;
+			bytes += size - (entries.get(key)?.bytes ?? 0);
+			entries.set(key, Object.freeze({ record: deepFreeze(record), bytes: size }));
+		}
+		for (const [kind, entries] of kinds) this.kinds.set(kind, entries);
+		this.records = records;
+		this.bytes = bytes;
+	}
+}
+
+const NO_BASES: readonly SeedTemplate[] = [];
+
+function deepFreeze<T>(value: T): T {
+	if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+		Object.freeze(value);
+		for (const item of Object.values(value)) deepFreeze(item);
+	}
+	return value;
+}
+
+/**
+ * The in-memory store of one tenant: records by kind and key. A kind keeps the order in which
+ * its keys were first written.
+ *
+ * The store bounds the number of its records and their size. The size of a record is the length
+ * of its JSON form in UTF-8 bytes, an estimate of what it costs. A write that does not fit the
+ * budget of the tenant, or the budget that the tenants of the Gym share, does not change the
+ * store. A tenant that is full does not stop a write to another tenant until the Gym is full.
+ *
+ * A service can keep an index next to its records, for example the messages of a channel in
+ * time order, so that a read does not scan each record of the tenant. The service keeps the
+ * index in step with its writes. `clear()` drops each index with the records.
+ */
+export class TenantStore {
+	private readonly kinds = new Map<string, Map<string, Entry>>();
+
+	private readonly indexes = new Map<string, unknown>();
+
+	/** The shared seed records of the services that the tenant used. */
+	private bases: readonly SeedTemplate[] = NO_BASES;
+
+	/** The keys of shared seed records that the tenant deleted, as `kind\0key`. */
+	private deleted: Set<string> | undefined;
+
+	private records = 0;
+
+	private bytes = 0;
+
+	constructor(
+		private readonly maxRecords: number,
+		private readonly maxBytes: number = Number.POSITIVE_INFINITY,
+		private readonly gymBudget: ByteBudget = {
+			maxBytes: Number.POSITIVE_INFINITY,
+			usedBytes: 0,
+		},
+	) {}
+
+	get size(): number {
+		return this.records;
+	}
+
+	/** The bytes of the records of this tenant. */
+	get byteSize(): number {
+		return this.bytes;
+	}
+
+	get(kind: string, key: string): StoredRecord | undefined {
+		return (this.kinds.get(kind)?.get(key) ?? this.seedEntry(kind, key))?.record;
+	}
+
+	/**
+	 * Adds the shared seed records of a service. Their count and bytes count for the tenant, but
+	 * the limits do not refuse them: the seed of a service always fits, so a full Gym can still
+	 * serve a new tenant. The writes after it are refused until the tenant is under its limits.
+	 */
+	attach(template: SeedTemplate): void {
+		if (this.bases.includes(template)) return;
+		// A kind has one seed, so each seed record that the tenant pays for can be read.
+		for (const kind of template.kinds.keys()) {
+			if (this.seedKind(kind)) throw new Error(`Two seed templates have the kind ${kind}.`);
+		}
+		this.bases = [...this.bases, template];
+		this.records += template.records;
+		this.bytes += template.bytes;
+		this.gymBudget.usedBytes += template.bytes;
+	}
+
+	hasSeed(template: SeedTemplate): boolean {
+		return this.bases.includes(template);
+	}
+
+	/** Returns `false` when the store is full. The store then does not change. */
+	put(kind: string, key: string, record: StoredRecord): boolean {
+		let rows = this.kinds.get(kind);
+		const own = rows?.get(key);
+		// A write over a shared seed record makes a copy for this tenant.
+		const previous = own ?? this.seedEntry(kind, key);
+		// Each write is measured, also without a byte limit, so a record that holds itself is refused.
+		const bytes = Buffer.byteLength(key, 'utf8') + jsonBytes(record);
+		const growth = bytes - (previous?.bytes ?? 0);
+		if (!previous && this.records >= this.maxRecords) return false;
+		if (
+			growth > 0 &&
+			(this.bytes + growth > this.maxBytes ||
+				this.gymBudget.usedBytes + growth > this.gymBudget.maxBytes)
+		) {
+			return false;
+		}
+		if (!rows) {
+			rows = new Map();
+			this.kinds.set(kind, rows);
+		}
+		if (own) {
+			own.record = record;
+			own.bytes = bytes;
+		} else {
+			rows.set(key, { record, bytes });
+			if (!previous) this.records++;
+		}
+		this.bytes += growth;
+		this.gymBudget.usedBytes += growth;
+		return true;
+	}
+
+	delete(kind: string, key: string): boolean {
+		const rows = this.kinds.get(kind);
+		const own = rows?.get(key);
+		const seed = this.seedEntry(kind, key);
+		const entry = own ?? seed;
+		if (!entry) return false;
+		if (own) rows?.delete(key);
+		if (seed) (this.deleted ??= new Set()).add(`${kind}\u0000${key}`);
+		this.records--;
+		this.bytes -= entry.bytes;
+		this.gymBudget.usedBytes -= entry.bytes;
+		return true;
+	}
+
+	/** The records of a kind: the shared seed records first, then the others, in write order. */
+	list(kind: string): StoredRecord[] {
+		const own = this.kinds.get(kind);
+		const seed = this.seedKind(kind);
+		if (!seed) return own ? [...own.values()].map((entry) => entry.record) : [];
+		const out: StoredRecord[] = [];
+		for (const [key, entry] of seed) {
+			const copy = own?.get(key);
+			if (copy) out.push(copy.record);
+			else if (!this.deleted?.has(`${kind}\u0000${key}`)) out.push(entry.record);
+		}
+		if (own) for (const [key, entry] of own) if (!seed.has(key)) out.push(entry.record);
+		return out;
+	}
+
+	count(kind: string): number {
+		return this.seedKind(kind) ? this.list(kind).length : (this.kinds.get(kind)?.size ?? 0);
+	}
+
+	private seedKind(kind: string): ReadonlyMap<string, Entry> | undefined {
+		for (const base of this.bases) {
+			const rows = base.kinds.get(kind);
+			if (rows) return rows;
+		}
+		return undefined;
+	}
+
+	private seedEntry(kind: string, key: string): Entry | undefined {
+		if (this.bases.length === 0) return undefined;
+		const entry = this.seedKind(kind)?.get(key);
+		if (!entry || this.deleted?.has(`${kind}\u0000${key}`)) return undefined;
+		return entry;
+	}
+
+	/** The index with this name. The store creates it on the first call. */
+	index<T>(name: string, create: () => T): T {
+		let index = this.indexes.get(name) as T | undefined;
+		if (index === undefined) {
+			index = create();
+			this.indexes.set(name, index);
+		}
+		return index;
+	}
+
+	clear(): void {
+		this.kinds.clear();
+		this.indexes.clear();
+		this.bases = NO_BASES;
+		this.deleted = undefined;
+		this.records = 0;
+		this.gymBudget.usedBytes -= this.bytes;
+		this.bytes = 0;
+	}
+}
+
+/** `true` when JSON escapes a character of the text: a quote, a back slash, a control character or a surrogate. */
+function needsEscape(text: string): boolean {
+	for (let at = 0; at < text.length; at++) {
+		const code = text.charCodeAt(at);
+		if (code < 0x20 || code === 0x22 || code === 0x5c || (code >= 0xd800 && code <= 0xdfff)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * The UTF-8 length of the JSON form of a value. Only a string with a character that JSON
+ * escapes builds its JSON. A value that JSON leaves out (a function, `undefined`) counts as
+ * nothing. A value that holds itself throws a `TypeError`, as `JSON.stringify` does.
+ */
+export function jsonBytes(value: unknown): number {
+	return measure(value, []);
+}
+
+/** `jsonBytes` with the objects and arrays that hold the value, to find a value that holds itself. */
+function measure(value: unknown, parents: unknown[]): number {
+	switch (typeof value) {
+		case 'string':
+			return needsEscape(value)
+				? Buffer.byteLength(JSON.stringify(value), 'utf8')
+				: Buffer.byteLength(value, 'utf8') + 2;
+		case 'number':
+			return Number.isFinite(value) ? String(value).length : 4;
+		case 'boolean':
+			return value ? 4 : 5;
+		case 'object': {
+			if (value === null) return 4;
+			if (parents.includes(value)) throw new TypeError('The record holds itself.');
+			parents.push(value);
+			let bytes: number;
+			if (Array.isArray(value)) {
+				bytes = 1 + value.length;
+				for (const item of value) bytes += isOmitted(item) ? 4 : measure(item, parents);
+				bytes = bytes > 2 ? bytes : 2;
+			} else {
+				bytes = 1;
+				for (const [key, item] of Object.entries(value)) {
+					// The key in quotes, a colon and a comma (or the closing brace).
+					if (!isOmitted(item)) bytes += measure(key, parents) + 2 + measure(item, parents);
+				}
+				bytes = bytes > 1 ? bytes : 2;
+			}
+			parents.pop();
+			return bytes;
+		}
+		default:
+			return 0;
+	}
+}
+
+function isOmitted(value: unknown): boolean {
+	return value === undefined || typeof value === 'function' || typeof value === 'symbol';
+}
