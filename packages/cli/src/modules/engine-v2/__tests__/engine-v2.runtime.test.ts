@@ -20,6 +20,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { CredentialTypes } from '@/credential-types';
 import type { CredentialsHelper } from '@/credentials-helper';
+import { EngineV2ExecutionStoppedListeners } from '@/services/engine-v2-execution-stopped-listeners.service';
 import type { NodeTypesProxy } from '@n8n/backend-services';
 
 import type { EngineAdditionalDataBuilder } from '../engine-additional-data';
@@ -155,6 +156,7 @@ describe('EngineV2Runtime', () => {
 	const credentialTypes = mock<CredentialTypes>();
 	const additionalDataBuilder = mock<EngineAdditionalDataBuilder>();
 	const binaryDataService = mock<BinaryDataService>();
+	let executionStoppedListeners: EngineV2ExecutionStoppedListeners;
 
 	// `@n8n/engine` is mocked below, so the senders and queues are stand-ins too.
 	const initOptions = () => ({
@@ -189,6 +191,7 @@ describe('EngineV2Runtime', () => {
 			additionalDataBuilder,
 			binaryDataService,
 			mock<PrometheusMetricsConfig>({ prefix: 'n8n_', includeDbPoolMetrics: true, ...metrics }),
+			executionStoppedListeners,
 		);
 
 	const stepContext = {
@@ -221,6 +224,7 @@ describe('EngineV2Runtime', () => {
 		dataTablesHttp = mock<HttpRequestClient>();
 		transport = mock<EngineControlPlaneTransport>({ forScope: vi.fn(() => dataTablesHttp) });
 		workflowResolveClient = mock<EngineWorkflowResolveClient>();
+		executionStoppedListeners = new EngineV2ExecutionStoppedListeners(mockLogger());
 		additionalDataBuilder.build.mockImplementation(
 			(_context, helper, dataTableProxyProvider) =>
 				({
@@ -380,6 +384,26 @@ describe('EngineV2Runtime', () => {
 			expect(
 				externalDependencies({ executionStore: {}, stepStore: {} }).lifecycleEventCallback,
 			).toBeUndefined();
+		});
+
+		it('injects an execution stopped callback that passes the event to the listeners', async () => {
+			const listener = vi.fn();
+			executionStoppedListeners.add(listener);
+			await newRuntime().init(initOptions());
+
+			const event = {
+				type: 'execution:waiting' as const,
+				executionId: 'exec-1',
+				workflowId: 'wf-1',
+				at: '2026-08-24T10:00:00.000Z',
+				awaitsRequest: false,
+			};
+			const executionStoppedCallback = externalDependencies({ executionStore: {}, stepStore: {} })
+				.executionStoppedCallback as (event: unknown) => Promise<void>;
+
+			await executionStoppedCallback(event);
+
+			expect(listener).toHaveBeenCalledExactlyOnceWith(event);
 		});
 
 		it('injects a deleter that removes the binary files of one execution', async () => {

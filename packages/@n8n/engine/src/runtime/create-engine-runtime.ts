@@ -29,6 +29,7 @@ import {
 	BatchingLifecycleEventPublisher,
 	LifecycleEventPublisherFactory,
 	noopLifecycleEventPublisher,
+	withExecutionStoppedCallback,
 } from '../lifecycle-events';
 import type { LifecycleEventPublisher } from '../lifecycle-events';
 import { createConsoleLogger, type EngineLogger } from '../logging';
@@ -214,8 +215,11 @@ export function createEngineRuntime({
 	const lifecycleEventPublisher: LifecycleEventPublisher = dependencies.lifecycleEventCallback
 		? new BatchingLifecycleEventPublisher(dependencies.lifecycleEventCallback)
 		: noopLifecycleEventPublisher;
+	const { executionStoppedCallback } = dependencies;
 	const lifecycleEventPublisherFactory = new LifecycleEventPublisherFactory(
-		lifecycleEventPublisher,
+		withExecutionStoppedCallback(lifecycleEventPublisher, executionStoppedCallback, logger),
+		// An execution with no subscription still tells the host that it stopped.
+		withExecutionStoppedCallback(noopLifecycleEventPublisher, executionStoppedCallback, logger),
 	);
 
 	// One start path for every execution: the API, a step's sub-execution and an

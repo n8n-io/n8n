@@ -34,6 +34,7 @@ import type { Registry } from 'prom-client';
 
 import { CredentialTypes } from '@/credential-types';
 import { CredentialsHelper } from '@/credentials-helper';
+import { EngineV2ExecutionStoppedListeners } from '@/services/engine-v2-execution-stopped-listeners.service';
 import { NodeTypesProxy } from '@n8n/backend-services';
 
 import { EngineAdditionalDataBuilder } from './engine-additional-data';
@@ -103,6 +104,7 @@ export class EngineV2Runtime {
 		private readonly additionalDataBuilder: EngineAdditionalDataBuilder,
 		private readonly binaryDataService: BinaryDataService,
 		private readonly metricsConfig: PrometheusMetricsConfig,
+		private readonly executionStoppedListeners: EngineV2ExecutionStoppedListeners,
 	) {
 		this.logger = this.logger.scoped('engine-v2');
 		this.dataTablesHttp = transport.forScope('data-tables:use');
@@ -204,6 +206,8 @@ export class EngineV2Runtime {
 				lifecycleEventCallback: lifecycleEventSender
 					? async (events, signal) => await lifecycleEventSender.send(events, signal)
 					: undefined,
+				executionStoppedCallback: async (event) =>
+					await this.executionStoppedListeners.notify(event),
 				// The same call the v1 hard delete makes: one prefix per run, safe to repeat.
 				deleteExecutionFiles: async ({ workflowId, executionId }) =>
 					await this.binaryDataService.deleteMany([

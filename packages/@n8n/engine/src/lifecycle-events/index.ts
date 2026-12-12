@@ -4,6 +4,11 @@ export {
 	DEFAULT_LIFECYCLE_EVENT_FLUSH_INTERVAL_MS,
 	DEFAULT_LIFECYCLE_EVENT_SEND_TIMEOUT_MS,
 } from './batching-lifecycle-event-publisher';
+export { withExecutionStoppedCallback } from './execution-stopped-publisher';
+export type {
+	ExecutionStoppedCallback,
+	ExecutionStoppedEvent,
+} from './execution-stopped-publisher';
 export { noopLifecycleEventPublisher } from './lifecycle-event-publisher';
 export { LifecycleEventPublisherFactory } from './lifecycle-event-publisher-factory';
 export type { LifecycleEventPublisher } from './lifecycle-event-publisher';

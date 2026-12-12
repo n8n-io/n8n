@@ -11,7 +11,7 @@ import type {
 	WorkflowDocument,
 } from '../execution';
 import type { GraphNode, WorkflowGraph } from '../graph';
-import type { LifecycleEventCallback } from '../lifecycle-events';
+import type { ExecutionStoppedCallback, LifecycleEventCallback } from '../lifecycle-events';
 import type { ResponseEmitter, ResponseExpectation } from '../response-channel';
 
 /**
@@ -234,6 +234,11 @@ export interface ExternalDependencies {
 	v1StepExecutor?: IStepExecutor;
 	/** Ships lifecycle events to the host. A failed delivery never fails a step. */
 	lifecycleEventCallback?: LifecycleEventCallback;
+	/**
+	 * Tells the host that an execution ended or started to wait. Unlike
+	 * `lifecycleEventCallback`, it needs no lifecycle event subscription.
+	 */
+	executionStoppedCallback?: ExecutionStoppedCallback;
 	/**
 	 * Deletes the binary files of a pruned execution. The engine has no store of
 	 * its own, so the host that owns the store deletes them. Required when
