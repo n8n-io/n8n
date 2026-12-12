@@ -944,6 +944,29 @@ describe('PromotionPreviewView', () => {
 		expect(api.promoteProjectSelection).not.toHaveBeenCalled();
 	});
 
+	it('names the destination environment when promoting', async () => {
+		const preview = billingPreview();
+		vi.mocked(api.getPromotionPreview).mockResolvedValue({
+			...preview,
+			source: { ...preview.source, branchName: 'release' },
+			environment: { ...preview.environment, name: 'Staging', createBranchOnPromotion: false },
+		});
+		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
+			promoted({
+				git: { branchName: 'release', commitSha: COMMIT_SHA },
+			}),
+		);
+
+		const { getByTestId } = await render();
+		await promote(getByTestId);
+
+		expect(showMessage).toHaveBeenCalledWith({
+			title: 'Changes promoted',
+			message: 'Promoted to Staging.',
+			type: 'success',
+		});
+	});
+
 	// LIGO-1667: selection dialog title and body use the approved copy without naming the branch.
 	it.each([
 		{
