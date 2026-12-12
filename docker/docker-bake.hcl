@@ -31,21 +31,37 @@ variable "DEBIAN_BUILDER_IMAGE" {
 
 # Published by build-base-image.yml on master.
 variable "RUNTIME_IMAGE" {
+<<<<<<< HEAD
   default = "n8nio/base:26.13.0-c86615646b167060211ad428f021f59099b62284@sha256:02079402e2a7f33a41e8bf8943a2f6a08b45fd7a749abafaa20ef44bf4b6fd76"
 }
 variable "DEBIAN_RUNTIME_IMAGE" {
   default = "n8nio/base:26.13.0-debian-b23a3454e958998b052277c130ee6f9f027427f0@sha256:cbdcf28cd718a9a3c8490cd2ee80dd61869e19e3a663ab0f7b762eb5e7ee2f4a"
+=======
+  default = "n8nio/base:26.14.0-b520711e7c14b300ec7c612b0857387da7b039fe@sha256:b5b43379e9fbacfa20e3d79a6702b620ff8b913cb2bf9c30249cbb20aacc24d0"
+}
+variable "DEBIAN_RUNTIME_IMAGE" {
+  default = "n8nio/base:26.14.0-debian-b520711e7c14b300ec7c612b0857387da7b039fe@sha256:6a37eaeecc4c355125d64119afd0d1bfb42f4a5fe6494a468cb2db9894faf3ca"
+>>>>>>> 3a53d1ba (build: Pin the images of the Node update that master published (#46903))
 }
 
 # Published by build-node-pc-image.yml on master.
 variable "N8N_BUILDER_IMAGE" {
+<<<<<<< HEAD
   default = "n8nio/node-patched:26.13.0-6484e2d8092f46c7ce7a4fbd97847ba3cb539e72-dev@sha256:2bb25015cc92814809410aaab21ad5696a901a2f58c9bce6ed5faeafe4fd5f15"
+=======
+  default = "n8nio/node-patched:26.14.0-b520711e7c14b300ec7c612b0857387da7b039fe-dev@sha256:6ac32112298ef7051fac14e50e2e2691a9581a44fdc9b1685864955e66232c9a"
+>>>>>>> 3a53d1ba (build: Pin the images of the Node update that master published (#46903))
 }
 variable "N8N_DEBIAN_BUILDER_IMAGE" {
-  default = "n8nio/node-patched:26.13.1-debian-5a77469a2f8a5de378cb0a4a361168208cfc6aee-dev@sha256:bf87d668cd7564035fc9759fd5dd406a7ca694ad62e5f0d24ee53b841522c50e"
+  default = "n8nio/node-patched:26.14.0-debian-b520711e7c14b300ec7c612b0857387da7b039fe-dev@sha256:df654be691722be9e23694f49f17c67a378a84615a581ab4149738cd48f4f733"
 }
+<<<<<<< HEAD
 variable "N8N_RUNTIME_IMAGE" {
   default = "n8nio/node-patched:26.13.0-6484e2d8092f46c7ce7a4fbd97847ba3cb539e72@sha256:c1ae64f56f1e54ef84bcd9e6205a8d167a929ae1e0f057bc6b8949ccdaa2212c"
+=======
+variable "PC_BUILDER_IMAGE" {
+  default = "n8nio/node-pc:26.14.0-b520711e7c14b300ec7c612b0857387da7b039fe-dev@sha256:c6340af770dcf449abb171195714c5adbe0b6ba48eb00a792ec0c244780884c8"
+>>>>>>> 3a53d1ba (build: Pin the images of the Node update that master published (#46903))
 }
 
 # Published by build-node-pc-image.yml on master.
