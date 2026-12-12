@@ -34,7 +34,11 @@ variable "RUNTIME_IMAGE" {
   default = "n8nio/base:26.13.0-c86615646b167060211ad428f021f59099b62284@sha256:02079402e2a7f33a41e8bf8943a2f6a08b45fd7a749abafaa20ef44bf4b6fd76"
 }
 variable "DEBIAN_RUNTIME_IMAGE" {
+<<<<<<< HEAD
   default = "n8nio/base:26.13.0-debian-b23a3454e958998b052277c130ee6f9f027427f0@sha256:cbdcf28cd718a9a3c8490cd2ee80dd61869e19e3a663ab0f7b762eb5e7ee2f4a"
+=======
+  default = "n8nio/base:26.14.0-debian-39021c494b14281895c11db4c7b3e2ecae3ce0d3@sha256:b3e8ed277cf8681711573b769db506adcdbcefc5934e1c2e9d4c2c1f584b237b"
+>>>>>>> 1b8a63289 (build: Pin the base images that master published (#47284))
 }
 
 # Published by build-node-pc-image.yml on master.
