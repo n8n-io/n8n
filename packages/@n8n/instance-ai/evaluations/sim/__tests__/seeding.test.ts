@@ -1,6 +1,6 @@
 import { mock } from 'vitest-mock-extended';
 
-import { emptyAccountWorld, fillDates, sameAccountServices, seed } from '../seeding';
+import { assignedId, emptyAccountWorld, fillDates, sameAccountServices, seed } from '../seeding';
 import type { SimAdminClient, SimService } from '../sim-admin-client';
 
 describe('seed', () => {
@@ -111,6 +111,15 @@ describe('accounts with no records', () => {
 		expect(seeded.emptyAccounts).toEqual(['google-drive']);
 		expect(seeded.errors).toEqual([]);
 		expect(seeded.refsByService).toEqual({ 'google-sheets': { 'table:leads': 'sheet-1' } });
+	});
+});
+
+describe('assignedId', () => {
+	it('gives the id of the service only when the service did not keep the id of the case', () => {
+		expect(assignedId('T-1', 'ticket:90041')).toBe('90041');
+		expect(assignedId('1234', 'issue:1234')).toBeUndefined();
+		expect(assignedId('1234', '100019769:1234')).toBeUndefined();
+		expect(assignedId('1234', undefined)).toBeUndefined();
 	});
 });
 

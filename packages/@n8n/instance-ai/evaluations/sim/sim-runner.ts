@@ -31,7 +31,7 @@ import {
 import { attachSimEvents, emptySetupFields, flagSimRun, type ServiceEvent } from './evidence';
 import {
 	applyArrivals,
-	bareId,
+	assignedId,
 	dropTenant,
 	errorText,
 	type RefsByService,
@@ -504,8 +504,8 @@ export async function runScenarioInSim(input: {
 		);
 		// An id the case names that its service did not keep: the same record has the service's id.
 		const substitutions = data.ids.flatMap((id) => {
-			const native = seeded.refs[id.ref];
-			return native === undefined ? [] : [{ from: id.text, to: bareId(native) }];
+			const to = assignedId(id.text, seeded.refs[id.ref]);
+			return to === undefined ? [] : [{ from: id.text, to }];
 		});
 		const substitute = (text: string) =>
 			substitutions.reduce((t, s) => replaceWholeId(t, s.from, s.to), text);
