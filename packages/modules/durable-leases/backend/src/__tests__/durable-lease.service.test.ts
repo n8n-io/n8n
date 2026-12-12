@@ -36,6 +36,7 @@ describe('DurableLeaseService', () => {
 		backoffMaxSeconds: 300,
 		syncLockSeconds: 30,
 		handoverSeconds: 30,
+		disarmGraceSeconds: 10,
 	};
 	const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -186,6 +187,16 @@ describe('DurableLeaseService', () => {
 				marginSeconds: 5,
 			}),
 		).toThrow('N8N_LEASES_HANDOVER_SECONDS must be at least 26 seconds');
+	});
+
+	it('names both settings and both values when the hand-over is below the disarm grace', () => {
+		const attempt = () => build({ handoverSeconds: 30, disarmGraceSeconds: 31 });
+
+		expect(attempt).toThrow(UserError);
+		expect(attempt).toThrow('N8N_LEASES_HANDOVER_SECONDS');
+		expect(attempt).toThrow('N8N_LEASES_DISARM_GRACE_SECONDS');
+		expect(attempt).toThrow('30');
+		expect(attempt).toThrow('31');
 	});
 
 	it.each([

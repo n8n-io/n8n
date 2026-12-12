@@ -28,7 +28,7 @@ import {
 	type LeaseSessionListener,
 	type SessionClock,
 } from './lease-session-manager';
-import { assertLeaseTimings } from './lease-timings';
+import { assertLeaseTimings, assertStartTimeoutSeconds } from './lease-timings';
 import { track } from './promises';
 
 export interface DatabaseLeaseProviderDeps {
@@ -86,6 +86,19 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		const { config } = this.deps;
 		const leaseSeconds = options.leaseSeconds ?? config.leaseSeconds;
 		try {
+			assertStartTimeoutSeconds(
+				options.startTimeoutSeconds,
+				`The startTimeoutSeconds option of lease kind "${kind}"`,
+			);
+		} catch (error) {
+			throw new InvalidLeaseKindOptionsError(
+				kind,
+				'startTimeoutSeconds',
+				options.startTimeoutSeconds,
+				{ cause: error },
+			);
+		}
+		try {
 			assertLeaseTimings(
 				{
 					leaseSeconds,
@@ -130,6 +143,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		const claimer = new LeaseClaimer({
 			kind,
 			maxFailedStarts: options.maxFailedStarts,
+			startTimeoutSeconds: options.startTimeoutSeconds,
 			config,
 			leases: this.deps.leases,
 			kinds: this.deps.kinds,

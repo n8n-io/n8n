@@ -93,22 +93,26 @@ describe('HeldLease', () => {
 		expect(leases.markReadyIfStillHeld).not.toHaveBeenCalled();
 	});
 
-	it('rejects ready with the end reason when the lease is aborted while markReadyIfStillHeld is pending', async () => {
-		let resolveMarkReady: (marked: boolean) => void = () => {};
-		leases.markReadyIfStillHeld.mockReturnValue(
-			new Promise<boolean>((resolve) => {
-				resolveMarkReady = resolve;
-			}),
-		);
+	it.each(['shutdown', 'start-timeout'] as const)(
+		'records a committed ready mark without reporting a live lease after %s',
+		async (reason) => {
+			let resolveMarkReady: (marked: boolean) => void = () => {};
+			leases.markReadyIfStillHeld.mockReturnValue(
+				new Promise<boolean>((resolve) => {
+					resolveMarkReady = resolve;
+				}),
+			);
 
-		const result = lease.ready();
-		lease.abort('shutdown');
-		resolveMarkReady(true);
+			const result = lease.ready();
+			lease.abort(reason);
+			resolveMarkReady(true);
 
-		await expect(result).rejects.toMatchObject({ name: 'LeaseEndedError', reason: 'shutdown' });
-		expect(lease.isReady).toBe(false);
-		expect(onReady).not.toHaveBeenCalled();
-	});
+			await expect(result).rejects.toMatchObject({ name: 'LeaseEndedError', reason });
+			expect(lease.getEndReason()).toBe(reason);
+			expect(lease.isReady).toBe(true);
+			expect(onReady).not.toHaveBeenCalled();
+		},
+	);
 
 	it('reports ready once when ready is called twice at the same time', async () => {
 		leases.markReadyIfStillHeld.mockResolvedValue(true);
