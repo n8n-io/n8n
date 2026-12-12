@@ -17,6 +17,10 @@ import { stringifyError } from '../loop/runtime-helpers';
 import { compareKeyset } from '../memory/memory-store';
 import { withoutAnthropicSignatures } from './encrypted-reasoning';
 import { stripOrphanedToolMessages } from '../memory/strip-orphaned-tool-messages';
+import {
+	extractOffloadedToolResultReferences,
+	formatOffloadedToolResultsReminder,
+} from '../memory/tool-result-memory';
 
 export type { SerializedMessageList };
 
@@ -423,6 +427,8 @@ export class AgentMessageList {
 				markRuntimeMessage({ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER }),
 			);
 		}
+		const offloadedReminder = this.maskedOffloadedToolResultsReminder();
+		if (offloadedReminder) prependNotes(messages, offloadedReminder);
 		const logInMessage =
 			this.observationLogPlacement === 'message' && this.observationLogMemory?.trim();
 		if (logInMessage) prependNotes(messages, logInMessage);
@@ -470,6 +476,43 @@ export class AgentMessageList {
 		};
 	}
 
+	private getResumedToolCallHost(): AgentDbMessage | undefined {
+		return this.toolContinuation?.ready
+			? this.findToolCallHost(this.toolContinuation.toolCallId)
+			: undefined;
+	}
+
+	private isVisibleUnderMask(
+		m: AgentDbMessage,
+		boundary: { createdAt: Date; id: string },
+		resumedToolCallHost?: AgentDbMessage,
+	): boolean {
+		if (m === resumedToolCallHost) return true;
+		if (this.inputSet.has(m) && 'role' in m && m.role === 'user') return true;
+		// createdAt can be an ISO string after a checkpoint JSON round-trip. An
+		// unparseable date cannot be compared — keep the message visible rather
+		// than silently dropping it from the window.
+		const createdAt = getCreatedAt(m);
+		if (!createdAt) return true;
+		return compareKeyset({ createdAt, id: m.id }, boundary) > 0;
+	}
+
+	/**
+	 * Surface readable current-run offloaded result paths whose messages were
+	 * masked, without keeping sibling content from those observed steps.
+	 */
+	private maskedOffloadedToolResultsReminder(): string | undefined {
+		const boundary = this.observationMaskBoundary;
+		if (!boundary) return undefined;
+		const resumedToolCallHost = this.getResumedToolCallHost();
+		const maskedResponses = this.all.filter(
+			(m) => this.responseSet.has(m) && !this.isVisibleUnderMask(m, boundary, resumedToolCallHost),
+		);
+		return formatOffloadedToolResultsReminder(
+			extractOffloadedToolResultReferences(maskedResponses),
+		);
+	}
+
 	/**
 	 * Messages visible to the LLM: everything after the observation mask
 	 * boundary. Every user input of the current turn stays visible after a
@@ -479,19 +522,8 @@ export class AgentMessageList {
 	llmVisibleMessages(): AgentDbMessage[] {
 		const boundary = this.observationMaskBoundary;
 		if (!boundary) return this.all;
-		const resumedToolCallHost = this.toolContinuation?.ready
-			? this.findToolCallHost(this.toolContinuation.toolCallId)
-			: undefined;
-		return this.all.filter((m) => {
-			if (m === resumedToolCallHost) return true;
-			if (this.inputSet.has(m) && 'role' in m && m.role === 'user') return true;
-			// createdAt can be an ISO string after a checkpoint JSON round-trip. An
-			// unparseable date cannot be compared — keep the message visible rather
-			// than silently dropping it from the window.
-			const createdAt = getCreatedAt(m);
-			if (!createdAt) return true;
-			return compareKeyset({ createdAt, id: m.id }, boundary) > 0;
-		});
+		const resumedToolCallHost = this.getResumedToolCallHost();
+		return this.all.filter((m) => this.isVisibleUnderMask(m, boundary, resumedToolCallHost));
 	}
 
 	/**
