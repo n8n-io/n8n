@@ -152,6 +152,16 @@ export class SqliteConfig {
 	 */
 	@Env('DB_SQLITE_VACUUM_ON_STARTUP')
 	executeVacuumOnStartup: boolean = false;
+
+	/**
+	 * Whether to run an incremental VACUUM after the pruning hard-delete cycle
+	 * to reclaim disk space freed by deleted execution rows.
+	 *
+	 * Unlike a full VACUUM, `incremental_vacuum` releases only the pages already
+	 * on the free list, so it is lightweight and does not rebuild the database.
+	 */
+	@Env('DB_SQLITE_VACUUM_AFTER_PRUNING')
+	vacuumAfterPruning: boolean = true;
 }
 
 const dbTypeSchema = z.enum(['sqlite', 'postgresdb']);
