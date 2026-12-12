@@ -126,6 +126,16 @@ export default defineConfig(backendConfig, {
 			expect(await analyze()).toEqual([]);
 		});
 
+		it('an oxlint config that extends the frontend-module layer', async () => {
+			writePackage(
+				'packages/modules/a/frontend',
+				null,
+				"import { frontendModuleConfig } from '@n8n/oxlint-config/frontend-module';\nimport { defineConfig } from 'oxlint';\nexport default defineConfig({ extends: [frontendModuleConfig] });\n",
+			);
+
+			expect(await analyze()).toEqual([]);
+		});
+
 		it('an oxlint relaxation scoped to paths via overrides', async () => {
 			writePackage(
 				'packages/a',

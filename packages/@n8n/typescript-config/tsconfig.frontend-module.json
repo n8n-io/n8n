@@ -8,7 +8,8 @@
 // `paths` lists the L0-L2 packages a module consumes from source. Module packages are absent
 // from it on purpose, which stops an *accidental* cross-module import — but it is not a
 // boundary: `paths` is additive, so once a module declares another module as a dependency,
-// pnpm symlinks it and the import typechecks clean. No lint rule enforces the boundary yet.
+// pnpm symlinks it and the import typechecks clean. Oxlint enforces the boundary:
+// `@n8n/oxlint-config/frontend-module` fails the import.
 //
 // A relative path in this file resolves against this file's directory, in every field. That is
 // why `paths`, `files` and the second `rootDirs` entry can serve modules at any depth.

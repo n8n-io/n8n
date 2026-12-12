@@ -4,7 +4,12 @@ import ts from 'typescript';
 import type { Alias } from 'vite';
 import { describe, expect, it } from 'vitest';
 
-import { frontendAliases, modulePackages, sourcePackages } from '@n8n/frontend-vite-config';
+import {
+	frontendAliases,
+	modulePackages,
+	sourcePackages,
+	transitiveWorkspaceAliases,
+} from '@n8n/frontend-vite-config';
 
 import { editorUiAliases } from './aliases.mjs';
 
@@ -43,6 +48,20 @@ const pathsByPackage = (file: string) => {
 
 	return byPackage;
 };
+
+interface Manifest {
+	dependencies?: Record<string, string>;
+	devDependencies?: Record<string, string>;
+}
+
+const readManifest = (packageDir: string) =>
+	JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')) as Manifest;
+
+/** editor-ui bundles all that it imports, so a dependency of either kind counts. */
+const declaredDependencies = (manifest: Manifest) => ({
+	...manifest.dependencies,
+	...manifest.devDependencies,
+});
 
 /**
  * This function copies the resolve plugin of vite. The first match wins. The function then calls
@@ -156,6 +175,40 @@ describe('editor-ui vite aliases', () => {
 		expect(resolveSpecifier('@n8n/tournament/ast', aliases)).toBe(
 			'packages/@n8n/tournament/src/ast',
 		);
+	});
+
+	/**
+	 * An alias resolves an import that has no entry in `package.json`. pnpm then links nothing for
+	 * that import. Vite reads the package, but `vue-tsc`, turbo and the lint rule for undeclared
+	 * imports do not see the same graph.
+	 */
+	it('declares every aliased package as a dependency', () => {
+		const declared = declaredDependencies(readManifest(editorUiDir));
+		const aliased = [...sourcePackages, ...modulePackages].map(({ name }) => name);
+
+		expect(aliased.filter((name) => !(name in declared))).toEqual([]);
+	});
+
+	/**
+	 * `transitiveWorkspaceAliases` is the only list of aliases with no entry in `package.json`. A
+	 * workspace dependency of editor-ui must bring in each package of that list. If no dependency
+	 * does, the alias resolves an import that fails outside Vite. Remove the alias, or declare the
+	 * package and move it to `sourcePackages`.
+	 */
+	it('aliases an undeclared package only when a workspace dependency brings it in', () => {
+		const declared = declaredDependencies(readManifest(editorUiDir));
+		const broughtIn = new Set(
+			Object.entries(declared)
+				.filter(([, version]) => version.startsWith('workspace:'))
+				.flatMap(([name]) =>
+					Object.keys(readManifest(join(editorUiDir, 'node_modules', name)).dependencies ?? {}),
+				),
+		);
+		const undeclared = transitiveWorkspaceAliases(packagesDir).map(({ find }) => String(find));
+
+		// A declared package belongs in `sourcePackages`, where the tests above cover it.
+		expect(undeclared.filter((name) => name in declared)).toEqual([]);
+		expect(undeclared.filter((name) => !broughtIn.has(name))).toEqual([]);
 	});
 
 	it('still applies the vendor rewrites the shared set drops', () => {

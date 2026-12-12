@@ -8,6 +8,7 @@ import { CatalogViolationsRule } from './rules/catalog-violations.rule.js';
 import { EncryptionBoundaryRule } from './rules/encryption-boundary.rule.js';
 import { EndpointScopeCoverageRule } from './rules/endpoint-scope-coverage.rule.js';
 import { ExperimentalIsolationRule } from './rules/experimental-isolation.rule.js';
+import { FrontendSingleVersionRule } from './rules/frontend-single-version.rule.js';
 import { LintConfigLayeringRule } from './rules/lint-config-layering.rule.js';
 import { MigrationBackportRule } from './rules/migration-backport.rule.js';
 import { MigrationBusyTableRule } from './rules/migration-busy-table.rule.js';
@@ -28,6 +29,7 @@ export { CatalogViolationsRule } from './rules/catalog-violations.rule.js';
 export { EncryptionBoundaryRule } from './rules/encryption-boundary.rule.js';
 export { EndpointScopeCoverageRule } from './rules/endpoint-scope-coverage.rule.js';
 export { ExperimentalIsolationRule } from './rules/experimental-isolation.rule.js';
+export { FrontendSingleVersionRule } from './rules/frontend-single-version.rule.js';
 export { LintConfigLayeringRule } from './rules/lint-config-layering.rule.js';
 export { MigrationBackportRule } from './rules/migration-backport.rule.js';
 export { MigrationBusyTableRule } from './rules/migration-busy-table.rule.js';
@@ -111,6 +113,11 @@ const defaultRuleSettings: RuleSettingsMap = {
 		enabled: true,
 		severity: 'error',
 		options: { lockFile: 'pnpm-lock.yaml' },
+	},
+	'frontend-single-version': {
+		enabled: true,
+		severity: 'error',
+		options: { lockFile: 'pnpm-lock.yaml', libs: ['vue', 'pinia'] },
 	},
 	'encryption-boundary': {
 		enabled: true,
@@ -220,6 +227,7 @@ export function createDefaultRunner(settings?: RuleSettingsMap): RuleRunner<Code
 	runner.registerRule(new MigrationBusyTableRule());
 	runner.registerRule(new SingleInstanceLibsRule());
 	runner.registerRule(new SingleInstanceLockfileRule());
+	runner.registerRule(new FrontendSingleVersionRule());
 	runner.registerRule(new EncryptionBoundaryRule());
 	runner.registerRule(new TypeormPersistenceBoundaryRule());
 	runner.registerRule(new LintConfigLayeringRule());

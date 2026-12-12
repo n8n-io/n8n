@@ -214,6 +214,7 @@ reviews:
         - codecov.yml
         - .code-health-baseline.json
         - .boundaries-baseline.json
+        - '**/.feature-boundaries-baseline.json'
         - '**/.janitor-baseline.json'
       description: |-
         Review the build, test, and CI surface against the linked rules. These
