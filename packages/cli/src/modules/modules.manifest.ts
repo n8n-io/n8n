@@ -64,4 +64,5 @@ export const packagedModules: PackagedModules = {
 		});
 		return await import('@n8n/backend-module-durable-leases/module');
 	},
+	'model-usage': async () => await import('@n8n/backend-module-model-usage/module'),
 };
