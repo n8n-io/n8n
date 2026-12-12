@@ -1,0 +1,20 @@
+packages/@n8n/ai-gym-ts/.gitattributes
+  h_8a472ace01776f 2
+packages/@n8n/ai-gym-ts/PROVIDERS.md
+  h_8a472ace01776f 21,93,111
+packages/@n8n/ai-gym-ts/scripts/record-golden.mjs
+  h_8a472ace01776f 12,82-83
+packages/@n8n/ai-gym-ts/src/conformance/__tests__/conformance-suite.ts
+  h_8a472ace01776f 30,36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8e627b0e9c90b6826e6790f7d958cc2fd2d6e6fb",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
