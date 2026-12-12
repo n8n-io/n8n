@@ -76,6 +76,7 @@ export interface IEnterpriseSettings {
 	};
 	customRoles: boolean;
 	personalSpacePolicy: boolean;
+	executionLimits: boolean;
 	dataRedaction: boolean;
 	otelCustomSpanAttributes: boolean;
 	workflowReviews: boolean;

@@ -1,9 +1,11 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { Response } from 'miragejs';
 import { createComponentRenderer } from '@/__tests__/render';
+import { createMockEnterpriseSettings } from '@/__tests__/mocks';
 import router, { routes } from '@/app/router';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
+import { EXECUTION_LIMITS_VIEW } from '@n8n/frontend-module-execution-limits';
 import { PROMOTIONS_SETTINGS_VIEW } from '@n8n/frontend-module-promotions';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import {
@@ -47,6 +49,7 @@ describe('router', () => {
 
 	beforeAll(async () => {
 		server = setupServer();
+		registerModuleRoutes(router);
 
 		const pinia = createPinia();
 		setActivePinia(pinia);
@@ -349,9 +352,7 @@ describe('router', () => {
 	});
 
 	describe('root / redirect', () => {
-		// The instance-ai route is registered dynamically by its module, so we can't
-		// drive this through `router.push('/')` in the unit test environment.
-		// Drive the `/` route's beforeEnter directly with a captured `next` instead.
+		// Call the root guard directly to check its first redirect before the router resolves it.
 		const instanceAiModuleSettings = {
 			enabled: true,
 			mcpConnectionsAvailable: true,
@@ -490,12 +491,69 @@ describe('router', () => {
 		// EOF Experiment cleanup
 	});
 
-	describe('roles settings', () => {
-		// The roles routes come from the roles module, as in `main.ts`.
-		beforeAll(() => {
-			registerModuleRoutes(router);
+	describe('workflow limits settings', () => {
+		let previousEnvFeatureFlags: typeof settingsStore.settings.envFeatureFlags;
+
+		beforeEach(() => {
+			previousEnvFeatureFlags = settingsStore.settings.envFeatureFlags;
+			settingsStore.settings.envFeatureFlags = { N8N_ENV_FEAT_EXECUTION_LIMITS_SETTINGS: 'true' };
+			settingsStore.settings.enterprise = createMockEnterpriseSettings();
 		});
 
+		afterEach(() => {
+			vi.unstubAllEnvs();
+			settingsStore.settings.envFeatureFlags = previousEnvFeatureFlags;
+			settingsStore.settings.activeModules = [];
+			settingsStore.settings.enterprise.executionLimits = false;
+			useRBACStore().setGlobalScopes([]);
+		});
+
+		test.each([
+			{ reason: 'the module is inactive', active: false, licensed: true, canRead: true },
+			{ reason: 'the feature is unlicensed', active: true, licensed: false, canRead: true },
+			{ reason: 'the user lacks read scope', active: true, licensed: true, canRead: false },
+		])('redirects to the homepage when $reason', async ({ active, licensed, canRead }) => {
+			settingsStore.settings.activeModules = active ? ['execution-limits'] : [];
+			settingsStore.settings.enterprise.executionLimits = licensed;
+			useRBACStore().setGlobalScopes(canRead ? ['executionLimit:read'] : []);
+
+			await router.push({ name: EXECUTION_LIMITS_VIEW });
+
+			const route = router.currentRoute.value;
+			expect(route.redirectedFrom?.name).toBe(EXECUTION_LIMITS_VIEW);
+			expect(route.matched.map(({ name }) => name)).toContain(VIEWS.HOMEPAGE);
+		});
+
+		test.each([undefined, 'false'])(
+			'redirects to the homepage when the settings flag is %s',
+			async (flag) => {
+				vi.stubEnv('N8N_ENV_FEAT_EXECUTION_LIMITS_SETTINGS', undefined);
+				settingsStore.settings.envFeatureFlags = { N8N_ENV_FEAT_EXECUTION_LIMITS_SETTINGS: flag };
+				settingsStore.settings.activeModules = ['execution-limits'];
+				settingsStore.settings.enterprise.executionLimits = true;
+				useRBACStore().setGlobalScopes(['executionLimit:read']);
+
+				await router.push({ name: EXECUTION_LIMITS_VIEW });
+
+				const route = router.currentRoute.value;
+				expect(route.redirectedFrom?.name).toBe(EXECUTION_LIMITS_VIEW);
+				expect(route.matched.map(({ name }) => name)).toContain(VIEWS.HOMEPAGE);
+			},
+		);
+
+		test('opens the workflow limits page when all access checks pass', async () => {
+			settingsStore.settings.activeModules = ['execution-limits'];
+			settingsStore.settings.enterprise.executionLimits = true;
+			useRBACStore().setGlobalScopes(['executionLimit:read']);
+
+			await router.push({ name: EXECUTION_LIMITS_VIEW });
+
+			expect(router.currentRoute.value.name).toBe(EXECUTION_LIMITS_VIEW);
+			expect(router.currentRoute.value.path).toBe('/settings/security/execution-limits');
+		});
+	});
+
+	describe('roles settings', () => {
 		beforeEach(async () => {
 			useRBACStore().setGlobalScopes(['role:manage']);
 			// Reset to a neutral route so each push re-triggers the guard.
