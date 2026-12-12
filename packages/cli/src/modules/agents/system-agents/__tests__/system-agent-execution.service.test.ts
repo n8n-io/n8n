@@ -1,7 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { SerializableAgentState, Workspace } from '@n8n/agents';
-import { resolveModelCapabilities, type AgentSseEvent } from '@n8n/api-types';
+import {
+	resolveModelCapabilities,
+	type AgentBackgroundJobSignal,
+	type AgentSseEvent,
+} from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { TransactionRunner, User } from '@n8n/db';
 import { ConflictError, NotFoundError, UserError } from '@n8n/errors';
@@ -313,6 +317,7 @@ describe('SystemAgentExecutionService', () => {
 				message: 'hello',
 				options: { runId: 'run-1', timeZone: 'Europe/Helsinki' },
 				hidden: true,
+				backgroundJobSignal: { tasks: [] },
 			});
 
 			expect(provider.authorize).toHaveBeenCalledWith(user, 'project-1');
@@ -329,6 +334,7 @@ describe('SystemAgentExecutionService', () => {
 					resourceId: 'system-chat:user-1',
 					options: { runId: 'run-1', timeZone: 'Europe/Helsinki' },
 					hidden: true,
+					backgroundJobSignal: { tasks: [] },
 				},
 			});
 		});
@@ -2903,7 +2909,10 @@ describe('SystemAgentExecutionService', () => {
 	});
 	describe('hidden turns', () => {
 		it('runs a hidden queued message like any other system turn', async () => {
-			const { service, provider, prepared } = setup([textChunk]);
+			const { service, provider, prepared, turnExecutionService } = setup([textChunk]);
+			const backgroundJobSignal = {
+				tasks: [{ id: 'job-1', title: 'Read page title', kind: 'subagent', status: 'completed' }],
+			} satisfies AgentBackgroundJobSignal;
 			const claim = claimFor({ followUp: true });
 			claim.payload = {
 				kind: 'system',
@@ -2911,6 +2920,7 @@ describe('SystemAgentExecutionService', () => {
 				resourceId: 'system-chat:user-1',
 				options: { followUp: true },
 				hidden: true,
+				backgroundJobSignal,
 			};
 
 			await service.consume(claim, user, new AbortController().signal, vi.fn());
@@ -2919,6 +2929,10 @@ describe('SystemAgentExecutionService', () => {
 				expect.objectContaining({ type: 'start', options: { followUp: true } }),
 			);
 			expect(prepared[0]).toMatchObject({ type: 'start', input: 'model input' });
+			// The recorder turns the signal into the step that the chat shows.
+			expect(turnExecutionService.execute).toHaveBeenCalledWith(
+				expect.objectContaining({ backgroundJobSignal }),
+			);
 		});
 	});
 
