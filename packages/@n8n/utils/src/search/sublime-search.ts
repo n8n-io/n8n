@@ -17,6 +17,28 @@ export const DEFAULT_KEYS = [
 	{ key: 'properties.codex.alias', weight: 1 },
 ];
 
+// Letters that NFD does not split into a base letter and a diacritic, and that fold to one letter.
+// Letters that fold to two (æ, œ, ß, þ) are left as they are, so match positions stay the same.
+const FOLDED_LETTERS: Record<string, string> = {
+	đ: 'd',
+	ð: 'd',
+	ħ: 'h',
+	ı: 'i',
+	ł: 'l',
+	ø: 'o',
+};
+
+/**
+ * Lowercases one character and strips its accent, so "É" and "e" compare equal.
+ * Works on single characters so that match positions, and with them the score, stay the same.
+ */
+function foldChar(char: string): string {
+	// Test the raw character: İ lowercases to an ASCII "i" plus a combining dot.
+	if (char.charCodeAt(0) < 128) return char.toLowerCase();
+	const lower = char.toLowerCase();
+	return FOLDED_LETTERS[lower] ?? lower.normalize('NFD').replace(/\p{Diacritic}/gu, '');
+}
+
 /**
  * Returns true if each character in pattern is found sequentially within target
  * @param {*} pattern string
@@ -27,8 +49,8 @@ function fuzzyMatchSimple(pattern: string, target: string): boolean {
 	let strIdx = 0;
 
 	while (patternIdx < pattern.length && strIdx < target.length) {
-		const patternChar = pattern.charAt(patternIdx).toLowerCase();
-		const targetChar = target.charAt(strIdx).toLowerCase();
+		const patternChar = foldChar(pattern.charAt(patternIdx));
+		const targetChar = foldChar(target.charAt(strIdx));
 		if (patternChar === targetChar) {
 			patternIdx++;
 		}
@@ -71,7 +93,7 @@ function fuzzyMatchRecursive(
 	let firstMatch = true;
 	while (patternCurIndex < pattern.length && targetCurrIndex < target.length) {
 		// Match found.
-		if (pattern[patternCurIndex].toLowerCase() === target[targetCurrIndex].toLowerCase()) {
+		if (foldChar(pattern[patternCurIndex]) === foldChar(target[targetCurrIndex])) {
 			if (nextMatch >= maxMatches) {
 				return { matched: false, outScore };
 			}
@@ -235,6 +257,8 @@ export function sublimeSearch<T extends object>(
 	limit?: number,
 ): Array<{ score: number; item: T }> {
 	const results: Array<{ score: number; item: T }> = [];
+	// Compose the query, so "e" + a combining accent doesn't leave a bare accent to match.
+	const pattern = filter.normalize('NFC');
 
 	for (const item of data) {
 		let itemMatchScore: number | undefined;
@@ -245,13 +269,13 @@ export function sublimeSearch<T extends object>(
 				for (const entry of value) {
 					if (typeof entry !== 'string') continue;
 
-					const score = scoreSearchValue(filter, entry, weight);
+					const score = scoreSearchValue(pattern, entry, weight);
 					if (score !== undefined && (itemMatchScore === undefined || score > itemMatchScore)) {
 						itemMatchScore = score;
 					}
 				}
 			} else if (typeof value === 'string') {
-				const score = scoreSearchValue(filter, value, weight);
+				const score = scoreSearchValue(pattern, value, weight);
 				if (score !== undefined && (itemMatchScore === undefined || score > itemMatchScore)) {
 					itemMatchScore = score;
 				}
