@@ -10,13 +10,12 @@ import {
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
+	N8nCombobox2,
 	N8nFormInput,
-	N8nIcon,
 	N8nInputLabel,
 	N8nText,
+	type IconOrEmoji,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
-import type { IconOrEmoji } from '@n8n/design-system';
 import { useUsersStore } from '@n8n/stores/users.store';
 import type { Rule, RuleGroup } from '@/Interface';
 
@@ -201,10 +200,17 @@ const scopeOptions = computed<ScopeOption[]>(() => {
 	);
 });
 
-const selectedIcon = computed<IconOrEmoji>(
-	() =>
-		scopeOptions.value.find((option) => option.value === form.scope)?.icon ?? DEFAULT_PROJECT_ICON,
+const scopeItems = computed(() =>
+	scopeOptions.value.map((option) => ({
+		value: option.value,
+		label: option.label,
+		icon: option.icon,
+	})),
 );
+
+function onScopeSelect(value: string | string[] | undefined) {
+	if (typeof value === 'string') form.scope = value;
+}
 
 const modalTitle = computed(() =>
 	mode.value === 'new'
@@ -354,34 +360,14 @@ watch(
 				:label="i18n.baseText('settings.context.preferences.modal.scope.label')"
 				color="text-dark"
 			>
-				<N8nSelect
-					v-model="form.scope"
+				<N8nCombobox2
+					:model-value="form.scope"
+					:items="scopeItems"
 					size="large"
-					filterable
 					:teleported="false"
 					data-test-id="preference-modal-scope-select"
-				>
-					<template #prefix>
-						<N8nText v-if="selectedIcon.type === 'emoji'" :class="$style.emoji">{{
-							selectedIcon.value
-						}}</N8nText>
-						<N8nIcon v-else :icon="selectedIcon.value" />
-					</template>
-					<N8nOption
-						v-for="option in scopeOptions"
-						:key="option.value"
-						:value="option.value"
-						:label="option.label"
-					>
-						<div :class="$style.optionContent">
-							<N8nText v-if="option.icon.type === 'emoji'" :class="$style.emoji">{{
-								option.icon.value
-							}}</N8nText>
-							<N8nIcon v-else :icon="option.icon.value" />
-							<span>{{ option.label }}</span>
-						</div>
-					</N8nOption>
-				</N8nSelect>
+					@update:model-value="onScopeSelect"
+				/>
 			</N8nInputLabel>
 		</N8nDialogBody>
 		<N8nDialogFooter>
@@ -412,15 +398,5 @@ watch(
 .counter {
 	align-self: flex-end;
 	margin-top: calc(-1 * var(--spacing--xs));
-}
-
-.optionContent {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-}
-
-.emoji {
-	line-height: 1;
 }
 </style>
