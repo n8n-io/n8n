@@ -652,6 +652,7 @@ describe('with the feature flag on', () => {
 					credentialId: credential.id,
 					loginId: claimsOf(body.access_token).jti,
 					resource: publicApi.getResourceUrl(),
+					surface: 'public-api',
 					clientIp: expect.any(String),
 				}),
 			]);

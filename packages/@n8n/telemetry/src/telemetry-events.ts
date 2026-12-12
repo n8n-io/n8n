@@ -19,6 +19,7 @@ import { PROVISIONING_TELEMETRY } from './events/provisioning';
 import { PUBLIC_API_TELEMETRY } from './events/public-api';
 import { SCIM_TELEMETRY } from './events/scim';
 import { SELF_HEALING_TELEMETRY } from './events/self-healing';
+import { SERVICE_ACCOUNTS_TELEMETRY } from './events/service-accounts';
 import { SSO_TELEMETRY } from './events/sso';
 import { TOKEN_EXCHANGE_TELEMETRY } from './events/token-exchange';
 import { TRUSTED_SOURCES_TELEMETRY } from './events/trusted-sources';
@@ -47,6 +48,7 @@ export const TELEMETRY_EVENT = {
 	PUBLIC_API: PUBLIC_API_TELEMETRY,
 	SCIM: SCIM_TELEMETRY,
 	SELF_HEALING: SELF_HEALING_TELEMETRY,
+	SERVICE_ACCOUNTS: SERVICE_ACCOUNTS_TELEMETRY,
 	SSO: SSO_TELEMETRY,
 	TOKEN_EXCHANGE: TOKEN_EXCHANGE_TELEMETRY,
 	TRUSTED_SOURCES: TRUSTED_SOURCES_TELEMETRY,

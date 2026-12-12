@@ -168,6 +168,7 @@ export class OAuthClientCredentialsService {
 			credentialId,
 			loginId,
 			resource: audience,
+			surface: target.surface,
 			scopes,
 			clientIp,
 		});

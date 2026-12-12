@@ -1469,6 +1469,7 @@ describe('LogStreamingEventRelay', () => {
 				credentialId: 'credential-1',
 				loginId: 'login-1',
 				resource: 'https://n8n.test/api/v1',
+				surface: 'public-api',
 				scopes: ['workflow:read'],
 				clientIp: '203.0.113.7',
 			};
