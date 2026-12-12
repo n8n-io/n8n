@@ -1,4 +1,5 @@
 import { type FrontendModuleDescription } from '@n8n/frontend-module-sdk';
+import { RouterView } from 'vue-router';
 
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { usePostHog, waitForFeatureFlagsWithTimeout } from '@/app/stores/posthog.store';
@@ -70,8 +71,7 @@ export const ContextModule: FrontendModuleDescription = {
 		},
 		{
 			path: 'context/collections',
-			name: VIEWS.SETTINGS_CONTEXT_COLLECTIONS,
-			component: async () => await import('./views/SettingsCollectionsView.vue'),
+			component: RouterView,
 			meta: {
 				middleware: ['authenticated'],
 				telemetry: {
@@ -79,17 +79,23 @@ export const ContextModule: FrontendModuleDescription = {
 				},
 			},
 			beforeEnter: collectionsGuard,
-		},
-		{
-			path: 'collections/:collectionId',
-			name: VIEWS.KNOWLEDGE_COLLECTION,
-			props: true,
-			component: async () => await import('./views/CollectionView.vue'),
-			meta: {
-				projectRoute: true,
-				middleware: ['authenticated'],
-			},
-			beforeEnter: collectionsGuard,
+			children: [
+				{
+					path: '',
+					name: VIEWS.SETTINGS_CONTEXT_COLLECTIONS,
+					component: async () => await import('./views/SettingsCollectionsView.vue'),
+				},
+				{
+					// Not `projectId`: the shell reads that param as the current project.
+					path: ':collectionProjectId/:collectionId',
+					name: VIEWS.KNOWLEDGE_COLLECTION,
+					props: (route) => ({
+						projectId: route.params.collectionProjectId,
+						collectionId: route.params.collectionId,
+					}),
+					component: async () => await import('./views/CollectionView.vue'),
+				},
+			],
 		},
 	],
 };

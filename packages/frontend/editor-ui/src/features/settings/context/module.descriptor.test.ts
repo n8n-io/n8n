@@ -16,22 +16,22 @@ vi.mock('@/app/utils/rbac/permissions', () => ({
 }));
 
 // Avoid loading the views during route tests.
-const moduleRoutes = (ContextModule.routes ?? []).map(
-	(route) => ({ ...route, component: stub }) as RouteRecordRaw,
-);
+const withStubs = (route: RouteRecordRaw): RouteRecordRaw =>
+	({
+		...route,
+		component: stub,
+		...(route.children && { children: route.children.map(withStubs) }),
+	}) as RouteRecordRaw;
 
+const moduleRoutes = (ContextModule.routes ?? []).map(withStubs);
+
+// `registerModuleRoutes` mounts the settings routes under `/settings`.
 const createTestRouter = () =>
 	createRouter({
 		history: createMemoryHistory(),
 		routes: [
 			{ path: '/home', name: VIEWS.HOMEPAGE, component: stub },
 			{ path: '/settings', component: stub, children: moduleRoutes },
-			// `registerModuleRoutes` mounts project routes under the project.
-			{
-				path: '/projects/:projectId',
-				component: stub,
-				children: moduleRoutes.filter((route) => route.meta?.projectRoute),
-			},
 		],
 	});
 
@@ -178,14 +178,24 @@ describe('ContextModule routes', () => {
 			},
 		);
 
-		test('opens the collection page of a project while collections are on', async () => {
+		// The settings layout stays mounted only while the collection page is under Settings.
+		// Otherwise its back link opens the collection again (KNO-424).
+		test('opens the collection page under Settings while collections are on', async () => {
 			setupKnowledge(true, true);
 			const router = createTestRouter();
 
-			await router.push('/projects/project-1/collections/c1');
+			await router.push('/settings/context/collections/project-1/c1');
 
 			expect(router.currentRoute.value.name).toBe(VIEWS.KNOWLEDGE_COLLECTION);
 			expect(router.currentRoute.value.params).toEqual({
+				collectionProjectId: 'project-1',
+				collectionId: 'c1',
+			});
+			expect(router.currentRoute.value.matched[0].path).toBe('/settings');
+
+			const page = router.currentRoute.value.matched.at(-1);
+			const props = page?.props.default;
+			expect(typeof props === 'function' && props(router.currentRoute.value)).toEqual({
 				projectId: 'project-1',
 				collectionId: 'c1',
 			});
@@ -195,7 +205,7 @@ describe('ContextModule routes', () => {
 			setupKnowledge(true, false);
 			const router = createTestRouter();
 
-			await router.push('/projects/project-1/collections/c1');
+			await router.push('/settings/context/collections/project-1/c1');
 
 			expect(router.currentRoute.value.name).toBe(VIEWS.HOMEPAGE);
 		});
@@ -204,10 +214,6 @@ describe('ContextModule routes', () => {
 	it('lists no custom middleware, so the initializer does not gate it on a backend module', () => {
 		for (const route of ContextModule.routes ?? []) {
 			expect(route.meta?.middleware).toEqual(['authenticated']);
-			// The collection page is a project page, not a settings page.
-			if (route.meta?.projectRoute) {
-				continue;
-			}
 			expect(route.meta?.telemetry?.pageCategory).toBe('settings');
 		}
 	});
