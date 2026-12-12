@@ -26,7 +26,9 @@ export class CodeSandboxConfig {
 	/**
 	 * Experimental and not ready for production use. API key n8n uses to
 	 * authenticate with the code sandbox service. Required when
-	 * `N8N_CODE_TASKS_BACKEND` is `sandbox`.
+	 * `N8N_CODE_TASKS_BACKEND` is `sandbox`. With Engine v2, all `n8n engine`
+	 * processes need a key of the same tenant, because a process can close only
+	 * the code sandboxes of its tenant.
 	 */
 	@Env('N8N_CODE_SANDBOX_API_KEY')
 	apiKey: string = '';
@@ -74,7 +76,11 @@ export class CodeExecutionConfig {
 	 * Where n8n runs the code of Code nodes. One of `task-runners` or `sandbox`.
 	 * The `sandbox` backend is experimental and isn't ready for production use.
 	 * When set to `sandbox`, you must also set `N8N_CODE_SANDBOX_URL` and
-	 * `N8N_CODE_SANDBOX_API_KEY`.
+	 * `N8N_CODE_SANDBOX_API_KEY`. With Engine v2, every `n8n engine` process
+	 * needs these three settings, whatever its roles, because each role closes
+	 * the code sandboxes of the executions that it sees stop. A process with
+	 * another backend closes none, and the sandboxes stay until their idle
+	 * timeout. A process with `sandbox` and no URL or no API key does not start.
 	 */
 	@Env('N8N_CODE_TASKS_BACKEND', codeExecutionBackendSchema)
 	backend: CodeExecutionBackendType = 'task-runners';

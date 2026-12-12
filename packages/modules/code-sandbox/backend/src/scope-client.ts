@@ -68,6 +68,14 @@ export class ScopeClient {
 		this.groupDrainBatch.add(this.executionGroup(executionId));
 	}
 
+	/**
+	 * Closes the group of an execution that has a globally unique id, like `closeExecutionGroup`.
+	 * All instances build the same group, so an instance that created no sandbox can close it.
+	 */
+	closeGloballyUniqueExecutionGroup(executionId: string): void {
+		this.groupDrainBatch.add(this.executionGroup(executionId, true));
+	}
+
 	private async runInScope(
 		scopeKey: ScopeKey,
 		options: SandboxOptions,

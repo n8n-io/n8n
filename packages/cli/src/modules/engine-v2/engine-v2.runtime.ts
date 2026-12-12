@@ -38,6 +38,7 @@ import { EngineV2ExecutionStoppedListeners } from '@/services/engine-v2-executio
 import { NodeTypesProxy } from '@n8n/backend-services';
 
 import { EngineAdditionalDataBuilder } from './engine-additional-data';
+import { EngineCodeSandboxGroupCloser } from './engine-code-sandbox-group-closer';
 import { EngineControlPlaneTransport } from './control-plane/engine-control-plane-transport';
 import { EngineCredentialsClient } from './credentials/engine-credentials-client';
 import { createErrorWorkflowResolver } from './workflow-resolve/engine-error-workflow-resolver';
@@ -105,6 +106,7 @@ export class EngineV2Runtime {
 		private readonly binaryDataService: BinaryDataService,
 		private readonly metricsConfig: PrometheusMetricsConfig,
 		private readonly executionStoppedListeners: EngineV2ExecutionStoppedListeners,
+		private readonly codeSandboxGroupCloser: EngineCodeSandboxGroupCloser,
 	) {
 		this.logger = this.logger.scoped('engine-v2');
 		this.dataTablesHttp = transport.forScope('data-tables:use');
@@ -112,6 +114,9 @@ export class EngineV2Runtime {
 
 	async init(options: EngineV2RuntimeOptions): Promise<void> {
 		try {
+			// Before the engine starts, so that no execution stops without the listener.
+			await this.codeSandboxGroupCloser.start();
+
 			await this.initDb();
 
 			await this.initMetrics(options);
