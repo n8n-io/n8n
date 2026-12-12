@@ -111,6 +111,15 @@ const importedAgentChannelSchema = z.discriminatedUnion('status', [
 export type ImportedAgentChannel = z.infer<typeof importedAgentChannelSchema>;
 
 const importedAgentSummarySchema = z.object({
+	skillRefs: z
+		.array(
+			z.object({
+				type: z.literal('skill'),
+				id: z.string(),
+				versionId: z.string().uuid().optional(),
+			}),
+		)
+		.optional(),
 	sourceAgentId: z.string().openapi({ description: 'Agent ID in the package.' }),
 	localId: z.string().openapi({
 		description:

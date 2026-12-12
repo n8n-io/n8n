@@ -35,7 +35,16 @@ export class AgentPublisher {
 	private async apply(user: User, outcome: PersistedAgentOutcome): Promise<AgentImportOutcome> {
 		const { status, sourceAgentId, agent } = outcome;
 		const channels = outcome.status === 'skipped' ? [] : outcome.channels;
-		const imported = { status, sourceAgentId, agent, channels };
+		const imported = {
+			status,
+			sourceAgentId,
+			agent,
+			channels,
+			// Stryker disable next-line ConditionalExpression,LogicalOperator,StringLiteral: The discriminator narrows skipped outcomes; result serialization omits undefined refs.
+			...(outcome.status !== 'skipped' && outcome.skillRefs
+				? { skillRefs: outcome.skillRefs }
+				: {}),
+		};
 		if (outcome.status === 'skipped' || outcome.publishingAction === 'noop') {
 			return { ...imported, publishing: { state: 'unchanged' } };
 		}

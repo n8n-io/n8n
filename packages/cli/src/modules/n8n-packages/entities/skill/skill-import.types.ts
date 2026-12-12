@@ -8,8 +8,10 @@ import type { ApiKeyScope } from '@n8n/permissions';
 
 import { isSameSkillTarget, type LatestSkill, type SkillTarget } from '@/modules/skills';
 
+import type { SkillSnapshotPlan } from './skill-snapshot-plan';
+
 import type { SerializedSkill } from '../../spec/serialized/skill.schema';
-import type { AgentImportIssue } from '../agent/agent-import.types';
+import type { AgentImportIssue, ResolvedAgentSkillRefs } from '../agent/agent-import.types';
 
 /** One skill that the import creates or, with `base`, saves as a new version. */
 export interface SkillWrite {
@@ -33,7 +35,15 @@ export interface SkillImportPlan {
 	sharedUsers: Set<string>;
 }
 
+export interface AppliedSkillSelection {
+	outcomes: ImportedSkillSummary[];
+	agentSkillRefs: ResolvedAgentSkillRefs;
+}
+
 export interface SkillSelectionPlan {
+	snapshots?: SkillSnapshotPlan;
+	/** Agent dependencies use the Agent import grant. Direct selections need skill:import. */
+	snapshotDependenciesOnly?: boolean;
 	writes: SkillImportPlan;
 	removals: LatestSkill[];
 	checked: LatestSkill[];
@@ -42,8 +52,13 @@ export interface SkillSelectionPlan {
 }
 
 export function requiredSkillSelectionScopes(plan: SkillSelectionPlan): ApiKeyScope[] {
-	const scopes: ApiKeyScope[] = ['skill:import'];
+	const scopes: ApiKeyScope[] = plan.snapshotDependenciesOnly ? [] : ['skill:import'];
 	if (plan.removals.length) scopes.push('skill:delete');
+	for (const { input, preview } of plan.snapshots?.items ?? []) {
+		if (preview.addedSnapshots.length || preview.preservationCopy) {
+			scopes.push(input.expectedVersionId === null ? 'skill:create' : 'skill:update');
+		}
+	}
 	return scopes;
 }
 

@@ -75,6 +75,31 @@ describe('N8nPackageParser.getAgents', () => {
 		];
 	}
 
+	it.each(['2', '3'] as const)(
+		'validates unknown Skill reference fields for package format %s',
+		async (format) => {
+			fixture.manifest.packageFormatVersion = format;
+			agent.config!.skills = [{ type: 'skill', id: 'shared' }];
+			Object.assign(agent.config!.skills[0], { futureField: true });
+			const parsed = parser.getAgents(memoryReader(fixture));
+			if (format === '3')
+				await expect(parsed).rejects.toThrow(
+					`Package Agent file at ${agentPath} failed schema validation.`,
+				);
+			else expect((await parsed)[0].config?.skills).toEqual([{ type: 'skill', id: 'shared' }]);
+		},
+	);
+
+	it('rejects format-3 Agents outside the declared package projects', async () => {
+		const input = projectAgentsFixture();
+		input.manifest.packageFormatVersion = '3';
+		input.manifest.skills = [];
+		delete input.manifest.projects;
+		await expect(parser.getAgentsAndSkills(memoryReader(input), input.manifest)).rejects.toThrow(
+			'An Agent is outside the package project scopes.',
+		);
+	});
+
 	it('does not read folder files for loose Agents', async () => {
 		fixture.manifest.folders = [
 			{ id: 'unrelated', name: 'Unrelated', target: 'folders/unrelated' },

@@ -167,14 +167,18 @@ export class AgentRepository extends BaseRepository<Agent> {
 		});
 	}
 
-	async lockForVersionCapture(id: string, ctx: OperationContext): Promise<Agent | null> {
-		const manager = this.managerFor(ctx);
-		const agent = await manager.findOne(Agent, {
+	async lockForEdit(id: string, ctx: OperationContext): Promise<Agent | null> {
+		return await this.managerFor(ctx).findOne(Agent, {
 			where: { id, scope: projectScope },
 			...(this.manager.connection.options.type === 'postgres'
 				? { lock: { mode: 'pessimistic_write' as const } }
 				: {}),
 		});
+	}
+
+	async lockForVersionCapture(id: string, ctx: OperationContext): Promise<Agent | null> {
+		const manager = this.managerFor(ctx);
+		const agent = await this.lockForEdit(id, ctx);
 
 		if (agent && !agent.versionId) {
 			agent.versionId = randomUUID();

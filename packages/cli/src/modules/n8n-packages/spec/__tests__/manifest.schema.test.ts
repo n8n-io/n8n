@@ -323,14 +323,14 @@ describe('Preference package compatibility', () => {
 		).toBe(false);
 	});
 
-	it('rejects the unreleased format 3', () => {
+	it('accepts format 3', () => {
 		expect(
 			packageManifestSchema.safeParse({
 				...validManifest,
 				packageFormatVersion: '3',
 				preferences,
 			}).success,
-		).toBe(false);
+		).toBe(true);
 	});
 
 	it('makes readers that support only format 1 reject format-2 packages', () => {
