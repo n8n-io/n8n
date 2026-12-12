@@ -149,6 +149,10 @@ export class LogStreamingEventRelay extends EventRelay {
 				this.serviceAccountChanged('n8n.audit.service-account.enabled', event),
 			'service-account-deleted': (event) =>
 				this.serviceAccountChanged('n8n.audit.service-account.deleted', event),
+			'service-account-credential-created': (event) =>
+				this.serviceAccountChanged('n8n.audit.service-account.credential.created', event),
+			'service-account-credential-revoked': (event) =>
+				this.serviceAccountChanged('n8n.audit.service-account.credential.revoked', event),
 			'workflow-activated': (event) => this.workflowActivated(event),
 			'workflow-deactivated': (event) => this.workflowDeactivated(event),
 			'workflow-deactivated-by-system': (event) => this.workflowDeactivatedBySystem(event),
@@ -488,7 +492,9 @@ export class LogStreamingEventRelay extends EventRelay {
 			| 'n8n.audit.service-account.updated'
 			| 'n8n.audit.service-account.disabled'
 			| 'n8n.audit.service-account.enabled'
-			| 'n8n.audit.service-account.deleted',
+			| 'n8n.audit.service-account.deleted'
+			| 'n8n.audit.service-account.credential.created'
+			| 'n8n.audit.service-account.credential.revoked',
 		{
 			user,
 			loginId,
@@ -497,7 +503,9 @@ export class LogStreamingEventRelay extends EventRelay {
 			| 'service-account-updated'
 			| 'service-account-disabled'
 			| 'service-account-enabled'
-			| 'service-account-deleted'],
+			| 'service-account-deleted'
+			| 'service-account-credential-created'
+			| 'service-account-credential-revoked'],
 	) {
 		void this.eventBus.sendAuditEvent({
 			eventName,

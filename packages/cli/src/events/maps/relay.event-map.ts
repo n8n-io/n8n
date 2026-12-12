@@ -1723,6 +1723,18 @@ export type RelayEventMap = ModuleEventMap & {
 	/** An admin deleted a service account. Sent after the account is gone. */
 	'service-account-deleted': ServiceAccountLifecycleEvent;
 
+	/** An admin gave a service account a credential. The event never holds the secret. */
+	'service-account-credential-created': ServiceAccountLifecycleEvent & {
+		credentialId: string;
+		credentialName: string;
+	};
+
+	/** An admin revoked a credential of a service account. */
+	'service-account-credential-revoked': ServiceAccountLifecycleEvent & {
+		credentialId: string;
+		credentialName: string;
+	};
+
 	// #region Instance Policies
 
 	'instance-policies-updated': {
