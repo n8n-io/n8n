@@ -68,6 +68,17 @@ describe('executeBatch — forced tool calls', () => {
 
 		expect(createAgentSequenceMock.mock.lastCall?.at(-1)).toBe(forceToolCall);
 	});
+
+	it('forwards the fallback model to runAgent', async () => {
+		const model = mock<BaseChatModel>();
+		const fallbackModel = mock<BaseChatModel>();
+		prepareItemContextMock.mockResolvedValue(buildItemContext(0));
+		runAgentMock.mockResolvedValue(undefined);
+
+		await executeBatch(mockContext, [{ json: {} }], 0, model, fallbackModel, undefined);
+
+		expect(runAgentMock.mock.lastCall?.[7]).toBe(fallbackModel);
+	});
 });
 
 describe('executeBatch — error enrichment', () => {
