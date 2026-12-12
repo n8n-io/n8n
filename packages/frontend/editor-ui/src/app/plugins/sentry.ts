@@ -12,6 +12,7 @@ import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
 
 const SENTRY_MAX_VALUE_LENGTH = 500;
 const SENTRY_MAX_BREADCRUMBS = 30;
+const MAX_BREADCRUMB_REDACTION_INPUT_LENGTH = 2_000;
 const RELATIVE_URL_ORIGIN = 'https://n8n.invalid';
 
 const BROWSER_EXTENSION_DENY_URLS = [
@@ -176,7 +177,12 @@ function redactRecord(record: Record<string, unknown>): Record<string, unknown> 
 }
 
 function redactBreadcrumbText(value: string): string {
-	return redactText(value.slice(0, SENTRY_MAX_VALUE_LENGTH), REDACTION_OPTIONS).text;
+	// Fail closed on oversized text to bound regex redaction cost without slicing a secret before scanning.
+	if (value.length > MAX_BREADCRUMB_REDACTION_INPUT_LENGTH) {
+		return DEFAULT_PLACEHOLDER;
+	}
+
+	return redactText(value, REDACTION_OPTIONS).text.slice(0, SENTRY_MAX_VALUE_LENGTH);
 }
 
 function formatBreadcrumbArgument(arg: unknown): string {

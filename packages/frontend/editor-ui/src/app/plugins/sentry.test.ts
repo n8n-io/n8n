@@ -340,22 +340,59 @@ describe('beforeBreadcrumb', () => {
 		});
 	});
 
-	it('should cap oversized breadcrumb messages and console arguments before redacting', () => {
-		const longHex = 'a1b2c3d4'.repeat(100);
+	it('should redact credentials and PII crossing the 500-character cap before truncating', () => {
+		const messagePrefix = `${'a'.repeat(489)} `;
+		const argPrefix = `${'b'.repeat(489)} `;
 		const breadcrumb: Sentry.Breadcrumb = {
 			category: 'console',
-			message: `User jane@example.com logged ${longHex}`,
+			message: `${messagePrefix}sk-ant-api03-aaaaaaaaaaaaaaaa tail`,
 			data: {
-				arguments: [`User jane@example.com payload ${longHex}`],
+				arguments: [`${argPrefix}jane@example.com tail`],
 			},
 		};
 
 		const result = beforeBreadcrumb(breadcrumb);
 
-		const expectedMessage = `User [REDACTED] logged ${longHex.slice(0, 500 - 'User jane@example.com logged '.length)}`;
-		const expectedArg = `User [REDACTED] payload ${longHex.slice(0, 500 - 'User jane@example.com payload '.length)}`;
-		expect(result.message).toBe(expectedMessage);
-		expect(result.data?.arguments).toEqual([expectedArg]);
+		expect(result.message).toBe(`${messagePrefix}[REDACTED]`);
+		expect(result.data?.arguments).toEqual([`${argPrefix}[REDACTED]`]);
+		expect(beforeBreadcrumb(result)).toEqual(result);
+	});
+
+	it('should redact and cap breadcrumb text up to the 2000-character scan limit', () => {
+		const messagePrefix = 'User jane@example.com logged ';
+		const argPrefix = 'User jane@example.com payload ';
+		const messageBody = 'x'.repeat(2_000 - messagePrefix.length);
+		const argBody = 'y'.repeat(2_000 - argPrefix.length);
+		const breadcrumb: Sentry.Breadcrumb = {
+			category: 'console',
+			message: `${messagePrefix}${messageBody}`,
+			data: {
+				arguments: [`${argPrefix}${argBody}`],
+			},
+		};
+
+		const result = beforeBreadcrumb(breadcrumb);
+
+		expect(result.message).toBe(`User [REDACTED] logged ${'x'.repeat(477)}`);
+		expect(result.data?.arguments).toEqual([`User [REDACTED] payload ${'y'.repeat(476)}`]);
+	});
+
+	it('should fail closed on breadcrumb text exceeding the 2000-character scan limit', () => {
+		const oversizedMessage = `${'x'.repeat(2_000)}!`;
+		const oversizedArg = `${'y'.repeat(2_000)}!`;
+		const breadcrumb: Sentry.Breadcrumb = {
+			category: 'console',
+			message: oversizedMessage,
+			data: {
+				arguments: [oversizedArg],
+			},
+		};
+
+		const result = beforeBreadcrumb(breadcrumb);
+
+		expect(result.message).toBe('[REDACTED]');
+		expect(result.data?.arguments).toEqual(['[REDACTED]']);
+		expect(beforeBreadcrumb(result)).toEqual(result);
 	});
 
 	it('should redact PII and secrets from breadcrumb messages without data', () => {
