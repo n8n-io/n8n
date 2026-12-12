@@ -29,9 +29,12 @@ export class GroupDrainBatch {
 
 	/** Adds the group to the next drain request. Returns at once and never throws. */
 	add(group: string): void {
-		this.dropWaitingGroupsWhenFull();
-		this.waitingGroups.add(group);
-		this.scheduleSend();
+		// A group that waits takes no new place, and its send is already scheduled.
+		if (!this.waitingGroups.has(group)) {
+			this.dropWaitingGroupsWhenFull();
+			this.waitingGroups.add(group);
+			this.scheduleSend();
+		}
 	}
 
 	/** Starts the batch delay, unless a send already waits or runs. */

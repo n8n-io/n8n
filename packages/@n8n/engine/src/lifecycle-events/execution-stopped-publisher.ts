@@ -17,8 +17,9 @@ export type ExecutionStoppedEvent = Extract<
 
 /**
  * Tells the host that an execution stopped, in the process that recorded the
- * stop. The engine does not wait for it. A callback that throws or rejects is
- * only logged.
+ * stop. The engine calls it before it passes the event on and does not wait
+ * for a promise that it returns, so it must return at once. A callback that
+ * throws or rejects is only logged.
  */
 export type ExecutionStoppedCallback = (event: ExecutionStoppedEvent) => void | Promise<void>;
 
