@@ -7,6 +7,10 @@ Refer to this project as **engine v2** (lowercase `v2`). Do not use "Engine
 `engineV2` for identifiers, as appropriate. Do not confuse engine v2 with n8n
 v2 (the product version) or workflow execution order versions.
 
+[`GLOSSARY.md`](GLOSSARY.md) defines the domain terms of engine v2. Use these
+terms in names, types, comments and PR text. When a review settles a new term,
+add it to the glossary in the same PR.
+
 ## The blueprint we're following
 
 We structure this package after the **Durable Scheduler modularity blueprint**

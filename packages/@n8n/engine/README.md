@@ -9,7 +9,8 @@ unless a developer opts a workflow into v2 on a test instance.
 
 The package runs in two ways: in-process inside n8n through the `engine-v2`
 module in `packages/cli`, or as a standalone data plane container started by
-`serve.ts`. See `AGENTS.md` for the package structure and its rules, and the
+`serve.ts`. See `AGENTS.md` for the package structure and its rules,
+`GLOSSARY.md` for the domain terms, and the
 [Engine v2 project](https://linear.app/n8n/project/engine-v2-59ba0ba60995) for
 context.
 
