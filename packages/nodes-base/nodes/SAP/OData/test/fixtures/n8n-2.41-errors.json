@@ -1,0 +1,303 @@
+[
+	{
+		"case": "S-04 500 SAP body (V2)",
+		"error": {
+			"message": "The service was not able to process your request",
+			"httpCode": "500",
+			"description": {
+				"lang": "en",
+				"value": "Internal server error injected by mock"
+			},
+			"context": {
+				"data": {
+					"error": {
+						"code": "/IWBEP/CM_MGW_RT/999",
+						"message": {
+							"lang": "en",
+							"value": "Internal server error injected by mock"
+						}
+					}
+				}
+			},
+			"cause": {
+				"message": "Request failed with status code 500",
+				"code": "ERR_BAD_RESPONSE",
+				"response": {
+					"status": 500,
+					"headers": {
+						"content-type": "application/json; charset=utf-8"
+					},
+					"data": {
+						"error": {
+							"code": "/IWBEP/CM_MGW_RT/999",
+							"message": {
+								"lang": "en",
+								"value": "Internal server error injected by mock"
+							}
+						}
+					}
+				}
+			}
+		}
+	},
+	{
+		"case": "S-05 400 invalid filter (V4)",
+		"error": {
+			"message": "Bad request - please check your parameters",
+			"httpCode": "400",
+			"description": "Parsing URL failed at position 40: Expected a whitespace but end of input found.",
+			"context": {
+				"data": {
+					"error": {
+						"code": "400",
+						"message": "Parsing URL failed at position 40: Expected a whitespace but end of input found."
+					}
+				}
+			},
+			"cause": {
+				"message": "Request failed with status code 400",
+				"code": "ERR_BAD_REQUEST",
+				"response": {
+					"status": 400,
+					"headers": {
+						"content-type": "application/json; charset=utf-8"
+					},
+					"data": {
+						"error": {
+							"code": "400",
+							"message": "Parsing URL failed at position 40: Expected a whitespace but end of input found."
+						}
+					}
+				}
+			}
+		}
+	},
+	{
+		"case": "A-12 403-auth (no CSRF marker)",
+		"error": {
+			"message": "Forbidden - perhaps check your credentials?",
+			"httpCode": "403",
+			"description": {
+				"lang": "en",
+				"value": "No authorization to access service"
+			},
+			"context": {
+				"data": {
+					"error": {
+						"code": "/IWFND/CM_MGW/005",
+						"message": {
+							"lang": "en",
+							"value": "No authorization to access service"
+						}
+					}
+				}
+			},
+			"cause": {
+				"message": "Request failed with status code 403",
+				"code": "ERR_BAD_REQUEST",
+				"response": {
+					"status": 403,
+					"headers": {
+						"content-type": "application/json; charset=utf-8"
+					},
+					"data": {
+						"error": {
+							"code": "/IWFND/CM_MGW/005",
+							"message": {
+								"lang": "en",
+								"value": "No authorization to access service"
+							}
+						}
+					}
+				}
+			}
+		}
+	},
+	{
+		"case": "A-11 403-csrf (x-csrf-token: Required)",
+		"error": {
+			"message": "Forbidden - perhaps check your credentials?",
+			"httpCode": "403",
+			"description": {
+				"lang": "en",
+				"value": "CSRF token validation failed"
+			},
+			"context": {
+				"data": {
+					"error": {
+						"code": "/IWBEP/CM_MGW_RT/031",
+						"message": {
+							"lang": "en",
+							"value": "CSRF token validation failed"
+						}
+					}
+				}
+			},
+			"cause": {
+				"message": "Request failed with status code 403",
+				"code": "ERR_BAD_REQUEST",
+				"response": {
+					"status": 403,
+					"headers": {
+						"x-csrf-token": "Required",
+						"content-type": "application/json; charset=utf-8"
+					},
+					"data": {
+						"error": {
+							"code": "/IWBEP/CM_MGW_RT/031",
+							"message": {
+								"lang": "en",
+								"value": "CSRF token validation failed"
+							}
+						}
+					}
+				}
+			}
+		}
+	},
+	{
+		"case": "N-06 429",
+		"error": {
+			"message": "The service is receiving too many requests from you",
+			"httpCode": "429",
+			"description": {
+				"lang": "en",
+				"value": "Too many requests, please retry later"
+			},
+			"context": {
+				"data": {
+					"error": {
+						"code": "/IWFND/CM_MGW/429",
+						"message": {
+							"lang": "en",
+							"value": "Too many requests, please retry later"
+						}
+					}
+				}
+			},
+			"cause": {
+				"message": "Request failed with status code 429",
+				"code": "ERR_BAD_REQUEST",
+				"response": {
+					"status": 429,
+					"headers": {
+						"content-type": "application/json; charset=utf-8"
+					},
+					"data": {
+						"error": {
+							"code": "/IWFND/CM_MGW/429",
+							"message": {
+								"lang": "en",
+								"value": "Too many requests, please retry later"
+							}
+						}
+					}
+				}
+			}
+		}
+	},
+	{
+		"case": "S-11 502",
+		"error": {
+			"message": "Bad gateway - the service failed to handle your request",
+			"httpCode": "502",
+			"description": {
+				"lang": "en",
+				"value": "Bad gateway injected by mock"
+			},
+			"context": {
+				"data": {
+					"error": {
+						"code": "/IWFND/CM_MGW/007",
+						"message": {
+							"lang": "en",
+							"value": "Bad gateway injected by mock"
+						}
+					}
+				}
+			},
+			"cause": {
+				"message": "Request failed with status code 502",
+				"code": "ERR_BAD_RESPONSE",
+				"response": {
+					"status": 502,
+					"headers": {
+						"content-type": "application/json; charset=utf-8"
+					},
+					"data": {
+						"error": {
+							"code": "/IWFND/CM_MGW/007",
+							"message": {
+								"lang": "en",
+								"value": "Bad gateway injected by mock"
+							}
+						}
+					}
+				}
+			}
+		}
+	},
+	{
+		"case": "A-20 CSRF fetch 400 (client missing simulated via fault 400?)",
+		"error": {
+			"message": "The service was not able to process your request",
+			"httpCode": "500",
+			"description": {
+				"lang": "en",
+				"value": "Internal server error injected by mock"
+			},
+			"context": {
+				"data": {
+					"error": {
+						"code": "/IWBEP/CM_MGW_RT/999",
+						"message": {
+							"lang": "en",
+							"value": "Internal server error injected by mock"
+						}
+					}
+				}
+			},
+			"cause": {
+				"message": "Request failed with status code 500",
+				"code": "ERR_BAD_RESPONSE",
+				"response": {
+					"status": 500,
+					"headers": {
+						"content-type": "application/json; charset=utf-8"
+					},
+					"data": {
+						"error": {
+							"code": "/IWBEP/CM_MGW_RT/999",
+							"message": {
+								"lang": "en",
+								"value": "Internal server error injected by mock"
+							}
+						}
+					}
+				}
+			}
+		}
+	},
+	{
+		"case": "S-14a ECONNREFUSED",
+		"error": {
+			"message": "The service refused the connection - perhaps it is offline",
+			"httpCode": "ECONNREFUSED",
+			"cause": {
+				"message": "connect ECONNREFUSED 127.0.0.1:4999",
+				"code": "ECONNREFUSED"
+			}
+		}
+	},
+	{
+		"case": "A-19e ENOTFOUND",
+		"error": {
+			"message": "The connection cannot be established, this usually occurs due to an incorrect host (domain) value",
+			"httpCode": "ENOTFOUND",
+			"cause": {
+				"message": "getaddrinfo ENOTFOUND does-not-exist.invalid",
+				"code": "ENOTFOUND"
+			}
+		}
+	}
+]
