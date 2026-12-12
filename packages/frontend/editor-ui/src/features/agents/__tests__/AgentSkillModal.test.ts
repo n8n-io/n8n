@@ -2400,6 +2400,11 @@ describe('AgentSkillModal from Settings', () => {
 	});
 
 	it('keeps the repository link in the banner and opens GitHub from the menu', async () => {
+		mockedStore(usePostHog).isFeatureEnabled.mockImplementation((flag) => flag === SKILL_SYNC_FLAG);
+		mockedStore(useSettingsStore).moduleSettings.skills = {
+			skillSyncEnabled: true,
+			skillSyncManagedByEnv: false,
+		};
 		const open = vi.spyOn(window, 'open').mockImplementation(() => null);
 		const { getByTestId, queryByTestId } = renderModal({
 			skillId: 's1',
@@ -2524,6 +2529,11 @@ describe('AgentSkillModal from Settings', () => {
 	});
 
 	it('reads where a synced skill comes from in the agent builder, and the server keeps it read-only', async () => {
+		mockedStore(usePostHog).isFeatureEnabled.mockImplementation((flag) => flag === SKILL_SYNC_FLAG);
+		mockedStore(useSettingsStore).moduleSettings.skills = {
+			skillSyncEnabled: true,
+			skillSyncManagedByEnv: false,
+		};
 		getSkillDetail.mockResolvedValue({
 			...makeDetail({ id: 's1', name: 'Brand voice', scope: 'project', canEdit: false }),
 			syncedFrom: {
@@ -2547,6 +2557,100 @@ describe('AgentSkillModal from Settings', () => {
 		expect(queryByTestId('agent-skill-read-only-callout')).not.toBeInTheDocument();
 		expect(queryByTestId('agent-skill-name-input')).not.toBeInTheDocument();
 		expect(queryByTestId('agent-skill-create-save')).not.toBeInTheDocument();
+	});
+
+	// CONTEXT-613: while Skill Sync is off, no update review exists, so the synced banner must not
+	// tell the user to "Edit it in GitHub, then review and accept updates here."
+	describe('synced skill banner while Skill Sync is off', () => {
+		const syncedFrom = {
+			sourceId: 'src-1',
+			type: 'github' as const,
+			label: 'acme/skills',
+			ref: 'main',
+			webUrl: 'https://github.com/acme/skills/tree/main/brand-voice',
+			canStopSyncing: false,
+		};
+
+		function setSkillSyncState({ flagOn, switchOn }: { flagOn: boolean; switchOn: boolean }) {
+			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
+				(flag) => flagOn && flag === SKILL_SYNC_FLAG,
+			);
+			mockedStore(useSettingsStore).moduleSettings.skills = {
+				skillSyncEnabled: switchOn,
+				skillSyncManagedByEnv: false,
+			};
+		}
+
+		it('shows the update-review banner while Skill Sync is enabled', () => {
+			setSkillSyncState({ flagOn: true, switchOn: true });
+			const { getByTestId } = renderModal({
+				skillId: 's1',
+				skill: SAVED_SKILL,
+				settings: { readOnly: true, syncedFrom },
+			});
+
+			expect(getByTestId('agent-skill-synced-banner')).toHaveTextContent(
+				'settings.context.skills.synced.banner acme/skills · main',
+			);
+		});
+
+		it.each([
+			{ reason: 'the 136_skill_sync flag is off', flagOn: false, switchOn: true },
+			{ reason: 'the Skill Sync switch is off', flagOn: true, switchOn: false },
+		])(
+			'keeps the source link without prompting for update review when $reason',
+			({ flagOn, switchOn }) => {
+				setSkillSyncState({ flagOn, switchOn });
+				const { getByTestId } = renderModal({
+					skillId: 's1',
+					skill: SAVED_SKILL,
+					settings: { readOnly: true, syncedFrom },
+				});
+
+				const banner = getByTestId('agent-skill-synced-banner');
+				expect(banner).toHaveTextContent(
+					'settings.context.skills.synced.bannerSyncOff acme/skills · main',
+				);
+				expect(banner.textContent ?? '').not.toMatch(
+					/(?:^|\s)settings\.context\.skills\.synced\.banner(?:\s|$)/,
+				);
+				expect(within(banner).getByRole('link', { name: 'acme/skills · main' })).toHaveAttribute(
+					'href',
+					'https://github.com/acme/skills/tree/main/brand-voice',
+				);
+			},
+		);
+
+		it.each([
+			{ reason: 'the 136_skill_sync flag is off', flagOn: false, switchOn: true },
+			{ reason: 'the Skill Sync switch is off', flagOn: true, switchOn: false },
+		])(
+			'guides an editor to stop syncing and keeps the Stop syncing action when $reason',
+			async ({ flagOn, switchOn }) => {
+				setSkillSyncState({ flagOn, switchOn });
+				const onStopSyncing = vi.fn();
+				const { getByTestId } = renderModal({
+					skillId: 's1',
+					skill: SAVED_SKILL,
+					settings: {
+						readOnly: true,
+						syncedFrom: { ...syncedFrom, canStopSyncing: true },
+						onStopSyncing,
+					},
+				});
+
+				const banner = getByTestId('agent-skill-synced-banner');
+				expect(banner).toHaveTextContent(
+					'settings.context.skills.synced.bannerSyncOffCanStop acme/skills · main',
+				);
+				expect(within(banner).getByRole('link', { name: 'acme/skills · main' })).toHaveAttribute(
+					'href',
+					'https://github.com/acme/skills/tree/main/brand-voice',
+				);
+				await userEvent.click(getByTestId('agent-skill-stop-syncing'));
+				expect(onStopSyncing).toHaveBeenCalledWith('s1');
+			},
+		);
 	});
 
 	it('returns the chosen scope with a new skill', async () => {

@@ -856,10 +856,16 @@ function scopeLock(
 ): Pick<AgentSkillModalData, 'scopeLockedReason'> {
 	// A synced skill moves only with its source, until the user stops syncing it.
 	if (detail.syncedFrom) {
+		const offKey = detail.syncedFrom.canStopSyncing
+			? 'settings.context.skills.synced.scopeLockedSyncOffCanStop'
+			: 'settings.context.skills.synced.scopeLockedSyncOff';
 		return {
-			scopeLockedReason: i18n.baseText('settings.context.skills.synced.scopeLocked', {
-				interpolate: { repo: detail.syncedFrom.label },
-			}),
+			scopeLockedReason: i18n.baseText(
+				skillSyncEnabled.value ? 'settings.context.skills.synced.scopeLocked' : offKey,
+				{
+					interpolate: { repo: detail.syncedFrom.label },
+				},
+			),
 		};
 	}
 	if (!detail.canDelete) {

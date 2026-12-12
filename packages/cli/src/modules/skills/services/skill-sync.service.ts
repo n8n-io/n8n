@@ -75,6 +75,7 @@ import { SkillAccessService } from './skill-access.service';
 import { SkillSecurityScanner } from './skill-security-scanner.service';
 import { SkillSourceCredentialsProxy } from './skill-source-credentials-proxy.service';
 import { SkillSyncFlagGate } from './skill-sync-flag-gate';
+import { SkillsGate } from './skills-gate';
 import {
 	flaggedCodes,
 	SkillsTelemetry,
@@ -115,6 +116,7 @@ export class SkillSyncService {
 	constructor(
 		private readonly logger: Logger,
 		private readonly flagGate: SkillSyncFlagGate,
+		private readonly skillsGate: SkillsGate,
 		private readonly skillAccess: SkillAccessService,
 		private readonly sourceRepository: SkillSourceRepository,
 		private readonly skillRepository: SkillRepository,
@@ -511,6 +513,7 @@ export class SkillSyncService {
 	 * skill was created.
 	 */
 	async stopSyncing(user: User, skillId: string): Promise<void> {
+		if (!this.skillsGate.isEnabled) throw new NotFoundError('Not found');
 		this.skills.assertWritable();
 		const checked = await this.requireSource(user, skillId, 'stopSyncing');
 		const [canRead, canUpdate] = await Promise.all([
@@ -965,7 +968,6 @@ export class SkillSyncService {
 		skillId: string,
 		action: 'stopSyncing',
 	): Promise<{ link: SkillSourceLink; source: SkillSourceConnection }> {
-		await this.flagGate.assertEnabled(user);
 		// 404 for a skill the user cannot read, so the answer reveals nothing about it.
 		await this.skillAccess.requireAccess(user, skillId, 'read');
 		const link = await this.sourceRepository.findLinkBySkillId(skillId);

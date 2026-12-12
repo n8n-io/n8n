@@ -25,14 +25,15 @@ import {
 	Query,
 	RestController,
 } from '@n8n/decorators';
-import type { NextFunction, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 
 import { SkillSourceService } from '../services/skill-source.service';
 import { SkillSyncFlagGate } from '../services/skill-sync-flag-gate';
 import { SkillSyncService } from '../services/skill-sync.service';
+import { SkillsGate } from '../services/skills-gate';
 
 /**
- * Skill Sync: connect, import, check, review updates and stop syncing.
+ * Skill Sync: connect, import, check, and review updates.
  * The services also check the per-user flag for callers outside this controller.
  * The source's scope decides access after the flag gate answers 404 when disabled.
  */
@@ -97,15 +98,6 @@ export class SkillSourceController {
 	@Post('/')
 	async connect(req: AuthenticatedRequest, _res: Response, @Body payload: ConnectSkillSourceDto) {
 		return await this.skillSourceService.connect(req.user, payload);
-	}
-
-	/**
-	 * Stop syncing one skill: it becomes a normal skill that n8n can edit and keeps its versions.
-	 */
-	@Post('/skills/:skillId/stop-syncing')
-	async stopSyncing(req: AuthenticatedRequest, _res: Response, @Param('skillId') skillId: string) {
-		await this.skillSyncService.stopSyncing(req.user, skillId);
-		return { ok: true };
 	}
 
 	/** The sources that the user can see, each with its counts, for its row in the skills table. */
@@ -210,6 +202,38 @@ export class SkillSourceController {
 		@Body payload: AcceptSkillSourceUpdatesDto,
 	) {
 		return await this.skillSyncService.acceptUpdates(req.user, sourceId, payload);
+	}
+}
+
+/**
+ * Unlinks one synced skill so it becomes a normal editable skill. Available while skills are on,
+ * even when Skill Sync is off for the user or the instance, so synced skills are not stranded
+ * read-only without update review.
+ */
+@RestController('/skill-sources/skills')
+export class SyncedSkillController {
+	constructor(
+		private readonly skillSyncService: SkillSyncService,
+		private readonly skillsGate: SkillsGate,
+	) {}
+
+	/** Runs before the request is handled, so the route answers 404 while skills are off. */
+	@Middleware()
+	requireSkillsEnabled(_req: Request, res: Response, next: NextFunction) {
+		if (!this.skillsGate.isEnabled) {
+			res.status(404).send('Not found');
+			return;
+		}
+		next();
+	}
+
+	/**
+	 * Stop syncing one skill: it becomes a normal skill that n8n can edit and keeps its versions.
+	 */
+	@Post('/:skillId/stop-syncing')
+	async stopSyncing(req: AuthenticatedRequest, _res: Response, @Param('skillId') skillId: string) {
+		await this.skillSyncService.stopSyncing(req.user, skillId);
+		return { ok: true };
 	}
 }
 

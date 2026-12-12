@@ -11,6 +11,7 @@ import type { SkillRepository } from '../database/repositories/skill.repository'
 import { SkillSourceReadError } from '../errors/skill-source-read.error';
 import type { SkillAccessService } from '../services/skill-access.service';
 import type { SkillSyncFlagGate } from '../services/skill-sync-flag-gate';
+import type { SkillsGate } from '../services/skills-gate';
 import { SkillSourceBackoff } from '../services/skill-source-backoff';
 import { SkillSyncService } from '../services/skill-sync.service';
 import type { SkillsTelemetry } from '../services/skills-telemetry.service';
@@ -19,6 +20,7 @@ import type { SkillSourceClientRegistry } from '../sources/skill-source-client-r
 
 describe('SkillSyncService', () => {
 	const flagGate = mock<SkillSyncFlagGate>();
+	const skillsGate = mock<SkillsGate>();
 	const access = mock<SkillAccessService>();
 	const sources = mock<SkillSourceRepository>();
 	const skills = mock<SkillRepository>();
@@ -27,6 +29,7 @@ describe('SkillSyncService', () => {
 	const service = new SkillSyncService(
 		mock(),
 		flagGate,
+		skillsGate,
 		access,
 		sources,
 		skills,
@@ -55,8 +58,12 @@ describe('SkillSyncService', () => {
 			mock<SkillSourceLink>({ skillId: 'skill_a', sourceId: 'source-1', pendingContentHash }),
 		);
 
+	const setSkillsEnabled = (enabled: boolean) =>
+		Object.defineProperty(skillsGate, 'isEnabled', { value: enabled, configurable: true });
+
 	beforeEach(() => {
 		vi.resetAllMocks();
+		setSkillsEnabled(true);
 		txRunner.run.mockImplementation(async (_ctx, fn) => await fn(TX_CTX));
 		sources.findById.mockResolvedValue(source);
 		access.canOnSource.mockResolvedValue(true);
@@ -124,6 +131,31 @@ describe('SkillSyncService', () => {
 			expect(sources.deleteLink).not.toHaveBeenCalled();
 			expect(telemetry.stoppedSync).not.toHaveBeenCalled();
 		});
+
+		it('stops syncing while Skill Sync is off as long as skills are enabled', async () => {
+			givenLink(null);
+			flagGate.assertEnabled.mockRejectedValue(new NotFoundError('Not found'));
+
+			await service.stopSyncing(user, 'skill_a');
+
+			expect(flagGate.assertEnabled).not.toHaveBeenCalled();
+			expect(sources.deleteLink).toHaveBeenCalledWith('skill_a', TX_CTX);
+			expect(telemetry.stoppedSync).toHaveBeenCalledWith(
+				{ provider: 'github', had_pending_update: false },
+				'user-1',
+			);
+		});
+
+		it('answers 404 when skills are off, and tracks nothing', async () => {
+			givenLink(null);
+			setSkillsEnabled(false);
+
+			const error = await service.stopSyncing(user, 'skill_a').catch((caught: unknown) => caught);
+			expect(error).toBeInstanceOf(NotFoundError);
+			expect(error).toMatchObject({ message: 'Not found' });
+			expect(sources.deleteLink).not.toHaveBeenCalled();
+			expect(telemetry.stoppedSync).not.toHaveBeenCalled();
+		});
 	});
 
 	it.each(['current', 'changed'])(
@@ -137,6 +169,7 @@ describe('SkillSyncService', () => {
 			const sync = new SkillSyncService(
 				mock(),
 				flagGate,
+				skillsGate,
 				access,
 				sources,
 				mock(),
