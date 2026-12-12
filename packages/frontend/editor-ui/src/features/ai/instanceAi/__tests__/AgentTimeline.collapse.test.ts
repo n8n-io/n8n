@@ -2,15 +2,16 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { ref } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import type { InstanceAiAgentNode, InstanceAiTimelineEntry } from '@n8n/api-types';
-import { createThreadComponentRenderer } from './createThreadComponentRenderer';
+import { createThreadComponentRenderer, makeThread } from './createThreadComponentRenderer';
 import AgentTimeline from '../components/AgentTimeline.vue';
+import type { PendingConfirmationItem } from '../instanceAi.store';
 
 const activityTraceV2 = ref(true);
 vi.mock('@/experiments/aiActivityTraceV2/useActivityTraceV2Enabled', () => ({
 	useActivityTraceV2Enabled: () => activityTraceV2,
 }));
 
-const renderComponent = createThreadComponentRenderer(AgentTimeline, {
+const renderOptions = {
 	global: {
 		stubs: {
 			AiActivityTrace: { template: '<div data-test-id="activity" />' },
@@ -22,7 +23,9 @@ const renderComponent = createThreadComponentRenderer(AgentTimeline, {
 			},
 		},
 	},
-});
+};
+
+const renderComponent = createThreadComponentRenderer(AgentTimeline, renderOptions);
 
 const timeline: InstanceAiTimelineEntry[] = [
 	{ type: 'reasoning', responseId: 'r1', content: 'Find the nodes.' },
@@ -89,6 +92,29 @@ describe('AgentTimeline settled work (activity trace v2)', () => {
 			'Done. The workflow posts a summary.',
 		]);
 	});
+
+	it.each([
+		{ confirmationMessageId: 'msg-1', collapsed: true },
+		{ confirmationMessageId: 'msg-background', collapsed: false },
+	])(
+		'collapses a live turn only for a confirmation of its own message ($confirmationMessageId)',
+		({ confirmationMessageId, collapsed }) => {
+			const thread = makeThread();
+			Object.assign(thread, {
+				isAwaitingConfirmation: true,
+				pendingConfirmations: [{ messageId: confirmationMessageId } as PendingConfirmationItem],
+			});
+			const render = createThreadComponentRenderer(AgentTimeline, renderOptions, () => thread);
+			const { queryByTestId } = render({
+				props: {
+					agentNode: agentNode({ status: 'active', completedAt: undefined }),
+					messageId: 'msg-1',
+				},
+			});
+
+			expect(queryByTestId('ai-activity-work-group') !== null).toBe(collapsed);
+		},
+	);
 
 	it('keeps the work of a failed turn open', () => {
 		const { queryByTestId, getAllByTestId } = renderComponent({

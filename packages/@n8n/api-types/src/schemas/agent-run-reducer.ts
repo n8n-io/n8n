@@ -264,6 +264,8 @@ export function reduceEvent(state: AgentRunState, event: InstanceAiEvent): Agent
 					// dropped as orphans; rootAgentId and toAgentTree stay on the original.
 					if (rootId !== state.rootAgentId) state.agentsById[rootId] = root;
 					root.startedAt ??= eventTimestamp(event);
+					// The end time of the previous run does not apply to this run.
+					root.completedAt = undefined;
 				}
 			} else {
 				// First run: initialize from scratch.

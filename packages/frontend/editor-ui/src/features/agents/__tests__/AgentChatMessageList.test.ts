@@ -2913,6 +2913,34 @@ describe('AgentChatMessageList with activity trace v2', () => {
 		wrapper.unmount();
 	});
 
+	it('hides the footer while a later step of the run still streams', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{ id: 'user', role: 'user', content: 'Question' },
+					{
+						id: 'narration',
+						role: 'assistant',
+						content: 'I will search first.',
+						status: 'success',
+						toolCalls: [{ tool: 'search', toolCallId: 'search', state: 'done' }],
+					},
+					{
+						id: 'tools',
+						role: 'assistant',
+						content: '',
+						status: 'streaming',
+						toolCalls: [{ tool: 'fetch', toolCallId: 'fetch', state: 'done' }],
+					},
+				],
+				messagingState: 'receiving',
+			},
+		});
+
+		expect(wrapper.find('[data-test-id="agent-chat-message-copy"]').exists()).toBe(false);
+		wrapper.unmount();
+	});
+
 	it('shows each reply file once across the steps of an ordered run', () => {
 		const report = {
 			fileId: 'report',
