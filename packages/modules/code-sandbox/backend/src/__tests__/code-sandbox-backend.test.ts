@@ -61,7 +61,7 @@ describe('CodeSandboxBackend', () => {
 		await backend.runTask(newRequest(signal));
 
 		expect(scopeClient.runTask).toHaveBeenCalledExactlyOnceWith(
-			{ value: 'e:42', singleUse: false },
+			{ value: 'e:42', singleUse: false, executionId: '42' },
 			{ runtime: 'n8n-js', runtimeVersion: '2.42.0', maxConcurrency: 2, memoryMb: 512 },
 			{ taskId: expect.any(String), taskInput, signal },
 		);
