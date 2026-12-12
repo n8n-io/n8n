@@ -1,7 +1,7 @@
 // The jsdom harness — observers, matchMedia, canvas, timers, teardown guards.
 import '@n8n/vitest-config/setup/frontend';
 
-import { loadLanguage, type LocaleMessages } from '@n8n/i18n';
+import { loadLanguage } from '@n8n/i18n';
 import englishBaseText from '@n8n/i18n/locales/en.json';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach } from 'vitest';
@@ -20,7 +20,7 @@ import { beforeEach } from 'vitest';
  * Use it from a package's vitest setup file:
  * `import '@n8n/frontend-test-utils/setup';`
  */
-loadLanguage('en', englishBaseText as unknown as LocaleMessages);
+loadLanguage('en', englishBaseText);
 
 beforeEach(() => {
 	setActivePinia(createPinia());

@@ -29,7 +29,7 @@ export class TranslationController {
 		if (!this.credentialTypes.recognizes(credentialType))
 			throw new BadRequestError(`Invalid Credential type: "${credentialType}"`);
 
-		const { defaultLocale } = this.globalConfig;
+		const { defaultLocale } = this.globalConfig.localization;
 		const translationPath = safeJoinPath(
 			CREDENTIAL_TRANSLATIONS_DIR,
 			defaultLocale,

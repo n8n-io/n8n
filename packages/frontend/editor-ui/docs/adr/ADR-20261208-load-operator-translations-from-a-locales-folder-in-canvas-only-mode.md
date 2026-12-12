@@ -72,11 +72,10 @@ Each of these cases logs a warning. With a valid tag, the name of the language a
 number formats can come from the `Intl` APIs with no more configuration.
 
 **UI strings.** `ui.json` is a flat JSON object with keys of `en.json`. It can contain a part of
-the keys. Two key prefixes have a special meaning:
+the keys. One key prefix has a special meaning:
 
 - `designSystem.` translates a string of `@n8n/design-system`. The rest of the key is the key in
   the catalog of the design system. Example: `designSystem.generic.cancel`.
-- `backend.` is reserved for messages of the backend. n8n does not send these keys to the browser.
 
 `ui.json` has no keys for node or credential text.
 
@@ -135,9 +134,8 @@ The two kinds of files have different rules, because the editor needs them at di
 
 For `ui.json`, the steps are:
 
-1. The backend parses `<N8N_LOCALES_DIR>/<code>/ui.json` and removes each key with the `backend.`
-   prefix.
-2. It computes a hash of the content that stays. The hash is part of the file name of the copy.
+1. The backend parses `<N8N_LOCALES_DIR>/<code>/ui.json`.
+2. It computes a hash of the content. The hash is part of the file name of the copy.
 3. It deletes the `locales` folder in the static cache folder and writes the copies of this start.
    So a file of an earlier start, or of a removed language, is not served.
 4. The server mounts `express.static` on this `locales` folder at the path `/locales`. A request

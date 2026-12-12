@@ -144,7 +144,7 @@ describe('TelemetryEventRelay', () => {
 			timezone: 'UTC',
 			releaseChannel: 'stable',
 		},
-		defaultLocale: 'en',
+		localization: { defaultLocale: 'en' },
 		personalization: {
 			enabled: true,
 		},
