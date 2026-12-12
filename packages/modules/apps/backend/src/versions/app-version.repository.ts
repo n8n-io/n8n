@@ -12,10 +12,18 @@ import { DataSource, In, IsNull, LessThan } from '@n8n/typeorm';
 import type { AppBuildAttempt } from '../build/app-build.types';
 import { AppVersion } from './app-version.entity';
 
+class AppVersionTable extends BaseRepository<AppVersion> {
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		super(AppVersion, dataSource.manager, transactionRunner);
+	}
+}
+
 @Service()
-export class AppVersionRepository extends BaseRepository<AppVersion> {
-	constructor(dataSource: DataSource, txRunner: TransactionRunner) {
-		super(AppVersion, dataSource.manager, txRunner);
+export class AppVersionRepository {
+	private readonly table: AppVersionTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new AppVersionTable(dataSource, transactionRunner);
 	}
 
 	async insertVersion(
@@ -26,7 +34,7 @@ export class AppVersionRepository extends BaseRepository<AppVersion> {
 		ctx: OperationContext,
 	): Promise<void> {
 		try {
-			await this.managerFor(ctx).insert(AppVersion, {
+			await this.table.managerFor(ctx).insert(AppVersion, {
 				...data,
 				bundleArtifactId: null,
 				buildStatus: 'queued',
@@ -45,7 +53,7 @@ export class AppVersionRepository extends BaseRepository<AppVersion> {
 		data: Pick<AppVersion, 'id' | 'label' | 'bindings'>,
 		ctx: OperationContext,
 	): Promise<void> {
-		await this.managerFor(ctx).insert(AppVersion, {
+		await this.table.managerFor(ctx).insert(AppVersion, {
 			...data,
 			appId: source.appId,
 			sourceArtifactId: source.sourceArtifactId,
@@ -57,23 +65,23 @@ export class AppVersionRepository extends BaseRepository<AppVersion> {
 		});
 	}
 
-	async findVersionById(versionId: string, ctx: OperationContext = {}): Promise<AppVersion | null> {
-		return await this.managerFor(ctx).findOneBy(AppVersion, { id: versionId });
+	async findVersionById(versionId: string, ctx: OperationContext): Promise<AppVersion | null> {
+		return await this.table.managerFor(ctx).findOneBy(AppVersion, { id: versionId });
 	}
 
-	async listForApp(appId: string, ctx: OperationContext = {}): Promise<AppVersion[]> {
-		return await this.managerFor(ctx).find(AppVersion, {
+	async listForApp(appId: string, ctx: OperationContext): Promise<AppVersion[]> {
+		return await this.table.managerFor(ctx).find(AppVersion, {
 			where: { appId },
 			order: { createdAt: 'DESC', id: 'DESC' },
 		});
 	}
 
 	async hasRunningBuild(appId: string, ctx: OperationContext): Promise<boolean> {
-		return await this.managerFor(ctx).existsBy(AppVersion, { appId, buildStatus: 'running' });
+		return await this.table.managerFor(ctx).existsBy(AppVersion, { appId, buildStatus: 'running' });
 	}
 
 	async listForRetention(appId: string, ctx: OperationContext) {
-		const versions = await this.managerFor(ctx).find(AppVersion, {
+		const versions = await this.table.managerFor(ctx).find(AppVersion, {
 			select: { id: true, buildStatus: true, bundleArtifactId: true },
 			where: { appId },
 			order: { createdAt: 'DESC', id: 'DESC' },
@@ -91,7 +99,7 @@ export class AppVersionRepository extends BaseRepository<AppVersion> {
 		attemptNumber: number,
 		ctx: OperationContext,
 	): Promise<boolean> {
-		const result = await this.managerFor(ctx).update(
+		const result = await this.table.managerFor(ctx).update(
 			AppVersion,
 			{
 				id: versionId,
@@ -110,7 +118,7 @@ export class AppVersionRepository extends BaseRepository<AppVersion> {
 		expected: 'queued' | 'failed' | number,
 		ctx: OperationContext,
 	): Promise<AppBuildAttempt | null> {
-		const manager = this.managerFor(ctx);
+		const manager = this.table.managerFor(ctx);
 		const status = typeof expected === 'number' ? 'running' : expected;
 		const version = await manager.findOneBy(AppVersion, {
 			id: versionId,
@@ -145,7 +153,7 @@ export class AppVersionRepository extends BaseRepository<AppVersion> {
 		attemptNumber: number,
 		ctx: OperationContext,
 	): Promise<AppVersion | null> {
-		const manager = this.managerFor(ctx);
+		const manager = this.table.managerFor(ctx);
 		const result = await manager.update(
 			AppVersion,
 			{
@@ -158,8 +166,12 @@ export class AppVersionRepository extends BaseRepository<AppVersion> {
 		return result.affected === 1 ? await manager.findOneBy(AppVersion, { id: versionId }) : null;
 	}
 
-	async failInterruptedBuilds(queuedBefore: Date, runningBefore: Date): Promise<void> {
-		const manager = this.managerFor({});
+	async failInterruptedBuilds(
+		queuedBefore: Date,
+		runningBefore: Date,
+		ctx: OperationContext,
+	): Promise<void> {
+		const manager = this.table.managerFor(ctx);
 		await manager.update(
 			AppVersion,
 			{ buildStatus: 'queued', createdAt: LessThan(queuedBefore) },
@@ -175,9 +187,9 @@ export class AppVersionRepository extends BaseRepository<AppVersion> {
 	async setLabel(
 		versionId: string,
 		label: string | null,
-		ctx: OperationContext = {},
+		ctx: OperationContext,
 	): Promise<AppVersion | null> {
-		return await this.runInTransaction(ctx, async (manager) => {
+		return await this.table.runInTransaction(ctx, async (manager) => {
 			const where = { id: versionId };
 			const result = await manager.update(AppVersion, where, { label });
 			if (!result.affected) return null;
@@ -190,17 +202,19 @@ export class AppVersionRepository extends BaseRepository<AppVersion> {
 		details: Pick<AppVersion, 'label' | 'description'>,
 		ctx: OperationContext,
 	): Promise<void> {
-		await this.managerFor(ctx).update(AppVersion, { id: versionId }, details);
+		await this.table.managerFor(ctx).update(AppVersion, { id: versionId }, details);
 	}
 
 	async clearBundles(versionIds: string[], ctx: OperationContext): Promise<void> {
 		for (const ids of chunkIds(versionIds)) {
-			await this.managerFor(ctx).update(AppVersion, { id: In(ids) }, { bundleArtifactId: null });
+			await this.table
+				.managerFor(ctx)
+				.update(AppVersion, { id: In(ids) }, { bundleArtifactId: null });
 		}
 	}
 
 	async removeVersions(versionIds: string[], ctx: OperationContext): Promise<void> {
 		for (const ids of chunkIds(versionIds))
-			await this.managerFor(ctx).delete(AppVersion, { id: In(ids) });
+			await this.table.managerFor(ctx).delete(AppVersion, { id: In(ids) });
 	}
 }
