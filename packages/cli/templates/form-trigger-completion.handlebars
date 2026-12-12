@@ -5,36 +5,38 @@
 	<meta charset='UTF-8' />
 	<meta name='viewport' content='width=device-width, initial-scale=1.0' />
 	<link rel='icon' type='image/png' href='https://n8n.io/favicon.ico' />
-	<link href='https://fonts.googleapis.com/css?family=Open+Sans' rel='stylesheet' type='text/css' />
 
 	<title>{{formTitle}}</title>
 
 	<style>
+		{{> formDesignTokens}}
+
 		:root {
 			/* Fonts */
-			--font-family: 'Open Sans', sans-serif;
-			--font-weight-normal: 400;
-			--font-weight-bold: 600;
-			--font-size-body: 12px;
-			--font-size-link: 12px;
-			--font-size-header: 20px;
-			--font-size-subheader: 14px;
+			--font-family: var(--font-family--sans);
+			--font-weight-normal: var(--font-weight--regular);
+			--font-weight-bold: var(--font-weight--bold);
+			--font-size-body: var(--font-size--2xs);
+			--font-size-link: var(--font-size--2xs);
+			--font-size-header: var(--font-size--form-title);
+			--font-size-subheader: var(--font-size--sm);
 
 			/* Colors */
-			--color-background: #FBFCFE;
-			--color-card-bg: white;
-			--color-card-border: #DBDFE7;
-			--color-card-shadow: #634DFF0F;
-			--color-link: #7E8186;
-			--color-header: #525356;
-			--color-header-subtext: #7E8186;
+			--color-background: var(--color--neutral-50);
+			--color-card-bg: var(--background--surface);
+			--color-card-border: oklch(0% 0 0 / 0.07);
+			--color-card-shadow: var(--shadow-color);
+			--box-shadow-card: 0 1px 2px -1px var(--color-card-shadow);
+			--color-link: var(--text-color--subtler);
+			--color-header: var(--text-color);
+			--color-header-subtext: var(--text-color--subtle);
 
 			/* Spacing and dimensions */
-			--padding-container-top: 24px;
-			--container-width: 448px;
-			--card-padding: 24px;
-			--card-margin-bottom: 16px;
-			--card-border-radius: 8px;
+			--padding-container-top: var(--spacing--lg);
+			--container-width: 33.5rem;
+			--card-padding: var(--spacing--xl);
+			--card-margin-bottom: var(--spacing--sm);
+			--card-border-radius: var(--radius--lg);
 		}
 
 		*,
@@ -45,8 +47,15 @@
 			padding: 0;
 		}
 
+		strong,
+		b {
+			font-weight: var(--font-weight-bold);
+		}
 		body {
 			font-family: var(--font-family);
+			line-height: var(--line-height--lg);
+			-webkit-font-smoothing: antialiased;
+			-moz-osx-font-smoothing: grayscale;
 			font-weight: var(--font-weight-normal);
 			font-size: var(--font-size-body);
 			display: flex;
@@ -60,6 +69,7 @@
 			text-align: center;
 			padding-top: var(--padding-container-top);
 			width: var(--container-width);
+			max-width: 100%;
 		}
 
 		.card {
@@ -67,13 +77,13 @@
 			background-color: var(--color-card-bg);
 			border: 1px solid var(--color-card-border);
 			border-radius: var(--card-border-radius);
-			box-shadow: 0px 4px 16px 0px var(--color-card-shadow);
+			box-shadow: var(--box-shadow-card);
 			margin-bottom: var(--card-margin-bottom);
 		}
 
 		.n8n-link a {
 			color: var(--color-link);
-			font-weight: var(--font-weight-bold);
+			font-weight: var(--font-weight-normal);
 			font-size: var(--font-size-link);
 			text-decoration: none;
 		}
@@ -83,17 +93,37 @@
 			vertical-align: middle;
 		}
 
+		.card > .n8n-link {
+			padding-top: calc(var(--spacing--lg) + var(--spacing--4xs));
+		}
+
 		.header h1 {
 			color: var(--color-header);
 			font-size: var(--font-size-header);
 			font-weight: var(--font-weight-normal);
-			padding-bottom: 8px;
+			line-height: var(--line-height--sm);
+			padding-bottom: var(--spacing--2xs);
 		}
 
 		.header p {
 			color: var(--color-header-subtext);
+			line-height: var(--line-height--lg);
 			font-size: var(--font-size-subheader);
 			font-weight: var(--font-weight-normal);
+		}
+
+		@media only screen and (max-width: 600px) {
+			body {
+				background-color: var(--color-card-bg);
+			}
+			.card {
+				border: 0;
+				border-radius: 0;
+				box-shadow: none;
+			}
+			.card:has(> .n8n-link) {
+				padding-bottom: var(--spacing--lg);
+			}
 		}
 	</style>
 
@@ -117,15 +147,15 @@
 							<h1>{{title}}</h1>
 							<p style="white-space: pre-line;">{{{message}}}</p>
 						</div>
+						{{#if appendAttribution}}
+							<div class='n8n-link'>
+								<a href='{{n8nWebsiteLink}}' target='_blank'>
+									Form automated with
+									{{> n8nLogo}}
+								</a>
+							</div>
+						{{/if}}
 					</div>
-					{{#if appendAttribution}}
-						<div class='n8n-link'>
-							<a href='{{n8nWebsiteLink}}' target='_blank'>
-								Form automated with
-								{{> n8nLogo}}
-							</a>
-						</div>
-					{{/if}}
 				</section>
 			</div>
 		{{/if}}
