@@ -50,6 +50,7 @@ import { InvalidAuthToken } from './invalid-auth-token';
 import { Lease } from './lease';
 import { LeaseKind } from './lease-kind';
 import { LeaseSession } from './lease-session';
+import { TriggerEventKey } from './trigger-event-key';
 import { PollerState } from './poller-state';
 import { ProcessedData } from './processed-data';
 import { Project } from './project';
@@ -156,6 +157,7 @@ export {
 	Lease,
 	LeaseKind,
 	LeaseSession,
+	TriggerEventKey,
 	AiBuilderTemporaryWorkflow,
 	PollerState,
 	ProcessedData,
@@ -258,6 +260,7 @@ export const entities = {
 	Lease,
 	LeaseKind,
 	LeaseSession,
+	TriggerEventKey,
 	AiBuilderTemporaryWorkflow,
 	PollerState,
 	ProcessedData,
