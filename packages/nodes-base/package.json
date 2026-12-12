@@ -729,6 +729,7 @@
       "dist/nodes/Netlify/Netlify.node.js",
       "dist/nodes/Netlify/NetlifyTrigger.node.js",
       "dist/nodes/NextCloud/NextCloud.node.js",
+      "dist/nodes/NextCloud/NextCloudTrigger.node.js",
       "dist/nodes/NocoDB/NocoDB.node.js",
       "dist/nodes/Brevo/Brevo.node.js",
       "dist/nodes/Brevo/BrevoTrigger.node.js",

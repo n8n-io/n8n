@@ -27,6 +27,7 @@ interface RequestOptions {
 	uri: unknown;
 	body?: unknown;
 	headers?: IDataObject;
+	resolveWithFullResponse?: boolean;
 }
 
 const result = (href: string, props: string) => `
@@ -61,7 +62,8 @@ function fakeNextcloud(searchResults: string[] = [pdf, folder], files: string[] 
 			const resourceType = files.some((file) => uri.endsWith(file))
 				? '<d:resourcetype/>'
 				: '<d:resourcetype><d:collection/></d:resourcetype>';
-			return multistatus([result('/remote.php/webdav/scope', resourceType)]);
+			const body = multistatus([result('/remote.php/webdav/scope', resourceType)]);
+			return options.resolveWithFullResponse ? { body, headers: {} } : body;
 		}
 
 		if (options.method === 'SEARCH' && uri === `${root}/remote.php/dav/`) {

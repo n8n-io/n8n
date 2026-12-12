@@ -168,7 +168,7 @@ async function findFile(this: IExecuteFunctions, file: INodeParameterResourceLoc
 				description: 'A file ID is a number, like the fileId field that Search returns.',
 			});
 		}
-		[item] = await searchFiles.call(this, [], searchCondition('eq', 'oc:fileid', id));
+		[item] = await searchFiles.call(this, '/', searchCondition('eq', 'oc:fileid', id));
 		if (!item) {
 			throw new NodeOperationError(this.getNode(), `No file has the ID ${id}`, {
 				itemIndex: i,
