@@ -1,4 +1,13 @@
+import type { IExecutionResponse } from '@n8n/db';
 import type { IWorkflowBase } from 'n8n-workflow';
+
+/** Execution storage keeps the version ID separate from the workflow snapshot. */
+export function getWorkflowDataForRun({
+	workflowData,
+	workflowVersionId,
+}: Pick<IExecutionResponse, 'workflowData' | 'workflowVersionId'>): IWorkflowBase {
+	return workflowVersionId ? { ...workflowData, versionId: workflowVersionId } : workflowData;
+}
 
 /**
  * Determines the active status of a workflow from workflow data.

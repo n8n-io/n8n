@@ -848,6 +848,44 @@ describe('JobProcessor', () => {
 		},
 	);
 
+	it.each(['version-a', null])(
+		'passes the stored version %s to worker hooks',
+		async (workflowVersionId) => {
+			const executionPersistence = mock<ExecutionPersistence>();
+			const workflowData = { id: 'workflow-id', nodes: [], staticData: {}, versionId: undefined };
+			executionPersistence.findSingleExecution.mockResolvedValue(
+				mock<IExecutionResponse>({
+					mode: 'trigger',
+					workflowData,
+					workflowVersionId,
+					data: mock<IRunExecutionData>(),
+				}),
+			);
+			const additionalData = mock<IWorkflowExecuteAdditionalData>();
+			vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(additionalData);
+			const processor = new JobProcessor(
+				logger,
+				mock(),
+				executionPersistence,
+				mock(),
+				mock(),
+				mock(),
+				createManualExecutionServiceMock(),
+				executionsConfig,
+				mock(),
+				mock(),
+				mock(),
+			);
+
+			await processor.processJob(
+				mock<Job>({ data: { executionId: 'execution-id', loadStaticData: false } }),
+			);
+
+			expect(additionalData.hooks?.workflowData.versionId).toBe(workflowVersionId ?? undefined);
+			expect(workflowData.versionId).toBeUndefined();
+		},
+	);
+
 	it('should pass additional data for partial executions to run', async () => {
 		const executionRepository = mock<ExecutionRepository>();
 		const pinData: IPinData = { pinned: [] };
