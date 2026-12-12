@@ -640,23 +640,31 @@ describe('ScalingService', () => {
 				expect(scopedLogger.warn).not.toHaveBeenCalled();
 			});
 
-			// The two warnings are the drain timeout and the cancellation summary.
-			it.each([
-				{ inProcessExecutionIds: [], expectedCancelCalls: 0, expectedWarnings: 0 },
-				{ inProcessExecutionIds: ['exec-1'], expectedCancelCalls: 1, expectedWarnings: 2 },
-			])(
-				'should wait for queued jobs past the drain budget, then cancel in-process executions only if any are left (in-process: $inProcessExecutionIds)',
-				async ({ inProcessExecutionIds, expectedCancelCalls, expectedWarnings }) => {
+			describe('when a queued job runs past the drain budget', () => {
+				let runningJobIds: string[];
+				let inProcessExecutionIds: string[];
+
+				// Mirrors ActiveExecutions: a cancelled execution leaves the running list.
+				const setUpWorker = async (gracefulShutdownTimeout: number) => {
 					vi.useFakeTimers();
 					// @ts-expect-error readonly property
 					instanceSettings.instanceType = 'worker';
-					globalConfig.generic.gracefulShutdownTimeout = 2;
+					globalConfig.generic.gracefulShutdownTimeout = gracefulShutdownTimeout;
 					await scalingService.setupQueue();
 
-					let runningJobIds = ['1'];
+					runningJobIds = ['1'];
+					inProcessExecutionIds = [];
 					jobProcessor.getTrackedJobIds.mockImplementation(() => runningJobIds);
-					activeExecutions.getRunningExecutionIds.mockReturnValue(inProcessExecutionIds);
-					activeExecutions.cancelRunningExecutions.mockResolvedValue(inProcessExecutionIds);
+					activeExecutions.getRunningExecutionIds.mockImplementation(() => inProcessExecutionIds);
+					activeExecutions.cancelRunningExecutions.mockImplementation(async () => {
+						const cancelled = inProcessExecutionIds;
+						inProcessExecutionIds = [];
+						return cancelled;
+					});
+				};
+
+				it('should wait for the job and cancel nothing when nothing runs in-process', async () => {
+					await setUpWorker(2);
 
 					let hasStopped = false;
 					const stopped = scalingService.stop().then(() => (hasStopped = true));
@@ -664,20 +672,175 @@ describe('ScalingService', () => {
 					await vi.advanceTimersByTimeAsync(10_000);
 
 					expect(hasStopped).toBe(false);
-					expect(activeExecutions.cancelRunningExecutions).not.toHaveBeenCalled();
-					expect(scopedLogger.warn).not.toHaveBeenCalled();
 
 					runningJobIds = [];
 					await vi.advanceTimersByTimeAsync(500);
 					await stopped;
 
 					expect(hasStopped).toBe(true);
-					expect(activeExecutions.cancelRunningExecutions).toHaveBeenCalledTimes(
-						expectedCancelCalls,
+					expect(activeExecutions.cancelRunningExecutions).not.toHaveBeenCalled();
+					expect(scopedLogger.warn).not.toHaveBeenCalled();
+				});
+
+				// The job can start its first sub-workflow just after the budget, e.g. after an LLM call.
+				it('should refuse new in-process executions at the budget when none runs', async () => {
+					await setUpWorker(2);
+
+					const stopped = scalingService.stop();
+
+					await vi.advanceTimersByTimeAsync(1_599);
+
+					expect(activeExecutions.refuseNewInProcessExecutions).not.toHaveBeenCalled();
+
+					await vi.advanceTimersByTimeAsync(1);
+
+					expect(activeExecutions.refuseNewInProcessExecutions).toHaveBeenCalled();
+					expect(scopedLogger.warn).not.toHaveBeenCalled();
+
+					runningJobIds = [];
+					await vi.advanceTimersByTimeAsync(500);
+					await stopped;
+				});
+
+				// A queued job can wait on an in-process sub-workflow. The cancel must not wait for
+				// that job, or the sub-workflow runs until the force exit (CET-593).
+				it('should cancel in-process executions at the budget, not after the job', async () => {
+					// The budget is 80% of the shutdown window, so 1.6s of the 2s here.
+					await setUpWorker(2);
+					inProcessExecutionIds = ['exec-1'];
+
+					let hasStopped = false;
+					const stopped = scalingService.stop().then(() => (hasStopped = true));
+
+					await vi.advanceTimersByTimeAsync(1_599);
+
+					expect(activeExecutions.cancelRunningExecutions).not.toHaveBeenCalled();
+					expect(activeExecutions.refuseNewInProcessExecutions).not.toHaveBeenCalled();
+
+					await vi.advanceTimersByTimeAsync(1);
+
+					expect(hasStopped).toBe(false);
+					// The write gets half of the 400ms left of the window.
+					expect(activeExecutions.cancelRunningExecutions).toHaveBeenCalledExactlyOnceWith(200);
+					// From the budget on, a new in-process run is refused before it starts.
+					expect(activeExecutions.refuseNewInProcessExecutions).toHaveBeenCalled();
+
+					// The queued-job wait stays unbounded.
+					await vi.advanceTimersByTimeAsync(10_000);
+
+					expect(hasStopped).toBe(false);
+
+					runningJobIds = [];
+					await vi.advanceTimersByTimeAsync(500);
+					await stopped;
+
+					expect(hasStopped).toBe(true);
+					expect(activeExecutions.cancelRunningExecutions).toHaveBeenCalledTimes(1);
+				});
+
+				it('should log the executions still active when the budget runs out', async () => {
+					// The budget is 2.4s of the 3s window. The polls at 0s and 2s log on their own cadence.
+					await setUpWorker(3);
+					inProcessExecutionIds = ['exec-1'];
+					const isInProcessLog = ([message]: unknown[]) =>
+						String(message).startsWith('Waiting for 1 in-process executions');
+
+					const stopped = scalingService.stop();
+
+					await vi.advanceTimersByTimeAsync(2_399);
+					const logsBeforeBudget = scopedLogger.info.mock.calls.filter(isInProcessLog).length;
+
+					await vi.advanceTimersByTimeAsync(1);
+
+					expect(scopedLogger.info.mock.calls.filter(isInProcessLog)).toHaveLength(
+						logsBeforeBudget + 1,
 					);
-					expect(scopedLogger.warn).toHaveBeenCalledTimes(expectedWarnings);
-				},
-			);
+
+					runningJobIds = [];
+					await vi.advanceTimersByTimeAsync(500);
+					await stopped;
+				});
+
+				// Only a sub-workflow is refused before it starts. Any other in-process run that
+				// starts after the budget is left to the next sweep.
+				it('should cancel an in-process execution that starts after the budget', async () => {
+					// The budget is 8s of the 10s window.
+					await setUpWorker(10);
+					inProcessExecutionIds = ['exec-1'];
+
+					let hasStopped = false;
+					const stopped = scalingService.stop().then(() => (hasStopped = true));
+
+					await vi.advanceTimersByTimeAsync(8_000);
+
+					expect(activeExecutions.cancelRunningExecutions).toHaveBeenCalledTimes(1);
+
+					inProcessExecutionIds = ['exec-2'];
+					await vi.advanceTimersByTimeAsync(100);
+
+					expect(hasStopped).toBe(false);
+					expect(activeExecutions.cancelRunningExecutions).toHaveBeenCalledTimes(2);
+					// Each sweep gives the write half of what is left of the window: 1.9s here.
+					expect(activeExecutions.cancelRunningExecutions).toHaveBeenNthCalledWith(2, 950);
+
+					runningJobIds = [];
+					await vi.advanceTimersByTimeAsync(500);
+					await stopped;
+
+					expect(hasStopped).toBe(true);
+					expect(activeExecutions.cancelRunningExecutions).toHaveBeenCalledTimes(2);
+					expect(activeExecutions.refuseNewInProcessExecutions).toHaveBeenCalled();
+					expect(
+						scopedLogger.warn.mock.calls.filter(([message]) =>
+							String(message).startsWith('Drain timeout reached'),
+						),
+					).toHaveLength(1);
+				});
+
+				// The force exit fires at the end of the window, so the drain must notice the job
+				// settle well before that, not one 500ms poll later.
+				it('should finish stopping soon after the job settles past the budget', async () => {
+					await setUpWorker(2);
+					inProcessExecutionIds = ['exec-1'];
+
+					let hasStopped = false;
+					const stopped = scalingService.stop().then(() => (hasStopped = true));
+
+					await vi.advanceTimersByTimeAsync(1_610);
+
+					expect(activeExecutions.cancelRunningExecutions).toHaveBeenCalledTimes(1);
+
+					runningJobIds = [];
+					await vi.advanceTimersByTimeAsync(389);
+
+					expect(hasStopped).toBe(true);
+					await stopped;
+				});
+
+				// A detached sub-workflow can outlive the job that started it.
+				it('should cancel in-process executions left when the job finishes', async () => {
+					await setUpWorker(2);
+
+					let hasStopped = false;
+					const stopped = scalingService.stop().then(() => (hasStopped = true));
+
+					await vi.advanceTimersByTimeAsync(10_000);
+
+					expect(activeExecutions.cancelRunningExecutions).not.toHaveBeenCalled();
+
+					inProcessExecutionIds = ['exec-3'];
+					runningJobIds = [];
+					await vi.advanceTimersByTimeAsync(500);
+					await stopped;
+
+					expect(hasStopped).toBe(true);
+					expect(activeExecutions.cancelRunningExecutions).toHaveBeenCalledTimes(1);
+					expect(scopedLogger.warn).toHaveBeenCalledWith(
+						'Cancelled 1 in-process executions that could not finish before shutdown (execution IDs: exec-3)',
+						{ executionIds: ['exec-3'] },
+					);
+				});
+			});
 
 			it('should cancel within the shutdown window when the window is short', async () => {
 				vi.useFakeTimers();

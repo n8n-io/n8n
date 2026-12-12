@@ -15,7 +15,10 @@ export class GenericConfig {
 	@Env('N8N_RELEASE_TYPE', releaseChannelSchema)
 	releaseChannel: ReleaseChannel = 'dev';
 
-	/** Seconds to wait for graceful shutdown (for example, finishing executions) before the process exits. */
+	/**
+	 * Seconds to wait for graceful shutdown (for example, finishing executions) before the process exits.
+	 * On a queue mode worker, n8n cancels the sub-workflows that still run after 80% of this time.
+	 */
 	@Env('N8N_GRACEFUL_SHUTDOWN_TIMEOUT')
 	gracefulShutdownTimeout: number = 30;
 }
