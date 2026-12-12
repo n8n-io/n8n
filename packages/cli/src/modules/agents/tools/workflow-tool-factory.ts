@@ -16,6 +16,7 @@ import { Container } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { sleep } from '@n8n/utils/sleep';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import { collectBinaryDataIds } from 'n8n-core';
 import { DateTime } from 'luxon';
 import type {
@@ -37,6 +38,11 @@ import {
 	WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
 	TimeoutExecutionCancelledError,
 	isIndefiniteWait,
+	getExecutableNodeNames,
+	mapConnectionsByDestination,
+	FORM_NODE_TYPE,
+	SEND_AND_WAIT_OPERATION,
+	WAIT_NODE_TYPE,
 } from 'n8n-workflow';
 import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { v4 as uuid } from 'uuid';
@@ -44,7 +50,7 @@ import { z } from 'zod';
 
 import { hostMetadataExecutionId } from '../types/agent-queued-message';
 import type { ActiveExecutions } from '@/active-executions';
-import { isExecutionIdV2 } from '@/executions/execution-id';
+import { type ExecutionIdV2, isExecutionIdV2 } from '@/executions/execution-id';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import type { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
 import type { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-executor';
@@ -93,6 +99,15 @@ import { getRunOperationContext } from '../utils/run-operation-context';
 // ---------------------------------------------------------------------------
 
 const DEFAULT_TIMEOUT_MS = 120_000;
+
+/** Same bound as the engine v2 run awaiter puts on a cancel. */
+const ENGINE_V2_CANCEL_TIMEOUT_MS = 5_000;
+
+const ENGINE_V2_WAIT_NOT_STARTED_MESSAGE =
+	"Waiting workflows on engine v2 aren't supported as agent tools yet. The workflow was not started.";
+
+const ENGINE_V2_WAIT_UNSUPPORTED_MESSAGE =
+	"This workflow paused at a Wait node. Workflows that wait aren't supported as agent tools on engine v2 yet. The run was stopped.";
 
 /** Only a bounded wait due within this window is blocked on; longer ones go to HITL. */
 const WAIT_POLL_ELIGIBLE_MS = 60_000;
@@ -420,6 +435,39 @@ export async function executeWorkflow(
 		};
 	}
 
+	// Engine v2 cannot start a run at a pinned node and does not report to
+	// `activeExecutions`, so such a run starts from the trigger and is awaited and read
+	// through the v2 services. Only a manual run goes to v2 (`routesToEngineV2`); an
+	// integrated (published) run is not routed there and stays on v1.
+	if (workflow.settings?.engineType === 'v2') {
+		const { EngineV2Dispatcher } = await import('@/services/engine-v2-dispatcher.service.js');
+		const v2RunData: IWorkflowExecutionDataProcess = {
+			...runData,
+			startNodes: undefined,
+			pinData: undefined,
+			executionData: undefined,
+			// The trigger's output travels as its task data, which v2 reads as the payload.
+			triggerToStartFrom: {
+				name: triggerNode.name,
+				data: {
+					startTime: Date.now(),
+					executionIndex: 0,
+					executionTime: 0,
+					source: [],
+					data: { main: [triggerPinData[triggerNode.name]] },
+				},
+			},
+		};
+		if (Container.get(EngineV2Dispatcher).routesToEngineV2(v2RunData)) {
+			// Refuse before the run starts: a run that sends its request (a review, an
+			// approval) and then pauses would leave the recipient with a dead request.
+			if (findEngineV2UnsupportedWait(workflow, triggerNode)) {
+				throw new UserError(ENGINE_V2_WAIT_NOT_STARTED_MESSAGE);
+			}
+			return await executeEngineV2Workflow(v2RunData, workflow.id, context, allOutputs);
+		}
+	}
+
 	const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
 	let webhookResponse: IExecuteResponsePromiseData | undefined;
 	void responsePromise.promise
@@ -511,6 +559,107 @@ export async function executeWorkflow(
 		}
 		return result;
 	});
+}
+
+/**
+ * The enabled node that pauses the run until something outside resumes it: a
+ * send-and-wait or dispatch-and-wait operation (any node), a Form node, or a Wait node
+ * that resumes on a webhook or form. A Wait node on a time interval or date is not
+ * listed, as a short one finishes inside the run. A paused run is still stopped
+ * after the start (see `executeEngineV2Workflow`) for what this check cannot see.
+ */
+function findEngineV2UnsupportedWait(
+	workflow: Pick<IWorkflowBase, 'nodes' | 'connections'>,
+	triggerNode: INode,
+): INode | undefined {
+	// Only what the run can reach from its trigger: another path (a Form Trigger
+	// into a Form node, say) never runs here. This includes the sub-nodes (tools, models)
+	// attached to a reachable node, which are wired in over `ai_*` connections.
+	// A disabled node does not run, so the sub-nodes wired into it do not either: only its
+	// `main` inputs stay, as the run passes its data through.
+	const byDestination = mapConnectionsByDestination(workflow.connections);
+	for (const node of workflow.nodes ?? []) {
+		if (node.disabled && byDestination[node.name]) {
+			byDestination[node.name] = { main: byDestination[node.name].main ?? [] };
+		}
+	}
+	const reachable = getExecutableNodeNames(workflow.connections, byDestination, triggerNode.name);
+	return workflow.nodes?.find((node) => {
+		if (node.disabled || !reachable.has(node.name)) return false;
+		const { operation, resume } = node.parameters ?? {};
+		if (operation === SEND_AND_WAIT_OPERATION || operation === 'dispatchAndWait') return true;
+		if (node.type === FORM_NODE_TYPE) return true;
+		return node.type === WAIT_NODE_TYPE && (resume === 'webhook' || resume === 'form');
+	});
+}
+
+async function cancelEngineV2Run(executionId: string): Promise<void> {
+	try {
+		const { EngineDataPlaneProxyService } = await import(
+			'@/services/engine-data-plane-proxy.service.js'
+		);
+		// The data plane client sets no request timeout, so bound the wait on it.
+		await withTimeout(
+			Container.get(EngineDataPlaneProxyService).cancelExecution(executionId as ExecutionIdV2),
+			ENGINE_V2_CANCEL_TIMEOUT_MS,
+			() => new OperationalError('Cancelling the engine v2 run timed out'),
+		);
+	} catch (error) {
+		// A failed or slow cancel must not hide the outcome of the wait.
+		Container.get(Logger).warn('Failed to cancel an engine v2 workflow tool run', {
+			executionId,
+			error: error instanceof Error ? error.message : String(error),
+		});
+	}
+}
+
+/** Runs the workflow on engine v2 and reads its result through the v2 execution reader. */
+async function executeEngineV2Workflow(
+	runData: IWorkflowExecutionDataProcess,
+	workflowId: string,
+	context: Pick<WorkflowToolRunContext, 'abortSignal' | 'timeoutMs'>,
+	allOutputs: boolean,
+): Promise<WorkflowToolExecutionResult> {
+	const timeoutMs = context.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+	const { EngineV2RunAwaiter } = await import(
+		'@/modules/engine-v2/engine-v2-run-awaiter.service.js'
+	);
+	const { executionId, outcome } = await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
+		timeoutMs,
+		abortSignal: context.abortSignal,
+	});
+
+	if (outcome.kind === 'aborted') {
+		await cancelEngineV2Run(executionId);
+		throw context.abortSignal?.reason ?? new OperationalError('The workflow run was cancelled');
+	}
+
+	// The Wait-node handoff and polling read v1 executions only, so a paused v2 run
+	// cannot be parked or resumed. Stop it and say so, instead of a silent 'waiting'.
+	if (outcome.kind === 'paused') {
+		await cancelEngineV2Run(executionId);
+		throw new UserError(ENGINE_V2_WAIT_UNSUPPORTED_MESSAGE);
+	}
+
+	const { EngineV2ExecutionReader } = await import(
+		'@/executions/engine-v2-execution-reader.service.js'
+	);
+	const execution = await Container.get(EngineV2ExecutionReader).findOne(executionId, [workflowId]);
+
+	if (outcome.kind === 'timeout') {
+		// The end event can be lost, so a run that has ended is not a timeout.
+		if (!execution || !isTerminalExecutionStatus(execution.status)) {
+			await cancelEngineV2Run(executionId);
+			return {
+				executionId,
+				status: 'error',
+				error: `Execution timed out after ${timeoutMs}ms and was cancelled`,
+			};
+		}
+	}
+
+	if (!execution) return { executionId, status: 'unknown' };
+	return formatResult(executionId, execution.status, execution.data, allOutputs);
 }
 
 /**

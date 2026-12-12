@@ -17,7 +17,14 @@ import { mock } from 'vitest-mock-extended';
 import type { ActiveExecutions } from '@/active-executions';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { ExecutionService } from '@/executions/execution.service';
+import { EngineV2ExecutionReader } from '@/executions/engine-v2-execution-reader.service';
 import type { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
+import {
+	EngineV2RunAwaiter,
+	type EngineV2RunOutcome,
+} from '@/modules/engine-v2/engine-v2-run-awaiter.service';
+import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
+import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import type { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-executor';
 import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
 import type { WorkflowRunner } from '@/workflow-runner';
@@ -449,8 +456,18 @@ describe('executeWorkflow → instrumented runs stay on main', () => {
 	it('still runs an Engine v2 workflow that is not instrumented', async () => {
 		setQueue('regular');
 		const run = vi.fn().mockResolvedValue('exec-1');
+		// An integrated run is not routed to engine v2.
+		Container.set(EngineV2Dispatcher, {
+			routesToEngineV2: () => false,
+		} as unknown as EngineV2Dispatcher);
 
-		await executeWorkflow(v2Workflow, triggerNode, {}, buildContext(run), false);
+		await executeWorkflow(
+			v2Workflow,
+			triggerNode,
+			{},
+			{ ...buildContext(run), executionMode: 'integrated' },
+			false,
+		);
 
 		expect(run).toHaveBeenCalledOnce();
 	});
@@ -1886,6 +1903,368 @@ describe('workflow tool → workflow that a skill mentions', () => {
 			{ workflowId: 'wf-1', workflowName: 'Lookup workflow' },
 			{ usePublishedVersion: false },
 		);
+		expect(run).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('executeWorkflow → engine v2 workflows', () => {
+	const v2Workflow = { ...workflow, settings: { engineType: 'v2' } } as unknown as WorkflowEntity;
+	const v2Id = 'v2:00000000-0000-4000-8000-000000000001';
+
+	const setup = (outcome: EngineV2RunOutcome, execution: unknown) => {
+		const runAndWait = vi.fn().mockResolvedValue({ executionId: v2Id, outcome });
+		const findOne = vi.fn().mockResolvedValue(execution);
+		const cancelExecution = vi.fn().mockResolvedValue({ cancelled: true });
+		Container.set(EngineV2Dispatcher, {
+			routesToEngineV2: (data: IWorkflowExecutionDataProcess) => data.executionMode === 'manual',
+		} as EngineV2Dispatcher);
+		Container.set(EngineV2RunAwaiter, { runAndWait } as unknown as EngineV2RunAwaiter);
+		Container.set(EngineV2ExecutionReader, { findOne } as unknown as EngineV2ExecutionReader);
+		Container.set(EngineDataPlaneProxyService, {
+			cancelExecution,
+		} as unknown as EngineDataPlaneProxyService);
+		return { runAndWait, findOne, cancelExecution };
+	};
+
+	afterEach(() => {
+		Container.reset();
+	});
+
+	it('starts from the trigger, not at a pinned node, and reads the v2 result', async () => {
+		const { runAndWait, findOne } = setup(
+			{ kind: 'finished', status: 'success' },
+			{
+				status: 'success',
+				data: {
+					resultData: { runData: { Set: [{ data: { main: [[{ json: { ok: true } }]] } }] } },
+				},
+			},
+		);
+		const run = vi.fn();
+
+		const result = await executeWorkflow(v2Workflow, triggerNode, { value: 1 }, buildContext(run));
+
+		expect(run).not.toHaveBeenCalled();
+		const runData = runAndWait.mock.calls[0][0] as IWorkflowExecutionDataProcess;
+		expect(runData.startNodes).toBeUndefined();
+		expect(runData.triggerToStartFrom?.name).toBe(triggerNode.name);
+		expect(runData.pinData).toBeUndefined();
+		expect(runData.triggerToStartFrom?.data?.data?.main).toEqual([[{ json: { value: 1 } }]]);
+		expect(findOne).toHaveBeenCalledWith(v2Id, ['wf-1']);
+		expect(result).toMatchObject({ executionId: v2Id, status: 'success' });
+		expect(result.data).toBeDefined();
+	});
+
+	it('surfaces the error of a failed v2 run to the agent', async () => {
+		setup(
+			{ kind: 'finished', status: 'error' },
+			{ status: 'error', data: { resultData: { runData: {}, error: { message: 'HTTP 500' } } } },
+		);
+
+		const result = await executeWorkflow(v2Workflow, triggerNode, {}, buildContext(vi.fn()));
+
+		expect(result).toMatchObject({ executionId: v2Id, status: 'error', error: 'HTTP 500' });
+	});
+
+	it('stops a v2 run that pauses and tells the agent it is unsupported', async () => {
+		const { cancelExecution } = setup({ kind: 'paused' }, { status: 'waiting' });
+
+		await expect(
+			executeWorkflow(v2Workflow, triggerNode, {}, buildContext(vi.fn())),
+		).rejects.toThrow(
+			"This workflow paused at a Wait node. Workflows that wait aren't supported as agent tools on engine v2 yet.",
+		);
+		expect(cancelExecution).toHaveBeenCalledWith(v2Id);
+	});
+
+	it('does not hang on a cancel that never resolves, and still reports the timeout', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const { cancelExecution } = setup({ kind: 'timeout' }, { status: 'running' });
+			cancelExecution.mockReturnValue(new Promise(() => {}));
+			const logger = mock<Logger>();
+			Container.set(Logger, logger);
+
+			let settled = false;
+			const pending = executeWorkflow(v2Workflow, triggerNode, {}, buildContext(vi.fn()));
+			void pending.finally(() => {
+				settled = true;
+			});
+			for (let i = 0; i < 20 && !settled; i++) await vi.advanceTimersByTimeAsync(5_000);
+
+			expect(settled).toBe(true);
+			await expect(pending).resolves.toMatchObject({ status: 'error' });
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to cancel an engine v2 workflow tool run',
+				expect.objectContaining({ executionId: v2Id }),
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	describe('refuses a workflow with a waiting node before it starts', () => {
+		const waitingNode = (overrides: Partial<INode>): INode => ({
+			id: 'wait-1',
+			name: 'Waiter',
+			type: 'n8n-nodes-base.slack',
+			typeVersion: 1,
+			position: [200, 0],
+			parameters: {},
+			...overrides,
+		});
+		/** The trigger runs into `node`, so the run reaches it. */
+		const withNode = (node: INode) =>
+			({
+				...v2Workflow,
+				nodes: [triggerNode, node],
+				connections: {
+					[triggerNode.name]: { main: [[{ node: node.name, type: 'main', index: 0 }]] },
+				},
+			}) as unknown as WorkflowEntity;
+		const refusal = "Waiting workflows on engine v2 aren't supported as agent tools yet";
+
+		// The channel review of the human-review path sends a message and waits for a reply.
+		// The decision workflow of that path and the guardrail approval wait on a form or webhook.
+		it.each([
+			['a send-and-wait operation (channel review)', { parameters: { operation: 'sendAndWait' } }],
+			['a dispatch-and-wait operation', { parameters: { operation: 'dispatchAndWait' } }],
+			['a Form node (decision workflow)', { type: 'n8n-nodes-base.form' }],
+			[
+				'a Wait node that resumes on a webhook',
+				{ type: 'n8n-nodes-base.wait', parameters: { resume: 'webhook' } },
+			],
+		])('human review: %s', async (_label, node) => {
+			const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
+
+			await expect(
+				executeWorkflow(
+					withNode(waitingNode(node)),
+					triggerNode,
+					{},
+					{
+						...buildContext(vi.fn()),
+						abortSignal: new AbortController().signal,
+						agentRun: { agentId: 'a1', threadId: 't1', runId: 'r1', toolCallId: 'c1' } as never,
+					},
+				),
+			).rejects.toThrow(refusal);
+			expect(runAndWait).not.toHaveBeenCalled();
+		});
+
+		it('guardrail approval: nothing starts, so nothing is sent', async () => {
+			const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
+
+			await expect(
+				executeWorkflow(
+					withNode(waitingNode({ type: 'n8n-nodes-base.form' })),
+					triggerNode,
+					{},
+					buildContext(vi.fn()),
+				),
+			).rejects.toThrow(refusal);
+			expect(runAndWait).not.toHaveBeenCalled();
+		});
+
+		it('runs a workflow whose waiting node is on a path the trigger does not reach', async () => {
+			const { runAndWait } = setup(
+				{ kind: 'finished', status: 'success' },
+				{ status: 'success', data: { resultData: { runData: {} } } },
+			);
+			const formTrigger = waitingNode({ name: 'Form Trigger', type: 'n8n-nodes-base.formTrigger' });
+			const form = waitingNode({ name: 'Form', type: 'n8n-nodes-base.form' });
+			const other = waitingNode({ name: 'Set', type: 'n8n-nodes-base.set' });
+			const target = {
+				...v2Workflow,
+				nodes: [triggerNode, other, formTrigger, form],
+				connections: {
+					[triggerNode.name]: { main: [[{ node: other.name, type: 'main', index: 0 }]] },
+					[formTrigger.name]: { main: [[{ node: form.name, type: 'main', index: 0 }]] },
+				},
+			} as unknown as WorkflowEntity;
+
+			await executeWorkflow(target, triggerNode, {}, buildContext(vi.fn()));
+
+			expect(runAndWait).toHaveBeenCalledOnce();
+		});
+
+		it('refuses a send-and-wait tool attached to a reachable AI Agent', async () => {
+			const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
+			const agent = waitingNode({ name: 'AI Agent', type: '@n8n/n8n-nodes-langchain.agent' });
+			const tool = waitingNode({
+				name: 'Slack Tool',
+				type: 'n8n-nodes-base.slackTool',
+				parameters: { operation: 'sendAndWait' },
+			});
+			const target = {
+				...v2Workflow,
+				nodes: [triggerNode, agent, tool],
+				connections: {
+					[triggerNode.name]: { main: [[{ node: agent.name, type: 'main', index: 0 }]] },
+					[tool.name]: { ai_tool: [[{ node: agent.name, type: 'ai_tool', index: 0 }]] },
+				},
+			} as unknown as WorkflowEntity;
+
+			await expect(executeWorkflow(target, triggerNode, {}, buildContext(vi.fn()))).rejects.toThrow(
+				refusal,
+			);
+			expect(runAndWait).not.toHaveBeenCalled();
+		});
+
+		it('runs a workflow whose disabled AI Agent has a send-and-wait tool', async () => {
+			const { runAndWait } = setup(
+				{ kind: 'finished', status: 'success' },
+				{ status: 'success', data: { resultData: { runData: {} } } },
+			);
+			const agent = waitingNode({
+				name: 'AI Agent',
+				type: '@n8n/n8n-nodes-langchain.agent',
+				disabled: true,
+			});
+			const tool = waitingNode({
+				name: 'Slack Tool',
+				type: 'n8n-nodes-base.slackTool',
+				parameters: { operation: 'sendAndWait' },
+			});
+			const target = {
+				...v2Workflow,
+				nodes: [triggerNode, agent, tool],
+				connections: {
+					[triggerNode.name]: { main: [[{ node: agent.name, type: 'main', index: 0 }]] },
+					[tool.name]: { ai_tool: [[{ node: agent.name, type: 'ai_tool', index: 0 }]] },
+				},
+			} as unknown as WorkflowEntity;
+
+			await executeWorkflow(target, triggerNode, {}, buildContext(vi.fn()));
+
+			expect(runAndWait).toHaveBeenCalledOnce();
+		});
+
+		it('runs a workflow whose AI Agent with a waiting tool is on an unreachable branch', async () => {
+			const { runAndWait } = setup(
+				{ kind: 'finished', status: 'success' },
+				{ status: 'success', data: { resultData: { runData: {} } } },
+			);
+			const set = waitingNode({ name: 'Set', type: 'n8n-nodes-base.set' });
+			const agent = waitingNode({ name: 'AI Agent', type: '@n8n/n8n-nodes-langchain.agent' });
+			const tool = waitingNode({
+				name: 'Slack Tool',
+				type: 'n8n-nodes-base.slackTool',
+				parameters: { operation: 'sendAndWait' },
+			});
+			const target = {
+				...v2Workflow,
+				nodes: [triggerNode, set, agent, tool],
+				connections: {
+					[triggerNode.name]: { main: [[{ node: set.name, type: 'main', index: 0 }]] },
+					[tool.name]: { ai_tool: [[{ node: agent.name, type: 'ai_tool', index: 0 }]] },
+				},
+			} as unknown as WorkflowEntity;
+
+			await executeWorkflow(target, triggerNode, {}, buildContext(vi.fn()));
+
+			expect(runAndWait).toHaveBeenCalledOnce();
+		});
+
+		it('refuses a waiting node several steps downstream of the trigger', async () => {
+			const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
+			const first = waitingNode({ name: 'Set', type: 'n8n-nodes-base.set' });
+			const form = waitingNode({ name: 'Form', type: 'n8n-nodes-base.form' });
+			const target = {
+				...v2Workflow,
+				nodes: [triggerNode, first, form],
+				connections: {
+					[triggerNode.name]: { main: [[{ node: first.name, type: 'main', index: 0 }]] },
+					[first.name]: { main: [[{ node: form.name, type: 'main', index: 0 }]] },
+				},
+			} as unknown as WorkflowEntity;
+
+			await expect(executeWorkflow(target, triggerNode, {}, buildContext(vi.fn()))).rejects.toThrow(
+				refusal,
+			);
+			expect(runAndWait).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['a disabled waiting node', { type: 'n8n-nodes-base.form', disabled: true }],
+			[
+				'a Wait node on a time interval',
+				{ type: 'n8n-nodes-base.wait', parameters: { resume: 'timeInterval' } },
+			],
+		])('still runs a workflow with %s', async (_label, node) => {
+			const { runAndWait } = setup(
+				{ kind: 'finished', status: 'success' },
+				{ status: 'success', data: { resultData: { runData: {} } } },
+			);
+
+			await executeWorkflow(withNode(waitingNode(node)), triggerNode, {}, buildContext(vi.fn()));
+
+			expect(runAndWait).toHaveBeenCalledOnce();
+		});
+	});
+
+	it('propagates a start failure from the v2 run', async () => {
+		const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
+		runAndWait.mockRejectedValue(new Error('Engine v2 is not available'));
+
+		await expect(
+			executeWorkflow(v2Workflow, triggerNode, {}, buildContext(vi.fn())),
+		).rejects.toThrow('Engine v2 is not available');
+	});
+
+	it('cancels a run that is still going at the timeout', async () => {
+		const { cancelExecution } = setup({ kind: 'timeout' }, { status: 'running' });
+
+		const result = await executeWorkflow(v2Workflow, triggerNode, {}, buildContext(vi.fn()));
+
+		expect(cancelExecution).toHaveBeenCalledWith(v2Id);
+		expect(result.status).toBe('error');
+		expect(result.error).toContain('timed out');
+	});
+
+	it('cancels the run and rethrows the reason when aborted', async () => {
+		const { runAndWait, cancelExecution } = setup({ kind: 'aborted' }, undefined);
+		const controller = new AbortController();
+		const reason = new Error('Response stopped');
+		runAndWait.mockImplementation(async () => {
+			controller.abort(reason);
+			return { executionId: v2Id, outcome: { kind: 'aborted' } };
+		});
+
+		await expect(
+			executeWorkflow(
+				v2Workflow,
+				triggerNode,
+				{},
+				{
+					...buildContext(vi.fn()),
+					abortSignal: controller.signal,
+				},
+			),
+		).rejects.toBe(reason);
+		expect(cancelExecution).toHaveBeenCalledWith(v2Id);
+	});
+
+	it('keeps integrated runs on the v1 path', async () => {
+		const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
+		Container.set(ExecutionPersistence, {
+			findSingleExecution: vi
+				.fn()
+				.mockResolvedValue({ status: 'success', data: { resultData: { runData: {} } } }),
+		} as unknown as ExecutionPersistence);
+		const run = vi.fn().mockResolvedValue('exec-1');
+
+		await executeWorkflow(
+			v2Workflow,
+			triggerNode,
+			{},
+			{
+				...buildContext(run),
+				executionMode: 'integrated',
+			},
+		);
+
+		expect(runAndWait).not.toHaveBeenCalled();
 		expect(run).toHaveBeenCalledTimes(1);
 	});
 });
