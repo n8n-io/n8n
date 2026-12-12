@@ -41,6 +41,8 @@ export type IMenuItem = {
 	preview?: boolean;
 	new?: boolean;
 	creditsTag?: string;
+	/** Badge color of `creditsTag`. Defaults to `success`. */
+	creditsTagVariant?: 'success' | 'warning' | 'danger';
 };
 
 export interface ICustomMenuItem {

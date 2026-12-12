@@ -3,7 +3,7 @@ import type { IExecutionResponse } from '@/features/execution/executions/executi
 import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import { useRunWorkflow } from '@/app/composables/useRunWorkflow';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { useToast } from '@n8n/composables/useToast';
+import { useToast, type NotificationHandle } from '@n8n/composables/useToast';
 import { useWorkflowHelpers } from '@/app/composables/useWorkflowHelpers';
 import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
 import { WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants';
@@ -24,6 +24,8 @@ import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useBuilderStore } from '@/features/ai/assistant/builder.store';
+import { useLowBalanceRunToast } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceRunToast';
+import { useRunsOnGatewayCredits } from '@/experiments/gatewayCreditsTopUpNudges/composables/useRunsOnGatewayCredits';
 import {
 	WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS,
 	dismissWorkflowErrorNudge,
@@ -123,7 +125,7 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 	// A run using an n8n-managed credential consumes credits; invalidate the wallet
 	// cache so any balance pill reflects them. Gated on managed credentials so
 	// ordinary runs don't trigger a refetch.
-	refreshWalletAfterBilledRun(documentId);
+	const walletRefresh = refreshWalletAfterBilledRun(documentId);
 
 	const telemetry = useTelemetry();
 
@@ -161,13 +163,22 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 	let successToastAlreadyShown = false;
 
 	if (data.status === 'success') {
-		handleExecutionFinishedWithSuccessOrOther(
+		const successToast = handleExecutionFinishedWithSuccessOrOther(
 			documentId,
 			data.status,
 			successToastAlreadyShown,
 			suppressExecutionSuccessToasts,
 		);
 		successToastAlreadyShown = true;
+
+		// Not awaited, so a slow wallet request does not hold back the run data.
+		// The low-balance toast replaces the success toast.
+		if (walletRefresh && !suppressExecutionSuccessToasts) {
+			const run = { executionId: data.executionId, workflowId: data.workflowId };
+			void walletRefresh.then(async () => {
+				if (await useLowBalanceRunToast().showIfLowBalance(run)) successToast?.close();
+			});
+		}
 	}
 
 	const execution = await fetchExecutionData(data.executionId, documentId);
@@ -210,23 +221,24 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 }
 
 /**
- * Force-refreshes the AI gateway wallet when the finished run used an n8n-managed
- * credential. No-op when the gateway is disabled or no managed credential is present.
+ * Force-refreshes the AI gateway wallet when an enabled node of the workflow uses an
+ * n8n-managed credential. Returns the refresh, or `undefined` when the gateway is
+ * disabled or no such node exists.
  */
-export function refreshWalletAfterBilledRun(documentId: WorkflowDocumentId) {
+export function refreshWalletAfterBilledRun(
+	documentId: WorkflowDocumentId,
+): Promise<void> | undefined {
 	const settingsStore = useSettingsStore();
 	if (!settingsStore.isAiGatewayEnabled) {
-		return;
+		return undefined;
 	}
 
-	const aiGatewayStore = useAiGatewayStore();
 	const { nodes } = useWorkflowDocumentStore(documentId).getSnapshot();
-	const usedManagedCredential = nodes.some((node) =>
-		aiGatewayStore.hasGatewayManagedCredential(node),
-	);
-	if (usedManagedCredential) {
-		void aiGatewayStore.fetchWallet({ force: true });
+	if (!useRunsOnGatewayCredits().runsOnGatewayCredits(nodes)) {
+		return undefined;
 	}
+
+	return useAiGatewayStore().fetchWallet({ force: true });
 }
 
 /**
@@ -486,28 +498,29 @@ function handleExecutionFinishedSuccessfully(
 	message: string,
 	documentId: WorkflowDocumentId,
 	suppressToasts = false,
-) {
+): NotificationHandle | undefined {
 	const toast = useToast();
 
 	useDocumentTitle().setDocumentTitle(workflowName, 'IDLE');
 	useWorkflowExecutionStateStore(documentId).setActiveExecutionId(undefined);
-	if (!suppressToasts) {
-		toast.showMessage({
-			title: message,
-			type: 'success',
-		});
-	}
+	if (suppressToasts) return undefined;
+	return toast.showMessage({
+		title: message,
+		type: 'success',
+	});
 }
 
 /**
  * Handle the case when the workflow execution finished successfully.
+ * Returns the success toast when it shows one.
  */
 export function handleExecutionFinishedWithSuccessOrOther(
 	documentId: WorkflowDocumentId,
 	executionStatus: ExecutionStatus,
 	successToastAlreadyShown: boolean,
 	suppressToasts = false,
-) {
+): NotificationHandle | undefined {
+	let successToast: NotificationHandle | undefined;
 	const toast = useToast();
 	const i18n = useI18n();
 	const nodeTypesStore = useNodeTypesStore();
@@ -549,7 +562,7 @@ export function handleExecutionFinishedWithSuccessOrOther(
 				});
 			}
 		} else if (!successToastAlreadyShown) {
-			handleExecutionFinishedSuccessfully(
+			successToast = handleExecutionFinishedSuccessfully(
 				workflowName,
 				i18n.baseText('pushConnection.nodeExecutedSuccessfully'),
 				documentId,
@@ -557,7 +570,7 @@ export function handleExecutionFinishedWithSuccessOrOther(
 			);
 		}
 	} else if (!successToastAlreadyShown) {
-		handleExecutionFinishedSuccessfully(
+		successToast = handleExecutionFinishedSuccessfully(
 			workflowName,
 			i18n.baseText('pushConnection.workflowExecutedSuccessfully'),
 			documentId,
@@ -570,6 +583,8 @@ export function handleExecutionFinishedWithSuccessOrOther(
 	if (executionStatus === 'success' && !successToastAlreadyShown) {
 		useBuilderStore().incrementManualExecutionStats('success');
 	}
+
+	return successToast;
 }
 
 export function setRunExecutionData(

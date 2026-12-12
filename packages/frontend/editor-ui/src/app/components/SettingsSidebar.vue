@@ -8,6 +8,7 @@ import { useAiGateway } from '../composables/useAiGateway';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useUIStore } from '../stores/ui.store';
+import { useBalanceBadgeVariant } from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
 
 const emit = defineEmits<{
 	return: [];
@@ -19,6 +20,7 @@ const uiStore = useUIStore();
 
 const { settingsSections, handleSettingsItemSelect } = useSettingsItems();
 const { fetchWallet, isEnabled } = useAiGateway();
+const setSettingsItemRef = useBalanceBadgeVariant().trackExposureWhenLow();
 
 onMounted(() => {
 	if (isEnabled.value) void fetchWallet();
@@ -57,6 +59,7 @@ onMounted(() => {
 					<N8nMenuItem
 						v-for="item in section.items"
 						:key="item.id"
+						:ref="(el) => setSettingsItemRef(item.id, el)"
 						:item="item"
 						@click="handleSettingsItemSelect(item.id)"
 					/>
