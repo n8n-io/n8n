@@ -25,6 +25,7 @@ import { AgentConversationStateService } from '../agent-conversation-state.servi
 import { AgentExecutionService, type StartExecutionParams } from '../agent-execution.service';
 import { AgentFormattedTurnError } from '../agent-formatted-turn.error';
 import { AgentRunTracingService, modelIdFromSnapshot } from '../agent-run-tracing.service';
+import { CloudBrowserAvailabilityService } from '../cloud-browser/cloud-browser-availability.service';
 import type { ClaimedAgentMessage } from '../agent-message-queue.service';
 import { AgentMessageQueueService } from '../agent-message-queue.service';
 import { AgentFileBridge, attachmentToBinaryData } from '../agent-file-bridge.service';
@@ -32,6 +33,7 @@ import { AgentSandboxFilesService } from '../agent-sandbox-files.service';
 import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
 import { chatErrorCode, emitChunkEvents } from '../agent-sse-stream';
 import { AgentTurnExecutionService, type AgentTurnRequest } from '../agent-turn-execution.service';
+import { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import {
 	type BackgroundSubAgentRunContext,
 	SubAgentBackgroundRunner,
@@ -182,6 +184,8 @@ export class SystemAgentExecutionService {
 		private readonly agentRepository: AgentRepository,
 		private readonly credentialsService: CredentialsService,
 		private readonly agentRunTracing: AgentRunTracingService,
+		private readonly cloudBrowserAvailability: CloudBrowserAvailabilityService,
+		private readonly backgroundJobService: AgentBackgroundJobService,
 	) {}
 
 	resourceIdFor(user: Pick<User, 'id'>): string {
@@ -818,6 +822,7 @@ export class SystemAgentExecutionService {
 						emitTransientHostEvent: hostEvents.emitTransient,
 						...this.threadFilesOf(thread, resourceId),
 						...(await this.sandboxFilesOf(provider, thread, resourceId)),
+						cloudBrowserSupported: this.cloudBrowserSupportedFor(provider),
 						...this.backgroundJobsOf(provider, thread, user, resourceId, turnExecution),
 						executionId: admission.executionId,
 						message: payload.message,
@@ -921,6 +926,7 @@ export class SystemAgentExecutionService {
 					emitTransientHostEvent: hostEvents.emitTransient,
 					...this.threadFilesOf(thread, resourceId),
 					...(await this.sandboxFilesOf(provider, thread, resourceId)),
+					cloudBrowserSupported: this.cloudBrowserSupportedFor(provider),
 					...this.backgroundJobsOf(provider, thread, params.user, resourceId, turnExecution),
 					runId,
 					toolCallId: pending.toolCallId,
@@ -1138,8 +1144,28 @@ export class SystemAgentExecutionService {
 		user: User,
 		resourceId: string,
 		turnExecution: TurnExecution,
-	): Pick<SystemAgentStartTurn, 'startBackgroundJob'> {
+	): Pick<SystemAgentStartTurn, 'startBackgroundJob' | 'listRunningBackgroundJobs'> {
 		return {
+			listRunningBackgroundJobs: async () => {
+				try {
+					const jobs = await this.backgroundJobService.listCurrentGroupForThread(
+						thread.agentId,
+						thread.id,
+						{ includePaused: true },
+					);
+					return jobs
+						.filter(({ status }) => ['running', 'suspended', 'paused'].includes(status))
+						.map(({ id, title }) => ({ id, title }));
+				} catch (error) {
+					// The list only informs the agent, so the turn continues without it.
+					this.logger.warn('Failed to list the running background jobs of a system agent thread', {
+						agentId: thread.agentId,
+						threadId: thread.id,
+						error: error instanceof Error ? error.message : String(error),
+					});
+					return [];
+				}
+			},
 			startBackgroundJob: async ({ subAgentId, title, goal, context }) => {
 				const isDeclared = provider.subAgents?.some((subAgent) => subAgent.id === subAgentId);
 				if (!isDeclared) {
@@ -1308,6 +1334,14 @@ export class SystemAgentExecutionService {
 						: 'upload',
 			createdAt: file.createdAt,
 		}));
+	}
+
+	/** Whether the instance can run a cloud browser. Checked only for a provider that can turn it on. */
+	private cloudBrowserSupportedFor(provider: Pick<SystemAgentProvider, 'isCloudBrowserEnabled'>) {
+		return (
+			provider.isCloudBrowserEnabled !== undefined &&
+			this.cloudBrowserAvailability.isSupportedOnInstance()
+		);
 	}
 
 	/** The file reads and writes of a turn, in the system chat of the thread's owner. */

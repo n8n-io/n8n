@@ -5,6 +5,13 @@ import type { AiGatewayRequestAttribution } from '@/services/ai-gateway.service'
  */
 export type CloudBrowserRequestAttribution = AiGatewayRequestAttribution;
 
+/**
+ * How the cloud browser handles approval before it acts on a site: "require_approval" asks
+ * the user unless they approved the site before, "always_allow" skips approval, "blocked"
+ * refuses all sites.
+ */
+export type CloudBrowserSiteApprovalPolicy = 'require_approval' | 'always_allow' | 'blocked';
+
 /** The user, the agent and the thread that a session is for. The thread owns the session. */
 export interface CloudBrowserSessionScope {
 	userId: string;
