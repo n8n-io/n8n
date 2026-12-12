@@ -3,6 +3,7 @@ import type { StreamEvent } from '@langchain/core/types/stream';
 import type { IterableReadableStream } from '@langchain/core/utils/stream';
 import type { IExecuteFunctions } from 'n8n-workflow';
 
+import { consumeAgentStream, sendAgentChunk } from './consumeAgentStream';
 import type { AgentResult, ToolCallRequest } from './types';
 
 /**
@@ -31,15 +32,14 @@ export async function processEventStream(
 
 	const toolCalls: ToolCallRequest[] = [];
 
-	ctx.sendChunk('begin', itemIndex);
-	for await (const event of eventStream) {
+	await consumeAgentStream(ctx, itemIndex, eventStream, (event, send) => {
 		// Stream chat model tokens as they come in
 		switch (event.event) {
 			case 'on_chat_model_stream':
 				const chunk = event.data?.chunk as AIMessageChunk;
 				if (chunk?.content) {
 					const chunkText = chunk.text;
-					ctx.sendChunk('item', itemIndex, chunkText);
+					send(chunkText);
 
 					agentResult.output += chunkText;
 				}
@@ -74,15 +74,15 @@ export async function processEventStream(
 			default:
 				break;
 		}
-	}
+	});
 	if (toolCalls.length === 0 && finalizeOutput) {
 		const finalOutput = finalizeOutput(agentResult.output);
 		if (finalOutput.startsWith(agentResult.output) && finalOutput !== agentResult.output) {
-			ctx.sendChunk('item', itemIndex, finalOutput.slice(agentResult.output.length));
+			await sendAgentChunk(ctx, 'item', itemIndex, finalOutput.slice(agentResult.output.length));
 		}
 		agentResult.output = finalOutput;
 	}
-	ctx.sendChunk('end', itemIndex);
+	await sendAgentChunk(ctx, 'end', itemIndex);
 
 	// Include collected tool calls in the result
 	if (toolCalls.length > 0) {

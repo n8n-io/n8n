@@ -1,6 +1,7 @@
 import type { MessageContent, ToolCall } from '@langchain/core/messages';
 import { AIMessage, AIMessageChunk } from '@langchain/core/messages';
 import type { StreamEvent } from '@langchain/core/types/stream';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { IterableReadableStream } from '@langchain/core/utils/stream';
 import type { IExecuteFunctions } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
@@ -46,10 +47,105 @@ describe('processEventStream', () => {
 
 		expect(result.output).toBe('All done!');
 		expect(result.toolCalls).toBeUndefined();
-		expect(ctx.sendChunk).toHaveBeenCalledWith('begin', 0);
 		expect(ctx.sendChunk).toHaveBeenCalledWith('item', 0, 'All ');
 		expect(ctx.sendChunk).toHaveBeenCalledWith('item', 0, 'done!');
 		expect(ctx.sendChunk).toHaveBeenCalledWith('end', 0);
+	});
+
+	it('waits for each chunk, including the final suffix and end', async () => {
+		const events: string[] = [];
+		ctx.sendChunk = vi.fn(async (type, _index, content) => {
+			const label = type === 'item' ? String(content) : type;
+			events.push('start ' + label);
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			events.push('finish ' + label);
+		});
+
+		await processEventStream(
+			ctx,
+			toStream([streamChunk('hello'), streamChunk('world')]),
+			0,
+			(text) => text + '!',
+		);
+
+		expect(events).toEqual([
+			'start hello',
+			'finish hello',
+			'start world',
+			'finish world',
+			'start !',
+			'finish !',
+			'start end',
+			'finish end',
+		]);
+	});
+
+	it('keeps reading the model while a chunk is pending and waits for delivery on error', async () => {
+		const delivered: string[] = [];
+		ctx.sendChunk = vi.fn(async (type) => {
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			delivered.push(type);
+		});
+		async function* events() {
+			yield streamChunk('hello');
+			delivered.push('model failed');
+			throw new Error('Model failed');
+		}
+
+		await expect(
+			processEventStream(ctx, events() as IterableReadableStream<StreamEvent>, 0),
+		).rejects.toThrow('Model failed');
+		expect(delivered).toEqual(['model failed', 'item']);
+	});
+
+	it('reports failed delivery without waiting for another model event', async () => {
+		const resume = createDeferredPromise();
+		async function* events() {
+			yield streamChunk('hello');
+			await resume.promise;
+			yield streamChunk('later');
+		}
+		ctx.sendChunk = vi.fn().mockRejectedValue(new Error('Delivery failed'));
+		const stream = processEventStream(ctx, events() as IterableReadableStream<StreamEvent>, 0);
+		const rejected = vi.fn();
+		const result = stream.catch(rejected);
+
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		const failedBeforeNextEvent = rejected.mock.calls.length;
+		resume.resolve();
+		await result;
+
+		expect(failedBeforeNextEvent).toBe(1);
+		expect(rejected).toHaveBeenCalledWith(new Error('Delivery failed'));
+		expect(ctx.sendChunk).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps the model error when an outstanding delivery also fails', async () => {
+		const modelError = new Error('Model failed');
+		async function* events() {
+			yield streamChunk('hello');
+			throw modelError;
+		}
+		ctx.sendChunk = vi.fn(async () => {
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			throw new Error('Delivery failed');
+		});
+
+		await expect(
+			processEventStream(ctx, events() as IterableReadableStream<StreamEvent>, 0),
+		).rejects.toBe(modelError);
+	});
+
+	it('propagates a failed chunk without sending the rest of the response', async () => {
+		ctx.sendChunk = vi.fn(async (type) => {
+			if (type === 'item') throw new Error('Delivery failed');
+		});
+
+		await expect(
+			processEventStream(ctx, toStream([streamChunk('hello'), streamChunk('later')]), 0),
+		).rejects.toThrow('Delivery failed');
+		expect(ctx.sendChunk).toHaveBeenCalledTimes(1);
+		expect(ctx.sendChunk).toHaveBeenCalledWith('item', 0, 'hello');
 	});
 
 	it('collects tool calls from a turn that only requests tools', async () => {
@@ -161,7 +257,6 @@ describe('processEventStream - finalizeOutput', () => {
 		expect(result.output).toBe('Done\n\n(Powered by Genie)');
 		const calls = vi.mocked(ctx.sendChunk).mock.calls.map((call) => call.slice(0, 3));
 		expect(calls).toEqual([
-			['begin', 0],
 			['item', 0, 'Done'],
 			['item', 0, '\n\n(Powered by Genie)'],
 			['end', 0],
