@@ -1,6 +1,7 @@
 import type { MessageContent, ToolCall } from '@langchain/core/messages';
 import { AIMessage, AIMessageChunk } from '@langchain/core/messages';
 import type { StreamEvent } from '@langchain/core/types/stream';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { IterableReadableStream } from '@langchain/core/utils/stream';
 import type { IExecuteFunctions } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
@@ -95,6 +96,44 @@ describe('processEventStream', () => {
 			processEventStream(ctx, events() as IterableReadableStream<StreamEvent>, 0),
 		).rejects.toThrow('Model failed');
 		expect(delivered).toEqual(['model failed', 'item']);
+	});
+
+	it('reports failed delivery without waiting for another model event', async () => {
+		const resume = createDeferredPromise();
+		async function* events() {
+			yield streamChunk('hello');
+			await resume.promise;
+			yield streamChunk('later');
+		}
+		ctx.sendChunk = vi.fn().mockRejectedValue(new Error('Delivery failed'));
+		const stream = processEventStream(ctx, events() as IterableReadableStream<StreamEvent>, 0);
+		const rejected = vi.fn();
+		const result = stream.catch(rejected);
+
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		const failedBeforeNextEvent = rejected.mock.calls.length;
+		resume.resolve();
+		await result;
+
+		expect(failedBeforeNextEvent).toBe(1);
+		expect(rejected).toHaveBeenCalledWith(new Error('Delivery failed'));
+		expect(ctx.sendChunk).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps the model error when an outstanding delivery also fails', async () => {
+		const modelError = new Error('Model failed');
+		async function* events() {
+			yield streamChunk('hello');
+			throw modelError;
+		}
+		ctx.sendChunk = vi.fn(async () => {
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			throw new Error('Delivery failed');
+		});
+
+		await expect(
+			processEventStream(ctx, events() as IterableReadableStream<StreamEvent>, 0),
+		).rejects.toBe(modelError);
 	});
 
 	it('propagates a failed chunk without sending the rest of the response', async () => {

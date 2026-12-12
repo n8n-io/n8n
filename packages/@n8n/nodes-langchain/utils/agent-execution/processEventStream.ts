@@ -3,7 +3,7 @@ import type { StreamEvent } from '@langchain/core/types/stream';
 import type { IterableReadableStream } from '@langchain/core/utils/stream';
 import type { IExecuteFunctions } from 'n8n-workflow';
 
-import { consumeAgentStream } from './consumeAgentStream';
+import { consumeAgentStream, sendAgentChunk } from './consumeAgentStream';
 import type { AgentResult, ToolCallRequest } from './types';
 
 /**
@@ -78,13 +78,11 @@ export async function processEventStream(
 	if (toolCalls.length === 0 && finalizeOutput) {
 		const finalOutput = finalizeOutput(agentResult.output);
 		if (finalOutput.startsWith(agentResult.output) && finalOutput !== agentResult.output) {
-			await Promise.resolve(
-				ctx.sendChunk('item', itemIndex, finalOutput.slice(agentResult.output.length)),
-			);
+			await sendAgentChunk(ctx, 'item', itemIndex, finalOutput.slice(agentResult.output.length));
 		}
 		agentResult.output = finalOutput;
 	}
-	await Promise.resolve(ctx.sendChunk('end', itemIndex));
+	await sendAgentChunk(ctx, 'end', itemIndex);
 
 	// Include collected tool calls in the result
 	if (toolCalls.length > 0) {

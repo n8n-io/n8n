@@ -20,7 +20,7 @@ import type { IExecuteFunctions, INodeExecutionData, ISupplyDataFunctions } from
 import assert from 'node:assert';
 
 import { loadMemory } from '@utils/agent-execution';
-import { consumeAgentStream } from '@utils/agent-execution/consumeAgentStream';
+import { consumeAgentStream, sendAgentChunk } from '@utils/agent-execution/consumeAgentStream';
 import { createRunCancellation } from '@utils/agent-execution/createRunCancellation';
 import { getPromptInputByType } from '@utils/helpers';
 import {
@@ -234,7 +234,7 @@ async function processEventStream(
 				break;
 		}
 	});
-	await Promise.resolve(ctx.sendChunk('end', itemIndex));
+	await sendAgentChunk(ctx, 'end', itemIndex);
 
 	return agentResult;
 }
@@ -404,7 +404,7 @@ export async function toolsAgentExecute(
 					if (memory) {
 						memoryLoads++;
 					}
-					await Promise.resolve(this.sendChunk('begin', itemIndex));
+					await sendAgentChunk(this, 'begin', itemIndex);
 					const eventStream = executorWithTracing.streamEvents(
 						{
 							...invokeParams,
