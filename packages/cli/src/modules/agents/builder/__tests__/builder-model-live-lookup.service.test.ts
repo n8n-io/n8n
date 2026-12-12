@@ -121,7 +121,6 @@ describe('BuilderModelLiveLookupService', () => {
 
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 				projectId,
-				excludePersonalRoute: true,
 				excludeResolvable: true,
 			});
 			expect(result).toEqual({
@@ -512,7 +511,6 @@ describe('BuilderModelLiveLookupService', () => {
 		expect(result).toEqual([{ name: 'Claude Sonnet 4.6', value: 'claude-sonnet-4-6' }]);
 		expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 			projectId,
-			excludePersonalRoute: true,
 			excludeResolvable: true,
 		});
 		// Credential fields are mapped for the provider (anthropic: apiKey + url→baseURL).

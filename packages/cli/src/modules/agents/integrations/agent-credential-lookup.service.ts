@@ -37,14 +37,18 @@ export class AgentCredentialLookupService {
 	async decryptForUser(user: User, projectId: string, credentialId: string, expectedType: string) {
 		const usable = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
 			projectId,
-			excludePersonalRoute: true,
 			excludeResolvable: true,
 		});
-		if (!usable.some((item) => item.id === credentialId)) return null;
-		return await this.decryptForProject(projectId, credentialId, expectedType, {
-			kind: 'user',
-			user,
-		});
+		const credential = usable.find((item) => item.id === credentialId);
+		if (!credential || credential.type !== expectedType) return null;
+		// Resolved as a workflow node's credential is, so a field holding an
+		// expression (e.g. an external secret) reaches the provider as its value.
+		return await decryptAgentCredential(
+			this.credentialsHelper,
+			credential,
+			{ projectId, userId: user.id },
+			{ kind: 'user', user },
+		);
 	}
 
 	/**
@@ -53,23 +57,34 @@ export class AgentCredentialLookupService {
 	 *
 	 * No user is consulted, so this is only for a route that has none and is
 	 * authorised another way. Anything reached by a signed-in caller should use
-	 * `decryptForUser`.
+	 * `decryptForUser`. When `actingUserId` is set (for example, the publisher),
+	 * their personal route is checked only after project and global credentials miss.
 	 */
 	async decryptForProject(
 		projectId: string,
 		credentialId: string,
 		expectedType: string,
 		actor: PolicyActor = { kind: 'system', reason: 'integration' },
+		actingUserId?: string,
 	) {
 		const projectCredentials =
 			await this.credentialsService.findAllCredentialIdsForProject(projectId);
 		// Global credentials are only consulted on a miss: the query reads every
 		// global credential, data column included.
-		const credential =
+		const carried =
 			projectCredentials.find((item) => item.id === credentialId) ??
 			(await this.credentialsService.findAllGlobalCredentialIds(true)).find(
 				(item) => item.id === credentialId,
 			);
+		const credential =
+			carried ??
+			(actingUserId
+				? (
+						await this.credentialsService.findPersonalRouteCredentials(actingUserId, projectId, [
+							credentialId,
+						])
+					)[0]
+				: undefined);
 
 		if (!credential || credential.type !== expectedType) return null;
 		// Resolved as a workflow node's credential is, so a field holding an

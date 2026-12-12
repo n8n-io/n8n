@@ -139,6 +139,33 @@ describe('resolveNodeTool → tool name sanitization', () => {
 		expect(executeInline).toHaveBeenNthCalledWith(2, expect.objectContaining({ ctx: {} }));
 	});
 
+	it('passes the acting user to the executor', async () => {
+		const executeInline = vi.fn().mockResolvedValue({ status: 'success', data: [] });
+		const introspectSupplyDataToolSchema = vi.fn().mockResolvedValue(null);
+		const getByNameAndVersion = vi.fn().mockReturnValue({
+			description: { description: 'HTTP Request Tool' },
+			supplyData: vi.fn(),
+		});
+		Container.set(NodeTypesProxy, { getByNameAndVersion } as unknown as NodeTypesProxy);
+		Container.set(NodeTypes, { getByNameAndVersion } as unknown as NodeTypes);
+		const tool = await resolveNodeTool(baseToolSchema, {
+			executor: {
+				executeInline,
+				introspectSupplyDataToolSchema,
+			} as unknown as EphemeralNodeExecutor,
+			projectId: 'p1',
+			actingUserId: 'user-1',
+		});
+
+		expect(introspectSupplyDataToolSchema).toHaveBeenCalledWith(
+			expect.objectContaining({ actingUserId: 'user-1' }),
+		);
+		await tool.handler!({ url: 'https://example.com' }, {} as never);
+		expect(executeInline).toHaveBeenCalledWith(
+			expect.objectContaining({ actingUserId: 'user-1', ctx: {} }),
+		);
+	});
+
 	it('derives inputSchema from $fromAI node parameters', async () => {
 		const tool = await resolveNodeTool(
 			{

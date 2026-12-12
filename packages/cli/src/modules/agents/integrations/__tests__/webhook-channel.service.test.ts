@@ -219,6 +219,27 @@ describe('WebhookChannelService', () => {
 			await expect(respond()).resolves.toMatchObject({ status: 500 });
 			expect(orchestrator.executeForChatPublished).not.toHaveBeenCalled();
 		});
+
+		it('passes the publisher as actingUserId when decrypting the webhook credential', async () => {
+			const publishedAgent = makeAgent({
+				integrations: [webhook('headerAuth')],
+				activeVersion: { publishedById: 'publisher-1' } as ProjectAgent['activeVersion'],
+			});
+			const { respond, credentials, orchestrator } = makeService(publishedAgent);
+			credentials.decryptForProject.mockResolvedValue({ name: 'X-Api-Key', value: 'key-1' });
+
+			await expect(respond({ input: 'Hi' }, { 'x-api-key': 'key-1' })).resolves.toMatchObject({
+				status: 200,
+			});
+			expect(credentials.decryptForProject).toHaveBeenCalledWith(
+				'project-1',
+				'cred-1',
+				'httpHeaderAuth',
+				undefined,
+				'publisher-1',
+			);
+			expect(orchestrator.executeForChatPublished).toHaveBeenCalled();
+		});
 	});
 
 	describe('with JWT auth', () => {

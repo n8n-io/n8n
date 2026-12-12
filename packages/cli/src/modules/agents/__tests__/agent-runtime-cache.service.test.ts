@@ -100,6 +100,7 @@ function makeService({
 		agentRepository,
 		publisher,
 		reconstructionService,
+		credentialsService,
 		goalBasedFlags,
 		serviceAccountRepository,
 	};
@@ -918,6 +919,60 @@ describe('AgentRuntimeCacheService', () => {
 				attributionUserId: 'user-1',
 				goalBasedFlags: defaultGoalBasedFlags,
 			},
+		);
+	});
+
+	it('uses attributionUserId before publishedById as the personal-route fallback on the credential provider', async () => {
+		const { service, agentRepository, reconstructionService, credentialsService } = makeService();
+		credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
+		credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+		credentialsService.findPersonalRouteCredentials.mockResolvedValue([]);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				activeVersion: {
+					schema: { name: 'Published', model: 'openai:gpt-4o', instructions: 'Ship' },
+					tools: {},
+					publishedById: 'publisher-1',
+				} as Agent['activeVersion'],
+			}),
+		);
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+		await service.getRuntime({
+			agentId,
+			projectId,
+			usePublishedVersion: true,
+			integrationType: 'n8n_chat',
+			attributionUserId: 'caller-1',
+		});
+
+		const provider = reconstructionService.reconstructFromAgentEntity.mock
+			.calls[0][1] as AgentsCredentialProvider;
+		await expect(provider.resolve('cred-personal')).rejects.toThrow('not found or not accessible');
+		expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+			'caller-1',
+			projectId,
+			['cred-personal'],
+		);
+
+		credentialsService.findPersonalRouteCredentials.mockClear();
+
+		await service.getRuntime({
+			agentId,
+			projectId,
+			usePublishedVersion: true,
+			integrationType: 'slack',
+		});
+
+		const slackProvider = reconstructionService.reconstructFromAgentEntity.mock
+			.calls[1][1] as AgentsCredentialProvider;
+		await expect(slackProvider.resolve('cred-personal')).rejects.toThrow(
+			'not found or not accessible',
+		);
+		expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+			'publisher-1',
+			projectId,
+			['cred-personal'],
 		);
 	});
 

@@ -6,6 +6,7 @@ import { CredentialAccessRepository, CredentialsRepository } from '@n8n/db';
 import { NodeConnectionTypes, type INodeType, type INodeTypeDescription } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import { CredentialsService } from '@/credentials/credentials.service';
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
@@ -89,6 +90,7 @@ describe('EphemeralNodeExecutor with deprecated node types', () => {
 		mockInstance(PolicyEnforcementService),
 		credentialAccessRepository,
 		new DeprecatedNodesValidationService(logger, nodesConfig, nodeTypes),
+		mockInstance(CredentialsService),
 	);
 
 	const runAsTool = async (nodeType: string) =>

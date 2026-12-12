@@ -1845,7 +1845,7 @@ export interface InstanceAiBuilderDelegate {
 	getCredentialDefaults?(agentId: string): Promise<AgentCredentialDefaults>;
 	/** The credentials that the agent can use, of `credentialType` when it is set.
 	 *  Agents do not accept every credential that a workflow in the same project
-	 *  accepts, for example the user's personal credentials. Optional for the same
+	 *  accepts. Resolvable credentials stay out. Optional for the same
 	 *  reason as `readAgentArtifact`: without it, setup uses `credentialService.list`. */
 	listAgentCredentials?(
 		agentId: string,

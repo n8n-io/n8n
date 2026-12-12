@@ -83,10 +83,12 @@ export async function buildChatModelNodeModel({
 	projectId,
 	credential,
 	model,
+	actingUserId,
 }: {
 	projectId: string;
 	credential: { id: string; name: string; type: string };
 	model: string;
+	actingUserId?: string;
 }): Promise<ModelConfig> {
 	const found = findChatModelNode(credential.type);
 	if (!found) {
@@ -112,6 +114,7 @@ export async function buildChatModelNodeModel({
 			nodeTypeVersion: found.version,
 			nodeParameters,
 			credentials: { [credential.type]: { id: credential.id, name: credential.name } },
+			...(actingUserId !== undefined ? { actingUserId } : {}),
 		},
 		async (response, { egressFilter, assertAllowedUrl, assertAllowedRequestUrl }) => {
 			const options = getSuppliedModelOptions(response);

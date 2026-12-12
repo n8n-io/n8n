@@ -576,7 +576,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(
 				testUser,
-				{ projectId, excludePersonalRoute: true, excludeResolvable: true },
+				{ projectId, excludeResolvable: true },
 			);
 			expect(toolNamesPassedToBuildFromJson()).toEqual(['Get date']);
 			expect(result.userToolAccessSnapshot?.credentialIds).toEqual([]);
@@ -835,7 +835,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(
 				testUser,
-				{ projectId, excludePersonalRoute: true, excludeResolvable: true },
+				{ projectId, excludeResolvable: true },
 			);
 			expect(integrationsPassedToDescriptors()).toEqual([slackIntegration('cred-1')]);
 		});

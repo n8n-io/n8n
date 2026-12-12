@@ -35,6 +35,8 @@ export type BackgroundSubAgentRunContext = Pick<
 	| 'runType'
 	| 'workflowToolExecutionMode'
 	| 'user'
+	| 'attributionUserId'
+	| 'publishedById'
 	| 'instrumentation'
 	| 'parentWorkspaceHandle'
 	| 'rootSessionCapUsd'
@@ -163,6 +165,10 @@ export class SubAgentBackgroundRunner {
 					runType: context.runType,
 					workflowToolExecutionMode: context.workflowToolExecutionMode,
 					user: context.user,
+					...(context.attributionUserId !== undefined
+						? { attributionUserId: context.attributionUserId }
+						: {}),
+					...(context.publishedById !== undefined ? { publishedById: context.publishedById } : {}),
 					instrumentation: context.instrumentation,
 					abortSignal: abortController.signal,
 					backgroundJobId: jobId,

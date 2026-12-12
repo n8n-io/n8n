@@ -90,34 +90,23 @@ export abstract class CredentialMatcher {
 		requirements: PackageCredentialRequirement[],
 		context: CredentialMatcherContext,
 	): Promise<Map<string, ResolvedCredentialMatch>> {
-		const located = new Map<string, ResolvedCredentialMatch>();
+		if (requirements.length === 0) return new Map();
 
-		for (const usedByAgent of [false, true]) {
-			const references = requirements.filter(
-				(reference) => reference.usedBy.some(({ kind }) => kind === 'agent') === usedByAgent,
-			);
-			if (references.length === 0) continue;
+		const usableCredentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
+			context.user,
+			{
+				projectId: context.projectId,
+				excludePersonalRoute: context.excludePersonalRoute === true,
+			},
+		);
+		const usableTypesById = new Map(
+			usableCredentials.map((credential) => [credential.id, credential.type]),
+		);
+		const { bound, unbound } = partitionByExplicitBinding(requirements, context.credentialBindings);
+		const boundLocated = resolveExplicitBindings(bound, usableTypesById);
+		const resolvedLocated = this.resolve(unbound, usableCredentials, context);
 
-			const usableCredentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
-				context.user,
-				{
-					projectId: context.projectId,
-					excludePersonalRoute: usedByAgent || context.excludePersonalRoute === true,
-				},
-			);
-			const usableTypesById = new Map(
-				usableCredentials.map((credential) => [credential.id, credential.type]),
-			);
-			const { bound, unbound } = partitionByExplicitBinding(references, context.credentialBindings);
-			const boundLocated = resolveExplicitBindings(bound, usableTypesById);
-			const resolvedLocated = this.resolve(unbound, usableCredentials, context);
-
-			for (const [sourceId, match] of [...boundLocated, ...resolvedLocated]) {
-				located.set(sourceId, match);
-			}
-		}
-
-		return located;
+		return new Map([...boundLocated, ...resolvedLocated]);
 	}
 
 	/**

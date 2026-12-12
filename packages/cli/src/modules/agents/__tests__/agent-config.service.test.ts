@@ -1152,7 +1152,7 @@ describe('AgentConfigService', () => {
 				fencedOn(agent),
 			);
 			expect(agent.integrations).toEqual([
-				{ type: 'slack', credentialId: '' },
+				{ type: 'slack', credentialId: 'slack-cred' },
 				{ type: 'n8n_chat', credentialId: '' },
 			]);
 			const saved = agentRepository.saveDraftFenced.mock.calls.at(-1)?.[0];
@@ -1303,7 +1303,6 @@ describe('AgentConfigService', () => {
 
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 				projectId,
-				excludePersonalRoute: true,
 				excludeResolvable: true,
 			});
 			expect(credentialsService.findAllCredentialIdsForProject).not.toHaveBeenCalled();
@@ -2586,6 +2585,107 @@ describe('AgentConfigService', () => {
 			await expect(
 				configPreparation.prepareDefinition(agentId, definition, projectId, member),
 			).rejects.toThrow('Credential "credential-1" is missing or inaccessible.');
+		});
+
+		it('preserves another editor personal credentials when a co-editor saves unrelated edits', async () => {
+			const stored: AgentJsonConfig = {
+				...baseConfig,
+				credential: 'alice-personal-model',
+				mcpServers: [{ ...server, credential: 'alice-personal-mcp' }],
+				integrations: [{ type: 'slack', credentialId: 'alice-personal-slack' }],
+			};
+			const context = makeService();
+			const { integrations, ...storedSchema } = stored;
+			const agent = makeAgent({ schema: storedSchema, integrations });
+			context.agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			// Co-editor cannot list Alice's personal credentials.
+			context.credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+			context.credentialsFinderService.findCredentialForUser.mockResolvedValue(null);
+
+			const result = await context.service.updateConfig(
+				agentId,
+				projectId,
+				{ ...stored, instructions: 'Edited by co-editor' },
+				member,
+				fencedOn(agent),
+			);
+
+			expect(result.config.credential).toBe('alice-personal-model');
+			expect(result.config.mcpServers?.[0]?.credential).toBe('alice-personal-mcp');
+			expect(result.config.integrations?.[0]?.credentialId).toBe('alice-personal-slack');
+		});
+
+		it('clears another editor personal credential when a co-editor modifies its entry', async () => {
+			const stored = withServer({ ...server, credential: 'alice-personal-mcp' });
+			const context = makeService();
+			const agent = makeAgent({ schema: stored });
+			context.agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			context.credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+			context.credentialsFinderService.findCredentialForUser.mockResolvedValue(null);
+
+			const result = await context.service.updateConfig(
+				agentId,
+				projectId,
+				withServer({
+					...server,
+					url: 'https://other.example.test/mcp',
+					credential: 'alice-personal-mcp',
+				}),
+				member,
+				fencedOn(agent),
+			);
+
+			expect(result.config.mcpServers?.[0]?.credential).toBe('');
+		});
+
+		it('preserves unchanged inaccessible personal credentials in prepareDefinition and rejects modified ones', async () => {
+			const stored = withServer({ ...server, credential: 'alice-personal-mcp' });
+			const context = makeService();
+			context.credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+			context.credentialsFinderService.findCredentialForUser.mockResolvedValue(null);
+
+			const unchangedDef: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: { ...stored, instructions: 'Co-editor change' },
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(context.configPreparation, 'validateDefinition').mockResolvedValueOnce(unchangedDef);
+
+			const prepared = await context.configPreparation.prepareDefinition(
+				agentId,
+				unchangedDef,
+				projectId,
+				member,
+				{},
+				stored,
+			);
+			expect(prepared.definition.config?.mcpServers?.[0]?.credential).toBe('alice-personal-mcp');
+
+			const modifiedDef: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: withServer({
+					...server,
+					url: 'https://other.example.test/mcp',
+					credential: 'alice-personal-mcp',
+				}),
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(context.configPreparation, 'validateDefinition').mockResolvedValueOnce(modifiedDef);
+
+			await expect(
+				context.configPreparation.prepareDefinition(
+					agentId,
+					modifiedDef,
+					projectId,
+					member,
+					{},
+					stored,
+				),
+			).rejects.toThrow(
+				'Credential "alice-personal-mcp" at mcpServers.0.credential is missing or inaccessible.',
+			);
 		});
 	});
 
