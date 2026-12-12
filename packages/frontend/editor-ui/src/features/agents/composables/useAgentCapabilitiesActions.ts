@@ -171,19 +171,26 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 	const { showError, showMessage } = useToast();
 	const { projectName } = useAgentProjectBreadcrumb(computed(() => projectId.value));
 
-	let pickerWorkflowDraft: { original?: WorkflowToolRef; draft: WorkflowToolRef } | undefined;
+	// Each draft records its agent. The watcher below clears the drafts only before the next
+	// render, so a read in the same update must also reject the draft of another agent.
+	type DraftOwner = { projectId: string; agentId: string };
+	const currentOwner = (): DraftOwner => ({ projectId: projectId.value, agentId: agentId.value });
+	const isCurrentOwner = (owner: DraftOwner) =>
+		owner.projectId === projectId.value && owner.agentId === agentId.value;
+
+	let pickerWorkflowDraft:
+		| { owner: DraftOwner; original?: WorkflowToolRef; draft: WorkflowToolRef }
+		| undefined;
 	const workflowEditDrafts = new Map<
 		string,
-		{ original: WorkflowToolRef; draft: WorkflowToolRef }
+		{ owner: DraftOwner; original: WorkflowToolRef; draft: WorkflowToolRef }
 	>();
-	watch(
-		[projectId, agentId],
-		() => {
-			pickerWorkflowDraft = undefined;
-			workflowEditDrafts.clear();
-		},
-		{ flush: 'sync' },
-	);
+	// Not a sync watcher: a source can throw while its host unmounts, such as the
+	// NDV's store when the workflow page closes, and that throw aborts the route change.
+	watch([projectId, agentId], () => {
+		pickerWorkflowDraft = undefined;
+		workflowEditDrafts.clear();
+	});
 
 	// Agents keep their skills in the skills module. Inline agents keep them in the node.
 	const skillRefsEnabled = computed(() => !localSkills);
@@ -316,12 +323,13 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				approvalContext: hitlContext(),
 				takeWorkflowToolDraft: () => {
 					if (mode !== 'workflows' || !isCurrent()) return;
-					const draft = pickerWorkflowDraft;
+					const entry = pickerWorkflowDraft;
 					pickerWorkflowDraft = undefined;
-					return draft;
+					if (!entry || !isCurrentOwner(entry.owner)) return;
+					return { original: entry.original, draft: entry.draft };
 				},
 				onWorkflowPublishHelpAccepted: (draft: WorkflowToolRef, original?: WorkflowToolRef) => {
-					if (isCurrent()) pickerWorkflowDraft = { original, draft };
+					if (isCurrent()) pickerWorkflowDraft = { owner: currentOwner(), original, draft };
 				},
 				...(toolGuardrailsEnabled.value && { guardrails: toolGuardrailsWiring(targetAgentId) }),
 				onConfirm: (payload: {
@@ -375,12 +383,20 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				name: AGENT_TOOL_CONFIG_MODAL_KEY,
 				data: {
 					toolRef: tool,
-					...(workflowDraft && isEqual(workflowDraft.original, tool)
+					...(workflowDraft &&
+					isCurrentOwner(workflowDraft.owner) &&
+					isEqual(workflowDraft.original, tool)
 						? { draftToolRef: workflowDraft.draft }
 						: {}),
 					...(tool.type === 'workflow' && {
 						onWorkflowPublishHelpAccepted: (draft: WorkflowToolRef) => {
-							if (isCurrent()) workflowEditDrafts.set(hitlToolKey(tool), { original: tool, draft });
+							if (isCurrent()) {
+								workflowEditDrafts.set(hitlToolKey(tool), {
+									owner: currentOwner(),
+									original: tool,
+									draft,
+								});
+							}
 						},
 					}),
 					customTool,

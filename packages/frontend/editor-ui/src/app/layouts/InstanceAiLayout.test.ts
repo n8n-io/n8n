@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
 import { createComponentRenderer } from '@/__tests__/render';
 import { useLogsStore } from '@/app/stores/logs.store';
+import { useInstanceAiStore } from '@/features/ai/instanceAi/instanceAi.store';
 import InstanceAiLayout from './InstanceAiLayout.vue';
 
 vi.mock('@/app/stores/pushConnection.store', () => ({
@@ -24,21 +25,19 @@ vi.mock('@/features/ai/instanceAi/instanceAi.store', () => ({
 	useInstanceAiStore: vi.fn(() => ({ isOnboardingChromeHidden: () => false })),
 }));
 
-const renderComponent = createComponentRenderer(InstanceAiLayout, {
-	global: {
-		stubs: {
-			AppSidebar: {
-				template: '<div data-test-id="app-sidebar">App Sidebar</div>',
-			},
-			RouterView: {
-				template: '<div>Assistant Content</div>',
-			},
-			Suspense: {
-				template: '<div><slot /></div>',
-			},
-		},
+const stubs = {
+	AppSidebar: {
+		template: '<div data-test-id="app-sidebar">App Sidebar</div>',
 	},
-});
+	LayoutRouterView: {
+		template: '<div>Assistant Content</div>',
+	},
+	Suspense: {
+		template: '<div><slot /></div>',
+	},
+};
+
+const renderComponent = createComponentRenderer(InstanceAiLayout, { global: { stubs } });
 
 describe('InstanceAiLayout', () => {
 	beforeEach(() => {
@@ -65,5 +64,31 @@ describe('InstanceAiLayout', () => {
 		logsStore.toggleOpen(true);
 		renderComponent();
 		expect(logsStore.isOpen).toBe(false);
+	});
+
+	describe('raised content panel', () => {
+		const BaseLayout = {
+			props: ['inset'],
+			template:
+				'<div data-test-id="base-layout" :data-inset="String(!!inset)"><slot name="sidebar" /><slot /></div>',
+		};
+
+		it('shows the content as a raised panel next to the sidebar, like the other pages', () => {
+			const { getByTestId } = renderComponent({ global: { stubs: { ...stubs, BaseLayout } } });
+
+			expect(getByTestId('base-layout')).toHaveAttribute('data-inset', 'true');
+		});
+
+		it('shows no raised panel while an onboarding thread hides the sidebar', () => {
+			vi.mocked(useInstanceAiStore).mockReturnValueOnce({
+				isOnboardingChromeHidden: () => true,
+			} as unknown as ReturnType<typeof useInstanceAiStore>);
+			const { getByTestId, queryByTestId } = renderComponent({
+				global: { stubs: { ...stubs, BaseLayout } },
+			});
+
+			expect(queryByTestId('app-sidebar')).not.toBeInTheDocument();
+			expect(getByTestId('base-layout')).toHaveAttribute('data-inset', 'false');
+		});
 	});
 });

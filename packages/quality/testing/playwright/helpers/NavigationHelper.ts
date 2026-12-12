@@ -89,8 +89,12 @@ export class NavigationHelper {
 	 * Navigate to project settings
 	 * URL: /projects/{projectId}/settings
 	 */
-	async toProjectSettings(projectId: string): Promise<void> {
-		await this.page.goto(`/projects/${projectId}/settings`);
+	/** Each settings page has its own URL. Without a page, the first one opens: General. */
+	async toProjectSettings(
+		projectId: string,
+		page?: 'general' | 'members' | 'external-secrets',
+	): Promise<void> {
+		await this.page.goto(`/projects/${projectId}/settings${page ? `/${page}` : ''}`);
 	}
 
 	/**

@@ -123,6 +123,58 @@ describe('dataTable.store', () => {
 		});
 	});
 
+	describe('setDataTables', () => {
+		it('replaces the list and its count', () => {
+			dataTableStore.dataTables = [createTable({ id: 'old' })];
+			dataTableStore.totalCount = 1;
+			const tables = [createTable({ id: 'dt-1' }), createTable({ id: 'dt-2' })];
+
+			dataTableStore.setDataTables({ data: tables, count: 120 });
+
+			expect(dataTableStore.dataTables.map(({ id }) => id)).toEqual(['dt-1', 'dt-2']);
+			expect(dataTableStore.totalCount).toBe(120);
+		});
+	});
+
+	describe('appendDataTables', () => {
+		it('should add the new tables and update the count', () => {
+			dataTableStore.dataTables = [createTable({ id: 'dt-1' })];
+
+			const added = dataTableStore.appendDataTables({
+				count: 3,
+				data: [createTable({ id: 'dt-2' }), createTable({ id: 'dt-3' })],
+			});
+
+			expect(added.map(({ id }) => id)).toEqual(['dt-2', 'dt-3']);
+			expect(dataTableStore.dataTables.map(({ id }) => id)).toEqual(['dt-1', 'dt-2', 'dt-3']);
+			expect(dataTableStore.totalCount).toBe(3);
+		});
+
+		it('should skip tables that the list has already', () => {
+			dataTableStore.dataTables = [createTable({ id: 'dt-1' }), createTable({ id: 'dt-2' })];
+
+			const added = dataTableStore.appendDataTables({
+				count: 3,
+				data: [createTable({ id: 'dt-2' }), createTable({ id: 'dt-3' })],
+			});
+
+			expect(added.map(({ id }) => id)).toEqual(['dt-3']);
+			expect(dataTableStore.dataTables.map(({ id }) => id)).toEqual(['dt-1', 'dt-2', 'dt-3']);
+		});
+
+		it('should return no tables when the range holds only loaded tables', () => {
+			dataTableStore.dataTables = [createTable({ id: 'dt-1' })];
+
+			const added = dataTableStore.appendDataTables({
+				count: 1,
+				data: [createTable({ id: 'dt-1' })],
+			});
+
+			expect(added).toEqual([]);
+			expect(dataTableStore.dataTables).toHaveLength(1);
+		});
+	});
+
 	describe('createDataTable', () => {
 		it('should create data table and update state', async () => {
 			const mockTable = createTable({ id: 'dt-1', name: 'New Table' });

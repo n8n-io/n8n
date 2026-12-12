@@ -2,6 +2,7 @@ import { fireEvent, render, waitFor } from '@testing-library/vue';
 import { createRouter, createWebHistory } from 'vue-router';
 
 import IconPicker from '.';
+import { updatedIconSet } from '../N8nIcon/icons';
 
 // Mock the lazy-loaded data modules
 // lucideIconData now exports metadata only (no SVG bodies)
@@ -62,6 +63,20 @@ vi.mock('./emojiData', () => ({
 			],
 		},
 	],
+}));
+
+// The n8n brand icons: none by default, so the counts below stay those of the Lucide mock.
+const brandIcons = vi.hoisted(() => ({
+	names: [] as string[],
+	set: {} as Record<string, unknown>,
+}));
+vi.mock('../N8nIcon/brand-picker-icons', () => ({
+	get brandIconNames() {
+		return brandIcons.names;
+	},
+	get brandIconSet() {
+		return brandIcons.set;
+	},
 }));
 
 // Mock is-emoji-supported to always return true in tests
@@ -557,6 +572,64 @@ describe('IconPicker', () => {
 		expect(emittedValue.color).toBe('--node--icon--color--blue');
 	});
 
+	it('clears the icon color with the default swatch', async () => {
+		const { getByTestId, emitted, findAllByTestId } = render(IconPicker, {
+			props: {
+				modelValue: { type: 'icon', value: 'smile', color: '--node--icon--color--blue' },
+				buttonTooltip: 'Select an icon',
+				showColorPicker: true,
+			},
+			global: {
+				plugins: [router],
+				components,
+				stubs: ['N8nIcon', 'N8nButton'],
+			},
+		});
+
+		await fireEvent.click(getByTestId('icon-picker-button'));
+		await fireEvent.click(getByTestId('icon-color-picker-trigger'));
+		expect(getByTestId('icon-color-blue')).toHaveAttribute('aria-checked', 'true');
+
+		await fireEvent.click(getByTestId('icon-color-default'));
+		const icons = await findAllByTestId('icon-picker-icon');
+		await fireEvent.click(icons[0]);
+
+		const emittedValue = (emitted()['update:modelValue'] as unknown[][])[0][0] as Record<
+			string,
+			unknown
+		>;
+		expect(emittedValue.color).toBeUndefined();
+	});
+
+	it('reads the old default gray as the default color', async () => {
+		const { getByTestId, emitted, findAllByTestId } = render(IconPicker, {
+			props: {
+				modelValue: { type: 'icon', value: 'smile', color: '--node--icon--color--neutral' },
+				buttonTooltip: 'Select an icon',
+				showColorPicker: true,
+			},
+			global: {
+				plugins: [router],
+				components,
+				stubs: ['N8nIcon', 'N8nButton'],
+			},
+		});
+
+		await fireEvent.click(getByTestId('icon-picker-button'));
+		await fireEvent.click(getByTestId('icon-color-picker-trigger'));
+		expect(getByTestId('icon-color-default')).toHaveAttribute('aria-checked', 'true');
+
+		await fireEvent.click(getByTestId('icon-color-picker-trigger'));
+		const icons = await findAllByTestId('icon-picker-icon');
+		await fireEvent.click(icons[0]);
+
+		const emittedValue = (emitted()['update:modelValue'] as unknown[][])[0][0] as Record<
+			string,
+			unknown
+		>;
+		expect(emittedValue.color).toBeUndefined();
+	});
+
 	it('does not render the color picker by default', async () => {
 		const { getByTestId, queryByTestId, findAllByTestId } = render(IconPicker, {
 			props: {
@@ -749,5 +822,93 @@ describe('IconPicker', () => {
 		// Should return no results since 'settings' is blocklisted
 		const noResults = await findByTestId('icon-picker-no-results');
 		expect(noResults).toBeVisible();
+	});
+
+	describe('n8n icons', () => {
+		beforeEach(() => {
+			brandIcons.names = ['brand:home', 'brand:inbox'];
+		});
+
+		afterEach(() => {
+			brandIcons.names = [];
+			brandIcons.set = {};
+		});
+
+		function renderPicker() {
+			return render(IconPicker, {
+				props: {
+					modelValue: { type: 'icon', value: 'smile' },
+					buttonTooltip: 'Select an icon',
+				},
+				global: { plugins: [router], components, stubs: ['N8nIcon', 'N8nButton'] },
+			});
+		}
+
+		it('lists the n8n icons first', async () => {
+			const { getByTestId, findAllByTestId, getByText } = renderPicker();
+
+			await fireEvent.click(getByTestId('icon-picker-button'));
+			const icons = await findAllByTestId('icon-picker-icon');
+
+			expect(getByText('n8n icons')).toBeVisible();
+			expect(icons.slice(0, 2).map((icon) => icon.getAttribute('aria-label'))).toEqual([
+				'Home',
+				'Inbox',
+			]);
+		});
+
+		it('lists an icon that draws an n8n icon only in the n8n section', async () => {
+			// "star" draws the n8n star, so it stays out of the Lucide sections.
+			brandIcons.names = ['brand:home', 'brand:inbox', 'brand:star'];
+			brandIcons.set = { 'brand:star': updatedIconSet.star };
+			const { getByTestId, findAllByTestId } = renderPicker();
+
+			await fireEvent.click(getByTestId('icon-picker-button'));
+			const icons = await findAllByTestId('icon-picker-icon');
+			const stars = icons.filter((icon) => icon.getAttribute('aria-label') === 'Star');
+
+			expect(icons.map((icon) => icon.getAttribute('aria-label'))).toContain('Heart');
+			expect(stars).toHaveLength(1);
+			expect(stars[0]).toBe(icons[2]);
+		});
+
+		it('finds an n8n icon by the search words of the icon that draws it', async () => {
+			brandIcons.names = ['brand:home', 'brand:inbox', 'brand:star'];
+			brandIcons.set = { 'brand:star': updatedIconSet.star };
+			const { getByTestId, getByPlaceholderText, findAllByTestId } = renderPicker();
+
+			await fireEvent.click(getByTestId('icon-picker-button'));
+			await findAllByTestId('icon-picker-icon');
+			await fireEvent.update(getByPlaceholderText('Search...'), 'favorite');
+
+			await waitFor(async () => {
+				const icons = await findAllByTestId('icon-picker-icon');
+				expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual(['Star']);
+			});
+		});
+
+		it('saves the outline version of an n8n icon', async () => {
+			const { getByTestId, findAllByTestId, emitted } = renderPicker();
+
+			await fireEvent.click(getByTestId('icon-picker-button'));
+			const icons = await findAllByTestId('icon-picker-icon');
+			await fireEvent.click(icons[0]);
+
+			const [[value]] = emitted('update:modelValue') as Array<[Record<string, unknown>]>;
+			expect(value).toMatchObject({ type: 'icon', value: 'brand:home' });
+		});
+
+		it('finds n8n icons by name before the other icons', async () => {
+			const { getByTestId, getByPlaceholderText, findAllByTestId } = renderPicker();
+
+			await fireEvent.click(getByTestId('icon-picker-button'));
+			await findAllByTestId('icon-picker-icon');
+			await fireEvent.update(getByPlaceholderText('Search...'), 'inbox');
+
+			await waitFor(async () => {
+				const icons = await findAllByTestId('icon-picker-icon');
+				expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual(['Inbox']);
+			});
+		});
 	});
 });

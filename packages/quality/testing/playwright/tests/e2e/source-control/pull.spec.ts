@@ -72,15 +72,15 @@ test.describe(
 
 			// check that all new resources are pulled
 			await n8n.navigate.toProjectSettings(project.id);
-			await expect(n8n.projectSettings.getTitle()).toHaveText(project.name);
+			await n8n.projectSettings.expectProjectNameValue(project.name);
 
-			await n8n.projectTabs.clickCredentialsTab();
+			await n8n.navigate.toCredentials(project.id);
 			await expect(n8n.credentials.cards.getCredential(credential.name)).toBeVisible();
 
-			await n8n.projectTabs.clickVariablesTab();
+			await n8n.page.goto(`/projects/${project.id}/variables`);
 			await expect(n8n.variables.getVariableRow(variable.key)).toBeVisible();
 
-			await n8n.projectTabs.clickWorkflowsTab();
+			await n8n.navigate.toWorkflows(project.id);
 			await expect(n8n.workflows.cards.getFolder(folder.name)).toBeVisible();
 
 			await n8n.workflows.cards.openFolder(folder.name);

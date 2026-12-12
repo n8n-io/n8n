@@ -1,7 +1,7 @@
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { computed, ref } from 'vue';
+import { computed, effectScope, ref } from 'vue';
 
 import type { SkillDetail, SkillListItem } from '@n8n/api-types';
 
@@ -258,6 +258,46 @@ describe('useAgentCapabilitiesActions', () => {
 
 		modalData.data.onRemove();
 		expect(scheduleConfigUpdate).toHaveBeenLastCalledWith({ mcpServers: [notion] });
+	});
+
+	it('lets its host unmount while an agent source throws', () => {
+		// The NDV's agent source throws once the workflow page drops its store.
+		const storeGone = ref(false);
+		const agentId = computed(() => {
+			if (storeGone.value) throw new Error('no workflow document store');
+			return 'agent-1';
+		});
+		const scope = effectScope();
+		scope.run(() => makeActions({}, undefined, { agentId }));
+
+		expect(() => {
+			storeGone.value = true;
+			scope.stop();
+		}).not.toThrow();
+	});
+
+	it("keeps a workflow picker draft for its own agent, also before the switch's update", () => {
+		type PickerData = {
+			data: {
+				takeWorkflowToolDraft: () => { draft: { workflow: string } } | undefined;
+				onWorkflowPublishHelpAccepted: (draft: { workflow: string }) => void;
+			};
+		};
+		const pickerData = () => (openModalWithData.mock.lastCall?.[0] as PickerData).data;
+		const draft = { type: 'workflow', workflow: 'wf-1' };
+		const { actions, agentId } = makeActions();
+
+		actions.onOpenAddToolModal('workflows');
+		pickerData().onWorkflowPublishHelpAccepted(draft);
+		actions.onOpenAddToolModal('workflows');
+		expect(pickerData().takeWorkflowToolDraft()?.draft).toEqual(draft);
+
+		actions.onOpenAddToolModal('workflows');
+		pickerData().onWorkflowPublishHelpAccepted(draft);
+		// No update runs between the switch and the next open.
+		agentId.value = 'agent-2';
+		actions.onOpenAddToolModal('workflows');
+		expect(pickerData().takeWorkflowToolDraft()).toBeUndefined();
 	});
 
 	it('drops registry MCP callbacks that land after an agent switch', () => {

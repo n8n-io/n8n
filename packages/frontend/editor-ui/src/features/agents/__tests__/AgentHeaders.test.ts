@@ -23,6 +23,8 @@ vi.mock('@n8n/i18n', () => ({
 }));
 
 vi.mock('@n8n/design-system', () => ({
+	// ProjectIcon reads the icon color from the design system.
+	getIconColor: () => undefined,
 	N8nText: { template: '<span><slot /></span>' },
 	N8nIcon: { template: '<i v-bind="$attrs" :data-icon="icon"></i>', props: ['icon', 'size'] },
 	N8nButton: {

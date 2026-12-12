@@ -55,6 +55,7 @@ const label = computed(() => props.title || i18n.baseText('instanceAi.sidebar.ch
 
 .label {
 	min-width: 0;
+	font-weight: var(--font-weight--regular);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;

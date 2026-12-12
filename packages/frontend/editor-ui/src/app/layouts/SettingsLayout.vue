@@ -1,43 +1,28 @@
 <script lang="ts" setup>
+import { onMounted } from 'vue';
 import BaseLayout from './BaseLayout.vue';
-import { VIEWS } from '@n8n/frontend-constants/views';
-import { isRouteLocationRaw } from '@/app/utils/typeGuards';
-import { onMounted, ref } from 'vue';
-import type { HistoryState } from 'vue-router';
-import { useRouter } from 'vue-router';
-import SettingsSidebar from '@/app/components/SettingsSidebar.vue';
+import LayoutRouterView from '@/app/components/app/LayoutRouterView.vue';
+import AppSidebar from '@/app/components/app/AppSidebar.vue';
+import { useAiGateway } from '@/app/composables/useAiGateway';
 
-const router = useRouter();
-
-const previousRoute = ref<HistoryState[string] | undefined>();
-
-function onReturn() {
-	const resolvedSettingsRoute = router.resolve({ name: VIEWS.SETTINGS });
-	const resolvedPreviousRoute = isRouteLocationRaw(previousRoute.value)
-		? router.resolve(previousRoute.value)
-		: null;
-	const backRoute =
-		!resolvedPreviousRoute || resolvedPreviousRoute.path.startsWith(resolvedSettingsRoute.path)
-			? { name: VIEWS.HOMEPAGE }
-			: resolvedPreviousRoute;
-
-	void router.push(backRoute);
-}
+// The Gateway credits link in the settings list shows the wallet balance.
+const { fetchWallet, isEnabled } = useAiGateway();
 
 onMounted(() => {
-	previousRoute.value = router.options.history.state.back;
+	if (isEnabled.value) void fetchWallet();
 });
 </script>
 
 <template>
-	<BaseLayout>
+	<BaseLayout inset>
 		<template #sidebar>
-			<SettingsSidebar @return="onReturn" />
+			<AppSidebar />
 		</template>
 
+		<!-- The navigation panel lists the settings pages. -->
 		<div :class="$style.contentContainer" data-settings-scroll-container>
 			<div :class="$style.content">
-				<RouterView />
+				<LayoutRouterView />
 			</div>
 		</div>
 	</BaseLayout>
@@ -45,14 +30,12 @@ onMounted(() => {
 
 <style lang="scss" module>
 .contentContainer {
-	height: 100%;
 	width: 100%;
+	height: 100%;
 	display: flex;
-	overflow: hidden;
 	justify-content: center;
 	padding-top: 70.5px;
 	overflow: auto;
-	background-color: var(--color--background--light-2);
 	position: relative;
 }
 

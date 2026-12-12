@@ -83,7 +83,6 @@ export const legacyFilenameCaseFiles = [
 	'pages/components/NodeCredentials.ts',
 	'pages/components/NotificationsPage.ts',
 	'pages/components/ProjectHeader.ts',
-	'pages/components/ProjectTabsComponent.ts',
 	'pages/components/ResourceCards.ts',
 	'pages/components/ResourceLocator.ts',
 	'pages/components/ResourceMoveModal.ts',

@@ -154,7 +154,9 @@ test.describe(
 
 			await n8n.sideBar.clickPersonalMenuItem();
 			testDataTableName = `Data Table ${nanoid(8)}`;
-			await n8n.projectTabs.clickDataTablesTab();
+			// The header of a listed project has no tabs: the navigation panel lists its pages.
+			const personalProjectId = new URL(n8n.page.url()).pathname.split('/')[2];
+			await n8n.navigate.toDatatables(personalProjectId);
 			await n8n.dataTable.clickAddDataTableAction();
 			await n8n.dataTableComposer.createNewDataTable(testDataTableName);
 		});

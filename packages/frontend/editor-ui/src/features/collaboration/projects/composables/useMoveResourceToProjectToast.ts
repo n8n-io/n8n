@@ -8,7 +8,7 @@ import type { ProjectSharingData } from '../projects.types';
 import ProjectMoveSuccessToastMessage from '../components/ProjectMoveSuccessToastMessage.vue';
 
 interface ShowMoveToProjectToastOptions {
-	resourceType: Exclude<ResourceType, 'dataTable'>;
+	resourceType: Exclude<ResourceType, 'dataTable' | 'agent'>;
 	resourceTypeLabel: string;
 	resourceName: string;
 	targetProject: ProjectSharingData;

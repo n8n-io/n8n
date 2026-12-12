@@ -98,7 +98,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-	<BaseLayout>
+	<!-- Like the other pages, the canvas is a raised panel next to the sidebar. -->
+	<BaseLayout :inset="!isCanvasOnly">
 		<template #header>
 			<AppHeader />
 		</template>

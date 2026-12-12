@@ -65,6 +65,57 @@ describe('components', () => {
 			}
 		});
 
+		it('reads the scroll position of an ancestor that is already scrolled', async () => {
+			const originalOffsetHeight = Object.getOwnPropertyDescriptor(
+				HTMLElement.prototype,
+				'offsetHeight',
+			);
+			Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+				configurable: true,
+				value: itemSize,
+			});
+			// The ancestor scrolls the page. The list starts 50px into its content.
+			const container = document.createElement('div');
+			container.style.overflowY = 'auto';
+			document.body.appendChild(container);
+			const host = document.createElement('div');
+			container.appendChild(host);
+			container.scrollTop = 1000;
+			const listOffset = 50;
+			const rect = vi
+				.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+				.mockImplementation(function (this: HTMLElement) {
+					const top = this === container ? 0 : listOffset - container.scrollTop;
+					return { top } as DOMRect;
+				});
+
+			try {
+				const wrapper = mount(N8nRecycleScroller, {
+					props: { itemSize, itemKey, items, useScrollParent: true },
+					slots: { default: '<template #default="{ item }">{{ item.name }}</template>' },
+					attachTo: host,
+				});
+				await nextTick();
+
+				// 950px into the list is item 9, so the rows from there render.
+				expect(wrapper.text()).toContain('Item 9');
+				expect(wrapper.text()).not.toContain('Item 0');
+
+				const scrollTo = vi.spyOn(container, 'scrollTo');
+				wrapper.vm.scrollToKey('20');
+				expect(scrollTo).toHaveBeenLastCalledWith({ top: 2000 + listOffset, behavior: 'auto' });
+				wrapper.unmount();
+			} finally {
+				rect.mockRestore();
+				container.remove();
+				if (originalOffsetHeight) {
+					Object.defineProperty(HTMLElement.prototype, 'offsetHeight', originalOffsetHeight);
+				} else {
+					Reflect.deleteProperty(HTMLElement.prototype, 'offsetHeight');
+				}
+			}
+		});
+
 		it('keeps positions finite when the item keys are all replaced', async () => {
 			const originalOffsetHeight = Object.getOwnPropertyDescriptor(
 				HTMLElement.prototype,

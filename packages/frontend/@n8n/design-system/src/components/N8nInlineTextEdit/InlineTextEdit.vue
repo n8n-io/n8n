@@ -176,6 +176,9 @@ defineExpose({ forceFocus, forceCancel });
 		width: calc(100% + var(--spacing--xs));
 		height: calc(100% + var(--spacing--2xs));
 		border-radius: var(--radius);
+		// A transparent border at rest, so the hover border fades in and does not
+		// start from the text color.
+		border: 1px solid transparent;
 		background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 		opacity: 0;
 		z-index: 0;
@@ -207,7 +210,6 @@ defineExpose({ forceFocus, forceCancel });
 
 .inlineRenamePreview {
 	width: fit-content;
-	transform: translateY(1.5px);
 	white-space: nowrap;
 	text-overflow: ellipsis;
 	overflow: hidden;

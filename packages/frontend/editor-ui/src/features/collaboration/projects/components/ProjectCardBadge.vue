@@ -12,6 +12,12 @@ import { N8nBadge, N8nTooltip } from '@n8n/design-system';
 import type { DataTableResource } from '@/features/core/dataTable/types';
 import type { AgentListRowResource, AgentResource } from '@/features/agents/types';
 
+/** An agent row can pass only its project, like a data table, without sharing data. */
+type AgentBadgeResource = {
+	resourceType: 'agent';
+	project: { id: string; name: string | null; type: string; icon?: Project['icon'] } | null;
+};
+
 type Props = {
 	resource:
 		| WorkflowResource
@@ -19,7 +25,8 @@ type Props = {
 		| FolderResource
 		| DataTableResource
 		| AgentResource
-		| AgentListRowResource;
+		| AgentListRowResource
+		| AgentBadgeResource;
 	resourceType: ResourceType;
 	resourceTypeLabel: string;
 	personalProject: Project | null;

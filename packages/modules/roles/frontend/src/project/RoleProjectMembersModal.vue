@@ -69,7 +69,7 @@ function navigateToProjectSettings() {
 	emit('update:open', false);
 	void router.push({
 		name: VIEWS.PROJECT_SETTINGS,
-		params: { projectId: props.projectId },
+		params: { projectId: props.projectId, section: 'members' },
 	});
 }
 </script>

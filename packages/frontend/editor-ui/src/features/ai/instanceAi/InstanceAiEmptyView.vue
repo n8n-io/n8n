@@ -1142,7 +1142,7 @@ async function handleWorkflowPreviewExampleUse(
 
 <template>
 	<div :class="$style.chatArea">
-		<InstanceAiViewHeader />
+		<InstanceAiViewHeader :show-history="false" />
 
 		<div :class="$style.contentArea">
 			<div v-if="showProactiveStarter" :class="$style.proactiveLayout">
@@ -1333,7 +1333,6 @@ async function handleWorkflowPreviewExampleUse(
 	min-width: 0;
 	overflow: hidden;
 	position: relative;
-	background-color: var(--color--background--light-2);
 }
 
 .contentArea {

@@ -16,6 +16,8 @@ const props = withDefaults(
 		threadId?: string;
 		/** The credit total of the open thread. Each runtime keeps the totals of its own threads. */
 		threadCreditsUsed?: number;
+		/** Shows the chat history menu. The empty start page has no thread yet, so it hides it. */
+		showHistory?: boolean;
 		/** Passed through to `InstanceAiThreadList` — an embedding host scopes
 		 * and disables the shared history instead of routing through it. */
 		threadList?: {
@@ -28,6 +30,7 @@ const props = withDefaults(
 		title: undefined,
 		threadId: undefined,
 		threadCreditsUsed: undefined,
+		showHistory: true,
 		threadList: undefined,
 	},
 );
@@ -51,7 +54,7 @@ function handleThreadSelect(threadId: string) {
 
 <template>
 	<div :class="$style.header">
-		<div :class="$style.threadHistory">
+		<div v-if="props.showHistory" :class="$style.threadHistory">
 			<InstanceAiThreadList
 				max-height="calc(var(--spacing--5xl) + var(--spacing--4xl) + var(--spacing--3xl))"
 				:filter="threadList?.filter"
