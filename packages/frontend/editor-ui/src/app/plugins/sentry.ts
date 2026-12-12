@@ -21,7 +21,7 @@ const BROWSER_EXTENSION_DENY_URLS = [
 	/^safari-web-extension:\/\//i,
 ];
 
-const BREADCRUMB_URL_KEYS = ['url', 'from', 'to'] as const;
+const BREADCRUMB_URL_KEYS: ReadonlySet<string> = new Set(['url', 'from', 'to']);
 
 const SENSITIVE_HEADERS = new Set(ALWAYS_SENSITIVE_HEADERS);
 
@@ -30,6 +30,11 @@ const REDACTION_OPTIONS: RedactionOptions = {
 	detect: SUPPORTED_PII_CATEGORIES,
 	preserveUrlStructure: true,
 	redactSensitiveKeys: true,
+};
+
+const HOST_REDACTION_OPTIONS: RedactionOptions = {
+	...REDACTION_OPTIONS,
+	placeholder: 'redacted',
 };
 
 const ignoredErrors = [
@@ -85,6 +90,10 @@ function isNonReportableResponseError(error: unknown): boolean {
 	return httpStatusCode >= 400 && httpStatusCode < 500;
 }
 
+function matchesEntryMessage(pattern: string | RegExp, message: string): boolean {
+	return pattern instanceof RegExp ? pattern.test(message) : message === pattern;
+}
+
 function isIgnoredError(error: unknown): boolean {
 	return ignoredErrors.some((entry) => {
 		if (!(error instanceof entry.instanceof)) {
@@ -92,15 +101,18 @@ function isIgnoredError(error: unknown): boolean {
 		}
 
 		if ('message' in entry) {
-			if (entry.message instanceof RegExp) {
-				// Stryker disable next-line StringLiteral: fallback empty string when Error.message is absent; no ignoredErrors regex matches an arbitrary sentinel
-				return entry.message.test(error.message ?? '');
-			}
-			return error.message === entry.message;
+			// Stryker disable next-line StringLiteral: fallback empty string when Error.message is absent; no ignoredErrors regex matches an arbitrary sentinel
+			return matchesEntryMessage(entry.message, error.message ?? '');
 		}
 
 		return true;
 	});
+}
+
+function matchesIgnoredMessage(message: string): boolean {
+	return ignoredErrors.some(
+		(entry) => 'message' in entry && matchesEntryMessage(entry.message, message),
+	);
 }
 
 export function shouldReportError(error: unknown): boolean {
@@ -111,14 +123,50 @@ export function shouldReportError(error: unknown): boolean {
 	return !isNonReportableResponseError(error) && !isIgnoredError(error);
 }
 
-function redactUrl(url: string): string {
-	if (url.startsWith('/')) {
-		const prefix = url.startsWith('//') ? 'https:' : RELATIVE_URL_ORIGIN;
-		const redacted = redactText(`${prefix}${url}`, REDACTION_OPTIONS).text;
-		return redacted.startsWith(prefix) ? redacted.slice(prefix.length) : redacted;
-	}
+function redactSearchParams(params: URLSearchParams): string {
+	return [...params.keys()].map((key) => `${encodeURIComponent(key)}=REDACTED`).join('&');
+}
 
-	return redactText(url, REDACTION_OPTIONS).text;
+function redactPathname(pathname: string): string {
+	return pathname
+		.split('/')
+		.map((segment) =>
+			segment
+				? redactText(`${RELATIVE_URL_ORIGIN}/${segment}`, REDACTION_OPTIONS).text.slice(
+						RELATIVE_URL_ORIGIN.length + 1,
+					)
+				: '',
+		)
+		.join('/');
+}
+
+function redactUrl(url: string): string {
+	try {
+		const parsed = new URL(url, RELATIVE_URL_ORIGIN);
+		const redactedParams = redactSearchParams(parsed.searchParams);
+		const query = redactedParams ? `?${redactedParams}` : '';
+		const lowerUrl = url.toLowerCase();
+
+		if (lowerUrl.startsWith(`${parsed.protocol}//`)) {
+			const host = redactText(parsed.host, HOST_REDACTION_OPTIONS).text;
+			return `${parsed.protocol}//${host}${redactPathname(parsed.pathname)}${query}`;
+		}
+
+		if (lowerUrl.startsWith(parsed.protocol)) {
+			return `${parsed.protocol}${redactText(parsed.pathname, REDACTION_OPTIONS).text}${query}`;
+		}
+
+		if (url.startsWith('//')) {
+			const host = redactText(parsed.host, HOST_REDACTION_OPTIONS).text;
+			return `//${host}${redactPathname(parsed.pathname)}${query}`;
+		}
+
+		const pathname = redactPathname(parsed.pathname);
+		const normalizedPath = url.startsWith('/') ? pathname : pathname.slice(1);
+		return `${normalizedPath}${query}`;
+	} catch {
+		return DEFAULT_PLACEHOLDER;
+	}
 }
 
 function redactRecord(record: Record<string, unknown>): Record<string, unknown> {
@@ -127,26 +175,27 @@ function redactRecord(record: Record<string, unknown>): Record<string, unknown> 
 	return isRecord(redacted) ? redacted : {};
 }
 
+function redactBreadcrumbText(value: string): string {
+	return redactText(value.slice(0, SENTRY_MAX_VALUE_LENGTH), REDACTION_OPTIONS).text;
+}
+
 function formatBreadcrumbArgument(arg: unknown): string {
 	if (arg instanceof Error) {
 		const formatted = arg.message ? `${arg.name}: ${arg.message}` : arg.name;
-		return redactText(formatted, REDACTION_OPTIONS).text;
+		return redactBreadcrumbText(formatted);
 	}
 
 	if ((arg !== null && typeof arg === 'object') || typeof arg === 'function') {
 		return Object.prototype.toString.call(arg);
 	}
 
-	return redactText(String(arg), REDACTION_OPTIONS).text;
+	return redactBreadcrumbText(String(arg));
 }
 
 function redactQueryString(queryString: SentryQueryParams): SentryQueryParams {
 	if (typeof queryString === 'string') {
 		const hasLeadingQuestionMark = queryString.startsWith('?');
-		const params = new URLSearchParams(queryString);
-		const redacted = [...params.keys()]
-			.map((key) => `${encodeURIComponent(key)}=REDACTED`)
-			.join('&');
+		const redacted = redactSearchParams(new URLSearchParams(queryString));
 		return hasLeadingQuestionMark ? `?${redacted}` : redacted;
 	}
 
@@ -165,23 +214,29 @@ export function beforeBreadcrumb(breadcrumb: Sentry.Breadcrumb): Sentry.Breadcru
 	const scrubbed: Sentry.Breadcrumb = { ...breadcrumb };
 
 	if (typeof scrubbed.message === 'string') {
-		scrubbed.message = redactText(scrubbed.message, REDACTION_OPTIONS).text;
+		scrubbed.message = redactBreadcrumbText(scrubbed.message);
 	}
 
 	const data = breadcrumb.data;
 	if (data) {
-		const { arguments: rawArguments, ...restData } = data;
+		const { arguments: rawArguments, ...nonArgumentData } = data;
+		const restData: Record<string, unknown> = {};
+		const urlEntries: Array<[string, string]> = [];
+		for (const [key, value] of Object.entries(nonArgumentData)) {
+			if (BREADCRUMB_URL_KEYS.has(key) && typeof value === 'string') {
+				urlEntries.push([key, value]);
+			} else {
+				restData[key] = value;
+			}
+		}
 		const redactedData = redactRecord(restData);
 		if ('arguments' in data) {
 			redactedData.arguments = Array.isArray(rawArguments)
 				? rawArguments.map(formatBreadcrumbArgument)
 				: formatBreadcrumbArgument(rawArguments);
 		}
-		for (const key of BREADCRUMB_URL_KEYS) {
-			const rawValue = data[key];
-			if (typeof rawValue === 'string') {
-				redactedData[key] = redactUrl(rawValue);
-			}
+		for (const [key, value] of urlEntries) {
+			redactedData[key] = redactUrl(value);
 		}
 		scrubbed.data = redactedData;
 	}
@@ -260,7 +315,8 @@ export function beforeSend(
 	}
 
 	if (!originalException) {
-		if (!event.message?.trim()) {
+		const message = event.message?.trim();
+		if (!message || matchesIgnoredMessage(message)) {
 			return null;
 		}
 	} else if (!shouldReportError(originalException)) {

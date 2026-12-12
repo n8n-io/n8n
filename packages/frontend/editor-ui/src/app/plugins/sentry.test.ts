@@ -249,17 +249,113 @@ describe('beforeBreadcrumb', () => {
 		expect(result.data?.url).toBe('//cdn.example.com/file?apiKey=REDACTED');
 	});
 
-	it('should fail closed on malformed protocol-relative URLs', () => {
+	it.each([
+		[
+			'array query params (key[]=)',
+			'/rest/workflows?tags[]=prod&search=user%40example.com&filter=x',
+			'/rest/workflows?tags%5B%5D=REDACTED&search=REDACTED&filter=REDACTED',
+		],
+		[
+			'apostrophe in query value',
+			"/rest/workflows?search=O'Brien%20account&projectId=p1",
+			'/rest/workflows?search=REDACTED&projectId=REDACTED',
+		],
+		[
+			'apostrophe before OAuth code',
+			"/oauth2/callback?state=it's&code=4/0AbCdEfGh",
+			'/oauth2/callback?state=REDACTED&code=REDACTED',
+		],
+		[
+			'closing parenthesis in query value',
+			'/rest/workflows?filter=(name)&token=secret-token',
+			'/rest/workflows?filter=REDACTED&token=REDACTED',
+		],
+		[
+			'upper-case HTTPS scheme',
+			"HTTPS://app.n8n.cloud/oauth2/callback?code=secret&state=it's",
+			'https://app.n8n.cloud/oauth2/callback?code=REDACTED&state=REDACTED',
+		],
+		[
+			'WebSocket scheme',
+			'wss://user:pass@app.n8n.cloud/rest/push?pushRef=secret-ref',
+			'wss://app.n8n.cloud/rest/push?pushRef=REDACTED',
+		],
+		[
+			'token segment after apostrophe in path',
+			"/users/O'Brien/a1b2c3d4e5f6g7h8?token=secret",
+			"/users/O'Brien/REDACTED?token=REDACTED",
+		],
+		[
+			'IP host with port',
+			'http://192.168.1.10:5678/rest/workflows?token=secret',
+			'http://redacted:5678/rest/workflows?token=REDACTED',
+		],
+		[
+			'non-authority mailto scheme',
+			'mailto:jane@example.com?subject=secret',
+			'mailto:[REDACTED]?subject=REDACTED',
+		],
+		[
+			'relative path without leading slash',
+			'workflow/42?invite=secret-token',
+			'workflow/42?invite=REDACTED',
+		],
+		['empty URL', '', ''],
+	])('should redact URL with %s idempotently', (_, inputUrl, expectedUrl) => {
+		const result = beforeBreadcrumb({
+			category: 'xhr',
+			data: { url: inputUrl },
+		});
+
+		expect(result.data?.url).toBe(expectedUrl);
+		expect(beforeBreadcrumb(result).data?.url).toBe(expectedUrl);
+	});
+
+	it.each([
+		['malformed protocol-relative URL', '//%'],
+		['malformed full URL', 'HTTPS://[invalid?token=secret'],
+	])('should fail closed on %s', (_, malformedUrl) => {
 		const breadcrumb: Sentry.Breadcrumb = {
 			category: 'xhr',
 			data: {
-				url: '//%',
+				url: malformedUrl,
 			},
 		};
 
 		const result = beforeBreadcrumb(breadcrumb);
 
 		expect(result.data?.url).toBe('[REDACTED]');
+	});
+
+	it('should redact non-string URL-named data fields through record redaction', () => {
+		const result = beforeBreadcrumb({
+			category: 'custom',
+			data: {
+				url: { apiKey: 'plain-secret', safe: true },
+			},
+		});
+
+		expect(result.data).toEqual({
+			url: { apiKey: '[REDACTED]', safe: true },
+		});
+	});
+
+	it('should cap oversized breadcrumb messages and console arguments before redacting', () => {
+		const longHex = 'a1b2c3d4'.repeat(100);
+		const breadcrumb: Sentry.Breadcrumb = {
+			category: 'console',
+			message: `User jane@example.com logged ${longHex}`,
+			data: {
+				arguments: [`User jane@example.com payload ${longHex}`],
+			},
+		};
+
+		const result = beforeBreadcrumb(breadcrumb);
+
+		const expectedMessage = `User [REDACTED] logged ${longHex.slice(0, 500 - 'User jane@example.com logged '.length)}`;
+		const expectedArg = `User [REDACTED] payload ${longHex.slice(0, 500 - 'User jane@example.com payload '.length)}`;
+		expect(result.message).toBe(expectedMessage);
+		expect(result.data?.arguments).toEqual([expectedArg]);
 	});
 
 	it('should redact PII and secrets from breadcrumb messages without data', () => {
@@ -387,7 +483,25 @@ describe('beforeSend', () => {
 				apiKey: '[REDACTED]',
 			},
 		});
+
+		const stringHintResult = beforeSend(
+			createErrorEvent({ message: 'Valid message for jane@example.com' }),
+			{ originalException: 'Valid message for jane@example.com' },
+		);
+		expect(stringHintResult).toEqual({
+			message: 'Valid message for [REDACTED]',
+		});
 	});
+
+	it.each([
+		['regex ignored error message', 'ResizeObserver loop limit exceeded'],
+		['exact ignored error message', 'Unauthorized'],
+	])(
+		'should return null when originalException is missing and event.message matches %s',
+		(_, message) => {
+			expect(beforeSend(createErrorEvent({ message }), { originalException: null })).toBeNull();
+		},
+	);
 
 	it('should still drop ignored originalException even when event.message is populated', () => {
 		const event = createErrorEvent({ message: 'Client error' });
@@ -602,12 +716,16 @@ describe('beforeSend', () => {
 
 	it('should handle partial request objects and exceptions without value strings', () => {
 		const urlOnlyEvent = createErrorEvent({
-			request: { url: 'https://app.n8n.cloud/workflow/1?token=secret' },
+			request: {
+				url: "https://app.n8n.cloud/rest/workflows?tags[]=prod&search=O'Brien&token=secret",
+			},
 			exception: { values: [{ type: 'Error' }] },
 		});
 		const urlOnlyResult = beforeSend(urlOnlyEvent, { originalException: new Error('boom') });
 		expect(urlOnlyResult).toEqual({
-			request: { url: 'https://app.n8n.cloud/workflow/1?token=REDACTED' },
+			request: {
+				url: 'https://app.n8n.cloud/rest/workflows?tags%5B%5D=REDACTED&search=REDACTED&token=REDACTED',
+			},
 			exception: { values: [{ type: 'Error' }] },
 		});
 		expect(urlOnlyResult?.request).not.toHaveProperty('data');
