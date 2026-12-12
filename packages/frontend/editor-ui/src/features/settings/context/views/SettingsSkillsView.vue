@@ -45,19 +45,20 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nCheckbox,
+	N8nCombobox2,
 	N8nEnterpriseReadinessBadge,
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
 	N8nPopover,
 	N8nSettingsLayout,
+	N8nSelect2,
 	N8nSettingsPageHeader,
 	N8nSwitch,
 	N8nText,
 	N8nTabs,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type { ActionDropdownItem } from '@n8n/design-system';
 import type { TableOptions } from '@n8n/design-system/legacy';
 
@@ -292,6 +293,9 @@ const agentFilterOptions = computed(() =>
 		? [selectedAgent.value, ...agentOptions.value]
 		: agentOptions.value,
 );
+const agentItems = computed(() =>
+	agentFilterOptions.value.map((agent) => ({ value: agent.id, label: agent.name })),
+);
 const creators = ref<SkillUserDto[]>([]);
 const loadFailed = ref(false);
 const mcpSkillsEnabled = computed(() => posthogStore.isFeatureEnabled(MCP_SKILLS_EXTENSION_FLAG));
@@ -322,6 +326,13 @@ const scopeFilterOptions = computed(() =>
 function creatorLabel(creator: SkillUserDto): string {
 	return preferenceUserName(creator) || creator.id;
 }
+
+const creatorItems = computed(() =>
+	creators.value.map((creator) => ({
+		value: creator.id,
+		label: creatorLabel(creator),
+	})),
+);
 
 const sourceFilterOptions = computed(() =>
 	skillsStore.sources
@@ -491,6 +502,12 @@ async function setFilter(key: Exclude<keyof SkillFilters, 'sourceIds'>, value: u
 	await resetPage();
 }
 
+function onSourceFilter(value: string | string[] | undefined) {
+	const sourceIds = Array.isArray(value) ? value : value ? [value] : [];
+	filters.value = { ...filters.value, sourceIds };
+	void resetPage();
+}
+
 /** Keeps the picked agent, so its name still shows when a later search leaves it out. */
 async function onAgentFilter(value: unknown) {
 	selectedAgent.value = agentFilterOptions.value.find((agent) => agent.id === value) ?? null;
@@ -514,7 +531,22 @@ async function searchAgents(term = '') {
 	}
 }
 
-const onAgentSearch = useDebounceFn(searchAgents, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+const searchAgentsDebounced = useDebounceFn(
+	searchAgents,
+	getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH),
+);
+
+// The combobox writes the selected label, or the raw id, into the input and emits it
+// as a search, including when the menu closes. That text is not a query.
+let requestedAgentQuery = '';
+
+function onAgentSearch(term: string) {
+	const selected = selectedAgent.value;
+	const query = term === selected?.id || term === selected?.name ? '' : term;
+	if (query === requestedAgentQuery) return;
+	requestedAgentQuery = query;
+	void searchAgentsDebounced(query);
+}
 
 // Only the newest read fills the creators, so a slow earlier one cannot win.
 const { next: nextCreatorsLoad } = useLatestFetch();
@@ -1376,6 +1408,7 @@ onMounted(async () => {
 				v-if="!showRecommendedEmptyState"
 				v-model="search"
 				:class="$style.search"
+				size="medium"
 				:placeholder="
 					i18n.baseText(
 						skillSyncEnabled
@@ -1406,22 +1439,15 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nSelect
-						:model-value="filters.scope"
+					<N8nSelect2
+						:model-value="filters.scope || undefined"
 						size="medium"
-						filterable
 						clearable
 						:placeholder="i18n.baseText('settings.context.skills.filter.all')"
+						:items="scopeFilterOptions"
 						data-test-id="skills-filter-scope"
 						@update:model-value="setFilter('scope', $event)"
-					>
-						<N8nOption
-							v-for="option in scopeFilterOptions"
-							:key="option.value"
-							:value="option.value"
-							:label="option.label"
-						/>
-					</N8nSelect>
+					/>
 				</div>
 				<div :class="$style.filter">
 					<N8nInputLabel
@@ -1430,25 +1456,18 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nSelect
-						:model-value="filters.agentId"
+					<N8nCombobox2
+						:model-value="filters.agentId || undefined"
 						size="medium"
-						filterable
-						remote
-						:remote-method="onAgentSearch"
-						:loading="agentsLoading"
 						clearable
+						ignore-filter
+						:loading="agentsLoading"
 						:placeholder="i18n.baseText('settings.context.skills.filter.anyAgent')"
+						:items="agentItems"
 						data-test-id="skills-filter-agent"
 						@update:model-value="onAgentFilter"
-					>
-						<N8nOption
-							v-for="agent in agentFilterOptions"
-							:key="agent.id"
-							:value="agent.id"
-							:label="agent.name"
-						/>
-					</N8nSelect>
+						@update:search-term="onAgentSearch"
+					/>
 				</div>
 				<div :class="$style.filter">
 					<N8nInputLabel
@@ -1457,22 +1476,15 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nSelect
-						:model-value="filters.createdById"
+					<N8nCombobox2
+						:model-value="filters.createdById || undefined"
 						size="medium"
-						filterable
 						clearable
 						:placeholder="i18n.baseText('settings.context.skills.filter.anyone')"
+						:items="creatorItems"
 						data-test-id="skills-filter-created-by"
 						@update:model-value="setFilter('createdById', $event)"
-					>
-						<N8nOption
-							v-for="creator in creators"
-							:key="creator.id"
-							:value="creator.id"
-							:label="creatorLabel(creator)"
-						/>
-					</N8nSelect>
+					/>
 				</div>
 				<div v-if="skillSyncEnabled" :class="$style.filter">
 					<N8nInputLabel
@@ -1481,24 +1493,16 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nSelect
-						v-model="filters.sourceIds"
+					<N8nCombobox2
+						:model-value="filters.sourceIds"
 						size="medium"
 						multiple
-						filterable
 						clearable
-						collapse-tags
 						:placeholder="i18n.baseText('settings.context.skills.filter.allSources')"
+						:items="sourceFilterOptions"
 						data-test-id="skills-filter-source"
-						@update:model-value="resetPage"
-					>
-						<N8nOption
-							v-for="source in sourceFilterOptions"
-							:key="source.value"
-							:value="source.value"
-							:label="source.label"
-						/>
-					</N8nSelect>
+						@update:model-value="onSourceFilter"
+					/>
 				</div>
 			</ResourceFiltersDropdown>
 			<span :class="$style.spacer" />

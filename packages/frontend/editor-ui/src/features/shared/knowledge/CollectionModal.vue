@@ -14,15 +14,14 @@ import {
 	N8nDialogBody,
 	N8nDialogFooter,
 	N8nFormInput,
+	N8nCombobox2,
 	N8nInputLabel,
 	N8nText,
+	type IconOrEmoji,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
-import type { IconOrEmoji } from '@n8n/design-system';
 import { ResponseError } from '@n8n/rest-api-client';
 
 import type { Rule, RuleGroup } from '@/Interface';
-import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import { DEFAULT_PROJECT_ICON } from '@/features/collaboration/projects/projects.constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import {
@@ -107,10 +106,12 @@ const projectOptions = computed<ProjectOption[]>(() =>
 	}),
 );
 
-const selectedProjectIcon = computed(
-	() =>
-		projectOptions.value.find((option) => option.id === form.projectId)?.icon ??
-		DEFAULT_PROJECT_ICON,
+const projectItems = computed(() =>
+	projectOptions.value.map((option) => ({
+		value: option.id,
+		label: option.label,
+		icon: option.icon,
+	})),
 );
 
 // The personal project comes first, so it is the default. The list loads after the dialog
@@ -378,30 +379,15 @@ watch(
 					:label="i18n.baseText('settings.context.collections.modal.project.label')"
 					color="text-dark"
 				>
-					<N8nSelect
+					<N8nCombobox2
 						v-model="form.projectId"
+						:items="projectItems"
 						size="large"
-						filterable
 						:disabled="Boolean(fixedProjectId)"
-						:no-match-text="i18n.baseText('settings.context.collections.modal.project.noMatch')"
+						:empty-text="i18n.baseText('settings.context.collections.modal.project.noMatch')"
 						:teleported="false"
 						data-test-id="collection-project-select"
-					>
-						<template #prefix>
-							<ProjectIcon :icon="selectedProjectIcon" size="mini" border-less />
-						</template>
-						<N8nOption
-							v-for="option in projectOptions"
-							:key="option.id"
-							:value="option.id"
-							:label="option.label"
-						>
-							<div :class="$style.option">
-								<ProjectIcon :icon="option.icon" size="mini" border-less />
-								<span>{{ option.label }}</span>
-							</div>
-						</N8nOption>
-					</N8nSelect>
+					/>
 				</N8nInputLabel>
 				<N8nText :class="$style.hint" tag="p" size="small" color="text-light">
 					{{ projectHint ?? i18n.baseText('settings.context.collections.modal.project.hint') }}
@@ -452,11 +438,5 @@ watch(
 .counter {
 	flex-shrink: 0;
 	margin-left: auto;
-}
-
-.option {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
 }
 </style>
