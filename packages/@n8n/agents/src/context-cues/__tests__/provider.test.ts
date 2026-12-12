@@ -1,6 +1,7 @@
 import type { EmbeddingModel } from 'ai';
 import { MockEmbeddingModelV3 } from 'ai/test';
 
+import { CALL_TOOL_TOOL_NAME } from '../../runtime/tools/tool-catalog';
 import type { ContextCueRequest } from '../../types/runtime/agent-runtime';
 import type { AgentMessage } from '../../types/sdk/message';
 import {
@@ -107,6 +108,80 @@ describe('buildContextCueQuery', () => {
 			user('Insert rows <script>x</script> using {{ $json.id }}\n```sql\nSELECT 1;\n```'),
 		]);
 		expect(withCode.intent).toBe('Insert rows x using');
+	});
+
+	it('names the tool that a call_tool call runs, with its argument keys', () => {
+		const query = buildContextCueQuery([
+			user('Build it'),
+			{
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'c1',
+						toolName: CALL_TOOL_TOOL_NAME,
+						input: { tool: 'search_nodes', arguments: { query: 'slack' } },
+						state: 'resolved',
+						output: 'NODE RESULT',
+					},
+				],
+			},
+		]);
+
+		expect(query.step).toBe('Called search_nodes with query');
+
+		const withoutTool = buildContextCueQuery([
+			user('Build it'),
+			{
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'c2',
+						toolName: CALL_TOOL_TOOL_NAME,
+						input: { tool: '', arguments: { query: 'slack' } },
+						state: 'resolved',
+						output: 'NODE RESULT',
+					},
+				],
+			},
+		]);
+		expect(withoutTool.step).toBe('Called call_tool with tool, arguments');
+	});
+
+	it.each([
+		[
+			'the tool it runs, without arguments that are not an object',
+			{ tool: 'run', arguments: [1] },
+			'Called run',
+		],
+		[
+			'only the outer tool of a nested call_tool',
+			{
+				tool: CALL_TOOL_TOOL_NAME,
+				arguments: { tool: 'search_nodes', arguments: { query: 'slack' } },
+			},
+			'Called call_tool with tool, arguments',
+		],
+	])('names %s', (_, input, step) => {
+		const query = buildContextCueQuery([
+			user('Build it'),
+			{
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'c1',
+						toolName: CALL_TOOL_TOOL_NAME,
+						input,
+						state: 'resolved',
+						output: 'RESULT',
+					},
+				],
+			},
+		]);
+
+		expect(query.step).toBe(step);
 	});
 });
 

@@ -1,3 +1,5 @@
+import { resolveBuilderToolName, unwrapToolCatalogCall } from '@n8n/api-types';
+import { isRecord } from '@n8n/utils/is-record';
 import {
 	type AgentMessage,
 	type ContextCueProvider,
@@ -57,9 +59,32 @@ const INSTANCE_AI_STOPWORDS = [
 /** The service adds this block to the user's message text. */
 const INSTANCE_AI_INJECTED_TAGS = ['thread-context'];
 
+/**
+ * Most failed calls report `success: false`. A denied call reports `denied: true`.
+ * A `run_workflow` that started no execution reports an empty `executionId`.
+ */
 function isFailedOutput(output: unknown): boolean {
 	return (
-		typeof output === 'object' && output !== null && 'success' in output && output.success === false
+		isRecord(output) &&
+		(output.success === false || output.denied === true || output.executionId === '')
+	);
+}
+
+/** A failed `get_workflow_as_code` reports only an error text, not `success: false`. */
+function hasErrorText(output: unknown): boolean {
+	return isRecord(output) && typeof output.error === 'string';
+}
+
+/**
+ * The tool catalog answers a `call_tool` call to a tool it does not run with
+ * `{ error }` or `{ error, didYouMean }`. Successful tool outputs can also have
+ * an `error` key, for example `error: null` after a verification that passed.
+ */
+function isToolCatalogMiss(output: unknown): boolean {
+	return (
+		isRecord(output) &&
+		typeof output.error === 'string' &&
+		Object.keys(output).every((key) => key === 'error' || key === 'didYouMean')
 	);
 }
 
@@ -78,11 +103,16 @@ function detectInstanceAiCuePhases(messages: readonly AgentMessage[]): Set<Insta
 		}
 		for (const part of message.content) {
 			if (part.type !== 'tool-call' || part.state !== 'resolved' || part.canceled) continue;
-			// Denied or failed calls report `success: false` and change no workflow.
+			// Denied or failed calls change no workflow.
 			if (isFailedOutput(part.output)) continue;
-			const name = part.toolName;
+			// In tool catalog mode, `call_tool` runs the build and read tools.
+			const call = unwrapToolCatalogCall(part.toolName, isRecord(part.input) ? part.input : {});
+			if (call.toolName !== part.toolName && isToolCatalogMiss(part.output)) continue;
+			// A call can use a former tool name, such as `verify-built-workflow`.
+			const name = resolveBuilderToolName(call.toolName, call.args.action);
+			// A failed execution still ran the workflow, so its error text does not matter here.
 			if (AFTER_BUILD_TOOLS.has(name)) phases.add('after-build');
-			if (EDITING_TOOLS.has(name)) phases.add('editing');
+			if (EDITING_TOOLS.has(name) && !hasErrorText(part.output)) phases.add('editing');
 			if (name === DOMAIN_TOOL_IDS.BUILD_WORKFLOW) {
 				// A second build in the same turn changes the workflow the first one saved.
 				if (builtThisTurn) phases.add('editing');
