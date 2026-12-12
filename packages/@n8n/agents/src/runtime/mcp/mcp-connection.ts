@@ -259,9 +259,10 @@ export class McpConnection {
 			const result = (await this.client.callTool({ name, arguments: args }, CallToolResultSchema, {
 				...(options?.abortSignal ? { signal: options.abortSignal } : {}),
 				...(this.config.callTimeoutMs !== undefined ? { timeout: this.config.callTimeoutMs } : {}),
-				// Reset the SDK's 60s idle timeout on progress notifications so a
-				// long-running MCP call that streams progress stays alive, while
-				// a stalled call (no progress) dies at the idle deadline.
+				// The SDK sends _meta.progressToken only when onprogress is defined.
+				// Progress resets the idle timeout, which defaults to 60s and can
+				// be overridden with callTimeoutMs.
+				onprogress: () => {},
 				resetTimeoutOnProgress: true,
 			})) as McpCallToolResult;
 			await this.notifyToolCallSettled({

@@ -374,7 +374,7 @@ describe('McpConnection - tool call settled callback', () => {
 		expect(onToolCallSettled).toHaveBeenCalledWith({ toolName: 'echo', success: false });
 	});
 
-	it('passes resetTimeoutOnProgress: true to the SDK client so stalled calls die at the idle deadline', async () => {
+	it('passes progress options to the SDK client', async () => {
 		const conn = new McpConnection({
 			name: 's1',
 			url: 'https://example.test/mcp',
@@ -388,11 +388,12 @@ describe('McpConnection - tool call settled callback', () => {
 		expect(clientCallTool).toHaveBeenCalledTimes(1);
 		const callArgs = clientCallTool.mock.calls[0];
 		// callTool(request, resultSchema, options)
-		const options = callArgs[2] as { resetTimeoutOnProgress?: boolean };
+		const options = callArgs[2] as { resetTimeoutOnProgress?: boolean; onprogress?: unknown };
 		expect(options.resetTimeoutOnProgress).toBe(true);
+		expect(options.onprogress).toEqual(expect.any(Function));
 	});
 
-	it('forwards abortSignal alongside resetTimeoutOnProgress when provided', async () => {
+	it('forwards abortSignal alongside progress options when provided', async () => {
 		const conn = new McpConnection({
 			name: 's1',
 			url: 'https://example.test/mcp',
@@ -407,9 +408,11 @@ describe('McpConnection - tool call settled callback', () => {
 		const options = clientCallTool.mock.calls[0][2] as {
 			signal?: AbortSignal;
 			resetTimeoutOnProgress?: boolean;
+			onprogress?: unknown;
 		};
 		expect(options.signal).toBe(controller.signal);
 		expect(options.resetTimeoutOnProgress).toBe(true);
+		expect(options.onprogress).toEqual(expect.any(Function));
 	});
 });
 
