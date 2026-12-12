@@ -55,7 +55,7 @@ jobs:
           set -euo pipefail
           mapfile -t files < <(git diff --name-only "$BASELINE_SHA" HEAD -- 'packages/*.ts')
           test "${#files[@]}" -gt 0
-          pnpm exec biome format "${files[@]}"
+          pnpm exec biome ci "${files[@]}"
       - name: Editor typecheck
         if: always() && steps.build.outcome == 'success'
         run: pnpm --filter n8n-editor-ui typecheck

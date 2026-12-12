@@ -13,6 +13,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Setup and build
         uses: ./.github/actions/setup-nodejs
       - name: Memory diagnostics
@@ -43,6 +44,16 @@ jobs:
       - name: CLI lint
         if: ${{ !cancelled() }}
         run: pnpm --filter n8n lint
+      - name: Enforce formatting of changed TypeScript files
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          BASELINE_SHA: a97dac0ff94309fc6c6ae4e45590cdabe50f8e40
+        run: |
+          set -euo pipefail
+          mapfile -d '' -t files < <(git diff --diff-filter=ACM --name-only -z "$BASELINE_SHA" HEAD -- 'packages/*.ts')
+          test "${#files[@]}" -gt 0
+          pnpm exec biome ci "${files[@]}"
       - name: Critical and high dependency audit
         if: ${{ !cancelled() }}
         run: pnpm audit --audit-level high
