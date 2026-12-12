@@ -2,6 +2,7 @@ import { telegramHitl } from './telegram-hitl';
 import { AgentIntegrationConfig } from '@n8n/api-types';
 import type { RichCardComponentType } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { AgentsConfig } from '@n8n/config';
 import { OutboundHttp } from '@n8n/backend-network';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
@@ -60,7 +61,8 @@ const ALLOWED_UPDATES = [
  *   guaranteeing well-formed Markdown on every post.
  *
  * The adapter runs in webhook mode when a public `WEBHOOK_URL` is configured,
- * otherwise it falls back to polling for local dev.
+ * otherwise it falls back to polling for local dev. `N8N_AGENTS_TELEGRAM_MODE`
+ * overrides the detection.
  */
 @Service()
 export class TelegramIntegration extends AgentChatIntegration {
@@ -200,6 +202,7 @@ export class TelegramIntegration extends AgentChatIntegration {
 		private readonly agentRepository: AgentRepository,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly outboundHttp: OutboundHttp,
+		private readonly agentsConfig: AgentsConfig,
 	) {
 		super();
 	}
@@ -376,8 +379,14 @@ export class TelegramIntegration extends AgentChatIntegration {
 		return normalized;
 	}
 
-	/** Webhook when we have a public URL, polling otherwise (local dev). */
+	/**
+	 * `N8N_AGENTS_TELEGRAM_MODE` when set to `polling` or `webhook`. Otherwise webhook when
+	 * we have a public URL, polling otherwise (local dev).
+	 */
 	private getMode(): 'webhook' | 'polling' {
+		const { telegramMode } = this.agentsConfig;
+		if (telegramMode === 'polling' || telegramMode === 'webhook') return telegramMode;
+
 		const baseUrl = this.urlService.getWebhookBaseUrl();
 		const isPublic = baseUrl.startsWith('https://') && !baseUrl.includes('localhost');
 		return isPublic ? 'webhook' : 'polling';

@@ -64,3 +64,32 @@ describe('AgentsConfig approvals', () => {
 		expect(config.humanReviewEnabled).toBe(expected.length > 0);
 	});
 });
+
+describe('AgentsConfig Telegram mode', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		vi.restoreAllMocks();
+		Container.reset();
+	});
+
+	it.each([
+		[undefined, 'auto'],
+		['auto', 'auto'],
+		['polling', 'polling'],
+		['webhook', 'webhook'],
+	] as const)('parses N8N_AGENTS_TELEGRAM_MODE=%s as %s', (value, expected) => {
+		vi.stubEnv('N8N_AGENTS_TELEGRAM_MODE', value);
+		Container.reset();
+
+		expect(Container.get(AgentsConfig).telegramMode).toBe(expected);
+	});
+
+	it('falls back to auto on invalid values', () => {
+		const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		vi.stubEnv('N8N_AGENTS_TELEGRAM_MODE', 'longpoll');
+		Container.reset();
+
+		expect(Container.get(AgentsConfig).telegramMode).toBe('auto');
+		expect(warnSpy).toHaveBeenCalled();
+	});
+});
