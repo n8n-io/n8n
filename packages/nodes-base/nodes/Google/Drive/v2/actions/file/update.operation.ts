@@ -5,6 +5,7 @@ import type {
 	INodeProperties,
 } from 'n8n-workflow';
 import { NodeOperationError, requestPath } from 'n8n-workflow';
+import { Readable } from 'stream';
 
 import { updateDisplayOptions } from '@utils/utilities';
 
@@ -178,57 +179,63 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 		const { contentLength, fileContent } = binaryData;
 		mimeType = binaryData.mimeType;
 
-		if (Buffer.isBuffer(fileContent)) {
-			await googleApiRequest.call(
-				this,
-				'PATCH',
-				requestPath`/upload/drive/v3/files/${fileId}`,
-				fileContent,
-				{
-					uploadType: 'media',
-					supportsAllDrives: true,
-				},
-				undefined,
-				{
-					headers: {
-						'Content-Type': mimeType,
-						'Content-Length': contentLength,
+		try {
+			if (Buffer.isBuffer(fileContent)) {
+				await googleApiRequest.call(
+					this,
+					'PATCH',
+					requestPath`/upload/drive/v3/files/${fileId}`,
+					fileContent,
+					{
+						uploadType: 'media',
+						supportsAllDrives: true,
 					},
-				},
-			);
-		} else {
-			const resumableUpload = await googleApiRequest.call(
-				this,
-				'PATCH',
-				requestPath`/upload/drive/v3/files/${fileId}`,
-				undefined,
-				{ uploadType: 'resumable', supportsAllDrives: true },
-				undefined,
-				{
-					returnFullResponse: true,
-				},
-			);
-			const uploadUrl = resumableUpload.headers.location;
-
-			let offset = 0;
-			for await (const chunk of fileContent) {
-				const nextOffset = offset + Number(chunk.length);
-				try {
-					await this.helpers.httpRequest({
-						method: 'PUT',
-						url: uploadUrl,
+					undefined,
+					{
 						headers: {
-							'Content-Length': chunk.length,
-							'Content-Range': `bytes ${offset}-${nextOffset - 1}/${contentLength}`,
+							'Content-Type': mimeType,
+							'Content-Length': contentLength,
 						},
-						body: chunk,
-					});
-				} catch (error) {
-					if (error.response?.status !== 308) {
-						throw new NodeOperationError(this.getNode(), error as Error, { itemIndex: i });
+					},
+				);
+			} else {
+				const resumableUpload = await googleApiRequest.call(
+					this,
+					'PATCH',
+					requestPath`/upload/drive/v3/files/${fileId}`,
+					undefined,
+					{ uploadType: 'resumable', supportsAllDrives: true },
+					undefined,
+					{
+						returnFullResponse: true,
+					},
+				);
+				const uploadUrl = resumableUpload.headers.location;
+
+				let offset = 0;
+				for await (const chunk of fileContent) {
+					const nextOffset = offset + Number(chunk.length);
+					try {
+						await this.helpers.httpRequest({
+							method: 'PUT',
+							url: uploadUrl,
+							headers: {
+								'Content-Length': chunk.length,
+								'Content-Range': `bytes ${offset}-${nextOffset - 1}/${contentLength}`,
+							},
+							body: chunk,
+						});
+					} catch (error) {
+						if (error.response?.status !== 308) {
+							throw new NodeOperationError(this.getNode(), error as Error, { itemIndex: i });
+						}
 					}
+					offset = nextOffset;
 				}
-				offset = nextOffset;
+			}
+		} finally {
+			if (fileContent instanceof Readable) {
+				fileContent.destroy();
 			}
 		}
 	}

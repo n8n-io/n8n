@@ -1,4 +1,4 @@
-import type { Readable } from 'stream';
+import { Readable } from 'stream';
 
 import { sleep } from '@n8n/utils/sleep';
 import {
@@ -553,61 +553,68 @@ export async function bulkImportItems(
 
 	// group_id is required by the API; empty picker = the board's top group.
 	let groupId = groupIdParam;
-	if (!groupId) {
-		const groupIds = await fetchBoardGroupIds(client, 0, boardId);
-		if (groupIds.length === 0) {
-			throw new NodeOperationError(this.getNode(), `Board ${boardId} has no groups`, {
-				itemIndex: 0,
-			});
+	let jobId: string;
+	try {
+		if (!groupId) {
+			const groupIds = await fetchBoardGroupIds(client, 0, boardId);
+			if (groupIds.length === 0) {
+				throw new NodeOperationError(this.getNode(), `Board ${boardId} has no groups`, {
+					itemIndex: 0,
+				});
+			}
+			groupId = groupIds[0];
 		}
-		groupId = groupIds[0];
-	}
 
-	// on_match only exists on ingest_items (backfill always creates).
-	const onMatchBehaviour = isBackfill
-		? 'none'
-		: (this.getNodeParameter('bulkImportOnMatch', 0, 'none') as string);
-	let onMatch: IDataObject | null = null;
-	if (onMatchBehaviour !== 'none') {
-		const matchColumnId = this.getNodeParameter('bulkImportMatchColumnId', 0) as string;
-		onMatch = { behaviour: onMatchBehaviour, match_column_id: matchColumnId };
-	}
+		// on_match only exists on ingest_items (backfill always creates).
+		const onMatchBehaviour = isBackfill
+			? 'none'
+			: (this.getNodeParameter('bulkImportOnMatch', 0, 'none') as string);
+		let onMatch: IDataObject | null = null;
+		if (onMatchBehaviour !== 'none') {
+			const matchColumnId = this.getNodeParameter('bulkImportMatchColumnId', 0) as string;
+			onMatch = { behaviour: onMatchBehaviour, match_column_id: matchColumnId };
+		}
 
-	const startMutation = isBackfill
-		? `mutation ($boardId: ID!, $groupId: ID!) {
+		const startMutation = isBackfill
+			? `mutation ($boardId: ID!, $groupId: ID!) {
 				backfill_items(board_id: $boardId, group_id: $groupId) { job_id upload_url }
 			}`
-		: `mutation ($boardId: ID!, $groupId: ID!, $onMatch: OnMatchInput) {
+			: `mutation ($boardId: ID!, $groupId: ID!, $onMatch: OnMatchInput) {
 				ingest_items(board_id: $boardId, group_id: $groupId, on_match: $onMatch) { job_id upload_url }
 			}`;
-	const startVariables: Record<string, unknown> = { boardId, groupId };
-	if (!isBackfill) startVariables.onMatch = onMatch;
+		const startVariables: Record<string, unknown> = { boardId, groupId };
+		if (!isBackfill) startVariables.onMatch = onMatch;
 
-	const startData = await client.execute(startMutation, 0, startVariables);
-	const jobInit = (startData[isBackfill ? 'backfill_items' : 'ingest_items'] ?? {}) as {
-		job_id?: string;
-		upload_url?: string;
-	};
-	if (!jobInit.job_id || !jobInit.upload_url) {
-		throw new NodeOperationError(
-			this.getNode(),
-			'monday.com did not return a job ID and upload URL for the import job',
-			{ itemIndex: 0 },
-		);
+		const startData = await client.execute(startMutation, 0, startVariables);
+		const jobInit = (startData[isBackfill ? 'backfill_items' : 'ingest_items'] ?? {}) as {
+			job_id?: string;
+			upload_url?: string;
+		};
+		if (!jobInit.job_id || !jobInit.upload_url) {
+			throw new NodeOperationError(
+				this.getNode(),
+				'monday.com did not return a job ID and upload URL for the import job',
+				{ itemIndex: 0 },
+			);
+		}
+		jobId = jobInit.job_id;
+		assertPresignedStorageUrl(this.getNode(), jobInit.upload_url, 'upload', 0);
+
+		// Pre-signed S3 PUT: no auth header, and no extra headers beyond the
+		// standard ones — an unsigned x-amz-checksum-crc32 header makes S3
+		// reject the upload (403). Content-Length is required for a stream body.
+		await this.helpers.httpRequest({
+			method: 'PUT',
+			url: jobInit.upload_url,
+			body: csvBody,
+			headers: { 'Content-Type': 'text/csv', 'Content-Length': String(csvLength) },
+			...PRESIGNED_URL_REQUEST_OPTIONS,
+		});
+	} finally {
+		if (csvBody instanceof Readable) {
+			csvBody.destroy();
+		}
 	}
-	const jobId = jobInit.job_id;
-	assertPresignedStorageUrl(this.getNode(), jobInit.upload_url, 'upload', 0);
-
-	// Pre-signed S3 PUT: no auth header, and no extra headers beyond the
-	// standard ones — an unsigned x-amz-checksum-crc32 header makes S3
-	// reject the upload (403). Content-Length is required for a stream body.
-	await this.helpers.httpRequest({
-		method: 'PUT',
-		url: jobInit.upload_url,
-		body: csvBody,
-		headers: { 'Content-Type': 'text/csv', 'Content-Length': String(csvLength) },
-		...PRESIGNED_URL_REQUEST_OPTIONS,
-	});
 
 	if (!wait) {
 		return [

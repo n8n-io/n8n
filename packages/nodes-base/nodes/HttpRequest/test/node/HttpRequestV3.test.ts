@@ -7,6 +7,7 @@ import {
 	resolveNodeAnnotations,
 } from 'n8n-workflow';
 import { Socket } from 'net';
+import { Readable } from 'stream';
 import type {
 	IExecuteFunctions,
 	INodeParameters,
@@ -2224,6 +2225,156 @@ describe('HttpRequestV3', () => {
 				'image/png',
 			);
 			expect(executeFunctions.helpers.binaryToBuffer).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('binary upload', () => {
+		const setupUploadParams = (overrides: Record<string, unknown> = {}) => {
+			(executeFunctions.getInputData as Mock).mockReturnValue([{ json: {} }]);
+			(executeFunctions.getNodeParameter as Mock).mockImplementation(
+				(param: string, _index: number, fallback: unknown) => {
+					const params: Record<string, unknown> = {
+						authentication: 'none',
+						url: `${baseUrl}/upload`,
+						method: 'POST',
+						sendQuery: false,
+						sendHeaders: false,
+						sendBody: true,
+						contentType: 'binaryData',
+						inputDataFieldName: 'data',
+						options,
+						...overrides,
+					};
+					return param in params ? params[param] : fallback;
+				},
+			);
+		};
+
+		it('should send the binaryData body as a stream', async () => {
+			const stream = Readable.from([Buffer.from('hello '), Buffer.from('http')]);
+			setupUploadParams();
+			(executeFunctions.helpers.assertBinaryData as Mock).mockReturnValue({
+				id: 'bin-1',
+				data: '',
+				mimeType: 'text/plain',
+			});
+			(executeFunctions.helpers.getBinaryMetadata as Mock).mockResolvedValue({ fileSize: 10 });
+			(executeFunctions.helpers.getBinaryStream as Mock).mockResolvedValue(stream);
+			const received: Buffer[] = [];
+			(executeFunctions.helpers.request as Mock).mockImplementationOnce(
+				async (opts: { body: Readable }) => {
+					for await (const chunk of opts.body) {
+						received.push(Buffer.from(chunk as Buffer));
+					}
+					return {
+						statusCode: 200,
+						headers: { 'content-type': 'application/json' },
+						body: Buffer.from(JSON.stringify({ ok: true })),
+					};
+				},
+			);
+
+			const result = await node.execute.call(executeFunctions);
+
+			expect(Buffer.concat(received).toString()).toBe('hello http');
+			expect(result[0][0].json).toEqual({ ok: true });
+		});
+
+		it('should destroy the binaryData stream when a later parameter step throws before dispatch', async () => {
+			const stream = Readable.from([Buffer.from('payload')]);
+			setupUploadParams({
+				sendHeaders: true,
+				specifyHeaders: 'json',
+				jsonHeaders: '{invalid-json',
+				headerParameters: [],
+			});
+			(executeFunctions.helpers.assertBinaryData as Mock).mockReturnValue({
+				id: 'bin-1',
+				data: '',
+				mimeType: 'application/octet-stream',
+			});
+			(executeFunctions.helpers.getBinaryMetadata as Mock).mockResolvedValue({ fileSize: 7 });
+			(executeFunctions.helpers.getBinaryStream as Mock).mockResolvedValue(stream);
+
+			await expect(node.execute.call(executeFunctions)).rejects.toThrow();
+
+			expect(stream.destroyed).toBe(true);
+			expect(executeFunctions.helpers.request).not.toHaveBeenCalled();
+		});
+
+		it('should destroy the binaryData stream when the request rejects', async () => {
+			const stream = Readable.from([Buffer.from('payload')]);
+			setupUploadParams();
+			(executeFunctions.helpers.assertBinaryData as Mock).mockReturnValue({
+				id: 'bin-1',
+				data: '',
+				mimeType: 'application/octet-stream',
+			});
+			(executeFunctions.helpers.getBinaryMetadata as Mock).mockResolvedValue({ fileSize: 7 });
+			(executeFunctions.helpers.getBinaryStream as Mock).mockResolvedValue(stream);
+			(executeFunctions.helpers.request as Mock).mockRejectedValueOnce(new Error('Network down'));
+
+			await expect(node.execute.call(executeFunctions)).rejects.toThrow();
+
+			expect(stream.destroyed).toBe(true);
+		});
+
+		it('should keep the binaryData stream open until the streamed response is read', async () => {
+			const stream = Readable.from([Buffer.from('payload')]);
+			setupUploadParams();
+			(executeFunctions.helpers.assertBinaryData as Mock).mockReturnValue({
+				id: 'bin-1',
+				data: '',
+				mimeType: 'application/octet-stream',
+			});
+			(executeFunctions.helpers.getBinaryMetadata as Mock).mockResolvedValue({ fileSize: 7 });
+			(executeFunctions.helpers.getBinaryStream as Mock).mockResolvedValue(stream);
+			let uploadDestroyedWhileReadingResponse: boolean | undefined;
+			async function* responseBody() {
+				uploadDestroyedWhileReadingResponse = stream.destroyed;
+				yield Buffer.from(JSON.stringify({ ok: true }));
+			}
+			Object.assign(executeFunctions.helpers, {
+				binaryToBuffer: async (body: Readable) => Buffer.concat(await body.toArray()),
+				detectBinaryEncoding: () => 'utf-8',
+			});
+			// The server answers before it reads the upload, so the response resolves at its headers.
+			(executeFunctions.helpers.request as Mock).mockResolvedValueOnce({
+				statusCode: 200,
+				headers: { 'content-type': 'application/json' },
+				body: Readable.from(responseBody()),
+			});
+
+			const result = await node.execute.call(executeFunctions);
+
+			expect(result[0][0].json).toEqual({ ok: true });
+			expect(uploadDestroyedWhileReadingResponse).toBe(false);
+			expect(stream.destroyed).toBe(true);
+		});
+
+		it('should destroy previously opened formBinaryData stream when a second binary field fails', async () => {
+			const firstStream = Readable.from([Buffer.from('first')]);
+			setupUploadParams({
+				contentType: 'multipart-form-data',
+				'bodyParameters.parameters': [
+					{ name: 'file1', parameterType: 'formBinaryData', inputDataFieldName: 'data1' },
+					{ name: 'file2', parameterType: 'formBinaryData', inputDataFieldName: 'data2' },
+				],
+			});
+			(executeFunctions.helpers.assertBinaryData as Mock)
+				.mockReturnValueOnce({ id: 'bin-1', data: '', fileName: 'a.txt', mimeType: 'text/plain' })
+				.mockImplementationOnce(() => {
+					throw new Error('Missing second binary field');
+				});
+			(executeFunctions.helpers.getBinaryMetadata as Mock).mockResolvedValueOnce({ fileSize: 5 });
+			(executeFunctions.helpers.getBinaryStream as Mock).mockResolvedValueOnce(firstStream);
+
+			await expect(node.execute.call(executeFunctions)).rejects.toThrow(
+				'Missing second binary field',
+			);
+
+			expect(firstStream.destroyed).toBe(true);
+			expect(executeFunctions.helpers.request).not.toHaveBeenCalled();
 		});
 	});
 });

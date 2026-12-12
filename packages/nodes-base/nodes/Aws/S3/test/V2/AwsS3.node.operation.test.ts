@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { mockDeep } from 'vitest-mock-extended';
 import type { IDataObject, IExecuteFunctions, INode } from 'n8n-workflow';
 import { NodeOperationError, requestPath } from 'n8n-workflow';
@@ -684,7 +685,9 @@ describe('AWS S3 V2 Node - Multipart Upload', () => {
 			.mockResolvedValueOnce({ CompleteMultipartUploadResult: { Key: 'report.pdf' } });
 	});
 
-	it('should send the object key in the path and the upload values in the query', async () => {
+	it('should send the object key in the path and the upload values in the query, and send the binary stream', async () => {
+		const stream = Readable.from([Buffer.from('chunk')]);
+		executeFunctionsMock.helpers.getBinaryStream.mockResolvedValueOnce(stream);
 		const node = new AwsS3V2({
 			displayName: 'AWS S3',
 			name: 'awsS3',
@@ -710,5 +713,29 @@ describe('AWS S3 V2 Node - Multipart Upload', () => {
 			},
 			{ method: 'POST', path, query: { uploadId: 'upload-1' } },
 		]);
+		const partCall = awsApiRequestRESTSpy.mock.calls.find((call) => call[1] === 'PUT');
+		expect(Buffer.from(partCall?.[3] as Buffer).toString()).toBe('chunk');
+	});
+
+	it('should destroy the binary stream when CreateMultipartUpload fails', async () => {
+		const stream = Readable.from([Buffer.from('chunk-data')]);
+		executeFunctionsMock.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+		awsApiRequestRESTSpy
+			.mockReset()
+			.mockResolvedValueOnce(mockLocationResponse)
+			.mockRejectedValueOnce(new Error('S3 CreateMultipartUpload failed'));
+
+		const node = new AwsS3V2({
+			displayName: 'AWS S3',
+			name: 'awsS3',
+			group: ['output'],
+			description: 'Sends data to AWS S3',
+		});
+
+		await expect(node.execute.call(executeFunctionsMock)).rejects.toThrow(
+			'S3 CreateMultipartUpload failed',
+		);
+
+		expect(stream.destroyed).toBe(true);
 	});
 });
