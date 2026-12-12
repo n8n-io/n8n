@@ -7,8 +7,8 @@
  */
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { Readable } from 'stream';
-import { parser } from 'stream-json';
-import Asm from 'stream-json/Assembler';
+import { parserStream } from 'stream-json';
+import Asm from 'stream-json/assembler.js';
 
 // 64 KB chunks — selected via benchmarks as the sweet spot for event-loop
 // responsiveness vs scheduling overhead (p95 lag ~4 ms at 50 MB payload).
@@ -107,7 +107,7 @@ function applyPrimitivesDeep(value: unknown): unknown {
  * Prepare raw parsed JSON for flatted reference resolution.
  * Applies the Primitives transformation then unwraps String objects.
  */
-function prepareFlatted(rawParsed: unknown[]): unknown[] {
+function prepareFlatted(rawParsed: unknown): unknown[] {
 	return (applyPrimitivesDeep(rawParsed) as unknown[]).map(primitives);
 }
 
@@ -133,16 +133,16 @@ export async function parseFlattedAsync(flattedString: string): Promise<unknown>
 			},
 		});
 
-		const jsonParser = parser();
-		const asm = Asm.connectTo(jsonParser);
-
-		asm.on('done', (asmResult: { current: unknown[] }) => {
-			try {
-				const prepared = prepareFlatted(asmResult.current);
-				resolve(resolveFlatted(prepared));
-			} catch (e) {
-				reject(ensureError(e));
-			}
+		const jsonParser = parserStream();
+		Asm.connectTo(jsonParser, {
+			onDone(asmResult) {
+				try {
+					const prepared = prepareFlatted(asmResult.current);
+					resolve(resolveFlatted(prepared));
+				} catch (e) {
+					reject(ensureError(e));
+				}
+			},
 		});
 
 		jsonParser.on('error', reject);
