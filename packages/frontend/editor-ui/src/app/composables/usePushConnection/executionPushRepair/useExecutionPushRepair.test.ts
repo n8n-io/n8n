@@ -18,6 +18,7 @@ import {
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
+import type { ExecutionPushRepairOptions } from './types';
 import { useExecutionPushRepair } from './useExecutionPushRepair';
 
 const V2_ID = '019a3b2c-4d5e-7f60-8a1b-2c3d4e5f6a7b';
@@ -390,7 +391,7 @@ describe('useExecutionPushRepair', () => {
 
 	it('ends a run whose finished message was lost, with the data of the full read', async () => {
 		trackRun();
-		const settleSpy = vi.fn(settle);
+		const settleSpy = vi.fn<ExecutionPushRepairOptions['settle']>(settle);
 		repair = useExecutionPushRepair({ workflowDocumentStore, settle: settleSpy });
 		serverHas('success', { Fast: [task('success', 1)] });
 

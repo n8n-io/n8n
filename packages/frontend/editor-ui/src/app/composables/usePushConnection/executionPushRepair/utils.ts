@@ -103,7 +103,7 @@ export function planExecutionPushRepair(input: ExecutionPushRepairInput): Execut
 		// The server lists runs by iteration and the editor by arrival, so the last
 		// fetched run is the stopped run only when no later run of the node started.
 		const startedRun = input.startedRuns[nodeName]?.at(-1);
-		if (startedRun?.executionIndex !== runsToStop[0].executionIndex) continue;
+		if (!startedRun || startedRun.executionIndex !== runsToStop[0].executionIndex) continue;
 		plan.tasksToWrite.push({
 			nodeName,
 			task: {
