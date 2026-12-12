@@ -16,6 +16,7 @@
 - **Should** use `defineModel` only when the component must also work with no parent binding. `N8nSettingsRow` does this for its disclosure state.
 - **Should** avoid boolean props where possible (e.g `variant: 'default' | 'solid' | 'outline'` instead of `isDefault, isSolid, isOutline`)
 - **Should** use affirmative prop names over inverted ones (e.g `showItems` instead of `hideItems`)
+- **Should** name a visibility boolean `show` plus the control, for example `showCompare`. Set the default to the common case: `true` when the control starts visible, and `false` when it starts hidden. Callers omit the prop for that case and pass it only to choose the other state.
 
 ## Component Architecture
 
