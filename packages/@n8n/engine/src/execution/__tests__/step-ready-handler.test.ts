@@ -17,7 +17,9 @@ import {
 } from '../execution-store';
 import {
 	stepKeyId,
+	type ActionDeclaration,
 	type ActionsDeclaration,
+	type ResumeCause,
 	type StepSlots,
 	type StepStatus,
 	type WaitDeclaration,
@@ -25,7 +27,14 @@ import {
 import { InvalidParentLinkError, type StartExecutionService } from '../start-execution.service';
 import { attachStepErrorDetails } from '../step-error-details';
 import { resolveInputReads, StepReadyHandler } from '../step-ready-handler';
-import type { RoundRecord, StepRecord, StepStore, StepSummary } from '../step-store';
+import type {
+	NumberedRoundRecord,
+	RoundRecord,
+	SpawnedStepOutcome,
+	StepRecord,
+	StepStore,
+	StepSummary,
+} from '../step-store';
 import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 /** Key for a `loadGraphStepsByKeys` result at iteration 0, as the handler requests them. */
@@ -191,6 +200,10 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		loadRound: vi.fn().mockResolvedValue(null),
 		loadAction: vi.fn().mockResolvedValue(null),
 		createSpawnedSteps: vi.fn().mockResolvedValue([]),
+		loadRoundProgress: vi.fn(),
+		loadRounds: vi.fn().mockResolvedValue([]),
+		loadSpawnedStepOutcomes: vi.fn().mockResolvedValue([]),
+		resumeAfterRound: vi.fn(),
 		...overrides,
 	} satisfies StepStore;
 }
@@ -1984,6 +1997,133 @@ describe('StepReadyHandler actions', () => {
 	});
 });
 
+describe('StepReadyHandler continuations', () => {
+	const roundResume = {
+		status: 'running',
+		waitDeclaration: { round: 1 },
+		resumeCause: { kind: 'round', round: 1 },
+	} as const;
+	const toolA: ActionDeclaration = {
+		nodeId: 'tool-a',
+		inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] },
+		metadata: { id: 1 },
+	};
+	const toolB: ActionDeclaration = {
+		nodeId: 'tool-b',
+		inputs: { kind: 'raw', value: [null] },
+		metadata: null,
+	};
+	const rounds: NumberedRoundRecord[] = [
+		{ round: 0, actions: [toolA, toolB], payload: { messages: ['hi'] } },
+		{ round: 1, actions: [], payload: 'second' },
+	];
+	const failed = { name: 'Error', message: 'tool broke' };
+	// In reverse order, so the test does not depend on the order of the rows.
+	const outcomes: SpawnedStepOutcome[] = [
+		{ round: 0, position: 1, status: 'failed', outputs: null, error: failed },
+		{ round: 0, position: 0, status: 'completed', outputs: [[{ json: { a: 1 } }]], error: null },
+	];
+
+	it('runs the node again with its inputs and every earlier round, each action with its outcome in declared order, when a round resume dispatches the step', async () => {
+		const stepStore = makeStepStore(roundResume, {
+			loadRounds: vi.fn().mockResolvedValue(rounds),
+			loadSpawnedStepOutcomes: vi.fn().mockResolvedValue(outcomes),
+		});
+		const executor = makeExecutor({ outputs: [[{ json: { done: true } }]] });
+		const handler = makeHandler(makeExecutionStore(), stepStore, makeQueue(), {
+			v1StepExecutor: executor,
+		});
+
+		await handler.handle(event);
+
+		expect(stepStore.loadRounds).toHaveBeenCalledExactlyOnceWith('step-a');
+		expect(stepStore.loadSpawnedStepOutcomes).toHaveBeenCalledExactlyOnceWith('step-a');
+		expect(executor.execute).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				inputs: [{}],
+				continuation: [
+					{
+						payload: { messages: ['hi'] },
+						actions: [
+							{ ...toolA, outcome: { status: 'completed', outputs: [[{ json: { a: 1 } }]] } },
+							{ ...toolB, outcome: { status: 'failed', error: failed } },
+						],
+					},
+					{ payload: 'second', actions: [] },
+				],
+			}),
+		);
+		expect(vi.mocked(executor.execute).mock.calls[0][0]).not.toHaveProperty('resume');
+	});
+
+	const withOutcomes = (...rows: SpawnedStepOutcome[]) => ({
+		loadSpawnedStepOutcomes: vi.fn().mockResolvedValue(rows),
+	});
+
+	it.each<[string, Partial<StepStore>, string]>([
+		[
+			'the step has no row of the round it resumes on',
+			{ loadRounds: vi.fn().mockResolvedValue(rounds.slice(0, 1)) },
+			'step step-a of node "A" continues after round 1, but has 1 rounds',
+		],
+		[
+			'the step has a round after the one it resumes on',
+			{ loadRounds: vi.fn().mockResolvedValue([...rounds, { ...rounds[1], round: 2 }]) },
+			'step step-a of node "A" continues after round 1, but has 3 rounds',
+		],
+		[
+			'an action of the round is not an action declaration',
+			{
+				loadRounds: vi
+					.fn()
+					.mockResolvedValue([{ ...rounds[0], actions: [toolA, { nodeId: 'tool-b' }] }, rounds[1]]),
+			},
+			'step step-a of node "A" continues with action 1 of round 0, which is of an unknown kind or shape',
+		],
+		[
+			'a completed spawned step has no outputs',
+			withOutcomes(outcomes[0], { ...outcomes[1], outputs: null }),
+			'step step-a of node "A" continues with action 0 of round 0, which is completed but has no outputs',
+		],
+		[
+			'a failed spawned step has no error',
+			withOutcomes({ ...outcomes[0], error: null }, outcomes[1]),
+			'step step-a of node "A" continues with action 1 of round 0, which is failed but has no error',
+		],
+		[
+			'a spawned step of the round is missing',
+			withOutcomes(outcomes[1]),
+			'step step-a of node "A" continues with action 1 of round 0, which has no spawned step',
+		],
+		[
+			'a spawned step of the round has not settled',
+			withOutcomes({ ...outcomes[0], status: 'running', error: null }, outcomes[1]),
+			'step step-a of node "A" continues with action 1 of round 0, which is running, not settled',
+		],
+		[
+			'the store read fails',
+			{ loadSpawnedStepOutcomes: vi.fn().mockRejectedValue(new Error('connection lost')) },
+			'connection lost',
+		],
+	])('throws, running nothing and recording nothing, when %s', async (_, overrides, message) => {
+		const stepStore = makeStepStore(roundResume, {
+			loadRounds: vi.fn().mockResolvedValue(rounds),
+			loadSpawnedStepOutcomes: vi.fn().mockResolvedValue(outcomes),
+			...overrides,
+		});
+		const executor = makeExecutor();
+		const handler = makeHandler(makeExecutionStore(), stepStore, makeQueue(), {
+			v1StepExecutor: executor,
+		});
+
+		await expect(handler.handle(event)).rejects.toThrow(message);
+
+		expect(executor.execute).not.toHaveBeenCalled();
+		expect(stepStore.completeStep).not.toHaveBeenCalled();
+		expect(stepStore.failStep).not.toHaveBeenCalled();
+	});
+});
+
 describe('StepReadyHandler spawned steps', () => {
 	const spawnedEvent = { type: 'step:ready', executionId: 'exec-1', stepId: 'step-s' } as const;
 	const spawnedStep: Partial<StepRecord> = {
@@ -2162,7 +2302,7 @@ describe('StepReadyHandler spawned steps', () => {
 					nodes: graph.nodes.map((n) => (n.id === 'b' ? { ...n, type: 'batch' } : n)),
 				},
 			},
-			'spawned step step-s targets batch node "B", which is not supported',
+			'spawned step step-s of node "B" runs a batch node, which is not supported',
 		],
 	])('claims the step but throws, recording nothing, when %s', async (_, options, message) => {
 		const { handler, stepStore, queue } = setup(options);
@@ -2211,6 +2351,38 @@ describe('StepReadyHandler lifecycle events', () => {
 			...stepFields,
 			outputs,
 		});
+	});
+
+	it.each<[ResumeCause | null, WaitDeclaration | null, boolean]>([
+		[null, null, true],
+		[{ kind: 'deadline' }, { resumeAt: '2099-01-01T00:00:00.000Z', outputsAtDeadline: [[]] }, true],
+		[{ kind: 'request', outputs: [[]] }, { resumeBinding: 'execution' }, true],
+		[{ kind: 'round', round: 0 }, { round: 0 }, false],
+		[
+			{ kind: 'subExecution', executionId: 'exec-sub', status: 'completed', result: [] },
+			{ subExecutionId: 'exec-sub' },
+			false,
+		],
+	])('announces step:started when %o ends the wait %o: %s', async (cause, wait, announced) => {
+		const lifecycleEventPublisher = makeLifecycleEventPublisher();
+		const stepStore = makeStepStore(
+			{ resumeCause: cause, waitDeclaration: wait },
+			{
+				loadRounds: vi.fn().mockResolvedValue([{ round: 0, actions: [], payload: {} }]),
+			},
+		);
+		const handler = makeHandler(
+			makeExecutionStore(),
+			stepStore,
+			makeQueue(),
+			{ v1StepExecutor: makeExecutor() },
+			lifecycleEventPublisher,
+		);
+
+		await handler.handle(event);
+
+		const types = vi.mocked(lifecycleEventPublisher.publish).mock.calls.map(([e]) => e.type);
+		expect(types).toEqual(announced ? ['step:started', 'step:completed'] : ['step:completed']);
 	});
 
 	it('announces step:failed when the executor throws', async () => {

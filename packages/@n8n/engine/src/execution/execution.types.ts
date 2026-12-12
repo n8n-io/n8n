@@ -287,6 +287,20 @@ export type ActionsDeclaration = {
 	payload: Exclude<JsonValue, null>;
 };
 
+/** How one action ended: the outputs of its spawned step, or the error that failed it. */
+export type ActionOutcome =
+	| { status: 'completed'; outputs: StepSlots }
+	| { status: 'failed'; error: StepError };
+
+/** One earlier round: its payload, and each action with its outcome, in declared order. */
+export type ContinuationRound = {
+	payload: ActionsDeclaration['payload'];
+	actions: Array<ActionDeclaration & { outcome: ActionOutcome }>;
+};
+
+/** Every earlier round of a declaring step, in order. */
+export type Continuation = ContinuationRound[];
+
 /** What a resume request for a wait must name (ADR-20260904-a-derived-token-authorizes-a-resume-request). */
 export type ResumeBinding = 'execution' | 'step';
 
@@ -299,8 +313,8 @@ export type ResumeBinding = 'execution' | 'step';
 export type SubExecutionResult = Array<{ nodeId: string; iteration: number; outputs: StepSlots }>;
 
 /**
- * A sub-execution ended, so its awaiting parent step resumes. Unlike the
- * other causes, this one re-runs the node: the shim answers the node's
+ * A sub-execution ended, so its awaiting parent step resumes. Like a round
+ * resume, this one runs the node again: the shim answers the node's
  * `executeWorkflow` call from `result`, or throws `error`, instead of starting
  * a sub-execution again. A sub-execution that failed carries the error of the step that
  * failed it; a cancelled one carries an error that says so.
@@ -319,12 +333,15 @@ export type SubExecutionOutcome =
  * What ended a step's wait, recorded on the row when it resumed. A deadline
  * carries nothing: the declaration already holds the outputs to emit. A request
  * carries the outputs the node's resume path produced where the request
- * arrived, and the engine emits them unread. Neither runs node code; a sub-execution
- * resume does, see `SubExecutionResumeCause`.
+ * arrived, and the engine emits them unread. Neither runs node code. A
+ * sub-execution resume does, see `SubExecutionResumeCause`. A round resume does
+ * too: every action of `round` settled, and the node runs again with the
+ * continuation.
  */
 export type ResumeCause =
 	| { kind: 'deadline' }
 	| { kind: 'request'; outputs: StepSlots }
+	| { kind: 'round'; round: number }
 	| SubExecutionResumeCause;
 
 /**

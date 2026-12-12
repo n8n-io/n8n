@@ -8,6 +8,7 @@ import {
 	getPredecessorNodeIds,
 	getSuccessorNodeIds,
 	getTriggerReachableNodeIds,
+	labelNode,
 } from '../workflow-graph-queries';
 
 const graph: WorkflowGraph = {
@@ -25,13 +26,16 @@ const graph: WorkflowGraph = {
 	],
 };
 
-describe('createNodeLabeler', () => {
+describe.each([
+	['labelNode', (nodeId: string) => labelNode(graph, nodeId)],
+	['createNodeLabeler', createNodeLabeler(graph)],
+])('%s', (_, label) => {
 	it('labels a node id with the quoted node name', () => {
-		expect(createNodeLabeler(graph)('a')).toBe('"A"');
+		expect(label('a')).toBe('"A"');
 	});
 
 	it('falls back to the quoted id for an id that is not in the graph', () => {
-		expect(createNodeLabeler(graph)('missing')).toBe('"missing"');
+		expect(label('missing')).toBe('"missing"');
 	});
 });
 

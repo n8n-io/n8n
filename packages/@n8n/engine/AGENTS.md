@@ -148,8 +148,12 @@ ships every column.
 
 Users see engine errors in the editor, and node IDs mean nothing to them. When
 an error message refers to a node, use the node's name. Use
-`createNodeLabeler(graph)` from `graph/` to get the name in quotes. It falls
-back to the ID when the graph has no node with that ID.
+`labelNode(graph, nodeId)` from `graph/` to get the name in quotes. It falls
+back to the ID when the graph has no node with that ID. Call it inside the
+error branch, so the happy path does not pay for it. When a step breaks an
+engine invariant, throw `StepInvariantError(execution, step, problem)`: it
+names the step and its node for you. Use `createNodeLabeler(graph)` only when
+one pass labels many nodes, such as graph validation.
 
 ## Known deviations — the seams to clean up on decomposition
 
