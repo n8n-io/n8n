@@ -17,7 +17,9 @@ describe('scrubSecretsInText', () => {
 			'Authorization: [REDACTED]',
 		);
 		expect(scrubSecretsInText('header is Basic dXNlcjpwYXNzd29yZA==')).toBe('header is [REDACTED]');
+		expect(scrubSecretsInText('header is Basic dXNlcjpwYXNz')).toBe('header is [REDACTED]');
 		expect(scrubSecretsInText('header is Token abcdef1234567890')).toBe('header is [REDACTED]');
+		expect(scrubSecretsInText('header is Token abc.def-ghi_jkl')).toBe('header is [REDACTED]');
 		expect(scrubSecretsInText('Authorization: Bearer short')).toBe('Authorization: [REDACTED]');
 		expect(scrubSecretsInText('Authorization: Basic YTpi')).toBe('Authorization: [REDACTED]');
 		expect(scrubSecretsInText('Authorization: "Token abc"')).toBe('[REDACTED]');
@@ -241,7 +243,18 @@ describe('scrubSecretsInText', () => {
 			'feedback about the workflow plan',
 		);
 		expect(scrubSecretsInText('Token exchange failed')).toBe('Token exchange failed');
+		expect(scrubSecretsInText('Token verification failed')).toBe('Token verification failed');
+		expect(scrubSecretsInText('Access token verification failed')).toBe(
+			'Access token verification failed',
+		);
+		expect(scrubSecretsInText('Changing the Git host URL requires token authentication.')).toBe(
+			'Changing the Git host URL requires token authentication.',
+		);
 		expect(scrubSecretsInText('Basic usage of the node')).toBe('Basic usage of the node');
+		expect(scrubSecretsInText('Basic authentication required.')).toBe(
+			'Basic authentication required.',
+		);
+		expect(scrubSecretsInText('TOKEN AUTHENTICATION FAILED')).toBe('TOKEN AUTHENTICATION FAILED');
 		expect(scrubSecretsInText('/var/lib/n8n/data/some-id-1234')).toBe(
 			'/var/lib/n8n/data/some-id-1234',
 		);

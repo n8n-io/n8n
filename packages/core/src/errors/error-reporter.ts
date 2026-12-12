@@ -7,7 +7,16 @@ import type { DataCollection, ErrorEvent, EventHint, Integration } from '@sentry
 import type Sentry from '@sentry/node';
 import { ApplicationError, ExecutionCancelledError } from 'n8n-workflow';
 import { BaseError, UnexpectedError } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
 import { LruCache } from '@n8n/utils/lru-cache';
+import {
+	DEFAULT_PLACEHOLDER,
+	redactDeep,
+	redactText,
+	type RedactionOptions,
+} from '@n8n/utils/redaction/redact-text';
+import { ALWAYS_SENSITIVE_HEADERS } from '@n8n/utils/redaction/sensitive-headers';
+import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
 import { createHash } from 'node:crypto';
 
 import {
@@ -98,7 +107,43 @@ const TRACING_INTEGRATIONS: Array<{
 	{ name: 'Express', injectsChannels: true, create: (sentry) => sentry.expressIntegration() },
 ];
 
-const PII_KEY_SNIPPETS = ['forwarded', '-ip', 'remote-', 'via', '-user'];
+const SENSITIVE_QUERY_PARAM_SNIPPETS = [
+	'token',
+	'secret',
+	'key',
+	'code',
+	'password',
+	'email',
+	'auth',
+	'session',
+	'sig',
+];
+
+const PII_KEY_SNIPPETS = [
+	...new Set([
+		'forwarded',
+		'-ip',
+		'remote-',
+		'via',
+		'-user',
+		...ALWAYS_SENSITIVE_HEADERS,
+		...SENSITIVE_QUERY_PARAM_SNIPPETS,
+	]),
+];
+
+const EVENT_REDACTION_OPTIONS: RedactionOptions = {
+	secrets: true,
+	detect: ['email', 'url'],
+	preserveUrlStructure: true,
+	redactSensitiveKeys: true,
+};
+
+const URL_QUERY_REDACTION_OPTIONS: RedactionOptions = {
+	...EVENT_REDACTION_OPTIONS,
+	placeholder: 'REDACTED',
+};
+
+const MAX_QUERY_SCRUB_DEPTH = 8;
 
 const DATA_COLLECTION_WITHOUT_PII: DataCollection = {
 	userInfo: false,
@@ -507,6 +552,8 @@ export class ErrorReporter {
 			if (!alreadyDeduplicated && this.isDuplicateError(originalException)) return null;
 		}
 
+		this.scrubEvent(event);
+
 		return event;
 	}
 
@@ -574,6 +621,231 @@ export class ErrorReporter {
 		if (event.level === undefined || event.level === 'error') event.level = level;
 		if (extra) event.extra = { ...event.extra, ...extra };
 		if (tags) event.tags = { ...event.tags, ...tags };
+	}
+
+	private isDeniedKey(key: string): boolean {
+		if (isSensitiveKey(key)) return true;
+		const lowerKey = key.toLowerCase();
+		return PII_KEY_SNIPPETS.some((snippet) => lowerKey.includes(snippet));
+	}
+
+	private safeDecodeQueryComponent(component: string): string {
+		try {
+			return decodeURIComponent(component.replaceAll('+', ' '));
+		} catch {
+			return component;
+		}
+	}
+
+	private scrubQueryString(queryString: string): string {
+		if (!queryString) return queryString;
+		const hasLeadingQuestionMark = queryString.startsWith('?');
+		const raw = hasLeadingQuestionMark ? queryString.slice(1) : queryString;
+		if (!raw) return queryString;
+
+		const scrubbed = raw
+			.split('&')
+			.map((pair) => {
+				if (!pair) return pair;
+				const separatorIndex = pair.indexOf('=');
+				if (separatorIndex === -1) {
+					const decoded = this.safeDecodeQueryComponent(pair);
+					const redacted = redactText(decoded, URL_QUERY_REDACTION_OPTIONS).text;
+					return redacted !== decoded ? encodeURIComponent(redacted) : pair;
+				}
+				const rawKey = pair.slice(0, separatorIndex);
+				const rawValue = pair.slice(separatorIndex + 1);
+				const decodedKey = this.safeDecodeQueryComponent(rawKey);
+				const redactedKey = redactText(decodedKey, URL_QUERY_REDACTION_OPTIONS).text;
+				const nextKey = redactedKey !== decodedKey ? encodeURIComponent(redactedKey) : rawKey;
+				if (this.isDeniedKey(decodedKey)) {
+					return `${nextKey}=REDACTED`;
+				}
+				const decodedValue = this.safeDecodeQueryComponent(rawValue);
+				const redactedValue = redactText(decodedValue, URL_QUERY_REDACTION_OPTIONS).text;
+				const nextValue =
+					redactedValue !== decodedValue ? encodeURIComponent(redactedValue) : rawValue;
+				return nextKey !== rawKey || nextValue !== rawValue ? `${nextKey}=${nextValue}` : pair;
+			})
+			.join('&');
+
+		return hasLeadingQuestionMark ? `?${scrubbed}` : scrubbed;
+	}
+
+	private scrubStructuredQuery(value: unknown, depth = 0): unknown {
+		if (typeof value === 'string') {
+			return redactText(value, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		if (depth >= MAX_QUERY_SCRUB_DEPTH) {
+			return value !== null && typeof value === 'object' ? DEFAULT_PLACEHOLDER : value;
+		}
+
+		if (value instanceof URLSearchParams) {
+			return this.scrubQueryString(value.toString());
+		}
+
+		if (Array.isArray(value)) {
+			return value.map((entry) => {
+				if (
+					depth === 0 &&
+					Array.isArray(entry) &&
+					entry.length === 2 &&
+					typeof entry[0] === 'string'
+				) {
+					const [key, itemValue] = entry;
+					const nextKey = redactText(key, EVENT_REDACTION_OPTIONS).text;
+					return [
+						nextKey,
+						this.isDeniedKey(key)
+							? DEFAULT_PLACEHOLDER
+							: this.scrubStructuredQuery(itemValue, depth + 1),
+					];
+				}
+				return this.scrubStructuredQuery(entry, depth + 1);
+			});
+		}
+
+		if (isRecord(value)) {
+			const scrubbed: Record<string, unknown> = {};
+			for (const [key, item] of Object.entries(value)) {
+				const nextKey = redactText(key, EVENT_REDACTION_OPTIONS).text;
+				scrubbed[nextKey] = this.isDeniedKey(key)
+					? DEFAULT_PLACEHOLDER
+					: this.scrubStructuredQuery(item, depth + 1);
+			}
+			return scrubbed;
+		}
+
+		return value;
+	}
+
+	private scrubUrl(rawUrl: string): string {
+		const isRelativePath = rawUrl.startsWith('/') && !rawUrl.startsWith('//') && !/\s/.test(rawUrl);
+		const syntheticOrigin = 'https://n8n-scrub.invalid';
+
+		let parsed: URL;
+		try {
+			parsed = isRelativePath ? new URL(rawUrl, syntheticOrigin) : new URL(rawUrl);
+		} catch {
+			if (/^https?:\/\//i.test(rawUrl)) {
+				return DEFAULT_PLACEHOLDER;
+			}
+			return redactText(rawUrl, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+			return redactText(rawUrl, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		// Encode characters that terminate redactText's prose URL matcher so the
+		// entire pathname is scanned for token-like segments and embedded PII.
+		const safePath = parsed.pathname.replace(/[')\]}]/g, (char) => {
+			return `%${char.charCodeAt(0).toString(16).toUpperCase()}`;
+		});
+		const scrubbedPath = redactText(
+			`${syntheticOrigin}${safePath}`,
+			URL_QUERY_REDACTION_OPTIONS,
+		).text.slice(syntheticOrigin.length);
+		const base = isRelativePath ? scrubbedPath : `${parsed.origin}${scrubbedPath}`;
+
+		const queryNames = [...parsed.searchParams.keys()];
+		if (queryNames.length === 0) {
+			return base;
+		}
+
+		const query = queryNames
+			.map((name) => {
+				const redactedName = redactText(name, URL_QUERY_REDACTION_OPTIONS).text;
+				return `${encodeURIComponent(redactedName)}=REDACTED`;
+			})
+			.join('&');
+
+		return `${base}?${query}`;
+	}
+
+	private scrubStringRecord(record: Record<string, string>): Record<string, string> {
+		const scrubbed: Record<string, string> = {};
+		for (const [key, item] of Object.entries(record)) {
+			if (typeof item !== 'string') continue;
+			const nextKey = redactText(key, EVENT_REDACTION_OPTIONS).text;
+			scrubbed[nextKey] = this.isDeniedKey(key)
+				? DEFAULT_PLACEHOLDER
+				: redactText(item, EVENT_REDACTION_OPTIONS).text;
+		}
+		return scrubbed;
+	}
+
+	private scrubEvent(event: ErrorEvent) {
+		if (typeof event.message === 'string') {
+			event.message = redactText(event.message, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		if (typeof event.logentry?.message === 'string') {
+			event.logentry.message = redactText(event.logentry.message, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		if (event.exception?.values) {
+			for (const exception of event.exception.values) {
+				if (typeof exception.value === 'string') {
+					exception.value = redactText(exception.value, EVENT_REDACTION_OPTIONS).text;
+				}
+			}
+		}
+
+		if (isRecord(event.extra)) {
+			const { value } = redactDeep(event.extra, EVENT_REDACTION_OPTIONS);
+			if (isRecord(value)) {
+				event.extra = value;
+			}
+		}
+
+		if (event.request) {
+			if (typeof event.request.url === 'string') {
+				event.request.url = this.scrubUrl(event.request.url);
+			}
+
+			if (isRecord(event.request.headers)) {
+				event.request.headers = this.scrubStringRecord(event.request.headers);
+			}
+
+			if (typeof event.request.query_string === 'string') {
+				event.request.query_string = this.scrubQueryString(event.request.query_string);
+			} else if (Array.isArray(event.request.query_string)) {
+				event.request.query_string = event.request.query_string.map(([key, value]) => [
+					redactText(key, EVENT_REDACTION_OPTIONS).text,
+					this.isDeniedKey(key)
+						? DEFAULT_PLACEHOLDER
+						: redactText(value, EVENT_REDACTION_OPTIONS).text,
+				]);
+			} else if (isRecord(event.request.query_string)) {
+				event.request.query_string = this.scrubStringRecord(event.request.query_string);
+			}
+		}
+
+		if (event.breadcrumbs) {
+			for (const breadcrumb of event.breadcrumbs) {
+				if (typeof breadcrumb.message === 'string') {
+					breadcrumb.message = redactText(breadcrumb.message, EVENT_REDACTION_OPTIONS).text;
+				}
+
+				if (isRecord(breadcrumb.data)) {
+					const { 'url.query': urlQuery, ...rest } = breadcrumb.data;
+					const { value } = redactDeep(rest, EVENT_REDACTION_OPTIONS);
+					if (isRecord(value)) {
+						if (typeof rest.url === 'string') {
+							value.url = this.scrubUrl(rest.url);
+						}
+						if (typeof urlQuery === 'string') {
+							value['url.query'] = this.scrubQueryString(urlQuery);
+						} else if (urlQuery !== undefined) {
+							value['url.query'] = this.scrubStructuredQuery(urlQuery);
+						}
+						breadcrumb.data = value;
+					}
+				}
+			}
+		}
 	}
 
 	private async getEventLoopBlockIntegration(

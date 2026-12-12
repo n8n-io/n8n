@@ -104,10 +104,10 @@ export function redactText(input: string, opts: RedactionOptions = {}): Redactio
 /** True for a path segment that looks like an embedded token — webhook-style
  *  services (Slack/Discord/Telegram, …) carry their secret as a path segment.
  *  Shape-based on purpose: per-service URL grammars don't scale across hundreds
- *  of integrations. Conservative: words, readable slugs and digit-only ids are
- *  kept. */
+ *  of integrations. Conservative: words, readable slugs, digit-only ids and
+ *  n8n's 16-character entity nanoids are kept. */
 function isTokenLikeSegment(segment: string): boolean {
-	if (segment.length >= 16 && /[A-Za-z]/.test(segment) && /\d/.test(segment)) return true;
+	if (segment.length > 16 && /[A-Za-z]/.test(segment) && /\d/.test(segment)) return true;
 	// Long single-class opaque blob (e.g. a letters-only token) — real words stay
 	// shorter and readable slugs contain separators.
 	return segment.length >= 24 && /^[A-Za-z]+$/.test(segment);
