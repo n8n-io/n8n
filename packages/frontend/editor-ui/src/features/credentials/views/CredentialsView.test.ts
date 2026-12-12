@@ -21,6 +21,8 @@ import { flushPromises } from '@vue/test-utils';
 import { CREDENTIAL_EMPTY_VALUE } from 'n8n-workflow';
 import * as projectsApi from '@/features/collaboration/projects/projects.api';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import type { ICredentialType } from 'n8n-workflow';
 
 const mockAuthorize = vi.fn();
 const mockIsOAuthCredentialType = vi.fn(() => true);
@@ -133,6 +135,83 @@ describe('CredentialsView', () => {
 		expect(getByTestId('credential-card-description')).toHaveTextContent(
 			'Use for production reports',
 		);
+	});
+
+	describe('type load failure', () => {
+		const credential = {
+			id: '1',
+			name: 'test',
+			type: 'test',
+			createdAt: '2021-05-05T00:00:00Z',
+			updatedAt: '2021-05-05T00:00:00Z',
+			isManaged: false,
+		};
+
+		beforeEach(() => {
+			mockedStore(useCredentialsStore).allCredentials = [credential];
+			mockedStore(useProjectsStore).isProjectHome = false;
+		});
+
+		it('shows the error state instead of the skeleton when the credential types fail', async () => {
+			mockedStore(useCredentialsStore).fetchCredentialTypes.mockRejectedValueOnce(
+				new Error('credential types'),
+			);
+
+			const { container, getByTestId, queryByTestId } = renderComponent();
+			await flushPromises();
+
+			expect(getByTestId('types-load-error')).toHaveTextContent("Couldn't load credential types");
+			expect(container.querySelector('.resource-list-loading')).not.toBeInTheDocument();
+			expect(queryByTestId('resources-list-item')).not.toBeInTheDocument();
+		});
+
+		it('shows the credentials when only the node types fail', async () => {
+			mockedStore(useNodeTypesStore).loadNodeTypesIfNotLoaded.mockRejectedValueOnce(
+				new Error('node types'),
+			);
+
+			const { getByTestId, queryByTestId } = renderComponent();
+			await flushPromises();
+
+			expect(getByTestId('resources-list-item')).toBeVisible();
+			expect(queryByTestId('types-load-error')).not.toBeInTheDocument();
+		});
+
+		it('shows the credentials after a successful retry, with one credential types request', async () => {
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.fetchCredentialTypes
+				.mockRejectedValueOnce(new Error('credential types'))
+				.mockImplementationOnce(async () => {
+					credentialsStore.allCredentialTypes = [
+						{ name: 'test', displayName: 'Test', properties: [] } as ICredentialType,
+					];
+				});
+			const { getByTestId, queryByTestId } = renderComponent();
+			await flushPromises();
+			credentialsStore.fetchCredentialTypes.mockClear();
+
+			await userEvent.click(getByTestId('types-load-error-retry'));
+			await flushPromises();
+
+			expect(credentialsStore.fetchCredentialTypes).toHaveBeenCalledTimes(1);
+			expect(credentialsStore.fetchCredentialTypes).toHaveBeenCalledWith(false);
+			expect(queryByTestId('types-load-error')).not.toBeInTheDocument();
+			expect(getByTestId('resources-list-item')).toBeVisible();
+		});
+
+		it('keeps the error state after a failed retry', async () => {
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.fetchCredentialTypes.mockRejectedValue(new Error('credential types'));
+			const { getByTestId } = renderComponent();
+			await flushPromises();
+			credentialsStore.fetchCredentialTypes.mockClear();
+
+			await userEvent.click(getByTestId('types-load-error-retry'));
+			await flushPromises();
+
+			expect(credentialsStore.fetchCredentialTypes).toHaveBeenCalledTimes(1);
+			expect(getByTestId('types-load-error')).toBeInTheDocument();
+		});
 	});
 
 	it('should disable cards based on permissions', () => {
