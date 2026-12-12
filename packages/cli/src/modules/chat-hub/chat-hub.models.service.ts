@@ -14,6 +14,7 @@ import {
 	CHAT_TRIGGER_NODE_TYPE,
 	type INodeCredentials,
 	type INodePropertyOptions,
+	type INodeTypeNameVersion,
 	type IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
 
@@ -162,6 +163,22 @@ export class ChatHubModelsService {
 				const rawModels = await this.fetchNvidiaModels(credentials, additionalData);
 				return { models: this.transformAndFilterModels(rawModels, 'nvidia') };
 			}
+			case 'opencode': {
+				const rawModels = await this.fetchOpenAiModels(
+					credentials,
+					additionalData,
+					PROVIDER_NODE_TYPE_MAP.opencode,
+				);
+				return { models: this.transformAndFilterModels(rawModels, 'opencode') };
+			}
+			case 'opencodeGo': {
+				const rawModels = await this.fetchOpenAiModels(
+					credentials,
+					additionalData,
+					PROVIDER_NODE_TYPE_MAP.opencodeGo,
+				);
+				return { models: this.transformAndFilterModels(rawModels, 'opencodeGo') };
+			}
 			case 'n8n':
 				return { models: await this.fetchAgentWorkflowsAsModels(user) };
 			case 'custom-agent':
@@ -172,12 +189,13 @@ export class ChatHubModelsService {
 	private async fetchOpenAiModels(
 		credentials: INodeCredentials,
 		additionalData: IWorkflowExecuteAdditionalData,
+		nodeType: INodeTypeNameVersion = PROVIDER_NODE_TYPE_MAP.openai,
 	): Promise<INodePropertyOptions[]> {
 		const resourceLocatorResults = await this.nodeParametersService.getResourceLocatorResults(
 			'searchModels',
 			'parameters.model',
 			additionalData,
-			PROVIDER_NODE_TYPE_MAP.openai,
+			nodeType,
 			{},
 			credentials,
 		);

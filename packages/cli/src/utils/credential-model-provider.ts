@@ -10,6 +10,8 @@ export const CREDENTIAL_TO_MODEL_PROVIDER: Record<string, string> = {
 	mistralCloudApi: 'mistral',
 	xAiApi: 'xai',
 	openRouterApi: 'openrouter',
+	openCodeApi: 'openai',
+	openCodeGoApi: 'openai',
 	cohereApi: 'cohere',
 	// An OpenAI-compatible gateway, so it takes the routes of an OpenAI credential with a custom URL
 	customModelEndpointApi: 'openai',

@@ -2956,6 +2956,8 @@ export const INSTANCE_AI_MODEL_CREDENTIAL_TYPES = [
 	'mistralCloudApi',
 	'xAiApi',
 	'openRouterApi',
+	'openCodeApi',
+	'openCodeGoApi',
 	'cohereApi',
 	'customModelEndpointApi',
 	'aws',

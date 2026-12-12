@@ -21,7 +21,11 @@ export const LLM_JUDGE_PROVIDERS: LlmJudgeProvider[] = [
 	{
 		nodeType: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
 		displayName: 'OpenAI Chat Model',
-		credentialTypes: [{ name: 'openAiApi', displayName: 'OpenAI' }],
+		credentialTypes: [
+			{ name: 'openAiApi', displayName: 'OpenAI' },
+			{ name: 'openCodeApi', displayName: 'OpenCode Zen' },
+			{ name: 'openCodeGoApi', displayName: 'OpenCode Go' },
+		],
 	},
 	{
 		nodeType: '@n8n/n8n-nodes-langchain.lmChatAnthropic',

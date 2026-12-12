@@ -198,6 +198,8 @@ export const maxContextWindowTokens: Record<ChatHubLLMProvider, Record<string, n
 		'groq/compound-mini': 131072,
 	},
 	openRouter: {},
+	opencode: {},
+	opencodeGo: {},
 	deepSeek: {
 		'deepseek-chat': 128000,
 		'deepseek-reasoner': 128000,

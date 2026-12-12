@@ -38,7 +38,6 @@ export function isAgentModelProvider(provider: string): provider is AgentModelPr
  * the answer depend on unrelated naming schemes agreeing by coincidence.
  */
 export const AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES = {
-	openai: ['openAiApi'],
 	anthropic: ['anthropicApi'],
 	ollama: ['ollamaApi'],
 	google: ['googlePalmApi'],
@@ -48,6 +47,7 @@ export const AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES = {
 	xai: ['xAiApi'],
 	groq: ['groqApi'],
 	openrouter: ['openRouterApi'],
+	openai: ['openAiApi', 'openCodeApi', 'openCodeGoApi'],
 	deepseek: ['deepSeekApi'],
 	cohere: ['cohereApi'],
 	mistral: ['mistralCloudApi'],

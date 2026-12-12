@@ -12,6 +12,8 @@ export type InstanceAiModelProvider =
 	| 'anthropic'
 	| 'openai'
 	| 'openrouter'
+	| 'opencode'
+	| 'opencode-go'
 	| 'aws-bedrock'
 	| 'google-vertex'
 	| 'azure-openai'
@@ -30,6 +32,8 @@ export const INSTANCE_AI_CURATED_MODELS = {
 		'openai/gpt-6-astra',
 		'moonshotai/kimi-k3',
 	],
+	opencode: ['claude-haiku-5-5', 'claude-sonnet-5-5'],
+	'opencode-go': ['claude-haiku-5-5', 'kimi-k3', 'glm-5.3'],
 	'aws-bedrock': [],
 	'google-vertex': [],
 	'azure-openai': [],
@@ -143,6 +147,18 @@ export const INSTANCE_AI_MODEL_PROVIDERS: ReadonlyArray<{
 		credentialTypes: ['openRouterApi'],
 		label: 'OpenRouter',
 		placeholder: 'sk-or-…',
+	},
+	{
+		id: 'opencode',
+		credentialTypes: ['openCodeApi'],
+		label: 'OpenCode Zen',
+		modelPlaceholder: 'claude-haiku-5-5',
+	},
+	{
+		id: 'opencode-go',
+		credentialTypes: ['openCodeGoApi'],
+		label: 'OpenCode Go',
+		modelPlaceholder: 'kimi-k3',
 	},
 	{
 		id: 'aws-bedrock',

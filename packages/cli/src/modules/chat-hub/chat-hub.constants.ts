@@ -97,6 +97,14 @@ export const PROVIDER_NODE_TYPE_MAP: Record<ChatHubLLMProvider, INodeTypeNameVer
 		name: '@n8n/n8n-nodes-langchain.lmChatNvidia',
 		version: 1,
 	},
+	opencode: {
+		name: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+		version: 1.3,
+	},
+	opencodeGo: {
+		name: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+		version: 1.3,
+	},
 };
 
 export const NODE_NAMES = {
