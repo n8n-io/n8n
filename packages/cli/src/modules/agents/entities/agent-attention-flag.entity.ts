@@ -12,6 +12,8 @@ import {
 
 import { AgentExecutionThread } from './agent-execution-thread.entity';
 
+import { AGENT_THREAD_ID_MAX_LENGTH } from '../integrations/types';
+
 @Entity({ name: 'agent_attention_flags' })
 @Index(['sessionId', 'type'], { unique: true })
 export class AgentAttentionFlagEntity extends WithTimestamps {
@@ -21,7 +23,11 @@ export class AgentAttentionFlagEntity extends WithTimestamps {
 	@Column({ type: 'varchar', length: 32, comment: 'Attention reason: session-error' })
 	type: AgentAttentionFlagType;
 
-	@Column({ type: 'varchar', length: 128, comment: 'Session that needs administrator attention' })
+	@Column({
+		type: 'varchar',
+		length: AGENT_THREAD_ID_MAX_LENGTH,
+		comment: 'Session that needs administrator attention',
+	})
 	sessionId: string;
 
 	@ManyToOne(() => AgentExecutionThread, { onDelete: 'CASCADE', nullable: false })

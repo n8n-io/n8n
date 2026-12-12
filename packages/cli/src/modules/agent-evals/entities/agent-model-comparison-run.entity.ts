@@ -2,6 +2,8 @@ import type { ModelComparisonRunStatus, ModelComparisonRunVerdict } from '@n8n/a
 import { DateTimeColumn, WithTimestamps } from '@n8n/db';
 import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
+import { AGENT_THREAD_ID_MAX_LENGTH } from '@/modules/agents/integrations/types';
+
 /** One replay of one gold case on one model. */
 @Entity({ name: 'agent_model_comparison_run' })
 export class AgentModelComparisonRun extends WithTimestamps {
@@ -16,7 +18,11 @@ export class AgentModelComparisonRun extends WithTimestamps {
 	@Column({ type: 'uuid', nullable: true, comment: 'NULL after the user removes the gold case' })
 	goldCaseId: string | null;
 
-	@Column({ type: 'varchar', length: 128, comment: 'The session of the gold case' })
+	@Column({
+		type: 'varchar',
+		length: AGENT_THREAD_ID_MAX_LENGTH,
+		comment: 'The session of the gold case',
+	})
 	originalThreadId: string;
 
 	@Column({ type: 'text', comment: 'The first user message, kept for the report' })
@@ -40,7 +46,12 @@ export class AgentModelComparisonRun extends WithTimestamps {
 	@Column({ type: 'varchar', length: 32, nullable: true })
 	stopReason: string | null;
 
-	@Column({ type: 'varchar', length: 128, nullable: true, comment: 'The replayed session' })
+	@Column({
+		type: 'varchar',
+		length: AGENT_THREAD_ID_MAX_LENGTH,
+		nullable: true,
+		comment: 'The replayed session',
+	})
 	sessionId: string | null;
 
 	@Column({ type: 'varchar', length: 16, nullable: true })

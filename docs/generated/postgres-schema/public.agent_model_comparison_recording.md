@@ -67,7 +67,7 @@ erDiagram
   text goal
   uuid id
   varchar_16_ state
-  varchar_128_ threadId
+  varchar_1024_ threadId
   timestamp_3__with_time_zone updatedAt
   json userMessages
 }

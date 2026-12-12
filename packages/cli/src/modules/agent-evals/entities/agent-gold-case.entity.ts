@@ -2,6 +2,8 @@ import type { GoldCaseState } from '@n8n/api-types';
 import { JsonColumn, WithTimestamps } from '@n8n/db';
 import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
+import { AGENT_THREAD_ID_MAX_LENGTH } from '@/modules/agents/integrations/types';
+
 /** A session that a user marked as a good example. No row means Empty. */
 @Entity({ name: 'agent_gold_case' })
 @Index(['agentId', 'threadId'], { unique: true })
@@ -12,7 +14,7 @@ export class AgentGoldCase extends WithTimestamps {
 	@Column({ type: 'varchar', length: 36 })
 	agentId: string;
 
-	@Column({ type: 'varchar', length: 128, comment: 'The original session' })
+	@Column({ type: 'varchar', length: AGENT_THREAD_ID_MAX_LENGTH, comment: 'The original session' })
 	threadId: string;
 
 	@Column({ type: 'varchar', length: 16, comment: 'gold, or rejected when the user removed it' })

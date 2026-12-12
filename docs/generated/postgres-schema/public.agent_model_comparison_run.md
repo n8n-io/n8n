@@ -19,12 +19,12 @@
 | latencyMs | integer |  | true |  |  |  |
 | model | varchar(255) |  | false |  |  |  |
 | modelKey | varchar(512) |  | false |  |  | model@credentialId |
-| originalThreadId | varchar(128) |  | false |  |  | The session of the gold case. No foreign key: the session can be deleted and the report stays |
+| originalThreadId | varchar(1024) |  | false |  |  | The session of the gold case. No foreign key: the session can be deleted and the report stays |
 | promptTokens | integer |  | true |  |  |  |
 | readsRecorded | integer | 0 | false |  |  |  |
 | readsServed | integer | 0 | false |  |  |  |
 | repeatIndex | integer |  | false |  |  |  |
-| sessionId | varchar(128) |  | true |  |  | The replayed session. No foreign key: the session can be deleted and the report stays |
+| sessionId | varchar(1024) |  | true |  |  | The replayed session. No foreign key: the session can be deleted and the report stays |
 | startedAt | timestamp(3) with time zone |  | true |  |  |  |
 | status | varchar(16) |  | false |  |  | queued, running, completed, failed or cancelled |
 | stopReason | varchar(32) |  | true |  |  |  |
@@ -91,12 +91,12 @@ erDiagram
   integer latencyMs
   varchar_255_ model
   varchar_512_ modelKey
-  varchar_128_ originalThreadId
+  varchar_1024_ originalThreadId
   integer promptTokens
   integer readsRecorded
   integer readsServed
   integer repeatIndex
-  varchar_128_ sessionId
+  varchar_1024_ sessionId
   timestamp_3__with_time_zone startedAt
   varchar_16_ status
   varchar_32_ stopReason
@@ -128,7 +128,7 @@ erDiagram
   text goal
   uuid id
   varchar_16_ state
-  varchar_128_ threadId
+  varchar_1024_ threadId
   timestamp_3__with_time_zone updatedAt
   json userMessages
 }

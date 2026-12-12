@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "agent_attention_flags" ("id" varchar PRIMARY KEY NOT NULL, "type" varchar(32) NOT NULL, "sessionId" varchar(128) NOT NULL, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_agent_attention_flags_type" CHECK ("type" IN ('session-error')), CONSTRAINT "FK_c4a1e0092b90219a7c4b951d7eb" FOREIGN KEY ("sessionId") REFERENCES "agent_execution_threads" ("id") ON DELETE CASCADE)
+CREATE TABLE "agent_attention_flags" ("id" varchar PRIMARY KEY NOT NULL, "type" varchar(32) NOT NULL, "sessionId" varchar(1024) NOT NULL, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_agent_attention_flags_type" CHECK ("type" IN ('session-error')), CONSTRAINT "FK_c4a1e0092b90219a7c4b951d7eb" FOREIGN KEY ("sessionId") REFERENCES "agent_execution_threads" ("id") ON DELETE CASCADE)
 ```
 
 </details>
@@ -17,7 +17,7 @@ CREATE TABLE "agent_attention_flags" ("id" varchar PRIMARY KEY NOT NULL, "type" 
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 | id | varchar |  | false |  |  |  |
-| sessionId | varchar(128) |  | false |  | [agent_execution_threads](agent_execution_threads.md) |  |
+| sessionId | varchar(1024) |  | false |  | [agent_execution_threads](agent_execution_threads.md) |  |
 | type | varchar(32) |  | false |  |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 
@@ -47,7 +47,7 @@ erDiagram
 "agent_attention_flags" {
   datetime_3_ createdAt
   varchar id PK
-  varchar_128_ sessionId FK
+  varchar_1024_ sessionId FK
   varchar_32_ type
   datetime_3_ updatedAt
 }
@@ -57,11 +57,11 @@ erDiagram
   varchar_255_ agentName
   datetime_3_ createdAt
   varchar_8_ emoji
-  varchar_128_ id PK
+  varchar_1024_ id PK
   boolean isTestChat
   varchar ownerId FK
   varchar_36_ parentAgentId
-  varchar_128_ parentThreadId
+  varchar_1024_ parentThreadId
   varchar_255_ projectId FK
   INTEGER sessionNumber
   varchar_32_ taskId

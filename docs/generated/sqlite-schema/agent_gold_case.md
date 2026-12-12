@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "agent_gold_case" ("id" varchar PRIMARY KEY NOT NULL, "agentId" varchar(36) NOT NULL, "threadId" varchar(128) NOT NULL, "state" varchar(16) NOT NULL, "userMessages" text NOT NULL, "goal" text, "createdBy" varchar, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_agent_gold_case_state" CHECK ("state" IN ('gold', 'rejected')), CONSTRAINT "FK_e556f128f7738dbc82a26d8b3ac" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, CONSTRAINT "FK_a5f6c8d2f9cf3fe1e884d2d3442" FOREIGN KEY ("createdBy") REFERENCES "user" ("id") ON DELETE SET NULL)
+CREATE TABLE "agent_gold_case" ("id" varchar PRIMARY KEY NOT NULL, "agentId" varchar(36) NOT NULL, "threadId" varchar(1024) NOT NULL, "state" varchar(16) NOT NULL, "userMessages" text NOT NULL, "goal" text, "createdBy" varchar, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_agent_gold_case_state" CHECK ("state" IN ('gold', 'rejected')), CONSTRAINT "FK_e556f128f7738dbc82a26d8b3ac" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, CONSTRAINT "FK_a5f6c8d2f9cf3fe1e884d2d3442" FOREIGN KEY ("createdBy") REFERENCES "user" ("id") ON DELETE SET NULL)
 ```
 
 </details>
@@ -21,7 +21,7 @@ CREATE TABLE "agent_gold_case" ("id" varchar PRIMARY KEY NOT NULL, "agentId" var
 | goal | TEXT |  | true |  |  |  |
 | id | varchar |  | false | [agent_model_comparison_recording](agent_model_comparison_recording.md) [agent_model_comparison_run](agent_model_comparison_run.md) |  |  |
 | state | varchar(16) |  | false |  |  |  |
-| threadId | varchar(128) |  | false |  |  |  |
+| threadId | varchar(1024) |  | false |  |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 | userMessages | TEXT |  | false |  |  |  |
 
@@ -59,7 +59,7 @@ erDiagram
   TEXT goal
   varchar id PK
   varchar_16_ state
-  varchar_128_ threadId
+  varchar_1024_ threadId
   datetime_3_ updatedAt
   TEXT userMessages
 }
@@ -128,12 +128,12 @@ erDiagram
   INTEGER latencyMs
   varchar_255_ model
   varchar_512_ modelKey
-  varchar_128_ originalThreadId
+  varchar_1024_ originalThreadId
   INTEGER promptTokens
   INTEGER readsRecorded
   INTEGER readsServed
   INTEGER repeatIndex
-  varchar_128_ sessionId
+  varchar_1024_ sessionId
   datetime_3_ startedAt
   varchar_16_ status
   varchar_32_ stopReason

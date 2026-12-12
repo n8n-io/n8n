@@ -10,7 +10,7 @@
 | goal | text |  | true |  |  | What the user wanted. Found at the first comparison |
 | id | uuid |  | false | [public.agent_model_comparison_recording](public.agent_model_comparison_recording.md) [public.agent_model_comparison_run](public.agent_model_comparison_run.md) |  | UUIDv7, made by the application |
 | state | varchar(16) |  | false |  |  | Empty is no row. Rejected means that the user removed the gold case |
-| threadId | varchar(128) |  | false |  |  | The original session. No foreign key: the session can be deleted and the gold case stays |
+| threadId | varchar(1024) |  | false |  |  | The original session. No foreign key: the session can be deleted and the gold case stays |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | userMessages | json |  | false |  |  | The user messages of the session, in order |
 
@@ -54,7 +54,7 @@ erDiagram
   text goal
   uuid id
   varchar_16_ state
-  varchar_128_ threadId
+  varchar_1024_ threadId
   timestamp_3__with_time_zone updatedAt
   json userMessages
 }
@@ -123,12 +123,12 @@ erDiagram
   integer latencyMs
   varchar_255_ model
   varchar_512_ modelKey
-  varchar_128_ originalThreadId
+  varchar_1024_ originalThreadId
   integer promptTokens
   integer readsRecorded
   integer readsServed
   integer repeatIndex
-  varchar_128_ sessionId
+  varchar_1024_ sessionId
   timestamp_3__with_time_zone startedAt
   varchar_16_ status
   varchar_32_ stopReason
