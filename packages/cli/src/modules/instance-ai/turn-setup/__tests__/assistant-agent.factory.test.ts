@@ -1,6 +1,7 @@
 const { createInstanceAgent } = vi.hoisted(() => ({ createInstanceAgent: vi.fn() }));
 
 import type { MemoryTaskUsageReport } from '@n8n/agents';
+import type { Logger } from '@n8n/backend-common';
 import type { InstanceAiConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -18,6 +19,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { isAgentsAccessEnabled } from '../../agents-access';
 import { InstanceAiAgentContextAdapterService } from '../../instance-ai-agent-context.adapter';
+import type { InstanceAiErrorReporterService } from '../../instance-ai-error-reporter.service';
 import type { InstanceAiSettingsService } from '../../instance-ai-settings.service';
 
 vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
@@ -534,5 +536,143 @@ describe('AssistantAgentFactory — agent error reports', () => {
 			messageGroupId: 'mg-1',
 			tracing,
 		});
+	});
+});
+
+describe('AssistantAgentFactory — MCP connection failures', () => {
+	const user = mock<User>({ id: 'user-1' });
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		vi.mocked(isAgentsAccessEnabled).mockReturnValue(false);
+		vi.mocked(userHasScopes).mockResolvedValue(false);
+	});
+
+	function createFactory() {
+		const logger = mock<Logger>();
+		const instanceAiErrorReporter = mock<InstanceAiErrorReporterService>();
+		const factory = new AssistantAgentFactory(
+			mock({ instanceAi: mock<InstanceAiConfig>({ mcpServers: '' }) }),
+			mock({ enabled: false }),
+			mock(),
+			mock<InstanceAiSettingsService>({ isMcpAccessEnabled: () => false }),
+			mock(),
+			mock(),
+			instanceAiErrorReporter,
+			logger,
+			mock(),
+			mock(),
+			mock(),
+		);
+		return { factory, logger, instanceAiErrorReporter };
+	}
+
+	function createTurnFixture() {
+		const context = mock<InstanceAiContext>({
+			projectId: undefined,
+			branchReadOnly: false,
+			agentArchiveService: undefined,
+			agentPreviewSession: undefined,
+			threadMemory: undefined,
+		});
+		const environment = mock<AssistantTurnEnvironment>({
+			context,
+			orchestrationContext: mock<OrchestrationContext>({
+				threadId: 'thread-1',
+				runId: 'run-1',
+				userId: 'user-1',
+			}),
+		});
+		const eventBus = { publish: vi.fn() };
+		const runtime = mock<AssistantAgentRuntime>({
+			eventBus: eventBus as unknown as AssistantAgentRuntime['eventBus'],
+			turnState: { getObserverThresholdTokens: vi.fn() },
+		});
+		return { environment, runtime, eventBus };
+	}
+
+	it('logs customer MCP connection failures with logger.warn instead of reporting to Sentry and preserves the status event', async () => {
+		createInstanceAgent.mockResolvedValue({
+			agent: { on: vi.fn() },
+			mcpConnectionFailures: [
+				{ server: 'customer-crm', error: 'connect ECONNREFUSED 10.0.0.5:443' },
+				{ server: 'customer-erp', error: 'getaddrinfo ENOTFOUND erp.internal' },
+			],
+		});
+		const { factory, logger, instanceAiErrorReporter } = createFactory();
+		const { environment, runtime, eventBus } = createTurnFixture();
+
+		await factory.createAgent(environment, runtime, {
+			user,
+			threadId: 'thread-1',
+			runId: 'run-1',
+		});
+
+		expect(logger.warn).toHaveBeenCalledTimes(2);
+		expect(logger.warn).toHaveBeenNthCalledWith(
+			1,
+			'MCP server "customer-crm" failed to connect: connect ECONNREFUSED 10.0.0.5:443',
+			{
+				runId: 'run-1',
+				threadId: 'thread-1',
+				server: 'customer-crm',
+				error: 'connect ECONNREFUSED 10.0.0.5:443',
+			},
+		);
+		expect(logger.warn).toHaveBeenNthCalledWith(
+			2,
+			'MCP server "customer-erp" failed to connect: getaddrinfo ENOTFOUND erp.internal',
+			{
+				runId: 'run-1',
+				threadId: 'thread-1',
+				server: 'customer-erp',
+				error: 'getaddrinfo ENOTFOUND erp.internal',
+			},
+		);
+		expect(logger.error).not.toHaveBeenCalled();
+		expect(instanceAiErrorReporter.report).not.toHaveBeenCalled();
+		expect(eventBus.publish).toHaveBeenCalledExactlyOnceWith('thread-1', {
+			type: 'status',
+			runId: 'run-1',
+			agentId: 'orchestrator-run-1',
+			payload: {
+				message:
+					"Couldn't reach MCP servers customer-crm, customer-erp; continuing without their tools.",
+			},
+		});
+	});
+
+	it('still reports genuine internal background agent errors through instanceAiErrorReporter', async () => {
+		let onError: ((event: unknown) => void) | undefined;
+		createInstanceAgent.mockResolvedValue({
+			agent: {
+				on: vi.fn((_event: string, handler: (event: unknown) => void) => {
+					onError = handler;
+				}),
+			},
+			mcpConnectionFailures: [],
+		});
+		const { factory, logger, instanceAiErrorReporter } = createFactory();
+		const { environment, runtime } = createTurnFixture();
+
+		await factory.createAgent(environment, runtime, {
+			user,
+			threadId: 'thread-1',
+			runId: 'run-1',
+		});
+
+		const internalError = new Error('Unexpected database failure');
+		onError?.({ type: 'error', source: 'input-persistence', error: internalError });
+
+		expect(logger.warn).not.toHaveBeenCalled();
+		expect(instanceAiErrorReporter.report).toHaveBeenCalledExactlyOnceWith(
+			internalError,
+			expect.objectContaining({
+				component: 'instance-ai-input-persistence',
+				threadId: 'thread-1',
+				runId: 'run-1',
+				userId: 'user-1',
+			}),
+		);
 	});
 });

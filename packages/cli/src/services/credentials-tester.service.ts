@@ -4,8 +4,16 @@
 
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 import { Logger, isObjectLiteral } from '@n8n/backend-common';
+import {
+	httpStatusFromError,
+	isDnsFailure,
+	isHttpRequestError,
+	isTransportFailure,
+} from '@n8n/backend-network';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { AuthError, UserError } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
 import get from 'lodash/get';
 import { CredentialTestContext, ErrorReporter, ExecuteContext, RoutingNode } from 'n8n-core';
 import type {
@@ -35,6 +43,21 @@ import { createMockNodeTypes } from '../credentials/mock-node-types';
 import { CredentialsHelper } from '../credentials-helper';
 
 const { OAUTH2_CREDENTIAL_TEST_SUCCEEDED, OAUTH2_CREDENTIAL_TEST_FAILED } = RESPONSE_ERROR_MESSAGES;
+
+// Covers TLS/SSL, protocol, and remaining network error codes not included in
+// @n8n/backend-network's isTransportFailure / isDnsFailure sets.
+const TLS_OR_PROTOCOL_ERROR_CODE_RE =
+	/^(CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_VERIFY_|ERR_(TLS|SSL|NETWORK|SOCKET|BAD_REQUEST|BAD_RESPONSE)|EPROTO|EAI_|EADDR|HPE_)/;
+
+function isPositiveStatusCode(value: unknown): boolean {
+	const code = Number(value);
+	return Number.isFinite(code) && code > 0;
+}
+
+function isTlsOrProtocolErrorCode(value: unknown): boolean {
+	// Stryker disable next-line ConditionalExpression: TypeScript type guard narrowing unknown to string before RegExp.test
+	return typeof value === 'string' && TLS_OR_PROTOCOL_ERROR_CODE_RE.test(value);
+}
 
 /** Auth-probe green verdict: states what a 2xx proves without claiming the
  *  key was verified — some services answer 2xx regardless of the credential. */
@@ -379,6 +402,50 @@ export class CredentialsTester {
 	}
 
 	/**
+	 * Expected user credential test failures — upstream HTTP error responses,
+	 * network/DNS/TLS errors, and auth/user errors — should not be reported to
+	 * Sentry. Only unexpected internal errors are reported.
+	 */
+	private isExpectedCredentialTestError(error: unknown): boolean {
+		if (
+			error instanceof UserError ||
+			error instanceof AuthError ||
+			isHttpRequestError(error) ||
+			isTransportFailure(error) ||
+			isDnsFailure(error) ||
+			httpStatusFromError(error) !== undefined
+		) {
+			return true;
+		}
+		// Stryker disable next-line ConditionalExpression,BlockStatement: TypeScript type guard narrowing unknown to Record before property reads; non-nullish primitives fall through to return false
+		if (!isRecord(error)) {
+			return false;
+		}
+
+		if (
+			isPositiveStatusCode(error.httpCode) ||
+			(isRecord(error.context) &&
+				isRecord(error.context.data) &&
+				isPositiveStatusCode(error.context.data.status)) ||
+			isTlsOrProtocolErrorCode(error.code)
+		) {
+			return true;
+		}
+
+		const { cause } = error;
+		if (
+			cause instanceof UserError ||
+			cause instanceof AuthError ||
+			isHttpRequestError(cause) ||
+			httpStatusFromError(cause) !== undefined
+		) {
+			return true;
+		}
+
+		return isRecord(cause) && isTlsOrProtocolErrorCode(cause.code);
+	}
+
+	/**
 	 * Execute a request-based credential test through the declarative routing
 	 * engine. The `authProbe` verdict treats 401/403 as rejection, 2xx as
 	 * success, and everything else (wrong test URL, unreachable service) as
@@ -553,7 +620,9 @@ export class CredentialsTester {
 			await workflow.expression.acquireIsolate();
 			response = await routingNode.runNode();
 		} catch (error) {
-			this.errorReporter.error(error);
+			if (!this.isExpectedCredentialTestError(error)) {
+				this.errorReporter.error(error);
+			}
 			if (verdict === 'authProbe') {
 				return this.resolveAuthProbeVerdict(error, acceptedStatusCodes);
 			}
