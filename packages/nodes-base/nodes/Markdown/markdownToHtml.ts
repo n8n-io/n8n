@@ -69,7 +69,7 @@ function slugifyHeaderId(
 				.replace(/[^\p{L}\p{N}\s_-]/gu, '')
 				.replace(/\s+/g, '-');
 		}
-		return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+		return value.toLowerCase().replace(/[^\w]/g, '');
 	};
 
 	const prefix = options.rawPrefixHeaderId ? rawPrefix : cleanSegment(rawPrefix);
@@ -91,31 +91,72 @@ function extractInlineText(token: Token): string {
 	return text;
 }
 
+const HTML_BLOCK_END_PATTERNS: Record<string, RegExp> = {
+	pre: /<\/pre>/i,
+	script: /<\/script>/i,
+	style: /<\/style>/i,
+	textarea: /<\/textarea>/i,
+};
+
 function preprocessOutsideFences(input: string, transformLine: (line: string) => string): string {
 	const lines = input.split('\n');
 	let fenceChar = '';
 	let fenceLen = 0;
+	let htmlBlockEnd: RegExp | null = null;
 	const result: string[] = [];
 
 	for (const line of lines) {
-		const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-		if (fenceMatch) {
-			const marker = fenceMatch[1];
-			if (!fenceChar) {
-				fenceChar = marker[0];
-				fenceLen = marker.length;
-			} else if (
-				marker[0] === fenceChar &&
-				marker.length >= fenceLen &&
-				/^\s*$/.test(line.slice(fenceMatch[0].length))
-			) {
-				fenceChar = '';
-				fenceLen = 0;
+		if (!htmlBlockEnd) {
+			const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+			if (fenceMatch) {
+				const marker = fenceMatch[1];
+				if (!fenceChar) {
+					fenceChar = marker[0];
+					fenceLen = marker.length;
+				} else if (
+					marker[0] === fenceChar &&
+					marker.length >= fenceLen &&
+					/^\s*$/.test(line.slice(fenceMatch[0].length))
+				) {
+					fenceChar = '';
+					fenceLen = 0;
+				}
+				result.push(line);
+				continue;
+			}
+		}
+
+		if (fenceChar) {
+			result.push(line);
+			continue;
+		}
+
+		if (htmlBlockEnd) {
+			result.push(line);
+			if (htmlBlockEnd.test(line)) {
+				htmlBlockEnd = null;
+			}
+			continue;
+		}
+
+		const rawHtmlOpen = /^ {0,3}<(pre|script|style|textarea)(?=[\s>]|$)/i.exec(line);
+		if (rawHtmlOpen) {
+			const endTag = HTML_BLOCK_END_PATTERNS[rawHtmlOpen[1].toLowerCase()];
+			if (endTag && !endTag.test(line)) {
+				htmlBlockEnd = endTag;
 			}
 			result.push(line);
 			continue;
 		}
-		result.push(fenceChar ? line : transformLine(line));
+		if (/^ {0,3}<!--/.test(line)) {
+			if (!/-->/.test(line)) {
+				htmlBlockEnd = /-->/;
+			}
+			result.push(line);
+			continue;
+		}
+
+		result.push(transformLine(line));
 	}
 	return result.join('\n');
 }
@@ -190,7 +231,7 @@ function preprocessMarkdown(markdown: string, options: MarkdownToHtmlOptions): s
 		text = preprocessOutsideFences(text, (line) =>
 			transformOutsideCodeSpans(line, (segment) =>
 				segment.replace(
-					/!\[([^\]]*)\]\((\S+)\s+=(\d+%?|\*)x(\d+%?|\*)\)/g,
+					/!\[([^\]]*)\]\((\S+)\s+=(\d+(?:px|em|rem|%)?|\*)x(\d+(?:px|em|rem|%)?|\*)\)/g,
 					'![$1]($2 "__n8n_dim__$3x$4")',
 				),
 			),
@@ -198,7 +239,45 @@ function preprocessMarkdown(markdown: string, options: MarkdownToHtmlOptions): s
 	}
 
 	if (options.splitAdjacentBlockquotes) {
-		text = text.replace(/(^>[^\n]*)\n(\n+)(?=>)/gm, '$1\n\n<!-- -->\n\n');
+		const lines = text.split('\n');
+		let fenceChar = '';
+		let fenceLen = 0;
+		const out: string[] = [];
+		for (let i = 0; i < lines.length; i++) {
+			const line = lines[i];
+			const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+			if (fenceMatch) {
+				const marker = fenceMatch[1];
+				if (!fenceChar) {
+					fenceChar = marker[0];
+					fenceLen = marker.length;
+				} else if (
+					marker[0] === fenceChar &&
+					marker.length >= fenceLen &&
+					/^\s*$/.test(line.slice(fenceMatch[0].length))
+				) {
+					fenceChar = '';
+					fenceLen = 0;
+				}
+				out.push(line);
+				continue;
+			}
+			out.push(line);
+			if (
+				!fenceChar &&
+				line.startsWith('>') &&
+				i + 2 < lines.length &&
+				lines[i + 1].trim() === ''
+			) {
+				let next = i + 1;
+				while (next < lines.length && lines[next].trim() === '') next++;
+				if (next < lines.length && lines[next].startsWith('>')) {
+					out.push('', '<!-- -->', '');
+					i = next - 1;
+				}
+			}
+		}
+		text = out.join('\n');
 	}
 
 	return text;
@@ -318,7 +397,7 @@ function applyGhMentionsRule(md: MarkdownIt, options: MarkdownToHtmlOptions): vo
 			? options.ghMentionsLink
 			: DEFAULT_MENTION_LINK;
 
-	md.core.ruler.push('n8n_gh_mentions', (state) => {
+	md.core.ruler.before('text_join', 'n8n_gh_mentions', (state) => {
 		for (const blockToken of state.tokens) {
 			if (blockToken.type !== 'inline' || !blockToken.children) continue;
 			let insideLink = 0;
@@ -429,6 +508,9 @@ export function convertMarkdownToHtml(
 		linkify: Boolean(options.simplifiedAutoLink),
 	});
 
+	if (options.simplifiedAutoLink) {
+		md.linkify.set({ fuzzyLink: false });
+	}
 	if (options.ghCodeBlocks === false) {
 		md.disable('fence');
 	}
@@ -439,7 +521,7 @@ export function convertMarkdownToHtml(
 		md.disable('strikethrough');
 	}
 	if (options.emoji) {
-		md.use(emojiPlugin);
+		md.use(emojiPlugin, { shortcuts: {} });
 	}
 
 	if (options.simplifiedAutoLink && options.excludeTrailingPunctuationFromURLs) {
@@ -462,6 +544,7 @@ export function convertMarkdownToHtml(
 	md.renderer.rules.link_open = (tokens, idx, renderOptions, env, self) => {
 		const token = tokens[idx];
 		if (options.openLinksInNewWindow) {
+			token.attrSet('rel', 'noopener noreferrer');
 			token.attrSet('target', '_blank');
 		}
 		if (shouldEncodeEmails) {
@@ -469,13 +552,16 @@ export function convertMarkdownToHtml(
 			if (href?.startsWith('mailto:')) {
 				const email = href.slice('mailto:'.length);
 				const encodedHref = `${encodeEmailToEntities('mailto:')}${encodeEmailToEntities(email)}`;
-				const targetAttr = options.openLinksInNewWindow ? ' target="_blank"' : '';
+				const extraAttrs = (token.attrs ?? [])
+					.filter(([name]) => name !== 'href')
+					.map(([name, val]) => ` ${name}="${md.utils.escapeHtml(val)}"`)
+					.join('');
 				const nextToken = tokens[idx + 1];
 				if (nextToken && nextToken.type === 'text' && nextToken.content === email) {
 					nextToken.type = 'html_inline';
 					nextToken.content = encodeEmailToEntities(email);
 				}
-				return `<a href="${encodedHref}"${targetAttr}>`;
+				return `<a href="${encodedHref}"${extraAttrs}>`;
 			}
 		}
 		return defaultLinkOpen(tokens, idx, renderOptions, env, self);
@@ -489,7 +575,9 @@ export function convertMarkdownToHtml(
 		md.renderer.rules.image = (tokens, idx, renderOptions, env, self) => {
 			const token = tokens[idx];
 			const title = token.attrGet('title');
-			const dimMatch = title ? /^__n8n_dim__(\d+%?|\*)x(\d+%?|\*)$/.exec(title) : null;
+			const dimMatch = title
+				? /^__n8n_dim__(\d+(?:px|em|rem|%)?|\*)x(\d+(?:px|em|rem|%)?|\*)$/.exec(title)
+				: null;
 			if (dimMatch) {
 				if (token.attrs) {
 					token.attrs = token.attrs.filter(([name]) => name !== 'title');

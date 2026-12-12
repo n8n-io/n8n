@@ -80,10 +80,7 @@ export class AppArchive {
 		let size = 0;
 		let entryCount = 0;
 		try {
-			for await (const entry of readTarEntries(slices(body), {
-				strict: true,
-				maxDecompressionRatio: Infinity,
-			})) {
+			for await (const entry of readTarEntries(slices(body), { strict: true })) {
 				this.checkLimits(size, ++entryCount);
 				if (entry.type !== 'File' && entry.type !== 'Directory') {
 					throw new BadRequestError('App artifacts can contain only files and directories.');

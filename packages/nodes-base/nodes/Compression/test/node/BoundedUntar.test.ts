@@ -172,7 +172,7 @@ describe('boundedUntar', () => {
 	it('should skip entries with unsafe object property names', async () => {
 		const archive = createTar({
 			'safe.txt': { content: 'ok' },
-			__proto__: { content: 'ignored' },
+			['__proto__']: { content: 'ignored' },
 		});
 
 		const result = await boundedUntar(archive, 1024, 10);
@@ -181,12 +181,12 @@ describe('boundedUntar', () => {
 		expect(Object.prototype.hasOwnProperty.call(result, '__proto__')).toBe(false);
 	});
 
-	it('should extract a high-compression-ratio gzip tar within the output limit', async () => {
-		const payload = Buffer.alloc(128 * 1024, 0x41);
-		const archive = Buffer.from(fflate.gzipSync(createTar({ 'zeros.bin': { content: payload } })));
+	it('should reject an archive with an excessive decompression ratio', async () => {
+		const payload = Buffer.alloc(10 * 1024 * 1024, 0);
+		const archive = Buffer.from(
+			fflate.gzipSync(createTar({ 'zeros.bin': { content: payload } }), { level: 9 }),
+		);
 
-		const result = await boundedUntar(archive, 256 * 1024, 10);
-
-		expect(result['zeros.bin']).toEqual(payload);
+		await expect(boundedUntar(archive, 20 * 1024 * 1024, 10)).rejects.toThrow();
 	});
 });

@@ -156,10 +156,7 @@ export async function readRepositoryArchive(
 	}
 
 	try {
-		for await (const entry of readTarEntries(boundedSource(), {
-			strict: true,
-			maxDecompressionRatio: Infinity,
-		})) {
+		for await (const entry of readTarEntries(boundedSource(), { strict: true })) {
 			if (signal?.aborted) throw abortError();
 			const path = withoutTopFolder(entry.path);
 			if (path === undefined || !isInside(path, root)) {

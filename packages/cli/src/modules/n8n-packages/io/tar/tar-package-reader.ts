@@ -125,10 +125,7 @@ export class TarPackageReader implements PackageReader {
 			// strict mode turns node-tar's recoverable warnings (bad checksums,
 			// malformed headers, forbidden linkpaths) into errors instead of
 			// silently skipping the offending entry and reading the rest.
-			for await (const entry of readTarEntries(this.buffer, {
-				strict: true,
-				maxDecompressionRatio: Infinity,
-			})) {
+			for await (const entry of readTarEntries(this.buffer, { strict: true })) {
 				const safePath = accept(entry);
 				if (safePath === null) continue;
 

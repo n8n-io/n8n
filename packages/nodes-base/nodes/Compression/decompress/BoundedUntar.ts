@@ -44,7 +44,7 @@ export async function boundedUntar(
 	let totalSize = 0;
 
 	try {
-		for await (const entry of entries(data, { maxDecompressionRatio: Infinity })) {
+		for await (const entry of entries(data)) {
 			// Only surface regular files, mirroring how the zip path skips directories.
 			if (entry.type !== 'File' && entry.type !== 'OldFile' && entry.type !== 'ContiguousFile') {
 				continue;

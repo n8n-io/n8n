@@ -122,12 +122,25 @@ describe('readRepositoryArchive', () => {
 	});
 
 	it('stops reading the archive once it has too many entries', async () => {
-		const source = streamOf(archiveOf(emptyFiles(50_001)));
+		const limits = { ...DEFAULT_ARCHIVE_LIMITS, maxEntries: 5 };
+		const archive = archiveOf(emptyFiles(200));
+		const chunkSize = 64;
+		let pulledChunks = 0;
+		const totalChunks = Math.ceil(archive.length / chunkSize);
+		const source = Readable.from(
+			(function* () {
+				for (let offset = 0; offset < archive.length; offset += chunkSize) {
+					pulledChunks += 1;
+					yield archive.subarray(offset, offset + chunkSize);
+				}
+			})(),
+		);
 
-		await expect(readRepositoryArchive(source)).rejects.toMatchObject({
+		await expect(readRepositoryArchive(source, { limits })).rejects.toMatchObject({
 			reason: 'archive_too_large',
 		});
 		expect(source.destroyed).toBe(true);
+		expect(pulledChunks).toBeLessThan(totalChunks);
 	});
 
 	it('stops reading the archive once its files are over the uncompressed size', async () => {

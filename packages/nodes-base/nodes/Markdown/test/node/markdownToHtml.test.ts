@@ -19,12 +19,14 @@ describe('convertMarkdownToHtml', () => {
 		);
 	});
 
-	it('adds target="_blank" to links when openLinksInNewWindow is true', () => {
+	it('adds rel="noopener noreferrer" and target="_blank" to links when openLinksInNewWindow is true', () => {
 		const html = convertMarkdownToHtml('[Docs](https://docs.n8n.io)', {
 			openLinksInNewWindow: true,
 		});
 
-		expect(html).toBe('<p><a href="https://docs.n8n.io" target="_blank">Docs</a></p>');
+		expect(html).toBe(
+			'<p><a href="https://docs.n8n.io" rel="noopener noreferrer" target="_blank">Docs</a></p>',
+		);
 	});
 
 	it('auto-links URLs when simplifiedAutoLink is true and trims trailing punctuation when requested', () => {
@@ -234,10 +236,43 @@ describe('convertMarkdownToHtml', () => {
 			'<p>See <a href="https://example.com/foo">https://example.com/foo</a>)</p>',
 		);
 
-		const mailtoBlank = convertMarkdownToHtml('<user@example.com>', {
+		const mailtoBlank = convertMarkdownToHtml('[me](mailto:user@example.com "Mail me")', {
 			encodeEmails: true,
 			openLinksInNewWindow: true,
 		});
+		expect(mailtoBlank).toContain('title="Mail me"');
+		expect(mailtoBlank).toContain('rel="noopener noreferrer"');
 		expect(mailtoBlank).toContain('target="_blank"');
+	});
+
+	it('preserves underscores in default heading IDs, skips HTML blocks and fenced blockquotes, and keeps emoticons/bare domains/escaped mentions plain', () => {
+		expect(convertMarkdownToHtml('# my_title')).toBe('<h1 id="my_title">my_title</h1>');
+
+		expect(convertMarkdownToHtml('<pre>\n#include <x>\n</pre>')).toBe(
+			'<pre>\n#include <x>\n</pre>',
+		);
+
+		const fencedQuotes = convertMarkdownToHtml('```\n> a\n\n> b\n```', {
+			splitAdjacentBlockquotes: true,
+		});
+		expect(fencedQuotes).toBe('<pre><code>&gt; a\n\n&gt; b\n</code></pre>');
+
+		expect(convertMarkdownToHtml('Thanks :) and :smile:', { emoji: true })).toBe(
+			'<p>Thanks :) and 😄</p>',
+		);
+
+		expect(convertMarkdownToHtml('see example.com', { simplifiedAutoLink: true })).toBe(
+			'<p>see example.com</p>',
+		);
+
+		expect(convertMarkdownToHtml('Hello \\@alice and @bob', { ghMentions: true })).toBe(
+			'<p>Hello @alice and <a href="https://github.com/bob">@bob</a></p>',
+		);
+
+		expect(
+			convertMarkdownToHtml('![sized](https://example.com/a.png =80%x5em)', {
+				parseImgDimensions: true,
+			}),
+		).toBe('<p><img src="https://example.com/a.png" alt="sized" width="80%" height="5em"></p>');
 	});
 });

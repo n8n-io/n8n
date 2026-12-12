@@ -1214,6 +1214,7 @@ patchedDependencies:
   '@langchain/google-genai@2.1.24': 30296ce7b3b93ff0d018303d33ea17b86653042ddfeabfbdac48b9633320a60e
   '@langchain/openai@1.4.4': e16bcc93cf9037198faacf494fb81afba6e9abba749dc9a09c3abfb33e68d5c2
   '@lezer/highlight': 97f85e6fe46f23015ea0dd420e33d584bc2dc71633910cf131321da31b27ca8c
+  '@mapbox/node-pre-gyp@2.0.3': 51234d6f7cb7e24fcf9919efc47b55625f25c94c187bb6032554a7b181e57209
   '@types/express-serve-static-core@5.0.6': d602248fcd302cf5a794d1e85a411633ba9635ea5d566d6f2e0429c7ae0fa3eb
   '@types/ws@8.18.1': 682b44b740be55e5d7018e6fe335880851dadf2524b6c723c9ed0c29cb2fa7fb
   assert@2.1.0: a73271b303dca8c10a0c9caf77d2083b52032b6a887227563bee3ce3dbf5e9d2
@@ -31502,7 +31503,7 @@ snapshots:
 
   '@confluentinc/kafka-javascript@1.9.1(patch_hash=c597d3e3d9d6d0d33588b7dc1e88d55f270ba155721aad464bd7fb03e28f5003)(encoding@0.1.13)(supports-color@8.1.1)':
     dependencies:
-      '@mapbox/node-pre-gyp': 2.0.3(encoding@0.1.13)(supports-color@8.1.1)
+      '@mapbox/node-pre-gyp': 2.0.3(patch_hash=51234d6f7cb7e24fcf9919efc47b55625f25c94c187bb6032554a7b181e57209)(encoding@0.1.13)(supports-color@8.1.1)
       bindings: 1.5.0
       nan: 2.26.2
     transitivePeerDependencies:
@@ -32931,7 +32932,7 @@ snapshots:
     transitivePeerDependencies:
       - graphql
 
-  '@mapbox/node-pre-gyp@2.0.3(encoding@0.1.13)(supports-color@8.1.1)':
+  '@mapbox/node-pre-gyp@2.0.3(patch_hash=51234d6f7cb7e24fcf9919efc47b55625f25c94c187bb6032554a7b181e57209)(encoding@0.1.13)(supports-color@8.1.1)':
     dependencies:
       consola: 3.4.2
       detect-libc: 2.1.2

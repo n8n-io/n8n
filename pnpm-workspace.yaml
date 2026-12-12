@@ -591,6 +591,7 @@ patchedDependencies:
   xml2js@0.6.2: patches/xml2js@0.6.2.patch
   sqlite3@5.1.7: patches/sqlite3@5.1.7.patch
   '@daytona/sdk@0.205.1': patches/@daytona__sdk@0.205.1.patch
+  '@mapbox/node-pre-gyp@2.0.3': patches/@mapbox__node-pre-gyp@2.0.3.patch
   '@google/generative-ai@0.24.0': patches/@google__generative-ai@0.24.0.patch
   '@langchain/google-genai@2.1.24': patches/@langchain__google-genai@2.1.24.patch
   weaviate-client@3.9.0: patches/weaviate-client@3.9.0.patch
