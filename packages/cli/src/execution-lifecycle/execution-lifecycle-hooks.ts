@@ -630,6 +630,10 @@ async function duplicateBinaryDataToParent(
 	subWorkflowId: string,
 	binaryDataService: BinaryDataService,
 ) {
+	// A waiting subworkflow resumes with these items, so it must keep the IDs it owns.
+	// The parent gets its copies when the subworkflow finishes.
+	if (fullRunData.waitTill) return;
+
 	const grantedIds = fullRunData.data.binaryDataAccess;
 	const shouldDuplicate = async (binaryDataId: string) =>
 		grantedIds?.includes(binaryDataId) === true ||
