@@ -829,6 +829,65 @@ describe('LmChatOpenAi', () => {
 			expect(mockedWrapChatModelMessageInput).not.toHaveBeenCalled();
 			expect(result.response).toBe(MockedChatOpenAI.mock.instances[0]);
 		});
+
+		it.each([true, false])(
+			'should forward json_schema strict=%s and description into Responses API modelKwargs',
+			async (strict) => {
+				const actualCommon = await vi.importActual<typeof common>('../LMChatOpenAi/common');
+				mockedCommon.prepareAdditionalResponsesParams.mockImplementationOnce(
+					actualCommon.prepareAdditionalResponsesParams,
+				);
+				mockedCommon.formatBuiltInTools.mockReturnValueOnce([]);
+
+				const mockContext = setupMockContext({ typeVersion: 1.3 });
+				const options = {
+					textFormat: {
+						textOptions: {
+							type: 'json_schema' as const,
+							name: 'city_test',
+							schema:
+								'{"type":"object","properties":{"city":{"type":"string"},"country":{"type":"string"}},"required":["city","country"],"additionalProperties":false}',
+							description: 'Return a city and country',
+							strict,
+							verbosity: 'low' as const,
+						},
+					},
+				};
+
+				mockContext.getNodeParameter = vi.fn().mockImplementation((paramName: string) => {
+					if (paramName === 'responsesApiEnabled') return true;
+					if (paramName === 'model.value') return 'gpt-5-mini';
+					if (paramName === 'options') return options;
+					if (paramName === 'builtInTools') return {};
+					return undefined;
+				});
+
+				await lmChatOpenAi.supplyData.call(mockContext, 0);
+
+				expect(MockedChatOpenAI).toHaveBeenCalledWith(
+					expect.objectContaining({
+						useResponsesApi: true,
+						modelKwargs: expect.objectContaining({
+							text: {
+								verbosity: 'low',
+								format: {
+									type: 'json_schema',
+									name: 'city_test',
+									schema: {
+										type: 'object',
+										properties: { city: { type: 'string' }, country: { type: 'string' } },
+										required: ['city', 'country'],
+										additionalProperties: false,
+									},
+									description: 'Return a city and country',
+									strict,
+								},
+							},
+						}),
+					}),
+				);
+			},
+		);
 	});
 
 	describe('methods', () => {
