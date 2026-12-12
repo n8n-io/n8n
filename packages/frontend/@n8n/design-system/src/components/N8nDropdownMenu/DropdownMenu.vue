@@ -40,6 +40,8 @@ const props = withDefaults(defineProps<DropdownMenuProps<T, D>>(), {
 	teleported: true,
 	loading: false,
 	loadingItemCount: 3,
+	hasMore: false,
+	loadingMore: false,
 	searchable: false,
 	searchMode: 'internal',
 	searchPlaceholder: 'Search...',
@@ -54,6 +56,7 @@ const emit = defineEmits<{
 	search: [searchTerm: string, itemId?: T];
 	'submenu:toggle': [itemId: T, open: boolean];
 	'item-mouseup': [item: DropdownMenuItemProps<T, D>];
+	'load-more': [itemId?: T];
 }>();
 
 const slots = defineSlots<DropdownMenuSlots<T, D>>();
@@ -280,6 +283,10 @@ const handleItemSearch = (term: string, itemId: T) => {
 
 const handleItemMouseUp = (item: DropdownMenuItemProps<T, D>) => {
 	emit('item-mouseup', item);
+};
+
+const handleLoadMore = (itemId?: T) => {
+	emit('load-more', itemId);
 };
 
 // Hover trigger support
@@ -528,6 +535,8 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 								:items="items"
 								:loading="loading"
 								:loading-item-count="loadingItemCount"
+								:has-more="hasMore"
+								:loading-more="loadingMore"
 								:empty-text="emptyText"
 								:highlighted-index="searchableContent.highlightedIndex"
 								:open-sub-menu-index="searchableContent.openSubMenuIndex"
@@ -539,6 +548,7 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 								@search="handleItemSearch"
 								@submenu:toggle="searchableContent.onSubMenuOpenChange"
 								@item-mouseup="handleItemMouseUp"
+								@load-more="handleLoadMore"
 							>
 								<template v-if="slots.loading" #loading>
 									<slot name="loading" />
@@ -567,12 +577,15 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 							:items="items"
 							:loading="loading"
 							:loading-item-count="loadingItemCount"
+							:has-more="hasMore"
+							:loading-more="loadingMore"
 							:empty-text="emptyText"
 							:open-sub-menu-index="openSubMenuIndex"
 							@select="handleItemSelect"
 							@search="handleItemSearch"
 							@submenu:toggle="handleSubMenuOpenChange"
 							@item-mouseup="handleItemMouseUp"
+							@load-more="handleLoadMore"
 						>
 							<template v-if="slots.loading" #loading>
 								<slot name="loading" />
