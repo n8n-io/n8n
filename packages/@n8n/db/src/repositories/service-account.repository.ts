@@ -120,6 +120,27 @@ export class ServiceAccountRepository {
 	}
 
 	/**
+	 * Like `findStandaloneAccountById`, but locks the account row until the
+	 * transaction in `ctx` ends, so that two updates of the account run one
+	 * after the other. Call it inside a transaction.
+	 */
+	async findStandaloneAccountByIdForUpdate(
+		id: string,
+		ctx: OperationContext,
+	): Promise<ServiceAccount | null> {
+		const manager = this.table.managerFor(ctx);
+		return await manager.findOne(ServiceAccount, {
+			where: { id, ...standaloneAccount },
+			relations: { details: { createdBy: true }, role: true },
+			// SQLite runs one write transaction at a time, so it needs no lock.
+			// Postgres cannot lock the outer joins, so lock the account row only.
+			...(manager.connection.options.type === 'postgres'
+				? { lock: { mode: 'pessimistic_write' as const, tables: ['user'] } }
+				: {}),
+		});
+	}
+
+	/**
 	 * Creates the account, its details, its personal project and the owner
 	 * relation in one transaction. The project takes the account name, because a
 	 * service account has no email.
@@ -143,6 +164,57 @@ export class ServiceAccountRepository {
 			);
 			return { serviceAccount, project };
 		});
+	}
+
+	/**
+	 * Changes the name, the description and the role of an account in one
+	 * transaction. A new name also renames the personal project, because the
+	 * project takes the account name. A `null` description removes it.
+	 *
+	 * Returns `false` and changes nothing when the account no longer exists.
+	 */
+	async update(
+		id: string,
+		{ name, description, role }: { name?: string; description?: string | null; role?: Role },
+		ctx: OperationContext = {},
+	): Promise<boolean> {
+		if (name !== undefined && name.trim() === '') {
+			throw new UnexpectedError('A service account needs a name');
+		}
+
+		return await this.table.runInTransaction(ctx, async (tx) => {
+			// Every update writes the details row, so a deleted account shows as no changed row.
+			const { affected } = await tx.update(
+				ServiceAccountDetails,
+				{ userId: id },
+				{
+					...(name !== undefined && { name }),
+					...(description !== undefined && { description }),
+					updatedAt: new Date(),
+				},
+			);
+			if (!affected) return false;
+
+			if (name !== undefined) {
+				await tx.update(Project, { type: 'personal', creatorId: id }, { name });
+			}
+			if (role !== undefined) {
+				await tx.update(ServiceAccount, { id }, { role: { slug: role.slug } });
+			}
+			return true;
+		});
+	}
+
+	/**
+	 * Disables or enables an account, only if it is in the other state. Returns
+	 * `true` when this call changed it, and `false` when the account is gone or
+	 * another request changed it first.
+	 */
+	async setDisabled(id: string, disabled: boolean, ctx: OperationContext = {}): Promise<boolean> {
+		const { affected } = await this.table
+			.managerFor(ctx)
+			.update(ServiceAccount, { id, disabled: !disabled }, { disabled });
+		return (affected ?? 0) > 0;
 	}
 
 	/**
