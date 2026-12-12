@@ -11,6 +11,7 @@ import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
 import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS } from '@/app/constants/localStorage';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { formatBytes } from '@n8n/utils/number/bytes';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
@@ -23,6 +24,7 @@ import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/execu
 import type { AnnotationVote, ExecutionSummary } from 'n8n-workflow';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useLocalStorage } from '@vueuse/core';
 import { useExecutionsStore } from '../../executions.store';
 import { useEvaluationsWizardSidepanelStore } from '@/features/ai/evaluation.ee/wizardSidepanel.store';
 import { useWorkflowHistoryStore } from '@/features/workflows/workflowHistory/workflowHistory.store';
@@ -37,7 +39,9 @@ import {
 	N8nButton,
 	N8nDropdownMenu,
 	N8nIconButton,
+	N8nPopover,
 	N8nSpinner,
+	N8nSwitch,
 	N8nText,
 	N8nTooltip,
 	type DropdownMenuExposed,
@@ -57,6 +61,10 @@ const emit = defineEmits<{
 const route = useRoute();
 const locale = useI18n();
 const { showError } = useToast();
+const expandGroupsByDefault = useLocalStorage(LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS, false, {
+	writeDefaults: false,
+});
+const isViewOptionsOpen = ref(false);
 
 const executionHelpers = useExecutionHelpers();
 const message = useMessage();
@@ -562,6 +570,38 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 					:execution="activeExecution"
 				/>
 
+				<N8nPopover
+					v-model:open="isViewOptionsOpen"
+					side="bottom"
+					align="end"
+					:enable-scrolling="false"
+					:content-class="$style.viewOptions"
+				>
+					<template #trigger>
+						<N8nTooltip
+							:content="locale.baseText('executionDetails.viewOptions.title')"
+							placement="bottom"
+							:disabled="isViewOptionsOpen"
+							as-child
+						>
+							<N8nButton
+								variant="outline"
+								icon="sliders-horizontal"
+								icon-only
+								:aria-label="locale.baseText('executionDetails.viewOptions.title')"
+								data-test-id="execution-preview-view-options"
+							/>
+						</N8nTooltip>
+					</template>
+					<template #content>
+						<N8nSwitch
+							v-model="expandGroupsByDefault"
+							:label="locale.baseText('executionDetails.viewOptions.expandGroups')"
+							data-test-id="execution-preview-expand-groups"
+						/>
+					</template>
+				</N8nPopover>
+
 				<N8nIconButton
 					variant="outline"
 					:title="locale.baseText('executionDetails.deleteExecution')"
@@ -579,6 +619,7 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 			:workflow-id="workflowId"
 			:execution-id="executionId"
 			:node-id="nodeId"
+			:expand-groups-by-default="expandGroupsByDefault"
 		/>
 	</div>
 </template>
@@ -596,8 +637,10 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 	padding: var(--spacing--md);
 	width: 100%;
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: space-between;
 	align-items: flex-start;
+	gap: var(--spacing--xs);
 	background-color: var(--background--surface);
 
 	> div:last-child {
@@ -615,6 +658,7 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--5xs);
+	min-width: 0;
 }
 
 .executionTitle {
@@ -668,7 +712,14 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 
 .actions {
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--spacing--2xs);
+	margin-inline-start: auto;
+}
+
+.viewOptions {
+	display: flex;
+	padding: var(--spacing--xs);
 }
 
 .highlightDataButton {

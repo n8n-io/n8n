@@ -10,6 +10,7 @@ import WorkflowExecutionsPreview from './WorkflowExecutionsPreview.vue';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
+import { LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS } from '@/app/constants/localStorage';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
@@ -147,14 +148,18 @@ const renderComponent = createComponentRenderer(WorkflowExecutionsPreview, {
 			RouterLink,
 			// The preview canvas loads and evicts per-execution data stores on mount,
 			// which would clobber the state these tests seed.
-			ExecutionPreviewHost: true,
+			ExecutionPreviewHost: {
+				props: ['expandGroupsByDefault'],
+				template:
+					'<div data-test-id="execution-preview-host" :data-expand-groups="expandGroupsByDefault" />',
+			},
 			// Reka UI tooltips don't open in jsdom, so expose the props the component
 			// passes and assert the wiring instead of driving the popup.
 			N8nTooltip: {
 				name: 'N8nTooltip',
-				props: ['disabled', 'content'],
+				props: { disabled: Boolean, content: String, asChild: Boolean },
 				template:
-					'<div :data-tooltip-disabled="disabled" :data-tooltip-content="content"><slot /></div>',
+					'<div :data-tooltip-disabled="disabled" :data-tooltip-content="content" :data-tooltip-as-child="asChild"><slot /></div>',
 			},
 		},
 		plugins: [router],
@@ -300,6 +305,47 @@ describe('WorkflowExecutionsPreview.vue', () => {
 		});
 
 		expect(getByTestId('stop-execution')).toBeDisabled();
+	});
+
+	it('remembers the group expansion preference across execution previews', async () => {
+		localStorage.removeItem(LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS);
+		try {
+			const first = renderComponent({
+				props: { execution: { ...executionData, status: 'success' } },
+			});
+			const viewOptionsButton = first.getByRole('button', { name: 'View options' });
+			const viewOptionsTooltip = viewOptionsButton.closest('[data-tooltip-content]');
+			expect(viewOptionsTooltip).toHaveAttribute('data-tooltip-content', 'View options');
+			expect(viewOptionsTooltip).toHaveAttribute('data-tooltip-as-child', 'true');
+			expect(viewOptionsTooltip).toHaveAttribute('data-tooltip-disabled', 'false');
+
+			await userEvent.click(viewOptionsButton);
+			expect(viewOptionsTooltip).toHaveAttribute('data-tooltip-disabled', 'true');
+
+			const expandGroups = await first.findByRole('switch', { name: 'Expand groups by default' });
+			expect(expandGroups).not.toBeChecked();
+			await userEvent.click(expandGroups);
+			expect(first.getByTestId('execution-preview-host')).toHaveAttribute(
+				'data-expand-groups',
+				'true',
+			);
+
+			await userEvent.click(viewOptionsButton);
+			expect(viewOptionsTooltip).toHaveAttribute('data-tooltip-disabled', 'false');
+			first.unmount();
+
+			const second = renderComponent({
+				props: { execution: { ...executionData, id: 'another-execution', status: 'success' } },
+			});
+			await userEvent.click(second.getByRole('button', { name: 'View options' }));
+			expect(await second.findByRole('switch', { name: 'Expand groups by default' })).toBeChecked();
+			expect(second.getByTestId('execution-preview-host')).toHaveAttribute(
+				'data-expand-groups',
+				'true',
+			);
+		} finally {
+			localStorage.removeItem(LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS);
+		}
 	});
 
 	it('shows the add-to-dataset button for a successful non-evaluation execution', () => {
@@ -482,6 +528,9 @@ describe('WorkflowExecutionsPreview.vue', () => {
 
 		const ellipsisButton = getByTestId('execution-preview-ellipsis-button');
 		expect(ellipsisButton).toBeInTheDocument();
+		expect(getByTestId('annotation-tags-container')).toBeInTheDocument();
+		expect(getByTestId('execution-preview-vote-buttons')).toBeInTheDocument();
+		expect(getByTestId('execution-preview-view-options')).toBeInTheDocument();
 
 		// Should show badge with custom data count
 		const badge = ellipsisButton.querySelector('.badge');

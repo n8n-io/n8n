@@ -2005,8 +2005,22 @@ function onVisibilityChange() {
 	}
 }
 
+function areVisibleNodesInitialized() {
+	return (
+		graphNodes.value.length === 0 ||
+		graphNodes.value.every(
+			(node) =>
+				node.hidden ||
+				(node.handleBounds !== undefined &&
+					node.dimensions.width > 0 &&
+					node.dimensions.height > 0),
+		)
+	);
+}
+
 function onRequestFitViewOnInit() {
-	if (initialized.value) {
+	if (initialized.value && areVisibleNodesInitialized()) {
+		pendingFitViewOnInit = false;
 		void onFitView();
 		return;
 	}

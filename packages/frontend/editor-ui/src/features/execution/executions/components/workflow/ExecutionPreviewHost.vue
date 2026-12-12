@@ -19,6 +19,7 @@ const props = defineProps<{
 	workflowId: string;
 	executionId: string;
 	nodeId?: string;
+	expandGroupsByDefault?: boolean;
 }>();
 
 const i18n = useI18n();
@@ -47,8 +48,7 @@ provide(
 		aiBuilder: false,
 		executionSuccessToasts: false,
 		executionErrorToasts: false,
-		// Keep groups collapsed but surface the ones that contain a failed node.
-		expandGroups: 'errored',
+		expandGroups: props.expandGroupsByDefault ? 'all' : 'errored',
 	})),
 );
 
@@ -98,10 +98,11 @@ async function loadExecution() {
 		canvasEventBus.emit('setConnections:onNodesInit', connections);
 		canvasEventBus.emit('fitView:onNodesInit');
 	} else {
-		// First load (the canvas mounts and self-fits) or a same-version switch
-		// (graph unchanged and already measured): an immediate fit is correct.
+		// Wait for reactive group expansion to flush into VueFlow, then fit
+		// immediately if visible nodes are already measured or wait for
+		// newly unhidden group members to be measured.
 		await nextTick();
-		canvasEventBus.emit('fitView');
+		canvasEventBus.emit('fitView:onNodesInit');
 	}
 }
 
