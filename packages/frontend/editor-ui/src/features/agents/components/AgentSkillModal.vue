@@ -1459,6 +1459,13 @@ function appendOnNewLine(text: string, mention: SkillWorkflowMention) {
 	return `${trimmed}${trimmed ? '\n\n' : ''}${formatSkillWorkflowMention(mention)}`;
 }
 
+const skillViewer = useTemplateRef<InstanceType<typeof AgentSkillViewer>>('skillViewer');
+
+async function scrollToAddedWorkflow(workflowId: string) {
+	await nextTick();
+	skillViewer.value?.scrollToWorkflowMention(workflowId);
+}
+
 function onAddWorkflow(mention: SkillWorkflowMention) {
 	const references = skill.value.references ?? [];
 	const openReference = references.find(({ path }) => path === selectedPath.value);
@@ -1470,10 +1477,12 @@ function onAddWorkflow(mention: SkillWorkflowMention) {
 					: reference,
 			),
 		});
+		void scrollToAddedWorkflow(mention.workflowId);
 		return;
 	}
 	onSkillUpdate({ instructions: appendOnNewLine(skill.value.instructions, mention) });
 	selectedPath.value = SKILL_FILE;
+	void scrollToAddedWorkflow(mention.workflowId);
 }
 
 function normalizeSkill(skill: AgentSkill): AgentSkill {
@@ -2023,6 +2032,7 @@ function onRemove() {
 						@select="selectedPath = $event"
 					/>
 					<AgentSkillViewer
+						ref="skillViewer"
 						:key="viewedVersion?.version ?? 'latest'"
 						:class="isFormStep && $style.formColumn"
 						:skill="displayedSkill"

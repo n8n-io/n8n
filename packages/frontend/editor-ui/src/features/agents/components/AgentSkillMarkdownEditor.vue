@@ -156,10 +156,50 @@ function syncTypedQuery({ transaction }: { transaction: Transaction }) {
 	typedQuery.value = query;
 }
 
+let pendingScrollWorkflowId: string | undefined;
+
+function scrollToWorkflowMention(workflowId: string) {
+	const target = editor.value;
+	if (!target) {
+		pendingScrollWorkflowId = workflowId;
+		return;
+	}
+	pendingScrollWorkflowId = undefined;
+
+	const mentionUrl = getSkillWorkflowMentionUrl(workflowId);
+	const mentionLink = Array.from(target.view.dom.querySelectorAll<HTMLAnchorElement>('a[href]'))
+		.filter((link) => {
+			const href = link.getAttribute('href') ?? '';
+			return href === mentionUrl || href.startsWith(`${mentionUrl}?`);
+		})
+		.at(-1);
+
+	if (!props.disabled) {
+		// Focus without instant browser scrolling, so smooth scrollIntoView moves the viewport.
+		target.view.dom.focus({ preventScroll: true });
+		target.commands.setTextSelection(target.state.doc.content.size);
+	}
+
+	const scrollTarget = mentionLink ?? target.view.dom.lastElementChild;
+	const prefersReducedMotion =
+		typeof window !== 'undefined' &&
+		window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+	scrollTarget?.scrollIntoView?.({
+		behavior: prefersReducedMotion ? 'auto' : 'smooth',
+		block: 'center',
+	});
+}
+
 function onReady(target: MarkdownEditor) {
 	editor.value = target;
 	target.on('transaction', syncTypedQuery);
+	if (pendingScrollWorkflowId) {
+		const workflowId = pendingScrollWorkflowId;
+		void nextTick(() => scrollToWorkflowMention(workflowId));
+	}
 }
+
+defineExpose({ scrollToWorkflowMention });
 
 function onSelect(mention: SkillWorkflowMention) {
 	const target = editor.value;
