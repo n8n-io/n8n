@@ -37,7 +37,7 @@ import {
 	type IWorkflowGroup,
 } from 'n8n-workflow';
 import type { INodeUi } from '@/Interface';
-import { MarkerType } from '@vue-flow/core';
+import { MarkerType } from '@xyflow/vue';
 import * as workflowUtils from 'n8n-workflow/common';
 
 // Highest priority first — single source of precedence for connection status.

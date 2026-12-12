@@ -1,11 +1,11 @@
 import { computed, ref, type Ref } from 'vue';
-import type { ViewportTransform } from '@vue-flow/core';
+import type { Viewport } from '@xyflow/vue';
 
 /**
  * Composable for calculating zoom-adjusted visual values (lightness, opacity, etc.)
  * Uses gamma correction for perceptually smooth transitions
  */
-export function useZoomAdjustedValues(viewport: Ref<ViewportTransform>) {
+export function useZoomAdjustedValues(viewport: Ref<Viewport>) {
 	/**
 	 * Core calculation function with gamma correction
 	 * @param zoom - Current zoom level

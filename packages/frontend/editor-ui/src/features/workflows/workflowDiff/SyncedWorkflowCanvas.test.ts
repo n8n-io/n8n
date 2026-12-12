@@ -1,22 +1,29 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { defineComponent, h, ref } from 'vue';
+import { defineComponent, h, nextTick, ref } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { render } from '@testing-library/vue';
 import type { EventBus } from '@n8n/utils/event-bus';
 import type { CanvasEventBusEvents } from '@/features/workflows/canvas/canvas.types';
 import { createEmptyCanvasRenderData } from '@/features/workflows/canvas/canvas.utils';
 
-// Mock useVueFlow - capture onNodesInitialized callback and updateNode spy
+// Mock setupVueFlow - capture onNodesInitialized callback and updateNode spy
 let nodesInitializedCallback: (() => void) | null = null;
 const updateNodeSpy = vi.fn();
+const vueFlowMocks = vi.hoisted(() => ({
+	fitView: vi.fn(),
+	getNode: vi.fn(),
+	getInternalNode: vi.fn(),
+	selectedDetailId: undefined as { value: string | undefined } | undefined,
+}));
 
-vi.mock('@vue-flow/core', () => ({
-	useVueFlow: vi.fn(() => ({
+vi.mock('@xyflow/vue', () => ({
+	setupVueFlow: vi.fn(() => ({
 		setViewport: vi.fn(),
 		onViewportChange: vi.fn(),
 		onNodeClick: vi.fn(),
-		fitView: vi.fn(),
-		findNode: vi.fn(),
+		fitView: vueFlowMocks.fitView,
+		getNode: vueFlowMocks.getNode,
+		getInternalNode: vueFlowMocks.getInternalNode,
 		addSelectedNodes: vi.fn(),
 		onPaneClick: vi.fn(),
 		onNodesInitialized: (cb: () => void) => {
@@ -28,12 +35,16 @@ vi.mock('@vue-flow/core', () => ({
 
 // Mock useViewportSync
 vi.mock('@/features/workflows/workflowDiff/useViewportSync', () => ({
-	useInjectViewportSync: () => ({
-		triggerViewportChange: vi.fn(),
-		onViewportChange: vi.fn(),
-		selectedDetailId: ref(undefined),
-		triggerNodeClick: vi.fn(),
-	}),
+	useInjectViewportSync: () => {
+		const selectedDetailId = ref<string | undefined>(undefined);
+		vueFlowMocks.selectedDetailId = selectedDetailId;
+		return {
+			triggerViewportChange: vi.fn(),
+			onViewportChange: vi.fn(),
+			selectedDetailId,
+			triggerNodeClick: vi.fn(),
+		};
+	},
 }));
 
 // Capture eventBus from Canvas component props and tidy-up handler
@@ -97,6 +108,28 @@ describe('SyncedWorkflowCanvas', () => {
 			},
 		});
 		expect(container).toBeTruthy();
+	});
+
+	it('should fit a selected node that is not measured yet with the default padding', async () => {
+		vueFlowMocks.getNode.mockReturnValue({ id: 'node-1' });
+		vueFlowMocks.getInternalNode.mockReturnValue({ id: 'node-1', measured: {} });
+		render(SyncedWorkflowCanvas, {
+			props: {
+				id: 'test-canvas',
+				nodes: [],
+				connections: [],
+				renderData: createEmptyCanvasRenderData(),
+			},
+		});
+
+		vueFlowMocks.selectedDetailId!.value = 'node-1';
+		await nextTick();
+
+		expect(vueFlowMocks.fitView).toHaveBeenCalledWith({
+			nodes: [{ id: 'node-1' }],
+			padding: undefined,
+			duration: 500,
+		});
 	});
 
 	describe('applyLayout prop', () => {

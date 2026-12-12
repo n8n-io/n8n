@@ -992,9 +992,7 @@ export class CanvasPage extends BasePage {
 	 */
 	async getCanvasZoomLevel(): Promise<number> {
 		return await this.page.evaluate(() => {
-			const canvasViewport = document.querySelector(
-				'.vue-flow__transformationpane.vue-flow__container',
-			);
+			const canvasViewport = document.querySelector('.vue-flow__viewport');
 			if (canvasViewport) {
 				const transform = window.getComputedStyle(canvasViewport).transform;
 				if (transform && transform !== 'none') {
@@ -1021,7 +1019,7 @@ export class CanvasPage extends BasePage {
 	async waitForCanvasZoomSettled(stableFrames = 5): Promise<void> {
 		await this.page.waitForFunction(
 			(needed) => {
-				const el = document.querySelector('.vue-flow__transformationpane.vue-flow__container');
+				const el = document.querySelector('.vue-flow__viewport');
 				if (!el) return false;
 				const transform = getComputedStyle(el).transform;
 				const w = window as unknown as { n8nZoomSettle?: { last: string; count: number } };

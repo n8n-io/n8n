@@ -104,6 +104,25 @@ Object.defineProperty(window, 'matchMedia', {
 	})),
 });
 
+// jsdom has no `DOMMatrixReadOnly`. Vue Flow reads the canvas zoom with it when it
+// measures a node, and without it the measurement throws, so Vue Flow draws no edges.
+// Only the vertical scale (`m22`) is read.
+if (typeof window.DOMMatrixReadOnly !== 'function') {
+	class DOMMatrixReadOnlyMock {
+		m22: number;
+
+		constructor(transform?: string) {
+			const scale = transform?.match(/scale\(([\d.]+)\)/)?.[1];
+			this.m22 = scale === undefined ? 1 : Number(scale);
+		}
+	}
+
+	Object.defineProperty(window, 'DOMMatrixReadOnly', {
+		writable: true,
+		value: DOMMatrixReadOnlyMock,
+	});
+}
+
 // jsdom declares `HTMLDialogElement` but implements none of its methods, so a
 // component that opens its own `<dialog>` — NodeDetailsView calls
 // `dialogRef.show()` when a node becomes active — throws a TypeError that

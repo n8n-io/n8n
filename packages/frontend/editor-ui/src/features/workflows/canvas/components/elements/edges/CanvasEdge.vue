@@ -1,10 +1,14 @@
 <script lang="ts" setup>
 /* eslint-disable vue/no-multiple-template-root */
-import type { CanvasConnectionData } from '../../../canvas.types';
+import type {
+	CanvasConnection,
+	CanvasConnectionData,
+	CanvasNodeOrGroup,
+} from '@/features/workflows/canvas/canvas.types';
 import { HOVER_DELAY } from '@/app/constants/durations';
 import { isValidNodeConnectionType } from '@/app/utils/typeGuards';
-import type { Connection, EdgeProps } from '@vue-flow/core';
-import { BaseEdge, EdgeLabelRenderer } from '@vue-flow/core';
+import type { Connection, EdgeProps } from '@xyflow/vue';
+import { BaseEdge, EdgeLabelRenderer, useVueFlow } from '@xyflow/vue';
 import { NodeConnectionTypes } from 'n8n-workflow';
 import { computed, ref, toRef, useCssModule, watch } from 'vue';
 import CanvasEdgeToolbar from './CanvasEdgeToolbar.vue';
@@ -19,7 +23,9 @@ const emit = defineEmits<{
 	'update:label:hovered': [hovered: boolean];
 }>();
 
-export type CanvasEdgeProps = EdgeProps<CanvasConnectionData> & {
+// Vue Flow 2 makes `data` optional. Canvas edges always have data.
+export type CanvasEdgeProps = Omit<EdgeProps<CanvasConnection>, 'data'> & {
+	data: CanvasConnectionData;
 	readOnly?: boolean;
 	hovered?: boolean;
 	bringToFront?: boolean; // Determines if entire edges layer should be brought to front
@@ -30,6 +36,11 @@ const props = defineProps<CanvasEdgeProps>();
 const data = toRef(props, 'data');
 
 const $style = useCssModule();
+
+// Vue Flow 2 gives no nodes to edges. Get them from the store.
+const { getNode } = useVueFlow<CanvasNodeOrGroup, CanvasConnection>();
+const sourceNode = computed(() => getNode(props.source));
+const targetNode = computed(() => getNode(props.target));
 
 const { viewport } = useCanvas();
 const { calculateEdgeLightness } = useZoomAdjustedValues(viewport);
@@ -101,8 +112,8 @@ const connection = computed<Connection>(() =>
 	resolveCanonicalConnection({
 		source: props.source,
 		target: props.target,
-		sourceHandle: props.sourceHandleId,
-		targetHandle: props.targetHandleId,
+		sourceHandle: props.sourceHandleId ?? null,
+		targetHandle: props.targetHandleId ?? null,
 		data: props.data,
 	}),
 );
@@ -184,7 +195,7 @@ function onEdgeLabelMouseLeave() {
 			@mouseleave="onEdgeLabelMouseLeave"
 		>
 			<CanvasEdgeToolbar
-				v-if="renderToolbar"
+				v-if="renderToolbar && sourceNode && targetNode"
 				:type="connectionType"
 				:target-node="targetNode"
 				:source-node="sourceNode"

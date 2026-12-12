@@ -1,8 +1,23 @@
-import type { CanvasNode } from '../canvas.types';
-import type { VueFlowStore } from '@vue-flow/core';
+import type { CanvasConnection, CanvasNodeOrGroup } from '@/features/workflows/canvas/canvas.types';
+import {
+	getIncomers as getIncomersOf,
+	getOutgoers as getOutgoersOf,
+	type VueFlowInstance,
+} from '@xyflow/vue';
 
-export function useCanvasTraversal({ getIncomers, getOutgoers }: VueFlowStore) {
-	function sortNodesByVerticalPosition(nodes: CanvasNode[]) {
+export function useCanvasTraversal({
+	getNodes,
+	getEdges,
+}: VueFlowInstance<CanvasNodeOrGroup, CanvasConnection>) {
+	function getIncomers(id: string) {
+		return getIncomersOf({ id }, [...getNodes.value], [...getEdges.value]);
+	}
+
+	function getOutgoers(id: string) {
+		return getOutgoersOf({ id }, [...getNodes.value], [...getEdges.value]);
+	}
+
+	function sortNodesByVerticalPosition(nodes: CanvasNodeOrGroup[]) {
 		return nodes.sort((a, b) => a.position.y - b.position.y);
 	}
 
@@ -29,7 +44,7 @@ export function useCanvasTraversal({ getIncomers, getOutgoers }: VueFlowStore) {
 		);
 	}
 
-	function getDownstreamNodes(id: string, visited: string[] = []): CanvasNode[] {
+	function getDownstreamNodes(id: string, visited: string[] = []): CanvasNodeOrGroup[] {
 		if (visited.includes(id)) {
 			return [];
 		}
@@ -43,7 +58,7 @@ export function useCanvasTraversal({ getIncomers, getOutgoers }: VueFlowStore) {
 		].filter((node, index, nodes) => nodes.findIndex((n) => n.id === node.id) === index);
 	}
 
-	function getUpstreamNodes(id: string, visited: string[] = []): CanvasNode[] {
+	function getUpstreamNodes(id: string, visited: string[] = []): CanvasNodeOrGroup[] {
 		if (visited.includes(id)) {
 			return [];
 		}

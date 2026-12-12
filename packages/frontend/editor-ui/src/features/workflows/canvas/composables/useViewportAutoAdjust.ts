@@ -1,4 +1,4 @@
-import type { Rect, SetViewport, ViewportTransform } from '@vue-flow/core';
+import type { Rect, SetViewport, Viewport } from '@xyflow/vue';
 import { type Ref, ref, watch } from 'vue';
 
 /**
@@ -6,7 +6,7 @@ import { type Ref, ref, watch } from 'vue';
  */
 export function useViewportAutoAdjust(
 	viewportRef: Ref<HTMLElement | null>,
-	viewport: Ref<ViewportTransform>,
+	viewport: Ref<Viewport>,
 	setViewport: SetViewport,
 ) {
 	const canvasRect = ref<Rect>();

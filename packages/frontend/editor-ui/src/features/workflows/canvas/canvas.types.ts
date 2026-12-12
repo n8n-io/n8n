@@ -10,13 +10,13 @@ import {
 import type {
 	Connection,
 	DefaultEdge,
-	GraphNode,
+	InternalNode,
 	Node,
 	NodeProps,
 	Position,
 	OnConnectStartParams,
-	ViewportTransform,
-} from '@vue-flow/core';
+	Viewport,
+} from '@xyflow/vue';
 import type { AgentCapabilitySummary } from '@n8n/api-types';
 import type { INodeUi } from '@/Interface';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
@@ -230,13 +230,27 @@ export type CanvasGroupNode = Node<CanvasGroupNodeData>;
 export type CanvasNodeOrGroup = CanvasNode | CanvasGroupNode;
 
 /** A rendered VueFlow node as auto-layout sees it: a regular node or a group node. */
-export type CanvasLayoutNode = GraphNode<CanvasNodeData> | GraphNode<CanvasGroupNodeData>;
+export type CanvasLayoutNode = InternalNode<CanvasNode> | InternalNode<CanvasGroupNode>;
 export type CanvasLayoutNodeData = CanvasNodeData | CanvasGroupNodeData;
 
 export function isCanvasGroupNode(node: CanvasNodeOrGroup): node is CanvasGroupNode;
 export function isCanvasGroupNode(node: { type?: string }): boolean;
 export function isCanvasGroupNode(node: { type?: string }): boolean {
 	return node.type === CANVAS_NODE_GROUP_TYPE;
+}
+
+/** Narrows a measured Vue Flow node of the canvas to a group node. */
+export function isInternalCanvasGroupNode(
+	node: InternalNode<CanvasNodeOrGroup> | CanvasLayoutNode,
+): node is InternalNode<CanvasGroupNode> {
+	return isCanvasGroupNode(node);
+}
+
+/** Narrows a measured Vue Flow node of the canvas to a node that is not a group. */
+export function isInternalCanvasNode(
+	node: InternalNode<CanvasNodeOrGroup> | CanvasLayoutNode,
+): node is InternalNode<CanvasNode> {
+	return !isCanvasGroupNode(node);
 }
 
 /**
@@ -274,7 +288,7 @@ export interface CanvasInjectionData {
 	initialized: Ref<boolean>;
 	isExecuting: Ref<boolean | undefined>;
 	connectingHandle: Ref<ConnectStartEvent | undefined>;
-	viewport: Ref<ViewportTransform>;
+	viewport: Ref<Viewport>;
 	isExperimentalNdvActive: ComputedRef<boolean>;
 	isPaneMoving: Ref<boolean>;
 }

@@ -352,6 +352,7 @@ catalogs:
     '@vue/test-utils': ^2.4.6
     '@vue/tsconfig': ^0.7.0
     '@vueuse/core': ^14.3.0
+    '@xyflow/vue': 2.0.3
     autoprefixer: ^10.4.19
     chart.js: ^4.4.0
     dateformat: ^3.0.3
@@ -407,6 +408,8 @@ catalogs:
     zod: ^4.6.7
 
 overrides:
+  # @xyflow/vue must share one d3-selection with d3-zoom: d3-zoom adds `interrupt` to that copy only
+  '@xyflow/system>d3-selection': 3.0.0
   libphonenumber-js: npm:empty-npm-package@1.0.0
   '@browserbasehq/stagehand': npm:empty-npm-package@1.0.0
   sharp: npm:empty-npm-package@1.0.0

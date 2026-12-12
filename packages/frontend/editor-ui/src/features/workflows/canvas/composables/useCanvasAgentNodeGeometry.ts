@@ -1,4 +1,4 @@
-import type { NodeChange } from '@vue-flow/core';
+import type { NodeChangeset } from '@xyflow/vue';
 import { onScopeDispose } from 'vue';
 import type { INodeUi } from '@/Interface';
 import { useAgentNodeCanvasGeometryStore } from '@/features/agents/agentNodeCanvasGeometry.store';
@@ -10,15 +10,15 @@ export interface UseCanvasAgentNodeGeometryDeps {
 	canvasId: string;
 	getNodeById: (id: string) => INodeUi | undefined;
 	setNodePosition: (id: string, position: { x: number; y: number }) => void;
-	onNodesChange: (handler: (changes: NodeChange[]) => void) => NodesChangeSubscription;
+	onNodesChange: (handler: (changes: NodeChangeset) => void) => NodesChangeSubscription;
 }
 
 export function useCanvasAgentNodeGeometry(deps: UseCanvasAgentNodeGeometryDeps) {
 	const geometryStore = useAgentNodeCanvasGeometryStore();
 
-	function onCanvasNodesChange(changes: NodeChange[]) {
-		for (const change of changes) {
-			if (change.type !== 'dimensions' || !change.dimensions) continue;
+	function onCanvasNodesChange(changes: NodeChangeset) {
+		for (const change of changes.getByType('dimensions')) {
+			if (!change.dimensions) continue;
 
 			const node = deps.getNodeById(change.id);
 			if (!node || !isAgentNodeV2(node)) continue;
