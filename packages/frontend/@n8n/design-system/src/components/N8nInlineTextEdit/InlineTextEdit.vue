@@ -152,7 +152,6 @@ defineExpose({ forceFocus, forceCancel });
 				ref="input"
 				v-bind="getInputAriaAttrs()"
 				:size="1"
-				:class="$style.inlineRenameInput"
 				data-test-id="inline-edit-input"
 				:style="computedContentStyles"
 				@input="onInput($event.target.value)"
@@ -163,10 +162,17 @@ defineExpose({ forceFocus, forceCancel });
 </template>
 
 <style lang="scss" module>
+@use '../../css/mixins/focus';
+@use '../../css/mixins/input' as input-mixin;
+
 .inlineRenameArea {
+	@include input-mixin.theme-variables;
+
 	cursor: pointer;
 	width: fit-content;
 	position: relative;
+	/* With auto-resize, Reka sets `all: unset` inline on the input. The input can only inherit this value. */
+	line-height: var(--n8n-inline-text-edit--line-height, var(--line-height--md));
 
 	&::after {
 		content: '';
@@ -176,25 +182,35 @@ defineExpose({ forceFocus, forceCancel });
 		width: calc(100% + var(--spacing--xs));
 		height: calc(100% + var(--spacing--2xs));
 		border-radius: var(--radius);
-		background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+		background-color: var(--input--color--background);
+		box-shadow:
+			var(--input--shadow),
+			inset var(--input--border--shadow);
 		opacity: 0;
 		z-index: 0;
-		transition: all 0.1s ease-in-out;
 	}
 
-	&[data-focused],
-	&:hover {
-		&::after {
-			border: 1px solid var(--color--foreground);
-			opacity: 1;
-		}
+	&:hover::after {
+		box-shadow:
+			var(--input--shadow--hover),
+			inset var(--input--border--shadow--hover);
+		opacity: 1;
 	}
 
 	&[data-focused] {
 		cursor: text;
+
 		&::after {
-			border: 1px solid var(--color--secondary);
+			@include focus.focus-ring;
+			box-shadow:
+				var(--input--shadow--focus),
+				inset var(--input--border--shadow--focus);
+			opacity: 1;
 		}
+	}
+
+	&:has([aria-invalid='true']) {
+		@include input-mixin.invalid-variables;
 	}
 }
 
@@ -206,8 +222,8 @@ defineExpose({ forceFocus, forceCancel });
 }
 
 .inlineRenamePreview {
+	display: block;
 	width: fit-content;
-	transform: translateY(1.5px);
 	white-space: nowrap;
 	text-overflow: ellipsis;
 	overflow: hidden;
