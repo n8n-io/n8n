@@ -267,6 +267,23 @@ ruleTester.run('valid-codex-file: node', ValidCodexFileRule, {
 				output: null,
 			};
 		})(),
+		(() => {
+			const code = codex('n8n-nodes-luma.other');
+			const file = createPackage('n8n-nodes-luma', ['dist/nodes/Luma/Luma.node.js'], {
+				'nodes/Luma/Luma.node.ts': `
+					const identity = { displayName: 'Luma', name: 'luma' };
+					export class Luma { description = { ...identity, version: 1, properties: [] }; }
+				`,
+				'nodes/Luma/Luma.node.json': code,
+			});
+			return {
+				name: 'node name from a spread variable',
+				filename: file('nodes/Luma/Luma.node.json'),
+				code,
+				errors: [{ messageId: 'wrongNode' as const }],
+				output: codex('n8n-nodes-luma.luma'),
+			};
+		})(),
 		{
 			name: 'source codex with the stale name from "dist"',
 			...staleDistPackage('n8n-nodes-luma.oldLuma', 'n8n-nodes-luma.oldLuma').source,
@@ -427,6 +444,110 @@ describe('readNodeIdentity', () => {
 			`,
 		});
 		expect(readNodeIdentity(file('Luma.node.ts')).name).toBe('luma');
+	});
+
+	it('reads a description built from spread variables', () => {
+		const file = createPackage('n8n-nodes-luma', [], {
+			'Luma.node.ts': `
+				const identity = { displayName: 'Luma', name: 'luma' };
+				const versions = { version: [1, 2] } as const;
+				export class Luma { description = { ...identity, ...versions }; }
+			`,
+		});
+		expect(readNodeIdentity(file('Luma.node.ts'))).toEqual({ name: 'luma', version: 2 });
+	});
+
+	it('lets a property after a spread override it', () => {
+		const file = createPackage('n8n-nodes-luma', [], {
+			'Luma.node.ts': `
+				const base = { displayName: 'Luma', name: 'luma' };
+				const legacy = { version: 1 };
+				export class Luma { description = { ...base, ...legacy, version: 3 }; }
+			`,
+		});
+		expect(readNodeIdentity(file('Luma.node.ts')).version).toBe(3);
+	});
+
+	it('does not follow a spread variable that is declared more than once', () => {
+		const file = createPackage('n8n-nodes-luma', [], {
+			'Luma.node.ts': `
+				function helper() { const base = { name: 'other' }; return base; }
+				const base = { name: 'luma' };
+				export class Luma { description = { ...base, displayName: 'Luma', version: 1 }; }
+			`,
+		});
+		expect(readNodeIdentity(file('Luma.node.ts'))).toEqual({ name: null, version: 1 });
+	});
+
+	it('follows a spread variable that spreads another variable', () => {
+		const file = createPackage('n8n-nodes-luma', [], {
+			'Luma.node.ts': `
+				const identity = { name: 'luma' };
+				const base = { ...identity, displayName: 'Luma' };
+				export class Luma { description = { ...base, version: 1 }; }
+			`,
+		});
+		expect(readNodeIdentity(file('Luma.node.ts'))).toEqual({ name: 'luma', version: 1 });
+	});
+
+	it('stops at spread variables that spread each other', () => {
+		const file = createPackage('n8n-nodes-luma', [], {
+			'Luma.node.ts': `
+				const first = { ...second, name: 'luma' };
+				const second = { ...first, displayName: 'Luma' };
+				export class Luma { description = { ...first, version: 1 }; }
+			`,
+		});
+		expect(readNodeIdentity(file('Luma.node.ts'))).toEqual({ name: 'luma', version: 1 });
+	});
+
+	it('reads a deep chain of repeated spreads', () => {
+		const chain = Array.from(
+			{ length: 40 },
+			(_, level) => `const level${level + 1} = { ...level${level}, ...level${level} };`,
+		).join('\n');
+		const file = createPackage('n8n-nodes-luma', [], {
+			'Luma.node.ts': `
+				const level0 = { name: 'luma' };
+				${chain}
+				export class Luma { description = { ...level40, displayName: 'Luma', version: 1 }; }
+			`,
+		});
+		expect(readNodeIdentity(file('Luma.node.ts'))).toEqual({ name: 'luma', version: 1 });
+	});
+
+	it('does not follow a spread of an imported value', () => {
+		const file = createPackage('n8n-nodes-luma', [], {
+			'Luma.node.ts': `
+				import { identity } from './identity';
+				export class Luma { description = { ...identity, displayName: 'Luma', version: 1 }; }
+			`,
+		});
+		expect(readNodeIdentity(file('Luma.node.ts'))).toEqual({ name: null, version: 1 });
+	});
+
+	it('does not read a value that a later unresolved spread can replace', () => {
+		const file = createPackage('n8n-nodes-luma', [], {
+			'Luma.node.ts': `
+				import { overrides } from './overrides';
+				const base = { name: 'luma', version: 1 };
+				export class Luma {
+					description = { ...base, ...overrides, displayName: 'Luma', properties: [] };
+				}
+			`,
+		});
+		expect(readNodeIdentity(file('Luma.node.ts'))).toEqual({ name: null, version: null });
+	});
+
+	it('does not follow a spread of a let variable', () => {
+		const file = createPackage('n8n-nodes-luma', [], {
+			'Luma.node.ts': `
+				let base = { name: 'luma' };
+				base = { name: 'other' };
+				export class Luma { description = { ...base, displayName: 'Luma', version: 1 }; }
+			`,
+		});
+		expect(readNodeIdentity(file('Luma.node.ts'))).toEqual({ name: null, version: 1 });
 	});
 
 	it('ignores objects that are not a node description', () => {

@@ -3,7 +3,12 @@ import { AST_NODE_TYPES, parse, simpleTraverse } from '@typescript-eslint/typesc
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { findObjectProperty, getStringLiteralValue } from './ast-utils.js';
+import {
+	findObjectProperty,
+	getPropertyKeyName,
+	getStringLiteralValue,
+	unwrapExpression,
+} from './ast-utils.js';
 import { codexPathOf, isContainedWithin, readPackageJsonN8n } from './file-utils.js';
 
 export type CodexOwner =
@@ -65,16 +70,115 @@ export function parseNodeFile(nodeFile: string): TSESTree.Program | null {
 	}
 }
 
+type ObjectBindings = ReadonlyMap<string, TSESTree.ObjectExpression>;
+
+/** Object literals bound to a `const` name that the file declares only once */
+function collectObjectBindings(program: TSESTree.Program): ObjectBindings {
+	const bindings = new Map<string, TSESTree.ObjectExpression | null>();
+	simpleTraverse(program, {
+		enter(node, parent) {
+			if (
+				node.type !== AST_NODE_TYPES.VariableDeclarator ||
+				node.id.type !== AST_NODE_TYPES.Identifier
+			) {
+				return;
+			}
+			const init = unwrapExpression(node.init);
+			const isConst =
+				parent?.type === AST_NODE_TYPES.VariableDeclaration && parent.kind === 'const';
+			const isOnlyBinding = !bindings.has(node.id.name);
+			bindings.set(
+				node.id.name,
+				isConst && isOnlyBinding && init?.type === AST_NODE_TYPES.ObjectExpression ? init : null,
+			);
+		},
+	});
+
+	const objects = new Map<string, TSESTree.ObjectExpression>();
+	for (const [name, object] of bindings) {
+		if (object) objects.set(name, object);
+	}
+	return objects;
+}
+
+/**
+ * Keeps the last property for each key, as JavaScript does. A property before
+ * a spread that cannot be resolved is dropped, because the spread can replace
+ * its value
+ */
+function keepEffectiveProperties(
+	elements: readonly TSESTree.ObjectLiteralElement[],
+): TSESTree.ObjectLiteralElement[] {
+	const seenKeys = new Set<string>();
+	let hasLaterSpread = false;
+	const kept: TSESTree.ObjectLiteralElement[] = [];
+	for (const element of [...elements].reverse()) {
+		if (element.type === AST_NODE_TYPES.SpreadElement) {
+			if (!hasLaterSpread) kept.push(element);
+			hasLaterSpread = true;
+			continue;
+		}
+		const key = element.type === AST_NODE_TYPES.Property ? getPropertyKeyName(element) : null;
+		if (key === null) {
+			kept.push(element);
+		} else if (!hasLaterSpread && !seenKeys.has(key)) {
+			seenKeys.add(key);
+			kept.push(element);
+		}
+	}
+	return kept.reverse();
+}
+
+type SpreadContext = {
+	readonly bindings: ObjectBindings;
+	readonly resolved: Map<TSESTree.ObjectExpression, TSESTree.ObjectLiteralElement[]>;
+	readonly resolving: Set<TSESTree.ObjectExpression>;
+};
+
+/** The effective properties of an object, with spread variables expanded in place */
+function resolveProperties(
+	object: TSESTree.ObjectExpression,
+	context: SpreadContext,
+): TSESTree.ObjectLiteralElement[] {
+	const cached = context.resolved.get(object);
+	if (cached) return cached;
+
+	context.resolving.add(object);
+	const expanded = object.properties.flatMap((property) => {
+		if (
+			property.type !== AST_NODE_TYPES.SpreadElement ||
+			property.argument.type !== AST_NODE_TYPES.Identifier
+		) {
+			return [property];
+		}
+		const source = context.bindings.get(property.argument.name);
+		return source && !context.resolving.has(source)
+			? resolveProperties(source, context)
+			: [property];
+	});
+	context.resolving.delete(object);
+
+	const properties = keepEffectiveProperties(expanded);
+	context.resolved.set(object, properties);
+	return properties;
+}
+
 /** Reads a value from the first node description that `read` returns a value for */
 function findInDescriptions<T>(
 	program: TSESTree.Program,
 	read: (description: TSESTree.ObjectExpression) => T | null,
 ): T | null {
+	const context: SpreadContext = {
+		bindings: collectObjectBindings(program),
+		resolved: new Map(),
+		resolving: new Set(),
+	};
 	let result: T | null = null;
 	simpleTraverse(program, {
 		enter(node) {
 			if (result === null && node.type === AST_NODE_TYPES.ObjectExpression) {
-				result = isNodeDescription(node) ? read(node) : null;
+				const description = { ...node, properties: resolveProperties(node, context) };
+				result = isNodeDescription(description) ? read(description) : null;
 			}
 		},
 	});
