@@ -170,6 +170,42 @@ describe('ChatHistoryDropdown', () => {
 		expect(emptyItems[1]).toMatchObject({ label: 'No chats yet', header: true });
 	});
 
+	it('adds trailing items after every date group and selects them without a double-click delay', async () => {
+		vi.useFakeTimers();
+		try {
+			const leadingItem: TestItem = { id: 'new-chat', label: 'New chat' };
+			const trailingItems: TestItem[] = [{ id: 'load-more', label: 'Load more', keepOpen: true }];
+
+			const withoutLeading = mountHistory([item('today', 0), item('older', 8)], true, {
+				trailingItems,
+			});
+			expect(
+				withoutLeading
+					.getComponent({ name: 'N8nDropdownMenu' })
+					.props('items')
+					.map((menuItem: TestItem) => menuItem.id),
+			).toEqual(['group-Today', 'today', 'group-Older', 'older', 'load-more']);
+
+			const loadMore = withoutLeading
+				.findAllComponents({ name: 'N8nText' })
+				.find((label) => label.text() === 'Load more');
+			await loadMore?.trigger('click');
+			await loadMore?.trigger('dblclick');
+			expect(withoutLeading.emitted('select')).toEqual([['load-more']]);
+			expect(withoutLeading.emitted('item-dblclick')).toBeUndefined();
+
+			const withLeading = mountHistory([item('today', 0)], false, { leadingItem, trailingItems });
+			expect(
+				withLeading
+					.getComponent({ name: 'N8nDropdownMenu' })
+					.props('items')
+					.map((menuItem: TestItem) => menuItem.id),
+			).toEqual(['new-chat', 'group-Today', 'today', 'load-more']);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('keeps the leading item clickable while loading, instead of hiding it behind skeletons', async () => {
 		const leadingItem: TestItem = { id: 'new-chat', label: 'New chat', testId: 'new-chat' };
 

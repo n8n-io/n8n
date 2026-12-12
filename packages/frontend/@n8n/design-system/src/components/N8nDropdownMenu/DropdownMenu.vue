@@ -508,7 +508,8 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 						v-if="searchable"
 						ref="searchableContentRef"
 						:open="internalOpen"
-						:items="items"
+						:items="loading ? [] : items"
+						:menu-id="contentId"
 						:search-placeholder="searchPlaceholder"
 						:search-debounce="searchDebounce"
 						:search-mode="searchMode"
@@ -522,6 +523,9 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 						</template>
 						<template v-if="slots['search-suffix']" #search-suffix>
 							<slot name="search-suffix" />
+						</template>
+						<template v-if="slots.footer" #footer>
+							<slot name="footer" />
 						</template>
 						<template #default="searchableContent">
 							<DropdownMenuItems
@@ -595,8 +599,6 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 						</DropdownMenuItems>
 						<slot v-if="slots.footer" name="footer" />
 					</div>
-					<!-- A searchable list scrolls inside its own content, so the footer stays below it. -->
-					<slot v-if="searchable && slots.footer" name="footer" />
 				</template>
 			</DropdownMenuContent>
 		</DropdownMenuPortal>

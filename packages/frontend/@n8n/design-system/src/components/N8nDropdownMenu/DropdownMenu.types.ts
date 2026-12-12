@@ -226,7 +226,10 @@ export interface DropdownMenuSlots<T = string, D = never> {
 	loading?: () => void;
 	/** Custom empty state when no items */
 	empty?: () => void;
-	/** Content rendered after the item list (e.g. info notices) */
+	/**
+	 * Content below the item list. Use N8nDropdownMenuItem for actions so keyboard
+	 * users can highlight and select them in a searchable menu.
+	 */
 	footer?: () => void;
 	/** Icon or content before the search input (default: search icon) */
 	'search-prefix'?: () => void;
