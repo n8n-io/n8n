@@ -1,4 +1,5 @@
 import { DynamicTool } from '@langchain/core/tools';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { sleep } from '@n8n/utils/sleep';
 import { NodeOperationError } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
@@ -100,41 +101,56 @@ describe('WorkflowTool::WorkflowToolService', () => {
 			expect(result).toHaveProperty('description', 'Test Description');
 		});
 
-		it('links each parallel call to its own child execution', async () => {
-			vi.mocked(context.getNodeParameter).mockImplementation((key, _index, fallback) => {
-				if (key === 'source') return 'database';
-				if (key === 'workflowId') return { value: 'child' };
-				return fallback;
-			});
-			vi.mocked(context.getWorkflowDataProxy).mockReturnValue({
-				$execution: { id: 'parent' },
-				$workflow: { id: 'main' },
-			} as unknown as IWorkflowDataProxyData);
-			vi.mocked(context.cloneWith).mockImplementation(({ runIndex }) => ({
-				...context,
-				executeWorkflow: async () => ({
-					executionId: `child-${runIndex}`,
-					data: [[{ json: { runIndex } }]],
-				}),
-			}));
-			const tool = await service.createTool({
-				ctx: context,
-				name: 'Lookup',
-				description: 'Look up a record',
-				itemIndex: 0,
-			});
+		it.each([
+			{ source: 'database', workflowId: 'child', order: 'together' },
+			{ source: 'database', workflowId: 'child', order: 'in reverse order' },
+			{ source: 'parameter', workflowId: 'main', order: 'in reverse order' },
+		])(
+			'links parallel calls from $source that finish $order',
+			async ({ source, workflowId, order }) => {
+				const releaseFirst = createDeferredPromise();
+				vi.mocked(context.getNodeParameter).mockImplementation((key, _index, fallback) => {
+					if (key === 'source') return source;
+					if (key === 'workflowJson') return '{}';
+					if (key === 'workflowId') return { value: 'child' };
+					return fallback;
+				});
+				vi.mocked(context.getWorkflowDataProxy).mockReturnValue({
+					$execution: { id: 'parent' },
+					$workflow: { id: 'main' },
+				} as unknown as IWorkflowDataProxyData);
+				vi.mocked(context.cloneWith).mockImplementation(({ runIndex }) => ({
+					...context,
+					executeWorkflow: async () => {
+						if (order === 'in reverse order' && runIndex === 0) await releaseFirst.promise;
+						return { executionId: `child-${runIndex}`, data: [[{ json: { runIndex } }]] };
+					},
+				}));
+				const tool = await service.createTool({
+					ctx: context,
+					name: 'Lookup',
+					description: 'Look up a record',
+					itemIndex: 0,
+				});
 
-			await Promise.all([tool.invoke('A'), tool.invoke('B')]);
+				const first = tool.invoke('A');
+				const second = tool.invoke('B');
+				if (order === 'in reverse order') await second;
+				releaseFirst.resolve();
+				await Promise.all([first, second]);
+				const completionOrder = order === 'in reverse order' ? [1, 0] : [0, 1];
 
-			for (const runIndex of [0, 1]) {
-				expect(context.addOutputData).toHaveBeenCalledWith(
-					'ai_tool',
-					runIndex,
-					[[{ json: { runIndex } }]],
-					{ subExecution: { workflowId: 'child', executionId: `child-${runIndex}` } },
-				);
-			}
-		});
+				for (const [position, runIndex] of completionOrder.entries()) {
+					expect(context.addOutputData).toHaveBeenNthCalledWith(
+						position + 1,
+						'ai_tool',
+						runIndex,
+						[[{ json: { runIndex } }]],
+						{ subExecution: { workflowId, executionId: `child-${runIndex}` } },
+					);
+				}
+			},
+		);
 
 		it('should create a tool that can handle successful execution', async () => {
 			const toolParams = {

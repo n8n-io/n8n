@@ -331,12 +331,12 @@ export class WorkflowToolService {
 	): Promise<{
 		response: IDataObject | INodeExecutionData[];
 		subExecutionId: string;
-		subWorkflowId: string | undefined;
+		subWorkflowId: string;
 	}> {
 		const source = context.getNodeParameter('source', itemIndex) as string;
 		const workflowProxy = context.getWorkflowDataProxy(0);
 
-		const { workflowInfo } = await this.getSubWorkflowInfo(
+		const { workflowInfo, subWorkflowId } = await this.getSubWorkflowInfo(
 			context,
 			source,
 			itemIndex,
@@ -352,7 +352,7 @@ export class WorkflowToolService {
 			workflowProxy,
 			runManager,
 		);
-		return { ...result, subWorkflowId: workflowInfo.id };
+		return { ...result, subWorkflowId };
 	}
 
 	/**
