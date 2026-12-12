@@ -1095,6 +1095,17 @@ describe('workflow tool → parentAgentRun stamping', () => {
 		);
 	});
 
+	it('stamps the person who asked on a published run that has no user in its context', async () => {
+		const executionData = await runToolWith(
+			{ agentId: 'agent-1', integrationType: N8N_CHAT_INTEGRATION_TYPE, publishedN8nChat: true },
+			{ ...agentCtx, hostContext: { requester: { id: 'user-2', type: 'person' } } },
+		);
+
+		const agentRun = executionData?.parentAgentRun;
+		expect(agentRun?.requesterId).toBe('user-2');
+		expect(agentRun?.userId).toBeUndefined();
+	});
+
 	it('omits the preview marker for every other draft surface', async () => {
 		const executionData = await runToolWith(
 			{ agentId: 'agent-1', integrationType: N8N_CHAT_INTEGRATION_TYPE },

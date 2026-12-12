@@ -208,6 +208,8 @@ export interface DelegateSubAgentRequest extends DelegateSubAgentInput {
 	 * cancelling the parent run also cancels the delegated work.
 	 */
 	parentAbortSignal?: AbortSignal;
+	/** The opaque host value of the parent run (`ctx.hostContext`). The child run gets the same value. */
+	parentHostContext?: unknown;
 	/** Parent aggregate execution counter (`ctx.executionCounter`) for inline child accounting. */
 	parentExecutionCounter?: AgentExecutionCounter;
 	/**

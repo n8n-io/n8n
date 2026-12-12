@@ -168,6 +168,7 @@ async function seedGrant(userId: string) {
 		resource: resourceUrl,
 		scope: [],
 		expiresAt: Date.now() + 60_000,
+		familyId: randomUUID(),
 	});
 	await Container.get(AuthorizationCodeRepository).insertCode(
 		{

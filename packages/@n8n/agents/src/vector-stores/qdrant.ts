@@ -1,4 +1,4 @@
-import type { QdrantClient, Schemas } from '@qdrant/js-client-rest';
+import type { QdrantClient, QdrantClientParams, Schemas } from '@qdrant/js-client-rest';
 
 import { BaseVectorStore } from '../storage/base-vector-store';
 import type {
@@ -32,6 +32,14 @@ export type QdrantVectorStoreOptions = {
 };
 
 /**
+ * A guarded undici dispatcher for every request. When set, it replaces the
+ * SDK's default agent, so an egress-filtered dispatcher can validate each
+ * dispatched request. Kept un-exported: callers pass any structurally
+ * compatible dispatcher.
+ */
+type QdrantDispatcher = QdrantClientParams['dispatcher'];
+
+/**
  * Qdrant backend (`@qdrant/js-client-rest` is an optional peer dependency).
  * Never creates or alters the collection: expects one that already exists
  * with vector size matching the embedding model and Cosine distance.
@@ -59,11 +67,14 @@ export type QdrantVectorStoreOptions = {
 export class QdrantVectorStore extends BaseVectorStore<QdrantVectorStoreOptions> {
 	private readonly collectionName: string;
 
+	private readonly dispatcher?: QdrantDispatcher;
+
 	private client?: QdrantClient;
 
-	constructor(name: string, options: QdrantVectorStoreOptions) {
+	constructor(name: string, options: QdrantVectorStoreOptions, dispatcher?: QdrantDispatcher) {
 		super(name, options);
 		this.collectionName = options.collectionName;
+		this.dispatcher = dispatcher;
 	}
 
 	async upsert(records: VectorRecord[]): Promise<void> {
@@ -115,6 +126,7 @@ export class QdrantVectorStore extends BaseVectorStore<QdrantVectorStoreOptions>
 			this.client = new QdrantClientCtor({
 				url: this.constructorOptions.url,
 				apiKey: this.constructorOptions.apiKey,
+				...(this.dispatcher ? { dispatcher: this.dispatcher } : {}),
 			});
 		}
 		return this.client;

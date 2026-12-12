@@ -5,6 +5,7 @@ import type { AgentExecutionRepository } from '@/modules/agents/repositories/age
 import type { ProjectRelation } from '@n8n/api-types';
 import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import {
+	type CredentialsFinderService,
 	type EventService,
 	type ProjectMutationHooksProxy,
 	type RoleService,
@@ -47,6 +48,7 @@ import type { AgentKnowledgeService } from '@/modules/agents/agent-knowledge.ser
 import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import type { OwnershipTransferService } from '@/services/ownership-transfer/ownership-transfer.service';
 import type { UserManagementMailer } from '@/user-management/email';
+import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 describe('ProjectService', () => {
 	const manager = mock<EntityManager>();
@@ -72,6 +74,8 @@ describe('ProjectService', () => {
 	const projectMutationHooks = mock<ProjectMutationHooksProxy>();
 	const transactions = mock<TransactionRunner>();
 	transactions.run.mockImplementation(async (ctx, fn) => await fn(ctx));
+	const workflowFinderService = mock<WorkflowFinderService>();
+	const credentialsFinderService = mock<CredentialsFinderService>();
 	const projectService = new ProjectService(
 		sharedWorkflowRepository,
 		projectRepository,
@@ -91,6 +95,8 @@ describe('ProjectService', () => {
 		mock(), // agentsConfig
 		mock(), // serviceAccountProjects
 		projectMutationHooks,
+		workflowFinderService,
+		credentialsFinderService,
 	);
 
 	beforeEach(() => {
@@ -1278,6 +1284,7 @@ describe('ProjectService', () => {
 						{ slug: 'credential:create' },
 						{ slug: 'workflow:create' },
 						{ slug: 'dataTable:create' },
+						{ slug: 'folder:create' },
 					],
 				},
 			} as any;
@@ -1313,6 +1320,12 @@ describe('ProjectService', () => {
 				sharedCredentialsRepository.find.mockResolvedValue([endUserCredential]);
 				moduleRegistry.isActive.mockReturnValue(false);
 				projectRelationRepository.findBy.mockResolvedValue([]);
+				workflowFinderService.findWorkflowIdsWithScopeForUser.mockImplementation(
+					async (ids) => new Set(ids),
+				);
+				credentialsFinderService.findCredentialIdsWithScopeForUser.mockImplementation(
+					async (ids) => new Set(ids),
+				);
 			});
 
 			it('rejects a migration into a personal project before anything is migrated', async () => {
@@ -1438,6 +1451,150 @@ describe('ProjectService', () => {
 					'team-project-deleted',
 					expect.objectContaining({ projectId: project.id, removalType: 'transfer' }),
 				);
+			});
+		});
+
+		describe('move permissions on a transfer', () => {
+			const project = mock<Project>({ id: 'project-1', type: 'team' });
+			const targetProject = mock<Project>({ id: 'team-2', type: 'team' });
+			const ownedCredential = mock<SharedCredentials>({
+				credentialsId: 'credential-1',
+				credentials: mock<SharedCredentials['credentials']>({
+					id: 'credential-1',
+					isResolvable: false,
+				}),
+			});
+			const ownershipTransferService = mock<OwnershipTransferService>();
+
+			beforeEach(() => {
+				Object.defineProperty(projectService, 'connectionStatusProxy', {
+					configurable: true,
+					get: async () => mock<ICredentialConnectionStatusProvider>(),
+				});
+				Object.defineProperty(projectService, 'ownershipTransferService', {
+					configurable: true,
+					get: async () => ownershipTransferService,
+				});
+				ownershipTransferService.enforceTransferPolicy.mockResolvedValue(undefined);
+				projectRepository.findOneWithUserRoles.mockReset();
+				sharedWorkflowRepository.find.mockReset();
+				sharedCredentialsRepository.find.mockReset();
+				projectRelationRepository.findBy.mockReset();
+				projectRepository.findOneWithUserRoles
+					.mockResolvedValueOnce(project)
+					.mockResolvedValueOnce(targetProject);
+				projectRepository.removeProjectForDeletion.mockResolvedValue(project);
+				sharedWorkflowRepository.find.mockResolvedValue([
+					mock<SharedWorkflow>({ workflowId: 'workflow-1' }),
+					mock<SharedWorkflow>({ workflowId: 'workflow-2' }),
+				]);
+				sharedCredentialsRepository.find.mockResolvedValue([ownedCredential]);
+				moduleRegistry.isActive.mockReturnValue(false);
+				projectRelationRepository.findBy.mockResolvedValue([]);
+				workflowFinderService.findWorkflowIdsWithScopeForUser.mockImplementation(
+					async (ids) => new Set(ids),
+				);
+				credentialsFinderService.findCredentialIdsWithScopeForUser.mockImplementation(
+					async (ids) => new Set(ids),
+				);
+			});
+
+			const expectNothingMoved = () => {
+				expect(sharedWorkflowRepository.makeOwner).not.toHaveBeenCalled();
+				expect(sharedCredentialsRepository.makeOwner).not.toHaveBeenCalled();
+				expect(folderRepository.transferAllFoldersToProject).not.toHaveBeenCalled();
+				expect(projectRepository.removeProjectForDeletion).not.toHaveBeenCalled();
+			};
+
+			it('requires folder:create on the target project', async () => {
+				await projectService.deleteProject(user, project.id, { migrateToProject: 'team-2' });
+
+				expect(roleService.rolesWithScope).toHaveBeenCalledWith(
+					'project',
+					expect.arrayContaining(['folder:create']),
+					expect.any(Function),
+				);
+			});
+
+			it('checks workflow:move and credential:move on every owned resource', async () => {
+				await projectService.deleteProject(user, project.id, { migrateToProject: 'team-2' });
+
+				expect(workflowFinderService.findWorkflowIdsWithScopeForUser).toHaveBeenCalledWith(
+					['workflow-1', 'workflow-2'],
+					user,
+					['workflow:move'],
+				);
+				expect(credentialsFinderService.findCredentialIdsWithScopeForUser).toHaveBeenCalledWith(
+					['credential-1'],
+					user,
+					['credential:move'],
+				);
+				expect(sharedWorkflowRepository.makeOwner).toHaveBeenCalledWith(
+					['workflow-1', 'workflow-2'],
+					'team-2',
+				);
+				expect(sharedCredentialsRepository.makeOwner).toHaveBeenCalledWith(
+					['credential-1'],
+					'team-2',
+				);
+				expect(projectRepository.removeProjectForDeletion).toHaveBeenCalled();
+			});
+
+			it('refuses the transfer and moves nothing when the user cannot move a workflow', async () => {
+				workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(
+					new Set(['workflow-1']),
+				);
+
+				await expect(
+					projectService.deleteProject(user, project.id, { migrateToProject: 'team-2' }),
+				).rejects.toThrow(ForbiddenError);
+
+				expectNothingMoved();
+			});
+
+			it('refuses the transfer and moves nothing when the user cannot move a credential', async () => {
+				credentialsFinderService.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
+
+				await expect(
+					projectService.deleteProject(user, project.id, { migrateToProject: 'team-2' }),
+				).rejects.toThrow(ForbiddenError);
+
+				expectNothingMoved();
+			});
+
+			it.each([
+				{ case: 'no workflows', workflows: [], credentials: [ownedCredential] },
+				{
+					case: 'no credentials',
+					workflows: [mock<SharedWorkflow>({ workflowId: 'workflow-1' })],
+					credentials: [],
+				},
+				{ case: 'no workflows and no credentials', workflows: [], credentials: [] },
+			])('transfers the project when it has $case', async ({ workflows, credentials }) => {
+				sharedWorkflowRepository.find.mockResolvedValue(workflows);
+				sharedCredentialsRepository.find.mockResolvedValue(credentials);
+				workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(
+					new Set(workflows.map((sw) => sw.workflowId)),
+				);
+				credentialsFinderService.findCredentialIdsWithScopeForUser.mockResolvedValue(
+					new Set(credentials.map((sc) => sc.credentialsId)),
+				);
+
+				await expect(
+					projectService.deleteProject(user, project.id, { migrateToProject: 'team-2' }),
+				).resolves.toBeUndefined();
+
+				expect(projectRepository.removeProjectForDeletion).toHaveBeenCalled();
+			});
+
+			it('does not check move permissions when the project is deleted without a target', async () => {
+				projectRepository.findOneWithUserRoles.mockReset();
+				projectRepository.findOneWithUserRoles.mockResolvedValueOnce(project);
+
+				await projectService.deleteProject(user, project.id);
+
+				expect(workflowFinderService.findWorkflowIdsWithScopeForUser).not.toHaveBeenCalled();
+				expect(credentialsFinderService.findCredentialIdsWithScopeForUser).not.toHaveBeenCalled();
 			});
 		});
 

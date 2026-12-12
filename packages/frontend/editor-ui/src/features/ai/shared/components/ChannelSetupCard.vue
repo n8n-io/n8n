@@ -31,6 +31,7 @@ import {
 } from '@/features/agents/channels/registry';
 import { provideAgentPersonalisation } from '@/features/agents/channels/agentPersonalisation';
 import { useN8nChatChannel } from '@/features/agents/channels/n8nChat/useN8nChatChannel';
+import { n8nChatConnectLabelKey } from '@/features/agents/composables/useAgentsN8nChatVariantC';
 import type {
 	AgentChannelRestart,
 	AgentChannelRuntime,
@@ -493,7 +494,7 @@ watch(
 				data-testid="channel-setup-card-n8n-chat-save"
 				@click="saveN8nChat"
 			>
-				{{ i18n.baseText('agents.channels.n8nChat.makeAvailable') }}
+				{{ i18n.baseText(n8nChatConnectLabelKey()) }}
 			</N8nButton>
 		</footer>
 	</div>

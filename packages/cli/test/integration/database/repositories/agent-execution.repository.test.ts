@@ -1,3 +1,4 @@
+import type { EventService } from '@n8n/backend-services';
 import { AgentProjectDeletionRepository } from '@/modules/agents/repositories/agent-project-deletion.repository';
 import type {
 	AgentSessionOrigin,
@@ -39,6 +40,7 @@ import { createAgent, ensureInstanceAgent } from '@test-integration/db/agents';
 
 import type { AgentUsageTelemetryService } from '@/modules/agents/agent-usage-telemetry.service';
 import type { AgentExecutionMetrics } from '@/modules/agents/agent-execution-metrics';
+import type { AgentGoalBasedTelemetryService } from '@/modules/agents/agent-goal-based-telemetry.service';
 import type { Publisher } from '@n8n/backend-services';
 import type { ExternalHooks } from '@/external-hooks';
 import { AgentBackgroundJobRepository } from '@/modules/agents/repositories/agent-background-job.repository';
@@ -242,6 +244,7 @@ describe('AgentExecutionRepository', () => {
 				mockLogger(),
 			),
 			mock<AgentExecutionMetrics>(),
+			mock<AgentGoalBasedTelemetryService>(),
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
 		const settingsService = new AgentsSettingsService(
@@ -287,6 +290,7 @@ describe('AgentExecutionRepository', () => {
 			steering,
 			settingsService,
 			systemAgents,
+			mock<AgentGoalBasedTelemetryService>(),
 		);
 		const chatExecutionService = mock<AgentChatExecutionService>();
 		chatExecutionService.withTurnLock.mockImplementation(
@@ -317,6 +321,7 @@ describe('AgentExecutionRepository', () => {
 				mock<AgentToolApprovalService>(),
 				mock<AgentKnowledgeUsageTracker>(),
 				mock<AgentSandboxFilesService>(),
+				mock<EventService>(),
 			),
 		};
 	}
@@ -1673,7 +1678,6 @@ describe('AgentExecutionRepository', () => {
 			executionService,
 			mock<AgentBackgroundJobService>(),
 			mock<AgentWakeService>(),
-			new AgentsConfig(),
 		);
 		await sweeper.sweep();
 		const recovered = await repository.findOneByOrFail({ id: executionId });

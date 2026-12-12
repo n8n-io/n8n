@@ -1,5 +1,5 @@
 /* eslint-disable import-x/no-extraneous-dependencies -- test-only pattern: @vue/test-utils and @pinia/testing are transitive devDeps */
-import { inject, reactive } from 'vue';
+import { inject, reactive, ref } from 'vue';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { i18nInstance } from '@n8n/i18n';
@@ -69,6 +69,16 @@ vi.mock('vue-router', () => ({
 	}),
 }));
 
+const standalone = ref(false);
+vi.mock('../../composables/useStandaloneAgentChat', () => ({
+	useStandaloneAgentChat: () => ({ isStandaloneAgentChat: standalone }),
+}));
+
+const setDocumentTitleMock = vi.fn();
+vi.mock('@/app/composables/useDocumentTitle', () => ({
+	useDocumentTitle: () => ({ set: setDocumentTitleMock }),
+}));
+
 function renderView(
 	props: { agentId?: string; agentThreadId?: string } = {},
 	configureStore: (store: MockedStore<typeof useProjectsStore>) => void = () => {},
@@ -134,6 +144,43 @@ const agentItem: AgentN8nChatAgentDetails = {
 	availableInChat: true,
 	subAgents: [],
 };
+
+describe('AgentN8nChatView as the standalone page (n8n Chat variant C)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		historyBack.value = undefined;
+		standalone.value = true;
+		getN8nChatAgentMock.mockResolvedValue(agentItem);
+	});
+	afterEach(() => {
+		standalone.value = false;
+	});
+
+	it('leads with an h1 asking what the agent should do, and titles the tab with the agent', async () => {
+		const wrapper = renderView();
+		await flushPromises();
+
+		const heading = wrapper.get('[data-testid="agent-n8n-chat-empty-state"] h1');
+		expect(heading.text()).toContain('Support Agent');
+		expect(setDocumentTitleMock).toHaveBeenCalledWith('Support Agent');
+		expect(wrapper.find('[data-testid="agent-n8n-chat-open-page"]').exists()).toBe(false);
+	});
+
+	describe('for an agent the chat cannot serve', () => {
+		beforeEach(() => {
+			getN8nChatAgentMock.mockRejectedValue({ httpStatusCode: 404 });
+		});
+
+		it('shows a plain message, not the framed (dashed) empty state', async () => {
+			const wrapper = renderView();
+			await flushPromises();
+
+			const message = wrapper.get('[data-testid="agent-n8n-chat-unavailable"]');
+			expect(message.text()).toContain('This agent is not available');
+			expect(wrapper.find('[data-test-id="empty-state"]').exists()).toBe(false);
+		});
+	});
+});
 
 describe('AgentN8nChatView', () => {
 	beforeEach(() => {

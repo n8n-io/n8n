@@ -1106,9 +1106,9 @@ export class AgentsService {
 		};
 		if (!schema) {
 			// New agents start available in n8n Chat while their creator is in the
-			// experiment. Duplicates and seeded configs keep their own channels;
-			// internal creates without a user get none.
-			if (user && (await this.n8nChatFlag.isEnabledFor(user))) {
+			// experiment (variant C suggests it in the builder instead). Duplicates and
+			// seeded configs keep their own channels; internal creates without a user get none.
+			if (user && (await this.n8nChatFlag.isAddedToNewAgentsFor(user))) {
 				defaultConfig.integrations = [{ type: N8N_CHAT_INTEGRATION_TYPE, credentialId: '' }];
 			}
 			return decomposeJsonConfig(defaultConfig);

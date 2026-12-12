@@ -1,0 +1,68 @@
+diff --git a/dist/vectorstores/azure_aisearch.cjs b/dist/vectorstores/azure_aisearch.cjs
+index cfd04a1f13d3d5dd7be2357420ed86372fc278cd..a436a8dcdfa9a22185f488bb9aaf10598eecf621 100644
+--- a/dist/vectorstores/azure_aisearch.cjs
++++ b/dist/vectorstores/azure_aisearch.cjs
+@@ -60,8 +60,11 @@ var AzureAISearchVectorStore = class AzureAISearchVectorStore extends _langchain
+ 		this.indexName = config.indexName ?? "vectorsearch";
+ 		if (!config.client) {
+ 			credentials ??= new _azure_search_documents.AzureKeyCredential(key);
+-			this.client = new _azure_search_documents.SearchClient(endpoint, this.indexName, credentials, { userAgentOptions: { userAgentPrefix: USER_AGENT_PREFIX } });
+-			const indexClient = new _azure_search_documents.SearchIndexClient(endpoint, credentials, { userAgentOptions: { userAgentPrefix: USER_AGENT_PREFIX } });
++			// A caller can pass Azure SDK client options (e.g. a guarded httpClient);
++			// they spread over the wrapper's own defaults
++			const clientOptions = { userAgentOptions: { userAgentPrefix: USER_AGENT_PREFIX }, ...config.clientOptions };
++			this.client = new _azure_search_documents.SearchClient(endpoint, this.indexName, credentials, clientOptions);
++			const indexClient = new _azure_search_documents.SearchIndexClient(endpoint, credentials, clientOptions);
+ 			this.initPromise = this.ensureIndexExists(indexClient).catch((error) => {
+ 				console.error("Error during Azure AI Search index initialization:", error);
+ 			});
+diff --git a/dist/vectorstores/azure_aisearch.d.cts b/dist/vectorstores/azure_aisearch.d.cts
+index c38f0814a8a0b47caba1bb559dbac9fc38e5cb22..b2ba34176eb95ee05a536b12c93904579ae03f8a 100644
+--- a/dist/vectorstores/azure_aisearch.d.cts
++++ b/dist/vectorstores/azure_aisearch.d.cts
+@@ -35,6 +35,11 @@ interface AzureAISearchConfig {
+   readonly key?: string;
+   readonly credentials?: KeyCredential | TokenCredential;
+   readonly search?: AzureAISearchQueryOptions;
++  /**
++   * Azure SDK client options spread into the `SearchClient` and
++   * `SearchIndexClient` the wrapper constructs, e.g. a guarded `httpClient`.
++   */
++  readonly clientOptions?: Record<string, unknown>;
+ }
+ /**
+  * Azure AI Search options metadata schema.
+diff --git a/dist/vectorstores/azure_aisearch.d.ts b/dist/vectorstores/azure_aisearch.d.ts
+index 82babfe2ffdb374debf92bcae3954bb55adfab59..8a284e3d8ad67ca5d14b4762a022c2b64f560717 100644
+--- a/dist/vectorstores/azure_aisearch.d.ts
++++ b/dist/vectorstores/azure_aisearch.d.ts
+@@ -35,6 +35,11 @@ interface AzureAISearchConfig {
+   readonly key?: string;
+   readonly credentials?: KeyCredential | TokenCredential;
+   readonly search?: AzureAISearchQueryOptions;
++  /**
++   * Azure SDK client options spread into the `SearchClient` and
++   * `SearchIndexClient` the wrapper constructs, e.g. a guarded `httpClient`.
++   */
++  readonly clientOptions?: Record<string, unknown>;
+ }
+ /**
+  * Azure AI Search options metadata schema.
+diff --git a/dist/vectorstores/azure_aisearch.js b/dist/vectorstores/azure_aisearch.js
+index 5a197d934d9e743003c8e1094cc413616873f8a4..f44db95060fc2c506c50a258531af6f5629e822e 100644
+--- a/dist/vectorstores/azure_aisearch.js
++++ b/dist/vectorstores/azure_aisearch.js
+@@ -58,8 +58,11 @@ var AzureAISearchVectorStore = class AzureAISearchVectorStore extends VectorStor
+ 		this.indexName = config.indexName ?? "vectorsearch";
+ 		if (!config.client) {
+ 			credentials ??= new AzureKeyCredential(key);
+-			this.client = new SearchClient(endpoint, this.indexName, credentials, { userAgentOptions: { userAgentPrefix: USER_AGENT_PREFIX } });
+-			const indexClient = new SearchIndexClient(endpoint, credentials, { userAgentOptions: { userAgentPrefix: USER_AGENT_PREFIX } });
++			// A caller can pass Azure SDK client options (e.g. a guarded httpClient);
++			// they spread over the wrapper's own defaults
++			const clientOptions = { userAgentOptions: { userAgentPrefix: USER_AGENT_PREFIX }, ...config.clientOptions };
++			this.client = new SearchClient(endpoint, this.indexName, credentials, clientOptions);
++			const indexClient = new SearchIndexClient(endpoint, credentials, clientOptions);
+ 			this.initPromise = this.ensureIndexExists(indexClient).catch((error) => {
+ 				console.error("Error during Azure AI Search index initialization:", error);
+ 			});

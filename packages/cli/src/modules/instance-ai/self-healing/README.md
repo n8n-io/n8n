@@ -418,7 +418,7 @@ Each service calls `Telemetry.track()` at the place where the change occurs.
 | `Self healing finished investigation`          | `SelfHealingInvestigationService`, also from reconciliation.       |
 | `Self healing changed result state`            | `SelfHealingResultService`: `complete()`, `act()` and `dismiss()`. |
 | `Instance changed self healing configuration`  | `SelfHealingConfigurationService`.                                 |
-| `Instance reported self healing configuration` | `SelfHealingConfigurationSnapshotTask`, one time each day.         |
+| `Instance reported self healing configuration` | `SelfHealingConfigurationSnapshotTask`, one time each day when the instance has at least one configuration. |
 | `User viewed self healing result`              | The Inbox result view.                                             |
 | `User clicked self healing action`             | The Inbox result view, before the request.                         |
 

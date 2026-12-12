@@ -1,6 +1,6 @@
 {
   "name": "@n8n/n8n-nodes-langchain",
-  "version": "2.50.5",
+  "version": "2.50.9",
   "description": "",
   "main": "index.js",
   "exports": {
@@ -244,6 +244,7 @@
     "@aws-sdk/client-bedrock-runtime": "3.938.0",
     "@aws-sdk/credential-providers": "3.808.0",
     "@azure/identity": "catalog:",
+    "@azure/core-rest-pipeline": "1.25.0",
     "@azure/search-documents": "12.1.0",
     "@getzep/zep-cloud": "1.0.6",
     "@getzep/zep-js": "2.0.2",
@@ -314,7 +315,7 @@
     "lodash": "catalog:",
     "mammoth": "1.12.3",
     "mime-types": "catalog:",
-    "mongodb": "^7.9.1",
+    "mongodb": "catalog:",
     "mysql2": "catalog:",
     "n8n-core": "workspace:*",
     "n8n-nodes-base": "workspace:*",

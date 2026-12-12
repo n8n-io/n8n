@@ -1,5 +1,4 @@
 import { Logger } from '@n8n/backend-common';
-import { AgentsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 
@@ -18,7 +17,6 @@ export class AgentInterruptedExecutionSweeper {
 		private readonly executionService: AgentExecutionService,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly agentWakeService: AgentWakeService,
-		private readonly agentsConfig: AgentsConfig,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
@@ -61,17 +59,12 @@ export class AgentInterruptedExecutionSweeper {
 		}
 
 		// Background job rows ride along on the same cadence: after abandoned
-		// child executions were marked interrupted above, reconciliation can
-		// settle the job rows that pointed at them (plus timed-out ones).
-		// Workflow-job reconciliation runs even with the feature flag off, so
-		// rows created while it was on cannot strand as `running`.
+		// child executions were marked interrupted above, reconciliation settles
+		// the job rows that pointed at them (plus timed-out and workflow ones),
+		// even if the rollout flag turned off while jobs were running.
 		if (this.stopped(signal, 'reconcile')) return;
 		try {
-			if (this.agentsConfig.backgroundTasksEnabled) {
-				await this.backgroundJobService.reconcile(signal);
-			} else {
-				await this.backgroundJobService.reconcileWorkflowJobs(signal);
-			}
+			await this.backgroundJobService.reconcile(signal);
 		} catch (error) {
 			this.logger.error('Failed to reconcile background job rows', { error });
 		}

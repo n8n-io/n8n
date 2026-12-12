@@ -1,6 +1,7 @@
 import type { CreateProjectDto, ProjectType, UpdateProjectDto } from '@n8n/api-types';
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
 import {
+	CredentialsFinderService,
 	EventService,
 	ProjectMutationHooksProxy,
 	ProjectNotFoundError,
@@ -48,6 +49,7 @@ import {
 } from '@n8n/errors';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { UserManagementMailer } from '@/user-management/email';
+import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { OwnershipService } from './ownership.service';
 import { type AccountProject, ServiceAccountProjects } from './service-account-projects';
@@ -115,6 +117,8 @@ export class ProjectService {
 		private readonly agentsConfig: AgentsConfig,
 		private readonly serviceAccountProjects: ServiceAccountProjects,
 		private readonly projectMutationHooks: ProjectMutationHooksProxy,
+		private readonly workflowFinderService: WorkflowFinderService,
+		private readonly credentialsFinderService: CredentialsFinderService,
 	) {}
 
 	private get workflowService() {
@@ -192,11 +196,12 @@ export class ProjectService {
 				'credential:create',
 				'workflow:create',
 				'dataTable:create',
+				'folder:create',
 			]);
 
 			if (!targetProject) {
 				throw new NotFoundError(
-					`Could not find project to migrate to. ID: ${targetProject}. You may lack permissions to create workflow, credentials or data tables in the target project.`,
+					`Could not find project to migrate to. ID: ${migrateToProject}. You may lack permissions to create workflows, credentials, data tables or folders in the target project.`,
 				);
 			}
 		}
@@ -234,12 +239,20 @@ export class ProjectService {
 			});
 		}
 
-		// 1. delete or migrate workflows owned by this project
 		const ownedSharedWorkflows = await this.sharedWorkflowRepository.find({
 			where: { projectId: project.id, role: 'workflow:owner' },
 		});
 		const workflowIds = ownedSharedWorkflows.map((sw) => sw.workflowId);
 
+		if (targetProject) {
+			await this.assertCanMoveAll(
+				user,
+				workflowIds,
+				ownedCredentials.map((sc) => sc.credentialsId),
+			);
+		}
+
+		// 1. delete or migrate workflows owned by this project
 		if (targetProject) {
 			await this.sharedWorkflowRepository.makeOwner(workflowIds, targetProject.id);
 		} else {
@@ -348,6 +361,27 @@ export class ProjectService {
 			removalType: migrateToProject !== undefined ? 'transfer' : 'delete',
 			targetProjectId: migrateToProject,
 		});
+	}
+
+	/** A transfer moves every owned workflow and credential, so the user needs the move scope on each. */
+	private async assertCanMoveAll(user: User, workflowIds: string[], credentialIds: string[]) {
+		const [movableWorkflowIds, movableCredentialIds] = await Promise.all([
+			this.workflowFinderService.findWorkflowIdsWithScopeForUser(workflowIds, user, [
+				'workflow:move',
+			]),
+			this.credentialsFinderService.findCredentialIdsWithScopeForUser(credentialIds, user, [
+				'credential:move',
+			]),
+		]);
+
+		if (
+			workflowIds.some((id) => !movableWorkflowIds.has(id)) ||
+			credentialIds.some((id) => !movableCredentialIds.has(id))
+		) {
+			throw new ForbiddenError(
+				"You don't have permission to move all workflows and credentials in this project. Ask for permission to move them, or delete the project without transferring its contents.",
+			);
+		}
 	}
 
 	/**

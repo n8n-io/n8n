@@ -255,6 +255,27 @@ file a template drops is deleted on the next run while starter-only files
 survive. The run is skipped when `latest` already matches the lockfile; a
 `workflow_dispatch` with `force: true` regenerates anyway.
 
+### Release volumes
+
+After npm and Docker publication, `release-build-volume-reusable.yml` stages
+the Assistant inputs from the published image digest for each architecture. It
+builds and smoke tests AMD64 and ARM64 archives on native runners.
+`release-upload-volume-reusable.yml` waits for the versioned release, attests
+each tested archive, and attaches it. Retry failed volume jobs without
+republishing npm packages or images. A retried upload reuses the same archive
+and never replaces an asset.
+
+Volume failures turn the release workflow red and notify the release Slack
+channel, but they do not block release creation or promotion. The automatic
+starter scaffold refresh waits for a successful workflow run.
+
+Run `release-preview-assistant-volume.yml` manually to download a tested archive
+without changing a GitHub Release. A release-tag preview uses the published
+image. A checkout-only preview does not verify parity with a published image.
+
+See [release volume recipes](../packages/packaging/README.md) for local builds and
+tests.
+
 ### On Merge Queue Removal
 
 | Event                              | Workflow                               | Effect |
@@ -515,6 +536,7 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 │  │   ├─ trim-fe-packageJson.js ───▶ Strip devDeps                          │
 │  │   ├─ ensure-provenance-fields.mjs ───▶ Add license fields               │
 │  │   └─ npm publish (tag: release-v2)                                       │
+│  ├─ update-npm-metadata ──────────▶ Deprecate n8n and advance npm latest    │
 │  ├─ publish-to-docker-hub ────────▶ docker-build-push.yml                  │
 │  │   ├─ Build the application once on amd64                                │
 │  │   ├─ Build/push images on native amd64 + arm64 runners                  │
@@ -543,9 +565,12 @@ version tag if you do not want the image to change on the next pull.
 
 Run `release-create-pr.yml` on `2.x`. It increments only the patch number. The
 publish workflow checks the new version against the release commit's parent.
-It publishes to npm with the `release-v2` dist-tag, advances the Git `v2` tag
-and Docker `2` tags, and merges the release back into `2.x`. It does not change
-the global `latest`, `stable`, `beta`, or `next` tags.
+It publishes to npm with the `release-v2` dist-tag. It marks the new `n8n`
+version as deprecated and updates npm `latest` unless it already points to a
+newer version. npm shows a deprecation warning when users install that version.
+The workflow advances the Git `v2` tag and Docker `2` tags, then merges the
+release back into `2.x`. It does not change the Docker `latest` tag or the
+`stable`, `beta`, or `next` tags.
 
 ### Repairing v2 release tags
 
@@ -576,7 +601,8 @@ burned — npm versions are immutable. Recovery depends on how far it got:
 | Failure point | Recovery |
 |---|---|
 | Before `n8n` reached npm | **Re-run failed jobs** on the original run. Sub-packages publish before `n8n` and `pnpm publish -r` skips versions already on npm, so a retry is safe. |
-| After `n8n` reached npm | If the failed release commit is not in `2.x`, merge it into `2.x` first. Then dispatch **`release-recreate-failed-release.yml`** with `failed-version: X.Y.Z`. |
+| In `update-npm-metadata` | **Re-run failed jobs** on the original run. The job can apply the same deprecation message again. It does not publish a new version. |
+| Other failures after `n8n` reached npm | If the failed release commit is not in `2.x`, merge it into `2.x` first. Then dispatch **`release-recreate-failed-release.yml`** with `failed-version: X.Y.Z`. |
 
 `release-recreate-failed-release.yml` checks out `release/X.Y.Z`, bumps only the
 root and `packages/cli` versions to `X.Y.(Z+1)`, pushes `release/X.Y.(Z+1)` from

@@ -1,3 +1,4 @@
+import type { EventService } from '@n8n/backend-services';
 import type { StreamChunk } from '@n8n/agents';
 import type { AgentSseEvent } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
@@ -110,6 +111,7 @@ function setup(
 		toolApprovalService,
 		mock<AgentKnowledgeUsageTracker>(),
 		mock<AgentSandboxFilesService>(),
+		mock<EventService>(),
 	);
 
 	const registry = new SystemAgentRegistry();

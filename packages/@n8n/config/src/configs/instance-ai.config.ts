@@ -1,5 +1,5 @@
 import { Time } from '@n8n/constants';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { Config, Env } from '../decorators';
 import { concurrencyLimitSchema } from '../schemas';
@@ -219,6 +219,13 @@ export class InstanceAiConfig {
 	 */
 	@Env('N8N_INSTANCE_AI_SANDBOX_EPHEMERAL')
 	sandboxEphemeral: boolean = false;
+
+	/**
+	 * Whether n8n attaches a versioned shared volume to `n8n-sandbox` sandboxes to reuse preinstalled dependencies.
+	 * Turn this on only when your sandbox service supports shared volumes.
+	 */
+	@Env('N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_ENABLED')
+	sandboxSharedVolumeEnabled: boolean = false;
 
 	/**
 	 * Set to true only on a throwaway instance that runs n8n Assistant evaluations. It turns on

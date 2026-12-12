@@ -990,7 +990,7 @@ describe('AgentRuntimeReconstructionService — workflow tool attribution', () =
 		expect(context.delegatingAgentId).toBeUndefined();
 	});
 
-	it('gives workflow tools no service account when agent service accounts are off', async () => {
+	it('gives workflow tools the service account also when agent service accounts are off', async () => {
 		const { service } = makeService({});
 		buildFromJsonResolvingTools([]);
 
@@ -1000,7 +1000,7 @@ describe('AgentRuntimeReconstructionService — workflow tool attribution', () =
 			'test',
 		);
 
-		expect(workflowToolContext().agentServiceAccountId).toBeUndefined();
+		expect(workflowToolContext().agentServiceAccountId).toBe('sa-1');
 	});
 
 	it('gives workflow tools no service account when the agent has none', async () => {

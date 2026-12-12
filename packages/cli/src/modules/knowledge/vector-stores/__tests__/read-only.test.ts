@@ -4,6 +4,7 @@ import { PgVectorStore } from '@n8n/agents/vector-stores/postgres';
 import { QdrantVectorStore } from '@n8n/agents/vector-stores/qdrant';
 import { SupabaseVectorStore } from '@n8n/agents/vector-stores/supabase';
 import type { AgentJsonVectorStoreConfig } from '@n8n/api-types';
+import type { HttpTransport, OutboundHttp } from '@n8n/backend-network';
 import { MockEmbeddingModelV3 } from 'ai/test';
 import nock from 'nock';
 import { Pool } from 'pg';
@@ -12,6 +13,11 @@ import { mock } from 'vitest-mock-extended';
 import { buildFromJson, type ToolExecutor } from '@/modules/agents/json-config/from-json-config';
 
 import { VectorStoreConnectionTestService } from '../connection-test.service';
+
+// One mocked transport shared by the connection tests: reads the provider
+// endpoints through nock, never reaches a real one
+const outboundHttp = mock<OutboundHttp>();
+outboundHttp.transport.mockReturnValue(mock<HttpTransport>());
 
 vi.mock('@n8n/agents', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@n8n/agents')>();
@@ -198,7 +204,7 @@ describe.each(configs)('$provider read-only access', (config) => {
 	});
 
 	it('tests the connection using only reads', async () => {
-		const service = new VectorStoreConnectionTestService();
+		const service = new VectorStoreConnectionTestService(outboundHttp);
 
 		await expect(service.testConnection(config, credentialProvider)).resolves.toEqual({
 			success: true,
@@ -209,7 +215,7 @@ describe.each(configs)('$provider read-only access', (config) => {
 	if (config.provider === 'supabase') {
 		it('reports a failed connection without writing', async () => {
 			provider.fail();
-			const service = new VectorStoreConnectionTestService();
+			const service = new VectorStoreConnectionTestService(outboundHttp);
 
 			await expect(service.testConnection(config, credentialProvider)).resolves.toEqual({
 				success: false,

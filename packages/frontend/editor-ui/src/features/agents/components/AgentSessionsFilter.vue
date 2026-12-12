@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { n8nChatOriginLabelKey } from '../composables/useAgentsN8nChatVariantC';
 import { N8nBadge, N8nButton, N8nOption, N8nPopover, N8nSelect } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ElDatePicker } from 'element-plus';
@@ -31,7 +32,7 @@ const statuses: Array<{ id: AgentSessionStatus | 'all'; name: string }> = [
 	{ id: 'awaiting', name: i18n.baseText('agentSessions.status.awaiting') },
 ];
 
-const origins: Array<{ id: AgentSessionOrigin | 'all'; name: string }> = [
+const origins = computed<Array<{ id: AgentSessionOrigin | 'all'; name: string }>>(() => [
 	{ id: 'all', name: i18n.baseText('agentSessions.filters.anyOrigin') },
 	{ id: 'preview', name: i18n.baseText('agentSessions.origin.preview') },
 	{ id: 'instance-ai', name: i18n.baseText('agentSessions.origin.instanceAi') },
@@ -39,7 +40,7 @@ const origins: Array<{ id: AgentSessionOrigin | 'all'; name: string }> = [
 	{ id: 'sub-agent', name: i18n.baseText('agentSessions.origin.subAgent') },
 	{ id: 'schedule', name: i18n.baseText('agentSessions.origin.schedule') },
 	{ id: 'workflow', name: i18n.baseText('agentSessions.origin.workflow') },
-	{ id: 'n8n_chat_production', name: i18n.baseText('agentSessions.origin.n8nChat') },
+	{ id: 'n8n_chat_production', name: i18n.baseText(n8nChatOriginLabelKey()) },
 	{ id: 'slack', name: i18n.baseText('agentSessions.origin.slack') },
 	{ id: 'telegram', name: i18n.baseText('agentSessions.origin.telegram') },
 	{ id: 'linear', name: i18n.baseText('agentSessions.origin.linear') },
@@ -47,7 +48,7 @@ const origins: Array<{ id: AgentSessionOrigin | 'all'; name: string }> = [
 	{ id: 'whatsapp', name: i18n.baseText('agentSessions.origin.whatsapp') },
 	{ id: 'teams', name: i18n.baseText('agentSessions.origin.teams') },
 	{ id: 'webhook', name: i18n.baseText('agentSessions.origin.webhook') },
-];
+]);
 
 const activeFilterCount = computed(
 	() =>

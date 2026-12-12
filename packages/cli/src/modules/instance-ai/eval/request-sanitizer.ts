@@ -91,17 +91,16 @@ export function redactSecretKeys(value: unknown): unknown {
 	if (Array.isArray(value)) return value.map((item) => redactSecretKeys(item));
 	if (typeof value !== 'object') return value;
 
-	const result: Record<string, unknown> = {};
-	for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-		if (isSecretKey(key)) {
-			result[key] = REDACTED;
-		} else if (typeof val === 'object' && val !== null) {
-			result[key] = redactSecretKeys(val);
-		} else {
-			result[key] = val;
-		}
-	}
-	return result;
+	return Object.fromEntries(
+		Object.entries(value).map(([key, val]) => [
+			key,
+			isSecretKey(key)
+				? REDACTED
+				: typeof val === 'object' && val !== null
+					? redactSecretKeys(val)
+					: val,
+		]),
+	);
 }
 
 /**

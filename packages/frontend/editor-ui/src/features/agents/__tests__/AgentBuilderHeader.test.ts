@@ -110,6 +110,12 @@ vi.mock('@n8n/design-system', async () => ({
 }));
 
 import AgentBuilderHeader from '../components/AgentBuilderHeader.vue';
+import AgentSetupTasks from '@/features/agents/components/AgentSetupTasks/AgentSetupTasks.vue';
+import {
+	setupTaskDefinitions,
+	type SetupTask,
+	type SetupTaskId,
+} from '@/features/agents/components/AgentSetupTasks/agentSetupTasks.registry';
 
 type DropdownStubWrapper = VueWrapper<{
 	items: Array<{ id: string; label?: string; disabled?: boolean }>;
@@ -134,6 +140,12 @@ const baseAgent = {
 } as unknown as AgentResource;
 
 const globalStubs = {
+	AgentSetupTasks: {
+		name: 'AgentSetupTasks',
+		template: '<button />',
+		props: ['agentId', 'tasks'],
+		emits: ['action'],
+	},
 	AgentPublishButton: {
 		name: 'AgentPublishButton',
 		template: '<div data-testid="stub-publish" />',
@@ -194,6 +206,25 @@ describe('AgentBuilderHeader', () => {
 		routerResolve.mockClear();
 		trackClickedNewAgentMock.mockReset();
 		agentsListRef.value = null;
+	});
+
+	it('shows setup tasks and forwards their actions in the top bar', async () => {
+		const wrapper = mountHeader();
+		expect(wrapper.findComponent(AgentSetupTasks).exists()).toBe(false);
+		const task: SetupTask<SetupTaskId> = {
+			...setupTaskDefinitions['test-agent'],
+			id: 'test-agent',
+			state: 'todo',
+			visible: true,
+		};
+		await wrapper.setProps({ tasks: [task] });
+		const checklist = wrapper.getComponent(AgentSetupTasks);
+		expect(checklist.props('agentId')).toBe('a1');
+		expect(checklist.props('tasks')).toEqual([task]);
+		checklist.vm.$emit('action', task);
+		expect(wrapper.emitted('setup-task-action')).toEqual([[task]]);
+		await wrapper.setProps({ tasks: [] });
+		expect(wrapper.findComponent(AgentSetupTasks).exists()).toBe(false);
 	});
 
 	it('renders breadcrumbs, publish and action dropdown', () => {

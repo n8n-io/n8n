@@ -139,7 +139,10 @@ export class VectorStoreQdrant extends createVectorStoreNode<ExtendedQdrantVecto
 
 		const credentials = await context.getCredentials('qdrantApi');
 
-		const client = createQdrantClient(credentials as QdrantCredential);
+		const client = createQdrantClient(
+			credentials as QdrantCredential,
+			context.helpers.getSecureEgressFilter(),
+		);
 
 		const config: QdrantLibArgs = {
 			client,
@@ -172,7 +175,10 @@ export class VectorStoreQdrant extends createVectorStoreNode<ExtendedQdrantVecto
 		};
 		const credentials = await context.getCredentials('qdrantApi');
 
-		const client = createQdrantClient(credentials as QdrantCredential);
+		const client = createQdrantClient(
+			credentials as QdrantCredential,
+			context.helpers.getSecureEgressFilter(),
+		);
 
 		const config: QdrantLibArgs = {
 			client,

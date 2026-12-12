@@ -41,8 +41,7 @@ import {
 } from '@n8n/api-types';
 import { getN8nVersion, Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
-import { AgentsConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
@@ -59,7 +58,12 @@ import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { AiService } from '@/services/ai.service';
 import { ProxyTokenManager } from '@/services/proxy-token-manager';
-import { createAiMcpFetch, createAiProxyFetch, createWebSearchFetch } from '@/utils/ai-proxy-fetch';
+import {
+	AI_REQUEST_TIMEOUT_MS,
+	createAiMcpFetch,
+	createAiProxyFetch,
+	createWebSearchFetch,
+} from '@/utils/ai-proxy-fetch';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
 import { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
@@ -72,6 +76,7 @@ import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { AgentChatAttachmentService } from './agent-chat-attachment.service';
 import type { AgentCredentialProvider } from './agent-credential-provider.contracts';
 import { AgentKnowledgeUsageTracker } from './agent-knowledge-usage-tracker';
+import { AgentGoalBasedFlagGate, type AgentGoalBasedFlags } from './agent-goal-based-flag-gate';
 import type { AgentSandboxPrincipalHash } from './agent-sandbox-principal';
 import {
 	AgentSandboxRuntimeService,
@@ -166,6 +171,11 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	memoryOwnerAgentId: string;
 	projectId: string;
 	credentialProvider: AgentCredentialProvider;
+	/**
+	 * The `ctx` of the run that builds this runtime. A cached runtime outlives the
+	 * run, so tool handlers read the `ctx` of their own run from the run options.
+	 */
+	ctx?: OperationContext;
 	runtimeProfile: AgentRuntimeProfile;
 	/**
 	 * Telemetry classification of the run this runtime serves. Baked in at build
@@ -229,6 +239,7 @@ interface RuntimeReconstructionOptions extends ReconstructAgentRuntimeParams {
 	subAgentDelegation: SubAgentDelegationConfig;
 	allowBackgroundTasks?: boolean;
 	allowPlanTools?: boolean;
+	goalBasedFlags?: AgentGoalBasedFlags;
 	/** Tools the access filter already dropped; reported together with build-time stubs. */
 	unavailableTools?: UnavailableTool[];
 	/** Set by the in-app preview chat only — see `BuildFromJsonOptions.previewChat`. */
@@ -249,6 +260,7 @@ interface RuntimeDependencies
 	workflowToolExecutionMode: WorkflowToolExecutionMode;
 	parentAgentIdForDelegation: string;
 	backgroundTasksEnabled: boolean;
+	planToolsEnabled: boolean;
 }
 
 interface ToolRunIdentity {
@@ -371,7 +383,7 @@ function workflowToolAttribution({
 	ToolRunIdentity,
 	'agentServiceAccountId' | 'delegatingAgentId'
 > {
-	if (!agentServiceAccountId || !Container.get(AgentsConfig).serviceAccountsEnabled) return {};
+	if (!agentServiceAccountId) return {};
 	return {
 		agentServiceAccountId,
 		// Only a sub-agent runtime has a delegating agent; delegation is one level deep.
@@ -433,8 +445,10 @@ export class AgentRuntimeReconstructionService {
 			previewChat,
 			allowBackgroundTasks = true,
 			allowPlanTools = true,
+			goalBasedFlags,
 			attributionUserId,
 			abortSignal,
+			ctx,
 		}: {
 			/** Pass false when the caller cannot resume a suspended run (workflow executions). */
 			supportsHitl?: boolean;
@@ -443,8 +457,11 @@ export class AgentRuntimeReconstructionService {
 			/** Disable background jobs for task-triggered runtimes. */
 			allowBackgroundTasks?: boolean;
 			allowPlanTools?: boolean;
+			/** Pre-resolved goal-based flags from the runtime cache so the key and built tools match. */
+			goalBasedFlags?: AgentGoalBasedFlags;
 			attributionUserId?: string;
 			abortSignal?: AbortSignal;
+			ctx?: OperationContext;
 		} = {},
 	): Promise<ReconstructedAgentRuntime & { userToolAccessSnapshot?: UserToolAccessSnapshot }> {
 		if (!agentEntity.schema) {
@@ -494,6 +511,7 @@ export class AgentRuntimeReconstructionService {
 			memoryOwnerAgentId: agentEntity.id,
 			projectId: agentEntity.projectId,
 			credentialProvider,
+			...(ctx !== undefined ? { ctx } : {}),
 			toolDescriptors,
 			toolCodeByName,
 			skills,
@@ -514,6 +532,7 @@ export class AgentRuntimeReconstructionService {
 			unavailableTools,
 			allowBackgroundTasks,
 			allowPlanTools,
+			...(goalBasedFlags !== undefined ? { goalBasedFlags } : {}),
 			previewChat,
 		});
 		return {
@@ -754,10 +773,24 @@ export class AgentRuntimeReconstructionService {
 		options: RuntimeReconstructionOptions,
 	): Promise<ReconstructedAgentRuntime> {
 		const unavailable = [...(options.unavailableTools ?? [])];
+		const needsGoalBasedFlags =
+			options.runtimeProfile === 'top-level' &&
+			(options.allowBackgroundTasks !== false || options.allowPlanTools !== false);
+		const goalBasedFlags = needsGoalBasedFlags
+			? (options.goalBasedFlags ??
+				(await raceWithAbort(
+					async () => await Container.get(AgentGoalBasedFlagGate).resolveFlags(),
+					options.abortSignal,
+				)))
+			: { planToolsEnabled: false, backgroundTasksEnabled: false };
 		const backgroundTasksEnabled =
 			options.runtimeProfile === 'top-level' &&
 			(options.allowBackgroundTasks ?? true) &&
-			Container.get(AgentsConfig).backgroundTasksEnabled;
+			goalBasedFlags.backgroundTasksEnabled;
+		const planToolsEnabled =
+			options.runtimeProfile === 'top-level' &&
+			options.allowPlanTools !== false &&
+			goalBasedFlags.planToolsEnabled;
 		const runtime = await this.buildCancellableRuntime(
 			options,
 			backgroundTasksEnabled,
@@ -781,6 +814,7 @@ export class AgentRuntimeReconstructionService {
 						parentAgentIdForDelegation:
 							options.parentAgentIdForDelegation ?? options.memoryOwnerAgentId,
 						backgroundTasksEnabled,
+						planToolsEnabled,
 					}),
 				options.abortSignal,
 			);
@@ -883,6 +917,15 @@ export class AgentRuntimeReconstructionService {
 			// Only the mock MCP transport makes attaching auth-pending servers safe.
 			attachAuthPendingMcpServers: instrumentation?.mcpFetch !== undefined,
 			webSearchFetch,
+			// Vector-store SDK clients come from credential URLs, so they share
+			// the instance's guarded transport
+			vectorStoreTransport: this.outboundHttp.transport({
+				proxy: 'env',
+				timeouts: {
+					headersTimeout: AI_REQUEST_TIMEOUT_MS,
+					bodyTimeout: AI_REQUEST_TIMEOUT_MS,
+				},
+			}),
 			previewChat,
 		});
 		return {
@@ -977,11 +1020,18 @@ export class AgentRuntimeReconstructionService {
 		aiMcpFetch: ReturnType<typeof createAiMcpFetch>,
 		mcpServerAttributions: Map<string, string>,
 	) {
-		const { credentialProvider, projectId, memoryOwnerAgentId, instrumentation, runtimeProfile } =
-			options;
+		const {
+			credentialProvider,
+			ctx,
+			projectId,
+			memoryOwnerAgentId,
+			instrumentation,
+			runtimeProfile,
+		} = options;
 		return async (server: AgentJsonMcpServerConfig) =>
 			await buildMcpClientForServer(server, {
 				credentialProvider,
+				...(ctx !== undefined ? { ctx } : {}),
 				// Inline agents have no checkpoint storage, and their schema rejects approval policies.
 				nonInterrupting: runtimeProfile === 'inline',
 				oauthService: this.oauthService,
@@ -1418,8 +1468,7 @@ export class AgentRuntimeReconstructionService {
 			runBackgroundSubAgent = await this.attachBackgroundJobTools({
 				...delegationParams,
 				// Same condition as the plan tools: a run with plans can link background jobs to them.
-				planTasksEnabled:
-					params.allowPlanTools !== false && Container.get(AgentsConfig).planToolsEnabled,
+				planTasksEnabled: params.planToolsEnabled,
 				...(parentWorkspaceHandle !== undefined ? { parentWorkspaceHandle } : {}),
 				...(rootSessionCapUsd !== undefined ? { rootSessionCapUsd } : {}),
 			});
@@ -1436,7 +1485,7 @@ export class AgentRuntimeReconstructionService {
 			runBackgroundSubAgent,
 		});
 		throwIfAborted(params.abortSignal);
-		if (params.allowPlanTools !== false && Container.get(AgentsConfig).planToolsEnabled) {
+		if (params.planToolsEnabled) {
 			const { AgentPlanService } = await import('./agent-plan.service.js');
 			const { createAgentPlanTools } = await import('./plans/agent-plan-tools.js');
 			throwIfAborted(params.abortSignal);

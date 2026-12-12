@@ -28,7 +28,11 @@ vi.mock('@n8n/rest-api-client/api/breaking-changes', () => ({
 	unassignWorkflowOwner: vi.fn(),
 	getWorkflowOwnerCandidates: vi.fn(),
 	notifyFindingOwners: vi.fn(),
+	exportReportForRule: vi.fn(),
 }));
+
+const saveAs = vi.hoisted(() => vi.fn());
+vi.mock('file-saver', () => ({ saveAs }));
 
 const assistant = vi.hoisted(() => ({ open: vi.fn() }));
 // Off by default, so the other suites render the report without Assistant buttons.
@@ -211,6 +215,80 @@ describe('MigrationRuleDetail', () => {
 		return await screen.findByTestId('migration-rule-filters-content');
 	};
 
+	describe('export', () => {
+		it('downloads the rule CSV with the rows in table order, under the name the server gives it', async () => {
+			// The server order is the reverse of the table's default sort (most runs first).
+			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue({
+				...mockRuleResult,
+				affectedWorkflows: [...mockRuleResult.affectedWorkflows].reverse(),
+			});
+			const blob = new Blob(['rule_id\r\n'], { type: 'text/csv' });
+			vi.mocked(breakingChangesApi.exportReportForRule).mockResolvedValue({
+				blob,
+				filename: 'migration-report-rule-1-2026-12-04.csv',
+			});
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+			await waitFor(() => {
+				expect(screen.getByText('Test Rule')).toBeInTheDocument();
+			});
+
+			await userEvent.click(screen.getByTestId('migration-rule-export'));
+
+			await waitFor(() => {
+				expect(saveAs).toHaveBeenCalledWith(blob, 'migration-report-rule-1-2026-12-04.csv');
+			});
+			const [context, ruleId, workflowIds] = vi.mocked(breakingChangesApi.exportReportForRule).mock
+				.calls[0];
+			expect(context).toBe(rootStore.restApiContext);
+			expect(ruleId).toBe('rule-1');
+			expect(workflowIds).toEqual(['workflow-1', 'workflow-2']);
+			expect(showError).not.toHaveBeenCalled();
+		});
+
+		it('exports only the rows that a search leaves in the table', async () => {
+			const user = userEvent.setup({ delay: null });
+			vi.mocked(breakingChangesApi.exportReportForRule).mockResolvedValue({
+				blob: new Blob([]),
+				filename: 'migration-report-rule-1-2026-12-04.csv',
+			});
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+			await screen.findByText('2 affected');
+
+			await user.type(screen.getByPlaceholderText('Search workflows...'), 'workflow 1');
+			await vi.waitFor(
+				() => expect(screen.queryByText('Test Workflow 2')).not.toBeInTheDocument(),
+				{
+					timeout: 1000,
+				},
+			);
+			await user.click(screen.getByTestId('migration-rule-export'));
+
+			await waitFor(() => {
+				expect(breakingChangesApi.exportReportForRule).toHaveBeenCalledWith(
+					rootStore.restApiContext,
+					'rule-1',
+					['workflow-1'],
+				);
+			});
+		});
+
+		it('shows an error toast when the export fails', async () => {
+			const error = new Error('Forbidden');
+			vi.mocked(breakingChangesApi.exportReportForRule).mockRejectedValue(error);
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+			await waitFor(() => {
+				expect(screen.getByText('Test Rule')).toBeInTheDocument();
+			});
+
+			await userEvent.click(screen.getByTestId('migration-rule-export'));
+
+			await waitFor(() => {
+				expect(showError).toHaveBeenCalledWith(error, 'Could not export the report');
+			});
+			expect(saveAs).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('initial rendering', () => {
 		it('should set the document title', () => {
 			document.title = '';
@@ -360,6 +438,21 @@ describe('MigrationRuleDetail', () => {
 					affectedWorkflows: [
 						mockWorkflowWithIssue,
 						{ ...mockWorkflowWithMultipleNodes, status: 'wont_fix' },
+					],
+				}),
+			);
+
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+
+			expect(await screen.findByText('1 affected')).toBeInTheDocument();
+		});
+
+		it('should leave archived workflows out of the affected badge', async () => {
+			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
+				createMockRuleResult({
+					affectedWorkflows: [
+						mockWorkflowWithIssue,
+						{ ...mockWorkflowWithMultipleNodes, isArchived: true },
 					],
 				}),
 			);

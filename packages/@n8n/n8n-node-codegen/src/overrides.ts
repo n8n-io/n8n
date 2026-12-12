@@ -1,11 +1,12 @@
 import { pathToFileURL } from 'node:url';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { parse } from './parse';
 
-const overridesSchema = z
-	.object({ exclude: z.record(z.string()), flatten: z.record(z.string()).optional() })
-	.strict();
+const overridesSchema = z.strictObject({
+	exclude: z.record(z.string(), z.string()),
+	flatten: z.record(z.string(), z.string()).optional(),
+});
 
 const moduleSchema = z.object({ overrides: overridesSchema });
 

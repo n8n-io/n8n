@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { parse } from '../parse';
 import type {
@@ -35,11 +35,11 @@ const schemaSchema: z.ZodType<Schema> = z.lazy(() =>
 			readOnly: z.boolean().optional(),
 			deprecated: z.boolean().optional(),
 			items: schemaSchema.optional(),
-			properties: z.record(schemaSchema).optional(),
+			properties: z.record(z.string(), schemaSchema).optional(),
 			anyOf: z.array(schemaSchema).optional(),
 			required: z.array(z.string()).optional(),
 		})
-		.passthrough(),
+		.loose(),
 );
 
 const parameterSchema = z.object({
@@ -60,15 +60,18 @@ const operationSchema = z.object({
 	requestBody: z
 		.object({
 			required: z.boolean().optional(),
-			content: z.record(z.object({ schema: schemaSchema.optional() })),
+			content: z.record(z.string(), z.object({ schema: schemaSchema.optional() })),
 		})
 		.optional(),
-	responses: z.record(z.object({ content: z.record(z.unknown()).optional() })),
+	responses: z.record(
+		z.string(),
+		z.object({ content: z.record(z.string(), z.unknown()).optional() }),
+	),
 });
 
 type Operation = z.infer<typeof operationSchema>;
 
-const routesSchema = z.object({ paths: z.record(z.record(z.unknown())) });
+const routesSchema = z.object({ paths: z.record(z.string(), z.record(z.string(), z.unknown())) });
 
 const envelopeSchema = z.object({
 	tags: z.array(

@@ -1,4 +1,5 @@
 import { UserError } from '@n8n/errors';
+import type { NodeEgressFilter } from 'n8n-workflow';
 
 vi.mock('@qdrant/js-client-rest', () => {
 	class QdrantClient {
@@ -16,6 +17,13 @@ import { createQdrantClient } from './Qdrant.utils';
 
 const MockQdrantClient = QdrantClient as unknown as { lastArgs?: unknown[] };
 
+const egressFilter = {
+	validateUrl: async () => ({ ok: true, result: undefined }),
+	validateConnectionHost: () => ({ ok: true, result: undefined }),
+	createSecureLookup: () => undefined,
+	validateRedirectSync: () => {},
+} as unknown as NodeEgressFilter;
+
 describe('Qdrant.utils createQdrantClient', () => {
 	beforeEach(() => {
 		MockQdrantClient.lastArgs = undefined;
@@ -26,7 +34,10 @@ describe('Qdrant.utils createQdrantClient', () => {
 	}
 
 	it('should not pass a prefix for root URLs', () => {
-		createQdrantClient({ qdrantUrl: 'https://localhost:6333', apiKey: 'test-api-key' });
+		createQdrantClient(
+			{ qdrantUrl: 'https://localhost:6333', apiKey: 'test-api-key' },
+			egressFilter,
+		);
 
 		expect(ctorParams()).toMatchObject({
 			host: 'localhost',
@@ -37,7 +48,10 @@ describe('Qdrant.utils createQdrantClient', () => {
 	});
 
 	it('should pass a reverse-proxy subpath as prefix', () => {
-		createQdrantClient({ qdrantUrl: 'https://test.com/qdrant', apiKey: 'test-api-key' });
+		createQdrantClient(
+			{ qdrantUrl: 'https://test.com/qdrant', apiKey: 'test-api-key' },
+			egressFilter,
+		);
 
 		expect(ctorParams()).toMatchObject({
 			host: 'test.com',
@@ -48,13 +62,19 @@ describe('Qdrant.utils createQdrantClient', () => {
 	});
 
 	it('should trim a trailing slash from the prefix', () => {
-		createQdrantClient({ qdrantUrl: 'https://my-server.org/qdrant/', apiKey: 'test-api-key' });
+		createQdrantClient(
+			{ qdrantUrl: 'https://my-server.org/qdrant/', apiKey: 'test-api-key' },
+			egressFilter,
+		);
 
 		expect(ctorParams()).toMatchObject({ prefix: '/qdrant' });
 	});
 
 	it('should preserve nested prefixes with custom ports', () => {
-		createQdrantClient({ qdrantUrl: 'http://10.0.0.5:6333/a/b', apiKey: 'test-api-key' });
+		createQdrantClient(
+			{ qdrantUrl: 'http://10.0.0.5:6333/a/b', apiKey: 'test-api-key' },
+			egressFilter,
+		);
 
 		expect(ctorParams()).toMatchObject({
 			host: '10.0.0.5',
@@ -64,9 +84,19 @@ describe('Qdrant.utils createQdrantClient', () => {
 		});
 	});
 
-	it('should throw a UserError for invalid URLs', () => {
-		expect(() => createQdrantClient({ qdrantUrl: 'not-a-url', apiKey: 'test-api-key' })).toThrow(
-			UserError,
+	it('should pass an egress-filtered dispatcher to the client', () => {
+		createQdrantClient(
+			{ qdrantUrl: 'https://localhost:6333', apiKey: 'test-api-key' },
+			egressFilter,
 		);
+
+		// The credential URL reaches Qdrant through the egress-guarded transport
+		expect(ctorParams().dispatcher).toBeTypeOf('object');
+	});
+
+	it('should throw a UserError for invalid URLs', () => {
+		expect(() =>
+			createQdrantClient({ qdrantUrl: 'not-a-url', apiKey: 'test-api-key' }, egressFilter),
+		).toThrow(UserError);
 	});
 });

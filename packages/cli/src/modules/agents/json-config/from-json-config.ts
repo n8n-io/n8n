@@ -49,7 +49,10 @@ import {
 	resolveWebSearchGatewayProxyConfig,
 	type AiGatewaySearchCredentialResolver,
 } from './web-search-credential';
-import { buildVectorStore } from '@/modules/knowledge/vector-stores/factory';
+import {
+	buildVectorStore,
+	type VectorStoreTransport,
+} from '@/modules/knowledge/vector-stores/factory';
 import { createVectorStoreErrorSanitizer } from '@/modules/knowledge/vector-stores/error-sanitizer';
 import type { FinishKnowledgeToolCall } from '../agent-knowledge-usage-tracker';
 
@@ -127,6 +130,12 @@ export interface BuildFromJsonOptions {
 	modelFetch?: FetchFn;
 	/** Policy-aware `fetch` for fallback web-search calls (see `createWebSearchFetch`). */
 	webSearchFetch?: FetchFn;
+	/**
+	 * The instance's outbound transport for vector-store SDK clients built
+	 * from a credential URL. Providers that accept a fetch get
+	 * `asCustomFetch()`; providers built on undici get `getDispatcher()`.
+	 */
+	vectorStoreTransport?: VectorStoreTransport;
 	/**
 	 * Replaces the live Brave/SearXNG call behind the fallback `web_search`
 	 * tool. When set, the tool is attached without requiring a search provider
@@ -257,7 +266,11 @@ export async function buildFromJson(
 				vectorStoreConfig,
 			);
 			try {
-				const vectorStore = await buildVectorStore(vectorStoreConfig, sanitizer.credentialProvider);
+				const vectorStore = await buildVectorStore(
+					vectorStoreConfig,
+					sanitizer.credentialProvider,
+					options.vectorStoreTransport,
+				);
 				const searchTool = vectorStore.asTool({ description: vectorStoreConfig.useWhen }).build();
 				agent.tool(
 					wrapVectorStoreSearch(searchTool, sanitizer.sanitize, options.onVectorStoreSearch),

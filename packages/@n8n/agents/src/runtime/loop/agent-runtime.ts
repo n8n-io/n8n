@@ -1030,6 +1030,7 @@ export class AgentRuntime {
 			executionCounter: ctx.options?.executionCounter,
 			guardrails: ctx.options?.guardrails,
 			approvalContext: ctx.options?.approvalContext,
+			hostContext: ctx.options?.hostContext,
 			abortSignal: ctx.abortScope.signal,
 			isAborted: () => ctx.abortScope.isAborted,
 		};

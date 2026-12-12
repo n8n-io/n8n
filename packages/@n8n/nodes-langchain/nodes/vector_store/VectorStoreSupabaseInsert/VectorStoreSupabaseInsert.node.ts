@@ -109,7 +109,7 @@ export class VectorStoreSupabaseInsert implements INodeType {
 			NodeConnectionTypes.AiEmbedding,
 			0,
 		)) as Embeddings;
-		const client = createSupabaseClient(credentials);
+		const client = createSupabaseClient(credentials, this.helpers.getSecureEgressFilter());
 
 		const { processedDocuments, serializedDocuments } = await processDocuments(
 			documentInput,

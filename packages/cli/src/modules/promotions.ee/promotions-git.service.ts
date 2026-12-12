@@ -37,7 +37,12 @@ import {
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
 import { deleteTrash, isMissing, moveToTrash } from './promotion-working-directory.service';
 import { PromotionGitError, PromotionLocalGitError } from './promotions-git.error';
-import { buildHttpsGitConfig, buildSshCommand, generateSshKeyPair } from './promotions-git.utils';
+import {
+	buildHttpsGitConfig,
+	buildSshCommand,
+	generateSshKeyPair,
+	HTTPS_GIT_ALLOW_CONFIG,
+} from './promotions-git.utils';
 import type { PromotionGitCredentials } from './promotions.types';
 
 /** Where one environment keeps its checkout and its pinned host keys. */
@@ -986,7 +991,7 @@ export class PromotionsGitService {
 				git = simpleGit({
 					...options,
 					config,
-					allowConfig: ['credential.helper'],
+					allowConfig: HTTPS_GIT_ALLOW_CONFIG,
 					allowEnvironment: ['GIT_TERMINAL_PROMPT'],
 				})
 					.env('GIT_TERMINAL_PROMPT', '0')

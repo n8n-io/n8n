@@ -1,3 +1,4 @@
+import { egressFilteredGetSocket } from '@n8n/backend-network/smtp';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -169,6 +170,7 @@ export class EmailSendV1 implements INodeType {
 					host: credentials.host as string,
 					port: credentials.port as number,
 					secure: credentials.secure as boolean,
+					getSocket: egressFilteredGetSocket(this.helpers.getSecureEgressFilter()),
 				};
 
 				if (credentials.user || credentials.password) {

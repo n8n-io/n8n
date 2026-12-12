@@ -9,7 +9,10 @@ import type {
 	StreamChunk,
 } from '@n8n/agents';
 import type { AgentBackgroundJobSignal } from '@n8n/api-types';
+import type { OperationContext } from '@n8n/db';
+import type { Principal } from '@n8n/permissions';
 import { Logger } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
@@ -39,6 +42,7 @@ import {
 } from './agent-execution.service';
 import { ExecutionRecorder } from './execution-recorder';
 import type { ToolRegistry } from './tool-registry';
+import { withAgentAccount } from './utils/run-operation-context';
 import { streamAgentChunks } from './utils/agent-stream';
 import { MAX_ITERATIONS_STOPPED_MESSAGE } from './utils/fatal-session-outcome';
 import { createAttributionTracker } from './utils/mcp-attribution';
@@ -60,6 +64,13 @@ export type AgentTurnRequest = { recording: StartExecutionParams } & (
 );
 
 interface ExecuteTurnConfig {
+	/** The `ctx` of this run. The runtime passes it to tool handlers as the host context. */
+	ctx?: OperationContext;
+	/**
+	 * The agent's service account, for a published run. The run then acts as this
+	 * account: `ctx.security` names it.
+	 */
+	agentAccount?: Principal;
 	admittedExecution?: AgentExecutionAdmission;
 	onAdmitted?: () => Promise<void>;
 	/** Runs when the agent runtime starts. An abort before it means the agent did not run. */
@@ -149,6 +160,7 @@ export class AgentTurnExecutionService {
 		private readonly toolApprovalService: AgentToolApprovalService,
 		private readonly knowledgeUsageTracker: AgentKnowledgeUsageTracker,
 		private readonly sandboxFiles: AgentSandboxFilesService,
+		private readonly eventService: EventService,
 	) {}
 
 	async getSessionMode(threadId: string): Promise<AgentSessionMode> {
@@ -262,12 +274,41 @@ export class AgentTurnExecutionService {
 		};
 	}
 
+	/** The `ctx` that the tools of this run get. A published run acts as the agent's account. */
+	private runOperationContext(config: ExecuteTurnConfig): OperationContext {
+		const ctx = config.ctx ?? {};
+		return config.agentAccount ? withAgentAccount(ctx, config.agentAccount) : ctx;
+	}
+
+	/** Audit one event for each published run. A resume continues the run, so it sends none. */
+	private emitRunStarted(
+		turn: AgentTurnRequest,
+		config: ExecuteTurnConfig,
+		state: TurnExecutionState,
+		runId: string,
+	) {
+		if (!config.agentAccount) return;
+		const { source, taskId } = turn.recording;
+		const requesterId = config.ctx?.requester?.id;
+		this.eventService.emit('agent-run-started', {
+			serviceAccountId: config.agentAccount.id,
+			agentId: config.context.agentId,
+			projectId: config.context.projectId,
+			runId,
+			...(state.executionId !== undefined && { executionId: state.executionId }),
+			...(source !== undefined && { source }),
+			...(taskId !== undefined && { taskId }),
+			...(requesterId !== undefined && { requesterId }),
+		});
+	}
+
 	private async startTurn(
 		turn: AgentTurnRequest,
 		config: ExecuteTurnConfig,
 		recorder: ExecutionRecorder,
 		state: TurnExecutionState,
 	): Promise<ReadableStream<StreamChunk>> {
+		turn.options.hostContext = this.runOperationContext(config);
 		turn.options.approvalContext = await this.toolApprovalService.createContext(
 			turn.recording,
 			config.toolRegistry,
@@ -278,6 +319,7 @@ export class AgentTurnExecutionService {
 			config.onRuntimeStarted?.();
 			const started = await config.agentInstance.stream(turn.input, turn.options);
 			state.runId = started.runId;
+			this.emitRunStarted(turn, config, state, started.runId);
 			return started.stream;
 		}
 

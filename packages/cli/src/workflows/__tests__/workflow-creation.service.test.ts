@@ -177,6 +177,7 @@ describe('WorkflowCreationService', () => {
 				[],
 				user,
 				['credential:read'],
+				{ excludeSeeOnlyRoles: true },
 			);
 			expect(context.allowedCredentialIds).toEqual(new Set(['target-credential']));
 		});
@@ -444,6 +445,7 @@ describe('WorkflowCreationService', () => {
 					['credential-1'],
 					user,
 					['credential:read'],
+					{ excludeSeeOnlyRoles: true },
 				);
 			});
 

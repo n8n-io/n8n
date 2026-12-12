@@ -5,8 +5,10 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | clientId | varchar |  | false |  | [public.oauth_clients](public.oauth_clients.md) |  |
+| consumedAt | bigint |  | true |  |  | Unix timestamp in milliseconds when the token was rotated; NULL while the token is unused |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | expiresAt | bigint |  | false |  |  | Unix timestamp in milliseconds |
+| familyId | uuid | gen_random_uuid() | false |  |  | Shared by every refresh token rotated from one sign-in; a rotated token keeps the familyId of the token it replaced |
 | resource | varchar |  | false |  |  | RFC 8707 resource indicator the grant was approved for (e.g. https://n8n.example.com/mcp-server/http); the audience of every access token minted from this refresh token. |
 | scope | json | '["tool:listWorkflows","tool:getWorkflowDetails"]'::json | false |  |  | OAuth scopes granted for this refresh token |
 | token | varchar(255) |  | false |  |  |  |
@@ -23,6 +25,7 @@
 | oauth_refresh_tokens_clientId_not_null | n | NOT NULL "clientId" |
 | oauth_refresh_tokens_createdAt_not_null | n | NOT NULL "createdAt" |
 | oauth_refresh_tokens_expiresAt_not_null | n | NOT NULL "expiresAt" |
+| oauth_refresh_tokens_familyId_not_null | n | NOT NULL "familyId" |
 | oauth_refresh_tokens_resource_not_null | n | NOT NULL resource |
 | oauth_refresh_tokens_scope_not_null | n | NOT NULL scope |
 | oauth_refresh_tokens_token_not_null | n | NOT NULL token |
@@ -33,6 +36,7 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_oauth_refresh_tokens_familyId | CREATE INDEX "IDX_oauth_refresh_tokens_familyId" ON public.oauth_refresh_tokens USING btree ("familyId") |
 | PK_74abaed0b30711b6532598b0392 | CREATE UNIQUE INDEX "PK_74abaed0b30711b6532598b0392" ON public.oauth_refresh_tokens USING btree (token) |
 
 ## Relations
@@ -45,8 +49,10 @@ erDiagram
 
 "public.oauth_refresh_tokens" {
   varchar clientId FK
+  bigint consumedAt
   timestamp_3__with_time_zone createdAt
   bigint expiresAt
+  uuid familyId
   varchar resource
   json scope
   varchar_255_ token

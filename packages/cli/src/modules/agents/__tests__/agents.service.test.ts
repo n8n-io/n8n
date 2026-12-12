@@ -131,7 +131,7 @@ function makeService() {
 	);
 	const setupCompletion = mock<AgentSetupCompletionService>();
 	const n8nChatFlag = mock<N8nChatFlagService>();
-	n8nChatFlag.isEnabledFor.mockResolvedValue(false);
+	n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(false);
 	setupCompletion.recordIfSetupComplete.mockResolvedValue(null);
 	const credentialsFinderService = mock<CredentialsFinderService>();
 	credentialsFinderService.findCredentialForUser.mockImplementation(
@@ -427,7 +427,7 @@ describe('AgentsService', () => {
 	describe('default n8n Chat channel', () => {
 		it('adds n8n Chat to a new agent when the creator has the flag', async () => {
 			const { service, agentRepository, n8nChatFlag } = makeService();
-			n8nChatFlag.isEnabledFor.mockResolvedValue(true);
+			n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(true);
 			mockCreateReturning(agentRepository, makeAgent());
 
 			const { agent } = await service.createOrAdopt(projectId, 'Support Agent', {
@@ -436,13 +436,13 @@ describe('AgentsService', () => {
 				createdBy: 'user',
 			});
 
-			expect(n8nChatFlag.isEnabledFor).toHaveBeenCalledWith(user);
+			expect(n8nChatFlag.isAddedToNewAgentsFor).toHaveBeenCalledWith(user);
 			expect(agent.integrations).toEqual([{ type: N8N_CHAT_INTEGRATION_TYPE, credentialId: '' }]);
 		});
 
 		it('keeps n8n Chat when the create also carries an initial config', async () => {
 			const { service, agentRepository, n8nChatFlag } = makeService();
-			n8nChatFlag.isEnabledFor.mockResolvedValue(true);
+			n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(true);
 			mockCreateReturning(agentRepository, makeAgent());
 
 			const { agent } = await service.createOrAdopt(projectId, 'Support Agent', {
@@ -470,12 +470,12 @@ describe('AgentsService', () => {
 
 		it('adds no channel to a create without a user', async () => {
 			const { service, agentRepository, n8nChatFlag } = makeService();
-			n8nChatFlag.isEnabledFor.mockResolvedValue(true);
+			n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(true);
 			mockCreateReturning(agentRepository, makeAgent());
 
 			const { agent } = await service.createOrAdopt(projectId, 'Support Agent', { actor });
 
-			expect(n8nChatFlag.isEnabledFor).not.toHaveBeenCalled();
+			expect(n8nChatFlag.isAddedToNewAgentsFor).not.toHaveBeenCalled();
 			expect(agent.integrations).toEqual([]);
 		});
 	});
