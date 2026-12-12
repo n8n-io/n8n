@@ -65,6 +65,12 @@ const projectScopeSql = "agent.scope = 'project'";
 /** The same filter for UPDATE builders, which have no `agent` alias. */
 const projectScopeUpdateSql = "scope = 'project'";
 
+export interface AgentVectorStoreCount {
+	agentId: string;
+	published: boolean;
+	vectorStoreCount: number;
+}
+
 export interface PublishedAgentVectorStores {
 	agentId: string;
 	vectorStoreProviders: AgentVectorStoreProvider[];
@@ -930,21 +936,49 @@ export class AgentRepository extends BaseRepository<Agent> {
 	async countUnarchivedByKnowledgeCollection(
 		collectionIds: string[],
 	): Promise<Map<string, number>> {
+		const counts = await this.countUnarchivedAndPublishedByKnowledgeCollection(collectionIds);
+
+		return new Map([...counts].map(([collectionId, { agentCount }]) => [collectionId, agentCount]));
+	}
+
+	/**
+	 * Unarchived agents and, of these, published agents per knowledge collection.
+	 * Collections nobody uses are left out.
+	 */
+	async countUnarchivedAndPublishedByKnowledgeCollection(
+		collectionIds: string[],
+	): Promise<Map<string, { agentCount: number; publishedAgentCount: number }>> {
+		if (collectionIds.length === 0) {
+			return new Map();
+		}
+
 		const rows = await this.manager
 			.createQueryBuilder(AgentKnowledgeDependency, 'dependency')
 			.innerJoin(Agent, 'agent', 'agent.id = dependency.agentId')
 			.select('dependency.knowledgeCollectionId', 'collectionId')
 			.addSelect('COUNT(*)', 'agentCount')
+			.addSelect(
+				'SUM(CASE WHEN agent.activeVersionId IS NOT NULL THEN 1 ELSE 0 END)',
+				'publishedAgentCount',
+			)
 			.where('dependency.knowledgeCollectionId IN (:...collectionIds)', { collectionIds })
 			.andWhere('agent.isArchived = :isArchived', { isArchived: false })
 			.andWhere(projectScopeSql)
 			.groupBy('dependency.knowledgeCollectionId')
-			.getRawMany<{ collectionId: string; agentCount: number | string }>();
+			.getRawMany<{
+				collectionId: string;
+				agentCount: number | string;
+				publishedAgentCount: number | string | null;
+			}>();
 
+		// PostgreSQL returns COUNT and SUM as strings.
 		return new Map(
 			rows.map((row) => [
 				row.collectionId,
-				Number(row.agentCount), // PostgreSQL returns COUNT as a string.
+				{
+					agentCount: Number(row.agentCount),
+					publishedAgentCount: Number(row.publishedAgentCount ?? 0),
+				},
 			]),
 		);
 	}
@@ -1424,6 +1458,47 @@ export class AgentRepository extends BaseRepository<Agent> {
 				(vectorStore) => vectorStore.provider,
 			),
 		}));
+	}
+
+	/**
+	 * Returns up to `limit` unarchived project agents, sorted by id.
+	 * A published agent counts the vector stores of its published version. An unpublished agent counts those of its draft.
+	 * To read the next page, pass the last `agentId` of this page as `afterId`.
+	 */
+	async findUnarchivedVectorStoreCountsPage(
+		afterId: string | null,
+		limit: number,
+	): Promise<AgentVectorStoreCount[]> {
+		const query = this.createQueryBuilder('agent')
+			.leftJoin('agent.activeVersion', 'activeVersion')
+			.select([
+				'agent.id',
+				'agent.activeVersionId',
+				'agent.schema',
+				'activeVersion.versionId',
+				'activeVersion.schema',
+			])
+			.where(projectScopeSql)
+			.andWhere('agent.isArchived = :isArchived', { isArchived: false })
+			.orderBy('agent.id', 'ASC')
+			.limit(limit);
+
+		if (afterId) {
+			query.andWhere('agent.id > :afterId', { afterId });
+		}
+
+		const agents = await query.getMany();
+
+		return agents.map((agent) => {
+			const published = agent.activeVersionId !== null && agent.activeVersionId !== undefined;
+			const schema = published ? agent.activeVersion?.schema : agent.schema;
+
+			return {
+				agentId: agent.id,
+				published,
+				vectorStoreCount: schema?.vectorStores?.length ?? 0,
+			};
+		});
 	}
 }
 

@@ -7,6 +7,7 @@ import {
 } from '@/modules/knowledge/repositories/knowledge-file.repository';
 
 import { AgentRepository, type PublishedAgentVectorStores } from './repositories/agent.repository';
+import { pagesAfterId } from './utils/pages-after-id';
 
 const PAGE_SIZE = 500;
 
@@ -34,7 +35,13 @@ export class AgentKnowledgeSnapshotService {
 	async collect(signal?: AbortSignal): Promise<AgentKnowledgeSnapshot> {
 		const snapshot = emptySnapshot();
 
-		for await (const page of this.publishedAgentPages(signal)) {
+		for await (const page of pagesAfterId(
+			async (afterId, limit) =>
+				await this.agentRepository.findPublishedVectorStoreProvidersPage(afterId, limit),
+			(agent) => agent.agentId,
+			PAGE_SIZE,
+			signal,
+		)) {
 			const agentIds = page.map((agent) => agent.agentId);
 			const totalsByAgentId = await this.readFileTotals(agentIds);
 
@@ -54,23 +61,6 @@ export class AgentKnowledgeSnapshotService {
 		}
 
 		return await this.knowledgeFileRepository.getKnowledgeTotalsByAgentIds(agentIds, {});
-	}
-
-	/** A page with fewer than PAGE_SIZE agents is the last one. */
-	private async *publishedAgentPages(
-		signal?: AbortSignal,
-	): AsyncGenerator<PublishedAgentVectorStores[]> {
-		let afterId: string | null = null;
-		let page: PublishedAgentVectorStores[];
-
-		do {
-			page = await this.agentRepository.findPublishedVectorStoreProvidersPage(afterId, PAGE_SIZE);
-
-			if (page.length > 0) {
-				yield page;
-				afterId = page[page.length - 1].agentId;
-			}
-		} while (page.length === PAGE_SIZE && !signal?.aborted);
 	}
 }
 
