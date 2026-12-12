@@ -464,8 +464,95 @@ function applyEllipsisRule(md: MarkdownIt): void {
 	});
 }
 
-function applyTrailingPunctuationExclusion(md: MarkdownIt): void {
-	md.core.ruler.after('linkify', 'n8n_exclude_trailing_url_punct', (state) => {
+function applyListIndentation(md: MarkdownIt, relaxed: boolean): void {
+	// Only adjust actual list markers. Code blocks and raw HTML can contain the same text.
+	md.core.ruler.after('block', 'n8n_list_indent', (state) => {
+		if (state.inlineMode) return;
+		let lines: string[] | undefined;
+		let changed = false;
+		let listEnd = 0;
+		let base = 0;
+		for (const token of state.tokens) {
+			if (!token.map) continue;
+			const [line, end] = token.map;
+			if (token.type === 'bullet_list_open' || token.type === 'ordered_list_open') {
+				lines ??= state.src.split('\n');
+				if (line >= listEnd) {
+					listEnd = end;
+					base = /^ */.exec(lines[line])?.[0].length ?? 0;
+				}
+			}
+			if (!lines || line >= listEnd) continue;
+			// markdown-it can treat an indented numbered item as paragraph continuation.
+			if (token.type !== 'list_item_open' && token.type !== 'paragraph_open') continue;
+			const start = token.type === 'list_item_open' ? line : line + 1;
+			const stop = token.type === 'list_item_open' ? line + 1 : end;
+			for (let i = start; i < stop; i++) {
+				const marker = /^((?: {0,3}> ?)*)( *)(?:[-+*]|\d{1,9}\.)[ \t]/.exec(lines[i]);
+				if (!marker) continue;
+				const [, quote, spaces] = marker;
+				// Showdown outdents four columns per level. Relaxed lists also nest with a shorter indent.
+				const depth = relaxed
+					? Math.ceil(Math.max(0, spaces.length - base) / 4)
+					: Math.floor(spaces.length / 4);
+				if (spaces.length === depth * 4) continue;
+				lines[i] = quote + '    '.repeat(depth) + lines[i].slice(quote.length + spaces.length);
+				changed = true;
+			}
+		}
+		if (changed && lines) {
+			state.tokens = [];
+			md.block.parse(lines.join('\n'), md, state.env, state.tokens);
+		}
+	});
+}
+
+function applyUnderscoreEmphasis(md: MarkdownIt): void {
+	// Linkify runs after emphasis. Keep underscores within an address out of the delimiter list.
+	let current: MarkdownIt.StateInline | undefined;
+	let links: Array<{ index: number; lastIndex: number }> = [];
+	md.inline.ruler.before('emphasis', 'n8n_underscores', (state, silent) => {
+		if (silent || state.src[state.pos] !== '_') return false;
+		if (md.options.linkify) {
+			if (current !== state) {
+				current = state;
+				links = md.linkify.match(state.src)?.reverse() ?? [];
+			}
+			while (links.length && links[links.length - 1].lastIndex <= state.pos) links.pop();
+			if (links.length && links[links.length - 1].index <= state.pos) return false;
+		}
+
+		// Use the same word boundaries as asterisks. markdown-it pairs and renders the delimiters.
+		const run = state.scanDelims(state.pos, true);
+		for (let i = 0; i < run.length; i++) {
+			state.push('text', '', 0).content = '_';
+			state.delimiters.push({
+				marker: '_'.charCodeAt(0),
+				length: run.length,
+				token: state.tokens.length - 1,
+				end: -1,
+				open: run.can_open,
+				close: run.can_close,
+			});
+		}
+		state.pos += run.length;
+		return true;
+	});
+}
+
+function applyAutoLinks(md: MarkdownIt, excludeTrailing: boolean): void {
+	md.linkify.set({ fuzzyLink: false });
+	md.linkify.add('www.', {
+		validate(text, pos, linkify) {
+			const length = linkify.testSchemaAt(text, '//', pos);
+			return /^[^/?#]*@/.test(text.slice(pos, pos + length)) ? 0 : length;
+		},
+		normalize(match) {
+			match.url = `http://${match.raw}`;
+		},
+	});
+
+	md.core.ruler.after('linkify', 'n8n_url_punctuation', (state) => {
 		for (const blockToken of state.tokens) {
 			if (blockToken.type !== 'inline' || !blockToken.children) continue;
 			const children = blockToken.children;
@@ -481,18 +568,28 @@ function applyTrailingPunctuationExclusion(md: MarkdownIt): void {
 				) {
 					continue;
 				}
-				const trailingMatch = /([.!?()]+)$/.exec(text.content);
-				if (!trailingMatch) continue;
-				const trailing = trailingMatch[1];
-				const trimmedText = text.content.slice(0, -trailing.length);
 				const href = open.attrGet('href');
-				if (!trimmedText || !href || !href.endsWith(trailing)) continue;
-
-				text.content = trimmedText;
-				open.attrSet('href', href.slice(0, -trailing.length));
-				const suffix = new state.Token('text', '', 0);
-				suffix.content = trailing;
-				children.splice(i + 3, 0, suffix);
+				if (!href || href.startsWith('mailto:')) continue;
+				// Linkify may already have put punctuation in the next text token.
+				const next = children[i + 3];
+				const outside =
+					next?.type === 'text' ? (/^[.!?,()\[\]]+(?=\s|$)/.exec(next.content)?.[0] ?? '') : '';
+				if (outside) {
+					const include = excludeTrailing ? outside.slice(0, -1) : outside;
+					text.content += include;
+					open.attrSet('href', href + include);
+					next.content = next.content.slice(include.length);
+				} else if (
+					excludeTrailing &&
+					/[.!?,()\[\]]$/.test(text.content) &&
+					href.endsWith(text.content.slice(-1))
+				) {
+					const suffix = new state.Token('text', '', 0);
+					suffix.content = text.content.slice(-1);
+					text.content = text.content.slice(0, -1);
+					open.attrSet('href', href.slice(0, -1));
+					children.splice(i + 3, 0, suffix);
+				}
 			}
 		}
 	});
@@ -509,8 +606,12 @@ export function convertMarkdownToHtml(
 	});
 
 	if (options.simplifiedAutoLink) {
-		md.linkify.set({ fuzzyLink: false });
+		applyAutoLinks(md, Boolean(options.excludeTrailingPunctuationFromURLs));
 	}
+	if (!options.literalMidWordUnderscores) {
+		applyUnderscoreEmphasis(md);
+	}
+	applyListIndentation(md, Boolean(options.disableForced4SpacesIndentedSublists));
 	if (options.ghCodeBlocks === false) {
 		md.disable('fence');
 	}
@@ -522,10 +623,6 @@ export function convertMarkdownToHtml(
 	}
 	if (options.emoji) {
 		md.use(emojiPlugin, { shortcuts: {} });
-	}
-
-	if (options.simplifiedAutoLink && options.excludeTrailingPunctuationFromURLs) {
-		applyTrailingPunctuationExclusion(md);
 	}
 
 	applyHeadingRules(md, options);

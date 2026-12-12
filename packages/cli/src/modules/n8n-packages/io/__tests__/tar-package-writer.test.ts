@@ -61,6 +61,8 @@ describe('TarPackageWriter', () => {
 		const second = await build();
 
 		expect(first.equals(second)).toBe(true);
+		// RFC 1952: OS 255 makes the gzip header independent of the host.
+		expect(first[9]).toBe(255);
 
 		const entries = await unpackTar(first);
 		for (const entry of entries) {

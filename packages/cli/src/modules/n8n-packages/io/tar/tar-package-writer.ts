@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream';
+import type { ZlibOptions } from 'node:zlib';
 import { WriteEntry, create } from 'tar';
 
 import type { PackageWriter } from '../package-writer';
@@ -74,7 +75,9 @@ export class TarPackageWriter implements PackageWriter {
 			}
 		}
 
-		const stream = create({ gzip: true, mtime: FIXED_MTIME }, packEntries);
+		// tar's gzip codec sets the OS byte independently of the entry timestamps.
+		const gzip: ZlibOptions & { portable: boolean } = { portable: true };
+		const stream = create({ gzip, mtime: FIXED_MTIME }, packEntries);
 		return Readable.from(stream);
 	}
 }

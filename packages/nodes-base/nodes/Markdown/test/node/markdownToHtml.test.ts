@@ -29,15 +29,52 @@ describe('convertMarkdownToHtml', () => {
 		);
 	});
 
-	it('auto-links URLs when simplifiedAutoLink is true and trims trailing punctuation when requested', () => {
-		const linked = convertMarkdownToHtml('Visit https://example.com/path!', {
-			simplifiedAutoLink: true,
-			excludeTrailingPunctuationFromURLs: true,
-		});
-
-		expect(linked).toBe(
-			'<p>Visit <a href="https://example.com/path">https://example.com/path</a>!</p>',
+	it('links www hosts but leaves bare domains and code alone when automatic linking is enabled', () => {
+		const input = 'www.example.com/path and example.com and `www.example.com`';
+		expect(convertMarkdownToHtml(input)).toBe(
+			'<p>www.example.com/path and example.com and <code>www.example.com</code></p>',
 		);
+		expect(convertMarkdownToHtml(input, { simplifiedAutoLink: true })).toBe(
+			'<p><a href="http://www.example.com/path">www.example.com/path</a> and example.com and <code>www.example.com</code></p>',
+		);
+	});
+
+	it.each([
+		['https://example.com/path', 'https://example.com/path'],
+		['www.example.com', 'http://www.example.com'],
+	])('only excludes trailing punctuation from %s when requested', (url, href) => {
+		expect(convertMarkdownToHtml(`Visit ${url}! today`, { simplifiedAutoLink: true })).toBe(
+			`<p>Visit <a href="${href}!">${url}!</a> today</p>`,
+		);
+		expect(
+			convertMarkdownToHtml(`Visit ${url}! today`, {
+				simplifiedAutoLink: true,
+				excludeTrailingPunctuationFromURLs: true,
+			}),
+		).toBe(`<p>Visit <a href="${href}">${url}</a>! today</p>`);
+	});
+
+	it('preserves underscores in automatic links and email addresses', () => {
+		const input = 'www.example.com/a_b_c and a_b_c@example.com';
+		const paragraph =
+			'<p><a href="http://www.example.com/a_b_c">www.example.com/a_b_c</a> and <a href="mailto:a_b_c@example.com">a_b_c@example.com</a></p>';
+		expect(
+			convertMarkdownToHtml(`${input}\n\n${input}`, {
+				simplifiedAutoLink: true,
+				encodeEmails: false,
+			}),
+		).toBe(`${paragraph}\n${paragraph}`);
+	});
+
+	it('keeps punctuation outside explicit links and email autolinks', () => {
+		const html = convertMarkdownToHtml('[Docs](https://example.com)! <user@example.com>.', {
+			simplifiedAutoLink: true,
+			openLinksInNewWindow: true,
+		});
+		expect(html).toContain('target="_blank">Docs</a>!');
+		expect(html).toContain('rel="noopener noreferrer" target="_blank">&#117;');
+		expect(html.endsWith('</a>.</p>')).toBe(true);
+		expect(html).not.toContain('user@example.com');
 	});
 
 	it('escapes backslash-escaped HTML tags when backslashEscapesHTMLTags is true', () => {
@@ -127,6 +164,55 @@ describe('convertMarkdownToHtml', () => {
 
 	it('keeps mid-word asterisks literal when literalMidWordAsterisks is true', () => {
 		expect(convertMarkdownToHtml('a*b*c', { literalMidWordAsterisks: true })).toBe('<p>a*b*c</p>');
+	});
+
+	it('allows mid-word underscore emphasis unless the literal option is enabled', () => {
+		const input = 'foo_bar_baz with__bold__in `_code_`';
+		expect(convertMarkdownToHtml(input)).toBe(
+			'<p>foo<em>bar</em>baz with<strong>bold</strong>in <code>_code_</code></p>',
+		);
+		expect(convertMarkdownToHtml(input, { literalMidWordUnderscores: true })).toBe(
+			'<p>foo_bar_baz with__bold__in <code>_code_</code></p>',
+		);
+	});
+
+	it.each(['  ', '   '])(
+		'requires four spaces for sublists unless relaxed (indent: %j)',
+		(indent) => {
+			const input = `- parent\n${indent}- child`;
+			expect(convertMarkdownToHtml(input)).toBe('<ul>\n<li>parent</li>\n<li>child</li>\n</ul>');
+			expect(
+				convertMarkdownToHtml(input, { disableForced4SpacesIndentedSublists: true }),
+			).toContain('<li>parent\n<ul>\n<li>child</li>');
+		},
+	);
+
+	it('keeps four-space sublists nested and preserves indentation inside fenced code', () => {
+		expect(convertMarkdownToHtml('- parent\n    - child')).toContain(
+			'<li>parent\n<ul>\n<li>child</li>',
+		);
+		expect(convertMarkdownToHtml('```\n- parent\n  - child\n```')).toBe(
+			'<pre><code>- parent\n  - child\n</code></pre>',
+		);
+	});
+
+	it('applies the four-space rule to ordered lists and deeper levels', () => {
+		expect(convertMarkdownToHtml('1. parent\n   2. sibling')).toBe(
+			'<ol>\n<li>parent</li>\n<li>sibling</li>\n</ol>',
+		);
+		expect(
+			convertMarkdownToHtml('1. parent\n  1. child', {
+				disableForced4SpacesIndentedSublists: true,
+			}),
+		).toContain('<li>parent\n<ol>\n<li>child</li>');
+		expect(convertMarkdownToHtml('- parent\n    - child\n      - sibling')).toContain(
+			'<li>child</li>\n<li>sibling</li>',
+		);
+	});
+
+	it('leaves list-like text inside raw HTML alone', () => {
+		const input = '<div>\n  - child\n</div>';
+		expect(convertMarkdownToHtml(input)).toBe(input);
 	});
 
 	it('parses image dimensions when parseImgDimensions is true', () => {
