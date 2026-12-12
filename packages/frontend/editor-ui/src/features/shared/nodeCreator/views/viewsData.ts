@@ -76,6 +76,8 @@ import type {
 } from '@/Interface';
 import type { BaseTextKey } from '@n8n/i18n';
 import { useI18n } from '@n8n/i18n';
+import type { BadgeVariant } from '@n8n/design-system';
+import { useTriggerPickerScheduleFirstStore } from '@/experiments/triggerPickerScheduleFirst/stores/triggerPickerScheduleFirst.store'; // Experiment cleanup (P-GROX-1969 trigger picker schedule first)
 import camelCase from 'lodash/camelCase';
 import type { INodeTypeDescription, NodeConnectionType, Themed } from 'n8n-workflow';
 import { EVALUATION_TRIGGER_NODE_TYPE, isHitlToolType, NodeConnectionTypes } from 'n8n-workflow';
@@ -110,6 +112,8 @@ export interface NodeViewItem {
 			type?: string;
 			text?: string;
 			preview?: boolean;
+			pill?: boolean;
+			variant?: BadgeVariant;
 		};
 		forceIncludeNodes?: string[];
 		iconData?: { type: 'file'; fileBuffer: string } | { type: 'icon'; icon: string };
@@ -418,104 +422,151 @@ export function TriggerView(_nodes: SimplifiedNodeType[] = []) {
 			}
 		: null;
 
+	const manualTrigger: NodeViewItem = {
+		key: MANUAL_TRIGGER_NODE_TYPE,
+		type: 'node',
+		category: [CORE_NODES_CATEGORY],
+		properties: {
+			group: [],
+			name: MANUAL_TRIGGER_NODE_TYPE,
+			displayName: i18n.baseText('nodeCreator.triggerHelperPanel.manualTriggerDisplayName'),
+			description: i18n.baseText('nodeCreator.triggerHelperPanel.manualTriggerDescription'),
+			icon: 'fa:mouse-pointer',
+		},
+	};
+	const appTriggers: NodeViewItem = {
+		key: DEFAULT_SUBCATEGORY,
+		type: 'subcategory',
+		properties: {
+			forceIncludeNodes: [WEBHOOK_NODE_TYPE, EMAIL_IMAP_NODE_TYPE],
+			title: 'App Trigger Nodes',
+			icon: 'satellite-dish',
+		},
+	};
+	const scheduleTrigger: NodeViewItem = {
+		key: SCHEDULE_TRIGGER_NODE_TYPE,
+		type: 'node',
+		category: [CORE_NODES_CATEGORY],
+		properties: {
+			group: [],
+			name: SCHEDULE_TRIGGER_NODE_TYPE,
+			displayName: i18n.baseText('nodeCreator.triggerHelperPanel.scheduleTriggerDisplayName'),
+			description: i18n.baseText('nodeCreator.triggerHelperPanel.scheduleTriggerDescription'),
+			icon: 'fa:clock',
+		},
+	};
+	const webhookTrigger: NodeViewItem = {
+		key: WEBHOOK_NODE_TYPE,
+		type: 'node',
+		category: [CORE_NODES_CATEGORY],
+		properties: {
+			group: [],
+			name: WEBHOOK_NODE_TYPE,
+			displayName: i18n.baseText('nodeCreator.triggerHelperPanel.webhookTriggerDisplayName'),
+			description: i18n.baseText('nodeCreator.triggerHelperPanel.webhookTriggerDescription'),
+			icon: 'node:webhook',
+		},
+	};
+	const formTrigger: NodeViewItem = {
+		key: FORM_TRIGGER_NODE_TYPE,
+		type: 'node',
+		category: [CORE_NODES_CATEGORY],
+		properties: {
+			group: [],
+			name: FORM_TRIGGER_NODE_TYPE,
+			displayName: i18n.baseText('nodeCreator.triggerHelperPanel.formTriggerDisplayName'),
+			description: i18n.baseText('nodeCreator.triggerHelperPanel.formTriggerDescription'),
+			icon: 'node:form-trigger',
+		},
+	};
+	const workflowTrigger: NodeViewItem = {
+		key: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+		type: 'node',
+		category: [CORE_NODES_CATEGORY],
+		properties: {
+			group: [],
+			name: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+			displayName: i18n.baseText('nodeCreator.triggerHelperPanel.workflowTriggerDisplayName'),
+			description: i18n.baseText('nodeCreator.triggerHelperPanel.workflowTriggerDescription'),
+			icon: 'fa:sign-out-alt',
+		},
+	};
+	const chatTrigger: NodeViewItem = {
+		key: CHAT_TRIGGER_NODE_TYPE,
+		type: 'node',
+		category: [CORE_NODES_CATEGORY],
+		properties: {
+			group: [],
+			name: CHAT_TRIGGER_NODE_TYPE,
+			displayName: i18n.baseText('nodeCreator.triggerHelperPanel.chatTriggerDisplayName'),
+			description: i18n.baseText('nodeCreator.triggerHelperPanel.chatTriggerDescription'),
+			icon: 'fa:comments',
+		},
+	};
+	const otherTriggers: NodeViewItem = {
+		type: 'subcategory',
+		key: OTHER_TRIGGER_NODES_SUBCATEGORY,
+		category: CORE_NODES_CATEGORY,
+		properties: {
+			title: OTHER_TRIGGER_NODES_SUBCATEGORY,
+			icon: 'folder-open',
+		},
+	};
+
+	const defaultOrder: NodeViewItem[] = [
+		manualTrigger,
+		appTriggers,
+		scheduleTrigger,
+		webhookTrigger,
+		formTrigger,
+		workflowTrigger,
+		chatTrigger,
+		...(evaluationTriggerNode ? [evaluationTriggerNode] : []),
+		otherTriggers,
+	];
+
+	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+	// Treatment: the schedule comes first as the suggestion, and the manual trigger comes second as
+	// the option for one-time runs. The other triggers keep their order. Removal: keep
+	// `defaultOrder` and drop this block.
+	const scheduleFirstOrder: NodeViewItem[] | null =
+		useTriggerPickerScheduleFirstStore().shouldPutScheduleFirst()
+			? [
+					{
+						...scheduleTrigger,
+						properties: {
+							...scheduleTrigger.properties,
+							tag: {
+								text: i18n.baseText('experiments.triggerPickerScheduleFirst.suggested'),
+								pill: true,
+								variant: 'primary',
+							},
+						},
+					},
+					{
+						...manualTrigger,
+						properties: {
+							...manualTrigger.properties,
+							description: i18n.baseText(
+								'experiments.triggerPickerScheduleFirst.manualDescription',
+							),
+							tag: {
+								text: i18n.baseText('experiments.triggerPickerScheduleFirst.oneTime'),
+								pill: true,
+								variant: 'filled',
+							},
+						},
+					},
+					...defaultOrder.filter((item) => item !== scheduleTrigger && item !== manualTrigger),
+				]
+			: null;
+	// EOF Experiment cleanup
+
 	const view: NodeView = {
 		value: TRIGGER_NODE_CREATOR_VIEW,
 		title: i18n.baseText('nodeCreator.triggerHelperPanel.selectATrigger'),
 		subtitle: i18n.baseText('nodeCreator.triggerHelperPanel.selectATriggerDescription'),
-		items: [
-			{
-				key: MANUAL_TRIGGER_NODE_TYPE,
-				type: 'node',
-				category: [CORE_NODES_CATEGORY],
-				properties: {
-					group: [],
-					name: MANUAL_TRIGGER_NODE_TYPE,
-					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.manualTriggerDisplayName'),
-					description: i18n.baseText('nodeCreator.triggerHelperPanel.manualTriggerDescription'),
-					icon: 'fa:mouse-pointer',
-				},
-			},
-			{
-				key: DEFAULT_SUBCATEGORY,
-				type: 'subcategory',
-				properties: {
-					forceIncludeNodes: [WEBHOOK_NODE_TYPE, EMAIL_IMAP_NODE_TYPE],
-					title: 'App Trigger Nodes',
-					icon: 'satellite-dish',
-				},
-			},
-			{
-				key: SCHEDULE_TRIGGER_NODE_TYPE,
-				type: 'node',
-				category: [CORE_NODES_CATEGORY],
-				properties: {
-					group: [],
-					name: SCHEDULE_TRIGGER_NODE_TYPE,
-					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.scheduleTriggerDisplayName'),
-					description: i18n.baseText('nodeCreator.triggerHelperPanel.scheduleTriggerDescription'),
-					icon: 'fa:clock',
-				},
-			},
-			{
-				key: WEBHOOK_NODE_TYPE,
-				type: 'node',
-				category: [CORE_NODES_CATEGORY],
-				properties: {
-					group: [],
-					name: WEBHOOK_NODE_TYPE,
-					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.webhookTriggerDisplayName'),
-					description: i18n.baseText('nodeCreator.triggerHelperPanel.webhookTriggerDescription'),
-					icon: 'node:webhook',
-				},
-			},
-			{
-				key: FORM_TRIGGER_NODE_TYPE,
-				type: 'node',
-				category: [CORE_NODES_CATEGORY],
-				properties: {
-					group: [],
-					name: FORM_TRIGGER_NODE_TYPE,
-					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.formTriggerDisplayName'),
-					description: i18n.baseText('nodeCreator.triggerHelperPanel.formTriggerDescription'),
-					icon: 'node:form-trigger',
-				},
-			},
-			{
-				key: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
-				type: 'node',
-				category: [CORE_NODES_CATEGORY],
-				properties: {
-					group: [],
-					name: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
-					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.workflowTriggerDisplayName'),
-					description: i18n.baseText('nodeCreator.triggerHelperPanel.workflowTriggerDescription'),
-					icon: 'fa:sign-out-alt',
-				},
-			},
-			{
-				key: CHAT_TRIGGER_NODE_TYPE,
-				type: 'node',
-				category: [CORE_NODES_CATEGORY],
-				properties: {
-					group: [],
-					name: CHAT_TRIGGER_NODE_TYPE,
-					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.chatTriggerDisplayName'),
-					description: i18n.baseText('nodeCreator.triggerHelperPanel.chatTriggerDescription'),
-					icon: 'fa:comments',
-				},
-			},
-			...(evaluationTriggerNode ? [evaluationTriggerNode] : []),
-			{
-				type: 'subcategory',
-				key: OTHER_TRIGGER_NODES_SUBCATEGORY,
-				category: CORE_NODES_CATEGORY,
-				properties: {
-					title: OTHER_TRIGGER_NODES_SUBCATEGORY,
-					icon: 'folder-open',
-				},
-			},
-			getAddEmptyGroupCommand(i18n),
-		],
+		items: [...(scheduleFirstOrder ?? defaultOrder), getAddEmptyGroupCommand(i18n)],
 	};
 
 	return view;

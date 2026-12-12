@@ -44,6 +44,18 @@ describe('N8nNodeCreatorNode', () => {
 		expect(getByText('Free credits').closest('.n8n-badge')?.className).toContain('success');
 	});
 
+	it('uses the badge variant of the tag over its type', () => {
+		const { getByText } = renderNode({
+			text: 'One-time',
+			pill: true,
+			type: 'info',
+			variant: 'filled',
+		});
+		const className = getByText('One-time').closest('.n8n-badge')?.className;
+		expect(className).toContain('filled');
+		expect(className).not.toContain('info');
+	});
+
 	it('greys the row and renders the trailing slot when disabled', () => {
 		const { container, getByText } = render(NodeCreatorNode, {
 			props: { title: 'Gmail', description: 'Send email', disabled: true },
