@@ -488,17 +488,29 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 					ChatIntegrationContextQueryExecutor,
 					mock<ChatIntegrationContextQueryExecutor>(),
 				);
-				const attached: BuiltTool[] = [];
-				// Like Agent.tool: takes builders or built tools.
+				const attachedEager: BuiltTool[] = [];
+				const attachedDeferred: Array<{ tool: BuiltTool; options?: unknown }> = [];
+				const pushBuilt = (
+					target: BuiltTool[],
+					tools: Tool | BuiltTool | Array<Tool | BuiltTool>,
+				) => {
+					for (const tool of Array.isArray(tools) ? tools : [tools]) {
+						target.push(
+							'build' in tool && typeof tool.build === 'function'
+								? tool.build()
+								: (tool as BuiltTool),
+						);
+					}
+				};
+				// Like Agent.tool / Agent.deferredTool: takes builders or built tools.
 				const agent = {
 					tool: (tools: Tool | BuiltTool | Array<Tool | BuiltTool>) => {
-						for (const tool of Array.isArray(tools) ? tools : [tools]) {
-							attached.push(
-								'build' in tool && typeof tool.build === 'function'
-									? tool.build()
-									: (tool as BuiltTool),
-							);
-						}
+						pushBuilt(attachedEager, tools);
+					},
+					deferredTool: (tools: Tool | BuiltTool | Array<Tool | BuiltTool>, options?: unknown) => {
+						const built: BuiltTool[] = [];
+						pushBuilt(built, tools);
+						for (const tool of built) attachedDeferred.push({ tool, options });
 					},
 				};
 				await (
@@ -517,17 +529,21 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 								{ type: 'slack', credentialId: 'cred-b' },
 							],
 				});
-				expect(attached.map(({ name }) => name)).toEqual(
+				const attached = [...attachedDeferred.map(({ tool }) => tool), ...attachedEager];
+				expect(attachedDeferred.map(({ tool }) => tool.name)).toEqual(
 					n8nChat
 						? ['chat_context', 'chat_action']
-						: [
-								'slack_context',
-								'slack_action',
-								'slack_2_context',
-								'slack_2_action',
-								'do_not_respond',
-							],
+						: ['slack_context', 'slack_action', 'slack_2_context', 'slack_2_action'],
 				);
+				expect(attachedEager.map(({ name }) => name)).toEqual(n8nChat ? [] : ['do_not_respond']);
+				for (const { options } of attachedDeferred) {
+					expect(options).toEqual({
+						group: n8nChat ? N8N_CHAT_INTEGRATION_TYPE : 'slack',
+						groupDescription: expect.stringContaining(
+							n8nChat ? `${N8N_CHAT_INTEGRATION_TYPE} channel tools` : 'slack channel tools',
+						),
+					});
+				}
 				// A test run tells integration tools apart by this tag.
 				for (const tool of attached) expect(tool.metadata).toEqual({ kind: 'integration' });
 				const actions = attached.filter(({ name }) => name.endsWith('_action'));
@@ -566,7 +582,10 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 						attachIntegrationTools(params: Record<string, unknown>): Promise<void>;
 					}
 				).attachIntegrationTools({
-					agent: { tool: (tool: BuiltTool) => attached.push(tool) },
+					agent: {
+						tool: (tool: BuiltTool) => attached.push(tool),
+						deferredTool: (tool: BuiltTool) => attached.push(tool),
+					},
 					agentId,
 					projectId,
 					credentialIntegrations: [
@@ -633,12 +652,13 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 				mock<ChatIntegrationContextQueryExecutor>(),
 			);
 
-			const toolNames: string[] = [];
+			const deferredToolNames: string[] = [];
 			const runtimeAgent = {
-				nativeToolDeferral: vi.fn(),
-				tool: vi.fn((tool: { name?: string } | Array<{ name?: string }>) => {
+				toolDeferral: vi.fn(),
+				tool: vi.fn(),
+				deferredTool: vi.fn((tool: { name?: string } | Array<{ name?: string }>) => {
 					for (const item of Array.isArray(tool) ? tool : [tool]) {
-						if (item.name) toolNames.push(item.name);
+						if (item.name) deferredToolNames.push(item.name);
 					}
 				}),
 				on: vi.fn(),
@@ -684,32 +704,10 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 				credentialIntegrations: [{ type: 'slack', credentialId: 'cred-slack' }],
 			});
 
-			expect(runtimeAgent.nativeToolDeferral).toHaveBeenCalledWith({
-				eagerToolNames: [
-					'workspace_read_file',
-					'workspace_read_files',
-					'workspace_read_tool_result',
-					'workspace_write_file',
-					'workspace_str_replace_file',
-					'workspace_edit_files',
-					'workspace_execute_command',
-					'load_skill',
-					'mark_session_failed',
-					'delegate_subagent',
-					'write_todos',
-					'read_binary_data',
-					'get_environment',
-					'recall_memory',
-					'flag_memory',
-					'create_plan',
-					'read_plan',
-					'update_plan',
-					'close_plan',
-				],
-			});
+			expect(runtimeAgent.toolDeferral).toHaveBeenCalledWith({ mode: 'tool-catalog' });
 
-			expect(toolNames.filter((name) => name === 'slack_context')).toHaveLength(1);
-			expect(toolNames.filter((name) => name === 'slack_action')).toHaveLength(1);
+			expect(deferredToolNames.filter((name) => name === 'slack_context')).toHaveLength(1);
+			expect(deferredToolNames.filter((name) => name === 'slack_action')).toHaveLength(1);
 		});
 
 		it('injects no channel tools for the webhook channel', async () => {
@@ -721,8 +719,9 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 				mock<ChatIntegrationContextQueryExecutor>(),
 			);
 			const runtimeAgent = {
-				nativeToolDeferral: vi.fn(),
+				toolDeferral: vi.fn(),
 				tool: vi.fn(),
+				deferredTool: vi.fn(),
 				on: vi.fn(),
 				hasCheckpointStorage: vi.fn().mockReturnValue(true),
 				checkpoint: vi.fn(),

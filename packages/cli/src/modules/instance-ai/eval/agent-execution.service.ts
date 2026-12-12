@@ -1208,7 +1208,7 @@ export class EvalAgentExecutionService {
 		});
 		const toolCalls = segmentToolCalls.map((entry): InstanceAiEvalAgentToolCallRecord => {
 			// The ledger and the tool summaries use the real tool name, not `call_tool`.
-			const tool = effectiveToolName(entry.tool, entry.input);
+			const tool = entry.dispatchedTool ?? effectiveToolName(entry.tool, entry.input);
 			const interceptedRequests = toolLedger.get(tool) ?? [];
 			const error = entry.canceled ? 'canceled' : entry.error;
 			return {

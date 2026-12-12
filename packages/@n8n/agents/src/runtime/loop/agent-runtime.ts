@@ -271,6 +271,7 @@ export class AgentRuntime {
 					...config.toolSearch,
 					toolGroups: config.deferredToolGroups,
 					toolGroupDescriptions: config.deferredToolGroupDescriptions,
+					describedTools: config.deferredDescribedTools,
 					// A lookup for an always-available tool says to call it directly.
 					activeTools: config.tools,
 					unloadedSkillsForGroup: (group) => {
@@ -1473,7 +1474,11 @@ export class AgentRuntime {
 		let completed = false;
 		try {
 			this.assertNotAborted(abortScope);
-			await sink.emitToolBatch(batch);
+			await sink.emitToolBatch({
+				...batch,
+				results: batch.results.map((result) => reportedToolCall(toolMap, result)),
+				errors: batch.errors.map((error) => reportedToolCall(toolMap, error)),
+			});
 			this.assertNotAborted(abortScope);
 			if (!hasPending) {
 				completed = true;

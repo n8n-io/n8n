@@ -40,7 +40,12 @@ export interface AgentBuilder {
 	toolDeferral(config: ToolDeferralConfig): this;
 	deferredTool(
 		t: BuiltTool | BuiltTool[],
-		options?: { search?: { topK?: number }; group?: string; groupDescription?: string },
+		options?: {
+			search?: { topK?: number };
+			group?: string;
+			groupDescription?: string;
+			includeDescriptions?: boolean;
+		},
 	): this;
 	skills(sourceOrSkills: RuntimeSkillSource | RuntimeSkill[]): this;
 	providerTool(t: BuiltProviderTool): this;
@@ -60,6 +65,9 @@ export interface AgentBuilder {
 	eval(e: BuiltEval): this;
 	structuredOutput(schema: unknown): this;
 	telemetry(t: unknown): this;
-	mcp(client: unknown): this;
+	mcp(
+		client: unknown,
+		options?: { deferred?: boolean; group?: string; groupDescription?: string },
+	): this;
 	configuration(options: ExecutionOptions): this;
 }

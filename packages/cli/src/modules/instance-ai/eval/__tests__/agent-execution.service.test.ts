@@ -988,6 +988,45 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 			},
 		]);
 	});
+
+	it('uses dispatchedTool when call_tool entries already carry unwrapped input', async () => {
+		agentEvaluation.prepare.mockResolvedValue({
+			preparation: {
+				config: baseConfig,
+				tools: [{ name: 'log_shift_escalation', kind: 'workflow' }],
+				skippedFeatures: [],
+				buildRuntime,
+			},
+		});
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(
+				makeGenerateResult({
+					toolCalls: [
+						{
+							tool: 'call_tool',
+							dispatchedTool: 'log_shift_escalation',
+							input: { shift_id: 'SHIFT-204', details: { reason: 'timeout', summary: '12m' } },
+							output: { ok: true },
+						},
+					],
+				}),
+			),
+			close: vi.fn(),
+		});
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+		expect(result.toolCalls).toEqual([
+			{
+				tool: 'log_shift_escalation',
+				kind: 'workflow',
+				input: { shift_id: 'SHIFT-204', details: { reason: 'timeout', summary: '12m' } },
+				output: { ok: true },
+				mocked: false,
+				interceptedRequests: [],
+			},
+		]);
+	});
 });
 
 describe('mcpUrlsMatch', () => {

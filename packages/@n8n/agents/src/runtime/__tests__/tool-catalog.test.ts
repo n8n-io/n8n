@@ -177,6 +177,43 @@ describe('ToolCatalog', () => {
 		expect(described).toContain('- slack (send and read Slack messages): send_message');
 	});
 
+	it('includes per-tool descriptions in a sub-list for describedTools', () => {
+		const workflowTools = [
+			makeTool('log_escalation', 'Log a shift escalation.\nUse when a shift is missed.'),
+			makeTool('sync_crm', 'Sync customer records to CRM'),
+			makeTool('list_issues', 'List open issues in a Linear team'),
+		];
+		const section = new ToolCatalog(workflowTools, {
+			toolGroups: {
+				log_escalation: 'workflows',
+				sync_crm: 'workflows',
+				list_issues: 'linear',
+			},
+			toolGroupDescriptions: {
+				workflows: 'Workflow tools configured for this agent',
+				linear: 'Internal\nissue tracker',
+			},
+			describedTools: ['log_escalation', 'sync_crm'],
+		}).renderCatalog();
+
+		expect(section).toBe(
+			[
+				'- linear (Internal issue tracker): list_issues',
+				'- workflows (Workflow tools configured for this agent):',
+				'  - log_escalation: Log a shift escalation. Use when a shift is missed.',
+				'  - sync_crm: Sync customer records to CRM',
+			].join('\n'),
+		);
+	});
+
+	it('ignores inherited prototype properties when looking up group descriptions', () => {
+		const section = new ToolCatalog([makeTool('run_it', 'Run it')], {
+			toolGroups: { run_it: 'constructor' },
+			toolGroupDescriptions: {},
+		}).renderCatalog();
+		expect(section).toBe('- constructor: run_it');
+	});
+
 	it('keeps tool names out of the system prompt rules', () => {
 		const findTool = catalog()
 			.getControllerTools()

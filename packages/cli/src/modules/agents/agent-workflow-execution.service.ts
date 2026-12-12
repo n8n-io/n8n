@@ -24,6 +24,8 @@ import { AiConfig, AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import { AGENT_APPROVAL_MODULE } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import { context } from '@opentelemetry/api';
+
+import { unwrapToolCall } from './utils/unwrap-tool-call';
 import type { LanguageModel } from 'ai';
 import type { JSONSchema7 } from 'json-schema';
 import {
@@ -652,16 +654,18 @@ export class AgentWorkflowExecutionService {
 	private collectWorkflowChunk(value: StreamChunk, state: WorkflowAgentStreamState): void {
 		switch (value.type) {
 			case 'tool-call':
-				state.toolInputs.set(value.toolCallId, { toolName: value.toolName, input: value.input });
+				state.toolInputs.set(value.toolCallId, unwrapToolCall(value.toolName, value.input));
 				break;
-			case 'tool-result':
+			case 'tool-result': {
+				const recorded = state.toolInputs.get(value.toolCallId);
 				state.toolCalls.push({
-					toolName: value.toolName,
-					input: state.toolInputs.get(value.toolCallId)?.input ?? null,
+					toolName: recorded?.toolName ?? value.toolName,
+					input: recorded?.input ?? null,
 					result: value.output,
 				});
 				state.toolInputs.delete(value.toolCallId);
 				break;
+			}
 			case 'finish':
 				if (value.structuredOutput !== undefined) state.structuredOutput = value.structuredOutput;
 		}

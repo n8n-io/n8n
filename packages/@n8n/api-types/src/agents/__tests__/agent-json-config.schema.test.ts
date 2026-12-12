@@ -2,6 +2,7 @@ import {
 	AgentJsonConfigSchema,
 	RunnableAgentJsonConfigSchema,
 	findToolGuardrailRefIssues,
+	findReservedToolCatalogNameCollisions,
 	findVectorStoreToolNameCollisions,
 	formatAgentConfigZodError,
 	McpOAuth2CredentialTypeSchema,
@@ -680,6 +681,33 @@ describe('AgentJsonConfigSchema — vectorStores', () => {
 					tools: [{ type: 'custom', id: 'search_product_docs' }],
 				}),
 			).toEqual([]);
+		});
+	});
+
+	describe('findReservedToolCatalogNameCollisions', () => {
+		it('flags enabled custom, workflow, and node tools named find_tools or call_tool', () => {
+			const collisions = findReservedToolCatalogNameCollisions({
+				tools: [
+					{ type: 'custom', id: 'find_tools' },
+					{ type: 'workflow', workflow: 'call_tool' },
+					{
+						type: 'node',
+						name: 'call_tool',
+						node: {
+							nodeType: 'n8n-nodes-base.httpRequest',
+							nodeTypeVersion: 1,
+							nodeParameters: {},
+						},
+					},
+					{ type: 'custom', id: 'call_tool', enabled: false },
+					{ type: 'custom', id: 'safe_tool' },
+				],
+			});
+			expect(collisions).toEqual([
+				{ index: 0, toolType: 'custom', name: 'find_tools' },
+				{ index: 1, toolType: 'workflow', name: 'call_tool' },
+				{ index: 2, toolType: 'node', name: 'call_tool' },
+			]);
 		});
 	});
 });

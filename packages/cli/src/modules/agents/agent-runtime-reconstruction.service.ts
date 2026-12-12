@@ -3,11 +3,6 @@ import {
 	createWriteTodosTool,
 	raceWithAbort,
 	throwIfAborted,
-	CORE_WORKSPACE_TOOL_NAMES,
-	DELEGATE_SUB_AGENT_TOOL_NAME,
-	FLAG_MEMORY_TOOL_NAME,
-	RECALL_MEMORY_TOOL_NAME,
-	WRITE_TODOS_TOOL_NAME,
 	type Agent as RuntimeAgent,
 	type CreateDelegateSubAgentToolOptions,
 	BuiltTool,
@@ -96,7 +91,10 @@ import type { AgentRunTelemetryType } from './agent-telemetry.types';
 import { AgentWorkspaceService } from './agent-workspace.service';
 import type { AgentRuntimeInstrumentation } from './evaluation/agent-evaluation.contracts';
 import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
-import { buildFileUploadGuidance } from './integrations/integration-tool-descriptions';
+import {
+	buildChannelToolGroupDescription,
+	buildFileUploadGuidance,
+} from './integrations/integration-tool-descriptions';
 import { createConversationTools } from './integrations/conversation-tools';
 import {
 	createIntegrationActionTool,
@@ -121,21 +119,13 @@ import { AgentSecureRuntime } from './runtime/agent-secure-runtime';
 import { createN8nDelegateSubAgentTool } from './sub-agents/delegate-sub-agent-tool';
 import { SubAgentRunner } from './sub-agents/sub-agent-runner';
 import { buildToolRegistry, type ReferencedToolKind, type ToolRegistry } from './tool-registry';
-import { AGENT_PLAN_TOOL_NAMES } from './plans/agent-plan.schema';
-import { BACKGROUND_JOBS_TOOL_NAME } from './background/background-job-messages';
-import { createGetEnvironmentTool, GET_ENVIRONMENT_TOOL_NAME } from './tools/environment-tool';
-import {
-	createMarkSessionFailedTool,
-	MARK_SESSION_FAILED_TOOL_NAME,
-} from './tools/mark-session-failed.tool';
+import { createGetEnvironmentTool } from './tools/environment-tool';
+import { createMarkSessionFailedTool } from './tools/mark-session-failed.tool';
 import { CLOUD_BROWSER_START_SESSION_TOOL_NAME } from './cloud-browser/cloud-browser.constants';
 import { SystemAgentRegistry } from './system-agents/system-agent-registry';
-import { createSendFeedbackTool, SEND_FEEDBACK_TOOL_NAME } from './tools/send-feedback.tool';
+import { createSendFeedbackTool } from './tools/send-feedback.tool';
 import { AgentTraceCollectionService } from './agent-trace-collection.service';
-import {
-	createReadBinaryDataTool,
-	READ_BINARY_DATA_TOOL_NAME,
-} from './tools/read-binary-data.tool';
+import { createReadBinaryDataTool } from './tools/read-binary-data.tool';
 import type { WorkflowToolContext, WorkflowToolExecutionMode } from './tools/workflow-tool-factory';
 import {
 	findWorkflowToolWorkflow,
@@ -153,7 +143,7 @@ import {
 	AgentSandboxFilesService,
 	SANDBOX_FILES_INSTRUCTIONS,
 } from './agent-sandbox-files.service';
-import { createImportFilesTool, IMPORT_FILES_TOOL_NAME } from './tools/import-files.tool';
+import { createImportFilesTool } from './tools/import-files.tool';
 /**
  * `inline` runs an agent defined in a workflow node's parameters: no entity
  * row exists, so anything keyed on a real agent id (checkpoints, knowledge
@@ -333,37 +323,10 @@ interface ToolRunIdentity {
 	guardModel?: HydrationModel;
 }
 
-/** The workspace of a run, with the tools that are eager only because the workspace attached them. */
+/** The workspace of a run, when attached. */
 interface AttachedWorkspace {
-	/** Unset for a delegated run, which uses the sandbox of the parent, and when the workspace failed to attach. */
+	/** Unset for a delegated run, which uses the parent's sandbox only, and when the workspace failed to attach. */
 	handle?: AgentSandboxRuntime;
-	eagerToolNames: string[];
-}
-
-/**
- * Harness tools stay eager, so the model sees their schemas without a tool search.
- * The user's own tools (workflow, node, integration, MCP) stay deferred.
- */
-function harnessEagerToolNames(params: RuntimeDependencies): string[] {
-	return [
-		...CORE_WORKSPACE_TOOL_NAMES,
-		'load_skill',
-		MARK_SESSION_FAILED_TOOL_NAME,
-		DELEGATE_SUB_AGENT_TOOL_NAME,
-		WRITE_TODOS_TOOL_NAME,
-		READ_BINARY_DATA_TOOL_NAME,
-		GET_ENVIRONMENT_TOOL_NAME,
-		RECALL_MEMORY_TOOL_NAME,
-		FLAG_MEMORY_TOOL_NAME,
-		...Object.values(AGENT_PLAN_TOOL_NAMES),
-		// Only top-level runs with background tasks get these tools.
-		...(params.backgroundTasksEnabled ? [BACKGROUND_JOBS_TOOL_NAME] : []),
-		// The model must see send_feedback to use it. Nothing would make it search for it.
-		...(params.feedbackToolEnabled ? [SEND_FEEDBACK_TOOL_NAME] : []),
-		// The model must see browser_start_session to know that it has a browser. The other
-		// browser tools stay deferred: the model finds them with a tool search.
-		...(params.cloudBrowserEnabled ? [CLOUD_BROWSER_START_SESSION_TOOL_NAME] : []),
-	];
 }
 
 async function getChatIntegrationToolServices() {
@@ -1605,23 +1568,39 @@ export class AgentRuntimeReconstructionService {
 			import('./cloud-browser/cloud-browser-availability.service.js'),
 		]);
 		const availability = Container.get(CloudBrowserAvailabilityService);
-		agent.tool(
-			await createCloudBrowserTools({
-				sessions: Container.get(CloudBrowserSessionManager),
-				isAvailable: async () =>
-					await availability.isAvailable({ rootAgentId: parentAgentIdForDelegation, agentId }),
-				agentId,
-				projectId,
-				logger: this.logger,
-			}),
-		);
+		const browserTools = await createCloudBrowserTools({
+			sessions: Container.get(CloudBrowserSessionManager),
+			isAvailable: async () =>
+				await availability.isAvailable({ rootAgentId: parentAgentIdForDelegation, agentId }),
+			agentId,
+			projectId,
+			logger: this.logger,
+		});
+		// The model must see browser_start_session eagerly to know that it has a browser.
+		// The remaining browser tools stay deferred in the tool catalog.
+		const eagerBrowserTools: BuiltTool[] = [];
+		const deferredBrowserTools: BuiltTool[] = [];
+		for (const tool of browserTools) {
+			if (tool.name === CLOUD_BROWSER_START_SESSION_TOOL_NAME) {
+				eagerBrowserTools.push(tool);
+			} else {
+				deferredBrowserTools.push(tool);
+			}
+		}
+		if (eagerBrowserTools.length > 0) agent.tool(eagerBrowserTools);
+		if (deferredBrowserTools.length > 0) {
+			agent.deferredTool(deferredBrowserTools, {
+				group: 'browser',
+				groupDescription: 'Cloud browser tools',
+			});
+		}
 	}
 
 	private async injectRuntimeDependencies(params: RuntimeDependencies): Promise<void> {
 		const { agent, agentId, projectId, runtimeProfile, config, abortSignal } = params;
 
 		throwIfAborted(abortSignal);
-		agent.nativeToolDeferral({ eagerToolNames: harnessEagerToolNames(params) });
+		agent.toolDeferral({ mode: 'tool-catalog' });
 
 		agent.tool(createGetEnvironmentTool(params.instrumentation?.pinnedClock));
 		const parentWorkspaceHandle = await this.attachWorkspaceAndKnowledge(params);
@@ -1674,13 +1653,11 @@ export class AgentRuntimeReconstructionService {
 			this.knowledgeAvailabilityService.isModuleActive() &&
 			(await this.knowledgeRetriever.hasFiles(scope));
 		throwIfAborted(params.abortSignal);
-		const attachedEagerToolNames = [...workspace.eagerToolNames];
 		if (hasFiles) {
-			const [{ createKnowledgeRetrievalTools, KNOWLEDGE_TOOL_NAMES }, collectionsEnabled] =
-				await Promise.all([
-					import('./tools/knowledge/search-knowledge.tool.js'),
-					this.knowledgeAvailabilityService.isCollectionsEnabled(),
-				]);
+			const [{ createKnowledgeRetrievalTools }, collectionsEnabled] = await Promise.all([
+				import('./tools/knowledge/search-knowledge.tool.js'),
+				this.knowledgeAvailabilityService.isCollectionsEnabled(),
+			]);
 			throwIfAborted(params.abortSignal);
 			agent.tool(
 				createKnowledgeRetrievalTools({
@@ -1690,47 +1667,36 @@ export class AgentRuntimeReconstructionService {
 					collectionsEnabled,
 				}),
 			);
-			// Nothing else tells the model that the agent has knowledge: the tools must stay visible.
-			attachedEagerToolNames.push(...KNOWLEDGE_TOOL_NAMES);
-		}
-		// Eager only when attached, so a user tool with the same name stays deferred.
-		// The builder replaces the eager list on each call, so one call carries every attached tool.
-		if (attachedEagerToolNames.length > 0) {
-			agent.nativeToolDeferral({
-				eagerToolNames: [...harnessEagerToolNames(params), ...attachedEagerToolNames],
-			});
 		}
 		return workspace.handle;
 	}
 
-	/** Returns the names of the tools that are eager only because the workspace attached them. */
 	private async attachWorkspaceTools(
 		params: RuntimeDependencies,
 		workspace: Workspace,
-	): Promise<string[]> {
+	): Promise<void> {
 		const { agent, projectId } = params;
 		agent.workspace(workspace);
-		if (!(await this.sandboxFiles.isEnabled())) return [];
+		if (!(await this.sandboxFiles.isEnabled())) return;
 		const getInstructions = workspace.getInstructions.bind(workspace);
 		workspace.getInstructions = () =>
 			[getInstructions(), SANDBOX_FILES_INSTRUCTIONS].filter(Boolean).join('\n\n');
 		agent.tool(createImportFilesTool({ projectId, workspace, sandboxFiles: this.sandboxFiles }));
-		return [IMPORT_FILES_TOOL_NAME];
 	}
 
 	private async attachWorkspace(params: RuntimeDependencies): Promise<AttachedWorkspace> {
 		const { agentId, projectId, runtimeProfile, parentWorkspace, sandboxPrincipalHash } = params;
 		if (runtimeProfile === 'sub-agent') {
 			// Delegated runs use the parent's sandbox only.
-			if (!parentWorkspace) return { eagerToolNames: [] };
-			const eagerToolNames = await this.attachWorkspaceTools(
+			if (!parentWorkspace) return {};
+			await this.attachWorkspaceTools(
 				params,
 				this.agentWorkspaceService.getDelegatedAgentWorkspace(
 					parentWorkspace.handle,
 					parentWorkspace.delegationThreadId,
 				),
 			);
-			return { eagerToolNames };
+			return {};
 		}
 		if (!sandboxPrincipalHash) {
 			throw new UserError(
@@ -1753,8 +1719,8 @@ export class AgentRuntimeReconstructionService {
 							sandboxPrincipalHash,
 						);
 			throwIfAborted(params.abortSignal);
-			const eagerToolNames = await this.attachWorkspaceTools(params, workspace);
-			return { handle, eagerToolNames };
+			await this.attachWorkspaceTools(params, workspace);
+			return { handle };
 		} catch (error) {
 			throwIfAborted(params.abortSignal);
 			this.logger.warn('Failed to attach agent workspace', {
@@ -1763,7 +1729,7 @@ export class AgentRuntimeReconstructionService {
 				error: sanitizeSandboxErrorDetail(error instanceof Error ? error.message : String(error)),
 			});
 		}
-		return { eagerToolNames: [] };
+		return {};
 	}
 
 	private async attachIntegrationTools(params: RuntimeDependencies): Promise<void> {
@@ -1790,7 +1756,14 @@ export class AgentRuntimeReconstructionService {
 			metadata: { kind: 'integration' },
 		});
 		for (const descriptor of descriptors) {
-			agent.tool(integrationTool(createIntegrationContextTool({ descriptor, queryExecutor })));
+			const groupOptions = {
+				group: descriptor.integration.type,
+				groupDescription: buildChannelToolGroupDescription(descriptor),
+			};
+			agent.deferredTool(
+				integrationTool(createIntegrationContextTool({ descriptor, queryExecutor })),
+				groupOptions,
+			);
 			const actionTool = integrationTool(
 				createIntegrationActionTool({
 					descriptor,
@@ -1802,10 +1775,11 @@ export class AgentRuntimeReconstructionService {
 			const approvalActions = descriptor.actionToolDefinitions
 				.map(({ name }) => name)
 				.filter((action) => actionNeedsApproval(descriptor.approval, action));
-			agent.tool(
+			agent.deferredTool(
 				approvalActions.length > 0
 					? withApprovalDescription(actionTool, approvalActions)
 					: actionTool,
+				groupOptions,
 			);
 		}
 		for (const tool of createConversationTools({

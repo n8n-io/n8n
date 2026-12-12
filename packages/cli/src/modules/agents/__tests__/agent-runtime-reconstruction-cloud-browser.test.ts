@@ -147,9 +147,13 @@ function attachedToolNames(): string[] {
 	);
 }
 
-const eagerStartTool = {
-	eagerToolNames: expect.arrayContaining(['browser_start_session']),
-};
+function deferredToolNames(): string[] {
+	return builtAgent.deferredTool.mock.calls.flatMap(([tool]) =>
+		(Array.isArray(tool) ? tool : [tool]).map(
+			(entry) => (entry as unknown as { name: string }).name,
+		),
+	);
+}
 
 describe('AgentRuntimeReconstructionService — cloud browser', () => {
 	beforeEach(() => {
@@ -161,7 +165,7 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		Container.reset();
 	});
 
-	it('attaches the browser tools, with the start tool eager, when the cloud browser is available for the run', async () => {
+	it('attaches the browser tools, with the start tool eager and the rest deferred, when the cloud browser is available for the run', async () => {
 		const { service, availability } = setup();
 
 		await reconstruct(service);
@@ -170,14 +174,12 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 			rootAgentId: 'assistant',
 			agentId: 'browser-agent',
 		});
-		expect(attachedToolNames()).toEqual(
-			expect.arrayContaining(['browser_start_session', 'browser_navigate', 'browser_click']),
+		expect(attachedToolNames()).toContain('browser_start_session');
+		expect(attachedToolNames()).not.toContain('browser_navigate');
+		expect(deferredToolNames()).toEqual(
+			expect.arrayContaining(['browser_navigate', 'browser_click']),
 		);
-		expect(builtAgent.nativeToolDeferral).toHaveBeenCalledWith(eagerStartTool);
-		// The model finds the other browser tools with a tool search.
-		expect(builtAgent.nativeToolDeferral).toHaveBeenCalledWith({
-			eagerToolNames: expect.not.arrayContaining(['browser_navigate']),
-		});
+		expect(builtAgent.toolDeferral).toHaveBeenCalledWith({ mode: 'tool-catalog' });
 	});
 
 	it('checks availability again when the run opens a session', async () => {
@@ -238,7 +240,7 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 
 		expect(availability.isAvailable).not.toHaveBeenCalled();
 		expect(attachedToolNames()).not.toContain('browser_start_session');
-		expect(builtAgent.nativeToolDeferral).not.toHaveBeenCalledWith(eagerStartTool);
+		expect(deferredToolNames()).not.toContain('browser_navigate');
 	});
 
 	it('attaches no browser tool when the cloud browser is not available for the run', async () => {
@@ -247,24 +249,22 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		await reconstruct(service);
 
 		expect(attachedToolNames()).not.toContain('browser_start_session');
-		expect(attachedToolNames()).not.toContain('browser_navigate');
-		expect(builtAgent.nativeToolDeferral).not.toHaveBeenCalledWith(eagerStartTool);
+		expect(deferredToolNames()).not.toContain('browser_navigate');
 	});
 
 	it('adds only the start tool to the eager tools of a run with the cloud browser', async () => {
 		const { service, availability } = setup({ available: false });
 		await reconstruct(service);
-		const [[withoutBrowser]] = builtAgent.nativeToolDeferral.mock.calls;
-		builtAgent.nativeToolDeferral.mockClear();
+		const withoutBrowser = attachedToolNames();
+		builtAgent.tool.mockClear();
+		builtAgent.deferredTool.mockClear();
 		availability.isAvailable.mockResolvedValue(true);
 
 		await reconstruct(service);
 
-		const [[withBrowser]] = builtAgent.nativeToolDeferral.mock.calls;
-		expect(withBrowser.eagerToolNames).toEqual([
-			...withoutBrowser.eagerToolNames,
-			'browser_start_session',
-		]);
+		expect(attachedToolNames()).toEqual(expect.arrayContaining([...withoutBrowser, 'browser_start_session']));
+		expect(attachedToolNames()).toHaveLength(withoutBrowser.length + 1);
+		expect(deferredToolNames()).toContain('browser_navigate');
 	});
 
 	it('attaches no browser tool to an agent that a workflow node defines', async () => {

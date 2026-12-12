@@ -23,6 +23,7 @@ import {
 	type ResumeForChatConfig,
 } from './agent-execution-orchestrator.service';
 import { AgentExecutionService } from './agent-execution.service';
+import { unwrapToolCall } from './utils/unwrap-tool-call';
 import { AgentValidationService } from './agent-validation.service';
 import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
 import type { SimulationSession } from './simulation/simulation-session';
@@ -49,7 +50,7 @@ export type PrepareDraftRunResult =
 
 interface DraftRunState {
 	response: string;
-	toolCallInputs: Map<string, unknown>;
+	toolCallInputs: Map<string, { toolName: string; input: unknown }>;
 	simulatedToolCalls: SimulatedToolCall[];
 	localToolCalls: LocalToolCall[];
 	suspensions: AgentTestRunSuspension[];
@@ -592,15 +593,16 @@ export class AgentTestRunService {
 		const simulation = session.takeDecision(chunk.toolCallId);
 		// Only the session knows which calls were local: a call with no decision may have sent nothing.
 		const local = session.takeLocalCall(chunk.toolCallId);
+		const recorded = state.toolCallInputs.get(chunk.toolCallId);
+		const toolName = recorded?.toolName ?? chunk.toolName;
 		if (!simulation) {
-			if (local)
-				state.localToolCalls.push({ toolCallId: chunk.toolCallId, toolName: chunk.toolName });
+			if (local) state.localToolCalls.push({ toolCallId: chunk.toolCallId, toolName });
 			return chunk;
 		}
-		const input = state.toolCallInputs.get(chunk.toolCallId);
+		const input = recorded?.input;
 		state.simulatedToolCalls.push({
 			toolCallId: chunk.toolCallId,
-			toolName: chunk.toolName,
+			toolName,
 			...simulation,
 			...(input !== undefined ? { input } : {}),
 		});
@@ -632,7 +634,7 @@ export class AgentTestRunService {
 		}
 		if (state.errorChunk) return;
 		if (chunk.type === 'tool-call') {
-			state.toolCallInputs.set(chunk.toolCallId, chunk.input);
+			state.toolCallInputs.set(chunk.toolCallId, unwrapToolCall(chunk.toolName, chunk.input));
 		} else if (chunk.type === 'text-delta') {
 			state.response += chunk.delta;
 		} else if (chunk.type === 'finish' && chunk.finishReason === 'max-iterations') {

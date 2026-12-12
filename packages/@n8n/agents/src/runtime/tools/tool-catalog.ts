@@ -24,7 +24,7 @@ const SUGGESTION_LIMIT = 3;
  */
 export const TOOL_CATALOG_GUIDANCE = [
 	'<tool_catalog_rules>',
-	'Most of your tools are not in your toolset. The "Tool catalog" section in the conversation lists them by tool group, with their names only, not their arguments. When that section changes, a newer one replaces it.',
+	'Most of your tools are not in your toolset. The "Tool catalog" section in the conversation lists them by tool group, without their input schemas or arguments. When that section changes, a newer one replaces it.',
 	`- To use one, get its input schema with ${FIND_TOOLS_TOOL_NAME}, then run it with ${CALL_TOOL_TOOL_NAME}. Do this even when you know the name, and even when a skill names the tool.`,
 	`- Skills and instructions often name a tool from the tool catalog directly, such as "call \`some_tool\` with the IDs". Read that as ${CALL_TOOL_TOOL_NAME} with tool "some_tool" and those arguments. Never emit a tool call whose name is a tool from the tool catalog.`,
 	`- Look up every tool the task will need in one ${FIND_TOOLS_TOOL_NAME} call at the start, not one at a time as each step comes up. You can make this call in the same response as other calls that do not need its result.`,
@@ -67,6 +67,8 @@ export interface ToolCatalogOptions {
 	toolGroups?: Readonly<Record<string, string>>;
 	/** One line on what each tool group holds, by tool group. */
 	toolGroupDescriptions?: Readonly<Record<string, string>>;
+	/** Tool names whose descriptions appear in the rendered catalog list. */
+	describedTools?: ReadonlySet<string> | readonly string[];
 	/** Always-available tools, so a lookup for one says to call it directly. */
 	activeTools?: BuiltTool[];
 	/**
@@ -121,6 +123,8 @@ export class ToolCatalog {
 
 	private readonly toolGroupDescriptions: Readonly<Record<string, string>>;
 
+	private readonly describedTools: ReadonlySet<string>;
+
 	private readonly unloadedSkillsForGroup?: (group: string) => string[];
 
 	private readonly findTool: BuiltTool;
@@ -135,10 +139,14 @@ export class ToolCatalog {
 			if (this.entries.has(tool.name)) {
 				throw new Error(`Duplicate deferred tool name "${tool.name}"`);
 			}
+			const group =
+				options.toolGroups && Object.hasOwn(options.toolGroups, tool.name)
+					? options.toolGroups[tool.name]
+					: DEFAULT_TOOL_GROUP;
 			this.entries.set(tool.name, {
 				name: tool.name,
 				description: tool.description,
-				group: options.toolGroups?.[tool.name] ?? DEFAULT_TOOL_GROUP,
+				group,
 				tool,
 			});
 		}
@@ -158,6 +166,7 @@ export class ToolCatalog {
 		this.activeToolNames = new Set((options.activeTools ?? []).map((tool) => tool.name));
 		this.topK = options.topK ?? DEFAULT_TOP_K;
 		this.toolGroupDescriptions = options.toolGroupDescriptions ?? {};
+		this.describedTools = new Set(options.describedTools ?? []);
 		this.unloadedSkillsForGroup = options.unloadedSkillsForGroup;
 		this.findTool = this.createFindTool();
 		this.callTool = this.createCallTool();
@@ -181,20 +190,41 @@ export class ToolCatalog {
 		return this.lookup(name, input)?.tool;
 	}
 
-	/** One line for each tool group: `- <name> (<summary>): tool1, tool2`. Names only. */
+	/**
+	 * Render deferred tools by group. Groups without described tools render as one line:
+	 * `- <name> (<summary>): tool1, tool2`. Groups with described tools render a sub-list
+	 * with each tool's description on its own line.
+	 */
 	renderCatalog(): string {
-		const byGroup = new Map<string, string[]>();
+		const byGroup = new Map<string, ToolCatalogEntry[]>();
 		for (const entry of this.entries.values()) {
-			const names = byGroup.get(entry.group) ?? [];
-			names.push(entry.name);
-			byGroup.set(entry.group, names);
+			const groupEntries = byGroup.get(entry.group) ?? [];
+			groupEntries.push(entry);
+			byGroup.set(entry.group, groupEntries);
 		}
 		const lines = [...byGroup.entries()]
 			.sort(([left], [right]) => left.localeCompare(right))
-			.map(([group, names]) => {
-				const description = this.toolGroupDescriptions[group];
+			.map(([group, groupEntries]) => {
+				const rawDescription = Object.hasOwn(this.toolGroupDescriptions, group)
+					? this.toolGroupDescriptions[group]
+					: undefined;
+				const description =
+					typeof rawDescription === 'string'
+						? rawDescription.replace(/\s+/g, ' ').trim()
+						: undefined;
 				const label = description ? `${group} (${description})` : group;
-				return `- ${label}: ${names.sort().join(', ')}`;
+				const sorted = groupEntries.sort((left, right) => left.name.localeCompare(right.name));
+				const hasDescribedTool = sorted.some((entry) => this.describedTools.has(entry.name));
+				if (!hasDescribedTool) {
+					return `- ${label}: ${sorted.map((entry) => entry.name).join(', ')}`;
+				}
+				const toolLines = sorted.map((entry) => {
+					const toolDescription = this.describedTools.has(entry.name)
+						? entry.description.replace(/\s+/g, ' ').trim()
+						: '';
+					return toolDescription ? `  - ${entry.name}: ${toolDescription}` : `  - ${entry.name}`;
+				});
+				return [`- ${label}:`, ...toolLines].join('\n');
 			});
 		return lines.join('\n');
 	}
