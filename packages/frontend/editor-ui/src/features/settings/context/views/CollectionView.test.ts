@@ -516,12 +516,11 @@ describe('CollectionView', () => {
 		expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
 	});
 
-	it('deletes a file from the right-click menu of its pill after the confirmation', async () => {
+	it('deletes a file from the x on its pill after the confirmation', async () => {
 		await setup({ files: [file('f1', 'Refund policy.pdf'), file('f2', 'Price list.pdf')] });
 		collectionsStore.deleteCollectionFile.mockResolvedValue();
 
-		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+		await userEvent.click(screen.getByRole('button', { name: 'Delete Refund policy.pdf' }));
 
 		expect(openAgentConfirmationModal).toHaveBeenCalledWith({
 			title: 'Delete Refund policy.pdf?',
@@ -538,8 +537,7 @@ describe('CollectionView', () => {
 		await setup({ files: [file('f1', 'Refund policy.pdf')] });
 		openAgentConfirmationModal.mockResolvedValue(MODAL_CANCEL);
 
-		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+		await userEvent.click(screen.getByRole('button', { name: 'Delete Refund policy.pdf' }));
 		await flushPromises();
 
 		expect(collectionsStore.deleteCollectionFile).not.toHaveBeenCalled();
@@ -551,8 +549,7 @@ describe('CollectionView', () => {
 		const error = new Error('You do not have permission to change this knowledge collection.');
 		collectionsStore.deleteCollectionFile.mockRejectedValue(error);
 
-		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+		await userEvent.click(screen.getByRole('button', { name: 'Delete Refund policy.pdf' }));
 
 		await waitFor(() => expect(showErrorMock).toHaveBeenCalledWith(error, expect.any(String)));
 		expect(pillNames()).toEqual(['Refund policy.pdf']);
@@ -564,10 +561,7 @@ describe('CollectionView', () => {
 		expect(pillNames()).toEqual(['Refund policy.pdf']);
 		expect(screen.queryByRole('button', { name: 'Upload file' })).toBeNull();
 
-		await fireEvent.contextMenu(filePills()[0]);
-		await flushPromises();
-
-		expect(screen.queryByRole('menuitem', { name: 'Delete file' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Delete Refund policy.pdf' })).toBeNull();
 	});
 
 	describe('file viewer', () => {
@@ -1100,8 +1094,7 @@ describe('CollectionView', () => {
 			const confirmation = Promise.withResolvers<typeof MODAL_CONFIRM>();
 			openAgentConfirmationModal.mockReturnValue(confirmation.promise);
 			collectionsStore.deleteCollectionFile.mockResolvedValue();
-			await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-			await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+			await userEvent.click(screen.getByRole('button', { name: 'Delete Refund policy.pdf' }));
 
 			collectionsStore.listCollectionFiles.mockResolvedValue({
 				count: 1,
