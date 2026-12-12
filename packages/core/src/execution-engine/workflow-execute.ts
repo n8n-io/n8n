@@ -16,7 +16,6 @@ import type {
 	ExecutionStatus,
 	ExecutionStorageLocation,
 	ExecutionError,
-	GenericValue,
 	IConnection,
 	IDataObject,
 	IExecuteData,
@@ -128,6 +127,15 @@ interface RunWorkflowOptions {
 /** Returns the data as plain values. Makes a deep copy only when the data is a proxy. */
 function toPlainData(data: IDataObject): IDataObject {
 	return types.isProxy(data) ? deepCopy(data) : data;
+}
+
+const ERROR_ITEM_KEYS = new Set(['error', 'message', 'details']);
+
+function isErrorItem(item: INodeExecutionData | undefined): boolean {
+	if (!item) return false;
+	if (item.error) return true;
+	const { json } = item;
+	return !!json?.error && Object.keys(json).every((key) => ERROR_ITEM_KEYS.has(key));
 }
 
 function normalizeUnhandledAxiosError(error: unknown, node: INode): ExecutionBaseError {
@@ -2672,9 +2680,9 @@ export class WorkflowExecute {
 					if (!executionData.metadata?.nodeWasResumed) {
 						await hooks.runHook('nodeExecuteBefore', [executionNode.name, taskStartedData]);
 					}
-					const isErrorValue = (v: unknown) => v !== undefined && v !== null && v !== false;
+					const continuesOnError = this.continuesOnError(executionData.node);
 					const checkFailure = (data: IRunNodeResponse | EngineRequest) =>
-						!isEngineRequest(data) && isErrorValue(data.data?.[0]?.[0]?.json?.error);
+						continuesOnError && !isEngineRequest(data) && isErrorItem(data.data?.[0]?.[0]);
 					const [maxTries, waitBetweenTries] = this.getRetryParams(executionData);
 
 					for (let tryIndex = 0; tryIndex < maxTries; tryIndex++) {
@@ -3232,17 +3240,7 @@ export class WorkflowExecute {
 					continue;
 				}
 
-				let errorData: GenericValue | undefined;
-				if (item.error) {
-					errorData = item.error;
-				} else if (
-					item.json.error &&
-					Object.keys(item.json).every((key) => ['error', 'message', 'details'].includes(key))
-				) {
-					errorData = item.json.error;
-				}
-
-				if (errorData) {
+				if (isErrorItem(item)) {
 					const pairedItemData =
 						item.pairedItem && typeof item.pairedItem === 'object'
 							? Array.isArray(item.pairedItem)
