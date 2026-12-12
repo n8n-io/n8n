@@ -294,8 +294,9 @@ export async function connectMcpClient({
 		}
 	}
 
+	let sseTransport: SSEClientTransport | undefined;
 	try {
-		const sseTransport = new SSEClientTransport(endpoint.result, {
+		sseTransport = new SSEClientTransport(endpoint.result, {
 			redirectPolicy: 'follow',
 			eventSourceInit: {
 				fetch: async (url, init) =>
@@ -313,6 +314,9 @@ export async function connectMcpClient({
 		await client.connect(sseTransport);
 		return createResultOk(client);
 	} catch (error) {
+		// A failed start leaves the transport's EventSource retrying on its own, forever.
+		await Promise.resolve(sseTransport?.close()).catch(() => {});
+
 		const connectionError = error instanceof Error ? error : new Error(String(error));
 		if ((signal && connectionError.name === 'AbortError') || signal?.aborted) {
 			if (onAbort && signal) {

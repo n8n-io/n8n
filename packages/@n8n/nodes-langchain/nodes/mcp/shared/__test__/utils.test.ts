@@ -1343,6 +1343,24 @@ describe('utils', () => {
 				expect(originalClose).toHaveBeenCalledTimes(1);
 			});
 		});
+
+		describe('sse connection failure', () => {
+			it('should close the transport so its event stream stops reconnecting', async () => {
+				mockClient.connect.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+
+				const result = await connectMcpClient({
+					serverTransport: 'sse',
+					secureEgressFilter: createTestEgressFilter(),
+					endpointUrl: 'https://example.com',
+					name: 'test-client',
+					version: 1,
+				});
+
+				expect(result.ok).toBe(false);
+				const transport = vi.mocked(SSEClientTransport).mock.instances.at(-1);
+				expect(transport?.close).toHaveBeenCalledTimes(1);
+			});
+		});
 	});
 
 	describe('connectMcpClientForCredential', () => {
