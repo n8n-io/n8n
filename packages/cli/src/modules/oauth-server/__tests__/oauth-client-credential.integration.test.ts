@@ -10,6 +10,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { TrustedSourceEntity } from '@/modules/inbound-auth-core/database/entities/trusted-source.entity';
 import { createOwner, createServiceAccountWithProject } from '@test-integration/db/users';
 
+import { AccessToken } from '../database/entities/oauth-access-token.entity';
 import { OAuthClientCredential } from '../database/entities/oauth-client-credential.entity';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import { OAuthClientCredentialRepository } from '../database/repositories/oauth-client-credential.repository';
@@ -256,7 +257,15 @@ test('nothing of the account is left on either side when the service account is 
 	const account = await createServiceAccountWithProject();
 	const source = await createTrustedSource('system');
 	await clients.save(clientOf('owned', account.id));
-	await credentials.save(credentialOf('owned'));
+	const credential = await credentials.save(credentialOf('owned'));
+	const accessTokens = Container.get(DataSource).getRepository(AccessToken);
+	await accessTokens.insert({
+		token: 'a-token',
+		clientId: 'owned',
+		userId: account.id,
+		resource: 'https://n8n.example.com/api',
+		credentialId: credential.id,
+	});
 	await clientCredentials.insert({
 		serviceAccountId: account.id,
 		trustedSourceId: source,
@@ -269,5 +278,6 @@ test('nothing of the account is left on either side when the service account is 
 
 	expect(await clients.countBy({ serviceAccountId: account.id })).toBe(0);
 	expect(await credentials.count()).toBe(0);
+	expect(await accessTokens.count()).toBe(0);
 	expect(await clientCredentials.count()).toBe(0);
 });
