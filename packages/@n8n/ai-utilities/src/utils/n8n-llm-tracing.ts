@@ -79,14 +79,17 @@ export function usageMetadataTokensUsageParser(result: LLMResult): TokenUsageRes
 
 /** Anthropic Messages usage. Cached input tokens count as prompt tokens. */
 export function anthropicTokensUsageParser(result: LLMResult): TokenUsageResult {
-	const usage = (result?.llmOutput?.usage as
+	const usage = result.llmOutput?.usage as
 		| {
 				input_tokens: number;
 				output_tokens: number;
 				cache_creation_input_tokens?: number;
 				cache_read_input_tokens?: number;
 		  }
-		| undefined) ?? { input_tokens: 0, output_tokens: 0 };
+		| undefined;
+	// Streaming puts the counts on the message and already includes cached tokens in the input.
+	if (!usage) return usageMetadataTokensUsageParser(result);
+
 	const promptTokens =
 		usage.input_tokens +
 		(usage.cache_creation_input_tokens ?? 0) +
