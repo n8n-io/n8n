@@ -66,6 +66,8 @@ export interface ResolveContext {
 	inheritEnv?: boolean;
 	/** The public URL of the tunnel, when it runs. */
 	tunnelUrl?: string;
+	/** The environment name, then `_<id>` for an instance after the first. */
+	instanceKey?: string;
 }
 
 /** Parent shell keys that every component gets. */

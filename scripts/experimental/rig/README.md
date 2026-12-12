@@ -8,6 +8,7 @@ flowchart LR
   subgraph local["Local processes (your checkout)"]
     main["main-1..N"]
     worker["worker-1..N"]
+    webhook["webhook-1..N"]
     engine["engine (v2)"]
     launcher["launcher@…"] --> runners["runner-js / runner-py"]
   end
@@ -17,7 +18,7 @@ flowchart LR
     mail[Mailpit]
     tunnel[Cloudflare tunnel]
   end
-  main & worker --> pg & redis
+  main & worker & webhook --> pg & redis
   main & worker --> mail
   tunnel --> main
   main & worker & engine --> launcher
@@ -26,8 +27,9 @@ flowchart LR
 | Topology option | Values |
 |---|---|
 | Database | SQLite, Postgres |
+| Postgres and Redis | [Shared](#shared-services) by all shared environments, or dedicated |
 | Execution mode | Regular, queue |
-| Processes | One or more mains, workers |
+| Processes | One or more mains, workers, webhook processes |
 | Task runners | Through the launcher, or `direct` |
 | Engine v2 | Off, in-process (regular mode only), remote (also queue mode, optional mutual TLS) |
 | Extras | Public HTTPS URL, Mailpit, a stored [license](#licenses) |
@@ -88,6 +90,26 @@ External task runners need the
 one environment to another checkout, set `source: repo:<path>` in its
 `env.yaml`.
 
+An environment with `source: auto` (the default) has one instance for each
+checkout that runs it. An instance is a separate copy of the environment: its
+own data, logs, port slot, and containers. All instances share `env.yaml`, the
+env layers, the profiles, the license, and `secrets.env`, so they also share
+`N8N_ENCRYPTION_KEY`.
+
+- `rig` picks the instance from the checkout of the current directory. Outside
+  a checkout, it uses the checkout of `rig`.
+- The instance id is the directory name of the checkout, in lowercase letters,
+  digits, and dashes. When two checkouts have the same directory name, the
+  second id gets a short suffix.
+- The first checkout that starts the environment gets the first instance. The
+  first instance uses the directory, the slot, and the container names of the
+  environment, so environments from older versions of `rig` keep their data.
+- Each later checkout gets a new instance with a free slot at its first start.
+- An environment with `source: repo:<path>` has one instance.
+- Commands act on the instance of the current checkout. `rig ls` lists the
+  instances of each environment. `rig status` shows the instance and its
+  checkout.
+
 To run `rig` from a subdirectory, use `pnpm -w rig`, or add an alias:
 
 ```bash
@@ -104,7 +126,7 @@ pnpm rig up --detach                   # the same in the background (also -d). E
 pnpm rig attach                        # merged logs of the running components. q detaches
 pnpm rig clone <env> <new>             # copy an environment with fresh data
 pnpm rig stop                          # stop the components and services, keep the data
-pnpm rig stop --all                    # the same for every environment (also -a)
+pnpm rig stop --all                    # the same for every environment and instance (also -a)
 ```
 
 | Preset | Topology |
@@ -113,6 +135,7 @@ pnpm rig stop --all                    # the same for every environment (also -a
 | `postgres` | Postgres, regular mode, 1 main |
 | `queue` | Postgres, queue mode, 1 main, 1 worker |
 | `multi-main` | Postgres, queue mode, 2 mains, 1 worker |
+| `queue-webhook` | Postgres, queue mode, 1 main, 1 worker, 1 webhook process |
 | `enginev2-local` | Postgres, regular mode, 1 main, engine v2 in the main |
 | `enginev2-remote` | Postgres, queue mode, 1 main, 1 worker, engine v2 as a separate process |
 
@@ -147,6 +170,7 @@ keep the raw lines. `rig logs --raw` shows them.
 |---|---|
 | Regular mode | `main-1`, `launcher@main-1` |
 | Queue mode | `main-N`, `worker-N`, `launcher@worker-N` |
+| Queue mode with `webhooks: N` | The components of queue mode, plus `webhook-N` |
 | Engine v2 remote | The components of the mode, plus `engine` and `launcher@engine` |
 | `runners.via: direct` | No launchers. `runner-js@<host>` and `runner-py@<host>` for each process that runs tasks |
 
@@ -159,6 +183,23 @@ keep the raw lines. `rig logs --raw` shows them.
 - Use `runners.via: direct` (`--runners direct`) to debug a runner or to see
   its logs separately. `rig` gets the grant token from the broker, as the
   launcher does. A restart of a process also restarts its runners.
+
+### Webhook processes
+
+`webhooks: N` in `env.yaml` adds `webhook-1` to `webhook-N`. Each one runs
+`n8n webhook`. The wizard asks for them in queue mode.
+
+- The default is `0`, and the maximum is `2`. More would reach the ports of
+  the next slot.
+- They need queue mode. Engine v2 does not support them.
+- Ports: `webhook-N` listens on `5888 + 10 × (N - 1)`, plus the slot offset.
+  Mains start at `5678`, workers at `5778`, and the engine's port block at
+  `5878`. The engine's HTTP port is `3000 + 10 × slot`.
+- A webhook process serves only production webhook URLs. Call its port, for
+  example `http://localhost:5888/webhook/<path>`. The editor shows the URLs of
+  the main, and the mains also serve production webhooks.
+- They send their executions to the workers, so they get no launcher.
+- Env layers: `env/webhook.env` and `env/webhook-N.env`.
 
 ### Separate terminals
 
@@ -178,7 +219,7 @@ pnpm rig run worker -d # all workers in the background, then exit
 | `--wait-deps` | Wait for another terminal to start it |
 
 `--split` adds a window in tmux. Outside tmux, it creates and attaches the
-session `rig-<env>`.
+session `rig-<env>`, or `rig-<env>_<instance>` for an instance after the first.
 
 To use another terminal multiplexer, get the panes from `rig panes`. Run the
 `prepare` command once, then open one pane for each entry of `panes`. Each
@@ -198,10 +239,11 @@ URLs of an environment:
 | Field | Content |
 |---|---|
 | `schemaVersion` | `1`. A new version removes or changes a field. New fields keep the version |
-| `env`, `topology`, `slot` | The name of the environment, a summary of its topology, and its port slot |
+| `env`, `topology`, `slot` | The name of the environment, a summary of its topology, and the port slot of the instance |
 | `source` | The checkout that a start from the current directory uses |
+| `instance` | `id` and `checkout` of the [instance](#checkout). Before the first start of the instance, `id` is the id that it will get. Both are `null` when `rig` finds no checkout and no checkout has run the environment yet |
 | `urls` | `editor`, `mail`, and `public`. `null` when the environment does not have it |
-| `services[]` | `name`, `state` (`stopped` when there is no container), `health` (`null` without a health check), `ports`, `address` |
+| `services[]` | `name`, `state` (`stopped` when there is no container), `health` (`null` without a health check), `ports`, `address`, `shared` (`true` when the [shared services](#shared-services) serve it), `database` (the database of the instance in the shared Postgres, else `null`), `keyPrefixes` (the key prefixes of the instance in the shared Redis, else `null`) |
 | `components[]` | `name`, `kind`, `role`, `state` (`stopped`, `starting`, `ready`), `pid`, `ports`, `inspectPort`, `url` (mains), `startedAt`, `owner` (`null` in the background), `drift`, `source` |
 
 `rig panes --format json` has a `schemaVersion` too.
@@ -247,7 +289,7 @@ For a named tunnel:
 | Env vars | `N8N_WEBHOOK_URL` is the public URL. `N8N_PROXY_HOPS=1`. OAuth callback URLs use the public URL |
 | Editor | Stays on localhost |
 | New URL | Running components show drift |
-| Token | In the container env, not in the compose file or `ps`. `docker inspect rig-<env>-tunnel` shows it |
+| Token | In the container env, not in the compose file or `ps`. `docker inspect rig-<env>-tunnel` shows it (`rig-<env>_<instance>-tunnel` for an instance after the first) |
 | Show / open | `pnpm rig status` / `pnpm rig open --public` |
 
 ## Email
@@ -338,13 +380,20 @@ pnpm rig license rm stage
 ## Parallel environments
 
 Each environment has a port slot (`slot` in `env.yaml`, default `0`).
-Environments with different slots run at the same time.
+Environments with different slots run at the same time. The first
+[instance](#checkout) of an environment uses this slot. A later instance gets
+the lowest slot that no instance of any environment uses, at its first start.
+When no slot is free, the start fails.
+
+The slots go from `0` to `49`.
 
 | Ports | Offset for slot `k` |
 |---|---|
-| n8n | `+1000 × k` |
+| n8n, slots `0` to `24` | `+1000 × k` (editor on `5678`, `6678`, ..., `29678`) |
+| n8n, slots `25` to `49` | `+1000 × (k - 25) + 772` (editor on `6450`, `7450`, ..., `30450`) |
 | Engine | `+10 × k` |
 | Postgres, Redis, tunnel, Mailpit | `+k` |
+| [Shared](#shared-services) Postgres and Redis | None. Defaults `5431` and `6378`, set with `shared.postgresPort` / `shared.redisPort` |
 
 The wizard always asks for the ports. It offers the default ports (slot `0`)
 and own ports, which use the lowest free slot above `0`. It selects own ports,
@@ -353,12 +402,55 @@ no slot above `0` is free, it offers only the default ports.
 `rig create --slot auto` and `rig clone` pick a free slot. When another
 environment uses a port, `rig` names it and suggests a free slot.
 
+## Shared services
+
+Many environments and instances can share one Postgres and one Redis container. This saves memory on a laptop with many worktrees. `services` in `env.yaml` selects it:
+
+| Value | Postgres and Redis |
+|---|---|
+| `shared` | The containers of the compose project `rig-shared`, for all shared environments |
+| `dedicated` | Own containers for each instance, as in older versions of `rig` |
+
+- `rig create`, the wizard, and the presets write `services: shared`. `rig create --services dedicated` and the wizard can select `dedicated`.
+- An `env.yaml` without `services`, or with `services:` and only images or ports, is `dedicated`.
+- The long form is `services: { mode: shared }`. The `image` and `port` of `postgres` and `redis` apply only to `dedicated`.
+- The shared containers take the images of a dedicated environment from the checkout that first starts them, and keep them when a checkout with other images starts them. rig warns about the difference. To take the images of the current checkout, stop the shared services and delete `~/.local/share/rig/shared/compose.yaml`. A new Postgres major version cannot read the old data in `rig-shared-pgdata`. Mailpit and the tunnel stay in the containers of each instance.
+- `up`, `run`, and `services up` of a shared environment start the shared containers when they do not run.
+- `stop` keeps the shared containers running. `stop --all` stops them too.
+- `rig services down --shared` stops them. When components of a shared environment run, or an environment cannot load, it refuses. Add `--force` to stop them anyway.
+- The data stays in the volume `rig-shared-pgdata`.
+- A new environment cannot have the name `shared`. An older environment with this name still loads, so `destroy` can delete it, but its services do not start.
+
+Each instance has its own data in the shared containers:
+
+| Item | First instance | Later instance |
+|---|---|---|
+| Database | `n8n_<env>` | `n8n_<env>_<instance>` |
+| Engine v2 database | `engine_<env>` | `engine_<env>_<instance>` |
+| `QUEUE_BULL_PREFIX` | `bull_<env>` | `bull_<env>_<instance>` |
+| `N8N_REDIS_KEY_PREFIX` | `n8n_<env>` | `n8n_<env>_<instance>` |
+
+- `rig` creates the databases at start when they do not exist. A name longer than 63 characters ends in a short hash.
+- rig manages the prefixes. `rig env set` warns before a layer overrides them. `reset` and `destroy` delete only the keys under these prefixes.
+- `reset` drops the database of the instance, creates it again, and deletes the Redis keys of its prefixes. `reset` and `destroy` also delete the volume `rig-<instance>-pgdata` that a dedicated Postgres left before a switch to `shared`, when no container uses it.
+- `destroy` drops the databases and deletes the Redis keys of all instances of the environment, also of the instances whose checkout is gone, and also when `env.yaml` no longer says `shared`. `destroy` of an environment that never started the shared services does not start them.
+- `reset` and `destroy` never stop the shared containers. They start them when they do not run.
+- `rig psql` opens the database of the instance in the shared Postgres. `rig redis-cli` opens the shared Redis and shows the prefixes of the instance.
+- `rig status` shows `shared` and the database or the prefixes next to each shared service.
+
+| Port | Default | Change it |
+|---|---|---|
+| Postgres | `5431` | `pnpm rig config set shared.postgresPort 15431` |
+| Redis | `6378` | `pnpm rig config set shared.redisPort 16378` |
+
+The default ports are below the ports of slot `0`, so no slot uses them. A new port applies at the next start of a shared environment. Then restart the components of the other shared environments.
+
 ## Engine TLS
 
 `engineTls: true` (`--engine-tls`) turns on mutual TLS between the main and
 the engine in `engine: remote`. `rig` uses openssl to create a CA and one
-certificate for each plane in `engine-tls/`. It renews them before they
-expire.
+certificate for each plane in `engine-tls/` of each instance. It renews them
+before they expire.
 
 ## Env vars
 
@@ -372,7 +464,7 @@ flowchart LR
   L --> C["4. Profiles<br/>(in order)"]
   C --> D["5. secrets.env<br/>of the environment"]
   D --> E["6. env/shared.env"]
-  E --> F["7. env/&lt;role&gt;.env<br/>main, worker, engine, launcher"]
+  E --> F["7. env/&lt;role&gt;.env<br/>main, worker, webhook, engine, launcher"]
   F --> G["8. env/&lt;component&gt;.env<br/>e.g. worker-2"]
   G --> H["9. rig run -e K=V<br/>(not saved)"]
 ```
@@ -525,21 +617,21 @@ saves it in `secrets.backend` in the global config:
 
 | Command | Function |
 |---|---|
-| `create`, `ls`, `use`, `reset`, `destroy`, `clone` | Manage environments |
+| `create`, `ls`, `use`, `reset`, `destroy`, `clone` | Manage environments. `reset` deletes the data of the current instance. `destroy` deletes all instances. `clone` copies the configuration, not the instances |
 | `up`, `run`, `stop`, `restart`, `status`, `logs`, `open` | Run components. `up --detach` and `run --detach` run them in the background. `status --format json` is for scripts |
 | `attach` | Show the logs and the status line of the running components. `q` detaches |
 | `panes` | Print the panes of `up --split` for another terminal multiplexer |
-| `services up\|down` | Start or stop only the containers |
+| `services up\|down` | Start or stop only the containers. `services down --shared [--force]` stops the [shared services](#shared-services) |
 | `env browse\|set\|unset\|edit\|ls\|explain\|diff` | Read and change env vars |
 | `profile ls\|on\|off` | Turn profiles on or off |
 | `license ls\|add\|rm\|use\|off\|default` | Manage the stored [licenses](#licenses) and the license of the environment |
 | `secrets status\|encrypt\|use\|export-key\|import-key` | Manage the [encryption of secrets](#secrets-encryption) |
 | `exec <component> -- <cmd>` | Run a command with the env of a component |
 | `print <component> --format shell\|dotenv\|json\|vscode` | Print the resolved env, or VS Code launch configurations |
-| `psql`, `redis-cli` | Open a shell in a service container |
-| `config get\|set\|unset\|edit` | Read and change the global config: `launcher.path`, `launcher.version`, `container.runtime`, `browser`, `editor`, `license.default` |
+| `psql`, `redis-cli` | Open a shell in a service container. For a shared service, in the shared container |
+| `config get\|set\|unset\|edit` | Read and change the global config: `launcher.path`, `launcher.version`, `container.runtime`, `browser`, `editor`, `license.default`, `shared.postgresPort`, `shared.redisPort` |
 | `edit` | Open `env.yaml` in your editor, then check it |
-| `doctor` | Check the runtime, Node, Go, `uv`, the checkout and build, the launcher, ports, licenses, and secrets encryption |
+| `doctor` | Check the runtime, Node, Go, `uv`, the checkout and build, the launcher, ports, the shared services, licenses, and secrets encryption |
 
 To select an environment, `rig` uses the first of these:
 
@@ -556,11 +648,14 @@ To select an environment, `rig` uses the first of these:
 | `~/.config/rig/licenses/<name>.env` | Licenses | `RIG_CONFIG_DIR` |
 | `~/.config/rig/secrets.env` | Global secrets | `RIG_CONFIG_DIR` |
 | `~/.config/rig/secrets.key` | Secrets key, only with the `file` backend | `RIG_CONFIG_DIR` |
+| `~/.local/share/rig/shared/compose.yaml` | Compose file of the [shared services](#shared-services) | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/env.yaml` | Topology | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/env/*.env` | Env layers | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/secrets.env` | Generated and own secrets | `RIG_DATA_DIR` |
-| `~/.local/share/rig/envs/<name>/logs/` | One log file for each component | `RIG_DATA_DIR` |
-| `~/.local/share/rig/envs/<name>/data/` | User folders and binary data | `RIG_DATA_DIR` |
+| `~/.local/share/rig/envs/<name>/instances.json` | The checkout of each registered instance, and the slot of each later instance. The first instance uses the slot in `env.yaml`. A later instance whose checkout is gone keeps its id, without a slot, until the same checkout comes back | `RIG_DATA_DIR` |
+| `~/.local/share/rig/envs/<name>/logs/` | One log file for each component of the first instance | `RIG_DATA_DIR` |
+| `~/.local/share/rig/envs/<name>/data/` | User folders and binary data of the first instance | `RIG_DATA_DIR` |
+| `~/.local/share/rig/envs/<name>/instances/<id>/` | `logs/`, `data/`, and the runtime state of a later instance | `RIG_DATA_DIR` |
 | `~/.cache/rig/env-catalog/` | Env var catalog of each checkout | `RIG_CACHE_DIR` |
 | `~/.cache/rig/launcher/` | Launcher releases | `RIG_CACHE_DIR` |
 
@@ -574,4 +669,4 @@ and `$XDG_CACHE_HOME/rig` when you set these variables.
 | `pnpm --filter n8n-containers services` | Short-lived test containers | `pnpm dev` |
 | `rig` | Persistent containers | Full topology |
 
-Both read the image tags from `n8n-containers/test-containers.ts`.
+Both read the image tags from `n8n-containers/test-containers.ts`. The shared services of `rig` use the same tags.

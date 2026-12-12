@@ -19,7 +19,9 @@ import { RigError } from '../errors';
 import { editFile } from '../integrations/editor';
 import { requireLicense } from '../licenses';
 import { execInService, type ServiceName } from '../services/compose';
-import { requiredServices } from '../config/env-yaml';
+import { isSharedService, requiredServices, SHARED_SERVICES_NAME } from '../config/env-yaml';
+import type { RigEnv } from '../environment';
+import { sharedDatabase, sharedRedisPrefixes } from '../services/shared';
 import { CLI_DIR, userCwd } from '../source';
 import type { ProcessComponent } from '../topology/components';
 import { ui } from '../ui/output';
@@ -59,6 +61,7 @@ function shellQuote(value: string): string {
 const N8N_COMMANDS: Record<ProcessComponent['role'], string> = {
 	main: 'start',
 	worker: 'worker',
+	webhook: 'webhook',
 	engine: 'engine',
 };
 
@@ -132,7 +135,7 @@ export const printCommand = defineCommand({
 			case 'vscode': {
 				if (component.kind !== 'process') {
 					throw new RigError(
-						'The vscode format is for n8n processes: mains, workers, and the engine.',
+						'The vscode format is for n8n processes: mains, workers, webhook processes, and the engine.',
 					);
 				}
 				const configurations = vscodeConfigurations(
@@ -155,11 +158,11 @@ export const printCommand = defineCommand({
 	},
 });
 
-function serviceShell(service: ServiceName, command: string[]) {
+function serviceShell(service: ServiceName, command: (env: RigEnv) => string[]) {
 	return defineCommand({
 		meta: {
 			name: service === 'postgres' ? 'psql' : 'redis-cli',
-			description: `Open ${command[0]} in the ${service} container`,
+			description: `Open ${service === 'postgres' ? 'psql' : 'redis-cli'} in the ${service} container`,
 		},
 		args: { ...envArg },
 		run({ args }) {
@@ -167,13 +170,32 @@ function serviceShell(service: ServiceName, command: string[]) {
 			if (!requiredServices(env.topology).includes(service)) {
 				throw new RigError(`${env.name} does not use ${service}.`);
 			}
-			process.exitCode = execInService(env.name, service, command);
+			const shared = isSharedService(env.topology, service);
+			if (shared && service === 'redis') {
+				const prefixes = sharedRedisPrefixes(env.instanceKey);
+				console.error(
+					pc.dim(
+						`Shared Redis. The keys of ${env.instanceKey} start with ${prefixes.bull}: and ${prefixes.n8n}:.`,
+					),
+				);
+			}
+			process.exitCode = execInService(
+				shared ? SHARED_SERVICES_NAME : env.instanceKey,
+				service,
+				command(env),
+			);
 		},
 	});
 }
 
-export const psqlCommand = serviceShell('postgres', ['psql', '-U', 'postgres', '-d', 'n8n']);
-export const redisCliCommand = serviceShell('redis', ['redis-cli']);
+export const psqlCommand = serviceShell('postgres', (env) => [
+	'psql',
+	'-U',
+	'postgres',
+	'-d',
+	isSharedService(env.topology, 'postgres') ? sharedDatabase(env.instanceKey) : 'n8n',
+]);
+export const redisCliCommand = serviceShell('redis', () => ['redis-cli']);
 
 export const configCommand = defineCommand({
 	meta: {

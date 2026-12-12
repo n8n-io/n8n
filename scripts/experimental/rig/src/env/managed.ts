@@ -1,9 +1,15 @@
 import { join } from 'node:path';
 import { ENGINE_DATABASE, ENGINE_MODULE } from 'n8n-containers/services/engine';
 
-import { servicePort, type Topology } from '../config/env-yaml';
+import { isSharedService, servicePort, sharedServices, type Topology } from '../config/env-yaml';
 import { type EnginePlane, engineTlsEnv } from '../services/engine-tls';
 import type { EnvPaths } from '../config/paths';
+import {
+	hostPort,
+	sharedDatabase,
+	sharedEngineDatabase,
+	sharedRedisPrefixes,
+} from '../services/shared';
 import {
 	engineControlPlanePort,
 	engineHttpPort,
@@ -43,6 +49,12 @@ export interface ManagedContext {
 	repoRoot?: string;
 	/** The public URL of the tunnel, when it runs. */
 	tunnelUrl?: string;
+	/** The environment name, then `_<id>` for an instance after the first. Default: the environment name. */
+	instanceKey?: string;
+}
+
+function instanceKeyOf({ topology, instanceKey }: ManagedContext): string {
+	return instanceKey ?? topology.name;
 }
 
 /**
@@ -63,7 +75,7 @@ function tunnelEnv(
 function redisEnv(topology: Topology): Record<string, string> {
 	return {
 		QUEUE_BULL_REDIS_HOST: '127.0.0.1',
-		QUEUE_BULL_REDIS_PORT: String(servicePort(topology, 'redis')),
+		QUEUE_BULL_REDIS_PORT: String(hostPort(topology, 'redis')),
 	};
 }
 
@@ -80,9 +92,13 @@ function mailEnv(topology: Topology): Record<string, string> {
 	};
 }
 
-function engineDatabaseUrl(topology: Topology): string {
-	const port = servicePort(topology, 'postgres');
-	return `postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@127.0.0.1:${port}/${ENGINE_DATABASE}`;
+function engineDatabaseUrl(ctx: ManagedContext): string {
+	const { topology } = ctx;
+	const port = hostPort(topology, 'postgres');
+	const database = isSharedService(topology, 'postgres')
+		? sharedEngineDatabase(instanceKeyOf(ctx))
+		: ENGINE_DATABASE;
+	return `postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@127.0.0.1:${port}/${database}`;
 }
 
 function engineScheme(topology: Topology): 'http' | 'https' {
@@ -120,9 +136,10 @@ export function defaultProcessEnv(): Record<string, string> {
 
 /** Values that wire the topology together. `rig env set` warns before it overrides them. */
 export function managedProcessEnv(
-	{ topology, paths, tunnelUrl }: ManagedContext,
+	ctx: ManagedContext,
 	component: ProcessComponent,
 ): Record<string, string> {
+	const { topology, paths, tunnelUrl } = ctx;
 	const env: Record<string, string> = {
 		N8N_USER_FOLDER: paths.userFolder(component.name),
 		N8N_RUNNERS_BROKER_PORT: String(component.ports.broker),
@@ -132,6 +149,11 @@ export function managedProcessEnv(
 	if (topology.runners.mode === 'external') {
 		env.N8N_RUNNERS_BROKER_LISTEN_ADDRESS = '127.0.0.1';
 	}
+	if (sharedServices(topology).includes('redis')) {
+		const prefixes = sharedRedisPrefixes(instanceKeyOf(ctx));
+		env.QUEUE_BULL_PREFIX = prefixes.bull;
+		env.N8N_REDIS_KEY_PREFIX = prefixes.n8n;
+	}
 
 	if (component.role === 'engine') {
 		return {
@@ -139,7 +161,7 @@ export function managedProcessEnv(
 			N8N_ENABLED_MODULES: ENGINE_MODULE,
 			N8N_ENGINE_PORT: String(engineHttpPort(topology)),
 			N8N_ENGINE_HOST: '127.0.0.1',
-			N8N_ENGINE_DATABASE_URL: engineDatabaseUrl(topology),
+			N8N_ENGINE_DATABASE_URL: engineDatabaseUrl(ctx),
 			N8N_ENGINE_CONTROL_PLANE_BASE_URL: `${engineScheme(topology)}://127.0.0.1:${engineControlPlanePort(topology)}`,
 			...planeTlsEnv(topology, paths, 'engine'),
 			...sharedStorageEnv(paths),
@@ -155,10 +177,12 @@ export function managedProcessEnv(
 		Object.assign(env, {
 			DB_TYPE: 'postgresdb',
 			DB_POSTGRESDB_HOST: '127.0.0.1',
-			DB_POSTGRESDB_PORT: String(servicePort(topology, 'postgres')),
+			DB_POSTGRESDB_PORT: String(hostPort(topology, 'postgres')),
 			DB_POSTGRESDB_USER: POSTGRES_USER,
 			DB_POSTGRESDB_PASSWORD: POSTGRES_PASSWORD,
-			DB_POSTGRESDB_DATABASE: POSTGRES_DATABASE,
+			DB_POSTGRESDB_DATABASE: isSharedService(topology, 'postgres')
+				? sharedDatabase(instanceKeyOf(ctx))
+				: POSTGRES_DATABASE,
 		});
 	}
 
@@ -182,7 +206,7 @@ export function managedProcessEnv(
 		Object.assign(env, {
 			N8N_ENABLED_MODULES: ENGINE_MODULE,
 			N8N_ENGINE_MODE: 'in-process',
-			N8N_ENGINE_DATABASE_URL: engineDatabaseUrl(topology),
+			N8N_ENGINE_DATABASE_URL: engineDatabaseUrl(ctx),
 			N8N_ENGINE_DEFAULT_TYPE: 'v2',
 			// The main also runs the engine listeners. The slot keeps them apart from other environments.
 			N8N_ENGINE_PORT: String(engineHttpPort(topology)),

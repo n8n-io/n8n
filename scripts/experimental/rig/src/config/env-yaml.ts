@@ -24,7 +24,14 @@ export const engineModeSchema = z.enum(['off', 'in-process', 'remote']);
 export type EngineMode = z.infer<typeof engineModeSchema>;
 
 export const TUNNEL_METRICS_PORT = 20241;
-export const MAX_SLOT = 9;
+export const MAX_SLOT = 49;
+/** More webhook ports would reach the n8n ports of the next slot from the second row of slots. */
+export const MAX_WEBHOOKS = 2;
+/** The environment name that the shared services use for their compose project and containers. */
+export const SHARED_SERVICES_NAME = 'shared';
+/** Below the Postgres and Redis ports of slot 0, so no slot reaches them. */
+export const SHARED_POSTGRES_PORT = 5431;
+export const SHARED_REDIS_PORT = 6378;
 
 /**
  * A public HTTPS URL through a Cloudflare tunnel. `tunnel: cloudflare` is the
@@ -89,6 +96,8 @@ export const topologySchema = z
 		queue: z.boolean().default(false),
 		mains: z.number().int().min(1).max(10).default(1),
 		workers: z.number().int().min(0).max(10).default(0),
+		/** `n8n webhook` processes. They need queue mode. */
+		webhooks: z.number().int().min(0).max(MAX_WEBHOOKS).default(0),
 		runners: z
 			.object({
 				mode: z.enum(['internal', 'external']).default('external'),
@@ -104,8 +113,10 @@ export const topologySchema = z
 		tunnel: tunnelSchema,
 		mail: mailSchema,
 		/**
-		 * Port slot. Slot k adds 1000 * k to every n8n port and k to the service
-		 * ports, so environments with different slots can run at the same time.
+		 * Port slot, so environments with different slots can run at the same time.
+		 * Slots 0 to 24 move the n8n ports by 1000 * k, and slots 25 to 49 by
+		 * 1000 * (k - 25) + 772. The engine HTTP port moves by 10 * k, and the
+		 * service ports by k.
 		 */
 		slot: z.number().int().min(0).max(MAX_SLOT).default(0),
 		/** Profiles from ~/.config/rig/profiles, in layer order. A later profile wins. */
@@ -117,13 +128,23 @@ export const topologySchema = z
 			.string()
 			.regex(LICENSE_NAME_PATTERN, 'use lowercase letters, digits, - and _')
 			.optional(),
-		services: z
-			.object({
-				postgres: serviceSchema(5432),
-				redis: serviceSchema(6379),
-			})
-			.strict()
-			.default({}),
+		/**
+		 * `shared`: one Postgres and one Redis serve every shared environment, with
+		 * a database and key prefixes for each instance. `services: shared` is the
+		 * short form of `services: { mode: shared }`. The image and port of each
+		 * service apply only to `dedicated`.
+		 */
+		services: z.preprocess(
+			(value) => (typeof value === 'string' ? { mode: value } : value),
+			z
+				.object({
+					mode: z.enum(['dedicated', 'shared']).default('dedicated'),
+					postgres: serviceSchema(5432),
+					redis: serviceSchema(6379),
+				})
+				.strict()
+				.default({}),
+		),
 	})
 	.strict();
 
@@ -156,7 +177,11 @@ export function saveTopology(file: string, topology: Topology): void {
 	const header =
 		'# Topology of this rig environment. Run `rig status` after you change it.\n' +
 		'# Reference: scripts/experimental/rig/README.md in the n8n repository.\n';
-	writeFileSync(file, header + stringify(topology));
+	// Older rig checkouts reject unknown keys. Omit webhooks and the service mode at their defaults.
+	const { webhooks, ...rest } = topology;
+	const saved = webhooks > 0 ? topology : rest;
+	const { mode, ...services } = topology.services;
+	writeFileSync(file, header + stringify(mode === 'dedicated' ? { ...saved, services } : saved));
 }
 
 export type ServiceName = 'postgres' | 'redis' | 'tunnel' | 'mailpit';
@@ -169,6 +194,26 @@ export function requiredServices(topology: Topology): ServiceName[] {
 	if (topology.tunnel.provider === 'cloudflare') services.push('tunnel');
 	if (topology.mail.provider === 'mailpit') services.push('mailpit');
 	return services;
+}
+
+export type SharedServiceName = 'postgres' | 'redis';
+
+/** Whether the shared services serve this service of the topology. */
+export function isSharedService(
+	topology: Topology,
+	service: ServiceName,
+): service is SharedServiceName {
+	return topology.services.mode === 'shared' && (service === 'postgres' || service === 'redis');
+}
+
+/** The services of the topology that the shared services serve. */
+export function sharedServices(topology: Topology): SharedServiceName[] {
+	return requiredServices(topology).filter((service) => isSharedService(topology, service));
+}
+
+/** The services of the topology that run in the compose project of the instance. */
+export function dedicatedServices(topology: Topology): ServiceName[] {
+	return requiredServices(topology).filter((service) => !isSharedService(topology, service));
 }
 
 /**
@@ -202,6 +247,9 @@ export function describeTopology(topology: Topology): string {
 	if (topology.workers > 0) {
 		parts.push(`${topology.workers} worker${topology.workers > 1 ? 's' : ''}`);
 	}
+	if (topology.webhooks > 0) {
+		parts.push(`${topology.webhooks} webhook${topology.webhooks > 1 ? 's' : ''}`);
+	}
 	parts.push(
 		topology.runners.mode === 'external'
 			? `runners: ${topology.runners.languages.join('+')} via ${topology.runners.via}`
@@ -214,6 +262,7 @@ export function describeTopology(topology: Topology): string {
 		parts.push(`tunnel: ${topology.tunnel.hostname ?? 'cloudflare quick tunnel'}`);
 	}
 	if (topology.mail.provider === 'mailpit') parts.push('mail: mailpit');
+	if (sharedServices(topology).length > 0) parts.push('services: shared');
 	if (topology.license) parts.push(`license: ${topology.license}`);
 	if (topology.slot > 0) parts.push(`slot ${topology.slot}`);
 	return parts.join(' · ');
