@@ -17,7 +17,8 @@ type ExecutionTranscript = Pick<
 	| 'createdAt'
 	| 'inputMessages'
 	| 'stopReport'
->;
+> &
+	Partial<Pick<AgentExecution, 'startedAt' | 'stoppedAt'>>;
 
 type ToolCallTimelineEvent = Extract<TimelineEvent, { type: 'tool-call' }>;
 type ToolCallContentPart = AgentPersistedMessageContentPart & {
@@ -196,7 +197,12 @@ export function executionToMessagesDto(execution: ExecutionTranscript): AgentPer
 			segment.timeline?.push(event);
 			continue;
 		}
-		appendSegment({ ...segment, status: 'success', error: null });
+		appendSegment({
+			...segment,
+			status: 'success',
+			error: null,
+			stoppedAt: new Date(event.timestamp),
+		});
 		const input = execution.inputMessages?.find(({ id }) => id === event.messageId);
 		if (input) messages.push({ ...input, executionId: execution.id });
 		suffix = `:${event.messageId}`;
@@ -208,6 +214,7 @@ export function executionToMessagesDto(execution: ExecutionTranscript): AgentPer
 			inputMessages: [],
 			timeline: [],
 			createdAt: new Date(event.timestamp),
+			startedAt: new Date(event.timestamp),
 		};
 	}
 	appendSegment(segment);
@@ -285,6 +292,8 @@ function executionSegmentToMessagesDto(execution: ExecutionTranscript): AgentPer
 			...(executionError !== undefined ? { executionError } : {}),
 			...(guardrailStopCode !== undefined ? { guardrailStopCode } : {}),
 			createdAt,
+			...(execution.startedAt ? { turnStartedAt: execution.startedAt.toISOString() } : {}),
+			...(execution.stoppedAt ? { turnStoppedAt: execution.stoppedAt.toISOString() } : {}),
 		});
 	}
 

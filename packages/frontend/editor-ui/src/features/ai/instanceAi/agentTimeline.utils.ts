@@ -132,6 +132,11 @@ export function buildTimelineBlocks(
 	childrenById: Record<string, InstanceAiAgentNode>,
 	agentStatus: InstanceAiAgentNode['status'],
 	preferencesEnabled: boolean,
+	/**
+	 * Activity trace v2: every text entry is its own block, so narration shows
+	 * in its real place and never folds into a thinking block.
+	 */
+	textInPlace = false,
 ): TimelineBlock[] {
 	// A text entry is intermediate narration (part of the thinking trace) when
 	// trace content from the SAME model response follows it — i.e. the model
@@ -235,7 +240,7 @@ export function buildTimelineBlocks(
 		}
 
 		if (entry.type === 'text') {
-			if (isIntermediateText(entry, idx)) pushTrace(entry, idx);
+			if (!textInPlace && isIntermediateText(entry, idx)) pushTrace(entry, idx);
 			else pushStandalone({ type: 'text', key: `text-${idx}`, entry });
 			return;
 		}
@@ -305,7 +310,13 @@ export function buildTimelineBlocks(
 	// (cards, questions, child agents) settle it immediately, and so does text
 	// that outgrew the narration cap: it is a committed answer, so keeping the
 	// block behind it "thinking" reads as lag.
-	if (agentStatus === 'active') {
+	if (agentStatus === 'active' && textInPlace) {
+		// Text after the last thinking block settles it, but the run goes on, so
+		// it gets the same indicator as a committed answer below.
+		const last = blocks.at(-1);
+		if (last?.type === 'thinking') last.active = true;
+		else if (last?.type === 'text') blocks.push({ type: 'activity', key: 'activity' });
+	} else if (agentStatus === 'active') {
 		let activated = false;
 		let settledByNarrationCap = false;
 		for (let i = blocks.length - 1; i >= 0; i--) {

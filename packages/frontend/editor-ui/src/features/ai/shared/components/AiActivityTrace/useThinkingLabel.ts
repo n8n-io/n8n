@@ -1,5 +1,6 @@
 import { useI18n } from '@n8n/i18n';
 import { computed, onUnmounted, ref, watch } from 'vue';
+import { useActivityTraceV2Enabled } from '@/experiments/aiActivityTraceV2/useActivityTraceV2Enabled';
 import { useThinkingWordRotation } from '../../composables/useThinkingWords';
 import type { AiThinkingSegment } from './types';
 
@@ -24,9 +25,11 @@ export function formatThinkingDuration(totalSec: number): string {
  * Label of a thinking step. While active, it rotates thinking words, such as
  * "Pondering…". The trace text shows only in the
  * collapsed content. `meta` holds the elapsed time. When done, it reads "Thought for Ns".
+ * The variant of the activity trace v2 experiment reads only "Thinking…" and "Thought".
  */
 export function useThinkingLabel(source: () => ThinkingLabelSource) {
 	const i18n = useI18n();
+	const simple = useActivityTraceV2Enabled();
 
 	const nowMs = ref(Date.now());
 	const activeSinceMs = ref<number | null>(null);
@@ -37,7 +40,8 @@ export function useThinkingLabel(source: () => ThinkingLabelSource) {
 
 	/** Rotates only while no caller label replaces it. */
 	const thinkingWord = useThinkingWordRotation({
-		active: () => isCounting.value && !source().activityLabel && !source().idleLabel,
+		active: () =>
+			!simple.value && isCounting.value && !source().activityLabel && !source().idleLabel,
 	});
 
 	const elapsedSec = computed(() => {
@@ -82,6 +86,7 @@ export function useThinkingLabel(source: () => ThinkingLabelSource) {
 
 		if (!active) {
 			if (settledLabel) return settledLabel;
+			if (simple.value) return i18n.baseText('ai.thinking.simple.done');
 			const observed = settledElapsedSec.value >= 1 ? settledElapsedSec.value : undefined;
 			const duration =
 				durationSec === undefined
@@ -97,6 +102,7 @@ export function useThinkingLabel(source: () => ThinkingLabelSource) {
 		}
 
 		if (awaitingInput === true) return i18n.baseText('ai.thinking.waitingForInput');
+		if (simple.value) return i18n.baseText('ai.thinking.simple.active');
 
 		return activityLabel ?? idleLabel ?? thinkingWord.value ?? i18n.baseText('ai.thinking.active');
 	});
@@ -108,11 +114,13 @@ export function useThinkingLabel(source: () => ThinkingLabelSource) {
 	 */
 	const labelKey = computed(() => {
 		const { active, awaitingInput, activityLabel } = source();
-		return active && awaitingInput !== true && activityLabel ? 'activity' : label.value;
+		return !simple.value && active && awaitingInput !== true && activityLabel
+			? 'activity'
+			: label.value;
 	});
 
 	const meta = computed(() =>
-		isCounting.value && elapsedSec.value >= 1
+		!simple.value && isCounting.value && elapsedSec.value >= 1
 			? formatThinkingDuration(elapsedSec.value)
 			: undefined,
 	);

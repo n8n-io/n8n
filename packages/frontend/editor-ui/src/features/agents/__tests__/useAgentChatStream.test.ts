@@ -1,5 +1,5 @@
 /* eslint-disable import-x/no-extraneous-dependencies -- test-only */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import type * as AgentApiModule from '../composables/useAgentApi';
 import { ref, reactive, nextTick, effectScope, type Ref } from 'vue';
 import { flushPromises } from '@vue/test-utils';
@@ -5610,6 +5610,48 @@ describe('useAgentChatStream — queued submissions', () => {
 	});
 	afterEach(() => vi.unstubAllGlobals());
 
+	it('stops timing a turn when another execution starts before its terminal event', async () => {
+		const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+		const streams: Array<ReturnType<typeof makeControllableSseResponse>> = [];
+		const fetchMock = vi.fn(async (_url, init: RequestInit) => {
+			const id = String(streams.length + 1);
+			const events: AgentSseEvent[] = [
+				{ type: 'message-queued', queueId: id, sessionId: 'thread-1' },
+			];
+			if (id === '1') {
+				events.push(
+					{ type: 'execution-started', executionId: 'A', sessionId: 'thread-1' },
+					{ type: 'text-delta', id: 'reply', delta: 'First reply' },
+				);
+			}
+			const stream = makeControllableSseResponse(events, init?.signal ?? null);
+			streams.push(stream);
+			return stream.response;
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		const hook = buildHook('thread-1');
+		onTestFinished(() => {
+			hook.detachStream();
+			clock.mockRestore();
+		});
+		await hook.sendMessage('First');
+		await hook.sendMessage('Next');
+		expect(hook.messages.value.find(({ content }) => content === 'First reply')).toMatchObject({
+			status: 'streaming',
+			turnStartedAt: 1_000,
+		});
+
+		clock.mockReturnValue(5_000);
+		streams[1].emit([{ type: 'execution-started', executionId: 'B', sessionId: 'thread-1' }]);
+		await flushPromises();
+
+		expect(hook.messages.value.find(({ content }) => content === 'First reply')).toMatchObject({
+			status: 'success',
+			turnStartedAt: 1_000,
+			turnStoppedAt: 5_000,
+		});
+	});
+
 	it('clears discarded backend messages without sending them again', async () => {
 		const queued = { id: '2', message: 'Later', createdAt: new Date().toISOString() };
 		const streams: Array<ReturnType<typeof makeControllableSseResponse>> = [];
@@ -5868,6 +5910,8 @@ describe('useAgentChatStream — queued submissions', () => {
 					return stream.response;
 				}),
 			);
+			const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+			onTestFinished(() => clock.mockRestore());
 			const hook = buildHook('thread-1');
 			// The card is stale after a remote resume and has not refreshed in this tab.
 			hook.messages.value = [
@@ -5920,8 +5964,10 @@ describe('useAgentChatStream — queued submissions', () => {
 				},
 			};
 			getAgentChatQueueMock.mockResolvedValue({ items: [pending[0]], steerableExecutionId: 'A' });
+			streams[0].emit([{ type: 'text-delta', id: 'before', delta: 'before' }]);
+			await flushPromises();
+			clock.mockReturnValue(61_000);
 			streams[0].emit([
-				{ type: 'text-delta', id: 'before', delta: 'before' },
 				steered,
 				{ type: 'text-delta', id: 'after', delta: 'after' },
 				steered,
@@ -5941,6 +5987,9 @@ describe('useAgentChatStream — queued submissions', () => {
 				'after again',
 			]);
 			expect(hook.messages.value[3].id).toBe('stable-c');
+			expect(hook.messages.value[2]).toMatchObject({ turnStartedAt: 1_000, turnStoppedAt: 61_000 });
+			expect(hook.messages.value[4].turnStartedAt).toBe(61_000);
+			expect(hook.messages.value[4].turnStoppedAt).toBeUndefined();
 			expect(hook.queuedMessages.value.map(({ id }) => id)).toEqual(['2']);
 			expect(signals[2]?.aborted).toBe(true);
 			expect(signals[0]?.aborted).toBe(false);

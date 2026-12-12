@@ -8,6 +8,7 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { isRecord } from '@n8n/utils/is-record';
 import { computed, type FunctionalComponent } from 'vue';
+import { useActivityTraceV2Enabled } from '@/experiments/aiActivityTraceV2/useActivityTraceV2Enabled';
 import ChatMarkdown from '../ChatMarkdown/ChatMarkdown.vue';
 import ToolResultJson from '../ToolResult/ToolResultJson.vue';
 import ToolResultRenderer from '../ToolResult/ToolResultRenderer.vue';
@@ -16,6 +17,7 @@ import { groupActivityItems, hasToolBody, isToolGroupLoading } from './groupActi
 import type {
 	AiActivityItem,
 	AiActivityRenderItem,
+	AiActivityTextItem,
 	AiActivityThinkingItem,
 	AiActivityToolItem,
 } from './types';
@@ -30,7 +32,7 @@ const props = defineProps<{
  * Hooks for content that only one feature has. The trace renders all
  * shared presentation itself.
  */
-defineSlots<{
+const slots = defineSlots<{
 	/** Shows before the segments of a thinking step. */
 	'thinking-prepend'?: (props: { item: AiActivityThinkingItem }) => unknown;
 	/** Shows before the row of a tool call. */
@@ -39,13 +41,31 @@ defineSlots<{
 	'after-tool'?: (props: { item: AiActivityToolItem<TTool> }) => unknown;
 	/** Error callout of a tool call with `customErrorCallout`. */
 	'tool-error-callout'?: (props: { item: AiActivityToolItem<TTool> }) => unknown;
+	/** Replaces the default markdown of a text item. */
+	text?: (props: { item: AiActivityTextItem }) => unknown;
 }>();
 
 const i18n = useI18n();
+const activityTraceV2 = useActivityTraceV2Enabled();
 
-const renderItems = computed(() =>
-	groupActivityItems(props.items, { minGroupSize: props.groupSingleTool ? 1 : 2 }),
-);
+const renderItems = computed(() => {
+	const settledText = new Map<string, string>();
+	const items = props.items.filter((item) => {
+		if (!activityTraceV2.value || item.kind !== 'thinking' || item.active) return true;
+		const content = item.segments
+			.map((segment) => segment.content.trim())
+			.filter(Boolean)
+			.join('\n\n');
+		settledText.set(item.id, content);
+		return Boolean(content || slots['thinking-prepend']);
+	});
+	return groupActivityItems(items, { minGroupSize: props.groupSingleTool ? 1 : 2 }).map((item) => {
+		if (item.kind !== 'thinking') return item;
+		const content = settledText.get(item.id);
+		if (content === undefined) return item;
+		return { kind: 'settled-thinking' as const, id: item.id, thinking: item, content };
+	});
+});
 
 /** Renders the rows of a single call without a group around them. */
 const PassThrough: FunctionalComponent = (_, { slots }) => slots.default?.();
@@ -79,8 +99,16 @@ function toolArgs(tool: AiActivityToolItem<TTool>): Record<string, unknown> | un
 <template>
 	<div :class="$style.trace" data-test-id="ai-activity-trace">
 		<template v-for="item in renderItems" :key="item.id">
+			<template v-if="item.kind === 'settled-thinking'">
+				<slot name="thinking-prepend" :item="item.thinking" />
+				<div v-if="item.content" :class="$style.text" data-test-id="ai-activity-text">
+					<slot name="text" :item="{ kind: 'text', id: item.id, content: item.content }">
+						<ChatMarkdown :content="item.content" />
+					</slot>
+				</div>
+			</template>
 			<AiActivityThinkingStep
-				v-if="item.kind === 'thinking'"
+				v-else-if="item.kind === 'thinking'"
 				:segments="item.segments"
 				:active="item.active"
 				:awaiting-input="item.awaitingInput"
@@ -156,6 +184,12 @@ function toolArgs(tool: AiActivityToolItem<TTool>): Record<string, unknown> | un
 					{{ item.description }}
 				</N8nText>
 			</N8nAiActivityStep>
+
+			<div v-else-if="item.kind === 'text'" :class="$style.text" data-test-id="ai-activity-text">
+				<slot name="text" :item="item">
+					<ChatMarkdown :content="item.content" :streaming="item.streaming" />
+				</slot>
+			</div>
 		</template>
 	</div>
 </template>
@@ -177,6 +211,11 @@ function toolArgs(tool: AiActivityToolItem<TTool>): Record<string, unknown> | un
 
 .children {
 	margin-left: var(--spacing--xs);
+}
+
+.text {
+	margin-block: var(--spacing--2xs);
+	min-width: 0;
 }
 
 .description {

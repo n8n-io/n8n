@@ -166,6 +166,32 @@ describe('task summaries', () => {
 		expect([...getTaskSummaryGroupIds(messages, groups)]).toEqual([final.id]);
 	});
 
+	it('with ordered runs, folds the steps of one run into one summary group', () => {
+		const initial = planMessage(
+			planView({ document: { title: 'Research', items: [planTask(1)] } }),
+		);
+		const progress = (revision: number, status: 'in_progress' | 'done') => ({
+			...planMessage(
+				planView({ revision, document: { title: 'Research', items: [planTask(1, status)] } }),
+				{ tool: 'update_plan' },
+			),
+			executionId: 'parent',
+		});
+		const hidden = progress(2, 'in_progress');
+		const final = progress(3, 'done');
+		const messages: ChatMessage[] = [
+			initial,
+			{ id: 'user', role: 'user', content: 'Start' },
+			hidden,
+			{ id: 'empty', role: 'assistant', content: '', executionId: 'parent' },
+			final,
+		];
+		const groups = buildAgentPlanDisplayGroups(messages, { orderedRuns: true });
+
+		expect(groups.map((group) => group.id)).toEqual([initial.id, 'user', hidden.id]);
+		expect([...getTaskSummaryGroupIds(messages, groups)]).toEqual([hidden.id]);
+	});
+
 	it('keeps final result turns separate from partial result cards', () => {
 		const signal = {
 			tasks: [
@@ -263,6 +289,35 @@ describe('buildAgentPlanDisplayGroups', () => {
 		expect(
 			buildAgentPlanDisplayGroups([created, userMessage, eventless]).map((group) => group.id),
 		).not.toContain(eventless.id);
+	});
+
+	it('drops a hidden plan step whose reasoning moved into the preceding reply', () => {
+		const created = planMessage(initial);
+		const reply: ChatMessage = { id: 'reply', role: 'assistant', content: 'Working on it.' };
+		const hidden = update({
+			...progress,
+			items: progress.items.map((item) => ({ ...item, status: 'in_progress' })),
+		});
+		const reasoning: ChatMessage = {
+			id: 'reasoning-step',
+			role: 'assistant',
+			content: '',
+			thinkingSegments: [{ id: 'reasoning', content: 'Update the plan.' }],
+			renderParts: [{ type: 'reasoning', segmentId: 'reasoning' }],
+		};
+
+		const groups = buildAgentPlanDisplayGroups([
+			created,
+			{ id: 'user', role: 'user', content: 'Continue' },
+			reply,
+			hidden,
+			reasoning,
+		]);
+
+		expect(groups.map(({ id }) => id)).toEqual([created.id, 'user', reply.id]);
+		expect(groups.at(-1)?.kind === 'message' && groups.at(-1)).toMatchObject({
+			thinkingSegments: [{ id: 'reasoning', content: 'Update the plan.' }],
+		});
 	});
 
 	it('filters each plan call independently across messages', () => {

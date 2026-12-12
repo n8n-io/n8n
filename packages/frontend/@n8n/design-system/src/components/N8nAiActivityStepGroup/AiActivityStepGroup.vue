@@ -7,7 +7,7 @@ import N8nAiActivityStepButton from '../N8nAiActivityStepButton';
 import N8nAiActivityStepChevron from '../N8nAiActivityStepChevron';
 import N8nAnimatedCollapsibleContent from '../N8nAnimatedCollapsibleContent';
 
-withDefaults(
+const props = withDefaults(
 	defineProps<{
 		/** Text in the disclosure header. */
 		label: string;
@@ -19,12 +19,15 @@ withDefaults(
 		fullWidth?: boolean;
 		/** Place expanded content above or below the disclosure header. */
 		contentPosition?: 'above' | 'below';
+		/** `hidden` draws no rail: steps inside show as top-level rows. Groups inside keep their rail. */
+		rail?: 'visible' | 'hidden';
 	}>(),
 	{
 		size: 'medium',
 		loading: false,
 		fullWidth: false,
 		contentPosition: 'below',
+		rail: 'visible',
 	},
 );
 
@@ -34,7 +37,8 @@ defineSlots<{
 	'header-trailing'?: () => unknown;
 }>();
 
-provide(aiActivityStepGroupContext, true);
+/** Read once: the steps inside choose their row layout when they mount. */
+provide(aiActivityStepGroupContext, props.rail === 'visible');
 </script>
 
 <template>

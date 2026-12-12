@@ -307,6 +307,7 @@ export function convertDbMessages(
 					: null;
 		if (role === null) continue;
 
+		const messageId = msg.id ?? crypto.randomUUID();
 		let text = '';
 		let thinking = '';
 		const thinkingSegments: ThinkingSegment[] = [];
@@ -347,15 +348,17 @@ export function convertDbMessages(
 				});
 			} else if (part.type === 'host-event' && typeof part.name === 'string' && part.name) {
 				hostEvents.push({
-					id: `${msg.id}:host-event:${partIndex}`,
+					id: `${messageId}:host-event:${partIndex}`,
 					name: part.name,
 					...(typeof part.key === 'string' && part.key ? { key: part.key } : {}),
 					payload: part.payload ?? null,
 				});
 			} else if (part.type === 'reasoning' && part.text) {
 				thinking += part.text;
+				const segmentId = `${messageId}:reasoning:${partIndex}`;
+				renderParts.push({ type: 'reasoning', segmentId });
 				thinkingSegments.push({
-					id: `${msg.id}:reasoning:${partIndex}`,
+					id: segmentId,
 					content: part.text,
 					...(part.startTime !== undefined && { startTime: part.startTime }),
 					...(part.endTime !== undefined && { endTime: part.endTime }),
@@ -403,7 +406,7 @@ export function convertDbMessages(
 						: undefined;
 				const toolCall: ToolCall = {
 					tool: call.tool,
-					toolCallId: part.toolCallId ?? '',
+					toolCallId: part.toolCallId || `${messageId}:tool-call:${partIndex}`,
 					input: call.input,
 					...(output !== undefined && { output }),
 					...(canceled && { canceled }),
@@ -417,11 +420,13 @@ export function convertDbMessages(
 					displaySummary: summariseToolCall(call.tool, output, call.input),
 				};
 				toolCalls.push(toolCall);
+				renderParts.push({ type: 'tool-call', toolCallId: toolCall.toolCallId });
 				attachments.push(...newReplyAttachments(attachments, toolCall));
 				if (msg.executionStatus === 'cancelled') continue;
 
 				const rebuilt = rebuildInteractiveFromHistory(toolCall, extensions);
-				if (!rebuilt) continue;
+				// A generated ID identifies a trace row. Only persisted IDs can resume a call.
+				if (!rebuilt || (!part.toolCallId && rebuilt.resolvedAt === undefined)) continue;
 				if (rebuilt.resolvedAt === undefined && !failed && msg.executionStatus !== 'running') {
 					toolCall.state = TOOL_CALL_STATE.SUSPENDED;
 					status = CHAT_MESSAGE_STATUS.AWAITING_USER;
@@ -434,9 +439,11 @@ export function convertDbMessages(
 		// A malformed wire timestamp must not reach the transcript as NaN: it would
 		// silence every later timestamp divider in the chat.
 		const createdAt = msg.createdAt ? Date.parse(msg.createdAt) : NaN;
+		const turnStartedAt = msg.turnStartedAt ? Date.parse(msg.turnStartedAt) : NaN;
+		const turnStoppedAt = msg.turnStoppedAt ? Date.parse(msg.turnStoppedAt) : NaN;
 
 		const chatMessage: ChatMessage = {
-			id: msg.id ?? crypto.randomUUID(),
+			id: messageId,
 			role,
 			content: text,
 			...(role === CHAT_MESSAGE_ROLE.ASSISTANT && msg.stopReport ? { stopReport: true } : {}),
@@ -459,6 +466,8 @@ export function convertDbMessages(
 				? { guardrailStopCode: msg.guardrailStopCode }
 				: {}),
 			...(Number.isFinite(createdAt) && { createdAt }),
+			...(Number.isFinite(turnStartedAt) && { turnStartedAt }),
+			...(Number.isFinite(turnStoppedAt) && { turnStoppedAt }),
 		};
 		setMessageInteractives(chatMessage, interactives);
 		result.push(chatMessage);
