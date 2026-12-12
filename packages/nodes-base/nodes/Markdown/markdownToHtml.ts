@@ -1,5 +1,6 @@
 import MarkdownIt from 'markdown-it';
 import emojiPlugin from 'markdown-it-emoji';
+import type StateInline from 'markdown-it/lib/rules_inline/state_inline.mjs';
 import type Token from 'markdown-it/lib/token.mjs';
 
 export interface MarkdownToHtmlOptions {
@@ -98,69 +99,6 @@ const HTML_BLOCK_END_PATTERNS: Record<string, RegExp> = {
 	textarea: /<\/textarea>/i,
 };
 
-function preprocessOutsideFences(input: string, transformLine: (line: string) => string): string {
-	const lines = input.split('\n');
-	let fenceChar = '';
-	let fenceLen = 0;
-	let htmlBlockEnd: RegExp | null = null;
-	const result: string[] = [];
-
-	for (const line of lines) {
-		if (!htmlBlockEnd) {
-			const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-			if (fenceMatch) {
-				const marker = fenceMatch[1];
-				if (!fenceChar) {
-					fenceChar = marker[0];
-					fenceLen = marker.length;
-				} else if (
-					marker[0] === fenceChar &&
-					marker.length >= fenceLen &&
-					/^\s*$/.test(line.slice(fenceMatch[0].length))
-				) {
-					fenceChar = '';
-					fenceLen = 0;
-				}
-				result.push(line);
-				continue;
-			}
-		}
-
-		if (fenceChar) {
-			result.push(line);
-			continue;
-		}
-
-		if (htmlBlockEnd) {
-			result.push(line);
-			if (htmlBlockEnd.test(line)) {
-				htmlBlockEnd = null;
-			}
-			continue;
-		}
-
-		const rawHtmlOpen = /^ {0,3}<(pre|script|style|textarea)(?=[\s>]|$)/i.exec(line);
-		if (rawHtmlOpen) {
-			const endTag = HTML_BLOCK_END_PATTERNS[rawHtmlOpen[1].toLowerCase()];
-			if (endTag && !endTag.test(line)) {
-				htmlBlockEnd = endTag;
-			}
-			result.push(line);
-			continue;
-		}
-		if (/^ {0,3}<!--/.test(line)) {
-			if (!/-->/.test(line)) {
-				htmlBlockEnd = /-->/;
-			}
-			result.push(line);
-			continue;
-		}
-
-		result.push(transformLine(line));
-	}
-	return result.join('\n');
-}
-
 function transformOutsideCodeSpans(line: string, transform: (segment: string) => string): string {
 	let output = '';
 	let i = 0;
@@ -196,91 +134,60 @@ function transformOutsideCodeSpans(line: string, transform: (segment: string) =>
 }
 
 function preprocessMarkdown(markdown: string, options: MarkdownToHtmlOptions): string {
-	let text = markdown;
+	let fence = '';
+	let htmlBlockEnd: RegExp | undefined;
+	const lines = markdown.split('\n');
+	for (const [i, line] of lines.entries()) {
+		if (htmlBlockEnd) {
+			if (htmlBlockEnd.test(line)) htmlBlockEnd = undefined;
+			continue;
+		}
+		const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+		if (fence) {
+			if (marker?.[1].startsWith(fence) && !line.slice(marker[0].length).trim()) fence = '';
+			continue;
+		}
+		if (marker) {
+			fence = marker[1];
+			continue;
+		}
+		const tag = /^ {0,3}<(pre|script|style|textarea)(?=[\s>]|$)/i.exec(line)?.[1];
+		if (tag || /^ {0,3}<!--/.test(line)) {
+			htmlBlockEnd = tag ? HTML_BLOCK_END_PATTERNS[tag.toLowerCase()] : /-->/;
+			if (htmlBlockEnd.test(line)) htmlBlockEnd = undefined;
+			continue;
+		}
 
-	if (options.smartIndentationFix) {
-		text = preprocessOutsideFences(text, (line) => {
-			if (/^ {1,3}\S/.test(line) && !/^ {1,3}(?:[-*+]|\d+\.)\s/.test(line)) {
-				return line.replace(/^ {1,3}/, '');
+		let text = line;
+		if (options.smartIndentationFix && !/^ {1,3}(?:[-*+]|\d+\.)\s/.test(text)) {
+			text = text.replace(/^ {1,3}(?=\S)/, '');
+		}
+		if (!options.requireSpaceBeforeHeadingText) {
+			text = text.replace(/^( {0,3}#{1,6})([^\s#])/, '$1 $2');
+		}
+		lines[i] = text;
+		if (
+			!options.backslashEscapesHTMLTags &&
+			!options.literalMidWordAsterisks &&
+			!options.parseImgDimensions
+		)
+			continue;
+		lines[i] = transformOutsideCodeSpans(text, (segment) => {
+			let result = segment;
+			if (options.backslashEscapesHTMLTags) {
+				result = result.replace(/\\<(\/?[a-zA-Z][^>\n]*)>/g, '&lt;$1&gt;');
 			}
-			return line;
-		});
-	}
-
-	if (!options.requireSpaceBeforeHeadingText) {
-		text = preprocessOutsideFences(text, (line) =>
-			line.replace(/^( {0,3}#{1,6})([^\s#])/, '$1 $2'),
-		);
-	}
-
-	if (options.backslashEscapesHTMLTags) {
-		text = preprocessOutsideFences(text, (line) =>
-			transformOutsideCodeSpans(line, (segment) =>
-				segment.replace(/\\<(\/?[a-zA-Z][^>\n]*)>/g, '&lt;$1&gt;'),
-			),
-		);
-	}
-
-	if (options.literalMidWordAsterisks) {
-		text = preprocessOutsideFences(text, (line) =>
-			transformOutsideCodeSpans(line, (segment) => segment.replace(/(?<=\w)\*(?=\w)/g, '\\*')),
-		);
-	}
-
-	if (options.parseImgDimensions) {
-		text = preprocessOutsideFences(text, (line) =>
-			transformOutsideCodeSpans(line, (segment) =>
-				segment.replace(
+			if (options.literalMidWordAsterisks) result = result.replace(/(?<=\w)\*(?=\w)/g, '\\*');
+			if (options.parseImgDimensions) {
+				result = result.replace(
 					/!\[([^\]]*)\]\((\S+)\s+=(\d+(?:px|em|rem|%)?|\*)x(\d+(?:px|em|rem|%)?|\*)\)/g,
 					'![$1]($2 "__n8n_dim__$3x$4")',
-				),
-			),
-		);
-	}
-
-	if (options.splitAdjacentBlockquotes) {
-		const lines = text.split('\n');
-		let fenceChar = '';
-		let fenceLen = 0;
-		const out: string[] = [];
-		for (let i = 0; i < lines.length; i++) {
-			const line = lines[i];
-			const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-			if (fenceMatch) {
-				const marker = fenceMatch[1];
-				if (!fenceChar) {
-					fenceChar = marker[0];
-					fenceLen = marker.length;
-				} else if (
-					marker[0] === fenceChar &&
-					marker.length >= fenceLen &&
-					/^\s*$/.test(line.slice(fenceMatch[0].length))
-				) {
-					fenceChar = '';
-					fenceLen = 0;
-				}
-				out.push(line);
-				continue;
+				);
 			}
-			out.push(line);
-			if (
-				!fenceChar &&
-				line.startsWith('>') &&
-				i + 2 < lines.length &&
-				lines[i + 1].trim() === ''
-			) {
-				let next = i + 1;
-				while (next < lines.length && lines[next].trim() === '') next++;
-				if (next < lines.length && lines[next].startsWith('>')) {
-					out.push('', '<!-- -->', '');
-					i = next - 1;
-				}
-			}
-		}
-		text = out.join('\n');
+			return result;
+		});
 	}
-
-	return text;
+	return lines.join('\n');
 }
 
 function applyHeadingRules(md: MarkdownIt, options: MarkdownToHtmlOptions): void {
@@ -507,9 +414,9 @@ function applyListIndentation(md: MarkdownIt, relaxed: boolean): void {
 	});
 }
 
-function applyUnderscoreEmphasis(md: MarkdownIt): void {
+function applyUnderscoreEmphasis(md: MarkdownIt, literalMidWord: boolean): void {
 	// Linkify runs after emphasis. Keep underscores within an address out of the delimiter list.
-	let current: MarkdownIt.StateInline | undefined;
+	let current: StateInline | undefined;
 	let links: Array<{ index: number; lastIndex: number }> = [];
 	md.inline.ruler.before('emphasis', 'n8n_underscores', (state, silent) => {
 		if (silent || state.src[state.pos] !== '_') return false;
@@ -519,8 +426,13 @@ function applyUnderscoreEmphasis(md: MarkdownIt): void {
 				links = md.linkify.match(state.src)?.reverse() ?? [];
 			}
 			while (links.length && links[links.length - 1].lastIndex <= state.pos) links.pop();
-			if (links.length && links[links.length - 1].index <= state.pos) return false;
+			if (links.length && links[links.length - 1].index <= state.pos) {
+				state.pending += '_';
+				state.pos++;
+				return true;
+			}
 		}
+		if (literalMidWord) return false;
 
 		// Use the same word boundaries as asterisks. markdown-it pairs and renders the delimiters.
 		const run = state.scanDelims(state.pos, true);
@@ -608,10 +520,18 @@ export function convertMarkdownToHtml(
 	if (options.simplifiedAutoLink) {
 		applyAutoLinks(md, Boolean(options.excludeTrailingPunctuationFromURLs));
 	}
-	if (!options.literalMidWordUnderscores) {
-		applyUnderscoreEmphasis(md);
-	}
+	applyUnderscoreEmphasis(md, Boolean(options.literalMidWordUnderscores));
 	applyListIndentation(md, Boolean(options.disableForced4SpacesIndentedSublists));
+	if (!options.splitAdjacentBlockquotes) {
+		// markdown-it splits adjacent quotes by default. Join only the parsed quote boundaries.
+		md.core.ruler.push('n8n_join_quotes', (state) => {
+			state.tokens = state.tokens.filter((token, i, tokens) => {
+				if (token.type === 'blockquote_close') return tokens[i + 1]?.type !== 'blockquote_open';
+				if (token.type === 'blockquote_open') return tokens[i - 1]?.type !== 'blockquote_close';
+				return true;
+			});
+		});
+	}
 	if (options.ghCodeBlocks === false) {
 		md.disable('fence');
 	}
@@ -688,10 +608,6 @@ export function convertMarkdownToHtml(
 
 	const prepared = preprocessMarkdown(markdown, options);
 	let rendered = md.render(prepared).trimEnd();
-
-	if (options.splitAdjacentBlockquotes) {
-		rendered = rendered.replace(/\n<!-- -->\n/g, '\n');
-	}
 
 	if (options.completeHTMLDocument) {
 		rendered = `<!DOCTYPE HTML>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body>\n${rendered}\n</body>\n</html>`;

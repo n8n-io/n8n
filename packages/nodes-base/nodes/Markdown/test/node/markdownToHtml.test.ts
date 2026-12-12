@@ -66,6 +66,23 @@ describe('convertMarkdownToHtml', () => {
 		).toBe(`${paragraph}\n${paragraph}`);
 	});
 
+	it.each([false, true])(
+		'keeps paired underscores inside automatic links with literalMidWordUnderscores=%s',
+		(literalMidWordUnderscores) => {
+			const html = convertMarkdownToHtml(
+				'see www.example.com/_foo_ and mail _a_@example.com then _ok_',
+				{
+					simplifiedAutoLink: true,
+					encodeEmails: false,
+					literalMidWordUnderscores,
+				},
+			);
+			expect(html).toBe(
+				'<p>see <a href="http://www.example.com/_foo_">www.example.com/_foo_</a> and mail <a href="mailto:_a_@example.com">_a_@example.com</a> then <em>ok</em></p>',
+			);
+		},
+	);
+
 	it('keeps punctuation outside explicit links and email autolinks', () => {
 		const html = convertMarkdownToHtml('[Docs](https://example.com)! <user@example.com>.', {
 			simplifiedAutoLink: true,
@@ -289,7 +306,7 @@ describe('convertMarkdownToHtml', () => {
 		expect(fenced).toBe('<pre><code>#NotAHeading\n</code></pre>');
 	});
 
-	it('supports wildcard image dimensions, smartIndentationFix, and splitAdjacentBlockquotes', () => {
+	it('supports wildcard image dimensions and smartIndentationFix', () => {
 		expect(
 			convertMarkdownToHtml('![w](https://example.com/a.png =100x*)', {
 				parseImgDimensions: true,
@@ -304,11 +321,14 @@ describe('convertMarkdownToHtml', () => {
 		expect(convertMarkdownToHtml('  indented text', { smartIndentationFix: true })).toBe(
 			'<p>indented text</p>',
 		);
+	});
 
-		const split = convertMarkdownToHtml('> first\n\n> second', {
-			splitAdjacentBlockquotes: true,
-		});
-		expect(split).toBe(
+	it('groups adjacent quoted paragraphs unless splitAdjacentBlockquotes is enabled', () => {
+		const input = '> first\n\n> second';
+		expect(convertMarkdownToHtml(input)).toBe(
+			'<blockquote>\n<p>first</p>\n<p>second</p>\n</blockquote>',
+		);
+		expect(convertMarkdownToHtml(input, { splitAdjacentBlockquotes: true })).toBe(
 			'<blockquote>\n<p>first</p>\n</blockquote>\n<blockquote>\n<p>second</p>\n</blockquote>',
 		);
 	});
