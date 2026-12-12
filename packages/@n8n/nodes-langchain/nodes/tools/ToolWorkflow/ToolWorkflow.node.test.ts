@@ -269,6 +269,28 @@ describe('ToolWorkflowV1', () => {
 		return { ctx, logAiEvent };
 	};
 
+	it('links each parallel call to its own child execution', async () => {
+		const { ctx } = createContext();
+		vi.mocked(ctx.addInputData).mockReturnValueOnce({ index: 0 }).mockReturnValueOnce({ index: 1 });
+		for (const index of [0, 1]) {
+			vi.mocked(ctx.executeWorkflow).mockResolvedValueOnce({
+				data: [[{ json: { index } }]],
+				executionId: `child-${index}`,
+			});
+		}
+		const node = new ToolWorkflow().nodeVersions[1.3] as ToolWorkflowV1;
+		const { response } = await node.supplyData.call(ctx, 0);
+		const tool = response as DynamicTool;
+
+		await Promise.all([tool.invoke('A'), tool.invoke('B')]);
+
+		for (const index of [0, 1]) {
+			expect(ctx.addOutputData).toHaveBeenCalledWith('ai_tool', index, [[{ json: { index } }]], {
+				subExecution: { workflowId: 'wf-id', executionId: `child-${index}` },
+			});
+		}
+	});
+
 	it('should emit ai-tool-called on successful invocation', async () => {
 		const { ctx, logAiEvent } = createContext();
 		const mockExecuteWorkflowResponse: ExecuteWorkflowData = {

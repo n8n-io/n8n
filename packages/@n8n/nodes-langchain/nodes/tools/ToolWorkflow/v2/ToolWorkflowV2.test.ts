@@ -100,6 +100,42 @@ describe('WorkflowTool::WorkflowToolService', () => {
 			expect(result).toHaveProperty('description', 'Test Description');
 		});
 
+		it('links each parallel call to its own child execution', async () => {
+			vi.mocked(context.getNodeParameter).mockImplementation((key, _index, fallback) => {
+				if (key === 'source') return 'database';
+				if (key === 'workflowId') return { value: 'child' };
+				return fallback;
+			});
+			vi.mocked(context.getWorkflowDataProxy).mockReturnValue({
+				$execution: { id: 'parent' },
+				$workflow: { id: 'main' },
+			} as unknown as IWorkflowDataProxyData);
+			vi.mocked(context.cloneWith).mockImplementation(({ runIndex }) => ({
+				...context,
+				executeWorkflow: async () => ({
+					executionId: `child-${runIndex}`,
+					data: [[{ json: { runIndex } }]],
+				}),
+			}));
+			const tool = await service.createTool({
+				ctx: context,
+				name: 'Lookup',
+				description: 'Look up a record',
+				itemIndex: 0,
+			});
+
+			await Promise.all([tool.invoke('A'), tool.invoke('B')]);
+
+			for (const runIndex of [0, 1]) {
+				expect(context.addOutputData).toHaveBeenCalledWith(
+					'ai_tool',
+					runIndex,
+					[[{ json: { runIndex } }]],
+					{ subExecution: { workflowId: 'child', executionId: `child-${runIndex}` } },
+				);
+			}
+		});
+
 		it('should create a tool that can handle successful execution', async () => {
 			const toolParams = {
 				ctx: context,
