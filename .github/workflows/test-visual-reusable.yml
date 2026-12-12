@@ -1,0 +1,115 @@
+name: 'Test: Visual'
+
+# Compares the design-system screenshots of a PR with its base. A changed or
+# new screenshot fails `Visual tests` until someone with write access adds the
+# `visual:approved` label. The design-system README, "Visual tests", tells how
+# to read the result and approve it.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Commit to test: the PR merge commit.'
+        required: true
+        type: string
+      base-ref:
+        description: 'Commit to compare with: the base branch tip, the first parent of ref.'
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  # Runs PR code (the Vite config and the stories), so its token can only read
+  # the repository contents.
+  render:
+    name: Render screenshots
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+      new: ${{ steps.compare.outputs.new }}
+      errors: ${{ steps.compare.outputs.errors }}
+    steps:
+      - name: Checkout
+        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        with:
+          ref: ${{ inputs.ref }}
+          # The merge commit and its parents, so the base renders from the same clone.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: ''
+
+      # The `visual` filter leaves out packages that no screenshot loads. This
+      # test fails when a design-system file starts to import one of them. It
+      # runs here, so that it runs on each PR that changes the design system.
+      - name: Check the visual inputs
+        run: node --test .github/scripts/visual/visual-imports.test.mjs
+
+      - name: Compare screenshots
+        id: compare
+        env:
+          BASE_REF: ${{ inputs.base-ref }}
+          REFERENCE_DIR: ${{ runner.temp }}/visual-references
+          DIFF_ARTIFACT_DIR: ${{ runner.temp }}/visual-test-diffs
+        run: node .github/scripts/visual/compare-visual.mjs
+
+      - name: Upload diff images
+        if: steps.compare.outputs.changed != '0' || steps.compare.outputs.new != '0' || steps.compare.outputs.errors != '0'
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: visual-test-diffs
+          path: ${{ runner.temp }}/visual-test-diffs
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Fail on render errors
+        if: steps.compare.outputs.errors != '0'
+        env:
+          ERRORS: ${{ steps.compare.outputs.errors }}
+        run: |
+          echo "::error::The head render has ${ERRORS} errors. The job summary lists them. The visual:approved label does not approve errors."
+          exit 1
+
+  # The label check. `handle-visual-approval-label` re-runs only this job, which
+  # keeps the render job's outputs, so an approval takes seconds.
+  visual-tests:
+    name: Visual tests
+    needs: render
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    # `issues: read` gives the label events, and `actions: read` the push time.
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      issues: read
+    steps:
+      - name: Pass with no visual changes
+        if: needs.render.outputs.changed == '0' && needs.render.outputs.new == '0'
+        run: echo 'No changed or new screenshots.'
+
+      # Only the `.github` scripts: this job runs no package or story code.
+      - name: Checkout
+        if: needs.render.outputs.changed != '0' || needs.render.outputs.new != '0'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - name: Check visual approval
+        if: needs.render.outputs.changed != '0' || needs.render.outputs.new != '0'
+        uses: ./.github/actions/run-workflow-script
+        env:
+          VISUAL_CHANGED: ${{ needs.render.outputs.changed }}
+          VISUAL_NEW: ${{ needs.render.outputs.new }}
+        with:
+          script: .github/scripts/visual/check-visual-approval.mjs
+          github-token: ${{ secrets.GITHUB_TOKEN }}
