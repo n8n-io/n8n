@@ -36,6 +36,8 @@ export const chatHubLLMProviderSchema = z.enum([
 	'cohere',
 	'mistralCloud',
 	'nvidia',
+	'opencode',
+	'opencodeGo',
 ]);
 
 export type ChatHubLLMProvider = z.infer<typeof chatHubLLMProviderSchema>;
@@ -102,6 +104,8 @@ export const PROVIDER_CREDENTIAL_TYPE_MAP: Record<ChatHubLLMProvider, string> = 
 	cohere: 'cohereApi',
 	mistralCloud: 'mistralCloudApi',
 	nvidia: 'nvidiaApi',
+	opencode: 'openAiApi',
+	opencodeGo: 'openAiApi',
 };
 
 export const VECTOR_STORE_PROVIDER_CREDENTIAL_TYPE_MAP: Record<ChatHubVectorStoreProvider, string> =
@@ -189,6 +193,16 @@ const nvidiaModelSchema = z.object({
 	model: z.string(),
 });
 
+const opencodeModelSchema = z.object({
+	provider: z.literal('opencode'),
+	model: z.string(),
+});
+
+const opencodeGoModelSchema = z.object({
+	provider: z.literal('opencodeGo'),
+	model: z.string(),
+});
+
 const n8nModelSchema = z.object({
 	provider: z.literal('n8n'),
 	workflowId: z.string(),
@@ -215,6 +229,8 @@ export const chatHubConversationModelSchema = z.discriminatedUnion('provider', [
 	cohereModelSchema,
 	mistralCloudModelSchema,
 	nvidiaModelSchema,
+	opencodeModelSchema,
+	opencodeGoModelSchema,
 	n8nModelSchema,
 	chatAgentSchema,
 ]);
@@ -234,6 +250,8 @@ export type ChatHubDeepSeekModel = z.infer<typeof deepSeekModelSchema>;
 export type ChatHubCohereModel = z.infer<typeof cohereModelSchema>;
 export type ChatHubMistralCloudModel = z.infer<typeof mistralCloudModelSchema>;
 export type ChatHubNvidiaModel = z.infer<typeof nvidiaModelSchema>;
+export type ChatHubOpencodeModel = z.infer<typeof opencodeModelSchema>;
+export type ChatHubOpencodeGoModel = z.infer<typeof opencodeGoModelSchema>;
 export type ChatHubBaseLLMModel =
 	| ChatHubOpenAIModel
 	| ChatHubAnthropicModel
@@ -249,7 +267,9 @@ export type ChatHubBaseLLMModel =
 	| ChatHubDeepSeekModel
 	| ChatHubCohereModel
 	| ChatHubMistralCloudModel
-	| ChatHubNvidiaModel;
+	| ChatHubNvidiaModel
+	| ChatHubOpencodeModel
+	| ChatHubOpencodeGoModel;
 
 export type ChatHubN8nModel = z.infer<typeof n8nModelSchema>;
 export type ChatHubCustomAgentModel = z.infer<typeof chatAgentSchema>;
@@ -316,6 +336,8 @@ export const emptyChatModelsResponse: ChatModelsResponse = {
 	cohere: { models: [] },
 	mistralCloud: { models: [] },
 	nvidia: { models: [] },
+	opencode: { models: [] },
+	opencodeGo: { models: [] },
 	n8n: { models: [] },
 	'custom-agent': { models: [] },
 };

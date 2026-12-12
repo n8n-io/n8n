@@ -3,6 +3,7 @@ import { parseGoogleVertexServiceAccount } from '@n8n/ai-utilities/agent-config'
 import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
 import { EventService, CredentialsFinderService } from '@n8n/backend-services';
 import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
 import {
@@ -169,6 +170,8 @@ export { CREDENTIAL_TO_MODEL_PROVIDER };
 /** Fields that contain the base URL per credential type. */
 const URL_FIELD_MAP: Record<string, string> = {
 	openAiApi: 'url',
+	openCodeApi: 'url',
+	openCodeGoApi: 'url',
 	anthropicApi: 'url',
 	googlePalmApi: 'host',
 	customModelEndpointApi: 'url',
@@ -258,7 +261,18 @@ function validateModelCredential({
 	);
 }
 
-function modelCredentialHeaders(
+export const opencodeSessionIds = new Map<string, string>();
+
+export function opencodeSessionIdFor(baseUrl: string): string {
+	let id = opencodeSessionIds.get(baseUrl);
+	if (!id) {
+		id = `ses_${randomUUID()}`;
+		opencodeSessionIds.set(baseUrl, id);
+	}
+	return id;
+}
+
+export function modelCredentialHeaders(
 	credentialType: string,
 	data: Record<string, unknown>,
 ): Record<string, string> | undefined {
@@ -275,6 +289,31 @@ function modelCredentialHeaders(
 	) {
 		const headerName = data.headerName.trim();
 		if (headerName) headers[headerName] = data.headerValue;
+	}
+	// OpenCode (Go and Zen) require a stable session id on every request.
+	// Inject it automatically for OpenCode credential types, unless the caller
+	// already provided one via a custom header. Also inject for openAiApi
+	// credentials pointing at an OpenCode host (backward compat).
+	const isOpenCodeCredential =
+		credentialType === 'openCodeApi' ||
+		credentialType === 'openCodeGoApi' ||
+		(credentialType === 'openAiApi' &&
+			typeof data.url === 'string' &&
+			(() => {
+				try {
+					return new URL(data.url).hostname === 'opencode.ai';
+				} catch {
+					return false;
+				}
+			})());
+	if (isOpenCodeCredential) {
+		const baseUrl = typeof data.url === 'string' ? data.url : '';
+		if (!Object.keys(headers).some((name) => name.toLowerCase() === 'x-opencode-session')) {
+			headers['x-opencode-session'] = opencodeSessionIdFor(baseUrl || credentialType);
+		}
+		if (!Object.keys(headers).some((name) => name.toLowerCase() === 'x-opencode-client')) {
+			headers['x-opencode-client'] = 'n8n';
+		}
 	}
 	return Object.keys(headers).length ? headers : undefined;
 }
@@ -2139,8 +2178,9 @@ export class InstanceAiSettingsService {
 	private environmentModelHeaders(): Record<string, string> | undefined {
 		const raw = this.config.modelHeaders;
 		const invalidNames: string[] = [];
-		const headers = parseModelHeadersJson(raw, (name) => invalidNames.push(name));
-		const unusable = raw.trim() && (!headers || invalidNames.length > 0);
+		const parsed = parseModelHeadersJson(raw, (name) => invalidNames.push(name));
+		const headers: Record<string, string> = parsed ? { ...parsed } : {};
+		const unusable = raw.trim() && (!parsed || invalidNames.length > 0);
 		if (unusable && !this.warnedInvalidModelHeaders) {
 			this.warnedInvalidModelHeaders = true;
 			const ignored = invalidNames.length > 0 ? `the entries ${invalidNames.join(', ')}` : 'it';
@@ -2150,7 +2190,25 @@ export class InstanceAiSettingsService {
 					`N8N_INSTANCE_AI_MODEL_HEADERS is not a JSON object of valid HTTP headers; ignoring ${ignored}`,
 				);
 		}
-		return headers;
+		const modelUrl = this.config.modelUrl.trim();
+		let isOpenCodeHost = false;
+		try {
+			isOpenCodeHost = new URL(modelUrl).hostname === 'opencode.ai';
+		} catch {
+			isOpenCodeHost = false;
+		}
+		if (isOpenCodeHost) {
+			const hasSession = Object.keys(headers).some(
+				(name) => name.toLowerCase() === 'x-opencode-session',
+			);
+			if (!hasSession) {
+				headers['x-opencode-session'] = opencodeSessionIdFor(modelUrl);
+			}
+			if (!Object.keys(headers).some((name) => name.toLowerCase() === 'x-opencode-client')) {
+				headers['x-opencode-client'] = 'n8n';
+			}
+		}
+		return Object.keys(headers).length ? headers : undefined;
 	}
 
 	/**

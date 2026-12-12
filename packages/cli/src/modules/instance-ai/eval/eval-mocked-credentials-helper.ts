@@ -32,6 +32,8 @@ const MOCK_MARKER = '__evalMockedCredential' as const;
 // `/chat/completions`, so credentials.url must include `/v1` for the wire server route to match.
 export const EVAL_PROVIDER_URL_FIELD: Record<string, { field: string; pathPrefix: string }> = {
 	openAiApi: { field: 'url', pathPrefix: '/v1' },
+	openCodeApi: { field: 'url', pathPrefix: '/v1' },
+	openCodeGoApi: { field: 'url', pathPrefix: '/v1' },
 };
 
 function getCredentialId(nodeCredentials: INodeCredentialsDetails): string | undefined {

@@ -1,5 +1,6 @@
 import { ChatOpenAI, type ChatOpenAIFields, type ClientOptions } from '@langchain/openai';
 import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
+import { randomUUID } from 'node:crypto';
 import pick from 'lodash/pick';
 import {
 	NodeConnectionTypes,
@@ -114,6 +115,17 @@ const jsonSchemaExample = `{
   "additionalProperties": false,
   "required": ["message"]
 }`;
+
+export const opencodeSessionIds = new Map<string, string>();
+
+export function opencodeSessionIdFor(baseUrl: string): string {
+	let id = opencodeSessionIds.get(baseUrl);
+	if (!id) {
+		id = `ses_${randomUUID()}`;
+		opencodeSessionIds.set(baseUrl, id);
+	}
+	return id;
+}
 
 export class LmChatOpenAi implements INodeType {
 	methods = {
@@ -827,6 +839,27 @@ export class LmChatOpenAi implements INodeType {
 			credentials,
 			(configuration.defaultHeaders ?? {}) as Record<string, string>,
 		);
+		// OpenCode (Go and Zen) require a stable session id on every request.
+		// Inject it automatically when the base URL points at an OpenCode host,
+		// unless the caller already provided one via a custom header.
+		const baseUrl = (configuration.baseURL ?? '') as string;
+		let isOpenCodeHost = false;
+		try {
+			isOpenCodeHost = new URL(baseUrl).hostname === 'opencode.ai';
+		} catch {
+			isOpenCodeHost = false;
+		}
+		if (isOpenCodeHost) {
+			const hasSession = Object.keys(mergedHeaders).some(
+				(name) => name.toLowerCase() === 'x-opencode-session',
+			);
+			if (!hasSession) {
+				mergedHeaders['x-opencode-session'] = opencodeSessionIdFor(baseUrl);
+			}
+			if (!Object.keys(mergedHeaders).some((name) => name.toLowerCase() === 'x-opencode-client')) {
+				mergedHeaders['x-opencode-client'] = 'n8n';
+			}
+		}
 		configuration.defaultHeaders = mergedHeaders;
 		configuration.fetch = withoutHostEnvHeaders(aiClientFetch, {
 			...bearerAuthHeaders(credentials.apiKey),

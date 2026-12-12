@@ -32,6 +32,8 @@ export const providerDisplayNames: Record<ChatHubProvider, string> = {
 	cohere: 'Cohere',
 	mistralCloud: 'Mistral Cloud',
 	nvidia: 'NVIDIA Nemotron',
+	opencode: 'OpenCode Zen',
+	opencodeGo: 'OpenCode Go',
 	n8n: 'Workflow agent',
 	'custom-agent': 'Personal agent',
 };
