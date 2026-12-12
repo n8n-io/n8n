@@ -332,6 +332,7 @@ describe('Worker', () => {
 			const worker = new Worker();
 			(worker as unknown as { dbConnection: DbConnection }).dbConnection = dbConnection;
 			const { codeExecution } = worker['globalConfig'];
+			const backendBefore = codeExecution.backend;
 			codeExecution.backend = 'sandbox';
 
 			try {
@@ -349,7 +350,7 @@ describe('Worker', () => {
 				expect(exitSpy).toHaveBeenCalledOnce();
 			} finally {
 				exitSpy.mockRestore();
-				codeExecution.backend = 'task-runners';
+				codeExecution.backend = backendBefore;
 			}
 		});
 	});
