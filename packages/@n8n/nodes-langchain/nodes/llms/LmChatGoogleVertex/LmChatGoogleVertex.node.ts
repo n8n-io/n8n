@@ -27,6 +27,7 @@ import { getVertexEndpoint, vertexLocationField } from '../gemini-common/vertex-
 import {
 	googleVertexAuthentication,
 	googleVertexCredentials,
+	googleVertexAiAdcCredentialTest,
 	googleVertexAiCredentialTest,
 	resolveGoogleVertexCredentials,
 	searchGoogleProjects,
@@ -118,7 +119,7 @@ export class LmChatGoogleVertex implements INodeType {
 	};
 
 	methods = {
-		credentialTest: { googleVertexAiCredentialTest },
+		credentialTest: { googleVertexAiCredentialTest, googleVertexAiAdcCredentialTest },
 		listSearch: {
 			async gcpProjectsList(
 				this: ILoadOptionsFunctions,
