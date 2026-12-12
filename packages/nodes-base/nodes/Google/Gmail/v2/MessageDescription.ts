@@ -24,6 +24,11 @@ export const messageOperations: INodeProperties[] = [
 				name: 'Delete',
 				value: 'delete',
 				action: 'Delete a message',
+				description: 'Permanently delete a message without moving it to Trash',
+				builderHint: {
+					propertyHint:
+						'Permanently deletes the message and cannot be undone. Use `trash` when the user wants to move a message to Trash.',
+				},
 			},
 			{
 				name: 'Get',
@@ -65,6 +70,18 @@ export const messageOperations: INodeProperties[] = [
 				value: SEND_AND_WAIT_OPERATION,
 				action: 'Send message and wait for response',
 			},
+			{
+				name: 'Trash',
+				value: 'trash',
+				action: 'Trash a message',
+				description: 'Move a message to Trash so it can be recovered',
+			},
+			{
+				name: 'Untrash',
+				value: 'untrash',
+				action: 'Untrash a message',
+				description: 'Remove a message from Trash',
+			},
 		],
 		default: 'send',
 	},
@@ -80,7 +97,7 @@ export const messageFields: INodeProperties[] = [
 		displayOptions: {
 			show: {
 				resource: ['message'],
-				operation: ['get', 'delete', 'markAsRead', 'markAsUnread'],
+				operation: ['get', 'delete', 'markAsRead', 'markAsUnread', 'trash', 'untrash'],
 			},
 		},
 		placeholder: '172ce2c4a72cc243',
