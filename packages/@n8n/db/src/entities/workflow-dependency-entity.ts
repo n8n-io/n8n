@@ -16,11 +16,14 @@ import type { WorkflowEntity } from './workflow-entity';
 // start then reindexes every workflow whose rows carry an older version.
 // Version 2: the indexer records `workflowCall` rows for sub-workflow tool and
 // retriever nodes, not only for the Execute Sub-workflow node.
-export const WORKFLOW_DEPENDENCY_INDEX_VERSION = 2;
+// Version 3: the indexer records `dataTableName` rows for data tables that a
+// node selects by name, instead of `dataTableId` rows that hold the name.
+export const WORKFLOW_DEPENDENCY_INDEX_VERSION = 3;
 
 export type DependencyType =
 	| 'credentialId'
 	| 'dataTableId'
+	| 'dataTableName'
 	| 'errorWorkflow'
 	| 'nodeType'
 	| 'webhookPath'
@@ -57,7 +60,7 @@ export class WorkflowDependency extends WithCreatedAt {
 
 	/**
 	 * The type of the dependency.
-	 * credentialId | dataTableId | errorWorkflow | nodeType | webhookPath | workflowCall | workflowIndexed
+	 * credentialId | dataTableId | dataTableName | errorWorkflow | nodeType | webhookPath | workflowCall | workflowIndexed
 	 */
 	@Column({ length: 32 })
 	@Index()

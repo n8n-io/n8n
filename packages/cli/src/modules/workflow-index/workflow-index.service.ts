@@ -333,9 +333,13 @@ export class WorkflowIndexService {
 			return;
 		}
 
+		// The query side links a name to the table in the workflow's project whose name is
+		// an exact match, ignoring case, so the key is in lower case. The node at run time
+		// also accepts a partial match, which the index does not follow.
+		const isName = dataTableId.mode === 'name';
 		dependencyUpdates.add({
-			dependencyType: 'dataTableId',
-			dependencyKey: dataTableId.value,
+			dependencyType: isName ? 'dataTableName' : 'dataTableId',
+			dependencyKey: isName ? dataTableId.value.toLowerCase() : dataTableId.value,
 			dependencyInfo: { nodeId: node.id, nodeVersion: node.typeVersion, mode: dataTableId.mode },
 		});
 	}

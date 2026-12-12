@@ -13,7 +13,12 @@ import {
 import { BaseRepository } from './base-repository';
 import { SharedWorkflowRepository } from './shared-workflow.repository';
 import type { User } from '../entities';
-import { WorkflowDependency, WorkflowEntity, WORKFLOW_DEPENDENCY_INDEX_VERSION } from '../entities';
+import {
+	SharedWorkflow,
+	WorkflowDependency,
+	WorkflowEntity,
+	WORKFLOW_DEPENDENCY_INDEX_VERSION,
+} from '../entities';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 
 /**
@@ -119,6 +124,7 @@ export class WorkflowDependencyRepository {
 								dependencyType: In([
 									'credentialId',
 									'dataTableId',
+									'dataTableName',
 									'errorWorkflow',
 									'workflowCall',
 								]),
@@ -132,6 +138,47 @@ export class WorkflowDependencyRepository {
 			],
 			select: ['workflowId', 'dependencyType', 'dependencyKey', 'publishedVersionId'],
 		});
+	}
+
+	/**
+	 * Rows of workflows that select a data table by name, with the project that owns
+	 * each workflow. Only workflows that the given projects own are returned. The
+	 * index stores the name in lower case, so pass the names in lower case.
+	 */
+	async findDataTableNameDependencies(
+		lowerCaseNames: string[],
+		ownerProjectIds: string[],
+		ctx: OperationContext,
+	): Promise<
+		Array<
+			Pick<WorkflowDependency, 'workflowId' | 'dependencyKey' | 'publishedVersionId'> & {
+				projectId: string;
+			}
+		>
+	> {
+		if (lowerCaseNames.length === 0 || ownerProjectIds.length === 0) return [];
+		return await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(WorkflowDependency, 'dependency')
+			.innerJoin(
+				SharedWorkflow,
+				'shared',
+				'shared.workflowId = dependency.workflowId AND shared.role = :ownerRole',
+				{ ownerRole: 'workflow:owner' },
+			)
+			.where('dependency.dependencyType = :dependencyType', { dependencyType: 'dataTableName' })
+			.andWhere('dependency.dependencyKey IN (:...lowerCaseNames)', { lowerCaseNames })
+			.andWhere('shared.projectId IN (:...ownerProjectIds)', { ownerProjectIds })
+			.select('dependency.workflowId', 'workflowId')
+			.addSelect('dependency.dependencyKey', 'dependencyKey')
+			.addSelect('dependency.publishedVersionId', 'publishedVersionId')
+			.addSelect('shared.projectId', 'projectId')
+			.getRawMany<{
+				workflowId: string;
+				dependencyKey: string;
+				publishedVersionId: string | null;
+				projectId: string;
+			}>();
 	}
 
 	/**
