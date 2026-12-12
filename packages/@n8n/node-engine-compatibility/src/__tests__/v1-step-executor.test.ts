@@ -1,6 +1,7 @@
 import type {
 	JsonValue,
 	StepExecutionResult,
+	StepJournalAppender,
 	StepInputSources,
 	StepSlots,
 	WorkflowGraph,
@@ -16,6 +17,7 @@ import type {
 	IDataObject,
 	INodeType,
 	IWorkflowExecuteAdditionalData,
+	NodeConnectionType,
 } from 'n8n-workflow';
 import {
 	CHAT_NODE_TYPE,
@@ -1381,6 +1383,8 @@ describe('approval callback layout', () => {
 describe('sub-nodes', () => {
 	afterEach(() => {
 		SuppliesMessage.onSupply = undefined;
+		SuppliesMessage.onRecordInput = undefined;
+		vi.useRealTimers();
 	});
 
 	const credentials = { testApi: { id: 'cred-1', name: 'Test account' } };
@@ -1441,10 +1445,14 @@ describe('sub-nodes', () => {
 			nodeId = 'root',
 			credentialsHelper,
 			manualOutputs = items({ x: 'from-json', y: 'from-manual' }),
+			appendToJournal = async () => {},
+			earlierOutputs = {},
 		}: {
 			nodeId?: string;
 			credentialsHelper?: Partial<IWorkflowExecuteAdditionalData['credentialsHelper']>;
 			manualOutputs?: ReturnType<typeof items>;
+			appendToJournal?: StepJournalAppender;
+			earlierOutputs?: Record<string, StepSlots>;
 		} = {},
 	) => {
 		const executor = new V1StepExecutor({
@@ -1455,9 +1463,20 @@ describe('sub-nodes', () => {
 				credentialsHelper: credentialsHelper as IWorkflowExecuteAdditionalData['credentialsHelper'],
 			}),
 			loadStepData: async () =>
-				await Promise.resolve({ graph, outputsByNode: { t: { 0: manualOutputs } } }),
+				await Promise.resolve({
+					graph,
+					outputsByNode: {
+						t: { 0: manualOutputs },
+						...Object.fromEntries(
+							Object.entries(earlierOutputs).map(([nodeId, outputs]) => [nodeId, { 0: outputs }]),
+						),
+					},
+				}),
 		});
-		return await executor.execute(stepRequest(graph, nodeId, manualOutputs));
+		return await executor.execute({
+			...stepRequest(graph, nodeId, manualOutputs),
+			appendToJournal,
+		});
 	};
 
 	const getDecrypted = () => vi.fn(async () => await Promise.resolve({ apiKey: 'decrypted' }));
@@ -1619,6 +1638,214 @@ describe('sub-nodes', () => {
 			const result = await runStep(toolWorkflow({ connectionType: 'ai_tool' }));
 
 			expect(result.outputs).toEqual([[{ json: { response: [{ message: 'from-tool-model' }] } }]]);
+		});
+	});
+
+	describe('journal', () => {
+		type RecordingSubNode = {
+			name: string;
+			parent: string;
+			connectionType: NodeConnectionType;
+			recordRun?: 'success' | 'error' | 'running' | '';
+		};
+
+		const recordingWorkflow = (
+			rootConnectionType: string,
+			subNodes: RecordingSubNode[],
+			rootParameters: IDataObject = {},
+		) =>
+			converter.convert(
+				v1Workflow(
+					[
+						{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+						{
+							id: 'root',
+							name: 'Root',
+							type: 'test.readsSubNode',
+							parameters: { connectionType: rootConnectionType, ...rootParameters },
+						},
+						...subNodes.map(({ name, connectionType, recordRun = 'success' }) => ({
+							id: name,
+							name,
+							type: 'test.suppliesMessage',
+							parameters: { message: name, connectionType, recordRun },
+						})),
+					],
+					{
+						...manualTriggerTo('Root'),
+						...Object.fromEntries(
+							subNodes.map(({ name, parent, connectionType }) => [
+								name,
+								{ [connectionType]: [[{ node: parent, type: connectionType, index: 0 }]] },
+							]),
+						),
+					},
+				),
+			);
+
+		const modelUnderRoot: RecordingSubNode = {
+			name: 'Model',
+			parent: 'Root',
+			connectionType: 'ai_languageModel',
+		};
+
+		const entry = (node: string, parentNode = 'Root', connectionType = 'ai_languageModel') => ({
+			type: 'sub-node-run',
+			node,
+			parentNode,
+			connectionType,
+			startTime: expect.any(Number),
+			executionTime: expect.any(Number),
+		});
+
+		const succeeded = (node: string, parentNode?: string, connectionType?: string) => ({
+			...entry(node, parentNode, connectionType),
+			status: 'success',
+			output: [[{ json: { message: node, sentAt: '1970-01-01T00:00:00.000Z' } }]],
+		});
+
+		const twoItems = items({ x: 'a', y: 'a' }, { x: 'b', y: 'b' });
+
+		it('appends one entry per model and memory call in call order in one append, with the output in its JSON form and without the input', async () => {
+			const appendToJournal = vi.fn(async () => {});
+			const graph = recordingWorkflow('ai_languageModel', [
+				modelUnderRoot,
+				{ name: 'Memory', parent: 'Model', connectionType: 'ai_memory' },
+			]);
+
+			await runStep(graph, { manualOutputs: twoItems, appendToJournal });
+
+			expect(appendToJournal).toHaveBeenCalledExactlyOnceWith([
+				succeeded('Memory', 'Model', 'ai_memory'),
+				succeeded('Model'),
+				succeeded('Memory', 'Model', 'ai_memory'),
+				succeeded('Model'),
+			]);
+		});
+
+		it('appends the start time and the execution time that v1 recorded for a call', async () => {
+			vi.useFakeTimers({ toFake: ['Date'], now: 1_000 });
+			SuppliesMessage.onRecordInput = () => vi.setSystemTime(1_250);
+			const appendToJournal = vi.fn(async () => {});
+
+			await runStep(recordingWorkflow('ai_languageModel', [modelUnderRoot]), { appendToJournal });
+
+			expect(appendToJournal).toHaveBeenCalledExactlyOnceWith([
+				{ ...succeeded('Model'), startTime: 1_000, executionTime: 250 },
+			]);
+		});
+
+		it('does not append to the journal when no sub-node recorded a call', async () => {
+			const appendToJournal = vi.fn(async () => {});
+			const graph = recordingWorkflow('ai_languageModel', [{ ...modelUnderRoot, recordRun: '' }]);
+
+			await runStep(graph, { appendToJournal });
+
+			expect(appendToJournal).not.toHaveBeenCalled();
+		});
+
+		it('appends no entry for a run that an earlier step left in the run data under the name of a sub-node', async () => {
+			const appendToJournal = vi.fn(async () => {});
+			const graph = recordingWorkflow('ai_languageModel', [modelUnderRoot]);
+			graph.nodes.push({ id: 'earlier', name: 'Model', type: 'v1-node' });
+
+			await runStep(graph, { appendToJournal, earlierOutputs: { earlier: items({}) } });
+
+			expect(appendToJournal).toHaveBeenCalledExactlyOnceWith([succeeded('Model')]);
+		});
+
+		it.each(['ai_tool', 'ai_outputParser'] as const)(
+			'appends no entry for the call of an %s sub-node and one for the call of the model under it',
+			async (connectionType) => {
+				const appendToJournal = vi.fn(async () => {});
+				const graph = recordingWorkflow(connectionType, [
+					{ name: 'Outer', parent: 'Root', connectionType },
+					{ name: 'InnerModel', parent: 'Outer', connectionType: 'ai_languageModel' },
+				]);
+
+				await runStep(graph, { appendToJournal });
+
+				expect(appendToJournal).toHaveBeenCalledExactlyOnceWith([succeeded('InnerModel', 'Outer')]);
+			},
+		);
+
+		it.each([
+			[
+				'error',
+				'whose output is an error',
+				{
+					status: 'error',
+					error: {
+						name: 'NodeOperationError',
+						message: 'model down',
+						details: expect.objectContaining({ description: 'quota exceeded' }),
+					},
+				},
+			],
+			['running', 'that recorded only its input', { status: 'running', executionTime: 0 }],
+		] as const)(
+			"writes status '%s' and no output for a call %s",
+			async (recordRun, _label, expected) => {
+				const appendToJournal = vi.fn(async () => {});
+				const graph = recordingWorkflow('ai_languageModel', [{ ...modelUnderRoot, recordRun }]);
+
+				await runStep(graph, { appendToJournal });
+
+				expect(appendToJournal).toHaveBeenCalledExactlyOnceWith([
+					{ ...entry('Model'), ...expected },
+				]);
+			},
+		);
+
+		it.each([
+			['resolves', async () => {}],
+			['rejects', async () => await Promise.reject(new Error('journal down'))],
+		])(
+			"rejects with the node's error and appends the entries of the call before and of the failed call when a sub-node fails the node and the append %s",
+			async (_label, append) => {
+				let supplies = 0;
+				SuppliesMessage.onSupply = () => {
+					supplies++;
+					if (supplies === 2) throw new Error('model down');
+					return undefined;
+				};
+				const appendToJournal = vi.fn(append);
+				const graph = recordingWorkflow('ai_languageModel', [modelUnderRoot]);
+
+				const execution = runStep(graph, { manualOutputs: twoItems, appendToJournal });
+
+				await expect(execution).rejects.toMatchObject({ message: 'Error in sub-node Model' });
+				expect(appendToJournal).toHaveBeenCalledExactlyOnceWith([
+					succeeded('Model'),
+					{
+						...entry('Model'),
+						status: 'error',
+						error: expect.objectContaining({ message: 'model down' }),
+					},
+				]);
+			},
+		);
+
+		it('rejects with the append error and appends only once when the node succeeds and the append rejects', async () => {
+			const appendToJournal = vi.fn(async () => await Promise.reject(new Error('journal down')));
+			const graph = recordingWorkflow('ai_languageModel', [modelUnderRoot]);
+
+			const execution = runStep(graph, { appendToJournal });
+
+			await expect(execution).rejects.toThrow('journal down');
+			expect(appendToJournal).toHaveBeenCalledOnce();
+		});
+
+		it("rejects with InvalidWaitDateError and appends the sub-node's entry when the node asks to wait until a value that is not a date", async () => {
+			const appendToJournal = vi.fn(async () => {});
+			const graph = recordingWorkflow('ai_languageModel', [modelUnderRoot], {
+				waitTill: 'not a date',
+			});
+
+			const execution = runStep(graph, { appendToJournal });
+
+			await expect(execution).rejects.toThrow(InvalidWaitDateError);
+			expect(appendToJournal).toHaveBeenCalledExactlyOnceWith([succeeded('Model')]);
 		});
 	});
 });

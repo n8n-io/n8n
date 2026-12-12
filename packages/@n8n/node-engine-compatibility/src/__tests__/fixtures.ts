@@ -573,6 +573,7 @@ class ReadsSubNode implements INodeType {
 				maxConnections: 1,
 			},
 			{ type: NodeConnectionTypes.AiTool, displayName: 'Tool', required: false },
+			{ type: NodeConnectionTypes.AiOutputParser, displayName: 'Parser', required: false },
 		],
 		outputs: [NodeConnectionTypes.Main],
 		properties: [
@@ -582,11 +583,14 @@ class ReadsSubNode implements INodeType {
 				type: 'string',
 				default: NodeConnectionTypes.AiLanguageModel,
 			},
+			{ displayName: 'Wait Till', name: 'waitTill', type: 'string', default: '' },
 		],
 	} as unknown as INodeType['description'];
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const connectionType = this.getNodeParameter('connectionType', 0) as AINodeConnectionType;
+		const waitTill = this.getNodeParameter('waitTill', 0) as string;
+		if (waitTill) await this.putExecutionToWait(new Date(waitTill));
 		const outputs: INodeExecutionData[] = [];
 		for (let itemIndex = 0; itemIndex < this.getInputData().length; itemIndex++) {
 			const response = (await this.getInputConnectionData(
@@ -604,12 +608,32 @@ class ReadsSubNode implements INodeType {
 	}
 }
 
+function recordRun(context: ISupplyDataFunctions, itemIndex: number, message: string) {
+	const outcome = context.getNodeParameter('recordRun', itemIndex) as string;
+	if (outcome === '') return;
+	const type = context.getNodeParameter('connectionType', itemIndex) as AINodeConnectionType;
+	const { index } = context.addInputData(type, [[{ json: { prompt: 'the prompt' } }]]);
+	SuppliesMessage.onRecordInput?.();
+	if (outcome === 'success') {
+		context.addOutputData(type, index, [[{ json: { message, sentAt: new Date(0) } }]]);
+	} else if (outcome === 'error') {
+		const error = new NodeOperationError(context.getNode(), 'model down', {
+			description: 'quota exceeded',
+		});
+		context.addOutputData(type, index, error);
+	}
+}
+
 /**
- * Supplies its `message` parameter, what its own optional model sub-node supplies,
- * and its `testApi` credential when the node has one.
+ * Supplies its `message` parameter, what its own optional model and memory sub-nodes
+ * supply, and its `testApi` credential when the node has one. With `recordRun` set, it
+ * records one run per supply under `connectionType`, as real sub-nodes record a call:
+ * `success` and `error` record an input and an output, `running` only an input.
  */
 export class SuppliesMessage implements INodeType {
 	static onSupply?: (node: INode) => CloseFunction | undefined;
+
+	static onRecordInput?: () => void;
 
 	description = {
 		displayName: 'Supplies Message',
@@ -618,23 +642,39 @@ export class SuppliesMessage implements INodeType {
 		version: 1,
 		description: 'Supplies a message to its parent node',
 		defaults: { name: 'Supplies Message' },
-		inputs: [{ type: NodeConnectionTypes.AiLanguageModel, maxConnections: 1, required: false }],
+		inputs: [
+			{ type: NodeConnectionTypes.AiLanguageModel, maxConnections: 1, required: false },
+			{ type: NodeConnectionTypes.AiMemory, maxConnections: 1, required: false },
+		],
 		outputs: [NodeConnectionTypes.AiLanguageModel],
 		credentials: [{ name: 'testApi', required: false }],
-		properties: [{ displayName: 'Message', name: 'message', type: 'string', default: '' }],
+		properties: [
+			{ displayName: 'Message', name: 'message', type: 'string', default: '' },
+			{ displayName: 'Record Run', name: 'recordRun', type: 'string', default: '' },
+			{
+				displayName: 'Connection Type',
+				name: 'connectionType',
+				type: 'string',
+				default: NodeConnectionTypes.AiLanguageModel,
+			},
+		],
 	} as unknown as INodeType['description'];
 
 	async supplyData(this: ISupplyDataFunctions, itemIndex: number): Promise<SupplyData> {
 		const closeFunction = SuppliesMessage.onSupply?.(this.getNode());
-		const response: IDataObject = { message: this.getNodeParameter('message', itemIndex) };
+		const message = this.getNodeParameter('message', itemIndex) as string;
+		const response: IDataObject = { message };
 		const nested = await this.getInputConnectionData(
 			NodeConnectionTypes.AiLanguageModel,
 			itemIndex,
 		);
 		if (nested !== undefined) response.nested = nested as IDataObject;
+		const memory = await this.getInputConnectionData(NodeConnectionTypes.AiMemory, itemIndex);
+		if (memory !== undefined) response.memory = memory as IDataObject;
 		if (this.getNode().credentials?.testApi) {
 			response.credential = await this.getCredentials('testApi');
 		}
+		recordRun(this, itemIndex, message);
 		return { response, closeFunction };
 	}
 }
@@ -697,6 +737,7 @@ export const testAdditionalDataFactory = async ({
 		webhookWaitingBaseUrl: 'http://localhost:5678/webhook-waiting',
 		formWaitingBaseUrl: 'http://localhost:5678/form-waiting',
 		variables: {},
+		currentNodeExecutionIndex: 0,
 		hooks: undefined,
 		credentialsHelper: undefined,
 		// As the data plane answers: no run data of another execution.

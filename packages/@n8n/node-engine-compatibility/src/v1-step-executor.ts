@@ -32,6 +32,7 @@ import {
 import { isV1NodeStepConfig } from './guards';
 import { fromStepInputs, toStepOutputs } from './io';
 import { convergingSlots, itemLinks, relinkOutputItems } from './item-links';
+import { trackSubNodeRuns } from './sub-node-journal';
 import { SubWorkflowCalls } from './sub-workflow-calls';
 import { attachResponseHooks } from './v1-response-hooks';
 import type {
@@ -200,17 +201,35 @@ export class V1StepExecutor implements IStepExecutor {
 			},
 		});
 
-		return await workflow.expression.withIsolate(async () => {
-			const nodeResult = await this.runNode({ nodeType, context });
-			const outputs = stepConfig.alwaysOutputData
-				? ensureAlwaysOutputData(
-						nodeResult,
-						request.inputs,
-						countMainOutputs(workflow, node, nodeType),
-					)
-				: nodeResult;
-			return toStepResult(context, relinkOutputItems(outputs, links));
-		});
+		const subNodeRuns = trackSubNodeRuns(
+			context.runExecutionData.resultData.runData,
+			stepConfig.subNodes,
+		);
+		const appendSubNodeRuns = async () => {
+			const entries = subNodeRuns();
+			if (entries.length > 0) await request.appendToJournal(entries);
+		};
+
+		let result: StepExecutionResult;
+		try {
+			result = await workflow.expression.withIsolate(async () => {
+				const nodeResult = await this.runNode({ nodeType, context });
+				const outputs = stepConfig.alwaysOutputData
+					? ensureAlwaysOutputData(
+							nodeResult,
+							request.inputs,
+							countMainOutputs(workflow, node, nodeType),
+						)
+					: nodeResult;
+				return toStepResult(context, relinkOutputItems(outputs, links));
+			});
+		} catch (error) {
+			// A failed append must not replace the step's error.
+			await appendSubNodeRuns().catch(() => {});
+			throw error;
+		}
+		await appendSubNodeRuns();
+		return result;
 	}
 
 	private validateExpressionEngine(): void {

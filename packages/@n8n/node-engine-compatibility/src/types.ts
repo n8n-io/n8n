@@ -1,4 +1,5 @@
 import type {
+	JsonValue,
 	StepExecutionContext,
 	StepSlots,
 	StepOutputSources,
@@ -60,6 +61,34 @@ export interface SubNode {
 	connectionIndex: number;
 	config: V1NodeStepConfig;
 }
+
+/**
+ * One call of a chat model or memory sub-node, as v1 records it in the run data
+ * of the sub-node, without its input. The shim writes it to the journal of the
+ * step that made the call, so a read can show the call as v1 does.
+ */
+export type SubNodeRunJournalEntry = {
+	type: 'sub-node-run';
+	node: string;
+	/** The node that made this call, as one sub-node can serve more than one parent. */
+	parentNode: string;
+	connectionType: 'ai_languageModel' | 'ai_memory';
+	startTime: number;
+	executionTime: number;
+} & (
+	| {
+			status: 'success';
+			/** A chat model call holds its token usage here. */
+			output: JsonValue;
+	  }
+	| {
+			status: 'error';
+			/** `details`: what a v1 execution error serializes besides its name and message. */
+			error: { name: string; message: string; details: JsonValue };
+	  }
+	/** v1 recorded no output and no error for the call. */
+	| { status: 'running' }
+);
 
 export interface V1Execution extends Pick<IWorkflowBase, 'nodes' | 'connections'> {
 	runData: IRunData;
