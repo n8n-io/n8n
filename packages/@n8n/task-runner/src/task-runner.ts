@@ -1,5 +1,5 @@
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { isSerializedBuffer, serializeBuffer, toBuffer } from 'n8n-core';
+import { reviveBuffers, serializeBuffers } from 'n8n-core';
 import { randomInt } from 'n8n-workflow';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { nanoid } from 'nanoid';
@@ -525,12 +525,12 @@ export abstract class TaskRunner extends EventEmitter {
 				callId,
 				taskId,
 				name,
-				params: params.map((param) => (Buffer.isBuffer(param) ? serializeBuffer(param) : param)),
+				params: serializeBuffers(params) as unknown[],
 			});
 
 			const returnValue = await dataPromise;
 
-			return isSerializedBuffer(returnValue) ? toBuffer(returnValue) : returnValue;
+			return reviveBuffers(returnValue);
 		} finally {
 			this.rpcCalls.delete(callId);
 		}

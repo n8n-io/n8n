@@ -264,6 +264,55 @@ describe('TestRunner', () => {
 			expect(result).toEqual(bytes);
 		});
 
+		it('should send buffers nested in params as base64 across JSON', async () => {
+			runner = newTestRunner();
+			const serialized = { type: 'Buffer', base64: bytes.toString('base64') };
+			const input = {
+				url: 'http://localhost',
+				body: bytes,
+				formData: { file: { value: bytes, options: { filename: 'a.bin' } } },
+				list: [bytes],
+			};
+
+			const sendSpy = vi.spyOn(runner, 'send').mockImplementation((message) => {
+				const sent = throughJson<{ callId: string; params: unknown[] }>(message);
+				expect(sent.params).toEqual([
+					{
+						url: 'http://localhost',
+						body: serialized,
+						formData: { file: { value: serialized, options: { filename: 'a.bin' } } },
+						list: [serialized],
+					},
+				]);
+				runner.handleRpcResponse(sent.callId, 'success', undefined);
+			});
+
+			await runner.makeRpcCall('task-1', 'helpers.httpRequest', [input]);
+
+			expect(sendSpy).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([
+			[
+				'base64',
+				(buffer: Buffer) => ({ body: { type: 'Buffer', base64: buffer.toString('base64') } }),
+			],
+			['byte array', (buffer: Buffer) => ({ body: buffer.toJSON() })],
+		])('should revive a buffer nested in a %s return value', async (_, serialize) => {
+			runner = newTestRunner();
+			vi.spyOn(runner, 'send').mockImplementation((message) => {
+				const { callId } = throughJson<{ callId: string }>(message);
+				runner.handleRpcResponse(callId, 'success', throughJson(serialize(bytes)));
+			});
+
+			const result = (await runner.makeRpcCall('task-1', 'helpers.httpRequest', [{}])) as {
+				body: Buffer;
+			};
+
+			expect(Buffer.isBuffer(result.body)).toBe(true);
+			expect(result.body).toEqual(bytes);
+		});
+
 		it('should reject with the message of an RPC error', async () => {
 			runner = newTestRunner();
 			vi.spyOn(runner, 'send').mockImplementation((message) => {

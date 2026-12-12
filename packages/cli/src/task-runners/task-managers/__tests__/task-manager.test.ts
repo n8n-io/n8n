@@ -38,16 +38,28 @@ describe('TaskRequester', () => {
 	});
 
 	describe('handleRpc', () => {
-		test.each([
-			['logNodeOutput', ['hello world']],
-			['helpers.assertBinaryData', [0, 'propertyName']],
-			['helpers.getBinaryDataBuffer', [0, 'propertyName']],
-			['helpers.prepareBinaryData', [Buffer.from('data').toJSON(), 'filename', 'mimetype']],
-			['helpers.setBinaryDataBuffer', [{ data: '123' }, Buffer.from('data').toJSON()]],
-			['helpers.binaryToString', [Buffer.from('data').toJSON(), 'utf8']],
-			['helpers.httpRequest', [{ url: 'http://localhost' }]],
-			['helpers.request', [{ url: 'http://localhost' }]],
-		])('should handle %s rpc call', async (methodName, args) => {
+		test.each<[string, unknown[], unknown[]]>([
+			['logNodeOutput', ['hello world'], ['hello world']],
+			['helpers.assertBinaryData', [0, 'propertyName'], [0, 'propertyName']],
+			['helpers.getBinaryDataBuffer', [0, 'propertyName'], [0, 'propertyName']],
+			[
+				'helpers.prepareBinaryData',
+				[Buffer.from('data').toJSON(), 'filename', 'mimetype'],
+				[Buffer.from('data'), 'filename', 'mimetype'],
+			],
+			[
+				'helpers.setBinaryDataBuffer',
+				[{ data: '123' }, Buffer.from('data').toJSON()],
+				[{ data: '123' }, Buffer.from('data')],
+			],
+			[
+				'helpers.binaryToString',
+				[Buffer.from('data').toJSON(), 'utf8'],
+				[Buffer.from('data'), 'utf8'],
+			],
+			['helpers.httpRequest', [{ url: 'http://localhost' }], [{ url: 'http://localhost' }]],
+			['helpers.request', [{ url: 'http://localhost' }], [{ url: 'http://localhost' }]],
+		])('should handle %s rpc call', async (methodName, args, expectedArgs) => {
 			const executeFunctions = set({}, methodName.split('.'), vi.fn());
 
 			const mockTask = mock<Task>({
@@ -69,7 +81,7 @@ describe('TaskRequester', () => {
 					type: 'requester:rpcresponse',
 				},
 			]);
-			expect(get(executeFunctions, methodName.split('.'))).toHaveBeenCalledWith(...args);
+			expect(get(executeFunctions, methodName.split('.'))).toHaveBeenCalledWith(...expectedArgs);
 		});
 
 		it('converts any serialized buffer arguments into buffers', async () => {
@@ -113,6 +125,104 @@ describe('TaskRequester', () => {
 			]);
 
 			expect(mockPrepareBinaryData).toHaveBeenCalledWith(Buffer.from('data'), 'filename');
+		});
+
+		it('converts serialized buffers nested in arguments into buffers', async () => {
+			const mockHttpRequest = vi.fn().mockResolvedValue(undefined);
+			const mockTask = mock<Task>({
+				taskId: 'taskId',
+				data: { executeFunctions: { helpers: { httpRequest: mockHttpRequest } } },
+			});
+			instance.tasks.set('taskId', mockTask);
+
+			const serialized = { type: 'Buffer', base64: Buffer.from('data').toString('base64') };
+			const argument = {
+				url: 'http://localhost',
+				body: serialized,
+				formData: { file: { value: serialized, options: { filename: 'a.bin' } } },
+				list: [serialized],
+			};
+
+			await instance.handleRpc('taskId', 'callId', 'helpers.httpRequest', [argument]);
+
+			const passed = mockHttpRequest.mock.calls[0][0] as typeof argument;
+			expect(Buffer.isBuffer(passed.body)).toBe(true);
+			expect(passed.body).toEqual(Buffer.from('data'));
+			expect(Buffer.isBuffer(passed.formData.file.value)).toBe(true);
+			expect(Buffer.isBuffer(passed.list[0])).toBe(true);
+
+			// the caller's data is not mutated
+			expect(argument.body).toEqual(serialized);
+		});
+
+		it('sends buffers nested in a return value as base64', async () => {
+			const body = Buffer.from([0, 255, 128, 10]);
+			const mockTask = mock<Task>({
+				taskId: 'taskId',
+				data: {
+					executeFunctions: {
+						helpers: {
+							httpRequest: vi.fn().mockResolvedValue({
+								statusCode: 200,
+								headers: { 'content-type': 'application/octet-stream' },
+								body: { data: body, list: [body] },
+							}),
+						},
+					},
+				},
+			});
+			instance.tasks.set('taskId', mockTask);
+
+			await instance.handleRpc('taskId', 'callId', 'helpers.httpRequest', [
+				{ url: 'http://localhost', encoding: 'arraybuffer', returnFullResponse: true },
+			]);
+
+			expect(instance.sentMessages).toEqual([
+				{
+					type: 'requester:rpcresponse',
+					taskId: 'taskId',
+					callId: 'callId',
+					status: 'success',
+					data: {
+						statusCode: 200,
+						headers: { 'content-type': 'application/octet-stream' },
+						body: {
+							data: { type: 'Buffer', base64: body.toString('base64') },
+							list: [{ type: 'Buffer', base64: body.toString('base64') }],
+						},
+					},
+				},
+			]);
+		});
+
+		it('sends a readable error when a buffer nested in the return value cannot be encoded', async () => {
+			const buffer = Buffer.from('data');
+			vi.spyOn(buffer, 'toString').mockImplementation(() => {
+				throw new Error('Cannot create a string longer than 0x1fffffe8 characters');
+			});
+			const mockTask = mock<Task>({
+				taskId: 'taskId',
+				data: {
+					executeFunctions: {
+						helpers: { httpRequest: vi.fn().mockResolvedValue({ body: buffer }) },
+					},
+				},
+			});
+			instance.tasks.set('taskId', mockTask);
+
+			await instance.handleRpc('taskId', 'callId', 'helpers.httpRequest', [
+				{ url: 'http://localhost' },
+			]);
+
+			expect(instance.sentMessages).toEqual([
+				{
+					type: 'requester:rpcresponse',
+					taskId: 'taskId',
+					callId: 'callId',
+					status: 'error',
+					data: 'Failed to encode RPC response: Cannot create a string longer than 0x1fffffe8 characters',
+				},
+			]);
 		});
 
 		it('sends a buffer return value as base64', async () => {
