@@ -1,148 +1,134 @@
 /**
- * Tab Management Operations
- *
- * This module provides operations for managing tab connections
- * in the coordinator SharedWorker.
+ * Tab Management Operations. The browser chooses the active tab: the one whose data worker gets the
+ * database lock. When that tab dies, the browser gives the lock to the next waiting worker.
  */
 
 import * as Comlink from 'comlink';
-import type { DataWorkerApi } from '../data/worker';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import type { DataWorkerApi } from '@/app/workers/data/worker';
+import { DATA_TAB_LOCK_PREFIX } from '@/app/workers/constants';
 import type { CoordinatorState, TabConnection } from './types';
 
-/**
- * Generate a unique tab ID
- */
-export function generateTabId(): string {
-	return `tab-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-}
+/** A call that its tab could not answer is tried once more, on the next active tab. */
+const ROUTE_ATTEMPTS = 2;
 
-/**
- * Get the active tab's data worker
- *
- * @param state - The coordinator state
- * @returns The active tab's data worker or null if no active tab
- */
-export function getActiveDataWorker(state: CoordinatorState): Comlink.Remote<DataWorkerApi> | null {
-	if (!state.activeTabId) return null;
-	const tab = state.tabs.get(state.activeTabId);
-	return tab?.dataWorker ?? null;
-}
-
-/**
- * Get the active data worker, throwing if not available
- *
- * @param state - The coordinator state
- * @returns The active tab's data worker
- * @throws Error if no active data worker is available
- */
-export function getRequiredActiveDataWorker(
-	state: CoordinatorState,
-): Comlink.Remote<DataWorkerApi> {
-	const worker = getActiveDataWorker(state);
-	if (!worker) {
-		throw new Error('[Coordinator] No active data worker available');
+export class TabGoneError extends Error {
+	constructor(tabId: string) {
+		super(`[Coordinator] Tab ${tabId} left`);
 	}
-	return worker;
 }
 
-/**
- * Select a new active tab when the current one disconnects
- *
- * @param state - The coordinator state
- */
-export async function selectNewActiveTab(state: CoordinatorState): Promise<void> {
-	// Find the first connected tab with a data worker
-	for (const [tabId, tab] of state.tabs) {
-		if (tab.dataWorker) {
-			console.log('[Coordinator] Selecting new active tab:', tabId);
-			state.activeTabId = tabId;
-			tab.isActive = true;
+function waitForOwner(state: CoordinatorState): void {
+	state.owner = createDeferredPromise<TabConnection>();
+	state.owner.promise.catch(() => undefined);
+	state.openError = null;
+}
 
-			// Initialize the new active tab's data worker
-			try {
-				if (!state.version) {
-					throw new Error('[Coordinator] Cannot initialize without version');
-				}
-				await tab.dataWorker.initialize({ version: state.version });
-				state.initialized = true;
-				console.log(`[Coordinator] New active tab ${tabId} initialized`);
-			} catch (error) {
-				console.error('[Coordinator] Failed to initialize new active tab:', error);
-				// Try the next tab
-				tab.isActive = false;
-				state.activeTabId = null;
-				continue;
-			}
-			return;
-		}
+export function createCoordinatorState(): CoordinatorState {
+	const state: CoordinatorState = {
+		tabs: new Map(),
+		activeTabId: null,
+		owner: createDeferredPromise<TabConnection>(),
+		openError: null,
+		context: null,
+	};
+	waitForOwner(state);
+	return state;
+}
+
+// With no owner, and no tab whose worker can still open the database, calls fail with the cause.
+function failIfNoTabCanOpen(state: CoordinatorState): void {
+	const tabs = [...state.tabs.values()];
+	if (state.activeTabId !== null || tabs.length === 0) return;
+	if (!tabs.every((tab) => tab.openError)) return;
+
+	state.openError = tabs[0].openError ?? null;
+	if (state.openError) state.owner.reject(state.openError);
+}
+
+async function becomeActive(state: CoordinatorState, tab: TabConnection): Promise<void> {
+	if (state.context) {
+		await Promise.race([tab.dataWorker.initialize(state.context), tab.gone]);
 	}
+	if (state.tabs.get(tab.id) !== tab) return;
 
-	console.log('[Coordinator] No tabs available to become active');
-	state.activeTabId = null;
-	state.initialized = false;
+	// The lock is exclusive, so a previous owner lost it: its data worker died while its tab lives.
+	const previous = state.activeTabId ? state.tabs.get(state.activeTabId) : undefined;
+	if (previous) previous.leave(new TabGoneError(previous.id));
+	if (previous !== undefined || state.openError !== null) waitForOwner(state);
+	state.activeTabId = tab.id;
+	state.owner.resolve(tab);
 }
 
 /**
- * Handle tab disconnection
- *
- * @param state - The coordinator state
- * @param tabId - The ID of the disconnected tab
+ * Remove a tab. Calls that wait on it are tried again on the next active tab.
  */
-export function handleTabDisconnect(state: CoordinatorState, tabId: string): void {
-	console.log(`[Coordinator] Tab disconnected: ${tabId}`);
+export function unregisterTab(state: CoordinatorState, tabId: string): void {
 	const tab = state.tabs.get(tabId);
+	if (!tab) return;
 
-	if (tab) {
-		state.tabs.delete(tabId);
-
-		// If the disconnected tab was active, select a new one
-		if (state.activeTabId === tabId) {
-			state.activeTabId = null;
-			state.initialized = false;
-			selectNewActiveTab(state).catch(console.error);
-		}
+	state.tabs.delete(tabId);
+	tab.leave(new TabGoneError(tabId));
+	if (state.activeTabId === tabId) {
+		state.activeTabId = null;
+		waitForOwner(state);
 	}
+	failIfNoTabCanOpen(state);
 }
 
 /**
  * Register a tab and its dedicated data worker with the coordinator
  *
  * @param state - The coordinator state
+ * @param tabId - The ID of the tab. The tab holds the lock `DATA_TAB_LOCK_PREFIX + tabId` while it lives
  * @param dataWorkerPort - The MessagePort for communicating with the data worker
- * @returns The generated tab ID
  */
-export function registerTab(state: CoordinatorState, dataWorkerPort: MessagePort): string {
-	const tabId = generateTabId();
-	console.log(`[Coordinator] Registering tab: ${tabId}`);
-
-	// Wrap the data worker port with Comlink
-	const dataWorker = Comlink.wrap<DataWorkerApi>(dataWorkerPort);
-
-	const tabConnection: TabConnection = {
+export function registerTab(
+	state: CoordinatorState,
+	tabId: string,
+	dataWorkerPort: MessagePort,
+): void {
+	const gone = createDeferredPromise<never>();
+	gone.promise.catch(() => undefined);
+	const tab: TabConnection = {
 		id: tabId,
-		port: dataWorkerPort,
-		dataWorker,
-		isActive: false,
+		dataWorker: Comlink.wrap<DataWorkerApi>(dataWorkerPort),
+		gone: gone.promise,
+		leave: gone.reject,
 	};
+	state.tabs.set(tabId, tab);
+	// This tab's worker can still open the database, so calls wait for it again.
+	if (state.openError) waitForOwner(state);
 
-	state.tabs.set(tabId, tabConnection);
+	// The tab holds this lock, so the browser grants it to the coordinator only when the tab is gone.
+	void navigator.locks.request(`${DATA_TAB_LOCK_PREFIX}${tabId}`, () => {
+		unregisterTab(state, tabId);
+	});
 
-	// If this is the first tab or no active tab, make it active
-	if (!state.activeTabId) {
-		console.log(`[Coordinator] Making tab ${tabId} the active tab`);
-		state.activeTabId = tabId;
-		tabConnection.isActive = true;
-	}
-
-	return tabId;
+	Promise.race([tab.dataWorker.whenOwner(), tab.gone])
+		.then(async () => await becomeActive(state, tab))
+		.catch((error: unknown) => {
+			if (error instanceof TabGoneError) return;
+			tab.openError = error instanceof Error ? error : new Error(String(error));
+			failIfNoTabCanOpen(state);
+		});
 }
 
 /**
- * Unregister a tab when it closes
- *
- * @param state - The coordinator state
- * @param tabId - The ID of the tab to unregister
+ * Run an action on the active tab's data worker. It waits until a tab is active. When the tab
+ * dies during the action, the action runs once more on the next active tab, so every action
+ * must be safe to run twice.
  */
-export function unregisterTab(state: CoordinatorState, tabId: string): void {
-	handleTabDisconnect(state, tabId);
+export async function routeToOwner<T>(
+	state: CoordinatorState,
+	action: (worker: Comlink.Remote<DataWorkerApi>) => Promise<T>,
+): Promise<T> {
+	for (let attempt = 1; ; attempt++) {
+		const tab = await state.owner.promise;
+		try {
+			return await Promise.race([action(tab.dataWorker), tab.gone]);
+		} catch (error) {
+			if (attempt >= ROUTE_ATTEMPTS || !(error instanceof TabGoneError)) throw error;
+		}
+	}
 }

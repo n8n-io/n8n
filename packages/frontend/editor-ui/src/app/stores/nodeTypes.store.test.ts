@@ -4,7 +4,6 @@ import { NodeConnectionTypes } from 'n8n-workflow';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import * as nodeTypesApi from '@n8n/rest-api-client/api/nodeTypes';
-import { LOCAL_STORAGE_DATA_WORKER } from '@/app/constants/localStorage';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { CommunityNodeType } from '@n8n/api-types';
 
@@ -15,10 +14,14 @@ const mocks = vi.hoisted(() => ({
 		defaultLocale: 'en',
 		versionCli: '2.0.0',
 	},
-	initialize: vi.fn(),
-	loadNodeTypes: vi.fn(),
+	dataWorkerEnabled: false,
+	syncNodeTypes: vi.fn(),
 	getAllNodeTypes: vi.fn(),
-	getNodeType: vi.fn(),
+	getNodesInformation: vi.fn(),
+}));
+
+vi.mock('@/app/workers/isDataWorkerEnabled', () => ({
+	isDataWorkerEnabled: () => mocks.dataWorkerEnabled,
 }));
 
 vi.mock('@n8n/stores/useRootStore', () => ({
@@ -26,10 +29,9 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 }));
 
 vi.mock('@/app/workers', () => ({
-	initialize: mocks.initialize,
-	loadNodeTypes: mocks.loadNodeTypes,
+	syncNodeTypes: mocks.syncNodeTypes,
 	getAllNodeTypes: mocks.getAllNodeTypes,
-	getNodeType: mocks.getNodeType,
+	getNodesInformation: mocks.getNodesInformation,
 }));
 
 vi.mock('@n8n/rest-api-client/api/nodeTypes');
@@ -345,12 +347,11 @@ describe('useNodeTypesStore', () => {
 		beforeEach(() => {
 			setActivePinia(createTestingPinia({ stubActions: false }));
 			vi.clearAllMocks();
-			window.localStorage.clear();
+			mocks.dataWorkerEnabled = false;
 			mocks.rootStore.defaultLocale = 'en';
 			vi.mocked(nodeTypesApi.getNodeTypes).mockResolvedValue([restNode]);
-			mocks.initialize.mockResolvedValue(undefined);
-			mocks.loadNodeTypes.mockResolvedValue(undefined);
-			mocks.getAllNodeTypes.mockResolvedValue([dbNode]);
+			mocks.syncNodeTypes.mockResolvedValue(undefined);
+			mocks.getAllNodeTypes.mockResolvedValue({ etag: 'e1', nodeTypes: [dbNode] });
 		});
 
 		it('should load node types from REST when the data worker is disabled', async () => {
@@ -363,67 +364,162 @@ describe('useNodeTypesStore', () => {
 			expect(store.nodeTypes[restNode.name]).toBeDefined();
 		});
 
-		it('should sync and read from the local database when the data worker is enabled', async () => {
-			window.localStorage.setItem(LOCAL_STORAGE_DATA_WORKER, 'true');
+		it('should sync the data worker, then read the node types from it, when the data worker is enabled', async () => {
+			mocks.dataWorkerEnabled = true;
 			const store = useNodeTypesStore();
 
 			await store.getNodeTypes();
 
-			expect(mocks.loadNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl);
+			expect(mocks.syncNodeTypes).toHaveBeenCalled();
 			expect(mocks.getAllNodeTypes).toHaveBeenCalled();
+			expect(mocks.syncNodeTypes.mock.invocationCallOrder[0]).toBeLessThan(
+				mocks.getAllNodeTypes.mock.invocationCallOrder[0],
+			);
 			expect(nodeTypesApi.getNodeTypes).not.toHaveBeenCalled();
 			expect(store.nodeTypes[dbNode.name]).toBeDefined();
 		});
 
-		it('should initialize the data worker before it syncs the local database', async () => {
-			window.localStorage.setItem(LOCAL_STORAGE_DATA_WORKER, 'true');
-			const calls: string[] = [];
-			mocks.initialize.mockImplementation(async () => {
-				calls.push('initialize');
-			});
-			mocks.loadNodeTypes.mockImplementation(async () => {
-				calls.push('loadNodeTypes');
-			});
+		it('should reject, and not use REST, when the data worker holds no node types', async () => {
+			mocks.dataWorkerEnabled = true;
+			mocks.getAllNodeTypes.mockResolvedValue({ etag: 'e1', nodeTypes: [] });
 			const store = useNodeTypesStore();
 
-			await store.getNodeTypes();
+			await expect(store.getNodeTypes()).rejects.toThrow('The data worker holds no node types');
 
-			expect(mocks.initialize).toHaveBeenCalledWith({ version: mocks.rootStore.versionCli });
-			expect(calls).toEqual(['initialize', 'loadNodeTypes']);
+			expect(nodeTypesApi.getNodeTypes).not.toHaveBeenCalled();
 		});
 
-		it('should fall back to REST when the data worker cannot initialize', async () => {
-			window.localStorage.setItem(LOCAL_STORAGE_DATA_WORKER, 'true');
-			mocks.initialize.mockRejectedValue(new Error('worker unavailable'));
+		it('should reject with the cause, and not use REST, when the sync fails', async () => {
+			mocks.dataWorkerEnabled = true;
+			const error = new Error('worker unavailable');
+			mocks.syncNodeTypes.mockRejectedValue(error);
 			const store = useNodeTypesStore();
+
+			await expect(store.getNodeTypes()).rejects.toBe(error);
+
+			expect(nodeTypesApi.getNodeTypes).not.toHaveBeenCalled();
+		});
+
+		it('should replace the cache, so a type the data worker no longer has leaves it', async () => {
+			mocks.dataWorkerEnabled = true;
+			const store = useNodeTypesStore();
+			await store.getNodeTypes();
+			mocks.getAllNodeTypes.mockResolvedValue({ etag: 'e2', nodeTypes: [restNode] });
 
 			await store.getNodeTypes();
 
-			expect(mocks.loadNodeTypes).not.toHaveBeenCalled();
-			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl);
+			expect(store.nodeTypes[dbNode.name]).toBeUndefined();
 			expect(store.nodeTypes[restNode.name]).toBeDefined();
 		});
 
-		it('should fall back to REST when the local database is empty', async () => {
-			window.localStorage.setItem(LOCAL_STORAGE_DATA_WORKER, 'true');
-			mocks.getAllNodeTypes.mockResolvedValue([]);
+		it('should throw from setNodeTypes and keep the cache when the data worker is enabled', async () => {
+			mocks.dataWorkerEnabled = true;
 			const store = useNodeTypesStore();
-
 			await store.getNodeTypes();
 
-			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl);
-			expect(store.nodeTypes[restNode.name]).toBeDefined();
+			expect(() => store.setNodeTypes([restNode])).toThrow(
+				'Node types can only come from the data worker',
+			);
+			expect(Object.keys(store.nodeTypes)).toEqual([dbNode.name]);
 		});
 
-		it('should fall back to REST when the local database read throws', async () => {
-			window.localStorage.setItem(LOCAL_STORAGE_DATA_WORKER, 'true');
-			mocks.loadNodeTypes.mockRejectedValue(new Error('worker unavailable'));
+		it('should sync the data worker before it changes the cache when a node type is removed', async () => {
+			mocks.dataWorkerEnabled = true;
 			const store = useNodeTypesStore();
+			await store.getNodeTypes();
+			vi.clearAllMocks();
+			mocks.getAllNodeTypes.mockResolvedValue({ etag: 'e2', nodeTypes: [restNode] });
 
+			await store.removeNodeTypes([dbNode]);
+
+			expect(mocks.syncNodeTypes.mock.invocationCallOrder[0]).toBeLessThan(
+				mocks.getAllNodeTypes.mock.invocationCallOrder[0],
+			);
+			expect(store.nodeTypes[dbNode.name]).toBeUndefined();
+			expect(nodeTypesApi.getNodeTypes).not.toHaveBeenCalled();
+		});
+
+		it('should replace the cache once when another tab changed the node types', async () => {
+			mocks.dataWorkerEnabled = true;
+			const store = useNodeTypesStore();
+			await store.getNodeTypes();
+			mocks.getAllNodeTypes.mockClear();
+			mocks.getAllNodeTypes.mockResolvedValue({ etag: 'e2', nodeTypes: [restNode] });
+
+			store.onDataWorkerNodeTypesChanged('e2');
+			await vi.waitFor(() => expect(store.nodeTypes[restNode.name]).toBeDefined());
+
+			expect(mocks.getAllNodeTypes).toHaveBeenCalledTimes(1);
+			expect(store.nodeTypes[dbNode.name]).toBeUndefined();
+			expect(mocks.syncNodeTypes).toHaveBeenCalledTimes(1);
+		});
+
+		it('should not read again for a change notice with the ETag of the cache', async () => {
+			mocks.dataWorkerEnabled = true;
+			const store = useNodeTypesStore();
+			await store.getNodeTypes();
+			mocks.getAllNodeTypes.mockClear();
+
+			store.onDataWorkerNodeTypesChanged('e1');
+			// A read would start after the worker module loads.
+			await vi.dynamicImportSettled();
+
+			expect(mocks.getAllNodeTypes).not.toHaveBeenCalled();
+		});
+
+		it('should read again for a change notice without an ETag', async () => {
+			mocks.dataWorkerEnabled = true;
+			mocks.getAllNodeTypes.mockResolvedValue({ etag: null, nodeTypes: [dbNode] });
+			const store = useNodeTypesStore();
+			await store.getNodeTypes();
+			mocks.getAllNodeTypes.mockClear();
+			mocks.getAllNodeTypes.mockResolvedValue({ etag: null, nodeTypes: [restNode] });
+
+			store.onDataWorkerNodeTypesChanged(null);
+			await vi.waitFor(() => expect(store.nodeTypes[restNode.name]).toBeDefined());
+
+			expect(mocks.getAllNodeTypes).toHaveBeenCalledTimes(1);
+		});
+
+		it('should keep a removed node type that the data worker still has', async () => {
+			mocks.dataWorkerEnabled = true;
+			const store = useNodeTypesStore();
 			await store.getNodeTypes();
 
-			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl);
+			// The worker still lists the type, for example after a failed community package update.
+			await store.removeNodeTypes([dbNode]);
+
+			expect(store.nodeTypes[dbNode.name]).toBeDefined();
+			expect(mocks.syncNodeTypes).toHaveBeenCalledTimes(2);
+		});
+
+		it('should reject with the cause, and not use REST, when the read from the data worker fails', async () => {
+			mocks.dataWorkerEnabled = true;
+			const error = new Error('read failed');
+			mocks.getAllNodeTypes.mockRejectedValue(error);
+			const store = useNodeTypesStore();
+
+			await expect(store.getNodeTypes()).rejects.toBe(error);
+
+			expect(nodeTypesApi.getNodeTypes).not.toHaveBeenCalled();
+		});
+
+		it('should keep the cache of the newest read when an older read ends last', async () => {
+			mocks.dataWorkerEnabled = true;
+			const older = Promise.withResolvers<{ etag: string; nodeTypes: INodeTypeDescription[] }>();
+			mocks.getAllNodeTypes
+				.mockReturnValueOnce(older.promise)
+				.mockResolvedValueOnce({ etag: 'e2', nodeTypes: [restNode] });
+			const store = useNodeTypesStore();
+
+			const first = store.getNodeTypes();
+			await vi.waitFor(() => expect(mocks.getAllNodeTypes).toHaveBeenCalledTimes(1));
+			await store.getNodeTypes();
+			older.resolve({ etag: 'e1', nodeTypes: [dbNode] });
+			await first;
+
 			expect(store.nodeTypes[restNode.name]).toBeDefined();
+			expect(store.nodeTypes[dbNode.name]).toBeUndefined();
 		});
 	});
 
@@ -436,10 +532,9 @@ describe('useNodeTypesStore', () => {
 		beforeEach(() => {
 			setActivePinia(createTestingPinia({ stubActions: false }));
 			vi.clearAllMocks();
-			window.localStorage.clear();
-			mocks.initialize.mockResolvedValue(undefined);
-			mocks.loadNodeTypes.mockResolvedValue(undefined);
-			mocks.getAllNodeTypes.mockResolvedValue([restNode]);
+			mocks.dataWorkerEnabled = false;
+			mocks.syncNodeTypes.mockResolvedValue(undefined);
+			mocks.getAllNodeTypes.mockResolvedValue({ etag: 'e1', nodeTypes: [restNode] });
 		});
 
 		it('should share one request between calls that start together', async () => {
@@ -484,14 +579,13 @@ describe('useNodeTypesStore', () => {
 			expect(nodeTypesApi.getNodeTypes).not.toHaveBeenCalled();
 		});
 
-		it('should initialize the data worker once for calls that start together', async () => {
-			window.localStorage.setItem(LOCAL_STORAGE_DATA_WORKER, 'true');
+		it('should sync the data worker once for calls that start together', async () => {
+			mocks.dataWorkerEnabled = true;
 			const store = useNodeTypesStore();
 
 			await Promise.all([store.loadNodeTypesIfNotLoaded(), store.loadNodeTypesIfNotLoaded()]);
 
-			expect(mocks.initialize).toHaveBeenCalledTimes(1);
-			expect(mocks.loadNodeTypes).toHaveBeenCalledTimes(1);
+			expect(mocks.syncNodeTypes).toHaveBeenCalledTimes(1);
 			expect(store.nodeTypes[restNode.name]).toBeDefined();
 		});
 	});
@@ -505,51 +599,36 @@ describe('useNodeTypesStore', () => {
 		beforeEach(() => {
 			setActivePinia(createTestingPinia({ stubActions: false }));
 			vi.clearAllMocks();
-			window.localStorage.clear();
+			mocks.dataWorkerEnabled = false;
 			mocks.rootStore.defaultLocale = 'en';
 			vi.mocked(nodeTypesApi.getNodesInformation).mockResolvedValue([restNode]);
-			mocks.getNodeType.mockResolvedValue(dbNode);
+			mocks.getNodesInformation.mockResolvedValue([dbNode]);
 		});
 
-		it('should read from the local database for the English locale', async () => {
-			window.localStorage.setItem(LOCAL_STORAGE_DATA_WORKER, 'true');
-			const store = useNodeTypesStore();
+		it.each(['en', 'de'])(
+			'should read from the data worker, and not use REST, for the locale %s',
+			async (locale) => {
+				mocks.dataWorkerEnabled = true;
+				mocks.rootStore.defaultLocale = locale;
+				const store = useNodeTypesStore();
 
-			const result = await store.getNodesInformation([nodeInfo]);
+				const result = await store.getNodesInformation([nodeInfo]);
 
-			expect(mocks.getNodeType).toHaveBeenCalledWith(nodeInfo.name, nodeInfo.version);
-			expect(nodeTypesApi.getNodesInformation).not.toHaveBeenCalled();
-			expect(result).toEqual([dbNode]);
-		});
+				expect(mocks.getNodesInformation).toHaveBeenCalledWith([nodeInfo]);
+				expect(nodeTypesApi.getNodesInformation).not.toHaveBeenCalled();
+				expect(result).toEqual([dbNode]);
+				expect(store.nodeTypes[dbNode.name]).toBeDefined();
+			},
+		);
 
-		it('should use REST for non-English locales', async () => {
-			window.localStorage.setItem(LOCAL_STORAGE_DATA_WORKER, 'true');
-			mocks.rootStore.defaultLocale = 'de';
-			const store = useNodeTypesStore();
-
-			await store.getNodesInformation([nodeInfo]);
-
-			expect(mocks.getNodeType).not.toHaveBeenCalled();
-			expect(nodeTypesApi.getNodesInformation).toHaveBeenCalledWith(
-				mocks.rootStore.restApiContext,
-				[nodeInfo],
-			);
-		});
-
-		it('should fetch nodes missing from the local database over REST', async () => {
-			window.localStorage.setItem(LOCAL_STORAGE_DATA_WORKER, 'true');
-			mocks.getNodeType.mockImplementation(async (name: string) =>
-				name === nodeInfo.name ? dbNode : null,
-			);
+		it('should leave out a type the data worker does not know, and not use REST', async () => {
+			mocks.dataWorkerEnabled = true;
 			const store = useNodeTypesStore();
 
 			const result = await store.getNodesInformation([nodeInfo, otherInfo]);
 
-			expect(nodeTypesApi.getNodesInformation).toHaveBeenCalledWith(
-				mocks.rootStore.restApiContext,
-				[otherInfo],
-			);
-			expect(result).toEqual([dbNode, restNode]);
+			expect(nodeTypesApi.getNodesInformation).not.toHaveBeenCalled();
+			expect(result).toEqual([dbNode]);
 		});
 
 		it('should use REST when the data worker is disabled', async () => {
@@ -557,7 +636,7 @@ describe('useNodeTypesStore', () => {
 
 			await store.getNodesInformation([nodeInfo]);
 
-			expect(mocks.getNodeType).not.toHaveBeenCalled();
+			expect(mocks.getNodesInformation).not.toHaveBeenCalled();
 			expect(nodeTypesApi.getNodesInformation).toHaveBeenCalledWith(
 				mocks.rootStore.restApiContext,
 				[nodeInfo],

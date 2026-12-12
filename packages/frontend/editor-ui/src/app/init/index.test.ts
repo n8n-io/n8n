@@ -33,6 +33,7 @@ import {
 	stopQuickJsExpressionShadow,
 } from '@/experiments/quickjsExpressionShadow/init';
 import { flushPromises } from '@vue/test-utils';
+import { BROWSER_ID_STORAGE_KEY } from '@n8n/constants';
 
 const showMessage = vi.fn();
 const showToast = vi.fn();
@@ -92,11 +93,22 @@ vi.mock('@/experiments/quickjsExpressionShadow/init', () => ({
 	stopQuickJsExpressionShadow: vi.fn(),
 }));
 
-// The real module spawns the SharedWorker and dedicated worker on import.
-vi.mock('@/app/workers', () => ({
-	initialize: vi.fn(async () => {}),
-	loadNodeTypes: vi.fn(async () => {}),
+const dataWorker = vi.hoisted(() => ({
+	enabled: false,
+	moduleLoaded: vi.fn(),
+	initialize: vi.fn(async (_context: unknown) => {}),
+	onNodeTypesChanged: vi.fn((_listener: (etag: string | null) => void) => {}),
 }));
+
+vi.mock('@/app/workers/isDataWorkerEnabled', () => ({
+	isDataWorkerEnabled: () => dataWorker.enabled,
+}));
+
+// The real module spawns the SharedWorker and dedicated worker on import.
+vi.mock('@/app/workers', () => {
+	dataWorker.moduleLoaded();
+	return { initialize: dataWorker.initialize, onNodeTypesChanged: dataWorker.onNodeTypesChanged };
+});
 
 vi.mock('@n8n/stores/users.store', () => ({
 	useUsersStore: vi.fn().mockReturnValue({
@@ -481,6 +493,88 @@ describe('Init', () => {
 			await initializeAuthenticatedFeatures(false);
 
 			expect(nodeTypesStore.loadNodeTypesIfNotLoaded).toHaveBeenCalledTimes(1);
+		});
+
+		describe('data worker', () => {
+			// The connection is once per page, so each test loads a new copy of the init module.
+			async function loadInit() {
+				vi.resetModules();
+				return (await import('@/app/init')).initializeAuthenticatedFeatures;
+			}
+
+			beforeEach(() => {
+				settingsStore.isCloudDeployment = false;
+				usersStore.currentUser = mock<IUser>({ id: '123', globalScopes: ['user:list'] });
+				dataWorker.enabled = true;
+				dataWorker.initialize.mockReset().mockResolvedValue(undefined);
+				Object.assign(rootStore, {
+					versionCli: '2.0.0',
+					baseUrl: '/',
+					restUrl: '/rest',
+				});
+			});
+
+			afterEach(() => {
+				dataWorker.enabled = false;
+			});
+
+			it('connects the data worker with its context, then passes change notices to the store', async () => {
+				const initialize = await loadInit();
+
+				await initialize(false);
+				await flushPromises();
+
+				expect(dataWorker.initialize).toHaveBeenCalledWith({
+					version: '2.0.0',
+					locale: 'es',
+					baseUrl: '/',
+					restUrl: '/rest',
+					browserId: expect.any(String),
+				});
+				const listener = dataWorker.onNodeTypesChanged.mock.calls[0][0];
+				listener('"e2"');
+				expect(nodeTypesStore.onDataWorkerNodeTypesChanged).toHaveBeenCalledWith('"e2"');
+			});
+
+			it('sends the new browser ID on each login, and listens for changes once per page', async () => {
+				vi.spyOn(console, 'error').mockImplementation(() => {});
+				dataWorker.initialize.mockRejectedValueOnce(new Error('no database'));
+				const initialize = await loadInit();
+
+				await initialize(false);
+				await flushPromises();
+				expect(console.error).toHaveBeenCalledWith(
+					'Failed to connect the data worker',
+					new Error('no database'),
+				);
+				expect(dataWorker.onNodeTypesChanged).not.toHaveBeenCalled();
+
+				await initialize(false);
+				await flushPromises();
+				// Logout removes the browser ID, so the next login gets a new one.
+				localStorage.removeItem(BROWSER_ID_STORAGE_KEY);
+				await initialize(false);
+				await flushPromises();
+
+				expect(dataWorker.initialize).toHaveBeenCalledTimes(3);
+				const [, second, third] = dataWorker.initialize.mock.calls.map(
+					([context]) => (context as { browserId: string }).browserId,
+				);
+				expect(third).not.toBe(second);
+				expect(dataWorker.onNodeTypesChanged).toHaveBeenCalledTimes(1);
+			});
+
+			it('does not load the data worker when the flag is off', async () => {
+				dataWorker.enabled = false;
+				dataWorker.moduleLoaded.mockClear();
+				const initialize = await loadInit();
+
+				await initialize(false);
+				await flushPromises();
+
+				expect(dataWorker.moduleLoaded).not.toHaveBeenCalled();
+				expect(dataWorker.initialize).not.toHaveBeenCalled();
+			});
 		});
 
 		it('starts to load credential types but does not wait for them', async () => {

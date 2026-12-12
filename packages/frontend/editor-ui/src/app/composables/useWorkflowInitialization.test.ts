@@ -15,6 +15,7 @@ import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { mockedStore } from '@/__tests__/utils';
 import type { IWorkflowDb } from '@/Interface';
 import { ResponseError } from '@n8n/rest-api-client';
+import { useToast } from '@n8n/composables/useToast';
 
 const mockSetDocumentTitle = vi.hoisted(() => vi.fn());
 const mockResetDocumentTitle = vi.hoisted(() => vi.fn());
@@ -256,6 +257,25 @@ describe('useWorkflowInitialization', () => {
 			resolve();
 			await initializing;
 			expect(done).toBe(true);
+		});
+	});
+
+	describe('initializeData when the node types do not load', () => {
+		it('shows the types-load error with the cause', async () => {
+			const nodeTypesStore = mockedStore(useNodeTypesStore);
+			const error = new Error('data worker failed');
+			nodeTypesStore.loadNodeTypesIfNotLoaded.mockRejectedValueOnce(error);
+
+			let initializeData!: () => Promise<void>;
+			renderWithComposable((init) => {
+				initializeData = init.initializeData;
+			});
+			await initializeData();
+
+			const { showError } = vi.mocked(useToast).mock.results[0].value;
+			expect(showError).toHaveBeenCalledWith(error, 'nodeView.showError.mounted1.title', {
+				message: 'nodeView.showError.mounted1.message:',
+			});
 		});
 	});
 

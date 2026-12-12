@@ -45,12 +45,32 @@ import {
 	stopQuickJsExpressionShadow,
 } from '@/experiments/quickjsExpressionShadow/init';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { isDataWorkerEnabled } from '@/app/workers/isDataWorkerEnabled';
+import { getBrowserId } from '@n8n/constants';
 import { clearSelfHealingStatusCache } from '@/features/shared/selfHealing/useSelfHealingStatus';
 
 export const state = {
 	initialized: false,
 };
 let authenticatedFeaturesInitialized = false;
+let listensToDataWorker = false;
+
+// Sends the data worker its context on each login, since logout replaces the browser ID. Then
+// passes other tabs' node types changes to the store, once per page.
+async function initializeDataWorker() {
+	const rootStore = useRootStore();
+	const worker = await import('@/app/workers');
+	await worker.initialize({
+		version: rootStore.versionCli,
+		locale: rootStore.defaultLocale,
+		baseUrl: rootStore.baseUrl,
+		restUrl: rootStore.restUrl,
+		browserId: getBrowserId(),
+	});
+	if (listensToDataWorker) return;
+	listensToDataWorker = true;
+	worker.onNodeTypesChanged(useNodeTypesStore().onDataWorkerNodeTypesChanged);
+}
 
 /** Shows a toast that stays open and tells the user that the editor cannot connect to n8n. */
 function showStartupErrorToast() {
@@ -266,6 +286,13 @@ export async function initializeAuthenticatedFeatures(
 	if (!settingsStore.isPreviewMode && routeName !== VIEWS.DEMO) {
 		versionsStore.initialize(settingsStore.settings.versionNotifications);
 		void versionsStore.checkForNewVersions();
+	}
+
+	// The node types load waits for this connection, and shows its error if it fails.
+	if (isDataWorkerEnabled()) {
+		initializeDataWorker().catch((error: unknown) => {
+			console.error('Failed to connect the data worker', error);
+		});
 	}
 
 	// Start to load the node and credential types, but do not wait for them. The pages that need

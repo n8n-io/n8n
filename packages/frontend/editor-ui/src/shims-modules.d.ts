@@ -164,6 +164,8 @@ declare module 'wa-sqlite/src/examples/AccessHandlePoolVFS.js' {
 		name: string;
 		mxPathName?: number;
 
+		constructor(name: string, module: unknown);
+
 		/** Create a new AccessHandlePoolVFS instance */
 		static create(name: string, module: unknown): Promise<AccessHandlePoolVFS>;
 
