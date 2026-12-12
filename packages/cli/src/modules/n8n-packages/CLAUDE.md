@@ -132,5 +132,7 @@ A later Agent failure reports committed Skill results. Refresh consumers only af
 Format 3 uses the strict snapshot schemas. Formats 1 and 2 keep their existing behavior.
 Results include local version mappings, all added UUIDs, the preservation UUID, the current UUID,
 and the independent-copy policy. Successful Agent results include their committed draft refs.
-Workflow mentions in Skill snapshots keep their source IDs. The exporter still writes legacy
-formats; use synthetic format-3 fixtures to test snapshot imports.
+Exports with Skills use format 3. Select Agent definitions before collecting Skill versions.
+Direct selections and followers include current content; pins include their exact saved content.
+Export identities use `originVersionId ?? id`. Synced Skills use saved content without source access.
+Workflow mentions keep their source IDs. Packages without Skills keep formats 1 and 2.

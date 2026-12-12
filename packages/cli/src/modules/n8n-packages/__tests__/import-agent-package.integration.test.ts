@@ -164,7 +164,11 @@ describe('Agent package import boundary', () => {
 		expect(Container.get(ModuleRegistry).isActive('agents')).toBe(false);
 		const exporter = Container.get(AgentSelectionExporter);
 		await expect(
-			exporter.export({ user: owner, writer: new CapturingWriter(), agentIds: ['selected-agent'] }),
+			exporter.prepare({
+				user: owner,
+				writer: new CapturingWriter(),
+				agentIds: ['selected-agent'],
+			}),
 		).rejects.toThrow('agents module is disabled');
 		const project = await createTeamProject('Available project', owner);
 		const workflow = await createWorkflow({ name: 'Available workflow', nodes: [] }, project);
@@ -173,12 +177,12 @@ describe('Agent package import boundary', () => {
 			{ projectIds: [project.id] },
 			{ projectIds: [project.id], projectWorkflowIds: [] },
 		]) {
-			const result = await exporter.export({
+			const result = await exporter.prepare({
 				user: owner,
 				writer: new CapturingWriter(),
 				...selection,
 			});
-			expect(result.agentEntries).toEqual([]);
+			expect(result.agents).toEqual([]);
 		}
 		const result = await service.exportPackageToWriter(
 			{ user: owner, projectIds: [project.id] },

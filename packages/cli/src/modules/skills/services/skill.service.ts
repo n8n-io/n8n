@@ -916,6 +916,25 @@ export class SkillService {
 		return new Map([...rows].map(([id, row]) => [id, toLatestSkill(row)]));
 	}
 
+	/** Read saved content and transfer identities. The caller checks read access. */
+	async findForExport(skillIds: string[], versionIds: string[], ctx: OperationContext = {}) {
+		const [latest, pinned] = await Promise.all([
+			this.skillRepository.findLatestSaved(skillIds, ctx),
+			this.skillRepository.findVersionsByIds(versionIds, ctx),
+		]);
+		const versions = (rows: Map<string, ResolvedSkillRow>) =>
+			new Map(
+				[...rows].map(([id, row]) => [
+					id,
+					{
+						...toLatestSkill(row),
+						snapshotId: row.version.originVersionId ?? row.version.id,
+					},
+				]),
+			);
+		return { latest: versions(latest), pinned: versions(pinned) };
+	}
+
 	/** The caller checks read access. Missing identities stay absent; they never use latest. */
 	async findImportSnapshots(
 		skillId: string,

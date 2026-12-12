@@ -15,6 +15,8 @@ import type {
 import { AgentRequirementsExtractor } from './agent-requirements.extractor';
 import type { AgentExporter } from './agent.exporter';
 import { ExportDependencyPolicy, ExportVersionPolicy } from '../../n8n-packages.types';
+import type { PackageWriter } from '../../io/package-writer';
+import type { ManifestEntry } from '../../spec/manifest.schema';
 import type { PackageAgentRequirement } from '../../spec/requirements.schema';
 import {
 	assertEveryRequestedEntityAccessible,
@@ -45,10 +47,9 @@ export class AgentSelectionExporter {
 		private readonly folderSerializer: FolderSerializer,
 	) {}
 
-	async export(request: AgentSelectionExportRequest): Promise<AgentSelectionExportResult> {
+	async prepare(request: AgentSelectionExportRequest): Promise<AgentSelectionExportResult> {
 		const result: AgentSelectionExportResult = {
-			agentEntries: [],
-			skillEntries: [],
+			agents: [],
 			projectEntries: [],
 			projectTargetsById: new Map(request.projectTargetsById),
 			requirements: mergeRequirements(),
@@ -108,7 +109,6 @@ export class AgentSelectionExporter {
 			request.user,
 			['folder:read'],
 		);
-
 		for (const { snapshot } of prepared) {
 			let prefix = projectIds.length > 0 ? result.projectTargetsById.get(snapshot.projectId) : '';
 
@@ -153,25 +153,32 @@ export class AgentSelectionExporter {
 				}
 			}
 
-			result.agentEntries.push(await exporter.write(snapshot, request.writer, prefix));
+			result.agents.push({ ...snapshot, basePrefix: prefix });
 		}
-		const { SkillExporter } = await import('../skill/skill.exporter.js');
-		result.skillEntries = await Container.get(SkillExporter).export({
-			user: request.user,
-			writer: request.writer,
-			agents: prepared.map(({ snapshot }) => ({
-				agentId: snapshot.content.id,
-				projectId: snapshot.projectId,
-				skillIds: (snapshot.content.config?.skills ?? []).map(({ id }) => id),
-			})),
-			projectTargetsById: projectIds.length > 0 ? result.projectTargetsById : undefined,
-		});
 		result.requirements = mergeRequirements(...prepared.map(({ requirements }) => requirements));
 		result.workflowRequirements = prepared.flatMap(({ requirements }) => requirements.workflows);
 		result.agentRequirements = this.collectAgentRequirements(prepared);
-		result.agentIds = result.agentEntries.map(({ id }) => id);
-		result.counts.agents = result.agentEntries.length;
+		result.agentIds = result.agents.map(({ content }) => content.id);
+		result.counts.agents = result.agents.length;
 		return result;
+	}
+
+	async write(
+		selection: AgentSelectionExportResult,
+		writer: PackageWriter,
+		snapshotIds: ReadonlyMap<string, string>,
+	): Promise<ManifestEntry[]> {
+		if (selection.agents.length === 0) return [];
+		const { AgentExporter } = await import('./agent.exporter.js');
+		const exporter = Container.get(AgentExporter);
+		const entries: ManifestEntry[] = [];
+		for (const snapshot of selection.agents) {
+			for (const ref of snapshot.content.config?.skills ?? []) {
+				if (ref.versionId) ref.versionId = snapshotIds.get(ref.versionId)!;
+			}
+			entries.push(await exporter.write(snapshot, writer, snapshot.basePrefix));
+		}
+		return entries;
 	}
 
 	private async prepareSelection(

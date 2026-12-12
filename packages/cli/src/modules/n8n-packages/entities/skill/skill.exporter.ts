@@ -1,26 +1,41 @@
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
-import { SkillAccessService, SkillService, skillScopeOf, type LatestSkill } from '@/modules/skills';
+import {
+	SkillAccessService,
+	SkillService,
+	skillScopeOf,
+	type SkillRef,
+	type SkillTarget,
+} from '@/modules/skills';
 
 import { projectScopedDirectory, writeManifestEntry } from '../../io/manifest-entry';
 import type { PackageWriter } from '../../io/package-writer';
 import type { ManifestEntry } from '../../spec/manifest.schema';
-import { serializedSkillSchema, type SerializedSkill } from '../../spec/serialized/skill.schema';
+import {
+	serializedVersionedSkillSchema,
+	type SerializedSkillSnapshot,
+} from '../../spec/serialized/skill-snapshot.schema';
 import { PackageExportBlockedError } from '../package-export.errors';
 
 export interface SkillExportRequest {
 	user: User;
 	writer: PackageWriter;
 	/** The exported Agents and the skills they reference. */
-	agents: Array<{ agentId: string; projectId: string; skillIds: string[] }>;
+	agents: Array<{ projectId: string; skills: SkillRef[] }>;
 	/** Skills selected without an Agent. */
 	skillIds?: string[];
 	/** Project package targets. Without them, every skill goes to the top-level `skills/`. */
 	projectTargetsById?: Map<string, string>;
 }
 
-/** Writes each selected Skill or Agent dependency at its latest saved version. */
+type SelectedSkill = {
+	target: SkillTarget;
+	currentVersionId?: string;
+	snapshots: Map<string, SerializedSkillSnapshot>;
+};
+
+/** Writes only the saved versions that the selection needs. */
 @Service()
 export class SkillExporter {
 	constructor(
@@ -28,25 +43,61 @@ export class SkillExporter {
 		private readonly skillAccess: SkillAccessService,
 	) {}
 
-	async export(request: SkillExportRequest): Promise<ManifestEntry[]> {
-		const skillIds = [
-			...new Set([
-				...(request.skillIds ?? []),
-				...request.agents.flatMap(({ skillIds: ids }) => ids),
-			]),
+	async export(request: SkillExportRequest) {
+		const refs: SkillRef[] = [
+			...(request.skillIds ?? []).map((id) => ({ id })),
+			...request.agents.flatMap(({ skills }) => skills),
 		];
-		if (skillIds.length === 0) return [];
-		const rows = await this.skillService.findLatest(skillIds);
-		const canRead = await this.skillAccess.accessCheck(request.user, 'read');
 		const entries: ManifestEntry[] = [];
-		for (const id of skillIds) {
-			const row = rows.get(id);
-			if (!row || !canRead(row.target)) {
+		const snapshotIds = new Map<string, string>();
+		if (refs.length === 0) return { entries, snapshotIds };
+		const { latest, pinned } = await this.skillService.findForExport(
+			[...new Set(refs.filter((ref) => !ref.versionId).map(({ id }) => id))],
+			[...new Set(refs.flatMap(({ versionId }) => versionId ?? []))],
+		);
+		const canRead = await this.skillAccess.accessCheck(request.user, 'read');
+		const skills = new Map<string, SelectedSkill>();
+		const agentProjects = new Map<string, Set<string>>();
+		for (const agent of request.agents) {
+			for (const { id } of agent.skills) {
+				const projects = agentProjects.get(id) ?? new Set<string>();
+				projects.add(agent.projectId);
+				agentProjects.set(id, projects);
+			}
+		}
+		for (const { id, versionId } of refs) {
+			const row = versionId ? pinned.get(versionId) : latest.get(id);
+			if (!row || row.id !== id || !canRead(row.target)) {
 				throw new PackageExportBlockedError(
-					`Skill "${id}" was not found. Check access to the Skill, or remove it from the export.`,
+					`Skill "${id}" or its selected version could not be read. Check access to the Skill and select an available version, or remove it from the export.`,
 				);
 			}
-			const ownerProjectId = row.target.projectId ?? undefined;
+			if (
+				row.target.projectId !== null &&
+				[...(agentProjects.get(id) ?? [])].some((projectId) => projectId !== row.target.projectId)
+			) {
+				throw new PackageExportBlockedError(
+					'An Agent uses a Skill from another project. Attach a Skill from its own project, or a Global Skill, and export again.',
+				);
+			}
+			const skill: SelectedSkill = skills.get(id) ?? { target: row.target, snapshots: new Map() };
+			if (!versionId) skill.currentVersionId = row.snapshotId;
+			skill.snapshots.set(row.snapshotId, {
+				versionId: row.snapshotId,
+				skill: row.skill,
+				frontmatter: row.frontmatter,
+			});
+			snapshotIds.set(row.versionId, row.snapshotId);
+			skills.set(id, skill);
+		}
+		for (const [id, skill] of skills) {
+			const serialized = serializedVersionedSkillSchema.parse({
+				id,
+				scope: skillScopeOf(skill.target),
+				currentVersionId: skill.currentVersionId,
+				snapshots: [...skill.snapshots.values()],
+			});
+			const ownerProjectId = skill.target.projectId ?? undefined;
 			if (
 				request.skillIds?.includes(id) &&
 				ownerProjectId &&
@@ -67,20 +118,15 @@ export class SkillExporter {
 					request.writer,
 					'skills',
 					directory,
-					{ id, name: row.skill.name },
-					serializeSkill(row),
+					{
+						id,
+						name: (skill.snapshots.get(skill.currentVersionId ?? '') ?? serialized.snapshots[0])
+							.skill.name,
+					},
+					serialized,
 				),
 			);
 		}
-		return entries;
+		return { entries, snapshotIds };
 	}
-}
-
-function serializeSkill(row: LatestSkill): SerializedSkill {
-	return serializedSkillSchema.parse({
-		id: row.id,
-		scope: skillScopeOf(row.target),
-		skill: row.skill,
-		frontmatter: row.frontmatter,
-	});
 }

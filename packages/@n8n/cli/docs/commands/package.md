@@ -37,7 +37,7 @@ n8n-cli package export -w abc --include-tags=false -o export.n8np
 | `--include-tags` | `true` (default) or `false`. Whether tags assigned to the exported workflows are bundled into the package. When `false`, no tag data is included in the package. |
 | `--include-archived` | `false` (default) or `true`. Whether folder exports include archived workflows and project exports include archived workflows and agents. When `true`, they travel with `isArchived: true` and are archived on import. Workflows given by `--workflow-id` and agents given by `--agent-id` always export, also when archived. |
 | `--dependency-policy` | Policy for workflow and agent dependencies outside the selected package contents. `fail` (default) aborts when a required definition is absent from the package. `include-in-package` adds accessible dependencies recursively. `reference-only` records external requirements without including their definitions. |
-| `--version-policy` | Which version of each workflow and agent to export. `latest` (default) exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Skills always export their latest saved version. |
+| `--version-policy` | Which version of each workflow and agent to export. `latest` (default) exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Direct Skill selections and Agent followers include the current Skill version. Pinned references and published Agents include their exact Skill versions. |
 | `--credential-export-policy` | Which credential data is bundled into the package: `expression-values-only` (default on the instance) includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`), plus a literal value only when it decides whether another credential field shows; older n8n versions can read the package. `expressions-and-settings` also includes settings: the values of toggle, dropdown, multi-select and number fields that are not password fields. The allowed domains list travels together with its mode. Secrets and other text stay out of the package, and the file names those fields in `omittedFields`. `no-values` keeps credential data out of the package, so each credential file carries only its id, name, type and description. |
 
 Provide at least one `--skill-id`, `--agent-id`, `--workflow-id`, `--folder-id`, or `--project-id`.
@@ -65,9 +65,15 @@ the export to fail only when `--dependency-policy` is `fail` or
 `include-in-package`. With `reference-only`, the export records them as external
 requirements.
 
-Skills have no published versions. The package always contains the latest saved
-version of each selected Skill and each Skill that an exported Agent uses. This also applies under
-`published-strict`. The package does not pin a skill version.
+Packages with Skills use format 3. Direct Skill selections and Agent followers
+include the current saved version. Manual pins and published Agents include their
+exact Skill versions. Shared versions appear once. Other history stays out of the
+package. Version identities survive transfers; local version numbers can differ.
+
+Synced and stopped-sync Skills export saved content without contacting the source.
+The destination gets an editable copy. Source connections, credentials, pending
+updates, and check results stay on the source instance. Workflow references inside
+Skill content keep their source IDs.
 
 `--dependency-policy` also applies to workflows and agents. Dependencies include
 static workflow references and disabled agent references. With `fail`, include
@@ -264,8 +270,10 @@ content without adding versions reports `skipped`. An import with no content
 difference or writes reports `unchanged`.
 This import path keeps workflow mentions within snapshots unchanged.
 
-The exporter still uses format 2 for explicit Skill selections. This destination
-reads formats 1, 2, and 3. Destinations that do not support the package format reject
+Exports with Skill snapshots, including `--skill-id` exports, use format 3.
+Without snapshots, packages with Preferences or an explicitly selected empty Skills
+collection use format 2. Other packages use format 1. This destination reads all three formats.
+Destinations that do not support the package format reject
 the import. Update the destination to a version that supports that format, including format 3 for snapshots.
 Enable Skills on the destination. Unsupported formats and files fail validation before writes.
 The main Skill definition uses Markdown. Supporting files can use any extension,
@@ -444,9 +452,9 @@ needs only `aiPreference:import`. The user must still have access to each
 Preference. Project permissions and permissions for other package entities still
 apply.
 
-Exports with Preferences or an explicit Skill selection use format `2`.
-Other exports use format `1`. The importer also accepts format `3` with Skill
-snapshots and Preferences. The destination must support the format and have
-Preferences enabled to import Preferences. Unknown fields in format `2` or `3`
-manifests and unsupported formats fail before writes. The source n8n version
-does not override this check. Do not change the format number to bypass a rejection.
+Packages with Preferences and no Skill snapshots use format `2`.
+Packages that also include Skill snapshots use format `3`.
+The destination must support the format and have Preferences enabled to import
+Preferences. Unknown manifest fields and unsupported formats fail before writes.
+The source n8n version does not override this check. Do not change the format
+number to bypass a rejection.
