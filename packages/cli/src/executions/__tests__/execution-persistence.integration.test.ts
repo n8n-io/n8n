@@ -438,6 +438,93 @@ describe('ExecutionPersistence', () => {
 		});
 	});
 
+	describe('isEndedWith', () => {
+		const stoppedAt = new Date('2026-01-01T00:00:00.123Z');
+
+		const createRunningExecution = async () => {
+			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
+			const executionId = await Container.get(ExecutionPersistence).createRecordWithoutRun({
+				workflowId: workflow.id,
+				data: createEmptyRunExecutionData(),
+				workflowData: workflow,
+				mode: 'trigger',
+				status: 'running',
+				finished: false,
+			});
+			return { executionId, workflow };
+		};
+
+		it('should find the final status and stop time that a save stored', async () => {
+			const { executionId, workflow } = await createRunningExecution();
+			const executionPersistence = Container.get(ExecutionPersistence);
+			await executionPersistence.saveExecutionOutcome(
+				executionId,
+				{
+					status: 'success',
+					finished: true,
+					stoppedAt,
+					data: createEmptyRunExecutionData(),
+					workflowData: workflow,
+				},
+				{ requireNotCanceled: true },
+			);
+
+			await expect(
+				executionPersistence.isEndedWith(executionId, { status: 'success', stoppedAt }),
+			).resolves.toBe(true);
+			await expect(
+				executionPersistence.isEndedWith(executionId, {
+					status: 'success',
+					stoppedAt: new Date(stoppedAt.getTime() + 1),
+				}),
+			).resolves.toBe(false);
+			await expect(
+				executionPersistence.isEndedWith(executionId, { status: 'error', stoppedAt }),
+			).resolves.toBe(false);
+		});
+
+		it('should find the outcome of a soft-deleted run', async () => {
+			const { executionId } = await createRunningExecution();
+			const executionPersistence = Container.get(ExecutionPersistence);
+			await executionPersistence.softDeleteWithOutcome(executionId, {
+				status: 'error',
+				finished: false,
+				stoppedAt,
+			});
+
+			await expect(
+				executionPersistence.isEndedWith(executionId, { status: 'error', stoppedAt }),
+			).resolves.toBe(true);
+		});
+
+		it('should not take a run that another writer ended', async () => {
+			const { executionId } = await createRunningExecution();
+			await Container.get(ExecutionRepository).markAsCrashed(executionId);
+
+			await expect(
+				Container.get(ExecutionPersistence).isEndedWith(executionId, {
+					status: 'success',
+					stoppedAt,
+				}),
+			).resolves.toBe(false);
+		});
+
+		it('should be false for a run that has not ended or does not exist', async () => {
+			const { executionId } = await createRunningExecution();
+			const executionPersistence = Container.get(ExecutionPersistence);
+
+			await expect(
+				executionPersistence.isEndedWith(executionId, { status: 'success', stoppedAt }),
+			).resolves.toBe(false);
+			await expect(
+				executionPersistence.isEndedWith(executionId, { status: 'waiting', stoppedAt }),
+			).resolves.toBe(false);
+			await expect(
+				executionPersistence.isEndedWith('999999', { status: 'success', stoppedAt }),
+			).resolves.toBe(false);
+		});
+	});
+
 	describe('findSingleExecution', () => {
 		it('returns the persisted bundle byte size and the workflow version id', async () => {
 			const executionPersistence = Container.get(ExecutionPersistence);

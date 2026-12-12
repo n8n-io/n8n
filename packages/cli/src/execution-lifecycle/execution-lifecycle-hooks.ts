@@ -41,6 +41,8 @@ import { saveExecutionProgress } from './save-execution-progress';
 import {
 	determineFinalExecutionStatus,
 	prepareExecutionDataForDbUpdate,
+	retryOutcomeWhileDatabaseUnreachable,
+	retryWhileDatabaseUnreachable,
 	saveExecutionOutcome,
 	updateExistingExecutionMetadata,
 } from './shared/shared-hook-functions';
@@ -769,13 +771,23 @@ function hookFunctionsSave(
 				 */
 				if (!(await unsavedManualExecutionService.keep(this.executionId))) {
 					// The final status goes in the same write, so a crash sweep cannot finish the run again.
-					markEnded(await executionPersistence.softDeleteWithOutcome(this.executionId, finalState));
+					markEnded(
+						await retryOutcomeWhileDatabaseUnreachable(
+							this.executionId,
+							finalState,
+							async () =>
+								await executionPersistence.softDeleteWithOutcome(this.executionId, finalState),
+						),
+					);
 					return;
 				}
 
 				// A kept run writes its status with its run data: readers take a start status as
 				// "no run data yet". A failed write leaves the run to a crash sweep.
-				await executionRepository.softDelete(this.executionId);
+				await retryWhileDatabaseUnreachable(
+					this.executionId,
+					async () => await executionRepository.softDelete(this.executionId),
+				);
 				try {
 					markEnded(
 						await saveExecutionOutcome({
@@ -818,13 +830,18 @@ function hookFunctionsSave(
 				}
 
 				markEnded(
-					await executionPersistence.deleteInFlightExecution(
-						{
-							workflowId: this.workflowData.id,
-							executionId: this.executionId,
-							storedAt: fullRunData.storedAt,
-						},
+					await retryOutcomeWhileDatabaseUnreachable(
+						this.executionId,
 						finalState,
+						async () =>
+							await executionPersistence.deleteInFlightExecution(
+								{
+									workflowId: this.workflowData.id,
+									executionId: this.executionId,
+									storedAt: fullRunData.storedAt,
+								},
+								finalState,
+							),
 					),
 				);
 

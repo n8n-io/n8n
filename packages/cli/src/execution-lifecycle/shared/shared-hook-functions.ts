@@ -1,8 +1,11 @@
 import { Logger } from '@n8n/backend-common';
+import { Time } from '@n8n/constants';
 import type { IExecutionDb, UpdateExecutionConditions } from '@n8n/db';
+import { isDatabaseConnectionError } from '@n8n/db';
 import { Container } from '@n8n/di';
 import pick from 'lodash/pick';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { sleep } from '@n8n/utils/sleep';
 import { type ExecutionStatus, type IRun, type IWorkflowBase } from 'n8n-workflow';
 
 import {
@@ -12,6 +15,60 @@ import {
 import type { UpdateExecutionPayload } from '@/interfaces';
 import { ExecutionMetadataService } from '@/services/execution-metadata.service';
 import { isWorkflowIdValid } from '@/utils';
+
+const DATABASE_RETRY_WINDOW_MS = 5 * Time.minutes.toMilliseconds;
+const DATABASE_RETRY_MAX_DELAY_MS = 30 * Time.seconds.toMilliseconds;
+
+export async function retryWhileDatabaseUnreachable<T>(
+	executionId: string,
+	write: (isRetry: boolean) => Promise<T>,
+): Promise<T> {
+	const logger = Container.get(Logger);
+	const giveUpAt = Date.now() + DATABASE_RETRY_WINDOW_MS;
+
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await write(attempt > 1);
+		} catch (error) {
+			if (!isDatabaseConnectionError(error)) throw error;
+
+			const remainingMs = giveUpAt - Date.now();
+			if (remainingMs <= 0) {
+				logger.error(
+					`Could not save execution ${executionId} because the database stayed unreachable`,
+					{ executionId, attempts: attempt, error: ensureError(error) },
+				);
+				throw error;
+			}
+
+			const delayMs = Math.min(
+				Time.seconds.toMilliseconds * 2 ** (attempt - 1),
+				DATABASE_RETRY_MAX_DELAY_MS,
+				remainingMs,
+			);
+			logger.warn(
+				`Could not save execution ${executionId} because the database is unreachable, retrying in ${delayMs}ms`,
+				{ executionId, attempt, error: ensureError(error) },
+			);
+			await sleep(delayMs);
+		}
+	}
+}
+
+export async function retryOutcomeWhileDatabaseUnreachable<T extends { ended: boolean }>(
+	executionId: string,
+	outcome: Pick<Partial<IExecutionDb>, 'status' | 'stoppedAt'>,
+	write: () => Promise<T>,
+): Promise<T> {
+	const executionPersistence = Container.get(ExecutionPersistence);
+
+	return await retryWhileDatabaseUnreachable(executionId, async (isRetry) => {
+		const endedByEarlierAttempt =
+			isRetry && (await executionPersistence.isEndedWith(executionId, outcome));
+		const result = await write();
+		return endedByEarlierAttempt ? { ...result, ended: true } : result;
+	});
+}
 
 export function determineFinalExecutionStatus(runData: IRun): ExecutionStatus {
 	const workflowHasCrashed = runData.status === 'crashed';
@@ -113,10 +170,11 @@ export async function saveExecutionOutcome(parameters: {
 	});
 
 	const executionPersistence = Container.get(ExecutionPersistence);
-	const result = await executionPersistence.saveExecutionOutcome(
+	const result = await retryOutcomeWhileDatabaseUnreachable(
 		executionId,
 		executionData,
-		conditions,
+		async () =>
+			await executionPersistence.saveExecutionOutcome(executionId, executionData, conditions),
 	);
 
 	if (!result.updated) {
