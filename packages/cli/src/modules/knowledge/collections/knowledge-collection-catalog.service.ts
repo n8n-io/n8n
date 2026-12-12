@@ -470,6 +470,11 @@ export class KnowledgeCollectionCatalogService {
 		return await this.collectionRepository.findAgentIds(ref.collectionId, {});
 	}
 
+	/** Counts the collections of an agent, without a permission check. */
+	async countAgentCollections(agentId: string): Promise<number> {
+		return (await this.collectionRepository.findAgentCollectionIds(agentId, {})).length;
+	}
+
 	/**
 	 * The collections that the project owns, by name, each with its file count and
 	 * whether the agent uses it. Without an agent, as for an agent that is not saved

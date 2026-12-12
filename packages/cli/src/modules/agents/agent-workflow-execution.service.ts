@@ -39,6 +39,7 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { ExecutionLevelTracer } from '@/modules/otel/execution-level-tracer';
 
+import { AgentCollectionTelemetryService } from './agent-collection-telemetry.service';
 import type { StartExecutionParams } from './agent-execution.service';
 import { AgentRunTracingService } from './agent-run-tracing.service';
 import type { AgentRunTelemetryType } from './agent-telemetry.types';
@@ -246,6 +247,7 @@ export class AgentWorkflowExecutionService {
 		private readonly checkpointStorage: N8NCheckpointStorage,
 		private readonly backgroundJobs: AgentBackgroundJobRepository,
 		private readonly agentsConfig: AgentsConfig,
+		private readonly collectionTelemetry: AgentCollectionTelemetryService,
 	) {}
 
 	private normalizeWorkflowStreamError(error: unknown, outputSchema?: JSONSchema7): Error {
@@ -1062,6 +1064,8 @@ export class AgentWorkflowExecutionService {
 			sandboxScope,
 			prepareForEval,
 		} = params;
+		// Runs next to the preparation, so the count adds no wait to the run.
+		const collectionCountPromise = this.collectionTelemetry.countCollections(agentId);
 		// Keep the original intent if deletion happens during preparation.
 		const sessionMode = await this.turnExecutionService.getSessionMode(threadId);
 		const loaded = await this.loadWorkflowAgent(params);
@@ -1071,7 +1075,8 @@ export class AgentWorkflowExecutionService {
 			prepareForEval,
 		);
 		const agentData = runSource.agent;
-		const telemetryConfiguration = buildAgentConfigurationTelemetry(runSource);
+		const collectionCount = await collectionCountPromise;
+		const telemetryConfiguration = buildAgentConfigurationTelemetry(runSource, collectionCount);
 		const runType: AgentRunTelemetryType = useDraftVersion ? 'test' : 'production';
 
 		const recordingParams: StartExecutionParams = {

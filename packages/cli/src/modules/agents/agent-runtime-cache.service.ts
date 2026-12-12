@@ -22,6 +22,7 @@ import {
 } from './agent-sandbox-principal';
 import { AgentSandboxRuntimeService } from './agent-sandbox-runtime.service';
 import { AgentChangePublisher } from './agent-change-publisher.service';
+import { AgentCollectionTelemetryService } from './agent-collection-telemetry.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import type { ModelOverride } from './agent-context.contracts';
 import { buildAgentConfigurationTelemetry } from './agent-telemetry';
@@ -169,6 +170,7 @@ export class AgentRuntimeCacheService {
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
 		private readonly serviceAccountRepository: ServiceAccountRepository,
+		private readonly collectionTelemetry: AgentCollectionTelemetryService,
 	) {}
 
 	private computeRuntimeCacheKey(
@@ -412,6 +414,8 @@ export class AgentRuntimeCacheService {
 			agentId,
 			ctx,
 		);
+		// Runs next to the reconstruction, so the count adds no wait to the build.
+		const collectionCountPromise = this.collectionTelemetry.countCollections(agentId);
 		const reconstruction = this.agentRuntimeReconstructionService.reconstructFromAgentEntity(
 			runSource,
 			credentialProvider,
@@ -437,6 +441,8 @@ export class AgentRuntimeCacheService {
 			guardrailApproval,
 		} = await reconstruction;
 
+		const collectionCount = await collectionCountPromise;
+
 		return {
 			agent: agentInstance,
 			agentId,
@@ -450,7 +456,7 @@ export class AgentRuntimeCacheService {
 			...(guardrailWorkflowContext !== undefined ? { guardrailWorkflowContext } : {}),
 			...(guardrailApproval !== undefined ? { guardrailApproval } : {}),
 			projectId,
-			telemetryConfiguration: buildAgentConfigurationTelemetry(runSource),
+			telemetryConfiguration: buildAgentConfigurationTelemetry(runSource, collectionCount),
 			...(userToolAccessSnapshot !== undefined ? { userToolAccessSnapshot } : {}),
 			toolAccessCheckedAt: Date.now(),
 			...(agentAccount !== undefined ? { agentAccount } : {}),

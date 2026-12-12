@@ -73,6 +73,10 @@ const agentConfigurationTelemetry = {
 		'n8n_episodic',
 		'n8n_observational_episodic',
 	]),
+	collection_count: z
+		.number()
+		.optional()
+		.describe('Knowledge collections that the agent uses. Absent when collections are off.'),
 };
 
 // Captured before the write, so a change to a live agent reports 'production'.
@@ -580,6 +584,20 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.number()
 				.describe(
 					'Vector store searches that failed. Each one also counts in vector_store_search_count',
+				),
+			collection_file_find_count: z
+				.number()
+				.describe('find_file calls that returned at least one collection file'),
+			collection_file_search_count: z
+				.number()
+				.describe('search_text calls that returned at least one match in a collection file'),
+			collection_file_read_count: z
+				.number()
+				.describe('Successful read_file calls that read a collection file'),
+			collection_file_failed_count: z
+				.number()
+				.describe(
+					'Failed knowledge file tool calls that targeted only collection files. A search limited to a collection by its bare name does not count. Each one also counts in file_failed_count',
 				),
 			file_age_days_min: z
 				.number()
