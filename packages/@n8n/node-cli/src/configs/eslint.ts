@@ -1,6 +1,5 @@
 import eslint from '@eslint/js';
 import { n8nCommunityNodesPlugin } from '@n8n/eslint-plugin-community-nodes';
-import type { Linter } from 'eslint';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
 import importPlugin from 'eslint-plugin-import-x';
@@ -22,8 +21,7 @@ function createConfig(supportCloud = true): ConfigArray {
 				eslint.configs.recommended,
 				tseslint.configs.recommended,
 				communityNodesRecommended,
-				// import-x uses typescript-eslint's ESLint types for its preset.
-				importPlugin.configs['flat/recommended'] as Linter.Config,
+				importPlugin.configs['flat/recommended'],
 			],
 			rules: {
 				'prefer-spread': 'off',
