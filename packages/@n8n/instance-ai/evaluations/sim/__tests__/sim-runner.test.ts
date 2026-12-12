@@ -1,4 +1,4 @@
-import { faultPlan, httpRequestLine } from '../sim-runner';
+import { caseNames, faultPlan, httpRequestLine } from '../sim-runner';
 
 describe('faultPlan', () => {
 	it('answers 401 for the whole run when access is revoked, whatever count is stored', () => {
@@ -12,6 +12,40 @@ describe('faultPlan', () => {
 			status: 503,
 			count: 1,
 		});
+	});
+});
+
+describe('caseNames', () => {
+	it('finds a host in the request or a scenario, and not one that only a seeded workflow names', () => {
+		const caseInfo = {
+			userRequest: 'Fetch https://API.acme-shop.test/orders every hour',
+			history: 'Workflow "Digest": [{"parameters":{"url":"https://hooks.acme-shop.test/in"}}]',
+			scenarios: [
+				{
+					name: 's',
+					description: '',
+					dataSetup: 'status.acme-shop.test is down',
+					successCriteria: '',
+				},
+			],
+		};
+		expect(caseNames(caseInfo, 'api.acme-shop.test')).toBe(true);
+		expect(caseNames(caseInfo, 'hooks.acme-shop.test')).toBe(false);
+		expect(caseNames(caseInfo, 'status.acme-shop.test')).toBe(true);
+		expect(caseNames(caseInfo, 'www.flightaware.com')).toBe(false);
+	});
+
+	it('matches the whole host only', () => {
+		const caseInfo = {
+			userRequest:
+				'Poll api.acme-shop.test.evil and x.api.acme-shop.test.\nThen status.acme-shop.test.',
+			scenarios: [],
+		};
+		expect(caseNames(caseInfo, 'api.acme-shop.test')).toBe(false);
+		expect(caseNames(caseInfo, 'status.acme-shop.test')).toBe(true);
+		expect(
+			caseNames({ ...caseInfo, userRequest: 'Line\napi.acme-shop.test' }, 'api.acme-shop.test'),
+		).toBe(true);
 	});
 });
 

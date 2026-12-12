@@ -1,4 +1,4 @@
-import { SimAdminClient } from '../sim-admin-client';
+import { routeHosts, SimAdminClient } from '../sim-admin-client';
 import type { SimAdminTransport } from '../sim-admin-client';
 
 /** A transport that answers each path with a canned body and records what it was sent. */
@@ -78,7 +78,11 @@ describe('SimAdminClient', () => {
 			'GET /_gym/v1/examples/slack': {},
 		});
 
-		const [slack] = await new SimAdminClient(send).discover();
+		const services = await new SimAdminClient(send).discover();
+		const [slack] = services;
+
+		// This server refuses a tenant that names the generic HTTP service: it does not have it.
+		expect(services.map((s) => s.slug)).toEqual(['slack']);
 
 		expect(slack).toMatchObject({
 			slug: 'slack',
@@ -88,5 +92,31 @@ describe('SimAdminClient', () => {
 			faultFlags: [{ name: 'slack.rate_limit', status: 429 }],
 			example: undefined,
 		});
+	});
+
+	it('lists the generic HTTP service, with an example, when the server takes a tenant that names it', async () => {
+		const { send, calls } = transport({
+			'GET /_gym/v1/resources': { resources: [] },
+			'POST /_sim/v1/tenants': {},
+		});
+
+		const services = await new SimAdminClient(send).discover();
+
+		expect(services).toMatchObject([{ slug: 'http', hosts: [] }]);
+		expect(calls[1].body).toMatchObject({ services: ['http'] });
+		// The service answers for the hosts of its seeded routes.
+		expect(routeHosts(services[0].example)).toEqual(['api.acme-shop.test', 'www.acme-shop.test']);
+		expect(routeHosts({ native: {} })).toEqual([]);
+	});
+
+	it('fails the discovery when the probe for the generic HTTP service gets a server error', async () => {
+		const send: SimAdminTransport = async (_method, path) =>
+			await Promise.resolve(
+				path === '/_gym/v1/resources'
+					? { status: 200, body: { resources: [] } }
+					: { status: 503, body: {} },
+			);
+
+		await expect(new SimAdminClient(send).discover()).rejects.toThrow('HTTP 503');
 	});
 });

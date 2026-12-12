@@ -109,6 +109,20 @@ describe('writeTriggerInput', () => {
 		expect(prompt).toContain('"channel:general":"C123"');
 	});
 
+	it('takes the fields of an item that the writer gives as a whole n8n item', async () => {
+		generate.mockResolvedValue({
+			structuredOutput: {
+				startNode: 'Schedule',
+				items: ['{"json":{"customer_id":"CUST-1"}}', '{"json":"a field named json"}'],
+			},
+		});
+
+		await expect(writeTriggerInput(triggerInput)).resolves.toEqual({
+			startNode: 'Schedule',
+			items: [{ customer_id: 'CUST-1' }, { json: 'a field named json' }],
+		});
+	});
+
 	it('refuses a start node that is not one of the triggers', async () => {
 		generate.mockResolvedValue({ structuredOutput: { startNode: 'Webhook', items: ['{}'] } });
 

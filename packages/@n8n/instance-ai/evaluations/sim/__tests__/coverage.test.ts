@@ -181,6 +181,73 @@ describe('classifyNode', () => {
 		});
 	});
 
+	it('signs an HTTP Request with a computed URL in to the service that its credential type names', () => {
+		const http = (parameters: Record<string, unknown>) => ({
+			name: 'HTTP',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: { url: '={{ $json.base + $json.method }}', ...parameters },
+		});
+		expect(
+			classifyNode(
+				http({ authentication: 'predefinedCredentialType', nodeCredentialType: 'slackApi' }),
+				nodeTypes,
+				catalog,
+			),
+		).toMatchObject({ kind: 'service', service: { slug: 'slack' }, credentialType: 'slackApi' });
+		expect(classifyNode(http({}), nodeTypes, catalog)).toEqual({ kind: 'internal' });
+		expect(
+			classifyNode(
+				http({ authentication: 'predefinedCredentialType', nodeCredentialType: 'githubApi' }),
+				nodeTypes,
+				catalog,
+			),
+		).toEqual({ kind: 'internal' });
+	});
+
+	it('gives a host with no vendor service to the generic service, when the simulation has it', () => {
+		const generic = service('http', []);
+		const withGeneric = buildCatalog([service('slack', ['slack.com'], ['slackApi']), generic]);
+		const http = (url: string) => ({
+			name: 'HTTP',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: { url },
+		});
+		// The run simulates the node only when it has a route for the host.
+		expect(classifyNode(http('https://api.example.com/x'), nodeTypes, withGeneric)).toEqual({
+			kind: 'service',
+			service: generic,
+			withDataOnly: true,
+			host: 'api.example.com',
+		});
+		expect(
+			classifyNode(http('https://slack.com/api/chat.postMessage'), nodeTypes, withGeneric),
+		).toMatchObject({ kind: 'service', service: { slug: 'slack' } });
+	});
+
+	it('leaves a research task with result fields of the workflow to the LLM mock', () => {
+		const parallel = service('parallel', ['api.parallel.ai']);
+		const task = (body: string) => ({
+			name: 'Research',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: { url: 'https://api.parallel.ai/v1/tasks/runs', jsonBody: body },
+		});
+		const withParallel = buildCatalog([parallel]);
+		expect(
+			classifyNode(task('{"task_spec":{"output_schema":{}}}'), nodeTypes, withParallel),
+		).toEqual({
+			kind: 'mocked',
+			reason: 'the workflow defines the result fields of the research task',
+			service: parallel,
+		});
+		expect(classifyNode(task('{"input":"Acme"}'), nodeTypes, withParallel)).toEqual({
+			kind: 'service',
+			service: parallel,
+		});
+		expect(
+			classifyNode(task('{"input":"Explain what output_schema does"}'), nodeTypes, withParallel),
+		).toEqual({ kind: 'service', service: parallel });
+	});
+
 	describe('an HTTP Request with a generic credential on a simulated host', () => {
 		const http = (url: string, genericAuthType = 'httpHeaderAuth') => ({
 			name: 'HTTP',
@@ -268,6 +335,24 @@ describe('a credential type that several services issue', () => {
 		);
 		expect(shared.credentialSource('aws', { services: ['s3'] })?.service.slug).toBe('s3');
 		expect(shared.credentialSource('aws')?.service.slug).toBe('aws-transcribe');
+	});
+
+	it('leaves an HTTP Request with a computed URL to the request guard unless the case has data for one of them', () => {
+		const http = {
+			name: 'HTTP',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: {
+				url: '={{ $json.url }}',
+				authentication: 'predefinedCredentialType',
+				nodeCredentialType: 'aws',
+			},
+		};
+		expect(classifyNode(http, nodeTypes, shared)).toEqual({ kind: 'internal' });
+		expect(classifyNode(http, nodeTypes, shared, ['s3'])).toMatchObject({
+			kind: 'service',
+			service: { slug: 's3' },
+			credentialType: 'aws',
+		});
 	});
 
 	it('classifies the node on its own service', () => {
@@ -365,6 +450,27 @@ describe('staticHost', () => {
 			'api.notion.com',
 		);
 		expect(staticHost(node('={{ $json.url }}'))).toBeNull();
+		expect(staticHost(node('https://{{ $json.subdomain }}.zendesk.com/api/v2/tickets'))).toBeNull();
+	});
+
+	it('reads the host of one expression that starts with the URL as a text', () => {
+		const node = (url: string) => ({
+			name: 'n',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: { url },
+		});
+		expect(
+			staticHost(
+				node(
+					"={{ 'https://api.hubapi.com/crm/v3/objects/contacts/' + encodeURIComponent($json.email) }}",
+				),
+			),
+		).toBe('api.hubapi.com');
+		expect(staticHost(node('={{ `https://api.hubapi.com/crm/v3/lists/` + $json.id }}'))).toBe(
+			'api.hubapi.com',
+		);
+		expect(staticHost(node("={{ 'https://' + $json.host + '/v1' }}"))).toBeNull();
+		expect(staticHost(node("={{ 'https://api.acme.com' + $json.path }}"))).toBe('api.acme.com');
 	});
 
 	it('reads no host from a node whose `url` parameter is data', () => {

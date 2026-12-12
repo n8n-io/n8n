@@ -9,7 +9,7 @@
 
 import { isRecord } from '@n8n/utils/is-record';
 
-import type { SimService } from './sim-admin-client';
+import { GENERIC_HTTP, type SimService } from './sim-admin-client';
 import type { WorkflowNodeResponse } from '../clients/n8n-client';
 
 export interface NodeCredentialOption {
@@ -154,9 +154,13 @@ export interface SimCatalog {
 	 */
 	serviceForHost(host: string, preferred?: string[], issues?: string): SimService | undefined;
 	credentialSource(type: string, hint?: CredentialSourceHint): CredentialSource | undefined;
+	/** The services that issue a credential type, in ranked order. */
+	issuers(type: string): SimService[];
+	/** The service that answers a host from seeded routes when no vendor service covers the host. */
+	generic?: SimService;
 }
 
-function hostMatches(pattern: string, host: string): boolean {
+export function hostMatches(pattern: string, host: string): boolean {
 	if (pattern.startsWith('*.')) return host.endsWith(pattern.slice(1)) || host === pattern.slice(2);
 	return host === pattern;
 }
@@ -181,6 +185,7 @@ export function buildCatalog(services: SimService[]): SimCatalog {
 		}
 	}
 	return {
+		generic: services.find((s) => s.slug === GENERIC_HTTP),
 		serviceForHost: (host, preferred, issues) => {
 			const h = host.toLowerCase();
 			const matches = ranked.filter(
@@ -190,6 +195,7 @@ export function buildCatalog(services: SimService[]): SimCatalog {
 			);
 			return matches.find((s) => preferred?.includes(s.slug)) ?? matches[0];
 		},
+		issuers: (type) => (sources.get(type) ?? []).map((s) => s.service),
 		// Several services can issue one type: every AWS service issues `aws`. The node says
 		// which one it calls. The fewest hosts alone would give an S3 node to another service.
 		credentialSource: (type, hint) => {
@@ -216,8 +222,10 @@ export type NodeCoverage =
 			credentialType?: string;
 			/** Parameters that make the node sign in with `credentialType`. */
 			signIn?: Record<string, string>;
-			/** The node signs in with a generic credential: simulate it only when the case has data for the service. */
+			/** Simulate the node only when the run has data for it: a generic credential, or a host of the generic service. */
 			withDataOnly?: true;
+			/** The host of a node on the generic HTTP service: the run needs a seeded route for it. */
+			host?: string;
 	  }
 	| { kind: 'mocked'; reason: string; service?: SimService };
 
@@ -234,10 +242,9 @@ export function staticHost(node: WorkflowNodeResponse): string | undefined | nul
 	const raw = typeof params.url === 'string' ? params.url : params.endpoint;
 	if (typeof raw !== 'string' || raw.trim() === '') return undefined;
 	const url = raw.trim().replace(/^=/, '');
-	const match = /^https?:\/\/([^/?#]+)/i.exec(url);
-	if (!match) return null;
-	if (match[1].includes('{{') || match[1].includes('$')) return null;
-	return match[1].replace(/:\d+$/, '').toLowerCase();
+	// Also one expression that starts with the URL as a text: {{ 'https://api.acme.com/v1/' + $json.id }}
+	const match = /^(?:\{\{\s*['"`])?https?:\/\/([a-z0-9.-]+)(?=[:/?#'"`]|$)/i.exec(url);
+	return match ? match[1].toLowerCase() : null;
 }
 
 const GENERIC_AUTH_TYPES = new Set([
@@ -296,12 +303,37 @@ export function classifyNode(
 	const info = nodeTypes.get(node.type.replace(/Tool$/, '')) ?? nodeTypes.get(node.type);
 	const host = staticHost(node);
 
-	// A computed URL: the run's request guard decides when the node sends the request.
-	if (host === null) return { kind: 'internal' };
+	// A computed URL: the run's request guard decides when the node sends the request. A
+	// predefined credential type still names the service, so the node signs in to it.
+	if (host === null) {
+		const type =
+			params.authentication === 'predefinedCredentialType' ? params.nodeCredentialType : undefined;
+		const issuers = typeof type === 'string' ? catalog.issuers(type) : [];
+		// Every AWS service issues `aws`: without data for one of them, only the URL says which.
+		const service =
+			issuers.find((s) => withData.includes(s.slug)) ??
+			(issuers.length === 1 ? issuers[0] : undefined);
+		return service && typeof type === 'string' && !service.modelProvider
+			? { kind: 'service', service, credentialType: type }
+			: { kind: 'internal' };
+	}
 	if (host !== undefined) {
 		const service = catalog.serviceForHost(host, withData);
-		if (!service) return { kind: 'mocked', reason: `no simulated service for ${host}` };
+		if (!service) {
+			// No vendor covers the host. The generic service answers it when the run has a route for it.
+			return catalog.generic
+				? { kind: 'service', service: catalog.generic, withDataOnly: true, host }
+				: { kind: 'mocked', reason: `no simulated service for ${host}` };
+		}
 		if (service.modelProvider) return { kind: 'mocked', reason: 'the eval answers AI model calls' };
+		// No data written before the build has the result fields that the workflow asks for.
+		if (service.slug === 'parallel' && /\boutput_schema\W*:/.test(JSON.stringify(params))) {
+			return {
+				kind: 'mocked',
+				reason: 'the workflow defines the result fields of the research task',
+				service,
+			};
+		}
 		if (params.authentication === 'predefinedCredentialType') {
 			const type = typeof params.nodeCredentialType === 'string' ? params.nodeCredentialType : '';
 			const issuer = catalog.serviceForHost(host, withData, type);
