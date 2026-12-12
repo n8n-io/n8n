@@ -95,6 +95,7 @@
     "@n8n/eslint-config": "workspace:*",
     "@n8n/eslint-plugin-community-nodes": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
+    "@n8n/tournament": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
     "@types/estree": "catalog:",

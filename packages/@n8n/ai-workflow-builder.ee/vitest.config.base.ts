@@ -8,7 +8,9 @@ import { createVitestConfigWithDecorators } from '@n8n/vitest-config/node-decora
 export const baseConfig = mergeConfig(
 	// Pin `zod` to its CJS build so `instanceof z.ZodError` holds against the externalized
 	// CJS dist. See `cjsPinAliases` in @n8n/vitest-config/node for the rationale.
-	createVitestConfigWithDecorators({}, { pinCjs: ['zod'] }),
+	// Pin `n8n-workflow` too: `@n8n/workflow-sdk` loads it from dist as CommonJS, and each
+	// copy has its own registered legacy expression evaluator.
+	createVitestConfigWithDecorators({}, { pinCjs: ['zod', 'n8n-workflow'] }),
 	{
 		resolve: {
 			alias: [{ find: '@', replacement: path.resolve(__dirname, './src') }],
