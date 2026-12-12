@@ -384,6 +384,9 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		await load;
 	};
 
+	/** Bumped per fetch so an older response cannot overwrite a newer list. */
+	let allCredentialsRequestId = 0;
+
 	const fetchAllCredentials = async (
 		options: {
 			projectId?: string;
@@ -407,6 +410,7 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 			projectId,
 		};
 
+		const requestId = ++allCredentialsRequestId;
 		const credentials = await credentialsApi.getAllCredentials(rootStore.restApiContext, {
 			filter: isEmpty(filter) ? undefined : filter,
 			includeScopes,
@@ -415,11 +419,13 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 			includeRestrictions,
 			externalSecretsStore,
 		});
-		setCredentials(credentials);
-		if (includeRestrictions) {
-			restrictionsById.value = Object.fromEntries(
-				credentials.flatMap(({ id, restriction }) => (restriction ? [[id, restriction]] : [])),
-			);
+		if (requestId === allCredentialsRequestId) {
+			setCredentials(credentials);
+			if (includeRestrictions) {
+				restrictionsById.value = Object.fromEntries(
+					credentials.flatMap(({ id, restriction }) => (restriction ? [[id, restriction]] : [])),
+				);
+			}
 		}
 		return credentials;
 	};

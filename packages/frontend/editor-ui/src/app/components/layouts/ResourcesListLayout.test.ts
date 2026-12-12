@@ -292,6 +292,32 @@ describe('ResourcesListLayout', () => {
 		);
 	});
 
+	it('should treat showGlobal as a filter that displays more results', async () => {
+		const { getByTestId } = renderComponent({
+			props: {
+				resourceKey: 'credentials',
+				resources: TEST_WORKFLOWS,
+				type: 'list-paginated',
+				uiConfig: {
+					searchEnabled: true,
+					showFiltersDropdown: true,
+					sortEnabled: true,
+				},
+				filters: {
+					search: '',
+					homeProject: '',
+					showGlobal: true,
+				},
+			},
+		});
+
+		await waitAllPromises();
+		expect(getByTestId('resources-list-filters-applied-info')).toBeInTheDocument();
+		expect(getByTestId('resources-list-filters-applied-info').textContent).toContain(
+			'Filters are applied.',
+		);
+	});
+
 	describe('uiConfig prop', () => {
 		it('should not render search input when searchEnabled is false', () => {
 			const { queryByTestId } = renderComponent({

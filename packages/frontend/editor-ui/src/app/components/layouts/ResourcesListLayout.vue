@@ -322,7 +322,7 @@ const isFilterApplied = (key: string): boolean => {
 const hasOnlyFiltersThatShowMoreResults = computed(() => {
 	const activeFilters = filterKeys.value.filter(isFilterApplied);
 
-	const filtersThatShowMoreResults = ['showArchived'];
+	const filtersThatShowMoreResults = ['showArchived', 'showGlobal'];
 
 	return activeFilters.every((filter) => {
 		return filtersThatShowMoreResults.includes(filter);

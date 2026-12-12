@@ -256,6 +256,106 @@ describe('credentials.store', () => {
 			expect(store.allCredentials).toHaveLength(2);
 			expect(store.allCredentials.find((c) => c.id === 'cred-2')?.isGlobal).toBe(true);
 		});
+
+		it('ignores a superseded response when a newer fetchAllCredentials request resolves first', async () => {
+			const store = useCredentialsStore();
+			const staleRestriction = {
+				reason: 'typeRestricted' as const,
+				restriction: { name: 'httpBasicAuth', available: false, scope: 'instance' as const },
+			};
+			const freshRestriction = {
+				reason: 'nodesRestricted' as const,
+				restriction: { name: 'httpBasicAuth', available: false, scope: 'project' as const },
+			};
+			const projectCred = mock<ICredentialsResponse>({
+				id: 'cred-project',
+				name: 'Project Credential',
+				type: 'httpBasicAuth',
+				isGlobal: false,
+				restriction: freshRestriction,
+			});
+			const globalCred = mock<ICredentialsResponse>({
+				id: 'cred-global',
+				name: 'Global Credential',
+				type: 'httpBasicAuth',
+				isGlobal: true,
+				restriction: staleRestriction,
+			});
+
+			let resolveFirst: (credentials: ICredentialsResponse[]) => void = () => {};
+			vi.spyOn(credentialsApi, 'getAllCredentials')
+				.mockReturnValueOnce(
+					new Promise((resolve) => {
+						resolveFirst = resolve;
+					}),
+				)
+				.mockResolvedValueOnce([projectCred]);
+
+			const staleRequest = store.fetchAllCredentials({
+				projectId: 'project-1',
+				includeGlobal: true,
+				includeRestrictions: true,
+			});
+
+			await store.fetchAllCredentials({
+				projectId: 'project-1',
+				includeGlobal: false,
+				includeRestrictions: true,
+			});
+
+			resolveFirst([projectCred, globalCred]);
+			await staleRequest;
+
+			expect(store.allCredentials).toEqual([projectCred]);
+			expect(store.restrictionsById).toEqual({ 'cred-project': freshRestriction });
+		});
+
+		it('ignores a superseded response that resolves while a newer fetchAllCredentials request is still in flight', async () => {
+			const store = useCredentialsStore();
+			const projectCred = mock<ICredentialsResponse>({
+				id: 'cred-project',
+				name: 'Project Credential',
+				type: 'httpBasicAuth',
+				isGlobal: false,
+			});
+			const globalCred = mock<ICredentialsResponse>({
+				id: 'cred-global',
+				name: 'Global Credential',
+				type: 'httpBasicAuth',
+				isGlobal: true,
+			});
+
+			let resolveFirst: (credentials: ICredentialsResponse[]) => void = () => {};
+			let resolveSecond: (credentials: ICredentialsResponse[]) => void = () => {};
+			vi.spyOn(credentialsApi, 'getAllCredentials')
+				.mockReturnValueOnce(
+					new Promise((resolve) => {
+						resolveFirst = resolve;
+					}),
+				)
+				.mockReturnValueOnce(
+					new Promise((resolve) => {
+						resolveSecond = resolve;
+					}),
+				);
+
+			const staleRequest = store.fetchAllCredentials({
+				projectId: 'project-1',
+				includeGlobal: true,
+			});
+			const latestRequest = store.fetchAllCredentials({
+				projectId: 'project-1',
+				includeGlobal: false,
+			});
+
+			resolveFirst([projectCred, globalCred]);
+			await staleRequest;
+			expect(store.allCredentials).toEqual([]);
+
+			resolveSecond([projectCred]);
+			await latestRequest;
+			expect(store.allCredentials).toEqual([projectCred]);
+		});
 	});
 
 	describe('fetchUsableCredentials', () => {
