@@ -20,7 +20,7 @@ async function getWorkflowSharing(workflow: IWorkflowBase) {
 
 export async function createMetadata(workflow: WorkflowEntity) {
 	const insightsMetadataRepository = Container.get(InsightsMetadataRepository);
-	const alreadyExisting = await insightsMetadataRepository.findOneBy({ workflowId: workflow.id });
+	const alreadyExisting = await insightsMetadataRepository.findByWorkflowId(workflow.id, {});
 
 	if (alreadyExisting) {
 		return alreadyExisting;
@@ -38,9 +38,7 @@ export async function createMetadata(workflow: WorkflowEntity) {
 		metadata.projectId = workflowSharing.project.id;
 	}
 
-	await insightsMetadataRepository.save(metadata);
-
-	return metadata;
+	return await insightsMetadataRepository.saveFixtureMetadata(metadata, {});
 }
 
 export async function createRawInsightsEvent(

@@ -21,7 +21,8 @@ import assert from 'node:assert';
 import { mock } from 'vitest-mock-extended';
 
 import type { TypeUnit } from '../insights-shared';
-import { InsightsMetadataRepository } from '../insights-metadata.repository';
+import { InsightsMetadata } from '../insights-metadata.entity';
+import type { InsightsMetadataRepository } from '../insights-metadata.repository';
 import { InsightsRaw } from '../insights-raw.entity';
 import type { InsightsRawRepository } from '../insights-raw.repository';
 import { InsightsCollectionService } from '../insights-collection.service';
@@ -56,11 +57,11 @@ const createCtx = (overrides: Partial<WorkflowExecuteAfterContext>) =>
 describe('workflowExecuteAfterHandler', () => {
 	let insightsCollectionService: InsightsCollectionService;
 	let insightsRawTable: Repository<InsightsRaw>;
-	let insightsMetadataRepository: InsightsMetadataRepository;
+	let insightsMetadataTable: Repository<InsightsMetadata>;
 	beforeAll(async () => {
 		insightsCollectionService = Container.get(InsightsCollectionService);
 		insightsRawTable = Container.get(DataSource).getRepository(InsightsRaw);
-		insightsMetadataRepository = Container.get(InsightsMetadataRepository);
+		insightsMetadataTable = Container.get(DataSource).getRepository(InsightsMetadata);
 		insightsCollectionService.init();
 	});
 
@@ -101,7 +102,7 @@ describe('workflowExecuteAfterHandler', () => {
 		await insightsCollectionService.flushEvents();
 
 		// ASSERT
-		const metadata = await insightsMetadataRepository.findOneBy({ workflowId: workflow.id });
+		const metadata = await insightsMetadataTable.findOneBy({ workflowId: workflow.id });
 
 		assert(metadata, 'Expected metadata to exist');
 
@@ -168,7 +169,7 @@ describe('workflowExecuteAfterHandler', () => {
 		await insightsCollectionService.flushEvents();
 
 		// ASSERT
-		const metadata = await insightsMetadataRepository.findOneBy({ workflowId: workflow.id });
+		const metadata = await insightsMetadataTable.findOneBy({ workflowId: workflow.id });
 		const allInsights = await insightsRawTable.find();
 		expect(metadata).toBeNull();
 		expect(allInsights).toHaveLength(0);
@@ -196,7 +197,7 @@ describe('workflowExecuteAfterHandler', () => {
 		await insightsCollectionService.flushEvents();
 
 		// ASSERT
-		const metadata = await insightsMetadataRepository.findOneBy({ workflowId: workflow.id });
+		const metadata = await insightsMetadataTable.findOneBy({ workflowId: workflow.id });
 		const allInsights = await insightsRawTable.find();
 		expect(metadata).toBeNull();
 		expect(allInsights).toHaveLength(0);
@@ -228,7 +229,7 @@ describe('workflowExecuteAfterHandler', () => {
 			await insightsCollectionService.flushEvents();
 
 			// ASSERT
-			const metadata = await insightsMetadataRepository.findOneBy({ workflowId: workflow.id });
+			const metadata = await insightsMetadataTable.findOneBy({ workflowId: workflow.id });
 
 			assert(metadata, 'Expected metadata to exist');
 
@@ -284,7 +285,7 @@ describe('workflowExecuteAfterHandler', () => {
 		await insightsCollectionService.handleWorkflowExecuteAfter(ctx);
 		await insightsCollectionService.flushEvents();
 
-		expect(await insightsMetadataRepository.findOneBy({ workflowId: workflow.id })).toBeNull();
+		expect(await insightsMetadataTable.findOneBy({ workflowId: workflow.id })).toBeNull();
 		expect(await insightsRawTable.find()).toHaveLength(0);
 	});
 
@@ -391,6 +392,7 @@ describe('workflowExecuteAfterHandler - cacheMetadata', () => {
 					projectName: 'project-name',
 				},
 			]),
+			{},
 		);
 
 		repositoryMocks.findOwnerProjectsByWorkflowIds.mockClear();
@@ -438,6 +440,7 @@ describe('workflowExecuteAfterHandler - cacheMetadata', () => {
 					projectName: 'project-name',
 				},
 			]),
+			{},
 		);
 	});
 });
