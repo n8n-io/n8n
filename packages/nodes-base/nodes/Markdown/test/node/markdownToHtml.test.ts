@@ -83,6 +83,19 @@ describe('convertMarkdownToHtml', () => {
 		},
 	);
 
+	it.each([false, true])(
+		'preserves Showdown URL endings with literalMidWordUnderscores=%s',
+		(literalMidWordUnderscores) => {
+			const options = { simplifiedAutoLink: true, literalMidWordUnderscores };
+			expect(convertMarkdownToHtml('_see www.example.com/docs_', options)).toBe(
+				'<p>_see <a href="http://www.example.com/docs_">www.example.com/docs_</a></p>',
+			);
+			expect(convertMarkdownToHtml('__x www.example.com/guide__', options)).toBe(
+				'<p>__x <a href="http://www.example.com/guide__">www.example.com/guide__</a></p>',
+			);
+		},
+	);
+
 	it('keeps punctuation outside explicit links and email autolinks', () => {
 		const html = convertMarkdownToHtml('[Docs](https://example.com)! <user@example.com>.', {
 			simplifiedAutoLink: true,

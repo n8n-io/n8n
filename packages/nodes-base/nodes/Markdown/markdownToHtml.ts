@@ -1,6 +1,5 @@
 import MarkdownIt from 'markdown-it';
 import emojiPlugin from 'markdown-it-emoji';
-import type StateInline from 'markdown-it/lib/rules_inline/state_inline.mjs';
 import type Token from 'markdown-it/lib/token.mjs';
 
 export interface MarkdownToHtmlOptions {
@@ -416,7 +415,7 @@ function applyListIndentation(md: MarkdownIt, relaxed: boolean): void {
 
 function applyUnderscoreEmphasis(md: MarkdownIt, literalMidWord: boolean): void {
 	// Linkify runs after emphasis. Keep underscores within an address out of the delimiter list.
-	let current: StateInline | undefined;
+	let current: InstanceType<typeof md.inline.State> | undefined;
 	let links: Array<{ index: number; lastIndex: number }> = [];
 	md.inline.ruler.before('emphasis', 'n8n_underscores', (state, silent) => {
 		if (silent || state.src[state.pos] !== '_') return false;
