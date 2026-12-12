@@ -1,6 +1,7 @@
 import { AgentPlanValidationError } from '../plans/agent-plan.schema';
 import { readPlanTaskContext } from '../plans/agent-plan-task-context';
 import type { BuiltTool, InterruptibleToolContext } from '@n8n/agents';
+import { describeInvalidToolInput } from '@n8n/agents';
 import { Tool } from '@n8n/agents/tool';
 import {
 	WORKFLOW_WAIT_ACTION_CANCEL,
@@ -249,12 +250,21 @@ export function getFixedWorkflowToolInputs(
 	return Object.fromEntries(fixed);
 }
 
-/** Advertise AI inputs and their guidance. Configured values stay out of the model schema. */
+/**
+ * Advertise AI inputs and their guidance. Configured values stay out of the model schema.
+ *
+ * A closed schema rejects keys the trigger does not declare, so a model typo fails
+ * loudly instead of being dropped. An open schema keeps its catchall and accepts
+ * anything, because the trigger itself does.
+ */
 export function buildWorkflowToolInputSchema(
 	schema: z.ZodObject<z.ZodRawShape>,
 	inputs: WorkflowToolInputsConfig | undefined,
 ): z.ZodObject<z.ZodRawShape> {
-	if (!inputs) return schema;
+	const catchall = schema._def.catchall as z.ZodTypeAny | undefined;
+	const isOpen = catchall !== undefined && !(catchall instanceof z.ZodNever);
+
+	if (!inputs) return isOpen ? schema : schema.strict();
 
 	const shape = { ...schema.shape };
 	for (const [name, binding] of Object.entries(inputs)) {
@@ -265,11 +275,7 @@ export function buildWorkflowToolInputSchema(
 		}
 	}
 
-	const catchall = schema._def.catchall as z.ZodTypeAny | undefined;
-	if (catchall && !(catchall instanceof z.ZodNever)) {
-		return z.object(shape).catchall(catchall);
-	}
-	return z.object(shape);
+	return isOpen ? z.object(shape).catchall(catchall) : z.object(shape).strict();
 }
 
 /** Merge configured values over model arguments. Validate and coerce them to the trigger types. */
@@ -294,7 +300,22 @@ async function resolveWorkflowToolInput(
 	context: WorkflowToolContext,
 	toolName: string,
 ): Promise<Record<string, unknown>> {
-	const modelInput: IDataObject = buildWorkflowToolInputSchema(fullSchema, inputs).parse(input);
+	const llmSchema = buildWorkflowToolInputSchema(fullSchema, inputs);
+	let modelInput: IDataObject;
+	try {
+		modelInput = llmSchema.parse(input);
+	} catch (error) {
+		// The runtime validated a schema built when the tool was registered. This parse
+		// uses the schema of the workflow as it is now, so it can still fail. Report the
+		// failure the same way as a rejected model call, so the model gets one error
+		// shape and can correct the arguments.
+		const description = await describeInvalidToolInput(
+			{ name: toolName, inputSchema: llmSchema },
+			input,
+		);
+		if (description === undefined) throw error;
+		throw new UserError(description);
+	}
 	const expressions: Record<string, string> = {};
 	const acceptsExtraInputs = !(fullSchema._def.catchall instanceof z.ZodNever);
 	for (const [name, binding] of Object.entries(inputs ?? {})) {

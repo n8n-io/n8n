@@ -12,6 +12,12 @@ import { isZodSchema, zodToJsonSchema } from '../../utils/zod';
  */
 export const INVALID_TOOL_INPUT_PREFIX = 'Invalid input for tool';
 
+/**
+ * The parts of a built tool that an input-error description needs. A handler that
+ * validates an input schema of its own can describe the failure with this shape.
+ */
+export type ToolInputSchemaSource = Pick<BuiltTool, 'name' | 'inputSchema'>;
+
 export function isInvalidToolInputError(error: unknown): boolean {
 	return typeof error === 'string' && error.includes(`${INVALID_TOOL_INPUT_PREFIX} `);
 }
@@ -24,7 +30,10 @@ function formatZodIssue(issue: ZodIssue): string {
 	return `${at}${issue.message}`;
 }
 
-async function describeIssues(tool: BuiltTool, input: unknown): Promise<string | undefined> {
+async function describeIssues(
+	tool: ToolInputSchemaSource,
+	input: unknown,
+): Promise<string | undefined> {
 	if (!tool.inputSchema) return undefined;
 	if (isZodSchema(tool.inputSchema)) {
 		const result = await tool.inputSchema.safeParseAsync(input);
@@ -34,7 +43,7 @@ async function describeIssues(tool: BuiltTool, input: unknown): Promise<string |
 	return result.success ? undefined : result.error;
 }
 
-function allowedKeys(tool: BuiltTool): string[] {
+function allowedKeys(tool: ToolInputSchemaSource): string[] {
 	const properties = zodToJsonSchema(tool.inputSchema)?.properties;
 	return isRecord(properties) ? Object.keys(properties) : [];
 }
@@ -46,7 +55,7 @@ function allowedKeys(tool: BuiltTool): string[] {
  * valid.
  */
 export async function describeInvalidToolInput(
-	tool: BuiltTool,
+	tool: ToolInputSchemaSource,
 	input: unknown,
 ): Promise<string | undefined> {
 	const issues = await describeIssues(tool, input);
