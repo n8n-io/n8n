@@ -13,10 +13,10 @@ import {
 	N8nIconButton,
 	N8nInputLabel,
 	N8nLink,
+	N8nSelect2,
 	N8nStepper,
 	N8nText,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useClipboard } from '@n8n/composables/useClipboard';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { useI18n } from '@n8n/i18n';
@@ -134,6 +134,16 @@ const connected = computed(
 const provisionedApp = computed(() => props.runtime.provisionedApp.value);
 const provisionedBot = computed(() => props.runtime.provisionedBot.value);
 const subscriptions = computed(() => props.runtime.subscriptions.value);
+const subscriptionItems = computed(() =>
+	subscriptions.value.map((subscription) => ({
+		value: subscription.id,
+		label: subscription.name || subscription.id,
+	})),
+);
+
+function onSubscriptionChange(value: string | number | undefined) {
+	if (typeof value === 'string') subscriptionId.value = value;
+}
 const catalogState = computed(() => props.runtime.catalogState.value);
 const botReady = computed(() => provisionedBot.value !== null);
 const published = computed(() => catalogState.value?.status === 'published');
@@ -826,19 +836,13 @@ const downloadPackage = async () =>
 							:label="i18n.baseText('agents.channels.teams.managed.createBot.subscription')"
 							:class="$style.field"
 						>
-							<N8nSelect
-								v-model="subscriptionId"
+							<N8nSelect2
+								:model-value="subscriptionId"
+								:items="subscriptionItems"
 								size="medium"
-								:teleported="false"
 								data-testid="teams-bot-subscription"
-							>
-								<N8nOption
-									v-for="subscription in subscriptions"
-									:key="subscription.id"
-									:value="subscription.id"
-									:label="subscription.name"
-								/>
-							</N8nSelect>
+								@update:model-value="onSubscriptionChange"
+							/>
 						</N8nInputLabel>
 						<div :class="$style.actionWithProgress">
 							<N8nButton
@@ -867,7 +871,7 @@ const downloadPackage = async () =>
 							:label="i18n.baseText('agents.channels.teams.managed.createBot.subscription')"
 							:class="$style.field"
 						>
-							<N8nSelect
+							<N8nSelect2
 								disabled
 								size="medium"
 								:placeholder="

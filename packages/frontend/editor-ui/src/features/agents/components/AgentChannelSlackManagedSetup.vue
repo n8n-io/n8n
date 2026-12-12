@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { isSlackManagerCredentialReady, type SlackManagedSetupState } from '@n8n/api-types';
-import { N8nButton, N8nIconButton, N8nStepper, N8nText, N8nTooltip } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import {
+	N8nButton,
+	N8nIconButton,
+	N8nSelect2,
+	N8nStepper,
+	N8nText,
+	N8nTooltip,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { computed, ref, watch } from 'vue';
@@ -62,6 +68,16 @@ const managerConnected = computed(
 	() => !!selectedCredential.value && isSlackManagerCredentialReady(selectedCredential.value),
 );
 const workspaces = computed(() => selectedCredential.value?.workspaces ?? []);
+const workspaceItems = computed(() =>
+	workspaces.value.map((workspace) => ({
+		value: workspace.id,
+		label: workspace.name || workspace.id,
+	})),
+);
+
+function onWorkspaceChange(value: string | number | undefined) {
+	if (typeof value === 'string') selectedWorkspaceId.value = value;
+}
 const hasManagerCredentials = computed(() => props.setup.managerCredentials.length > 0);
 
 watch(
@@ -175,19 +191,15 @@ async function install() {
 
 					<template v-else-if="step.id === 'install'">
 						<div v-if="managerConnected" :class="$style.actionRow">
-							<N8nSelect
-								v-model="selectedWorkspaceId"
+							<N8nSelect2
+								:model-value="selectedWorkspaceId"
+								:items="workspaceItems"
 								:disabled="installing"
+								size="large"
 								:placeholder="i18n.baseText('agents.channels.slack.managed.workspace.placeholder')"
 								data-testid="slack-managed-workspace-select"
-							>
-								<N8nOption
-									v-for="workspace in workspaces"
-									:key="workspace.id"
-									:value="workspace.id"
-									:label="workspace.name"
-								/>
-							</N8nSelect>
+								@update:model-value="onWorkspaceChange"
+							/>
 							<N8nButton
 								variant="outline"
 								:loading="installing"
