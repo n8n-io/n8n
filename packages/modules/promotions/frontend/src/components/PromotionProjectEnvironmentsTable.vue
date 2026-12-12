@@ -23,6 +23,8 @@ defineProps<{
 	loading: boolean;
 	/** A removal or a link reloads the whole table, so every row waits for it. */
 	busy?: boolean;
+	/** The environment whose Link button shows that the link runs. */
+	linkingId?: string;
 }>();
 
 defineSlots<{ empty?: () => unknown }>();
@@ -133,10 +135,11 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 				{{ item.projects.map((project) => project.name).join(', ') }}
 			</N8nText>
 			<N8nButton
-				v-else-if="item.direction === 'promote'"
+				v-else
 				variant="outline"
 				size="small"
 				:disabled="busy"
+				:loading="item.id === linkingId"
 				:aria-label="
 					i18n.baseText('settings.promotions.projectEnvironments.link.button.label', {
 						interpolate: { name: item.name },
@@ -147,9 +150,6 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 			>
 				{{ i18n.baseText('settings.promotions.projectEnvironments.link.button') }}
 			</N8nButton>
-			<N8nText v-else color="text-light">
-				{{ i18n.baseText('settings.promotions.projectEnvironments.notLinked') }}
-			</N8nText>
 		</template>
 		<template #[`item.actions`]="{ item }">
 			<span data-test-id="promotion-project-environment-menu">

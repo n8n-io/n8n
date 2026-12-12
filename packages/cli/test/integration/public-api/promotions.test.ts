@@ -1139,11 +1139,15 @@ describe('Promotions in Public API', () => {
 				settings: { schemaVersion: 1, branchName: 'production' },
 			});
 
-			const link = await agent.post(`/promotions/environments/${id}/projects/${project.id}`);
+			// An Apply link reads the repository, so write the row.
+			await Container.get(PromotionEnvironmentProjectRepository).linkProject(
+				project.id,
+				id,
+				'apply',
+			);
 			const rename = await agent.put(`/promotions/environments/${id}`).send({ name: 'Renamed' });
 			const projects = await agent.get(`/promotions/environments/${id}/projects`);
 
-			expect(link.status, JSON.stringify(link.body)).toBe(200);
 			expect(rename.status, JSON.stringify(rename.body)).toBe(200);
 			expect(rename.body.provider).toMatchObject({ id: providerId, type: 'gitlab' });
 			expect(rename.body.settings).toEqual({ schemaVersion: 1, branchName: 'production' });
@@ -1830,7 +1834,8 @@ describe('Promotions in Public API', () => {
 				remote,
 			);
 			const team = await createTeamProject('Path deployment', owner);
-			expect((await agent.post(`${root}/projects/${team.id}`)).status).toBe(200);
+			// An Apply link reads the repository, so write the row.
+			await Container.get(PromotionEnvironmentProjectRepository).linkProject(team.id, id, 'apply');
 			const baseUrl = 'https://other-gitlab.example.com/installation';
 			const api = providerValidation(baseUrl);
 			const updated = await agent.put(`/promotions/providers/${providerId}`).send({
@@ -2453,11 +2458,22 @@ describe('Promotions in Public API', () => {
 	describe('project links', () => {
 		async function createProjectEnvironment(agent: Agent, name: string, over: object = {}) {
 			const providerId = await createProvider(agent, { ...tokenProviderPayload, name });
-			return await createEnvironment(agent, { name, scope: 'projects', providerId, ...over });
+			return await createEnvironment(agent, {
+				name,
+				scope: 'projects',
+				providerId,
+				...promoteEnvironment,
+				...over,
+			});
 		}
 
+		const applyEnvironment = { direction: 'apply', settings: applySettings };
+
 		const linkOf = async (projectId: string) =>
-			await Container.get(PromotionEnvironmentProjectRepository).findForProject(projectId, 'apply');
+			await Container.get(PromotionEnvironmentProjectRepository).findForProject(
+				projectId,
+				'promote',
+			);
 
 		it('adds, lists, and removes a team project', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
@@ -2479,35 +2495,14 @@ describe('Promotions in Public API', () => {
 			expect(listAfter.body).toEqual({ projectIds: [] });
 		});
 
-		it('lets a project use one apply and one promote environment', async () => {
-			const agent = testServer.publicApiAgentFor(owner);
-			const applyId = await createProjectEnvironment(agent, 'Apply');
-			const promoteId = await createProjectEnvironment(agent, 'Promote', promoteEnvironment);
-			const project = await createTeamProject('Team project', owner);
-
-			const apply = await agent.post(`/promotions/environments/${applyId}/projects/${project.id}`);
-			const promote = await agent.post(
-				`/promotions/environments/${promoteId}/projects/${project.id}`,
-			);
-
-			expect(apply.status, JSON.stringify(apply.body)).toBe(200);
-			expect(promote.status, JSON.stringify(promote.body)).toBe(200);
-			const links = await Container.get(PromotionEnvironmentProjectRepository).find({
-				where: { projectId: project.id },
-				order: { direction: 'ASC' },
-			});
-			expect(links.map(({ direction, environmentId }) => ({ direction, environmentId }))).toEqual([
-				{ direction: 'apply', environmentId: applyId },
-				{ direction: 'promote', environmentId: promoteId },
-			]);
-		});
-
 		it('treats re-adding to the same environment as idempotent', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const id = await createProjectEnvironment(agent, 'First');
 			const project = await createTeamProject('Team project', owner);
 
-			await agent.post(`/promotions/environments/${id}/projects/${project.id}`);
+			expect(
+				(await agent.post(`/promotions/environments/${id}/projects/${project.id}`)).status,
+			).toBe(200);
 			const again = await agent.post(`/promotions/environments/${id}/projects/${project.id}`);
 
 			expect(again.status).toBe(200);
@@ -2520,7 +2515,9 @@ describe('Promotions in Public API', () => {
 			const second = await createProjectEnvironment(agent, 'Second');
 			const project = await createTeamProject('Team project', owner);
 
-			await agent.post(`/promotions/environments/${first}/projects/${project.id}`);
+			expect(
+				(await agent.post(`/promotions/environments/${first}/projects/${project.id}`)).status,
+			).toBe(200);
 			const conflict = await agent.post(
 				`/promotions/environments/${second}/projects/${project.id}`,
 			);
@@ -2546,12 +2543,54 @@ describe('Promotions in Public API', () => {
 			);
 		});
 
+		it('refuses a second project for one environment and keeps the first link', async () => {
+			const agent = testServer.publicApiAgentFor(owner);
+			const id = await createProjectEnvironment(agent, 'First');
+			const first = await createTeamProject('Billing', owner);
+			const second = await createTeamProject('Accounting', owner);
+			expect((await agent.post(`/promotions/environments/${id}/projects/${first.id}`)).status).toBe(
+				200,
+			);
+
+			const response = await agent.post(`/promotions/environments/${id}/projects/${second.id}`);
+
+			expect(response.status).toBe(409);
+			expect((await agent.get(`/promotions/environments/${id}/projects`)).body).toEqual({
+				projectIds: [first.id],
+			});
+		});
+
+		it('links one project when two requests add different projects to one environment at the same time', async () => {
+			const agent = testServer.publicApiAgentFor(owner);
+			const id = await createProjectEnvironment(agent, 'First');
+			const projects = [
+				await createTeamProject('Billing', owner),
+				await createTeamProject('Accounting', owner),
+			];
+
+			const responses = await Promise.all(
+				projects.map(
+					async (project) =>
+						await agent.post(`/promotions/environments/${id}/projects/${project.id}`),
+				),
+			);
+
+			const [won, lost] = responses.map(({ status }) => status).sort();
+			expect(won).toBe(200);
+			expect([409, 423]).toContain(lost);
+			expect(
+				(await agent.get(`/promotions/environments/${id}/projects`)).body.projectIds,
+			).toHaveLength(1);
+		});
+
 		it('rejects removing a project through a different environment', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const first = await createProjectEnvironment(agent, 'First');
 			const second = await createProjectEnvironment(agent, 'Second');
 			const project = await createTeamProject('Team project', owner);
-			await agent.post(`/promotions/environments/${first}/projects/${project.id}`);
+			expect(
+				(await agent.post(`/promotions/environments/${first}/projects/${project.id}`)).status,
+			).toBe(200);
 
 			const response = await agent.delete(
 				`/promotions/environments/${second}/projects/${project.id}`,
@@ -2593,7 +2632,9 @@ describe('Promotions in Public API', () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const id = await createProjectEnvironment(agent, 'First');
 			const project = await createTeamProject('Team project', owner);
-			await agent.post(`/promotions/environments/${id}/projects/${project.id}`);
+			expect(
+				(await agent.post(`/promotions/environments/${id}/projects/${project.id}`)).status,
+			).toBe(200);
 
 			await agent.delete(`/promotions/environments/${id}`);
 
@@ -2604,7 +2645,9 @@ describe('Promotions in Public API', () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const id = await createProjectEnvironment(agent, 'First');
 			const project = await createTeamProject('Team project', owner);
-			await agent.post(`/promotions/environments/${id}/projects/${project.id}`);
+			expect(
+				(await agent.post(`/promotions/environments/${id}/projects/${project.id}`)).status,
+			).toBe(200);
 
 			await Container.get(ProjectRepository).delete({ id: project.id });
 
@@ -2613,11 +2656,16 @@ describe('Promotions in Public API', () => {
 
 		it('refuses every link while the project environments switch is off, and still unlinks', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
-			const applyId = await createProjectEnvironment(agent, 'Apply');
-			const promoteId = await createProjectEnvironment(agent, 'Promote', promoteEnvironment);
+			const applyId = await createProjectEnvironment(agent, 'Apply', applyEnvironment);
+			const promoteId = await createProjectEnvironment(agent, 'Promote');
 			const linked = await createTeamProject('Linked project', owner);
 			const other = await createTeamProject('Other project', owner);
-			await agent.post(`/promotions/environments/${applyId}/projects/${linked.id}`);
+			// An Apply link reads the repository, so write the row.
+			await Container.get(PromotionEnvironmentProjectRepository).linkProject(
+				linked.id,
+				applyId,
+				'apply',
+			);
 			// The settings API refuses this while project environments exist, so write the row.
 			await Container.get(SettingsRepository).upsertByKey(
 				'promotions.projectEnvironments',
@@ -2647,7 +2695,9 @@ describe('Promotions in Public API', () => {
 			const id = await createProjectEnvironment(agent, 'First');
 			const linked = await createTeamProject('Linked project', owner);
 			const other = await createTeamProject('Other project', owner);
-			await agent.post(`/promotions/environments/${id}/projects/${linked.id}`);
+			expect(
+				(await agent.post(`/promotions/environments/${id}/projects/${linked.id}`)).status,
+			).toBe(200);
 			const providerId = await createProvider(agent, { ...tokenProviderPayload, name: 'Second' });
 			vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', undefined);
 
@@ -2708,7 +2758,7 @@ describe('Promotions in Public API', () => {
 			expect((await agent.delete(`/promotions/environments/${id}`)).status).toBe(204);
 		});
 
-		it('lists the linked projects of each environment', async () => {
+		it('lists the linked project of each environment', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const providerId = await createProvider(agent);
 			const instanceId = await createEnvironment(agent, { providerId });
@@ -2716,27 +2766,17 @@ describe('Promotions in Public API', () => {
 				name: 'Linked',
 				scope: 'projects',
 				providerId,
+				...promoteEnvironment,
 			});
 			const unlinkedId = await createEnvironment(agent, {
 				name: 'Unlinked',
 				scope: 'projects',
 				providerId,
 			});
-			const projects = await Promise.all([
-				createTeamProject('Billing', owner),
-				createTeamProject('Accounting', owner),
-			]);
-			for (const project of projects) {
-				await agent.post(`/promotions/environments/${linkedId}/projects/${project.id}`);
-			}
-			// The link list sorts by project ID in the database, whose collation can differ from JS.
-			const { projectIds } = (await agent.get(`/promotions/environments/${linkedId}/projects`))
-				.body;
-			const expected = (projectIds as string[]).map((id) => ({
-				id,
-				name: projects.find((project) => project.id === id)?.name,
-			}));
-			expect(expected).toHaveLength(2);
+			const billing = await createTeamProject('Billing', owner);
+			const link = await agent.post(`/promotions/environments/${linkedId}/projects/${billing.id}`);
+			expect(link.status, JSON.stringify(link.body)).toBe(200);
+			const expected = [{ id: billing.id, name: 'Billing' }];
 
 			const list = await agent.get('/promotions/environments');
 			const projectsById = Object.fromEntries(

@@ -12,6 +12,7 @@ import type {
 	PromotionEnvironmentPublicDto,
 	PromotionEnvironmentSummary,
 	PromotionMissingProjectListPublicDto,
+	PromotionRepositoryProjectPublicDto,
 	PromotePackageDto,
 	PromotePackageResultDto,
 	PromotionPromoteCheck,
@@ -140,6 +141,17 @@ export const fetchMissingPromotionProjects = async (
 		context,
 		'GET',
 		`${promotionsApiRoot}/environments/${encodeURIComponent(environmentId)}/missing-projects`,
+	);
+
+/** The one project in the repository of a project Apply environment. Each call reads the repository. */
+export const fetchPromotionRepositoryProject = async (
+	context: PublicApiContext,
+	environmentId: string,
+): Promise<PromotionRepositoryProjectPublicDto> =>
+	await makePublicApiRequest(
+		context,
+		'GET',
+		`${promotionsApiRoot}/environments/${encodeURIComponent(environmentId)}/repository-project`,
 	);
 
 export const createPromotionEnvironment = async (

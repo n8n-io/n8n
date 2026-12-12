@@ -5,6 +5,7 @@ import {
 	fetchPromoteCheck,
 	fetchPromotionRepositories,
 	fetchPromotionBranches,
+	fetchPromotionRepositoryProject,
 	linkProjectToPromotionEnvironment,
 } from './promotionsSettings.api';
 import { blocked } from './__tests__/bindings.fixtures';
@@ -84,6 +85,19 @@ it('links a project through the public API with encoded IDs', async () => {
 		context,
 		'POST',
 		'/promotions/environments/environment%2Fone/projects/project%2Fone',
+	);
+});
+
+it('reads the repository project through the public API with an encoded ID', async () => {
+	const result = { environmentId: 'environment/one', missing: false };
+	const context = { baseUrl: '/custom/api/v2' };
+	vi.mocked(makePublicApiRequest).mockResolvedValue(result);
+
+	expect(await fetchPromotionRepositoryProject(context, 'environment/one')).toBe(result);
+	expect(makePublicApiRequest).toHaveBeenLastCalledWith(
+		context,
+		'GET',
+		'/promotions/environments/environment%2Fone/repository-project',
 	);
 });
 

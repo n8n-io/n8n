@@ -261,3 +261,12 @@ export class PromotionMissingProjectListPublicDto extends Z.class({
 	git: promotionGitResultSchema.nullable(),
 	data: z.array(promotionMissingProjectSchema),
 }) {}
+
+/** The one project in the repository of a project Apply environment, at the Apply branch tip. */
+export class PromotionRepositoryProjectPublicDto extends Z.class({
+	environmentId: n8nIdSchema,
+	git: promotionGitResultSchema,
+	project: promotionMissingProjectSchema,
+	/** `true` when this instance has no project with this ID. */
+	missing: z.boolean(),
+}) {}
