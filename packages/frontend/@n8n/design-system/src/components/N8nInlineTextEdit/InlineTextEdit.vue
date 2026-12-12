@@ -188,7 +188,6 @@ defineExpose({ forceFocus, forceCancel });
 			inset var(--input--border--shadow);
 		opacity: 0;
 		z-index: 0;
-		transition: all 0.1s ease-in-out;
 	}
 
 	&:hover::after {
