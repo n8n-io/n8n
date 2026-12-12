@@ -1,0 +1,125 @@
+import type { GymRequest, GymResponse } from '../gym/agent-simulation-gym';
+import {
+	type GymCredential,
+	type InProcessGymTenant,
+	InProcessGymTenantAdapter,
+} from '../gym/in-process-gym-tenant';
+
+const request: GymRequest = {
+	method: 'POST',
+	url: 'https://slack.com/api/chat.postMessage',
+	headers: { 'content-type': 'application/json', Authorization: 'Bearer <placeholder>' },
+	body: { text: 'hi' },
+};
+
+const ok: GymResponse = { statusCode: 200, headers: {}, body: { ok: true } };
+
+function setup(credential: GymCredential = { token: 'xoxb-minted' }) {
+	const handler = vi.fn(async (_request: GymRequest): Promise<GymResponse | undefined> => ok);
+	const tenant = {
+		id: 'tenant-1',
+		mintCredential: vi.fn(async (_service: string) => credential),
+		requestHandler: vi.fn(() => handler),
+		destroy: vi.fn(async () => {}),
+	} satisfies InProcessGymTenant;
+	const adapter = new InProcessGymTenantAdapter(tenant, (url) =>
+		new URL(url).pathname.startsWith('/_gym'),
+	);
+	return { adapter, tenant, handler };
+}
+
+describe('InProcessGymTenantAdapter', () => {
+	it('signs the request with the minted token in place of the placeholder', async () => {
+		const { adapter, handler } = setup();
+
+		await expect(adapter.handle('slack', request)).resolves.toEqual(ok);
+
+		expect(handler).toHaveBeenCalledWith({
+			method: 'POST',
+			url: 'https://slack.com/api/chat.postMessage',
+			headers: { 'content-type': 'application/json', authorization: 'Bearer xoxb-minted' },
+			body: { text: 'hi' },
+		});
+	});
+
+	it('uses the header and prefix that the credential names', async () => {
+		const { adapter, handler } = setup({ access_token: 'key-1', header: 'X-Api-Key', prefix: '' });
+
+		await adapter.handle('linear', request);
+
+		expect(handler.mock.calls[0][0].headers).toEqual({
+			'content-type': 'application/json',
+			Authorization: 'Bearer <placeholder>',
+			'x-api-key': 'key-1',
+		});
+	});
+
+	it('does not send a request that was stopped while the credential was minted', async () => {
+		const { adapter, tenant, handler } = setup();
+		const stop = new AbortController();
+		tenant.mintCredential.mockImplementation(async () => {
+			stop.abort();
+			return { token: 'xoxb-minted' };
+		});
+
+		await expect(adapter.handle('slack', request, { signal: stop.signal })).rejects.toThrow(
+			'The request to the AI Gym was stopped.',
+		);
+		expect(tenant.requestHandler).not.toHaveBeenCalled();
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it('does not send a request when the tenant closed while the credential was minted', async () => {
+		const { adapter, tenant, handler } = setup();
+		tenant.mintCredential.mockImplementation(async () => {
+			await adapter.close();
+			return { token: 'xoxb-minted' };
+		});
+
+		await expect(adapter.handle('slack', request)).rejects.toThrow('The AI Gym tenant is closed.');
+		expect(tenant.requestHandler).not.toHaveBeenCalled();
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it('mints one credential for each vendor and mints again after a failure', async () => {
+		const { adapter, tenant } = setup();
+		tenant.mintCredential.mockRejectedValueOnce(new Error('engine busy'));
+
+		await expect(adapter.handle('slack', request)).rejects.toThrow('engine busy');
+		await adapter.handle('slack', request);
+		await adapter.handle('slack', request);
+
+		expect(tenant.mintCredential).toHaveBeenCalledTimes(2);
+	});
+
+	it('gives no reply for a refused URL or for a redirect to one', async () => {
+		const { adapter, handler } = setup();
+
+		await expect(
+			adapter.handle('slack', { ...request, url: 'https://slack.com/_gym/admin' }),
+		).resolves.toBeUndefined();
+		expect(handler).not.toHaveBeenCalled();
+
+		handler.mockResolvedValueOnce({
+			statusCode: 302,
+			headers: { Location: '/_gym/admin' },
+			body: '',
+		});
+		await expect(adapter.handle('slack', request)).resolves.toBeUndefined();
+	});
+
+	it('gives the signing secret of the vendor', async () => {
+		const { adapter } = setup({ token: 'xoxb-minted', signing_secret: 'secret-1' });
+
+		await expect(adapter.signingSecret('slack')).resolves.toBe('secret-1');
+	});
+
+	it('destroys the tenant once when it closes more than once', async () => {
+		const { adapter, tenant } = setup();
+
+		await adapter.close();
+		await adapter.close();
+
+		expect(tenant.destroy).toHaveBeenCalledTimes(1);
+	});
+});
