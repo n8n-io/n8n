@@ -103,6 +103,8 @@ export const topologySchema = z
 		engineTls: z.boolean().default(false),
 		tunnel: tunnelSchema,
 		mail: mailSchema,
+		/** The mains create the owner of n8n at start. The credentials are in secrets.env. */
+		owner: z.boolean().default(false),
 		/**
 		 * Port slot. Slot k adds 1000 * k to every n8n port and k to the service
 		 * ports, so environments with different slots can run at the same time.
@@ -156,7 +158,9 @@ export function saveTopology(file: string, topology: Topology): void {
 	const header =
 		'# Topology of this rig environment. Run `rig status` after you change it.\n' +
 		'# Reference: scripts/experimental/rig/README.md in the n8n repository.\n';
-	writeFileSync(file, header + stringify(topology));
+	// Rig checkouts from before the owner setup reject the key, so leave out its default.
+	const { owner, ...rest } = topology;
+	writeFileSync(file, header + stringify(owner ? topology : rest));
 }
 
 export type ServiceName = 'postgres' | 'redis' | 'tunnel' | 'mailpit';

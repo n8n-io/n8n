@@ -16,6 +16,7 @@ import type {
 	RunnerComponent,
 	RunnerLayer,
 } from '../topology/components';
+import { isOwnerKey } from '../runtime/owner';
 import { readEnvFile } from './secret-store';
 import {
 	defaultLauncherEnv,
@@ -126,6 +127,8 @@ function merge(layers: Layer[]): ResolvedEnv {
 	const trace = new Map<string, EnvSource[]>();
 	for (const layer of layers) {
 		for (const { key, value, label } of layer.entries) {
+			// The owner credentials are for rig only, whichever layer holds them.
+			if (isOwnerKey(key)) continue;
 			env[key] = value;
 			const sources = trace.get(key) ?? [];
 			sources.push({ layer: layer.kind, label, value });

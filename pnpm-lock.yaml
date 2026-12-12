@@ -469,6 +469,9 @@ catalogs:
     '@types/basic-auth':
       specifier: ^1.1.3
       version: 1.1.3
+    '@types/bcryptjs':
+      specifier: ^2.4.2
+      version: 2.4.2
     '@types/compression':
       specifier: ^1.7.5
       version: 1.7.5
@@ -592,6 +595,9 @@ catalogs:
     basic-auth:
       specifier: 2.0.1
       version: 2.0.1
+    bcryptjs:
+      specifier: 2.4.3
+      version: 2.4.3
     cache-manager:
       specifier: 5.2.3
       version: 5.2.3
@@ -2109,7 +2115,7 @@ importers:
         specifier: 'catalog:'
         version: 5.0.1
       bcryptjs:
-        specifier: 2.4.3
+        specifier: 'catalog:'
         version: 2.4.3
       cache-manager:
         specifier: 'catalog:'
@@ -2152,7 +2158,7 @@ importers:
         specifier: workspace:*
         version: link:../vitest-config
       '@types/bcryptjs':
-        specifier: ^2.4.2
+        specifier: 'catalog:'
         version: 2.4.2
       '@types/jsonwebtoken':
         specifier: 'catalog:'
@@ -5502,7 +5508,7 @@ importers:
         specifier: 'catalog:'
         version: 7.0.185(zod@3.25.76)
       bcryptjs:
-        specifier: 2.4.3
+        specifier: 'catalog:'
         version: 2.4.3
       bull:
         specifier: 4.16.4
@@ -5785,7 +5791,7 @@ importers:
         specifier: 'catalog:'
         version: 2.76.0
       '@types/bcryptjs':
-        specifier: ^2.4.2
+        specifier: 'catalog:'
         version: 2.4.2
       '@types/compression':
         specifier: 'catalog:'
@@ -11315,6 +11321,9 @@ importers:
       '@n8n/utils':
         specifier: workspace:*
         version: link:../../../packages/@n8n/utils
+      bcryptjs:
+        specifier: 'catalog:'
+        version: 2.4.3
       chokidar:
         specifier: 4.0.3
         version: 4.0.3
@@ -11340,6 +11349,9 @@ importers:
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../../packages/@n8n/oxlint-config
+      '@types/bcryptjs':
+        specifier: 'catalog:'
+        version: 2.4.2
       '@typescript/native':
         specifier: catalog:typescript-tooling
         version: typescript@7.0.2
