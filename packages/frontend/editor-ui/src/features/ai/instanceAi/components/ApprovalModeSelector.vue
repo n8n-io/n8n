@@ -15,7 +15,7 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
-import { useMenuTriggerTooltip } from '../composables/useMenuTriggerTooltip';
+import { useMenuTriggerTooltip } from '@/app/composables/useMenuTriggerTooltip';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 
 const props = defineProps<{
