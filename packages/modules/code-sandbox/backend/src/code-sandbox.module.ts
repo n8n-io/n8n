@@ -4,6 +4,7 @@ import { CodeSandboxConfig } from '@n8n/config';
 import { Container, Service } from '@n8n/di';
 
 import { CodeSandboxBackend } from './code-sandbox-backend';
+import { GroupDrainBatch } from './group-drain-batch';
 import { ScopeClient } from './scope-client';
 import { MAX_RESULT_BYTES } from './task-result';
 import { validateCodeSandboxConfig } from './validate-code-sandbox-config';
@@ -17,13 +18,16 @@ export type CodeSandboxGroupDrains = Pick<ScopeClient, 'closeGloballyUniqueExecu
  */
 @Service()
 export class CodeSandboxModule {
+	/** The batch of the group drains. It is set when the module starts. */
+	private groupDrainBatch?: GroupDrainBatch;
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly config: CodeSandboxConfig,
 	) {}
 
 	async start() {
-		validateCodeSandboxConfig(this.config);
+		this.startGroupDrains();
 
 		Container.set(CodeExecutionBackend, Container.get(CodeSandboxBackend));
 		// A static import registers the handler also in a process that does not start this module.
@@ -42,7 +46,16 @@ export class CodeSandboxModule {
 	 */
 	startGroupDrains(): CodeSandboxGroupDrains {
 		validateCodeSandboxConfig(this.config);
+		this.groupDrainBatch = Container.get(GroupDrainBatch);
 
 		return Container.get(ScopeClient);
+	}
+
+	/**
+	 * Sends the last group drains, as `GroupDrainBatch.sendLastGroups` does. When the module
+	 * did not start, it does nothing. Never rejects.
+	 */
+	async sendLastGroupDrains(): Promise<void> {
+		await this.groupDrainBatch?.sendLastGroups();
 	}
 }

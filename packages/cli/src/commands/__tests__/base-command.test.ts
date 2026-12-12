@@ -1,4 +1,5 @@
 import { LicenseState, Logger, ModuleRegistry, ModulesConfig } from '@n8n/backend-common';
+import { CodeSandboxModule } from '@n8n/backend-module-code-sandbox';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { AzureBlobConfig, ObjectStoreConfig } from '@n8n/blob-storage';
 import { GlobalConfig } from '@n8n/config';
@@ -36,6 +37,7 @@ class TestCommand extends BaseCommand {
 mockInstance(GlobalConfig, {
 	diagnostics: { enabled: true },
 	generic: { gracefulShutdownTimeout: 30 },
+	codeExecution: { backend: 'task-runners' },
 });
 mockInstance(InstanceSettings);
 mockInstance(ShutdownService);
@@ -216,5 +218,32 @@ describe('keepsDerivedInstanceId', () => {
 		// @ts-expect-error Protected method
 		expect(await new SeedingCommand().keepsDerivedInstanceId()).toBe(true);
 		expect(logger.warn).toHaveBeenCalled();
+	});
+});
+
+describe('sendLastCodeSandboxGroupDrains', () => {
+	const codeExecution = Container.get(GlobalConfig).codeExecution;
+
+	afterEach(() => {
+		codeExecution.backend = 'task-runners';
+	});
+
+	it('should send the last group drains when the code backend is the sandbox service', async () => {
+		codeExecution.backend = 'sandbox';
+		const codeSandboxModule = mockInstance(CodeSandboxModule);
+
+		// @ts-expect-error Protected method
+		await new TestCommand().sendLastCodeSandboxGroupDrains();
+
+		expect(codeSandboxModule.sendLastGroupDrains).toHaveBeenCalledOnce();
+	});
+
+	it('should send nothing when the code backend is not the sandbox service', async () => {
+		const codeSandboxModule = mockInstance(CodeSandboxModule);
+
+		// @ts-expect-error Protected method
+		await new TestCommand().sendLastCodeSandboxGroupDrains();
+
+		expect(codeSandboxModule.sendLastGroupDrains).not.toHaveBeenCalled();
 	});
 });

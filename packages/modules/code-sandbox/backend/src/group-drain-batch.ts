@@ -1,5 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
+import { OperationalError } from '@n8n/errors';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 
 import { CodeSandboxClient } from './code-sandbox-client';
 
@@ -11,6 +13,11 @@ const BATCH_DELAY_MS = 1_000;
 const DRAIN_TIMEOUT_MS = 10_000;
 /** The batch reaches this number only when the sandbox service does not answer. */
 const MAX_WAITING_GROUPS = 10_000;
+/**
+ * The max time of the last send. It is enough for a request and its retries when the sandbox
+ * service refuses the requests, and it is short against the time that n8n gives to its stop.
+ */
+const LAST_SEND_TIMEOUT_MS = 5_000;
 
 /**
  * Drains code sandbox groups in batches. A drain that fails is only logged,
@@ -22,26 +29,64 @@ export class GroupDrainBatch {
 
 	private sendTimer?: NodeJS.Timeout;
 
+	/** The send that started last. It is settled when no send runs. */
+	private lastStartedSend: Promise<void> = Promise.resolve();
+
+	/** True from the start of the last send. The batch then takes no group. */
+	private isClosed = false;
+
 	constructor(
 		private readonly client: CodeSandboxClient,
 		private readonly logger: Logger,
 	) {}
 
-	/** Adds the group to the next drain request. Returns at once and never throws. */
+	/**
+	 * Adds the group to the next drain request. Returns at once and never throws.
+	 * After `sendLastGroups`, it drops the group and logs it.
+	 */
 	add(group: string): void {
-		// A group that waits takes no new place, and its send is already scheduled.
-		if (!this.waitingGroups.has(group)) {
+		if (this.isClosed) {
+			this.logger.warn('Dropped a code sandbox group that arrived after the last drain', {
+				group,
+			});
+		} else if (!this.waitingGroups.has(group)) {
+			// A group that waits takes no new place, and its send is already scheduled.
 			this.dropWaitingGroupsWhenFull();
 			this.waitingGroups.add(group);
 			this.scheduleSend();
 		}
 	}
 
+	/**
+	 * Sends the groups that wait and waits for the requests in progress, for at most
+	 * `LAST_SEND_TIMEOUT_MS`. Requests that are not done at that time are only logged.
+	 * After the call, the batch takes no group. Never rejects.
+	 */
+	async sendLastGroups(): Promise<void> {
+		this.isClosed = true;
+		try {
+			await withTimeout(
+				this.sendWithoutBatchDelay(),
+				LAST_SEND_TIMEOUT_MS,
+				() => new OperationalError('The last code sandbox group drains timed out'),
+			);
+		} catch (error) {
+			this.logger.warn('Stopped the wait for the last code sandbox group drains', { error });
+		}
+	}
+
 	/** Starts the batch delay, unless a send already waits or runs. */
 	private scheduleSend(): void {
 		this.sendTimer ??= setTimeout(() => {
-			void this.sendWaitingGroups();
+			this.lastStartedSend = this.sendWaitingGroups();
 		}, BATCH_DELAY_MS).unref();
+	}
+
+	/** Ends the batch delay and sends the groups that wait, after the send that runs. Never rejects. */
+	private async sendWithoutBatchDelay(): Promise<void> {
+		clearTimeout(this.sendTimer);
+		this.lastStartedSend = this.lastStartedSend.then(async () => await this.sendWaitingGroups());
+		await this.lastStartedSend;
 	}
 
 	/** Drops the groups that wait when the batch is full, so that its memory use has a limit. */

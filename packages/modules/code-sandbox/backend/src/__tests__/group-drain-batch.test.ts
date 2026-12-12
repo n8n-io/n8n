@@ -1,4 +1,5 @@
 import { mockLogger } from '@n8n/backend-test-utils';
+import { OperationalError } from '@n8n/errors';
 import { SandboxServiceError } from '@n8n/sandbox-client';
 import { mock } from 'vitest-mock-extended';
 
@@ -140,5 +141,74 @@ describe('GroupDrainBatch', () => {
 			{ groups: 10_000 },
 		);
 		expect(sentGroups()).toEqual([['last']]);
+	});
+
+	describe('last send', () => {
+		it('sends the groups that wait without the batch delay', async () => {
+			batch.add('a');
+			batch.add('b');
+
+			await batch.sendLastGroups();
+
+			expect(sentGroups()).toEqual([['a', 'b']]);
+			expect(vi.getTimerCount()).toBe(0);
+		});
+
+		it('waits for the request in progress, then sends the groups that wait', async () => {
+			const firstRequest = deferred();
+			client.drainGroups.mockReturnValueOnce(firstRequest.promise);
+			batch.add('a');
+			await vi.advanceTimersByTimeAsync(1_000);
+			batch.add('b');
+			const lastSendEnded = vi.fn();
+
+			void batch.sendLastGroups().then(lastSendEnded);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(sentGroups()).toEqual([['a']]);
+			expect(lastSendEnded).not.toHaveBeenCalled();
+
+			firstRequest.resolve();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(sentGroups()).toEqual([['a'], ['b']]);
+			expect(lastSendEnded).toHaveBeenCalledOnce();
+		});
+
+		it('stops the wait after 5 seconds when a request does not end, and logs it', async () => {
+			client.drainGroups.mockReturnValueOnce(deferred().promise);
+			batch.add('a');
+			const lastSendEnded = vi.fn();
+
+			void batch.sendLastGroups().then(lastSendEnded);
+			await vi.advanceTimersByTimeAsync(4_999);
+			expect(lastSendEnded).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(lastSendEnded).toHaveBeenCalledOnce();
+			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+				'Stopped the wait for the last code sandbox group drains',
+				{ error: new OperationalError('The last code sandbox group drains timed out') },
+			);
+		});
+
+		it('sends no request and logs nothing when no group waits', async () => {
+			await batch.sendLastGroups();
+
+			expect(client.drainGroups).not.toHaveBeenCalled();
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
+		it('drops and logs a group that arrives after the start of the last send', async () => {
+			const lastSend = batch.sendLastGroups();
+
+			batch.add('late');
+			await lastSend;
+			await vi.advanceTimersByTimeAsync(1_000);
+
+			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+				'Dropped a code sandbox group that arrived after the last drain',
+				{ group: 'late' },
+			);
+			expect(client.drainGroups).not.toHaveBeenCalled();
+		});
 	});
 });

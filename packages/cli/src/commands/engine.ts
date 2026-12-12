@@ -229,6 +229,8 @@ export class Engine extends BaseCommand<z.infer<typeof flagsSchema>> {
 		const errors: unknown[] = [];
 		const releaseSteps = [
 			async () => await this.runtime?.shutdown(),
+			// After the engine, so that the executions that it stopped are in the last drains.
+			async () => await this.sendLastCodeSandboxGroupDrains(),
 			async () => await this.closeMetricsServer(),
 			// After the consumers stopped and before the publisher closes, so a late fetch fails instead of taking a message it can no longer give back.
 			async () => this.workQueueFactory?.close(),

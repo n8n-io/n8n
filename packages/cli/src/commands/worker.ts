@@ -65,6 +65,8 @@ export class Worker extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 			// Final wait for any execution still active after the shutdown hooks.
 			await Container.get(ActiveExecutions).shutdown();
+
+			await this.sendLastCodeSandboxGroupDrains();
 		} catch (error) {
 			await this.exitWithCrash('Error shutting down worker', error);
 		}
