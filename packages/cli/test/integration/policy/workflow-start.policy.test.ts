@@ -15,7 +15,8 @@ import type {
 } from '@n8n/decorators';
 import { PolicyCheck, PolicyCheckMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { createRunExecutionData } from 'n8n-workflow';
+import { parse } from 'flatted';
+import { createRunExecutionData, type IRunExecutionData } from 'n8n-workflow';
 
 import { ActiveExecutions } from '@/active-executions';
 import { getLifecycleHooksForScalingMain } from '@/execution-lifecycle/execution-lifecycle-hooks';
@@ -24,6 +25,7 @@ import type { Job } from '@/scaling/scaling.types';
 import { WorkflowRunner } from '@/workflow-runner';
 
 import { createOwner } from '../shared/db/users';
+import { admissionFor } from '@test/admission';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { loadNodesFromDist } from '../shared/utils/node-types-data';
@@ -79,7 +81,7 @@ class WorkflowStartDenyCheck implements RegisteredPolicyCheck {
 // enforcement implementation and imports the lifecycle handler. Without it every test here
 // would pass with nothing ever enforced.
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows'],
+	endpointGroups: ['workflows', 'executions'],
 	modules: ['policy-infrastructure'],
 });
 
@@ -164,6 +166,7 @@ async function expectBlocked(executionId: string, workflowId: string) {
 	};
 
 	expect(error?.message).toBe(deniedMessage(workflowId));
+	expect(stored?.data.resultData.failedBeforeStart).toBe('policy');
 	expect(error?.violations).toEqual([
 		{
 			kind: VIOLATION_KIND,
@@ -219,11 +222,14 @@ describe('regular main', () => {
 describe('queue-mode worker', () => {
 	/** What `WorkflowRunner.run` does before enqueueing, minus the queue. */
 	const enqueue = async (workflow: IWorkflowDb) =>
-		await Container.get(ActiveExecutions).add({
-			workflowData: workflow,
-			executionMode: 'trigger',
-			executionData: createRunExecutionData({}),
-		});
+		await Container.get(ActiveExecutions).addNewRun(
+			{
+				workflowData: workflow,
+				executionMode: 'trigger',
+				executionData: createRunExecutionData({}),
+			},
+			await admissionFor(workflow.id),
+		);
 
 	/**
 	 * Deliberately a literal and not `mock<Job>`: the auto-mock returns a function for every
@@ -313,7 +319,24 @@ describe('manual run from the editor', () => {
 			.send({ triggerToStartFrom: { name: 'Trigger' } })
 			.expect(200);
 
-		await expectBlocked(response.body.data.executionId as string, workflow.id);
+		const executionId = response.body.data.executionId as string;
+
+		await expectBlocked(executionId, workflow.id);
+
+		const fetched = await authOwnerAgent.get(`/executions/${executionId}`).expect(200);
+		const fetchedError = (parse(fetched.body.data.data) as IRunExecutionData).resultData
+			.error as unknown as { violations?: unknown[] };
+
+		expect(fetchedError?.violations).toEqual([
+			{
+				kind: VIOLATION_KIND,
+				checkId: CHECK_ID,
+				message: deniedMessage(workflow.id),
+				subject: workflow.id,
+				subjectType: 'workflow',
+				scope: 'project',
+			},
+		]);
 	});
 
 	test('runs as usual when no check objects', async () => {

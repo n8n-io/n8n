@@ -103,6 +103,37 @@ describe('InstanceAiQuestions', () => {
 		]);
 	});
 
+	it('submits the clicked option when the card unmounts before it advances', async () => {
+		vi.useFakeTimers();
+		const { emitted, getByText, unmount } = render([singleQuestion]);
+
+		await fireEvent.click(getByText('Production'));
+		unmount();
+
+		expect(emitted().submit).toEqual([
+			[[expect.objectContaining({ questionId: 'q-single', selectedOptions: ['Production'] })]],
+		]);
+	});
+
+	it('continues from the draft when the host replaces the card', async () => {
+		vi.useFakeTimers();
+		const props = { questions: [singleQuestion, textQuestion], draftKey: 'request-1' };
+		const first = renderComponent({ props });
+
+		await fireEvent.click(first.getByText('Production'));
+		first.unmount();
+		const second = renderComponent({ props });
+
+		expect(second.getByText(textQuestion.question)).toBeInTheDocument();
+		await fireEvent.click(second.getByTestId('instance-ai-questions-next'));
+		expect(second.emitted().submit[0]).toEqual([
+			[
+				expect.objectContaining({ questionId: 'q-single', selectedOptions: ['Production'] }),
+				expect.objectContaining({ questionId: 'q-text', skipped: true }),
+			],
+		]);
+	});
+
 	it('submits the clicked option on the final single-select question', async () => {
 		vi.useFakeTimers();
 		const { emitted, getByText } = render([singleQuestion]);
@@ -123,6 +154,28 @@ describe('InstanceAiQuestions', () => {
 				],
 			],
 		]);
+	});
+
+	it('shows the second line of an option as its description and submits the whole option', async () => {
+		vi.useFakeTimers();
+		const option = 'Capture new leads\nMove new enquiries into your sales process.';
+		const { emitted, getByText } = render([
+			{ ...singleQuestion, options: [option, 'Show me other ideas'] },
+		]);
+
+		expect(getByText('Move new enquiries into your sales process.')).toBeTruthy();
+		await fireEvent.click(getByText('Capture new leads'));
+		vi.advanceTimersByTime(250);
+
+		expect(emitted().submit).toEqual([[[expect.objectContaining({ selectedOptions: [option] })]]]);
+	});
+
+	it('shows the freeTextLabel of a question as the free-text placeholder', () => {
+		const { getByPlaceholderText } = render([
+			{ ...singleQuestion, freeTextLabel: 'Share more context' },
+		]);
+
+		expect(getByPlaceholderText('Share more context')).toBeTruthy();
 	});
 
 	it('keeps Submit disabled while an option is only highlighted, not selected', async () => {

@@ -1,3 +1,4 @@
+import { listOllamaModels } from '@n8n/ai-utilities/model-discovery';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import type { CustomFetch, HttpTransport, OutboundHttp } from '@n8n/backend-network';
 import type { User } from '@n8n/db';
@@ -8,6 +9,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import type { CredentialsHelper } from '@/credentials-helper';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
 
+import type { AzureFoundryDeploymentsService } from '../../azure-foundry-deployments.service';
 import { BuilderModelLiveLookupService } from '../builder-model-live-lookup.service';
 
 const listModelsForProvider = vi.fn();
@@ -29,18 +31,28 @@ function makeService() {
 	const credentialsService = mock<CredentialsService>();
 	const credentialsHelper = mock<CredentialsHelper>();
 	const transport = mock<HttpTransport>();
-	transport.asCustomFetch.mockReturnValue(vi.fn() as unknown as CustomFetch);
+	const fetch = vi.fn<CustomFetch>();
+	transport.asCustomFetch.mockReturnValue(fetch);
 	const outboundHttp = mock<OutboundHttp>();
 	outboundHttp.transport.mockReturnValue(transport);
 	const aiGatewayService = mock<AiGatewayService>();
+	const azureFoundryDeploymentsService = mock<AzureFoundryDeploymentsService>();
 
 	const service = new BuilderModelLiveLookupService(
 		credentialsService,
 		credentialsHelper,
 		outboundHttp,
 		aiGatewayService,
+		azureFoundryDeploymentsService,
 	);
-	return { service, credentialsService, credentialsHelper, aiGatewayService };
+	return {
+		service,
+		credentialsService,
+		credentialsHelper,
+		fetch,
+		aiGatewayService,
+		azureFoundryDeploymentsService,
+	};
 }
 
 function usable(id: string, type: string) {
@@ -56,7 +68,242 @@ describe('BuilderModelLiveLookupService', () => {
 		getBaseMock.mockResolvedValue(additionalData);
 	});
 
+	describe('list for Microsoft Foundry', () => {
+		it('lists the deployments with the model each one serves', async () => {
+			const { service, credentialsService, credentialsHelper, azureFoundryDeploymentsService } =
+				makeService();
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
+				usable('cred-1', 'azureOpenAiApi'),
+			);
+			credentialsHelper.getDecrypted.mockResolvedValue({ endpointType: 'foundry' });
+			azureFoundryDeploymentsService.list.mockResolvedValue({
+				status: 'success',
+				deployments: [{ id: 'my-chat', name: 'my-chat (gpt-4.1)', modelName: 'gpt-4.1' }],
+			});
+
+			await expect(
+				service.list(user, projectId, 'cred-1', 'azureOpenAiApi', 'azure-openai'),
+			).resolves.toEqual([{ name: 'my-chat (gpt-4.1)', value: 'my-chat', servedModel: 'gpt-4.1' }]);
+		});
+
+		it('explains why a credential cannot list deployments', async () => {
+			const { service, credentialsService, credentialsHelper, azureFoundryDeploymentsService } =
+				makeService();
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
+				usable('cred-1', 'azureOpenAiApi'),
+			);
+			credentialsHelper.getDecrypted.mockResolvedValue({ endpointType: 'classic' });
+			azureFoundryDeploymentsService.list.mockResolvedValue({
+				status: 'unavailable',
+				reason: 'endpoint_type_unsupported',
+			});
+
+			await expect(
+				service.list(user, projectId, 'cred-1', 'azureOpenAiApi', 'azure-openai'),
+			).rejects.toThrow('Agents need a Microsoft Foundry credential');
+		});
+	});
+
+	describe('lookupAzureFoundryDeployments', () => {
+		it('lists the deployments for an Entra ID credential', async () => {
+			const { service, credentialsService, credentialsHelper, azureFoundryDeploymentsService } =
+				makeService();
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
+				usable('cred-1', 'azureEntraCognitiveServicesOAuth2Api'),
+			);
+			credentialsHelper.getDecrypted.mockResolvedValue({ endpointType: 'foundry' });
+			azureFoundryDeploymentsService.list.mockResolvedValue({
+				status: 'success',
+				deployments: [{ id: 'my-chat', name: 'my-chat (gpt-4.1)' }],
+			});
+
+			const result = await service.lookupAzureFoundryDeployments(user, projectId, 'cred-1');
+
+			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
+				projectId,
+				excludePersonalRoute: true,
+				excludeResolvable: true,
+			});
+			expect(result).toEqual({
+				status: 'success',
+				policy: 'endpoint-only',
+				models: [{ name: 'my-chat (gpt-4.1)', value: 'my-chat' }],
+			});
+			expect(azureFoundryDeploymentsService.list).toHaveBeenCalledWith({ endpointType: 'foundry' });
+		});
+
+		it('passes the unavailable reason through', async () => {
+			const { service, credentialsService, credentialsHelper, azureFoundryDeploymentsService } =
+				makeService();
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
+				usable('cred-1', 'azureOpenAiApi'),
+			);
+			credentialsHelper.getDecrypted.mockResolvedValue({ endpointType: 'classic' });
+			azureFoundryDeploymentsService.list.mockResolvedValue({
+				status: 'unavailable',
+				reason: 'endpoint_type_unsupported',
+			});
+
+			const result = await service.lookupAzureFoundryDeployments(user, projectId, 'cred-1');
+
+			expect(result).toEqual({
+				status: 'unavailable',
+				policy: 'endpoint-only',
+				error: undefined,
+				reason: 'endpoint_type_unsupported',
+			});
+		});
+
+		it('rejects a credential that is not an Azure OpenAI credential', async () => {
+			const { service, credentialsService, azureFoundryDeploymentsService } = makeService();
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
+				usable('cred-1', 'openAiApi'),
+			);
+
+			await expect(
+				service.lookupAzureFoundryDeployments(user, projectId, 'cred-1'),
+			).rejects.toThrow('Credential cred-1 not found or not accessible');
+			expect(azureFoundryDeploymentsService.list).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('lookup', () => {
+		it.each([
+			{ models: [] },
+			{
+				models: [
+					{
+						id: 'gemma4:latest',
+						name: 'gemma4:latest',
+						metadata: { toolCall: true, reasoning: true, limits: { context: 262144 } },
+					},
+				],
+			},
+		])('discovers the connected Ollama server models: $models', async ({ models }) => {
+			const { service, credentialsService, credentialsHelper } = makeService();
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
+				usable('ollama-1', 'ollamaApi'),
+			);
+			credentialsHelper.getDecrypted.mockResolvedValue({
+				baseUrl: 'http://localhost:11434',
+				apiKey: '',
+			});
+			listModelsForProvider.mockResolvedValue(models);
+			expect(await service.lookup(user, projectId, 'ollama-1', 'ollamaApi', 'ollama')).toEqual({
+				status: 'success',
+				policy: 'endpoint-only',
+				models: models.map(({ id, name, metadata }) => ({ name, value: id, metadata })),
+			});
+			expect(listModelsForProvider).toHaveBeenCalledWith(
+				'ollama',
+				expect.objectContaining({ apiKey: '', baseURL: 'http://localhost:11434' }),
+			);
+		});
+		it.each([
+			{ mode: 'none', allowedDomains: '', calls: 0 },
+			{ mode: 'domains', allowedDomains: ' ', calls: 0 },
+			{ mode: 'domains', allowedDomains: 'other.example.com', calls: 0 },
+			{ mode: 'domains', allowedDomains: 'models.example.com', calls: 1 },
+			{ mode: 'domains', allowedDomains: 'models.example.com,other.example.com', calls: 2 },
+		])(
+			'checks the Ollama discovery destination with $mode / $allowedDomains',
+			async ({ mode, allowedDomains, calls }) => {
+				const { service, credentialsService, credentialsHelper, fetch } = makeService();
+				credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
+					usable('ollama-1', 'ollamaApi'),
+				);
+				credentialsHelper.getDecrypted.mockResolvedValue({
+					baseUrl: 'https://models.example.com',
+					allowedHttpRequestDomains: mode,
+					allowedDomains,
+				});
+				fetch
+					.mockResolvedValueOnce(
+						new Response(null, {
+							status: 307,
+							headers: { location: 'https://other.example.com/api/tags' },
+						}),
+					)
+					.mockResolvedValueOnce(Response.json({ models: [] }));
+				listModelsForProvider.mockImplementation(
+					async (_provider: string, options: Parameters<typeof listOllamaModels>[0]) =>
+						await listOllamaModels(options),
+				);
+
+				expect(
+					await service.lookup(user, projectId, 'ollama-1', 'ollamaApi', 'ollama'),
+				).toMatchObject({
+					status: calls === 2 ? 'success' : 'unavailable',
+					policy: 'endpoint-only',
+				});
+				expect(fetch).toHaveBeenCalledTimes(calls);
+			},
+		);
+
+		it('returns a deterministic catalog for an eval credential without using its secret', async () => {
+			const { service, credentialsService, credentialsHelper, aiGatewayService } = makeService();
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
+				usable('cred-1', 'openAiApi'),
+			);
+
+			const result = await service.lookup(user, projectId, 'cred-1', 'openAiApi', 'openai', {
+				useEvalModelCatalog: true,
+			});
+
+			expect(result).toEqual({
+				status: 'success',
+				policy: 'curated',
+				models: [{ name: 'gpt-6.1-terra', value: 'gpt-6.1-terra' }],
+			});
+			expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
+			expect(getBaseMock).not.toHaveBeenCalled();
+			expect(listModelsForProvider).not.toHaveBeenCalled();
+			expect(aiGatewayService.getSyntheticCredential).not.toHaveBeenCalled();
+		});
+
+		it('returns a deterministic managed catalog in evaluations without calling the gateway', async () => {
+			const { service, credentialsService, credentialsHelper, aiGatewayService } = makeService();
+
+			const result = await service.lookup(
+				user,
+				projectId,
+				AI_GATEWAY_MANAGED_TAG,
+				'openAiApi',
+				'openai',
+				{ useEvalModelCatalog: true },
+			);
+
+			expect(result).toEqual({
+				status: 'success',
+				policy: 'managed',
+				models: [{ name: 'gpt-6.1-terra', value: 'gpt-6.1-terra' }],
+			});
+			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).not.toHaveBeenCalled();
+			expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
+			expect(listModelsForProvider).not.toHaveBeenCalled();
+			expect(aiGatewayService.getCredentialTypeForProvider).not.toHaveBeenCalled();
+			expect(aiGatewayService.getSyntheticCredential).not.toHaveBeenCalled();
+		});
+
+		it('uses a deterministic fallback when the credential default belongs to another provider', async () => {
+			const { service, credentialsService, credentialsHelper } = makeService();
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
+				usable('cred-1', 'anthropicApi'),
+			);
+
+			const result = await service.lookup(user, projectId, 'cred-1', 'anthropicApi', 'openai', {
+				useEvalModelCatalog: true,
+			});
+
+			expect(result).toEqual({
+				status: 'success',
+				policy: 'curated',
+				models: [{ name: 'eval-openai-model', value: 'eval-openai-model' }],
+			});
+			expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
+			expect(listModelsForProvider).not.toHaveBeenCalled();
+		});
+
 		it('returns endpoint-only models and forwards OpenAI credential request options', async () => {
 			const { service, credentialsService, credentialsHelper } = makeService();
 			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
@@ -198,6 +445,36 @@ describe('BuilderModelLiveLookupService', () => {
 			});
 		});
 
+		it('passes a priority from Gateway credits discovery on to the model choice', async () => {
+			const { service, aiGatewayService } = makeService();
+			aiGatewayService.getCredentialTypeForProvider.mockResolvedValue('googlePalmApi');
+			aiGatewayService.getSyntheticCredential.mockResolvedValue({
+				apiKey: 'gateway-jwt',
+				host: 'https://gw.example/v1/gateway/google',
+			});
+			listModelsForProvider.mockResolvedValue([
+				{ id: 'models/gemini-featured', name: 'Gemini Featured', priority: 10 },
+				{ id: 'models/gemini-2.5-pro', name: 'Gemini 2.5 Pro' },
+			]);
+
+			const result = await service.lookup(
+				user,
+				projectId,
+				AI_GATEWAY_MANAGED_TAG,
+				'googlePalmApi',
+				'google',
+			);
+
+			expect(result).toEqual({
+				status: 'success',
+				policy: 'managed',
+				models: [
+					{ name: 'Gemini Featured', value: 'models/gemini-featured', priority: 10 },
+					{ name: 'Gemini 2.5 Pro', value: 'models/gemini-2.5-pro' },
+				],
+			});
+		});
+
 		it('keeps list compatible with successful and unavailable lookups', async () => {
 			const { service } = makeService();
 			const models = [{ name: 'GPT-5', value: 'gpt-5' }];
@@ -235,6 +512,8 @@ describe('BuilderModelLiveLookupService', () => {
 		expect(result).toEqual([{ name: 'Claude Sonnet 4.6', value: 'claude-sonnet-4-6' }]);
 		expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 			projectId,
+			excludePersonalRoute: true,
+			excludeResolvable: true,
 		});
 		// Credential fields are mapped for the provider (anthropic: apiKey + url→baseURL).
 		expect(listModelsForProvider).toHaveBeenCalledWith(

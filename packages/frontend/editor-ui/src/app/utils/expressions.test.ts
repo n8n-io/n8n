@@ -1,7 +1,10 @@
-import { ExpressionError } from 'n8n-workflow';
+import { ExpressionEngineError, ExpressionError } from 'n8n-workflow';
 import {
 	completeExpressionSyntax,
+	getExpressionErrorMessage,
 	getExternalSecretPreview,
+	getResolvableState,
+	isPairedItemNotOnBranchError,
 	shouldConvertToExpression,
 	removeExpressionPrefix,
 	stringifyExpressionResult,
@@ -10,6 +13,63 @@ import {
 import { executionRetryMessage } from '@/features/execution/executions/executions.utils';
 
 describe('Utils: Expressions', () => {
+	describe('isPairedItemNotOnBranchError()', () => {
+		it('should return true for a not-on-branch expression error', () => {
+			const error = new ExpressionError('error message', { type: 'paired_item_not_on_branch' });
+			expect(isPairedItemNotOnBranchError(error)).toBe(true);
+		});
+
+		it('should return false for other paired item errors', () => {
+			const error = new ExpressionError('error message', { type: 'paired_item_no_connection' });
+			expect(isPairedItemNotOnBranchError(error)).toBe(false);
+		});
+
+		it('should return false for errors that are not expression errors', () => {
+			expect(isPairedItemNotOnBranchError(new Error('error message'))).toBe(false);
+		});
+	});
+
+	describe('getResolvableState()', () => {
+		it('should return pending when the expression engine did not start', () => {
+			expect(getResolvableState(new ExpressionEngineError({ reason: 'not_started' }))).toBe(
+				'pending',
+			);
+		});
+
+		it('should return invalid when the expression engine stops an evaluation at a limit', () => {
+			expect(getResolvableState(new ExpressionEngineError({ cause: new Error('timeout') }))).toBe(
+				'invalid',
+			);
+		});
+
+		it('should return invalid for regular expression errors', () => {
+			expect(getResolvableState(new Error('invalid syntax'))).toBe('invalid');
+		});
+	});
+
+	describe('getExpressionErrorMessage()', () => {
+		it('should name the node that is on another branch', () => {
+			const error = new ExpressionError('error message', {
+				type: 'paired_item_not_on_branch',
+				functionality: 'pairedItem',
+				nodeCause: 'out3',
+			});
+			expect(getExpressionErrorMessage(error, {})).toBe('‘out3’ is on another branch');
+		});
+
+		it('should report that preview is not available when the expression engine did not start', () => {
+			expect(
+				getExpressionErrorMessage(new ExpressionEngineError({ reason: 'not_started' }), {}),
+			).toBe('Preview not available');
+		});
+
+		it('should keep the error message for evaluation failures from the expression engine', () => {
+			expect(
+				getExpressionErrorMessage(new ExpressionEngineError({ cause: new Error('timeout') }), {}),
+			).toBe('The expression engine did not complete the evaluation');
+		});
+	});
+
 	describe('getExternalSecretPreview()', () => {
 		const secrets = {
 			vault: {
@@ -92,6 +152,46 @@ describe('Utils: Expressions', () => {
 					{},
 				),
 			).toEqual('[ERROR: No input connected]');
+		});
+
+		it('should name the node when it is not on the item branch', () => {
+			expect(
+				stringifyExpressionResult(
+					{
+						ok: false,
+						error: new ExpressionError('error message', {
+							type: 'paired_item_not_on_branch',
+							functionality: 'pairedItem',
+							nodeCause: 'out2',
+						}),
+					},
+					{},
+				),
+			).toEqual('[ERROR: ‘out2’ is on another branch]');
+		});
+
+		it('should return preview not available without an error prefix when the engine did not start', () => {
+			expect(
+				stringifyExpressionResult(
+					{
+						ok: false,
+						error: new ExpressionEngineError({ reason: 'not_started' }),
+					},
+					{},
+				),
+			).toEqual('[Preview not available]');
+		});
+
+		it('should return an error prefix when the expression engine stops an evaluation', () => {
+			expect(
+				stringifyExpressionResult(
+					{
+						ok: false,
+						error: new ExpressionEngineError({ cause: new Error('timeout') }),
+					},
+					{},
+				),
+			).toEqual('[ERROR: The expression engine did not complete the evaluation]');
 		});
 
 		it('should return empty string when result is null', () => {

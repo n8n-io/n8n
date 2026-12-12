@@ -1,4 +1,8 @@
-import { CreateAgentSkillDto, UpdateAgentSkillDto } from '@n8n/api-types';
+import {
+	CreateAgentSkillDto,
+	UpdateAttachedAgentSkillDto,
+	type AgentSkillWorkflowAccessResponse,
+} from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
 import {
 	Body,
@@ -12,11 +16,17 @@ import {
 } from '@n8n/decorators';
 import type { Response } from 'express';
 
+import { AgentSkillWorkflowAccessService } from './agent-skill-workflow-access.service';
 import { AgentSkillsService } from './agent-skills.service';
+import { AgentWriteLockService } from './agent-write-lock.service';
 
 @RestController('/projects/:projectId/agents/v2')
 export class AgentsSkillsController {
-	constructor(private readonly agentSkillsService: AgentSkillsService) {}
+	constructor(
+		private readonly agentSkillsService: AgentSkillsService,
+		private readonly agentWriteLockService: AgentWriteLockService,
+		private readonly skillWorkflowAccessService: AgentSkillWorkflowAccessService,
+	) {}
 
 	@Get('/:agentId/skills')
 	@ProjectScope('agent:read')
@@ -37,6 +47,26 @@ export class AgentsSkillsController {
 		return await this.agentSkillsService.getSkill(agentId, projectId, skillId);
 	}
 
+	@Get('/:agentId/skill-workflow-access/:skillId')
+	@ProjectScope('agent:read')
+	async getSkillWorkflowAccess(
+		req: AuthenticatedRequest<{ projectId: string; agentId: string; skillId: string }>,
+		_res: Response,
+		@Param('agentId') agentId: string,
+		@Param('skillId') skillId: string,
+	): Promise<AgentSkillWorkflowAccessResponse> {
+		const { projectId } = req.params;
+		return {
+			outsideProjectWorkflowIds:
+				await this.skillWorkflowAccessService.findOutsideProjectWorkflowIds(
+					req.user,
+					projectId,
+					agentId,
+					skillId,
+				),
+		};
+	}
+
 	@Post('/:agentId/skills')
 	@ProjectScope('agent:update')
 	async createSkill(
@@ -46,10 +76,28 @@ export class AgentsSkillsController {
 		@Body payload: CreateAgentSkillDto,
 	) {
 		const { projectId } = req.params;
-		return await this.agentSkillsService.createAndAttachSkill(agentId, projectId, payload, {
-			user: req.user,
-			modifiedBy: 'user',
-		});
+		const clientId = req.headers?.['push-ref'];
+		await this.agentWriteLockService.validateAgentWriteLock(
+			req.user.id,
+			clientId,
+			projectId,
+			agentId,
+			'create skill for',
+		);
+		const { availableTo, method, telemetry, ...skill } = payload;
+		return await this.agentSkillsService.createAndAttachSkill(
+			agentId,
+			projectId,
+			skill,
+			{
+				user: req.user,
+				modifiedBy: 'user',
+				pushRef: req.headers?.['push-ref'],
+			},
+			availableTo,
+			method,
+			telemetry,
+		);
 	}
 
 	@Patch('/:agentId/skills/:skillId')
@@ -59,13 +107,32 @@ export class AgentsSkillsController {
 		_res: Response,
 		@Param('agentId') agentId: string,
 		@Param('skillId') skillId: string,
-		@Body payload: UpdateAgentSkillDto,
+		@Body payload: UpdateAttachedAgentSkillDto,
 	) {
 		const { projectId } = req.params;
-		return await this.agentSkillsService.updateSkill(agentId, projectId, skillId, payload, {
-			user: req.user,
-			modifiedBy: 'user',
-		});
+		const { baseSkillHash, availableTo, ...updates } = payload;
+		const clientId = req.headers?.['push-ref'];
+		await this.agentWriteLockService.validateAgentWriteLock(
+			req.user.id,
+			clientId,
+			projectId,
+			agentId,
+			'update skill for',
+		);
+		return await this.agentSkillsService.updateSkill(
+			agentId,
+			projectId,
+			skillId,
+			updates,
+			{
+				user: req.user,
+				modifiedBy: 'user',
+				pushRef: req.headers?.['push-ref'],
+			},
+			baseSkillHash,
+			undefined,
+			availableTo,
+		);
 	}
 
 	@Delete('/:agentId/skills/:skillId')
@@ -77,9 +144,18 @@ export class AgentsSkillsController {
 		@Param('skillId') skillId: string,
 	) {
 		const { projectId } = req.params;
+		const clientId = req.headers?.['push-ref'];
+		await this.agentWriteLockService.validateAgentWriteLock(
+			req.user.id,
+			clientId,
+			projectId,
+			agentId,
+			'delete skill for',
+		);
 		await this.agentSkillsService.deleteSkill(agentId, projectId, skillId, {
 			user: req.user,
 			modifiedBy: 'user',
+			pushRef: req.headers?.['push-ref'],
 		});
 		return { ok: true };
 	}

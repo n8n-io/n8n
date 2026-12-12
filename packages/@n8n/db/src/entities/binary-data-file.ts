@@ -1,5 +1,5 @@
 import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { BinaryColumn, WithTimestamps } from './abstract-entity';
 
@@ -8,6 +8,7 @@ export const SourceTypeSchema = z.enum([
 	'chat_message_attachment',
 	'agent_file',
 	'agent_chat_attachment',
+	'app_artifact',
 ]);
 
 export type SourceType = z.infer<typeof SourceTypeSchema>;

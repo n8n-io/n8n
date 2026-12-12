@@ -1,5 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { ProjectRepository } from '@n8n/db';
+import { Expression, ExpressionEngineError, IsolateError } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type {
@@ -64,7 +65,7 @@ function makeProject(overrides: Partial<ProjectInfo> = {}): ProjectInfo {
 describe('RoleResolverService', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		projectRepository.find.mockResolvedValue([]);
+		projectRepository.findTeamProjectInfoByIds.mockResolvedValue([]);
 	});
 
 	describe('resolveRoles - instance role rules', () => {
@@ -269,7 +270,7 @@ describe('RoleResolverService', () => {
 				makeProject({ id: 'proj-1', name: 'Engineering' }),
 				makeProject({ id: 'proj-2', name: 'Marketing' }),
 			];
-			projectRepository.find.mockResolvedValue(projects as never);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue(projects as never);
 
 			const config = makeConfig({
 				projectRoleRules: [
@@ -302,7 +303,7 @@ describe('RoleResolverService', () => {
 
 		it('should return empty map when no project rules match', async () => {
 			const projects = [makeProject({ id: 'proj-1' })];
-			projectRepository.find.mockResolvedValue(projects as never);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue(projects as never);
 
 			const config = makeConfig({
 				projectRoleRules: [
@@ -321,7 +322,7 @@ describe('RoleResolverService', () => {
 		});
 
 		it('should skip rules for non-existent projects with a warning', async () => {
-			projectRepository.find.mockResolvedValue([]);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue([]);
 
 			const config = makeConfig({
 				projectRoleRules: [
@@ -338,13 +339,13 @@ describe('RoleResolverService', () => {
 
 			expect(result.projectRoles.size).toBe(0);
 			expect(logger.warn).toHaveBeenCalledWith(
-				'Skipping role mapping rule "r1": project "proj-deleted" not found',
+				'Skipping role mapping rule "r1": project "proj-deleted" not found or not a team project',
 			);
 		});
 
 		it('should make $project available in project role expressions', async () => {
 			const projects = [makeProject({ id: 'proj-1', name: 'Engineering' })];
-			projectRepository.find.mockResolvedValue(projects as never);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue(projects as never);
 
 			const config = makeConfig({
 				projectRoleRules: [
@@ -364,7 +365,7 @@ describe('RoleResolverService', () => {
 
 		it('should allow expressions using both $claims and $project', async () => {
 			const projects = [makeProject({ id: 'proj-1', name: 'engineering' })];
-			projectRepository.find.mockResolvedValue(projects as never);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue(projects as never);
 
 			const config = makeConfig({
 				projectRoleRules: [
@@ -387,7 +388,7 @@ describe('RoleResolverService', () => {
 
 		it('should allow expressions using $project.type', async () => {
 			const projects = [makeProject({ id: 'proj-1', type: 'team' })];
-			projectRepository.find.mockResolvedValue(projects as never);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue(projects as never);
 
 			const config = makeConfig({
 				projectRoleRules: [
@@ -407,7 +408,7 @@ describe('RoleResolverService', () => {
 
 		it('should skip disabled project rules', async () => {
 			const projects = [makeProject({ id: 'proj-1' })];
-			projectRepository.find.mockResolvedValue(projects as never);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue(projects as never);
 
 			const config = makeConfig({
 				projectRoleRules: [
@@ -450,7 +451,7 @@ describe('RoleResolverService', () => {
 
 			await resolveRolesSimple(config, makeContext());
 
-			expect(projectRepository.find).not.toHaveBeenCalled();
+			expect(projectRepository.findTeamProjectInfoByIds).not.toHaveBeenCalled();
 		});
 
 		it('should not query DB when all project rules are disabled', async () => {
@@ -468,11 +469,11 @@ describe('RoleResolverService', () => {
 
 			await resolveRolesSimple(config, makeContext());
 
-			expect(projectRepository.find).not.toHaveBeenCalled();
+			expect(projectRepository.findTeamProjectInfoByIds).not.toHaveBeenCalled();
 		});
 
 		it('should fetch only projects referenced by enabled rules', async () => {
-			projectRepository.find.mockResolvedValue([]);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue([]);
 
 			const config = makeConfig({
 				projectRoleRules: [
@@ -500,13 +501,33 @@ describe('RoleResolverService', () => {
 
 			await resolveRolesSimple(config, makeContext());
 
-			expect(projectRepository.find).toHaveBeenCalledTimes(1);
-			const callArgs = projectRepository.find.mock.calls[0][0]!;
-			expect(callArgs.select).toEqual(['id', 'name', 'type', 'description']);
+			expect(projectRepository.findTeamProjectInfoByIds).toHaveBeenCalledTimes(1);
+			expect(projectRepository.findTeamProjectInfoByIds).toHaveBeenCalledWith(
+				['proj-1', 'proj-3'],
+				expect.anything(),
+			);
+		});
+
+		it('threads the operation context into the project lookup', async () => {
+			const ctx = {};
+			const config = makeConfig({
+				projectRoleRules: [
+					makeRule({
+						id: 'r1',
+						expression: '{{ true }}',
+						role: 'project:admin',
+						projectId: 'proj-1',
+					}),
+				],
+			});
+
+			await service.resolveRoles(config, makeContext(), ctx);
+
+			expect(projectRepository.findTeamProjectInfoByIds).toHaveBeenCalledWith(['proj-1'], ctx);
 		});
 
 		it('should deduplicate project IDs', async () => {
-			projectRepository.find.mockResolvedValue([]);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue([]);
 
 			const config = makeConfig({
 				projectRoleRules: [
@@ -527,14 +548,14 @@ describe('RoleResolverService', () => {
 
 			await resolveRolesSimple(config, makeContext());
 
-			expect(projectRepository.find).toHaveBeenCalledTimes(1);
+			expect(projectRepository.findTeamProjectInfoByIds).toHaveBeenCalledTimes(1);
 		});
 	});
 
 	describe('resolveRoles - combined instance and project rules', () => {
 		it('should resolve both instance and project roles together', async () => {
 			const projects = [makeProject({ id: 'proj-1' })];
-			projectRepository.find.mockResolvedValue(projects as never);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue(projects as never);
 
 			const config = makeConfig({
 				instanceRoleRules: [
@@ -694,7 +715,7 @@ describe('RoleResolverService', () => {
 
 		it('should return matched rule metadata for project roles', async () => {
 			const projects = [makeProject({ id: 'proj-1' })];
-			projectRepository.find.mockResolvedValue(projects as never);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue(projects as never);
 
 			const config = makeConfig({
 				projectRoleRules: [
@@ -720,7 +741,7 @@ describe('RoleResolverService', () => {
 
 		it('should return empty project roles when no rule matches', async () => {
 			const projects = [makeProject({ id: 'proj-1' })];
-			projectRepository.find.mockResolvedValue(projects as never);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue(projects as never);
 
 			const config = makeConfig({
 				projectRoleRules: [
@@ -736,6 +757,72 @@ describe('RoleResolverService', () => {
 			const result = await service.resolveRoles(config, makeContext());
 
 			expect(result.projectRoles.size).toBe(0);
+		});
+	});
+
+	describe('resolveRoles - isolated expression engine', () => {
+		beforeAll(async () => {
+			await Expression.initExpressionEngine({
+				engine: 'vm',
+				poolSize: 1,
+				maxCodeCacheSize: 16,
+				bridgeTimeout: 5000,
+				bridgeMemoryLimit: 128,
+			});
+		});
+
+		afterAll(async () => {
+			await Expression.disposeExpressionEngine();
+			Expression.setExpressionEngine('legacy');
+		});
+
+		it('should match instance and project rules on the context', async () => {
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue([
+				makeProject({ id: 'proj-1', name: 'Engineering' }),
+			] as never);
+			const config = makeConfig({
+				instanceRoleRules: [
+					makeRule({ id: 'r1', expression: '{{ $claims.groups.includes("admins") }}' }),
+				],
+				projectRoleRules: [
+					makeRule({
+						id: 'pr1',
+						expression: '{{ $claims.team === $project.name }}',
+						role: 'project:editor',
+						projectId: 'proj-1',
+					}),
+				],
+			});
+			const context = makeContext({ $claims: { groups: ['admins'], team: 'Engineering' } });
+
+			const result = await resolveRolesSimple(config, context);
+
+			expect(result.instanceRole).toBe('global:admin');
+			expect(result.projectRoles.get('proj-1')).toBe('project:editor');
+		});
+
+		it('should reject when the engine does not complete an evaluation', async () => {
+			vi.spyOn(Expression['vmEvaluator']!, 'evaluate').mockImplementation(() => {
+				throw new IsolateError('stopped');
+			});
+			const config = makeConfig({ instanceRoleRules: [makeRule()] });
+
+			await expect(service.resolveRoles(config, makeContext())).rejects.toThrow(
+				ExpressionEngineError,
+			);
+			vi.restoreAllMocks();
+		});
+
+		it('should not call a function that the context holds', async () => {
+			const isAdmin = vi.fn(() => true);
+			const config = makeConfig({
+				instanceRoleRules: [makeRule({ expression: '{{ $claims.isAdmin() }}' })],
+			});
+
+			const result = await resolveRolesSimple(config, makeContext({ $claims: { isAdmin } }));
+
+			expect(isAdmin).not.toHaveBeenCalled();
+			expect(result.instanceRole).toBe('global:member');
 		});
 	});
 });

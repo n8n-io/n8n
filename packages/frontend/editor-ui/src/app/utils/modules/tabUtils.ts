@@ -2,28 +2,31 @@ import type { DynamicTabOptions } from '@n8n/frontend-module-sdk';
 import type { RouteLocationRaw } from 'vue-router';
 import type { TabOptions } from '@n8n/design-system';
 
-export type ProcessedDynamicTab = TabOptions<string> & { insertAfter?: string };
+export type ProcessedDynamicTab = TabOptions<string> & {
+	hasPreviewBadge?: boolean;
+	insertAfter?: string;
+};
 
 /**
  * Process dynamic route configuration for tabs
  * Resolves dynamic routes with project IDs and other parameters
  */
 export function processDynamicTab(tab: DynamicTabOptions, projectId?: string): ProcessedDynamicTab {
-	if (!tab.dynamicRoute) {
-		return tab;
+	const { available: _available, dynamicRoute, ...staticTab } = tab;
+	if (!dynamicRoute) {
+		return staticTab;
 	}
 
 	const tabRoute: RouteLocationRaw = {
-		name: tab.dynamicRoute.name,
+		name: dynamicRoute.name,
 	};
 
-	if (tab.dynamicRoute.includeProjectId && projectId) {
+	if (dynamicRoute.includeProjectId && projectId) {
 		tabRoute.params = { projectId };
 	}
 
-	const { dynamicRoute, ...tabWithoutDynamic } = tab;
 	return {
-		...tabWithoutDynamic,
+		...staticTab,
 		to: tabRoute,
 	};
 }
@@ -35,5 +38,7 @@ export function processDynamicTabs(
 	tabs: DynamicTabOptions[],
 	projectId?: string,
 ): ProcessedDynamicTab[] {
-	return tabs.map((tab) => processDynamicTab(tab, projectId));
+	return tabs
+		.filter((tab) => tab.available?.(projectId) ?? true)
+		.map((tab) => processDynamicTab(tab, projectId));
 }

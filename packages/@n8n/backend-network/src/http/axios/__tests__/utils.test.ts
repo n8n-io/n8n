@@ -1,7 +1,10 @@
 import { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
 import type { AxiosRequestConfig, AxiosResponse } from 'axios';
+import axios from 'axios';
 import FormData from 'form-data';
+import { createServer } from 'node:http';
+import { PassThrough } from 'node:stream';
 import { mock } from 'vitest-mock-extended';
 
 import { makeSsrfBridge } from '../../../ssrf/__tests__/mock-ssrf-bridge';
@@ -10,6 +13,7 @@ import {
 	buildAgentOptions,
 	buildTargetUrl,
 	createFormDataObject,
+	destroyRequestBody,
 	digestAuthAxiosConfig,
 	generateContentLengthHeader,
 	getBeforeRedirectFn,
@@ -19,6 +23,7 @@ import {
 	isIgnoreStatusErrorConfig,
 	isProxyPotentiallyActive,
 	isRedirectStatus,
+	isSameHostHttpsUpgrade,
 	resolveLegacyRequestTarget,
 	resolveLegacyRequestUrl,
 	searchForHeader,
@@ -189,6 +194,45 @@ describe('getBeforeRedirectFn', () => {
 
 		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBeUndefined();
 		expect(redirectedRequest.auth).toBeUndefined();
+	});
+
+	test('should compare the redirect origin with the host the request was sent to', () => {
+		const beforeRedirect = getBeforeRedirectFn(
+			agentOptions,
+			{ ...axiosConfig, url: '\\\\other.com/api', baseURL: 'https://example.com' },
+			undefined,
+			false,
+		);
+		const redirectedRequest: Record<string, unknown> = {
+			href: 'https://other.com/api',
+			hostname: 'other.com',
+			headers: {} as Record<string, string>,
+			agents: {},
+		};
+
+		beforeRedirect(redirectedRequest);
+
+		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBeUndefined();
+		expect(redirectedRequest.auth).toBeUndefined();
+	});
+
+	test('should not copy auth headers when the original target cannot be resolved', () => {
+		const beforeRedirect = getBeforeRedirectFn(
+			agentOptions,
+			{ ...axiosConfig, url: '/api', baseURL: 'http://[' },
+			undefined,
+			false,
+		);
+		const redirectedRequest: Record<string, unknown> = {
+			href: 'https://example.com/api',
+			hostname: 'example.com',
+			headers: {} as Record<string, string>,
+			agents: {},
+		};
+
+		beforeRedirect(redirectedRequest);
+
+		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBeUndefined();
 	});
 
 	test('should copy auth headers on cross-origin redirect when enabled', () => {
@@ -400,6 +444,27 @@ describe('createFormDataObject', () => {
 	});
 });
 
+describe('destroyRequestBody', () => {
+	it('should destroy the streams in form fields', () => {
+		const file = new PassThrough();
+		const listed = new PassThrough();
+
+		destroyRequestBody({ file: { value: file, options: {} }, files: [listed], name: 'n8n' });
+
+		expect(file.destroyed).toBe(true);
+		expect(listed.destroyed).toBe(true);
+	});
+
+	it('should not read a Buffer body as form fields', () => {
+		const stream = new PassThrough();
+		const body = Object.assign(Buffer.alloc(4), { file: stream });
+
+		destroyRequestBody(body);
+
+		expect(stream.destroyed).toBe(false);
+	});
+});
+
 describe('generateContentLengthHeader', () => {
 	test('should set content-length header for FormData', async () => {
 		const formData = new FormData();
@@ -566,13 +631,65 @@ describe('buildTargetUrl', () => {
 	});
 
 	it('should return undefined for invalid URL combination', () => {
-		expect(buildTargetUrl('not valid', 'also not valid')).toBeUndefined();
+		expect(buildTargetUrl('/path', 'http://[')).toBeUndefined();
+	});
+
+	it.each([
+		['/127.0.0.1:9777/x', 'http:///'],
+		['\\\\example.com/x', 'http://127.0.0.1:9777'],
+	])('should resolve url %j with baseURL %j to the host axios sends to', (url, baseURL) => {
+		expect(new URL(buildTargetUrl(url, baseURL) ?? '').host).toBe('127.0.0.1:9777');
+	});
+
+	it('should strip a long run of trailing slashes from baseURL', () => {
+		expect(buildTargetUrl('/path', `https://example.com${'/'.repeat(100_000)}`)).toBe(
+			'https://example.com/path',
+		);
+	});
+
+	it('should return undefined for a relative url without a baseURL', () => {
+		expect(buildTargetUrl('/path')).toBeUndefined();
+	});
+
+	it('should return undefined for a protocol-relative url, which axios cannot send in Node', () => {
+		expect(buildTargetUrl('//example.com/path')).toBeUndefined();
+		expect(buildTargetUrl('//example.com/path', 'https://base.com')).toBeUndefined();
 	});
 
 	it('should prefer absolute url over baseURL', () => {
 		expect(buildTargetUrl('https://other.com/path', 'https://example.com')).toBe(
 			'https://other.com/path',
 		);
+	});
+});
+
+describe('buildTargetUrl matches the host axios sends to', () => {
+	it.each([
+		['/HOST/x', 'http:///'],
+		['\\\\example.com/x', 'http://HOST'],
+		['/x', 'http://HOST/'],
+		['/x', 'http://HOST/base/'],
+		['http://HOST/x', 'http://other.invalid'],
+	])('for url %j and baseURL %j', async (rawUrl, rawBase) => {
+		let receivedHost: string | undefined;
+		const server = createServer((req, res) => {
+			receivedHost = req.headers.host;
+			res.end('ok');
+		});
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		const address = server.address();
+		const host = `127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+		const url = rawUrl.replace('HOST', host);
+		const baseURL = rawBase.replace('HOST', host);
+
+		try {
+			await axios.get(url, { baseURL, proxy: false });
+		} finally {
+			server.close();
+		}
+
+		expect(receivedHost).toBe(host);
+		expect(new URL(buildTargetUrl(url, baseURL) ?? '').host).toBe(host);
 	});
 });
 
@@ -716,6 +833,21 @@ describe('isRedirectStatus', () => {
 
 	it.each([200, 204, 299, 400, 500])('treats %i as not a redirect', (status) => {
 		expect(isRedirectStatus(status)).toBe(false);
+	});
+});
+
+describe('isSameHostHttpsUpgrade', () => {
+	test.each([
+		['http://example.com/a', 'https://example.com/b', true],
+		['http://example.com:80/a', 'https://example.com:443/b', true],
+		['https://example.com/a', 'https://example.com/b', false],
+		['https://example.com/a', 'http://example.com/b', false],
+		['http://example.com/a', 'https://sub.example.com/b', false],
+		['http://example.com/a', 'https://example.com:8443/b', false],
+		['http://example.com:8080/a', 'https://example.com/b', false],
+		['not a url', 'https://example.com/b', false],
+	])('returns the expected result for %s to %s', (fromUrl, toUrl, expected) => {
+		expect(isSameHostHttpsUpgrade(fromUrl, toUrl)).toBe(expected);
 	});
 });
 

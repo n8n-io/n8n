@@ -1,18 +1,38 @@
 import { h, nextTick } from 'vue';
 import type { Router } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
-import { type SourceControlledFile, SOURCE_CONTROL_FILE_STATUS } from '@n8n/api-types';
+import {
+	type SourceControlledFile,
+	SOURCE_CONTROL_FILE_STATUS,
+	SOURCE_CONTROL_PUSH_REMOTE_AHEAD_REASON,
+} from '@n8n/api-types';
+import { ResponseError } from '@n8n/rest-api-client';
 import type { BaseTextKey } from '@n8n/i18n';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import groupBy from 'lodash/groupBy';
 import dateformat from 'dateformat';
 import type { useToast } from '@n8n/composables/useToast';
 import { telemetry } from '@/app/plugins/telemetry';
 import type { SourceControlTreeRow } from './sourceControl.types';
+import { PROTECTED_INSTANCE_DOCS_URL } from './sourceControl.constants';
 
 type SourceControlledFileStatus = SourceControlledFile['status'];
 
 const i18n = useI18n();
+
+/** True when a push failed because the remote branch has commits the instance has not pulled. */
+export const isRemoteAheadError = (error: unknown): error is ResponseError =>
+	error instanceof ResponseError &&
+	error.httpStatusCode === 409 &&
+	error.meta?.reason === SOURCE_CONTROL_PUSH_REMOTE_AHEAD_REASON;
+
+/** Tooltip HTML that explains why an action is disabled on a protected instance. */
+export const getProtectedInstanceTooltip = () =>
+	i18n.baseText('readOnlyEnv.tooltip', {
+		interpolate: {
+			link: `<a href="${PROTECTED_INSTANCE_DOCS_URL}" target="_blank">${i18n.baseText('readOnlyEnv.tooltip.link')}</a>`,
+		},
+	});
 
 export const getStatusText = (status: SourceControlledFileStatus) =>
 	i18n.baseText(`settings.sourceControl.status.${status}` as BaseTextKey);
@@ -27,6 +47,14 @@ export const getStatusTheme = (status: SourceControlledFileStatus) => {
 	} as const;
 	return statusToBadgeThemeMap[status];
 };
+
+/** A content-import policy blocks this file, so the pull skips it. */
+export const isBlockedByPolicy = (file: SourceControlledFile) =>
+	(file.contentImportPolicy?.violations.length ?? 0) > 0;
+
+/** A policy check failed on this file, so the pull is likely to fail as a whole. */
+export const isPolicyCheckFailed = (file: SourceControlledFile) =>
+	!isBlockedByPolicy(file) && (file.contentImportPolicy?.checkErrors.length ?? 0) > 0;
 
 type StatusPriority = Partial<Record<SourceControlledFileStatus, number>>;
 const pullStatusPriority: StatusPriority = {
@@ -265,19 +293,24 @@ export const notifyUserAboutPullWorkFolderOutcome = async (
 		return;
 	}
 
+	// The pull dialog already showed what a policy blocks, so only what landed is reported.
+	const pulled = files.filter((file) => !isBlockedByPolicy(file));
+
 	const { credential, tags, variables, datatable, workflow, folders, project } = groupBy(
-		files,
+		pulled,
 		'type',
 	);
+
+	const successToast = {
+		title: i18n.baseText('settings.sourceControl.pull.success.title'),
+		message: pullMessage({ credential, tags, variables, datatable, workflow, folders, project }),
+		type: 'success' as const,
+	};
 
 	const toastMessages = [
 		...(variables?.length ? [createVariablesToast(router)] : []),
 		...(credential?.length ? [createCredentialsToast(router)] : []),
-		{
-			title: i18n.baseText('settings.sourceControl.pull.success.title'),
-			message: pullMessage({ credential, tags, variables, datatable, workflow, folders, project }),
-			type: 'success' as const,
-		},
+		...(pulled.length ? [successToast] : []),
 	];
 
 	for (const message of toastMessages) {

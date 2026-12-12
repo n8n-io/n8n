@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { CommaSeparatedStringArray } from '../custom-types';
 import { Config, Env, Nested } from '../decorators';
@@ -23,16 +23,18 @@ export const LOG_SCOPES = [
 	'task-runner-py',
 	'insights',
 	'workflow-statistics',
+	'execution-ledger',
 	'workflow-activation',
 	'ssh-client',
 	'data-table',
+	'durable-leases',
 	'cron',
 	'community-nodes',
 	'chat-hub',
 	'breaking-changes',
 	'circuit-breaker',
 	'source-control',
-	'git-connections',
+	'promotions',
 	'dynamic-credentials',
 	'workflow-history-compaction',
 	'data-table-csv-import',
@@ -54,9 +56,14 @@ export const LOG_SCOPES = [
 	'scheduler',
 	'system-tasks',
 	'enqueued-execution-recovery',
+	'memory-guard',
 	'engine-v2',
 	'policy',
 	'activity-log',
+	'instance-reporting',
+	'idempotency-key',
+	'inbound-auth',
+	'knowledge',
 ] as const;
 
 export type LogScope = (typeof LOG_SCOPES)[number];

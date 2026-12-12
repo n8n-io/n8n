@@ -17,7 +17,7 @@ import SectionHeaderCreditsTag from '../SectionHeaderCreditsTag.vue';
 import { useViewStacks } from '../../composables/useViewStacks';
 import OpenTemplateItem from '../ItemTypes/OpenTemplateItem.vue';
 
-import { N8nLoading } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 export interface Props {
 	elements?: INodeCreateElement[];
 	activeIndex?: number;
@@ -103,22 +103,6 @@ function wrappedEmit(
 	}
 }
 
-function beforeEnter(el: HTMLElement) {
-	el.style.height = '0';
-}
-
-function enter(el: HTMLElement) {
-	el.style.height = `${el.scrollHeight}px`;
-}
-
-function beforeLeave(el: HTMLElement) {
-	el.style.height = `${el.scrollHeight}px`;
-}
-
-function leave(el: HTMLElement) {
-	el.style.height = '0';
-}
-
 onMounted(() => {
 	renderItems();
 });
@@ -141,17 +125,9 @@ watch(
 </script>
 
 <template>
-	<div
-		v-if="elements.length > 0"
-		:class="$style.itemsRenderer"
-		name="accordion"
-		@before-enter="beforeEnter"
-		@enter="enter"
-		@before-leave="beforeLeave"
-		@leave="leave"
-	>
+	<div v-if="elements.length > 0" :class="$style.itemsRenderer" name="accordion">
 		<slot />
-		<div v-for="item in elements" :key="item.uuid">
+		<div v-for="(item, index) in elements" :key="item.uuid">
 			<div v-if="renderedItems.includes(item)">
 				<CategorizedItemsRenderer
 					v-if="item.type === 'section'"
@@ -174,6 +150,7 @@ watch(
 						clickable: !disabled,
 						[$style.active]: activeItemId === item.uuid && highlightActiveItem,
 						[$style.iteratorItem]: !communityNode,
+						[$style.withSeparator]: item.type === 'command' && index > 0 && !activeViewStack.search,
 						[$style[item.type]]: true,
 						[$style.preview]: isPreview,
 						// Borderless is only applied to views
@@ -193,7 +170,7 @@ watch(
 					<NodeItem
 						v-if="item.type === 'node' && !communityNode"
 						:node-type="item.properties"
-						:active="true"
+						:active="activeItemId === item.uuid"
 						:subcategory="item.subcategory"
 					/>
 
@@ -207,8 +184,9 @@ watch(
 					<AgentItem v-if="item.type === 'agent'" :agent="item.properties" />
 
 					<ViewItem
-						v-else-if="item.type === 'view'"
+						v-else-if="item.type === 'view' || item.type === 'command'"
 						:view="item.properties"
+						:show-action-arrow="item.type === 'view'"
 						:class="$style.viewItem"
 					/>
 
@@ -234,6 +212,8 @@ watch(
 </template>
 
 <style lang="scss" module>
+@use '@/app/css/variables' as *;
+
 .itemSkeleton {
 	height: 50px;
 }
@@ -272,7 +252,8 @@ watch(
 	}
 }
 
-.view {
+.view,
+.withSeparator {
 	position: relative;
 
 	&:last-child {

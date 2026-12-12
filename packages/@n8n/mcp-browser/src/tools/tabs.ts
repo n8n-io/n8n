@@ -3,7 +3,12 @@ import { z } from 'zod';
 import type { BrowserConnection } from '../connection';
 import type { ToolDefinition } from '../types';
 import { formatCallToolResult } from '../utils';
-import { createConnectedTool, extractDomain, withSnapshotEnvelope } from './helpers';
+import {
+	createConnectedTool,
+	extractDomain,
+	websiteUrlField,
+	withSnapshotEnvelope,
+} from './helpers';
 import { waitUntilField } from './navigation';
 
 export function createTabTools(connection: BrowserConnection): ToolDefinition[] {
@@ -11,7 +16,9 @@ export function createTabTools(connection: BrowserConnection): ToolDefinition[] 
 }
 
 const tabOpenSchema = z.object({
-	url: z.string().optional().describe('URL to navigate to (default: about:blank)'),
+	url: websiteUrlField
+		.optional()
+		.describe('http or https URL to navigate to (default: about:blank)'),
 	waitUntil: waitUntilField,
 });
 

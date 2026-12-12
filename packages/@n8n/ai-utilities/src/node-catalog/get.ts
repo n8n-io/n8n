@@ -38,6 +38,15 @@ export function isValidPathComponent(component: string): boolean {
 }
 
 /**
+ * Validate a normalized version segment (`v1`, `v31`).
+ * Generated definitions only ever use this shape, so anything else is rejected
+ * before it reaches a path join.
+ */
+export function isValidVersionSegment(segment: string): boolean {
+	return /^v\d+$/.test(segment);
+}
+
+/**
  * Validate that a resolved path is within the expected base directory.
  * Prevents path traversal even if components pass basic validation.
  */
@@ -113,14 +122,84 @@ function isSplitVersionStructure(nodeDir: string, versionStr: string): boolean {
 	return existsSync(versionDir) && statSync(versionDir).isDirectory();
 }
 
+/** Discriminator values found in the files of a split version directory. */
+interface AvailableDiscriminators {
+	resources?: string[];
+	modes?: string[];
+	/** Operations of a node without resources (`operation_<name>.ts` in the version directory) */
+	operations?: string[];
+}
+
+/** `mode_raw.ts` → `raw` for the prefix `mode_`; undefined for other files. */
+function flatDiscriminatorValue(fileName: string, prefix: string): string | undefined {
+	if (!fileName.startsWith(prefix) || !fileName.endsWith('.ts')) return undefined;
+	return fileName.slice(prefix.length, -'.ts'.length);
+}
+
+/** The header line that the SDK type generator writes into each operation file. */
+const OPERATION_HEADER_PATTERN = /^ \* Discriminator: operation=(\S+)$/m;
+
+/** The `operation` value in the header of a generated file, or undefined. */
+function readOperationHeader(filePath: string): string | undefined {
+	try {
+		return OPERATION_HEADER_PATTERN.exec(readFileSync(filePath, 'utf-8'))?.[1];
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The operations of a node without resources, as parameter values (`sendAndWait`).
+ * The file names hold the snake-case form (`operation_send_and_wait.ts`), which is
+ * not a valid parameter value, so this reads the header of each file. A file
+ * without the header gives its file-name value. The values are sorted.
+ */
+export function listOperationOnlyValues(versionDir: string): string[] {
+	let fileNames: string[];
+	try {
+		fileNames = readdirSync(versionDir, { withFileTypes: true })
+			.filter((entry) => entry.isFile())
+			.map((entry) => entry.name);
+	} catch {
+		return [];
+	}
+	return fileNames
+		.map((name) => {
+			const fileValue = flatDiscriminatorValue(name, 'operation_');
+			if (fileValue === undefined) return undefined;
+			return readOperationHeader(join(versionDir, name)) ?? fileValue;
+		})
+		.filter((value): value is string => value !== undefined)
+		.sort();
+}
+
+/** The header line that the SDK type generator writes into the version index file. */
+const DEFAULT_OPERATION_HEADER_PATTERN = /^ \* Default operation: (\S+)$/m;
+
+/**
+ * The default `operation` of a node without resources, from the header of the
+ * generated `index.ts` in the version directory. Undefined when it has none.
+ */
+function readDefaultOperation(versionDir: string): string | undefined {
+	try {
+		const content = readFileSync(join(versionDir, 'index.ts'), 'utf-8');
+		return DEFAULT_OPERATION_HEADER_PATTERN.exec(content)?.[1];
+	} catch {
+		return undefined;
+	}
+}
+
+/** The note on a default operation definition that names the other operations. */
+function defaultOperationNote(defaultOperation: string, operations: string[]): string {
+	const others = operations.filter((operation) => operation !== defaultOperation);
+	return `// This is the \`${defaultOperation}\` operation. Other operations: ${others.join(', ')}. Pass \`operation\` to get one of them.`;
+}
+
 /**
  * Get available discriminators for a split version
- * Returns { resources, modes } based on directory structure
+ * Returns { resources, modes, operations } based on directory structure
  */
-function getAvailableDiscriminators(
-	nodeDir: string,
-	versionStr: string,
-): { resources?: string[]; modes?: string[] } {
+function getAvailableDiscriminators(nodeDir: string, versionStr: string): AvailableDiscriminators {
 	const versionDir = join(nodeDir, versionStr);
 	if (!existsSync(versionDir)) {
 		return {};
@@ -128,20 +207,19 @@ function getAvailableDiscriminators(
 
 	try {
 		const entries = readdirSync(versionDir, { withFileTypes: true });
-		const resources: string[] = [];
-		const modes: string[] = [];
-
-		for (const entry of entries) {
-			if (entry.isDirectory() && entry.name.startsWith('resource_')) {
-				resources.push(entry.name.replace('resource_', ''));
-			} else if (entry.isFile() && entry.name.startsWith('mode_') && entry.name.endsWith('.ts')) {
-				modes.push(entry.name.replace('mode_', '').replace('.ts', ''));
-			}
-		}
+		const resources = entries
+			.filter((entry) => entry.isDirectory() && entry.name.startsWith('resource_'))
+			.map((entry) => entry.name.replace('resource_', ''));
+		const modes = entries
+			.filter((entry) => entry.isFile())
+			.map((entry) => flatDiscriminatorValue(entry.name, 'mode_'))
+			.filter((value): value is string => value !== undefined);
+		const operations = listOperationOnlyValues(versionDir);
 
 		return {
 			resources: resources.length > 0 ? resources : undefined,
 			modes: modes.length > 0 ? modes : undefined,
+			operations: operations.length > 0 ? operations : undefined,
 		};
 	} catch {
 		return {};
@@ -252,9 +330,11 @@ interface PathResolutionResult {
 	filePath?: string;
 	error?: string;
 	requiresDiscriminators?: boolean;
-	availableDiscriminators?: { resources?: string[]; modes?: string[] };
+	availableDiscriminators?: AvailableDiscriminators;
 	/** All mode variants, returned when a mode-split node is requested without a mode. */
 	modeVariants?: Array<{ mode: string; filePath: string }>;
+	/** A line to put before the file content, for example on a default operation. */
+	note?: string;
 }
 
 /**
@@ -264,7 +344,7 @@ function resolveResourceOperationPath(
 	nodeDir: string,
 	targetVersion: string,
 	nodeId: string,
-	available: { resources?: string[]; modes?: string[] },
+	available: AvailableDiscriminators,
 	discriminators?: { resource?: string; operation?: string },
 ): PathResolutionResult {
 	if (!discriminators?.resource || !discriminators?.operation) {
@@ -345,7 +425,7 @@ function resolveModePath(
 	nodeDir: string,
 	targetVersion: string,
 	nodeId: string,
-	available: { resources?: string[]; modes?: string[] },
+	available: AvailableDiscriminators,
 	mode?: string,
 ): PathResolutionResult {
 	if (!mode) {
@@ -369,16 +449,98 @@ function resolveModePath(
 		};
 	}
 
-	// Security: Validate mode value to prevent path traversal
-	if (!isValidPathComponent(mode)) {
+	return resolveFlatDiscriminatorFile(
+		nodeDir,
+		targetVersion,
+		nodeId,
+		'mode',
+		mode,
+		available.modes,
+	);
+}
+
+/** The resolved operation file of a node without resources, or an error. */
+export interface OperationOnlyResolution {
+	filePath?: string;
+	/** A line to put before the file content when the default operation was picked. */
+	note?: string;
+	error?: string;
+}
+
+/**
+ * Resolve the operation file of a node without resources (`v<N>/operation_<name>.ts`).
+ * Without an operation, this picks the default operation from the version index and
+ * adds a note that names the others. A node with one operation needs no operation value.
+ */
+export function resolveOperationOnlyFile(
+	nodeDir: string,
+	targetVersion: string,
+	nodeId: string,
+	operations: string[],
+	operation?: string,
+): OperationOnlyResolution {
+	if (!operation && operations.length > 1) {
+		const defaultResult = resolveDefaultOperationPath(nodeDir, targetVersion, nodeId, operations);
+		if (defaultResult) return defaultResult;
+	}
+	const value = operation ?? (operations.length === 1 ? operations[0] : undefined);
+	if (!value) {
 		return {
-			error: `Error: Invalid mode value '${mode}' - contains invalid characters`,
+			error: `Error: Node '${nodeId}' requires operation discriminator. Available operations: ${operations.join(', ')}.`,
+		};
+	}
+	return resolveFlatDiscriminatorFile(
+		nodeDir,
+		targetVersion,
+		nodeId,
+		'operation',
+		value,
+		operations,
+	);
+}
+
+/**
+ * The default operation file, with a note that names the other operations.
+ * Undefined when the version index names no default operation.
+ */
+function resolveDefaultOperationPath(
+	nodeDir: string,
+	targetVersion: string,
+	nodeId: string,
+	operations: string[],
+): OperationOnlyResolution | undefined {
+	const defaultOperation = readDefaultOperation(join(nodeDir, targetVersion));
+	if (!defaultOperation || !operations.includes(defaultOperation)) return undefined;
+	const result = resolveFlatDiscriminatorFile(
+		nodeDir,
+		targetVersion,
+		nodeId,
+		'operation',
+		defaultOperation,
+		operations,
+	);
+	return result.filePath
+		? { ...result, note: defaultOperationNote(defaultOperation, operations) }
+		: result;
+}
+
+/** Resolve `v<N>/<kind>_<value>.ts` for a discriminator that has its files in the version directory. */
+function resolveFlatDiscriminatorFile(
+	nodeDir: string,
+	targetVersion: string,
+	nodeId: string,
+	kind: 'mode' | 'operation',
+	value: string,
+	available: string[] | undefined,
+): PathResolutionResult {
+	// Security: Validate the value to prevent path traversal
+	if (!isValidPathComponent(value)) {
+		return {
+			error: `Error: Invalid ${kind} value '${value}' - contains invalid characters`,
 		};
 	}
 
-	// Validate mode
-	const modeFile = `mode_${toSnakeCase(mode)}.ts`;
-	const filePath = join(nodeDir, targetVersion, modeFile);
+	const filePath = join(nodeDir, targetVersion, `${kind}_${toSnakeCase(value)}.ts`);
 
 	// Security: Final path validation - ensure we're still within nodeDir
 	if (!validatePathWithinBase(filePath, nodeDir)) {
@@ -389,7 +551,7 @@ function resolveModePath(
 
 	if (!existsSync(filePath)) {
 		return {
-			error: `Error: Invalid mode '${mode}' for node '${nodeId}'. Available: ${available.modes?.join(', ')}`,
+			error: `Error: Invalid ${kind} '${value}' for node '${nodeId}'. Available: ${available?.join(', ')}`,
 		};
 	}
 
@@ -462,6 +624,10 @@ function getNodeFilePath(
 		targetVersion = `v${targetVersion.slice(1).replace('.', '')}`;
 	}
 
+	if (!isValidVersionSegment(targetVersion)) {
+		return { error: `Version '${version}' not found for node '${nodeId}'` };
+	}
+
 	// Check if this is a split version structure
 	if (isSplitVersionStructure(nodeDir, targetVersion)) {
 		const available = getAvailableDiscriminators(nodeDir, targetVersion);
@@ -482,6 +648,17 @@ function getNodeFilePath(
 			return resolveModePath(nodeDir, targetVersion, nodeId, available, discriminators?.mode);
 		}
 
+		// Handle operation pattern of nodes without resources
+		if (available.operations && available.operations.length > 0) {
+			return resolveOperationOnlyFile(
+				nodeDir,
+				targetVersion,
+				nodeId,
+				available.operations,
+				discriminators?.operation,
+			);
+		}
+
 		// Split structure exists but no recognized discriminator directories
 		return {
 			error: `Error: Node '${nodeId}' has split structure but no recognized discriminators found`,
@@ -490,6 +667,10 @@ function getNodeFilePath(
 
 	// Flat file structure
 	const filePath = join(nodeDir, `${targetVersion}.ts`);
+
+	if (!validatePathWithinBase(filePath, nodeDir)) {
+		return { error: 'Error: Invalid path - path traversal detected' };
+	}
 
 	if (!existsSync(filePath)) {
 		return { error: `Version '${version}' not found for node '${nodeId}'` };
@@ -567,7 +748,8 @@ export function getNodeTypeDefinition(
 	}
 
 	try {
-		const content = readFileSync(pathResult.filePath, 'utf-8');
+		const fileContent = readFileSync(pathResult.filePath, 'utf-8');
+		const content = pathResult.note ? `${pathResult.note}\n\n${fileContent}` : fileContent;
 
 		// Extract version from file path - handles both flat (v1.ts) and split (v1/...) structures
 		const actualVersion = pathResult.filePath.match(/\/(v\d+)(?:\/|\.ts)/)?.[1];

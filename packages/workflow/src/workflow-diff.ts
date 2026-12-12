@@ -10,6 +10,7 @@ import type {
 	NodeParameterValueType,
 } from '.';
 import { compareConnections, type ConnectionsDiff } from './connections-diff';
+import { versionedSettingsEqual } from './workflow-settings-scope';
 
 export type WorkflowDiffBase = Omit<
 	IWorkflowBase,
@@ -24,6 +25,29 @@ export type DiffableWorkflow<N extends DiffableNode = DiffableNode> = {
 	authors?: string;
 	nodeGroups?: IWorkflowGroup[];
 };
+
+/** Persisted node settings that change how a node runs. */
+export const NODE_EXECUTION_SETTING_PROPERTIES = [
+	'onError',
+	'continueOnFail',
+	'retryOnFail',
+	'maxTries',
+	'waitBetweenTries',
+	'alwaysOutputData',
+	'executeOnce',
+] as const satisfies ReadonlyArray<keyof INode>;
+
+/**
+ * Persisted node settings: the node fields other than its identity, parameters,
+ * credentials, disabled state and position. `compareNodes` compares them, and the
+ * AI builder uses them to report a build that drops a node setting.
+ */
+export const NODE_SETTING_PROPERTIES = [
+	'webhookId',
+	'notes',
+	'notesInFlow',
+	...NODE_EXECUTION_SETTING_PROPERTIES,
+] as const satisfies ReadonlyArray<keyof INode>;
 
 export const enum NodeDiffStatus {
 	Eq = 'equal',
@@ -50,19 +74,10 @@ export function compareNodes<T extends DiffableNode>(
 		'name',
 		'type',
 		'typeVersion',
-		'webhookId',
 		'credentials',
 		'parameters',
 		'disabled',
-		'notes',
-		'notesInFlow',
-		'onError',
-		'continueOnFail',
-		'retryOnFail',
-		'maxTries',
-		'waitBetweenTries',
-		'alwaysOutputData',
-		'executeOnce',
+		...NODE_SETTING_PROPERTIES,
 	];
 
 	const baseNode = pick(base, propsToCompare);
@@ -286,7 +301,9 @@ function makeMergeDependingOnSizeRule<W extends DiffableWorkflow>(mapping: Map<n
 		for (const [count, time] of pairs) {
 			if (metaData.workflowSizeScore > count) return time(prev, next);
 		}
-		return false;
+		// The smallest threshold is inclusive, so a version with no nodes scores zero and still merges.
+		const smallest = pairs.at(-1);
+		return smallest?.[0] === metaData.workflowSizeScore ? smallest[1](prev, next) : false;
 	};
 }
 
@@ -297,6 +314,13 @@ function skipDifferentUsers<N extends DiffableNode = DiffableNode>(
 	return next.authors !== prev.authors;
 }
 
+function skipDifferentVersionedSettings(
+	prev: Pick<WorkflowDiffBase, 'settings'>,
+	next: Pick<WorkflowDiffBase, 'settings'>,
+) {
+	return !versionedSettingsEqual(prev.settings, next.settings);
+}
+
 export const RULES = {
 	mergeAdditiveChanges,
 	makeMergeDependingOnSizeRule,
@@ -305,6 +329,7 @@ export const RULES = {
 export const SKIP_RULES = {
 	makeSkipTimeDifference,
 	skipDifferentUsers,
+	skipDifferentVersionedSettings,
 };
 
 // MetaData fields are only included if requested
@@ -327,7 +352,7 @@ export function determineNodeSize(parameters: INodeParameters | NodeParameterVal
 	} else if (typeof parameters !== 'object' || parameters instanceof Date) {
 		return 1;
 	} else if (Array.isArray(parameters)) {
-		return parameters.reduce<number>((acc, v) => acc + determineNodeSize(v as INodeParameters), 1);
+		return parameters.reduce<number>((acc, v) => acc + determineNodeSize(v), 1);
 	} else {
 		// Record case
 		return Object.values(parameters).reduce<number>(
@@ -361,13 +386,10 @@ export function groupWorkflows<W extends WorkflowDiffBase = WorkflowDiffBase>(
 	const n = remaining.length;
 
 	const metaData = {
-		// check latest and an "average" workflow to get a somewhat accurate representation
-		// without counting through the entire history
+		// The newest version is never removed, so a pass over the survivors of a
+		// pass scores the same and removes nothing more.
 		workflowSizeScore: metaDataFields?.workflowSizeScore
-			? Math.max(
-					determineNodeParametersSize(workflows[Math.floor(workflows.length / 2)]),
-					determineNodeParametersSize(workflows[workflows.length - 1]),
-				)
+			? determineNodeParametersSize(workflows[workflows.length - 1])
 			: undefined,
 	} satisfies DiffMetaData;
 

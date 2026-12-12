@@ -3,26 +3,55 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
 	defaultAgentSessionFilters,
+	type listThreads as listThreadsApi,
 	type AgentExecutionThread,
 	type AgentSessionFilters,
 	type ThreadsPage,
 } from '../composables/useAgentThreadsApi';
 import { useAgentSessionsStore } from '../agentSessions.store';
+import type { PushMessage } from '@n8n/api-types';
 
-const { listThreads } = vi.hoisted(() => ({ listThreads: vi.fn() }));
+const { listThreads, listPreviewThreads } = vi.hoisted(() => ({
+	listThreads: vi.fn(),
+	listPreviewThreads: vi.fn(),
+}));
 
 vi.mock('../composables/useAgentThreadsApi', async (importOriginal) => ({
 	...(await importOriginal()),
-	listThreads,
+	listThreads: (...args: Parameters<typeof listThreadsApi>) => {
+		if (args[3].previewOnly) return listPreviewThreads(...args);
+		return listThreads(...args);
+	},
 }));
 
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: { baseUrl: '/rest' } }),
 }));
 
+const pushListeners = vi.hoisted(() => new Set<(event: PushMessage) => void>());
+
+vi.mock('@/app/stores/pushConnection.store', () => ({
+	usePushConnectionStore: () => ({
+		addEventListener: (handler: (event: PushMessage) => void) => {
+			pushListeners.add(handler);
+			return () => pushListeners.delete(handler);
+		},
+	}),
+}));
+
+function pushTitle(threadId: string, title: string, agentId = 'agent-1') {
+	for (const listener of pushListeners) {
+		listener({
+			type: 'agentThreadTitleUpdated',
+			data: { projectId: 'project-1', agentId, threadId, title, emoji: '📦' },
+		});
+	}
+}
+
 function thread(id: string): AgentExecutionThread {
 	return {
 		id,
+		canContinueInPreview: true,
 		agentId: 'agent-1',
 		agentName: 'Agent',
 		parentThreadId: null,
@@ -58,6 +87,52 @@ describe('useAgentSessionsStore', () => {
 	beforeEach(() => {
 		setActivePinia(createPinia());
 		vi.clearAllMocks();
+		pushListeners.clear();
+		listPreviewThreads.mockReset().mockResolvedValue(page([], null));
+	});
+
+	describe('generated titles', () => {
+		it('retitles the session in history and Preview when the title push arrives', async () => {
+			const untitled = { ...thread('session-1'), title: null };
+			listThreads.mockResolvedValueOnce({ threads: [untitled], nextCursor: null });
+			listPreviewThreads.mockResolvedValueOnce({ threads: [untitled], nextCursor: null });
+			const store = useAgentSessionsStore();
+			await store.fetchThreads('project-1', 'agent-1');
+			listPreviewThreads.mockClear();
+
+			pushTitle('session-1', 'Refund policy question');
+
+			expect(store.threads[0]).toMatchObject({ title: 'Refund policy question', emoji: '📦' });
+			expect(store.previewThreads[0]).toMatchObject({ title: 'Refund policy question' });
+			expect(listPreviewThreads).not.toHaveBeenCalled();
+		});
+
+		it('loads Preview again for a new session of the open agent', async () => {
+			listThreads.mockResolvedValueOnce(page([], null));
+			const store = useAgentSessionsStore();
+			await store.fetchThreads('project-1', 'agent-1');
+			listPreviewThreads.mockResolvedValueOnce(page(['new-session'], null));
+
+			pushTitle('new-session', 'Refund policy question');
+			await vi.waitFor(() =>
+				expect(store.previewThreads.map(({ id }) => id)).toEqual(['new-session']),
+			);
+
+			expect(listPreviewThreads).toHaveBeenCalledTimes(2);
+		});
+
+		it('ignores a push for another agent', async () => {
+			const untitled = { ...thread('session-1'), title: null };
+			listThreads.mockResolvedValueOnce({ threads: [untitled], nextCursor: null });
+			const store = useAgentSessionsStore();
+			await store.fetchThreads('project-1', 'agent-1');
+			listPreviewThreads.mockClear();
+
+			pushTitle('session-1', 'Other agent', 'agent-2');
+
+			expect(store.threads[0].title).toBeNull();
+			expect(listPreviewThreads).not.toHaveBeenCalled();
+		});
 	});
 
 	it('clears the current page while replacing it with filtered results', async () => {
@@ -76,6 +151,69 @@ describe('useAgentSessionsStore', () => {
 
 		expect(store.threads.map(({ id }) => id)).toEqual(['failed-session']);
 		expect(store.nextCursor).toBe('failed-cursor');
+	});
+
+	it('loads Preview independently of history filters', async () => {
+		listThreads.mockResolvedValueOnce({
+			threads: [{ ...thread('shared'), canContinueInPreview: false }],
+			nextCursor: null,
+		});
+		listPreviewThreads.mockResolvedValueOnce(page(['private'], null));
+		const store = useAgentSessionsStore();
+		await store.setFilters('project-1', 'agent-1', errorFilters);
+		expect(store.threads.map(({ id }) => id)).toEqual(['shared']);
+		expect(store.previewThreads.map(({ id }) => id)).toEqual(['private']);
+		expect(listPreviewThreads).toHaveBeenCalledWith({ baseUrl: '/rest' }, 'project-1', 'agent-1', {
+			limit: 20,
+			previewOnly: true,
+		});
+
+		store.upsertThread(thread('private'));
+		for (const source of ['mcp', 'instance-ai']) {
+			store.upsertThread({ ...thread(source), canContinueInPreview: false, source });
+		}
+		expect(store.previewThreads.map(({ id }) => id)).toEqual(['private']);
+		expect(store.threads.map(({ id }) => id)).toEqual(['shared', 'private', 'mcp', 'instance-ai']);
+	});
+
+	it('keeps the latest Preview request in control after switching agents or resetting', async () => {
+		const older = Promise.withResolvers<ThreadsPage>();
+		const newer = Promise.withResolvers<ThreadsPage>();
+		const resetResponse = Promise.withResolvers<ThreadsPage>();
+		listThreads.mockResolvedValue(page([], null));
+		listPreviewThreads.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+		const store = useAgentSessionsStore();
+		const first = store.fetchThreads('project-1', 'agent-1');
+		const second = store.fetchThreads('project-1', 'agent-2');
+		older.resolve(page(['older'], null));
+		await first;
+		expect(store.previewLoading).toBe(true);
+		newer.resolve(page(['newer'], null));
+		await second;
+		expect(store.previewThreads.map(({ id }) => id)).toEqual(['newer']);
+		expect(store.previewLoading).toBe(false);
+		listPreviewThreads.mockReturnValueOnce(resetResponse.promise);
+		const pending = store.fetchThreads('project-1', 'agent-2');
+		store.reset();
+		resetResponse.resolve(page(['stale'], null));
+		await pending;
+		expect(store.previewThreads).toEqual([]);
+		expect(store.previewLoading).toBe(false);
+	});
+
+	it('clears Preview loading after a failed request', async () => {
+		listThreads.mockResolvedValue(page([], null));
+		listPreviewThreads
+			.mockRejectedValueOnce(new Error('Unavailable'))
+			.mockResolvedValueOnce(page(['private'], null));
+		const store = useAgentSessionsStore();
+
+		await expect(store.fetchThreads('project-1', 'agent-1')).rejects.toThrow('Unavailable');
+		expect(store.previewLoading).toBe(false);
+		await store.refreshThreads('project-1', 'agent-1');
+
+		expect(store.previewLoading).toBe(false);
+		expect(store.previewThreads.map(({ id }) => id)).toEqual(['private']);
 	});
 
 	it('retains the active filter across refresh and pagination without changing it for overrides', async () => {
@@ -152,6 +290,31 @@ describe('useAgentSessionsStore', () => {
 
 		expect(store.threads.map(({ id }) => id)).toEqual([...firstPageIds, 'session-21']);
 		expect(store.nextCursor).toBe('cursor-2');
+	});
+
+	it('requests Preview with previewOnly on load and on each background refresh', async () => {
+		listThreads
+			.mockResolvedValueOnce(page(['history'], null))
+			.mockResolvedValueOnce(page(['history'], null));
+		listPreviewThreads.mockResolvedValue(page(['private'], null));
+		const store = useAgentSessionsStore();
+
+		await store.fetchThreads('project-1', 'agent-1');
+		await store.refreshThreads('project-1', 'agent-1');
+
+		expect(listPreviewThreads).toHaveBeenCalledTimes(2);
+		for (const call of listPreviewThreads.mock.calls) {
+			expect(call).toEqual([
+				{ baseUrl: '/rest' },
+				'project-1',
+				'agent-1',
+				{ limit: 20, previewOnly: true },
+			]);
+		}
+		for (const [, , , options] of listThreads.mock.calls) {
+			expect(options).not.toHaveProperty('previewOnly');
+		}
+		expect(store.previewThreads.map(({ id }) => id)).toEqual(['private']);
 	});
 
 	it('keeps the newest result when background refreshes overlap', async () => {

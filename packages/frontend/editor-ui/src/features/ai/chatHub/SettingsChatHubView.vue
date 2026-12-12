@@ -13,13 +13,19 @@ import {
 	type ChatProviderSettingsDto,
 	PROVIDER_CREDENTIAL_TYPE_MAP,
 } from '@n8n/api-types';
-import { N8nHeading, N8nSwitch, N8nText, N8nTooltip } from '@n8n/design-system';
+import {
+	N8nEnterpriseReadinessBadge,
+	N8nText,
+	N8nPreviewBadge,
+	N8nSettingsEnableRow,
+	N8nSettingsRowGroup,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, onMounted } from 'vue';
 import { useChatStore } from './chat.store';
-import ChatProvidersTable from './components/ChatProvidersTable.vue';
+import ChatHubProvidersTable from './components/ChatHubProvidersTable.vue';
 import { CHAT_PROVIDER_SETTINGS_MODAL_KEY } from './constants';
-import ChatSemanticSearchSettings from './ChatSemanticSearchSettings.vue';
+import ChatHubSemanticSearchSettings from './ChatHubSemanticSearchSettings.vue';
 
 const i18n = useI18n();
 const posthogStore = usePostHog();
@@ -122,35 +128,32 @@ onMounted(async () => {
 </script>
 <template>
 	<div :class="$style.container">
-		<N8nHeading size="2xlarge">
-			{{ i18n.baseText('settings.chatHub') }}
-		</N8nHeading>
+		<div :class="$style.titleWithTag">
+			<N8nText step="2xl">
+				{{ i18n.baseText('settings.chatHub') }}
+			</N8nText>
+			<N8nPreviewBadge size="xsmall" data-test-id="chat-hub-preview-badge" />
+			<N8nEnterpriseReadinessBadge
+				v-if="settingsStore.isEnterprisePlan"
+				size="xsmall"
+				data-test-id="chat-hub-enterprise-readiness-badge"
+			/>
+		</div>
 
-		<label :class="$style.enabledRow">
-			<div :class="$style.enabledText">
-				<N8nText bold>{{ i18n.baseText('settings.chatHub.enabled.label') }}</N8nText>
-				<N8nText size="small" color="text-light">
-					{{ i18n.baseText('settings.chatHub.enabled.description') }}
-				</N8nText>
-			</div>
-
-			<N8nTooltip
-				:content="i18n.baseText('settings.chatHub.enabled.disabled.tooltip')"
-				:disabled="!disabled"
-				placement="top"
-			>
-				<N8nSwitch
-					data-test-id="chat-hub-enabled-switch"
-					size="large"
-					:model-value="isChatEnabled"
-					:disabled="disabled"
-					@update:model-value="onToggleEnabled"
-				/>
-			</N8nTooltip>
-		</label>
+		<N8nSettingsRowGroup>
+			<N8nSettingsEnableRow
+				data-test-id="chat-hub-enabled-row"
+				:title="i18n.baseText('settings.chatHub.enabled.label')"
+				:description="i18n.baseText('settings.chatHub.enabled.description')"
+				:enabled="isChatEnabled"
+				:disabled="disabled"
+				switch-test-id="chat-hub-enabled-switch"
+				@update:enabled="onToggleEnabled"
+			/>
+		</N8nSettingsRowGroup>
 
 		<template v-if="settingsStore.isChatFeatureEnabled">
-			<ChatProvidersTable
+			<ChatHubProvidersTable
 				data-test-id="chat-providers-table"
 				:settings="chatStore.settings"
 				:loading="chatStore.settingsLoading"
@@ -158,11 +161,8 @@ onMounted(async () => {
 				@edit-provider="onEditProvider"
 				@refresh="onRefreshWorkflows"
 			/>
-			<ChatSemanticSearchSettings v-if="isSemanticSearchEnabled" />
+			<ChatHubSemanticSearchSettings v-if="isSemanticSearchEnabled" />
 		</template>
-		<N8nText v-else color="text-light" data-test-id="chat-hub-disabled-notice">
-			{{ i18n.baseText('settings.chatHub.disabled.notice') }}
-		</N8nText>
 	</div>
 </template>
 
@@ -174,17 +174,9 @@ onMounted(async () => {
 	padding-bottom: var(--spacing--2xl);
 }
 
-.enabledRow {
-	display: flex;
+.titleWithTag {
+	display: inline-flex;
 	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--lg);
-	margin: 0;
-}
-
-.enabledText {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--3xs);
+	gap: var(--spacing--2xs);
 }
 </style>

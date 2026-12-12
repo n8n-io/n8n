@@ -1,0 +1,202 @@
+{
+	"httpRequest": {
+		"method": "POST",
+		"path": "/v1/responses",
+		"body": {
+			"contentType": "application/json",
+			"type": "JSON",
+			"json": {
+				"input": [
+					{
+						"type": "message",
+						"role": "user",
+						"content": "Send welcome email to john@gmail.com"
+					}
+				],
+				"model": "gpt-6.1-terra",
+				"stream": false,
+				"tools": [
+					{
+						"type": "function",
+						"name": "Code_Tool",
+						"parameters": {
+							"type": "object",
+							"properties": {
+								"toolParameters": {
+									"type": "object",
+									"properties": {
+										"receiver": {
+											"type": "string"
+										},
+										"body": {
+											"type": "string"
+										}
+									},
+									"required": ["receiver", "body"],
+									"additionalProperties": false,
+									"description": "Input parameters for the tool"
+								},
+								"hitlParameters": {
+									"type": "object",
+									"properties": {},
+									"additionalProperties": false,
+									"description": "Parameters for the Human-in-the-Loop layer"
+								}
+							},
+							"required": ["toolParameters", "hitlParameters"],
+							"additionalProperties": false,
+							"$schema": "http://json-schema.org/draft-07/schema#"
+						},
+						"description": "Send email",
+						"strict": false
+					}
+				],
+				"text": {}
+			},
+			"rawBytes": "eyJpbnB1dCI6W3sidHlwZSI6Im1lc3NhZ2UiLCJyb2xlIjoidXNlciIsImNvbnRlbnQiOiJTZW5kIHdlbGNvbWUgZW1haWwgdG8gam9obkBnbWFpbC5jb20ifV0sIm1vZGVsIjoiZ3B0LTYuMS10ZXJyYSIsInN0cmVhbSI6ZmFsc2UsInRvb2xzIjpbeyJ0eXBlIjoiZnVuY3Rpb24iLCJuYW1lIjoiQ29kZV9Ub29sIiwicGFyYW1ldGVycyI6eyJ0eXBlIjoib2JqZWN0IiwicHJvcGVydGllcyI6eyJ0b29sUGFyYW1ldGVycyI6eyJ0eXBlIjoib2JqZWN0IiwicHJvcGVydGllcyI6eyJyZWNlaXZlciI6eyJ0eXBlIjoic3RyaW5nIn0sImJvZHkiOnsidHlwZSI6InN0cmluZyJ9fSwicmVxdWlyZWQiOlsicmVjZWl2ZXIiLCJib2R5Il0sImFkZGl0aW9uYWxQcm9wZXJ0aWVzIjpmYWxzZSwiZGVzY3JpcHRpb24iOiJJbnB1dCBwYXJhbWV0ZXJzIGZvciB0aGUgdG9vbCJ9LCJoaXRsUGFyYW1ldGVycyI6eyJ0eXBlIjoib2JqZWN0IiwicHJvcGVydGllcyI6e30sImFkZGl0aW9uYWxQcm9wZXJ0aWVzIjpmYWxzZSwiZGVzY3JpcHRpb24iOiJQYXJhbWV0ZXJzIGZvciB0aGUgSHVtYW4taW4tdGhlLUxvb3AgbGF5ZXIifX0sInJlcXVpcmVkIjpbInRvb2xQYXJhbWV0ZXJzIiwiaGl0bFBhcmFtZXRlcnMiXSwiYWRkaXRpb25hbFByb3BlcnRpZXMiOmZhbHNlLCIkc2NoZW1hIjoiaHR0cDovL2pzb24tc2NoZW1hLm9yZy9kcmFmdC0wNy9zY2hlbWEjIn0sImRlc2NyaXB0aW9uIjoiU2VuZCBlbWFpbCIsInN0cmljdCI6ZmFsc2V9XSwidGV4dCI6e319"
+		}
+	},
+	"httpResponse": {
+		"statusCode": 200,
+		"reasonPhrase": "OK",
+		"headers": {
+			"x-request-id": ["req_b8f47474cc284fd088c72c6a307ae70b"],
+			"x-ratelimit-reset-tokens": ["0s"],
+			"x-ratelimit-reset-requests": ["2ms"],
+			"x-ratelimit-remaining-tokens": ["180000000"],
+			"x-ratelimit-remaining-requests": ["29999"],
+			"x-ratelimit-limit-tokens": ["180000000"],
+			"x-ratelimit-limit-requests": ["30000"],
+			"x-envoy-upstream-service-time": ["6515"],
+			"openai-version": ["2020-10-01"],
+			"openai-project": ["proj_QgifAq942u8NFReEIvfWVd00"],
+			"openai-processing-ms": ["6512"],
+			"openai-organization": ["n8n-1"],
+			"cf-cache-status": ["DYNAMIC"],
+			"alt-svc": ["h3=\":443\"; ma=86400"],
+			"X-Content-Type-Options": ["nosniff"],
+			"Strict-Transport-Security": ["max-age=31536000; includeSubDomains; preload"],
+			"Server": ["cloudflare"],
+			"Date": ["Fri, 23 Jan 2026 11:12:46 GMT"],
+			"Content-Type": ["application/json"],
+			"CF-RAY": ["9c26db76885dbff0-WAW"]
+		},
+		"body": {
+			"contentType": "application/json",
+			"type": "JSON",
+			"json": {
+				"id": "resp_0d23c6d00dcfbae200697357a78b6c8190802337e438aed2c0",
+				"object": "response",
+				"created_at": 1769166759,
+				"status": "completed",
+				"background": false,
+				"billing": {
+					"payer": "developer"
+				},
+				"completed_at": 1769166765,
+				"error": null,
+				"frequency_penalty": 0,
+				"incomplete_details": null,
+				"instructions": null,
+				"max_output_tokens": null,
+				"max_tool_calls": null,
+				"model": "gpt-6.1-terra",
+				"output": [
+					{
+						"id": "rs_0d23c6d00dcfbae200697357a7c430819085e20f2f1ec1bb05",
+						"type": "reasoning",
+						"summary": []
+					},
+					{
+						"id": "fc_0d23c6d00dcfbae200697357ac456c8190b1ef5b2c0f23d37b",
+						"type": "function_call",
+						"status": "completed",
+						"arguments": "{\"toolParameters\":{\"receiver\":\"john@gmail.com\",\"body\":\"Subject: Welcome to Our Service!\\n\\nHi John,\\n\\nWelcome! We're thrilled to have you with us. If you have any questions or need help getting started, reply to this email or visit our Help Center. Here are a few resources to help you begin:\\n\\n- Getting started guide: https://example.com/getting-started\\n- Support: support@example.com\\n\\nWe look forward to helping you get the most out of our service.\\n\\nBest regards,\\nThe Team\"},\"hitlParameters\":{}}",
+						"call_id": "call_mv4VUael9WUlQA306fQ9c8Kq",
+						"name": "Code_Tool"
+					}
+				],
+				"parallel_tool_calls": true,
+				"presence_penalty": 0,
+				"previous_response_id": null,
+				"prompt_cache_key": null,
+				"prompt_cache_retention": null,
+				"reasoning": {
+					"effort": "medium",
+					"summary": null
+				},
+				"safety_identifier": null,
+				"service_tier": "default",
+				"store": true,
+				"temperature": 1,
+				"text": {
+					"format": {
+						"type": "text"
+					},
+					"verbosity": "medium"
+				},
+				"tool_choice": "auto",
+				"tools": [
+					{
+						"type": "function",
+						"description": "Send email",
+						"name": "Code_Tool",
+						"parameters": {
+							"type": "object",
+							"properties": {
+								"toolParameters": {
+									"type": "object",
+									"properties": {
+										"receiver": {
+											"type": "string"
+										},
+										"body": {
+											"type": "string"
+										}
+									},
+									"required": ["receiver", "body"],
+									"additionalProperties": false,
+									"description": "Input parameters for the tool"
+								},
+								"hitlParameters": {
+									"type": "object",
+									"properties": {},
+									"additionalProperties": false,
+									"description": "Parameters for the Human-in-the-Loop layer"
+								}
+							},
+							"required": ["toolParameters", "hitlParameters"],
+							"additionalProperties": false
+						},
+						"strict": false
+					}
+				],
+				"top_logprobs": 0,
+				"top_p": 1,
+				"truncation": "disabled",
+				"usage": {
+					"input_tokens": 78,
+					"input_tokens_details": {
+						"cached_tokens": 0
+					},
+					"output_tokens": 457,
+					"output_tokens_details": {
+						"reasoning_tokens": 320
+					},
+					"total_tokens": 535
+				},
+				"user": null,
+				"metadata": {}
+			},
+			"rawBytes": "ewogICJpZCI6ICJyZXNwXzBkMjNjNmQwMGRjZmJhZTIwMDY5NzM1N2E3OGI2YzgxOTA4MDIzMzdlNDM4YWVkMmMwIiwKICAib2JqZWN0IjogInJlc3BvbnNlIiwKICAiY3JlYXRlZF9hdCI6IDE3NjkxNjY3NTksCiAgInN0YXR1cyI6ICJjb21wbGV0ZWQiLAogICJiYWNrZ3JvdW5kIjogZmFsc2UsCiAgImJpbGxpbmciOiB7CiAgICAicGF5ZXIiOiAiZGV2ZWxvcGVyIgogIH0sCiAgImNvbXBsZXRlZF9hdCI6IDE3NjkxNjY3NjUsCiAgImVycm9yIjogbnVsbCwKICAiZnJlcXVlbmN5X3BlbmFsdHkiOiAwLjAsCiAgImluY29tcGxldGVfZGV0YWlscyI6IG51bGwsCiAgImluc3RydWN0aW9ucyI6IG51bGwsCiAgIm1heF9vdXRwdXRfdG9rZW5zIjogbnVsbCwKICAibWF4X3Rvb2xfY2FsbHMiOiBudWxsLAogICJtb2RlbCI6ICJncHQtNi4xLXRlcnJhIiwKICAib3V0cHV0IjogWwogICAgewogICAgICAiaWQiOiAicnNfMGQyM2M2ZDAwZGNmYmFlMjAwNjk3MzU3YTdjNDMwODE5MDg1ZTIwZjJmMWVjMWJiMDUiLAogICAgICAidHlwZSI6ICJyZWFzb25pbmciLAogICAgICAic3VtbWFyeSI6IFtdCiAgICB9LAogICAgewogICAgICAiaWQiOiAiZmNfMGQyM2M2ZDAwZGNmYmFlMjAwNjk3MzU3YWM0NTZjODE5MGIxZWY1YjJjMGYyM2QzN2IiLAogICAgICAidHlwZSI6ICJmdW5jdGlvbl9jYWxsIiwKICAgICAgInN0YXR1cyI6ICJjb21wbGV0ZWQiLAogICAgICAiYXJndW1lbnRzIjogIntcInRvb2xQYXJhbWV0ZXJzXCI6e1wicmVjZWl2ZXJcIjpcImpvaG5AZ21haWwuY29tXCIsXCJib2R5XCI6XCJTdWJqZWN0OiBXZWxjb21lIHRvIE91ciBTZXJ2aWNlIVxcblxcbkhpIEpvaG4sXFxuXFxuV2VsY29tZSEgV2UncmUgdGhyaWxsZWQgdG8gaGF2ZSB5b3Ugd2l0aCB1cy4gSWYgeW91IGhhdmUgYW55IHF1ZXN0aW9ucyBvciBuZWVkIGhlbHAgZ2V0dGluZyBzdGFydGVkLCByZXBseSB0byB0aGlzIGVtYWlsIG9yIHZpc2l0IG91ciBIZWxwIENlbnRlci4gSGVyZSBhcmUgYSBmZXcgcmVzb3VyY2VzIHRvIGhlbHAgeW91IGJlZ2luOlxcblxcbi0gR2V0dGluZyBzdGFydGVkIGd1aWRlOiBodHRwczovL2V4YW1wbGUuY29tL2dldHRpbmctc3RhcnRlZFxcbi0gU3VwcG9ydDogc3VwcG9ydEBleGFtcGxlLmNvbVxcblxcbldlIGxvb2sgZm9yd2FyZCB0byBoZWxwaW5nIHlvdSBnZXQgdGhlIG1vc3Qgb3V0IG9mIG91ciBzZXJ2aWNlLlxcblxcbkJlc3QgcmVnYXJkcyxcXG5UaGUgVGVhbVwifSxcImhpdGxQYXJhbWV0ZXJzXCI6e319IiwKICAgICAgImNhbGxfaWQiOiAiY2FsbF9tdjRWVWFlbDlXVWxRQTMwNmZROWM4S3EiLAogICAgICAibmFtZSI6ICJDb2RlX1Rvb2wiCiAgICB9CiAgXSwKICAicGFyYWxsZWxfdG9vbF9jYWxscyI6IHRydWUsCiAgInByZXNlbmNlX3BlbmFsdHkiOiAwLjAsCiAgInByZXZpb3VzX3Jlc3BvbnNlX2lkIjogbnVsbCwKICAicHJvbXB0X2NhY2hlX2tleSI6IG51bGwsCiAgInByb21wdF9jYWNoZV9yZXRlbnRpb24iOiBudWxsLAogICJyZWFzb25pbmciOiB7CiAgICAiZWZmb3J0IjogIm1lZGl1bSIsCiAgICAic3VtbWFyeSI6IG51bGwKICB9LAogICJzYWZldHlfaWRlbnRpZmllciI6IG51bGwsCiAgInNlcnZpY2VfdGllciI6ICJkZWZhdWx0IiwKICAic3RvcmUiOiB0cnVlLAogICJ0ZW1wZXJhdHVyZSI6IDEuMCwKICAidGV4dCI6IHsKICAgICJmb3JtYXQiOiB7CiAgICAgICJ0eXBlIjogInRleHQiCiAgICB9LAogICAgInZlcmJvc2l0eSI6ICJtZWRpdW0iCiAgfSwKICAidG9vbF9jaG9pY2UiOiAiYXV0byIsCiAgInRvb2xzIjogWwogICAgewogICAgICAidHlwZSI6ICJmdW5jdGlvbiIsCiAgICAgICJkZXNjcmlwdGlvbiI6ICJTZW5kIGVtYWlsIiwKICAgICAgIm5hbWUiOiAiQ29kZV9Ub29sIiwKICAgICAgInBhcmFtZXRlcnMiOiB7CiAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAicHJvcGVydGllcyI6IHsKICAgICAgICAgICJ0b29sUGFyYW1ldGVycyI6IHsKICAgICAgICAgICAgInR5cGUiOiAib2JqZWN0IiwKICAgICAgICAgICAgInByb3BlcnRpZXMiOiB7CiAgICAgICAgICAgICAgInJlY2VpdmVyIjogewogICAgICAgICAgICAgICAgInR5cGUiOiAic3RyaW5nIgogICAgICAgICAgICAgIH0sCiAgICAgICAgICAgICAgImJvZHkiOiB7CiAgICAgICAgICAgICAgICAidHlwZSI6ICJzdHJpbmciCiAgICAgICAgICAgICAgfQogICAgICAgICAgICB9LAogICAgICAgICAgICAicmVxdWlyZWQiOiBbCiAgICAgICAgICAgICAgInJlY2VpdmVyIiwKICAgICAgICAgICAgICAiYm9keSIKICAgICAgICAgICAgXSwKICAgICAgICAgICAgImFkZGl0aW9uYWxQcm9wZXJ0aWVzIjogZmFsc2UsCiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJJbnB1dCBwYXJhbWV0ZXJzIGZvciB0aGUgdG9vbCIKICAgICAgICAgIH0sCiAgICAgICAgICAiaGl0bFBhcmFtZXRlcnMiOiB7CiAgICAgICAgICAgICJ0eXBlIjogIm9iamVjdCIsCiAgICAgICAgICAgICJwcm9wZXJ0aWVzIjoge30sCiAgICAgICAgICAgICJhZGRpdGlvbmFsUHJvcGVydGllcyI6IGZhbHNlLAogICAgICAgICAgICAiZGVzY3JpcHRpb24iOiAiUGFyYW1ldGVycyBmb3IgdGhlIEh1bWFuLWluLXRoZS1Mb29wIGxheWVyIgogICAgICAgICAgfQogICAgICAgIH0sCiAgICAgICAgInJlcXVpcmVkIjogWwogICAgICAgICAgInRvb2xQYXJhbWV0ZXJzIiwKICAgICAgICAgICJoaXRsUGFyYW1ldGVycyIKICAgICAgICBdLAogICAgICAgICJhZGRpdGlvbmFsUHJvcGVydGllcyI6IGZhbHNlCiAgICAgIH0sCiAgICAgICJzdHJpY3QiOiBmYWxzZQogICAgfQogIF0sCiAgInRvcF9sb2dwcm9icyI6IDAsCiAgInRvcF9wIjogMS4wLAogICJ0cnVuY2F0aW9uIjogImRpc2FibGVkIiwKICAidXNhZ2UiOiB7CiAgICAiaW5wdXRfdG9rZW5zIjogNzgsCiAgICAiaW5wdXRfdG9rZW5zX2RldGFpbHMiOiB7CiAgICAgICJjYWNoZWRfdG9rZW5zIjogMAogICAgfSwKICAgICJvdXRwdXRfdG9rZW5zIjogNDU3LAogICAgIm91dHB1dF90b2tlbnNfZGV0YWlscyI6IHsKICAgICAgInJlYXNvbmluZ190b2tlbnMiOiAzMjAKICAgIH0sCiAgICAidG90YWxfdG9rZW5zIjogNTM1CiAgfSwKICAidXNlciI6IG51bGwsCiAgIm1ldGFkYXRhIjoge30KfQ=="
+		}
+	},
+	"id": "1769166878316-unknown-host-POST-_v1_responses-2bb80a7e.json",
+	"priority": 0,
+	"timeToLive": {
+		"unlimited": true
+	},
+	"times": {
+		"unlimited": true
+	}
+}

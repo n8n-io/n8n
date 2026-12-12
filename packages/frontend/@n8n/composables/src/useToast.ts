@@ -54,6 +54,14 @@ export function setNotify(fn: NotifyFn): void {
 const noopHandle: NotificationHandle = { close() {} };
 const noopNotify: NotifyFn = () => noopHandle;
 
+/**
+ * Whether `showMessage` dropped the notification instead of rendering it. A dropped
+ * notification never calls `onClose`, so callers tracking an open toast must not keep its handle.
+ */
+export function isDroppedNotification(handle: NotificationHandle): boolean {
+	return handle === noopHandle;
+}
+
 let warnedAboutMissingNotify = false;
 
 function resolveNotify(): NotifyFn {
@@ -114,7 +122,7 @@ export function useToast() {
 			params.title = sanitizeHtml(title);
 		}
 
-		const notification = notify(params as unknown as Record<string, unknown>);
+		const notification = notify(params);
 
 		// The app declined to show it (suppression). Return before the sticky queue
 		// and before error telemetry, so a dropped toast leaves no trace — exactly

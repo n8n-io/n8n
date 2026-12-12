@@ -3,8 +3,10 @@ import {
 	CredentialsEntity,
 	In,
 	ProjectRelationRepository,
+	RoleRepository,
 	SharedCredentialsRepository,
 	UserRepository,
+	type OperationContext,
 	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -18,7 +20,7 @@ import type {
 	UserConnection,
 } from '@/credentials/credential-connection-status-provider.interface';
 import { extractAccountIdentifierFromData } from '@/oauth/account-identifier';
-import { RoleService } from '@/services/role.service';
+import { RoleService } from '@n8n/backend-services';
 
 import { SYSTEM_RESOLVER_ID } from '../constants';
 import { DynamicCredentialUserEntry } from '../database/entities/dynamic-credential-user-entry';
@@ -54,6 +56,7 @@ export class CredentialConnectionStatusService implements ICredentialConnectionS
 		private readonly projectRelationRepository: ProjectRelationRepository,
 		private readonly cipher: Cipher,
 		private readonly logger: Logger,
+		private readonly roleRepository: RoleRepository,
 	) {}
 
 	async findMyConnections(
@@ -162,6 +165,17 @@ export class CredentialConnectionStatusService implements ICredentialConnectionS
 		await this.deleteOrphanedPairs(pairs, manager);
 	}
 
+	async cleanupOrphanedEntriesForUsersInContext(
+		userIds: string[],
+		ctx: OperationContext,
+	): Promise<void> {
+		if (userIds.length === 0) return;
+
+		await this.roleRepository.runInTransaction(ctx, async (em) => {
+			await this.cleanupOrphanedEntriesForUsers(userIds, em);
+		});
+	}
+
 	/**
 	 * Re-evaluates the given credential's connections for members of the given
 	 * projects, deleting those who no longer retain access. Used when an event
@@ -214,7 +228,7 @@ export class CredentialConnectionStatusService implements ICredentialConnectionS
 					const validCredRoles = await this.roleService.rolesWithScope(
 						'credential',
 						CREDENTIAL_RETAIN_SCOPE,
-						em,
+						async () => await this.roleRepository.findAll(em),
 					);
 					return await this.sharedCredentialsRepository.findPairsWithCredentialAccess(
 						pairsToCheck,

@@ -33,7 +33,7 @@ const TBLS_IMAGE =
 
 const POSTGRES_VERSIONS_PATH = resolve(
 	REPO_ROOT,
-	'packages/testing/containers/postgres-versions.json',
+	'packages/quality/environments/containers/postgres-versions.json',
 );
 
 function primaryPostgresImage() {
@@ -289,9 +289,6 @@ async function main() {
 			migrations,
 		});
 		await dataSource.initialize();
-		// Wrap only after initialize(): TypeORM constructs each migration during
-		// metadata building, and wrapping installs a `transaction` getter that
-		// would clash with migrations setting `transaction` in their constructor.
 		migrations.forEach(wrapMigration);
 		await dataSource.runMigrations({ transaction: 'each' });
 		await dataSource.destroy();

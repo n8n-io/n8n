@@ -1,0 +1,287 @@
+import { execFileSync } from 'child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('child_process', () => ({ execFileSync: vi.fn() }));
+
+const NON_APP_FILES = [
+	'packages/cli/src/server.test.ts',
+	'packages/frontend/editor-ui/src/App.spec.vue',
+	'packages/core/src/task.test.js',
+	'packages/core/src/task.spec.mjs',
+	'packages/cli/src/__tests__/helpers.ts',
+	'packages/cli/src/__mocks__/service.ts',
+	'packages/cli/src/__fixtures__/workflow.ts',
+	'packages/cli/src/test/helpers.ts',
+	'packages/cli/test/integration/server.ts',
+	'packages/frontend/editor-ui/src/components/Button.stories.ts',
+	'packages/cli/src/types.d.ts',
+	'packages/cli/src/types.d.mts',
+	'packages/cli/package.json',
+	'packages/cli/tsconfig.json',
+	'packages/cli/vitest.config.ts',
+	'packages/cli/scripts/build.mjs',
+	'packages/cli/src/schema.json',
+	'packages/cli/src/README.md',
+	'packages/cli/dist/server.js',
+	'packages/quality/testing/test-impact/src/select.ts',
+	'packages/quality/testing/janitor/src/cli.ts',
+	'packages/@n8n/eslint-config/src/base.ts',
+	'packages/@n8n/node-cli/src/index.ts',
+	'packages/@n8n/backend-test-utils/src/index.ts',
+	'packages/frontend/@n8n/storybook/src/main.ts',
+	'packages/frontend/@n8n/frontend-vite-config/src/index.ts',
+	'packages/modules/inbox/frontend/src/components/InboxList.test.ts',
+	'packages/modules/inbox/frontend/src/components/InboxList.spec.vue',
+	'packages/modules/inbox/frontend/src/__tests__/helpers.ts',
+	'packages/modules/inbox/frontend/src/components/InboxList.stories.ts',
+	'packages/modules/inbox/frontend/src/types.d.ts',
+	'packages/modules/inbox/frontend/vitest.config.ts',
+	'packages/modules/inbox/frontend/scripts/build.mjs',
+	'packages/modules/apps/backend/src/apps.controller.test.ts',
+	'packages/modules/apps/backend/src/apps.controller.spec.ts',
+	'packages/modules/apps/backend/src/__tests__/helpers.ts',
+	'packages/modules/apps/backend/src/__mocks__/service.ts',
+	'packages/modules/apps/backend/src/__fixtures__/app.ts',
+	'packages/modules/apps/backend/src/types.d.ts',
+	'packages/modules/apps/backend/vitest.config.ts',
+	'packages/modules/apps/backend/scripts/build.mjs',
+	'packages/modules/apps/backend/dist/apps.controller.js',
+	'scripts/build.mjs',
+	'.github/scripts/check.ts',
+];
+
+async function distribute(selection) {
+	execFileSync.mockReturnValue(JSON.stringify(selection));
+	await import('./distribute-tests.mjs');
+}
+
+describe('E2E coverage warning', () => {
+	const originalArgv = process.argv;
+	let stderr;
+
+	beforeEach(() => {
+		vi.resetModules();
+		execFileSync.mockReset();
+		process.argv = [
+			'node',
+			'distribute-tests.mjs',
+			'--matrix',
+			'1',
+			'--impact',
+			'--files=packages/cli/src/server.ts',
+		];
+		stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.spyOn(console, 'log').mockImplementation(() => {});
+	});
+
+	afterEach(() => {
+		process.argv = originalArgv;
+		vi.restoreAllMocks();
+	});
+
+	it('counts and lists only uncovered app source files', async () => {
+		const appFiles = [
+			'packages/cli/src/server.ts',
+			'packages/frontend/editor-ui/src/App.vue',
+			'packages/nodes-base/nodes/Markdown/Markdown.node.ts',
+			'packages/@n8n/nodes-langchain/nodes/agents/Agent.node.ts',
+			'packages/@n8n/utils/src/index.ts',
+		];
+		await distribute({ mode: 'scoped', specs: [], uncovered: [...NON_APP_FILES, ...appFiles] });
+
+		expect(stderr).toHaveBeenCalledWith(
+			`  ⚠ 5 changed file(s) have no E2E coverage — not run, relying on unit + sanity: ${appFiles.join(', ')}`,
+		);
+	});
+
+	it.each([
+		'packages/modules/inbox/frontend/src/components/InboxList.vue',
+		'packages/modules/insights/frontend/src/index.ts',
+		'packages/modules/apps/backend/src/apps.controller.ts',
+		'packages/modules/insights/backend/src/insights.controller.ts',
+		'packages/modules/quick-connect/backend/src/quick-connect.controller.ts',
+		'packages/modules/workflow-builder/backend/src/workflow-builder.module.ts',
+	])('warns for uncovered app module source: %s', async (file) => {
+		process.argv[process.argv.length - 1] = `--files=${file}`;
+		await distribute({ mode: 'scoped', specs: [], uncovered: [...NON_APP_FILES, file] });
+
+		expect(stderr).toHaveBeenCalledWith(
+			`  ⚠ 1 changed file(s) have no E2E coverage — not run, relying on unit + sanity: ${file}`,
+		);
+	});
+
+	it('uses the app source count for the sample limit', async () => {
+		const appFiles = Array.from({ length: 7 }, (_, i) => `packages/core/src/source-${i}.ts`);
+		await distribute({ mode: 'scoped', specs: [], uncovered: [...NON_APP_FILES, ...appFiles] });
+
+		expect(stderr).toHaveBeenCalledWith(
+			`  ⚠ 7 changed file(s) have no E2E coverage — not run, relying on unit + sanity: ${appFiles.slice(0, 5).join(', ')}, +2 more`,
+		);
+	});
+
+	it.each([NON_APP_FILES, [], undefined])(
+		'does not warn without uncovered app source',
+		async (uncovered) => {
+			await distribute({ mode: 'scoped', specs: [], uncovered });
+
+			expect(stderr).not.toHaveBeenCalledWith(expect.stringContaining('have no E2E coverage'));
+		},
+	);
+
+	it('keeps broad selection without a coverage warning', async () => {
+		await distribute({ mode: 'broad', uncovered: ['packages/cli/src/server.ts'] });
+
+		expect(stderr).not.toHaveBeenCalledWith(expect.stringContaining('have no E2E coverage'));
+		expect(stderr).toHaveBeenCalledWith('  mode: broad');
+	});
+
+	it('keeps the full uncovered list in selector JSON output', async () => {
+		const selection = {
+			mode: 'scoped',
+			specs: [],
+			uncovered: [...NON_APP_FILES, 'packages/cli/src/server.ts'],
+		};
+		const output = JSON.stringify(selection);
+		execFileSync.mockReturnValue(output);
+		const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+		process.argv = [
+			'node',
+			fileURLToPath(new URL('./select-affected-e2e.mjs', import.meta.url)),
+			...selection.uncovered,
+		];
+
+		await import('./select-affected-e2e.mjs');
+
+		expect(execFileSync).toHaveBeenCalledTimes(1);
+		expect(execFileSync).toHaveBeenCalledWith(
+			'node',
+			expect.arrayContaining(['select', `--changed-files=${selection.uncovered.join(',')}`]),
+			{ encoding: 'utf-8' },
+		);
+		expect(stdout).toHaveBeenCalledWith(output);
+	});
+
+	it('skips playwright --list when impact matches 0 specs', async () => {
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+		process.argv = [
+			'node',
+			'distribute-tests.mjs',
+			'--matrix',
+			'4',
+			'--orchestrate',
+			'--impact',
+			'--files=packages/cli/src/server.ts',
+		];
+		await distribute({ mode: 'scoped', specs: [], uncovered: [] });
+
+		expect(execFileSync).toHaveBeenCalledTimes(1);
+		expect(log).toHaveBeenCalledWith(
+			JSON.stringify([{ shard: 1, specs: '', images: '', skip: true }]),
+		);
+	});
+});
+
+describe('Shard matrix from one Playwright list pass', () => {
+	const originalArgv = process.argv;
+	const spec = (path, extra = {}) => ({
+		path,
+		capabilities: [],
+		services: [],
+		fixturePools: [`pool:${path}`],
+		...extra,
+	});
+	// Playwright lists specs in no useful order. The matrix must not depend on it.
+	const DISCOVERED = [
+		spec('tests/e2e/z-proxy.spec.ts', { capabilities: ['proxy'] }),
+		spec('tests/e2e/a-vault.spec.ts', { services: ['vault'] }),
+		spec('tests/e2e/m-slow.spec.ts'),
+		spec('tests/infrastructure/not-e2e.spec.ts'),
+		spec('tests/e2e/ai/hitl-for-tools.spec.ts'),
+	];
+	let tempDir;
+	let log;
+
+	/** Runs the script. `selection` is the answer of the impact selector. */
+	async function matrixFor(argv, discovered, selection) {
+		execFileSync.mockImplementation((_command, args, options) => {
+			if (!args.includes('--list')) return JSON.stringify(selection);
+			writeFileSync(options.env.DISTRIBUTION_COUNTER_OUTPUT, JSON.stringify({ specs: discovered }));
+			return '';
+		});
+		process.argv = ['node', 'distribute-tests.mjs', '--matrix', '4', '--orchestrate', ...argv];
+		await import('./distribute-tests.mjs');
+		return JSON.parse(log.mock.calls[0][0]);
+	}
+
+	beforeEach(() => {
+		vi.resetModules();
+		execFileSync.mockReset();
+		tempDir = mkdtempSync(join(tmpdir(), 'distribute-tests-'));
+		writeFileSync(
+			join(tempDir, 'metrics.json'),
+			JSON.stringify({ specs: { 'tests/e2e/m-slow.spec.ts': { avgDuration: 90_000 } } }),
+		);
+		vi.doMock('../janitor.config.mjs', () => ({
+			default: {
+				rootDir: tempDir,
+				orchestration: {
+					metricsPath: 'metrics.json',
+					specFilter: 'tests/e2e/',
+					defaultDuration: 60_000,
+					maxGroupDuration: 300_000,
+				},
+			},
+		}));
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		log = vi.spyOn(console, 'log').mockImplementation(() => {});
+	});
+
+	afterEach(() => {
+		process.argv = originalArgv;
+		vi.doUnmock('../janitor.config.mjs');
+		vi.restoreAllMocks();
+		rmSync(tempDir, { recursive: true, force: true });
+	});
+
+	it('packs the runnable e2e specs by duration, then by path, with their images', async () => {
+		const matrix = await matrixFor([], DISCOVERED);
+
+		expect(execFileSync).toHaveBeenCalledTimes(1);
+		expect(matrix).toEqual([
+			{
+				shard: 1,
+				specs: 'tests/e2e/m-slow.spec.ts',
+				images: 'caddy n8n postgres redis taskRunner',
+			},
+			{
+				shard: 2,
+				specs: 'tests/e2e/a-vault.spec.ts',
+				images: 'caddy n8n postgres redis taskRunner vault',
+			},
+			{
+				shard: 3,
+				specs: 'tests/e2e/z-proxy.spec.ts',
+				images: 'caddy mockserver n8n postgres redis taskRunner',
+			},
+		]);
+	});
+
+	it('keeps only the specs that impact selection returns', async () => {
+		const matrix = await matrixFor(['--impact', '--files=packages/cli/src/server.ts'], DISCOVERED, {
+			mode: 'scoped',
+			specs: ['tests/e2e/a-vault.spec.ts', 'tests/e2e/ai/hitl-for-tools.spec.ts'],
+		});
+
+		expect(matrix.map((shard) => shard.specs)).toEqual(['tests/e2e/a-vault.spec.ts']);
+	});
+
+	it('skips the run when the filters remove every discovered spec', async () => {
+		const matrix = await matrixFor([], DISCOVERED.slice(3));
+
+		expect(matrix).toEqual([{ shard: 1, specs: '', images: '', skip: true }]);
+	});
+});

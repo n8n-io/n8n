@@ -2,13 +2,17 @@ import { createHash } from 'node:crypto';
 
 import type { JSONObject } from '@n8n/agents';
 
+/**
+ * Cache-scope key for an agent sandbox. It is not the caller identity: for that, see
+ * `Principal` in `@n8n/permissions`.
+ */
 export type AgentSandboxPrincipal =
 	| { type: 'n8n-user'; userId: string }
 	| {
-			type: 'integration-user';
+			type: 'integration-thread';
 			connectionId: string;
 			platform: string;
-			platformUserId: string;
+			platformThreadId: string;
 	  }
 	| { type: 'project-session'; projectId: string; sessionId: string }
 	| {
@@ -16,7 +20,12 @@ export type AgentSandboxPrincipal =
 			workflowId: string;
 			executionId: string;
 	  }
-	| { type: 'scheduled-task'; taskId: string };
+	| { type: 'scheduled-task'; taskId: string }
+	/**
+	 * A test chat. Simulated runs must never share files or processes with the user's live
+	 * preview chats, so each test chat gets its own sandbox.
+	 */
+	| { type: 'test-chat'; userId: string; threadId: string };
 
 declare const agentSandboxPrincipalHashBrand: unique symbol;
 
@@ -76,12 +85,12 @@ export function hashAgentSandboxPrincipal(
 		case 'n8n-user':
 			canonicalPrincipal = [principal.type, principal.userId];
 			break;
-		case 'integration-user':
+		case 'integration-thread':
 			canonicalPrincipal = [
 				principal.type,
 				principal.connectionId,
 				principal.platform,
-				principal.platformUserId,
+				principal.platformThreadId,
 			];
 			break;
 		case 'project-session':
@@ -92,6 +101,9 @@ export function hashAgentSandboxPrincipal(
 			break;
 		case 'scheduled-task':
 			canonicalPrincipal = [principal.type, principal.taskId];
+			break;
+		case 'test-chat':
+			canonicalPrincipal = [principal.type, principal.userId, principal.threadId];
 			break;
 	}
 

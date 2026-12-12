@@ -11,6 +11,8 @@ import {
 	watchEffect,
 } from 'vue';
 
+import ChatInputTokenEditor from './ChatInputTokenEditor.vue';
+import type { ChatInputTokenQueryEnd, N8nChatInputTokenOptions } from './chatInputTokens';
 import { useAutosizeTextarea } from '../../composables/useAutosizeTextarea';
 import { useCharacterLimit } from '../../composables/useCharacterLimit';
 import { useI18n } from '../../composables/useI18n';
@@ -24,6 +26,8 @@ defineOptions({
 });
 
 export interface N8nChatInputProps {
+	/** Blocks workflow canvas shortcuts while the textarea has focus. Defaults to true. */
+	blockCanvasShortcuts?: boolean;
 	modelValue?: string;
 	placeholder?: string;
 	maxLength?: number;
@@ -55,11 +59,19 @@ export interface N8nChatInputProps {
 	submitDisabled?: boolean;
 	sendButtonTestId?: string;
 	stopButtonTestId?: string;
+	/** Test id for the native textarea. Fallthrough attrs land on the wrapper. */
+	inputTestId?: string;
+	/**
+	 * Turns on inline tokens, such as @-mentions. The input becomes a rich editor
+	 * that shows each `[@label](n8n-resource://…)` in the value as a chip.
+	 */
+	tokens?: N8nChatInputTokenOptions;
 }
 
 const INFINITE_CREDITS = -1;
 
 const props = withDefaults(defineProps<N8nChatInputProps>(), {
+	blockCanvasShortcuts: true,
 	modelValue: '',
 	placeholder: '',
 	maxLength: 5000,
@@ -78,6 +90,8 @@ const props = withDefaults(defineProps<N8nChatInputProps>(), {
 	submitDisabled: undefined,
 	sendButtonTestId: 'send-message-button',
 	stopButtonTestId: 'send-message-button',
+	inputTestId: undefined,
+	tokens: undefined,
 });
 
 const emit = defineEmits<{
@@ -87,12 +101,16 @@ const emit = defineEmits<{
 	focus: [event: FocusEvent];
 	blur: [event: FocusEvent];
 	'upgrade-click': [];
+	/** With `tokens`: the query after `@`, or `undefined` with the reason when it ends without a pick. */
+	'token-query': [query: string | undefined, end?: ChatInputTokenQueryEnd];
 }>();
 
 const slots = useSlots();
 const { t } = useI18n();
 
 const textareaRef = ref<HTMLTextAreaElement>();
+const tokenEditorRef = ref<InstanceType<typeof ChatInputTokenEditor>>();
+const sendStopButtonRef = ref<HTMLElement>();
 const isFocused = ref(false);
 const textValue = ref(props.modelValue || '');
 function hasCustomActions() {
@@ -223,6 +241,10 @@ async function handleStop() {
 	}
 }
 
+async function handleTokenEditorSubmit() {
+	if (!sendDisabled.value) await handleSubmit();
+}
+
 async function handleKeyDown(event: KeyboardEvent) {
 	if (effectiveLayout() === 'single-line' && event.key === 'Enter' && !event.isComposing) {
 		event.preventDefault();
@@ -289,7 +311,41 @@ function handleFocusableRegionClick(event: MouseEvent) {
 }
 
 function focusInput(options?: FocusOptions) {
+	if (tokenEditorRef.value) {
+		tokenEditorRef.value.focus(options);
+		return;
+	}
 	textareaRef.value?.focus(options);
+}
+
+/** Returns the native textarea while the component is mounted. `undefined` with `tokens`. */
+function getInputElement(): HTMLTextAreaElement | undefined {
+	return textareaRef.value;
+}
+
+/** Returns the element that takes the text: the textarea, or the rich editor with `tokens`. */
+function getEditorElement(): HTMLElement | undefined {
+	return tokenEditorRef.value?.getElement() ?? textareaRef.value;
+}
+
+/** The token commands of the rich editor, while `tokens` is set. */
+function getTokenEditor() {
+	const tokenEditor = tokenEditorRef.value;
+	if (!tokenEditor) return undefined;
+	return {
+		insertToken: tokenEditor.insertToken,
+		removeEmptyTrigger: tokenEditor.removeEmptyTrigger,
+		dismissTrigger: tokenEditor.dismissTrigger,
+		insertText: tokenEditor.insertText,
+		getTriggerRect: tokenEditor.getTriggerRect,
+	};
+}
+
+/**
+ * Returns the element around the send and stop button while the component is mounted.
+ */
+function getSendStopButtonElement(): HTMLElement | undefined {
+	return sendStopButtonRef.value;
 }
 
 // Each layout measures to a different height, so switching leaves a stale one.
@@ -314,6 +370,10 @@ onMounted(() => {
 
 defineExpose({
 	focusInput,
+	getInputElement,
+	getEditorElement,
+	getTokenEditor,
+	getSendStopButtonElement,
 });
 </script>
 
@@ -339,9 +399,40 @@ defineExpose({
 					{{ t('assistantChat.characterLimit', { limit: maxLength.toString() }) }}
 				</N8nCallout>
 
+				<ChatInputTokenEditor
+					v-if="tokens"
+					ref="tokenEditorRef"
+					v-model="textValue"
+					:class="[
+						$style.tokenEditor,
+						{ [$style.adaptiveTokenEditor]: effectiveLayout() === 'adaptive' },
+					]"
+					:single-line="effectiveLayout() === 'single-line'"
+					:placeholder="hasNoCredits ? '' : placeholder"
+					:disabled="disabled || hasNoCredits"
+					:max-length="maxLength"
+					:trigger="tokens.trigger"
+					:icon="tokens.icon"
+					:block-canvas-shortcuts="blockCanvasShortcuts"
+					:input-test-id="inputTestId"
+					:min-rows="effectiveLayout() === 'single-line' ? 1 : autosizeRows.minRows"
+					:max-rows="
+						effectiveLayout() === 'single-line'
+							? 1
+							: isAutosizeEnabled
+								? autosizeRows.maxRows
+								: undefined
+					"
+					@submit="handleTokenEditorSubmit"
+					@focus="handleFocus"
+					@blur="handleBlur"
+					@token-query="(query, end) => emit('token-query', query, end)"
+				/>
 				<textarea
+					v-else
 					ref="textareaRef"
 					v-model="textValue"
+					:data-test-id="inputTestId"
 					:class="[
 						$style.textarea,
 						{
@@ -349,7 +440,7 @@ defineExpose({
 							[$style.adaptiveTextarea]: effectiveLayout() === 'adaptive',
 						},
 						'ignore-key-press-node-creator',
-						'ignore-key-press-canvas',
+						{ 'ignore-key-press-canvas': blockCanvasShortcuts },
 					]"
 					:style="textareaStyle"
 					:placeholder="hasNoCredits ? '' : placeholder"
@@ -386,7 +477,7 @@ defineExpose({
 						<div v-if="$slots['right-actions']" :class="$style.actionsContent" @click.stop>
 							<slot name="right-actions" />
 						</div>
-						<div :class="$style.actionsContent" @click.stop>
+						<div ref="sendStopButtonRef" :class="$style.actionsContent" @click.stop>
 							<N8nSendStopButton
 								:streaming="streaming"
 								:disabled="sendDisabled"
@@ -493,6 +584,11 @@ defineExpose({
 	}
 }
 
+.tokenEditor {
+	flex: 1;
+	min-height: 0;
+}
+
 .bottomActions {
 	display: flex;
 	align-items: center;
@@ -509,8 +605,15 @@ defineExpose({
 	gap: var(--spacing--2xs);
 }
 
+/* In a narrow composer the start controls wrap, so the send button stays visible. */
+.leftActions {
+	min-width: 0;
+	flex-wrap: wrap;
+}
+
 .rightActions {
 	margin-left: auto;
+	flex-shrink: 0;
 }
 
 // Common styles
@@ -521,7 +624,7 @@ defineExpose({
 
 	.overLimit {
 		color: var(--color--danger);
-		font-weight: var(--font-weight--bold);
+		font-weight: var(--font-weight--medium);
 	}
 }
 
@@ -542,6 +645,12 @@ defineExpose({
 	/* A 24px text line plus 4px above and below matches the 32px send button,
 		leaving the same 8px inset on every side in the compact state. */
 	padding-block: var(--spacing--4xs);
+}
+
+/* The token editor reserves the pinned button's column too, as `.adaptiveTextarea` does.
+	Its content already has the `--spacing--3xs` inset. */
+.adaptiveTokenEditor {
+	padding-right: var(--height--md);
 }
 
 .adaptiveActions {

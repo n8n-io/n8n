@@ -10,10 +10,14 @@ import {
 	parseNodeId,
 	toSnakeCase,
 	isValidPathComponent,
+	isValidVersionSegment,
 	versionDirToNumber,
+	listOperationOnlyValues,
+	resolveOperationOnlyFile,
 } from '@n8n/ai-utilities/node-catalog';
 import { safeJoinPath } from '@n8n/backend-common';
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
+import type { Dirent } from 'node:fs';
 
 function getNodesPaths(nodeDefinitionDirs: string[]): string[] {
 	return nodeDefinitionDirs.map((dir) => safeJoinPath(dir, 'nodes'));
@@ -85,6 +89,8 @@ interface PathResolutionResult {
 	filePath?: string;
 	/** All mode variants, returned when a mode-split node is requested without a mode. */
 	modeVariants?: Array<{ mode: string; filePath: string }>;
+	/** A line to put before the file content, for example on a default operation. */
+	note?: string;
 	error?: string;
 }
 
@@ -216,6 +222,13 @@ function resolveModeFile(
 	return { filePath };
 }
 
+/** The values of the `<prefix><value>.ts` files, for example `raw` for `mode_raw.ts`. */
+function flatDiscriminatorValues(entries: Dirent[], prefix: string): string[] {
+	return entries
+		.filter((e) => e.isFile() && e.name.startsWith(prefix) && e.name.endsWith('.ts'))
+		.map((e) => e.name.slice(prefix.length, -'.ts'.length));
+}
+
 function resolveFilePath(
 	nodeId: string,
 	version: string | undefined,
@@ -237,6 +250,10 @@ function resolveFilePath(
 		targetVersion = `v${targetVersion.slice(1).replace('.', '')}`;
 	}
 
+	if (!isValidVersionSegment(targetVersion)) {
+		return { error: `Version '${version}' not found for node '${nodeId}'` };
+	}
+
 	// Check split vs flat structure
 	const versionDir = safeJoinPath(nodeDir, targetVersion);
 	const isSplit = existsSync(versionDir) && statSync(versionDir).isDirectory();
@@ -246,9 +263,8 @@ function resolveFilePath(
 		const resources = entries
 			.filter((e) => e.isDirectory() && e.name.startsWith('resource_'))
 			.map((e) => e.name.replace('resource_', ''));
-		const modes = entries
-			.filter((e) => e.isFile() && e.name.startsWith('mode_') && e.name.endsWith('.ts'))
-			.map((e) => e.name.replace('mode_', '').replace('.ts', ''));
+		const modes = flatDiscriminatorValues(entries, 'mode_');
+		const operations = listOperationOnlyValues(versionDir);
 
 		if (resources.length > 0) {
 			return resolveResourceOperationFile(
@@ -261,6 +277,15 @@ function resolveFilePath(
 		}
 		if (modes.length > 0) {
 			return resolveModeFile(nodeId, nodeDir, targetVersion, modes, discriminators);
+		}
+		if (operations.length > 0) {
+			return resolveOperationOnlyFile(
+				nodeDir,
+				targetVersion,
+				nodeId,
+				operations,
+				discriminators?.operation,
+			);
 		}
 
 		return { error: `Node '${nodeId}' has split structure but no recognized discriminators` };
@@ -282,51 +307,62 @@ export interface NodeTypeDefinitionResult {
 	error?: string;
 }
 
-export interface NodeDiscriminators {
-	resources: Array<{ name: string; operations: string[] }>;
+/**
+ * The discriminators of a split node: resources with their operations, or the
+ * operations of a node without resources.
+ */
+export type NodeDiscriminators =
+	| { resources: Array<{ name: string; operations: string[] }> }
+	| { operations: string[] };
+
+/** The `resource_<name>/operation_<name>.ts` files of a version directory. */
+function listResourceOperations(
+	versionDir: string,
+	entries: Dirent[],
+): Array<{ name: string; operations: string[] }> {
+	return entries
+		.filter((e) => e.isDirectory() && e.name.startsWith('resource_'))
+		.map((dir) => ({
+			name: dir.name.replace('resource_', ''),
+			operations: flatDiscriminatorValues(
+				readdirSync(safeJoinPath(versionDir, dir.name), { withFileTypes: true }),
+				'operation_',
+			),
+		}));
 }
 
-/**
- * List available resource/operation discriminators for a node.
- * Returns null for flat (non-split) nodes that don't need discriminators.
- */
-export function listNodeDiscriminators(
-	nodeId: string,
-	nodeDefinitionDirs: string[],
-): NodeDiscriminators | null {
+/** The latest split version directory of a node, or null for a flat node. */
+function findLatestSplitVersionDir(nodeId: string, nodeDefinitionDirs: string[]): string | null {
 	const parsed = parseNodeId(nodeId);
 	if (!parsed) return null;
 	if (!isValidPathComponent(parsed.packageName) || !isValidPathComponent(parsed.nodeName))
 		return null;
 
-	const nodesPaths = getNodesPaths(nodeDefinitionDirs);
-	const found = findNodeDir(parsed, nodesPaths);
-	if (!found) return null;
-
-	const { nodeDir } = found;
-
-	// Find latest version
+	const found = findNodeDir(parsed, getNodesPaths(nodeDefinitionDirs));
 	const versions = getNodeVersions(nodeId, nodeDefinitionDirs);
-	if (versions.length === 0) return null;
+	if (!found || versions.length === 0) return null;
 
-	const versionDir = safeJoinPath(nodeDir, versions[0]);
-	if (!existsSync(versionDir) || !statSync(versionDir).isDirectory()) return null;
+	const versionDir = safeJoinPath(found.nodeDir, versions[0]);
+	return existsSync(versionDir) && statSync(versionDir).isDirectory() ? versionDir : null;
+}
+
+/**
+ * List the resource/operation or operation discriminators of a node.
+ * Returns null for flat (non-split) nodes and mode-split nodes.
+ */
+export function listNodeDiscriminators(
+	nodeId: string,
+	nodeDefinitionDirs: string[],
+): NodeDiscriminators | null {
+	const versionDir = findLatestSplitVersionDir(nodeId, nodeDefinitionDirs);
+	if (!versionDir) return null;
 
 	const entries = readdirSync(versionDir, { withFileTypes: true });
-	const resourceDirs = entries.filter((e) => e.isDirectory() && e.name.startsWith('resource_'));
+	const resources = listResourceOperations(versionDir, entries);
+	if (resources.length > 0) return { resources };
 
-	if (resourceDirs.length === 0) return null;
-
-	const resources = resourceDirs.map((dir) => {
-		const resourceName = dir.name.replace('resource_', '');
-		const resourcePath = safeJoinPath(versionDir, dir.name);
-		const ops = readdirSync(resourcePath)
-			.filter((f) => f.startsWith('operation_') && f.endsWith('.ts'))
-			.map((f) => f.replace('operation_', '').replace('.ts', ''));
-		return { name: resourceName, operations: ops };
-	});
-
-	return { resources };
+	const operations = listOperationOnlyValues(versionDir);
+	return operations.length > 0 ? { operations } : null;
 }
 
 /**
@@ -379,7 +415,8 @@ ${readFileSync(variant.filePath, 'utf-8')}`,
 			return { content: [header, ...sections].join('\n\n'), version: actualVersion };
 		}
 		const filePath = result.filePath!;
-		const content = readFileSync(filePath, 'utf-8');
+		const fileContent = readFileSync(filePath, 'utf-8');
+		const content = result.note ? `${result.note}\n\n${fileContent}` : fileContent;
 		const actualVersion = filePath.match(/\/(v\d+)(?:\/|\.ts)/)?.[1];
 		return { content, version: actualVersion };
 	} catch (error) {

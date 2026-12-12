@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { NODE_CREATOR_OPEN_SOURCES, VIEWS } from '@/app/constants';
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+import ClaudeEntryPoint from '@/experiments/surfaceMcpToClaudeTrialUsers/McpDiscoveryEntry.vue';
+import { useMcpDiscovery } from '@/experiments/surfaceMcpToClaudeTrialUsers/useMcpDiscovery';
+// EOF Experiment cleanup
+// Experiment cleanup (158_build_manually_by_default)
+import { useBuildManuallyByDefaultStore } from '@/experiments/buildManuallyByDefault/stores/buildManuallyByDefault.store';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
+// EOF Experiment cleanup
+
+import { NODE_CREATOR_OPEN_SOURCES } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	isExtraTemplateLinksExperimentEnabled,
 	TemplateClickSource,
@@ -18,6 +28,9 @@ import { useEditorContext } from '@/app/composables/useEditorContext';
 import { useWorkflowId } from '@/app/composables/useWorkflowId';
 import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
 
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+const { showMcpDiscovery } = useMcpDiscovery();
+// EOF Experiment cleanup
 const nodeCreatorStore = useNodeCreatorStore();
 const chatPanelStore = useChatPanelStore();
 const i18n = useI18n();
@@ -38,8 +51,19 @@ const isChatWindowOpen = computed(
 const { aiBuilder, instanceAi } = useEditorContext();
 const instanceAiCapability = useInstanceAiEditorCapability();
 
+// Experiment cleanup (158_build_manually_by_default)
+// The composer arm replaces this tile with the composer at the bottom of the canvas. The
+// composer needs a finished Assistant setup, so the tile stays until the setup is done.
+const buildManuallyByDefaultStore = useBuildManuallyByDefaultStore();
+const isInstanceAiReady = useInstanceAiReady();
+// EOF Experiment cleanup
+
 const showInstanceAiBuildWithAi = computed(
-	() => instanceAi.value && !!instanceAiCapability.openWorkflow,
+	() =>
+		instanceAi.value &&
+		!!instanceAiCapability.openWorkflow &&
+		// Experiment cleanup (158_build_manually_by_default): remove this condition.
+		!(buildManuallyByDefaultStore.isComposerVariant && isInstanceAiReady.value),
 );
 const showLegacyBuildWithAi = computed(() => aiBuilder.value && !instanceAi.value);
 
@@ -115,7 +139,18 @@ async function onClickTemplatesLink() {
 			</p>
 		</div>
 
-		<template v-if="showInstanceAiBuildWithAi || showLegacyBuildWithAi">
+		<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users) -->
+		<template v-if="showMcpDiscovery">
+			<div :class="$style.orDivider">
+				<span :class="$style.orText">{{ i18n.baseText('generic.or') }}</span>
+			</div>
+			<div :class="$style.option">
+				<ClaudeEntryPoint placement="canvas" />
+			</div>
+		</template>
+		<!-- EOF Experiment cleanup -->
+		<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore v-if on the existing Build with AI option. -->
+		<template v-else-if="showInstanceAiBuildWithAi || showLegacyBuildWithAi">
 			<!-- Or Divider -->
 			<div :class="$style.orDivider">
 				<span :class="$style.orText">{{ i18n.baseText('generic.or') }}</span>

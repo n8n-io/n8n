@@ -15,7 +15,7 @@ export function useWorkflowSetupSections(
 
 	const sections = computed<WorkflowSetupSection[]>(() => {
 		const result: WorkflowSetupSection[] = [];
-		const primaryByGroupKey = new Map<string, WorkflowSetupSection>();
+		const primaryByMergeKey = new Map<string, WorkflowSetupSection>();
 
 		for (const req of setupRequests.value) {
 			const parameterNames = (req.editableParameters ?? []).map((parameter) => parameter.name);
@@ -23,8 +23,13 @@ export function useWorkflowSetupSections(
 
 			const credentialType = req.credentialType;
 			const hasParams = parameterNames.length > 0;
-			const groupKey = buildGroupKey(req, credentialType);
-			const existingPrimary = groupKey ? primaryByGroupKey.get(groupKey) : undefined;
+			const mergeKey = buildCredentialMergeKey(req, credentialType);
+			const boundCredentialKey = getSettledCredentialKey(req);
+			// A node bound to its own working credential joins only a section with that same
+			// credential, so a choice for another node never replaces it.
+			const lookupKey =
+				mergeKey && boundCredentialKey ? `${mergeKey}|bound|${boundCredentialKey}` : mergeKey;
+			const existingPrimary = lookupKey ? primaryByMergeKey.get(lookupKey) : undefined;
 
 			if (existingPrimary && !hasParams) {
 				existingPrimary.credentialTargetNodes.push({
@@ -63,10 +68,13 @@ export function useWorkflowSetupSections(
 				credentialTargetNodes: [{ id: req.node.id, name: req.node.name, type: req.node.type }],
 				...(req.setupHint ? { setupHint: req.setupHint } : {}),
 				...(req.preferNewCredential ? { preferNewCredential: true } : {}),
+				...(req.existingCredentials ? { existingCredentials: req.existingCredentials } : {}),
 			};
 
 			result.push(section);
-			if (groupKey && !existingPrimary) primaryByGroupKey.set(groupKey, section);
+			if (lookupKey && !existingPrimary) primaryByMergeKey.set(lookupKey, section);
+			// Nodes without a working credential join the first section of their type.
+			if (mergeKey && !primaryByMergeKey.has(mergeKey)) primaryByMergeKey.set(mergeKey, section);
 		}
 
 		return result;
@@ -116,28 +124,33 @@ function dropStaleResourceLocatorCache(
 }
 
 /**
- * Build a merge key for credential-only sections.
- *
- * When the request is a sub-node (has `subnodeRootNode`), the root node's name is
- * prepended so credential sections never merge across different root nodes —
- * sub-nodes of two different agents stay separate even when they share a
- * credential type. Standalone nodes (no subnode root) keep the original
- * credentialType+URL merging behaviour to preserve the existing UX
- * optimisation of configuring a shared credential once.
+ * Identify the working credential that is bound to the node, or return null when the
+ * slot still needs a credential. The server sets `credentialNeedsAction` when the bound
+ * id does not resolve, and a `preferNewCredential` request replaces the bound credential.
  */
-function buildGroupKey(
+function getSettledCredentialKey(req: InstanceAiWorkflowSetupNode): string | null {
+	if (!req.credentialType || req.credentialNeedsAction || req.preferNewCredential) return null;
+	const bound = req.node.credentials?.[req.credentialType];
+	if (!bound) return null;
+	if ('__aiGatewayManaged' in bound) return AI_GATEWAY_MANAGED_TAG;
+	return bound.id || null;
+}
+
+/**
+ * Build a merge key for credential-only sections so a shared credential is
+ * configured once. HTTP Request nodes only merge when they target the same
+ * URL, since different hosts usually need different credentials.
+ */
+function buildCredentialMergeKey(
 	req: InstanceAiWorkflowSetupNode,
 	credentialType: string | undefined,
 ): string | null {
 	if (!credentialType) return null;
 
-	const rootPrefix = req.subnodeRootNode?.name ? `${req.subnodeRootNode.name}|` : '';
-	const baseKey = `${rootPrefix}${credentialType}`;
-
-	if (!isHttpRequestNodeType(req.node.type)) return baseKey;
+	if (!isHttpRequestNodeType(req.node.type)) return credentialType;
 
 	const url = req.node.parameters?.url;
-	if (typeof url !== 'string') return `${baseKey}|http|none`;
-	if (isExpression(url)) return `${baseKey}|http|expr|${req.node.name}`;
-	return `${baseKey}|http|${url}`;
+	if (typeof url !== 'string') return `${credentialType}|http|none`;
+	if (isExpression(url)) return `${credentialType}|http|expr|${req.node.name}`;
+	return `${credentialType}|http|${url}`;
 }

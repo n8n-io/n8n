@@ -1,9 +1,11 @@
+import { setN8nVersion } from '@n8n/backend-common';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { CustomFetch, HttpTransport, OutboundHttp } from '@n8n/backend-network';
 import type { User } from '@n8n/db';
+import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
-import { N8N_VERSION } from '@/constants';
+import { NotFoundError } from '@n8n/errors';
 import type { AiService } from '@/services/ai.service';
 
 import { AgentSessionLangSmithExportService } from '../agent-session-langsmith-export.service';
@@ -12,11 +14,11 @@ import type { AgentExecution } from '../entities/agent-execution.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import type { AgentExecutionThreadRepository } from '../repositories/agent-execution-thread.repository';
 
-const createRunMock = vi.hoisted(() => vi.fn());
+const batchIngestRunsMock = vi.hoisted(() => vi.fn());
 
 vi.mock('langsmith', () => ({
 	Client: class {
-		createRun = createRunMock;
+		batchIngestRuns = batchIngestRunsMock;
 	},
 }));
 
@@ -175,9 +177,24 @@ function setup(
 		outboundHttp,
 		agentExecutionService,
 		threadRepository,
+		mock<InstanceSettings>({ instanceId: 'instance-1' }),
 	);
 
 	return { service, agentExecutionService, threadRepository };
+}
+
+function setupSession(execution: AgentExecution) {
+	const result = setup();
+	result.agentExecutionService.getThreadDetail.mockResolvedValue({
+		thread: makeThread(),
+		executions: [execution],
+	});
+	result.threadRepository.findByParentThreadId.mockResolvedValue([]);
+	return result;
+}
+
+function submittedRuns() {
+	return batchIngestRunsMock.mock.calls.flatMap(([{ runCreates }]) => runCreates ?? []);
 }
 
 describe('AgentSessionLangSmithExportService', () => {
@@ -189,7 +206,86 @@ describe('AgentSessionLangSmithExportService', () => {
 	};
 
 	beforeEach(() => {
-		createRunMock.mockReset();
+		batchIngestRunsMock.mockReset();
+		setN8nVersion('1.2.3');
+	});
+
+	it('exports a background signal as a chain event', async () => {
+		const tasks = [
+			{ id: 'job-1', title: 'Research', kind: 'subagent', status: 'completed' },
+		] as const;
+		const { service } = setupSession(
+			makeExecution({
+				userMessage: null,
+				timeline: [
+					{
+						type: 'background-task-signal',
+						timestamp: 100,
+						signal: { tasks: [...tasks] },
+					},
+				],
+			}),
+		);
+		await service.exportSession(input);
+		expect(submittedRuns()).toContainEqual(
+			expect.objectContaining({
+				name: 'Background task results received',
+				run_type: 'chain',
+				inputs: { tasks },
+			}),
+		);
+	});
+
+	it('exports additional input from its canonical message reference', async () => {
+		const message = {
+			id: 'steered',
+			role: 'user' as const,
+			content: [{ type: 'text' as const, text: 'Use the newer file' }],
+		};
+		const { service } = setupSession(
+			makeExecution({
+				inputMessages: [message],
+				timeline: [{ type: 'input', messageId: message.id, timestamp: 100 }],
+			}),
+		);
+		await service.exportSession(input);
+		expect(submittedRuns()).toContainEqual(
+			expect.objectContaining({
+				name: 'Additional user input',
+				inputs: { message },
+			}),
+		);
+	});
+
+	it('checks the caller for each child before sending a trace', async () => {
+		const { service, agentExecutionService, threadRepository } = setup();
+		agentExecutionService.getThreadDetail
+			.mockResolvedValueOnce({ thread: makeThread(), executions: [makeExecution()] })
+			.mockRejectedValueOnce(new NotFoundError('Thread not found'));
+		threadRepository.findByParentThreadId.mockResolvedValueOnce([
+			makeThread({
+				id: 'child-thread',
+				agentId: 'child-agent',
+				parentThreadId: 'parent-thread',
+				parentAgentId: 'parent-agent',
+			}),
+		]);
+		await expect(service.exportSession(input)).rejects.toThrow(NotFoundError);
+		expect(agentExecutionService.getThreadDetail).toHaveBeenNthCalledWith(
+			1,
+			'parent-thread',
+			'project-1',
+			'parent-agent',
+			'user-1',
+		);
+		expect(agentExecutionService.getThreadDetail).toHaveBeenNthCalledWith(
+			2,
+			'child-thread',
+			'project-1',
+			'child-agent',
+			'user-1',
+		);
+		expect(batchIngestRunsMock).not.toHaveBeenCalled();
 	});
 
 	it('exports a complete redacted session tree with stable snapshot IDs', async () => {
@@ -232,28 +328,10 @@ describe('AgentSessionLangSmithExportService', () => {
 			threadId === 'parent-thread' ? [childThread] : [],
 		);
 
-		let releaseLastRun = () => {};
-		let blockLastRun = true;
-		const lastRunBlocked = new Promise<void>((resolve) => {
-			releaseLastRun = resolve;
-		});
-		createRunMock.mockImplementation(async (run: { outputs?: Record<string, unknown> }) => {
-			if (blockLastRun && run.outputs?.text === 'Child response') {
-				await lastRunBlocked;
-			}
-		});
+		const firstResult = await service.exportSession(input);
+		const firstRuns = submittedRuns();
 
-		let resolved = false;
-		const firstExport = service.exportSession(input).then((result) => {
-			resolved = true;
-			return result;
-		});
-		await vi.waitFor(() => expect(createRunMock).toHaveBeenCalledTimes(10));
-		expect(resolved).toBe(false);
-		releaseLastRun();
-		const firstResult = await firstExport;
-		const firstRuns = createRunMock.mock.calls.map(([run]) => run);
-
+		expect(batchIngestRunsMock).toHaveBeenCalledTimes(1);
 		expect(firstRuns.map((run) => run.name)).toEqual([
 			'Agent session: Parent Agent',
 			'Agent turn',
@@ -273,7 +351,7 @@ describe('AgentSessionLangSmithExportService', () => {
 		expect(JSON.stringify(firstRuns)).not.toContain('third-value');
 		expect(JSON.stringify(firstRuns)).not.toContain('deep-boundary-secret');
 		expect(JSON.stringify(firstRuns)).toContain('[REDACTED]');
-		expect(firstRuns[0].extra.metadata.n8nVersion).toBe(N8N_VERSION);
+		expect(firstRuns[0].extra.metadata.n8nVersion).toBe('1.2.3');
 		expect(firstRuns[1].inputs.attachments).toEqual([
 			{ id: 'attachment-1', fileName: 'notes.txt', mimeType: 'text/plain', sizeBytes: 42 },
 		]);
@@ -286,11 +364,14 @@ describe('AgentSessionLangSmithExportService', () => {
 			steps: [{ toolName: 'lookup' }],
 		});
 		expect(firstRuns[7].parent_run_id).toBe(firstRuns[6].id);
+		expect(firstRuns.every((run) => run.session_name === 'n8n-user-agents-debug')).toBe(true);
+		expect(firstRuns[0].tags).toBeUndefined();
+		expect(firstRuns[0].extra?.metadata).not.toHaveProperty('source');
+		expect(firstRuns.every((run) => !('project_name' in run))).toBe(true);
 
-		blockLastRun = false;
-		createRunMock.mockClear();
+		batchIngestRunsMock.mockClear();
 		const secondResult = await service.exportSession(input);
-		const secondRuns = createRunMock.mock.calls.map(([run]) => run);
+		const secondRuns = submittedRuns();
 		expect(secondResult.traceId).toBe(firstResult.traceId);
 		expect(secondRuns.map((run) => run.id)).toEqual(firstRuns.map((run) => run.id));
 
@@ -304,6 +385,165 @@ describe('AgentSessionLangSmithExportService', () => {
 		);
 		const changedResult = await service.exportSession(input);
 		expect(changedResult.traceId).not.toBe(firstResult.traceId);
+	});
+
+	it('sends 300 runs in three ordered batches', async () => {
+		const timeline = Array.from({ length: 298 }, (_, index) => ({
+			type: 'text' as const,
+			content: `response-${index}`,
+			timestamp: index + 1,
+			endTime: index + 1,
+		}));
+		const { service } = setupSession(makeExecution({ timeline }));
+
+		await service.exportSession(input);
+
+		const batches = batchIngestRunsMock.mock.calls.map(([{ runCreates }]) => runCreates ?? []);
+		const runs = batches.flat();
+		expect(batches.map((batch) => batch.length)).toEqual([100, 100, 100]);
+		expect(runs[99].outputs.text).toBe('response-97');
+		expect(runs[100].outputs.text).toBe('response-98');
+		expect(runs.at(-1)?.outputs.text).toBe('response-297');
+	});
+
+	it('keeps each multi-run batch below five megabytes', async () => {
+		// NUL uses six bytes in JSON, so this crosses the byte limit without a slow PII scan.
+		const output = '\0'.repeat(40_000);
+		const timeline = Array.from({ length: 22 }, (_, index) => ({
+			type: 'tool-call' as const,
+			kind: 'tool' as const,
+			name: `large-output-${index}`,
+			toolCallId: `tool-${index}`,
+			input: {},
+			output: { result: output },
+			startTime: index + 1,
+			endTime: index + 1,
+			success: true,
+		}));
+		const { service } = setupSession(makeExecution({ timeline }));
+
+		await service.exportSession(input);
+
+		const batches = batchIngestRunsMock.mock.calls.map(([{ runCreates }]) => runCreates ?? []);
+		expect(batches).toHaveLength(2);
+		for (const batch of batches) {
+			expect(Buffer.byteLength(JSON.stringify({ post: batch, patch: [] }))).toBeLessThanOrEqual(
+				5 * 1024 * 1024,
+			);
+		}
+		expect(batches.flat()).toHaveLength(24);
+	});
+
+	it('rejects a run larger than five megabytes before submission', async () => {
+		// NUL uses six bytes in JSON, which keeps the source fixture compact.
+		const metadataValue = '\0'.repeat(875_000);
+		const { service } = setupSession(
+			makeExecution({
+				timeline: [
+					{
+						type: 'tool-call',
+						kind: 'node',
+						name: 'large-metadata',
+						toolCallId: 'large-metadata',
+						input: {},
+						output: {},
+						startTime: 1,
+						endTime: 2,
+						success: true,
+						nodeParameters: { note: metadataValue },
+					},
+				],
+			}),
+		);
+
+		await expect(service.exportSession(input)).rejects.toMatchObject({
+			message: "Session couldn't be sent to LangSmith. Try again.",
+			httpStatusCode: 503,
+		});
+		expect(batchIngestRunsMock).not.toHaveBeenCalled();
+	});
+
+	it('truncates large run fields without truncating metadata', async () => {
+		const largeValue = '\0'.repeat(60_000);
+		const metadataValue = '\0'.repeat(60_000);
+		const { service } = setupSession(
+			makeExecution({
+				timeline: [
+					{
+						type: 'tool-call',
+						kind: 'node',
+						name: 'large-output',
+						toolCallId: 'large-output',
+						input: { query: largeValue },
+						output: { message: largeValue },
+						startTime: 1,
+						endTime: 2,
+						success: false,
+						nodeParameters: { note: metadataValue },
+					},
+				],
+			}),
+		);
+
+		await service.exportSession(input);
+
+		const toolRun = submittedRuns().find(({ name }) => name === 'large-output');
+		const truncated = `${largeValue.slice(0, 50_000)}… [truncated 10000 chars]`;
+		expect(toolRun).toMatchObject({
+			inputs: { query: truncated },
+			outputs: { message: truncated },
+			error: truncated,
+			extra: { metadata: { nodeParameters: { note: metadataValue } } },
+		});
+	});
+
+	it('redacts run fields before applying their size limit', async () => {
+		const credential = `${'\0'.repeat(49_985)} sk-ant-${'a'.repeat(20)}`;
+		const { service } = setupSession(
+			makeExecution({
+				userMessage: credential,
+				error: credential,
+				timeline: [
+					{
+						type: 'tool-call',
+						kind: 'tool',
+						name: 'credential-output',
+						toolCallId: 'credential-output',
+						input: { value: credential },
+						output: { message: credential },
+						startTime: 1,
+						endTime: 2,
+						success: false,
+					},
+				],
+			}),
+		);
+
+		await service.exportSession(input);
+
+		const exportedRuns = JSON.stringify(submittedRuns());
+		expect(exportedRuns).not.toContain('sk-ant-');
+		expect(exportedRuns).not.toContain('[truncated');
+		expect(exportedRuns.match(/\[REDACTED\]/g)).toHaveLength(5);
+	});
+
+	it('stops waiting for a stalled batch after 60 seconds', async () => {
+		vi.useFakeTimers();
+		try {
+			batchIngestRunsMock.mockImplementation(async () => await new Promise(() => {}));
+			const { service } = setupSession(makeExecution({ timeline: [] }));
+
+			const exportPromise = service.exportSession(input);
+			await vi.waitFor(() => expect(batchIngestRunsMock).toHaveBeenCalledOnce());
+			const rejection = expect(exportPromise).rejects.toMatchObject({
+				message: "Session couldn't be sent to LangSmith. Try again.",
+				httpStatusCode: 503,
+			});
+			await vi.advanceTimersByTimeAsync(60_000);
+			await rejection;
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('exports HITL response timeline events', async () => {
@@ -327,12 +567,39 @@ describe('AgentSessionLangSmithExportService', () => {
 
 		await service.exportSession(input);
 
-		const hitlRun = createRunMock.mock.calls
-			.map(([run]) => run)
-			.find(({ name }) => name === 'HITL response');
+		const hitlRun = submittedRuns().find(({ name }) => name === 'HITL response');
 		expect(hitlRun).toMatchObject({
 			inputs: { toolCallId: 'tool-approval' },
 			outputs: { approved: false, reason: 'Needs changes' },
+		});
+	});
+
+	it('exports host events with their name, payload and key', async () => {
+		const { service, agentExecutionService, threadRepository } = setup();
+		agentExecutionService.getThreadDetail.mockResolvedValue({
+			thread: makeThread(),
+			executions: [
+				makeExecution({
+					timeline: [
+						{
+							type: 'host-event',
+							name: 'test.progress',
+							key: 'build',
+							payload: { done: 1 },
+							timestamp: Date.parse('2026-08-14T09:00:00.500Z'),
+						},
+					],
+				}),
+			],
+		});
+		threadRepository.findByParentThreadId.mockResolvedValue([]);
+
+		await service.exportSession(input);
+
+		const hostEventRun = submittedRuns().find(({ name }) => name === 'Host event: test.progress');
+		expect(hostEventRun).toMatchObject({
+			outputs: { payload: { done: 1 } },
+			extra: { metadata: expect.objectContaining({ key: 'build' }) },
 		});
 	});
 
@@ -343,14 +610,14 @@ describe('AgentSessionLangSmithExportService', () => {
 			'LangSmith debug export is not enabled',
 		);
 		expect(agentExecutionService.getThreadDetail).not.toHaveBeenCalled();
-		expect(createRunMock).not.toHaveBeenCalled();
+		expect(batchIngestRunsMock).not.toHaveBeenCalled();
 	});
 
 	it('rejects inaccessible sessions without submitting a run', async () => {
 		const { service } = setup();
 
 		await expect(service.exportSession(input)).rejects.toThrow('Thread "parent-thread" not found');
-		expect(createRunMock).not.toHaveBeenCalled();
+		expect(batchIngestRunsMock).not.toHaveBeenCalled();
 	});
 
 	it('rejects when a child session is still running', async () => {
@@ -369,7 +636,7 @@ describe('AgentSessionLangSmithExportService', () => {
 			threadId === 'parent-thread' ? [childThread] : [],
 		);
 		await expect(child.service.exportSession(input)).rejects.toThrow('Session is still running');
-		expect(createRunMock).not.toHaveBeenCalled();
+		expect(batchIngestRunsMock).not.toHaveBeenCalled();
 	});
 
 	it('rejects when blob-stored execution data is unavailable', async () => {
@@ -384,7 +651,7 @@ describe('AgentSessionLangSmithExportService', () => {
 				"Session couldn't be exported because some execution data is unavailable. Try again.",
 			httpStatusCode: 503,
 		});
-		expect(createRunMock).not.toHaveBeenCalled();
+		expect(batchIngestRunsMock).not.toHaveBeenCalled();
 	});
 
 	it('rejects cyclic child links without submitting a run', async () => {
@@ -410,7 +677,7 @@ describe('AgentSessionLangSmithExportService', () => {
 		await expect(service.exportSession(input)).rejects.toThrow(
 			'Agent session contains a cyclic child link',
 		);
-		expect(createRunMock).not.toHaveBeenCalled();
+		expect(batchIngestRunsMock).not.toHaveBeenCalled();
 	});
 
 	it('returns a retryable error when LangSmith submission fails', async () => {
@@ -420,10 +687,253 @@ describe('AgentSessionLangSmithExportService', () => {
 			executions: [makeExecution({ timeline: [] })],
 		});
 		threadRepository.findByParentThreadId.mockResolvedValue([]);
-		createRunMock.mockRejectedValueOnce(new Error('upstream unavailable'));
+		batchIngestRunsMock.mockRejectedValueOnce(new Error('upstream unavailable'));
 
 		await expect(service.exportSession(input)).rejects.toThrow(
 			"Session couldn't be sent to LangSmith. Try again.",
 		);
+	});
+});
+
+describe('AgentSessionLangSmithExportService.exportTurn', () => {
+	const turnInput = {
+		projectId: 'project-1',
+		agentId: 'parent-agent',
+		threadId: 'parent-thread',
+		executionId: 'turn-2',
+		tokenSubject: 'user-1',
+		includeChildSession: async () => true,
+	};
+
+	beforeEach(() => {
+		batchIngestRunsMock.mockReset();
+		setN8nVersion('1.2.3');
+	});
+
+	function setupTurns(executions: AgentExecution[], thread = makeThread()) {
+		const result = setup();
+		result.threadRepository.findOneBy.mockResolvedValue(thread);
+		result.agentExecutionService.getThreadDetail.mockResolvedValue({ thread, executions });
+		result.threadRepository.findByParentThreadId.mockResolvedValue([]);
+		return result;
+	}
+
+	const firstTurn = () =>
+		makeExecution({ id: 'turn-1', userMessage: 'First question', timeline: [] });
+	const secondTurn = () =>
+		makeExecution({ id: 'turn-2', userMessage: 'Second question', timeline: [] });
+	const delegatingTurn = () =>
+		makeExecution({
+			id: 'turn-2',
+			timeline: [
+				{
+					type: 'tool-call',
+					kind: 'tool',
+					name: 'delegate_subagent',
+					toolCallId: 'configured-child',
+					input: { task: 'Research' },
+					output: { threadId: 'child-thread', answer: 'Done' },
+					startTime: 1,
+					endTime: 2,
+					success: true,
+				},
+			],
+		});
+
+	function setupDelegation(childExecution: AgentExecution) {
+		const result = setup();
+		const parentThread = makeThread();
+		const childThread = makeThread({
+			id: 'child-thread',
+			agentId: 'child-agent',
+			agentName: 'Child Agent',
+			parentThreadId: 'parent-thread',
+			parentAgentId: 'parent-agent',
+		});
+		result.threadRepository.findOneBy.mockResolvedValue(parentThread);
+		result.agentExecutionService.getThreadDetail.mockImplementation(async (threadId) =>
+			threadId === 'parent-thread'
+				? { thread: parentThread, executions: [delegatingTurn()] }
+				: { thread: childThread, executions: [childExecution] },
+		);
+		result.threadRepository.findByParentThreadId.mockImplementation(async (threadId) =>
+			threadId === 'parent-thread' ? [childThread] : [],
+		);
+		return result;
+	}
+
+	it('exports only the requested turn as the root run', async () => {
+		const { service } = setupTurns([firstTurn(), secondTurn()]);
+
+		await service.exportTurn(turnInput);
+
+		const runs = submittedRuns();
+		expect(runs[0]).toMatchObject({
+			name: 'Agent turn',
+			inputs: { message: 'Second question' },
+			extra: {
+				metadata: {
+					executionId: 'turn-2',
+					threadId: 'parent-thread',
+					agentId: 'parent-agent',
+					agentName: 'Parent Agent',
+					projectId: 'project-1',
+					n8nVersion: '1.2.3',
+				},
+			},
+		});
+		expect(runs[0].parent_run_id).toBeUndefined();
+		expect(JSON.stringify(runs)).not.toContain('First question');
+	});
+
+	it('sends collected turns to their own project, apart from manual exports', async () => {
+		const { service } = setupTurns([secondTurn()]);
+
+		await service.exportTurn(turnInput);
+
+		const runs = submittedRuns();
+		expect(runs.length).toBeGreaterThan(0);
+		expect(runs.every((run) => run.session_name === 'n8n-user-agents')).toBe(true);
+	});
+
+	it('tags a collected turn with its agent and instance, and keeps where the turn came from', async () => {
+		const { service } = setupTurns([secondTurn()]);
+
+		await service.exportTurn(turnInput);
+
+		expect(submittedRuns()[0]).toMatchObject({
+			tags: ['agent-trace-collection', 'agent:parent-agent'],
+			extra: { metadata: { source: 'chat', traceCollection: true, instanceId: 'instance-1' } },
+		});
+	});
+
+	it('reads a private session through its owner', async () => {
+		const { service, agentExecutionService } = setupTurns(
+			[secondTurn()],
+			makeThread({ accessScope: 'user', ownerId: 'owner-1' }),
+		);
+
+		await service.exportTurn(turnInput);
+
+		expect(agentExecutionService.getThreadDetail).toHaveBeenCalledWith(
+			'parent-thread',
+			'project-1',
+			'parent-agent',
+			'owner-1',
+		);
+	});
+
+	it('ignores a later turn that is still running', async () => {
+		const { service } = setupTurns([
+			secondTurn(),
+			makeExecution({ id: 'turn-3', status: 'running', timeline: null }),
+		]);
+
+		await service.exportTurn(turnInput);
+
+		expect(batchIngestRunsMock).toHaveBeenCalled();
+		expect(JSON.stringify(submittedRuns())).not.toContain('turn-3');
+	});
+
+	it('nests the sub-agent session that the turn delegated to', async () => {
+		const { service } = setupDelegation(
+			makeExecution({ id: 'child-turn', threadId: 'child-thread' }),
+		);
+
+		await service.exportTurn(turnInput);
+
+		const names = submittedRuns().map((run) => run.name);
+		expect(names.slice(0, 3)).toEqual([
+			'Agent turn',
+			'delegate_subagent',
+			'Agent session: Child Agent',
+		]);
+	});
+
+	it('leaves out a sub-agent session that is still running', async () => {
+		const { service, agentExecutionService } = setupDelegation(
+			makeExecution({ id: 'child-turn', status: 'running', timeline: null }),
+		);
+
+		await service.exportTurn(turnInput);
+
+		expect(agentExecutionService.getThreadDetail).toHaveBeenCalledTimes(2);
+		expect(submittedRuns().map((run) => run.name)).not.toContain('Agent session: Child Agent');
+	});
+
+	it('leaves out a sub-agent session whose agent did not opt in', async () => {
+		const { service, agentExecutionService } = setupDelegation(
+			makeExecution({ id: 'child-turn', threadId: 'child-thread' }),
+		);
+
+		await service.exportTurn({
+			...turnInput,
+			includeChildSession: async (agentId) => agentId !== 'child-agent',
+		});
+
+		expect(agentExecutionService.getThreadDetail).toHaveBeenCalledTimes(1);
+		expect(submittedRuns().map((run) => run.name)).not.toContain('Agent session: Child Agent');
+	});
+
+	it('leaves out a nested sub-agent session whose agent did not opt in', async () => {
+		const { service, agentExecutionService, threadRepository } = setupDelegation(
+			makeExecution({ id: 'child-turn', threadId: 'child-thread' }),
+		);
+		const childThread = makeThread({
+			id: 'child-thread',
+			agentId: 'child-agent',
+			agentName: 'Child Agent',
+			parentThreadId: 'parent-thread',
+			parentAgentId: 'parent-agent',
+		});
+		const grandchildThread = makeThread({
+			id: 'grandchild-thread',
+			agentId: 'grandchild-agent',
+			agentName: 'Grandchild Agent',
+			parentThreadId: 'child-thread',
+			parentAgentId: 'child-agent',
+		});
+		threadRepository.findByParentThreadId.mockImplementation(async (threadId) => {
+			if (threadId === 'parent-thread') return [childThread];
+			if (threadId === 'child-thread') return [grandchildThread];
+			return [];
+		});
+		agentExecutionService.getThreadDetail.mockImplementation(async (threadId) => {
+			if (threadId === 'parent-thread')
+				return { thread: makeThread(), executions: [delegatingTurn()] };
+			if (threadId === 'child-thread') {
+				return {
+					thread: childThread,
+					executions: [makeExecution({ id: 'child-turn', threadId: 'child-thread' })],
+				};
+			}
+			return {
+				thread: grandchildThread,
+				executions: [makeExecution({ id: 'grandchild-turn', threadId: 'grandchild-thread' })],
+			};
+		});
+
+		await service.exportTurn({
+			...turnInput,
+			includeChildSession: async (agentId) => agentId !== 'grandchild-agent',
+		});
+
+		const names = submittedRuns().map((run) => run.name);
+		expect(names).toContain('Agent session: Child Agent');
+		expect(names).not.toContain('Agent session: Grandchild Agent');
+	});
+
+	it('rejects when the turn is not in the session', async () => {
+		const { service } = setupTurns([firstTurn()]);
+
+		await expect(service.exportTurn(turnInput)).rejects.toThrow(NotFoundError);
+		expect(batchIngestRunsMock).not.toHaveBeenCalled();
+	});
+
+	it('rejects before loading data when the AI proxy is disabled', async () => {
+		const { service, threadRepository } = setup({ proxyEnabled: false });
+
+		await expect(service.exportTurn(turnInput)).rejects.toThrow(NotFoundError);
+		expect(threadRepository.findOneBy).not.toHaveBeenCalled();
 	});
 });

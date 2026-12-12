@@ -7,6 +7,7 @@
 | clientId | varchar |  | false |  | [public.oauth_clients](public.oauth_clients.md) |  |
 | grantedAt | bigint |  | false |  |  | Unix timestamp in milliseconds |
 | id | integer |  | false |  |  |  |
+| lastUsedAt | timestamp(3) with time zone |  | true |  |  | Last time the client used this grant on the instance MCP server or a workflow trigger; NULL if never |
 | scope | json |  | false |  |  | OAuth scopes granted on the consent screen |
 | userId | uuid |  | false |  | [public.user](public.user.md) |  |
 
@@ -43,6 +44,7 @@ erDiagram
   varchar clientId FK
   bigint grantedAt
   integer id
+  timestamp_3__with_time_zone lastUsedAt
   json scope
   uuid userId FK
 }
@@ -55,6 +57,7 @@ erDiagram
   boolean isFirstParty
   varchar_255_ name
   json redirectUris
+  uuid serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
   timestamp_3__with_time_zone updatedAt
 }
@@ -64,6 +67,7 @@ erDiagram
   varchar_255_ email
   varchar_32_ firstName
   uuid id
+  varchar_16_ kind
   date lastActiveAt
   varchar_32_ lastName
   boolean mfaEnabled
@@ -72,6 +76,7 @@ erDiagram
   varchar_255_ password
   json personalizationAnswers
   varchar_128_ roleSlug FK
+  integer sessionGeneration
   json settings
   timestamp_3__with_time_zone updatedAt
 }

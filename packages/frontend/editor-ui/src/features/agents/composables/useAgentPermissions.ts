@@ -5,7 +5,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 
 type AgentMutationKey = 'create' | 'update' | 'delete' | 'publish' | 'unpublish';
-type AgentPermissionKey = AgentMutationKey | 'execute';
+type AgentPermissionKey = AgentMutationKey | 'execute' | 'read';
 
 export type AgentPermissions = Record<`can${Capitalize<AgentPermissionKey>}`, ComputedRef<boolean>>;
 
@@ -49,5 +49,19 @@ export function useAgentPermissions(
 		canPublish: pick('publish'),
 		canUnpublish: pick('unpublish'),
 		canExecute: computed(() => hasScope('execute')),
+		canRead: computed(() => hasScope('read')),
 	};
+}
+
+// Sidebar n8n Chat lists agents the user can talk to. That reach is
+// `agent:execute` on the user or on any project they belong to.
+export function useCanExecuteAnyAgent(): ComputedRef<boolean> {
+	const projectsStore = useProjectsStore();
+	const usersStore = useUsersStore();
+	return computed(() => {
+		if (getResourcePermissions(usersStore.currentUser?.globalScopes).agent.execute) return true;
+		return projectsStore.myProjects.some(
+			(project) => getResourcePermissions(project.scopes).agent.execute,
+		);
+	});
 }

@@ -2,6 +2,10 @@ import type { BaseChatMemory } from '@langchain/community/memory/chat_memory';
 import pick from 'lodash/pick';
 import { autoSaveHighlightedDataProperty } from 'n8n-nodes-base/dist/utils/highlightedData';
 import {
+	DEFAULT_TRUSTED_SOURCE_ID,
+	listRedirectLoginTrustedSources,
+} from 'n8n-nodes-base/dist/utils/trusted-source';
+import {
 	Node,
 	NodeConnectionTypes,
 	NodeOperationError,
@@ -31,6 +35,7 @@ import { Container } from '@n8n/di';
 
 import { buildChatShellViewModel, connectBarText } from './connect-panel';
 import { cssVariables } from './constants';
+import { ChatTriggerAuthorizationError } from './error';
 import {
 	establishChatSessionIdentity,
 	handleChatTokenRefresh,
@@ -41,7 +46,6 @@ import {
 	buildChatRefreshUrl,
 	buildInnerFrameSrc,
 	CHAT_FRAME_SANDBOX,
-	isChatOAuth2Enabled,
 	isChatRefreshRequest,
 	isShellInnerRequest,
 } from './shell';
@@ -56,10 +60,9 @@ const isPublicChatTriggerDisabled = () => Container.get(ChatTriggerConfig).disab
  * Under `n8nUserAuth` the `user` key belongs to the server. The item's `json` starts as
  * the caller's own request body, so any `user` the caller sent is dropped — whether or
  * not a verified one replaces it, since a workflow reading `json.user` must never get an
- * attacker-controlled value in the slot the trusted one occupies. That holds even when
- * the rollout flag is off and no verified value is written: the flag can change under a
- * workflow that already trusts the key. Under the other auth modes no server identity
- * exists, `user` is ordinary body data, and the body passes through untouched.
+ * attacker-controlled value in the slot the trusted one occupies. Under the other auth
+ * modes no server identity exists, `user` is ordinary body data, and the body passes
+ * through untouched.
  *
  * Only a plain object body is merged into. A string (`text/plain`), a scalar or an array
  * body can carry no `user` key, and object rest would silently shred it into
@@ -101,9 +104,6 @@ const includeUserInOutputOption: INodeProperties = {
 	name: 'includeUserInOutput',
 	type: 'boolean',
 	default: true,
-	// Hidden until the chat OAuth2 rollout reaches GA. Display only — `webhook()`
-	// checks the same flag itself.
-	envFeatureFlag: 'CHAT_TRIGGER_OAUTH2',
 	// No `mode` gate, unlike its neighbour: `n8nUserAuth` also works in `webhook`
 	// mode through the cookie check, and that path emits an item too.
 	description: "Whether to include the logged-in user's ID, email and name in the trigger output",
@@ -144,7 +144,7 @@ const respondNodesResponseMode = {
 };
 
 const responseModeBuilderHint =
-	"'streaming' (preferred for Agent-backed chats): the connected Agent streams its reply to the widget directly — no extra wiring. Place logging or side-effects on a PARALLEL branch off the trigger or Agent, never inline after the Agent. 'lastNode': the last-executed node's output is sent to the widget — that node MUST emit `{ output: '<reply text>' }` (typically the Agent itself, or a Set node re-shaping data). NEVER terminate the chain with a Data Table insert, HTTP Request, or other side-effect node — their output is not a chat reply and the widget will error. 'responseNodes' / 'responseNode': requires explicit response nodes inside the flow (`@n8n/n8n-nodes-langchain.chat` for chat-hub mode, `n8n-nodes-base.respondToWebhook` for webhook mode).";
+	"'streaming' (preferred for Agent-backed chats): the connected Agent streams its reply to the widget directly — no extra wiring. Place logging or side-effects on a PARALLEL branch off the trigger or Agent, never inline after the Agent. 'lastNode': the last-executed node's output is sent to the widget — that node MUST emit `{ output: '<reply text>' }` (typically the Agent itself, or a Set node re-shaping data). NEVER terminate the chain with a Data Table insert, HTTP Request, or other side-effect node — their output is not a chat reply and the widget will error. 'responseNodes': requires one or more `@n8n/n8n-nodes-langchain.chat` nodes inside the flow (hosted and embedded mode). 'responseNode': requires a `n8n-nodes-base.respondToWebhook` node.";
 
 const commonOptionsFields: INodeProperties[] = [
 	// CORS parameters are only valid for when chat is used in hosted or webhook mode
@@ -296,9 +296,16 @@ ${cssVariables}
 ];
 
 export class ChatTrigger extends Node {
+	methods = {
+		loadOptions: {
+			listTrustedSources: listRedirectLoginTrustedSources,
+		},
+	};
+
 	description: INodeTypeDescription = {
 		displayName: 'Chat Trigger',
 		name: 'chatTrigger',
+		schemaPath: 'trigger/ChatTrigger/ChatTrigger',
 		icon: 'node:chat-trigger',
 		iconColor: 'black',
 		group: ['trigger'],
@@ -512,6 +519,24 @@ export class ChatTrigger extends Node {
 				},
 				description:
 					'Whether the triggering user must also have permission to execute the workflow in the project it belongs to',
+			},
+			{
+				displayName: 'Trusted Source Name or ID',
+				name: 'trustedSource',
+				type: 'options',
+				typeOptions: { loadOptionsMethod: 'listTrustedSources' },
+				default: DEFAULT_TRUSTED_SOURCE_ID,
+				displayOptions: {
+					show: {
+						authentication: ['n8nUserAuth'],
+						mode: ['hostedChat'],
+						public: [true],
+					},
+				},
+				// The resolvers read the raw value without an execution context, so it must be static.
+				noDataExpression: true,
+				// eslint-disable-next-line n8n-nodes-base/node-param-description-wrong-for-dynamic-options
+				description: 'The identity provider the visitor signs in with',
 			},
 			{
 				...includeUserInOutputOption,
@@ -813,7 +838,12 @@ export class ChatTrigger extends Node {
 						displayName: 'Response Mode',
 						name: 'responseMode',
 						type: 'options',
-						options: [lastNodeResponseMode, streamingResponseMode, respondToWebhookResponseMode],
+						options: [
+							lastNodeResponseMode,
+							streamingResponseMode,
+							respondToWebhookResponseMode,
+							respondNodesResponseMode,
+						],
 						default: 'lastNode',
 						description: 'When and how to respond to the chat',
 						displayOptions: { show: { '/mode': ['webhook'], '/availableInChat': [false] } },
@@ -823,7 +853,7 @@ export class ChatTrigger extends Node {
 						displayName: 'Response Mode',
 						name: 'responseMode',
 						type: 'options',
-						options: [streamingResponseMode, lastNodeResponseMode],
+						options: [streamingResponseMode, lastNodeResponseMode, respondNodesResponseMode],
 						default: 'streaming',
 						description: 'When and how to respond to the chat',
 						displayOptions: { show: { '/mode': ['webhook'], '/availableInChat': [true] } },
@@ -929,6 +959,12 @@ export class ChatTrigger extends Node {
 
 		const mode = ctx.getMode() === 'manual' ? 'test' : 'production';
 
+		// The GET `setup` route only serves the hosted chat page. Other modes have no handler for it.
+		if (ctx.getWebhookName() === 'setup' && nodeMode !== 'hostedChat') {
+			res.status(404).end();
+			return { noWebhookResponse: true };
+		}
+
 		// Only the editor's session-scoped canvas test route may execute a non-public chat
 		if (!isPublic && (mode !== 'test' || !ctx.isChatSessionTest())) {
 			res.status(404).end();
@@ -960,13 +996,14 @@ export class ChatTrigger extends Node {
 		const loadPreviousSession = options.loadPreviousSession;
 		assertValidLoadPreviousSessionOption(loadPreviousSession, ctx.getNode());
 
-		const enableStreaming = availableInChat
-			? !options.responseMode || options.responseMode === 'streaming'
-			: options.responseMode === 'streaming';
-
 		const req = ctx.getRequestObject();
 		const webhookName = ctx.getWebhookName();
 		const bodyData = ctx.getBodyData() ?? {};
+		const enableStreaming =
+			bodyData.action !== 'loadPreviousSession' &&
+			(availableInChat
+				? !options.responseMode || options.responseMode === 'streaming'
+				: options.responseMode === 'streaming');
 
 		const authentication = ctx.getNodeParameter('authentication', 'none');
 		let authedUser: IUser | undefined;
@@ -978,7 +1015,7 @@ export class ChatTrigger extends Node {
 			// report them under the same conditions production would. This lookup is identity,
 			// not authorization: it stays outside the `catch` below, which reads its error as
 			// an auth challenge and would answer with an undefined status code.
-			if (isChatOAuth2Enabled() && authentication === 'n8nUserAuth') {
+			if (authentication === 'n8nUserAuth') {
 				authedUser = await ctx.getTestWebhookUser?.();
 			}
 		} else {
@@ -989,8 +1026,12 @@ export class ChatTrigger extends Node {
 					// Realm is scoped per webhook so browsers don't reuse cached credentials across chats sharing an origin
 					const webhookId = ctx.getNode().webhookId;
 					const realm = webhookId ? `Webhook ${webhookId}` : 'Webhook';
+					const challenge =
+						error instanceof ChatTriggerAuthorizationError && error.challenge
+							? error.challenge
+							: `Basic realm="${realm}"`;
 					res.writeHead((error as IDataObject).responseCode as number, {
-						'www-authenticate': `Basic realm="${realm}"`,
+						'www-authenticate': challenge,
 					});
 					res.end((error as IDataObject).message as string);
 					return { noWebhookResponse: true };
@@ -1029,7 +1070,7 @@ export class ChatTrigger extends Node {
 				// success channel, `localStorage`), so nothing author-shaped may live there.
 				let frameIdentity: ChatFrameIdentity | undefined;
 
-				if (isChatOAuth2Enabled() && authentication === 'n8nUserAuth') {
+				if (authentication === 'n8nUserAuth') {
 					const resourceUrl = ctx.getWebhookResourceUrl('default');
 					if (!resourceUrl) {
 						throw new NodeOperationError(ctx.getNode(), 'Default webhook url not set');
@@ -1103,6 +1144,10 @@ export class ChatTrigger extends Node {
 					// By header as well as by the iframe's attribute, so the document has no
 					// origin even if the attribute is ever stripped.
 					res.setHeader('Content-Security-Policy', `sandbox ${CHAT_FRAME_SANDBOX}`);
+				} else {
+					// The webhook route sandboxes every response. This page keeps its origin,
+					// because the widget keeps the session in `localStorage`.
+					res.removeHeader('Content-Security-Policy');
 				}
 
 				const page = createPage({
@@ -1201,17 +1246,13 @@ export class ChatTrigger extends Node {
 		const isMultipart = req.contentType === 'multipart/form-data';
 		const item = isMultipart ? await this.handleFormData(ctx) : { json: bodyData };
 
-		// Ownership of the `user` key follows the auth mode alone, never the rollout flag. A
-		// workflow built while the flag was on keeps trusting `json.user`, and it travels
-		// between instances — export/import, a rollback, drifted env on one main — while the
-		// env var does not. So a claimed `user` is dropped on every `n8nUserAuth` chat.
+		// Ownership of the `user` key follows the auth mode alone. So a claimed `user` is
+		// dropped on every `n8nUserAuth` chat, regardless of what the caller sent.
 		const serverOwnsUserKey = authentication === 'n8nUserAuth';
-		// Only writing the verified identity is gated until GA. The declared `default` drives
-		// the editor alone; an absent parameter resolves to this fallback, so it is what
-		// decides for a node that never had the key saved.
+		// The declared `default` drives the editor alone; an absent parameter resolves to
+		// this fallback, so it is what decides for a node that never had the key saved.
 		const includeUser =
 			serverOwnsUserKey &&
-			isChatOAuth2Enabled() &&
 			ctx.getNodeParameter('includeUserInOutput', ctx.getNode().typeVersion >= 1.5) !== false;
 
 		// The single merge point for all three emission paths — see `withAuthenticatedUser`.

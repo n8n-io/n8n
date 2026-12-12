@@ -4,14 +4,18 @@ import { createComponentRenderer } from '@/__tests__/render';
 import SourceControlPushModal from './SourceControlPushModal.vue';
 import { createTestingPinia } from '@pinia/testing';
 import { createEventBus } from '@n8n/utils/event-bus';
+import { SOURCE_CONTROL_PUSH_REMOTE_AHEAD_REASON } from '@n8n/api-types';
 import type { SourceControlledFile } from '@n8n/api-types';
+import { ResponseError } from '@n8n/rest-api-client';
 import { useSourceControlStore } from '../sourceControl.store';
 import { mockedStore } from '@/__tests__/utils';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
-import { reactive } from 'vue';
+import { nextTick, reactive } from 'vue';
+import { useUIStore } from '@/app/stores/ui.store';
+import { SOURCE_CONTROL_PUSH_MODAL_KEY } from '../sourceControl.constants';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { defaultSettings } from '@n8n/frontend-test-utils';
 
@@ -61,14 +65,16 @@ vi.mock('@/app/composables/useLoadingService', () => ({
 	}),
 }));
 
+const toastMock = vi.hoisted(() => ({
+	showMessage: vi.fn(),
+	showError: vi.fn(),
+	showSuccess: vi.fn(),
+	showToast: vi.fn(),
+	clear: vi.fn(),
+}));
+
 vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({
-		showMessage: vi.fn(),
-		showError: vi.fn(),
-		showSuccess: vi.fn(),
-		showToast: vi.fn(),
-		clear: vi.fn(),
-	}),
+	useToast: () => toastMock,
 }));
 
 let telemetry: ReturnType<typeof useTelemetry>;
@@ -103,11 +109,15 @@ const projects = [
 		id: '1',
 		name: 'Nathan member',
 		type: 'personal',
+		role: 'project:personalOwner',
+		scopes: ['sourceControl:push'],
 	},
 	{
 		id: '2',
 		name: 'Other project',
 		type: 'team',
+		role: 'project:admin',
+		scopes: ['sourceControl:push'],
 	},
 ] as const;
 
@@ -116,16 +126,16 @@ const renderModal = createComponentRenderer(SourceControlPushModal, {
 		stubs: {
 			DynamicScroller: DynamicScrollerStub,
 			DynamicScrollerItem: DynamicScrollerItemStub,
-			Modal: {
-				template: `
-					<div>
-						<slot name="header" />
-						<slot name="title" />
-						<slot name="content" />
-						<slot name="footer" />
-					</div>
-				`,
+			Dialog: {
+				props: ['open'],
+				emits: ['update:open'],
+				template:
+					'<div role="dialog" :data-open="String(open === true)"><button type="button" data-test-id="stub-dialog-request-close" @click="$emit(\'update:open\', false)"></button><slot /></div>',
 			},
+			DialogHeader: { template: '<div><slot /></div>' },
+			DialogTitle: { template: '<h2><slot /></h2>' },
+			DialogDescription: { template: '<p><slot /></p>' },
+			DialogFooter: { template: '<div><slot /></div>' },
 			RouterLink: {
 				template: '<a><slot /></a>',
 				props: ['to'],
@@ -177,6 +187,75 @@ describe('SourceControlPushModal', () => {
 
 		await waitFor(() => {
 			expect(getByText('Commit and push changes')).toBeInTheDocument();
+		});
+	});
+
+	it('follows the modal store and closes through the router', async () => {
+		const files: SourceControlledFile[] = [
+			{
+				id: 'workflow-open',
+				name: 'Open workflow',
+				type: 'workflow',
+				status: 'modified',
+				location: 'local',
+				conflict: false,
+				file: '/workflow-open.json',
+				updatedAt: '2024-09-20T10:31:40.000Z',
+			},
+		];
+		sourceControlStore.getAggregatedStatus.mockResolvedValue(files);
+
+		const { getByRole, getByTestId } = renderModal({
+			pinia,
+			props: {
+				data: {
+					eventBus,
+					status: files,
+				},
+			},
+		});
+
+		await waitFor(() => {
+			expect(getByRole('dialog')).toHaveAttribute('data-open', 'false');
+		});
+
+		const uiStore = useUIStore();
+		uiStore.modalStateById[SOURCE_CONTROL_PUSH_MODAL_KEY] = { open: true };
+		await nextTick();
+		expect(getByRole('dialog')).toHaveAttribute('data-open', 'true');
+
+		await userEvent.click(getByTestId('stub-dialog-request-close'));
+
+		expect(mockRouterInstance.back).toHaveBeenCalled();
+		expect(uiStore.closeModal).toHaveBeenCalledWith(SOURCE_CONTROL_PUSH_MODAL_KEY);
+	});
+
+	it.each(['created', 'modified'] as const)('shows the correct badge for %s', async (status) => {
+		const files: SourceControlledFile[] = [
+			{
+				id: 'workflow-status',
+				name: 'Status workflow',
+				type: 'workflow',
+				status,
+				location: 'local',
+				conflict: false,
+				file: '/workflow-status.json',
+				updatedAt: '2024-09-20T10:31:40.000Z',
+			},
+		];
+		sourceControlStore.getAggregatedStatus.mockResolvedValue(files);
+
+		const { getByText } = renderModal({
+			pinia,
+			props: { data: { eventBus, status: files } },
+		});
+
+		await waitFor(() => {
+			const fileRow = getByText('Status workflow').closest('[data-workflow-id]');
+			const badge = fileRow?.querySelector('.n8n-badge');
+			expect(badge).toBeInTheDocument();
+			expect(badge).toHaveTextContent(status === 'created' ? 'New' : 'Modified');
+			expect(badge?.className).toContain(status === 'created' ? 'success' : 'warning');
 		});
 	});
 
@@ -534,9 +613,80 @@ describe('SourceControlPushModal', () => {
 				commitMessage,
 				// All files including credentials should be pushed (credentials now selected by default)
 				fileNames: expect.arrayContaining(status),
-				force: true,
+				acceptConflicts: true,
 			}),
 		);
+	});
+
+	describe('rejected push', () => {
+		const status: SourceControlledFile[] = [
+			{
+				id: 'variables',
+				name: 'variables',
+				type: 'variables',
+				status: 'modified',
+				location: 'local',
+				conflict: false,
+				file: '/home/user/.n8n/git/variables.json',
+				updatedAt: '2024-09-20T14:42:51.968Z',
+			},
+		];
+
+		const submitPush = async () => {
+			sourceControlStore.getAggregatedStatus.mockResolvedValue(status);
+			const { getByTestId, getByText } = renderModal({
+				pinia,
+				props: { data: { eventBus, status } },
+			});
+			await waitFor(() => {
+				expect(getByText('Commit and push changes')).toBeInTheDocument();
+			});
+			await waitFor(() => {
+				expect(getByTestId('source-control-push-modal-commit')).toBeInTheDocument();
+			});
+			await userEvent.type(getByTestId('source-control-push-modal-commit'), 'commit message');
+			await userEvent.click(getByTestId('source-control-push-modal-submit'));
+		};
+
+		beforeEach(() => {
+			toastMock.showMessage.mockClear();
+			toastMock.showError.mockClear();
+		});
+
+		it('should show the pull-first message when the remote is ahead', async () => {
+			sourceControlStore.pushWorkfolder.mockRejectedValue(
+				new ResponseError('remote ahead', {
+					httpStatusCode: 409,
+					errorCode: 409,
+					meta: { reason: SOURCE_CONTROL_PUSH_REMOTE_AHEAD_REASON },
+				}),
+			);
+
+			await submitPush();
+			expect(sourceControlStore.pushWorkfolder).toHaveBeenCalledTimes(1);
+
+			await waitFor(() => {
+				expect(toastMock.showMessage).toHaveBeenCalledWith(
+					expect.objectContaining({
+						type: 'error',
+						message: expect.stringContaining('Pull the changes first'),
+					}),
+				);
+			});
+			expect(toastMock.showError).not.toHaveBeenCalled();
+		});
+
+		it('should show the generic error for other push failures', async () => {
+			const error = new ResponseError('boom', { httpStatusCode: 400 });
+			sourceControlStore.pushWorkfolder.mockRejectedValue(error);
+
+			await submitPush();
+
+			await waitFor(() => {
+				expect(toastMock.showError).toHaveBeenCalledWith(error, expect.any(String));
+			});
+			expect(toastMock.showMessage).not.toHaveBeenCalled();
+		});
 	});
 
 	it('should allow selecting currentWorkflow and enable commit', async () => {
@@ -1190,7 +1340,7 @@ describe('SourceControlPushModal', () => {
 						expect.objectContaining({ id: 'dt-2', type: 'datatable' }),
 						expect.objectContaining({ id: 'variables', type: 'variables' }),
 					]),
-					force: true,
+					acceptConflicts: true,
 				}),
 			);
 		});
@@ -1278,7 +1428,7 @@ describe('SourceControlPushModal', () => {
 					fileNames: expect.arrayContaining([
 						expect.objectContaining({ id: 'dt-1', type: 'datatable' }),
 					]),
-					force: true,
+					acceptConflicts: true,
 				}),
 			);
 
@@ -1700,6 +1850,112 @@ describe('SourceControlPushModal', () => {
 
 			const items = getAllByTestId('source-control-push-modal-file-checkbox');
 			expect(items).toHaveLength(1);
+		});
+	});
+
+	describe('owner filter scope check', () => {
+		const ownerStatus: SourceControlledFile[] = [
+			{
+				id: 'wf-owner-filter',
+				name: 'My workflow',
+				type: 'workflow',
+				status: 'created',
+				location: 'local',
+				conflict: false,
+				file: '/home/user/.n8n/git/workflows/wf-owner-filter.json',
+				updatedAt: '2024-09-20T10:31:40.000Z',
+			},
+		];
+
+		const renderAndOpenOwnerFilter = async (ownerProjects: ProjectListItem[]) => {
+			const projectsStore = mockedStore(useProjectsStore);
+			projectsStore.searchProjects.mockResolvedValue({
+				count: ownerProjects.length,
+				data: ownerProjects,
+			});
+
+			sourceControlStore.getAggregatedStatus.mockResolvedValue(ownerStatus);
+
+			const rendered = renderModal({
+				pinia,
+				props: {
+					data: {
+						eventBus,
+						status: ownerStatus,
+					},
+				},
+			});
+
+			await waitFor(() => {
+				expect(rendered.getByText('Commit and push changes')).toBeInTheDocument();
+			});
+
+			await waitFor(() => {
+				expect(rendered.getAllByTestId('source-control-push-modal-file-checkbox')).toHaveLength(1);
+			});
+
+			await userEvent.click(rendered.getByTestId('source-control-filter-dropdown'));
+			await userEvent.click(rendered.getByTestId('source-control-push-modal-project-search'));
+
+			return rendered;
+		};
+
+		it('shows a project where a custom role grants the push scope', async () => {
+			const ownerProjects = [
+				{
+					id: 'custom-role-project',
+					name: 'Custom role project',
+					type: 'team',
+					role: 'project:customRole',
+					scopes: ['sourceControl:push'],
+				},
+			] as unknown as ProjectListItem[];
+
+			const { getAllByTestId } = await renderAndOpenOwnerFilter(ownerProjects);
+
+			await waitFor(() => {
+				const options = getAllByTestId('project-sharing-info');
+				expect(options).toHaveLength(1);
+				expect(options[0]).toHaveTextContent('Custom role project');
+			});
+		});
+
+		it('hides a project whose role does not grant the push scope', async () => {
+			const ownerProjects = [
+				{
+					id: 'viewer-project',
+					name: 'Viewer project',
+					type: 'team',
+					role: 'project:viewer',
+					scopes: ['workflow:read'],
+				},
+			] as unknown as ProjectListItem[];
+
+			const { queryAllByTestId } = await renderAndOpenOwnerFilter(ownerProjects);
+
+			await waitFor(() => {
+				expect(queryAllByTestId('project-sharing-info')).toHaveLength(0);
+			});
+		});
+
+		it('shows a project for an instance admin without a project relation', async () => {
+			const ownerProjects = [
+				{
+					id: 'admin-no-relation-project',
+					name: 'Admin no relation project',
+					type: 'team',
+					role: 'global:admin',
+					scopes: ['sourceControl:push'],
+				},
+			] as unknown as ProjectListItem[];
+
+			const { getAllByTestId } = await renderAndOpenOwnerFilter(ownerProjects);
+
+			await waitFor(() => {
+				const options = getAllByTestId('project-sharing-info');
+				expect(options).toHaveLength(1);
+				expect(options[0]).toHaveTextContent('Admin no relation project');
+			});
 		});
 	});
 

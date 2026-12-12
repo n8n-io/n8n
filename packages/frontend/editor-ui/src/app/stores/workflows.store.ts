@@ -8,14 +8,13 @@ import type { INodeUi, IStartRunData, IWorkflowDb } from '@/Interface';
 import type {
 	IExecutionPushResponse,
 	IExecutionResponse,
-	IExecutionsListResponse,
 	IExecutionFlattedResponse,
 } from '@/features/execution/executions/executions.types';
 import type { IWorkflowTemplateNode } from '@n8n/rest-api-client/api/templates';
 import type { WorkflowDataCreate, WorkflowDataUpdate } from '@n8n/rest-api-client/api/workflows';
 import { defineStore } from 'pinia';
 import type { IDataObject, INodeCredentials, IWorkflowSettings } from 'n8n-workflow';
-import { deepCopy } from 'n8n-workflow';
+import { applyVersionedSettings, deepCopy } from 'n8n-workflow';
 
 import { useRootStore } from '@n8n/stores/useRootStore';
 import * as workflowsApi from '@/app/api/workflows';
@@ -26,7 +25,7 @@ import { i18n } from '@n8n/i18n';
 
 import { computed, ref } from 'vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import type { ExecutionRedactionQueryDto, WorkflowPublicationStatus } from '@n8n/api-types';
+import type { ExecutionRedactionQueryDto, WorkflowPublicationDetails } from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { updateCurrentUserSettings } from '@n8n/rest-api-client/api/users';
@@ -115,13 +114,6 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 			...node,
 			credentials: filteredCredentials,
 		};
-	}
-
-	async function getWorkflowFromUrl(url: string, projectId: string): Promise<IWorkflowDb> {
-		return await makeRestApiRequest(rootStore.restApiContext, 'GET', '/workflows/from-url', {
-			url,
-			projectId,
-		});
 	}
 
 	async function fetchLastSuccessfulExecution() {
@@ -249,25 +241,6 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		return newName;
 	}
 
-	// TODO: For sure needs some kind of default filter like last day, with max 10 results, ...
-	async function getPastExecutions(
-		filter: IDataObject,
-		limit: number,
-		lastId?: string,
-		firstId?: string,
-	): Promise<IExecutionsListResponse> {
-		let sendData = {};
-		if (filter) {
-			sendData = {
-				filter,
-				firstId,
-				lastId,
-				limit,
-			};
-		}
-		return await makeRestApiRequest(rootStore.restApiContext, 'GET', '/executions', sendData);
-	}
-
 	async function getExecution(id: string): Promise<IExecutionResponse | undefined> {
 		const response = await makeRestApiRequest<IExecutionFlattedResponse | undefined>(
 			rootStore.restApiContext,
@@ -341,12 +314,25 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 
 		if (id === workflowId.value) {
 			const workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId(id));
+			// An engine change saves a new version. A new version has no name or description yet.
+			const keptVersionData =
+				workflowDocumentStore.versionData?.versionId === updatedWorkflow.versionId
+					? workflowDocumentStore.versionData
+					: null;
 			workflowDocumentStore.setVersionData({
 				versionId: updatedWorkflow.versionId,
-				name: workflowDocumentStore.versionData?.name ?? null,
-				description: workflowDocumentStore.versionData?.description ?? null,
+				name: keptVersionData?.name ?? null,
+				description: keptVersionData?.description ?? null,
 			});
 			workflowDocumentStore.setChecksum(updatedWorkflow.checksum);
+			// The server can change version-scoped settings (a restore sets the engine of the
+			// restored version), so a later settings save must not send the old value back.
+			workflowDocumentStore.setSettings(
+				applyVersionedSettings(
+					workflowDocumentStore.getSettingsSnapshot(),
+					updatedWorkflow.settings ?? {},
+				),
+			);
 		}
 
 		if (
@@ -376,8 +362,8 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		return updatedWorkflow;
 	}
 
-	async function fetchPublicationStatus(id: string): Promise<WorkflowPublicationStatus> {
-		return await makeRestApiRequest<WorkflowPublicationStatus>(
+	async function fetchPublicationStatus(id: string): Promise<WorkflowPublicationDetails> {
+		return await makeRestApiRequest<WorkflowPublicationDetails>(
 			rootStore.restApiContext,
 			'GET',
 			`/workflows/${id}/publication-status`,
@@ -523,7 +509,6 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		isNewWorkflow,
 		isWorkflowSaved,
 		convertTemplateNodeToNodeUi,
-		getWorkflowFromUrl,
 		getActivationError,
 		setWorkflowId,
 		resetWorkflow,
@@ -533,7 +518,6 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		setWorkflowActive,
 		setWorkflowInactive,
 		getDuplicateCurrentWorkflowName,
-		getPastExecutions,
 		getExecution,
 		createNewWorkflow,
 		updateWorkflow,

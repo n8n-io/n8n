@@ -4,7 +4,8 @@ import { useI18n } from '@n8n/i18n';
 import { useAiSimulatedDataGuard } from '@/app/composables/useAiSimulatedDataGuard';
 import { useMessage } from '@/app/composables/useMessage';
 import { useToast } from '@n8n/composables/useToast';
-import { EnterpriseEditionFeature, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { DEBUG_PAYWALL_MODAL_KEY } from '../executions.constants';
 import type { INodeUi } from '@/Interface';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
@@ -43,7 +44,37 @@ export const useExecutionDebugging = () => {
 	);
 
 	const applyExecutionData = async (executionId: string): Promise<void> => {
-		const execution = await workflowsStore.getExecution(executionId);
+		let execution = await workflowsStore.getExecution(executionId);
+
+		// getExecution sends no redaction flag, so it always returns the policy-redacted
+		// payload: every item is an empty placeholder that would overwrite real node data.
+		const redactionInfo = execution?.data?.redactionInfo;
+		if (redactionInfo?.isRedacted) {
+			if (!redactionInfo.canReveal) {
+				// The preview disables the button for this, but the command bar and a pasted
+				// debug URL both reach here directly.
+				toast.showToast({
+					title: i18n.baseText('nodeView.showMessage.debug.redacted.title'),
+					message: i18n.baseText('executionsList.debug.button.redacted.tooltip'),
+					type: 'warning',
+				});
+				await router.push({
+					name: VIEWS.EXECUTION_PREVIEW,
+					params: { workflowId: workflowDocumentStore.value.workflowId, executionId },
+				});
+				return;
+			}
+
+			// An unpermitted reveal request fails and records an audit event, so only ask
+			// for one when canReveal says it will succeed.
+			const unredacted = await workflowsStore.fetchExecutionDataById(executionId, {
+				redactExecutionData: false,
+			});
+			if (unredacted?.data) {
+				execution = unredacted;
+			}
+		}
+
 		const workflowNodes = workflowDocumentStore.value.allNodes;
 
 		if (!execution?.data?.resultData) {

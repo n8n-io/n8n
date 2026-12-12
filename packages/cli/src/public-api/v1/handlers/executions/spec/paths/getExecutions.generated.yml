@@ -2,7 +2,10 @@ operationId: getExecutions
 tags:
   - Executions
 summary: Retrieve all executions
-description: Retrieve all executions from your instance.
+description: |-
+  Retrieve all executions from your instance.
+
+  Requires the `execution:list` API key scope.
 x-required-scope: execution:list
 parameters:
   - $ref: ../../../../shared/spec/parameters/limit.yml
@@ -13,7 +16,7 @@ parameters:
         - 'true'
         - 'false'
       default: 'false'
-      description: Whether or not to include the execution's detailed data.
+      description: Whether or not to include the execution's detailed data
     required: false
     name: includeData
     in: query
@@ -32,7 +35,7 @@ parameters:
       enum:
         - 'true'
         - 'false'
-      description: Controls execution data redaction. When `true`, execution output data is always redacted. When `false`, requests unredacted (revealed) data — requires the `execution:reveal` scope. When omitted, follows the workflow redaction policy.
+      description: Whether to redact execution data. When `true`, execution output data is always redacted. When `false`, requests unredacted (revealed) data — requires the `execution:reveal` scope. When omitted, follows the workflow redaction policy.
     required: false
     name: redactExecutionData
     in: query
@@ -47,13 +50,13 @@ parameters:
         - success
         - unknown
         - waiting
-      description: Status to filter the executions by.
+      description: Status to filter the executions by
     required: false
     name: status
     in: query
   - schema:
       type: string
-      description: Workflow to filter the executions by.
+      description: Workflow to filter the executions by
       example: '1000'
     required: false
     name: workflowId
@@ -67,7 +70,7 @@ parameters:
   - schema:
       type: string
       format: date-time
-      description: Only return executions that started after this time.
+      description: Only return executions that started after this time
       example: 2024-01-01T00:00:00.000Z
     required: false
     name: startedAfter
@@ -75,14 +78,11 @@ parameters:
   - schema:
       type: string
       format: date-time
-      description: Only return executions that started before this time.
+      description: Only return executions that started before this time
       example: 2024-12-31T23:59:59.999Z
     required: false
     name: startedBefore
     in: query
-x-eov-operation-id: unreachable
-x-eov-operation-handler: v1/handlers/decorator-routed.handler
-x-decorator-routed: true
 responses:
   '200':
     description: Operation successful.
@@ -231,3 +231,5 @@ responses:
     $ref: ../../../../shared/spec/responses/forbidden.yml
   '404':
     $ref: ../../../../shared/spec/responses/notFound.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

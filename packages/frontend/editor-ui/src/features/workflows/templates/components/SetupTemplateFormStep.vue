@@ -13,7 +13,7 @@ import type { TemplateCredentialKey } from '../utils/templateTransforms';
 import { I18nT } from 'vue-i18n';
 import type { SetupCredentialsModalSource } from './SetupWorkflowCredentialsModal.vue';
 
-import { N8nHeading } from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
 // Props
 const props = withDefaults(
 	defineProps<{
@@ -21,6 +21,7 @@ const props = withDefaults(
 		credentials: CredentialUsages;
 		selectedCredentialId: string | null;
 		source?: SetupCredentialsModalSource;
+		credentialModalAppendToBody?: boolean;
 	}>(),
 	{
 		selectedCredentialId: null,
@@ -81,13 +82,13 @@ const onCredentialModalOpened = () => {
 
 <template>
 	<li :class="$style.container" data-test-id="setup-credentials-form-step">
-		<N8nHeading tag="h2" size="large">
+		<N8nText tag="h2" step="lg">
 			<div v-if="nodeType" :class="$style.heading" data-test-id="credential-step-heading">
 				<span :class="$style.headingOrder">{{ order }}.</span>
 				<span :class="$style.headingIcon"><NodeIcon :node-type="nodeType" /></span>
 				{{ appName }}
 			</div>
-		</N8nHeading>
+		</N8nText>
 
 		<p :class="$style.description" data-test-id="credential-step-description">
 			<I18nT
@@ -106,6 +107,7 @@ const onCredentialModalOpened = () => {
 				:app-name="appName"
 				:credential-type="props.credentials.credentialType"
 				:selected-credential-id="selectedCredentialId"
+				:credential-modal-append-to-body="credentialModalAppendToBody"
 				@credential-selected="
 					emit('credentialSelected', {
 						credentialUsageKey: $props.credentials.key,
@@ -140,7 +142,7 @@ const onCredentialModalOpened = () => {
 }
 
 .headingOrder {
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 	margin-right: var(--spacing--xs);
 }
 

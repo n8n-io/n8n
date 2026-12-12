@@ -1,4 +1,5 @@
 import express from 'express';
+import { parseHTML } from 'linkedom';
 import request from 'supertest';
 
 import { TEMPLATES_DIR } from '@/constants';
@@ -141,7 +142,7 @@ describe('chat-shell.handlebars', () => {
 				...withOneMissingAccount,
 				ready: true,
 				connectedCount: 1,
-				barText: 'All 1 account connected · ready to chat',
+				barText: 'Account connected · ready to chat',
 				credentials: [
 					{
 						id: 'cred-1',
@@ -159,6 +160,8 @@ describe('chat-shell.handlebars', () => {
 			// The dialog is what carries Disconnect, so Manage has somewhere to land.
 			expect(html).toContain('btn-disconnect');
 			expect(html).toContain('Connected as visitor@example.com');
+			// "All" only reads correctly once there's more than one account to be "all" of.
+			expect(html).toContain('Account connected · ready to chat');
 		});
 
 		it('keeps the control in test mode while accounts are outstanding', async () => {
@@ -497,6 +500,16 @@ describe('chat-shell.handlebars', () => {
 			const row = makeElement({ 'data-row-key': 'cred-1::system-n8n', 'data-id': 'cred-1' });
 			row.querySelector = (selector: string) => (selector === '.connect' ? connectButton : null);
 
+			// The bar's own connect click, captured so a test can trigger the real
+			// single-account round trip (openConnect -> popup -> success signal), the
+			// same path `barText`'s live recompute runs through.
+			const barTextEl = makeElement();
+			const clickHandlers: Array<() => void> = [];
+			const barAction = makeElement();
+			barAction.addEventListener = (type: string, fn: () => void) => {
+				if (type === 'click') clickHandlers.push(fn);
+			};
+
 			const posted: Array<Record<string, unknown>> = [];
 			const frame = {
 				...makeElement(),
@@ -508,10 +521,13 @@ describe('chat-shell.handlebars', () => {
 				'n8n-chat-frame': frame,
 				'n8n-connect-bar': bar,
 				'n8n-connect-overlay': overlay,
+				'n8n-connect-bar-text': barTextEl,
+				'n8n-connect-bar-action': barAction,
 			};
 
 			const listeners: Array<(event: unknown) => void> = [];
 			const opened: string[] = [];
+			const popup = { closed: false };
 			const doc = {
 				getElementById: (id: string) => byId[id] ?? makeElement(),
 				querySelector: (selector: string) => (selector === '.cred-row' ? row : makeElement()),
@@ -529,7 +545,7 @@ describe('chat-shell.handlebars', () => {
 				parent: {},
 				open: (url: string) => {
 					opened.push(url);
-					return null;
+					return popup;
 				},
 			};
 
@@ -561,7 +577,14 @@ describe('chat-shell.handlebars', () => {
 				return opened;
 			}
 
-			return { overlay, opened, send };
+			return {
+				overlay,
+				opened,
+				send,
+				barTextEl,
+				clickConnect: () => clickHandlers.forEach((fn) => fn()),
+				signalSuccess: () => listeners.forEach((fn) => fn({ source: popup, data: 'success' })),
+			};
 		}
 
 		const rejection = (ids: unknown) => ({ type: 'n8n-chat-credentials-rejected', ids });
@@ -637,6 +660,215 @@ describe('chat-shell.handlebars', () => {
 			// No message can undo it: this path only ever disconnects.
 			send(rejection(['cred-1']));
 			expect(rows[0].getAttribute('data-connected')).toBeNull();
+		});
+
+		// "All 1 account connected" reads wrong once the last (only) account connects
+		// live in the browser - the same text `connectBarText` already gets right for
+		// the initial, server-rendered state.
+		it('says "Account connected", not "All 1 account connected", once the only account connects', async () => {
+			const { barTextEl, clickConnect, signalSuccess } = await runSingleAccountBarScript();
+
+			clickConnect();
+			signalSuccess();
+
+			expect(barTextEl.textContent).toBe('Account connected · ready to chat');
+		});
+	});
+
+	describe('the account row', () => {
+		const revokeUrl = 'http://localhost:5678/rest/credentials/cred-1/revoke?resolverId=system-n8n';
+
+		type FetchResult = { status: number; body?: unknown } | Error;
+
+		/**
+		 * Runs the bar script against a real DOM with one connected account. Each fetch
+		 * waits until the test settles it, so a test can look at the row mid-request.
+		 */
+		async function runConnectedBar() {
+			const html = await renderView({
+				...withOneMissingAccount,
+				ready: true,
+				connectedCount: 1,
+				credentials: [
+					{
+						key: 'cred-1::system-n8n',
+						id: 'cred-1',
+						name: 'Slack account',
+						connected: true,
+						initial: 'S',
+						account: 'visitor@example.com',
+						resolverId: 'system-n8n',
+						revokeUrl,
+					},
+				],
+			});
+			const source = html.slice(html.lastIndexOf('<script>') + '<script>'.length);
+			const js = source.slice(0, source.indexOf('</script>'));
+			const { window, document } = parseHTML(html);
+
+			const requests: Array<{ url: string; method: string; settle: (r: FetchResult) => void }> = [];
+			const fetch = async (url: string, init: { method: string }) =>
+				await new Promise<Response>((resolve, reject) => {
+					requests.push({
+						url,
+						method: init.method,
+						settle: (result) => {
+							if (result instanceof Error) reject(result);
+							else {
+								const body = result.status === 204 ? null : JSON.stringify(result.body ?? {});
+								resolve(new Response(body, { status: result.status }));
+							}
+						},
+					});
+				});
+
+			const popup = { closed: false, location: '', close: vi.fn() };
+			window.open = vi.fn(() => popup) as unknown as typeof window.open;
+
+			// eslint-disable-next-line @typescript-eslint/no-implied-eval
+			new Function(
+				'window',
+				'document',
+				'setTimeout',
+				'setInterval',
+				'clearTimeout',
+				'clearInterval',
+				'fetch',
+				'localStorage',
+				'BroadcastChannel',
+				js,
+			)(
+				window,
+				document,
+				() => 0,
+				() => 0,
+				() => {},
+				() => {},
+				fetch,
+				{ getItem: () => 'browser-1' },
+				undefined,
+			);
+
+			const row = () => document.querySelector('.cred-row')!;
+			const click = (selector: string) =>
+				row()
+					.querySelector(selector)!
+					.dispatchEvent(new window.Event('click', { bubbles: true }));
+			return {
+				requests,
+				popup,
+				row,
+				click,
+				clickDisconnect: () => click('.btn-disconnect'),
+				flush: async () => await new Promise((resolve) => setImmediate(resolve)),
+				status: () => row().querySelector('.cred-sub')!.textContent,
+				error: () => row().querySelector('.cred-error'),
+			};
+		}
+
+		describe('Disconnect', () => {
+			it('shows a pending state and sends one request when clicked twice', async () => {
+				const bar = await runConnectedBar();
+
+				bar.clickDisconnect();
+				bar.clickDisconnect();
+
+				expect(bar.requests).toHaveLength(1);
+				expect(bar.requests[0]).toMatchObject({
+					url: `${revokeUrl}&authSource=cookie`,
+					method: 'DELETE',
+				});
+				expect(bar.status()).toBe('Disconnecting…');
+				expect(bar.row().getAttribute('data-pending')).toBe('true');
+			});
+
+			it.each([204, 404])('marks the account as not connected on a %s', async (status) => {
+				const bar = await runConnectedBar();
+
+				bar.clickDisconnect();
+				bar.requests[0].settle({ status });
+				await bar.flush();
+
+				expect(bar.row().getAttribute('data-connected')).toBeNull();
+				expect(bar.status()).toBe('Not connected');
+				expect(bar.error()).toBeNull();
+			});
+
+			it.each([
+				['a server error', { status: 500 }, "Couldn't disconnect. Try again."],
+				['a network error', new Error('offline'), "Couldn't disconnect. Try again."],
+				['a 401', { status: 401 }, 'Your session expired. Reload the page to try again.'],
+			])(
+				'keeps the account connected and shows an error on %s',
+				async (_label, result, message) => {
+					const bar = await runConnectedBar();
+
+					bar.clickDisconnect();
+					bar.requests[0].settle(result);
+					await bar.flush();
+
+					expect(bar.row().getAttribute('data-connected')).toBe('true');
+					expect(bar.row().getAttribute('data-pending')).toBeNull();
+					expect(bar.status()).toBe('Connected as visitor@example.com');
+					expect(bar.error()?.textContent).toBe(message);
+					expect(bar.error()?.getAttribute('role')).toBe('alert');
+				},
+			);
+		});
+
+		describe('Connect after a disconnect', () => {
+			async function disconnected() {
+				const bar = await runConnectedBar();
+				bar.clickDisconnect();
+				bar.requests[0].settle({ status: 204 });
+				await bar.flush();
+				bar.requests.length = 0;
+				return bar;
+			}
+
+			it('sends one request when clicked twice', async () => {
+				const bar = await disconnected();
+
+				bar.click('.connect');
+				bar.click('.connect');
+
+				expect(bar.requests).toHaveLength(1);
+				expect(bar.requests[0]).toMatchObject({
+					url: 'http://localhost:5678/rest/credentials/cred-1/authorize?resolverId=system-n8n&authSource=cookie',
+					method: 'POST',
+				});
+				expect(bar.row().getAttribute('data-pending')).toBe('true');
+			});
+
+			it('sends the popup to the new authorize link', async () => {
+				const bar = await disconnected();
+
+				bar.click('.connect');
+				bar.requests[0].settle({ status: 200, body: { data: 'https://slack.example.com/auth' } });
+				await bar.flush();
+
+				expect(bar.popup.location).toBe('https://slack.example.com/auth');
+				expect(bar.row().getAttribute('data-pending')).toBeNull();
+				expect(bar.status()).toBe('Not connected');
+			});
+
+			it.each([
+				['a server error', { status: 500 }, 'Connection failed · try again'],
+				['a network error', new Error('offline'), 'Connection failed · try again'],
+				['a response without a link', { status: 200, body: {} }, 'Connection failed · try again'],
+				['a 401', { status: 401 }, 'Your session expired. Reload the page to try again.'],
+			])('closes the popup and shows an error on %s', async (_label, result, message) => {
+				const bar = await disconnected();
+
+				bar.click('.connect');
+				bar.requests[0].settle(result);
+				await bar.flush();
+
+				expect(bar.popup.close).toHaveBeenCalled();
+				expect(bar.row().getAttribute('data-connected')).toBeNull();
+				expect(bar.row().getAttribute('data-pending')).toBeNull();
+				expect(bar.status()).toBe(message);
+			});
 		});
 	});
 });

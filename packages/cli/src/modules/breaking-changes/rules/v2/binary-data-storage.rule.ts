@@ -1,6 +1,6 @@
 import { ExecutionsConfig } from '@n8n/config';
 import { BreakingChangeRule } from '@n8n/decorators';
-import { BinaryDataConfig } from 'n8n-core';
+import { BinaryDataConfig, isInMemoryModeConfigured } from 'n8n-core';
 
 import type {
 	BreakingChangeRuleMetadata,
@@ -25,14 +25,14 @@ export class BinaryDataStorageRule implements IBreakingChangeInstanceRule {
 			description:
 				'Binary files are now stored on disk (default in regular mode) or in database (default in queue mode) instead of in memory',
 			category: BreakingChangeCategory.infrastructure,
-			severity: 'low',
+			impact: 'behaviorChanges',
 			documentationUrl:
 				'https://docs.n8n.io/2-0-breaking-changes/#remove-in-memory-binary-data-mode',
 		};
 	}
 
 	async detect(): Promise<InstanceDetectionReport> {
-		if (this.config.mode !== 'default') {
+		if (!isInMemoryModeConfigured()) {
 			return {
 				isAffected: false,
 				instanceIssues: [],

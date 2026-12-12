@@ -28,6 +28,44 @@ describe('useAgentIntegrationStatus', () => {
 		clearAgentIntegrationStatusCache(projectId, agentId);
 	});
 
+	describe('concurrent reads', () => {
+		function deferredStatus() {
+			let resolve!: (value: unknown) => void;
+			const promise = new Promise((r) => (resolve = r));
+			return { promise, resolve };
+		}
+
+		it('shares one request between concurrent plain reads', async () => {
+			const first = deferredStatus();
+			apiMocks.getIntegrationStatus.mockReturnValueOnce(first.promise);
+			const status = useAgentIntegrationStatus(projectId, agentId);
+
+			const a = status.fetchStatus(['n8n_chat']);
+			const b = status.fetchStatus(['n8n_chat']);
+			first.resolve({ integrations: [], n8nChat: { publishedEnabled: false } });
+			await Promise.all([a, b]);
+
+			expect(apiMocks.getIntegrationStatus).toHaveBeenCalledTimes(1);
+		});
+
+		it('reads again after a forced read arrives while an older one is in flight (a publish)', async () => {
+			const stale = deferredStatus();
+			apiMocks.getIntegrationStatus
+				.mockReturnValueOnce(stale.promise)
+				.mockResolvedValueOnce({ integrations: [], n8nChat: { publishedEnabled: true } });
+			const status = useAgentIntegrationStatus(projectId, agentId);
+
+			const before = status.fetchStatus(['n8n_chat']);
+			const afterPublish = status.fetchStatus(['n8n_chat'], { force: true });
+			// The read that started before the publish answers last, with the old state.
+			stale.resolve({ integrations: [], n8nChat: { publishedEnabled: false } });
+			await Promise.all([before, afterPublish]);
+
+			expect(apiMocks.getIntegrationStatus).toHaveBeenCalledTimes(2);
+			expect(status.n8nChatPublishedEnabled.value).toBe(true);
+		});
+	});
+
 	it.each([
 		{ serverStatus: 'configured' as const, connected: false },
 		{ serverStatus: 'starting' as const, connected: false },
@@ -50,6 +88,45 @@ describe('useAgentIntegrationStatus', () => {
 		expect(status.hasRuntimeError('slack')).toBe(serverStatus === 'error');
 	});
 
+	it.each([
+		{ draftEnabled: true, configured: true },
+		{ draftEnabled: false, configured: false },
+	])(
+		'follows the draft for n8n Chat while the published version still has it (draftEnabled $draftEnabled)',
+		async ({ draftEnabled, configured }) => {
+			apiMocks.getIntegrationStatus.mockResolvedValue({
+				status: 'connected',
+				integrations: [{ type: 'n8n_chat', status: 'connected' }],
+				n8nChat: { draftEnabled, publishedEnabled: true },
+			});
+			const status = useAgentIntegrationStatus(projectId, agentId);
+
+			await status.fetchStatus(['n8n_chat']);
+
+			expect(status.isConfigured('n8n_chat')).toBe(configured);
+			expect(status.n8nChatPublishedEnabled.value).toBe(true);
+		},
+	);
+
+	it('clears published n8n Chat availability when a refresh reports it disabled', async () => {
+		apiMocks.getIntegrationStatus.mockResolvedValueOnce({
+			integrations: [{ type: 'n8n_chat', status: 'connected' }],
+			n8nChat: { draftEnabled: true, publishedEnabled: true },
+		});
+		apiMocks.getIntegrationStatus.mockResolvedValueOnce({
+			integrations: [{ type: 'n8n_chat', status: 'configured' }],
+			n8nChat: { draftEnabled: true, publishedEnabled: false },
+		});
+		const status = useAgentIntegrationStatus(projectId, agentId);
+
+		await status.fetchStatus(['n8n_chat']);
+		expect(status.n8nChatPublishedEnabled.value).toBe(true);
+
+		await status.fetchStatus(['n8n_chat']);
+		expect(status.n8nChatPublishedEnabled.value).toBe(false);
+		expect(status.isConfigured('n8n_chat')).toBe(true);
+	});
+
 	it('takes each channel from its own status, not the rollup', async () => {
 		apiMocks.getIntegrationStatus.mockResolvedValue({
 			status: 'partial',
@@ -70,6 +147,37 @@ describe('useAgentIntegrationStatus', () => {
 		expect(status.isConnected('slack')).toBe(true);
 		expect(status.hasRuntimeError('telegram')).toBe(true);
 		expect(status.runtimeErrors.value.telegram).toBe('Credential cred-telegram not found');
+	});
+
+	it('offers the settings of a draft channel without marking it configured', async () => {
+		const settings = { accessMode: 'private' as const, allowedUsers: ['alice'] };
+		apiMocks.getIntegrationStatus.mockResolvedValue({
+			status: 'disconnected',
+			integrations: [],
+			drafts: [{ type: 'telegram', settings }],
+		});
+		const status = useAgentIntegrationStatus(projectId, agentId);
+
+		await status.fetchStatus(['telegram']);
+
+		expect(status.integrationSettings.value.telegram).toEqual(settings);
+		expect(status.isConfigured('telegram')).toBe(false);
+	});
+
+	it('offers draft settings from a configuration seed', () => {
+		const settings = { accessMode: 'private' as const, allowedUsers: ['alice'] };
+
+		syncAgentIntegrationStatusCache(
+			projectId,
+			agentId,
+			['telegram'],
+			[],
+			[{ type: 'telegram', settings }],
+		);
+		const status = useAgentIntegrationStatus(projectId, agentId);
+
+		expect(status.integrationSettings.value.telegram).toEqual(settings);
+		expect(status.isConfigured('telegram')).toBe(false);
 	});
 
 	it('drops a stale runtime error once the channel starts', async () => {
@@ -184,6 +292,23 @@ describe('useAgentIntegrationStatus', () => {
 		await status.fetchStatus(['slack']);
 
 		expect(status.statuses.value.slack).toBe('disconnected');
+	});
+
+	it('clears the cached approval on disconnect so a reconnect defaults off', async () => {
+		apiMocks.connectIntegration.mockResolvedValue({ status: 'connected' });
+		const status = useAgentIntegrationStatus(projectId, agentId);
+		await status.connect('slack', 'cred-slack', undefined, {
+			approval: { mode: 'selected', tools: ['send_dm'] },
+		});
+		expect(status.integrationApproval.value.slack).toEqual({
+			mode: 'selected',
+			tools: ['send_dm'],
+		});
+
+		apiMocks.disconnectIntegration.mockResolvedValue({ status: 'disconnected' });
+		await status.disconnect('slack', 'cred-slack');
+
+		expect(status.integrationApproval.value.slack).toBeUndefined();
 	});
 
 	it('does not let a builder re-seed downgrade a channel the server confirmed', async () => {

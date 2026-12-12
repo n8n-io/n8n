@@ -1,9 +1,9 @@
-import type {
-	AgentJsonConfig,
-	AgentJsonToolConfig,
-	AgentJsonWorkflowToolConfig,
-} from '@n8n/api-types';
-import type { WorkflowEntity, WorkflowRepository } from '@n8n/db';
+import type { AgentJsonConfig, AgentJsonWorkflowToolConfig } from '@n8n/api-types';
+import type { User, WorkflowEntity, WorkflowRepository } from '@n8n/db';
+
+import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
+
+import { extractAgentWorkflowRefs } from '../utils/extract-agent-workflow-refs';
 
 export async function findWorkflowToolWorkflows(
 	workflowRepository: WorkflowRepository,
@@ -35,6 +35,25 @@ export async function findWorkflowToolWorkflows(
 	return workflowsByReference;
 }
 
+export async function findReadableUnarchivedWorkflowIds(
+	workflowFinderService: WorkflowFinderService,
+	workflowRepository: WorkflowRepository,
+	workflowIds: string[],
+	user: User,
+): Promise<Set<string>> {
+	if (workflowIds.length === 0) return new Set();
+	const readableIds = await workflowFinderService.findWorkflowIdsWithScopeForUser(
+		workflowIds,
+		user,
+		['workflow:read'],
+	);
+	if (readableIds.size === 0) return new Set();
+	const workflows = await workflowRepository.findByIds([...readableIds], {
+		fields: ['isArchived'],
+	});
+	return new Set(workflows.filter(({ isArchived }) => !isArchived).map(({ id }) => id));
+}
+
 export async function findWorkflowToolWorkflow(
 	workflowRepository: WorkflowRepository,
 	ref: AgentJsonWorkflowToolConfig,
@@ -54,13 +73,12 @@ export async function findWorkflowToolWorkflow(
  */
 export async function normalizeWorkflowToolRefs(
 	workflowRepository: WorkflowRepository,
-	tools: AgentJsonConfig['tools'],
+	config: AgentJsonConfig,
 	projectId: string,
 ): Promise<void> {
-	const refs = (tools ?? []).filter(
-		(tool): tool is Extract<AgentJsonToolConfig, { type: 'workflow' }> => tool.type === 'workflow',
+	const legacyRefs = extractAgentWorkflowRefs(config).filter(
+		(ref) => ref.enabled !== false && ref.workflowId === undefined,
 	);
-	const legacyRefs = refs.filter((ref) => ref.workflowId === undefined);
 	if (legacyRefs.length === 0) return;
 
 	const values = [...new Set(legacyRefs.map((ref) => ref.workflow))];

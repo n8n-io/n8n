@@ -7,6 +7,7 @@ import type {
 	INodeProperties,
 	INodePropertyCollection,
 } from 'n8n-workflow';
+import { requestPath } from 'n8n-workflow';
 
 import * as GenericFunctions from '../GenericFunctions';
 import { Jira } from '../Jira.node';
@@ -94,7 +95,7 @@ describe('Jira Node', () => {
 			await jiraNode.execute.call(executeFunctionsMock);
 
 			expect(jiraSoftwareCloudApiRequestMock).toHaveBeenCalledWith(
-				'/api/2/search/jql',
+				requestPath`/api/2/search/jql`,
 				'POST',
 				expect.objectContaining({
 					fields: ['*navigable'],
@@ -125,7 +126,7 @@ describe('Jira Node', () => {
 			await jiraNode.execute.call(executeFunctionsMock);
 
 			expect(jiraSoftwareCloudApiRequestMock).toHaveBeenCalledWith(
-				'/api/2/search/jql',
+				requestPath`/api/2/search/jql`,
 				'POST',
 				expect.objectContaining({
 					jql: 'created >= "1970-01-01"',
@@ -156,10 +157,72 @@ describe('Jira Node', () => {
 			await jiraNode.execute.call(executeFunctionsMock);
 
 			expect(jiraSoftwareCloudApiRequestMock).toHaveBeenCalledWith(
-				'/api/2/search/jql',
+				requestPath`/api/2/search/jql`,
 				'POST',
 				expect.objectContaining({
 					fields: ['summary', 'description'],
+				}),
+			);
+		});
+
+		it('should send expand as a comma-separated string on Jira Cloud', async () => {
+			executeFunctionsMock.getNodeParameter.mockImplementation((parameterName: string) => {
+				switch (parameterName) {
+					case 'resource':
+						return 'issue';
+					case 'operation':
+						return 'getAll';
+					case 'jiraVersion':
+						return 'cloud';
+					case 'returnAll':
+						return false;
+					case 'limit':
+						return 10;
+					case 'options':
+						return { expand: ['changelog', 'names'] };
+					default:
+						return null;
+				}
+			});
+
+			await jiraNode.execute.call(executeFunctionsMock);
+
+			expect(jiraSoftwareCloudApiRequestMock).toHaveBeenCalledWith(
+				requestPath`/api/2/search/jql`,
+				'POST',
+				expect.objectContaining({
+					expand: 'changelog,names',
+				}),
+			);
+		});
+
+		it('should send expand as an array on Jira Server', async () => {
+			executeFunctionsMock.getNodeParameter.mockImplementation((parameterName: string) => {
+				switch (parameterName) {
+					case 'resource':
+						return 'issue';
+					case 'operation':
+						return 'getAll';
+					case 'jiraVersion':
+						return 'server';
+					case 'returnAll':
+						return false;
+					case 'limit':
+						return 10;
+					case 'options':
+						return { expand: ['changelog', 'names'] };
+					default:
+						return null;
+				}
+			});
+
+			await jiraNode.execute.call(executeFunctionsMock);
+
+			expect(jiraSoftwareCloudApiRequestMock).toHaveBeenCalledWith(
+				requestPath`/api/2/search`,
+				'POST',
+				expect.objectContaining({
+					expand: ['changelog', 'names'],
 				}),
 			);
 		});
@@ -187,7 +250,7 @@ describe('Jira Node', () => {
 			await jiraNode.execute.call(executeFunctionsMock);
 
 			expect(jiraSoftwareCloudApiRequestMock).toHaveBeenCalledWith(
-				'/api/2/search/jql',
+				requestPath`/api/2/search/jql`,
 				'POST',
 				expect.objectContaining({
 					jql: 'project = TEST',
@@ -217,7 +280,7 @@ describe('Jira Node', () => {
 
 			expect(jiraSoftwareCloudApiRequestAllItems).toHaveBeenCalledWith(
 				'issues',
-				'/api/2/search/jql',
+				requestPath`/api/2/search/jql`,
 				'POST',
 				expect.anything(),
 				{},
@@ -250,7 +313,7 @@ describe('Jira Node', () => {
 				await jiraNode.execute.call(executeFunctionsMock);
 
 				expect(jiraSoftwareCloudApiRequestMock).toHaveBeenCalledWith(
-					'/api/2/search',
+					requestPath`/api/2/search`,
 					'POST',
 					expect.anything(),
 				);
@@ -281,7 +344,7 @@ describe('Jira Node', () => {
 
 				expect(jiraSoftwareCloudApiRequestAllItems).toHaveBeenCalledWith(
 					'issues',
-					'/api/2/search',
+					requestPath`/api/2/search`,
 					'POST',
 					expect.anything(),
 				);
@@ -315,7 +378,7 @@ describe('Jira Node', () => {
 				await jiraNode.execute.call(executeFunctionsMock);
 
 				expect(jiraSoftwareCloudApiRequestMock).toHaveBeenCalledWith(
-					'/api/2/search/jql',
+					requestPath`/api/2/search/jql`,
 					'POST',
 					expect.objectContaining({
 						fields: ['*navigable'],
@@ -391,7 +454,7 @@ describe('Jira Node', () => {
 
 			expect(jiraSoftwareCloudApiRequestMock).toHaveBeenNthCalledWith(
 				2,
-				'',
+				requestPath``,
 				'GET',
 				{},
 				{},
@@ -410,7 +473,7 @@ describe('Jira Node', () => {
 
 			expect(jiraSoftwareCloudApiRequestMock).toHaveBeenNthCalledWith(
 				2,
-				'',
+				requestPath``,
 				'GET',
 				{},
 				{},

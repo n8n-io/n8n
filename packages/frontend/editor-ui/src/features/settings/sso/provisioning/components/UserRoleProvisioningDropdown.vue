@@ -1,7 +1,8 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
 import { ROLE } from '@n8n/api-types';
-import { N8nCallout, N8nOption, N8nSelect } from '@n8n/design-system';
+import { N8nCallout } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { type SupportedProtocolType } from '../../sso.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
@@ -152,7 +153,7 @@ const ssoKey = (key: string) => i18n.baseText(`settings.sso.settings.${key}` as 
 
 .optionTitle {
 	font-size: var(--font-size--sm);
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 	color: var(--color--text--shade-1);
 }
 
@@ -178,7 +179,7 @@ const ssoKey = (key: string) => i18n.baseText(`settings.sso.settings.${key}` as 
 	display: block;
 	margin-top: var(--spacing--4xs);
 	color: var(--color--text--shade-1);
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 	font-size: var(--font-size--2xs);
 	text-decoration: underline;
 

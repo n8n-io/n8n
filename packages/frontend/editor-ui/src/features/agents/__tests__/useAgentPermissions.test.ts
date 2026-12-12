@@ -7,7 +7,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
-import { useAgentPermissions } from '../composables/useAgentPermissions';
+import { useAgentPermissions, useCanExecuteAnyAgent } from '../composables/useAgentPermissions';
 
 const PROJECT_ID = 'project-1';
 
@@ -125,6 +125,29 @@ describe('useAgentPermissions', () => {
 		expect(useAgentPermissions(PROJECT_ID).canExecute.value).toBe(false);
 	});
 
+	// A chat-only member holds execute but not read — canRead must count global
+	// scopes too, so an instance owner sees the open-agent-page link even for a
+	// project they are not an explicit member of.
+	it('grants read from global scopes when no project is found', () => {
+		usersStore.currentUser = { globalScopes: ['agent:read'] } as never;
+
+		expect(useAgentPermissions(PROJECT_ID).canRead.value).toBe(true);
+	});
+
+	it('withholds read when neither scope source allows it', () => {
+		projectsStore.myProjects = [makeProject(['agent:execute'])];
+		usersStore.currentUser = { globalScopes: [] } as never;
+
+		expect(useAgentPermissions(PROJECT_ID).canRead.value).toBe(false);
+	});
+
+	it('keeps read available in a read-only branch', () => {
+		projectsStore.myProjects = [makeProject(['agent:read'])];
+		sourceControlStore.preferences = { branchReadOnly: true } as never;
+
+		expect(useAgentPermissions(PROJECT_ID).canRead.value).toBe(true);
+	});
+
 	// Running an agent writes no config, so a read-only branch is no reason to stop
 	// it — unlike every mutating flag below.
 	it('keeps execute available in a read-only branch', () => {
@@ -166,5 +189,42 @@ describe('useAgentPermissions', () => {
 		expect(canDelete.value).toBe(false);
 		expect(canPublish.value).toBe(false);
 		expect(canUnpublish.value).toBe(false);
+	});
+});
+
+describe('useCanExecuteAnyAgent', () => {
+	let projectsStore: ReturnType<typeof mockedStore<typeof useProjectsStore>>;
+	let usersStore: ReturnType<typeof mockedStore<typeof useUsersStore>>;
+
+	beforeEach(() => {
+		setActivePinia(createTestingPinia());
+		projectsStore = mockedStore(useProjectsStore);
+		usersStore = mockedStore(useUsersStore);
+		projectsStore.myProjects = [];
+		usersStore.currentUser = null;
+	});
+
+	it('grants execute from global scopes when the user has no projects', () => {
+		usersStore.currentUser = { globalScopes: ['agent:execute'] } as never;
+
+		expect(useCanExecuteAnyAgent().value).toBe(true);
+	});
+
+	it('grants execute from one project when global scopes do not include it', () => {
+		usersStore.currentUser = { globalScopes: [] } as never;
+		projectsStore.myProjects = [makeProject(['agent:execute'])];
+
+		expect(useCanExecuteAnyAgent().value).toBe(true);
+	});
+
+	it('withholds execute when a project allows update but not execute', () => {
+		usersStore.currentUser = { globalScopes: [] } as never;
+		projectsStore.myProjects = [makeProject(['agent:update'])];
+
+		expect(useCanExecuteAnyAgent().value).toBe(false);
+	});
+
+	it('withholds execute when the user and their projects are absent', () => {
+		expect(useCanExecuteAnyAgent().value).toBe(false);
 	});
 });

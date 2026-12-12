@@ -1,7 +1,9 @@
 import userEvent from '@testing-library/user-event';
 import { render, waitFor } from '@testing-library/vue';
+import { mount } from '@vue/test-utils';
 import { vi } from 'vitest';
 
+import N8nBadge from '../N8nBadge';
 import type { AiModelSelectorMenuItem } from './AiModelSelectorDropdown.types';
 import N8nAiModelSelectorDropdown from './AiModelSelectorDropdown.vue';
 
@@ -71,6 +73,22 @@ describe('N8nAiModelSelectorDropdown', () => {
 		expect(queryByTestId('ai-model-selector-credential')).not.toBeInTheDocument();
 	});
 
+	it('renders the credentials missing badge with the xxsmall size variant', () => {
+		const wrapper = mount(N8nAiModelSelectorDropdown, {
+			props: {
+				...defaultProps,
+				credentialsMissing: true,
+			},
+		});
+
+		const badge = wrapper.getComponent(N8nBadge);
+		expect(badge.text()).toBe('Credentials missing');
+		expect(badge.props()).toMatchObject({
+			variant: 'danger',
+			size: 'xxsmall',
+		});
+	});
+
 	it('truncates selected model and credential names longer than 30 characters', () => {
 		const { getByText, getByTestId } = render(N8nAiModelSelectorDropdown, {
 			props: {
@@ -119,6 +137,92 @@ describe('N8nAiModelSelectorDropdown', () => {
 
 		await waitFor(() => expect(getByText('Claude Opus 4')).toBeVisible());
 		expect(getByText('Connected')).toBeVisible();
+	});
+
+	it('shows the restricted badge in the trigger instead of the credential name', () => {
+		const { getByTestId, queryByTestId } = render(N8nAiModelSelectorDropdown, {
+			props: {
+				...defaultProps,
+				selectedCredentialName: 'Production OpenAI credential',
+				restrictedLabel: 'Restricted',
+			},
+		});
+
+		expect(getByTestId('ai-model-selector-restricted-badge')).toHaveTextContent('Restricted');
+		expect(queryByTestId('ai-model-selector-credential')).not.toBeInTheDocument();
+	});
+
+	it('renders the restricted badge with the xxsmall size variant', () => {
+		const wrapper = mount(N8nAiModelSelectorDropdown, {
+			props: {
+				...defaultProps,
+				restrictedLabel: 'Restricted',
+			},
+		});
+
+		const badge = wrapper.getComponent(N8nBadge);
+		expect(badge.text()).toBe('Restricted');
+		expect(badge.props()).toMatchObject({
+			variant: 'danger',
+			size: 'xxsmall',
+		});
+	});
+
+	it('hides the restricted badge while loading', () => {
+		const { queryByTestId } = render(N8nAiModelSelectorDropdown, {
+			props: { ...defaultProps, restrictedLabel: 'Restricted', isLoading: true },
+		});
+
+		expect(queryByTestId('ai-model-selector-restricted-badge')).not.toBeInTheDocument();
+	});
+
+	it('renders the scope line and lock on a restricted item', async () => {
+		const { getByTestId } = render(N8nAiModelSelectorDropdown, {
+			props: {
+				...defaultProps,
+				items: [
+					...baseItems,
+					{
+						id: 'anthropic',
+						label: 'Anthropic',
+						disabled: true,
+						data: { restrictedLabel: 'Restricted on this instance' },
+					},
+				],
+			},
+		});
+
+		await userEvent.click(getByTestId('ai-model-selector'));
+
+		await waitFor(() =>
+			expect(getByTestId('ai-model-selector-restriction')).toHaveTextContent(
+				'Restricted on this instance',
+			),
+		);
+		expect(getByTestId('ai-model-selector-restricted-icon')).toBeInTheDocument();
+	});
+
+	it('renders the item-restricted slot in place of the lock', async () => {
+		const { getByTestId, queryByTestId } = render(N8nAiModelSelectorDropdown, {
+			props: {
+				...defaultProps,
+				items: [
+					...baseItems,
+					{
+						id: 'anthropic',
+						label: 'Anthropic',
+						disabled: true,
+						data: { restrictedLabel: 'Restricted on this instance' },
+					},
+				],
+			},
+			slots: { 'item-restricted': '<span data-test-id="custom-restricted-marker" />' },
+		});
+
+		await userEvent.click(getByTestId('ai-model-selector'));
+
+		await waitFor(() => expect(getByTestId('custom-restricted-marker')).toBeInTheDocument());
+		expect(queryByTestId('ai-model-selector-restricted-icon')).not.toBeInTheDocument();
 	});
 
 	it('emits select and search events', async () => {

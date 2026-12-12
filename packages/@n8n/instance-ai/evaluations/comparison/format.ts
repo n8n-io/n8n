@@ -52,7 +52,11 @@ export interface RerunHint {
 	dispatchUrl: string;
 }
 
+export type EvaluationSubject = 'agent' | 'workflow';
+
 interface FormatOptions {
+	/** Artifact family covered by the run. Defaults to the legacy workflow report. */
+	subject?: EvaluationSubject;
 	/** Optional commit SHA for the terminal heading. Truncated to 8 chars. */
 	commitSha?: string;
 	/** When set, the comment shows how to re-run against the PR's latest commit. */
@@ -184,7 +188,7 @@ export function formatComparisonMarkdown(
 	const gate = options.gate;
 	const comparison = !gate && outcome?.kind === 'ok' ? outcome.result : undefined;
 
-	lines.push(formatHeading());
+	lines.push(formatHeading(options.subject));
 	lines.push('');
 	lines.push(renderRerunCallout(options.rerun));
 	lines.push('');
@@ -495,8 +499,8 @@ function renderWorkflowChecksSection(evaluation: MultiRunEvaluation): string[] {
 	return lines;
 }
 
-function formatHeading(): string {
-	return '### Instance AI Workflow Eval';
+function formatHeading(subject: EvaluationSubject = 'workflow'): string {
+	return `### Instance AI ${subject === 'agent' ? 'Agent' : 'Workflow'} Eval`;
 }
 
 function formatTopAlert(outcome?: ComparisonOutcome): string {
@@ -704,6 +708,12 @@ function renderFailureCategorySection(categories: FailureCategoryComparison[]): 
 	return lines;
 }
 
+// Which artifact the builder chose is a result, not a given: a case routed to
+// an Agent one night and a workflow the next shows up here, not as a crash.
+function builtAgent(tc: TestCaseAggregation): boolean {
+	return tc.runs.some((run) => run.agentId !== undefined);
+}
+
 function renderPerTestCaseDetails(
 	evaluation: MultiRunEvaluation,
 	slugByTestCase?: Map<WorkflowTestCase, string>,
@@ -715,10 +725,11 @@ function renderPerTestCaseDetails(
 	lines.push('');
 	const renderName = (tc: TestCaseAggregation): string => {
 		const slug = slugByTestCase?.get(tc.testCase);
-		return slug ? `\`${slug}\`` : `\`${caseDisplayPrompt(tc.testCase).slice(0, 70)}\``;
+		const name = slug ? `\`${slug}\`` : `\`${caseDisplayPrompt(tc.testCase).slice(0, 70)}\``;
+		return builtAgent(tc) ? `${name} (agent)` : name;
 	};
 	if (totalRuns > 1) {
-		lines.push(`| Workflow | Status | pass@${totalRuns} | pass^${totalRuns} |`);
+		lines.push(`| Test case | Status | pass@${totalRuns} | pass^${totalRuns} |`);
 		lines.push('|---|---|---|---|');
 		for (const tc of testCases) {
 			const units = [
@@ -744,7 +755,7 @@ function renderPerTestCaseDetails(
 			);
 		}
 	} else {
-		lines.push('| Workflow | Status | Pass rate |');
+		lines.push('| Test case | Status | Pass rate |');
 		lines.push('|---|---|---|');
 		for (const tc of testCases) {
 			const run = tc.runs[0];
@@ -1019,7 +1030,8 @@ export function formatComparisonTerminal(
 	const comparison = !gate && outcome?.kind === 'ok' ? outcome.result : undefined;
 
 	const titleSuffix = options.commitSha ? ` — ${options.commitSha.slice(0, 8)}` : '';
-	const title = `Instance AI Workflow Eval${titleSuffix}`;
+	const subject = options.subject === 'agent' ? 'Agent' : 'Workflow';
+	const title = `Instance AI ${subject} Eval${titleSuffix}`;
 	lines.push(title);
 	lines.push('═'.repeat(title.length));
 
@@ -1192,8 +1204,8 @@ function formatTerminalPerTestCase(
 	lines.push(TERMINAL_INDENT + heading);
 
 	const nameOf = (tc: TestCaseAggregation, max: number): string => {
-		const slug = slugByTestCase?.get(tc.testCase);
-		return slug ?? caseDisplayPrompt(tc.testCase).slice(0, max);
+		const name = slugByTestCase?.get(tc.testCase) ?? caseDisplayPrompt(tc.testCase).slice(0, max);
+		return builtAgent(tc) ? `${name} (agent)` : name;
 	};
 
 	if (totalRuns > 1) {
@@ -1281,7 +1293,13 @@ function formatTerminalPerTestCase(
 			for (const ea of tc.buildExpectations) {
 				const er = ea.runs[0];
 				if (!er) continue;
-				const status = er.incomplete ? 'SKIP' : er.pass ? 'PASS' : 'FAIL';
+				const status = er.notTested
+					? 'NOT TESTED'
+					: er.incomplete
+						? 'SKIP'
+						: er.pass
+							? 'PASS'
+							: 'FAIL';
 				lines.push(TERMINAL_INDENT + `  ${status}  expectation: ${ea.expectation.slice(0, 80)}`);
 				if (status === 'FAIL') {
 					lines.push(TERMINAL_INDENT + `        ${er.reason.slice(0, 200)}`);
@@ -1289,8 +1307,31 @@ function formatTerminalPerTestCase(
 			}
 		}
 	}
+	if (totalRuns > 1) lines.push(...formatTerminalNotTested(testCases, nameOf));
 	lines.push('');
 	return lines;
+}
+
+/** Expectations whose condition did not occur in some trials. They are out of the
+ *  pass rate, so list them: one that is never tested can hide a regression. */
+function formatTerminalNotTested(
+	testCases: TestCaseAggregation[],
+	nameOf: (tc: TestCaseAggregation, max: number) => string,
+): string[] {
+	const rows = testCases.flatMap((tc) =>
+		tc.buildExpectations
+			.filter((ea) => ea.notTestedCount > 0)
+			.map(
+				(ea) =>
+					`  not tested ${String(ea.notTestedCount)}/${String(ea.runs.length)}  ${nameOf(tc, 40)} :: ${ea.expectation.slice(0, 80)}`,
+			),
+	);
+	if (rows.length === 0) return [];
+	return [
+		'',
+		TERMINAL_INDENT + 'Not tested (condition did not occur):',
+		...rows.map((row) => TERMINAL_INDENT + row),
+	];
 }
 
 function formatTerminalUnitTable(units: EvaluationUnitComparison[], withPValue: boolean): string {

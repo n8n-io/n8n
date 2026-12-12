@@ -11,7 +11,7 @@ const i18n = useI18n();
 </script>
 
 <template>
-	<N8nText v-if="value" size="xsmall" color="text-light" :class="$style.characterCount">
+	<N8nText size="xsmall" color="text-light" :class="$style.characterCount">
 		{{
 			i18n.baseText('generic.characterCount', {
 				interpolate: { count: String(value.length), max: String(max) },

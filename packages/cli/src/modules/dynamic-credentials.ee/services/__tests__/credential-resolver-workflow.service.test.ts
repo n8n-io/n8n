@@ -1,9 +1,9 @@
 import type { Mocked } from 'vitest';
-import type { CredentialsRepository, WorkflowRepository } from '@n8n/db';
+import type { CredentialsRepository, User, WorkflowHistory, WorkflowRepository } from '@n8n/db';
 import { CredentialsEntity, WorkflowEntity } from '@n8n/db';
 import type { ICredentialResolver } from '@n8n/decorators';
 import type { Cipher } from 'n8n-core';
-import type { INode, NodeParameterValueType } from 'n8n-workflow';
+import { CHAT_TRIGGER_NODE_TYPE, type INode, type NodeParameterValueType } from 'n8n-workflow';
 
 import type { DynamicCredentialsProxy } from '@/credentials/dynamic-credentials-proxy';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -383,6 +383,76 @@ describe('CredentialResolverWorkflowService', () => {
 				credentialType: 'oauth2Api',
 			});
 			expect(mockResolverImplementation.getSecret).not.toHaveBeenCalled();
+		});
+
+		it('should return resolver_missing when the resolver cannot be used with an n8n identity', async () => {
+			const mockWorkflow = createMockWorkflow({
+				nodes: [
+					createMockNode({
+						credentials: {
+							oauth2Api: { id: 'cred-1', name: 'OAuth2 API' },
+						},
+					}),
+				],
+				// Workflow-level fallback pointing at a resolver keyed on external subjects.
+				settings: { credentialResolverId: 'resolver-1' },
+			});
+
+			mockWorkflowRepository.get.mockResolvedValue(mockWorkflow);
+			mockCredentialRepository.find.mockResolvedValue([
+				createMockCredential({ id: 'cred-1', name: 'OAuth2 API', resolverId: null }),
+			]);
+			mockResolverRepository.findOneBy.mockResolvedValue(createMockResolver({ id: 'resolver-1' }));
+			mockResolverRegistry.getResolverByTypename.mockReturnValue(mockResolverImplementation);
+			mockCipher.decryptV2.mockResolvedValue('{"prefix":"test"}');
+
+			const result = await service.getWorkflowStatus('workflow-1', {
+				identity: 'n8n-session-jwt',
+				version: 1 as const,
+				metadata: { source: 'cookie-source', method: 'GET', endpoint: 'rest' },
+			});
+
+			expect(result).toEqual([
+				{
+					credentialId: 'cred-1',
+					credentialName: 'OAuth2 API',
+					status: 'resolver_missing',
+					credentialType: 'oauth2Api',
+				},
+			]);
+			expect(mockResolverImplementation.getSecret).not.toHaveBeenCalled();
+		});
+
+		it('should check the resolver when it maps the n8n identity to a user', async () => {
+			const mockWorkflow = createMockWorkflow({
+				nodes: [
+					createMockNode({
+						credentials: {
+							oauth2Api: { id: 'cred-1', name: 'OAuth2 API' },
+						},
+					}),
+				],
+				settings: { credentialResolverId: 'resolver-1' },
+			});
+
+			mockWorkflowRepository.get.mockResolvedValue(mockWorkflow);
+			mockCredentialRepository.find.mockResolvedValue([
+				createMockCredential({ id: 'cred-1', name: 'OAuth2 API', resolverId: null }),
+			]);
+			mockResolverRepository.findOneBy.mockResolvedValue(createMockResolver({ id: 'resolver-1' }));
+			mockResolverRegistry.getResolverByTypename.mockReturnValue({
+				...mockResolverImplementation,
+				resolveOwningUserId: vi.fn().mockResolvedValue('user-1'),
+			});
+			mockCipher.decryptV2.mockResolvedValue('{"prefix":"test"}');
+
+			const result = await service.getWorkflowStatus('workflow-1', {
+				identity: 'n8n-session-jwt',
+				version: 1 as const,
+				metadata: { source: 'cookie-source', method: 'GET', endpoint: 'rest' },
+			});
+
+			expect(result[0].status).toBe('configured');
 		});
 
 		it('should handle multiple credentials in parallel', async () => {
@@ -924,7 +994,7 @@ describe('CredentialResolverWorkflowService', () => {
 			});
 
 			it('enforces user access on the root but resolves sub-workflows by id', async () => {
-				const user = { id: 'user-1' } as unknown as Parameters<typeof service.getWorkflowStatus>[2];
+				const user = { id: 'user-1' } as unknown as User;
 				mockWorkflowFinderService.findWorkflowForUser.mockResolvedValue(
 					createMockWorkflow({
 						id: 'workflow-1',
@@ -944,7 +1014,7 @@ describe('CredentialResolverWorkflowService', () => {
 					createMockCredential({ id: 'cred-sub' }),
 				]);
 
-				const result = await service.getWorkflowStatus('workflow-1', credentialContext, user);
+				const result = await service.getWorkflowStatus('workflow-1', credentialContext, { user });
 
 				expect(result.map((s) => s.credentialId).sort()).toEqual(['cred-root', 'cred-sub']);
 				expect(mockWorkflowFinderService.findWorkflowForUser).toHaveBeenCalledWith(
@@ -955,6 +1025,369 @@ describe('CredentialResolverWorkflowService', () => {
 				// Sub-workflow loaded by id, not through the user-scoped finder.
 				expect(mockWorkflowRepository.get).toHaveBeenCalledWith({ id: 'sub-1' });
 				expect(mockWorkflowFinderService.findWorkflowForUser).toHaveBeenCalledTimes(1);
+			});
+
+			describe('chat-only user fallback (workflow:execute-chat)', () => {
+				const chatTriggerNode = (overrides: Partial<INode> = {}): INode =>
+					createMockNode({
+						id: 'chat-trigger',
+						name: 'When chat message received',
+						type: CHAT_TRIGGER_NODE_TYPE,
+						parameters: { availableInChat: true },
+						...overrides,
+					});
+
+				it('falls back to workflow:execute-chat and inspects only activeVersion.nodes', async () => {
+					const chatUser = { id: 'chat-user-1' } as unknown as User;
+					mockWorkflowFinderService.findWorkflowForUser
+						.mockResolvedValueOnce(null)
+						.mockResolvedValueOnce(
+							createMockWorkflow({
+								id: 'workflow-1',
+								// Unpublished draft adds a different credential; chat-only users must not see it.
+								nodes: [chatTriggerNode(), nodeWithCredential('cred-draft')],
+								activeVersion: {
+									nodes: [chatTriggerNode(), nodeWithCredential('cred-published')],
+								} as unknown as WorkflowHistory,
+								settings: { credentialResolverId: 'resolver-1' },
+							}),
+						);
+					mockFindReturning([
+						createMockCredential({ id: 'cred-published' }),
+						createMockCredential({ id: 'cred-draft' }),
+					]);
+
+					const result = await service.getWorkflowStatus('workflow-1', credentialContext, {
+						user: chatUser,
+					});
+
+					expect(result.map((s) => s.credentialId)).toEqual(['cred-published']);
+					expect(mockWorkflowFinderService.findWorkflowForUser).toHaveBeenNthCalledWith(
+						1,
+						'workflow-1',
+						chatUser,
+						['workflow:read'],
+					);
+					expect(mockWorkflowFinderService.findWorkflowForUser).toHaveBeenNthCalledWith(
+						2,
+						'workflow-1',
+						chatUser,
+						['workflow:execute-chat'],
+						{ includeActiveVersion: true, publishHistory: 'none' },
+					);
+				});
+
+				it('keeps default workflow:read behavior using persisted workflow.nodes even when activeVersion differs', async () => {
+					const reader = { id: 'reader-1' } as unknown as User;
+					mockWorkflowFinderService.findWorkflowForUser.mockResolvedValueOnce(
+						createMockWorkflow({
+							id: 'workflow-1',
+							nodes: [chatTriggerNode(), nodeWithCredential('cred-draft')],
+							activeVersion: {
+								nodes: [chatTriggerNode(), nodeWithCredential('cred-published')],
+							} as unknown as WorkflowHistory,
+							settings: { credentialResolverId: 'resolver-1' },
+						}),
+					);
+					mockFindReturning([
+						createMockCredential({ id: 'cred-published' }),
+						createMockCredential({ id: 'cred-draft' }),
+					]);
+
+					const result = await service.getWorkflowStatus('workflow-1', credentialContext, {
+						user: reader,
+					});
+
+					expect(result.map((s) => s.credentialId)).toEqual(['cred-draft']);
+					expect(mockWorkflowFinderService.findWorkflowForUser).toHaveBeenCalledTimes(1);
+				});
+
+				it('throws NotFoundError when the user has neither workflow:read nor workflow:execute-chat access', async () => {
+					const unauthorizedUser = { id: 'unrelated-user-1' } as unknown as User;
+					mockWorkflowFinderService.findWorkflowForUser
+						.mockResolvedValueOnce(null)
+						.mockResolvedValueOnce(null);
+
+					await expect(
+						service.getWorkflowStatus('workflow-1', credentialContext, { user: unauthorizedUser }),
+					).rejects.toThrow('Workflow not found');
+				});
+
+				it('traverses sub-workflows referenced in activeVersion.nodes only (not unpublished draft nodes)', async () => {
+					const chatUser = { id: 'chat-user-1' } as unknown as User;
+					mockWorkflowFinderService.findWorkflowForUser
+						.mockResolvedValueOnce(null)
+						.mockResolvedValueOnce(
+							createMockWorkflow({
+								id: 'workflow-1',
+								nodes: [
+									chatTriggerNode(),
+									createExecuteWorkflowNode({ value: 'sub-draft' }, { id: 'exec-draft' }),
+								],
+								activeVersion: {
+									nodes: [
+										chatTriggerNode(),
+										createExecuteWorkflowNode({ value: 'sub-published' }, { id: 'exec-pub' }),
+									],
+								} as unknown as WorkflowHistory,
+								settings: { credentialResolverId: 'resolver-1' },
+							}),
+						);
+					mockWorkflowsById({
+						'sub-published': createMockWorkflow({
+							id: 'sub-published',
+							nodes: [nodeWithCredential('cred-sub-published')],
+							settings: { credentialResolverId: 'resolver-1' },
+						}),
+						'sub-draft': createMockWorkflow({
+							id: 'sub-draft',
+							nodes: [nodeWithCredential('cred-sub-draft')],
+							settings: { credentialResolverId: 'resolver-1' },
+						}),
+					});
+					mockFindReturning([
+						createMockCredential({ id: 'cred-sub-published' }),
+						createMockCredential({ id: 'cred-sub-draft' }),
+					]);
+
+					const result = await service.getWorkflowStatus('workflow-1', credentialContext, {
+						user: chatUser,
+					});
+
+					expect(result.map((s) => s.credentialId)).toEqual(['cred-sub-published']);
+					expect(mockWorkflowRepository.get).toHaveBeenCalledWith({ id: 'sub-published' });
+					expect(mockWorkflowRepository.get).not.toHaveBeenCalledWith({ id: 'sub-draft' });
+				});
+
+				it('throws NotFoundError for a chat-only user when the workflow has no activeVersion', async () => {
+					const chatUser = { id: 'chat-user-1' } as unknown as User;
+					mockWorkflowFinderService.findWorkflowForUser
+						.mockResolvedValueOnce(null)
+						.mockResolvedValueOnce(
+							createMockWorkflow({
+								id: 'workflow-1',
+								nodes: [chatTriggerNode(), nodeWithCredential('cred-draft')],
+								activeVersion: null,
+							}),
+						);
+
+					await expect(
+						service.getWorkflowStatus('workflow-1', credentialContext, { user: chatUser }),
+					).rejects.toThrow('Workflow not found');
+				});
+
+				it('throws NotFoundError for a chat-only user when the workflow is archived', async () => {
+					const chatUser = { id: 'chat-user-1' } as unknown as User;
+					mockWorkflowFinderService.findWorkflowForUser
+						.mockResolvedValueOnce(null)
+						.mockResolvedValueOnce(
+							createMockWorkflow({
+								id: 'workflow-1',
+								isArchived: true,
+								nodes: [chatTriggerNode(), nodeWithCredential('cred-draft')],
+								activeVersion: {
+									nodes: [chatTriggerNode(), nodeWithCredential('cred-published')],
+								} as unknown as WorkflowHistory,
+							}),
+						);
+
+					await expect(
+						service.getWorkflowStatus('workflow-1', credentialContext, { user: chatUser }),
+					).rejects.toThrow('Workflow not found');
+				});
+
+				it.each([
+					{
+						label: 'non-chat trigger',
+						nodes: [nodeWithCredential('cred-published')],
+					},
+					{
+						label: 'chat trigger with availableInChat=false',
+						nodes: [
+							chatTriggerNode({ parameters: { availableInChat: false } }),
+							nodeWithCredential('cred-published'),
+						],
+					},
+					{
+						label: 'disabled chat trigger',
+						nodes: [chatTriggerNode({ disabled: true }), nodeWithCredential('cred-published')],
+					},
+				])(
+					'throws NotFoundError for a chat-only user when activeVersion has $label',
+					async ({ nodes }) => {
+						const chatUser = { id: 'chat-user-1' } as unknown as User;
+						mockWorkflowFinderService.findWorkflowForUser
+							.mockResolvedValueOnce(null)
+							.mockResolvedValueOnce(
+								createMockWorkflow({
+									id: 'workflow-1',
+									// Draft has an enabled Chat Trigger available in Chat so the test proves the
+									// guard checks activeVersion.nodes rather than workflow.nodes.
+									nodes: [chatTriggerNode(), nodeWithCredential('cred-draft')],
+									activeVersion: { nodes } as unknown as WorkflowHistory,
+								}),
+							);
+
+						await expect(
+							service.getWorkflowStatus('workflow-1', credentialContext, { user: chatUser }),
+						).rejects.toThrow('Workflow not found');
+					},
+				);
+			});
+
+			describe('root node override (running snapshot as source of truth)', () => {
+				it('checks the caller-provided root nodes, ignoring the persisted node list', async () => {
+					mockWorkflowsById({
+						'workflow-1': createMockWorkflow({
+							id: 'workflow-1',
+							nodes: [
+								nodeWithCredential('cred-reachable', { id: 'n-reach', name: 'Reachable' }),
+								nodeWithCredential('cred-orphan', { id: 'n-orphan', name: 'Orphan' }),
+							],
+							settings: { credentialResolverId: 'resolver-1' },
+						}),
+					});
+					mockFindReturning([
+						createMockCredential({ id: 'cred-reachable' }),
+						createMockCredential({ id: 'cred-orphan' }),
+					]);
+
+					const result = await service.getWorkflowStatus('workflow-1', credentialContext, {
+						rootNodes: [nodeWithCredential('cred-reachable', { id: 'n-reach', name: 'Reachable' })],
+					});
+
+					expect(result.map((s) => s.credentialId)).toEqual(['cred-reachable']);
+				});
+
+				it('checks the credential from the running snapshot when the persisted entity was renamed', async () => {
+					// The persisted (draft) entity carries a different node name and credential than
+					// the running version. A name-based filter would drop the running node; the override
+					// pins the check to the snapshot the caller passed.
+					mockWorkflowsById({
+						'workflow-1': createMockWorkflow({
+							id: 'workflow-1',
+							nodes: [nodeWithCredential('cred-draft-only', { id: 'n-1', name: 'RenamedInDraft' })],
+							settings: { credentialResolverId: 'resolver-1' },
+						}),
+					});
+					mockFindReturning([
+						createMockCredential({ id: 'cred-running' }),
+						createMockCredential({ id: 'cred-draft-only' }),
+					]);
+
+					const result = await service.getWorkflowStatus('workflow-1', credentialContext, {
+						rootNodes: [nodeWithCredential('cred-running', { id: 'n-1', name: 'RunningName' })],
+					});
+
+					expect(result.map((s) => s.credentialId)).toEqual(['cred-running']);
+				});
+
+				it('checks every enabled node of the persisted entity when no root nodes are given', async () => {
+					mockWorkflowsById({
+						'workflow-1': createMockWorkflow({
+							id: 'workflow-1',
+							nodes: [
+								nodeWithCredential('cred-reachable', { id: 'n-reach', name: 'Reachable' }),
+								nodeWithCredential('cred-orphan', { id: 'n-orphan', name: 'Orphan' }),
+							],
+							settings: { credentialResolverId: 'resolver-1' },
+						}),
+					});
+					mockFindReturning([
+						createMockCredential({ id: 'cred-reachable' }),
+						createMockCredential({ id: 'cred-orphan' }),
+					]);
+
+					const result = await service.getWorkflowStatus('workflow-1', credentialContext);
+
+					expect(result.map((s) => s.credentialId).sort()).toEqual([
+						'cred-orphan',
+						'cred-reachable',
+					]);
+				});
+
+				it('skips a disabled node among the caller-provided root nodes', async () => {
+					mockWorkflowsById({
+						'workflow-1': createMockWorkflow({
+							id: 'workflow-1',
+							nodes: [],
+							settings: { credentialResolverId: 'resolver-1' },
+						}),
+					});
+					mockFindReturning([
+						createMockCredential({ id: 'cred-enabled' }),
+						createMockCredential({ id: 'cred-disabled' }),
+					]);
+
+					const result = await service.getWorkflowStatus('workflow-1', credentialContext, {
+						rootNodes: [
+							nodeWithCredential('cred-enabled', { id: 'n-on', name: 'On' }),
+							nodeWithCredential('cred-disabled', { id: 'n-off', name: 'Off', disabled: true }),
+						],
+					});
+
+					expect(result.map((s) => s.credentialId)).toEqual(['cred-enabled']);
+				});
+
+				it('applies the override to the root only, never to sub-workflow nodes', async () => {
+					mockWorkflowsById({
+						'workflow-1': createMockWorkflow({
+							id: 'workflow-1',
+							nodes: [nodeWithCredential('cred-root', { id: 'n-root', name: 'Trigger' })],
+							settings: { credentialResolverId: 'resolver-1' },
+						}),
+						'sub-1': createMockWorkflow({
+							id: 'sub-1',
+							// A sub-workflow node not present in the root override.
+							nodes: [nodeWithCredential('cred-sub', { name: 'SubNode' })],
+							settings: { credentialResolverId: 'resolver-1' },
+						}),
+					});
+					mockFindReturning([
+						createMockCredential({ id: 'cred-root' }),
+						createMockCredential({ id: 'cred-sub' }),
+					]);
+
+					const result = await service.getWorkflowStatus('workflow-1', credentialContext, {
+						rootNodes: [
+							nodeWithCredential('cred-root', { id: 'n-root', name: 'Trigger' }),
+							createExecuteWorkflowNode({ value: 'sub-1' }, { name: 'Exec' }),
+						],
+					});
+
+					expect(result.map((s) => s.credentialId).sort()).toEqual(['cred-root', 'cred-sub']);
+				});
+
+				it('does not traverse an Execute Sub-workflow node absent from the root override', async () => {
+					mockWorkflowsById({
+						'workflow-1': createMockWorkflow({
+							id: 'workflow-1',
+							nodes: [
+								nodeWithCredential('cred-root', { id: 'n-root', name: 'Trigger' }),
+								createExecuteWorkflowNode({ value: 'sub-1' }, { name: 'Exec' }),
+							],
+							settings: { credentialResolverId: 'resolver-1' },
+						}),
+						'sub-1': createMockWorkflow({
+							id: 'sub-1',
+							nodes: [nodeWithCredential('cred-sub', { name: 'SubNode' })],
+							settings: { credentialResolverId: 'resolver-1' },
+						}),
+					});
+					mockFindReturning([
+						createMockCredential({ id: 'cred-root' }),
+						createMockCredential({ id: 'cred-sub' }),
+					]);
+
+					const result = await service.getWorkflowStatus('workflow-1', credentialContext, {
+						// Only the trigger is in the running snapshot; the Execute node is not.
+						rootNodes: [nodeWithCredential('cred-root', { id: 'n-root', name: 'Trigger' })],
+					});
+
+					expect(result.map((s) => s.credentialId)).toEqual(['cred-root']);
+					// The absent Execute node's sub-workflow is never loaded.
+					expect(mockWorkflowRepository.get).not.toHaveBeenCalledWith({ id: 'sub-1' });
+				});
 			});
 		});
 	});

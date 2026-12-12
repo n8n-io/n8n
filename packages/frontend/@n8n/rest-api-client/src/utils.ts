@@ -1,11 +1,18 @@
-import { getBrowserId } from '@n8n/constants';
+import { getBrowserId, N8N_CLIENT_EDITOR_UI, N8N_CLIENT_HEADER } from '@n8n/constants';
 import { assert } from '@n8n/utils/assert';
-import type { AxiosRequestConfig, Method, RawAxiosRequestHeaders } from 'axios';
+import type {
+	AxiosRequestConfig,
+	AxiosResponse,
+	Method,
+	RawAxiosRequestHeaders,
+	ResponseType,
+} from 'axios';
 import axios from 'axios';
 import { jsonParse } from 'n8n-workflow';
+import { BaseError } from '@n8n/errors';
 import type { GenericValue, IDataObject } from 'n8n-workflow';
 
-import type { IRestApiContext } from './types';
+import type { IRestApiContext, PublicApiContext } from './types';
 
 export const NO_NETWORK_ERROR_CODE = 999;
 export const STREAM_SEPARATOR = '⧉⇋⇋➽⌑⧉§§\n';
@@ -17,7 +24,7 @@ export class MfaRequiredError extends Error {
 	}
 }
 
-export class ResponseError extends Error {
+export class ResponseError extends BaseError {
 	// The HTTP status code of response
 	httpStatusCode?: number;
 
@@ -53,6 +60,7 @@ export class ResponseError extends Error {
 		} = {},
 	) {
 		super(message);
+		// Set explicitly, because minification renames the class.
 		this.name = 'ResponseError';
 
 		const { errorCode, httpStatusCode, stack, meta, hint } = options;
@@ -97,22 +105,65 @@ const legacyParamSerializer = (params: Record<string, any>) =>
 		})
 		.join('&');
 
-export async function request(config: {
+type RequestConfig = {
 	method: Method;
 	baseURL: string;
 	endpoint: string;
 	headers?: RawAxiosRequestHeaders;
 	data?: GenericValue | GenericValue[];
 	withCredentials?: boolean;
-}) {
-	const { method, baseURL, endpoint, headers, data } = config;
+	responseType?: ResponseType;
+};
+
+/** The JSON body the server sends with an error response. */
+type ErrorResponseData = {
+	message?: string;
+	code?: number;
+	name?: string;
+	stack?: string;
+	meta?: Record<string, unknown>;
+	hint?: string;
+	mfaRequired?: boolean;
+	httpStatusCode?: number;
+};
+
+/** An error body arrives as a Blob when the request asked for one. Read it as the JSON it is. */
+async function readErrorResponseData(
+	data: ErrorResponseData | Blob | undefined,
+): Promise<ErrorResponseData | undefined> {
+	if (!(data instanceof Blob)) return data;
+	try {
+		return jsonParse<ErrorResponseData>(await data.text());
+	} catch {
+		return undefined;
+	}
+}
+
+export async function request(config: RequestConfig) {
+	// Untyped body, as before: every caller narrows the data itself.
+	const response: AxiosResponse = await requestResponse(config);
+	return response.data;
+}
+
+/**
+ * The whole response, for a caller that needs the headers or a non-JSON body.
+ * Shares the error handling of `request`: the session-expired handler on a
+ * 401, and `MfaRequiredError` when the 401 asks for MFA.
+ */
+export async function requestResponse<T = unknown>(
+	config: RequestConfig,
+): Promise<AxiosResponse<T>> {
+	const { method, baseURL, endpoint, headers, data, responseType } = config;
 	const options: AxiosRequestConfig = {
 		method,
 		url: endpoint,
 		baseURL,
-		headers: headers ?? {},
+		headers: { ...headers },
+		responseType,
 	};
+	// Same-origin n8n calls only. External hosts get no extra header and no CORS preflight.
 	if (baseURL.startsWith('/')) {
+		options.headers![N8N_CLIENT_HEADER] = N8N_CLIENT_EDITOR_UI;
 		options.headers!['browser-id'] = getBrowserId();
 	}
 	if (
@@ -130,8 +181,7 @@ export async function request(config: {
 	}
 
 	try {
-		const response = await axios.request(options);
-		return response.data;
+		return await axios.request<T>(options);
 	} catch (error) {
 		if (error.message === 'Network Error') {
 			throw new ResponseError("Can't connect to n8n.", {
@@ -139,7 +189,7 @@ export async function request(config: {
 			});
 		}
 
-		const errorResponseData = error.response?.data;
+		const errorResponseData = await readErrorResponseData(error.response?.data);
 		if (errorResponseData?.mfaRequired === true) {
 			throw new MfaRequiredError();
 		}
@@ -152,6 +202,8 @@ export async function request(config: {
 		if (errorResponseData?.message !== undefined) {
 			if (errorResponseData.name === 'NodeApiError') {
 				errorResponseData.httpStatusCode = error.response.status;
+				// The node error payload is thrown as is, so callers keep its fields. Predates the typing.
+				// eslint-disable-next-line @typescript-eslint/only-throw-error
 				throw errorResponseData;
 			}
 
@@ -211,6 +263,23 @@ export async function makeRestApiRequest<T>(
 	return response.data as T;
 }
 
+export async function makePublicApiRequest<T>(
+	context: PublicApiContext,
+	method: Method,
+	endpoint: string,
+	data?: GenericValue | GenericValue[],
+) {
+	const response = await request({
+		method,
+		baseURL: context.baseUrl,
+		endpoint,
+		headers: context.headers,
+		data,
+	});
+
+	return response as T;
+}
+
 export async function get(
 	baseURL: string,
 	endpoint: string,
@@ -256,6 +325,10 @@ export async function streamRequest<T extends object>(
 		'browser-id': getBrowserId(),
 		'Content-Type': 'application/json',
 	};
+	// Same-origin n8n calls only, as in requestResponse.
+	if (context.baseUrl.startsWith('/')) {
+		headers[N8N_CLIENT_HEADER] = N8N_CLIENT_EDITOR_UI;
+	}
 	const assistantRequest: RequestInit = {
 		headers,
 		method: 'POST',

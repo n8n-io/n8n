@@ -1,7 +1,10 @@
 import type { Logger } from '@n8n/backend-common';
 import type {
+	OperationContext,
 	ProjectRelationRepository,
+	RoleRepository,
 	SharedCredentialsRepository,
+	Transaction,
 	User,
 	UserRepository,
 } from '@n8n/db';
@@ -9,7 +12,7 @@ import type { EntityManager } from '@n8n/typeorm';
 import type { Cipher } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
-import type { RoleService } from '@/services/role.service';
+import type { RoleService } from '@n8n/backend-services';
 
 import { SYSTEM_RESOLVER_ID } from '../../constants';
 import { DynamicCredentialUserEntry } from '../../database/entities/dynamic-credential-user-entry';
@@ -37,6 +40,7 @@ describe('CredentialConnectionStatusService', () => {
 	const cipher = mock<Cipher>();
 	const logger = mock<Logger>();
 	const em = mock<EntityManager>();
+	const roleRepository = mock<RoleRepository>();
 
 	const service = new CredentialConnectionStatusService(
 		repository,
@@ -46,6 +50,7 @@ describe('CredentialConnectionStatusService', () => {
 		projectRelationRepository,
 		cipher,
 		logger,
+		roleRepository,
 	);
 
 	const CRED_ID = 'cred-1';
@@ -149,6 +154,30 @@ describe('CredentialConnectionStatusService', () => {
 		});
 	});
 
+	describe('cleanupOrphanedEntriesForUsersInContext', () => {
+		it('is a no-op when userIds is empty', async () => {
+			await service.cleanupOrphanedEntriesForUsersInContext([], {});
+
+			expect(roleRepository.runInTransaction).not.toHaveBeenCalled();
+		});
+
+		it('runs cleanup using the transaction manager resolved from the context', async () => {
+			const ctx: OperationContext = { trx: mock<Transaction>() };
+			roleRepository.runInTransaction.mockImplementationOnce(
+				async (passedCtx, fn) => await fn(em, passedCtx),
+			);
+			em.find.mockResolvedValueOnce([]);
+
+			await service.cleanupOrphanedEntriesForUsersInContext(['user-1'], ctx);
+
+			expect(roleRepository.runInTransaction).toHaveBeenCalledWith(ctx, expect.any(Function));
+			expect(em.find).toHaveBeenCalledWith(
+				DynamicCredentialUserEntry,
+				expect.objectContaining({ select: ['credentialId', 'userId'] }),
+			);
+		});
+	});
+
 	// ───────────── selectOrphanedPairs — decision matrix ─────────────────────
 
 	describe('selectOrphanedPairs (via cleanupOrphanedEntriesForUsers)', () => {
@@ -202,7 +231,7 @@ describe('CredentialConnectionStatusService', () => {
 			expect(roleService.rolesWithScope).toHaveBeenCalledWith(
 				'credential',
 				'credential:connect',
-				em,
+				expect.any(Function),
 			);
 			expect(sharedCredentialsRepository.findPairsWithCredentialAccess).toHaveBeenCalledWith(
 				[{ credentialId: CRED_ID, userId: 'sharee-1' }],

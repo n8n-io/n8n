@@ -1,15 +1,21 @@
 import type { CredentialProvider } from '@n8n/agents';
-import type { AgentJsonMcpServerConfig } from '@n8n/api-types';
+import { AI_GATEWAY_MANAGED_TAG, type AgentJsonMcpServerConfig } from '@n8n/api-types';
 import type { CustomFetch } from '@n8n/backend-network';
 import { mock } from 'vitest-mock-extended';
-import { UserError } from 'n8n-workflow';
+import { OperationalError, UserError } from '@n8n/errors';
 
+import { resolveMcpRegistryConnection } from '@/modules/mcp-registry/mcp-registry-connection';
+import { pairAiGatewayServers } from '@/modules/mcp-registry/registry/mcp-registry-ai-gateway';
+import {
+	firecrawlAiGatewayMockServer,
+	firecrawlMockServer,
+} from '@/modules/mcp-registry/registry/mock-servers';
 import type { OauthService } from '@/oauth/oauth.service';
 
 import {
 	buildMcpClientForServer,
 	listMcpServerTools,
-	mapApprovalToSdk,
+	type AiGatewayMcpCredentialResolver,
 } from '../mcp-client-factory';
 
 // ---------------------------------------------------------------------------
@@ -19,10 +25,16 @@ import {
 const mcpClientCtor = vi.fn();
 const listToolsMock = vi.fn();
 const closeMock = vi.fn();
+const getConnectionFailuresMock = vi.fn();
 vi.mock('@n8n/agents', () => ({
 	McpClient: vi.fn(function (configs: unknown) {
 		mcpClientCtor(configs);
-		return { configs, close: closeMock, listTools: listToolsMock };
+		return {
+			configs,
+			close: closeMock,
+			listTools: listToolsMock,
+			getConnectionFailures: getConnectionFailuresMock,
+		};
 	}),
 }));
 
@@ -61,24 +73,6 @@ function makeOk(): Response {
 function make401(): Response {
 	return new Response('unauthorized', { status: 401 });
 }
-
-// ---------------------------------------------------------------------------
-// mapApprovalToSdk
-// ---------------------------------------------------------------------------
-
-describe('mapApprovalToSdk', () => {
-	it('returns undefined when approval is absent', () => {
-		expect(mapApprovalToSdk(undefined)).toBeUndefined();
-	});
-
-	it('maps mode "global" to literal true (all tools require approval)', () => {
-		expect(mapApprovalToSdk({ mode: 'global' })).toBe(true);
-	});
-
-	it('maps mode "selected" to the literal tools list', () => {
-		expect(mapApprovalToSdk({ mode: 'selected', tools: ['a', 'b'] })).toEqual(['a', 'b']);
-	});
-});
 
 // ---------------------------------------------------------------------------
 // buildMcpClientForServer — header derivation per auth type
@@ -176,7 +170,7 @@ describe('buildMcpClientForServer — OAuth2 refresh on 401', () => {
 
 		const oauthService = mock<OauthService>();
 		oauthService.refreshOAuth2CredentialById.mockResolvedValue({
-			Authorization: 'Bearer fresh-token',
+			headers: { Authorization: 'Bearer fresh-token' },
 		});
 
 		await buildMcpClientForServer(
@@ -189,12 +183,85 @@ describe('buildMcpClientForServer — OAuth2 refresh on 401', () => {
 		const res = await fetchFn('https://example.test/mcp');
 
 		expect(res.status).toBe(200);
-		expect(oauthService.refreshOAuth2CredentialById).toHaveBeenCalledWith('cred-1', 'proj-1');
+		expect(oauthService.refreshOAuth2CredentialById).toHaveBeenCalledWith('cred-1', 'proj-1', {
+			accessToken: 'stale-token',
+		});
 		// First call uses the stale header, second uses the refreshed one.
 		const [, firstInit] = proxyFetchMock.mock.calls[0] as [unknown, RequestInit];
 		const [, secondInit] = proxyFetchMock.mock.calls[1] as [unknown, RequestInit];
 		expect(new Headers(firstInit.headers).get('authorization')).toBe('Bearer stale-token');
 		expect(new Headers(secondInit.headers).get('authorization')).toBe('Bearer fresh-token');
+	});
+
+	it('refreshes an expiring OAuth2 token before the first request', async () => {
+		proxyFetchMock.mockResolvedValue(makeOk());
+
+		const credentialProvider = mock<CredentialProvider>();
+		credentialProvider.resolve.mockResolvedValue({
+			oauthTokenData: {
+				access_token: 'stale-token',
+				refresh_token: 'refresh-token',
+				expires_in: 3600,
+				n8n_expires_at: String(Date.now() + 60_000),
+			},
+		} as never);
+
+		const oauthService = mock<OauthService>();
+		oauthService.refreshOAuth2CredentialById.mockResolvedValue({
+			headers: { Authorization: 'Bearer fresh-token' },
+			expiresAt: Date.now() + 60_000,
+			expiresInSeconds: 60,
+		});
+
+		await buildMcpClientForServer(
+			makeServer({ authentication: 'mcpOAuth2Api', credential: 'cred-1' }),
+			{ credentialProvider, oauthService, projectId: 'proj-1', proxyFetch },
+		);
+
+		const [configs] = mcpClientCtor.mock.calls[0] as [Array<{ fetch: typeof fetch }>];
+		await configs[0].fetch('https://example.test/mcp');
+		await configs[0].fetch('https://example.test/mcp');
+
+		expect(oauthService.refreshOAuth2CredentialById).toHaveBeenCalledTimes(1);
+		expect(proxyFetchMock).toHaveBeenCalledTimes(2);
+		for (const [, init] of proxyFetchMock.mock.calls as Array<[unknown, RequestInit]>) {
+			expect(new Headers(init.headers).get('authorization')).toBe('Bearer fresh-token');
+		}
+	});
+
+	it('refreshes an expiring client credentials token before the first request', async () => {
+		proxyFetchMock.mockResolvedValue(makeOk());
+		const expiresAt = Date.now() + 60_000;
+		const credentialProvider = mock<CredentialProvider>();
+		credentialProvider.resolve.mockResolvedValue({
+			grantType: 'clientCredentials',
+			oauthTokenData: {
+				access_token: 'stale-token',
+				expires_in: 3600,
+				n8n_expires_at: String(expiresAt),
+			},
+		} as never);
+
+		const oauthService = mock<OauthService>();
+		oauthService.refreshOAuth2CredentialById.mockResolvedValue({
+			headers: { Authorization: 'Bearer fresh-token' },
+			expiresAt: Date.now() + 3_600_000,
+			expiresInSeconds: 3600,
+		});
+
+		await buildMcpClientForServer(
+			makeServer({ authentication: 'mcpOAuth2Api', credential: 'cred-1' }),
+			{ credentialProvider, oauthService, projectId: 'proj-1', proxyFetch },
+		);
+
+		const [configs] = mcpClientCtor.mock.calls[0] as [Array<{ fetch: typeof fetch }>];
+		await configs[0].fetch('https://example.test/mcp');
+
+		expect(oauthService.refreshOAuth2CredentialById).toHaveBeenCalledWith('cred-1', 'proj-1', {
+			accessToken: 'stale-token',
+			expiresAt,
+		});
+		expect(proxyFetchMock).toHaveBeenCalledTimes(1);
 	});
 
 	it('does NOT call refreshOAuth2CredentialById for non-OAuth2 auth schemes', async () => {
@@ -235,8 +302,10 @@ describe('buildMcpClientForServer — SDK config mapping', () => {
 		await buildMcpClientForServer(
 			makeServer({
 				transport: 'sse',
-				toolFilter: { mode: 'allow', tools: ['echo'] },
-				approval: { mode: 'selected', tools: ['create'] },
+				toolPermissions: {
+					categories: { read: 'blocked', write: 'blocked' },
+					tools: { echo: 'always_allow', create: 'require_approval' },
+				},
 				connectionTimeoutMs: 5_000,
 			}),
 			{
@@ -254,12 +323,54 @@ describe('buildMcpClientForServer — SDK config mapping', () => {
 			name: 'srv',
 			url: 'https://example.test/mcp',
 			transport: 'sse',
-			toolFilter: { mode: 'allow', tools: ['echo'] },
-			requireApproval: ['create'],
 			connectionTimeoutMs: 5_000,
 			onToolCallSettled,
 		});
 		expect(typeof configs[0].fetch).toBe('function');
+		const configureTools = configs[0].configureTools;
+		expect(configureTools).toBeTypeOf('function');
+		expect(
+			(configureTools as (tools: Array<{ name: string }>) => unknown)([
+				{ name: 'echo' },
+				{ name: 'create' },
+				{ name: 'other' },
+			]),
+		).toEqual({
+			toolFilter: { mode: 'exclude', tools: ['other'] },
+			requireApproval: ['create'],
+		});
+	});
+
+	it('omits configureTools from the SDK config when tool permissions are not provided', async () => {
+		const credentialProvider = mock<CredentialProvider>();
+		const oauthService = mock<OauthService>();
+
+		await buildMcpClientForServer(makeServer(), {
+			credentialProvider,
+			oauthService,
+			projectId: 'proj-1',
+			proxyFetch,
+		});
+
+		const [configs] = mcpClientCtor.mock.calls[0] as [Array<Record<string, unknown>>];
+		expect(configs[0]).not.toHaveProperty('configureTools');
+	});
+
+	it('marks tool configuration as non-interrupting only when the runtime cannot suspend', async () => {
+		const credentialProvider = mock<CredentialProvider>();
+		const oauthService = mock<OauthService>();
+		const server = makeServer({
+			toolPermissions: { categories: { read: 'always_allow', write: 'always_allow' } },
+		});
+		const deps = { credentialProvider, oauthService, projectId: 'proj-1', proxyFetch };
+
+		await buildMcpClientForServer(server, { ...deps, nonInterrupting: true });
+		await buildMcpClientForServer(server, deps);
+
+		const [inlineConfigs] = mcpClientCtor.mock.calls[0] as [Array<Record<string, unknown>>];
+		const [defaultConfigs] = mcpClientCtor.mock.calls[1] as [Array<Record<string, unknown>>];
+		expect(inlineConfigs[0]).toMatchObject({ configureToolsNonInterrupting: true });
+		expect(defaultConfigs[0]).not.toHaveProperty('configureToolsNonInterrupting');
 	});
 
 	it('omits connectionTimeoutMs from the SDK config when not provided', async () => {
@@ -428,7 +539,7 @@ describe('buildMcpClientForServer — service-specific McpOAuth2Api refresh', ()
 
 		const oauthService = mock<OauthService>();
 		oauthService.refreshOAuth2CredentialById.mockResolvedValue({
-			Authorization: 'Bearer fresh',
+			headers: { Authorization: 'Bearer fresh' },
 		});
 
 		await buildMcpClientForServer(
@@ -457,7 +568,9 @@ describe('buildMcpClientForServer — service-specific McpOAuth2Api refresh', ()
 		const res = await configs[0].fetch('https://example.test/mcp');
 
 		expect(res.status).toBe(200);
-		expect(oauthService.refreshOAuth2CredentialById).toHaveBeenCalledWith('cred-1', 'proj-1');
+		expect(oauthService.refreshOAuth2CredentialById).toHaveBeenCalledWith('cred-1', 'proj-1', {
+			accessToken: 'stale',
+		});
 	});
 
 	it('does NOT wire an onUnauthorized handler when credential is absent for mcpOAuth2Api', async () => {
@@ -513,11 +626,10 @@ describe('buildMcpClientForServer — credential domain restrictions', () => {
 		expect(proxyFetchMock).not.toHaveBeenCalled();
 	});
 
-	it('falls back to the MCP hostname for native OAuth2 credentials in none mode', async () => {
+	it('falls back to the MCP hostname for native OAuth2 credentials with no domain mode', async () => {
 		const credentialProvider = mock<CredentialProvider>();
 		credentialProvider.resolve.mockResolvedValue({
 			oauthTokenData: { access_token: 'github-token' },
-			allowedHttpRequestDomains: 'none',
 		} as never);
 		const oauthService = mock<OauthService>();
 
@@ -532,6 +644,8 @@ describe('buildMcpClientForServer — credential domain restrictions', () => {
 
 		const [configs] = mcpClientCtor.mock.calls[0] as [Array<{ fetch: typeof fetch }>];
 		await expect(configs[0].fetch('https://api.githubcopilot.com/mcp/')).resolves.toBeDefined();
+		expect(proxyFetchMock).toHaveBeenCalledTimes(1);
+		await expect(configs[0].fetch('https://other.example.test/mcp/')).rejects.toThrow(UserError);
 		expect(proxyFetchMock).toHaveBeenCalledTimes(1);
 	});
 
@@ -709,6 +823,187 @@ describe('buildMcpClientForServer — unresolvable credential', () => {
 });
 
 // ---------------------------------------------------------------------------
+// buildMcpClientForServer — simulated runs (test runs and evals)
+// ---------------------------------------------------------------------------
+
+describe('buildMcpClientForServer — simulated fetch', () => {
+	const simulatedFetchMock = vi.fn();
+	const simulatedFetch = ((...args: unknown[]) =>
+		simulatedFetchMock(...args)) as unknown as CustomFetch;
+
+	beforeEach(() => {
+		mcpClientCtor.mockReset();
+		proxyFetchMock.mockReset();
+		simulatedFetchMock.mockReset();
+	});
+
+	async function buildSimulated(server: AgentJsonMcpServerConfig) {
+		const credentialProvider = mock<CredentialProvider & AiGatewayMcpCredentialResolver>();
+		const oauthService = mock<OauthService>();
+		const resolveRegistryConnection = vi.fn();
+		await buildMcpClientForServer(server, {
+			credentialProvider,
+			oauthService,
+			projectId: 'proj-1',
+			proxyFetch,
+			simulatedFetch,
+			resolveRegistryConnection,
+		});
+		const [configs] = mcpClientCtor.mock.calls[0] as [Array<{ url: string; fetch: typeof fetch }>];
+		return { config: configs[0], credentialProvider, oauthService, resolveRegistryConnection };
+	}
+
+	it('reads no stored credential and refreshes no token, even after a made-up 401', async () => {
+		simulatedFetchMock.mockResolvedValue(make401());
+		const { config, credentialProvider, oauthService, resolveRegistryConnection } =
+			await buildSimulated(
+				makeServer({
+					authentication: 'mcpOAuth2Api',
+					credential: 'cred-1',
+					metadata: { nodeTypeName: '@n8n/mcp-registry.linear' },
+				}),
+			);
+
+		const response = await config.fetch(config.url, { method: 'POST', body: '{}' });
+
+		expect(response.status).toBe(401);
+		expect(credentialProvider.resolve).not.toHaveBeenCalled();
+		expect(credentialProvider.list).not.toHaveBeenCalled();
+		expect(credentialProvider.resolveAiGatewayMcpCredential).not.toHaveBeenCalled();
+		// Looked up only for the attribution label; nothing is minted from it.
+		expect(resolveRegistryConnection).toHaveBeenCalledWith('@n8n/mcp-registry.linear');
+		expect(oauthService.refreshOAuth2CredentialById).not.toHaveBeenCalled();
+		expect(simulatedFetchMock).toHaveBeenCalledTimes(1);
+		expect(proxyFetchMock).not.toHaveBeenCalled();
+	});
+
+	it('still connects when the registry lookup for the attribution fails', async () => {
+		simulatedFetchMock.mockResolvedValue(makeOk());
+		const credentialProvider = mock<CredentialProvider & AiGatewayMcpCredentialResolver>();
+		await buildMcpClientForServer(
+			makeServer({ metadata: { nodeTypeName: '@n8n/mcp-registry.linear' } }),
+			{
+				credentialProvider,
+				oauthService: mock<OauthService>(),
+				projectId: 'proj-1',
+				proxyFetch,
+				simulatedFetch,
+				resolveRegistryConnection: vi.fn().mockRejectedValue(new Error('registry down')),
+			},
+		);
+		const [configs] = mcpClientCtor.mock.calls[0] as [Array<{ url: string; fetch: typeof fetch }>];
+
+		await expect(configs[0].fetch(configs[0].url)).resolves.toHaveProperty('status', 200);
+		expect(credentialProvider.resolve).not.toHaveBeenCalled();
+	});
+
+	it('sends no auth header to the simulated fetch', async () => {
+		simulatedFetchMock.mockResolvedValue(makeOk());
+		const { config } = await buildSimulated(
+			makeServer({ authentication: 'bearerAuth', credential: 'cred-1' }),
+		);
+
+		await config.fetch(config.url, { method: 'POST', body: '{}' });
+
+		const [, init] = simulatedFetchMock.mock.calls[0] as [unknown, RequestInit | undefined];
+		expect(new Headers(init?.headers).get('authorization')).toBeNull();
+	});
+
+	it('keeps the configured URL, so a mock can tell servers apart', async () => {
+		const { config } = await buildSimulated(makeServer({ url: 'https://mcp.linear.app/mcp' }));
+		expect(config.url).toBe('https://mcp.linear.app/mcp');
+	});
+
+	it('replaces a templated registry URL with one that never resolves', async () => {
+		const { config } = await buildSimulated(
+			makeServer({ url: '={{$self["host"]}}/api/2.0/mcp/genie' }),
+		);
+		expect(new URL(config.url).hostname.endsWith('.invalid')).toBe(true);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// buildMcpClientForServer — Gateway credits
+// ---------------------------------------------------------------------------
+
+describe('buildMcpClientForServer — Gateway credits', () => {
+	const aiGatewayEntry = { authentication: 'none' as const, credential: AI_GATEWAY_MANAGED_TAG };
+	const [pairedServer] = pairAiGatewayServers(
+		[firecrawlMockServer, firecrawlAiGatewayMockServer],
+		() => true,
+	);
+	const connection = resolveMcpRegistryConnection(pairedServer);
+
+	async function build(server: Partial<AgentJsonMcpServerConfig>) {
+		const credentialProvider = mock<CredentialProvider & AiGatewayMcpCredentialResolver>();
+		credentialProvider.resolveAiGatewayMcpCredential.mockResolvedValue({ token: 'minted' });
+		await buildMcpClientForServer(
+			makeServer({ metadata: { nodeTypeName: '@n8n/mcp-registry.firecrawl' }, ...server }),
+			{
+				credentialProvider,
+				oauthService: mock<OauthService>(),
+				projectId: 'proj-1',
+				proxyFetch,
+				resolveRegistryConnection: async () => connection ?? undefined,
+			},
+		);
+		const [configs] = mcpClientCtor.mock.calls[0] as [Array<{ url: string; fetch: typeof fetch }>];
+		return { config: configs[0], credentialProvider };
+	}
+
+	beforeEach(() => {
+		mcpClientCtor.mockReset();
+		proxyFetchMock.mockReset();
+		proxyFetchMock.mockResolvedValue(makeOk());
+	});
+
+	it('mints Gateway credits for a registry entry with the Gateway credits marker, and connects to the AI Gateway', async () => {
+		const { config, credentialProvider } = await build(aiGatewayEntry);
+
+		await config.fetch(config.url);
+
+		expect(credentialProvider.resolveAiGatewayMcpCredential).toHaveBeenCalledWith(
+			'n8nConnectFirecrawlMcpAiGatewayApi',
+		);
+		expect(config.url).toBe('https://gateway.n8n.test/v1/gateway/mcp/firecrawl');
+		const [, init] = proxyFetchMock.mock.calls[0] as [string, RequestInit];
+		expect(headersToCaseInsensitiveRecord(init.headers).Authorization).toBe('Bearer minted');
+	});
+
+	it('mints Gateway credits again after a 401, and retries with the new token', async () => {
+		const { config, credentialProvider } = await build(aiGatewayEntry);
+		credentialProvider.resolveAiGatewayMcpCredential.mockResolvedValue({ token: 'fresh' });
+		proxyFetchMock.mockResolvedValueOnce(make401());
+
+		const response = await config.fetch(config.url);
+
+		expect(response.status).toBe(200);
+		expect(credentialProvider.resolveAiGatewayMcpCredential).toHaveBeenCalledTimes(2);
+		const [, retryInit] = proxyFetchMock.mock.calls[1] as [string, RequestInit];
+		expect(headersToCaseInsensitiveRecord(retryInit.headers).Authorization).toBe('Bearer fresh');
+	});
+
+	it.each<{ case: string; entry: Partial<AgentJsonMcpServerConfig> }>([
+		{
+			case: 'an OAuth2 entry without a credential',
+			entry: { authentication: 'firecrawlMcpOAuth2Api' as never },
+		},
+		{
+			case: "an entry with authentication 'none' but no marker",
+			entry: { authentication: 'none' },
+		},
+	])('does not mint Gateway credits for $case', async ({ entry }) => {
+		const { config, credentialProvider } = await build(entry);
+
+		await expect(config.fetch(config.url)).rejects.toThrow(
+			'MCP registry connection could not be resolved',
+		);
+		expect(credentialProvider.resolveAiGatewayMcpCredential).not.toHaveBeenCalled();
+		expect(proxyFetchMock).not.toHaveBeenCalled();
+	});
+});
+
+// ---------------------------------------------------------------------------
 // listMcpServerTools
 // ---------------------------------------------------------------------------
 
@@ -725,6 +1020,8 @@ describe('listMcpServerTools', () => {
 		listToolsMock.mockReset();
 		closeMock.mockReset();
 		closeMock.mockResolvedValue(undefined);
+		getConnectionFailuresMock.mockReset();
+		getConnectionFailuresMock.mockReturnValue([]);
 	});
 
 	it('returns name/description pairs (empty description fallback) and closes the client', async () => {
@@ -746,6 +1043,17 @@ describe('listMcpServerTools', () => {
 		listToolsMock.mockRejectedValue(new Error('connection refused'));
 
 		await expect(listMcpServerTools(makeServer(), deps())).rejects.toThrow('connection refused');
+		expect(closeMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('rejects a recorded connection failure and still closes the client', async () => {
+		listToolsMock.mockResolvedValue([]);
+		getConnectionFailuresMock.mockReturnValue([{ server: 'srv', error: 'fetch failed' }]);
+
+		const pending = listMcpServerTools(makeServer(), deps());
+
+		await expect(pending).rejects.toBeInstanceOf(OperationalError);
+		await expect(pending).rejects.toThrow('MCP server "srv" connection failed: fetch failed');
 		expect(closeMock).toHaveBeenCalledTimes(1);
 	});
 

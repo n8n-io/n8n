@@ -2,12 +2,13 @@ import { createTestingPinia } from '@pinia/testing';
 import { createComponentRenderer } from '@/__tests__/render';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
 import WorkflowPublishModal from '@/features/workflows/components/WorkflowPublishModal.vue';
+import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { WORKFLOW_PUBLISH_MODAL_KEY } from '@/app/constants';
 import { STORES } from '@n8n/stores';
-import { waitFor } from '@testing-library/vue';
+import { cleanup, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { WEBHOOK_NODE_TYPE, NodeConnectionTypes, type INodeTypeDescription } from 'n8n-workflow';
 import {
@@ -17,6 +18,7 @@ import {
 
 const mockPublishWorkflow = vi.fn();
 const mockShowMessage = vi.fn();
+const mockShowError = vi.fn();
 const mockTelemetryTrack = vi.fn();
 
 vi.mock('@/app/composables/useWorkflowActivate', () => ({
@@ -28,6 +30,7 @@ vi.mock('@/app/composables/useWorkflowActivate', () => ({
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({
 		showMessage: mockShowMessage,
+		showError: mockShowError,
 	}),
 }));
 
@@ -59,9 +62,10 @@ const renderComponent = createComponentRenderer(WorkflowPublishModal, {
 	pinia: createTestingPinia({ initialState, stubActions: false }),
 	global: {
 		stubs: {
-			Modal: {
+			Dialog: {
+				props: ['open', 'header'],
 				template:
-					'<div role="dialog"><slot name="header" /><slot name="content" /><slot name="footer" /></div>',
+					'<div v-if="open" role="dialog"><h2 v-if="header">{{ header }}</h2><slot /></div>',
 			},
 			WorkflowVersionForm: {
 				template: `
@@ -70,6 +74,9 @@ const renderComponent = createComponentRenderer(WorkflowPublishModal, {
 					</div>
 				`,
 				props: ['versionName', 'description', 'disabled'],
+				methods: {
+					focusInput: vi.fn(),
+				},
 			},
 		},
 	},
@@ -141,9 +148,28 @@ describe('WorkflowPublishModal', () => {
 			success: true,
 			errorHandled: false,
 		});
+
+		useUIStore().openModal(WORKFLOW_PUBLISH_MODAL_KEY);
 	});
 
+	/** Mirrors the push handler that flips the document to "published" out of band. */
+	function publishConfirmedByPush(versionId: string) {
+		workflowDocumentStore.setActiveState({
+			activeVersionId: versionId,
+			activeVersion: {
+				versionId,
+				authors: 'Test Author',
+				createdAt: new Date().toISOString(),
+				updatedAt: new Date().toISOString(),
+				workflowPublishHistory: [],
+				name: 'Published Version',
+				description: null,
+			},
+		});
+	}
+
 	afterEach(() => {
+		cleanup();
 		vi.clearAllMocks();
 	});
 
@@ -221,6 +247,54 @@ describe('WorkflowPublishModal', () => {
 					workflow_id: 'workflow-1',
 				});
 			});
+		});
+	});
+
+	describe('publish never settles', () => {
+		it('stops the spinner and reports the failure when publishWorkflow throws', async () => {
+			mockPublishWorkflow.mockReset().mockRejectedValue(new Error('boom'));
+
+			const { getByTestId } = renderComponent();
+
+			await userEvent.type(getByTestId('workflow-publish-version-name-input'), 'v1.0.0');
+			await userEvent.click(getByTestId('workflow-publish-button'));
+
+			await waitFor(() => {
+				expect(getByTestId('workflow-publish-cancel-button')).not.toBeDisabled();
+			});
+			expect(mockShowError).toHaveBeenCalled();
+		});
+
+		it('closes the modal and re-enables Cancel when the composable reports success', async () => {
+			// The composable resolves this way whether the response arrived or a
+			// push confirmed the publish first - the modal cannot tell the difference.
+			mockPublishWorkflow.mockReset().mockResolvedValue({ success: true, errorHandled: false });
+
+			const { getByTestId, queryByTestId } = renderComponent();
+
+			await userEvent.type(getByTestId('workflow-publish-version-name-input'), 'v1.0.0');
+			await userEvent.click(getByTestId('workflow-publish-button'));
+
+			await waitFor(() => {
+				expect(useUIStore().isModalActiveById[WORKFLOW_PUBLISH_MODAL_KEY]).not.toBe(true);
+			});
+			expect(queryByTestId('workflow-publish-cancel-button')).not.toBeInTheDocument();
+		});
+
+		it('does not claim "no changes to publish" while a publish is in flight', async () => {
+			mockPublishWorkflow.mockReset().mockReturnValue(new Promise(() => {}));
+
+			const { getByTestId, queryByTestId } = renderComponent();
+
+			await userEvent.type(getByTestId('workflow-publish-version-name-input'), 'v1.0.0');
+			await userEvent.click(getByTestId('workflow-publish-button'));
+
+			// The push makes versionId and activeVersion.versionId match again, which the
+			// change check reads as "nothing to publish" - the user just published it.
+			publishConfirmedByPush('new-version');
+			await waitFor(() => expect(mockPublishWorkflow).toHaveBeenCalled());
+
+			expect(queryByTestId('workflow-publish-callout-no-changes')).not.toBeInTheDocument();
 		});
 	});
 

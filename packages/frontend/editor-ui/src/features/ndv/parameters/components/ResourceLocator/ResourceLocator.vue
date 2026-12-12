@@ -21,7 +21,9 @@ import {
 import stringify from 'fast-json-stable-stringify';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createEventBus } from '@n8n/utils/event-bus';
+import { extractPlaceholderLabels, isPlaceholderValue } from '@n8n/utils/placeholder';
 import {
+	DATA_TABLE_NODE_TYPES,
 	isResourceLocatorValue,
 	type INode,
 	type INodeListSearchItems,
@@ -44,8 +46,9 @@ import {
 	watch,
 } from 'vue';
 import ResourceLocatorDropdown from './ResourceLocatorDropdown.vue';
+import ResourceLocatorListToggle from './ResourceLocatorListToggle.vue';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { computedAsync, onClickOutside, type VueInstance } from '@vueuse/core';
+import { computedAsync, onClickOutside, unrefElement, type VueInstance } from '@vueuse/core';
 import {
 	buildValueFromOverride,
 	isFromAIOverrideValue,
@@ -53,28 +56,20 @@ import {
 	updateFromAIOverrideValues,
 	type FromAIOverride,
 } from '../../utils/fromAIOverride.utils';
-import { completeExpressionSyntax } from '@/app/utils/expressions';
+import { completeExpressionSyntax, shouldConvertToExpression } from '@/app/utils/expressions';
 import { openSafeUrl } from '@/app/utils/htmlUtils';
 import { DEBOUNCE_TIME, ExpressionLocalResolveContextSymbol } from '@/app/constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useDataTableStore } from '@/features/core/dataTable/dataTable.store';
 import { DATA_TABLE_DETAILS } from '@/features/core/dataTable/constants';
-import { DATA_TABLE_NODES } from '@/app/constants/nodeTypes';
 import { useRouter } from 'vue-router';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import FromAiOverrideButton from '../ParameterInputOverrides/FromAiOverrideButton.vue';
 import FromAiOverrideField from '../ParameterInputOverrides/FromAiOverrideField.vue';
 import ParameterOverrideSelectableList from '../ParameterInputOverrides/ParameterOverrideSelectableList.vue';
 
-import {
-	N8nIcon,
-	N8nInput,
-	N8nLink,
-	N8nNotice,
-	N8nOption,
-	N8nSelect,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nIcon, N8nInput, N8nLink, N8nNotice, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 /**
  * Regular expression to check if the error message contains credential-related phrases.
  */
@@ -91,7 +86,7 @@ const NODE_API_AUTH_ERROR_MESSAGES = [
 
 interface IResourceLocatorQuery {
 	results: INodeListSearchItems[];
-	nextPageToken: unknown;
+	nextPageToken: string | null;
 	error: boolean;
 	errorDetails?: {
 		message?: string;
@@ -156,9 +151,15 @@ const hasCompletedASearch = ref(false);
 const width = ref(0);
 const inputRef = ref<{ focus: () => void; blur: () => void; select: () => void } | null>(null);
 const containerRef = ref<HTMLDivElement>();
+const dropdownTriggerRef = ref<InstanceType<typeof ResourceLocatorListToggle>>();
 const dropdownRef = ref<InstanceType<typeof ResourceLocatorDropdown>>();
 const showSlowLoadNotice = ref(false);
 const longLoadingTimer = ref<NodeJS.Timeout | null>(null);
+
+// Leaving the dropdown's search field does not blur the locator input again.
+watch(resourceDropdownVisible, (visible) => {
+	if (!visible) emit('blur');
+});
 
 const nodeTypesStore = useNodeTypesStore();
 const ndvStore = injectNDVStore();
@@ -194,7 +195,14 @@ const selectedMode = computed(() => {
 
 const isListMode = computed(() => selectedMode.value === 'list');
 
-const isDataTableNode = computed(() => !!props.node && DATA_TABLE_NODES.includes(props.node.type));
+// Same rule the backend uses to find data table references: the node types that
+// carry a `dataTableId` resource locator (Data table and Evaluation nodes).
+const isDataTableParameter = computed(
+	() =>
+		!!props.node &&
+		DATA_TABLE_NODE_TYPES.includes(props.node.type) &&
+		props.parameter.name === 'dataTableId',
+);
 
 /**
  * Check if the current response contains an error that indicates a credential issue.
@@ -226,7 +234,20 @@ const credentialsRequiredAndNotSet = computed(() => {
 	return false;
 });
 
+const resourceValue = computed(() =>
+	isResourceLocatorValue(props.modelValue) ? props.modelValue.value : props.modelValue,
+);
+const isValueEmpty = computed(
+	() =>
+		resourceValue.value === '' ||
+		resourceValue.value === null ||
+		resourceValue.value === undefined ||
+		isPlaceholderValue(resourceValue.value),
+);
+
 const inputPlaceholder = computed(() => {
+	const label = extractPlaceholderLabels(resourceValue.value)[0];
+	if (label) return label;
 	if (currentMode.value.placeholder) {
 		return currentMode.value.placeholder;
 	}
@@ -249,6 +270,7 @@ const hasMultipleModes = computed(() => {
 
 const hasOnlyListMode = computed(() => hasOnlyListModeUtil(props.parameter));
 const valueToDisplay = computed<INodeParameterResourceLocator['value']>(() => {
+	if (isValueEmpty.value) return '';
 	if (typeof props.modelValue !== 'object') {
 		return `${props.modelValue}`;
 	}
@@ -261,8 +283,12 @@ const valueToDisplay = computed<INodeParameterResourceLocator['value']>(() => {
 });
 
 const urlValue = computedAsync(async () => {
+	if (isValueEmpty.value) return null;
 	if (isListMode.value && typeof props.modelValue === 'object') {
-		return props.modelValue?.cachedResultUrl ?? null;
+		const cachedResultUrl = props.modelValue?.cachedResultUrl;
+		// A data table value set outside the dropdown (import, template, AI builder)
+		// has no cached url, so fall through to the lookup by id below.
+		if (cachedResultUrl || !isDataTableParameter.value) return cachedResultUrl ?? null;
 	}
 
 	if (selectedMode.value === 'url') {
@@ -279,15 +305,24 @@ const urlValue = computedAsync(async () => {
 		}
 	}
 
-	// Data table nodes have no url template, so resolve a link from the id by
+	// Data table parameters have no url template, so resolve a link from the id by
 	// looking the table up — only link it when it actually exists for the user.
-	if (isDataTableNode.value && selectedMode.value === 'id') {
+	if (isDataTableParameter.value && (selectedMode.value === 'id' || isListMode.value)) {
 		// Use the resolved value for expressions, but only if it's a concrete id —
 		// an unresolved template (still containing `{{ }}`) can't identify a table.
-		const raw = props.isValueExpression ? props.expressionComputedValue : valueToDisplay.value;
+		// In list mode `valueToDisplay` holds the table name, so read the raw value.
+		const raw = props.isValueExpression
+			? props.expressionComputedValue
+			: isListMode.value && typeof props.modelValue === 'object'
+				? props.modelValue?.value
+				: valueToDisplay.value;
 		const id = typeof raw === 'string' ? raw.trim() : '';
 		if (!id || id.includes('{{') || id.includes('}}')) return null;
-		const table = await dataTableStore.fetchDataTableById(id);
+		// Reuse a table the store already holds before asking the API. A failed
+		// request only means there is no link to show.
+		const table =
+			dataTableStore.dataTables.find((dataTable) => dataTable.id === id) ??
+			(await dataTableStore.fetchDataTableById(id).catch(() => null));
 		// Resolve via the router so the link honours the configured base path (N8N_PATH).
 		return table
 			? router.resolve({
@@ -441,9 +476,10 @@ const handleAddResourceClick = async () => {
 		let resolvedUrl = redirectUrl;
 
 		if (resolvedUrl.includes('{{$projectId}}')) {
+			// Create the resource where the workflow runs.
 			const projectId =
+				workflowDocumentStore.value.homeProject?.id ??
 				projectsStore.currentProjectId ??
-				workflowDocumentStore?.value?.homeProject?.id ??
 				projectsStore.personalProject?.id ??
 				'';
 			resolvedUrl = resolvedUrl.replace(/\{\{\$projectId\}\}/g, projectId);
@@ -638,12 +674,16 @@ onBeforeUnmount(() => {
 	}
 });
 
-onClickOutside(dropdownRef as Ref<VueInstance>, (event) => {
-	if (event.target instanceof HTMLElement && dropdownRef.value?.isWithinDropdown(event.target)) {
-		return;
-	}
-	hideResourceDropdown();
-});
+onClickOutside(
+	dropdownRef as Ref<VueInstance>,
+	(event) => {
+		if (event.target instanceof HTMLElement && dropdownRef.value?.isWithinDropdown(event.target)) {
+			return;
+		}
+		hideResourceDropdown();
+	},
+	{ ignore: [dropdownTriggerRef] },
+);
 
 function setWidth() {
 	if (containerRef.value) {
@@ -748,7 +788,9 @@ function onInputChange(value: INodeParameterResourceLocator['value']): void {
 			params.cachedResultUrl = resource.url;
 		}
 	} else {
-		params.value = completeExpressionSyntax(value);
+		// A literal `{{ }}` is never a valid id or url, so a pasted expression
+		// always switches to expression mode, even when it replaces a stored value.
+		params.value = shouldConvertToExpression(value) ? '=' + value : completeExpressionSyntax(value);
 	}
 	emit('update:modelValue', params);
 }
@@ -858,7 +900,7 @@ async function loadResources() {
 
 	try {
 		if (cachedResponse) {
-			const nextPageToken = cachedResponse.nextPageToken as string;
+			const nextPageToken = cachedResponse.nextPageToken;
 			if (nextPageToken) {
 				paginationToken = nextPageToken;
 				setResponse(paramsKey, { loading: true });
@@ -1026,10 +1068,29 @@ function onListItemSelected(value: INodeParameterResourceLocator['value']) {
 	hideResourceDropdown();
 }
 
+function onDropdownTriggerClick(event: MouseEvent) {
+	if (resourceDropdownVisible.value) {
+		hideResourceDropdown();
+		return;
+	}
+
+	setWidth();
+	void loadInitialResources();
+	showResourceDropdown();
+	const isMouseClick = event.detail > 0;
+	// A mouse click leaves nothing focused, so focus the input to send keys to the list.
+	if (isMouseClick && !isSearchable.value) {
+		inputRef.value?.focus();
+	}
+}
+
 function onInputBlur(event: FocusEvent) {
 	// Do not blur if focus is within the dropdown
 	const newTarget = event.relatedTarget;
 	if (newTarget instanceof HTMLElement && dropdownRef.value?.isWithinDropdown(newTarget)) {
+		return;
+	}
+	if (newTarget instanceof HTMLElement && unrefElement(dropdownTriggerRef)?.contains(newTarget)) {
 		return;
 	}
 
@@ -1080,8 +1141,8 @@ function removeOverride() {
 	>
 		<ResourceLocatorDropdown
 			ref="dropdownRef"
-			:model-value="modelValue"
 			:show="resourceDropdownVisible"
+			:model-value="modelValue"
 			:filterable="isSearchable"
 			:filter-required="requiresSearchFilter"
 			:resources="currentQueryResults"
@@ -1095,6 +1156,7 @@ function removeOverride() {
 			:slow-load-notice="slowLoadNoticeMessage"
 			:show-slow-load-notice="showSlowLoadNotice"
 			@update:model-value="onListItemSelected"
+			@update:show="!$event && hideResourceDropdown()"
 			@filter="onSearchFilter"
 			@load-more="loadResourcesDebounced"
 			@add-resource-click="onAddResourceClicked"
@@ -1242,19 +1304,22 @@ function removeOverride() {
 									@mousedown="onInputMouseDown"
 								>
 									<template v-if="isListMode" #suffix>
-										<N8nIcon
-											icon="chevron-down"
-											color="text-light"
-											size="medium"
-											:class="{
-												[$style.selectIcon]: true,
-												[$style.isReverse]: resourceDropdownVisible,
-											}"
+										<ResourceLocatorListToggle
+											ref="dropdownTriggerRef"
+											:expanded="resourceDropdownVisible"
+											:disabled="isReadOnly"
+											icon-color="text-light"
+											icon-size="medium"
+											@click.stop="onDropdownTriggerClick"
+											@blur="onInputBlur"
 										/>
 									</template>
 								</N8nInput>
 								<div v-if="showOverrideButton" :class="$style.overrideButtonInline">
-									<FromAiOverrideButton @click="applyOverride" />
+									<FromAiOverrideButton
+										:size="isValueExpression || forceShowExpression ? 'medium' : 'small'"
+										@click="applyOverride"
+									/>
 								</div>
 							</div>
 						</template>

@@ -1,4 +1,4 @@
-import { UserError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 import { isOpenAiCustomEndpoint, listModelsForProvider, MODEL_DISCOVERY_PROVIDERS } from '../index';
 
@@ -111,13 +111,34 @@ describe('model-discovery', () => {
 	});
 
 	describe('google', () => {
-		it('lists models from /v1beta/models with header auth, excluding embedding/imagen', async () => {
+		it('lists models from /v1beta/models with header auth, keeping only chat models', async () => {
 			const fetch = mockFetch({
 				models: [
-					{ name: 'models/gemini-2.5-flash', description: 'Fast' },
-					{ name: 'models/text-embedding-004', description: 'Embeddings' },
-					{ name: 'models/imagen-3', description: 'Images' },
-					{ name: 'models/gemini-2.5-pro', description: 'Smart' },
+					{
+						name: 'models/gemini-2.5-flash',
+						description: 'Fast',
+						supportedGenerationMethods: ['generateContent'],
+					},
+					{
+						name: 'models/text-embedding-004',
+						description: 'Embeddings',
+						supportedGenerationMethods: ['embedContent'],
+					},
+					{
+						name: 'models/imagen-3',
+						description: 'Images',
+						supportedGenerationMethods: ['predict'],
+					},
+					{
+						name: 'models/veo-2.0',
+						description: 'Video',
+						supportedGenerationMethods: ['predictLongRunning'],
+					},
+					{
+						name: 'models/gemini-2.5-pro',
+						description: 'Smart',
+						supportedGenerationMethods: ['generateContent'],
+					},
 				],
 			});
 
@@ -127,6 +148,88 @@ describe('model-discovery', () => {
 			// so it cannot leak through access logs or proxies.
 			expect(calledUrl(fetch)).toBe('https://generativelanguage.googleapis.com/v1beta/models');
 			expect(calledHeaders(fetch)['x-goog-api-key']).toBe('g-key');
+			expect(models).toEqual([
+				{ id: 'models/gemini-2.5-flash', name: 'models/gemini-2.5-flash' },
+				{ id: 'models/gemini-2.5-pro', name: 'models/gemini-2.5-pro' },
+			]);
+		});
+
+		it("labels models with the API's displayName, else the id", async () => {
+			const fetch = mockFetch({
+				models: [
+					{
+						name: 'models/gemini-2.5-pro',
+						displayName: 'Gemini 2.5 Pro',
+						supportedGenerationMethods: ['generateContent'],
+					},
+					{
+						name: 'models/gemini-2.5-flash',
+						displayName: ' ',
+						supportedGenerationMethods: ['generateContent'],
+					},
+				],
+			});
+
+			const models = await listModelsForProvider('google', { apiKey: 'g-key', fetch });
+
+			expect(models).toEqual([
+				{ id: 'models/gemini-2.5-pro', name: 'Gemini 2.5 Pro' },
+				{ id: 'models/gemini-2.5-flash', name: 'models/gemini-2.5-flash' },
+			]);
+		});
+
+		it('lists models with a priority first and passes the priority on', async () => {
+			const fetch = mockFetch({
+				models: [
+					{ name: 'models/gemini-2.5-pro', supportedGenerationMethods: ['generateContent'] },
+					{
+						name: 'models/gemini-featured',
+						priority: 10,
+						supportedGenerationMethods: ['generateContent'],
+					},
+					{ name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+				],
+			});
+
+			const models = await listModelsForProvider('google', { apiKey: 'g-key', fetch });
+
+			expect(models).toEqual([
+				{ id: 'models/gemini-featured', name: 'models/gemini-featured', priority: 10 },
+				{ id: 'models/gemini-2.5-flash', name: 'models/gemini-2.5-flash' },
+				{ id: 'models/gemini-2.5-pro', name: 'models/gemini-2.5-pro' },
+			]);
+		});
+	});
+
+	describe('google empty response', () => {
+		it('returns no models when the response has no models list', async () => {
+			const fetch = mockFetch({});
+
+			await expect(listModelsForProvider('google', { apiKey: 'g-key', fetch })).resolves.toEqual(
+				[],
+			);
+		});
+	});
+
+	describe('google priority', () => {
+		it('drops a priority that is not a finite number', async () => {
+			const fetch = mockFetch({
+				models: [
+					{
+						name: 'models/gemini-2.5-pro',
+						priority: Number.POSITIVE_INFINITY,
+						supportedGenerationMethods: ['generateContent'],
+					},
+					{
+						name: 'models/gemini-2.5-flash',
+						priority: '5',
+						supportedGenerationMethods: ['generateContent'],
+					},
+				],
+			});
+
+			const models = await listModelsForProvider('google', { apiKey: 'g-key', fetch });
+
 			expect(models).toEqual([
 				{ id: 'models/gemini-2.5-flash', name: 'models/gemini-2.5-flash' },
 				{ id: 'models/gemini-2.5-pro', name: 'models/gemini-2.5-pro' },
@@ -261,8 +364,12 @@ describe('model-discovery', () => {
 			},
 		);
 
-		it('keeps server errors reportable', async () => {
-			const fetch = mockFetch({ error: { message: 'provider unavailable' } }, false, 500);
+		it('reports server status and cancels the response body', async () => {
+			const cancel = vi.fn();
+			const body = new ReadableStream<Uint8Array>({ cancel });
+			const fetch = vi
+				.fn<typeof globalThis.fetch>()
+				.mockResolvedValue(new Response(body, { status: 500 }));
 
 			const error = await listModelsForProvider('anthropic', {
 				apiKey: 'key',
@@ -272,9 +379,9 @@ describe('model-discovery', () => {
 			expect(error).toBeInstanceOf(Error);
 			expect(error).not.toBeInstanceOf(UserError);
 			expect(error).toMatchObject({
-				message:
-					'Failed to list anthropic models (status 500): {"error":{"message":"provider unavailable"}}',
+				message: 'Failed to list anthropic models (status 500)',
 			});
+			expect(cancel).toHaveBeenCalledOnce();
 		});
 
 		it('propagates network errors unchanged', async () => {
@@ -286,17 +393,73 @@ describe('model-discovery', () => {
 			);
 		});
 
-		it('propagates malformed response errors unchanged', async () => {
-			const parseError = new SyntaxError('Unexpected token');
-			const fetch = vi.fn().mockResolvedValue({
-				ok: true,
-				status: 200,
-				json: async () => await Promise.reject(parseError),
-			}) as unknown as typeof globalThis.fetch;
+		it('reports malformed model data without including the response text', async () => {
+			const fetch = vi
+				.fn<typeof globalThis.fetch>()
+				.mockResolvedValue(new Response('invalid provider payload'));
 
-			await expect(listModelsForProvider('anthropic', { apiKey: 'key', fetch })).rejects.toBe(
-				parseError,
+			await expect(listModelsForProvider('anthropic', { apiKey: 'key', fetch })).rejects.toThrow(
+				'Failed to read anthropic model data. The response must be valid JSON and no larger than 4 MiB.',
 			);
+		});
+
+		it('limits streamed model data without a content length', async () => {
+			const cancel = vi.fn();
+			const chunk = new Uint8Array(1024 * 1024).fill(32);
+			const body = new ReadableStream<Uint8Array>({
+				pull: (controller) => controller.enqueue(chunk),
+				cancel,
+			});
+			const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(body));
+
+			await expect(listModelsForProvider('ollama', { apiKey: '', fetch })).rejects.toThrow(
+				'The response must be valid JSON and no larger than 4 MiB.',
+			);
+			expect(cancel).toHaveBeenCalledOnce();
+		});
+
+		it('rejects an OpenAI API key that is not a ByteString and does not call fetch', async () => {
+			const fetch = vi.fn() as unknown as typeof globalThis.fetch;
+
+			const error = await listModelsForProvider('openai', {
+				apiKey: 'sk-test\u202f',
+				fetch,
+			}).catch((caught: unknown) => caught);
+
+			expect(fetch).not.toHaveBeenCalled();
+			expect(error).toBeInstanceOf(UserError);
+			expect(error).toMatchObject({
+				message:
+					'The credential contains a character that cannot be sent in an HTTP header. Check the API key and custom headers for extra spaces or non-ASCII characters, then try again.',
+				shouldReport: false,
+			});
+		});
+
+		it('rejects a non-Latin-1 custom header and does not call fetch', async () => {
+			const fetch = vi.fn() as unknown as typeof globalThis.fetch;
+
+			const error = await listModelsForProvider('openai', {
+				apiKey: 'key',
+				headers: { 'X-Custom': 'value\u202f' },
+				fetch,
+			}).catch((caught: unknown) => caught);
+
+			expect(fetch).not.toHaveBeenCalled();
+			expect(error).toBeInstanceOf(UserError);
+			expect(error).toMatchObject({ shouldReport: false });
+		});
+
+		it('rejects an Anthropic API key that is not a ByteString and does not call fetch', async () => {
+			const fetch = vi.fn() as unknown as typeof globalThis.fetch;
+
+			const error = await listModelsForProvider('anthropic', {
+				apiKey: 'key\u044f',
+				fetch,
+			}).catch((caught: unknown) => caught);
+
+			expect(fetch).not.toHaveBeenCalled();
+			expect(error).toBeInstanceOf(UserError);
+			expect(error).toMatchObject({ shouldReport: false });
 		});
 
 		it('throws for an unknown provider', async () => {
@@ -318,6 +481,7 @@ describe('model-discovery', () => {
 			'mistral',
 			'moonshotai',
 			'nvidia',
+			'ollama',
 			'openai',
 			'openrouter',
 			'vercel',

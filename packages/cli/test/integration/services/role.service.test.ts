@@ -1,19 +1,29 @@
 import type { CreateRoleDto, UpdateRoleDto } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
-import { testDb } from '@n8n/backend-test-utils';
+import { createWorkflow, testDb } from '@n8n/backend-test-utils';
 import { ProjectRepository } from '@n8n/db';
 import { RoleMappingRuleRepository, RoleRepository, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { ALL_ROLES } from '@n8n/permissions';
+import {
+	ALL_ROLES,
+	GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS,
+	MANDATORY_INSTANCE_SCOPES,
+} from '@n8n/permissions';
+import type { INode } from 'n8n-workflow';
 
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
-import { NotFoundError } from '@/errors/response-errors/not-found.error';
+import { BadRequestError, NotFoundError, UserError } from '@n8n/errors';
+import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
 import { License } from '@/license';
 import { ProvisioningRoleDeletionChecker } from '@/modules/provisioning.ee/role-deletion-checker.ee';
 import { ProjectService } from '@/services/project.service.ee';
-import { RoleDeletionCheckProxy } from '@/services/role-deletion-check-proxy.service';
-import { RoleService } from '@/services/role.service';
+import {
+	CacheService,
+	PROJECT_OWNER_CACHE_KEY,
+	RoleDeletionCheckProxy,
+	RoleService,
+} from '@n8n/backend-services';
 
+import { createCredentials } from '../shared/db/credentials';
 import {
 	createRole,
 	createSystemRole,
@@ -21,7 +31,7 @@ import {
 	createTestScopes,
 	cleanupRolesAndScopes,
 } from '../shared/db/roles';
-import { createMember, createUser } from '../shared/db/users';
+import { createMember, createServiceAccountWithProject, createUser } from '../shared/db/users';
 
 let roleService: RoleService;
 let roleRepository: RoleRepository;
@@ -144,6 +154,60 @@ describe('RoleService', () => {
 				expect(typeof role.licensed).toBe('boolean');
 				expect(ALL_ROLES_SET.some((r) => r.slug === role.slug)).toBe(true);
 			});
+		});
+
+		it('should mark global:chatUser as unlicensed when advancedPermissions is not licensed', async () => {
+			//
+			// ARRANGE
+			//
+			const isLicensedSpy = vi
+				.spyOn(license, 'isLicensed')
+				.mockImplementation((feature) => feature !== 'feat:advancedPermissions');
+
+			try {
+				//
+				// ACT
+				//
+				const roles = await roleService.getAllRoles();
+
+				//
+				// ASSERT
+				//
+				const adminRole = roles.find((r) => r.slug === 'global:admin');
+				const chatUserRole = roles.find((r) => r.slug === 'global:chatUser');
+
+				expect(adminRole?.licensed).toBe(false);
+				expect(chatUserRole).toBeDefined();
+				expect(chatUserRole?.licensed).toBe(false);
+			} finally {
+				isLicensedSpy.mockRestore();
+			}
+		});
+
+		it('should mark global:chatUser as licensed when advancedPermissions is licensed', async () => {
+			//
+			// ARRANGE
+			//
+			const isLicensedSpy = vi
+				.spyOn(license, 'isLicensed')
+				.mockImplementation((feature) => feature === 'feat:advancedPermissions');
+
+			try {
+				//
+				// ACT
+				//
+				const roles = await roleService.getAllRoles();
+
+				//
+				// ASSERT
+				//
+				const chatUserRole = roles.find((r) => r.slug === 'global:chatUser');
+
+				expect(chatUserRole).toBeDefined();
+				expect(chatUserRole?.licensed).toBe(true);
+			} finally {
+				isLicensedSpy.mockRestore();
+			}
 		});
 	});
 
@@ -899,6 +963,12 @@ describe('RoleService', () => {
 				licensed: expect.any(Boolean),
 			});
 
+			// Every instance role carries the mandatory options, whatever was sent.
+			// `findByList` does not order its rows, so compare sets, not sequences.
+			expect([...result.scopes].sort()).toEqual(
+				['user:read', 'role:read', ...MANDATORY_INSTANCE_SCOPES].sort(),
+			);
+
 			// Verify slug was generated with the global namespace
 			expect(result.slug).toMatch(/^global:test-global-role-[a-z0-9]{6}$/);
 
@@ -907,6 +977,64 @@ describe('RoleService', () => {
 			expect(savedRole).toBeDefined();
 			expect(savedRole?.roleType).toBe('global');
 			expect(savedRole?.systemRole).toBe(false);
+		});
+
+		it('accepts every credential scope the instance-role editor can send', async () => {
+			//
+			// ARRANGE
+			//
+			// `resolveScopes` rejects anything outside GLOBAL_CUSTOM_ROLE_SCOPES, so a
+			// scope the editor offers but the whitelist omits would fail the save.
+			const editorScopes = [
+				...new Set(
+					Object.values<readonly string[]>(GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS.credential).flat(),
+				),
+			];
+			const createRoleDto: CreateRoleDto = {
+				displayName: 'Credential Manager',
+				description: 'Holds every credential scope the editor offers',
+				roleType: 'global',
+				scopes: editorScopes as CreateRoleDto['scopes'],
+			};
+
+			//
+			// ACT
+			//
+			const result = await roleService.createCustomRole(createRoleDto);
+
+			//
+			// ASSERT
+			//
+			expect([...result.scopes].sort()).toEqual(
+				[...new Set([...editorScopes, ...MANDATORY_INSTANCE_SCOPES])].sort(),
+			);
+			expect(result.scopes).toContain('credential:use');
+		});
+
+		it.each([
+			'credential:shareGlobally',
+			'credential:manageInstance',
+			'credential:createEndUser',
+			'credential:connect',
+		])('rejects the withheld credential scope %s on a global role', async (scope) => {
+			//
+			// ARRANGE
+			//
+			// These stay Owner/Admin-only. They are valid scope slugs, so only the
+			// whitelist keeps them out of a custom instance role.
+			const createRoleDto: CreateRoleDto = {
+				displayName: `Overreaching Role ${scope}`,
+				description: 'Asks for a withheld credential scope',
+				roleType: 'global',
+				scopes: ['credential:read', scope] as CreateRoleDto['scopes'],
+			};
+
+			//
+			// ACT & ASSERT
+			//
+			await expect(roleService.createCustomRole(createRoleDto)).rejects.toThrow(
+				`The following scopes are not allowed for global roles: ${scope}`,
+			);
 		});
 
 		it('should create custom role without description', async () => {
@@ -1098,6 +1226,9 @@ describe('RoleService', () => {
 				scopes: expect.arrayContaining(updateRoleDto.scopes as string[]),
 			});
 
+			// The update replaces the stored scopes, but the mandatory options survive.
+			expect([...result.scopes].sort()).toEqual(['user:read', ...MANDATORY_INSTANCE_SCOPES].sort());
+
 			const updatedRole = await roleRepository.findBySlug(existingRole.slug);
 			expect(updatedRole?.roleType).toBe('global');
 			expect(updatedRole?.displayName).toBe(updateRoleDto.displayName);
@@ -1164,15 +1295,16 @@ describe('RoleService', () => {
 			expect(result.displayName).toBe(updateRoleDto.displayName);
 		});
 
-		it('should update role with empty scopes array', async () => {
+		it('should clear the scopes of a project role with an empty scopes array', async () => {
 			//
 			// ARRANGE
 			//
 			const testScopes = await createTestScopes();
-			const existingRole = await createCustomRoleWithScopes([
-				testScopes.readScope,
-				testScopes.writeScope,
-			]);
+			// `resolveScopes` reads the role type off the slug, so it has to be namespaced.
+			const existingRole = await createCustomRoleWithScopes(
+				[testScopes.readScope, testScopes.writeScope],
+				{ slug: `project:empty-scopes-${Math.random().toString(36).substring(7)}` },
+			);
 
 			const updateRoleDto: UpdateRoleDto = {
 				scopes: [],
@@ -1191,6 +1323,38 @@ describe('RoleService', () => {
 			// ASSERT
 			//
 			expect(result.scopes).toEqual([]);
+		});
+
+		it('should keep the mandatory scopes on a global role updated with an empty scopes array', async () => {
+			//
+			// ARRANGE
+			//
+			const testScopes = await createTestScopes();
+			const existingRole = await createCustomRoleWithScopes(
+				[testScopes.readScope, testScopes.writeScope],
+				{
+					slug: `global:empty-scopes-${Math.random().toString(36).substring(7)}`,
+					roleType: 'global',
+				},
+			);
+
+			const updateRoleDto: UpdateRoleDto = {
+				scopes: [],
+			};
+
+			//
+			// ACT
+			//
+			const result = await roleService.updateCustomRole({
+				slug: existingRole.slug,
+				newRole: updateRoleDto,
+				userId: 'test-user-id',
+			});
+
+			//
+			// ASSERT
+			//
+			expect([...result.scopes].sort()).toEqual([...MANDATORY_INSTANCE_SCOPES].sort());
 		});
 
 		it('should throw error when role does not exist', async () => {
@@ -1256,6 +1420,250 @@ describe('RoleService', () => {
 					userId: 'test-user-id',
 				}),
 			).rejects.toThrow(`A role with the name "${existingRole.displayName}" already exists`);
+		});
+
+		describe('credential permission checks after custom global role scope updates', () => {
+			let cacheService: CacheService;
+			let permissionChecker: CredentialsPermissionChecker;
+
+			const buildCredentialNode = (credential: { id: string; name: string }): INode => ({
+				id: 'http-request-node',
+				name: 'HTTP Request',
+				type: 'n8n-nodes-base.httpRequest',
+				typeVersion: 1,
+				parameters: {},
+				position: [0, 0],
+				credentials: {
+					httpHeaderAuth: {
+						id: credential.id,
+						name: credential.name,
+					},
+				},
+			});
+
+			const waitForProjectOwnerCacheEntry = async (userId: string) => {
+				const personalProject = await projectRepository.getPersonalProjectForUserOrFail(userId);
+				await vi.waitFor(async () => {
+					const cachedOwner = await cacheService.getHashValue<{ id: string }>(
+						PROJECT_OWNER_CACHE_KEY,
+						personalProject.id,
+					);
+					expect(cachedOwner?.id).toBe(userId);
+				});
+			};
+
+			beforeEach(async () => {
+				cacheService = Container.get(CacheService);
+				await cacheService.init();
+				await cacheService.reset();
+				permissionChecker = Container.get(CredentialsPermissionChecker);
+			});
+
+			afterEach(async () => {
+				await cacheService.reset();
+				await testDb.truncate([
+					'SharedWorkflow',
+					'WorkflowEntity',
+					'SharedCredentials',
+					'CredentialsEntity',
+				]);
+			});
+
+			it('should continue allowing unshared credential checks when credential:use remains on a custom global role', async () => {
+				//
+				// ARRANGE
+				//
+				const createdRole = await roleService.createCustomRole({
+					displayName: 'Global Credential User',
+					roleType: 'global',
+					scopes: ['credential:list', 'credential:read', 'credential:use'],
+				});
+				const persistedRole = await roleRepository.findBySlug(createdRole.slug);
+				expect(persistedRole).not.toBeNull();
+
+				const credentialOwner = await createUser();
+				const credentialOwnerProject = await projectRepository.getPersonalProjectForUserOrFail(
+					credentialOwner.id,
+				);
+				const otherProjectCredential = await createCredentials(
+					{ name: 'Other Project Credential', type: 'httpHeaderAuth', data: '{}' },
+					credentialOwnerProject,
+				);
+
+				const assignee = await createUser({ role: persistedRole! });
+				const workflow = await createWorkflow(
+					{ nodes: [buildCredentialNode(otherProjectCredential)] },
+					assignee,
+				);
+
+				await expect(
+					permissionChecker.check(workflow.id, workflow.nodes, assignee.id),
+				).resolves.not.toThrow();
+				await waitForProjectOwnerCacheEntry(assignee.id);
+
+				//
+				// ACT
+				//
+				const updatedRole = await roleService.updateCustomRole({
+					slug: createdRole.slug,
+					newRole: {
+						displayName: 'Global Credential User Renamed',
+						scopes: ['credential:list', 'credential:read', 'credential:use'],
+					},
+					userId: credentialOwner.id,
+				});
+
+				//
+				// ASSERT
+				//
+				expect(updatedRole.scopes).toContain('credential:use');
+				await expect(
+					permissionChecker.check(workflow.id, workflow.nodes, assignee.id),
+				).resolves.not.toThrow();
+			});
+
+			it('should immediately reject unshared credentials for all assignees after removing credential:use from a custom global role', async () => {
+				// IAM-1840: ensure cached personal-project owners reflect custom global role scope updates immediately
+				//
+				// ARRANGE
+				//
+				const createdRole = await roleService.createCustomRole({
+					displayName: 'Shared Global Credential Role',
+					roleType: 'global',
+					scopes: ['credential:list', 'credential:read', 'credential:use'],
+				});
+				const persistedRole = await roleRepository.findBySlug(createdRole.slug);
+				expect(persistedRole).not.toBeNull();
+
+				const credentialOwner = await createUser();
+				const credentialOwnerProject = await projectRepository.getPersonalProjectForUserOrFail(
+					credentialOwner.id,
+				);
+				const otherProjectCredential = await createCredentials(
+					{ name: 'Other Project Credential', type: 'httpHeaderAuth', data: '{}' },
+					credentialOwnerProject,
+				);
+
+				const assigneeOne = await createUser({ role: persistedRole! });
+				const assigneeTwo = await createUser({ role: persistedRole! });
+
+				const workflowOne = await createWorkflow(
+					{ nodes: [buildCredentialNode(otherProjectCredential)] },
+					assigneeOne,
+				);
+				const workflowTwo = await createWorkflow(
+					{ nodes: [buildCredentialNode(otherProjectCredential)] },
+					assigneeTwo,
+				);
+
+				// Prime the personal-project owner cache for both assignees while credential:use is active.
+				await expect(
+					permissionChecker.check(workflowOne.id, workflowOne.nodes, assigneeOne.id),
+				).resolves.not.toThrow();
+				await waitForProjectOwnerCacheEntry(assigneeOne.id);
+
+				await expect(
+					permissionChecker.check(workflowTwo.id, workflowTwo.nodes, assigneeTwo.id),
+				).resolves.not.toThrow();
+				await waitForProjectOwnerCacheEntry(assigneeTwo.id);
+
+				//
+				// ACT
+				//
+				const updatedRole = await roleService.updateCustomRole({
+					slug: createdRole.slug,
+					newRole: { scopes: ['credential:list', 'credential:read'] },
+					userId: credentialOwner.id,
+				});
+
+				//
+				// ASSERT
+				//
+				expect(updatedRole.scopes).not.toContain('credential:use');
+
+				await expect(
+					permissionChecker.check(workflowOne.id, workflowOne.nodes, assigneeOne.id),
+				).rejects.toThrow(UserError);
+				await expect(permissionChecker.check(workflowOne.id, workflowOne.nodes)).rejects.toThrow(
+					UserError,
+				);
+
+				await expect(
+					permissionChecker.check(workflowTwo.id, workflowTwo.nodes, assigneeTwo.id),
+				).rejects.toThrow(UserError);
+				await expect(permissionChecker.check(workflowTwo.id, workflowTwo.nodes)).rejects.toThrow(
+					UserError,
+				);
+			});
+
+			it('should immediately reject unshared credentials for all assignees after removing a custom global role and reassigning them', async () => {
+				//
+				// ARRANGE
+				//
+				const createdRole = await roleService.createCustomRole({
+					displayName: 'Removable Global Credential Role',
+					roleType: 'global',
+					scopes: ['credential:list', 'credential:read', 'credential:use'],
+				});
+				const persistedRole = await roleRepository.findBySlug(createdRole.slug);
+				expect(persistedRole).not.toBeNull();
+
+				const credentialOwner = await createUser();
+				const credentialOwnerProject = await projectRepository.getPersonalProjectForUserOrFail(
+					credentialOwner.id,
+				);
+				const otherProjectCredential = await createCredentials(
+					{ name: 'Other Project Credential', type: 'httpHeaderAuth', data: '{}' },
+					credentialOwnerProject,
+				);
+
+				const assigneeOne = await createUser({ role: persistedRole! });
+				const assigneeTwo = await createUser({ role: persistedRole! });
+				const workflowOne = await createWorkflow(
+					{ nodes: [buildCredentialNode(otherProjectCredential)] },
+					assigneeOne,
+				);
+				const workflowTwo = await createWorkflow(
+					{ nodes: [buildCredentialNode(otherProjectCredential)] },
+					assigneeTwo,
+				);
+
+				await expect(
+					permissionChecker.check(workflowOne.id, workflowOne.nodes, assigneeOne.id),
+				).resolves.not.toThrow();
+				await waitForProjectOwnerCacheEntry(assigneeOne.id);
+
+				await expect(
+					permissionChecker.check(workflowTwo.id, workflowTwo.nodes, assigneeTwo.id),
+				).resolves.not.toThrow();
+				await waitForProjectOwnerCacheEntry(assigneeTwo.id);
+
+				//
+				// ACT
+				//
+				await roleService.removeCustomRole({
+					slug: createdRole.slug,
+					reassignRoleSlug: 'global:member',
+					userId: credentialOwner.id,
+				});
+
+				//
+				// ASSERT
+				//
+				await expect(
+					permissionChecker.check(workflowOne.id, workflowOne.nodes, assigneeOne.id),
+				).rejects.toThrow(UserError);
+				await expect(permissionChecker.check(workflowOne.id, workflowOne.nodes)).rejects.toThrow(
+					UserError,
+				);
+
+				await expect(
+					permissionChecker.check(workflowTwo.id, workflowTwo.nodes, assigneeTwo.id),
+				).rejects.toThrow(UserError);
+				await expect(permissionChecker.check(workflowTwo.id, workflowTwo.nodes)).rejects.toThrow(
+					UserError,
+				);
+			});
 		});
 	});
 
@@ -1462,6 +1870,63 @@ describe('RoleService', () => {
 				relations: ['role'],
 			});
 			expect(reassignedUser.role.slug).toBe(targetRole.slug);
+		});
+
+		it('should throw when only a service account holds the global role and no reassignment role is given', async () => {
+			//
+			// ARRANGE
+			//
+			const roleInUse = await createRole({
+				displayName: 'Service Account Role',
+				roleType: 'global',
+				systemRole: false,
+			});
+			await createServiceAccountWithProject(roleInUse);
+
+			//
+			// ACT & ASSERT
+			//
+			await expect(
+				roleService.removeCustomRole({ slug: roleInUse.slug, userId: 'test-user-id' }),
+			).rejects.toThrow('Cannot delete role assigned to users');
+			expect(await roleRepository.findBySlug(roleInUse.slug)).not.toBeNull();
+		});
+
+		it('should reassign a service account to another role, then delete', async () => {
+			//
+			// ARRANGE
+			//
+			const roleInUse = await createRole({
+				displayName: 'Service Account Role',
+				roleType: 'global',
+				systemRole: false,
+			});
+			const targetRole = await createRole({
+				displayName: 'Target Role',
+				roleType: 'global',
+				systemRole: false,
+			});
+			const serviceAccount = await createServiceAccountWithProject(roleInUse);
+
+			//
+			// ACT
+			//
+			await roleService.removeCustomRole({
+				slug: roleInUse.slug,
+				reassignRoleSlug: targetRole.slug,
+				userId: 'test-user-id',
+			});
+
+			//
+			// ASSERT
+			//
+			expect(await roleRepository.findBySlug(roleInUse.slug)).toBeNull();
+
+			const reassignedAccount = await userRepository.findOneOrFail({
+				where: { id: serviceAccount.id },
+				relations: ['role'],
+			});
+			expect(reassignedAccount.role.slug).toBe(targetRole.slug);
 		});
 
 		it('should throw when the reassignment role does not exist', async () => {
@@ -1715,6 +2180,7 @@ describe('RoleService', () => {
 			{ role: 'project:editor', licenseMethod: 'isProjectRoleEditorLicensed' },
 			{ role: 'project:viewer', licenseMethod: 'isProjectRoleViewerLicensed' },
 			{ role: 'global:admin', licenseMethod: 'isAdvancedPermissionsLicensed' },
+			{ role: 'global:chatUser', licenseMethod: 'isAdvancedPermissionsLicensed' },
 		] as const)(
 			'should pass license check for built-in role $role',
 			async ({ role, licenseMethod }) => {
@@ -1742,6 +2208,7 @@ describe('RoleService', () => {
 			{ role: 'project:editor', licenseMethod: 'isProjectRoleEditorLicensed' },
 			{ role: 'project:viewer', licenseMethod: 'isProjectRoleViewerLicensed' },
 			{ role: 'global:admin', licenseMethod: 'isAdvancedPermissionsLicensed' },
+			{ role: 'global:chatUser', licenseMethod: 'isAdvancedPermissionsLicensed' },
 		] as const)(
 			'should fail license state check for built-in role $role',
 			async ({ role, licenseMethod }) => {

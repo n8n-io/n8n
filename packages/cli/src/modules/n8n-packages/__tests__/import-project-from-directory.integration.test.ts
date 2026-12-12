@@ -1,4 +1,5 @@
 import { LicenseState } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	createWorkflow,
@@ -14,11 +15,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
-import { EventService } from '@/events/event.service';
 import { createFolder } from '@test-integration/db/folders';
 import { createOwner } from '@test-integration/db/users';
 import { LicenseMocker } from '@test-integration/license';
 
+import { DirectoryPackageReader } from '../io/directory/directory-package-reader';
+import { PackageDirectoryInventoryReader } from '../io/directory/package-directory-inventory-reader';
 import { PackageImportConfig } from '../n8n-packages.config';
 import { N8nPackagesService } from '../n8n-packages.service';
 import type { ImportRequest } from '../n8n-packages.types';
@@ -32,10 +34,11 @@ let owner: User;
 let sourceDir: string;
 
 const importPolicy: Omit<ImportRequest, 'user'> = {
+	publicApi: false,
 	projectConflictPolicy: 'overwrite',
-	workflowConflictPolicy: 'new-version',
-	workflowIdPolicy: 'source',
-	workflowPublishingPolicy: 'match-source',
+	conflictPolicy: 'new-version',
+	idPolicy: 'source',
+	publishingPolicy: 'match-source',
 	missingNodeTypeMode: 'fail',
 	credentialMatchingMode: 'id-only',
 	credentialMissingMode: 'create-stub',
@@ -174,6 +177,178 @@ describe('importPackageFromDirectory', () => {
 			await Container.get(WorkflowRepository).findOneBy({ id: targetOnlyWorkflow.id }),
 		).toBeNull();
 		expect(await Container.get(FolderRepository).findOneBy({ id: targetOnlyFolder.id })).toBeNull();
+	});
+
+	// LIGO-1105
+	it('deletes a previously archived workflow and its now-empty folder under hard-delete', async () => {
+		const project = await createTeamProject('Alpha Project', owner);
+		const keptWorkflow = await createWorkflow(
+			{ name: 'WF One', nodes: [], connections: {} },
+			project,
+		);
+		// Snapshot after the source deleted workflow A and its folder.
+		await service.exportPackageToDirectory(
+			{ user: owner, projectIds: [project.id] },
+			{ targetDir: sourceDir },
+		);
+
+		const legacyFolder = await createFolder(project, { name: 'Legacy' });
+		const workflowA = await createWorkflow(
+			{
+				name: 'Workflow A',
+				nodes: [],
+				connections: {},
+				parentFolder: legacyFolder,
+				isArchived: true,
+			},
+			project,
+		);
+
+		// Step 1: source archives workflow A; an earlier pull archives it on the target.
+		const archivedSnapshotDir = await mkdtemp(path.join(tmpdir(), 'n8n-import-archived-'));
+		try {
+			await service.exportPackageToDirectory(
+				{ user: owner, projectIds: [project.id], includeArchived: true },
+				{ targetDir: archivedSnapshotDir },
+			);
+			await Container.get(WorkflowRepository).update(workflowA.id, { isArchived: false });
+
+			await service.importPackageFromDirectory(
+				{ user: owner, ...importPolicy },
+				{ sourceDir: archivedSnapshotDir },
+			);
+			expect(
+				(await Container.get(WorkflowRepository).findOneBy({ id: workflowA.id }))?.isArchived,
+			).toBe(true);
+		} finally {
+			await rm(archivedSnapshotDir, { recursive: true, force: true });
+		}
+
+		// Step 2: source deletes workflow A; the next pull must delete it and its now-empty folder.
+		const result = await service.importPackageFromDirectory(
+			{ user: owner, ...importPolicy },
+			{ sourceDir },
+		);
+
+		expect(result.removedWorkflows).toEqual([
+			{
+				workflowId: workflowA.id,
+				name: 'Workflow A',
+				projectId: project.id,
+				parentFolderId: legacyFolder.id,
+				deletion: 'deleted',
+			},
+		]);
+		expect(result.removedFolders).toEqual([
+			{
+				folderId: legacyFolder.id,
+				name: 'Legacy',
+				projectId: project.id,
+				parentFolderId: null,
+			},
+		]);
+		expect(await Container.get(WorkflowRepository).findOneBy({ id: workflowA.id })).toBeNull();
+		expect(await Container.get(FolderRepository).findOneBy({ id: legacyFolder.id })).toBeNull();
+		expect(
+			await Container.get(WorkflowRepository).findOneBy({ id: keptWorkflow.id }),
+		).not.toBeNull();
+	});
+
+	// LIGO-1105
+	it('keeps an archived target-only workflow and its folder untouched under archive', async () => {
+		const project = await createTeamProject('Alpha Project', owner);
+		const keptWorkflow = await createWorkflow(
+			{ name: 'WF One', nodes: [], connections: {} },
+			project,
+		);
+		await service.exportPackageToDirectory(
+			{ user: owner, projectIds: [project.id] },
+			{ targetDir: sourceDir },
+		);
+
+		const legacyFolder = await createFolder(project, { name: 'Legacy' });
+		const archivedWorkflow = await createWorkflow(
+			{
+				name: 'Workflow A',
+				nodes: [],
+				connections: {},
+				parentFolder: legacyFolder,
+				isArchived: true,
+			},
+			project,
+		);
+
+		const result = await service.importPackageFromDirectory(
+			{ user: owner, ...importPolicy, overwriteDeletionPolicy: 'archive' },
+			{ sourceDir },
+		);
+
+		expect(result.removedWorkflows).toEqual([]);
+		expect(result.removedFolders).toEqual([]);
+		expect(
+			(await Container.get(WorkflowRepository).findOneBy({ id: archivedWorkflow.id }))?.isArchived,
+		).toBe(true);
+		expect(await Container.get(FolderRepository).findOneBy({ id: legacyFolder.id })).not.toBeNull();
+		expect(
+			await Container.get(WorkflowRepository).findOneBy({ id: keptWorkflow.id }),
+		).not.toBeNull();
+	});
+
+	it('round-trips a project with a nested folder hierarchy', async () => {
+		const project = await createTeamProject('Alpha Project', owner);
+		const parentFolder = await createFolder(project, { name: 'Operations' });
+		const childFolder = await createFolder(project, { name: 'Orders', parentFolder });
+		const workflow = await createWorkflow(
+			{ name: 'Process order', nodes: [], connections: {}, parentFolder: childFolder },
+			project,
+		);
+		await service.exportPackageToDirectory(
+			{ user: owner, projectIds: [project.id] },
+			{ targetDir: sourceDir },
+		);
+
+		// The apply-time preflight reads the package with the inventory reader. A
+		// workflow two folders deep sits at `folders/<a>/<b>/workflows/...`, so the
+		// reader must accept that location instead of rejecting the whole apply.
+		const reader = new DirectoryPackageReader(sourceDir, {
+			maxUncompressedBytes: 1e9,
+			maxEntryBytes: 1e9,
+			maxEntries: 1e6,
+			maxPathLength: 4096,
+		});
+		const inventory = await Container.get(PackageDirectoryInventoryReader).read(reader);
+		expect(inventory.workflows).toHaveLength(1);
+		expect(inventory.workflows[0].path).toMatch(
+			/\/folders\/operations-[^/]+\/orders-[^/]+\/workflows\/process-order-[^/]+\/workflow\.json$/,
+		);
+
+		// Force the create path (fresh target).
+		await testDb.truncate([
+			'Folder',
+			'WorkflowEntity',
+			'SharedWorkflow',
+			'ProjectRelation',
+			'Project',
+		]);
+
+		const result = await service.importPackageFromDirectory(
+			{ user: owner, ...importPolicy },
+			{ sourceDir },
+		);
+
+		expect(result.projects).toHaveLength(1);
+		expect(result.workflows.map((w) => w.name)).toEqual(['Process order']);
+
+		const importedParent = await Container.get(FolderRepository).findOneBy({ id: parentFolder.id });
+		const importedChild = await Container.get(FolderRepository).findOneBy({ id: childFolder.id });
+		expect(importedParent?.parentFolderId).toBeNull();
+		expect(importedChild?.parentFolderId).toBe(parentFolder.id);
+
+		const importedWorkflow = await Container.get(WorkflowRepository).findOne({
+			where: { id: workflow.id },
+			relations: { parentFolder: true },
+		});
+		expect(importedWorkflow?.parentFolder?.id).toBe(childFolder.id);
 	});
 
 	it('does not emit the user package-import event', async () => {

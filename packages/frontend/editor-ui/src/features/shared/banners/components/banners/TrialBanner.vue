@@ -7,7 +7,7 @@ import { useRouter } from 'vue-router';
 import type { CloudPlanAndUsageData } from '@/Interface';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { TRIAL_INTRO_MODAL_KEY } from '@/app/constants/modals';
-import { VIEWS } from '@/app/constants/navigation';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useTrialIntroModalStore } from '@/experiments/trialIntroModal/stores/trialIntroModal.store';
 import { N8nButton, N8nText, type IconName, type ButtonVariant } from '@n8n/design-system';
@@ -15,7 +15,7 @@ import { N8nButton, N8nText, type IconName, type ButtonVariant } from '@n8n/desi
 const LEGACY_STYLE_TO_VARIANT: Record<string, ButtonVariant> = {
 	success: 'solid',
 	primary: 'solid',
-	secondary: 'subtle',
+	secondary: 'outline',
 	tertiary: 'ghost',
 	danger: 'destructive',
 };
@@ -106,14 +106,18 @@ const shouldHideTrialBanner = computed(
 // Banner config from backend
 const bannerTimeLeft = computed(() => cloudPlanStore.bannerTimeLeft);
 const showExecutions = computed(() => cloudPlanStore.showExecutions);
-const bannerCta = computed(() => ({
-	text: cloudPlanStore.bannerCta.text,
-	icon: cloudPlanStore.bannerCta.icon as IconName | undefined,
-	size: cloudPlanStore.bannerCta.size as 'small' | 'medium',
-	style: cloudPlanStore.bannerCta.style,
-	variant: cloudPlanStore.bannerCta.variant as ButtonVariant | undefined,
-	href: cloudPlanStore.bannerCta.href,
-}));
+const bannerCta = computed(() => {
+	const variant = cloudPlanStore.bannerCta.variant;
+	return {
+		text: cloudPlanStore.bannerCta.text,
+		icon: cloudPlanStore.bannerCta.icon as IconName | undefined,
+		size: cloudPlanStore.bannerCta.size as 'small' | 'medium',
+		style: cloudPlanStore.bannerCta.style,
+		// BannerConfig.cta.variant still lists the old button value 'subtle'.
+		variant: variant === 'subtle' ? 'outline' : variant,
+		href: cloudPlanStore.bannerCta.href,
+	};
+});
 const bannerIcon = computed(() => cloudPlanStore.bannerIcon as IconName | undefined);
 
 // If backend sends variant, use it directly. Otherwise, map legacy style to variant.

@@ -2,11 +2,15 @@ import type { SsrfBridge } from '@n8n/backend-network';
 import type {
 	DataTableProxyProvider,
 	DynamicCredentialCheckProxyProvider,
+	IExecuteFunctions,
 	IExecutionContext,
 	IHttpRequestOptions,
 	INode,
+	INodeExecutionData,
+	IRequestOptions,
 	IWorkflowSettings,
 	OauthJweProxyProvider,
+	TrustedSourceDirectory,
 } from 'n8n-workflow';
 
 import type { ExecutionLifecycleHooks } from './execution-lifecycle-hooks';
@@ -15,7 +19,8 @@ import type { ExternalSecretsProxy } from './external-secrets-proxy';
 /** Standardized mock HTTP response returned by the eval mock handler. */
 export interface EvalMockHttpResponse {
 	body: unknown;
-	headers: Record<string, string>;
+	/** A list keeps each value apart, like `set-cookie` in a real response. */
+	headers: Record<string, string | string[]>;
 	statusCode: number;
 }
 
@@ -28,6 +33,31 @@ export type EvalLlmMockHandler = (
 	requestOptions: IHttpRequestOptions,
 	node: INode,
 ) => Promise<EvalMockHttpResponse | undefined>;
+
+/** The request that a node sent, in the options of the request helper that the node used. */
+export type GuardedRequest =
+	| { library: 'axios'; options: IHttpRequestOptions }
+	// oxlint-disable-next-line typescript/no-deprecated
+	| { library: 'legacy'; options: IRequestOptions };
+
+/**
+ * Guard for the requests of one node execution. It gets the request in the shape of a modern
+ * request and, as `sent`, in the options the node used: a guard that sends the request on
+ * needs these, because the modern shape of a legacy request leaves options out.
+ */
+export type NodeRequestGuard = (
+	requestOptions: IHttpRequestOptions,
+	node: INode,
+	sent: GuardedRequest,
+) => Promise<EvalMockHttpResponse | undefined>;
+
+/**
+ * Handler for nodes that the HTTP mock cannot reach during evaluation (SMTP, databases, queues).
+ * Return the node's output to use it in place of a real run, or `undefined` to run the node.
+ */
+export type EvalNodeMockHandler = (
+	context: IExecuteFunctions,
+) => Promise<INodeExecutionData[][] | undefined>;
 
 declare module 'n8n-workflow' {
 	interface IWorkflowExecuteAdditionalData {
@@ -48,9 +78,19 @@ declare module 'n8n-workflow' {
 		 * Only set by the eval execution service — never present in normal executions.
 		 */
 		evalLlmMockHandler?: EvalLlmMockHandler;
+		/**
+		 * Guard for the requests of the node tools of an agent test chat.
+		 * The request helpers ask it just before they send a request, after the credential has signed it.
+		 * Return a response to answer the request, or `undefined` to send the request as usual.
+		 * It is set for one node execution only, so it never touches other executions.
+		 */
+		nodeRequestGuard?: NodeRequestGuard;
+		/** Eval only: answers for non-HTTP nodes at run time. Never present in normal executions. */
+		evalNodeMockHandler?: EvalNodeMockHandler;
 		'data-table'?: { dataTableProxyProvider: DataTableProxyProvider };
 		'dynamic-credentials'?: { credentialCheckProxy: DynamicCredentialCheckProxyProvider };
 		'oauth-jwe'?: { oauthJweProxyProvider: OauthJweProxyProvider };
+		'inbound-auth-core'?: { trustedSourceDirectory: TrustedSourceDirectory };
 		// Project ID is currently only added on the additionalData if the user
 		// has data table listing permission for that project. We should consider
 		// that only data tables belonging to their respective projects are shown.
@@ -73,7 +113,8 @@ declare module 'n8n-workflow' {
 		/**
 		 * Invoked by `WorkflowRunner` once `additionalData` is fully built, just
 		 * before the workflow runs. Function fields don't survive queue
-		 * serialization, so callers using this hook must stay on the main process.
+		 * serialization, so in queue mode `WorkflowRunner` runs a run with this
+		 * hook in the calling process instead of on a worker.
 		 *
 		 * @internal
 		 */
@@ -84,6 +125,7 @@ declare module 'n8n-workflow' {
 }
 
 export * from './active-workflow-triggers';
+export * from './leased-trigger-registry';
 export {
 	synthesizeBinaryFixture,
 	evalCanvasPng,
@@ -99,6 +141,8 @@ export { ExternalSecretsProxy, type IExternalSecretsManager } from './external-s
 export type * from './interfaces';
 export * from './node-execution-context';
 export * from './node-execution-context/utils/execution-metadata';
+export { toHttpRequestOptions } from './node-execution-context/utils/request-helpers/request-target';
+export { setDefaultNodeRequestGuard } from './node-execution-context/utils/request-helpers/request-guard';
 export { NoOpPollJobManager } from './noop-poll-job-manager';
 export * from './partial-execution-utils';
 export { commitStagedCursor, runPollInStagingScope } from './poll-cursor-hooks';

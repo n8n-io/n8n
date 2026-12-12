@@ -1,163 +1,183 @@
 import { NodeTestHarness } from '@nodes-testing/node-test-harness';
-import type { INodePropertyOptions, WorkflowTestData } from 'n8n-workflow';
-import { NodeConnectionTypes } from 'n8n-workflow';
-import nock from 'nock';
+import type { WorkflowTestData } from 'n8n-workflow';
 
-import { Metabase } from '../Metabase.node';
+const baseUrl = 'https://metabase.example.com';
+const credentials = {
+	metabaseApi: { url: baseUrl, username: 'user', password: 'pass', sessionToken: 'token' },
+};
+
+const workflow = (
+	parameters: Record<string, string>,
+): WorkflowTestData['input']['workflowData'] => ({
+	nodes: [
+		{
+			id: '1',
+			name: 'Trigger',
+			type: 'n8n-nodes-base.manualTrigger',
+			typeVersion: 1,
+			position: [0, 0],
+			parameters: {},
+		},
+		{
+			id: '2',
+			name: 'Metabase',
+			type: 'n8n-nodes-base.metabase',
+			typeVersion: 1,
+			position: [200, 0],
+			credentials: { metabaseApi: { id: '1', name: 'Metabase' } },
+			parameters,
+		},
+	],
+	connections: { Trigger: { main: [[{ node: 'Metabase', type: 'main', index: 0 }]] } },
+});
 
 describe('Metabase Node', () => {
-	const testHarness = new NodeTestHarness();
+	const harness = new NodeTestHarness();
 
-	describe('Authentication parameter', () => {
-		const { credentials = [], properties } = new Metabase().description;
-		const authentication = properties.find((property) => property.name === 'authentication');
-
-		const credentialTypesFor = (authenticationValue: string) =>
-			credentials
-				.filter((credential) =>
-					credential.displayOptions?.show?.authentication?.includes(authenticationValue),
-				)
-				.map((credential) => credential.name);
-
-		it('should default to username & password so existing workflows keep their credential', () => {
-			expect(authentication?.default).toBe('password');
-		});
-
-		it('should map each authentication option to exactly one credential type', () => {
-			const options = (authentication?.options ?? []) as INodePropertyOptions[];
-
-			expect(options.map((option) => option.value)).toEqual(['apiKey', 'password']);
-			expect(credentialTypesFor('password')).toEqual(['metabaseApi']);
-			expect(credentialTypesFor('apiKey')).toEqual(['metabaseApiKeyApi']);
-		});
-	});
-
-	describe('Credentials', () => {
-		// Each credential type points at its own host, and each host returns its own
-		// fixture. The output of a node therefore shows which credential it resolved.
-		const sessionBaseUrl = 'https://metabase-session.example.com';
-		const apiKeyBaseUrl = 'https://metabase-api-key.example.com';
-
-		const credentials = {
-			metabaseApi: {
-				url: sessionBaseUrl,
-				username: 'user@example.com',
-				password: 'password',
-				sessionToken: 'session-token',
+	const cases: Array<{
+		description: string;
+		parameters: Record<string, string>;
+		method: 'get' | 'post';
+		path: string;
+	}> = [
+		{
+			description: 'should get an alert by ID',
+			parameters: { resource: 'alerts', operation: 'get', alertId: '42' },
+			method: 'get',
+			path: '/api/alert/42',
+		},
+		{
+			description: 'should send the alert ID as one path segment',
+			parameters: { resource: 'alerts', operation: 'get', alertId: 'a/b' },
+			method: 'get',
+			path: '/api/alert/a%2Fb',
+		},
+		{
+			description: 'should get a metric by ID',
+			parameters: { resource: 'metrics', operation: 'get', metricId: '42' },
+			method: 'get',
+			path: '/api/metric/42',
+		},
+		{
+			description: 'should send the metric ID as one path segment',
+			parameters: { resource: 'metrics', operation: 'get', metricId: 'a/b' },
+			method: 'get',
+			path: '/api/metric/a%2Fb',
+		},
+		{
+			description: 'should get the fields of a database',
+			parameters: { resource: 'databases', operation: 'getFields', databaseId: '42' },
+			method: 'get',
+			path: '/api/database/42/fields',
+		},
+		{
+			description: 'should send the database ID as one path segment',
+			parameters: { resource: 'databases', operation: 'getFields', databaseId: 'a/b' },
+			method: 'get',
+			path: '/api/database/a%2Fb/fields',
+		},
+		{
+			description: 'should get a question by ID',
+			parameters: { resource: 'questions', operation: 'get', questionId: '42' },
+			method: 'get',
+			path: '/api/card/42',
+		},
+		{
+			description: 'should send the question ID as one path segment',
+			parameters: { resource: 'questions', operation: 'get', questionId: 'a/b' },
+			method: 'get',
+			path: '/api/card/a%2Fb',
+		},
+		{
+			description: 'should get the result data of a question',
+			parameters: {
+				resource: 'questions',
+				operation: 'resultData',
+				questionId: '42',
+				format: 'json',
 			},
-			metabaseApiKeyApi: {
-				// Trailing slash on purpose: the node must strip it before it builds the request URL
-				url: `${apiKeyBaseUrl}/`,
-				apiKey: 'mb_test_api_key',
+			method: 'post',
+			path: '/api/card/42/query/json',
+		},
+		{
+			description: 'should send the question ID as one path segment for result data',
+			parameters: {
+				resource: 'questions',
+				operation: 'resultData',
+				questionId: 'a/b',
+				format: 'json',
 			},
-		};
+			method: 'post',
+			path: '/api/card/a%2Fb/query/json',
+		},
+	];
 
-		const sessionDatabases = [{ id: 1, name: 'Session database', engine: 'h2' }];
-		const apiKeyDatabases = [{ id: 2, name: 'API key database', engine: 'postgres' }];
-
-		let sessionScope: nock.Scope;
-		let apiKeyScope: nock.Scope;
-
-		beforeAll(() => {
-			sessionScope = nock(sessionBaseUrl)
-				.get('/api/database/')
-				.reply(200, { data: sessionDatabases });
-			apiKeyScope = nock(apiKeyBaseUrl).get('/api/database/').reply(200, { data: apiKeyDatabases });
-		});
-
-		const testData: WorkflowTestData = {
-			description: 'should use the credential that matches the selected authentication',
-			input: {
-				workflowData: {
-					nodes: [
-						{
-							parameters: {},
-							id: 'a1b2c3d4-0000-4000-8000-000000000001',
-							name: 'When clicking ‘Execute workflow’',
-							type: 'n8n-nodes-base.manualTrigger',
-							position: [0, 0],
-							typeVersion: 1,
-						},
-						{
-							// No `authentication` parameter: existing workflows keep using username & password
-							parameters: {
-								resource: 'databases',
-								operation: 'getAll',
-								simple: false,
-							},
-							id: 'a1b2c3d4-0000-4000-8000-000000000002',
-							name: 'Metabase metabaseApi',
-							type: 'n8n-nodes-base.metabase',
-							position: [200, 0],
-							typeVersion: 1,
-							credentials: {
-								metabaseApi: {
-									id: '1',
-									name: 'Metabase account',
-								},
-							},
-						},
-						{
-							parameters: {
-								authentication: 'apiKey',
-								resource: 'databases',
-								operation: 'getAll',
-								simple: false,
-							},
-							id: 'a1b2c3d4-0000-4000-8000-000000000003',
-							name: 'Metabase metabaseApiKeyApi',
-							type: 'n8n-nodes-base.metabase',
-							position: [400, 0],
-							typeVersion: 1,
-							credentials: {
-								metabaseApiKeyApi: {
-									id: '2',
-									name: 'Metabase API key account',
-								},
-							},
-						},
-					],
-					connections: {
-						'When clicking ‘Execute workflow’': {
-							main: [
-								[
-									{
-										node: 'Metabase metabaseApi',
-										type: NodeConnectionTypes.Main,
-										index: 0,
-									},
-								],
-							],
-						},
-						'Metabase metabaseApi': {
-							main: [
-								[
-									{
-										node: 'Metabase metabaseApiKeyApi',
-										type: NodeConnectionTypes.Main,
-										index: 0,
-									},
-								],
-							],
-						},
-					},
-				},
-			},
-			output: {
-				nodeData: {
-					'Metabase metabaseApi': [[{ json: sessionDatabases[0] }]],
-					'Metabase metabaseApiKeyApi': [[{ json: apiKeyDatabases[0] }]],
-				},
-			},
-		};
-
-		testHarness.setupTest(testData, {
+	for (const { description, parameters, method, path } of cases) {
+		harness.setupTest({
+			description,
+			input: { workflowData: workflow(parameters) },
+			output: { nodeData: { Metabase: [[{ json: { id: 1 } }]] } },
 			credentials,
-			customAssertions: () => {
-				// Each host must have received exactly one request
-				expect(sessionScope.isDone()).toBe(true);
-				expect(apiKeyScope.isDone()).toBe(true);
+			nock: {
+				baseUrl,
+				mocks: [
+					{
+						method,
+						path,
+						statusCode: 200,
+						responseBody: method === 'post' ? '[{"id":1}]' : { id: 1 },
+					},
+				],
 			},
 		});
-	});
+	}
+
+	const rejected: Array<[string, Record<string, string>]> = [
+		['alert', { resource: 'alerts', operation: 'get', alertId: '..' }],
+		['metric', { resource: 'metrics', operation: 'get', metricId: '..' }],
+		['database', { resource: 'databases', operation: 'getFields', databaseId: '..' }],
+		['question', { resource: 'questions', operation: 'get', questionId: '..' }],
+	];
+
+	for (const [name, parameters] of rejected) {
+		harness.setupTest({
+			description: `should reject a dot segment as the ${name} ID`,
+			input: { workflowData: workflow(parameters) },
+			output: { nodeData: {}, error: 'Invalid identifier: ".." is not allowed' },
+			credentials,
+		});
+	}
+
+	const resultData = { resource: 'questions', operation: 'resultData', questionId: '42' };
+
+	for (const format of ['csv', 'xlsx']) {
+		harness.setupTest({
+			description: `should get the result data of a question as ${format}`,
+			input: { workflowData: workflow({ ...resultData, format }) },
+			output: { nodeData: { Metabase: [[{ json: {} }]] } },
+			credentials,
+			nock: {
+				baseUrl,
+				mocks: [
+					{
+						method: 'post',
+						path: `/api/card/42/query/${format}`,
+						statusCode: 200,
+						responseBody: '[{"id":1}]',
+					},
+				],
+			},
+		});
+	}
+
+	for (const format of ['..', 'a/../b']) {
+		harness.setupTest({
+			description: `should reject "${format}" as the result data format`,
+			input: {
+				workflowData: workflow({ ...resultData, format: `={{ ${JSON.stringify(format)} }}` }),
+			},
+			output: { nodeData: {}, error: `Invalid identifier: "${format}" is not allowed` },
+			credentials,
+		});
+	}
 });

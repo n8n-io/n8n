@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { WorkflowReviewRequestForWorkflow } from '@n8n/api-types';
-import { N8nButton, N8nHeading, N8nPopover, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nPopover, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, ref } from 'vue';
+import { computed, ref, useId } from 'vue';
 
 import { getVersionLabel } from '@/features/workflows/workflowHistory/utils';
 
@@ -50,6 +50,7 @@ const emit = defineEmits<{
 const i18n = useI18n();
 
 const isOpen = ref(false);
+const submitChangesHintId = useId();
 
 const pinnedVersionLabel = computed(() => {
 	const review = props.review;
@@ -181,7 +182,7 @@ const onSubmitChanges = () => {
 		</template>
 		<template #content>
 			<div :class="$style.content" data-test-id="workflow-review-status-popover">
-				<N8nHeading tag="h3" size="small" bold>{{ status.title }}</N8nHeading>
+				<N8nText tag="h3" step="sm" bold>{{ status.title }}</N8nText>
 				<N8nText tag="p" size="small">{{ status.body }}</N8nText>
 				<N8nText tag="p" size="small">{{ status.support }}</N8nText>
 				<div v-if="hasActions" :class="$style.actions">
@@ -196,13 +197,22 @@ const onSubmitChanges = () => {
 					</N8nButton>
 					<N8nTooltip
 						v-if="status.action === 'submit-changes'"
+						as-child
 						:disabled="!submitChangesHint"
-						:content="submitChangesHint"
 						:show-after="300"
 					>
+						<template #content>
+							<span
+								:class="$style.submitChangesHint"
+								data-test-id="workflow-review-submit-changes-hint"
+								>{{ submitChangesHint }}</span
+							>
+						</template>
 						<N8nButton
 							size="small"
 							:disabled="!isSubmitChangesEnabled"
+							:focusable-when-disabled="!!submitChangesHint"
+							:aria-describedby="submitChangesHint ? submitChangesHintId : undefined"
 							data-test-id="workflow-review-submit-changes-button"
 							@click="onSubmitChanges"
 						>
@@ -210,6 +220,14 @@ const onSubmitChanges = () => {
 						</N8nButton>
 					</N8nTooltip>
 				</div>
+				<N8nText
+					v-if="status.action === 'submit-changes' && submitChangesHint"
+					:id="submitChangesHintId"
+					tag="p"
+					size="small"
+					:class="$style.submitChangesHint"
+					>{{ submitChangesHint }}</N8nText
+				>
 			</div>
 		</template>
 	</N8nPopover>
@@ -217,6 +235,11 @@ const onSubmitChanges = () => {
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/focus';
+
+/* A blocked-publish reason can list one restriction scope on each line. */
+.submitChangesHint {
+	white-space: pre-line;
+}
 
 .pill {
 	display: inline-flex;

@@ -3,21 +3,29 @@
 // `mode: 'replay'` reconstructs one from a LangSmith trace at run time (see
 // langsmith-seed.ts). Either way the shape below is what reaches restore-thread.
 
-import { instanceAiEvalSeedAgentSchema } from '@n8n/api-types';
+import {
+	instanceAiEvalSeedAgentSchema,
+	findSeedKnowledgeFileIssues,
+	instanceAiEvalSeedArtifactIdSchema,
+	instanceAiEvalSeedDataTableSchema,
+	instanceAiEvalSeedFolderSchema,
+	resolveBuilderToolName,
+} from '@n8n/api-types';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { isRecord } from '@n8n/utils/is-record';
 import { jsonParse } from 'n8n-workflow';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
-import { DOMAIN_TOOL_IDS, ORCHESTRATION_TOOL_IDS } from '../../src/tools/tool-ids';
+import { isAgentTargetingToolName } from '../../src/tools/orchestration/agent-target-binding';
+import { DOMAIN_TOOL_IDS } from '../../src/tools/tool-ids';
 import {
 	extractAskUserAnswers,
 	extractAskUserQuestions,
-	extractPlanTasks,
 	extractSetupCardRequests,
 	extractSetupWizardOutcome,
 } from '../outcome/transcript-from-events';
+import { findSeedTableRowIssues } from './seed-table-rows';
 import type { ConversationTurn, TranscriptStep, TranscriptTurn } from '../types';
 
 // ---------------------------------------------------------------------------
@@ -29,6 +37,12 @@ const SeedWorkflowSchema = z.object({
 	name: z.string().min(1),
 	nodes: z.array(z.record(z.unknown())),
 	connections: z.record(z.unknown()),
+	/** Restore it published (see `instanceAiEvalSeedWorkflowSchema`). */
+	published: z.boolean().optional(),
+	/** The `folders[].id` this workflow is created in. Omit for the project root.
+	 *  Must name a declared folder — checked at the case level, which sees both
+	 *  arrays (`findSeedFolderIssues`). */
+	parentFolderId: instanceAiEvalSeedArtifactIdSchema.optional(),
 });
 
 /** A project seeded before the live turn. Only the name is authored: the
@@ -52,18 +66,16 @@ const SeedProjectSchema = z.object({
 		.refine((name) => name.trim() === name, { message: 'project name must be trimmed' }),
 });
 
-const SeedDataTableSchema = z.object({
-	/** The table's id as it appears in the trace — the value baked into the
-	 *  seed workflow's data-table node. Rewritten to the recreated table's id on
-	 *  restore (the server generates a fresh id; it can't be pinned). */
-	id: z.string().min(1),
-	name: z.string().min(1),
-	columns: z.array(
-		z.object({ name: z.string().min(1), type: z.enum(['string', 'number', 'boolean', 'date']) }),
-	),
-	// Schema only — rows are intentionally not seeded (the table exists empty,
-	// which is all the workflow node needs). Real rows are the highest-PII part
-	// of a trace and are kept out of the eval instance entirely.
+/** The restore DTO's own table schema (id 8–64 characters, name at most 128,
+ *  at most 50 columns, optional synthetic rows), so a table the restore would
+ *  refuse fails at case load instead. The `id` is the one baked into the seed's
+ *  workflow and Agent tool nodes; the restore rewrites it to the new table's id.
+ *  Rows must be synthetic: real rows are the highest-PII part of a trace, and a
+ *  replay seed never carries them. Each cell is checked against its column here. */
+const SeedDataTableSchema = instanceAiEvalSeedDataTableSchema.superRefine((table, ctx) => {
+	for (const issue of findSeedTableRowIssues(table)) {
+		ctx.addIssue({ code: z.ZodIssueCode.custom, ...issue });
+	}
 });
 
 /** A content block. Only `type` is ours to require — the block shapes belong to
@@ -165,9 +177,26 @@ export const ConversationSeedSchema = z.object({
 		),
 	/** Data tables the history references, recreated (and id-rewritten) on restore. */
 	dataTables: z.array(SeedDataTableSchema).default([]),
+	/** Folders created in the thread's project before the live turn, so a case can
+	 *  grade how the agent finds a folder's contents. Seeded by `restore-thread`,
+	 *  which generates the ids: like data tables, they are carried through the
+	 *  remap untouched. Names are created verbatim (no seed suffix) because the
+	 *  live turn names the folder the way a user would; a leftover of the same
+	 *  name at the project root is evicted first. Unique ids, parent references
+	 *  and workflow placement are checked at the case level (`findSeedFolderIssues`),
+	 *  the one place that sees both arrays. */
+	folders: z.array(instanceAiEvalSeedFolderSchema).max(20).default([]),
 	/** Agents the history built, recreated (and bound to the thread) on restore, so
 	 *  the live turn edits one that already exists. */
-	agents: z.array(instanceAiEvalSeedAgentSchema).default([]),
+	agents: z
+		.array(instanceAiEvalSeedAgentSchema)
+		.default([])
+		.superRefine((agents, ctx) => {
+			// Refused here, at case load, rather than by the restore mid-run.
+			for (const message of findSeedKnowledgeFileIssues(agents)) {
+				ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+			}
+		}),
 	/** Team projects created before the live turn, so a project-scope case has a
 	 *  second project the user can SEE but must not be able to write to. Unlike
 	 *  every other artifact here these are instance-level, not thread-scoped, so
@@ -351,7 +380,7 @@ function renameMentions(message: SeedMessage, fn: (s: string) => string): SeedMe
 				? { ...block, text: fn(block.text) }
 				: block,
 		),
-	} as SeedMessage;
+	};
 }
 
 /**
@@ -390,9 +419,13 @@ export function remapSeedArtifactIds(seed: ConversationSeed): ConversationSeed {
 		...seed.workflows.map((workflow) => workflow.id),
 		...seed.agents.map((agent) => agent.id),
 	]);
+	// `parentFolderId` stays out of the blob: it names a folder id, which is not in
+	// the id space the replace below rewrites, so a workflow id that happens to be a
+	// substring of a folder id would otherwise corrupt the reference. Re-attached
+	// by index after the parse, unchanged.
 	let serialized = JSON.stringify({
 		messages: seed.messages,
-		workflows: seed.workflows,
+		workflows: seed.workflows.map(({ parentFolderId: _placement, ...workflow }) => workflow),
 		agents: seed.agents,
 	});
 	// Longest id first, for the same reason the name pass below sorts: if one id were a
@@ -427,9 +460,10 @@ export function remapSeedArtifactIds(seed: ConversationSeed): ConversationSeed {
 	}
 
 	// Uniquify names after the id pass, so the rename can't perturb id matching.
-	const workflows = remapped.workflows.map((workflow) => ({
+	const workflows = remapped.workflows.map((workflow, index) => ({
 		...workflow,
 		name: uniquifySeedName(workflow.name, freshSeedNameSuffix()),
+		parentFolderId: seed.workflows[index].parentFolderId,
 	}));
 
 	// Any mention in the seeded history follows the workflow, so the agent's own
@@ -474,11 +508,11 @@ export function remapSeedArtifactIds(seed: ConversationSeed): ConversationSeed {
 		},
 	}));
 
-	// Data table ids are remapped server-side on restore (id is generated, not
-	// pinnable), so carry them through untouched here. `projects` likewise: the
-	// serialized blob above covers only the id-bearing artifacts, so anything not
-	// re-attached here comes back as the schema's `[]` default — silently dropping
-	// the fixture instead of failing.
+	// Data table and folder ids are remapped server-side on restore (the id is
+	// generated, not pinnable), so carry them through untouched here. `projects`
+	// likewise: the serialized blob above covers only the id-bearing artifacts, so
+	// anything not re-attached here comes back as the schema's `[]` default —
+	// silently dropping the fixture instead of failing.
 	return {
 		...remapped,
 		messages,
@@ -486,6 +520,7 @@ export function remapSeedArtifactIds(seed: ConversationSeed): ConversationSeed {
 		agents,
 		source: seed.source,
 		dataTables: seed.dataTables,
+		folders: seed.folders,
 		projects: seed.projects,
 	};
 }
@@ -554,15 +589,8 @@ const interpretAskUser: SeedStepInterpreter = (call) => {
 	return { kind: 'ask-user', questions: parsed, answers };
 };
 
-const interpretPlan: SeedStepInterpreter = (call) => {
-	const tasks = call.input?.tasks;
-	if (call.toolName !== ORCHESTRATION_TOOL_IDS.CREATE_TASKS || !Array.isArray(tasks)) return null;
-	const parsed = extractPlanTasks(tasks);
-	return parsed.length > 0 ? { kind: 'plan', tasks: parsed } : null;
-};
-
 // The applied setup outcome: which nodes were configured / skipped (same
-// rendering as the live `workflows` result).
+// rendering as the live `setup_workflow` result).
 const interpretSetupWizard: SeedStepInterpreter = (call) => {
 	const { output } = call;
 	// `skippedNodes` is the pre-split key, kept so seeded fixtures recorded then still parse.
@@ -589,7 +617,7 @@ const interpretSetupCard: SeedStepInterpreter = (call) => {
 	return requests.length > 0 ? { kind: 'setup-card', requests, outcome: 'pending' } : null;
 };
 
-// A HITL confirmation other than ask-user/setup-card (plan-review, resource decision, …):
+// A HITL confirmation other than ask-user/setup-card (resource decision, …):
 // the request is in the resume block's input, the decision in its output.
 const interpretConfirmation: SeedStepInterpreter = (call) => {
 	const reasonRaw = call.input?.resumeReason ?? call.input?.inputType;
@@ -606,16 +634,13 @@ const interpretConfirmation: SeedStepInterpreter = (call) => {
 		toolName: typeof toolNameRaw === 'string' ? toolNameRaw : call.toolName,
 		resumeReason,
 		approved: typeof approvedRaw === 'boolean' ? approvedRaw : undefined,
-		// Plan-review prompts are boilerplate; the plan renders separately.
-		message:
-			resumeReason === 'plan-review' || typeof messageRaw !== 'string' ? undefined : messageRaw,
+		message: typeof messageRaw !== 'string' ? undefined : messageRaw,
 		feedback: typeof feedbackRaw === 'string' ? feedbackRaw : undefined,
 	};
 };
 
 const SEED_STEP_INTERPRETERS: SeedStepInterpreter[] = [
 	interpretAskUser,
-	interpretPlan,
 	interpretSetupWizard,
 	interpretSetupCard,
 	interpretConfirmation,
@@ -625,7 +650,9 @@ const SEED_STEP_INTERPRETERS: SeedStepInterpreter[] = [
  *  else a generic tool-call). */
 function toTranscriptStep(block: Record<string, unknown>): TranscriptStep {
 	const call: SeedToolCall = {
-		toolName: typeof block.toolName === 'string' ? block.toolName : 'unknown-tool',
+		// Seeded histories can carry a former builder tool name.
+		toolName:
+			typeof block.toolName === 'string' ? resolveBuilderToolName(block.toolName) : 'unknown-tool',
 		input: isRecord(block.input) ? block.input : undefined,
 		output: isRecord(block.output) ? block.output : undefined,
 	};
@@ -646,7 +673,8 @@ function toTranscriptStep(block: Record<string, unknown>): TranscriptStep {
  * and so the one a case grades and executes.
  *
  * Mirrors the server's own binding rule (`seedAgentBuilderTargetMetadata`): the last
- * resolved `build-agent` call, ordered by `(createdAt, id)` because that is how the
+ * resolved targeting call (`agent_builder_build_agent` or `agent_builder_select_agent`), ordered
+ * by `(createdAt, id)` because that is how the
  * message store reads a thread back. Seed-ARRAY order is an authoring artifact, so a
  * parent/helper seed would otherwise have the harness grade one agent while the
  * thread continues the other.
@@ -666,7 +694,7 @@ export function activeSeedAgentId(seed: ConversationSeed): string | undefined {
 		if (!Array.isArray(message.content)) continue;
 		for (const block of message.content) {
 			if (!isRecord(block) || block.type !== 'tool-call') continue;
-			if (block.toolName !== ORCHESTRATION_TOOL_IDS.BUILD_AGENT) continue;
+			if (!isAgentTargetingToolName(block.toolName)) continue;
 			const output = isRecord(block.output) ? block.output : undefined;
 			if (typeof output?.agentId === 'string') active = output.agentId;
 		}

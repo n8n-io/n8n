@@ -13,14 +13,14 @@ describe('redactTelemetryText', () => {
 		);
 
 		expect(redacted).not.toContain('sk-ant-api03');
-		expect(redacted).toContain('[REDACTED]');
+		expect(redacted).toContain('[REDACTED:secret]');
 	});
 
 	it('replaces PII categories the user-facing policy leaves alone', () => {
 		const redacted = redactTelemetryText('Sent the invoice to jane.doe@example.com.');
 
 		expect(redacted).not.toContain('jane.doe@example.com');
-		expect(redacted).toContain('[REDACTED]');
+		expect(redacted).toContain('[REDACTED:email]');
 	});
 
 	it('keeps URL structure while dropping query values', () => {
@@ -56,9 +56,27 @@ describe('redactTelemetryText', () => {
 	it('passes through the empty string', () => {
 		expect(redactTelemetryText('')).toBe('');
 	});
+
+	it('keeps dates unless asked to redact them', () => {
+		const text = 'Saved Jane, born 12.04.1990';
+
+		expect(redactTelemetryText(text)).toBe(text);
+		expect(redactTelemetryText(text, { redactDates: true })).toBe(
+			'Saved Jane, born [REDACTED:date]',
+		);
+	});
 });
 
 describe('redactTelemetryProperties', () => {
+	it('redacts dates in nested free text when asked', () => {
+		expect(
+			redactTelemetryProperties(
+				{ thread_id: '2024-01-01', provided_inputs: [{ label: 'born April 12, 1990' }] },
+				{ redactDates: true },
+			),
+		).toEqual({ thread_id: '2024-01-01', provided_inputs: [{ label: 'born [REDACTED:date]' }] });
+	});
+
 	it('scrubs free-text values and leaves everything else intact', () => {
 		const redacted = redactTelemetryProperties({
 			thread_id: 'thread-1',
@@ -72,7 +90,7 @@ describe('redactTelemetryProperties', () => {
 		expect(redacted).toEqual({
 			thread_id: 'thread-1',
 			run_id: 'run-1',
-			query: 'send a receipt to [REDACTED]',
+			query: 'send a receipt to [REDACTED:email]',
 			attempt_count: 2,
 			multi_gate: true,
 			templates_version: null,
@@ -97,26 +115,25 @@ describe('redactTelemetryProperties', () => {
 		});
 
 		expect(redacted).toEqual({
-			password: '[REDACTED]',
-			api_key: '[REDACTED]',
-			config: { access_token: '[REDACTED]' },
+			password: '[REDACTED:secret]',
+			api_key: '[REDACTED:secret]',
+			config: { access_token: '[REDACTED:secret]' },
 		});
 	});
 
 	it('catches camelCase secret keys too', () => {
 		expect(
 			redactTelemetryProperties({ config: { clientSecret: 'plain', apiKey: 'plain' } }),
-		).toEqual({ config: { clientSecret: '[REDACTED]', apiKey: '[REDACTED]' } });
+		).toEqual({
+			config: { clientSecret: '[REDACTED:secret]', apiKey: '[REDACTED:secret]' },
+		});
 	});
 
 	it('catches kebab-case secret keys too', () => {
-		/* eslint-disable @typescript-eslint/naming-convention -- kebab-case keys
-		   are the subject of this test */
 		expect(redactTelemetryProperties({ 'private-key': 'plain', 'api-key': 'plain' })).toEqual({
-			'private-key': '[REDACTED]',
-			'api-key': '[REDACTED]',
+			'private-key': '[REDACTED:secret]',
+			'api-key': '[REDACTED:secret]',
 		});
-		/* eslint-enable @typescript-eslint/naming-convention */
 	});
 
 	it('keeps properties that only describe a credential', () => {
@@ -142,7 +159,7 @@ describe('redactTelemetryProperties', () => {
 		});
 
 		expect(redacted).toEqual({
-			errors: [{ node: 'HTTP Request', message: 'rejected [REDACTED]' }],
+			errors: [{ node: 'HTTP Request', message: 'rejected [REDACTED:secret]' }],
 		});
 	});
 
@@ -152,6 +169,6 @@ describe('redactTelemetryProperties', () => {
 		});
 
 		expect(JSON.stringify(redacted)).not.toContain('jane.doe@example.com');
-		expect(JSON.stringify(redacted)).toContain('[REDACTED_DEPTH]');
+		expect(JSON.stringify(redacted)).toContain('[REDACTED:depth]');
 	});
 });

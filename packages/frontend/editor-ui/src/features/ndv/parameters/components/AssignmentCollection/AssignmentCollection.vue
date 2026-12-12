@@ -12,6 +12,7 @@ import type {
 } from 'n8n-workflow';
 import { computed, inject, reactive, useTemplateRef, watch } from 'vue';
 import DropArea from '@/app/components/DropArea/DropArea.vue';
+import ParameterNewTag from '../ParameterNewTag.vue';
 import ParameterOptions from '../ParameterOptions.vue';
 import Assignment from './Assignment.vue';
 import { inputDataToAssignments, typeFromExpression } from '../../utils/assignmentCollection.utils';
@@ -171,16 +172,24 @@ function optionSelected(action: string) {
 
 <template>
 	<div
-		:class="{ [$style.assignmentCollection]: true, [$style.empty]: empty }"
+		:class="{
+			[$style.assignmentCollection]: true,
+			[$style.empty]: empty,
+			[$style.restricted]: hasRestrictedAssignments,
+		}"
 		:data-test-id="`assignment-collection-${parameter.name}`"
 	>
 		<N8nInputLabel
+			v-if="!hasRestrictedAssignments"
 			:label="parameter.displayName"
 			:show-expression-selector="false"
 			size="small"
 			underline
 			color="text-dark"
 		>
+			<template #labelSuffix>
+				<ParameterNewTag :path="path" />
+			</template>
 			<template v-if="!hasRestrictedAssignments" #options>
 				<ParameterOptions
 					:parameter="parameter"
@@ -296,6 +305,10 @@ function optionSelected(action: string) {
 	padding-left: var(--spacing--lg);
 }
 
+.restricted .assignments {
+	gap: var(--spacing--xs);
+}
+
 .dropAreaWrapper {
 	cursor: pointer;
 
@@ -334,11 +347,11 @@ function optionSelected(action: string) {
 
 .add {
 	color: var(--color--primary);
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 }
 
 .activeField {
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 	color: var(--ndv--droppable-parameter--color);
 }
 

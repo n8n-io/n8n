@@ -1,31 +1,20 @@
 <script lang="ts" setup>
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
-import { useMessage } from '@/app/composables/useMessage';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
+import { usePrefetchModals } from '@/app/composables/usePrefetchModals';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	DELETE_SECRETS_PROVIDER_MODAL_KEY,
 	SECRETS_PROVIDER_CONNECTION_MODAL_KEY,
 } from '@/app/constants/modals';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
 import type { SecretProviderConnection } from '@n8n/api-types';
-import {
-	N8nEmptyState,
-	N8nButton,
-	N8nHeading,
-	N8nIcon,
-	N8nLink,
-	N8nLoading,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nButton, N8nEmptyState, N8nIcon, N8nLink, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
-import * as externalSecretsApi from '@n8n/rest-api-client';
-import { useRootStore } from '@n8n/stores/useRootStore';
-import { ElSwitch } from 'element-plus';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted } from 'vue';
 import { I18nT } from 'vue-i18n';
 
 import SecretsProviderConnectionCard from '../components/SecretsProviderConnectionCard.ee.vue';
@@ -36,63 +25,16 @@ import { useSecretsProvidersList } from '../composables/useSecretsProvidersList.
 const i18n = useI18n();
 const secretsProviders = useSecretsProvidersList();
 const projectsStore = useProjectsStore();
-const settingsStore = useSettingsStore();
-const rootStore = useRootStore();
 const toast = useToast();
-const message = useMessage();
 const documentTitle = useDocumentTitle();
 const pageRedirectionHelper = usePageRedirectionHelper();
 const uiStore = useUIStore();
+
+usePrefetchModals([SECRETS_PROVIDER_CONNECTION_MODAL_KEY, DELETE_SECRETS_PROVIDER_MODAL_KEY], {
+	enabled: () => secretsProviders.isEnterpriseExternalSecretsEnabled.value,
+});
 const secretsProviderConnection = useSecretsProviderConnection(projectsStore.currentProjectId);
 const hasActiveProviders = computed(() => secretsProviders.activeProviders.value.length > 0);
-
-const externalSecretsModuleSettings = computed(
-	() => settingsStore.moduleSettings['external-secrets'],
-);
-const isRoleBasedAccessEnabled = computed(
-	() => externalSecretsModuleSettings.value?.roleBasedAccess ?? false,
-);
-const systemRolesEnabled = ref(false);
-const systemRolesToggleLoading = ref(false);
-
-async function onSystemRolesToggle(value: string | number | boolean) {
-	const enabled = Boolean(value);
-	if (!enabled) {
-		const result = await message.confirm(
-			i18n.baseText('settings.externalSecrets.systemRoles.confirm.message'),
-			i18n.baseText('settings.externalSecrets.systemRoles.confirm.headline'),
-			{
-				confirmButtonText: i18n.baseText(
-					'settings.externalSecrets.systemRoles.confirm.confirmButtonText',
-				),
-				cancelButtonText: i18n.baseText(
-					'settings.externalSecrets.systemRoles.confirm.cancelButtonText',
-				),
-			},
-		);
-		if (result !== 'confirm') return;
-	}
-
-	systemRolesToggleLoading.value = true;
-	try {
-		const response = await externalSecretsApi.updateExternalSecretsSettings(
-			rootStore.restApiContext,
-			{ systemRolesEnabled: enabled },
-		);
-		systemRolesEnabled.value = response.systemRolesEnabled;
-		await settingsStore.getModuleSettings();
-		toast.showMessage({
-			title: enabled
-				? i18n.baseText('settings.externalSecrets.systemRoles.enabled.toast')
-				: i18n.baseText('settings.externalSecrets.systemRoles.disabled.toast'),
-			type: 'success',
-		});
-	} catch (error) {
-		toast.showError(error, i18n.baseText('settings.externalSecrets.systemRoles.error'));
-	} finally {
-		systemRolesToggleLoading.value = false;
-	}
-}
 
 const sortedProviders = computed(() => {
 	return [...secretsProviders.activeProviders.value].sort((a, b) => a.name.localeCompare(b.name));
@@ -221,7 +163,6 @@ onMounted(async () => {
 	} catch (error) {
 		toast.showError(error, i18n.baseText('error'));
 	}
-	systemRolesEnabled.value = externalSecretsModuleSettings.value?.systemRolesEnabled ?? false;
 });
 
 function goToUpgrade() {
@@ -233,9 +174,9 @@ function goToUpgrade() {
 	<div :class="$style.container">
 		<div class="mb-xl" :class="$style.headerContainer">
 			<div :class="$style.headerTitle">
-				<N8nHeading tag="h1" size="2xlarge">
+				<N8nText tag="h1" step="2xl">
 					{{ i18n.baseText('settings.secretsProviderConnections.title') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nText
 					v-if="secretsProviders.isEnterpriseExternalSecretsEnabled.value && hasActiveProviders"
 					color="text-base"
@@ -255,27 +196,6 @@ function goToUpgrade() {
 						</span>
 					</N8nLink>
 				</N8nText>
-				<div
-					v-if="isRoleBasedAccessEnabled"
-					:class="$style.systemRolesToggle"
-					class="mt-xl"
-					data-test-id="external-secrets-system-roles-toggle"
-				>
-					<div :class="$style.systemRolesToggleInfo">
-						<N8nText :bold="true" size="small">
-							{{ i18n.baseText('settings.externalSecrets.systemRoles.title') }}
-						</N8nText>
-						<N8nText size="small" color="text-light">
-							{{ i18n.baseText('settings.externalSecrets.systemRoles.description') }}
-						</N8nText>
-					</div>
-					<ElSwitch
-						:model-value="systemRolesEnabled"
-						:loading="systemRolesToggleLoading"
-						data-test-id="external-secrets-system-roles-switch"
-						@update:model-value="onSystemRolesToggle"
-					/>
-				</div>
 				<N8nButton
 					v-if="hasActiveProviders && secretsProviders.canCreate.value"
 					:class="$style.addButton"
@@ -374,20 +294,5 @@ function goToUpgrade() {
 	text-transform: lowercase;
 	display: inline-flex;
 	align-items: center;
-}
-
-.systemRolesToggle {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	padding: var(--spacing--sm);
-	border: var(--border);
-	border-radius: var(--radius--lg);
-}
-
-.systemRolesToggleInfo {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--4xs);
 }
 </style>

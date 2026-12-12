@@ -55,3 +55,62 @@ describe('EvalThreadCredentialAllowlistService', () => {
 		expect(service.get('thread-1')).toBeUndefined();
 	});
 });
+
+describe('EvalThreadCredentialAllowlistService test targets', () => {
+	let service: EvalThreadCredentialAllowlistService;
+	const target = {
+		credentialType: 'slackApi',
+		baseUrl: 'http://stand-in.test:4100',
+		urlField: 'url',
+	};
+
+	beforeEach(() => {
+		service = new EvalThreadCredentialAllowlistService();
+	});
+
+	it('returns the target for its credential type only', () => {
+		service.setTestTarget('thread-1', target);
+
+		expect(service.getTestTarget('thread-1', 'slackApi')).toEqual(target);
+		expect(service.getTestTarget('thread-1', 'openAiApi')).toBeUndefined();
+		expect(service.getTestTarget('thread-2', 'slackApi')).toBeUndefined();
+	});
+
+	it('keeps a target for each credential type', () => {
+		const openAi = {
+			credentialType: 'openAiApi',
+			baseUrl: 'http://stand-in.test:4200',
+			urlField: 'url',
+		};
+		service.setTestTarget('thread-1', target);
+		service.setTestTarget('thread-1', openAi);
+
+		expect(service.getTestTarget('thread-1', 'slackApi')).toEqual(target);
+		expect(service.getTestTarget('thread-1', 'openAiApi')).toEqual(openAi);
+	});
+
+	it('forgets the target when the thread is cleared', () => {
+		service.setTestTarget('thread-1', target);
+		service.clearThread('thread-1');
+
+		expect(service.getTestTarget('thread-1', 'slackApi')).toBeUndefined();
+	});
+});
+
+describe('node requests outside a scope', () => {
+	it('are refused while a thread uses simulated services, and allowed again after the last one', async () => {
+		const core = await import('n8n-core');
+		const setDefault = vi.spyOn(core, 'setDefaultNodeRequestGuard');
+		const service = new EvalThreadCredentialAllowlistService();
+
+		service.setSim('thread-a', { tenant: 't-a', services: ['slack'] });
+		service.setSim('thread-b', { tenant: 't-b', services: ['gmail'] });
+		expect(setDefault).toHaveBeenLastCalledWith(expect.any(Function));
+
+		service.clearThread('thread-a');
+		expect(setDefault).toHaveBeenLastCalledWith(expect.any(Function));
+
+		service.clearThread('thread-b');
+		expect(setDefault).toHaveBeenLastCalledWith(undefined);
+	});
+});

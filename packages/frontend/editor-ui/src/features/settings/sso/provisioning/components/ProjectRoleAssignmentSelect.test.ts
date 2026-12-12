@@ -25,10 +25,23 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 				<div>
 					<div data-test-id="select-trigger" :data-disabled="disabled"><slot /></div>
 					<ul>
-						<template v-for="item in items" :key="item.value || item.label">
-							<li v-if="item.value">
-								<button :data-test-id="'role-' + item.value" @click="$emit('update:modelValue', item.value)">
-									<slot name="item" :item="item" />
+						<template v-for="entry in items" :key="entry.value || entry.label">
+							<template v-if="entry.items">
+								<li v-for="item in entry.items" :key="item.value">
+									<button
+										:data-test-id="'role-' + item.value"
+										@click="$emit('update:modelValue', item.value)"
+									>
+										<slot name="item" :item="item" />
+									</button>
+								</li>
+							</template>
+							<li v-else-if="entry.value">
+								<button
+									:data-test-id="'role-' + entry.value"
+									@click="$emit('update:modelValue', entry.value)"
+								>
+									<slot name="item" :item="entry" />
 								</button>
 							</li>
 						</template>
@@ -44,15 +57,12 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 	};
 });
 
-vi.mock('@/features/roles/components/RoleHoverPopover.vue', () => ({
-	default: { name: 'RoleHoverPopover', template: '<div><slot /></div>' },
-}));
-vi.mock('@/features/roles/components/RoleContactAdminModal.vue', () => ({
-	default: { name: 'RoleContactAdminModal', template: '<div />' },
-}));
-vi.mock('@/features/roles/components/CustomRolesUpgradeModal.vue', () => ({
-	default: { name: 'CustomRolesUpgradeModal', template: '<div />' },
-}));
+// Stub out heavy sub-components that rely on router / dialogs.
+const roleComponentStubs = {
+	RoleHoverPopover: { template: '<div><slot /></div>' },
+	RoleContactAdminModal: { template: '<div />' },
+	CustomRolesUpgradeModal: { template: '<div />' },
+};
 
 vi.mock('@/app/utils/rbac/permissions', () => ({
 	hasPermission: vi.fn(),
@@ -93,6 +103,7 @@ const renderSelect = (props: { modelValue?: string } = {}) =>
 				},
 			},
 		}),
+		global: { stubs: roleComponentStubs },
 	})({ props: { modelValue: 'project:editor', ...props } });
 
 describe('ProjectRoleAssignmentSelect', () => {

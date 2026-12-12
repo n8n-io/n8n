@@ -14,6 +14,11 @@ const ENGINE_AWARE = [
 	'**/integration.test.ts',
 	'**/typed-rpc.test.ts',
 	'**/host-fn-shadowing.test.ts',
+	'**/lazy-sync-cold-start.test.ts',
+	'**/replaced-builtins.test.ts',
+	'**/to-ascii.test.ts',
+	'**/extract-url-path.test.ts',
+	'**/lazy-libraries.test.ts',
 ];
 
 export default defineConfig({

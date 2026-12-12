@@ -6,7 +6,8 @@ import {
 	type AiModelSelectorMenuItem,
 	type AiModelSelectorMenuItemData,
 } from '@n8n/design-system';
-import { useI18n } from '@n8n/i18n';
+import { useToast } from '@n8n/composables/useToast';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { truncateBeforeLast } from '@n8n/utils/string/truncate';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
@@ -14,7 +15,19 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useUIStore } from '@/app/stores/ui.store';
 import { useFreeAiCredits } from '@/app/composables/useFreeAiCredits';
 import { useAiGateway } from '@/app/composables/useAiGateway';
-import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
+import { getAiGatewayBalancePill } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
+import {
+	AI_GATEWAY_MANAGED_TAG,
+	type AgentModelsUnavailableReason,
+	type CredentialTypeAvailability,
+} from '@n8n/api-types';
+import {
+	ContactAdminModal,
+	RestrictedMenuItemMarker,
+	SCOPE_LABEL_KEY,
+	type ContactAudience,
+	useTypeAvailability,
+} from '@n8n/frontend-module-type-availability-policies';
 import ModelSelectorTriggerIcon from './model-selector/ModelSelectorTriggerIcon.vue';
 import ModelSelectorItemLeadingIcon from './model-selector/ModelSelectorItemLeadingIcon.vue';
 import { buildMenuItemId, parseMenuItemId } from './model-selector/menuItemId';
@@ -29,6 +42,7 @@ import {
 	type AgentModelProvider,
 	type AgentModelSelection,
 	type AgentModelsByProvider,
+	type AgentModelsForProvider,
 } from '../model-providers';
 
 const MAX_MODEL_NAME_CHARS = 45;
@@ -36,8 +50,37 @@ const MAX_SEARCH_RESULTS_PER_PROVIDER = 10;
 const FREE_OPENAI_CREDITS_PROVIDER = 'openai';
 const FREE_OPENAI_CREDITS_MODEL = 'gpt-5-mini';
 
+interface EmptyModelsMessage {
+	label: BaseTextKey;
+	/** How to fix it. Shown in a tooltip, because the menu row truncates long text. */
+	hint?: BaseTextKey;
+}
+
+const UNAVAILABLE_REASON_MESSAGES: Record<AgentModelsUnavailableReason, EmptyModelsMessage> = {
+	endpoint_type_unsupported: {
+		label: 'agents.modelSelector.unavailable.endpointTypeUnsupported',
+		hint: 'agents.modelSelector.unavailable.endpointTypeUnsupportedHint',
+	},
+	project_missing: {
+		label: 'agents.modelSelector.unavailable.projectMissing',
+		hint: 'agents.modelSelector.unavailable.projectMissingHint',
+	},
+	project_not_found: {
+		label: 'agents.modelSelector.unavailable.projectNotFound',
+		hint: 'agents.modelSelector.unavailable.projectNotFoundHint',
+	},
+};
+
+/** The row shown in place of an empty model list says how to fix it when it can. */
+function emptyModelsMessage(models: AgentModelsForProvider | undefined): EmptyModelsMessage {
+	if (models?.unavailableReason) return UNAVAILABLE_REASON_MESSAGES[models.unavailableReason];
+	if (models?.unavailable) return { label: 'agents.modelSelector.modelsUnavailable' };
+	return { label: 'agents.modelSelector.noModels' };
+}
+
 type MenuItemData = AiModelSelectorMenuItemData & {
 	provider?: AgentModelProvider;
+	restriction?: CredentialTypeAvailability;
 };
 
 type MenuItem = AiModelSelectorMenuItem<MenuItemData>;
@@ -50,6 +93,7 @@ const {
 	projectId,
 	warnMissingCredentials = false,
 	boundCredentialId = null,
+	requireBoundManagedCredential = false,
 	disabled = false,
 	credentialModalAppendToBody = false,
 } = defineProps<{
@@ -65,46 +109,50 @@ const {
 	 * whether the saved config can run.
 	 */
 	boundCredentialId?: string | null;
+	/**
+	 * Set for the agent's main model, where validation requires a saved credential:
+	 * a managed (Gateway credits) default only counts once the config persists it.
+	 * Memory and sub-agent pickers fall back to the main credential, so they leave it off.
+	 */
+	requireBoundManagedCredential?: boolean;
 	disabled?: boolean;
-	/** Append credential modals to body (needed when embedded in the Memory dialog). */
+	/** Render credential modals outside the current container. */
 	credentialModalAppendToBody?: boolean;
 }>();
 
 const emit = defineEmits<{
-	change: [AgentModelSelection];
+	/**
+	 * `source` distinguishes a picker default resolved for the user (e.g. after
+	 * a credential selection) from a model the user picked directly, so the
+	 * host can skip persisting a pending agent for the former — mirrors
+	 * `AgentInfoPanel`'s own auto-applied default.
+	 */
+	change: [selection: AgentModelSelection, source?: 'user' | 'auto'];
 	selectCredential: [provider: AgentModelProvider, credentialId: string | null];
 	configureCredential: [provider: AgentModelProvider];
+	close: [];
 }>();
 
 const i18n = useI18n();
+const toast = useToast();
 const dropdownRef = useTemplateRef('dropdownRef');
 const credentialsStore = useCredentialsStore();
 const projectsStore = useProjectsStore();
 const uiStore = useUIStore();
+const { credentialTypeRestriction } = useTypeAvailability(() => projectId);
 const aiGateway = useAiGateway();
 const { ensureLoaded, getDefaultModelForPicker, getVerificationStatus } = useModelCatalog();
 const pendingDefaultCredential = ref<{
 	provider: AgentModelProvider;
 	credentialId: string;
 } | null>(null);
+const contactAdmin = ref<{ subject: string; audience: ContactAudience } | null>(null);
 const forceModelOptionsDisabled = ref(false);
 const isResolvingDefaultModel = computed(
 	() => pendingDefaultCredential.value !== null || forceModelOptionsDisabled.value,
 );
 
-const aiGatewayBalancePill = computed(() => {
-	const balance = aiGateway.balance.value;
-	if (balance === undefined) return undefined;
-	const depleted = balance <= 0;
-	return {
-		text: depleted
-			? i18n.baseText('aiGateway.wallet.noCredits')
-			: i18n.baseText('aiGateway.wallet.balanceRemaining', {
-					interpolate: { balance: `$${Number(balance).toFixed(2)}` },
-				}),
-		type: depleted ? ('danger' as const) : ('default' as const),
-	};
-});
+const aiGatewayBalancePill = computed(() => getAiGatewayBalancePill(aiGateway.balance.value, i18n));
 
 onMounted(() => {
 	// Load the gateway config so `isCredentialTypeSupported` can gate the managed
@@ -112,9 +160,11 @@ onMounted(() => {
 	void aiGateway.fetchConfig();
 	if (aiGateway.isEnabled.value) void aiGateway.fetchWallet();
 });
-const selectedCredentialId = computed(() =>
-	selectedModel ? credentials?.[selectedModel.provider] : undefined,
-);
+const selectedCredentialId = computed(() => {
+	if (!selectedModel) return undefined;
+	if (selectedModel.provider === 'ollama' && boundCredentialId) return boundCredentialId;
+	return credentials?.[selectedModel.provider];
+});
 
 const projectHasOpenAiCredential = computed(() =>
 	Boolean(credentials?.[FREE_OPENAI_CREDITS_PROVIDER]),
@@ -141,9 +191,18 @@ const selectedCredentialName = computed(() =>
 		: selectedCredential.value?.name,
 );
 
+// For the main model, an unbound managed default (e.g. an Assistant-built agent) still
+// fails validation, so it only counts once the host has persisted the managed tag.
+const isManagedCredentialBound = computed(
+	() =>
+		isManagedCredential.value &&
+		(!requireBoundManagedCredential || boundCredentialId === AI_GATEWAY_MANAGED_TAG),
+);
+
 const isCredentialsMissing = computed(
 	() =>
-		!isManagedCredential.value &&
+		credentials !== null &&
+		!isManagedCredentialBound.value &&
 		warnMissingCredentials &&
 		Boolean(selectedModel?.provider) &&
 		!(boundCredentialId && credentialsStore.getCredentialById(boundCredentialId)),
@@ -182,11 +241,11 @@ function getCredentialTypeDisplayName(credentialType: string): string {
 function getCredentialsForProvider(provider: AgentModelProvider) {
 	const credentialsById = new Map<
 		string,
-		ReturnType<typeof credentialsStore.getCredentialsByType>[number]
+		ReturnType<typeof credentialsStore.getUsableCredentialByType>[number]
 	>();
 
 	for (const credentialType of getProviderCredentialTypes(provider)) {
-		for (const credential of credentialsStore.getCredentialsByType(credentialType)) {
+		for (const credential of credentialsStore.getUsableCredentialByType(credentialType)) {
 			if (!credentialsById.has(credential.id)) {
 				credentialsById.set(credential.id, credential);
 			}
@@ -206,13 +265,54 @@ const freeOpenAiCreditsDescription = computed(() =>
 	}),
 );
 
+function getProviderRestriction(provider: AgentModelProvider): CredentialTypeAvailability | null {
+	const restrictions = getProviderCredentialTypes(provider).map((credentialType) =>
+		credentialTypeRestriction(credentialType),
+	);
+
+	return restrictions.every((restriction) => restriction !== null)
+		? (restrictions[0] ?? null)
+		: null;
+}
+
+const restrictedLabel = computed(() =>
+	selectedModel && getProviderRestriction(selectedModel.provider)
+		? i18n.baseText('agents.modelSelector.restricted')
+		: undefined,
+);
+
+function restrictedCredentialsName(item: MenuItem): string {
+	return i18n.baseText('agents.modelSelector.restrictedCredentials', {
+		interpolate: { provider: item.label },
+	});
+}
+
+function requestContactAdmin(subject: string, audience: ContactAudience) {
+	dropdownRef.value?.close();
+	contactAdmin.value = { subject, audience };
+}
+
 function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 	const definition = AGENT_MODEL_PROVIDER_DEFINITIONS[provider];
+	const credentialTypes = getProviderCredentialTypes(provider);
+	const restriction = getProviderRestriction(provider);
+	if (restriction) {
+		return {
+			id: provider,
+			label: definition.displayName,
+			disabled: true,
+			data: {
+				provider,
+				credentialType: credentialTypes[0],
+				restrictedLabel: i18n.baseText(SCOPE_LABEL_KEY[restriction.scope ?? 'instance']),
+				restriction,
+			},
+		};
+	}
+
 	const credentialOptions = getCredentialsForProvider(provider);
 	const selectedProviderCredentialId = credentials?.[provider] ?? null;
 	const models = modelsByProvider[provider]?.models ?? [];
-	const modelsUnavailable = modelsByProvider[provider]?.unavailable === true;
-	const credentialTypes = getProviderCredentialTypes(provider);
 	const isAiGatewayManagedSelected = selectedProviderCredentialId === AI_GATEWAY_MANAGED_TAG;
 	const hasProviderCredential =
 		isAiGatewayManagedSelected ||
@@ -224,7 +324,9 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 		id: buildMenuItemId(provider, 'select', credential.id),
 		label: credential.name,
 		disabled: false,
-		checked: selectedModel?.provider === provider && selectedProviderCredentialId === credential.id,
+		checked:
+			(provider === 'ollama' || selectedModel?.provider === provider) &&
+			selectedProviderCredentialId === credential.id,
 		keepOpen: true,
 		data: { provider },
 	}));
@@ -274,7 +376,10 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 					),
 					label: i18n.baseText('aiGateway.credentialMode.n8nConnect.title'),
 					disabled: false,
-					checked: isAiGatewayManagedSelected,
+					// Mirror the "Credentials missing" badge: an unbound default isn't saved.
+					checked:
+						isAiGatewayManagedSelected &&
+						(!requireBoundManagedCredential || boundCredentialId === AI_GATEWAY_MANAGED_TAG),
 					keepOpen: true,
 					data: {
 						provider,
@@ -312,7 +417,10 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 				id: buildMenuItemId(provider, 'model', model.model),
 				label: truncateBeforeLast(model.name, MAX_MODEL_NAME_CHARS),
 				disabled: isResolvingDefaultModel.value,
-				checked: selectedModel?.provider === provider && selectedModel.model === model.model,
+				checked:
+					selectedModel?.provider === provider &&
+					selectedModel.model === model.model &&
+					selectedCredentialId.value === selectedProviderCredentialId,
 				data: {
 					provider,
 					loading: isResolvingDefaultModel.value,
@@ -326,7 +434,10 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 
 	const statusItems: MenuItem[] = !hasProviderCredential
 		? []
-		: isLoading
+		: isLoading ||
+			  (provider === 'ollama' &&
+					selectedProviderCredentialId &&
+					getVerificationStatus(projectId, provider, selectedProviderCredentialId) === 'loading')
 			? [
 					{
 						id: `${provider}::loading`,
@@ -335,17 +446,7 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 					},
 				]
 			: modelItems.length === 0
-				? [
-						{
-							id: `${provider}::empty`,
-							label: i18n.baseText(
-								modelsUnavailable
-									? 'agents.modelSelector.modelsUnavailable'
-									: 'agents.modelSelector.noModels',
-							),
-							disabled: true,
-						},
-					]
+				? [emptyModelsItem(provider)]
 				: [];
 
 	// Group the submenu into a "Connect to <provider>" credentials section and a
@@ -444,10 +545,14 @@ const menu = computed(() => {
 
 	if (selectedProvider) {
 		const item = providerToMenuItem(selectedProvider);
-		menuItems.push({
-			...item,
-			data: { ...item.data, connectedLabel: i18n.baseText('agents.modelSelector.connected') },
-		});
+		menuItems.push(
+			item.data?.restrictedLabel
+				? item
+				: {
+						...item,
+						data: { ...item.data, connectedLabel: i18n.baseText('agents.modelSelector.connected') },
+					},
+		);
 	}
 
 	if (aiGatewayProviders.length) {
@@ -519,13 +624,25 @@ const filteredMenu = computed(() => {
 	});
 });
 
+function emptyModelsItem(provider: AgentModelProvider): MenuItem {
+	const message = emptyModelsMessage(modelsByProvider[provider]);
+	return {
+		id: `${provider}::empty`,
+		label: i18n.baseText(message.label),
+		disabled: true,
+		...(message.hint
+			? { data: { description: i18n.baseText(message.hint), descriptionTooltipTeleported: false } }
+			: {}),
+	};
+}
+
 function selectCredentialAndResolveDefaultModel(
 	provider: AgentModelProvider,
 	credentialId: string,
 ) {
 	void ensureLoaded(projectId);
 	emit('selectCredential', provider, credentialId);
-	pendingDefaultCredential.value = { provider, credentialId };
+	pendingDefaultCredential.value = provider === 'ollama' ? null : { provider, credentialId };
 }
 
 function getPendingDefaultModelResolution() {
@@ -552,10 +669,14 @@ function handleDefaultModelResolution(result: ReturnType<typeof getPendingDefaul
 
 	pendingDefaultCredential.value = null;
 	if (result.status === 'resolved' && result.defaultModel) {
-		emit('change', {
-			provider: result.defaultModel.provider,
-			model: result.defaultModel.model,
-		});
+		emit(
+			'change',
+			{
+				provider: result.defaultModel.provider,
+				model: result.defaultModel.model,
+			},
+			'auto',
+		);
 	}
 }
 
@@ -573,7 +694,21 @@ function openNewCredential(provider: AgentModelProvider, credentialType: string)
 			undefined,
 			{
 				hideAskAssistant: true,
-				onCredentialCreated: function selectCreatedCredential(credential) {
+				onCredentialCreated: async function selectCreatedCredential(credential) {
+					// The picker reads the scoped usable list, which only a fetch writes.
+					// Refetch so the new credential is in the list before it is selected,
+					// else the picker treats the selection as invalid and falls back.
+					const scopeProjectId = createCredentialProjectId.value;
+					try {
+						await (scopeProjectId
+							? credentialsStore.fetchUsableCredentials({
+									projectId: scopeProjectId,
+									forAgent: true,
+								})
+							: credentialsStore.refreshUsableCredentials());
+					} catch (error) {
+						toast.showError(error, i18n.baseText('agents.builder.credentials.refreshError'));
+					}
 					selectCredentialAndResolveDefaultModel(provider, credential.id);
 				},
 				...(credentialModalAppendToBody ? { appendToBody: true } : {}),
@@ -642,29 +777,60 @@ defineExpose({
 </script>
 
 <template>
-	<N8nAiModelSelectorDropdown
-		ref="dropdownRef"
-		:items="filteredMenu"
-		:is-loading="isLoading || isResolvingDefaultModel"
-		:selected-label="selectedLabel"
-		:selected-credential-name="selectedCredentialName"
-		:credentials-missing="isCredentialsMissing"
-		:no-match-label="i18n.baseText('agents.modelSelector.noMatch')"
-		:disabled="disabled"
-		data-test-id="agent-model-selector"
-		credential-data-test-id="agent-model-selector-credential"
-		@search="handleSearch"
-		@select="onSelect"
-	>
-		<template #trigger-leading="{ ui }">
-			<ModelSelectorTriggerIcon
-				:credential-type-name="triggerCredentialTypeName"
-				:class="ui.class"
-			/>
-		</template>
+	<div :class="$style.root">
+		<N8nAiModelSelectorDropdown
+			ref="dropdownRef"
+			:items="filteredMenu"
+			:is-loading="isLoading || isResolvingDefaultModel"
+			:selected-label="selectedLabel"
+			:selected-credential-name="selectedCredentialName"
+			:credentials-missing="isCredentialsMissing"
+			:restricted-label="restrictedLabel"
+			:no-match-label="i18n.baseText('agents.modelSelector.noMatch')"
+			:disabled="disabled"
+			data-test-id="agent-model-selector"
+			credential-data-test-id="agent-model-selector-credential"
+			@search="handleSearch"
+			@select="onSelect"
+			@update:model-value="(open: boolean) => !open && emit('close')"
+		>
+			<template #trigger-leading="{ ui }">
+				<ModelSelectorTriggerIcon
+					:credential-type-name="triggerCredentialTypeName"
+					:class="ui.class"
+				/>
+			</template>
 
-		<template #item-leading="{ item, ui }">
-			<ModelSelectorItemLeadingIcon :item="item" :class="ui.class" />
-		</template>
-	</N8nAiModelSelectorDropdown>
+			<template #item-leading="{ item, ui }">
+				<ModelSelectorItemLeadingIcon :item="item" :class="ui.class" />
+			</template>
+
+			<template #item-restricted="{ item }">
+				<RestrictedMenuItemMarker
+					telemetry-source="agent_model_selector"
+					kind="credential"
+					:node-type-name="restrictedCredentialsName(item)"
+					:restriction="item.data?.restriction"
+					@contact-admin="
+						(audience) => requestContactAdmin(restrictedCredentialsName(item), audience)
+					"
+				/>
+			</template>
+		</N8nAiModelSelectorDropdown>
+		<ContactAdminModal
+			telemetry-source="agent_model_selector"
+			kind="credential"
+			:type-name="contactAdmin?.subject ?? ''"
+			:audience="contactAdmin?.audience ?? 'instance'"
+			:open="contactAdmin !== null"
+			@update:open="(isOpen) => !isOpen && (contactAdmin = null)"
+		/>
+	</div>
 </template>
+
+<style lang="scss" module>
+// The dialog is a sibling of the dropdown; the wrapper must not change the host layout.
+.root {
+	display: contents;
+}
+</style>

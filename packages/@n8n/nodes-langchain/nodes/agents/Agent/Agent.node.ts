@@ -1,7 +1,6 @@
 import type { INodeTypeBaseDescription, IVersionedNodeType } from 'n8n-workflow';
 import { VersionedNodeType } from 'n8n-workflow';
 
-import { AgentV1 } from './V1/AgentV1.node';
 import { AgentV2 } from './V2/AgentV2.node';
 import { AgentV3 } from './V3/AgentV3.node';
 
@@ -116,6 +115,51 @@ const agent = node({
   }
 });
 </pattern>
+
+<pattern title="Agent with a fallback model (primary + backup provider)">
+// Give ONE agent a backup model with a FLAT model array: the first entry is the
+// primary, the second fills the agent's Fallback Model input. The agent retries
+// on the second model when the first call fails.
+// Do NOT build a second agent or an error-output branch for this — one agent.
+// A NESTED array (model: [[a, b]]) means something else: both models on the SAME
+// input, which is not a fallback.
+
+const primaryModel = languageModel({
+  type: '@n8n/n8n-nodes-langchain.lmChatAnthropic',
+  version: 1.6,
+  config: {
+    name: 'Claude (Primary)',
+    parameters: { model: { __rl: true, mode: 'list', value: 'claude-sonnet-5-5' } }
+  }
+});
+
+const fallbackModel = languageModel({
+  type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+  version: 1.3,
+  config: {
+    name: 'OpenAI (Fallback)',
+    parameters: { model: { __rl: true, mode: 'list', value: 'gpt-5.4' } }
+  }
+});
+
+const agentWithFallback = node({
+  type: '@n8n/n8n-nodes-langchain.agent',
+  version: 3.1,
+  config: {
+    name: 'AI Agent',
+    parameters: {
+      promptType: 'define',
+      text: expr('{{ $json.prompt }}'),
+      options: { systemMessage: 'You are an expert...' },
+      // REQUIRED with a second model: the agent only declares its Fallback Model
+      // input when this is on. Without it the second model is wired to an input
+      // that does not exist and never runs.
+      needsFallback: true
+    },
+    subnodes: { model: [primaryModel, fallbackModel] }
+  }
+});
+</pattern>
 </patterns>`,
 					},
 				],
@@ -123,16 +167,18 @@ const agent = node({
 		};
 
 		const nodeVersions: IVersionedNodeType['nodeVersions'] = {
-			1: new AgentV1(baseDescription),
-			1.1: new AgentV1(baseDescription),
-			1.2: new AgentV1(baseDescription),
-			1.3: new AgentV1(baseDescription),
-			1.4: new AgentV1(baseDescription),
-			1.5: new AgentV1(baseDescription),
-			1.6: new AgentV1(baseDescription),
-			1.7: new AgentV1(baseDescription),
-			1.8: new AgentV1(baseDescription),
-			1.9: new AgentV1(baseDescription),
+			// Versions 1 to 1.9 stay declared so existing workflows keep loading, but they
+			// run the v2 implementation, which only supports the Tools Agent.
+			1: new AgentV2(baseDescription),
+			1.1: new AgentV2(baseDescription),
+			1.2: new AgentV2(baseDescription),
+			1.3: new AgentV2(baseDescription),
+			1.4: new AgentV2(baseDescription),
+			1.5: new AgentV2(baseDescription),
+			1.6: new AgentV2(baseDescription),
+			1.7: new AgentV2(baseDescription),
+			1.8: new AgentV2(baseDescription),
+			1.9: new AgentV2(baseDescription),
 			2: new AgentV2(baseDescription),
 			2.1: new AgentV2(baseDescription),
 			2.2: new AgentV2(baseDescription),

@@ -1,15 +1,12 @@
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import type { WorkflowEntity } from '@n8n/db';
 import type { Request, Response } from 'express';
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
-import { NotFoundError } from '@/errors/response-errors/not-found.error';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
 import type { DynamicCredentialCorsService } from '../services/dynamic-credential-cors.service';
 import type { DynamicCredentialWebService } from '../services/dynamic-credential-web.service';
 import { WorkflowStatusController } from '../workflow-status.controller';
 import type { CredentialResolverWorkflowService } from '../services/credential-resolver-workflow.service';
-import type { UrlService } from '@/services/url.service';
-import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
+import type { UrlService } from '@n8n/backend-services';
 import type { GlobalConfig } from '@n8n/config';
 
 vi.mock('../utils', () => ({
@@ -23,7 +20,6 @@ describe('WorkflowStatusController', () => {
 	let mockGlobalConfig: Mocked<GlobalConfig>;
 	let mockDynamicCredentialCorsService: Mocked<DynamicCredentialCorsService>;
 	let mockDynamicCredentialWebService: Mocked<DynamicCredentialWebService>;
-	let mockWorkflowFinderService: Mocked<WorkflowFinderService>;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -54,35 +50,35 @@ describe('WorkflowStatusController', () => {
 			metadata: {},
 		});
 
-		mockWorkflowFinderService = mock<WorkflowFinderService>();
-		// Default: caller can access the workflow
-		mockWorkflowFinderService.findWorkflowForUser.mockResolvedValue(mock<WorkflowEntity>());
-
 		controller = new WorkflowStatusController(
 			mockService,
 			mockUrlService,
 			mockGlobalConfig,
 			mockDynamicCredentialCorsService,
 			mockDynamicCredentialWebService,
-			mockWorkflowFinderService,
 		);
 	});
 
 	describe('in-app access control', () => {
-		it('returns 404 when an authenticated user cannot access the workflow', async () => {
-			mockWorkflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		it('passes the authenticated session user to getWorkflowStatus and propagates 404', async () => {
+			mockService.getWorkflowStatus.mockRejectedValue(new NotFoundError('Workflow not found'));
+			const user = { id: 'user-123' };
 			const req = mock<Request>();
 			req.params = { workflowId: 'foreign-workflow' };
 			req.headers = { authorization: 'Bearer token-123' };
 			// in-app session caller carries a user (set as own prop, as auth middleware does)
-			(req as unknown as { user?: unknown }).user = { id: 'user-123' };
+			(req as unknown as { user?: unknown }).user = user;
 			const res = mock<Response>();
 
 			await expect(controller.checkWorkflowForExecution(req, res)).rejects.toThrow(NotFoundError);
-			expect(mockService.getWorkflowStatus).not.toHaveBeenCalled();
+			expect(mockService.getWorkflowStatus).toHaveBeenCalledWith(
+				'foreign-workflow',
+				expect.any(Object),
+				{ user },
+			);
 		});
 
-		it('skips the user access check for external (token-only) callers', async () => {
+		it('passes undefined user for external (token-only) callers', async () => {
 			mockService.getWorkflowStatus.mockResolvedValue([]);
 			const req = mock<Request>();
 			req.params = { workflowId: 'wf-1' };
@@ -92,8 +88,9 @@ describe('WorkflowStatusController', () => {
 			const res = mock<Response>();
 
 			await controller.checkWorkflowForExecution(req, res);
-			expect(mockWorkflowFinderService.findWorkflowForUser).not.toHaveBeenCalled();
-			expect(mockService.getWorkflowStatus).toHaveBeenCalled();
+			expect(mockService.getWorkflowStatus).toHaveBeenCalledWith('wf-1', expect.any(Object), {
+				user: undefined,
+			});
 		});
 	});
 

@@ -9,6 +9,12 @@ import { fireEvent } from '@testing-library/vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestNodeProperties } from '@/__tests__/mocks';
 import { parameterInputRegistry } from '@n8n/frontend-module-sdk';
+import { NodeVersionNewParameterKey } from '@/app/constants';
+
+const collectionOverhaul = vi.hoisted(() => ({ isEnabled: { value: false } }));
+vi.mock('@/app/composables/useCollectionOverhaul', () => ({
+	useCollectionOverhaul: () => collectionOverhaul,
+}));
 
 // Instantiates a store that derives the workflow id from the route. These tests run
 // without a router, so resolve the id directly.
@@ -117,6 +123,49 @@ describe('ParameterInputFull.vue', () => {
 		expect(getByTestId('from-ai-override-button')).toBeInTheDocument();
 	});
 
+	it('keeps explicit input modes separate from the parameter value', async () => {
+		mockNodeTypesState.getNodeType = vi.fn().mockReturnValue({
+			codex: {
+				categories: ['AI'],
+				subcategories: { AI: ['Tools'] },
+			},
+		});
+		const {
+			findByDisplayValue,
+			getByRole,
+			getByText,
+			getByTestId,
+			queryByTestId,
+			emitted,
+			rerender,
+		} = renderComponent({
+			props: { inputMode: 'fixed', value: '=literal', displayOptions: true },
+		});
+
+		expect(await findByDisplayValue('=literal')).toBeInTheDocument();
+
+		await fireEvent.click(getByText('Expression'));
+		expect(emitted()['update:inputMode']).toEqual([['expression']]);
+
+		await fireEvent.click(getByTestId('from-ai-override-button'));
+		expect(emitted()['update:inputMode']).toEqual([['expression'], ['ai']]);
+		expect(emitted().update).toBeUndefined();
+
+		await rerender({ inputMode: 'ai' });
+		expect(getByTestId('fromAI-override-field')).toBeInTheDocument();
+		expect(queryByTestId('selectable-list-selectable-description')).not.toBeInTheDocument();
+
+		await fireEvent.click(getByRole('button', { name: 'Edit value' }));
+		expect(emitted()['update:inputMode']).toEqual([['expression'], ['ai'], ['fixed']]);
+		expect(emitted().update).toBeUndefined();
+
+		await rerender({
+			inputMode: undefined,
+			value: `={{ ${FROM_AI_AUTO_GENERATED_MARKER} $fromAI('myParam') }}`,
+		});
+		expect(getByTestId('selectable-list-selectable-description')).toBeInTheDocument();
+	});
+
 	it('does not offer a model override when disabled', () => {
 		mockNodeTypesState.getNodeType = vi.fn().mockReturnValue({
 			codex: {
@@ -156,7 +205,7 @@ describe('ParameterInputFull.vue', () => {
 				subcategories: { AI: ['Tools'] },
 			},
 		});
-		const { queryByTestId, getByTestId } = renderComponent({
+		const { queryByTestId, getByTestId, getByRole, emitted } = renderComponent({
 			props: {
 				value: `={{ ${FROM_AI_AUTO_GENERATED_MARKER} $fromAI('myParam') }}`,
 				disableFromAi: true,
@@ -164,25 +213,30 @@ describe('ParameterInputFull.vue', () => {
 		});
 		expect(getByTestId('fromAI-override-field')).toBeInTheDocument();
 		expect(queryByTestId('override-button')).not.toBeInTheDocument();
+
+		await fireEvent.click(getByRole('button', { name: 'Edit value' }));
+		expect(emitted().update).toEqual([[{ node: 'myParam', name: 'myParam', value: '' }]]);
 	});
 
-	it('shows external validation issues in the parameter row', () => {
+	it('keeps validation issues visible in read-only parameters', () => {
 		mockNodeTypesState.getNodeType = vi.fn().mockReturnValue({
 			codex: {
 				categories: ['AI'],
 				subcategories: { AI: ['Tools'] },
 			},
 		});
-		const { getByTestId } = renderComponent({
+		const { getByTestId, queryByRole } = renderComponent({
 			props: {
 				value: `={{ ${FROM_AI_AUTO_GENERATED_MARKER} $fromAI('myParam') }}`,
 				disableFromAi: true,
+				isReadOnly: true,
 				externalIssues: ["The model can't set the URL. Enter a fixed URL."],
 			},
 		});
 
 		expect(getByTestId('fromAI-override-field')).toBeInTheDocument();
 		expect(getByTestId('parameter-issues')).toBeInTheDocument();
+		expect(queryByRole('button', { name: 'Edit value' })).not.toBeInTheDocument();
 	});
 
 	it('should render an existing fromAI override for static options parameters', async () => {
@@ -255,6 +309,52 @@ describe('ParameterInputFull.vue', () => {
 	// Guards the three capability reads in this component. Each test pairs a baseline
 	// with the flag set, so reverting a read back to the literal
 	// `isResourceLocator` list flips the flagged case and fails here.
+	describe('new parameter tag', () => {
+		const provide = {
+			[NodeVersionNewParameterKey as symbol]: (path: string) => path === 'parameters.myParam',
+		};
+
+		afterEach(() => {
+			collectionOverhaul.isEnabled.value = false;
+		});
+
+		it.each([
+			['a string parameter', 'string', ''],
+			['a boolean parameter with the inline switch', 'boolean', false],
+		] as const)('shows the tag on the label of %s', (_, type, value) => {
+			collectionOverhaul.isEnabled.value = true;
+			const parameter = createTestNodeProperties({
+				displayName: 'My Param',
+				name: 'myParam',
+				type,
+			});
+
+			const tagged = renderComponent({
+				props: { path: 'parameters.myParam', value, parameter },
+				global: { provide },
+			});
+			expect(tagged.getByText('My Param').parentElement).toContainElement(
+				tagged.getByTestId('parameter-new-tag'),
+			);
+			tagged.unmount();
+
+			const other = renderComponent({
+				props: { path: 'parameters.options.myParam', value, parameter },
+				global: { provide },
+			});
+			expect(other.queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
+		});
+
+		it('shows no tag when the label is hidden', () => {
+			const { queryByTestId } = renderComponent({
+				props: { path: 'parameters.myParam', hideLabel: true },
+				global: { provide },
+			});
+
+			expect(queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
+		});
+	});
+
 	describe('module-contributed capabilities', () => {
 		const contributedInput = { render: () => null };
 

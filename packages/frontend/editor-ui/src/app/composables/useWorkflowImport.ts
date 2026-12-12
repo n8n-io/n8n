@@ -1,7 +1,7 @@
 import { computed, type ShallowRef } from 'vue';
 import { useRoute } from 'vue-router';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { INodeUi, IWorkflowDb } from '@/Interface';
 import type { WorkflowDataUpdate } from '@n8n/rest-api-client/api/workflows';
 import { getNodesWithNormalizedPosition } from '@/app/utils/nodeViewUtils';

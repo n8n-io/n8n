@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { ref, computed } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import type { ButtonSize, IUpdateInformation } from '@/Interface';
+import type { ButtonSize } from '@/Interface';
 import type { ButtonVariant } from '@n8n/design-system';
 import { type IconName } from '@n8n/design-system';
 import { N8nButton, N8nTooltip } from '@n8n/design-system';
@@ -23,6 +23,7 @@ const props = withDefaults(
 		size?: ButtonSize;
 		icon?: IconName;
 		square?: boolean;
+		iconOnly?: boolean;
 		transparent?: boolean;
 		hideIcon?: boolean;
 		hideLabel?: boolean;
@@ -43,7 +44,6 @@ const props = withDefaults(
 const emit = defineEmits<{
 	stopExecution: [];
 	execute: [];
-	valueChanged: [value: IUpdateInformation];
 }>();
 
 const slots = defineSlots<{ persistentTooltipContent?: {} }>();
@@ -67,13 +67,11 @@ const {
 	disabledReason,
 	isTriggerNode,
 	hasIssues,
-	shouldGenerateCode,
 	execute,
 } = useNodeExecution(node, {
 	telemetrySource: props.telemetrySource,
 	executionMode: computed(() => props.executionMode),
 	source: 'RunData.ExecuteNodeButton',
-	onCodeGenerated: (update) => emit('valueChanged', update),
 });
 
 const lastPopupCountUpdate = ref(0);
@@ -103,11 +101,12 @@ const buttonIcon = computed((): IconName | undefined => {
 });
 
 const tooltipText = computed(() => {
-	if (shouldGenerateCode.value) {
-		return i18n.baseText('ndv.execute.generateCodeAndTestNode.description');
-	}
 	if (disabledHint.value) return disabledHint.value;
-	if (props.tooltip && !isExecuting.value && testStepButtonPopupCount() < MAX_POPUP_COUNT) {
+	if (
+		props.tooltip &&
+		!isExecuting.value &&
+		(props.iconOnly || testStepButtonPopupCount() < MAX_POPUP_COUNT)
+	) {
 		return props.tooltip;
 	}
 	return '';
@@ -138,6 +137,7 @@ async function onClick() {
 
 <template>
 	<N8nTooltip
+		:as-child="!!disabledHint || (!disabled && !isExecuting)"
 		:placement="tooltipPlacement ?? 'right'"
 		:disabled="!tooltipText && !slots.persistentTooltipContent"
 		:visible="slots.persistentTooltipContent ? true : undefined"
@@ -151,11 +151,14 @@ async function onClick() {
 			v-bind="$attrs"
 			:loading="isExecuting && showLoadingSpinner"
 			:disabled="disabled || !!disabledHint || (isExecuting && !showLoadingSpinner)"
+			:focusable-when-disabled="!!disabledHint"
+			:aria-label="$attrs['aria-label'] ?? (buttonLabel || nodeButtonLabel)"
 			:label="buttonLabel"
 			:variant="variant"
 			:size="size"
 			:icon="buttonIcon"
 			:square="square"
+			:icon-only="iconOnly"
 			:transparent-background="transparent"
 			:title="
 				!isTriggerNode && !tooltipText ? i18n.baseText('ndv.execute.testNode.description') : ''

@@ -31,7 +31,10 @@ function resolvePath(root: string, path: string): string {
 		: posixNormalize(posixJoin(normalizedRoot, path));
 
 	if (!isInsideRoot(normalizedPath, normalizedRoot)) {
-		throw new Error(`Path escapes workspace root: ${path}`);
+		throw new Error(
+			`Path "${path}" is outside the workspace root "${normalizedRoot}". ` +
+				'Use a path relative to the workspace root, e.g. "tmp/output.txt".',
+		);
 	}
 
 	return normalizedPath;
@@ -45,11 +48,27 @@ export interface ScopedWorkspaceOptions {
 type EnsureRoot = (abortSignal?: AbortSignal) => Promise<void>;
 
 class ScopedFilesystem implements WorkspaceFilesystem {
+	readonly writeFiles?: NonNullable<WorkspaceFilesystem['writeFiles']>;
+
 	constructor(
 		private readonly filesystem: WorkspaceFilesystem,
 		private readonly root: string,
 		private readonly ensureRoot?: EnsureRoot,
-	) {}
+	) {
+		if (filesystem.writeFiles) {
+			const writeFiles = filesystem.writeFiles.bind(filesystem);
+			this.writeFiles = async (files, options) => {
+				const resolvedPaths = await this.preparePaths(
+					files.map((file) => file.path),
+					options,
+				);
+				await writeFiles(
+					files.map((file, index) => ({ path: resolvedPaths[index], content: file.content })),
+					options,
+				);
+			};
+		}
+	}
 
 	get id() {
 		return `${this.filesystem.id}:scoped`;
@@ -81,7 +100,11 @@ class ScopedFilesystem implements WorkspaceFilesystem {
 
 	getInstructions(): string {
 		const base = this.filesystem.getInstructions?.() ?? '';
-		return [base, `Filesystem access is scoped to ${this.root}.`].filter(Boolean).join('\n');
+		const scope =
+			`Filesystem access is scoped to ${this.root}. ` +
+			'Paths are relative to the workspace root unless you pass an absolute path under that root. ' +
+			`Use ${this.root}/tmp for scratch files.`;
+		return [base, scope].filter(Boolean).join('\n');
 	}
 
 	/**
@@ -242,5 +265,6 @@ export function createScopedWorkspace(
 		sandbox: workspace.sandbox
 			? new ScopedSandbox(workspace.sandbox, root, env, ensureRoot)
 			: undefined,
+		prewarm: () => workspace.prewarm(),
 	});
 }

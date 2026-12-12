@@ -20,15 +20,8 @@ import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import { telemetry } from '@/app/plugins/telemetry';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 
-import {
-	N8nButton,
-	N8nIcon,
-	N8nIconButton,
-	N8nInputLabel,
-	N8nOption,
-	N8nSelect,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nIconButton, N8nInputLabel, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 
 const locale = useI18n();
@@ -628,7 +621,7 @@ function getItemKey(_item: INodeParameters, index: number) {
 		<div v-if="parameterOptions.length > 0 && !isReadOnly" :class="$style.controls">
 			<N8nButton
 				style="width: 100%"
-				variant="subtle"
+				variant="outline"
 				v-if="parameter.options && parameter.options.length === 1"
 				size="small"
 				data-test-id="fixed-collection-add"

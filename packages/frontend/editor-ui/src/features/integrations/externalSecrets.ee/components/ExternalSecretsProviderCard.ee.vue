@@ -12,7 +12,7 @@ import { DateTime } from 'luxon';
 import { computed, nextTick, onMounted, toRef } from 'vue';
 import { isDateObject } from '@/app/utils/typeGuards';
 
-import { N8nActionToggle, N8nButton, N8nCard, N8nText } from '@n8n/design-system';
+import { N8nActionDropdown, N8nButton, N8nCard, N8nText } from '@n8n/design-system';
 const props = defineProps<{
 	provider: ExternalSecretsProvider;
 }>();
@@ -31,13 +31,13 @@ const { connectionState, testConnection, setConnectionState } = useExternalSecre
 
 const actionDropdownOptions = computed(() => [
 	{
-		value: 'setup',
+		id: 'setup',
 		label: i18n.baseText('settings.externalSecrets.card.actionDropdown.setup'),
 	},
 	...(props.provider.connected
 		? [
 				{
-					value: 'reload',
+					id: 'reload',
 					label: i18n.baseText('settings.externalSecrets.card.actionDropdown.reload'),
 				},
 			]
@@ -141,14 +141,15 @@ async function onActionDropdownClick(id: string) {
 					:before-update="onBeforeConnectionUpdate"
 					:disabled="connectionState === 'error' && !provider.connected"
 				/>
-				<N8nActionToggle
+				<N8nActionDropdown
 					class="ml-s"
-					theme="dark"
-					:actions="actionDropdownOptions"
-					@action="onActionDropdownClick"
+					placement="bottom-end"
+					:items="actionDropdownOptions"
+					:modal="false"
+					@select="onActionDropdownClick"
 				/>
 			</div>
-			<N8nButton variant="subtle" v-else @click="openExternalSecretProvider()">
+			<N8nButton variant="outline" v-else @click="openExternalSecretProvider()">
 				{{ i18n.baseText('settings.externalSecrets.card.setUp') }}
 			</N8nButton>
 		</div>

@@ -6,16 +6,20 @@ import type {
 	InstanceAiCredentialContext,
 	InstanceAiEditorActionSource,
 	InstanceAiEditorCapability,
+	InstanceAiWorkflowOpener,
 } from '@/app/composables/useInstanceAiEditorCapability';
+import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
+import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 
 import {
+	EXECUTION_FAILED_HANDOFF_MESSAGE,
 	INSTANCE_AI_PROJECT_ID_QUERY,
 	INSTANCE_AI_SOURCE_QUERY,
 	INSTANCE_AI_VIEW,
@@ -24,6 +28,7 @@ import { useInstanceAiStore } from '../instanceAi.store';
 import {
 	buildInstanceAiCredentialHandoffContext,
 	buildInstanceAiCredentialQuestion,
+	resolveWorkflowThreadProjectId,
 	useInstanceAiHandoff,
 } from './useInstanceAiHandoff';
 
@@ -42,7 +47,9 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 	const route = useRoute();
 	const router = useRouter();
 	const telemetry = useTelemetry();
-	const { startThread } = useInstanceAiHandoff();
+	const uiStore = useUIStore();
+	const { saveCurrentWorkflow } = useWorkflowSaving({ router });
+	const { startThread, openWorkflowThread } = useInstanceAiHandoff();
 
 	/**
 	 * The execution currently shown in the editor: the debug route's execution,
@@ -69,7 +76,7 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 	 * from the workflow response, so fall back to the personal project (their only one).
 	 */
 	function resolveEditorProjectId(): string | undefined {
-		return documentStore.value.homeProject?.id ?? projectsStore.personalProject?.id;
+		return resolveWorkflowThreadProjectId(documentStore.value) ?? projectsStore.personalProject?.id;
 	}
 
 	/**
@@ -85,22 +92,26 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 
 	/**
 	 * Hand the editor's (persisted) workflow off to a new thread: attach it (+ the
-	 * shown execution), seed both for the artifact, and send `message` as the opening turn.
+	 * shown execution, except with an opener), seed both for the artifact, and —
+	 * when there is a real ask — send the opener message, or the failed-execution
+	 * ask, as the opening turn. A plain hand-off opens the thread without an LLM
+	 * greeting; the workflow rides the user's first prompt.
 	 */
 	async function handOffWorkflow(
-		message: string,
+		opener: InstanceAiWorkflowOpener | undefined,
 		source: InstanceAiEditorActionSource,
 		workflowId: string,
 		projectId: string,
 		newTab = false,
 	): Promise<void> {
 		const doc = documentStore.value;
-		const executionId = resolveEditorExecutionId();
+		// A hand-off with an opener carries its own context, and a run on the canvas may predate it.
+		const executionId = opener ? undefined : resolveEditorExecutionId();
 		const attachment: InstanceAiWorkflowAttachment = {
 			type: 'workflow',
 			id: workflowId,
 			name: doc.name || undefined,
-			executionId,
+			...(executionId ? { executionId } : {}),
 		};
 		// Snapshot now — the editor's stores are disposed on teardown — so the artifact
 		// seeds it without a refetch. Omitted if not loaded, leaving a fetch fallback.
@@ -108,45 +119,58 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 			? useExecutionDataStore(createExecutionDataId(executionId)).getExecutionSnapshot()
 			: null;
 		// An error hand-off (the node-error view, or a failed run shown on the canvas)
-		// asks the agent to investigate; a plain hand-off keeps the empty message so the
-		// editor-context block has it just greet.
+		// asks the agent to investigate; a plain hand-off opens without an opening turn.
 		const executionFailed =
 			executionSnapshot?.status === 'error' || executionSnapshot?.status === 'crashed';
 		const openingMessage =
-			message ||
-			(executionFailed
-				? 'The execution failed. Look into what went wrong and help me fix it.'
-				: '');
+			opener?.message || (executionFailed ? EXECUTION_FAILED_HANDOFF_MESSAGE : '');
 		// Close any open NDV before navigating. Otherwise its children unmount during
 		// the route change — after the workflow document store is gone — and throw via
 		// injectNDVStore(), aborting the navigation and leaving a blank screen. No-op
 		// when nothing is open (e.g. the canvas action button).
 		const ndvStore = useNDVStore(documentStore.value.documentId);
+		const openNodeName = ndvStore.activeNode?.name;
+		const nodeVersionChanges = ndvStore.nodeVersionChanges;
 		if (ndvStore.activeNode) {
 			ndvStore.unsetActiveNodeName();
 			await nextTick();
 		}
-		await startThread(
-			projectId,
-			openingMessage,
-			{
-				source,
-				origin: 'internal',
-				sourceContext: {
-					workflowId,
-					...(executionId ? { executionId } : {}),
-				},
+
+		const prepare = (threadId: string) => {
+			instanceAiStore.getOrCreateRuntime(threadId, projectId).setPendingHandoff({
+				workflowId,
+				workflow: doc.getSnapshot(),
+				execution: executionSnapshot?.workflowId === workflowId ? executionSnapshot : undefined,
+			});
+		};
+		const launch = {
+			source,
+			origin: 'internal' as const,
+			sourceContext: {
+				workflowId,
+				...(executionId ? { executionId } : {}),
 			},
-			[attachment],
-			(threadId) => {
-				instanceAiStore.getOrCreateRuntime(threadId, projectId).setPendingHandoff({
-					workflowId,
-					workflow: doc.getSnapshot(),
-					execution: executionSnapshot?.workflowId === workflowId ? executionSnapshot : undefined,
-				});
-			},
-			{ newTab },
-		);
+		};
+
+		if (openingMessage) {
+			const outcome = await startThread(
+				projectId,
+				openingMessage,
+				{ kind: 'prefill', prefillType: opener?.prefillType ?? 'handoff_execution_error' },
+				launch,
+				[attachment],
+				prepare,
+				{ newTab },
+			);
+			// A failed start loses the opener, so the panel and its version change banner open
+			// again, unless the user opened another node meanwhile. A busy start does not reopen.
+			if (outcome === 'failed' && opener && openNodeName && !ndvStore.activeNode) {
+				ndvStore.nodeVersionChanges = nodeVersionChanges;
+				ndvStore.setActiveNodeName(openNodeName, 'other');
+			}
+		} else {
+			await openWorkflowThread(projectId, attachment, launch, prepare);
+		}
 		telemetry.track('Instance AI opened from editor', {
 			source,
 			workflow_id: workflowId,
@@ -154,7 +178,14 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 		});
 	}
 
-	async function openWorkflow(source: InstanceAiEditorActionSource): Promise<void> {
+	async function openWorkflow(
+		source: InstanceAiEditorActionSource,
+		opener?: InstanceAiWorkflowOpener,
+	): Promise<void> {
+		// The opener describes editor state, so the server copy must match it first.
+		if (opener && (uiStore.stateIsDirty || !persistedWorkflow())) {
+			if (!(await saveCurrentWorkflow({}, false))) return;
+		}
 		const persisted = persistedWorkflow();
 		// Hand off only persisted workflows — the agent can't act on one the server
 		// doesn't know, and an unsaved canvas is a "build something new" intent.
@@ -177,7 +208,7 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 			});
 			return;
 		}
-		await handOffWorkflow('', source, persisted.workflowId, persisted.projectId);
+		await handOffWorkflow(opener, source, persisted.workflowId, persisted.projectId);
 	}
 
 	async function openCredential(
@@ -195,10 +226,18 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 			});
 			return false;
 		}
-		await startThread(projectId, question, { source, origin: 'internal' }, undefined, undefined, {
-			newTab: true,
-			context: buildInstanceAiCredentialHandoffContext(credential),
-		});
+		await startThread(
+			projectId,
+			question,
+			{ kind: 'prefill', prefillType: 'handoff_credential_setup' },
+			{ source, origin: 'internal' },
+			undefined,
+			undefined,
+			{
+				newTab: true,
+				context: buildInstanceAiCredentialHandoffContext(credential),
+			},
+		);
 		telemetry.track('Instance AI opened from editor', {
 			source,
 			workflow_id: null,

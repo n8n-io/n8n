@@ -1,4 +1,5 @@
 import { Logger } from '@n8n/backend-common';
+import { EventService, EventRelay } from '@n8n/backend-services';
 import { ActivityLogConfig } from '@n8n/config';
 import {
 	activityDataMaxLength,
@@ -10,9 +11,7 @@ import type { ActivityEventInput } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { IDataObject, INode, IWorkflowBase } from 'n8n-workflow';
 
-import { EventService } from '@/events/event.service';
 import type { RelayEventMap, WorkflowActionSource } from '@/events/maps/relay.event-map';
-import { EventRelay } from '@/events/relays/event-relay';
 
 /** Carried by nearly every core node type. Dropping it buys room inside the `data` budget. */
 const CORE_NODE_TYPE_PREFIX = 'n8n-nodes-base.';
@@ -38,8 +37,7 @@ type ActivityHandlers<EventNames extends keyof RelayEventMap> = {
  * Registered from `BaseCommand` as a core relay. Every event it listens for is emitted from a
  * request path, so today only a main writes rows — but the record itself is not specific to one
  * consumer, and keeping the writer beside the core table it fills means a later consumer does not
- * have to reach across a module boundary. On a process that emits none of these, the flag check
- * below is the entire cost.
+ * have to reach across a module boundary. `N8N_ACTIVITY_LOG_ENABLED=false` skips the listeners.
  *
  * Not recorded, because the events carry too little to render a useful entry: data tables and
  * folders (no name, no acting user), agents (only an id), projects and source control. Executions
@@ -60,7 +58,6 @@ export class ActivityEventRelay extends EventRelay {
 	}
 
 	init() {
-		// Checked once, so a disabled instance registers no listeners and pays nothing per event.
 		if (!this.activityLogConfig.enabled) return;
 
 		this.setupListeners(
@@ -217,7 +214,7 @@ export class ActivityEventRelay extends EventRelay {
 		workflowId,
 		workflowName,
 		versionId,
-		versionName,
+		versionName: updatedVersionName,
 	}: RelayEventMap['workflow-version-updated']) {
 		await this.record({
 			category: 'workflow',
@@ -227,9 +224,7 @@ export class ActivityEventRelay extends EventRelay {
 			resourceType: 'workflow',
 			resourceId: workflowId,
 			resourceName: workflowName,
-			// The name is unbounded user input. Left whole it can push `data` past the budget, and an
-			// over-budget payload is replaced entirely — which would take `versionId` with it.
-			data: { versionId, ...(versionName ? { versionName: clip(versionName) } : {}) },
+			data: { versionId, ...versionName(updatedVersionName) },
 		});
 	}
 

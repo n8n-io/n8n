@@ -29,9 +29,9 @@ export class AgentV3 implements INodeType {
 		this.description = {
 			...baseDescription,
 			version: [3, 3.1],
+			iconColor: 'black',
 			defaults: {
 				name: 'AI Agent',
-				color: '#404040',
 			},
 			inputs: `={{
 				((hasOutputParser, needsFallback) => {
@@ -53,13 +53,6 @@ export class AgentV3 implements INodeType {
 				},
 			},
 			properties: [
-				{
-					displayName:
-						'Tip: Get a feel for agents with our quick <a href="https://docs.n8n.io/advanced-ai/intro-tutorial/" target="_blank">tutorial</a> or see an <a href="/workflows/templates/1954" target="_blank">example</a> of how this node works',
-					name: 'aiAgentStarterCallout',
-					type: 'callout',
-					default: '',
-				},
 				{
 					...promptTypeOptionsDeprecated,
 					displayOptions: { show: { '@version': [{ _cnd: { lt: 3.1 } }] } },

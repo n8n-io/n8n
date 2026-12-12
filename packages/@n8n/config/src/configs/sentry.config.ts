@@ -1,10 +1,10 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { Config, Env } from '../decorators';
 import { positiveIntSchema } from '../schemas';
 
 /** Schema for sample rates (0.0 to 1.0). */
-export const sampleRateSchema = z.number({ coerce: true }).min(0).max(1);
+export const sampleRateSchema = z.coerce.number().min(0).max(1);
 
 @Config
 export class SentryConfig {
@@ -27,14 +27,14 @@ export class SentryConfig {
 	tracesSampleRate: number = 0;
 
 	/**
-	 * Sample rate for Sentry profiling (0.0 to 1.0).
-	 * This determines whether profiling is enabled and what percentage of
-	 * transactions are profiled.
+	 * Whether to record Sentry profiles. When on, n8n profiles every request that
+	 * Sentry traces, so `N8N_SENTRY_TRACES_SAMPLE_RATE` sets how many requests get
+	 * profiled. Profiling needs `N8N_SENTRY_TRACES_SAMPLE_RATE` above 0.
 	 *
-	 * @default 0 (disabled)
+	 * @default false
 	 */
-	@Env('N8N_SENTRY_PROFILES_SAMPLE_RATE', sampleRateSchema)
-	profilesSampleRate: number = 0;
+	@Env('N8N_SENTRY_PROFILING_ENABLED')
+	profilingEnabled: boolean = false;
 
 	/**
 	 * Spans (`db`, `http.client`) shorter than this and not errored are dropped
@@ -43,7 +43,7 @@ export class SentryConfig {
 	 *
 	 * @default 1000
 	 */
-	@Env('N8N_SENTRY_TRACES_SLOW_SPAN_THRESHOLD_MS', z.number({ coerce: true }).int().positive())
+	@Env('N8N_SENTRY_TRACES_SLOW_SPAN_THRESHOLD_MS', z.coerce.number().int().positive())
 	tracesSlowSpanThresholdMs: number = 1000;
 
 	/**

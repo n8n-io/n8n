@@ -19,7 +19,7 @@ describe('WebhookServer', () => {
 	const liveWebhooks = mockInstance(LiveWebhooks);
 	const testWebhooks = mockInstance(TestWebhooks);
 	const waitingWebhooks = mockInstance(WaitingWebhooks);
-	mockInstance(WaitingForms);
+	const waitingForms = mockInstance(WaitingForms);
 	mockInstance(ExternalHooks);
 	const globalConfig = Container.get(GlobalConfig);
 
@@ -40,49 +40,69 @@ describe('WebhookServer', () => {
 	});
 
 	describe('CORS', () => {
-		const corsOrigin = 'https://example.com';
+		const corsOrigins = ['https://example.com', 'null'];
 		const tests = [
 			['webhook', liveWebhooks],
 			['webhookTest', testWebhooks],
-			// TODO: enable webhookWaiting & waitingForms after CORS support is added
-			// ['webhookWaiting', waitingWebhooks],
-			// ['formWaiting', waitingForms],
+			['webhookWaiting', waitingWebhooks],
+			['formWaiting', waitingForms],
 		] as const;
 
 		for (const [key, manager] of tests) {
 			describe(`for ${key}`, () => {
 				const pathPrefix = globalConfig.endpoints[key];
 
-				it('should handle preflight requests', async () => {
-					manager.getWebhookMethods.mockResolvedValueOnce(['GET']);
+				for (const origin of corsOrigins) {
+					it(`should allow all origins on preflight requests from ${origin}`, async () => {
+						manager.getWebhookMethods.mockResolvedValueOnce(['GET']);
 
-					const response = await agent
-						.options(`/${pathPrefix}/abcd`)
-						.set('origin', corsOrigin)
-						.set('access-control-request-method', 'GET');
-					expect(response.statusCode).toEqual(204);
-					expect(response.body).toEqual({});
-					expect(response.headers['access-control-allow-origin']).toEqual(corsOrigin);
-					expect(response.headers['access-control-allow-methods']).toEqual('OPTIONS, GET');
-				});
+						const response = await agent
+							.options(`/${pathPrefix}/abcd`)
+							.set('origin', origin)
+							.set('access-control-request-method', 'GET');
+						expect(response.statusCode).toEqual(204);
+						expect(response.body).toEqual({});
+						expect(response.headers['access-control-allow-origin']).toEqual('*');
+						expect(response.headers['access-control-allow-methods']).toEqual('OPTIONS, GET');
+						expect(response.headers.vary ?? '').not.toContain('Origin');
+					});
 
-				it('should handle regular requests', async () => {
-					manager.getWebhookMethods.mockResolvedValueOnce(['GET']);
-					manager.executeWebhook.mockResolvedValueOnce(
-						mockResponse({ test: true }, { key: 'value ' }),
-					);
+					it(`should allow all origins on regular requests from ${origin}`, async () => {
+						manager.executeWebhook.mockResolvedValueOnce(
+							mockResponse({ test: true }, { key: 'value ' }),
+						);
 
-					const response = await agent
-						.get(`/${pathPrefix}/abcd`)
-						.set('origin', corsOrigin)
-						.set('access-control-request-method', 'GET');
-					expect(response.statusCode).toEqual(200);
-					expect(response.body).toEqual({ test: true });
-					expect(response.headers['access-control-allow-origin']).toEqual(corsOrigin);
-					expect(response.headers.key).toEqual('value');
-				});
+						const response = await agent
+							.get(`/${pathPrefix}/abcd`)
+							.set('origin', origin)
+							.set('access-control-request-method', 'GET');
+						expect(response.statusCode).toEqual(200);
+						expect(response.body).toEqual({ test: true });
+						expect(response.headers['access-control-allow-origin']).toEqual('*');
+						expect(response.headers.key).toEqual('value');
+					});
+				}
 			});
 		}
+
+		describe('for webhook with a list of allowed origins', () => {
+			const pathPrefix = globalConfig.endpoints.webhook;
+
+			it.each([
+				['https://b.com', 'https://b.com'],
+				['null', 'https://a.com'],
+			])('should return the matching list entry for %s', async (origin, expectedOrigin) => {
+				liveWebhooks.findAccessControlOptions.mockResolvedValueOnce({
+					allowedOrigins: 'https://a.com, https://b.com',
+				});
+				liveWebhooks.executeWebhook.mockResolvedValueOnce(mockResponse({ test: true }));
+
+				const response = await agent.get(`/${pathPrefix}/abcd`).set('origin', origin);
+				expect(response.statusCode).toEqual(200);
+				expect(response.headers['access-control-allow-origin']).toEqual(expectedOrigin);
+				expect(response.headers.vary).toContain('Origin');
+			});
+		});
 	});
 
 	describe('Routing for Waiting Webhooks', () => {

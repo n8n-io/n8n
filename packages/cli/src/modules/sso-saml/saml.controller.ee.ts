@@ -1,4 +1,5 @@
 import { SamlAcsDto, SamlPreferences, SamlToggleDto } from '@n8n/api-types';
+import { EventService, UrlService } from '@n8n/backend-services';
 import { InstanceSettingsLoaderConfig } from '@n8n/config';
 import { AuthenticatedRequest } from '@n8n/db';
 import { Get, Post, RestController, GlobalScope, Body } from '@n8n/decorators';
@@ -9,17 +10,17 @@ import type { PostBindingContext } from 'samlify/types/src/entity';
 import url from 'url';
 
 import { AuthService } from '@/auth/auth.service';
-import { AuthError } from '@/errors/response-errors/auth.error';
-import { ForbiddenError } from '@/errors/response-errors/forbidden.error';
-import { EventService } from '@/events/event.service';
+import { AuthError, ForbiddenError } from '@n8n/errors';
+import { validateRedirectUrl } from '@n8n/utils/validate-redirect-url';
+import type { LoginFailureReason } from '@/events/maps/relay.event-map';
 import { SSO_ACCESS_DENIED_REDIRECT_PATH } from '@/modules/provisioning.ee/constants';
 import { SsoAccessDeniedError } from '@/modules/provisioning.ee/errors/sso-access-denied.error';
 import { AuthlessRequest } from '@/requests';
 import { sendErrorResponse } from '@/response-helper';
-import { UrlService } from '@/services/url.service';
 import { isSamlLicensedAndEnabled } from '@/sso.ee/sso-helpers';
-import { validateRedirectUrl } from '@/utils/validate-redirect-url';
+import { getChangedFields } from '@/utils/changed-fields';
 
+import { SamlEmailNotVerifiedError } from './errors/saml-email-not-verified.error';
 import {
 	samlLicensedAndEnabledMiddleware,
 	samlLicensedMiddleware,
@@ -33,6 +34,16 @@ import {
 } from './service-provider.ee';
 import type { SamlLoginBinding } from './types';
 import { getInitSSOFormView } from './views/init-sso-post';
+
+/**
+ * The bounded reason telemetry reports for a SAML sign-in the service refused. A `ForbiddenError`
+ * covers the role mapping that grants no access and an account that may not sign in through SAML.
+ */
+function samlLoginFailureReason(error: unknown): LoginFailureReason {
+	if (error instanceof SamlEmailNotVerifiedError) return 'email_not_verified';
+	if (error instanceof ForbiddenError) return 'access_denied';
+	return 'other';
+}
 
 @RestController('/sso/saml')
 export class SamlController {
@@ -71,14 +82,22 @@ export class SamlController {
 	 */
 	@Post('/config', { middlewares: [samlLicensedMiddleware] })
 	@GlobalScope('saml:manage')
-	async configPost(_req: AuthenticatedRequest, _res: Response, @Body payload: SamlPreferences) {
+	async configPost(req: AuthenticatedRequest, _res: Response, @Body payload: SamlPreferences) {
 		if (this.instanceSettingsLoaderConfig.ssoManagedByEnv) {
 			throw new ForbiddenError(
 				'SSO configuration is managed via environment variables and cannot be modified through the API',
 			);
 		}
+		const previous = this.samlService.samlPreferences;
 		const result = await this.samlService.setSamlPreferences(payload);
 		if (!result) return;
+		this.eventService.emit('sso-settings-updated', {
+			user: req.user,
+			protocol: 'saml',
+			loginEnabled: result.loginEnabled ?? false,
+			fieldsChanged: getChangedFields(previous, result),
+			publicApi: false,
+		});
 		return {
 			...result,
 			signingPrivateKey: result.signingPrivateKey ? CREDENTIAL_BLANKING_VALUE : undefined,
@@ -91,7 +110,7 @@ export class SamlController {
 	@Post('/config/toggle', { middlewares: [samlLicensedMiddleware] })
 	@GlobalScope('saml:manage')
 	async toggleEnabledPost(
-		_req: AuthenticatedRequest,
+		req: AuthenticatedRequest,
 		res: Response,
 		@Body { loginEnabled }: SamlToggleDto,
 	) {
@@ -100,7 +119,15 @@ export class SamlController {
 				'SSO configuration is managed via environment variables and cannot be modified through the API',
 			);
 		}
+		const wasEnabled = this.samlService.samlPreferences.loginEnabled ?? false;
 		await this.samlService.setSamlPreferences({ loginEnabled });
+		this.eventService.emit('sso-settings-updated', {
+			user: req.user,
+			protocol: 'saml',
+			loginEnabled,
+			fieldsChanged: wasEnabled === loginEnabled ? [] : ['loginEnabled'],
+			publicApi: false,
+		});
 		return res.sendStatus(200);
 	}
 
@@ -157,14 +184,14 @@ export class SamlController {
 				}
 			}
 			if (loginResult.authenticatedUser) {
-				this.eventService.emit('user-logged-in', {
-					user: loginResult.authenticatedUser,
-					authenticationMethod: 'saml',
-				});
-
 				// Only sign in user if SAML is enabled, otherwise treat as test connection
 				if (isSamlLicensedAndEnabled()) {
 					this.authService.issueCookie(res, loginResult.authenticatedUser, true, req.browserId);
+					// Reported after the cookie: a response that only tests the connection is no sign-in.
+					this.eventService.emit('user-logged-in', {
+						user: loginResult.authenticatedUser,
+						authenticationMethod: 'saml',
+					});
 
 					if (loginResult.onboardingRequired) {
 						return res.redirect(this.urlService.getInstanceBaseUrl() + '/saml/onboarding');
@@ -181,6 +208,7 @@ export class SamlController {
 			this.eventService.emit('user-login-failed', {
 				userEmail: loginResult.attributes.email ?? 'unknown',
 				authenticationMethod: 'saml',
+				reasonCode: 'authentication_failed',
 			});
 			// Need to manually send the error response since we're using templates
 			return sendErrorResponse(res, new AuthError('SAML Authentication failed'));
@@ -189,8 +217,10 @@ export class SamlController {
 				return res.render('saml-connection-test-failed', { message: (error as Error).message });
 			}
 			this.eventService.emit('user-login-failed', {
-				userEmail: 'unknown',
+				userEmail: error instanceof SamlEmailNotVerifiedError ? error.email : 'unknown',
 				authenticationMethod: 'saml',
+				reason: (error as Error).message,
+				reasonCode: samlLoginFailureReason(error),
 			});
 			// A login denied by role mapping is not a failure to authenticate: send the
 			// user to the sign-in page, which explains they have no access.
@@ -215,6 +245,7 @@ export class SamlController {
 		try {
 			const refererUrl = req.headers.referer;
 			if (refererUrl) {
+				// oxlint-disable-next-line typescript/no-deprecated
 				const parsedUrl = url.parse(refererUrl);
 				if (parsedUrl?.query) {
 					const parsedQueryParams = querystring.parse(parsedUrl.query);

@@ -3,6 +3,7 @@
 import { ChatAnthropic } from '@langchain/anthropic';
 import {
 	N8nLlmTracing,
+	aiClientFetch,
 	makeN8nLlmFailedAttemptHandler,
 	getProxyAgent,
 	proxyFetch,
@@ -10,6 +11,8 @@ import {
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import type { ILoadOptionsFunctions, INode, ISupplyDataFunctions } from 'n8n-workflow';
 import type { Mock, Mocked } from 'vitest';
+
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 
 import { LmChatAnthropic } from '../LMChatAnthropic/LmChatAnthropic.node';
 
@@ -73,7 +76,7 @@ describe('LmChatAnthropic', () => {
 				name: 'lmChatAnthropic',
 				group: ['transform'],
 				version: [1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6],
-				description: 'Language Model Anthropic',
+				description: 'Run Claude models, with optional adaptive thinking and streaming',
 			});
 		});
 
@@ -116,12 +119,16 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
 					},
 				}),
 			);
+
+			await expectFetchReachesBoundedFetch(MockedChatAnthropic, vi.mocked(aiClientFetch));
 
 			expect(result).toEqual({
 				response: expect.any(Object),
@@ -150,6 +157,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -184,6 +193,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -219,6 +230,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -260,6 +273,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -303,6 +318,8 @@ describe('LmChatAnthropic', () => {
 						temperature: undefined,
 					},
 					clientOptions: {
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -368,6 +385,8 @@ describe('LmChatAnthropic', () => {
 			expect(MockedChatAnthropic).toHaveBeenCalledWith(
 				expect.objectContaining({
 					clientOptions: {
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -409,6 +428,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -426,11 +447,13 @@ describe('LmChatAnthropic', () => {
 			let mockLoadContext: ILoadOptionsFunctions;
 			let mockGetCredentials: Mock;
 			let fetchSpy: Mock;
+			let egressFilter: { createSecureLookup: Mock };
 			const secureLookup = vi.fn();
 
 			beforeEach(() => {
 				mockGetCredentials = vi.fn();
 				fetchSpy = vi.fn();
+				egressFilter = { createSecureLookup: vi.fn().mockReturnValue(secureLookup) };
 				vi.mocked(proxyFetch).mockImplementation(
 					fetchSpy as unknown as typeof import('@n8n/ai-utilities')['proxyFetch'],
 				);
@@ -438,9 +461,7 @@ describe('LmChatAnthropic', () => {
 				mockLoadContext = {
 					getCredentials: mockGetCredentials,
 					helpers: {
-						getSecureEgressFilter: vi.fn().mockReturnValue({
-							createSecureLookup: vi.fn().mockReturnValue(secureLookup),
-						}),
+						getSecureEgressFilter: vi.fn().mockReturnValue(egressFilter),
 					},
 				} as unknown as ILoadOptionsFunctions;
 			});
@@ -495,7 +516,7 @@ describe('LmChatAnthropic', () => {
 								'anthropic-version': '2023-06-01',
 							}),
 						}),
-						lookup: secureLookup,
+						egressFilter,
 					}),
 				);
 

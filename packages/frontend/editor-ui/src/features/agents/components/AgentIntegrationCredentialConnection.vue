@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { N8nButton, N8nIconButton, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { PermissionsRecord } from '@n8n/permissions';
 
@@ -17,6 +17,8 @@ const props = withDefaults(
 		disabled?: boolean;
 		connected?: boolean;
 		loading?: boolean;
+		/** Sets the label at the small size, to sit with the other labels of a stepper. */
+		compactLabel?: boolean;
 		showConnectButton?: boolean;
 		showDisconnectButton?: boolean;
 		showEditButton?: boolean;
@@ -66,7 +68,7 @@ const connectDisabled = computed(() => !props.modelValue || props.loading || pro
 <template>
 	<div :class="$style.connectForm">
 		<label :class="$style.label">
-			<N8nText size="small" bold>
+			<N8nText v-bind="compactLabel ? { size: 'small' } : { step: 'sm' }" bold>
 				{{ integrationLabel }}
 				{{ i18n.baseText('agents.builder.addTrigger.credential') }}
 			</N8nText>
@@ -90,7 +92,6 @@ const connectDisabled = computed(() => !props.modelValue || props.loading || pro
 				:data-testid="`${integrationType}-create-credential-button`"
 				@click="emit('create')"
 			>
-				<template #prefix><N8nIcon icon="plus" size="xsmall" /></template>
 				{{ i18n.baseText('agents.builder.addTrigger.newCredential') }}
 			</N8nButton>
 			<N8nText
@@ -134,7 +135,6 @@ const connectDisabled = computed(() => !props.modelValue || props.loading || pro
 				:data-testid="`${integrationType}-disconnect-button`"
 				@click="emit('disconnect')"
 			>
-				<template #prefix><N8nIcon icon="unlink" size="xsmall" /></template>
 				{{ i18n.baseText('agents.builder.addTrigger.disconnect') }}
 			</N8nButton>
 			<N8nButton
@@ -146,7 +146,6 @@ const connectDisabled = computed(() => !props.modelValue || props.loading || pro
 				:data-testid="`${integrationType}-connect-button`"
 				@click="emit('connect')"
 			>
-				<template #prefix><N8nIcon icon="plug" size="xsmall" /></template>
 				{{ i18n.baseText('agents.builder.addTrigger.connect') }}
 			</N8nButton>
 		</div>
@@ -167,7 +166,7 @@ const connectDisabled = computed(() => !props.modelValue || props.loading || pro
 .connectForm {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--xs);
+	gap: var(--spacing--2xs);
 	width: 100%;
 }
 

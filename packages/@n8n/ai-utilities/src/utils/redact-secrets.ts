@@ -1,11 +1,8 @@
+import { isRecord } from '@n8n/utils/is-record';
 import { redactDeep, redactText } from '@n8n/utils/redaction/redact-text';
 import { jsonParse, jsonStringify } from 'n8n-workflow';
 
 const OPTIONS = { secrets: true, redactSensitiveKeys: true };
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-	return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function parseJsonObject(value: string): object | undefined {
 	try {
@@ -38,12 +35,10 @@ function parseNestedJson(value: unknown): unknown {
 		return value.map(parseNestedJson);
 	}
 
-	if (isPlainObject(value)) {
-		const walked: Record<string, unknown> = {};
-		for (const [key, child] of Object.entries(value)) {
-			walked[key] = parseNestedJson(child);
-		}
-		return walked;
+	if (isRecord(value)) {
+		return Object.fromEntries(
+			Object.entries(value).map(([key, child]) => [key, parseNestedJson(child)]),
+		);
 	}
 
 	return value;
@@ -63,12 +58,13 @@ function restoreJsonStrings(original: unknown, redacted: unknown): unknown {
 		return original.map((item, index) => restoreJsonStrings(item, redacted[index]));
 	}
 
-	if (isPlainObject(original) && isPlainObject(redacted)) {
-		const restored: Record<string, unknown> = {};
-		for (const [key, child] of Object.entries(original)) {
-			restored[key] = restoreJsonStrings(child, redacted[key]);
-		}
-		return restored;
+	if (isRecord(original) && isRecord(redacted)) {
+		return Object.fromEntries(
+			Object.entries(original).map(([key, child]) => [
+				key,
+				restoreJsonStrings(child, Object.hasOwn(redacted, key) ? redacted[key] : undefined),
+			]),
+		);
 	}
 
 	return redacted;

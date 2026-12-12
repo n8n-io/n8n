@@ -1,12 +1,11 @@
+import type { EventService } from '@n8n/backend-services';
 import type { Mock } from 'vitest';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { PrometheusMetricsConfig } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 import promClient from 'prom-client';
 
-import type { EventService } from '@/events/event.service';
-
-import { DURATION_BUCKETS_SECONDS } from '../constant';
+import { EXECUTION_DURATION_BUCKETS_SECONDS } from '../constant';
 import { PrometheusWorkflowExecutionDurationMetricsService } from '../workflow-execution-duration-metrics.service';
 
 vi.mock('prom-client');
@@ -60,8 +59,9 @@ describe('PrometheusWorkflowExecutionDurationMetricsService', () => {
 				name: 'n8n_workflow_execution_duration_seconds',
 				help: 'Workflow execution duration in seconds.',
 				labelNames: ['status', 'mode'],
-				buckets: DURATION_BUCKETS_SECONDS,
+				buckets: EXECUTION_DURATION_BUCKETS_SECONDS,
 			});
+			expect(EXECUTION_DURATION_BUCKETS_SECONDS.at(-1)).toBe(2400);
 		});
 
 		it('should include workflow_id in labelNames when includeWorkflowIdLabel is true', () => {
