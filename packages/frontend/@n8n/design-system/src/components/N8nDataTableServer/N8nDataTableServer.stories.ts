@@ -195,3 +195,61 @@ PinnedColumn.parameters = {
 
 export const PinnedEnds = wideTableStory();
 PinnedEnds.args = { pinColumns: 1, pinEndColumns: 2 };
+
+export const SelectAcrossPages: StoryFn = () => ({
+	components: { N8nDataTableServer: N8nDataTableServer as unknown as Component },
+	setup() {
+		const page = ref(0);
+		const itemsPerPage = ref(10);
+		const selection = ref<string[]>([]);
+		const pageItems = computed(() => {
+			const start = page.value * itemsPerPage.value;
+			return people.slice(start, start + itemsPerPage.value);
+		});
+
+		// The screen knows every row, so it selects the rows of the other pages itself.
+		function onSelectAll() {
+			selection.value = people.map((person) => person.id);
+		}
+
+		return {
+			headers,
+			page,
+			itemsPerPage,
+			selection,
+			pageItems,
+			total: people.length,
+			itemNoun: { one: 'person', other: 'people' },
+			rowLabel: (person: Person) => person.name,
+			onSelectAll,
+		};
+	},
+	template: `
+		<div style="display: flex; flex-direction: column; gap: var(--spacing--sm); width: 720px; max-width: 100%; padding: var(--spacing--md);">
+			<N8nDataTableServer
+				v-model:page="page"
+				v-model:items-per-page="itemsPerPage"
+				v-model:selection="selection"
+				:headers="headers"
+				:items="pageItems"
+				:items-length="total"
+				:select-all-count="total"
+				:item-noun="itemNoun"
+				:row-label="rowLabel"
+				show-select
+				@select-all="onSelectAll"
+			/>
+			<p style="margin: 0; font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+				{{ selection.length }} of {{ total }} selected
+			</p>
+		</div>
+	`,
+});
+SelectAcrossPages.parameters = {
+	docs: {
+		description: {
+			story:
+				'Select every row of the page with the header checkbox. A row under the header offers to select the rows of every page. The table emits selectAll, and the screen fills the selection. Then the row offers to clear the selection.',
+		},
+	},
+};
