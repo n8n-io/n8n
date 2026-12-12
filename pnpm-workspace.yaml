@@ -545,6 +545,8 @@ overrides:
   # The editor schema and DOM parser must use the same model classes.
   prosemirror-model: 1.25.12
   'prosemirror-view@<1.42.3': 1.42.3
+  '@vue/compiler-dom@<3.5.46': 3.5.47
+  '@vue/shared@<3.5.46': 3.5.47
   # Only the pdf-parse CommonJS build loads this copy. Match pdfjs-dist so the image ships one binary.
   'pdf-parse>@napi-rs/canvas': 'catalog:'
   # The @icetee/ftp patch replaces xregexp with native RegExp.
