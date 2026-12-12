@@ -1241,7 +1241,7 @@ export class Salesforce implements INodeType {
 						let method: IHttpRequestMethods = 'POST';
 						if (operation === 'upsert') {
 							method = 'PATCH';
-							const externalId = this.getNodeParameter('externalId', 0) as string;
+							const externalId = this.getNodeParameter('externalId', i) as string;
 							const externalIdValue = toPathValue(
 								nodeVersion,
 								this.getNodeParameter('externalIdValue', i) as string,
@@ -1616,7 +1616,7 @@ export class Salesforce implements INodeType {
 						let method: IHttpRequestMethods = 'POST';
 						if (operation === 'upsert') {
 							method = 'PATCH';
-							const externalId = this.getNodeParameter('externalId', 0) as string;
+							const externalId = this.getNodeParameter('externalId', i) as string;
 							const externalIdValue = toPathValue(
 								nodeVersion,
 								this.getNodeParameter('externalIdValue', i) as string,
@@ -1906,7 +1906,7 @@ export class Salesforce implements INodeType {
 						let method: IHttpRequestMethods = 'POST';
 						if (operation === 'upsert') {
 							method = 'PATCH';
-							const externalId = this.getNodeParameter('externalId', 0) as string;
+							const externalId = this.getNodeParameter('externalId', i) as string;
 							const externalIdValue = toPathValue(
 								nodeVersion,
 								this.getNodeParameter('externalIdValue', i) as string,
@@ -2115,7 +2115,7 @@ export class Salesforce implements INodeType {
 						let method: IHttpRequestMethods = 'POST';
 						if (operation === 'upsert') {
 							method = 'PATCH';
-							const externalId = this.getNodeParameter('externalId', 0) as string;
+							const externalId = this.getNodeParameter('externalId', i) as string;
 							const externalIdValue = toPathValue(
 								nodeVersion,
 								this.getNodeParameter('externalIdValue', i) as string,
@@ -2390,7 +2390,7 @@ export class Salesforce implements INodeType {
 						let method: IHttpRequestMethods = 'POST';
 						if (operation === 'upsert') {
 							method = 'PATCH';
-							const externalId = this.getNodeParameter('externalId', 0) as string;
+							const externalId = this.getNodeParameter('externalId', i) as string;
 							const externalIdValue = toPathValue(
 								nodeVersion,
 								this.getNodeParameter('externalIdValue', i) as string,
