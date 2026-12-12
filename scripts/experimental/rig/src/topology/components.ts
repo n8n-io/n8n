@@ -150,6 +150,14 @@ export function processComponents(topology: Topology): ProcessComponent[] {
 }
 
 /**
+ * Whether rig starts task runners next to n8n. With a code sandbox, n8n does
+ * not start the runner broker.
+ */
+export function usesExternalRunners(topology: Topology): boolean {
+	return topology.runners.mode === 'external' && topology.codeSandbox.provider !== 'local';
+}
+
+/**
  * Whether a process runs tasks, so it needs a launcher. In queue mode a main
  * runs tasks only when it does not offload manual executions to workers.
  */
@@ -158,7 +166,7 @@ export function runsTasks(
 	component: ProcessComponent,
 	offloadsManualExecutions: boolean,
 ): boolean {
-	if (topology.runners.mode !== 'external') return false;
+	if (!usesExternalRunners(topology)) return false;
 	if (component.role !== 'main') return true;
 	return !topology.queue || !offloadsManualExecutions;
 }
