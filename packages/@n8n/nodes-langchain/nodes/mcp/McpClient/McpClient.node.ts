@@ -8,7 +8,12 @@ import type {
 	INodeTypeDescription,
 	NodeExecutionWithMetadata,
 } from 'n8n-workflow';
-import { jsonParse, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import {
+	jsonParse,
+	NodeConnectionTypes,
+	NodeOperationError,
+	throwIfExecutionCancelled,
+} from 'n8n-workflow';
 import { ZodError } from 'zod';
 import { prettifyError } from 'zod/v4/core';
 
@@ -237,12 +242,13 @@ export class McpClient implements INodeType {
 		const serverTransport = this.getNodeParameter('serverTransport', 0) as McpServerTransport;
 		const endpointUrl = this.getNodeParameter('endpointUrl', 0) as string;
 		const node = this.getNode();
+		const signal = this.getExecutionCancelSignal();
 		const client = await connectMcpClientForCredential(this, {
 			authentication,
 			serverTransport,
 			endpointUrl,
 			surface: 'MCP Client',
-			signal: this.getExecutionCancelSignal(),
+			signal,
 		});
 		if (!client.ok) {
 			throw mapToNodeOperationError(node, client.error);
@@ -253,6 +259,7 @@ export class McpClient implements INodeType {
 			const items = this.getInputData();
 			const returnData: INodeExecutionData[] = [];
 			for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
+				throwIfExecutionCancelled(this);
 				try {
 					const tool = this.getNodeParameter('tool.value', itemIndex) as string;
 					const options = this.getNodeParameter('options', itemIndex);
@@ -263,16 +270,23 @@ export class McpClient implements INodeType {
 						parameters = this.getNodeParameter('jsonInput', itemIndex) as IDataObject;
 					}
 
-					const result = (await client.result.callTool(
-						{
-							name: tool,
-							arguments: parameters,
-						},
-						undefined,
-						{
-							timeout: options.timeout ? Number(options.timeout) : undefined,
-						},
-					)) as CallToolResult;
+					// The SDK keeps abort listeners after a call resolves. Only cancel the pending request.
+					const call = signal ? new AbortController() : undefined;
+					const cancel = () => call?.abort(signal?.reason);
+					signal?.addEventListener('abort', cancel, { once: true });
+					let result: CallToolResult;
+					try {
+						result = (await client.result.callTool(
+							{ name: tool, arguments: parameters },
+							undefined,
+							{
+								timeout: options.timeout ? Number(options.timeout) : undefined,
+								signal: call?.signal,
+							},
+						)) as CallToolResult;
+					} finally {
+						signal?.removeEventListener('abort', cancel);
+					}
 
 					if (node.typeVersion >= 1.1 && result.isError) {
 						const textContent = result.content.find((item) => item.type === 'text');
@@ -333,6 +347,7 @@ export class McpClient implements INodeType {
 						},
 					});
 				} catch (e) {
+					throwIfExecutionCancelled(this);
 					const errorMessage =
 						e instanceof ZodError ? prettifyError(e) : e instanceof Error ? e.message : String(e);
 					if (this.continueOnFail()) {

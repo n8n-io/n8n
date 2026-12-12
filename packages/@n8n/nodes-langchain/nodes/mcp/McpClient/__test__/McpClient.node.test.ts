@@ -105,6 +105,7 @@ describe('McpClient', () => {
 		});
 
 		await new McpClient().execute.call(executeFunctions);
+		expect(client.callTool.mock.calls[0][2]?.signal).toBeDefined();
 
 		expect(connectMcpClientForCredential).toHaveBeenCalledWith(
 			executeFunctions,
@@ -112,6 +113,33 @@ describe('McpClient', () => {
 				signal: abort.signal,
 			}),
 		);
+	});
+
+	it('cancels only the pending tool call and skips the remaining items', async () => {
+		const abort = new AbortController();
+		executeFunctions.getExecutionCancelSignal.mockReturnValue(abort.signal);
+		executeFunctions.getInputData.mockReturnValue([{ json: {} }, { json: {} }, { json: {} }]);
+		executeFunctions.continueOnFail.mockReturnValue(true);
+		executeFunctions.getNodeParameter.mockImplementation(
+			(key, _idx, defaultValue) => defaultParams[key as keyof typeof defaultParams] ?? defaultValue,
+		);
+		const cancelled: number[] = [];
+		client.callTool.mockImplementation(async (_request, _schema, options) => {
+			const index = client.callTool.mock.calls.length;
+			options?.signal?.addEventListener('abort', () => cancelled.push(index));
+			if (index === 2) {
+				abort.abort();
+				throw new Error('Connection closed');
+			}
+			return { content: [] };
+		});
+
+		await expect(new McpClient().execute.call(executeFunctions)).rejects.toThrow(
+			'The execution was canceled',
+		);
+		expect(cancelled).toEqual([2]);
+		expect(client.callTool).toHaveBeenCalledTimes(2);
+		expect(client.close).toHaveBeenCalledOnce();
 	});
 
 	it('should map and throw cancelled connection results', async () => {
