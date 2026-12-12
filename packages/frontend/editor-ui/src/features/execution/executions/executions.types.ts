@@ -88,6 +88,9 @@ export interface IExecutionResponse extends IExecutionBase {
 
 export type ExecutionSummaryWithScopes = ExecutionSummary & { scopes: Scope[] };
 
+/** Retry with the currently saved workflow, or with the workflow version that ran. */
+export type ExecutionRetryMode = 'current-workflow' | 'original-workflow';
+
 export interface IExecutionsListResponse extends ExecutionListPagination {
 	count: number;
 	results: ExecutionSummaryWithScopes[];

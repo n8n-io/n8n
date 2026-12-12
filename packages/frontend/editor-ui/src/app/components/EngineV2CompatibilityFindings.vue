@@ -10,7 +10,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useWorkflowEngineV2Compatibility } from '@/app/composables/useWorkflowEngineV2Compatibility';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
-import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import { injectCanvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 
 const { readOnly } = defineProps<{
 	/** True when the user can't edit the workflow, so the switch to engine v1 is off. */
@@ -22,6 +22,7 @@ const toast = useToast();
 const workflowsStore = useWorkflowsStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 const findingsDialog = useEngineV2FindingsDialog();
+const canvasEventBus = injectCanvasEventBus();
 const { groups } = useWorkflowEngineV2Compatibility();
 
 const isSwitching = ref(false);

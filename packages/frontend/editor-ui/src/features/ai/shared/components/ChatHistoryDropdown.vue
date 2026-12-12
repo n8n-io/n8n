@@ -167,30 +167,6 @@ const handleItemDoubleClick = (item: ChatHistoryItem) => {
 
 onBeforeUnmount(cancelPendingItemClick);
 
-useEventListener(
-	document,
-	'keydown',
-	(event: KeyboardEvent) => {
-		if (!(event.target instanceof HTMLElement)) return;
-		const menu = event.target.closest<HTMLElement>('[data-menu-content]');
-		if (menu?.id !== contentId.value) return;
-
-		if (event.key === 'Tab') {
-			const focusableElements = [...menu.querySelectorAll<HTMLElement>('*')].filter(
-				(element) => element.tabIndex >= 0 && !element.matches(':disabled, [aria-disabled="true"]'),
-			);
-			const currentIndex = focusableElements.indexOf(event.target);
-			const nextIndex = currentIndex + (event.shiftKey ? -1 : 1);
-
-			if (currentIndex >= 0 && focusableElements[nextIndex]) event.stopPropagation();
-			return;
-		}
-
-		if (event.key === 'Enter' && event.target.closest('button')) event.stopPropagation();
-	},
-	{ capture: true },
-);
-
 // Hovering a row, the edited one too, moves focus to that row or to the search input.
 // That blurs the rename input and ends the rename, so rows get no hover while editing.
 function keepEditFocus(event: PointerEvent) {

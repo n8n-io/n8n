@@ -4,7 +4,16 @@ import type { MainPanelType, NodePanelType } from '../ndv.types';
 import { createEventBus } from '@n8n/utils/event-bus';
 import type { IRunData, NodeConnectionType } from 'n8n-workflow';
 import { jsonParse, NodeConnectionTypes, NodeHelpers } from 'n8n-workflow';
-import { computed, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, watch } from 'vue';
+import {
+	computed,
+	inject,
+	onBeforeUnmount,
+	onMounted,
+	provide,
+	ref,
+	useTemplateRef,
+	watch,
+} from 'vue';
 
 import NDVHeader from '../../panel/components/NDVHeader.vue';
 import NodeSettings from '@/features/ndv/settings/components/NodeSettings.vue';
@@ -24,6 +33,7 @@ import { usePinnedData } from '@/app/composables/usePinnedData';
 import { useStyles } from '@n8n/composables/useStyles';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { NdvLayerKey } from '@/app/constants/injectionKeys';
 import {
 	APP_MODALS_ELEMENT_ID,
 	EXECUTABLE_TRIGGER_NODE_TYPES,
@@ -93,6 +103,10 @@ const i18n = useI18n();
 const message = useMessage();
 const aiSimulatedDataGuard = useAiSimulatedDataGuard();
 const { APP_Z_INDEXES } = useStyles();
+const { teleportTo, zIndex } = inject(NdvLayerKey, {
+	teleportTo: `#${APP_MODALS_ELEMENT_ID}`,
+	zIndex: APP_Z_INDEXES.NDV,
+});
 
 const settingsEventBus = createEventBus();
 const runInputIndex = ref(-1);
@@ -764,11 +778,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-	<Teleport v-if="activeNode && !isActiveStickyNode" :to="`#${APP_MODALS_ELEMENT_ID}`">
+	<Teleport v-if="activeNode && !isActiveStickyNode" :to="teleportTo">
 		<div
 			data-test-id="ndv-backdrop"
 			:class="$style.backdrop"
-			:style="{ zIndex: APP_Z_INDEXES.NDV }"
+			:style="{ zIndex }"
 			@click="close"
 		></div>
 
@@ -778,7 +792,7 @@ onBeforeUnmount(() => {
 			aria-modal="true"
 			data-test-id="ndv"
 			:class="$style.dialog"
-			:style="{ zIndex: APP_Z_INDEXES.NDV }"
+			:style="{ zIndex }"
 		>
 			<NDVFloatingNodes :root-node="activeNode" @switch-selected-node="onSwitchSelectedNode" />
 			<div

@@ -130,6 +130,20 @@ export const EmbeddedCanvasElementKey: InjectionKey<Readonly<Ref<HTMLElement | n
 	Symbol('EmbeddedCanvasElement');
 
 /**
+ * Where the node details view renders. By default it teleports to the app
+ * modals element with `APP_Z_INDEXES.NDV`. That element is inside the page
+ * content, which isolates its stacking. A host that renders a canvas inside a
+ * dialog (teleported to the body) provides the body and a z-index above the
+ * dialog, so that the node details view shows on top.
+ */
+export interface NdvLayer {
+	/** Teleport target selector. */
+	teleportTo: string;
+	zIndex: number;
+}
+export const NdvLayerKey: InjectionKey<NdvLayer> = Symbol('NdvLayer');
+
+/**
  * Tells if a parameter path, such as `parameters.options.timeout`, is new
  * in the node version that the user selected.
  */

@@ -5,7 +5,8 @@ import { useI18n } from '@n8n/i18n';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import type { Segment } from '@/app/types/expressions';
 import { isPairedItemNotOnBranchError } from '@/app/utils/expressions';
-import { computed, onBeforeUnmount, useTemplateRef } from 'vue';
+import { computed, inject, onBeforeUnmount, useTemplateRef } from 'vue';
+import { NdvLayerKey } from '@/app/constants/injectionKeys';
 import ExpressionOutput from './ExpressionOutput.vue';
 import OutputItemSelect from './OutputItemSelect.vue';
 import InlineExpressionTip from './InlineExpressionTip.vue';
@@ -35,6 +36,7 @@ const theme = outputTheme();
 const ndvStore = injectNDVStore();
 const contentRef = useTemplateRef('content');
 const { APP_Z_INDEXES } = useStyles();
+const ndvZIndex = inject(NdvLayerKey, undefined)?.zIndex ?? APP_Z_INDEXES.NDV;
 
 const hasPairedItemNotOnBranchError = computed(() =>
 	props.segments.some(
@@ -64,7 +66,7 @@ defineExpose({
 		:enable-slide-in="false"
 		:enable-scrolling="false"
 		:suppress-auto-focus="true"
-		:z-index="APP_Z_INDEXES.NDV + 1"
+		:z-index="ndvZIndex + 1"
 	>
 		<template #content>
 			<div ref="content" :class="[$style.dropdown, 'ignore-key-press-canvas']">

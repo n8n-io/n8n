@@ -5,6 +5,7 @@ import { hoverToReveal } from '../utils/retry-utils';
 import { AgentChatEmptyState } from './components/agent-chat-empty-state';
 import { AgentChatTranscript } from './components/agent-chat-transcript';
 import { CredentialModal } from './components/CredentialModal';
+import { ExecutionPreviewDialog } from './components/execution-preview-dialog';
 import { InstanceAiSidebar } from './components/InstanceAiSidebar';
 import { InstanceAiWorkflowSetup } from './components/InstanceAiWorkflowSetup';
 
@@ -12,6 +13,7 @@ export class InstanceAiPage extends BasePage {
 	readonly sidebar: InstanceAiSidebar;
 	readonly workflowSetup: InstanceAiWorkflowSetup;
 	readonly credentialModal: CredentialModal;
+	readonly executionPreviewDialog: ExecutionPreviewDialog;
 	readonly agentChatEmptyState: AgentChatEmptyState;
 	readonly agentChatTranscript: AgentChatTranscript;
 
@@ -22,6 +24,7 @@ export class InstanceAiPage extends BasePage {
 			page.getByTestId('instance-ai-workflow-setup'),
 		);
 		this.credentialModal = CredentialModal.fromPage(page);
+		this.executionPreviewDialog = new ExecutionPreviewDialog(page);
 		this.agentChatEmptyState = new AgentChatEmptyState(
 			page.locator('[data-testid="agent-n8n-chat-empty-state"]'),
 		);
@@ -639,6 +642,19 @@ export class InstanceAiPage extends BasePage {
 	 */
 	getPreviewNdvOutputPanel(): Locator {
 		return this.page.getByRole('dialog').getByTestId('output-panel');
+	}
+
+	// ── Executions ────────────────────────────────────────────────────────────────
+
+	getExecutionsMenuButton(): Locator {
+		return this.getPreviewCanvas().getByTestId('workflow-executions-menu-button');
+	}
+
+	/** The menu content is teleported to the body, outside the artifact. */
+	getExecutionsMenuItems(): Locator {
+		return this.page
+			.getByTestId('workflow-executions-menu')
+			.getByTestId('workflow-executions-menu-item');
 	}
 
 	// ── Artifacts ─────────────────────────────────────────────────────

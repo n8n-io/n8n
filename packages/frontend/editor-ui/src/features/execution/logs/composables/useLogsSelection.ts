@@ -12,7 +12,7 @@ import {
 	isSubNodeLog,
 } from '@/features/execution/logs/logs.utils';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import { injectCanvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
 import { useCanvasStore } from '@/app/stores/canvas.store';
 import { useLogsStore } from '@/app/stores/logs.store';
@@ -39,6 +39,7 @@ export function useLogsSelection(
 	const uiStore = useUIStore();
 	const canvasStore = useCanvasStore();
 	const workflowDocumentStore = injectWorkflowDocumentStore();
+	const canvasEventBus = injectCanvasEventBus();
 
 	function syncSelectionToCanvasIfEnabled(value: LogEntry) {
 		if (!logsStore.isLogSelectionSyncedWithCanvas) {

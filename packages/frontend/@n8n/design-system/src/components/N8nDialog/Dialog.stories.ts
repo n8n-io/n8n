@@ -10,6 +10,8 @@ import {
 	N8nDialogTitle,
 	N8nDialogDescription,
 	N8nDialogFooter,
+	N8nDialogOverlay,
+	DIALOG_SIZES,
 	type DialogProps,
 	type DialogSize,
 } from './index';
@@ -37,7 +39,7 @@ const meta = {
 	argTypes: {
 		size: {
 			control: { type: 'select' },
-			options: ['small', 'medium', 'large', 'xlarge', '2xlarge', '3xlarge', 'fit', 'full', 'cover'],
+			options: DIALOG_SIZES,
 		},
 	},
 } satisfies Meta<typeof N8nDialog>;
@@ -150,17 +152,7 @@ export const Sizes: Story = {
 			N8nButton,
 		},
 		setup() {
-			const sizes = [
-				'small',
-				'medium',
-				'large',
-				'xlarge',
-				'2xlarge',
-				'3xlarge',
-				'fit',
-				'full',
-				'cover',
-			] as const satisfies readonly DialogSize[];
+			const sizes = DIALOG_SIZES;
 			const openDialogs = ref<Record<string, boolean>>({});
 			const openDialog = (size: string) => {
 				openDialogs.value[size] = true;
@@ -1331,6 +1323,49 @@ export const NoCloseOnOverlayClick: Story = {
 		size: 'medium',
 		header: 'Keep this open',
 		closeOnOverlayClick: false,
+	},
+} satisfies Story;
+
+export const NonModalWithOverlay: Story = {
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'A non-modal dialog has no overlay. Render N8nDialogOverlay with `visible` on the body to show one. The dialog does not trap focus or block the page. A click on the overlay closes the dialog.',
+			},
+		},
+	},
+	render: (args: DialogProps) => ({
+		components: {
+			N8nDialog,
+			N8nDialogBody,
+			N8nDialogOverlay,
+			N8nButton,
+		},
+		setup() {
+			const isOpen = ref(false);
+			return { args, isOpen };
+		},
+		template: `
+		<div>
+			<N8nButton variant="solid" label="Open dialog" @click="isOpen = true" />
+
+			<N8nDialog v-model:open="isOpen" v-bind="args">
+				<Teleport to="body">
+					<N8nDialogOverlay visible />
+				</Teleport>
+				<N8nDialogBody>
+					<p>Click the overlay to close this dialog.</p>
+				</N8nDialogBody>
+			</N8nDialog>
+		</div>
+		`,
+	}),
+	args: {
+		size: 'medium',
+		header: 'Non-modal dialog',
+		modal: false,
+		trapFocus: false,
 	},
 } satisfies Story;
 
