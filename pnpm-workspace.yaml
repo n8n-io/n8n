@@ -287,7 +287,7 @@ catalog:
   ssh2: 1.15.0
   stream-json: 3.9.0
   stylelint: ^16.23.0
-  tar: 7.5.24
+  tar: 7.5.21
   testcontainers: ^11.13.0
   title-case: 3.0.3
   tmp-promise: 3.0.3
