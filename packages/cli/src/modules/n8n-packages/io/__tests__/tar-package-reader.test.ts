@@ -248,6 +248,25 @@ describe('TarPackageReader', () => {
 
 			await expect(reader.readManifest()).rejects.toThrow(/too many entries/i);
 		});
+
+		it('accepts packages at the exact entry-count, entry-size, and total-size limits', async () => {
+			const manifest = '{"v":1}';
+			const workflow = '{"a":1}';
+			const buffer = buildRawTar([
+				{ path: 'workflows/', type: 'Directory' },
+				{ path: 'manifest.json', content: manifest },
+				{ path: 'workflows/a.json', content: workflow },
+			]);
+			const reader = new TarPackageReader(buffer, {
+				...DEFAULT_LIMITS,
+				maxEntries: 3,
+				maxEntryBytes: manifest.length,
+				maxUncompressedBytes: manifest.length + workflow.length,
+			});
+
+			await expect(reader.readManifest()).resolves.toEqual({ v: 1 });
+			await expect(reader.readFile('workflows/a.json')).resolves.toEqual(Buffer.from(workflow));
+		});
 	});
 
 	describe('archive integrity', () => {

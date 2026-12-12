@@ -12,6 +12,13 @@ export default defineConfig(
 		},
 	},
 	{
+		files: ['src/apps/**/*', 'src/components/**/*', 'src/composables/**/*', 'src/i18n/**/*'],
+		rules: {
+			// Browser UI modules are bundled into static HTML at build time via vite-plugin-singlefile.
+			'import-x/no-extraneous-dependencies': ['error', { devDependencies: true }],
+		},
+	},
+	{
 		files: ['src/apps/**/*.vue'],
 		rules: {
 			'unicorn/filename-case': ['error', { case: 'pascalCase' }],

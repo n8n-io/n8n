@@ -169,6 +169,7 @@ catalog:
   '@types/lodash-es': ^4.17.12
   '@types/luxon': 3.2.0
   '@types/markdown-it': ^14.2.0
+  '@types/markdown-it-emoji': 2.0.5
   '@types/markdown-it-link-attributes': '^3.0.5'
   '@types/mime-types': 3.0.1
   '@types/ms': 2.1.0
@@ -250,6 +251,7 @@ catalog:
   lru-cache: 11.5.1
   luxon: 3.7.2
   markdown-it: ^14.3.3
+  markdown-it-emoji: 2.0.2
   markdown-it-link-attributes: ^4.0.1
   mermaid: ^11.17.0
   mime-types: 3.0.2
@@ -287,7 +289,7 @@ catalog:
   ssh2: 1.15.0
   stream-json: 1.9.1
   stylelint: ^16.23.0
-  tar: 7.5.21
+  tar: 8.1.6
   testcontainers: ^11.13.0
   title-case: 3.0.3
   tmp-promise: 3.0.3
@@ -464,7 +466,7 @@ overrides:
   # YAMLJS uses only glob.sync() in its two CLI commands.
   'yamljs@0.3.0>glob': 10.5.0
   # Preserve SQLite's prebuilt install and update its source-build fallback.
-  'sqlite3@5.1.7>node-gyp': 12.4.0
+  'sqlite3@5.1.7>node-gyp': 13.2.0
   jws@3: 3.2.2
   jws@4: 4.0.1
   qs: 'catalog:'
@@ -587,6 +589,9 @@ patchedDependencies:
   pdf-parse@2.4.5: patches/pdf-parse@2.4.5.patch
   '@icetee/ftp@0.3.15': patches/@icetee__ftp@0.3.15.patch
   xml2js@0.6.2: patches/xml2js@0.6.2.patch
+  sqlite3@5.1.7: patches/sqlite3@5.1.7.patch
+  '@daytona/sdk@0.205.1': patches/@daytona__sdk@0.205.1.patch
+  '@mapbox/node-pre-gyp@2.0.3': patches/@mapbox__node-pre-gyp@2.0.3.patch
   '@google/generative-ai@0.24.0': patches/@google__generative-ai@0.24.0.patch
   '@langchain/google-genai@2.1.24': patches/@langchain__google-genai@2.1.24.patch
   weaviate-client@3.9.0: patches/weaviate-client@3.9.0.patch
