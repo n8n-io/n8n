@@ -843,7 +843,13 @@ export class LmChatOpenAi implements INodeType {
 		// Inject it automatically when the base URL points at an OpenCode host,
 		// unless the caller already provided one via a custom header.
 		const baseUrl = (configuration.baseURL ?? '') as string;
-		if (baseUrl.includes('opencode.ai')) {
+		let isOpenCodeHost = false;
+		try {
+			isOpenCodeHost = new URL(baseUrl).hostname === 'opencode.ai';
+		} catch {
+			isOpenCodeHost = false;
+		}
+		if (isOpenCodeHost) {
 			const hasSession = Object.keys(mergedHeaders).some(
 				(name) => name.toLowerCase() === 'x-opencode-session',
 			);

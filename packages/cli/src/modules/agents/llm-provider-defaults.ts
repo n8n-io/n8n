@@ -72,14 +72,6 @@ export const LLM_PROVIDER_DEFAULTS: Record<string, LlmProviderDefault> = {
 		provider: 'openrouter',
 		defaultModel: 'anthropic/claude-sonnet-5.5',
 	},
-	openCodeApi: {
-		provider: 'openai',
-		defaultModel: 'claude-haiku-5-5',
-	},
-	openCodeGoApi: {
-		provider: 'openai',
-		defaultModel: 'kimi-k3',
-	},
 	nvidiaApi: {
 		provider: 'nvidia',
 		defaultModel: 'nvidia/llama-3.3-nemotron-super-49b-v1',

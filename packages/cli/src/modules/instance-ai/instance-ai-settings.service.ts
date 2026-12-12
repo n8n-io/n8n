@@ -116,8 +116,6 @@ const MODEL_PROVIDER_API_KEY_ENV: ReadonlyMap<string, string> = new Map([
 	['mistral', 'MISTRAL_API_KEY'],
 	['openai', 'OPENAI_API_KEY'],
 	['openrouter', 'OPENROUTER_API_KEY'],
-	['opencode', 'OPENCODE_API_KEY'],
-	['opencode-go', 'OPENCODE_GO_API_KEY'],
 	['xai', 'XAI_API_KEY'],
 ]);
 
@@ -301,7 +299,13 @@ export function modelCredentialHeaders(
 		credentialType === 'openCodeGoApi' ||
 		(credentialType === 'openAiApi' &&
 			typeof data.url === 'string' &&
-			data.url.includes('opencode.ai'));
+			(() => {
+				try {
+					return new URL(data.url).hostname === 'opencode.ai';
+				} catch {
+					return false;
+				}
+			})());
 	if (isOpenCodeCredential) {
 		const baseUrl = typeof data.url === 'string' ? data.url : '';
 		if (!Object.keys(headers).some((name) => name.toLowerCase() === 'x-opencode-session')) {
@@ -2186,11 +2190,14 @@ export class InstanceAiSettingsService {
 					`N8N_INSTANCE_AI_MODEL_HEADERS is not a JSON object of valid HTTP headers; ignoring ${ignored}`,
 				);
 		}
-		// OpenCode (Go and Zen) require a stable session id on every request.
-		// Inject it automatically when the endpoint is an OpenCode host, unless the
-		// caller already provided one via N8N_INSTANCE_AI_MODEL_HEADERS.
 		const modelUrl = this.config.modelUrl.trim();
-		if (modelUrl.includes('opencode.ai')) {
+		let isOpenCodeHost = false;
+		try {
+			isOpenCodeHost = new URL(modelUrl).hostname === 'opencode.ai';
+		} catch {
+			isOpenCodeHost = false;
+		}
+		if (isOpenCodeHost) {
 			const hasSession = Object.keys(headers).some(
 				(name) => name.toLowerCase() === 'x-opencode-session',
 			);

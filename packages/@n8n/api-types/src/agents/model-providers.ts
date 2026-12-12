@@ -47,7 +47,7 @@ export const AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES = {
 	xai: ['xAiApi'],
 	groq: ['groqApi'],
 	openrouter: ['openRouterApi'],
-	openai: ['openAiApi', 'openCodeApi', 'openCodeGoApi'],
+	openai: ['openAiApi'],
 	deepseek: ['deepSeekApi'],
 	cohere: ['cohereApi'],
 	mistral: ['mistralCloudApi'],
