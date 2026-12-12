@@ -30,6 +30,16 @@ describe('useRedactionHint', () => {
 			key: 'expressionModalInput.redacted.credentialInaccessible',
 		},
 		{
+			reason: 'credential_deleted',
+			canReveal: false,
+			key: 'expressionModalInput.redacted.credentialDeleted',
+		},
+		{
+			reason: 'credential_deleted',
+			canReveal: true,
+			key: 'expressionModalInput.redacted',
+		},
+		{
 			reason: 'workflow_redaction_policy',
 			canReveal: false,
 			key: 'expressionModalInput.redacted.noPermission',
