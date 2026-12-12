@@ -369,4 +369,92 @@ describe('createChat()', () => {
 			expect(getChatMessageByText('Error: Failed to receive response')).toBeInTheDocument();
 		});
 	});
+
+	// GOV-566: Non-streaming chat must mark an execution limit refusal as an error, matching streaming chat.
+	describe('policy refusal', () => {
+		const limitMessage =
+			'The execution limit of this project is reached (1 of 1). It resets on 1 May 2026 at 00:00 UTC.';
+
+		it('should display an execution limit refusal as an error when streaming is enabled', async () => {
+			const input = 'Hello!';
+			const chunks = [
+				{
+					type: 'error',
+					content: limitMessage,
+					metadata: {
+						nodeId: 'node-1',
+						itemIndex: 0,
+						runIndex: 0,
+						nodeName: 'When chat message received',
+						timestamp: Date.now(),
+					},
+				},
+			];
+
+			const fetchSpy = vi.spyOn(window, 'fetch');
+			fetchSpy
+				.mockImplementationOnce(createFetchResponse(createGetLatestMessagesResponse()))
+				.mockImplementationOnce(createMockStreamingFetchResponse(chunks));
+
+			app = createChat({
+				mode: 'fullscreen',
+				enableStreaming: true,
+			});
+
+			await waitFor(() => expect(getChatInputTextarea()).toBeInTheDocument());
+
+			const textarea = getChatInputTextarea();
+			const sendButton = getChatInputSendButton();
+			await fireEvent.update(textarea as HTMLElement, input);
+			await fireEvent.click(sendButton as HTMLElement);
+
+			expect(getChatMessageByText(input)).toBeInTheDocument();
+
+			await waitFor(() => expect(getChatMessageTyping()).not.toBeInTheDocument());
+			expect(getChatMessage(-1)).toHaveTextContent(`Error: ${limitMessage}`);
+		});
+
+		it('should display an execution limit refusal as an error when streaming is disabled', async () => {
+			const input = 'Hello!';
+
+			const fetchSpy = vi.spyOn(window, 'fetch');
+			fetchSpy
+				.mockImplementationOnce(createFetchResponse(createGetLatestMessagesResponse()))
+				.mockImplementationOnce(
+					async () =>
+						new Response(
+							JSON.stringify({
+								code: 429,
+								message: limitMessage,
+								meta: { code: 'policy_refusal' },
+							}),
+							{
+								status: 429,
+								statusText: 'Too Many Requests',
+								headers: {
+									'Content-Type': 'application/json',
+									'Retry-After': '3600',
+								},
+							},
+						),
+				);
+
+			app = createChat({
+				mode: 'fullscreen',
+				enableStreaming: false,
+			});
+
+			await waitFor(() => expect(getChatInputTextarea()).toBeInTheDocument());
+
+			const textarea = getChatInputTextarea();
+			const sendButton = getChatInputSendButton();
+			await fireEvent.update(textarea as HTMLElement, input);
+			await fireEvent.click(sendButton as HTMLElement);
+
+			expect(getChatMessageByText(input)).toBeInTheDocument();
+
+			await waitFor(() => expect(getChatMessageTyping()).not.toBeInTheDocument());
+			expect(getChatMessage(-1)).toHaveTextContent(`Error: ${limitMessage}`);
+		});
+	});
 });

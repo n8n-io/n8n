@@ -9,8 +9,10 @@ import type {
 	ChatOptions,
 	ChatMessageText,
 	CredentialStatus,
+	LoadPreviousSessionResponse,
 	SendMessageResponse,
 } from '@n8n/chat/types';
+import { PolicyRefusalError } from '@n8n/chat/utils/policyRefusal';
 import { StreamingMessageManager, createBotMessage } from '@n8n/chat/utils/streaming';
 import {
 	handleStreamingChunk,
@@ -102,7 +104,10 @@ function handleMessageError(config: ErrorConfig): void {
 	const { error, receivedMessage, messages } = config;
 
 	receivedMessage.value ??= createBotMessage();
-	receivedMessage.value.text = 'Error: Failed to receive response';
+	receivedMessage.value.text =
+		error instanceof PolicyRefusalError
+			? `Error: ${error.message}`
+			: 'Error: Failed to receive response';
 
 	// Ensure the error message is added to messages array if not already there
 	if (!messages.value.includes(receivedMessage.value)) {
@@ -216,6 +221,7 @@ export const ChatPlugin: Plugin<ChatOptions> = {
 		const waitingForResponse = ref(false);
 		const blockUserInput = ref(false);
 		const credentialStatus = ref<CredentialStatus | null>(null);
+		let sessionStateVersion = 0;
 
 		const initialMessages = computed<ChatMessage[]>(() =>
 			(options.initialMessages ?? []).map((text) => ({
@@ -229,6 +235,8 @@ export const ChatPlugin: Plugin<ChatOptions> = {
 			text: string,
 			files: File[] = [],
 		): Promise<SendMessageResponse | null> {
+			sessionStateVersion += 1;
+
 			// Create and add user message
 			const sentMessage = createUserMessage(text, files);
 			messages.value.push(sentMessage);
@@ -306,6 +314,8 @@ export const ChatPlugin: Plugin<ChatOptions> = {
 				return;
 			}
 
+			const loadVersion = ++sessionStateVersion;
+
 			// Use provided sessionId if available, otherwise check localStorage or generate new one
 			let sessionId = options.sessionId ?? localStorage.getItem(localStorageSessionIdKey);
 
@@ -315,7 +325,26 @@ export const ChatPlugin: Plugin<ChatOptions> = {
 				localStorage.setItem(localStorageSessionIdKey, sessionId);
 			}
 
-			const previousMessagesResponse = await api.loadPreviousSession(sessionId, options);
+			let previousMessagesResponse: LoadPreviousSessionResponse;
+			try {
+				previousMessagesResponse = await api.loadPreviousSession(sessionId, options);
+			} catch (error) {
+				if (!(error instanceof PolicyRefusalError)) {
+					throw error;
+				}
+
+				if (sessionStateVersion !== loadVersion) {
+					return currentSessionId.value ?? undefined;
+				}
+
+				// Always set currentSessionId to preserve manually set sessionIds
+				currentSessionId.value = sessionId;
+
+				// Store the sessionId in localStorage for future use
+				localStorage.setItem(localStorageSessionIdKey, sessionId);
+
+				return sessionId;
+			}
 
 			messages.value = (previousMessagesResponse?.data || []).map((message, index) => ({
 				id: `${index}`,
@@ -334,6 +363,8 @@ export const ChatPlugin: Plugin<ChatOptions> = {
 
 		// eslint-disable-next-line @typescript-eslint/require-await
 		async function startNewSession() {
+			sessionStateVersion += 1;
+
 			// Use provided sessionId if available, otherwise generate new one
 			const existingSessionId = localStorage.getItem(localStorageSessionIdKey);
 

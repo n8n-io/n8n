@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { postWithFiles } from '@n8n/chat/api/generic';
+import { post, postWithFiles } from '@n8n/chat/api/generic';
+import { PolicyRefusalError } from '@n8n/chat/utils/policyRefusal';
 
 describe('postWithFiles', () => {
 	beforeEach(() => {
@@ -122,5 +123,101 @@ describe('postWithFiles', () => {
 
 		const formData = fetchSpy.mock.calls[0][1]?.body as FormData;
 		expect(formData.get('emptyObject')).toBe('{}');
+	});
+});
+
+describe('policy refusal handling', () => {
+	const limitMessage =
+		'The execution limit of this project is reached (1 of 1). It resets on 1 May 2026 at 00:00 UTC.';
+
+	beforeEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it.each([403, 429, 503])(
+		'throws PolicyRefusalError on HTTP %i with policy_refusal meta',
+		async (status) => {
+			vi.spyOn(global, 'fetch').mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						code: status,
+						message: limitMessage,
+						meta: { code: 'policy_refusal' },
+					}),
+					{
+						status,
+						headers: { 'Content-Type': 'application/json' },
+					},
+				),
+			);
+
+			await expect(post('https://example.com/webhook', { action: 'sendMessage' })).rejects.toThrow(
+				new PolicyRefusalError(limitMessage),
+			);
+		},
+	);
+
+	it('throws PolicyRefusalError on file upload refusal', async () => {
+		vi.spyOn(global, 'fetch').mockResolvedValueOnce(
+			new Response(
+				JSON.stringify({
+					code: 429,
+					message: limitMessage,
+					meta: { code: 'policy_refusal' },
+				}),
+				{
+					status: 429,
+					headers: { 'Content-Type': 'application/json' },
+				},
+			),
+		);
+
+		const testFile = new File(['hello'], 'hello.txt', { type: 'text/plain' });
+
+		await expect(
+			postWithFiles('https://example.com/webhook', { action: 'sendMessage' }, [testFile]),
+		).rejects.toThrow(new PolicyRefusalError(limitMessage));
+	});
+
+	it.each([
+		{
+			label: 'HTTP 200 with policy_refusal meta',
+			status: 200,
+			body: { message: 'Normal reply', meta: { code: 'policy_refusal' } },
+		},
+		{
+			label: 'HTTP 429 without policy_refusal meta',
+			status: 429,
+			body: { code: 429, message: 'Too many requests' },
+		},
+		{
+			label: 'HTTP 429 policy_refusal with empty message',
+			status: 429,
+			body: { code: 429, message: '', meta: { code: 'policy_refusal' } },
+		},
+	])('returns parsed body without throwing on $label', async ({ status, body }) => {
+		vi.spyOn(global, 'fetch').mockResolvedValueOnce(
+			new Response(JSON.stringify(body), {
+				status,
+				headers: { 'Content-Type': 'application/json' },
+			}),
+		);
+
+		await expect(post('https://example.com/webhook', { action: 'sendMessage' })).resolves.toEqual(
+			body,
+		);
+	});
+
+	it('returns plain-text body without throwing on non-JSON HTTP 429', async () => {
+		vi.spyOn(global, 'fetch').mockResolvedValueOnce(
+			new Response('Too Many Requests', {
+				status: 429,
+				headers: { 'Content-Type': 'text/plain' },
+			}),
+		);
+
+		await expect(post('https://example.com/webhook', { action: 'sendMessage' })).resolves.toBe(
+			'Too Many Requests',
+		);
 	});
 });
