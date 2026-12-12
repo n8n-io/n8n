@@ -81,6 +81,7 @@
     "@n8n/stores": "workspace:*",
     "@n8n/stylelint-config": "workspace:*",
     "@n8n/telemetry": "workspace:*",
+    "@n8n/tournament": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/utils": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
