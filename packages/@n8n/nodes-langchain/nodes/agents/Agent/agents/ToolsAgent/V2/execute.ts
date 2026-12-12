@@ -7,7 +7,7 @@ import type { BaseChatMemory } from '@langchain/classic/memory';
 import type { DynamicStructuredTool, Tool } from '@langchain/classic/tools';
 import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
-import type { AIMessage, AIMessageChunk } from '@langchain/core/messages';
+import { type AIMessage, type AIMessageChunk, ToolMessage } from '@langchain/core/messages';
 import type { ChatPromptTemplate } from '@langchain/core/prompts';
 import { RunnableSequence } from '@langchain/core/runnables';
 import type { StreamEvent } from '@langchain/core/types/stream';
@@ -220,13 +220,17 @@ async function processEventStream(
 			case 'on_tool_end':
 				// Capture tool execution results and match with action
 				if (returnIntermediateSteps && event.data && agentResult.intermediateSteps!.length > 0) {
-					const toolData = event.data as any;
-					// Find the matching intermediate step for this tool call
+					const observation: unknown = event.data.output;
+					const callId = ToolMessage.isInstance(observation) ? observation.tool_call_id : undefined;
+					// Plain tool outputs have no ID. An empty result still completes a call.
 					const matchingStep = agentResult.intermediateSteps!.find(
-						(step) => !step.observation && step.action.tool === event.name,
+						(step) =>
+							!('observation' in step) &&
+							step.action.tool === event.name &&
+							(!callId || step.action.toolCallId === callId),
 					);
 					if (matchingStep) {
-						matchingStep.observation = toolData.output;
+						matchingStep.observation = observation;
 					}
 				}
 				break;
