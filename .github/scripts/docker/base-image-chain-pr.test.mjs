@@ -125,7 +125,13 @@ describe('planPins', () => {
 
 	it('skips a pin that already points at the published image', async () => {
 		const pinned = /variable "RUNTIME_IMAGE" \{\s*default = "([^"@]+)@([^"]+)"/.exec(hcl);
+		const pinnedVersion = /^n8nio\/base:([0-9.]+)-/.exec(pinned[1])[1];
+		const publishedHcl = hcl.replace(
+			/(variable "DHI_REF" \{\s*default = "dhi\.io\/node:)[0-9.]+-/,
+			`$1${pinnedVersion}-`,
+		);
 		const changes = await planPins(hcl, 'build-base-image.yml', pinned[1].split('-').at(-1), {
+			publishedHcl,
 			resolve: (tag) => (tag === pinned[1] ? pinned[2] : digest('d')),
 			contains: async () => true,
 		});
