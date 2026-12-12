@@ -134,7 +134,7 @@ export async function runAgent(
 
 			return {
 				actions,
-				metadata: buildResponseMetadata(response, itemIndex),
+				metadata: buildResponseMetadata(response, itemIndex, steps),
 			};
 		}
 		// Save conversation to memory including any tool call context
@@ -146,7 +146,7 @@ export async function runAgent(
 		}
 
 		if (options.returnIntermediateSteps) {
-			result.intermediateSteps = steps;
+			result.intermediateSteps = steps.map(({ toolImages, ...step }) => step);
 		}
 
 		return result;
@@ -179,7 +179,7 @@ export async function runAgent(
 			// Include intermediate steps if requested
 			const result = { ...modelResponse.returnValues };
 			if (options.returnIntermediateSteps) {
-				result.intermediateSteps = steps;
+				result.intermediateSteps = steps.map(({ toolImages, ...step }) => step);
 			}
 			return result;
 		}
@@ -189,7 +189,7 @@ export async function runAgent(
 
 		return {
 			actions,
-			metadata: buildResponseMetadata(response, itemIndex),
+			metadata: buildResponseMetadata(response, itemIndex, steps),
 		};
 	}
 }

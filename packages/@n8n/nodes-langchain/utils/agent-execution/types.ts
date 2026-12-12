@@ -1,5 +1,5 @@
 import type { AIMessage } from '@langchain/core/messages';
-import type { IDataObject, GenericValue } from 'n8n-workflow';
+import type { IBinaryData, IDataObject, GenericValue } from 'n8n-workflow';
 import type { ZodType } from 'zod';
 
 /**
@@ -41,6 +41,8 @@ export type ToolCallData = {
 		errored?: boolean;
 	};
 	observation: string;
+	/** Images retained only for the current agent execution. */
+	toolImages?: IBinaryData[];
 	/**
 	 * Index of the item this step belongs to. Lets buildSteps() keep concurrent
 	 * batch items' histories separate when previousRequests from multiple items
