@@ -110,31 +110,37 @@ type ConnectMcpClientError =
  *
  * @param node - The node instance where the error occurred
  * @param error - The MCP client error to map
+ * @param itemIndex - The index of the item that failed, if known
  * @returns A NodeOperationError containing a user-facing message and, when available, the original error message as the description
  */
 export function mapToNodeOperationError(
 	node: INode,
 	error: ConnectMcpClientError,
+	itemIndex?: number,
 ): NodeOperationError {
 	switch (error.type) {
 		case 'cancelled':
 			return new NodeOperationError(node, error.error, {
 				message: 'Execution was cancelled',
+				itemIndex,
 			});
 		case 'invalid_url':
 			return new NodeOperationError(node, error.error, {
 				message: 'Could not connect to your MCP server. The provided URL is invalid.',
+				itemIndex,
 			});
 		case 'auth':
 			return new NodeOperationError(node, error.error, {
 				message: 'Could not connect to your MCP server. Authentication failed.',
 				description: error.error.message,
+				itemIndex,
 			});
 		case 'connection':
 		default:
 			return new NodeOperationError(node, error.error, {
 				message: 'Could not connect to your MCP server',
 				description: error.error.message,
+				itemIndex,
 			});
 	}
 }
