@@ -126,7 +126,6 @@ export interface WorkflowDetailsResult {
 		meta: Record<string, unknown> | null;
 		parentFolderId: string | null;
 		description?: string;
-		scopes: string[];
 		canExecute: boolean;
 	};
 	triggerInfo: unknown;
