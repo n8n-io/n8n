@@ -24,9 +24,10 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue';
 import { useRouter } from 'vue-router';
 
+import PromotionEnvironmentRemoveDialog from '../components/PromotionEnvironmentRemoveDialog.vue';
 import PromotionProjectEnvironmentsTable from '../components/PromotionProjectEnvironmentsTable.vue';
 import PromotionProjectLinkDialog from '../components/PromotionProjectLinkDialog.vue';
-import { usePromotionEnvironmentRemoval } from '../composables/usePromotionEnvironmentRemoval';
+import PromotionProjectUnlinkDialog from '../components/PromotionProjectUnlinkDialog.vue';
 import {
 	PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
 	PROMOTIONS_PROJECT_ENVIRONMENT_EDIT_VIEW,
@@ -34,6 +35,7 @@ import {
 } from '../promotions.constants';
 import {
 	fetchPromotionEnvironments,
+	type PromotionEnvironmentProject,
 	type PromotionEnvironmentSummary,
 } from '../promotionsSettings.api';
 
@@ -44,8 +46,8 @@ const rootStore = useRootStore();
 const documentTitle = useDocumentTitle({
 	releaseChannel: useSettingsStore().settings.releaseChannel,
 });
-const { removeEnvironment } = usePromotionEnvironmentRemoval();
 const addButton = useTemplateRef<{ $el?: HTMLElement }>('addButton');
+const table = useTemplateRef<InstanceType<typeof PromotionProjectEnvironmentsTable>>('table');
 
 const environments = ref<PromotionEnvironmentSummary[]>([]);
 const isLoading = ref(true);
@@ -53,7 +55,14 @@ const loadError = ref(false);
 const removing = ref(false);
 const reloading = ref(false);
 const linking = ref<PromotionEnvironmentSummary>();
+const unlinking = ref<{
+	environment: PromotionEnvironmentSummary;
+	project: PromotionEnvironmentProject;
+}>();
+const removal = ref<PromotionEnvironmentSummary>();
 let linkTrigger: Element | null = null;
+/** The environment whose row menu opened the remove dialog. */
+let removalMenu: string | undefined;
 const search = ref('');
 const direction = ref<PromotionDirection>();
 
@@ -134,7 +143,15 @@ function openLinkDialog(environment: PromotionEnvironmentSummary) {
 	linking.value = environment;
 }
 
-// The dialog restores focus while the reload still disables the Link button, so focus it again.
+function openUnlinkDialog(
+	environment: PromotionEnvironmentSummary,
+	project: PromotionEnvironmentProject,
+) {
+	linkTrigger = document.activeElement;
+	unlinking.value = { environment, project };
+}
+
+// The dialog restores focus while the reload still disables the Link or Unlink button, so focus it again.
 async function onOutdated() {
 	const trigger = linkTrigger;
 	await reloadEnvironments();
@@ -156,12 +173,49 @@ async function onLinked(project: { name: string }) {
 	await focusAddButton();
 }
 
-async function remove(environment: PromotionEnvironmentSummary) {
-	const removed = await removeEnvironment(environment, () => (removing.value = true));
-	if (!removed) {
-		removing.value = false;
-		return;
-	}
+async function onUnlinked() {
+	const current = unlinking.value;
+	unlinking.value = undefined;
+	await reloadEnvironments();
+	toast.showMessage({
+		title: i18n.baseText('settings.promotions.projectEnvironments.unlink.toast.unlinked', {
+			interpolate: {
+				project: current?.project.name ?? '',
+				environment: current?.environment.name ?? '',
+			},
+		}),
+		type: 'success',
+	});
+	await focusAddButton();
+}
+
+function openRemoveDialog(environment: PromotionEnvironmentSummary) {
+	removalMenu = environment.id;
+	removal.value = environment;
+}
+
+async function focusRemovalMenu() {
+	await nextTick();
+	if (!removalMenu || !table.value?.focusMenu(removalMenu)) await focusAddButton();
+}
+
+// The menu item that opened the dialog closed with its menu, so focus the menu button instead.
+async function onRemoveDialogCloseAutoFocus(event: Event) {
+	event.preventDefault();
+	if (removalMenu) await focusRemovalMenu();
+}
+
+async function onRemoveDialogOutdated() {
+	await reloadEnvironments();
+	await focusRemovalMenu();
+}
+
+async function onRemoved() {
+	const environment = removal.value;
+	removal.value = undefined;
+	removalMenu = undefined;
+	if (!environment) return;
+	removing.value = true;
 	await load();
 	removing.value = false;
 	toast.showMessage({
@@ -280,12 +334,14 @@ async function remove(environment: PromotionEnvironmentSummary) {
 		</N8nText>
 		<PromotionProjectEnvironmentsTable
 			v-else
+			ref="table"
 			:environments="rows"
 			:loading="isLoading"
 			:busy="removing || reloading"
 			@edit="edit"
-			@remove="remove"
+			@remove="openRemoveDialog"
 			@link="openLinkDialog"
+			@unlink="openUnlinkDialog"
 		>
 			<template v-if="!isLoading && rows.length === 0" #empty>
 				<div
@@ -327,6 +383,24 @@ async function remove(environment: PromotionEnvironmentSummary) {
 			@update:open="linking = undefined"
 			@linked="onLinked"
 			@outdated="onOutdated"
+		/>
+		<PromotionProjectUnlinkDialog
+			v-if="unlinking"
+			open
+			:environment="unlinking.environment"
+			:project="unlinking.project"
+			@update:open="unlinking = undefined"
+			@unlinked="onUnlinked"
+			@outdated="onOutdated"
+		/>
+		<PromotionEnvironmentRemoveDialog
+			v-if="removal"
+			open
+			:environment="removal"
+			@update:open="removal = undefined"
+			@removed="onRemoved"
+			@outdated="onRemoveDialogOutdated"
+			@close-auto-focus="onRemoveDialogCloseAutoFocus"
 		/>
 	</N8nSettingsLayout>
 </template>

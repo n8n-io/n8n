@@ -17,7 +17,9 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { computed, nextTick, onMounted, ref, useId, useTemplateRef } from 'vue';
 
+import { isOpenReviewsError } from '../promotionErrors';
 import { linkProjectToPromotionEnvironment } from '../promotionsSettings.api';
+import PromotionOpenInboxButton from './PromotionOpenInboxButton.vue';
 
 const props = defineProps<{
 	open: boolean;
@@ -50,6 +52,7 @@ const showFieldError = ref(false);
 const requestError = ref<string>();
 const isSubmitting = ref(false);
 const linkFailed = ref(false);
+const reviewsBlock = ref(false);
 const listOpen = ref(false);
 
 const description = computed(() =>
@@ -136,6 +139,7 @@ async function submit() {
 	} catch (error) {
 		linkFailed.value = true;
 		requestError.value = getErrorMessage(error);
+		reviewsBlock.value = isOpenReviewsError(error);
 	} finally {
 		isSubmitting.value = false;
 	}
@@ -224,6 +228,9 @@ async function submit() {
 							? i18n.baseText('settings.promotions.projectEnvironments.link.error.projects')
 							: requestError
 					}}
+					<template v-if="!loadFailed && reviewsBlock" #trailingContent>
+						<PromotionOpenInboxButton />
+					</template>
 				</N8nCallout>
 			</form>
 		</N8nDialogBody>

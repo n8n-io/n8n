@@ -2611,7 +2611,7 @@ describe('Promotions in Public API', () => {
 			expect(await linkOf(project.id)).toBeNull();
 		});
 
-		it('refuses every link while the project environments switch is off, and still unlinks', async () => {
+		it('refuses every link and unlink while the project environments switch is off', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const applyId = await createProjectEnvironment(agent, 'Apply');
 			const promoteId = await createProjectEnvironment(agent, 'Promote', promoteEnvironment);
@@ -2634,12 +2634,13 @@ describe('Promotions in Public API', () => {
 				`/promotions/environments/${applyId}/projects/${linked.id}`,
 			);
 
-			for (const link of links) {
-				expect(link.status).toBe(403);
-				expect(link.body.message).toBe('Project environments are not available on this instance');
+			for (const response of [...links, unlink]) {
+				expect(response.status).toBe(403);
+				expect(response.body.message).toBe(
+					'Project environments are not available on this instance',
+				);
 			}
-			expect(unlink.status).toBe(204);
-			expect(await Container.get(PromotionEnvironmentProjectRepository).count()).toBe(0);
+			expect(await Container.get(PromotionEnvironmentProjectRepository).count()).toBe(1);
 		});
 
 		it('refuses to create a project-scoped environment, and to add or remove a project, when project environments are not available', async () => {

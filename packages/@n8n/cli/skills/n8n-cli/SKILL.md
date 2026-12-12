@@ -369,6 +369,15 @@ Key points:
   holds the project. The provider credentials need push access to that base
   branch. When the Git host rejects the push, for example on a protected branch,
   the link fails and nothing is saved. Other Git errors are those of a `promote`.
+  Open reviews of the instance Promote environment that hold the project stop
+  the link. Another operation on the project environment also stops it.
+- `remove-project` changes nothing in Git. The repository of the project
+  environment keeps its last content. n8n refuses the unlink while project
+  environments are off, and when you cannot update the project. A project that
+  is linked to another environment of that direction stops the unlink. Open
+  reviews of a Promote environment that hold the project stop the unlink and the
+  delete of the environment. Another operation on a Promote environment also
+  stops its unlink (try again later).
 - `apply` and `apply-continue` import nothing on exit code `3` (`source-changed`
   or `preview-changed`) or `4` (`blocked`). Check `$?`, or the `status` field in JSON output, before you
   read `counts`. With `--json`, a `blocked` result lists what is missing under
