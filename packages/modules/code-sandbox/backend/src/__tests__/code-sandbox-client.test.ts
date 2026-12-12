@@ -51,6 +51,31 @@ describe('CodeSandboxClient deletes', () => {
 	});
 });
 
+describe('CodeSandboxClient.drainGroups', () => {
+	const config = { url: 'http://sandbox', apiKey: 'key' } as CodeSandboxConfig;
+
+	afterEach(() => vi.restoreAllMocks());
+
+	it('drains the groups, with the signal', async () => {
+		const drainCodeSandboxGroups = vi
+			.spyOn(SandboxClient.prototype, 'drainCodeSandboxGroups')
+			.mockResolvedValue();
+		const { signal } = new AbortController();
+
+		await new CodeSandboxClient(config, mockLogger()).drainGroups(['g1', 'g2'], signal);
+
+		expect(drainCodeSandboxGroups).toHaveBeenCalledExactlyOnceWith(['g1', 'g2'], { signal });
+	});
+
+	it('passes on a failed drain', async () => {
+		const aborted = new SandboxServiceError('Request aborted', 0);
+		vi.spyOn(SandboxClient.prototype, 'drainCodeSandboxGroups').mockRejectedValue(aborted);
+		const client = new CodeSandboxClient(config, mockLogger());
+
+		await expect(client.drainGroups(['g1'], AbortSignal.abort())).rejects.toBe(aborted);
+	});
+});
+
 describe('CodeSandboxClient.runTask', () => {
 	const config = {
 		url: 'http://sandbox',
