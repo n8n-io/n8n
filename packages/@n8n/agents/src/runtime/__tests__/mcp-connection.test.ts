@@ -1,4 +1,6 @@
 import { McpClient } from '../../sdk/mcp-client';
+import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+
 import { McpConnection } from '../mcp/mcp-connection';
 import { executeTool } from '../tools/tool-adapter';
 
@@ -335,6 +337,7 @@ describe('McpConnection - tool call settled callback', () => {
 	beforeEach(() => {
 		clientConnect.mockReset().mockResolvedValue(undefined);
 		clientCallTool.mockReset();
+		clientClose.mockReset().mockResolvedValue(undefined);
 	});
 
 	it('reports completed MCP tool calls', async () => {
@@ -372,6 +375,149 @@ describe('McpConnection - tool call settled callback', () => {
 		await expect(conn.callTool('echo', { message: 'bad' })).rejects.toThrow('boom');
 
 		expect(onToolCallSettled).toHaveBeenCalledWith({ toolName: 'echo', success: false });
+	});
+
+	it('reconnects and retries once when the server no longer knows the session (404)', async () => {
+		const conn = new McpConnection({
+			name: 's1',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+		});
+		await conn.connect();
+		clientConnect.mockClear();
+		clientCallTool
+			.mockRejectedValueOnce(new StreamableHTTPError(404, 'Session not found'))
+			.mockResolvedValueOnce({ content: [{ type: 'text', text: 'ok' }] });
+
+		const result = await conn.callTool('echo', { message: 'hi' });
+
+		expect(result.content).toEqual([{ type: 'text', text: 'ok' }]);
+		expect(clientClose).toHaveBeenCalledTimes(1);
+		expect(clientConnect).toHaveBeenCalledTimes(1);
+		expect(clientCallTool).toHaveBeenCalledTimes(2);
+	});
+
+	it('connects again on the next call when the session-loss reconnect failed', async () => {
+		const conn = new McpConnection({
+			name: 's1',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+		});
+		await conn.connect();
+		clientConnect.mockClear();
+		const sessionLost = new StreamableHTTPError(404, 'Session not found');
+		clientCallTool
+			.mockRejectedValueOnce(sessionLost)
+			.mockResolvedValueOnce({ content: [{ type: 'text', text: 'ok' }] });
+		clientConnect.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+
+		await expect(conn.callTool('echo', { message: 'a' })).rejects.toThrow('ECONNREFUSED');
+		const result = await conn.callTool('echo', { message: 'b' });
+
+		expect(result.content).toEqual([{ type: 'text', text: 'ok' }]);
+		expect(clientConnect).toHaveBeenCalledTimes(2);
+		expect(clientCallTool).toHaveBeenCalledTimes(2);
+	});
+
+	it('closes the connection a call opened if disconnect() ran while it was opening', async () => {
+		const conn = new McpConnection({
+			name: 's1',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+		});
+		await conn.connect();
+		clientCallTool.mockRejectedValueOnce(new StreamableHTTPError(404, 'Session not found'));
+		clientConnect.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+		await expect(conn.callTool('echo', { message: 'a' })).rejects.toThrow('ECONNREFUSED');
+		clientCallTool.mockClear();
+		clientClose.mockClear();
+		let opened!: () => void;
+		clientConnect.mockImplementationOnce(
+			async () => await new Promise<void>((resolve) => (opened = resolve)),
+		);
+
+		const call = conn.callTool('echo', { message: 'b' });
+		await vi.waitFor(() => expect(opened).toBeDefined());
+		const closing = conn.disconnect();
+		opened();
+
+		await expect(call).rejects.toThrow('MCP connection was closed');
+		await closing;
+		expect(clientCallTool).not.toHaveBeenCalled();
+		expect(clientClose).toHaveBeenCalled();
+	});
+
+	it('does not retry other HTTP errors', async () => {
+		const conn = new McpConnection({
+			name: 's1',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+		});
+		await conn.connect();
+		clientConnect.mockClear();
+		clientCallTool.mockRejectedValueOnce(new StreamableHTTPError(500, 'Internal Server Error'));
+
+		await expect(conn.callTool('echo', { message: 'hi' })).rejects.toThrow('Internal Server Error');
+
+		expect(clientConnect).not.toHaveBeenCalled();
+		expect(clientCallTool).toHaveBeenCalledTimes(1);
+	});
+
+	it('shares one reconnect between parallel calls that lost the session', async () => {
+		const conn = new McpConnection({
+			name: 's1',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+		});
+		await conn.connect();
+		clientConnect.mockClear();
+		const rejects: Array<(error: Error) => void> = [];
+		const pending = async () => await new Promise((_, reject) => rejects.push(reject));
+		clientCallTool
+			.mockImplementationOnce(pending)
+			.mockImplementationOnce(pending)
+			.mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] });
+
+		const calls = Promise.all([
+			conn.callTool('echo', { message: 'a' }),
+			conn.callTool('echo', { message: 'b' }),
+		]);
+		await vi.waitFor(() => expect(rejects).toHaveLength(2));
+		for (const reject of rejects) reject(new StreamableHTTPError(404, 'Session not found'));
+
+		const results = await calls;
+		expect(results.map((r) => r.content)).toEqual([
+			[{ type: 'text', text: 'ok' }],
+			[{ type: 'text', text: 'ok' }],
+		]);
+		expect(clientConnect).toHaveBeenCalledTimes(1);
+		expect(clientCallTool).toHaveBeenCalledTimes(4);
+	});
+
+	it('does not leave a reconnected transport open when the connection is closed mid-reconnect', async () => {
+		const conn = new McpConnection({
+			name: 's1',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+		});
+		await conn.connect();
+		clientConnect.mockClear();
+		let finishConnect: () => void = () => {};
+		clientConnect.mockImplementationOnce(
+			async () => await new Promise<void>((resolve) => (finishConnect = resolve)),
+		);
+		const sessionLost = new StreamableHTTPError(404, 'Session not found');
+		clientCallTool.mockRejectedValueOnce(sessionLost);
+
+		const call = conn.callTool('echo', { message: 'hi' });
+		await vi.waitFor(() => expect(clientConnect).toHaveBeenCalledTimes(1));
+		await conn.disconnect();
+		const closesBeforeConnect = clientClose.mock.calls.length;
+		finishConnect();
+
+		await expect(call).rejects.toBe(sessionLost);
+		expect(clientClose.mock.calls.length).toBe(closesBeforeConnect + 1);
+		expect(clientCallTool).toHaveBeenCalledTimes(1);
 	});
 
 	it('passes resetTimeoutOnProgress: true to the SDK client so stalled calls die at the idle deadline', async () => {
