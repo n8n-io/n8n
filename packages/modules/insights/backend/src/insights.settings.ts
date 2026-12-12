@@ -12,7 +12,7 @@ export class InsightsSettings {
 	) {}
 
 	async settings() {
-		const earliest = await this.insightsByPeriodRepository.getEarliestDataDate();
+		const earliest = await this.insightsByPeriodRepository.getEarliestDataDate({});
 		return {
 			summary: this.licenseState.isInsightsSummaryLicensed(),
 			dashboard: this.licenseState.isInsightsDashboardLicensed(),

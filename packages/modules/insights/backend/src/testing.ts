@@ -20,8 +20,8 @@ export async function compactInsights(signal: AbortSignal) {
 }
 
 export async function getCompactedInsightsByWorkflow(workflowId: string) {
-	return await Container.get(InsightsByPeriodRepository).find({
-		where: { metadata: { workflowId } },
-		relations: ['metadata'],
-	});
+	return await Container.get(InsightsByPeriodRepository).findFixtureByWorkflowIdWithMetadata(
+		workflowId,
+		{},
+	);
 }

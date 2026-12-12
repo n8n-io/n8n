@@ -4,7 +4,6 @@ import { Service } from '@n8n/di';
 import { sleep } from '@n8n/utils/sleep';
 
 import { InsightsByPeriodRepository } from './insights-by-period.repository';
-import { InsightsRawRepository } from './insights-raw.repository';
 import { InsightsConfig } from './insights.config';
 
 type CompactionRunState = {
@@ -26,7 +25,6 @@ type CompactionStopReason = 'max-batches' | 'max-runtime' | 'aborted';
 export class InsightsCompactionService {
 	constructor(
 		private readonly insightsByPeriodRepository: InsightsByPeriodRepository,
-		private readonly insightsRawRepository: InsightsRawRepository,
 		private readonly insightsConfig: InsightsConfig,
 		private readonly logger: Logger,
 	) {
@@ -180,50 +178,39 @@ export class InsightsCompactionService {
 	 * Compacts raw data to hourly aggregates
 	 */
 	async compactRawToHour() {
-		// Build the query to gather raw insights data for the batch
-		const batchQuery = this.insightsRawRepository.getRawInsightsBatchQuery(
+		return await this.insightsByPeriodRepository.compactRawDataIntoHour(
 			this.insightsConfig.compactionBatchSize,
 			{},
 		);
-
-		return await this.insightsByPeriodRepository.compactSourceDataIntoInsightPeriod({
-			sourceBatchQuery: batchQuery,
-			sourceTableName: this.insightsRawRepository.getTableName({}),
-			periodUnitToCompactInto: 'hour',
-		});
 	}
 
 	/**
 	 * Compacts hourly data to daily aggregates
 	 */
 	async compactHourToDay() {
-		// get hour data query for batching
-		const batchQuery = this.insightsByPeriodRepository.getPeriodInsightsBatchQuery({
-			periodUnitToCompactFrom: 'hour',
-			compactionBatchSize: this.insightsConfig.compactionBatchSize,
-			maxAgeInDays: this.insightsConfig.compactionHourlyToDailyThresholdDays,
-		});
-
-		return await this.insightsByPeriodRepository.compactSourceDataIntoInsightPeriod({
-			sourceBatchQuery: batchQuery,
-			periodUnitToCompactInto: 'day',
-		});
+		return await this.insightsByPeriodRepository.compactPeriodDataIntoPeriod(
+			{
+				periodUnitToCompactFrom: 'hour',
+				periodUnitToCompactInto: 'day',
+				compactionBatchSize: this.insightsConfig.compactionBatchSize,
+				maxAgeInDays: this.insightsConfig.compactionHourlyToDailyThresholdDays,
+			},
+			{},
+		);
 	}
 
 	/**
 	 * Compacts daily data to weekly aggregates
 	 */
 	async compactDayToWeek() {
-		// get daily data query for batching
-		const batchQuery = this.insightsByPeriodRepository.getPeriodInsightsBatchQuery({
-			periodUnitToCompactFrom: 'day',
-			compactionBatchSize: this.insightsConfig.compactionBatchSize,
-			maxAgeInDays: this.insightsConfig.compactionDailyToWeeklyThresholdDays,
-		});
-
-		return await this.insightsByPeriodRepository.compactSourceDataIntoInsightPeriod({
-			sourceBatchQuery: batchQuery,
-			periodUnitToCompactInto: 'week',
-		});
+		return await this.insightsByPeriodRepository.compactPeriodDataIntoPeriod(
+			{
+				periodUnitToCompactFrom: 'day',
+				periodUnitToCompactInto: 'week',
+				compactionBatchSize: this.insightsConfig.compactionBatchSize,
+				maxAgeInDays: this.insightsConfig.compactionDailyToWeeklyThresholdDays,
+			},
+			{},
+		);
 	}
 }
