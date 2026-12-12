@@ -533,7 +533,7 @@ describe('SourceControlGitService', () => {
 						'http.lowSpeedLimit=1000',
 						'http.lowSpeedTime=30',
 					],
-					unsafe: { allowUnsafeCredentialHelper: true },
+					allowConfig: ['credential.helper'],
 					allowEnvironment: ['GIT_TERMINAL_PROMPT'],
 				}),
 			);
@@ -576,7 +576,6 @@ describe('SourceControlGitService', () => {
 			expect(simpleGit).toHaveBeenCalledWith(
 				expect.objectContaining({
 					config: ['core.symlinks=false'],
-					unsafe: { allowUnsafeSshCommand: true },
 					allowEnvironment: ['GIT_SSH_COMMAND', 'GIT_TERMINAL_PROMPT'],
 				}),
 			);

@@ -138,7 +138,7 @@ export class SourceControlGitService {
 			const httpsGitOptions = {
 				...this.gitOptions,
 				config,
-				unsafe: { allowUnsafeCredentialHelper: true },
+				allowConfig: ['credential.helper'],
 				allowEnvironment: ['GIT_TERMINAL_PROMPT'],
 			};
 
@@ -157,7 +157,6 @@ export class SourceControlGitService {
 			// This is safe because the command is constructed internally above, not from user input.
 			this.git = simpleGit({
 				...this.gitOptions,
-				unsafe: { allowUnsafeSshCommand: true },
 				allowEnvironment: ['GIT_SSH_COMMAND', 'GIT_TERMINAL_PROMPT'],
 			})
 				.env('GIT_SSH_COMMAND', sshCommand)
