@@ -3,6 +3,7 @@ import { requestPath } from 'n8n-workflow';
 
 import { updateDisplayOptions } from '@utils/utilities';
 
+import { getResourceId } from '../../helpers/utils';
 import { googleApiRequest } from '../../transport';
 import { folderNoRootRLC } from '../common.descriptions';
 
@@ -42,9 +43,7 @@ export const description = updateDisplayOptions(displayOptions, properties);
 export async function execute(this: IExecuteFunctions, i: number): Promise<INodeExecutionData[]> {
 	const returnData: INodeExecutionData[] = [];
 
-	const folderId = this.getNodeParameter('folderNoRootId', i, undefined, {
-		extractValue: true,
-	}) as string;
+	const folderId = getResourceId.call(this, 'folderNoRootId', i);
 
 	const deletePermanently = this.getNodeParameter('options.deletePermanently', i, false) as boolean;
 

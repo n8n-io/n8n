@@ -4,6 +4,13 @@ import type { Readable } from 'stream';
 
 import { RLC_DRIVE_DEFAULT, RLC_FOLDER_DEFAULT, UPLOAD_CHUNK_SIZE } from './interfaces';
 
+export function getResourceId(this: IExecuteFunctions, parameterName: string, i: number): string {
+	const value = this.getNodeParameter(parameterName, i, undefined, {
+		extractValue: true,
+	});
+	return typeof value === 'string' ? value.trim() : (value as string);
+}
+
 export function prepareQueryString(fields: string[] | undefined) {
 	let queryFields = 'id, name';
 	if (fields) {

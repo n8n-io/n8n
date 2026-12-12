@@ -130,4 +130,84 @@ describe('test GoogleDriveV2: file download', () => {
 			{ encoding: 'arraybuffer', json: false, returnFullResponse: true, useStream: true },
 		);
 	});
+
+	it('should trim surrounding whitespace from file ID', async () => {
+		const nodeParameters = {
+			operation: 'download',
+			fileId: {
+				__rl: true,
+				value: ' fileIDxxxxxx ',
+				mode: 'id',
+			},
+			options: {},
+		};
+
+		const fakeExecuteFunction = createMockExecuteFunction(nodeParameters, driveNode);
+
+		await download.execute.call(fakeExecuteFunction, 0, { json: {} });
+
+		expect(transport.googleApiRequest).toHaveBeenCalledTimes(2);
+		expect(transport.googleApiRequest).toHaveBeenNthCalledWith(
+			1,
+			'GET',
+			requestPath`/drive/v3/files/fileIDxxxxxx`,
+			{},
+			{ fields: 'mimeType,name', supportsTeamDrives: true, supportsAllDrives: true },
+		);
+		expect(transport.googleApiRequest).toHaveBeenNthCalledWith(
+			2,
+			'GET',
+			requestPath`/drive/v3/files/fileIDxxxxxx`,
+			{},
+			{ alt: 'media', supportsAllDrives: true },
+			undefined,
+			{ encoding: 'arraybuffer', json: false, returnFullResponse: true, useStream: true },
+		);
+	});
+
+	it('should trim surrounding whitespace from file ID when exporting Google Docs', async () => {
+		const nodeParameters = {
+			operation: 'download',
+			fileId: {
+				__rl: true,
+				value: 'fileIDxxxxxx ',
+				mode: 'id',
+			},
+			options: {},
+		};
+
+		(transport.googleApiRequest as Mock)
+			.mockResolvedValueOnce({ mimeType: 'application/vnd.google-apps.document', name: 'test' })
+			.mockResolvedValueOnce({
+				headers: {
+					'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+				},
+				body: Buffer.from(''),
+			});
+
+		const fakeExecuteFunction = createMockExecuteFunction(nodeParameters, driveNode);
+
+		await download.execute.call(fakeExecuteFunction, 0, { json: {} });
+
+		expect(transport.googleApiRequest).toHaveBeenCalledTimes(2);
+		expect(transport.googleApiRequest).toHaveBeenNthCalledWith(
+			1,
+			'GET',
+			requestPath`/drive/v3/files/fileIDxxxxxx`,
+			{},
+			{ fields: 'mimeType,name', supportsTeamDrives: true, supportsAllDrives: true },
+		);
+		expect(transport.googleApiRequest).toHaveBeenNthCalledWith(
+			2,
+			'GET',
+			requestPath`/drive/v3/files/fileIDxxxxxx/export`,
+			{},
+			{
+				mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+				supportsAllDrives: true,
+			},
+			undefined,
+			{ encoding: 'arraybuffer', json: false, returnFullResponse: true, useStream: true },
+		);
+	});
 });
