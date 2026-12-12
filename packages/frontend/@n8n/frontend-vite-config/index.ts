@@ -100,9 +100,10 @@ export const frontendModuleAliases = (packagesDir: string): Alias[] =>
 	expand(packagesDir, modulePackages);
 
 /**
- * `n8n-workflow` imports `astVisit` from `@n8n/tournament` for its expression sandbox.
- * `@n8n/tournament` has no `paths` entry in `editor-ui/tsconfig.json`. The table above must agree
- * with those paths, so it cannot go in that table.
+ * `n8n-workflow` imports `astVisit` from `@n8n/tournament/transform` for its expression sandbox,
+ * and the editor loads `@n8n/tournament` for the legacy engine. `@n8n/tournament` has no `paths`
+ * entry in `editor-ui/tsconfig.json`. The table above must agree with those paths, so it cannot go
+ * in that table.
  *
  * The `dist` of `@n8n/tournament` is CJS. Vite skips optimizeDeps for a linked workspace package,
  * so the dev server sends that file as it is. The browser then fails to parse a named export from
