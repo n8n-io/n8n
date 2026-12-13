@@ -277,6 +277,8 @@ export class CloudBrowserSessionManager {
 
 		// Read before the provider answers: the link shows the window that was current then.
 		const windowId = currentWindow(connected);
+		// The last window closed. A site can open the next one, so the client asks again.
+		if (windowId === undefined) return { status: 'starting' };
 		let liveViewUrl: string;
 		try {
 			liveViewUrl = await connected.provider.getLiveViewUrl(
@@ -397,16 +399,18 @@ export class CloudBrowserSessionManager {
 
 	/** The window that the live view shows. Without a pop-up, the link of the whole session shows the first window. */
 	private async liveViewTargetId(connected: ConnectedSession) {
-		if (connected.windows.length === 1) return undefined;
+		const current = currentWindow(connected);
+		if (connected.windows.length === 1 || current === undefined) return undefined;
 		const { adapter } = connected.toolkit.connection.getConnection();
-		return await adapter.getTargetId?.(currentWindow(connected));
+		return await adapter.getTargetId?.(current);
 	}
 
 	/** Points the tools at the current window. A running call stays on its window until it returns. */
 	private moveToCurrentWindow(connected: ConnectedSession) {
-		if (connected.pendingCalls > 0 || connected.windows.length === 0) return;
+		const current = currentWindow(connected);
+		if (connected.pendingCalls > 0 || current === undefined) return;
 		try {
-			connected.toolkit.connection.getConnection().activePageId = currentWindow(connected);
+			connected.toolkit.connection.getConnection().activePageId = current;
 		} catch (error) {
 			// The connection is gone. Its own hook releases the session.
 			this.logger.debug('Failed to move the cloud browser tools to the current window', {
@@ -511,7 +515,8 @@ export class CloudBrowserSessionManager {
 	}
 }
 
-function currentWindow({ windows }: ConnectedSession) {
+/** The window the tools act on, or nothing when every window closed. */
+function currentWindow({ windows }: ConnectedSession): string | undefined {
 	return windows[windows.length - 1];
 }
 

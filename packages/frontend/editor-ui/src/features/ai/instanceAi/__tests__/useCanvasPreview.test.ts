@@ -3032,7 +3032,10 @@ describe('useCanvasPreview', () => {
 
 			ctx.openCloudBrowserTab('task-1');
 
-			expect(ctx.browserTabs.value[0].userAction).toEqual({ reason: 'Log in, please' });
+			expect(ctx.browserTabs.value[0].userAction).toEqual({
+				reason: 'Log in, please',
+				userHasControl: true,
+			});
 		});
 
 		test('does not save browser tabs', async () => {

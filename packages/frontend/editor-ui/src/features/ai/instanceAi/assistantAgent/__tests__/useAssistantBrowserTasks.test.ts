@@ -3,16 +3,19 @@ import { effectScope, ref } from 'vue';
 
 import { useAssistantBrowserTasks } from '../useAssistantBrowserTasks';
 
-const { cancelSystemAgentBackgroundJob, returnSystemAgentBackgroundJobBrowserControl } = vi.hoisted(
-	() => ({
-		cancelSystemAgentBackgroundJob: vi.fn(),
-		returnSystemAgentBackgroundJobBrowserControl: vi.fn(),
-	}),
-);
+const {
+	cancelSystemAgentBackgroundJob,
+	returnSystemAgentBackgroundJobBrowserControl,
+	takeSystemAgentBackgroundJobBrowserControl,
+} = vi.hoisted(() => ({
+	cancelSystemAgentBackgroundJob: vi.fn(),
+	returnSystemAgentBackgroundJobBrowserControl: vi.fn(),
+	takeSystemAgentBackgroundJobBrowserControl: vi.fn(),
+}));
 vi.mock('@/features/agents/composables/useAgentApi', () => ({
 	cancelSystemAgentBackgroundJob,
 	returnSystemAgentBackgroundJobBrowserControl,
-	takeSystemAgentBackgroundJobBrowserControl: vi.fn(),
+	takeSystemAgentBackgroundJobBrowserControl,
 }));
 
 const { showError } = vi.hoisted(() => ({ showError: vi.fn() }));
@@ -49,7 +52,21 @@ describe('useAssistantBrowserTasks', () => {
 	beforeEach(() => {
 		cancelSystemAgentBackgroundJob.mockReset();
 		returnSystemAgentBackgroundJobBrowserControl.mockReset();
+		takeSystemAgentBackgroundJobBrowserControl.mockReset();
 		showError.mockReset();
+	});
+
+	it('gives the user control of the browser of the job', async () => {
+		const { takeControl } = setup([job()]);
+
+		await takeControl('job-1');
+
+		expect(takeSystemAgentBackgroundJobBrowserControl).toHaveBeenCalledWith(
+			restApiContext,
+			'assistant',
+			'thread-1',
+			'job-1',
+		);
 	});
 
 	// The job list can be older than the job, so the server decides if the job waits for the user.

@@ -1,7 +1,12 @@
 import type { AgentBackgroundJobsResponse } from '@n8n/api-types';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 
-import { cancelSystemAgentBackgroundJob, getSystemAgentBackgroundJobLiveView } from './useAgentApi';
+import {
+	cancelSystemAgentBackgroundJob,
+	getSystemAgentBackgroundJobLiveView,
+	returnSystemAgentBackgroundJobBrowserControl,
+	takeSystemAgentBackgroundJobBrowserControl,
+} from './useAgentApi';
 
 const { makeRestApiRequest } = vi.hoisted(() => ({ makeRestApiRequest: vi.fn() }));
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
@@ -51,5 +56,35 @@ describe('useAgentApi system agent background jobs', () => {
 			'/agents/system/assistant/chat/thread%2F1/background-tasks/job%201/cancel',
 		);
 		expect(result).toEqual(jobs);
+	});
+
+	it('takes control of the browser of a job through the encoded system chat path', async () => {
+		await takeSystemAgentBackgroundJobBrowserControl(context, 'assistant', 'thread/1', 'job 1');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'POST',
+			'/agents/system/assistant/chat/thread%2F1/background-tasks/job%201/cloud-browser/take-control',
+		);
+	});
+
+	it.each([
+		['with the note', 'Use the work account.', { note: 'Use the work account.' }],
+		['without a note', undefined, {}],
+	])('gives control of the browser of a job back %s', async (_, note, body) => {
+		await returnSystemAgentBackgroundJobBrowserControl(
+			context,
+			'assistant',
+			'thread/1',
+			'job 1',
+			note,
+		);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'POST',
+			'/agents/system/assistant/chat/thread%2F1/background-tasks/job%201/cloud-browser/return-control',
+			body,
+		);
 	});
 });

@@ -392,21 +392,30 @@ describe('CloudBrowserSessionManager', () => {
 	});
 
 	describe('user control', () => {
-		it('keeps the session for 30 minutes while the user has control, then closes it for that reason', async () => {
-			const { toolkit, connection } = fakeToolkit();
-			createBrowserTools.mockReturnValue(toolkit);
-			await manager.start(scope);
+		it.each([
+			['the agent asks', (m: CloudBrowserSessionManager) => m.requestUserTakeover('thread-1')],
+			[
+				'the user takes over',
+				(m: CloudBrowserSessionManager) => m.giveControlToUser('thread-1', 'user-1'),
+			],
+		])(
+			'keeps the session for 30 minutes when %s, then closes it for that reason',
+			async (_, giveControl) => {
+				const { toolkit, connection } = fakeToolkit();
+				createBrowserTools.mockReturnValue(toolkit);
+				await manager.start(scope);
 
-			expect(manager.requestUserTakeover('thread-1')).toBe(true);
-			await vi.advanceTimersByTimeAsync(USER_CONTROL_MS - 1000);
-			expect(connection.disconnect).not.toHaveBeenCalled();
+				expect(giveControl(manager)).toBe(true);
+				await vi.advanceTimersByTimeAsync(USER_CONTROL_MS - 1000);
+				expect(connection.disconnect).not.toHaveBeenCalled();
 
-			await vi.advanceTimersByTimeAsync(1000);
+				await vi.advanceTimersByTimeAsync(1000);
 
-			expect(connection.disconnect).toHaveBeenCalledTimes(1);
-			expect(provider.releaseSession).toHaveBeenCalledWith(scope, 'sess-1');
-			expect(manager.closedReason('thread-1')).toBe('userControlTimeout');
-		});
+				expect(connection.disconnect).toHaveBeenCalledTimes(1);
+				expect(provider.releaseSession).toHaveBeenCalledWith(scope, 'sess-1');
+				expect(manager.closedReason('thread-1')).toBe('userControlTimeout');
+			},
+		);
 
 		it('goes back to the idle time of 15 minutes when the user gives control back', async () => {
 			const { toolkit, connection } = fakeToolkit();
@@ -693,6 +702,16 @@ describe('CloudBrowserSessionManager', () => {
 				windowId: 'page-2',
 			});
 			expect(provider.getLiveViewUrl).toHaveBeenCalledWith(scope, 'sess-1', 'target-of-page-2');
+		});
+
+		it('says that the session is starting while it has no window', async () => {
+			const { toolkit, changeWindow } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			changeWindow('closed', 'page-1');
+
+			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({ status: 'starting' });
+			expect(provider.getLiveViewUrl).not.toHaveBeenCalled();
 		});
 
 		it('gives the link of the whole session when the browser cannot name its windows', async () => {

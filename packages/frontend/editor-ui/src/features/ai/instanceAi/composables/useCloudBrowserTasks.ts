@@ -52,7 +52,10 @@ function userActionOf(node: InstanceAiAgentNode): CloudBrowserTask['userAction']
 	);
 	const reason = request?.args.reason;
 	if (typeof reason !== 'string') return undefined;
-	return request?.args.isLoginRequest === true ? { reason, isLoginRequest: true } : { reason };
+	// The request gives the user control of the browser at once.
+	return request?.args.isLoginRequest === true
+		? { reason, isLoginRequest: true, userHasControl: true }
+		: { reason, userHasControl: true };
 }
 
 function taskStateOf(node: InstanceAiAgentNode): CloudBrowserTask['state'] | undefined {
