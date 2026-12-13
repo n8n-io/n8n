@@ -52,7 +52,6 @@ import {
 	type AgentExecutionThreadKeyset,
 	type AgentExecutionThreadKeysetPage,
 } from '../repositories/agent-execution-thread.repository';
-import { AgentRepository } from '../repositories/agent.repository';
 import { AgentThreadGrantRepository } from '../repositories/agent-thread-grant.repository';
 import type { StoredAttachmentRef } from '../types/agent-chat-attachment';
 import type { AgentExecutionAdmission } from '../types/agent-queued-message';
@@ -68,6 +67,7 @@ import {
 } from '../utils/agent-thread-access';
 import { canUseSystemAgent } from './system-agent-access';
 import { SystemAgentHostEventChannel } from './system-agent-host-events';
+import { SystemAgentRegistrationService } from './system-agent-registration.service';
 import { SystemAgentRegistry } from './system-agent-registry';
 import type {
 	SystemAgentAfterThreadDeletion,
@@ -181,7 +181,7 @@ export class SystemAgentExecutionService {
 		private readonly fileBridge: AgentFileBridge,
 		private readonly binaryDataAccess: BinaryDataAccessService,
 		private readonly backgroundRunner: SubAgentBackgroundRunner,
-		private readonly agentRepository: AgentRepository,
+		private readonly agentRegistrationService: SystemAgentRegistrationService,
 		private readonly credentialsService: CredentialsService,
 		private readonly agentRunTracing: AgentRunTracingService,
 		private readonly cloudBrowserAvailability: CloudBrowserAvailabilityService,
@@ -1167,18 +1167,18 @@ export class SystemAgentExecutionService {
 				}
 			},
 			startBackgroundJob: async ({ subAgentId, title, goal, context }) => {
-				const isDeclared = provider.subAgents?.some((subAgent) => subAgent.id === subAgentId);
-				if (!isDeclared) {
+				const subAgent = provider.subAgents?.find(({ id }) => id === subAgentId);
+				if (!subAgent) {
 					throw new NotFoundError(`"${subAgentId}" is not a sub-agent of this agent`);
 				}
 
-				const agent = await this.agentRepository.findInstanceAgentById(subAgentId);
-				if (!agent) {
-					throw new NotFoundError(`Sub-agent "${subAgentId}" not found`);
-				}
-				if (!agent.schema) {
-					throw new UserError(`Sub-agent "${subAgentId}" has no config`);
-				}
+				// The first job makes the row, so instances that never start a job have none.
+				await this.agentRegistrationService.ensureInstanceAgent(
+					subAgent.id,
+					subAgent.name,
+					subAgent.config,
+					'first-use',
+				);
 
 				return await this.backgroundRunner.spawn(
 					{

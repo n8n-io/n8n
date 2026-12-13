@@ -454,8 +454,8 @@ export interface SystemAgentProvider<TLease = unknown> {
 	readonly name: string;
 	/**
 	 * Sub-agents that this agent starts as background jobs, and the only ones it can start.
-	 * Each is an instance agent: its row is made with the agent's row, and the runtime builds
-	 * it from `config`.
+	 * Each is an instance agent: its row is made when its first job starts, and the runtime
+	 * builds it from `config`.
 	 */
 	readonly subAgents?: ReadonlyArray<{ id: string; name: string; config: StoredAgentConfig }>;
 	/** The sandbox workspace source. Without a source, the turns of the agent have no sandbox. */
