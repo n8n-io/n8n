@@ -88,10 +88,12 @@ describe('credential reads of one execution', () => {
 		resolve.mockRestore();
 	});
 
-	it('reads the credential once for several input items', async () => {
+	// A credential field can be an expression that resolves per item
+	it('reads the credential once for each input item', async () => {
 		const { ctx, getCredentials } = execution({ operation: 'get', entityKey: '11' }, 3);
 		await new SapOData().execute.call(ctx);
-		expect(getCredentials).toHaveBeenCalledTimes(1);
+		expect(getCredentials).toHaveBeenCalledTimes(3);
+		expect(getCredentials.mock.calls.map(([, item]) => item)).toEqual([0, 1, 2]);
 	});
 });
 
