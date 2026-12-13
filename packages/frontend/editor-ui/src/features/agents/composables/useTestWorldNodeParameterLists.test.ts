@@ -104,7 +104,7 @@ describe('useTestWorldNodeParameterLists', () => {
 	});
 
 	it('drops a list of the chat that the builder showed before', async () => {
-		let answer: (value: { result: unknown[]; hint?: string }) => void = () => {};
+		let answer: (value: Awaited<ReturnType<typeof getAgentTestWorldList>>) => void = () => {};
 		vi.mocked(getAgentTestWorldList).mockReturnValueOnce(
 			new Promise((resolve) => (answer = resolve)),
 		);
