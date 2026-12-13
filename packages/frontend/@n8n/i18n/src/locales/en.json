@@ -8003,8 +8003,6 @@
 	"agents.modelPicker.hidden.description": "Turn on a provider in the Providers menu to see its models.",
 	"agents.modelPicker.provider.shown": "shown",
 	"agents.modelPicker.provider.hidden": "hidden",
-	"agents.modelPicker.modelChanged.title": "Model changed",
-	"agents.modelPicker.modelChanged.description": "{model} is not available with {credential}. The agent now uses {replacement}.",
 	"agents.modelSelector.connected": "Connected",
 	"agents.modelSelector.defaultLabel": "Select model",
 	"agents.modelSelector.includedInN8n": "Included in n8n",

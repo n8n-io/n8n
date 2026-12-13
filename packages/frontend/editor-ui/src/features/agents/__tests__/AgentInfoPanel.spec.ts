@@ -1,5 +1,5 @@
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
-import { flushPromises, mount } from '@vue/test-utils';
+import { mount } from '@vue/test-utils';
 import type * as VueUse from '@vueuse/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
@@ -151,23 +151,17 @@ vi.mock('../composables/useModelCatalog', () => ({
 	useModelCatalog: () => ({
 		getModelInfo: (provider: string, model: string) => modelCatalog.value[provider]?.models[model],
 		ensureLoaded: ensureLoadedMock,
-		getVerificationStatus: () => 'resolved',
-		// `credential-3` can call only Claude 3 Haiku.
-		getModelsForPicker: (credentials: Record<string, string | null> | null) => ({
+		getModelsForPicker: () => ({
 			anthropic: {
 				models: [
-					...(credentials?.anthropic === 'credential-3'
-						? []
-						: [
-								{
-									provider: 'anthropic',
-									model: 'claude-sonnet-5-5',
-									name: 'Claude Sonnet 5.5',
-									description: null,
-									createdAt: null,
-									metadata: { functionCalling: true, available: true },
-								},
-							]),
+					{
+						provider: 'anthropic',
+						model: 'claude-sonnet-5-5',
+						name: 'Claude Sonnet 5.5',
+						description: null,
+						createdAt: null,
+						metadata: { functionCalling: true, available: true },
+					},
 					{
 						provider: 'anthropic',
 						model: 'claude-3-haiku',
@@ -922,38 +916,5 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		} finally {
 			missingCredentialIds.clear();
 		}
-	});
-
-	it('keeps the model when the new credential can run it', async () => {
-		pickerFlag.value = true;
-		const wrapper = mountModelPanel(config);
-
-		wrapper
-			.findComponent({ name: 'AgentModelPicker' })
-			.vm.$emit('select-credential', 'anthropic', 'credential-2');
-		await flushPromises();
-
-		expect(wrapper.emitted('update:config')?.at(-1)?.[0]).toEqual({ credential: 'credential-2' });
-		expect(wrapper.find('[data-testid="agent-model-changed-notice"]').exists()).toBe(false);
-	});
-
-	it('moves to a model of the new credential when it cannot run the current one', async () => {
-		pickerFlag.value = true;
-		getDefaultModelForPickerMock.mockImplementation((credentials) =>
-			(credentials as Record<string, string>)?.anthropic === 'credential-3'
-				? { provider: 'anthropic', model: 'claude-3-haiku', name: 'Claude 3 Haiku' }
-				: null,
-		);
-		const wrapper = mountModelPanel(config);
-
-		wrapper
-			.findComponent({ name: 'AgentModelPicker' })
-			.vm.$emit('select-credential', 'anthropic', 'credential-3');
-		await flushPromises();
-
-		const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Partial<AgentJsonConfig>;
-		expect(last.model).toBe('anthropic/claude-3-haiku');
-		expect(last.credential).toBe('credential-3');
-		expect(wrapper.find('[data-testid="agent-model-changed-notice"]').exists()).toBe(true);
 	});
 });

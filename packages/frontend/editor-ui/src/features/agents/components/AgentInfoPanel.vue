@@ -75,14 +75,8 @@ const i18n = useI18n();
 const instructionsEditorId = useId();
 const usersStore = useUsersStore();
 const { showError } = useToast();
-const {
-	getModelInfo,
-	ensureLoaded,
-	getModelsForPicker,
-	getDefaultModelForPicker,
-	getVerificationStatus,
-	isLoading,
-} = useModelCatalog();
+const { getModelInfo, ensureLoaded, getModelsForPicker, getDefaultModelForPicker, isLoading } =
+	useModelCatalog();
 
 const projectId = useAgentProjectId(() => props.projectId);
 const isModelPickerEnabled = useAgentModelPickerFlag();
@@ -147,10 +141,6 @@ const pendingDefaultProvider = ref<AgentModelProvider | null>(null);
 // True while the current model was auto-applied by the resolver (not yet
 // touched by the user). Drives the “you can change it” hint under the picker.
 const defaultModelHint = ref(false);
-/** Set when a credential switch replaced a model that the new credential cannot run. */
-const modelChangedNotice = ref<{ model: string; credential: string; replacement: string } | null>(
-	null,
-);
 
 const filteredAgents = computed<AgentModelsByProvider>(() =>
 	getModelsForPicker(effectiveCredentials.value),
@@ -249,16 +239,11 @@ const isCredentialMissing = computed(() => {
 	);
 });
 
-function onModelChange(
-	selection: AgentModelSelection,
-	source: 'user' | 'auto' = 'user',
-	credentialOverride?: string,
-) {
+function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' = 'user') {
 	const credentialId =
-		credentialOverride ??
-		(source === 'user'
+		source === 'user'
 			? pickerCredentials.value?.[selection.provider]
-			: effectiveCredentials.value?.[selection.provider]);
+			: effectiveCredentials.value?.[selection.provider];
 	if (!credentialId) {
 		showError(new Error(i18n.baseText('credentials.noResults')), i18n.baseText('error'));
 		return;
@@ -282,7 +267,6 @@ function onModelChange(
 	// A default applied by the resolver surfaces a hint so the user knows they
 	// can change it; any explicit user pick clears the hint.
 	defaultModelHint.value = source === 'auto';
-	modelChangedNotice.value = null;
 	if (selection.provider === 'ollama' && pendingOllamaCredential.value) {
 		selectCredential('ollama', credentialId);
 		pendingOllamaCredential.value = null;
@@ -358,67 +342,6 @@ function onSelectCredential(provider: AgentModelProvider, credentialId: string |
 	}
 }
 
-/**
- * A credential switch for the provider of the agent's model. It waits for the
- * models of the new credential, so that the agent never saves a model that the
- * credential cannot run.
- */
-const pendingCredentialSwitch = ref<{ provider: AgentModelProvider; credentialId: string } | null>(
-	null,
-);
-
-function onPickerSelectCredential(provider: AgentModelProvider, credentialId: string) {
-	const current = parseModelString(modelToString(props.config?.model));
-	if (provider === 'ollama' || current?.provider !== provider) {
-		onSelectCredential(provider, credentialId);
-		return;
-	}
-	selectCredential(provider, credentialId);
-	pendingCredentialSwitch.value = { provider, credentialId };
-}
-
-watch(
-	() => {
-		const pending = pendingCredentialSwitch.value;
-		if (!pending || !projectId.value) return null;
-		const credentials = { ...pickerCredentials.value, [pending.provider]: pending.credentialId };
-		return {
-			...pending,
-			status: getVerificationStatus(projectId.value, pending.provider, pending.credentialId),
-			models: getModelsForPicker(credentials)[pending.provider]?.models ?? [],
-			defaultModel: getDefaultModelForPicker(credentials, pending.provider),
-		};
-	},
-	(state) => {
-		if (!state || state.status === 'idle' || state.status === 'loading') return;
-		pendingCredentialSwitch.value = null;
-
-		const current = parseModelString(modelToString(props.config?.model));
-		// The list falls back to the public catalog when the provider cannot verify
-		// the credential, so a model in the list is the best answer there is.
-		const replacement =
-			current && !state.models.some((model) => model.model === current.name)
-				? (state.defaultModel ?? state.models[0])
-				: undefined;
-		if (!current || !replacement) {
-			emit('update:config', { credential: state.credentialId });
-			return;
-		}
-
-		const credentialName =
-			state.credentialId === AI_GATEWAY_MANAGED_TAG
-				? gatewayCreditsName.value
-				: (credentialsStore.getCredentialById(state.credentialId)?.name ?? state.credentialId);
-		const previousName = selectedAgent.value?.name ?? current.name;
-		onModelChange(replacement, 'user', state.credentialId);
-		modelChangedNotice.value = {
-			model: previousName,
-			credential: credentialName,
-			replacement: replacement.name,
-		};
-	},
-);
-
 const instructions = ref(props.config?.instructions ?? '');
 const instructionsEditor = ref<InstanceType<typeof N8nMarkdownEditor>>();
 const modelSelector = ref<InstanceType<typeof AgentModelSelector>>();
@@ -488,7 +411,7 @@ defineExpose({ focusInstructions, focusModel });
 						:is-loading="isLoading"
 						data-testid="agent-model-picker"
 						@change="onModelChange"
-						@select-credential="onPickerSelectCredential"
+						@select-credential="onSelectCredential"
 					/>
 					<AgentModelSelector
 						v-else
@@ -528,32 +451,6 @@ defineExpose({ focusInstructions, focusModel });
 								:title="i18n.baseText('agents.builder.agent.model.defaultSelected.dismiss')"
 								data-testid="agent-default-model-hint-dismiss"
 								@click="defaultModelHint = false"
-							/>
-						</div>
-					</N8nCallout>
-					<N8nCallout
-						v-if="modelChangedNotice && !props.disabled"
-						theme="info"
-						slim
-						:class="$style.defaultHint"
-						data-testid="agent-model-changed-notice"
-					>
-						<div :class="$style.defaultHintBody">
-							<span :class="$style.defaultHintText">
-								<strong>{{ i18n.baseText('agents.modelPicker.modelChanged.title') }}</strong>
-								{{
-									i18n.baseText('agents.modelPicker.modelChanged.description', {
-										interpolate: modelChangedNotice,
-									})
-								}}
-							</span>
-							<N8nIconButton
-								icon="x"
-								variant="ghost"
-								size="small"
-								:title="i18n.baseText('agents.builder.agent.model.defaultSelected.dismiss')"
-								data-testid="agent-model-changed-notice-dismiss"
-								@click="modelChangedNotice = null"
 							/>
 						</div>
 					</N8nCallout>
