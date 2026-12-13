@@ -4632,5 +4632,6 @@ window.NORRA.I18N.es = Object.assign(window.NORRA.I18N.es || {}, {
   "Danach nach Nutzung": "Después, por uso",
   "Nach der Einrichtung zahlen Sie nur, was genutzt wird.": "Tras la configuración, solo paga lo que se usa.",
   "Monatlich kündbar, ohne Mindestlaufzeit.": "Cancelable mensualmente, sin permanencia mínima.",
-  "Prinzip": "Principio"
+  "Prinzip": "Principio",
+  "Kundin": "Clienta"
 });

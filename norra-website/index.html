@@ -2302,67 +2302,126 @@
   @media (prefers-reduced-motion: reduce) { .vhero-still .vhero-video { animation: none; } }
 
   /* =====================================================================
-     KI-REZEPTIONIST (NORRA.receptionist): five steps as a connected flow, then reception today vs. with the agent
+     KI-REZEPTIONIST (NORRA.receptionist): five nodes on a hairline with a call looping through them
+     (NORRA.wireReception), the spoken line below, then today vs. with the agent
      ===================================================================== */
-  .rz-flow { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 12px; position: relative; counter-reset: none; }
-  .rz-step { position: relative; background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: calc(var(--radius) + 2px);
-    padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 6px; }
-  .rz-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-  .rz-ico { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center;
-    background: hsl(var(--chart-1) / .12); color: hsl(var(--chart-1)); }
-  .rz-n { font-family: var(--font-mono); font-size: 12px; color: hsl(var(--muted-foreground)); }
-  .rz-step h3 { font-size: 17px; margin: 0; letter-spacing: -0.01em; }
-  .rz-step p { margin: 0; font-size: 14px; line-height: 1.5; color: hsl(var(--muted-foreground)); }
-  .rz-step .rz-say { margin-top: auto; padding-top: 10px; font-size: 13px; color: hsl(var(--foreground)); font-style: italic;
-    border-top: 1px dashed hsl(var(--border)); }
-  /* connecting line: vertical on phones, horizontal from tablet up */
-  .rz-flow::before { content: ""; position: absolute; left: 37px; top: 24px; bottom: 24px; width: 2px; border-radius: 2px;
-    background: linear-gradient(hsl(var(--chart-1) / .5), hsl(var(--chart-1) / .08)); transform-origin: top; transform: scaleY(0);
-    transition: transform 1.2s cubic-bezier(.22,1,.36,1) .15s; }
-  .rz-flow.in::before { transform: none; }
-  .rz-flow .rz-step { opacity: 0; transform: translateY(12px); transition: opacity .55s cubic-bezier(.22,1,.36,1), transform .55s cubic-bezier(.22,1,.36,1);
-    transition-delay: calc(var(--i, 0) * 110ms + 80ms); }
-  .rz-flow.in .rz-step { opacity: 1; transform: none; }
-  @media (min-width: 760px) {
-    .rz-flow { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-    .rz-flow::before { left: 36px; right: 36px; top: 37px; bottom: auto; width: auto; height: 2px; transform: scaleX(0); transform-origin: left;
-      background: linear-gradient(90deg, hsl(var(--chart-1) / .5), hsl(var(--chart-1) / .1)); }
-    .rz-flow.in::before { transform: none; }
-    .rz-step { padding: 16px 14px 14px; }
-  }
-  @media (min-width: 760px) and (max-width: 1023px) { .rz-step h3 { font-size: 15px; } .rz-step p { font-size: 13px; } }
-  .rz-cmp { margin-top: 22px; background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: calc(var(--radius) + 2px); padding: 6px 6px 0; }
-  .rz-cmp-scroll { overflow-x: auto; }
-  .rz-t { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 520px; }
-  .rz-t th, .rz-t td { text-align: left; padding: 12px 14px; border-bottom: 1px solid hsl(var(--border)); vertical-align: top; }
-  .rz-t thead th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: hsl(var(--muted-foreground)); font-weight: 600; }
-  .rz-t thead th.rz-new { color: hsl(var(--chart-1)); }
-  .rz-t tbody th { font-weight: 600; white-space: nowrap; }
-  .rz-t td.rz-old { color: hsl(var(--muted-foreground)); }
-  .rz-t td.rz-new { background: hsl(var(--chart-1) / .06); font-weight: 500; }
-  .rz-t td.rz-new svg { color: hsl(var(--chart-1)); vertical-align: -2px; margin-right: 6px; }
-  .rz-t thead th.rz-new { background: hsl(var(--chart-1) / .06); border-radius: 10px 10px 0 0; }
-  .rz-t tbody tr:last-child th, .rz-t tbody tr:last-child td { border-bottom: 0; }
-  .rz-note { display: flex; gap: 8px; align-items: flex-start; margin: 0 -6px; padding: 12px 18px; font-size: 13px;
-    color: hsl(var(--muted-foreground)); border-top: 1px solid hsl(var(--border)); }
-  .rz-note svg { flex: none; margin-top: 2px; color: hsl(var(--chart-1)); }
-  .rz-sect .start-more { margin-top: 22px; display: flex; justify-content: center; }
-  @media (prefers-reduced-motion: reduce) {
-    .rz-flow::before, .rz-flow .rz-step { transition: none; transform: none; opacity: 1; }
-  }
+  .rz-flow { margin: 48px auto 0; max-width: 1120px; }
+  .rz-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .rz-step { position: relative; text-align: center; padding: 0 16px; cursor: default; }
+  /* connector to the next node, and its green fill once this step is done */
+  .rz-step:not(:last-child)::before, .rz-step:not(:last-child)::after { content: ""; position: absolute; top: 22px; height: 1px;
+    left: calc(50% + 30px); right: calc(-50% + 30px); background: hsl(var(--border)); }
+  .rz-step:not(:last-child)::after { background: hsl(var(--chart-1)); transform: scaleX(0); transform-origin: left;
+    transition: transform .55s cubic-bezier(.65,0,.35,1); }
+  .rz-step.done::after { transform: none; }
+  .rz-node { position: relative; width: 44px; height: 44px; margin: 0 auto 18px; border-radius: 50%; display: grid; place-items: center;
+    background: hsl(var(--background)); border: 1px solid hsl(var(--border)); color: hsl(var(--muted-foreground));
+    transition: background .4s, color .4s, border-color .4s, box-shadow .4s; }
+  .rz-node svg { width: 18px; height: 18px; }
+  .rz-step.done .rz-node { border-color: hsl(var(--chart-1) / .45); color: hsl(var(--chart-1)); }
+  .rz-step.on .rz-node { background: hsl(var(--chart-1)); border-color: hsl(var(--chart-1)); color: hsl(var(--background));
+    box-shadow: 0 0 0 6px hsl(var(--chart-1) / .12); transition-delay: .45s; }
+  .rz-step.on .rz-node::after { content: ""; position: absolute; inset: -1px; border-radius: 50%; border: 1px solid hsl(var(--chart-1));
+    animation: rzPing 2s cubic-bezier(0,0,.2,1) .7s infinite; opacity: 0; }
+  @keyframes rzPing { 0% { transform: scale(1); opacity: .55; } 100% { transform: scale(1.7); opacity: 0; } }
+  .rz-step h3 { font-size: 16px; font-weight: 600; margin: 0 0 6px; letter-spacing: -0.01em; transition: color .4s; }
+  .rz-step.on h3 { color: hsl(var(--chart-1)); transition-delay: .45s; }
+  .rz-txt { margin: 0 auto; max-width: 210px; font-size: 14px; line-height: 1.55; color: hsl(var(--muted-foreground)); }
+  /* the spoken line: one pill under the flow from tablet up; on phones each step shows its own */
+  .rz-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .rz-say p { margin: 0; }
+  .rz-live { margin-top: 36px; min-height: 46px; display: flex; justify-content: center; }
+  .rz-pill { display: inline-flex; align-items: center; gap: 10px; margin: 0; max-width: 100%; padding: 11px 20px 11px 16px; border-radius: 999px;
+    background: hsl(var(--card)); border: 1px solid hsl(var(--border)); box-shadow: 0 1px 2px hsl(220 20% 20% / .04), 0 8px 24px -12px hsl(220 20% 20% / .12);
+    opacity: 0; transform: translateY(6px); transition: opacity .32s ease, transform .32s cubic-bezier(.22,1,.36,1); }
+  .rz-pill.show { opacity: 1; transform: none; }
+  .rz-live-who { font-size: 12px; font-weight: 600; letter-spacing: .02em; color: hsl(var(--muted-foreground)); white-space: nowrap; }
+  .rz-live-q { font-size: 15px; color: hsl(var(--foreground)); }
+  .rz-wave { display: inline-flex; align-items: center; gap: 2px; height: 16px; }
+  .rz-wave i { display: block; width: 3px; height: 16px; border-radius: 2px; background: hsl(var(--chart-1)); transform: scaleY(.3);
+    animation: rzWave 1.1s ease-in-out infinite; }
+  .rz-wave i:nth-child(2) { animation-delay: -.9s; } .rz-wave i:nth-child(3) { animation-delay: -.5s; }
+  .rz-wave i:nth-child(4) { animation-delay: -.75s; } .rz-wave i:nth-child(5) { animation-delay: -.3s; }
+  @keyframes rzWave { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
+  .rz-mail { display: none; color: hsl(var(--chart-1)); }
+  .rz-pill.rz-note-on .rz-wave { display: none; }
+  .rz-pill.rz-note-on .rz-mail { display: inline-flex; }
+  .rz-pill.rz-note-on .rz-live-q { font-style: normal; }
+  @media (min-width: 760px) and (max-width: 1023px) { .rz-step { padding: 0 8px; } .rz-txt { font-size: 13px; } }
 
+  /* phones: a vertical line, text beside the nodes, each step with its own line */
+  @media (max-width: 759px) {
+    .rz-flow { margin-top: 32px; }
+    .rz-steps { grid-template-columns: 1fr; }
+    .rz-step { display: grid; grid-template-columns: 44px 1fr; column-gap: 16px; text-align: left; padding: 0 0 24px; }
+    .rz-step:last-child { padding-bottom: 0; }
+    .rz-step:not(:last-child)::before, .rz-step:not(:last-child)::after { top: 52px; bottom: 8px; left: 22px; right: auto; width: 1px; height: auto; }
+    .rz-step:not(:last-child)::after { transform: scaleY(0); transform-origin: top; }
+    .rz-step.done::after { transform: none; }
+    .rz-node { grid-column: 1; grid-row: 1 / span 3; margin: 0; }
+    .rz-step h3, .rz-txt, .rz-say { grid-column: 2; }
+    .rz-step h3 { margin: 11px 0 4px; }
+    .rz-txt { max-width: none; margin: 0; }
+    .rz-say { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal;
+      margin-top: 8px; font-size: 13px; color: hsl(var(--muted-foreground)); transition: color .4s; }
+    .rz-who { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+    .rz-q { font-style: italic; }
+    .rz-step.on .rz-say { color: hsl(var(--foreground)); transition-delay: .45s; }
+    .rz-live { display: none; }
+  }
+  /* reduced motion: all steps done, every line shown in its step */
+  .rz-static .rz-step::after { transform: none; }
+  .rz-static .rz-node { border-color: hsl(var(--chart-1) / .45); color: hsl(var(--chart-1)); }
+  .rz-static .rz-live { display: none; }
+  .rz-static .rz-say { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal;
+    margin-top: 10px; font-size: 13px; color: hsl(var(--muted-foreground)); }
+  .rz-static .rz-q { font-style: italic; }
+
+  /* today vs. with the agent: hairlines only; old values get struck through, then the new ones appear */
+  .rz-cmp { margin: 72px auto 0; max-width: 920px; }
+  .rz-t { width: 100%; border-collapse: collapse; font-size: 15px; }
+  .rz-t th, .rz-t td { text-align: left; vertical-align: top; padding: 15px 16px; }
+  .rz-t thead th { padding-top: 0; padding-bottom: 12px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em;
+    color: hsl(var(--muted-foreground)); }
+  .rz-t thead th.rz-new { color: hsl(var(--chart-1)); }
+  .rz-t tbody th, .rz-t tbody td { border-top: 1px solid hsl(var(--border)); }
+  .rz-t tbody tr:last-child th, .rz-t tbody tr:last-child td { border-bottom: 1px solid hsl(var(--border)); }
+  .rz-t th:first-child { padding-left: 0; width: 24%; }
+  .rz-t tbody th { font-weight: 500; }
+  .rz-t td.rz-old { width: 32%; color: hsl(var(--muted-foreground)); }
+  .rz-t s { text-decoration: none; -webkit-box-decoration-break: clone; box-decoration-break: clone;
+    background: linear-gradient(currentColor, currentColor) no-repeat 0 54% / 0 1px;
+    transition: background-size .6s cubic-bezier(.65,0,.35,1) calc(var(--r, 0) * 130ms + 250ms); }
+  .rz-cmp.in .rz-t s { background-size: 100% 1px; }
+  .rz-t td.rz-new { font-weight: 500; position: relative; padding-left: 42px; }
+  .rz-t td.rz-new svg { position: absolute; left: 16px; top: 19px; color: hsl(var(--chart-1)); }
+  .rz-t td.rz-new svg path { stroke-dasharray: 24; stroke-dashoffset: 24; transition: stroke-dashoffset .45s ease calc(var(--r, 0) * 130ms + 700ms); }
+  .rz-cmp.in .rz-t td.rz-new svg path { stroke-dashoffset: 0; }
+  .rz-t td.rz-new span { opacity: 0; transform: translateX(-8px);
+    transition: opacity .5s ease calc(var(--r, 0) * 130ms + 650ms), transform .6s cubic-bezier(.22,1,.36,1) calc(var(--r, 0) * 130ms + 650ms); }
+  .rz-cmp.in .rz-t td.rz-new span { opacity: 1; transform: none; }
+  .rz-note { display: flex; justify-content: center; gap: 8px; align-items: flex-start; margin: 22px 0 0; font-size: 13px; color: hsl(var(--muted-foreground)); text-align: left; }
+  .rz-note svg { flex: none; margin-top: 2px; color: hsl(var(--chart-1)); }
+  .rz-sect .start-more { margin-top: 32px; display: flex; justify-content: center; }
   @media (max-width: 599px) {
-    .rz-cmp { padding: 0; }
-    .rz-t { min-width: 0; }
+    .rz-cmp { margin-top: 48px; }
     .rz-t thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .rz-t, .rz-t tbody, .rz-t tr { display: block; }
-    .rz-t tr { padding: 14px 16px; border-bottom: 1px solid hsl(var(--border)); }
-    .rz-t tbody tr:last-child { border-bottom: 0; }
-    .rz-t th, .rz-t td { display: block; padding: 0; border: 0; }
-    .rz-t tbody th { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: hsl(var(--muted-foreground)); margin-bottom: 6px; }
-    .rz-t td.rz-old { font-size: 14px; text-decoration: line-through; text-decoration-color: hsl(var(--muted-foreground) / .55); margin-bottom: 4px; }
-    .rz-t td.rz-new { background: none; font-size: 15px; }
-    .rz-note { margin: 0; }
+    .rz-t tr { padding: 16px 0; border-top: 1px solid hsl(var(--border)); }
+    .rz-t tbody tr:last-child { border-bottom: 1px solid hsl(var(--border)); }
+    .rz-t tbody th, .rz-t tbody td, .rz-t tbody tr:last-child th, .rz-t tbody tr:last-child td { display: block; padding: 0; border: 0; }
+    .rz-t th:first-child, .rz-t td.rz-old { width: auto; }
+    .rz-t tbody th { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: hsl(var(--muted-foreground)); margin-bottom: 6px; }
+    .rz-t tbody td.rz-old { font-size: 14px; margin-bottom: 6px; }
+    .rz-t tbody td.rz-new, .rz-t tbody tr:last-child td.rz-new { font-size: 15px; padding-left: 25px; }
+    .rz-t td.rz-new svg { left: 0; top: 3px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rz-step::after, .rz-node, .rz-step h3, .rz-pill, .rz-t s, .rz-t td.rz-new span, .rz-t td.rz-new svg path { transition: none !important; }
+    .rz-step.on .rz-node::after, .rz-wave i { animation: none; }
+    .rz-t s { background-size: 100% 1px; }
+    .rz-t td.rz-new svg path { stroke-dashoffset: 0; }
+    .rz-t td.rz-new span { opacity: 1; transform: none; }
   }
 
   /* Ersparnis-Rechner head (no prices) */
@@ -4365,7 +4424,7 @@ a.br-card:hover .br-mini .nst-tile { scale: 1.06; }
     </div>
   </div>
 </footer>
-<script>window.NORRA_ENV = 'hosting'; window.NORRA_I18N_LAZY = true; window.NORRA_I18N_VER = '1d89ec778b';</script>
+<script>window.NORRA_ENV = 'hosting'; window.NORRA_I18N_LAZY = true; window.NORRA_I18N_VER = '2792b2b107';</script>
 <script>
 /* ===== src/core.js ===== */
 /* =========================================================================
@@ -6173,6 +6232,10 @@ NORRA.wireVideoKicks = function () {
   window.addEventListener('pageshow', NORRA.kickVideos);
 };
 
+/* Videos start half a screen before they scroll into view, so they are already running when they appear
+   (they load and play there, and pause again once that far out of view). */
+NORRA.VIDEO_NEAR = { rootMargin: '50% 0px 50% 0px', threshold: 0 };
+
 /* Hero videos: fade in, play in view (also under reduced motion, as the owner asked), pause toggle wins. */
 NORRA.wireHeroVideo = function (video, toggle) {
   if (!video || video.__hv) return;
@@ -6198,9 +6261,10 @@ NORRA.wireHeroVideo = function (video, toggle) {
   });
   NORRA._io(video, function (visible) {
     video.__inView = visible;
+    if (visible) video.preload = 'auto';
     if (visible && !userPaused) play();
     else if (!visible && !video.paused) video.pause();
-  }, { threshold: 0.15 });
+  }, NORRA.VIDEO_NEAR);
   sync();
 };
 
@@ -6219,9 +6283,9 @@ NORRA.wireVideos = function (root) {
     NORRA.wireVideoKicks();
     NORRA._io(el, function (visible) {
       el.__inView = visible;
-      if (visible) NORRA.playVideo(el);
+      if (visible) { el.preload = 'auto'; NORRA.playVideo(el); }
       else el.pause();
-    }, { threshold: 0.25 });
+    }, NORRA.VIDEO_NEAR);
   });
 };
 
@@ -10563,11 +10627,11 @@ NORRA.start.cta = function () {
 /* ---------- KI-Rezeptionist: the principle in five steps, then reception today vs. with the agent.
    Shared by #start and #voice-agent. Example lines are invented (Studio Belle). ---------- */
 NORRA.RECEPTION_STEPS = [
-  ['phone', 'Nimmt ab', 'Sofort, auch abends, am Wochenende und bei mehreren Anrufen gleichzeitig.', '«Studio Belle, guten Abend. Wie kann ich helfen?»'],
-  ['msg', 'Versteht', 'Erkennt das Anliegen in normaler Sprache und fragt nach, wenn etwas fehlt.', '«Ich bräuchte einen Termin zum Färben.»'],
-  ['book', 'Antwortet', 'Aus Ihrem Wissen: Leistungen, Öffnungszeiten, Anfahrt, häufige Fragen.', '«Färben dauert etwa zwei Stunden.»'],
-  ['calendarCheck', 'Erledigt', 'Bucht, verschiebt oder storniert direkt in Ihrem Kalender, mit SMS-Bestätigung.', '«Donnerstag, 16:30 Uhr ist eingetragen.»'],
-  ['users', 'Übergibt', 'Verbindet zu Ihnen, wenn ein Mensch gefragt ist, oder notiert Name, Nummer und Anliegen.', 'Zusammenfassung an Sie: Rückruf erbeten']
+  ['phone', 'Nimmt ab', 'Sofort, auch abends, am Wochenende und bei mehreren Anrufen gleichzeitig.', 'KI-Rezeptionist', '«Studio Belle, guten Abend. Wie kann ich helfen?»'],
+  ['msg', 'Versteht', 'Erkennt das Anliegen in normaler Sprache und fragt nach, wenn etwas fehlt.', 'Kundin', '«Ich bräuchte einen Termin zum Färben.»'],
+  ['book', 'Antwortet', 'Aus Ihrem Wissen: Leistungen, Öffnungszeiten, Anfahrt, häufige Fragen.', 'KI-Rezeptionist', '«Färben dauert etwa zwei Stunden.»'],
+  ['calendarCheck', 'Erledigt', 'Bucht, verschiebt oder storniert direkt in Ihrem Kalender, mit SMS-Bestätigung.', 'KI-Rezeptionist', '«Donnerstag, 16:30 Uhr ist eingetragen.»'],
+  ['users', 'Übergibt', 'Verbindet zu Ihnen, wenn ein Mensch gefragt ist, oder notiert Name, Nummer und Anliegen.', 'Nach dem Anruf', 'Zusammenfassung an Sie: Rückruf erbeten']
 ];
 NORRA.RECEPTION_COMPARE = [
   ['Erreichbar', 'Zu Öffnungszeiten', 'Rund um die Uhr, auch an Feiertagen'],
@@ -10576,30 +10640,91 @@ NORRA.RECEPTION_COMPARE = [
   ['Auskünfte', 'Je nachdem, wer abnimmt', 'Immer gleich, aus Ihren Inhalten'],
   ['Nach dem Anruf', 'Zettel am Tresen', 'Zusammenfassung an Sie']
 ];
+/* Five nodes on a hairline: a call runs through them on a loop (NORRA.wireReception), the line under them
+   shows what is said at each step. Then today vs. with the agent: old values are struck through, new ones appear. */
 NORRA.receptionist = function (o) {
   o = o || {};
   var ico = NORRA.ico;
   var steps = NORRA.RECEPTION_STEPS.map(function (s, i) {
-    return '<li class="rz-step" style="--i:' + i + '"><div class="rz-top"><span class="rz-ico">' + ico(s[0], 18) + '</span>' +
-      '<span class="rz-n">' + (i + 1) + '</span></div><h3>' + s[1] + '</h3><p>' + s[2] + '</p>' +
-      '<p class="rz-say">' + s[3] + '</p></li>';
+    return '<li class="rz-step" style="--i:' + i + '"><span class="rz-node" aria-hidden="true">' + ico(s[0], 18) + '</span>' +
+      '<h3>' + s[1] + '</h3><p class="rz-txt">' + s[2] + '</p>' +
+      '<div class="rz-say"><p class="rz-who">' + s[3] + '</p><p class="rz-q">' + s[4] + '</p></div></li>';
   }).join('');
-  var rows = NORRA.RECEPTION_COMPARE.map(function (r) {
-    return '<tr><th scope="row">' + r[0] + '</th><td class="rz-old">' + r[1] + '</td>' +
-      '<td class="rz-new">' + ico('tick', 14) + '<span>' + r[2] + '</span></td></tr>';
+  var rows = NORRA.RECEPTION_COMPARE.map(function (r, i) {
+    return '<tr style="--r:' + i + '"><th scope="row">' + r[0] + '</th><td class="rz-old"><s>' + r[1] + '</s></td>' +
+      '<td class="rz-new">' + ico('tick', 15) + '<span>' + r[2] + '</span></td></tr>';
   }).join('');
   return '<section class="wrap sect rz-sect" id="' + (o.id || 'ki-rezeptionist') + '">' +
     NORRA.sectHead({ eyebrow: o.eyebrow || 'Das Prinzip', title: o.title || 'Ein Rezeptionist, der nie besetzt ist',
       lede: o.lede || 'Er arbeitet wie eine gute Empfangskraft: nimmt ab, versteht, erledigt. Nur ohne Feierabend.' }) +
-    '<ol class="rz-flow reveal">' + steps + '</ol>' +
-    '<div class="rz-cmp reveal"><div class="rz-cmp-scroll"><table class="rz-t"><caption class="sr-only">Empfang heute und mit KI-Rezeptionist</caption>' +
+    '<div class="rz-flow reveal"><ol class="rz-steps">' + steps + '</ol>' +
+    '<div class="rz-live" aria-hidden="true"><p class="rz-pill">' +
+    '<span class="rz-wave"><i></i><i></i><i></i><i></i><i></i></span><span class="rz-mail">' + ico('msg', 14) + '</span>' +
+    '<span class="rz-live-who" data-nt></span><span class="rz-live-q" data-nt></span></p></div></div>' +
+    '<div class="rz-cmp reveal"><table class="rz-t"><caption class="sr-only">Empfang heute und mit KI-Rezeptionist</caption>' +
     '<thead><tr><th scope="col"><span class="sr-only">Merkmal</span></th><th scope="col">Empfang heute</th>' +
-    '<th scope="col" class="rz-new">Mit KI-Rezeptionist</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    '<th scope="col" class="rz-new">Mit KI-Rezeptionist</th></tr></thead><tbody>' + rows + '</tbody></table>' +
     '<p class="rz-note">' + ico('userCheck', 15) + '<span>Kein Ersatz für Ihr Team: Er übernimmt die Routine am Telefon, Ihr Team hat Zeit für die Kunden vor Ort.</span></p></div>' +
     (o.cta === false ? '' : '<div class="start-more reveal">' + NORRA.btn({ label: 'Mehr zum Voice Agent', href: '#voice-agent', kind: 'outline', arrow: true }) + '</div>') +
     '</section>';
 };
 NORRA.start.receptionist = function () { return NORRA.receptionist(); };
+
+/* The call loop: while the flow is on screen, light one node after the other (the line to it fills first),
+   show that step's line below, hold the last one, then start over. Hover or tap picks a step.
+   Reduced motion: everything shown at once, no loop. */
+NORRA.wireReception = function (root) {
+  [].forEach.call(root.querySelectorAll('.rz-flow'), function (flow) {
+    if (flow.__rz) return;
+    flow.__rz = true;
+    var steps = [].slice.call(flow.querySelectorAll('.rz-step'));
+    var n = steps.length;
+    if (!n) return;
+    if (NORRA.reduced) { flow.classList.add('rz-static'); return; }
+    var live = flow.querySelector('.rz-live'), pill = live && live.querySelector('.rz-pill');
+    var who = live && live.querySelector('.rz-live-who'), q = live && live.querySelector('.rz-live-q');
+    var at = -1, timer = null, swap = null, visible = false, held = false;
+    function text(st, sel) { var e = st.querySelector(sel); return e ? e.textContent : ''; }
+    function show(i) {
+      at = i;
+      steps.forEach(function (s, k) { s.classList.toggle('on', k === i); s.classList.toggle('done', k < i); });
+      if (!pill) return;
+      pill.classList.remove('show');
+      clearTimeout(swap);
+      swap = setTimeout(function () {
+        who.textContent = text(steps[i], '.rz-who');
+        q.textContent = text(steps[i], '.rz-q');
+        pill.classList.toggle('rz-note-on', i === n - 1);
+        pill.classList.add('show');
+      }, i === 0 ? 120 : 420);
+    }
+    function clear() {
+      at = -1;
+      steps.forEach(function (s) { s.classList.remove('on', 'done'); });
+      if (pill) pill.classList.remove('show');
+    }
+    function schedule(ms) { clearTimeout(timer); timer = setTimeout(tick, ms); }
+    function tick() {
+      timer = null;
+      if (!visible || held || document.hidden) return;
+      if (at === n - 1) { clear(); schedule(1100); return; }
+      show(at + 1);
+      schedule(at === n - 1 ? 4600 : 2900);
+    }
+    steps.forEach(function (s, k) {
+      s.addEventListener('mouseenter', function () { held = true; clearTimeout(timer); timer = null; show(k); });
+      s.addEventListener('click', function () { clearTimeout(timer); show(k); schedule(6000); });
+    });
+    flow.addEventListener('mouseleave', function () { if (!held) return; held = false; schedule(1800); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && visible && !timer) schedule(700); });
+    NORRA._io(flow, function (v) {
+      visible = v;
+      if (v && !timer) schedule(at < 0 ? 350 : 900);
+      else if (!v) { clearTimeout(timer); timer = null; }
+    }, { threshold: 0.35 });
+  });
+};
+NORRA.onWire(NORRA.wireReception);
 
 /* ---------- Page ---------- */
 NORRA.pages.start = function () {
