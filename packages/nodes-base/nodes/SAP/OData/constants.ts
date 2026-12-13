@@ -2,6 +2,8 @@
  * Constants for SAP OData Node
  */
 
+import type { IAdditionalCredentialOptions } from 'n8n-workflow';
+
 // Pagination
 export const DEFAULT_PAGE_SIZE = 100;
 export const MAX_PAGE_SIZE = 1000;
@@ -35,6 +37,17 @@ export const ERROR_MESSAGES = {
 // type per node is resolved via helpers/CredentialResolver
 export const CREDENTIAL_TYPE = 'sapODataApi';
 export const CLOUD_CREDENTIAL_TYPE = 'sapODataOAuth2Api';
+
+/**
+ * Options for every httpRequestWithAuthentication call. Core resends a request
+ * once on 401 for credentials with an authenticate function, even when there
+ * is nothing to refresh. For Basic Auth and API key that sends a wrong
+ * password twice, and SAP counts two failed logons. An empty list turns that
+ * resend off; the OAuth2 token refresh is not affected.
+ */
+export const NO_PRE_AUTHENTICATION_RETRY: IAdditionalCredentialOptions = {
+	preAuthenticationRetryStatusCode: [],
+};
 
 // Retry Configuration
 export const MAX_RETRY_ATTEMPTS = 3;

@@ -18,6 +18,7 @@ import {
 	MAX_RETRY_ATTEMPTS,
 	INITIAL_RETRY_DELAY,
 	MAX_RETRY_DELAY,
+	NO_PRE_AUTHENTICATION_RETRY,
 	RETRY_STATUS_CODES,
 } from '../constants';
 import type { ISapCredentialInfo } from '../helpers/CredentialResolver';
@@ -55,6 +56,25 @@ export interface IApiClientConfig {
 
 /** An HTML document, such as a logon, SAML or proxy page */
 const HTML_DOCUMENT = /^\s*<(?:!doctype\s+html|html)\b/i;
+
+/**
+ * An OData answer arrives parsed, empty or as XML text such as an Atom entry
+ * or $metadata; an HTML document is a page of something else in front of the
+ * service, so the request did not reach it
+ */
+function assertNotHtmlPage(
+	body: unknown,
+	kind: 'read' | 'write',
+	node: ReturnType<IExecuteFunctions['getNode']>,
+	itemIndex: number | undefined,
+): void {
+	if (typeof body !== 'string' || !HTML_DOCUMENT.test(body)) return;
+	throw new NodeOperationError(node, `The ${kind} was answered with a page instead of OData`, {
+		description:
+			'The host answered with an HTML page, such as a logon or SAML page or a proxy page, so the request did not reach the OData service. Check the credential host and the service path.',
+		itemIndex,
+	});
+}
 
 /**
  * Make an API request to SAP OData service with automatic retry
@@ -109,7 +129,12 @@ export async function executeRequest(
 	// refreshes the OAuth2 bearer token, depending on the resolved credential
 	const dispatchRequest = async (options: IHttpRequestOptions): Promise<unknown> => {
 		try {
-			return await this.helpers.httpRequestWithAuthentication.call(this, credentialType, options);
+			return await this.helpers.httpRequestWithAuthentication.call(
+				this,
+				credentialType,
+				options,
+				NO_PRE_AUTHENTICATION_RETRY,
+			);
 		} catch (error) {
 			throw normalizeHttpError(error);
 		}
@@ -171,24 +196,15 @@ export async function executeRequest(
 						setCookie as string | string[],
 					);
 				}
-				// An OData answer arrives parsed, empty or as XML text such as an
-				// Atom entry; an HTML document is a page of something else in
-				// front of the service, and the write did not reach it
-				if (typeof fullResponse.body === 'string' && HTML_DOCUMENT.test(fullResponse.body)) {
-					throw new NodeOperationError(
-						this.getNode(),
-						'The write was answered with a page instead of OData',
-						{
-							description:
-								'The host answered with an HTML page, such as a logon or SAML page or a proxy page, so the request did not reach the OData service. Check the credential host and the service path.',
-							itemIndex: config.itemIndex,
-						},
-					);
-				}
+				assertNotHtmlPage(fullResponse.body, 'write', this.getNode(), config.itemIndex);
 				return (fullResponse.body ?? {}) as IDataObject;
 			}
 
-			return (await dispatchRequest(requestOptions)) as IDataObject;
+			// With json: true the http helper hands back a page as plain text,
+			// which Get Many would otherwise output as an item
+			const data = await dispatchRequest(requestOptions);
+			assertNotHtmlPage(data, 'read', this.getNode(), config.itemIndex);
+			return data as IDataObject;
 		} catch (error: unknown) {
 			// Our own error about the answer, not a transport failure
 			if (error instanceof NodeOperationError) throw error;

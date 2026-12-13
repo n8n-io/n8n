@@ -10,7 +10,7 @@ import type {
 	IDataObject,
 	IHttpRequestOptions,
 } from 'n8n-workflow';
-import { CREDENTIAL_TYPE } from '../constants';
+import { CREDENTIAL_TYPE, NO_PRE_AUTHENTICATION_RETRY } from '../constants';
 import type { SapCredentialType } from './CredentialResolver';
 import { SapGatewaySessionManager } from './SapGatewaySession';
 import { sanitizeErrorMessage } from './SecurityUtils';
@@ -179,12 +179,13 @@ export class SapGatewayCompat {
 				returnFullResponse: true,
 			};
 
-			// Same authenticated helper as every other request — n8n applies
-			// Basic Auth / API key or the OAuth2 bearer token
+			// Same authenticated helper and options as every other request — n8n
+			// applies Basic Auth / API key or the OAuth2 bearer token
 			const response = await context.helpers.httpRequestWithAuthentication.call(
 				context,
 				credentialType,
 				tokenRequestOptions,
+				NO_PRE_AUTHENTICATION_RETRY,
 			);
 
 			// Process response to extract token and session data

@@ -665,3 +665,121 @@ describe('API key header configured on the credential', () => {
 		expect(warning).not.toContain('leak-me');
 	});
 });
+
+// A logon or SAML page or a proxy can answer a read with 200 and HTML. With
+// json: true the http helper hands the page back as text, which Get Many would
+// otherwise output as an item
+describe('read answered with a page instead of OData', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it.each([
+		['with a doctype', '<!DOCTYPE html><html><body>Logon</body></html>'],
+		['without a doctype', '<html><head><title>Logon</title></head><body></body></html>'],
+	])('fails a GET answered with an HTML page %s, without retrying', async (_, page) => {
+		const httpRequest = vi.fn().mockResolvedValue(page);
+		const context = createContext(httpRequest);
+
+		await expect(
+			executeRequest.call(context, {
+				method: 'GET',
+				resource: 'ProductSet',
+				servicePath: SERVICE_PATH,
+				itemIndex: 2,
+			}),
+		).rejects.toMatchObject({
+			message: 'The read was answered with a page instead of OData',
+			context: expect.objectContaining({ itemIndex: 2 }),
+		});
+		expect(httpRequest).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		['JSON', { d: { results: [{ ID: '1' }] } }],
+		[
+			'an Atom feed',
+			'<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>',
+		],
+	])('returns %s as before', async (_, answer) => {
+		const context = createContext(vi.fn().mockResolvedValue(answer));
+
+		await expect(
+			executeRequest.call(context, {
+				method: 'GET',
+				resource: 'ProductSet',
+				servicePath: SERVICE_PATH,
+			}),
+		).resolves.toEqual(answer);
+	});
+
+	it('returns the $metadata document as before', async () => {
+		const metadata =
+			'<?xml version="1.0" encoding="utf-8"?><edmx:Edmx Version="1.0" xmlns:edmx="http://schemas.microsoft.com/ado/2007/06/edmx"></edmx:Edmx>';
+		const context = createContext(vi.fn().mockResolvedValue(metadata));
+
+		await expect(
+			executeRequest.call(context, {
+				method: 'GET',
+				resource: '/$metadata',
+				servicePath: SERVICE_PATH,
+			}),
+		).resolves.toBe(metadata);
+	});
+});
+
+// Core resends a request once on 401 for a credential with an authenticate
+// function, even with nothing to refresh: a wrong password would reach SAP
+// twice and count as two failed logons. Both request sites turn that off.
+describe('no 401 resend by the authenticated helper', () => {
+	const noResend = { preAuthenticationRetryStatusCode: [] };
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it.each(['GET', 'POST'])('passes the option on a %s', async (method) => {
+		const httpRequestWithAuthentication = vi
+			.fn()
+			.mockResolvedValue(method === 'GET' ? { d: {} } : { body: {}, headers: {} });
+		const context = createContext(vi.fn(), { httpRequestWithAuthentication });
+		vi.spyOn(SapGatewaySessionManager, 'getCookieHeader').mockReturnValue(null);
+
+		await executeRequest.call(context, {
+			method,
+			resource: 'ProductSet',
+			body: method === 'POST' ? { Name: 'Test' } : {},
+			csrfToken: 'TOKEN',
+			servicePath: SERVICE_PATH,
+		});
+
+		expect(httpRequestWithAuthentication).toHaveBeenCalledTimes(1);
+		expect(httpRequestWithAuthentication.mock.calls[0][2]).toEqual(noResend);
+	});
+
+	it('passes the option on the CSRF token fetch', async () => {
+		const httpRequestWithAuthentication = vi
+			.fn()
+			.mockResolvedValue({ body: '', headers: { 'x-csrf-token': 'TOKEN-1' }, statusCode: 200 });
+		const context = createContext(vi.fn(), { httpRequestWithAuthentication });
+
+		await getCsrfToken.call(context, 'https://sap.example.com', '/sap/opu/odata/SAP/ZNO_RESEND_SRV');
+
+		expect(httpRequestWithAuthentication).toHaveBeenCalledTimes(1);
+		expect(httpRequestWithAuthentication.mock.calls[0][2]).toEqual(noResend);
+	});
+
+	it('does not resend a request answered with 401 in its own retry either', async () => {
+		const httpRequestWithAuthentication = vi.fn().mockRejectedValue(httpError(401));
+		const context = createContext(vi.fn(), { httpRequestWithAuthentication });
+
+		await expect(
+			executeRequest.call(context, {
+				method: 'GET',
+				resource: 'ProductSet',
+				servicePath: SERVICE_PATH,
+			}),
+		).rejects.toThrow();
+		expect(httpRequestWithAuthentication).toHaveBeenCalledTimes(1);
+	});
+});
