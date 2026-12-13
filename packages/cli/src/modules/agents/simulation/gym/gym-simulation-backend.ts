@@ -239,6 +239,7 @@ export class GymSimulationBackend implements SimulationBackend {
 			backend: this.id,
 			handleRequest: async (request, call) => {
 				if (!this.fallbackOnlyWorlds.has(mock.worldId)) return WORLD_CLOSED;
+				if (call.lookup) return { outcome: 'unavailable', detail: GYM_NOT_LOADED };
 				const reply = await mock.handleRequest(request, call);
 				// A reply from a world that closed during the request is never served.
 				if (!this.fallbackOnlyWorlds.has(mock.worldId)) return WORLD_CLOSED;
@@ -474,7 +475,8 @@ export class GymSimulationBackend implements SimulationBackend {
 		vendor?: string,
 	): Promise<SimulatedReply> {
 		const fallback = this.fallback();
-		if (!fallback) return unserved;
+		// A lookup gets only what the world holds, so the LLM mock never fills a dropdown.
+		if (!fallback || call.lookup) return unserved;
 		let mock: SimulationWorld;
 		try {
 			mock = await untilSettled(this.fallbackWorldOf(world, fallback), call.signal, NEVER);
@@ -542,6 +544,8 @@ export class GymSimulationBackend implements SimulationBackend {
 			| { servedBy: 'gym'; vendor: string }
 			| { servedBy: 'llm-mock'; fallbackReason: ToolCallFallbackReason; vendor?: string },
 	): void {
+		// A lookup is not a request of the agent, and it keeps the lost world to report for one.
+		if (call.lookup) return;
 		const { input, lostWorld } = scope;
 		scope.lostWorld = undefined;
 		const common = {

@@ -1,6 +1,9 @@
 import {
 	AgentTestRunCommitRequestDto,
 	AgentTestRunResetDto,
+	AgentTestWorldOptionsRequestDto,
+	AgentTestWorldResourceLocatorRequestDto,
+	AgentTestWorldResourceMapperFieldsRequestDto,
 	type AgentTestRunCommitResponse,
 	type AgentTestRunResetResponse,
 	type AgentTestRunToolsResponse,
@@ -14,6 +17,7 @@ import type { Response } from 'express';
 import { HeldActionCommitService } from './simulation/held-action-commit.service';
 import { SafeTestingFlagGate } from './simulation/safe-testing-flag-gate';
 import { SimulationSessionService } from './simulation/simulation-session.service';
+import { TestWorldNodeParametersService } from './simulation/test-world-node-parameters.service';
 
 /** Safe testing routes. Each route returns 404 while the safe testing flag is off. */
 @RestController('/projects/:projectId/agents/v2')
@@ -24,6 +28,7 @@ export class AgentTestRunController {
 		private readonly heldActionCommit: HeldActionCommitService,
 		private readonly publisher: Publisher,
 		private readonly logger: Logger,
+		private readonly testWorldParameters: TestWorldNodeParametersService,
 	) {}
 
 	/** Which of the agent's tools can run in a test run, before the run starts. */
@@ -88,5 +93,59 @@ export class AgentTestRunController {
 			});
 		}
 		return { reset: true };
+	}
+
+	/**
+	 * The items of a dropdown of a node tool in a test chat. They come from the world of the chat,
+	 * never from the real service.
+	 */
+	@Post('/:agentId/test-run/node-parameters/options')
+	@ProjectScope('agent:execute')
+	async getTestWorldOptions(
+		req: AuthenticatedRequest<{ projectId: string }>,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Param('agentId') agentId: string,
+		@Body payload: AgentTestWorldOptionsRequestDto,
+	) {
+		await this.flagGate.assertEnabled(req.user);
+		return await this.testWorldParameters.getOptions(
+			{ user: req.user, projectId, agentId },
+			payload,
+		);
+	}
+
+	/** The results of a resource locator of a node tool in a test chat, from the world of the chat. */
+	@Post('/:agentId/test-run/node-parameters/resource-locator-results')
+	@ProjectScope('agent:execute')
+	async getTestWorldResourceLocatorResults(
+		req: AuthenticatedRequest<{ projectId: string }>,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Param('agentId') agentId: string,
+		@Body payload: AgentTestWorldResourceLocatorRequestDto,
+	) {
+		await this.flagGate.assertEnabled(req.user);
+		return await this.testWorldParameters.getResourceLocatorResults(
+			{ user: req.user, projectId, agentId },
+			payload,
+		);
+	}
+
+	/** The fields of a resource mapper of a node tool in a test chat, from the world of the chat. */
+	@Post('/:agentId/test-run/node-parameters/resource-mapper-fields')
+	@ProjectScope('agent:execute')
+	async getTestWorldResourceMapperFields(
+		req: AuthenticatedRequest<{ projectId: string }>,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Param('agentId') agentId: string,
+		@Body payload: AgentTestWorldResourceMapperFieldsRequestDto,
+	) {
+		await this.flagGate.assertEnabled(req.user);
+		return await this.testWorldParameters.getResourceMappingFields(
+			{ user: req.user, projectId, agentId },
+			payload,
+		);
 	}
 }

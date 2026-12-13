@@ -1,5 +1,5 @@
 import type { Agent as RuntimeAgent, BuiltTool } from '@n8n/agents';
-import { AgentTestRunResetDto } from '@n8n/api-types';
+import { AgentTestRunResetDto, AgentTestWorldOptionsRequestDto } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { EventService, Publisher } from '@n8n/backend-services';
 import type { GlobalConfig } from '@n8n/config';
@@ -25,6 +25,7 @@ import { HeldActionCommitService } from '../simulation/held-action-commit.servic
 import type { SafeTestingFlagGate } from '../simulation/safe-testing-flag-gate';
 import { SimulationSession } from '../simulation/simulation-session';
 import type { SimulationSessionService } from '../simulation/simulation-session.service';
+import type { TestWorldNodeParametersService } from '../simulation/test-world-node-parameters.service';
 import type { SimulationWorld } from '../simulation/tool-simulation.contracts';
 
 vi.mock('@/permissions.ee/check-access', () => ({
@@ -50,6 +51,7 @@ describe('AgentTestRunController', () => {
 			mock<HeldActionCommitService>(),
 			mock<Publisher>(),
 			mock<Logger>(),
+			mock<TestWorldNodeParametersService>(),
 		);
 
 		await expect(
@@ -70,12 +72,65 @@ describe('AgentTestRunController', () => {
 			mock<HeldActionCommitService>(),
 			mock<Publisher>(),
 			mock<Logger>(),
+			mock<TestWorldNodeParametersService>(),
 		);
 
 		await expect(
 			controller.listTestRunTools(req, mock<Response>(), 'project-1', 'agent-1'),
 		).rejects.toThrow(NotFoundError);
 		expect(sessions.describeTools).not.toHaveBeenCalled();
+	});
+
+	describe('node setting lists of a test chat', () => {
+		const payload = AgentTestWorldOptionsRequestDto.parse({
+			path: 'parameters.teamId',
+			nodeTypeAndVersion: { name: 'n8n-nodes-base.linearTool', version: 1.1 },
+			currentNodeParameters: {},
+			methodName: 'getTeams',
+			testChatId: ' chat-1 ',
+		});
+
+		function controllerWith(flagGate = mock<SafeTestingFlagGate>()) {
+			const lists = mock<TestWorldNodeParametersService>();
+			lists.getOptions.mockResolvedValue({ result: [{ name: 'Engineering', value: 'team-1' }] });
+			const controller = new AgentTestRunController(
+				flagGate,
+				mock<SimulationSessionService>(),
+				mock<HeldActionCommitService>(),
+				mock<Publisher>(),
+				mock<Logger>(),
+				lists,
+			);
+			return { controller, lists };
+		}
+
+		it('asks the test world of the chat for the items of a dropdown', async () => {
+			const { controller, lists } = controllerWith();
+
+			await expect(
+				controller.getTestWorldOptions(req, mock<Response>(), 'project-1', 'agent-1', payload),
+			).resolves.toEqual({ result: [{ name: 'Engineering', value: 'team-1' }] });
+			expect(lists.getOptions).toHaveBeenCalledWith(
+				{ user, projectId: 'project-1', agentId: 'agent-1' },
+				expect.objectContaining({ testChatId: 'chat-1', methodName: 'getTeams' }),
+			);
+		});
+
+		it('returns 404 while the flag is off', async () => {
+			const flagGate = mock<SafeTestingFlagGate>();
+			flagGate.assertEnabled.mockRejectedValue(new NotFoundError('Not found'));
+			const { controller, lists } = controllerWith(flagGate);
+
+			await expect(
+				controller.getTestWorldOptions(req, mock<Response>(), 'project-1', 'agent-1', payload),
+			).rejects.toThrow(NotFoundError);
+			expect(lists.getOptions).not.toHaveBeenCalled();
+		});
+
+		it('rejects a blank test chat ID', () => {
+			const body = { ...payload, testChatId: '  ' };
+			expect(AgentTestWorldOptionsRequestDto.safeParse(body).success).toBe(false);
+		});
 	});
 
 	it('returns 404 while the flag is off for commitHeldActions', async () => {
@@ -88,6 +143,7 @@ describe('AgentTestRunController', () => {
 			commitService,
 			mock<Publisher>(),
 			mock<Logger>(),
+			mock<TestWorldNodeParametersService>(),
 		);
 
 		await expect(
@@ -118,6 +174,7 @@ describe('AgentTestRunController', () => {
 					commitService,
 					mock<Publisher>(),
 					mock<Logger>(),
+					mock<TestWorldNodeParametersService>(),
 				),
 			);
 
@@ -240,6 +297,7 @@ describe('AgentTestRunController', () => {
 			commitService,
 			mock<Publisher>(),
 			mock<Logger>(),
+			mock<TestWorldNodeParametersService>(),
 		);
 
 		const first = await controller.commitHeldActions(
@@ -286,6 +344,7 @@ describe('AgentTestRunController', () => {
 			mock<HeldActionCommitService>(),
 			publisher,
 			mock<Logger>(),
+			mock<TestWorldNodeParametersService>(),
 		);
 		const payload = AgentTestRunResetDto.parse({ sessionId: ' session-42 ' });
 		const chat = {
@@ -318,6 +377,7 @@ describe('AgentTestRunController', () => {
 			mock<HeldActionCommitService>(),
 			publisher,
 			logger,
+			mock<TestWorldNodeParametersService>(),
 		);
 
 		await expect(
@@ -354,6 +414,7 @@ describe('AgentTestRunController', () => {
 			mock<HeldActionCommitService>(),
 			publisher,
 			mock<Logger>(),
+			mock<TestWorldNodeParametersService>(),
 		);
 
 		await expect(
