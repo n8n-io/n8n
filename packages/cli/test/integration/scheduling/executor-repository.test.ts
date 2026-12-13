@@ -330,6 +330,34 @@ describe('ScheduledTaskRepository executor methods', () => {
 			expect(await runningCountOf(limited.id)).toBe(2);
 		});
 
+		it('claims exactly the limit-3 ceiling of a backlog in one pass and leaves the rest pending', async () => {
+			// Six overdue rows exceed the limit but not claimOpts().batchSize, so the limit
+			// bounds the claim. Regression guard for the rollup's skip-warning coupling:
+			// a catch-up burst of `limit` runs makes `limit - 1` advisory-lock skips.
+			const limited = await createLimitedJob(3);
+			const backlog: ScheduledTask[] = [];
+			for (let i = 0; i < 6; i++) {
+				backlog.push(
+					await createTask({
+						jobId: limited.id,
+						runAt: new Date(Date.now() - (30_000 - i * 1_000)),
+					}),
+				);
+			}
+
+			const claimed = await taskRepository.claimDueTasks(claimOpts());
+
+			expect(claimed).toHaveLength(3);
+			expect(await runningCountOf(limited.id)).toBe(3);
+			const claimedIds = new Set(claimed.map((task) => task.id));
+			const pending = backlog.filter((task) => !claimedIds.has(task.id));
+			expect(pending).toHaveLength(3);
+			for (const task of pending) {
+				expect(await statusOf(task.id)).toBe('pending');
+				expect((await reload(task.id)).claimedBy).toBeNull();
+			}
+		});
+
 		it('claims a held occurrence once a slot frees up, while its deadline is ahead', async () => {
 			const limited = await createLimitedJob(1);
 			await createTask({ jobId: limited.id, runAt: new Date(Date.now() - 30_000) });

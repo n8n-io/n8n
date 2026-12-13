@@ -23,7 +23,7 @@ describe('WorkflowStatisticsRollupTask', () => {
 		expect(task.schedule).toEqual({ kind: 'interval', intervalSeconds: 5 });
 		expect(task.target).toEqual({
 			scope: 'cluster',
-			scheduler: { retryOnFailure: true },
+			scheduler: { retryOnFailure: true, concurrencyLimit: 3 },
 			leaderTimer: { runOnTakeover: true },
 		});
 	});

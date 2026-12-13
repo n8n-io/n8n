@@ -18,7 +18,13 @@ export class WorkflowStatisticsRollupTask implements SystemTask {
 	readonly schedule: SystemTaskSchedule = intervalFromSeconds(ROLLUP_INTERVAL_SECONDS);
 
 	readonly target = clusterTarget({
-		scheduler: { retryOnFailure: true },
+		scheduler: {
+			retryOnFailure: true,
+			// A catch-up burst makes one skip per run that loses the advisory lock, so the
+			// limit minus one must stay below the consecutive-skip warning threshold.
+			// Recheck this value if the warning threshold or the claim batch size changes.
+			concurrencyLimit: 3,
+		},
 		// oxlint-disable-next-line typescript/no-deprecated -- Keep timer scheduling while the durable scheduler is disabled.
 		leaderTimer: {
 			/** Increments pile up while no instance is the leader, so a backlog is waiting. */
