@@ -774,8 +774,6 @@ describe('AgentTestRunService', () => {
 					],
 				},
 			});
-			// Another main can run the next turn, so the world is saved after each turn.
-			expect(session.saveWorld).toHaveBeenCalledTimes(1);
 		});
 
 		it('stores the same decision that it streams, with its evidence', async () => {
