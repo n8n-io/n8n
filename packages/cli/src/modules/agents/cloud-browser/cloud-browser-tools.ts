@@ -280,7 +280,7 @@ export async function createCloudBrowserTools({
 			{
 				type: 'userAction',
 				reason: USER_TOOK_CONTROL_REASON,
-				timeoutMs: CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS,
+				expiresAt: userControlDeadline(),
 			},
 			{ resumeSchema: agentUserActionResumeSchema },
 		);
@@ -509,7 +509,7 @@ export async function createCloudBrowserTools({
 				}
 				// The job waits as long as the session stays open for the user.
 				return await ctx.suspend(
-					{ type: 'userAction', reason, timeoutMs: CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS },
+					{ type: 'userAction', reason, expiresAt: userControlDeadline() },
 					{ resumeSchema: agentUserActionResumeSchema },
 				);
 			},
@@ -546,6 +546,11 @@ export function getCloudBrowserPendingInputMessages(
 		return [toUserMessage(WAIT_FOR_USER_MESSAGE)];
 	}
 	return notes;
+}
+
+/** The job waits for the user as long as the session stays open for them. */
+function userControlDeadline(): string {
+	return new Date(Date.now() + CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS).toISOString();
 }
 
 function toUserMessage(text: string): AgentDbMessage {

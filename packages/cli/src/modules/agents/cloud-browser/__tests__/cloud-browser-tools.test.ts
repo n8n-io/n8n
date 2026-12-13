@@ -596,6 +596,14 @@ describe('createCloudBrowserTools', () => {
 
 	describe('browser_request_user_action', () => {
 		const reason = 'Sign in to Ledgerly so I can create the API key.';
+
+		beforeEach(() => {
+			vi.useFakeTimers({ now: new Date('2030-01-01T00:00:00Z'), toFake: ['Date'] });
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
 		/** The context of the call that resumes when the user gives control back. */
 		const returned = (resumeData: unknown) => ({
 			...runContext,
@@ -612,7 +620,7 @@ describe('createCloudBrowserTools', () => {
 			expect(sessions.requestUserTakeover).toHaveBeenCalledWith('thread-1');
 			// The job waits as long as the session stays open for the user.
 			expect(suspend).toHaveBeenCalledWith(
-				{ type: 'userAction', reason, timeoutMs: 30 * 60 * 1000 },
+				{ type: 'userAction', reason, expiresAt: '2030-01-01T00:30:00.000Z' },
 				{ resumeSchema: agentUserActionResumeSchema },
 			);
 		});
@@ -691,7 +699,7 @@ describe('createCloudBrowserTools', () => {
 			{
 				type: 'userAction',
 				reason: 'Finish what you are doing in the browser, then give control back.',
-				timeoutMs: 30 * 60 * 1000,
+				expiresAt: '2030-01-01T00:30:00.000Z',
 			},
 			{ resumeSchema: agentUserActionResumeSchema },
 		];
@@ -703,8 +711,13 @@ describe('createCloudBrowserTools', () => {
 		});
 
 		beforeEach(() => {
+			vi.useFakeTimers({ now: new Date('2030-01-01T00:00:00Z'), toFake: ['Date'] });
 			sessions.isUserInControl.mockReturnValue(true);
 			sessions.markAgentWaitingForUser.mockReturnValue(true);
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
 		});
 
 		it('makes the first call wait for the user, and does not run it', async () => {
@@ -1209,8 +1222,8 @@ describe('getCloudBrowserPendingInputMessages', () => {
 		sessions.takeUserNotes.mockReturnValue(['Use the work account.']);
 		const messages = getCloudBrowserPendingInputMessages(sessions, 'thread-1', boundary(false));
 
-		expect(messages.map(({ role, content }) => ({ role, content }))).toEqual([
-			{
+		expect(messages).toEqual([
+			expect.objectContaining({
 				role: 'user',
 				content: [
 					{
@@ -1218,7 +1231,7 @@ describe('getCloudBrowserPendingInputMessages', () => {
 						text: '<user_browser_note>\nThe user took control of the browser and gave it back. They wrote this note about what they did:\nUse the work account.\n</user_browser_note>',
 					},
 				],
-			},
+			}),
 		]);
 		expect(sessions.takeUserNotes).toHaveBeenCalledWith('thread-1');
 	});
@@ -1228,9 +1241,12 @@ describe('getCloudBrowserPendingInputMessages', () => {
 
 		const messages = getCloudBrowserPendingInputMessages(sessions, 'thread-1', boundary(true));
 
-		expect(messages).toHaveLength(1);
-		expect(messages[0].content).toEqual([
-			expect.objectContaining({ text: expect.stringContaining('<user_browser_note>') }),
+		expect(messages).toEqual([
+			expect.objectContaining({
+				content: [
+					expect.objectContaining({ text: expect.stringContaining('<user_browser_note>') }),
+				],
+			}),
 		]);
 		expect(sessions.shouldTellAgentToWait).not.toHaveBeenCalled();
 	});
@@ -1247,8 +1263,8 @@ describe('getCloudBrowserPendingInputMessages', () => {
 	it('tells an agent that ends its run while the user has control to wait for them', () => {
 		const messages = getCloudBrowserPendingInputMessages(sessions, 'thread-1', boundary(true));
 
-		expect(messages.map(({ role, content }) => ({ role, content }))).toEqual([
-			{
+		expect(messages).toEqual([
+			expect.objectContaining({
 				role: 'user',
 				content: [
 					{
@@ -1256,7 +1272,7 @@ describe('getCloudBrowserPendingInputMessages', () => {
 						text: 'The user has control of the browser. Ending your run now closes the browser while they use it. Call browser_request_user_action to wait until they give it back, then finish the task.',
 					},
 				],
-			},
+			}),
 		]);
 		expect(sessions.shouldTellAgentToWait).toHaveBeenCalledWith('thread-1');
 	});
