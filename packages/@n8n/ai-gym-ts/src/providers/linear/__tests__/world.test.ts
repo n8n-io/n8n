@@ -6,6 +6,7 @@ import {
 	defaultState,
 	eachIssueNewestFirst,
 	findIssue,
+	issueIndex,
 	KIND,
 	LABEL,
 	linearSeedRecords,
@@ -45,6 +46,9 @@ const worldService: ServiceDefinition = {
 				unindexIssue(context, issue);
 			}
 			body = { deleted: issue !== undefined };
+		} else if (fields.op === 'index') {
+			const index = issueIndex(context);
+			body = { order: index.order, position: Object.fromEntries(index.position) };
 		} else {
 			const titles: unknown[] = [];
 			eachIssueNewestFirst(
@@ -134,6 +138,23 @@ describe('the Linear world', () => {
 		expect(await run({ op: 'delete', ref: 'ENG-2' })).toEqual({ deleted: true });
 		expect((await run({ op: 'list' })).titles).toEqual(['c', 'a']);
 		expect(await run({ op: 'find', ref: 'ENG-2' })).toBeNull();
+	});
+
+	it('removes a deleted issue from the index and keeps the positions of the others', async () => {
+		const ids: string[] = [];
+		for (const title of ['a', 'b', 'c']) ids.push(str((await run({ op: 'create', title })).id));
+
+		await run({ op: 'delete', ref: 'ENG-1' });
+		for (let cycle = 0; cycle < 5; cycle++) {
+			const extra = await run({ op: 'create', title: 'extra' });
+			await run({ op: 'delete', ref: str(extra.id) });
+		}
+
+		expect(await run({ op: 'index' })).toEqual({
+			order: [ids[1], ids[2]],
+			position: { [ids[1]]: 0, [ids[2]]: 1 },
+		});
+		expect((await run({ op: 'list' })).titles).toEqual(['c', 'b']);
 	});
 
 	it('keeps the issue count of the team when an issue does not fit', async () => {
