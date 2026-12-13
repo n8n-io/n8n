@@ -6,6 +6,7 @@ import { computed } from 'vue';
 
 import {
 	cancelSystemAgentBackgroundJob,
+	getSystemAgentBackgroundJobLoginToSave,
 	returnSystemAgentBackgroundJobBrowserControl,
 	takeSystemAgentBackgroundJobBrowserControl,
 } from '@/features/agents/composables/useAgentApi';
@@ -73,17 +74,30 @@ export function useAssistantBrowserTasks(
 	 * waits for the user, the server answers it, so the agent continues. The job list here can
 	 * be older than the job, so the server decides.
 	 */
-	async function returnControl(jobId: string, note?: string) {
-		await returnSystemAgentBackgroundJobBrowserControl(
+	async function returnControl(
+		jobId: string,
+		options: { note?: string; shouldSaveLogin?: boolean },
+	) {
+		return await returnSystemAgentBackgroundJobBrowserControl(
 			rootStore.restApiContext,
 			ASSISTANT_AGENT_ID,
 			threadId(),
 			jobId,
-			note,
+			options,
 		);
 	}
 
-	return { activeJobs, tasks, stop, takeControl, returnControl };
+	/** The login that the user can save before they give control back, if any. */
+	async function findLoginToSave(jobId: string) {
+		return await getSystemAgentBackgroundJobLoginToSave(
+			rootStore.restApiContext,
+			ASSISTANT_AGENT_ID,
+			threadId(),
+			jobId,
+		);
+	}
+
+	return { activeJobs, tasks, stop, takeControl, returnControl, findLoginToSave };
 }
 
 /**
@@ -96,5 +110,11 @@ function waitingOf(job: AgentBackgroundJobDto): Partial<CloudBrowserTask> {
 	if (!job.userAction) return { waitsForApproval: true };
 	const payload = agentUserActionSuspendSchema.safeParse(job.userAction.suspendPayload).data;
 	if (!payload || payload.requestedBy === 'user') return {};
-	return { userAction: { reason: payload.reason, userHasControl: true } };
+	return {
+		userAction: {
+			reason: payload.reason,
+			userHasControl: true,
+			...(payload.isLoginRequest && { isLoginRequest: true }),
+		},
+	};
 }

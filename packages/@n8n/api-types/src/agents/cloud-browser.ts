@@ -36,6 +36,13 @@ export type CloudBrowserLiveView =
 	| { status: 'no-session' }
 	| { status: 'closed'; reason: CloudBrowserSessionClosedReason };
 
+/** The answer when the user gives the browser of a background job back to the agent. */
+export interface CloudBrowserReturnControlResponse {
+	userInControl: false;
+	/** The user asked to save their login, and it is saved when the session ends. */
+	loginWillBeSaved: boolean;
+}
+
 /** The login that the user can save when they give the browser back, or nothing. */
 export interface CloudBrowserLoginToSave {
 	/** The registrable domain of the login. Absent when the user cannot save a login now. */

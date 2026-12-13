@@ -3,6 +3,7 @@ import {
 	AgentChatCancelDto,
 	type CloudBrowserLiveView,
 	type CloudBrowserLoginToSave,
+	type CloudBrowserReturnControlResponse,
 	SystemAgentChatMessageDto,
 	type AgentChatMessagesResponse,
 	AgentChatQueueReorderDto,
@@ -513,7 +514,7 @@ export class SystemAgentChatController {
 		req: AuthenticatedRequest<{ agentId: string; threadId: string; jobId: string }>,
 		_res: Response,
 		@Body payload: CloudBrowserReturnControlDto,
-	) {
+	): Promise<CloudBrowserReturnControlResponse> {
 		const { agentId, threadId, jobId } = req.params;
 		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
 		const job = await this.backgroundJobService.findJobOfThread(agentId, thread.id, jobId);
