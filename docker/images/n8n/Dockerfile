@@ -15,8 +15,9 @@ FROM node-source AS toolchain
 RUN apk add --no-cache python3 make g++
 ENV NODE_GYP=/usr/local/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js
 
-# BuildKit can compile and cache each native module independently.
-FROM toolchain AS isolated-vm-builder
+# Compile the native modules above `COPY ./compiled`. An application change
+# then does not start a new compile.
+FROM toolchain AS native-builder
 
 # These paths are pnpm symlinks. Copying through them uses the resolved version.
 COPY ./compiled/node_modules/.pnpm/isolated-vm@*/node_modules/isolated-vm /build/isolated-vm
@@ -28,7 +29,6 @@ RUN rm -rf prebuilds && node "$NODE_GYP" rebuild --release -j max
 # sqlite3 needs node-addon-api for the headers, and `tar` because a gyp action
 # unpacks the sqlite source. pnpm gives each package its own directory, so the
 # dependencies of `tar` must come too.
-FROM toolchain AS sqlite-builder
 COPY ./compiled/node_modules/.pnpm/sqlite3@*/node_modules/node-addon-api /build/node_modules/node-addon-api
 COPY ./compiled/node_modules/.pnpm/sqlite3@*/node_modules/tar /build/node_modules/tar
 COPY ./compiled/node_modules/.pnpm/tar@*/node_modules/@isaacs/fs-minipass /build/node_modules/@isaacs/fs-minipass
@@ -43,7 +43,6 @@ RUN node "$NODE_GYP" rebuild --release
 # Confluent has no prebuild for the Node version that CI installs, so
 # `./compiled` has none. Compile it here against the base image librdkafka.
 # See https://github.com/confluentinc/confluent-kafka-javascript/issues/397
-FROM toolchain AS kafka-builder
 RUN apk add --no-cache librdkafka-dev
 COPY ./compiled/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/nan /build/node_modules/nan
 COPY ./compiled/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript /build/node_modules/@confluentinc/kafka-javascript
@@ -88,13 +87,13 @@ WORKDIR /home/node
 # Do not use --link here. These destinations are pnpm symlinks. A --link copy
 # resolves the destination against an empty root. It replaces the symlink with
 # a directory, and the module does not load. The build still succeeds.
-COPY --from=sqlite-builder /build/node_modules/sqlite3/build/Release/node_sqlite3.node \
+COPY --from=native-builder /build/node_modules/sqlite3/build/Release/node_sqlite3.node \
      /usr/local/lib/node_modules/n8n/node_modules/sqlite3/build/Release/node_sqlite3.node
-COPY --from=isolated-vm-builder /build/isolated-vm/build/Release/isolated_vm.node \
+COPY --from=native-builder /build/isolated-vm/build/Release/isolated_vm.node \
      /usr/local/lib/node_modules/n8n/node_modules/isolated-vm/build/Release/isolated_vm.node
 # kafka-javascript has no top-level symlink, and its pnpm directory name holds
 # a patch hash. The shell must expand this destination.
-COPY --from=kafka-builder /build/node_modules/@confluentinc/kafka-javascript/build/Release/confluent-kafka-javascript.node /tmp/
+COPY --from=native-builder /build/node_modules/@confluentinc/kafka-javascript/build/Release/confluent-kafka-javascript.node /tmp/
 
 # Symlink n8n into /usr/local/bin where cloud launch configs expect it.
 RUN set -e; \
