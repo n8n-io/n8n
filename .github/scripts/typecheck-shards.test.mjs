@@ -17,21 +17,25 @@ const roles = {
 
 test('start the editor alone and check shared packages after it', () => {
 	assert.deepEqual(typecheckShards([chat, roles, editor, { ...chat, task: 'build' }]), [
-		{ name: 'Main', filters: '--filter=@n8n/frontend-module-roles' },
-		{ name: 'Editor', filters: '--filter=n8n-editor-ui', afterEditor: '--filter=@n8n/chat' },
+		{ name: 'Typecheck (1/2)', filters: '--filter=@n8n/frontend-module-roles' },
+		{
+			name: 'Typecheck (2/2)',
+			filters: '--filter=n8n-editor-ui',
+			afterEditor: '--filter=@n8n/chat',
+		},
 	]);
 });
 
-test('keep shared checks on Main when only the editor build is a dependency', () => {
+test('use a single check when only the editor build is a dependency', () => {
 	assert.deepEqual(typecheckShards([chat, { ...editor, task: 'build' }]), [
-		{ name: 'Main', filters: '--filter=@n8n/chat' },
+		{ name: 'Typecheck', filters: '--filter=@n8n/chat' },
 	]);
 });
 
 test('use one runner on an editor cache hit and still run the editor alone if the entry expires', () => {
 	assert.deepEqual(typecheckShards([chat, { ...editor, cache: { status: 'HIT' } }, roles]), [
 		{
-			name: 'Main',
+			name: 'Typecheck',
 			filters: '--filter=n8n-editor-ui',
 			afterEditor: '--filter=@n8n/chat --filter=@n8n/frontend-module-roles',
 		},
@@ -41,7 +45,7 @@ test('use one runner on an editor cache hit and still run the editor alone if th
 test('avoid a second runner when only the editor shard has uncached checks', () => {
 	assert.deepEqual(typecheckShards([editor, { ...roles, cache: { status: 'HIT' } }]), [
 		{
-			name: 'Editor',
+			name: 'Typecheck',
 			filters: '--filter=n8n-editor-ui',
 			afterEditor: '--filter=@n8n/frontend-module-roles',
 		},
@@ -66,21 +70,25 @@ test('split affected frontend modules without moving a backend module or losing 
 	};
 	assert.deepEqual(typecheckShards([editor, apps, backend, inbox, roles]), [
 		{
-			name: 'Main',
+			name: 'Typecheck (1/2)',
 			filters: '--filter=@n8n/apps --filter=@n8n/db --filter=@n8n/frontend-module-roles',
 		},
-		{ name: 'Editor', filters: '--filter=n8n-editor-ui', afterEditor: '--filter=@n8n/inbox' },
+		{
+			name: 'Typecheck (2/2)',
+			filters: '--filter=n8n-editor-ui',
+			afterEditor: '--filter=@n8n/inbox',
+		},
 	]);
 });
 
-test('omit an empty Main shard and never run an unfiltered second check', () => {
+test('omit an empty shard and never run an unfiltered second check', () => {
 	assert.deepEqual(typecheckShards([editor]), [
-		{ name: 'Editor', filters: '--filter=n8n-editor-ui' },
+		{ name: 'Typecheck', filters: '--filter=n8n-editor-ui' },
 	]);
 });
 
 test('produce a successful no-op job when Turbo selects no runnable checks', () => {
 	assert.deepEqual(typecheckShards([{ ...chat, command: '<NONEXISTENT>' }]), [
-		{ name: 'No affected packages' },
+		{ name: 'Typecheck (No affected packages)' },
 	]);
 });

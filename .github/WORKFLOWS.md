@@ -212,16 +212,16 @@ the base branch, as before.
 ### Type checks
 
 `Install & Build` asks Turbo which packages need a type check. `typecheck-shards.mjs`
-splits them between two 4-vCPU runners. `Typecheck (Editor)` checks `n8n-editor-ui`
-first, then the other packages under `packages/frontend/`. `Typecheck (Main)` runs
-in parallel. The two runners alternate frontend feature modules, starting with Main.
-Main also checks all remaining packages.
+assigns them to two parallel 4-vCPU runners when both have uncached work:
 
-If the editor is unaffected or cached, Main runs all selected checks. If all Main
-checks are cached, the editor runner handles them. The cache only affects scheduling.
-Turbo still checks the editor alone first in case the cached result expired.
-If no checks apply, CI reports a successful no-op. `Required Checks` uses the combined
-`typecheck` result.
+- `Typecheck (1/2)` checks the backend and other workspace packages.
+- `Typecheck (2/2)` checks `n8n-editor-ui` first, then the other packages under `packages/frontend/`.
+
+Both runners check frontend feature modules, alternating from the first runner.
+If the editor is unaffected or cached, or the first runner has only cache hits,
+one `Typecheck` job handles all selected checks. Turbo still checks the editor alone
+first if selected, in case its cache entry expired. If no checks apply, CI reports
+a successful no-op. `Required Checks` uses the combined `typecheck` result.
 
 ### Draft PRs and stacked PRs
 

@@ -71,10 +71,6 @@ are namespaced under `n8n:`. Use `n8n:` prefix when invoking them (e.g.
 
 ## Essential Commands
 
-If the shell has the wrong Node.js or pnpm version, run `mise install` in the
-repository root. Prefix commands with `mise exec --` in non-interactive shells.
-For example, use `mise exec -- pnpm agent:setup`.
-
 For routine pre-commit checks, follow [Verify changes](#verify-changes).
 For focused tests, use `pnpm agent:test` or `pnpm agent:playwright`.
 Pass test files and worker limits after `--`. Run each command with `--help`

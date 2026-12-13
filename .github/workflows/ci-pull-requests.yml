@@ -134,7 +134,7 @@ jobs:
         run: node scripts/turbo-critical-path.mjs >> "$GITHUB_STEP_SUMMARY"
 
       # Resolve the scope once on the checkout that already has the Git history.
-      # Split the work only when the editor and Main both need a runner.
+      # Split the work only when both shards have uncached checks.
       - name: Plan typecheck shards
         id: typecheck-shards
         if: fromJSON(steps.ci-filter.outputs.results).ci
@@ -222,7 +222,7 @@ jobs:
     secrets: inherit
 
   typecheck:
-    name: Typecheck (${{ matrix.name }})
+    name: ${{ matrix.name }}
     if: needs.install-and-build.outputs.ci == 'true'
     runs-on: ${{ matrix.filters && 'blacksmith-4vcpu-bmi-n8n' || 'ubuntu-slim' }}
     needs: [install-and-build, format-check]

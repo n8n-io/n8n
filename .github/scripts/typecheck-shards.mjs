@@ -4,7 +4,7 @@ const cached = (task) => task.cache?.status === 'HIT';
 const filters = (tasks) => tasks.map((task) => `--filter=${task.package}`).join(' ');
 
 // The editor needs the runner's memory to itself. Alternate the similarly sized
-// Vue module checks, starting on Main so a single module never waits for the editor.
+// Vue module checks, starting on the other runner so a single module never waits for the editor.
 export function typecheckShards(tasks) {
 	const checks = tasks.filter(
 		(task) => task.task === 'typecheck' && task.command !== '<NONEXISTENT>',
@@ -31,13 +31,17 @@ export function typecheckShards(tasks) {
 	}
 
 	const shards = [];
-	if (main.length) shards.push({ name: 'Main', filters: filters(main) });
+	if (main.length) shards.push({ filters: filters(main) });
 	if (editor) {
-		const shard = { name: cached(editor) ? 'Main' : 'Editor', filters: '--filter=n8n-editor-ui' };
+		const shard = { filters: '--filter=n8n-editor-ui' };
 		if (afterEditor.length) shard.afterEditor = filters(afterEditor);
 		shards.push(shard);
 	}
-	return shards.length ? shards : [{ name: 'No affected packages' }];
+	if (!shards.length) return [{ name: 'Typecheck (No affected packages)' }];
+	return shards.map((shard, index) => ({
+		name: shards.length === 1 ? 'Typecheck' : `Typecheck (${index + 1}/${shards.length})`,
+		...shard,
+	}));
 }
 
 if (import.meta.main) {
