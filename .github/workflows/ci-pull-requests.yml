@@ -143,11 +143,14 @@ jobs:
           TURBO_SCM_BASE: ${{ steps.affected-base.outputs.sha }}
           TURBO_SCM_HEAD: ${{ steps.affected-base.outputs.head || 'HEAD' }}
         run: |
-          shards=$(pnpm turbo run typecheck ${TURBO_SCM_BASE:+--affected} --dry=json | jq -c '
+          # Turbo can fail to write a large JSON plan directly to a pipe on Linux.
+          plan="$RUNNER_TEMP/typecheck-plan.json"
+          pnpm turbo run typecheck ${TURBO_SCM_BASE:+--affected} --dry=json > "$plan"
+          shards=$(jq -ce '
             .packages | group_by(. == "n8n-editor-ui") | map({
               name: (if .[0] == "n8n-editor-ui" then "Editor" else "Main" end),
               filters: map("--filter=" + .) | join(" ")
-            })')
+            })' "$plan")
           echo "shards=$shards" >> "$GITHUB_OUTPUT"
 
       # Generated here because a reusable workflow cannot resolve its own matrix.
