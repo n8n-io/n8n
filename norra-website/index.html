@@ -2301,6 +2301,73 @@
   .vhero-still .vhero-video { animation: vheroKen 22s ease-in-out infinite alternate; will-change: transform; }
   @media (prefers-reduced-motion: reduce) { .vhero-still .vhero-video { animation: none; } }
 
+  /* =====================================================================
+     KI-REZEPTIONIST (NORRA.receptionist): five steps as a connected flow, then reception today vs. with the agent
+     ===================================================================== */
+  .rz-flow { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 12px; position: relative; counter-reset: none; }
+  .rz-step { position: relative; background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: calc(var(--radius) + 2px);
+    padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 6px; }
+  .rz-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .rz-ico { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center;
+    background: hsl(var(--chart-1) / .12); color: hsl(var(--chart-1)); }
+  .rz-n { font-family: var(--font-mono); font-size: 12px; color: hsl(var(--muted-foreground)); }
+  .rz-step h3 { font-size: 17px; margin: 0; letter-spacing: -0.01em; }
+  .rz-step p { margin: 0; font-size: 14px; line-height: 1.5; color: hsl(var(--muted-foreground)); }
+  .rz-step .rz-say { margin-top: auto; padding-top: 10px; font-size: 13px; color: hsl(var(--foreground)); font-style: italic;
+    border-top: 1px dashed hsl(var(--border)); }
+  /* connecting line: vertical on phones, horizontal from tablet up */
+  .rz-flow::before { content: ""; position: absolute; left: 37px; top: 24px; bottom: 24px; width: 2px; border-radius: 2px;
+    background: linear-gradient(hsl(var(--chart-1) / .5), hsl(var(--chart-1) / .08)); transform-origin: top; transform: scaleY(0);
+    transition: transform 1.2s cubic-bezier(.22,1,.36,1) .15s; }
+  .rz-flow.in::before { transform: none; }
+  .rz-flow .rz-step { opacity: 0; transform: translateY(12px); transition: opacity .55s cubic-bezier(.22,1,.36,1), transform .55s cubic-bezier(.22,1,.36,1);
+    transition-delay: calc(var(--i, 0) * 110ms + 80ms); }
+  .rz-flow.in .rz-step { opacity: 1; transform: none; }
+  @media (min-width: 760px) {
+    .rz-flow { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .rz-flow::before { left: 36px; right: 36px; top: 37px; bottom: auto; width: auto; height: 2px; transform: scaleX(0); transform-origin: left;
+      background: linear-gradient(90deg, hsl(var(--chart-1) / .5), hsl(var(--chart-1) / .1)); }
+    .rz-flow.in::before { transform: none; }
+    .rz-step { padding: 16px 14px 14px; }
+  }
+  @media (min-width: 760px) and (max-width: 1023px) { .rz-step h3 { font-size: 15px; } .rz-step p { font-size: 13px; } }
+  .rz-cmp { margin-top: 22px; background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: calc(var(--radius) + 2px); padding: 6px 6px 0; }
+  .rz-cmp-scroll { overflow-x: auto; }
+  .rz-t { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 520px; }
+  .rz-t th, .rz-t td { text-align: left; padding: 12px 14px; border-bottom: 1px solid hsl(var(--border)); vertical-align: top; }
+  .rz-t thead th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: hsl(var(--muted-foreground)); font-weight: 600; }
+  .rz-t thead th.rz-new { color: hsl(var(--chart-1)); }
+  .rz-t tbody th { font-weight: 600; white-space: nowrap; }
+  .rz-t td.rz-old { color: hsl(var(--muted-foreground)); }
+  .rz-t td.rz-new { background: hsl(var(--chart-1) / .06); font-weight: 500; }
+  .rz-t td.rz-new svg { color: hsl(var(--chart-1)); vertical-align: -2px; margin-right: 6px; }
+  .rz-t thead th.rz-new { background: hsl(var(--chart-1) / .06); border-radius: 10px 10px 0 0; }
+  .rz-t tbody tr:last-child th, .rz-t tbody tr:last-child td { border-bottom: 0; }
+  .rz-note { display: flex; gap: 8px; align-items: flex-start; margin: 0 -6px; padding: 12px 18px; font-size: 13px;
+    color: hsl(var(--muted-foreground)); border-top: 1px solid hsl(var(--border)); }
+  .rz-note svg { flex: none; margin-top: 2px; color: hsl(var(--chart-1)); }
+  .rz-sect .start-more { margin-top: 22px; display: flex; justify-content: center; }
+  @media (prefers-reduced-motion: reduce) {
+    .rz-flow::before, .rz-flow .rz-step { transition: none; transform: none; opacity: 1; }
+  }
+
+  @media (max-width: 599px) {
+    .rz-cmp { padding: 0; }
+    .rz-t { min-width: 0; }
+    .rz-t thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .rz-t, .rz-t tbody, .rz-t tr { display: block; }
+    .rz-t tr { padding: 14px 16px; border-bottom: 1px solid hsl(var(--border)); }
+    .rz-t tbody tr:last-child { border-bottom: 0; }
+    .rz-t th, .rz-t td { display: block; padding: 0; border: 0; }
+    .rz-t tbody th { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: hsl(var(--muted-foreground)); margin-bottom: 6px; }
+    .rz-t td.rz-old { font-size: 14px; text-decoration: line-through; text-decoration-color: hsl(var(--muted-foreground) / .55); margin-bottom: 4px; }
+    .rz-t td.rz-new { background: none; font-size: 15px; }
+    .rz-note { margin: 0; }
+  }
+
+  /* Ersparnis-Rechner head (no prices) */
+  .pk-hero-lite .pk-hero-copy { max-width: 720px; }
+
 /* ===== src/content/07-alle-funktionen.css ===== */
   /* ---------- Alle Funktionen im Überblick (end of every product page) ---------- */
   .af-grid { margin-top: 44px; columns: 1; column-gap: 16px; }
@@ -4220,7 +4287,7 @@ a.br-card:hover .br-mini .nst-tile { scale: 1.06; }
         </button>
         <div class="menu" id="branchen-menu"></div><span class="menu-caret" aria-hidden="true"></span>
       </div>
-      <a href="#preise" data-route="preise">Preise</a>
+      <a href="#preise" data-route="preise">Ersparnis</a>
       <a href="#onboarding" data-route="onboarding">Onboarding</a>
       <a href="#kontakt" data-route="kontakt">Kontakt</a>
     </nav>
@@ -4283,7 +4350,7 @@ a.br-card:hover .br-mini .nst-tile { scale: 1.06; }
       </div>
       <div>
         <h3>Mehr</h3>
-        <ul><li><a href="#preise">Preise</a></li><li><a href="#kontakt">Kontakt</a></li><li><a href="#onboarding">Onboarding</a></li><li><a href="#impressum">Impressum</a></li><li><a href="#datenschutz">Datenschutz</a></li><li><a href="#agb">AGB</a></li></ul>
+        <ul><li><a href="#preise">Ersparnis-Rechner</a></li><li><a href="#kontakt">Kontakt</a></li><li><a href="#onboarding">Onboarding</a></li><li><a href="#impressum">Impressum</a></li><li><a href="#datenschutz">Datenschutz</a></li><li><a href="#agb">AGB</a></li></ul>
       </div>
       <div>
         <h3>Kontakt</h3>
@@ -4298,7 +4365,7 @@ a.br-card:hover .br-mini .nst-tile { scale: 1.06; }
     </div>
   </div>
 </footer>
-<script>window.NORRA_ENV = 'hosting'; window.NORRA_I18N_LAZY = true; window.NORRA_I18N_VER = '922574b619';</script>
+<script>window.NORRA_ENV = 'hosting'; window.NORRA_I18N_LAZY = true; window.NORRA_I18N_VER = '1d89ec778b';</script>
 <script>
 /* ===== src/core.js ===== */
 /* =========================================================================
@@ -4416,6 +4483,8 @@ NORRA._dec = function (v) {
   return 3;
 };
 /* Money in the region currency and active locale: 799 € · CHF 799 · £679. o = {dec, region} */
+/* Prices are off on the whole site (client, Dec 2026). The tables stay for the legal texts and a later switch-back. */
+NORRA.SHOW_PRICES = false;
 NORRA.money = function (v, o) {
   o = o || {};
   var cur = NORRA.currency(o.region), dec = o.dec != null ? o.dec : NORRA._dec(v);
@@ -4503,6 +4572,7 @@ NORRA.priceNote = function () {
 };
 /* Same, as a finished paragraph (data-nt: already localized, the translator skips it). */
 NORRA.priceNoteHtml = function (cls) {
+  if (!NORRA.SHOW_PRICES) return '';
   return '<p class="note price-note' + (cls ? ' ' + cls : '') + '" data-nt>' + NORRA.esc(NORRA.priceNote()) + '</p>';
 };
 
@@ -5473,8 +5543,8 @@ NORRA.kitBand = function (name) {
 NORRA.ctaBlock = function (o) {
   o = o || {};
   var primary = o.primary || { label: 'Demo anfragen', href: '#kontakt', arrow: true };
-  var secondary = o.secondary === false ? null : (o.secondary || { label: 'Preise ansehen', href: '#preise', kind: 'outline' });
-  var pills = o.pills === false ? [] : (o.pills || [['userCheck', 'Von uns gebaut und betreut'], ['euro', 'Einmal einrichten, dann nach Verbrauch'], ['clock', 'Monatlich kündbar']]);
+  var secondary = o.secondary === false ? null : (o.secondary || { label: 'Ersparnis berechnen', goto: 'preise:rechner', kind: 'outline' });
+  var pills = o.pills === false ? [] : (o.pills || [['userCheck', 'Von uns gebaut und betreut'], ['tick', 'Festpreis nach dem Onboarding'], ['clock', 'Monatlich kündbar']]);
   if (!primary.kind) primary.kind = 'primary';
   return '<section class="wrap sect center reveal cta-sect">' +
     (o.eyebrow ? '<p class="eyebrow">' + o.eyebrow + '</p>' : '') +
@@ -5552,6 +5622,13 @@ NORRA.prodWindow = function (p) {
 
 /* Price/setup chips for a product. */
 NORRA.productChips = function (p, onVideo) {
+  /* No prices on the site (client rule): chips name the service terms only. */
+  var pr0 = (NORRA.pricing && NORRA.pricing[p.slug]) || {};
+  var days = (p.price && p.price.liveDays) || pr0.liveDays;
+  var c0 = [['userCheck', 'Von uns gebaut und betreut']];
+  if (days) c0.push(['clock', 'Live in ca. ' + days + ' Tagen']);
+  c0.push(['calendar', 'Monatlich kündbar']);
+  if (!NORRA.SHOW_PRICES) return c0;
   var c = [];
   var pr = NORRA.priceOf(p);
   if (pr && pr.setup) {
@@ -5575,7 +5652,7 @@ NORRA.priceOf = function (p) {
 };
 /* One-line price (with tokens): "Einrichtung 799–1.799 € · danach 30 € pro Monat + 0,07 € pro Gesprächsminute". */
 NORRA.priceLine = function (slug) {
-  var pr = NORRA.priceOf(slug);
+  var pr = NORRA.SHOW_PRICES && NORRA.priceOf(slug);
   if (!pr) return '';
   return 'Einrichtung ' + pr.setup + (pr.usage ? ' · danach ' + pr.usage : '');
 };
@@ -5584,7 +5661,7 @@ NORRA.priceLine = function (slug) {
 NORRA.productHero = function (p) {
   var ico = NORRA.ico;
   var kind = p.heroKind || (p.heroVideo ? 'video' : 'panel');
-  var ctas = p.heroCtas || [{ label: 'Demo anfragen', href: '#kontakt', arrow: true }, { label: 'Preise ansehen', href: '#preise', kind: 'onvideo' }];
+  var ctas = p.heroCtas || [{ label: 'Demo anfragen', href: '#kontakt', arrow: true }, { label: 'Ersparnis berechnen', goto: 'preise:rechner', kind: 'onvideo' }];
   if (kind === 'video' && p.heroVideo) {
     return NORRA.vheroSec({ video: p.heroVideo.src, poster: p.heroVideo.poster, alt: p.heroVideo.alt, low: p.heroVideo.low,
       eyebrow: p.name, title: p.tagline, lede: p.description, chips: NORRA.productChips(p), ctas: ctas, credit: p.heroVideo.credit });
@@ -5631,7 +5708,7 @@ NORRA.productCards = function (list) {
   list = list || NORRA.products;
   return '<div class="pgrid">' + list.map(function (p) {
     var pr = NORRA.priceOf(p);
-    var price = pr && pr.setup ? '<p class="desc pgrid-price">' + NORRA.priceLine(p.slug) + '</p>'
+    var price = !NORRA.SHOW_PRICES ? '' : pr && pr.setup ? '<p class="desc pgrid-price">' + NORRA.priceLine(p.slug) + '</p>'
       : p.price ? '<p class="desc pgrid-price">' +
       (p.price.monthly ? p.price.monthly + ' pro Monat' : '') + (p.price.once ? ' · oder ' + p.price.once + ' einmalig' : '') +
       (p.setup ? ' · Einrichtung ' + p.setup : '') + '</p>' : '';
@@ -6799,7 +6876,7 @@ NORRA.buildChrome = function () {
           '<span class="sm">' + it.summary + '</span></span></a>';
       }).join('') + '<a href="' + menu.all.href + '" data-route="' + menu.all.href.slice(1) + '"><span class="ico">' + NORRA.ico('arrow') + '</span><span>' + menu.all.label + '</span></a>';
     }).join('') +
-      '<h4>Mehr</h4><a href="#preise" data-route="preise"><span class="ico">' + NORRA.ico('euro') + '</span><span>Preise</span></a>' +
+      '<h4>Mehr</h4><a href="#preise" data-route="preise"><span class="ico">' + NORRA.ico('chart') + '</span><span>Ersparnis-Rechner</span></a>' +
       '<a href="#kontakt" data-route="kontakt"><span class="ico">' + NORRA.ico('mail') + '</span><span>Kontakt</span></a>' +
       '<a href="#onboarding" data-route="onboarding"><span class="ico">' + NORRA.ico('list') + '</span><span>Onboarding</span></a>' +
       '<div class="mnav-cta">' + NORRA.btn({ label: 'Demo anfragen', href: '#kontakt', arrow: true }) + '</div>' +
@@ -6956,7 +7033,7 @@ NORRA.titleFor = function (name) {
   var ctx = NORRA.routeContext(name);
   if (ctx.product) return ctx.product.name + ' · Norra';
   if (ctx.industry) return NORRA.trf('KI-Agenten für {name} · Norra', { name: NORRA.tr(ctx.industry.name) });
-  var map = { start: 'Norra · KI-Agenten für lokale Unternehmen', produkte: 'Produkte und Funktionen · Norra', branchen: 'Branchen · Norra', preise: 'Preise · Norra', kontakt: 'Kontakt · Norra',
+  var map = { start: 'Norra · KI-Agenten für lokale Unternehmen', produkte: 'Produkte und Funktionen · Norra', branchen: 'Branchen · Norra', preise: 'Ersparnis-Rechner · Norra', kontakt: 'Kontakt · Norra',
     website: 'Website · Norra', impressum: 'Impressum · Norra', datenschutz: 'Datenschutz · Norra', agb: 'AGB · Norra' };
   return map[name] || 'Norra';
 };
@@ -7119,7 +7196,7 @@ NORRA.wireGlobal = function () {
    ========================================================================= */
 NORRA.defaultPages.start = function (el) {
   el.innerHTML = NORRA.vhero({
-    video: 'media/hero-call.mp4', poster: 'media/hero-call.jpg',
+    video: 'media/headset-hd.mp4', poster: 'media/headset-hd.jpg',
     alt: 'Eine Kundin telefoniert zu Hause, einen Brief in der Hand.',
     title: 'Ihr Betrieb antwortet.<br>Rund um die Uhr.',
     lede: 'Norra richtet KI-Agenten für lokale Unternehmen ein — sie nehmen Anrufe an, beantworten Chats und pflegen Ihre Kanäle, rund um die Uhr.',
@@ -9072,7 +9149,7 @@ NORRA.catalog.load({
    "id": "nutzungsbasiert",
    "name": "Abrechnung nach Nutzung",
    "explain": "Nach der einmaligen Einrichtung zahlen Sie nur, was tatsächlich genutzt wird.",
-   "detail": "Zum Beispiel Voice Agent {{p:voice-agent.monthly}} pro Monat plus {{p:voice-agent.perUnit}} pro Gesprächsminute, Chat und Social Media {{p:chatbot.perUnit}} pro Nachricht, Website {{p:website.monthly}} pro Monat.",
+   "detail": "Die genauen Konditionen stehen in Ihrem Angebot nach dem Erstgespräch. Keine Mindestlaufzeit, monatlich kündbar.",
    "category": "Betrieb & Technik",
    "categoryId": "betrieb",
    "appliesTo": "both",
@@ -10129,11 +10206,11 @@ NORRA.start.hero = function () {
   demo = demo.replace('<div class="demo" aria-hidden="true">', '<div class="demo" aria-hidden="true">' + strip);
   return NORRA.vhero({
     id: 'top', badge: NORRA.swissBadge('on-video'),
-    video: 'media/hero-call.mp4', poster: 'media/hero-call.jpg',
+    video: 'media/headset-hd.mp4', poster: 'media/headset-hd.jpg',
     alt: 'Eine Kundin telefoniert zu Hause, einen Brief in der Hand.',
-    eyebrow: 'KI-Agenten für lokale Unternehmen',
-    title: 'Ihr Betrieb antwortet.<br>Rund um die Uhr.',
-    lede: 'Telefon, Chat, Social Media und Website. Von uns gebaut und betreut.',
+    eyebrow: 'KI-Rezeptionist für lokale Unternehmen',
+    title: 'Ihr KI-Rezeptionist.<br>Rund um die Uhr.',
+    lede: 'Er begrüsst Ihre Kunden, beantwortet Fragen, bucht Termine und verbindet zu Ihnen, wenn es nötig ist. Rund um die Uhr, von uns gebaut und betreut.',
     chips: [['userCheck', 'Von uns gebaut'], ['clock', 'Live in ca. 7 Tagen'], ['cpu', 'Eigene LLMs möglich']],
     ctas: [
       { label: 'Kostenlose Demo anfragen', href: '#kontakt', arrow: true },
@@ -10185,7 +10262,7 @@ NORRA.start.channels = function () {
 
 /* ---------- 4. Four services (no prices on the home page) ---------- */
 NORRA.start.SERVICES = {
-  'voice-agent': { kicker: 'Telefon', tint: '--chart-1', text: 'Nimmt Anrufe an und bucht Termine.', meta: 'Terminbuchung · Deutsch & Englisch',
+  'voice-agent': { kicker: 'KI-Rezeptionist', tint: '--chart-1', text: 'Nimmt Anrufe an und bucht Termine.', meta: 'Terminbuchung · Deutsch & Englisch',
     feed: ['19:42 · Termin gebucht', '21:08 · Preis genannt', '07:14 · Rückruf notiert'] },
   'chatbot': { kicker: 'Website-Chat', tint: '--chart-2', text: 'Beantwortet Chats rund um die Uhr.', meta: '24/7 · Lernt aus Ihren Inhalten',
     feed: ['23:14 · Frage beantwortet', '23:20 · Tisch reserviert', '06:51 · Kontakt erfasst'] },
@@ -10263,7 +10340,7 @@ NORRA.start.integrations = function () {
 /* ---------- 9. Secondary video band ---------- */
 NORRA.start.videoBand = function () {
   return '<section class="vhero vhero-sec start-vband" aria-label="Für Ihre Kunden"><div class="vhero-bg">' +
-    NORRA.videoTag({ src: 'media/headset-agent.mp4', poster: 'media/headset-agent.jpg', alt: 'Ein Servicemitarbeiter mit Headset an seinem Arbeitsplatz.' }, 'vhero-video') +
+    NORRA.videoTag({ src: 'media/call-city-hd.mp4', poster: 'media/call-city-hd.jpg', alt: 'Ein Servicemitarbeiter mit Headset an seinem Arbeitsplatz.' }, 'vhero-video') +
     '<span class="vhero-scrim"></span><span class="start-vfade-top"></span><span class="vhero-fade"></span></div>' +
     '<div class="wrap vhero-inner"><div class="vhero-copy">' +
     '<p class="eyebrow">Für Ihre Kunden</p>' +
@@ -10432,7 +10509,7 @@ NORRA.start.savings = function () {
       'Gerettete Aufträge: unbeantwortete Anrufe aus dem Branchenbeispiel, davon 30 % mit Abschluss. Schätzung, keine Garantie.</p>', { summary: 'Annahmen', cls: 'nfold-sm' }) +
     '<div class="start-calc-ctas">' +
     NORRA.btn({ label: 'Zum vollständigen Rechner', goto: 'preise:rechner', kind: 'outline', lg: false, arrow: true, attrs: ' data-start-full data-prefill-industry="salon"' }) +
-    NORRA.btn({ label: 'Preise ansehen', href: '#preise', kind: 'ghost', lg: false }) + '</div></div></div></section>';
+    NORRA.btn({ label: 'Demo anfragen', href: '#kontakt', kind: 'ghost', lg: false }) + '</div></div></div></section>';
 };
 
 /* ---------- 14. How it works: the shared process timeline (onboarding first, Erstgespräch optional) ---------- */
@@ -10460,12 +10537,13 @@ NORRA.start.pricing = function () {
 /* ---------- 16. FAQ ---------- */
 NORRA.start.faq = function () {
   return NORRA.faqBlock([
+    ['Was ist ein KI-Rezeptionist?', 'Ein Sprach-Agent, der Ihr Telefon wie eine Empfangskraft bedient: Er nimmt ab, versteht das Anliegen, beantwortet Fragen aus Ihren Inhalten, bucht Termine und verbindet zu Ihnen, wenn ein Mensch gefragt ist.'],
     ['Merken Kunden, dass es eine KI ist?', 'Sie klingt natürlich. Wir empfehlen trotzdem, dass sich der Agent als digitaler Assistent vorstellt.'],
     ['Brauche ich Technikwissen?', 'Nein. Sie liefern Preise und Zeiten, wir den Rest.'],
     ['Und wenn der Agent etwas nicht weiss?', 'Er sagt es offen, notiert Name und Nummer und gibt die Anfrage an Sie weiter.'],
     ['Wie steht es um den Datenschutz?', 'EU-Verarbeitung, wo verfügbar, ein AVV und nur das Nötige gespeichert. Zertifikate wie SOC 2 hält die Plattform.'],
     ['Geht ein eigenes KI-Modell?', 'Ja, beim Voice Agent. Sonst wählen wir das passende.'],
-    ['Was kostet es, wie kündige ich?', 'Einmal Einrichtung, dann Verbrauch. Kündbar zum Monatsende, ohne Restzahlung.']
+    ['Was kostet es?', 'Das hängt von Kanälen, Umfang und Anbindungen ab. Nach dem Erstgespräch erhalten Sie ein festes Angebot. Kündbar zum Monatsende.']
   ], { id: 'faq', eyebrow: 'Fragen', title: 'Häufige Fragen' });
 };
 
@@ -10482,11 +10560,52 @@ NORRA.start.cta = function () {
     '<p class="start-mail">Oder direkt per E-Mail ' + NORRA.copyLine(NORRA.CONTACT.email) + '</p></section>');
 };
 
+/* ---------- KI-Rezeptionist: the principle in five steps, then reception today vs. with the agent.
+   Shared by #start and #voice-agent. Example lines are invented (Studio Belle). ---------- */
+NORRA.RECEPTION_STEPS = [
+  ['phone', 'Nimmt ab', 'Sofort, auch abends, am Wochenende und bei mehreren Anrufen gleichzeitig.', '«Studio Belle, guten Abend. Wie kann ich helfen?»'],
+  ['msg', 'Versteht', 'Erkennt das Anliegen in normaler Sprache und fragt nach, wenn etwas fehlt.', '«Ich bräuchte einen Termin zum Färben.»'],
+  ['book', 'Antwortet', 'Aus Ihrem Wissen: Leistungen, Öffnungszeiten, Anfahrt, häufige Fragen.', '«Färben dauert etwa zwei Stunden.»'],
+  ['calendarCheck', 'Erledigt', 'Bucht, verschiebt oder storniert direkt in Ihrem Kalender, mit SMS-Bestätigung.', '«Donnerstag, 16:30 Uhr ist eingetragen.»'],
+  ['users', 'Übergibt', 'Verbindet zu Ihnen, wenn ein Mensch gefragt ist, oder notiert Name, Nummer und Anliegen.', 'Zusammenfassung an Sie: Rückruf erbeten']
+];
+NORRA.RECEPTION_COMPARE = [
+  ['Erreichbar', 'Zu Öffnungszeiten', 'Rund um die Uhr, auch an Feiertagen'],
+  ['Viele Anrufe', 'Besetzt oder Mailbox', 'Mehrere Anrufe gleichzeitig angenommen'],
+  ['Termine', 'Rückruf nötig', 'Direkt im Gespräch gebucht'],
+  ['Auskünfte', 'Je nachdem, wer abnimmt', 'Immer gleich, aus Ihren Inhalten'],
+  ['Nach dem Anruf', 'Zettel am Tresen', 'Zusammenfassung an Sie']
+];
+NORRA.receptionist = function (o) {
+  o = o || {};
+  var ico = NORRA.ico;
+  var steps = NORRA.RECEPTION_STEPS.map(function (s, i) {
+    return '<li class="rz-step" style="--i:' + i + '"><div class="rz-top"><span class="rz-ico">' + ico(s[0], 18) + '</span>' +
+      '<span class="rz-n">' + (i + 1) + '</span></div><h3>' + s[1] + '</h3><p>' + s[2] + '</p>' +
+      '<p class="rz-say">' + s[3] + '</p></li>';
+  }).join('');
+  var rows = NORRA.RECEPTION_COMPARE.map(function (r) {
+    return '<tr><th scope="row">' + r[0] + '</th><td class="rz-old">' + r[1] + '</td>' +
+      '<td class="rz-new">' + ico('tick', 14) + '<span>' + r[2] + '</span></td></tr>';
+  }).join('');
+  return '<section class="wrap sect rz-sect" id="' + (o.id || 'ki-rezeptionist') + '">' +
+    NORRA.sectHead({ eyebrow: o.eyebrow || 'Das Prinzip', title: o.title || 'Ein Rezeptionist, der nie besetzt ist',
+      lede: o.lede || 'Er arbeitet wie eine gute Empfangskraft: nimmt ab, versteht, erledigt. Nur ohne Feierabend.' }) +
+    '<ol class="rz-flow reveal">' + steps + '</ol>' +
+    '<div class="rz-cmp reveal"><div class="rz-cmp-scroll"><table class="rz-t"><caption class="sr-only">Empfang heute und mit KI-Rezeptionist</caption>' +
+    '<thead><tr><th scope="col"><span class="sr-only">Merkmal</span></th><th scope="col">Empfang heute</th>' +
+    '<th scope="col" class="rz-new">Mit KI-Rezeptionist</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    '<p class="rz-note">' + ico('userCheck', 15) + '<span>Kein Ersatz für Ihr Team: Er übernimmt die Routine am Telefon, Ihr Team hat Zeit für die Kunden vor Ort.</span></p></div>' +
+    (o.cta === false ? '' : '<div class="start-more reveal">' + NORRA.btn({ label: 'Mehr zum Voice Agent', href: '#voice-agent', kind: 'outline', arrow: true }) + '</div>') +
+    '</section>';
+};
+NORRA.start.receptionist = function () { return NORRA.receptionist(); };
+
 /* ---------- Page ---------- */
 NORRA.pages.start = function () {
   var S = NORRA.start;
-  return S.hero() + S.stats() + S.channels() + S.services() + S.usps() + S.explorer() + S.llm() + S.integrations() +
-    S.videoBand() + S.why() + S.privacy() + S.industries() + S.savings() + S.steps() + S.pricing() + S.faq() + S.cta();
+  return S.hero() + S.stats() + S.receptionist() + S.channels() + S.services() + S.usps() + S.explorer() + S.llm() + S.integrations() +
+    S.videoBand() + S.why() + S.privacy() + S.industries() + S.savings() + S.steps() + S.faq() + S.cta();
 };
 
 /* ---------- Wiring (idempotent) ---------- */
@@ -10706,7 +10825,7 @@ NORRA.produkte.services = function (list) {
       '<span class="lsx-svc-top"><span class="lsx-svc-ico">' + NORRA.ico(p.icon) + '</span>' +
       '<span class="lsx-kicker">' + p.kicker + '</span></span>' +
       '<h3>' + p.name + '</h3><p class="lsx-svc-line">' + p.line + '</p>' +
-      (pr.setup ? '<p class="lsx-svc-price"><b>' + pr.setup + '</b><span>einmalig · danach ' + pr.usage + '</span></p>' : '') +
+      (NORRA.SHOW_PRICES && pr.setup ? '<p class="lsx-svc-price"><b>' + pr.setup + '</b><span>einmalig · danach ' + pr.usage + '</span></p>' : '') +
       '<span class="lsx-svc-go">Ansehen' + NORRA.ico('arrow') + '</span>' +
       '<span class="lsx-svc-bar" aria-hidden="true"></span></a>';
   }).join('');
@@ -10724,9 +10843,7 @@ NORRA.produkte.COMPARE = [
   ['Termine', ['Bucht im Gespräch', 'Bucht im Chat', 'Per Buchungslink', 'Über den eingebauten Agent'], true],
   ['Übergabe', ['Verbindet live weiter', 'Meldet Kontakt und Anliegen', 'Leitet Heikles weiter', 'Formulare in Ihr Postfach'], true],
   ['Inhalte', [false, false, 'Redaktionsplan, Texte, Hashtags', 'Seitentexte, Bilder, Struktur'], true],
-  ['Live in', 'live'],
-  ['Einrichtung', 'setup'],
-  ['Danach', 'usage']
+  ['Live in', 'live']
 ];
 
 NORRA.produkte.INCL = [
@@ -11127,7 +11244,7 @@ NORRA.produkte.SHOTS = [
 NORRA.pages.produkte = function () {
   var P = NORRA.produkte, list = P.list();
   var hero = NORRA.vheroSec({
-    video: 'media/office.mp4', poster: 'media/office.jpg',
+    video: 'media/office-hd.mp4', poster: 'media/office-hd.jpg',
     alt: 'Ein helles Büro, ein Mann mit Headset arbeitet am Bildschirm.',
     eyebrow: 'Leistungen',
     title: 'Wir bauen den Agent. Sie führen Ihr Geschäft.',
@@ -11325,7 +11442,7 @@ NORRA.va.SC = (function () {
     'rund-um-die-uhr': S('clock', 'Heute Abend', ['#:18:00 – 22:00 Uhr', '+:Mehrere Anrufe gleichzeitig angenommen']),
     'verfuegbarkeit': S('gauge', 'Betrieb', ['#:über 99,9 % Verfügbarkeit · Plattformwert', '+:Ersatzstimme bereit', '+:Ersatzmodell bereit']),
     'schnelle-anpassungen': S('msg', 'Ihre Änderung', ['u:Ab Montag haben wir bis 20 Uhr offen.', '+:Eingepflegt und getestet']),
-    'nutzungsbasiert': S('euro', 'Abrechnung', ['#:Einrichtung einmalig', '+:Danach ' + NORRA.va.PR.usage, '+:Monatlich kündbar']),
+    'nutzungsbasiert': S('euro', 'Abrechnung', ['#:Einrichtung einmalig', '+:Danach nach Nutzung', '+:Monatlich kündbar']),
     'schnittstellen': S('braces', 'Schnittstelle', ['$:webhook: anruf_beendet', '+:Signatur geprüft', '+:Daten übernommen']),
     'verwaltung-per-ki': S('spark', 'KI-Assistent', ['u:Wie viele Anrufe hatten wir gestern?', 'a:23 Anrufe, davon 9 mit Buchung. Beispielwerte.']),
     'grosse-teams': S('building', 'Für grössere Betriebe', ['+:Mehr gleichzeitige Gespräche', '+:Persönliche Betreuung', '#:Konditionen auf Anfrage'])
@@ -11336,7 +11453,7 @@ NORRA.va.SC = (function () {
 
 /* Corrections on top of the shared catalogue (shown text only). */
 NORRA.va.DETAIL = {
-  'nutzungsbasiert': 'Einrichtung ' + NORRA.va.PR.setup + ' einmalig, danach ' + NORRA.va.PR.usage + '. Keine Mindestlaufzeit, monatlich kündbar.',
+  'nutzungsbasiert': 'Einmalige Einrichtung, danach Abrechnung nach Nutzung. Ihr Angebot erhalten Sie nach dem Erstgespräch. Keine Mindestlaufzeit, monatlich kündbar.',
   'vertraege-und-plattform': 'Die zugrunde liegende Plattform ist nach SOC 2 Typ I/II und ISO 27001 geprüft. Norra stellt den AVV, nutzt EU-Verarbeitung, wo verfügbar, und richtet Schwärzung und Aufbewahrung nach Ihrer Vorgabe ein.',
   'grosse-teams': 'Auf Anfrage: mehr gleichzeitige Gespräche, eine eigene Umgebung mit Ausfallsystem und Betreuung rund um die Uhr, bereitgestellt über die Plattform.'
 };
@@ -11388,18 +11505,18 @@ NORRA.kit.voice = {
    ========================================================================= */
 NORRA.products.push({
   slug: 'voice-agent', name: 'AI Voice Agent', icon: 'phone', color: 'var(--chart-1)',
-  tagline: 'Geht ran, wenn Sie es nicht können.',
-  summary: 'Nimmt Anrufe an, beantwortet Fragen und bucht Termine.',
-  description: 'Beantwortet Anrufe und bucht Termine, auch nach Feierabend.',
+  tagline: 'Ihr KI-Rezeptionist am Telefon.',
+  summary: 'Der KI-Rezeptionist: nimmt Anrufe an, beantwortet Fragen und bucht Termine.',
+  description: 'Nimmt jeden Anruf an, beantwortet Fragen, bucht Termine und verbindet zu Ihnen, wenn es nötig ist. Auch nach Feierabend.',
   heroKind: 'video', heroVisual: 'vaLive',
   heroGradient: 'linear-gradient(140deg, hsl(150 30% 92%) 0%, hsl(212 56% 94%) 55%, hsl(150 24% 90%) 100%)',
-  heroVideo: { src: 'media/call-city.mp4', poster: 'media/call-city.jpg', alt: 'Ein junger Mann mit Brille telefoniert auf einer belebten Strasse.' },
-  heroCtas: [{ label: 'Demo anfragen', href: '#kontakt', arrow: true }, { label: 'Preise ansehen', goto: 'va-preise', kind: 'onvideo' }],
+  heroVideo: { src: 'media/call-city-hd.mp4', poster: 'media/call-city-hd.jpg', alt: 'Ein junger Mann mit Brille telefoniert auf einer belebten Strasse.' },
+  heroCtas: [{ label: 'Demo anfragen', href: '#kontakt', arrow: true }, { label: 'So arbeitet er', goto: 'va-prinzip', kind: 'onvideo' }],
   industries: ['kosmetik', 'coaches', 'gastro', 'friseure', 'hotels'],
   kit: 'voice',
   sections: [
-    { id: 'va-ablauf', title: 'Anrufe annehmen', points: [] }, { id: 'va-funktionen', title: 'Funktionen', points: [] },
-    { id: 'va-uebergabe', title: 'Übergabe', points: [] }, { id: 'va-preise', title: 'Preise', points: [] }
+    { id: 'va-prinzip', title: 'Prinzip', points: [] }, { id: 'va-ablauf', title: 'Anrufe annehmen', points: [] }, { id: 'va-funktionen', title: 'Funktionen', points: [] },
+    { id: 'va-uebergabe', title: 'Übergabe', points: [] }
   ],
   related: ['chatbot', 'social-media', 'website'],
   featureList: NORRA.catalog('voice').map(function (c) {
@@ -11570,6 +11687,7 @@ NORRA.va.FAQ = [
 NORRA.pages['voice-agent'] = function () {
   var p = NORRA.productBySlug('voice-agent');
   return NORRA.productHero(p) +
+    NORRA.receptionist({ id: 'va-prinzip', title: 'So arbeitet Ihr KI-Rezeptionist', cta: false }) +
     NORRA.va.stageSect() +
     NORRA.va.uspSect() +
     NORRA.va.funcSect() +
@@ -11579,13 +11697,12 @@ NORRA.pages['voice-agent'] = function () {
     NORRA.integrationMatrix({ id: 'va-anbindungen', eyebrow: 'Anbindungen', title: 'Was sich verbinden lässt',
       lede: 'Pro Funktion die passenden Systeme.', filter: 'voice', filters: false, limit: 3 }) +
     NORRA.va.buildSect() +
-    NORRA.va.priceSect() +
     NORRA.faqBlock(NORRA.va.FAQ, { eyebrow: 'Fragen', title: 'Kurz beantwortet' }) +
     NORRA.allFeatures(p, { showChannel: true, note: 'Funktionen mit «Nur Telefon» gibt es nur am Telefon; alle anderen auch im Chat.', subject: 'der Voice Agent' }) +
     NORRA.relatedBlock(p.related, { title: 'Passt dazu' }) +
     NORRA.ctaBlock({ eyebrow: 'AI Voice Agent', title: 'Hören Sie ihn zuerst.',
       lede: 'Wir bauen einen Test-Agenten. Sie rufen an.',
-      secondary: { label: 'Preise ansehen', goto: 'va-preise', kind: 'outline' } });
+      secondary: { label: 'Ersparnis berechnen', goto: 'preise:rechner', kind: 'outline' } });
 };
 
 NORRA.pages['voice-agent'].wire = function (el) {
@@ -11828,7 +11945,7 @@ NORRA.chatbot.D = {
   'alles-aus-einer-hand': ['Aus einer Hand', 'layers', 'Chat, Telefon, Modell und Auswertung in einem System.', '', ['x:msg:Chat, SMS und Telefon', 'n:Ein System statt fünf'], 0, 'Ein System'],
   'verfuegbarkeit': ['Hohe Verfügbarkeit', 'gauge', 'Ausgelegt auf zuverlässigen Betrieb, mit Ersatzsystemen.', 'Plattformwert: über 99,9 % Verfügbarkeit.', ['n:Plattformwert: über 99,9 %', 'x:tick:Ersatzsystem bereit'], 0, 'Betrieb'],
   'schnelle-anpassungen': ['Schnelle Änderungen', 'refresh', 'Sie schicken die Änderung, wir pflegen sie ein.', '', ['n:Ihre Nachricht: ab Juni samstags bis 16 Uhr', 'x:tick:Eingepflegt, meist am selben Tag'], 0, 'Änderung an Norra'],
-  'nutzungsbasiert': ['Nach Nutzung', 'euro', 'Nach der Einrichtung zahlen Sie nur Nachrichten.', '{{p:chatbot.perUnit}} pro Nachricht, monatlich kündbar.', ['c:500 Chats × 14 × {{p:chatbot.perUnit}}', 'x:euro:= {{p:chatbot.perUnit*7000}} im Monat'], 0, 'Beispielrechnung'],
+  'nutzungsbasiert': ['Nach Nutzung', 'euro', 'Nach der Einrichtung zahlen Sie nur, was genutzt wird.', 'Monatlich kündbar, ohne Mindestlaufzeit.', ['c:Einrichtung einmalig', 'x:check:Danach nach Nutzung'], 0, 'Abrechnung'],
   'schnittstellen': ['Schnittstellen', 'braces', 'Für Ihre IT: Schnittstellen und Webhooks.', '', ['c:webhook: chat.beendet', 'x:lock:Signatur geprüft'], 0, 'Für Ihre IT'],
   'verwaltung-per-ki': ['Per KI-Assistent', 'spark', 'Zahlen auch per KI-Assistent abfragen.', '', ['u:Wie viele Chats gab es gestern?', 'a|KI-Assistent:Gestern 31 Chats, davon 6 Buchungen.'], 0, 'KI-Assistent · Beispielwerte'],
   'grosse-teams': ['Grössere Betriebe', 'building', 'Mehr Kapazität und Betreuung auf Anfrage.', '', ['x:users:Mehr gleichzeitige Chats', 'x:userCheck:Persönliche Betreuung'], 0, 'Grössere Betriebe']
@@ -12032,7 +12149,7 @@ NORRA.pages.chatbot = function (el) {
     NORRA.integrationMatrix({ id: 'cb-anbindungen', eyebrow: 'Anbindungen', title: 'Was sich anbinden lässt',
       lede: 'Tippen Sie auf eine Plattform.', filter: 'chat', filters: false, limit: 5 }) +
     NORRA.llmBlock({ id: 'cb-modelle', filter: 'chat' }) +
-    C.clip() + C.price() +
+    C.clip() +
     NORRA.allFeatures(p, { showChannel: true, subject: 'der Chatbot' }) +
     NORRA.relatedBlock(p.related, { title: 'Passt gut dazu' }) +
     NORRA.ctaBlock({ eyebrow: 'AI Chatbot', title: 'Lassen Sie ihn eine Woche mitlesen.',
@@ -12342,7 +12459,7 @@ NORRA.sm.hero = function (p) {
     '<div class="sm-bub sm-b-tag on"><span data-f="icon">' + ico(h.icon) + '</span><span data-f="tag">' + h.tag + '</span></div>' +
     '<div class="sm-b-cnt"><span class="dot-live"></span><span>Heute beantwortet</span><b data-f="n">37</b></div>';
   var ctas = '<div class="cta-row">' + NORRA.btn({ label: 'Demo anfragen', href: '#kontakt', arrow: true }) +
-    NORRA.btn({ label: 'Preise', goto: 'sm-preise', kind: 'onvideo' }) + '</div>';
+    NORRA.btn({ label: 'Ersparnis berechnen', goto: 'preise:rechner', kind: 'onvideo' }) + '</div>';
   return '<section class="phero-immersive sm-hero" style="background-image:' + p.heroGradient + '">' +
     '<div class="dotlayer"></div><span class="phero-glow" style="background:hsl(' + p.color + ')"></span>' +
     '<div class="phero-copy"><span class="p-badge p-badge-onvideo">' + ico(p.icon) + '</span>' +
@@ -12601,7 +12718,6 @@ NORRA.pages['social-media'] = function (el) {
     NORRA.integrationMatrix(NORRA.sm.integrations, { id: 'sm-anbindungen', eyebrow: 'Anbindungen', title: 'Was sich verbinden lässt',
       filters: false, limit: 3 }) +
     NORRA.sm.index() +
-    NORRA.sm.pricing() +
     NORRA.allFeatures(p, { subject: 'die Social Media AI' }) +
     NORRA.relatedBlock(p.related, { title: 'Passt dazu' }) +
     NORRA.ctaBlock({ eyebrow: 'Social Media AI', title: 'Ein Monat Inhalte, in einem Gespräch geplant',
@@ -12721,7 +12837,7 @@ NORRA.products.push({
   heroKind: 'video',
   heroVisual: 'site',
   heroGradient: 'linear-gradient(140deg, hsl(40 52% 92%) 0%, hsl(28 48% 90%) 55%, hsl(48 40% 91%) 100%)',
-  heroVideo: { src: 'media/open-floor.mp4', poster: 'media/open-floor.jpg', alt: 'Ein Team arbeitet in einem hellen Büro an seinen Bildschirmen.' },
+  heroVideo: { src: 'media/open-floor-hd.mp4', poster: 'media/open-floor-hd.jpg', alt: 'Ein Team arbeitet in einem hellen Büro an seinen Bildschirmen.' },
   heroCtas: [
     { label: 'Demo anfragen', href: '#kontakt', arrow: true },
     { label: 'Preis', goto: 'ws-preis', kind: 'onvideo' }
@@ -13071,7 +13187,6 @@ NORRA.pages.website = function () {
       { icon: 'pen', title: 'Freigabe', dur: '', text: 'Sie lesen gegen, wir passen an.' },
       { icon: 'globe', dur: pr.live || 'ca. 14 Tage', text: 'Ihre Seite geht online, Hosting und Pflege inklusive.' }
     ] }) +
-    W.priceSection() +
     NORRA.faqBlock([
       ['Ich habe schon eine Website.', 'Schicken Sie sie uns. Wir sagen ehrlich, ob Neubau oder Überarbeitung.'],
       ['Muss ich Texte schreiben?', 'Nein. Wir schreiben, Sie lesen gegen.'],
@@ -13143,7 +13258,7 @@ NORRA.branchen.build = function (S, CALL) {
       lede: 'Anrufe, Preisfragen und DMs, beantwortet in Ihrem Ton.',
       problem: 'Wer nicht durchkommt, bucht beim nächsten Studio.',
       heroGradient: 'linear-gradient(140deg, hsl(330 34% 93%) 0%, hsl(212 56% 94%) 55%, hsl(336 30% 91%) 100%)',
-      video: { src: 'media/headset.mp4', poster: 'media/headset.jpg', alt: 'Eine Frau mit Headset telefoniert lächelnd am Schreibtisch.' },
+      video: { src: 'media/headset-hd.mp4', poster: 'media/headset-hd.jpg', alt: 'Eine Frau mit Headset telefoniert lächelnd am Schreibtisch.' },
       stageTitle: 'Ein Studio, drei Kanäle',
       scenes: [
         S('phone', 'Studio Belle · Anruf', ['u:Haben Sie diese Woche Zeit für eine Gesichtsbehandlung?', 'a:Gerne. Donnerstag 16:30 oder Freitag 10:00 Uhr?', '+:Do 16:30 gebucht|calendarCheck'], { icon: 'calendarCheck', text: 'Termin gebucht' }, CALL('00:31')),
@@ -13163,7 +13278,7 @@ NORRA.branchen.build = function (S, CALL) {
       lede: 'Anfragen vorgeklärt, nur passende Termine im Kalender.',
       problem: 'Ihre Zeit gehört den Klienten, nicht dem Posteingang.',
       heroGradient: 'linear-gradient(140deg, hsl(262 36% 93%) 0%, hsl(212 56% 94%) 55%, hsl(150 24% 91%) 100%)',
-      video: { src: 'media/call-city.mp4', poster: 'media/call-city.jpg', alt: 'Ein junger Mann mit Brille telefoniert auf einer belebten Strasse.' },
+      video: { src: 'media/call-city-hd.mp4', poster: 'media/call-city-hd.jpg', alt: 'Ein junger Mann mit Brille telefoniert auf einer belebten Strasse.' },
       stageTitle: 'Vom Klick zum Erstgespräch',
       scenes: [
         S('msg', 'Klara Weiss · Website-Chat', ['u:Ich will mich beruflich neu orientieren. Passt das?', 'a:Gut möglich. Bis wann möchten Sie etwas ändern?|Norra Chatbot', 'u:In drei Monaten.', '+:Erstgespräch Di 9:00 · Video|calendarCheck'], { icon: 'userCheck', text: 'Vorqualifiziert' }),
@@ -13224,7 +13339,7 @@ NORRA.branchen.build = function (S, CALL) {
       lede: 'Gästefragen beantwortet, auch nachts, mit Weg zur Direktbuchung.',
       problem: 'Gäste fragen rund um die Uhr, in jeder Sprache.',
       heroGradient: 'linear-gradient(140deg, hsl(200 40% 92%) 0%, hsl(212 56% 94%) 50%, hsl(44 30% 93%) 100%)',
-      video: { src: 'media/office.mp4', poster: 'media/office.jpg', alt: 'Ein sonniges Büro, ein Mann mit Headset arbeitet am Schreibtisch.' },
+      video: { src: 'media/office-hd.mp4', poster: 'media/office-hd.jpg', alt: 'Ein sonniges Büro, ein Mann mit Headset arbeitet am Schreibtisch.' },
       stageTitle: 'Ein Haus, rund um die Uhr',
       scenes: [
         S('msg', 'Hotel Seeblick · Website-Chat', ['u:Is breakfast included in the rate?', 'a:Yes, breakfast is included, daily from 7 to 10:30.|Norra Chatbot', 'n:Sprache erkannt: Englisch'], { icon: 'lang', text: '55 Sprachen · Plattformwert' }),
@@ -13315,7 +13430,7 @@ NORRA.branchen.recs = function (n) {
       '<span class="br-rec-ico">' + NORRA.ico(p.icon) + '</span>' +
       '<span class="br-rec-main"><span class="br-rec-name">' + p.name + '</span><span class="br-rec-why">' + r[2] + '</span></span>' +
       '<span class="br-rank">' + B.dots(r[1]) + '<span>' + r[1] + '</span></span>' +
-      (pr.setup ? '<span class="br-price"><b>' + pr.setup + '</b><small>danach ' + pr.usage + '</small></span>' : '') +
+      (NORRA.SHOW_PRICES && pr.setup ? '<span class="br-price"><b>' + pr.setup + '</b><small>danach ' + pr.usage + '</small></span>' : '') +
       '<span class="br-go" aria-hidden="true">' + NORRA.ico('arrow', 16) + '</span></a>';
   }).join('');
   var imx = (NORRA.integrationMatrix && NORRA.integrations && NORRA.integrations.length)
@@ -13678,7 +13793,7 @@ if (NORRA.branchen && NORRA.branchen.S && NORRA.branchen.renderPage) {
       lede: 'Anfragen, Besichtigungen und Mieteranliegen, rund um die Uhr.',
       problem: 'Interessenten melden sich abends, nicht zu Bürozeiten.',
       heroGradient: 'linear-gradient(140deg, hsl(212 56% 93%) 0%, hsl(200 36% 93%) 55%, hsl(44 30% 92%) 100%)',
-      video: { src: 'media/open-floor.mp4', poster: 'media/open-floor.jpg', alt: 'Ein Mann mit Unterlagen arbeitet in einem hellen Büro, Kolleginnen an ihren Bildschirmen.' },
+      video: { src: 'media/open-floor-hd.mp4', poster: 'media/open-floor-hd.jpg', alt: 'Ein Mann mit Unterlagen arbeitet in einem hellen Büro, Kolleginnen an ihren Bildschirmen.' },
       stageTitle: 'Ein Büro, drei Kanäle',
       scenes: [
         S('phone', 'Immobilien Talwiese · Anruf', ['u:Ist die 3,5-Zimmer-Wohnung an der Seestrasse noch frei?|21:10 Uhr, nach Büroschluss',
@@ -13798,7 +13913,7 @@ if (NORRA.branchen && NORRA.branchen.S && !NORRA.industryBySlug('kanzleien')) {
     lede: 'Anliegen, Fristen und Unterlagen erfasst, bevor Sie zum Hörer greifen.',
     problem: 'In der Fristensaison klingelt es, während Sie Akten bearbeiten.',
     heroGradient: 'linear-gradient(140deg, hsl(212 40% 93%) 0%, hsl(212 56% 94%) 55%, hsl(40 24% 92%) 100%)',
-    video: { src: 'media/headset-agent.mp4', poster: 'media/headset-agent.jpg', alt: 'Eine Frau mit Headset arbeitet konzentriert an ihrem Bildschirm.' },
+    video: { src: 'media/headset-hd.mp4', poster: 'media/headset-hd.jpg', alt: 'Eine Frau mit Headset arbeitet konzentriert an ihrem Bildschirm.' },
     stageTitle: 'Eine Kanzlei, drei Kanäle',
     scenes: [
       NORRA.branchen.S('phone', 'Kanzlei Steinmatt · Anruf', ['u:Ich habe eine Kündigung erhalten. Können Sie mir helfen?',
@@ -14008,7 +14123,7 @@ if (NORRA.branchen && NORRA.branchen.explorer) {
 
 NORRA.preise = NORRA.preise || {};
 NORRA.kontakt = NORRA.kontakt || {};
-NORRA.titles.preise = 'Preise · Norra';
+NORRA.titles.preise = 'Ersparnis-Rechner · Norra';
 NORRA.titles.kontakt = 'Kontakt · Norra';
 
 NORRA.preise.SLUGS = ['voice-agent', 'chatbot', 'social-media', 'website'];
@@ -14161,6 +14276,14 @@ NORRA.preise.heroStage = function () {
   });
 };
 
+/* Page head without prices (client rule since Dec 2026). */
+NORRA.preise.heroLite = function () {
+  return '<section class="wrap phero pk-hero pk-hero-lite"><div class="pk-hero-copy reveal"><p class="eyebrow">Ersparnis-Rechner</p>' +
+    '<h1>Was Ihnen Norra<br><span>zurückgibt.</span></h1>' +
+    '<p class="lede">Gesparte Stunden und gerettete Aufträge, mit Ihren Zahlen gerechnet. Ihr Angebot erhalten Sie nach dem Erstgespräch.</p>' +
+    '<div class="cta-row">' + NORRA.btn({ label: 'Zum Rechner', goto: 'rechner', arrow: true }) +
+    NORRA.btn({ label: 'Demo anfragen', href: '#kontakt', kind: 'outline' }) + '</div></div></section>';
+};
 NORRA.preise.hero = function () {
   return '<section class="wrap phero pk-hero"><div class="pk-hero-grid">' +
     '<div class="pk-hero-copy reveal"><p class="eyebrow">Preise</p>' +
@@ -14207,7 +14330,7 @@ NORRA.preise.included = function () {
     { icon: 'shield', title: 'Datenschutz', text: 'AVV inklusive.' },
     { icon: 'chart', title: 'Monatsbericht', text: 'Anfragen und Buchungen.' },
     { icon: 'pen', title: 'Änderungen', text: 'Meist am selben Tag.' }
-  ], { id: 'inklusive', eyebrow: 'Immer dabei', title: 'In jedem Preis enthalten' });
+  ], { id: 'inklusive', eyebrow: 'Immer dabei', title: 'Bei jeder Leistung dabei' });
 };
 
 NORRA.preise.compare = function () {
@@ -14264,10 +14387,10 @@ NORRA.preise.calc = function () {
       '<div class="pk-track"><span class="pk-bar before" data-bb></span><em data-bbv></em></div>' +
       '<div class="pk-track"><span class="pk-bar after" data-ba></span><em data-bav></em></div></div>';
   }).join('');
-  var assump = 'Annahmen: 4,33 Wochen pro Monat, 8-Stunden-Arbeitstag. Kosten mit der einmaligen Einrichtung am unteren Ende der Spanne (Voice {{p:voice-agent.setupMin}}, Chat {{p:chatbot.setupMin}}, Social {{p:social-media.setupMin}}) plus laufende Kosten: beim Voice Agent {{p:voice-agent.monthly}} Grundgebühr pro Monat und 4 Gesprächsminuten pro Anruf zu {{p:voice-agent.perUnit}}, 14 Nachrichten pro Chat und 40 Nachrichten pro Social-Media-Stunde zu je {{p:chatbot.perUnit}}. ' +
-    'Gerettete Aufträge rechnen wir vorsichtig: nur unbeantwortete Anrufe, davon 30 % mit Abschluss, und nur wenn der Voice Agent ausgewählt ist. Alle Werte sind Schätzungen und keine Garantie.';
+  var assump = 'Annahmen: 4,33 Wochen pro Monat, 8-Stunden-Arbeitstag. Anrufe je ca. 4 Minuten, davon 80 % automatisch; Website-Anfragen je ca. 5 Minuten, davon 85 % automatisch; Social Media 75 % automatisch. ' +
+    'Gerettete Aufträge rechnen wir vorsichtig: nur unbeantwortete Anrufe, davon 30 % mit Abschluss, und nur wenn der Voice Agent ausgewählt ist. Kosten von Norra sind nicht eingerechnet. Alle Werte sind Schätzungen und keine Garantie.';
   return '<section class="wrap sect pk-calc-sect" id="rechner">' +
-    NORRA.sectHead({ eyebrow: 'Ersparnis-Rechner', title: 'Was Norra Ihnen zurückgibt', lede: 'Ihre Zahlen, live gerechnet.' }) +
+    NORRA.sectHead({ eyebrow: 'Rechner', title: 'Ihre Zahlen, live gerechnet', lede: 'Beispiel laden oder eigene Werte einstellen.' }) +
     '<div class="pk-calc reveal" id="pk-ersparnis">' +
     '<div class="pk-in-col">' +
     '<div class="pk-pre-head"><p class="pk-label">Beispiel laden</p><span class="pk-tagline">Beispielwerte</span></div>' +
@@ -14276,33 +14399,30 @@ NORRA.preise.calc = function () {
     '<p class="pk-label">Agenten im Einsatz</p><div class="pk-toggles">' + toggles + '</div></div>' +
     '<div class="pk-out-col">' +
     '<div class="pk-kpis">' + kpi('hours', 'Gesparte Stunden / Monat', true) + kpi('value', 'Wert der Zeit / Monat') +
-    kpi('won', 'Gerettete Aufträge / Monat') + kpi('amort', 'Amortisation') + '</div>' +
-    '<p class="pk-costline" data-costline data-nt></p>' +
+    kpi('won', 'Gerettete Aufträge / Monat') + kpi('benefit', 'Nutzen gesamt / Monat') + '</div>' +
     '<p class="sr-only" aria-live="polite" data-pk-live data-nt></p>' +
     '<div class="pk-chart"><h3>Arbeitsstunden pro Monat</h3>' +
     '<div class="pk-legend"><span><i class="before"></i>Heute (manuell)</span><span><i class="after"></i>Mit Norra</span></div>' +
     '<div class="pk-bars" role="img" aria-label="Arbeitsstunden pro Aufgabe, vorher und mit Norra" data-bars>' + bars + '</div></div>' +
     '<div class="pk-chart"><h3>Erstes Jahr, kumuliert</h3>' +
-    '<div class="pk-legend"><span><i class="ln val"></i>Zeitwert + gerettete Aufträge</span><span><i class="ln cost"></i>Einrichtung + laufende Kosten</span></div>' +
-    '<div class="pk-svgbox"><svg class="pk-svg" data-line role="img" aria-label="Kumulierter Nutzen und Kosten über 12 Monate"></svg></div>' +
+    '<div class="pk-legend"><span><i class="ln val"></i>Zeitwert + gerettete Aufträge</span></div>' +
+    '<div class="pk-svgbox"><svg class="pk-svg" data-line role="img" aria-label="Kumulierter Nutzen über 12 Monate"></svg></div>' +
     '<p class="pk-sub" data-linesub data-nt></p></div>' +
     NORRA.fold('<p>' + assump + '</p>', { summary: 'Annahmen', cls: 'nfold-sm pk-assump' }) +
     '</div></div></section>';
 };
 
 NORRA.preise.FAQ = [
-  ['Wovon hängt der Preis ab?', 'Von Anbindungen, Sprachen und Standorten. Nach dem Onboarding gilt ein Festpreis.'],
-  ['Was kostet der Verbrauch?', 'Ein Anruf von vier Minuten {{p:voice-agent.perUnit*4}}, ein Chat mit 14 Nachrichten rund {{p:chatbot.perUnit*14~2}}.'],
-  ['Gibt es eine Grundgebühr?', 'Nur beim Voice Agent: {{p:voice-agent.monthly}} pro Monat für Rufnummer und Betrieb. Die Website kostet {{p:website.monthly}} pro Monat für Hosting und Pflege.'],
+  ['Was kostet Norra?', 'Das hängt von Kanälen, Umfang und Anbindungen ab. Nach dem Erstgespräch erhalten Sie ein festes Angebot.'],
   ['Gibt es eine Mindestlaufzeit?', 'Nein. Kündbar zum Monatsende, ohne Restzahlung.'],
   ['Wie genau ist der Rechner?', 'Er zeigt Richtwerte. Die tatsächliche Wirkung kann abweichen.']
 ];
 
 NORRA.pages.preise = function (el) {
   var P = NORRA.preise;
-  el.innerHTML = P.hero() + P.plans() + P.included() + P.calc() + P.compare() +
+  el.innerHTML = P.heroLite() + P.calc() + P.included() +
     NORRA.processTimeline({ id: 'preise-ablauf', eyebrow: 'Ablauf', title: 'In sieben Tagen live.', lede: 'Festpreis nach dem Onboarding.' }) +
-    NORRA.faqBlock(P.FAQ, { eyebrow: 'FAQ', title: 'Fragen zu den Preisen', id: 'preise-faq' }) +
+    NORRA.faqBlock(P.FAQ, { eyebrow: 'FAQ', title: 'Häufige Fragen', id: 'preise-faq' }) +
     NORRA.ctaBlock({ title: 'Welcher Agent lohnt sich zuerst?',
       lede: 'Das klären wir im Onboarding oder, wenn Sie möchten, in einem kostenlosen Erstgespräch.',
       primary: { label: 'Onboarding starten', href: '#onboarding', arrow: true },
@@ -14435,11 +14555,7 @@ NORRA.preise.update = function () {
   P.tween(k('hours'), m.saved, function (x) { return fmt(x, 1, true) + ' h'; });
   P.tween(k('value'), m.value, eur);
   P.tween(k('won'), m.won, eur);
-  var am = k('amort');
-  if (am && am.textContent !== m.amort) {
-    am.textContent = m.amort;
-    if (!NORRA.reduced) { am.classList.remove('pk-pop'); void am.offsetWidth; am.classList.add('pk-pop'); }
-  }
+  P.tween(k('benefit'), m.benefit, eur);
   var cl = el.querySelector('[data-costline]');
   if (cl) cl.innerHTML = m.any ? NORRA.trf('Laufend ca. {usage} / Monat · Einrichtung ab {setup}', { usage: '<b>' + NORRA.esc(eur(m.usage)) + '</b>', setup: '<b>' + NORRA.esc(eur(m.setup)) + '</b>' }) : NORRA.esc(NORRA.tr('Kein Agent ausgewählt'));
   var max = Math.max.apply(null, m.rows.map(function (r) { return r.before; })) || 1;
@@ -14458,8 +14574,8 @@ NORRA.preise.update = function () {
   clearTimeout(P._srT);
   P._srT = setTimeout(function () {
     var live = el.querySelector('[data-pk-live]');
-    if (live) live.textContent = m.any ? NORRA.trf('Gesparte Stunden pro Monat {h}, Wert der Zeit {value}, gerettete Aufträge {won}, Amortisation {amort}.',
-      { h: fmt(m.saved, 1, true), value: eur(m.value), won: eur(m.won), amort: m.amort }) : NORRA.tr('Wählen Sie mindestens einen Agent aus.');
+    if (live) live.textContent = m.any ? NORRA.trf('Gesparte Stunden pro Monat {h}, Wert der Zeit {value}, gerettete Aufträge {won}, Nutzen gesamt {benefit}.',
+      { h: fmt(m.saved, 1, true), value: eur(m.value), won: eur(m.won), benefit: eur(m.benefit) }) : NORRA.tr('Wählen Sie mindestens einen Agent aus.');
   }, 700);
 };
 
@@ -14486,7 +14602,7 @@ NORRA.preise.drawLine = function () {
   P._w = W;
   var H = W < 420 ? 200 : 236, pad = { l: W < 420 ? 50 : 62, r: 12, t: 22, b: 26 };
   var ben = [], cost = [];
-  for (var i = 0; i <= 12; i++) { ben.push(m.benefit * i); cost.push(m.any ? m.setup + m.usage * i : 0); }
+  for (var i = 0; i <= 12; i++) { ben.push(m.benefit * i); cost.push(NORRA.SHOW_PRICES && m.any ? m.setup + m.usage * i : 0); }
   var top = P.niceMax(Math.max(ben[12], cost[12], 100));
   var x = function (mm) { return pad.l + mm / 12 * (W - pad.l - pad.r); };
   var y = function (v) { return H - pad.b - v / top * (H - pad.t - pad.b); };
@@ -14502,9 +14618,9 @@ NORRA.preise.drawLine = function () {
     s += '<text x="' + f1(x(mm)) + '" y="' + (H - 6) + '" text-anchor="' + (mm === 0 ? 'start' : mm === 12 ? 'end' : 'middle') + '">' + NORRA.esc(mm === 0 ? NORRA.tr('Start') : NORRA.trf('Monat {n}', { n: mm })) + '</text>';
   });
   s += '<path class="pk-area" d="' + path(ben) + ' L' + f1(x(12)) + ' ' + f1(y(0)) + ' L' + f1(x(0)) + ' ' + f1(y(0)) + ' Z"/>';
-  if (m.any) s += '<path class="pk-ln cost" pathLength="1" d="' + path(cost) + '"/>';
+  if (NORRA.SHOW_PRICES && m.any) s += '<path class="pk-ln cost" pathLength="1" d="' + path(cost) + '"/>';
   s += '<path class="pk-ln val" pathLength="1" d="' + path(ben) + '"/>';
-  if (m.any && m.net > 0) {
+  if (NORRA.SHOW_PRICES && m.any && m.net > 0) {
     var be = m.setup / m.net;
     if (be <= 12) {
       var bx = x(be), by = y(m.benefit * be), right = bx < W * 0.62;
@@ -14521,6 +14637,7 @@ NORRA.preise.drawLine = function () {
   if (sub) {
     var net12 = ben[12] - cost[12];
     sub.textContent = !m.any ? NORRA.tr('Wählen Sie mindestens einen Agent aus.')
+      : !NORRA.SHOW_PRICES ? NORRA.trf('Nach 12 Monaten: rund {benefit} Nutzen aus gesparter Zeit und geretteten Aufträgen.', { benefit: P.eur(ben[12]) })
       : NORRA.trf(net12 >= 0 ? 'Nach 12 Monaten: {benefit} Nutzen bei {cost} Kosten inkl. Einrichtung. Vorteil {diff}.'
         : 'Nach 12 Monaten: {benefit} Nutzen bei {cost} Kosten inkl. Einrichtung. Differenz {diff}.', { benefit: P.eur(ben[12]), cost: P.eur(cost[12]), diff: P.eur(Math.abs(net12)) });
   }
