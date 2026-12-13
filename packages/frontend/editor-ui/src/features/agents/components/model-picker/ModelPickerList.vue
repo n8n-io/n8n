@@ -395,6 +395,12 @@ function onSelect(key: string | undefined) {
 	gap: var(--spacing--3xs);
 }
 
+/* Each icon has a tooltip wrapper. Block-level wrappers are as tall as the line, so the icons sit high without this. */
+.model > :not(.name),
+.features > * {
+	display: flex;
+}
+
 /* The bottom padding is as tall as the meter and its gap, so the number sits on the row's centre line with the name. */
 .metric {
 	display: flex;
