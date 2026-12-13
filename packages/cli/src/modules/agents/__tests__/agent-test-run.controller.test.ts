@@ -1,5 +1,10 @@
 import type { Agent as RuntimeAgent, BuiltTool } from '@n8n/agents';
-import { AgentTestRunResetDto, AgentTestWorldOptionsRequestDto } from '@n8n/api-types';
+import {
+	AgentTestRunResetDto,
+	AgentTestWorldOptionsRequestDto,
+	AgentTestWorldResourceLocatorRequestDto,
+	AgentTestWorldResourceMapperFieldsRequestDto,
+} from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { EventService, Publisher } from '@n8n/backend-services';
 import type { GlobalConfig } from '@n8n/config';
@@ -125,6 +130,65 @@ describe('AgentTestRunController', () => {
 				controller.getTestWorldOptions(req, mock<Response>(), 'project-1', 'agent-1', payload),
 			).rejects.toThrow(NotFoundError);
 			expect(lists.getOptions).not.toHaveBeenCalled();
+		});
+
+		it('asks the test world for the results of a resource locator and the fields of a mapper', async () => {
+			const { controller, lists } = controllerWith();
+			lists.getResourceLocatorResults.mockResolvedValue({ result: { results: [] } });
+			lists.getResourceMappingFields.mockResolvedValue({ result: { fields: [] } });
+			const locator = AgentTestWorldResourceLocatorRequestDto.parse(payload);
+			const mapper = AgentTestWorldResourceMapperFieldsRequestDto.parse(payload);
+			const owner = { user, projectId: 'project-1', agentId: 'agent-1' };
+
+			await expect(
+				controller.getTestWorldResourceLocatorResults(
+					req,
+					mock<Response>(),
+					'project-1',
+					'agent-1',
+					locator,
+				),
+			).resolves.toEqual({ result: { results: [] } });
+			await expect(
+				controller.getTestWorldResourceMapperFields(
+					req,
+					mock<Response>(),
+					'project-1',
+					'agent-1',
+					mapper,
+				),
+			).resolves.toEqual({ result: { fields: [] } });
+			expect(lists.getResourceLocatorResults).toHaveBeenCalledWith(owner, locator);
+			expect(lists.getResourceMappingFields).toHaveBeenCalledWith(owner, mapper);
+		});
+
+		it('returns 404 for the resource locator and mapper routes while the flag is off', async () => {
+			const flagGate = mock<SafeTestingFlagGate>();
+			flagGate.assertEnabled.mockRejectedValue(new NotFoundError('Not found'));
+			const { controller, lists } = controllerWith(flagGate);
+			const locator = AgentTestWorldResourceLocatorRequestDto.parse(payload);
+			const mapper = AgentTestWorldResourceMapperFieldsRequestDto.parse(payload);
+
+			await expect(
+				controller.getTestWorldResourceLocatorResults(
+					req,
+					mock<Response>(),
+					'project-1',
+					'agent-1',
+					locator,
+				),
+			).rejects.toThrow(NotFoundError);
+			await expect(
+				controller.getTestWorldResourceMapperFields(
+					req,
+					mock<Response>(),
+					'project-1',
+					'agent-1',
+					mapper,
+				),
+			).rejects.toThrow(NotFoundError);
+			expect(lists.getResourceLocatorResults).not.toHaveBeenCalled();
+			expect(lists.getResourceMappingFields).not.toHaveBeenCalled();
 		});
 
 		it('rejects a blank test chat ID', () => {
