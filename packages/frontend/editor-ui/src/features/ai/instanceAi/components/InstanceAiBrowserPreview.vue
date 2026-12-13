@@ -40,7 +40,7 @@ import { formatSavedLoginDate } from '@/features/ai/instanceAi/cloudBrowserAgent
 
 const props = defineProps<{
 	taskId: string;
-	userAction?: { reason: string; isLoginRequest?: boolean };
+	userAction?: { reason: string; isLoginRequest?: boolean; userHasControl?: boolean };
 }>();
 
 const i18n = useI18n();
@@ -136,11 +136,16 @@ const isBusy = ref(false);
 const isNoteDialogOpen = ref(false);
 const isSaveLoginDialogOpen = ref(false);
 const note = ref('');
-/** The user took over before the agent asked for them. */
-const tookOverUnasked = ref(false);
 /** The user took over without the agent asking, so the agent does not know what they changed. */
-const isUserTakeover = computed(
-	() => hasControl.value && (tookOverUnasked.value || !props.userAction),
+const isUserTakeover = computed(() => hasControl.value && !props.userAction);
+
+// A request that comes with control gives the user control at once, before the live view loads.
+watch(
+	() => props.userAction?.userHasControl === true,
+	(userHasControl) => {
+		if (userHasControl && control) hasControl.value = true;
+	},
+	{ immediate: true },
 );
 
 // Follow the server each time the live view is fetched: after a reload, and when the user took over
@@ -165,7 +170,6 @@ watch(
 // Control ended, so the questions about what changed and about the login no longer apply.
 watch(hasControl, (inControl) => {
 	if (inControl) return;
-	tookOverUnasked.value = false;
 	isNoteDialogOpen.value = false;
 	isSaveLoginDialogOpen.value = false;
 	loginDomainToSave.value = undefined;
@@ -187,7 +191,6 @@ async function takeOver() {
 	try {
 		await control.takeOver(props.taskId);
 		hasControl.value = true;
-		tookOverUnasked.value = !props.userAction;
 		refreshLiveView?.(props.taskId);
 	} catch (error) {
 		toast.showError(error, i18n.baseText('instanceAi.cloudBrowser.takeOverFailed'));
@@ -309,12 +312,17 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 								: i18n.baseText('instanceAi.cloudBrowser.agentWorking')
 					}}
 				</N8nText>
-				<N8nText v-if="userAction || hasControl" tag="div" size="medium">
-					{{
-						hasControl
-							? i18n.baseText('instanceAi.cloudBrowser.returnControlHint')
-							: userAction?.reason
-					}}
+				<!-- While the user acts for the agent, the agent's request stays in view. -->
+				<N8nText
+					v-if="userAction && !isUserTakeover"
+					tag="div"
+					size="medium"
+					data-test-id="instance-ai-browser-preview-request"
+				>
+					{{ userAction.reason }}
+				</N8nText>
+				<N8nText v-if="hasControl" tag="div" size="medium">
+					{{ i18n.baseText('instanceAi.cloudBrowser.returnControlHint') }}
 				</N8nText>
 				<N8nText
 					v-if="savedLoginDate"

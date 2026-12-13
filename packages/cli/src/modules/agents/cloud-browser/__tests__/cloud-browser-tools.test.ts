@@ -700,6 +700,7 @@ describe('createCloudBrowserTools', () => {
 				type: 'userAction',
 				reason: 'Finish what you are doing in the browser, then give control back.',
 				expiresAt: '2030-01-01T00:30:00.000Z',
+				requestedBy: 'user',
 			},
 			{ resumeSchema: agentUserActionResumeSchema },
 		];

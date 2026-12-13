@@ -2,8 +2,12 @@ import { fireEvent } from '@testing-library/vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 
-import { computed } from 'vue';
+import { computed, reactive } from 'vue';
 
+import {
+	CloudBrowserLiveViewsKey,
+	type CloudBrowserLiveView,
+} from '../../composables/useCloudBrowserLiveViews';
 import {
 	CloudBrowserTasksKey,
 	type CloudBrowserTask,
@@ -23,12 +27,17 @@ function makeTask(overrides: Partial<CloudBrowserTask> = {}): CloudBrowserTask {
 	};
 }
 
-function render(taskList: CloudBrowserTask[], openCloudBrowserTab?: (taskId: string) => void) {
+function render(
+	taskList: CloudBrowserTask[],
+	openCloudBrowserTab?: (taskId: string) => void,
+	views: Record<string, CloudBrowserLiveView> = {},
+) {
 	return renderComponent({
 		global: {
 			provide: {
 				openCloudBrowserTab,
 				[CloudBrowserTasksKey as symbol]: computed(() => taskList),
+				[CloudBrowserLiveViewsKey as symbol]: reactive(new Map(Object.entries(views))),
 			},
 		},
 	});
@@ -42,7 +51,7 @@ describe('InstanceAiCloudBrowserUserActionPanel', () => {
 		expect(queryByTestId('instance-ai-cloud-browser-user-action-panel')).not.toBeInTheDocument();
 	});
 
-	it('shows one row, named after the task, for each task that waits for the user', () => {
+	it("shows one row, named after the agent's request, for each task that waits for the user", () => {
 		const { getAllByTestId, getByText, queryByText } = render([
 			makeTask({ taskId: 'task-1', title: 'Read the invoice', userAction: { reason: 'Log in' } }),
 			makeTask({ taskId: 'task-2', title: 'Find the price' }),
@@ -50,15 +59,43 @@ describe('InstanceAiCloudBrowserUserActionPanel', () => {
 		]);
 
 		expect(getAllByTestId('instance-ai-cloud-browser-take-over')).toHaveLength(2);
-		expect(getByText('Browser · Read the invoice')).toBeInTheDocument();
-		expect(getByText('Browser · Check the order')).toBeInTheDocument();
+		expect(getByText('Log in')).toBeInTheDocument();
+		expect(getByText('Captcha')).toBeInTheDocument();
 		expect(queryByText('Browser · Find the price')).not.toBeInTheDocument();
 	});
 
-	it('names the row "Browser" when the task has no title', () => {
-		const { getByText } = render([makeTask({ title: '', userAction: { reason: 'Log in' } })]);
+	it('offers to open the browser when the request comes with control', () => {
+		const { getByTestId } = render([
+			makeTask({ userAction: { reason: 'Sign in to Ledgerly.', userHasControl: true } }),
+		]);
 
-		expect(getByText('Browser')).toBeInTheDocument();
+		expect(getByTestId('instance-ai-cloud-browser-take-over')).toHaveTextContent('Open browser');
+	});
+
+	it('offers to open the browser, not to take over, after the user took over', () => {
+		const { getByTestId } = render(
+			[makeTask({ userAction: { reason: 'Sign in to Ledgerly.' } })],
+			undefined,
+			{
+				'task-1': {
+					status: 'live',
+					liveViewUrl: 'https://live.example.com/1',
+					windowId: 'window-1',
+					userHasTakenOver: true,
+				},
+			},
+		);
+
+		expect(getByTestId('instance-ai-cloud-browser-take-over')).toHaveTextContent('Open browser');
+	});
+
+	it.each([
+		['after the task', 'Read the invoice', 'Browser · Read the invoice'],
+		['"Browser" when the task has no title', '', 'Browser'],
+	])('names a row without a request %s', (_, title, rowTitle) => {
+		const { getByText } = render([makeTask({ title, userAction: { reason: '' } })]);
+
+		expect(getByText(rowTitle)).toBeInTheDocument();
 	});
 
 	it('opens the browser tab of the task when the user clicks "Take over"', async () => {

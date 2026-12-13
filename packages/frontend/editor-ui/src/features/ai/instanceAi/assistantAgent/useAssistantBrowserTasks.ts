@@ -86,10 +86,15 @@ export function useAssistantBrowserTasks(
 	return { activeJobs, tasks, stop, takeControl, returnControl };
 }
 
-/** What a suspended job waits for: the user to do a step in the browser, or an answer in the chat. */
+/**
+ * What a suspended job waits for: the user to do a step in the browser, or an answer in the chat.
+ * The server gives the user control together with the agent's request. A job that waits after the
+ * user took control without a request asks nothing of them.
+ */
 function waitingOf(job: AgentBackgroundJobDto): Partial<CloudBrowserTask> {
 	if (job.status !== 'suspended') return {};
-	const reason = agentUserActionSuspendSchema.safeParse(job.userAction?.suspendPayload).data
-		?.reason;
-	return reason ? { userAction: { reason } } : { waitsForApproval: true };
+	if (!job.userAction) return { waitsForApproval: true };
+	const payload = agentUserActionSuspendSchema.safeParse(job.userAction.suspendPayload).data;
+	if (!payload || payload.requestedBy === 'user') return {};
+	return { userAction: { reason: payload.reason, userHasControl: true } };
 }

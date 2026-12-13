@@ -213,6 +213,30 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(queryByTestId('instance-ai-browser-preview-done')).not.toBeInTheDocument();
 		});
 
+		it("keeps the agent's request in view while the user has control because the agent asked", () => {
+			const { getByTestId } = render({ ...live, userHasTakenOver: true }, { userAction });
+
+			const banner = getByTestId('instance-ai-browser-preview-banner');
+			expect(banner).toHaveTextContent('You have control of the browser');
+			expect(getByTestId('instance-ai-browser-preview-request')).toHaveTextContent(
+				'Log in to the shop, please',
+			);
+			expect(banner).toHaveTextContent('When you finish, click "I\'m done"');
+		});
+
+		it('gives the user control at once when the request comes with control', () => {
+			const { getByTestId, queryByTestId } = render(
+				{ status: 'loading' },
+				{ userAction: { ...userAction, userHasControl: true } },
+			);
+
+			expect(queryByTestId('instance-ai-browser-preview-overlay')).not.toBeInTheDocument();
+			expect(getByTestId('instance-ai-browser-preview-done')).toBeInTheDocument();
+			expect(getByTestId('instance-ai-browser-preview-request')).toHaveTextContent(
+				'Log in to the shop, please',
+			);
+		});
+
 		it('offers no take over where the view gives no control of the browser', () => {
 			const { getByTestId, queryByTestId } = render(live, {}, { withControl: false });
 
@@ -376,19 +400,6 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(getByTestId('instance-ai-browser-preview-note-dialog')).toBeInTheDocument();
 			expect(getByRole('dialog')).toHaveTextContent('Let n8n Assistant know what you changed');
 			expect(getByTestId('instance-ai-browser-preview-note-submit')).toBeDisabled();
-			expect(postCloudBrowserReturnControl).not.toHaveBeenCalled();
-		});
-
-		// The agent's next browser call waits for the user, so a request shows after the take over.
-		it('still asks for a note when the agent asks for the user after they took over', async () => {
-			const { getByTestId, rerender } = render(live);
-			await fireEvent.click(getByTestId('instance-ai-browser-preview-take-over'));
-			await flushPromises();
-			await rerender({ taskId: 'task-1', userAction });
-
-			await fireEvent.click(getByTestId('instance-ai-browser-preview-done'));
-
-			expect(getByTestId('instance-ai-browser-preview-note-dialog')).toBeInTheDocument();
 			expect(postCloudBrowserReturnControl).not.toHaveBeenCalled();
 		});
 

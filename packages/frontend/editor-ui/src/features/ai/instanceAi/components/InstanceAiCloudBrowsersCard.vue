@@ -66,16 +66,26 @@ function stopTask(taskId: string) {
 	else void thread?.cancelBackgroundTask(taskId);
 }
 
+/**
+ * The user has control of the browser already: the request came with control, or the live view
+ * says so after the user took over.
+ */
+function hasControl(task: CloudBrowserTask): boolean {
+	if (task.userAction?.userHasControl) return true;
+	const view = liveViews?.get(task.taskId);
+	return view?.status === 'live' && view.userHasTakenOver === true;
+}
+
 function subtitleOf(task: CloudBrowserTask): string {
 	if (task.state === 'done') return i18n.baseText('instanceAi.cloudBrowser.doneWaitingToSend');
 	if (task.state === 'failed') return i18n.baseText('instanceAi.cloudBrowser.failedWaitingToSend');
 	const view = liveViews?.get(task.taskId);
-	// After the user takes over, also when the agent asked for them.
-	if (view?.status === 'live' && view.userHasTakenOver) {
-		return i18n.baseText('instanceAi.cloudBrowser.youHaveControl');
-	}
+	// The agent waits for the user, also when they have control of the browser already.
 	if (task.userAction || task.waitsForApproval) {
 		return i18n.baseText('instanceAi.cloudBrowser.needsYou');
+	}
+	if (view?.status === 'live' && view.userHasTakenOver) {
+		return i18n.baseText('instanceAi.cloudBrowser.youHaveControl');
 	}
 	if (view?.status === 'live') return i18n.baseText('instanceAi.cloudBrowser.working');
 	if (view?.status === 'disconnected') return i18n.baseText('instanceAi.cloudBrowser.disconnected');
@@ -158,7 +168,7 @@ function subtitleOf(task: CloudBrowserTask): string {
 						<span :class="$style.openButton">
 							{{
 								i18n.baseText(
-									task.userAction?.reason
+									task.userAction?.reason && !hasControl(task)
 										? 'instanceAi.cloudBrowser.takeOver'
 										: 'instanceAi.cloudBrowser.openBrowser',
 								)

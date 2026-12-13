@@ -281,6 +281,7 @@ export async function createCloudBrowserTools({
 				type: 'userAction',
 				reason: USER_TOOK_CONTROL_REASON,
 				expiresAt: userControlDeadline(),
+				requestedBy: 'user',
 			},
 			{ resumeSchema: agentUserActionResumeSchema },
 		);

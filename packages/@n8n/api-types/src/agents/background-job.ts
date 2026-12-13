@@ -60,6 +60,11 @@ export const agentUserActionSuspendSchema = z.object({
 	 * expires. It is a fixed time, so that a stop and resume does not extend it.
 	 */
 	expiresAt: z.string().datetime().optional(),
+	/**
+	 * Who made the job wait. `user`: the user took control of the browser without a request, and
+	 * the job waits until they give it back. Without it, the agent asked.
+	 */
+	requestedBy: z.enum(['agent', 'user']).optional(),
 });
 
 export type AgentUserActionSuspendPayload = z.infer<typeof agentUserActionSuspendSchema>;

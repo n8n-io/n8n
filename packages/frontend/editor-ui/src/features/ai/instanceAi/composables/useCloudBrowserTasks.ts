@@ -25,10 +25,11 @@ export interface CloudBrowserTask {
 	 */
 	sessionKey: string;
 	/**
-	 * Set while the agent waits for the user to do a step in the browser. `isLoginRequest` is set
+	 * Set while the agent waits for the user to do a step in the browser. `userHasControl` is set
+	 * when the user got control of the browser with the request. `isLoginRequest` is set
 	 * only when the step is to sign in.
 	 */
-	userAction?: { reason: string; isLoginRequest?: boolean };
+	userAction?: { reason: string; isLoginRequest?: boolean; userHasControl?: boolean };
 	/** Set while the task waits for an answer in the chat, for example to allow a site. */
 	waitsForApproval?: boolean;
 }

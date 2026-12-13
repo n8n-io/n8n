@@ -94,13 +94,28 @@ describe('useAssistantBrowserTasks', () => {
 					suspendPayload: { type: 'userAction', reason: 'Sign in to the shop.' },
 				},
 			}),
+			// The user took control without a request, and the job waits for them to give it back.
+			job({
+				id: 'job-8',
+				title: 'Compare prices',
+				status: 'suspended',
+				userAction: {
+					runId: 'background-job-job-8',
+					toolCallId: 'token-2',
+					suspendPayload: {
+						type: 'userAction',
+						reason: 'Finish what you are doing in the browser, then give control back.',
+						requestedBy: 'user',
+					},
+				},
+			}),
 			job({ id: 'job-3', status: 'completed' }),
 			job({ id: 'job-4', status: 'paused' }),
 			job({ id: 'job-5', subAgentId: 'other-agent' }),
 			job({ id: 'job-6', kind: 'workflow', subAgentId: undefined }),
 		]);
 
-		expect(activeJobs.value.map(({ id }) => id)).toEqual(['job-1', 'job-2', 'job-7']);
+		expect(activeJobs.value.map(({ id }) => id)).toEqual(['job-1', 'job-2', 'job-7', 'job-8']);
 		expect(tasks.value).toEqual([
 			{
 				agentId: 'assistant-browser',
@@ -123,7 +138,14 @@ describe('useAssistantBrowserTasks', () => {
 				title: 'Sign in',
 				state: 'running',
 				sessionKey: 'job-7',
-				userAction: { reason: 'Sign in to the shop.' },
+				userAction: { reason: 'Sign in to the shop.', userHasControl: true },
+			},
+			{
+				agentId: 'assistant-browser',
+				taskId: 'job-8',
+				title: 'Compare prices',
+				state: 'running',
+				sessionKey: 'job-8',
 			},
 		]);
 	});
