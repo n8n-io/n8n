@@ -19,7 +19,7 @@ import type { IBinaryData } from 'n8n-workflow';
 
 import type { ImportedSandboxFile } from '../agent-sandbox-files.service';
 import type { AgentTurnRequest } from '../agent-turn-execution.service';
-import type { BackgroundJobReceipt } from '../background/agent-background-job.service';
+import type { SubAgentJobReceipt } from '../background/sub-agent-background-runner';
 import type {
 	CloudBrowserCredentialPolicy,
 	CloudBrowserAllowedCredentials,
@@ -155,7 +155,7 @@ interface SystemAgentTurnBase<TLease> {
 	 * sub-agent must be one of the `subAgents` of the provider. The job
 	 * continues after the turn ends.
 	 */
-	startBackgroundJob(request: SystemAgentBackgroundJobRequest): Promise<BackgroundJobReceipt>;
+	startBackgroundJob(request: SystemAgentBackgroundJobRequest): Promise<SubAgentJobReceipt>;
 	/**
 	 * The background jobs of the thread that have not ended: running, waiting for the user, or paused.
 	 * Empty when the jobs cannot be read.

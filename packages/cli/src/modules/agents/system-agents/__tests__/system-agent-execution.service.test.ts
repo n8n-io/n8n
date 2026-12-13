@@ -712,13 +712,17 @@ describe('SystemAgentExecutionService', () => {
 
 		it('starts a job for an instance sub-agent under the turn', async () => {
 			const { service, provider, backgroundRunner, registration } = setup([textChunk]);
-			backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+			backgroundRunner.spawn.mockResolvedValue({
+				status: 'started',
+				jobId: 'job-1',
+				childThreadId: 'job-thread-1',
+			});
 			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 			const turn = provider.prepareTurn.mock.calls[0][0];
 
 			const receipt = await turn.startBackgroundJob({ ...request, context: 'Use EUR' });
 
-			expect(receipt).toEqual({ status: 'started', jobId: 'job-1' });
+			expect(receipt).toEqual({ status: 'started', jobId: 'job-1', childThreadId: 'job-thread-1' });
 			expect(registration.ensureInstanceAgent).toHaveBeenCalledWith(
 				'sub-agent-1',
 				'Sub-agent',
@@ -785,7 +789,11 @@ describe('SystemAgentExecutionService', () => {
 				config.onExecutionStarted?.('exec-2', 'thread-1', []);
 				yield textChunk;
 			});
-			backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+			backgroundRunner.spawn.mockResolvedValue({
+				status: 'started',
+				jobId: 'job-1',
+				childThreadId: 'job-thread-1',
+			});
 			const { done } = await service.resume({
 				agentId: AGENT_ID,
 				user,
