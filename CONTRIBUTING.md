@@ -201,6 +201,9 @@ checked out and set up:
    pnpm build
    ```
 
+   To build and run all workspace type checks together, use `pnpm build:checked`.
+   Turbo runs checks as their dependencies finish. Run the same command after each edit to reuse cached results.
+
 ### Start
 
 To start n8n execute:
