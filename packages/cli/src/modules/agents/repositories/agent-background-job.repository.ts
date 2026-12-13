@@ -389,6 +389,10 @@ export class AgentBackgroundJobRepository extends BaseRepository<AgentBackground
 		});
 	}
 
+	async findSuspendedSubAgentJobs(): Promise<AgentBackgroundJob[]> {
+		return await this.find({ where: { status: 'suspended', kind: 'subagent' } });
+	}
+
 	async findRunningJobs(kind?: AgentBackgroundJobKind): Promise<AgentBackgroundJob[]> {
 		return await this.find({ where: kind ? { status: 'running', kind } : { status: 'running' } });
 	}

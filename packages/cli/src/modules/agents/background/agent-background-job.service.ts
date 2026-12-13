@@ -424,6 +424,30 @@ export class AgentBackgroundJobService {
 		return { ...stored, pending, token, kind, expiresAt };
 	}
 
+	/**
+	 * Fails each suspended job whose open user action is a call of a tool that `isEndedTool`
+	 * accepts, and tells its agent why. Other user actions stay open. For a tool whose state
+	 * ended with the old process, for example a browser session.
+	 */
+	async failUserActionsOfEndedTools(isEndedTool: (toolName: string) => boolean, error: string) {
+		for (const job of await this.jobRepository.findSuspendedSubAgentJobs()) {
+			try {
+				const open = await this.getOpenSuspension(job);
+				if (open?.kind !== 'userAction' || !isEndedTool(open.pending.toolName)) continue;
+				await this.settle(
+					job.id,
+					{ status: 'failed', error },
+					{ status: 'suspended', timeoutAt: job.timeoutAt },
+				);
+			} catch (caught) {
+				this.logger.error('Failed to fail the user action of a background job', {
+					jobId: job.id,
+					error: caught,
+				});
+			}
+		}
+	}
+
 	async requestPause(
 		parentAgentId: string,
 		parentThreadId: string,

@@ -41,39 +41,10 @@ import {
 	CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME,
 	CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
 	CLOUD_BROWSER_START_SESSION_TOOL_NAME,
+	CLOUD_BROWSER_TOOLKIT_TOOLS,
 	CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS,
 } from './cloud-browser.constants';
 import { getRunOperationContext } from '../utils/run-operation-context';
-
-/**
- * Toolkit tools the model gets in the cloud browser. A tool that is not in this list stays
- * hidden, so a new toolkit tool reaches the cloud browser only after someone adds it here.
- */
-const CLOUD_BROWSER_TOOLKIT_TOOLS: ReadonlySet<string> = new Set([
-	// Navigation
-	'browser_navigate',
-	'browser_back',
-	'browser_forward',
-	'browser_reload',
-	// Page interaction
-	'browser_click',
-	'browser_type',
-	'browser_press',
-	'browser_hover',
-	'browser_drag',
-	'browser_select',
-	'browser_scroll',
-	'browser_dialog',
-	'browser_wait',
-	// Page inspection
-	'browser_snapshot',
-	'browser_content',
-	'browser_console',
-	'browser_network',
-	// Windows. A site opens a window itself; the agent can only list and close them.
-	'browser_tab_list',
-	'browser_tab_close',
-]);
 
 const START_SESSION_DESCRIPTION =
 	'Open a new cloud browser session and load a URL in it. ' +

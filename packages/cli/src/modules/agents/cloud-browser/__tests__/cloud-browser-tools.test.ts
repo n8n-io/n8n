@@ -14,6 +14,7 @@ import {
 	getCloudBrowserPendingInputMessages,
 	toModelInputSchema,
 } from '../cloud-browser-tools';
+import { isCloudBrowserTool } from '../cloud-browser.constants';
 
 describe('createCloudBrowserTools', () => {
 	const sessions = mock<CloudBrowserSessionManager>();
@@ -1335,5 +1336,18 @@ describe('toModelInputSchema', () => {
 	it('gives nothing for a schema that cannot be one object', () => {
 		expect(toModelInputSchema(z.union([z.string(), z.number()]))).toBeUndefined();
 		expect(toModelInputSchema(z.string())).toBeUndefined();
+	});
+});
+
+describe('isCloudBrowserTool', () => {
+	it.each([
+		['browser_start_session', true],
+		['browser_request_user_action', true],
+		['browser_click', true],
+		// A browser tool of the toolkit that the cloud browser does not give the model.
+		['browser_evaluate', false],
+		['send_email', false],
+	])('says whether %s is a cloud browser tool', (toolName, expected) => {
+		expect(isCloudBrowserTool(toolName)).toBe(expected);
 	});
 });

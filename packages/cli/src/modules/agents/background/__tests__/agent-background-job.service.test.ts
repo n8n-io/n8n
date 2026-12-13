@@ -1213,7 +1213,10 @@ describe('open suspension', () => {
 	afterEach(() => vi.useRealTimers());
 
 	/** A job of a system agent, or of a project agent, whose run waits on one call with this payload. */
-	function waitFor(suspendPayload: unknown, { systemAgent = true } = {}) {
+	function waitFor(
+		suspendPayload: unknown,
+		{ systemAgent = true, toolName = 'browser_click' } = {},
+	) {
 		const context = setup();
 		context.systemAgents.has.calledWith('agent-1').mockReturnValue(systemAgent);
 		vi.spyOn(context.service, 'getCheckpoint').mockResolvedValue({
@@ -1223,7 +1226,13 @@ describe('open suspension', () => {
 			expiresAt,
 			checkpoint: {
 				pendingToolCalls: {
-					call: { suspended: true, runId: 'child-run', toolCallId: 'call', suspendPayload },
+					call: {
+						suspended: true,
+						runId: 'child-run',
+						toolCallId: 'call',
+						toolName,
+						suspendPayload,
+					},
 				},
 				messageList: { messages: [] },
 			},
@@ -1306,6 +1315,42 @@ describe('open suspension', () => {
 			{ status: 'failed', error },
 			{ status: 'suspended', timeoutAt: job.timeoutAt },
 		);
+	});
+
+	it.each([
+		[
+			'fails a job that waits for a user action of an ended tool',
+			userActionPayload,
+			'browser_click',
+			true,
+		],
+		[
+			'keeps a job that waits for a user action of another tool',
+			userActionPayload,
+			'send_email',
+			false,
+		],
+		['keeps a job that waits for an approval', approvalPayload, 'browser_click', false],
+	])('%s, and tells its agent why', async (_, payload, toolName, fails) => {
+		const { service, jobRepository } = waitFor(payload, { toolName });
+		const job = makeJob({ status: 'suspended', timeoutAt: new Date(1000) });
+		jobRepository.findSuspendedSubAgentJobs.mockResolvedValue([job]);
+		jobRepository.findById.mockResolvedValue(job);
+
+		await service.failUserActionsOfEndedTools(
+			(name) => name.startsWith('browser_'),
+			'The browser closed.',
+		);
+
+		if (fails) {
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				'job-1',
+				{ status: 'failed', error: 'The browser closed.' },
+				{ status: 'suspended', timeoutAt: job.timeoutAt },
+			);
+		} else {
+			expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
+		}
 	});
 
 	it.each([

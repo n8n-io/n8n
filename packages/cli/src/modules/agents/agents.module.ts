@@ -198,7 +198,9 @@ export class AgentsModule implements ModuleInterface {
 			);
 			Container.get(AgentMessageQueueConsumer).start();
 			// Loaded for its pubsub decorator
-			await import('./background/agent-background-job.service.js');
+			const { AgentBackgroundJobService } = await import(
+				'./background/agent-background-job.service.js'
+			);
 			await import('./background/agent-wake.service.js');
 
 			const { AgentInterruptedExecutionSweeper } = await import(
@@ -208,6 +210,17 @@ export class AgentsModule implements ModuleInterface {
 				.sweep()
 				.catch((error: unknown) => {
 					logger.error('[Agents] Interrupted execution sweep failed', { error });
+				});
+
+			// A browser session ends with its process, so a browser task that waits for the user
+			// from before this start has no browser. The cloud browser runs only in a single process.
+			const { isCloudBrowserTool, CLOUD_BROWSER_RESTARTED_ERROR } = await import(
+				'./cloud-browser/cloud-browser.constants.js'
+			);
+			void Container.get(AgentBackgroundJobService)
+				.failUserActionsOfEndedTools(isCloudBrowserTool, CLOUD_BROWSER_RESTARTED_ERROR)
+				.catch((error: unknown) => {
+					logger.error('[Agents] Failed to end browser tasks that waited for the user', { error });
 				});
 		}
 
