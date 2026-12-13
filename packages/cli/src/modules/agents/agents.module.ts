@@ -46,6 +46,12 @@ export class AgentsModule implements ModuleInterface {
 		);
 		registerGymSimulationBackend();
 
+		// In queue mode and multi-main, the mains share the worlds of test chats through Redis.
+		const { shareTestChatWorldsInScaling } = await import(
+			'./simulation/redis-simulation-world-store.js'
+		);
+		shareTestChatWorldsInScaling();
+
 		// Imported for its `@OnLifecycleEvent` registration, which happens at
 		// class-decoration time — nothing else references this service.
 		await import('./agent-workflow-tool-resume.service.js');

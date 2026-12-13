@@ -43,6 +43,10 @@ export class TsAiGym implements AgentSimulationGym {
 		this.logger = this.logger.scoped('agents');
 	}
 
+	async ready(): Promise<void> {
+		await this.load();
+	}
+
 	async vendorForNodeType(nodeType: string, providers?: string[]): Promise<string | undefined> {
 		const { index } = await this.load();
 		const vendor = index.byNodeType.get(nodeType);
@@ -79,6 +83,11 @@ export class TsAiGym implements AgentSimulationGym {
 		const { gym } = await this.load();
 		// This Gym has no management routes on the vendor hosts: a tenant answers them with 404.
 		return new InProcessGymTenantAdapter(await gym.createTenant({ id }), () => false);
+	}
+
+	async importTenant(id: string, exported: unknown): Promise<AgentSimulationGymTenant> {
+		const { gym } = await this.load();
+		return new InProcessGymTenantAdapter(await gym.importTenant(exported, { id }), () => false);
 	}
 
 	/** Runs after the test chats closed their tenants. */

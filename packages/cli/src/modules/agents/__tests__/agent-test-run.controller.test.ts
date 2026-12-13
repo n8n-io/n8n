@@ -224,6 +224,7 @@ describe('AgentTestRunController', () => {
 
 		const sessions = mock<SimulationSessionService>();
 		sessions.getSession.mockResolvedValue(session);
+		sessions.claimHeldAction.mockResolvedValue({});
 
 		const agent = {
 			declaredTools: [{ name: 'send_slack', description: 'Send Slack', handler: realHandler }],
@@ -297,6 +298,8 @@ describe('AgentTestRunController', () => {
 		await expect(
 			controller.resetTestRun(req, mock<Response>(), 'project-1', 'agent-1', payload),
 		).resolves.toEqual({ reset: true });
+		// The saved world goes once, so no main restores it after the reset.
+		expect(sessions.clearSavedWorld).toHaveBeenCalledWith(chat);
 		expect(sessions.resetForTestChat).toHaveBeenCalledWith(chat);
 		expect(publisher.publishCommand).toHaveBeenCalledWith({
 			command: 'reset-agent-test-run',

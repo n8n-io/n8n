@@ -15,6 +15,7 @@ export interface GymCredential {
 /** The part of a tenant of an in-process Gym that a test chat uses. */
 export interface InProcessGymTenant {
 	readonly id: string;
+	exportJson?(): Promise<{ json: string }>;
 	mintCredential(service: string): Promise<GymCredential>;
 	requestHandler(options: {
 		services: string[];
@@ -76,6 +77,12 @@ export class InProcessGymTenantAdapter implements AgentSimulationGymTenant {
 	async signingSecret(vendor: string): Promise<string | undefined> {
 		const secret = (await this.credential(vendor)).signing_secret;
 		return typeof secret === 'string' && secret ? secret : undefined;
+	}
+
+	/** `undefined` when the tenant cannot export its state. */
+	async export(): Promise<string | undefined> {
+		if (this.closed) throw new OperationalError('The AI Gym tenant is closed.');
+		return this.tenant.exportJson ? (await this.tenant.exportJson()).json : undefined;
 	}
 
 	async close(): Promise<void> {

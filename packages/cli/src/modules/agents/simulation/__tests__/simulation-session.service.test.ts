@@ -16,11 +16,16 @@ import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import { SimulationSessionService } from '../simulation-session.service';
 import type { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
-import type {
-	SimulatedAgent,
-	SimulationBackend,
-	SimulationWorld,
+import {
+	type SimulatedAgent,
+	type SimulationBackend,
+	type SimulationWorld,
+	SimulatorUnavailableError,
 } from '../tool-simulation.contracts';
+
+/** The detail a session without a world gives each blocked call. */
+const detailOf = (session: unknown) =>
+	(session as { unavailableDetail?: string }).unavailableDetail;
 
 vi.mock('../../json-config/agent-document', () => ({
 	toAgentDocument: (schema: AgentJsonConfig) => schema,
@@ -201,6 +206,39 @@ describe('SimulationSessionService', () => {
 		);
 	});
 
+	describe('a new world for a test chat with earlier turns', () => {
+		function statefulBackend(keepsState: boolean): SimulationBackend {
+			return {
+				...llmBackend(),
+				id: 'shared-simulation-layer',
+				saveWorld: vi.fn(async () => undefined),
+				worldsKeepState: vi.fn(async () => keepsState),
+			};
+		}
+
+		it('reports a lost world when the backend keeps state', async () => {
+			const backend = statefulBackend(true);
+			const { service } = setup({ testChat: true, backend });
+
+			await service.openForDraftRun(openInput);
+
+			expect(backend.openWorld).toHaveBeenCalledWith(
+				expect.objectContaining({ lostWorld: 'world_missing' }),
+			);
+		});
+
+		it.each([
+			['a backend whose worlds keep no state now', statefulBackend(false)],
+			['a backend that cannot save its worlds', llmBackend()],
+		])('reports no lost world for %s', async (_name, backend) => {
+			const { service } = setup({ testChat: true, backend });
+
+			await service.openForDraftRun(openInput);
+
+			expect(vi.mocked(backend.openWorld).mock.calls[0][0]).not.toHaveProperty('lostWorld');
+		});
+	});
+
 	it('opens one world for each test chat and reuses it on the next turn', async () => {
 		const backend = llmBackend();
 		const { service } = setup({ backend });
@@ -244,6 +282,20 @@ describe('SimulationSessionService', () => {
 
 		expect(session).toBeDefined();
 		expect(session?.worldId).toBeUndefined();
+		expect(detailOf(session)).toBe('The simulator could not start.');
+	});
+
+	it('shows why the simulator is unavailable when the backend says so', async () => {
+		const backend = llmBackend();
+		vi.mocked(backend.openWorld).mockRejectedValue(
+			new SimulatorUnavailableError('The test world did not load on this instance.'),
+		);
+		const { service } = setup({ backend });
+
+		const session = await service.openForDraftRun(openInput);
+
+		expect(session?.worldId).toBeUndefined();
+		expect(detailOf(session)).toBe('The test world did not load on this instance.');
 	});
 
 	it('opens the world again on the next turn after it failed to open', async () => {

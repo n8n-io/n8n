@@ -532,6 +532,9 @@ export class AgentTestRunService {
 		} catch (error) {
 			if (state.observerFailed) throw state.observerError;
 			throw error;
+		} finally {
+			// Another main can run the next turn of the chat.
+			await simulation?.()?.saveWorld();
 		}
 		if (state.observerFailed) throw state.observerError;
 		// Drain first so terminal usage and finalization errors are preserved.

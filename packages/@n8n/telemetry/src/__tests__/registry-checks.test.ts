@@ -268,6 +268,75 @@ describe('TELEMETRY_EVENT', () => {
 		expect(event.getValidationError({ ...payload, skill_name: 'secret' })).not.toBeNull();
 	});
 
+	describe('Agent test request simulated', () => {
+		const event = TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED;
+		const request = {
+			agent_id: 'agent-1',
+			user_id: 'user-1',
+			vendor: 'slack',
+			node_type: 'n8n-nodes-base.slackTool',
+			protocol: 'http',
+		};
+
+		it.each([
+			{ name: 'a Gym reply', payload: { ...request, served_by: 'gym' } },
+			{
+				name: 'a fallback with its reason',
+				payload: { ...request, served_by: 'llm-mock', fallback_reason: 'gym_unknown_host' },
+			},
+			{
+				name: 'a fallback without a vendor or node type',
+				payload: {
+					agent_id: 'agent-1',
+					user_id: 'user-1',
+					served_by: 'llm-mock',
+					fallback_reason: 'gym_unsupported_tool',
+					protocol: 'mcp',
+				},
+			},
+			{
+				name: 'a fallback because the Gym did not load',
+				payload: { ...request, served_by: 'llm-mock', fallback_reason: 'gym_not_loaded' },
+			},
+			...(['world_store_unavailable', 'world_missing', 'world_restore_failed'] as const).map(
+				(reason) => ({
+					name: `the first request after a lost world (${reason})`,
+					payload: { ...request, served_by: 'gym', world_lost_reason: reason },
+				}),
+			),
+			{
+				name: 'a fallback after a lost world',
+				payload: {
+					...request,
+					served_by: 'llm-mock',
+					fallback_reason: 'gym_unknown_host',
+					world_lost_reason: 'world_missing',
+				},
+			},
+		])('accepts $name', ({ payload }) => {
+			expect(event.getValidationError(payload)).toBeNull();
+		});
+
+		it.each([
+			{ name: 'a fallback without a reason', payload: { ...request, served_by: 'llm-mock' } },
+			{
+				name: 'a Gym reply with a fallback reason',
+				payload: { ...request, served_by: 'gym', fallback_reason: 'gym_unknown_host' },
+			},
+			{
+				name: 'an unknown fallback reason',
+				payload: { ...request, served_by: 'llm-mock', fallback_reason: 'real_call' },
+			},
+			{ name: 'an unknown served_by', payload: { ...request, served_by: 'real_service' } },
+			{
+				name: 'an unknown lost world reason',
+				payload: { ...request, served_by: 'gym', world_lost_reason: 'user_reset' },
+			},
+		])('rejects $name', ({ payload }) => {
+			expect(event.getValidationError(payload)).not.toBeNull();
+		});
+	});
+
 	it('composes every domain file under src/events/', () => {
 		const eventsDir = join(process.cwd(), 'src', 'events');
 		const domainsFromFiles = readdirSync(eventsDir)

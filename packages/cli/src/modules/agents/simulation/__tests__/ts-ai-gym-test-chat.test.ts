@@ -2,7 +2,11 @@ import type { BuiltTool } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { AGENT_TEST_CHAT_SIMULATOR_FLAG } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { PostHogClient, type CredentialsFinderService } from '@n8n/backend-services';
+import {
+	PostHogClient,
+	type CredentialsFinderService,
+	type TelemetryProxy,
+} from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { AgentsConfig, GlobalConfig } from '@n8n/config';
 import {
@@ -166,7 +170,9 @@ describe('a test chat on the TypeScript AI Gym', () => {
 		const gymProvider = new AgentSimulationGymProvider();
 		gymProvider.bind(new TsAiGym(logger));
 		const registry = new SimulationBackendRegistry();
-		registry.register(new GymSimulationBackend(gymProvider, logger));
+		registry.register(
+			new GymSimulationBackend(gymProvider, logger, registry, mock<TelemetryProxy>()),
+		);
 		registry.register(llmMock);
 		const mainConfig = Object.assign(Object.create(globalConfig) as GlobalConfig, {
 			featureFlags: { ...globalConfig.featureFlags, override: flags },
@@ -404,17 +410,21 @@ describe('a test chat on the TypeScript AI Gym', () => {
 		expect(linearMcp.isDone()).toBe(false);
 	});
 
-	it('blocks a Linear MCP tool that the AI Gym does not serve as a simulator gap', async () => {
+	it('sends a Linear MCP tool that the AI Gym does not serve to the LLM mock, never to Linear', async () => {
 		const linearMcp = nock('https://mcp.linear.app').persist().post(/.*/).reply(200, {});
 		const session = await openTestChat(main(), 'chat-linear-mcp-gap');
 
+		// The LLM mock of this test opens no world, so the call is blocked after the fallback.
 		await expect(
 			callMcpTool(session, 'linear', 'save_comment', { issueId: 'ENG-1', body: 'Shipped' }),
 		).rejects.toThrow();
 
+		expect(llmMock.openWorld).toHaveBeenCalledWith(
+			expect.objectContaining({ testChatId: 'chat-linear-mcp-gap' }),
+		);
 		expect(session.takeDecision(`tc-${toolCalls}`)).toMatchObject({
 			route: 'blocked',
-			reason: 'unsupported_by_simulator',
+			reason: 'simulator_unavailable',
 		});
 		expect(linearMcp.isDone()).toBe(false);
 	});
