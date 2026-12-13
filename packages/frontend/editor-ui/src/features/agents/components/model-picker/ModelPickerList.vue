@@ -392,11 +392,13 @@ function onSelect(key: string | undefined) {
 	gap: var(--spacing--3xs);
 }
 
+/* The bottom padding is as tall as the meter and its gap, so the number sits on the row's centre line with the name. */
 .metric {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
 	min-width: 0;
+	padding-bottom: calc(var(--spacing--4xs) * 2);
 }
 
 .meter {
