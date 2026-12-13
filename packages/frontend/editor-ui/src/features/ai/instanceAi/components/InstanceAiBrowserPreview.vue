@@ -141,11 +141,11 @@ const isUserTakeover = computed(() => hasControl.value && !props.userAction);
 
 // Follow the server each time the live view is fetched: after a reload, and when the user took over
 // or gave control back, also in another tab. While the view loads, keep the current state, so a
-// note the user is writing stays.
+// note the user is writing stays. A view without `control` stays read-only.
 watch(
 	() => (liveView.value?.status === 'live' ? liveView.value.userHasTakenOver === true : undefined),
 	(hasTakenOver) => {
-		if (hasTakenOver !== undefined) hasControl.value = hasTakenOver;
+		if (hasTakenOver !== undefined) hasControl.value = hasTakenOver && control !== undefined;
 	},
 	{ immediate: true },
 );
