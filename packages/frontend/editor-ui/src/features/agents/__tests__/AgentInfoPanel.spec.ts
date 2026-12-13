@@ -14,7 +14,7 @@ const selectCredentialMock = vi.fn();
 // is a ref that updates when the backend response lands — watch getters that
 // call the mock must re-run when tests change the value.
 const defaultModelHolder = ref<Record<string, unknown> | null>(null);
-const getDefaultModelForPickerMock = vi.fn(() => defaultModelHolder.value);
+const getDefaultModelForPickerMock = vi.fn((..._args: unknown[]) => defaultModelHolder.value);
 
 function makeCatalog(): ProviderCatalog {
 	return {
@@ -806,6 +806,21 @@ describe('AgentInfoPanel with the model picker flag', () => {
 			'anthropic/claude-3-haiku',
 		]);
 		expect(picker.props('credentialName')).toBe('Credential credential-1');
+	});
+
+	it('recommends the default of a personal credential before the managed one', () => {
+		pickerFlag.value = true;
+		credsHolder.value = { openai: AI_GATEWAY_MANAGED_TAG, anthropic: 'credential-1' };
+		getDefaultModelForPickerMock.mockImplementation((_credentials, provider) =>
+			provider === 'openai'
+				? { provider: 'openai', model: 'gpt-5-mini' }
+				: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+		);
+		const wrapper = mountModelPanel(config);
+
+		expect(wrapper.findComponent({ name: 'AgentModelPicker' }).props('defaultModelKey')).toBe(
+			'anthropic/claude-sonnet-5-5',
+		);
 	});
 
 	it('saves the model and the credential that the new picker selects', async () => {

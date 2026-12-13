@@ -22,6 +22,7 @@ import { useModelCatalog } from '../composables/useModelCatalog';
 import {
 	AGENT_MODEL_PROVIDERS,
 	type AgentModelOption,
+	type AgentCredentialsByProvider,
 	type AgentModelProvider,
 	type AgentModelSelection,
 	isAgentModelProvider,
@@ -157,13 +158,23 @@ const selectedAgent = computed<AgentModelOption | null>(() => {
 
 const pickerRows = computed(() => toPickerModels(pickerModels.value));
 
-/** The resolver's default for the first provider that has one. The new picker recommends it. */
+/** Personal credentials win. With none, the managed fallback is OpenAI only. */
+function defaultProviderFor(
+	credentials: AgentCredentialsByProvider,
+): AgentModelProvider | undefined {
+	return (
+		AGENT_MODEL_PROVIDERS.find(
+			(candidate) => credentials[candidate] && credentials[candidate] !== AI_GATEWAY_MANAGED_TAG,
+		) ?? (credentials.openai === AI_GATEWAY_MANAGED_TAG ? 'openai' : undefined)
+	);
+}
+
+/** The default model that a new agent gets. The new picker recommends it. */
 const defaultModelKey = computed(() => {
-	for (const provider of AGENT_MODEL_PROVIDERS) {
-		const model = getDefaultModelForPicker(effectiveCredentials.value, provider);
-		if (model) return `${model.provider}/${model.model}`;
-	}
-	return undefined;
+	const credentials = effectiveCredentials.value;
+	const provider = credentials ? defaultProviderFor(credentials) : undefined;
+	const model = provider ? getDefaultModelForPicker(credentials, provider) : undefined;
+	return model ? `${model.provider}/${model.model}` : undefined;
 });
 
 const selectedCredentialName = computed(() => {
@@ -257,10 +268,7 @@ watch(
 		if (initialDefaultSeeded.value || props.disabled) return;
 		if (!credentials || !config || modelToString(config.model)) return;
 
-		const provider =
-			AGENT_MODEL_PROVIDERS.find(
-				(candidate) => credentials[candidate] && credentials[candidate] !== AI_GATEWAY_MANAGED_TAG,
-			) ?? (credentials.openai === AI_GATEWAY_MANAGED_TAG ? 'openai' : undefined);
+		const provider = defaultProviderFor(credentials);
 		if (!provider) return;
 
 		initialDefaultSeeded.value = true;

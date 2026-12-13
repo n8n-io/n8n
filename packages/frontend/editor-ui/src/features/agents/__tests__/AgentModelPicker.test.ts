@@ -134,6 +134,7 @@ describe('modelPicker.utils', () => {
 			model({ id: 'speaker', outputModalities: ['text', 'audio'], cost: { input: 2, output: 9 } }),
 			model({ id: 'thinker', provider: 'anthropic', reasoning: true }),
 			model({ id: 'free', cost: { input: 0, output: 0 } }),
+			model({ id: 'paidOutput', cost: { input: 0, output: 2 } }),
 			model({ id: 'unpriced', cost: undefined }),
 		];
 		const filtered = (filters: Partial<Parameters<typeof filterModels>[1]>) =>
@@ -153,9 +154,12 @@ describe('modelPicker.utils', () => {
 		});
 
 		it('should filter by input cost, and leave out models without a price', () => {
-			expect(filtered({ cost: 'free' })).toEqual(['free']);
-			expect(filtered({ cost: 'upTo1' })).toEqual(['thinker', 'free']);
+			expect(filtered({ cost: 'upTo1' })).toEqual(['thinker', 'free', 'paidOutput']);
 			expect(filtered({})).toContain('unpriced');
+		});
+
+		it('should list only models with no input and no output price as free', () => {
+			expect(filtered({ cost: 'free' })).toEqual(['free']);
 		});
 	});
 });

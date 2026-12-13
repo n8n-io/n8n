@@ -459,5 +459,10 @@ function onSelect(key: string | undefined) {
 	.meter {
 		display: none;
 	}
+
+	/* No meter, so no space to balance it. */
+	.metric {
+		padding-bottom: 0;
+	}
 }
 </style>

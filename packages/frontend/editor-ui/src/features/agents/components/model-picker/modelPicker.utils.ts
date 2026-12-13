@@ -180,7 +180,8 @@ export function filterModels(
 		(model) =>
 			(!query || `${model.name} ${model.id} ${model.provider}`.toLowerCase().includes(query)) &&
 			features.every((feature) => MODEL_PICKER_FEATURES[feature].has(model)) &&
-			(model.cost?.input ?? Infinity) <= MAX_INPUT_COST[cost],
+			(model.cost?.input ?? Infinity) <= MAX_INPUT_COST[cost] &&
+			(cost !== 'free' || (model.cost?.output ?? Infinity) === 0),
 	);
 }
 
