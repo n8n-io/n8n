@@ -315,6 +315,42 @@ describe('AssistantAgentProvider', () => {
 		});
 	});
 
+	describe('canSaveCloudBrowserLogin', () => {
+		it.each([
+			['the browser sub-agent on a listed site', 'assistant-browser', 'github.com', true],
+			[
+				'the browser sub-agent on a site that is not listed',
+				'assistant-browser',
+				'gitlab.com',
+				false,
+			],
+			['the Assistant itself on a listed site', 'assistant', 'github.com', false],
+		])('decides saved logins for %s', (_, agentId, domain, expected) => {
+			const { provider, settingsService } = setup();
+			settingsService.getCloudBrowserSavedLoginPolicy.mockReturnValue({
+				mode: 'only',
+				sites: ['github.com'],
+			});
+
+			expect(provider.canSaveCloudBrowserLogin(agentId, domain)).toBe(expected);
+		});
+
+		it('reads the admin rules at each call, so a change applies to a running job', () => {
+			const { provider, settingsService } = setup();
+			settingsService.getCloudBrowserSavedLoginPolicy.mockReturnValueOnce({
+				mode: 'all',
+				sites: [],
+			});
+			settingsService.getCloudBrowserSavedLoginPolicy.mockReturnValueOnce({
+				mode: 'off',
+				sites: [],
+			});
+
+			expect(provider.canSaveCloudBrowserLogin('assistant-browser', 'github.com')).toBe(true);
+			expect(provider.canSaveCloudBrowserLogin('assistant-browser', 'github.com')).toBe(false);
+		});
+	});
+
 	describe('cloudBrowserSessionAttribution', () => {
 		it('bills a session of the browser sub-agent to the Assistant thread, with the job thread as the task', () => {
 			const { provider } = setup();

@@ -78,6 +78,7 @@ import { toUserLike } from '@/utils/to-user-like';
 
 import { buildPreferencesAppliedTelemetry } from '../ai-preferences-telemetry';
 import { approvalDecisionOf } from '../assistant-audit';
+import { isSavedLoginAllowed } from '../browser/cloud-browser-saved-login-policy';
 import {
 	readAssistantConfirmationPayload,
 	trackBuilderAskedForInput,
@@ -305,6 +306,15 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	}): SystemAgentCloudBrowserAllowedCredentials | undefined {
 		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return undefined;
 		return this.allowedCredentialsByJobThread.get(threadId)?.allowed;
+	}
+
+	/**
+	 * Saved logins follow the admin's rules in Settings > Assistant, which are off by default.
+	 * Only the browser sub-agent gets them.
+	 */
+	canSaveCloudBrowserLogin(agentId: string, domain: string): boolean {
+		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return false;
+		return isSavedLoginAllowed(this.settingsService.getCloudBrowserSavedLoginPolicy(), domain);
 	}
 
 	/**

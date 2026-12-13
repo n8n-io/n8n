@@ -1598,7 +1598,7 @@ export class AgentRuntimeReconstructionService {
 	}: RuntimeDependencies): Promise<RuntimeHooks> {
 		const [
 			{ createCloudBrowserTools, getCloudBrowserPendingInputMessages },
-			{ CloudBrowserSessionManager },
+			{ CloudBrowserSessionManager, safeErrorDetails },
 			{ CloudBrowserAvailabilityService },
 			{ CloudBrowserCredentialService },
 		] = await Promise.all([
@@ -1646,6 +1646,17 @@ export class AgentRuntimeReconstructionService {
 				}),
 				sessionAttribution: (threadId) =>
 					systemAgent?.cloudBrowserSessionAttribution?.({ agentId, threadId, parentThreadId }),
+				isSavedLoginAllowed: async (domain) => {
+					try {
+						return (await systemAgent?.canSaveCloudBrowserLogin?.(agentId, domain)) === true;
+					} catch (error) {
+						this.logger.warn('Failed to read the saved login policy of the cloud browser', {
+							agentId,
+							...safeErrorDetails(error),
+						});
+						return false;
+					}
+				},
 				agentId,
 				projectId,
 				logger: this.logger,

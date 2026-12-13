@@ -266,6 +266,7 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 				attribution: { instanceAiThreadId: 'parent-thread-1', instanceAiTaskId: 'thread-1' },
 			}),
 			expect.anything(),
+			expect.any(Function),
 		);
 	});
 
@@ -347,6 +348,71 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 			agentId: 'browser-agent',
 			threadId: 'thread-1',
 			parentThreadId: 'parent-thread-1',
+		});
+	});
+
+	describe('saved login policy', () => {
+		/** Opens a session in a run of the browser sub-agent, and returns the policy that the session got. */
+		async function savedLoginPolicyOfSession(provider: SystemAgentProvider) {
+			const { service } = setup();
+			const systemAgents = new SystemAgentRegistry();
+			systemAgents.register(provider);
+			Container.set(SystemAgentRegistry, systemAgents);
+			const sessions = Container.get(CloudBrowserSessionManager);
+			vi.mocked(sessions.start).mockRejectedValue(new Error('stop here'));
+			await reconstruct(service);
+			const startTool = builtAgent.tool.mock.calls
+				.flatMap(([tool]) => (Array.isArray(tool) ? tool : [tool]))
+				.find((tool) => (tool as unknown as { name: string }).name === 'browser_start_session') as
+				| agents.BuiltTool
+				| undefined;
+			await startTool
+				?.handler?.(
+					{ url: 'https://example.com' },
+					{
+						persistence: { threadId: 'thread-1', resourceId: 'resource-1' },
+						hostContext: { requester: { id: 'user-1' } },
+						approvalContext: {
+							approvedKeys: new Set([JSON.stringify(['cloud-browser-hostname', 'example.com'])]),
+							onDecision: vi.fn(),
+						},
+					},
+				)
+				.catch(() => {});
+			const policy = vi.mocked(sessions.start).mock.calls[0]?.[2];
+			if (!policy) throw new Error('The session got no saved login policy');
+			return policy;
+		}
+
+		it('asks the system agent about the site for the agent that runs', async () => {
+			const canSaveCloudBrowserLogin = vi.fn(async () => true);
+			const isSavedLoginAllowed = await savedLoginPolicyOfSession(
+				mock<SystemAgentProvider>({ agentId: 'assistant', canSaveCloudBrowserLogin }),
+			);
+
+			await expect(isSavedLoginAllowed('github.com')).resolves.toBe(true);
+			expect(canSaveCloudBrowserLogin).toHaveBeenCalledWith('browser-agent', 'github.com');
+		});
+
+		it.each([
+			['says no', async () => false],
+			['fails', async () => await Promise.reject(new Error('settings not loaded'))],
+			['gives no clear yes', async () => 'yes' as unknown as boolean],
+		])('keeps saved logins off when the system agent %s', async (_, canSaveCloudBrowserLogin) => {
+			const isSavedLoginAllowed = await savedLoginPolicyOfSession(
+				mock<SystemAgentProvider>({ agentId: 'assistant', canSaveCloudBrowserLogin }),
+			);
+
+			await expect(isSavedLoginAllowed('github.com')).resolves.toBe(false);
+		});
+
+		it('keeps saved logins off for a system agent without the hook', async () => {
+			const provider = mock<SystemAgentProvider>({ agentId: 'assistant' });
+			// A mock answers every method, so the hook must be removed to be absent.
+			provider.canSaveCloudBrowserLogin = undefined;
+			const isSavedLoginAllowed = await savedLoginPolicyOfSession(provider);
+
+			await expect(isSavedLoginAllowed('github.com')).resolves.toBe(false);
 		});
 	});
 

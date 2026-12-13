@@ -29,12 +29,23 @@ export interface CloudBrowserWindowChange {
 	pageId: string;
 }
 
+/**
+ * Whether the user can save a login for a registrable domain, and use it later. Called at each
+ * check, so a change by an admin applies to a session that is open.
+ */
+export type CloudBrowserSavedLoginPolicy = (domain: string) => Promise<boolean>;
+
+/** Without a policy, saved logins are off. */
+const NO_SAVED_LOGINS: CloudBrowserSavedLoginPolicy = async () => false;
+
 /** A session of a thread, with the connection that drives its browser. */
 interface ConnectedSession {
 	session: CloudBrowserSession;
 	scope: CloudBrowserSessionScope;
 	/** The provider that created the session. It also releases it. */
 	provider: CloudBrowserSessionProvider;
+	/** Also read when the session ends, outside a tool call. */
+	isSavedLoginAllowed: CloudBrowserSavedLoginPolicy;
 	toolkit: BrowserToolkit;
 	/** Hostnames the user allowed for this session only. They go with the session. */
 	allowedHostnames: Set<string>;
@@ -120,10 +131,11 @@ export class CloudBrowserSessionManager {
 	async start(
 		scope: CloudBrowserSessionScope,
 		options?: CloudBrowserSessionOptions,
+		isSavedLoginAllowed = NO_SAVED_LOGINS,
 	): Promise<CloudBrowserSession> {
 		return await this.withLock(scope.threadId, async () => {
 			await this.end(scope.threadId);
-			const connected = await this.open(scope, options);
+			const connected = await this.open(scope, options, isSavedLoginAllowed);
 			this.sessions.set(scope.threadId, connected);
 			this.scheduleIdleRelease(connected);
 			return connected.session;
@@ -364,7 +376,8 @@ export class CloudBrowserSessionManager {
 
 	private async open(
 		scope: CloudBrowserSessionScope,
-		options?: CloudBrowserSessionOptions,
+		options: CloudBrowserSessionOptions | undefined,
+		isSavedLoginAllowed: CloudBrowserSavedLoginPolicy,
 	): Promise<ConnectedSession> {
 		const provider = this.selectProvider();
 		const { session, connectUrl } = await provider.createSession(scope, options);
@@ -387,6 +400,7 @@ export class CloudBrowserSessionManager {
 				session,
 				scope,
 				provider,
+				isSavedLoginAllowed,
 				toolkit,
 				allowedHostnames: new Set(),
 				windows: [activePageId],

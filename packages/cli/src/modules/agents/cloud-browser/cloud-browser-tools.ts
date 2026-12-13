@@ -37,6 +37,7 @@ import { z } from 'zod';
 
 import {
 	safeErrorDetails,
+	type CloudBrowserSavedLoginPolicy,
 	type CloudBrowserWindowChange,
 	type CloudBrowserSessionManager,
 } from './cloud-browser-session-manager';
@@ -231,6 +232,7 @@ export async function createCloudBrowserTools({
 	siteApprovalPolicy,
 	credentials,
 	sessionAttribution,
+	isSavedLoginAllowed,
 	agentId,
 	projectId,
 	logger,
@@ -244,6 +246,8 @@ export async function createCloudBrowserTools({
 	credentials?: CloudBrowserCredentialOptions;
 	/** Who pays for a browser session of the thread. Without one, the agent pays. */
 	sessionAttribution?: (threadId: string) => CloudBrowserRequestAttribution | undefined;
+	/** The saved login policy of the agent. Without one, saved logins are off. */
+	isSavedLoginAllowed?: CloudBrowserSavedLoginPolicy;
 	agentId: string;
 	/** The project of the agent. An instance agent has none. */
 	projectId?: string;
@@ -564,7 +568,11 @@ export async function createCloudBrowserTools({
 		let session: CloudBrowserSession;
 		try {
 			const attribution = sessionAttribution?.(threadId) ?? agentAttribution;
-			session = await sessions.start({ userId, agentId, threadId, attribution }, { proxyCountry });
+			session = await sessions.start(
+				{ userId, agentId, threadId, attribution },
+				{ proxyCountry },
+				isSavedLoginAllowed,
+			);
 		} catch (error) {
 			logger.warn('Failed to open a cloud browser session', {
 				threadId,

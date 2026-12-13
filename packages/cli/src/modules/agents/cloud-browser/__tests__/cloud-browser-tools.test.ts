@@ -34,6 +34,7 @@ describe('createCloudBrowserTools', () => {
 		allowed: vi.fn(async (_threadId: string) => allowedCredentials),
 		create: vi.fn(async () => ({ credentialId: 'cred-1' })),
 	};
+	const isSavedLoginAllowed = vi.fn(async () => false);
 	const logger = mock<Logger>();
 	/** The toolkit of the open session of each thread. */
 	const toolkits = new Map<string, BrowserToolkit>();
@@ -168,6 +169,7 @@ describe('createCloudBrowserTools', () => {
 			isAvailable,
 			siteApprovalPolicy,
 			credentials,
+			isSavedLoginAllowed,
 			agentId: 'agent-1',
 			projectId: 'project-1',
 			logger,
@@ -777,6 +779,7 @@ describe('createCloudBrowserTools', () => {
 					attribution: { agentId: 'agent-1', projectId: 'project-1' },
 				},
 				{ proxyCountry: 'DE' },
+				isSavedLoginAllowed,
 			);
 			expect(toolkits.get('thread-1')?.tools[0].execute).toHaveBeenCalledWith(
 				{ url: 'https://example.com' },
@@ -911,6 +914,8 @@ describe('createCloudBrowserTools', () => {
 					attribution: { agentId: 'agent-1' },
 				},
 				{ proxyCountry: undefined },
+				// The session manager then keeps saved logins off.
+				undefined,
 			);
 		});
 
@@ -940,6 +945,7 @@ describe('createCloudBrowserTools', () => {
 					attribution: { instanceAiThreadId: 'parent-thread-1', instanceAiTaskId: 'thread-1' },
 				},
 				{ proxyCountry: undefined },
+				undefined,
 			);
 		});
 

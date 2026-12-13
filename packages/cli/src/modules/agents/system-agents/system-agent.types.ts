@@ -583,6 +583,12 @@ export interface SystemAgentProvider<TLease = unknown> {
 		| undefined
 		| Promise<CloudBrowserAllowedCredentials | undefined>;
 	/**
+	 * Whether the user can save a cloud browser login for `domain`, a registrable domain such
+	 * as "github.com", and use it in a later session of `agentId`. Called at each check, so a
+	 * change applies to a running job. Without this hook, or when it fails, saved logins are off.
+	 */
+	canSaveCloudBrowserLogin?(agentId: string, domain: string): boolean | Promise<boolean>;
+	/**
 	 * Who pays for a cloud browser session that `agentId` opens. `agentId` can be
 	 * this agent or one of its sub-agents. Return `undefined` to bill the agent, as
 	 * for a project agent. An error stops the session from opening.
