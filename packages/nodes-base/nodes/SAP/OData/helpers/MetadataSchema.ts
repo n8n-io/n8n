@@ -9,6 +9,7 @@
  */
 
 import { createHash } from 'crypto';
+import { OperationalError } from '@n8n/errors';
 import { safeRegex } from 'n8n-workflow';
 import type { IExecuteFunctions, ILoadOptionsFunctions } from 'n8n-workflow';
 import { METADATA_CACHE_TTL } from '../constants';
@@ -196,6 +197,15 @@ export function lookupKeyProperties(schema: IODataSchema, type: IEdmStructuredTy
 }
 
 /**
+ * A lookup map for names read from $metadata. Without a prototype, a name such
+ * as constructor or __proto__ is an ordinary key: a read finds only what the
+ * document declared, and a write never touches Object.prototype.
+ */
+function nameMap<T>(): Record<string, T> {
+	return Object.create(null) as Record<string, T>;
+}
+
+/**
  * Parse CSDL into the type information needed for response conversion.
  * Reads the local document only: no references, entities or includes are
  * expanded. Returns null for anything that is not a schema document.
@@ -211,13 +221,13 @@ export function parseMetadataSchema(metadataXml: unknown): IODataSchema | null {
 	);
 	const schema: IODataSchema = {
 		namespaces: [],
-		aliases: {},
-		types: {},
-		entitySets: {},
-		returnTypes: {},
+		aliases: nameMap(),
+		types: nameMap(),
+		entitySets: nameMap(),
+		returnTypes: nameMap(),
 	};
 	// V2 associations: qualified name → role → end
-	const associations: Record<string, Record<string, { type: string; multiplicity: string }>> = {};
+	const associations = nameMap<Record<string, { type: string; multiplicity: string }>>();
 	const v2Navigations: Array<{
 		owner: string;
 		name: string;
@@ -225,7 +235,7 @@ export function parseMetadataSchema(metadataXml: unknown): IODataSchema | null {
 		toRole: string;
 	}> = [];
 	// V4 function/action definitions: qualified name → return type
-	const definitions: Record<string, string> = {};
+	const definitions = nameMap<string>();
 	const imports: Array<{ name: string; ref: string }> = [];
 
 	for (const schemaElement of elements(xml, 'Schema')) {
@@ -238,7 +248,7 @@ export function parseMetadataSchema(metadataXml: unknown): IODataSchema | null {
 			for (const typeElement of elements(schemaElement.body, kind)) {
 				if (!typeElement.attrs.Name) continue;
 				const qualified = `${namespace}.${typeElement.attrs.Name}`;
-				const type: IEdmStructuredType = { properties: {}, navigation: {} };
+				const type: IEdmStructuredType = { properties: nameMap(), navigation: nameMap() };
 				if (typeElement.attrs.BaseType) type.baseType = typeElement.attrs.BaseType;
 				const keyElement = elements(typeElement.body, 'Key')[0];
 				if (keyElement) {
@@ -260,7 +270,7 @@ export function parseMetadataSchema(metadataXml: unknown): IODataSchema | null {
 						facets.precision = Number(property.attrs.Precision);
 					if (/^\d+$/.test(property.attrs.Scale ?? '')) facets.scale = Number(property.attrs.Scale);
 					else if (/^variable$/i.test(property.attrs.Scale ?? '')) facets.scale = 'variable';
-					(type.facets ??= {})[property.attrs.Name] = facets;
+					(type.facets ??= nameMap())[property.attrs.Name] = facets;
 				}
 				for (const navigation of elements(typeElement.body, 'NavigationProperty')) {
 					if (!navigation.attrs.Name) continue;
@@ -281,7 +291,7 @@ export function parseMetadataSchema(metadataXml: unknown): IODataSchema | null {
 
 		for (const association of elements(schemaElement.body, 'Association')) {
 			if (!association.attrs.Name) continue;
-			const ends: Record<string, { type: string; multiplicity: string }> = {};
+			const ends = nameMap<{ type: string; multiplicity: string }>();
 			for (const end of elements(association.body, 'End')) {
 				if (end.attrs.Role && end.attrs.Type)
 					ends[end.attrs.Role] = {
@@ -365,7 +375,11 @@ const MAX_SCHEMA_ENTRIES = 50;
  */
 export class MetadataSchemaCache {
 	private static entries = new Map<string, ISchemaCacheEntry>();
-	private static inflight = new Map<string, Promise<ISchemaCacheEntry>>();
+	/** Running fetches, with the generation they started in */
+	private static inflight = new Map<
+		string,
+		{ promise: Promise<ISchemaCacheEntry>; generation: number }
+	>();
 	/** Bumped on invalidation so a fetch started before it does not refill the entry */
 	private static generation = new Map<string, number>();
 
@@ -517,17 +531,26 @@ export class MetadataSchemaCache {
 		fetch: MetadataFetch,
 		itemIndex?: number,
 	): Promise<ISchemaCacheEntry> {
-		const pending = this.inflight.get(key);
-		if (pending) return await pending;
 		const generation = this.generation.get(key) ?? 0;
-		const promise = (async () => {
+		// A fetch that started before an invalidation may read the document
+		// the invalidation is about (the request after a 404): start a new one
+		const pending = this.inflight.get(key);
+		if (pending && pending.generation === generation) return await pending.promise;
+		// Registered before the fetch starts, so the cleanup below finds it
+		// even when the fetch fails at once
+		const running = { generation } as {
+			promise: Promise<ISchemaCacheEntry>;
+			generation: number;
+		};
+		this.inflight.set(key, running);
+		running.promise = (async () => {
 			try {
 				const response = await fetch(context, path, itemIndex);
 				const entry = this.entryFrom(response);
 				const stale = (this.generation.get(key) ?? 0) !== generation;
 				if (!entry) {
 					if (!stale) this.set(key, { schema: null, expires: Date.now() + SCHEMA_RETRY_DELAY });
-					throw new Error('$metadata holds no schema document');
+					throw new OperationalError('$metadata holds no schema document');
 				}
 				if (!stale) this.set(key, entry);
 				return entry;
@@ -537,11 +560,11 @@ export class MetadataSchemaCache {
 				}
 				throw error;
 			} finally {
-				this.inflight.delete(key);
+				// Only its own entry: a newer fetch may have replaced it
+				if (this.inflight.get(key) === running) this.inflight.delete(key);
 			}
 		})();
-		this.inflight.set(key, promise);
-		return await promise;
+		return await running.promise;
 	}
 
 	/**

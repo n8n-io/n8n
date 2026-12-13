@@ -28,13 +28,15 @@ function context(
 }
 
 describe('getSapCredentialInfo', () => {
-	it('reads the credential once for each context', async () => {
+	// A credential field can be an expression that resolves per item
+	it('reads the credential once for each context and item', async () => {
 		const { ctx, getCredentials } = context();
 		const first = await getSapCredentialInfo(ctx, 0);
 		await getSapCredentialInfo(ctx, 0);
 		await getSapCredentialInfo(ctx, 7);
-		await Promise.all([getSapCredentialInfo(ctx, 1), getSapCredentialInfo(ctx, 2)]);
-		expect(getCredentials).toHaveBeenCalledTimes(1);
+		await Promise.all([getSapCredentialInfo(ctx, 1), getSapCredentialInfo(ctx, 1)]);
+		expect(getCredentials).toHaveBeenCalledTimes(3);
+		expect(getCredentials.mock.calls.map(([, item]) => item)).toEqual([0, 7, 1]);
 		expect(first.credentials.host).toBe(STORED.host);
 	});
 
@@ -92,5 +94,21 @@ describe('connectionIdentity', () => {
 	it('does not contain a credential value', async () => {
 		const value = await identity({ ...STORED, authentication: 'apiKey', apiKey: 'topsecretkey' });
 		expect(value).toMatch(/^[0-9a-f]{16}$/);
+	});
+});
+
+describe('credential resolved per item', () => {
+	it('gives each item the credential n8n resolves for it', async () => {
+		const getCredentials = vi.fn(async (_type: string, item: number) => ({
+			host: `https://sap${item}.example.com`,
+		}));
+		const ctx = {
+			getCredentials,
+			getNodeParameter: vi.fn((_name: string, _i: number, fallback: unknown) => fallback),
+			getNode: () => ({ name: 'SAP OData', parameters: {} }),
+		} as unknown as IExecuteFunctions;
+
+		expect((await getSapCredentialInfo(ctx, 0)).credentials.host).toBe('https://sap0.example.com');
+		expect((await getSapCredentialInfo(ctx, 1)).credentials.host).toBe('https://sap1.example.com');
 	});
 });

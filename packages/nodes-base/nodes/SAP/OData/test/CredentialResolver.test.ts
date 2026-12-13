@@ -66,7 +66,7 @@ describe('getSapCredentialInfo', () => {
 		const info = await getSapCredentialInfo(context);
 		expect(info.credentialType).toBe('sapODataOAuth2Api');
 		expect(info.isOAuth2).toBe(true);
-		expect(context.getCredentials).toHaveBeenCalledWith('sapODataOAuth2Api');
+		expect(context.getCredentials).toHaveBeenCalledWith('sapODataOAuth2Api', 0);
 	});
 
 	it('fetches the basic credential by default', async () => {
@@ -74,6 +74,6 @@ describe('getSapCredentialInfo', () => {
 		const info = await getSapCredentialInfo(context);
 		expect(info.credentialType).toBe('sapODataApi');
 		expect(info.isOAuth2).toBe(false);
-		expect(context.getCredentials).toHaveBeenCalledWith('sapODataApi');
+		expect(context.getCredentials).toHaveBeenCalledWith('sapODataApi', 0);
 	});
 });

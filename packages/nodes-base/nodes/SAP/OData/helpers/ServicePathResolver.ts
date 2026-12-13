@@ -3,6 +3,31 @@ import { NodeOperationError } from 'n8n-workflow';
 
 type IContextType = IExecuteFunctions | ILoadOptionsFunctions;
 
+/** The Gateway root: lists services, is no service itself */
+const DEFAULT_SERVICE_ROOT = '/sap/opu/odata/sap/';
+
+/** The default root, with or without trailing slashes */
+function isDefaultServiceRoot(servicePath: string): boolean {
+	return servicePath.replace(/\/+$/, '') === '/sap/opu/odata/sap';
+}
+
+/**
+ * Query, fragment and whitespace syntax never belongs to a service path:
+ * query options go into the node options, the client into the credential
+ */
+function assertPlainServicePath(context: IContextType, servicePath: string, itemIndex: number) {
+	if (/[?&#\s]/.test(servicePath)) {
+		throw new NodeOperationError(
+			context.getNode(),
+			'Service path must not contain ?, &, # or whitespace',
+			{
+				description: `Enter the path of the service only, for example /sap/opu/odata/sap/API_BUSINESS_PARTNER/. Given: ${servicePath}`,
+				itemIndex,
+			},
+		);
+	}
+}
+
 /**
  * Resource Locator value structure for servicePath
  */
@@ -26,13 +51,15 @@ export function resolveServicePath(
 	customServicePath?: string,
 	itemIndex = 0,
 ): string {
-	// An explicit path wins, including the service root ('/' → '')
+	// An explicit path wins, including the service root ('/' → '') and the
+	// empty path; it gets the same syntax check as a path from the node
 	if (customServicePath !== undefined) {
+		assertPlainServicePath(context, customServicePath, itemIndex);
 		return customServicePath.replace(/\/$/, '');
 	}
 
 	// Default service path
-	let servicePath = '/sap/opu/odata/sap/';
+	let servicePath = DEFAULT_SERVICE_ROOT;
 
 	try {
 		// Both context types have getNodeParameter. The editor pickers read
@@ -53,7 +80,7 @@ export function resolveServicePath(
 		}
 
 		// Validate that a service was actually selected
-		if (!servicePath || servicePath === '' || servicePath === '/sap/opu/odata/sap/') {
+		if (!servicePath || isDefaultServiceRoot(servicePath)) {
 			throw new NodeOperationError(
 				context.getNode(),
 				'No service selected. Please select a service from the list or enter a path manually.',
@@ -69,26 +96,19 @@ export function resolveServicePath(
 		if (error instanceof NodeOperationError) {
 			throw error;
 		}
-		// If parameter doesn't exist (e.g., old workflows), fallback to default
-		if (error instanceof Error && error.message.includes('not found')) {
-			servicePath = '/sap/opu/odata/sap/';
+		// If parameter doesn't exist (e.g., old workflows), fallback to default.
+		// n8n reports a missing parameter as 'Could not get parameter "…"'
+		if (
+			error instanceof Error &&
+			(error.message.includes('Could not get parameter') || error.message.includes('not found'))
+		) {
+			servicePath = DEFAULT_SERVICE_ROOT;
 		} else {
 			throw error;
 		}
 	}
 
-	// Query, fragment and whitespace syntax never belongs to a service path:
-	// query options go into the node options, the client into the credential
-	if (/[?&#\s]/.test(servicePath)) {
-		throw new NodeOperationError(
-			context.getNode(),
-			'Service path must not contain ?, &, # or whitespace',
-			{
-				description: `Enter the path of the service only, for example /sap/opu/odata/sap/API_BUSINESS_PARTNER/. Given: ${servicePath}`,
-				itemIndex,
-			},
-		);
-	}
+	assertPlainServicePath(context, servicePath, itemIndex);
 
 	// Remove trailing slash for consistency
 	return servicePath.replace(/\/$/, '');

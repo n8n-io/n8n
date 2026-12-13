@@ -98,27 +98,31 @@ export function getSapConnectionOptions(context: SapContext, itemIndex = 0): ISa
 }
 
 /**
- * Stored credentials of one execution or editor request, by credential type.
- * n8n loads and decrypts a credential on every getCredentials call, so the
- * node reads it once for each context. The entry ends with the context.
+ * Stored credentials of one execution or editor request, by credential type
+ * and item. n8n loads and decrypts a credential on every getCredentials call,
+ * so the node reads it once for each context and item. The item is part of
+ * the key because a credential field can be an expression that resolves per
+ * item. The entry ends with the context.
  */
 const storedCredentials = new WeakMap<object, Map<string, Promise<ISapOdataCredentials>>>();
 
 async function loadStoredCredentials(
 	context: SapContext,
 	credentialType: SapCredentialType,
+	itemIndex: number,
 ): Promise<ISapOdataCredentials> {
-	let byType = storedCredentials.get(context);
-	if (!byType) {
-		byType = new Map();
-		storedCredentials.set(context, byType);
+	let byKey = storedCredentials.get(context);
+	if (!byKey) {
+		byKey = new Map();
+		storedCredentials.set(context, byKey);
 	}
-	let stored = byType.get(credentialType);
+	const key = `${credentialType}|${itemIndex}`;
+	let stored = byKey.get(key);
 	if (!stored) {
-		stored = context.getCredentials(credentialType) as Promise<ISapOdataCredentials>;
-		byType.set(credentialType, stored);
+		stored = context.getCredentials(credentialType, itemIndex) as Promise<ISapOdataCredentials>;
+		byKey.set(key, stored);
 		// A failed read is not kept: the next call reads again
-		stored.catch(() => byType.delete(credentialType));
+		stored.catch(() => byKey.delete(key));
 	}
 	return await stored;
 }
@@ -133,7 +137,7 @@ export async function getSapCredentialInfo(
 	itemIndex = 0,
 ): Promise<ISapCredentialInfo> {
 	const credentialType = resolveSapCredentialType(context);
-	const stored = await loadStoredCredentials(context, credentialType);
+	const stored = await loadStoredCredentials(context, credentialType, itemIndex);
 	const { version, sapLanguage, customHeaders } = getSapConnectionOptions(context, itemIndex);
 	const credentials: ISapOdataCredentials = { ...stored, version, sapLanguage, customHeaders };
 	return {

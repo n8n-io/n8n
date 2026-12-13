@@ -241,3 +241,30 @@ describe('toSafeErrorPayload', () => {
 		expect(toSafeErrorPayload('boom')).toEqual({});
 	});
 });
+
+// A wrapper can carry a generic cause next to the HTTP response under
+// errorResponse; both links are read
+describe('error chain with a cause and an errorResponse', () => {
+	it('keeps the status under errorResponse when a generic cause is present', () => {
+		const wrapper = {
+			message: 'Request failed',
+			cause: new Error('socket hang up'),
+			errorResponse: { statusCode: 409, message: 'Conflict' },
+		};
+		expect(extractHttpStatusCode(wrapper)).toBe(409);
+		expect(normalizeHttpError(wrapper).statusCode).toBe(409);
+	});
+
+	it('reads a chain of causes in the same order as before', () => {
+		const error = { cause: { statusCode: 404, cause: { statusCode: 500 } } };
+		expect(extractHttpStatusCode(error)).toBe(404);
+	});
+
+	it('stops on a cycle between cause and errorResponse', () => {
+		const a: Record<string, unknown> = {};
+		const b: Record<string, unknown> = { cause: a, errorResponse: a };
+		a.cause = b;
+		a.errorResponse = b;
+		expect(extractHttpStatusCode(a)).toBeUndefined();
+	});
+});

@@ -37,3 +37,40 @@ describe('resolveServicePath', () => {
 		);
 	});
 });
+
+describe('resolveServicePath edge cases', () => {
+	it.each(['/service/?x=1', '/service#frag', '/my service'])(
+		'checks an explicit path %s like a path from the node',
+		(given) => {
+			expect(() => resolveServicePath(execution(null), given, 3)).toThrow(
+				'Service path must not contain ?, &, # or whitespace',
+			);
+		},
+	);
+
+	it.each([
+		['', ''],
+		['/', ''],
+	])('still allows the explicit service root %j', (given, expected) => {
+		expect(resolveServicePath(execution(null), given)).toBe(expected);
+	});
+
+	it.each(['/sap/opu/odata/sap', '/sap/opu/odata/sap/', '/sap/opu/odata/sap//'])(
+		'names a missing service for the Gateway root %s',
+		(given) => {
+			expect(() => resolveServicePath(execution({ mode: 'path', value: given }))).toThrow(
+				'No service selected',
+			);
+		},
+	);
+
+	it("falls back to the Gateway root when n8n reports the parameter missing", () => {
+		const context = {
+			getNode: () => node,
+			getNodeParameter: () => {
+				throw new Error('Could not get parameter "servicePath"');
+			},
+		} as unknown as IExecuteFunctions;
+		expect(resolveServicePath(context)).toBe('/sap/opu/odata/sap');
+	});
+});

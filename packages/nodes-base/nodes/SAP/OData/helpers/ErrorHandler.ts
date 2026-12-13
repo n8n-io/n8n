@@ -318,15 +318,17 @@ export class ODataErrorHandler {
 			);
 		}
 
-		// Handle connection/network errors. The message texts count only without
-		// an HTTP status: n8n's message for a 504 is "Gateway timed out - perhaps
-		// try again later?", which must get the 504 hint, not the timeout one
+		// Handle connection/network errors, only without an HTTP status: a status
+		// is the answer of a server and gets its hint below. n8n's message for a
+		// 504 is "Gateway timed out - perhaps try again later?", and a 504 can
+		// carry ETIMEDOUT; both must get the 504 hint, not the timeout one
 		const errorMessage = sanitizedMessage.toLowerCase();
 		const noStatus = statusCode === undefined;
 		if (
-			failure.networkCode === 'ECONNREFUSED' ||
-			(noStatus &&
-				(errorMessage.includes('econnrefused') || errorMessage.includes('connection refused')))
+			noStatus &&
+			(failure.networkCode === 'ECONNREFUSED' ||
+				errorMessage.includes('econnrefused') ||
+				errorMessage.includes('connection refused'))
 		) {
 			fail(
 				'Connection Refused - Cannot reach SAP system',
@@ -336,11 +338,11 @@ export class ODataErrorHandler {
 		}
 
 		if (
-			failure.networkCode === 'ETIMEDOUT' ||
-			(noStatus &&
-				(errorMessage.includes('etimedout') ||
-					errorMessage.includes('timeout') ||
-					errorMessage.includes('timed out')))
+			noStatus &&
+			(failure.networkCode === 'ETIMEDOUT' ||
+				errorMessage.includes('etimedout') ||
+				errorMessage.includes('timeout') ||
+				errorMessage.includes('timed out'))
 		) {
 			fail(
 				'Connection Timeout - SAP system not responding',
@@ -350,8 +352,10 @@ export class ODataErrorHandler {
 		}
 
 		if (
-			failure.networkCode === 'ENOTFOUND' ||
-			(noStatus && (errorMessage.includes('enotfound') || errorMessage.includes('getaddrinfo')))
+			noStatus &&
+			(failure.networkCode === 'ENOTFOUND' ||
+				errorMessage.includes('enotfound') ||
+				errorMessage.includes('getaddrinfo'))
 		) {
 			fail(
 				'Host Not Found - Invalid SAP hostname',

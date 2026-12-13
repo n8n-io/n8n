@@ -223,10 +223,25 @@ export class SapGatewaySessionManager {
 				}
 			});
 
+			// SAP binds the CSRF token to the session. A response that replaces
+			// the session cookie (SAP_SESSIONID_<SID>_<client>) leaves the cached
+			// token pointing at the old session, so the next write would get a
+			// 403; drop the token and let the next write fetch a fresh one. A
+			// token fetch stores its cookies before its token, so the fresh
+			// token of that fetch is kept.
+			const sessionRotated = existingCookies.some((cookie) => {
+				const [name] = cookie.split('=');
+				return name.startsWith('SAP_SESSIONID') && cookieMap.get(name) !== cookie;
+			});
+
 			// Update session with merged cookies
 			this.setSession(context, host, servicePath, {
 				cookies: Array.from(cookieMap.values()),
 			});
+			if (sessionRotated) {
+				const session = this.getSession(context, host, servicePath);
+				if (session) session.csrfToken = '';
+			}
 		}
 	}
 

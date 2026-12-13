@@ -1,5 +1,6 @@
 import type { Mock } from 'vitest';
 import type { IExecuteFunctions } from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
 import {
 	MetadataSchemaCache,
 	collectionItemType,
@@ -352,5 +353,70 @@ describe('$metadata through the loader', () => {
 		await expect(metadataDocument(ctx)).rejects.toThrow('$metadata holds no schema document');
 		await expect(resolveSchema(ctx)).resolves.toBeNull();
 		expect(request).toHaveBeenCalledTimes(1);
+	});
+});
+
+// Names from $metadata are data: constructor or __proto__ is an ordinary name
+describe('$metadata names that are Object.prototype names', () => {
+	const NAMES = `<Schema Namespace="NS" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+<EntityType Name="constructor"><Key><PropertyRef Name="ID"/></Key><Property Name="ID" Type="Edm.String"/></EntityType>
+<EntityContainer Name="C"><EntitySet Name="__proto__" EntityType="NS.constructor"/></EntityContainer>
+</Schema>`;
+
+	it('reads them as declared and finds nothing that was not declared', () => {
+		const schema = parseMetadataSchema(NAMES)!;
+		expect(schema.entitySets.__proto__).toBe('NS.constructor');
+		expect(resolveStructuredType(schema, 'NS.constructor')?.keys).toEqual(['ID']);
+		expect(schema.entitySets.constructor).toBeUndefined();
+		expect(schema.types.toString).toBeUndefined();
+		expect(schema.aliases.hasOwnProperty).toBeUndefined();
+		expect(resolveStructuredType(schema, 'toString')).toBeUndefined();
+	});
+});
+
+describe('$metadata fetch and invalidation', () => {
+	it('does not hand out a fetch that started before an invalidation', async () => {
+		let answerOld!: (xml: string) => void;
+		request
+			.mockImplementationOnce(async () => await new Promise<string>((done) => (answerOld = done)))
+			.mockResolvedValueOnce(V4_CAP);
+		const ctx = context();
+
+		const before = metadataDocument(ctx);
+		await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+		MetadataSchemaCache.invalidate('https://sap.example.com', SERVICE);
+		const after = await metadataDocument(ctx);
+
+		expect(request).toHaveBeenCalledTimes(2);
+		expect(after.lists.odataVersion).toBe('v4');
+		answerOld(V2_GATEWAY);
+		await expect(before).resolves.toBeDefined();
+		// The old answer does not replace the new entry
+		await expect(resolveSchema(ctx)).resolves.toBe(after.schema);
+	});
+
+	it('shares a running fetch when nothing was invalidated', async () => {
+		request.mockResolvedValue(V4_CAP);
+		const ctx = context();
+		await Promise.all([metadataDocument(ctx), metadataDocument(ctx)]);
+		expect(request).toHaveBeenCalledTimes(1);
+	});
+
+	it('cleans up a fetch that fails at once, so the next lookup fetches again', async () => {
+		request
+			.mockImplementationOnce(() => {
+				throw new Error('boom');
+			})
+			.mockResolvedValueOnce(V4_CAP);
+		const ctx = context();
+		await expect(metadataDocument(ctx)).rejects.toThrow();
+		MetadataSchemaCache.invalidate('https://sap.example.com', SERVICE);
+		await expect(metadataDocument(ctx)).resolves.toBeDefined();
+		expect(request).toHaveBeenCalledTimes(2);
+	});
+
+	it('reports a document without a schema as an operational error', async () => {
+		request.mockResolvedValue('<html>Sign in</html>');
+		await expect(metadataDocument(context())).rejects.toBeInstanceOf(OperationalError);
 	});
 });

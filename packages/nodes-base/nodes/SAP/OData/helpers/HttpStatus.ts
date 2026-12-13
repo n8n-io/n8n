@@ -19,13 +19,17 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 function errorChain(error: unknown): Array<Record<string, unknown>> {
 	const chain: Array<Record<string, unknown>> = [];
-	let current = record(error);
-	while (current && chain.length < 8 && !chain.includes(current)) {
+	// n8n's NodeError keeps an Error under cause and a plain error object
+	// under errorResponse, and a wrapper can carry a generic cause next to the
+	// HTTP response under errorResponse, so both links are followed. Depth
+	// first, cause before errorResponse, so a chain of causes is read in the
+	// same order as before; bounded at 8 errors and safe against cycles.
+	const pending = [record(error)];
+	while (pending.length && chain.length < 8) {
+		const current = pending.pop();
+		if (!current || chain.includes(current)) continue;
 		chain.push(current);
-		// n8n's NodeError keeps an Error under cause and a plain error object
-		// under errorResponse; some n8n-workflow versions lose cause, so both
-		// links are followed
-		current = record(current.cause) ?? record(current.errorResponse);
+		pending.push(record(current.errorResponse), record(current.cause));
 	}
 	return chain;
 }

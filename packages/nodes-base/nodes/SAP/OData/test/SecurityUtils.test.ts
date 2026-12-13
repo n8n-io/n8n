@@ -1,6 +1,8 @@
 import type { INode } from 'n8n-workflow';
 import {
+	buildSecureUrl,
 	sanitizeErrorMessage,
+	validateJsonInput,
 	validateEntityKey,
 	validateODataFilter,
 } from '../helpers/SecurityUtils';
@@ -336,4 +338,30 @@ describe('OData literals in entity keys', () => {
 			expect(() => validateEntityKey(key, node)).toThrow();
 		},
 	);
+});
+
+describe('buildSecureUrl joins the resource', () => {
+	it.each([
+		['ProductSet', 'https://sap.example.com/sap/opu/odata/SAP/TEST_SRV/ProductSet'],
+		['/ProductSet', 'https://sap.example.com/sap/opu/odata/SAP/TEST_SRV/ProductSet'],
+		['/$metadata', 'https://sap.example.com/sap/opu/odata/SAP/TEST_SRV/$metadata'],
+		['/', 'https://sap.example.com/sap/opu/odata/SAP/TEST_SRV/'],
+		['', 'https://sap.example.com/sap/opu/odata/SAP/TEST_SRV'],
+	])('joins %j with a separator', (resource, expected) => {
+		expect(
+			buildSecureUrl('https://sap.example.com', '/sap/opu/odata/SAP/TEST_SRV', resource, node),
+		).toBe(expected);
+	});
+});
+
+describe('validateJsonInput', () => {
+	it('rejects an array', () => {
+		expect(() => validateJsonInput('[1,2]', 'Data', node)).toThrow(
+			'Data must be a JSON object such as {"Name": "Value"}, not an array',
+		);
+	});
+
+	it('accepts an object', () => {
+		expect(validateJsonInput('{"Name":"A"}', 'Data', node)).toEqual({ Name: 'A' });
+	});
 });

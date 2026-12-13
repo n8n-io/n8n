@@ -168,3 +168,41 @@ describe('ODataErrorHandler', () => {
 		});
 	});
 });
+
+// An HTTP status is the answer of a server: a network code on the same error
+// does not turn it into a connection problem
+describe('network codes next to an HTTP status', () => {
+	const thrownBy = (error: Error): NodeApiError => {
+		try {
+			ODataErrorHandler.handleApiError(error, mockNode, { operation: 'GET', resource: 'X' });
+		} catch (thrown) {
+			return thrown as NodeApiError;
+		}
+		throw new Error('handleApiError did not throw');
+	};
+
+	it('gives a 504 that carries ETIMEDOUT the 504 hint', () => {
+		const error = Object.assign(new Error('Gateway timed out'), {
+			httpCode: '504',
+			code: 'ETIMEDOUT',
+		});
+		expect(thrownBy(error).message).toContain('Service Temporarily Unavailable');
+	});
+
+	it('gives a 503 that carries ECONNREFUSED the 503 hint', () => {
+		const error = Object.assign(new Error('Service unavailable'), {
+			httpCode: '503',
+			code: 'ECONNREFUSED',
+		});
+		expect(thrownBy(error).message).toContain('Service Temporarily Unavailable');
+	});
+
+	it.each([
+		['ETIMEDOUT', 'Connection Timeout'],
+		['ECONNREFUSED', 'Connection Refused'],
+		['ENOTFOUND', 'Host Not Found'],
+	])('still names %s without a status', (code, title) => {
+		const error = Object.assign(new Error(`connect ${code}`), { code });
+		expect(thrownBy(error).message).toContain(title);
+	});
+});

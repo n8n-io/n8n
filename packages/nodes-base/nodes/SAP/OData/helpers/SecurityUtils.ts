@@ -109,7 +109,10 @@ export function buildSecureUrl(
 
 		const origin = baseUrl.origin;
 		const basePath = baseUrl.pathname.replace(/\/+$/, '');
-		let fullPath = basePath + sanitizedServicePath + sanitizedResource;
+		// The resource is joined with a separator; callers pass /ProductSet, but
+		// ProductSet must not become TEST_SRVProductSet
+		const separator = sanitizedResource && !sanitizedResource.startsWith('/') ? '/' : '';
+		let fullPath = basePath + sanitizedServicePath + separator + sanitizedResource;
 		fullPath = fullPath.replace(/\/+/g, '/');
 
 		if (!fullPath.startsWith('/')) {
@@ -460,6 +463,12 @@ export function validateJsonInput(jsonString: string, fieldName: string, node: I
 		// Check if result is an object
 		if (typeof parsed !== 'object' || parsed === null) {
 			throw new NodeOperationError(node, 'Must be a valid JSON object');
+		}
+		if (Array.isArray(parsed)) {
+			throw new NodeOperationError(
+				node,
+				`${fieldName} must be a JSON object such as {"Name": "Value"}, not an array`,
+			);
 		}
 
 		// Check for dangerous keys
