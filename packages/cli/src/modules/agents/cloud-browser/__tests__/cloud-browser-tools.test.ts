@@ -470,7 +470,7 @@ describe('createCloudBrowserTools', () => {
 		const card = {
 			type: 'approval',
 			toolName: 'browser_create_credential',
-			displayName: 'Create credential "OpenAI" (openAiApi) from platform.openai.com',
+			displayName: 'Create credential',
 			args: {},
 		};
 		/** The context of a call that resumes after the user answered the card of the credential. */
@@ -506,7 +506,8 @@ describe('createCloudBrowserTools', () => {
 				{
 					type: 'approval',
 					toolName: 'browser_create_credential',
-					displayName: 'Create credential "OpenAI" (openAiApi) from platform.openai.com',
+					displayName: 'Create credential',
+					description: 'OpenAI (openAiApi), with a secret from platform.openai.com',
 					args: {
 						name: 'OpenAI',
 						type: 'openAiApi',
@@ -527,7 +528,7 @@ describe('createCloudBrowserTools', () => {
 			await callTool('browser_create_credential', createInput);
 
 			expect(suspend).toHaveBeenCalledWith(
-				expect.objectContaining({ displayName: 'Create credential "OpenAI" (openAiApi)' }),
+				expect.objectContaining({ description: 'OpenAI (openAiApi)' }),
 				expect.anything(),
 			);
 		});

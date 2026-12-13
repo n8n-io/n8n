@@ -394,7 +394,8 @@ export async function createCloudBrowserTools({
 					{
 						type: 'approval',
 						toolName: CREATE_CREDENTIAL_TOOL_NAME,
-						displayName: credentialCardTitle(name, type, sourceHostnames),
+						displayName: 'Create credential',
+						description: credentialCardDescription(name, type, sourceHostnames),
 						// The chat shows `args` to the user, so they see each value that is not secret.
 						args: { name, type, data, resolveData },
 					},
@@ -783,9 +784,11 @@ function kindOf(value: unknown): string {
 }
 
 /** Names the credential and the sites that its secrets came from, so the user can check them. */
-function credentialCardTitle(name: string, type: string, sourceHostnames: string[]): string {
-	const title = `Create credential "${name}" (${type})`;
-	return sourceHostnames.length > 0 ? `${title} from ${sourceHostnames.join(', ')}` : title;
+function credentialCardDescription(name: string, type: string, sourceHostnames: string[]): string {
+	const credential = `${name} (${type})`;
+	return sourceHostnames.length > 0
+		? `${credential}, with a secret from ${sourceHostnames.join(', ')}`
+		: credential;
 }
 
 function notListedMessage(allowed: CloudBrowserAllowedCredentials | undefined): string {
