@@ -26,7 +26,8 @@ FROM toolchain AS isolated-vm-builder
 # These paths are pnpm symlinks. Copying through them uses the resolved version.
 COPY ./compiled/node_modules/.pnpm/isolated-vm@*/node_modules/isolated-vm /build/isolated-vm
 WORKDIR /build/isolated-vm
-RUN node "$NODE_GYP" rebuild --release -j max
+# Leave memory for the SQLite and Kafka compilers that run alongside this one.
+RUN node "$NODE_GYP" rebuild --release -j 4
 
 # sqlite3 needs node-addon-api for the headers, and `tar` because a gyp action
 # unpacks the sqlite source. pnpm gives each package its own directory, so the
