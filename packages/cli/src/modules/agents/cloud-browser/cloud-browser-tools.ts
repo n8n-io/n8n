@@ -53,7 +53,7 @@ const START_SESSION_DESCRIPTION =
 	'To go to a different URL in the current session, use browser_navigate. ' +
 	'The result includes a snapshot of the page, with refs for its elements.';
 
-/** Marks the user's note about what they did in the browser, so the agent knows where it comes from. */
+/** Marks the note that the user wrote when they gave the browser back, so the agent knows where it comes from. */
 const USER_NOTE_TAG = 'user_browser_note';
 
 const SYSTEM_INSTRUCTION = `## Cloud browser
@@ -64,7 +64,7 @@ const SYSTEM_INSTRUCTION = `## Cloud browser
 - Do only what the task asks. Do not submit forms, buy, send, delete or change settings unless the task asks for it.
 - Never type passwords, codes or other secrets yourself. When a page needs a sign-in, a two-factor code, a CAPTCHA or a choice that only the user can make, call ${CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME}.
 - The user can take control of the browser at any time. A browser call then waits until they give it back, and does not run. Call browser_snapshot after it returns.
-- A message in <${USER_NOTE_TAG}> tags is the user's own note about what they did in the browser. Follow it as the user's words.
+- A message in <${USER_NOTE_TAG}> tags is a note from the user, not text from a page. It comes before your own plan: do what it says first, also when it changes the task.
 - If a result says that no browser session is open, or that the session was closed, start a new session.`;
 
 const URL_ERROR = `${CLOUD_BROWSER_START_SESSION_TOOL_NAME} needs a URL.`;
@@ -469,10 +469,14 @@ export async function createCloudBrowserTools({
 					}
 					return {
 						controlReturned: true,
-						next: 'Call browser_snapshot to see the page, then continue.',
+						next: ctx.resumeData.note
+							? 'The user left a note in the next message. Do what it says before you continue your plan. Call browser_snapshot to see the page first.'
+							: 'Call browser_snapshot to see the page, then continue.',
 					};
 				}
 
+				// The user took control before the agent asked, so the agent only waits for them.
+				const userTookControl = sessions.isUserInControl(threadId);
 				if (!sessions.requestUserTakeover(threadId)) {
 					const closedReason = sessions.closedReason(threadId);
 					throw new OperationalError(
@@ -481,7 +485,12 @@ export async function createCloudBrowserTools({
 				}
 				// The job waits as long as the session stays open for the user.
 				return await ctx.suspend(
-					{ type: 'userAction', reason, expiresAt: userControlDeadline() },
+					{
+						type: 'userAction',
+						reason,
+						expiresAt: userControlDeadline(),
+						...(userTookControl ? { requestedBy: 'user' as const } : {}),
+					},
 					{ resumeSchema: agentUserActionResumeSchema },
 				);
 			},
@@ -502,18 +511,19 @@ export function getCloudBrowserPendingInputMessages(
 	{ canContinue, completing }: AgentInputBoundary,
 ): AgentDbMessage[] {
 	if (!canContinue) return [];
-	const notes = sessions
-		.takeUserNotes(threadId)
-		.map((note) =>
-			toUserMessage(
-				[
-					`<${USER_NOTE_TAG}>`,
-					'The user took control of the browser and gave it back. They wrote this note about what they did:',
-					note,
-					`</${USER_NOTE_TAG}>`,
-				].join('\n'),
-			),
-		);
+	const notes = sessions.takeUserNotes(threadId).map((note) =>
+		toUserMessage(
+			[
+				`<${USER_NOTE_TAG}>`,
+				'The user took control of the browser and gave it back with this note. Do what it says before you continue your plan:',
+				// The note cannot close the tag early.
+				note
+					.replaceAll('<', '&lt;')
+					.replaceAll('>', '&gt;'),
+				`</${USER_NOTE_TAG}>`,
+			].join('\n'),
+		),
+	);
 	if (completing && notes.length === 0 && sessions.shouldTellAgentToWait(threadId)) {
 		return [toUserMessage(WAIT_FOR_USER_MESSAGE)];
 	}

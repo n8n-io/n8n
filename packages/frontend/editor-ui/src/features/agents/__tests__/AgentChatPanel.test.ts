@@ -2707,6 +2707,33 @@ describe('AgentChatPanel', () => {
 			}
 		});
 
+		it('shows a job as running, not as waiting for the user, after the user took control', async () => {
+			backgroundJobsMock.value = [
+				{
+					...job,
+					status: 'suspended',
+					userAction: {
+						runId: 'background-job-job-1',
+						toolCallId: 'token-1',
+						suspendPayload: { type: 'userAction', reason: 'Sign in.', requestedBy: 'user' },
+					},
+				},
+			];
+			const wrapper = mountPanel(
+				{ backgroundJobsActive: true, continueSessionId: 't1' },
+				document.body,
+			);
+			try {
+				const panel = wrapper.get('[data-testid="agent-background-jobs"]');
+				expect(panel.text()).not.toContain('Waiting for');
+				await panel.get('button').trigger('click');
+				expect(wrapper.findAll('[aria-label="Waiting for you"]')).toHaveLength(0);
+				expect(wrapper.findAll('[aria-label="Running"]')).toHaveLength(1);
+			} finally {
+				wrapper.unmount();
+			}
+		});
+
 		it('restores composer focus when the pending stop disables the focused button', async () => {
 			backgroundJobsMock.value = [job];
 			const wrapper = mountPanel(

@@ -420,9 +420,25 @@ describe('InstanceAiBrowserPreview', () => {
 			const { getByTestId, getByRole } = await takeOverWithoutRequest();
 
 			expect(getByTestId('instance-ai-browser-preview-note-dialog')).toBeInTheDocument();
-			expect(getByRole('dialog')).toHaveTextContent('Let n8n Assistant know what you changed');
+			expect(getByRole('dialog')).toHaveTextContent(
+				'Anything n8n Assistant should know or do next?',
+			);
 			expect(getByTestId('instance-ai-browser-preview-note-submit')).toBeDisabled();
 			expect(postCloudBrowserReturnControl).not.toHaveBeenCalled();
+		});
+
+		it('says when a note reached its length limit', async () => {
+			const { getByTestId, queryByTestId } = await takeOverWithoutRequest();
+			const input = getByTestId('instance-ai-browser-preview-note-input');
+			const textarea = input.querySelector('textarea') ?? input;
+
+			await fireEvent.update(textarea, 'x'.repeat(1999));
+			expect(queryByTestId('instance-ai-browser-preview-note-too-long')).not.toBeInTheDocument();
+
+			await fireEvent.update(textarea, 'x'.repeat(2000));
+			expect(getByTestId('instance-ai-browser-preview-note-too-long')).toHaveTextContent(
+				'A note can have up to 2,000 characters.',
+			);
 		});
 
 		it('moves focus into the note dialog when it opens', async () => {

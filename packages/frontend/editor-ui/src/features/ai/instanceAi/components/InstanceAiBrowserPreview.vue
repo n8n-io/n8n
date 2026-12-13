@@ -136,6 +136,8 @@ const isBusy = ref(false);
 const isNoteDialogOpen = ref(false);
 const isSaveLoginDialogOpen = ref(false);
 const note = ref('');
+
+const NOTE_MAX_LENGTH = 2000;
 /** The user took over without the agent asking, so the agent does not know what they changed. */
 const isUserTakeover = computed(() => hasControl.value && !props.userAction);
 
@@ -470,10 +472,23 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 								v-model="note"
 								type="textarea"
 								:autosize="{ minRows: 3, maxRows: 8 }"
-								:maxlength="2000"
+								:maxlength="NOTE_MAX_LENGTH"
 								:placeholder="i18n.baseText('instanceAi.cloudBrowser.notePlaceholder')"
 								data-test-id="instance-ai-browser-preview-note-input"
 							/>
+							<N8nText
+								v-if="note.length >= NOTE_MAX_LENGTH"
+								tag="p"
+								size="small"
+								color="warning"
+								data-test-id="instance-ai-browser-preview-note-too-long"
+							>
+								{{
+									i18n.baseText('instanceAi.cloudBrowser.noteTooLong', {
+										interpolate: { max: NOTE_MAX_LENGTH.toLocaleString() },
+									})
+								}}
+							</N8nText>
 							<div :class="$style.noteActions">
 								<N8nButton
 									variant="outline"
