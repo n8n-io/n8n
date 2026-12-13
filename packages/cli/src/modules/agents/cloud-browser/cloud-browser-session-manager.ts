@@ -4,13 +4,13 @@ import { EventService } from '@n8n/backend-services';
 import { OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { BaseError, UserError } from '@n8n/errors';
-import type { BrowserToolkit, SecretsBuffer } from '@n8n/mcp-browser';
+import type { BrowserToolkit, ConnectionState, SecretsBuffer } from '@n8n/mcp-browser';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { AiGatewayCloudBrowserSessionProvider } from './ai-gateway-cloud-browser-session-provider';
 import type {
+	CloudBrowserLoginProfile,
 	CloudBrowserSession,
-	CloudBrowserSessionOptions,
 	CloudBrowserSessionProvider,
 	CloudBrowserSessionScope,
 } from './cloud-browser-session-provider';
@@ -38,6 +38,31 @@ export type CloudBrowserSavedLoginPolicy = (domain: string) => Promise<boolean>;
 /** Without a policy, saved logins are off. */
 const NO_SAVED_LOGINS: CloudBrowserSavedLoginPolicy = async () => false;
 
+/** What happened to a login when its session ended, for the agent that started the run. */
+export type CloudBrowserLoginSaveStatus = 'saved' | 'notSaved' | 'removed';
+
+export interface CloudBrowserLoginSaveResult {
+	/** The registrable domain of the login. */
+	domain: string;
+	status: CloudBrowserLoginSaveStatus;
+}
+
+/** How a new session opens. */
+export interface CloudBrowserStartOptions {
+	/** Browse through a residential proxy in this country, for example "DE". */
+	proxyCountry?: string;
+	/**
+	 * The registrable domain of the first URL. When the policy allows it, the session gets a new
+	 * login profile, so the user can save the login they make in it.
+	 */
+	loginDomain?: string;
+	/**
+	 * The user's saved login that the session uses. The session opens where the login was saved,
+	 * and `proxyCountry` does not apply.
+	 */
+	savedLogin?: CloudBrowserLoginProfile;
+}
+
 /** A session of a thread, with the connection that drives its browser. */
 interface ConnectedSession {
 	session: CloudBrowserSession;
@@ -47,6 +72,15 @@ interface ConnectedSession {
 	/** Also read when the session ends, outside a tool call. */
 	isSavedLoginAllowed: CloudBrowserSavedLoginPolicy;
 	toolkit: BrowserToolkit;
+	/**
+	 * The adapter of the connection. It can still tell which sites the session loaded after the
+	 * connection dropped.
+	 */
+	adapter: ConnectionState['adapter'];
+	/** Keeps the sign-ins of the session. Absent when the session has none. */
+	loginProfile?: CloudBrowserLoginProfile;
+	/** The user chose to save the login. It is saved when the session ends. */
+	saveLoginOnEnd: boolean;
 	/** Hostnames the user allowed for this session only. They go with the session. */
 	allowedHostnames: Set<string>;
 	/**
@@ -106,6 +140,12 @@ export class CloudBrowserSessionManager {
 	 */
 	private readonly locks = new Map<string, Promise<unknown>>();
 
+	/**
+	 * What happened to the logins of the thread's sessions that ended, by registrable domain.
+	 * A site that is saved stays saved, also when a later save for it fails.
+	 */
+	private readonly loginSaveResults = new Map<string, Map<string, CloudBrowserLoginSaveStatus>>();
+
 	/** Why the last session of a thread closed, when the agent did not ask for it. */
 	private readonly closedReasons = new Map<string, CloudBrowserSessionClosedReason>();
 
@@ -130,7 +170,7 @@ export class CloudBrowserSessionManager {
 	 */
 	async start(
 		scope: CloudBrowserSessionScope,
-		options?: CloudBrowserSessionOptions,
+		options: CloudBrowserStartOptions = {},
 		isSavedLoginAllowed = NO_SAVED_LOGINS,
 	): Promise<CloudBrowserSession> {
 		return await this.withLock(scope.threadId, async () => {
@@ -170,6 +210,13 @@ export class CloudBrowserSessionManager {
 	/** Releases the session of the thread, if it has one. */
 	async release(threadId: string) {
 		await this.withLock(threadId, async () => await this.end(threadId));
+	}
+
+	/** Returns what happened to the logins of the thread's ended sessions, once. */
+	drainLoginSaveResults(threadId: string): CloudBrowserLoginSaveResult[] {
+		const results = this.loginSaveResults.get(threadId) ?? new Map();
+		this.loginSaveResults.delete(threadId);
+		return [...results].map(([domain, status]) => ({ domain, status }));
 	}
 
 	/** Allows the hostname until the session of the thread ends. Does nothing without a session. */
@@ -376,11 +423,28 @@ export class CloudBrowserSessionManager {
 
 	private async open(
 		scope: CloudBrowserSessionScope,
-		options: CloudBrowserSessionOptions | undefined,
+		{ proxyCountry, loginDomain, savedLogin }: CloudBrowserStartOptions,
 		isSavedLoginAllowed: CloudBrowserSavedLoginPolicy,
 	): Promise<ConnectedSession> {
 		const provider = this.selectProvider();
-		const { session, connectUrl } = await provider.createSession(scope, options);
+		const loginProfile =
+			savedLogin ??
+			(loginDomain && (await isSavedLoginAllowed(loginDomain))
+				? await this.createLoginProfile(provider, scope, loginDomain)
+				: undefined);
+		// A saved login must open where it was saved, whatever the agent asked for.
+		const location = savedLogin?.savedLocation ?? { proxyCountry };
+		let created: Awaited<ReturnType<CloudBrowserSessionProvider['createSession']>>;
+		try {
+			created = await provider.createSession(scope, {
+				...location,
+				...(loginProfile && { loginProfileId: loginProfile.id }),
+			});
+		} catch (error) {
+			await this.deleteUnsavedLoginProfile(provider, scope, loginProfile);
+			throw error;
+		}
+		const { session, connectUrl } = created;
 
 		let toolkit: BrowserToolkit | undefined;
 		try {
@@ -402,6 +466,9 @@ export class CloudBrowserSessionManager {
 				provider,
 				isSavedLoginAllowed,
 				toolkit,
+				adapter,
+				...(loginProfile && { loginProfile }),
+				saveLoginOnEnd: false,
 				allowedHostnames: new Set(),
 				windows: [activePageId],
 				windowReportedToAgent: activePageId,
@@ -440,6 +507,7 @@ export class CloudBrowserSessionManager {
 			});
 			await toolkit?.connection.disconnect().catch(() => {});
 			await this.releaseWithProvider(provider, scope, session.id);
+			await this.deleteUnsavedLoginProfile(provider, scope, loginProfile);
 			throw error;
 		}
 	}
@@ -495,6 +563,8 @@ export class CloudBrowserSessionManager {
 		// A call that still holds the buffer or its fields must not find the secrets after the session ended.
 		for (const { fields } of connected.secrets.values()) fields.clear();
 		connected.secrets.clear();
+		// Decided before the disconnect: the other sites can only be cleared while it is connected.
+		const keepLoginProfile = await this.shouldKeepLoginProfile(connected);
 		// The session ends with its connection, also when the provider cannot be reached.
 		try {
 			await connected.toolkit.connection.disconnect();
@@ -506,6 +576,160 @@ export class CloudBrowserSessionManager {
 			});
 		}
 		await this.releaseWithProvider(connected.provider, connected.scope, connected.session.id);
+		await this.settleLoginProfile(connected, keepLoginProfile);
+	}
+
+	/**
+	 * Whether to keep the login profile when its session ends: a saved login that the session
+	 * used, or a login that the user chose to save. The profile keeps the browser state of the
+	 * session, so the other sites are cleared from it first. After a drop they cannot be
+	 * cleared, so it is kept only when the session loaded no page or frame of another site.
+	 */
+	private async shouldKeepLoginProfile(connected: ConnectedSession): Promise<boolean> {
+		const { loginProfile, adapter } = connected;
+		if (!loginProfile) return false;
+		if (!loginProfile.savedAt && !connected.saveLoginOnEnd) return false;
+		if (!connected.toolkit.connection.isConnected) {
+			return adapter.hasVisitedOnlySite?.(loginProfile.domain) ?? false;
+		}
+		if (!adapter.clearSiteDataExcept) return false;
+		try {
+			await adapter.clearSiteDataExcept(loginProfile.domain);
+			return true;
+		} catch (error) {
+			this.logger.warn('Failed to clear other sites from a cloud browser login', {
+				threadId: connected.scope.threadId,
+				...safeErrorDetails(error),
+			});
+			return false;
+		}
+	}
+
+	/**
+	 * Saves or deletes the login profile of a session that ended, and records what happened.
+	 * Runs under the thread's lock, so a new session cannot open with a profile that this deletes.
+	 */
+	private async settleLoginProfile(connected: ConnectedSession, keep: boolean) {
+		const { loginProfile, provider, scope } = connected;
+		if (!loginProfile) return;
+		const kept = keep && (await this.keepLoginProfile(connected, loginProfile));
+		const deleted = !kept && (await this.deleteLoginProfile(provider, scope, loginProfile.id));
+
+		const results = this.loginSaveResults.get(scope.threadId) ?? new Map();
+		if (connected.saveLoginOnEnd) {
+			// A login that was saved earlier in the run still exists after a failed save.
+			if (results.get(loginProfile.domain) !== 'saved') {
+				results.set(loginProfile.domain, kept ? 'saved' : 'notSaved');
+			}
+		} else if (loginProfile.savedAt && deleted) {
+			// The saved login could hold the data of other sites now, so it was deleted.
+			results.set(loginProfile.domain, 'removed');
+		}
+		if (results.size > 0) this.loginSaveResults.set(scope.threadId, results);
+	}
+
+	/**
+	 * Keeps the login profile of a session that ended. A saved login is kept as it is: the
+	 * provider wrote the cleared browser state into it on release. A new login is saved only when
+	 * the policy still allows it, because an admin can change it while the session runs. Returns
+	 * whether it is kept.
+	 */
+	private async keepLoginProfile(
+		connected: ConnectedSession,
+		loginProfile: CloudBrowserLoginProfile,
+	): Promise<boolean> {
+		if (loginProfile.savedAt) return true;
+		if (!(await connected.isSavedLoginAllowed(loginProfile.domain))) return false;
+		return await this.saveLoginProfile(connected, loginProfile);
+	}
+
+	/**
+	 * Saves a new login profile for its site, where its session ran, then deletes the user's
+	 * other saved logins for the site, so the user has one for each site. Returns whether it saved.
+	 */
+	private async saveLoginProfile(
+		{ provider, scope, session }: ConnectedSession,
+		{ id, domain }: CloudBrowserLoginProfile,
+	): Promise<boolean> {
+		const { regionId, proxyCountry, proxyCity } = session;
+		try {
+			await provider.saveLoginProfile(scope, {
+				id,
+				domain,
+				location: { regionId, proxyCountry, proxyCity },
+			});
+		} catch (error) {
+			this.logger.warn('Failed to save a cloud browser login', {
+				threadId: scope.threadId,
+				...safeErrorDetails(error),
+			});
+			return false;
+		}
+		// Only after the save worked, so a failed save never loses the old login.
+		let savedLogins: CloudBrowserLoginProfile[] = [];
+		try {
+			savedLogins = await provider.listSavedLoginProfiles(scope, domain);
+		} catch (error) {
+			this.logger.warn('Failed to list the other saved cloud browser logins of a site', {
+				threadId: scope.threadId,
+				...safeErrorDetails(error),
+			});
+		}
+		await Promise.all(
+			savedLogins
+				.filter((other) => other.id !== id)
+				.map(async (other) => await this.deleteLoginProfile(provider, scope, other.id)),
+		);
+		return true;
+	}
+
+	/** A new, empty login profile for `domain`. Nothing when it fails: the session opens without one. */
+	private async createLoginProfile(
+		provider: CloudBrowserSessionProvider,
+		scope: CloudBrowserSessionScope,
+		domain: string,
+	): Promise<CloudBrowserLoginProfile | undefined> {
+		try {
+			return { id: await provider.createLoginProfile(scope), domain };
+		} catch (error) {
+			this.logger.warn(
+				'Failed to create a cloud browser login profile, opening the session without one',
+				{
+					threadId: scope.threadId,
+					...safeErrorDetails(error),
+				},
+			);
+			return undefined;
+		}
+	}
+
+	/** Deletes a login profile that no session used, unless it is a saved login. */
+	private async deleteUnsavedLoginProfile(
+		provider: CloudBrowserSessionProvider,
+		scope: CloudBrowserSessionScope,
+		loginProfile: CloudBrowserLoginProfile | undefined,
+	) {
+		if (loginProfile && !loginProfile.savedAt) {
+			await this.deleteLoginProfile(provider, scope, loginProfile.id);
+		}
+	}
+
+	/** Returns whether it deleted the profile. A failure is only logged. */
+	private async deleteLoginProfile(
+		provider: CloudBrowserSessionProvider,
+		scope: CloudBrowserSessionScope,
+		id: string,
+	): Promise<boolean> {
+		try {
+			await provider.deleteLoginProfile(scope, id);
+			return true;
+		} catch (error) {
+			this.logger.warn('Failed to delete a cloud browser login profile', {
+				threadId: scope.threadId,
+				...safeErrorDetails(error),
+			});
+			return false;
+		}
 	}
 
 	/** A failure is only logged, since nothing more can be done about it here. */

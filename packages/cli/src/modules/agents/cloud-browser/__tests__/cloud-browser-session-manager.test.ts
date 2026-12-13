@@ -22,7 +22,13 @@ function fakeToolkit() {
 		onDisconnect?: (reason: string) => void;
 		onPageChange?: (change: { type: 'opened' | 'closed'; pageId: string }) => void;
 		getTargetId: (pageId: string) => Promise<string | undefined>;
-	} = { getTargetId: async (pageId) => `target-of-${pageId}` };
+		clearSiteDataExcept: (domain: string) => Promise<void>;
+		hasVisitedOnlySite: (domain: string) => boolean;
+	} = {
+		getTargetId: async (pageId) => `target-of-${pageId}`,
+		clearSiteDataExcept: vi.fn(async () => {}),
+		hasVisitedOnlySite: vi.fn(() => true),
+	};
 	/** The browser starts with one window, and the tools act on it. */
 	const state = { adapter, activePageId: 'page-1' };
 	const connection = {
@@ -44,7 +50,7 @@ function fakeToolkit() {
 		connection.isConnected = false;
 		adapter.onDisconnect?.('closed');
 	};
-	return { toolkit, connection, state, drop, changeWindow };
+	return { toolkit, connection, state, adapter, drop, changeWindow };
 }
 
 describe('CloudBrowserSessionManager', () => {
@@ -389,6 +395,173 @@ describe('CloudBrowserSessionManager', () => {
 		await call;
 		await vi.advanceTimersByTimeAsync(IDLE_MS);
 		expect(connection.disconnect).toHaveBeenCalledTimes(1);
+	});
+
+	describe('login profiles', () => {
+		const allowAll = async (): Promise<boolean> => true;
+		const savedLogin = {
+			id: 'saved-profile',
+			domain: 'github.com',
+			savedAt: new Date('2026-12-01T10:00:00.000Z'),
+			savedLocation: { regionId: 'eu-central-1', proxyCountry: 'DE', proxyCity: 'BERLIN' },
+		};
+
+		beforeEach(() => {
+			provider.createLoginProfile.mockResolvedValue('new-profile');
+			provider.deleteLoginProfile.mockResolvedValue();
+		});
+
+		it('gives a session on an allowed site a new login profile, and deletes it when the user did not save it', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			const isSavedLoginAllowed = vi.fn(async (domain: string) => domain === 'github.com');
+
+			await manager.start(
+				scope,
+				{ proxyCountry: 'DE', loginDomain: 'github.com' },
+				isSavedLoginAllowed,
+			);
+
+			expect(provider.createLoginProfile).toHaveBeenCalledWith(scope);
+			expect(provider.createSession).toHaveBeenCalledWith(scope, {
+				proxyCountry: 'DE',
+				loginProfileId: 'new-profile',
+			});
+
+			await manager.release('thread-1');
+
+			expect(provider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'new-profile');
+			expect(provider.saveLoginProfile).not.toHaveBeenCalled();
+			expect(manager.drainLoginSaveResults('thread-1')).toEqual([]);
+		});
+
+		it.each([
+			[
+				'the policy does not allow the site',
+				{ loginDomain: 'github.com' },
+				async (): Promise<boolean> => false,
+			],
+			['the first URL has no site', {}, allowAll],
+			['the agent gives no policy', { loginDomain: 'github.com' }, undefined],
+		])('opens a session without a login profile when %s', async (_, options, policy) => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+
+			await manager.start(scope, options, policy);
+
+			expect(provider.createLoginProfile).not.toHaveBeenCalled();
+			expect(provider.createSession).toHaveBeenCalledWith(scope, { proxyCountry: undefined });
+		});
+
+		it('opens the session without a login profile when the profile cannot be created', async () => {
+			const { toolkit } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			provider.createLoginProfile.mockRejectedValue(new OperationalError('gateway down'));
+
+			await manager.start(scope, { loginDomain: 'github.com' }, allowAll);
+
+			expect(provider.createSession).toHaveBeenCalledWith(scope, { proxyCountry: undefined });
+			expect(await toolkitOf('thread-1')).toBe(toolkit);
+		});
+
+		it('opens a session with a saved login where the login was saved, not where the agent asked', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+
+			await manager.start(scope, { proxyCountry: 'US', savedLogin }, allowAll);
+
+			expect(provider.createLoginProfile).not.toHaveBeenCalled();
+			expect(provider.createSession).toHaveBeenCalledWith(scope, {
+				regionId: 'eu-central-1',
+				proxyCountry: 'DE',
+				proxyCity: 'BERLIN',
+				loginProfileId: 'saved-profile',
+			});
+		});
+
+		it('keeps a saved login with only its own site when the session ends', async () => {
+			const { toolkit, adapter, connection } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope, { savedLogin }, allowAll);
+
+			await manager.release('thread-1');
+
+			expect(adapter.clearSiteDataExcept).toHaveBeenCalledWith('github.com');
+			// The other sites are cleared while the browser is still connected.
+			expect(vi.mocked(adapter.clearSiteDataExcept).mock.invocationCallOrder[0]).toBeLessThan(
+				connection.disconnect.mock.invocationCallOrder[0],
+			);
+			expect(provider.deleteLoginProfile).not.toHaveBeenCalled();
+			expect(manager.drainLoginSaveResults('thread-1')).toEqual([]);
+		});
+
+		it('deletes a saved login when the other sites cannot be cleared from it, and reports it once', async () => {
+			const { toolkit, adapter } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			vi.mocked(adapter.clearSiteDataExcept).mockRejectedValue(new Error('page crashed'));
+			await manager.start(scope, { savedLogin }, allowAll);
+
+			await manager.release('thread-1');
+
+			expect(provider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'saved-profile');
+			expect(manager.drainLoginSaveResults('thread-1')).toEqual([
+				{ domain: 'github.com', status: 'removed' },
+			]);
+			expect(manager.drainLoginSaveResults('thread-1')).toEqual([]);
+		});
+
+		it.each([
+			['keeps', true, []],
+			['deletes', false, [{ domain: 'github.com', status: 'removed' }]],
+		])(
+			'%s a saved login after a drop when the session loaded only its site: %s',
+			async (_, visitedOnlySite, results) => {
+				const { toolkit, adapter, drop } = fakeToolkit();
+				createBrowserTools.mockReturnValue(toolkit);
+				vi.mocked(adapter.hasVisitedOnlySite).mockReturnValue(visitedOnlySite);
+				await manager.start(scope, { savedLogin }, allowAll);
+
+				drop();
+				await vi.advanceTimersByTimeAsync(0);
+
+				expect(adapter.hasVisitedOnlySite).toHaveBeenCalledWith('github.com');
+				expect(adapter.clearSiteDataExcept).not.toHaveBeenCalled();
+				expect(provider.deleteLoginProfile).toHaveBeenCalledTimes(visitedOnlySite ? 0 : 1);
+				expect(manager.drainLoginSaveResults('thread-1')).toEqual(results);
+			},
+		);
+
+		it('deletes a saved login before the next session of the thread can open with it', async () => {
+			const first = fakeToolkit();
+			createBrowserTools.mockReturnValueOnce(first.toolkit).mockReturnValue(fakeToolkit().toolkit);
+			vi.mocked(first.adapter.clearSiteDataExcept).mockRejectedValue(new Error('page crashed'));
+			await manager.start(scope, { savedLogin }, allowAll);
+
+			await manager.start(scope, { savedLogin }, allowAll);
+
+			expect(provider.deleteLoginProfile.mock.invocationCallOrder[0]).toBeLessThan(
+				provider.createSession.mock.invocationCallOrder[1],
+			);
+		});
+
+		it.each([
+			['the session cannot be created', 'create'],
+			['the browser cannot connect', 'connect'],
+		])('deletes the new login profile when %s', async (_, failure) => {
+			const { toolkit, connection } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			if (failure === 'create') provider.createSession.mockRejectedValue(new Error('no browser'));
+			else connection.connect.mockRejectedValue(new Error('no connection'));
+
+			await expect(manager.start(scope, { loginDomain: 'github.com' }, allowAll)).rejects.toThrow();
+
+			expect(provider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'new-profile');
+		});
+
+		it('keeps a saved login when its session cannot be created', async () => {
+			provider.createSession.mockRejectedValue(new Error('no browser'));
+
+			await expect(manager.start(scope, { savedLogin }, allowAll)).rejects.toThrow();
+
+			expect(provider.deleteLoginProfile).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('user control', () => {
