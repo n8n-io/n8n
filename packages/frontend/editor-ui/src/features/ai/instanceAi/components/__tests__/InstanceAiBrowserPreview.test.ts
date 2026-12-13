@@ -420,9 +420,7 @@ describe('InstanceAiBrowserPreview', () => {
 			const { getByTestId, getByRole } = await takeOverWithoutRequest();
 
 			expect(getByTestId('instance-ai-browser-preview-note-dialog')).toBeInTheDocument();
-			expect(getByRole('dialog')).toHaveTextContent(
-				'Anything n8n Assistant should know or do next?',
-			);
+			expect(getByRole('dialog')).toHaveTextContent('Let n8n Assistant know what you changed');
 			expect(getByTestId('instance-ai-browser-preview-note-submit')).toBeDisabled();
 			expect(postCloudBrowserReturnControl).not.toHaveBeenCalled();
 		});
@@ -433,11 +431,11 @@ describe('InstanceAiBrowserPreview', () => {
 			const textarea = input.querySelector('textarea') ?? input;
 
 			await fireEvent.update(textarea, 'x'.repeat(1999));
-			expect(queryByTestId('instance-ai-browser-preview-note-too-long')).not.toBeInTheDocument();
+			expect(queryByTestId('instance-ai-browser-preview-note-max-length')).not.toBeInTheDocument();
 
 			await fireEvent.update(textarea, 'x'.repeat(2000));
-			expect(getByTestId('instance-ai-browser-preview-note-too-long')).toHaveTextContent(
-				'A note can have up to 2,000 characters.',
+			expect(getByTestId('instance-ai-browser-preview-note-max-length')).toHaveTextContent(
+				'Max 2,000 characters',
 			);
 		});
 

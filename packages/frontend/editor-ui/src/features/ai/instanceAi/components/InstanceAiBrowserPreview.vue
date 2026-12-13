@@ -481,10 +481,10 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 								tag="p"
 								size="small"
 								color="warning"
-								data-test-id="instance-ai-browser-preview-note-too-long"
+								data-test-id="instance-ai-browser-preview-note-max-length"
 							>
 								{{
-									i18n.baseText('instanceAi.cloudBrowser.noteTooLong', {
+									i18n.baseText('instanceAi.cloudBrowser.noteMaxLength', {
 										interpolate: { max: NOTE_MAX_LENGTH.toLocaleString() },
 									})
 								}}
