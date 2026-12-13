@@ -533,6 +533,37 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 		expect(messageTexts(after.output)).not.toContain(MESSAGE);
 	});
 
+	it('keeps the session of a turn that starts while its own save writes', async () => {
+		let releaseSave!: () => void;
+		let saving!: () => void;
+		const saveWritten = new Promise<void>((resolve) => (saving = resolve));
+		const slowStore = new (class extends InMemorySimulationWorldStore {
+			gated = false;
+
+			async save(key: string, data: string, expected: number | undefined, ttlMs: number) {
+				const revision = await super.save(key, data, expected, ttlMs);
+				if (this.gated) {
+					saving();
+					await new Promise<void>((resolve) => (releaseSave = resolve));
+				}
+				return revision;
+			}
+		})();
+		const mainA = startMain('main-a', {}, slowStore);
+		const testChatId = newTestChat();
+		const { session } = await turn(mainA, testChatId, 'Send_Slack');
+
+		slowStore.gated = true;
+		const save = session.saveWorld();
+		await saveWritten;
+		const next = startTurn(mainA, testChatId);
+		slowStore.gated = false;
+		releaseSave();
+		await save;
+
+		await expect(next).resolves.toBe(session);
+	});
+
 	it('gives back only its own claim of a held action', async () => {
 		const mainA = startMain('main-a');
 		const owner = { user, projectId: 'project-1', agentId: 'agent-1', testChatId: newTestChat() };
@@ -580,6 +611,21 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 				expect.stringContaining('too large to save'),
 				expect.objectContaining({ maxBytes: 10 }),
 			);
+		});
+
+		it('keeps a world that another main saved when this main never saved one above the cap', async () => {
+			const mainA = startMain('main-a', { maxSavedWorldBytes: 10 });
+			const mainB = startMain('main-b');
+			const testChatId = newTestChat();
+			const key = `user-1:project-1:agent-1:${testChatId}`;
+			const onA = await startTurn(mainA, testChatId);
+			await turn(mainB, testChatId, 'Send_Slack');
+			const saved = await store.revision(key);
+
+			await onA.saveWorld();
+
+			expect(saved).toBeDefined();
+			await expect(store.revision(key)).resolves.toBe(saved);
 		});
 
 		it('blocks the tools of a new chat when the main holds the most worlds it can open', async () => {

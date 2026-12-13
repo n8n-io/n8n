@@ -581,7 +581,8 @@ export class SimulationSessionService {
 			const bytes = Buffer.byteLength(data);
 			if (bytes > this.maxSavedWorldBytes) {
 				// An old copy must not answer on another main: it would miss the writes since.
-				await store.delete(key, entry.revision);
+				// Without a revision this session never saved, so a saved world is from another main.
+				if (entry.revision !== undefined) await store.delete(key, entry.revision);
 				entry.revision = undefined;
 				this.logger.warn(
 					'[SafeTesting] The test chat world is too large to save. It stays on this main, and a turn on another main starts a new world.',
@@ -685,6 +686,8 @@ export class SimulationSessionService {
 	private async dropIfStale(key: string): Promise<void> {
 		const cached = this.sessions.get(key);
 		if (!cached || !this.worldStore || !cached.session.worldId) return;
+		// A save of this session writes its revision before it records it. Never fails.
+		await cached.saving;
 		let revision: number | undefined;
 		try {
 			revision = await this.worldStore.revision(key);
