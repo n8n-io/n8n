@@ -1253,13 +1253,13 @@ describe('open suspension', () => {
 			expiresAt,
 		],
 		[
-			'a user action for its time limit',
-			{ ...userActionPayload, timeoutMs: 30 * 60 * 1000 },
+			'a user action until its deadline',
+			{ ...userActionPayload, expiresAt: '2030-01-01T00:30:00.000Z' },
 			new Date('2030-01-01T00:30:00Z'),
 		],
 		[
 			'a user action no longer than its checkpoint is kept',
-			{ ...userActionPayload, timeoutMs: 10 * 24 * 60 * 60 * 1000 },
+			{ ...userActionPayload, expiresAt: '2030-01-20T00:00:00.000Z' },
 			expiresAt,
 		],
 	])('suspends a job that waits for %s', async (_, payload, deadline) => {
@@ -1274,6 +1274,37 @@ describe('open suspension', () => {
 			deadline,
 			'child-run',
 			'state',
+		);
+	});
+
+	it('keeps the deadline of a user action when the job is read again later', async () => {
+		vi.useFakeTimers({ now: new Date('2030-01-01T00:00:00Z'), toFake: ['Date'] });
+		const { service } = waitFor({ ...userActionPayload, expiresAt: '2030-01-01T00:30:00.000Z' });
+		const job = makeJob({ status: 'suspended' });
+
+		const first = await service.getOpenSuspension(job);
+		vi.setSystemTime(new Date('2030-01-01T00:20:00Z'));
+		const second = await service.getOpenSuspension(job);
+
+		expect(first?.expiresAt).toEqual(new Date('2030-01-01T00:30:00Z'));
+		expect(second?.expiresAt).toEqual(first?.expiresAt);
+	});
+
+	it.each([
+		['an approval', approvalPayload, 'Approval expired'],
+		['a user action', userActionPayload, 'User action expired'],
+	])('ends a timed out job that waits for %s with its own message', async (_, payload, error) => {
+		const { service, jobRepository } = waitFor(payload);
+		const job = makeJob({ status: 'suspended', timeoutAt: new Date(1000) });
+		jobRepository.findActivePastTimeout.mockResolvedValue([job]);
+		jobRepository.findById.mockResolvedValue(job);
+
+		await service.reconcile();
+
+		expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+			'job-1',
+			{ status: 'failed', error },
+			{ status: 'suspended', timeoutAt: job.timeoutAt },
 		);
 	});
 

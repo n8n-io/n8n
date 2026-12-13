@@ -30,3 +30,7 @@ export function couldNotResumeMessage(kind: BackgroundJobOpenSuspensionKind | un
 		? 'This background task could not be resumed'
 		: 'This background approval could not be resumed';
 }
+
+export function expiredMessage(kind: BackgroundJobOpenSuspensionKind | undefined): string {
+	return kind === 'userAction' ? 'User action expired' : 'Approval expired';
+}

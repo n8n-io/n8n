@@ -39,7 +39,7 @@ import { AgentExecutionThreadRepository } from '../repositories/agent-execution-
 import { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 import { AgentMessageRepository } from '../repositories/agent-message.repository';
 import { AgentPlanRepository } from '../repositories/agent-plan.repository';
-import { getOpenSuspensionKind } from './background-job-open-suspension';
+import { expiredMessage, getOpenSuspensionKind } from './background-job-open-suspension';
 import { formatPauseHandoff, REPLACED_PAUSE_GROUP_NOTICE } from './background-job-messages';
 import {
 	BACKGROUND_APPROVAL_RUN_PREFIX,
@@ -414,11 +414,12 @@ export class AgentBackgroundJobService {
 			.update(stored.updatedAt.toISOString())
 			.digest('base64url')
 			.slice(0, 22);
-		const timeoutMs = isUserActionSuspendPayload(pending.suspendPayload)
-			? pending.suspendPayload.timeoutMs
+		// The deadline is a fixed time, so a stop and resume does not extend it.
+		const deadline = isUserActionSuspendPayload(pending.suspendPayload)
+			? pending.suspendPayload.expiresAt
 			: undefined;
-		const expiresAt = timeoutMs
-			? new Date(Math.min(stored.expiresAt.getTime(), Date.now() + timeoutMs))
+		const expiresAt = deadline
+			? new Date(Math.min(stored.expiresAt.getTime(), new Date(deadline).getTime()))
 			: stored.expiresAt;
 		return { ...stored, pending, token, kind, expiresAt };
 	}
@@ -1615,13 +1616,15 @@ export class AgentBackgroundJobService {
 			let abort = true;
 
 			try {
+				const kind =
+					job.status === 'suspended' ? (await this.getOpenSuspension(job))?.kind : undefined;
 				const settled = await this.settle(
 					job.id,
 					{
 						status: 'failed',
 						error:
 							job.status === 'suspended'
-								? 'Approval expired'
+								? expiredMessage(kind)
 								: `Timed out after ${Math.round(SUB_AGENT_BACKGROUND_TIMEOUT_MS / 60_000)} minutes`,
 					},
 					{ status: job.status, timeoutAt: job.timeoutAt },
