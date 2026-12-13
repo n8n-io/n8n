@@ -3,8 +3,13 @@
  * Handles building HTTP request options with proper headers and security
  */
 
-import type { IDataObject, IHttpRequestOptions, INode } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import type {
+	ICredentialDataDecryptedObject,
+	IDataObject,
+	IHttpRequestOptions,
+	INode,
+} from 'n8n-workflow';
+import { getCredentialAllowedDomains, NodeOperationError } from 'n8n-workflow';
 import { HEADERS, DEFAULT_TIMEOUT } from '../constants';
 import type { ISapOdataCredentials } from '../types';
 import { getApiKeyHeader } from '../helpers/ApiKeyAuth';
@@ -210,6 +215,19 @@ export function buildRequestOptions(config: IRequestConfig): IHttpRequestOptions
 		// them would also bypass the origin check in resolveAndValidateNextLink.
 		disableFollowRedirect: true,
 	} as IHttpRequestOptions & { agent?: Record<string, unknown> };
+
+	// The credential's Allowed HTTP Request Domains, applied the way n8n's
+	// declarative nodes apply them to their own endpoint. All and None leave
+	// the node as it is: None keeps the credential out of the HTTP Request
+	// node, not out of its own node. Specific Domains allows the list plus the
+	// credential host, and n8n checks every request against it before sending.
+	const allowedDomains = getCredentialAllowedDomains({
+		node,
+		credentialData: credentials as unknown as ICredentialDataDecryptedObject,
+		credentialOwnedSurface: true,
+		nodeEndpointUrl: host,
+	});
+	if (allowedDomains) requestOptions.allowedDomains = allowedDomains;
 
 	// Basic Auth and the API key header are applied by n8n through the
 	// credential's authenticate function — see SapOdataApi.credentials.ts

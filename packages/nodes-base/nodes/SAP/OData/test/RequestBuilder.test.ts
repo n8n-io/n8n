@@ -1,4 +1,5 @@
 import type { INode } from 'n8n-workflow';
+import { isDomainAllowed } from 'n8n-workflow';
 import {
 	buildCsrfTokenRequest,
 	buildRequestOptions,
@@ -445,4 +446,80 @@ describe('custom headers never carry ICF logon fields', () => {
 			expect(headers.prefer).toBe('odata.maxpagesize=5');
 		},
 	);
+});
+
+// The credential's Allowed HTTP Request Domains, applied as n8n's declarative
+// nodes apply them to their own endpoint: n8n checks each request against
+// allowedDomains before it sends the credential
+describe('allowed HTTP request domains of the credential', () => {
+	const restricted = (
+		mode: string,
+		domains?: string,
+		host = HOST,
+	): ISapOdataCredentials & Record<string, unknown> => ({
+		...credentials,
+		host,
+		allowedHttpRequestDomains: mode,
+		...(domains === undefined ? {} : { allowedDomains: domains }),
+	});
+
+	const build = (creds: ISapOdataCredentials) =>
+		buildRequestOptions({
+			method: 'GET',
+			resource: 'ProductSet',
+			host: creds.host,
+			servicePath: SERVICE_PATH,
+			credentials: creds,
+			node,
+		});
+
+	it.each([
+		['no setting', credentials],
+		['All', restricted('all')],
+		['None', restricted('none')],
+	])('leaves the requests unrestricted with %s', (_, creds) => {
+		expect(build(creds).allowedDomains).toBeUndefined();
+		expect(buildCsrfTokenRequest(HOST, SERVICE_PATH, creds, node).allowedDomains).toBeUndefined();
+	});
+
+	it('allows the listed domains plus the credential host with Specific Domains', () => {
+		const options = build(restricted('domains', 'allowed.example.com'));
+
+		expect(options.allowedDomains).toBe('sap.example.com, allowed.example.com');
+		expect(isDomainAllowed({ url: options.url, allowedDomains: options.allowedDomains! })).toBe(
+			true,
+		);
+		expect(
+			isDomainAllowed({
+				url: 'https://attacker.example.org/steal',
+				allowedDomains: options.allowedDomains!,
+			}),
+		).toBe(false);
+	});
+
+	it('keeps the list as it is when it already covers the credential host', () => {
+		expect(build(restricted('domains', '*.example.com')).allowedDomains).toBe('*.example.com');
+	});
+
+	it('allows only the credential host with Specific Domains and an empty list', () => {
+		expect(build(restricted('domains', '')).allowedDomains).toBe('sap.example.com');
+	});
+
+	it('applies the same list to the CSRF token fetch and to next links', () => {
+		const creds = restricted('domains', 'allowed.example.com');
+		const expected = 'sap.example.com, allowed.example.com';
+
+		expect(buildCsrfTokenRequest(HOST, SERVICE_PATH, creds, node).allowedDomains).toBe(expected);
+		expect(
+			buildRequestOptions({
+				method: 'GET',
+				resource: 'ProductSet',
+				host: HOST,
+				servicePath: SERVICE_PATH,
+				uri: `${HOST}${SERVICE_PATH}/ProductSet?$skiptoken=10`,
+				credentials: creds,
+				node,
+			}).allowedDomains,
+		).toBe(expected);
+	});
 });
