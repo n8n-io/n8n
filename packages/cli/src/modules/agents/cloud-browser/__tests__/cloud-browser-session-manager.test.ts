@@ -571,6 +571,37 @@ describe('CloudBrowserSessionManager', () => {
 			expect(provider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'new-profile');
 		});
 
+		it('names the saved login that the new session uses', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+
+			expect(await manager.start(scope, { savedLogin }, loginHooks(allowAll))).toEqual({
+				id: 'sess-1',
+				regionId: 'us-east-1',
+				regionCountry: 'US',
+				proxyCountry: 'DE',
+				usesSavedLogin: 'github.com',
+			});
+		});
+
+		it('opens with a new login profile when the session that ends deletes the saved login', async () => {
+			const first = fakeToolkit();
+			createBrowserTools.mockReturnValueOnce(first.toolkit).mockReturnValue(fakeToolkit().toolkit);
+			vi.mocked(first.adapter.clearSiteDataExcept).mockRejectedValue(new Error('page crashed'));
+			await manager.start(scope, { savedLogin }, loginHooks(allowAll));
+
+			const session = await manager.start(
+				scope,
+				{ loginDomain: 'github.com', savedLogin },
+				loginHooks(allowAll),
+			);
+
+			expect(provider.createSession).toHaveBeenLastCalledWith(scope, {
+				proxyCountry: undefined,
+				loginProfileId: 'new-profile',
+			});
+			expect(session).not.toHaveProperty('usesSavedLogin');
+		});
+
 		it('finds the newest saved login of the user for the site', async () => {
 			provider.listSavedLoginProfiles.mockResolvedValue([
 				savedLogin,
