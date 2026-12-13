@@ -93,19 +93,19 @@ export class GymSimulationBackend implements SimulationBackend {
 		return unsupportedTool(tool, KIND_GAPS[tool.kind] ?? 'The test world cannot run this tool.');
 	}
 
-	async openWorld({ testChatId, providers }: OpenWorldInput): Promise<SimulationWorld> {
+	async openWorld(input: OpenWorldInput): Promise<SimulationWorld> {
 		const gym = this.gymProvider.get();
 		if (!gym) throw new UnexpectedError(GYM_MISSING);
 		// A new world after a restart must not reuse a tenant a previous world held.
-		const tenant = await gym.openTenant(`agent-test-${testChatId}-${randomUUID()}`);
+		const tenant = await gym.openTenant(`agent-test-${input.testChatId}-${randomUUID()}`);
 		this.tenants.set(tenant.id, tenant);
 		return {
 			worldId: tenant.id,
 			backend: this.id,
 			handleRequest: async (request, call) =>
-				await this.handleRequest(gym, tenant, request, { ...call, providers }),
+				await this.handleRequest(gym, tenant, request, { ...call, providers: input.providers }),
 			credentialValues: async (credentialType, call) =>
-				await this.credentialValues(gym, tenant, credentialType, providers, call?.signal),
+				await this.credentialValues(gym, tenant, credentialType, input.providers, call?.signal),
 		};
 	}
 
