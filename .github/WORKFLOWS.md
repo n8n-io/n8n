@@ -199,6 +199,10 @@ and typecheck compare the same commit with the PR head (`TURBO_SCM_BASE` and
 changes since that commit. In all other runs, they compare the whole PR with
 the base branch, as before.
 
+`Install & Build` asks Turbo which packages need a type check. `Typecheck (Editor)`
+checks `n8n-editor-ui` in parallel with `Typecheck (Main)` on separate 4-vCPU runners.
+CI skips empty shards. The `typecheck` result in `Required Checks` covers both shards.
+
 `ci-filter` tests the whole PR when one of these is true:
 
 - The event is not a push to an open PR (`opened`, `reopened`, `ready_for_review`, merge queue).
