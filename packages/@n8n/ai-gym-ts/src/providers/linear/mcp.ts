@@ -6,7 +6,7 @@ import type { StoredRecord } from '../../core/store';
 // The definitions of the reference Gym, as data. The conformance test checks each of them
 // against the golden file, field by field.
 import LINEAR_MCP_TOOLS from './mcp-tools.json';
-import { unauthorized } from './graphql';
+import { labelIds, unauthorized } from './graphql';
 import {
 	addIssue,
 	findIssue,
@@ -335,7 +335,7 @@ function listIssues(context: ServiceContext, args: Record<string, unknown>): Too
 				str(record?.type).toLowerCase() === state;
 			if (!matchesState) return false;
 		}
-		if (label && !issueLabelIds(issue).some((id) => labelMatches(context, id, label))) {
+		if (label && !labelIds(issue).some((id) => labelMatches(context, id, label))) {
 			return false;
 		}
 		if (query) {
@@ -488,7 +488,7 @@ function labelEdits(
 ): string | ToolOutcome | undefined {
 	const replacing = 'labels' in args;
 	if (!replacing && !('addLabels' in args) && !('removeLabels' in args)) return undefined;
-	const ids = replacing ? [] : issueLabelIds(existing ?? {});
+	const ids = replacing ? [] : labelIds(existing ?? {});
 	for (const key of ['labels', 'addLabels']) {
 		for (const ref of stringItems(args[key])) {
 			const id = findLabelId(context, teamId, ref, true);
@@ -517,12 +517,6 @@ function stringItems(value: unknown): string[] {
 	return value.filter(
 		(item): item is string => typeof item === 'string' && Buffer.byteLength(item) <= 96,
 	);
-}
-
-function issueLabelIds(issue: StoredRecord): string[] {
-	return str(issue.labelIds)
-		.split(',')
-		.filter((id) => id !== '');
 }
 
 /** A string argument as the reference Gym reads it into a buffer of `max` bytes. */
@@ -593,7 +587,7 @@ function renderIssue(context: ServiceContext, issue: StoredRecord, mode: IssueMo
 		slaBreachesAt: null,
 		status: state?.name ?? null,
 		statusType: state?.type ?? null,
-		labels: issueLabelIds(issue).flatMap((id) => {
+		labels: labelIds(issue).flatMap((id) => {
 			const name = str(store.get(KIND.label, id)?.name);
 			return name ? [name] : [];
 		}),
