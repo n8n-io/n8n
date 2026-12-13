@@ -3,6 +3,7 @@ import type { Logger } from '@n8n/backend-common';
 import type { BrowserToolkit, CallToolResult } from '@n8n/mcp-browser';
 import { OperationalError, UserError } from '@n8n/errors';
 import { APPROVAL_RESUME_SCHEMA } from '@n8n/agents/tool';
+import { agentUserActionResumeSchema } from '@n8n/api-types';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
@@ -132,6 +133,7 @@ describe('createCloudBrowserTools', () => {
 		});
 		sessions.start.mockResolvedValue({ id: 'sess-1', regionId: 'us-east-1' });
 		sessions.closedReason.mockReturnValue(undefined);
+		sessions.isUserInControl.mockReturnValue(false);
 		sessions.isHostnameAllowed.mockImplementation((_, hostname) =>
 			hostnamesAllowedInSession.has(hostname),
 		);
@@ -162,6 +164,7 @@ describe('createCloudBrowserTools', () => {
 			'browser_network',
 			'browser_press',
 			'browser_reload',
+			'browser_request_user_action',
 			'browser_scroll',
 			'browser_select',
 			'browser_snapshot',
@@ -171,7 +174,9 @@ describe('createCloudBrowserTools', () => {
 			'browser_type',
 			'browser_wait',
 		]);
-		expect(tools.every((tool) => tool.outputTrust === 'untrusted')).toBe(true);
+		// Page content is untrusted. The result of a user action has no page content.
+		const trusted = tools.filter((tool) => tool.outputTrust !== 'untrusted');
+		expect(trusted.map((tool) => tool.name)).toEqual(['browser_request_user_action']);
 	});
 
 	// The provider rejects every call of a model that gets a tool without one.
@@ -270,6 +275,10 @@ describe('createCloudBrowserTools', () => {
 		[
 			'connectionLost' as const,
 			'The browser session closed unexpectedly. Its pages, sign-ins and cookies are gone. Call browser_start_session with a URL to open a session.',
+		],
+		[
+			'userControlTimeout' as const,
+			'The browser session was closed because the user did not give control back within 30 minutes. Its pages, sign-ins and cookies are gone. Report the task as blocked.',
 		],
 	])('tells the model why the session of the thread closed: %s', async (reason, message) => {
 		sessions.closedReason.mockReturnValue(reason);
@@ -578,6 +587,125 @@ describe('createCloudBrowserTools', () => {
 				threadId: 'thread-1',
 				errorName: 'Error',
 			});
+		});
+	});
+
+	describe('browser_request_user_action', () => {
+		const reason = 'Sign in to Ledgerly so I can create the API key.';
+		/** The context of the call that resumes when the user gives control back. */
+		const returned = (resumeData: unknown) => ({
+			...runContext,
+			suspendPayload: { type: 'userAction', reason },
+			resumeData,
+		});
+
+		it('gives the user control and waits with the reason', async () => {
+			sessions.giveControlToUser.mockReturnValue(true);
+
+			const output = await callTool('browser_request_user_action', { reason });
+
+			expect(output).toBe(suspended);
+			expect(sessions.giveControlToUser).toHaveBeenCalledWith('thread-1');
+			// The job waits as long as the session stays open for the user.
+			expect(suspend).toHaveBeenCalledWith(
+				{ type: 'userAction', reason, timeoutMs: 30 * 60 * 1000 },
+				{ resumeSchema: agentUserActionResumeSchema },
+			);
+		});
+
+		it.each([
+			[
+				'has no session',
+				undefined,
+				'No browser session is open. Call browser_start_session with a URL to open a session.',
+			],
+			[
+				'had a session that closed',
+				'idleTimeout' as const,
+				'The browser session was closed because no browser tool was used for 15 minutes. Its pages, sign-ins and cookies are gone. Call browser_start_session with a URL to open a session.',
+			],
+		])('does not wait for the user when the thread %s', async (_, closedReason, message) => {
+			sessions.giveControlToUser.mockReturnValue(false);
+			sessions.closedReason.mockReturnValue(closedReason);
+
+			expect(await callTool('browser_request_user_action', { reason })).toEqual(
+				failedWith(message),
+			);
+			expect(suspend).not.toHaveBeenCalled();
+		});
+
+		it('does not wait for the user in a run without a thread', async () => {
+			expect(
+				await callTool(
+					'browser_request_user_action',
+					{ reason },
+					{ hostContext: runContext.hostContext, suspend },
+				),
+			).toEqual(failedWith('The browser is not available in this run.'));
+			expect(sessions.giveControlToUser).not.toHaveBeenCalled();
+		});
+
+		it('gives control back to the agent', async () => {
+			const output = await callTool(
+				'browser_request_user_action',
+				{ reason },
+				returned({ returned: true }),
+			);
+
+			expect(output).toEqual({
+				controlReturned: true,
+				next: 'Call browser_snapshot to see the page, then continue.',
+			});
+			expect(sessions.returnControlToAgent).toHaveBeenCalledWith('thread-1');
+			expect(sessions.giveControlToUser).not.toHaveBeenCalled();
+			expect(suspend).not.toHaveBeenCalled();
+		});
+
+		it('tells the agent when the browser closed before the user gave control back', async () => {
+			sessions.closedReason.mockReturnValue('userControlTimeout');
+
+			const output = await callTool(
+				'browser_request_user_action',
+				{ reason },
+				returned({ returned: true }),
+			);
+
+			expect(output).toEqual({
+				controlReturned: false,
+				error:
+					'The browser session was closed because the user did not give control back within 30 minutes. Its pages, sign-ins and cookies are gone. Report the task as blocked.',
+			});
+		});
+	});
+
+	describe('while the user has control', () => {
+		const USER_IN_CONTROL =
+			'The user has control of the browser, so this call did not run. Use the browser again after browser_request_user_action returns.';
+
+		it('does not run a browser call', async () => {
+			sessions.isUserInControl.mockReturnValue(true);
+			const execute = openSessionWith('browser_click', { content: [] });
+
+			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toEqual(
+				failedWith(USER_IN_CONTROL),
+			);
+			expect(execute).not.toHaveBeenCalled();
+		});
+
+		it('opens no new session, so the browser that the user works in stays open', async () => {
+			sessions.isUserInControl.mockReturnValue(true);
+
+			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
+				failedWith(USER_IN_CONTROL),
+			);
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it('runs the call as usual when the user does not have control', async () => {
+			const execute = openSessionWith('browser_click', { content: [{ type: 'text', text: 'ok' }] });
+
+			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toEqual(modelText('ok'));
+			expect(execute).toHaveBeenCalledTimes(1);
 		});
 	});
 

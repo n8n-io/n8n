@@ -412,7 +412,7 @@ export class SystemAgentChatController {
 		);
 	}
 
-	/** Answer the approval that a background job of the session waits for. */
+	/** Answer the approval or the user action that a background job of the session waits for. */
 	@Post('/:agentId/chat/:threadId/background-tasks/resume')
 	async resumeBackgroundJob(
 		req: AuthenticatedRequest<{ agentId: string; threadId: string }>,
@@ -454,6 +454,37 @@ export class SystemAgentChatController {
 		if (!job) throw new NotFoundError('Background job not found');
 		if (!job.childThreadId) return { status: 'no-session' };
 		return await this.cloudBrowserSessions.getLiveView(job.childThreadId, req.user.id);
+	}
+
+	/**
+	 * Give control of the cloud browser of a background job back to the agent. When the job
+	 * waits for the user, this answers it, so the agent continues. The page can show the job
+	 * as running while it already waits, so the server decides.
+	 */
+	@Post('/:agentId/chat/:threadId/background-tasks/:jobId/cloud-browser/return-control')
+	async returnBackgroundJobCloudBrowserControl(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string; jobId: string }>,
+	) {
+		const { agentId, threadId, jobId } = req.params;
+		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
+		const job = await this.backgroundJobService.findJobOfThread(agentId, thread.id, jobId);
+		if (!job) throw new NotFoundError('Background job not found');
+		const openSuspension =
+			job.status === 'suspended' && !job.pauseRequestId
+				? await this.backgroundJobService.getOpenSuspension(job)
+				: undefined;
+		if (openSuspension?.kind === 'userAction') {
+			await this.systemAgents.resumeBackgroundJob({
+				user: req.user,
+				thread,
+				job,
+				toolCallId: openSuspension.token,
+				resumeData: { returned: true },
+			});
+		} else if (job.childThreadId) {
+			this.cloudBrowserSessions.returnControlToAgent(job.childThreadId);
+		}
+		return { userInControl: false };
 	}
 
 	@Get('/:agentId/chat/:threadId/usage')

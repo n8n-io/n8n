@@ -14,6 +14,7 @@ vi.mock('@n8n/mcp-browser', () => ({
 }));
 
 const IDLE_MS = 15 * 60 * 1000;
+const USER_CONTROL_MS = 30 * 60 * 1000;
 
 /** A toolkit whose connection can connect, drop and disconnect, and whose browser opens pages. */
 function fakeToolkit() {
@@ -390,6 +391,63 @@ describe('CloudBrowserSessionManager', () => {
 		expect(connection.disconnect).toHaveBeenCalledTimes(1);
 	});
 
+	describe('user control', () => {
+		it('keeps the session for 30 minutes while the user has control, then closes it for that reason', async () => {
+			const { toolkit, connection } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+
+			expect(manager.giveControlToUser('thread-1')).toBe(true);
+			await vi.advanceTimersByTimeAsync(USER_CONTROL_MS - 1000);
+			expect(connection.disconnect).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(connection.disconnect).toHaveBeenCalledTimes(1);
+			expect(provider.releaseSession).toHaveBeenCalledWith(scope, 'sess-1');
+			expect(manager.closedReason('thread-1')).toBe('userControlTimeout');
+		});
+
+		it('goes back to the idle time of 15 minutes when the user gives control back', async () => {
+			const { toolkit, connection } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			manager.giveControlToUser('thread-1');
+			await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
+
+			manager.returnControlToAgent('thread-1');
+			await vi.advanceTimersByTimeAsync(IDLE_MS - 1000);
+			expect(connection.disconnect).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(connection.disconnect).toHaveBeenCalledTimes(1);
+			expect(manager.closedReason('thread-1')).toBe('idleTimeout');
+		});
+
+		it('tells the live view who has control', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			provider.getLiveViewUrl.mockResolvedValue('https://live.test/sess-1');
+			await manager.start(scope);
+
+			manager.giveControlToUser('thread-1');
+			expect(manager.isUserInControl('thread-1')).toBe(true);
+			expect(await manager.getLiveView('thread-1', 'user-1')).toMatchObject({
+				userInControl: true,
+			});
+
+			manager.returnControlToAgent('thread-1');
+			expect(manager.isUserInControl('thread-1')).toBe(false);
+			expect(await manager.getLiveView('thread-1', 'user-1')).toMatchObject({
+				userInControl: false,
+			});
+		});
+
+		it('gives no control to the user of a thread without a session', () => {
+			expect(manager.giveControlToUser('thread-1')).toBe(false);
+			expect(() => manager.returnControlToAgent('thread-1')).not.toThrow();
+		});
+	});
+
 	it('allows a hostname only in the session of the thread, until that session ends', async () => {
 		createBrowserTools.mockImplementation(() => fakeToolkit().toolkit);
 		await manager.start(scope);
@@ -536,6 +594,7 @@ describe('CloudBrowserSessionManager', () => {
 			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({
 				status: 'live',
 				liveViewUrl: 'https://live.test/sess-1',
+				userInControl: false,
 			});
 			// One window: the link of the whole session shows it.
 			expect(provider.getLiveViewUrl).toHaveBeenCalledWith(scope, 'sess-1', undefined);
@@ -598,6 +657,7 @@ describe('CloudBrowserSessionManager', () => {
 			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({
 				status: 'live',
 				liveViewUrl: 'https://live.test/sess-1',
+				userInControl: false,
 			});
 		});
 
