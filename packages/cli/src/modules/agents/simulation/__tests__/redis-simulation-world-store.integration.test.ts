@@ -155,28 +155,29 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('RedisSimulationWorldStore (real Red
 		]);
 
 		expect(claims.filter(Boolean)).toHaveLength(1);
-		await expect(store.claimAction('chat', 'tc-2', TTL)).resolves.toBe(true);
+		await expect(store.claimAction('chat', 'tc-2', TTL)).resolves.toEqual(expect.any(String));
 	});
 
 	it('does not release the claim of another main after its own claim expired', async () => {
 		const onMainB = new RedisSimulationWorldStore(other, prefix);
-		await expect(store.claimAction('chat', 'tc-1', 50)).resolves.toBe(true);
+		const expired = await store.claimAction('chat', 'tc-1', 50);
+		expect(expired).toEqual(expect.any(String));
 		await new Promise((resolve) => setTimeout(resolve, 150));
-		await expect(onMainB.claimAction('chat', 'tc-1', TTL)).resolves.toBe(true);
+		await expect(onMainB.claimAction('chat', 'tc-1', TTL)).resolves.toEqual(expect.any(String));
 
-		await store.releaseAction('chat', 'tc-1');
+		await store.releaseAction('chat', 'tc-1', expired!);
 
-		await expect(store.claimAction('chat', 'tc-1', TTL)).resolves.toBe(false);
+		await expect(store.claimAction('chat', 'tc-1', TTL)).resolves.toBeUndefined();
 	});
 
 	it('gives a claim again after a release or when it expires', async () => {
-		await store.claimAction('chat', 'tc-1', TTL);
-		await store.releaseAction('chat', 'tc-1');
-		await expect(store.claimAction('chat', 'tc-2', 50)).resolves.toBe(true);
-		await expect(store.claimAction('chat', 'tc-1', TTL)).resolves.toBe(true);
+		const token = await store.claimAction('chat', 'tc-1', TTL);
+		await store.releaseAction('chat', 'tc-1', token!);
+		await expect(store.claimAction('chat', 'tc-2', 50)).resolves.toEqual(expect.any(String));
+		await expect(store.claimAction('chat', 'tc-1', TTL)).resolves.toEqual(expect.any(String));
 
 		await new Promise((resolve) => setTimeout(resolve, 150));
 
-		await expect(store.claimAction('chat', 'tc-2', TTL)).resolves.toBe(true);
+		await expect(store.claimAction('chat', 'tc-2', TTL)).resolves.toEqual(expect.any(String));
 	});
 });

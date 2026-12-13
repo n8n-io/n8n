@@ -7,9 +7,11 @@ import {
 	providerOfService,
 } from './provider';
 import type { LazyServiceDefinition, ServiceDefinition } from './service';
-import { type ByteBudget, SeedTemplate } from './store';
-import { parseTenantSnapshot, Tenant, type TenantServices } from './tenant';
+import { type ByteBudget, SeedTemplate, SnapshotFormatError } from './store';
+import { parseTenantSnapshot, type ProviderSnapshot, Tenant, type TenantServices } from './tenant';
 import { DEFAULT_LIMITS, type GymLimits, type GymManifest } from './types';
+
+const MAX_TENANT_ID_LENGTH = 256;
 
 export interface GymOptions {
 	/** The providers of the Gym, for example the built-in providers. */
@@ -68,8 +70,14 @@ export class ServiceRegistry implements TenantServices {
 			}
 			this.providers.set(provider.id, provider);
 			for (const namespace of provider.storeNamespaces) {
+				// A store name is `<namespace>.<name>`, so its owner is the text before the first dot.
+				if (namespace === '' || namespace.includes('.')) {
+					throw new Error(`The provider ${provider.id} has the store namespace "${namespace}".`);
+				}
 				const owner = this.byNamespace.get(namespace);
-				if (owner) throw new Error(`The providers ${owner} and ${provider.id} share ${namespace}.`);
+				if (owner !== undefined) {
+					throw new Error(`The providers ${owner} and ${provider.id} share ${namespace}.`);
+				}
 				this.byNamespace.set(namespace, provider.id);
 			}
 			for (const declared of provider.services) {
@@ -112,15 +120,34 @@ export class ServiceRegistry implements TenantServices {
 		return this.loaded.get(slug);
 	}
 
+	/**
+	 * Loads the services of a provider. It checks each service against the declaration before it
+	 * publishes any, so a failed load leaves no service of the provider in use. A failed load
+	 * can be tried again.
+	 */
 	private async loadProvider(provider: ProviderDefinition): Promise<void> {
-		const services = await provider.load();
-		for (const { slug: declared } of provider.services) {
-			const service = services[declared];
-			if (service?.slug !== declared) {
-				throw new Error(`The provider ${provider.id} did not load the service ${declared}.`);
-			}
-			this.loaded.set(declared, service);
+		let services: Record<string, ServiceDefinition>;
+		try {
+			services = await provider.load();
+		} catch (error) {
+			this.loading.delete(provider.id);
+			throw error;
 		}
+		const checked: ServiceDefinition[] = [];
+		for (const declared of provider.services) {
+			const service = services[declared.slug];
+			let problem: string | undefined;
+			if (service?.slug !== declared.slug) problem = 'did not load';
+			else if (!sameHosts(service.hosts, declared.hosts)) problem = 'loaded other hosts for';
+			if (!service || problem) {
+				this.loading.delete(provider.id);
+				throw new Error(
+					`The provider ${provider.id} ${problem ?? 'did not load'} the service ${declared.slug}.`,
+				);
+			}
+			checked.push(service);
+		}
+		for (const service of checked) this.loaded.set(service.slug, service);
 	}
 
 	/** The provider of a service. */
@@ -160,7 +187,8 @@ export class ServiceRegistry implements TenantServices {
 	}
 
 	/** The slug of the first service, of the selected ones, that serves the host. No load. */
-	slugForHost(host: string, selected?: ReadonlySet<string>): string | undefined {
+	slugForHost(rawHost: string, selected?: ReadonlySet<string>): string | undefined {
+		const host = rawHost.toLowerCase();
 		const pick = (list: readonly string[] | undefined) =>
 			list && (selected ? list.find((candidate) => selected.has(candidate)) : list[0]);
 		const exact = pick(this.byHost.get(host));
@@ -192,6 +220,34 @@ export class ServiceRegistry implements TenantServices {
 	}
 }
 
+/**
+ * The limits of a Gym: the default for each limit that is `undefined`. A limit that is not a
+ * positive number, or `Infinity`, is an error, so a typo does not turn a limit off.
+ */
+function withDefaults(limits: Partial<GymLimits>): GymLimits {
+	const merged: GymLimits = { ...DEFAULT_LIMITS };
+	for (const name of Object.keys(limits)) {
+		if (!isLimitName(name)) throw new Error(`The Gym has no limit ${name}.`);
+		const value = limits[name];
+		if (value === undefined) continue;
+		if (typeof value !== 'number' || Number.isNaN(value) || value <= 0) {
+			throw new Error(`The Gym limit ${name} must be a positive number or Infinity.`);
+		}
+		merged[name] = value;
+	}
+	return merged;
+}
+
+function sameHosts(loaded: readonly string[], declared: readonly string[]): boolean {
+	const normal = (hosts: readonly string[]) =>
+		[...new Set(hosts.map((host) => host.toLowerCase()))].sort();
+	return normal(loaded).join(' ') === normal(declared).join(' ');
+}
+
+function isLimitName(name: string): name is keyof GymLimits {
+	return Object.hasOwn(DEFAULT_LIMITS, name);
+}
+
 /** A Gym in this process. It holds its tenants in memory and sends nothing out of the process. */
 export class Gym {
 	private readonly tenants = new Map<string, Tenant>();
@@ -209,7 +265,7 @@ export class Gym {
 
 	constructor(options: GymOptions = {}) {
 		this.services = new ServiceRegistry(options.providers ?? [], options.services ?? []);
-		this.limits = { ...DEFAULT_LIMITS, ...options.limits };
+		this.limits = Object.freeze(withDefaults(options.limits ?? {}));
 		this.budget = { maxBytes: this.limits.maxBytes, usedBytes: 0 };
 	}
 
@@ -244,6 +300,7 @@ export class Gym {
 	 */
 	async importTenant(snapshot: unknown, options: CreateTenantOptions = {}): Promise<Tenant> {
 		const parsed = parseTenantSnapshot(snapshot);
+		for (const provider of parsed.providers) this.checkOwner(provider);
 		// The seed records of a service come with its code.
 		for (const provider of parsed.providers) {
 			if (this.services.provider(provider.id)?.version !== provider.version) continue;
@@ -264,8 +321,38 @@ export class Gym {
 		return this.add(tenant);
 	}
 
+	/**
+	 * Each service and store name of a provider entry must belong to that provider. A name that
+	 * this Gym does not know is allowed only in the entry of a provider that the tenant keeps.
+	 */
+	private checkOwner(saved: ProviderSnapshot): void {
+		const live = this.services.provider(saved.id)?.version === saved.version;
+		const check = (name: string, owner: string | undefined) => {
+			if (owner === undefined ? live : owner !== saved.id) {
+				throw new SnapshotFormatError(
+					`The snapshot lists ${name} under the provider ${saved.id}, which does not own it.`,
+				);
+			}
+		};
+		const slugs = [
+			...saved.seeded,
+			...saved.tokens.map(([, slug]) => slug),
+			...saved.secrets.map(([slug]) => slug),
+		];
+		for (const slug of slugs) check(slug, this.services.providerOf(slug)?.id);
+		const names = [
+			...saved.store.kinds.map(([kind]) => kind),
+			...saved.store.deleted.map((key) => key.slice(0, key.indexOf('\u0000'))),
+			...saved.store.indexes.map(([name]) => name),
+		];
+		for (const name of names) check(name, this.services.providerOfStoreName(name));
+	}
+
 	private freeId(id: string): string {
 		if (this.closed) throw new Error('The Gym is closed.');
+		if (id.length === 0 || id.length > MAX_TENANT_ID_LENGTH) {
+			throw new Error(`A tenant ID has 1 to ${MAX_TENANT_ID_LENGTH} characters.`);
+		}
 		if (this.tenants.has(id)) throw new Error(`tenant ${id} already exists`);
 		if (this.tenants.size >= this.limits.maxTenants)
 			throw new Error('The Gym has no free tenant slot.');
