@@ -1241,9 +1241,9 @@ const heldActionsState = useAgentHeldActions({
 	agentId,
 	sessionId: effectiveSessionId,
 });
-// In a test chat, the node setting lists of the node tools come from the test world.
+// While a test chat shows, the node setting lists of the node tools come from its test world.
 useShownTestChat(() =>
-	panelChatMode.value === 'test' && projectId.value && agentId.value
+	panelChatMode.value === 'test' && isPreviewActive.value && projectId.value && agentId.value
 		? {
 				projectId: projectId.value,
 				agentId: agentId.value,

@@ -87,6 +87,37 @@ describe('useTestWorldNodeParameterLists', () => {
 		expect(nodeTypesApi.getResourceLocatorResults).not.toHaveBeenCalled();
 	});
 
+	it('loads the fields of a resource mapper from the test world', async () => {
+		const fields = { fields: [] };
+		vi.mocked(getAgentTestWorldList).mockResolvedValueOnce({ result: fields });
+		const mapper = { ...teams, methodName: 'getMappingColumns' };
+
+		await expect(useNodeTypesStore().getResourceMapperFields(mapper)).resolves.toEqual(fields);
+		expect(getAgentTestWorldList).toHaveBeenCalledWith(
+			expect.anything(),
+			'project-1',
+			'agent-1',
+			'resource-mapper-fields',
+			{ ...mapper, testChatId: 'chat-1' },
+		);
+		expect(nodeTypesApi.getResourceMapperFields).not.toHaveBeenCalled();
+	});
+
+	it('drops a list of the chat that the builder showed before', async () => {
+		let answer: (value: { result: unknown[]; hint?: string }) => void = () => {};
+		vi.mocked(getAgentTestWorldList).mockReturnValueOnce(
+			new Promise((resolve) => (answer = resolve)),
+		);
+		const options = useNodeTypesStore().getNodeParameterOptions(teams);
+
+		shownChat.value = { projectId: 'project-1', agentId: 'agent-1', testChatId: 'chat-2' };
+		await nextTick();
+		answer({ result: [{ name: 'Old', value: 'old' }], hint: 'Old hint' });
+
+		await expect(options).rejects.toThrow('The test chat changed. Open the list again.');
+		expect(hint.value).toBeUndefined();
+	});
+
 	it.each([
 		['the builder shows no test chat', () => (shownChat.value = null)],
 		['the form closes', () => form.stop()],

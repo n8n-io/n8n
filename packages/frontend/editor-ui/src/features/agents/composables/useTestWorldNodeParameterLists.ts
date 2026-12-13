@@ -1,3 +1,4 @@
+import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import {
 	onScopeDispose,
@@ -46,6 +47,7 @@ export function useShownTestChat(chat: MaybeRefOrGetter<TestWorldChat | null>) {
 export function useTestWorldNodeParameterLists(agentId: MaybeRefOrGetter<string | undefined>) {
 	const nodeTypesStore = useNodeTypesStore();
 	const rootStore = useRootStore();
+	const i18n = useI18n();
 	const hint = ref<string>();
 
 	watch(
@@ -56,36 +58,41 @@ export function useTestWorldNodeParameterLists(agentId: MaybeRefOrGetter<string 
 		(chat, _previous, onCleanup) => {
 			hint.value = undefined;
 			if (!chat) return;
+			let current = true;
 			const load = async <T>(request: Promise<{ result: T; hint?: string }>): Promise<T> => {
 				const { result, hint: reason } = await request;
+				// A list of the chat that the builder showed before never reaches the settings.
+				if (!current) throw new Error(i18n.baseText('agents.toolConfig.testWorldListStale'));
 				hint.value = reason;
 				return result;
 			};
 			const { projectId, testChatId } = chat;
 			const context = rootStore.restApiContext;
 			const id = chat.agentId;
-			onCleanup(
-				nodeTypesStore.setParameterListSource({
-					getOptions: async (payload) =>
-						await load(
-							getAgentTestWorldList(context, projectId, id, 'options', { ...payload, testChatId }),
-						),
-					getResourceLocatorResults: async (payload) =>
-						await load(
-							getAgentTestWorldList(context, projectId, id, 'resource-locator-results', {
-								...payload,
-								testChatId,
-							}),
-						),
-					getResourceMapperFields: async (payload) =>
-						await load(
-							getAgentTestWorldList(context, projectId, id, 'resource-mapper-fields', {
-								...payload,
-								testChatId,
-							}),
-						),
-				}),
-			);
+			const restoreSource = nodeTypesStore.setParameterListSource({
+				getOptions: async (payload) =>
+					await load(
+						getAgentTestWorldList(context, projectId, id, 'options', { ...payload, testChatId }),
+					),
+				getResourceLocatorResults: async (payload) =>
+					await load(
+						getAgentTestWorldList(context, projectId, id, 'resource-locator-results', {
+							...payload,
+							testChatId,
+						}),
+					),
+				getResourceMapperFields: async (payload) =>
+					await load(
+						getAgentTestWorldList(context, projectId, id, 'resource-mapper-fields', {
+							...payload,
+							testChatId,
+						}),
+					),
+			});
+			onCleanup(() => {
+				current = false;
+				restoreSource();
+			});
 		},
 		{ immediate: true },
 	);
