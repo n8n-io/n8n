@@ -112,6 +112,7 @@ export async function getCsrfToken(
 		return ODataErrorHandler.handleApiError(error, this.getNode(), {
 			operation: 'GET',
 			resource: servicePath,
+			itemIndex,
 			apiKeyHeader: getApiKeyHeader(credentials)?.name,
 		});
 	}

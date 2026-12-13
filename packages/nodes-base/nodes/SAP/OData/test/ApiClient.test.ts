@@ -783,3 +783,84 @@ describe('no 401 resend by the authenticated helper', () => {
 		expect(httpRequestWithAuthentication).toHaveBeenCalledTimes(1);
 	});
 });
+
+// EAI_AGAIN is a temporary DNS lookup failure: reads retry it like the other
+// network errors, writes never retry a network error
+describe('temporary DNS failure', () => {
+	const dnsError = () =>
+		Object.assign(new Error('getaddrinfo EAI_AGAIN sap.example.com'), { code: 'EAI_AGAIN' });
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it('retries a read and succeeds', async () => {
+		const httpRequest = vi
+			.fn()
+			.mockRejectedValueOnce(dnsError())
+			.mockResolvedValueOnce({ d: { results: [] } });
+		const context = createContext(httpRequest);
+
+		await expect(
+			executeRequest.call(context, {
+				method: 'GET',
+				resource: 'ProductSet',
+				servicePath: SERVICE_PATH,
+			}),
+		).resolves.toEqual({ d: { results: [] } });
+		expect(httpRequest).toHaveBeenCalledTimes(2);
+	});
+
+	it('does not retry a write', async () => {
+		const httpRequest = vi.fn().mockRejectedValue(dnsError());
+		const context = createContext(httpRequest);
+		vi.spyOn(SapGatewaySessionManager, 'getCookieHeader').mockReturnValue(null);
+
+		await expect(
+			executeRequest.call(context, {
+				method: 'POST',
+				resource: 'ProductSet',
+				body: { Name: 'Test' },
+				csrfToken: 'TOKEN',
+				servicePath: SERVICE_PATH,
+			}),
+		).rejects.toThrow();
+		expect(httpRequest).toHaveBeenCalledTimes(1);
+	});
+});
+
+// A failed request names the input item it was made for
+describe('item of a failed request', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it('names the item when the request fails', async () => {
+		const context = createContext(vi.fn().mockRejectedValue(httpError(404)));
+
+		await expect(
+			executeRequest.call(context, {
+				method: 'GET',
+				resource: "ProductSet('1')",
+				servicePath: SERVICE_PATH,
+				itemIndex: 2,
+			}),
+		).rejects.toMatchObject({ context: expect.objectContaining({ itemIndex: 2 }) });
+	});
+
+	it('names the item when the CSRF token fetch answers 401', async () => {
+		const context = createContext(vi.fn(), {
+			httpRequestWithAuthentication: vi.fn().mockRejectedValue(httpError(401)),
+		});
+
+		await expect(
+			getCsrfToken.call(
+				context,
+				'https://sap.example.com',
+				'/sap/opu/odata/SAP/ZITEM_FETCH_SRV',
+				undefined,
+				2,
+			),
+		).rejects.toMatchObject({ context: expect.objectContaining({ itemIndex: 2 }) });
+	});
+});

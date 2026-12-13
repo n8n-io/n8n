@@ -102,7 +102,8 @@ export class RetryHandler {
 		if (failure.statusCode !== undefined) {
 			return this.options.retryableStatusCodes.includes(failure.statusCode);
 		}
-		const networkErrors = ['ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'ECONNREFUSED'];
+		// EAI_AGAIN is a temporary DNS lookup failure, as transient as ENOTFOUND
+		const networkErrors = ['ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'ECONNREFUSED', 'EAI_AGAIN'];
 		return (
 			this.options.retryNetworkErrors &&
 			failure.networkCode !== undefined &&

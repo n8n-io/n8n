@@ -26,10 +26,10 @@ const ODATA_PARAMS = new Set([
 	'count',
 	'search',
 	'apply',
-	'format',
-	'inlinecount',
-	'skiptoken',
 ]);
+// $format, $inlinecount and $skiptoken are not taken from the options: the
+// node asks for JSON itself, turns Count into $inlinecount for V2, and the
+// paging follows the skip tokens of the server's next links
 
 export function normalizeODataOptions(
 	options: IODataQueryOptions | Record<string, unknown>,
@@ -93,11 +93,12 @@ export function buildODataQuery(options: IODataQueryOptions, node?: INode): IDat
 		query.$orderby = normalizedOptions.$orderby;
 	}
 
-	if (normalizedOptions.$top) {
+	// 0 is a valid $top (no rows) and $skip; empty values are already dropped
+	if (normalizedOptions.$top !== undefined) {
 		query.$top = normalizedOptions.$top;
 	}
 
-	if (normalizedOptions.$skip) {
+	if (normalizedOptions.$skip !== undefined) {
 		query.$skip = normalizedOptions.$skip;
 	}
 

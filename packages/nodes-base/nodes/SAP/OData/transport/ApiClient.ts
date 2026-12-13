@@ -286,6 +286,7 @@ export async function executeRequest(
 		return ODataErrorHandler.handleApiError(error, this.getNode(), {
 			operation: method,
 			resource,
+			itemIndex: config.itemIndex,
 			apiKeyHeader: getApiKeyHeader(credentials)?.name,
 		});
 	}

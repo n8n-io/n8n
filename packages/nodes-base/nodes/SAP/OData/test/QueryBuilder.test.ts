@@ -200,3 +200,31 @@ describe('QueryBuilder', () => {
 		});
 	});
 });
+
+describe('buildODataQuery paging values and node-owned options', () => {
+	it.each([
+		['$top', { $top: 0 }, { $top: 0 }],
+		['$skip', { $skip: 0 }, { $skip: 0 }],
+		['top without prefix', { top: 0 }, { $top: 0 }],
+	])('keeps 0 as %s', (_, options, expected) => {
+		expect(buildODataQuery(options as never)).toEqual(expected);
+	});
+
+	it('drops empty paging values', () => {
+		expect(buildODataQuery({ top: '', skip: null } as never)).toEqual({});
+	});
+
+	it('does not take $format, $inlinecount or $skiptoken from the options', () => {
+		const query = buildODataQuery({
+			format: 'xml',
+			inlinecount: 'allpages',
+			skiptoken: 'X',
+			$format: 'atom',
+			$inlinecount: 'allpages',
+			$skiptoken: 'Y',
+			$filter: "Name eq 'A'",
+		} as never);
+
+		expect(query).toEqual({ $filter: "Name eq 'A'" });
+	});
+});
