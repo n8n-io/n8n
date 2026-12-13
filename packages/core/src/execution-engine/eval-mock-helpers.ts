@@ -215,7 +215,7 @@ function withFormContentType(headers: IDataObject | undefined): IDataObject {
 	for (const [name, value] of Object.entries(headers ?? {})) {
 		if (name.toLowerCase() !== 'content-type') {
 			result[name] = value;
-		} else if (/^application\/x-www-form-urlencoded\b/i.test(String(value))) {
+		} else if (typeof value === 'string' && /^application\/x-www-form-urlencoded\b/i.test(value)) {
 			result[name] = value;
 			hasFormType = true;
 		}
