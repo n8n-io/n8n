@@ -1,14 +1,15 @@
 diff --git a/bin/vue-tsc.js b/bin/vue-tsc.js
 --- a/bin/vue-tsc.js
 +++ b/bin/vue-tsc.js
-@@ -1,3 +1,15 @@
+@@ -1,3 +1,16 @@
  #!/usr/bin/env node
  // @ts-check
 -require('../index.js').run();
-+const { run } = require('../index.js');
 +if (process.env.N8N_VUE_TSC_TSGO === 'false' || !process.argv.includes('--noEmit')) {
-+    run();
++    require('../index.js').run();
 +} else {
++    // Go reads its preemption settings at process startup, before the native addon loads.
++    require('typescript-native-bridge/lib/tnb-godebug.js');
 +    const bridge = require.resolve('typescript-native-bridge/lib/_tsc');
 +    const fromBridge = require('node:module').createRequire(bridge);
 +    try {
@@ -16,7 +17,7 @@ diff --git a/bin/vue-tsc.js b/bin/vue-tsc.js
 +    } catch (cause) {
 +        throw new Error('Install optional dependencies or set N8N_VUE_TSC_TSGO=false to run the TypeScript 6 checker.', { cause });
 +    }
-+    run(bridge);
++    require('../index.js').run(bridge);
 +}
 diff --git a/index.js b/index.js
 index a680d25dfa98a45a3efec0bfb493500e6e9faa91..ca90b6226c88b5bc27aa5323c4e0e5f30f5b9ef2 100644
