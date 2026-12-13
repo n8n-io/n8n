@@ -201,8 +201,9 @@ checked out and set up:
    pnpm build
    ```
 
-   To build and run all workspace type checks together, use `pnpm build:checked`.
-   Turbo runs checks as their dependencies finish. Run the same command after each edit to reuse cached results.
+   Use `pnpm build:checked` to build and run all workspace type checks together.
+   Use `pnpm typecheck:frontend` to check the editor, shared frontend packages, and frontend modules.
+   Both commands build dependencies and reuse cached results after each edit.
 
 ### Start
 
