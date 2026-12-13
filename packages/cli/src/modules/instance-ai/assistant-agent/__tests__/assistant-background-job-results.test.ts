@@ -32,6 +32,9 @@ describe('cloudBrowserJobOutcome', () => {
 		['failed: the page did not load', 'failed'],
 		['**succeeded:** I opened the page', 'succeeded'],
 		['- blocked: the site needs a sign-in', 'blocked'],
+		['Page unchanged; continuing.succeeded: I read 5 pages', 'succeeded'],
+		['Following your note.\n\n**blocked:** the site needs a sign-in', 'blocked'],
+		['I checked the page and 3 checks failed: see the list', 'unreported'],
 		['I looked at the page and the price is 10 EUR', 'unreported'],
 		['', 'unreported'],
 	])('reads the outcome of a completed job from its report "%s"', (result, expected) => {

@@ -53,7 +53,21 @@ export function cloudBrowserJobOutcome(job: SystemAgentEndedBackgroundJob): Clou
 		?.trim()
 		.match(/^[^a-z]*([a-z]+)/i)?.[1]
 		?.toLowerCase();
-	return REPORT_OUTCOMES.find((outcome) => outcome === firstWord) ?? 'unreported';
+	const outcome = REPORT_OUTCOMES.find((reported) => reported === firstWord);
+	return outcome ?? outcomeAfterStepText(job.result ?? '') ?? 'unreported';
+}
+
+/**
+ * The outcome of a report that comes after text that the agent wrote between its steps.
+ * That text can end with no space before the report: "Page unchanged; continuing.succeeded: ...".
+ * The report starts a line or comes right after the end of a sentence. The words in the
+ * pattern must match REPORT_OUTCOMES.
+ */
+function outcomeAfterStepText(result: string) {
+	const word = result
+		.match(/(?:^|[\n.!?])[^a-z\n]*(succeeded|blocked|denied|failed)\**:/i)?.[1]
+		?.toLowerCase();
+	return REPORT_OUTCOMES.find((reported) => reported === word);
 }
 
 function cloudBrowserBlock(jobs: SystemAgentEndedBackgroundJob[]): string[] {
