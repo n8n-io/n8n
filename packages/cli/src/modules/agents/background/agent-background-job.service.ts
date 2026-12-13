@@ -1110,16 +1110,16 @@ export class AgentBackgroundJobService {
 		await this.cancelChildren(parentAgentId, parentThreadId, parentResourceId);
 	}
 
-	async cancelForSession(parentAgentId: string, parentThreadId: string): Promise<void> {
-		await this.cancelChildren(parentAgentId, parentThreadId);
-	}
-
 	/**
-	 * Cancel every active job of the session because the user asked. Unlike `cancelForSession`,
-	 * the results are not marked as delivered, so the wake tells the parent agent.
+	 * Cancel every active job of the session. With `wakeParent`, as for a stop by the user, the
+	 * results are not marked as delivered, so the wake tells the parent agent.
 	 */
-	async cancelForSessionByUser(parentAgentId: string, parentThreadId: string): Promise<void> {
-		await this.cancelChildren(parentAgentId, parentThreadId, undefined, { wakeParent: true });
+	async cancelForSession(
+		parentAgentId: string,
+		parentThreadId: string,
+		options: CancelOptions = {},
+	): Promise<void> {
+		await this.cancelChildren(parentAgentId, parentThreadId, undefined, options);
 	}
 
 	requestCancelForSession(parentAgentId: string, parentThreadId: string): void {

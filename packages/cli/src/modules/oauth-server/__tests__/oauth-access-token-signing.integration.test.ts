@@ -17,9 +17,11 @@ import { OAuthSigningKeyService } from '../oauth-signing-key.service';
 import { OAuthTokenService } from '../oauth-token.service';
 import { AccessTokenNotFoundError, JWTVerificationError } from '../oauth.errors';
 
+// The integration runner uses a migrated SQLite template in CI.
+// Load only the modules that serve OAuth discovery, signing keys, and JWKS.
 const testServer = setupTestServer({
-	modules: ['oauth-jwe', 'oauth-server', 'mcp'],
-	endpointGroups: ['mcp', 'jwks'],
+	modules: ['oauth-jwe', 'oauth-server'],
+	endpointGroups: ['oauth-server', 'jwks'],
 });
 
 let owner: User;

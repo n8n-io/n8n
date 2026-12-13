@@ -4,6 +4,7 @@ export const defaultSettings: FrontendSettings = {
 	ai: {
 		allowSendingParameterValues: true,
 		allowModelTraining: true,
+		allowModelTrainingManagedByEnv: false,
 	},
 	aiPreferences: {
 		enabled: true,

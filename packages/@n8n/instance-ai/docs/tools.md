@@ -413,8 +413,11 @@ There is deliberately **no `projectId`**: a build writes to the project the
 conversation is bound to, and nothing can redirect it. The field used to exist and
 the adapter ignored it, so a build could report a project it had not written to.
 
-**Returns**: `{ success, workflowId?, workflowName?, workItemId?, filePath, sourceHash?, folder?, remediation?, errors?, warnings? }`
+**Returns**: `{ success, workflowId?, workflowName?, workItemId?, filePath, sourceHash?, folder?, nodeVersionChanges?, remediation?, errors?, warnings? }`
 — `folder` is `{ id, name, path }` when the workflow was created inside a folder.
+`nodeVersionChanges` has one entry for each node whose `typeVersion` changed in a successful save, when the save can compare the two versions (same node type, both versions installed).
+An entry lists the values that did not carry over, the defaults that changed and the values that the model mapped.
+Past the limits, `outcomesOmitted` counts the rows that are not listed.
 
 **Behavior**: Reads the source file from the runtime workspace, compiles
 TypeScript sources through the sandbox `tsx` runner or parses WorkflowJSON
@@ -1425,7 +1428,7 @@ Copy stored files of the thread into `inputs/` of the sandbox workspace, so the
 agent can work on them with the workspace tools. The registry adds the tool only
 when the host sets `storedFiles` and `sandboxFiles` on the context and the
 turn has a workspace. Only the Assistant on the Agents runtime sets them. It
-sets `sandboxFiles` only when the instance flag `137_agent_sandbox_files`
+sets `sandboxFiles` only when the instance flag `170_assistant_sandbox_files`
 is on, and takes its byte cap from `N8N_AGENTS_FILES_MAX_IMPORT_MB`, like the
 `import_files` tool of project agents. When the tool is present, the
 `## Sandbox workspace` prompt section tells the model when to use it.
@@ -1462,7 +1465,7 @@ the label of the message that carried the file, and memory drops these labels
 when it compacts older messages. With this tool, the model can still find the
 files of earlier turns. The registry adds the tool only when the host sets
 `list` on `storedFiles`. The Assistant on the Agents runtime sets it only when
-the instance flag `137_agent_sandbox_files` is on. The host lists the files in
+the instance flag `170_assistant_sandbox_files` is on. The host lists the files in
 the same scope as `read`, so `parse-file` and `import-files` can read each
 listed file. The chat files list of the Assistant uses the same query. When the
 tool is present, the `## Sandbox workspace` prompt section names it.

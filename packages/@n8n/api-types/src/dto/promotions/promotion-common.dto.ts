@@ -7,12 +7,19 @@ import { n8nIdSchema } from '../../schemas/id.schema';
 /** Prefix for timestamped branches created when createBranchOnPromotion is enabled. */
 export const PROMOTION_BRANCH_PREFIX = 'n8n-promotion/';
 
+/** The longest display name that a provider or environment accepts. */
+export const PROMOTION_DISPLAY_NAME_MAX_LENGTH = 128;
+
 /**
  * Display name of a provider or environment. Both are `varchar(128)`, so cap
  * the length here to reject over-long text with a 400 instead of a 500.
  * Names do not have to be unique.
  */
-export const promotionDisplayNameSchema = z.string().trim().min(1).max(128);
+export const promotionDisplayNameSchema = z
+	.string()
+	.trim()
+	.min(1)
+	.max(PROMOTION_DISPLAY_NAME_MAX_LENGTH);
 
 /** The longest commit message that Promote accepts. */
 export const PROMOTION_COMMIT_MESSAGE_MAX_LENGTH = 1000;

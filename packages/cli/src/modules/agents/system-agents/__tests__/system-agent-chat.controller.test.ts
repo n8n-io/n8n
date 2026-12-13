@@ -666,10 +666,9 @@ describe('SystemAgentChatController', () => {
 				tasks: [],
 			});
 			expect(systemAgents.getThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
-			expect(backgroundJobService.cancelForSessionByUser).toHaveBeenCalledWith(
-				AGENT_ID,
-				'thread-1',
-			);
+			expect(backgroundJobService.cancelForSession).toHaveBeenCalledWith(AGENT_ID, 'thread-1', {
+				wakeParent: true,
+			});
 		});
 
 		describe('approval of a job', () => {

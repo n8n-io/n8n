@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { isRecord } from '@n8n/utils/is-record';
 import {
 	sanitizeToolName as sanitizeMcpToolName,
@@ -6,6 +8,7 @@ import {
 	type Agent as RuntimeAgent,
 	type AgentMessage,
 	type GenerateResult,
+	type JSONObject,
 	type MemoryTaskEvent,
 	type SideCallUsageReport,
 } from '@n8n/agents';
@@ -139,6 +142,7 @@ type RuntimeInstrumentation = Parameters<AgentEvaluationPreparation['buildRuntim
  */
 interface EvalAgentWorld {
 	agentId: string;
+	projectId: string;
 	userId: string;
 	preparation: AgentEvaluationPreparation;
 	seed: InstanceAiEvalAgentScenarioSeed;
@@ -148,11 +152,21 @@ interface EvalAgentWorld {
 	memoryOn: boolean;
 	/** Every thread of this resource so far, for the memory snapshot. */
 	threadIds: Set<string>;
+	/** Persisted `AgentExecutionThread` ids to clean up when the world ends. */
+	persistedThreadIds: Set<string>;
+	/** Sandbox host metadata for persisted eval turns (plans and background jobs). */
+	hostMetadata?: JSONObject;
 	/** The agentRun the world was prepared with, as `agentRunKey`. */
 	agentRunKey: string;
 }
 
 type AgentInput = string | AgentMessage[];
+
+interface EvalPersistence {
+	threadId: string;
+	resourceId: string;
+	hostMetadata?: JSONObject;
+}
 
 /** A thread turn with memory on: the runtime loads and stores the thread itself. */
 interface MemoryTurn {
@@ -316,7 +330,14 @@ function extractFinalAssistantText(result: GenerateResult): string {
 
 @Service()
 export class EvalAgentExecutionService {
-	private readonly threads = new EvalAgentThreadStore<EvalAgentWorld>();
+	private readonly threads = new EvalAgentThreadStore<EvalAgentWorld>(Date.now, {
+		onEvictWorld: (world) => {
+			void this.cleanupPersistedThreads(world);
+		},
+	});
+
+	/** Cleanups still running, by thread id. A reused thread id waits for its own. */
+	private readonly pendingCleanups = new Map<string, Promise<void>>();
 
 	/** Resource ids with a turn in flight. One turn per simulated user at a time:
 	 *  turns share the world's evidence and the thread's history. */
@@ -363,8 +384,25 @@ export class EvalAgentExecutionService {
 
 		const world = await this.createWorld(agentId, user, options, caseInput);
 		if ('error' in world) return world.error;
-		const { output } = await this.runTurn(world, world.seed.openingMessage, options);
-		return output;
+
+		const threadId = randomUUID();
+		const resourceId = `eval-${threadId}`;
+		try {
+			await this.ensurePersistedThread(world, threadId);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			return this.errorResult(`Failed to persist eval thread: ${message}`, world.seed);
+		}
+
+		try {
+			const persistence = this.buildPersistence(threadId, resourceId, world.hostMetadata);
+			const { output } = await this.runTurn(world, world.seed.openingMessage, options, {
+				persistence,
+			});
+			return output;
+		} finally {
+			await this.cleanupPersistedThreads(world);
+		}
 	}
 
 	/** Run a thread turn unless one is already running for its resource id. */
@@ -402,7 +440,9 @@ export class EvalAgentExecutionService {
 			this.threadRefusal(agentId, user, turn, thread) ??
 			this.agentRunRefusal(turn.resourceId, options.agentRun);
 		if (refusal) return this.errorResult(refusal);
-		if (thread && turn.final && turn.message === undefined) return this.releaseThread(turn, thread);
+		if (thread && turn.final && turn.message === undefined) {
+			return await this.releaseThread(turn, thread);
+		}
 
 		const world = await this.resolveWorld(agentId, user, options, turn.resourceId);
 		if ('error' in world) return world.error;
@@ -416,13 +456,37 @@ export class EvalAgentExecutionService {
 			userMessage,
 		});
 		world.threadIds.add(turn.threadId);
+		try {
+			await this.ensurePersistedThread(world, turn.threadId);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			const echo = {
+				threadId: turn.threadId,
+				resourceId: turn.resourceId,
+				turn: (thread?.turns ?? 0) + 1,
+				userMessage,
+			};
+			if (turn.final) {
+				await this.cleanupPersistedThreads(world);
+				this.threads.dropResource(turn.resourceId);
+			}
+			return {
+				...this.errorResult(`Failed to persist eval thread: ${message}`, world.seed),
+				thread: echo,
+			};
+		}
+
+		const persistence = this.buildPersistence(turn.threadId, turn.resourceId, world.hostMetadata);
 		const memoryTurn = plan.persistence && {
 			agentId,
 			persistence: plan.persistence,
 			awaitMemory: options.awaitMemory === true,
 			tasks: [],
 		};
-		const { output, threadMessages } = await this.runTurn(world, plan.input, options, memoryTurn);
+		const { output, threadMessages } = await this.runTurn(world, plan.input, options, {
+			persistence,
+			memoryTurn,
+		});
 		const turns = (thread?.turns ?? 0) + 1;
 		if (threadMessages) {
 			const messages = plan.keepsHistory ? [...plan.input, ...threadMessages] : [];
@@ -430,7 +494,10 @@ export class EvalAgentExecutionService {
 		}
 		// Read before a final turn drops the world, so its thread ids are still known.
 		const memory = memoryTurn && (await this.memoryState(world, memoryTurn));
-		if (threadMessages && turn.final) this.threads.dropResource(turn.resourceId);
+		if (turn.final) {
+			await this.cleanupPersistedThreads(world);
+			this.threads.dropResource(turn.resourceId);
+		}
 		const echo = { threadId: turn.threadId, resourceId: turn.resourceId, turn: turns, userMessage };
 		return { ...output, thread: echo, ...(memory ? { memory } : {}) };
 	}
@@ -454,11 +521,13 @@ export class EvalAgentExecutionService {
 	}
 
 	/** A final request with no message: forget the resource, run nothing. */
-	private releaseThread(
+	private async releaseThread(
 		turn: InstanceAiEvalAgentThreadTurn,
 		thread: EvalAgentThread,
-	): InstanceAiEvalAgentExecutionResult {
-		const seed = this.threads.world(turn.resourceId)?.seed;
+	): Promise<InstanceAiEvalAgentExecutionResult> {
+		const world = this.threads.world(turn.resourceId);
+		const seed = world?.seed;
+		if (world) await this.cleanupPersistedThreads(world);
 		this.threads.dropResource(turn.resourceId);
 		return {
 			runId: '',
@@ -476,6 +545,66 @@ export class EvalAgentExecutionService {
 				turn: thread.turns,
 				userMessage: '',
 			},
+		};
+	}
+
+	/** Ensure the eval thread exists in DB so plan tools and background jobs work. */
+	private async ensurePersistedThread(world: EvalAgentWorld, threadId: string): Promise<void> {
+		if (world.persistedThreadIds.has(threadId)) return;
+		await this.pendingCleanups.get(threadId);
+
+		const hostMetadata = await Container.get(AgentEvaluationService).ensureEvalThread({
+			threadId,
+			agentId: world.agentId,
+			agentName: world.preparation.config.name,
+			projectId: world.projectId,
+			userId: world.userId,
+		});
+		world.persistedThreadIds.add(threadId);
+		if (hostMetadata) world.hostMetadata = hostMetadata;
+	}
+
+	/** Remove persisted eval threads for a world once it finishes or expires. */
+	private async cleanupPersistedThreads(world: EvalAgentWorld): Promise<void> {
+		if (world.persistedThreadIds.size === 0) return;
+
+		const threadIds = [...world.persistedThreadIds];
+		world.persistedThreadIds.clear();
+		const cleanup = this.deletePersistedThreads(world, threadIds);
+		for (const threadId of threadIds) this.pendingCleanups.set(threadId, cleanup);
+		try {
+			await cleanup;
+		} finally {
+			for (const threadId of threadIds) {
+				if (this.pendingCleanups.get(threadId) === cleanup) this.pendingCleanups.delete(threadId);
+			}
+		}
+	}
+
+	private async deletePersistedThreads(world: EvalAgentWorld, threadIds: string[]): Promise<void> {
+		try {
+			await Container.get(AgentEvaluationService).deleteEvalThreads({
+				projectId: world.projectId,
+				agentId: world.agentId,
+				userId: world.userId,
+				threadIds,
+			});
+		} catch (error) {
+			this.logger.warn('[EvalAgentMock] Cleaning up persisted eval threads failed', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
+	private buildPersistence(
+		threadId: string,
+		resourceId: string,
+		hostMetadata?: JSONObject,
+	): EvalPersistence {
+		return {
+			threadId,
+			resourceId,
+			...(hostMetadata !== undefined ? { hostMetadata } : {}),
 		};
 	}
 
@@ -644,6 +773,7 @@ export class EvalAgentExecutionService {
 		);
 		return {
 			agentId,
+			projectId,
 			userId: user.id,
 			preparation,
 			seed,
@@ -651,6 +781,7 @@ export class EvalAgentExecutionService {
 			evidence,
 			memoryOn: config.memory?.enabled === true,
 			threadIds: new Set(),
+			persistedThreadIds: new Set(),
 			agentRunKey: agentRunKey(options.agentRun),
 		};
 	}
@@ -668,7 +799,7 @@ export class EvalAgentExecutionService {
 		world: EvalAgentWorld,
 		input: AgentInput,
 		options: InstanceAiEvalAgentExecutionRequest,
-		memoryTurn?: MemoryTurn,
+		turnContext?: { persistence?: EvalPersistence; memoryTurn?: MemoryTurn },
 	) {
 		const evidence = this.newEvidence();
 		world.evidence.current = evidence;
@@ -680,7 +811,8 @@ export class EvalAgentExecutionService {
 			input,
 			{
 				timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-				memoryTurn,
+				persistence: turnContext?.persistence,
+				memoryTurn: turnContext?.memoryTurn,
 				approvals: options.approvals,
 			},
 		);
@@ -818,10 +950,12 @@ export class EvalAgentExecutionService {
 		input: AgentInput,
 		{
 			timeoutMs,
+			persistence,
 			memoryTurn,
 			approvals,
 		}: {
 			timeoutMs: number;
+			persistence?: EvalPersistence;
 			memoryTurn?: MemoryTurn;
 			approvals?: InstanceAiEvalAgentApprovalPolicy;
 		},
@@ -857,10 +991,11 @@ export class EvalAgentExecutionService {
 		let run: AgentRunOutput;
 		let memoryError: string | undefined;
 		try {
+			const effectivePersistence = persistence ?? memoryTurn?.persistence;
 			run = await this.generateWithAutoApprovals(agent, input, approvals, {
 				abortSignal: budgetSignal,
 				maxIterations,
-				...(memoryTurn ? { persistence: memoryTurn.persistence } : {}),
+				...(effectivePersistence ? { persistence: effectivePersistence } : {}),
 				onSideCallUsage: (report) => {
 					sideCalls.push(sideCallUsageOf(report));
 				},
@@ -979,7 +1114,7 @@ export class EvalAgentExecutionService {
 		options: {
 			abortSignal: AbortSignal;
 			maxIterations: number;
-			persistence?: MemoryTurn['persistence'];
+			persistence?: EvalPersistence;
 			onSideCallUsage: (report: SideCallUsageReport) => void;
 		},
 	): Promise<AgentRunOutput> {

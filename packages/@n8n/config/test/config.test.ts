@@ -393,6 +393,8 @@ describe('GlobalConfig', () => {
 			foundryClientId: '',
 			foundryClientSecret: '',
 			mcpServers: '',
+			mcpAccessEnabled: true,
+			permissions: '',
 			browserUseEnabled: true,
 			cloudBrowserEnabled: true,
 			observerMessageTokens: 30_000,
@@ -511,6 +513,8 @@ describe('GlobalConfig', () => {
 				apiKey: '',
 				scope: 'execution',
 				taskTimeoutSeconds: 60,
+				volumePublisherApiKey: '',
+				jsRuntimeVolumeUrl: '',
 			},
 		},
 		sentry: {

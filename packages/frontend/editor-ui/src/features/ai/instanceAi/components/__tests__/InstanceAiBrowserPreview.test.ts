@@ -219,6 +219,18 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(getByTestId('instance-ai-browser-preview-frame')).toHaveClass('viewOnly');
 			expect(queryByTestId('instance-ai-browser-preview-overlay')).not.toBeInTheDocument();
 		});
+
+		it('stays read-only without control of the browser when the user took over elsewhere', () => {
+			const { getByTestId, queryByTestId } = render(
+				{ ...live, userHasTakenOver: true },
+				{},
+				{ withControl: false },
+			);
+
+			expect(getByTestId('instance-ai-browser-preview-frame')).toHaveClass('viewOnly');
+			expect(queryByTestId('instance-ai-browser-preview-done')).not.toBeInTheDocument();
+			expect(queryByTestId('instance-ai-browser-preview-banner')).not.toBeInTheDocument();
+		});
 	});
 
 	describe('windows', () => {
