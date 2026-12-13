@@ -193,5 +193,72 @@ describe('ActiveCampaign GenericFunctions', () => {
 				0, 2,
 			]);
 		});
+
+		it('should paginate simplified items until a short page without meta.total', async () => {
+			const page1 = {
+				contacts: Array.from({ length: 100 }, (_, i) => ({ id: String(i) })),
+			};
+			const page2 = {
+				contacts: Array.from({ length: 25 }, (_, i) => ({ id: String(i + 100) })),
+			};
+			let calls = 0;
+			requestWithAuthentication.mockImplementation(async () => {
+				calls += 1;
+				if (calls > 5) {
+					throw new Error('Infinite pagination loop');
+				}
+				return calls === 1 ? page1 : page2;
+			});
+
+			const result = await activeCampaignApiRequestAllItems.call(
+				executeFunctions,
+				'GET',
+				requestPath`/api/3/contacts`,
+				{},
+				{},
+				'contacts',
+			);
+
+			expect(result).toHaveLength(125);
+			expect(requestWithAuthentication).toHaveBeenCalledTimes(2);
+			expect(requestWithAuthentication.mock.calls.map(([, opts]) => opts.qs.offset)).toEqual([
+				0, 100,
+			]);
+		});
+
+		it('should paginate raw pages by effective limit until empty without meta.total', async () => {
+			const page1 = {
+				contacts: Array.from({ length: 20 }, (_, i) => ({ id: String(i) })),
+				meta: { page_input: { limit: 20 } },
+			};
+			const page2 = {
+				contacts: [],
+				meta: { page_input: { limit: 20 } },
+			};
+			let calls = 0;
+			requestWithAuthentication.mockImplementation(async () => {
+				calls += 1;
+				if (calls > 5) {
+					throw new Error('Infinite pagination loop');
+				}
+				return calls === 1 ? page1 : page2;
+			});
+
+			const result = await activeCampaignApiRequestAllItems.call(
+				executeFunctions,
+				'GET',
+				requestPath`/api/3/contacts`,
+				{},
+				{},
+				undefined,
+				'contacts',
+			);
+
+			expect(result).toEqual([page1]);
+			expect(requestWithAuthentication).toHaveBeenCalledTimes(2);
+			expect(requestWithAuthentication.mock.calls.map(([, opts]) => opts.qs.offset)).toEqual([
+				0, 20,
+			]);
+		});
 	});
 });

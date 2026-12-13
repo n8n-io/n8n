@@ -96,7 +96,7 @@ export async function activeCampaignApiRequestAllItems(
 	let responseData;
 
 	let itemsReceived = 0;
-	let total = 0;
+	let hasMore = false;
 	do {
 		responseData = await activeCampaignApiRequest.call(this, method, endpoint, body, { ...query });
 
@@ -104,20 +104,28 @@ export async function activeCampaignApiRequestAllItems(
 			break;
 		}
 
+		const appliedLimit = Number(responseData.meta?.page_input?.limit);
+		const effectivePageLimit =
+			Number.isFinite(appliedLimit) && appliedLimit > 0 ? appliedLimit : pageLimit;
+
 		let pageItemsCount = 0;
+		let hasCountableItems = false;
 		if (dataKey === undefined) {
 			if (Array.isArray(responseData)) {
 				returnData.push(...(responseData as IDataObject[]));
 				pageItemsCount = responseData.length;
+				hasCountableItems = true;
 			} else {
-				returnData.push(responseData as IDataObject);
 				const pageItems = paginationKey ? responseData[paginationKey] : undefined;
 				if (Array.isArray(pageItems)) {
 					pageItemsCount = pageItems.length;
+					hasCountableItems = true;
+					if (pageItemsCount > 0 || itemsReceived === 0) {
+						returnData.push(responseData as IDataObject);
+					}
 				} else {
-					const appliedLimit = Number(responseData.meta?.page_input?.limit);
-					pageItemsCount =
-						Number.isFinite(appliedLimit) && appliedLimit > 0 ? appliedLimit : pageLimit;
+					returnData.push(responseData as IDataObject);
+					pageItemsCount = effectivePageLimit;
 				}
 			}
 		} else {
@@ -125,6 +133,7 @@ export async function activeCampaignApiRequestAllItems(
 			if (Array.isArray(pageItems)) {
 				returnData.push(...(pageItems as IDataObject[]));
 				pageItemsCount = pageItems.length;
+				hasCountableItems = true;
 			}
 		}
 
@@ -134,8 +143,16 @@ export async function activeCampaignApiRequestAllItems(
 
 		itemsReceived += pageItemsCount;
 		query.offset = itemsReceived;
-		total = Number(responseData.meta?.total);
-	} while (Number.isFinite(total) && total > itemsReceived);
+
+		const rawTotal = responseData.meta?.total;
+		const total =
+			rawTotal !== undefined && rawTotal !== null && rawTotal !== ''
+				? Number(rawTotal)
+				: Number.NaN;
+		hasMore = Number.isFinite(total)
+			? total > itemsReceived
+			: hasCountableItems && pageItemsCount >= effectivePageLimit;
+	} while (hasMore);
 
 	return returnData;
 }
