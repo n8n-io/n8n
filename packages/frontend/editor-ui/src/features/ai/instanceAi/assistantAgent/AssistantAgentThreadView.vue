@@ -51,12 +51,16 @@ import AttachmentPreview from '../components/AttachmentPreview.vue';
 import InstanceAiCanvasRunOverlay from '../components/InstanceAiCanvasRunOverlay.vue';
 import InstanceAiAgentPreview from '../components/InstanceAiAgentPreview.vue';
 import InstanceAiArtifactsPanel from '../components/InstanceAiArtifactsPanel.vue';
-import { CloudBrowserLiveViewsKey } from '../composables/useCloudBrowserLiveViews';
+import {
+	CloudBrowserControlKey,
+	CloudBrowserLiveViewsKey,
+} from '../composables/useCloudBrowserLiveViews';
 import { CloudBrowserTasksKey } from '../composables/useCloudBrowserTasks';
 import InstanceAiAppPreview from '../components/InstanceAiAppPreview.vue';
 import InstanceAiMcpServerEmptyState from '@/features/ai/instanceAi/components/InstanceAiMcpServerEmptyState.vue';
 import InstanceAiMcpServerPreview from '@/features/ai/instanceAi/components/InstanceAiMcpServerPreview.vue';
 import InstanceAiBrowserPreview from '@/features/ai/instanceAi/components/InstanceAiBrowserPreview.vue';
+import InstanceAiCloudBrowserUserActionPanel from '@/features/ai/instanceAi/components/InstanceAiCloudBrowserUserActionPanel.vue';
 import InstanceAiDataTablePreview from '../components/InstanceAiDataTablePreview.vue';
 import InstanceAiFixWithAiPanel from '../components/InstanceAiFixWithAiPanel.vue';
 import InstanceAiSetupPanel from '@/features/ai/instanceAi/components/setupPanel/InstanceAiSetupPanel.vue';
@@ -655,6 +659,7 @@ const {
 	activeJobs: activeBrowserJobs,
 	tasks: browserTasks,
 	stop: stopBrowserTask,
+	returnControl: returnBrowserControl,
 } = useAssistantBrowserTasks(
 	() => panel.value?.backgroundJobs ?? [],
 	() => props.threadId,
@@ -683,10 +688,22 @@ const preview = useCanvasPreview({
 const canvasRunState = draftPreview.useCanvasRunState(preview);
 
 // Each active task loads a live view: the Browsers card shows it, and so does an open tab.
-const { views: browserLiveViews } = useAssistantBrowserLiveViews(
+const { views: browserLiveViews, setUserInControl } = useAssistantBrowserLiveViews(
 	() => activeBrowserJobs.value,
 	() => props.threadId,
 );
+
+// The browser tab and the Browsers card show at once who has control. The user has control only
+// when the agent asks for them, so there is no takeover.
+provide(CloudBrowserControlKey, {
+	returnControl: async (jobId) => {
+		await returnBrowserControl(jobId);
+		setUserInControl(jobId, false);
+		// The Assistant does not save logins yet.
+		return { ok: true, loginWillBeSaved: false };
+	},
+	findLoginToSave: async () => ({}),
+});
 
 // The Browsers card in the sidebar reads these.
 provide(CloudBrowserTasksKey, browserTasks);
@@ -1316,6 +1333,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							/>
 						</template>
 						<template #above-input>
+							<InstanceAiCloudBrowserUserActionPanel />
 							<LimitedModeNotice />
 							<CreditWarningBanner
 								v-if="creditsStore.isOutOfCredits || creditBanner.visible.value"

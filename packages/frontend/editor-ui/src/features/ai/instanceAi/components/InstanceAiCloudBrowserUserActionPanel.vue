@@ -7,17 +7,18 @@ import { N8nButton, N8nIcon, N8nSetupPanel, type SetupPanelItem } from '@n8n/des
 import { useI18n } from '@n8n/i18n';
 import { computed, inject } from 'vue';
 
-import { useCloudBrowserTasks } from '../composables/useCloudBrowserTasks';
+import { CloudBrowserTasksKey } from '../composables/useCloudBrowserTasks';
 
 const i18n = useI18n();
-const tasks = useCloudBrowserTasks();
+// The Instance AI view and the Assistant view both provide their tasks.
+const tasks = inject(CloudBrowserTasksKey, undefined);
 const openCloudBrowserTab = inject<((taskId: string) => void) | undefined>(
 	'openCloudBrowserTab',
 	undefined,
 );
 
 const items = computed<SetupPanelItem[]>(() =>
-	tasks.value.flatMap((task) =>
+	(tasks?.value ?? []).flatMap((task) =>
 		task.userAction
 			? [
 					{

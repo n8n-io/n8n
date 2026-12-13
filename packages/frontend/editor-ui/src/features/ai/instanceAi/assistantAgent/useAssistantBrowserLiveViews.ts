@@ -24,7 +24,12 @@ function toLiveView(jobId: string, view: ServerLiveView): CloudBrowserLiveView {
 	if (view.status === 'closed') return { status: 'disconnected', reason: view.reason };
 	// The link follows the current window, so one frame shows every window of the job.
 	if (view.status === 'live') {
-		return { status: 'live', liveViewUrl: view.liveViewUrl, windowId: jobId };
+		return {
+			status: 'live',
+			liveViewUrl: view.liveViewUrl,
+			windowId: jobId,
+			userHasTakenOver: view.userInControl,
+		};
 	}
 	return view;
 }
@@ -131,5 +136,11 @@ export function useAssistantBrowserLiveViews(
 		fetchedStatuses.clear();
 	});
 
-	return { views };
+	/** Shows a change of control at once. The next fetch of the view gets it from the server. */
+	function setUserInControl(jobId: string, userInControl: boolean) {
+		const view = views.get(jobId);
+		if (view?.status === 'live') views.set(jobId, { ...view, userHasTakenOver: userInControl });
+	}
+
+	return { views, setUserInControl };
 }

@@ -17,7 +17,11 @@ describe('useAgentApi system agent background jobs', () => {
 	});
 
 	it('gets the live view of a job from the encoded system chat path', async () => {
-		const liveView = { status: 'live', liveViewUrl: 'https://live.example.com/1' };
+		const liveView = {
+			status: 'live',
+			liveViewUrl: 'https://live.example.com/1',
+			userInControl: false,
+		};
 		makeRestApiRequest.mockResolvedValue(liveView);
 
 		const result = await getSystemAgentBackgroundJobLiveView(

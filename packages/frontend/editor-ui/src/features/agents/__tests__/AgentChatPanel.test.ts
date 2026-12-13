@@ -175,6 +175,7 @@ vi.mock('@n8n/i18n', async (importOriginal) => {
 			'agents.chat.backgroundTasks.stopAll': 'Stop all tasks',
 			'agents.chat.backgroundTasks.status.waiting': 'Waiting',
 			'agents.chat.backgroundTasks.status.suspended': 'Waiting for approval',
+			'agents.chat.backgroundTasks.status.waitingForYou': 'Waiting for you',
 			'agents.chat.backgroundTasks.approvalFor': `Approval for ${options?.interpolate?.title}`,
 			'agents.chat.backgroundTasks.status.running': 'Running',
 			'agents.chat.backgroundTasks.status.stopping': 'Stopping…',
@@ -2677,6 +2678,34 @@ describe('AgentChatPanel', () => {
 				args: { to: 'team@example.com' },
 			},
 		};
+
+		it('says a job waits for the user, not for an approval, when it waits for a user action', async () => {
+			const waitsForUser: AgentBackgroundJobDto = {
+				...job,
+				status: 'suspended',
+				userAction: {
+					runId: 'background-job-job-1',
+					toolCallId: 'token-1',
+					suspendPayload: { type: 'userAction', reason: 'Sign in.' },
+				},
+			};
+			const waitsForApproval = { ...job, id: 'job-2', status: 'suspended' as const, approval };
+			backgroundJobsMock.value = [waitsForUser, waitsForApproval];
+			const wrapper = mountPanel(
+				{ backgroundJobsActive: true, continueSessionId: 't1' },
+				document.body,
+			);
+			try {
+				expect(wrapper.get('[data-testid="agent-background-jobs"]').text()).toContain(
+					'Waiting for you',
+				);
+				await wrapper.get('[data-testid="agent-background-jobs"] button').trigger('click');
+				expect(wrapper.findAll('[aria-label="Waiting for you"]')).toHaveLength(1);
+				expect(wrapper.findAll('[aria-label="Waiting for approval"]')).toHaveLength(1);
+			} finally {
+				wrapper.unmount();
+			}
+		});
 
 		it('restores composer focus when the pending stop disables the focused button', async () => {
 			backgroundJobsMock.value = [job];

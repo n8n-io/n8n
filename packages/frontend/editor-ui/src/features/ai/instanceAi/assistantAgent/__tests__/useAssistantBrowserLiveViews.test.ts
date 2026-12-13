@@ -15,9 +15,18 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 }));
 
 const RETRY_MS = 3_000;
-const LIVE: CloudBrowserLiveView = { status: 'live', liveViewUrl: 'https://live.example.com/1' };
+const LIVE: CloudBrowserLiveView = {
+	status: 'live',
+	liveViewUrl: 'https://live.example.com/1',
+	userInControl: false,
+};
 // The Browsers card and the preview tab read it in this shape.
-const LIVE_VIEW = { ...LIVE, windowId: 'job-1' };
+const LIVE_VIEW = {
+	status: 'live',
+	liveViewUrl: 'https://live.example.com/1',
+	windowId: 'job-1',
+	userHasTakenOver: false,
+};
 
 type Job = Pick<AgentBackgroundJobDto, 'id' | 'status'>;
 

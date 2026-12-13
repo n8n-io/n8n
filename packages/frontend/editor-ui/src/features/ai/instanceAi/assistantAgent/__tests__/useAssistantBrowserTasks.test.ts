@@ -3,10 +3,16 @@ import { effectScope, ref } from 'vue';
 
 import { useAssistantBrowserTasks } from '../useAssistantBrowserTasks';
 
-const { cancelSystemAgentBackgroundJob } = vi.hoisted(() => ({
-	cancelSystemAgentBackgroundJob: vi.fn(),
+const { cancelSystemAgentBackgroundJob, returnSystemAgentBackgroundJobBrowserControl } = vi.hoisted(
+	() => ({
+		cancelSystemAgentBackgroundJob: vi.fn(),
+		returnSystemAgentBackgroundJobBrowserControl: vi.fn(),
+	}),
+);
+vi.mock('@/features/agents/composables/useAgentApi', () => ({
+	cancelSystemAgentBackgroundJob,
+	returnSystemAgentBackgroundJobBrowserControl,
 }));
-vi.mock('@/features/agents/composables/useAgentApi', () => ({ cancelSystemAgentBackgroundJob }));
 
 const { showError } = vi.hoisted(() => ({ showError: vi.fn() }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError }) }));
@@ -41,20 +47,58 @@ function setup(jobs: AgentBackgroundJobDto[]) {
 describe('useAssistantBrowserTasks', () => {
 	beforeEach(() => {
 		cancelSystemAgentBackgroundJob.mockReset();
+		returnSystemAgentBackgroundJobBrowserControl.mockReset();
 		showError.mockReset();
+	});
+
+	// The job list can be older than the job, so the server decides if the job waits for the user.
+	it.each([
+		['runs', job()],
+		[
+			'waits for the user',
+			job({
+				status: 'suspended',
+				userAction: {
+					runId: 'background-approval:job-1',
+					toolCallId: 'token-1',
+					suspendPayload: { type: 'userAction', reason: 'Sign in.' },
+				},
+			}),
+		],
+	])('gives control back through one route when the job %s', async (_, current) => {
+		const { returnControl } = setup([current]);
+
+		await returnControl('job-1');
+
+		expect(returnSystemAgentBackgroundJobBrowserControl).toHaveBeenCalledWith(
+			restApiContext,
+			'assistant',
+			'thread-1',
+			'job-1',
+		);
 	});
 
 	it('shows running and suspended browser jobs, and marks a suspended one as needing the user', () => {
 		const { tasks, activeJobs } = setup([
 			job(),
 			job({ id: 'job-2', title: 'Log in', status: 'suspended' }),
+			job({
+				id: 'job-7',
+				title: 'Sign in',
+				status: 'suspended',
+				userAction: {
+					runId: 'background-job-job-7',
+					toolCallId: 'token-1',
+					suspendPayload: { type: 'userAction', reason: 'Sign in to the shop.' },
+				},
+			}),
 			job({ id: 'job-3', status: 'completed' }),
 			job({ id: 'job-4', status: 'paused' }),
 			job({ id: 'job-5', subAgentId: 'other-agent' }),
 			job({ id: 'job-6', kind: 'workflow', subAgentId: undefined }),
 		]);
 
-		expect(activeJobs.value.map(({ id }) => id)).toEqual(['job-1', 'job-2']);
+		expect(activeJobs.value.map(({ id }) => id)).toEqual(['job-1', 'job-2', 'job-7']);
 		expect(tasks.value).toEqual([
 			{
 				agentId: 'assistant-browser',
@@ -70,6 +114,14 @@ describe('useAssistantBrowserTasks', () => {
 				state: 'running',
 				sessionKey: 'job-2',
 				waitsForApproval: true,
+			},
+			{
+				agentId: 'assistant-browser',
+				taskId: 'job-7',
+				title: 'Sign in',
+				state: 'running',
+				sessionKey: 'job-7',
+				userAction: { reason: 'Sign in to the shop.' },
 			},
 		]);
 	});

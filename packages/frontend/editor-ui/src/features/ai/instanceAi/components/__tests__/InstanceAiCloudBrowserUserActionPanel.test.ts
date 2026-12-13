@@ -2,13 +2,13 @@ import { fireEvent } from '@testing-library/vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 
-import type { CloudBrowserTask } from '../../composables/useCloudBrowserTasks';
-import InstanceAiCloudBrowserUserActionPanel from '../InstanceAiCloudBrowserUserActionPanel.vue';
+import { computed } from 'vue';
 
-const { tasks } = vi.hoisted(() => ({
-	tasks: { value: [] as CloudBrowserTask[] },
-}));
-vi.mock('../../composables/useCloudBrowserTasks', () => ({ useCloudBrowserTasks: () => tasks }));
+import {
+	CloudBrowserTasksKey,
+	type CloudBrowserTask,
+} from '../../composables/useCloudBrowserTasks';
+import InstanceAiCloudBrowserUserActionPanel from '../InstanceAiCloudBrowserUserActionPanel.vue';
 
 const renderComponent = createComponentRenderer(InstanceAiCloudBrowserUserActionPanel);
 
@@ -24,8 +24,14 @@ function makeTask(overrides: Partial<CloudBrowserTask> = {}): CloudBrowserTask {
 }
 
 function render(taskList: CloudBrowserTask[], openCloudBrowserTab?: (taskId: string) => void) {
-	tasks.value = taskList;
-	return renderComponent({ global: { provide: { openCloudBrowserTab } } });
+	return renderComponent({
+		global: {
+			provide: {
+				openCloudBrowserTab,
+				[CloudBrowserTasksKey as symbol]: computed(() => taskList),
+			},
+		},
+	});
 }
 
 describe('InstanceAiCloudBrowserUserActionPanel', () => {

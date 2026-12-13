@@ -174,6 +174,17 @@ describe('InstanceAiCloudBrowsersCard', () => {
 		expect(getByTestId('instance-ai-cloud-browser-status')).toHaveTextContent('Needs you');
 	});
 
+	it('asks the user to take over, without a spinner, while the task waits for them', () => {
+		const { getByTestId, queryByTestId } = render(
+			makeTask({ userAction: { reason: 'Log in, please' } }),
+			{ status: 'live', liveViewUrl: 'https://live.example.com/1', windowId: 'window-1' },
+			vi.fn(),
+		);
+
+		expect(getByTestId('instance-ai-cloud-browser-open')).toHaveTextContent('Take over');
+		expect(queryByTestId('instance-ai-cloud-browser-spinner')).not.toBeInTheDocument();
+	});
+
 	it('says the user has control after they take over the task that needs them', () => {
 		const { getByTestId } = render(makeTask({ userAction: { reason: 'Log in, please' } }), {
 			status: 'live',
