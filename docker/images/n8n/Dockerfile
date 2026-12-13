@@ -69,6 +69,11 @@ RUN node --version \
     && node -e 'const want = process.env.ENABLE_POINTER_COMPRESSION === "true", got = Boolean(process.config.variables.v8_enable_pointer_compression); if (process.execPath !== "/usr/local/bin/node") throw new Error("expected /usr/local/bin/node, got " + process.execPath); if (!/-n8n\.\d+$/.test(process.versions.v8)) throw new Error("V8 " + process.versions.v8 + " has no n8n patch suffix"); if (want !== got) throw new Error("pointer compression is " + (got ? "on" : "off") + ", expected " + (want ? "on" : "off"));' \
     && ln -sf /usr/local/bin/node /usr/bin/node
 
+# A linked copy makes BuildKit merge the full tree before the next layer.
+# Copy once, before release metadata and CLI files can invalidate the layer.
+COPY ./compiled/node_modules /usr/local/lib/node_modules/n8n/node_modules
+COPY docker/images/n8n/docker-entrypoint.sh /
+
 ARG N8N_VERSION
 ARG N8N_RELEASE_TYPE=dev
 ARG IMAGE_DESCRIPTION="Workflow Automation Tool"
@@ -79,10 +84,6 @@ ENV SHELL=/bin/sh
 ENV MAGICK_CODER_STABILITY=PRIMARY
 
 WORKDIR /home/node
-
-# Keep the large dependency layer and native bindings cached across CLI edits.
-COPY --link ./compiled/node_modules /usr/local/lib/node_modules/n8n/node_modules
-COPY --link docker/images/n8n/docker-entrypoint.sh /
 
 # Do not use --link here. These destinations are pnpm symlinks. A --link copy
 # resolves the destination against an empty root. It replaces the symlink with
