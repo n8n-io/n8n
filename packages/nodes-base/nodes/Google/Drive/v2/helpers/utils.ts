@@ -4,11 +4,18 @@ import type { Readable } from 'stream';
 
 import { RLC_DRIVE_DEFAULT, RLC_FOLDER_DEFAULT, UPLOAD_CHUNK_SIZE } from './interfaces';
 
-export function getResourceId(this: IExecuteFunctions, parameterName: string, i: number): string {
+export function getResourceId(
+	this: IExecuteFunctions,
+	parameterName: string,
+	i: number,
+): string | undefined {
 	const value = this.getNodeParameter(parameterName, i, undefined, {
 		extractValue: true,
 	});
-	return typeof value === 'string' ? value.trim() : (value as string);
+	if (typeof value === 'string') {
+		return value.trim();
+	}
+	return value == null ? undefined : String(value).trim();
 }
 
 export function prepareQueryString(fields: string[] | undefined) {
@@ -125,12 +132,12 @@ export function updateDriveScopes(
 }
 
 export function setParentFolder(
-	folderId: string,
-	driveId: string,
+	folderId: string | undefined,
+	driveId: string | undefined,
 	folderIdDefault = RLC_FOLDER_DEFAULT,
 	driveIdDefault = RLC_DRIVE_DEFAULT,
 ) {
-	if (folderId !== folderIdDefault) {
+	if (folderId && folderId !== folderIdDefault) {
 		return folderId;
 	} else if (driveId && driveId !== driveIdDefault) {
 		return driveId;
