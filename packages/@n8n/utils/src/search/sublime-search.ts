@@ -35,8 +35,11 @@ const FOLDED_LETTERS: Record<string, string> = {
 function foldChar(char: string): string {
 	// Test the raw character: İ lowercases to an ASCII "i" plus a combining dot.
 	if (char.charCodeAt(0) < 128) return char.toLowerCase();
-	const lower = char.toLowerCase();
-	return FOLDED_LETTERS[lower] ?? lower.normalize('NFD').replace(/\p{Diacritic}/gu, '');
+	const stripped = char
+		.toLowerCase()
+		.normalize('NFD')
+		.replace(/\p{Diacritic}/gu, '');
+	return FOLDED_LETTERS[stripped] ?? stripped;
 }
 
 /**

@@ -81,11 +81,21 @@ describe('sublimeSearch', () => {
 		});
 
 		it('should fold letters without a separate accent mark, such as ł and ø', () => {
-			const names = sublimeSearch('lodz', [{ name: 'Łódź' }, { name: 'Lima' }], keys).map(
+			const search = (query: string) =>
+				sublimeSearch(query, [{ name: 'Łódź' }, { name: 'Søren' }, { name: 'Lima' }], keys).map(
+					(r) => r.item.name,
+				);
+
+			expect(search('lodz')).toEqual(['Łódź']);
+			expect(search('soren')).toEqual(['Søren']);
+		});
+
+		it('should fold such a letter when it also has an accent, such as ǿ', () => {
+			const names = sublimeSearch('ore', [{ name: 'Ǿre' }, { name: 'Lima' }], keys).map(
 				(r) => r.item.name,
 			);
 
-			expect(names).toEqual(['Łódź']);
+			expect(names).toEqual(['Ǿre']);
 		});
 
 		it('should find a name with a letter that lowercases to a letter and a mark, such as İ', () => {
