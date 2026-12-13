@@ -275,6 +275,8 @@ export class CloudBrowserSessionManager {
 			return { status: 'closed', reason: 'connectionLost' };
 		}
 
+		// Read before the provider answers: the link shows the window that was current then.
+		const windowId = currentWindow(connected);
 		let liveViewUrl: string;
 		try {
 			liveViewUrl = await connected.provider.getLiveViewUrl(
@@ -300,6 +302,8 @@ export class CloudBrowserSessionManager {
 			status: 'live',
 			liveViewUrl,
 			userInControl: connected.sessionControl.controlledBy === 'user',
+			sessionId: connected.session.id,
+			windowId,
 		};
 	}
 

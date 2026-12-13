@@ -674,6 +674,8 @@ describe('CloudBrowserSessionManager', () => {
 				status: 'live',
 				liveViewUrl: 'https://live.test/sess-1',
 				userInControl: false,
+				sessionId: 'sess-1',
+				windowId: 'page-1',
 			});
 			// One window: the link of the whole session shows it.
 			expect(provider.getLiveViewUrl).toHaveBeenCalledWith(scope, 'sess-1', undefined);
@@ -686,8 +688,10 @@ describe('CloudBrowserSessionManager', () => {
 			await manager.start(scope);
 			changeWindow('opened', 'page-2');
 
-			await manager.getLiveView('thread-1', 'user-1');
-
+			expect(await manager.getLiveView('thread-1', 'user-1')).toMatchObject({
+				liveViewUrl: 'https://live.test/page-2',
+				windowId: 'page-2',
+			});
 			expect(provider.getLiveViewUrl).toHaveBeenCalledWith(scope, 'sess-1', 'target-of-page-2');
 		});
 
@@ -737,6 +741,8 @@ describe('CloudBrowserSessionManager', () => {
 				status: 'live',
 				liveViewUrl: 'https://live.test/sess-1',
 				userInControl: false,
+				sessionId: 'sess-1',
+				windowId: 'page-1',
 			});
 		});
 

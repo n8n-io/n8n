@@ -19,6 +19,8 @@ const LIVE: CloudBrowserLiveView = {
 	status: 'live',
 	liveViewUrl: 'https://live.example.com/1',
 	userInControl: false,
+	sessionId: 'sess-1',
+	windowId: 'page-1',
 };
 // The Browsers card and the preview tab read it in this shape.
 const LIVE_VIEW = {
@@ -170,6 +172,58 @@ describe('useAssistantBrowserLiveViews', () => {
 
 		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(2);
 		expect(views.get('job-1')).toEqual({ status: 'disconnected', reason: 'idleTimeout' });
+	});
+
+	it('keeps the link of a window when its job is suspended and runs again', async () => {
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue(LIVE);
+		const { views, current } = setup([{ id: 'job-1', status: 'running' }]);
+		await settle();
+
+		// The server gives a new link for the same window on each request.
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue({
+			...LIVE,
+			liveViewUrl: 'https://live.example.com/2',
+			userInControl: true,
+		});
+		current.value = [{ id: 'job-1', status: 'suspended' }];
+		await settle();
+
+		expect(views.get('job-1')).toEqual({ ...LIVE_VIEW, userHasTakenOver: true });
+	});
+
+	it.each([
+		['another window', { windowId: 'page-2' }],
+		['another session', { sessionId: 'sess-2' }],
+	])('takes the new link when the job shows %s', async (_, changed) => {
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue(LIVE);
+		const { views, current } = setup([{ id: 'job-1', status: 'running' }]);
+		await settle();
+
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue({
+			...LIVE,
+			...changed,
+			liveViewUrl: 'https://live.example.com/2',
+		});
+		current.value = [{ id: 'job-1', status: 'suspended' }];
+		await settle();
+
+		expect(views.get('job-1')).toEqual({ ...LIVE_VIEW, liveViewUrl: 'https://live.example.com/2' });
+	});
+
+	it('takes the new link of the same window after its frame disconnects', async () => {
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue(LIVE);
+		const { views } = setup([{ id: 'job-1', status: 'running' }]);
+		await settle();
+		const frame = addLiveViewFrame('job-1');
+
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue({
+			...LIVE,
+			liveViewUrl: 'https://live.example.com/2',
+		});
+		postDisconnected(frame);
+		await settle();
+
+		expect(views.get('job-1')).toEqual({ ...LIVE_VIEW, liveViewUrl: 'https://live.example.com/2' });
 	});
 
 	it('asks again when a frame that has only the task id attribute disconnects', async () => {

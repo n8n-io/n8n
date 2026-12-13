@@ -11,7 +11,17 @@ export type CloudBrowserSessionClosedReason =
  * anyone who has it control the browser, so it is only returned, never logged or stored.
  */
 export type CloudBrowserLiveView =
-	| { status: 'live'; liveViewUrl: string; userInControl: boolean }
+	| {
+			status: 'live';
+			liveViewUrl: string;
+			userInControl: boolean;
+			/**
+			 * The session and the window that the link shows. The link of a window changes on
+			 * each request, so a client keeps the link it shows while these stay the same.
+			 */
+			sessionId: string;
+			windowId: string;
+	  }
 	/** The session opens, closes or changed: ask again. */
 	| { status: 'starting' }
 	| { status: 'no-session' }

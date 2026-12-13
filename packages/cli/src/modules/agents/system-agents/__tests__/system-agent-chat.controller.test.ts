@@ -729,6 +729,8 @@ describe('SystemAgentChatController', () => {
 					status: 'live',
 					liveViewUrl: 'https://live.example/view',
 					userInControl: false,
+					sessionId: 'sess-1',
+					windowId: 'page-1',
 				});
 
 				await expect(
@@ -737,6 +739,8 @@ describe('SystemAgentChatController', () => {
 					status: 'live',
 					liveViewUrl: 'https://live.example/view',
 					userInControl: false,
+					sessionId: 'sess-1',
+					windowId: 'page-1',
 				});
 				expect(systemAgents.getUsableThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
 				expect(backgroundJobService.findJobOfThread).toHaveBeenCalledWith(

@@ -61,11 +61,32 @@ export function useAssistantBrowserLiveViews(
 	/** The job status that the view was fetched for. A job that is not here is not shown. */
 	const fetchedStatuses = new Map<string, AgentBackgroundJobDto['status']>();
 	const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
-	const requests = new Map<string, Promise<CloudBrowserLiveView>>();
+	const requests = new Map<string, Promise<ServerLiveView>>();
+	/** The session and the window of the link that each live view shows. */
+	const shownWindows = new Map<string, string>();
 
 	function clearRetry(jobId: string) {
 		clearTimeout(retryTimers.get(jobId));
 		retryTimers.delete(jobId);
+	}
+
+	/**
+	 * The view to show for the server's answer. The link of a window changes on each request, and
+	 * a new link reloads the frame, so a live view of the same window keeps the link it shows.
+	 */
+	function nextView(jobId: string, view: ServerLiveView): CloudBrowserLiveView {
+		if (view.status !== 'live') {
+			shownWindows.delete(jobId);
+			return toLiveView(jobId, view);
+		}
+		const window = `${view.sessionId}/${view.windowId}`;
+		const shownWindow = shownWindows.get(jobId);
+		shownWindows.set(jobId, window);
+		const current = views.get(jobId);
+		if (current?.status === 'live' && shownWindow === window) {
+			return toLiveView(jobId, { ...view, liveViewUrl: current.liveViewUrl });
+		}
+		return toLiveView(jobId, view);
 	}
 
 	async function refresh(jobId: string) {
@@ -76,17 +97,16 @@ export function useAssistantBrowserLiveViews(
 			ASSISTANT_AGENT_ID,
 			threadId(),
 			jobId,
-		)
-			.then((view) => toLiveView(jobId, view))
-			.catch(
-				// A failed request is asked again like a browser that is still opening.
-				(): CloudBrowserLiveView => ({ status: 'starting' }),
-			);
+		).catch(
+			// A failed request is asked again like a browser that is still opening.
+			(): ServerLiveView => ({ status: 'starting' }),
+		);
 		requests.set(jobId, request);
-		const next = await request;
+		const view = await request;
 		// A newer request started, or the job is no longer shown, while this one ran.
 		if (requests.get(jobId) !== request || !fetchedStatuses.has(jobId)) return;
 		requests.delete(jobId);
+		const next = nextView(jobId, view);
 		views.set(jobId, next);
 
 		// Only a running job opens or changes its browser. A suspended job asks again when it runs.
@@ -109,6 +129,7 @@ export function useAssistantBrowserLiveViews(
 				clearRetry(jobId);
 				fetchedStatuses.delete(jobId);
 				requests.delete(jobId);
+				shownWindows.delete(jobId);
 				views.delete(jobId);
 			}
 			for (const job of current) {
