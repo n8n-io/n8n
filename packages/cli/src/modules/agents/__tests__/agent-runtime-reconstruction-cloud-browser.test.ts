@@ -266,7 +266,7 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 				attribution: { instanceAiThreadId: 'parent-thread-1', instanceAiTaskId: 'thread-1' },
 			}),
 			expect.anything(),
-			expect.any(Function),
+			expect.anything(),
 		);
 	});
 
@@ -352,8 +352,8 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 	});
 
 	describe('saved login policy', () => {
-		/** Opens a session in a run of the browser sub-agent, and returns the policy that the session got. */
-		async function savedLoginPolicyOfSession(provider: SystemAgentProvider) {
+		/** Opens a session in a run of the browser sub-agent, and returns the login hooks that it got. */
+		async function loginHooksOfSession(provider: SystemAgentProvider) {
 			const { service } = setup();
 			const systemAgents = new SystemAgentRegistry();
 			systemAgents.register(provider);
@@ -379,10 +379,29 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 					},
 				)
 				.catch(() => {});
-			const policy = vi.mocked(sessions.start).mock.calls[0]?.[2];
+			const hooks = vi.mocked(sessions.start).mock.calls[0]?.[2];
+			if (!hooks) throw new Error('The session got no login hooks');
+			return hooks;
+		}
+
+		async function savedLoginPolicyOfSession(provider: SystemAgentProvider) {
+			const policy = (await loginHooksOfSession(provider)).isSavedLoginAllowed;
 			if (!policy) throw new Error('The session got no saved login policy');
 			return policy;
 		}
+
+		it('reports what happened to the logins to the system agent, for the agent that runs', async () => {
+			const onCloudBrowserLoginsSettled = vi.fn();
+			const { reportLoginResults } = await loginHooksOfSession(
+				mock<SystemAgentProvider>({ agentId: 'assistant', onCloudBrowserLoginsSettled }),
+			);
+
+			await reportLoginResults?.('thread-1', [{ domain: 'github.com', status: 'saved' }]);
+
+			expect(onCloudBrowserLoginsSettled).toHaveBeenCalledWith('browser-agent', 'thread-1', [
+				{ domain: 'github.com', status: 'saved' },
+			]);
+		});
 
 		it('asks the system agent about the site for the agent that runs', async () => {
 			const canSaveCloudBrowserLogin = vi.fn(async () => true);

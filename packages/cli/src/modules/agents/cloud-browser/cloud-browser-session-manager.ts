@@ -48,6 +48,20 @@ export interface CloudBrowserLoginSaveResult {
 	status: CloudBrowserLoginSaveStatus;
 }
 
+/** Gets what happened to the logins of a thread's sessions, when the run of the thread ends. */
+export type CloudBrowserLoginReporter = (
+	threadId: string,
+	results: CloudBrowserLoginSaveResult[],
+) => void | Promise<void>;
+
+/** How the agent that opens a session decides about its logins, and hears what happened to them. */
+export interface CloudBrowserLoginHooks {
+	/** Without one, saved logins are off. */
+	isSavedLoginAllowed?: CloudBrowserSavedLoginPolicy;
+	/** Called once when the run ends, and only when a login was saved, left unsaved or removed. */
+	reportLoginResults?: CloudBrowserLoginReporter;
+}
+
 /** How a new session opens. */
 export interface CloudBrowserStartOptions {
 	/** Browse through a residential proxy in this country, for example "DE". */
@@ -72,6 +86,7 @@ interface ConnectedSession {
 	provider: CloudBrowserSessionProvider;
 	/** Also read when the session ends, outside a tool call. */
 	isSavedLoginAllowed: CloudBrowserSavedLoginPolicy;
+	reportLoginResults?: CloudBrowserLoginReporter;
 	toolkit: BrowserToolkit;
 	/**
 	 * The adapter of the connection. It can still tell which sites the session loaded after the
@@ -144,10 +159,14 @@ export class CloudBrowserSessionManager {
 	private readonly locks = new Map<string, Promise<unknown>>();
 
 	/**
-	 * What happened to the logins of the thread's sessions that ended, by registrable domain.
-	 * A site that is saved stays saved, also when a later save for it fails.
+	 * What happened to the logins of the thread's sessions that ended, by registrable domain, and
+	 * who gets it when the run ends. A site that is saved stays saved, also when a later save for
+	 * it fails.
 	 */
-	private readonly loginSaveResults = new Map<string, Map<string, CloudBrowserLoginSaveStatus>>();
+	private readonly loginSaveResults = new Map<
+		string,
+		{ statuses: Map<string, CloudBrowserLoginSaveStatus>; report?: CloudBrowserLoginReporter }
+	>();
 
 	/** Why the last session of a thread closed, when the agent did not ask for it. */
 	private readonly closedReasons = new Map<string, CloudBrowserSessionClosedReason>();
@@ -174,11 +193,11 @@ export class CloudBrowserSessionManager {
 	async start(
 		scope: CloudBrowserSessionScope,
 		options: CloudBrowserStartOptions = {},
-		isSavedLoginAllowed = NO_SAVED_LOGINS,
+		{ isSavedLoginAllowed = NO_SAVED_LOGINS, reportLoginResults }: CloudBrowserLoginHooks = {},
 	): Promise<CloudBrowserSession> {
 		return await this.withLock(scope.threadId, async () => {
 			await this.end(scope.threadId);
-			const connected = await this.open(scope, options, isSavedLoginAllowed);
+			const connected = await this.open(scope, options, isSavedLoginAllowed, reportLoginResults);
 			this.sessions.set(scope.threadId, connected);
 			this.scheduleIdleRelease(connected);
 			return connected.session;
@@ -210,9 +229,15 @@ export class CloudBrowserSessionManager {
 		}
 	}
 
-	/** Releases the session of the thread, if it has one. */
+	/**
+	 * Releases the session of the thread, if it has one. The run of the thread ended, so this also
+	 * reports what happened to the logins of its sessions.
+	 */
 	async release(threadId: string) {
-		await this.withLock(threadId, async () => await this.end(threadId));
+		await this.withLock(threadId, async () => {
+			await this.end(threadId);
+			await this.reportLoginResults(threadId);
+		});
 	}
 
 	/**
@@ -272,11 +297,21 @@ export class CloudBrowserSessionManager {
 		return true;
 	}
 
-	/** Returns what happened to the logins of the thread's ended sessions, once. */
-	drainLoginSaveResults(threadId: string): CloudBrowserLoginSaveResult[] {
-		const results = this.loginSaveResults.get(threadId) ?? new Map();
+	private async reportLoginResults(threadId: string) {
+		const results = this.loginSaveResults.get(threadId);
 		this.loginSaveResults.delete(threadId);
-		return [...results].map(([domain, status]) => ({ domain, status }));
+		if (!results?.report) return;
+		try {
+			await results.report(
+				threadId,
+				[...results.statuses].map(([domain, status]) => ({ domain, status })),
+			);
+		} catch (error) {
+			this.logger.warn('Failed to report what happened to the cloud browser logins', {
+				threadId,
+				...safeErrorDetails(error),
+			});
+		}
 	}
 
 	/** Allows the hostname until the session of the thread ends. Does nothing without a session. */
@@ -495,6 +530,7 @@ export class CloudBrowserSessionManager {
 		scope: CloudBrowserSessionScope,
 		{ proxyCountry, loginDomain, savedLogin }: CloudBrowserStartOptions,
 		isSavedLoginAllowed: CloudBrowserSavedLoginPolicy,
+		reportLoginResults: CloudBrowserLoginReporter | undefined,
 	): Promise<ConnectedSession> {
 		const provider = this.selectProvider();
 		const loginProfile =
@@ -535,6 +571,7 @@ export class CloudBrowserSessionManager {
 				scope,
 				provider,
 				isSavedLoginAllowed,
+				...(reportLoginResults && { reportLoginResults }),
 				toolkit,
 				adapter,
 				...(loginProfile && { loginProfile }),
@@ -703,7 +740,7 @@ export class CloudBrowserSessionManager {
 		const kept = keep && (await this.keepLoginProfile(connected, loginProfile));
 		const deleted = !kept && (await this.deleteLoginProfile(provider, scope, loginProfile.id));
 
-		const results = this.loginSaveResults.get(scope.threadId) ?? new Map();
+		const results = this.loginSaveResults.get(scope.threadId)?.statuses ?? new Map();
 		if (connected.saveLoginOnEnd) {
 			// A login that was saved earlier in the run still exists after a failed save.
 			if (results.get(loginProfile.domain) !== 'saved') {
@@ -713,7 +750,12 @@ export class CloudBrowserSessionManager {
 			// The saved login could hold the data of other sites now, so it was deleted.
 			results.set(loginProfile.domain, 'removed');
 		}
-		if (results.size > 0) this.loginSaveResults.set(scope.threadId, results);
+		if (results.size > 0) {
+			this.loginSaveResults.set(scope.threadId, {
+				statuses: results,
+				report: connected.reportLoginResults,
+			});
+		}
 	}
 
 	/**

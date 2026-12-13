@@ -26,6 +26,7 @@ import type {
 	CloudBrowserRequestAttribution,
 	CloudBrowserSiteApprovalPolicy,
 } from '../cloud-browser/cloud-browser-session-provider';
+import type { CloudBrowserLoginSaveResult } from '../cloud-browser/cloud-browser-session-manager';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import type { ToolRegistry } from '../tool-registry';
@@ -589,6 +590,17 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 */
 	canSaveCloudBrowserLogin?(agentId: string, domain: string): boolean | Promise<boolean>;
 	/**
+	 * What happened to the cloud browser logins of `threadId`, a thread of `agentId`, when its
+	 * run ended: which were saved, left unsaved or removed. n8n reports it, not the agent, so the
+	 * system agent can trust it. Called only when something happened, before the job of the
+	 * thread is reported, and only in the process that ran the browser.
+	 */
+	onCloudBrowserLoginsSettled?(
+		agentId: string,
+		threadId: string,
+		results: SystemAgentCloudBrowserLoginResult[],
+	): void | Promise<void>;
+	/**
 	 * Who pays for a cloud browser session that `agentId` opens. `agentId` can be
 	 * this agent or one of its sub-agents. Return `undefined` to bill the agent, as
 	 * for a project agent. An error stops the session from opening.
@@ -660,6 +672,9 @@ export interface SystemAgentBackgroundJobRequest {
 	context?: string;
 }
 
+/** What happened to one cloud browser login when its session ended. */
+export type SystemAgentCloudBrowserLoginResult = CloudBrowserLoginSaveResult;
+
 /** A background job that ended: it completed, failed, timed out or was cancelled. */
 export type SystemAgentEndedBackgroundJob = Pick<
 	AgentBackgroundJob,
@@ -667,6 +682,7 @@ export type SystemAgentEndedBackgroundJob = Pick<
 	| 'title'
 	| 'status'
 	| 'subAgentId'
+	| 'childThreadId'
 	| 'result'
 	| 'error'
 	| 'files'

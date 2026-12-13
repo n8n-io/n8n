@@ -54,6 +54,7 @@ import type {
 	SystemAgentCloudBrowserAllowedCredentials,
 	SystemAgentCloudBrowserAttribution,
 	SystemAgentCloudBrowserCredentialPolicy,
+	SystemAgentCloudBrowserLoginResult,
 	SystemAgentCloudBrowserSiteApprovalPolicy,
 	SystemAgentDelegatedRunUsageReport,
 	SystemAgentDelegatedSideCallUsageReport,
@@ -234,6 +235,15 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		{ jobId: string; allowed: SystemAgentCloudBrowserAllowedCredentials }
 	>();
 
+	/**
+	 * What happened to the logins of each browser job, by the job's thread, until the job's result
+	 * reaches the Assistant.
+	 */
+	private readonly cloudBrowserLoginsByJobThread = new Map<
+		string,
+		SystemAgentCloudBrowserLoginResult[]
+	>();
+
 	constructor(
 		logger: Logger,
 		globalConfig: GlobalConfig,
@@ -317,6 +327,15 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		return isSavedLoginAllowed(this.settingsService.getCloudBrowserSavedLoginPolicy(), domain);
 	}
 
+	onCloudBrowserLoginsSettled(
+		agentId: string,
+		threadId: string,
+		results: SystemAgentCloudBrowserLoginResult[],
+	): void {
+		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return;
+		this.cloudBrowserLoginsByJobThread.set(threadId, results);
+	}
+
 	/**
 	 * A session of the browser sub-agent uses the Assistant credits: the gateway bills the
 	 * Assistant thread, and the job's thread is the task.
@@ -359,7 +378,15 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		for (const [jobThreadId, { jobId }] of this.allowedCredentialsByJobThread) {
 			if (endedJobIds.has(jobId)) this.allowedCredentialsByJobThread.delete(jobThreadId);
 		}
-		return formatBackgroundJobResults(jobs);
+		const loginsByJobThread = new Map(
+			jobs.flatMap(({ childThreadId }) => {
+				const logins = childThreadId && this.cloudBrowserLoginsByJobThread.get(childThreadId);
+				if (!childThreadId || !logins) return [];
+				this.cloudBrowserLoginsByJobThread.delete(childThreadId);
+				return [[childThreadId, logins] as const];
+			}),
+		);
+		return formatBackgroundJobResults(jobs, loginsByJobThread);
 	}
 
 	/** A sub-agent runs on the main model of the thread's owner, as a turn does. */

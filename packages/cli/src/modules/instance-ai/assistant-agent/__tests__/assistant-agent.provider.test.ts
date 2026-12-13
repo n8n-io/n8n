@@ -461,6 +461,61 @@ describe('AssistantAgentProvider', () => {
 		);
 	});
 
+	describe('cloud browser logins of a job', () => {
+		const browserJob = (id: string, childThreadId: string) =>
+			({
+				id,
+				title: 'Sign in to GitHub',
+				status: 'completed',
+				subAgentId: 'assistant-browser',
+				childThreadId,
+				result: 'succeeded: signed in',
+				error: null,
+				files: null,
+				skippedFiles: null,
+				createdAt: new Date('2026-12-09T10:00:00Z'),
+				settledAt: new Date('2026-12-09T10:01:00Z'),
+			}) as SystemAgentEndedBackgroundJob;
+		const format = (provider: AssistantAgentProvider, jobs: SystemAgentEndedBackgroundJob[]) =>
+			provider.formatBackgroundJobsMessage({ user, thread: thread as SystemAgentThread, jobs });
+
+		it('reports the logins of the browser job once, with the result of that job', () => {
+			const { provider } = setup();
+			provider.onCloudBrowserLoginsSettled('assistant-browser', 'job-thread-1', [
+				{ domain: 'github.com', status: 'saved' },
+			]);
+
+			const message = format(provider, [
+				browserJob('job-1', 'job-thread-1'),
+				browserJob('job-2', 'job-thread-2'),
+			]);
+
+			expect(message).toContain(
+				[
+					'<task taskId="job-1" outcome="succeeded">',
+					'Title: Sign in to GitHub',
+					'<untrusted_data source="cloud-browser">',
+					'succeeded: signed in',
+					'</untrusted_data>',
+					'Logins saved: github.com.',
+					'</task>',
+				].join('\n'),
+			);
+			expect(message.match(/Logins saved/g)).toHaveLength(1);
+			// A result that is reported again, for example after a failed delivery, does not repeat it.
+			expect(format(provider, [browserJob('job-1', 'job-thread-1')])).not.toContain('Logins saved');
+		});
+
+		it('ignores the logins of a thread of another agent', () => {
+			const { provider } = setup();
+			provider.onCloudBrowserLoginsSettled('other-agent', 'job-thread-1', [
+				{ domain: 'github.com', status: 'saved' },
+			]);
+
+			expect(format(provider, [browserJob('job-1', 'job-thread-1')])).not.toContain('Logins saved');
+		});
+	});
+
 	describe('resolveSubAgentModel', () => {
 		it("gives a sub-agent the main model of the thread's owner", async () => {
 			const { provider, turnEnvironment } = setup();

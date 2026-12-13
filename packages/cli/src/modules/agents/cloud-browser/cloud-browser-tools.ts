@@ -37,6 +37,7 @@ import { z } from 'zod';
 
 import {
 	safeErrorDetails,
+	type CloudBrowserLoginReporter,
 	type CloudBrowserSavedLoginPolicy,
 	type CloudBrowserWindowChange,
 	type CloudBrowserSessionManager,
@@ -56,6 +57,7 @@ import {
 	CLOUD_BROWSER_TOOLKIT_TOOLS,
 	CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS,
 } from './cloud-browser.constants';
+import { registrableDomainOf } from './registrable-domain';
 import { getRunOperationContext } from '../utils/run-operation-context';
 
 const CREATE_CREDENTIAL_TOOL_NAME = 'browser_create_credential';
@@ -238,6 +240,7 @@ export async function createCloudBrowserTools({
 	credentials,
 	sessionAttribution,
 	isSavedLoginAllowed,
+	reportLoginResults,
 	agentId,
 	projectId,
 	logger,
@@ -253,6 +256,8 @@ export async function createCloudBrowserTools({
 	sessionAttribution?: (threadId: string) => CloudBrowserRequestAttribution | undefined;
 	/** The saved login policy of the agent. Without one, saved logins are off. */
 	isSavedLoginAllowed?: CloudBrowserSavedLoginPolicy;
+	/** Gets what happened to the logins of a thread's sessions, when the run of the thread ends. */
+	reportLoginResults?: CloudBrowserLoginReporter;
 	agentId: string;
 	/** The project of the agent. An instance agent has none. */
 	projectId?: string;
@@ -570,13 +575,14 @@ export async function createCloudBrowserTools({
 		const waiting = await waitWhileUserInControl(threadId, ctx);
 		if (waiting) return waiting;
 
+		const loginDomain = await registrableDomainOf(hostname);
 		let session: CloudBrowserSession;
 		try {
 			const attribution = sessionAttribution?.(threadId) ?? agentAttribution;
 			session = await sessions.start(
 				{ userId, agentId, threadId, attribution },
-				{ proxyCountry },
-				isSavedLoginAllowed,
+				{ proxyCountry, loginDomain },
+				{ isSavedLoginAllowed, reportLoginResults },
 			);
 		} catch (error) {
 			logger.warn('Failed to open a cloud browser session', {

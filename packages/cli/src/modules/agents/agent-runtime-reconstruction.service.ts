@@ -1657,6 +1657,8 @@ export class AgentRuntimeReconstructionService {
 						return false;
 					}
 				},
+				reportLoginResults: async (threadId, results) =>
+					await systemAgent?.onCloudBrowserLoginsSettled?.(agentId, threadId, results),
 				agentId,
 				projectId,
 				logger: this.logger,
