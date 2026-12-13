@@ -289,7 +289,7 @@ describe('AgentModelPicker', () => {
 		renderComponent({
 			props: {
 				models: [...models, model({ id: 'sonnet', name: 'Sonnet', provider: 'anthropic' })],
-				selected: null,
+				selected: option('anthropic', { id: 'sonnet' }),
 				providers,
 			},
 		});
@@ -304,6 +304,24 @@ describe('AgentModelPicker', () => {
 		await user.click(within(anthropic).getByTestId('agent-model-picker-provider-checkbox'));
 
 		expect(showAll).toHaveTextContent('3');
+		// The selected model of a hidden provider leaves the suggestions too.
+		expect(within(dialog).queryByRole('option', { name: /Sonnet/ })).toBeNull();
 		expect(within(dialog).getByTestId('agent-model-picker-providers')).toHaveTextContent('1');
+	});
+
+	it('should emit the credential chosen in the sub-menu of a provider', async () => {
+		const user = userEvent.setup();
+		const { emitted } = renderComponent({ props: { models, selected: null, providers } });
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
+		(await screen.findByRole('menuitem', { name: /^OpenAI/ })).focus();
+		// The keyboard opens the sub-menu on its first credential, Gateway credits.
+		await user.keyboard('{ArrowRight}');
+		await screen.findByRole('menuitem', { name: 'OpenAI account' });
+		await user.keyboard('{ArrowDown}{Enter}');
+
+		expect(emitted('selectCredential')).toEqual([['openai', 'openai-1']]);
 	});
 });

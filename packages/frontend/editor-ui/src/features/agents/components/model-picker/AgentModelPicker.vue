@@ -120,9 +120,12 @@ const presetRows = computed(() =>
 	})),
 );
 
-/** The selected model first when it is not a suggestion, so the active model is always in view. */
+/**
+ * The selected model first when it is not a suggestion, so the active model is in view.
+ * A hidden provider hides its selected model too. The trigger still shows it.
+ */
 const suggestionRows = computed(() => {
-	const model = selectedModel.value;
+	const model = visibleModels.value.find((candidate) => candidate.key === selectedKey.value);
 	if (!model || presetRows.value.some((row) => row.model.key === model.key)) {
 		return presetRows.value;
 	}

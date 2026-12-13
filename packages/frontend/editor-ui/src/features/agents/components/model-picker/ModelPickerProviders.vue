@@ -128,7 +128,10 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 
 		<template #item-leading="{ item, ui }">
 			<span :class="[ui.class, $style.leading]">
-				<!-- The menu item owns the checked state. This box shows it and takes the click. -->
+				<!--
+					A row with a sub-menu has no checked state for assistive tech, so the label
+					says it. This box shows the state and takes the click.
+				-->
 				<span
 					v-if="item.checkbox"
 					:class="$style.checkbox"
@@ -152,7 +155,18 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 
 		<template #item-label="{ item, ui }">
 			<span :class="[ui.class, $style.label]">
-				<N8nText size="medium" color="text-dark">{{ item.label }}</N8nText>
+				<N8nText size="medium" color="text-dark">
+					{{ item.label }}
+					<span v-if="item.checkbox" :class="$style.srOnly">
+						{{
+							i18n.baseText(
+								item.checked
+									? 'agents.modelPicker.provider.shown'
+									: 'agents.modelPicker.provider.hidden',
+							)
+						}}
+					</span>
+				</N8nText>
 				<N8nText v-if="item.data?.description" size="xsmall" color="text-light">
 					{{ item.data.description }}
 				</N8nText>
@@ -181,6 +195,12 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/utils';
+
+.srOnly {
+	@include utils.utils-sr-only;
+}
+
 .leading {
 	display: flex;
 	align-items: center;
