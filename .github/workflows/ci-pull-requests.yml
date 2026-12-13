@@ -63,7 +63,7 @@ jobs:
       commit_sha: ${{ steps.commit-sha.outputs.sha }}
       affected_base: ${{ steps.affected-base.outputs.sha }}
       affected_head: ${{ steps.affected-base.outputs.head }}
-      typecheck_shards: ${{ steps.typecheck-shards.outputs.shards }}
+      typecheck_filters: ${{ steps.typecheck-scope.outputs.filters }}
       lockfile_base: ${{ steps.affected-base.outputs.lockfile-base }}
       # The merge base, or the last green commit when this run tests only the newer commits.
       diff_base: ${{ steps.ci-filter.outputs.diff-base }}
@@ -133,10 +133,9 @@ jobs:
         if: fromJSON(steps.ci-filter.outputs.results).ci
         run: node scripts/turbo-critical-path.mjs >> "$GITHUB_STEP_SUMMARY"
 
-      # Resolve the scope once on the checkout that already has the Git history.
-      # Split the work only when both shards have uncached checks.
-      - name: Plan typecheck shards
-        id: typecheck-shards
+      # Use the checkout that already has the Git history for --affected.
+      - name: Select packages to typecheck
+        id: typecheck-scope
         if: fromJSON(steps.ci-filter.outputs.results).ci
         shell: bash
         env:
@@ -146,7 +145,8 @@ jobs:
           # Turbo can fail to write a large JSON plan directly to a pipe on Linux.
           plan="$RUNNER_TEMP/typecheck-plan.json"
           pnpm turbo run typecheck ${TURBO_SCM_BASE:+--affected} --dry=json > "$plan"
-          node .github/scripts/typecheck-shards.mjs < "$plan" >> "$GITHUB_OUTPUT"
+          jq -er '[.tasks[] | select(.task == "typecheck" and .command != "<NONEXISTENT>")
+            | "--filter=" + .package] | "filters=" + join(" ")' "$plan" >> "$GITHUB_OUTPUT"
 
       # Generated here because a reusable workflow cannot resolve its own matrix.
       # PRs and the merge queue run SQLite plus the primary Postgres leg.
@@ -222,40 +222,29 @@ jobs:
     secrets: inherit
 
   typecheck:
-    name: ${{ matrix.name }}
+    name: Typecheck
     if: needs.install-and-build.outputs.ci == 'true'
-    runs-on: ${{ matrix.filters && 'blacksmith-4vcpu-bmi-n8n' || 'ubuntu-slim' }}
+    runs-on: ${{ needs.install-and-build.outputs.typecheck_filters && 'blacksmith-8vcpu-bmi-n8n' || 'ubuntu-slim' }}
     needs: [install-and-build, format-check]
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.install-and-build.outputs.typecheck_shards) }}
     env:
-      # Two workers fit on each runner. The editor runs alone with its own 12 GB heap cap.
+      # The 8-vCPU runner has enough memory to check the editor alongside other packages.
       NODE_OPTIONS: --max-old-space-size=6144
+      TYPECHECK_FILTERS: ${{ needs.install-and-build.outputs.typecheck_filters }}
     steps:
       - name: No affected packages
-        if: ${{ !matrix.filters }}
+        if: env.TYPECHECK_FILTERS == ''
         run: echo 'Turbo selected no type checks.'
 
       - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
-        if: matrix.filters
+        if: env.TYPECHECK_FILTERS != ''
         with:
           ref: ${{ needs.install-and-build.outputs.commit_sha }}
 
       - name: Set up Node.js and run type checks
-        if: matrix.filters
+        if: env.TYPECHECK_FILTERS != ''
         uses: ./.github/actions/setup-nodejs
         with:
-          build-command: pnpm turbo run typecheck --concurrency=2 ${{ matrix.filters }}
-
-      - name: Check remaining packages after the editor
-        if: matrix.afterEditor
-        env:
-          FRONTEND_FILTERS: ${{ matrix.afterEditor }}
-        run: |
-          read -ra filters <<< "$FRONTEND_FILTERS"
-          pnpm turbo run typecheck --concurrency=2 "${filters[@]}"
+          build-command: pnpm turbo run typecheck --concurrency=6 ${{ env.TYPECHECK_FILTERS }}
 
   lint:
     name: Lint
