@@ -389,14 +389,18 @@ catalogs:
     eslint-plugin-storybook: ^10.5.10
     storybook: ^10.5.10
   typescript:
-    tsdown: ^0.22.8
+    tsdown: ^0.23.10
+    typescript: 7.1.1-rc
+  # The Instance AI diagnostics worker imports typescript/unstable/async in the sandbox.
+  # Match SANDBOX_TYPESCRIPT_VERSION until the worker moves to the 7.1 API.
+  typescript-sandbox:
     typescript: 7.0.2
   # Side-by-side TS7: tsgo `tsc` for typecheck/build, plus the real TS6 JS API
   # (as `typescript`) for tooling that needs the programmatic compiler API —
   # e.g. @typescript-eslint/typescript-estree, which TS7 does not yet provide.
   # See scripts/typescript-migration/README.md "Choosing the TypeScript catalog".
   typescript-tooling:
-    '@typescript/native': 'npm:typescript@7.0.2'
+    '@typescript/native': 'npm:typescript@7.1.1-rc'
     typescript: 'npm:@typescript/typescript6@6.0.2'
   undici-v6:
     undici: ^6.29.2
