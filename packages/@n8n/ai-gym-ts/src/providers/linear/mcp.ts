@@ -6,7 +6,7 @@ import type { StoredRecord } from '../../core/store';
 // The definitions of the reference Gym, as data. The conformance test checks each of them
 // against the golden file, field by field.
 import LINEAR_MCP_TOOLS from './mcp-tools.json';
-import { unauthorized } from './graphql';
+import { labelIds, unauthorized } from './graphql';
 import { findIssue, findTeam, findUser, issueIndex, KIND, str } from './world';
 
 /**
@@ -301,7 +301,7 @@ function listIssues(context: ServiceContext, args: Record<string, unknown>): Too
 				str(record?.type).toLowerCase() === state;
 			if (!matchesState) return false;
 		}
-		if (label && !issueLabelIds(issue).some((id) => labelMatches(context, id, label))) {
+		if (label && !labelIds(issue).some((id) => labelMatches(context, id, label))) {
 			return false;
 		}
 		if (query) {
@@ -352,12 +352,6 @@ function getIssue(context: ServiceContext, args: Record<string, unknown>): ToolO
 	const issue = findIssue(context, arg(args, 'id', 96));
 	if (!issue) return notFound('Issue');
 	return done(renderIssue(context, issue, 'full'));
-}
-
-function issueLabelIds(issue: StoredRecord): string[] {
-	return str(issue.labelIds)
-		.split(',')
-		.filter((id) => id !== '');
 }
 
 /** A string argument as the reference Gym reads it into a buffer of `max` bytes. */
@@ -428,7 +422,7 @@ function renderIssue(context: ServiceContext, issue: StoredRecord, mode: IssueMo
 		slaBreachesAt: null,
 		status: state?.name ?? null,
 		statusType: state?.type ?? null,
-		labels: issueLabelIds(issue).flatMap((id) => {
+		labels: labelIds(issue).flatMap((id) => {
 			const name = str(store.get(KIND.label, id)?.name);
 			return name ? [name] : [];
 		}),
