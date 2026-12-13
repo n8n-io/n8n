@@ -20,7 +20,10 @@ import type { IBinaryData } from 'n8n-workflow';
 import type { ImportedSandboxFile } from '../agent-sandbox-files.service';
 import type { AgentTurnRequest } from '../agent-turn-execution.service';
 import type { BackgroundJobReceipt } from '../background/agent-background-job.service';
-import type { CloudBrowserRequestAttribution } from '../cloud-browser/cloud-browser-session-provider';
+import type {
+	CloudBrowserRequestAttribution,
+	CloudBrowserSiteApprovalPolicy,
+} from '../cloud-browser/cloud-browser-session-provider';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import type { ToolRegistry } from '../tool-registry';
@@ -44,6 +47,9 @@ export type { AgentExecutionThread as SystemAgentThread } from '../entities/agen
 
 /** Who pays for a cloud browser session. See `cloudBrowserSessionAttribution`. */
 export type { CloudBrowserRequestAttribution as SystemAgentCloudBrowserAttribution } from '../cloud-browser/cloud-browser-session-provider';
+
+/** How the cloud browser handles site approval. See `cloudBrowserSiteApprovalPolicy`. */
+export type { CloudBrowserSiteApprovalPolicy as SystemAgentCloudBrowserSiteApprovalPolicy } from '../cloud-browser/cloud-browser-session-provider';
 
 /** The stream chunks that a system-agent provider sees through `onChunk`. */
 export type { AgentExecutionStreamChunk, SteeredMessageEvent } from '../types/agent-steering';
@@ -142,6 +148,17 @@ interface SystemAgentTurnBase<TLease> {
 	 * continues after the turn ends.
 	 */
 	startBackgroundJob(request: SystemAgentBackgroundJobRequest): Promise<BackgroundJobReceipt>;
+	/**
+	 * The background jobs of the thread that have not ended: running, waiting for the user, or paused.
+	 * Empty when the jobs cannot be read.
+	 */
+	listRunningBackgroundJobs(): Promise<SystemAgentRunningBackgroundJob[]>;
+}
+
+/** A background job of the thread that has not ended. */
+export interface SystemAgentRunningBackgroundJob {
+	id: string;
+	title: string;
 }
 
 /** The sandbox files feature of project agents, as a system-agent turn uses it. */
@@ -437,8 +454,8 @@ export interface SystemAgentProvider<TLease = unknown> {
 	readonly name: string;
 	/**
 	 * Sub-agents that this agent starts as background jobs, and the only ones it can start.
-	 * Each is an instance agent: its row is made with the agent's row, and the runtime builds
-	 * it from `config`.
+	 * Each is an instance agent: its row is made when its first job starts, and the runtime
+	 * builds it from `config`.
 	 */
 	readonly subAgents?: ReadonlyArray<{ id: string; name: string; config: StoredAgentConfig }>;
 	/** The sandbox workspace source. Without a source, the turns of the agent have no sandbox. */
@@ -528,6 +545,13 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 * run gets no browser tools.
 	 */
 	isCloudBrowserEnabled?(agentId: string): boolean | Promise<boolean>;
+	/**
+	 * The site approval policy of the cloud browser of `agentId`. Read at each browser call.
+	 * Without this hook, it is "require_approval".
+	 */
+	cloudBrowserSiteApprovalPolicy?(
+		agentId: string,
+	): CloudBrowserSiteApprovalPolicy | Promise<CloudBrowserSiteApprovalPolicy>;
 	/**
 	 * Who pays for a cloud browser session that `agentId` opens. `agentId` can be
 	 * this agent or one of its sub-agents. Return `undefined` to bill the agent, as

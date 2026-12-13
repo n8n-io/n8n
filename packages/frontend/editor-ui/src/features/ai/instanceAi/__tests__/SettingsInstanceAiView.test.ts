@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ref } from 'vue';
-import { fireEvent, waitFor } from '@testing-library/vue';
+import { fireEvent, screen, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { flushPromises } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -115,13 +116,16 @@ const renderSearchDialog = ({ props }: { props: Record<string, unknown> }) =>
 	renderConnectionDialog({ props: { kind: 'search', ...props } });
 
 async function selectOption(select: HTMLElement, label: string) {
-	const listboxId = select.querySelector('input')?.getAttribute('aria-controls');
-	expect(listboxId).toBeTruthy();
-	const option = Array.from(
-		document.getElementById(listboxId!)?.querySelectorAll('[role="option"]') ?? [],
-	).find((element) => element.textContent === label);
-	expect(option).toBeDefined();
-	await fireEvent.click(option!);
+	// N8nSelect2 portals the menu and mounts it when the trigger opens.
+	await userEvent.click(select);
+	const option = await waitFor(() => {
+		const match = Array.from(document.querySelectorAll('[data-test-id="select-item"]')).find(
+			(element) => element.textContent?.includes(label),
+		);
+		expect(match).toBeTruthy();
+		return match as HTMLElement;
+	});
+	await userEvent.click(option);
 }
 
 function setPlanName(settingsStore: ReturnType<typeof useSettingsStore>, planName: string) {
@@ -258,14 +262,16 @@ describe('SettingsInstanceAiView', () => {
 				],
 			});
 
-			const { findByTestId, findByText, queryByText } = renderModelDialog({
+			const { findByTestId } = renderModelDialog({
 				props: { open: true },
 			});
 			const existing = await findByTestId('n8n-agent-model-existing-credential-select');
-			await fireEvent.click(existing.querySelector('input')!);
+			await userEvent.click(existing);
 
-			expect(await findByText('Backup model · Anthropic')).toBeInTheDocument();
-			expect(queryByText('Current model · OpenAI')).toBeNull();
+			expect(
+				await screen.findByRole('option', { name: 'Backup model · Anthropic' }),
+			).toBeInTheDocument();
+			expect(screen.queryByRole('option', { name: 'Current model · OpenAI' })).toBeNull();
 		});
 
 		it('does not show an empty credential selector during fresh setup', async () => {
@@ -799,23 +805,22 @@ describe('SettingsInstanceAiView', () => {
 			vi.spyOn(store, 'save').mockResolvedValue(true);
 			vi.spyOn(store, 'verifyModel').mockResolvedValue({ ok: true });
 
-			const { findByTestId, findByText, getByTestId } = renderComponent();
+			const { findByTestId, getByTestId } = renderComponent();
 			await fireEvent.click(getByTestId('n8n-agent-model-row'));
 
 			const providerInput = await findByTestId('n8n-agent-model-provider-input');
 			const apiKeyInput = getByTestId('n8n-agent-model-api-key-input');
 			const modelField = getByTestId('n8n-agent-model-name-input');
-			const modelInput =
-				modelField.tagName === 'INPUT'
-					? (modelField as HTMLInputElement)
-					: modelField.querySelector('input')!;
 			expect(providerInput.querySelector('input') ?? providerInput).toBeDisabled();
 			expect(apiKeyInput.querySelector('input') ?? apiKeyInput).toBeDisabled();
-			expect(modelInput).not.toBeDisabled();
+			expect(modelField).not.toHaveAttribute('data-disabled');
 
-			await fireEvent.click(modelInput);
-			await fireEvent.click(
-				await findByText('claude-opus-5-5 · instanceAi.onboarding.recommended'),
+			const modelTrigger = modelField.querySelector('button') ?? modelField;
+			await userEvent.click(modelTrigger);
+			await userEvent.click(
+				await screen.findByRole('option', {
+					name: 'claude-opus-5-5 · instanceAi.onboarding.recommended',
+				}),
 			);
 			await fireEvent.click(getByTestId('n8n-agent-model-dialog-save'));
 			await waitFor(() => expect(store.draft).toMatchObject({ modelName: 'claude-opus-5-5' }));
@@ -1202,16 +1207,16 @@ describe('SettingsInstanceAiView', () => {
 			await fireEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.web'));
 			await waitFor(() => expect(getByTestId('n8n-agent-permission-fetchUrl')).toBeVisible());
 
-			const lockedInput = getByTestId('n8n-agent-permission-fetchUrl').querySelector('input');
-			const openInput = getByTestId('n8n-agent-permission-webSearch').querySelector('input');
+			const lockedSelect = getByTestId('n8n-agent-permission-fetchUrl');
+			const openSelect = getByTestId('n8n-agent-permission-webSearch');
 			const reason = getByTestId('n8n-agent-permission-group-web-env-reason');
-			expect(lockedInput).toBeDisabled();
-			expect(openInput).not.toBeDisabled();
+			expect(lockedSelect).toBeDisabled();
+			expect(openSelect).not.toBeDisabled();
 			expect(reason).toHaveTextContent('settings.n8nAgent.permissions.envManaged');
 			// The locked select can't take focus to open its tooltip, so screen readers get the reason.
 			expect(reason.id).not.toBe('');
-			expect(lockedInput).toHaveAttribute('aria-describedby', reason.id);
-			expect(openInput).not.toHaveAttribute('aria-describedby');
+			expect(lockedSelect).toHaveAttribute('aria-describedby', reason.id);
+			expect(openSelect).not.toHaveAttribute('aria-describedby');
 
 			await fireEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.folders'));
 			await waitFor(() => expect(getByTestId('n8n-agent-permission-createFolder')).toBeVisible());
@@ -1350,6 +1355,8 @@ describe('SettingsInstanceAiView', () => {
 				const setField = vi.spyOn(store, 'setField');
 				const save = vi.spyOn(store, 'save').mockResolvedValue(true);
 				const { getByTestId } = renderComponent();
+				// The page load replaces the select. Open it after that load finishes.
+				await flushPromises();
 
 				await selectOption(
 					getByTestId('n8n-agent-saved-logins-mode'),
@@ -1486,7 +1493,7 @@ describe('SettingsInstanceAiView', () => {
 
 				const { getByTestId } = renderComponent();
 
-				expect(getByTestId('n8n-agent-saved-logins-mode').querySelector('input')).toBeDisabled();
+				expect(getByTestId('n8n-agent-saved-logins-mode')).toHaveAttribute('data-disabled');
 			});
 
 			it.each(['off', 'all'] as const)('hides the site list in the %s mode', (mode) => {
@@ -1811,31 +1818,22 @@ describe('SettingsInstanceAiView', () => {
 		});
 
 		it('offers only always_allow and blocked for createPreference', async () => {
-			// N8nSelect (element-plus) teleports its option list to the document
-			// body and only mounts it once open, so the options never show up in
-			// `select.textContent`. Open the select and read the teleported list
-			// instead of the select's own DOM subtree.
-			const { getByTestId, getByLabelText } = renderComponent();
+			// The menu is portaled and mounts when the trigger opens.
+			const { getByTestId, getByLabelText, queryAllByText } = renderComponent();
 			await fireEvent.click(
 				getByLabelText('Toggle settings.n8nAgent.permissions.group.preferences'),
 			);
 			const select = await waitFor(() => getByTestId('n8n-agent-permission-createPreference'));
 			expect(select).toBeVisible();
 
-			const input = select.querySelector('input')!;
-			await fireEvent.click(input);
-			const listboxId = input.getAttribute('aria-controls');
-			const options = await waitFor(() => {
-				const listbox = document.getElementById(listboxId!);
-				expect(listbox).not.toBeNull();
-				return Array.from(listbox!.querySelectorAll('[role="option"]')).map(
-					(option) => option.textContent,
-				);
-			});
-			expect(options).toEqual([
-				'settings.n8nAgent.permissions.alwaysAllow',
-				'settings.n8nAgent.permissions.blocked',
-			]);
+			await userEvent.click(select);
+			await waitFor(() =>
+				expect(queryAllByText('settings.n8nAgent.permissions.alwaysAllow').length).toBeGreaterThan(
+					0,
+				),
+			);
+			expect(queryAllByText('settings.n8nAgent.permissions.blocked').length).toBeGreaterThan(0);
+			expect(queryAllByText('settings.n8nAgent.permissions.needsApproval')).toHaveLength(0);
 		});
 	});
 
@@ -1966,8 +1964,8 @@ describe('SettingsInstanceAiView', () => {
 			await waitFor(() => expect(getByTestId('n8n-agent-permission-createFolder')).toBeVisible());
 
 			const select = getByTestId('n8n-agent-permission-createFolder');
-			await fireEvent.click(select.querySelector('input')!);
-			await fireEvent.click(getAllByText('settings.n8nAgent.permissions.alwaysAllow')[0]);
+			await userEvent.click(select);
+			await userEvent.click(getAllByText('settings.n8nAgent.permissions.alwaysAllow')[0]);
 
 			expect(setPermission).toHaveBeenCalledWith('createFolder', 'always_allow');
 			expect(save).toHaveBeenCalled();

@@ -52,6 +52,7 @@ import { nanoid } from 'nanoid';
 import type {
 	SystemAgentAfterThreadDeletion,
 	SystemAgentCloudBrowserAttribution,
+	SystemAgentCloudBrowserSiteApprovalPolicy,
 	SystemAgentDelegatedRunUsageReport,
 	SystemAgentDelegatedSideCallUsageReport,
 	SystemAgentEndedBackgroundJob,
@@ -249,6 +250,18 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			this.settingsService.isCloudBrowserEnabled() &&
 			(await this.postHogClient.getFeatureFlagForInstance(INSTANCE_AI_CLOUD_BROWSER_FLAG)) === true
 		);
+	}
+
+	/** The browser is supported on this instance and enabled for the browser sub-agent. */
+	private async isCloudBrowserAvailableForTurn(turn: SystemAgentTurn<AssistantSandboxLease>) {
+		return (
+			turn.cloudBrowserSupported && (await this.isCloudBrowserEnabled(ASSISTANT_BROWSER_AGENT_ID))
+		);
+	}
+
+	/** From the "Fetch URLs" permission of Settings > Assistant, which the local browser also uses. */
+	cloudBrowserSiteApprovalPolicy(): SystemAgentCloudBrowserSiteApprovalPolicy {
+		return this.settingsService.getPermissions().fetchUrl;
 	}
 
 	/**
@@ -1027,6 +1040,12 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			temporaryWorkflowMarkers: createThreadTemporaryWorkflowMarkers(turn.memory, turn.thread.id),
 			getProjectId: async () => turn.thread.projectId,
 			eventBus,
+			// The `<running-tasks>` block of the user's message. The title tells the Assistant which task it is.
+			getRunningBackgroundTasks: async () =>
+				(await turn.listRunningBackgroundJobs()).map(({ id, title }) => ({
+					role: title,
+					taskId: id,
+				})),
 			// Keeps the trace open until the observer and reflector of the turn finish.
 			...(trace?.context.onMemoryTaskEvent
 				? { onMemoryTaskEvent: trace.context.onMemoryTaskEvent }
@@ -1097,10 +1116,18 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					lease ? await this.workspace.getWorkspace(lease, context) : undefined,
 			},
 			cloudBrowser: {
-				isAvailable: async () =>
-					turn.cloudBrowserSupported &&
-					(await this.isCloudBrowserEnabled(ASSISTANT_BROWSER_AGENT_ID)),
-				startTask: async (input) => await startCloudBrowserTask(turn, input),
+				isAvailable: async () => await this.isCloudBrowserAvailableForTurn(turn),
+				startTask: async (input) => {
+					// The admin or the feature flag can turn the browser off while the turn runs.
+					if (!(await this.isCloudBrowserAvailableForTurn(turn))) {
+						return { status: 'rejected', message: 'The browser is no longer available.' };
+					}
+					// A blocked task would refuse every site, so it does not start.
+					if (this.cloudBrowserSiteApprovalPolicy() === 'blocked') {
+						return { status: 'rejected', message: 'Browser access blocked by admin.' };
+					}
+					return await startCloudBrowserTask(turn, input);
+				},
 			},
 		};
 	}

@@ -1,6 +1,7 @@
 import type { INodeCredentials } from 'n8n-workflow';
+import { NodeConnectionTypes } from 'n8n-workflow';
 
-import type { TriggerStepConfig, V1NodeStepConfig } from './types';
+import type { SubNode, TriggerStepConfig, V1NodeStepConfig } from './types';
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -24,7 +25,25 @@ export function isV1NodeStepConfig(config: unknown): config is V1NodeStepConfig 
 		isRecord(config.parameters) &&
 		typeof config.continueOnFail === 'boolean' &&
 		(config.alwaysOutputData === undefined || config.alwaysOutputData === true) &&
-		(config.credentials === undefined || isNodeCredentials(config.credentials))
+		(config.credentials === undefined || isNodeCredentials(config.credentials)) &&
+		(config.subNodes === undefined ||
+			(Array.isArray(config.subNodes) && config.subNodes.every(isSubNode)))
+	);
+}
+
+function isSubNode(value: unknown): value is SubNode {
+	if (!isRecord(value)) return false;
+	return (
+		typeof value.id === 'string' &&
+		typeof value.name === 'string' &&
+		value.name.length > 0 &&
+		typeof value.connectionType === 'string' &&
+		value.connectionType.length > 0 &&
+		value.connectionType !== NodeConnectionTypes.Main &&
+		typeof value.connectionIndex === 'number' &&
+		Number.isInteger(value.connectionIndex) &&
+		value.connectionIndex >= 0 &&
+		isV1NodeStepConfig(value.config)
 	);
 }
 

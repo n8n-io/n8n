@@ -449,6 +449,13 @@ export abstract class AgentChatIntegration {
 	readonly maxMessageLength: number | undefined = undefined;
 
 	/**
+	 * How long a message from another bot must go without an edit before the
+	 * agent answers it, for platforms where bots stream by post-and-edit and the
+	 * first post holds only the first chunk. `undefined` (default) answers at once.
+	 */
+	readonly botMessageSettleMs: number | undefined = undefined;
+
+	/**
 	 * True when this integration is an internal channel (e.g. the in-app n8n
 	 * chat) that must not appear in the public integrations catalog or the
 	 * add-trigger UI.

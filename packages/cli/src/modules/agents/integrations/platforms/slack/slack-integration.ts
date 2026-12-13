@@ -79,6 +79,11 @@ export class SlackIntegration extends AgentChatIntegration {
 	// mentions that the adapter expands to user IDs.
 	readonly maxMessageLength = 11_000;
 
+	// Agents stream into Slack by posting the first chunk and editing it every
+	// `SLACK_STREAMING_OPTIONS.streamingUpdateIntervalMs`. Wait out a few edit
+	// intervals so another agent answers the whole reply, not its first word.
+	readonly botMessageSettleMs = 4_000;
+
 	readonly builderGuidance = {
 		capabilities: [
 			'Receive Slack mentions and messages as agent triggers.',

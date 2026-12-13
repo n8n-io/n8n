@@ -34,6 +34,7 @@ import { AgentSandboxFilesService } from '../agent-sandbox-files.service';
 import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
 import { chatErrorCode, emitChunkEvents } from '../agent-sse-stream';
 import { AgentTurnExecutionService, type AgentTurnRequest } from '../agent-turn-execution.service';
+import { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import {
 	type BackgroundSubAgentRunContext,
 	SubAgentBackgroundRunner,
@@ -52,7 +53,6 @@ import {
 	type AgentExecutionThreadKeyset,
 	type AgentExecutionThreadKeysetPage,
 } from '../repositories/agent-execution-thread.repository';
-import { AgentRepository } from '../repositories/agent.repository';
 import { AgentThreadGrantRepository } from '../repositories/agent-thread-grant.repository';
 import type { StoredAttachmentRef } from '../types/agent-chat-attachment';
 import type { AgentExecutionAdmission } from '../types/agent-queued-message';
@@ -68,6 +68,7 @@ import {
 } from '../utils/agent-thread-access';
 import { canUseSystemAgent } from './system-agent-access';
 import { SystemAgentHostEventChannel } from './system-agent-host-events';
+import { SystemAgentRegistrationService } from './system-agent-registration.service';
 import { SystemAgentRegistry } from './system-agent-registry';
 import type {
 	SystemAgentAfterThreadDeletion,
@@ -183,10 +184,11 @@ export class SystemAgentExecutionService {
 		private readonly fileBridge: AgentFileBridge,
 		private readonly binaryDataAccess: BinaryDataAccessService,
 		private readonly backgroundRunner: SubAgentBackgroundRunner,
-		private readonly agentRepository: AgentRepository,
+		private readonly agentRegistrationService: SystemAgentRegistrationService,
 		private readonly credentialsService: CredentialsService,
 		private readonly agentRunTracing: AgentRunTracingService,
 		private readonly cloudBrowserAvailability: CloudBrowserAvailabilityService,
+		private readonly backgroundJobService: AgentBackgroundJobService,
 	) {}
 
 	resourceIdFor(user: Pick<User, 'id'>): string {
@@ -1147,21 +1149,41 @@ export class SystemAgentExecutionService {
 		user: User,
 		resourceId: string,
 		turnExecution: TurnExecution,
-	): Pick<SystemAgentStartTurn, 'startBackgroundJob'> {
+	): Pick<SystemAgentStartTurn, 'startBackgroundJob' | 'listRunningBackgroundJobs'> {
 		return {
+			listRunningBackgroundJobs: async () => {
+				try {
+					const jobs = await this.backgroundJobService.listCurrentGroupForThread(
+						thread.agentId,
+						thread.id,
+						{ includePaused: true },
+					);
+					return jobs
+						.filter(({ status }) => ['running', 'suspended', 'paused'].includes(status))
+						.map(({ id, title }) => ({ id, title }));
+				} catch (error) {
+					// The list only informs the agent, so the turn continues without it.
+					this.logger.warn('Failed to list the running background jobs of a system agent thread', {
+						agentId: thread.agentId,
+						threadId: thread.id,
+						error: error instanceof Error ? error.message : String(error),
+					});
+					return [];
+				}
+			},
 			startBackgroundJob: async ({ subAgentId, title, goal, context }) => {
-				const isDeclared = provider.subAgents?.some((subAgent) => subAgent.id === subAgentId);
-				if (!isDeclared) {
+				const subAgent = provider.subAgents?.find(({ id }) => id === subAgentId);
+				if (!subAgent) {
 					throw new NotFoundError(`"${subAgentId}" is not a sub-agent of this agent`);
 				}
 
-				const agent = await this.agentRepository.findInstanceAgentById(subAgentId);
-				if (!agent) {
-					throw new NotFoundError(`Sub-agent "${subAgentId}" not found`);
-				}
-				if (!agent.schema) {
-					throw new UserError(`Sub-agent "${subAgentId}" has no config`);
-				}
+				// The first job makes the row, so instances that never start a job have none.
+				await this.agentRegistrationService.ensureInstanceAgent(
+					subAgent.id,
+					subAgent.name,
+					subAgent.config,
+					'first-use',
+				);
 
 				return await this.backgroundRunner.spawn(
 					{

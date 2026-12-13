@@ -20,6 +20,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 import type { AgentChatAttachmentService } from '../../agent-chat-attachment.service';
 import type { AgentChatExecutionService } from '../../agent-chat-execution.service';
 import type { AgentRunTracingService } from '../../agent-run-tracing.service';
+import type { AgentBackgroundJobService } from '../../background/agent-background-job.service';
 import type { CloudBrowserAvailabilityService } from '../../cloud-browser/cloud-browser-availability.service';
 import { AgentConversationStateService } from '../../agent-conversation-state.service';
 import { AgentFormattedTurnError } from '../../agent-formatted-turn.error';
@@ -39,14 +40,12 @@ import type {
 } from '../../agent-turn-execution.service';
 import { AgentsCredentialProvider } from '../../adapters/agents-credential-provider';
 import type { SubAgentBackgroundRunner } from '../../background/sub-agent-background-runner';
-import type { Agent } from '../../entities/agent.entity';
 import type { AgentChatAttachment } from '../../entities/agent-chat-attachment.entity';
 import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../../entities/agent-execution-thread.entity';
 import { ExecutionRecorder, type TimelineEvent } from '../../execution-recorder';
 import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
 import type { N8nMemory, N8nMemoryImpl } from '../../integrations/n8n-memory';
-import type { AgentRepository } from '../../repositories/agent.repository';
 import type { AgentThreadGrantRepository } from '../../repositories/agent-thread-grant.repository';
 import type {
 	AgentExecutionRepository,
@@ -58,6 +57,7 @@ import type { AgentTurnFinalizeOutcome, FormattedTurnError } from '../../types/a
 import { systemChatMemoryResourceId } from '../../utils/agent-memory-scope';
 import { executionToMessagesDto } from '../../utils/execution-to-message-mapper';
 import { SystemAgentExecutionService } from '../system-agent-execution.service';
+import type { SystemAgentRegistrationService } from '../system-agent-registration.service';
 import { SystemAgentRegistry } from '../system-agent-registry';
 import type {
 	SystemAgentProvider,
@@ -138,7 +138,7 @@ function setup(
 	const binaryDataAccess = mock<BinaryDataAccessService>();
 	binaryDataAccess.assertIsAllowed.mockRejectedValue(new Error('not allowed'));
 	const backgroundRunner = mock<SubAgentBackgroundRunner>();
-	const agentRepository = mock<AgentRepository>();
+	const registration = mock<SystemAgentRegistrationService>();
 	const credentialsService = mock<CredentialsService>();
 	attachmentService.findSystemAgentThreadFileByBinary.mockResolvedValue(null);
 
@@ -194,6 +194,7 @@ function setup(
 	const logger = mock<Logger>();
 	const agentRunTracing = mock<AgentRunTracingService>();
 	agentRunTracing.build.mockResolvedValue(undefined);
+	const backgroundJobService = mock<AgentBackgroundJobService>();
 	const cloudBrowserAvailability = mock<CloudBrowserAvailabilityService>();
 	cloudBrowserAvailability.isSupportedOnInstance.mockReturnValue(true);
 	const service = new SystemAgentExecutionService(
@@ -216,16 +217,18 @@ function setup(
 		fileBridge,
 		binaryDataAccess,
 		backgroundRunner,
-		agentRepository,
+		registration,
 		credentialsService,
 		agentRunTracing,
 		cloudBrowserAvailability,
+		backgroundJobService,
 	);
 
 	return {
 		service,
 		logger,
 		agentRunTracing,
+		backgroundJobService,
 		cloudBrowserAvailability,
 		provider,
 		handle,
@@ -250,7 +253,7 @@ function setup(
 		fileBridge,
 		binaryDataAccess,
 		backgroundRunner,
-		agentRepository,
+		registration,
 	};
 }
 
@@ -662,12 +665,53 @@ describe('SystemAgentExecutionService', () => {
 		});
 	});
 
+	describe('listRunningBackgroundJobs', () => {
+		it('lists the jobs of the thread that have not ended', async () => {
+			const { service, provider, backgroundJobService } = setup([textChunk]);
+			const jobOf = (id: string, status: AgentBackgroundJob['status']) =>
+				mock<Awaited<ReturnType<AgentBackgroundJobService['listCurrentGroupForThread']>>[number]>({
+					id,
+					title: `Task ${id}`,
+					status,
+				});
+			backgroundJobService.listCurrentGroupForThread.mockResolvedValue([
+				jobOf('running', 'running'),
+				jobOf('suspended', 'suspended'),
+				jobOf('paused', 'paused'),
+				jobOf('completed', 'completed'),
+				jobOf('failed', 'failed'),
+				jobOf('cancelled', 'cancelled'),
+			]);
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await expect(turn.listRunningBackgroundJobs()).resolves.toEqual([
+				{ id: 'running', title: 'Task running' },
+				{ id: 'suspended', title: 'Task suspended' },
+				{ id: 'paused', title: 'Task paused' },
+			]);
+			expect(backgroundJobService.listCurrentGroupForThread).toHaveBeenCalledWith(
+				AGENT_ID,
+				'thread-1',
+				{ includePaused: true },
+			);
+		});
+
+		it('lists no jobs when they cannot be read, so the turn continues', async () => {
+			const { service, provider, backgroundJobService } = setup([textChunk]);
+			backgroundJobService.listCurrentGroupForThread.mockRejectedValue(new Error('db down'));
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await expect(turn.listRunningBackgroundJobs()).resolves.toEqual([]);
+		});
+	});
+
 	describe('startBackgroundJob', () => {
 		const request = { subAgentId: 'sub-agent-1', title: 'Find the price', goal: 'Open the page' };
 
 		it('starts a job for an instance sub-agent under the turn', async () => {
-			const { service, provider, backgroundRunner, agentRepository } = setup([textChunk]);
-			agentRepository.findInstanceAgentById.mockResolvedValue(mock<Agent>());
+			const { service, provider, backgroundRunner, registration } = setup([textChunk]);
 			backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
 			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 			const turn = provider.prepareTurn.mock.calls[0][0];
@@ -675,7 +719,12 @@ describe('SystemAgentExecutionService', () => {
 			const receipt = await turn.startBackgroundJob({ ...request, context: 'Use EUR' });
 
 			expect(receipt).toEqual({ status: 'started', jobId: 'job-1' });
-			expect(agentRepository.findInstanceAgentById).toHaveBeenCalledWith('sub-agent-1');
+			expect(registration.ensureInstanceAgent).toHaveBeenCalledWith(
+				'sub-agent-1',
+				'Sub-agent',
+				{ name: 'Sub-agent', model: '', instructions: 'Do the task.' },
+				'first-use',
+			);
 			expect(backgroundRunner.spawn).toHaveBeenCalledWith(
 				{
 					subAgentId: 'sub-agent-1',
@@ -704,43 +753,30 @@ describe('SystemAgentExecutionService', () => {
 		});
 
 		it('refuses a sub-agent that the provider does not declare', async () => {
-			const { service, provider, backgroundRunner, agentRepository } = setup([textChunk]);
-			agentRepository.findInstanceAgentById.mockResolvedValue(mock<Agent>());
+			const { service, provider, backgroundRunner, registration } = setup([textChunk]);
 			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 			const turn = provider.prepareTurn.mock.calls[0][0];
 
 			await expect(
 				turn.startBackgroundJob({ ...request, subAgentId: 'other-instance-agent' }),
 			).rejects.toThrow(NotFoundError);
-			expect(agentRepository.findInstanceAgentById).not.toHaveBeenCalled();
+			expect(registration.ensureInstanceAgent).not.toHaveBeenCalled();
 			expect(backgroundRunner.spawn).not.toHaveBeenCalled();
 		});
 
-		it('refuses a declared sub-agent that has no instance agent row', async () => {
-			const { service, provider, backgroundRunner, agentRepository } = setup([textChunk]);
-			agentRepository.findInstanceAgentById.mockResolvedValue(null);
+		it('starts no job when the row of the sub-agent cannot be made', async () => {
+			const { service, provider, backgroundRunner, registration } = setup([textChunk]);
+			registration.ensureInstanceAgent.mockRejectedValue(new Error('project agent'));
 			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 			const turn = provider.prepareTurn.mock.calls[0][0];
 
-			await expect(turn.startBackgroundJob(request)).rejects.toThrow(NotFoundError);
-			expect(backgroundRunner.spawn).not.toHaveBeenCalled();
-		});
-
-		it('refuses a declared sub-agent whose row has no config', async () => {
-			const { service, provider, backgroundRunner, agentRepository } = setup([textChunk]);
-			agentRepository.findInstanceAgentById.mockResolvedValue(mock<Agent>({ schema: null }));
-			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
-			const turn = provider.prepareTurn.mock.calls[0][0];
-
-			await expect(turn.startBackgroundJob(request)).rejects.toThrow(
-				'Sub-agent "sub-agent-1" has no config',
-			);
+			await expect(turn.startBackgroundJob(request)).rejects.toThrow('project agent');
 			expect(backgroundRunner.spawn).not.toHaveBeenCalled();
 		});
 
 		it('links a job of a resume turn to the execution of that turn', async () => {
 			const context = setup([textChunk]);
-			const { service, provider, backgroundRunner, agentRepository } = context;
+			const { service, provider, backgroundRunner } = context;
 			context.checkpointStorage.findSuspendedForThread.mockResolvedValue(
 				suspendedCheckpoint() as never,
 			);
@@ -749,7 +785,6 @@ describe('SystemAgentExecutionService', () => {
 				config.onExecutionStarted?.('exec-2', 'thread-1', []);
 				yield textChunk;
 			});
-			agentRepository.findInstanceAgentById.mockResolvedValue(mock<Agent>());
 			backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
 			const { done } = await service.resume({
 				agentId: AGENT_ID,
