@@ -133,6 +133,11 @@ const requestUserActionInputSchema = z.object({
 		.describe(
 			'One sentence that tells the user what to do, for example "Sign in to Ledgerly so I can create the API key."',
 		),
+	isLoginRequest: z
+		.boolean()
+		.describe(
+			'true when the user must sign in to the site. The user can then save the login for the next tasks. false for any other step.',
+		),
 });
 
 /** Each field carries the error message the model sees when it is invalid. */
@@ -644,7 +649,7 @@ export async function createCloudBrowserTools({
 		.resume(agentUserActionResumeSchema)
 		.handler(
 			async (
-				{ reason },
+				{ reason, isLoginRequest },
 				ctx: InterruptibleToolContext<AgentUserActionSuspendPayload, AgentUserActionResumePayload>,
 			) => {
 				const threadId = ctx.persistence?.threadId;
@@ -667,7 +672,7 @@ export async function createCloudBrowserTools({
 
 				// The user took control before the agent asked, so the agent only waits for them.
 				const userTookControl = sessions.isUserInControl(threadId);
-				if (!sessions.requestUserTakeover(threadId)) {
+				if (!sessions.requestUserTakeover(threadId, { isLoginRequest })) {
 					const closedReason = sessions.closedReason(threadId);
 					throw new OperationalError(
 						closedReason ? SESSION_CLOSED_MESSAGES[closedReason] : NO_SESSION_MESSAGE,
@@ -679,6 +684,7 @@ export async function createCloudBrowserTools({
 						type: 'userAction',
 						reason,
 						expiresAt: userControlDeadline(),
+						...(isLoginRequest && { isLoginRequest }),
 						...(userTookControl ? { requestedBy: 'user' as const } : {}),
 					},
 					{ resumeSchema: agentUserActionResumeSchema },

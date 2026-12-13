@@ -8,6 +8,7 @@ import type { BrowserToolkit, ConnectionState, SecretsBuffer } from '@n8n/mcp-br
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { AiGatewayCloudBrowserSessionProvider } from './ai-gateway-cloud-browser-session-provider';
+import { registrableDomainOf } from './registrable-domain';
 import type {
 	CloudBrowserLoginProfile,
 	CloudBrowserSession,
@@ -117,6 +118,8 @@ type SessionControl =
 	| { controlledBy: 'agent' }
 	| {
 			controlledBy: 'user';
+			/** The agent asked the user to sign in. The user can then save the login. */
+			isLoginRequest: boolean;
 			/** A tool call of the agent waits for the user to give control back. */
 			agentWaitingForUser: boolean;
 			/** The agent was told to wait for the user instead of ending its run. */
@@ -212,6 +215,63 @@ export class CloudBrowserSessionManager {
 		await this.withLock(threadId, async () => await this.end(threadId));
 	}
 
+	/**
+	 * The user's most recently used saved login for `domain`. Waits for a start or release of the
+	 * thread first, so a login that a release deletes is gone. A failed lookup is only logged:
+	 * the session then opens without a saved login.
+	 */
+	async findSavedLogin(
+		threadId: string,
+		userId: string,
+		domain: string,
+	): Promise<CloudBrowserLoginProfile | undefined> {
+		await this.locks.get(threadId);
+		try {
+			const [savedLogin] = await this.selectProvider().listSavedLoginProfiles({ userId }, domain);
+			return savedLogin;
+		} catch (error) {
+			this.logger.warn(
+				'Failed to find a saved cloud browser login, opening the session without one',
+				{
+					threadId,
+					...safeErrorDetails(error),
+				},
+			);
+			return undefined;
+		}
+	}
+
+	/**
+	 * The login that the user can save now in the thread's session, and the date of their saved
+	 * login for the site that a save replaces. Nothing when they cannot save one. Only the user
+	 * who started the session gets it.
+	 */
+	async getLoginToSave(
+		threadId: string,
+		userId: string,
+	): Promise<{ domain: string; replacesSavedLoginFrom?: Date } | undefined> {
+		const connected = this.sessions.get(threadId);
+		if (!connected || !(await this.canSaveLogin(connected, userId))) return undefined;
+		const domain = connected.loginProfile?.domain;
+		if (!domain) return undefined;
+		// A save replaces the user's saved login for the site, so the user is told before they save.
+		const savedLogin = await this.findSavedLogin(threadId, userId, domain);
+		return { domain, ...(savedLogin?.savedAt && { replacesSavedLoginFrom: savedLogin.savedAt }) };
+	}
+
+	/**
+	 * Marks the login of the thread's session to be saved when the session ends. Returns false
+	 * when the user cannot save it.
+	 */
+	async markLoginToSave(threadId: string, userId: string): Promise<boolean> {
+		const connected = this.sessions.get(threadId);
+		if (!connected || !(await this.canSaveLogin(connected, userId))) return false;
+		// The session can end while the checks run. Its login profile is then settled already.
+		if (this.sessions.get(threadId) !== connected) return false;
+		connected.saveLoginOnEnd = true;
+		return true;
+	}
+
 	/** Returns what happened to the logins of the thread's ended sessions, once. */
 	drainLoginSaveResults(threadId: string): CloudBrowserLoginSaveResult[] {
 		const results = this.loginSaveResults.get(threadId) ?? new Map();
@@ -232,11 +292,12 @@ export class CloudBrowserSessionManager {
 	 * Gives the user control of the thread's session when the agent asks for it. The agent's
 	 * call then waits for the user. Returns false when the thread has no session.
 	 */
-	requestUserTakeover(threadId: string): boolean {
+	requestUserTakeover(threadId: string, { isLoginRequest = false } = {}): boolean {
 		const connected = this.sessions.get(threadId);
 		if (!connected) return false;
 		connected.sessionControl = {
 			controlledBy: 'user',
+			isLoginRequest,
 			agentWaitingForUser: true,
 			agentToldToWait: false,
 		};
@@ -254,6 +315,7 @@ export class CloudBrowserSessionManager {
 		if (connected.sessionControl.controlledBy === 'agent') {
 			connected.sessionControl = {
 				controlledBy: 'user',
+				isLoginRequest: false,
 				agentWaitingForUser: false,
 				agentToldToWait: false,
 			};
@@ -400,12 +462,20 @@ export class CloudBrowserSessionManager {
 		if (!connected.toolkit.connection.isConnected) {
 			return { status: 'closed', reason: 'connectionLost' };
 		}
+		const { loginProfile } = connected;
 		return {
 			status: 'live',
 			liveViewUrl,
 			userInControl: connected.sessionControl.controlledBy === 'user',
 			sessionId: connected.session.id,
 			windowId,
+			...(loginProfile && {
+				loginProfile: {
+					domain: loginProfile.domain,
+					...(loginProfile.savedAt && { savedAt: loginProfile.savedAt.toISOString() }),
+					...(connected.saveLoginOnEnd && { willBeSavedOnSessionEnd: true }),
+				},
+			}),
 		};
 	}
 
@@ -577,6 +647,24 @@ export class CloudBrowserSessionManager {
 		}
 		await this.releaseWithProvider(connected.provider, connected.scope, connected.session.id);
 		await this.settleLoginProfile(connected, keepLoginProfile);
+	}
+
+	/**
+	 * Whether the user can save the login that they made in the session: the agent asked them to
+	 * sign in, the session has a new login profile, the policy allows its site now, and the page
+	 * is on that site. Otherwise n8n cannot tell where they signed in. A sign-in through another
+	 * site (SSO) comes back to the site, so the check still holds for it.
+	 */
+	private async canSaveLogin(connected: ConnectedSession, userId: string): Promise<boolean> {
+		const { loginProfile, sessionControl, scope } = connected;
+		if (scope.userId !== userId) return false;
+		if (!loginProfile || loginProfile.savedAt || connected.saveLoginOnEnd) return false;
+		if (sessionControl.controlledBy !== 'user' || !sessionControl.isLoginRequest) return false;
+		if (!(await connected.isSavedLoginAllowed(loginProfile.domain))) return false;
+		const windowId = currentWindow(connected);
+		const pageUrl = windowId === undefined ? undefined : connected.adapter.getPageUrl(windowId);
+		if (!pageUrl || !URL.canParse(pageUrl)) return false;
+		return (await registrableDomainOf(new URL(pageUrl).hostname)) === loginProfile.domain;
 	}
 
 	/**

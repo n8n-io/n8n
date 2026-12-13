@@ -2,6 +2,7 @@ import {
 	type AgentBackgroundJobsResponse,
 	AgentChatCancelDto,
 	type CloudBrowserLiveView,
+	type CloudBrowserLoginToSave,
 	SystemAgentChatMessageDto,
 	type AgentChatMessagesResponse,
 	AgentChatQueueReorderDto,
@@ -476,6 +477,33 @@ export class SystemAgentChatController {
 	}
 
 	/**
+	 * The login that the user can save in the cloud browser of a background job, before they give
+	 * control back. It is empty when they cannot save one. Only the user who opened the browser
+	 * gets it.
+	 */
+	@Get('/:agentId/chat/:threadId/background-tasks/:jobId/cloud-browser/login-to-save')
+	async getBackgroundJobCloudBrowserLoginToSave(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string; jobId: string }>,
+	): Promise<CloudBrowserLoginToSave> {
+		const { agentId, threadId, jobId } = req.params;
+		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
+		const job = await this.backgroundJobService.findJobOfThread(agentId, thread.id, jobId);
+		if (!job) throw new NotFoundError('Background job not found');
+		if (!job.childThreadId) return {};
+		const loginToSave = await this.cloudBrowserSessions.getLoginToSave(
+			job.childThreadId,
+			req.user.id,
+		);
+		if (!loginToSave) return {};
+		return {
+			domain: loginToSave.domain,
+			...(loginToSave.replacesSavedLoginFrom && {
+				replacesSavedLoginFrom: loginToSave.replacesSavedLoginFrom.toISOString(),
+			}),
+		};
+	}
+
+	/**
 	 * Give control of the cloud browser of a background job back to the agent. When the job
 	 * waits for the user, this answers it, so the agent continues. The page can show the job
 	 * as running while it already waits, so the server decides.
@@ -490,6 +518,11 @@ export class SystemAgentChatController {
 		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
 		const job = await this.backgroundJobService.findJobOfThread(agentId, thread.id, jobId);
 		if (!job) throw new NotFoundError('Background job not found');
+		// Marked while the user still has control. The login is saved when the session ends.
+		const loginWillBeSaved =
+			payload.shouldSaveLogin === true && job.childThreadId
+				? await this.cloudBrowserSessions.markLoginToSave(job.childThreadId, req.user.id)
+				: false;
 		const openSuspension =
 			job.status === 'suspended' && !job.pauseRequestId
 				? await this.backgroundJobService.getOpenSuspension(job)
@@ -505,7 +538,7 @@ export class SystemAgentChatController {
 		} else if (job.childThreadId) {
 			this.cloudBrowserSessions.returnControlToAgent(job.childThreadId, payload.note);
 		}
-		return { userInControl: false };
+		return { userInControl: false, loginWillBeSaved };
 	}
 
 	@Get('/:agentId/chat/:threadId/usage')
