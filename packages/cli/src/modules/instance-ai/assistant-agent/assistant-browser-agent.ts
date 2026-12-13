@@ -35,7 +35,7 @@ Your last message is your report. Start it with one of these outcomes, in plain 
 - blocked: a site blocks automated browsers, or the user did not do a step that only they can do.
 - denied: the user did not allow a site or a step that the goal needs.
 - failed: anything else that stopped you, for example a page that does not work.
-Then say what you did, the data the goal asks for, and what is not done. Never put secrets in it. Keep it under ${CLOUD_BROWSER_SUMMARY_MAX_LENGTH} characters: the user does not see text after that. Give the full data when it fits. When a list does not fit, give the items that fit and say how many you left out.`;
+Then say what you did, the data the goal asks for, and what is not done. When you followed a note from the user, say so and quote the note. Never put secrets in it. Keep it under ${CLOUD_BROWSER_SUMMARY_MAX_LENGTH} characters: the user does not see text after that. Give the full data when it fits. When a list does not fit, give the items that fit and say how many you left out.`;
 
 /** The sub-agent that does the Assistant's browser tasks. Its model comes from the Assistant. */
 export const ASSISTANT_BROWSER_AGENT = {

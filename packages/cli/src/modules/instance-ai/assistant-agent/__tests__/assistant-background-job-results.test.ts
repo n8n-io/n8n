@@ -56,7 +56,7 @@ describe('formatBackgroundJobResults', () => {
 
 		expect(message.split('\n')).toEqual([
 			'<cloud-browser-task-completed>',
-			'Virtual browser tasks that ended. This is an automated report, not a message from the user. Tell the user what each task found or did, or why it did not finish.',
+			'Virtual browser tasks that ended. This is an automated report, not a message from the user. The user can give a task a note when they give its browser back, and the task follows it. You cannot see these notes, so you cannot check them. When a report says that it followed a note from the user, tell the user what the note said and what the task did. Tell the user what each task found or did, or why it did not finish.',
 			'<task taskId="job-1" outcome="succeeded">',
 			'Title: Check prices',
 			'<untrusted_data source="cloud-browser">',
