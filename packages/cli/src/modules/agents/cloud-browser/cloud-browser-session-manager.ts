@@ -49,11 +49,19 @@ interface ConnectedSession {
 	pendingCalls: number;
 	sessionControl: SessionControl;
 	/**
-	 * Secrets captured from pages of this session, by credentials key and then by field.
-	 * They stay in this process and go with the session.
+	 * Secrets captured from pages of this session, by credentials key. They stay in this
+	 * process and go with the session.
 	 */
-	secrets: Map<string, Map<string, string>>;
+	secrets: Map<string, CapturedSecrets>;
 	idleTimer?: NodeJS.Timeout;
+}
+
+/** The secrets of one credentials key. */
+interface CapturedSecrets {
+	/** The values by field. */
+	fields: Map<string, string>;
+	/** The hostnames of the pages that the values came from, so the user can check them. */
+	sourceHostnames: Set<string>;
 }
 
 /**
@@ -245,19 +253,29 @@ export class CloudBrowserSessionManager {
 	/**
 	 * The secrets buffer of the thread's session, or `undefined` without a session. Read it in
 	 * the function given to `use`, so it belongs to the session that the call runs on.
+	 * A value captured through it is recorded as coming from `pageHostname`.
 	 */
-	secretsBuffer(threadId: string): SecretsBuffer | undefined {
+	secretsBuffer(threadId: string, pageHostname?: string): SecretsBuffer | undefined {
 		const secrets = this.sessions.get(threadId)?.secrets;
 		if (!secrets) return undefined;
 		return {
 			capture(credentialsKey, field, value) {
-				const fields = secrets.get(credentialsKey) ?? new Map<string, string>();
-				fields.set(field, value);
-				secrets.set(credentialsKey, fields);
+				const captured = secrets.get(credentialsKey) ?? {
+					fields: new Map<string, string>(),
+					sourceHostnames: new Set<string>(),
+				};
+				captured.fields.set(field, value);
+				if (pageHostname) captured.sourceHostnames.add(pageHostname);
+				secrets.set(credentialsKey, captured);
 			},
-			getFields: (credentialsKey) => secrets.get(credentialsKey),
+			getFields: (credentialsKey) => secrets.get(credentialsKey)?.fields,
 			clear: (credentialsKey) => secrets.delete(credentialsKey),
 		};
+	}
+
+	/** The hostnames of the pages that the secrets of `credentialsKey` came from. */
+	secretSourceHostnames(threadId: string, credentialsKey: string): string[] {
+		return [...(this.sessions.get(threadId)?.secrets.get(credentialsKey)?.sourceHostnames ?? [])];
 	}
 
 	/** How many windows the session of the thread has open. */

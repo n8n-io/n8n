@@ -38,6 +38,8 @@ export const CLOUD_BROWSER_TOOLKIT_TOOLS: ReadonlySet<string> = new Set([
 	// Windows. A site opens a window itself; the agent can only list and close them.
 	'browser_tab_list',
 	'browser_tab_close',
+	// Credentials. A captured secret stays in the session, and the model never sees it.
+	'browser_capture_secret',
 ]);
 
 /** Whether the tool is a cloud browser tool. Its session lives in the memory of one process. */

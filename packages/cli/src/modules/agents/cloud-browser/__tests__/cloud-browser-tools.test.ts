@@ -158,6 +158,7 @@ describe('createCloudBrowserTools', () => {
 	it('gives the model the start tool and only the allowed browser tools', () => {
 		expect(tools.map((tool) => tool.name).sort()).toEqual([
 			'browser_back',
+			'browser_capture_secret',
 			'browser_click',
 			'browser_console',
 			'browser_content',
@@ -311,6 +312,67 @@ describe('createCloudBrowserTools', () => {
 		expect(await callTool('browser_back', {})).toEqual(
 			failedWith('This browser tool is not available.'),
 		);
+	});
+
+	describe('browser_capture_secret', () => {
+		const buffer = { capture: vi.fn(), getFields: vi.fn(), clear: vi.fn() };
+		const captureInput = { credentialsKey: 'openai', field: 'apiKey', element: { ref: 'e12' } };
+
+		beforeEach(() => {
+			sessions.secretsBuffer.mockReturnValue(buffer);
+			windowUrls.set('page-1', 'https://example.com/api-keys');
+		});
+
+		it('gives the capture the secrets buffer of the session, with the hostname of the page', async () => {
+			const execute = openSessionWith('browser_capture_secret', {
+				content: [{ type: 'text', text: '{"ok":true,"fieldsCaptured":["apiKey"]}' }],
+			});
+
+			const output = await callTool('browser_capture_secret', captureInput);
+
+			expect(sessions.secretsBuffer).toHaveBeenCalledWith('thread-1', 'example.com');
+			expect(execute).toHaveBeenCalledWith(
+				expect.objectContaining(captureInput),
+				expect.objectContaining({ secretsBuffer: buffer }),
+			);
+			expect(output).toEqual(modelText('{"ok":true,"fieldsCaptured":["apiKey"]}'));
+		});
+
+		it('records no hostname for a page whose address has none', async () => {
+			windowUrls.set('page-1', 'not a url');
+			openSessionWith('browser_capture_secret', { content: [] });
+
+			await callTool('browser_capture_secret', captureInput);
+
+			expect(sessions.secretsBuffer).toHaveBeenCalledWith('thread-1', undefined);
+		});
+
+		it('asks before it captures on a hostname the user has not allowed', async () => {
+			currentHostname = 'platform.openai.com';
+			const execute = openSessionWith('browser_capture_secret', { content: [] });
+
+			const output = await callTool('browser_capture_secret', captureInput);
+
+			expect(output).toBe(suspended);
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					toolName: 'browser_capture_secret',
+					kind: 'cloud-browser-hostname',
+					hostname: 'platform.openai.com',
+				}),
+				expect.anything(),
+			);
+			expect(execute).not.toHaveBeenCalled();
+		});
+
+		it('captures nothing when the thread has no session', async () => {
+			expect(await callTool('browser_capture_secret', captureInput)).toEqual(
+				failedWith(
+					'No browser session is open. Call browser_start_session with a URL to open a session.',
+				),
+			);
+			expect(sessions.secretsBuffer).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('browser_start_session', () => {

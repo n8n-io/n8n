@@ -632,6 +632,42 @@ describe('CloudBrowserSessionManager', () => {
 			expect(buffer?.getFields('openai')).toBeUndefined();
 		});
 
+		it('records the hostnames that the secrets of each credentials key came from', async () => {
+			await manager.start(scope);
+
+			manager.secretsBuffer('thread-1', 'platform.openai.com')?.capture('openai', 'apiKey', 'sk');
+			manager.secretsBuffer('thread-1', 'auth.openai.com')?.capture('openai', 'orgId', 'org');
+			manager.secretsBuffer('thread-1', 'platform.openai.com')?.capture('openai', 'apiKey', 'sk');
+			manager.secretsBuffer('thread-1', 'github.com')?.capture('github', 'token', 'ghp');
+
+			expect(manager.secretSourceHostnames('thread-1', 'openai')).toEqual([
+				'platform.openai.com',
+				'auth.openai.com',
+			]);
+			expect(manager.secretSourceHostnames('thread-1', 'github')).toEqual(['github.com']);
+		});
+
+		it('records no hostname for a capture without one', async () => {
+			await manager.start(scope);
+
+			manager.secretsBuffer('thread-1')?.capture('openai', 'apiKey', 'sk');
+
+			expect(manager.secretSourceHostnames('thread-1', 'openai')).toEqual([]);
+		});
+
+		it('forgets the hostnames of a credentials key when it is cleared or its session ends', async () => {
+			await manager.start(scope);
+			const buffer = manager.secretsBuffer('thread-1', 'platform.openai.com');
+			buffer?.capture('openai', 'apiKey', 'sk');
+			buffer?.capture('github', 'token', 'ghp');
+
+			buffer?.clear('openai');
+
+			expect(manager.secretSourceHostnames('thread-1', 'openai')).toEqual([]);
+			await manager.release('thread-1');
+			expect(manager.secretSourceHostnames('thread-1', 'github')).toEqual([]);
+		});
+
 		it('empties the buffer when the session is released as idle', async () => {
 			await manager.start(scope);
 			const buffer = manager.secretsBuffer('thread-1');
