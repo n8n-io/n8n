@@ -14,7 +14,6 @@ export const linear: ServiceDefinition = {
 	mintCredential(_context, token, secret) {
 		return {
 			service: 'linear',
-			type: 'linearApi',
 			account: VIEWER.email,
 			apiKey: token,
 			signingSecret: secret,

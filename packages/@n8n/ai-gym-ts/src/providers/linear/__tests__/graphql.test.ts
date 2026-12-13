@@ -62,6 +62,13 @@ describe('Linear GraphQL API', () => {
 			body: { query, ...(variables ? { variables } : {}) },
 		});
 
+	it('mints a credential with no type field, which names the sign-in type', async () => {
+		const credential = await tenant.mintCredential('linear');
+
+		expect(credential).not.toHaveProperty('type');
+		expect(credential).toMatchObject({ service: 'linear', apiKey: credential.token });
+	});
+
 	const teamId = async () => {
 		const teams = bodyOf(await gql(TEAMS, { first: 50, after: null })).data?.teams as {
 			nodes: Array<{ id: string }>;
