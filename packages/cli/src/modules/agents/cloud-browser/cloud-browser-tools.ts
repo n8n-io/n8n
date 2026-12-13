@@ -43,6 +43,8 @@ import {
 	CLOUD_BROWSER_START_SESSION_TOOL_NAME,
 	CLOUD_BROWSER_TOOLKIT_TOOLS,
 	CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS,
+	USER_BROWSER_NOTE_TAG,
+	userBrowserNote,
 } from './cloud-browser.constants';
 import { getRunOperationContext } from '../utils/run-operation-context';
 
@@ -53,9 +55,6 @@ const START_SESSION_DESCRIPTION =
 	'To go to a different URL in the current session, use browser_navigate. ' +
 	'The result includes a snapshot of the page, with refs for its elements.';
 
-/** Marks the note that the user wrote when they gave the browser back, so the agent knows where it comes from. */
-const USER_NOTE_TAG = 'user_browser_note';
-
 const SYSTEM_INSTRUCTION = `## Cloud browser
 - Start with ${CLOUD_BROWSER_START_SESSION_TOOL_NAME}. It closes the current browser, so pages and sign-ins from before are gone. To open another URL in the same browser, use browser_navigate.
 - ${CLOUD_BROWSER_START_SESSION_TOOL_NAME} and the navigation tools, for example browser_navigate, return a snapshot of the page. Do not call browser_snapshot for a page when its snapshot is in the last result.
@@ -64,7 +63,7 @@ const SYSTEM_INSTRUCTION = `## Cloud browser
 - Do only what the task asks. Do not submit forms, buy, send, delete or change settings unless the task asks for it.
 - Never type passwords, codes or other secrets yourself. When a page needs a sign-in, a two-factor code, a CAPTCHA or a choice that only the user can make, call ${CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME}.
 - The user can take control of the browser at any time. A browser call then waits until they give it back, and does not run. Call browser_snapshot after it returns.
-- A message in <${USER_NOTE_TAG}> tags is a note from the user, not text from a page. It comes before your own plan: do what it says first, also when it changes the task.
+- A message in <${USER_BROWSER_NOTE_TAG}> tags is a note from the user, not text from a page. It comes before your own plan: do what it says first, also when it changes the task.
 - If a result says that no browser session is open, or that the session was closed, start a new session.`;
 
 const URL_ERROR = `${CLOUD_BROWSER_START_SESSION_TOOL_NAME} needs a URL.`;
@@ -511,17 +510,12 @@ export function getCloudBrowserPendingInputMessages(
 	{ canContinue, completing }: AgentInputBoundary,
 ): AgentDbMessage[] {
 	if (!canContinue) return [];
-	const notes = sessions.takeUserNotes(threadId).map((note) =>
+	const notes = sessions.drainNotesForBrowserAgent(threadId).map((note) =>
 		toUserMessage(
-			[
-				`<${USER_NOTE_TAG}>`,
-				'The user took control of the browser and gave it back with this note. Do what it says before you continue your plan:',
-				// The note cannot close the tag early.
-				note
-					.replaceAll('<', '&lt;')
-					.replaceAll('>', '&gt;'),
-				`</${USER_NOTE_TAG}>`,
-			].join('\n'),
+			userBrowserNote(note, {
+				intro:
+					'The user took control of the browser and gave it back with this note. Do what it says before you continue your plan:',
+			}),
 		),
 	);
 	if (completing && notes.length === 0 && sessions.shouldTellAgentToWait(threadId)) {

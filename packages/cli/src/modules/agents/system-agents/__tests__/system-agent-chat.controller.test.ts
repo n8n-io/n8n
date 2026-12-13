@@ -869,6 +869,10 @@ describe('SystemAgentChatController', () => {
 				});
 				// The resumed tool call gives control back and keeps the note.
 				expect(cloudBrowserSessions.returnControlToAgent).not.toHaveBeenCalled();
+				expect(cloudBrowserSessions.addNoteForAssistant).toHaveBeenCalledWith(
+					job.id,
+					'Use the work account.',
+				);
 			});
 
 			it.each([
@@ -894,7 +898,25 @@ describe('SystemAgentChatController', () => {
 					'child-thread-1',
 					'Done.',
 				);
+				expect(cloudBrowserSessions.addNoteForAssistant).toHaveBeenCalledWith(job.id, 'Done.');
 				expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
+			});
+
+			it('keeps no note for the result when the user wrote none', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({}));
+
+				await controller.returnBackgroundJobCloudBrowserControl(
+					request(jobParams),
+					mock<Response>(),
+					{},
+				);
+
+				expect(cloudBrowserSessions.returnControlToAgent).toHaveBeenCalledWith(
+					'child-thread-1',
+					undefined,
+				);
+				expect(cloudBrowserSessions.addNoteForAssistant).not.toHaveBeenCalled();
 			});
 		});
 

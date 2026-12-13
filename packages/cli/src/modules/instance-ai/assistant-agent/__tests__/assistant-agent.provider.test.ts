@@ -25,6 +25,7 @@ import type {
 	SystemAgentThread,
 	SystemAgentThreadScope,
 } from '@/modules/agents/system-agents/system-agent.types';
+import type { CloudBrowserSessionManager } from '@/modules/agents/cloud-browser/cloud-browser-session-manager';
 import type { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import type { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 
@@ -130,6 +131,8 @@ function setup() {
 	const globalConfig = mock<GlobalConfig>({ ai: {}, agents: { tracingRecordAssistant: false } });
 	const eventService = mock<EventService>();
 	const postHogClient = mock<PostHogClient>();
+	const cloudBrowserSessions = mock<CloudBrowserSessionManager>();
+	cloudBrowserSessions.drainNotesForAssistant.mockReturnValue([]);
 	const provider = new AssistantAgentProvider(
 		logger,
 		globalConfig,
@@ -151,8 +154,10 @@ function setup() {
 		usageService,
 		eventService,
 		postHogClient,
+		cloudBrowserSessions,
 	);
 	return {
+		cloudBrowserSessions,
 		postHogClient,
 		globalConfig,
 		eventService,
@@ -352,6 +357,36 @@ describe('AssistantAgentProvider', () => {
 	});
 
 	describe('formatBackgroundJobsMessage', () => {
+		it("gives the Assistant the user's notes of a browser job", () => {
+			const { provider, cloudBrowserSessions } = setup();
+			cloudBrowserSessions.drainNotesForAssistant.mockImplementation((jobId) =>
+				jobId === 'job-1' ? ['Use the work account.'] : [],
+			);
+
+			const message = provider.formatBackgroundJobsMessage({
+				user,
+				thread: thread as SystemAgentThread,
+				jobs: [
+					{
+						id: 'job-1',
+						title: 'Check prices',
+						status: 'completed',
+						subAgentId: 'assistant-browser',
+						result: 'succeeded: done',
+						error: null,
+						files: null,
+						skippedFiles: null,
+						createdAt: new Date('2026-12-09T10:00:00Z'),
+						settledAt: null,
+					} as SystemAgentEndedBackgroundJob,
+				],
+			});
+
+			expect(message).toContain(
+				'<user_browser_note taskId="job-1">Use the work account.</user_browser_note>',
+			);
+		});
+
 		it('reports each ended browser job to telemetry, with its outcome and duration, and no other job', () => {
 			const { provider, telemetry } = setup();
 			const createdAt = new Date('2026-12-09T10:00:00Z');
