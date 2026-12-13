@@ -560,6 +560,42 @@ export function describeTestChatAcrossMains(
 			expect(messageTexts(after.output)).not.toContain(MESSAGE);
 		});
 
+		it('keeps the session of a turn that starts while its own save writes', async () => {
+			let gated = false;
+			let releaseSave!: () => void;
+			let saving!: () => void;
+			const saveWritten = new Promise<void>((resolve) => (saving = resolve));
+			/** Holds the answer of a save, after the write, while `gated` is set. */
+			const holdSaves = (connection: SimulationWorldStore): SimulationWorldStore => ({
+				revision: async (key) => await connection.revision(key),
+				load: async (key) => await connection.load(key),
+				delete: async (...args) => await connection.delete(...args),
+				claimAction: async (...args) => await connection.claimAction(...args),
+				releaseAction: async (...args) => await connection.releaseAction(...args),
+				save: async (...args) => {
+					const revision = await connection.save(...args);
+					if (gated) {
+						saving();
+						await new Promise<void>((resolve) => (releaseSave = resolve));
+					}
+					return revision;
+				},
+			});
+			const mainA = startMain('main-a', {}, store, holdSaves);
+			const testChatId = newTestChat();
+			const { session } = await turn(mainA, testChatId, 'Send_Slack');
+
+			gated = true;
+			const save = session.saveWorld();
+			await saveWritten;
+			const next = startTurn(mainA, testChatId);
+			gated = false;
+			releaseSave();
+			await save;
+
+			await expect(next).resolves.toBe(session);
+		});
+
 		it('gives back only its own claim of a held action', async () => {
 			const mainA = startMain('main-a');
 			const owner = { user, projectId: 'project-1', agentId: 'agent-1', testChatId: newTestChat() };
@@ -630,6 +666,20 @@ export function describeTestChatAcrossMains(
 					expect.stringContaining('too large to save'),
 					expect.objectContaining({ maxBytes: 10 }),
 				);
+			});
+
+			it('keeps a world that another main saved when this main never saved one above the cap', async () => {
+				const mainA = startMain('main-a', { maxSavedWorldBytes: 10 });
+				const mainB = startMain('main-b');
+				const testChatId = newTestChat();
+				const onA = await startTurn(mainA, testChatId);
+				await turn(mainB, testChatId, 'Send_Slack');
+				const saved = await store.revision(keyOf(testChatId));
+
+				await onA.saveWorld();
+
+				expect(saved).toBeDefined();
+				await expect(store.revision(keyOf(testChatId))).resolves.toBe(saved);
 			});
 
 			it('blocks the tools of a new chat when the main holds the most worlds it can open', async () => {
