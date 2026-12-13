@@ -160,6 +160,10 @@ export interface SimulationSessionInit {
 	markTestChat?: () => Promise<void>;
 	/** When true, safe read-only HTTP calls may pass through while writes stay held. Default: false. */
 	allowReadThrough?: boolean;
+	/** The held actions of a world that another main saved. */
+	heldActions?: HeldActionDescriptor[];
+	/** Saves the world and the held actions for the other mains. Never throws. */
+	saveWorld?: () => Promise<void>;
 }
 
 /** Guards every tool call of one test chat and records each call's route. Fails closed. */
@@ -179,6 +183,8 @@ export class SimulationSession {
 	private capabilities: Map<string, ToolTestCapability>;
 
 	private readonly markTestChatFn: SimulationSessionInit['markTestChat'];
+
+	private readonly saveWorldFn: SimulationSessionInit['saveWorld'];
 
 	// A cached runtime keeps this session's hooks, so a replacement session needs its own runtime.
 	private readonly instanceId = randomUUID();
@@ -203,11 +209,21 @@ export class SimulationSession {
 		this.allowReadThrough = init.allowReadThrough === true;
 		this.capabilities = new Map(init.capabilities.map((tool) => [tool.toolName, tool]));
 		this.markTestChatFn = init.markTestChat;
+		this.saveWorldFn = init.saveWorld;
+		for (const action of init.heldActions ?? []) this.recordHeldAction({ ...action });
 	}
 
 	/** Store that this chat is a test chat before the turn runs, so a later turn never runs live. */
 	async markTestChat(): Promise<void> {
 		await this.markTestChatFn?.();
+	}
+
+	/**
+	 * After a turn or a commit: saves the world and the held actions, so that the main that runs
+	 * the next turn can restore them. Does nothing when the mains share no store.
+	 */
+	async saveWorld(): Promise<void> {
+		await this.saveWorldFn?.();
 	}
 
 	get runtimeCacheKey(): string {
