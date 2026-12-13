@@ -126,7 +126,17 @@ export class GymSimulationBackend implements SimulationBackend {
 		if (!gym.importTenant) {
 			throw new OperationalError('The test world of this instance cannot restore a saved world.');
 		}
-		return this.worldOf(gym, await beforeDeadline(gym.importTenant(worldId, saved)), providers);
+		const importing = gym.importTenant(worldId, saved);
+		try {
+			return this.worldOf(gym, await beforeDeadline(importing), providers);
+		} catch (error) {
+			// The import cannot stop. A tenant that it opens after the deadline is closed at once.
+			void importing.then(
+				async (late) => await late.close(),
+				() => undefined,
+			);
+			throw error;
+		}
 	}
 
 	private worldOf(

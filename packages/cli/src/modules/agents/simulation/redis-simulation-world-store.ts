@@ -66,9 +66,6 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 		private readonly prefix: string,
 	) {}
 
-	/** The tokens of the claims that this store holds, until they expire. */
-	private readonly ownClaims = new Map<string, { token: string; until: number }>();
-
 	/** The Redis key of a saved world. `key` is the session key of the test chat. */
 	worldKey(key: string): string {
 		return `${this.prefix}:agent-test-world:{${key}}`;
@@ -117,33 +114,24 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 	}
 
 	/**
-	 * Sets the claim only when it is absent (`SET NX`), with its own expiry. The value is a token
-	 * of this claim, so a release removes only a claim of this store.
+	 * Sets the claim only when it is absent (`SET NX`), with its own expiry. The value is the
+	 * token of this claim, so a release removes only this claim.
 	 */
-	async claimAction(key: string, actionId: string, ttlMs: number): Promise<boolean> {
-		const claimKey = this.claimKey(key, actionId);
+	async claimAction(key: string, actionId: string, ttlMs: number): Promise<string | undefined> {
 		const token = randomUUID();
-		const ms = toPositiveMs(ttlMs);
-		const claimed = await this.client.set(claimKey, token, 'PX', ms, 'NX');
-		if (claimed !== 'OK') return false;
-		this.dropExpiredTokens();
-		this.ownClaims.set(claimKey, { token, until: Date.now() + ms });
-		return true;
+		const claimed = await this.client.set(
+			this.claimKey(key, actionId),
+			token,
+			'PX',
+			toPositiveMs(ttlMs),
+			'NX',
+		);
+		return claimed === 'OK' ? token : undefined;
 	}
 
-	/** Removes the claim only while it holds the token of this store. */
-	async releaseAction(key: string, actionId: string): Promise<void> {
-		const claimKey = this.claimKey(key, actionId);
-		const own = this.ownClaims.get(claimKey);
-		if (!own) return;
-		this.ownClaims.delete(claimKey);
-		await this.client.eval(RELEASE_SCRIPT, 1, claimKey, own.token);
-	}
-
-	private dropExpiredTokens(): void {
-		const now = Date.now();
-		for (const [claimKey, { until }] of this.ownClaims)
-			if (until <= now) this.ownClaims.delete(claimKey);
+	/** Removes the claim only while it holds `token`. */
+	async releaseAction(key: string, actionId: string, token: string): Promise<void> {
+		await this.client.eval(RELEASE_SCRIPT, 1, this.claimKey(key, actionId), token);
 	}
 }
 
