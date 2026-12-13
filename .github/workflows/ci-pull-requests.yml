@@ -146,12 +146,7 @@ jobs:
           # Turbo can fail to write a large JSON plan directly to a pipe on Linux.
           plan="$RUNNER_TEMP/typecheck-plan.json"
           pnpm turbo run typecheck ${TURBO_SCM_BASE:+--affected} --dry=json > "$plan"
-          shards=$(jq -ce '
-            .packages | group_by(. == "n8n-editor-ui") | map({
-              name: (if .[0] == "n8n-editor-ui" then "Editor" else "Main" end),
-              filters: map("--filter=" + .) | join(" ")
-            })' "$plan")
-          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+          node .github/scripts/typecheck-shards.mjs < "$plan" >> "$GITHUB_OUTPUT"
 
       # Generated here because a reusable workflow cannot resolve its own matrix.
       # PRs and the merge queue run SQLite plus the primary Postgres leg.
@@ -228,25 +223,39 @@ jobs:
 
   typecheck:
     name: Typecheck (${{ matrix.name }})
-    if: needs.install-and-build.outputs.ci == 'true' && needs.install-and-build.outputs.typecheck_shards != '[]'
-    runs-on: blacksmith-4vcpu-bmi-n8n
+    if: needs.install-and-build.outputs.ci == 'true'
+    runs-on: ${{ matrix.filters && 'blacksmith-4vcpu-bmi-n8n' || 'ubuntu-slim' }}
     needs: [install-and-build, format-check]
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.install-and-build.outputs.typecheck_shards) }}
     env:
-      # Two workers fit on the main runner. The editor sets its own 12 GB heap cap.
+      # Two workers fit on each runner. The editor runs alone with its own 12 GB heap cap.
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
+      - name: No affected packages
+        if: ${{ !matrix.filters }}
+        run: echo 'Turbo selected no type checks.'
+
       - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
+        if: matrix.filters
         with:
           ref: ${{ needs.install-and-build.outputs.commit_sha }}
 
-      - name: Setup Node.js
+      - name: Set up Node.js and run type checks
+        if: matrix.filters
         uses: ./.github/actions/setup-nodejs
         with:
           build-command: pnpm turbo run typecheck --concurrency=2 ${{ matrix.filters }}
+
+      - name: Check shared frontend packages
+        if: matrix.shared
+        env:
+          SHARED_FILTERS: ${{ matrix.shared }}
+        run: |
+          read -ra filters <<< "$SHARED_FILTERS"
+          pnpm turbo run typecheck --concurrency=2 "${filters[@]}"
 
   lint:
     name: Lint

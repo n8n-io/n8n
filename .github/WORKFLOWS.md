@@ -199,10 +199,6 @@ and typecheck compare the same commit with the PR head (`TURBO_SCM_BASE` and
 changes since that commit. In all other runs, they compare the whole PR with
 the base branch, as before.
 
-`Install & Build` asks Turbo which packages need a type check. `Typecheck (Editor)`
-checks `n8n-editor-ui` in parallel with `Typecheck (Main)` on separate 4-vCPU runners.
-CI skips empty shards. The `typecheck` result in `Required Checks` covers both shards.
-
 `ci-filter` tests the whole PR when one of these is true:
 
 - The event is not a push to an open PR (`opened`, `reopened`, `ready_for_review`, merge queue).
@@ -212,6 +208,16 @@ CI skips empty shards. The `typecheck` result in `Required Checks` covers both s
 - The merge base changed, for example because the PR now targets another branch.
 - The PR has the `force-full-ci` label. The script reads the label from the
   API, so a "Re-run all jobs" after you add the label tests the whole PR.
+
+### Type checks
+
+`Install & Build` asks Turbo which packages need a type check. `typecheck-shards.mjs`
+splits them between two 4-vCPU runners. `Typecheck (Editor)` checks `n8n-editor-ui`
+first, then the other packages under `packages/frontend/`. `Typecheck (Main)` runs
+in parallel and checks the remaining packages, including frontend feature modules.
+
+If the editor is unaffected, Main runs all selected checks. If no checks apply,
+CI reports a successful no-op. `Required Checks` uses the combined `typecheck` result.
 
 ### Draft PRs and stacked PRs
 
