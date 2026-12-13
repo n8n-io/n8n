@@ -64,13 +64,22 @@ describe('resolveServicePath edge cases', () => {
 		},
 	);
 
-	it("falls back to the Gateway root when n8n reports the parameter missing", () => {
+	// n8n returns the null fallback for a missing parameter instead of throwing
+	it('names a missing service when the parameter is not set', () => {
+		const context = {
+			getNode: () => node,
+			getNodeParameter: (_name: string, _i: number, fallback: unknown) => fallback,
+		} as unknown as IExecuteFunctions;
+		expect(() => resolveServicePath(context)).toThrow('No service selected');
+	});
+
+	it('passes a failing expression through instead of calling the Gateway root', () => {
 		const context = {
 			getNode: () => node,
 			getNodeParameter: () => {
-				throw new Error('Could not get parameter "servicePath"');
+				throw new Error('Referenced node not found');
 			},
 		} as unknown as IExecuteFunctions;
-		expect(resolveServicePath(context)).toBe('/sap/opu/odata/sap');
+		expect(() => resolveServicePath(context)).toThrow('Referenced node not found');
 	});
 });

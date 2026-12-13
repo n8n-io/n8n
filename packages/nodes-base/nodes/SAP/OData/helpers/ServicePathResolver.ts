@@ -61,51 +61,36 @@ export function resolveServicePath(
 	// Default service path
 	let servicePath = DEFAULT_SERVICE_ROOT;
 
-	try {
-		// Both context types have getNodeParameter. The editor pickers read
-		// the path themselves and pass it in, so they return above.
-		const servicePathParam = context.getNodeParameter('servicePath', itemIndex, null) as
-			| string
-			| IResourceLocatorValue
-			| null;
+	// A missing parameter comes back as null and ends in "No service selected".
+	// Other errors, such as a failing expression, pass through unchanged.
+	// Both context types have getNodeParameter. The editor pickers read
+	// the path themselves and pass it in, so they return above.
+	const servicePathParam = context.getNodeParameter('servicePath', itemIndex, null) as
+		| string
+		| IResourceLocatorValue
+		| null;
 
-		if (servicePathParam !== null) {
-			// Handle resourceLocator format: { mode: 'list'|'path'|'url', value: '/sap/...' }
-			if (typeof servicePathParam === 'object' && servicePathParam !== null) {
-				servicePath = servicePathParam.value || '';
-			} else {
-				// Direct string value (for backwards compatibility)
-				servicePath = servicePathParam as string;
-			}
-		}
-
-		// Validate that a service was actually selected
-		if (!servicePath || isDefaultServiceRoot(servicePath)) {
-			throw new NodeOperationError(
-				context.getNode(),
-				'No service selected. Please select a service from the list or enter a path manually.',
-				{
-					description:
-						'Select a service from the dropdown (From List mode) or enter the service path manually (By Path mode). Example: /sap/opu/odata/sap/API_BUSINESS_PARTNER/',
-					itemIndex,
-				},
-			);
-		}
-	} catch (error) {
-		// Re-throw NodeOperationError from validation above
-		if (error instanceof NodeOperationError) {
-			throw error;
-		}
-		// If parameter doesn't exist (e.g., old workflows), fallback to default.
-		// n8n reports a missing parameter as 'Could not get parameter "…"'
-		if (
-			error instanceof Error &&
-			(error.message.includes('Could not get parameter') || error.message.includes('not found'))
-		) {
-			servicePath = DEFAULT_SERVICE_ROOT;
+	if (servicePathParam !== null) {
+		// Handle resourceLocator format: { mode: 'list'|'path'|'url', value: '/sap/...' }
+		if (typeof servicePathParam === 'object' && servicePathParam !== null) {
+			servicePath = servicePathParam.value || '';
 		} else {
-			throw error;
+			// Direct string value (for backwards compatibility)
+			servicePath = servicePathParam as string;
 		}
+	}
+
+	// Validate that a service was actually selected
+	if (!servicePath || isDefaultServiceRoot(servicePath)) {
+		throw new NodeOperationError(
+			context.getNode(),
+			'No service selected. Please select a service from the list or enter a path manually.',
+			{
+				description:
+					'Select a service from the dropdown (From List mode) or enter the service path manually (By Path mode). Example: /sap/opu/odata/sap/API_BUSINESS_PARTNER/',
+				itemIndex,
+			},
+		);
 	}
 
 	assertPlainServicePath(context, servicePath, itemIndex);
