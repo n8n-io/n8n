@@ -238,6 +238,9 @@ export const TEST_BUTTON_PRIMARY_COLOR_EXPERIMENT = createExperiment(
 export const AGENTS_INVOCATION_STEP_EXPERIMENT = createExperiment('153_agents_invocation_step');
 
 export const AGENT_TEST_SCENARIOS_EXPERIMENT = createExperiment('156_agent_test_scenarios');
+
+/** Boolean flag. Shows the new model picker in the agent builder. */
+export const AGENT_MODEL_PICKER_EXPERIMENT = createExperiment('172_agent_model_picker');
 export const AGENT_BUILDER_EXPERIMENT_COHORT = createExperiment(
 	'133_agent_builder_experiment_cohort',
 	{
@@ -386,6 +389,7 @@ export const EXPERIMENTS_TO_TRACK = [
 	TEST_BUTTON_PRIMARY_COLOR_EXPERIMENT.name,
 	AGENTS_INVOCATION_STEP_EXPERIMENT.name,
 	AGENT_TEST_SCENARIOS_EXPERIMENT.name,
+	AGENT_MODEL_PICKER_EXPERIMENT.name,
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name,
 	// EOF Experiment cleanup
