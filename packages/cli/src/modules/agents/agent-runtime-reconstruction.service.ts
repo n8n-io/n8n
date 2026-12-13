@@ -1603,6 +1603,8 @@ export class AgentRuntimeReconstructionService {
 						rootAgentId: parentAgentIdForDelegation,
 						agentId,
 					}),
+				siteApprovalPolicy: async () =>
+					(await systemAgent?.cloudBrowserSiteApprovalPolicy?.(agentId)) ?? 'require_approval',
 				sessionAttribution: (threadId) =>
 					systemAgent?.cloudBrowserSessionAttribution?.({ agentId, threadId, parentThreadId }),
 				agentId,

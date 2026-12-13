@@ -182,6 +182,7 @@ import { useAssistantAgentFeedback } from './useAssistantAgentFeedback';
 import { useAssistantArtifactThread } from './useAssistantArtifactThread';
 import { useAssistantWorkflowDrafts } from './useAssistantWorkflowDrafts';
 import { formatThreadTitle } from '@/features/agents/utils/thread-title';
+import { useAssistantSandboxFilesFlag } from '../composables/useAssistantSandboxFilesFlag';
 
 const props = defineProps<{ threadId: string; projectId: string }>();
 
@@ -197,6 +198,7 @@ provide(ASSISTANT_AGENT_PROJECT_ID, props.projectId);
 
 const telemetry = useTelemetry();
 const i18n = useI18n();
+const sessionFilesEnabled = useAssistantSandboxFilesFlag();
 const router = useRouter();
 const route = useRoute();
 const rootStore = useRootStore();
@@ -1273,6 +1275,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 						:connected-triggers="[]"
 						channel="system"
 						:background-jobs-active="isCloudBrowserEnabled"
+						:session-files-enabled="sessionFilesEnabled"
 						:thinking-label="draftPreview.thinkingWord.value"
 						:stopped-label="i18n.baseText('instanceAi.agentTree.stoppedByUser')"
 						:client-context="clientContext"

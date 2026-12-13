@@ -138,6 +138,7 @@ describe('resumePaused', () => {
 					sharedWorkspace: false,
 					messageContext: null,
 					runtimeSnapshot: 'saved-configuration',
+					rootSessionCapUsd: 2,
 				},
 				scope: {
 					projectId: 'project-1',
@@ -292,8 +293,10 @@ describe('resumePaused', () => {
 			planTaskId: 'task-1',
 		});
 		// The approved run keeps "for session" answers and its budget in the parent thread.
+		// The caller passes no cap, so the run takes the cap saved at the first run.
 		expect(runner.resumeForeground.mock.lastCall?.[1]).toMatchObject({
 			rootSessionId: 'thread-1',
+			rootSessionCapUsd: 2,
 			budgetForwarded: true,
 		});
 	});

@@ -814,4 +814,14 @@ export class AgentBackgroundJobRepository extends BaseRepository<AgentBackground
 			notifiedAt: Not(IsNull()),
 		});
 	}
+
+	async deleteByParentThreadIds(
+		parentThreadIds: string[],
+		ctx: OperationContext = {},
+	): Promise<void> {
+		const manager = this.managerFor(ctx);
+		for (const batch of chunkIds(parentThreadIds)) {
+			await manager.delete(AgentBackgroundJob, { parentThreadId: In(batch) });
+		}
+	}
 }

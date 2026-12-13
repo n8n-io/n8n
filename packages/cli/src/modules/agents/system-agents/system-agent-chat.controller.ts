@@ -406,7 +406,7 @@ export class SystemAgentChatController {
 	): Promise<AgentBackgroundJobsResponse> {
 		const { agentId, threadId } = req.params;
 		const thread = await this.systemAgents.getThread(agentId, req.user, threadId);
-		await this.backgroundJobService.cancelForSessionByUser(agentId, thread.id);
+		await this.backgroundJobService.cancelForSession(agentId, thread.id, { wakeParent: true });
 		return toBackgroundJobsResponse(
 			await this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id),
 		);

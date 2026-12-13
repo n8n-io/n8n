@@ -3,6 +3,7 @@ import {
 	ASSISTANT_TRACE_EVENT,
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
 	type InstanceAiEvent,
+	type InstanceAiPermissions,
 } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
@@ -214,6 +215,7 @@ function startTurn(
 		readFileBinary: vi.fn(async () => undefined),
 		storeWorkflowFile: vi.fn(async () => undefined),
 		startBackgroundJob: vi.fn(),
+		listRunningBackgroundJobs: vi.fn(async () => []),
 		executionId: 'exec-1',
 		message: 'Build a digest',
 		attachments: [],
@@ -537,6 +539,21 @@ describe('AssistantAgentProvider', () => {
 		});
 	});
 
+	describe('usesSandboxFiles', () => {
+		it('follows the Assistant sandbox files flag, not the flag of project agents', async () => {
+			const { provider, postHogClient } = setup();
+			postHogClient.getFeatureFlagForInstance.mockImplementation(
+				async (flag) => flag === '137_agent_sandbox_files',
+			);
+			await expect(provider.usesSandboxFiles()).resolves.toBe(false);
+
+			postHogClient.getFeatureFlagForInstance.mockImplementation(
+				async (flag) => flag === '170_assistant_sandbox_files',
+			);
+			await expect(provider.usesSandboxFiles()).resolves.toBe(true);
+		});
+	});
+
 	describe('readMessageReferences', () => {
 		it('reads the resources that the stored model input of a user turn attached', () => {
 			const { provider } = setup();
@@ -716,10 +733,14 @@ describe('AssistantAgentProvider', () => {
 
 		async function cloudBrowserOf(
 			turn: SystemAgentStartTurn<AssistantSandboxLease>,
-			{ enabled = true } = {},
+			{
+				enabled = true,
+				fetchUrl = 'require_approval',
+			}: { enabled?: boolean; fetchUrl?: InstanceAiPermissions['fetchUrl'] } = {},
 		) {
 			const { provider, turnEnvironment, settingsService, postHogClient } = setup();
 			settingsService.isCloudBrowserEnabled.mockReturnValue(enabled);
+			settingsService.getPermissions.mockReturnValue({ fetchUrl } as InstanceAiPermissions);
 			postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
 			await provider.prepareTurn(turn);
 			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
@@ -836,6 +857,28 @@ describe('AssistantAgentProvider', () => {
 			).resolves.toEqual({
 				status: 'rejected',
 				message: 'Creating credentials from the virtual browser is not available.',
+			});
+			expect(turn.startBackgroundJob).not.toHaveBeenCalled();
+		});
+
+		it('refuses a task when the browser was turned off after the turn started, and starts no job', async () => {
+			const turn = startTurn();
+			const cloudBrowser = await cloudBrowserOf(turn, { enabled: false });
+
+			await expect(cloudBrowser.startTask(task, mock())).resolves.toEqual({
+				status: 'rejected',
+				message: 'The browser is no longer available.',
+			});
+			expect(turn.startBackgroundJob).not.toHaveBeenCalled();
+		});
+
+		it('refuses a task when the admin blocks "Fetch URLs", and starts no job', async () => {
+			const turn = startTurn();
+			const cloudBrowser = await cloudBrowserOf(turn, { fetchUrl: 'blocked' });
+
+			await expect(cloudBrowser.startTask(task, mock())).resolves.toEqual({
+				status: 'rejected',
+				message: 'Browser access blocked by admin.',
 			});
 			expect(turn.startBackgroundJob).not.toHaveBeenCalled();
 		});
@@ -1040,6 +1083,21 @@ describe('AssistantAgentProvider', () => {
 				threadId: 'thread-1',
 				error: 'db down',
 			});
+		});
+
+		it('gives the turn input the background jobs that still run, named by their title', async () => {
+			const { provider, turnEnvironment } = setup();
+			const turn = startTurn();
+			vi.mocked(turn.listRunningBackgroundJobs).mockResolvedValue([
+				{ id: 'job-1', title: 'Check flight prices' },
+			]);
+
+			await provider.prepareTurn(turn);
+
+			const runtime = turnEnvironment.create.mock.calls[0][1];
+			await expect(runtime.getRunningBackgroundTasks?.()).resolves.toEqual([
+				{ role: 'Check flight prices', taskId: 'job-1' },
+			]);
 		});
 
 		it('builds a start turn with the runtime state of the Agents turn', async () => {
@@ -1368,6 +1426,7 @@ describe('AssistantAgentProvider', () => {
 				readFileBinary: vi.fn(async () => undefined),
 				storeWorkflowFile: vi.fn(async () => undefined),
 				startBackgroundJob: vi.fn(),
+				listRunningBackgroundJobs: vi.fn(async () => []),
 				runId: 'agent-run-1',
 				toolCallId: 'tool-call-1',
 				checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -1854,6 +1913,7 @@ describe('AssistantAgentProvider', () => {
 					readFileBinary: vi.fn(async () => undefined),
 					storeWorkflowFile: vi.fn(async () => undefined),
 					startBackgroundJob: vi.fn(),
+					listRunningBackgroundJobs: vi.fn(async () => []),
 					runId: 'agent-run-1',
 					toolCallId: 'tc-1',
 					checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -2094,6 +2154,7 @@ describe('AssistantAgentProvider', () => {
 					readFileBinary: vi.fn(async () => undefined),
 					storeWorkflowFile: vi.fn(async () => undefined),
 					startBackgroundJob: vi.fn(),
+					listRunningBackgroundJobs: vi.fn(async () => []),
 					runId: 'agent-run-1',
 					toolCallId: 'tc-1',
 					checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -2469,6 +2530,7 @@ describe('AssistantAgentProvider', () => {
 				readFileBinary: start.readFileBinary,
 				storeWorkflowFile: start.storeWorkflowFile,
 				startBackgroundJob: start.startBackgroundJob,
+				listRunningBackgroundJobs: start.listRunningBackgroundJobs,
 				runId: 'agent-run-1',
 				toolCallId: 'tool-call-1',
 				checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -2622,6 +2684,7 @@ describe('AssistantAgentProvider', () => {
 					readFileBinary: start.readFileBinary,
 					storeWorkflowFile: start.storeWorkflowFile,
 					startBackgroundJob: start.startBackgroundJob,
+					listRunningBackgroundJobs: start.listRunningBackgroundJobs,
 					runId: 'agent-run-1',
 					toolCallId: 'tool-call-1',
 					checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -2740,6 +2803,7 @@ describe('AssistantAgentProvider', () => {
 						readFileBinary: start.readFileBinary,
 						storeWorkflowFile: start.storeWorkflowFile,
 						startBackgroundJob: start.startBackgroundJob,
+						listRunningBackgroundJobs: start.listRunningBackgroundJobs,
 						runId: 'agent-run-1',
 						toolCallId: 'tool-call-1',
 						checkpointHostMetadata: {

@@ -852,8 +852,7 @@ describe('registerSubAgentJob', () => {
 			jobRepository.insertSubAgentJobIfCapacity.mockReturnValue(inserted.promise);
 			const registration = service.registerSubAgentJob(registerParams);
 
-			if (byUser) await service.cancelForSessionByUser('agent-1', 'thread-1');
-			else await service.cancelForSession('agent-1', 'thread-1');
+			await service.cancelForSession('agent-1', 'thread-1', { wakeParent: byUser });
 			jobRepository.findByParentThread.mockResolvedValue([makeJob()]);
 			jobRepository.settleIfActive.mockResolvedValue(true);
 			inserted.resolve(true);
@@ -1439,8 +1438,7 @@ describe('cancel', () => {
 			const wakeService = mock<AgentWakeService>();
 			Container.set(AgentWakeService, wakeService);
 
-			if (byUser) await service.cancelForSessionByUser('agent-1', 'thread-1');
-			else await service.cancelForSession('agent-1', 'thread-1');
+			await service.cancelForSession('agent-1', 'thread-1', { wakeParent: byUser });
 
 			expect(jobRepository.settleIfActive.mock.calls.map(([id]) => id)).toEqual([
 				'running',
