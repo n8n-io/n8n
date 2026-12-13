@@ -4,7 +4,7 @@ import { EventService } from '@n8n/backend-services';
 import { OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { BaseError, UserError } from '@n8n/errors';
-import type { BrowserToolkit } from '@n8n/mcp-browser';
+import type { BrowserToolkit, SecretsBuffer } from '@n8n/mcp-browser';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { AiGatewayCloudBrowserSessionProvider } from './ai-gateway-cloud-browser-session-provider';
@@ -48,6 +48,11 @@ interface ConnectedSession {
 	/** Tool calls that have not returned yet. The idle timer runs only when this is zero. */
 	pendingCalls: number;
 	sessionControl: SessionControl;
+	/**
+	 * Secrets captured from pages of this session, by credentials key and then by field.
+	 * They stay in this process and go with the session.
+	 */
+	secrets: Map<string, Map<string, string>>;
 	idleTimer?: NodeJS.Timeout;
 }
 
@@ -237,6 +242,24 @@ export class CloudBrowserSessionManager {
 		return true;
 	}
 
+	/**
+	 * The secrets buffer of the thread's session, or `undefined` without a session. Read it in
+	 * the function given to `use`, so it belongs to the session that the call runs on.
+	 */
+	secretsBuffer(threadId: string): SecretsBuffer | undefined {
+		const secrets = this.sessions.get(threadId)?.secrets;
+		if (!secrets) return undefined;
+		return {
+			capture(credentialsKey, field, value) {
+				const fields = secrets.get(credentialsKey) ?? new Map<string, string>();
+				fields.set(field, value);
+				secrets.set(credentialsKey, fields);
+			},
+			getFields: (credentialsKey) => secrets.get(credentialsKey),
+			clear: (credentialsKey) => secrets.delete(credentialsKey),
+		};
+	}
+
 	/** How many windows the session of the thread has open. */
 	windowCount(threadId: string): number {
 		return this.sessions.get(threadId)?.windows.length ?? 0;
@@ -352,6 +375,7 @@ export class CloudBrowserSessionManager {
 				windowReportedToAgent: activePageId,
 				pendingCalls: 0,
 				sessionControl: AGENT_CONTROL,
+				secrets: new Map(),
 			};
 			// The connection uses this hook to clear its own state, so ours runs after it.
 			const onDisconnect = adapter.onDisconnect;
@@ -436,6 +460,8 @@ export class CloudBrowserSessionManager {
 		if (!connected) return;
 		this.sessions.delete(threadId);
 		clearTimeout(connected.idleTimer);
+		// A call that still holds the buffer must not find the secrets after the session ended.
+		connected.secrets.clear();
 		// The session ends with its connection, also when the provider cannot be reached.
 		try {
 			await connected.toolkit.connection.disconnect();
