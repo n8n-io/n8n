@@ -47,10 +47,25 @@ interface ConnectedSession {
 	windowReportedToAgent: string;
 	/** Tool calls that have not returned yet. The idle timer runs only when this is zero. */
 	pendingCalls: number;
-	/** The user has control of the browser, for example to sign in. The session then stays open longer. */
-	userInControl: boolean;
+	sessionControl: SessionControl;
 	idleTimer?: NodeJS.Timeout;
 }
+
+/**
+ * Who uses the browser. While the user has control, for example to sign in, the session stays
+ * open longer.
+ */
+type SessionControl =
+	| { controlledBy: 'agent' }
+	| {
+			controlledBy: 'user';
+			/** A tool call of the agent waits for the user to give control back. */
+			agentWaitingForUser: boolean;
+			/** The agent was told to wait for the user instead of ending its run. */
+			agentToldToWait: boolean;
+	  };
+
+const AGENT_CONTROL: SessionControl = { controlledBy: 'agent' };
 
 /**
  * Holds the cloud browser session of each thread and its connection. A session
@@ -136,28 +151,73 @@ export class CloudBrowserSessionManager {
 	}
 
 	/**
-	 * Gives the user control of the thread's session when the agent asks for it. Returns false
-	 * when the thread has no session.
+	 * Gives the user control of the thread's session when the agent asks for it. The agent's
+	 * call then waits for the user. Returns false when the thread has no session.
 	 */
-	giveControlToUser(threadId: string): boolean {
+	requestUserTakeover(threadId: string): boolean {
 		const connected = this.sessions.get(threadId);
 		if (!connected) return false;
-		connected.userInControl = true;
+		connected.sessionControl = {
+			controlledBy: 'user',
+			agentWaitingForUser: true,
+			agentToldToWait: false,
+		};
+		this.scheduleIdleRelease(connected);
+		return true;
+	}
+
+	/**
+	 * Gives the user control of the thread's session when they ask for it. Only the user who
+	 * started the session gets control. Returns false otherwise, or when the thread has no session.
+	 */
+	giveControlToUser(threadId: string, userId: string): boolean {
+		const connected = this.sessions.get(threadId);
+		if (connected?.scope.userId !== userId) return false;
+		if (connected.sessionControl.controlledBy === 'agent') {
+			connected.sessionControl = {
+				controlledBy: 'user',
+				agentWaitingForUser: false,
+				agentToldToWait: false,
+			};
+		}
 		this.scheduleIdleRelease(connected);
 		return true;
 	}
 
 	/** Whether the user has control of the thread's session. */
 	isUserInControl(threadId: string): boolean {
-		return this.sessions.get(threadId)?.userInControl === true;
+		return this.sessions.get(threadId)?.sessionControl.controlledBy === 'user';
+	}
+
+	/**
+	 * Makes a tool call of the agent wait for the user while they have control. Returns false
+	 * when another call waits already, so a step that makes many calls waits only once.
+	 */
+	markAgentWaitingForUser(threadId: string): boolean {
+		const control = this.sessions.get(threadId)?.sessionControl;
+		if (control?.controlledBy !== 'user' || control.agentWaitingForUser) return false;
+		control.agentWaitingForUser = true;
+		return true;
 	}
 
 	/** Gives control of the thread's session back to the agent. Does nothing without a session. */
 	returnControlToAgent(threadId: string) {
 		const connected = this.sessions.get(threadId);
 		if (!connected) return;
-		connected.userInControl = false;
+		connected.sessionControl = AGENT_CONTROL;
 		this.scheduleIdleRelease(connected);
+	}
+
+	/**
+	 * Whether to tell an agent that ends its run to wait for the user instead: the user has
+	 * control, and nothing waits for them yet. The agent is told once each time.
+	 */
+	shouldTellAgentToWait(threadId: string): boolean {
+		const control = this.sessions.get(threadId)?.sessionControl;
+		if (control?.controlledBy !== 'user') return false;
+		if (control.agentWaitingForUser || control.agentToldToWait) return false;
+		control.agentToldToWait = true;
+		return true;
 	}
 
 	/** How many windows the session of the thread has open. */
@@ -219,7 +279,11 @@ export class CloudBrowserSessionManager {
 		if (!connected.toolkit.connection.isConnected) {
 			return { status: 'closed', reason: 'connectionLost' };
 		}
-		return { status: 'live', liveViewUrl, userInControl: connected.userInControl };
+		return {
+			status: 'live',
+			liveViewUrl,
+			userInControl: connected.sessionControl.controlledBy === 'user',
+		};
 	}
 
 	/** Why the session of the thread closed, unless the agent or its run closed it. */
@@ -264,7 +328,7 @@ export class CloudBrowserSessionManager {
 				windows: [activePageId],
 				windowReportedToAgent: activePageId,
 				pendingCalls: 0,
-				userInControl: false,
+				sessionControl: AGENT_CONTROL,
 			};
 			// The connection uses this hook to clear its own state, so ours runs after it.
 			const onDisconnect = adapter.onDisconnect;
@@ -382,7 +446,7 @@ export class CloudBrowserSessionManager {
 		if (connected.pendingCalls > 0 || this.sessions.get(connected.scope.threadId) !== connected)
 			return;
 
-		const { userInControl } = connected;
+		const userInControl = connected.sessionControl.controlledBy === 'user';
 		connected.idleTimer = setTimeout(
 			async () => {
 				this.logger.info('Releasing idle cloud browser session', {

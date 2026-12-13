@@ -787,13 +787,56 @@ describe('SystemAgentChatController', () => {
 					ReturnType<AgentBackgroundJobService['getOpenSuspension']>
 				>;
 
-			it('refuses to give back control of a job that is not a job of the thread', async () => {
+			it("gives the owner control of the browser of the job's own thread", async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({}));
+				cloudBrowserSessions.giveControlToUser.mockReturnValue(true);
+
+				await expect(
+					controller.takeBackgroundJobCloudBrowserControl(request(jobParams)),
+				).resolves.toEqual({ userInControl: true });
+				expect(backgroundJobService.findJobOfThread).toHaveBeenCalledWith(
+					AGENT_ID,
+					'thread-1',
+					'job-1',
+				);
+				expect(cloudBrowserSessions.giveControlToUser).toHaveBeenCalledWith(
+					'child-thread-1',
+					'user-1',
+				);
+			});
+
+			it.each([
+				['a browser of another user, or no browser', 'child-thread-1', false],
+				['no thread yet', null, true],
+			])('gives no control of a job with %s', async (_, childThreadId, sessionAnswer) => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({ childThreadId }));
+				cloudBrowserSessions.giveControlToUser.mockReturnValue(sessionAnswer);
+
+				const call = controller.takeBackgroundJobCloudBrowserControl(request(jobParams));
+
+				await expect(call).rejects.toThrow(NotFoundError);
+				await expect(call).rejects.toThrow('This background task has no open browser');
+			});
+
+			it.each([
+				[
+					'take',
+					async (controller: SystemAgentChatController) =>
+						await controller.takeBackgroundJobCloudBrowserControl(request(jobParams)),
+				],
+				[
+					'return',
+					async (controller: SystemAgentChatController) =>
+						await controller.returnBackgroundJobCloudBrowserControl(request(jobParams)),
+				],
+			])('refuses to %s control of a job that is not a job of the thread', async (_, call) => {
 				const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
 				backgroundJobService.findJobOfThread.mockResolvedValue(undefined);
 
-				await expect(
-					controller.returnBackgroundJobCloudBrowserControl(request(jobParams)),
-				).rejects.toThrow('Background job not found');
+				await expect(call(controller)).rejects.toThrow('Background job not found');
+				expect(cloudBrowserSessions.giveControlToUser).not.toHaveBeenCalled();
 				expect(cloudBrowserSessions.returnControlToAgent).not.toHaveBeenCalled();
 				expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
 			});

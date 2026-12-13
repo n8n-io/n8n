@@ -397,7 +397,7 @@ describe('CloudBrowserSessionManager', () => {
 			createBrowserTools.mockReturnValue(toolkit);
 			await manager.start(scope);
 
-			expect(manager.giveControlToUser('thread-1')).toBe(true);
+			expect(manager.requestUserTakeover('thread-1')).toBe(true);
 			await vi.advanceTimersByTimeAsync(USER_CONTROL_MS - 1000);
 			expect(connection.disconnect).not.toHaveBeenCalled();
 
@@ -412,7 +412,7 @@ describe('CloudBrowserSessionManager', () => {
 			const { toolkit, connection } = fakeToolkit();
 			createBrowserTools.mockReturnValue(toolkit);
 			await manager.start(scope);
-			manager.giveControlToUser('thread-1');
+			manager.requestUserTakeover('thread-1');
 			await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
 
 			manager.returnControlToAgent('thread-1');
@@ -429,7 +429,7 @@ describe('CloudBrowserSessionManager', () => {
 			provider.getLiveViewUrl.mockResolvedValue('https://live.test/sess-1');
 			await manager.start(scope);
 
-			manager.giveControlToUser('thread-1');
+			manager.requestUserTakeover('thread-1');
 			expect(manager.isUserInControl('thread-1')).toBe(true);
 			expect(await manager.getLiveView('thread-1', 'user-1')).toMatchObject({
 				userInControl: true,
@@ -443,8 +443,61 @@ describe('CloudBrowserSessionManager', () => {
 		});
 
 		it('gives no control to the user of a thread without a session', () => {
-			expect(manager.giveControlToUser('thread-1')).toBe(false);
+			expect(manager.requestUserTakeover('thread-1')).toBe(false);
 			expect(() => manager.returnControlToAgent('thread-1')).not.toThrow();
+		});
+
+		it('gives control only to the user who started the session', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+
+			expect(manager.giveControlToUser('thread-1', 'user-2')).toBe(false);
+			expect(manager.isUserInControl('thread-1')).toBe(false);
+
+			expect(manager.giveControlToUser('thread-1', 'user-1')).toBe(true);
+			expect(manager.isUserInControl('thread-1')).toBe(true);
+		});
+
+		it('lets one call of the agent wait for the user, until the user gives control back', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			expect(manager.markAgentWaitingForUser('thread-1')).toBe(false);
+
+			manager.giveControlToUser('thread-1', 'user-1');
+			expect(manager.markAgentWaitingForUser('thread-1')).toBe(true);
+			expect(manager.markAgentWaitingForUser('thread-1')).toBe(false);
+
+			manager.returnControlToAgent('thread-1');
+			manager.giveControlToUser('thread-1', 'user-1');
+			expect(manager.markAgentWaitingForUser('thread-1')).toBe(true);
+		});
+
+		it('lets no other call wait when the agent asked the user to take over', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+
+			manager.requestUserTakeover('thread-1');
+
+			expect(manager.markAgentWaitingForUser('thread-1')).toBe(false);
+		});
+
+		it('tells the agent to wait once each time the user takes control and nothing waits for them', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			expect(manager.shouldTellAgentToWait('thread-1')).toBe(false);
+
+			manager.giveControlToUser('thread-1', 'user-1');
+			expect(manager.shouldTellAgentToWait('thread-1')).toBe(true);
+			expect(manager.shouldTellAgentToWait('thread-1')).toBe(false);
+
+			manager.returnControlToAgent('thread-1');
+			manager.giveControlToUser('thread-1', 'user-1');
+			manager.markAgentWaitingForUser('thread-1');
+			expect(manager.shouldTellAgentToWait('thread-1')).toBe(false);
+
+			manager.returnControlToAgent('thread-1');
+			manager.giveControlToUser('thread-1', 'user-1');
+			expect(manager.shouldTellAgentToWait('thread-1')).toBe(true);
 		});
 	});
 

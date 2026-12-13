@@ -12,6 +12,7 @@ const { cancelSystemAgentBackgroundJob, returnSystemAgentBackgroundJobBrowserCon
 vi.mock('@/features/agents/composables/useAgentApi', () => ({
 	cancelSystemAgentBackgroundJob,
 	returnSystemAgentBackgroundJobBrowserControl,
+	takeSystemAgentBackgroundJobBrowserControl: vi.fn(),
 }));
 
 const { showError } = vi.hoisted(() => ({ showError: vi.fn() }));

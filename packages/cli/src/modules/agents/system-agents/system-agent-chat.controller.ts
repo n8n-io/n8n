@@ -457,6 +457,24 @@ export class SystemAgentChatController {
 	}
 
 	/**
+	 * Give the user control of the cloud browser of a background job, for example to sign in.
+	 * While the user has control, the agent cannot use the browser.
+	 */
+	@Post('/:agentId/chat/:threadId/background-tasks/:jobId/cloud-browser/take-control')
+	async takeBackgroundJobCloudBrowserControl(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string; jobId: string }>,
+	) {
+		const { agentId, threadId, jobId } = req.params;
+		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
+		const job = await this.backgroundJobService.findJobOfThread(agentId, thread.id, jobId);
+		if (!job) throw new NotFoundError('Background job not found');
+		if (!job.childThreadId) throw new NotFoundError('This background task has no open browser');
+		const gaveControl = this.cloudBrowserSessions.giveControlToUser(job.childThreadId, req.user.id);
+		if (!gaveControl) throw new NotFoundError('This background task has no open browser');
+		return { userInControl: true };
+	}
+
+	/**
 	 * Give control of the cloud browser of a background job back to the agent. When the job
 	 * waits for the user, this answers it, so the agent continues. The page can show the job
 	 * as running while it already waits, so the server decides.

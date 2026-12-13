@@ -9,10 +9,7 @@ import { VIEWS } from '@n8n/frontend-constants/views';
 import { CLOUD_BROWSER_LOGIN_TO_SAVE_TIMEOUT } from '@/app/constants/durations';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 
-import type {
-	CloudBrowserControl,
-	CloudBrowserLiveView,
-} from '../../composables/useCloudBrowserLiveViews';
+import type { CloudBrowserLiveView } from '../../composables/useCloudBrowserLiveViews';
 import {
 	CloudBrowserControlKey,
 	CloudBrowserLiveViewRefreshKey,
@@ -96,10 +93,7 @@ const RouterLinkStub = defineComponent({
 function render(
 	view: CloudBrowserLiveView | undefined,
 	props: { userAction?: { reason: string; isLoginRequest?: boolean } } = {},
-	{
-		withControl = true,
-		control = threadCloudBrowserControl(() => 'thread-1'),
-	}: { withControl?: boolean; control?: CloudBrowserControl } = {},
+	{ withControl = true }: { withControl?: boolean } = {},
 ) {
 	const liveViews = reactive(new Map<string, CloudBrowserLiveView>());
 	if (view) liveViews.set('task-1', view);
@@ -112,7 +106,7 @@ function render(
 				[CloudBrowserLiveViewsKey as symbol]: liveViews,
 				[CloudBrowserLiveViewRefreshKey as symbol]: refreshLiveView,
 				...(withControl && {
-					[CloudBrowserControlKey as symbol]: control,
+					[CloudBrowserControlKey as symbol]: threadCloudBrowserControl(() => 'thread-1'),
 				}),
 			},
 		},
@@ -346,55 +340,6 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(showError).toHaveBeenCalledWith(error, 'Could not take over the browser');
 			expect(queryByTestId('instance-ai-browser-preview-banner')).not.toBeInTheDocument();
 			expect(getByTestId('instance-ai-browser-preview-frame')).toHaveClass('viewOnly');
-		});
-	});
-
-	// The Assistant gives no takeover: the user has control only when the agent asks for them.
-	describe('control without take over', () => {
-		function controlWithoutTakeOver() {
-			return {
-				returnControl: vi.fn(async () => ({ ok: true, loginWillBeSaved: false })),
-				findLoginToSave: vi.fn(async () => ({})),
-			};
-		}
-
-		it('offers no take over while the agent works', () => {
-			const { queryByTestId } = render(live, {}, { control: controlWithoutTakeOver() });
-
-			expect(queryByTestId('instance-ai-browser-preview-overlay')).not.toBeInTheDocument();
-		});
-
-		it('lets the user act when the agent asked, then gives control back without a note', async () => {
-			const control = controlWithoutTakeOver();
-			const { getByTestId, queryByTestId } = render(live, { userAction }, { control });
-
-			await fireEvent.click(getByTestId('instance-ai-browser-preview-take-over'));
-			await flushPromises();
-			expect(getByTestId('instance-ai-browser-preview-frame')).not.toHaveClass('viewOnly');
-
-			await fireEvent.click(getByTestId('instance-ai-browser-preview-done'));
-			await flushPromises();
-
-			expect(queryByTestId('instance-ai-browser-preview-note-dialog')).not.toBeInTheDocument();
-			expect(control.returnControl).toHaveBeenCalledWith('task-1', {
-				note: undefined,
-				shouldSaveLogin: false,
-			});
-		});
-
-		it('asks for no note when the request of the agent is not shown yet', async () => {
-			const control = controlWithoutTakeOver();
-			const { getByTestId, queryByTestId } = render(
-				{ ...live, userHasTakenOver: true },
-				{},
-				{ control },
-			);
-
-			await fireEvent.click(getByTestId('instance-ai-browser-preview-done'));
-			await flushPromises();
-
-			expect(queryByTestId('instance-ai-browser-preview-note-dialog')).not.toBeInTheDocument();
-			expect(control.returnControl).toHaveBeenCalledTimes(1);
 		});
 	});
 

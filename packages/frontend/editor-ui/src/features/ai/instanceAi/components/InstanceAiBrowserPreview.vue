@@ -136,13 +136,8 @@ const isBusy = ref(false);
 const isNoteDialogOpen = ref(false);
 const isSaveLoginDialogOpen = ref(false);
 const note = ref('');
-/**
- * The user took over without the agent asking, so the agent does not know what they changed.
- * Without `takeOver`, the user has control only when the agent asked for them.
- */
-const isUserTakeover = computed(
-	() => hasControl.value && !props.userAction && control?.takeOver !== undefined,
-);
+/** The user took over without the agent asking, so the agent does not know what they changed. */
+const isUserTakeover = computed(() => hasControl.value && !props.userAction);
 
 // Follow the server each time the live view is fetched: after a reload, and when the user took over
 // or gave control back, also in another tab. While the view loads, keep the current state, so a
@@ -185,8 +180,7 @@ async function takeOver() {
 	if (isBusy.value || !control) return;
 	isBusy.value = true;
 	try {
-		// Without `takeOver`, the agent asked for the user, so the server gave them control already.
-		await control.takeOver?.(props.taskId);
+		await control.takeOver(props.taskId);
 		hasControl.value = true;
 		refreshLiveView?.(props.taskId);
 	} catch (error) {
@@ -421,7 +415,7 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 					/>
 					<!-- Shows on hover, or always when the agent asks for the user. -->
 					<div
-						v-if="control && !hasControl && (control.takeOver || userAction)"
+						v-if="control && !hasControl"
 						:class="[$style.overlay, { [$style.overlayVisible]: !!userAction }]"
 						data-test-id="instance-ai-browser-preview-overlay"
 					>

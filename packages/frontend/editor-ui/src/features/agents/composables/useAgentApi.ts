@@ -1079,6 +1079,20 @@ export const getSystemAgentBackgroundJobLiveView = async (
 	);
 };
 
+/** Give the user control of the cloud browser of a system agent's background job. */
+export const takeSystemAgentBackgroundJobBrowserControl = async (
+	context: IRestApiContext,
+	agentId: string,
+	threadId: string,
+	jobId: string,
+): Promise<void> => {
+	await makeRestApiRequest(
+		context,
+		'POST',
+		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser/take-control`,
+	);
+};
+
 /** Give control of the cloud browser of a system agent's background job back to the agent. */
 export const returnSystemAgentBackgroundJobBrowserControl = async (
 	context: IRestApiContext,

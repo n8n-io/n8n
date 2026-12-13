@@ -51,8 +51,7 @@ export const CloudBrowserLiveViewRefreshKey: InjectionKey<(taskId: string) => vo
 
 /** Lets the user take control of a task's browser and give it back. */
 export interface CloudBrowserControl {
-	/** Without it, the user has control only when the agent asks for them. */
-	takeOver?: (taskId: string) => Promise<void>;
+	takeOver: (taskId: string) => Promise<void>;
 	/** Gives control back, with what the user changed, and saves their login when they ask for it. */
 	returnControl: (
 		taskId: string,

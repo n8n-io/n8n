@@ -659,6 +659,7 @@ const {
 	activeJobs: activeBrowserJobs,
 	tasks: browserTasks,
 	stop: stopBrowserTask,
+	takeControl: takeBrowserControl,
 	returnControl: returnBrowserControl,
 } = useAssistantBrowserTasks(
 	() => panel.value?.backgroundJobs ?? [],
@@ -693,9 +694,12 @@ const { views: browserLiveViews, setUserInControl } = useAssistantBrowserLiveVie
 	() => props.threadId,
 );
 
-// The browser tab and the Browsers card show at once who has control. The user has control only
-// when the agent asks for them, so there is no takeover.
+// The browser tab and the Browsers card show at once who has control.
 provide(CloudBrowserControlKey, {
+	takeOver: async (jobId) => {
+		await takeBrowserControl(jobId);
+		setUserInControl(jobId, true);
+	},
 	returnControl: async (jobId) => {
 		await returnBrowserControl(jobId);
 		setUserInControl(jobId, false);

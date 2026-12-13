@@ -7,6 +7,7 @@ import { computed } from 'vue';
 import {
 	cancelSystemAgentBackgroundJob,
 	returnSystemAgentBackgroundJobBrowserControl,
+	takeSystemAgentBackgroundJobBrowserControl,
 } from '@/features/agents/composables/useAgentApi';
 
 import type { CloudBrowserTask } from '../composables/useCloudBrowserTasks';
@@ -57,6 +58,16 @@ export function useAssistantBrowserTasks(
 		}
 	}
 
+	/** Gives the user control of the job's browser. */
+	async function takeControl(jobId: string) {
+		await takeSystemAgentBackgroundJobBrowserControl(
+			rootStore.restApiContext,
+			ASSISTANT_AGENT_ID,
+			threadId(),
+			jobId,
+		);
+	}
+
 	/**
 	 * Gives control of the job's browser back to the agent. When the job waits for the user, the
 	 * server answers it, so the agent continues. The job list here can be older than the job, so
@@ -71,7 +82,7 @@ export function useAssistantBrowserTasks(
 		);
 	}
 
-	return { activeJobs, tasks, stop, returnControl };
+	return { activeJobs, tasks, stop, takeControl, returnControl };
 }
 
 /** What a suspended job waits for: the user to do a step in the browser, or an answer in the chat. */
