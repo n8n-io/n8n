@@ -891,11 +891,23 @@ describe('AssistantAgentProvider', () => {
 			};
 			const runOptions = (
 				getCredentialFields: CloudBrowserRunOptions['getCredentialFields'] = async () => [
-					{ name: 'apiKey', displayName: 'API Key', type: 'string', required: true },
+					{
+						name: 'apiKey',
+						displayName: 'API Key',
+						type: 'string',
+						required: true,
+						description: 'The secret key,\n  from the API keys page.',
+					},
 					{
 						name: 'organizationId',
 						displayName: 'Organization ID',
 						type: 'string',
+						required: false,
+					},
+					{
+						name: 'hint',
+						displayName: 'Find the key in Settings',
+						type: 'notice',
 						required: false,
 					},
 				],
@@ -919,7 +931,9 @@ describe('AssistantAgentProvider', () => {
 					[
 						'Credentials to create:',
 						'- Name: "OpenAI", type: openAiApi',
-						'  Fields: apiKey (API Key, required), organizationId (Organization ID)',
+						'  Fields:',
+						'  - apiKey (API Key, string, required): The secret key, from the API keys page.',
+						'  - organizationId (Organization ID, string)',
 					].join('\n'),
 				);
 				expect(allowedOf(provider, 'job-thread-1')).toEqual({
@@ -978,6 +992,15 @@ describe('AssistantAgentProvider', () => {
 					createCredential: 'require_approval' as const,
 					options: mock<CloudBrowserRunOptions>({ getCredentialFields: undefined }),
 					message: 'Creating credentials from the virtual browser is not available.',
+				},
+				{
+					reason: 'the credential type keeps values in a list',
+					createCredential: 'require_approval' as const,
+					options: runOptions(async () => [
+						{ name: 'headers', displayName: 'Headers', type: 'fixedCollection', required: false },
+					]),
+					message:
+						'The browser cannot create a credential of type "openAiApi", because it keeps values in a list. Use a type with one field for each secret, for example httpBearerAuth, httpHeaderAuth, httpQueryAuth or httpBasicAuth.',
 				},
 				{
 					reason: 'the credential type does not exist',

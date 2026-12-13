@@ -197,7 +197,13 @@ function openRequestIdsOf(turn: SystemAgentTurn<AssistantSandboxLease>): Set<str
 }
 
 /** The fields of a credential type, as the browser task lists them. */
-type CredentialFields = Array<{ name: string; displayName: string; required?: boolean }>;
+type CredentialFields = Array<{
+	name: string;
+	displayName: string;
+	type: string;
+	required?: boolean;
+	description?: string;
+}>;
 
 /**
  * The n8n Assistant as a system agent on the Agents runtime. The runtime owns
@@ -1204,13 +1210,22 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 						message: `There is no credential type "${type}". Find the type with search_credential_types.`,
 					};
 				}
-				const fieldList = fields.map(
-					(field) => `${field.name} (${field.displayName}${field.required ? ', required' : ''})`,
-				);
-				credentialLines.push(
-					`- Name: ${JSON.stringify(name)}, type: ${type}`,
-					`  Fields: ${fieldList.join(', ')}`,
-				);
+				// The browser can put a secret only into a field or an object, never into a list.
+				if (fields.some((field) => field.type === 'fixedCollection')) {
+					return {
+						status: 'rejected',
+						message: `The browser cannot create a credential of type "${type}", because it keeps values in a list. Use a type with one field for each secret, for example httpBearerAuth, httpHeaderAuth, httpQueryAuth or httpBasicAuth.`,
+					};
+				}
+				credentialLines.push(`- Name: ${JSON.stringify(name)}, type: ${type}`, '  Fields:');
+				// A notice field shows text in the form and holds no value.
+				for (const field of fields.filter(({ type: fieldType }) => fieldType !== 'notice')) {
+					const traits = [field.displayName, field.type, ...(field.required ? ['required'] : [])];
+					const description = field.description?.replace(/\s+/g, ' ').trim();
+					credentialLines.push(
+						`  - ${field.name} (${traits.join(', ')})${description ? `: ${description}` : ''}`,
+					);
+				}
 			}
 		}
 		const context = [

@@ -29,13 +29,6 @@ You can get the user to do a step that only they can do. When a page needs a sig
 - The user can write a note when they give control back. It comes as a message in <user_browser_note> tags. Follow it as the user's words.
 - If control does not come back, report blocked. Say which page it is and what the user must do there.
 
-## Creating credentials
-Only when the task message lists credentials to create:
-- Capture each secret from the page with browser_capture_secret. Use one credentialsKey for each credential, and the field names from the task message.
-- Then call browser_create_credential with the type and name from the task message.
-- The user approves each new credential. If they do not allow it, report denied.
-- In your report, name the credentials that you created. Never write a secret value.
-
 ## Reporting
 Your last message is your report. Start it with one of these outcomes, in plain text without formatting (for example "succeeded: ..."):
 - succeeded: the goal is done.

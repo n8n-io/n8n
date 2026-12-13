@@ -398,6 +398,12 @@ describe('createCloudBrowserTools', () => {
 	it('gives a run that may not create credentials no credential tool and no credential rule', async () => {
 		const withCredentials = tools.find(({ name }) => name === 'browser_start_session');
 		expect(withCredentials?.systemInstruction).toContain('browser_capture_secret');
+		expect(withCredentials?.systemInstruction).toContain(
+			'Never type or paste a secret into a page.',
+		);
+		expect(withCredentials?.systemInstruction).toContain(
+			'If a secret goes inside a json field, put that field in resolveData as an object with the same shape.',
+		);
 
 		tools = await createCloudBrowserTools({
 			sessions,
@@ -581,6 +587,41 @@ describe('createCloudBrowserTools', () => {
 				),
 			);
 			expect(suspend).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			{
+				resolveData: { headers: { values: [{ name: 'Authorization', value: 'apiKey' }] } },
+				reference: 'resolveData.headers.values is a list',
+			},
+			{
+				resolveData: { auth: { name: 'Authorization', value: 'apiKey' } },
+				reference: 'resolveData.auth.name is "Authorization"',
+			},
+			{ resolveData: { apiKey: 'token' }, reference: 'resolveData.apiKey is "token"' },
+			{ resolveData: { apiKey: 5 }, reference: 'resolveData.apiKey is a number' },
+		])(
+			'does not ask when $reference, which is not a captured field',
+			async ({ resolveData, reference }) => {
+				expect(
+					await callTool('browser_create_credential', { ...createInput, resolveData }),
+				).toEqual(
+					failedWith(
+						`${reference}, which is not a captured field. Each value in resolveData must be a field that you captured with browser_capture_secret. Put values that are not secret in data.`,
+					),
+				);
+				expect(suspend).not.toHaveBeenCalled();
+				expect(execute).not.toHaveBeenCalled();
+			},
+		);
+
+		it('asks about a secret in a nested field that names a captured field', async () => {
+			await callTool('browser_create_credential', {
+				...createInput,
+				resolveData: { placeholderValues: { apiKey: 'apiKey' } },
+			});
+
+			expect(suspend).toHaveBeenCalledOnce();
 		});
 
 		it('refuses without asking when the admin blocks credential creation', async () => {

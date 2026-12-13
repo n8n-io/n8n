@@ -22,6 +22,7 @@ import {
 } from '@n8n/agents/tool';
 import { OperationalError, UserError } from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { isRecord } from '@n8n/utils/is-record';
 import type {
 	AffectedResource,
 	CallToolResult,
@@ -81,8 +82,10 @@ const SYSTEM_INSTRUCTION = `## Cloud browser
 
 /** Only a run that may create credentials gets these rules, with the tools. */
 const CREDENTIAL_INSTRUCTION = `
-- To keep a secret that a page shows, for example an API key, capture it with browser_capture_secret. The browser keeps the value for this session and you never see it. Never write a secret in a message or a result.
-- Create a credential with ${CREATE_CREDENTIAL_TOOL_NAME} only when the task lists it, with its type and name exactly as listed. Put the captured fields in resolveData, and values that are not secret in data. The user approves each credential. If they do not allow it, do not try again.`;
+- To keep a secret that a page shows, for example an API key, capture it with browser_capture_secret. Use one credentialsKey for each credential. The browser keeps the value for this session and you never see it. Never write a secret in a message or a result.
+- Create a credential with ${CREATE_CREDENTIAL_TOOL_NAME} only when the task lists it, with its type and name exactly as listed. Read the description of each field for its format. Put the captured fields in resolveData, and values that are not secret in data. If a secret goes inside a json field, put that field in resolveData as an object with the same shape.
+- Never type or paste a secret into a page.
+- The user approves each credential. If they do not allow it, do not try again, and say so in your report. In your report, name the credentials that you created.`;
 
 const URL_ERROR = `${CLOUD_BROWSER_START_SESSION_TOOL_NAME} needs a URL.`;
 const PROXY_COUNTRY_ERROR = 'proxyCountry must be a two-letter country code, for example "DE".';
@@ -366,13 +369,17 @@ export async function createCloudBrowserTools({
 		if (!allowed?.credentials.some((listed) => listed.type === type && listed.name === name)) {
 			return { stop: errorResult(notListedMessage(allowed)) };
 		}
-		if (!sessions.secretsBuffer(threadId)?.getFields(credentialsKey)) {
+		const captured = sessions.secretsBuffer(threadId)?.getFields(credentialsKey);
+		if (!captured) {
 			return {
 				stop: errorResult(
 					`No captured fields found for credentialsKey "${credentialsKey}". Call browser_capture_secret first.`,
 				),
 			};
 		}
+		// The toolkit would refuse the call after the user approved it.
+		const notCaptured = resolveData && firstNotCapturedLeaf(resolveData, captured);
+		if (notCaptured) return { stop: errorResult(notCapturedMessage(notCaptured)) };
 		if (!approved) {
 			const sourceHostnames = sessions.secretSourceHostnames(threadId, credentialsKey);
 			return {
@@ -724,6 +731,36 @@ function readCredentialDecision(ctx: BrowserToolRunContext): ApprovalResumePaylo
 	const card = APPROVAL_SUSPEND_SCHEMA.safeParse(ctx.suspendPayload);
 	if (!card.success || card.data.toolName !== CREATE_CREDENTIAL_TOOL_NAME) return undefined;
 	return APPROVAL_RESUME_SCHEMA.safeParse(ctx.resumeData).data ?? { approved: false };
+}
+
+/** The first leaf of `resolveData` that does not name a captured field, with its path. */
+function firstNotCapturedLeaf(
+	resolveData: Record<string, unknown>,
+	captured: Map<string, string>,
+	path: string[] = [],
+): { path: string; value: unknown } | undefined {
+	for (const [key, value] of Object.entries(resolveData)) {
+		const leafPath = [...path, key];
+		const notCaptured = isRecord(value)
+			? firstNotCapturedLeaf(value, captured, leafPath)
+			: typeof value === 'string' && captured.has(value)
+				? undefined
+				: { path: leafPath.join('.'), value };
+		if (notCaptured) return notCaptured;
+	}
+	return undefined;
+}
+
+function notCapturedMessage({ path, value }: { path: string; value: unknown }): string {
+	const reference =
+		typeof value === 'string'
+			? `"${value}"`
+			: Array.isArray(value)
+				? 'a list'
+				: value === null
+					? 'null'
+					: `a ${typeof value}`;
+	return `resolveData.${path} is ${reference}, which is not a captured field. Each value in resolveData must be a field that you captured with browser_capture_secret. Put values that are not secret in data.`;
 }
 
 /** Names the credential and the sites that its secrets came from, so the user can check them. */
