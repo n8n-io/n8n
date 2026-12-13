@@ -1,0 +1,94 @@
+import { useRootStore } from '@n8n/stores/useRootStore';
+import {
+	onScopeDispose,
+	readonly,
+	ref,
+	shallowRef,
+	toValue,
+	watch,
+	watchEffect,
+	type MaybeRefOrGetter,
+} from 'vue';
+
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+
+import { getAgentTestWorldList } from './useAgentApi';
+
+/** The test chat of an agent that the builder shows. Absent `testChatId`: no message yet. */
+export interface TestWorldChat {
+	projectId: string;
+	agentId: string;
+	testChatId?: string;
+}
+
+const shownTestChat = shallowRef<TestWorldChat | null>(null);
+
+/**
+ * Tells the node tools of the agent which test chat the builder shows. While it shows one, the
+ * node setting lists of these tools come from the world of the chat.
+ */
+export function useShownTestChat(chat: MaybeRefOrGetter<TestWorldChat | null>) {
+	let shown: TestWorldChat | null = null;
+	watchEffect(() => {
+		shown = toValue(chat);
+		shownTestChat.value = shown;
+	});
+	onScopeDispose(() => {
+		if (shownTestChat.value === shown) shownTestChat.value = null;
+	});
+}
+
+/**
+ * While the builder shows a test chat of the agent, the dropdowns, resource locators and resource
+ * mappers of its node tools load from the test world of that chat, never from the real service.
+ * `hint` tells why a list is empty.
+ */
+export function useTestWorldNodeParameterLists(agentId: MaybeRefOrGetter<string | undefined>) {
+	const nodeTypesStore = useNodeTypesStore();
+	const rootStore = useRootStore();
+	const hint = ref<string>();
+
+	watch(
+		() => {
+			const chat = shownTestChat.value;
+			return chat && chat.agentId === toValue(agentId) ? chat : null;
+		},
+		(chat, _previous, onCleanup) => {
+			hint.value = undefined;
+			if (!chat) return;
+			const load = async <T>(request: Promise<{ result: T; hint?: string }>): Promise<T> => {
+				const { result, hint: reason } = await request;
+				hint.value = reason;
+				return result;
+			};
+			const { projectId, testChatId } = chat;
+			const context = rootStore.restApiContext;
+			const id = chat.agentId;
+			onCleanup(
+				nodeTypesStore.setParameterListSource({
+					getOptions: async (payload) =>
+						await load(
+							getAgentTestWorldList(context, projectId, id, 'options', { ...payload, testChatId }),
+						),
+					getResourceLocatorResults: async (payload) =>
+						await load(
+							getAgentTestWorldList(context, projectId, id, 'resource-locator-results', {
+								...payload,
+								testChatId,
+							}),
+						),
+					getResourceMapperFields: async (payload) =>
+						await load(
+							getAgentTestWorldList(context, projectId, id, 'resource-mapper-fields', {
+								...payload,
+								testChatId,
+							}),
+						),
+				}),
+			);
+		},
+		{ immediate: true },
+	);
+
+	return { hint: readonly(hint) };
+}

@@ -51,6 +51,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
 import { useAgentAttentionFlags } from '@/features/agents/composables/useAgentAttentionFlags';
+import { useShownTestChat } from '@/features/agents/composables/useTestWorldNodeParameterLists';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
@@ -1240,6 +1241,16 @@ const heldActionsState = useAgentHeldActions({
 	agentId,
 	sessionId: effectiveSessionId,
 });
+// In a test chat, the node setting lists of the node tools come from the test world.
+useShownTestChat(() =>
+	panelChatMode.value === 'test' && projectId.value && agentId.value
+		? {
+				projectId: projectId.value,
+				agentId: agentId.value,
+				testChatId: effectiveSessionId.value,
+			}
+		: null,
+);
 
 const previewDock = useTemplateRef<InstanceType<typeof AgentTestDock>>('previewDock');
 const executionsCount = computed(() => sessionsStore.threads.length);
