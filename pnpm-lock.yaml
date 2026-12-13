@@ -1196,6 +1196,8 @@ overrides:
   '@langchain/langgraph-checkpoint': 1.1.6
   ioredis: 6.0.0
 
+packageExtensionsChecksum: sha256-wBpve0uDgBct13XwY/y3B/u061TU3lh1M92Pabaziic=
+
 patchedDependencies:
   '@chat-adapter/slack@4.39.0': e84522568840661c950855d13926184bc980f9aafb088d3900624e88b660e5b5
   '@chat-adapter/teams@4.39.0': aae12484e0d48fa7c4ebc9bd6db97f17587ae4c458dd6b186fdf748cad60a9af
@@ -1221,7 +1223,7 @@ patchedDependencies:
   pkce-challenge@5.0.0: 651e785d0b7bbf5be9210e1e895c39a16dc3ce8a5a3843b4819565fb6e175b90
   reka-ui@2.5.0: aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6
   v-code-diff: 21588de80e591bbc1e5a068d9bce311db5254686443652945d2c7887fdafe9d9
-  vue-tsc@2.2.8: e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f
+  vue-tsc@2.2.8: 1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f
   vuedraggable@4.1.0: eaa2c80f80cdc4293b0f1c9c0410823960f839fc15f155c8cb23666d5950e049
   weaviate-client@3.9.0: fa0a287aabbb267a9390a72cb310a641afd7fb1d96311589acd38137739f4a99
   xml2js@0.6.2: 3efbf117e53f23a62e3e3faa4d02fef8e73d5359bfd50a24e94d32d6f1257bf3
@@ -2388,7 +2390,7 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: catalog:typescript
-        version: 0.22.8(oxc-resolver@11.21.2)(tsx@4.19.3)(typescript@7.0.2)(unrun@0.2.10(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@7.0.2))
+        version: 0.22.8(oxc-resolver@11.21.2)(tsx@4.19.3)(typescript@7.0.2)(unrun@0.2.10(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@7.0.2))
       typescript:
         specifier: catalog:typescript
         version: 7.0.2
@@ -3408,7 +3410,7 @@ importers:
         version: 6.0.1
       tsdown:
         specifier: 'catalog:'
-        version: 0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@typescript/typescript6@6.0.2)(oxc-resolver@11.21.2)(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(@typescript/typescript6@6.0.2))
+        version: 0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@typescript/typescript6@6.0.2)(oxc-resolver@11.21.2)(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(@typescript/typescript6@6.0.2))
       tsx:
         specifier: 'catalog:'
         version: 4.19.3
@@ -3812,7 +3814,7 @@ importers:
         version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/@n8n/mcp-browser:
     dependencies:
@@ -5083,7 +5085,7 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: catalog:typescript
-        version: 0.22.8(oxc-resolver@11.21.2)(tsx@4.19.3)(typescript@7.0.2)(unrun@0.2.10(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@7.0.2))
+        version: 0.22.8(oxc-resolver@11.21.2)(tsx@4.19.3)(typescript@7.0.2)(unrun@0.2.10(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@7.0.2))
       typescript:
         specifier: catalog:typescript
         version: 7.0.2
@@ -6247,7 +6249,7 @@ importers:
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/frontend/@n8n/composables:
     dependencies:
@@ -6323,7 +6325,7 @@ importers:
         version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       tsdown:
         specifier: 'catalog:'
-        version: 0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(oxc-resolver@11.21.2)(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2))
+        version: 0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(oxc-resolver@11.21.2)(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2))
       typescript:
         specifier: 'catalog:'
         version: 6.0.2
@@ -6335,7 +6337,7 @@ importers:
         version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/frontend/@n8n/design-system:
     dependencies:
@@ -6579,7 +6581,7 @@ importers:
         version: 4.5.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/frontend/@n8n/eslint-plugin-design-system:
     dependencies:
@@ -6652,7 +6654,7 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: 'catalog:'
-        version: 0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(oxc-resolver@11.21.2)(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2))
+        version: 0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(oxc-resolver@11.21.2)(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2))
       typescript:
         specifier: 'catalog:'
         version: 6.0.2
@@ -6722,7 +6724,7 @@ importers:
         version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/frontend/@n8n/frontend-test-utils:
     dependencies:
@@ -6798,7 +6800,7 @@ importers:
         version: 5.1.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/frontend/@n8n/frontend-utils:
     dependencies:
@@ -6832,7 +6834,7 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: 'catalog:'
-        version: 0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(oxc-resolver@11.21.2)(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2))
+        version: 0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(oxc-resolver@11.21.2)(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2))
       typescript:
         specifier: 'catalog:'
         version: 6.0.2
@@ -6909,7 +6911,7 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: 'catalog:'
-        version: 0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(oxc-resolver@11.21.2)(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2))
+        version: 0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(oxc-resolver@11.21.2)(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2))
       typescript:
         specifier: 'catalog:'
         version: 6.0.2
@@ -6973,7 +6975,7 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: 'catalog:'
-        version: 0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(oxc-resolver@11.21.2)(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2))
+        version: 0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(oxc-resolver@11.21.2)(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2))
       typescript:
         specifier: 'catalog:'
         version: 6.0.2
@@ -7055,7 +7057,7 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: 'catalog:'
-        version: 0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(oxc-resolver@11.21.2)(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2))
+        version: 0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(oxc-resolver@11.21.2)(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2))
       typescript:
         specifier: 'catalog:'
         version: 6.0.2
@@ -7106,7 +7108,7 @@ importers:
         version: 4.5.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
     devDependencies:
       '@iconify/json':
         specifier: 'catalog:'
@@ -7687,7 +7689,7 @@ importers:
         version: 4.5.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
       vue-virtual-scroller:
         specifier: 2.0.0-beta.8
         version: 2.0.0-beta.8(vue@3.5.47(typescript@6.0.2))
@@ -7841,7 +7843,7 @@ importers:
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/modules/apps/backend:
     dependencies:
@@ -8077,7 +8079,7 @@ importers:
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/modules/code-sandbox/backend:
     dependencies:
@@ -8405,7 +8407,7 @@ importers:
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/modules/execution-ledger/backend:
     dependencies:
@@ -8639,7 +8641,7 @@ importers:
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/modules/inbox/frontend:
     dependencies:
@@ -8763,7 +8765,7 @@ importers:
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/modules/insights/backend:
     dependencies:
@@ -8981,7 +8983,7 @@ importers:
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/modules/instance-registry/frontend:
     dependencies:
@@ -9051,7 +9053,7 @@ importers:
         version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/modules/log-streaming.ee/frontend:
     dependencies:
@@ -9172,7 +9174,7 @@ importers:
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/modules/mcp-servers/backend:
     dependencies:
@@ -9366,7 +9368,7 @@ importers:
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/modules/mcp/frontend:
     dependencies:
@@ -9502,7 +9504,7 @@ importers:
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/modules/otel/frontend:
     dependencies:
@@ -9602,7 +9604,7 @@ importers:
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/modules/promotions/frontend:
     dependencies:
@@ -9738,7 +9740,7 @@ importers:
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/modules/quick-connect/backend:
     dependencies:
@@ -9926,7 +9928,7 @@ importers:
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/modules/self-healing/frontend:
     dependencies:
@@ -10023,7 +10025,7 @@ importers:
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/modules/type-availability-policies/frontend:
     dependencies:
@@ -10138,7 +10140,7 @@ importers:
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
       vue-tsc:
         specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+        version: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
 
   packages/modules/workflow-builder/backend:
     dependencies:
@@ -18565,6 +18567,41 @@ packages:
   '@typescript-eslint/visitor-keys@8.70.0':
     resolution: {integrity: sha512-BoC8PiO4Hkdo0TVJh9Ntxr5MxPDI7/oFsrygN5ADelFSeXG/qgNuucIGA+L5Z6JpPTE/uRfcTWtscjbUaufepQ==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+
+  '@typescript-native-bridge/darwin-arm64@6.0.3-bridge.23.tsgo.7.0.2':
+    resolution: {integrity: sha512-pmYRq7oQ4NY2yQ7tNViQ+Ke74mwFfrNW62BULpveCT9eFea+hrQcpPjUsrNyG1OGVligwxEAG/x339wTHblcUw==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@typescript-native-bridge/darwin-x64@6.0.3-bridge.23.tsgo.7.0.2':
+    resolution: {integrity: sha512-ranZ6K3gwrJzXcsCQq3Qfy18AyQ4bxANjef1QMcVD+Zl2OZiIN7sWRa1UTjhLmq6MzCtSqliKm9xpQByyF/9Cw==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@typescript-native-bridge/linux-arm64@6.0.3-bridge.23.tsgo.7.0.2':
+    resolution: {integrity: sha512-jMkYNFHLeuO66dp4u0ZESeQDdvF+cfvitQdM9bW9+tE74GGASB6j3Mwwvc+BZEbe7x3gRfFBBMTCafMi6kJABQ==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@typescript-native-bridge/linux-arm@6.0.3-bridge.23.tsgo.7.0.2':
+    resolution: {integrity: sha512-LceKUS4bfpbw4/mdyikt2W74J6H5CpXO7CW40NMVBl1umLFCA2E4F0rKSLoJVZp7KwAEkjQ+nzv3K5oCzeIMbA==}
+    cpu: [arm]
+    os: [linux]
+
+  '@typescript-native-bridge/linux-x64@6.0.3-bridge.23.tsgo.7.0.2':
+    resolution: {integrity: sha512-c+/BQdjx3LtBk5mmWgPsJNfxk8fiMOIdpxMkvBHP3AoQgAMEjNc0P/YaEAeW0XDVmOu3TucHrDJAj2gUrqgHOw==}
+    cpu: [x64]
+    os: [linux]
+
+  '@typescript-native-bridge/win32-arm64@6.0.3-bridge.23.tsgo.7.0.2':
+    resolution: {integrity: sha512-HjemxES84e98c6k/dEtaG1Yxj1BhvosmAWQz6E+uyHxrCuNDZzLr3Lo8THsZXX+vHylTe004Ij7qt0ogcDhFMQ==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@typescript-native-bridge/win32-x64@6.0.3-bridge.23.tsgo.7.0.2':
+    resolution: {integrity: sha512-nJA1jviOyUk05IZYKav62wURKUXOWd241DJ9OF2KZZS5ZVj0YOWwF2NULO8HFkVT0N2TTHQHlewbjXCa0NfuGA==}
+    cpu: [x64]
+    os: [win32]
 
   '@typescript/typescript-aix-ppc64@7.0.2':
     resolution: {integrity: sha512-MTKKkWB7p/0E9xi1d1tHtZ5PiLkGEMIq88pK2CubZjOsLtYTLqhgIgi6zepFa+9GHZ6h05NMCkQxGKiPXMxXtQ==}
@@ -27467,6 +27504,11 @@ packages:
     peerDependencies:
       eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
       typescript: '>=4.8.4 <6.1.0'
+
+  typescript-native-bridge@6.0.3-bridge.23.tsgo.7.0.2:
+    resolution: {integrity: sha512-xd7YbXtl9CT3OlEUJHjcnuVIwEIRmEMRRek0prB5X26u/dbwM2DPOZ6dRq2vFp+lYmeBZfNm0s9UlVq5tYs5Dw==}
+    engines: {node: '>=20.19'}
+    hasBin: true
 
   typescript@4.9.5:
     resolution: {integrity: sha512-1FXk9E2Hm+QzZQ7z+McJiHL4NW1F2EzMu9Nq9i3zAaGqibafqYwCVU6WyWAuyQRRzOlxou8xZSyXLEN8oKj24g==}
@@ -37351,6 +37393,27 @@ snapshots:
       '@typescript-eslint/types': 8.70.0
       eslint-visitor-keys: 5.0.1
 
+  '@typescript-native-bridge/darwin-arm64@6.0.3-bridge.23.tsgo.7.0.2':
+    optional: true
+
+  '@typescript-native-bridge/darwin-x64@6.0.3-bridge.23.tsgo.7.0.2':
+    optional: true
+
+  '@typescript-native-bridge/linux-arm64@6.0.3-bridge.23.tsgo.7.0.2':
+    optional: true
+
+  '@typescript-native-bridge/linux-arm@6.0.3-bridge.23.tsgo.7.0.2':
+    optional: true
+
+  '@typescript-native-bridge/linux-x64@6.0.3-bridge.23.tsgo.7.0.2':
+    optional: true
+
+  '@typescript-native-bridge/win32-arm64@6.0.3-bridge.23.tsgo.7.0.2':
+    optional: true
+
+  '@typescript-native-bridge/win32-x64@6.0.3-bridge.23.tsgo.7.0.2':
+    optional: true
+
   '@typescript/typescript-aix-ppc64@7.0.2':
     optional: true
 
@@ -46573,7 +46636,7 @@ snapshots:
 
   robust-predicates@3.0.3: {}
 
-  rolldown-plugin-dts@0.17.8(@typescript/typescript6@6.0.2)(oxc-resolver@11.21.2)(rolldown@1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(@typescript/typescript6@6.0.2)):
+  rolldown-plugin-dts@0.17.8(@typescript/typescript6@6.0.2)(oxc-resolver@11.21.2)(rolldown@1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(@typescript/typescript6@6.0.2)):
     dependencies:
       '@babel/generator': 7.29.1
       '@babel/parser': 7.29.8
@@ -46587,11 +46650,11 @@ snapshots:
       rolldown: 1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)
     optionalDependencies:
       typescript: '@typescript/typescript6@6.0.2'
-      vue-tsc: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(@typescript/typescript6@6.0.2)
+      vue-tsc: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(@typescript/typescript6@6.0.2)
     transitivePeerDependencies:
       - oxc-resolver
 
-  rolldown-plugin-dts@0.17.8(oxc-resolver@11.21.2)(rolldown@1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)):
+  rolldown-plugin-dts@0.17.8(oxc-resolver@11.21.2)(rolldown@1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)):
     dependencies:
       '@babel/generator': 7.29.1
       '@babel/parser': 7.29.8
@@ -46605,11 +46668,11 @@ snapshots:
       rolldown: 1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)
     optionalDependencies:
       typescript: 6.0.2
-      vue-tsc: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
+      vue-tsc: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)
     transitivePeerDependencies:
       - oxc-resolver
 
-  rolldown-plugin-dts@0.27.9(oxc-resolver@11.21.2)(rolldown@1.1.5)(typescript@7.0.2)(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@7.0.2)):
+  rolldown-plugin-dts@0.27.9(oxc-resolver@11.21.2)(rolldown@1.1.5)(typescript@7.0.2)(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@7.0.2)):
     dependencies:
       dts-resolver: 3.0.0(oxc-resolver@11.21.2)
       get-tsconfig: 5.0.0-beta.5
@@ -46620,7 +46683,7 @@ snapshots:
       yuku-parser: 0.6.1
     optionalDependencies:
       typescript: 7.0.2
-      vue-tsc: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@7.0.2)
+      vue-tsc: 2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@7.0.2)
     transitivePeerDependencies:
       - oxc-resolver
 
@@ -48256,7 +48319,7 @@ snapshots:
       minimist: 1.2.8
       strip-bom: 3.0.0
 
-  tsdown@0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@typescript/typescript6@6.0.2)(oxc-resolver@11.21.2)(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(@typescript/typescript6@6.0.2)):
+  tsdown@0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@typescript/typescript6@6.0.2)(oxc-resolver@11.21.2)(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(@typescript/typescript6@6.0.2)):
     dependencies:
       ansis: 4.3.1
       cac: 6.7.14
@@ -48266,7 +48329,7 @@ snapshots:
       hookable: 5.5.3
       obug: 2.1.3
       rolldown: 1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)
-      rolldown-plugin-dts: 0.17.8(@typescript/typescript6@6.0.2)(oxc-resolver@11.21.2)(rolldown@1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(@typescript/typescript6@6.0.2))
+      rolldown-plugin-dts: 0.17.8(@typescript/typescript6@6.0.2)(oxc-resolver@11.21.2)(rolldown@1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(@typescript/typescript6@6.0.2))
       semver: 7.7.3
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
@@ -48284,7 +48347,7 @@ snapshots:
       - synckit
       - vue-tsc
 
-  tsdown@0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(oxc-resolver@11.21.2)(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)):
+  tsdown@0.16.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(oxc-resolver@11.21.2)(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2)):
     dependencies:
       ansis: 4.3.1
       cac: 6.7.14
@@ -48294,7 +48357,7 @@ snapshots:
       hookable: 5.5.3
       obug: 2.1.3
       rolldown: 1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)
-      rolldown-plugin-dts: 0.17.8(oxc-resolver@11.21.2)(rolldown@1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2))
+      rolldown-plugin-dts: 0.17.8(oxc-resolver@11.21.2)(rolldown@1.0.0-beta.50(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(typescript@6.0.2)(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2))
       semver: 7.7.3
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
@@ -48312,7 +48375,7 @@ snapshots:
       - synckit
       - vue-tsc
 
-  tsdown@0.22.8(oxc-resolver@11.21.2)(tsx@4.19.3)(typescript@7.0.2)(unrun@0.2.10(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@7.0.2)):
+  tsdown@0.22.8(oxc-resolver@11.21.2)(tsx@4.19.3)(typescript@7.0.2)(unrun@0.2.10(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@7.0.2)):
     dependencies:
       ansis: 4.3.1
       cac: 7.0.0
@@ -48323,7 +48386,7 @@ snapshots:
       obug: 2.1.3
       picomatch: 4.0.4
       rolldown: 1.1.5
-      rolldown-plugin-dts: 0.27.9(oxc-resolver@11.21.2)(rolldown@1.1.5)(typescript@7.0.2)(vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@7.0.2))
+      rolldown-plugin-dts: 0.27.9(oxc-resolver@11.21.2)(rolldown@1.1.5)(typescript@7.0.2)(vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@7.0.2))
       semver: 7.7.3
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
@@ -48467,6 +48530,16 @@ snapshots:
       typescript: '@typescript/typescript6@6.0.2'
     transitivePeerDependencies:
       - supports-color
+
+  typescript-native-bridge@6.0.3-bridge.23.tsgo.7.0.2:
+    optionalDependencies:
+      '@typescript-native-bridge/darwin-arm64': 6.0.3-bridge.23.tsgo.7.0.2
+      '@typescript-native-bridge/darwin-x64': 6.0.3-bridge.23.tsgo.7.0.2
+      '@typescript-native-bridge/linux-arm': 6.0.3-bridge.23.tsgo.7.0.2
+      '@typescript-native-bridge/linux-arm64': 6.0.3-bridge.23.tsgo.7.0.2
+      '@typescript-native-bridge/linux-x64': 6.0.3-bridge.23.tsgo.7.0.2
+      '@typescript-native-bridge/win32-arm64': 6.0.3-bridge.23.tsgo.7.0.2
+      '@typescript-native-bridge/win32-x64': 6.0.3-bridge.23.tsgo.7.0.2
 
   typescript@4.9.5: {}
 
@@ -49091,24 +49164,27 @@ snapshots:
       '@vue/devtools-api': 6.6.4
       vue: 3.5.47(typescript@6.0.2)
 
-  vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(@typescript/typescript6@6.0.2):
+  vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(@typescript/typescript6@6.0.2):
     dependencies:
       '@volar/typescript': 2.4.28(@typescript/typescript6@6.0.2)
       '@vue/language-core': 2.2.8(@typescript/typescript6@6.0.2)
       typescript: '@typescript/typescript6@6.0.2'
+      typescript-native-bridge: 6.0.3-bridge.23.tsgo.7.0.2
     optional: true
 
-  vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2):
+  vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@6.0.2):
     dependencies:
       '@volar/typescript': 2.4.28(typescript@6.0.2)
       '@vue/language-core': 2.2.8(typescript@6.0.2)
       typescript: 6.0.2
+      typescript-native-bridge: 6.0.3-bridge.23.tsgo.7.0.2
 
-  vue-tsc@2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@7.0.2):
+  vue-tsc@2.2.8(patch_hash=1f967e239b41b22873b6f2a6e42da481b71fb4327d09f945c0cece35f2d0068f)(typescript@7.0.2):
     dependencies:
       '@volar/typescript': 2.4.28(typescript@7.0.2)
       '@vue/language-core': 2.2.8(typescript@7.0.2)
       typescript: 7.0.2
+      typescript-native-bridge: 6.0.3-bridge.23.tsgo.7.0.2
     optional: true
 
   vue-virtual-scroller@2.0.0-beta.8(vue@3.5.47(typescript@6.0.2)):

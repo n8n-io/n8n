@@ -559,6 +559,12 @@ overrides:
   '@langchain/langgraph-checkpoint': 'catalog:'
   ioredis: 'catalog:'
 
+# Only the vue-tsc CLI uses the native checker. Keep the workspace tsc and tsserver binaries intact.
+packageExtensions:
+  vue-tsc@2.2.8:
+    dependencies:
+      typescript-native-bridge: 6.0.3-bridge.23.tsgo.7.0.2
+
 patchedDependencies:
   bull@4.16.4: patches/bull@4.16.4.patch
   element-plus@2.4.3: patches/element-plus@2.4.3.patch

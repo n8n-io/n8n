@@ -98,6 +98,7 @@
 		// its build so that neither task overwrites the other's incremental state.
 		// Packages that run `vize check` load their config from `@n8n/oxlint-config/vize-check`.
 		"typecheck": {
+			"env": ["N8N_VUE_TSC_TSGO"],
 			"dependsOn": [
 				"build",
 				"^build",
@@ -107,6 +108,7 @@
 		},
 		// Vite writes dist, but vue-tsc reads source and writes only to .turbo.
 		"n8n-editor-ui#typecheck": {
+			"env": ["N8N_VUE_TSC_TSGO"],
 			"dependsOn": [
 				"^build",
 				"@n8n/vitest-config#build:test-tooling",
@@ -115,6 +117,7 @@
 		},
 		// Storybook opts out of the workspace build.
 		"@n8n/storybook#typecheck": {
+			"env": ["N8N_VUE_TSC_TSGO"],
 			"dependsOn": [
 				"^build",
 				"@n8n/vitest-config#build:test-tooling",
