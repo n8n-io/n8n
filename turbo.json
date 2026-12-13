@@ -97,8 +97,9 @@
 		// A build can clean dist or restore it from cache. Run the package's check after
 		// its build so that neither task overwrites the other's incremental state.
 		// Packages that run `vize check` load their config from `@n8n/oxlint-config/vize-check`.
+		// Only vue-tsc tasks hash N8N_VUE_TSC_TSGO. They add it in their package turbo.json
+		// or in the editor and Storybook overrides below.
 		"typecheck": {
-			"env": ["N8N_VUE_TSC_TSGO"],
 			"dependsOn": [
 				"build",
 				"^build",

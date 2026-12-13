@@ -42,6 +42,7 @@ const files = (name) => [
 	['package.json.template', 'package.json'],
 	['tsconfig.json.template', 'tsconfig.json'],
 	['tsconfig.vite.json.template', 'tsconfig.vite.json'],
+	['turbo.json.template', 'turbo.json'],
 	['vite.config.ts.template', 'vite.config.ts'],
 	['oxlint.config.mts.template', 'oxlint.config.mts'],
 	['vize-lint.config.mjs.template', 'vize-lint.config.mjs'],

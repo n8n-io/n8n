@@ -28,6 +28,26 @@ test('keep shared checks on Main when only the editor build is a dependency', ()
 	]);
 });
 
+test('use one runner on an editor cache hit and still run the editor alone if the entry expires', () => {
+	assert.deepEqual(typecheckShards([chat, { ...editor, cache: { status: 'HIT' } }, roles]), [
+		{
+			name: 'Main',
+			filters: '--filter=n8n-editor-ui',
+			afterEditor: '--filter=@n8n/chat --filter=@n8n/frontend-module-roles',
+		},
+	]);
+});
+
+test('avoid a second runner when only the editor shard has uncached checks', () => {
+	assert.deepEqual(typecheckShards([editor, { ...roles, cache: { status: 'HIT' } }]), [
+		{
+			name: 'Editor',
+			filters: '--filter=n8n-editor-ui',
+			afterEditor: '--filter=@n8n/frontend-module-roles',
+		},
+	]);
+});
+
 test('split affected frontend modules without moving a backend module or losing the odd one', () => {
 	const apps = {
 		task: 'typecheck',

@@ -217,8 +217,11 @@ first, then the other packages under `packages/frontend/`. `Typecheck (Main)` ru
 in parallel. The two runners alternate frontend feature modules, starting with Main.
 Main also checks all remaining packages.
 
-If the editor is unaffected, Main runs all selected checks. If no checks apply,
-CI reports a successful no-op. `Required Checks` uses the combined `typecheck` result.
+If the editor is unaffected or cached, Main runs all selected checks. If all Main
+checks are cached, the editor runner handles them. The cache only affects scheduling.
+Turbo still checks the editor alone first in case the cached result expired.
+If no checks apply, CI reports a successful no-op. `Required Checks` uses the combined
+`typecheck` result.
 
 ### Draft PRs and stacked PRs
 

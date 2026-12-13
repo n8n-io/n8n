@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs';
 
+const cached = (task) => task.cache?.status === 'HIT';
+const filters = (tasks) => tasks.map((task) => `--filter=${task.package}`).join(' ');
+
 // The editor needs the runner's memory to itself. Alternate the similarly sized
 // Vue module checks, starting on Main so a single module never waits for the editor.
 export function typecheckShards(tasks) {
@@ -17,14 +20,21 @@ export function typecheckShards(tasks) {
 		const onEditor =
 			task.directory.startsWith('packages/frontend/') || (isModule && moduleCount % 2 === 0);
 		const target = editor && onEditor ? afterEditor : main;
-		target.push(`--filter=${task.package}`);
+		target.push(task);
+	}
+
+	// A hit only changes scheduling. Turbo still checks every result on the runner.
+	// Keep the editor alone even if its cache entry disappears after planning.
+	if (editor && (cached(editor) || main.every(cached))) {
+		afterEditor.push(...main);
+		main.length = 0;
 	}
 
 	const shards = [];
-	if (main.length) shards.push({ name: 'Main', filters: main.join(' ') });
+	if (main.length) shards.push({ name: 'Main', filters: filters(main) });
 	if (editor) {
-		const shard = { name: 'Editor', filters: '--filter=n8n-editor-ui' };
-		if (afterEditor.length) shard.afterEditor = afterEditor.join(' ');
+		const shard = { name: cached(editor) ? 'Main' : 'Editor', filters: '--filter=n8n-editor-ui' };
+		if (afterEditor.length) shard.afterEditor = filters(afterEditor);
 		shards.push(shard);
 	}
 	return shards.length ? shards : [{ name: 'No affected packages' }];

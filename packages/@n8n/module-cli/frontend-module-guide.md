@@ -105,6 +105,7 @@ packages/modules/my-feature/frontend/
 ├── package.json               # source-only; deps are L0-L2 only
 ├── tsconfig.json              # extends the shared module base
 ├── tsconfig.vite.json         # type-checks vite.config.ts in a program of its own
+├── turbo.json                 # separates the native and TypeScript 6 Vue check caches
 ├── vite.config.ts             # vitest config + the shared source aliases
 ├── oxlint.config.mts          # lints the TypeScript and the SFC scripts
 ├── vize-lint.config.mjs       # lints the Vue templates

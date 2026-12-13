@@ -110,6 +110,7 @@ describe('createFrontend', () => {
 				'package.json',
 				'tsconfig.json',
 				'tsconfig.vite.json',
+				'turbo.json',
 				'vite.config.ts',
 				'oxlint.config.mts',
 				'vize-lint.config.mjs',

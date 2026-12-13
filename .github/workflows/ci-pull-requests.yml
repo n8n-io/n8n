@@ -134,7 +134,7 @@ jobs:
         run: node scripts/turbo-critical-path.mjs >> "$GITHUB_STEP_SUMMARY"
 
       # Resolve the scope once on the checkout that already has the Git history.
-      # Only start an editor runner when Turbo selects the editor.
+      # Split the work only when the editor and Main both need a runner.
       - name: Plan typecheck shards
         id: typecheck-shards
         if: fromJSON(steps.ci-filter.outputs.results).ci
@@ -249,7 +249,7 @@ jobs:
         with:
           build-command: pnpm turbo run typecheck --concurrency=2 ${{ matrix.filters }}
 
-      - name: Check frontend packages after the editor
+      - name: Check remaining packages after the editor
         if: matrix.afterEditor
         env:
           FRONTEND_FILTERS: ${{ matrix.afterEditor }}
