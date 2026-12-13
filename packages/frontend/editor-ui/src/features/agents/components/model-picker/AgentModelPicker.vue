@@ -16,15 +16,18 @@ import {
 	N8nText,
 	type DropdownMenuItemProps,
 } from '@n8n/design-system';
+import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import sortBy from 'lodash/sortBy';
 import { computed, nextTick, reactive, ref, useTemplateRef } from 'vue';
 
+import type { AiGatewayBalancePillValue } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import AgentModalMultiStep from '@/features/agents/components/modals/AgentModalMultiStep.vue';
 import ModelSelectorTriggerIcon from '@/features/agents/components/model-selector/ModelSelectorTriggerIcon.vue';
 import {
 	getProviderCredentialTypes,
 	type AgentModelOption,
+	type AgentModelProvider,
 	type AgentModelSelection,
 } from '@/features/agents/model-providers';
 
@@ -38,8 +41,10 @@ import {
 	type ModelPickerFilters,
 	type ModelPickerModel,
 	type ModelPickerPresetId,
+	type ModelPickerProvider,
 } from './modelPicker.utils';
 import ModelPickerList from './ModelPickerList.vue';
+import ModelPickerProviders from './ModelPickerProviders.vue';
 
 const PRESET_LABELS: Record<ModelPickerPresetId, BaseTextKey> = {
 	recommended: 'agents.modelPicker.preset.recommended',
@@ -61,15 +66,32 @@ const props = withDefaults(
 		selected: AgentModelOption | null;
 		/** Name of the credential that pays for the selected model. */
 		credentialName?: string;
+		/** The agent has no usable credential for the selected model. */
+		credentialMissing?: boolean;
+		/** The providers that the user can call, and their credentials. */
+		providers?: ModelPickerProvider[];
+		/** The Gateway credits balance. */
+		gatewayBalance?: AiGatewayBalancePillValue;
 		/** `provider/model` that the backend resolver chooses as the default. */
 		defaultModelKey?: string;
 		isLoading?: boolean;
 		disabled?: boolean;
 	}>(),
-	{ credentialName: undefined, defaultModelKey: undefined, isLoading: false, disabled: false },
+	{
+		credentialName: undefined,
+		credentialMissing: false,
+		providers: () => [],
+		gatewayBalance: undefined,
+		defaultModelKey: undefined,
+		isLoading: false,
+		disabled: false,
+	},
 );
 
-const emit = defineEmits<{ change: [selection: AgentModelSelection] }>();
+const emit = defineEmits<{
+	change: [selection: AgentModelSelection];
+	selectCredential: [provider: AgentModelProvider, credentialId: string];
+}>();
 
 const i18n = useI18n();
 const searchInput = useTemplateRef('searchInput');
@@ -77,6 +99,14 @@ const searchInput = useTemplateRef('searchInput');
 const open = ref(false);
 const step = ref<'select' | 'list'>('select');
 const filters = reactive<ModelPickerFilters>({ search: '', features: [], cost: 'any' });
+// ponytail: the hidden providers live in the picker, so a reload shows them all again.
+// Persist them per user if people ask for it.
+const hiddenProviders = ref<AgentModelProvider[]>([]);
+
+/** The models of the providers that the user did not hide. */
+const visibleModels = computed(() =>
+	props.models.filter((model) => !hiddenProviders.value.includes(model.provider)),
+);
 
 const selectedKey = computed(() =>
 	props.selected ? `${props.selected.provider}/${props.selected.model}` : undefined,
@@ -84,7 +114,7 @@ const selectedKey = computed(() =>
 const selectedModel = computed(() => props.models.find((model) => model.key === selectedKey.value));
 
 const presetRows = computed(() =>
-	getPresets(props.models, props.defaultModelKey).map(({ id, model }) => ({
+	getPresets(visibleModels.value, props.defaultModelKey).map(({ id, model }) => ({
 		model,
 		presetLabel: i18n.baseText(PRESET_LABELS[id]),
 	})),
@@ -106,7 +136,7 @@ const suggestionRows = computed(() => {
 const allRows = computed(() => {
 	const presetKeys = presetRows.value.map((row) => row.model.key);
 	return sortBy(
-		filterModels(props.models, filters)
+		filterModels(visibleModels.value, filters)
 			.sort(byReleaseDate)
 			.map((model) => ({
 				model,
@@ -118,14 +148,43 @@ const allRows = computed(() => {
 });
 
 const maxima = computed(() => ({
-	context: Math.max(0, ...props.models.map((model) => model.contextTokens ?? 0)),
-	input: Math.max(0, ...props.models.map((model) => model.cost?.input ?? 0)),
-	output: Math.max(0, ...props.models.map((model) => model.cost?.output ?? 0)),
+	context: Math.max(0, ...visibleModels.value.map((model) => model.contextTokens ?? 0)),
+	input: Math.max(0, ...visibleModels.value.map((model) => model.cost?.input ?? 0)),
+	output: Math.max(0, ...visibleModels.value.map((model) => model.cost?.output ?? 0)),
 }));
 
 const triggerIconCredentialType = computed(() =>
 	props.selected ? getProviderCredentialTypes(props.selected.provider)[0] : null,
 );
+
+/** The credentials that can pay for the selected model. */
+const selectedProvider = computed(() =>
+	props.providers.find((candidate) => candidate.provider === props.selected?.provider),
+);
+
+const credentialItems = computed<
+	Array<DropdownMenuItemProps<string, { balance?: AiGatewayBalancePillValue }>>
+>(() =>
+	(selectedProvider.value?.credentials ?? []).map((credential) => ({
+		id: credential.id,
+		label: credential.name,
+		checked: !props.credentialMissing && credential.id === selectedProvider.value?.selectedId,
+		data: {
+			balance: credential.id === AI_GATEWAY_MANAGED_TAG ? props.gatewayBalance : undefined,
+		},
+	})),
+);
+
+const credentialLabel = computed(() =>
+	props.credentialMissing
+		? i18n.baseText('agents.modelSelector.credentialsMissing')
+		: props.credentialName,
+);
+
+function selectCredential(credentialId: string) {
+	const provider = props.selected?.provider;
+	if (provider) emit('selectCredential', provider, credentialId);
+}
 
 const featureItems = computed<DropdownMenuItemProps[]>(() =>
 	(Object.keys(MODEL_PICKER_FEATURES) as ModelPickerFeature[]).map((feature) => ({
@@ -188,36 +247,77 @@ defineExpose({ open: openPicker });
 
 <template>
 	<div :class="$style.root">
-		<!-- A whole-row button: it shows the model and its credential like a field, which N8nButton does not. -->
-		<button
-			type="button"
-			:class="$style.trigger"
-			:disabled="props.disabled"
-			data-testid="agent-model-picker-trigger"
-			@click="openPicker"
-		>
-			<ModelSelectorTriggerIcon :credential-type-name="triggerIconCredentialType" />
-			<N8nText size="small" bold :class="$style.selectedName">
-				{{
-					selectedModel?.name ??
-					props.selected?.name ??
-					i18n.baseText('agents.modelSelector.defaultLabel')
-				}}
-			</N8nText>
-			<N8nBadge
-				v-if="props.selected && props.credentialName"
-				:class="$style.credential"
-				:aria-label="
-					i18n.baseText('agents.modelPicker.connection', {
-						interpolate: { name: props.credentialName },
-					})
-				"
-				data-testid="agent-model-picker-credential"
+		<div :class="$style.trigger" :data-disabled="props.disabled ? '' : undefined">
+			<!-- The button covers the row, so a click anywhere but the credential opens the dialog. -->
+			<button
+				type="button"
+				:class="$style.open"
+				:disabled="props.disabled"
+				data-testid="agent-model-picker-trigger"
+				@click="openPicker"
 			>
-				{{ props.credentialName }}
-			</N8nBadge>
+				<ModelSelectorTriggerIcon :credential-type-name="triggerIconCredentialType" />
+				<N8nText size="small" bold :class="$style.selectedName">
+					{{
+						selectedModel?.name ??
+						props.selected?.name ??
+						i18n.baseText('agents.modelSelector.defaultLabel')
+					}}
+				</N8nText>
+			</button>
+
+			<N8nDropdownMenu
+				v-if="props.selected && credentialLabel"
+				:items="credentialItems"
+				:disabled="props.disabled || credentialItems.length === 0"
+				placement="bottom-start"
+				@select="selectCredential"
+			>
+				<template #trigger>
+					<!--
+						The chevron goes in the slot, not in trailing-icon. With an icon prop the badge moves
+						its label 1px down, which puts the label below the model name in this row.
+					-->
+					<N8nBadge
+						clickable
+						:variant="props.credentialMissing ? 'danger' : 'outline'"
+						:disabled="props.disabled || credentialItems.length === 0"
+						:class="$style.credential"
+						:aria-label="
+							i18n.baseText('agents.modelPicker.connection', {
+								interpolate: { name: credentialLabel },
+							})
+						"
+						data-testid="agent-model-picker-credential"
+					>
+						{{ credentialLabel }}
+						<template #trailing>
+							<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
+						</template>
+					</N8nBadge>
+				</template>
+				<template #item-trailing="{ item, ui }">
+					<N8nBadge
+						v-if="item.data?.balance"
+						:class="ui.class"
+						size="xxsmall"
+						:variant="item.data.balance.type === 'default' ? 'success' : item.data.balance.type"
+					>
+						{{ item.data.balance.text }}
+					</N8nBadge>
+					<!-- Room for the menu's tick on unticked rows, so the menu keeps its width when the tick moves. -->
+					<N8nIcon
+						v-else-if="item.checked === false"
+						icon="check"
+						size="large"
+						:class="[ui.class, $style.tickSpace]"
+						aria-hidden="true"
+					/>
+				</template>
+			</N8nDropdownMenu>
+
 			<N8nIcon icon="arrow-right" size="small" :class="$style.arrow" />
-		</button>
+		</div>
 
 		<AgentModalMultiStep
 			:open="open"
@@ -229,6 +329,15 @@ defineExpose({ open: openPicker });
 			@update:open="open = $event"
 			@back="step = 'select'"
 		>
+			<template v-if="props.providers.length > 0" #headerActions>
+				<ModelPickerProviders
+					v-model="hiddenProviders"
+					:providers="props.providers"
+					:gateway-balance="props.gatewayBalance"
+					@select-credential="(provider, id) => emit('selectCredential', provider, id)"
+				/>
+			</template>
+
 			<!-- Both steps stay mounted, so Back keeps the search, the filters, and the scroll position. -->
 			<div v-show="step === 'select'" :class="$style.step">
 				<ModelPickerList
@@ -241,6 +350,14 @@ defineExpose({ open: openPicker });
 					@select="selectModel"
 				/>
 				<N8nEmptyState
+					v-else-if="props.models.length > 0"
+					:icon="{ type: 'icon', value: 'eye-off' }"
+					:heading="i18n.baseText('agents.modelPicker.hidden.heading')"
+					:description="i18n.baseText('agents.modelPicker.hidden.description')"
+					:class="$style.emptyState"
+					data-testid="agent-model-picker-all-hidden"
+				/>
+				<N8nEmptyState
 					v-else-if="!props.isLoading"
 					:icon="{ type: 'icon', value: 'key-round' }"
 					:heading="i18n.baseText('agents.modelPicker.empty.heading')"
@@ -248,7 +365,7 @@ defineExpose({ open: openPicker });
 					:class="$style.emptyState"
 					data-testid="agent-model-picker-empty"
 				/>
-				<div v-if="props.models.length > 0" :class="$style.allModelsRow">
+				<div v-if="visibleModels.length > 0" :class="$style.allModelsRow">
 					<N8nButton
 						variant="ghost"
 						:class="$style.allModels"
@@ -258,8 +375,8 @@ defineExpose({ open: openPicker });
 					>
 						{{
 							i18n.baseText('agents.modelPicker.allModels', {
-								adjustToNumber: props.models.length,
-								interpolate: { count: String(props.models.length) },
+								adjustToNumber: visibleModels.length,
+								interpolate: { count: String(visibleModels.length) },
 							})
 						}}
 						<N8nIcon icon="arrow-right" size="small" />
@@ -362,6 +479,7 @@ defineExpose({ open: openPicker });
 }
 
 .trigger {
+	position: relative;
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
@@ -371,21 +489,46 @@ defineExpose({ open: openPicker });
 	border: var(--border);
 	border-radius: var(--radius--2xs);
 	background-color: var(--background--surface);
+
+	&:hover:not([data-disabled]) {
+		background-color: var(--background--hover);
+	}
+
+	&:has(.open:focus-visible) {
+		@include focus.focus-ring;
+	}
+
+	&[data-disabled] {
+		opacity: 0.5;
+	}
+}
+
+.open {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+	min-width: 0;
+	padding: 0;
+	border: none;
+	background: none;
 	color: inherit;
 	font: inherit;
 	text-align: left;
 	cursor: pointer;
 
-	&:hover:not(:disabled) {
-		background-color: var(--background--hover);
+	/* Stretches the click area over the whole row. */
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
 	}
 
+	/* The row draws the focus ring. */
 	&:focus-visible {
-		@include focus.focus-ring;
+		outline: none;
 	}
 
 	&:disabled {
-		opacity: 0.5;
 		cursor: not-allowed;
 	}
 }
@@ -396,9 +539,20 @@ defineExpose({ open: openPicker });
 	@include utils.utils-ellipsis;
 }
 
+/* Above the button's click area, so a click on the credential opens its menu. */
 .credential {
+	position: relative;
+	z-index: 1;
 	flex-shrink: 0;
 	max-width: 50%;
+}
+
+.chevron {
+	flex-shrink: 0;
+}
+
+.tickSpace {
+	visibility: hidden;
 }
 
 .arrow {

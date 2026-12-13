@@ -126,7 +126,23 @@ vi.mock('../composables/useAgentModelCredentials', () => ({
 	useAgentModelCredentials: () => ({
 		credentialsByProvider: credsHolder,
 		selectCredential: selectCredentialMock,
+		getCredentialsForProvider: (provider: string) =>
+			provider === 'anthropic'
+				? [
+						{ id: 'credential-1', name: 'Credential credential-1' },
+						{ id: 'credential-2', name: 'Credential credential-2' },
+					]
+				: [],
+		supportsManagedCredits: (provider: string) => provider === 'openai',
 	}),
+}));
+
+vi.mock('@/app/stores/aiGateway.store', () => ({
+	useAiGatewayStore: () => ({ balance: 12.3, fetchConfig: vi.fn(), fetchWallet: vi.fn() }),
+}));
+
+vi.mock('@n8n/stores/settings.store', () => ({
+	useSettingsStore: () => ({ isAiGatewayEnabled: true }),
 }));
 
 vi.mock('../composables/useModelCatalog', () => ({
@@ -196,11 +212,14 @@ vi.mock('../components/model-picker/AgentModelPicker.vue', () => ({
 			models: { type: null, default: null },
 			selected: { type: null, default: null },
 			credentialName: { type: null, default: undefined },
+			credentialMissing: { type: Boolean, default: false },
+			providers: { type: null, default: null },
+			gatewayBalance: { type: null, default: undefined },
 			defaultModelKey: { type: null, default: undefined },
 			isLoading: { type: Boolean, default: false },
 			disabled: { type: Boolean, default: false },
 		},
-		emits: ['change'],
+		emits: ['change', 'select-credential'],
 	},
 }));
 
@@ -835,5 +854,53 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Partial<AgentJsonConfig>;
 		expect(last.model).toBe('anthropic/claude-3-haiku');
 		expect(last.credential).toBe('credential-1');
+	});
+
+	it('passes each provider with its Gateway credits and credentials', () => {
+		pickerFlag.value = true;
+		credsHolder.value = { openai: AI_GATEWAY_MANAGED_TAG, anthropic: 'credential-1' };
+		const picker = mountModelPanel(config).findComponent({ name: 'AgentModelPicker' });
+
+		expect(picker.props('providers')).toEqual([
+			{
+				provider: 'openai',
+				selectedId: AI_GATEWAY_MANAGED_TAG,
+				credentials: [
+					{ id: AI_GATEWAY_MANAGED_TAG, name: 'aiGateway.credentialMode.n8nConnect.title' },
+				],
+			},
+			{
+				provider: 'anthropic',
+				selectedId: 'credential-1',
+				credentials: [
+					{ id: 'credential-1', name: 'Credential credential-1' },
+					{ id: 'credential-2', name: 'Credential credential-2' },
+				],
+			},
+		]);
+		expect(picker.props('gatewayBalance')).toEqual(expect.objectContaining({ type: 'default' }));
+	});
+
+	it('saves the credential that the user selects for the model of the agent', async () => {
+		pickerFlag.value = true;
+		const wrapper = mountModelPanel(config);
+
+		wrapper
+			.findComponent({ name: 'AgentModelPicker' })
+			.vm.$emit('select-credential', 'anthropic', 'credential-2');
+		await wrapper.vm.$nextTick();
+
+		expect(selectCredentialMock).toHaveBeenCalledExactlyOnceWith('anthropic', 'credential-2');
+		expect(wrapper.emitted('update:config')?.at(-1)?.[0]).toEqual({ credential: 'credential-2' });
+	});
+
+	it('marks the credential as missing only when the agent has no bound credential', () => {
+		pickerFlag.value = true;
+		const bound = mountModelPanel(config).findComponent({ name: 'AgentModelPicker' });
+		expect(bound.props('credentialMissing')).toBe(false);
+
+		const { credential: _, ...unbound } = config;
+		const missing = mountModelPanel(unbound).findComponent({ name: 'AgentModelPicker' });
+		expect(missing.props('credentialMissing')).toBe(true);
 	});
 });

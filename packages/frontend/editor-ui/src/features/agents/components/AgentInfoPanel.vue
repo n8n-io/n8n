@@ -36,9 +36,12 @@ import { normalizePromptCachingForModelChange } from '../utils/promptCaching';
 import { normalizeReasoningForModelChange } from '../utils/reasoning';
 import AgentModelSelector from './AgentModelSelector.vue';
 import AgentModelPicker from './model-picker/AgentModelPicker.vue';
-import { toPickerModels } from './model-picker/modelPicker.utils';
+import { toPickerModels, type ModelPickerProvider } from './model-picker/modelPicker.utils';
 import { useAgentModelPickerFlag } from '@/features/agents/composables/useAgentModelPickerFlag';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import { getAiGatewayBalancePill } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 
 const props = withDefaults(
 	defineProps<{
@@ -79,15 +82,32 @@ const projectId = useAgentProjectId(() => props.projectId);
 const isModelPickerEnabled = useAgentModelPickerFlag();
 const credentialsStore = useCredentialsStore();
 
-const { credentialsByProvider, selectCredential } = useAgentModelCredentials(
-	usersStore.currentUserId ?? 'anonymous',
-	projectId,
-);
+const aiGatewayStore = useAiGatewayStore();
+const settingsStore = useSettingsStore();
+
+const {
+	credentialsByProvider,
+	getCredentialsForProvider,
+	selectCredential,
+	supportsManagedCredits,
+} = useAgentModelCredentials(usersStore.currentUserId ?? 'anonymous', projectId);
 
 watch(
 	projectId,
 	(id) => {
 		if (id) void ensureLoaded(id);
+	},
+	{ immediate: true },
+);
+
+// The old selector loads these when it mounts. The new picker needs them for
+// the Gateway credits option and its balance.
+watch(
+	isModelPickerEnabled,
+	(enabled) => {
+		if (!enabled || !settingsStore.isAiGatewayEnabled) return;
+		void aiGatewayStore.fetchConfig();
+		void aiGatewayStore.fetchWallet();
 	},
 	{ immediate: true },
 );
@@ -177,13 +197,46 @@ const defaultModelKey = computed(() => {
 	return model ? `${model.provider}/${model.model}` : undefined;
 });
 
+const gatewayCreditsName = computed(() =>
+	i18n.baseText('aiGateway.credentialMode.n8nConnect.title'),
+);
+
 const selectedCredentialName = computed(() => {
 	const provider = selectedAgent.value?.provider;
 	const credentialId = provider ? pickerCredentials.value?.[provider] : undefined;
 	if (!credentialId) return undefined;
 	return credentialId === AI_GATEWAY_MANAGED_TAG
-		? i18n.baseText('aiGateway.credentialMode.n8nConnect.title')
+		? gatewayCreditsName.value
 		: credentialsStore.getCredentialById(credentialId)?.name;
+});
+
+/** Each provider with a way to pay for it: Gateway credits first, then the credentials. */
+const pickerProviders = computed<ModelPickerProvider[]>(() =>
+	AGENT_MODEL_PROVIDERS.flatMap((provider) => {
+		const selectedId = pickerCredentials.value?.[provider] ?? null;
+		const credentials = [
+			...(supportsManagedCredits(provider) || selectedId === AI_GATEWAY_MANAGED_TAG
+				? [{ id: AI_GATEWAY_MANAGED_TAG, name: gatewayCreditsName.value }]
+				: []),
+			...getCredentialsForProvider(provider).map(({ id, name }) => ({ id, name })),
+		];
+		return credentials.length > 0 ? [{ provider, credentials, selectedId }] : [];
+	}),
+);
+
+const gatewayBalance = computed(() => getAiGatewayBalancePill(aiGatewayStore.balance, i18n));
+
+/**
+ * The agent has no credential that it can run with: the bound credential is
+ * gone, or the agent has none. An unbound Gateway credits default does not count.
+ */
+const isCredentialMissing = computed(() => {
+	if (!selectedAgent.value || credentialsByProvider.value === null) return false;
+	const bound = props.config?.credential;
+	return !(
+		bound === AI_GATEWAY_MANAGED_TAG ||
+		(bound && credentialsStore.getCredentialById(bound))
+	);
 });
 
 function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' = 'user') {
@@ -351,10 +404,14 @@ defineExpose({ focusInstructions, focusModel });
 						:models="pickerRows"
 						:selected="selectedAgent"
 						:credential-name="selectedCredentialName"
+						:credential-missing="isCredentialMissing"
+						:providers="pickerProviders"
+						:gateway-balance="gatewayBalance"
 						:default-model-key="defaultModelKey"
 						:is-loading="isLoading"
 						data-testid="agent-model-picker"
 						@change="onModelChange"
+						@select-credential="onSelectCredential"
 					/>
 					<AgentModelSelector
 						v-else
