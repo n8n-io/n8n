@@ -69,16 +69,17 @@ export function useAssistantBrowserTasks(
 	}
 
 	/**
-	 * Gives control of the job's browser back to the agent. When the job waits for the user, the
-	 * server answers it, so the agent continues. The job list here can be older than the job, so
-	 * the server decides.
+	 * Gives control of the job's browser back to the agent, with the user's note. When the job
+	 * waits for the user, the server answers it, so the agent continues. The job list here can
+	 * be older than the job, so the server decides.
 	 */
-	async function returnControl(jobId: string) {
+	async function returnControl(jobId: string, note?: string) {
 		await returnSystemAgentBackgroundJobBrowserControl(
 			rootStore.restApiContext,
 			ASSISTANT_AGENT_ID,
 			threadId(),
 			jobId,
+			note,
 		);
 	}
 

@@ -136,8 +136,12 @@ const isBusy = ref(false);
 const isNoteDialogOpen = ref(false);
 const isSaveLoginDialogOpen = ref(false);
 const note = ref('');
+/** The user took over before the agent asked for them. */
+const tookOverUnasked = ref(false);
 /** The user took over without the agent asking, so the agent does not know what they changed. */
-const isUserTakeover = computed(() => hasControl.value && !props.userAction);
+const isUserTakeover = computed(
+	() => hasControl.value && (tookOverUnasked.value || !props.userAction),
+);
 
 // Follow the server each time the live view is fetched: after a reload, and when the user took over
 // or gave control back, also in another tab. While the view loads, keep the current state, so a
@@ -161,6 +165,7 @@ watch(
 // Control ended, so the questions about what changed and about the login no longer apply.
 watch(hasControl, (inControl) => {
 	if (inControl) return;
+	tookOverUnasked.value = false;
 	isNoteDialogOpen.value = false;
 	isSaveLoginDialogOpen.value = false;
 	loginDomainToSave.value = undefined;
@@ -182,6 +187,7 @@ async function takeOver() {
 	try {
 		await control.takeOver(props.taskId);
 		hasControl.value = true;
+		tookOverUnasked.value = !props.userAction;
 		refreshLiveView?.(props.taskId);
 	} catch (error) {
 		toast.showError(error, i18n.baseText('instanceAi.cloudBrowser.takeOverFailed'));

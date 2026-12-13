@@ -700,8 +700,8 @@ provide(CloudBrowserControlKey, {
 		await takeBrowserControl(jobId);
 		setUserInControl(jobId, true);
 	},
-	returnControl: async (jobId) => {
-		await returnBrowserControl(jobId);
+	returnControl: async (jobId, { note }) => {
+		await returnBrowserControl(jobId, note);
 		setUserInControl(jobId, false);
 		// The Assistant does not save logins yet.
 		return { ok: true, loginWillBeSaved: false };

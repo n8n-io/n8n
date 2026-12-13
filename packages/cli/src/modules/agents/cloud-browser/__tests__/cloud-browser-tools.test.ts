@@ -649,18 +649,22 @@ describe('createCloudBrowserTools', () => {
 			expect(sessions.requestUserTakeover).not.toHaveBeenCalled();
 		});
 
-		it('gives control back to the agent', async () => {
+		it.each([
+			['with a note', { returned: true, note: 'Use the work account.' }, 'Use the work account.'],
+			['without a note', { returned: true }, undefined],
+		])('gives control back to the agent %s', async (_, resumeData, note) => {
 			const output = await callTool(
 				'browser_request_user_action',
 				{ reason },
-				returned({ returned: true }),
+				returned(resumeData),
 			);
 
+			// The note reaches the agent as a user message, not in the tool result.
 			expect(output).toEqual({
 				controlReturned: true,
 				next: 'Call browser_snapshot to see the page, then continue.',
 			});
-			expect(sessions.returnControlToAgent).toHaveBeenCalledWith('thread-1');
+			expect(sessions.returnControlToAgent).toHaveBeenCalledWith('thread-1', note);
 			expect(sessions.requestUserTakeover).not.toHaveBeenCalled();
 			expect(suspend).not.toHaveBeenCalled();
 		});
@@ -742,14 +746,14 @@ describe('createCloudBrowserTools', () => {
 			expect(execute).toHaveBeenCalledTimes(1);
 		});
 
-		it('does not run the waiting call after the user gives control back', async () => {
+		it('does not run the waiting call after the user gives control back, and keeps the note out of its result', async () => {
 			sessions.isUserInControl.mockReturnValue(false);
 			const execute = openSessionWith('browser_click', { content: [] });
 
 			const output = await callTool(
 				'browser_click',
 				{ element: { ref: 'e1' } },
-				returned({ returned: true }),
+				returned({ returned: true, note: 'Use the work account.' }),
 			);
 
 			expect(output).toEqual(
@@ -757,7 +761,10 @@ describe('createCloudBrowserTools', () => {
 					'The user had control of the browser and gave it back, so this call did not run. The page can be different now: call browser_snapshot before you continue.',
 				),
 			);
-			expect(sessions.returnControlToAgent).toHaveBeenCalledWith('thread-1');
+			expect(sessions.returnControlToAgent).toHaveBeenCalledWith(
+				'thread-1',
+				'Use the work account.',
+			);
 			expect(execute).not.toHaveBeenCalled();
 		});
 
@@ -1194,7 +1201,47 @@ describe('getCloudBrowserPendingInputMessages', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		sessions.takeUserNotes.mockReturnValue([]);
 		sessions.shouldTellAgentToWait.mockReturnValue(true);
+	});
+
+	it('gives each note of the user to the agent as a user message', () => {
+		sessions.takeUserNotes.mockReturnValue(['Use the work account.']);
+		const messages = getCloudBrowserPendingInputMessages(sessions, 'thread-1', boundary(false));
+
+		expect(messages.map(({ role, content }) => ({ role, content }))).toEqual([
+			{
+				role: 'user',
+				content: [
+					{
+						type: 'text',
+						text: '<user_browser_note>\nThe user took control of the browser and gave it back. They wrote this note about what they did:\nUse the work account.\n</user_browser_note>',
+					},
+				],
+			},
+		]);
+		expect(sessions.takeUserNotes).toHaveBeenCalledWith('thread-1');
+	});
+
+	it('gives the notes instead of the reminder when the run ends with notes', () => {
+		sessions.takeUserNotes.mockReturnValue(['Done.']);
+
+		const messages = getCloudBrowserPendingInputMessages(sessions, 'thread-1', boundary(true));
+
+		expect(messages).toHaveLength(1);
+		expect(messages[0].content).toEqual([
+			expect.objectContaining({ text: expect.stringContaining('<user_browser_note>') }),
+		]);
+		expect(sessions.shouldTellAgentToWait).not.toHaveBeenCalled();
+	});
+
+	it('adds nothing and keeps the notes when the run cannot continue', () => {
+		sessions.takeUserNotes.mockReturnValue(['Use the work account.']);
+
+		expect(
+			getCloudBrowserPendingInputMessages(sessions, 'thread-1', boundary(true, false)),
+		).toEqual([]);
+		expect(sessions.takeUserNotes).not.toHaveBeenCalled();
 	});
 
 	it('tells an agent that ends its run while the user has control to wait for them', () => {

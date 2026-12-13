@@ -829,7 +829,11 @@ describe('SystemAgentChatController', () => {
 				[
 					'return',
 					async (controller: SystemAgentChatController) =>
-						await controller.returnBackgroundJobCloudBrowserControl(request(jobParams)),
+						await controller.returnBackgroundJobCloudBrowserControl(
+							request(jobParams),
+							mock<Response>(),
+							{ note: 'Done.' },
+						),
 				],
 			])('refuses to %s control of a job that is not a job of the thread', async (_, call) => {
 				const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
@@ -841,23 +845,25 @@ describe('SystemAgentChatController', () => {
 				expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
 			});
 
-			it('answers the job when it already waits for the user', async () => {
+			it('answers the job with the note when it already waits for the user', async () => {
 				const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
 				const job = jobWith({ status: 'suspended' });
 				backgroundJobService.findJobOfThread.mockResolvedValue(job);
 				backgroundJobService.getOpenSuspension.mockResolvedValue(openSuspension('userAction'));
 
 				await expect(
-					controller.returnBackgroundJobCloudBrowserControl(request(jobParams)),
+					controller.returnBackgroundJobCloudBrowserControl(request(jobParams), mock<Response>(), {
+						note: 'Use the work account.',
+					}),
 				).resolves.toEqual({ userInControl: false });
 				expect(systemAgents.resumeBackgroundJob).toHaveBeenCalledWith({
 					user,
 					thread,
 					job,
 					toolCallId: 'token-1',
-					resumeData: { returned: true },
+					resumeData: { returned: true, note: 'Use the work account.' },
 				});
-				// The resumed tool call gives control back.
+				// The resumed tool call gives control back and keeps the note.
 				expect(cloudBrowserSessions.returnControlToAgent).not.toHaveBeenCalled();
 			});
 
@@ -876,9 +882,14 @@ describe('SystemAgentChatController', () => {
 				backgroundJobService.getOpenSuspension.mockResolvedValue(pending);
 
 				await expect(
-					controller.returnBackgroundJobCloudBrowserControl(request(jobParams)),
+					controller.returnBackgroundJobCloudBrowserControl(request(jobParams), mock<Response>(), {
+						note: 'Done.',
+					}),
 				).resolves.toEqual({ userInControl: false });
-				expect(cloudBrowserSessions.returnControlToAgent).toHaveBeenCalledWith('child-thread-1');
+				expect(cloudBrowserSessions.returnControlToAgent).toHaveBeenCalledWith(
+					'child-thread-1',
+					'Done.',
+				);
 				expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
 			});
 		});

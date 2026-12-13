@@ -64,9 +64,10 @@ export const agentUserActionSuspendSchema = z.object({
 
 export type AgentUserActionSuspendPayload = z.infer<typeof agentUserActionSuspendSchema>;
 
-/** What the client sends when the user is done. */
+/** What the client sends when the user is done. The note goes to the agent. */
 export const agentUserActionResumeSchema = z.object({
 	returned: z.literal(true),
+	note: z.string().max(2000).optional(),
 });
 
 export type AgentUserActionResumePayload = z.infer<typeof agentUserActionResumeSchema>;

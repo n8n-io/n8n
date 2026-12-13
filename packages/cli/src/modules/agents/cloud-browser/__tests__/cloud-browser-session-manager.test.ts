@@ -481,6 +481,32 @@ describe('CloudBrowserSessionManager', () => {
 			expect(manager.markAgentWaitingForUser('thread-1')).toBe(false);
 		});
 
+		it('gives each note of the user once', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			manager.giveControlToUser('thread-1', 'user-1');
+
+			manager.returnControlToAgent('thread-1', 'Use the work account.');
+			manager.returnControlToAgent('thread-1');
+
+			expect(manager.takeUserNotes('thread-1')).toEqual(['Use the work account.']);
+			expect(manager.takeUserNotes('thread-1')).toEqual([]);
+			expect(manager.takeUserNotes('thread-2')).toEqual([]);
+		});
+
+		it('keeps the note of the user when the session closed before they gave control back', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			manager.giveControlToUser('thread-1', 'user-1');
+			await vi.advanceTimersByTimeAsync(USER_CONTROL_MS);
+			expect(manager.closedReason('thread-1')).toBe('userControlTimeout');
+
+			manager.returnControlToAgent('thread-1', 'Use the work account.');
+
+			expect(manager.takeUserNotes('thread-1')).toEqual(['Use the work account.']);
+			expect(manager.takeUserNotes('thread-1')).toEqual([]);
+		});
+
 		it('tells the agent to wait once each time the user takes control and nothing waits for them', async () => {
 			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
 			await manager.start(scope);

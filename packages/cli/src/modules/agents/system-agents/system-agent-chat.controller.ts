@@ -10,6 +10,7 @@ import {
 	AgentChatQueueSteerDto,
 	SystemAgentChatQueueUpdateDto,
 	AgentChatResumeDto,
+	CloudBrowserReturnControlDto,
 	type AgentThreadUsageResponse,
 	ListSystemAgentThreadsQueryDto,
 	AgentChatMessagesQueryDto,
@@ -482,6 +483,8 @@ export class SystemAgentChatController {
 	@Post('/:agentId/chat/:threadId/background-tasks/:jobId/cloud-browser/return-control')
 	async returnBackgroundJobCloudBrowserControl(
 		req: AuthenticatedRequest<{ agentId: string; threadId: string; jobId: string }>,
+		_res: Response,
+		@Body payload: CloudBrowserReturnControlDto,
 	) {
 		const { agentId, threadId, jobId } = req.params;
 		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
@@ -497,10 +500,10 @@ export class SystemAgentChatController {
 				thread,
 				job,
 				toolCallId: openSuspension.token,
-				resumeData: { returned: true },
+				resumeData: { returned: true, ...(payload.note && { note: payload.note }) },
 			});
 		} else if (job.childThreadId) {
-			this.cloudBrowserSessions.returnControlToAgent(job.childThreadId);
+			this.cloudBrowserSessions.returnControlToAgent(job.childThreadId, payload.note);
 		}
 		return { userInControl: false };
 	}

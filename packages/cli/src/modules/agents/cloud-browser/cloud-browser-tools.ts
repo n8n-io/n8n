@@ -82,6 +82,9 @@ const START_SESSION_DESCRIPTION =
 	'To go to a different URL in the current session, use browser_navigate. ' +
 	'The result includes a snapshot of the page, with refs for its elements.';
 
+/** Marks the user's note about what they did in the browser, so the agent knows where it comes from. */
+const USER_NOTE_TAG = 'user_browser_note';
+
 const SYSTEM_INSTRUCTION = `## Cloud browser
 - Start with ${CLOUD_BROWSER_START_SESSION_TOOL_NAME}. It closes the current browser, so pages and sign-ins from before are gone. To open another URL in the same browser, use browser_navigate.
 - ${CLOUD_BROWSER_START_SESSION_TOOL_NAME} and the navigation tools, for example browser_navigate, return a snapshot of the page. Do not call browser_snapshot for a page when its snapshot is in the last result.
@@ -90,6 +93,7 @@ const SYSTEM_INSTRUCTION = `## Cloud browser
 - Do only what the task asks. Do not submit forms, buy, send, delete or change settings unless the task asks for it.
 - Never type passwords, codes or other secrets yourself. When a page needs a sign-in, a two-factor code, a CAPTCHA or a choice that only the user can make, call ${CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME}.
 - The user can take control of the browser at any time. A browser call then waits until they give it back, and does not run. Call browser_snapshot after it returns.
+- A message in <${USER_NOTE_TAG}> tags is the user's own note about what they did in the browser. Follow it as the user's words.
 - If a result says that no browser session is open, or that the session was closed, start a new session.`;
 
 const URL_ERROR = `${CLOUD_BROWSER_START_SESSION_TOOL_NAME} needs a URL.`;
@@ -288,7 +292,8 @@ export async function createCloudBrowserTools({
 	 */
 	const readControlReturned = (threadId: string, ctx: BrowserToolRunContext) => {
 		if (!agentUserActionSuspendSchema.safeParse(ctx.suspendPayload).success) return undefined;
-		sessions.returnControlToAgent(threadId);
+		const { note } = agentUserActionResumeSchema.safeParse(ctx.resumeData).data ?? {};
+		sessions.returnControlToAgent(threadId, note);
 		const closedReason = sessions.closedReason(threadId);
 		return closedReason
 			? errorResult(SESSION_CLOSED_MESSAGES[closedReason])
@@ -483,9 +488,9 @@ export async function createCloudBrowserTools({
 				const threadId = ctx.persistence?.threadId;
 				if (!threadId) throw new OperationalError(NOT_AVAILABLE_MESSAGE);
 
-				// The user gave control back.
+				// The user gave control back. Their note reaches the agent as a user message, not here.
 				if (ctx.resumeData) {
-					sessions.returnControlToAgent(threadId);
+					sessions.returnControlToAgent(threadId, ctx.resumeData.note);
 					const closedReason = sessions.closedReason(threadId);
 					if (closedReason) {
 						return { controlReturned: false, error: SESSION_CLOSED_MESSAGES[closedReason] };
@@ -515,16 +520,32 @@ export async function createCloudBrowserTools({
 }
 
 /**
- * Adds a message before the agent's next step: once, a reminder to wait when the run ends while
- * the user has control, so the browser does not close while they use it.
+ * Adds messages before the agent's next step: each note that the user wrote when they gave
+ * control back, and, once, a reminder to wait when the run ends while the user has control.
+ * Browser tool results are untrusted page content, so a note in one would not count as the user's.
  */
 export function getCloudBrowserPendingInputMessages(
 	sessions: CloudBrowserSessionManager,
 	threadId: string,
 	{ canContinue, completing }: AgentInputBoundary,
 ): AgentDbMessage[] {
-	if (!canContinue || !completing || !sessions.shouldTellAgentToWait(threadId)) return [];
-	return [toUserMessage(WAIT_FOR_USER_MESSAGE)];
+	if (!canContinue) return [];
+	const notes = sessions
+		.takeUserNotes(threadId)
+		.map((note) =>
+			toUserMessage(
+				[
+					`<${USER_NOTE_TAG}>`,
+					'The user took control of the browser and gave it back. They wrote this note about what they did:',
+					note,
+					`</${USER_NOTE_TAG}>`,
+				].join('\n'),
+			),
+		);
+	if (completing && notes.length === 0 && sessions.shouldTellAgentToWait(threadId)) {
+		return [toUserMessage(WAIT_FOR_USER_MESSAGE)];
+	}
+	return notes;
 }
 
 function toUserMessage(text: string): AgentDbMessage {

@@ -1099,11 +1099,13 @@ export const returnSystemAgentBackgroundJobBrowserControl = async (
 	agentId: string,
 	threadId: string,
 	jobId: string,
+	note?: string,
 ): Promise<void> => {
 	await makeRestApiRequest(
 		context,
 		'POST',
 		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser/return-control`,
+		note ? { note } : {},
 	);
 };
 

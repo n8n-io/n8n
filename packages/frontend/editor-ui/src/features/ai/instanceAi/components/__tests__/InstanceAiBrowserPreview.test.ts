@@ -379,6 +379,19 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(postCloudBrowserReturnControl).not.toHaveBeenCalled();
 		});
 
+		// The agent's next browser call waits for the user, so a request shows after the take over.
+		it('still asks for a note when the agent asks for the user after they took over', async () => {
+			const { getByTestId, rerender } = render(live);
+			await fireEvent.click(getByTestId('instance-ai-browser-preview-take-over'));
+			await flushPromises();
+			await rerender({ taskId: 'task-1', userAction });
+
+			await fireEvent.click(getByTestId('instance-ai-browser-preview-done'));
+
+			expect(getByTestId('instance-ai-browser-preview-note-dialog')).toBeInTheDocument();
+			expect(postCloudBrowserReturnControl).not.toHaveBeenCalled();
+		});
+
 		it('moves focus into the note dialog when it opens', async () => {
 			const { getByRole } = await takeOverWithoutRequest();
 			await flushPromises();

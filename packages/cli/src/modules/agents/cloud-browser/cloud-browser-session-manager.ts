@@ -85,6 +85,12 @@ export class CloudBrowserSessionManager {
 	/** Why the last session of a thread closed, when the agent did not ask for it. */
 	private readonly closedReasons = new Map<string, CloudBrowserSessionClosedReason>();
 
+	/**
+	 * What the user wrote about what they did, for the agent's next step. Kept by thread, so a
+	 * note still reaches the agent when the session closed before the user gave control back.
+	 */
+	private readonly userNotes = new Map<string, string[]>();
+
 	constructor(
 		private readonly aiGatewayProvider: AiGatewayCloudBrowserSessionProvider,
 		eventService: EventService,
@@ -200,12 +206,23 @@ export class CloudBrowserSessionManager {
 		return true;
 	}
 
-	/** Gives control of the thread's session back to the agent. Does nothing without a session. */
-	returnControlToAgent(threadId: string) {
+	/**
+	 * Gives control of the thread's session back to the agent. The agent gets the user's note
+	 * before its next step, also when the session closed.
+	 */
+	returnControlToAgent(threadId: string, note?: string) {
+		if (note) this.userNotes.set(threadId, [...(this.userNotes.get(threadId) ?? []), note]);
 		const connected = this.sessions.get(threadId);
 		if (!connected) return;
 		connected.sessionControl = AGENT_CONTROL;
 		this.scheduleIdleRelease(connected);
+	}
+
+	/** Returns the notes that the user wrote since the last call, once each. */
+	takeUserNotes(threadId: string): string[] {
+		const notes = this.userNotes.get(threadId) ?? [];
+		this.userNotes.delete(threadId);
+		return notes;
 	}
 
 	/**

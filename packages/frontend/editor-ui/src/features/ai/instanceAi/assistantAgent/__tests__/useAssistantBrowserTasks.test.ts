@@ -66,16 +66,17 @@ describe('useAssistantBrowserTasks', () => {
 				},
 			}),
 		],
-	])('gives control back through one route when the job %s', async (_, current) => {
+	])('gives control back with the note through one route when the job %s', async (_, current) => {
 		const { returnControl } = setup([current]);
 
-		await returnControl('job-1');
+		await returnControl('job-1', 'Use the work account.');
 
 		expect(returnSystemAgentBackgroundJobBrowserControl).toHaveBeenCalledWith(
 			restApiContext,
 			'assistant',
 			'thread-1',
 			'job-1',
+			'Use the work account.',
 		);
 	});
 
