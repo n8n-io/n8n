@@ -372,9 +372,12 @@ function onSelect(key: string | undefined) {
 	min-width: 0;
 }
 
-/* The provider icons and the fallback icon have different widths. One slot keeps the names in line. */
+/*
+ * The provider icons and the fallback icon have different widths. One slot keeps the names in line.
+ * Block-level, so the tooltip's wrapper is as tall as the icon and the icon centres on the name.
+ */
 .icon {
-	display: inline-flex;
+	display: flex;
 	flex-shrink: 0;
 	justify-content: center;
 	width: var(--spacing--md);
