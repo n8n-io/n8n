@@ -9,7 +9,11 @@ import { z } from 'zod';
 
 import type { CloudBrowserSessionManager } from '../cloud-browser-session-manager';
 import type { CloudBrowserSiteApprovalPolicy } from '../cloud-browser-session-provider';
-import { createCloudBrowserTools, toModelInputSchema } from '../cloud-browser-tools';
+import {
+	cloudBrowserInputMessages,
+	createCloudBrowserTools,
+	toModelInputSchema,
+} from '../cloud-browser-tools';
 
 describe('createCloudBrowserTools', () => {
 	const sessions = mock<CloudBrowserSessionManager>();
@@ -133,6 +137,7 @@ describe('createCloudBrowserTools', () => {
 		});
 		sessions.start.mockResolvedValue({ id: 'sess-1', regionId: 'us-east-1' });
 		sessions.closedReason.mockReturnValue(undefined);
+		sessions.isUserInControl.mockReturnValue(false);
 		sessions.isHostnameAllowed.mockImplementation((_, hostname) =>
 			hostnamesAllowedInSession.has(hostname),
 		);
@@ -173,7 +178,7 @@ describe('createCloudBrowserTools', () => {
 			'browser_type',
 			'browser_wait',
 		]);
-		// Page content is untrusted. The result of a user action carries the user's own note.
+		// Page content is untrusted. The result of a user action has no page content.
 		const trusted = tools.filter((tool) => tool.outputTrust !== 'untrusted');
 		expect(trusted.map((tool) => tool.name)).toEqual(['browser_request_user_action']);
 	});
@@ -681,6 +686,103 @@ describe('createCloudBrowserTools', () => {
 		});
 	});
 
+	describe('while the user has control', () => {
+		const waitCard = [
+			{
+				type: 'userAction',
+				reason: 'Finish what you are doing in the browser, then give control back.',
+				timeoutMs: 30 * 60 * 1000,
+			},
+			{ resumeSchema: agentUserActionResumeSchema },
+		];
+		/** The context of the call that resumes when the user gives control back. */
+		const returned = (resumeData: unknown) => ({
+			...runContext,
+			suspendPayload: waitCard[0],
+			resumeData,
+		});
+
+		beforeEach(() => {
+			sessions.isUserInControl.mockReturnValue(true);
+			sessions.startWaitingForUser.mockReturnValue(true);
+		});
+
+		it('makes the first call wait for the user, and does not run it', async () => {
+			const execute = openSessionWith('browser_click', { content: [] });
+
+			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toBe(suspended);
+			expect(suspend).toHaveBeenCalledWith(...waitCard);
+			expect(sessions.startWaitingForUser).toHaveBeenCalledWith('thread-1');
+			expect(execute).not.toHaveBeenCalled();
+		});
+
+		it('does not run another call while one waits for the user', async () => {
+			sessions.startWaitingForUser.mockReturnValue(false);
+			const execute = openSessionWith('browser_click', { content: [] });
+
+			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toEqual(
+				failedWith(
+					'The user has control of the browser, so this call did not run. Another browser call waits for them. Use the browser again after that call returns.',
+				),
+			);
+			expect(suspend).not.toHaveBeenCalled();
+			expect(execute).not.toHaveBeenCalled();
+		});
+
+		it('opens no new session, so the browser that the user works in stays open', async () => {
+			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toBe(
+				suspended,
+			);
+			expect(suspend).toHaveBeenCalledWith(...waitCard);
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it('runs the call as usual when the user does not have control', async () => {
+			sessions.isUserInControl.mockReturnValue(false);
+			const execute = openSessionWith('browser_click', { content: [{ type: 'text', text: 'ok' }] });
+
+			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toEqual(modelText('ok'));
+			expect(suspend).not.toHaveBeenCalled();
+			expect(execute).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not run the waiting call after the user gives control back, and keeps the note out of its result', async () => {
+			sessions.isUserInControl.mockReturnValue(false);
+			const execute = openSessionWith('browser_click', { content: [] });
+
+			const output = await callTool(
+				'browser_click',
+				{ element: { ref: 'e1' } },
+				returned({ returned: true, note: 'Use the work account.' }),
+			);
+
+			expect(output).toEqual(
+				modelText(
+					'The user had control of the browser and gave it back, so this call did not run. The page can be different now: call browser_snapshot before you continue.',
+				),
+			);
+			expect(sessions.returnControlToAgent).toHaveBeenCalledWith(
+				'thread-1',
+				'Use the work account.',
+			);
+			expect(execute).not.toHaveBeenCalled();
+		});
+
+		it('tells the agent when the browser closed before the user gave control back', async () => {
+			sessions.closedReason.mockReturnValue('userControlTimeout');
+			const execute = openSessionWith('browser_click', { content: [] });
+
+			expect(
+				await callTool('browser_click', { element: { ref: 'e1' } }, returned({ returned: true })),
+			).toEqual(
+				failedWith(
+					'The browser session was closed because the user did not give control back within 30 minutes. Its pages, sign-ins and cookies are gone. Report the task as blocked.',
+				),
+			);
+			expect(execute).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('windows', () => {
 		const OTHER_WINDOW_MESSAGE =
 			'Browser tools work only in the current window. When a site opens a new window, the tools move to it.';
@@ -1085,6 +1187,87 @@ describe('createCloudBrowserTools', () => {
 			expect(suspend).toHaveBeenCalledWith(...approvalCard('browser_click', 'evil.com'));
 			expect(execute).not.toHaveBeenCalled();
 		});
+	});
+});
+
+describe('cloudBrowserInputMessages', () => {
+	const sessions = mock<CloudBrowserSessionManager>();
+	const boundary = (completing: boolean, canContinue = true) => ({
+		messages: [],
+		lastCreatedAt: 0,
+		completing,
+		canContinue,
+	});
+	/** The text of each message, and that each comes from the user. */
+	const userTexts = (messages: ReturnType<typeof cloudBrowserInputMessages>) =>
+		messages.map(({ role, content }) => ({ role, content }));
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		sessions.takeUserNotes.mockReturnValue([]);
+		sessions.shouldTellAgentToWait.mockReturnValue(false);
+	});
+
+	it('gives each note of the user to the agent as a user message', () => {
+		sessions.takeUserNotes.mockReturnValue(['Use the work account.']);
+
+		expect(userTexts(cloudBrowserInputMessages(sessions, 'thread-1', boundary(false)))).toEqual([
+			{
+				role: 'user',
+				content: [
+					{
+						type: 'text',
+						text: '<user_browser_note>\nThe user took control of the browser and gave it back. They wrote this note about what they did:\nUse the work account.\n</user_browser_note>',
+					},
+				],
+			},
+		]);
+		expect(sessions.takeUserNotes).toHaveBeenCalledWith('thread-1');
+	});
+
+	it('tells an agent that ends its run while the user has control to wait for them', () => {
+		sessions.shouldTellAgentToWait.mockReturnValue(true);
+
+		expect(userTexts(cloudBrowserInputMessages(sessions, 'thread-1', boundary(true)))).toEqual([
+			{
+				role: 'user',
+				content: [
+					{
+						type: 'text',
+						text: 'The user has control of the browser. Ending your run now closes the browser while they use it. Call browser_request_user_action to wait until they give it back, then finish the task.',
+					},
+				],
+			},
+		]);
+	});
+
+	it('does not tell an agent to wait in the middle of its run', () => {
+		sessions.shouldTellAgentToWait.mockReturnValue(true);
+
+		expect(cloudBrowserInputMessages(sessions, 'thread-1', boundary(false))).toEqual([]);
+		// Asking marks the agent as told, so a step in the middle must not use up the reminder.
+		expect(sessions.shouldTellAgentToWait).not.toHaveBeenCalled();
+	});
+
+	it('gives the notes instead of the reminder when the run ends with notes', () => {
+		sessions.takeUserNotes.mockReturnValue(['Done.']);
+		sessions.shouldTellAgentToWait.mockReturnValue(true);
+
+		const messages = cloudBrowserInputMessages(sessions, 'thread-1', boundary(true));
+
+		expect(messages).toHaveLength(1);
+		expect(messages[0].content).toEqual([
+			expect.objectContaining({ text: expect.stringContaining('<user_browser_note>') }),
+		]);
+		expect(sessions.shouldTellAgentToWait).not.toHaveBeenCalled();
+	});
+
+	it('adds nothing and keeps the notes when the run cannot continue', () => {
+		sessions.takeUserNotes.mockReturnValue(['Use the work account.']);
+		sessions.shouldTellAgentToWait.mockReturnValue(true);
+
+		expect(cloudBrowserInputMessages(sessions, 'thread-1', boundary(true, false))).toEqual([]);
+		expect(sessions.takeUserNotes).not.toHaveBeenCalled();
 	});
 });
 

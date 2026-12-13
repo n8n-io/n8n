@@ -428,6 +428,72 @@ describe('CloudBrowserSessionManager', () => {
 			expect(manager.giveControlToUser('thread-1')).toBe(false);
 			expect(() => manager.returnControlToAgent('thread-1')).not.toThrow();
 		});
+
+		it('gives control only to the user who started the session', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+
+			expect(manager.takeControl('thread-1', 'user-2')).toBe(false);
+			expect(manager.isUserInControl('thread-1')).toBe(false);
+
+			expect(manager.takeControl('thread-1', 'user-1')).toBe(true);
+			expect(manager.isUserInControl('thread-1')).toBe(true);
+		});
+
+		it('lets one call of the agent wait for the user, until the user gives control back', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			expect(manager.startWaitingForUser('thread-1')).toBe(false);
+
+			manager.takeControl('thread-1', 'user-1');
+			expect(manager.startWaitingForUser('thread-1')).toBe(true);
+			expect(manager.startWaitingForUser('thread-1')).toBe(false);
+
+			manager.returnControlToAgent('thread-1');
+			manager.takeControl('thread-1', 'user-1');
+			expect(manager.startWaitingForUser('thread-1')).toBe(true);
+		});
+
+		it('lets no other call wait when the agent asked the user to take over', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+
+			manager.giveControlToUser('thread-1');
+
+			expect(manager.startWaitingForUser('thread-1')).toBe(false);
+		});
+
+		it('gives each note of the user once', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			manager.takeControl('thread-1', 'user-1');
+
+			manager.returnControlToAgent('thread-1', 'Use the work account.');
+			manager.returnControlToAgent('thread-1');
+
+			expect(manager.takeUserNotes('thread-1')).toEqual(['Use the work account.']);
+			expect(manager.takeUserNotes('thread-1')).toEqual([]);
+			expect(manager.takeUserNotes('thread-2')).toEqual([]);
+		});
+
+		it('tells the agent to wait once each time the user takes control and nothing waits for them', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			expect(manager.shouldTellAgentToWait('thread-1')).toBe(false);
+
+			manager.takeControl('thread-1', 'user-1');
+			expect(manager.shouldTellAgentToWait('thread-1')).toBe(true);
+			expect(manager.shouldTellAgentToWait('thread-1')).toBe(false);
+
+			manager.returnControlToAgent('thread-1');
+			manager.takeControl('thread-1', 'user-1');
+			manager.startWaitingForUser('thread-1');
+			expect(manager.shouldTellAgentToWait('thread-1')).toBe(false);
+
+			manager.returnControlToAgent('thread-1');
+			manager.takeControl('thread-1', 'user-1');
+			expect(manager.shouldTellAgentToWait('thread-1')).toBe(true);
+		});
 	});
 
 	it('allows a hostname only in the session of the thread, until that session ends', async () => {
