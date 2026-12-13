@@ -389,8 +389,9 @@ export class AgentBackgroundJobRepository extends BaseRepository<AgentBackground
 		});
 	}
 
-	async findSuspendedSubAgentJobs(): Promise<AgentBackgroundJob[]> {
-		return await this.find({ where: { status: 'suspended', kind: 'subagent' } });
+	/** Sub-agent jobs that wait on a suspended call: suspended, or paused by a stop. */
+	async findWaitingSubAgentJobs(): Promise<AgentBackgroundJob[]> {
+		return await this.find({ where: { status: In(['suspended', 'paused']), kind: 'subagent' } });
 	}
 
 	async findRunningJobs(kind?: AgentBackgroundJobKind): Promise<AgentBackgroundJob[]> {

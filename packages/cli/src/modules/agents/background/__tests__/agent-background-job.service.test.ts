@@ -1320,21 +1320,36 @@ describe('open suspension', () => {
 	it.each([
 		[
 			'fails a job that waits for a user action of an ended tool',
+			'suspended',
+			userActionPayload,
+			'browser_click',
+			true,
+		],
+		[
+			'fails a stopped job that waited for a user action of an ended tool',
+			'paused',
 			userActionPayload,
 			'browser_click',
 			true,
 		],
 		[
 			'keeps a job that waits for a user action of another tool',
+			'suspended',
 			userActionPayload,
 			'send_email',
 			false,
 		],
-		['keeps a job that waits for an approval', approvalPayload, 'browser_click', false],
-	])('%s, and tells its agent why', async (_, payload, toolName, fails) => {
+		[
+			'keeps a job that waits for an approval',
+			'suspended',
+			approvalPayload,
+			'browser_click',
+			false,
+		],
+	] as const)('%s', async (_, status, payload, toolName, fails) => {
 		const { service, jobRepository } = waitFor(payload, { toolName });
-		const job = makeJob({ status: 'suspended', timeoutAt: new Date(1000) });
-		jobRepository.findSuspendedSubAgentJobs.mockResolvedValue([job]);
+		const job = makeJob({ status, timeoutAt: new Date(1000) });
+		jobRepository.findWaitingSubAgentJobs.mockResolvedValue([job]);
 		jobRepository.findById.mockResolvedValue(job);
 
 		await service.failUserActionsOfEndedTools(
@@ -1346,7 +1361,7 @@ describe('open suspension', () => {
 			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
 				'job-1',
 				{ status: 'failed', error: 'The browser closed.' },
-				{ status: 'suspended', timeoutAt: job.timeoutAt },
+				{ status, timeoutAt: job.timeoutAt },
 			);
 		} else {
 			expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
