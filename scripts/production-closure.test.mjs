@@ -14,6 +14,25 @@ import { test } from 'node:test';
 
 import { stripProductionFiles, verifyProductionFiles } from './production-closure.mjs';
 
+await test('remove example and test directories only from the intended pnpm packages', (t) => {
+	const app = mkdtempSync(join(tmpdir(), 'n8n-closure-'));
+	t.after(() => rmSync(app, { recursive: true, force: true }));
+	const store = join(app, 'node_modules/.pnpm');
+	const remove = [
+		'resolve@1/node_modules/resolve/test',
+		'import-in-the-middle@2/node_modules/import-in-the-middle/test',
+		'github-from-package@0.0.0/node_modules/github-from-package/example',
+		'tedious@20/node_modules/tedious/benchmarks',
+	];
+	const keep = 'other@1/node_modules/other/resolve/runtime/test';
+	for (const dir of [...remove, keep]) mkdirSync(join(store, dir), { recursive: true });
+
+	stripProductionFiles(app);
+
+	for (const dir of remove) assert.ok(!existsSync(join(store, dir)), dir);
+	assert.ok(existsSync(join(store, keep)));
+});
+
 await test('strip the deployment without following package links or deleting runtime data', (t) => {
 	const root = mkdtempSync(join(tmpdir(), 'n8n-closure-'));
 	t.after(() => rmSync(root, { recursive: true, force: true }));

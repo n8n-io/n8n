@@ -23,9 +23,10 @@ function unusedDirectory(dir) {
 	if (!dir.startsWith(store)) return false;
 	// Test and example packages show up as unlicensed applications in the SBOM.
 	return (
-		/\/(resolve|import-in-the-middle)\/.*\/test$/.test(dir) ||
-		/\/github-from-package\/.*\/example$/.test(dir) ||
-		/\/tedious\/.*\/benchmarks$/.test(dir) ||
+		dir.endsWith('/node_modules/resolve/test') ||
+		dir.endsWith('/node_modules/import-in-the-middle/test') ||
+		dir.endsWith('/node_modules/github-from-package/example') ||
+		dir.endsWith('/node_modules/tedious/benchmarks') ||
 		// Docker builds these native modules separately.
 		dir.endsWith('/isolated-vm/prebuilds') ||
 		dir.endsWith('/@confluentinc/kafka-javascript/deps')
