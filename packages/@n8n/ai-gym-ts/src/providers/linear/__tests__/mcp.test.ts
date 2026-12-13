@@ -19,6 +19,20 @@ interface ToolDefinition {
 
 /** The arguments that the tools of this Gym read. */
 const IMPLEMENTED_ARGUMENTS: Record<string, string[]> = {
+	get_issue: ['id'],
+	list_issues: [
+		'limit',
+		'cursor',
+		'query',
+		'team',
+		'state',
+		'label',
+		'assignee',
+		'creator',
+		'project',
+		'priority',
+		'includeArchived',
+	],
 	list_teams: ['limit', 'cursor', 'query', 'parentTeam', 'includeArchived'],
 	get_team: ['query'],
 	list_comments: [
@@ -112,6 +126,8 @@ describe('Linear MCP', () => {
 
 		expect(tools.map((t) => t.name)).toEqual([
 			'list_comments',
+			'get_issue',
+			'list_issues',
 			'list_teams',
 			'get_team',
 			'list_users',
@@ -269,7 +285,7 @@ describe('Linear MCP', () => {
 		}
 	});
 
-	it.each(['save_comment', 'get_issue', 'list_issues', 'save_issue'])(
+	it.each(['save_comment', 'save_issue'])(
 		'answers 501 for the %s tool, which it does not implement yet',
 		async (name) => {
 			const reply = await tool(name, { id: 'ENG-1' });

@@ -148,6 +148,21 @@ export function findTeam(context: ServiceContext, ref: string): StoredRecord | u
 	);
 }
 
+/** A user by ID, email, name or display name, or the viewer for `me`. */
+export function findUser(context: ServiceContext, ref: string): StoredRecord | undefined {
+	if (!ref) return undefined;
+	if (ref === 'me') return viewer(context);
+	const byId = context.store.get(KIND.user, ref);
+	if (byId) return byId;
+	const wanted = ref.toLowerCase();
+	const users = context.store.list(KIND.user);
+	for (const field of ['email', 'name', 'displayName']) {
+		const user = users.find((candidate) => str(candidate[field]).toLowerCase() === wanted);
+		if (user) return user;
+	}
+	return undefined;
+}
+
 /** An issue by ID or identifier. Both ignore case, as a UUID does. */
 export function findIssue(context: ServiceContext, ref: string): StoredRecord | undefined {
 	if (!ref) return undefined;

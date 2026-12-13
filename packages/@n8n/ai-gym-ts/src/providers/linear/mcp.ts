@@ -7,13 +7,16 @@ import type { StoredRecord } from '../../core/store';
 // against the golden file, field by field.
 import LINEAR_MCP_TOOLS from './mcp-tools.json';
 import { unauthorized } from './graphql';
-import { findIssue, findTeam, KIND, str } from './world';
+import { findIssue, findTeam, findUser, issueIndex, KIND, str } from './world';
 
 /**
- * The Linear MCP server (`https://mcp.linear.app/mcp`). It implements the team, user and comment
- * tools that n8n agents use. A tool that the reference Gym has and this Gym does not gets a 501,
- * so n8n reports a simulator gap.
+ * The Linear MCP server (`https://mcp.linear.app/mcp`). It implements the issue, team, user and
+ * comment tools that n8n agents use. A tool that the reference Gym has and this Gym does not gets
+ * a 501, so n8n reports a simulator gap.
  */
+const PRIORITY_NAMES = ['No priority', 'Urgent', 'High', 'Medium', 'Low'];
+const ROW_DESCRIPTION_LIMIT = 449;
+const TRUNCATED_NOTE = '… (truncated, use `get_issue` for full description)';
 const DEFAULT_PAGE = 50;
 const MAX_PAGE = 250;
 
@@ -46,8 +49,6 @@ const INITIALIZE_RESULT = {
 
 /** The tools of the reference Gym that this Gym does not have. */
 const UNSERVED_TOOLS = new Set([
-	'get_issue',
-	'list_issues',
 	'save_issue',
 	'get_attachment',
 	'prepare_attachment_upload',
@@ -115,6 +116,17 @@ const UNSERVED_TOOLS = new Set([
  */
 export const UNSUPPORTED_ARGUMENTS: Readonly<Record<string, string[]>> = {
 	list_teams: ['ancestorTeam', 'createdAt', 'updatedAt', 'orderBy'],
+	list_issues: [
+		'createdAt',
+		'updatedAt',
+		'triagedAt',
+		'cycle',
+		'parentId',
+		'customView',
+		'delegate',
+		'release',
+		'orderBy',
+	],
 };
 
 /**
@@ -122,6 +134,8 @@ export const UNSUPPORTED_ARGUMENTS: Readonly<Record<string, string[]>> = {
  * does not read them either, so it returns the same issue or list with and without them.
  */
 export const IGNORED_ARGUMENTS: Readonly<Record<string, string[]>> = {
+	get_issue: ['fields', 'includeRelations', 'includeCustomerNeeds', 'includeReleases'],
+	list_issues: ['fields', 'includeSubTeams'],
 	list_comments: ['orderBy', 'statusUpdateType'],
 	list_users: ['orderBy'],
 };
@@ -132,6 +146,8 @@ type Tool = (context: ServiceContext, args: Record<string, unknown>) => ToolOutc
 const TOOL_HANDLERS: Record<string, Tool> = {
 	list_teams: listTeams,
 	get_team: getTeam,
+	list_issues: listIssues,
+	get_issue: getIssue,
 	list_comments: listComments,
 	list_users: listUsers,
 };
@@ -240,6 +256,110 @@ function getTeam(context: ServiceContext, args: Record<string, unknown>): ToolOu
 	return done(renderTeam(team));
 }
 
+function listIssues(context: ServiceContext, args: Record<string, unknown>): ToolOutcome {
+	const refused =
+		unsupportedArgument('list_issues', args) ??
+		tooLong(args, 'query', 128) ??
+		tooLong(args, 'state', 96) ??
+		tooLong(args, 'label', 96);
+	if (refused) return refused;
+	let teamId: unknown;
+	if (arg(args, 'team', 128)) {
+		teamId = findTeam(context, arg(args, 'team', 128))?.id;
+		if (!teamId) return notFound('Team');
+	}
+	let assigneeId: unknown;
+	if (arg(args, 'assignee', 128)) {
+		assigneeId = findUser(context, arg(args, 'assignee', 128))?.id;
+		if (!assigneeId) return notFound('User');
+	}
+	let creatorId: unknown;
+	if (arg(args, 'creator', 128)) {
+		creatorId = findUser(context, arg(args, 'creator', 128))?.id;
+		if (!creatorId) return notFound('User');
+	}
+	// This Gym has no projects.
+	if (arg(args, 'project', 128)) return notFound('Project');
+	const state = arg(args, 'state', 96).toLowerCase();
+	const label = arg(args, 'label', 96);
+	const query = arg(args, 'query', 128).toLowerCase();
+	const priority = intArg(args, 'priority');
+	const includeArchived = args.includeArchived === true;
+	const unassigned = args.assignee === null;
+	const matches = (issue: StoredRecord) => {
+		if (!includeArchived && str(issue.archivedAt)) return false;
+		if (teamId && issue.teamId !== teamId) return false;
+		if (assigneeId && issue.assigneeId !== assigneeId) return false;
+		if (unassigned && str(issue.assigneeId)) return false;
+		if (creatorId && issue.creatorId !== creatorId) return false;
+		if (priority !== undefined && issue.priority !== priority) return false;
+		if (state) {
+			const record = context.store.get(KIND.state, str(issue.stateId));
+			const matchesState =
+				str(issue.stateId).toLowerCase() === state ||
+				str(record?.name).toLowerCase() === state ||
+				str(record?.type).toLowerCase() === state;
+			if (!matchesState) return false;
+		}
+		if (label && !issueLabelIds(issue).some((id) => labelMatches(context, id, label))) {
+			return false;
+		}
+		if (query) {
+			return (
+				str(issue.identifier).toLowerCase() === query ||
+				str(issue.title).toLowerCase().includes(query) ||
+				str(issue.description).toLowerCase().includes(query)
+			);
+		}
+		return true;
+	};
+	// Newest issue first, as the reference Gym lists them. The read stops at the end of the page, so
+	// an unfiltered page costs the same for 10 issues and for 10,000.
+	const index = issueIndex(context);
+	const limit = pageLimit(args);
+	let from = index.order.length - 1;
+	// A cursor is an issue that still exists. The page starts after it, as in the reference Gym, even
+	// when the filter leaves it out. Any other cursor starts from the top.
+	const cursor = str(args.cursor);
+	const position = cursor ? index.position.get(cursor) : undefined;
+	if (position !== undefined && context.store.get(KIND.issue, cursor)) from = position - 1;
+	const rows: StoredRecord[] = [];
+	let hasNextPage = false;
+	for (let at = from; at >= 0; at--) {
+		const issue = context.store.get(KIND.issue, index.order[at]);
+		if (!issue || !matches(issue)) continue;
+		if (rows.length === limit) {
+			hasNextPage = true;
+			break;
+		}
+		rows.push(issue);
+	}
+	const result: Record<string, unknown> = {
+		issues: rows.map((issue) => renderIssue(context, issue, 'row')),
+		hasNextPage,
+	};
+	if (hasNextPage && rows.length > 0) result.cursor = rows[rows.length - 1].id;
+	return done(result);
+}
+
+function labelMatches(context: ServiceContext, id: string, ref: string): boolean {
+	return (
+		id === ref || str(context.store.get(KIND.label, id)?.name).toLowerCase() === ref.toLowerCase()
+	);
+}
+
+function getIssue(context: ServiceContext, args: Record<string, unknown>): ToolOutcome {
+	const issue = findIssue(context, arg(args, 'id', 96));
+	if (!issue) return notFound('Issue');
+	return done(renderIssue(context, issue, 'full'));
+}
+
+function issueLabelIds(issue: StoredRecord): string[] {
+	return str(issue.labelIds)
+		.split(',')
+		.filter((id) => id !== '');
+}
+
 /** A string argument as the reference Gym reads it into a buffer of `max` bytes. */
 function arg(args: Record<string, unknown>, key: string, max: number): string {
 	const value = args[key];
@@ -270,6 +390,77 @@ function renderTeam(team: StoredRecord) {
 		createdAt: team.createdAt,
 		updatedAt: team.updatedAt ?? team.createdAt,
 	};
+}
+
+/** `row` in a list, `full` from `get_issue`. */
+type IssueMode = 'row' | 'full';
+
+function renderIssue(context: ServiceContext, issue: StoredRecord, mode: IssueMode) {
+	const { store } = context;
+	const title = str(issue.title);
+	const description = str(issue.description);
+	const priority = typeof issue.priority === 'number' ? issue.priority : 0;
+	const creator = store.get(KIND.user, str(issue.creatorId));
+	const assignee = store.get(KIND.user, str(issue.assigneeId));
+	const team = store.get(KIND.team, str(issue.teamId));
+	const state = store.get(KIND.state, str(issue.stateId));
+	const identifier = str(issue.identifier);
+	const urlKey = str(store.get(KIND.meta, 'org')?.urlKey);
+	const localPart = str(creator?.email).split('@')[0];
+	const out: Record<string, unknown> = {
+		id: identifier,
+		uuid: issue.id,
+		title,
+		description: mode === 'row' ? rowDescription(description) : description || null,
+		priority: { value: priority, name: PRIORITY_NAMES[priority] ?? PRIORITY_NAMES[0] },
+		url: `https://linear.app/${urlKey}/issue/${identifier}/${slug(title, 60)}`,
+		gitBranchName: `${slug(localPart, 30) || 'user'}/${identifier.toLowerCase()}-${slug(title, 40)}`,
+		createdAt: issue.createdAt || null,
+		updatedAt: issue.updatedAt || null,
+		archivedAt: issue.archivedAt || null,
+		completedAt: null,
+		startedAt: null,
+		canceledAt: null,
+		dueDate: issue.dueDate || null,
+		slaStartedAt: null,
+		slaMediumRiskAt: null,
+		slaHighRiskAt: null,
+		slaBreachesAt: null,
+		status: state?.name ?? null,
+		statusType: state?.type ?? null,
+		labels: issueLabelIds(issue).flatMap((id) => {
+			const name = str(store.get(KIND.label, id)?.name);
+			return name ? [name] : [];
+		}),
+	};
+	if (mode !== 'row') {
+		// Attachments come only from the GraphQL API, so most tenants have none to scan.
+		const attachments = store.count(KIND.attachment) > 0 ? store.list(KIND.attachment) : [];
+		out.attachments = attachments
+			.filter((attachment) => attachment.issueId === issue.id && !str(attachment.archivedAt))
+			.map((attachment) => ({
+				id: attachment.id,
+				title: str(attachment.title) || null,
+				subtitle: str(attachment.subtitle) || null,
+				url: str(attachment.url) || null,
+			}));
+		// This Gym has no documents.
+		out.documents = [];
+	}
+	if (mode === 'full') out.stateHistory = [];
+	if (creator) Object.assign(out, { createdBy: creator.name, createdById: creator.id });
+	if (assignee) Object.assign(out, { assignee: assignee.name, assigneeId: assignee.id });
+	if (team) Object.assign(out, { team: team.name, teamId: team.id });
+	return out;
+}
+
+/** A description of more than 450 UTF-8 bytes, cut at a character, as the reference Gym cuts it. */
+function rowDescription(description: string): string | null {
+	const bytes = Buffer.from(description);
+	if (bytes.length <= ROW_DESCRIPTION_LIMIT + 1) return description || null;
+	let cut = ROW_DESCRIPTION_LIMIT;
+	while (cut > 0 && (bytes[cut] & 0xc0) === 0x80) cut--;
+	return `${bytes.subarray(0, cut).toString('utf8').replace(/ +$/, '')}${TRUNCATED_NOTE}`;
 }
 
 function pageLimit(args: Record<string, unknown>): number {
@@ -447,4 +638,26 @@ function reply(eventType: string, status: number, body: unknown): ServiceReply {
 
 function isRpcId(id: unknown): boolean {
 	return id === undefined || id === null || typeof id === 'string' || typeof id === 'number';
+}
+
+/**
+ * Lower case ASCII letters and digits, with a dash for each run of other bytes, as the reference Gym
+ * builds URLs. The slug stops after `max` characters, and a dash before the
+ * last letter can take it one past `max`, as there.
+ */
+function slug(text: string, max: number): string {
+	let out = '';
+	let dash = false;
+	for (const byte of Buffer.from(text)) {
+		if (out.length >= max) break;
+		const lower = byte >= 65 && byte <= 90 ? byte + 32 : byte;
+		if (!((lower >= 48 && lower <= 57) || (lower >= 97 && lower <= 122))) {
+			dash = true;
+			continue;
+		}
+		if (dash && out.length > 0) out += '-';
+		out += String.fromCharCode(lower);
+		dash = false;
+	}
+	return out;
 }
