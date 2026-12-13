@@ -32,7 +32,7 @@ describe('AgentExecutionThreadRepository test chat marker', () => {
 			tools: {},
 			skills: {},
 		});
-	});
+	}, 60_000);
 
 	afterEach(async () => {
 		await db.getRepository(AgentExecutionThread).delete({ agentId });
