@@ -8,7 +8,7 @@ import { useI18n } from '@n8n/i18n';
 import SessionTimelineRow from './SessionTimelineRow.vue';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
 import type { TimelineItem } from '../session-timeline.types';
-import type { ApprovalInput, ApprovalResume } from '@/features/ai/shared/agentsChat/types';
+import type { ApprovalCardResume, ApprovalInput } from '@/features/ai/shared/agentsChat/types';
 import { filteredTimelineItemIndexes, timelineItemKey } from '../session-timeline.utils';
 import { backgroundJobTimelineLabelKey } from '../utils/background-job-labels';
 
@@ -39,7 +39,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
 	select: [index: number | null];
-	approve: [resumeData: ApprovalResume];
+	approve: [resumeData: ApprovalCardResume];
 }>();
 
 const i18n = useI18n();

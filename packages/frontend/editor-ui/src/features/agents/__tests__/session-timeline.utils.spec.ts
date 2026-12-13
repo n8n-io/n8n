@@ -740,6 +740,27 @@ describe('flattenExecutionsToTimelineItems', () => {
 		},
 	);
 
+	it.each([
+		['useSavedLogin', 'approved'],
+		['withoutSavedLogin', 'approved'],
+		['deny', 'declined'],
+	])('labels the saved-login decision %s as %s', (decision, status) => {
+		const items = flattenExecutionsToTimelineItems([
+			withTimeline([
+				suspensionEvent({
+					toolName: 'browser_start_session',
+					suspendPayload: { type: 'approval', toolName: 'browser_start_session' },
+				}),
+				hitlResponseEvent({ response: { decision } }),
+			]),
+		]);
+
+		expect(items.find((item) => item.kind === 'hitl-response')).toMatchObject({
+			hitlResponseStatus: status,
+			hitlResponse: { decision },
+		});
+	});
+
 	it('maps a generic HITL flow to tool call, request, and user response items', () => {
 		const items = flattenExecutionsToTimelineItems([
 			withTimeline(
