@@ -61,4 +61,4 @@ oneOf:
       - name
       - scope
       - consumers
-  - $ref: promotionDependencyWarning.generated.yml
+type: object

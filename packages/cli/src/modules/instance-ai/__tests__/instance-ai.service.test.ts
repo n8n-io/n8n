@@ -241,6 +241,7 @@ vi.mock('@/permissions.ee/check-access', () => ({
 
 import {
 	createRuntimeSkillSource,
+	OutputLimitReachedError,
 	type ScopedMemoryTaskEvent,
 	type SerializableAgentState,
 } from '@n8n/agents';
@@ -933,6 +934,7 @@ describe('InstanceAiService — runtime workspace setup', () => {
 				getAdminSettings: Mock;
 				getSandboxStatus: Mock;
 				getPermissions: Mock;
+				getTrustedDomains: Mock;
 			};
 			aiService: { isProxyEnabled: Mock };
 			adapterService: {
@@ -998,6 +1000,7 @@ describe('InstanceAiService — runtime workspace setup', () => {
 				unavailableReason: null,
 			})),
 			getPermissions: vi.fn(() => ({})),
+			getTrustedDomains: vi.fn(() => new Set<string>()),
 		};
 		service.aiService = { isProxyEnabled: vi.fn(() => false) };
 		service.adapterService = {
@@ -1287,6 +1290,7 @@ describe('InstanceAiService — runtime workspace setup', () => {
 				getAdminSettings: Mock;
 				getSandboxStatus: Mock;
 				getPermissions: Mock;
+				getTrustedDomains: Mock;
 			};
 			aiService: { isProxyEnabled: Mock };
 			adapterService: {
@@ -1352,6 +1356,7 @@ describe('InstanceAiService — runtime workspace setup', () => {
 				unavailableReason: null,
 			})),
 			getPermissions: vi.fn(() => ({})),
+			getTrustedDomains: vi.fn(() => new Set<string>()),
 		};
 		service.aiService = { isProxyEnabled: vi.fn(() => false) };
 		service.adapterService = {
@@ -2525,6 +2530,8 @@ type ResolveConfirmationServiceInternals = {
 	pendingConfirmationRepo: {
 		isPastExpiry: Mock<(...args: [string, string, Date]) => Promise<boolean>>;
 	};
+	agentMemory: { getThreadProjectId: Mock };
+	eventService: { emit: Mock };
 	logger: { debug: Mock; warn: Mock; error: Mock; info: Mock };
 };
 
@@ -2551,6 +2558,8 @@ function createResolveConfirmationService(): ResolveConfirmationServiceInternals
 	service.suspendedThreads = {
 		dropPendingConfirmation: vi.fn(async () => {}),
 	};
+	service.agentMemory = { getThreadProjectId: vi.fn(async () => 'project-1') };
+	service.eventService = { emit: vi.fn() };
 	service.logger = {
 		debug: vi.fn(),
 		warn: vi.fn(),
@@ -2725,6 +2734,41 @@ describe('InstanceAiService — resolveConfirmation', () => {
 		expect(service.runState.rejectPendingConfirmation).not.toHaveBeenCalled();
 		expect(service.cancelRun).not.toHaveBeenCalled();
 		expect(service.suspendedThreads.dropPendingConfirmation).toHaveBeenCalledWith('req-1');
+		// A sub-agent card does not name its tool.
+		await vi.waitFor(() =>
+			expect(service.eventService.emit).toHaveBeenCalledWith('assistant-approval-decided', {
+				user: expect.objectContaining({ id: 'user-1' }),
+				threadId: 'thread-1',
+				runId: 'run-1',
+				projectId: 'project-1',
+				approved: true,
+				scope: 'once',
+				decidedBy: 'user',
+			}),
+		);
+	});
+
+	it('records the answer to a card with the run that raised it, not a newer run', async () => {
+		const service = createResolveConfirmationService();
+		service.revalidateActiveUser.mockResolvedValue({ id: 'user-1' } as unknown as User);
+		service.runState.getPendingConfirmation.mockReturnValue({
+			userId: 'user-1',
+			threadId: 'thread-1',
+			runId: 'run-1',
+		});
+		service.runState.resolvePendingConfirmation.mockReturnValue(true);
+		// The user sent another message before answering the card.
+		service.runState.getActiveRunId.mockReturnValue('run-2');
+
+		const result = await service.resolveConfirmation('user-1', 'req-1', approval);
+
+		expect(result).toEqual({ ok: true, runId: 'run-2' });
+		await vi.waitFor(() =>
+			expect(service.eventService.emit).toHaveBeenCalledWith(
+				'assistant-approval-decided',
+				expect.objectContaining({ threadId: 'thread-1', runId: 'run-1' }),
+			),
+		);
 	});
 
 	it('refuses a click on a confirmation whose row is already past its expiry', async () => {
@@ -2845,12 +2889,18 @@ describe('InstanceAiService — suspended run user revalidation', () => {
 		);
 	});
 
-	it('records the answer to the card as Assistant usage', async () => {
+	it('records the answer to the card as Assistant usage and as an audit event', async () => {
 		const service = Object.assign(createSuspendedRunResumeService(), {
 			agentMemory: { getThreadProjectId: vi.fn(async () => 'project-1') },
 			usageService: { recordAction: vi.fn(async () => {}) },
+			eventService: { emit: vi.fn() },
 		});
 		service.revalidateActiveUser.mockResolvedValue(fakeUser);
+		const suspended = service.runState.findSuspendedByRequestId('req-1');
+		service.runState.findSuspendedByRequestId = vi.fn(() => ({
+			...suspended,
+			suspendPayload: { message: 'Delete the workflow?', severity: 'destructive' },
+		}));
 
 		await service.resumeSuspendedRun('user-1', 'req-1', { approved: false });
 
@@ -2860,6 +2910,47 @@ describe('InstanceAiService — suspended run user revalidation', () => {
 				{ type: 'card-answered', data: { toolName: 'workflows', approved: false } },
 			),
 		);
+		expect(service.eventService.emit).toHaveBeenCalledWith('assistant-approval-decided', {
+			user: expect.objectContaining({ id: fakeUser.id }),
+			threadId: 'thread-a',
+			runId: 'run-1',
+			projectId: 'project-1',
+			toolName: 'workflows',
+			approved: false,
+			scope: 'once',
+			decidedBy: 'user',
+		});
+	});
+
+	it('records no audit event when the user defers a workflow setup card', async () => {
+		const service = Object.assign(createSuspendedRunResumeService(), {
+			agentMemory: { getThreadProjectId: vi.fn(async () => 'project-1') },
+			usageService: { recordAction: vi.fn(async () => {}) },
+			eventService: { emit: vi.fn() },
+		});
+		service.revalidateActiveUser.mockResolvedValue(fakeUser);
+
+		await service.resumeSuspendedRun('user-1', 'req-1', { approved: false });
+
+		await vi.waitFor(() => expect(service.usageService.recordAction).toHaveBeenCalled());
+		expect(service.eventService.emit).not.toHaveBeenCalled();
+	});
+
+	it('records no audit event for the answers to a question card', async () => {
+		const service = Object.assign(createSuspendedRunResumeService(), {
+			agentMemory: { getThreadProjectId: vi.fn(async () => 'project-1') },
+			usageService: { recordAction: vi.fn(async () => {}) },
+			eventService: { emit: vi.fn() },
+		});
+		service.revalidateActiveUser.mockResolvedValue(fakeUser);
+
+		await service.resumeSuspendedRun('user-1', 'req-1', {
+			approved: true,
+			answers: [{ questionId: 'q-1', selectedOptions: ['a'] }],
+		});
+
+		await vi.waitFor(() => expect(service.usageService.recordAction).toHaveBeenCalled());
+		expect(service.eventService.emit).not.toHaveBeenCalled();
 	});
 
 	it('stamps the browser extension dimensions on the approval-resume trace', async () => {
@@ -5750,7 +5841,7 @@ describe('InstanceAiService run input gates', () => {
 		);
 
 		expect(recordMessage).toHaveBeenCalledTimes(1);
-		expect(recordMessage).toHaveBeenCalledWith('user-1', 'thread-1');
+		expect(recordMessage).toHaveBeenCalledWith(fakeUser, 'thread-1', 'run-1');
 	});
 
 	it.each([true, false])(
@@ -8130,6 +8221,7 @@ describe('InstanceAiService — Assistant usage', () => {
 				recordAutoApproval: Mock;
 			};
 			threadTabsService: { showArtifactTab: Mock };
+			eventService: { emit: Mock };
 			logger: { warn: Mock };
 			createBrowserCredentialSetupTracker: Mock;
 			isRunDebugEnabled: Mock;
@@ -8146,6 +8238,7 @@ describe('InstanceAiService — Assistant usage', () => {
 			recordAutoApproval: vi.fn(async () => {}),
 		};
 		service.threadTabsService = { showArtifactTab: vi.fn(async () => {}) };
+		service.eventService = { emit: vi.fn() };
 		service.logger = { warn: vi.fn() };
 		service.createBrowserCredentialSetupTracker = vi.fn();
 		service.isRunDebugEnabled = vi.fn(() => false);
@@ -8155,20 +8248,26 @@ describe('InstanceAiService — Assistant usage', () => {
 	it('records a message of the user in the working project of the thread', async () => {
 		const service = createUsageService();
 
-		service.recordMessage('user-1', 'thread-1');
+		service.recordMessage(fakeUser, 'thread-1', 'run-1');
 
 		await vi.waitFor(() =>
 			expect(service.usageService.recordAction).toHaveBeenCalledWith(scope, {
 				type: 'message-sent',
 			}),
 		);
+		expect(service.eventService.emit).toHaveBeenCalledWith('assistant-message-sent', {
+			user: expect.objectContaining({ id: fakeUser.id }),
+			threadId: 'thread-1',
+			runId: 'run-1',
+			projectId: 'project-1',
+		});
 	});
 
 	it('logs and continues when the project of the thread does not load', async () => {
 		const service = createUsageService();
 		service.agentMemory.getThreadProjectId.mockRejectedValue(new Error('db down'));
 
-		service.recordMessage('user-1', 'thread-1');
+		service.recordMessage(fakeUser, 'thread-1');
 
 		await vi.waitFor(() =>
 			expect(service.logger.warn).toHaveBeenCalledWith('Failed to record Assistant usage', {
@@ -8205,6 +8304,16 @@ describe('InstanceAiService — Assistant usage', () => {
 				toolName: 'workflows',
 				decidedBy: 'judge',
 			});
+		});
+		expect(service.eventService.emit).toHaveBeenCalledWith('assistant-approval-decided', {
+			user: expect.objectContaining({ id: fakeUser.id }),
+			threadId: 'thread-1',
+			runId: 'run-1',
+			projectId: 'project-1',
+			toolName: 'workflows',
+			approved: true,
+			scope: 'once',
+			decidedBy: 'judge',
 		});
 	});
 
@@ -8262,5 +8371,28 @@ describe('InstanceAiService — Assistant usage', () => {
 		await vi.waitFor(() =>
 			expect(service.usageService.recordTokens).toHaveBeenCalledWith(scope, usage),
 		);
+	});
+});
+
+describe('InstanceAiService — attachments of a failed turn', () => {
+	it('keeps the files when the model only reached its output limit', () => {
+		const service = Object.create(InstanceAiService.prototype) as unknown as {
+			shouldDropTurnAttachments: (args: {
+				turnHadAttachments: boolean;
+				producedNoOutput: boolean;
+				error: unknown;
+			}) => boolean;
+		};
+		const failedTurn = { turnHadAttachments: true, producedNoOutput: true };
+
+		expect(service.shouldDropTurnAttachments({ ...failedTurn, error: new Error('refused') })).toBe(
+			true,
+		);
+		expect(
+			service.shouldDropTurnAttachments({
+				...failedTurn,
+				error: new OutputLimitReachedError('limit reached', 32_000),
+			}),
+		).toBe(false);
 	});
 });

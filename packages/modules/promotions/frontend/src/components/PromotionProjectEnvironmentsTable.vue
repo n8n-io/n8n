@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { N8nActionToggle, N8nIcon, N8nIconButton, N8nText } from '@n8n/design-system';
+import {
+	N8nActionDropdown,
+	N8nButton,
+	N8nIcon,
+	N8nIconButton,
+	N8nText,
+	type ActionDropdownItem,
+} from '@n8n/design-system';
 import { N8nDataTableServer, type TableHeader } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
@@ -14,7 +21,7 @@ import {
 defineProps<{
 	environments: PromotionEnvironmentSummary[];
 	loading: boolean;
-	/** A removal reloads the whole table, so every row waits for it. */
+	/** A removal or a link reloads the whole table, so every row waits for it. */
 	busy?: boolean;
 }>();
 
@@ -23,6 +30,7 @@ defineSlots<{ empty?: () => unknown }>();
 const emit = defineEmits<{
 	edit: [environment: PromotionEnvironmentSummary];
 	remove: [environment: PromotionEnvironmentSummary];
+	link: [environment: PromotionEnvironmentSummary];
 }>();
 
 const i18n = useI18n();
@@ -69,12 +77,12 @@ const headers = computed<Array<TableHeader<PromotionEnvironmentSummary>>>(() => 
 	},
 ]);
 
-const actions = computed(() => [
-	{ label: i18n.baseText('generic.edit'), value: 'edit' as const },
+const actions = computed<Array<ActionDropdownItem<'edit' | 'remove'>>>(() => [
+	{ label: i18n.baseText('generic.edit'), id: 'edit' },
 	{
 		label: i18n.baseText('settings.promotions.environment.remove'),
-		value: 'remove' as const,
-		destructive: true,
+		id: 'remove',
+		variant: 'destructive',
 		divided: true,
 	},
 ]);
@@ -124,29 +132,48 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 			<N8nText v-if="item.projects.length > 0" :class="$style.wrap">
 				{{ item.projects.map((project) => project.name).join(', ') }}
 			</N8nText>
+			<N8nButton
+				v-else-if="item.direction === 'promote'"
+				variant="outline"
+				size="small"
+				:disabled="busy"
+				:aria-label="
+					i18n.baseText('settings.promotions.projectEnvironments.link.button.label', {
+						interpolate: { name: item.name },
+					})
+				"
+				data-test-id="promotion-project-environment-link"
+				@click="emit('link', item)"
+			>
+				{{ i18n.baseText('settings.promotions.projectEnvironments.link.button') }}
+			</N8nButton>
 			<N8nText v-else color="text-light">
 				{{ i18n.baseText('settings.promotions.projectEnvironments.notLinked') }}
 			</N8nText>
 		</template>
 		<template #[`item.actions`]="{ item }">
-			<N8nActionToggle
-				:actions="actions"
-				:disabled="busy"
-				data-test-id="promotion-project-environment-menu"
-				@action="onAction($event, item)"
-			>
-				<N8nIconButton
-					variant="ghost"
-					icon="ellipsis"
-					size="small"
+			<span data-test-id="promotion-project-environment-menu">
+				<N8nActionDropdown
+					:items="actions"
 					:disabled="busy"
-					:aria-label="
-						i18n.baseText('settings.promotions.projectEnvironments.table.menu', {
-							interpolate: { name: item.name },
-						})
-					"
-				/>
-			</N8nActionToggle>
+					placement="bottom-end"
+					@select="onAction($event, item)"
+				>
+					<template #activator>
+						<N8nIconButton
+							variant="ghost"
+							icon="ellipsis"
+							size="small"
+							:disabled="busy"
+							:aria-label="
+								i18n.baseText('settings.promotions.projectEnvironments.table.menu', {
+									interpolate: { name: item.name },
+								})
+							"
+						/>
+					</template>
+				</N8nActionDropdown>
+			</span>
 		</template>
 	</N8nDataTableServer>
 </template>

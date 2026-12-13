@@ -183,6 +183,7 @@ describe('AssistantController', () => {
 			});
 			expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('instance-ai');
 			expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('agents');
+			expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('knowledge');
 		});
 
 		it('should publish and attempt every local side effect when one fails', async () => {
@@ -237,6 +238,7 @@ describe('AssistantController', () => {
 			expect(settingsService.reloadFromDb).toHaveBeenCalled();
 			expect(settingsService.getAdminSettings).not.toHaveBeenCalled();
 			expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('instance-ai');
+			expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('knowledge');
 			expect(browserSessionService.shutdown).toHaveBeenCalled();
 		});
 	});

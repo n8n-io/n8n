@@ -10,12 +10,15 @@ import {
 	N8nInput,
 	N8nListbox,
 	N8nListboxItem,
+	N8nLoading2,
 	N8nSidebar,
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
 	type TabOptions,
 } from '@n8n/design-system';
+
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 
 import SkillSourceFilesView from './SkillSourceFilesView.vue';
 import { groupByFolder, isSelectableSkill } from '../skillSourceReview.utils';
@@ -24,10 +27,14 @@ import { useSkillSourceReasons } from '../skills.utils';
 const props = defineProps<{
 	discovery: Pick<SkillSourceDiscovery, 'skills' | 'truncated' | 'tooDeep'>;
 	disabled?: boolean;
+	/** Show the review frame with placeholders while its skills load. */
+	loading?: boolean;
 	/** Disable selection for these skills. Their previews stay available. */
 	disabledSkillKeys?: string[];
 	/** The scope that the user picked, for the reason of a taken name. */
 	scopeLabel: string;
+	/** The project of the picked scope, or null for Global. */
+	projectId: string | null;
 }>();
 
 const emit = defineEmits<{ preview: [key: string | null] }>();
@@ -36,6 +43,7 @@ const emit = defineEmits<{ preview: [key: string | null] }>();
 const selected = defineModel<string[]>('selected', { required: true });
 
 const i18n = useI18n();
+const projectsStore = useProjectsStore();
 const { reasonText, findingsText, linkedDomainsText } = useSkillSourceReasons();
 
 type ReviewTab = 'warning' | 'passed' | 'blocked';
@@ -64,6 +72,7 @@ const tabOptions = computed<Array<TabOptions<ReviewTab>>>(() =>
 		label: i18n.baseText(TAB_LABELS[tab], {
 			interpolate: { count: skillsByTab.value[tab].length },
 		}),
+		disabled: props.loading,
 	})),
 );
 
@@ -196,6 +205,13 @@ function titleOf(skill: DiscoveredSkill): string {
 	return skill.name ?? skill.location.split('/').filter(Boolean).pop() ?? skill.location;
 }
 
+/** The name of a personal project holds the email of its owner, so the reason does not show it. */
+const takenScopeLabel = computed(() =>
+	props.projectId && props.projectId === projectsStore.personalProject?.id
+		? i18n.baseText('settings.context.skills.connect.credential.created.personal')
+		: props.scopeLabel,
+);
+
 /**
  * Why a skill cannot be ticked, in translated text. The check names the cause of a SKILL.md
  * that n8n cannot read, so its findings come before the read error.
@@ -203,7 +219,7 @@ function titleOf(skill: DiscoveredSkill): string {
 function blockedReason(skill: DiscoveredSkill): string {
 	if (skill.nameTaken) {
 		return i18n.baseText('settings.context.skills.connect.nameTaken.reason', {
-			interpolate: { name: titleOf(skill), scope: props.scopeLabel },
+			interpolate: { name: titleOf(skill), scope: takenScopeLabel.value },
 		});
 	}
 	if (skill.error?.reason === 'name_clash') {
@@ -238,7 +254,7 @@ function warningLabel(key: string): string {
 </script>
 
 <template>
-	<div :class="$style.review" data-test-id="skill-source-review">
+	<div :class="$style.review" :aria-busy="loading || undefined" data-test-id="skill-source-review">
 		<N8nTabs
 			:class="$style.tabs"
 			:model-value="activeTab"
@@ -260,7 +276,7 @@ function warningLabel(key: string): string {
 						<N8nCheckbox
 							:model-value="selectAll.checked"
 							:indeterminate="selectAll.indeterminate"
-							:disabled="disabled || selectAll.keys.length === 0"
+							:disabled="loading || disabled || selectAll.keys.length === 0"
 							:label="searchOpen ? undefined : i18n.baseText('settings.context.skills.title')"
 							:aria-label="i18n.baseText('settings.context.skills.connect.review.selectAll')"
 							data-test-id="skill-source-select-all"
@@ -299,13 +315,18 @@ function warningLabel(key: string): string {
 									)
 								"
 								:aria-expanded="searchOpen"
+								:disabled="loading"
 								data-test-id="skill-source-search-toggle"
 								@click="toggleSearch"
 							/>
 						</N8nTooltip>
 					</div>
 				</template>
+				<div v-if="loading" :class="$style.listLoading" data-test-id="skill-source-list-loading">
+					<N8nLoading2 :rows="6" :shrink-last="false" />
+				</div>
 				<N8nListbox
+					v-else
 					:key="listKey"
 					:model-value="previewKey ?? undefined"
 					:label="i18n.baseText('settings.context.skills.title')"
@@ -439,7 +460,9 @@ function warningLabel(key: string): string {
 					</div>
 				</N8nListbox>
 				<div
-					v-if="visibleSkills.length === 0 || discovery.truncated || discovery.tooDeep"
+					v-if="
+						!loading && (visibleSkills.length === 0 || discovery.truncated || discovery.tooDeep)
+					"
 					:class="$style.notices"
 				>
 					<N8nText v-if="visibleSkills.length === 0" size="small" color="text-light">
@@ -468,7 +491,14 @@ function warningLabel(key: string): string {
 				</div>
 			</N8nSidebar>
 			<div :class="$style.preview">
-				<slot v-if="previewSkill" name="preview" :skill="previewSkill">
+				<div
+					v-if="loading"
+					:class="$style.previewLoading"
+					data-test-id="skill-source-preview-loading"
+				>
+					<N8nLoading2 :rows="8" />
+				</div>
+				<slot v-else-if="previewSkill" name="preview" :skill="previewSkill">
 					<SkillSourceFilesView :key="previewSkill.key" :skill="previewSkill" />
 				</slot>
 			</div>
@@ -511,6 +541,16 @@ function warningLabel(key: string): string {
 	min-width: 0;
 	min-height: 0;
 	overflow: hidden;
+}
+
+/* The scroller already matches the header box. This inset lines the bars up with its checkbox. */
+.listLoading {
+	padding-inline: var(--spacing--xs);
+}
+
+.previewLoading {
+	height: 100%;
+	padding: var(--spacing--sm);
 }
 
 /* The header has the box of a row, so its checkbox and its button are in line with the rows. */

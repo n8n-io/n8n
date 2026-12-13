@@ -331,7 +331,10 @@ export class CredentialsFinderService {
 			CREDENTIAL_USABILITY_SCOPES,
 			// Ask for this user's own access, ignoring an instance-wide grant, so the
 			// answer matches what a colleague with no elevated scopes would get.
-			ignoreGlobalUseScope ? { ignoreGlobalOverride: true } : {},
+			// A see-only role (project viewer) can read a credential but not use it.
+			ignoreGlobalUseScope
+				? { ignoreGlobalOverride: true, excludeSeeOnlyRoles: true }
+				: { excludeSeeOnlyRoles: true },
 		);
 
 		return await this.describeCredentials(credentialIds.filter((id) => !usableIds.has(id)));

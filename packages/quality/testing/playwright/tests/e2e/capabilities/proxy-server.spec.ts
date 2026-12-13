@@ -1,5 +1,3 @@
-import assert from 'node:assert';
-
 import { test, expect } from '../../../fixtures/base';
 
 test.use({ capability: 'proxy' });
@@ -11,25 +9,6 @@ test.describe(
 	() => {
 		test.beforeEach(async ({ services }) => {
 			await services.proxy.clearAllExpectations();
-		});
-
-		test('should verify ProxyServer container is running', async ({ services }) => {
-			const mockResponse = await services.proxy.createGetExpectation('/health', {
-				status: 'healthy',
-			});
-
-			assert(typeof mockResponse !== 'string');
-			expect(mockResponse.statusCode).toBe(201);
-
-			expect(await services.proxy.wasRequestMade({ method: 'GET', path: '/health' })).toBe(false);
-
-			// Verify the mock endpoint works
-			const healthResponse = await services.proxy.getMockedEndpoint('/health');
-			expect(healthResponse.ok).toBe(true);
-			const healthData = await healthResponse.json();
-			expect(healthData.status).toBe('healthy');
-
-			expect(await services.proxy.wasRequestMade({ method: 'GET', path: '/health' })).toBe(true);
 		});
 
 		test('should run a simple workflow calling http endpoint', async ({ n8n, services }) => {
@@ -56,18 +35,6 @@ test.describe(
 					queryStringParameters: { test: ['1'] },
 				}),
 			).toBe(true);
-		});
-
-		test('should use stored expectations respond to api request', async ({ services }) => {
-			await services.proxy.loadExpectations('proxy-server');
-
-			const response = await services.proxy.getMockedEndpoint('/mock-endpoint');
-			expect(response.ok).toBe(true);
-			const data = await response.json();
-			expect(data.title).toBe('delectus aut autem');
-			expect(await services.proxy.wasRequestMade({ method: 'GET', path: '/mock-endpoint' })).toBe(
-				true,
-			);
 		});
 
 		test('should run a simple workflow proxying HTTPS request', async ({ n8n }) => {

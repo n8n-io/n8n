@@ -65,14 +65,14 @@ jobs:
     outputs:
       matrix: ${{ steps.gen.outputs.matrix }}
     steps:
-      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           persist-credentials: false
 
       - name: Setup
         uses: ./.github/actions/setup-nodejs
         with:
-          build-command: pnpm turbo run build --filter=@n8n/playwright-janitor --filter=@n8n/workflow-sdk...
+          build-command: pnpm turbo run build build:test-tooling --filter=@n8n/playwright-janitor --filter=@n8n/workflow-sdk...
 
       - name: Generate matrix (up to 20 shards, duration-weighted)
         id: gen

@@ -8,6 +8,37 @@ describe('buildAlwaysAllowKeys', () => {
 		expect(buildAlwaysAllowKeys('agent_builder_publish_agent', { versionId: 'v-1' })).toEqual([]);
 	});
 
+	describe('app bindings', () => {
+		it('scopes a binding to its app, resource and sorted permissions', () => {
+			expect(
+				buildAlwaysAllowKeys('bind_app_resource', {
+					appId: 'app-1',
+					binding: {
+						key: 'tasks',
+						kind: 'dataTable',
+						dataTableId: 'dt-1',
+						permissions: ['read', 'insert'],
+					},
+				}),
+			).toEqual(['apps:bind:app-1:dataTable:dt-1:insert%2Cread']);
+			expect(
+				buildAlwaysAllowKeys('bind_app_resource', {
+					appId: 'app-1',
+					binding: { key: 'submit', kind: 'workflow', workflowId: 'wf-1' },
+				}),
+			).toEqual(['apps:bind:app-1:workflow:wf-1:']);
+		});
+
+		it('offers no grant for a binding it cannot read', () => {
+			expect(buildAlwaysAllowKeys('bind_app_resource', { appId: 'app-1' })).toEqual([]);
+			expect(
+				buildAlwaysAllowKeys('bind_app_resource', {
+					binding: { key: 'submit', kind: 'workflow', workflowId: 'wf-1' },
+				}),
+			).toEqual([]);
+		});
+	});
+
 	describe('workflow runs', () => {
 		it('scopes a run to its workflow', () => {
 			expect(

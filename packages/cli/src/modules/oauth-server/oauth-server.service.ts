@@ -107,6 +107,8 @@ export type ConnectedOAuthClient = Omit<
 > & {
 	grantedAt: number;
 	scopes: string[];
+	/** Last time the client used this grant on an MCP server or a trigger. `null` if never. */
+	lastUsedAt: Date | null;
 	/** Consent owner; present only when listing across users (ownership=all). */
 	owner?: ConnectedOAuthClientOwner;
 };
@@ -186,6 +188,10 @@ export class OAuthServerService implements OAuthServerProvider {
 				if (!client) {
 					return await this.resolveVirtualClient(clientId);
 				}
+
+				// A service account client has no secret here, only hashed credentials. The flows of
+				// this store would accept it as a public client, so they do not see it at all.
+				if (client.serviceAccountId) return undefined;
 
 				// A persisted first-party row is only an FK placeholder (see `resolveVirtualClient`);
 				// the live resource decides, e.g. after a webhook is switched to bearer-only.
@@ -922,6 +928,7 @@ export class OAuthServerService implements OAuthServerProvider {
 				// bigint columns come back as strings on Postgres
 				grantedAt: Number(consent.grantedAt),
 				scopes: consent.scope,
+				lastUsedAt: consent.lastUsedAt ?? null,
 				...(listAll
 					? {
 							owner: ownerSummary(consent.user),

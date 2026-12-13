@@ -79,7 +79,16 @@ describe('@n8n/node-cli eslint config', () => {
 	] as const) {
 		tmpdirTest(`${name} rejects unsupported categories in .node.json files`, async ({ tmpdir }) => {
 			const codexPath = path.join(tmpdir, 'Example.node.json');
-			await fs.writeFile(codexPath, '{ "categories": ["Marketing", "Bananas"] }');
+			await fs.writeFile(
+				codexPath,
+				JSON.stringify({
+					node: 'n8n-nodes-fixture.example',
+					nodeVersion: '1.0',
+					codexVersion: '1.0',
+					categories: ['Marketing', 'Bananas'],
+					resources: {},
+				}),
+			);
 
 			const result = await lintFile(codexPath, eslintConfig);
 
@@ -87,6 +96,38 @@ describe('@n8n/node-cli eslint config', () => {
 				'@n8n/community-nodes/valid-node-categories',
 				'@n8n/community-nodes/valid-node-categories',
 			]);
+		});
+
+		tmpdirTest(`${name} warns on incomplete .node.json codex files`, async ({ tmpdir }) => {
+			const codexPath = path.join(tmpdir, 'Example.node.json');
+			await fs.writeFile(codexPath, '{ "categories": ["Development"] }');
+
+			const result = await lintFile(codexPath, eslintConfig);
+
+			expect(result.messages).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						ruleId: '@n8n/community-nodes/valid-codex-file',
+						messageId: 'missingNode',
+						severity: 1,
+					}),
+					expect.objectContaining({
+						ruleId: '@n8n/community-nodes/valid-codex-file',
+						messageId: 'missingNodeVersion',
+						severity: 1,
+					}),
+					expect.objectContaining({
+						ruleId: '@n8n/community-nodes/valid-codex-file',
+						messageId: 'missingCodexVersion',
+						severity: 1,
+					}),
+					expect.objectContaining({
+						ruleId: '@n8n/community-nodes/valid-codex-file',
+						messageId: 'missingResources',
+						severity: 1,
+					}),
+				]),
+			);
 		});
 
 		tmpdirTest(

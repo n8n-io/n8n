@@ -48,7 +48,7 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup-nodejs
         with:
-          build-command: pnpm turbo run build --filter=@n8n/playwright-janitor --filter=@n8n/workflow-sdk...
+          build-command: pnpm turbo run build build:test-tooling --filter=@n8n/playwright-janitor --filter=@n8n/workflow-sdk...
 
       - name: Generate matrix (up to 20 shards, duration-weighted)
         id: gen
@@ -222,7 +222,7 @@ jobs:
           path: /tmp/unit-lcovs/
 
       - name: Build janitor (merge-coverage)
-        run: pnpm turbo run build --filter=@n8n/playwright-janitor
+        run: pnpm turbo run build:test-tooling --filter=@n8n/playwright-janitor
 
       # Merges all lcovs into one lcov.info (SF: paths normalised to repo-root-
       # relative) and builds the per-spec E2E impact map for PR selection.

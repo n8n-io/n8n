@@ -634,7 +634,13 @@ const table = useVueTable({
 						tableLayout: 'fixed',
 					}"
 				>
-					<thead :style="{ position: 'sticky', top: 0, zIndex: 2 }" :class="{ loading }">
+					<thead
+						:style="{ position: 'sticky', top: 0, zIndex: 2 }"
+						:class="{
+							loading,
+							'is-resizing': Boolean(table.getState().columnSizingInfo.isResizingColumn),
+						}"
+					>
 						<tr v-for="headerGroup in table.getHeaderGroups()" :key="headerGroup.id">
 							<template v-for="header in headerGroup.headers" :key="header.id">
 								<th
@@ -808,6 +814,7 @@ const table = useVueTable({
 	font-size: var(--font-size--sm);
 
 	.sort-indicator {
+		display: inline;
 		margin-inline-start: var(--spacing--4xs);
 	}
 
@@ -1081,7 +1088,8 @@ th.loading-row {
 	display: block;
 }
 
-th:hover:not(:last-child) > .resizer {
+/* During a drag, show only the bar of the column that the user resizes. */
+thead:not(.is-resizing) th:hover:not(:last-child) > .resizer {
 	display: block;
 }
 

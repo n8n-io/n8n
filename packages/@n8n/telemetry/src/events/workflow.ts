@@ -1,7 +1,7 @@
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
-import { assistantRuntimeSchema, publicApiClientSchema } from '../schemas';
+import { assistantRuntimeSchema, publicApiFields } from '../schemas';
 import { setupItemProperties, setupTelemetryProperties } from '../setup-properties';
 
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
@@ -128,8 +128,7 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: z.string(),
 			workflow_id: z.string(),
-			public_api: z.boolean(),
-			public_api_client: publicApiClientSchema.optional(),
+			...publicApiFields.shape,
 			source: z.enum(['ui', 'api', 'n8n-mcp', 'n8n-ai', 'import', 'review-approval', 'cli']),
 			private_credentials_count: z.number(),
 			private_credential_types: z.array(z.string()),
@@ -205,6 +204,27 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 			workflow_id: z.string(),
 			node_count: z.number().describe('Number of nodes selected once the selection settled'),
 			push_ref: z.string().describe('Editor session ref, to join with other canvas events'),
+		}),
+	},
+	INSTANCE_IMPORTED_WORKFLOW: {
+		name: 'Instance imported workflow',
+		description:
+			'A source control pull or a CLI import wrote one workflow. Fires once for each imported workflow, and not for workflows that a policy blocked. These imports do not fire `User saved workflow`.',
+		properties: z.object({
+			user_id: z.string(),
+			workflow_id: z.string(),
+			source: z.enum(['source-control', 'cli']),
+			time_saved_mode: z
+				.enum(['fixed', 'dynamic'])
+				.describe('How time saved is counted. Workflows without a mode count as fixed'),
+			time_saved_per_execution: z
+				.number()
+				.optional()
+				.describe('Fixed minutes saved for each execution. Absent when not set'),
+			time_saved_node_count: z.number().describe('Enabled Track Time Saved nodes'),
+			time_saved_node_modes: z
+				.object({ once: z.number(), per_item: z.number() })
+				.describe('Enabled Track Time Saved nodes, by calculation mode'),
 		}),
 	},
 	NODE_IDS_HEALED: {

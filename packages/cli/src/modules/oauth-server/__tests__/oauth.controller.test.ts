@@ -7,20 +7,23 @@ import type { UrlService } from '@n8n/backend-services';
 import type { AuthenticationService } from '@n8n/inbound-auth';
 import type { ProtectedResource, ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 
+import { OAuthClientCredentialsService } from '../oauth-client-credentials.service';
 import type { OAuthServerLocalAuthorizationServer } from '../oauth-local-authorization-server';
 import { OAuthServerService } from '../oauth-server.service';
 import type { OAuthController as OAuthControllerClass } from '../oauth.controller';
 
-// The controller module resolves `OAuthServerService` at import time, which
-// constructs TypeORM repositories (needs a live DataSource). Register a mock for
-// it before importing so the module loads without a database, then pull the class
-// in via a dynamic import (static imports are hoisted above this setup).
+// The controller module resolves `OAuthServerService` and
+// `OAuthClientCredentialsService` at import time, which constructs TypeORM
+// repositories (needs a live DataSource). Register mocks for them before
+// importing so the module loads without a database, then pull the class in via
+// a dynamic import (static imports are hoisted above this setup).
 let OAuthController: typeof OAuthControllerClass;
 
 beforeAll(async () => {
 	// The SDK's `clientRegistrationHandler` validates `clientsStore.registerClient`
 	// when the module builds its routers, so the mock needs a real store.
 	mockInstance(OAuthServerService, { clientsStore: mock<OAuthRegisteredClientsStore>() });
+	mockInstance(OAuthClientCredentialsService);
 	({ OAuthController } = await import('../oauth.controller.js'));
 });
 

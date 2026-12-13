@@ -213,6 +213,7 @@ export const GLOBAL_OWNER_SCOPES: Scope[] = [
 	'instanceAi:message',
 	'instanceAi:manage',
 	'instanceAi:gateway',
+	'instanceAi:viewUsage',
 	'roleMappingRule:create',
 	'roleMappingRule:read',
 	'roleMappingRule:update',
@@ -225,6 +226,9 @@ export const GLOBAL_OWNER_SCOPES: Scope[] = [
 	'trustedSource:update',
 	'trustedSource:delete',
 	'trustedSource:list',
+	'serviceAccount:create',
+	'serviceAccount:read',
+	'serviceAccount:list',
 ];
 
 export const GLOBAL_ADMIN_SCOPES = GLOBAL_OWNER_SCOPES.concat();

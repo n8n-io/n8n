@@ -73,6 +73,8 @@ example.
 
 ## Tests
 
+- Before you fix a bug or add or change logic, load the `n8n:unit-testing`
+  skill. It tells when a change needs a unit test and how to write it.
 - Mock external HTTP services with `nock`.
 - Reuse immutable hoisted `mock<T>(...)` fixtures. Do not replace typed entity
   mocks with `as unknown as T`.

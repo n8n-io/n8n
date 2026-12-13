@@ -190,7 +190,7 @@ const hasRegisterFunction = (hookFile: unknown): hookFile is { register: Registe
 const isPlainError = (error: unknown): error is Error =>
 	error instanceof Error && Object.getPrototypeOf(error) === Error.prototype;
 
-// Matches `reportError` in `response-helper.ts`, which treats status codes up to 404 as client errors.
+// Matches the 400-404 response-error range handled for `user.profile.beforeUpdate` (IAM-1455).
 const isClientResponseError = (error: unknown): boolean =>
 	error instanceof Error &&
 	isResponseError(error) &&

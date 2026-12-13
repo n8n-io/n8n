@@ -17,6 +17,8 @@ import type { AccessService } from '@/services/access.service';
 import type { Logger } from '@n8n/backend-common';
 import type { ErrorReporter } from 'n8n-core';
 
+import { UnexpectedError } from '@n8n/errors';
+import type { OnPushMessage } from '@/push/types';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 vi.mock('@/permissions.ee/check-access', () => ({
@@ -29,6 +31,7 @@ describe('CollaborationService — agent messages', () => {
 	let push: Mocked<Push>;
 	let userRepository: Mocked<UserRepository>;
 	let agentProjectLookup: Mocked<AgentProjectLookupProxy>;
+	let errorReporter: Mocked<ErrorReporter>;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -36,6 +39,7 @@ describe('CollaborationService — agent messages', () => {
 		push = mock<Push>();
 		userRepository = mock<UserRepository>();
 		agentProjectLookup = mock<AgentProjectLookupProxy>();
+		errorReporter = mock<ErrorReporter>();
 
 		// `toIUser` is called on the user returned by the repository.
 		userRepository.getByIds.mockResolvedValue([]);
@@ -50,7 +54,7 @@ describe('CollaborationService — agent messages', () => {
 
 		service = new CollaborationService(
 			mock<Logger>(),
-			mock<ErrorReporter>(),
+			errorReporter,
 			push,
 			state,
 			userRepository,
@@ -196,5 +200,77 @@ describe('CollaborationService — agent messages', () => {
 		await service.handleUserMessage(userId, 'client-1', msg);
 
 		expect(state.releaseAgentWriteLock).not.toHaveBeenCalled();
+	});
+
+	describe('init() error reporting', () => {
+		const getRegisteredMessageHandler = () => {
+			service.init();
+			const call = push.on.mock.calls.find(([eventName]) => eventName === 'message');
+			expect(call).toBeDefined();
+			return call![1] as (event: OnPushMessage) => Promise<void>;
+		};
+
+		it('reports genuine unexpected internal errors with only safe messageType and no raw msg or userId', async () => {
+			const internalError = new Error('Unexpected state store failure');
+			state.addAgentCollaborator.mockRejectedValueOnce(internalError);
+			const onMessage = getRegisteredMessageHandler();
+
+			await onMessage({
+				userId,
+				pushRef: 'push-ref-secret',
+				msg: { type: 'agentOpened', agentId: 'agent-1' },
+			});
+
+			expect(errorReporter.error).toHaveBeenCalledTimes(1);
+			const reportedError = errorReporter.error.mock.calls[0][0] as UnexpectedError;
+			expect(reportedError).toBeInstanceOf(UnexpectedError);
+			expect(reportedError.message).toBe('Error handling CollaborationService push message');
+			expect(reportedError.cause).toBe(internalError);
+			expect(reportedError.extra).toEqual({ messageType: 'agentOpened' });
+			expect(reportedError.extra).not.toHaveProperty('msg');
+			expect(reportedError.extra).not.toHaveProperty('userId');
+			expect(reportedError.extra).not.toHaveProperty('pushRef');
+
+			const serializedExtra = JSON.stringify(reportedError.extra);
+			expect(serializedExtra).not.toContain(userId);
+			expect(serializedExtra).not.toContain('push-ref-secret');
+			expect(serializedExtra).not.toContain('agent-1');
+		});
+
+		it('omits messageType when message type is unknown or payload is malformed', async () => {
+			const onMessage = getRegisteredMessageHandler();
+
+			await onMessage({
+				userId,
+				pushRef: 'push-ref-1',
+				msg: { type: 'alice@example.com', secret: 'customer-payload' },
+			});
+
+			expect(errorReporter.error).toHaveBeenCalledTimes(1);
+			const reportedError = errorReporter.error.mock.calls[0][0] as UnexpectedError;
+			expect(reportedError).toBeInstanceOf(UnexpectedError);
+			expect(reportedError.extra).toEqual({});
+
+			const serializedExtra = JSON.stringify(reportedError.extra);
+			expect(serializedExtra).not.toContain('alice@example.com');
+			expect(serializedExtra).not.toContain('customer-payload');
+			expect(serializedExtra).not.toContain(userId);
+		});
+
+		it('does not report transient infrastructure errors', async () => {
+			const transientError = Object.assign(new Error('Connection refused'), {
+				code: 'ECONNREFUSED',
+			});
+			state.addAgentCollaborator.mockRejectedValueOnce(transientError);
+			const onMessage = getRegisteredMessageHandler();
+
+			await onMessage({
+				userId,
+				pushRef: 'push-ref-1',
+				msg: { type: 'agentOpened', agentId: 'agent-1' },
+			});
+
+			expect(errorReporter.error).not.toHaveBeenCalled();
+		});
 	});
 });

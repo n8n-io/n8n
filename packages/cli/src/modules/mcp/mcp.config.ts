@@ -59,6 +59,15 @@ export class McpConfig {
 	communityNodeDiscoveryEnabled: boolean = true;
 
 	/**
+	 * Whether AI chat apps that support MCP Apps, such as Claude and ChatGPT, can show the
+	 * form of a published Form Trigger workflow in the chat. When the user sends the form,
+	 * n8n runs the published workflow, so the user needs permission to run it. This setting
+	 * works only when `N8N_MCP_APPS_ENABLED` is also on.
+	 */
+	@Env('N8N_MCP_WORKFLOW_FORMS_ENABLED')
+	workflowFormsEnabled: boolean = true;
+
+	/**
 	 * Maximum length, in characters, of workflow code accepted by the
 	 * `validate_workflow` and `create_workflow_from_code` MCP tools. Raise this
 	 * value if you generate large workflows through MCP. Higher values increase

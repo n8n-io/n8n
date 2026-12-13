@@ -3,6 +3,8 @@ import { ResponseError } from '@n8n/rest-api-client';
 import type { CurrentUserResponse } from '@n8n/rest-api-client/api/users';
 import { createPinia, setActivePinia } from 'pinia';
 
+import { useModalsStore } from './modals.store';
+import { setShellModalCatalogue } from './registries/modalDefinitions';
 import { useSettingsStore } from './settings.store';
 import { useUsersStore } from './users.store';
 
@@ -297,39 +299,30 @@ describe('users.store', () => {
 			usersStore.currentUserId = '1';
 		};
 
-		it('opens the personalization modal through the registered opener', () => {
+		// Define the key, so opening it does not log the unknown-key warning.
+		beforeEach(() => {
+			setShellModalCatalogue({ personalization: { open: false } });
+		});
+
+		it('opens the personalization modal in the modal store', () => {
 			const usersStore = useUsersStore();
 			enableSurvey();
 			setCurrentUser(usersStore);
 
-			const openModal = vi.fn();
-			usersStore.registerModalOpeners({ openModal, openModalWithData: vi.fn() });
-
 			usersStore.showPersonalizationSurvey();
 
-			// The store passes the app's personalization modal key to the injected opener.
-			expect(openModal).toHaveBeenCalledWith('personalization');
+			// The store opens the app's personalization modal key.
+			expect(useModalsStore().modalsById.personalization.open).toBe(true);
+			expect(useModalsStore().activeModals).toEqual(['personalization']);
 		});
 
 		it('does not open the modal when the survey is disabled', () => {
 			const usersStore = useUsersStore();
 			setCurrentUser(usersStore);
 
-			const openModal = vi.fn();
-			usersStore.registerModalOpeners({ openModal, openModalWithData: vi.fn() });
-
 			usersStore.showPersonalizationSurvey();
 
-			expect(openModal).not.toHaveBeenCalled();
-		});
-
-		it('does not throw when no opener is registered', () => {
-			const usersStore = useUsersStore();
-			enableSurvey();
-			setCurrentUser(usersStore);
-
-			// No registerModalOpeners() — the default no-op opener must not break the flow.
-			expect(() => usersStore.showPersonalizationSurvey()).not.toThrow();
+			expect(useModalsStore().isAnyModalOpen).toBe(false);
 		});
 	});
 
