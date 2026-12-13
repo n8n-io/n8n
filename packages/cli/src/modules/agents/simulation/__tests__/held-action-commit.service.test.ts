@@ -24,7 +24,7 @@ const user = mock<User>({ id: 'user-1' });
 /** One main: the shared claim of each held action succeeds. */
 function sessionsWithClaims() {
 	const sessions = mock<SimulationSessionService>();
-	sessions.claimHeldAction.mockResolvedValue(true);
+	sessions.claimHeldAction.mockResolvedValue({ token: 'claim-1' });
 	return sessions;
 }
 const slackNode = mock<INode>({ type: 'n8n-nodes-base.slack', name: 'Slack' });
@@ -612,7 +612,7 @@ describe('HeldActionCommitService', () => {
 
 		it('does not run an action that another main claimed', async () => {
 			const { session, realSlack, simulationSessions, commit } = await heldSession();
-			simulationSessions.claimHeldAction.mockResolvedValue(false);
+			simulationSessions.claimHeldAction.mockResolvedValue(undefined);
 
 			await expect(commit()).resolves.toMatchObject({
 				results: [
@@ -666,6 +666,7 @@ describe('HeldActionCommitService', () => {
 			expect(simulationSessions.releaseHeldAction).toHaveBeenCalledWith(
 				expect.objectContaining({ testChatId: 'chat-1' }),
 				'tc-1',
+				{ token: 'claim-1' },
 			);
 			expect(session.beginCommitAction('tc-1').status).toBe('ready');
 		});

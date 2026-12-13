@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 /**
  * A store that the mains of an instance share, for the saved worlds of test chats. After each
  * turn, the main that ran the turn saves the world of the chat. A main that does not hold the
@@ -27,13 +29,17 @@ export interface SimulationWorldStore {
 	delete(key: string, expected?: number): Promise<void>;
 
 	/**
-	 * Claims the replay of a held action for this main, for `ttlMs`. Returns `false` when a main
-	 * claimed it before, so no two mains replay one action. The claim of an action that ran stays.
+	 * Claims the replay of a held action for this main, for `ttlMs`. Returns a token for the
+	 * claim, or `undefined` when a main claimed it before, so no two mains replay one action. The
+	 * claim of an action that ran stays.
 	 */
-	claimAction(key: string, actionId: string, ttlMs: number): Promise<boolean>;
+	claimAction(key: string, actionId: string, ttlMs: number): Promise<string | undefined>;
 
-	/** Gives a claim back. Only for a replay that did not start, so nothing was sent. */
-	releaseAction(key: string, actionId: string): Promise<void>;
+	/**
+	 * Gives a claim back. Only for a replay that did not start, so nothing was sent. Does nothing
+	 * when the claim of `token` expired and another main claimed the action since.
+	 */
+	releaseAction(key: string, actionId: string, token: string): Promise<void>;
 }
 
 /**
@@ -47,7 +53,7 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 		{ revision: number; data: string; expiresAt: number }
 	>();
 
-	private readonly claims = new Map<string, number>();
+	private readonly claims = new Map<string, { token: string; until: number }>();
 
 	private lastRevision = 0;
 
@@ -82,17 +88,19 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 		this.entries.delete(key);
 	}
 
-	async claimAction(key: string, actionId: string, ttlMs: number): Promise<boolean> {
+	async claimAction(key: string, actionId: string, ttlMs: number): Promise<string | undefined> {
 		const claimKey = claimKeyOf(key, actionId);
-		const until = this.claims.get(claimKey);
-		if (until !== undefined && until > this.now()) return false;
-		this.claims.set(claimKey, this.now() + ttlMs);
+		const claim = this.claims.get(claimKey);
+		if (claim && claim.until > this.now()) return undefined;
+		const token = randomUUID();
+		this.claims.set(claimKey, { token, until: this.now() + ttlMs });
 		this.dropExpiredClaims();
-		return true;
+		return token;
 	}
 
-	async releaseAction(key: string, actionId: string): Promise<void> {
-		this.claims.delete(claimKeyOf(key, actionId));
+	async releaseAction(key: string, actionId: string, token: string): Promise<void> {
+		const claimKey = claimKeyOf(key, actionId);
+		if (this.claims.get(claimKey)?.token === token) this.claims.delete(claimKey);
 	}
 
 	private live(key: string) {
@@ -106,7 +114,9 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 
 	private dropExpiredClaims(): void {
 		const now = this.now();
-		for (const [claimKey, until] of this.claims) if (until <= now) this.claims.delete(claimKey);
+		for (const [claimKey, { until }] of this.claims) {
+			if (until <= now) this.claims.delete(claimKey);
+		}
 	}
 }
 

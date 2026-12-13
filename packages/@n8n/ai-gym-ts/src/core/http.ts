@@ -44,8 +44,9 @@ export function parseTarget(request: GymRequest): RequestTarget | undefined {
  */
 export function isAdminPath(path: string): boolean {
 	let decoded = path;
-	// Each round removes one level of percent-encoding, so `%255Fsim` decodes too.
-	for (let round = 0; round < 3; round++) {
+	// Decode until the path is stable, so `%255Fsim` decodes too. Each round makes the path
+	// shorter, so the loop ends.
+	for (;;) {
 		let next: string;
 		try {
 			next = decodeURIComponent(decoded);
@@ -81,7 +82,10 @@ export function withBody(
 	body: unknown,
 	maxJsonDepth: number,
 ): ParsedRequest {
-	return { ...target, ...readBody(body, target.headers['content-type'] ?? '', maxJsonDepth) };
+	return {
+		...target,
+		...readBody(body, (target.headers['content-type'] ?? '').toLowerCase(), maxJsonDepth),
+	};
 }
 
 function lowerCaseHeaders(headers: Record<string, unknown> | undefined): Record<string, string> {
@@ -208,8 +212,18 @@ export function empty(statusCode: number): GymResponse {
 	return { statusCode, headers: { 'content-type': JSON_CONTENT_TYPE }, body: '' };
 }
 
-/** The bearer token of the request, or the value of the `Authorization` header as it is. */
-export function bearerToken(request: RequestTarget): string {
-	const header = request.headers.authorization ?? '';
+/**
+ * The token of the request, from the header that the service declares (`Authorization` when it
+ * declares none), without its prefix.
+ */
+export function bearerToken(
+	request: RequestTarget,
+	auth: { header: string; prefix: string } = { header: 'authorization', prefix: 'Bearer ' },
+): string {
+	const header = (request.headers[auth.header.toLowerCase()] ?? '').trim();
+	const prefix = auth.prefix.trim();
+	if (prefix && header.toLowerCase().startsWith(prefix.toLowerCase())) {
+		return header.slice(prefix.length).trim();
+	}
 	return header.replace(/^Bearer\s+/i, '').trim();
 }

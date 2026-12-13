@@ -21,7 +21,7 @@ import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
 import { withToolGuardrails } from '../tool-guardrails';
 import { draftChatMemoryResourceId } from '../utils/agent-memory-scope';
 import type { HeldActionDescriptor } from './simulation-session';
-import { SimulationSessionService } from './simulation-session.service';
+import { type HeldActionClaim, SimulationSessionService } from './simulation-session.service';
 
 const MAX_SAFE_ERROR_LENGTH = 500;
 
@@ -73,10 +73,14 @@ export class HeldActionCommitService {
 		if (!session) {
 			throw new NotFoundError('Test chat session not found.');
 		}
+		/** The shared claim of each action of this commit, to give back only that claim. */
+		const sharedClaims = new Map<string, HeldActionClaim>();
 		/** Gives back the claims of a replay that did not start: nothing was sent. */
 		const release = async (actionId: string) => {
 			session.abortCommitAction(actionId);
-			await this.simulationSessions.releaseHeldAction(owner, actionId);
+			const shared = sharedClaims.get(actionId);
+			sharedClaims.delete(actionId);
+			if (shared) await this.simulationSessions.releaseHeldAction(owner, actionId, shared);
 		};
 
 		const committedAt = new Date().toISOString();
@@ -122,12 +126,12 @@ export class HeldActionCommitService {
 						actionId,
 						error: error instanceof Error ? error.message : String(error),
 					});
-					return undefined;
+					return 'failed' as const;
 				});
-			if (claimed !== true) {
+			if (claimed === undefined || claimed === 'failed') {
 				session.abortCommitAction(actionId);
 				results[index] =
-					claimed === false
+					claimed === undefined
 						? { actionId, toolName: claim.action.toolName, status: 'already_committed' }
 						: {
 								actionId,
@@ -137,6 +141,7 @@ export class HeldActionCommitService {
 							};
 				continue;
 			}
+			sharedClaims.set(actionId, claimed);
 			pending.push({ index, action: claim.action });
 		}
 
