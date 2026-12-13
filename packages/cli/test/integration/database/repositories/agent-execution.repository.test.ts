@@ -1,3 +1,4 @@
+import type { EventService } from '@n8n/backend-services';
 import type { AgentTraceCollectionService } from '@/modules/agents/agent-trace-collection.service';
 import { AgentProjectDeletionRepository } from '@/modules/agents/repositories/agent-project-deletion.repository';
 import type {
@@ -258,6 +259,7 @@ describe('AgentExecutionRepository', () => {
 			mock<AgentExecutionMetrics>(),
 			mock<AgentGoalBasedTelemetryService>(),
 			mock<AgentTraceCollectionService>(),
+			mock<EventService>(),
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
 		const settingsService = new AgentsSettingsService(
@@ -333,6 +335,7 @@ describe('AgentExecutionRepository', () => {
 				mock<AgentToolApprovalService>(),
 				mock<AgentKnowledgeUsageTracker>(),
 				mock<AgentSandboxFilesService>(),
+				mock<EventService>(),
 			),
 		};
 	}
@@ -559,6 +562,7 @@ describe('AgentExecutionRepository', () => {
 					Container.get(AgentMessageRepository),
 					Container.get(AgentPlanRepository),
 					mock<AgentFileBridge>(),
+					mock<EventService>(),
 				);
 				const runner = new SubAgentBackgroundRunner(
 					new SubAgentRunner(
@@ -572,6 +576,7 @@ describe('AgentExecutionRepository', () => {
 						mock<SystemAgentUsageRelay>(),
 						mock<AgentChatAttachmentService>({ returnToParent: async () => [] }),
 						mock<AgentSandboxFilesService>(),
+						new SystemAgentRegistry(),
 					),
 					service,
 					mockLogger(),

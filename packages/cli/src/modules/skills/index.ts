@@ -51,3 +51,4 @@ export {
 	type SkillTarget,
 } from './utils/skill-content';
 export { withUnsentSkillFiles } from './utils/skill-model-update';
+export type { SkillSnapshotImportInput } from './utils/skill-snapshot-import';

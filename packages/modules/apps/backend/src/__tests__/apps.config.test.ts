@@ -33,6 +33,12 @@ it('loads positive integer limits from the environment', () => {
 	});
 });
 
+it('loads the app sign-in rate limit from the environment', () => {
+	expect(new AppsConfig().rateLimitAuth).toBe(60);
+	vi.stubEnv('N8N_APPS_AUTH_RATE_LIMIT', '0');
+	expect(Container.get(AppsConfig).rateLimitAuth).toBe(0);
+});
+
 it.each(['0', '-1', '1.5', 'not a number', '2147483648'])(
 	'rejects an invalid build timeout: %s',
 	(value) => {

@@ -164,7 +164,14 @@ vi.mock('../components/AgentModelSelector.vue', () => ({
 	default: {
 		name: 'AgentModelSelector',
 		template: '<div data-testid="agent-model-selector" />',
-		props: ['selectedModel', 'credentials', 'warnMissingCredentials', 'modelsByProvider'],
+		props: {
+			selectedModel: { type: null, default: null },
+			credentials: { type: null, default: null },
+			warnMissingCredentials: { type: null, default: null },
+			modelsByProvider: { type: null, default: null },
+			boundCredentialId: { type: null, default: undefined },
+			requireBoundManagedCredential: { type: Boolean, default: false },
+		},
 		emits: ['change', 'select-credential', 'configure-credential', 'close'],
 	},
 }));
@@ -671,6 +678,26 @@ describe('AgentInfoPanel', () => {
 
 			const props = selectorProps(wrapper);
 			expect((props.credentials as Record<string, string>).anthropic).toBe('real-cred-x');
+		});
+
+		it('requires a bound managed credential for the main model selector', () => {
+			const wrapper = mountPanel('# Role', { showModel: true });
+
+			expect(selectorProps(wrapper).requireBoundManagedCredential).toBe(true);
+		});
+
+		it('passes no bound credential for an unbound managed default', () => {
+			credsHolder.value = { anthropic: AI_GATEWAY_MANAGED_TAG };
+
+			const wrapper = mountPanel('# Role', {
+				showModel: true,
+				config: { credential: undefined },
+			});
+
+			const props = selectorProps(wrapper);
+			expect(props.boundCredentialId).toBeNull();
+			expect(props.requireBoundManagedCredential).toBe(true);
+			expect((props.credentials as Record<string, string>).anthropic).toBe(AI_GATEWAY_MANAGED_TAG);
 		});
 
 		it('marks the selection as managed when config uses the n8n Connect tag', () => {

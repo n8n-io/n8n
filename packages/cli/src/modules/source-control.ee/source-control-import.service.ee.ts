@@ -1,4 +1,8 @@
-import type { SourceControlledFile, WorkflowPublishBlockedDetails } from '@n8n/api-types';
+import {
+	isValidSourceWorkflowId,
+	type SourceControlledFile,
+	type WorkflowPublishBlockedDetails,
+} from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type {
 	FindOptionsWhere,
@@ -76,6 +80,7 @@ import { assertNever } from '@/utils';
 import { validateWorkflowNodeGroups, sanitizeNodeGroupDescriptions } from '@/workflow-helpers';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import { sortSubWorkflowsFirst } from '@/workflows/sub-workflow-order';
+import { summarizeTimeSaved } from '@/workflows/time-saved-summary';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 import { WorkflowMutationHooksProxy, WorkflowPublishGuardProxy } from '@n8n/backend-services';
@@ -966,6 +971,10 @@ export class SourceControlImportService {
 		}
 		const existingWorkflow = existingWorkflows.find((e) => e.id === id);
 
+		if (!existingWorkflow && !isValidSourceWorkflowId(id)) {
+			throw new UserError(`Workflow file ${candidate.file} has an invalid workflow id "${id}"`);
+		}
+
 		// Apply the same deprecated-node enforcement as the REST/public API
 		// endpoints. A re-sync that leaves the deprecated nodes untouched is
 		// allowed; introducing or in-place editing them through git is not.
@@ -1102,6 +1111,7 @@ export class SourceControlImportService {
 		return {
 			id,
 			name: candidate.file,
+			timeSaved: summarizeTimeSaved({ nodes, settings }),
 			publishingError: finalPublishingError,
 			...(finalPublishingErrorDetails && {
 				publishingErrorDetails: finalPublishingErrorDetails,

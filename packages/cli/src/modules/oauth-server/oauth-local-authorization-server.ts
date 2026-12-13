@@ -8,6 +8,8 @@ import {
 	type Jwk,
 } from '@n8n/inbound-auth';
 
+import { isServiceAccountsFeatureEnabled } from '@/services/service-accounts-flag';
+
 import { AccessTokenRepository } from './database/repositories/oauth-access-token.repository';
 import { OAuthSigningJwksProvider } from './oauth-signing-jwks.provider';
 
@@ -47,7 +49,11 @@ export class OAuthServerLocalAuthorizationServer extends LocalAuthorizationServe
 			// RFC 8414 §2: public keys that verify the access tokens this server signs.
 			jwks_uri: this.urlService.getInstanceJwksUri(),
 			response_types_supported: ['code'],
-			grant_types_supported: ['authorization_code', 'refresh_token'],
+			grant_types_supported: [
+				'authorization_code',
+				'refresh_token',
+				...(isServiceAccountsFeatureEnabled() ? ['client_credentials'] : []),
+			],
 			token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
 			code_challenge_methods_supported: ['S256'],
 			// RFC 9207: we include the `iss` parameter on authorization responses

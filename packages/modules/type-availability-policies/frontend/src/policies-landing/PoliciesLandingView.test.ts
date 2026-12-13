@@ -5,6 +5,7 @@ import {
 	waitAllPromises as flushPromises,
 } from '@n8n/frontend-test-utils';
 import { ResponseError } from '@n8n/rest-api-client';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
@@ -21,9 +22,10 @@ import {
 } from '../type-availability-policies.constants';
 import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
-const { push, replace, api } = vi.hoisted(() => ({
+const { push, replace, track, api } = vi.hoisted(() => ({
 	push: vi.fn(),
 	replace: vi.fn(),
+	track: vi.fn(),
 	api: {
 		fetchInstanceAccess: vi.fn(),
 		fetchProjectPolicies: vi.fn(),
@@ -37,6 +39,10 @@ vi.mock('vue-router', () => ({
 }));
 
 vi.mock('../type-availability-policies.api', () => api);
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
 
 // Element Plus selects do not open in jsdom, so a native select stands in for it.
 vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
@@ -171,14 +177,43 @@ describe('PoliciesLandingView', () => {
 		).toBeInTheDocument();
 	});
 
-	it('shows how many types the instance policy restricts, and opens to project opt-in when it does', async () => {
+	it('shows how many types the instance policy restricts, and leaves to projects when it does', async () => {
 		const { findByTestId } = renderForAdmin();
 
 		expect(await findByTestId('policies-landing-instance-counts')).toHaveTextContent(
-			'1 of 2 nodes restricted · 2 of 4 credentials restricted, 1 open to project opt-in',
+			'1 of 2 nodes restricted · 2 of 4 credentials restricted · Projects decide on 1',
 		);
 		// The counts need no catalog rows, so the request leaves them out.
 		expect(api.fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node');
+	});
+
+	it('counts the types that projects decide on across nodes and credentials', async () => {
+		api.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
+			kind === 'node'
+				? access([
+						...NODE_ACCESS.types,
+						{ name: 'n8n-nodes-base.github', access: 'delegate', matchedRuleId: 'rule-4' },
+					])
+				: CREDENTIAL_ACCESS,
+		);
+		const { findByTestId } = renderForAdmin();
+
+		expect(await findByTestId('policies-landing-instance-counts')).toHaveTextContent(
+			'Projects decide on 2',
+		);
+	});
+
+	it('leaves out Projects decide when the instance leaves no type to projects', async () => {
+		api.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
+			kind === 'node'
+				? NODE_ACCESS
+				: access(CREDENTIAL_ACCESS.types.filter((type) => type.access !== 'delegate')),
+		);
+		const { findByTestId } = renderForAdmin();
+
+		const counts = await findByTestId('policies-landing-instance-counts');
+		expect(counts).toHaveTextContent('1 of 2 nodes restricted · 2 of 3 credentials restricted');
+		expect(counts).not.toHaveTextContent('Projects decide');
 	});
 
 	it('shows no counts when the access list fails to load', async () => {
@@ -273,6 +308,7 @@ describe('PoliciesLandingView', () => {
 			await fireEvent.click(getByTestId('policies-landing-all-projects-row'));
 
 			expect(push).toHaveBeenCalledWith({ name: PROJECT_POLICIES_VIEW });
+			expect(track).not.toHaveBeenCalled();
 		});
 
 		afterEach(() => {
@@ -332,6 +368,10 @@ describe('PoliciesLandingView', () => {
 				name: PROJECT_POLICY_VIEW,
 				params: { teamProjectId: 'with-2' },
 			});
+			expect(track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY,
+				{ project_id: 'with-2', source: 'card' },
+			);
 		});
 
 		it('shows the empty state when no project has a policy', async () => {

@@ -269,6 +269,24 @@ describe('buildFromJson()', () => {
 		expect(snap.model.name).toBe('amazon/nova-micro-v1');
 	});
 
+	it('uses a model from the options in place of the model and credential of the config', async () => {
+		const credentialProvider = makeMockCredentialProvider();
+
+		const agent = await buildFromJson(
+			makeConfig({ model: '', credential: undefined }),
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider,
+				memoryFactory: makeMockMemoryFactory(),
+				model: { id: 'openai/gpt-4o', apiKey: 'host-key' },
+			},
+		);
+
+		expect(agent.snapshot.model).toMatchObject({ provider: 'openai', name: 'gpt-4o' });
+		expect(credentialProvider.resolve).not.toHaveBeenCalled();
+	});
+
 	it('handles single-part model string (no slash)', async () => {
 		const agent = await buildFromJson(
 			makeConfig({ model: 'claude-sonnet-5-5' }),
@@ -1418,7 +1436,7 @@ describe('buildFromJson()', () => {
 		expect(getMemoryConfig(agent)?.observationalMemory).toEqual({});
 	});
 
-	it('uses synchronous title generation so the first message can sync the title', async () => {
+	it('generates titles without making the run wait for them', async () => {
 		const config = makeConfig({
 			memory: { enabled: true, storage: 'n8n' },
 		});
@@ -1433,7 +1451,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		expect(getMemoryConfig(agent)?.titleGeneration?.sync).toBe(true);
+		expect(getMemoryConfig(agent)?.titleGeneration).toEqual({});
 	});
 
 	it('configures agent and memory worker models with their own credentials and projects', async () => {

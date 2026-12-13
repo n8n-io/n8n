@@ -1,5 +1,5 @@
-import type { PromotionDirection } from '@n8n/api-types';
-import { promotionProviderTypeSchema } from '@n8n/api-types';
+import type { PromotionDirection, PromotionProviderType } from '@n8n/api-types';
+import { promotionProviderTypeSchema, supportsPromotionReviews } from '@n8n/api-types';
 import { ProjectRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 
@@ -78,14 +78,22 @@ export class PromotionEnvironmentResolver {
 	}
 
 	/**
+	 * The team projects with their own environment for a direction, which the instance
+	 * environment does not cover. Empty while project environments are off.
+	 */
+	async findProjectIdsWithOwnEnvironment(direction: PromotionDirection): Promise<Set<string>> {
+		if (!(await this.promotionSettings.isProjectEnvironmentsEnabled())) return new Set();
+		return new Set(await this.linkRepository.findProjectIdsWithOwnEnvironment(direction));
+	}
+
+	/**
 	 * The team projects that the instance environment covers for a direction: all of
 	 * them while project environments are off, else those without their own environment.
 	 */
 	async findInstanceEnvironmentProjectIds(direction: PromotionDirection): Promise<string[]> {
-		if (!(await this.promotionSettings.isProjectEnvironmentsEnabled())) {
-			return await this.projectRepository.findTeamProjectIds();
-		}
-		return await this.linkRepository.findTeamProjectIdsWithoutOwnEnvironment(direction);
+		const withOwnEnvironment = await this.findProjectIdsWithOwnEnvironment(direction);
+		const teamProjectIds = await this.projectRepository.findTeamProjectIds();
+		return teamProjectIds.filter((id) => !withOwnEnvironment.has(id));
 	}
 
 	/**
@@ -114,7 +122,7 @@ export class PromotionEnvironmentResolver {
 		if (!stored) {
 			throw new BadRequestError('The stored promotion environment cannot be read');
 		}
-		const config = await this.applyApprovalPolicy(stored);
+		const config = await this.applyApprovalPolicy(stored, providerType.data);
 
 		return Object.freeze({
 			environmentId: environment.id,
@@ -131,14 +139,21 @@ export class PromotionEnvironmentResolver {
 	}
 
 	/**
-	 * "Always required" sends every promote to a new branch. The stored setting stays as
-	 * it is, so the environment uses it again when the policy goes back to "When configured".
+	 * The instance review settings override the stored setting of a Promote environment.
+	 * Reviews off push to the base branch. "Always required" pushes to a new branch, only for
+	 * providers that support reviews: the others cannot enforce one. The stored setting stays,
+	 * so the environment uses it again with "When configured".
 	 */
 	private async applyApprovalPolicy(
 		config: ResolvedPromotionConfig,
+		providerType: PromotionProviderType,
 	): Promise<ResolvedPromotionConfig> {
-		if (config.direction !== 'promote' || config.settings.createBranchOnPromotion) return config;
-		if (!(await this.promotionSettings.isApprovalAlwaysRequired())) return config;
-		return { ...config, settings: { ...config.settings, createBranchOnPromotion: true } };
+		if (config.direction !== 'promote') return config;
+		const policy = await this.promotionSettings.getReviewPolicy();
+		if (policy === 'perEnvironment') return config;
+		if (policy === 'alwaysRequired' && !supportsPromotionReviews(providerType)) return config;
+		const createBranchOnPromotion = policy === 'alwaysRequired';
+		if (config.settings.createBranchOnPromotion === createBranchOnPromotion) return config;
+		return { ...config, settings: { ...config.settings, createBranchOnPromotion } };
 	}
 }

@@ -1,12 +1,16 @@
 /* eslint-disable @typescript-eslint/unbound-method -- mock-based tests intentionally reference unbound methods */
 import type { AgentIntegrationConfig } from '@n8n/api-types';
-import type { Thread } from 'chat';
+import type { Author, Message, Thread } from 'chat';
 import { mock } from 'vitest-mock-extended';
 
 import { ConflictError } from '@n8n/errors';
 
 import type { AgentRepository } from '../../repositories/agent.repository';
-import type { AgentChatIntegrationContext, EpisodicScopeContext } from '../agent-chat-integration';
+import type {
+	AgentChatIntegrationContext,
+	BridgeMessageContextParams,
+	EpisodicScopeContext,
+} from '../agent-chat-integration';
 import type { ChatInstance } from '../chat-integration.service';
 import { loadSlackAdapter } from '../esm-loader';
 import { SlackIntegration } from '../platforms/slack/slack-integration';
@@ -206,6 +210,48 @@ describe('SlackIntegration', () => {
 		expect(subscribe).not.toHaveBeenCalled();
 	});
 
+	it('does not subscribe an outbound Slack thread with another platform’s config', async () => {
+		const thread = mock<Thread<unknown, unknown>>({ id: 'slack:C123:456' });
+
+		await integration.prepareSentThread(thread, { type: 'telegram', credentialId: 'credential-1' });
+
+		expect(thread.subscribe).not.toHaveBeenCalled();
+	});
+
+	it('denies inbound access when the config is missing or belongs to another platform', () => {
+		const author = mock<Author>({ userId: 'U123' });
+		expect(integration.isUserAllowed(author, undefined)).toBe(false);
+		expect(
+			integration.isUserAllowed(author, { type: 'telegram', credentialId: 'credential-1' }),
+		).toBe(false);
+		expect(integration.isUserAllowed(author, { type: 'slack', credentialId: 'credential-1' })).toBe(
+			true,
+		);
+	});
+
+	it('does not handle or subscribe to an inbound mention with another platform’s config', () => {
+		const params = {
+			integration: { type: 'telegram', credentialId: 'credential-1' } as const,
+			message: mock<Message<unknown>>({ isMention: true }),
+			thread: mock<Thread<unknown, unknown>>({ id: 'slack:C123:456' }),
+		};
+
+		expect(integration.shouldHandleInboundMessage(params)).toBe(false);
+		expect(integration.shouldSubscribeToNewMention(params)).toBe(false);
+	});
+
+	it('rejects another platform’s config before creating an adapter or execution context', async () => {
+		const config = { type: 'telegram', credentialId: 'credential-1' } as const;
+		const error = 'Agent integration received a config for a different platform';
+
+		await expect(integration.createAdapter(connectionContext(config))).rejects.toThrow(error);
+		await expect(
+			integration.createBridgeExecutionContext(
+				mock<BridgeMessageContextParams>({ integration: config }),
+			),
+		).rejects.toThrow(error);
+	});
+
 	it('keeps subscribing outbound threads for existing Slack integrations', async () => {
 		const subscribe = vi.fn();
 		const thread = { id: 'slack:D123:', subscribe } as unknown as Thread<unknown, unknown>;
@@ -216,6 +262,25 @@ describe('SlackIntegration', () => {
 		});
 
 		expect(subscribe).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		['slack:C_ALLOWED:123', 1],
+		['slack:C_OTHER:123', 0],
+		['slack:D123:123', 1],
+	] as const)('subscribes to sent thread %s only when permitted', async (id, calls) => {
+		const thread = mock<Thread<unknown, unknown>>({ id });
+
+		await integration.prepareSentThread(thread, {
+			type: 'slack',
+			credentialId: 'credential-1',
+			settings: {
+				messagingExperience: 'assistant',
+				chatAllowlist: [{ kind: 'conversation', id: 'C_ALLOWED', name: 'allowed-channel' }],
+			},
+		});
+
+		expect(thread.subscribe).toHaveBeenCalledTimes(calls);
 	});
 
 	it('rejects a credential already connected to another agent', async () => {

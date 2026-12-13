@@ -78,9 +78,11 @@ tags.
 1. Change `DHI_REF`, `DEBIAN_DHI_REF`, `NODE_VERSION`, `BUILDER_IMAGE`, and
    `DEBIAN_BUILDER_IMAGE`. Master publishes the new bases (`n8nio/base`),
    `n8nio/node-pc:*-dev`, and `n8nio/node-patched:*-dev`. CI reads
-   `NODE_VERSION`, so no workflow changes. For a newer patch of the same
-   minor, `sec-base-image-refresh.yml` opens this PR
-   (`build: Update Node to <version>`) when every pin publishes the patch.
+   `NODE_VERSION`, so no workflow changes. For a newer minor or patch of the
+   same major, `sec-base-image-refresh.yml` opens this PR
+   (`build: Update Node to <version>`) when every pin publishes the version.
+   A newer minor comes first, at its newest patch (for example 26.13.1 to
+   26.14.2). A new major stays a manual change.
 2. Pin `RUNTIME_IMAGE`, `DEBIAN_RUNTIME_IMAGE`, `N8N_BUILDER_IMAGE`,
    `N8N_DEBIAN_BUILDER_IMAGE`, and `PC_BUILDER_IMAGE` in one PR. This moves the
    Alpine and Debian images to the new Node together. After the merge of the

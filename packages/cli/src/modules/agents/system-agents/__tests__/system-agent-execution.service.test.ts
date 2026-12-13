@@ -10,6 +10,7 @@ import { FileNotFoundError } from 'n8n-core';
 import { Readable } from 'node:stream';
 
 import type { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
+import type { CredentialsService } from '@/credentials/credentials.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { AgentChatAttachmentService } from '../../agent-chat-attachment.service';
@@ -21,6 +22,7 @@ import type { AgentExecutionService } from '../../agent-execution.service';
 import type { AgentFileBridge } from '../../agent-file-bridge.service';
 import type { AgentSandboxFilesService } from '../../agent-sandbox-files.service';
 import { toChatErrorEvent } from '../../agent-sse-stream';
+import { hashAgentSandboxPrincipal } from '../../agent-sandbox-principal';
 import { AgentTurnAlreadyRunningError } from '../../agent-turn-already-running.error';
 import type {
 	AgentMessageQueueService,
@@ -30,11 +32,16 @@ import type {
 	AgentTurnExecutionService,
 	AgentTurnRequest,
 } from '../../agent-turn-execution.service';
+import { AgentsCredentialProvider } from '../../adapters/agents-credential-provider';
+import type { SubAgentBackgroundRunner } from '../../background/sub-agent-background-runner';
+import type { Agent } from '../../entities/agent.entity';
 import type { AgentChatAttachment } from '../../entities/agent-chat-attachment.entity';
+import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../../entities/agent-execution-thread.entity';
 import { ExecutionRecorder, type TimelineEvent } from '../../execution-recorder';
 import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
 import type { N8nMemory, N8nMemoryImpl } from '../../integrations/n8n-memory';
+import type { AgentRepository } from '../../repositories/agent.repository';
 import type { AgentThreadGrantRepository } from '../../repositories/agent-thread-grant.repository';
 import type {
 	AgentExecutionRepository,
@@ -122,10 +129,12 @@ function setup(
 	checkpointStorage.getStorage.mockReturnValue(agentCheckpointStore);
 	const threadGrants = mock<AgentThreadGrantRepository>();
 	const sandboxFiles = mock<AgentSandboxFilesService>({ maxImportBytes: 200 * 1024 * 1024 });
-	sandboxFiles.isEnabled.mockResolvedValue(false);
 	const fileBridge = mock<AgentFileBridge>();
 	const binaryDataAccess = mock<BinaryDataAccessService>();
 	binaryDataAccess.assertIsAllowed.mockRejectedValue(new Error('not allowed'));
+	const backgroundRunner = mock<SubAgentBackgroundRunner>();
+	const agentRepository = mock<AgentRepository>();
+	const credentialsService = mock<CredentialsService>();
 	attachmentService.findSystemAgentThreadFileByBinary.mockResolvedValue(null);
 
 	const onChunk = vi.fn();
@@ -153,6 +162,14 @@ function setup(
 			async (_user: User, _error: unknown): Promise<FormattedTurnError | undefined> => undefined,
 		),
 		normalizeResumeData: vi.fn((data: unknown) => ({ normalized: data })),
+		usesSandboxFiles: vi.fn(async () => false),
+		subAgents: [
+			{
+				id: 'sub-agent-1',
+				name: 'Sub-agent',
+				config: { name: 'Sub-agent', model: '', instructions: 'Do the task.' },
+			},
+		],
 		...(workspace ? { workspace } : {}),
 	} satisfies SystemAgentProvider<TestLease>;
 	registry.register(provider);
@@ -190,6 +207,9 @@ function setup(
 		sandboxFiles,
 		fileBridge,
 		binaryDataAccess,
+		backgroundRunner,
+		agentRepository,
+		credentialsService,
 		agentRunTracing,
 	);
 
@@ -219,6 +239,8 @@ function setup(
 		sandboxFiles,
 		fileBridge,
 		binaryDataAccess,
+		backgroundRunner,
+		agentRepository,
 	};
 }
 
@@ -578,6 +600,163 @@ describe('SystemAgentExecutionService', () => {
 		});
 	});
 
+	describe('resumeBackgroundJob', () => {
+		const job = (subAgentId: string | null) =>
+			mock<AgentBackgroundJob>({ id: 'job-1', subAgentId, childThreadId: 'child-1' });
+		const thread = {
+			id: 'thread-1',
+			agentId: AGENT_ID,
+			projectId: 'project-1',
+		} as AgentExecutionThread;
+
+		it('runs the job on with the answer, as the parent turn started it', async () => {
+			const { service, backgroundRunner } = setup();
+			const suspended = job('sub-agent-1');
+
+			await service.resumeBackgroundJob({
+				user,
+				thread,
+				job: suspended,
+				toolCallId: 'token-1',
+				resumeData: { approved: true },
+			});
+
+			expect(backgroundRunner.resume).toHaveBeenCalledWith(
+				suspended,
+				{ token: 'token-1', resumeData: { normalized: { approved: true } } },
+				{
+					projectId: 'project-1',
+					parentAgentId: AGENT_ID,
+					credentialProvider: expect.any(AgentsCredentialProvider),
+					runType: 'production',
+					user,
+				},
+			);
+		});
+
+		it('refuses a job without a sub-agent', async () => {
+			const { service, backgroundRunner } = setup();
+
+			await expect(
+				service.resumeBackgroundJob({
+					user,
+					thread,
+					job: job(null),
+					toolCallId: 'token-1',
+					resumeData: { approved: true },
+				}),
+			).rejects.toThrow('This background approval is no longer available');
+			expect(backgroundRunner.resume).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('startBackgroundJob', () => {
+		const request = { subAgentId: 'sub-agent-1', title: 'Find the price', goal: 'Open the page' };
+
+		it('starts a job for an instance sub-agent under the turn', async () => {
+			const { service, provider, backgroundRunner, agentRepository } = setup([textChunk]);
+			agentRepository.findInstanceAgentById.mockResolvedValue(mock<Agent>());
+			backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			const receipt = await turn.startBackgroundJob({ ...request, context: 'Use EUR' });
+
+			expect(receipt).toEqual({ status: 'started', jobId: 'job-1' });
+			expect(agentRepository.findInstanceAgentById).toHaveBeenCalledWith('sub-agent-1');
+			expect(backgroundRunner.spawn).toHaveBeenCalledWith(
+				{
+					subAgentId: 'sub-agent-1',
+					source: { agentId: 'sub-agent-1' },
+					taskName: 'Find the price',
+					goal: 'Open the page',
+					context: 'Use EUR',
+					parentThreadId: 'thread-1',
+					parentResourceId: 'system-chat:user-1',
+					parentSandboxPrincipalHash: hashAgentSandboxPrincipal({
+						type: 'project-session',
+						projectId: 'project-1',
+						sessionId: 'thread-1',
+					}),
+					sourceExecutionId: 'exec-1',
+					parentExecutionId: 'exec-1',
+				},
+				{
+					projectId: 'project-1',
+					parentAgentId: AGENT_ID,
+					credentialProvider: expect.any(AgentsCredentialProvider),
+					runType: 'production',
+					user,
+				},
+			);
+		});
+
+		it('refuses a sub-agent that the provider does not declare', async () => {
+			const { service, provider, backgroundRunner, agentRepository } = setup([textChunk]);
+			agentRepository.findInstanceAgentById.mockResolvedValue(mock<Agent>());
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await expect(
+				turn.startBackgroundJob({ ...request, subAgentId: 'other-instance-agent' }),
+			).rejects.toThrow(NotFoundError);
+			expect(agentRepository.findInstanceAgentById).not.toHaveBeenCalled();
+			expect(backgroundRunner.spawn).not.toHaveBeenCalled();
+		});
+
+		it('refuses a declared sub-agent that has no instance agent row', async () => {
+			const { service, provider, backgroundRunner, agentRepository } = setup([textChunk]);
+			agentRepository.findInstanceAgentById.mockResolvedValue(null);
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await expect(turn.startBackgroundJob(request)).rejects.toThrow(NotFoundError);
+			expect(backgroundRunner.spawn).not.toHaveBeenCalled();
+		});
+
+		it('refuses a declared sub-agent whose row has no config', async () => {
+			const { service, provider, backgroundRunner, agentRepository } = setup([textChunk]);
+			agentRepository.findInstanceAgentById.mockResolvedValue(mock<Agent>({ schema: null }));
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await expect(turn.startBackgroundJob(request)).rejects.toThrow(
+				'Sub-agent "sub-agent-1" has no config',
+			);
+			expect(backgroundRunner.spawn).not.toHaveBeenCalled();
+		});
+
+		it('links a job of a resume turn to the execution of that turn', async () => {
+			const context = setup([textChunk]);
+			const { service, provider, backgroundRunner, agentRepository } = context;
+			context.checkpointStorage.findSuspendedForThread.mockResolvedValue(
+				suspendedCheckpoint() as never,
+			);
+			context.turnExecutionService.execute.mockImplementation(async function* (config) {
+				await config.prepare();
+				config.onExecutionStarted?.('exec-2', 'thread-1', []);
+				yield textChunk;
+			});
+			agentRepository.findInstanceAgentById.mockResolvedValue(mock<Agent>());
+			backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+			const { done } = await service.resume({
+				agentId: AGENT_ID,
+				user,
+				threadId: 'thread-1',
+				resumeData: { approved: true },
+			});
+			await done;
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await turn.startBackgroundJob(request);
+
+			expect(backgroundRunner.spawn).toHaveBeenCalledWith(
+				expect.objectContaining({ sourceExecutionId: 'exec-2', parentExecutionId: 'exec-2' }),
+				expect.anything(),
+			);
+		});
+	});
+
 	describe('consume', () => {
 		it('prepares the turn and runs the provider handle on the Agents runtime', async () => {
 			const {
@@ -784,13 +963,22 @@ describe('SystemAgentExecutionService', () => {
 			expect(threadGrants.revoke).toHaveBeenCalledWith('thread-1', 'tool:run');
 		});
 
-		it('gives the turn the sandbox files of project agents only when their flag is on', async () => {
+		it('gives the turn the sandbox files of project agents only when the provider uses them', async () => {
 			const off = setup([textChunk]);
+			// The flag of project agents does not decide for a system agent.
+			off.sandboxFiles.isEnabled.mockResolvedValue(true);
 			await off.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 			expect(off.provider.prepareTurn.mock.calls[0][0].sandboxFiles).toBeUndefined();
 
+			// The hook is optional: a provider without it gets none.
+			const withoutHook = setup([textChunk]);
+			withoutHook.sandboxFiles.isEnabled.mockResolvedValue(true);
+			Reflect.deleteProperty(withoutHook.provider, 'usesSandboxFiles');
+			await withoutHook.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			expect(withoutHook.provider.prepareTurn.mock.calls[0][0].sandboxFiles).toBeUndefined();
+
 			const on = setup([textChunk]);
-			on.sandboxFiles.isEnabled.mockResolvedValue(true);
+			on.provider.usesSandboxFiles.mockResolvedValue(true);
 			await on.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 			// The import cap of project agents, N8N_AGENTS_FILES_MAX_IMPORT_MB.
 			expect(on.provider.prepareTurn.mock.calls[0][0].sandboxFiles).toEqual({
@@ -806,7 +994,7 @@ describe('SystemAgentExecutionService', () => {
 
 			async function importFilesOfTurn() {
 				const context = setup([textChunk]);
-				context.sandboxFiles.isEnabled.mockResolvedValue(true);
+				context.provider.usesSandboxFiles.mockResolvedValue(true);
 				await context.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 				const { sandboxFiles } = context.provider.prepareTurn.mock.calls[0][0];
 				if (!sandboxFiles) throw new Error('expected sandbox files');
@@ -891,7 +1079,7 @@ describe('SystemAgentExecutionService', () => {
 
 			async function storeOutputOfTurn() {
 				const context = setup([textChunk]);
-				context.sandboxFiles.isEnabled.mockResolvedValue(true);
+				context.provider.usesSandboxFiles.mockResolvedValue(true);
 				await context.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 				const sandboxFiles = context.provider.prepareTurn.mock.calls[0][0].sandboxFiles;
 				if (!sandboxFiles) throw new Error('expected the sandbox files of the turn');
@@ -1047,8 +1235,8 @@ describe('SystemAgentExecutionService', () => {
 			});
 
 			it('lists the files of the thread in the scope that a read by id uses, with their origin', async () => {
-				const { service, provider, sandboxFiles, attachmentService } = setup([textChunk]);
-				sandboxFiles.isEnabled.mockResolvedValue(true);
+				const { service, provider, attachmentService } = setup([textChunk]);
+				provider.usesSandboxFiles.mockResolvedValue(true);
 				await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 				const turnFiles = provider.prepareTurn.mock.calls[0][0].sandboxFiles;
 				const file = {
@@ -2708,6 +2896,8 @@ describe('SystemAgentExecutionService', () => {
 				executionId: 'exec-2',
 				userId: 'user-1',
 				surface: 'system',
+				// Background jobs of the thread keep running.
+				scope: 'foreground',
 			});
 		});
 

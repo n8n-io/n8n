@@ -18,7 +18,7 @@ export const versionDescription: INodeTypeDescription = {
 	name: 'microsoftTeams',
 	icon: 'file:teams.svg',
 	group: ['input'],
-	version: 2,
+	version: [2, 2.1],
 	subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 	description: 'Consume Microsoft Teams API',
 	defaults: {

@@ -65,6 +65,7 @@ function createSetupFactory() {
 				preferencesNoteVariant: undefined as string | undefined,
 				skillSourcesEnabled: undefined as boolean | undefined,
 				workflowsInSkillsEnabled: undefined as boolean | undefined,
+				nodeVersionChangesEnabled: undefined as boolean | undefined,
 			})),
 		},
 		settingsService: {
@@ -74,6 +75,7 @@ function createSetupFactory() {
 			})),
 			getPermissions: vi.fn(() => ({})),
 			getCloudBrowserSavedLoginPolicy: vi.fn(() => ({ mode: 'all', sites: [] as string[] })),
+			getTrustedDomains: vi.fn((): ReadonlySet<string> => new Set(['docs.example.com'])),
 			getSandboxStatus: vi.fn(() => ({ workflowBuilderAvailable: true })),
 			isMcpAccessEnabled: vi.fn(() => false),
 		},
@@ -237,6 +239,16 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(runtime.sessionGrants.load).toHaveBeenCalledTimes(1);
 			expect(context.sessionApprovedToolKeys).toEqual(new Set(['tool:run']));
 			expect(runtime.onDomainAccessTracker).toHaveBeenCalledWith(context.domainAccessTracker);
+		});
+
+		it('trusts only the domains from the settings in the domain access tracker', async () => {
+			const { factory } = createSetupFactory();
+
+			const { context } = await factory.create(params, createRuntime());
+
+			expect(context.domainAccessTracker?.isHostAllowed('api.docs.example.com')).toBe(true);
+			// On the built-in list, but not in the settings.
+			expect(context.domainAccessTracker?.isHostAllowed('docs.n8n.io')).toBe(false);
 		});
 
 		it('bills helper usage and gives its tokens to the runtime', async () => {
@@ -534,6 +546,21 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
 				user,
 				expect.objectContaining({ skillSourcesEnabled: true, workflowsInSkillsEnabled: true }),
+			);
+		});
+
+		it('passes the node version changes gate of the turn to the tool context', async () => {
+			const { factory, fields } = createSetupFactory();
+			fields.adapterService.resolveExperimentGates.mockResolvedValue({
+				...(await fields.adapterService.resolveExperimentGates()),
+				nodeVersionChangesEnabled: true,
+			});
+
+			await factory.create(params, createRuntime());
+
+			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
+				user,
+				expect.objectContaining({ nodeVersionChangesEnabled: true }),
 			);
 		});
 

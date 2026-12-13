@@ -5,14 +5,25 @@ import { mock } from 'vitest-mock-extended';
 import { AssistantUsagePruningTask } from '../assistant-usage/assistant-usage-pruning.task';
 import { InstanceAiCheckpointPruningTask } from '../instance-ai-checkpoint-pruning.task';
 import { InstanceAiModule } from '../instance-ai.module';
+import { AssistantBundleProvisioningTask } from '../sandbox/assistant-bundle-provisioning.task';
 import { SelfHealingConfigurationSnapshotTask } from '../self-healing/self-healing-configuration-snapshot.task';
 import { SelfHealingReconciliationTask } from '../self-healing/self-healing-reconciliation.task';
 
 describe('InstanceAiModule', () => {
+	const sharedVolumeOff = {
+		sandboxEnabled: true,
+		sandboxSharedVolumeEnabled: true,
+		sandboxSharedVolumeAutoProvisioning: false,
+	};
 	const usePruneInterval = (pruneInterval: number, usageMaxAgeDays = 0): void => {
 		Container.set(
 			InstanceAiConfig,
-			mock<InstanceAiConfig>({ pruneInterval, usageMaxAgeDays, workflowSuggestionsEnabled: false }),
+			mock<InstanceAiConfig>({
+				pruneInterval,
+				usageMaxAgeDays,
+				workflowSuggestionsEnabled: false,
+				...sharedVolumeOff,
+			}),
 		);
 	};
 
@@ -33,6 +44,7 @@ describe('InstanceAiModule', () => {
 					pruneInterval: 0,
 					usageMaxAgeDays: 0,
 					workflowSuggestionsEnabled: true,
+					...sharedVolumeOff,
 				}),
 			);
 			Container.set(GlobalConfig, mock<GlobalConfig>({ diagnostics: { enabled } }));
@@ -60,4 +72,30 @@ describe('InstanceAiModule', () => {
 		expect(withRetention).toEqual([SelfHealingReconciliationTask, AssistantUsagePruningTask]);
 		expect(keepForever).toEqual([SelfHealingReconciliationTask]);
 	});
+
+	it.each([
+		['auto-provisioning off', { sandboxSharedVolumeAutoProvisioning: false }, false],
+		['shared volume off', { sandboxSharedVolumeEnabled: false }, false],
+		['sandbox off', { sandboxEnabled: false }, false],
+		['all on', {}, true],
+	])(
+		'schedules the Assistant volume provisioning only with all three settings on (%s)',
+		async (_label, override, scheduled) => {
+			Container.set(
+				InstanceAiConfig,
+				mock<InstanceAiConfig>({
+					pruneInterval: 0,
+					usageMaxAgeDays: 0,
+					workflowSuggestionsEnabled: false,
+					...sharedVolumeOff,
+					sandboxSharedVolumeAutoProvisioning: true,
+					...override,
+				}),
+			);
+
+			const tasks = await new InstanceAiModule().systemTasks();
+
+			expect(tasks.includes(AssistantBundleProvisioningTask)).toBe(scheduled);
+		},
+	);
 });

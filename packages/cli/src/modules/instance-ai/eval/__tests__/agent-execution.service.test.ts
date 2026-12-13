@@ -30,7 +30,42 @@ const logger = mock<Logger>();
 const agentEvaluation = mock<AgentEvaluationService>();
 const user = mock<User>({ id: 'user/123:raw' });
 
-const buildRuntime = vi.fn();
+/** Mocks still describe the agent. The harness reads `{ agent, runOptions }`. */
+function mockBuildRuntime() {
+	const buildRuntime = vi.fn();
+	const isRuntime = (
+		value: unknown,
+	): value is { agent: object; runOptions: (options: never) => unknown } => {
+		if (typeof value !== 'object' || value === null) return false;
+		const candidate = value as { agent?: unknown; runOptions?: unknown };
+		return (
+			typeof candidate.runOptions === 'function' &&
+			typeof candidate.agent === 'object' &&
+			candidate.agent !== null
+		);
+	};
+	const wrap = (value: unknown) =>
+		isRuntime(value) ? value : { agent: value, runOptions: <T>(options: T) => options };
+	const wrapReturn = async (value: unknown) => wrap(value instanceof Promise ? await value : value);
+
+	const resolved = buildRuntime.mockResolvedValue.bind(buildRuntime);
+	buildRuntime.mockResolvedValue = ((value: unknown) =>
+		resolved(wrap(value))) as typeof buildRuntime.mockResolvedValue;
+	const resolvedOnce = buildRuntime.mockResolvedValueOnce.bind(buildRuntime);
+	buildRuntime.mockResolvedValueOnce = ((value: unknown) =>
+		resolvedOnce(wrap(value))) as typeof buildRuntime.mockResolvedValueOnce;
+	const impl = buildRuntime.mockImplementation.bind(buildRuntime);
+	buildRuntime.mockImplementation = ((fn: (...args: never[]) => unknown) =>
+		impl(
+			async (...args: never[]) => await wrapReturn(fn(...args)),
+		)) as typeof buildRuntime.mockImplementation;
+	const returnOnce = buildRuntime.mockReturnValueOnce.bind(buildRuntime);
+	buildRuntime.mockReturnValueOnce = ((value: unknown) =>
+		returnOnce(wrapReturn(value))) as typeof buildRuntime.mockReturnValueOnce;
+	return buildRuntime;
+}
+
+const buildRuntime = mockBuildRuntime();
 
 const baseConfig: AgentJsonConfig = {
 	name: 'Support agent',
@@ -614,7 +649,15 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		});
 		const generate = vi.fn().mockResolvedValue(suspended);
 		const approve = vi.fn().mockResolvedValue(finished);
-		buildRuntime.mockResolvedValue({ generate, approve, close: vi.fn() });
+		const runOptions = vi.fn(
+			<T extends object>(options: T, _scope: { sessionId?: string; agentId: string }) => ({
+				...options,
+			}),
+		);
+		buildRuntime.mockResolvedValue({
+			agent: { generate, approve, close: vi.fn() },
+			runOptions,
+		});
 
 		const result = await buildService().executeWithLlmMock('agent-1', user, request);
 
@@ -622,6 +665,11 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 			'generate',
 			expect.objectContaining({ runId: 'run-1', toolCallId: 'tc-1' }),
 		);
+		expect(generate.mock.calls[0][1]).toBe(runOptions.mock.results[0]?.value);
+		expect(runOptions.mock.calls[0]?.[1]).toEqual({
+			sessionId: generate.mock.calls[0][1].persistence.threadId,
+			agentId: 'agent-1',
+		});
 		expect(generate.mock.calls[0][1].abortSignal).toBe(buildRuntime.mock.calls[0][1]);
 		expect(approve.mock.calls[0][1].abortSignal).toBe(buildRuntime.mock.calls[0][1]);
 		expect(result.success).toBe(true);
@@ -872,6 +920,40 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 
 		expect(result.success).toBe(false);
 		expect(result.errors[0]).toMatch(/Model run error: rate limited/);
+	});
+
+	it('persists and cleans up an ephemeral eval thread on single-shot runs', async () => {
+		const generate = vi.fn().mockResolvedValue(makeGenerateResult());
+		buildRuntime.mockResolvedValue({ generate, close: vi.fn() });
+		agentEvaluation.ensureEvalThread.mockResolvedValue({
+			n8nAgentSandbox: { projectId: 'proj-1', principalHash: 'hash-1' },
+		});
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+		expect(result.success).toBe(true);
+		expect(agentEvaluation.ensureEvalThread).toHaveBeenCalledTimes(1);
+		const ensureArg = agentEvaluation.ensureEvalThread.mock.calls[0][0];
+		expect(ensureArg).toEqual({
+			threadId: expect.any(String),
+			agentId: 'agent-1',
+			agentName: baseConfig.name,
+			projectId: 'proj-1',
+			userId: user.id,
+		});
+		expect(generate.mock.calls[0][1]).toMatchObject({
+			persistence: {
+				threadId: ensureArg.threadId,
+				resourceId: `eval-${ensureArg.threadId}`,
+				hostMetadata: { n8nAgentSandbox: { projectId: 'proj-1', principalHash: 'hash-1' } },
+			},
+		});
+		expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledWith({
+			projectId: 'proj-1',
+			agentId: 'agent-1',
+			userId: user.id,
+			threadIds: [ensureArg.threadId],
+		});
 	});
 
 	it('records failed tool calls from GenerateResult.toolCalls with their error message', async () => {

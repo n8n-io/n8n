@@ -201,6 +201,7 @@ describe('FrontendService', () => {
 
 	const aiUsageService = mock<AiUsageService>({
 		isParameterValueSharingAllowed: vi.fn().mockResolvedValue(true),
+		isModelTrainingManagedByEnv: false,
 	});
 
 	const workflowRepository = mock<WorkflowRepository>({
@@ -1072,6 +1073,19 @@ describe('FrontendService', () => {
 
 			expect(settings.ai.allowModelTraining).toBe(false);
 		});
+
+		it.each([true, false])(
+			'should report whether an env var sets the value (%s)',
+			async (isModelTrainingManagedByEnv) => {
+				const { service } = createMockService();
+				Object.assign(aiUsageService, { isModelTrainingManagedByEnv });
+
+				const settings = await service.getSettings();
+
+				expect(settings.ai.allowModelTrainingManagedByEnv).toBe(isModelTrainingManagedByEnv);
+				Object.assign(aiUsageService, { isModelTrainingManagedByEnv: false });
+			},
+		);
 
 		it('should report opted out when the stored value cannot be read', async () => {
 			const { service } = createMockService();

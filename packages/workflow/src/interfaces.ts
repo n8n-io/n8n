@@ -707,6 +707,8 @@ export interface IRequestOptions {
 	rejectUnauthorized?: boolean;
 	proxy?: string | AxiosProxyConfig;
 	simple?: boolean;
+	/** HTTP status codes to accept in addition to 2xx responses. */
+	acceptedStatusCodes?: number[];
 	gzip?: boolean;
 	resolveWithFullResponse?: boolean;
 
@@ -884,9 +886,10 @@ export type ICredentialTestFunction = (
 
 export interface ICredentialTestFunctions {
 	logger: Logger;
-	helpers: SSHTunnelFunctions & {
-		request: (uriOrObject: string | object, options?: object) => Promise<any>;
-	};
+	helpers: SSHTunnelFunctions &
+		Pick<RequestHelperFunctions, 'getSecureEgressFilter'> & {
+			request: (uriOrObject: string | object, options?: object) => Promise<any>;
+		};
 }
 
 export interface BaseHelperFunctions {
@@ -1355,6 +1358,8 @@ export type CredentialCheckResult = {
 	credentials: CredentialCheckStatus[];
 };
 
+export type ExecutionAdmissionResult = { allowed: true } | { allowed: false; message: string };
+
 /**
  * The authoritative root-workflow nodes to check, taken from the SAME workflow snapshot
  * that is executing — the published version on a live webhook, the execution snapshot on a
@@ -1789,6 +1794,7 @@ export interface IWebhookFunctions extends FunctionsBaseWithRequiredKeys<'getMod
 	 * execution is enqueued.
 	 */
 	checkTriggerCredentialStatus(): Promise<CredentialCheckResult | undefined>;
+	checkExecutionAdmission(): Promise<ExecutionAdmissionResult>;
 	getInputConnectionData(
 		connectionType: AINodeConnectionType,
 		itemIndex: number,
@@ -3499,7 +3505,7 @@ export interface IWorkflowDataProxyData {
 export type IWorkflowExecutionCustomData = {
 	set(key: string, value: string): void;
 	setAll(obj: Record<string, string>): void;
-	get(key: string): string;
+	get(key: string): string | undefined;
 	getAll(): Record<string, string>;
 };
 
@@ -3764,6 +3770,12 @@ export interface ITaskMetadata {
 	 */
 	preserveSourceOverwrite?: boolean;
 	preservedSourceOverwrite?: ISourceData;
+	/**
+	 * Identifies one wait of a node that sends approval buttons. The button references sign it,
+	 * so a button resumes only the wait that sent it. Persisted for waiting executions, so the
+	 * key must not be renamed.
+	 */
+	approvalWaitId?: string;
 	/**
 	 * Indicates that this node execution is resuming from a previous pause (e.g., AI agent
 	 * resuming after tool execution). When true, the nodeExecuteBefore hook is skipped to
@@ -4232,6 +4244,7 @@ export interface IWorkflowExecuteAdditionalData {
 	) => Promise<N8nOAuth2ValidationResult>;
 	establishTriggerIdentity?(token: string, resource: string, subject?: string): Promise<void>;
 	checkTriggerCredentialStatus?(): Promise<CredentialCheckResult | undefined>;
+	checkExecutionAdmission?(): Promise<ExecutionAdmissionResult>;
 	currentNodeExecutionIndex: number;
 	httpResponse?: express.Response;
 	httpRequest?: express.Request;

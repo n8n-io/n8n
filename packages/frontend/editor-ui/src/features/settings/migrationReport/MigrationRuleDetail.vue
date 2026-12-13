@@ -19,13 +19,15 @@ import {
 	N8nLink,
 	N8nSelectedItemsInfo,
 	N8nSettingsLayout,
+	N8nSelect2,
 	N8nSettingsPageHeader,
 	N8nStatusDot,
 	N8nText,
 	N8nTooltip,
 	N8nUserSelect,
+	type SelectValue,
 } from '@n8n/design-system';
-import { N8nDataTableServer, N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nDataTableServer, N8nLoading } from '@n8n/design-system/legacy';
 import type { TextColor } from '@n8n/design-system';
 import type { TableHeader } from '@n8n/design-system/legacy';
 import * as breakingChangesApi from '@n8n/rest-api-client/api/breaking-changes';
@@ -418,13 +420,14 @@ function workflowUrl(workflow: AffectedWorkflow): string {
 
 const sortBy = ref([{ id: 'numberOfExecutions', desc: true }]);
 
-const sortOptions = computed(() =>
-	SORT_OPTIONS.map((option) => ({ ...option, label: i18n.baseText(option.labelKey) })),
+const sortItems = computed(() =>
+	SORT_OPTIONS.map((option) => ({ value: option.value, label: i18n.baseText(option.labelKey) })),
 );
 
 const sortOption = computed(() => sortOptionFor(sortBy.value));
 
-function onSortChange(value: string) {
+function onSortChange(value: SelectValue | undefined) {
+	if (typeof value !== 'string') return;
 	const option = SORT_OPTIONS.find((candidate) => candidate.value === value);
 	if (option) sortBy.value = [{ id: option.id, desc: option.desc }];
 }
@@ -628,22 +631,16 @@ watch(
 					<N8nIcon icon="search" />
 				</template>
 			</N8nInput>
-			<N8nSelect
-				:model-value="sortOption"
-				size="small"
-				:placeholder="i18n.baseText('settings.migrationReport.detail.sort.none')"
-				:class="$style.sort"
-				data-test-id="migration-rule-sort"
-				@update:model-value="onSortChange"
-			>
-				<N8nOption
-					v-for="option in sortOptions"
-					:key="option.value"
-					:value="option.value"
-					:label="option.label"
-					data-test-id="migration-rule-sort-item"
+			<div :class="$style.sort">
+				<N8nSelect2
+					:model-value="sortOption"
+					:items="sortItems"
+					size="small"
+					:placeholder="i18n.baseText('settings.migrationReport.detail.sort.none')"
+					data-test-id="migration-rule-sort"
+					@update:model-value="onSortChange"
 				/>
-			</N8nSelect>
+			</div>
 			<WorkflowFiltersPopover
 				v-model="workflowFilters"
 				:owners="ownerFilterOptions"

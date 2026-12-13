@@ -2,7 +2,7 @@ import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { ModelMessage, SystemModelMessage } from 'ai';
 
 import { toAiMessages } from './messages';
-import { filterLlmMessages, getCreatedAt } from '../../sdk/message';
+import { filterLlmMessages, getCreatedAt, markRuntimeMessage } from '../../sdk/message';
 import { detectLoadedSkills } from '../../skills/loaded-skills';
 import type { SerializedMessageList } from '../../types/runtime/message-list';
 import type {
@@ -15,6 +15,7 @@ import type { ReasoningReplayScope } from '../../types/sdk/provider';
 import type { JSONValue } from '../../types/utils/json';
 import { stringifyError } from '../loop/runtime-helpers';
 import { compareKeyset } from '../memory/memory-store';
+import { withoutAnthropicSignatures } from './encrypted-reasoning';
 import { stripOrphanedToolMessages } from '../memory/strip-orphaned-tool-messages';
 
 export type { SerializedMessageList };
@@ -35,7 +36,7 @@ export const OBSERVATION_CONTINUATION_REMINDER =
 function prependNotes(messages: ModelMessage[], notes: string): void {
 	const first = messages[0];
 	if (first?.role !== 'user') {
-		messages.unshift({ role: 'user', content: notes });
+		messages.unshift(markRuntimeMessage({ role: 'user', content: notes }));
 		return;
 	}
 	const parts =
@@ -397,24 +398,41 @@ export class AgentMessageList {
 		providerId?: string,
 		replayReasoning?: ReasoningReplayScope,
 	): LlmContext {
+		let visible = this.llmVisibleMessages();
+		if (this.observationMaskBoundary) {
+			// Anthropic binds signed thinking to the content before it. Masking
+			// removed that content, so messages from earlier runs cannot replay
+			// their signatures. This run's own messages (its input and responses,
+			// whatever synthetic user messages sit between its tool steps) keep
+			// theirs: interleaved thinking needs them.
+			visible = visible.map((message) =>
+				this.inputSet.has(message) || this.responseSet.has(message)
+					? message
+					: withoutAnthropicSignatures(message),
+			);
+		}
 		const messages = toAiMessages(
-			filterLlmMessages(stripOrphanedToolMessages(this.llmVisibleMessages())),
+			filterLlmMessages(stripOrphanedToolMessages(visible)),
 			providerId,
 			replayReasoning,
 		);
 		// A masked window may be empty or start mid-exchange; anchor it with a
 		// synthetic user message so the model call stays valid.
 		if (this.observationMaskBoundary && messages[0]?.role !== 'user') {
-			messages.unshift({ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER });
+			messages.unshift(
+				markRuntimeMessage({ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER }),
+			);
 		}
 		const logInMessage =
 			this.observationLogPlacement === 'message' && this.observationLogMemory?.trim();
 		if (logInMessage) prependNotes(messages, logInMessage);
 		if (this.toolContinuation?.ready && this.toolContinuation.instruction) {
-			messages.push({
-				role: 'user',
-				content: `<system-reminder>${this.toolContinuation.instruction}</system-reminder>`,
-			});
+			messages.push(
+				markRuntimeMessage({
+					role: 'user',
+					content: `<system-reminder>${this.toolContinuation.instruction}</system-reminder>`,
+				}),
+			);
 		}
 		return {
 			system: buildSystemMessages(
@@ -498,6 +516,55 @@ export class AgentMessageList {
 	 */
 	inputDelta(): AgentDbMessage[] {
 		return this.all.filter((m) => this.inputSet.has(m));
+	}
+
+	/**
+	 * Text parts of the last user message, in order. This is the text the
+	 * user stored. A model copy can add a file label or observation notes,
+	 * and those are not included.
+	 */
+	lastUserTextParts(): string[] | undefined {
+		for (let i = this.all.length - 1; i >= 0; i--) {
+			const message = this.all[i];
+			if (!('role' in message) || message.role !== 'user' || !Array.isArray(message.content)) {
+				continue;
+			}
+			return message.content.flatMap((part) =>
+				part.type === 'text' && part.text.length > 0 ? [part.text] : [],
+			);
+		}
+		return undefined;
+	}
+
+	/**
+	 * The id of the last user message. A before-model check runs once for
+	 * this id. A later step of the same message reuses that result.
+	 */
+	lastUserMessageId(): string | undefined {
+		for (let i = this.all.length - 1; i >= 0; i--) {
+			const message = this.all[i];
+			if (!('role' in message) || message.role !== 'user') continue;
+			return message.id;
+		}
+		return undefined;
+	}
+
+	/**
+	 * Replace the text parts of the last user message in place. The message id
+	 * stays the same, so a later save updates the stored row. File parts stay.
+	 * Pass the user's own text. A file label or observation note belongs on
+	 * the model copy only, and must not be saved here.
+	 */
+	replaceLastUserMessageText(text: string): void {
+		for (let i = this.all.length - 1; i >= 0; i--) {
+			const message = this.all[i];
+			if (!('role' in message) || message.role !== 'user' || !Array.isArray(message.content)) {
+				continue;
+			}
+			const nonText = message.content.filter((part) => part.type !== 'text');
+			message.content = [{ type: 'text', text }, ...nonText];
+			return;
+		}
 	}
 
 	removeInput(messageIds: readonly string[]): void {

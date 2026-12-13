@@ -1555,6 +1555,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 			version: 1,
 			createdBy: null,
 			createdAt: '2026-10-20T00:00:00.000Z',
+			versionNote: null,
 			skill: older,
 		});
 		await flushPromises();
@@ -1637,6 +1638,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 				version: 1,
 				createdBy: null,
 				createdAt: '2026-10-20T00:00:00.000Z',
+				versionNote: null,
 				skill: { ...supportTone, instructions: 'Be brief.' },
 			});
 			await flushPromises();
@@ -1698,6 +1700,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 				version: 1,
 				createdBy: null,
 				createdAt: '2026-10-20T00:00:00.000Z',
+				versionNote: null,
 				skill: { ...supportTone, instructions: 'Be brief.' },
 			});
 			await flushPromises();
@@ -1725,6 +1728,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 				version: 1,
 				createdBy: null,
 				createdAt: '2026-10-20T00:00:00.000Z',
+				versionNote: null,
 				skill: { ...supportTone, instructions: 'Be brief.' },
 			});
 			await flushPromises();

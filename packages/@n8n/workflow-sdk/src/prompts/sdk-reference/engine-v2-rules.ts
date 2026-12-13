@@ -12,12 +12,10 @@ import {
 	type EngineV2NodeSettingRule,
 } from '../../validation/engine-v2-support';
 
-type NodeSettings = Partial<
-	Pick<INode, 'executeOnce' | 'alwaysOutputData' | 'retryOnFail' | 'onError'>
->;
+type NodeSettings = Partial<Pick<INode, 'retryOnFail' | 'onError'>>;
 
 type ProbeNode = Pick<INode, 'type'> &
-	Partial<Pick<INode, 'typeVersion' | 'parameters'>> &
+	Partial<Pick<INode, 'typeVersion' | 'parameters' | 'alwaysOutputData' | 'executeOnce'>> &
 	NodeSettings;
 
 /**
@@ -27,7 +25,6 @@ type ProbeNode = Pick<INode, 'type'> &
 const NODE_SETTING_PROBES: Record<EngineV2NodeSettingCode, NodeSettings> = {
 	RETRY_ON_FAIL: { retryOnFail: true },
 	CONTINUE_ERROR_OUTPUT: { onError: 'continueErrorOutput' },
-	EXECUTE_ONCE: { executeOnce: true },
 };
 
 /**
@@ -35,7 +32,11 @@ const NODE_SETTING_PROBES: Record<EngineV2NodeSettingCode, NodeSettings> = {
  * that has the limit. A limit goes into the prompt only while the engine check blocks
  * its probe, so the text drops a limit when engine v2 supports it.
  */
-export type EngineV2LimitId = 'community-nodes' | 'merge-choose-branch';
+export type EngineV2LimitId =
+	| 'community-nodes'
+	| 'merge-choose-branch'
+	| 'loop-always-output-data'
+	| 'loop-execute-once';
 
 const LIMIT_PROBES: Array<{
 	id: EngineV2LimitId;
@@ -55,6 +56,17 @@ const LIMIT_PROBES: Array<{
 			typeVersion: 3,
 			parameters: { mode: 'chooseBranch' },
 		}),
+	},
+	// The engine runs a Loop Over Items node itself, so these settings stay blocked there.
+	{
+		id: 'loop-always-output-data',
+		text: 'Always Output Data (`alwaysOutputData`) on a Loop Over Items node',
+		workflow: loopProbeWorkflow({ alwaysOutputData: true }),
+	},
+	{
+		id: 'loop-execute-once',
+		text: 'Execute Once (`executeOnce`) on a Loop Over Items node',
+		workflow: loopProbeWorkflow({ executeOnce: true }),
 	},
 ];
 
@@ -83,6 +95,36 @@ function probeWorkflow(
 		],
 		connections: { Trigger: { main: [[{ node: 'Probe', type: 'main', index: 0 }]] } },
 		settings: {},
+	};
+}
+
+/** A Loop Over Items node with a body that returns to it, so only `settings` can block it. */
+function loopProbeWorkflow(
+	settings: Partial<Pick<INode, 'alwaysOutputData' | 'executeOnce'>>,
+): EngineV2EligibilityWorkflow {
+	const workflow = probeWorkflow({
+		type: 'n8n-nodes-base.splitInBatches',
+		typeVersion: 3,
+		...settings,
+	});
+	return {
+		...workflow,
+		nodes: [
+			...workflow.nodes,
+			{
+				id: 'probe-body',
+				name: 'Body',
+				type: 'n8n-nodes-base.noOp',
+				typeVersion: 1,
+				position: [400, 0],
+				parameters: {},
+			},
+		],
+		connections: {
+			...workflow.connections,
+			Probe: { main: [[], [{ node: 'Body', type: 'main', index: 0 }]] },
+			Body: { main: [[{ node: 'Probe', type: 'main', index: 0 }]] },
+		},
 	};
 }
 

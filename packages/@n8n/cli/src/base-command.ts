@@ -25,6 +25,12 @@ export abstract class BaseCommand extends Command {
 			env: 'N8N_API_KEY',
 			aliases: ['api-key'],
 		}),
+		apiEndpoint: Flags.string({
+			description:
+				'Public API path of the instance, without the version (or N8N_PUBLIC_API_ENDPOINT env var). Defaults to "api".',
+			env: 'N8N_PUBLIC_API_ENDPOINT',
+			aliases: ['api-endpoint'],
+		}),
 		format: Flags.string({
 			char: 'f',
 			description: 'Output format. Defaults to json when stdout is piped.',
@@ -69,8 +75,13 @@ export abstract class BaseCommand extends Command {
 		return this.resolveFormat(flags) === 'json';
 	}
 
-	protected getClient(flags: { url?: string; apiKey?: string; debug?: boolean }): N8nClient {
-		const { url, apiKey } = resolveConnection(flags);
+	protected getClient(flags: {
+		url?: string;
+		apiKey?: string;
+		apiEndpoint?: string;
+		debug?: boolean;
+	}): N8nClient {
+		const { url, apiKey, apiEndpoint } = resolveConnection(flags);
 
 		if (!url) {
 			this.error(
@@ -90,7 +101,7 @@ export abstract class BaseCommand extends Command {
 			? (msg: string) => process.stderr.write(`[debug] ${msg}\n`)
 			: undefined;
 
-		return new N8nClient({ baseUrl: url, apiKey, debug });
+		return new N8nClient({ baseUrl: url, apiKey, apiEndpoint, debug });
 	}
 
 	protected output(

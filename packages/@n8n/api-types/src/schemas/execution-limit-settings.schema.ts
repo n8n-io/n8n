@@ -18,16 +18,3 @@ export const executionLimitPolicyIdSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
 	.transform((value) => value.toLowerCase());
-
-export const executionLimitSettingsSchema = z.object({
-	periodUnit: executionLimitPeriodUnitSchema,
-	instanceMaxExecutions: executionLimitMaxExecutionsSchema.nullable(),
-});
-
-export type ExecutionLimitSettings = z.infer<typeof executionLimitSettingsSchema>;
-
-/** What an instance has until an admin saves execution limit settings for the first time. */
-export const DEFAULT_EXECUTION_LIMIT_SETTINGS: ExecutionLimitSettings = {
-	periodUnit: 'month',
-	instanceMaxExecutions: null,
-};
