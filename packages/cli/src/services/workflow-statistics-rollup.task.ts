@@ -20,9 +20,10 @@ export class WorkflowStatisticsRollupTask implements SystemTask {
 	readonly target = clusterTarget({
 		scheduler: {
 			retryOnFailure: true,
-			// A catch-up burst makes one skip per run that loses the advisory lock, so the
-			// limit minus one must stay below the consecutive-skip warning threshold.
-			// Recheck this value if the warning threshold or the claim batch size changes.
+			// One poll adds one skip per claimed run that loses the advisory lock, so the
+			// limit minus one bounds skips per poll. A run normally ends within the run
+			// budget and its success resets the count before the next poll. Recheck this
+			// value if the warning threshold, the run budget, or the claim batch size changes.
 			concurrencyLimit: 3,
 		},
 		// oxlint-disable-next-line typescript/no-deprecated -- Keep timer scheduling while the durable scheduler is disabled.
