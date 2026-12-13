@@ -1600,10 +1600,12 @@ export class AgentRuntimeReconstructionService {
 			{ createCloudBrowserTools, getCloudBrowserPendingInputMessages },
 			{ CloudBrowserSessionManager },
 			{ CloudBrowserAvailabilityService },
+			{ CloudBrowserCredentialService },
 		] = await Promise.all([
 			import('./cloud-browser/cloud-browser-tools.js'),
 			import('./cloud-browser/cloud-browser-session-manager.js'),
 			import('./cloud-browser/cloud-browser-availability.service.js'),
+			import('./cloud-browser/cloud-browser-credential.service.js'),
 		]);
 		const availability = Container.get(CloudBrowserAvailabilityService);
 		const sessions = Container.get(CloudBrowserSessionManager);
@@ -1618,6 +1620,30 @@ export class AgentRuntimeReconstructionService {
 					}),
 				siteApprovalPolicy: async () =>
 					(await systemAgent?.cloudBrowserSiteApprovalPolicy?.(agentId)) ?? 'require_approval',
+				// Only a system agent that names the credentials of a run can create them.
+				...(systemAgent?.cloudBrowserAllowedCredentials && {
+					credentials: {
+						policy: async () =>
+							(await systemAgent.cloudBrowserCredentialPolicy?.(agentId)) ?? 'require_approval',
+						allowed: async (threadId: string) =>
+							await systemAgent.cloudBrowserAllowedCredentials?.({
+								agentId,
+								threadId,
+								parentThreadId,
+							}),
+						// Resolved only when a credential is saved, which few runs do.
+						create: async (
+							userId: string,
+							credentialProjectId: string,
+							payload: { name: string; type: string; data: Record<string, unknown> },
+						) =>
+							await Container.get(CloudBrowserCredentialService).create(
+								userId,
+								credentialProjectId,
+								payload,
+							),
+					},
+				}),
 				sessionAttribution: (threadId) =>
 					systemAgent?.cloudBrowserSessionAttribution?.({ agentId, threadId, parentThreadId }),
 				agentId,

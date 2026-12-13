@@ -6,6 +6,7 @@ import type { CustomFetch, HttpTransport, OutboundHttp } from '@n8n/backend-netw
 import { AgentsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
+import { z } from 'zod';
 
 import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { ActiveExecutions } from '@/active-executions';
@@ -266,6 +267,87 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 			}),
 			expect.anything(),
 		);
+	});
+
+	it('gives the run no tool that captures secrets or creates credentials when the system agent names no credentials', async () => {
+		const { service } = setup();
+		const systemAgents = new SystemAgentRegistry();
+		// A provider without the hook. A deep mock would have every hook.
+		systemAgents.register({ agentId: 'assistant' } as SystemAgentProvider);
+		Container.set(SystemAgentRegistry, systemAgents);
+
+		await reconstruct(service);
+
+		expect(attachedToolNames()).toContain('browser_navigate');
+		expect(attachedToolNames()).not.toContain('browser_capture_secret');
+		expect(attachedToolNames()).not.toContain('browser_create_credential');
+	});
+
+	it('asks the system agent for the policy and the credentials of the run, with the thread that delegated it', async () => {
+		const { service } = setup();
+		const systemAgents = new SystemAgentRegistry();
+		const cloudBrowserAllowedCredentials = vi.fn(() => undefined);
+		const cloudBrowserCredentialPolicy = vi.fn(() => 'require_approval' as const);
+		systemAgents.register(
+			mock<SystemAgentProvider>({
+				agentId: 'assistant',
+				cloudBrowserAllowedCredentials,
+				cloudBrowserCredentialPolicy,
+			}),
+		);
+		Container.set(SystemAgentRegistry, systemAgents);
+		// A session whose toolkit has the create tool, so the call reaches the credential gate.
+		const toolkit = {
+			tools: [
+				{
+					name: 'browser_create_credential',
+					inputSchema: z.object({}).passthrough(),
+					execute: vi.fn(),
+					getAffectedResources: vi.fn(),
+				},
+			],
+			connection: {
+				getConnection: () => ({ activePageId: 'page-1', adapter: { getPageUrl: () => undefined } }),
+			},
+		};
+		const sessions = Container.get(CloudBrowserSessionManager);
+		vi.mocked(sessions.use).mockImplementation(async (_threadId, fn) => await fn(toolkit as never));
+		await service.reconstructFromResolvedSource({
+			config,
+			memoryOwnerAgentId: 'browser-agent',
+			parentAgentIdForDelegation: 'assistant',
+			parentThreadId: 'parent-thread-1',
+			projectId: 'project-1',
+			credentialProvider: mock<CredentialProvider>(),
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills: {},
+			runtimeProfile: 'sub-agent',
+			runType: 'production',
+			allowBackgroundTasks: false,
+			allowPlanTools: false,
+		});
+		const createTool = builtAgent.tool.mock.calls
+			.flatMap(([tool]) => (Array.isArray(tool) ? tool : [tool]))
+			.find((tool) => (tool as unknown as { name: string }).name === 'browser_create_credential') as
+			| agents.BuiltTool
+			| undefined;
+
+		const call = createTool?.handler?.(
+			{ credentialsKey: 'openai', type: 'openAiApi', name: 'OpenAI' },
+			{
+				persistence: { threadId: 'thread-1', resourceId: 'resource-1' },
+				hostContext: { requester: { id: 'user-1' } },
+			},
+		);
+
+		await expect(call).rejects.toThrow('This task has no credentials to create.');
+		expect(cloudBrowserCredentialPolicy).toHaveBeenCalledWith('browser-agent');
+		expect(cloudBrowserAllowedCredentials).toHaveBeenCalledWith({
+			agentId: 'browser-agent',
+			threadId: 'thread-1',
+			parentThreadId: 'parent-thread-1',
+		});
 	});
 
 	it('takes the agent itself as the root of a run that no agent delegated', async () => {

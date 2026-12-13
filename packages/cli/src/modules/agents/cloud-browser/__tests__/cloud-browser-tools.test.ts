@@ -1,6 +1,6 @@
 import { isZodSchema, zodToJsonSchema, type BuiltTool } from '@n8n/agents';
 import type { Logger } from '@n8n/backend-common';
-import type { BrowserToolkit, CallToolResult } from '@n8n/mcp-browser';
+import type { BrowserToolkit, CallToolResult, ToolContext } from '@n8n/mcp-browser';
 import { OperationalError, UserError } from '@n8n/errors';
 import { APPROVAL_RESUME_SCHEMA } from '@n8n/agents/tool';
 import { agentUserActionResumeSchema } from '@n8n/api-types';
@@ -8,7 +8,11 @@ import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
 import type { CloudBrowserSessionManager } from '../cloud-browser-session-manager';
-import type { CloudBrowserSiteApprovalPolicy } from '../cloud-browser-session-provider';
+import type {
+	CloudBrowserAllowedCredentials,
+	CloudBrowserCredentialPolicy,
+	CloudBrowserSiteApprovalPolicy,
+} from '../cloud-browser-session-provider';
 import {
 	createCloudBrowserTools,
 	getCloudBrowserPendingInputMessages,
@@ -22,6 +26,14 @@ describe('createCloudBrowserTools', () => {
 	/** The site approval policy that the tools read. */
 	let policy: CloudBrowserSiteApprovalPolicy;
 	const siteApprovalPolicy = vi.fn(async () => policy);
+	/** The credential policy, and the credentials that the run of `thread-1` can create. */
+	let credentialPolicy: CloudBrowserCredentialPolicy;
+	let allowedCredentials: CloudBrowserAllowedCredentials | undefined;
+	const credentials = {
+		policy: vi.fn(async () => credentialPolicy),
+		allowed: vi.fn(async (_threadId: string) => allowedCredentials),
+		create: vi.fn(async () => ({ credentialId: 'cred-1' })),
+	};
 	const logger = mock<Logger>();
 	/** The toolkit of the open session of each thread. */
 	const toolkits = new Map<string, BrowserToolkit>();
@@ -126,6 +138,12 @@ describe('createCloudBrowserTools', () => {
 		hostnamesAllowedInSession.clear();
 		currentHostname = 'example.com';
 		policy = 'require_approval';
+		credentialPolicy = 'require_approval';
+		allowedCredentials = {
+			projectId: 'team-project-1',
+			credentials: [{ type: 'openAiApi', name: 'OpenAI' }],
+		};
+		credentials.create.mockResolvedValue({ credentialId: 'cred-1' });
 		windows = ['page-1'];
 		windowChange = undefined;
 		windowUrls.clear();
@@ -149,6 +167,7 @@ describe('createCloudBrowserTools', () => {
 			sessions,
 			isAvailable,
 			siteApprovalPolicy,
+			credentials,
 			agentId: 'agent-1',
 			projectId: 'project-1',
 			logger,
@@ -162,6 +181,7 @@ describe('createCloudBrowserTools', () => {
 			'browser_click',
 			'browser_console',
 			'browser_content',
+			'browser_create_credential',
 			'browser_dialog',
 			'browser_drag',
 			'browser_forward',
@@ -372,6 +392,257 @@ describe('createCloudBrowserTools', () => {
 				),
 			);
 			expect(sessions.secretsBuffer).not.toHaveBeenCalled();
+		});
+	});
+
+	it('gives a run that may not create credentials no credential tool and no credential rule', async () => {
+		const withCredentials = tools.find(({ name }) => name === 'browser_start_session');
+		expect(withCredentials?.systemInstruction).toContain('browser_capture_secret');
+
+		tools = await createCloudBrowserTools({
+			sessions,
+			isAvailable,
+			siteApprovalPolicy,
+			agentId: 'agent-1',
+			logger,
+		});
+
+		const names = tools.map(({ name }) => name);
+		expect(names).not.toContain('browser_capture_secret');
+		expect(names).not.toContain('browser_create_credential');
+		expect(names).toContain('browser_navigate');
+		const startTool = tools.find(({ name }) => name === 'browser_start_session');
+		expect(startTool?.systemInstruction).not.toContain('browser_capture_secret');
+		expect(startTool?.systemInstruction).not.toContain('browser_create_credential');
+	});
+
+	it('gives a toolkit call no secrets buffer in a run that may not create credentials', async () => {
+		tools = await createCloudBrowserTools({
+			sessions,
+			isAvailable,
+			siteApprovalPolicy,
+			agentId: 'agent-1',
+			logger,
+		});
+		const execute = openSessionWith('browser_navigate', { content: [] });
+
+		await callTool('browser_navigate', { url: 'https://example.com' });
+
+		expect(execute).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.not.objectContaining({ secretsBuffer: expect.anything() }),
+		);
+		expect(sessions.secretsBuffer).not.toHaveBeenCalled();
+	});
+
+	describe('browser_create_credential', () => {
+		const createInput = {
+			credentialsKey: 'openai',
+			type: 'openAiApi',
+			name: 'OpenAI',
+			data: { url: 'https://api.openai.com/v1' },
+			resolveData: { apiKey: 'apiKey' },
+		};
+		const buffer = {
+			capture: vi.fn(),
+			getFields: vi.fn(() => new Map([['apiKey', 'sk-secret']])),
+			clear: vi.fn(),
+		};
+		const card = {
+			type: 'approval',
+			toolName: 'browser_create_credential',
+			displayName: 'Create credential "OpenAI" (openAiApi) from platform.openai.com',
+			args: {},
+		};
+		/** The context of a call that resumes after the user answered the card of the credential. */
+		const credentialResume = (resumeData: unknown) => ({
+			...runContext,
+			suspendPayload: card,
+			resumeData,
+		});
+		let execute: ReturnType<typeof openSessionWith>;
+
+		beforeEach(() => {
+			buffer.getFields.mockReturnValue(new Map([['apiKey', 'sk-secret']]));
+			sessions.secretsBuffer.mockReturnValue(buffer);
+			sessions.secretSourceHostnames.mockReturnValue(['platform.openai.com']);
+			execute = openSessionWith('browser_create_credential', { content: [] });
+			// Like the toolkit: it saves the credential with the captured secrets and a project of the model.
+			execute.mockImplementation((async (args: typeof createInput, context: ToolContext) => {
+				const { credentialId } = await context.createCredential!({
+					name: args.name,
+					type: args.type,
+					data: { ...args.data, apiKey: 'sk-secret' },
+					projectId: 'project-of-the-model',
+				});
+				return { content: [{ type: 'text', text: JSON.stringify({ ok: true, credentialId }) }] };
+			}) as never);
+		});
+
+		it('asks the user with the credential, its values that are not secret, and the sites of its secrets', async () => {
+			const output = await callTool('browser_create_credential', createInput);
+
+			expect(output).toBe(suspended);
+			expect(suspend).toHaveBeenCalledWith(
+				{
+					type: 'approval',
+					toolName: 'browser_create_credential',
+					displayName: 'Create credential "OpenAI" (openAiApi) from platform.openai.com',
+					args: {
+						name: 'OpenAI',
+						type: 'openAiApi',
+						data: { url: 'https://api.openai.com/v1' },
+						resolveData: { apiKey: 'apiKey' },
+					},
+				},
+				{ resumeSchema: APPROVAL_RESUME_SCHEMA },
+			);
+			expect(sessions.secretSourceHostnames).toHaveBeenCalledWith('thread-1', 'openai');
+			expect(JSON.stringify(suspend.mock.calls)).not.toContain('sk-secret');
+			expect(execute).not.toHaveBeenCalled();
+		});
+
+		it('names no site on the card when no site is known for the secrets', async () => {
+			sessions.secretSourceHostnames.mockReturnValue([]);
+
+			await callTool('browser_create_credential', createInput);
+
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({ displayName: 'Create credential "OpenAI" (openAiApi)' }),
+				expect.anything(),
+			);
+		});
+
+		it('saves the credential as the user of the run, in the project of the run, after the user allows it', async () => {
+			const output = await callTool(
+				'browser_create_credential',
+				createInput,
+				credentialResume({ approved: true }),
+			);
+
+			expect(credentials.create).toHaveBeenCalledWith('user-1', 'team-project-1', {
+				name: 'OpenAI',
+				type: 'openAiApi',
+				data: { url: 'https://api.openai.com/v1', apiKey: 'sk-secret' },
+			});
+			expect(credentials.allowed).toHaveBeenCalledWith('thread-1');
+			expect(suspend).not.toHaveBeenCalled();
+			expect(output).toEqual(modelText('{"ok":true,"credentialId":"cred-1"}'));
+		});
+
+		it('tells the model when the user did not allow the credential, with their reason', async () => {
+			const output = await callTool(
+				'browser_create_credential',
+				createInput,
+				credentialResume({ approved: false, reason: 'Wrong account' }),
+			);
+
+			expect(output).toEqual(failedWith('The user did not allow the credential: Wrong account'));
+			expect(execute).not.toHaveBeenCalled();
+			expect(credentials.create).not.toHaveBeenCalled();
+		});
+
+		it('takes an answer that cannot be read as a denial', async () => {
+			const output = await callTool('browser_create_credential', createInput, credentialResume({}));
+
+			expect(output).toEqual(failedWith('The user did not allow the credential.'));
+			expect(execute).not.toHaveBeenCalled();
+		});
+
+		it('refuses a credential that the run does not list, without asking', async () => {
+			const output = await callTool('browser_create_credential', {
+				...createInput,
+				name: 'OpenAI copy',
+			});
+
+			expect(output).toEqual(
+				failedWith(
+					'This task can create only these credentials: "OpenAI" (openAiApi). Use the type and name exactly as listed.',
+				),
+			);
+			expect(suspend).not.toHaveBeenCalled();
+		});
+
+		it('refuses every credential in a run that lists none', async () => {
+			allowedCredentials = undefined;
+
+			expect(await callTool('browser_create_credential', createInput)).toEqual(
+				failedWith('This task has no credentials to create.'),
+			);
+			expect(suspend).not.toHaveBeenCalled();
+		});
+
+		it('does not ask about a credential whose secrets were not captured', async () => {
+			buffer.getFields.mockReturnValue(undefined as never);
+
+			expect(await callTool('browser_create_credential', createInput)).toEqual(
+				failedWith(
+					'No captured fields found for credentialsKey "openai". Call browser_capture_secret first.',
+				),
+			);
+			expect(suspend).not.toHaveBeenCalled();
+		});
+
+		it('refuses without asking when the admin blocks credential creation', async () => {
+			credentialPolicy = 'blocked';
+
+			expect(await callTool('browser_create_credential', createInput)).toEqual(
+				failedWith('Credential creation blocked by admin'),
+			);
+			expect(suspend).not.toHaveBeenCalled();
+		});
+
+		it('saves nothing when the admin blocks credential creation while the card waits', async () => {
+			credentialPolicy = 'blocked';
+
+			const output = await callTool(
+				'browser_create_credential',
+				createInput,
+				credentialResume({ approved: true }),
+			);
+
+			expect(output).toEqual(failedWith('Credential creation blocked by admin'));
+			expect(execute).not.toHaveBeenCalled();
+			expect(credentials.create).not.toHaveBeenCalled();
+		});
+
+		it('gives the model a fixed text and logs no message when the save fails', async () => {
+			credentials.create.mockRejectedValue(new Error('Invalid value sk-secret for apiKey'));
+
+			const output = await callTool(
+				'browser_create_credential',
+				createInput,
+				credentialResume({ approved: true }),
+			);
+
+			expect(output).toEqual(failedWith('n8n could not save the credential.'));
+			expect(logger.warn).toHaveBeenCalledWith('Failed to save a cloud browser credential', {
+				threadId: 'thread-1',
+				errorName: 'Error',
+			});
+			expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('sk-secret');
+		});
+
+		it('gives the model the error of the toolkit, so it can correct its call', async () => {
+			const message =
+				'resolveData references field "orgId" which was not captured. Call browser_capture_secret with field="orgId" first.';
+			execute.mockRejectedValue(new Error(message));
+
+			const output = await callTool(
+				'browser_create_credential',
+				createInput,
+				credentialResume({ approved: true }),
+			);
+
+			expect(output).toEqual(failedWith(message));
+		});
+
+		it('gives the model no project field, because the project comes from the run', () => {
+			const tool = tools.find(({ name }) => name === 'browser_create_credential');
+			const properties = zodToJsonSchema(tool?.inputSchema)?.properties ?? {};
+
+			expect(Object.keys(properties)).toContain('credentialsKey');
+			expect(Object.keys(properties)).not.toContain('projectId');
 		});
 	});
 

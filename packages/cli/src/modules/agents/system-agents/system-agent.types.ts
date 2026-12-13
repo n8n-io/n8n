@@ -21,6 +21,8 @@ import type { ImportedSandboxFile } from '../agent-sandbox-files.service';
 import type { AgentTurnRequest } from '../agent-turn-execution.service';
 import type { BackgroundJobReceipt } from '../background/agent-background-job.service';
 import type {
+	CloudBrowserCredentialPolicy,
+	CloudBrowserAllowedCredentials,
 	CloudBrowserRequestAttribution,
 	CloudBrowserSiteApprovalPolicy,
 } from '../cloud-browser/cloud-browser-session-provider';
@@ -50,6 +52,12 @@ export type { CloudBrowserRequestAttribution as SystemAgentCloudBrowserAttributi
 
 /** How the cloud browser handles site approval. See `cloudBrowserSiteApprovalPolicy`. */
 export type { CloudBrowserSiteApprovalPolicy as SystemAgentCloudBrowserSiteApprovalPolicy } from '../cloud-browser/cloud-browser-session-provider';
+
+/** How the cloud browser handles credential creation. See `cloudBrowserCredentialPolicy`. */
+export type { CloudBrowserCredentialPolicy as SystemAgentCloudBrowserCredentialPolicy } from '../cloud-browser/cloud-browser-session-provider';
+
+/** The credentials that a cloud browser run can create. See `cloudBrowserAllowedCredentials`. */
+export type { CloudBrowserAllowedCredentials as SystemAgentCloudBrowserAllowedCredentials } from '../cloud-browser/cloud-browser-session-provider';
 
 /** The stream chunks that a system-agent provider sees through `onChunk`. */
 export type { AgentExecutionStreamChunk, SteeredMessageEvent } from '../types/agent-steering';
@@ -552,6 +560,28 @@ export interface SystemAgentProvider<TLease = unknown> {
 	cloudBrowserSiteApprovalPolicy?(
 		agentId: string,
 	): CloudBrowserSiteApprovalPolicy | Promise<CloudBrowserSiteApprovalPolicy>;
+	/**
+	 * The credential creation policy of the cloud browser of `agentId`. Read at each
+	 * credential the browser creates. Without this hook, the user is asked for each one.
+	 */
+	cloudBrowserCredentialPolicy?(
+		agentId: string,
+	): CloudBrowserCredentialPolicy | Promise<CloudBrowserCredentialPolicy>;
+	/**
+	 * The credentials that the cloud browser run of `threadId` can create, and their project.
+	 * Without this hook, the cloud browser of this agent and its sub-agents cannot capture
+	 * secrets or create credentials. When it returns `undefined`, the run creates none.
+	 */
+	cloudBrowserAllowedCredentials?(scope: {
+		agentId: string;
+		/** The thread of the run that creates the credentials. */
+		threadId: string;
+		/** The thread of the turn that delegated the run, when a turn delegated it. */
+		parentThreadId?: string;
+	}):
+		| CloudBrowserAllowedCredentials
+		| undefined
+		| Promise<CloudBrowserAllowedCredentials | undefined>;
 	/**
 	 * Who pays for a cloud browser session that `agentId` opens. `agentId` can be
 	 * this agent or one of its sub-agents. Return `undefined` to bill the agent, as
