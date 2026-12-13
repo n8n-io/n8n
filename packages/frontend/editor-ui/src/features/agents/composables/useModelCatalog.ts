@@ -57,6 +57,7 @@ function toAgentModel(provider: AgentModelProvider, model: ModelInfo): AgentMode
 			functionCalling: model.toolCall,
 			available: true,
 		},
+		details: model,
 	};
 }
 

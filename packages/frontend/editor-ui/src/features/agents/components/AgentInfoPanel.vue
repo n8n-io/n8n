@@ -34,6 +34,10 @@ import { normalizeWebSearchForModelChange } from '../utils/nativeWebSearch';
 import { normalizePromptCachingForModelChange } from '../utils/promptCaching';
 import { normalizeReasoningForModelChange } from '../utils/reasoning';
 import AgentModelSelector from './AgentModelSelector.vue';
+import AgentModelPicker from './model-picker/AgentModelPicker.vue';
+import { toPickerModels } from './model-picker/modelPicker.utils';
+import { useAgentModelPickerFlag } from '@/features/agents/composables/useAgentModelPickerFlag';
+import { useCredentialsStore } from '@/features/credentials/credentials.store';
 
 const props = withDefaults(
 	defineProps<{
@@ -71,6 +75,8 @@ const { getModelInfo, ensureLoaded, getModelsForPicker, getDefaultModelForPicker
 	useModelCatalog();
 
 const projectId = useAgentProjectId(() => props.projectId);
+const isModelPickerEnabled = useAgentModelPickerFlag();
+const credentialsStore = useCredentialsStore();
 
 const { credentialsByProvider, selectCredential } = useAgentModelCredentials(
 	usersStore.currentUserId ?? 'anonymous',
@@ -147,6 +153,26 @@ const selectedAgent = computed<AgentModelOption | null>(() => {
 			available: true,
 		},
 	};
+});
+
+const pickerRows = computed(() => toPickerModels(pickerModels.value));
+
+/** The resolver's default for the first provider that has one. The new picker recommends it. */
+const defaultModelKey = computed(() => {
+	for (const provider of AGENT_MODEL_PROVIDERS) {
+		const model = getDefaultModelForPicker(effectiveCredentials.value, provider);
+		if (model) return `${model.provider}/${model.model}`;
+	}
+	return undefined;
+});
+
+const selectedCredentialName = computed(() => {
+	const provider = selectedAgent.value?.provider;
+	const credentialId = provider ? pickerCredentials.value?.[provider] : undefined;
+	if (!credentialId) return undefined;
+	return credentialId === AI_GATEWAY_MANAGED_TAG
+		? i18n.baseText('aiGateway.credentialMode.n8nConnect.title')
+		: credentialsStore.getCredentialById(credentialId)?.name;
 });
 
 function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' = 'user') {
@@ -258,6 +284,7 @@ function onSelectCredential(provider: AgentModelProvider, credentialId: string |
 const instructions = ref(props.config?.instructions ?? '');
 const instructionsEditor = ref<InstanceType<typeof N8nMarkdownEditor>>();
 const modelSelector = ref<InstanceType<typeof AgentModelSelector>>();
+const modelPicker = ref<InstanceType<typeof AgentModelPicker>>();
 
 // Keep the local editor stable while external config updates arrive.
 watch(
@@ -276,7 +303,7 @@ function focusInstructions() {
 }
 
 function focusModel() {
-	modelSelector.value?.open();
+	(modelPicker.value ?? modelSelector.value)?.open();
 }
 
 function onInstructionsInput(value: string) {
@@ -309,7 +336,20 @@ defineExpose({ focusInstructions, focusModel });
 							{{ i18n.baseText('agents.builder.agent.model.description') }}
 						</N8nText>
 					</div>
+					<AgentModelPicker
+						v-if="isModelPickerEnabled"
+						ref="modelPicker"
+						:disabled="props.disabled"
+						:models="pickerRows"
+						:selected="selectedAgent"
+						:credential-name="selectedCredentialName"
+						:default-model-key="defaultModelKey"
+						:is-loading="isLoading"
+						data-testid="agent-model-picker"
+						@change="onModelChange"
+					/>
 					<AgentModelSelector
+						v-else
 						ref="modelSelector"
 						:disabled="props.disabled"
 						:selected-model="selectedAgent"
