@@ -385,6 +385,19 @@ describe('createCloudBrowserTools', () => {
 			expect(execute).not.toHaveBeenCalled();
 		});
 
+		it.each([{ allowed: undefined }, { allowed: { projectId: 'project-1', credentials: [] } }])(
+			'captures nothing when the run lists no credentials ($allowed)',
+			async ({ allowed }) => {
+				allowedCredentials = allowed;
+				const execute = openSessionWith('browser_capture_secret', { content: [] });
+
+				expect(await callTool('browser_capture_secret', captureInput)).toEqual(
+					failedWith('This task has no credentials to create.'),
+				);
+				expect(execute).not.toHaveBeenCalled();
+			},
+		);
+
 		it('captures nothing when the thread has no session', async () => {
 			expect(await callTool('browser_capture_secret', captureInput)).toEqual(
 				failedWith(
@@ -596,9 +609,9 @@ describe('createCloudBrowserTools', () => {
 			},
 			{
 				resolveData: { auth: { name: 'Authorization', value: 'apiKey' } },
-				reference: 'resolveData.auth.name is "Authorization"',
+				reference: 'resolveData.auth.name is a string',
 			},
-			{ resolveData: { apiKey: 'token' }, reference: 'resolveData.apiKey is "token"' },
+			{ resolveData: { apiKey: 'sk-typed-by-model' }, reference: 'resolveData.apiKey is a string' },
 			{ resolveData: { apiKey: 5 }, reference: 'resolveData.apiKey is a number' },
 		])(
 			'does not ask when $reference, which is not a captured field',
@@ -612,6 +625,29 @@ describe('createCloudBrowserTools', () => {
 				);
 				expect(suspend).not.toHaveBeenCalled();
 				expect(execute).not.toHaveBeenCalled();
+			},
+		);
+
+		it('does not repeat a value of resolveData that is not a captured field', async () => {
+			const output = await callTool('browser_create_credential', {
+				...createInput,
+				resolveData: { apiKey: 'sk-typed-by-model' },
+			});
+
+			expect(JSON.stringify(output)).not.toContain('sk-typed-by-model');
+		});
+
+		it.each([{ resolveData: undefined }, { resolveData: {} }, { resolveData: { auth: {} } }])(
+			'does not ask about a credential without a secret field, with resolveData $resolveData',
+			async ({ resolveData }) => {
+				expect(
+					await callTool('browser_create_credential', { ...createInput, resolveData }),
+				).toEqual(
+					failedWith(
+						'resolveData has no captured field. Put each secret field of the credential in resolveData, as the name of a field that you captured with browser_capture_secret.',
+					),
+				);
+				expect(suspend).not.toHaveBeenCalled();
 			},
 		);
 

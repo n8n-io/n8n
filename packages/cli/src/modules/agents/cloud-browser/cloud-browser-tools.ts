@@ -58,6 +58,7 @@ import {
 import { getRunOperationContext } from '../utils/run-operation-context';
 
 const CREATE_CREDENTIAL_TOOL_NAME = 'browser_create_credential';
+const CAPTURE_SECRET_TOOL_NAME = 'browser_capture_secret';
 
 const START_SESSION_DESCRIPTION =
 	'Open a new cloud browser session and load a URL in it. ' +
@@ -110,6 +111,8 @@ const BLOCKED_BY_ADMIN_MESSAGE = 'Browser access blocked by admin';
 const NOT_AVAILABLE_MESSAGE = 'The browser is not available in this run.';
 const CREDENTIAL_BLOCKED_BY_ADMIN_MESSAGE = 'Credential creation blocked by admin';
 const NO_CREDENTIALS_TO_CREATE_MESSAGE = 'This task has no credentials to create.';
+const NO_SECRET_FIELDS_MESSAGE =
+	'resolveData has no captured field. Put each secret field of the credential in resolveData, as the name of a field that you captured with browser_capture_secret.';
 const CREDENTIAL_NOT_SAVED_MESSAGE = 'n8n could not save the credential.';
 const TOOL_NOT_AVAILABLE_MESSAGE = 'This browser tool is not available.';
 const TOOL_FAILED_MESSAGE = 'The browser tool failed.';
@@ -377,8 +380,12 @@ export async function createCloudBrowserTools({
 				),
 			};
 		}
+		// The user must not approve a credential without its secrets.
+		if (!resolveData || !hasLeaf(resolveData)) {
+			return { stop: errorResult(NO_SECRET_FIELDS_MESSAGE) };
+		}
 		// The toolkit would refuse the call after the user approved it.
-		const notCaptured = resolveData && firstNotCapturedLeaf(resolveData, captured);
+		const notCaptured = firstNotCapturedLeaf(resolveData, captured);
 		if (notCaptured) return { stop: errorResult(notCapturedMessage(notCaptured)) };
 		if (!approved) {
 			const sourceHostnames = sessions.secretSourceHostnames(threadId, credentialsKey);
@@ -444,6 +451,13 @@ export async function createCloudBrowserTools({
 					return errorResult(OTHER_WINDOW_MESSAGE);
 				if (name === 'browser_tab_close' && sessions.windowCount(threadId) === 1) {
 					return errorResult(CLOSE_FIRST_WINDOW_MESSAGE);
+				}
+				// A secret is kept only for a credential that the run can create.
+				if (
+					name === CAPTURE_SECRET_TOOL_NAME &&
+					!(await credentials?.allowed(threadId))?.credentials.length
+				) {
+					return errorResult(NO_CREDENTIALS_TO_CREATE_MESSAGE);
 				}
 				let toolkitContext = toolkitContextOf(threadId, adapter.getPageUrl(activePageId));
 				if (name === CREATE_CREDENTIAL_TOOL_NAME) {
@@ -751,16 +765,21 @@ function firstNotCapturedLeaf(
 	return undefined;
 }
 
+/** Whether the record has a value that is not an object, at any depth. */
+function hasLeaf(record: Record<string, unknown>): boolean {
+	return Object.values(record).some((value) => !isRecord(value) || hasLeaf(value));
+}
+
+/** Names the kind of value only: the model can have put a secret there by mistake. */
 function notCapturedMessage({ path, value }: { path: string; value: unknown }): string {
-	const reference =
-		typeof value === 'string'
-			? `"${value}"`
-			: Array.isArray(value)
-				? 'a list'
-				: value === null
-					? 'null'
-					: `a ${typeof value}`;
-	return `resolveData.${path} is ${reference}, which is not a captured field. Each value in resolveData must be a field that you captured with browser_capture_secret. Put values that are not secret in data.`;
+	return `resolveData.${path} is ${kindOf(value)}, which is not a captured field. Each value in resolveData must be a field that you captured with browser_capture_secret. Put values that are not secret in data.`;
+}
+
+/** The kind of a JSON value, for example "a string" or "a list". */
+function kindOf(value: unknown): string {
+	if (value === null) return 'null';
+	if (Array.isArray(value)) return 'a list';
+	return `a ${typeof value}`;
 }
 
 /** Names the credential and the sites that its secrets came from, so the user can check them. */

@@ -1203,6 +1203,13 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				};
 			}
 			for (const { type, name } of credentials) {
+				// The name goes to the browser agent as it is, and must match the call exactly.
+				if (scrubSecretsInText(name) !== name) {
+					return {
+						status: 'rejected',
+						message: 'A credential name contains what looks like a secret. Use a name without it.',
+					};
+				}
 				const fields = await getCredentialFields(type);
 				if (fields.length === 0) {
 					return {

@@ -478,7 +478,8 @@ export class CloudBrowserSessionManager {
 		if (!connected) return;
 		this.sessions.delete(threadId);
 		clearTimeout(connected.idleTimer);
-		// A call that still holds the buffer must not find the secrets after the session ended.
+		// A call that still holds the buffer or its fields must not find the secrets after the session ended.
+		for (const { fields } of connected.secrets.values()) fields.clear();
 		connected.secrets.clear();
 		// The session ends with its connection, also when the provider cannot be reached.
 		try {

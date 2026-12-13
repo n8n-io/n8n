@@ -124,7 +124,7 @@ describe('CloudBrowserCredentialService', () => {
 		);
 	});
 
-	it('reports the saved credential, and logs no message, when its project cannot be read', async () => {
+	it('reports the saved credential, and logs a warning, when its project cannot be read', async () => {
 		credentialsService.findCredentialOwningProject.mockRejectedValue(new Error('db down'));
 
 		const result = await service.create('user-1', 'team-project-1', payload);

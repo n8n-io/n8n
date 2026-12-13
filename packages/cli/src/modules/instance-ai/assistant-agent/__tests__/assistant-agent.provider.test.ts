@@ -1022,6 +1022,38 @@ describe('AssistantAgentProvider', () => {
 					expect(turn.startBackgroundJob).not.toHaveBeenCalled();
 				},
 			);
+
+			it('refuses a credential name that contains what looks like a secret, and does not repeat it', async () => {
+				const turn = startTurn();
+				const cloudBrowser = await cloudBrowserOf(turn, { createCredential: 'require_approval' });
+				const name = 'OpenAI sk-proj-abcdefghijklmnopqrstuvwx1234';
+
+				const result = await cloudBrowser.startTask(
+					{ ...task, credentialsToCreate: [{ type: 'openAiApi', name }] },
+					runOptions(),
+				);
+
+				expect(result).toEqual({
+					status: 'rejected',
+					message: 'A credential name contains what looks like a secret. Use a name without it.',
+				});
+				expect(turn.startBackgroundJob).not.toHaveBeenCalled();
+			});
+
+			it.each(['Ledgerly API key (n8n)', 'Slack Bot Token', 'Stripe secret key'])(
+				'starts a task for the credential name %s',
+				async (name) => {
+					const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
+					const cloudBrowser = await cloudBrowserOf(turn, { createCredential: 'require_approval' });
+
+					await cloudBrowser.startTask(
+						{ ...task, credentialsToCreate: [{ type: 'openAiApi', name }] },
+						runOptions(),
+					);
+
+					expect(turn.startBackgroundJob).toHaveBeenCalledOnce();
+				},
+			);
 		});
 
 		it('refuses a task when the browser was turned off after the turn started, and starts no job', async () => {

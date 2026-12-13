@@ -621,6 +621,28 @@ describe('CloudBrowserSessionManager', () => {
 			expect(manager.secretsBuffer('thread-1')).toBeUndefined();
 		});
 
+		it('keeps a capture through the buffer of an ended session out of the next session', async () => {
+			await manager.start(scope);
+			const oldBuffer = manager.secretsBuffer('thread-1', 'old.example.com');
+			await manager.release('thread-1');
+			await manager.start(scope);
+
+			oldBuffer?.capture('openai', 'apiKey', 'sk-late');
+
+			expect(manager.secretsBuffer('thread-1')?.getFields('openai')).toBeUndefined();
+			expect(manager.secretSourceHostnames('thread-1', 'openai')).toEqual([]);
+		});
+
+		it('empties the fields that a call still holds when its session ends', async () => {
+			await manager.start(scope);
+			manager.secretsBuffer('thread-1')?.capture('openai', 'apiKey', 'sk-1');
+			const fields = manager.secretsBuffer('thread-1')?.getFields('openai');
+
+			await manager.release('thread-1');
+
+			expect(fields?.size).toBe(0);
+		});
+
 		it('empties the buffer when the run of the thread ends', async () => {
 			await manager.start(scope);
 			const buffer = manager.secretsBuffer('thread-1');
