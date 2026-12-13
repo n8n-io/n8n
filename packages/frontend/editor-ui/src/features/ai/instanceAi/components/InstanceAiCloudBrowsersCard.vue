@@ -12,7 +12,11 @@ import {
 	CloudBrowserLiveViewsKey,
 	embeddedLiveViewUrl,
 } from '../composables/useCloudBrowserLiveViews';
-import { CloudBrowserTasksKey, type CloudBrowserTask } from '../composables/useCloudBrowserTasks';
+import {
+	CloudBrowserTasksKey,
+	userHasControl,
+	type CloudBrowserTask,
+} from '../composables/useCloudBrowserTasks';
 import { useThread } from '../instanceAi.store';
 
 const i18n = useI18n();
@@ -66,14 +70,8 @@ function stopTask(taskId: string) {
 	else void thread?.cancelBackgroundTask(taskId);
 }
 
-/**
- * The user has control of the browser already: the request came with control, or the live view
- * says so after the user took over.
- */
 function hasControl(task: CloudBrowserTask): boolean {
-	if (task.userAction?.userHasControl) return true;
-	const view = liveViews?.get(task.taskId);
-	return view?.status === 'live' && view.userHasTakenOver === true;
+	return userHasControl(task, liveViews?.get(task.taskId));
 }
 
 function subtitleOf(task: CloudBrowserTask): string {

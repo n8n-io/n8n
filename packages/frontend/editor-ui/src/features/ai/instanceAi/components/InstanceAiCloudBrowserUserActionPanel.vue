@@ -8,7 +8,7 @@ import { useI18n } from '@n8n/i18n';
 import { computed, inject } from 'vue';
 
 import { CloudBrowserLiveViewsKey } from '../composables/useCloudBrowserLiveViews';
-import { CloudBrowserTasksKey } from '../composables/useCloudBrowserTasks';
+import { CloudBrowserTasksKey, userHasControl } from '../composables/useCloudBrowserTasks';
 
 const i18n = useI18n();
 // The Instance AI view and the Assistant view both provide their tasks.
@@ -41,15 +41,9 @@ const items = computed<SetupPanelItem[]>(() =>
 	),
 );
 
-/**
- * The user has control of the browser already: the request came with control, or the live view
- * says so after the user took over.
- */
 function hasControl(taskId: string): boolean {
 	const task = tasks?.value.find((candidate) => candidate.taskId === taskId);
-	if (task?.userAction?.userHasControl) return true;
-	const view = liveViews?.get(taskId);
-	return view?.status === 'live' && view.userHasTakenOver === true;
+	return userHasControl(task, liveViews?.get(taskId));
 }
 </script>
 

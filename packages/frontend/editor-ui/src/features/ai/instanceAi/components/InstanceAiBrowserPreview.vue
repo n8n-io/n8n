@@ -139,11 +139,17 @@ const note = ref('');
 /** The user took over without the agent asking, so the agent does not know what they changed. */
 const isUserTakeover = computed(() => hasControl.value && !props.userAction);
 
+/** The browser is gone, for example after a restart, so there is nothing to control. */
+const isSessionGone = computed(() => {
+	const status = liveView.value?.status;
+	return status === 'disconnected' || status === 'not-found' || status === 'no-session';
+});
+
 // A request that comes with control gives the user control at once, before the live view loads.
 watch(
 	() => props.userAction?.userHasControl === true,
 	(userHasControl) => {
-		if (userHasControl && control) hasControl.value = true;
+		if (userHasControl && control && !isSessionGone.value) hasControl.value = true;
 	},
 	{ immediate: true },
 );
@@ -159,13 +165,9 @@ watch(
 	{ immediate: true },
 );
 
-// The browser closed, so there is nothing left to control.
-watch(
-	() => liveView.value?.status,
-	(status) => {
-		if (status === 'disconnected' || status === 'not-found') hasControl.value = false;
-	},
-);
+watch(isSessionGone, (isGone) => {
+	if (isGone) hasControl.value = false;
+});
 
 // Control ended, so the questions about what changed and about the login no longer apply.
 watch(hasControl, (inControl) => {

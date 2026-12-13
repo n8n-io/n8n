@@ -1,6 +1,7 @@
 import type { InstanceAiAgentNode } from '@n8n/api-types';
 import { computed, type ComputedRef, type InjectionKey } from 'vue';
 
+import type { CloudBrowserLiveView } from './useCloudBrowserLiveViews';
 import { isCloudBrowserAgent } from '../cloudBrowserAgents';
 import { useThread, type ThreadRuntime } from '../instanceAi.store';
 
@@ -44,6 +45,18 @@ function sessionKeyOf(node: InstanceAiAgentNode): string {
 	const sessionId = started.at(-1)?.toolCallId;
 	if (!sessionId) return '';
 	return `${sessionId}:${node.cloudBrowserWindowChanges ?? 0}`;
+}
+
+/**
+ * Whether the user has control of the task's browser: the agent's request came with control, or
+ * the live view says that the user took over.
+ */
+export function userHasControl(
+	task: CloudBrowserTask | undefined,
+	view: CloudBrowserLiveView | undefined,
+): boolean {
+	if (task?.userAction?.userHasControl) return true;
+	return view?.status === 'live' && view.userHasTakenOver === true;
 }
 
 function userActionOf(node: InstanceAiAgentNode): CloudBrowserTask['userAction'] {

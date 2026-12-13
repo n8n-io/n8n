@@ -237,6 +237,28 @@ describe('InstanceAiBrowserPreview', () => {
 			);
 		});
 
+		// After a restart, the job still waits with the request, but the browser is gone.
+		it('gives no control with the request when the browser is already gone', () => {
+			const { queryByTestId } = render(
+				{ status: 'no-session' },
+				{ userAction: { ...userAction, userHasControl: true } },
+			);
+
+			expect(queryByTestId('instance-ai-browser-preview-done')).not.toBeInTheDocument();
+		});
+
+		it('ends the control that came with the request when the browser turns out to be gone', async () => {
+			const { queryByTestId, liveViews } = render(
+				{ status: 'loading' },
+				{ userAction: { ...userAction, userHasControl: true } },
+			);
+
+			liveViews.set('task-1', { status: 'no-session' });
+			await flushPromises();
+
+			expect(queryByTestId('instance-ai-browser-preview-done')).not.toBeInTheDocument();
+		});
+
 		it('offers no take over where the view gives no control of the browser', () => {
 			const { getByTestId, queryByTestId } = render(live, {}, { withControl: false });
 
