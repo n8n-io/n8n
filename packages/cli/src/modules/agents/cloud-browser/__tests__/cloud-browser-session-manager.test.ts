@@ -490,18 +490,6 @@ describe('CloudBrowserSessionManager', () => {
 			expect(manager.markAgentWaitingForUser('thread-1')).toBe(false);
 		});
 
-		it('keeps the notes of a job for its result, and gives them once', () => {
-			manager.addNoteForAssistant('job-1', 'Use the work account.');
-			manager.addNoteForAssistant('job-1', 'Then open Settings.');
-
-			expect(manager.drainNotesForAssistant('job-1')).toEqual([
-				'Use the work account.',
-				'Then open Settings.',
-			]);
-			expect(manager.drainNotesForAssistant('job-1')).toEqual([]);
-			expect(manager.drainNotesForAssistant('job-2')).toEqual([]);
-		});
-
 		it('gives each note of the user once', async () => {
 			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
 			await manager.start(scope);
@@ -510,9 +498,9 @@ describe('CloudBrowserSessionManager', () => {
 			manager.returnControlToAgent('thread-1', 'Use the work account.');
 			manager.returnControlToAgent('thread-1');
 
-			expect(manager.drainNotesForBrowserAgent('thread-1')).toEqual(['Use the work account.']);
-			expect(manager.drainNotesForBrowserAgent('thread-1')).toEqual([]);
-			expect(manager.drainNotesForBrowserAgent('thread-2')).toEqual([]);
+			expect(manager.drainUserNotes('thread-1')).toEqual(['Use the work account.']);
+			expect(manager.drainUserNotes('thread-1')).toEqual([]);
+			expect(manager.drainUserNotes('thread-2')).toEqual([]);
 		});
 
 		it('keeps the note of the user when the session closed before they gave control back', async () => {
@@ -524,8 +512,8 @@ describe('CloudBrowserSessionManager', () => {
 
 			manager.returnControlToAgent('thread-1', 'Use the work account.');
 
-			expect(manager.drainNotesForBrowserAgent('thread-1')).toEqual(['Use the work account.']);
-			expect(manager.drainNotesForBrowserAgent('thread-1')).toEqual([]);
+			expect(manager.drainUserNotes('thread-1')).toEqual(['Use the work account.']);
+			expect(manager.drainUserNotes('thread-1')).toEqual([]);
 		});
 
 		it('tells the agent to wait once each time the user takes control and nothing waits for them', async () => {

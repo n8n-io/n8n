@@ -86,16 +86,10 @@ export class CloudBrowserSessionManager {
 	private readonly closedReasons = new Map<string, CloudBrowserSessionClosedReason>();
 
 	/**
-	 * The user's notes for the browser agent's next step. Kept by thread, so a note still
-	 * reaches the agent when the session closed before the user gave control back.
+	 * What the user wrote about what they did, for the agent's next step. Kept by thread, so a
+	 * note still reaches the agent when the session closed before the user gave control back.
 	 */
-	private readonly notesForBrowserAgent = new Map<string, string[]>();
-
-	/**
-	 * The same notes by background job, for the Assistant. It reads them with the job's result,
-	 * so it knows that the notes came from the user.
-	 */
-	private readonly notesForAssistant = new Map<string, string[]>();
+	private readonly userNotes = new Map<string, string[]>();
 
 	constructor(
 		private readonly aiGatewayProvider: AiGatewayCloudBrowserSessionProvider,
@@ -217,33 +211,17 @@ export class CloudBrowserSessionManager {
 	 * before its next step, also when the session closed.
 	 */
 	returnControlToAgent(threadId: string, note?: string) {
-		if (note)
-			this.notesForBrowserAgent.set(threadId, [
-				...(this.notesForBrowserAgent.get(threadId) ?? []),
-				note,
-			]);
+		if (note) this.userNotes.set(threadId, [...(this.userNotes.get(threadId) ?? []), note]);
 		const connected = this.sessions.get(threadId);
 		if (!connected) return;
 		connected.sessionControl = AGENT_CONTROL;
 		this.scheduleIdleRelease(connected);
 	}
 
-	/** Keeps a note of the user for the result of the job, for the agent that started the job. */
-	addNoteForAssistant(jobId: string, note: string) {
-		this.notesForAssistant.set(jobId, [...(this.notesForAssistant.get(jobId) ?? []), note]);
-	}
-
-	/** Returns the notes that the user wrote in the job, once. */
-	drainNotesForAssistant(jobId: string): string[] {
-		const notes = this.notesForAssistant.get(jobId) ?? [];
-		this.notesForAssistant.delete(jobId);
-		return notes;
-	}
-
 	/** Returns the notes that the user wrote since the last call, once each. */
-	drainNotesForBrowserAgent(threadId: string): string[] {
-		const notes = this.notesForBrowserAgent.get(threadId) ?? [];
-		this.notesForBrowserAgent.delete(threadId);
+	drainUserNotes(threadId: string): string[] {
+		const notes = this.userNotes.get(threadId) ?? [];
+		this.userNotes.delete(threadId);
 		return notes;
 	}
 

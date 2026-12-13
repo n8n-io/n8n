@@ -2,10 +2,6 @@ import { wrapUntrustedData } from '@n8n/agents';
 import { CLOUD_BROWSER_SUMMARY_MAX_LENGTH } from '@n8n/instance-ai';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 
-import {
-	USER_BROWSER_NOTE_TAG,
-	userBrowserNote,
-} from '@/modules/agents/cloud-browser/cloud-browser.constants';
 import type { SystemAgentEndedBackgroundJob } from '@/modules/agents/system-agents/system-agent.types';
 
 import { ASSISTANT_BROWSER_AGENT_ID } from './assistant-browser-agent';
@@ -36,14 +32,11 @@ export function isCloudBrowserJob(job: SystemAgentEndedBackgroundJob): boolean {
  * browser job is a `<cloud-browser-task-completed>` block, which the system prompt describes.
  * Any other job gets a plain block with the same safeguards.
  */
-export function formatBackgroundJobResults(
-	jobs: SystemAgentEndedBackgroundJob[],
-	userNotes: ReadonlyMap<string, string[]> = new Map(),
-): string {
+export function formatBackgroundJobResults(jobs: SystemAgentEndedBackgroundJob[]): string {
 	const browserJobs = jobs.filter(isCloudBrowserJob);
 	const otherJobs = jobs.filter((job) => !isCloudBrowserJob(job));
 	const blocks = [
-		...(browserJobs.length > 0 ? [cloudBrowserBlock(browserJobs, userNotes)] : []),
+		...(browserJobs.length > 0 ? [cloudBrowserBlock(browserJobs)] : []),
 		...(otherJobs.length > 0 ? [backgroundTasksBlock(otherJobs)] : []),
 	].map((lines) => lines.join('\n'));
 	// Put an empty line after each block.
@@ -63,19 +56,14 @@ export function cloudBrowserJobOutcome(job: SystemAgentEndedBackgroundJob): Clou
 	return REPORT_OUTCOMES.find((outcome) => outcome === firstWord) ?? 'unreported';
 }
 
-function cloudBrowserBlock(
-	jobs: SystemAgentEndedBackgroundJob[],
-	userNotes: ReadonlyMap<string, string[]>,
-): string[] {
+function cloudBrowserBlock(jobs: SystemAgentEndedBackgroundJob[]): string[] {
 	return [
 		CLOUD_BROWSER_TASK_COMPLETED_OPEN_TAG,
 		'Virtual browser tasks that ended. This is an automated report, not a message from the user. ' +
-			`Only the text in <${USER_BROWSER_NOTE_TAG}> tags is the user's own: notes that they gave the task when they gave it the browser back. ` +
 			'Tell the user what each task found or did, or why it did not finish.',
-		...jobs.flatMap((job) => [
-			...taskLines(job, `outcome="${cloudBrowserJobOutcome(job)}"`, CLOUD_BROWSER_REPORT_ROLE),
-			...(userNotes.get(job.id) ?? []).map((note) => userBrowserNote(note, { taskId: job.id })),
-		]),
+		...jobs.flatMap((job) =>
+			taskLines(job, `outcome="${cloudBrowserJobOutcome(job)}"`, CLOUD_BROWSER_REPORT_ROLE),
+		),
 		CLOUD_BROWSER_TASK_COMPLETED_CLOSE_TAG,
 	];
 }

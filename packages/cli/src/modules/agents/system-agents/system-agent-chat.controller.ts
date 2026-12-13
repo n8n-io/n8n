@@ -505,8 +505,6 @@ export class SystemAgentChatController {
 		} else if (job.childThreadId) {
 			this.cloudBrowserSessions.returnControlToAgent(job.childThreadId, payload.note);
 		}
-		// The agent that started the job reads the note with the result, as the user's words.
-		if (payload.note) this.cloudBrowserSessions.addNoteForAssistant(job.id, payload.note);
 		return { userInControl: false };
 	}
 

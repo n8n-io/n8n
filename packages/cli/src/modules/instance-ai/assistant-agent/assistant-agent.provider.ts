@@ -68,7 +68,6 @@ import type {
 	SystemAgentTurnOutcome,
 	SystemAgentUserStopScope,
 } from '@/modules/agents/system-agents/system-agent.types';
-import { CloudBrowserSessionManager } from '@/modules/agents/cloud-browser/cloud-browser-session-manager';
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -235,7 +234,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly usageService: AssistantUsageService,
 		private readonly eventService: EventService,
 		private readonly postHogClient: PostHogClient,
-		private readonly cloudBrowserSessions: CloudBrowserSessionManager,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
@@ -303,10 +301,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				duration_ms: job.settledAt ? job.settledAt.getTime() - job.createdAt.getTime() : null,
 			});
 		}
-		const userNotes = new Map(
-			jobs.map((job) => [job.id, this.cloudBrowserSessions.drainNotesForAssistant(job.id)]),
-		);
-		return formatBackgroundJobResults(jobs, userNotes);
+		return formatBackgroundJobResults(jobs);
 	}
 
 	/** A sub-agent runs on the main model of the thread's owner, as a turn does. */
