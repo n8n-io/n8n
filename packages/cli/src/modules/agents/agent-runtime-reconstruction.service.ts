@@ -9,6 +9,8 @@ import {
 	RECALL_MEMORY_TOOL_NAME,
 	WRITE_TODOS_TOOL_NAME,
 	type Agent as RuntimeAgent,
+	type AgentDbMessage,
+	type AgentInputBoundary,
 	type CreateDelegateSubAgentToolOptions,
 	BuiltTool,
 	createModel,
@@ -193,6 +195,11 @@ export interface ReconstructedAgentRuntime {
 	 * guardrail uses the approval response.
 	 */
 	guardrailApproval?: ToolGuardrailApprovalContext;
+	/** Messages to add before the agent's next step in a thread. Absent when nothing adds input. */
+	getPendingInputMessages?: (
+		threadId: string,
+		boundary: AgentInputBoundary,
+	) => Promise<AgentDbMessage[]>;
 }
 
 export interface SubAgentDelegationConfig {
