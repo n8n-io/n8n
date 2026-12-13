@@ -1,6 +1,6 @@
 # Component specification
 
-A flexible dropdown menu component that provides contextual actions and options. It combines the functionality of `ActionDropdown` and `ActionToggle`, offering a unified interface for dropdown menus across n8n.
+A flexible dropdown menu component that provides contextual actions and options. It powers `ActionDropdown` and offers a unified interface for dropdown menus across n8n.
 
 It's built on Reka UI's `DropdownMenu` for accessibility and interaction patterns.
 
@@ -464,28 +464,6 @@ const items = ref([
     </N8nBadge>
   </template>
 </N8nDropdownMenu>
-```
-
-### From ActionToggle
-
-```vue
-<!-- Before -->
-<N8nActionToggle
-  :actions="actions"
-  placement="bottom"
-  :loading="loading"
-  :loading-row-count="3"
-  @action="onAction"
-/>
-
-<!-- After -->
-<N8nDropdownMenu
-  :items="actions"
-  placement="bottom"
-  :loading="loading"
-  :loading-item-count="3"
-  @select="onAction"
-/>
 ```
 
 ## Implementation Notes

@@ -12,7 +12,11 @@ import { getExperimentTelemetryPayload } from '@/experiments/utils';
 
 import { RECOMMENDED_SKILLS, type RecommendedSkillId } from './recommendedSkills';
 
-export type RecommendedSkillsEntryPoint = 'empty_state' | 'create_menu' | 'agent_skill_modal';
+export type RecommendedSkillsEntryPoint =
+	| 'empty_state'
+	| 'create_menu'
+	| 'agent_skill_modal'
+	| 'mcp_server_skill_modal';
 
 /** The IDs of the skills that the user created from each recommended skill. */
 type AddedRecommendedSkills = Partial<Record<RecommendedSkillId, string[]>>;

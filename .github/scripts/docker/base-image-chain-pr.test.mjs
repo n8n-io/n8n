@@ -230,6 +230,7 @@ describe('renderBody', () => {
 		);
 		assert.match(body, /\[publish run\]\(https:\/\/github\.com\/n8n-io\/n8n\/actions\/runs\/2\)/);
 		assert.match(body, /\| `RUNTIME_IMAGE` \| `n8nio\/base:26@a` \| `n8nio\/base:26-x@b` \|/);
+		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
 	});
 
 	it('explains that the Node update pins all images together', () => {

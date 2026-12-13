@@ -272,6 +272,7 @@ async function mountSelector(
 	extraProps: {
 		credentialModalAppendToBody?: boolean;
 		boundCredentialId?: string | null;
+		requireBoundManagedCredential?: boolean;
 		selectedModel?: AgentModelOption | null;
 		modelsByProvider?: AgentModelsByProvider;
 	} = {},
@@ -727,6 +728,45 @@ describe('AgentModelSelector', () => {
 		expect(dropdown.props('credentialsMissing')).toBe(false);
 		// Shown as plain text (like an own credential name), not a custom badge.
 		expect(dropdown.props('selectedCredentialName')).toBe('Gateway credits');
+	});
+
+	it('flags credentials missing for the main model when the managed default is not bound', async () => {
+		const wrapper = await mountSelector(
+			{ anthropic: AI_GATEWAY_MANAGED_TAG },
+			{ boundCredentialId: null, requireBoundManagedCredential: true },
+		);
+
+		expect(getDropdown(wrapper).props('credentialsMissing')).toBe(true);
+	});
+
+	it.each([
+		{
+			label: 'main model, unbound',
+			props: { requireBoundManagedCredential: true },
+			checked: false,
+		},
+		{
+			label: 'main model, bound',
+			props: { requireBoundManagedCredential: true, boundCredentialId: AI_GATEWAY_MANAGED_TAG },
+			checked: true,
+		},
+		{ label: 'memory/sub-agent picker, unbound', props: {}, checked: true },
+	])('sets the Gateway credits row checked state ($label)', async ({ props, checked }) => {
+		aiGatewayState.isEnabled.value = true;
+		aiGatewayState.supportedTypes = new Set(['anthropicApi']);
+
+		const wrapper = await mountSelector({ anthropic: AI_GATEWAY_MANAGED_TAG }, props);
+
+		expect(getN8nCreditsItem(wrapper, 'anthropic')?.checked).toBe(checked);
+	});
+
+	it('accepts a bound managed credential for the main model', async () => {
+		const wrapper = await mountSelector(
+			{ anthropic: AI_GATEWAY_MANAGED_TAG },
+			{ boundCredentialId: AI_GATEWAY_MANAGED_TAG, requireBoundManagedCredential: true },
+		);
+
+		expect(getDropdown(wrapper).props('credentialsMissing')).toBe(false);
 	});
 
 	it('keeps the warning hidden while Gateway credits load on mount and remount', async () => {

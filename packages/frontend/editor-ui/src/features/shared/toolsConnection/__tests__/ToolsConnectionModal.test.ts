@@ -927,3 +927,30 @@ describe('tools-connection-modal slot contract', () => {
 		expect(emitted().create?.[0]).toEqual(['workflows']);
 	});
 });
+
+describe('empty slot', () => {
+	function renderWithEmptySlot(items: ToolConnectionItem[]) {
+		return renderModal({
+			props: { open: true, items, categories: ALL_CATEGORIES, detailItem: null },
+			slots: { empty: '<div data-test-id="custom-empty">Nothing here</div>' },
+			pinia: createTestingPinia(),
+		});
+	}
+
+	it('replaces the default empty message when the list is empty', () => {
+		const { getByTestId, queryByTestId } = renderWithEmptySlot([]);
+
+		expect(getByTestId('custom-empty')).toBeTruthy();
+		expect(queryByTestId('tools-connection-empty')).toBeNull();
+	});
+
+	it('keeps the no-results message when a search matches nothing', async () => {
+		const { getByPlaceholderText, getByTestId, queryByTestId } =
+			renderWithEmptySlot(realisticItems);
+
+		await fireEvent.update(getByPlaceholderText('Search all tools...'), 'zzzznomatch');
+
+		await waitFor(() => expect(getByTestId('tools-connection-empty')).toBeTruthy());
+		expect(queryByTestId('custom-empty')).toBeNull();
+	});
+});

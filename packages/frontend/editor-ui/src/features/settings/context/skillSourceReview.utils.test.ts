@@ -1,4 +1,4 @@
-import { groupByFolder } from './skillSourceReview.utils';
+import { groupByFolder, resolveBlockedDuplicate } from './skillSourceReview.utils';
 
 const at = (...locations: string[]) => locations.map((location) => ({ location }));
 
@@ -25,5 +25,102 @@ describe('groupByFolder', () => {
 
 	it('gives no group for no skills', () => {
 		expect(groupByFolder([])).toEqual([]);
+	});
+});
+
+describe('resolveBlockedDuplicate', () => {
+	const childSource = {
+		id: 'src-child',
+		label: 'n8n-io/skills / skills/n8n-workflow-lifecycle-official',
+		ref: 'main',
+		path: 'skills/n8n-workflow-lifecycle-official',
+	};
+
+	it('uses existingSource from the server even when knownSources is empty', () => {
+		expect(
+			resolveBlockedDuplicate(
+				{
+					kind: 'blocked',
+					where: 'global',
+					sourceId: childSource.id,
+					overlap: true,
+					existingSource: {
+						label: childSource.label,
+						ref: childSource.ref,
+						path: childSource.path,
+					},
+				},
+				{ path: 'skills' },
+				[],
+			),
+		).toEqual({
+			overlap: true,
+			existingLine: 'n8n-io/skills / skills/n8n-workflow-lifecycle-official · main',
+		});
+	});
+
+	it('detects an overlap from knownSources when the server omits overlap metadata', () => {
+		expect(
+			resolveBlockedDuplicate(
+				{ kind: 'blocked', where: 'global', sourceId: childSource.id },
+				{ path: '' },
+				[childSource],
+			),
+		).toEqual({
+			overlap: true,
+			existingLine: 'n8n-io/skills / skills/n8n-workflow-lifecycle-official · main',
+		});
+	});
+
+	it('treats an identical path as an exact duplicate rather than an overlap', () => {
+		expect(
+			resolveBlockedDuplicate(
+				{ kind: 'blocked', where: 'global', sourceId: childSource.id },
+				{ path: childSource.path },
+				[childSource],
+			),
+		).toEqual({
+			overlap: false,
+			existingLine: 'n8n-io/skills / skills/n8n-workflow-lifecycle-official · main',
+		});
+	});
+
+	it('keeps overlap true with no existingLine when the blocking source is not accessible', () => {
+		expect(
+			resolveBlockedDuplicate(
+				{ kind: 'blocked', where: 'global', sourceId: null, overlap: true },
+				{ path: 'skills' },
+				[childSource],
+			),
+		).toEqual({
+			overlap: true,
+			existingLine: null,
+		});
+	});
+
+	it('returns null existingLine when a matched known source has no label', () => {
+		expect(
+			resolveBlockedDuplicate(
+				{ kind: 'blocked', where: 'scope', sourceId: 'src-partial' },
+				{ path: 'skills' },
+				[{ id: 'src-partial', label: '', ref: null, path: 'skills/child' }],
+			),
+		).toEqual({
+			overlap: true,
+			existingLine: null,
+		});
+	});
+
+	it('reports no overlap when sourceId is not known and overlap is unset', () => {
+		expect(
+			resolveBlockedDuplicate(
+				{ kind: 'blocked', where: 'scope', sourceId: 'missing' },
+				{ path: '' },
+				[childSource],
+			),
+		).toEqual({
+			overlap: false,
+			existingLine: null,
+		});
 	});
 });

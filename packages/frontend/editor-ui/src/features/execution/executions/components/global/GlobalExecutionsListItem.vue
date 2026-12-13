@@ -5,7 +5,6 @@ import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
 import { useI18n } from '@n8n/i18n';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import type { PermissionsRecord } from '@n8n/permissions';
-import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { checkExhaustive } from '@/app/utils/typeGuards';
 import type { DropdownMenuItemProps, IconColor } from '@n8n/design-system';
 import type { ExecutionStatus, ExecutionSummary } from 'n8n-workflow';
@@ -14,6 +13,7 @@ import { computed, ref, useCssModule } from 'vue';
 import { N8nSpinner, type IconName } from '@n8n/design-system';
 
 import {
+	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
 	N8nDropdownMenu,
@@ -24,8 +24,12 @@ import {
 import PrivateCredentialIcon from '@/features/resolvers/components/PrivateCredentialIcon.vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import EngineBadge from '@/app/components/EngineBadge.vue';
-import { getExecutionEngine } from '@/features/execution/executions/executions.utils';
-type Command = 'retrySaved' | 'retryOriginal' | 'delete';
+import {
+	getExecutionEngine,
+	getSelfHealingBadgeLabel,
+} from '@/features/execution/executions/executions.utils';
+import type { SelfHealingResultOutcome } from '@n8n/api-types';
+type Command = 'viewFix' | 'fixWithAssistant' | 'retrySaved' | 'retryOriginal' | 'delete';
 
 const emit = defineEmits<{
 	stop: [data: ExecutionSummary];
@@ -33,6 +37,8 @@ const emit = defineEmits<{
 	retrySaved: [data: ExecutionSummary];
 	retryOriginal: [data: ExecutionSummary];
 	delete: [data: ExecutionSummary];
+	fixWithAssistant: [data: ExecutionSummary];
+	viewFix: [data: ExecutionSummary];
 	goToUpgrade: [];
 }>();
 
@@ -45,6 +51,10 @@ const props = withDefaults(
 		executionPermissions?: PermissionsRecord['execution'];
 		concurrencyCap: number;
 		isCloudDeployment?: boolean;
+		/** True when the user can open the Assistant. The menu offers it only for failed executions. */
+		canFixWithAssistant?: boolean;
+		/** The outcome of the open self-healing result for this execution, if there is one. */
+		fixOutcome?: SelfHealingResultOutcome;
 	}>(),
 	{
 		selected: false,
@@ -79,6 +89,26 @@ const isRetriable = computed(() => executionHelpers.isExecutionRetriable(props.e
 
 const actionItems = computed((): Array<DropdownMenuItemProps<Command>> => {
 	const items: Array<DropdownMenuItemProps<Command>> = [];
+	const canFix = props.canFixWithAssistant && errorStatuses.includes(props.execution.status);
+	const hasFix = props.fixOutcome !== undefined;
+	const hasLeadItem = hasFix || canFix;
+
+	// A self-healing result replaces "Fix with Assistant", so the two never show together.
+	if (hasFix) {
+		items.push({
+			id: 'viewFix',
+			label: locale.baseText('executionsList.selfHealing.viewFix'),
+			icon: { type: 'icon', value: 'inbox' },
+			testId: 'execution-view-fix-dropdown-item',
+		});
+	} else if (canFix) {
+		items.push({
+			id: 'fixWithAssistant',
+			label: locale.baseText('executionsList.fixWithAssistant'),
+			icon: { type: 'icon', value: 'n8n-assistant' },
+			testId: 'execution-fix-with-assistant-dropdown-item',
+		});
+	}
 
 	if (isRetriable.value) {
 		items.push(
@@ -87,6 +117,7 @@ const actionItems = computed((): Array<DropdownMenuItemProps<Command>> => {
 				label: locale.baseText('executionsList.retryWithCurrentlySavedWorkflow'),
 				disabled: !props.workflowPermissions.execute,
 				testId: 'execution-retry-saved-dropdown-item',
+				divided: hasLeadItem,
 			},
 			{
 				id: 'retryOriginal',
@@ -103,6 +134,7 @@ const actionItems = computed((): Array<DropdownMenuItemProps<Command>> => {
 		disabled: !props.executionPermissions.delete,
 		testId: 'execution-delete-dropdown-item',
 		destructive: true,
+		divided: hasLeadItem && !isRetriable.value,
 	});
 
 	return items;
@@ -164,12 +196,12 @@ const classes = computed(() => {
 
 const formattedStartedAtDate = computed(() => {
 	return props.execution.startedAt
-		? formatDate(props.execution.startedAt)
+		? executionHelpers.formatDate(props.execution.startedAt)
 		: locale.baseText('executionsList.startingSoon');
 });
 
 const formattedWaitTillDate = computed(() => {
-	return props.execution.waitTill ? formatDate(props.execution.waitTill) : '';
+	return props.execution.waitTill ? executionHelpers.formatDate(props.execution.waitTill) : '';
 });
 
 const formattedStoppedAtDate = computed(() => {
@@ -196,11 +228,6 @@ const statusRender = computed(() => {
 	};
 });
 
-function formatDate(fullDate: Date | string | number) {
-	const { date, time } = convertToDisplayDate(fullDate);
-	return locale.baseText('executionsList.started', { interpolate: { time, date } });
-}
-
 function onStopExecution() {
 	isStopping.value = true;
 	emit('stop', props.execution);
@@ -212,6 +239,12 @@ function onSelect() {
 
 async function handleActionItemClick(commandData: Command) {
 	switch (commandData) {
+		case 'viewFix':
+			emit('viewFix', props.execution);
+			break;
+		case 'fixWithAssistant':
+			emit('fixWithAssistant', props.execution);
+			break;
 		case 'retrySaved':
 			emit('retrySaved', props.execution);
 			break;
@@ -283,6 +316,9 @@ async function handleActionItemClick(commandData: Command) {
 					/>
 					<N8nIcon v-else size="medium" :icon="statusRender.icon" :color="statusRender.color" />
 					{{ statusRender.label }}
+					<N8nBadge v-if="fixOutcome" data-test-id="execution-self-healing-badge">
+						{{ getSelfHealingBadgeLabel(fixOutcome) }}
+					</N8nBadge>
 				</div>
 			</N8nTooltip>
 		</td>

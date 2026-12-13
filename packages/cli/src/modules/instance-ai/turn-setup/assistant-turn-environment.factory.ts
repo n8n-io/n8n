@@ -323,6 +323,7 @@ export class AssistantTurnEnvironmentFactory {
 			setupPanelEnabled,
 			setupPanelVariant,
 			folderExplorationEnabled,
+			nodeVersionChangesEnabled,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
 			workflowsInSkillsEnabled,
@@ -376,6 +377,7 @@ export class AssistantTurnEnvironmentFactory {
 			instanceContextEnabled,
 			conversationHistory,
 			folderExplorationEnabled,
+			nodeVersionChangesEnabled,
 			onboardingThread,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
@@ -488,6 +490,7 @@ export class AssistantTurnEnvironmentFactory {
 		const domainTracker = createDomainAccessTracker({
 			grantedKeys: sessionGrants,
 			persistGrant: grantSessionToolApproval,
+			trustedDomains: this.settingsService.getTrustedDomains(),
 		});
 		runtime.onDomainAccessTracker(domainTracker);
 		context.domainAccessTracker = domainTracker;

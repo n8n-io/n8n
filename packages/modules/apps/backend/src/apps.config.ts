@@ -18,6 +18,10 @@ export class AppsConfig {
 	@Env('N8N_APPS_API_RATE_LIMIT', rateLimit)
 	rateLimitApi: number = 120;
 
+	/** Maximum app sign-in requests per IP address per minute for each sign-in route in each main process. App previews in the editor also sign in through these routes. Set to 0 to disable it. */
+	@Env('N8N_APPS_AUTH_RATE_LIMIT', rateLimit)
+	rateLimitAuth: number = 60;
+
 	/** Maximum workflow executions that app API requests start and that run at the same time in each main process. An execution counts until it finishes, also after the request stops waiting for it. Requests above this limit get a "too many requests" error. Set to 0 to disable it. */
 	@Env('N8N_APPS_API_MAX_CONCURRENT_RUNS', rateLimit)
 	apiMaxConcurrentRuns: number = 20;
@@ -25,6 +29,18 @@ export class AppsConfig {
 	/** Maximum time an app API request waits for a workflow run to finish, in milliseconds. After this time the app gets the execution ID and checks the run later. */
 	@Env('N8N_APPS_API_RUN_WAIT_MS', positiveInteger.max(2 ** 31 - 1))
 	apiRunWaitMs: number = 60 * 1000;
+
+	/** Maximum agent chat turns that apps run at the same time in each main process, across all apps and visitors. Requests above this limit get a "too many requests" error. Set to 0 to disable it. */
+	@Env('N8N_APPS_AGENT_MAX_CONCURRENT_TURNS', rateLimit)
+	agentMaxConcurrentTurns: number = 20;
+
+	/** Maximum agent chat turns that one visitor of one app can run at the same time in each main process. Set to 0 to disable it. */
+	@Env('N8N_APPS_AGENT_MAX_CONCURRENT_TURNS_PER_VISITOR', rateLimit)
+	agentMaxConcurrentTurnsPerVisitor: number = 2;
+
+	/** Maximum agent chat turns that one visitor of one app can start per hour in each main process. A new message and an answer to a waiting agent each count as one turn. Set to 0 to disable it. */
+	@Env('N8N_APPS_AGENT_TURNS_PER_VISITOR_PER_HOUR', rateLimit)
+	agentTurnsPerVisitorPerHour: number = 100;
 
 	/** Maximum decoded app bundle bytes to cache in each main process. Bundles larger than this limit are served without retaining them in the cache. */
 	@Env('N8N_APPS_BUNDLE_CACHE_MAX_BYTES', positiveInteger)

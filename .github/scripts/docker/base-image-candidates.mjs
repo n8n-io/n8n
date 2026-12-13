@@ -11,8 +11,9 @@
  * the tag removes a finding, the moving tag of the line shows whether a newer
  * patch does (see classifyNoFix), and a person updates the version.
  *
- * A newer patch of the Node minor (see findNodePatch) updates all Node pins
- * and NODE_VERSION in one PR, so the Alpine and the Debian images stay aligned.
+ * A newer Node version of the pinned major (see findNodePatch) updates all
+ * Node pins and NODE_VERSION in one PR, so the Alpine and the Debian images
+ * stay aligned. A newer minor comes first, then a newer patch.
  *
  * A publisher can push a new digest of a tag more often than once a day, or
  * push a digest that fails the publisher check. When the newest digest is not
@@ -148,30 +149,37 @@ export const NODE_PINS = ['DHI_REF', 'DEBIAN_DHI_REF', 'BUILDER_IMAGE', 'DEBIAN_
 
 export const NODE_RELEASES_URL = 'https://nodejs.org/dist/index.json';
 
-const patchOf = (version) => Number(version.split('.')[2]);
+const VERSION = /^\d+\.\d+\.\d+$/;
+
+/** Compares two x.y.z versions: negative when `a` is older than `b`. */
+export function compareVersions(a, b) {
+	const [x, y] = [a, b].map((version) => version.split('.').map(Number));
+	return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+}
+
+/** The kind of a Node update: `minor` when the minor changes, else `patch`. */
+export const updateKindOf = (from, to) =>
+	from.split('.')[1] === to.split('.')[1] ? 'patch' : 'minor';
 
 /**
- * The patches of the same Node minor that are newer than `current`, newest
- * first. `releases` is the release list of nodejs.org.
+ * The Node versions of the same major that are newer than `current`, newest
+ * first, so the newest patch of a newer minor comes before a newer patch of
+ * the current minor. `releases` is the release list of nodejs.org.
  */
-export function newerPatches(releases, current) {
-	const [major, minor] = current.split('.');
+export function newerVersions(releases, current) {
+	const [major] = current.split('.');
 	return releases
 		.map((release) => ({
 			version: String(release.version).replace(/^v/, ''),
 			security: release.security === true,
 		}))
-		.filter(({ version }) => {
-			const parts = version.split('.');
-			return (
-				parts.length === 3 &&
-				parts[0] === major &&
-				parts[1] === minor &&
-				/^\d+$/.test(parts[2]) &&
-				patchOf(version) > patchOf(current)
-			);
-		})
-		.sort((a, b) => patchOf(b.version) - patchOf(a.version));
+		.filter(
+			({ version }) =>
+				VERSION.test(version) &&
+				version.split('.')[0] === major &&
+				compareVersions(version, current) > 0,
+		)
+		.sort((a, b) => compareVersions(b.version, a.version));
 }
 
 /** The tag of a Node pin for another version: 26.13.0-alpine3.24-dev -> 26.13.1-alpine3.24-dev. */
@@ -180,12 +188,15 @@ export function retag(tag, from, to) {
 }
 
 /**
- * The newest patch of the Node minor that every Node pin publishes.
+ * The newest Node version of the pinned major that every Node pin publishes:
+ * the newest patch of a newer minor (26.13.1 -> 26.14.2), or else a newer patch
+ * of the pinned minor (26.13.1 -> 26.13.2). A new major stays a manual change.
  * `resolve(repository, tag)` returns the digest of a tag, or null. Returns null
- * when nodejs.org has no newer patch. Otherwise `pins` holds the new tag and
- * digest of each pin (empty when no newer patch is complete), and `waiting`
- * holds the newest patch and the tags that it waits for. `security` tells
- * whether nodejs.org marks a patch up to `to` as a security release.
+ * when nodejs.org has no newer version. Otherwise `pins` holds the new tag and
+ * digest of each pin (empty when no newer version is complete), `kind` is
+ * `minor` or `patch`, and `waiting` holds the newest version and the tags that
+ * it waits for. `security` tells whether nodejs.org marks a release up to `to`
+ * (or up to the waiting version) as a security release.
  */
 export function findNodePatch(hcl, releases, resolve) {
 	const from = readNodeVersion(hcl);
@@ -193,24 +204,28 @@ export function findNodePatch(hcl, releases, resolve) {
 	const misaligned = pins.filter((pin) => !retag(pin.tag, from, from)).map((pin) => pin.name);
 	if (misaligned.length > 0) return { from, to: null, pins: [], waiting: null, misaligned };
 
-	const patches = newerPatches(releases, from);
-	if (patches.length === 0) return null;
+	const versions = newerVersions(releases, from);
+	if (versions.length === 0) return null;
 	let waiting = null;
-	for (const { version } of patches) {
+	for (const { version } of versions) {
 		const found = pins.map((pin) => {
 			const tag = retag(pin.tag, from, version);
 			return { pin, tag, digest: resolve(pin.repository, tag) };
 		});
 		const missing = found.filter((entry) => !entry.digest);
 		if (missing.length === 0) {
-			const security = patches.some(
-				(patch) => patch.security && patchOf(patch.version) <= patchOf(version),
+			const security = versions.some(
+				(release) => release.security && compareVersions(release.version, version) <= 0,
 			);
-			return { from, to: version, security, pins: found, waiting };
+			const kind = updateKindOf(from, version);
+			return { from, to: version, kind, security, pins: found, waiting };
 		}
 		waiting ??= {
 			version,
 			tags: missing.map((entry) => `${entry.pin.repository}:${entry.tag}`),
+			security: versions.some(
+				(release) => release.security && compareVersions(release.version, version) <= 0,
+			),
 		};
 	}
 	return { from, to: null, pins: [], waiting };
@@ -244,6 +259,22 @@ async function nodeReleases() {
 }
 
 /**
+ * The result that tells the alerts that a newer Node version waits, because a
+ * Node pin does not publish its tag. It has no platforms, so the PRs and the
+ * report skip it.
+ */
+export function nodeWaiting(hcl, waiting) {
+	return {
+		source: 'NODE_VERSION',
+		status: 'node-waiting',
+		pinned: readNodeVersion(hcl),
+		newest: waiting.version,
+		platforms: [],
+		waiting,
+	};
+}
+
+/**
  * The result that tells the alerts that the run could not check for a Node
  * patch: nodejs.org or a registry failed. It has no platforms, so the PRs and
  * the report skip it.
@@ -274,12 +305,29 @@ export function classifyNoFix(result, moving) {
 export const GATE_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * Why a person must review a ready digest or rebuilt image before the merge.
+ * CI builds and tests the images, but it does not check these facts. Empty
+ * when the digest can auto-merge. A publish time from the DHI log is not a
+ * reason: the DHI key verified the signature, and by that log the image is at
+ * least 24 hours old.
+ */
+export function reviewReasons({ platforms = [], gateSkipped = false }) {
+	const reasons = [];
+	if (platforms.some((platform) => (platform.addedPackages ?? []).length > 0))
+		reasons.push('a pin adds packages to the image');
+	if (gateSkipped) reasons.push('a manual run skipped the 24-hour gate');
+	return reasons;
+}
+
+/**
  * Applies the publisher check, the 24-hour gate and the package-set rule to a
  * candidate. A digest is ready when its publisher is verified and it is at
- * least 24 hours old. A manual run skips the gate. A digest that adds a
- * package, that skipped the gate, or whose publish time comes from the DHI log
- * is ready without auto-merge, so that a person reviews it. `group` names its PR: `daily`, `review`, or `node` for a
- * Node patch, which a person reviews.
+ * least 24 hours old. A manual run skips the gate. A digest with a reason in
+ * reviewReasons is ready without auto-merge, so that a person reviews it.
+ * `group` names its PR: `daily`, `review`, or `node` for a Node patch. A PR can
+ * auto-merge when none of its pins has a reason: each pin passed the 24-hour
+ * gate (with a publish time from Rekor or from the DHI log) and adds no
+ * package.
  */
 export function applyGate(candidate, publisher, { now, skipGate }) {
 	const checked = { ...candidate, publisher };
@@ -288,10 +336,8 @@ export function applyGate(candidate, publisher, { now, skipGate }) {
 	if (gated && !skipGate) {
 		return { ...checked, status: publisher.publishedAt ? 'in-24h-gate' : 'no-publish-time' };
 	}
-	const addsPackage = candidate.platforms.some((platform) => platform.addedPackages.length > 0);
-	// A publish time from the DHI log is weaker than Rekor, so a person reviews it.
-	const weakTime = publisher.timeSource === 'dhi-log';
-	const autoMerge = !addsPackage && !gated && !weakTime && !candidate.nodePatch;
+	const autoMerge =
+		reviewReasons({ platforms: candidate.platforms, gateSkipped: gated }).length === 0;
 	const group = candidate.nodePatch ? 'node' : autoMerge ? 'daily' : 'review';
 	return { ...checked, status: 'ready', autoMerge, group, gateSkipped: gated };
 }
@@ -504,7 +550,7 @@ export function renderNodePatch(results, nodePatch) {
 			? 'ready'
 			: members.map((result) => `\`${result.source}\` ${result.status}`).join(', ');
 		lines.push(
-			`- Node \`${nodePatch.from}\` → \`${nodePatch.to}\`${nodePatch.security ? ' (security release)' : ''}: ${status}.`,
+			`- Node \`${nodePatch.from}\` → \`${nodePatch.to}\` (${nodePatch.kind} update${nodePatch.security ? ', security release' : ''}): ${status}.`,
 		);
 	}
 	if (nodePatch.waiting) {
@@ -560,7 +606,7 @@ export function renderSummary(results, nodePatch = null) {
 		}
 	}
 	const node = renderNodePatch(results, nodePatch);
-	if (node.length > 0) lines.push('', '### Node patch', '', ...node);
+	if (node.length > 0) lines.push('', '### Node update', '', ...node);
 	if (fallbacks.length > 0) lines.push('', '### Earlier digests', '', ...fallbacks);
 	if (notes.length > 0) lines.push('', '### Needs a person', '', ...notes);
 	if (errors.length > 0) lines.push('', '### Publisher errors', '', ...errors);
@@ -682,6 +728,7 @@ async function main() {
 			console.log(`No Node patch check: ${error}`);
 		}
 		if (error) results.push(nodeCheckFailed(hcl, error));
+		if (nodePatch?.waiting) results.push(nodeWaiting(hcl, nodePatch.waiting));
 		for (const { pin, tag, digest } of nodePatch?.pins ?? []) {
 			const scans = scansOf.get(pin.name);
 			const candidateOf = (candidateDigest) => ({
@@ -704,7 +751,12 @@ async function main() {
 							),
 						}))
 					: [],
-				nodePatch: { from: nodePatch.from, to: nodePatch.to, security: nodePatch.security },
+				nodePatch: {
+					from: nodePatch.from,
+					to: nodePatch.to,
+					kind: nodePatch.kind,
+					security: nodePatch.security,
+				},
 			});
 			const publisher = await verifyPublisher({ ...pin, tag }, digest, PLATFORMS);
 			let result = applyGate(candidateOf(digest), publisher, gate());

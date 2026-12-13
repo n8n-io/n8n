@@ -16,6 +16,7 @@ function row(
 		executionId: 'exec-1',
 		nodeId,
 		iteration,
+		kind: 'graph',
 		status,
 		outputs,
 		outputSources: null,

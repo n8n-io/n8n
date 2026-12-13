@@ -5,7 +5,7 @@ summary: 'Preview: Retrieve the execution limit policy of a scope'
 description: |-
   **Preview** — breaking changes may still occur without major version bump.
 
-  Returns the ID and name of the named policy of the scope. When the scope has no policy, both values are `null`. Only the `newProjects` scope is supported. Another scope returns 400.
+  Returns the ID and name of the named policy of the scope. When the scope has no policy, both values are `null`. Supported scopes are `newProjects` and `personalProjects`. Another scope returns 400.
 
   Requires the `executionLimit:read` API key scope.
 x-required-scope: executionLimit:read
@@ -14,8 +14,9 @@ parameters:
       type: string
       enum:
         - newProjects
+        - personalProjects
     required: true
-    description: The scope of the policy. `newProjects` holds the policy of new team projects.
+    description: The scope of the policy. `newProjects` holds the policy of new team projects. `personalProjects` holds the policy of all personal projects.
     name: scope
     in: path
 responses:

@@ -20,4 +20,5 @@ export type { PageHideEvent } from './page-hide-events';
 export { redactTelemetryProperties, redactTelemetryText } from './redaction';
 export type { TelemetryPropertiesOptions, TelemetryTextOptions } from './redaction';
 export { collectDuplicateNames, validateEntrySchemas } from './registry-checks';
+export type { PublicApiClient } from './schemas';
 export { TELEMETRY_EVENT } from './telemetry-events';

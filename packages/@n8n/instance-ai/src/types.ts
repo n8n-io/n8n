@@ -2112,6 +2112,12 @@ export interface InstanceAiContext {
 	 * and rows carry `folder`. Absent or false keeps the pre-feature shape.
 	 */
 	folderExplorationEnabled?: boolean;
+	/**
+	 * Per-run gate of the node version change list, resolved by the host from the node version
+	 * picker flag. When true, a save that changes a node version returns the list. Absent or
+	 * false keeps the save result without it.
+	 */
+	nodeVersionChangesEnabled?: boolean;
 	/** True while the thread runs the host-seeded onboarding flow. Presence gates `leave-onboarding`. */
 	onboardingThread?: boolean;
 	/**
@@ -2501,8 +2507,20 @@ export type GoogleVertexModelConfig = { kind: 'google-vertex' } & Omit<
 	'sdk'
 >;
 
+/** Amazon Bedrock. Exactly one of the static keys or `credentialProvider` is set. */
+export type AwsBedrockModelConfig = { kind: 'aws-bedrock' } & Extract<
+	NativeModelConfig,
+	{ id: `aws-bedrock/${string}` }
+>;
+
+/** A Microsoft Foundry deployment. A Claude deployment has an `anthropic/` prefix in the id. */
+export type AzureOpenAiModelConfig = { kind: 'azure-openai' } & Extract<
+	NativeModelConfig,
+	{ id: `azure-openai/${string}` }
+>;
+
 /** Model identifier: plain string for built-in providers, object for OpenAI-compatible endpoints,
- *  Google Vertex models, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
+ *  Google Vertex models, Amazon Bedrock, Microsoft Foundry, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
  *
  *  Object configs carry a `kind` tag, so code never infers the variant from its fields.
  *  The LanguageModel variant exists for proxy routes that need a provider-native transport. */
@@ -2511,6 +2529,8 @@ export type ModelConfig =
 	| EndpointModelConfig
 	| VertexAnthropicModelConfig
 	| GoogleVertexModelConfig
+	| AwsBedrockModelConfig
+	| AzureOpenAiModelConfig
 	| NativeLanguageModelConfig;
 
 /** Configuration for routing requests through an AI service proxy (LangSmith tracing, Brave Search, etc.). */

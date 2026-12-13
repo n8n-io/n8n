@@ -403,20 +403,10 @@
       "testCount": 3,
       "flakyRate": 0.0008
     },
-    "tests/e2e/chat-hub/chat-hub-tools.spec.ts": {
-      "avgDuration": 54658,
-      "testCount": 1,
-      "flakyRate": 0
-    },
     "tests/e2e/workflows/editor/execution/debug.spec.ts": {
       "avgDuration": 54586,
       "testCount": 5,
       "flakyRate": 0.0006
-    },
-    "tests/e2e/chat-hub/chat-hub-attachment.spec.ts": {
-      "avgDuration": 54535,
-      "testCount": 3,
-      "flakyRate": 0
     },
     "tests/e2e/ai/assistant-code-help.spec.ts": {
       "avgDuration": 53971,
@@ -481,11 +471,6 @@
     "tests/e2e/sentry/sentry-baseline.spec.ts": {
       "avgDuration": 47214,
       "testCount": 3,
-      "flakyRate": 0
-    },
-    "tests/e2e/chat-hub/chat-hub-workflow-agent.spec.ts": {
-      "avgDuration": 47171,
-      "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/subworkflows/extraction.spec.ts": {
@@ -575,11 +560,6 @@
     },
     "tests/e2e/agents/agent-test-layout.spec.ts": {
       "avgDuration": 39908,
-      "testCount": 1,
-      "flakyRate": 0
-    },
-    "tests/e2e/chat-hub/chat-hub-chat-user.spec.ts": {
-      "avgDuration": 39874,
       "testCount": 1,
       "flakyRate": 0
     },
@@ -798,11 +778,6 @@
       "testCount": 9,
       "flakyRate": 0.0149
     },
-    "tests/e2e/chat-hub/chat-hub-personal-agent.spec.ts": {
-      "avgDuration": 31239,
-      "testCount": 2,
-      "flakyRate": 0.0258
-    },
     "tests/e2e/instance-ai/instance-ai-multimain.spec.ts": {
       "avgDuration": 30888,
       "testCount": 1,
@@ -842,11 +817,6 @@
       "avgDuration": 28930,
       "testCount": 1,
       "flakyRate": 0
-    },
-    "tests/e2e/chat-hub/chat-hub-settings.spec.ts": {
-      "avgDuration": 28237,
-      "testCount": 2,
-      "flakyRate": 0.0009
     },
     "tests/e2e/scheduling/schedule-trigger-timezone.spec.ts": {
       "avgDuration": 28013,
@@ -1022,11 +992,6 @@
       "avgDuration": 19301,
       "testCount": 3,
       "flakyRate": 0.0018
-    },
-    "tests/e2e/chat-hub/chat-hub-basic.spec.ts": {
-      "avgDuration": 19007,
-      "testCount": 2,
-      "flakyRate": 0.0062
     },
     "tests/e2e/api/engine-v2-binary-data.spec.ts": {
       "avgDuration": 17775,

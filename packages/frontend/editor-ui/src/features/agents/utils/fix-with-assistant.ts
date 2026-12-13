@@ -181,6 +181,12 @@ function buildDiagnosticPayload(
 }
 
 const BODY_SENTINEL = '__N8N_ASSISTANT_DRAFT_BODY__';
+const WORKFLOW_NAME_SENTINEL = '__N8N_ASSISTANT_WORKFLOW_NAME__';
+const WORKFLOW_ID_SENTINEL = '__N8N_ASSISTANT_WORKFLOW_ID__';
+const WORKFLOW_SENTINEL_PATTERN = new RegExp(
+	`${WORKFLOW_NAME_SENTINEL}|${WORKFLOW_ID_SENTINEL}`,
+	'g',
+);
 
 /**
  * Put caller-supplied text into an assistant draft template. The body goes in
@@ -197,6 +203,21 @@ export function renderAssistantDraft(
 		interpolate: { [placeholder]: BODY_SENTINEL },
 	});
 	return template.replaceAll(BODY_SENTINEL, () => body);
+}
+
+/** Build a sanitized assistant prompt asking to publish a workflow tool target. */
+export function buildPublishWorkflowPrompt(
+	workflow: { id: string; name: string },
+	i18n: FixWithAssistantI18n,
+): string {
+	const name = metadataValue(workflow.name);
+	const id = metadataValue(workflow.id);
+	const template = i18n.baseText('agents.toolConfig.workflow.target.notPublished.prompt', {
+		interpolate: { name: WORKFLOW_NAME_SENTINEL, id: WORKFLOW_ID_SENTINEL },
+	});
+	return template.replaceAll(WORKFLOW_SENTINEL_PATTERN, (sentinel) =>
+		sentinel === WORKFLOW_NAME_SENTINEL ? name : id,
+	);
 }
 
 function renderSessionPrompt(error: string, i18n: FixWithAssistantI18n): string {
@@ -229,7 +250,6 @@ export function buildAgentSessionFixWithAssistantPrompt(
 	}
 	return prompt;
 }
-
 function renderPrompt(payload: DiagnosticPayload, i18n: FixWithAssistantI18n): string {
 	// Tool output from external services — genuinely untrusted, so it is fenced
 	// and the template tells the assistant to read it as data.

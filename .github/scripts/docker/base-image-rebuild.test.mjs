@@ -357,5 +357,28 @@ describe('renderBody', () => {
 			/\| CVE-1 \| HIGH \| openssh-client-common \| 1\.0-r0 \| 10\.3_p1-r2 \| linux\/amd64 \|/,
 		);
 		assert.doesNotMatch(body, /skipped the 24-hour gate/);
+		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
+	});
+
+	it('makes the PR not ready for auto-merge when a rebuilt image skipped the gate', () => {
+		const change = (source, gateSkipped) => ({
+			source,
+			pinned: `n8nio/base:26.13.0-a@sha256:${source}1`,
+			newest: `n8nio/base:26.13.0-b@sha256:${source}2`,
+			publishedAt: '2026-11-24T02:30:00Z',
+			runUrl: 'https://github.com/n8n-io/n8n/actions/runs/7',
+			gateSkipped,
+			platforms: [{ platform: 'linux/amd64', removed: [openssh] }],
+		});
+		const body = renderBody(
+			[change('RUNTIME_IMAGE', false), change('DEBIAN_RUNTIME_IMAGE', true)],
+			{
+				runUrl: 'https://github.com/n8n-io/n8n/actions/runs/8',
+			},
+		);
+		assert.match(
+			body,
+			/\*\*Ready for auto-merge: no\.\*\* .* Reasons: a manual run skipped the 24-hour gate\./,
+		);
 	});
 });

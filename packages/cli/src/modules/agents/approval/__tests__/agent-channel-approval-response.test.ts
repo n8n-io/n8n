@@ -76,7 +76,11 @@ function setup() {
 				toolCallId: 'tool',
 				threadId: 'original-thread',
 			},
-			executionData: mock({ nodeExecutionStack: [mock<IExecuteData>({ node })] }),
+			executionData: mock({
+				nodeExecutionStack: [
+					mock<IExecuteData>({ node, metadata: { approvalWaitId: 'approval-wait' } }),
+				],
+			}),
 		}),
 	});
 	executions.findSingleExecution.mockResolvedValue(execution);
@@ -94,7 +98,7 @@ function setup() {
 	const adapter = mock<Adapter>();
 	adapter.decodeThreadId.mockReturnValue({ channel: 'C1' });
 	const event = mock<ActionEvent>({
-		actionId: buildHitlCallbackReference('123', 'a', secret),
+		actionId: buildHitlCallbackReference('123', 'approval-wait', 'a', secret),
 		adapter,
 		user: mock({ userId: 'U1' }),
 	});
@@ -108,7 +112,7 @@ afterEach(() => Container.reset());
 
 it.each([true, false])('resumes the durable child workflow with approved=%s', async (approved) => {
 	const { event, tracker, respond } = setup();
-	event.actionId = buildHitlCallbackReference('123', approved ? 'a' : 'd', secret);
+	event.actionId = buildHitlCallbackReference('123', 'approval-wait', approved ? 'a' : 'd', secret);
 	expect(await respond()).toBe(approved);
 	expect(tracker.respond).toHaveBeenCalledWith('123', {
 		nodeId: 'approval-node',
@@ -157,6 +161,8 @@ it.each(['slack', 'telegram', 'discord'] as const)(
 it.each([
 	'malformed',
 	'signature',
+	'otherWait',
+	'missingWaitId',
 	'agent',
 	'project',
 	'credential',
@@ -181,7 +187,10 @@ it.each([
 	const { event, execution, executions, node, job, integration, tracker, respond } = setup();
 	if (reason === 'malformed') event.actionId = 'invalid';
 	if (reason === 'signature')
-		event.actionId = buildHitlCallbackReference('123', 'd', 'another-secret');
+		event.actionId = buildHitlCallbackReference('123', 'approval-wait', 'd', 'another-secret');
+	if (reason === 'otherWait')
+		event.actionId = buildHitlCallbackReference('123', 'other-wait', 'a', secret);
+	if (reason === 'missingWaitId') execution.data.executionData!.nodeExecutionStack[0].metadata = {};
 	if (reason === 'agent') execution.data.parentAgentRun!.agentId = 'other';
 	if (reason === 'project') execution.data.parentAgentRun!.projectId = 'other';
 	if (reason === 'credential') node.credentials!.slackApi.id = 'other';

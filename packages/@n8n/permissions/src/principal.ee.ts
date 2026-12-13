@@ -8,7 +8,6 @@ export type PrincipalType = z.infer<typeof principalTypeSchema>;
 /** The resolved caller. One per party. Structurally an AuthPrincipal, so every scope check accepts it unchanged. */
 export type Principal = AuthPrincipal & {
 	readonly id: string;
-	/** Only 'person' is produced for now. 'service' is the socket for service accounts. */
 	readonly type: PrincipalType;
 	/** Optional: `user.email` is nullable, and a service account has none. */
 	readonly email?: string;
@@ -26,7 +25,9 @@ export type AuthMethod =
 	/** JWT issued by token exchange. It can carry an `act` claim. */
 	| 'scoped-jwt'
 	/** Any OAuth2 trusted source, internal or external. */
-	| 'oauth-access-token';
+	| 'oauth-access-token'
+	/** A published agent run. The subject is the agent's service account. */
+	| 'agent-run';
 
 /** What a trust source asserted. (sourceId, subject) is the identity-binding key. */
 export type ClaimRef = {

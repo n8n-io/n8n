@@ -12,6 +12,7 @@ import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-avai
 import { useCredentialsStore } from '../../credentials.store';
 import { useExternalSecretsStore } from '@/features/integrations/externalSecrets.ee/externalSecrets.ee.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import type { Project } from '@/features/collaboration/projects/projects.types';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import {
@@ -2207,6 +2208,37 @@ describe('CredentialEdit', () => {
 			);
 		});
 
+		test('omits the destination paragraph when the destination project has no name', async () => {
+			const credentialType: ICredentialType = {
+				name: 'testApi',
+				displayName: 'Test API',
+				properties: [],
+			};
+			const destinationProject: Project = {
+				id: 'project-without-name',
+				name: null,
+				type: 'team',
+				icon: null,
+				createdAt: '2026-01-01T00:00:00.000Z',
+				updatedAt: '2026-01-01T00:00:00.000Z',
+				relations: [],
+				scopes: ['credential:create'],
+				rolesManaged: false,
+			};
+			const { pinia } = setupNewCredential(credentialType, {
+				destination: { kind: 'resolved', project: destinationProject },
+			});
+			const { findByTestId } = renderComponent({
+				props: { activeId: 'testApi', modalName: CREDENTIAL_EDIT_MODAL_KEY, mode: 'new' },
+				pinia,
+			});
+			const config = await findByTestId('node-credentials-config-container');
+			const mainContent = config.closest('[class*="mainContent"]');
+			if (!mainContent) throw new Error('Main content container not found');
+
+			expect(mainContent.querySelector(':scope > p')).toBeNull();
+		});
+
 		describe('descriptions', () => {
 			const credentialType: ICredentialType = {
 				name: 'testApi',
@@ -2946,6 +2978,64 @@ describe('CredentialEdit', () => {
 
 			await waitFor(() => expect(credentialsStore.fetchAllCredentials).toHaveBeenCalled());
 			expect(uiStore.closeModal).not.toHaveBeenCalled();
+		});
+
+		test('shows the categorized error toast when an OAuth callback fails with invalid_client', async () => {
+			const { credentialsStore, getByTestId } = setupExistingOAuthCredential(
+				{},
+				{
+					scopes: ['credential:read', 'credential:connect'],
+					isResolvable: true,
+					connectedByMe: false,
+				},
+			);
+
+			await waitFor(() => expect(credentialsStore.getCredentialData).toHaveBeenCalled());
+			await waitFor(() => expect(getByTestId('quick-connect-button')).toBeVisible());
+			await userEvent.click(getByTestId('quick-connect-button'));
+
+			await waitFor(() => expect(credentialsStore.oAuth2Authorize).toHaveBeenCalled());
+			toastShowMessageMock.mockClear();
+
+			broadcastMessageListener?.({
+				data: { status: 'error', errorCode: 'invalid_client' },
+			} as MessageEvent);
+
+			await waitFor(() =>
+				expect(toastShowMessageMock).toHaveBeenCalledWith({
+					title: 'Account connection failed',
+					message:
+						"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: invalid_client)",
+					type: 'error',
+				}),
+			);
+		});
+
+		test('shows a generic error toast when an OAuth callback fails without an error code', async () => {
+			const { credentialsStore, getByTestId } = setupExistingOAuthCredential(
+				{},
+				{
+					scopes: ['credential:read', 'credential:connect'],
+					isResolvable: true,
+					connectedByMe: false,
+				},
+			);
+
+			await waitFor(() => expect(credentialsStore.getCredentialData).toHaveBeenCalled());
+			await waitFor(() => expect(getByTestId('quick-connect-button')).toBeVisible());
+			await userEvent.click(getByTestId('quick-connect-button'));
+
+			await waitFor(() => expect(credentialsStore.oAuth2Authorize).toHaveBeenCalled());
+			toastShowMessageMock.mockClear();
+
+			broadcastMessageListener?.({ data: 'error' } as MessageEvent);
+
+			await waitFor(() =>
+				expect(toastShowMessageMock).toHaveBeenCalledWith({
+					title: 'Account connection failed',
+					type: 'error',
+				}),
+			);
 		});
 
 		test('authorizes a private credential without saving for a connect-only user', async () => {

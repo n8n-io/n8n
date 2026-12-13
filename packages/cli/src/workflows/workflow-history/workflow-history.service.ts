@@ -291,6 +291,7 @@ export class WorkflowHistoryService {
 		workflowId: string,
 		versionId: string,
 		updateData: UpdateWorkflowHistoryVersionDto,
+		source?: WorkflowActionSource,
 	) {
 		// Check rights and ensure version exists
 		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
@@ -321,6 +322,7 @@ export class WorkflowHistoryService {
 				versionId,
 				versionName: updateData.name,
 				versionDescription: updateData.description,
+				source,
 			});
 		}
 	}

@@ -2,6 +2,7 @@ import type { INodeProperties, IExecuteFunctions } from 'n8n-workflow';
 
 import {
 	getSendAndWaitConfig,
+	FORM_VERSION_OVERWRITE,
 	getSendAndWaitProperties,
 } from '../../../../../../utils/sendAndWait/utils';
 import { createUtmCampaignLink } from '../../../../../../utils/utilities';
@@ -16,6 +17,7 @@ export const description: INodeProperties[] = getSendAndWaitProperties(
 		noButtonStyle: true,
 		defaultApproveLabel: '✓ Approve',
 		defaultDisapproveLabel: '✗ Decline',
+		formVersion: FORM_VERSION_OVERWRITE['n8n-nodes-base.microsoftTeams'],
 	},
 )
 	.filter((p) => p.name !== 'subject')

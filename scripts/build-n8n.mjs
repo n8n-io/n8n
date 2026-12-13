@@ -9,7 +9,10 @@
  */
 
 import { $, echo, fs, chalk, YAML } from 'zx';
+import { useGitBashPaths } from './zx-git-bash-paths.mjs';
+import { createRequire } from 'node:module';
 import path from 'path';
+import { fileURLToPath } from 'node:url';
 import os from 'os';
 
 // Check if running in a CI environment
@@ -23,9 +26,11 @@ const excludeTestController =
 $.verbose = !isCI;
 process.env.FORCE_COLOR = isCI ? '0' : '1';
 
-const scriptDir = path.dirname(new URL(import.meta.url).pathname);
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const isInScriptsDir = path.basename(scriptDir) === 'scripts';
 const rootDir = isInScriptsDir ? path.join(scriptDir, '..') : scriptDir;
+
+useGitBashPaths();
 
 // #region ===== Configuration =====
 const config = {
@@ -213,6 +218,9 @@ try {
 		'--prod',
 		'--config.inject-workspace-packages=true',
 		'--config.package-import-method=copy',
+		// pnpm shortens store folder names to 60 characters on Windows and 120 elsewhere. The
+		// Dockerfile copies packages by their full folder names, so use the same length everywhere.
+		'--config.virtual-store-dir-max-length=120',
 	];
 
 	// The dedicated-lockfile deploy leaves pnpm's own files in the closure, which the
@@ -238,6 +246,25 @@ try {
 	await $`cd ${config.rootDir} && NODE_ENV=production DOCKER_BUILD=true pnpm --filter=n8n ${deployFlags} deploy --no-optional ./compiled`;
 	await verifyNoPnpmIntermediateLinks(config.compiledAppDir);
 	await removePnpmDeployFiles(config.compiledAppDir);
+
+	// Pack from the checkout before the deployment strips TypeScript declarations.
+	const instanceAiRequire = createRequire(
+		path.join(config.rootDir, 'packages/@n8n/instance-ai/package.json'),
+	);
+	const { packSnapshotWorkspacePackages } = instanceAiRequire(
+		'./dist/workspace/pack-workspace-sdk',
+	);
+	const { buildWorkspaceSdkBundleFiles, WORKSPACE_SDK_BUNDLE_DIR } = instanceAiRequire(
+		'./dist/workspace/workspace-sdk-bundle',
+	);
+	const sdkPackages = await packSnapshotWorkspacePackages(console);
+	const deployedInstanceAiDir = await fs.realpath(
+		path.join(config.compiledAppDir, 'node_modules/@n8n/instance-ai'),
+	);
+	await fs.ensureDir(path.join(deployedInstanceAiDir, WORKSPACE_SDK_BUNDLE_DIR));
+	for (const [filename, content] of buildWorkspaceSdkBundleFiles(sdkPackages)) {
+		await fs.writeFile(path.join(deployedInstanceAiDir, filename), content);
+	}
 
 	// The napi-rs wrappers list their native bindings as optional dependencies, so
 	// `--no-optional` drops them. They cannot be regular dependencies of a published
@@ -277,10 +304,12 @@ try {
 			const expected = lockfilePackages[`${binding}@${version}`]?.resolution?.integrity;
 			if (!expected) throw new Error(`pnpm-lock.yaml has no integrity for ${binding}@${version}`);
 
-			const [{ filename, integrity }] = JSON.parse(
-				(await $`npm pack ${binding}@${version} --pack-destination ${bindingTarballDir} --json`)
-					.stdout,
-			);
+			const packOutput = JSON.parse((await $`npm pack ${binding}@${version} --pack-destination ${bindingTarballDir} --json`).stdout);
+
+			const [{ filename, integrity }] = Array.isArray(packOutput)
+				? packOutput
+				: Object.values(packOutput);
+
 			if (integrity !== expected) {
 				throw new Error(`${binding}@${version} does not match the pnpm-lock.yaml integrity`);
 			}
@@ -328,7 +357,8 @@ try {
 	// stack traces. pnpm names an injected workspace package after its `file:` path,
 	// `<name>@file+packages+<dir>` on Linux and `<name>@file++++<abs path>` on macOS;
 	// the glob covers both.
-	const workspacePackageGlob = '*@file+*packages+*';
+	// On Windows pnpm shortens the path to a hash (`<name>@file++++C++U_<hash>`), so match any `file:` package.
+	const workspacePackageGlob = process.platform === 'win32' ? '*@file+*' : '*@file+*packages+*';
 	echo(chalk.yellow('INFO: Stripping third-party source maps...'));
 	await $`find ${config.compiledAppDir}/node_modules/.pnpm -name "*.map" -not -path ${workspacePackageGlob} -delete 2>/dev/null || true`;
 	echo(chalk.green('✅ Third-party source maps stripped'));
@@ -468,6 +498,8 @@ try {
 	const runtimeAssetGlobs = [
 		'*/@n8n/instance-ai/skills/*',
 		'*/@n8n/instance-ai/knowledge-base/*',
+		'*/@n8n/instance-ai/.n8n-packages/manifest.json',
+		'*/@n8n/instance-ai/.n8n-packages/*.tgz',
 		'*/dist/node-definitions/*',
 		// source-map-support reads these for our own stack traces.
 		`${workspacePackageGlob}/dist/*.js.map`,
