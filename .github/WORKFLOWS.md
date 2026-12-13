@@ -214,7 +214,8 @@ the base branch, as before.
 `Install & Build` asks Turbo which packages need a type check. `typecheck-shards.mjs`
 splits them between two 4-vCPU runners. `Typecheck (Editor)` checks `n8n-editor-ui`
 first, then the other packages under `packages/frontend/`. `Typecheck (Main)` runs
-in parallel and checks the remaining packages, including frontend feature modules.
+in parallel. The two runners alternate frontend feature modules, starting with Main.
+Main also checks all remaining packages.
 
 If the editor is unaffected, Main runs all selected checks. If no checks apply,
 CI reports a successful no-op. `Required Checks` uses the combined `typecheck` result.

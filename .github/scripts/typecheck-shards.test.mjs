@@ -18,13 +18,38 @@ const roles = {
 test('start the editor alone and check shared packages after it', () => {
 	assert.deepEqual(typecheckShards([chat, roles, editor, { ...chat, task: 'build' }]), [
 		{ name: 'Main', filters: '--filter=@n8n/frontend-module-roles' },
-		{ name: 'Editor', filters: '--filter=n8n-editor-ui', shared: '--filter=@n8n/chat' },
+		{ name: 'Editor', filters: '--filter=n8n-editor-ui', afterEditor: '--filter=@n8n/chat' },
 	]);
 });
 
 test('keep shared checks on Main when only the editor build is a dependency', () => {
 	assert.deepEqual(typecheckShards([chat, { ...editor, task: 'build' }]), [
 		{ name: 'Main', filters: '--filter=@n8n/chat' },
+	]);
+});
+
+test('split affected frontend modules without moving a backend module or losing the odd one', () => {
+	const apps = {
+		task: 'typecheck',
+		package: '@n8n/apps',
+		directory: 'packages/modules/apps/frontend',
+	};
+	const backend = {
+		task: 'typecheck',
+		package: '@n8n/db',
+		directory: 'packages/modules/apps/backend',
+	};
+	const inbox = {
+		task: 'typecheck',
+		package: '@n8n/inbox',
+		directory: 'packages/modules/inbox/frontend',
+	};
+	assert.deepEqual(typecheckShards([editor, apps, backend, inbox, roles]), [
+		{
+			name: 'Main',
+			filters: '--filter=@n8n/apps --filter=@n8n/db --filter=@n8n/frontend-module-roles',
+		},
+		{ name: 'Editor', filters: '--filter=n8n-editor-ui', afterEditor: '--filter=@n8n/inbox' },
 	]);
 });
 

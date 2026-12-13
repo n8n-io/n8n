@@ -249,12 +249,12 @@ jobs:
         with:
           build-command: pnpm turbo run typecheck --concurrency=2 ${{ matrix.filters }}
 
-      - name: Check shared frontend packages
-        if: matrix.shared
+      - name: Check frontend packages after the editor
+        if: matrix.afterEditor
         env:
-          SHARED_FILTERS: ${{ matrix.shared }}
+          FRONTEND_FILTERS: ${{ matrix.afterEditor }}
         run: |
-          read -ra filters <<< "$SHARED_FILTERS"
+          read -ra filters <<< "$FRONTEND_FILTERS"
           pnpm turbo run typecheck --concurrency=2 "${filters[@]}"
 
   lint:
