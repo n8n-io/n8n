@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import type { AgentPlanTaskRef } from './task-cancellation';
 
 import type { AgentBuilderOpenSuspension, AgentToolOutputFile } from './types';
@@ -15,6 +17,8 @@ export interface AgentBackgroundJobDto {
 	pauseRequested?: boolean;
 	/** The next approval for this child. The parent conversation remains available. */
 	approval?: AgentBuilderOpenSuspension;
+	/** The action that the job waits for the user to do, for example a sign-in. Resumed like an approval. */
+	userAction?: AgentBuilderOpenSuspension;
 	/** ISO timestamp when the background job started. */
 	startedAt: string;
 	/** ISO timestamp when the background job reached a terminal status. */
@@ -41,3 +45,25 @@ export interface AgentBackgroundJobsResponse {
 	/** Terminal jobs whose results the parent has not consumed. */
 	pendingTaskIds?: string[];
 }
+
+/**
+ * The payload of a background job that waits for the user to do something that only they
+ * can do, for example sign in or solve a CAPTCHA. It is not a question: the job continues
+ * when the user is done.
+ */
+export const agentUserActionSuspendSchema = z.object({
+	type: z.literal('userAction'),
+	/** One sentence that tells the user what to do. */
+	reason: z.string(),
+	/** How long the job waits for the user. Without it, the job waits until its checkpoint expires. */
+	timeoutMs: z.number().int().positive().optional(),
+});
+
+export type AgentUserActionSuspendPayload = z.infer<typeof agentUserActionSuspendSchema>;
+
+/** What the client sends when the user is done. */
+export const agentUserActionResumeSchema = z.object({
+	returned: z.literal(true),
+});
+
+export type AgentUserActionResumePayload = z.infer<typeof agentUserActionResumeSchema>;

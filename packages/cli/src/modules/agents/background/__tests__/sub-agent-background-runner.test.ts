@@ -226,8 +226,8 @@ describe('resumePaused', () => {
 	it('preserves a pending approval when a later stop rejects its resume', async () => {
 		const { backgroundRunner, runner, jobService, jobRepository, context, suspension } =
 			prepare(true);
-		jobService.getApproval.mockResolvedValue(
-			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>({
+		jobService.getOpenSuspension.mockResolvedValue(
+			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
 				...suspension,
 				token: 'approval-1',
 				pending: { toolCallId: 'gate', suspended: true },
@@ -299,6 +299,52 @@ describe('resumePaused', () => {
 			rootSessionCapUsd: 2,
 			budgetForwarded: true,
 		});
+	});
+
+	it.each([
+		['approval', 'background approval'],
+		['userAction', 'background task'],
+	] as const)('names a stale or unadmitted %s in its error', async (kind, name) => {
+		const { backgroundRunner, runner, jobService, context, suspension } = prepare(true);
+		const waiting: AgentBackgroundJob = { ...job, status: 'suspended', pauseRequestId: null };
+		jobService.getOpenSuspension.mockResolvedValue(
+			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
+				...suspension,
+				kind,
+				token: 'token-1',
+				pending: { toolCallId: 'gate', suspended: true },
+			}),
+		);
+
+		await expect(
+			backgroundRunner.resume(waiting, { token: 'stale', resumeData: {} }, context),
+		).rejects.toThrow(`This ${name} is no longer available`);
+
+		// The run ends before the resume claims the job.
+		runner.resumeForeground.mockResolvedValue(completedRunResult());
+		await expect(
+			backgroundRunner.resume(waiting, { token: 'token-1', resumeData: {} }, context),
+		).rejects.toThrow(`This ${name} could not be resumed`);
+	});
+
+	it('lets a stopped job wait again until its open suspension expires', async () => {
+		const { backgroundRunner, jobService, jobRepository, context, suspension } = prepare(true);
+		const expiresAt = new Date('2030-01-01T00:30:00Z');
+		jobService.getOpenSuspension.mockResolvedValue({
+			...suspension,
+			kind: 'userAction',
+			expiresAt,
+		} as NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>);
+
+		await backgroundRunner.resumePaused(job, context, reservationTimeoutAt);
+
+		expect(jobRepository.resumeIfPaused).toHaveBeenCalledWith(
+			job.id,
+			'stop-1',
+			'suspended',
+			expiresAt,
+			reservationTimeoutAt,
+		);
 	});
 
 	it('rejects an expired checkpoint without starting replacement work', async () => {
