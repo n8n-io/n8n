@@ -46,6 +46,7 @@
     "oxlint-tsgolint": "catalog:",
     "jsdom": "catalog:",
     "stylelint": "catalog:",
+    "@typescript/native": "catalog:typescript-tooling",
     "typescript": "catalog:",
     "unplugin-icons": "catalog:frontend",
     "vite": "catalog:",
