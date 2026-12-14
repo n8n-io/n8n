@@ -9,6 +9,7 @@ import {
 	type N8nDocsMatch,
 } from './n8n-docs/ranking';
 import {
+	createFallbackDocsEntry,
 	getDocsUrlCandidates,
 	getN8nDocsRegistry,
 	normalizeDocsUrl,
@@ -131,6 +132,7 @@ async function handleLookup(
 	const registry = await getN8nDocsRegistry(context, abortSignal);
 	if (!registry.registry) return emptyLookupResult(input, registry);
 
+	const docsRegistry = registry.registry;
 	const maxPages = clamp(input.maxPages, DEFAULT_MAX_PAGES, MAX_PAGES);
 	const maxContentLength = clamp(
 		input.maxContentLength,
@@ -138,10 +140,49 @@ async function handleLookup(
 		MAX_CONTENT_LENGTH,
 	);
 	const ranked = await withResolvedDocumentationUrl(context, input);
-	const matches = rankN8nDocsEntries(registry.registry.entries, ranked);
-	const pagesToRead = pickLookupMatches(matches, maxPages);
+	const matches = rankN8nDocsEntries(docsRegistry.entries, ranked);
+	const hasRegistryDocumentationUrlMatch =
+		ranked.documentationUrl !== undefined &&
+		getDocsUrlCandidates(ranked.documentationUrl).some((candidate) =>
+			docsRegistry.byUrl.has(candidate),
+		);
+	const fallbackEntry =
+		!hasRegistryDocumentationUrlMatch && ranked.documentationUrl
+			? createFallbackDocsEntry(ranked.documentationUrl)
+			: undefined;
+
 	const documents: N8nDocsDocument[] = [];
+	const returnedMatches: N8nDocsMatch[] = [];
 	const readErrors: string[] = [];
+
+	// If a known docs.n8n.io documentationUrl is missing from the registry,
+	// read its markdown page directly and place it first.
+	if (fallbackEntry) {
+		try {
+			const directDoc = await readN8nDocsEntry(fallbackEntry, maxContentLength, abortSignal);
+			documents.push(directDoc);
+			returnedMatches.push({
+				title: directDoc.title,
+				url: directDoc.url,
+				path: directDoc.path,
+				section: directDoc.section,
+				score: 500,
+				reason: 'documentation URL match',
+			});
+		} catch (error) {
+			if (isAbortError(error) || abortSignal?.aborted) {
+				throw error;
+			}
+			readErrors.push(`${ranked.documentationUrl}: ${getErrorMessage(error)}`);
+		}
+	}
+
+	const remainingPages = maxPages - documents.length;
+	const directPublicUrl = documents[0]?.url;
+	const filteredMatches = directPublicUrl
+		? matches.filter((match) => toPublicDocsUrl(match.url) !== directPublicUrl)
+		: matches;
+	const pagesToRead = remainingPages > 0 ? pickLookupMatches(filteredMatches, remainingPages) : [];
 
 	const readResults = await Promise.allSettled(
 		pagesToRead.map(async (match) => await readN8nDocsEntry(match, maxContentLength, abortSignal)),
@@ -161,17 +202,22 @@ async function handleLookup(
 		}
 	}
 
+	returnedMatches.push(...pagesToRead.map(toPublicMatch));
+
 	const hints = [
 		registry.hint,
 		readErrors.length ? `Some docs pages could not be read: ${readErrors.join('; ')}` : undefined,
+		returnedMatches.length === 0 && readErrors.length === 0
+			? 'No matching n8n docs pages were found in the registry.'
+			: undefined,
 	].filter((hint): hint is string => typeof hint === 'string' && hint.length > 0);
 
 	return {
 		query: getLookupQuery(input),
 		intent: input.intent ?? 'general',
 		registryUrl: N8N_DOCS_REGISTRY_URL,
-		registryFetchedAt: registry.registry.fetchedAt,
-		matches: pagesToRead.map(toPublicMatch),
+		registryFetchedAt: docsRegistry.fetchedAt,
+		matches: returnedMatches,
 		documents,
 		...(hints.length ? { hint: hints.join(' ') } : {}),
 	};
@@ -195,9 +241,10 @@ async function handleRead(
 	}
 
 	const docsRegistry = registry.registry;
-	const entry = getDocsUrlCandidates(input.url)
-		.map((candidate) => docsRegistry.byUrl.get(candidate))
-		.find((candidate) => candidate !== undefined);
+	const entry =
+		getDocsUrlCandidates(input.url)
+			.map((candidate) => docsRegistry.byUrl.get(candidate))
+			.find((candidate) => candidate !== undefined) ?? createFallbackDocsEntry(input.url);
 	if (!entry) {
 		return {
 			url: input.url,
@@ -214,13 +261,28 @@ async function handleRead(
 		DEFAULT_MAX_CONTENT_LENGTH,
 		MAX_CONTENT_LENGTH,
 	);
-	return {
-		url: toPublicDocsUrl(entry.url),
-		registryUrl: N8N_DOCS_REGISTRY_URL,
-		registryFetchedAt: docsRegistry.fetchedAt,
-		documents: [await readN8nDocsEntry(entry, maxContentLength, abortSignal)],
-		...(registry.hint ? { hint: registry.hint } : {}),
-	};
+	try {
+		const document = await readN8nDocsEntry(entry, maxContentLength, abortSignal);
+		return {
+			url: document.url,
+			registryUrl: N8N_DOCS_REGISTRY_URL,
+			registryFetchedAt: docsRegistry.fetchedAt,
+			documents: [document],
+			...(registry.hint ? { hint: registry.hint } : {}),
+		};
+	} catch (error) {
+		if (isAbortError(error) || abortSignal?.aborted) {
+			throw error;
+		}
+		return {
+			url: input.url,
+			registryUrl: N8N_DOCS_REGISTRY_URL,
+			registryFetchedAt: docsRegistry.fetchedAt,
+			documents: [],
+			error: getErrorMessage(error),
+			...(registry.hint ? { hint: registry.hint } : {}),
+		};
+	}
 }
 
 export function createN8nDocsTool(context: N8nDocsToolContext) {

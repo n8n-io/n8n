@@ -87,8 +87,8 @@ const searchAction = z.object({
 });
 
 const readAction = z.object({
-	action: z.literal('read').describe('Read one n8n docs markdown page from the registry.'),
-	url: z.string().url().describe('n8n docs page URL. Must resolve to a docs registry entry.'),
+	action: z.literal('read').describe('Read one n8n docs markdown page from docs.n8n.io.'),
+	url: z.string().url().describe('n8n docs page URL on https://docs.n8n.io/.'),
 	maxContentLength: maxContentLengthField,
 });
 
