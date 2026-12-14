@@ -626,18 +626,6 @@ async function connectSelected() {
 	await onConnected(credential);
 }
 
-function skipConnect() {
-	stopWatchingCredentials?.();
-	say('user', skipText());
-	say(
-		'assistant',
-		i18n.baseText('experiments.forceFirstWorkflow.connect.skipped', {
-			interpolate: { provider: connectLabel() },
-		}),
-	);
-	finishConnecting();
-}
-
 /**
  * After the first workflow is live, the user can add Slack to it. The Slack node joins the
  * workflow on the canvas right away, and the usual steps follow: connect, choose where it goes,
@@ -811,7 +799,6 @@ async function onPublished() {
 								:is-connecting="isConnecting"
 								:has-failed="hasConnectFailed"
 								@connect="connectSelected"
-								@skip="skipConnect"
 							/>
 							<FirstWorkflowSlackKindCard
 								v-else-if="stage === 'slackKind'"

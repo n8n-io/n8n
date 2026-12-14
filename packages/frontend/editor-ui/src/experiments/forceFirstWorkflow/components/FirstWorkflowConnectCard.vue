@@ -17,7 +17,7 @@ const props = defineProps<{
 	hasFailed: boolean;
 }>();
 
-const emit = defineEmits<{ connect: []; skip: [] }>();
+const emit = defineEmits<{ connect: [] }>();
 
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
@@ -85,15 +85,6 @@ const buttonKey = computed(() => {
 				})
 			}}
 		</N8nText>
-
-		<N8nButton
-			variant="ghost"
-			:label="i18n.baseText('experiments.forceFirstWorkflow.connect.skip')"
-			:class="$style.skip"
-			data-test-id="first-workflow-connect-skip"
-			data-attr="first-workflow-connect-skip"
-			@click="emit('skip')"
-		/>
 	</section>
 </template>
 
@@ -135,9 +126,5 @@ const buttonKey = computed(() => {
 .connect {
 	width: 100%;
 	border-radius: var(--radius--full);
-}
-
-.skip {
-	align-self: center;
 }
 </style>

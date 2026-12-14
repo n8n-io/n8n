@@ -19,6 +19,15 @@ vi.mock('vue-router', async (importOriginal) => ({
 	useRouter: () => ({ replace: vi.fn() }),
 }));
 
+// The sign-in of the mailbox and of Slack is a popup, so the tests answer it.
+const { createAndAuthorize } = vi.hoisted(() => ({ createAndAuthorize: vi.fn() }));
+vi.mock('@/features/credentials/composables/useCredentialOAuth', () => ({
+	useCredentialOAuth: () => ({
+		canOAuthCredentialQuickConnect: () => true,
+		createAndAuthorize,
+	}),
+}));
+
 /** Stands in for the canvas: its buttons report the result of a test run and of a publish. */
 const CanvasStub = defineComponent({
 	emits: ['tested', 'loaded', 'published'],
@@ -100,11 +109,16 @@ async function answerTheQuestions(view: View) {
 	await pick(view, 'first-workflow-option-gmail', 'first-workflow-connect');
 }
 
-/** Skips the mailbox, and arrives at the test step. */
+/** Connects the account that the card asks for, and arrives at the next step. */
+async function connect(view: View, nextStep: string) {
+	await fireEvent.click(view.getByTestId('first-workflow-connect-button'));
+	await waitFor(() => expect(view.getByTestId(nextStep)).toBeInTheDocument());
+}
+
+/** Connects the mailbox, and arrives at the test step. */
 async function reachTheTest(view: View) {
 	await answerTheQuestions(view);
-	await fireEvent.click(view.getByTestId('first-workflow-connect-skip'));
-	await waitFor(() => expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument());
+	await connect(view, 'first-workflow-test-button');
 }
 
 async function runTestWith(view: View, result: 'canvas-test-passed' | 'canvas-test-failed') {
@@ -127,6 +141,10 @@ const lastSavedNodeTypes = ({ workflowsStore }: View) =>
 		.nodes?.map((node) => node.type);
 
 describe('FirstWorkflowView', () => {
+	beforeEach(() => {
+		createAndAuthorize.mockReset().mockResolvedValue({ id: 'cred-1', name: 'Account' });
+	});
+
 	describe('the workflow of the flow', () => {
 		const readyDraft = {
 			id: 'wf-old',
@@ -291,7 +309,7 @@ describe('FirstWorkflowView', () => {
 			await answerTheQuestions(view);
 			stepLabel(view, 'Step 2 of 4: Connect');
 
-			await fireEvent.click(view.getByTestId('first-workflow-connect-skip'));
+			await connect(view, 'first-workflow-test-button');
 			await waitFor(() => stepLabel(view, 'Step 3 of 4: Test'));
 
 			await runTestWith(view, 'canvas-test-passed');
@@ -325,15 +343,38 @@ describe('FirstWorkflowView', () => {
 	});
 
 	describe('the mailbox step', () => {
-		it('records what the user pressed in the chat as their answer', async () => {
+		it('offers no way to skip the connection', async () => {
 			const view = renderView();
 			await answerTheQuestions(view);
 
-			// The connect card is gone after the skip, so the only text left is the user's message.
-			await fireEvent.click(view.getByTestId('first-workflow-connect-skip'));
+			expect(view.queryByTestId('first-workflow-connect-skip')).not.toBeInTheDocument();
+			expect(view.queryByText('Skip for now')).not.toBeInTheDocument();
+		});
 
-			await waitFor(() => expect(view.getByText('Skip for now')).toBeInTheDocument());
-			expect(view.getByText('Gmail')).toBeInTheDocument();
+		it('connects the mailbox, and records what the user pressed in the chat as their answer', async () => {
+			const view = renderView();
+			await answerTheQuestions(view);
+
+			// The connect card is gone once the mailbox is connected, so the only text left is the user's message.
+			await connect(view, 'first-workflow-test-button');
+
+			expect(createAndAuthorize).toHaveBeenCalledWith(
+				'gmailOAuth2',
+				'n8n-nodes-base.gmail',
+				expect.anything(),
+			);
+			expect(view.getByText('Continue with Google')).toBeInTheDocument();
+		});
+
+		it('does not ask for the mailbox again when the user changes an answer after connecting', async () => {
+			const view = renderView();
+			await reachTheTest(view);
+
+			await fireEvent.click(view.getByTestId('first-workflow-edit'));
+			await pick(view, 'first-workflow-option-gmail', 'first-workflow-test-button');
+
+			expect(view.queryByTestId('first-workflow-connect')).not.toBeInTheDocument();
+			expect(createAndAuthorize).toHaveBeenCalledTimes(1);
 		});
 
 		it('goes back to the last question', async () => {
@@ -412,13 +453,8 @@ describe('FirstWorkflowView', () => {
 			);
 			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
 
-			// The mailbox was skipped, so it asks again before the test.
-			await pick(view, 'first-workflow-option-gmail', 'first-workflow-connect');
-			await fireEvent.click(view.getByTestId('first-workflow-connect-skip'));
-
-			await waitFor(() =>
-				expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument(),
-			);
+			// The mailbox is connected already, so the test comes next.
+			await pick(view, 'first-workflow-option-gmail', 'first-workflow-test-button');
 			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
 		});
 	});
@@ -446,13 +482,14 @@ describe('FirstWorkflowView', () => {
 			await waitFor(() => expect(lastSavedNodeTypes(view)).toContain('n8n-nodes-base.slack'));
 		});
 
-		it('tests the workflow and offers to publish the update when Slack is skipped', async () => {
+		it('tests the workflow and offers to publish the update when the Slack destination is skipped', async () => {
 			const view = renderView();
 			await reachTheLivePage(view);
 			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
 			await waitFor(() => expect(view.getByTestId('first-workflow-connect')).toBeInTheDocument());
 
-			await fireEvent.click(view.getByTestId('first-workflow-connect-skip'));
+			await connect(view, 'first-workflow-slack-kind');
+			await fireEvent.click(view.getByTestId('first-workflow-slack-kind-skip'));
 
 			await waitFor(() =>
 				expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument(),
@@ -468,7 +505,8 @@ describe('FirstWorkflowView', () => {
 			await reachTheLivePage(view);
 			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
 			await waitFor(() => expect(view.getByTestId('first-workflow-connect')).toBeInTheDocument());
-			await fireEvent.click(view.getByTestId('first-workflow-connect-skip'));
+			await connect(view, 'first-workflow-slack-kind');
+			await fireEvent.click(view.getByTestId('first-workflow-slack-kind-skip'));
 			await waitFor(() =>
 				expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument(),
 			);
