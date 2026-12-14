@@ -27,7 +27,6 @@ import {
 	parseGitLabReviewId,
 } from './git-hosts/gitlab-merge-request.client';
 import type { GitLabMergeRequest, MergeRequestRef } from './git-hosts/gitlab-merge-request.types';
-import { confirmedMissingRows } from './promote-dependency-check';
 import { PromoteDependencyCheckService } from './promote-dependency-check.service';
 import { toDetail, unreadableCredentialKeys, type DetailSide } from './promotion-change.service';
 import {
@@ -116,10 +115,10 @@ export class PromotionReviewChangesService {
 		}
 
 		// Check what the branch holds before filtering credentials for the viewer.
-		const missingDependencies = await this.confirmedMissingDependencies(
+		const missingDependencies = await this.missingDependencies(
 			user,
 			head.side.manifest,
-			target.review.projectId,
+			target.review,
 		);
 		const projectIds = reviewProjectIds(target.review, base.side.manifest, head.side.manifest);
 		const baseIndex = indexProjects(base.side, projectIds);
@@ -150,27 +149,20 @@ export class PromotionReviewChangesService {
 	}
 
 	/**
-	 * The dependencies that the author confirmed as missing at Promote, as the reviewer sees them
-	 * on this instance now. The Promote rules place them again for this user. An entry shows the
-	 * name that the branch holds, and never the owner. One that this instance no longer holds, or
-	 * that the head holds, is left out.
+	 * The dependencies that the head uses and does not hold, as the reviewer sees them on this
+	 * instance now. The Promote rules place them for this user, so a dependency of a reviewed
+	 * project is left out. One that this instance does not hold is left out too.
 	 */
-	private async confirmedMissingDependencies(
+	private async missingDependencies(
 		user: User,
 		head: PackageManifest | null,
-		projectId: string | null,
+		review: PromotionReview,
 	): Promise<PromotionMissingDependency[]> {
 		if (!head) return [];
-		const confirmed = confirmedMissingRows(
-			projectId ? scopeManifestToProject(head, projectId) : head,
-		);
-		const { credentials = [], workflows = [] } = confirmed.requirements ?? {};
-		if (credentials.length + workflows.length === 0) return [];
 		const { missingDependencies } = await this.dependencyCheck.check({
 			user,
-			manifest: confirmed,
-			// A confirmed row never belongs to a promoted project, so no owner is left out as one.
-			projectIds: [],
+			manifest: review.projectId ? scopeManifestToProject(head, review.projectId) : head,
+			projectIds: reviewProjectIds(review, head),
 			branchManifest: head,
 		});
 		return missingDependencies;

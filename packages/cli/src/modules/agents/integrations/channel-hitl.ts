@@ -111,6 +111,7 @@ export interface ChannelHitlOptionsContext {
 	credential: Record<string, unknown>;
 	httpClient: HttpRequestClient;
 	query: AgentHitlOptionsQuery;
+	purpose?: 'approval' | 'chat-access';
 }
 
 export const APPROVAL_DESTINATION_PAGE_SIZE = 20;

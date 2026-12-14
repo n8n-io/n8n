@@ -1597,6 +1597,11 @@ export type RelayEventMap = ModuleEventMap & {
 		projectId: string;
 	};
 
+	/** The run of a thread ended and cannot continue. */
+	'agent-run-ended': {
+		threadId: string;
+	};
+
 	'agent-archived': {
 		user: UserLike;
 		agentId: string;
@@ -1618,7 +1623,7 @@ export type RelayEventMap = ModuleEventMap & {
 		/** The user who created the agent. `null` when n8n created the account. */
 		user: UserLike | null;
 		/** Why n8n created the account without a user. */
-		source?: PolicySystemReason | 'startup';
+		source?: PolicySystemReason | 'startup' | 'first-use';
 		/** The run that created the agent, when `source` is `execution`. */
 		executionId?: string;
 		serviceAccountId: string;

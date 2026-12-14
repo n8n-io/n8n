@@ -31,6 +31,7 @@ import {
 	connectMongoClient,
 	prepareFields,
 	prepareItems,
+	removeObsoleteUriOptions,
 	sanitizeMongoUriInMessage,
 	serializeMongoItems,
 	stringifyObjectIDs,
@@ -218,7 +219,9 @@ export class MongoDb implements INodeType {
 					const database = ((credentials.database as string) || '').trim();
 
 					if (credentials.configurationType === 'connectionString') {
-						connectionString = ((credentials.connectionString as string) || '').trim();
+						connectionString = removeObsoleteUriOptions(
+							((credentials.connectionString as string) || '').trim(),
+						);
 					} else {
 						connectionString = buildParameterizedConnString(
 							credentials as unknown as IMongoParametricCredentials,

@@ -40,6 +40,23 @@ export class DataTableApiHelper {
 		return result.data ?? result;
 	}
 
+	async insertRows(
+		projectId: string,
+		dataTableId: string,
+		rows: Array<Record<string, unknown>>,
+	): Promise<void> {
+		const response = await this.api.request.post(
+			`/rest/projects/${projectId}/data-tables/${dataTableId}/insert`,
+			{
+				data: { data: rows },
+			},
+		);
+
+		if (!response.ok()) {
+			throw new TestError(`Failed to insert data table rows: ${await response.text()}`);
+		}
+	}
+
 	async getRows(projectId: string, dataTableId: string): Promise<DataTableRowsResponse> {
 		const response = await this.api.request.get(
 			`/rest/projects/${projectId}/data-tables/${dataTableId}/rows`,

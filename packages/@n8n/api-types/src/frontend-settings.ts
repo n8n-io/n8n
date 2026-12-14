@@ -76,6 +76,7 @@ export interface IEnterpriseSettings {
 	};
 	customRoles: boolean;
 	personalSpacePolicy: boolean;
+	executionLimits: boolean;
 	dataRedaction: boolean;
 	otelCustomSpanAttributes: boolean;
 	workflowReviews: boolean;
@@ -268,6 +269,8 @@ export interface FrontendSettings {
 		allowSendingParameterValues: boolean;
 		/** Whether n8n may train models on this instance's Assistant traces. */
 		allowModelTraining: boolean;
+		/** Whether an env var sets `allowModelTraining`, so admins can't change it. */
+		allowModelTrainingManagedByEnv: boolean;
 	};
 	aiPreferences: {
 		enabled: boolean;

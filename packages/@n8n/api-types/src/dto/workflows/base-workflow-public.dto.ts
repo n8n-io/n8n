@@ -48,8 +48,11 @@ const workflowNodeWritePublicSchema = z
 			.array(z.number())
 			.optional()
 			.openapi({ example: [...workflowNodeFieldDocs.position.example] }),
-		parameters: z.record(z.unknown()).optional(),
-		credentials: z.record(z.unknown()).optional().openapi(workflowNodeFieldDocs.credentials),
+		parameters: z.record(z.string(), z.unknown()).optional(),
+		credentials: z
+			.record(z.string(), z.unknown())
+			.optional()
+			.openapi(workflowNodeFieldDocs.credentials),
 		customTelemetryTags: z
 			.object({ tag: z.array(customTelemetryTagPublicSchema).optional() })
 			.strict()
@@ -159,7 +162,7 @@ const staticDataWritePublicSchema = z
 				{ message: 'must be a JSON string' },
 			)
 			.openapi({ format: 'jsonString' }),
-		z.record(z.unknown()),
+		z.record(z.string(), z.unknown()),
 	])
 	// `.nullable()`, not a `z.null()` member: that would add a second `{ nullable: true }` branch.
 	.nullable()
@@ -189,7 +192,11 @@ export const workflowWritePublicShape = {
 		.optional()
 		.openapi(workflowCreateFieldDocs.nodeGroups),
 	staticData: staticDataWritePublicSchema.optional(),
-	pinData: z.record(z.unknown()).nullable().optional().openapi(workflowCreateFieldDocs.pinData),
+	pinData: z
+		.record(z.string(), z.unknown())
+		.nullable()
+		.optional()
+		.openapi(workflowCreateFieldDocs.pinData),
 	projectId: z.string().optional().openapi(workflowCreateFieldDocs.projectId),
 	parentFolderId: z.string().nullable().optional().openapi(workflowCreateFieldDocs.parentFolderId),
 	meta: readOnlyPublicSchema(workflowCreateReadOnlyFieldDocs.meta),
