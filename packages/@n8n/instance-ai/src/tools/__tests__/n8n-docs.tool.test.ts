@@ -529,4 +529,77 @@ describe('n8n-docs tool', () => {
 		expect(result.documents?.[0].content).toContain('# Create and edit cr');
 		expect(result.documents?.[0].content).not.toContain('abcdefghijklmnopqrstuvwxyz');
 	});
+
+	// Regression tests for ECDC-1526: when the root llms.txt links a separate
+	// integrations index instead of listing credential pages directly, lookup
+	// falls back to the weak "api" token ("n8n API") and read rejects the URL.
+	describe('sectioned docs registry (ECDC-1526)', () => {
+		const INTEGRATIONS_REGISTRY_URL = 'https://docs.n8n.io/integrations/llms.txt';
+		const N8N_API_URL = 'https://docs.n8n.io/connect/n8n-api.md';
+		const ANTHROPIC_CREDENTIALS_URL =
+			'https://docs.n8n.io/integrations/builtin/credentials/anthropic.md';
+		const PUBLIC_ANTHROPIC_CREDENTIALS_URL =
+			'https://docs.n8n.io/integrations/builtin/credentials/anthropic/';
+
+		const SECTIONED_ROOT_REGISTRY = `# n8n Docs
+
+> Documentation for n8n.
+
+## Connect
+
+- [n8n API](https://docs.n8n.io/connect/n8n-api.md): REST API reference for n8n.
+
+## Nodes
+
+- [Nodes](https://docs.n8n.io/integrations/llms.txt)
+`;
+
+		const INTEGRATIONS_REGISTRY = `# Nodes
+
+## Built-in credentials
+
+- [Anthropic credentials](https://docs.n8n.io/integrations/builtin/credentials/anthropic.md): Documentation for Anthropic credentials.
+`;
+
+		const stubSectionedDocs = () =>
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: SECTIONED_ROOT_REGISTRY,
+				[INTEGRATIONS_REGISTRY_URL]: INTEGRATIONS_REGISTRY,
+				[N8N_API_URL]: '# n8n API\n\nUse the n8n public REST API.',
+				[ANTHROPIC_CREDENTIALS_URL]:
+					'# Anthropic credentials\n\nGenerate an API key in the Anthropic Console and paste it into the API Key field.',
+			});
+
+		it('lookup returns the Anthropic credentials page instead of the n8n API page', async () => {
+			stubSectionedDocs();
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'lookup',
+				intent: 'credential-setup',
+				credentialType: 'anthropicApi',
+				documentationUrl: PUBLIC_ANTHROPIC_CREDENTIALS_URL,
+				maxPages: 1,
+			});
+
+			expect(result.documents).toHaveLength(1);
+			expect(result.documents?.[0].url).toBe(PUBLIC_ANTHROPIC_CREDENTIALS_URL);
+			expect(result.documents?.[0].content).toContain('Anthropic Console');
+		});
+
+		it('read loads the Anthropic credentials documentationUrl without a registry error', async () => {
+			stubSectionedDocs();
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'read',
+				url: PUBLIC_ANTHROPIC_CREDENTIALS_URL,
+			});
+
+			expect(result.error).toBeUndefined();
+			expect(result.documents).toHaveLength(1);
+			expect(result.documents?.[0].url).toBe(PUBLIC_ANTHROPIC_CREDENTIALS_URL);
+			expect(result.documents?.[0].content).toContain('Anthropic Console');
+		});
+	});
 });
