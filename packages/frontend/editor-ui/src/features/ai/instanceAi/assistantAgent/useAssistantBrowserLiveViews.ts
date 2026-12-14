@@ -59,7 +59,7 @@ export function useAssistantBrowserLiveViews(
 	/** The job status that the view was fetched for. A job that is not here is not shown. */
 	const fetchedStatuses = new Map<string, AgentBackgroundJobDto['status']>();
 	const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
-	const requests = new Map<string, Promise<CloudBrowserLiveView>>();
+	const requests = new Map<string, Promise<CloudBrowserLiveView | undefined>>();
 
 	function clearRetry(jobId: string) {
 		clearTimeout(retryTimers.get(jobId));
