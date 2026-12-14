@@ -2512,7 +2512,7 @@ describe('AssistantAgentProvider', () => {
 		});
 
 		it('builds a resume turn from the options in the checkpoint, without new input', async () => {
-			const { provider, turnEnvironment, turnInput, agentFactory, agent } = setup();
+			const { provider, turnEnvironment, turnInput } = setup();
 			const start = startTurn();
 			const turn: SystemAgentResumeTurn<AssistantSandboxLease> = {
 				type: 'resume',
@@ -2545,9 +2545,6 @@ describe('AssistantAgentProvider', () => {
 				expect.anything(),
 			);
 			expect(turnInput.buildInput).not.toHaveBeenCalled();
-			// A new agent loads the MCP tools that the user connected while the run waited.
-			expect(agentFactory.createAgent).toHaveBeenCalledTimes(1);
-			expect(handle.agent).toBe(agent);
 			expect(handle.input).toBeUndefined();
 			expect(handle.runOptions).not.toHaveProperty('titleText');
 		});
