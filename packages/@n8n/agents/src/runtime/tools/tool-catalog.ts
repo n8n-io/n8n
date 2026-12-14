@@ -226,7 +226,10 @@ export class ToolCatalog {
 						: '';
 					const toolDescription =
 						rawToolDescription.length > MAX_CATALOG_DESCRIPTION_LENGTH
-							? `${rawToolDescription.slice(0, MAX_CATALOG_DESCRIPTION_LENGTH - 1).trimEnd()}…`
+							? `${rawToolDescription
+									.slice(0, MAX_CATALOG_DESCRIPTION_LENGTH - 1)
+									.replace(/[\uD800-\uDBFF]$/u, '')
+									.trimEnd()}…`
 							: rawToolDescription;
 					return toolDescription ? `  - ${entry.name}: ${toolDescription}` : `  - ${entry.name}`;
 				});

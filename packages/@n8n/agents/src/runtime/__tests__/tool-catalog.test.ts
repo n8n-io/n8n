@@ -206,8 +206,8 @@ describe('ToolCatalog', () => {
 		);
 	});
 
-	it('truncates long per-tool descriptions in the catalog', () => {
-		const longDescription = 'Send a notification to the on-call team. '.repeat(10).trim();
+	it('truncates long per-tool descriptions in the catalog without splitting surrogate pairs', () => {
+		const longDescription = `${'a'.repeat(198)}🚀 extra details`;
 		const section = new ToolCatalog([makeTool('notify_oncall', longDescription)], {
 			toolGroups: { notify_oncall: 'workflows' },
 			describedTools: ['notify_oncall'],
@@ -218,6 +218,7 @@ describe('ToolCatalog', () => {
 		const renderedDescription = line.slice('  - notify_oncall: '.length);
 		expect(renderedDescription.length).toBeLessThanOrEqual(200);
 		expect(renderedDescription.endsWith('…')).toBe(true);
+		expect(renderedDescription.isWellFormed()).toBe(true);
 	});
 
 	it('ignores inherited prototype properties when looking up group descriptions', () => {
