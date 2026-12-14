@@ -9,7 +9,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
-const MIGRATION_NAME = 'CreateWorkflowTriggerRegistrationTable1796912567000';
+const MIGRATION_NAME = 'CreateWorkflowTriggerRegistrationTable1797253981926';
 const TABLE = 'workflow_trigger_registration';
 
 describe('CreateWorkflowTriggerRegistrationTable migration', () => {

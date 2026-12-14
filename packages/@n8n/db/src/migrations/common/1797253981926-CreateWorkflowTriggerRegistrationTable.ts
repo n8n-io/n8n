@@ -1,6 +1,6 @@
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
-export class CreateWorkflowTriggerRegistrationTable1796912567000 implements ReversibleMigration {
+export class CreateWorkflowTriggerRegistrationTable1797253981926 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, createIndex, column }, tablePrefix }: MigrationContext) {
 		await createTable('workflow_trigger_registration')
 			.withColumns(
