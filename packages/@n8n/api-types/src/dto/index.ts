@@ -60,6 +60,11 @@ export {
 	type AiGatewayMcpServer,
 } from './ai/ai-gateway-mcp-servers-response.dto';
 export { AiGatewayUsageQueryDto } from './ai/ai-gateway-usage-response.dto';
+export {
+	AiGatewayModelPricesQueryDto,
+	type AiGatewayModelPrice,
+	type AiGatewayModelPricesResponse,
+} from './ai/ai-gateway-model-prices.dto';
 export type {
 	AiGatewayUsageEntry,
 	AiGatewayUsageMetadata,

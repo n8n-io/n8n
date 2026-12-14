@@ -15,9 +15,12 @@ import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useByokModelSuggestionsStore } from '@/experiments/byokModelSuggestions/stores/byokModelSuggestions.store';
 import {
 	SUGGESTED_MODELS,
+	getCheaperModelOffers,
+	getCurrentCatalogIds,
+	getCurrentModel,
 	getOwnCredentialType,
 	isSuggestibleChatModel,
-	type SuggestedModel,
+	type ModelOffer,
 } from '@/experiments/byokModelSuggestions/modelSuggestions';
 
 const props = defineProps<{ node: INodeUi }>();
@@ -49,14 +52,42 @@ const availableModels = computed(() =>
 	}),
 );
 
-/** Whether the suggestion applies, regardless of the variant. */
-const isEligible = computed(
+const currentModel = computed(() => getCurrentModel(props.node.parameters));
+const currentCatalogIds = computed(() =>
+	getCurrentCatalogIds(props.node.type, props.node.parameters),
+);
+
+/** Whether a suggestion can apply. The prices then decide if a model is cheap enough. */
+const canSuggest = computed(
 	() =>
 		aiGateway.isEnabled.value &&
 		isSuggestibleChatModel(props.node.type) &&
 		!!ownCredentialType.value &&
-		availableModels.value.length > 0,
+		availableModels.value.length > 0 &&
+		currentCatalogIds.value.length > 0,
 );
+
+watch(
+	canSuggest,
+	(can) => {
+		if (!can) return;
+		void store.loadPrices([
+			...currentCatalogIds.value,
+			...availableModels.value.flatMap((model) => model.candidates.map((c) => c.catalogId)),
+		]);
+	},
+	{ immediate: true },
+);
+
+/** Models that cost at least 20% less than the current one, at most one per family. */
+const offers = computed<ModelOffer[]>(() =>
+	canSuggest.value
+		? getCheaperModelOffers(currentCatalogIds.value, availableModels.value, store.prices)
+		: [],
+);
+
+/** Whether the suggestion applies, regardless of the variant. */
+const isEligible = computed(() => offers.value.length > 0);
 
 const canCompare = computed(() => !!instanceAiCapability.openWorkflow);
 
@@ -82,9 +113,17 @@ async function closePanel() {
 	await nextTick();
 }
 
-async function switchBack(original: AddedNode, replacementId: string, suggestedNodeType: string) {
+function toSuggested(offer: ModelOffer) {
+	return {
+		nodeType: offer.suggestion.nodeType,
+		model: offer.candidate.model,
+		savingsPercent: offer.savingsPercent,
+	};
+}
+
+async function switchBack(original: AddedNode, replacementId: string, offer: ModelOffer) {
 	if (!workflowDocumentStore.value.getNodeById(replacementId)) return;
-	store.trackClicked(original.type, 'switch_back', suggestedNodeType);
+	store.trackClicked(original.type, 'switch_back', toSuggested(offer));
 	await closePanel();
 	await canvasOperations.addNodesAndConnections([original], [], {
 		replaceNodeId: replacementId,
@@ -92,8 +131,9 @@ async function switchBack(original: AddedNode, replacementId: string, suggestedN
 	});
 }
 
-async function tryModel(model: SuggestedModel) {
-	store.trackClicked(props.node.type, 'try_model', model.nodeType);
+async function tryModel(offer: ModelOffer) {
+	const { suggestion, candidate } = offer;
+	store.trackClicked(props.node.type, 'try_model', toSuggested(offer));
 	// Keep a copy, so the user can switch back to this node from the toast.
 	const original: AddedNode = {
 		type: props.node.type,
@@ -109,8 +149,11 @@ async function tryModel(model: SuggestedModel) {
 	const { addedNodes } = await canvasOperations.addNodesAndConnections(
 		[
 			{
-				type: model.nodeType,
-				credentials: { [model.credentialType]: { id: null, name: '', __aiGatewayManaged: true } },
+				type: suggestion.nodeType,
+				parameters: { model: candidate.model },
+				credentials: {
+					[suggestion.credentialType]: { id: null, name: '', __aiGatewayManaged: true },
+				},
 				openDetail: true,
 			},
 		],
@@ -126,7 +169,7 @@ async function tryModel(model: SuggestedModel) {
 		title: i18n.baseText('experiments.byokModelSuggestions.replaced.title'),
 		message: h('span', [
 			i18n.baseText('experiments.byokModelSuggestions.replaced.message', {
-				interpolate: { model: model.label },
+				interpolate: { model: candidate.label },
 			}),
 			' ',
 			h(
@@ -137,7 +180,7 @@ async function tryModel(model: SuggestedModel) {
 					onClick: (event: MouseEvent) => {
 						event.preventDefault();
 						notification.close();
-						void switchBack(original, replacement.id, model.nodeType);
+						void switchBack(original, replacement.id, offer);
 					},
 				},
 				() =>
@@ -171,22 +214,29 @@ async function compareModels() {
 				{{ i18n.baseText('experiments.byokModelSuggestions.title') }}
 			</N8nText>
 			<N8nText size="small">
-				{{ i18n.baseText('experiments.byokModelSuggestions.description') }}
+				{{
+					i18n.baseText('experiments.byokModelSuggestions.description', {
+						interpolate: { model: currentModel ?? '' },
+					})
+				}}
 			</N8nText>
 			<div :class="$style.actions">
 				<N8nButton
-					v-for="model in availableModels"
-					:key="model.nodeType"
+					v-for="offer in offers"
+					:key="offer.suggestion.nodeType"
 					variant="outline"
 					size="small"
 					:label="
 						i18n.baseText('experiments.byokModelSuggestions.tryModel', {
-							interpolate: { model: model.label },
+							interpolate: {
+								model: offer.candidate.label,
+								savings: String(offer.savingsPercent),
+							},
 						})
 					"
-					:data-test-id="`byok-model-suggestion-try-${model.label.toLowerCase()}`"
+					:data-test-id="`byok-model-suggestion-try-${offer.suggestion.label.toLowerCase()}`"
 					data-attr="byok-model-suggestion-try"
-					@click="tryModel(model)"
+					@click="tryModel(offer)"
 				/>
 				<N8nButton
 					v-if="canCompare"

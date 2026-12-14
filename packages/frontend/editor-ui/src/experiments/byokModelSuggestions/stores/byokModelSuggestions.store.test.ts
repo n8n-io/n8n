@@ -6,6 +6,9 @@ import { usePostHog } from '@/app/stores/posthog.store';
 import { useByokModelSuggestionsStore } from './byokModelSuggestions.store';
 
 const trackMock = vi.hoisted(() => vi.fn());
+const getGatewayModelPrices = vi.hoisted(() => vi.fn());
+
+vi.mock('@/features/ai/assistant/assistant.api', () => ({ getGatewayModelPrices }));
 
 vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: trackMock }),
@@ -61,15 +64,55 @@ describe('useByokModelSuggestionsStore', () => {
 		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
 		const store = useByokModelSuggestionsStore();
 
-		store.trackClicked(nodeType, 'try_model', '@n8n/n8n-nodes-langchain.lmChatMoonshot');
+		store.trackClicked(nodeType, 'try_model', {
+			nodeType: '@n8n/n8n-nodes-langchain.lmChatMoonshot',
+			model: 'kimi-k2.6',
+			savingsPercent: 51,
+		});
 
 		expect(trackMock).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.CREDENTIALS.USER_CLICKED_BYOK_MODEL_SUGGESTION,
 			expect.objectContaining({
 				action: 'try_model',
 				suggested_node_type: '@n8n/n8n-nodes-langchain.lmChatMoonshot',
+				suggested_model: 'kimi-k2.6',
+				savings_percent: 51,
 				'$feature/171_gateway_credits_adoption_nudges': 'variant',
 			}),
 		);
+	});
+
+	it('loads only the prices that are not loaded yet', async () => {
+		getGatewayModelPrices.mockResolvedValueOnce({
+			'openai/gpt-4.1': { input: 2, output: 8 },
+			'moonshotai/kimi-k2.6': null,
+		});
+		getGatewayModelPrices.mockResolvedValueOnce({
+			'alibaba/qwen-max': { input: 1.6, output: 6.4 },
+		});
+		const store = useByokModelSuggestionsStore();
+
+		await store.loadPrices(['openai/gpt-4.1', 'moonshotai/kimi-k2.6']);
+		await store.loadPrices(['openai/gpt-4.1', 'moonshotai/kimi-k2.6', 'alibaba/qwen-max']);
+
+		expect(getGatewayModelPrices).toHaveBeenCalledTimes(2);
+		expect(getGatewayModelPrices).toHaveBeenLastCalledWith(expect.anything(), ['alibaba/qwen-max']);
+		expect(store.prices).toEqual({
+			'openai/gpt-4.1': { input: 2, output: 8 },
+			'moonshotai/kimi-k2.6': null,
+			'alibaba/qwen-max': { input: 1.6, output: 6.4 },
+		});
+	});
+
+	it('tries again after the prices fail to load', async () => {
+		getGatewayModelPrices.mockRejectedValueOnce(new Error('offline'));
+		getGatewayModelPrices.mockResolvedValueOnce({ 'openai/gpt-4.1': { input: 2, output: 8 } });
+		const store = useByokModelSuggestionsStore();
+
+		await store.loadPrices(['openai/gpt-4.1']);
+		expect(store.prices).toEqual({});
+
+		await store.loadPrices(['openai/gpt-4.1']);
+		expect(store.prices).toEqual({ 'openai/gpt-4.1': { input: 2, output: 8 } });
 	});
 });

@@ -80,11 +80,15 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 	USER_CLICKED_BYOK_MODEL_SUGGESTION: {
 		name: 'User clicked BYOK model suggestion',
 		description:
-			'A user in the Gateway credits adoption experiment clicked an action in the suggestion to try a lower-cost model on Gateway credits: replace the chat model with a suggested one, compare models with n8n Assistant, or dismiss.',
+			'A user in the Gateway credits adoption experiment clicked an action in the suggestion to try a lower-cost model on Gateway credits: replace the chat model with a suggested one, switch back to the original model, compare models with n8n Assistant, or dismiss.',
 		properties: z.object({
 			node_type: z.string(),
 			action: z.enum(['try_model', 'compare_models', 'dismiss', 'switch_back']),
 			suggested_node_type: z.string().optional(),
+			/** The model of the suggested node, for example `qwen-plus`. */
+			suggested_model: z.string().optional(),
+			/** How much less the suggested model costs than the current one at list prices, in percent. */
+			savings_percent: z.number().optional(),
 			variant: adoptionNudgesVariant,
 			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,
 		}),
