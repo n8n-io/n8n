@@ -1,10 +1,6 @@
 import { isRecord } from '@n8n/utils/is-record';
 
-const DATA_VALUED_KEYS = new Set(['example', 'examples', 'default', 'enum']);
-
-// The keys inside these objects are field names, not keywords. Check every value, so a field
-// named `example` or `default` is not skipped as sample data.
-const SCHEMA_MAP_KEYS = new Set(['properties', 'patternProperties', '$defs', 'definitions']);
+import { DATA_VALUED_KEYS, SCHEMA_MAP_KEYS } from './schema-keys';
 
 /**
  * zod-to-openapi writes a discriminated union as a `oneOf` with no `type`. `.openapi()` cannot add

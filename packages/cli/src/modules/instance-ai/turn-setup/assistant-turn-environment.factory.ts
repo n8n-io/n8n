@@ -422,8 +422,8 @@ export class AssistantTurnEnvironmentFactory {
 		// Auto mode reviews an approval before its card shows. Manual mode keeps every card,
 		// and keeps a user's MCP settings as they are. In Auto, a user's MCP settings can only
 		// make the admin's stricter, so an admin's Ask first still reaches the review.
-		const approvalMode = this.approvalModeService.resolveMode(user, gates.approvalModesEnabled);
-		if (gates.approvalModesEnabled) context.approvalMode = approvalMode;
+		const approvalMode = this.approvalModeService.resolveMode(user);
+		context.approvalMode = approvalMode;
 		context.enforceAdminMcpPermissions = approvalMode === 'auto';
 		if (approvalMode === 'auto') {
 			context.approvalReviewer = this.approvalReviewerFactory.create({
@@ -539,6 +539,7 @@ export class AssistantTurnEnvironmentFactory {
 		let runtimeWorkspace: Workspace | undefined;
 		let workspaceRoot: string | undefined;
 		let fallbackWorkspaceRoot: string | undefined;
+		let sandboxNetworkAccessDisabled = false;
 
 		if (sandboxStatus.workflowBuilderAvailable) {
 			const sandboxConfig = await this.instanceAiErrorReporter.withBoundary(
@@ -553,6 +554,7 @@ export class AssistantTurnEnvironmentFactory {
 				// accept paths under the Daytona root.
 				workspaceRoot = PORTABLE_WORKSPACE_ROOT;
 				fallbackWorkspaceRoot = DAYTONA_WORKSPACE_ROOT;
+				sandboxNetworkAccessDisabled = sandboxConfig.egress === 'none';
 
 				const scopeWorkspaceForAgent = async (
 					workspace: Workspace | undefined,
@@ -667,6 +669,7 @@ export class AssistantTurnEnvironmentFactory {
 			workflowTaskService: workflowTasks,
 			workspace: runtimeWorkspace,
 			workspaceRoot,
+			sandboxNetworkAccessDisabled,
 			nodeDefinitionDirs: nodeDefDirs.length > 0 ? nodeDefDirs : undefined,
 			domainContext: context,
 		};

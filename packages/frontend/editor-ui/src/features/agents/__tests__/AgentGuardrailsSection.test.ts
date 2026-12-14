@@ -473,7 +473,7 @@ describe('AgentGuardrailsSection', () => {
 
 		await wrapper.findAll('[data-testid="agent-guardrails-chip"]')[0].trigger('click');
 		const replacement = { ...KEYWORDS_GUARDRAIL, keywords: ['secret', 'token'] };
-		wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', replacement, 'tool');
+		wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', { tool: replacement });
 
 		const updates = wrapper.emitted('update:config')?.[0]?.[0] as AgentJsonConfig;
 		expect(updates.config?.guardrails?.tools).toEqual([replacement, PII_GUARDRAIL]);
@@ -485,7 +485,7 @@ describe('AgentGuardrailsSection', () => {
 		await openAddMenu(wrapper);
 		await pickKind('urls');
 		const created = { kind: 'urls', id: 'urls-1', stage: 'before' };
-		wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', created, 'tool');
+		wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', { tool: created });
 
 		const updates = wrapper.emitted('update:config')?.[0]?.[0] as AgentJsonConfig;
 		expect(updates.config?.guardrails?.tools).toEqual([KEYWORDS_GUARDRAIL, PII_GUARDRAIL, created]);
@@ -638,7 +638,7 @@ describe('AgentGuardrailsSection', () => {
 			});
 
 			const created = { kind: 'jailbreak', id: 'jb-1', stage: 'after', threshold: 0.8 };
-			wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', created, 'model');
+			wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', { model: created });
 
 			const updates = wrapper.emitted('update:config')?.[0]?.[0] as AgentJsonConfig;
 			expect(updates.config?.guardrails?.main).toEqual([MODEL_GUARDRAIL, created]);
@@ -653,7 +653,9 @@ describe('AgentGuardrailsSection', () => {
 
 			await wrapper.get('[data-testid="agent-model-guardrails-chip"]').trigger('click');
 			const replacement = { ...MODEL_GUARDRAIL, keywords: ['secret', 'token'] };
-			wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', replacement, 'model');
+			wrapper
+				.getComponent({ name: 'AgentGuardrailModal' })
+				.vm.$emit('save', { model: replacement });
 
 			const updates = wrapper.emitted('update:config')?.[0]?.[0] as AgentJsonConfig;
 			expect(updates.config?.guardrails?.main).toEqual([replacement]);
@@ -672,6 +674,21 @@ describe('AgentGuardrailsSection', () => {
 			const updates = wrapper.emitted('update:config')?.[0]?.[0] as AgentJsonConfig;
 			expect(updates.config?.guardrails?.main).toEqual([]);
 			expect(updates.config?.guardrails?.tools).toEqual([KEYWORDS_GUARDRAIL]);
+		});
+
+		it('writes tool and model guardrails from one save', () => {
+			const wrapper = mountSection({
+				config: configWithModel([KEYWORDS_GUARDRAIL], [MODEL_GUARDRAIL]),
+			});
+
+			const tool = { kind: 'urls' as const, id: 'urls-1', stage: 'before' as const };
+			const model = { kind: 'urls' as const, id: 'urls-2', stage: 'after' as const };
+			wrapper.getComponent({ name: 'AgentGuardrailModal' }).vm.$emit('save', { tool, model });
+
+			const updates = wrapper.emitted('update:config')?.[0]?.[0] as AgentJsonConfig;
+			expect(updates.config?.guardrails?.tools).toEqual([KEYWORDS_GUARDRAIL, tool]);
+			expect(updates.config?.guardrails?.main).toEqual([MODEL_GUARDRAIL, model]);
+			expect(wrapper.emitted('update:config')).toHaveLength(1);
 		});
 
 		it('passes the combined existing ids to the modal', () => {
