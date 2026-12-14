@@ -2,7 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
 
+<<<<<<< HEAD
 import { resolvePublicApiRoutes } from '@/public-api/public-api-route-resolver';
+=======
+import { isRecord } from '@n8n/utils/is-record';
+
+import { resolveDocumentedPublicApiRoutes } from '@/public-api/public-api-route-resolver';
+>>>>>>> 123a45ae (feat(core): Add a decorator that hides a Public API route from the OpenAPI spec (no-changelog) (#47098))
 
 import { getDecoratorGeneratedOperations } from '../decorator-routes';
 import { buildRequestBodyJsonSchema } from '../request-body-json-schema';
@@ -35,7 +41,7 @@ function schemaInSpecFile(handlerName: string, mediaType: string): unknown {
 }
 
 describe('buildRequestBodyJsonSchema', () => {
-	const discoverableRoutesWithBody = resolvePublicApiRoutes().filter(
+	const discoverableRoutesWithBody = resolveDocumentedPublicApiRoutes().filter(
 		(route) => route.requestBodyDto && route.requestBodyHandler?.discoverable,
 	);
 
