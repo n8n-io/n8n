@@ -23,6 +23,7 @@ describe('CreateWorkflowTriggerRegistrationTable migration', () => {
 		await context.queryRunner.clearDatabase();
 		await context.queryRunner.release();
 		await initDbUpToMigration(MIGRATION_NAME);
+		await runSingleMigration(MIGRATION_NAME);
 	});
 
 	afterEach(async () => {
@@ -60,8 +61,6 @@ describe('CreateWorkflowTriggerRegistrationTable migration', () => {
 	}
 
 	it('creates the columns and the composite primary key', async () => {
-		await runSingleMigration(MIGRATION_NAME);
-
 		await withContext(async (context) => {
 			const table = await context.queryRunner.getTable(`${context.tablePrefix}${TABLE}`);
 			if (!table) throw new Error('Table not found');
@@ -88,8 +87,6 @@ describe('CreateWorkflowTriggerRegistrationTable migration', () => {
 	});
 
 	it('defaults replicaCount to 1', async () => {
-		await runSingleMigration(MIGRATION_NAME);
-
 		await withContext(async (context) => {
 			const workflowId = await insertWorkflow(context);
 			await insertRegistration(context, workflowId, 'node-1');
@@ -102,8 +99,6 @@ describe('CreateWorkflowTriggerRegistrationTable migration', () => {
 	});
 
 	it('deletes registrations when their workflow is deleted', async () => {
-		await runSingleMigration(MIGRATION_NAME);
-
 		await withContext(async (context) => {
 			const workflowId = await insertWorkflow(context);
 			await insertRegistration(context, workflowId, 'node-1');
@@ -120,8 +115,6 @@ describe('CreateWorkflowTriggerRegistrationTable migration', () => {
 	});
 
 	it('rejects a duplicate registrationId', async () => {
-		await runSingleMigration(MIGRATION_NAME);
-
 		await withContext(async (context) => {
 			const workflowId = await insertWorkflow(context);
 			const registrationId = randomUUID();

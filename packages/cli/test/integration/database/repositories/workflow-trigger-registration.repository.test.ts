@@ -5,13 +5,13 @@ import {
 	WorkflowTriggerRegistrationRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, type Repository } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
 describe('WorkflowTriggerRegistrationRepository', () => {
 	let repository: WorkflowTriggerRegistrationRepository;
 	let txRunner: TransactionRunner;
-	let dataSource: DataSource;
+	let table: Repository<WorkflowTriggerRegistration>;
 	let workflowId: string;
 	let otherWorkflowId: string;
 
@@ -19,7 +19,7 @@ describe('WorkflowTriggerRegistrationRepository', () => {
 		await testDb.init();
 		repository = Container.get(WorkflowTriggerRegistrationRepository);
 		txRunner = Container.get(TransactionRunner);
-		dataSource = Container.get(DataSource);
+		table = Container.get(DataSource).getRepository(WorkflowTriggerRegistration);
 		({ id: workflowId } = await createWorkflow({ id: 'wf-trigger-reg-a' }));
 		({ id: otherWorkflowId } = await createWorkflow({ id: 'wf-trigger-reg-b' }));
 	});
@@ -75,14 +75,11 @@ describe('WorkflowTriggerRegistrationRepository', () => {
 			);
 		});
 
-		it('replaces registrationId and versionId but keeps replicaCount and createdAt', async () => {
+		it('replaces registrationId and versionId, keeps replicaCount and createdAt, and moves updatedAt forward', async () => {
 			await upsert(workflowId, 'v1', [entry('node-a')]);
-			await dataSource
-				.getRepository(WorkflowTriggerRegistration)
-				.update({ workflowId, nodeId: 'node-a' }, { replicaCount: 3 });
-			const before = await dataSource
-				.getRepository(WorkflowTriggerRegistration)
-				.findOneByOrFail({ workflowId, nodeId: 'node-a' });
+			const past = new Date(Date.now() - 60_000);
+			await table.update({ workflowId, nodeId: 'node-a' }, { replicaCount: 3, updatedAt: past });
+			const before = await table.findOneByOrFail({ workflowId, nodeId: 'node-a' });
 			const next = entry('node-a');
 
 			const rows = await upsert(workflowId, 'v2', [next]);
@@ -96,10 +93,9 @@ describe('WorkflowTriggerRegistrationRepository', () => {
 					replicaCount: 3,
 				},
 			]);
-			const after = await dataSource
-				.getRepository(WorkflowTriggerRegistration)
-				.findOneByOrFail({ workflowId, nodeId: 'node-a' });
+			const after = await table.findOneByOrFail({ workflowId, nodeId: 'node-a' });
 			expect(after.createdAt.getTime()).toBe(before.createdAt.getTime());
+			expect(after.updatedAt.getTime()).toBeGreaterThan(past.getTime());
 		});
 
 		it('does not touch the same node id in another workflow', async () => {
@@ -118,35 +114,14 @@ describe('WorkflowTriggerRegistrationRepository', () => {
 				},
 			]);
 		});
-
-		it('moves updatedAt forward when it replaces a row', async () => {
-			await upsert(workflowId, 'v1', [entry('node-a')]);
-			const table = dataSource.getRepository(WorkflowTriggerRegistration);
-			const past = new Date(Date.now() - 60_000);
-			await table.update({ workflowId, nodeId: 'node-a' }, { updatedAt: past });
-
-			await upsert(workflowId, 'v2', [entry('node-a')]);
-
-			const after = await table.findOneByOrFail({ workflowId, nodeId: 'node-a' });
-			expect(after.updatedAt.getTime()).toBeGreaterThan(past.getTime());
-		});
 	});
 
 	describe('deleteRegistrations', () => {
-		it('returns only the rows it removed and ignores unknown ids', async () => {
-			await upsert(workflowId, 'v1', [entry('node-a'), entry('node-b')]);
-
-			const removed = await remove(workflowId, ['node-a', 'unknown']);
-
-			expect(removed.map((row) => row.nodeId)).toEqual(['node-a']);
-			expect(await repository.findNodeIds(workflowId)).toEqual(['node-b']);
-		});
-
-		it('keeps the other nodes and the same node ids of other workflows', async () => {
+		it('returns only the rows it removed, ignores unknown ids, and keeps the same node ids of other workflows', async () => {
 			await upsert(workflowId, 'v1', [entry('node-a'), entry('node-b'), entry('node-c')]);
 			await upsert(otherWorkflowId, 'v1', [entry('node-a')]);
 
-			const removed = await remove(workflowId, ['node-a', 'node-b']);
+			const removed = await remove(workflowId, ['node-a', 'node-b', 'unknown']);
 
 			expect(removed.map((row) => row.nodeId).sort()).toEqual(['node-a', 'node-b']);
 			expect(await repository.findNodeIds(workflowId)).toEqual(['node-c']);
