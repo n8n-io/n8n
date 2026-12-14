@@ -2299,7 +2299,7 @@ describe('model usage call scope of a workflow run', () => {
 		Container.reset();
 	});
 
-	it('runs the agent in a scope with the workflow, execution, node, agent and user', async () => {
+	it('runs the agent in a scope with the workflow, execution, node and agent', async () => {
 		const { service, agentRepository, reconstructionService, executionService } = makeService();
 		const runtime = makeRuntime();
 		// A workflow context adds the input data tool, which needs these.
@@ -2342,7 +2342,6 @@ describe('model usage call scope of a workflow run', () => {
 			workflowId: 'workflow-1',
 			executionId: 'execution-1',
 			nodeName: 'Message an Agent',
-			userId,
 		});
 	});
 });

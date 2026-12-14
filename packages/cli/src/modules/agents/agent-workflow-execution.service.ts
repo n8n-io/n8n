@@ -486,7 +486,6 @@ export class AgentWorkflowExecutionService {
 				workflowId: tracing.workflowId,
 				executionId: tracing.executionId,
 				nodeName: tracing.nodeName,
-				userId: params.telemetryUserId,
 			};
 			const run = async () =>
 				await this.runWorkflowAgentStream(
