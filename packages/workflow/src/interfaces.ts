@@ -1358,6 +1358,8 @@ export type CredentialCheckResult = {
 	credentials: CredentialCheckStatus[];
 };
 
+export type ExecutionAdmissionResult = { allowed: true } | { allowed: false; message: string };
+
 /**
  * The authoritative root-workflow nodes to check, taken from the SAME workflow snapshot
  * that is executing — the published version on a live webhook, the execution snapshot on a
@@ -1792,6 +1794,7 @@ export interface IWebhookFunctions extends FunctionsBaseWithRequiredKeys<'getMod
 	 * execution is enqueued.
 	 */
 	checkTriggerCredentialStatus(): Promise<CredentialCheckResult | undefined>;
+	checkExecutionAdmission(): Promise<ExecutionAdmissionResult>;
 	getInputConnectionData(
 		connectionType: AINodeConnectionType,
 		itemIndex: number,
@@ -4241,6 +4244,7 @@ export interface IWorkflowExecuteAdditionalData {
 	) => Promise<N8nOAuth2ValidationResult>;
 	establishTriggerIdentity?(token: string, resource: string, subject?: string): Promise<void>;
 	checkTriggerCredentialStatus?(): Promise<CredentialCheckResult | undefined>;
+	checkExecutionAdmission?(): Promise<ExecutionAdmissionResult>;
 	currentNodeExecutionIndex: number;
 	httpResponse?: express.Response;
 	httpRequest?: express.Request;

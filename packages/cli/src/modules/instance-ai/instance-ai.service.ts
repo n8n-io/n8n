@@ -2883,7 +2883,7 @@ export class InstanceAiService {
 			const turnInputRuntime: AssistantTurnInputRuntime = {
 				eventBus: this.eventBus,
 				resourceId: user.id,
-				getRunningBackgroundTasks: () => this.backgroundTasks.getRunningTasks(threadId),
+				getRunningBackgroundTasks: async () => this.backgroundTasks.getRunningTasks(threadId),
 			};
 			const turnInput = await this.turnInput.buildInput(environment, turnInputRuntime, {
 				user,

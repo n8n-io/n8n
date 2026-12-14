@@ -1518,6 +1518,81 @@ describe('AgentValidationService — structured issues', () => {
 		).toEqual([]);
 	});
 
+	it('accepts a model workflow guardrail whose check workflow exists', async () => {
+		setToolGuardrailsEnabled(true);
+		const { service, agentRepository, workflowRepository } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				...runnableConfig,
+				config: {
+					guardrails: {
+						main: [{ kind: 'workflow', id: 'guard_model', workflowId: 'wf-decision' }],
+					},
+				},
+			}),
+		);
+		workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+			{
+				id: 'wf-decision',
+				name: 'Decision Check',
+				activeVersionId: 'v1',
+				nodes: [
+					{
+						id: 'dt1',
+						name: 'Request from agent',
+						type: 'n8n-nodes-base.agentDecisionTrigger',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+			},
+		] as never);
+
+		const result = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+			'runtime',
+		);
+
+		expect(
+			result.issues.filter((issue) => issue.path === 'config.guardrails.main.0.workflowId'),
+		).toEqual([]);
+	});
+
+	it('flags a model workflow guardrail whose check workflow is missing', async () => {
+		setToolGuardrailsEnabled(true);
+		const { service, agentRepository } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				...runnableConfig,
+				config: {
+					guardrails: {
+						main: [{ kind: 'workflow', id: 'guard_model', workflowId: 'wf-missing' }],
+					},
+				},
+			}),
+		);
+
+		const result = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+			'runtime',
+		);
+
+		expect(result.issues).toEqual(
+			expect.arrayContaining([
+				{
+					code: 'missing_reference',
+					path: 'config.guardrails.main.0.workflowId',
+					capability: { kind: 'guardrail', id: 'guard_model' },
+				},
+			]),
+		);
+	});
+
 	it('accepts a decision-trigger workflow as a check at every scope', async () => {
 		setToolGuardrailsEnabled(true);
 		const { service, agentRepository, workflowRepository } = makeService();
@@ -1659,11 +1734,13 @@ describe('AgentValidationService — structured issues', () => {
 			],
 			state = 'valid',
 			scope = 'publish',
+			target = 'tools',
 		}: {
 			guardrail?: Record<string, unknown>;
 			hitlConfigurations?: unknown[];
 			state?: ReviewState;
 			scope?: 'publish' | 'runtime';
+			target?: 'tools' | 'main';
 		} = {}) {
 			setToolGuardrailsEnabled(true);
 			const { service, agentRepository, workflowRepository } = makeService();
@@ -1671,7 +1748,7 @@ describe('AgentValidationService — structured issues', () => {
 				makeAgent({
 					...runnableConfig,
 					hitlConfigurations,
-					config: { guardrails: { tools: [guardrail] } },
+					config: { guardrails: { [target]: [guardrail] } },
 				} as unknown as AgentJsonConfig),
 			);
 			workflowRepository.findOneByAgentToolReference.mockResolvedValue(
@@ -1709,7 +1786,9 @@ describe('AgentValidationService — structured issues', () => {
 				makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
 				scope,
 			);
-			return result.issues.filter((issue) => issue.path === reviewPath);
+			return result.issues.filter(
+				(issue) => issue.path === `config.guardrails.${target}.0.approvalConfigurationId`,
+			);
 		}
 
 		it.each([
@@ -1764,6 +1843,45 @@ describe('AgentValidationService — structured issues', () => {
 					reason: 'review_channel_unsupported',
 				},
 			]);
+		});
+
+		it('reports a model guardrail whose review configuration no longer exists', async () => {
+			await expect(validateReview({ hitlConfigurations: [], target: 'main' })).resolves.toEqual([
+				{
+					code: 'missing_reference',
+					path: 'config.guardrails.main.0.approvalConfigurationId',
+					capability,
+				},
+			]);
+		});
+
+		it('reports a channel destination as unsupported for a model guardrail review', async () => {
+			const issues = await validateReview({
+				target: 'main',
+				hitlConfigurations: [
+					{
+						id: 'review',
+						name: 'Review',
+						method: 'channel',
+						channel: 'slack',
+						credentialId: 'slack-cred',
+						recipient: { kind: 'channel', id: 'C123' },
+					},
+				],
+			});
+
+			expect(issues).toEqual([
+				{
+					code: 'incompatible_reference',
+					path: 'config.guardrails.main.0.approvalConfigurationId',
+					capability,
+					reason: 'review_channel_unsupported',
+				},
+			]);
+		});
+
+		it('accepts a model guardrail that sends to a workflow review', async () => {
+			await expect(validateReview({ target: 'main' })).resolves.toEqual([]);
 		});
 
 		it.each(['block', undefined] as const)(

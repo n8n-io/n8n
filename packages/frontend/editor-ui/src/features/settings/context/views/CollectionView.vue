@@ -12,13 +12,12 @@ import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nBreadcrumbs,
 	N8nBreadcrumbsCurrentItem,
-	N8nContextMenu,
 	N8nDropdownMenu,
 	N8nIconButton,
 	N8nInlineTextEdit,
 	N8nText,
 } from '@n8n/design-system';
-import type { ContextMenuNode, DropdownMenuItemProps, PathItem } from '@n8n/design-system';
+import type { DropdownMenuItemProps, PathItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
@@ -28,9 +27,11 @@ import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { MODAL_CONFIRM } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import AgentChipButton from '@/features/agents/components/AgentChipButton.vue';
+import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import AgentChipRow from '@/features/agents/components/AgentChipRow.vue';
 import AgentKnowledgeFileModal from '@/features/agents/components/AgentKnowledgeFileModal.vue';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
+import AgentRemovableChip from '@/features/agents/components/AgentRemovableChip.vue';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 import { useAgentConfirmationModal } from '@/features/agents/composables/useAgentConfirmationModal';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
@@ -40,6 +41,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
+import MoveCollectionDialog from '@/features/settings/context/components/MoveCollectionDialog.vue';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 import { uploadRejectionReports } from '@/features/shared/knowledge/knowledgeUploadChecks';
@@ -47,7 +49,7 @@ import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowled
 
 const COLLECTIONS_CRUMB = 'collections';
 
-type CollectionAction = 'rename' | 'edit-description' | 'delete';
+type CollectionAction = 'rename' | 'edit-description' | 'move' | 'delete';
 
 const props = defineProps<{
 	projectId: string;
@@ -88,6 +90,7 @@ const modalOpen = ref(false);
 /** The collection that the description dialog edits. It stays set while the dialog closes. */
 const editingCollection = ref<KnowledgeCollectionDto | null>(null);
 const deletingCollection = ref<KnowledgeCollectionDto | null>(null);
+const movingCollection = ref<KnowledgeCollectionDto | null>(null);
 
 const canEdit = computed(() => collection.value !== null && canChange(collection.value));
 
@@ -103,6 +106,11 @@ const collectionActions = computed<Array<DropdownMenuItemProps<CollectionAction>
 		id: 'edit-description',
 		label: i18n.baseText('settings.context.collections.actions.editDescription'),
 		icon: { type: 'icon', value: 'square-pen' },
+	},
+	{
+		id: 'move',
+		label: i18n.baseText('settings.context.collections.actions.move'),
+		icon: { type: 'icon', value: 'arrow-right-from-line' },
 	},
 	{
 		id: 'delete',
@@ -138,16 +146,6 @@ const breadcrumbItems = computed<PathItem[]>(() => [
 		: []),
 ]);
 
-const fileMenuItems = computed<ContextMenuNode[]>(() => [
-	{
-		type: 'item',
-		id: 'delete',
-		label: i18n.baseText('settings.context.collections.files.delete'),
-		icon: { type: 'icon', value: 'trash-2' },
-		variant: 'destructive',
-	},
-]);
-
 function onBreadcrumbSelect(item: PathItem) {
 	if (item.id === props.projectId) {
 		void router.push(projectRoute.value);
@@ -179,6 +177,7 @@ watch(
 		modalOpen.value = false;
 		editingCollection.value = null;
 		deletingCollection.value = null;
+		movingCollection.value = null;
 		viewerOpen.value = false;
 		try {
 			const [loadedCollection, fileList, agentList] = await Promise.all([
@@ -266,6 +265,8 @@ function onAction(action: CollectionAction) {
 	} else if (action === 'edit-description') {
 		editingCollection.value = current;
 		modalOpen.value = true;
+	} else if (action === 'move') {
+		movingCollection.value = current;
 	} else {
 		deletingCollection.value = current;
 	}
@@ -294,6 +295,24 @@ async function onDeleted(deleted: KnowledgeCollectionDto) {
 	}
 
 	await router.replace(collectionsRoute);
+}
+
+function closeMoveDialog() {
+	movingCollection.value = null;
+}
+
+// The URL holds the project, so the page opens again under the new project. Replace, so
+// Back does not open the old URL, which answers not found now.
+async function onMoved(moved: KnowledgeCollectionDto) {
+	closeMoveDialog();
+	if (moved.id !== props.collectionId) {
+		return;
+	}
+
+	await router.replace({
+		name: VIEWS.KNOWLEDGE_COLLECTION,
+		params: { projectId: moved.homeProject.id, collectionId: moved.id },
+	});
 }
 
 async function onFilesSelected(event: Event) {
@@ -524,24 +543,23 @@ watch(files, (current) => {
 						:hide-add="!canEdit"
 						@add="fileInput?.click()"
 					>
-						<N8nContextMenu
+						<AgentRemovableChip
 							v-for="file in files"
 							:key="file.id"
-							:items="fileMenuItems"
-							:disabled="!canEdit"
-							@select="deleteFile(file)"
-						>
-							<template #trigger>
-								<AgentChipButton
-									icon="file"
-									:class="$style.filePill"
-									data-test-id="collection-file-pill"
-									@click="openFile(file)"
-								>
-									{{ file.fileName }}
-								</AgentChipButton>
-							</template>
-						</N8nContextMenu>
+							icon="file"
+							:name="file.fileName"
+							:action-label="i18n.baseText('settings.context.collections.files.delete')"
+							:action-aria-label="
+								i18n.baseText('settings.context.collections.files.deleteNamed', {
+									interpolate: { name: file.fileName },
+								})
+							"
+							:removable="canEdit"
+							:class="$style.filePill"
+							data-test-id="collection-file-pill"
+							@open="openFile(file)"
+							@remove="deleteFile(file)"
+						/>
 					</AgentChipRow>
 					<N8nText v-else size="small" color="text-light" data-test-id="collection-files-empty">
 						{{ i18n.baseText('settings.context.collections.files.empty') }}
@@ -567,8 +585,12 @@ watch(files, (current) => {
 							v-for="agent in agents"
 							:key="agent.id"
 							icon="bot"
-							:clickable="false"
+							:to="{
+								name: AGENT_BUILDER_VIEW,
+								params: { projectId: agent.projectId, agentId: agent.id },
+							}"
 							data-test-id="collection-agent-pill"
+							data-attr="collection-agent-pill"
 						>
 							{{ agent.name }}
 							<N8nText v-if="projectNameOf(agent.projectId)" size="small" color="text-light">
@@ -595,6 +617,12 @@ watch(files, (current) => {
 			:agents="agents"
 			@close="closeDeleteDialog"
 			@deleted="onDeleted"
+		/>
+		<MoveCollectionDialog
+			v-if="movingCollection"
+			:collection="movingCollection"
+			@close="closeMoveDialog"
+			@moved="onMoved"
 		/>
 		<AgentKnowledgeFileModal
 			v-model:open="viewerOpen"
