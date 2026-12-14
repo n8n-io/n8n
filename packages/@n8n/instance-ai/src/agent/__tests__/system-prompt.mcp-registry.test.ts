@@ -1,11 +1,15 @@
 import { getSystemPrompt } from '../system-prompt';
 
 describe('getSystemPrompt — MCP registry search', () => {
-	it('tells the agent to search the registry before it offers another way to reach a service', () => {
+	it('requires registry search for direct service access, not for builds', () => {
 		const prompt = getSystemPrompt({ mcpRegistryEnabled: true });
 
 		expect(prompt).toContain(
-			'When a request needs a service and no connected MCP server covers it, call `mcp-servers` with `action: "search"` next.',
+			'If no connected MCP server covers the service, call `mcp-servers` with `action: "search"` next.',
+		);
+		expect(prompt).toContain('read or act on service data yourself in this conversation');
+		expect(prompt).toContain(
+			'Do not search or connect just because a workflow or Agent you build will use the service.',
 		);
 		expect(prompt).toContain('so do not ask permission for it');
 	});

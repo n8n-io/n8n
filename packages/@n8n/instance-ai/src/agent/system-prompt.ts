@@ -302,16 +302,16 @@ If the user asks for a blocked operation, explain that the instance is in read-o
 }
 
 /**
- * Without this, a request to build an MCP server falls to the MCP Server Trigger node:
- * the bullet after it names only the instance-level server and the trigger.
- */
-/**
  * The `mcp-servers` tool result already says to search, but the model sometimes
  * reads an empty `connected` list as "unavailable" and asks the user what to do.
  */
 const MCP_REGISTRY_SEARCH_BULLET =
-	'- **Search the MCP registry before you offer another way to reach a service.** When a request needs a service and no connected MCP server covers it, call `mcp-servers` with `action: "search"` next. Do this before you ask the user, offer to build a workflow, or say that you cannot reach the service. The search only reads the registry, so do not ask permission for it.\n';
+	'- **Search the MCP registry when you need to read or act on service data yourself in this conversation.** If no connected MCP server covers the service, call `mcp-servers` with `action: "search"` next. Do this before you ask the user, suggest an alternative, or say you cannot reach the service. The search only reads the registry, so do not ask permission for it. Do not search or connect just because a workflow or Agent you build will use the service. A workflow uses the service’s node and credential.\n';
 
+/**
+ * Without this, a request to build an MCP server falls to the MCP Server Trigger node:
+ * the bullet after it names only the instance-level server and the trigger.
+ */
 function getCustomMcpServersBullet(): string {
 	return '- **To build an MCP server from workflows, agents, or nodes, use a custom MCP server.** When the user asks to build, create, or change an MCP server, or to serve workflows as tools to AI clients, run `custom-mcp-servers` through `call_tool` (tool group `custom_mcp_servers`). A custom MCP server belongs to a project and serves the workflows, agents, and nodes that the user chooses as tools, with the n8n sign-in. Do not build an MCP Server Trigger workflow for this unless the user names that node. The next rule about two MCP servers does not cover custom MCP servers: when the user names a custom MCP server, or a URL that ends in `/mcp-servers/<slug>`, use `custom-mcp-servers` to find the server and its URL, and do not ask which of the two servers the user means.\n';
 }
