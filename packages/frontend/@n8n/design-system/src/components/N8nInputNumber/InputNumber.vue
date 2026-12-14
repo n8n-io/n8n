@@ -339,21 +339,23 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 	font-variant-numeric: tabular-nums;
 }
 
-.prefix,
-.suffix {
+.prefix {
 	display: flex;
 	align-items: center;
 	flex-shrink: 0;
+	padding-left: var(--input--padding);
 	color: var(--color--text--shade-1);
 	opacity: 0.7;
 }
 
-.prefix {
-	padding-left: var(--input--padding);
-}
-
 .suffix {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+	gap: var(--spacing--4xs);
 	padding-right: var(--input--padding);
+	white-space: nowrap;
+	color: var(--color--text--tint-1);
 }
 
 .button {

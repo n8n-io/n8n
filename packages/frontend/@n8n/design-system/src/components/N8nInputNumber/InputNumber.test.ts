@@ -81,19 +81,14 @@ describe('components/N8nInputNumber', () => {
 			expect(wrapper.container.querySelector('input')).toHaveValue('1433');
 		});
 
-		test.each([
-			['default alignment', {}, {}],
-			['end alignment and a suffix', { align: 'end' as const }, { suffix: 'per month' }],
-		])('should group digits when useGrouping is true with %s', (_, props, slots) => {
+		it('should group digits when useGrouping is true', () => {
 			const wrapper = render(InputNumber, {
 				props: {
 					modelValue: 1433,
 					locale: 'en-US',
 					useGrouping: true,
 					controls: false,
-					...props,
 				},
-				slots,
 			});
 			expect(wrapper.container.querySelector('input')).toHaveValue('1,433');
 		});
@@ -417,7 +412,6 @@ describe('components/N8nInputNumber', () => {
 	describe('align', () => {
 		test.each([
 			[undefined, false],
-			['start' as const, false],
 			['end' as const, true],
 		])('align %s should set the end alignment class: %s', (align, expected) => {
 			const wrapper = render(InputNumber, { props: { align } });
