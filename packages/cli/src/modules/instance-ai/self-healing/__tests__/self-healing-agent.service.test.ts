@@ -31,11 +31,8 @@ import type { InstanceAiSettingsService } from '../../instance-ai-settings.servi
 import type { RuntimeSandboxEntry } from '../../sandbox/instance-ai-sandbox.service';
 import type { TypeORMAgentMemory } from '../../storage/typeorm-agent-memory';
 import type { WorkflowSuggestionService } from '../../workflow-suggestions/workflow-suggestion.service';
-import {
-	SelfHealingAgentService,
-	type SelfHealingRunInput,
-	type SelfHealingRunOptions,
-} from '../self-healing-agent.service';
+import { SelfHealingAgentService, type SelfHealingRunOptions } from '../self-healing-agent.service';
+import type { SelfHealingRunInput } from '../self-healing-run';
 import type { SelfHealingExecutionReferenceService } from '../self-healing-execution-reference.service';
 import type { SelfHealingCandidateService } from '../self-healing-candidate.service';
 import type { CandidateWorkflowResult } from '../candidate-workflow';

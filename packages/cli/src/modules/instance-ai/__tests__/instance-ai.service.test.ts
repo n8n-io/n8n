@@ -304,10 +304,9 @@ import { buildRunStoppedMessage } from '../internal-messages';
 import { InstanceAiSandboxService } from '../sandbox';
 import type {
 	SelfHealingAgentService,
-	SelfHealingRunInput,
 	SelfHealingRunOptions,
-	SelfHealingRunResult,
 } from '../self-healing/self-healing-agent.service';
+import type { SelfHealingRunInput, SelfHealingRunResult } from '../self-healing/self-healing-run';
 import type { InstanceAiTracingService } from '../tracing/instance-ai-tracing.service';
 import { RunStateRegistry } from '@n8n/instance-ai';
 import { AssistantTurnEnvironmentFactory } from '../turn-setup/assistant-turn-environment.factory';

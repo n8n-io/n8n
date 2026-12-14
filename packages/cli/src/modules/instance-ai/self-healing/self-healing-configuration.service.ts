@@ -412,8 +412,8 @@ export class SelfHealingConfigurationService {
 		for (const threadId of threadIds) {
 			try {
 				// Selection cleanup and saved reviews do not need the Assistant runtime.
-				const { InstanceAiService } = await import('../instance-ai.service.js');
-				await Container.get(InstanceAiService).routeCancelRun(threadId);
+				const { SelfHealingRunner } = await import('./self-healing-runner.service.js');
+				await Container.get(SelfHealingRunner).cancel(threadId);
 			} catch (error) {
 				this.logger.warn('Could not cancel a self-healing investigation.', { threadId, error });
 			}

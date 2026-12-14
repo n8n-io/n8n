@@ -58,7 +58,7 @@ import { WorkflowSuggestionActionsService } from '../../workflow-suggestions/wor
 import { WorkflowSuggestionService } from '../../workflow-suggestions/workflow-suggestion.service';
 import { SelfHealingResultRepository } from '../database/self-healing-result.repository';
 import { SelfHealingInvestigationRepository } from '../database/self-healing-investigation.repository';
-import type { SelfHealingRunResult } from '../self-healing-agent.service';
+import type { SelfHealingRunResult } from '../self-healing-run';
 import { SelfHealingExecutionReferenceService } from '../self-healing-execution-reference.service';
 import {
 	SELF_HEALING_CANNOT_FIX_COOLDOWN_MS,

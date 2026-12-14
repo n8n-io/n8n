@@ -30,7 +30,8 @@ import type { WorkflowSuggestionService } from '../../workflow-suggestions/workf
 import type { SelfHealingInvestigation } from '../database/self-healing-investigation.entity';
 import type { SelfHealingInvestigationRepository } from '../database/self-healing-investigation.repository';
 import type { SelfHealingResult } from '../database/self-healing-result.entity';
-import type { SelfHealingRunResult } from '../self-healing-agent.service';
+import type { SelfHealingRunResult } from '../self-healing-run';
+import { SelfHealingRunner } from '../self-healing-runner.service';
 import type { SelfHealingExecutionReferenceService } from '../self-healing-execution-reference.service';
 import { SelfHealingInvestigationService } from '../self-healing-investigation.service';
 import type { SelfHealingResultService } from '../self-healing-result.service';
@@ -77,10 +78,7 @@ describe('SelfHealingInvestigationService', () => {
 		resultRepository,
 		ownership,
 		executions,
-		runtime,
-		events,
-		eventLog,
-		sweeper,
+		new SelfHealingRunner(runtime, events, eventLog, sweeper),
 		txRunner,
 		config,
 		logger,
@@ -685,6 +683,18 @@ describe('SelfHealingInvestigationService', () => {
 		);
 		expect(investigations.finishWithoutResult).toHaveBeenCalledWith(investigation.id);
 		expect(results.complete).not.toHaveBeenCalled();
+	});
+
+	it('keeps the claim when the run finish cannot be flushed and retries on the next pass', async () => {
+		investigations.listUnfinished.mockResolvedValue([investigation]);
+		events.getRunFinish.mockResolvedValue({ status: 'interrupted', reason: 'crash_interrupted' });
+		eventLog.flush.mockRejectedValueOnce(new Error('Unavailable'));
+
+		await service.reconcile();
+		expect(investigations.finishWithoutResult).not.toHaveBeenCalled();
+
+		await service.reconcile();
+		expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id);
 	});
 
 	it('leaves a live run claimed', async () => {

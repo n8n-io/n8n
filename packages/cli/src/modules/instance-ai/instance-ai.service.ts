@@ -164,12 +164,12 @@ import { InstanceAiObservationRepository } from './repositories/instance-ai-obse
 import { InstanceAiPendingConfirmationRepository } from './repositories/instance-ai-pending-confirmation.repository';
 import { InstanceAiThreadGrantRepository } from './repositories/instance-ai-thread-grant.repository';
 import { InstanceAiSandboxService } from './sandbox';
-import {
-	SelfHealingAgentService,
-	type SelfHealingRunInput,
-	type SelfHealingRunLifecycle,
-	type SelfHealingRunResult,
-} from './self-healing/self-healing-agent.service';
+import { SelfHealingAgentService } from './self-healing/self-healing-agent.service';
+import type {
+	SelfHealingRunInput,
+	SelfHealingRunLifecycle,
+	SelfHealingRunResult,
+} from './self-healing/self-healing-run';
 import { TypeORMAgentCheckpointStore } from './storage/typeorm-agent-checkpoint-store';
 import { TypeORMAgentMemory } from './storage/typeorm-agent-memory';
 import {

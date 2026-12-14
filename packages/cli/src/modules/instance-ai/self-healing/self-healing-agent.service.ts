@@ -1,14 +1,10 @@
 import { createScopedWorkspace, type ExecutionOptions } from '@n8n/agents';
 import { getWorkspaceRoot } from '@n8n/agents/sandbox';
-import {
-	applyBranchReadOnlyOverrides,
-	type SelfHealingResultUsage,
-	type WorkflowSuggestionBaseline,
-} from '@n8n/api-types';
+import { applyBranchReadOnlyOverrides, type WorkflowSuggestionBaseline } from '@n8n/api-types';
 import { getN8nVersion, Logger } from '@n8n/backend-common';
 import { InstanceWriteAccessService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
-import { WorkflowDependencyRepository, type User } from '@n8n/db';
+import { WorkflowDependencyRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import {
 	BadRequestError,
@@ -25,7 +21,6 @@ import {
 	SELF_HEALING_PROFILE_VERSION,
 	streamAgentRun,
 	MAX_STEPS,
-	type BuilderUsageItem,
 	OutsideThreadProjectError,
 	type HelperUsageHook,
 	type InstanceAiContext,
@@ -58,44 +53,16 @@ import { WorkflowSuggestionService } from '../workflow-suggestions/workflow-sugg
 import { toWorkflowJSON } from '../workflow-json';
 import { SelfHealingExecutionReferenceService } from './self-healing-execution-reference.service';
 import { SelfHealingCandidateService } from './self-healing-candidate.service';
-import type { CandidateWorkflowResult } from './candidate-workflow';
+import type {
+	SelfHealingRunInput,
+	SelfHealingRunLifecycle,
+	SelfHealingRunResult,
+} from './self-healing-run';
 import { SelfHealingConfigurationService } from './self-healing-configuration.service';
-
-export type SelfHealingRunInput = {
-	user: User;
-	baseline: WorkflowSuggestionBaseline;
-	configurationId: number;
-	includeSubWorkflows: boolean;
-	executionId: string;
-};
 
 type Targets = Map<string, WorkflowSuggestionBaseline>;
 type Admission = { baseline: WorkflowSuggestionBaseline } | { refusal: string };
 type CandidateFile = { baseline: WorkflowSuggestionBaseline; filePath: string };
-
-export type SelfHealingRunResult = {
-	threadId: string;
-	runId: string;
-	status: StreamRunResult['status'];
-	finishReason?: StreamRunResult['finishReason'];
-	reason?: string;
-	output?: SelfHealingOutput;
-	validationError?: string;
-	error?: unknown;
-	usage: SelfHealingResultUsage;
-	/** A telemetry fact. It is not saved with the result. */
-	tokenUsage?: BuilderUsageItem[];
-	candidates?: Array<{
-		baseline: WorkflowSuggestionBaseline;
-		compile: () => Promise<CandidateWorkflowResult>;
-	}>;
-};
-
-export type SelfHealingRunLifecycle = {
-	threadId: string;
-	runId: string;
-	onComplete: (result: SelfHealingRunResult, signal: AbortSignal) => Promise<void>;
-};
 
 type ProxyRunConfig = {
 	searchProxyConfig?: ServiceProxyConfig;
