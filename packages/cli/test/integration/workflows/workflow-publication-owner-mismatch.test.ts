@@ -632,7 +632,7 @@ describe('owner mismatch on the leader (integration)', () => {
 		});
 	});
 
-	test('a failed owner cache delete does not stop the mismatch removal', async () => {
+	test('a mismatch record arms as the new owner when the owner cache delete fails', async () => {
 		const oldOwner = await createTeamProject();
 		const newOwner = await createTeamProject();
 		const workflow = await movedWorkflow(oldOwner, newOwner, [triggerNode('a')]);
@@ -644,7 +644,11 @@ describe('owner mismatch on the leader (integration)', () => {
 			armed: armed(workflow.id),
 			mapping: await mappingOf(workflow.id),
 			status: await statusOf(recordId),
-		}).toEqual({ armed: NOTHING_ARMED, mapping: MAPPING_IN(newOwner), status: 'failed' });
+		}).toEqual({
+			armed: ARMED_AS(newOwner, ['node-a']),
+			mapping: MAPPING_IN(newOwner),
+			status: 'completed',
+		});
 	});
 
 	test('a heal in the record of a move leaves the move to the healed version, so its refusal removes the mapping', async () => {
