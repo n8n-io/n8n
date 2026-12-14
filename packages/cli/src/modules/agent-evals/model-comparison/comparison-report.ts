@@ -26,9 +26,6 @@ const difference = (value: number | null, base: number | null): number | null =>
 const percentOf = (change: number | null, base: number | null): number | null =>
 	change === null || base === null || base === 0 ? null : (change / base) * 100;
 
-/** The run that records the reads of its case. Every other run of the case replays them. */
-const isRecordingRun = (run: RunRow): boolean => run.isBaseline && run.repeatIndex === 0;
-
 function aggregateModel(ref: ModelRef, isBaseline: boolean, runs: RunRow[]): ModelAggregate {
 	const finished = runs.filter((run) => run.status === 'completed' || run.status === 'failed');
 	const completed = finished.filter((run) => run.status === 'completed');
@@ -41,8 +38,6 @@ function aggregateModel(ref: ModelRef, isBaseline: boolean, runs: RunRow[]): Mod
 		(run) => run.status === 'failed' && run.stopReason === 'agent_error',
 	).length;
 	const graded = achieved + notAchieved + agentErrors;
-	// The first baseline run of a case records the reads from the real services, so it is slower.
-	const timed = completed.filter((run) => !isRecordingRun(run));
 
 	return {
 		modelKey: modelKeyOf(ref),
@@ -57,7 +52,7 @@ function aggregateModel(ref: ModelRef, isBaseline: boolean, runs: RunRow[]): Mod
 		achievedRate: graded === 0 ? null : achieved / graded,
 		costRuns: costs.length,
 		meanCostUsd: mean(costs),
-		meanLatencyMs: mean(known(timed.map((run) => run.latencyMs))),
+		meanLatencyMs: mean(known(completed.map((run) => run.latencyMs))),
 		meanTotalTokens: mean(known(completed.map((run) => run.totalTokens))),
 		meanDeviations: mean(completed.map((run) => run.deviations)),
 		totalDeviations: completed.reduce((sum, run) => sum + run.deviations, 0),
@@ -103,10 +98,13 @@ function buildCases(runs: RunRow[], goalByThread: Map<string, string>): ModelCom
 						verdict: run.verdict,
 						sessionId: run.sessionId,
 						verdictReason: run.verdictReason,
+						costUsd: run.costUsd,
+						latencyMs: run.latencyMs,
 					},
 				];
 			}
 			return {
+				goldCaseId: caseRuns[0].goldCaseId,
 				originalThreadId,
 				caseTitle: caseRuns[0].caseTitle,
 				goal: goalByThread.get(originalThreadId) ?? null,
@@ -124,8 +122,9 @@ function buildCases(runs: RunRow[], goalByThread: Map<string, string>): ModelCom
  * The report of a comparison, computed from its rows. Finished runs are completed or failed runs. The
  * achieved rate is achieved runs divided by achieved, not achieved and agent error runs. Inconclusive
  * runs and other failures are not in it, and the report shows them apart. Means use completed runs
- * only, and a mean of an unknown value says how many runs it uses. The mean latency leaves out the
- * recording runs. `goalByThread` holds the goal of each original session that is known.
+ * only, and a mean of an unknown value says how many runs it uses. The latency of a run is the time of
+ * the model, without the time inside tool calls, so the recording runs count too.
+ * `goalByThread` holds the goal of each original session that is known.
  */
 export function buildReport(
 	comparison: ComparisonRow,

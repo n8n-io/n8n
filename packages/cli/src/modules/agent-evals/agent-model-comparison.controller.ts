@@ -1,5 +1,6 @@
 import {
 	GoldCaseStateDto,
+	ReplayModelComparisonDto,
 	StartModelComparisonDto,
 	type GoldCaseRecord,
 	type GoldCaseState,
@@ -115,6 +116,21 @@ export class AgentModelComparisonController {
 		await this.flagGate.assertEnabled(req.user);
 		const { projectId, agentId, comparisonId } = req.params;
 		return await this.comparisons.get(req.user, projectId, agentId, comparisonId);
+	}
+
+	// Replaying spends model credits of the user, like starting a comparison.
+	@Post('/:agentId/model-comparisons/:comparisonId/replay')
+	@ProjectScope('agent:execute')
+	async replayModelComparison(
+		req: AuthenticatedRequest<ComparisonParam>,
+		res: Response,
+		@Body payload: ReplayModelComparisonDto,
+	): Promise<{ id: string }> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId, comparisonId } = req.params;
+		const replayed = await this.runner.replay(req.user, projectId, agentId, comparisonId, payload);
+		res.status(202);
+		return replayed;
 	}
 
 	// Acts on a comparison that someone else may have started, so it is not `agent:execute`.

@@ -58,6 +58,12 @@ export class StartModelComparisonDto extends Z.class({
 	goldCaseIds: z.array(z.string().uuid()).max(MODEL_COMPARISON_MAX_RUNS).optional(),
 }) {}
 
+/** Runs the tried models of a finished comparison again, on some of its examples. */
+export class ReplayModelComparisonDto extends Z.class({
+	/** Empty or missing: every example of the comparison. */
+	goldCaseIds: z.array(z.string().uuid()).max(MODEL_COMPARISON_MAX_RUNS).optional(),
+}) {}
+
 export const modelComparisonStatusSchema = z.enum([
 	'queued',
 	'running',
@@ -152,9 +158,15 @@ export interface ModelComparisonCaseRun {
 	sessionId: string | null;
 	/** Why the goal check gave the verdict. Empty when the user cannot read the original session. */
 	verdictReason: string | null;
+	/** What the replay cost. `null` when a model of the session has no price, or the run has no usage. */
+	costUsd: number | null;
+	/** The time of the model in the replay, without the time inside tool calls. `null` when unknown. */
+	latencyMs: number | null;
 }
 
 export interface ModelComparisonCaseRow {
+	/** The gold case, to replay the example. `null` when the session is no longer a gold case. */
+	goldCaseId: string | null;
 	originalThreadId: string;
 	caseTitle: string;
 	/** What the user wanted in the original session. `null` when unknown or not readable by the user. */

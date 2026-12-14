@@ -8,7 +8,7 @@ import type { AgentExecutionThreadRepository } from '@/modules/agents/repositori
 import type { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
 import { HttpGuardService } from '@/modules/mcp-guard/http-guard.service';
 import { McpGuardService } from '@/modules/mcp-guard/mcp-guard.service';
-import { ReplayStore } from '@/modules/mcp-guard/replay-store';
+import { ReplayRecording, ReplayStore } from '@/modules/mcp-guard/replay-store';
 
 import type {
 	GoldCaseConversation,
@@ -177,6 +177,7 @@ describe('ModelComparisonRunner', () => {
 			},
 		] as never);
 		executionRepository.findChildUsageByParentIds.mockResolvedValue([]);
+		executionRepository.findToolCallTimeByIds.mockResolvedValue(new Map());
 		goalChecker.check.mockResolvedValue({
 			status: 'completed',
 			goal: 'Find the order',
@@ -597,8 +598,44 @@ describe('ModelComparisonRunner', () => {
 			promptTokens: 170,
 			completionTokens: 17,
 			totalTokens: 187,
-			latencyMs: 1500,
+			latencyMs: 1800,
 		});
+	});
+
+	it('takes the time of the model: the time of each run without the time inside its tool calls', async () => {
+		executionRepository.findUsageByThreadId.mockResolvedValue([
+			{ id: 'e1', cost: 0.2, duration: 1000 },
+			{ id: 'e2', cost: 0.1, duration: 500 },
+		] as never);
+		executionRepository.findChildUsageByParentIds.mockResolvedValue([
+			{ id: 'c1', parentExecutionId: 'e1', cost: 0.05, duration: 300 },
+		] as never);
+		executionRepository.findToolCallTimeByIds.mockResolvedValue(
+			new Map([
+				['e1', 700],
+				['e2', 0],
+				['c1', 100],
+			]),
+		);
+
+		await start();
+		await finished();
+
+		expect(executionRepository.findToolCallTimeByIds).toHaveBeenCalledWith(['e1', 'e2', 'c1']);
+		// The delegated run happens inside a tool call of e1, so its own model time adds to the total.
+		expect(lastPatch('run-0')).toMatchObject({ latencyMs: 300 + 500 + 200 });
+	});
+
+	it('never takes a negative time when the tool calls outlast the run', async () => {
+		executionRepository.findUsageByThreadId.mockResolvedValue([
+			{ id: 'e1', cost: 0.2, duration: 100 },
+		] as never);
+		executionRepository.findToolCallTimeByIds.mockResolvedValue(new Map([['e1', 250]]));
+
+		await start();
+		await finished();
+
+		expect(lastPatch('run-0')).toMatchObject({ latencyMs: 0 });
 	});
 
 	it('gives an unknown cost when a usage row has no price, and keeps the tokens', async () => {
@@ -1028,6 +1065,122 @@ describe('ModelComparisonRunner', () => {
 
 			await expect(runner().cleanupInterrupted()).resolves.toBeUndefined();
 			expect(logger.warn).toHaveBeenCalled();
+		});
+	});
+
+	describe('replay', () => {
+		const stored = (goldCaseId: string, isBaseline: boolean): RunRow =>
+			({
+				id: `old-${goldCaseId}-${isBaseline}`,
+				comparisonId: 'cmp-1',
+				goldCaseId,
+				isBaseline,
+				status: 'completed',
+			}) as RunRow;
+
+		const replay = async (goldCaseIds?: string[]) =>
+			await runner().replay(user, 'project-1', 'agent-1', 'cmp-1', { goldCaseIds });
+
+		beforeEach(() => {
+			comparisons.find.mockResolvedValue({
+				id: 'cmp-1',
+				models: [CANDIDATE],
+				repeats: 2,
+				status: 'completed',
+			} as ComparisonRow);
+			runs.listByComparison.mockResolvedValue([stored('case-1', true), stored('case-1', false)]);
+			runs.deleteCandidateRuns.mockResolvedValue();
+			vi.spyOn(replayStore, 'loadRecording').mockResolvedValue(new ReplayRecording());
+		});
+
+		it('replaces the runs of the tried model on the examples, and replays the stored reads', async () => {
+			await replay();
+			await finished();
+
+			expect(planner.plan).toHaveBeenCalledWith(
+				user,
+				'project-1',
+				'agent-1',
+				{ models: [CANDIDATE], repeats: 2, goldCaseIds: ['case-1'] },
+				{ resolveGoals: false },
+			);
+			expect(runs.deleteCandidateRuns).toHaveBeenCalledWith('cmp-1', ['case-1']);
+			// Only the tried model runs again, as many times as the comparison repeats.
+			const inserted = runs.insertMany.mock.calls[0][0];
+			expect(inserted).toHaveLength(2);
+			expect(
+				inserted.every((row) => !row.isBaseline && row.modelKey.startsWith('openai/gpt-4o')),
+			).toBe(true);
+			expect(conversationRun).toHaveBeenCalledTimes(2);
+			expect(replayStore.loadRecording).toHaveBeenCalledWith('cmp-1:case-1');
+			expect(comparisonStatuses()).toEqual(['running', 'completed']);
+			expect(comparisons.update.mock.calls[0][1]).toMatchObject({ error: null, finishedAt: null });
+		});
+
+		it('replays only the examples that were asked for', async () => {
+			runs.listByComparison.mockResolvedValue([
+				stored('case-1', false),
+				stored('case-2', false),
+				stored('case-3', false),
+			]);
+
+			await replay(['case-2']);
+			await finished();
+
+			expect(planner.plan).toHaveBeenCalledWith(
+				user,
+				'project-1',
+				'agent-1',
+				expect.objectContaining({ goldCaseIds: ['case-2'] }),
+				{ resolveGoals: false },
+			);
+		});
+
+		it('refuses while another comparison of the agent runs, and changes nothing', async () => {
+			comparisons.hasUnfinished.mockResolvedValue(true);
+
+			await expect(replay()).rejects.toBeInstanceOf(ConflictError);
+
+			expect(runs.deleteCandidateRuns).not.toHaveBeenCalled();
+		});
+
+		it('refuses a comparison that does not exist', async () => {
+			comparisons.find.mockResolvedValue(null);
+
+			await expect(replay()).rejects.toThrow('not found');
+		});
+
+		it('refuses a comparison with no example for the tried model', async () => {
+			runs.listByComparison.mockResolvedValue([stored('case-1', true)]);
+
+			await expect(replay()).rejects.toBeInstanceOf(BadRequestError);
+			expect(runs.deleteCandidateRuns).not.toHaveBeenCalled();
+		});
+
+		it('refuses an example whose recording is gone, and keeps its old runs', async () => {
+			vi.spyOn(replayStore, 'loadRecording').mockResolvedValue(undefined);
+
+			await expect(replay()).rejects.toThrow('recorded reads');
+			expect(runs.deleteCandidateRuns).not.toHaveBeenCalled();
+			expect(comparisons.update).not.toHaveBeenCalled();
+		});
+
+		it('ends the comparison as cancelled when it is cancelled during the replay', async () => {
+			let release: () => void = () => {};
+			behavior = async (_index, _sessionId, options) => {
+				await new Promise<void>((resolve, reject) => {
+					release = resolve;
+					options?.abortSignal?.addEventListener('abort', () => reject(new Error('aborted')));
+				});
+			};
+
+			await replay();
+			await vi.waitFor(() => expect(conversationRun).toHaveBeenCalled());
+			await runner().cancel('agent-1', 'cmp-1');
+			release();
+			await finished();
+
+			expect(comparisonStatuses().at(-1)).toBe('cancelled');
 		});
 	});
 });
