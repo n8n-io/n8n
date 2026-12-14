@@ -68,7 +68,8 @@ export const filterValidator = z
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 // Skip parameter validation
 export const skipValidator = z
@@ -119,7 +120,8 @@ export const selectValidator = z
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 // SortBy parameter validation
 const sortByValidator = z

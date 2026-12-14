@@ -60,5 +60,6 @@ export class AiPreferenceListQueryDto extends Z.class({
 		.trim()
 		.max(AI_PREFERENCES_MAX_SEARCH_LENGTH)
 		.optional()
-		.transform((value) => (value === '' ? undefined : value)),
+		.transform((value) => (value === '' ? undefined : value))
+		.optional(),
 }) {}

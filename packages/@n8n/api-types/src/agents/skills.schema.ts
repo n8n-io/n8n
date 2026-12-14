@@ -42,7 +42,8 @@ const optionalTake = z
 	.refine((value) => value === undefined || (Number.isInteger(value) && value > 0), {
 		message: 'Param `take` must be a positive integer',
 	})
-	.transform((value) => (value === undefined ? undefined : Math.min(value, SKILLS_MAX_PAGE_SIZE)));
+	.transform((value) => (value === undefined ? undefined : Math.min(value, SKILLS_MAX_PAGE_SIZE)))
+	.optional();
 
 /** Who owns a skill: one project, or the instance. */
 export const skillScopeSchema = agentSkillAvailabilitySchema;

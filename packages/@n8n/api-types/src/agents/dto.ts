@@ -157,7 +157,8 @@ const agentListFilterValidator = z
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 export class ListAgentsQueryDto extends Z.class({
 	offset: offsetValidator,

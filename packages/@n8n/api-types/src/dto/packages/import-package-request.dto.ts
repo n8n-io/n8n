@@ -48,7 +48,8 @@ const optionalFormId = z
 		if (value === undefined) return undefined;
 		const trimmed = value.trim();
 		return trimmed.length > 0 ? trimmed : undefined;
-	});
+	})
+	.optional();
 
 /**
  * Optional enum for multipart text fields. A blank ("" / whitespace-only) value —
@@ -256,7 +257,8 @@ function optionalJsonStringIdArray(errorMessage: string) {
 		.transform((value, ctx): string[] | undefined => {
 			if (value === undefined || value.trim().length === 0) return undefined;
 			return parseIdArray(value, ctx, errorMessage);
-		});
+		})
+		.optional();
 }
 
 export class ImportPackageSelectionRequestDto extends Z.class(
