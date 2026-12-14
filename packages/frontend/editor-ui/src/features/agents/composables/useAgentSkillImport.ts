@@ -36,6 +36,8 @@ type SkillFrontmatter = {
 
 type SkillFile = { file: File; path: string };
 
+export type ImportedSkill = { location: string; skill: AgentSkill };
+
 export function useAgentSkillImport() {
 	async function importSkillFiles(files: File[]): Promise<AgentSkill> {
 		return await importFiles(
@@ -70,15 +72,18 @@ export function useAgentSkillImport() {
 	}
 
 	/** Reads each skill in a ZIP. A skill is a SKILL.md with its `references/` folder. */
-	async function importSkillZip(zip: File): Promise<AgentSkill[]> {
+	async function importSkillZip(zip: File): Promise<ImportedSkill[]> {
 		const groups = await readZip(zip);
 		if (!groups.length) {
 			throw new AgentSkillImportError('agents.builder.skills.import.zipMissingSkillFile');
 		}
-		const skills: AgentSkill[] = [];
+		const skills: ImportedSkill[] = [];
 		for (const { skillFile, references } of groups) {
 			try {
-				skills.push(await importSkill(references, skillFile));
+				skills.push({
+					location: skillFile.path.substring(0, skillFile.path.lastIndexOf('/')) || '/',
+					skill: await importSkill(references, skillFile),
+				});
 			} catch (error) {
 				if (!(error instanceof AgentSkillImportError)) throw error;
 				throw new AgentSkillImportError(error.i18nKey, error.interpolate, skillFile.path);

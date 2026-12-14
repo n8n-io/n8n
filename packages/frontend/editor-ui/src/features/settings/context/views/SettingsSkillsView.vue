@@ -80,6 +80,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import {
 	AgentSkillImportError,
+	type ImportedSkill,
 	useAgentSkillImport,
 } from '@/features/agents/composables/useAgentSkillImport';
 import { AGENT_SKILL_MODAL_KEY } from '@/features/agents/constants';
@@ -702,7 +703,7 @@ const skillFileInput = useTemplateRef<HTMLInputElement>('skillFileInput');
 const skillZipInput = useTemplateRef<HTMLInputElement>('skillZipInput');
 const { importSkillFiles, importSkillZip } = useAgentSkillImport();
 /** A ZIP with more than one skill: the import dialog lists them. */
-const zipImport = ref<{ skills: AgentSkill[]; telemetry?: SkillTelemetryContext }>();
+const zipImport = ref<{ skills: ImportedSkill[]; telemetry?: SkillTelemetryContext }>();
 
 function onCreateMenuSelect(action: CreateAction) {
 	if (action === 'uploadFolder') skillFolderInput.value?.click();
@@ -724,7 +725,7 @@ function onCreateMenuSelect(action: CreateAction) {
  * Reads the picked files. One skill opens the form for review. More skills, which only a ZIP
  * can hold, open the import dialog.
  */
-async function readUpload(event: Event, read: (files: File[]) => Promise<AgentSkill[]>) {
+async function readUpload(event: Event, read: (files: File[]) => Promise<ImportedSkill[]>) {
 	const input = event.target;
 	if (!(input instanceof HTMLInputElement)) return;
 	const files = Array.from(input.files ?? []);
@@ -739,7 +740,7 @@ async function readUpload(event: Event, read: (files: File[]) => Promise<AgentSk
 		const skills = await read(files);
 		if (pendingUpload !== request) return;
 		if (skills.length === 1) {
-			openCreateModal({ skill: skills[0], initialMethod: 'upload' }, undefined, attribution);
+			openCreateModal({ skill: skills[0].skill, initialMethod: 'upload' }, undefined, attribution);
 		} else {
 			zipImport.value = { skills, telemetry: attribution };
 		}
@@ -767,7 +768,9 @@ function importErrorMessage(error: unknown): string {
 }
 
 async function onSkillFilesPicked(event: Event) {
-	await readUpload(event, async (files) => [await importSkillFiles(files)]);
+	await readUpload(event, async (files) => [
+		{ location: '/', skill: await importSkillFiles(files) },
+	]);
 }
 
 async function onSkillZipPicked(event: Event) {

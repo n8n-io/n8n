@@ -1,25 +1,27 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue';
-import type { AgentSkill, SkillTelemetryContext } from '@n8n/api-types';
+import type { DiscoveredSkill, SkillTelemetryContext } from '@n8n/api-types';
 import {
 	N8nButton,
 	N8nCallout,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
-	N8nIcon,
 	N8nSelect2,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
+import SkillSourceReview from '@/features/settings/context/components/SkillSourceReview.vue';
+import type { ImportedSkill } from '@/features/agents/composables/useAgentSkillImport';
+import { agentSkillToMarkdown } from '@/features/agents/utils/agentSkillExport';
 import type { AgentSkillModalScopeOption } from '@/features/agents/components/AgentSkillModal.vue';
 import { isSkillNameTakenError } from '@/features/agents/utils/agentSkill';
 import { useSkillsStore } from '@/features/settings/context/skills.store';
 import { toScopeItem, parseScope } from '@/features/settings/context/skills.utils';
 
 const props = defineProps<{
-	skills: AgentSkill[];
+	skills: ImportedSkill[];
 	scopeOptions: AgentSkillModalScopeOption[];
 	telemetry?: SkillTelemetryContext;
 }>();
@@ -29,7 +31,29 @@ const skillsStore = useSkillsStore();
 const scopeLabelId = useId();
 
 /** The skills still to import. A failed import keeps only the skills that did not come in. */
-const pending = ref<AgentSkill[]>([...props.skills]);
+const pending = ref(props.skills);
+const selected = ref(props.skills.map(({ location }) => location));
+const discovery = computed(() => ({
+	truncated: false,
+	skills: pending.value.map(
+		({ location, skill }): DiscoveredSkill => ({
+			key: location,
+			location,
+			name: skill.name,
+			description: skill.description,
+			previewFiles: [
+				{ path: 'SKILL.md', text: agentSkillToMarkdown(skill) },
+				...(skill.references ?? []).map(({ path, content }) => ({ path, text: content })),
+			],
+			skippedFiles: [],
+			previewTruncated: false,
+			nameTaken: false,
+			error: null,
+			check: null,
+			webUrl: '',
+		}),
+	),
+}));
 const scope = ref(props.scopeOptions[0]?.value ?? '');
 const importing = ref(false);
 const error = ref('');
@@ -44,22 +68,23 @@ function failureReason(cause: unknown): string {
 }
 
 async function importSkills() {
-	if (importing.value || !scope.value) return;
+	if (importing.value || !scope.value || !selected.value.length) return;
 	importing.value = true;
 	error.value = '';
-	const failed: Array<{ skill: AgentSkill; reason: string }> = [];
+	const failed: Array<{ entry: ImportedSkill; reason: string }> = [];
 	let imported = 0;
-	for (const skill of pending.value) {
+	for (const entry of pending.value) {
+		if (!selected.value.includes(entry.location)) continue;
 		try {
 			await skillsStore.createSkill({
 				...parseScope(scope.value),
-				skill,
+				skill: entry.skill,
 				method: 'upload',
 				telemetry: props.telemetry,
 			});
 			imported++;
 		} catch (cause) {
-			failed.push({ skill, reason: failureReason(cause) });
+			failed.push({ entry, reason: failureReason(cause) });
 		}
 	}
 	importing.value = false;
@@ -68,13 +93,14 @@ async function importSkills() {
 		emit('close');
 		return;
 	}
-	pending.value = failed.map(({ skill }) => skill);
+	pending.value = failed.map(({ entry }) => entry);
+	selected.value = pending.value.map(({ location }) => location);
 	error.value = i18n.baseText('settings.context.skills.zipImport.failed', {
 		interpolate: {
 			names: failed
-				.map(({ skill, reason }) =>
+				.map(({ entry, reason }) =>
 					i18n.baseText('settings.context.skills.connect.failed.item', {
-						interpolate: { name: skill.name, reason },
+						interpolate: { name: entry.skill.name, reason },
 					}),
 				)
 				.join(', '),
@@ -90,6 +116,8 @@ function close() {
 <template>
 	<N8nDialog
 		open
+		size="full"
+		:container-class="$style.wide"
 		:header="i18n.baseText('settings.context.skills.zipImport.title')"
 		data-test-id="skill-zip-import-dialog"
 		@update:open="!$event && close()"
@@ -98,15 +126,6 @@ function close() {
 			<N8nText tag="p">
 				{{ i18n.baseText('settings.context.skills.zipImport.description') }}
 			</N8nText>
-			<ul :class="$style.skills" data-test-id="skill-zip-import-skills">
-				<li v-for="(skill, index) in pending" :key="index" :class="$style.skill">
-					<N8nIcon icon="book-open" size="small" />
-					<div :class="$style.skillText">
-						<N8nText bold>{{ skill.name }}</N8nText>
-						<N8nText size="small" color="text-light">{{ skill.description }}</N8nText>
-					</div>
-				</li>
-			</ul>
 			<div :class="$style.field">
 				<label :id="scopeLabelId" :for="`${scopeLabelId}-select`">
 					<N8nText bold>{{ i18n.baseText('settings.context.skills.connect.scope.label') }}</N8nText>
@@ -122,6 +141,14 @@ function close() {
 				/>
 			</div>
 			<N8nCallout v-if="error" theme="danger" role="alert">{{ error }}</N8nCallout>
+			<SkillSourceReview
+				v-model:selected="selected"
+				:discovery="discovery"
+				unscanned
+				:disabled="importing"
+				:scope-label="scopeOptions.find((option) => option.value === scope)?.label ?? ''"
+				:project-id="parseScope(scope).projectId ?? null"
+			/>
 		</N8nDialogBody>
 		<N8nDialogFooter>
 			<N8nButton variant="ghost" :disabled="importing" @click="close">
@@ -129,7 +156,7 @@ function close() {
 			</N8nButton>
 			<N8nButton
 				:loading="importing"
-				:disabled="importing || !scope"
+				:disabled="importing || !scope || !selected.length"
 				data-test-id="skill-zip-import-submit"
 				data-attr="skill-zip-import-submit"
 				@click="importSkills"
@@ -141,46 +168,14 @@ function close() {
 </template>
 
 <style module lang="scss">
-@use '@n8n/design-system/css/mixins/mixins' as mixins;
+.wide {
+	--dialog--max-width: min(1200px, calc(100dvw - var(--spacing--lg)));
+}
 
 .body {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--md);
-}
-
-.skills {
-	@include mixins.scroll-bar;
-
-	display: flex;
-	flex-direction: column;
-	max-height: calc(var(--spacing--5xl) * 2);
-	overflow-y: auto;
-	scrollbar-gutter: stable;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-	border: var(--border);
-	border-radius: var(--radius);
-}
-
-.skill {
-	display: flex;
-	align-items: flex-start;
-	gap: var(--spacing--2xs);
-	padding: var(--spacing--xs);
-
-	& + & {
-		border-top: var(--border);
-	}
-}
-
-.skillText {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--5xs);
-	min-width: 0;
-	overflow-wrap: anywhere;
 }
 
 .field {

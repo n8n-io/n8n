@@ -27,6 +27,8 @@ import { useSkillSourceReasons } from '../skills.utils';
 const props = defineProps<{
 	discovery: Pick<SkillSourceDiscovery, 'skills' | 'truncated' | 'tooDeep'>;
 	disabled?: boolean;
+	/** Local uploads have no security verdicts. */
+	unscanned?: boolean;
 	/** Show the review frame with placeholders while its skills load. */
 	loading?: boolean;
 	/** Disable selection for these skills. Their previews stay available. */
@@ -130,7 +132,7 @@ function matches(skill: DiscoveredSkill, term: string): boolean {
 
 const visibleSkills = computed(() => {
 	const term = search.value.trim().toLowerCase();
-	const skills = skillsByTab.value[activeTab.value];
+	const skills = props.unscanned ? props.discovery.skills : skillsByTab.value[activeTab.value];
 	return term ? skills.filter((skill) => matches(skill, term)) : skills;
 });
 
@@ -256,6 +258,7 @@ function warningLabel(key: string): string {
 <template>
 	<div :class="$style.review" :aria-busy="loading || undefined" data-test-id="skill-source-review">
 		<N8nTabs
+			v-if="!unscanned"
 			:class="$style.tabs"
 			:model-value="activeTab"
 			:options="tabOptions"

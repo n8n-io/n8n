@@ -967,6 +967,36 @@ describe('SettingsSkillsView', () => {
 			expect(view.queryByTestId('skill-zip-import-dialog')).not.toBeInTheDocument();
 		});
 
+		it('reviews ZIP files without scan results and imports only selected skills', async () => {
+			const view = renderView();
+			await new Promise(process.nextTick);
+			await fireEvent.change(view.getByTestId('skills-upload-zip-input'), {
+				target: {
+					files: [
+						zipFile({
+							'writing/brand/SKILL.md': skillMarkdown('brand-voice'),
+							'writing/brand/references/tone.md': 'Be warm.',
+							'writing/research/SKILL.md': skillMarkdown('research'),
+						}),
+					],
+				},
+			});
+			const dialog = within(await screen.findByTestId('skill-zip-import-dialog'));
+			expect(dialog.getByRole('checkbox', { name: 'writing' })).toBeChecked();
+			expect(dialog.getByText('Be brief.')).toBeInTheDocument();
+			expect(dialog.getByText(/tone.md/)).toBeInTheDocument();
+			expect(dialog.queryByTestId('skill-source-tabs')).not.toBeInTheDocument();
+			expect(dialog.queryByTestId('skill-source-file-link')).not.toBeInTheDocument();
+			await userEvent.click(dialog.getByRole('checkbox', { name: 'Select all' }));
+			const submit = dialog.getByTestId('skill-zip-import-submit');
+			expect(submit).toBeDisabled();
+			await userEvent.click(dialog.getByRole('checkbox', { name: 'research' }));
+			await userEvent.click(submit);
+			expect(skillsStore.createSkill.mock.calls.map(([payload]) => payload.skill.name)).toEqual([
+				'research',
+			]);
+		});
+
 		it('imports every skill of a ZIP into the chosen scope', async () => {
 			const view = renderView();
 			await new Promise(process.nextTick);

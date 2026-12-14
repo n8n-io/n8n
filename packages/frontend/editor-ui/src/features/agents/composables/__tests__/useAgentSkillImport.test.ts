@@ -42,7 +42,11 @@ describe('useAgentSkillImport', () => {
 				}),
 			);
 
-			expect(skills).toEqual([
+			expect(skills.map(({ location }) => location)).toEqual([
+				'plugin/skills/brand-voice',
+				'plugin/skills/research',
+			]);
+			expect(skills.map(({ skill }) => skill)).toEqual([
 				{
 					name: 'brand-voice',
 					description: 'brand-voice description',
@@ -65,7 +69,7 @@ describe('useAgentSkillImport', () => {
 					'a/SKILL.md': skillMarkdown('a'),
 				}),
 			);
-			expect(skills).toMatchObject([
+			expect(skills.map(({ skill }) => skill)).toMatchObject([
 				{ name: 'a', references: [{ path: 'references/SKILL.md', content: 'Example' }] },
 			]);
 		});
@@ -114,7 +118,7 @@ describe('useAgentSkillImport', () => {
 				}),
 			);
 
-			expect(skills.map(({ name }) => name)).toEqual(['ok']);
+			expect(skills.map(({ skill }) => skill.name)).toEqual(['ok']);
 		});
 
 		it('names the SKILL.md of the skill with a reference file that is too large', async () => {
