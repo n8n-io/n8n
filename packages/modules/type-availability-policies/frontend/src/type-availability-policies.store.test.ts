@@ -680,7 +680,7 @@ describe('useTypeAvailabilityPoliciesStore', () => {
 
 		it('keeps the answer of a project already loaded through its own routes', async () => {
 			mocks.fetchAvailableTypes.mockResolvedValue(PROJECT_A_RESPONSE);
-			mocks.fetchAvailableCredentialTypes.mockResolvedValue([]);
+			mocks.fetchAvailableCredentialTypes.mockResolvedValue(PROJECT_A_CREDENTIALS);
 			mocks.getProject.mockResolvedValue(TEAM_PROJECT);
 			const store = useTypeAvailabilityPoliciesStore();
 
@@ -690,6 +690,20 @@ describe('useTypeAvailabilityPoliciesStore', () => {
 			expect(mocks.fetchWorkflowAvailableTypes).not.toHaveBeenCalled();
 			expect(store.loadedProjectId).toBe('project-a');
 			expect(store.requestedSource).toEqual({ projectId: 'project-a', workflowId: 'workflow-1' });
+			expect(store.isNodeTypeAvailable(RESTRICTED)).toBe(false);
+			expect(store.getCredentialTypeAvailability(RESTRICTED_CREDENTIAL).available).toBe(false);
+		});
+
+		it('retries through the workflow after its load failed', async () => {
+			mocks.fetchWorkflowAvailableTypes.mockRejectedValueOnce(new Error('Network error'));
+			const store = useTypeAvailabilityPoliciesStore();
+
+			await store.fetchForProject('project-a', { workflowId: 'workflow-1' });
+			await store.fetchForProject('project-a');
+
+			expect(mocks.fetchAvailableTypes).not.toHaveBeenCalled();
+			expect(mocks.fetchWorkflowAvailableTypes).toHaveBeenCalledTimes(2);
+			expect(store.isNodeTypeAvailable(RESTRICTED)).toBe(false);
 		});
 
 		it('reads the project routes for a request without a workflow', async () => {
@@ -713,6 +727,22 @@ describe('useTypeAvailabilityPoliciesStore', () => {
 
 			expect(store.requestedSource).toBeNull();
 			expect(store.requestedProjectId).toBeNull();
+		});
+
+		it('does not join a load that a reset discarded', async () => {
+			const deferred = createDeferredPromise<AvailableTypesResponse>();
+			mocks.fetchWorkflowAvailableTypes.mockReturnValueOnce(deferred.promise);
+			const store = useTypeAvailabilityPoliciesStore();
+
+			const discarded = store.fetchForProject('project-a', { workflowId: 'workflow-1' });
+			store.reset();
+			const fresh = store.fetchForProject('project-a', { workflowId: 'workflow-1' });
+			deferred.resolve(PROJECT_A_RESPONSE);
+			await Promise.all([discarded, fresh]);
+
+			expect(mocks.fetchWorkflowAvailableTypes).toHaveBeenCalledTimes(2);
+			expect(store.loadedProjectId).toBe('project-a');
+			expect(store.isNodeTypeAvailable(RESTRICTED)).toBe(false);
 		});
 	});
 });

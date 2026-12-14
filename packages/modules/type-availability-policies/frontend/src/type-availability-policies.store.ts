@@ -100,20 +100,21 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 			if (!isEnabled.value) return;
 			if (pendingLoad && pendingSource && covers(pendingSource, source)) return await pendingLoad;
 
+			// A requested workflow that still covers the request is kept, so a later load or a retry
+			// after a failure reads through it again.
+			const current = requestedSource.value;
+			const target = current && covers(current, source) ? current : source;
+			requestedSource.value = target;
 			latestRequest++;
 
-			// A loaded answer is kept, and so is a requested workflow that still covers the request.
-			if (source.projectId === loadedProjectId.value) {
-				if (!requestedSource.value || !covers(requestedSource.value, source)) {
-					requestedSource.value = source;
-				}
+			// Both routes give the same answer for one project, so a loaded answer is kept.
+			if (target.projectId === loadedProjectId.value) {
 				isLoading.value = false;
 				pendingLoad = null;
 				return;
 			}
 
-			requestedSource.value = source;
-			await load(source);
+			await load(target);
 		}
 
 		/** Refetches the current project after the server's node set changed. */
@@ -256,6 +257,8 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 			policyProject.value = null;
 			loadedProjectId.value = null;
 			requestedSource.value = null;
+			pendingLoad = null;
+			pendingSource = null;
 			isLoading.value = false;
 		}
 
