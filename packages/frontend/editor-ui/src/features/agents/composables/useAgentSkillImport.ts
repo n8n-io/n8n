@@ -34,7 +34,12 @@ type SkillFrontmatter = {
 	description?: unknown;
 };
 
-type SkillFile = { file: File; path: string };
+type SkillFile = {
+	file: File;
+	path: string;
+	/** Set for a ZIP entry that is too large to unpack. */
+	tooLarge?: boolean;
+};
 
 export function useAgentSkillImport() {
 	async function importSkillFiles(files: File[]): Promise<AgentSkill> {
@@ -89,7 +94,10 @@ export function useAgentSkillImport() {
 	}
 
 	async function importSkill(fileEntries: SkillFile[], skillFile: SkillFile): Promise<AgentSkill> {
-		const skillDir = skillFile.path.slice(0, -SKILL_FILE_NAME.length).replace(/\/$/, '');
+		if (skillFile.tooLarge) {
+			throw new AgentSkillImportError('agents.builder.skills.import.referenceTooLarge');
+		}
+		const skillDir = skillDirOf(skillFile.path);
 		const skillContent = await readFileText(skillFile.file);
 		const parsed = parseSkillMarkdown(skillContent);
 		const references: AgentSkillReference[] = [];
@@ -116,7 +124,7 @@ export function useAgentSkillImport() {
 			}
 			// Pre-read guard so an oversized file never enters memory. Anything
 			// bigger than this cannot pass the character check below.
-			if (entry.file.size > MAX_REFERENCE_FILE_BYTES) {
+			if (entry.tooLarge || entry.file.size > MAX_REFERENCE_FILE_BYTES) {
 				throw new AgentSkillImportError('agents.builder.skills.import.referenceTooLarge');
 			}
 			seenPaths.add(relativePath);
@@ -148,17 +156,24 @@ function isIgnoredZipPath(path: string): boolean {
 	return !path || path.endsWith('/') || path.startsWith('__MACOSX/');
 }
 
-function isZipPathToExtract(path: string): boolean {
-	return (
-		path === SKILL_FILE_NAME ||
-		path.endsWith(`/${SKILL_FILE_NAME}`) ||
-		(isMarkdownPath(path) && /(^|\/)references\//.test(path))
-	);
+function isZipPathToExtract(path: string, skillDirs: string[]): boolean {
+	if (isSkillFilePath(path)) return true;
+	if (!isMarkdownPath(path)) return false;
+	return skillDirs.some((dir) => pathRelativeToSkillDir(path, dir)?.startsWith('references/'));
+}
+
+function unzipOrThrow(unzip: () => Unzipped): Unzipped {
+	try {
+		return unzip();
+	} catch {
+		throw new AgentSkillImportError('agents.builder.skills.import.invalidZip');
+	}
 }
 
 /**
- * Unpacks only the SKILL.md and markdown reference files. Other files keep their path with
- * no content, so the import still refuses scripts and non-markdown references by path.
+ * Unpacks only each SKILL.md and the markdown files in its `references/` folder. Other files
+ * keep their path with no content, so the import still refuses scripts and non-markdown
+ * references by path. A file that is too large is not unpacked. The skill that holds it fails.
  */
 async function readZip(zip: File): Promise<SkillFile[]> {
 	if (zip.size > MAX_ZIP_BYTES) {
@@ -166,39 +181,49 @@ async function readZip(zip: File): Promise<SkillFile[]> {
 	}
 	const { unzipSync } = await import('fflate');
 	const data = new Uint8Array(await readFileBytes(zip));
-	const skipped: string[] = [];
-	let extractedBytes = 0;
-	let unpacked: Unzipped;
-	try {
-		unpacked = unzipSync(data, {
+
+	// First pass: list the entries without unpacking them, to find the skill folders.
+	const entries: Array<{ name: string; path: string; size: number }> = [];
+	unzipOrThrow(() =>
+		unzipSync(data, {
 			filter: ({ name, originalSize }) => {
 				const path = normalizePath(name);
-				if (isIgnoredZipPath(path)) return false;
-				if (!isZipPathToExtract(path)) {
-					skipped.push(path);
-					return false;
-				}
-				if (originalSize > MAX_REFERENCE_FILE_BYTES) {
-					throw new AgentSkillImportError('agents.builder.skills.import.referenceTooLarge');
-				}
-				extractedBytes += originalSize;
-				if (extractedBytes > MAX_ZIP_EXTRACTED_BYTES) {
-					throw new AgentSkillImportError('agents.builder.skills.import.zipTooLarge');
-				}
-				return true;
+				if (!isIgnoredZipPath(path)) entries.push({ name, path, size: originalSize });
+				return false;
 			},
-		});
-	} catch (error) {
-		if (error instanceof AgentSkillImportError) throw error;
-		throw new AgentSkillImportError('agents.builder.skills.import.invalidZip');
-	}
-	return [
-		...Object.entries(unpacked).map(([name, bytes]) => {
-			const path = normalizePath(name);
-			return { file: new File([bytes], path), path };
 		}),
-		...skipped.map((path) => ({ file: new File([], path), path })),
-	];
+	);
+	const skillDirs = entries
+		.filter(({ path }) => isSkillFilePath(path))
+		.map(({ path }) => skillDirOf(path));
+
+	const toExtract = new Set<string>();
+	const tooLarge = new Set<string>();
+	let extractedBytes = 0;
+	for (const { name, path, size } of entries) {
+		if (!isZipPathToExtract(path, skillDirs)) continue;
+		if (size > MAX_REFERENCE_FILE_BYTES) {
+			tooLarge.add(name);
+			continue;
+		}
+		extractedBytes += size;
+		if (extractedBytes > MAX_ZIP_EXTRACTED_BYTES) {
+			throw new AgentSkillImportError('agents.builder.skills.import.zipTooLarge');
+		}
+		toExtract.add(name);
+	}
+
+	const unpacked = unzipOrThrow(() =>
+		unzipSync(data, { filter: ({ name }) => toExtract.has(name) }),
+	);
+	return entries.map(({ name, path }) => {
+		const bytes = unpacked[name];
+		return {
+			file: bytes ? new File([bytes], path) : new File([], path),
+			path,
+			tooLarge: tooLarge.has(name),
+		};
+	});
 }
 
 function isFileEntry(entry: FileSystemEntry): entry is FileSystemFileEntry {
@@ -231,10 +256,16 @@ async function readEntry(entry: FileSystemEntry): Promise<SkillFile[]> {
 	return files;
 }
 
+function isSkillFilePath(path: string): boolean {
+	return path === SKILL_FILE_NAME || path.endsWith(`/${SKILL_FILE_NAME}`);
+}
+
+function skillDirOf(skillFilePath: string): string {
+	return skillFilePath.slice(0, -SKILL_FILE_NAME.length).replace(/\/$/, '');
+}
+
 function findSkillFiles(entries: SkillFile[]) {
-	return entries.filter(
-		(entry) => entry.path === SKILL_FILE_NAME || entry.path.endsWith(`/${SKILL_FILE_NAME}`),
-	);
+	return entries.filter((entry) => isSkillFilePath(entry.path));
 }
 
 function pathRelativeToSkillDir(path: string, skillDir: string): string | null {
@@ -255,7 +286,12 @@ export function parseSkillMarkdown(content: string): AgentSkill {
 		throw new AgentSkillImportError('agents.builder.skills.import.invalidFrontmatter');
 	}
 
-	const data = parseYaml(lines.slice(1, endIndex).join('\n')) as SkillFrontmatter | null;
+	let data: SkillFrontmatter | null;
+	try {
+		data = parseYaml(lines.slice(1, endIndex).join('\n')) as SkillFrontmatter | null;
+	} catch {
+		throw new AgentSkillImportError('agents.builder.skills.import.invalidFrontmatter');
+	}
 	if (!isRecord(data)) {
 		throw new AgentSkillImportError('agents.builder.skills.import.invalidFrontmatter');
 	}
