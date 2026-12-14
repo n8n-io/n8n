@@ -35,8 +35,42 @@ tool and act on the result; do not ask for chat approval beforehand.
 
 ## Metric Fields
 
+Each metric selects a `type`: `llm_judge` (default when omitted),
+`categorization`, `string_similarity`, `tools_used`, or `expression`.
+Deterministic types do not require `credentialId` or `model`.
+
+### `type: "categorization"` (exact match) and `type: "string_similarity"`
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `type` | always | `"categorization"` (exact equality, 1/0) or `"string_similarity"` (edit distance, 0–1) |
+| `name` | always | e.g. `"Category exact match"` |
+| `actualAnswer` | always | expression for the produced output, e.g. `={{ $json.output.category }}` |
+| `expectedAnswer` | always | expression for the dataset column, e.g. `={{ $json.expected_category }}` |
+
+### `type: "tools_used"`
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `type` | always | `"tools_used"` |
+| `name` | always | e.g. `"Tools used"` |
+| `expectedTools` | always | comma-separated tool names (`"Search, Calculator"`) or dataset expression (`={{ $json.expected_tools }}`) |
+| `intermediateSteps` | always | expression for the agent's intermediate steps, e.g. `={{ $json.intermediateSteps }}` |
+
+### `type: "expression"` (custom rule-based check)
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `type` | always | `"expression"` |
+| `name` | always | e.g. `"Escalation tool called"` |
+| `expression` | always | n8n expression using `$json` for end-node output and `$("<trigger name>").item.json.<col>` for dataset columns |
+| `outputType` | defaults to `numeric` | `numeric` or `boolean` (single `={{ ... }}` expression, coerced to 1/0) |
+
+### `type: "llm_judge"` (default)
+
 | Field          | Required                | Notes |
 | -------------- | ----------------------- | ----- |
+| `type`         | optional                | `"llm_judge"` (default when omitted) |
 | `name`         | always                  | e.g. `"Correctness"` |
 | `preset`       | always                  | `correctness` or `helpfulness` |
 | `credentialId` | always                  | credential id for the judge model; also determines the provider |
@@ -48,10 +82,52 @@ tool and act on the result; do not ask for chat approval beforehand.
 | `prompt`       | optional                | overrides the default judge prompt |
 | `provider`     | omit                    | chat-model node type; leave unset — derived from `credentialId`. Set only if you know it (e.g. `@n8n/n8n-nodes-langchain.lmChatOpenAi`) |
 
-`actualAnswer`, `expectedAnswer`, and `userQuery` are expressions and **must
-begin with `=`** (e.g. `={{ $json.output }}`). Without the `=` the value is stored
-as literal text and the judge scores `{{ $json.output }}` verbatim instead of the
-resolved output. Only omit `=` for a genuinely fixed constant string.
+Expression fields (`actualAnswer`, `expectedAnswer`, `userQuery`,
+`intermediateSteps`, `expression`, and dataset-driven `expectedTools`) **must
+begin with `=`** (e.g. `={{ $json.output }}`). Without the `=` the value is
+stored as literal text instead of being evaluated. Only omit `=` for a fixed
+constant string such as `expectedTools: "Search, Calculator"`.
+
+## Worked Example — deterministic exact-match + tool-usage eval
+
+No judge credential or model is required for deterministic metrics:
+
+```
+eval-config(
+  action="create",
+  workflowId="<wf_id>",
+  name="Feedback triage deterministic checks",
+  startNodeName="AI Agent",
+  endNodeName="AI Agent",
+  dataTableId="<dt_id>",
+  metrics=[
+    {
+      type: "categorization",
+      name: "Category exact match",
+      actualAnswer: "={{ $json.output.category }}",
+      expectedAnswer: "={{ $json.expected_category }}"
+    },
+    {
+      type: "tools_used",
+      name: "Expected tools called",
+      expectedTools: "={{ $json.expected_tools }}",
+      intermediateSteps: "={{ $json.intermediateSteps }}"
+    }
+  ]
+)
+```
+
+For a boolean dataset column checking whether one named tool was called, use
+`type: "expression"` with `outputType: "boolean"`:
+
+```
+{
+  type: "expression",
+  name: "Escalation tool check",
+  expression: "={{ ($json.intermediateSteps ?? []).some(s => s.action?.tool === 'escalate') === $('Chat Trigger').item.json.expect_escalate }}",
+  outputType: "boolean"
+}
+```
 
 ## Worked Example — correctness eval on an agent workflow
 

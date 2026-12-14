@@ -1,8 +1,9 @@
 /**
  * Config-based evaluation tool — create, read, and mutate an `EvaluationConfig`
  * attached to a workflow via the evaluation-config API. This is the simplified,
- * off-canvas eval form (name + start/end node + judged metrics + a Data Table
- * dataset), distinct from manually authored on-canvas evaluation nodes.
+ * off-canvas eval form (name + start/end node + LLM-judged or deterministic
+ * metrics + a Data Table dataset), distinct from manually authored on-canvas
+ * evaluation nodes.
  *
  * The dataset is a Data Table the agent creates/populates via the
  * `change_data_tables` tool; here it is only linked by id.
@@ -25,7 +26,13 @@ export { EVAL_CONFIG_TOOL_ID };
 
 // ── Shared schemas ───────────────────────────────────────────────────────────
 
-const metricInputSchema = z.object({
+const llmJudgeMetricInputSchema = z.object({
+	type: z
+		.literal('llm_judge')
+		.describe(
+			'LLM-judged metric (default when omitted). Requires preset, credentialId, model, and actualAnswer.',
+		)
+		.default('llm_judge'),
 	name: z.string().min(1).describe('Human-readable metric name, e.g. "Correctness"'),
 	preset: z
 		.enum(['correctness', 'helpfulness'])
@@ -47,8 +54,8 @@ const metricInputSchema = z.object({
 	model: z.string().min(1).describe('LLM judge model name, e.g. "gpt-4o"'),
 	outputType: z
 		.enum(['numeric', 'boolean'])
-		.default('numeric')
-		.describe('Score type the judge returns'),
+		.describe('Score type the judge returns')
+		.default('numeric'),
 	actualAnswer: z
 		.string()
 		.min(1)
@@ -73,6 +80,105 @@ const metricInputSchema = z.object({
 	prompt: z.string().optional().describe('Optional override for the judge prompt'),
 });
 
+const categorizationMetricInputSchema = z.object({
+	type: z
+		.literal('categorization')
+		.describe(
+			'Deterministic exact-match metric (1 when actualAnswer equals expectedAnswer, 0 otherwise). No judge credential or model required.',
+		),
+	name: z.string().min(1).describe('Human-readable metric name, e.g. "Category exact match"'),
+	actualAnswer: z
+		.string()
+		.min(1)
+		.describe(
+			"n8n expression for the workflow's produced value (read from the end node output). " +
+				'Must begin with `=`, e.g. ={{ $json.output.category }}',
+		),
+	expectedAnswer: z
+		.string()
+		.min(1)
+		.describe(
+			'n8n expression for the expected value — a dataset column, e.g. ={{ $json.expected_category }}. ' +
+				'Write it as `={{ $json.<column> }}` (the eval reads it from the dataset row); do not reference the trigger by name.',
+		),
+});
+
+const stringSimilarityMetricInputSchema = z.object({
+	type: z
+		.literal('string_similarity')
+		.describe(
+			'Deterministic string-similarity metric (normalized edit distance between actualAnswer and expectedAnswer, 0 to 1). No judge credential or model required.',
+		),
+	name: z.string().min(1).describe('Human-readable metric name, e.g. "Answer similarity"'),
+	actualAnswer: z
+		.string()
+		.min(1)
+		.describe(
+			"n8n expression for the workflow's produced answer (read from the end node output). " +
+				'Must begin with `=`, e.g. ={{ $json.output }}',
+		),
+	expectedAnswer: z
+		.string()
+		.min(1)
+		.describe(
+			'n8n expression for the expected answer — a dataset column, e.g. ={{ $json.expected_output }}. ' +
+				'Write it as `={{ $json.<column> }}` (the eval reads it from the dataset row); do not reference the trigger by name.',
+		),
+});
+
+const toolsUsedMetricInputSchema = z.object({
+	type: z
+		.literal('tools_used')
+		.describe(
+			'Deterministic tool-usage metric (checks whether expectedTools match the tools called in intermediateSteps). No judge credential or model required.',
+		),
+	name: z.string().min(1).describe('Human-readable metric name, e.g. "Tools used"'),
+	expectedTools: z
+		.string()
+		.min(1)
+		.describe(
+			'Comma-separated expected tool names, either as a fixed string (e.g. "Search, Calculator") ' +
+				'or as an n8n expression referencing a dataset column (e.g. ={{ $json.expected_tools }}).',
+		),
+	intermediateSteps: z
+		.string()
+		.min(1)
+		.describe(
+			"n8n expression resolving to the agent's intermediateSteps array (read from the end node output). " +
+				'Must begin with `=`, e.g. ={{ $json.intermediateSteps }}',
+		),
+});
+
+const expressionMetricInputSchema = z.object({
+	type: z
+		.literal('expression')
+		.describe(
+			'Deterministic rule-based metric evaluated by an n8n expression. No judge credential or model required. ' +
+				'Use for custom checks (e.g. checking whether a named tool appears in intermediateSteps against a boolean dataset column).',
+		),
+	name: z.string().min(1).describe('Human-readable metric name, e.g. "Search tool called"'),
+	expression: z
+		.string()
+		.min(1)
+		.describe(
+			'n8n expression evaluating to a number or boolean. Read the end node output via `$json` and ' +
+				'dataset columns via `$("<trigger name>").item.json.<column>` (the compiler rewrites the trigger ' +
+				'reference to the eval trigger). For outputType="boolean", must be a single `={{ ... }}` expression.',
+		),
+	outputType: z
+		.enum(['numeric', 'boolean'])
+		.describe('Score type the expression returns ("boolean" is coerced to 1/0 for averaging)')
+		.default('numeric'),
+});
+
+const metricInputSchema = z.union([
+	llmJudgeMetricInputSchema,
+	categorizationMetricInputSchema,
+	stringSimilarityMetricInputSchema,
+	toolsUsedMetricInputSchema,
+	expressionMetricInputSchema,
+]);
+
 const configFields = {
 	name: z.string().min(1).describe('Evaluation name'),
 	startNodeName: z
@@ -81,14 +187,20 @@ const configFields = {
 		.describe(
 			'Name of the node where the evaluation run begins (fed the test input). Must be a node with an incoming connection — NOT a trigger. An eval run replaces the trigger with a dataset-driven one, so a trigger as the start node fails to compile; use the first node after the trigger (often the same as endNodeName for a single-agent workflow).',
 		),
-	endNodeName: z.string().min(1).describe('Name of the node whose output is judged'),
+	endNodeName: z.string().min(1).describe('Name of the node whose output is evaluated'),
 	dataTableId: z
 		.string()
 		.min(1)
 		.describe(
 			'Id of the Data Table holding the test dataset (create/populate it via change_data_tables first)',
 		),
-	metrics: z.array(metricInputSchema).min(1).describe('One or more judged metrics'),
+	metrics: z
+		.array(metricInputSchema)
+		.min(1)
+		.describe(
+			'One or more metrics: LLM-judged (type="llm_judge", default) or deterministic ' +
+				'(type="categorization", "string_similarity", "tools_used", or "expression")',
+		),
 };
 
 const listAction = z.object({
@@ -109,7 +221,8 @@ const describeAction = z.object({
 		.literal('describe')
 		.describe(
 			'Get a config-based evaluation with full metric detail — the expression strings ' +
-				'(actualAnswer/userQuery/expectedAnswer), judge model, and prompt that "get" omits. ' +
+				'(actualAnswer/userQuery/expectedAnswer/expectedTools/intermediateSteps/expression), ' +
+				'judge model, and prompt that "get" omits. ' +
 				'Use this before "update": an update replaces the whole config, so you must read the ' +
 				'current values first and resend the ones you are not changing.',
 		),
@@ -299,7 +412,8 @@ export function createEvalConfigTool(context: InstanceAiContext) {
 	return new Tool(EVAL_CONFIG_TOOL_ID)
 		.description(
 			'Manage configuration-based evaluations on a workflow. ' +
-				'A config-based eval attaches a name, a start/end node, judged metrics, and a Data Table ' +
+				'A config-based eval attaches a name, a start/end node, metrics (LLM-judged or deterministic: ' +
+				'categorization, string_similarity, tools_used, expression), and a Data Table ' +
 				'dataset to the workflow via the evaluation-config API (no eval nodes are added to the canvas). ' +
 				'Create/populate the dataset Data Table with the change_data_tables tool first, then link it by id. ' +
 				'"get" returns a summary (metric names/types); "describe" returns full metric detail — ' +

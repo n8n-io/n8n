@@ -109,6 +109,7 @@ import type {
 	InstanceAiEvaluationConfigService,
 	EvaluationConfigSummary,
 	EvaluationConfigDetail,
+	EvaluationConfigMetricInput,
 	UpsertEvaluationConfigInput,
 	InstanceAiActivityService,
 	InstanceAiPreferenceService,
@@ -5339,10 +5340,11 @@ interface ResolveMetricProvidersDeps {
 }
 
 /**
- * Fill each metric's `provider` (the chat-model node type) from its credential
- * when the caller didn't supply one. Each credential type maps to exactly one
- * provider, so the agent only needs to pass a credential id + model. Metrics
- * that already carry a provider are left untouched.
+ * Fill each LLM-judge metric's `provider` (the chat-model node type) from its
+ * credential when the caller didn't supply one. Each credential type maps to
+ * exactly one provider, so the agent only needs to pass a credential id +
+ * model. Deterministic metrics and metrics that already carry a provider are
+ * left untouched.
  */
 export async function resolveMetricProviders(
 	input: UpsertEvaluationConfigInput,
@@ -5351,6 +5353,7 @@ export async function resolveMetricProviders(
 	const { user, credentialsFinderService, llmJudgeProviderRegistry } = deps;
 	const metrics = await Promise.all(
 		input.metrics.map(async (metric) => {
+			if (metric.type !== undefined && metric.type !== 'llm_judge') return metric;
 			if (metric.provider) return metric;
 			if (!llmJudgeProviderRegistry) {
 				throw new UnexpectedError(
@@ -5379,9 +5382,82 @@ export async function resolveMetricProviders(
 	return { ...input, metrics };
 }
 
+function buildEvaluationMetricDto(metric: EvaluationConfigMetricInput) {
+	const id = nanoid();
+	switch (metric.type) {
+		case 'categorization':
+			return {
+				id,
+				name: metric.name,
+				type: 'categorization',
+				config: {
+					inputs: {
+						actualAnswer: metric.actualAnswer,
+						expectedAnswer: metric.expectedAnswer,
+					},
+				},
+			};
+		case 'string_similarity':
+			return {
+				id,
+				name: metric.name,
+				type: 'string_similarity',
+				config: {
+					inputs: {
+						actualAnswer: metric.actualAnswer,
+						expectedAnswer: metric.expectedAnswer,
+					},
+				},
+			};
+		case 'tools_used':
+			return {
+				id,
+				name: metric.name,
+				type: 'tools_used',
+				config: {
+					inputs: {
+						expectedTools: metric.expectedTools,
+						intermediateSteps: metric.intermediateSteps,
+					},
+				},
+			};
+		case 'expression':
+			return {
+				id,
+				name: metric.name,
+				type: 'expression',
+				config: {
+					expression: metric.expression,
+					outputType: metric.outputType,
+				},
+			};
+		case 'llm_judge':
+		case undefined:
+			return {
+				id,
+				name: metric.name,
+				type: 'llm_judge',
+				config: {
+					preset: metric.preset,
+					...(metric.prompt ? { prompt: metric.prompt } : {}),
+					provider: metric.provider,
+					credentialId: metric.credentialId,
+					model: metric.model,
+					outputType: metric.outputType,
+					inputs: {
+						actualAnswer: metric.actualAnswer,
+						...(metric.userQuery ? { userQuery: metric.userQuery } : {}),
+						...(metric.expectedAnswer ? { expectedAnswer: metric.expectedAnswer } : {}),
+					},
+				},
+			};
+	}
+}
+
 /**
- * Map the tool's focused LLM-judge input onto the full evaluation-config DTO,
- * validating it against the api-types schema before it reaches the service.
+ * Map the tool's flat metric inputs (LLM-judged or deterministic) onto the full
+ * evaluation-config DTO, validating it against the api-types schema before it
+ * reaches the service.
  */
 export function buildEvaluationConfigDto(input: UpsertEvaluationConfigInput) {
 	return upsertEvaluationConfigSchema.parse({
@@ -5390,24 +5466,7 @@ export function buildEvaluationConfigDto(input: UpsertEvaluationConfigInput) {
 		endNodeName: input.endNodeName,
 		datasetSource: 'data_table',
 		datasetRef: { dataTableId: input.dataTableId },
-		metrics: input.metrics.map((metric) => ({
-			id: nanoid(),
-			name: metric.name,
-			type: 'llm_judge',
-			config: {
-				preset: metric.preset,
-				...(metric.prompt ? { prompt: metric.prompt } : {}),
-				provider: metric.provider,
-				credentialId: metric.credentialId,
-				model: metric.model,
-				outputType: metric.outputType,
-				inputs: {
-					actualAnswer: metric.actualAnswer,
-					...(metric.userQuery ? { userQuery: metric.userQuery } : {}),
-					...(metric.expectedAnswer ? { expectedAnswer: metric.expectedAnswer } : {}),
-				},
-			},
-		})),
+		metrics: input.metrics.map(buildEvaluationMetricDto),
 	});
 }
 

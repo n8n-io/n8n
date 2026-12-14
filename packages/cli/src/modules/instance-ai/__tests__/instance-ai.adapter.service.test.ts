@@ -10013,7 +10013,7 @@ describe('resolveMetricProviders', () => {
 			llmJudgeProviderRegistry: registry,
 		});
 
-		expect(result.metrics[0].provider).toBe('@n8n/n8n-nodes-langchain.lmChatOpenAi');
+		expect(result.metrics[0]).toMatchObject({ provider: '@n8n/n8n-nodes-langchain.lmChatOpenAi' });
 		expect(credentialsFinderService.findCredentialForUser).toHaveBeenCalledWith('cred1', user, [
 			'credential:read',
 		]);
@@ -10027,8 +10027,95 @@ describe('resolveMetricProviders', () => {
 			{ user, credentialsFinderService, llmJudgeProviderRegistry: registry },
 		);
 
-		expect(result.metrics[0].provider).toBe('@n8n/n8n-nodes-langchain.lmChatAnthropic');
+		expect(result.metrics[0]).toMatchObject({
+			provider: '@n8n/n8n-nodes-langchain.lmChatAnthropic',
+		});
 		expect(credentialsFinderService.findCredentialForUser).not.toHaveBeenCalled();
+	});
+
+	it('skips credential lookup and provider registry for deterministic metrics', async () => {
+		const credentialsFinderService = mock<CredentialsFinderService>();
+		const input = {
+			name: 'Deterministic eval',
+			startNodeName: 'Agent',
+			endNodeName: 'Agent',
+			dataTableId: 'dt1',
+			metrics: [
+				{
+					type: 'categorization' as const,
+					name: 'Category exact match',
+					actualAnswer: '={{ $json.output.category }}',
+					expectedAnswer: '={{ $json.expected_category }}',
+				},
+				{
+					type: 'string_similarity' as const,
+					name: 'Similarity',
+					actualAnswer: '={{ $json.output }}',
+					expectedAnswer: '={{ $json.expected }}',
+				},
+				{
+					type: 'tools_used' as const,
+					name: 'Tools used',
+					expectedTools: 'Search',
+					intermediateSteps: '={{ $json.intermediateSteps }}',
+				},
+				{
+					type: 'expression' as const,
+					name: 'Custom rule',
+					expression: '={{ $json.score > 0.5 }}',
+					outputType: 'boolean' as const,
+				},
+			],
+		};
+
+		const result = await resolveMetricProviders(input, {
+			user,
+			credentialsFinderService,
+			llmJudgeProviderRegistry: undefined,
+		});
+
+		expect(result).toEqual(input);
+		expect(credentialsFinderService.findCredentialForUser).not.toHaveBeenCalled();
+	});
+
+	it('resolves providers only for llm_judge metrics in a mixed config', async () => {
+		const credentialsFinderService = mock<CredentialsFinderService>();
+		credentialsFinderService.findCredentialForUser.mockResolvedValue(
+			mock<CredentialsEntity>({ type: 'openAiApi' }),
+		);
+		const deterministicMetric = {
+			type: 'categorization' as const,
+			name: 'Category exact match',
+			actualAnswer: '={{ $json.output.category }}',
+			expectedAnswer: '={{ $json.expected_category }}',
+		};
+		const llmMetric = {
+			type: 'llm_judge' as const,
+			name: 'Helpfulness',
+			preset: 'helpfulness' as const,
+			credentialId: 'cred1',
+			model: 'gpt-4o',
+			outputType: 'numeric' as const,
+			actualAnswer: '={{ $json.output }}',
+			userQuery: '={{ $json.input }}',
+		};
+
+		const result = await resolveMetricProviders(
+			{
+				name: 'Mixed eval',
+				startNodeName: 'Agent',
+				endNodeName: 'Agent',
+				dataTableId: 'dt1',
+				metrics: [deterministicMetric, llmMetric],
+			},
+			{ user, credentialsFinderService, llmJudgeProviderRegistry: registry },
+		);
+
+		expect(result.metrics).toEqual([
+			deterministicMetric,
+			{ ...llmMetric, provider: '@n8n/n8n-nodes-langchain.lmChatOpenAi' },
+		]);
+		expect(credentialsFinderService.findCredentialForUser).toHaveBeenCalledTimes(1);
 	});
 
 	it('throws a UserError when the credential is not found or inaccessible', async () => {

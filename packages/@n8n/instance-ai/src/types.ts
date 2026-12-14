@@ -1590,9 +1590,11 @@ export interface InstanceAiCustomMcpServerService {
  *  `llmJudgeMetricPresetSchema` in `@n8n/api-types`. */
 export type EvaluationConfigMetricPreset = 'correctness' | 'helpfulness';
 
-/** A single LLM-judge metric on a config-based eval. `actualAnswer`/`userQuery`/
- *  `expectedAnswer` are n8n expressions resolved against the eval run. */
-export interface EvaluationConfigMetricInput {
+/** LLM-judged metric input on a config-based eval. `type` defaults to
+ *  `'llm_judge'` when omitted. `actualAnswer`/`userQuery`/`expectedAnswer` are
+ *  n8n expressions resolved against the eval run. */
+export interface EvaluationConfigLlmJudgeMetricInput {
+	type?: 'llm_judge';
 	name: string;
 	preset: EvaluationConfigMetricPreset;
 	/** LLM-judge chat-model node type. Optional: when omitted it is derived from
@@ -1606,6 +1608,46 @@ export interface EvaluationConfigMetricInput {
 	expectedAnswer?: string;
 	prompt?: string;
 }
+
+/** Deterministic exact-match metric input (`actualAnswer` vs `expectedAnswer`). */
+export interface EvaluationConfigCategorizationMetricInput {
+	type: 'categorization';
+	name: string;
+	actualAnswer: string;
+	expectedAnswer: string;
+}
+
+/** Deterministic string-similarity metric input (`actualAnswer` vs `expectedAnswer`). */
+export interface EvaluationConfigStringSimilarityMetricInput {
+	type: 'string_similarity';
+	name: string;
+	actualAnswer: string;
+	expectedAnswer: string;
+}
+
+/** Deterministic tool-usage metric input (`expectedTools` vs `intermediateSteps`). */
+export interface EvaluationConfigToolsUsedMetricInput {
+	type: 'tools_used';
+	name: string;
+	expectedTools: string;
+	intermediateSteps: string;
+}
+
+/** Deterministic rule-based expression metric input. */
+export interface EvaluationConfigExpressionMetricInput {
+	type: 'expression';
+	name: string;
+	expression: string;
+	outputType: 'numeric' | 'boolean';
+}
+
+/** A single metric on a config-based eval — either LLM-judged or deterministic. */
+export type EvaluationConfigMetricInput =
+	| EvaluationConfigLlmJudgeMetricInput
+	| EvaluationConfigCategorizationMetricInput
+	| EvaluationConfigStringSimilarityMetricInput
+	| EvaluationConfigToolsUsedMetricInput
+	| EvaluationConfigExpressionMetricInput;
 
 /** Payload for creating/updating a config-based eval. The dataset is a Data
  *  Table the caller already created (via the change_data_tables tool). */

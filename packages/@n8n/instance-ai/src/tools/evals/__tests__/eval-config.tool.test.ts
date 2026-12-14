@@ -426,5 +426,234 @@ describe('eval-config tool', () => {
 				`Expected eval-config to accept a deterministic metric without a judge credential/model:\n${failureSummary}`,
 			).toBe(true);
 		});
+
+		it('should default type to llm_judge when omitted and accept explicit type="llm_judge"', () => {
+			const tool = createEvalConfigTool(createMockContext());
+			const omittedType = parseToolInput(tool, {
+				...baseCreateInput,
+				metrics: [
+					{
+						name: 'Correctness',
+						preset: 'correctness',
+						credentialId: 'cred-1',
+						model: 'gpt-4o',
+						actualAnswer: '={{ $json.output }}',
+						expectedAnswer: '={{ $json.expected_output }}',
+					},
+				],
+			});
+			const explicitType = parseToolInput(tool, {
+				...baseCreateInput,
+				metrics: [
+					{
+						type: 'llm_judge',
+						name: 'Correctness',
+						preset: 'correctness',
+						credentialId: 'cred-1',
+						model: 'gpt-4o',
+						actualAnswer: '={{ $json.output }}',
+						expectedAnswer: '={{ $json.expected_output }}',
+					},
+				],
+			});
+
+			expect(omittedType.success).toBe(true);
+			expect(explicitType.success).toBe(true);
+			if (omittedType.success && explicitType.success) {
+				expect(omittedType.data).toEqual(explicitType.data);
+				expect(omittedType.data).toMatchObject({
+					metrics: [{ type: 'llm_judge', outputType: 'numeric' }],
+				});
+			}
+		});
+
+		it.each([
+			{
+				label: 'categorization (exact match)',
+				metric: {
+					type: 'categorization',
+					name: 'Category exact match',
+					actualAnswer: '={{ $json.output.category }}',
+					expectedAnswer: '={{ $json.expected_category }}',
+				},
+				expected: {
+					type: 'categorization',
+					name: 'Category exact match',
+					actualAnswer: '={{ $json.output.category }}',
+					expectedAnswer: '={{ $json.expected_category }}',
+				},
+			},
+			{
+				label: 'string_similarity',
+				metric: {
+					type: 'string_similarity',
+					name: 'Summary similarity',
+					actualAnswer: '={{ $json.output }}',
+					expectedAnswer: '={{ $json.expected_summary }}',
+				},
+				expected: {
+					type: 'string_similarity',
+					name: 'Summary similarity',
+					actualAnswer: '={{ $json.output }}',
+					expectedAnswer: '={{ $json.expected_summary }}',
+				},
+			},
+			{
+				label: 'tools_used',
+				metric: {
+					type: 'tools_used',
+					name: 'Expected tools called',
+					expectedTools: '={{ $json.expected_tools }}',
+					intermediateSteps: '={{ $json.intermediateSteps }}',
+				},
+				expected: {
+					type: 'tools_used',
+					name: 'Expected tools called',
+					expectedTools: '={{ $json.expected_tools }}',
+					intermediateSteps: '={{ $json.intermediateSteps }}',
+				},
+			},
+			{
+				label: 'expression (boolean)',
+				metric: {
+					type: 'expression',
+					name: 'Search tool called',
+					expression:
+						"={{ ($json.intermediateSteps ?? []).some(s => s.action?.tool === 'search') === $('Chat Trigger').item.json.expect_search }}",
+					outputType: 'boolean',
+				},
+				expected: {
+					type: 'expression',
+					name: 'Search tool called',
+					expression:
+						"={{ ($json.intermediateSteps ?? []).some(s => s.action?.tool === 'search') === $('Chat Trigger').item.json.expect_search }}",
+					outputType: 'boolean',
+				},
+			},
+			{
+				label: 'expression (defaults outputType to numeric)',
+				metric: {
+					type: 'expression',
+					name: 'Step count',
+					expression: '={{ ($json.intermediateSteps ?? []).length }}',
+				},
+				expected: {
+					type: 'expression',
+					name: 'Step count',
+					expression: '={{ ($json.intermediateSteps ?? []).length }}',
+					outputType: 'numeric',
+				},
+			},
+		])('should accept deterministic $label metric without judge fields', ({ metric, expected }) => {
+			const tool = createEvalConfigTool(createMockContext());
+
+			const result = parseToolInput(tool, { ...baseCreateInput, metrics: [metric] });
+
+			expect(result.success).toBe(true);
+			if (result.success) {
+				expect(result.data).toMatchObject({ metrics: [expected] });
+			}
+		});
+
+		it.each([
+			{
+				label: 'categorization missing expectedAnswer',
+				metric: {
+					type: 'categorization',
+					name: 'Category exact match',
+					actualAnswer: '={{ $json.output.category }}',
+				},
+			},
+			{
+				label: 'string_similarity missing actualAnswer',
+				metric: {
+					type: 'string_similarity',
+					name: 'Similarity',
+					expectedAnswer: '={{ $json.expected }}',
+				},
+			},
+			{
+				label: 'tools_used missing intermediateSteps',
+				metric: {
+					type: 'tools_used',
+					name: 'Tools',
+					expectedTools: 'Search',
+				},
+			},
+			{
+				label: 'expression missing expression',
+				metric: {
+					type: 'expression',
+					name: 'Custom check',
+					outputType: 'boolean',
+				},
+			},
+			{
+				label: 'llm_judge missing credentialId',
+				metric: {
+					type: 'llm_judge',
+					name: 'Correctness',
+					preset: 'correctness',
+					model: 'gpt-4o',
+					actualAnswer: '={{ $json.output }}',
+					expectedAnswer: '={{ $json.expected }}',
+				},
+			},
+		])('should reject invalid metric: $label', ({ metric }) => {
+			const tool = createEvalConfigTool(createMockContext());
+
+			const result = parseToolInput(tool, { ...baseCreateInput, metrics: [metric] });
+
+			expect(result.success).toBe(false);
+		});
+
+		it('should pass deterministic metrics through to service.create once approved', async () => {
+			const service = createMockEvalConfigService();
+			const deterministicSummary: EvaluationConfigSummary = {
+				...summary,
+				name: 'Feedback triage eval',
+				startNodeName: 'AI Agent',
+				endNodeName: 'AI Agent',
+				metrics: [
+					{ id: 'm-1', name: 'Category exact match', type: 'categorization' },
+					{ id: 'm-2', name: 'Expected tools called', type: 'tools_used' },
+				],
+			};
+			service.create.mockResolvedValue(deterministicSummary);
+			const tool = createEvalConfigTool(createMockContext(service));
+
+			const input = {
+				...baseCreateInput,
+				metrics: [
+					{
+						type: 'categorization' as const,
+						name: 'Category exact match',
+						actualAnswer: '={{ $json.output.category }}',
+						expectedAnswer: '={{ $json.expected_category }}',
+					},
+					{
+						type: 'tools_used' as const,
+						name: 'Expected tools called',
+						expectedTools: '={{ $json.expected_tools }}',
+						intermediateSteps: '={{ $json.intermediateSteps }}',
+					},
+				],
+			};
+
+			const parsed = parseToolInput(tool, input);
+			expect(parsed.success).toBe(true);
+			if (!parsed.success) return;
+
+			const result = await executeTool(tool, parsed.data, resumeCtx(true));
+
+			expect(service.create).toHaveBeenCalledWith('wf-1', {
+				name: 'Feedback triage eval',
+				startNodeName: 'AI Agent',
+				endNodeName: 'AI Agent',
+				dataTableId: 'dt-1',
+				metrics: input.metrics,
+			});
+			expect(result).toEqual({ config: deterministicSummary });
+		});
 	});
 });
