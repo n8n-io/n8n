@@ -591,6 +591,13 @@ describe('Nextcloud Trigger', () => {
 			});
 		});
 
+		it('rejects a file ID that is not a number as a configuration problem, without a request', async () => {
+			await expect(poll({}, { file: { mode: 'id', value: 'abc' } })).rejects.toMatchObject({
+				message: '"abc" is not a valid file ID',
+				failure: { cause: 'configuration-invalid' },
+			});
+		});
+
 		it('returns the file as it is now on a manual run and leaves the state alone', async () => {
 			fakeFile(file('a.txt', 301, 'e2', now - 5));
 			const state: IDataObject = watched();

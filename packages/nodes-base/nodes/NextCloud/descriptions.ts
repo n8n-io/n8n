@@ -33,7 +33,7 @@ export function fileLocator(displayName: string, purpose: string, notes = ''): I
 		],
 		description: [
 			purpose,
-			'A file ID is the fileId field that Search, Create From Text and Folder List (node version 1.2 or later) return.',
+			'A file ID is the fileId field that Search, Create From Text and Folder List (Nextcloud node version 1.2 or later) return.',
 			notes,
 		]
 			.filter(Boolean)
