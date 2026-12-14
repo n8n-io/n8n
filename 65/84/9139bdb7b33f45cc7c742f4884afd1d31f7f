@@ -1,0 +1,14 @@
+packages/cli/scripts/ai-gym-compare.results-v3.md
+  h_8a472ace01776f 1-1189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "65849139bdb7b33f45cc7c742f4884afd1d31f7f",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

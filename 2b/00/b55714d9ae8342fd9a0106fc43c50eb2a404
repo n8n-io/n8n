@@ -1,0 +1,53 @@
+packages/@n8n/api-types/src/dto/index.ts
+  s_bc8c702bc683f3::t_613c07a078a7e4 1043
+packages/cli/src/eventbus/event-message-classes/index.ts
+  s_bc8c702bc683f3::t_3395f2122cd2a5 130-131
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_bc8c702bc683f3::t_ed2e68a0f3a0e8 1487-1491,1497-1513
+  s_bc8c702bc683f3::t_d0d340329bbe85 1484-1486,1492-1496,1514
+packages/@n8n/api-types/src/dto/service-accounts/create-service-account-credential.dto.ts
+  s_bc8c702bc683f3::t_613c07a078a7e4 1-12
+packages/cli/src/events/maps/relay.event-map.ts
+  s_bc8c702bc683f3::t_3395f2122cd2a5 1661-1672
+packages/cli/test/integration/service-accounts/service-account-credentials.api.test.ts
+  s_bc8c702bc683f3::t_2e56e764a563c0 276-279
+  s_bc8c702bc683f3::t_da6793b088000e 99,258
+  s_bc8c702bc683f3::t_ed2e68a0f3a0e8 231-240,249,280-289
+  s_bc8c702bc683f3::t_64724508b66934 1-98,100-230,241-248,250-257,259-275,290-337
+packages/cli/src/modules/oauth-server/database/repositories/oauth-client-credential.repository.ts
+  s_bc8c702bc683f3::t_d287694f153f7a 1-2,4-44,50-53,55,64-98
+  s_bc8c702bc683f3::t_881985c4d9dd65 45-49
+  s_bc8c702bc683f3::t_deec89b11c23eb 3,54,56-63
+packages/cli/src/modules/service-accounts/__tests__/service-accounts.module.test.ts
+  s_bc8c702bc683f3::t_c54a82799178ff 106-108
+packages/cli/src/modules/service-accounts/service-account-credentials.service.ts
+  s_bc8c702bc683f3::t_c54a82799178ff 1-19,22,25-41,43-183
+  s_bc8c702bc683f3::t_881985c4d9dd65 42
+  s_bc8c702bc683f3::t_19f08157a1deaa 20-21,23-24
+packages/cli/src/modules/service-accounts/service-account-management.service.ts
+  s_bc8c702bc683f3::t_c54a82799178ff 223,280
+packages/@n8n/api-types/src/service-accounts.ts
+  s_bc8c702bc683f3::t_613c07a078a7e4 29-57
+packages/cli/src/events/relays/log-streaming.event-relay.ts
+  s_bc8c702bc683f3::t_3395f2122cd2a5 144-147,477-479,488-490
+packages/cli/src/modules/service-accounts/service-accounts.controller.ts
+  s_bc8c702bc683f3::t_c54a82799178ff 2,5-6,25,31-34,107-139
+packages/@n8n/api-types/src/dto/service-accounts/__tests__/create-service-account-credential.dto.test.ts
+  s_bc8c702bc683f3::t_613c07a078a7e4 1-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2b00b55714d9ae8342fd9a0106fc43c50eb2a404",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

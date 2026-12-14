@@ -1,0 +1,19 @@
+.github/workflows/test-evals-instance-ai.yml
+  s_07fdda3ff0e554::t_934d9e0d6bcdf3 521-532
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f3015ccaa6257a827d5b11e57a3dcb900a47912d",
+  "prompts": {},
+  "sessions": {
+    "s_07fdda3ff0e554": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "94637927-06a8-4366-aa48-55aeb92c5842",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jaakko Husso <jaakko@n8n.io>"
+    }
+  }
+}

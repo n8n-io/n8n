@@ -1,0 +1,24 @@
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  h_8a472ace01776f 42-52,589-598,605-612,624-625,633,641,651
+packages/cli/src/modules/agents/simulation/__tests__/gym-world-slack-node.test.ts
+  h_8a472ace01776f 128
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym.test.ts
+  h_8a472ace01776f 356-487
+packages/cli/src/modules/agents/simulation/gym/agent-simulation-gym.ts
+  h_8a472ace01776f 71-73,75
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 38-39,41-48,139-140,142-152
+packages/cli/src/modules/agents/simulation/gym/packaged-ai-gym.ts
+  h_8a472ace01776f 187-189,202-203,206,209-216,320-322,324-326,328-438,440,447-459,461-462,464,467-496
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6d00a19f0ef2b50685efb315c6905dd68e64b9c7",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

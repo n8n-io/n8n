@@ -1,0 +1,19 @@
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  s_d017d02b8dac1d::t_877710e9c81fc3 47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "8356291da8769c157c952b84dc49ffcc4cc5b406",
+  "prompts": {},
+  "sessions": {
+    "s_d017d02b8dac1d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6e3fc59-6e53-490b-b9cf-0cd43e22bfff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

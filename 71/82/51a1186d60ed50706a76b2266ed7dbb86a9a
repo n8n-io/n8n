@@ -1,0 +1,28 @@
+packages/cli/scripts/ai-gym-scale-push.data/burst-large.json
+  h_8a472ace01776f 1-572
+packages/cli/scripts/ai-gym-scale-push.data/burst.json
+  h_8a472ace01776f 1-1616
+packages/cli/scripts/ai-gym-scale-push.data/container.json
+  h_8a472ace01776f 1-3468
+packages/cli/scripts/ai-gym-scale-push.data/fair1000.json
+  h_8a472ace01776f 1-388
+packages/cli/scripts/ai-gym-scale-push.data/soak.json
+  h_8a472ace01776f 1-1714
+packages/cli/scripts/ai-gym-scale-push.data/throughput.json
+  h_8a472ace01776f 1-2467
+packages/cli/scripts/ai-gym-scale-push.data/worlds.json
+  h_8a472ace01776f 1-1557
+packages/cli/scripts/ai-gym-scale-push.results.md
+  h_8a472ace01776f 1-447
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "718251a1186d60ed50706a76b2266ed7dbb86a9a",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

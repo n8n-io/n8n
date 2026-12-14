@@ -1,0 +1,45 @@
+packages/@n8n/config/src/index.ts
+  s_f87b06968b413e::t_7cba0eb85c4424 110,276-277
+  s_f87b06968b413e::t_d6fcc27f15f671 37
+packages/cli/src/abstract-server.ts
+  s_f87b06968b413e::t_7cba0eb85c4424 398
+packages/cli/src/services/frontend.service.ts
+  s_f87b06968b413e::t_7cba0eb85c4424 276
+packages/cli/src/events/__tests__/telemetry-event-relay.test.ts
+  s_f87b06968b413e::t_d6fcc27f15f671 147
+packages/cli/src/controllers/__tests__/translation.controller.test.ts
+  s_f87b06968b413e::t_7cba0eb85c4424 42
+packages/cli/src/controllers/node-types.controller.ts
+  s_f87b06968b413e::t_7cba0eb85c4424 39,59
+packages/@n8n/config/src/configs/localization.config.ts
+  s_f87b06968b413e::t_7cba0eb85c4424 1-8
+packages/cli/src/controllers/translation.controller.ts
+  s_f87b06968b413e::t_7cba0eb85c4424 32
+packages/cli/src/events/relays/telemetry.event-relay.ts
+  s_f87b06968b413e::t_7cba0eb85c4424 2861
+packages/cli/src/services/__tests__/frontend.service.test.ts
+  s_f87b06968b413e::t_d6fcc27f15f671 59
+packages/@n8n/config/test/config.test.ts
+  s_f87b06968b413e::t_d6fcc27f15f671 67-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5ad1eccd30e7ce34a5fcec88c46a9812b11cb172",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_f87b06968b413e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75f84039-8064-4332-93b3-ade57989482d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}
