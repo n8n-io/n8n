@@ -133,6 +133,29 @@ describe('loadUiCatalog()', () => {
 			expect(i18n.baseText('generic.save')).toBe('Speichern');
 		});
 
+		it('keeps the default language when it has no catalog', async () => {
+			useSettingsStore().settings.availableLocales = [{ code: 'en' }];
+			// App.vue sets the default locale as soon as the settings load.
+			setLanguage('de');
+
+			await applyLocale();
+
+			expect(i18n.locale).toBe('de');
+			expect(fetchMock).not.toHaveBeenCalled();
+		});
+
+		it('shows the default language when the catalog of the user language does not load', async () => {
+			fetchMock.mockImplementation(async (url) => {
+				if (String(url).includes('/fr.')) throw new TypeError('Failed to fetch');
+				return new Response('{"generic.save":"Speichern"}');
+			});
+
+			await applyLocale('fr');
+
+			expect(i18n.locale).toBe('de');
+			expect(i18n.baseText('generic.save')).toBe('Speichern');
+		});
+
 		it('sends no request for the language that the editor already shows', async () => {
 			await applyLocale('fr');
 

@@ -8,7 +8,8 @@ let loadedLocale = 'en';
 
 /**
  * Loads the UI translations that the instance offers for a locale, and switches to the locale.
- * Without translations, or when the request fails, the editor shows English text.
+ * A locale without translations shows English text. When the request fails, the editor shows the
+ * default locale.
  *
  * The instance offers translations only in canvas-only mode with a locales folder. In each
  * other case no language has a catalog URL, and this function sends no request.
@@ -17,7 +18,9 @@ export async function loadUiCatalog(code: string): Promise<void> {
 	const availableLocales = useSettingsStore().settings.availableLocales ?? [];
 	const url = availableLocales.find((locale) => locale.code === code)?.uiCatalogUrl;
 	if (!url) {
-		showEnglish();
+		// Keep the locale: the backend can translate node and credential text for it.
+		setLanguage(code);
+		loadedLocale = code;
 		return;
 	}
 
@@ -35,13 +38,18 @@ export async function loadUiCatalog(code: string): Promise<void> {
 		loadedLocale = code;
 	} catch (error) {
 		console.error(`Failed to load the translations for the locale "${code}"`, error);
-		showEnglish();
+		await showDefaultLocale(code);
 	}
 }
 
-function showEnglish() {
-	setLanguage('en');
-	loadedLocale = 'en';
+async function showDefaultLocale(failedCode: string) {
+	const { defaultLocale } = useRootStore();
+	if (failedCode !== defaultLocale) {
+		await loadUiCatalog(defaultLocale);
+		return;
+	}
+	setLanguage(defaultLocale);
+	loadedLocale = defaultLocale;
 }
 
 /**
