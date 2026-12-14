@@ -372,7 +372,7 @@ export async function readItem(this: NextCloudContext, path: string): Promise<ID
 export async function findFile(
 	this: NextCloudContext,
 	file: INodeParameterResourceLocator,
-	errorOptions: ErrorOptions = {},
+	errorOptions: ErrorOptions,
 ): Promise<IDataObject | undefined> {
 	const value = String(file.value ?? '');
 	let item: IDataObject | undefined;

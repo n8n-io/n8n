@@ -4,13 +4,14 @@ import type { IDataObject, INode } from 'n8n-workflow';
 import { NodeApiError, NodeOperationError, getNodeParameters } from 'n8n-workflow';
 import nock from 'nock';
 
-import { readFolder, searchFiles } from '../GenericFunctions';
+import { findFile, readFolder, searchFiles } from '../GenericFunctions';
 import { LATE_WRITE_SECONDS, NextCloudTrigger, WINDOW_LIMIT } from '../NextCloudTrigger.node';
 
 vi.mock('../GenericFunctions', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('../GenericFunctions')>();
 	return {
 		...actual,
+		findFile: vi.fn(actual.findFile),
 		readFolder: vi.fn(actual.readFolder),
 		searchFiles: vi.fn(actual.searchFiles),
 	};
@@ -553,14 +554,36 @@ describe('Nextcloud Trigger', () => {
 			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '302:e1' });
 		});
 
-		it.each(['trigger', 'manual'] as const)(
-			'fails with a configuration problem when the file does not exist (%s)',
-			async (mode) => {
-				fakeSearch([[]]);
+		it.each(
+			[
+				{
+					by: 'ID',
+					file: byId,
+					fake: () => fakeSearch([[]]),
+					message: 'No file has the ID 301',
+					description:
+						'Check the "File" field. The file may be deleted, or the credential cannot see it.',
+				},
+				{
+					by: 'path',
+					file: byPath,
+					fake: () => vi.mocked(findFile).mockResolvedValueOnce(undefined),
+					message: 'The file "/Finance/a.txt" does not exist',
+					description:
+						'Check the "File" field. The file may be renamed, moved or deleted, or the credential cannot see it.',
+				},
+			].flatMap((missing) =>
+				(['trigger', 'manual'] as const).map((mode) => ({ ...missing, mode })),
+			),
+		)(
+			'fails with a configuration problem when the file does not exist (by $by, $mode)',
+			async ({ file, fake, message, description, mode }) => {
+				fake();
 				const state: IDataObject = {};
 
-				await expect(poll(state, { file: byId, mode })).rejects.toMatchObject({
-					message: 'No file has the ID 301',
+				await expect(poll(state, { file, mode })).rejects.toMatchObject({
+					message,
+					description,
 					failure: { cause: 'configuration-invalid' },
 				});
 				expect(state).toEqual({});
