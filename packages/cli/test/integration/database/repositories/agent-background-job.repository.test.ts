@@ -3,7 +3,7 @@ import type { SerializableAgentState } from '@n8n/agents';
 import { LockService, type Logger } from '@n8n/backend-common';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import { AgentsConfig } from '@n8n/config';
-import type { UserRepository } from '@n8n/db';
+import { TransactionRunner, type UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import type { InstanceSettings } from 'n8n-core';
@@ -1250,6 +1250,68 @@ describe('AgentBackgroundJobRepository', () => {
 		} finally {
 			vi.restoreAllMocks();
 			vi.useRealTimers();
+		}
+	});
+
+	it('joins an outer TransactionRunner transaction and rolls back on failure', async () => {
+		const threads = Container.get(AgentExecutionThreadRepository);
+		const parentThreadId = uuid();
+		const jobId = uuid();
+		const agent = await agentRepository.findOneByOrFail({ id: agentId });
+		await threads.insert({
+			id: parentThreadId,
+			projectId: agent.projectId as string,
+			agentId,
+			agentName: agent.name,
+		});
+
+		const rollback = new Error('rollback outer transaction');
+		try {
+			await expect(
+				Container.get(TransactionRunner).run({}, async (ctx) => {
+					const inserted = await repository.insertSubAgentJobIfCapacity(
+						{
+							id: jobId,
+							kind: 'subagent',
+							parentAgentId: agentId,
+							parentThreadId,
+							parentResourceId: 'draft-chat:user-1',
+							parentPrincipalHash: 'principal-hash',
+							title: 'Transactional task',
+							subAgentId: agentId,
+							childThreadId: uuid(),
+							timeoutAt: new Date(Date.now() + 60_000),
+						},
+						5,
+						ctx,
+					);
+					expect(inserted).toBe(true);
+					expect(await repository.findById(jobId, ctx)).toMatchObject({
+						id: jobId,
+						status: 'running',
+					});
+
+					expect(
+						await repository.settleIfActive(
+							jobId,
+							{ status: 'completed', result: 'Done' },
+							undefined,
+							ctx,
+						),
+					).toBe(true);
+					expect(await repository.findById(jobId, ctx)).toMatchObject({
+						id: jobId,
+						status: 'completed',
+						result: 'Done',
+					});
+
+					throw rollback;
+				}),
+			).rejects.toThrow(rollback);
+
+			expect(await repository.findById(jobId, {})).toBeNull();
+		} finally {
+			await threads.delete(parentThreadId);
 		}
 	});
 });
