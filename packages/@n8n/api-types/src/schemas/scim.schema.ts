@@ -21,7 +21,7 @@ export const scimUserNameSchema = z.object({
 
 // SCIM 2.0 Email schema
 export const scimEmailSchema = z.object({
-	value: z.string().email(),
+	value: z.email(),
 	type: z.string().optional(),
 	primary: z.boolean().optional(),
 	display: z.string().optional(),
@@ -29,14 +29,14 @@ export const scimEmailSchema = z.object({
 
 // SCIM 2.0 User schema (core attributes)
 export const scimUserSchema = z.object({
-	schemas: z.array(z.string()).default(['urn:ietf:params:scim:schemas:core:2.0:User']),
+	schemas: z.array(z.string()).prefault(['urn:ietf:params:scim:schemas:core:2.0:User']),
 	id: z.string(),
 	externalId: z.string().optional(),
 	userName: z.string(),
 	name: scimUserNameSchema.optional(),
 	displayName: z.string().optional(),
 	emails: z.array(scimEmailSchema).optional(),
-	active: z.boolean().default(true),
+	active: z.boolean().prefault(true),
 	meta: scimMetaSchema.optional(),
 });
 
@@ -48,22 +48,22 @@ export const scimPatchOpSchema = z.object({
 });
 
 export const scimPatchRequestSchema = z.object({
-	schemas: z.array(z.string()).default(['urn:ietf:params:scim:api:messages:2.0:PatchOp']),
+	schemas: z.array(z.string()).prefault(['urn:ietf:params:scim:api:messages:2.0:PatchOp']),
 	Operations: z.array(scimPatchOpSchema),
 });
 
 // SCIM 2.0 List Response schema
 export const scimListResponseSchema = z.object({
-	schemas: z.array(z.string()).default(['urn:ietf:params:scim:api:messages:2.0:ListResponse']),
+	schemas: z.array(z.string()).prefault(['urn:ietf:params:scim:api:messages:2.0:ListResponse']),
 	totalResults: z.number(),
-	startIndex: z.number().default(1),
+	startIndex: z.number().prefault(1),
 	itemsPerPage: z.number(),
 	Resources: z.array(scimUserSchema),
 });
 
 // SCIM 2.0 Error schema
 export const scimErrorSchema = z.object({
-	schemas: z.array(z.string()).default(['urn:ietf:params:scim:api:messages:2.0:Error']),
+	schemas: z.array(z.string()).prefault(['urn:ietf:params:scim:api:messages:2.0:Error']),
 	status: z.string(),
 	scimType: z.string().optional(),
 	detail: z.string().optional(),

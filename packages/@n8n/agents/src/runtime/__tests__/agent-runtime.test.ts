@@ -5,7 +5,7 @@ import * as aiModule from 'ai';
 import { APICallError } from 'ai';
 import type { JSONSchema7 } from 'json-schema';
 import type { Mock, MockedFunction } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { InMemoryFilesystem } from '../../__tests__/workspace/test-utils';
 import { Agent } from '../../sdk/agent';

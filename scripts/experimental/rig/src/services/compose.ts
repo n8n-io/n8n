@@ -3,7 +3,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { sleep } from '@n8n/utils/sleep';
 import { TEST_CONTAINER_IMAGES } from 'n8n-containers/test-containers';
 import { stringify } from 'yaml';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	MAILPIT_SMTP_PORT,
