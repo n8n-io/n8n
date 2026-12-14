@@ -11,15 +11,15 @@ ARG ALPINE_IMAGE
 # ==============================================================================
 # STAGE 1: JavaScript runner (@n8n/task-runner) artifact from CI
 # ==============================================================================
-FROM ${NODE_IMAGE} AS javascript-runner-builder
-COPY ./dist/task-runner-javascript /app/task-runner-javascript
-
-WORKDIR /app/task-runner-javascript
-
+FROM ${NODE_IMAGE} AS node-alpine
 # Pin pnpm to the repo's packageManager version. `pnpm deploy` drops the
 # packageManager field from the deployed package.json, so nothing else here pins it.
 ARG PNPM_VERSION
 RUN npm i -g "pnpm@${PNPM_VERSION}"
+
+FROM node-alpine AS javascript-runner-builder
+COPY ./dist/task-runner-javascript /app/task-runner-javascript
+WORKDIR /app/task-runner-javascript
 
 # Remove `catalog` and `workspace` references from package.json to allow `pnpm add` in extended images
 RUN node -e "const pkg = require('./package.json'); \
@@ -115,14 +115,7 @@ RUN set -e; \
     cd / && rm -rf /launcher-temp
 
 # ==============================================================================
-# STAGE 4: Node alpine base for JS task runner
-# ==============================================================================
-FROM ${NODE_IMAGE} AS node-alpine
-ARG PNPM_VERSION
-RUN npm i -g "pnpm@${PNPM_VERSION}"
-
-# ==============================================================================
-# STAGE 5: Runtime
+# STAGE 4: Runtime
 # ==============================================================================
 FROM ${PYTHON_IMAGE} AS runtime
 ARG N8N_VERSION=snapshot
