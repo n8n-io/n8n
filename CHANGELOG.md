@@ -1,3 +1,13 @@
+## [3.6.3](https://github.com/n8n-io/n8n/compare/n8n@3.6.2...n8n@3.6.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **core:** Hide headers used by built-in authentication in resume output of  the Wait node ([#47196](https://github.com/n8n-io/n8n/issues/47196)) ([d9a97c9](https://github.com/n8n-io/n8n/commit/d9a97c90e80f6a34e276c0cfc74421b75bbbc7a9))
+* **core:** Let the verified Brave Search package install again ([#47297](https://github.com/n8n-io/n8n/issues/47297)) ([3b4b535](https://github.com/n8n-io/n8n/commit/3b4b535dcaa35e97d03ab966ba051a0ee2f1e1ba))
+* **Custom Model Endpoint Node:** Show the node in search and evaluations, and name connection errors ([#47276](https://github.com/n8n-io/n8n/issues/47276)) ([cd52b84](https://github.com/n8n-io/n8n/commit/cd52b843463c0c7c887513befeb6a2a499918454))
+
+
 ## [3.6.2](https://github.com/n8n-io/n8n/compare/n8n@3.6.1...n8n@3.6.2) (2026-12-11)
 
 
