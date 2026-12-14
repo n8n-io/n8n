@@ -763,7 +763,11 @@ describe('no 401 resend by the authenticated helper', () => {
 			.mockResolvedValue({ body: '', headers: { 'x-csrf-token': 'TOKEN-1' }, statusCode: 200 });
 		const context = createContext(vi.fn(), { httpRequestWithAuthentication });
 
-		await getCsrfToken.call(context, 'https://sap.example.com', '/sap/opu/odata/SAP/ZNO_RESEND_SRV');
+		await getCsrfToken.call(
+			context,
+			'https://sap.example.com',
+			'/sap/opu/odata/SAP/ZNO_RESEND_SRV',
+		);
 
 		expect(httpRequestWithAuthentication).toHaveBeenCalledTimes(1);
 		expect(httpRequestWithAuthentication.mock.calls[0][2]).toEqual(noResend);

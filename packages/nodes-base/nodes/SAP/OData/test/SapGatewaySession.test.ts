@@ -55,9 +55,7 @@ describe('CSRF token after the session cookie changes', () => {
 		SapGatewaySessionManager.updateCookies(execution, HOST, SERVICE, [`${COOKIE}=s2; path=/`]);
 
 		expect(SapGatewaySessionManager.getCsrfToken(execution, HOST, SERVICE)).toBeNull();
-		expect(SapGatewaySessionManager.getCookieHeader(execution, HOST, SERVICE)).toBe(
-			`${COOKIE}=s2`,
-		);
+		expect(SapGatewaySessionManager.getCookieHeader(execution, HOST, SERVICE)).toBe(`${COOKIE}=s2`);
 	});
 
 	it.each([
