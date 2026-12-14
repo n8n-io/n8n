@@ -750,11 +750,17 @@ describe('AgentWakeService', () => {
 		try {
 			const { service, backgroundJobService, jobRepository } = setup();
 			jobRepository.findWakeableUnconsumed.mockResolvedValue([]);
-			jobRepository.findUnconsumedSettledApprovals.mockResolvedValue([
-				makeJob({ kind: 'approval' }),
-			]);
+			jobRepository.findUnconsumedSettledApprovals.mockImplementation(async (parent) =>
+				parent && 'threadId' in parent && parent.threadId === 'thread-1'
+					? [makeJob({ kind: 'approval' })]
+					: [],
+			);
 			await service.onParentTurnFinished('thread-1');
 			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+			expect(jobRepository.findUnconsumedSettledApprovals).toHaveBeenCalledWith(
+				{ threadId: 'thread-1' },
+				{},
+			);
 			expect(backgroundJobService.reconcileSettledApprovals).toHaveBeenCalledWith({
 				threadId: 'thread-1',
 				signal: expect.any(AbortSignal),
@@ -1447,6 +1453,11 @@ describe('AgentWakeService', () => {
 		try {
 			const { service, jobRepository, lockService, publisher } = setup({ worker: true });
 			jobRepository.findWakeableUnconsumed.mockResolvedValue([]);
+			jobRepository.findUnconsumedSettledApprovals.mockImplementation(async (parent) =>
+				parent && 'threadId' in parent && parent.threadId === 'thread-1'
+					? []
+					: [makeJob({ kind: 'approval', parentThreadId: 'other-thread' })],
+			);
 
 			await service.onParentTurnFinished('thread-1');
 			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);

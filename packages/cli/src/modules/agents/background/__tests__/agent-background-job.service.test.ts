@@ -770,10 +770,12 @@ describe('background task notifications', () => {
 			Container.set(ExecutionService, executions);
 
 			if (stopSession) await service.cancelForSession(job.parentAgentId, 'thread-1');
-			else
+			else {
 				await expect(service.cancelFromTool('thread-1', job.id, { id, source })).resolves.toBe(
 					expected,
 				);
+				expect(jobRepository.findByParentThread).toHaveBeenCalledWith('thread-1', [job.id], {});
+			}
 			expect(executions.stop).toHaveBeenCalledTimes(
 				stopSession === 'foreground' || (!stopSession && expected === 'cancelled') ? 1 : 0,
 			);
@@ -1601,13 +1603,16 @@ describe('reconcile', () => {
 
 	it('fails orphaned sub-agent jobs whose child run errored', async () => {
 		const { service, jobRepository, executionRepository } = setup();
-		jobRepository.findRunningJobs.mockResolvedValue([makeJob()]);
+		jobRepository.findRunningJobs.mockImplementation(async (kind) =>
+			kind === 'subagent' ? [makeJob()] : [],
+		);
 		executionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
 			new Map([['child-thread-1', { status: 'error', timeline: null }]]),
 		);
 
 		await service.reconcile();
 
+		expect(jobRepository.findRunningJobs).toHaveBeenCalledWith('subagent', {});
 		expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
 			'job-1',
 			expect.objectContaining({ status: 'failed' }),
@@ -2694,7 +2699,11 @@ describe('approval receipt retention', () => {
 		async (state) => {
 			const { service, jobRepository, checkpointStorage } = setup();
 			const job = makeWorkflowJob({ kind: 'approval', status: 'completed', parentRunId: 'run-1' });
-			jobRepository.findUnconsumedSettledApprovals.mockResolvedValue([job]);
+			jobRepository.findUnconsumedSettledApprovals.mockImplementation(async (parent) =>
+				parent && 'runId' in parent && parent.runId === 'run-1' && parent.agentId === 'agent-1'
+					? [job]
+					: [],
+			);
 			checkpointStorage.getStatus.mockResolvedValue(
 				state === 'not-found' || state === 'expired'
 					? { status: state }
@@ -2715,6 +2724,12 @@ describe('approval receipt retention', () => {
 						} as never),
 			);
 			await service.consumeSettledApprovals('run-1', 'agent-1');
+			if (state !== 'not-found') {
+				expect(jobRepository.findUnconsumedSettledApprovals).toHaveBeenCalledWith(
+					{ runId: 'run-1', agentId: 'agent-1' },
+					{},
+				);
+			}
 			expect(jobRepository.consumeApprovalJob).toHaveBeenCalledTimes(
 				state === 'expired' || state === 'consumed' ? 1 : 0,
 			);
