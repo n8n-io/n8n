@@ -1444,7 +1444,7 @@ watch(
 	{ flush: 'pre' },
 );
 
-watch(isStreaming, (v) => emit('update:streaming', v));
+watch(isStreaming, (v) => emit('update:streaming', v), { immediate: true });
 watch(
 	() => messages.value.find((message) => message.role === CHAT_MESSAGE_ROLE.USER)?.content,
 	(text) => emit('first-user-message', text),

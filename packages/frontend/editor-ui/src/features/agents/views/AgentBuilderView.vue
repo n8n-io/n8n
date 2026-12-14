@@ -693,7 +693,7 @@ const chatPanelLayout = computed(() => {
 		),
 		defaultWidth: defaultChatWidth.value - resizeOffset,
 		showAssistant:
-			(compactChatLayout.value || isAiPanelOpen.value) &&
+			(compactChatLayout.value || isAiPanelOpen.value || chatModeBusy.value) &&
 			(!isPreviewDockOpen.value ||
 				containerWidth === 0 ||
 				containerWidth >= AGENT_CONFIG_MIN_WIDTH + AGENT_MIN_PANEL_WIDTH * 2),

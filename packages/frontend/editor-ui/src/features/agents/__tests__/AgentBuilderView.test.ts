@@ -8320,6 +8320,14 @@ describe('chat-first builder', () => {
 		vm.builderHostWidth = 500;
 		await nextTick();
 		expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(true);
+
+		// Widening back out while a build is active keeps the dock mounted so the editing lock stays held.
+		wrapper.getComponent({ name: 'InstanceAiChatPanel' }).vm.$emit('update:building', true);
+		await nextTick();
+		vm.builderContainerWidth = 1440;
+		vm.builderHostWidth = 1440;
+		await nextTick();
+		expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(true);
 	});
 
 	it('blocks closing the assistant chat while a build is running', async () => {
