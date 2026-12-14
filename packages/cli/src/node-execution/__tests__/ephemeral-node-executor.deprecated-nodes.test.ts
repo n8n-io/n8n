@@ -93,12 +93,7 @@ describe('EphemeralNodeExecutor with deprecated node types', () => {
 		logger,
 		mockInstance(PolicyEnforcementService),
 		credentialAccessRepository,
-		new DeprecatedNodesValidationService(
-			logger,
-			nodesConfig,
-			nodeTypes,
-			new NodeSoftExcludeService(mock(), new NodesConfig()),
-		),
+		new DeprecatedNodesValidationService(logger, nodesConfig, nodeTypes),
 	);
 
 	const runAsTool = async (nodeType: string) =>

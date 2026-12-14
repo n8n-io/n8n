@@ -25,6 +25,10 @@ export class SecurityCenterModule implements ModuleInterface {
 			Container.get(SecurityCenterSoftExcludeSource),
 		);
 
+		// Side-effecting import: `@PolicyCheck` registers the check that refuses adding or changing a
+		// soft-excluded node, at every point that saves, publishes or imports a workflow.
+		await import('@/node-soft-exclude/node-soft-exclude.policy-check.js');
+
 		if (Container.get(InstanceSettings).instanceType !== 'main') return;
 
 		const { SecurityRuleRunner } = await import('./security-rule-runner.service.js');

@@ -8,6 +8,7 @@ import type { INodeTypeDescription } from 'n8n-workflow';
 import type {
 	NodeSoftExcludeSource,
 	SoftExcludeEntry,
+	SoftExcludeMode,
 	SoftExcludeReason,
 } from './node-soft-exclude.types';
 
@@ -181,6 +182,22 @@ export class NodeSoftExcludeService {
 		}
 
 		return undefined;
+	}
+
+	/** The mode and reason that apply to this node version. `undefined` when none applies. */
+	getEntry(
+		nodeType: string,
+		version: number,
+	): { mode: SoftExcludeMode; reason: SoftExcludeReason } | undefined {
+		const numericVersion = Number(version);
+		for (const type of baseNodeType(nodeType)) {
+			const excluded =
+				this.state.excluded.get(type) ?? this.state.excludedVersions.get(type)?.get(numericVersion);
+			if (excluded) return { mode: 'excluded', reason: excluded };
+		}
+
+		const blocked = this.getBlockReason(nodeType, version);
+		return blocked ? { mode: 'blocked', reason: blocked } : undefined;
 	}
 
 	/**
