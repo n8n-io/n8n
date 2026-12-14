@@ -6,6 +6,7 @@ import { mock } from 'vitest-mock-extended';
 import type { Mock } from 'vitest';
 import {
 	BINARY_MIME_TYPE,
+	MAX_REVISION_FILE_SIZE_BYTES,
 	arrayOfArraysToJson,
 	compareRevisions,
 	getRevisionFile,
@@ -222,12 +223,15 @@ describe('GoogleSheetsTrigger.utils', () => {
 	describe('sheetBinaryToArrayOfArraysInWorker', () => {
 		const node = mock<INode>();
 
-		const buildWorkbookBuffer = async (rows: Array<Array<string | number>>) => {
+		const buildWorkbookBuffer = async (
+			rows: Array<Array<string | number>>,
+			compression = false,
+		) => {
 			const realXlsx = await vi.importActual<typeof import('@e965/xlsx')>('@e965/xlsx');
 			const worksheet = realXlsx.utils.aoa_to_sheet(rows);
 			const workbook = realXlsx.utils.book_new();
 			realXlsx.utils.book_append_sheet(workbook, worksheet, 'Sheet1');
-			return realXlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+			return realXlsx.write(workbook, { type: 'buffer', bookType: 'xlsx', compression }) as Buffer;
 		};
 
 		it('should transfer a standalone revision buffer to the worker without cloning', async () => {
@@ -325,6 +329,33 @@ describe('GoogleSheetsTrigger.utils', () => {
 				sheetBinaryToArrayOfArraysInWorker(node, Buffer.from('x'), 'Sheet1', undefined, 0),
 			).rejects.toMatchObject({
 				message: 'Timed out while processing previous spreadsheet revision',
+			});
+		});
+
+		it('should map worker out-of-memory errors to the revision-too-large error with reset guidance', async () => {
+			const header = Array.from({ length: 10 }, (_, col) => `col_${col}`);
+			const rows: Array<Array<string | number>> = [header];
+			for (let row = 1; row <= 8_000; row++) {
+				rows.push(Array.from({ length: 10 }, (_, col) => `value_${row}_${col}`));
+			}
+			const compressed = await buildWorkbookBuffer(rows, true);
+			const byteLength = compressed.byteLength;
+			expect(byteLength).toBeGreaterThan(0);
+
+			const result = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				compressed,
+				'Sheet1',
+				undefined,
+				5_000,
+				MAX_REVISION_FILE_SIZE_BYTES,
+				{ maxOldGenerationSizeMb: 16 },
+			);
+
+			await expect(result).rejects.toBeInstanceOf(NodeOperationError);
+			await expect(result).rejects.toMatchObject({
+				message: 'Previous spreadsheet revision is too large to process',
+				description: `The previous revision export (${byteLength} bytes) exceeded the memory limit while unpacking. Switch "Trigger On" to "Row Added", or reduce the spreadsheet size, switch to a different sheet for one poll, and switch back to reset the saved revision.`,
 			});
 		});
 

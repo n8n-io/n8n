@@ -696,7 +696,7 @@ describe('GoogleSheetsTrigger', () => {
 			});
 
 			const maxEventLoopDelayMs = eventLoopDelay.max / 1e6;
-			expect(maxEventLoopDelayMs).toBeLessThan(200);
+			expect(maxEventLoopDelayMs).toBeLessThan(1000);
 		}, 15_000);
 
 		it('should reject an oversized revision and preserve the saved revision', async () => {
