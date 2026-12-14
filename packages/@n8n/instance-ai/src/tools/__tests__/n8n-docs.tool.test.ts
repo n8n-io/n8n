@@ -243,6 +243,62 @@ describe('n8n-docs tool', () => {
 			);
 		});
 
+		it('keeps earlier pages when an incomplete refresh finds new ones', async () => {
+			vi.useFakeTimers();
+			vi.setSystemTime(new Date('2026-12-14T08:00:00.000Z'));
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: ROOT_INDEX,
+				[NODES_INDEX_URL]: NODES_INDEX,
+				[APP_NODES_INDEX_URL]: APP_NODES_INDEX,
+			});
+			const tool = createN8nDocsTool(createMockContext());
+			await executeTool<N8nDocsToolResult>(tool, { action: 'search', query: 'kafka' });
+
+			vi.setSystemTime(new Date('2026-12-14T08:06:00.000Z'));
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: `${ROOT_INDEX}- [New page one](https://docs.n8n.io/new-page-one.md)\n- [New page two](https://docs.n8n.io/new-page-two.md)\n`,
+			});
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				nodeType: 'n8n-nodes-base.kafka',
+			});
+			const added = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				query: 'new page one',
+			});
+
+			expect(result.matches?.[0].url).toBe(
+				'https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.kafka/',
+			);
+			expect(added.matches?.[0].title).toBe('New page one');
+		});
+
+		it('says the index is incomplete when it links to more sub-indexes than it reads', async () => {
+			const subIndexUrls = Array.from(
+				{ length: 25 },
+				(_, index) => `https://docs.n8n.io/section-${index}/llms.txt`,
+			);
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: subIndexUrls
+					.map((url, index) => `- [Section ${index}](${url})`)
+					.join('\n'),
+				...Object.fromEntries(
+					subIndexUrls.map((url, index) => [
+						url,
+						`- [Page ${index}](https://docs.n8n.io/section-${index}/page.md)`,
+					]),
+				),
+			});
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				query: 'page',
+			});
+
+			expect(result.hint).toContain('Some n8n docs indexes failed to load');
+		});
+
 		it('keeps the pages it has when a nested index fails to load', async () => {
 			stubFetchWithMap({ [N8N_DOCS_REGISTRY_URL]: ROOT_INDEX });
 			const tool = createN8nDocsTool(createMockContext());

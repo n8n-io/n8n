@@ -50,13 +50,19 @@ interface FetchTextResult {
 	truncated: boolean;
 }
 
+interface LoadedN8nDocsRegistry {
+	registry: ParsedN8nDocsRegistry;
+	/** False when a sub-index failed to load or was left out by the file limit. */
+	complete: boolean;
+}
+
 export interface N8nDocsRegistryContext {
 	logger?: Pick<Logger, 'warn' | 'debug'>;
 }
 
 let registryCache: ParsedN8nDocsRegistry | undefined;
 let registryFetchedAtMs = 0;
-let registryFetchPromise: Promise<ParsedN8nDocsRegistry> | undefined;
+let registryFetchPromise: Promise<LoadedN8nDocsRegistry> | undefined;
 /** The last load missed a sub-index, so the cached registry can lack pages or be out of date. */
 let registryIncomplete = false;
 const INCOMPLETE_REGISTRY_HINT =
@@ -240,7 +246,7 @@ async function fetchIndex(url: string, fetchedAt: string, abortSignal?: AbortSig
 	return parseN8nDocsRegistry(response.text, fetchedAt);
 }
 
-async function fetchRegistry(abortSignal?: AbortSignal): Promise<ParsedN8nDocsRegistry> {
+async function fetchRegistry(abortSignal?: AbortSignal): Promise<LoadedN8nDocsRegistry> {
 	const fetchedAt = new Date().toISOString();
 	const root = await fetchIndex(N8N_DOCS_REGISTRY_URL, fetchedAt, abortSignal);
 	const byUrl = new Map(root.byUrl);
@@ -251,9 +257,9 @@ async function fetchRegistry(abortSignal?: AbortSignal): Promise<ParsedN8nDocsRe
 	const subIndexSignal = abortSignal ? AbortSignal.any([deadline, abortSignal]) : deadline;
 	// Load the sub-indexes one level at a time. A sub-index that fails leaves out its pages and the indexes under it.
 	while (pending.length > 0 && seen.size < MAX_INDEX_FILES) {
-		const level = [...new Set(pending)]
-			.filter((url) => !seen.has(url))
-			.slice(0, MAX_INDEX_FILES - seen.size);
+		const unseen = [...new Set(pending)].filter((url) => !seen.has(url));
+		const level = unseen.slice(0, MAX_INDEX_FILES - seen.size);
+		if (level.length < unseen.length) complete = false;
 		for (const url of level) seen.add(url);
 		const results = await Promise.allSettled(
 			level.map(async (url) => await fetchIndex(url, fetchedAt, subIndexSignal)),
@@ -271,6 +277,14 @@ async function fetchRegistry(abortSignal?: AbortSignal): Promise<ParsedN8nDocsRe
 			pending.push(...result.value.indexUrls);
 		}
 	}
+	// The file limit ended the loop with sub-indexes still to read.
+	if (pending.some((url) => !seen.has(url))) complete = false;
+	// An incomplete load keeps the pages that an earlier load found and this one did not.
+	if (!complete && registryCache) {
+		for (const [url, entry] of registryCache.byUrl) {
+			if (!byUrl.has(url)) byUrl.set(url, entry);
+		}
+	}
 	const registry: ParsedN8nDocsRegistry = {
 		entries: [...byUrl.values()],
 		byUrl,
@@ -284,12 +298,8 @@ async function fetchRegistry(abortSignal?: AbortSignal): Promise<ParsedN8nDocsRe
 	// An incomplete load is tried again sooner, but not on every call while a sub-index stays down.
 	registryFetchedAtMs =
 		Date.now() - (complete ? 0 : REGISTRY_CACHE_TTL_MS - INCOMPLETE_REGISTRY_RETRY_MS);
-	// A brief sub-index failure should not drop pages that an earlier load found.
-	if (!complete && registryCache && registryCache.entries.length >= registry.entries.length) {
-		return registryCache;
-	}
 	registryCache = registry;
-	return registry;
+	return { registry, complete };
 }
 
 export async function getN8nDocsRegistry(
@@ -307,10 +317,10 @@ export async function getN8nDocsRegistry(
 	try {
 		// Don't share an in-flight registry fetch across abortable callers — a
 		// cancelled run would abort a shared promise used by other runs.
-		const registry = abortSignal
+		const { registry, complete } = abortSignal
 			? await fetchRegistry(abortSignal)
 			: await (registryFetchPromise ??= fetchRegistry());
-		if (!registryIncomplete) return { registry };
+		if (complete) return { registry };
 		context.logger?.warn('Failed to fetch some n8n docs indexes');
 		return { registry, hint: INCOMPLETE_REGISTRY_HINT };
 	} catch (error) {

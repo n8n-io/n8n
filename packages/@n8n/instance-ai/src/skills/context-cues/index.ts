@@ -64,6 +64,16 @@ function isFailedOutput(output: unknown): boolean {
 	);
 }
 
+/** A code fetch that failed, and a `call_tool` that found no such tool, return an `error` text and no code. */
+function hasErrorText(output: unknown): boolean {
+	return (
+		typeof output === 'object' &&
+		output !== null &&
+		'error' in output &&
+		typeof output.error === 'string'
+	);
+}
+
 /** The current name of the tool that ran: catalog tools run through `call_tool`, and stored calls can carry a former name. */
 function calledToolName(toolName: string, input: unknown): string {
 	const call = unwrapToolCatalogCall(toolName, input);
@@ -93,7 +103,7 @@ function detectInstanceAiCuePhases(messages: readonly AgentMessage[]): Set<Insta
 			if (isFailedOutput(part.output)) continue;
 			const name = calledToolName(part.toolName, part.input);
 			if (AFTER_BUILD_TOOLS.has(name)) phases.add('after-build');
-			if (EDITING_TOOLS.has(name)) phases.add('editing');
+			if (EDITING_TOOLS.has(name) && !hasErrorText(part.output)) phases.add('editing');
 			if (name === DOMAIN_TOOL_IDS.BUILD_WORKFLOW) {
 				// A second build in the same turn changes the workflow the first one saved.
 				if (builtThisTurn) phases.add('editing');
