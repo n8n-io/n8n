@@ -1,6 +1,5 @@
 import type { INodeProperties } from 'n8n-workflow';
 
-/** The File resource locator that `findFile` reads, by path or by file ID */
 export function fileLocator(displayName: string, purpose: string, notes = ''): INodeProperties {
 	return {
 		displayName,
