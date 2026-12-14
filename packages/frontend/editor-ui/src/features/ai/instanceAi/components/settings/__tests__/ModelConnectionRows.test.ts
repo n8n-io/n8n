@@ -13,13 +13,7 @@ vi.mock('@n8n/i18n', async (importOriginal) => ({
 const LONG_MODEL = 'eu.anthropic.claude-sonnet-5-5-20260101-v1:0-with-a-long-suffix';
 
 const connections = [
-	{
-		id: 'foundry',
-		name: 'EU Foundry',
-		type: 'azureOpenAiApi',
-		modelName: 'claude-opus-5-5',
-		detail: 'eu.services.ai.azure.com',
-	},
+	{ id: 'foundry', name: 'EU Foundry', type: 'azureOpenAiApi', modelName: 'claude-opus-5-5' },
 	{ id: 'bedrock', name: 'EU Bedrock', type: 'aws', modelName: null },
 	{ id: 'vertex', name: 'Vertex', type: 'googleVertexAiApi', modelName: LONG_MODEL },
 ];
@@ -35,21 +29,6 @@ async function openMenu(id: string) {
 describe('ModelConnectionRows', () => {
 	beforeEach(() => {
 		setActivePinia(createTestingPinia());
-	});
-
-	it('shows each connection with its name, meta line and model, and marks the active one', () => {
-		const { getByTestId, getAllByTestId } = renderRows();
-
-		const active = getByTestId('n8n-agent-model-connection-foundry');
-		expect(active).toHaveTextContent('EU Foundry');
-		expect(active).toHaveTextContent('instanceAi.modelConnections.status.active');
-		// The meta line comes from one string, so its separators can change with the language
-		expect(active).toHaveTextContent('instanceAi.modelConnections.meta.providerSignInDetail');
-		expect(active).toHaveTextContent('claude-opus-5-5');
-		const other = getByTestId('n8n-agent-model-connection-bedrock');
-		expect(other).toHaveTextContent('EU Bedrock');
-		expect(other).toHaveTextContent('settings.n8nAgent.modelConnections.noModel');
-		expect(getAllByTestId('n8n-agent-model-connection-active')).toHaveLength(1);
 	});
 
 	it('shortens a long model name', () => {
@@ -105,25 +84,18 @@ describe('ModelConnectionRows', () => {
 		expect(emitted()['change-model']).toBeUndefined();
 	});
 
-	describe('for a user who cannot manage connections', () => {
-		it('opens the model of the connection on a click on its row', async () => {
-			const { emitted, getByTestId } = renderRows({ props: { canManage: false } });
+	it('offers only the model of a connection to a user who cannot manage connections', async () => {
+		const { emitted, getByTestId } = renderRows({ props: { canManage: false } });
 
-			await userEvent.click(getByTestId('n8n-agent-model-connection-foundry'));
-			await userEvent.click(getByTestId('n8n-agent-model-connection-bedrock'));
+		await userEvent.click(getByTestId('n8n-agent-model-connection-foundry'));
+		await userEvent.click(getByTestId('n8n-agent-model-connection-bedrock'));
 
-			expect(emitted()['change-model']).toEqual([['foundry']]);
-			expect(emitted()['set-active']).toEqual([['bedrock']]);
-			expect(emitted().edit).toBeUndefined();
-		});
-
-		it('shows only the menu items that set the model', async () => {
-			renderRows({ props: { canManage: false } });
-
-			await openMenu('bedrock');
-			expect(await screen.findByTestId('n8n-agent-model-connection-set-active')).toBeVisible();
-			expect(screen.queryByTestId('n8n-agent-model-connection-edit')).toBeNull();
-			expect(screen.queryByTestId('n8n-agent-model-connection-delete')).toBeNull();
-		});
+		expect(emitted()['change-model']).toEqual([['foundry']]);
+		expect(emitted()['set-active']).toEqual([['bedrock']]);
+		expect(emitted().edit).toBeUndefined();
+		await openMenu('bedrock');
+		expect(await screen.findByTestId('n8n-agent-model-connection-set-active')).toBeVisible();
+		expect(screen.queryByTestId('n8n-agent-model-connection-edit')).toBeNull();
+		expect(screen.queryByTestId('n8n-agent-model-connection-delete')).toBeNull();
 	});
 });

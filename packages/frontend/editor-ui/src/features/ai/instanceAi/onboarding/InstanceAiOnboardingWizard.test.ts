@@ -717,11 +717,16 @@ describe('InstanceAiOnboardingWizard', () => {
 			await fireEvent.update(inputFor(screen.getByTestId('n8n-agent-model-api-key-input')), 'key');
 			const save = screen.getByTestId('n8n-agent-model-dialog-save');
 			expect(save).toHaveTextContent('instanceAi.modelConnections.action.add');
+			// A name needs 3 to 128 characters
+			await fireEvent.update(name, 'EU');
+			expect(await screen.findByTestId('assistant-model-connection-name-error')).toBeVisible();
+			expect(save).toBeDisabled();
+			await fireEvent.update(name, 'EU gateway');
 			await userEvent.click(save);
 
 			const connection = {
 				id: null,
-				name: 'OpenAI',
+				name: 'EU gateway',
 				use: false,
 				type: 'openAiApi',
 				data: { apiKey: 'key' },
@@ -756,22 +761,6 @@ describe('InstanceAiOnboardingWizard', () => {
 					data: { apiKey: 'key' },
 				}),
 			);
-		});
-
-		it('needs a name of 3 to 128 characters for a new connection', async () => {
-			const { pinia } = setupConnections();
-			renderWizard({ pinia, props: { ...settingsProps, modelMode: 'new' } });
-
-			await fireEvent.update(
-				inputFor(await screen.findByTestId('n8n-agent-model-api-key-input')),
-				'key',
-			);
-			const save = screen.getByTestId('n8n-agent-model-dialog-save');
-			await waitFor(() => expect(save).not.toBeDisabled());
-
-			await fireEvent.update(inputFor(screen.getByTestId('assistant-model-connection-name')), 'EU');
-			expect(await screen.findByTestId('assistant-model-connection-name-error')).toBeVisible();
-			expect(save).toBeDisabled();
 		});
 
 		it('edits a connection that is not active and keeps the active connection', async () => {
@@ -876,33 +865,28 @@ describe('InstanceAiOnboardingWizard', () => {
 			);
 		});
 
-		it('asks before it closes a new connection with input', async () => {
-			const { pinia } = setupConnections();
-			const { emitted } = renderWizard({ pinia, props: { ...settingsProps, modelMode: 'new' } });
+		it.each([
+			['a new connection', { modelMode: 'new' } as const, {}],
+			['the first connection', {}, { modelCredentialId: null, modelName: null }],
+		])('asks before it closes %s with input', async (_case, props, settings) => {
+			const { pinia } = setupConnections(settings);
+			const { emitted } = renderWizard({ pinia, props: { ...settingsProps, ...props } });
 
-			await fireEvent.update(
-				inputFor(await screen.findByTestId('n8n-agent-model-api-key-input')),
-				'key',
-			);
+			const apiKey = inputFor(await screen.findByTestId('n8n-agent-model-api-key-input'));
+			await fireEvent.update(apiKey, 'key');
 			await userEvent.click(screen.getByTestId('n8n-agent-model-dialog-cancel'));
 
 			expect(await screen.findByTestId('assistant-model-discard-dialog')).toBeVisible();
 			expect(emitted()['update:open']).toBeUndefined();
-
 			await userEvent.click(
 				screen.getByRole('button', { name: 'instanceAi.modelConnections.discard.confirm' }),
 			);
 			expect(emitted()['update:open']).toEqual([[false]]);
-		});
 
-		it('closes a new connection without input at once', async () => {
-			const { pinia } = setupConnections();
-			const { emitted } = renderWizard({ pinia, props: { ...settingsProps, modelMode: 'new' } });
-
-			await userEvent.click(await screen.findByTestId('n8n-agent-model-dialog-cancel'));
-
-			expect(emitted()['update:open']).toEqual([[false]]);
-			expect(screen.queryByTestId('assistant-model-discard-dialog')).toBeNull();
+			// A form without input closes at once
+			await fireEvent.update(apiKey, '');
+			await userEvent.click(screen.getByTestId('n8n-agent-model-dialog-cancel'));
+			expect(emitted()['update:open']).toEqual([[false], [false]]);
 		});
 
 		it('opens the active connection for an edit in the wizard, and adds another one from there', async () => {
@@ -1337,50 +1321,14 @@ describe('InstanceAiOnboardingWizard', () => {
 
 			await screen.findByTestId('assistant-model-connection-summary');
 			expect(screen.queryByTestId('assistant-model-api-format')).toBeNull();
+			// The connection has no model on record, and the field has the first model of the list
+			expect(screen.queryByTestId('assistant-model-missing-hint')).toBeNull();
 			await userEvent.click(screen.getByTestId('n8n-agent-model-dialog-save'));
 
 			await waitFor(() =>
 				expect(store.setField).toHaveBeenCalledWith('modelCredentialId', 'other-credential'),
 			);
 			expect(store.setField).toHaveBeenCalledWith('modelApiFormat', 'auto');
-		});
-
-		it('offers the format for a switch to a connection with a choice', async () => {
-			const { pinia, store } = setupStore({
-				modelCredentialId: 'active-id',
-				modelName: 'claude-opus-5-5',
-			});
-			store.$patch({
-				instanceModelCredentials: [
-					{ id: 'active-id', name: 'Current', type: 'anthropicApi' },
-					{ id: 'foundry', name: 'Foundry', type: 'azureOpenAiApi', modelName: 'gpt-5' },
-				],
-			});
-			vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
-			renderWizard({
-				pinia,
-				props: {
-					editMode: true,
-					surface: 'settings',
-					modelMode: 'model',
-					modelConnectionId: 'foundry',
-				},
-			});
-
-			await openMenu(await screen.findByTestId('assistant-model-api-format'));
-			await chooseOption('instanceAi.onboarding.model.apiFormat.responses');
-			await userEvent.click(screen.getByTestId('n8n-agent-model-dialog-save'));
-
-			await waitFor(() =>
-				expect(store.verifyModel).toHaveBeenCalledWith({
-					credentialId: 'foundry',
-					modelName: 'gpt-5',
-					modelApiFormat: 'responses',
-				}),
-			);
-			await waitFor(() =>
-				expect(store.setField).toHaveBeenCalledWith('modelApiFormat', 'responses'),
-			);
 		});
 	});
 

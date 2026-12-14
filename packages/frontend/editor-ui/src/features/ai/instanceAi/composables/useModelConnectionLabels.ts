@@ -3,7 +3,6 @@ import {
 	type InstanceAiProviderConnection,
 } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
-import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import {
 	INSTANCE_AI_MODEL_PROVIDERS,
 	MODEL_CREDENTIAL_FORMS,
@@ -19,7 +18,6 @@ const SUPPORTED_MODEL_CREDENTIAL_TYPES = new Set<string>(
 /** The labels of the saved model connections, and the default name of a new one. */
 export function useModelConnectionLabels() {
 	const i18n = useI18n();
-	const credentialsStore = useCredentialsStore();
 
 	function providerOption(id: InstanceAiModelProvider | undefined) {
 		return INSTANCE_AI_MODEL_PROVIDERS.find((provider) => provider.id === id);
@@ -31,8 +29,7 @@ export function useModelConnectionLabels() {
 
 	function providerLabel(type: string): string {
 		const id = modelProviderForCredentialType(type);
-		if (id) return providerOptionLabel(id);
-		return credentialsStore.getCredentialTypeByName(type)?.displayName ?? type;
+		return id ? providerOptionLabel(id) : type;
 	}
 
 	/** The sign-in method, for a provider with more than one. */
@@ -96,8 +93,6 @@ export function useModelConnectionLabels() {
 	}
 
 	return {
-		providerLabel,
-		signInLabel,
 		connectionLabel,
 		connectionDescription,
 		newConnectionName,

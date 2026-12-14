@@ -559,7 +559,6 @@ export {
 	instanceGatewayResourceDecisionSchema,
 	instanceAiSandboxProviderSchema,
 	instanceAiConnectionSchema,
-	instanceAiModelConnectionSchema,
 	INSTANCE_AI_LEGACY_MODEL_CONNECTION_NAME,
 	isInstanceAiSandboxProvider,
 	INSTANCE_AI_MODEL_CREDENTIAL_TYPES,

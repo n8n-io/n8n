@@ -1936,14 +1936,9 @@ describe('instanceAiEvalAgentRunOptionsSchema pinned clock', () => {
 describe('model connection target', () => {
 	const connection = { type: 'openAiApi', data: { apiKey: 'k' } };
 
-	it('accepts a connection without a target, as older clients send it', () => {
-		const result = InstanceAiAdminSettingsUpdateRequest.safeParse({ modelConnection: connection });
-
-		expect(result.success).toBe(true);
-		expect(result.data?.modelConnection).toEqual(connection);
-	});
-
 	it.each([
+		// Older clients send no target
+		{},
 		{ id: null },
 		{ id: 'credential-id' },
 		{ id: null, name: 'EU production', use: false },
@@ -1959,16 +1954,8 @@ describe('model connection target', () => {
 		).toEqual(modelConnection);
 	});
 
-	it('trims the name of a connection', () => {
-		const result = InstanceAiAdminSettingsUpdateRequest.safeParse({
-			modelConnection: { ...connection, name: '  EU production  ' },
-		});
-
-		expect(result.data?.modelConnection?.name).toBe('EU production');
-	});
-
 	it.each([
-		['a name of two characters', { name: 'EU' }],
+		['a name of two characters after the trim', { name: ' EU ' }],
 		['a name of 129 characters', { name: 'a'.repeat(129) }],
 		['an empty target', { id: '' }],
 	])('rejects %s', (_case, target) => {

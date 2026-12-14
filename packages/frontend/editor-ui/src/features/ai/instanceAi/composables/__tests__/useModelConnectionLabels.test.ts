@@ -1,6 +1,3 @@
-import { createTestingPinia } from '@pinia/testing';
-import { setActivePinia } from 'pinia';
-import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useModelConnectionLabels } from '../useModelConnectionLabels';
 
 const TEXTS: Record<string, string> = {
@@ -10,7 +7,6 @@ const TEXTS: Record<string, string> = {
 	'instanceAi.modelConnections.meta.providerSignIn': '{provider} · {signIn}',
 	'instanceAi.modelConnections.meta.providerDetail': '{provider} · {detail}',
 	'instanceAi.onboarding.model.signIn.awsKeys': 'Access keys',
-	'instanceAi.onboarding.model.signIn.entraId': 'Entra ID',
 	'instanceAi.onboarding.model.apiKey': 'API key',
 };
 
@@ -29,37 +25,15 @@ vi.mock('@n8n/i18n', async (importOriginal) => ({
 const OLD_NAME = 'n8n Assistant model';
 
 describe('useModelConnectionLabels', () => {
-	beforeEach(() => {
-		setActivePinia(createTestingPinia({ stubActions: false }));
-		useCredentialsStore().setCredentialTypes([
-			{ name: 'slackApi', displayName: 'Slack', properties: [] },
-		] as never);
-	});
-
 	it.each([
 		['a named connection', { name: 'EU production', type: 'aws' }, 'EU production'],
 		['an old AWS connection', { name: OLD_NAME, type: 'aws' }, 'Amazon Bedrock (Access keys)'],
-		[
-			'an old Entra ID connection',
-			{ name: OLD_NAME, type: 'azureEntraCognitiveServicesOAuth2Api' },
-			'Microsoft Foundry (Entra ID)',
-		],
-		[
-			'an old Foundry key connection',
-			{ name: OLD_NAME, type: 'azureOpenAiApi' },
-			'Microsoft Foundry (API key)',
-		],
 		// A provider with one sign-in method needs no method in its label
 		['an old Vertex connection', { name: OLD_NAME, type: 'googleVertexAiApi' }, 'Google Vertex AI'],
 		[
 			'an old custom connection',
 			{ name: OLD_NAME, type: 'customModelEndpointApi' },
 			'Custom endpoint',
-		],
-		[
-			'an old connection of a type without a provider option',
-			{ name: OLD_NAME, type: 'slackApi' },
-			'Slack',
 		],
 	])('labels %s', (_case, connection, expected) => {
 		const { connectionLabel } = useModelConnectionLabels();

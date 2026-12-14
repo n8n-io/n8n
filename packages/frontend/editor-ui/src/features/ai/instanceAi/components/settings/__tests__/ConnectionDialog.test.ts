@@ -147,22 +147,6 @@ describe('ConnectionDialog', () => {
 		expect(emitted()['update:open']).toContainEqual([false]);
 	});
 
-	it('opens the form for a new connection', async () => {
-		store.$patch({
-			instanceModelCredentials: [
-				{ id: 'anthropic-id', name: 'Existing Anthropic', type: 'anthropicApi' },
-			],
-		});
-		const { findByTestId, getByTestId } = renderDialog({
-			props: { kind: 'model', open: true, modelMode: 'new' },
-		});
-
-		expect(await findByTestId('assistant-model-connection-name')).toHaveValue('Anthropic');
-		expect(getByTestId('n8n-agent-model-dialog-save')).toHaveTextContent(
-			'instanceAi.modelConnections.action.add',
-		);
-	});
-
 	it('shows environment-managed settings as active and read-only', async () => {
 		store.$patch({
 			settings: {

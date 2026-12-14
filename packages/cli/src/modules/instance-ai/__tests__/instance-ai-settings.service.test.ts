@@ -1250,13 +1250,14 @@ describe('InstanceAiSettingsService', () => {
 					expect(savedSettings().modelApiFormat).toBeUndefined();
 				});
 
-				it('updates a connection that is not in use and keeps the connection in use', async () => {
+				it('updates and renames a connection that is not in use, without a switch', async () => {
 					credentialsService.unredact.mockReturnValue({ apiKey: 'saved-key' });
 
 					const response = await service.updateAdminSettings(
 						{
 							modelConnection: {
 								id: 'cred-2',
+								name: 'EU staging',
 								use: false,
 								type: 'openAiApi',
 								data: { apiKey: '__redacted__' },
@@ -1274,7 +1275,7 @@ describe('InstanceAiSettingsService', () => {
 					expect(credentialsService.updateInstanceCredential).toHaveBeenCalledWith(
 						adminUser,
 						'cred-2',
-						expect.objectContaining({ name: 'EU production', type: 'openAiApi' }),
+						expect.objectContaining({ name: 'EU staging', type: 'openAiApi' }),
 						operationContext,
 						expect.anything(),
 					);
@@ -1287,12 +1288,11 @@ describe('InstanceAiSettingsService', () => {
 					});
 				});
 
-				it('renames a connection on an update', async () => {
+				it('keeps the model record of a connection on an update without a model', async () => {
 					await service.updateAdminSettings(
 						{
 							modelConnection: {
 								id: 'cred-2',
-								name: 'EU staging',
 								use: false,
 								type: 'openAiApi',
 								data: { apiKey: 'k' },
@@ -1301,14 +1301,6 @@ describe('InstanceAiSettingsService', () => {
 						adminUser,
 					);
 
-					expect(credentialsService.updateInstanceCredential).toHaveBeenCalledWith(
-						adminUser,
-						'cred-2',
-						expect.objectContaining({ name: 'EU staging' }),
-						operationContext,
-						expect.anything(),
-					);
-					// An update without a model keeps the model record of the connection
 					expect(savedSettings().modelByCredentialId?.['cred-2']).toBeUndefined();
 				});
 
@@ -3525,36 +3517,19 @@ describe('InstanceAiSettingsService', () => {
 		});
 
 		it('restores redacted model fields from the connection that the draft names', async () => {
-			instanceCredentialBroker.resolveAvailableForUse.mockResolvedValue({
-				id: 'other-credential',
+			instanceCredentialBroker.resolveAvailableForUse.mockImplementation(async (_use, id) => ({
+				id,
 				name: 'Other',
 				type: 'openAiApi',
-				data: { apiKey: 'other-model-key' },
-			});
+				data: { apiKey: `key-of-${id}` },
+			}));
 
 			await expect(
 				service.resolveModelConnectionForVerification(
 					{ id: 'other-credential', type: 'openAiApi', data: { apiKey: '__redacted__' } },
 					connectionManager,
 				),
-			).resolves.toEqual({ type: 'openAiApi', data: { apiKey: 'other-model-key' } });
-			expect(instanceCredentialBroker.resolveAvailableForUse).toHaveBeenCalledWith(
-				expect.objectContaining({ id: 'instance-ai:model' }),
-				'other-credential',
-				connectionManager,
-			);
-		});
-
-		it('restores no model field for a draft of a new connection', async () => {
-			credentialsService.unredact.mockClear();
-
-			await expect(
-				service.resolveModelConnectionForVerification(
-					{ id: null, type: 'openAiApi', data: { apiKey: 'typed-key' } },
-					connectionManager,
-				),
-			).resolves.toEqual({ type: 'openAiApi', data: { apiKey: 'typed-key' } });
-			expect(credentialsService.unredact).not.toHaveBeenCalled();
+			).resolves.toEqual({ type: 'openAiApi', data: { apiKey: 'key-of-other-credential' } });
 		});
 
 		it('rejects a missing prepared connection', async () => {

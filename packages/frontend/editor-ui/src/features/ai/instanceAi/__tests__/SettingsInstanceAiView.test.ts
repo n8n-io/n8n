@@ -789,6 +789,7 @@ describe('SettingsInstanceAiView', () => {
 							modelName: null,
 							detail: 'eu-central-1',
 						},
+						{ id: 'anthropic-id', name: 'Backup', type: 'anthropicApi' },
 						// The dialog cannot show this type, so the page does not list it
 						{ id: 'other-id', name: 'Other', type: 'slackApi' },
 					],
@@ -825,11 +826,13 @@ describe('SettingsInstanceAiView', () => {
 					'settings.n8nAgent.sandbox.missing.title',
 				);
 				expect(queryByTestId('n8n-agent-model-add')).toBeNull();
+				// The label "Backup" sorts before the label of the active connection
 				const rows = within(getByTestId('n8n-agent-model-connections'))
-					.getAllByTestId(/^n8n-agent-model-connection-(openai|bedrock)-id$/)
+					.getAllByTestId(/^n8n-agent-model-connection-(openai|anthropic|bedrock)-id$/)
 					.map((row) => row.getAttribute('data-test-id'));
 				expect(rows).toEqual([
 					'n8n-agent-model-connection-openai-id',
+					'n8n-agent-model-connection-anthropic-id',
 					'n8n-agent-model-connection-bedrock-id',
 				]);
 				const active = getByTestId('n8n-agent-model-connection-openai-id');
@@ -840,31 +843,9 @@ describe('SettingsInstanceAiView', () => {
 				// An old connection has no name and no model on record
 				const other = getByTestId('n8n-agent-model-connection-bedrock-id');
 				expect(other).toHaveTextContent('instanceAi.modelConnections.label.withSignIn');
+				expect(other).toHaveTextContent('instanceAi.modelConnections.meta.providerSignInDetail');
 				expect(other).toHaveTextContent('settings.n8nAgent.modelConnections.noModel');
 				expect(queryByText('Other')).toBeNull();
-			});
-
-			it('keeps the active connection first when another label sorts before it', () => {
-				store.$patch({
-					settings: { ...store.settings!, modelCredentialId: 'zeta-id' },
-					instanceModelCredentials: [
-						{ id: 'beta-id', name: 'Beta', type: 'openAiApi' },
-						{ id: 'zeta-id', name: 'Zeta', type: 'openAiApi' },
-						{ id: 'alpha-id', name: 'Alpha', type: 'openAiApi' },
-					],
-				});
-
-				const { getByTestId } = renderComponent();
-
-				expect(
-					within(getByTestId('n8n-agent-model-connections'))
-						.getAllByTestId(/^n8n-agent-model-connection-\w+-id$/)
-						.map((row) => row.getAttribute('data-test-id')),
-				).toEqual([
-					'n8n-agent-model-connection-zeta-id',
-					'n8n-agent-model-connection-alpha-id',
-					'n8n-agent-model-connection-beta-id',
-				]);
 			});
 
 			it('warns in the section when connections are saved and none is active', () => {
@@ -939,32 +920,6 @@ describe('SettingsInstanceAiView', () => {
 				expect(toastMock.showMessage).not.toHaveBeenCalled();
 			});
 
-			it('opens the form for a new connection', async () => {
-				const { findByTestId, getByTestId } = renderComponent();
-
-				await fireEvent.click(getByTestId('n8n-agent-model-connections-add'));
-
-				expect(await findByTestId('assistant-model-connection-name')).toHaveValue('Anthropic');
-				expect(screen.getByText('instanceAi.modelConnections.title.new')).toBeVisible();
-			});
-
-			it('opens the form of a connection on a click on its row', async () => {
-				const getCredentialData = vi
-					.spyOn(useCredentialsStore(), 'getCredentialData')
-					.mockResolvedValue({ data: { region: 'eu-central-1' } } as never);
-				const { findByTestId, getByTestId } = renderComponent();
-
-				await flushPromises();
-				await userEvent.click(getByTestId('n8n-agent-model-connection-bedrock-id'));
-
-				const name = await findByTestId('assistant-model-connection-name');
-				await waitFor(() =>
-					expect(name).toHaveValue('instanceAi.modelConnections.label.withSignIn'),
-				);
-				expect(screen.getByText('instanceAi.modelConnections.title.edit')).toBeVisible();
-				expect(getCredentialData).toHaveBeenCalledWith({ id: 'bedrock-id' });
-			});
-
 			it('deletes a connection that is not active after a confirmation', async () => {
 				const deleteCredential = vi
 					.spyOn(useCredentialsStore(), 'deleteCredential')
@@ -1036,39 +991,65 @@ describe('SettingsInstanceAiView', () => {
 				expect(queryByTestId('n8n-agent-model-connections')).toBeNull();
 			});
 
-			describe('for a user without credential rights', () => {
-				beforeEach(() => {
-					vi.mocked(hasPermission).mockImplementation(
-						(_types, options) => options?.rbac?.scope !== 'credential:manageInstance',
-					);
-				});
+			it.each([
+				[
+					'the form for a new connection on "Add connection"',
+					true,
+					'n8n-agent-model-connections-add',
+					'instanceAi.modelConnections.title.new',
+					['assistant-model-connection-name', 'Anthropic'],
+				],
+				[
+					'the form of a connection on a click on its row',
+					true,
+					'n8n-agent-model-connection-bedrock-id',
+					'instanceAi.modelConnections.title.edit',
+					['assistant-model-connection-name', 'instanceAi.modelConnections.label.withSignIn'],
+				],
+				[
+					'"Set as active" on a click on a row, without credential rights',
+					false,
+					'n8n-agent-model-connection-bedrock-id',
+					'instanceAi.modelConnections.title.setActive',
+					['assistant-model-connection-summary', 'instanceAi.modelConnections.label.withSignIn'],
+				],
+				[
+					'"Change model" on a click on the active row, without credential rights',
+					false,
+					'n8n-agent-model-connection-openai-id',
+					'instanceAi.modelConnections.title.changeModel',
+					['assistant-model-connection-summary', 'EU production'],
+				],
+			])('opens %s', async (_case, canManage, trigger, title, [field, value]) => {
+				vi.mocked(hasPermission).mockImplementation(
+					(_types, options) => canManage || options?.rbac?.scope !== 'credential:manageInstance',
+				);
+				vi.spyOn(useCredentialsStore(), 'getCredentialData').mockResolvedValue({
+					data: { region: 'eu-central-1' },
+				} as never);
+				const { findByTestId, getByTestId, queryByTestId } = renderComponent();
 
-				it('opens the model dialog of a connection on a click on its row', async () => {
-					const getCredentialData = vi.spyOn(useCredentialsStore(), 'getCredentialData');
-					const { findByTestId, getByTestId, queryByTestId } = renderComponent();
+				await flushPromises();
+				// Only a user with credential rights can add a connection
+				expect(queryByTestId('n8n-agent-model-connections-add') !== null).toBe(canManage);
+				await userEvent.click(getByTestId(trigger));
 
-					expect(queryByTestId('n8n-agent-model-connections-add')).toBeNull();
-					await flushPromises();
-					await userEvent.click(getByTestId('n8n-agent-model-connection-bedrock-id'));
-
-					expect(await findByTestId('assistant-model-connection-summary')).toBeVisible();
-					expect(screen.getByText('instanceAi.modelConnections.title.setActive')).toBeVisible();
-					// The form of a connection needs credential rights
-					expect(queryByTestId('assistant-model-connection-name')).toBeNull();
-					expect(getCredentialData).not.toHaveBeenCalled();
-				});
-
-				it('opens the model change on a click on the active row', async () => {
-					const { getByTestId } = renderComponent();
-
-					await flushPromises();
-					await userEvent.click(getByTestId('n8n-agent-model-connection-openai-id'));
-
-					expect(
-						await screen.findByText('instanceAi.modelConnections.title.changeModel'),
-					).toBeVisible();
-				});
+				const dialog = await findByTestId('n8n-agent-model-dialog');
+				expect(within(dialog).getByText(title)).toBeVisible();
+				await waitFor(() => expect(getByTestId(field)).toHaveValue(value));
 			});
+		});
+
+		it('shows the type and the model of an active connection that the form cannot show', () => {
+			store.$patch({
+				settings: { ...store.settings!, modelCredentialId: 'groq-id', modelName: 'llama-4' },
+				instanceModelCredentials: [{ id: 'groq-id', name: 'Groq', type: 'groqApi' }],
+			});
+
+			const { getByTestId, queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-model-connections')).toBeNull();
+			expect(getByTestId('n8n-agent-model-row')).toHaveTextContent('groqApi · llama-4');
 		});
 
 		it('shows the call to action in the Model section when no connection is saved', async () => {

@@ -167,6 +167,11 @@ const showModelConnectionRows = computed(
 const modelValue = computed(() => {
 	if (isModelConnectionEnvManaged.value)
 		return i18n.baseText('instanceAi.onboarding.foundOnServer');
+	if (store.settings?.modelCredentialId) {
+		const typeLabel = modelCredential.value ? credentialTypeLabel(modelCredential.value.type) : '';
+		const modelName = store.settings.modelName ?? '';
+		return [typeLabel, modelName].filter(Boolean).join(' · ');
+	}
 	return i18n.baseText('settings.n8nAgent.modelCredential.env.value');
 });
 const modelDescription = computed<{ key: BaseTextKey; warning: boolean } | null>(() => {
@@ -726,7 +731,7 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 							v-if="showModelConnectionRows && store.canManageInstanceCredentials"
 							variant="outline"
 							size="medium"
-							:label="i18n.baseText('settings.n8nAgent.modelConnections.add')"
+							:label="i18n.baseText('instanceAi.modelConnections.action.add')"
 							data-test-id="n8n-agent-model-connections-add"
 							@click="openModelDialog('new')"
 						/>
@@ -792,6 +797,7 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 			>
 				<N8nSettingsRowGroup>
 					<SandboxSettingsRow
+						titled
 						@configure="openSandboxDialog"
 						@enable="enableEnvironmentSandboxIfNeeded"
 					/>

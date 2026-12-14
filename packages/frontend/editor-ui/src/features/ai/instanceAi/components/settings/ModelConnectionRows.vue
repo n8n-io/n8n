@@ -47,13 +47,13 @@ function menuItems(id: string): Array<DropdownMenuItemProps<ConnectionAction>> {
 		active
 			? {
 					id: 'change-model',
-					label: i18n.baseText('settings.n8nAgent.modelConnections.menu.changeModel'),
+					label: i18n.baseText('instanceAi.modelConnections.title.changeModel'),
 					icon: { type: 'icon', value: 'sparkles' },
 					testId: 'n8n-agent-model-connection-change-model',
 				}
 			: {
 					id: 'set-active',
-					label: i18n.baseText('settings.n8nAgent.modelConnections.menu.setActive'),
+					label: i18n.baseText('instanceAi.modelConnections.title.setActive'),
 					icon: { type: 'icon', value: 'circle-check' },
 					testId: 'n8n-agent-model-connection-set-active',
 				},
@@ -63,13 +63,13 @@ function menuItems(id: string): Array<DropdownMenuItemProps<ConnectionAction>> {
 		...items,
 		{
 			id: 'edit',
-			label: i18n.baseText('settings.n8nAgent.modelConnections.menu.edit'),
+			label: i18n.baseText('instanceAi.modelConnections.title.edit'),
 			icon: { type: 'icon', value: 'pen' },
 			testId: 'n8n-agent-model-connection-edit',
 		},
 		{
 			id: 'delete',
-			label: i18n.baseText('settings.n8nAgent.modelConnections.menu.delete'),
+			label: i18n.baseText('generic.delete'),
 			icon: { type: 'icon', value: 'trash-2' },
 			testId: 'n8n-agent-model-connection-delete',
 			divided: true,

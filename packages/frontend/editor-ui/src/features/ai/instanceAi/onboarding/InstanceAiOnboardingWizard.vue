@@ -163,6 +163,8 @@ const connectionNameEdited = ref(false);
 const addsAnotherConnection = ref(false);
 const discardDialogOpen = ref(false);
 const baseline = ref('');
+/** The form holds the saved state. Before that, a difference from the baseline is not input. */
+const hydrated = ref(false);
 let hydrationGeneration = 0;
 
 const modelConfig = computed(
@@ -553,11 +555,40 @@ function onConnectionNameInput(value: string): void {
 	connectionNameEdited.value = true;
 }
 
-/** Fills the form with a saved connection. The server sends its secrets as masked values. */
-function fillConnection(
-	connection: InstanceAiProviderConnection,
-	data: ICredentialDataDecryptedObject | undefined,
-): void {
+async function hydrateModel(generation: number): Promise<void> {
+	resolveModelMode();
+	selectedExistingCredentialId.value = '';
+	modelProvider.value = 'anthropic';
+	chosenCredentialType.value = '';
+	modelApiKey.value = '';
+	setInlineCredential();
+	setConnectionName('');
+	modelName.value = store.settings?.modelName || DEFAULT_MODEL_NAME;
+	modelApiFormat.value = store.settings?.modelApiFormat ?? 'auto';
+	if (modelConnectionLocked.value) {
+		if (modelNameLocked.value) modelName.value = '';
+		return;
+	}
+	const mode = activeModelMode.value;
+	const connection = targetModelConnection.value;
+	if (mode === 'model' && connection) {
+		applyExistingCredential(connection);
+		return;
+	}
+	if (mode !== 'edit' || !connection) {
+		if (mode === 'new') {
+			modelName.value = DEFAULT_MODEL_NAME;
+			modelApiFormat.value = 'auto';
+		}
+		setConnectionName(newConnectionName(modelProvider.value, savedModelConnections.value));
+		return;
+	}
+	// The options without an API key take the names of their fields from the credential type
+	const [data] = await Promise.all([
+		credentialData(connection.id),
+		credentialTypesLoad.whenSettled(),
+	]);
+	if (generation !== hydrationGeneration) return;
 	const url = readString(data, 'url');
 	modelProvider.value = modelProviderForCredentialType(connection.type) ?? 'openai';
 	if (inlineCredentialType.value) {
@@ -578,42 +609,6 @@ function fillConnection(
 	modelName.value = connection.modelName || (active ? store.settings?.modelName : null) || '';
 	modelApiFormat.value =
 		connection.modelApiFormat ?? (active ? store.settings?.modelApiFormat : undefined) ?? 'auto';
-}
-
-async function hydrateModel(generation: number): Promise<void> {
-	resolveModelMode();
-	selectedExistingCredentialId.value = '';
-	modelProvider.value = 'anthropic';
-	chosenCredentialType.value = '';
-	modelApiKey.value = '';
-	setInlineCredential();
-	setConnectionName('');
-	modelName.value = store.settings?.modelName || DEFAULT_MODEL_NAME;
-	modelApiFormat.value = store.settings?.modelApiFormat ?? 'auto';
-	const mode = activeModelMode.value;
-	if (mode === 'locked') {
-		if (modelNameLocked.value) modelName.value = '';
-		return;
-	}
-	const connection = targetModelConnection.value;
-	if (mode === 'model' && connection) {
-		applyExistingCredential(connection);
-		return;
-	}
-	if (mode === 'edit' && connection) {
-		// The options without an API key take the names of their fields from the credential type
-		const [data] = await Promise.all([
-			credentialData(connection.id),
-			credentialTypesLoad.whenSettled(),
-		]);
-		if (generation === hydrationGeneration) fillConnection(connection, data);
-		return;
-	}
-	if (mode === 'new') {
-		modelName.value = DEFAULT_MODEL_NAME;
-		modelApiFormat.value = 'auto';
-	}
-	setConnectionName(newConnectionName(modelProvider.value, savedModelConnections.value));
 }
 
 async function hydrateSandbox(generation: number): Promise<void> {
@@ -661,6 +656,7 @@ async function hydrateSearch(generation: number): Promise<void> {
 
 async function hydrate(): Promise<void> {
 	const generation = ++hydrationGeneration;
+	hydrated.value = false;
 	failure.value = null;
 	failureDetail.value = null;
 	success.value = null;
@@ -670,6 +666,7 @@ async function hydrate(): Promise<void> {
 	if (generation !== hydrationGeneration) return;
 	await nextTick();
 	baseline.value = formSnapshot();
+	hydrated.value = true;
 }
 
 watch(
@@ -1036,20 +1033,21 @@ const showOnboardingConnectionSwitch = computed(
 // A switch or a model change needs no credential rights, so its model field stays editable
 const modelFieldReadOnly = computed(() => readOnly.value && activeModelMode.value !== 'model');
 const showMissingModelHint = computed(
-	() =>
-		activeModelMode.value === 'model' &&
-		!modelNameLocked.value &&
-		!selectedExistingCredential.value?.modelName &&
-		!targetIsActive.value,
+	() => activeModelMode.value === 'model' && !modelNameLocked.value && !modelName.value.trim(),
 );
 
 const hasUnsavedConnectionInput = computed(
-	() => showConnectionName.value && changed.value && !success.value,
+	() =>
+		props.step === 'model' &&
+		['first', 'new', 'edit'].includes(activeModelMode.value) &&
+		hydrated.value &&
+		changed.value &&
+		!success.value,
 );
 
 function handleOpenChange(value: boolean): void {
 	if (!value && busy.value) return;
-	// A new or edited connection can hold typed secrets, so a close asks first
+	// The form of a connection can hold typed secrets, so a close asks first
 	if (!value && hasUnsavedConnectionInput.value) {
 		discardDialogOpen.value = true;
 		return;
@@ -1254,6 +1252,32 @@ const stepLede = computed(() => {
 					</div>
 
 					<div :class="$style.fields">
+						<N8nInputLabel
+							v-if="showConnectionName"
+							:class="$style.compactLabel"
+							:label="i18n.baseText('generic.name')"
+							input-name="assistant-model-connection-name"
+						>
+							<N8nInput
+								id="assistant-model-connection-name"
+								:model-value="connectionName"
+								:placeholder="i18n.baseText('instanceAi.modelConnections.name.placeholder')"
+								:maxlength="CONNECTION_NAME_MAX_LENGTH"
+								autocomplete="off"
+								data-test-id="assistant-model-connection-name"
+								@update:model-value="onConnectionNameInput"
+							/>
+						</N8nInputLabel>
+						<N8nText
+							v-if="showConnectionName && !connectionNameValid"
+							step="xs"
+							color="danger"
+							:class="$style.fieldHint"
+							data-test-id="assistant-model-connection-name-error"
+						>
+							{{ i18n.baseText('instanceAi.modelConnections.name.invalid') }}
+						</N8nText>
+
 						<!-- A switch or a model change shows the connection and sends no connection data -->
 						<template v-if="activeModelMode === 'model' && selectedExistingCredential">
 							<N8nInputLabel
@@ -1272,91 +1296,63 @@ const stepLede = computed(() => {
 								{{ connectionDescription(selectedExistingCredential) }}
 							</N8nText>
 						</template>
+						<N8nInputLabel
+							v-else
+							:class="$style.compactLabel"
+							:label="i18n.baseText('instanceAi.onboarding.model.provider')"
+							input-name="assistant-model-provider"
+						>
+							<N8nInput
+								v-if="modelConnectionLocked || readOnly"
+								id="assistant-model-provider"
+								:model-value="STATIC_SECRET_MASK"
+								disabled
+								:data-test-id="
+									surface === 'settings' ? 'n8n-agent-model-provider-input' : undefined
+								"
+							/>
+							<N8nSelect2
+								v-else
+								id="assistant-model-provider"
+								:model-value="modelProvider"
+								:items="modelProviderItems"
+								size="large"
+								:disabled="activeModelMode === 'edit'"
+								:data-test-id="
+									surface === 'settings'
+										? 'n8n-agent-model-provider-select'
+										: 'assistant-model-provider'
+								"
+								@update:model-value="onModelProviderSelect"
+							/>
+						</N8nInputLabel>
 
-						<template v-else>
-							<N8nInputLabel
-								v-if="showConnectionName"
-								:class="$style.compactLabel"
-								:label="i18n.baseText('instanceAi.modelConnections.name.label')"
-								input-name="assistant-model-connection-name"
-							>
-								<N8nInput
-									id="assistant-model-connection-name"
-									:model-value="connectionName"
-									:placeholder="i18n.baseText('instanceAi.modelConnections.name.placeholder')"
-									:maxlength="CONNECTION_NAME_MAX_LENGTH"
-									autocomplete="off"
-									data-test-id="assistant-model-connection-name"
-									@update:model-value="onConnectionNameInput"
-								/>
-							</N8nInputLabel>
-							<N8nText
-								v-if="showConnectionName && !connectionNameValid"
-								step="xs"
-								color="danger"
-								:class="$style.fieldHint"
-								data-test-id="assistant-model-connection-name-error"
-							>
-								{{ i18n.baseText('instanceAi.modelConnections.name.invalid') }}
-							</N8nText>
-
-							<N8nInputLabel
-								:class="$style.compactLabel"
-								:label="i18n.baseText('instanceAi.onboarding.model.provider')"
-								input-name="assistant-model-provider"
-							>
-								<N8nInput
-									v-if="modelConnectionLocked || readOnly"
-									id="assistant-model-provider"
-									:model-value="STATIC_SECRET_MASK"
-									disabled
-									:data-test-id="
-										surface === 'settings' ? 'n8n-agent-model-provider-input' : undefined
-									"
-								/>
-								<N8nSelect2
-									v-else
-									id="assistant-model-provider"
-									:model-value="modelProvider"
-									:items="modelProviderItems"
-									size="large"
-									:disabled="activeModelMode === 'edit'"
-									:data-test-id="
-										surface === 'settings'
-											? 'n8n-agent-model-provider-select'
-											: 'assistant-model-provider'
-									"
-									@update:model-value="onModelProviderSelect"
-								/>
-							</N8nInputLabel>
-
-							<N8nInputLabel
-								v-if="inlineCredentialEditable && signInItems.length > 1"
-								:class="$style.compactLabel"
-								:label="i18n.baseText('instanceAi.onboarding.model.signIn.label')"
-								input-name="assistant-model-sign-in"
-							>
-								<N8nSelect2
-									id="assistant-model-sign-in"
-									:model-value="inlineCredentialType"
-									:items="signInItems"
-									size="large"
-									:disabled="activeModelMode === 'edit'"
-									:aria-label="i18n.baseText('instanceAi.onboarding.model.signIn.label')"
-									data-test-id="assistant-model-sign-in"
-									@update:model-value="selectSignIn"
-								/>
-							</N8nInputLabel>
-							<N8nText
-								v-if="activeModelMode === 'edit'"
-								step="xs"
-								color="text-light"
-								:class="$style.fieldHint"
-								data-test-id="assistant-model-locked-hint"
-							>
-								{{ i18n.baseText('instanceAi.modelConnections.edit.lockedHint') }}
-							</N8nText>
-						</template>
+						<N8nInputLabel
+							v-if="inlineCredentialEditable && signInItems.length > 1"
+							:class="$style.compactLabel"
+							:label="i18n.baseText('instanceAi.onboarding.model.signIn.label')"
+							input-name="assistant-model-sign-in"
+						>
+							<N8nSelect2
+								id="assistant-model-sign-in"
+								:model-value="inlineCredentialType"
+								:items="signInItems"
+								size="large"
+								:disabled="activeModelMode === 'edit'"
+								:aria-label="i18n.baseText('instanceAi.onboarding.model.signIn.label')"
+								data-test-id="assistant-model-sign-in"
+								@update:model-value="selectSignIn"
+							/>
+						</N8nInputLabel>
+						<N8nText
+							v-if="activeModelMode === 'edit'"
+							step="xs"
+							color="text-light"
+							:class="$style.fieldHint"
+							data-test-id="assistant-model-locked-hint"
+						>
+							{{ i18n.baseText('instanceAi.modelConnections.edit.lockedHint') }}
+						</N8nText>
 
 						<CredentialInputs
 							v-if="inlineCredentialEditable && inlineCredentialType"
@@ -1913,7 +1909,7 @@ const stepLede = computed(() => {
 		:description="i18n.baseText('instanceAi.modelConnections.discard.description')"
 		:action-label="i18n.baseText('instanceAi.modelConnections.discard.confirm')"
 		action-variant="destructive"
-		:cancel-label="i18n.baseText('instanceAi.modelConnections.discard.cancel')"
+		:cancel-label="i18n.baseText('generic.keepEditing')"
 		data-test-id="assistant-model-discard-dialog"
 		@action="discardChanges"
 	/>

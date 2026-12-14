@@ -766,17 +766,13 @@ export class InstanceAiSettingsService {
 			daytonaCredentialId: initialDaytonaCredentialId,
 			n8nSandboxCredentialId: initialN8nSandboxCredentialId,
 			searchCredentialId: initialSearchCredentialId,
-			modelConnection: modelConnectionUpdate,
+			modelConnection,
 			sandboxConnection,
 			searchConnection,
 			...settingsUpdate
 		} = update;
-		// The target, the name and the switch are not credential data
-		const modelConnection = modelConnectionUpdate
-			? { type: modelConnectionUpdate.type, data: modelConnectionUpdate.data }
-			: modelConnectionUpdate;
-		const savesWithoutSwitch = modelConnectionUpdate?.use === false;
-		if (savesWithoutSwitch && modelConnectionUpdate?.id === undefined) {
+		const savesWithoutSwitch = modelConnection?.use === false;
+		if (savesWithoutSwitch && modelConnection?.id === undefined) {
 			throw new UnprocessableRequestError('modelConnection.use requires modelConnection.id');
 		}
 		/** The model of a connection that is saved and not put in use. */
@@ -828,7 +824,7 @@ export class InstanceAiSettingsService {
 						INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
 						INSTANCE_AI_LEGACY_MODEL_CONNECTION_NAME,
 						modelConnection,
-						{ targetId: modelConnectionUpdate?.id, name: modelConnectionUpdate?.name, user },
+						{ targetId: modelConnection?.id, name: modelConnection?.name, user },
 					),
 					this.prepareConnection(
 						INSTANCE_AI_SEARCH_CREDENTIAL_POLICY,
@@ -1172,29 +1168,7 @@ export class InstanceAiSettingsService {
 			throw new UnexpectedError('Prepared provider connection is missing encrypted data');
 		}
 
-		const data = connection.data as ICredentialDataDecryptedObject;
-		const { targetId } = prepared;
-		if (targetId === null) {
-			return await this.createConnection(user, connection, ctx, created, prepared);
-		}
-
-		let current: ResolvedInstanceCredential | null;
-		if (targetId !== undefined) {
-			current = await this.instanceCredentialBroker.resolveAvailableForUse(
-				policy,
-				targetId,
-				user,
-				ctx,
-			);
-		} else {
-			// A current assignment outside the allowed types (legacy data) is replaced, not fatal.
-			try {
-				current = await this.instanceCredentialBroker.resolveForUse(policy, ctx);
-			} catch (error) {
-				if (!(error instanceof UnprocessableRequestError)) throw error;
-				current = null;
-			}
-		}
+		const current = await this.resolveCurrentConnection(policy, prepared.targetId, user, ctx);
 
 		if (
 			(current?.id ?? null) !== prepared.expectedCredentialId ||
@@ -1207,6 +1181,7 @@ export class InstanceAiSettingsService {
 			throw new ConflictError('Provider connection changed; retry');
 		}
 
+		const data = connection.data as ICredentialDataDecryptedObject;
 		if (current && current.type === connection.type) {
 			await this.credentialsService.updateInstanceCredential(
 				user,
@@ -1218,16 +1193,6 @@ export class InstanceAiSettingsService {
 			return current.id;
 		}
 
-		return await this.createConnection(user, connection, ctx, created, prepared);
-	}
-
-	private async createConnection(
-		user: User,
-		connection: InstanceAiConnectionUpdate,
-		ctx: OperationContext,
-		created: CreatedConnection[],
-		prepared: PreparedConnection,
-	): Promise<string> {
 		const dto: CreateCredentialDto = {
 			name: prepared.credential.name,
 			type: connection.type,
@@ -1240,6 +1205,35 @@ export class InstanceAiSettingsService {
 		});
 		created.push({ credential, data: dto.data });
 		return credential.id;
+	}
+
+	/**
+	 * The connection that a payload writes to: the connection that it names, or the
+	 * assigned connection when it names none. `null` when the payload creates one.
+	 */
+	private async resolveCurrentConnection(
+		policy: InstanceCredentialUse,
+		targetId: string | null | undefined,
+		user: User | undefined,
+		ctx?: OperationContext,
+	): Promise<ResolvedInstanceCredential | null> {
+		if (targetId === null) return null;
+		if (targetId !== undefined) {
+			if (!user) throw new UnexpectedError('A target connection needs a user');
+			return await this.instanceCredentialBroker.resolveAvailableForUse(
+				policy,
+				targetId,
+				user,
+				ctx,
+			);
+		}
+		// A current assignment outside the allowed types (legacy data) is replaced, not fatal.
+		try {
+			return await this.instanceCredentialBroker.resolveForUse(policy, ctx);
+		} catch (error) {
+			if (!(error instanceof UnprocessableRequestError)) throw error;
+			return null;
+		}
 	}
 
 	private async prepareConnection(
@@ -1256,28 +1250,11 @@ export class InstanceAiSettingsService {
 		}
 
 		// The connection that gives the redacted values, and that an update writes to
-		let current: ResolvedInstanceCredential | null;
-		if (target.targetId === null) {
-			current = null;
-		} else if (target.targetId !== undefined) {
-			if (!target.user) throw new UnexpectedError('A target connection needs a user');
-			current = await this.instanceCredentialBroker.resolveAvailableForUse(
-				policy,
-				target.targetId,
-				target.user,
+		const current = await this.resolveCurrentConnection(policy, target.targetId, target.user);
+		if (typeof target.targetId === 'string' && current?.type !== connection.type) {
+			throw new UnprocessableRequestError(
+				'Provider connection type cannot be changed. Create a new connection instead.',
 			);
-			if (current.type !== connection.type) {
-				throw new UnprocessableRequestError(
-					'Provider connection type cannot be changed. Create a new connection instead.',
-				);
-			}
-		} else {
-			try {
-				current = await this.instanceCredentialBroker.resolveForUse(policy);
-			} catch (error) {
-				if (!(error instanceof UnprocessableRequestError)) throw error;
-				current = null;
-			}
 		}
 
 		const data =
@@ -1293,7 +1270,7 @@ export class InstanceAiSettingsService {
 			current?.type === connection.type ? { id: current.id, name: current.name } : null;
 		return {
 			event: existing ? 'update' : 'create',
-			...(target.targetId !== undefined ? { targetId: target.targetId } : {}),
+			targetId: target.targetId,
 			expectedCredentialId: current?.id ?? null,
 			expectedCredentialName: current?.name,
 			expectedCredentialType: current?.type,
