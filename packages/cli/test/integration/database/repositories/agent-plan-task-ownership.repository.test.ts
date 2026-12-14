@@ -330,15 +330,25 @@ describe('Plan task ownership and continuation', () => {
 			status: 'selected',
 			jobs: [expect.objectContaining({ id: job.id })],
 		});
+		await db.getRepository(AgentBackgroundJob).save({
+			id: randomUUID(),
+			kind: 'subagent',
+			status: 'running',
+			parentAgentId: agentId,
+			parentThreadId: thread.id,
+			parentResourceId: 'draft-chat:test',
+			parentPrincipalHash: 'principal',
+			title: 'Active sibling',
+			subAgentId: agentId,
+			childThreadId: randomUUID(),
+			settledAt: null,
+		});
+		const reservationTimeout = new Date(Date.now() + 60000);
 		expect(
-			await jobs.reservePlanJobs(
-				thread.id,
-				saved.pause.id,
-				[job.id],
-				new Date(Date.now() + 60000),
-				10,
-				{},
-			),
+			await jobs.reservePlanJobs(thread.id, saved.pause.id, [job.id], reservationTimeout, 1, {}),
+		).toBe('limit-reached');
+		expect(
+			await jobs.reservePlanJobs(thread.id, saved.pause.id, [job.id], reservationTimeout, 2, {}),
 		).toBe('reserved');
 		expect((await snapshot()).data.items[0].status).toBe('paused');
 

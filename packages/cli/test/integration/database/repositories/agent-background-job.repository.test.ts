@@ -304,6 +304,115 @@ describe('AgentBackgroundJobRepository', () => {
 			await repository.resumeIfPaused(ids[1], agentId, 'running', timeoutAt, timeoutAt, {}),
 		).toBe(false);
 		expect(await repository.releasePausedResume(ids[1], agentId, timeoutAt, {})).toBe(false);
+		const missingThreadId = uuid();
+		await expect(
+			repository.insertSubAgentJobIfCapacity(
+				{ ...jobs[0], id: uuid(), parentThreadId: missingThreadId },
+				5,
+				{},
+			),
+		).rejects.toThrow('Session not found');
+		expect(
+			await repository.reservePausedGroup(missingThreadId, agentId, ids, timeoutAt, 5, {}),
+		).toBe('changed');
+	});
+
+	it('filters running jobs by kind or returns all running jobs when kind is omitted', async () => {
+		const runningSubagent = uuid();
+		const runningWorkflow = uuid();
+		const runningApproval = uuid();
+		await insertJob({
+			id: runningSubagent,
+			parentThreadId: 'thread-1',
+			kind: 'subagent',
+			status: 'running',
+			settledAt: null,
+		});
+		await insertJob({
+			id: runningWorkflow,
+			parentThreadId: 'thread-1',
+			kind: 'workflow',
+			status: 'running',
+			settledAt: null,
+		});
+		await insertJob({
+			id: runningApproval,
+			parentThreadId: 'thread-1',
+			kind: 'approval',
+			status: 'running',
+			settledAt: null,
+		});
+		await insertJob({
+			id: uuid(),
+			parentThreadId: 'thread-1',
+			kind: 'subagent',
+			status: 'completed',
+		});
+		await insertJob({
+			id: uuid(),
+			parentThreadId: 'thread-1',
+			kind: 'workflow',
+			status: 'suspended',
+			settledAt: null,
+		});
+
+		expect((await repository.findRunningJobs('subagent', {})).map((job) => job.id)).toEqual([
+			runningSubagent,
+		]);
+		expect((await repository.findRunningJobs('workflow', {})).map((job) => job.id)).toEqual([
+			runningWorkflow,
+		]);
+		expect((await repository.findRunningJobs(undefined, {})).map((job) => job.id).sort()).toEqual(
+			[runningSubagent, runningWorkflow, runningApproval].sort(),
+		);
+	});
+
+	it('suspends a running job only when an unexpired matching checkpoint exists', async () => {
+		const checkpoints = Container.get(AgentCheckpointRepository);
+		const id = uuid();
+		const childThreadId = uuid();
+		const runId = uuid();
+		const expiredRunId = uuid();
+		const state = JSON.stringify({ status: 'suspended', pendingToolCalls: {} });
+		const timeoutAt = new Date(Date.now() + 60_000);
+		await insertJob({
+			id,
+			parentThreadId: 'thread-1',
+			subAgentId: agentId,
+			childThreadId,
+			status: 'running',
+			settledAt: null,
+		});
+		await checkpoints.insert({
+			runId: expiredRunId,
+			agentId,
+			threadId: childThreadId,
+			state,
+			expired: true,
+		});
+		await checkpoints.insert({
+			runId,
+			agentId,
+			threadId: childThreadId,
+			state,
+			expired: false,
+		});
+
+		try {
+			expect(await repository.suspendIfRunning(id, timeoutAt, expiredRunId, state, {})).toBe(false);
+			expect(
+				await repository.suspendIfRunning(id, timeoutAt, runId, '{"status":"other"}', {}),
+			).toBe(false);
+			expect(await repository.suspendIfRunning(id, timeoutAt, runId, state, {})).toBe(true);
+			expect(await repository.findById(id, {})).toMatchObject({
+				status: 'suspended',
+				timeoutAt,
+				notifiedAt: null,
+			});
+		} finally {
+			await checkpoints.delete(expiredRunId);
+			await checkpoints.delete(runId);
+		}
 	});
 
 	it.each([
