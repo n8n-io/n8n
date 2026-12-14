@@ -1,4 +1,4 @@
-## [1.123.107](https://github.com/n8n-io/n8n/compare/n8n@1.123.106...n8n@1.123.107) (2026-12-14)
+## [1.123.108](https://github.com/n8n-io/n8n/compare/n8n@1.123.106...n8n@1.123.108) (2026-12-14)
 
 
 ### Bug Fixes
