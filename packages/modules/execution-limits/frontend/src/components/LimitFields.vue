@@ -75,6 +75,7 @@ function setPeriodUnit(periodUnit: ExecutionLimitPeriodUnit) {
 }
 
 const isHardLimitFocused = ref(false);
+const hasLimit = computed(() => model.value.maxExecutions !== null);
 
 function setMaxExecutions(value: number | undefined) {
 	model.value = { ...model.value, maxExecutions: value ?? null };
@@ -131,25 +132,23 @@ function setMaxExecutions(value: number | undefined) {
 						@focus="isHardLimitFocused = true"
 						@blur="isHardLimitFocused = false"
 					>
-						<template v-if="isHardLimitFocused || model.maxExecutions !== null" #suffix>
-							<span :class="$style.suffix">
-								{{ i18n.baseText(hardLimitSuffixKeys[model.periodUnit]) }}
-								<N8nTooltip
-									v-if="model.maxExecutions !== null && !disabled"
-									:content="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
-									placement="top"
-								>
-									<N8nIconButton
-										icon="x"
-										variant="ghost"
-										size="mini"
-										tabindex="-1"
-										:aria-label="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
-										@mousedown.prevent
-										@click="setMaxExecutions(undefined)"
-									/>
-								</N8nTooltip>
-							</span>
+						<template v-if="isHardLimitFocused || hasLimit" #suffix>
+							{{ i18n.baseText(hardLimitSuffixKeys[model.periodUnit]) }}
+							<N8nTooltip
+								v-if="hasLimit && !disabled"
+								:content="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
+								placement="top"
+							>
+								<N8nIconButton
+									icon="x"
+									variant="ghost"
+									size="mini"
+									tabindex="-1"
+									:aria-label="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
+									@mousedown.prevent
+									@click="setMaxExecutions(undefined)"
+								/>
+							</N8nTooltip>
 						</template>
 					</N8nInputNumber>
 				</div>
@@ -170,12 +169,5 @@ function setMaxExecutions(value: number | undefined) {
 
 .hardLimit {
 	width: 15rem;
-}
-
-.suffix {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--4xs);
-	white-space: nowrap;
 }
 </style>
