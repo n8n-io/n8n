@@ -827,11 +827,18 @@ describe('withToolGuardrails workflow kind', () => {
 		expect(hooksFor([workflowGuardrail])).toHaveLength(0);
 	});
 
-	it('registers before-only: beforeTool exists, afterTool does not', () => {
+	it('registers the tool-call check by default and the tool-result check when the stage is after', () => {
 		withCheckResult({});
 		const [hook] = hooksFor([workflowGuardrail], undefined, { guardrailWorkflowContext });
 		expect(hook.beforeTool).toBeTypeOf('function');
 		expect(hook.afterTool).toBeUndefined();
+
+		withCheckResult({});
+		const [afterHook] = hooksFor([{ ...workflowGuardrail, stage: 'after' }], undefined, {
+			guardrailWorkflowContext,
+		});
+		expect(afterHook.beforeTool).toBeUndefined();
+		expect(afterHook.afterTool).toBeTypeOf('function');
 	});
 
 	it('builds the check from the guardrail config and the runtime context', async () => {
@@ -862,6 +869,44 @@ describe('withToolGuardrails workflow kind', () => {
 
 		const stop = await hook.beforeTool?.(ctx('read_file', { note: 'anything' }));
 		expect(stop).toEqual({ action: 'stop', code: 'guardrail.workflow.wg1' });
+	});
+
+	it('runs the check before the call and again on the tool result when the stage is both', async () => {
+		const calls = withCheckResult({});
+		const [hook] = hooksFor([{ ...workflowGuardrail, stage: 'both' }], undefined, {
+			guardrailWorkflowContext,
+		});
+
+		await hook.beforeTool?.(ctx('read_file', { note: 'in' }));
+		const decision = await hook.afterTool?.(ctx('read_file', { note: 'in' }), { text: 'out' });
+
+		expect(calls).toEqual([
+			{ toolName: 'read_file', input: { note: 'in' } },
+			{ toolName: 'read_file', input: { text: 'out' } },
+		]);
+		expect(decision).toEqual({ action: 'allow' });
+	});
+
+	it('runs the check on the tool result and stops when that result trips', async () => {
+		const calls = withCheckResult({ tripwireTriggered: true });
+		const [hook] = hooksFor([{ ...workflowGuardrail, stage: 'after' }], undefined, {
+			guardrailWorkflowContext,
+		});
+
+		const stop = await hook.afterTool?.(ctx('read_file', { note: 'in' }), { text: 'out' });
+
+		expect(calls).toEqual([{ toolName: 'read_file', input: { text: 'out' } }]);
+		expect(stop).toEqual({ action: 'stop', code: 'guardrail.workflow.wg1' });
+	});
+
+	it('allows the tool result when the check workflow is clean', async () => {
+		withCheckResult({});
+		const [hook] = hooksFor([{ ...workflowGuardrail, stage: 'after' }], undefined, {
+			guardrailWorkflowContext,
+		});
+
+		const decision = await hook.afterTool?.(ctx('read_file', { note: 'in' }), { text: 'out' });
+		expect(decision).toEqual({ action: 'allow' });
 	});
 
 	it('allows the covered call when the check workflow is clean', async () => {

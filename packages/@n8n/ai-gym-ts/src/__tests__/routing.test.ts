@@ -7,6 +7,7 @@ import {
 	type LazyServiceDefinition,
 	type ProviderDefinition,
 	type ServiceDefinition,
+	ServiceRegistry,
 	type Tenant,
 } from '../index';
 
@@ -97,6 +98,53 @@ describe('Tenant request handler', () => {
 		expect((await call(two, withToken('made-up')))?.statusCode).toBe(200);
 	});
 
+	it('logs only the request line, not the headers, query or body', async () => {
+		gym = await Gym.create({ services: [notesService()] });
+		const tenant = await gym.createTenant();
+		await call(tenant, {
+			method: 'POST',
+			url: 'https://notes.example.com/v1?key=secret',
+			headers: { authorization: 'Bearer secret' },
+			body: 'secret',
+		});
+		const { events } = await tenant.events();
+		expect(events.at(-1)?.request).toEqual({
+			method: 'POST',
+			host: 'notes.example.com',
+			path: '/v1',
+			status: 200,
+		});
+		expect(JSON.stringify(events)).not.toContain('secret');
+	});
+
+	it('reads the token from the header that the provider declares', async () => {
+		const provider: ProviderDefinition = {
+			id: 'keyed',
+			title: 'Keyed',
+			version: 1,
+			services: [
+				{ slug: 'keyed', hosts: ['keyed.example.com'], auth: { header: 'X-Api-Key', prefix: '' } },
+			],
+			storeNamespaces: ['keyed'],
+			n8n: { nodeTypes: {}, credentialTypes: {} },
+			load: async () => ({ keyed: { ...notesService('keyed'), tokenPrefix: 'KEY:' } }),
+		};
+		gym = await Gym.create({ providers: [provider] });
+		const one = await gym.createTenant();
+		const two = await gym.createTenant();
+		const { token } = await one.mintCredential('keyed');
+		const request = { url: 'https://keyed.example.com/', headers: { 'x-api-key': token } };
+		expect((await call(two, request))?.statusCode).toBe(401);
+		expect((await call(one, request))?.statusCode).toBe(200);
+	});
+
+	it('refuses a credential for a destroyed tenant', async () => {
+		gym = await Gym.create({ services: [notesService()] });
+		const tenant = await gym.createTenant({ id: 'gone' });
+		await tenant.destroy();
+		await expect(tenant.mintCredential('notes')).rejects.toThrow('tenant gone was destroyed');
+	});
+
 	it('mints a token that names the tenant, and one secret for each tenant', async () => {
 		gym = await Gym.create({ services: [notesService()] });
 		const one = await gym.createTenant();
@@ -163,6 +211,7 @@ describe('Tenant request handler', () => {
 		'/%5Fsim/tenants',
 		'/%5fgym/tenants',
 		'/%255Fsim/tenants',
+		'/%25252525255Fgym/tenants',
 		'/_SIM/tenants',
 		'/_Gym/tenants',
 		'//_sim/tenants',
@@ -293,6 +342,8 @@ describe('Service registry', () => {
 		expect(await slugOf('www.example.com')).toBe('wide');
 		expect(await slugOf('example.com')).toBeUndefined();
 		expect(await slugOf('one.api.example.com', ['wide'])).toBe('wide');
+		const registry = new ServiceRegistry([], [notesService('exact', ['one.api.example.com'])]);
+		expect(registry.slugForHost('ONE.API.example.com')).toBe('exact');
 	});
 
 	it('serves a shared host with the first selected service, in the order of the Gym', async () => {
@@ -330,6 +381,37 @@ describe('Service registry', () => {
 		);
 	});
 
+	it('publishes no service of a provider whose load fails, and loads it again on the next use', async () => {
+		let attempt = 0;
+		const load = vi.fn(async () => {
+			attempt++;
+			const b = attempt === 1 ? notesService('b', ['other.example.com']) : notesService('b');
+			return { a: notesService('a'), b };
+		});
+		const provider: ProviderDefinition = {
+			id: 'pair',
+			title: 'Pair',
+			version: 1,
+			services: ['a', 'b'].map((slug) => ({
+				slug,
+				hosts: [`${slug}.example.com`],
+				auth: { header: 'authorization', prefix: 'Bearer ' },
+			})),
+			storeNamespaces: ['a', 'b'],
+			n8n: { nodeTypes: {}, credentialTypes: {} },
+			load,
+		};
+		gym = await Gym.create({ providers: [provider] });
+		const tenant = await gym.createTenant();
+		await expect(tenant.mintCredential('a')).rejects.toThrow(
+			'The provider pair loaded other hosts for the service b.',
+		);
+		expect(gym.loadedServiceCount).toBe(0);
+		await expect(tenant.mintCredential('a')).resolves.toMatchObject({ service: 'a' });
+		expect(gym.loadedServiceCount).toBe(2);
+		expect(load).toHaveBeenCalledTimes(2);
+	});
+
 	it('refuses two providers with one ID, one slug or one store namespace', () => {
 		expect(() => new Gym({ services: [notesService(), notesService()] })).toThrow(
 			'The Gym has two providers with the ID notes.',
@@ -348,6 +430,9 @@ describe('Service registry', () => {
 		);
 		expect(() => new Gym({ providers: [sharing('a', 'x', 'n'), sharing('b', 'y', 'n')] })).toThrow(
 			'The providers a and b share n.',
+		);
+		expect(() => new Gym({ providers: [sharing('', 'x', 'n'), sharing('b', 'y', 'n')] })).toThrow(
+			'The providers  and b share n.',
 		);
 	});
 });

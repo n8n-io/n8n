@@ -78,6 +78,20 @@ describe('validate-workflow-code MCP tool', () => {
 			);
 			expect(typeof tool.handler).toBe('function');
 		});
+
+		test('describes itself as a check that create does not need', () => {
+			const { description } = createTool().config;
+
+			expect(description).toContain('Validate n8n Workflow SDK code without saving it.');
+			expect(description).toContain(
+				'create_workflow_from_code runs the same code checks before it saves, so do not call this before it.',
+			);
+			// Node groups are the one check that the two tools handle differently.
+			expect(description).toContain('skips them and lists them in skippedGroups');
+			expect(description).not.toContain('Required before creating');
+			// Still points at the reference for an agent that has not read it.
+			expect(description).toContain('get_workflow_sdk_reference');
+		});
 	});
 
 	describe('inputSchema', () => {
