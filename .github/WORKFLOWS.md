@@ -588,6 +588,7 @@ ci-master.yml
 release-publish.yml
     ├──────────────────────────▶  docker-build-push.yml
     │                                 └──────────▶  security-trivy-scan-callable.yml
+    ├──────────────────────────▶  test-release-smoke.yml
     ├──────────────────────────▶  release-build-volumes-reusable.yml
     │                                 └──────────▶  release-build-volume-reusable.yml
     ├──────────────────────────▶  release-upload-volumes-reusable.yml
@@ -644,7 +645,9 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 │  │   ├─ Build the application once on amd64                                │
 │  │   ├─ Build/push images on native amd64 + arm64 runners                  │
 │  │   └─ Merge manifests, then add release provenance                       │
-│  │       └─ Release VEX/SBOM attestations follow provenance                 │
+│  │       └─ Release VEX/SBOM attestations follow provenance                │
+│  ├─ test-release-smoke ───────────▶ test-release-smoke.yml                 │
+│  │   └─ Smoke-test published compose + cloud-runtime images by digest      │
 │  ├─ create-github-release                                                  │
 │  ├─ create-sentry-release (sourcemaps)                                     │
 │  ├─ generate-sbom ────────────────▶ sbom-generation-callable.yml           │

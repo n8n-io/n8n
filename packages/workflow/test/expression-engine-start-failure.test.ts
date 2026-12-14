@@ -1,5 +1,6 @@
 import type { ObservabilityProvider } from '@n8n/expression-runtime';
 import { EXPRESSION_METRICS } from '@n8n/expression-runtime';
+import { Tournament } from '@n8n/tournament';
 import { mock } from 'vitest-mock-extended';
 
 import { ExpressionEngineError } from '../src/errors';
@@ -233,6 +234,24 @@ describe('Expression.initExpressionEngine', () => {
 				FrontendExpression.withStandaloneResolver(async (resolve) => await resolve('{{ 1 + 2 }}')),
 			).resolves.toBe(3);
 		});
+	});
+});
+
+describe('Expression.registerLegacyEvaluator', () => {
+	afterEach(() => {
+		Expression.registerLegacyEvaluator(Tournament);
+	});
+
+	it('evaluates with the registered class', () => {
+		class FixedResultTournament extends Tournament {
+			override execute() {
+				return 'result of the registered class';
+			}
+		}
+
+		Expression.registerLegacyEvaluator(FixedResultTournament);
+
+		expect(Expression.resolveWithoutWorkflow('{{ 1 + 2 }}')).toBe('result of the registered class');
 	});
 });
 

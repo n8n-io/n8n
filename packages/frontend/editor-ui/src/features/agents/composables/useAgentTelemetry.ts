@@ -227,6 +227,22 @@ export function useAgentTelemetry() {
 		});
 	}
 
+	function trackGeneratedTestScenarios(params: { agentId: string; isRegenerate: boolean }) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_GENERATED_TEST_SCENARIOS, {
+			agent_id: params.agentId,
+			is_regenerate: params.isRegenerate,
+			...common(),
+		});
+	}
+
+	function trackSelectedTestScenario(params: { agentId: string; scenarioIndex: number }) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_SELECTED_TEST_SCENARIO, {
+			agent_id: params.agentId,
+			scenario_index: params.scenarioIndex,
+			...common(),
+		});
+	}
+
 	function trackClickedFinishSetup(params: { agentId?: string } = {}) {
 		safeTrack(TELEMETRY_EVENT.AGENTS.USER_CLICKED_FINISH_SETUP, {
 			...(params.agentId ? { agent_id: params.agentId } : {}),
@@ -508,6 +524,21 @@ export function useAgentTelemetry() {
 		});
 	}
 
+	/** Server rejections are sent by the backend, so the editor reports only its own checks. */
+	function trackFailedKnowledgeCollectionUpload(params: {
+		collectionId: string;
+		reason: KnowledgeUploadClientFailureReason;
+		fileCount: number;
+	}) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD, {
+			stage: 'client',
+			collection_id: params.collectionId,
+			file_count: params.fileCount,
+			reason: params.reason,
+			...common(),
+		});
+	}
+
 	return {
 		safeTrack,
 		trackClickedAgentsTab,
@@ -526,6 +557,8 @@ export function useAgentTelemetry() {
 		trackOpenedAddSkillModal,
 		trackRevertedChangesOnAgent,
 		trackClickedTraceDetailsFromTestPanel,
+		trackGeneratedTestScenarios,
+		trackSelectedTestScenario,
 		trackClickedFinishSetup,
 		trackClickedSetupListItem,
 		trackImportedSkill,
@@ -550,5 +583,6 @@ export function useAgentTelemetry() {
 		trackViewedKnowledgeCollections,
 		trackStartedCreatingKnowledgeCollection,
 		trackCreatedKnowledgeCollection,
+		trackFailedKnowledgeCollectionUpload,
 	};
 }
