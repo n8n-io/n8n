@@ -1,4 +1,5 @@
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
+import { AGENT_CREDENTIAL_MODELS_WAIT_TIMEOUT } from '@/app/constants/durations';
 import { flushPromises, mount } from '@vue/test-utils';
 import type * as VueUse from '@vueuse/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -959,6 +960,30 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		finishModels();
 		await flushPromises();
 		expect(done).toBe(true);
+	});
+
+	it('stops waiting for the models of a new credential after a time limit', async () => {
+		vi.useFakeTimers();
+		try {
+			pickerFlag.value = true;
+			// The provider never answers.
+			loadVerifiedModelsMock.mockReturnValueOnce(new Promise<void>(() => {}));
+			const wrapper = mountModelPanel(config);
+			const picker = wrapper.findComponent({ name: 'AgentModelPicker' });
+
+			let done = false;
+			void picker
+				.props('onCredentialCreated')('anthropic', 'credential-3')
+				.then(() => (done = true));
+			await flushPromises();
+			expect(loadVerifiedModelsMock).toHaveBeenCalledWith('anthropic', 'credential-3');
+			expect(done).toBe(false);
+
+			await vi.advanceTimersByTimeAsync(AGENT_CREDENTIAL_MODELS_WAIT_TIMEOUT);
+			expect(done).toBe(true);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('saves a credential that the user creates for an Ollama model of the agent', async () => {

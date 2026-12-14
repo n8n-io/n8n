@@ -11,7 +11,7 @@ import { N8nCallout, N8nIconButton, N8nMarkdownEditor, N8nText } from '@n8n/desi
 import { useI18n } from '@n8n/i18n';
 
 import { getDebounceTime } from '@n8n/composables/useDebounce';
-import { DEBOUNCE_TIME } from '@/app/constants/durations';
+import { AGENT_CREDENTIAL_MODELS_WAIT_TIMEOUT, DEBOUNCE_TIME } from '@/app/constants/durations';
 import { useToast } from '@n8n/composables/useToast';
 import { useAgentProjectId } from '../composables/useAgentProjectId';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -393,7 +393,12 @@ async function onCredentialCreated(provider: AgentModelProvider, credentialId: s
 	// Not onSelectCredential: it only stages an Ollama credential.
 	applyCredential(provider, credentialId);
 	// The picker waits for this, so it does not show the public list first and then swap it.
-	await loadVerifiedModels(provider, credentialId);
+	// The user cannot close the dialog meanwhile, so a slow provider gets a time limit.
+	// After it, the list updates when the provider answers.
+	await Promise.race([
+		loadVerifiedModels(provider, credentialId),
+		new Promise<void>((resolve) => setTimeout(resolve, AGENT_CREDENTIAL_MODELS_WAIT_TIMEOUT)),
+	]);
 }
 
 const instructions = ref(props.config?.instructions ?? '');
