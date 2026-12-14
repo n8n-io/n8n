@@ -91,7 +91,8 @@ function harnessExecutor(harness: HarnessStack) {
 			case 'kill':
 			case 'stop':
 				await signal(container, fault.kind === 'kill' ? 'SIGKILL' : 'SIGTERM');
-				await waitForExit(container, 120_000);
+				if (!(await waitForExit(container, 120_000)))
+					throw new Error(`${fault.target} did not exit within 120 s`);
 				await startAgain(container);
 				return;
 			case 'freeze':
