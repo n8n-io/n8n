@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T = string, D = never">
 import { useDebounceFn } from '@vueuse/core';
-import { computed, inject, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
+import { inject, nextTick, onBeforeUnmount, ref, useId, watch, watchPostEffect } from 'vue';
 
 import { useScrollEdges } from '../../composables/useScrollEdges';
 import {
@@ -286,17 +286,26 @@ const handleFooterPointerMove = (event: PointerEvent) => {
 
 const getItemDomId = (index: number) => getSearchableItemDomId(instanceId, index);
 
-const activeDescendantId = computed(() => {
-	if (highlightedIndex.value < 0) return activeFooterId.value;
+const activeDescendantId = ref<string>();
 
-	const item = props.items[highlightedIndex.value];
-	if (!item) return;
-	const id = getItemDomId(highlightedIndex.value);
-	if (!hasSubMenu(item)) return id;
+watchPostEffect(() => {
+	const index = highlightedIndex.value;
+	if (index < 0) {
+		activeDescendantId.value = activeFooterId.value;
+		return;
+	}
 
-	// Reka assigns the submenu trigger ID and uses it to label the submenu.
-	return itemsContainerRef.value?.querySelector(`[data-searchable-item-id="${CSS.escape(id)}"]`)
-		?.id;
+	const item = props.items[index];
+	const id = getItemDomId(index);
+	if (!item || !hasSubMenu(item)) {
+		activeDescendantId.value = item ? id : undefined;
+		return;
+	}
+
+	// Read Reka's trigger ID after the rows update. Filtering can move the trigger.
+	activeDescendantId.value = itemsContainerRef.value?.querySelector(
+		`[data-searchable-item-id="${CSS.escape(id)}"]`,
+	)?.id;
 });
 
 const handleSearchKeydown = (event: KeyboardEvent) => {

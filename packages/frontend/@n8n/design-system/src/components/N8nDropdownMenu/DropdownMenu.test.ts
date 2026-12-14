@@ -1144,6 +1144,36 @@ describe('N8nDropdownMenu', () => {
 			expect(queryByRole('menu')).not.toBeInTheDocument();
 		});
 
+		it('keeps the highlighted submenu as the active descendant after filtering', async () => {
+			const user = userEvent.setup();
+			const beta = {
+				id: 'beta',
+				label: 'Beta',
+				children: [{ id: 'child', label: 'Child' }],
+			};
+			const { findByRole, queryByRole, rerender } = render(DropdownMenu, {
+				props: {
+					items: [{ id: 'alpha', label: 'Alpha' }, beta],
+					modelValue: true,
+					searchable: true,
+				},
+			});
+
+			const search = await findByRole('textbox');
+			search.focus();
+			await user.keyboard('{ArrowDown}{ArrowDown}');
+			const submenu = await findByRole('menuitem', { name: 'Beta' });
+			expect(submenu.id).not.toBe('');
+			expect(search).toHaveAttribute('aria-activedescendant', submenu.id);
+
+			await user.keyboard('b');
+			await rerender({ items: [beta] });
+
+			expect(queryByRole('menuitem', { name: 'Alpha' })).not.toBeInTheDocument();
+			const filteredSubmenu = await findByRole('menuitem', { name: 'Beta' });
+			expect(search).toHaveAttribute('aria-activedescendant', filteredSubmenu.id);
+		});
+
 		it('should render search placeholder', async () => {
 			render(DropdownMenu, {
 				props: {
