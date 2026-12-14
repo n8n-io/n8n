@@ -1,3 +1,5 @@
+import '../../openapi-extend';
+
 import { jsonParse } from 'n8n-workflow';
 import { z } from 'zod';
 
@@ -125,7 +127,7 @@ const sortByValidator = z
 	.optional();
 
 export class ListFolderQueryDto extends Z.class({
-	resourceType: folderResourceTypeSchema.default('workflow'),
+	resourceType: folderResourceTypeSchema.prefault('workflow'),
 	filter: filterValidator,
 	skip: skipValidator,
 	take: takeValidator,

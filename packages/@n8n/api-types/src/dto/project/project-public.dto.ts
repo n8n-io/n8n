@@ -42,8 +42,8 @@ export const projectPublicSchema = z.object({
 	description: z.string().nullable().openapi(projectFieldDocs.description),
 	customTelemetryTags: z.array(projectCustomTelemetryTagPublicSchema),
 	creatorId: z.string().nullable().openapi(projectFieldDocs.creatorId),
-	createdAt: z.string().datetime().openapi(projectFieldDocs.createdAt),
-	updatedAt: z.string().datetime().openapi(projectFieldDocs.updatedAt),
+	createdAt: z.iso.datetime().openapi(projectFieldDocs.createdAt),
+	updatedAt: z.iso.datetime().openapi(projectFieldDocs.updatedAt),
 });
 
 export type ProjectPublic = z.infer<typeof projectPublicSchema>;

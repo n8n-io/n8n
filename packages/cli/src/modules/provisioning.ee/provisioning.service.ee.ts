@@ -24,7 +24,7 @@ import { GLOBAL_OWNER_ROLE_SLUG, isReservedGlobalRole } from '@n8n/permissions';
 import { Not, In } from '@n8n/typeorm';
 import { InstanceSettings } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
-import { ZodError } from 'zod';
+import { ZodError } from 'zod/v3';
 
 import { BadRequestError } from '@n8n/errors';
 import { ProjectService } from '@/services/project.service.ee';

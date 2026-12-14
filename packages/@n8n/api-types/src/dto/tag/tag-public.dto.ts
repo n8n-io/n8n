@@ -8,8 +8,8 @@ import { Z } from '../../zod-class';
 export const tagPublicSchema = z.object({
 	id: z.string().openapi(tagFieldDocs.id),
 	name: z.string().openapi(tagFieldDocs.name),
-	createdAt: z.string().datetime().openapi(tagFieldDocs.createdAt),
-	updatedAt: z.string().datetime().openapi(tagFieldDocs.updatedAt),
+	createdAt: z.iso.datetime().openapi(tagFieldDocs.createdAt),
+	updatedAt: z.iso.datetime().openapi(tagFieldDocs.updatedAt),
 });
 
 export class TagPublicDto extends Z.class(tagPublicSchema.shape) {}

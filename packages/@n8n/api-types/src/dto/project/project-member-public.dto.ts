@@ -17,8 +17,8 @@ export const projectMemberPublicSchema = z
 		email: z.string().openapi(projectMemberFieldDocs.email),
 		firstName: z.string().nullable().openapi(projectMemberFieldDocs.firstName),
 		lastName: z.string().nullable().openapi(projectMemberFieldDocs.lastName),
-		createdAt: z.string().datetime().openapi(projectMemberFieldDocs.createdAt),
-		updatedAt: z.string().datetime().openapi(projectMemberFieldDocs.updatedAt),
+		createdAt: z.iso.datetime().openapi(projectMemberFieldDocs.createdAt),
+		updatedAt: z.iso.datetime().openapi(projectMemberFieldDocs.updatedAt),
 		role: z.string().nullable().openapi(projectMemberFieldDocs.role),
 	})
 	.openapi(projectMemberDocs);

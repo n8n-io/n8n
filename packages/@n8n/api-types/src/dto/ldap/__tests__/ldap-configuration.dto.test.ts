@@ -129,7 +129,7 @@ describe('LDAP DTOs', () => {
 			const result = RunLdapSyncPublicDto.safeParse({ type: 'weekly' });
 			assert(!result.success, 'expected an out-of-enum sync type to fail');
 			expect(result.error.issues[0].path).toEqual(['type']);
-			expect(result.error.issues[0].code).toBe('invalid_enum_value');
+			expect(result.error.issues[0].code).toBe('invalid_value');
 		});
 
 		it('rejects empty body', () => {

@@ -13,7 +13,7 @@ import {
 import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ForbiddenError, UnexpectedError, UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { userHasScopes } from '@/permissions.ee/check-access';
 

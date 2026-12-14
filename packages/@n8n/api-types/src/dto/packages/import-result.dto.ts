@@ -330,13 +330,13 @@ export const importResultSchema = z.object({
 		.array(
 			z.discriminatedUnion('scope', [
 				z.object({
-					id: z.string().uuid(),
+					id: z.guid(),
 					scope: z.literal('project'),
 					projectId: z.string().min(1),
 					status: z.enum(['created', 'updated', 'deleted', 'skipped']),
 				}),
 				z.object({
-					id: z.string().uuid(),
+					id: z.guid(),
 					scope: z.enum(['instance', 'user']),
 					status: z.enum(['created', 'updated', 'deleted', 'skipped']),
 				}),

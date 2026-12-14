@@ -12,8 +12,8 @@ export const credentialSharedPublicSchema = z.object({
 	id: z.string(),
 	name: z.string(),
 	role: z.string(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: z.iso.datetime(),
+	updatedAt: z.iso.datetime(),
 });
 
 export const credentialPublicSchema = publicApiCredentialResponseSchema.extend({
@@ -22,8 +22,8 @@ export const credentialPublicSchema = publicApiCredentialResponseSchema.extend({
 		description: 'Plain text description of the credential, or null.',
 	}),
 	resolverId: z.string().nullable(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: z.iso.datetime(),
+	updatedAt: z.iso.datetime(),
 });
 
 export class CredentialPublicDto extends Z.class(credentialPublicSchema.shape) {}

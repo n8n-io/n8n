@@ -13,7 +13,7 @@ export const appBindingKeySchema = z
 
 const resourceIdSchema = z.string().min(1).max(36);
 
-function uniquePermissions<T extends string>(values: z.ZodEnum<[T, ...T[]]>) {
+function uniquePermissions<T extends string>(values: z.ZodEnum<{ [K in T]: K }>) {
 	return z
 		.array(values)
 		.min(1)
@@ -233,16 +233,16 @@ export type AppWorkflowRunResult = {
 
 export const appAgentChatRequestSchema = z.object({
 	message: z.string().min(1).max(8000),
-	sessionId: z.string().uuid(),
+	sessionId: z.guid(),
 });
 export type AppAgentChatRequest = z.infer<typeof appAgentChatRequestSchema>;
 
 export const appAgentResumeRequestSchema = z.object({
-	sessionId: z.string().uuid(),
+	sessionId: z.guid(),
 	runId: z.string().min(1),
 	toolCallId: z.string().min(1),
 	// Each interactive tool validates its own resume payload.
-	resumeData: z.unknown(),
+	resumeData: z.unknown().optional(),
 });
 export type AppAgentResumeRequest = z.infer<typeof appAgentResumeRequestSchema>;
 

@@ -1,6 +1,6 @@
 import { Z } from '@n8n/api-types';
 import { Container } from '@n8n/di';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ApiResponse } from '../api-response';
 import { ControllerRegistryMetadata } from '../controller-registry-metadata';

@@ -659,8 +659,8 @@ const toPublicItem = ({
 const cursorSchema = z
 	.object({
 		state: promotionReviewTabSchema,
-		updatedAt: z.string().datetime(),
-		id: z.string().uuid(),
+		updatedAt: z.iso.datetime(),
+		id: z.guid(),
 	})
 	.strict();
 type ReviewCursor = z.infer<typeof cursorSchema>;

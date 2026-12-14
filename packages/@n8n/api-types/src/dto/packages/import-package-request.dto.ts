@@ -58,7 +58,7 @@ const optionalFormId = z
 const optionalEnum = <const T extends [string, ...string[]]>(values: T, defaultValue: T[number]) =>
 	z.preprocess(
 		(value) => (typeof value === 'string' && value.trim().length === 0 ? undefined : value),
-		z.enum(values).optional().default(defaultValue),
+		z.enum(values).prefault(defaultValue),
 	);
 
 /**
@@ -112,7 +112,7 @@ function preferenceIdArray() {
 			if (value === undefined || !value.trim()) return undefined;
 			return parseIdArray(value, ctx, 'Preference IDs must be a JSON array of UUIDs.');
 		})
-		.pipe(z.array(z.string().uuid()).optional());
+		.pipe(z.array(z.guid()).optional());
 }
 
 export class ImportPackageRequestDto extends Z.class(

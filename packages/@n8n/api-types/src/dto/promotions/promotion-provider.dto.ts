@@ -135,7 +135,7 @@ const promotionSecretSchema = z.string().min(1);
 export const promotionGitSshKeyAuthInputSchema = z
 	.object({
 		authType: z.literal('ssh-key'),
-		keyType: promotionSshKeyTypeSchema.default('ed25519'),
+		keyType: promotionSshKeyTypeSchema.prefault('ed25519'),
 	})
 	.strict();
 
@@ -247,8 +247,8 @@ export const promotionProviderPublicSchema = z.object({
 	type: promotionProviderTypeSchema,
 	authType: promotionProviderAuthTypeSchema,
 	config: promotionProviderConfigSchema,
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: z.iso.datetime(),
+	updatedAt: z.iso.datetime(),
 });
 
 export class PromotionProviderPublicDto extends Z.class(promotionProviderPublicSchema.shape) {}

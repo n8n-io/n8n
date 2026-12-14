@@ -44,7 +44,7 @@ export class AiPreferenceListQueryDto extends Z.class({
 		)
 		.pipe(
 			z
-				.array(z.string().uuid({ message: 'Param `ids` must contain UUIDs' }))
+				.array(z.guid({ message: 'Param `ids` must contain UUIDs' }))
 				.min(1, { message: 'Param `ids` must name at least one id' })
 				.max(AI_PREFERENCES_MAX_IDS_FILTER)
 				.optional(),

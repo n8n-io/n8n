@@ -190,9 +190,9 @@ describe('McpSkillToolsService', () => {
 			const schemaOf = (name: string) =>
 				registered.find((tool) => tool.name === name)?.config.inputSchema as Record<
 					string,
-					z.ZodTypeAny
+					z.ZodType
 				>;
-			const createSkill = schemaOf('create_skill').skill as z.AnyZodObject;
+			const createSkill = schemaOf('create_skill').skill as z.ZodObject;
 			return {
 				create: createSkill.shape.instructions.description,
 				update: schemaOf('update_skill').instructions.description,

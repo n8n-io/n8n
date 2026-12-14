@@ -4,7 +4,7 @@ import { Post, RestController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { Response } from 'express';
 import { ErrorReporter } from 'n8n-core';
-import { z, ZodError } from 'zod';
+import { z, ZodError } from 'zod/v3';
 
 import { AuthError, BadRequestError } from '@n8n/errors';
 import { AuthlessRequest } from '@/requests';

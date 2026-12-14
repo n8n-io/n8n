@@ -198,8 +198,8 @@ const promotionEnvironmentFields = {
 		description:
 			'The linked team projects with their names, ordered by project ID. Always empty for scope instance.',
 	}),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: z.iso.datetime(),
+	updatedAt: z.iso.datetime(),
 };
 
 /**

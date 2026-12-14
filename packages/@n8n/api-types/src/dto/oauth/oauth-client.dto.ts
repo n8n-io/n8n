@@ -17,14 +17,14 @@ const oauthClientShape = {
 	redirectUris: z.array(z.string()),
 	grantTypes: z.array(z.string()),
 	tokenEndpointAuthMethod: z.string(),
-	createdAt: z.string().datetime(), // Using string for date serialization over HTTP
-	updatedAt: z.string().datetime(),
+	createdAt: z.iso.datetime(), // Using string for date serialization over HTTP
+	updatedAt: z.iso.datetime(),
 	/** Unix ms when the user granted access on the consent screen. */
 	grantedAt: z.number(),
 	/** Scopes granted on the consent screen. */
 	scopes: z.array(z.string()),
 	/** ISO time of the last instance MCP or trigger request with this grant; `null` if never used. */
-	lastUsedAt: z.string().datetime().nullable(),
+	lastUsedAt: z.iso.datetime().nullable(),
 	/** Consent owner; present only when listing with ownership=all. */
 	owner: oauthClientOwnerShape.optional(),
 };

@@ -57,8 +57,8 @@ export const sharedWorkflowPublicSchema = z.object({
 	workflowId: z.string(),
 	projectId: z.string(),
 	project: projectPublicSchema,
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: z.iso.datetime(),
+	updatedAt: z.iso.datetime(),
 });
 
 const workflowPublishHistoryPublicSchema = z.object({
@@ -67,7 +67,7 @@ const workflowPublishHistoryPublicSchema = z.object({
 	versionId: z.string().nullable(),
 	event: z.enum(['activated', 'deactivated']),
 	userId: z.string().nullable(),
-	createdAt: z.string().datetime(),
+	createdAt: z.iso.datetime(),
 });
 
 export const activeWorkflowVersionPublicSchema = z.object({
@@ -80,8 +80,8 @@ export const activeWorkflowVersionPublicSchema = z.object({
 	name: z.string().nullable(),
 	description: z.string().nullable(),
 	autosaved: z.boolean(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: z.iso.datetime(),
+	updatedAt: z.iso.datetime(),
 	workflowPublishHistory: z.array(workflowPublishHistoryPublicSchema),
 });
 
@@ -91,8 +91,8 @@ export const workflowPublicSchema = z.object({
 	description: z.string().nullable(),
 	active: z.boolean().openapi(workflowActiveDeprecationDocs),
 	activeVersionId: z.string().nullable(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: z.iso.datetime(),
+	updatedAt: z.iso.datetime(),
 	isArchived: z.boolean(),
 	versionId: z.string(),
 	versionCounter: z.number(),
@@ -116,8 +116,8 @@ export const workflowParentFolderPublicSchema = z.object({
 	id: z.string(),
 	name: z.string(),
 	parentFolderId: z.string().nullable(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: z.iso.datetime(),
+	updatedAt: z.iso.datetime(),
 });
 
 export const workflowParentFolderRefPublicSchema = workflowParentFolderPublicSchema.pick({

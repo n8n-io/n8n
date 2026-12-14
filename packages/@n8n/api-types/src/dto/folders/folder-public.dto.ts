@@ -56,8 +56,8 @@ export const folderPublicSchema = z.object({
 	id: z.string().openapi(folderFieldDocs.id),
 	name: z.string().optional().openapi(folderFieldDocs.name),
 	parentFolderId: z.string().nullable().optional().openapi(folderFieldDocs.parentFolderId),
-	createdAt: z.string().datetime().optional().openapi(folderFieldDocs.createdAt),
-	updatedAt: z.string().datetime().optional().openapi(folderFieldDocs.updatedAt),
+	createdAt: z.iso.datetime().optional().openapi(folderFieldDocs.createdAt),
+	updatedAt: z.iso.datetime().optional().openapi(folderFieldDocs.updatedAt),
 	homeProject: folderProjectPublicSchema.optional(),
 	parentFolder: folderParentPublicSchema.nullable().optional(),
 	tags: z.array(folderTagPublicSchema).optional(),
@@ -95,8 +95,8 @@ const folderCorePublicShape = {
 	id: z.string().openapi(folderFieldDocs.id),
 	name: z.string().openapi(folderFieldDocs.name),
 	parentFolderId: z.string().nullable().openapi(folderFieldDocs.parentFolderId),
-	createdAt: z.string().datetime().openapi(folderFieldDocs.createdAt),
-	updatedAt: z.string().datetime().openapi(folderFieldDocs.updatedAt),
+	createdAt: z.iso.datetime().openapi(folderFieldDocs.createdAt),
+	updatedAt: z.iso.datetime().openapi(folderFieldDocs.updatedAt),
 };
 
 export class UpdatedFolderPublicDto extends Z.class(folderCorePublicShape, { strict: true }) {}

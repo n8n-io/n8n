@@ -10,8 +10,8 @@ export const roleMappingRulePublicSchema = z.object({
 	type: z.enum(['instance', 'project']),
 	order: z.number().int(),
 	projectIds: z.array(z.string()),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: z.iso.datetime(),
+	updatedAt: z.iso.datetime(),
 });
 
 export class RoleMappingRulePublicDto extends Z.class(roleMappingRulePublicSchema.shape) {}

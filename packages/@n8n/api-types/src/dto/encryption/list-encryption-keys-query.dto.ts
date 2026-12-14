@@ -22,6 +22,6 @@ export class ListEncryptionKeysQueryDto extends Z.class({
 			message: `sortBy must be one of: ${ENCRYPTION_KEYS_SORT_OPTIONS.join(', ')}`,
 		})
 		.optional(),
-	activatedFrom: z.string().datetime({ offset: true }).optional(),
-	activatedTo: z.string().datetime({ offset: true }).optional(),
+	activatedFrom: z.iso.datetime({ offset: true }).optional(),
+	activatedTo: z.iso.datetime({ offset: true }).optional(),
 }) {}

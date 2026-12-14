@@ -1,5 +1,5 @@
 import { tool } from '@langchain/core/tools';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ValidationError, ToolExecutionError } from '@/errors';
 import { prompt } from '@/prompts/builder';

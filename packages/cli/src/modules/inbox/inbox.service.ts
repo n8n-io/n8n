@@ -32,7 +32,7 @@ const cursorSchema = z
 		state: inboxStateSchema,
 		category: inboxCategorySchema.optional(),
 		after: z.object({
-			updatedAt: z.string().datetime(),
+			updatedAt: z.iso.datetime(),
 			type: inboxSourceTypeSchema,
 			id: z.string().min(1).max(128),
 		}),

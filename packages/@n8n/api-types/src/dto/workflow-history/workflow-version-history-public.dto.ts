@@ -9,8 +9,8 @@ import { Z } from '../../zod-class';
 export const workflowVersionListItemPublicSchema = workflowHistoryListItemSchema
 	.omit({ autosaved: true })
 	.extend({
-		createdAt: z.string().datetime(),
-		updatedAt: z.string().datetime(),
+		createdAt: z.iso.datetime(),
+		updatedAt: z.iso.datetime(),
 	});
 
 export class WorkflowVersionHistoryListPublicDto extends Z.class({

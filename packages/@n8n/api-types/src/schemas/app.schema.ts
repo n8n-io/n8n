@@ -21,34 +21,34 @@ export const appBuildStatusSchema = z.enum(['queued', 'running', 'succeeded', 'f
 export type AppBuildStatus = z.infer<typeof appBuildStatusSchema>;
 
 export const appSchema = z.object({
-	id: z.string().uuid(),
+	id: z.guid(),
 	projectId: z.string(),
 	name: appNameSchema,
 	namespace: appNamespaceSchema,
-	draftVersionId: z.string().uuid().nullable(),
-	publishedVersionId: z.string().uuid().nullable(),
-	publishedUrl: z.string().url().nullable(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	draftVersionId: z.guid().nullable(),
+	publishedVersionId: z.guid().nullable(),
+	publishedUrl: z.url().nullable(),
+	createdAt: z.iso.datetime(),
+	updatedAt: z.iso.datetime(),
 });
 export type AppResponse = z.infer<typeof appSchema>;
 
 export const appVersionSchema = z.object({
-	id: z.string().uuid(),
+	id: z.guid(),
 	appId: appSchema.shape.id,
 	label: z.string().max(255).nullable(),
 	description: z.string().nullable(),
 	sourceArtifactId: z.number().int().positive(),
 	bundleArtifactId: z.number().int().positive().nullable(),
 	buildStatus: appBuildStatusSchema,
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: z.iso.datetime(),
+	updatedAt: z.iso.datetime(),
 });
 export type AppVersionResponse = z.infer<typeof appVersionSchema>;
 
 export const appPreviewResponseSchema = z.object({
-	url: z.string().url(),
-	authorizeUrl: z.string().url(),
+	url: z.url(),
+	authorizeUrl: z.url(),
 });
 export type AppPreviewResponse = z.infer<typeof appPreviewResponseSchema>;
 
@@ -79,10 +79,10 @@ export const appInspectorEventSchema = z.discriminatedUnion('type', [
 export type AppInspectorEvent = z.infer<typeof appInspectorEventSchema>;
 
 export const appBuildResponseSchema = z.object({
-	versionId: z.string().uuid(),
+	versionId: z.guid(),
 	status: appBuildStatusSchema,
 	attempts: z.number().int().nonnegative(),
-	statusUpdatedAt: z.string().datetime().nullable(),
+	statusUpdatedAt: z.iso.datetime().nullable(),
 	diagnostics: z
 		.object({
 			stage: z.enum(['source', 'sandbox', 'install', 'build', 'validate', 'store']),

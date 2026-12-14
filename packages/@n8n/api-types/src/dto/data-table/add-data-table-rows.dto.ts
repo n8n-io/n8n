@@ -9,5 +9,5 @@ import { Z } from '../../zod-class';
 
 export class AddDataTableRowsDto extends Z.class({
 	data: z.array(z.record(dataTableColumnNameSchema, dataTableColumnValueSchema)),
-	returnType: insertRowReturnType.optional().default('count'),
+	returnType: insertRowReturnType.prefault('count'),
 }) {}

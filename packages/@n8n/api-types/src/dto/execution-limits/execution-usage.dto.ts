@@ -13,12 +13,12 @@ const executionUsageShape = {
 		description: 'The period over which executions are counted.',
 		example: 'month',
 	}),
-	periodStart: z.string().date().openapi({
+	periodStart: z.iso.date().openapi({
 		format: 'date',
 		description: 'The first UTC day of the current period.',
 		example: '2026-11-01',
 	}),
-	resetsAt: z.string().datetime().openapi({
+	resetsAt: z.iso.datetime().openapi({
 		description: 'Start of the next period, at 00:00 UTC.',
 		example: '2026-12-01T00:00:00.000Z',
 	}),

@@ -12,7 +12,7 @@ import { OperationalError, UserError } from '@n8n/errors';
 import type { AffectedResource, CallToolResult } from '@n8n/mcp-browser';
 import type { JSONSchema7, JSONSchema7Definition } from 'json-schema';
 import { tmpdir } from 'node:os';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	safeErrorDetails,

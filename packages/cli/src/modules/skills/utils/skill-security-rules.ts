@@ -472,7 +472,7 @@ function stringsIn(value: unknown): string[] {
 }
 
 /** Issues under `references` name the file. Every other field is in SKILL.md. */
-function fileOfIssue(content: SkillContent, path: Array<string | number>): string {
+function fileOfIssue(content: SkillContent, path: readonly PropertyKey[]): string {
 	const [field, index] = path;
 	if (field === 'references' && typeof index === 'number') {
 		return content.files[index]?.path ?? SKILL_MD;

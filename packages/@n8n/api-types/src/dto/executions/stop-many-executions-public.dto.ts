@@ -34,11 +34,11 @@ export class StopManyExecutionsPublicDto extends Z.class({
 				'omitting it.',
 			example: '2tUt1wbLX592XDdX',
 		}),
-	startedAfter: z.string().datetime({ offset: true }).optional().openapi({
+	startedAfter: z.iso.datetime({ offset: true }).optional().openapi({
 		description: 'Only stop executions that started after this time.',
 		example: '2024-01-01T00:00:00.000Z',
 	}),
-	startedBefore: z.string().datetime({ offset: true }).optional().openapi({
+	startedBefore: z.iso.datetime({ offset: true }).optional().openapi({
 		description: 'Only stop executions that started before this time.',
 		example: '2024-12-31T23:59:59.999Z',
 	}),

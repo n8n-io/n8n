@@ -18,8 +18,8 @@ const upsertDataTableRowShape = {
 		.refine((obj) => Object.keys(obj).length > 0, {
 			message: 'data must not be empty',
 		}),
-	returnData: z.boolean().optional().default(false),
-	dryRun: z.boolean().optional().default(false),
+	returnData: z.boolean().prefault(false),
+	dryRun: z.boolean().prefault(false),
 };
 
 export class UpsertDataTableRowDto extends Z.class(upsertDataTableRowShape) {}

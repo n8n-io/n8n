@@ -1,5 +1,5 @@
 import type { ModelMessage, ToolSet } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { Tool } from '../../../sdk/tool';
 import type { AgentRuntimeConfig } from '../../../types/runtime/agent-runtime';
