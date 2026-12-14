@@ -941,7 +941,7 @@ export function createModel(
 	);
 	return typeof model === 'string'
 		? model
-		: withModelUsageReporting(model, provider, modelUsageCredential);
+		: withModelUsageReporting(model, provider, modelUsageCredential, rawId);
 }
 
 /**

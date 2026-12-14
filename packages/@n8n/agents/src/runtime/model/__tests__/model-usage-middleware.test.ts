@@ -164,4 +164,149 @@ describe('withModelUsageReporting', () => {
 
 		expect(withModelUsageReporting(model)).toBe(model);
 	});
+
+	describe('a stopped stream', () => {
+		// Anthropic sends its usage as the stream grows: input and cache at the start,
+		// cumulative output in each delta.
+		const stoppedParts: MockStreamPart[] = [
+			{ type: 'stream-start', warnings: [] },
+			{ type: 'response-metadata', id: 'msg_3', modelId: 'claude-x-20260101' },
+			{
+				type: 'raw',
+				rawValue: {
+					type: 'message_start',
+					message: {
+						usage: {
+							input_tokens: 20,
+							cache_read_input_tokens: 80,
+							cache_creation_input_tokens: 0,
+							output_tokens: 1,
+						},
+					},
+				},
+			},
+			{ type: 'text-start', id: 'txt-1' },
+			{ type: 'raw', rawValue: { type: 'message_delta', usage: { output_tokens: 9 } } },
+			{ type: 'text-delta', id: 'txt-1', delta: 'Hel' },
+		];
+
+		const streamingModel = (stream: () => ReadableStream<MockStreamPart>) => {
+			let options: Parameters<MockLanguageModelV3['doStream']>[0] | undefined;
+			const model = new MockLanguageModelV3({
+				provider: 'anthropic.messages',
+				modelId: 'claude-x',
+				doStream: async (callOptions) => {
+					options = callOptions;
+					return { stream: stream() };
+				},
+			});
+			return { model, providerOptions: () => options };
+		};
+
+		const anthropicModel = (stream: () => ReadableStream<MockStreamPart>) => {
+			const { model, providerOptions } = streamingModel(stream);
+			const wrapped = withModelUsageReporting(
+				model,
+				'anthropic',
+				{ id: 'cred-1' },
+				'anthropic/claude-x',
+			) as MockLanguageModelV3;
+			return { wrapped, providerOptions };
+		};
+
+		const recovered = expect.objectContaining({
+			provider: 'anthropic',
+			model: 'claude-x-20260101',
+			providerResponseId: 'msg_3',
+			inputTokens: 100,
+			outputTokens: 9,
+			cacheReadTokens: 80,
+			cacheWriteTokens: 0,
+			credential: { id: 'cred-1' },
+		});
+
+		it('reports the usage streamed so far when the consumer stops the stream', async () => {
+			const { wrapped } = anthropicModel(() => convertArrayToReadableStream(stoppedParts));
+			const { stream } = await wrapped.doStream({ prompt: [] } as never);
+			const reader = stream.getReader();
+
+			const seen: string[] = [];
+			for (let i = 0; i < 4; i++) seen.push((await reader.read()).value?.type ?? 'done');
+			await reader.cancel();
+
+			expect(seen).toEqual(['stream-start', 'response-metadata', 'text-start', 'text-delta']);
+			expect(records).toEqual([recovered]);
+		});
+
+		it('reports the usage streamed so far when the provider stream fails, and keeps the error', async () => {
+			const { wrapped } = anthropicModel(() => {
+				// Fails after the parts are read, as an aborted request does.
+				let index = 0;
+				return new ReadableStream<MockStreamPart>({
+					pull(controller) {
+						if (index < stoppedParts.length) controller.enqueue(stoppedParts[index++]);
+						else controller.error(new Error('aborted'));
+					},
+				});
+			});
+			const { stream } = await wrapped.doStream({ prompt: [] } as never);
+			const reader = stream.getReader();
+
+			await expect(
+				(async () => {
+					while (!(await reader.read()).done) {}
+				})(),
+			).rejects.toThrow('aborted');
+			expect(records).toEqual([recovered]);
+		});
+
+		it('asks the provider for raw chunks but keeps them out of a stream that did not ask for them', async () => {
+			const { wrapped, providerOptions } = anthropicModel(() =>
+				convertArrayToReadableStream(streamParts()),
+			);
+
+			const result = streamText({ model: wrapped, prompt: 'hi' });
+			const parts: string[] = [];
+			for await (const part of result.fullStream) parts.push(part.type);
+
+			expect(providerOptions()?.includeRawChunks).toBe(true);
+			expect(parts).not.toContain('raw');
+		});
+
+		it('keeps the raw chunks for a caller that asked for them', async () => {
+			const { wrapped } = anthropicModel(() => convertArrayToReadableStream(stoppedParts));
+			const { stream } = await wrapped.doStream({ prompt: [], includeRawChunks: true } as never);
+
+			const types: string[] = [];
+			const reader = stream.getReader();
+			for (let next = await reader.read(); !next.done; next = await reader.read()) {
+				types.push(next.value.type);
+			}
+
+			expect(types.filter((type) => type === 'raw')).toHaveLength(2);
+		});
+
+		it('reports a finished stream once, from its finish part', async () => {
+			const { wrapped } = anthropicModel(() =>
+				convertArrayToReadableStream([...stoppedParts, ...streamParts().slice(-1)]),
+			);
+
+			await streamText({ model: wrapped, prompt: 'hi' }).consumeStream();
+
+			expect(records).toHaveLength(1);
+			expect(records[0].inputTokens).toBe(120);
+		});
+
+		it('does not ask a provider without streamed usage for raw chunks', async () => {
+			const { model, providerOptions } = streamingModel(() =>
+				convertArrayToReadableStream(streamParts()),
+			);
+			const wrapped = withModelUsageReporting(model, 'openai', undefined, 'openai/gpt-5');
+
+			await streamText({ model: wrapped, prompt: 'hi' }).consumeStream();
+
+			expect(providerOptions()?.includeRawChunks).toBeFalsy();
+			expect(records).toHaveLength(1);
+		});
+	});
 });
