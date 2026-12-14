@@ -103,6 +103,11 @@ export type EditorEnabledFeatures = Partial<Record<EditorFeature, boolean>> & {
 	/** Show missing credentials as setup warnings in hosts with a setup panel. */
 	credentialSetupWarnings?: boolean;
 	showNodeIssues?: boolean;
+	/** Hosts that show a past run set this. The listed types are the ones the run was blocked for. */
+	pastRun?: {
+		blockedNodeTypes: readonly string[];
+		blockedCredentialTypes: readonly string[];
+	};
 };
 export const EditorEnabledFeaturesKey: InjectionKey<Readonly<Ref<EditorEnabledFeatures>>> =
 	Symbol('EditorEnabledFeatures');
