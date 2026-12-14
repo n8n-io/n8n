@@ -41,6 +41,7 @@ export function getPseudoElementProperty(
 	property: string,
 ): string {
 	let value = '';
+	const longestFirst = [...pseudoElements].sort((a, b) => b.length - a.length);
 
 	const visitRules = (rules: CSSRuleList) => {
 		for (const rule of rules) {
@@ -50,7 +51,7 @@ export function getPseudoElementProperty(
 
 				for (const rawSelector of rule.selectorText.split(',')) {
 					const selector = rawSelector.trim();
-					const pseudoElement = pseudoElements.find((suffix) => selector.endsWith(suffix));
+					const pseudoElement = longestFirst.find((suffix) => selector.endsWith(suffix));
 					if (!pseudoElement) continue;
 					const baseSelector = selector.slice(0, -pseudoElement.length).trim();
 					if (!baseSelector) continue;
