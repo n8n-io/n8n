@@ -4,14 +4,22 @@ import {
 	type AgentConfigValidationIssue,
 	type AgentJsonTaskConfig,
 } from '@n8n/api-types';
-import { N8nButton, N8nIcon, N8nSwitch, N8nText, N8nTooltip } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nHoverCard,
+	N8nIcon,
+	N8nSwitch,
+	N8nText,
+	N8nTooltip,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import AgentChatChip from './AgentChatChip.vue';
 import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggestedIcons.vue';
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
+import { useAgentWorkflowCallers } from '../composables/useAgentWorkflowCallers';
 import { describeSchedule, summarizeSchedule } from '../utils/scheduleBuilder';
 import type { AgentTriggerChannelItem } from './AgentTriggersList.types';
 import type { AgentScheduleTestTargets, AgentTaskTestRequest } from '../types';
@@ -86,6 +94,23 @@ const { taskRows, taskErrorMessage, removingTaskId, toggleTask, reloadTasks } = 
 	onPreview: (request) => emit('preview-task', request),
 	onTestTargetsChange: (targets) => emit('update:test-targets', targets),
 });
+
+const { workflowCallers, workflowCallersErrorMessage, openWorkflowCaller } =
+	useAgentWorkflowCallers({
+		projectId: () => props.projectId,
+		agentId: () => props.agentId,
+		reloadKey: () => props.reloadKey,
+		agentUnsaved: () => props.agentUnsaved,
+	});
+
+/** More callers than this stack into one row, with the full list in a hover card. */
+const WORKFLOW_CALLERS_STACK_THRESHOLD = 3;
+
+const isWorkflowCallersListOpen = ref(false);
+
+const stackWorkflowCallers = computed(
+	() => workflowCallers.value.length > WORKFLOW_CALLERS_STACK_THRESHOLD,
+);
 
 /**
  * How users reach the agent leads when the channel has a mention model. Else the
@@ -310,6 +335,135 @@ defineExpose({ reloadTasks });
 			<li v-if="taskErrorMessage" :class="$style.item">
 				<N8nText size="small" :class="$style.error">{{ taskErrorMessage }}</N8nText>
 			</li>
+
+			<li v-if="stackWorkflowCallers" :class="[$style.item, $style.stackedRow]">
+				<N8nIcon icon="workflow" :size="16" :class="$style.icon" />
+				<span :class="$style.text">
+					<N8nText :class="$style.title" size="medium" bold color="text-dark">
+						{{ i18n.baseText('agents.builder.triggers.workflow.from') }}
+					</N8nText>
+					<N8nHoverCard
+						v-model:open="isWorkflowCallersListOpen"
+						:open-delay="200"
+						:close-delay="100"
+						side="bottom"
+						align="start"
+						max-width="20rem"
+						max-height="15rem"
+						enable-scrolling
+					>
+						<template #trigger>
+							<!-- A button, so a click or the keyboard also opens the list. -->
+							<button
+								type="button"
+								:class="$style.stackTrigger"
+								aria-haspopup="true"
+								:aria-expanded="isWorkflowCallersListOpen"
+								data-testid="agent-triggers-workflow-stack"
+								@click="isWorkflowCallersListOpen = !isWorkflowCallersListOpen"
+							>
+								<N8nText size="medium" bold color="text-dark">
+									{{
+										i18n.baseText('agents.builder.triggers.workflow.count', {
+											adjustToNumber: workflowCallers.length,
+											interpolate: { count: String(workflowCallers.length) },
+										})
+									}}
+								</N8nText>
+							</button>
+						</template>
+						<template #content="{ close }">
+							<ul :class="$style.stackList" data-testid="agent-triggers-workflow-stack-list">
+								<li v-for="workflowCaller in workflowCallers" :key="workflowCaller.workflowId">
+									<button
+										type="button"
+										:class="[
+											$style.item,
+											$style.button,
+											{ [$style.deactivated]: !workflowCaller.published },
+										]"
+										:aria-description="
+											workflowCaller.published
+												? undefined
+												: i18n.baseText('agents.builder.triggers.workflow.unpublished')
+										"
+										data-testid="agent-triggers-workflow"
+										@click="
+											openWorkflowCaller(workflowCaller);
+											close();
+										"
+									>
+										<N8nIcon icon="workflow" :size="16" :class="$style.icon" />
+										<span :class="$style.text">
+											<N8nText :class="$style.title" size="medium" bold color="text-dark">
+												{{ workflowCaller.workflowName }}
+											</N8nText>
+										</span>
+										<N8nIcon
+											icon="square-arrow-out-up-right"
+											:size="14"
+											:class="$style.openIcon"
+											aria-hidden="true"
+										/>
+									</button>
+								</li>
+							</ul>
+						</template>
+					</N8nHoverCard>
+					<N8nText :class="$style.source" size="medium" bold color="text-light">
+						{{ i18n.baseText('agents.builder.triggers.workflow.source') }}
+					</N8nText>
+				</span>
+			</li>
+
+			<template v-else>
+				<li
+					v-for="workflowCaller in workflowCallers"
+					:key="workflowCaller.workflowId"
+					:class="$style.row"
+				>
+					<button
+						type="button"
+						:class="[
+							$style.item,
+							$style.button,
+							{ [$style.deactivated]: !workflowCaller.published },
+						]"
+						:aria-description="
+							workflowCaller.published
+								? undefined
+								: i18n.baseText('agents.builder.triggers.workflow.unpublished')
+						"
+						data-testid="agent-triggers-workflow"
+						@click="openWorkflowCaller(workflowCaller)"
+					>
+						<N8nIcon icon="workflow" :size="16" :class="$style.icon" />
+						<span :class="$style.text">
+							<N8nText :class="$style.title" size="medium" bold color="text-dark">
+								{{
+									i18n.baseText('agents.builder.triggers.workflow.title', {
+										interpolate: { workflow: workflowCaller.workflowName },
+									})
+								}}
+							</N8nText>
+							<N8nText :class="$style.source" size="medium" bold color="text-light">
+								{{ i18n.baseText('agents.builder.triggers.workflow.source') }}
+							</N8nText>
+						</span>
+						<N8nIcon
+							icon="square-arrow-out-up-right"
+							:size="14"
+							:class="$style.openIcon"
+							aria-hidden="true"
+							data-testid="agent-triggers-workflow-open-icon"
+						/>
+					</button>
+				</li>
+			</template>
+
+			<li v-if="workflowCallersErrorMessage" :class="$style.item">
+				<N8nText size="small" :class="$style.error">{{ workflowCallersErrorMessage }}</N8nText>
+			</li>
 		</ul>
 
 		<div :class="$style.addRow">
@@ -445,6 +599,45 @@ defineExpose({ reloadTasks });
 
 .deactivated {
 	opacity: 0.5;
+}
+
+.stackedRow {
+	/** Only the count opens the list, so the row itself has no hover state. */
+	cursor: default;
+}
+
+.stackTrigger {
+	flex-shrink: 0;
+	padding: 0;
+	border: none;
+	background: transparent;
+	cursor: pointer;
+	text-decoration: underline dotted;
+	text-underline-offset: 2px;
+
+	&:focus-visible {
+		@include focus.focus-ring;
+	}
+}
+
+.stackList {
+	list-style: none;
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--5xs);
+	padding: var(--spacing--4xs);
+}
+
+/** Shows that the row opens in a new tab. Hidden until hover or keyboard focus. */
+.openIcon {
+	flex-shrink: 0;
+	color: var(--text-color--subtler);
+	opacity: 0;
+
+	.button:hover &,
+	.button:focus-visible & {
+		opacity: 1;
+	}
 }
 
 .invalid .title {

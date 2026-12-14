@@ -1,4 +1,9 @@
-import type { AgentConfigValidationIssue, AgentJsonTaskConfig, AgentTaskDto } from '@n8n/api-types';
+import type {
+	AgentCallerWorkflow,
+	AgentConfigValidationIssue,
+	AgentJsonTaskConfig,
+	AgentTaskDto,
+} from '@n8n/api-types';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -33,9 +38,19 @@ vi.mock('@/app/stores/ui.store', () => ({
 }));
 
 const getAgentTasksSpy = vi.fn();
+const getAgentWorkflowCallersSpy = vi.fn();
 vi.mock('../composables/useAgentApi', () => ({
 	getAgentTasks: (...args: unknown[]) => getAgentTasksSpy(...args),
+	getAgentWorkflowCallers: (...args: unknown[]) => getAgentWorkflowCallersSpy(...args),
 	deleteAgentTask: vi.fn(),
+}));
+
+vi.mock('vue-router', () => ({
+	useRouter: () => ({
+		resolve: (to: { params: { workflowId: string } }) => ({
+			href: `/workflow/${to.params.workflowId}`,
+		}),
+	}),
 }));
 
 vi.mock('@n8n/design-system', async (importOriginal) => {
@@ -87,6 +102,14 @@ function makeChannel(overrides: Partial<AgentTriggerChannelItem> = {}): AgentTri
 	};
 }
 
+function makeCallers(count: number): AgentCallerWorkflow[] {
+	return Array.from({ length: count }, (_, index) => ({
+		workflowId: `wf-${index + 1}`,
+		workflowName: `Workflow ${index + 1}`,
+		published: true,
+	}));
+}
+
 function mountList(props: Record<string, unknown> = {}) {
 	return mount(AgentTriggersList, {
 		props: { channels: [], projectId: 'project-id', agentId: 'agent-id', ...props },
@@ -95,6 +118,12 @@ function mountList(props: Record<string, unknown> = {}) {
 				N8nIcon: { template: '<span />' },
 				N8nText: { template: '<span><slot /></span>' },
 				N8nTooltip: { template: '<span><slot /><slot name="content" /></span>' },
+				N8nHoverCard: {
+					props: ['open'],
+					emits: ['update:open'],
+					template:
+						'<span><slot name="trigger" /><slot v-if="open" name="content" :close="() => $emit(\'update:open\', false)" /></span>',
+				},
 			},
 		},
 	});
@@ -104,6 +133,7 @@ describe('AgentTriggersList', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		getAgentTasksSpy.mockResolvedValue([]);
+		getAgentWorkflowCallersSpy.mockResolvedValue([]);
 	});
 
 	describe('channels', () => {
@@ -287,6 +317,92 @@ describe('AgentTriggersList', () => {
 				expect.objectContaining({ id: 'task-1', enabled: true }),
 			);
 			expect(openModalWithDataSpy).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('workflows', () => {
+		it('shows a row for each workflow that messages the agent', async () => {
+			getAgentWorkflowCallersSpy.mockResolvedValue([
+				{ workflowId: 'wf-1', workflowName: 'Lead enrichment', published: true },
+				{ workflowId: 'wf-2', workflowName: 'Weekly digest', published: false },
+			]);
+			const wrapper = mountList();
+			await flushPromises();
+
+			const rows = wrapper.findAll('[data-testid="agent-triggers-workflow"]');
+			expect(rows.map((row) => row.text())).toEqual([
+				'agents.builder.triggers.workflow.title:{"workflow":"Lead enrichment"}agents.builder.triggers.workflow.source',
+				'agents.builder.triggers.workflow.title:{"workflow":"Weekly digest"}agents.builder.triggers.workflow.source',
+			]);
+			expect(rows[1].attributes('aria-description')).toBe(
+				'agents.builder.triggers.workflow.unpublished',
+			);
+		});
+
+		it('opens the workflow in a new tab on click', async () => {
+			getAgentWorkflowCallersSpy.mockResolvedValue([
+				{ workflowId: 'wf-1', workflowName: 'Lead enrichment', published: true },
+			]);
+			const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
+			const wrapper = mountList();
+			await flushPromises();
+
+			await wrapper.find('[data-testid="agent-triggers-workflow"]').trigger('click');
+
+			expect(openSpy).toHaveBeenCalledWith('/workflow/wf-1', '_blank', 'noopener');
+			openSpy.mockRestore();
+		});
+
+		it('shows one row for each workflow when there are 3 or fewer', async () => {
+			getAgentWorkflowCallersSpy.mockResolvedValue(makeCallers(3));
+			const wrapper = mountList();
+			await flushPromises();
+
+			expect(wrapper.findAll('[data-testid="agent-triggers-workflow"]')).toHaveLength(3);
+			expect(wrapper.find('[data-testid="agent-triggers-workflow-stack"]').exists()).toBe(false);
+		});
+
+		it('stacks more than 3 workflows into one row with a count', async () => {
+			getAgentWorkflowCallersSpy.mockResolvedValue(makeCallers(4));
+			const wrapper = mountList();
+			await flushPromises();
+
+			const stack = wrapper.find('[data-testid="agent-triggers-workflow-stack"]');
+			expect(stack.text()).toBe('agents.builder.triggers.workflow.count:{"count":"4"}');
+			expect(wrapper.text()).toContain('agents.builder.triggers.workflow.from');
+			expect(wrapper.findAll('[data-testid="agent-triggers-workflow"]')).toHaveLength(0);
+		});
+
+		it('lists the stacked workflows when the count is clicked, and opens one on click', async () => {
+			getAgentWorkflowCallersSpy.mockResolvedValue(makeCallers(4));
+			const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
+			const wrapper = mountList();
+			await flushPromises();
+
+			const stack = wrapper.find('[data-testid="agent-triggers-workflow-stack"]');
+			await stack.trigger('click');
+			expect(stack.attributes('aria-expanded')).toBe('true');
+
+			const rows = wrapper.findAll('[data-testid="agent-triggers-workflow"]');
+			expect(rows.map((row) => row.text())).toEqual([
+				'Workflow 1',
+				'Workflow 2',
+				'Workflow 3',
+				'Workflow 4',
+			]);
+			await rows[2].trigger('click');
+
+			expect(openSpy).toHaveBeenCalledWith('/workflow/wf-3', '_blank', 'noopener');
+			expect(stack.attributes('aria-expanded')).toBe('false');
+			openSpy.mockRestore();
+		});
+
+		it('shows the load error', async () => {
+			getAgentWorkflowCallersSpy.mockRejectedValue(new Error('Could not load'));
+			const wrapper = mountList();
+			await flushPromises();
+
+			expect(wrapper.text()).toContain('Could not load');
 		});
 	});
 
