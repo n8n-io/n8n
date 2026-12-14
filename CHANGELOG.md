@@ -1,3 +1,12 @@
+## [3.5.7](https://github.com/n8n-io/n8n/compare/n8n@3.5.6...n8n@3.5.7) (2026-12-11)
+
+
+### Bug Fixes
+
+* **core:** Upgrade cron-parser to 5.10.7 and cap cron expression ([#47105](https://github.com/n8n-io/n8n/issues/47105)) ([1b21660](https://github.com/n8n-io/n8n/commit/1b216602562fe19af3eed0343d0413382ab1fe52))
+* **editor:** Upgrade markdown-it to 14.3.3 ([#47072](https://github.com/n8n-io/n8n/issues/47072)) ([04395cd](https://github.com/n8n-io/n8n/commit/04395cd74611277b97cfdf76a02d18cdb9705bfe))
+
+
 ## [3.5.6](https://github.com/n8n-io/n8n/compare/n8n@3.5.5...n8n@3.5.6) (2026-12-10)
 
 

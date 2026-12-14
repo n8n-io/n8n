@@ -1,6 +1,6 @@
 {
   "name": "n8n-core",
-  "version": "3.5.5",
+  "version": "3.5.6",
   "description": "Core functionality of n8n",
   "main": "dist/index",
   "types": "dist/index.d.ts",
