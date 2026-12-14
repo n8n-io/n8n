@@ -429,8 +429,14 @@ describe('derivePackage', () => {
 								credentialNode('c-missing'),
 								dataTableNode('T'),
 								executeWorkflowNode('sub-1', 'Helper'),
+								executeWorkflowNode('sub-2', 'Report'),
 							],
 						}),
+					}),
+					inventoryWorkflow({
+						id: 'sub-2',
+						name: 'Report',
+						path: 'projects/p1/workflows/sub-2/workflow.json',
 					}),
 				],
 			}),
@@ -439,10 +445,10 @@ describe('derivePackage', () => {
 			{
 				credentials: new Map([['c-missing', 'GitHub key']]),
 				dataTables: new Map([['T', 'Orders']]),
-				// A file on the branch names the workflow, so this name does not count.
+				// The branch holds a file for sub-2, so its committed name does not count.
 				workflows: new Map([
 					['sub-1', 'Notify'],
-					['Y', 'Old name'],
+					['sub-2', 'Old name'],
 				]),
 			},
 		);
@@ -454,6 +460,7 @@ describe('derivePackage', () => {
 		expect(manifest.requirements?.dataTables?.[0]).toMatchObject({ id: 'T', name: 'Orders' });
 		expect(manifest.requirements?.workflows).toEqual([
 			{ id: 'sub-1', name: 'Notify', usedBy: [{ kind: 'workflow', id: 'Y' }] },
+			{ id: 'sub-2', name: 'Report', usedBy: [{ kind: 'workflow', id: 'Y' }] },
 		]);
 	});
 });
