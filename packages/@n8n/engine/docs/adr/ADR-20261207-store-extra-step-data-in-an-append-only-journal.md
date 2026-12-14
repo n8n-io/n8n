@@ -49,7 +49,10 @@ purpose.
    the read API of the data plane reads it, to show the entries in the UI.
 6. **Each call of the append function is one insert.** It is not part of the transaction that
    writes the step result. So an entry stays, whatever status the step ends in.
-7. **The attempt and the round are labels, not a key.** The journal has no unique index. The `id`
+7. **A failed append rejects the promise of the append function.** The executor decides what that
+   means for the step. The v1 shim logs a warning and does not fail the step, because the journal
+   only feeds the logs.
+8. **The attempt and the round are labels, not a key.** The journal has no unique index. The `id`
    gives the order.
 
 ## Alternatives Considered
@@ -66,6 +69,8 @@ purpose.
   know the attempt, and the read path could not trust the labels.
 - **Typed columns, such as the sub-node or the token usage.** Rejected. They would put AI concepts
   into the engine.
+- **A failed append fails the step.** Rejected. A retry would repeat the LLM calls and the side
+  effects of the node, only to write data for the logs.
 
 ## Consequences
 
@@ -78,6 +83,8 @@ purpose.
 - A retried step appends new entries. The read path can show the latest attempt of each round. A
   token total can sum all attempts.
 - A crash loses only the entries that the executor has not yet appended.
+- If an append fails, the logs can miss entries of a step that succeeded. A retry does not repeat
+  the calls of the node only to write its journal.
 - A node that runs two times in one round and attempt appends more entries with the same labels.
 - The engine cannot use the journal for its own decisions.
 - The journal grows with each LLM call and each memory call. Payloads stay inline.
