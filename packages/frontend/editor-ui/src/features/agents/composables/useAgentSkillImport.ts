@@ -68,10 +68,10 @@ export function useAgentSkillImport() {
 		if (!skillFile) {
 			throw new AgentSkillImportError('agents.builder.skills.import.missingSkillFile');
 		}
-		return await importSkill(fileEntries, skillFile);
+		return await importSkill(fileEntries, skillFile, 'folder');
 	}
 
-	/** Reads each skill in a ZIP. A skill is a SKILL.md with its `references/` folder. */
+	/** Reads each skill in a ZIP. A skill is a SKILL.md with its references and scripts. */
 	async function importSkillZip(zip: File): Promise<ImportedSkill[]> {
 		const groups = await readZip(zip);
 		if (!groups.length) {
@@ -82,7 +82,7 @@ export function useAgentSkillImport() {
 			try {
 				skills.push({
 					location: skillFile.path.substring(0, skillFile.path.lastIndexOf('/')) || '/',
-					skill: await importSkill(references, skillFile),
+					skill: await importSkill(references, skillFile, 'zip'),
 				});
 			} catch (error) {
 				if (!(error instanceof AgentSkillImportError)) throw error;
@@ -92,7 +92,11 @@ export function useAgentSkillImport() {
 		return skills;
 	}
 
-	async function importSkill(fileEntries: SkillFile[], skillFile: SkillFile): Promise<AgentSkill> {
+	async function importSkill(
+		fileEntries: SkillFile[],
+		skillFile: SkillFile,
+		source: 'folder' | 'zip',
+	): Promise<AgentSkill> {
 		const skillDir = skillFile.path.slice(0, -SKILL_FILE_NAME.length).replace(/\/$/, '');
 		const skillContent = await readFileText(skillFile.file);
 		const parsed = parseSkillMarkdown(skillContent);
@@ -104,7 +108,12 @@ export function useAgentSkillImport() {
 			if (entry === skillFile) continue;
 			const relativePath = pathRelativeToSkillDir(entry.path, skillDir);
 			if (!relativePath) continue;
-			if (!isReferencePath(relativePath)) continue;
+			if (source === 'folder') {
+				if (relativePath.startsWith('scripts/')) {
+					throw new AgentSkillImportError('agents.builder.skills.import.scriptsUnsupported');
+				}
+				if (!isReferencePath(relativePath)) continue;
+			}
 			if (seenPaths.has(relativePath)) {
 				throw new AgentSkillImportError('agents.builder.skills.import.duplicateReference');
 			}
@@ -142,13 +151,7 @@ export function useAgentSkillImport() {
 }
 
 function isReferencePath(path: string, skillPath?: string) {
-	if (path.startsWith('scripts/')) {
-		throw new AgentSkillImportError(
-			'agents.builder.skills.import.scriptsUnsupported',
-			undefined,
-			skillPath,
-		);
-	}
+	if (path.startsWith('scripts/')) return true;
 	if (!path.startsWith('references/')) return false;
 	if (!isMarkdownPath(path)) {
 		throw new AgentSkillImportError(

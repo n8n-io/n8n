@@ -79,11 +79,11 @@ describe('useAgentSkillImport', () => {
 				zipFile({
 					'skills/ok/SKILL.md': skillMarkdown('ok'),
 					'skills/broken/SKILL.md': skillMarkdown('broken'),
-					'skills/broken/scripts/run.sh': 'echo hi',
+					'skills/broken/references/data.txt': 'data',
 				}),
 			);
 
-			expect(error.i18nKey).toBe('agents.builder.skills.import.scriptsUnsupported');
+			expect(error.i18nKey).toBe('agents.builder.skills.import.referenceMarkdownOnly');
 			expect(error.skillPath).toBe('skills/broken/SKILL.md');
 		});
 

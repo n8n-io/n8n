@@ -976,6 +976,7 @@ describe('SettingsSkillsView', () => {
 						zipFile({
 							'writing/brand/SKILL.md': skillMarkdown('brand-voice'),
 							'writing/brand/references/tone.md': 'Be warm.',
+							'writing/brand/scripts/check.py': 'print(42)',
 							'writing/research/SKILL.md': skillMarkdown('research'),
 						}),
 					],
@@ -985,6 +986,7 @@ describe('SettingsSkillsView', () => {
 			expect(dialog.getByRole('checkbox', { name: 'writing' })).toBeChecked();
 			expect(dialog.getByText('Be brief.')).toBeInTheDocument();
 			expect(dialog.getByText(/tone.md/)).toBeInTheDocument();
+			expect(dialog.getByText(/check.py/)).toBeInTheDocument();
 			expect(dialog.queryByTestId('skill-source-tabs')).not.toBeInTheDocument();
 			expect(dialog.queryByTestId('skill-source-file-link')).not.toBeInTheDocument();
 			await userEvent.click(dialog.getByRole('checkbox', { name: 'Select all' }));
@@ -996,13 +998,17 @@ describe('SettingsSkillsView', () => {
 			expect(selection).toHaveAttribute('aria-invalid', 'true');
 			expect(skillsStore.createSkill).not.toHaveBeenCalled();
 
-			await userEvent.click(dialog.getByRole('checkbox', { name: 'research' }));
+			await userEvent.click(dialog.getByRole('checkbox', { name: 'brand-voice' }));
 			expect(dialog.queryByText('Select at least one skill to import')).not.toBeInTheDocument();
 			expect(selection).not.toHaveAttribute('aria-invalid');
 			await userEvent.click(submit);
 			expect(skillsStore.createSkill.mock.calls.map(([payload]) => payload.skill.name)).toEqual([
-				'research',
+				'brand-voice',
 			]);
+			expect(skillsStore.createSkill.mock.calls[0][0].skill.references).toContainEqual({
+				path: 'scripts/check.py',
+				content: 'print(42)',
+			});
 		});
 
 		it('imports every skill of a ZIP into the chosen scope', async () => {
