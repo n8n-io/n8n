@@ -10,6 +10,7 @@ export type {
 	GuardrailModelCallContext,
 	GuardrailModelCallSource,
 	GuardrailModelCallDecision,
+	GuardrailModelCallOutcome,
 	GuardrailNotice,
 	GuardrailStop,
 	GuardrailToolCallContext,

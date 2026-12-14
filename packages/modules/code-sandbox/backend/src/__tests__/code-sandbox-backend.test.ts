@@ -2,11 +2,7 @@ import { setN8nVersion } from '@n8n/backend-common';
 import type { CodeTaskRequest } from '@n8n/backend-services';
 import { CODE_TASK_CONTRACT_VERSION, type CodeTaskResult } from '@n8n/code-task-contract';
 import { UserError, WrappedExecutionError } from '@n8n/errors';
-import {
-	SandboxServiceError,
-	type CodeTaskDoneEvent,
-	type CodeTaskErrorEvent,
-} from '@n8n/sandbox-client';
+import { SandboxServiceError, type CodeTaskErrorEvent } from '@n8n/sandbox-client';
 import { createRunExecutionData, type IExecuteFunctions, type Workflow } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
@@ -14,6 +10,7 @@ import { CodeSandboxBackend } from '../code-sandbox-backend';
 import type { ScopeClient } from '../scope-client';
 import { buildTaskInput } from '../task-builder';
 import { CodeSandboxUnavailableError } from '../task-error';
+import type { CodeTaskDone } from '../task-outcome';
 
 vi.mock('../task-builder');
 
@@ -25,12 +22,7 @@ describe('CodeSandboxBackend', () => {
 		result: [{ json: { id: 1 } }],
 		console: { entries: [] },
 	};
-	const done: CodeTaskDoneEvent = {
-		type: 'done',
-		taskId: 't1',
-		result: success,
-		outputs: [{ path: 'result.json', size: 120 }],
-	};
+	const done: CodeTaskDone = { type: 'done', result: success };
 
 	let scopeClient: ReturnType<typeof mock<ScopeClient>>;
 	let backend: CodeSandboxBackend;

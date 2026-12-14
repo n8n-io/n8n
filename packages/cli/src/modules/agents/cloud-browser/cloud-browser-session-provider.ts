@@ -5,6 +5,13 @@ import type { AiGatewayRequestAttribution } from '@/services/ai-gateway.service'
  */
 export type CloudBrowserRequestAttribution = AiGatewayRequestAttribution;
 
+/**
+ * How the cloud browser handles approval before it acts on a site: "require_approval" asks
+ * the user unless they approved the site before, "always_allow" skips approval, "blocked"
+ * refuses all sites.
+ */
+export type CloudBrowserSiteApprovalPolicy = 'require_approval' | 'always_allow' | 'blocked';
+
 /** The user, the agent and the thread that a session is for. The thread owns the session. */
 export interface CloudBrowserSessionScope {
 	userId: string;
@@ -50,4 +57,15 @@ export interface CloudBrowserSessionProvider {
 	}>;
 
 	releaseSession(scope: CloudBrowserSessionScope, sessionId: string): Promise<void>;
+
+	/**
+	 * A link that shows the browser of the session live and lets the viewer control it.
+	 * Anyone with the link can do that, so it must never be logged or stored.
+	 * With `targetId`, the link shows that window of the browser, when the provider knows it.
+	 */
+	getLiveViewUrl(
+		scope: CloudBrowserSessionScope,
+		sessionId: string,
+		targetId?: string,
+	): Promise<string>;
 }

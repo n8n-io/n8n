@@ -9,8 +9,10 @@ import {
 	fetchProjectCollections,
 	getCollection,
 	getCollectionFileContent,
+	getCollectionTransferPreview,
 	listCollectionAgents,
 	listCollectionFiles,
+	transferCollection,
 	updateCollection,
 	uploadCollectionFiles,
 } from './collections.api';
@@ -167,6 +169,36 @@ describe('collections.api', () => {
 			context,
 			'DELETE',
 			'/projects/proj-1/knowledge/collections/c1',
+		);
+	});
+
+	it('asks the preview of a move with the destination in the query', async () => {
+		const preview = { agents: [], nameInUse: false };
+		vi.mocked(makeRestApiRequest).mockResolvedValue(preview);
+
+		await expect(getCollectionTransferPreview(context, 'proj-1', 'c1', 'proj-2')).resolves.toBe(
+			preview,
+		);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/projects/proj-1/knowledge/collections/c1/transfer-preview',
+			{ destinationProjectId: 'proj-2' },
+		);
+	});
+
+	it('moves a collection with the destination in the body', async () => {
+		const moved = { id: 'c1', homeProject: { id: 'proj-2' } };
+		vi.mocked(makeRestApiRequest).mockResolvedValue(moved);
+
+		await expect(transferCollection(context, 'proj-1', 'c1', 'proj-2')).resolves.toBe(moved);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'PUT',
+			'/projects/proj-1/knowledge/collections/c1/transfer',
+			{ destinationProjectId: 'proj-2' },
 		);
 	});
 });
