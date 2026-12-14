@@ -644,9 +644,17 @@ describe('createBuildWorkflowTool', () => {
 		});
 
 		/** A stored Kafka node at version 1, and a build of the node at the given version. */
-		const buildKafka = (built: WorkflowJSON, nodeVersionChangesEnabled = true) => {
+		const buildKafka = (
+			built: WorkflowJSON,
+			nodeVersionChangesEnabled = true,
+			nodeVersionChangesShownInChat = true,
+		) => {
 			const { context, filePath } = makeContext({
-				overrides: { nodeTypesProvider: kafkaNodeTypes, nodeVersionChangesEnabled },
+				overrides: {
+					nodeTypesProvider: kafkaNodeTypes,
+					nodeVersionChangesEnabled,
+					nodeVersionChangesShownInChat,
+				},
 			});
 			vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue(
 				kafkaWorkflow(1, true),
@@ -707,6 +715,15 @@ describe('createBuildWorkflowTool', () => {
 			for (const name of ['nodeVersionChanges', 'setAside', 'outcomesOmitted']) {
 				expect(NODE_VERSION_CHANGES_NOTE).toContain(`\`${name}\``);
 			}
+		});
+
+		it('returns the list without the reply note when the chat does not show the list', async () => {
+			const result = await buildKafka(kafkaWorkflow(2, 'gzip'), true, false).run();
+
+			expect(result).toHaveProperty('nodeVersionChanges', [
+				expect.objectContaining({ nodeName: 'Kafka', toVersion: 2 }),
+			]);
+			expect(result).not.toHaveProperty('nodeVersionChangesNote');
 		});
 
 		it('returns no change list when the gate of the list is closed', async () => {
