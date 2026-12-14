@@ -680,6 +680,15 @@ describe('toV1RunsByNodeId', () => {
 		...overrides,
 	});
 
+	it('reports a step the execution went on past as an error, as the full read does', () => {
+		const runData = toV1RunsByNodeId({
+			steps: [stepProgress({ hasError: true })],
+			subExecutions: [],
+		});
+
+		expect(runData.t[0].executionStatus).toBe('error');
+	});
+
 	it('keys the runs by node id, with status and timing and no data', () => {
 		const runData = toV1RunsByNodeId({
 			steps: [

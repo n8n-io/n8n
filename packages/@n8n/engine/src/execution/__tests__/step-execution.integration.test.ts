@@ -1823,5 +1823,40 @@ describe('step execution (integration)', () => {
 			expect(step?.outputs).toEqual([[{ json: { passed: 'through' } }]]);
 			expect(step?.error).toMatchObject({ message: 'still down' });
 		});
+
+		it('completes a step as a success when its executor returned the outputs as a failure', async () => {
+			const continueGraph: WorkflowGraph = {
+				...graph,
+				nodes: graph.nodes.map((node) =>
+					node.id === 'node-a'
+						? {
+								...node,
+								retryPolicy: {
+									retryOn: 'any-error',
+									stopAfter: { attempts: 2 },
+									initialDelayMs: 50,
+									onExhausted: 'continue',
+								},
+							}
+						: node,
+				),
+			};
+			const errorItem = [[{ json: { error: 'quota exceeded' } }]];
+			const executor: IStepExecutor = {
+				execute: async () => {
+					await Promise.resolve();
+					throw attachContinueOutputs(new Error('returned an error item'), errorItem, {
+						returned: true,
+					});
+				},
+			};
+
+			const { execution, steps } = await runWorkflow(executor, [{}], { graph: continueGraph });
+			const step = steps.find(({ nodeId }) => nodeId === 'node-a');
+
+			expect(execution.status).toBe('completed');
+			expect(step).toMatchObject({ status: 'completed', attempt: 2, error: null });
+			expect(step?.outputs).toEqual(errorItem);
+		});
 	});
 });

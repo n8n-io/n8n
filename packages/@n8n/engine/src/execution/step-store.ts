@@ -450,7 +450,7 @@ export interface StepStore {
 	 * `failStep` recorded, or none. The step keeps its error, unless the node
 	 * returned the outputs and did not throw (`returnedOutputs`). A
 	 * compare-and-set on `failed` and on the attempt of the failed run, as
-	 * `scheduleRetry`.
+	 * `scheduleRetry`. Writes nothing once the execution has ended.
 	 */
 	continueStep(id: string, attempt: number): Promise<boolean>;
 

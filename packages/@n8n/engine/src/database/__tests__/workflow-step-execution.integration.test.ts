@@ -2253,6 +2253,15 @@ describe('workflow_step_execution table (integration)', () => {
 			expect(await store.loadStep(id)).toMatchObject({ status: 'completed', outputs, error: null });
 		});
 
+		it('keeps the step failed once the execution has ended', async () => {
+			const executionId = await createExecution();
+			const { store, id } = await failedStep(executionId);
+			await dataSource.getRepository(WorkflowExecution).update(executionId, { status: 'failed' });
+
+			expect(await store.continueStep(id, 1)).toBe(false);
+			expect((await store.loadStep(id)).status).toBe('failed');
+		});
+
 		it('continues with no outputs when failStep recorded none', async () => {
 			const executionId = await createExecution();
 			const { store, id } = await failedStep(executionId);

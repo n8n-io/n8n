@@ -728,20 +728,32 @@ export class TypeOrmStepStore implements StepStore {
 
 	/** `observed` adds a test on the values that the caller read or holds. */
 	async continueStep(id: string, attempt: number): Promise<boolean> {
-		const result = await this.repo
-			.createQueryBuilder()
-			.update(WorkflowStepExecution)
-			.set({
-				status: 'completed',
-				// A step without continue outputs has no live output, so its branch ends.
-				outputs: () => "COALESCE(outputs, '[]'::jsonb)",
-				// The node did not throw, so the step completes as a success, as v1 shows it.
-				error: () => "CASE WHEN error->>'returnedOutputs' IS NULL THEN error END",
-				staleAfter: this.staleAfterFor('completed'),
-			})
-			.where({ id, status: 'failed', attempt })
-			.execute();
-		return result.affected === 1;
+		// The execution-row lock orders this write with the write that ends the
+		// execution, as in `scheduleRetry`. A failed step of an ended execution stays failed.
+		return await this.repo.manager.transaction(async (manager) => {
+			const [execution] = await manager.query<Array<{ status: ExecutionStatus }>>(
+				`SELECT status FROM workflow_execution
+				 WHERE id = (SELECT execution_id FROM workflow_step_execution WHERE id = $1)
+				 FOR SHARE`,
+				[id],
+			);
+			if (!execution || !isLiveExecutionStatus(execution.status)) return false;
+
+			const result = await manager
+				.createQueryBuilder()
+				.update(WorkflowStepExecution)
+				.set({
+					status: 'completed',
+					// A step without continue outputs has no live output, so its branch ends.
+					outputs: () => "COALESCE(outputs, '[]'::jsonb)",
+					// The node did not throw, so the step completes as a success, as v1 shows it.
+					error: () => "CASE WHEN error->>'returnedOutputs' IS NULL THEN error END",
+					staleAfter: this.staleAfterFor('completed'),
+				})
+				.where({ id, status: 'failed', attempt })
+				.execute();
+			return result.affected === 1;
+		});
 	}
 
 	/** `observed` adds a test on the values that the caller read or holds. */

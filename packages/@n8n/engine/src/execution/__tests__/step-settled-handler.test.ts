@@ -1709,6 +1709,64 @@ describe('StepSettledHandler retries', () => {
 			expect(stepQueue.publish).toHaveBeenCalled();
 		});
 
+		const terminalContinueGraph: WorkflowGraph = {
+			...graph,
+			nodes: graph.nodes.map((node) =>
+				node.id === 'm'
+					? {
+							...node,
+							retryPolicy: {
+								retryOn: 'any-error',
+								stopAfter: { attempts: 1 },
+								onExhausted: 'continue',
+							},
+						}
+					: node,
+			),
+		};
+
+		it.each([
+			['keeps the error of a thrown failure', error, { name: error.name, message: error.message }],
+			[
+				'drops the error when the node returned the outputs',
+				{ ...error, returnedOutputs: true as const },
+				undefined,
+			],
+		])('completes the execution past its last step and %s', async (_, stepError, reportedError) => {
+			const stepStore = makeStepStore(
+				{
+					id: 'step-m',
+					nodeId: 'm',
+					status: 'failed',
+					error: stepError,
+					attempt: 1,
+					outputs: passedThrough,
+				},
+				{ countFinishedGraphSteps: vi.fn().mockResolvedValue(5) },
+			);
+			const { handler, executionStore, responseSender } = makeHandler(stepStore, {
+				executionStore: makeExecutionStore({
+					graph: terminalContinueGraph,
+					responseExpectation: { kind: 'runEnd' },
+				}),
+			});
+
+			await handler.handle({ ...event, stepId: 'step-m' });
+
+			expect(executionStore.finishExecution).toHaveBeenCalledExactlyOnceWith('exec-1', 'completed');
+			expect(responseSender.send).toHaveBeenCalledWith(
+				expect.objectContaining({
+					status: 'completed',
+					lastStep: expect.objectContaining({
+						nodeId: 'm',
+						status: 'completed',
+						outputs: passedThrough,
+						error: reportedError,
+					}),
+				}),
+			);
+		});
+
 		it('fails the execution when another handler did not continue and the execution ended', async () => {
 			const stepStore = makeStepStore(
 				{ status: 'failed', error, attempt: 1 },

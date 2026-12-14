@@ -26,17 +26,14 @@ export function stepErrorDetails(error: Error): JsonValue | undefined {
 	return carrier[STEP_ERROR_DETAILS];
 }
 
-const CONTINUE_OUTPUTS = Symbol('continueOutputs');
-
 interface ContinueOutputs {
 	outputs: StepSlots;
 	/** The node returned these outputs, and did not throw. */
 	returned: boolean;
 }
 
-interface WithContinueOutputs {
-	[CONTINUE_OUTPUTS]?: ContinueOutputs;
-}
+/** Kept apart from the error, so a frozen error can still carry its outputs. */
+const continueOutputsByError = new WeakMap<Error, ContinueOutputs>();
 
 /**
  * Attaches the outputs that the step emits if the engine continues past this
@@ -52,13 +49,11 @@ export function attachContinueOutputs<E extends Error>(
 	outputs: StepSlots,
 	{ returned = false }: { returned?: boolean } = {},
 ): E {
-	const carrier: E & WithContinueOutputs = error;
-	carrier[CONTINUE_OUTPUTS] = { outputs, returned };
+	continueOutputsByError.set(error, { outputs, returned });
 	return error;
 }
 
 export function continueOutputsOf(error: unknown): ContinueOutputs | undefined {
 	if (!(error instanceof Error)) return undefined;
-	const carrier: Error & WithContinueOutputs = error;
-	return carrier[CONTINUE_OUTPUTS];
+	return continueOutputsByError.get(error);
 }

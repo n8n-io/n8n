@@ -132,7 +132,7 @@ export interface ExecutionProgressRead {
 export function toV1RunsByNodeId({ steps, subExecutions }: ExecutionProgressRead): IRunData {
 	const runs: Array<{ step: StepProgressDetail; taskData: ITaskData }> = [];
 	for (const step of steps) {
-		const executionStatus = TASK_STATUS_V1.get(step.status);
+		const executionStatus = taskStatusV1(step.status, step.hasError === true);
 		if (executionStatus === undefined) continue;
 
 		runs.push({
@@ -196,7 +196,7 @@ function toStepRuns(graph: WorkflowGraph, steps: StepDetail[]): StepRun[] {
 
 	const runs: StepRun[] = [];
 	for (const step of steps) {
-		const executionStatus = taskStatusV1(step);
+		const executionStatus = taskStatusV1(step.status, step.error !== null);
 		if (executionStatus === undefined) continue;
 
 		const nodeName = lineage.namesById.get(step.nodeId);
@@ -248,9 +248,9 @@ function toLineage(graph: WorkflowGraph, steps: StepDetail[]): SourceLineage {
  * A step that completed with an error is one the engine went on past. v1 marks
  * such a node `error`, and keeps the data that it passed through.
  */
-function taskStatusV1(step: StepDetail): ExecutionStatus | undefined {
-	if (step.status === 'completed' && step.error !== null) return 'error';
-	return TASK_STATUS_V1.get(step.status);
+function taskStatusV1(status: StepStatus, hasError: boolean): ExecutionStatus | undefined {
+	if (status === 'completed' && hasError) return 'error';
+	return TASK_STATUS_V1.get(status);
 }
 
 function toTaskData(
