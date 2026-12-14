@@ -2813,6 +2813,50 @@ describe('LogStreamingEventRelay', () => {
 			expect(userRepository.findByIdWithRole).toHaveBeenCalledWith('user505');
 		});
 
+		it('should name the login on `auth-request-rejected` when the event has the user fields', () => {
+			eventService.emit('auth-request-rejected', {
+				user: {
+					id: 'user505',
+					email: 'member@example.com',
+					firstName: 'Mia',
+					lastName: 'Member',
+					role: { slug: 'global:member' },
+				},
+				loginId: 'token-1',
+				method: 'GET',
+				endpoint: '/v1/workflows/:id',
+				reason: 'scope',
+				statusCode: 403,
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.auth.request.rejected',
+				payload: expect.objectContaining({ userId: 'user505', loginId: 'token-1' }),
+			});
+		});
+
+		it('should name the login on `auth-request-rejected` when the gate only had the user id', async () => {
+			userRepository.findByIdWithRole.mockResolvedValue(
+				mock<Person>({ id: 'user505', role: { slug: 'global:member' } }),
+			);
+
+			eventService.emit('auth-request-rejected', {
+				user: { id: 'user505' },
+				loginId: 'token-1',
+				method: 'GET',
+				endpoint: '/v1/workflows/:id',
+				reason: 'scope',
+				statusCode: 403,
+			});
+
+			await vi.waitFor(() =>
+				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+					eventName: 'n8n.audit.auth.request.rejected',
+					payload: expect.objectContaining({ userId: 'user505', loginId: 'token-1' }),
+				}),
+			);
+		});
+
 		it('should log on `auth-request-rejected` event without a user', () => {
 			eventService.emit('auth-request-rejected', {
 				method: 'POST',

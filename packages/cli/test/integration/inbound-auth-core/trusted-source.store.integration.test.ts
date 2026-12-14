@@ -214,6 +214,29 @@ describe('TrustedSourceStore (integration)', () => {
 			expect((await store.getById(row.id))?.name).toBe('Renamed');
 		});
 
+		it('reads a row that was stored before the sub-identity settings existed with their defaults', async () => {
+			const { identity, ...document } = trustedSourceConfigSchemaFor('admin').parse({
+				...minimalConfig(),
+				version: 3,
+			});
+			const {
+				missingSubIdentity: _missingSubIdentity,
+				claimMapping: { subIdentity: _subIdentity, ...claimMapping },
+				...settings
+			} = identity;
+			const row = await seedRow({
+				configVersion: 3,
+				config: await cipher.encryptV2({ ...document, identity: { ...settings, claimMapping } }),
+			});
+
+			const source = await loadSource(row.id);
+
+			expect(source.config.identity).toMatchObject({
+				missingSubIdentity: 'accept',
+				claimMapping: { subIdentity: 'jti' },
+			});
+		});
+
 		it('does not cache an issuer miss', async () => {
 			expect(await store.getByIssuer('https://late.example.com')).toBeUndefined();
 

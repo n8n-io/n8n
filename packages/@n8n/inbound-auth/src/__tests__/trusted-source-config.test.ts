@@ -8,6 +8,7 @@ import {
 	type TrustedSourceConfig,
 	type TrustedSourceConfigV1,
 } from '../trusted-source-config';
+import type { StoredBeforeSubIdentity } from './fixtures/stored-document';
 import { trustedSourceConfigV1Fixture } from './fixtures/trusted-source-config.v1';
 import { trustedSourceConfigV2Fixture } from './fixtures/trusted-source-config.v2';
 import { trustedSourceConfigV3Fixture } from './fixtures/trusted-source-config.v3';
@@ -40,10 +41,12 @@ const fullyDefaultedDocument = {
 			displayName: 'name',
 			clientId: 'client_id',
 			scopes: 'scope',
+			subIdentity: 'jti',
 		},
 		linkByEmail: 'verified-only',
 		provision: { person: 'off' },
 		roleMapping: { mode: 'off', instanceRoleRules: [], projectRoleRules: [] },
+		missingSubIdentity: 'accept',
 	},
 };
 
@@ -74,6 +77,14 @@ describe('TrustedSourceConfigSchema defaults', () => {
 
 	test('a minimal document with only version, authentication type and surfaces gets every default applied', () => {
 		expect(TrustedSourceConfigSchema.parse(minimalDocument)).toEqual(fullyDefaultedDocument);
+	});
+
+	// A row that was stored before the fields existed has neither of them.
+	test('a stored document without the sub-identity settings reads the token id and accepts a token without one', () => {
+		const { identity } = TrustedSourceConfigSchema.parse(trustedSourceConfigV3Fixture);
+
+		expect(identity.claimMapping).toMatchObject({ subIdentity: 'jti' });
+		expect(identity).toMatchObject({ missingSubIdentity: 'accept' });
 	});
 });
 
@@ -312,6 +323,22 @@ describe('claim mapping sources', () => {
 			expect.objectContaining({ path: ['identity', 'claimMapping', 'subject'] }),
 		);
 	});
+
+	test('refuses an expression for the sub-identity', () => {
+		const document = withIdentity({
+			claimMapping: {
+				...fullyDefaultedDocument.identity.claimMapping,
+				subIdentity: '={{ $claims.jti }}',
+			},
+		});
+
+		const result = TrustedSourceConfigSchema.safeParse(document);
+
+		expect(result.success).toBe(false);
+		expect(issuesOf(result)).toContainEqual(
+			expect.objectContaining({ path: ['identity', 'claimMapping', 'subIdentity'] }),
+		);
+	});
 });
 
 describe('algorithm allow-list inside authentication.algorithms', () => {
@@ -427,7 +454,9 @@ describe('migrateToLatest', () => {
 	test.each(['off', 'jit'] as const)(
 		'migrates v1 provisioning %s without changing other settings',
 		(mode) => {
-			const document: TrustedSourceConfigV1 = structuredClone(trustedSourceConfigV1Fixture);
+			const document: StoredBeforeSubIdentity<TrustedSourceConfigV1> = structuredClone(
+				trustedSourceConfigV1Fixture,
+			);
 			document.identity.provision.human = mode;
 			document.identity.roleMapping = {
 				mode: 'on-provision',
@@ -443,7 +472,12 @@ describe('migrateToLatest', () => {
 			expect(migrated).toEqual({
 				...document,
 				version: 3,
-				identity: { ...document.identity, provision: { person: mode } },
+				identity: {
+					...document.identity,
+					claimMapping: { ...document.identity.claimMapping, subIdentity: 'jti' },
+					provision: { person: mode },
+					missingSubIdentity: 'accept',
+				},
 			});
 			expect(migrated.identity.provision).not.toHaveProperty('human');
 			expect(parsed).toEqual(original);
