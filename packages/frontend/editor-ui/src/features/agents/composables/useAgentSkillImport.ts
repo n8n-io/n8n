@@ -214,6 +214,10 @@ async function readZip(zip: File) {
 						skillPath,
 					);
 				}
+				// Stored sizes must match. With ZipCrypto, fflate copies the extra header and encrypted bytes.
+				if (compression === 0 && size !== originalSize) {
+					throw new AgentSkillImportError('agents.builder.skills.import.invalidZip');
+				}
 				extractedBytes += entryBytes;
 				if (extractedBytes > MAX_ZIP_EXTRACTED_BYTES) {
 					throw new AgentSkillImportError('agents.builder.skills.import.zipTooLarge');

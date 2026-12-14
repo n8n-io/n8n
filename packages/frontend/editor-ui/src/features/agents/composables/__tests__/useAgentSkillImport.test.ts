@@ -98,6 +98,28 @@ describe('useAgentSkillImport', () => {
 			expect(error.skillPath).toBe('skills/broken/SKILL.md');
 		});
 
+		it('reads a stored SKILL.md without a password', async () => {
+			const bytes = zipSync({ 'SKILL.md': strToU8(skillMarkdown('research')) }, { level: 0 });
+
+			const skills = await useAgentSkillImport().importSkillZip(new File([bytes], 'plugin.zip'));
+			expect(skills).toMatchObject([{ location: '/', skill: { name: 'research' } }]);
+		});
+
+		it('reports a password-protected stored SKILL.md as an invalid ZIP', async () => {
+			// ZipCrypto includes a 12-byte header in the stored size only.
+			const bytes = zipSync({ 'SKILL.md': new Uint8Array(12 + 40) }, { level: 0 });
+			const view = new DataView(bytes.buffer);
+			const directory = view.getUint32(bytes.length - 6, true);
+			view.setUint16(6, 1, true);
+			view.setUint16(directory + 8, 1, true);
+			view.setUint32(22, 40, true);
+			view.setUint32(directory + 24, 40, true);
+
+			const error = await importError(new File([bytes], 'plugin.zip'));
+			expect(error.i18nKey).toBe('agents.builder.skills.import.invalidZip');
+			expect(error.skillPath).toBeUndefined();
+		});
+
 		it('rejects a stored SKILL.md that understates its size before parsing it', async () => {
 			const bytes = zipSync({ 'SKILL.md': new Uint8Array(oversizedReferenceLength) }, { level: 0 });
 			// The final 22 bytes contain the directory offset. Understate the uncompressed size.
