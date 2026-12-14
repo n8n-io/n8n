@@ -1,8 +1,6 @@
-import { EventService, type TelemetryProxy } from '@n8n/backend-services';
+import { EventService, type EventMap, type TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT, type InferTelemetryProps, type TelemetryEventDef } from '@n8n/telemetry';
 import { mock } from 'vitest-mock-extended';
-
-import type { RelayEventMap } from '@/events/maps/relay.event-map';
 
 import { ServiceAccountTelemetryEventRelay } from '../service-account-telemetry.event-relay';
 
@@ -37,10 +35,10 @@ describe('ServiceAccountTelemetryEventRelay', () => {
 	let eventService: EventService;
 
 	/** Keeps the payload and the properties of a row typed against their event. */
-	const row = <Name extends keyof RelayEventMap, Entry extends TelemetryEventDef>(
+	const row = <Name extends keyof EventMap & string, Entry extends TelemetryEventDef>(
 		title: string,
 		eventName: Name,
-		payload: RelayEventMap[Name],
+		payload: EventMap[Name],
 		entry: Entry,
 		properties: InferTelemetryProps<Entry>,
 	) => ({ title, emit: () => eventService.emit(eventName, payload), entry, properties });
