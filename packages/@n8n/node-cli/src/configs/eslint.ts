@@ -22,8 +22,7 @@ function createConfig(supportCloud = true): ConfigArray {
 				eslint.configs.recommended,
 				tseslint.configs.recommended,
 				communityNodesRecommended,
-				// import-x uses typescript-eslint's ESLint types for its preset.
-				importPlugin.configs['flat/recommended'] as Linter.Config,
+				importPlugin.configs['flat/recommended'],
 			],
 			rules: {
 				'prefer-spread': 'off',
