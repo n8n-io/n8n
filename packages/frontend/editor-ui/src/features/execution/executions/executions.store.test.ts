@@ -5,9 +5,15 @@ import type { SerializedCursor } from '@n8n/api-types';
 import type { ExecutionSummaryWithScopes, IExecutionsListResponse } from './executions.types';
 import { useExecutionsStore } from './executions.store';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 
 vi.mock('@n8n/rest-api-client', () => ({
 	makeRestApiRequest: vi.fn(),
+}));
+
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
+	useRoute: () => ({ params: {}, query: {} }),
 }));
 
 // Test-only cursors are plain strings; the brand is only meaningful in app code.
@@ -22,6 +28,43 @@ describe('executions.store', () => {
 		// Queued `mockResolvedValueOnce` responses outlive a test otherwise, and a
 		// test that consumes fewer than it queued then breaks the next one.
 		vi.mocked(makeRestApiRequest).mockReset();
+	});
+
+	describe('filtersExcludeEngineV2', () => {
+		beforeEach(() => {
+			useSettingsStore().settings.activeModules = ['engine-v2'];
+		});
+
+		it.each([{ metadata: [{ key: 'caseId', value: '123' }] }, { workflowVersionId: 'version' }])(
+			'reports a v2 exclusion for %o unless the search requests only v1',
+			(filter) => {
+				Object.assign(executionsStore.filters, filter);
+				expect(executionsStore.filtersExcludeEngineV2).toBe(true);
+				executionsStore.filters.engine = 'v1';
+				expect(executionsStore.filtersExcludeEngineV2).toBe(false);
+			},
+		);
+
+		it('hides the note when only rating and tag filters remain', () => {
+			Object.assign(executionsStore.filters, {
+				engine: 'v2',
+				status: 'success',
+				vote: 'up',
+				annotationTags: ['tag'],
+				metadata: [{ key: 'caseId', value: '123' }],
+				workflowVersionId: 'version',
+			});
+			executionsStore.filters.workflowVersionId = 'all';
+			expect(executionsStore.filtersExcludeEngineV2).toBe(true);
+			executionsStore.filters.metadata = [{ key: '', value: '', exactMatch: false }];
+			expect(executionsStore.filtersExcludeEngineV2).toBe(false);
+		});
+
+		it('does not report a v2 exclusion on an instance without engine v2', () => {
+			useSettingsStore().settings.activeModules = [];
+			executionsStore.filters.workflowVersionId = 'version';
+			expect(executionsStore.filtersExcludeEngineV2).toBe(false);
+		});
 	});
 
 	describe('deleteExecutions', () => {
