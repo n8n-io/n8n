@@ -1274,7 +1274,9 @@ const stepLede = computed(() => {
 								:maxlength="CONNECTION_NAME_MAX_LENGTH"
 								autocomplete="off"
 								:aria-invalid="!connectionNameValid"
-								aria-describedby="assistant-model-connection-name-error"
+								:aria-describedby="
+									connectionNameValid ? undefined : 'assistant-model-connection-name-error'
+								"
 								data-test-id="assistant-model-connection-name"
 								@update:model-value="onConnectionNameInput"
 							/>

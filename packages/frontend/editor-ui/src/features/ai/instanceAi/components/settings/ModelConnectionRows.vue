@@ -150,6 +150,7 @@ function onRowClick(connection: InstanceAiProviderConnection) {
 								size="small"
 								icon="ellipsis"
 								icon-only
+								:class="$style.menu"
 								:aria-label="
 									i18n.baseText('settings.n8nAgent.modelConnections.menu.ariaLabel', {
 										interpolate: { name: connectionLabel(connection) },
@@ -188,6 +189,11 @@ function onRowClick(connection: InstanceAiProviderConnection) {
 	align-items: center;
 	gap: var(--spacing--2xs);
 	min-width: 0;
+}
+
+// A long model name must not squeeze the menu button
+.menu {
+	flex-shrink: 0;
 }
 
 .ellipsis {
