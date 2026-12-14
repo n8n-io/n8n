@@ -158,12 +158,12 @@ not against a missing user decision. An imported skill starts with
 add an MCP source action that takes a skill with a warning or accepts an update:
 those need a review by a person, in the Skills UI.
 
-The three surfaces (Skills UI, MCP, n8n Assistant) have one switch, the Skill
-Sync gate. They go on and off together.
+All three surfaces (Skills UI, MCP, n8n Assistant) require Skill Sync.
+Instance MCP also requires direct access to skills.
 
 ## Gates
 
-- `SkillsGate.isEnabled` decides if skills are on. Skills have no admin toggle of their own. Every entry point (REST, MCP, n8n Assistant) checks this gate. Do not check `isActive('agents')`, the proxy or the consumer settings in other code. The gate needs two facts:
+- `SkillsGate.isEnabled` decides if skills are on. Skills have no admin toggle of their own. REST and n8n Assistant check this gate. Direct MCP tools, the extension and consent use `SkillsGate.isMcpEnabled` instead. This requires the agents module and both MCP settings, regardless of other consumers. Do not check `isActive('agents')`, the proxy or the consumer settings in other code. The gate needs two facts:
   - The agents module registered its `SkillUsage`. Without the agents module, the delete and move guards cannot see the agents that use a skill, so skills stay off.
   - One or more consumers are on. The gate reads the module settings that `ModuleRegistry` caches, so it does not import the consumer modules:
 
@@ -171,7 +171,7 @@ Sync gate. They go on and off together.
     | ------------- | ------------------------------- | ----------------------------------- |
     | Agents        | `agents.enabled`                | Settings > Agents (`PUT /agents/settings`) |
     | n8n Assistant | `instance-ai.enabled`           | n8n Assistant settings              |
-    | MCP           | `mcp.mcpAccessEnabled`          | Instance MCP access                 |
+    | MCP           | `mcp.mcpAccessEnabled` and `mcp.skillsEnabled` | Instance MCP access to skills                 |
 
   When all consumers are off, the skills routes and the Skill Sync routes answer 404, MCP and n8n Assistant show no skill tools, and the frontend hides the skills page (`isContextSkillsEnabled`, which uses the same rule). n8n keeps the skill data. Each consumer refreshes its module settings on every main when an admin changes it (`reload-agents-settings`, `reload-instance-ai-settings` and `reload-mcp-settings`).
   The delete and move guards do not read the agents toggle. While agents are off and skills stay on for n8n Assistant or MCP, a user still cannot delete or move a skill that an agent uses.

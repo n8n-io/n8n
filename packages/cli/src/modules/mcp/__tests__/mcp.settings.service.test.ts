@@ -57,9 +57,10 @@ describe('McpSettingsService', () => {
 		);
 	});
 
-	describe('preferences switch', () => {
-		const key = 'mcp.preferences.enabled';
-
+	describe.each([
+		{ key: 'mcp.preferences.enabled', get: 'getPreferencesEnabled', set: 'setPreferencesEnabled' },
+		{ key: 'mcp.skills.enabled', get: 'getSkillsEnabled', set: 'setSkillsEnabled' },
+	] as const)('$key', ({ key, get, set }) => {
 		test.each([
 			{ isEnterprisePlan: true, expected: false },
 			{ isEnterprisePlan: false, expected: true },
@@ -69,26 +70,26 @@ describe('McpSettingsService', () => {
 				findByKey.mockResolvedValue(null);
 				license.isEnterprisePlan.mockReturnValue(isEnterprisePlan);
 
-				await expect(service.getPreferencesEnabled()).resolves.toBe(expected);
+				await expect(service[get]()).resolves.toBe(expected);
 				expect(findByKey).toHaveBeenCalledWith(key);
 			},
 		);
 
 		test.each([
-			{ value: 'true', isEnterprisePlan: true },
-			{ value: 'false', isEnterprisePlan: false },
+			{ value: 'true', isEnterprisePlan: true, expected: true },
+			{ value: 'false', isEnterprisePlan: false, expected: false },
 		])(
 			'returns the saved value "$value" when isEnterprisePlan is $isEnterprisePlan',
-			async ({ value, isEnterprisePlan }) => {
+			async ({ value, isEnterprisePlan, expected }) => {
 				findByKey.mockResolvedValue(mock<Settings>({ key, value }));
 				license.isEnterprisePlan.mockReturnValue(isEnterprisePlan);
 
-				await expect(service.getPreferencesEnabled()).resolves.toBe(value === 'true');
+				await expect(service[get]()).resolves.toBe(expected);
 			},
 		);
 
 		test('saves the value', async () => {
-			await service.setPreferencesEnabled(false);
+			await service[set](false);
 
 			expect(upsertByKey).toHaveBeenCalledWith(key, 'false', true, {});
 		});

@@ -42,6 +42,7 @@ const setPreferenceSettings = ({
 			mcpManagedByEnv: false,
 			autoExposeNewWorkflows: false,
 			preferencesEnabled: mcpPreferences,
+			skillsEnabled: false,
 		},
 	};
 };

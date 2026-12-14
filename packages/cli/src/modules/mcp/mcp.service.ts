@@ -980,7 +980,7 @@ export class McpService {
 			);
 		}
 
-		if (Container.get(SkillsGate).isEnabled) {
+		if (Container.get(SkillsGate).isMcpEnabled) {
 			const { McpSkillToolsService } = await import('./tools/skills/skill-tools.service.js');
 			await Container.get(McpSkillToolsService).registerTools(
 				registerIfAllowed,

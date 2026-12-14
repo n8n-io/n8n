@@ -107,9 +107,9 @@ describe('ContextModule routes', () => {
 
 	describe('skills', () => {
 		test.each([
-			{ agents: { enabled: true } },
-			{ 'instance-ai': { enabled: true } },
-			{ mcp: { mcpAccessEnabled: true } },
+			{ agents: { enabled: true }, mcp: { mcpAccessEnabled: true, skillsEnabled: false } },
+			{ 'instance-ai': { enabled: true }, mcp: { mcpAccessEnabled: true, skillsEnabled: false } },
+			{ mcp: { mcpAccessEnabled: true, skillsEnabled: true } },
 		] as FrontendModuleSettings[])(
 			'opens the skills page while one consumer is on: %o',
 			async (consumerOn) => {
@@ -125,6 +125,12 @@ describe('ContextModule routes', () => {
 		test.each<{ agentsActive: boolean; moduleSettings: FrontendModuleSettings }>([
 			{ agentsActive: true, moduleSettings: allConsumersOff },
 			{ agentsActive: true, moduleSettings: {} },
+			{
+				agentsActive: true,
+				moduleSettings: {
+					mcp: { mcpAccessEnabled: true, skillsEnabled: false },
+				} as FrontendModuleSettings,
+			},
 			{
 				agentsActive: false,
 				moduleSettings: { ...allConsumersOff, agents: { enabled: true } } as FrontendModuleSettings,

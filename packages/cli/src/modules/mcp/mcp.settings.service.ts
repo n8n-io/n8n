@@ -29,6 +29,7 @@ const KEY = 'mcp.access.enabled';
 const REDIRECT_URIS_KEY = 'mcp.oauth.allowedRedirectUris';
 const AUTO_EXPOSE_NEW_WORKFLOWS_KEY = 'mcp.autoExposeNewWorkflows';
 const PREFERENCES_ENABLED_KEY = 'mcp.preferences.enabled';
+const SKILLS_ENABLED_KEY = 'mcp.skills.enabled';
 
 const BULK_CHUNK_SIZE = 500;
 
@@ -155,6 +156,15 @@ export class McpSettingsService {
 			true,
 			{},
 		);
+	}
+
+	async getSkillsEnabled(): Promise<boolean> {
+		const row = await this.settingsRepository.findByKey(SKILLS_ENABLED_KEY);
+		return row ? row.value === 'true' : !this.license.isEnterprisePlan();
+	}
+
+	async setSkillsEnabled(enabled: boolean): Promise<void> {
+		await this.settingsRepository.upsertByKey(SKILLS_ENABLED_KEY, enabled.toString(), true, {});
 	}
 
 	async bulkSetAvailableInMCP(

@@ -51,6 +51,25 @@ it.each([
 	},
 );
 
+it('requires both MCP access and the Skills setting when MCP is the only consumer', () => {
+	setActivePinia(createPinia());
+	const store = useSettingsStore();
+	store.settings.activeModules = ['agents'];
+	store.moduleSettings.mcp = {
+		mcpAccessEnabled: true,
+		mcpManagedByEnv: false,
+		autoExposeNewWorkflows: false,
+		preferencesEnabled: true,
+		skillsEnabled: false,
+	};
+
+	expect(store.isSkillsEnabled).toBe(false);
+	store.moduleSettings.mcp.skillsEnabled = true;
+	expect(store.isSkillsEnabled).toBe(true);
+	store.moduleSettings.mcp.mcpAccessEnabled = false;
+	expect(store.isSkillsEnabled).toBe(false);
+});
+
 it.each(['approval', 'human-review'])('enables approval with the %s module token', (token) => {
 	setActivePinia(createPinia());
 	const store = useSettingsStore();

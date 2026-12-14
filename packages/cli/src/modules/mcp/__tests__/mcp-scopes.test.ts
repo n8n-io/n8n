@@ -336,7 +336,7 @@ describe('McpService scope enforcement', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mockInstance(SkillsGate, { isEnabled: false });
+		mockInstance(SkillsGate, { isMcpEnabled: false });
 		mockInstance(AiPreferenceSettingsService, { isEnabled: true });
 	});
 
@@ -452,32 +452,32 @@ describe('McpService scope enforcement', () => {
 		expect(unregistered).toEqual([]);
 	});
 
-	it.each([true, false])(
-		'registers the skill tools only while the skills gate is on: %s',
-		async (skillsEnabled) => {
-			mockInstance(SkillService);
-			mockInstance(SkillSourceService);
-			mockInstance(SkillsGate, { isEnabled: skillsEnabled });
-			mockInstance(SkillSyncFlagGate).isEnabled.mockResolvedValue(true);
-			const server = await buildService({
-				builderEnabled: false,
-				agentsActive: true,
-			}).getServer(user, mcpFeatureFlags());
-			const registered = getRegisteredToolNames(server);
+	it('removes skill tools and the extension on the next request', async () => {
+		mockInstance(SkillService);
+		mockInstance(SkillSourceService);
+		mockInstance(SkillsGate, { isEnabled: true, isMcpEnabled: true });
+		mockInstance(SkillSyncFlagGate).isEnabled.mockResolvedValue(true);
+		const service = buildService({ builderEnabled: false, agentsActive: true });
+		const flags = mcpFeatureFlags({ skillsExtensionEnabled: true });
+		const before = await service.getServer(user, flags);
+		const registered = getRegisteredToolNames(before);
+		expect(registered.has('mutate_agent')).toBe(false);
+		for (const name of SKILL_TOOLS) expect(registered).toContain(name);
 
-			expect(registered.has('mutate_agent')).toBe(false);
-			expect([...SKILL_TOOLS].filter((name) => registered.has(name))).toEqual(
-				skillsEnabled ? [...SKILL_TOOLS] : [],
-			);
-		},
-	);
+		mockInstance(SkillsGate, { isEnabled: true, isMcpEnabled: false });
+		const after = await service.getServer(user, flags);
+		const remaining = getRegisteredToolNames(after);
+		expect(remaining).toContain('search_workflows');
+		for (const name of SKILL_TOOLS) expect(remaining).not.toContain(name);
+		expect(after.server.getCapabilities().extensions).toBeUndefined();
+	});
 
 	it.each([
 		['skills on and an API key', true, true, undefined, true],
 		['skills on and skill:read', true, true, ['skill:read'], true],
 		['skills on and skill:write', true, true, ['skill:write'], true],
 		['skills on and no skill scope', true, true, ['workflow:read'], false],
-		['skills off', false, true, undefined, false],
+		['MCP skills off and skill:read', false, true, ['skill:read'], false],
 		['the feature flag off', true, false, undefined, false],
 	])(
 		'declares the skills extension with %s',
@@ -485,7 +485,7 @@ describe('McpService scope enforcement', () => {
 			mockInstance(SkillService);
 			mockInstance(SkillSourceService);
 			mockInstance(SkillSyncFlagGate).isEnabled.mockResolvedValue(false);
-			mockInstance(SkillsGate, { isEnabled: skillsEnabled });
+			mockInstance(SkillsGate, { isEnabled: true, isMcpEnabled: skillsEnabled });
 			const server = await buildService({ builderEnabled: false }).getServer(
 				user,
 				mcpFeatureFlags({ skillsExtensionEnabled }),

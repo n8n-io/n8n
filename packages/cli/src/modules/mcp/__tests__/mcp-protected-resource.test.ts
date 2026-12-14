@@ -88,7 +88,7 @@ describe('McpProtectedResource', () => {
 			CommunityPackagesConfig,
 			mock<CommunityPackagesConfig>({ enabled: true, verifiedEnabled: true }),
 		);
-		Container.set(SkillsGate, mock<SkillsGate>({ isEnabled: true }));
+		Container.set(SkillsGate, mock<SkillsGate>({ isEnabled: true, isMcpEnabled: true }));
 		Container.set(SkillSyncFlagGate, mock<SkillSyncFlagGate>({ isAvailable: true }));
 		Container.set(
 			AiPreferenceSettingsService,
@@ -132,8 +132,8 @@ describe('McpProtectedResource', () => {
 			expect(scopeTools['agent:read']).toBeUndefined();
 		});
 
-		it('withholds skill scopes and tools while the skills gate is off', async () => {
-			Container.set(SkillsGate, mock<SkillsGate>({ isEnabled: false }));
+		it('hides skill scopes and tools when Skills are on for Agents but off for MCP', async () => {
+			Container.set(SkillsGate, mock<SkillsGate>({ isEnabled: true, isMcpEnabled: false }));
 
 			expect(resource.scopes).toContain('agent:read');
 			expect(resource.scopes).not.toContain('skill:read');

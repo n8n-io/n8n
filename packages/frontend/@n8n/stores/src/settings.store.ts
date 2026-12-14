@@ -149,15 +149,15 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 	);
 	const isAppsEnabled = computed(() => isModuleActive('apps'));
 	/**
-	 * Skills are on while agents, n8n Assistant or instance MCP access is on, and the agents
-	 * module is active. The backend `SkillsGate` uses the same rule.
+	 * Keep this in sync with the backend `SkillsGate`. MCP can opt out independently.
 	 */
 	const isSkillsEnabled = computed(
 		() =>
 			isModuleActive('agents') &&
 			(moduleSettings.value.agents?.enabled === true ||
 				moduleSettings.value['instance-ai']?.enabled === true ||
-				moduleSettings.value.mcp?.mcpAccessEnabled === true),
+				(moduleSettings.value.mcp?.mcpAccessEnabled === true &&
+					moduleSettings.value.mcp.skillsEnabled)),
 	);
 
 	/**

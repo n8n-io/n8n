@@ -89,7 +89,7 @@ describe('SettingsContextView', () => {
 
 		expect(row).toHaveTextContent('Disabled');
 		expect(row).toHaveTextContent(
-			'Turn on agents, n8n Assistant, or instance-level MCP to use skills',
+			'Turn on agents or n8n Assistant, or enable Skills in the instance-level MCP settings',
 		);
 		expect(skillsStore.fetchSkillCount).not.toHaveBeenCalled();
 

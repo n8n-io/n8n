@@ -90,6 +90,7 @@ describe('WorkflowSettings rows', () => {
 					mcpManagedByEnv: false,
 					autoExposeNewWorkflows: false,
 					preferencesEnabled: false,
+					skillsEnabled: false,
 				},
 				otel: { enabled: true },
 			};

@@ -121,6 +121,7 @@ const enableMcpSettings = () => {
 			mcpManagedByEnv: false,
 			autoExposeNewWorkflows: false,
 			preferencesEnabled: true,
+			skillsEnabled: false,
 		},
 	};
 };
@@ -149,6 +150,7 @@ describe('SettingsMCPView', () => {
 				mcpManagedByEnv: false,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: true,
+				skillsEnabled: false,
 			},
 		};
 
@@ -665,6 +667,7 @@ describe('SettingsMCPView', () => {
 					mcpManagedByEnv: true,
 					autoExposeNewWorkflows: false,
 					preferencesEnabled: true,
+					skillsEnabled: false,
 				},
 			};
 
@@ -832,6 +835,69 @@ describe('SettingsMCPView', () => {
 				expect.anything(),
 				'Could not update setting',
 			);
+		});
+	});
+
+	describe('skills switch', () => {
+		beforeEach(() => {
+			enableMcpSettings();
+			settingsStore.isModuleActive.mockImplementation((name) => name === 'agents');
+			settingsStore.isAgentsEnabled = false;
+		});
+
+		it('lets an admin enable Skills without turning on Agents', async () => {
+			const { getByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			const toggle = getByTestId('mcp-skills-toggle');
+			expect(toggle).toHaveAttribute('aria-checked', 'false');
+			await userEvent.click(toggle);
+
+			expect(mcpStore.setSkillsEnabled).toHaveBeenCalledWith(true);
+		});
+
+		it('shows the saved value but locks it when the environment controls MCP', async () => {
+			mcpStore.skillsEnabled = true;
+			mcpStore.mcpManagedByEnv = true;
+			const { getByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			const toggle = getByTestId('mcp-skills-toggle');
+			expect(toggle).toHaveAttribute('aria-checked', 'true');
+			expect(toggle).toBeDisabled();
+		});
+
+		it('keeps the saved value and reports an error if the update fails', async () => {
+			mcpStore.setSkillsEnabled.mockRejectedValueOnce(new Error('offline'));
+			const { getByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			const toggle = getByTestId('mcp-skills-toggle');
+			await userEvent.click(toggle);
+			await waitAllPromises();
+
+			expect(toggle).toHaveAttribute('aria-checked', 'false');
+			expect(toggle).not.toBeDisabled();
+			expect(useToast().showError).toHaveBeenCalledWith(
+				expect.anything(),
+				'Could not update the Skills setting',
+			);
+		});
+
+		it('hides the switch from users without mcp:manage', async () => {
+			rbacStore.hasScope.mockReturnValue(false);
+			const { queryByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			expect(queryByTestId('mcp-skills-toggle')).toBeNull();
+		});
+
+		it('hides the switch when the Agents module is inactive', async () => {
+			settingsStore.isModuleActive.mockReturnValue(false);
+			const { queryByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			expect(queryByTestId('mcp-skills-toggle')).toBeNull();
 		});
 	});
 
