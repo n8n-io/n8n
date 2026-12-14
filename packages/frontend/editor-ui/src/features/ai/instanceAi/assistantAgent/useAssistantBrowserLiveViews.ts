@@ -76,19 +76,21 @@ export function useAssistantBrowserLiveViews(
 			jobId,
 		)
 			.then((view) => toLiveView(jobId, view))
-			.catch(
-				// A failed request is asked again like a browser that is still opening.
-				(): CloudBrowserLiveView => ({ status: 'starting' }),
-			);
+			// A failed request gives no answer.
+			.catch(() => undefined);
 		requests.set(jobId, request);
 		const next = await request;
 		// A newer request started, or the job is no longer shown, while this one ran.
 		if (requests.get(jobId) !== request || !fetchedStatuses.has(jobId)) return;
 		requests.delete(jobId);
-		views.set(jobId, next);
+		// A failed request says nothing about the browser, so a live view stays. Any other view
+		// shows a browser that is still opening.
+		if (next) views.set(jobId, next);
+		else if (views.get(jobId)?.status !== 'live') views.set(jobId, { status: 'starting' });
 
-		// Only a running job opens or changes its browser. A suspended job asks again when it runs.
-		if (next.status !== 'live' && fetchedStatuses.get(jobId) === 'running') {
+		// A failed request is asked again. Only a running job opens or changes its browser, so after
+		// an answer a suspended job asks again when it runs.
+		if (!next || (next.status !== 'live' && fetchedStatuses.get(jobId) === 'running')) {
 			retryTimers.set(
 				jobId,
 				setTimeout(() => {

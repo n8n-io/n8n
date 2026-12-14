@@ -135,6 +135,24 @@ describe('useAssistantBrowserLiveViews', () => {
 		expect(views.get('job-1')).toEqual(LIVE_VIEW);
 	});
 
+	it('keeps a live view when a request fails, and asks again also when the job waits', async () => {
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue(LIVE);
+		const { views, current } = setup([{ id: 'job-1', status: 'running' }]);
+		await settle();
+
+		getSystemAgentBackgroundJobLiveView.mockRejectedValueOnce(new Error('Network error'));
+		current.value = [{ id: 'job-1', status: 'suspended' }];
+		await settle();
+		expect(views.get('job-1')).toEqual(LIVE_VIEW);
+
+		const NEXT = { status: 'live', liveViewUrl: 'https://live.example.com/2' } as const;
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue(NEXT);
+		await vi.advanceTimersByTimeAsync(RETRY_MS);
+
+		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(3);
+		expect(views.get('job-1')).toEqual({ ...NEXT, windowId: 'job-1' });
+	});
+
 	it('keeps the newer answer when an older request answers last', async () => {
 		let answerOld: (view: CloudBrowserLiveView) => void = () => {};
 		getSystemAgentBackgroundJobLiveView
