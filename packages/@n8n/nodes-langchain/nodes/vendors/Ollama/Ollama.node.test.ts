@@ -2,7 +2,7 @@ import type { IExecuteFunctions } from 'n8n-workflow';
 import { requestPath } from 'n8n-workflow';
 import type { MockInstance } from 'vitest';
 import { mockDeep } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import * as helpers from '@utils/helpers';
 

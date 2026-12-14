@@ -1,6 +1,6 @@
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 import type { AgentJsonConfig } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import type { CredentialsRepository, User } from '@n8n/db';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
@@ -37,6 +37,7 @@ describe('AgentModificationTelemetryService Assistant activity', () => {
 		telemetry,
 		mock<InstanceSettings>(),
 		activity,
+		mock<CredentialsRepository>(),
 	);
 
 	beforeEach(() => vi.clearAllMocks());
@@ -50,7 +51,7 @@ describe('AgentModificationTelemetryService Assistant activity', () => {
 		});
 		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 			TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT,
-			expect.objectContaining({ user_id: user.id, event_version: '3' }),
+			expect.objectContaining({ user_id: user.id, event_version: '4' }),
 		);
 	});
 
@@ -65,7 +66,7 @@ describe('AgentModificationTelemetryService Assistant activity', () => {
 			});
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.AGENTS.BUILDER_MODIFIED_AGENT,
-				expect.objectContaining({ changed_parts: [part], event_version: '2' }),
+				expect.objectContaining({ changed_parts: [part], event_version: '3' }),
 			);
 		},
 	);
