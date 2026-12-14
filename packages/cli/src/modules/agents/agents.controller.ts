@@ -1,4 +1,5 @@
 import {
+	type AgentCallerWorkflow,
 	type AgentCapabilitySummary,
 	AgentJsonConfigSchema,
 	CreateAgentDto,
@@ -24,6 +25,7 @@ import type { Response } from 'express';
 
 import { NotFoundError } from '@n8n/errors';
 import { AgentWriteLockService } from './agent-write-lock.service';
+import { WorkflowDependencyQueryService } from '@/modules/workflow-index/workflow-dependency-query.service';
 
 import { AgentConfigService } from './agent-config.service';
 import { AgentDefaultModelResolverService } from './agent-default-model-resolver.service';
@@ -38,6 +40,7 @@ export class AgentsController {
 		private readonly agentDefaultModelResolverService: AgentDefaultModelResolverService,
 		private readonly agentWriteLockService: AgentWriteLockService,
 		private readonly agentConfigService: AgentConfigService,
+		private readonly workflowDependencyQueryService: WorkflowDependencyQueryService,
 	) {}
 
 	@Post('/')
@@ -151,6 +154,23 @@ export class AgentsController {
 		}
 
 		return await this.agentResponseMapper.toAgentDto(agent, req.params.projectId, req.user);
+	}
+
+	/** Workflows that call this agent and that the user can read. `projectId` scopes the agent, not the callers. */
+	@Get('/:agentId/workflows')
+	@ProjectScope('agent:read')
+	async listCallerWorkflows(
+		req: AuthenticatedRequest<{ projectId: string }>,
+		_res: Response,
+		@Param('agentId') agentId: string,
+	): Promise<AgentCallerWorkflow[]> {
+		const agent = await this.agentsService.findById(agentId, req.params.projectId);
+
+		if (!agent) {
+			throw new NotFoundError(`Agent "${agentId}" not found`);
+		}
+
+		return await this.workflowDependencyQueryService.getWorkflowsCallingAgent(req.user, agentId);
 	}
 
 	/** Capability metadata for the canvas node card (model + chip labels). */

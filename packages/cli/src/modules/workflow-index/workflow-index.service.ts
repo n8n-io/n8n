@@ -12,6 +12,8 @@ import {
 	IWorkflowBase,
 	IWorkflowSettings,
 	isNodeWithWorkflowSelector,
+	MESSAGE_AN_AGENT_NODE_TYPE,
+	MESSAGE_AN_AGENT_TOOL_NODE_TYPE,
 } from 'n8n-workflow';
 
 // A safety limit to prevent infinite loops in indexing.
@@ -253,6 +255,7 @@ export class WorkflowIndexService {
 					this.addCredentialDependencies(node, dependencyUpdates);
 					this.addDataTableDependencies(node, dependencyUpdates);
 					this.addWorkflowCallDependencies(node, dependencyUpdates);
+					this.addAgentCallDependencies(node, dependencyUpdates);
 					this.addWebhookPathDependencies(node, dependencyUpdates);
 				});
 
@@ -356,6 +359,30 @@ export class WorkflowIndexService {
 		dependencyUpdates.add({
 			dependencyType: 'workflowCall',
 			dependencyKey: calledWorkflowId,
+			dependencyInfo: { nodeId: node.id, nodeVersion: node.typeVersion },
+		});
+	}
+
+	private addAgentCallDependencies(node: INode, dependencyUpdates: WorkflowDependencies): void {
+		if (node.type !== MESSAGE_AN_AGENT_NODE_TYPE && node.type !== MESSAGE_AN_AGENT_TOOL_NODE_TYPE) {
+			return;
+		}
+		/** An inline agent does not reference a saved agent. A missing source means 'referenced'. **/
+		if (node.parameters?.agentSource === 'inline') {
+			return;
+		}
+		const agentIdParam = node.parameters?.agentId;
+		const agentId =
+			agentIdParam && typeof agentIdParam === 'object' && 'value' in agentIdParam
+				? agentIdParam.value
+				: undefined;
+		/** Expressions resolve at runtime, so they are not static dependencies. **/
+		if (typeof agentId !== 'string' || agentId === '' || agentId.trim().startsWith('=')) {
+			return;
+		}
+		dependencyUpdates.add({
+			dependencyType: 'agentCall',
+			dependencyKey: agentId,
 			dependencyInfo: { nodeId: node.id, nodeVersion: node.typeVersion },
 		});
 	}

@@ -97,6 +97,48 @@ export class WorkflowDependencyRepository {
 		}));
 	}
 
+	/**
+	 * Every non-archived workflow that calls the agent through a Message an Agent node,
+	 * one entry per workflow. Not filtered by project or access: the caller checks access.
+	 * `published` is true when the published version of the workflow calls the agent.
+	 */
+	async findWorkflowsCallingAgent(
+		agentId: string,
+		ctx: OperationContext,
+	): Promise<Array<{ workflowId: string; workflowName: string; published: boolean }>> {
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(WorkflowDependency, 'dependency')
+			.innerJoin(WorkflowEntity, 'workflow', 'workflow.id = dependency.workflowId')
+			.select('dependency.workflowId', 'workflowId')
+			.addSelect('workflow.name', 'workflowName')
+			.addSelect('dependency.publishedVersionId', 'publishedVersionId')
+			.where('dependency.dependencyType = :dependencyType', { dependencyType: 'agentCall' })
+			.andWhere('dependency.dependencyKey = :agentId', { agentId })
+			.andWhere('workflow.isArchived = :isArchived', { isArchived: false })
+			.getRawMany<{
+				workflowId: string;
+				workflowName: string;
+				publishedVersionId: string | null;
+			}>();
+
+		const byWorkflow = new Map<
+			string,
+			{ workflowId: string; workflowName: string; published: boolean }
+		>();
+		for (const row of rows) {
+			const entry = byWorkflow.get(row.workflowId) ?? {
+				workflowId: row.workflowId,
+				workflowName: row.workflowName,
+				published: false,
+			};
+			if (row.publishedVersionId !== null) entry.published = true;
+			byWorkflow.set(row.workflowId, entry);
+		}
+
+		return [...byWorkflow.values()].sort((a, b) => a.workflowName.localeCompare(b.workflowName));
+	}
+
 	async findDependenciesForResources(
 		resourceIds: string[],
 		incomingTypes: Array<WorkflowDependency['dependencyType']>,

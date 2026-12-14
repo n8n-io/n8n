@@ -414,6 +414,74 @@ describe('WorkflowDependencyRepository', () => {
 		});
 	});
 
+	describe('findWorkflowsCallingAgent()', () => {
+		const addAgentCalls = async (
+			workflowId: string,
+			publishedVersionId: string | null,
+			agentIds: string[],
+		) => {
+			const dependencies = new WorkflowDependencies(workflowId, 1, publishedVersionId);
+			for (const agentId of agentIds) {
+				dependencies.add({
+					dependencyType: 'agentCall',
+					dependencyKey: agentId,
+					dependencyInfo: null,
+				});
+			}
+			await workflowDependencyRepository.updateDependenciesForWorkflow(
+				workflowId,
+				dependencies,
+				{},
+			);
+		};
+
+		it('should return each calling workflow once, sorted by name', async () => {
+			const published = await createWorkflow({ name: 'Bravo', versionId: 'v1', nodes: [] });
+			const draftOnly = await createWorkflow({ name: 'Alpha', versionId: 'v1', nodes: [] });
+			await addAgentCalls(published.id, null, ['agent-1', 'agent-1']);
+			await addAgentCalls(published.id, 'current-version', ['agent-1']);
+			await addAgentCalls(draftOnly.id, null, ['agent-1']);
+
+			expect(await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', {})).toEqual([
+				{ workflowId: draftOnly.id, workflowName: 'Alpha', published: false },
+				{ workflowId: published.id, workflowName: 'Bravo', published: true },
+			]);
+		});
+
+		it('should skip archived workflows', async () => {
+			const archived = await createWorkflow({ versionId: 'v1', nodes: [], isArchived: true });
+			await addAgentCalls(archived.id, null, ['agent-1']);
+
+			expect(await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', {})).toEqual(
+				[],
+			);
+		});
+
+		it('should skip calls to other agents and other dependency types', async () => {
+			const workflow = await createWorkflow({ versionId: 'v1', nodes: [] });
+			const dependencies = new WorkflowDependencies(workflow.id, 1);
+			dependencies.add({
+				dependencyType: 'agentCall',
+				dependencyKey: 'agent-2',
+				dependencyInfo: null,
+			});
+			dependencies.add({
+				dependencyType: 'credentialId',
+				dependencyKey: 'agent-1',
+				dependencyInfo: null,
+			});
+			await workflowDependencyRepository.updateDependenciesForWorkflow(
+				workflow.id,
+				dependencies,
+				{},
+			);
+
+			expect(await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', {})).toEqual(
+				[],
+			);
+		});
+	});
+
 	describe('isCalledBy()', () => {
 		it('should match workflow calls of the given published versions only', async () => {
 			const workflow = await createWorkflow({ versionId: 'v1', nodes: [] });

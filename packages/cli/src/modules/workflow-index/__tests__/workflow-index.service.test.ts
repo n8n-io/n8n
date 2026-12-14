@@ -428,6 +428,67 @@ describe('WorkflowIndexService', () => {
 			);
 		});
 
+		it('should create one agentCall dependency for each Message an Agent node with a saved agent', async () => {
+			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
+
+			const workflow = createWorkflow([
+				createNode({
+					id: 'node-1',
+					type: 'n8n-nodes-base.messageAnAgent',
+					parameters: { agentSource: 'referenced', agentId: { mode: 'list', value: 'agent-1' } },
+				}),
+				createNode({
+					id: 'node-2',
+					type: 'n8n-nodes-base.messageAnAgentTool',
+					parameters: { agentId: { mode: 'id', value: 'agent-1' } },
+				}),
+			]);
+
+			await service.updateIndexForDraft(workflow);
+
+			const [, updates] =
+				mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mock.calls[0];
+			const agentCalls = updates.dependencies.filter((dep) => dep.dependencyType === 'agentCall');
+			expect(agentCalls).toEqual([
+				expect.objectContaining({
+					dependencyKey: 'agent-1',
+					dependencyInfo: { nodeId: 'node-1', nodeVersion: 1 },
+				}),
+				expect.objectContaining({
+					dependencyKey: 'agent-1',
+					dependencyInfo: { nodeId: 'node-2', nodeVersion: 1 },
+				}),
+			]);
+		});
+
+		it('should not create agentCall dependencies for inline agents, expressions or empty ids', async () => {
+			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
+
+			const workflow = createWorkflow([
+				createNode({
+					id: 'node-1',
+					type: 'n8n-nodes-base.messageAnAgent',
+					parameters: { agentSource: 'inline', agentId: { mode: 'id', value: 'agent-1' } },
+				}),
+				createNode({
+					id: 'node-2',
+					type: 'n8n-nodes-base.messageAnAgent',
+					parameters: { agentId: { mode: 'id', value: '={{ $json.agentId }}' } },
+				}),
+				createNode({
+					id: 'node-3',
+					type: 'n8n-nodes-base.messageAnAgent',
+					parameters: { agentId: { mode: 'list', value: '' } },
+				}),
+			]);
+
+			await service.updateIndexForDraft(workflow);
+
+			const [, updates] =
+				mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mock.calls[0];
+			expect(updates.dependencies.some((dep) => dep.dependencyType === 'agentCall')).toBe(false);
+		});
+
 		it('should handle multiple credentials on a single node', async () => {
 			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
 
