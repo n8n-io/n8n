@@ -44,6 +44,16 @@ on:
         required: false
         type: boolean
         default: false
+      run_release_smoke:
+        description: 'Run release smoke tests against the pushed multi-arch images'
+        required: false
+        type: boolean
+        default: false
+      smoke_channel:
+        description: 'Release channel or track label for smoke test reporting (e.g. beta, stable, rc)'
+        required: false
+        type: string
+        default: ''
     outputs:
       # Repo name + multi-arch manifest digest per image, so callers can promote what
       # was actually pushed (retag by digest) instead of re-deriving tag strings.
@@ -971,6 +981,24 @@ jobs:
     with:
       image_ref: ${{ needs.build-and-push-docker.outputs.runners_primary_ghcr_manifest_tag }}
     secrets: inherit
+
+  test-release-smoke:
+    name: Run release smoke tests
+    needs: [determine-build-context, create_multi_arch_manifest]
+    if: |
+      inputs.run_release_smoke == true &&
+      needs.create_multi_arch_manifest.result == 'success'
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    uses: ./.github/workflows/test-release-smoke.yml
+    with:
+      channel: ${{ inputs.smoke_channel || 'master' }}
+      n8n_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.n8n_image, needs.create_multi_arch_manifest.outputs.n8n_digest) }}
+      n8n_pc_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.n8n_pc_image, needs.create_multi_arch_manifest.outputs.n8n_pc_digest) }}
+      runners_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.runners_image, needs.create_multi_arch_manifest.outputs.runners_digest) }}
+      runners_distroless_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.runners_distroless_image, needs.create_multi_arch_manifest.outputs.runners_distroless_digest) }}
 
   notify-on-failure:
     name: Notify Cats on nightly build failure
