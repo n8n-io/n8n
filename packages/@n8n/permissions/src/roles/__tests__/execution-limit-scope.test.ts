@@ -126,7 +126,7 @@ describe('execution limit custom instance roles', () => {
 	it('offers a Limits manage option under settings, and Manage includes it', () => {
 		const { settings } = GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS;
 		expect(settings['Limits manage']).toEqual(EXECUTION_LIMIT_SCOPES);
-		expect(settings.Manage).toEqual(expect.arrayContaining(settings['Limits manage']));
+		expect(settings.Manage).toEqual(expect.arrayContaining([...EXECUTION_LIMIT_SCOPES]));
 	});
 
 	it('accepts every execution limit scope on a global role and none on a project role', () => {
