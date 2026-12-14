@@ -329,6 +329,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	 * with no elevated scopes would be asked. The owner and admins are implicit
 	 * members of every team project, so credentials shared with a team project
 	 * count for them, and credentials that only a personal project holds do not.
+	 * See-only roles (project viewer) count too: seeing output is not using a credential.
 	 */
 	private async resolveCredentialInaccessibleExecutions(
 		executions: RedactableExecution[],
@@ -357,7 +358,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 			await this.credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser(
 				user,
 				[...allCredentialIds],
-				{ ignoreGlobalUseScope: true },
+				{ ignoreGlobalUseScope: true, excludeSeeOnlyRoles: false },
 			);
 		if (inaccessibleIds.length === 0) return new Map();
 

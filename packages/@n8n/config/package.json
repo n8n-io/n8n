@@ -1,6 +1,6 @@
 {
   "name": "@n8n/config",
-  "version": "2.48.4",
+  "version": "2.48.5",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
