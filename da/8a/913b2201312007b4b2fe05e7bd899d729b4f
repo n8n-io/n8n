@@ -1,0 +1,22 @@
+packages/cli/src/scheduling/__tests__/agent-session-scheduled-job-owner.test.ts
+  h_23d60aac2fe72e 1-32
+packages/cli/src/scheduling/agent-session-scheduled-job-owner.ts
+  h_23d60aac2fe72e 1-45
+packages/cli/src/scheduling/durable-job-provisioner.ts
+  h_23d60aac2fe72e 33,138,144-149
+packages/cli/src/scheduling/durable-scheduler.ts
+  h_23d60aac2fe72e 19,50,86-91
+packages/cli/src/scheduling/scheduled-job-owner-registry.ts
+  h_23d60aac2fe72e 5,17,23-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "da8a913b2201312007b4b2fe05e7bd899d729b4f",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
