@@ -110,8 +110,10 @@ const chipAttrs = computed(() => {
 	--button--height: var(--height--2xs);
 }
 
+// Not `:focus-within`: a modal returns focus to the chip after a mouse click, and the x
+// then stays while the user hovers other chips. This matches the chip's focus ring.
 .removable:hover .remove,
-.removable:focus-within .remove {
+.removable:has(:focus-visible) .remove {
 	opacity: 1;
 }
 
