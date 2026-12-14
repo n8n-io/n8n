@@ -5,7 +5,7 @@ import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 import { ref, watch } from 'vue';
 
 import {
-	INSTANCE_AI_MODEL_PROVIDERS,
+	modelProviderForCredentialType,
 	INSTANCE_AI_SEARCH_PROVIDERS,
 } from './instanceAiConnection.constants';
 import { useInstanceAiSettingsStore } from './instanceAiSettings.store';
@@ -32,9 +32,7 @@ export function buildSetupSnapshot(
 	)?.type;
 	const modelProvider =
 		state.modelSource === 'ui'
-			? (INSTANCE_AI_MODEL_PROVIDERS.find(
-					(provider) => provider.credentialType === modelCredentialType,
-				)?.id ?? null)
+			? (modelProviderForCredentialType(modelCredentialType) ?? null)
 			: null;
 	const searchCredentialType = serviceCredentials.find(
 		(credential) => credential.id === settings.searchCredentialId,

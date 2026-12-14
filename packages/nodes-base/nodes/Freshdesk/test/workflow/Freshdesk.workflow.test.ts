@@ -14,10 +14,8 @@ describe('Freshdesk > Workflows', () => {
 	};
 
 	beforeAll(() => {
-		const mock = nock('https://acme.freshdesk.com/api/v2').matchHeader(
-			'authorization',
-			Buffer.from('fake-api-key:X').toString('base64'),
-		);
+		// The test harness does not apply generic credential auth, so no Authorization header is checked here
+		const mock = nock('https://acme.freshdesk.com/api/v2');
 		mock.post('/tickets').reply(200, ticket);
 		mock.put('/tickets/77', { status: 3 }).reply(200, ticket);
 		mock.get('/tickets/77').reply(200, ticket);

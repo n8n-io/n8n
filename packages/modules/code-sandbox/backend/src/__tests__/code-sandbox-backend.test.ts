@@ -2,11 +2,7 @@ import { setN8nVersion } from '@n8n/backend-common';
 import type { CodeTaskRequest } from '@n8n/backend-services';
 import { CODE_TASK_CONTRACT_VERSION, type CodeTaskResult } from '@n8n/code-task-contract';
 import { UserError, WrappedExecutionError } from '@n8n/errors';
-import {
-	SandboxServiceError,
-	type CodeTaskDoneEvent,
-	type CodeTaskErrorEvent,
-} from '@n8n/sandbox-client';
+import { SandboxServiceError, type CodeTaskErrorEvent } from '@n8n/sandbox-client';
 import { createRunExecutionData, type IExecuteFunctions, type Workflow } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
@@ -14,6 +10,7 @@ import { CodeSandboxBackend } from '../code-sandbox-backend';
 import type { ScopeClient } from '../scope-client';
 import { buildTaskInput } from '../task-builder';
 import { CodeSandboxUnavailableError } from '../task-error';
+import type { CodeTaskDone } from '../task-outcome';
 
 vi.mock('../task-builder');
 
@@ -25,12 +22,7 @@ describe('CodeSandboxBackend', () => {
 		result: [{ json: { id: 1 } }],
 		console: { entries: [] },
 	};
-	const done: CodeTaskDoneEvent = {
-		type: 'done',
-		taskId: 't1',
-		result: success,
-		outputs: [{ path: 'result.json', size: 120 }],
-	};
+	const done: CodeTaskDone = { type: 'done', result: success };
 
 	let scopeClient: ReturnType<typeof mock<ScopeClient>>;
 	let backend: CodeSandboxBackend;
@@ -73,6 +65,45 @@ describe('CodeSandboxBackend', () => {
 			{ runtime: 'n8n-js', runtimeVersion: '2.42.0', maxConcurrency: 2, memoryMb: 512 },
 			{ taskId: expect.any(String), taskInput, signal },
 		);
+	});
+
+	it('writes the console entries of the task to the node console', async () => {
+		const entries = [["'hello'"], ["'count'", '2']];
+		scopeClient.runTask.mockResolvedValue({
+			...done,
+			result: { ...success, console: { entries } },
+		});
+		const request = newRequest();
+		const logNodeOutput = vi.fn();
+		Object.assign(request.executeFunctions, { logNodeOutput });
+
+		await backend.runTask(request);
+
+		expect(logNodeOutput.mock.calls).toEqual(entries);
+	});
+
+	it('writes the console entries of a failed task to the node console', async () => {
+		const entries = [["'hello'"]];
+		scopeClient.runTask.mockResolvedValue({
+			type: 'error',
+			taskId: 't1',
+			code: 'user_error',
+			message: 'boom',
+			userError: { message: 'boom' },
+			result: {
+				version: CODE_TASK_CONTRACT_VERSION,
+				status: 'error',
+				error: { message: 'boom' },
+				console: { entries },
+			},
+		});
+		const request = newRequest();
+		const logNodeOutput = vi.fn();
+		Object.assign(request.executeFunctions, { logNodeOutput });
+
+		await backend.runTask(request);
+
+		expect(logNodeOutput.mock.calls).toEqual(entries);
 	});
 
 	it('returns the error of a failed task', async () => {

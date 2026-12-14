@@ -205,8 +205,19 @@ describe('InboundResourceAdmission', () => {
 			if (refused.ok) throw new Error('expected a refusal');
 
 			expect(await admission.challenge(refused)).toBe(
-				'Bearer, error="invalid_token", error_description="source-not-accepted"',
+				'Bearer error="invalid_token", error_description="source-not-accepted"',
 			);
+		});
+
+		it('omits error parameters on a bare Bearer challenge when the request had no credential', async () => {
+			authenticationService.advertise.mockResolvedValue({
+				authorizationServers: [],
+				challenges: [],
+			});
+			const refused = await admission.admitBearer(resource, REQUEST, '');
+			if (refused.ok) throw new Error('expected a refusal');
+
+			expect(await admission.challenge(refused)).toBe('Bearer');
 		});
 
 		it('leaves out the error when the request had no credential (RFC 6750 §3.1)', async () => {

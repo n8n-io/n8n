@@ -3,11 +3,20 @@ import { getHtmlSandboxCSP, isFormHtmlSandboxingDisabled } from 'n8n-core';
 import type {
 	FormFieldsParameter,
 	IDataObject,
+	IDisplayOptions,
 	IExecuteFunctions,
+	INode,
 	INodeProperties,
+	INodePropertyCollection,
+	INodePropertyOptions,
 	IWebhookFunctions,
 } from 'n8n-workflow';
-import { NodeOperationError, SEND_AND_WAIT_OPERATION, updateDisplayOptions } from 'n8n-workflow';
+import {
+	checkConditions,
+	NodeOperationError,
+	SEND_AND_WAIT_OPERATION,
+	updateDisplayOptions,
+} from 'n8n-workflow';
 
 import { cssVariables } from '../../nodes/Form/cssVariables';
 import { formFieldsProperties } from '../../nodes/Form/Form.node';
@@ -55,6 +64,139 @@ const appendAttributionOption: INodeProperties = {
 		'Whether to include the phrase "This message was sent automatically with n8n" to the end of the message',
 };
 
+// Custom Form Fields ------------------------------------------------------------
+
+/**
+ * The Form node version that the Custom Form response type follows, from a host node version.
+ *
+ * The form element definitions come from the Form node and use `@version` conditions for the
+ * Form node versions. In a host node, these conditions check the host node version instead.
+ */
+export type FormVersion = {
+	/** The Form node version whose form elements and output keys the custom form uses. */
+	version: number;
+	/** The first host node version that uses `version`. */
+	fromNodeVersion: number;
+};
+
+/**
+ * The Form version of each node that overwrites its legacy custom form. A node that is not in
+ * this map uses the legacy version: its `@version` conditions check its own node version.
+ * Slack versions already match the Form node versions. Its entry only pins Slack to Form 2.5.
+ */
+export const FORM_VERSION_OVERWRITE: Record<string, FormVersion> = {
+	'n8n-nodes-base.discord': { version: 2.5, fromNodeVersion: 2.1 },
+	'n8n-nodes-base.emailSend': { version: 2.5, fromNodeVersion: 2.2 },
+	'n8n-nodes-base.gmail': { version: 2.5, fromNodeVersion: 2.3 },
+	'n8n-nodes-base.googleChat': { version: 2.5, fromNodeVersion: 1.1 },
+	'n8n-nodes-base.microsoftOutlook': { version: 2.5, fromNodeVersion: 2.1 },
+	'n8n-nodes-base.microsoftTeams': { version: 2.5, fromNodeVersion: 2.1 },
+	'n8n-nodes-base.slack': { version: 2.5, fromNodeVersion: 2.5 },
+	'n8n-nodes-base.telegram': { version: 2.5, fromNodeVersion: 1.3 },
+	'n8n-nodes-base.whatsApp': { version: 2.5, fromNodeVersion: 1.2 },
+};
+
+/**
+ * Returns the Form node version that sets the output keys of the custom form of this node.
+ * Without an entry in `FORM_VERSION_OVERWRITE`, the legacy version is used: the node version.
+ */
+export function getCustomFormFieldsVersion(node: Pick<INode, 'type' | 'typeVersion'>): number {
+	const formVersion = FORM_VERSION_OVERWRITE[node.type];
+	if (formVersion && node.typeVersion >= formVersion.fromNodeVersion) {
+		return formVersion.version;
+	}
+	return node.typeVersion;
+}
+
+type DisplayRules = NonNullable<IDisplayOptions['show']>;
+
+function withoutVersionRule(rules?: DisplayRules): DisplayRules | undefined {
+	if (!rules) return undefined;
+	const { '@version': _version, ...rest } = rules;
+	return Object.keys(rest).length ? rest : undefined;
+}
+
+function isShownForFormVersion(displayOptions: IDisplayOptions | undefined, formVersion: number) {
+	const show = displayOptions?.show?.['@version'];
+	const hide = displayOptions?.hide?.['@version'];
+	if (show && !checkConditions(show, [formVersion])) return false;
+	if (hide && checkConditions(hide, [formVersion])) return false;
+	return true;
+}
+
+const isPropertyCollection = (
+	option: INodePropertyOptions | INodeProperties | INodePropertyCollection,
+): option is INodePropertyCollection => 'values' in option;
+
+const isNodeProperty = (
+	option: INodePropertyOptions | INodeProperties | INodePropertyCollection,
+): option is INodeProperties => 'type' in option && 'displayName' in option;
+
+/**
+ * Applies the `@version` conditions of the given properties for a fixed Form node version,
+ * so that the result does not depend on the version of the host node.
+ */
+export function resolveFormVersionConditions(
+	properties: INodeProperties[],
+	formVersion: number,
+): INodeProperties[] {
+	return properties
+		.filter((property) => isShownForFormVersion(property.displayOptions, formVersion))
+		.map((property) => {
+			const resolved: INodeProperties = { ...property };
+
+			if (property.displayOptions) {
+				const { show, hide, ...otherOptions } = property.displayOptions;
+				const displayOptions: IDisplayOptions = { ...otherOptions };
+				const resolvedShow = withoutVersionRule(show);
+				const resolvedHide = withoutVersionRule(hide);
+				if (resolvedShow) displayOptions.show = resolvedShow;
+				if (resolvedHide) displayOptions.hide = resolvedHide;
+
+				if (Object.keys(displayOptions).length) {
+					resolved.displayOptions = displayOptions;
+				} else {
+					delete resolved.displayOptions;
+				}
+			}
+
+			const options: Array<INodePropertyOptions | INodeProperties | INodePropertyCollection> =
+				property.options ?? [];
+			if (options.length && options.every(isPropertyCollection)) {
+				resolved.options = options.map((collection) => ({
+					...collection,
+					values: resolveFormVersionConditions(collection.values, formVersion),
+				}));
+			} else if (options.length && options.every(isNodeProperty)) {
+				resolved.options = resolveFormVersionConditions(options, formVersion);
+			}
+
+			return resolved;
+		});
+}
+
+/**
+ * Returns the form element properties of the Custom Form response type. From
+ * `formVersion.fromNodeVersion`, the host node shows the form elements of `formVersion.version`.
+ * Older node versions keep the form elements that they showed before. When `formVersion` is
+ * undefined, the legacy version is used: the `@version` conditions check the node version.
+ */
+function getCustomFormProperties(formVersion?: FormVersion): INodeProperties[] {
+	if (formVersion === undefined) return formFieldsProperties;
+
+	// The legacy copy uses `hide`, because its `show` rules already contain `@version`.
+	const fromVersionCondition = {
+		'@version': [{ _cnd: { gte: formVersion.fromNodeVersion } }],
+	};
+	return [
+		...updateDisplayOptions({ hide: fromVersionCondition }, formFieldsProperties),
+		...updateDisplayOptions(
+			{ show: fromVersionCondition },
+			resolveFormVersionConditions(formFieldsProperties, formVersion.version),
+		),
+	];
+}
+
 // Operation Properties ----------------------------------------------------------
 export function getSendAndWaitProperties(
 	targetProperties: INodeProperties[],
@@ -65,6 +207,12 @@ export function getSendAndWaitProperties(
 		defaultApproveLabel?: string;
 		defaultDisapproveLabel?: string;
 		extraOptions?: INodeProperties[];
+		/**
+		 * The Form node version that the Custom Form response type uses, and the first host node
+		 * version that uses it. Set it from `FORM_VERSION_OVERWRITE`. When it is undefined, the
+		 * legacy version is used: the `@version` conditions check the host node version.
+		 */
+		formVersion?: FormVersion;
 	},
 ): INodeProperties[] {
 	const buttonStyle: INodeProperties = {
@@ -203,7 +351,7 @@ export function getSendAndWaitProperties(
 					responseType: ['customForm'],
 				},
 			},
-			formFieldsProperties,
+			getCustomFormProperties(options?.formVersion),
 		),
 
 		{
@@ -474,7 +622,14 @@ export async function sendAndWaitWebhook(this: IWebhookFunctions) {
 			};
 		}
 		if (method === 'POST') {
-			const returnItem = await prepareFormReturnItem(this, fields, 'production', true);
+			const returnItem = await prepareFormReturnItem(
+				this,
+				fields,
+				'production',
+				true,
+				undefined,
+				getCustomFormFieldsVersion(this.getNode()),
+			);
 			const json = returnItem.json;
 
 			delete json.submittedAt;

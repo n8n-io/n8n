@@ -84,6 +84,9 @@ const SAFE_JSON_PATH_FIELD = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export function findUnsupportedJsonPathFilterKey(filter: unknown): string | undefined {
 	if (!isRecord(filter)) return undefined;
 
+	const prototype: unknown = Object.getPrototypeOf(filter);
+	if (prototype !== Object.prototype && prototype !== null) return '__proto__';
+
 	for (const [key, value] of Object.entries(filter)) {
 		if (key === '$and' || key === '$or') {
 			if (!Array.isArray(value)) continue;

@@ -75,6 +75,7 @@ erDiagram
   boolean isFirstParty
   varchar_255_ name
   json redirectUris
+  uuid serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
   timestamp_3__with_time_zone updatedAt
 }
@@ -93,6 +94,7 @@ erDiagram
   varchar_255_ password
   json personalizationAnswers
   varchar_128_ roleSlug FK
+  integer sessionGeneration
   json settings
   timestamp_3__with_time_zone updatedAt
 }

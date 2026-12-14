@@ -6,6 +6,8 @@
 		"useIgnoreFile": true
 	},
 	"files": {
+		// Keep the English locale in format checks as it grows.
+		"maxSize": 2097152,
 		"ignore": [
 			"**/.turbo",
 			"**/bin/.cache",

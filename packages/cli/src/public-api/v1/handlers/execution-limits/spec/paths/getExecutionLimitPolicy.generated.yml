@@ -1,0 +1,36 @@
+operationId: getExecutionLimitPolicy
+tags:
+  - ExecutionLimits
+summary: 'Preview: Retrieve an execution limit policy'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Returns one named policy and the number of projects that have it.
+
+  Requires the `executionLimit:read` API key scope.
+x-required-scope: executionLimit:read
+parameters:
+  - schema:
+      type: string
+      format: uuid
+    required: true
+    description: The ID of the execution limit policy.
+    name: policyId
+    in: path
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/executionLimitPolicyDto.generated.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

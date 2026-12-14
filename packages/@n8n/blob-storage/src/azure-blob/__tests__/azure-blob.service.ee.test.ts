@@ -29,6 +29,14 @@ vi.mock('@azure/storage-blob', () => ({
 }));
 vi.mock('@azure/identity', () => ({ DefaultAzureCredential: class {} }));
 
+type Options = { abortSignal: AbortSignal };
+
+async function hangUntilAborted(_body: unknown, { abortSignal }: Options) {
+	return await new Promise((_resolve, reject) => {
+		abortSignal.addEventListener('abort', () => reject(new Error('The operation was aborted.')));
+	});
+}
+
 describe('AzureBlobService', () => {
 	const logger = mock<Logger>();
 	const config = mock<AzureBlobConfig>({
@@ -99,6 +107,7 @@ describe('AzureBlobService', () => {
 			expect(mockBlockBlobClient.uploadData).toHaveBeenCalledWith(expect.any(Buffer), {
 				blobHTTPHeaders: { blobContentType: 'application/octet-stream' },
 				metadata: undefined,
+				abortSignal: expect.any(AbortSignal),
 			});
 		});
 
@@ -111,7 +120,76 @@ describe('AzureBlobService', () => {
 			expect(mockBlockBlobClient.uploadData).toHaveBeenCalledWith(expect.any(Buffer), {
 				blobHTTPHeaders: { blobContentType: 'image/png' },
 				metadata: { filename: encodeURIComponent('a b.png') },
+				abortSignal: expect.any(AbortSignal),
 			});
+		});
+
+		describe('when the upload makes no progress', () => {
+			beforeEach(() => vi.useFakeTimers());
+			afterEach(() => vi.useRealTimers());
+
+			it('should abort the stalled upload and retry once', async () => {
+				mockBlockBlobClient.uploadData
+					.mockImplementationOnce(hangUntilAborted)
+					.mockResolvedValueOnce({});
+
+				const result = service.put('blob-name', Buffer.from('data'));
+				await vi.advanceTimersByTimeAsync(10_001);
+
+				await expect(result).resolves.toBeUndefined();
+				expect(mockBlockBlobClient.uploadData).toHaveBeenCalledTimes(2);
+				expect(logger.warn).toHaveBeenCalledWith('Azure Blob request stalled, retrying once', {
+					operation: 'upload',
+					blobName: 'blob-name',
+					timeoutMs: 10_001,
+				});
+				expect(vi.getTimerCount()).toBe(0);
+			});
+
+			it('should fail when the retry also stalls', async () => {
+				mockBlockBlobClient.uploadData.mockImplementation(hangUntilAborted);
+
+				const result = service.put('blob-name', Buffer.from('data'));
+				const assertion = expect(result).rejects.toThrow(
+					'Request to Azure Blob storage failed: No progress for 10001 ms',
+				);
+				await vi.advanceTimersByTimeAsync(20_002);
+
+				await assertion;
+				expect(mockBlockBlobClient.uploadData).toHaveBeenCalledTimes(2);
+				const error = await result.catch((e: Error) => e);
+				expect((error as Error).cause).toMatchObject({
+					message: 'No progress for 10001 ms',
+					cause: { message: 'The operation was aborted.' },
+				});
+			});
+
+			it('should give a large upload more time before it aborts', async () => {
+				mockBlockBlobClient.uploadData.mockImplementation(hangUntilAborted);
+				const twentyMiB = Buffer.alloc(20 * 1024 * 1024);
+
+				const result = service.put('blob-name', twentyMiB).catch(() => {});
+				await vi.advanceTimersByTimeAsync(30_479);
+				expect(mockBlockBlobClient.uploadData).toHaveBeenCalledTimes(1);
+
+				await vi.advanceTimersByTimeAsync(1);
+				expect(mockBlockBlobClient.uploadData).toHaveBeenCalledTimes(2);
+
+				await vi.advanceTimersByTimeAsync(30_480);
+				await result;
+			});
+		});
+
+		it('should not retry an upload that fails for another reason', async () => {
+			mockBlockBlobClient.uploadData.mockRejectedValue(
+				Object.assign(new Error('Forbidden'), { statusCode: 403 }),
+			);
+
+			await expect(service.put('blob-name', Buffer.from('data'))).rejects.toThrow(
+				'Request to Azure Blob storage failed: Forbidden',
+			);
+			expect(mockBlockBlobClient.uploadData).toHaveBeenCalledTimes(1);
+			expect(logger.warn).not.toHaveBeenCalled();
 		});
 	});
 
@@ -132,7 +210,84 @@ describe('AzureBlobService', () => {
 
 			const result = await service.get('blob-name', { mode: 'stream' });
 
-			expect(result).toBeInstanceOf(Readable);
+			const chunks: Buffer[] = [];
+			for await (const chunk of result) chunks.push(chunk as Buffer);
+			expect(Buffer.concat(chunks).toString()).toBe('chunk');
+		});
+
+		describe('when the buffer download makes no progress', () => {
+			beforeEach(() => vi.useFakeTimers());
+			afterEach(() => vi.useRealTimers());
+
+			it('should keep a download that reports progress', async () => {
+				const buffer = Buffer.from('hello');
+				mockBlockBlobClient.downloadToBuffer.mockImplementation(
+					async (
+						_offset: number,
+						_count: number | undefined,
+						{ abortSignal, onProgress }: Options & { onProgress: () => void },
+					) => {
+						for (let i = 0; i < 4; i++) {
+							await new Promise((resolve) => setTimeout(resolve, 5_000));
+							if (abortSignal.aborted) throw new Error('The operation was aborted.');
+							onProgress();
+						}
+						return buffer;
+					},
+				);
+
+				const result = service.get('blob-name', { mode: 'buffer' });
+				await vi.advanceTimersByTimeAsync(20_000);
+
+				await expect(result).resolves.toBe(buffer);
+				expect(mockBlockBlobClient.downloadToBuffer).toHaveBeenCalledTimes(1);
+			});
+
+			it('should abort the stalled download and retry once', async () => {
+				const buffer = Buffer.from('hello');
+				mockBlockBlobClient.downloadToBuffer
+					.mockImplementationOnce(
+						async (_offset: number, _count: undefined, options: Options) =>
+							await hangUntilAborted(undefined, options),
+					)
+					.mockResolvedValueOnce(buffer);
+
+				const result = service.get('blob-name', { mode: 'buffer' });
+				await vi.advanceTimersByTimeAsync(10_000);
+
+				await expect(result).resolves.toBe(buffer);
+				expect(mockBlockBlobClient.downloadToBuffer).toHaveBeenCalledTimes(2);
+				expect(logger.warn).toHaveBeenCalledWith('Azure Blob request stalled, retrying once', {
+					operation: 'download',
+					blobName: 'blob-name',
+					timeoutMs: 10_000,
+				});
+			});
+
+			it('should abort a download that stops after some progress', async () => {
+				const buffer = Buffer.from('hello');
+				mockBlockBlobClient.downloadToBuffer
+					.mockImplementationOnce(
+						async (
+							_offset: number,
+							_count: undefined,
+							options: Options & { onProgress: () => void },
+						) => {
+							await new Promise((resolve) => setTimeout(resolve, 5_000));
+							options.onProgress();
+							return await hangUntilAborted(undefined, options);
+						},
+					)
+					.mockResolvedValueOnce(buffer);
+
+				const result = service.get('blob-name', { mode: 'buffer' });
+				await vi.advanceTimersByTimeAsync(14_999);
+				expect(mockBlockBlobClient.downloadToBuffer).toHaveBeenCalledTimes(1);
+
+				await vi.advanceTimersByTimeAsync(1);
+				await expect(result).resolves.toBe(buffer);
+				expect(mockBlockBlobClient.downloadToBuffer).toHaveBeenCalledTimes(2);
+			});
 		});
 	});
 

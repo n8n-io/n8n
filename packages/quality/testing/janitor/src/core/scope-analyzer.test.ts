@@ -247,32 +247,50 @@ describe('computeScope', () => {
 	});
 
 	describe('affected by upstream dependency', () => {
-		it('runs full when the package is in affectedPackages but has no in-package changes', () => {
+		it('runs full when the package is in dependencyAffectedPackages but has no in-package changes', () => {
 			const rootDir = makePackageDir('packages/cli');
 			const result = computeScope({
 				packageDir: 'packages/cli',
 				rootDir,
 				changedFiles: ['packages/@n8n/api-types/src/agents/agent-json-config.schema.ts'],
 				packageName: 'n8n',
-				affectedPackages: ['@n8n/api-types', 'n8n'],
+				dependencyAffectedPackages: ['n8n'],
 			});
 			expect(result.kind).toBe('full');
 			expect(formatScope(result)).toBe('RUN_FULL');
 		});
 
-		it('still SKIPs when the package is NOT in affectedPackages', () => {
+		it.each([
+			['@n8n/i18n', 'packages/frontend/@n8n/i18n/src/locales/en.json'],
+			[
+				'@n8n/design-system',
+				'packages/frontend/@n8n/design-system/src/components/N8nScrollArea/N8nScrollArea.vue',
+			],
+		])('runs full when %s changed next to in-package files', (_label, upstreamFile) => {
+			const rootDir = makePackageDir('packages/frontend/editor-ui');
+			const result = computeScope({
+				packageDir: 'packages/frontend/editor-ui',
+				rootDir,
+				changedFiles: [upstreamFile, 'packages/frontend/editor-ui/src/a.test.ts'],
+				packageName: 'n8n-editor-ui',
+				dependencyAffectedPackages: ['n8n-editor-ui'],
+			});
+			expect(result).toEqual({ kind: 'full', reason: 'Affected by an upstream workspace change' });
+		});
+
+		it('still SKIPs when the package is NOT in dependencyAffectedPackages', () => {
 			const rootDir = makePackageDir('packages/cli');
 			const result = computeScope({
 				packageDir: 'packages/cli',
 				rootDir,
 				changedFiles: ['packages/@n8n/some-unrelated/src/x.ts'],
 				packageName: 'n8n',
-				affectedPackages: ['@n8n/some-unrelated'],
+				dependencyAffectedPackages: ['@n8n/some-dependent'],
 			});
 			expect(result.kind).toBe('skip');
 		});
 
-		it('SKIPs (back-compat) when affectedPackages is not provided', () => {
+		it('SKIPs (back-compat) when dependencyAffectedPackages is not provided', () => {
 			const rootDir = makePackageDir('packages/cli');
 			const result = computeScope({
 				packageDir: 'packages/cli',
@@ -283,14 +301,41 @@ describe('computeScope', () => {
 			expect(result.kind).toBe('skip');
 		});
 
-		it('does not override a scoped result when in-package files also changed', () => {
+		it('runs full on a change outside the package when the graph could not be read', () => {
+			const rootDir = makePackageDir('packages/cli');
+			const options = {
+				packageDir: 'packages/cli',
+				rootDir,
+				packageName: 'n8n',
+				dependencyAffectedPackages: null,
+			};
+			const expected = {
+				kind: 'full',
+				reason: 'Could not resolve upstream workspace dependencies',
+			};
+			expect(computeScope({ ...options, changedFiles: ['packages/other/src/x.ts'] })).toEqual(
+				expected,
+			);
+			expect(
+				computeScope({
+					...options,
+					changedFiles: ['packages/other/src/x.ts', 'packages/cli/src/a.ts'],
+				}),
+			).toEqual(expected);
+			expect(computeScope({ ...options, changedFiles: ['packages/cli/src/a.ts'] })).toEqual({
+				kind: 'scoped',
+				files: ['packages/cli/src/a.ts'],
+			});
+		});
+
+		it('stays scoped when the package has only its own changes', () => {
 			const rootDir = makePackageDir('packages/cli');
 			const result = computeScope({
 				packageDir: 'packages/cli',
 				rootDir,
-				changedFiles: ['packages/cli/src/a.ts'],
+				changedFiles: ['packages/cli/src/a.ts', 'packages/nodes-base/nodes/Slack/Slack.node.ts'],
 				packageName: 'n8n',
-				affectedPackages: ['@n8n/api-types', 'n8n'],
+				dependencyAffectedPackages: [],
 			});
 			expect(result).toEqual({ kind: 'scoped', files: ['packages/cli/src/a.ts'] });
 		});

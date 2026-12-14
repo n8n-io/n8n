@@ -89,6 +89,7 @@ function check(
 		} as unknown as PackageManifest,
 		facts: {
 			credentialProjectIds: new Set(),
+			unusableCredentials: new Map(),
 			appliedWorkflowIds,
 			removedWorkflowIds: new Set(),
 			selectableWorkflowIds: new Set(),

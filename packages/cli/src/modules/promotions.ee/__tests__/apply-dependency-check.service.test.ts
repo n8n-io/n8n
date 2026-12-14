@@ -9,11 +9,13 @@ import type {
 import type { Scope } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
+import type { CredentialsService } from '@/credentials/credentials.service';
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import type {
 	InventoryWorkflow,
 	PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
+import type { BlockingIssue } from '@/modules/n8n-packages/n8n-packages.types';
 import type { ProjectService } from '@/services/project.service.ee';
 
 import { ApplyDependencyCheckService } from '../apply-dependency-check.service';
@@ -33,16 +35,18 @@ describe('ApplyDependencyCheckService', () => {
 	const workflowRepository = mock<WorkflowRepository>();
 	const sharedWorkflowRepository = mock<SharedWorkflowRepository>();
 	const projectService = mock<ProjectService>();
+	const credentialsService = mock<CredentialsService>();
 	const service = new ApplyDependencyCheckService(
 		workflowRepository,
 		sharedWorkflowRepository,
 		projectService,
+		credentialsService,
 		mock<GlobalConfig>({ workflows: { callerPolicyDefaultOption: 'none' } }),
 	);
 
 	/**
 	 * The package holds the projects `alpha`, `beta` and `gamma`. Beta holds `on-branch` and the
-	 * credential `beta-key`. By default, the plan does not find `beta-key`.
+	 * credential `beta-key`. By default, the plan does not find `beta-key` and creates no project.
 	 */
 	const facts = async ({
 		user = userWith(),
@@ -51,6 +55,8 @@ describe('ApplyDependencyCheckService', () => {
 		missingCredentialIds = ['beta-key'],
 		wholeInstance = false,
 		selectionOpen = false,
+		issues = [],
+		createdProjectIds = [],
 	}: {
 		user?: User;
 		references?: WorkflowReference[];
@@ -58,14 +64,23 @@ describe('ApplyDependencyCheckService', () => {
 		missingCredentialIds?: string[];
 		wholeInstance?: boolean;
 		selectionOpen?: boolean;
+		issues?: BlockingIssue[];
+		createdProjectIds?: string[];
 	}) =>
 		await service.facts({
 			plan: {
 				request: { user },
+				projectPlan: {
+					items: createdProjectIds.map((sourceProjectId) => ({
+						action: 'create',
+						sourceProjectId,
+					})),
+				},
 				scopes: [{ plan: { removalPlan: { removals: removedIds.map((id) => ({ id })) } } }],
 				issues: [
 					{ type: 'workflow-conflict', sourceWorkflowId: 'applied' },
 					...missingCredentialIds.map((sourceId) => ({ type: 'credential-unresolved', sourceId })),
+					...issues,
 				],
 			} as unknown as PackageImportPlan,
 			inventory: {
@@ -91,7 +106,7 @@ describe('ApplyDependencyCheckService', () => {
 		workflowRepository.findByIds.mockResolvedValue([]);
 		sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(new Map());
 		projectService.getProjectIdsWithScope.mockResolvedValue([]);
-		projectService.findExistingProjectIds.mockResolvedValue(new Set());
+		credentialsService.findUsageScopes.mockResolvedValue(new Map());
 	});
 
 	it('gives the default caller policy and the applied workflows, and reads no workflow without a reference', async () => {
@@ -115,7 +130,6 @@ describe('ApplyDependencyCheckService', () => {
 			['credential:create'],
 			['gamma'],
 		);
-		expect(projectService.findExistingProjectIds).toHaveBeenCalledWith(['gamma']);
 	});
 
 	it('reads no access to a credential project when the plan finds every credential', async () => {
@@ -126,7 +140,6 @@ describe('ApplyDependencyCheckService', () => {
 
 		expect(result.credentialProjectIds.size).toBe(0);
 		expect(projectService.getProjectIdsWithScope).not.toHaveBeenCalled();
-		expect(projectService.findExistingProjectIds).not.toHaveBeenCalled();
 	});
 
 	it('lets a project member create a credential only in a project that grants it', async () => {
@@ -141,22 +154,42 @@ describe('ApplyDependencyCheckService', () => {
 			['credential:create'],
 			['beta'],
 		);
-		// Without the scope to create projects, a missing project gives no access.
-		expect(projectService.findExistingProjectIds).not.toHaveBeenCalled();
 	});
 
-	it('lets a user who can create projects create a credential in a project that this instance lacks', async () => {
-		const result = await facts({ user: userWith('project:create') });
+	it('lets the user create a credential in a project that the Apply creates first', async () => {
+		const result = await facts({ createdProjectIds: ['beta'] });
 
 		expect([...result.credentialProjectIds]).toEqual(['beta']);
 	});
 
-	it('gives a user who can create projects no access to an existing project', async () => {
-		projectService.findExistingProjectIds.mockResolvedValue(new Set(['beta']));
-
-		const result = await facts({ user: userWith('project:create') });
+	it('gives a user who can create projects no access to a project that the Apply does not create', async () => {
+		// A project Apply plans only its own project, even when the owner project is missing.
+		const result = await facts({ user: userWith('project:create'), createdProjectIds: ['alpha'] });
 
 		expect([...result.credentialProjectIds]).toEqual([]);
+	});
+
+	it('reads which of the credentials that the plan did not find exist on this instance', async () => {
+		const unresolved = (
+			sourceId: string,
+			kind: Extract<BlockingIssue, { type: 'credential-unresolved' }>['kind'] = 'not_found',
+		): BlockingIssue => ({ type: 'credential-unresolved', kind, sourceId, usedBy: [] });
+		credentialsService.findUsageScopes.mockResolvedValue(new Map([['unshared', 'project']]));
+
+		const result = await facts({
+			issues: [
+				unresolved('unshared'),
+				unresolved('missing'),
+				// Two projects of the package raise the issue for one credential.
+				unresolved('missing'),
+				unresolved('other-type', 'type_mismatch'),
+				{ type: 'policy-check-failed', point: 'contentImport' },
+			],
+		});
+
+		// The lookup does not depend on the access of the user.
+		expect(credentialsService.findUsageScopes).toHaveBeenCalledWith(['unshared', 'missing']);
+		expect([...result.unusableCredentials]).toEqual([['unshared', 'project']]);
 	});
 
 	it('reads the state and the owner project of a referenced workflow that the Apply does not import', async () => {

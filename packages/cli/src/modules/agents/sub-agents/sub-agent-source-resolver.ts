@@ -1,4 +1,5 @@
 import {
+	AgentJsonConfigSchema,
 	RunnableAgentJsonConfigSchema,
 	type AgentJsonConfig,
 	type ResolvedSubAgentSource,
@@ -7,6 +8,7 @@ import {
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { jsonParse } from 'n8n-workflow';
+import type { z } from 'zod';
 
 import { NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
 
@@ -29,8 +31,10 @@ export interface ResolveSubAgentSourceContext {
 	runtimeSnapshot?: string;
 }
 
-export interface ResolvedSubAgentRuntimeSource extends AgentRuntimeAssets {
-	source: ResolvedSubAgentSource;
+export interface ResolvedSubAgentRuntimeSource<
+	TConfig extends AgentJsonConfig = ResolvedSubAgentSource['config'],
+> extends AgentRuntimeAssets {
+	source: ResolvedSubAgentSource<TConfig>;
 	/**
 	 * The sub-agent's service account, from the live agent row, for attribution in
 	 * workflow log events. Callers must not save it into a background snapshot.
@@ -65,28 +69,12 @@ export class SubAgentSourceResolver {
 		const attribution = agent.identityId ? { agentServiceAccountId: agent.identityId } : {};
 
 		if (context.runtimeSnapshot !== undefined) {
-			const saved = jsonParse<ResolvedSubAgentRuntimeSource | null>(context.runtimeSnapshot, {
-				fallbackValue: null,
-			});
-			if (
-				!isRecord(saved) ||
-				!isRecord(saved.source) ||
-				typeof saved.source.sourceId !== 'string'
-			) {
-				throw new UnexpectedError('Invalid saved background task configuration');
-			}
-			if (saved.source.sourceId !== source.agentId) {
-				throw new UserError('Saved background task configuration does not match this agent');
-			}
-			const result = RunnableAgentJsonConfigSchema.safeParse(saved.source.config);
-			if (!result.success) {
-				throw new UnexpectedError('Invalid saved background task configuration', {
-					cause: result.error,
-				});
-			}
 			return {
-				...saved,
-				source: { ...saved.source, config: result.data },
+				...this.readSnapshot(
+					context.runtimeSnapshot,
+					source.agentId,
+					RunnableAgentJsonConfigSchema,
+				),
 				...attribution,
 			};
 		}
@@ -165,6 +153,70 @@ export class SubAgentSourceResolver {
 			...getAgentRuntimeAssets(agent, skills),
 			...attribution,
 		};
+	}
+
+	/**
+	 * Resolve an instance agent from the config in its row. The config can have
+	 * no model and no credential: the system agent that delegates to it gives
+	 * the model.
+	 */
+	async resolveInstanceAgentForRuntime(
+		agentId: string,
+		runtimeSnapshot?: string,
+	): Promise<ResolvedSubAgentRuntimeSource<AgentJsonConfig>> {
+		const agent = await this.agentRepository.findInstanceAgentById(agentId);
+		if (!agent) throw new NotFoundError(`Agent "${agentId}" not found`);
+
+		const attribution = agent.identityId ? { agentServiceAccountId: agent.identityId } : {};
+
+		if (runtimeSnapshot !== undefined) {
+			return {
+				...this.readSnapshot(runtimeSnapshot, agentId, AgentJsonConfigSchema),
+				...attribution,
+			};
+		}
+
+		if (!agent.schema) throw new UserError(`Sub-agent "${agentId}" has no config`);
+		const { skillRefs, skills } = await this.agentSkillRefs.readDraft(
+			agent,
+			{},
+			{ textOnly: true },
+		);
+		const result = AgentJsonConfigSchema.safeParse(toAgentDocument(agent.schema, skillRefs));
+		if (!result.success) {
+			throw new UserError(
+				`Invalid sub-agent config: ${result.error.issues[0]?.message ?? 'Invalid config'}`,
+			);
+		}
+		return {
+			source: { sourceId: agentId, config: result.data },
+			...getAgentRuntimeAssets(agent, skills),
+			...attribution,
+		};
+	}
+
+	/** Reads the configuration that a background run saved when it started. */
+	private readSnapshot<TConfig extends AgentJsonConfig>(
+		runtimeSnapshot: string,
+		agentId: string,
+		schema: { safeParse(config: unknown): z.SafeParseReturnType<unknown, TConfig> },
+	): ResolvedSubAgentRuntimeSource<TConfig> {
+		const saved = jsonParse<ResolvedSubAgentRuntimeSource | null>(runtimeSnapshot, {
+			fallbackValue: null,
+		});
+		if (!isRecord(saved) || !isRecord(saved.source) || typeof saved.source.sourceId !== 'string') {
+			throw new UnexpectedError('Invalid saved background task configuration');
+		}
+		if (saved.source.sourceId !== agentId) {
+			throw new UserError('Saved background task configuration does not match this agent');
+		}
+		const result = schema.safeParse(saved.source.config);
+		if (!result.success) {
+			throw new UnexpectedError('Invalid saved background task configuration', {
+				cause: result.error,
+			});
+		}
+		return { ...saved, source: { ...saved.source, config: result.data } };
 	}
 
 	private toRunnableConfig(config: AgentJsonConfig): ResolvedSubAgentSource['config'] {

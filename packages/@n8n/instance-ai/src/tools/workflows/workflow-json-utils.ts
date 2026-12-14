@@ -458,11 +458,19 @@ function cloneWorkflowValue(value: WorkflowParameterValue): WorkflowParameterVal
 	if (isWorkflowParameterArray(value)) return value.map(cloneWorkflowValue);
 	if (!isDataObject(value)) return value;
 
-	const cloned: IDataObject = {};
-	for (const key of Object.keys(value)) {
-		cloned[key] = cloneWorkflowValue(value[key]);
-	}
-	return cloned;
+	return Object.fromEntries(
+		Object.entries(value).map(([key, entry]) => [key, cloneWorkflowValue(entry)]),
+	);
+}
+
+/** Merge each value of `next` with the value of `existing` under the same key. */
+function preserveObjectEntries(next: IDataObject, existing: IDataObject): IDataObject {
+	return Object.fromEntries(
+		Object.entries(next).map(([key, value]) => [
+			key,
+			preserveSetupValue(value, Object.hasOwn(existing, key) ? existing[key] : undefined),
+		]),
+	);
 }
 
 function isResourceLocator(value: WorkflowParameterValue): value is IDataObject {
@@ -509,11 +517,7 @@ function preserveSetupValue(
 	if (isDataObject(nextValue)) {
 		if (!isDataObject(existingValue)) return nextValue;
 
-		const preserved: IDataObject = {};
-		for (const key of Object.keys(nextValue)) {
-			preserved[key] = preserveSetupValue(nextValue[key], existingValue[key]);
-		}
-		return preserved;
+		return preserveObjectEntries(nextValue, existingValue);
 	}
 
 	return nextValue;
@@ -523,11 +527,7 @@ function preserveParameterValues(
 	nextParameters: IDataObject,
 	existingParameters: IDataObject,
 ): IDataObject {
-	const preserved: IDataObject = {};
-	for (const key of Object.keys(nextParameters)) {
-		preserved[key] = preserveSetupValue(nextParameters[key], existingParameters[key]);
-	}
-	return preserved;
+	return preserveObjectEntries(nextParameters, existingParameters);
 }
 
 /**

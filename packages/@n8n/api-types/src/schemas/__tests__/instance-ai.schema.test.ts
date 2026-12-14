@@ -25,6 +25,7 @@ import {
 	errorPayloadSchema,
 	FETCH_URL_ALLOW_ALL_GRANT_KEY,
 	InstanceAiAdminSettingsUpdateRequest,
+	InstanceAiVerifyModelRequest,
 	InstanceAiSendMessageRequest,
 	instanceAiEventSchema,
 	INSTANCE_AI_EPHEMERAL_EVENT_TYPES,
@@ -40,6 +41,9 @@ import {
 	INSTANCE_AI_THREAD_MESSAGES_MAX_LIMIT,
 	INSTANCE_AI_THREAD_MESSAGES_MAX_PAGE,
 	instanceAiEvalSeedAgentSchema,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
+	findSeedKnowledgeFileIssues,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES,
 	instanceAiAttachmentSchema,
 	instanceAiHandoffContextSchema,
 	instanceAiResourceAttachmentSchema,
@@ -53,6 +57,7 @@ import {
 	type InstanceAiConfirmationInputType,
 	type InstanceAiConfirmationRequestPayload,
 	type InstanceAiPermissions,
+	instanceAiEvalAgentRunOptionsSchema,
 } from '../instance-ai.schema';
 
 describe('app blueprint schema', () => {
@@ -176,6 +181,18 @@ describe('sandbox provider', () => {
 		expect(
 			InstanceAiAdminSettingsUpdateRequest.safeParse({ sandboxProvider: 'n8n-sandbox' }).success,
 		).toBe(true);
+	});
+});
+
+describe('model API format', () => {
+	it.each([
+		['auto', true],
+		['responses', true],
+		['chat', true],
+		['chat-completions', false],
+	])('reads %s on the settings update and model verify requests', (modelApiFormat, valid) => {
+		expect(InstanceAiAdminSettingsUpdateRequest.safeParse({ modelApiFormat }).success).toBe(valid);
+		expect(InstanceAiVerifyModelRequest.safeParse({ modelApiFormat }).success).toBe(valid);
 	});
 });
 
@@ -1232,6 +1249,120 @@ describe('instanceAiEvalSeedAgentSchema resource references', () => {
 	});
 });
 
+describe('instanceAiEvalSeedAgentSchema knowledge files', () => {
+	const agent = (knowledgeFiles: unknown) => ({
+		id: 'AgEnT12345678901',
+		config: {
+			name: 'Front Desk',
+			model: 'anthropic/claude-sonnet-5-5',
+			instructions: 'Answer from the manuals.',
+		},
+		knowledgeFiles,
+	});
+	const file = (name: string, content = 'Check-in starts at 3 pm.') => ({ name, content });
+	const parse = (knowledgeFiles: unknown) =>
+		instanceAiEvalSeedAgentSchema.safeParse(agent(knowledgeFiles));
+	const errorOf = (result: { success: boolean; error?: { issues: unknown[] } }) =>
+		result.success ? '' : JSON.stringify(result.error?.issues);
+
+	it('accepts markdown, text and csv files', () => {
+		const result = parse([file('checkin.md'), file('rates.csv'), file('notes.txt')]);
+		expect(result.success).toBe(true);
+	});
+
+	it('rejects an extension the seed cannot carry as text', () => {
+		const result = parse([file('manual.pdf')]);
+		expect(result.success).toBe(false);
+		expect(errorOf(result)).toContain('.md, .txt or .csv');
+	});
+
+	it('rejects two files with the same name', () => {
+		// The knowledge base refuses a duplicate name, so the restore would fail late.
+		const result = parse([file('checkin.md'), file('checkin.md', 'other')]);
+		expect(result.success).toBe(false);
+		expect(errorOf(result)).toContain('Duplicate knowledge file name');
+	});
+
+	it('rejects more than ten files', () => {
+		const files = Array.from({ length: 11 }, (_, index) => file(`manual-${index}.md`));
+		expect(parse(files).success).toBe(false);
+	});
+
+	it('rejects a file above the size limit, counted in bytes', () => {
+		// Two bytes per character, so the character count alone would pass.
+		const content = 'é'.repeat(INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES / 2 + 1);
+		const result = parse([file('big.md', content)]);
+		expect(result.success).toBe(false);
+		expect(errorOf(result)).toContain('larger than');
+	});
+
+	it('rejects an empty file', () => {
+		expect(parse([file('empty.md', '')]).success).toBe(false);
+	});
+
+	it('rejects a name with a path in it', () => {
+		expect(parse([file('manuals/checkin.md')]).success).toBe(false);
+	});
+
+	it('rejects a name that is only an extension, which the knowledge base reads as no extension', () => {
+		expect(parse([file('.md')]).success).toBe(false);
+	});
+
+	it('accepts a base name that ends in a dot, which the knowledge base still reads as an extension', () => {
+		expect(parse([file('hotel..md')]).success).toBe(true);
+	});
+
+	it('rejects a name with a delete character', () => {
+		expect(parse([file('check\u007fin.md')]).success).toBe(false);
+	});
+});
+
+describe('findSeedKnowledgeFileIssues', () => {
+	const config = { name: 'Desk', model: 'anthropic/claude-sonnet-5-5', instructions: 'x' };
+	const fullFile = (name: string) => ({
+		name,
+		content: 'x'.repeat(INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES),
+	});
+
+	it('accepts files up to the total limit across agents', () => {
+		const rest =
+			INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES -
+			2 * INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES;
+		const agents = [
+			{ id: 'agentOne0001', config, knowledgeFiles: [fullFile('a.md')] },
+			{
+				id: 'agentTwo0001',
+				config,
+				knowledgeFiles: [fullFile('b.md'), { name: 'c.md', content: 'x'.repeat(rest) }],
+			},
+		];
+		expect(findSeedKnowledgeFileIssues(agents)).toEqual([]);
+	});
+
+	it('flags files whose total across agents is above the limit', () => {
+		// Each file fits, but the restore request and the case carry them all.
+		const agents = [
+			{ id: 'agentOne0001', config, knowledgeFiles: [fullFile('a.md'), fullFile('b.md')] },
+			{ id: 'agentTwo0001', config, knowledgeFiles: [fullFile('c.md')] },
+		];
+		expect(findSeedKnowledgeFileIssues(agents)).toEqual([
+			expect.stringContaining('knowledge files total'),
+		]);
+	});
+
+	it('is enforced by the restore request', () => {
+		const result = InstanceAiEvalRestoreThreadRequest.safeParse({
+			threadId: '6f1f2f8e-3a0b-4c8e-9f0a-1b2c3d4e5f60',
+			messages: [],
+			agents: [
+				{ id: 'agentOne0001', config, knowledgeFiles: [fullFile('a.md'), fullFile('b.md')] },
+				{ id: 'agentTwo0001', config, knowledgeFiles: [fullFile('c.md'), fullFile('d.md')] },
+			],
+		});
+		expect(result.success).toBe(false);
+	});
+});
+
 describe('instanceAiFileAttachmentSchema size bound', () => {
 	function attachmentWithEncodedSize(bytes: number) {
 		return {
@@ -1777,5 +1908,27 @@ describe('InstanceAiThreadHistoryQuery', () => {
 		{ cursor: '' },
 	])('rejects %o', (query) => {
 		expect(InstanceAiThreadHistoryQuery.safeParse(query).success).toBe(false);
+	});
+});
+
+describe('instanceAiEvalAgentRunOptionsSchema pinned clock', () => {
+	it('accepts a pinned time with an offset and an IANA timezone', () => {
+		const options = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
+		expect(instanceAiEvalAgentRunOptionsSchema.parse(options)).toEqual(options);
+	});
+
+	it('accepts a pinned time in UTC without a timezone', () => {
+		expect(
+			instanceAiEvalAgentRunOptionsSchema.safeParse({ now: '2027-09-13T07:00:00Z' }).success,
+		).toBe(true);
+	});
+
+	it.each([
+		{ now: '2027-09-13' },
+		{ now: 'next Monday' },
+		{ now: '2027-09-13T09:00:00Z', timezone: 'Mars/Olympus' },
+		{ now: '2027-09-13T09:00:00Z', timezone: '+05:00' },
+	])('rejects %o', (options) => {
+		expect(instanceAiEvalAgentRunOptionsSchema.safeParse(options).success).toBe(false);
 	});
 });

@@ -276,7 +276,7 @@ jobs:
     name: smoke · ${{ needs.resolve.outputs.channel }} · compose
     needs: resolve
     if: needs.resolve.outputs.n8n != '' && needs.resolve.outputs.runners != ''
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
     timeout-minutes: 25
     permissions:
       contents: read
@@ -299,7 +299,7 @@ jobs:
       CURRENTS_CI_BUILD_ID: ${{ github.repository }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -588,7 +588,7 @@ jobs:
     name: smoke · ${{ needs.resolve.outputs.channel }} · cloud-runtime
     needs: resolve
     if: needs.resolve.outputs.n8n_pc != '' && needs.resolve.outputs.runners_distroless != ''
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
     timeout-minutes: 25
     permissions:
       contents: read
@@ -610,7 +610,7 @@ jobs:
       CURRENTS_CI_BUILD_ID: ${{ github.repository }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           fetch-depth: 1
           persist-credentials: false

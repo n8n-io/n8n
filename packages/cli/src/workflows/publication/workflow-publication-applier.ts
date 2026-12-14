@@ -183,7 +183,7 @@ export class WorkflowPublicationApplier {
 
 		const oversized = this.rejectOversizedTriggerNodeIds(workflow, newVersion);
 		if (oversized !== null) {
-			return await this.preserveRunningTriggerStatuses(workflow, oldVersion, oversized);
+			return await this.preserveRunningTriggerStatuses(workflow, oldVersion, oversized, abort);
 		}
 
 		const unrunnable = await this.handleUnrunnableVersion(
@@ -197,12 +197,12 @@ export class WorkflowPublicationApplier {
 
 		const blocked = await this.enforcePublishPolicy(workflow, newVersion);
 		if (blocked !== null) {
-			return await this.preserveRunningTriggerStatuses(workflow, oldVersion, blocked);
+			return await this.preserveRunningTriggerStatuses(workflow, oldVersion, blocked, abort);
 		}
 
 		const refused = await this.refuseUnusableTriggerCredentials(workflow, newVersion);
 		if (refused !== null) {
-			return await this.preserveRunningTriggerStatuses(workflow, oldVersion, refused);
+			return await this.preserveRunningTriggerStatuses(workflow, oldVersion, refused, abort);
 		}
 
 		const { old, oldTriggerCandidates } = this.resolveOldTriggerCandidates(oldVersion);
@@ -238,6 +238,13 @@ export class WorkflowPublicationApplier {
 		const nodesWithUnregisteredWebhooks =
 			await this.workflowTriggerActivator.getNodesWithUnregisteredWebhooks(workflow, newVersion);
 		nodesWithUnregisteredWebhooks.forEach((nodeId) => toAdd.add(nodeId));
+		const asyncTriggersToRegister =
+			await this.workflowTriggerActivator.getAsyncTriggerNodeIdsToRegister(
+				workflow.id,
+				newVersion,
+				abort,
+			);
+		asyncTriggersToRegister.forEach((nodeId) => toAdd.add(nodeId));
 
 		// No trigger changed: advance the published version and finish. Unchanged
 		// triggers keep running and re-read the new version on their next fire.
@@ -571,6 +578,7 @@ export class WorkflowPublicationApplier {
 		workflow: WorkflowEntity,
 		oldVersion: WorkflowHistory | null,
 		result: PublicationResult,
+		abort: TriggerOperationAbort,
 	): Promise<PublicationResult> {
 		if (result.type !== 'failed' || oldVersion === null || oldVersion.nodes.length === 0) {
 			return result;
@@ -578,7 +586,12 @@ export class WorkflowPublicationApplier {
 
 		const { runnable } = this.partitionByResolvability(oldVersion);
 		const triggers = this.workflowTriggerActivator.getEnabledTriggerNodes(runnable);
-		const missingTriggers = await this.findUnregisteredTriggers(workflow, runnable, triggers);
+		const missingTriggers = await this.findUnregisteredTriggers(
+			workflow,
+			runnable,
+			triggers,
+			abort,
+		);
 		if (missingTriggers === undefined) {
 			// The refusal did not change registrations. Keep the stored state if its check fails.
 			return { ...result, triggerState: undefined };
@@ -611,6 +624,7 @@ export class WorkflowPublicationApplier {
 		workflow: WorkflowEntity,
 		runnable: WorkflowTriggerVersion,
 		triggers: INode[],
+		abort: TriggerOperationAbort,
 	): Promise<INode[] | undefined> {
 		try {
 			const missingNonWebhooks =
@@ -622,9 +636,18 @@ export class WorkflowPublicationApplier {
 				workflow,
 				runnable,
 			);
+			const missingAsyncTriggers =
+				await this.workflowTriggerActivator.getUnregisteredAsyncTriggerNodeIds(
+					workflow.id,
+					runnable,
+					abort,
+				);
 			// Stored activation rows alone do not prove that triggers survived a restart.
 			return triggers.filter(
-				(node) => missingNonWebhooks.has(node.id) || missingWebhooks.has(node.id),
+				(node) =>
+					missingNonWebhooks.has(node.id) ||
+					missingWebhooks.has(node.id) ||
+					missingAsyncTriggers.has(node.id),
 			);
 		} catch (error) {
 			this.logger.warn('Could not check the triggers of the previous version after a refusal', {
