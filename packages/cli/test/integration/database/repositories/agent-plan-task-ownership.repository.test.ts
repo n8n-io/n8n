@@ -125,9 +125,10 @@ describe('Plan task ownership and continuation', () => {
 				validatePlanTask: true,
 			},
 			10,
+			{},
 		);
 
-		return (await jobs.findById(id))!;
+		return (await jobs.findById(id, {}))!;
 	}
 
 	async function edit(data: AgentPlanDocument) {
@@ -336,6 +337,7 @@ describe('Plan task ownership and continuation', () => {
 				[job.id],
 				new Date(Date.now() + 60000),
 				10,
+				{},
 			),
 		).toBe('reserved');
 		expect((await snapshot()).data.items[0].status).toBe('paused');
@@ -366,29 +368,35 @@ describe('Plan task ownership and continuation', () => {
 			workflowId: randomUUID(),
 			planTask: ref(),
 		};
-		await jobs.insertWorkflowJobOrGetExisting(input);
+		await jobs.insertWorkflowJobOrGetExisting(input, {});
 		await db
 			.getRepository(AgentBackgroundJob)
 			.update(input.id, { status: 'cancelled', settledAt: new Date() });
 
 		await expect(
-			jobs.insertWorkflowJobOrGetExisting({
-				...input,
-				id: randomUUID(),
-				childExecutionId: randomUUID(),
-			}),
+			jobs.insertWorkflowJobOrGetExisting(
+				{
+					...input,
+					id: randomUUID(),
+					childExecutionId: randomUUID(),
+				},
+				{},
+			),
 		).rejects.toThrow('unfinished leaf');
 
 		const data = (await snapshot()).data;
 		const followup = task('Repeat workflow');
 		data.items.push(followup);
 		await edit(data);
-		await jobs.insertWorkflowJobOrGetExisting({
-			...input,
-			id: randomUUID(),
-			childExecutionId: randomUUID(),
-			planTask: { planId, planTaskId: followup.id },
-		});
+		await jobs.insertWorkflowJobOrGetExisting(
+			{
+				...input,
+				id: randomUUID(),
+				childExecutionId: randomUUID(),
+				planTask: { planId, planTaskId: followup.id },
+			},
+			{},
+		);
 
 		expect((await snapshot()).data.items.map((item) => item.status)).toEqual([
 			'cancelled',
@@ -424,13 +432,13 @@ describe('Plan task ownership and continuation', () => {
 			notifiedAt: new Date(),
 			result: 'Saved findings',
 		});
-		await jobs.deleteSettledBefore(new Date());
+		await jobs.deleteSettledBefore(new Date(), {});
 
-		expect(await jobs.findById(job.id)).toMatchObject({ result: 'Saved findings' });
+		expect(await jobs.findById(job.id, {})).toMatchObject({ result: 'Saved findings' });
 
 		await db.getRepository(AgentPlan).delete(planId);
-		await jobs.deleteSettledBefore(new Date());
+		await jobs.deleteSettledBefore(new Date(), {});
 
-		expect(await jobs.findById(job.id)).toBeNull();
+		expect(await jobs.findById(job.id, {})).toBeNull();
 	});
 });
