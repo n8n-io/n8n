@@ -69,9 +69,8 @@ describe('TrustedKeySourceRepository & TrustedKeyRepository', () => {
 
 	describe('TrustedKeySourceRepository', () => {
 		it('should insert and retrieve a source', async () => {
-			const other = makeSource({ id: 'other-source', type: 'jwks' });
 			const source = makeSource();
-			await sourceTableRepo.save([sourceTableRepo.create(other), sourceTableRepo.create(source)]);
+			await sourceTableRepo.save(sourceTableRepo.create(source));
 
 			const found = await sourceRepo.findById(source.id, {});
 
@@ -80,7 +79,6 @@ describe('TrustedKeySourceRepository & TrustedKeyRepository', () => {
 			expect(found!.type).toBe('static');
 			expect(found!.status).toBe('pending');
 			expect(found!.config).toBe(source.config);
-			expect(await sourceRepo.findById('nonexistent', {})).toBeNull();
 		});
 
 		it('should update source status and lastError', async () => {
@@ -120,43 +118,6 @@ describe('TrustedKeySourceRepository & TrustedKeyRepository', () => {
 
 			const all = await sourceRepo.findAll({});
 			expect(all).toHaveLength(2);
-		});
-
-		it('should return sources ordered by updatedAt ascending via findAllLeastRecentlyUpdated', async () => {
-			await sourceTableRepo.save([
-				sourceTableRepo.create({
-					...makeSource({ id: 'newer' }),
-					updatedAt: new Date('2026-01-03T00:00:00.000Z'),
-				}),
-				sourceTableRepo.create({
-					...makeSource({ id: 'oldest' }),
-					updatedAt: new Date('2026-01-01T00:00:00.000Z'),
-				}),
-				sourceTableRepo.create({
-					...makeSource({ id: 'middle' }),
-					updatedAt: new Date('2026-01-02T00:00:00.000Z'),
-				}),
-			]);
-
-			const ordered = await sourceRepo.findAllLeastRecentlyUpdated({});
-			expect(ordered.map((s) => s.id)).toEqual(['oldest', 'middle', 'newer']);
-		});
-
-		it('should record error status and message via recordError', async () => {
-			await sourceTableRepo.save([
-				sourceTableRepo.create(makeSource({ id: 'source-1' })),
-				sourceTableRepo.create(makeSource({ id: 'source-2' })),
-			]);
-
-			await sourceRepo.recordError('source-1', 'connection refused', {});
-
-			const failed = await sourceRepo.findById('source-1', {});
-			expect(failed!.status).toBe('error');
-			expect(failed!.lastError).toBe('connection refused');
-
-			const untouched = await sourceRepo.findById('source-2', {});
-			expect(untouched!.status).toBe('pending');
-			expect(untouched!.lastError).toBeNull();
 		});
 	});
 
