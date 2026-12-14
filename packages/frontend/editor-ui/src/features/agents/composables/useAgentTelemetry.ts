@@ -454,7 +454,7 @@ export function useAgentTelemetry() {
 	}
 
 	function trackOpenedKnowledgeFile(params: {
-		source: 'agent' | 'collection';
+		source: 'agent' | 'collection' | 'mcp_server';
 		fileType: KnowledgeFileKind;
 		truncated: boolean;
 	}) {

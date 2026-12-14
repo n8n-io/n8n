@@ -1,4 +1,9 @@
 import type { McpServerFileDto } from '@n8n/api-types';
+import {
+	capabilities,
+	capabilityRegistry,
+	type KnowledgeFileViewerOptions,
+} from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { fireEvent, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
@@ -26,6 +31,10 @@ vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiConte
 const toast = vi.hoisted(() => ({ showError: vi.fn(), showMessage: vi.fn() }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
 
+const viewer = vi.hoisted(() => ({
+	open: vi.fn<(options: KnowledgeFileViewerOptions) => Promise<void>>(async () => {}),
+}));
+
 const policy: McpServerFileDto = {
 	id: 'f1',
 	fileName: 'policy.md',
@@ -45,8 +54,13 @@ async function pick(files: File[]) {
 }
 
 describe('McpServerFilesPanel', () => {
+	afterEach(() => {
+		capabilityRegistry.clear();
+	});
+
 	beforeEach(() => {
 		vi.clearAllMocks();
+		capabilityRegistry.provide(capabilities.knowledgeFileViewer, viewer);
 		api.listMcpServerFiles.mockResolvedValue([policy]);
 	});
 
@@ -131,9 +145,9 @@ describe('McpServerFilesPanel', () => {
 		expect(screen.queryByText('prices.csv')).not.toBeInTheDocument();
 	});
 
-	it('shows the content of a file, and deletes it', async () => {
+	it('opens a file in the shared file viewer, which loads its text and deletes it', async () => {
 		api.getMcpServerFileContent.mockResolvedValue({
-			content: 'Refunds within 30 days',
+			content: 'Refunds',
 			truncated: false,
 			file: policy,
 		});
@@ -142,17 +156,41 @@ describe('McpServerFilesPanel', () => {
 		await waitFor(() => expect(screen.getByText('policy.md')).toBeInTheDocument());
 
 		await userEvent.click(screen.getByTestId('mcp-server-file-chip'));
-		await waitFor(() =>
-			expect(screen.getByTestId('mcp-server-file-dialog-content')).toHaveTextContent(
-				'Refunds within 30 days',
-			),
-		);
-		await userEvent.click(screen.getByTestId('mcp-server-file-dialog-delete'));
 
+		expect(viewer.open).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ source: 'mcp_server', file: policy }),
+		);
+		const options = viewer.open.mock.calls[0][0];
+		await expect(options.loadContent()).resolves.toMatchObject({ content: 'Refunds' });
+		expect(api.getMcpServerFileContent).toHaveBeenCalledWith({}, 'p1', 's1', 'f1');
+
+		await expect(options.onDelete?.()).resolves.toBe(true);
+		expect(api.deleteMcpServerFile).toHaveBeenCalledWith({}, 'p1', 's1', 'f1');
 		await waitFor(() =>
 			expect(screen.queryByTestId('mcp-server-file-chip')).not.toBeInTheDocument(),
 		);
-		expect(api.deleteMcpServerFile).toHaveBeenCalledWith({}, 'p1', 's1', 'f1');
+	});
+
+	it('keeps the file and shows the error when the delete fails', async () => {
+		const error = new Error('Storage is down');
+		api.deleteMcpServerFile.mockRejectedValue(error);
+		renderPanel();
+		await waitFor(() => expect(screen.getByText('policy.md')).toBeInTheDocument());
+
+		await userEvent.click(screen.getByTestId('mcp-server-file-chip'));
+		await expect(viewer.open.mock.calls[0][0].onDelete?.()).resolves.toBe(false);
+
+		expect(toast.showError).toHaveBeenCalledWith(error, 'Could not delete the file');
+		expect(screen.getByText('policy.md')).toBeInTheDocument();
+	});
+
+	it('opens the viewer without delete for a viewer of the server', async () => {
+		renderPanel({ props: { canUpdate: false } });
+		await waitFor(() => expect(screen.getByText('policy.md')).toBeInTheDocument());
+
+		await userEvent.click(screen.getByTestId('mcp-server-file-chip'));
+
+		expect(viewer.open.mock.calls[0][0].onDelete).toBeUndefined();
 	});
 
 	it('hides the upload for a viewer', async () => {
