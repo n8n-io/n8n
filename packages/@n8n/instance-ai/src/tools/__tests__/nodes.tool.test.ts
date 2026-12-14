@@ -284,6 +284,14 @@ describe('nodes tools', () => {
 					outputs: ['main'],
 					version: 1,
 				},
+				...['gmail', 'httpRequest'].map((name) => ({
+					name: `n8n-nodes-base.${name}`,
+					displayName: name,
+					description: '',
+					inputs: [],
+					outputs: [],
+					version: 1,
+				})),
 			] satisfies SearchableNodeType[];
 			const expectedSearchResults = new NodeSearchEngine(searchableNodes).searchByName(
 				'message',
@@ -342,9 +350,11 @@ describe('nodes tools', () => {
 			});
 			expect(suggestedTelegram?.setupPreference).toEqual(searchTelegram?.setupPreference);
 			expect(searchUnknown).not.toHaveProperty('setupPreference');
-			expect(notificationNodes?.map(({ name }) => name)).toEqual(
-				suggestedNodesData.notification.nodes.map(({ name }) => name),
-			);
+			expect(notificationNodes?.map(({ name }) => name)).toEqual([
+				'n8n-nodes-base.gmail',
+				'n8n-nodes-base.telegram',
+				'n8n-nodes-base.httpRequest',
+			]);
 			expect(notificationNodes?.find((node) => node.name === 'n8n-nodes-base.gmail')).toEqual({
 				name: 'n8n-nodes-base.gmail',
 				note: "Default to this because it's easy for users to setup",
@@ -1373,7 +1383,21 @@ describe('nodes tools', () => {
 				});
 			});
 
-			it('maps category recommendations to executable tool nodes for agent_tool scope', async () => {
+			it.each([
+				{
+					scope: 'all',
+					expected: [
+						'n8n-nodes-base.webhook',
+						'n8n-nodes-base.scheduleTrigger',
+						'n8n-nodes-base.gmail',
+						'n8n-nodes-base.slack',
+					],
+				},
+				{
+					scope: 'agent_tool',
+					expected: ['n8n-nodes-base.gmailTool', 'n8n-nodes-base.slackTool'],
+				},
+			])('filters category suggestions for $scope', async ({ scope, expected }) => {
 				const context = createMockContext();
 				(context.nodeService.listSearchable as Mock).mockResolvedValue(
 					['webhook', 'scheduleTrigger', 'gmail', 'gmailTool', 'slack', 'slackTool'].map(
@@ -1388,32 +1412,14 @@ describe('nodes tools', () => {
 					),
 				);
 				const tool = createSearchNodesTool(context);
-				const toNames = (result: Record<string, unknown>) =>
-					(
-						result.results as Array<{ suggestedNodes: Array<{ name: string }> }>
-					)[0]!.suggestedNodes.map((n) => n.name);
+				const categories = ['notification'];
+				const recommendations = [{ suggestedNodes: expected.map((name) => ({ name })) }];
 
-				const categoryOnly = await executeTool(tool, {
-					categories: ['notification'],
-					scope: 'agent_tool',
-				});
-				expect(toNames(categoryOnly)).toEqual([
-					'n8n-nodes-base.gmailTool',
-					'n8n-nodes-base.slackTool',
-				]);
+				const categoryOnly = await executeTool(tool, { categories, scope });
+				expect(categoryOnly.results).toMatchObject(recommendations);
 
-				const mixed = await executeTool(tool, {
-					categories: ['notification'],
-					queries: ['slack'],
-					scope: 'agent_tool',
-				});
-				const mixedCategoryNames = (
-					mixed.categoryResults as Array<{ suggestedNodes: Array<{ name: string }> }>
-				)[0]!.suggestedNodes.map((n) => n.name);
-				expect(mixedCategoryNames).toEqual([
-					'n8n-nodes-base.gmailTool',
-					'n8n-nodes-base.slackTool',
-				]);
+				const mixed = await executeTool(tool, { categories, queries: ['slack'], scope });
+				expect(mixed.categoryResults).toMatchObject(recommendations);
 			});
 
 			it('sends every batched query to the Gateway credits lookup and merges the results', async () => {

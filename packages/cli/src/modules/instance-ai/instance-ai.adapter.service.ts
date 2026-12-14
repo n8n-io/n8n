@@ -39,6 +39,7 @@ import {
 	AiPreferenceService,
 	NodeTypesProxy,
 	PostHogClient,
+	RestrictedNodeTypesProviderProxy,
 	TelemetryProxy,
 	WorkflowPublishGuardProxy,
 	WorkflowVersionedSettingsService,
@@ -4629,14 +4630,27 @@ export class InstanceAiAdapterService {
 		// Use the service-level cache instead of a per-adapter closure.
 		// This avoids each run retaining its own ~31 MB copy of node descriptions.
 		const getAllNodes = async () => await this.getNodesFromCache();
-		// Discovery leaves out nodes whose module is off. Lookups by name keep them and say why.
-		const getNodes = async () => {
-			const nodes = await getAllNodes();
-			const disabled = new Set(getModuleDisabledNodeTypes(Container.get(ModuleRegistry)));
-			return disabled.size > 0 ? nodes.filter((n) => !disabled.has(n.name)) : nodes;
+		// Share one policy read across search and description lookups in this run, never across projects.
+		let restrictions: Promise<ReadonlyMap<string, string>> | undefined;
+		const getRestrictions = async () => {
+			restrictions ??= getAllNodes().then(async (nodes) => {
+				const names = [...new Set(nodes.map((node) => node.name))];
+				return await Container.get(RestrictedNodeTypesProviderProxy).getNodeTypeRestrictions(
+					boundProjectId ?? null,
+					names,
+				);
+			});
+			return await restrictions;
 		};
-		const getUnavailableNotice = (nodeType: string) =>
-			getModuleDisabledNotice(Container.get(ModuleRegistry), nodeType);
+		const getNodes = async () => {
+			const [nodes, blocked] = await Promise.all([getAllNodes(), getRestrictions()]);
+			const disabled = new Set(getModuleDisabledNodeTypes(Container.get(ModuleRegistry)));
+			if (!disabled.size && !blocked.size) return nodes;
+			return nodes.filter((n) => !disabled.has(n.name) && !blocked.has(n.name));
+		};
+		const getUnavailableNotice = async (nodeType: string) =>
+			getModuleDisabledNotice(Container.get(ModuleRegistry), nodeType) ??
+			(await getRestrictions()).get(nodeType);
 		const getGatewayConfig = async () => await this.getGatewayConfigOrNull();
 		const buildMeta = (config: AiGatewayConfigDto | null, nodeName: string) =>
 			this.buildAiGatewayNodeMeta(config, nodeName);
@@ -4781,7 +4795,7 @@ export class InstanceAiAdapterService {
 				}
 
 				const meta = buildMeta(gatewayConfig, desc.name);
-				const unavailable = getUnavailableNotice(desc.name);
+				const unavailable = await getUnavailableNotice(desc.name);
 
 				return {
 					name: desc.name,
@@ -4851,7 +4865,7 @@ export class InstanceAiAdapterService {
 						Number.isFinite(parsedVersion) ? parsedVersion : undefined,
 					);
 					const meta = buildMeta(gatewayConfig, desc?.name ?? nodeId);
-					const unavailable = getUnavailableNotice(nodeId);
+					const unavailable = await getUnavailableNotice(nodeId);
 					return {
 						...defResult,
 						...(unavailable ? { unavailable } : {}),

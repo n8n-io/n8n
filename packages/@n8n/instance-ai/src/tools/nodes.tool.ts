@@ -334,7 +334,7 @@ async function resolveNodeTypeDefinitions(
 async function handleSuggested(
 	context: InstanceAiContext,
 	categories: string[],
-	toNodeName: (name: string) => string | undefined = (name) => name,
+	toNodeName: (name: string) => string | undefined,
 ) {
 	const results: Array<{
 		category: string;
@@ -372,11 +372,13 @@ async function handleSuggested(
  * Curated categories list workflow nodes such as `gmail`. An n8n Agent can only run the
  * `*Tool` variant, so map each name to that variant and drop nodes without one.
  */
-async function buildAgentToolNameResolver(
-	context: InstanceAiContext,
-): Promise<(name: string) => string | undefined> {
-	const available = new Set((await context.nodeService.listSearchable()).map((n) => n.name));
+function buildCategoryNodeNameResolver(
+	nodeTypes: SearchableNodeType[],
+	agentToolsOnly: boolean,
+): (name: string) => string | undefined {
+	const available = new Set(nodeTypes.map((n) => n.name));
 	return (name) => {
+		if (!agentToolsOnly) return available.has(name) ? name : undefined;
 		if (isAgentToolNodeType(name) && available.has(name)) return name;
 		const toolName = `${name}Tool`;
 		return isAgentToolNodeType(toolName) && available.has(toolName) ? toolName : undefined;
@@ -615,19 +617,18 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 					Boolean(input.connectionType) ||
 					Boolean(input.gatewayCreditsOnly);
 
-				const toCategoryNodeName =
-					input.scope === 'agent_tool' && hasCategoryLookup
-						? await buildAgentToolNameResolver(context)
-						: undefined;
-				const categories = input.categories ?? [];
-
-				if (hasCategoryLookup && !hasSearchLookup) {
-					return await handleSuggested(context, categories, toCategoryNodeName);
-				}
-
-				const categorySummary = hasCategoryLookup
-					? await handleSuggested(context, categories, toCategoryNodeName)
+				const categoryNodeTypes = hasCategoryLookup
+					? await context.nodeService.listSearchable()
 					: undefined;
+				const categorySummary = categoryNodeTypes
+					? await handleSuggested(
+							context,
+							input.categories ?? [],
+							buildCategoryNodeNameResolver(categoryNodeTypes, input.scope === 'agent_tool'),
+						)
+					: undefined;
+
+				if (categorySummary && !hasSearchLookup) return categorySummary;
 
 				if (input.gatewayCreditsOnly && !input.connectionType) {
 					const queriesOrUndefined = queryList.length > 0 ? queryList : [undefined];
@@ -654,7 +655,7 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 					};
 				}
 
-				const nodeTypes = await context.nodeService.listSearchable();
+				const nodeTypes = categoryNodeTypes ?? (await context.nodeService.listSearchable());
 				const engine = getOrBuildSearchEngine(nodeTypes, searchEngineCache);
 				const nodeFilter = input.scope === 'agent_tool' ? isAgentToolNodeType : undefined;
 
