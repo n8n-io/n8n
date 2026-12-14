@@ -81,7 +81,7 @@ import {
 	shouldIgnoreCanvasShortcut,
 	type CanvasRenderData,
 } from '../canvas.utils';
-import { CanvasRenderDataKey } from '@/app/constants/injectionKeys';
+import { CanvasNodesAddedToChatKey, CanvasRenderDataKey } from '@/app/constants/injectionKeys';
 import {
 	computed,
 	inject,
@@ -319,6 +319,7 @@ const isPaneReady = ref(false);
 const autofocusGroupTitleId = ref<string | null>(null);
 const injectedNodeGroupView = inject(NodeGroupViewKey, null);
 const injectedNodeGroupDescriptionVisibility = inject(NodeGroupDescriptionVisibilityKey, null);
+const onNodesAddedToChat = inject(CanvasNodesAddedToChatKey, null);
 
 const classes = computed(() => ({
 	[$style.canvas]: true,
@@ -711,7 +712,10 @@ async function onAddNodesToChat(
 		selectedNodeIds: ids,
 		workflow: buildNodeContextWorkflow(),
 		isInsideThread: !instanceAiCapability.openWorkflow,
-		onStaged: () => instanceAiStore.requestComposerFocus(),
+		onStaged: () => {
+			onNodesAddedToChat?.();
+			instanceAiStore.requestComposerFocus();
+		},
 		workflowName: doc.name,
 		workflowSnapshot: doc.getSnapshot(),
 		source,

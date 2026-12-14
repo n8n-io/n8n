@@ -155,6 +155,12 @@ export const NdvLayerKey: InjectionKey<NdvLayer> = Symbol('NdvLayer');
 export const ContextMenuZIndexKey: InjectionKey<number> = Symbol('ContextMenuZIndex');
 
 /**
+ * Called after the canvas adds nodes to the chat composer. A host that shows
+ * the canvas in a dialog closes the dialog, so that the user sees the chat.
+ */
+export const CanvasNodesAddedToChatKey: InjectionKey<() => void> = Symbol('CanvasNodesAddedToChat');
+
+/**
  * Tells if a parameter path, such as `parameters.options.timeout`, is new
  * in the node version that the user selected.
  */
