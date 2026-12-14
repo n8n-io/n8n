@@ -1,12 +1,3 @@
-<<<<<<< HEAD
-import type { Readable } from 'node:stream';
-=======
-import {
-	AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH,
-	AGENT_SKILL_REFERENCE_MAX_COUNT,
-	AGENT_SKILL_REFERENCES_TOTAL_MAX_LENGTH,
-} from '@n8n/api-types';
->>>>>>> d10234f0 (build: Upgrade tar to 8.1.6, replace showdown with markdown-it, and prune mcp-apps runtime deps (#47372))
 import { createHash } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { entries as readTarEntries } from 'tar';
@@ -141,78 +132,31 @@ export async function readRepositoryArchive(
 				continue;
 			}
 			paths.push(path);
-<<<<<<< HEAD
-			if (!keepsText(path)) {
-				entry.resume();
-				return;
-			}
+			if (!keepsText(path)) continue;
 			if (entry.size > limits.maxTextFileBytes) {
-				const hash = createHash('sha256');
-				entry.on('data', (chunk: Buffer) => hash.update(chunk));
-				entry.on('end', () => oversized.set(path, hash.digest('hex')));
-				return;
-			}
-			textBytes += entry.size;
-			if (textBytes > limits.maxTextBytes) {
-				entry.resume();
-				return fail(archiveTooLarge(root));
-			}
-			const chunks: Buffer[] = [];
-			entry.on('data', (chunk: Buffer) => chunks.push(chunk));
-			entry.on('end', () => text.set(path, Buffer.concat(chunks).toString('utf8')));
-		});
-		parser.on('error', (error: Error) =>
-			fail(
-				new SkillSourceReadError('unreachable', 'GitHub sent an archive that n8n cannot read.', {
-					cause: error,
-				}),
-			),
-		);
-		parser.on('end', () => {
-			if (settled) return;
-			settle();
-			resolve({ paths, text, oversized });
-=======
-			sizes.set(path, entry.size);
-			if (overflowed || !keep(path)) {
-				continue;
-			}
-			if (entry.size > limits.maxFileBytes) {
-				if (path.split('/').at(-1) !== SKILL_FILE) {
-					oversized.set(path, null);
-					continue;
-				}
 				const hash = createHash('sha256');
 				for await (const chunk of entry.body) {
 					hash.update(chunk);
 				}
-				if (!overflowed) oversized.set(path, hash.digest('hex'));
+				oversized.set(path, hash.digest('hex'));
 				continue;
 			}
-			retainedBytes += entry.size;
-			if (retainedBytes > limits.maxRetainedBytes) {
-				if (onRetainedOverflow === 'fail') throw archiveTooLarge(root);
-				overflowed = true;
-				files.clear();
-				oversized.clear();
-				continue;
-			}
-			const content = Buffer.from(await entry.bytes());
-			if (!overflowed) files.set(path, content);
+			textBytes += entry.size;
+			if (textBytes > limits.maxTextBytes) throw archiveTooLarge(root);
+			text.set(path, Buffer.from(await entry.bytes()).toString('utf8'));
 		}
 	} catch (error) {
 		if (error instanceof SkillSourceReadError) throw error;
 		if (signal?.aborted) throw abortError();
 		throw new SkillSourceReadError('unreachable', 'GitHub sent an archive that n8n cannot read.', {
 			cause: error,
->>>>>>> d10234f0 (build: Upgrade tar to 8.1.6, replace showdown with markdown-it, and prune mcp-apps runtime deps (#47372))
 		});
 	} finally {
 		signal?.removeEventListener('abort', onAbort);
 		source.destroy();
 	}
 
-	return { paths, files, oversized, overflowed, sizes };
+	return { paths, text, oversized };
 }
 
 /** `repo-<sha>/skills/a/SKILL.md` to `skills/a/SKILL.md`. Undefined for the top folder. */

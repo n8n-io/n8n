@@ -30,13 +30,7 @@ WORKDIR /build/isolated-vm
 RUN node "$NODE_GYP" rebuild --release -j max
 
 # sqlite3 needs node-addon-api for the headers, and `tar` because a gyp action
-<<<<<<< HEAD
-# unpacks the sqlite source. pnpm gives each package its own directory, so the
-# dependencies of `tar` must come too.
-=======
 # unpacks the sqlite source. tar 8 has no runtime dependencies.
-FROM toolchain AS sqlite-builder
->>>>>>> d10234f0 (build: Upgrade tar to 8.1.6, replace showdown with markdown-it, and prune mcp-apps runtime deps (#47372))
 COPY ./compiled/node_modules/.pnpm/sqlite3@*/node_modules/node-addon-api /build/node_modules/node-addon-api
 COPY ./compiled/node_modules/.pnpm/sqlite3@*/node_modules/tar /build/node_modules/tar
 COPY ./compiled/node_modules/.pnpm/sqlite3@*/node_modules/sqlite3 /build/node_modules/sqlite3
