@@ -7,13 +7,18 @@ import {
 	type INodeTypeDescription,
 	type NodeParameterValueType,
 } from 'n8n-workflow';
-import { N8nButton, N8nCallout, N8nIcon } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nIcon, N8nInlineAskAssistantButton } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import type { INodeUi } from '@/Interface';
+import { useEditorContext } from '@/app/composables/useEditorContext';
+import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { MASK } from '@/app/utils/maskSecret';
 import type { NodeVersionChange } from '@/features/ndv/shared/ndv.types';
 import {
+	buildVersionChangeAssistantMessage,
 	collectPasswordNames,
 	formatVersionChangeValue,
 	getUnusedDroppedCredentials,
@@ -31,6 +36,10 @@ const emit = defineEmits<{ undo: [] }>();
 
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
+const settingsStore = useSettingsStore();
+const { instanceAi } = useEditorContext();
+const instanceAiCapability = useInstanceAiEditorCapability();
+const instanceAiReady = useInstanceAiReady();
 
 // The stored issues are empty for a disabled node, but its fields are still highlighted.
 const issues = computed(() =>
@@ -89,7 +98,11 @@ function format(
 }
 
 const setAsideRows = computed(() => {
-	const passwordNames = collectPasswordNames(oldProperties.value);
+	// A parameter that is a password in either version is masked.
+	const passwordNames = collectPasswordNames([
+		...oldProperties.value,
+		...props.nodeType.properties,
+	]);
 
 	return getVisibleSetAside(props.change.setAside).map(({ name, path, displayName, value }) => ({
 		name,
@@ -99,6 +112,18 @@ const setAsideRows = computed(() => {
 		value: oldType.value ? format(value, path, oldProperties.value, passwordNames) : MASK,
 	}));
 });
+
+// The button helps with a field that needs a value and with values that did not carry over.
+// The message carries parameter values, so it obeys the data sharing setting.
+// Before the Assistant setup is complete, the hand-off opens the setup and drops the message.
+const canFixWithAssistant = computed(
+	() =>
+		(hasIssues.value || setAsideRows.value.length > 0) &&
+		instanceAi.value &&
+		instanceAiReady.value &&
+		settingsStore.isAiDataSharingEnabled &&
+		!!instanceAiCapability.openWorkflow,
+);
 
 const changedDefaultRows = computed(() => {
 	// A parameter that is a password in either version is masked on both sides.
@@ -115,6 +140,28 @@ const changedDefaultRows = computed(() => {
 	}));
 });
 
+let isHandingOff = false;
+
+async function onFixWithAssistantClick() {
+	// The hand-off saves the workflow first, so a second click must not start a second thread.
+	if (isHandingOff) return;
+	isHandingOff = true;
+	try {
+		await instanceAiCapability.openWorkflow?.('node_version_banner', {
+			message: buildVersionChangeAssistantMessage({
+				nodeName: props.node.name,
+				fromVersion: props.change.fromVersion,
+				toVersion: props.node.typeVersion,
+				needsAttention: needsAttentionLabels.value,
+				setAside: setAsideRows.value,
+				changedDefaults: changedDefaultRows.value,
+			}),
+			prefillType: 'handoff_node_version_change',
+		});
+	} finally {
+		isHandingOff = false;
+	}
+}
 // "All parameters are set" would contradict the values that did not carry over.
 const headlineKey = computed(() => {
 	if (hasIssues.value) return 'nodeSettings.versionChange.setHighlighted';
@@ -142,19 +189,25 @@ const headlineKey = computed(() => {
 					<div>
 						{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
 					</div>
-
-					<N8nButton
-						v-if="canUndo"
-						variant="outline"
-						size="xsmall"
-						:class="$style.undo"
-						:aria-label="i18n.baseText('nodeSettings.versionChange.undoAriaLabel')"
-						data-test-id="node-version-change-undo"
-						@click="emit('undo')"
-					>
-						<N8nIcon icon="undo-2" size="xsmall" />
-						{{ i18n.baseText('nodeSettings.versionChange.undo') }}
-					</N8nButton>
+					<div v-if="canUndo || canFixWithAssistant" :class="$style.actions">
+						<N8nButton
+							v-if="canUndo"
+							variant="outline"
+							size="xsmall"
+							:aria-label="i18n.baseText('nodeSettings.versionChange.undoAriaLabel')"
+							data-test-id="node-version-change-undo"
+							@click="emit('undo')"
+						>
+							<N8nIcon icon="undo-2" size="xsmall" />
+							{{ i18n.baseText('nodeSettings.versionChange.undo') }}
+						</N8nButton>
+						<div v-if="canFixWithAssistant" data-test-id="node-version-change-fix-with-assistant">
+							<N8nInlineAskAssistantButton
+								:label="i18n.baseText('nodeSettings.versionChange.fixWithAssistant')"
+								@click="onFixWithAssistantClick"
+							/>
+						</div>
+					</div>
 				</div>
 
 				<details
@@ -274,6 +327,19 @@ const headlineKey = computed(() => {
 	gap: var(--spacing--2xs);
 }
 
+.headline {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--spacing--2xs);
+}
+
+.actions {
+	display: flex;
+	flex: none;
+	gap: var(--spacing--2xs);
+}
+
 .icon {
 	flex: none;
 	margin-top: var(--spacing--5xs);
@@ -310,17 +376,6 @@ const headlineKey = computed(() => {
 	}
 
 	@include focus.focus-visible-ring;
-}
-
-.headline {
-	display: flex;
-	align-items: flex-start;
-	justify-content: space-between;
-	gap: var(--spacing--xs);
-}
-
-.undo {
-	flex: none;
 }
 
 .chevron {

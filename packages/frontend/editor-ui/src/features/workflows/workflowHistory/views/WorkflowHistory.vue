@@ -3,7 +3,6 @@ import { onBeforeMount, ref, watch, watchEffect, computed, h } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { IWorkflowDb, UserAction } from '@/Interface';
 import {
-	VIEWS,
 	WORKFLOW_HISTORY_VERSION_UNPUBLISH,
 	WORKFLOW_HISTORY_PUBLISH_MODAL_KEY,
 	WORKFLOW_HISTORY_NAME_VERSION_MODAL_KEY,
@@ -11,6 +10,7 @@ import {
 	WORKFLOW_HISTORY_PUBLISH_TIMELINE_TAB,
 	EnterpriseEditionFeature,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import type {
@@ -35,14 +35,7 @@ import { getResourcePermissions } from '@n8n/permissions';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import type { IUser } from 'n8n-workflow';
 
-import {
-	N8nBadge,
-	N8nDialog,
-	N8nDialogBody,
-	N8nHeading,
-	N8nIcon,
-	N8nTabs,
-} from '@n8n/design-system';
+import { N8nBadge, N8nDialog, N8nDialogBody, N8nText, N8nIcon, N8nTabs } from '@n8n/design-system';
 import type { TabOptions } from '@n8n/design-system';
 import { createEventBus } from '@n8n/utils/event-bus';
 import type { WorkflowHistoryVersionUnpublishModalEventBusEvents } from '../components/WorkflowHistoryVersionUnpublishModal.vue';
@@ -659,9 +652,9 @@ watchEffect(async () => {
 <template>
 	<div :class="$style.view">
 		<div :class="$style.header">
-			<N8nHeading tag="h2" size="medium">
+			<N8nText tag="h2" step="md">
 				{{ publishedWorkflow?.name }}
-			</N8nHeading>
+			</N8nText>
 			<span v-if="publishedWorkflow?.isArchived">
 				<N8nBadge class="ml-s" variant="outline" data-test-id="workflow-archived-tag">
 					{{ i18n.baseText('workflows.item.archived') }}

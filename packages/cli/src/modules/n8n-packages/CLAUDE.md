@@ -64,6 +64,12 @@ flowchart LR
   folder or data table that the import keeps as it is needs no scope, and an `overwrite` that
   removes nothing needs no delete scope. `WorkflowPackageImporter.findImportLocation` still
   checks the user's project role for the folder scopes before the plan (see LIGO-1439).
+- The folder and workflow plans check the project role for each create and update
+  (`folder-write-forbidden`, `workflow-write-forbidden`). `WorkflowCreationService` checks
+  `workflow:create` and `WorkflowService` checks `workflow:update` again only when they write,
+  after the earlier writes ran. `FolderService` takes no user and does not check them, so keep
+  the folder plan check. A project that the import creates needs no check,
+  because its creator becomes project admin.
 
 ### Adding an IMPORT property
 
@@ -109,3 +115,13 @@ flowchart LR
 The in-tree addition of `idPolicy` is the canonical example — it landed
 in the module types + importer, the DTO (+ form-fields list), the handler, and
 the CLI. Grep `idPolicy` to see every site a new import knob must touch.
+
+### Skill snapshot planning (format 3)
+
+`SkillSnapshotPlanner.plan` takes scoped local IDs from package matching. Reuse copy IDs.
+Explicit current choices override policy. Keeping current content imports only snapshots required
+by Agent pins. It can also append a preservation copy to keep the destination content current.
+Copies are unsynced. Apply items in plan order. Call `recheck` in the apply transaction before
+writes; it locks all existing Skills, including reused Skills. Writers still recheck each Skill.
+The caller locks Agents, checks Agent/API-key access, and resolves workflow references (CONTEXT-627).
+CONTEXT-670 connects apply and results. Production imports still reject format 3.

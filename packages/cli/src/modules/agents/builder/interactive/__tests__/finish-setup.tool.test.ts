@@ -79,6 +79,7 @@ describe('agent_builder_finish_setup tool', () => {
 					{ id: 'c3', name: 'Notion A' },
 					{ id: 'c4', name: 'Notion B' },
 				],
+				target: 'agent',
 			},
 		]);
 		expect(payload.projectId).toBe('project-1');
@@ -114,6 +115,7 @@ describe('agent_builder_finish_setup tool', () => {
 				credentialType: 'httpBearerAuth',
 				reason: 'Authenticate the MCP server',
 				existingCredentials: [{ id: 'c1', name: 'Bearer Auth account' }],
+				target: 'agent',
 			},
 		]);
 		expect(
@@ -184,7 +186,12 @@ describe('agent_builder_finish_setup tool', () => {
 
 		// Only the uncovered airtable slot survives into the credential card.
 		expect(payload.credentialRequests).toEqual([
-			{ credentialType: 'airtableApi', reason: 'Airtable log', existingCredentials: [] },
+			{
+				credentialType: 'airtableApi',
+				reason: 'Airtable log',
+				existingCredentials: [],
+				target: 'agent',
+			},
 		]);
 	});
 
@@ -231,7 +238,12 @@ describe('agent_builder_finish_setup tool', () => {
 			}) as never,
 		)) as Record<string, unknown>;
 		expect(credentialsPayload.credentialRequests).toEqual([
-			{ credentialType: 'airtableApi', reason: 'Airtable log', existingCredentials: [] },
+			{
+				credentialType: 'airtableApi',
+				reason: 'Airtable log',
+				existingCredentials: [],
+				target: 'agent',
+			},
 		]);
 		expect(credentialsPayload.message).toBe('Finish setup (2/2)');
 		expect(BASE_DEPS.track).toHaveBeenCalledWith(

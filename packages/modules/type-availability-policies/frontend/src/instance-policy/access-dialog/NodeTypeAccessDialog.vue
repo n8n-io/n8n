@@ -2,6 +2,7 @@
 import {
 	N8nAnimatedHeight,
 	N8nButton,
+	N8nCount,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -16,11 +17,16 @@ import TypeAccessSection from './TypeAccessSection.vue';
 import { focusDialogContent } from './focusDialogContent';
 import { getNodeActions } from './nodeActions';
 import { useRelatedTypeIndex } from './useRelatedTypeIndex';
+import { useTypeAccessDialogText } from './useTypeAccessDialogText';
 import { ANY_CREDENTIAL_NODE_TYPES } from '../../related-types/relatedTypes.constants';
 import { getRelatedTypes } from '../../related-types/relatedTypes';
 import type { TypeAccessScope } from '../../policy-access/typeAccessScope';
 
-const { nodeType, scope } = defineProps<{ nodeType: string; scope: TypeAccessScope }>();
+const { nodeType, scope, projectName } = defineProps<{
+	nodeType: string;
+	scope: TypeAccessScope;
+	projectName?: string;
+}>();
 
 const open = defineModel<boolean>('open', { default: false });
 
@@ -32,6 +38,21 @@ const { typesLoaded, index, nodeTypeOf, catalogIconOf, nodeLabel, toSections } =
 	useRelatedTypeIndex(scope);
 
 const nodeName = computed(() => nodeLabel(nodeType));
+
+const { title, projectNote } = useTypeAccessDialogText(
+	'node',
+	() => nodeName.value,
+	() => projectName,
+);
+
+// A project cannot lift what the instance restricts, so its actions stay restricted too.
+const actionsNotice = computed(() =>
+	projectName !== undefined && scope.isLocked('node', nodeType)
+		? i18n.baseText('typeAvailabilityPolicies.projectPolicy.nodeDialog.actions.lockedByInstance', {
+				interpolate: { name: nodeName.value },
+			})
+		: undefined,
+);
 const sections = computed(() => toSections(getRelatedTypes(nodeType, index.value)));
 
 const actionGroups = computed(() => {
@@ -50,12 +71,10 @@ const tabs = computed(() => [
 	{
 		value: ACTIONS_TAB,
 		label: i18n.baseText('typeAvailabilityPolicies.nodeDialog.actionsTab'),
-		tag: typesLoaded.value ? String(actionCount.value) : undefined,
 	},
 	{
 		value: RELATED_TAB,
 		label: i18n.baseText('typeAvailabilityPolicies.nodeDialog.relatedTab'),
-		tag: typesLoaded.value ? String(relatedCount.value) : undefined,
 	},
 ]);
 
@@ -65,16 +84,15 @@ const activeTab = ref(ACTIONS_TAB);
 <template>
 	<N8nDialog
 		v-model:open="open"
-		:header="
-			i18n.baseText('typeAvailabilityPolicies.nodeDialog.title', {
-				interpolate: { name: nodeName },
-			})
-		"
+		:header="title"
 		size="xlarge"
 		data-test-id="node-type-access-dialog"
 		@open-auto-focus="focusDialogContent"
 	>
 		<N8nDialogBody :class="$style.body">
+			<N8nText v-if="projectNote" tag="p" size="small" color="text-dark">
+				{{ projectNote }}
+			</N8nText>
 			<TypeAccessSection
 				:scope="scope"
 				kind="node"
@@ -85,7 +103,18 @@ const activeTab = ref(ACTIONS_TAB);
 				data-test-id="node-type-access-node"
 			/>
 
-			<N8nTabs v-model="activeTab" :class="$style.tabs" :options="tabs">
+			<N8nTabs
+				v-model="activeTab"
+				:class="$style.tabs"
+				:options="tabs"
+				style="--n8n-tabs--height: var(--height--lg); --n8n-tabs--tab--gap: var(--spacing--3xs)"
+			>
+				<template #trailing="{ option }">
+					<N8nCount
+						v-if="typesLoaded"
+						:count="option.value === ACTIONS_TAB ? actionCount : relatedCount"
+					/>
+				</template>
 				<template #content>
 					<N8nAnimatedHeight>
 						<NodeActionsSection
@@ -93,6 +122,8 @@ const activeTab = ref(ACTIONS_TAB);
 							:groups="actionGroups"
 							:node-name="nodeName"
 							:access="scope.accessOf('node', nodeType)"
+							:options="scope.optionsOf('node', nodeType)"
+							:notice="actionsNotice"
 							data-test-id="node-type-access-actions"
 						/>
 

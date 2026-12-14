@@ -150,7 +150,9 @@ describe('McpServerToolsService with skills', () => {
 			expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-added', {
 				...actor,
 				serverId: SERVER_ID,
+				toolId: 'row-a',
 				toolKind: 'skill',
+				draftSource: 'defaults',
 			});
 		});
 
@@ -316,7 +318,7 @@ describe('McpServerToolsService with skills', () => {
 			tools.findInServer.mockResolvedValue(row);
 
 			await expect(
-				service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { description: 'New' }),
+				service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { description: 'New' }, actor),
 			).rejects.toThrow(BadRequestError);
 		});
 	});

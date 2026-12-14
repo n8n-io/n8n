@@ -29,8 +29,8 @@ import {
 	SET_NODE_TYPE,
 	SPLIT_IN_BATCHES_NODE_TYPE,
 	STICKY_NODE_TYPE,
-	VIEWS,
 } from '../constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { WorkflowIdKey, WorkflowDocumentStoreKey } from '../constants/injectionKeys';
 import { computed, defineComponent, nextTick, shallowRef } from 'vue';
 import { nodeViewEventBus } from '@/app/event-bus';
@@ -241,6 +241,10 @@ describe('NodeView', () => {
 					LazyEmptyCanvasComposer: {
 						template: '<div data-test-id="empty-canvas-composer-stub" />',
 					},
+					FocusSidebar: defineComponent({
+						props: { selectedNodes: { type: Array<{ id: string }>, default: () => [] } },
+						template: `<div data-test-id="focus-sidebar-stub">{{ selectedNodes.map((node) => node.id).join(',') }}</div>`,
+					}),
 					WorkflowCanvas: defineComponent({
 						emits: [
 							'copy:nodes',
@@ -249,6 +253,7 @@ describe('NodeView', () => {
 							'run:workflow',
 							'cursor:position',
 							'create:sticky',
+							'update:selected-nodes',
 						],
 						setup(_, { emit, expose }) {
 							const canvasStore = useCanvasStore();
@@ -271,6 +276,10 @@ describe('NodeView', () => {
 							<button data-test-id="canvas-stub-replace-first" @click="replaceFirstNode" />
 							<button data-test-id="canvas-stub-select-first-group" @click="selectFirstGroup" />
 							<button
+								data-test-id="canvas-stub-select-nodes"
+								@click="$emit('update:selected-nodes', [{ id: 'n0' }, { id: 'n1' }])"
+							/>
+							<button
 								data-test-id="canvas-stub-set-viewport"
 								@click="$emit('viewport:change', { x: 0, y: 0, zoom: 1 }, { width: 1000, height: 1000 })"
 							/>
@@ -289,6 +298,21 @@ describe('NodeView', () => {
 			},
 		});
 	}
+
+	it('gives the selection of its canvas to its own focus sidebar', async () => {
+		routeMock.meta = { nodeView: true };
+		useWorkflowsListStore().addWorkflow(
+			createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
+		);
+		const { findByTestId } = renderNodeView();
+
+		const focusSidebar = await findByTestId('focus-sidebar-stub');
+		expect(focusSidebar).toHaveTextContent(/^$/);
+
+		await userEvent.click(await findByTestId('canvas-stub-select-nodes'));
+
+		await waitFor(() => expect(focusSidebar).toHaveTextContent('n0,n1'));
+	});
 
 	describe('Node group creation and output-plus behavior', () => {
 		function addReplacementNodeTypes() {
@@ -1040,9 +1064,9 @@ describe('NodeView', () => {
 			nodeId: 'set-1',
 			restoreTo: { name: 'Set', typeVersion: 1, parameters: { mode: 'manual' } },
 			fromVersion: 2,
-			connectionsToRestore: [],
-			connectionsToRemove: [],
+			connections: [],
 			onBeforeRevert: vi.fn(),
+			onStale: vi.fn(),
 		});
 
 		beforeEach(() => {
@@ -1100,6 +1124,8 @@ describe('NodeView', () => {
 			historyBus.emit('revertChangeNodeVersion', revert);
 
 			expect(revert.onBeforeRevert).not.toHaveBeenCalled();
+			// A read-only canvas keeps the entry: the revert can still run once editing is back.
+			expect(revert.onStale).not.toHaveBeenCalled();
 			expect(workflowDocumentStore.getNodeById('set-1')).toMatchObject({
 				typeVersion: 2,
 				parameters: { mode: 'raw' },

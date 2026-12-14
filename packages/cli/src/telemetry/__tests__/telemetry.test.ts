@@ -1054,8 +1054,11 @@ describe('Telemetry', () => {
 					properties: expect.objectContaining({
 						user_id: 'user-1',
 						tool_name: 'validate_agent',
-						parameters: { agentId: '[REDACTED]', settings: { apiKey: '[REDACTED]' } },
-						results: { success: false, error: 'Agent "[REDACTED]" not found' },
+						parameters: {
+							agentId: '[REDACTED:secret]',
+							settings: { apiKey: '[REDACTED:secret]' },
+						},
+						results: { success: false, error: 'Agent "[REDACTED:secret]" not found' },
 					}),
 				}),
 			);
@@ -1336,6 +1339,22 @@ describe('Telemetry', () => {
 				const { logger, instance } = buildTelemetry();
 
 				instance.track('pulse', {});
+
+				expect(missingUserIdWarnings(logger)).toHaveLength(0);
+			});
+
+			test('should stay quiet for an event that has no user_id on purpose', () => {
+				const INSTANCE_TELEMETRY = defineTelemetryEvents({
+					INSTANCE_TESTED_ENTRY: {
+						name: 'Instance tested entry',
+						description: 'Fires when an instance-level registry entry is exercised in tests.',
+						userIdOptional: true,
+						properties: z.object({ count: z.number() }),
+					},
+				});
+				const { logger, instance } = buildTelemetry();
+
+				instance.track(INSTANCE_TELEMETRY.INSTANCE_TESTED_ENTRY, { count: 1 });
 
 				expect(missingUserIdWarnings(logger)).toHaveLength(0);
 			});

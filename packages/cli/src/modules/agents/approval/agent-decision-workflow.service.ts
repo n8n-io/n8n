@@ -36,6 +36,7 @@ import type { AgentBackgroundJob } from '../entities/agent-background-job.entity
 import { buildApprovalArgs } from '../execution-recorder';
 import { buildApprovalCardPayload } from '../integrations/agent-chat-suspension-cards';
 import { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
+import { buildToolRegistry } from '../tool-registry';
 import { executeWorkflow } from '../tools/workflow-tool-factory';
 import { AgentChannelHitlService } from './agent-channel-hitl.service';
 import { getAgentRuntimeDefinitionHash } from '../utils/agent-config-hash';
@@ -332,7 +333,8 @@ export class AgentDecisionWorkflowService {
 			if (!scope) throw new OperationalError('Approval execution scope is unavailable');
 			const { WorkflowRunner } = await import('@/workflow-runner.js');
 			const requestedAt = new Date();
-			const args = argumentsRedacted ? undefined : buildApprovalArgs(input);
+			// Keep the original argument shape. Redact secrets because child executions are saved.
+			const toolInput = argumentsRedacted ? undefined : buildApprovalArgs(input);
 			const timeoutAt = configuration.expirySeconds
 				? new Date(
 						requestedAt.getTime() + configuration.expirySeconds * Time.seconds.toMilliseconds,
@@ -366,7 +368,7 @@ export class AgentDecisionWorkflowService {
 					...(ctx.approvalDescription && !argumentsRedacted
 						? { description: ctx.approvalDescription }
 						: {}),
-					...(argumentsRedacted ? { argumentsRedacted: true } : { toolInput: args }),
+					...(argumentsRedacted ? { argumentsRedacted: true } : { toolInput }),
 					requestedAt: requestedAt.toISOString(),
 					...(timeoutAt ? { expiresAt: timeoutAt.toISOString() } : {}),
 				},
@@ -430,7 +432,10 @@ export class AgentDecisionWorkflowService {
 					displayName: getToolApprovalDisplayName(tool),
 					...(argumentsRedacted
 						? { argumentsRedacted: true }
-						: { args, description: ctx.approvalDescription }),
+						: {
+								args: buildApprovalArgs(input, buildToolRegistry([tool]).get(tool.name)),
+								description: ctx.approvalDescription,
+							}),
 					...(configuration.method === 'workflow'
 						? { workflowId: workflow.id, workflowExecutionId: executionId }
 						: {}),

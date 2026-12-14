@@ -16,12 +16,14 @@ export const useHistoryStore = defineStore(STORES.HISTORY, {
 	actions: {
 		/**
 		 * Reverts a command already popped off the `from` stack and puts its reverse on the other one.
-		 * A skipped version change goes back where it was. Returns false in that case.
+		 * A skipped version change goes back where it was, or is dropped when its node is gone or on
+		 * another version, so it does not block the older entries. Returns false in both cases.
 		 */
 		async revertCommand(command: Command, from: 'undo' | 'redo', timestamp = Date.now()) {
 			await command.revert();
 			const skipped = command instanceof ChangeNodeVersionCommand && !command.reverted;
 			if (skipped) {
+				if (command.stale) return false;
 				if (from === 'undo') this.pushCommandToUndo(command, false);
 				else this.pushUndoableToRedo(command);
 				return false;

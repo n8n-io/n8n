@@ -10,11 +10,12 @@ import { useBulkSelection } from '../policy-access/useBulkSelection';
 import TypeAccessTable, { type TypeAccessTableRow } from '../policy-access/TypeAccessTable.vue';
 import { useTypeDecorations } from '../policy-access/useTypeDecorations';
 
-const emit = defineEmits<{ open: [name: string] }>();
+const emit = defineEmits<{ open: [name: string]; openProjects: [name: string, label: string] }>();
 
 const i18n = useI18n();
 const instancePolicy = useInstancePolicy();
 const theme = useAppliedTheme();
+const { canManageProjectPolicies } = instancePolicy;
 const { types, loading, changeAccess, changeAccessMany } = useInstanceTypeAccess('node');
 const { selection, bulkBusy, bulkChange } = useBulkSelection(changeAccessMany);
 const { ready, decorationOf, load: loadDecorations } = useTypeDecorations('node');
@@ -39,20 +40,28 @@ const rows = computed<TypeAccessTableRow[]>(() =>
 	ready.value
 		? types.value.map((type) => {
 				const catalogDecoration = catalogDecorations.value.get(type.name);
-				// A node that is not installed has no usage of its own to count.
-				if (catalogDecoration) return { ...type, ...catalogDecoration, usage: null };
+				// A node that is not installed has no usage of its own to count, and no project lists.
+				if (catalogDecoration) {
+					return { ...type, ...catalogDecoration, usage: null, restrictedBy: null };
+				}
 
 				return {
 					...type,
 					...decorationOf(type.name),
 					usage: instancePolicy.usageOf('node', type.name),
+					restrictedBy: instancePolicy.restrictedByOf('node', type.name, type.access),
 				};
 			})
 		: [],
 );
 
 onMounted(async () => {
-	await Promise.all([loadDecorations(), instancePolicy.loadUsage('node')]);
+	await Promise.all([
+		loadDecorations(),
+		instancePolicy.loadUsage('node'),
+		// Read on each visit, so a project policy that changed elsewhere shows.
+		instancePolicy.loadProjectPolicies('node'),
+	]);
 });
 
 const table = useTemplateRef<InstanceType<typeof TypeAccessTable>>('table');
@@ -70,10 +79,13 @@ defineExpose({ returnFocus: (name: string | undefined) => table.value?.returnFoc
 		:search-placeholder="i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.search.node')"
 		:no-match-text="i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.noMatch.node')"
 		show-source
+		:show-project-policies="canManageProjectPolicies"
+		:project-count="instancePolicy.projectCountOf('node')"
 		data-test-id="node-types-tab"
 		@change="changeAccess"
 		@bulk-change="bulkChange"
 		@open="(name) => emit('open', name)"
+		@open-projects="(name, label) => emit('openProjects', name, label)"
 	>
 		<template #toolbar-start>
 			<slot name="toolbar-start" />

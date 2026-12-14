@@ -173,8 +173,28 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/skills', () => {
 		]);
 		const addedEvents = emit.mock.calls.filter(([name]) => name === 'mcp-server-tool-added');
 		expect(addedEvents).toEqual([
-			['mcp-server-tool-added', { userId: editor.id, source: 'ui', serverId, toolKind: 'skill' }],
-			['mcp-server-tool-added', { userId: editor.id, source: 'ui', serverId, toolKind: 'skill' }],
+			[
+				'mcp-server-tool-added',
+				{
+					userId: editor.id,
+					source: 'ui',
+					serverId,
+					toolId: expect.any(String),
+					toolKind: 'skill',
+					draftSource: 'defaults',
+				},
+			],
+			[
+				'mcp-server-tool-added',
+				{
+					userId: editor.id,
+					source: 'ui',
+					serverId,
+					toolId: expect.any(String),
+					toolKind: 'skill',
+					draftSource: 'defaults',
+				},
+			],
 		]);
 	});
 

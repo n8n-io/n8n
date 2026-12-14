@@ -9,7 +9,7 @@ exports[`FormBox > should render the component 1`] = `
       class="heading"
     >
       <span
-        class="n8n-heading size-xlarge regular"
+        class="n8n-text step-xl regular"
       >
         
         Title

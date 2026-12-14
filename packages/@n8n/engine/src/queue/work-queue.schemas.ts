@@ -10,6 +10,7 @@ const id = z.string().min(1);
 export const orchestrationMessageSchema = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('execution:enqueued'), executionId: id }),
 	z.object({ type: z.literal('step:settled'), executionId: id, stepId: id }),
+	z.object({ type: z.literal('round:recorded'), executionId: id, stepId: id }),
 ]);
 
 /** Parses a `StepMessage` that came from outside the process. */

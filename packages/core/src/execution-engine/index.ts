@@ -7,6 +7,7 @@ import type {
 	IHttpRequestOptions,
 	INode,
 	INodeExecutionData,
+	IRequestOptions,
 	IWorkflowSettings,
 	OauthJweProxyProvider,
 	TrustedSourceDirectory,
@@ -31,6 +32,23 @@ export interface EvalMockHttpResponse {
 export type EvalLlmMockHandler = (
 	requestOptions: IHttpRequestOptions,
 	node: INode,
+) => Promise<EvalMockHttpResponse | undefined>;
+
+/** The request that a node sent, in the options of the request helper that the node used. */
+export type GuardedRequest =
+	| { library: 'axios'; options: IHttpRequestOptions }
+	// oxlint-disable-next-line typescript/no-deprecated
+	| { library: 'legacy'; options: IRequestOptions };
+
+/**
+ * Guard for the requests of one node execution. It gets the request in the shape of a modern
+ * request and, as `sent`, in the options the node used: a guard that sends the request on
+ * needs these, because the modern shape of a legacy request leaves options out.
+ */
+export type NodeRequestGuard = (
+	requestOptions: IHttpRequestOptions,
+	node: INode,
+	sent: GuardedRequest,
 ) => Promise<EvalMockHttpResponse | undefined>;
 
 /**
@@ -66,7 +84,7 @@ declare module 'n8n-workflow' {
 		 * Return a response to answer the request, or `undefined` to send the request as usual.
 		 * It is set for one node execution only, so it never touches other executions.
 		 */
-		nodeRequestGuard?: EvalLlmMockHandler;
+		nodeRequestGuard?: NodeRequestGuard;
 		/** Eval only: answers for non-HTTP nodes at run time. Never present in normal executions. */
 		evalNodeMockHandler?: EvalNodeMockHandler;
 		'data-table'?: { dataTableProxyProvider: DataTableProxyProvider };
@@ -107,6 +125,7 @@ declare module 'n8n-workflow' {
 }
 
 export * from './active-workflow-triggers';
+export * from './leased-trigger-registry';
 export {
 	synthesizeBinaryFixture,
 	evalCanvasPng,
@@ -123,6 +142,7 @@ export type * from './interfaces';
 export * from './node-execution-context';
 export * from './node-execution-context/utils/execution-metadata';
 export { toHttpRequestOptions } from './node-execution-context/utils/request-helpers/request-target';
+export { setDefaultNodeRequestGuard } from './node-execution-context/utils/request-helpers/request-guard';
 export { NoOpPollJobManager } from './noop-poll-job-manager';
 export * from './partial-execution-utils';
 export { commitStagedCursor, runPollInStagingScope } from './poll-cursor-hooks';

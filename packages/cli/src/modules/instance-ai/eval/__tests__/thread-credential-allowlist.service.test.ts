@@ -96,3 +96,21 @@ describe('EvalThreadCredentialAllowlistService test targets', () => {
 		expect(service.getTestTarget('thread-1', 'slackApi')).toBeUndefined();
 	});
 });
+
+describe('node requests outside a scope', () => {
+	it('are refused while a thread uses simulated services, and allowed again after the last one', async () => {
+		const core = await import('n8n-core');
+		const setDefault = vi.spyOn(core, 'setDefaultNodeRequestGuard');
+		const service = new EvalThreadCredentialAllowlistService();
+
+		service.setSim('thread-a', { tenant: 't-a', services: ['slack'] });
+		service.setSim('thread-b', { tenant: 't-b', services: ['gmail'] });
+		expect(setDefault).toHaveBeenLastCalledWith(expect.any(Function));
+
+		service.clearThread('thread-a');
+		expect(setDefault).toHaveBeenLastCalledWith(expect.any(Function));
+
+		service.clearThread('thread-b');
+		expect(setDefault).toHaveBeenLastCalledWith(undefined);
+	});
+});

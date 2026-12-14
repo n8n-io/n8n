@@ -39,7 +39,12 @@ export abstract class HitlInteractionWebhooks extends WaitingWebhooks {
 	/** Reads the callback reference from the raw HTTP body, or an empty string if it has none. */
 	protected abstract readReference(req: WaitingWebhookRequest): Promise<string>;
 
-	/** The node type this route is allowed to resume (e.g. 'n8n-nodes-base.slack'). */
+	/**
+	 * The platform node this route may resume, for example `n8n-nodes-base.slack`.
+	 * The route also resumes `${platformNodeType}Tool` and `${platformNodeType}HitlTool`.
+	 * An AI Agent calls the tool node. The HITL tool node adds a Send and Wait gate.
+	 * Both variants share this interaction webhook with the platform node.
+	 */
 	protected abstract readonly platformNodeType: string;
 
 	/**
@@ -53,15 +58,25 @@ export abstract class HitlInteractionWebhooks extends WaitingWebhooks {
 	/** Runs after the callback is verified and confirmed resumable, before the shared resume. */
 	protected beforeResume(_req: WaitingWebhookRequest): void {}
 
-	/** Checks that the reference is authentic and the execution exists and is still resumable. */
+	/**
+	 * Checks that the reference was minted by the wait the execution is in, and that the
+	 * execution is still resumable.
+	 */
 	private async validate(parsed: ExecutionBoundHitlCallbackReference): Promise<ValidationResult> {
-		if (!verifyHitlCallbackReference(parsed, this.instanceSettings.hmacSignatureSecret)) {
-			// Don't reveal whether the execution id exists.
-			return { ok: false, status: 404 };
-		}
-
 		const execution = await this.getExecution(parsed.executionId);
 		if (!execution) return { ok: false, status: 404 };
+
+		const waiting = execution.data.executionData?.nodeExecutionStack[0];
+		const waitId = waiting?.metadata?.approvalWaitId;
+		// Answer like a missing execution, so a bad reference learns nothing about the run.
+		if (
+			!waiting ||
+			!waitId ||
+			waiting.node.name !== execution.data.resultData.lastNodeExecuted ||
+			!verifyHitlCallbackReference(parsed, waitId, this.instanceSettings.hmacSignatureSecret)
+		) {
+			return { ok: false, status: 404 };
+		}
 
 		if (
 			execution.status === 'running' ||
@@ -75,9 +90,8 @@ export abstract class HitlInteractionWebhooks extends WaitingWebhooks {
 			return { ok: false, status: 409 };
 		}
 
-		const lastNodeExecuted = execution.data.resultData.lastNodeExecuted as string;
 		const workflow = this.createWorkflow(execution.workflowData);
-		const node = workflow.getNode(lastNodeExecuted);
+		const node = workflow.getNode(waiting.node.name);
 		if (!node) return { ok: false, status: 404 };
 
 		return { ok: true, value: { execution, executionId: parsed.executionId, node } };
@@ -145,7 +159,15 @@ export abstract class HitlInteractionWebhooks extends WaitingWebhooks {
 			engineResume,
 		}: ValidatedCallback & { engineResume?: EngineV2ResumeRequest },
 	): Promise<IWebhookResponseCallbackData> {
-		if (node.type !== this.platformNodeType) return this.reject(res, 404);
+		// Accept the platform node, its tool variant, and its HITL tool variant.
+		// Reject every other node type, including another platform's tool.
+		if (
+			node.type !== this.platformNodeType &&
+			node.type !== `${this.platformNodeType}Tool` &&
+			node.type !== `${this.platformNodeType}HitlTool`
+		) {
+			return this.reject(res, 404);
+		}
 
 		// The resume routes on the node id as the webhook suffix. Execution snapshots are frozen
 		// copies that can predate id enforcement, and an id-less node resolves to an empty suffix.

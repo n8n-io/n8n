@@ -49,6 +49,14 @@ export function mockPolicyProject(project: Pick<Project, 'type'> & Partial<Proje
 	};
 }
 
+// Element Plus selects do not open in jsdom, so the stub shows the value and picks the other one.
+export const typeAccessSelectStub = {
+	props: ['modelValue', 'label', 'loading', 'disabled'],
+	emits: ['update:modelValue'],
+	template:
+		'<button data-test-id="type-access-select" :data-value="modelValue" :data-loading="loading" :disabled="disabled" @click="$emit(\'update:modelValue\', modelValue === \'deny\' ? \'allow\' : \'deny\')">{{ label }}</button>',
+};
+
 export const contactAdminModalStub = {
 	props: ['open', 'typeName', 'audience', 'kind', 'telemetrySource'],
 	emits: ['update:open'],

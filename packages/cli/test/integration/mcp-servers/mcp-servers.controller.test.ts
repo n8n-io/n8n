@@ -648,6 +648,8 @@ describe('DELETE /projects/:projectId/mcp-servers/:serverId', () => {
 			serverId: server.id,
 			projectId: teamProject.id,
 			userId: roleUsers['project:admin'].id,
+			serverAgeSeconds: expect.any(Number),
+			toolCount: 0,
 			source: 'ui',
 		});
 	});

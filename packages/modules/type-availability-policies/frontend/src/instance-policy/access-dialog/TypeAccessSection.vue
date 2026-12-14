@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TypeUsage } from '@n8n/api-types';
-import { N8nButton, N8nNodeIcon, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nNodeIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { componentRegistry } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
 import type { INodeTypeDescription } from 'n8n-workflow';
@@ -9,7 +9,10 @@ import { computed, ref } from 'vue';
 import TypeAccessSelect from './TypeAccessSelect.vue';
 import type { RelatedTypeItem } from './useRelatedTypeIndex';
 import type { TypeAccessScope } from '../../policy-access/typeAccessScope';
-import type { RestrictedTypeKind } from '../../type-availability-policies.constants';
+import {
+	SET_BY_LABEL_KEY,
+	type RestrictedTypeKind,
+} from '../../type-availability-policies.constants';
 
 const {
 	scope,
@@ -32,7 +35,7 @@ const SECTION_LIMIT = 6;
 const i18n = useI18n();
 const NodeTypeIcon = computed(() => componentRegistry.get('node-type-icon'));
 const CredentialTypeIcon = computed(() => componentRegistry.get('credential-type-icon'));
-const { accessOf, isLocked, isChecking, canManage, usageOf, setAccess } = scope;
+const { accessOf, isLocked, optionsOf, setByOf, isChecking, canManage, usageOf, setAccess } = scope;
 
 const expanded = ref(false);
 
@@ -57,7 +60,11 @@ function usageText(usage: TypeUsage): string {
 const visibleItems = computed(() =>
 	(expanded.value ? items : items.slice(0, SECTION_LIMIT)).map((item) => {
 		const usage = usageOf(kind, item.name);
-		return { ...item, usage: usage ? usageText(usage) : undefined };
+		return {
+			...item,
+			usage: usage ? usageText(usage) : undefined,
+			setBy: setByOf(kind, item.name),
+		};
 	}),
 );
 </script>
@@ -97,14 +104,33 @@ const visibleItems = computed(() =>
 						{{ item.usage }}
 					</N8nText>
 				</div>
-				<TypeAccessSelect
-					v-if="canManage(kind)"
-					:model-value="accessOf(kind, item.name)"
-					:label="item.label"
-					:disabled="isLocked(kind, item.name)"
-					:loading="isChecking(kind, item.name)"
-					@update:model-value="(action) => setAccess(kind, item.name, action, item.label)"
-				/>
+				<template v-if="canManage(kind)">
+					<N8nText
+						v-if="item.setBy"
+						size="small"
+						color="text-base"
+						:class="$style.setBy"
+						data-test-id="type-access-item-set-by"
+					>
+						{{ i18n.baseText(SET_BY_LABEL_KEY[item.setBy]) }}
+					</N8nText>
+					<!-- A disabled select cannot take the focus, so the wrapper lets a keyboard user read why. -->
+					<N8nTooltip as-child :disabled="item.setBy !== 'lockedByInstance'">
+						<template #content>
+							{{ i18n.baseText('typeAvailabilityPolicies.policyAccess.table.lockedTooltip') }}
+						</template>
+						<div :tabindex="item.setBy === 'lockedByInstance' ? 0 : undefined">
+							<TypeAccessSelect
+								:model-value="accessOf(kind, item.name)"
+								:options="optionsOf(kind, item.name)"
+								:label="item.label"
+								:disabled="isLocked(kind, item.name)"
+								:loading="isChecking(kind, item.name)"
+								@update:model-value="(action) => setAccess(kind, item.name, action, item.label)"
+							/>
+						</div>
+					</N8nTooltip>
+				</template>
 			</li>
 		</ul>
 		<N8nButton
@@ -153,6 +179,10 @@ const visibleItems = computed(() =>
 .name {
 	flex: 1;
 	min-width: 0;
+}
+
+.setBy {
+	flex-shrink: 0;
 }
 
 .more {

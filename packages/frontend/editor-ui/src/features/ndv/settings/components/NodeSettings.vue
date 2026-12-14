@@ -23,7 +23,8 @@ import {
 	watch,
 } from 'vue';
 
-import { BASE_NODE_SURVEY_URL, NodeVersionNewParameterKey, VIEWS } from '@/app/constants';
+import { BASE_NODE_SURVEY_URL, NodeVersionNewParameterKey } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 import NDVSubConnections from '@/features/ndv/panel/components/NDVSubConnections.vue';
 import NodeCredentials from '@/features/credentials/components/NodeCredentials.vue';
@@ -779,6 +780,7 @@ const setNodeVersion = (targetVersion: number): boolean => {
 	const fromVersion = currentNode.typeVersion;
 	// The store writes into the node object, so copy it before the write.
 	const before = snapshotNode(currentNode);
+	const connectionsBefore = canvasOperations.getNodeConnectionsById(currentNode.name);
 	const workflow = { expression: workflowDocumentStore.value.getExpressionHandler() };
 	// The write changes the node in place, so read the outputs of the current version first.
 	const previousOutputs = NodeHelpers.getNodeOutputs(workflow, currentNode, currentType);
@@ -827,8 +829,8 @@ const setNodeVersion = (targetVersion: number): boolean => {
 			currentNode.id,
 			before,
 			updatedNode,
-			removedConnections,
-			[],
+			connectionsBefore,
+			canvasOperations.getNodeConnectionsById(currentNode.name),
 			Date.now(),
 		),
 	);
@@ -889,7 +891,7 @@ const undoNodeVersion = async () => {
 	const command = undoableVersionChange.value;
 	const currentNode = node.value;
 	// `readOnly` covers a click that races the prop.
-	if (!command || !currentNode || props.readOnly) return;
+	if (!command || !currentNode || props.readOnly || isSavingVersion.value) return;
 	// The revert takes a new snapshot of the node, so read the version first.
 	const toVersion = command.toVersion;
 
@@ -1111,14 +1113,16 @@ function handleSelectAction(params: INodeParameters) {
 					:node-type="nodeType"
 					:key="`${versionChange.fromVersion}-${node.typeVersion}`"
 					:change="versionChange"
-					:can-undo="!readOnly && !!undoableVersionChange"
+					:can-undo="!readOnly && !isSavingVersion && !!undoableVersionChange"
 					:class="$style.versionChangeBanner"
 					@undo="undoNodeVersion"
 				/>
 				<NodeWebhooks :node="node" :node-type-description="nodeType" />
 
+				<!-- A version change remounts the list: some inputs keep their own copy of the value. -->
 				<ParameterInputList
 					v-if="nodeValuesInitialized"
+					:key="isVersionPickerEnabled ? node?.typeVersion : undefined"
 					:parameters="parametersByTab.params"
 					:hide-delete="true"
 					:node-values="nodeValues"

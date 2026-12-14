@@ -45,7 +45,7 @@ export function createStoreLoopReader(
 				);
 			}
 
-			const steps = await stepStore.loadStepsByKeys(executionId, [source.key]);
+			const steps = await stepStore.loadGraphStepsByKeys(executionId, [source.key]);
 			const step = steps[stepKeyId(source.key)];
 			if (!step) {
 				throw new UnexpectedError(
@@ -70,7 +70,7 @@ export function createStoreLoopReader(
 				nodeId: backEdge.from,
 				iteration: index,
 			}));
-			const steps = await stepStore.loadStepsByKeys(executionId, keys);
+			const steps = await stepStore.loadGraphStepsByKeys(executionId, keys);
 
 			return keys.map((key): SourcedList => {
 				const step = steps[stepKeyId(key)];

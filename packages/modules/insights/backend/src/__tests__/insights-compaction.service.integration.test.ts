@@ -3,9 +3,11 @@ import { createTeamProject, createWorkflow, testDb, testModules } from '@n8n/bac
 import { GlobalConfig } from '@n8n/config';
 import type { WorkflowEntity } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { DateTime } from 'luxon';
 import { mock } from 'vitest-mock-extended';
 
+import { InsightsRaw } from '../insights-raw.entity';
 import { InsightsRawRepository } from '../insights-raw.repository';
 
 import {
@@ -101,7 +103,9 @@ async function getCompactedTotal(periodUnit: PeriodUnit) {
 }
 
 async function expectRawCount(expected: number) {
-	await expect(Container.get(InsightsRawRepository).count()).resolves.toBe(expected);
+	await expect(Container.get(DataSource).getRepository(InsightsRaw).count()).resolves.toBe(
+		expected,
+	);
 }
 
 describe('compaction', () => {
@@ -134,7 +138,7 @@ describe('compaction', () => {
 		])('$name', async ({ timestamps, batches }) => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
-			const insightsRawRepository = Container.get(InsightsRawRepository);
+			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
 			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
 
 			const project = await createTeamProject();
@@ -165,7 +169,7 @@ describe('compaction', () => {
 		test('batch compaction split events in hourly insight periods', async () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
-			const insightsRawRepository = Container.get(InsightsRawRepository);
+			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
 			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
 
 			const project = await createTeamProject();
@@ -198,7 +202,7 @@ describe('compaction', () => {
 		test('batch compaction split events in hourly insight periods by type and workflow', async () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
-			const insightsRawRepository = Container.get(InsightsRawRepository);
+			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
 			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
 
 			const project = await createTeamProject();
@@ -301,7 +305,7 @@ describe('compaction', () => {
 		test('works with data in the compacted table', async () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
-			const insightsRawRepository = Container.get(InsightsRawRepository);
+			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
 			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
 
 			const project = await createTeamProject();
@@ -344,7 +348,7 @@ describe('compaction', () => {
 		test('works with data bigger than the batch size', async () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
-			const insightsRawRepository = Container.get(InsightsRawRepository);
+			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
 			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
 
 			const project = await createTeamProject();
@@ -632,7 +636,7 @@ describe('compaction', () => {
 				compactionBatchDelayMilliseconds: 0,
 			});
 			const insightsCompactionService = Container.get(InsightsCompactionService);
-			const insightsRawRepository = Container.get(InsightsRawRepository);
+			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({}, project);
 			const timestamp = DateTime.utc(2000, 1, 1, 0, 0);

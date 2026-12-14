@@ -84,13 +84,6 @@ const i18n = useI18n();
 	}
 }
 
-// Keep the composer actions inside a narrow chat. No size token matches this breakpoint.
-@container (max-width: 400px) {
-	.mode {
-		padding-inline: var(--spacing--2xs);
-	}
-}
-
 .active,
 .active:hover {
 	--button--color--background: light-dark(var(--color--purple-50), var(--color--purple-950));

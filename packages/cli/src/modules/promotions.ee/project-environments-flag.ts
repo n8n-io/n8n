@@ -5,8 +5,10 @@ export function isProjectEnvironmentsAvailable(): boolean {
 	return process.env.N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED === 'true';
 }
 
+export function projectEnvironmentsUnavailableError(): ForbiddenError {
+	return new ForbiddenError('Project environments are not available on this instance');
+}
+
 export function assertProjectEnvironmentsAvailable(): void {
-	if (!isProjectEnvironmentsAvailable()) {
-		throw new ForbiddenError('Project environments are not available on this instance');
-	}
+	if (!isProjectEnvironmentsAvailable()) throw projectEnvironmentsUnavailableError();
 }

@@ -1,4 +1,6 @@
 import {
+	AddMcpServerAgentToolDto,
+	AddMcpServerNodeToolDto,
 	AddMcpServerSkillsDto,
 	AddMcpServerToolsDto,
 	CreateMcpServerDto,
@@ -6,6 +8,7 @@ import {
 	McpServerSkillCandidatesQueryDto,
 	mcpServerSlugFromName,
 	UpdateMcpServerDto,
+	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
@@ -158,6 +161,66 @@ export class InstanceAiCustomMcpServersAdapterService {
 					actor,
 				);
 			},
+			listAgentCandidates: async ({ serverId, projectId }) => {
+				const { tools } = await services();
+				return await tools.listAgentCandidates(
+					user,
+					await readProject(MCP_SERVER_ACTION_SCOPES.toolCandidates, projectId),
+					serverId,
+				);
+			},
+			addAgentTool: async ({ serverId, projectId }, agentId) => {
+				const dto = AddMcpServerAgentToolDto.parse({ agentId });
+				const { tools } = await services();
+				return await tools.addAgentTool(
+					user,
+					await writeProject(MCP_SERVER_ACTION_SCOPES.addTools, projectId),
+					serverId,
+					dto.agentId,
+					actor,
+				);
+			},
+			checkNodeTool: async ({ projectId }, node) => {
+				const dto = AddMcpServerNodeToolDto.parse({ node });
+				const { tools } = await services();
+				await tools.checkNodeTool(
+					user,
+					await writeProject(MCP_SERVER_ACTION_SCOPES.addTools, projectId),
+					dto.node,
+				);
+			},
+			addNodeTool: async ({ serverId, projectId }, node) => {
+				const dto = AddMcpServerNodeToolDto.parse({ node });
+				const { tools } = await services();
+				return await tools.addNodeTool(
+					user,
+					await writeProject(MCP_SERVER_ACTION_SCOPES.addTools, projectId),
+					serverId,
+					dto.node,
+					actor,
+				);
+			},
+			getToolDetail: async ({ serverId, projectId }, toolId) => {
+				const { tools } = await services();
+				return await tools.getToolDetail(
+					user,
+					await readProject(MCP_SERVER_ACTION_SCOPES.readTool, projectId),
+					serverId,
+					toolId,
+				);
+			},
+			updateNodeTool: async ({ serverId, projectId }, toolId, node) => {
+				const dto = UpdateMcpServerNodeToolDto.parse({ node });
+				const { tools } = await services();
+				return await tools.updateNodeTool(
+					user,
+					await writeProject(MCP_SERVER_ACTION_SCOPES.updateTool, projectId),
+					serverId,
+					toolId,
+					dto.node,
+					actor,
+				);
+			},
 			updateTool: async ({ serverId, projectId }, toolId, changes) => {
 				const dto = UpdateMcpServerToolDto.parse(changes);
 				const { tools } = await services();
@@ -166,6 +229,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 					serverId,
 					toolId,
 					dto,
+					actor,
 					// The Assistant wrote the text, so it counts as an AI draft, not as an edit by the builder.
 					'ai',
 				);
@@ -187,6 +251,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 					await writeProject(MCP_SERVER_ACTION_SCOPES.removeTool, projectId),
 					serverId,
 					toolId,
+					actor,
 				);
 			},
 			listSkillCandidates: async ({ serverId, projectId }, options) => {

@@ -629,6 +629,12 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 						workflowJsons: build.workflowJsons,
 						buildTrace: build.buildTrace,
 						seedContext,
+						fileSlug: inputs.testCaseFile,
+						simRefs: build.simRefs,
+						liveTurn:
+							testCaseByFileSlug.get(inputs.testCaseFile)?.seed?.mode === 'replay'
+								? build.transcript?.find((turn) => !turn.seeded)?.userMessage
+								: undefined,
 						timeoutMs: effectiveTimeoutMs(
 							testCaseByFileSlug.get(inputs.testCaseFile)?.complexity,
 							args.timeoutMs,

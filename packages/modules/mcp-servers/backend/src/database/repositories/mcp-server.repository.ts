@@ -14,6 +14,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { McpServerUrlReservedError } from '../../errors/mcp-server-url-reserved.error';
 import { McpServerUrlTakenError } from '../../errors/mcp-server-url-taken.error';
 import { McpServerReservedSlug } from '../entities/mcp-server-reserved-slug.entity';
+import { McpServerTool } from '../entities/mcp-server-tool.entity';
 import { McpServer } from '../entities/mcp-server.entity';
 
 class McpServerTable extends BaseRepository<McpServer> {
@@ -247,6 +248,30 @@ export class McpServerRepository {
 	/** Whether the instance has at least one server that is not deleted. */
 	async hasAnyActiveServer(ctx: OperationContext = {}): Promise<boolean> {
 		return await this.table.managerFor(ctx).existsBy(McpServer, { deletedAt: IsNull() });
+	}
+
+	/** Active (non-deleted) servers with only their IDs and project IDs, for the daily snapshot. */
+	async listActiveForSnapshot(
+		ctx: OperationContext = {},
+	): Promise<Array<{ id: string; projectId: string }>> {
+		const rows = await this.table.managerFor(ctx).find(McpServer, {
+			select: { id: true, projectId: true },
+			where: { deletedAt: IsNull() },
+		});
+		return rows.map(({ id, projectId }) => ({ id, projectId }));
+	}
+
+	/** Number of non-deleted servers that have no tools or skills attached. */
+	async countServersWithoutTools(ctx: OperationContext = {}): Promise<number> {
+		const row = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServer, 'server')
+			.leftJoin(McpServerTool, 'tool', 'tool.serverId = server.id')
+			.select('COUNT(server.id)', 'count')
+			.where('server.deletedAt IS NULL')
+			.andWhere('tool.id IS NULL')
+			.getRawOne<{ count: string | number }>();
+		return Number(row?.count ?? 0);
 	}
 
 	async projectExists(projectId: string, ctx: OperationContext = {}): Promise<boolean> {

@@ -16,6 +16,7 @@ import {
 	type AgentConfigOverrides,
 	type InstanceAiEvalAgentExecutionResult,
 	type InstanceAiEvalAgentMemoryState,
+	type InstanceAiEvalAgentPinnedClock,
 	type InstanceAiEvalAgentRunOptions,
 	type InstanceAiEvalAgentThreadTurn,
 } from '@n8n/api-types';
@@ -24,6 +25,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import {
 	agentSessionPlans,
+	marksSessions,
 	conversationTranscript,
 	conversationTurnCount,
 	mergeConversationResult,
@@ -32,7 +34,11 @@ import {
 	withTurnCount,
 	type AgentSessionPlan,
 } from './agent-conversation';
-import { agentExpectationUnits, type AgentExpectationUnit } from './agent-run-schema';
+import {
+	agentExpectationUnits,
+	type AgentApprovals,
+	type AgentExpectationUnit,
+} from './agent-run-schema';
 import { agentHandler } from './artifacts/agent-handler';
 import {
 	attributionForExpectation,
@@ -289,6 +295,7 @@ async function executeAgentTurn(
 	target: AgentTurnTarget,
 	thread?: InstanceAiEvalAgentThreadTurn,
 	awaitMemory = false,
+	approvals: AgentApprovals | undefined = target.scenario.approvals,
 ): Promise<InstanceAiEvalAgentExecutionResult> {
 	const { agentId, projectId, scenario, timeoutMs, logger, agentRun } = target;
 	const send = async () =>
@@ -301,6 +308,7 @@ async function executeAgentTurn(
 			{
 				agentRun,
 				awaitMemory,
+				...(approvals !== undefined ? { approvals } : {}),
 			},
 		);
 	let evalResult = await send();
@@ -349,7 +357,15 @@ const SILENT_USER: AgentUserProxy = { nextMessage: async () => ({ kind: 'done' }
 function scenarioPlans(target: AgentTurnTarget): AgentSessionPlan[] | undefined {
 	const plans = agentSessionPlans(target.scenario);
 	if (plans || target.agentRun?.keepMemory !== true) return plans;
-	return [{ goal: target.scenario.dataSetup, maxTurns: 1, opening: 'seed' }];
+	const { approvals } = target.scenario;
+	return [
+		{
+			goal: target.scenario.dataSetup,
+			maxTurns: 1,
+			opening: 'seed',
+			...(approvals !== undefined ? { approvals } : {}),
+		},
+	];
 }
 
 /** The scenario's run: one request, or a conversation of turns and sessions. */
@@ -365,12 +381,13 @@ async function runAgentScenarioTurns(
 	if (!plans) return { evalResult: await executeAgentTurn(client, target), turnCount: 1 };
 	const conversation = await runAgentConversation({
 		plans,
+		markSessions: marksSessions(target.scenario),
 		dataSetup: target.scenario.dataSetup,
 		user: agentSessionPlans(target.scenario)
 			? createAgentUserProxy({ logger: target.logger })
 			: SILENT_USER,
-		executeTurn: async (thread, { awaitMemory }) =>
-			await executeAgentTurn(client, target, thread, awaitMemory),
+		executeTurn: async (thread, { awaitMemory, approvals }) =>
+			await executeAgentTurn(client, target, thread, awaitMemory, approvals),
 	});
 	return {
 		evalResult: mergeConversationResult(conversation),
@@ -505,7 +522,7 @@ async function gradeAgentExpectations(
  * result — the agent-artifact counterpart of runScenario. The agent reasons
  * with its real model; its tools' outbound HTTP is served by the mock layer and
  * its Data Table tools read the real table, seeded with the scenario's rows first.
- * A scenario with `userTurns` or `sessions` runs as a conversation; one with
+ * A scenario with `sessions` (or the deprecated `userTurns`) runs as a conversation; one with
  * `expectations` is graded per expectation and passes only if all of them hold.
  */
 export async function executeAgentScenario(
@@ -635,6 +652,28 @@ function agentJsonBlock(value: unknown, cap = 2_000): string {
 	return serialized;
 }
 
+/** The judge must grade dates against the pinned clock, not its own today. */
+/** The seed's generated message, only when it opened the run: a session with
+ *  its own opening (fixed or from the simulated user) never sent it. */
+function seedOpeningLines(
+	scenario: ExecutionScenario,
+	evalResult: InstanceAiEvalAgentExecutionResult,
+): string[] {
+	const firstPlan = agentSessionPlans(scenario)?.[0];
+	if (firstPlan !== undefined && firstPlan.opening !== 'seed') return [];
+	return [
+		`**Opening user message (generated from the data setup):** ${evalResult.seed.openingMessage}`,
+	];
+}
+
+function pinnedClockLines(clock: InstanceAiEvalAgentPinnedClock | undefined): string[] {
+	if (!clock) return [];
+	const zone = clock.timezone ? ` (timezone ${clock.timezone})` : '';
+	return [
+		`**Current date for this run:** ${clock.now}${zone}. The eval pinned it: the Agent's get_environment tool reported this time, not the real clock.`,
+	];
+}
+
 function buildAgentScenarioContextBlock(
 	scenario: ExecutionScenario,
 	evalResult: InstanceAiEvalAgentExecutionResult,
@@ -676,7 +715,8 @@ function buildAgentScenarioContextBlock(
 	sections.push(
 		'## Agent run',
 		'',
-		`**Opening user message (generated from the data setup):** ${evalResult.seed.openingMessage}`,
+		...seedOpeningLines(scenario, evalResult),
+		...pinnedClockLines(evalResult.pinnedClock),
 		`**Run status:** ${evalResult.success ? 'completed' : 'FAILED'}${evalResult.finishReason ? ` (finishReason: ${evalResult.finishReason})` : ''}${evalResult.model ? ` — model: ${evalResult.model}` : ''}`,
 		'',
 	);
@@ -707,7 +747,7 @@ function buildAgentScenarioContextBlock(
 		}
 		renderedCalls.forEach(({ call, ordinal }) => {
 			sections.push(
-				`### ${String(ordinal)}. ${call.tool} (${call.kind})${call.error ? ' — ERRORED' : ''}${call.autoApproved ? ' [approval auto-granted by the harness]' : ''}`,
+				`### ${String(ordinal)}. ${call.tool} (${call.kind})${call.error ? ' — ERRORED' : ''}${call.autoApproved ? ' [approval auto-granted by the harness]' : ''}${call.approvalDenied ? ' [approval denied by the user]' : ''}`,
 				'',
 			);
 			if (call.input !== undefined) {

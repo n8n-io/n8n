@@ -118,6 +118,25 @@ by default) for a fast recovery: it cleans build outputs and force-rebuilds
 use `pnpm reset --full`, which also wipes untracked files and reinstalls
 dependencies.
 
+### Turbo task arguments in CI
+
+Turbo hashes the arguments after `--` into every task of the run. This
+includes the `build` tasks that the named task depends on, although they do
+not receive the arguments. `turbo run test -- --shard=1/4` gives each build a
+new hash, so the test step builds again what `pnpm build` built.
+
+- Do not pass arguments after `--` to a turbo task in a workflow or a CI
+  script. This includes `janitor test-run`, which calls turbo.
+- Give the option through an environment variable. In `turbo.json`, list the
+  variable in the `env` of the tasks that read it. Use `passThroughEnv` when
+  the value must not change the hash. Do not use `globalEnv`: it changes the
+  hash of every task.
+- For Vitest, set `VITEST_SHARD` (read by `@n8n/vitest-config`) and
+  `VITEST_MAX_WORKERS` (read by Vitest, an integer).
+- To check a change, compare the `build` hashes of
+  `turbo run <task> --dry=json` and `turbo run build --dry=json`. They must be
+  equal.
+
 ### Seeding a local instance
 
 An empty instance is a bad place to test anything that reads a user's work.
@@ -295,6 +314,53 @@ baseline. A new business-logic import fails CI.
   you load or type an account, read "Account kinds" in
   [packages/@n8n/db/AGENTS.md](packages/@n8n/db/AGENTS.md).
 
+### Module boundaries
+
+Code outside a backend module must not import the internal files of that
+module. This applies to core code in `packages/cli` and to other modules. The
+module registry loads a module. It does not give you access to its code.
+
+- **Prefer no import:** a module can be disabled, so its services may not exist
+  at run time. Use an event, a registration point, or `settings()` first.
+- **If a call is unavoidable:** import only the public entry of the module. For
+  a module in `packages/cli/src/modules/<name>/`, this is `index.ts`
+  (`@/modules/<name>`). For a package in `packages/modules/<name>/backend`, this
+  is the package root. Check that the module is active before you call it.
+  `skills` is the reference example.
+- **Never import from outside the module:** controllers, the module class,
+  the `@n8n/backend-module-<name>/module` entry, repositories, entities, or
+  register files. Only `modules.manifest.ts` imports a module entry. An
+  import of a controller or module class runs its decorators.
+- **Module has no `index.ts`:** most older modules have none. Read the
+  `AGENTS.md` of the module first. Do not add a new deep import when a
+  facade service, an event, or a registration point can do the job.
+- **New module:** add the public entry first. Export types, constants, config
+  classes, and the facade services that other code calls. Do not export
+  entities or repositories.
+- **Reverse direction:** when core or another module needs behavior from a
+  module it must not import, the caller owns the interface and a proxy. The
+  providing module registers its implementation on the proxy at init (for
+  example `ServiceAccountUsageProxy` in core, or `SkillUsageProxy` in
+  `modules/skills`).
+- **Shared code:** pure helpers and schemas that two modules use belong in a
+  shared package (`@n8n/utils`, `n8n-workflow`, or a new package), not in one
+  module.
+- **Frontend settings:** return them from the `settings()` method of the
+  module. Do not import module config in core.
+- **Events:** a module owns its event payload types and merges them into
+  `EventMap`. Do not define module event payloads in core event maps. If a
+  core relay handles the events, export the event map from the module public
+  entry so core imports only the type.
+- **Known exceptions:** these may import module files today.
+  - Public API controllers in `packages/cli/src/public-api` call module
+    services. Keep each import to the service or type that the endpoint needs.
+  - Instance settings loaders in `packages/cli/src/instance-settings-loader`
+    import module config. They write settings before the modules start.
+  - `modules.manifest.ts` imports module entries.
+  - Tests import a module through its `testing/` path when it has one.
+- **Do not copy:** a nearby deep import is not a precedent. Other existing
+  ones are legacy.
+
 ### ESLint configuration layers
 
 Rule policy lives in four shared configs in `@n8n/eslint-config`, and a package
@@ -366,6 +432,9 @@ extends one of those layers):
   the package's configured tools through `pnpm exec` with explicit file paths.
   Do not append file paths to `pnpm lint`; package scripts can still check
   the whole package.
+- Before you fix a bug or add or change logic, load the `n8n:unit-testing`
+  skill, also when the request does not mention tests. It tells when a change
+  needs a unit test and how to write one.
 - Run tests that cover the changed behavior from the owning package:
   `pnpm test <test-file> --maxWorkers=1`. Or use the root wrapper:
   `pnpm agent:test --filter <package> -- <test-file> --maxWorkers=1`.

@@ -76,6 +76,7 @@ export interface IEnterpriseSettings {
 	};
 	customRoles: boolean;
 	personalSpacePolicy: boolean;
+	executionLimits: boolean;
 	dataRedaction: boolean;
 	otelCustomSpanAttributes: boolean;
 	workflowReviews: boolean;
@@ -268,6 +269,8 @@ export interface FrontendSettings {
 		allowSendingParameterValues: boolean;
 		/** Whether n8n may train models on this instance's Assistant traces. */
 		allowModelTraining: boolean;
+		/** Whether an env var sets `allowModelTraining`, so admins can't change it. */
+		allowModelTrainingManagedByEnv: boolean;
 	};
 	aiPreferences: {
 		enabled: boolean;
@@ -470,6 +473,16 @@ export type FrontendModuleSettings = {
 	};
 
 	/**
+	 * Client settings for the apps module.
+	 *
+	 * - `appUrl`: The fixed parts of an app URL around its namespace, for example
+	 *   `https://` and `--foo.apps.example.com`.
+	 */
+	apps?: {
+		enabled: boolean;
+		appUrl: { prefix: string; suffix: string };
+	};
+	/**
 	 * Client settings for the agents module.
 	 */
 	agents?: {
@@ -527,6 +540,11 @@ export type FrontendModuleSettings = {
 		 * PostHog flag `KNOWLEDGE_COLLECTIONS_FLAG`.
 		 */
 		collectionsEnabled?: boolean;
+		/**
+		 * Whether the sandbox is on and has a connection, so agents can search
+		 * knowledge files and collections.
+		 */
+		sandboxConfigured?: boolean;
 	};
 
 	/**

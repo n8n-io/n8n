@@ -201,6 +201,7 @@ describe('FrontendService', () => {
 
 	const aiUsageService = mock<AiUsageService>({
 		isParameterValueSharingAllowed: vi.fn().mockResolvedValue(true),
+		isModelTrainingManagedByEnv: false,
 	});
 
 	const workflowRepository = mock<WorkflowRepository>({
@@ -270,6 +271,7 @@ describe('FrontendService', () => {
 		globalConfig.endpoints.frontendHealthCheckTimeoutMs = 5000;
 		globalConfig.aiAssistant.baseUrl = '';
 		globalConfig.aiGateway.enabled = false;
+		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
 		licenseState.isAiGatewayLicensed.mockReturnValue(false);
 		licenseState.isAiGatewayCloudUbbLicensed.mockReturnValue(false);
 	});
@@ -299,6 +301,15 @@ describe('FrontendService', () => {
 	});
 
 	describe('getSettings', () => {
+		it('refreshes the execution limits license on each request', async () => {
+			const { service } = createMockService();
+			licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
+			expect((await service.getSettings()).enterprise.executionLimits).toBe(true);
+
+			licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
+			expect((await service.getSettings()).enterprise.executionLimits).toBe(false);
+		});
+
 		it('refreshes Inbox availability from registered sources on each request', async () => {
 			moduleRegistry.isActive.mockReturnValue(true);
 			inboxService.getSettings
@@ -1072,6 +1083,19 @@ describe('FrontendService', () => {
 
 			expect(settings.ai.allowModelTraining).toBe(false);
 		});
+
+		it.each([true, false])(
+			'should report whether an env var sets the value (%s)',
+			async (isModelTrainingManagedByEnv) => {
+				const { service } = createMockService();
+				Object.assign(aiUsageService, { isModelTrainingManagedByEnv });
+
+				const settings = await service.getSettings();
+
+				expect(settings.ai.allowModelTrainingManagedByEnv).toBe(isModelTrainingManagedByEnv);
+				Object.assign(aiUsageService, { isModelTrainingManagedByEnv: false });
+			},
+		);
 
 		it('should report opted out when the stored value cannot be read', async () => {
 			const { service } = createMockService();

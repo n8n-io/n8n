@@ -52,7 +52,7 @@ import {
 	ReplaceNodeParametersCommand,
 	UpdateNodeGroupCommand,
 } from '@/app/models/history';
-import type { Command } from '@/app/models/history';
+import type { Command, NodeVersionConnection } from '@/app/models/history';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -99,11 +99,11 @@ import {
 	SLACK_NODE_TYPE,
 	STICKY_NODE_TYPE,
 	SWITCH_NODE_TYPE,
-	VIEWS,
 	WAIT_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
 	EnterpriseEditionFeature,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { STORES } from '@n8n/stores';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -8658,18 +8658,21 @@ describe('useCanvasOperations', () => {
 		});
 	});
 	describe('revertChangeNodeVersion', () => {
-		const otherNode = createTestNode({ id: 'other', name: 'Other', type: SET_NODE_TYPE });
-		const toRestore: [IConnection, IConnection] = [
-			{ node: 'HTTP', type: NodeConnectionTypes.Main, index: 1 },
+		// The live wire leaves output 0, where an edit after the update moved it.
+		const liveWire: [IConnection, IConnection] = [
+			{ node: 'HTTP', type: NodeConnectionTypes.Main, index: 0 },
 			{ node: 'Other', type: NodeConnectionTypes.Main, index: 0 },
 		];
-		const toRemove: [IConnection, IConnection] = [
-			{ node: 'Other', type: NodeConnectionTypes.Main, index: 0 },
-			{ node: 'HTTP', type: NodeConnectionTypes.Main, index: 1 },
+		const toRestore: NodeVersionConnection = [
+			{ nodeId: 'http', type: NodeConnectionTypes.Main, index: 1 },
+			{ nodeId: 'other', type: NodeConnectionTypes.Main, index: 0 },
 		];
 
-		const setup = (liveNode: INodeUi) => {
-			const nodes = [liveNode, otherNode];
+		const setup = (liveNode: INodeUi, otherName = 'Other') => {
+			const nodes = [
+				liveNode,
+				createTestNode({ id: 'other', name: otherName, type: SET_NODE_TYPE }),
+			];
 			mockedStore(useNodeTypesStore).getNodeType = vi.fn().mockReturnValue(
 				mockNodeTypeDescription({
 					name: SET_NODE_TYPE,
@@ -8684,13 +8687,19 @@ describe('useCanvasOperations', () => {
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById').mockImplementation((id) =>
 				nodes.find((node) => node.id === id),
 			);
+			const [source, target] = [liveNode.name, otherName];
+			vi.spyOn(workflowDocumentStoreInstance, 'outgoingConnectionsByNodeName').mockImplementation(
+				(name): INodeConnections =>
+					name === source ? { main: [[{ node: target, type: 'main', index: 0 }]] } : {},
+			);
+			vi.spyOn(workflowDocumentStoreInstance, 'incomingConnectionsByNodeName').mockReturnValue({});
 			return {
 				nodeId: 'http',
 				restoreTo: { name: 'HTTP', typeVersion: 1, parameters: { url: 'https://n8n.io' } },
 				fromVersion: 2,
-				connectionsToRestore: [toRestore],
-				connectionsToRemove: [toRemove],
+				connections: [toRestore],
 				onBeforeRevert: vi.fn(),
+				onStale: vi.fn(),
 			};
 		};
 		const liveNode = (overrides: Partial<INodeUi> = {}) =>
@@ -8702,53 +8711,115 @@ describe('useCanvasOperations', () => {
 				parameters: { url: 'https://edited.example' },
 				...overrides,
 			});
-		const expectNoWrite = (onBeforeRevert: ReturnType<typeof vi.fn>) => {
-			expect(onBeforeRevert).not.toHaveBeenCalled();
+		const expectStale = (payload: ReturnType<typeof setup>) => {
+			expect(payload.onStale).toHaveBeenCalledOnce();
+			expect(payload.onBeforeRevert).not.toHaveBeenCalled();
 			expect(workflowDocumentStoreInstance.setNodeTypeVersion).not.toHaveBeenCalled();
 			expect(workflowDocumentStoreInstance.updateNodeProperties).not.toHaveBeenCalled();
 			expect(workflowDocumentStoreInstance.addConnection).not.toHaveBeenCalled();
 			expect(workflowDocumentStoreInstance.removeConnection).not.toHaveBeenCalled();
 		};
 
-		it('does nothing when the node no longer exists', () => {
+		it('reports a stale entry when the node no longer exists', () => {
 			const payload = setup(liveNode());
 
 			useCanvasOperations().revertChangeNodeVersion({ ...payload, nodeId: 'deleted' });
 
-			expectNoWrite(payload.onBeforeRevert);
+			expectStale(payload);
 		});
 
-		it('does nothing when the node is not on the version the command expects to leave', () => {
+		it('reports a stale entry when the node is not on the version the command expects to leave', () => {
 			const payload = setup(liveNode({ typeVersion: 3 }));
 
 			useCanvasOperations().revertChangeNodeVersion(payload);
 
-			expectNoWrite(payload.onBeforeRevert);
+			expectStale(payload);
 		});
 
-		it('hands over the live node, then writes the node, then restores the connections', () => {
+		it('hands over the live node and wires, replaces the wires, and writes the node in between', () => {
 			const live = liveNode();
 			const payload = setup(live);
 
 			useCanvasOperations().revertChangeNodeVersion(payload);
 
-			expect(payload.onBeforeRevert).toHaveBeenCalledWith(live);
+			expect(payload.onStale).not.toHaveBeenCalled();
+			expect(payload.onBeforeRevert).toHaveBeenCalledWith(live, [
+				[
+					{ nodeId: 'http', type: 'main', index: 0 },
+					{ nodeId: 'other', type: 'main', index: 0 },
+				],
+			]);
+			expect(workflowDocumentStoreInstance.removeConnection).toHaveBeenCalledWith({
+				connection: liveWire,
+			});
 			expect(workflowDocumentStoreInstance.setNodeTypeVersion).toHaveBeenCalledWith('HTTP', 1, {
 				url: 'https://n8n.io',
 			});
 			expect(workflowDocumentStoreInstance.addConnection).toHaveBeenCalledWith({
-				connection: toRestore,
+				connection: [
+					{ node: 'HTTP', type: 'main', index: 1 },
+					{ node: 'Other', type: 'main', index: 0 },
+				],
 			});
-			expect(workflowDocumentStoreInstance.removeConnection).toHaveBeenCalledWith({
-				connection: toRemove,
-			});
-			const [reverted] = payload.onBeforeRevert.mock.invocationCallOrder;
+			const [removed] = vi.mocked(workflowDocumentStoreInstance.removeConnection).mock
+				.invocationCallOrder;
 			const [written] = vi.mocked(workflowDocumentStoreInstance.setNodeTypeVersion).mock
 				.invocationCallOrder;
 			const [restored] = vi.mocked(workflowDocumentStoreInstance.addConnection).mock
 				.invocationCallOrder;
-			expect(reverted).toBeLessThan(written);
+			expect(removed).toBeLessThan(written);
 			expect(written).toBeLessThan(restored);
+		});
+
+		it('replaces and restores a wire that enters the node', () => {
+			const live = liveNode();
+			const payload = setup(live);
+			vi.spyOn(workflowDocumentStoreInstance, 'incomingConnectionsByNodeName').mockImplementation(
+				(name): INodeConnections =>
+					name === 'HTTP' ? { main: [[{ node: 'Other', type: 'main', index: 1 }]] } : {},
+			);
+			const incoming: NodeVersionConnection = [
+				{ nodeId: 'other', type: NodeConnectionTypes.Main, index: 0 },
+				{ nodeId: 'http', type: NodeConnectionTypes.Main, index: 1 },
+			];
+
+			useCanvasOperations().revertChangeNodeVersion({ ...payload, connections: [incoming] });
+
+			expect(payload.onBeforeRevert).toHaveBeenCalledWith(live, [
+				[
+					{ nodeId: 'http', type: 'main', index: 0 },
+					{ nodeId: 'other', type: 'main', index: 0 },
+				],
+				[
+					{ nodeId: 'other', type: 'main', index: 1 },
+					{ nodeId: 'http', type: 'main', index: 0 },
+				],
+			]);
+			expect(workflowDocumentStoreInstance.removeConnection).toHaveBeenCalledWith({
+				connection: [
+					{ node: 'Other', type: 'main', index: 1 },
+					{ node: 'HTTP', type: 'main', index: 0 },
+				],
+			});
+			expect(workflowDocumentStoreInstance.addConnection).toHaveBeenCalledWith({
+				connection: [
+					{ node: 'Other', type: 'main', index: 0 },
+					{ node: 'HTTP', type: 'main', index: 1 },
+				],
+			});
+		});
+
+		it('keeps a wire that is in both lists in place', () => {
+			const payload = setup(liveNode());
+			const unchanged: NodeVersionConnection = [
+				{ nodeId: 'http', type: NodeConnectionTypes.Main, index: 0 },
+				{ nodeId: 'other', type: NodeConnectionTypes.Main, index: 0 },
+			];
+
+			useCanvasOperations().revertChangeNodeVersion({ ...payload, connections: [unchanged] });
+
+			expect(workflowDocumentStoreInstance.removeConnection).not.toHaveBeenCalled();
+			expect(workflowDocumentStoreInstance.addConnection).not.toHaveBeenCalled();
 		});
 
 		it('updates the issues of the node under its current name', () => {
@@ -8771,8 +8842,8 @@ describe('useCanvasOperations', () => {
 			expect(inputIssues).toHaveBeenCalledWith('HTTP renamed');
 		});
 
-		it('uses the current name of a node renamed after the change', () => {
-			const payload = setup(liveNode({ name: 'HTTP renamed' }));
+		it('uses the current names of both nodes when either was renamed after the change', () => {
+			const payload = setup(liveNode({ name: 'HTTP renamed' }), 'Other renamed');
 
 			useCanvasOperations().revertChangeNodeVersion(payload);
 
@@ -8782,24 +8853,19 @@ describe('useCanvasOperations', () => {
 				{ url: 'https://n8n.io' },
 			);
 			expect(workflowDocumentStoreInstance.addConnection).toHaveBeenCalledWith({
-				connection: [{ ...toRestore[0], node: 'HTTP renamed' }, toRestore[1]],
-			});
-			expect(workflowDocumentStoreInstance.removeConnection).toHaveBeenCalledWith({
-				connection: [toRemove[0], { ...toRemove[1], node: 'HTTP renamed' }],
+				connection: [
+					{ node: 'HTTP renamed', type: 'main', index: 1 },
+					{ node: 'Other renamed', type: 'main', index: 0 },
+				],
 			});
 		});
 
-		it('leaves the endpoint of a node that no longer exists alone', () => {
-			const payload = setup(liveNode({ name: 'HTTP renamed' }));
-			const toDeleted: [IConnection, IConnection] = [
-				{ node: 'HTTP', type: NodeConnectionTypes.Main, index: 0 },
-				{ node: 'Deleted', type: NodeConnectionTypes.Main, index: 0 },
-			];
+		it('does not restore a wire to a node that no longer exists', () => {
+			const payload = setup(liveNode());
 
 			useCanvasOperations().revertChangeNodeVersion({
 				...payload,
-				connectionsToRestore: [toDeleted],
-				connectionsToRemove: [],
+				connections: [[toRestore[0], { ...toRestore[1], nodeId: 'deleted' }]],
 			});
 
 			expect(workflowDocumentStoreInstance.addConnection).not.toHaveBeenCalled();

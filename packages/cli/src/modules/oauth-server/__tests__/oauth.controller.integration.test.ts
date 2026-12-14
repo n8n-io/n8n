@@ -42,7 +42,7 @@ let mcpScopes: string[];
 beforeAll(async () => {
 	owner = await createOwner();
 	mcpSettingsService = Container.get(McpSettingsService);
-	supportedScopes = Container.get(ProtectedResourceRegistry).getAllScopes();
+	supportedScopes = await Container.get(ProtectedResourceRegistry).getAllAdvertisedScopes();
 	mcpScopes = Container.get(McpProtectedResource).scopes;
 });
 
@@ -1331,11 +1331,16 @@ describe('IP rate limit configuration', () => {
 		const limitsBySuffix: Array<[suffix: string, limit: number]> = [
 			['/register', config.rateLimitRegister],
 			['/authorize', config.rateLimitAuthorize],
-			['/token', config.rateLimitToken],
 			['/revoke', config.rateLimitRevoke],
 		];
 
 		for (const router of OAuthController.routers) {
+			// The token endpoint has a limiter with its own key in its middlewares.
+			if (router.path.endsWith('/token')) {
+				expect(router.ipRateLimit).toBeUndefined();
+				continue;
+			}
+
 			const match = limitsBySuffix.find(([suffix]) => router.path.endsWith(suffix));
 			expect(match).toBeDefined();
 			expect(router.ipRateLimit).toEqual({ limit: match![1], windowMs });

@@ -1,9 +1,10 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import type { IConnection, IWorkflowGroup } from 'n8n-workflow';
+import type { IWorkflowGroup } from 'n8n-workflow';
 
 import {
 	AddNodeGroupCommand,
 	ChangeNodeVersionCommand,
+	type NodeVersionConnection,
 	type NodeVersionSnapshot,
 	type RevertChangeNodeVersionPayload,
 	RemoveNodeGroupCommand,
@@ -131,16 +132,16 @@ describe('ChangeNodeVersionCommand', () => {
 		parameters: { url: 'https://n8n.io' },
 		credentials: { httpBasicAuth: { id: 'c1', name: 'Basic' } },
 	});
-	const restored: Array<[IConnection, IConnection]> = [
+	const restored: NodeVersionConnection[] = [
 		[
-			{ node: 'HTTP', type: 'main', index: 1 },
-			{ node: 'Set', type: 'main', index: 0 },
+			{ nodeId: 'node-1', type: 'main', index: 1 },
+			{ nodeId: 'set-1', type: 'main', index: 0 },
 		],
 	];
-	const removed: Array<[IConnection, IConnection]> = [
+	const removed: NodeVersionConnection[] = [
 		[
-			{ node: 'HTTP', type: 'main', index: 0 },
-			{ node: 'Code', type: 'main', index: 0 },
+			{ nodeId: 'node-1', type: 'main', index: 0 },
+			{ nodeId: 'code-1', type: 'main', index: 0 },
 		],
 	];
 
@@ -161,7 +162,7 @@ describe('ChangeNodeVersionCommand', () => {
 		handlers.splice(0).forEach((handler) => historyBus.off('revertChangeNodeVersion', handler));
 	});
 
-	it('emits revertChangeNodeVersion with the before snapshot and both connection lists', async () => {
+	it('emits revertChangeNodeVersion with the before snapshot and the connections from before', async () => {
 		const source = { ...before(), id: 'node-1', position: [0, 0], disabled: true };
 		const command = new ChangeNodeVersionCommand('node-1', source, after(), restored, removed, 1);
 
@@ -171,9 +172,9 @@ describe('ChangeNodeVersionCommand', () => {
 			nodeId: 'node-1',
 			restoreTo: before(),
 			fromVersion: 2,
-			connectionsToRestore: restored,
-			connectionsToRemove: removed,
+			connections: restored,
 			onBeforeRevert: expect.any(Function),
+			onStale: expect.any(Function),
 		});
 	});
 
@@ -204,8 +205,7 @@ describe('ChangeNodeVersionCommand', () => {
 			nodeId: 'node-1',
 			restoreTo: after(),
 			fromVersion: 1,
-			connectionsToRestore: removed,
-			connectionsToRemove: restored,
+			connections: removed,
 		});
 	});
 
@@ -218,7 +218,7 @@ describe('ChangeNodeVersionCommand', () => {
 		};
 		const expected = structuredClone(live);
 		const command = new ChangeNodeVersionCommand('node-1', before(), after(), [], [], 1);
-		listen(({ onBeforeRevert }) => onBeforeRevert(live));
+		listen(({ onBeforeRevert }) => onBeforeRevert(live, []));
 
 		await command.revert();
 		(live.parameters.options as { timeout: number }).timeout = 99;
@@ -230,23 +230,26 @@ describe('ChangeNodeVersionCommand', () => {
 		expect(payload.fromVersion).toBe(1);
 	});
 
-	it('moves its own endpoints to the live name for the reverse command', async () => {
-		const live: NodeVersionSnapshot = { ...after(), name: 'HTTP renamed' };
+	it('reverses to the live connections handed to onBeforeRevert', async () => {
 		const command = new ChangeNodeVersionCommand('node-1', before(), after(), restored, removed, 1);
-		listen(({ onBeforeRevert }) => onBeforeRevert(live));
+		listen(({ onBeforeRevert }) => onBeforeRevert(after(), restored));
 
 		await command.revert();
 		const payload = await revertAndCapture(
 			command.getReverseCommand(2) as ChangeNodeVersionCommand,
 		);
 
-		expect(payload.restoreTo.name).toBe('HTTP renamed');
-		expect(payload.connectionsToRestore).toEqual([
-			[{ ...removed[0][0], node: 'HTTP renamed' }, removed[0][1]],
-		]);
-		expect(payload.connectionsToRemove).toEqual([
-			[{ ...restored[0][0], node: 'HTTP renamed' }, restored[0][1]],
-		]);
+		expect(payload.connections).toEqual(restored);
+	});
+
+	it('marks itself stale when the listener reports the node gone or on another version', async () => {
+		const command = new ChangeNodeVersionCommand('node-1', before(), after(), [], [], 1);
+		listen(({ onStale }) => onStale());
+
+		await command.revert();
+
+		expect(command.reverted).toBe(false);
+		expect(command.stale).toBe(true);
 	});
 
 	it('reverses to the after snapshot when onBeforeRevert is not called', async () => {

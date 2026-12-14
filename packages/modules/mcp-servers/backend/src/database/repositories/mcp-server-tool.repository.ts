@@ -17,6 +17,7 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { McpServerToolNameTakenError } from '../../errors/mcp-server-tool-name-taken.error';
 import { McpServerTool } from '../entities/mcp-server-tool.entity';
+import { McpServer } from '../entities/mcp-server.entity';
 
 class McpServerToolTable extends BaseRepository<McpServerTool> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -107,6 +108,16 @@ export class McpServerToolRepository {
 			where: { serverId, kind },
 			order: { position: 'ASC', createdAt: 'ASC' },
 		});
+	}
+
+	/** All tools belonging to non-deleted servers, for the daily instance snapshot. */
+	async listByActiveServers(ctx: OperationContext = {}): Promise<McpServerTool[]> {
+		return await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServerTool, 'tool')
+			.innerJoin(McpServer, 'server', 'server.id = tool.serverId')
+			.where('server.deletedAt IS NULL')
+			.getMany();
 	}
 
 	/** The number of tools of each server. A server without tools is not in the map. */

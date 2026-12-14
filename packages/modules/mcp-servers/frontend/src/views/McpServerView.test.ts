@@ -199,6 +199,10 @@ describe('McpServerView', () => {
 
 			await userEvent.click(screen.getByTestId('stub-build'));
 
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_OPENED_ASSISTANT_ON_CUSTOM_MCP_SERVER_PAGE,
+				{ server_id: server.id },
+			);
 			expect(openServer).toHaveBeenCalledWith({
 				serverId: server.id,
 				projectId: 'project-1',
@@ -547,8 +551,19 @@ describe('McpServerView', () => {
 			await user.click(within(steps).getByTestId('mcp-server-copy-field-button'));
 
 			expect(track).toHaveBeenCalledWith(
-				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
-				{ server_id: server.id, client: 'claude-ai', method: 'copy_url', surface: 'connect_modal' },
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_IN_CUSTOM_MCP_SERVER_CONNECT_MODAL,
+				{ server_id: server.id, client: 'claude-ai', method: 'copy_url' },
+			);
+		});
+
+		it('tracks copying the server URL from the header button', async () => {
+			await renderPage();
+
+			await userEvent.click(screen.getByTestId('mcp-server-copy-url'));
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_COPIED_CUSTOM_MCP_SERVER_URL,
+				{ server_id: server.id, link: 'url', source: 'server_page' },
 			);
 		});
 
