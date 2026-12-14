@@ -11,6 +11,7 @@ import ProjectIcon from './ProjectIcon.vue';
 import { N8nBadge, N8nTooltip } from '@n8n/design-system';
 import type { DataTableResource } from '@/features/core/dataTable/types';
 import type { AgentListRowResource, AgentResource } from '@/features/agents/types';
+import type { KnowledgeCollectionResource } from '@/features/shared/knowledge/types';
 
 /** An agent row can pass only its project, like a data table, without sharing data. */
 type AgentBadgeResource = {
@@ -26,7 +27,8 @@ type Props = {
 		| DataTableResource
 		| AgentResource
 		| AgentListRowResource
-		| AgentBadgeResource;
+		| AgentBadgeResource
+		| KnowledgeCollectionResource;
 	resourceType: ResourceType;
 	resourceTypeLabel: string;
 	personalProject: Project | null;
