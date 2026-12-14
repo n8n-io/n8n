@@ -51,8 +51,8 @@ If a request departs from these rules, name the rule and ask before you change t
 | A new sidebar link for one switch or a few related values | A row or a section on the page that owns the topic |
 | A new sidebar section | The existing section whose test the page passes |
 | A sidebar link shown disabled when the license is missing | Keep the link and show the upsell on the page |
-| `.layout { padding: 0; }` on `N8nSettingsLayout` with `show-back` | Keep the inline padding, set `full-width` for wide content, and pin the back row with the Promotions `layout` mixin |
-| Back link starts at the same x as the page title on a wide screen | Pin the back row to the settings area with `inset-inline-start` |
+| `.layout { padding: 0; }` on `N8nSettingsLayout` with `show-back` | Keep the inline padding and set `full-width` for wide content. `N8nSettingsLayout` pins the back row itself |
+| Back link starts at the same x as the page title on a wide screen | Use `show-back` on `N8nSettingsLayout`, and remove any positioned element between the shell and the layout |
 | `left:` in a back row pin | `inset-inline-start:` |
 | `N8nButton` with an `arrow-left` icon placed above `N8nSettingsPageHeader` | `show-back` and `back-label` on `N8nSettingsLayout` |
 | `back-label="Back"` on a subpage | Name the parent page: "Back to <parent page>" |
