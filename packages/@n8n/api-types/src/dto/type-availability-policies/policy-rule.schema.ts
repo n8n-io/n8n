@@ -36,7 +36,7 @@ function rejectDuplicateRuleIds(rules: ReadonlyArray<{ id: string }>, ctx: z.Ref
 	for (const [index, rule] of rules.entries()) {
 		if (seenIds.has(rule.id)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `Duplicate rule id: ${rule.id}`,
 				path: [index, 'id'],
 			});

@@ -1,4 +1,8 @@
-import type { IExpressionEvaluator, ObservabilityProvider } from '@n8n/expression-runtime';
+import type {
+	ExpressionEvaluationOutcome,
+	IExpressionEvaluator,
+	ObservabilityProvider,
+} from '@n8n/expression-runtime';
 import {
 	classifyExpressionError,
 	errorOriginOf,
@@ -11,20 +15,20 @@ import {
 } from '@n8n/expression-runtime';
 import { DateTime, Duration, Interval } from 'luxon';
 
-import { IsolateError, UnexpectedError, UserError } from './errors';
+import { IsolateError, UserError } from './errors';
 import { ExpressionEngineError } from './errors/expression-engine.error';
 import { ExpressionExtensionError } from './errors/expression-extension.error';
 import { ExpressionError } from './errors/expression.error';
 import { evaluateExpression, setErrorHandler } from './expression-evaluator-proxy';
 import { expressionSandboxHooks, sanitizer, sanitizerName } from './expression-sandboxing';
 import { isExpression } from './expressions/expression-helpers';
-import { evaluateNatively } from './expressions/native-evaluation';
-import type { NativeFallbackReason } from './expressions/native-evaluation/evaluator';
 import {
 	canVerifyNatively,
+	evaluateNatively,
 	NativeVerifier,
+	type NativeFallbackReason,
 	type NativeVerifyMismatch,
-} from './expressions/native-evaluation/verify';
+} from './expressions/native-evaluation';
 import * as LoggerProxy from './logger-proxy';
 import { extend, extendOptional } from './extensions';
 import { extendSyntax } from './extensions/expression-extension';
@@ -43,7 +47,8 @@ const isSyntaxError = (error: unknown): error is SyntaxError =>
 const isExpressionError = (error: unknown): error is ExpressionError =>
 	error instanceof ExpressionError || error instanceof ExpressionExtensionError;
 
-export type { NativeVerifyMismatch } from './expressions/native-evaluation/verify';
+export type { NativeVerifyMismatch } from './expressions/native-evaluation';
+export type { ExpressionEvaluationOutcome } from '@n8n/expression-runtime';
 
 const JSON_STRING_OR_SEPARATOR = /"(?:[^"\\]|\\.)*"|:|,(?=")/g;
 
@@ -61,14 +66,6 @@ const isTypeError = (error: unknown): error is TypeError =>
 setErrorHandler((error: Error) => {
 	if (isExpressionError(error)) throw error;
 });
-
-/**
- * What one engine did with one expression. `errorClass` names the failure without its message.
- * `errorOrigin` tells where a QuickJS failure started, when the bridge knows it.
- */
-export type ExpressionEvaluationOutcome =
-	| { ok: true; value: unknown }
-	| { ok: false; error: unknown; errorClass: string; errorOrigin?: string };
 
 export interface ExpressionShadowContext {
 	/** The expression after `extendSyntax`, as the engines receive it. */
@@ -443,6 +440,7 @@ export class Expression {
 					verifySample,
 					options.reportNativeVerifyMismatch,
 					options.canReportNativeVerifyMismatch,
+					LoggerProxy,
 				)
 			: undefined;
 		if (verifySample > 0 && this.nativeEvaluation) {
@@ -468,8 +466,7 @@ export class Expression {
 
 			// Publish the evaluator only once it is usable. A half-started one
 			// would leave `shouldUseVm` reporting the engine as active while no
-			// bridge is acquired, so callers could neither retry the start nor
-			// fall back to the legacy evaluator.
+			// bridge is acquired, so callers could not retry the start.
 			try {
 				await evaluator.initialize();
 				// Requested explicitly rather than inferred from `runtimeBundle`.
@@ -664,7 +661,7 @@ export class Expression {
 		canReportMismatch?: () => boolean,
 	): void {
 		this.nativeVerifier = reportMismatch
-			? new NativeVerifier(sample, reportMismatch, canReportMismatch)
+			? new NativeVerifier(sample, reportMismatch, canReportMismatch, LoggerProxy)
 			: undefined;
 	}
 	private static shouldVerifyNative(expression: string): boolean {
@@ -917,10 +914,11 @@ export class Expression {
 	 * @throws {ExpressionEngineError} when an isolated engine is selected but not started
 	 */
 	private static resolveInLegacyEngine(expression: string, data: IDataObject) {
-		if (this.isVmEngineSelected() && !IS_FRONTEND) {
+		if (this.isVmEngineSelected()) {
 			throw new ExpressionEngineError({
 				level: 'error',
 				extra: { engine: this.expressionEngine },
+				reason: 'not_started',
 			});
 		}
 		return evaluateExpression(expression, data);
@@ -1129,14 +1127,17 @@ export class Expression {
 			}
 		}
 
-		// A host that recorded an engine but started none must not evaluate through
-		// `new Function` without saying so: the backend does this on purpose for
-		// commands that should never evaluate an expression. The editor is the
-		// exception — it falls back to legacy below, so a policy that blocks WASM
-		// leaves expression previews working instead of breaking the editor.
-		if (!evaluator && Expression.isVmEngineSelected() && !IS_FRONTEND) {
-			throw new UnexpectedError(
+		// A host that selected an engine but started none must not fall back to
+		// `new Function`. Both backend commands without an engine and an editor
+		// whose engine did not start throw here instead of running legacy eval.
+		if (!evaluator && Expression.isVmEngineSelected()) {
+			throw new ExpressionEngineError(
 				`The ${Expression.expressionEngine} expression engine has not been initialized. Call Expression.initExpressionEngine() during application startup.`,
+				{
+					level: 'error',
+					extra: { engine: Expression.expressionEngine },
+					reason: 'not_started',
+				},
 			);
 		}
 

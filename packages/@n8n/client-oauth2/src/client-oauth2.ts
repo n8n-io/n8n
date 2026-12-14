@@ -147,38 +147,51 @@ export class ClientOAuth2 {
 				const result = await ssrfBridge.validateUrl(parsed);
 				if (!result.ok) throw result.error;
 			}
+		}
 
-			requestConfig.beforeRedirect = (redirected) => {
-				ssrfBridge.validateRedirectSync(String(redirected.href));
+		const buildAgents = (targetUrl: string) => {
+			const proxyUrl = this.options.proxy ?? resolveProxyUrl(targetUrl);
+
+			// Re-check DNS on the agent so a hostname that changes address between
+			// validation and connect is still caught. Skip the lookup behind a proxy:
+			// the agent resolves the proxy host, not the final target.
+			const lookup = proxyUrl ? undefined : ssrfBridge?.createSecureLookup();
+
+			return {
+				httpsAgent: createHttpsProxyAgent(targetUrl, this.options.proxy, {
+					...(options.ignoreSSLIssues ? { rejectUnauthorized: false } : {}),
+					...(lookup ? { lookup } : {}),
+				}),
+				httpAgent: createHttpProxyAgent(targetUrl, this.options.proxy, {
+					...(lookup ? { lookup } : {}),
+				}),
 			};
-		}
+		};
 
-		const proxyUrl = this.options.proxy ?? resolveProxyUrl(url);
+		// Always build explicit agents per request. In shipped artifacts this package
+		// resolves its own axios copy, outside n8n's shared agent interceptor. Passing
+		// explicit agents enforces env-proxy routing and avoids falling back to
+		// process-global http(s).globalAgent or axios defaults.
+		const { httpAgent, httpsAgent } = buildAgents(url);
+		requestConfig.httpsAgent = httpsAgent;
+		requestConfig.httpAgent = httpAgent;
 
-		// Resolution is re-checked on the agent, so a hostname that resolves to a
-		// different address between validation and connect is still caught. Only for
-		// direct connections though: through a proxy the agent resolves the proxy host,
-		// not the final target, so applying the lookup there would check the wrong host.
-		const lookup = proxyUrl ? undefined : ssrfBridge?.createSecureLookup();
+		// Re-resolve agents on redirects so a hop across the NO_PROXY boundary or
+		// between HTTP and HTTPS uses the proxy and SSRF lookup for the new target.
+		requestConfig.beforeRedirect = (redirected) => {
+			const redirectUrl = String(redirected.href);
 
-		// Agents are built per request whenever a proxy applies (not only for the
-		// `lookup` and relaxed-TLS cases). Whether this package's axios shares the
-		// instance that n8n's agent-injecting interceptor patches depends on package
-		// layout: the shipped artifact materialises its own copy, so without these
-		// agents a process lacking the global env-proxy agents connects directly and
-		// bypasses the proxy.
-		if (options.ignoreSSLIssues || lookup || proxyUrl) {
-			requestConfig.httpsAgent = createHttpsProxyAgent(url, this.options.proxy, {
-				...(options.ignoreSSLIssues ? { rejectUnauthorized: false } : {}),
-				...(lookup ? { lookup } : {}),
-			});
-		}
+			if (ssrfBridge) {
+				ssrfBridge.validateRedirectSync(redirectUrl);
+			}
 
-		if (lookup || proxyUrl) {
-			requestConfig.httpAgent = createHttpProxyAgent(url, this.options.proxy, {
-				...(lookup ? { lookup } : {}),
-			});
-		}
+			const { httpAgent: redirectHttpAgent, httpsAgent: redirectHttpsAgent } =
+				buildAgents(redirectUrl);
+			redirected.agents = { http: redirectHttpAgent, https: redirectHttpsAgent };
+			redirected.agent = redirectUrl.toLowerCase().startsWith('https:')
+				? redirectHttpsAgent
+				: redirectHttpAgent;
+		};
 
 		const response = await axios.request(requestConfig);
 

@@ -25,6 +25,16 @@ export const frontendConfig = defineConfig({
 		// Oxlint reads `./X.vue?raw` as a second import of `./X.vue`. import-x
 		// resolves them to different modules, so a Vite query import is not a duplicate.
 		'import/no-duplicates': ['error', { considerQueryString: true }],
+		// Expression.resolveWithoutWorkflow always runs the legacy evaluator.
+		// Omit `object` so aliased and namespace imports of `Expression` fail too.
+		'no-restricted-properties': [
+			'error',
+			{
+				property: 'resolveWithoutWorkflow',
+				message:
+					'Expression.resolveWithoutWorkflow always runs the legacy evaluator. Use Expression.withStandaloneResolver instead.',
+			},
+		],
 
 		// The script-side rules of `eslint-plugin-vue`. They also check
 		// `defineComponent` objects in `.ts` files, so they apply to every file.

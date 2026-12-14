@@ -62,6 +62,7 @@ function buildSandbox(
 		return new N8nSandboxServiceSandbox({
 			id: config.id,
 			...(config.ephemeral !== undefined ? { ephemeral: config.ephemeral } : {}),
+			...(config.volumes?.length ? { volumes: config.volumes } : {}),
 			apiKey: config.apiKey,
 			serviceUrl: config.serviceUrl,
 			timeout: config.timeout ?? 300_000,

@@ -75,7 +75,7 @@ export const AgentTelegramSettingsSchema = z
 	.superRefine((settings, ctx) => {
 		if (settings.accessMode === 'private' && settings.allowedUsers.length === 0) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['allowedUsers'],
 				message: 'Add at least one Telegram user ID or username',
 			});
@@ -189,14 +189,14 @@ export const AgentTeamsSettingsSchema = z
 		// nothing, and would read to the user as if it were in effect.
 		if (value.readAllChannelMessages && !value.teamChannels) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['readAllChannelMessages'],
 				message: 'Turn on team channels before reading all channel messages',
 			});
 		}
 		if (value.readAllGroupMessages && !value.groupChats) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['readAllGroupMessages'],
 				message: 'Turn on group and meeting chats before reading all group messages',
 			});

@@ -48,7 +48,7 @@ const agentSkillReferencesSchema = z
 			totalLength += reference.content.length;
 			if (paths.has(reference.path)) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: `Duplicate reference path "${reference.path}"`,
 					path: [index, 'path'],
 				});
@@ -57,7 +57,7 @@ const agentSkillReferencesSchema = z
 		}
 		if (totalLength > AGENT_SKILL_REFERENCES_TOTAL_MAX_LENGTH) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `Reference content must total ${AGENT_SKILL_REFERENCES_TOTAL_MAX_LENGTH} characters or fewer`,
 			});
 		}
