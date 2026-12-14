@@ -1017,7 +1017,7 @@ onBeforeUnmount(() => {
 		<div v-if="!shouldHidePublishButton" :class="$style.publishButtonWrapper">
 			<!--
 				Experiment cleanup (169_clarify_publishing): the nudge below, `buttonGroupNudge`, `nudgeTransition`,
-				`data-publish-nudge` and the `showPublishNudge` ? 'success' : 'ghost' variants of both buttons.
+				`data-publish-nudge` and the `showPublishNudge` ? 'brand' : 'ghost' variants of both buttons.
 			-->
 			<Transition
 				:enter-from-class="$style.publishNudgeHidden"
@@ -1087,7 +1087,7 @@ onBeforeUnmount(() => {
 						:loading="autoSaveForPublish || isCheckingReviewStatus"
 						:disabled="!publishButtonConfig.enabled || shouldDisablePublishButton"
 						:focusable-when-disabled="!!publishButtonConfig.tooltip && !publishButtonConfig.loading"
-						:variant="showPublishNudge ? 'success' : 'ghost'"
+						:variant="showPublishNudge ? 'brand' : 'ghost'"
 						data-test-id="workflow-open-publish-modal-button"
 						@click="onPublishButtonClick"
 					>
@@ -1132,7 +1132,7 @@ onBeforeUnmount(() => {
 								$style.groupButtonRight,
 								clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
 							]"
-							:variant="showPublishNudge ? 'success' : 'ghost'"
+							:variant="showPublishNudge ? 'brand' : 'ghost'"
 							icon="chevron-down"
 							:disabled="shouldDisableActionDropdown"
 							:aria-label="i18n.baseText('node.moreActions')"
@@ -1264,15 +1264,17 @@ $publish-nudge-transition: 600ms var(--easing--ease-out);
 		color $publish-nudge-transition;
 }
 
-// Mirrors the colour of the `success` button variant, so the ring matches the button.
+// The `brand` button variant, as on the "Create workflow" button of the Overview page.
+// The ring uses the same colour, so it matches the button.
 .buttonGroupNudge {
-	--publish-nudge--color: light-dark(var(--color--green-600), var(--color--green-700));
+	--publish-nudge--color: var(--background--brand);
 
 	box-shadow: 0 0 0 var(--spacing--4xs)
 		color-mix(in srgb, var(--publish-nudge--color) 30%, transparent);
 
 	.groupButtonRight {
-		border-left-color: color-mix(in srgb, var(--color--neutral-white) 40%, transparent);
+		// The `brand` variant has dark text, so the divider is dark too.
+		border-left-color: color-mix(in srgb, var(--color--neutral-black) 40%, transparent);
 	}
 }
 // EOF Experiment cleanup

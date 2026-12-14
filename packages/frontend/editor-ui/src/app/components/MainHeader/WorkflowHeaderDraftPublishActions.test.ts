@@ -3062,7 +3062,7 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			expect(utils.queryByTestId('workflow-publish-nudge')).not.toBeInTheDocument();
 			expect(utils.queryByText(NUDGE_MESSAGE)).not.toBeInTheDocument();
 			expect(utils.getByTestId('workflow-open-publish-modal-button').className).not.toMatch(
-				/success/,
+				/brand/,
 			);
 		};
 
@@ -3104,7 +3104,7 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			expect(clarifyPublishingStore.publishableWorkflowId).toBeUndefined();
 		});
 
-		it('shows the message, the info icon and the green button group', () => {
+		it('shows the message, the info icon and the brand-coloured button group', () => {
 			const { getByTestId } = renderComponent();
 
 			const nudge = getByTestId('workflow-publish-nudge');
@@ -3113,8 +3113,8 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			expect(icon).toBeInTheDocument();
 			// The info icon sits to the left of the message.
 			expect(icon?.nextElementSibling).toHaveTextContent(NUDGE_MESSAGE);
-			expect(getByTestId('workflow-open-publish-modal-button').className).toMatch(/success/);
-			expect(getByTestId('version-menu-button').className).toMatch(/success/);
+			expect(getByTestId('workflow-open-publish-modal-button').className).toMatch(/brand/);
+			expect(getByTestId('version-menu-button').className).toMatch(/brand/);
 			expect(document.querySelector('[data-publish-nudge="true"]')).toBeInTheDocument();
 		});
 
@@ -3208,7 +3208,7 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 
 			await vi.advanceTimersByTimeAsync(1);
 			expect(utils.getByTestId('workflow-publish-nudge')).toBeInTheDocument();
-			expect(utils.getByTestId('workflow-open-publish-modal-button').className).toMatch(/success/);
+			expect(utils.getByTestId('workflow-open-publish-modal-button').className).toMatch(/brand/);
 
 			workflowDocumentStore.setActiveState({
 				activeVersionId: 'version-1',
