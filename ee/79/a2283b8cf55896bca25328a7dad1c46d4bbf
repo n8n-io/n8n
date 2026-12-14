@@ -1,0 +1,92 @@
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credentials-grant.integration.test.ts
+  s_f7d80d012b5c29::t_70b5956fc0304e 5,26,261-264,758-788,790-804
+  s_f7d80d012b5c29::t_3afcd58d25a009 789
+  s_f7d80d012b5c29::t_738c3f44e52011 805-806
+packages/cli/test/migration/1796981402199-add-expires-at-to-oauth-access-tokens.test.ts
+  s_f7d80d012b5c29::t_5b7c23889b4661 1-35,39-174
+  s_f7d80d012b5c29::t_a763c5670cd106 36-38
+packages/cli/src/modules/oauth-server/oauth-server.module.ts
+  h_435b1d7d3e52c0 88-92
+packages/@n8n/db/src/migrations/common/1796981402199-AddExpiresAtToOAuthAccessTokens.ts
+  s_f7d80d012b5c29::t_56579653afa68b 3-26,28-48,51-58
+  s_f7d80d012b5c29::t_9a078fc5e0f667 1-2,27,49-50,59-60
+packages/cli/src/modules/oauth-server/oauth-token.service.ts
+  h_435b1d7d3e52c0 109-110,229
+  s_f7d80d012b5c29::t_ea7243d6940119 105-108,111
+packages/cli/src/modules/oauth-server/__tests__/oauth-token.service.test.ts
+  s_f7d80d012b5c29::t_8574c982a924e3 228-234,317
+packages/cli/src/modules/oauth-server/__tests__/expired-token-cleanup.task.integration.test.ts
+  s_f7d80d012b5c29::t_2f020a7a925e45 1-53,57-69,72-149,151-153,156-161,163-176,182-207,211-221,223-224
+  s_f7d80d012b5c29::t_f15544cad8d309 177-181
+  s_f7d80d012b5c29::t_3afcd58d25a009 208-210,222
+  s_f7d80d012b5c29::t_015e27f12721df 54-56,70-71
+  s_f7d80d012b5c29::t_f722b7e0ffbb2e 150,154-155,162
+packages/cli/src/modules/oauth-server/database/repositories/oauth-refresh-token.repository.ts
+  h_435b1d7d3e52c0 65-84
+packages/cli/src/modules/oauth-server/__tests__/oauth-clients.controller.integration.test.ts
+  s_f7d80d012b5c29::t_8574c982a924e3 117-123
+packages/cli/src/modules/oauth-server/database/entities/oauth-access-token.entity.ts
+  h_435b1d7d3e52c0 1,49-53
+packages/cli/src/modules/oauth-server/__tests__/oauth-user-consent.repository.integration.test.ts
+  s_f7d80d012b5c29::t_8574c982a924e3 70-79,127-133,148-154,176-182
+packages/cli/src/modules/oauth-server/__tests__/expired-token-cleanup.task.test.ts
+  s_f7d80d012b5c29::t_245c8b2d0d85d3 22-24
+  s_f7d80d012b5c29::t_8574c982a924e3 74
+  s_f7d80d012b5c29::t_73892b9c8f7bdf 1-21,25-73,75-95
+packages/cli/src/modules/oauth-server/__tests__/oauth.controller.integration.test.ts
+  s_f7d80d012b5c29::t_70b5956fc0304e 8,21,845-855,941,955
+packages/cli/src/modules/oauth-server/database/repositories/oauth-access-token.repository.ts
+  h_435b1d7d3e52c0 11,36-55
+packages/cli/src/modules/oauth-server/expired-token-cleanup.task.ts
+  s_f7d80d012b5c29::t_4e3f19bd7e6969 18,22-23,50-51
+  h_435b1d7d3e52c0 2,6-17,19-21,24-49
+  s_f7d80d012b5c29::t_8574c982a924e3 1,3-5
+packages/cli/src/modules/oauth-server/oauth-client-credentials.service.ts
+  h_435b1d7d3e52c0 149-150
+  s_f7d80d012b5c29::t_8574c982a924e3 9
+docs/generated/postgres-schema/README.md
+  s_f7d80d012b5c29::t_fe56b4a07d06cb 143,1978
+docs/generated/postgres-schema/public.oauth_access_tokens.md
+  s_f7d80d012b5c29::t_8913586bc2cfef 9,31,47
+docs/generated/postgres-schema/public.oauth_client_credential.md
+  s_f7d80d012b5c29::t_f57efa3bbbb709 105
+docs/generated/postgres-schema/public.oauth_clients.md
+  s_f7d80d012b5c29::t_af3904ef3a4742 96
+docs/generated/postgres-schema/public.oauth_refresh_tokens.md
+  s_f7d80d012b5c29::t_6f58f6d85d2de4 39
+docs/generated/postgres-schema/public.user.md
+  s_f7d80d012b5c29::t_726960279e012d 524
+docs/generated/sqlite-schema/README.md
+  s_f7d80d012b5c29::t_44bc9ea8cb26de 142,1959
+docs/generated/sqlite-schema/oauth_access_tokens.md
+  s_f7d80d012b5c29::t_e0f57240a35a90 9,20,40,56
+docs/generated/sqlite-schema/oauth_client_credential.md
+  s_f7d80d012b5c29::t_d7eb17064fbf64 110
+docs/generated/sqlite-schema/oauth_clients.md
+  s_f7d80d012b5c29::t_619641aa1ac395 100
+docs/generated/sqlite-schema/oauth_refresh_tokens.md
+  s_f7d80d012b5c29::t_d587cfba74b257 42
+docs/generated/sqlite-schema/user.md
+  s_f7d80d012b5c29::t_56258e248725c1 527
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ee79a2283b8cf55896bca25328a7dad1c46d4bbf",
+  "prompts": {},
+  "humans": {
+    "h_435b1d7d3e52c0": {
+      "author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_f7d80d012b5c29": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "608316a4-ce89-4ff4-a3ba-79f99d8c2d5d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}
