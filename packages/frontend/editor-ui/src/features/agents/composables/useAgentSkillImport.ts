@@ -1,3 +1,4 @@
+import type { Unzipped } from 'fflate';
 import { parse as parseYaml } from 'yaml';
 import {
 	AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH,
@@ -167,7 +168,7 @@ async function readZip(zip: File): Promise<SkillFile[]> {
 	const data = new Uint8Array(await readFileBytes(zip));
 	const skipped: string[] = [];
 	let extractedBytes = 0;
-	let unpacked: Record<string, Uint8Array>;
+	let unpacked: Unzipped;
 	try {
 		unpacked = unzipSync(data, {
 			filter: ({ name, originalSize }) => {
