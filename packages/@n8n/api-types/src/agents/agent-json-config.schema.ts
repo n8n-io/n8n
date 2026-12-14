@@ -551,8 +551,8 @@ const toolGuardrailBaseShape = {
 			'Guardrail id can only contain letters, numbers, hyphens, and underscores',
 		),
 	name: z.string().trim().min(1).optional(),
-	/** When absent, runs at every stage the kind supports (both, for pattern kinds). */
-	stage: z.enum(['before', 'after']).optional(),
+	/** Absent runs the kind's default scope. `both` runs before and after. */
+	stage: z.enum(['before', 'after', 'both']).optional(),
 	/** Covers every tool when absent. At least one ref when present. */
 	tools: z.array(ToolGuardrailToolRefSchema).min(1).optional(),
 	/**
@@ -584,8 +584,8 @@ const modelGuardrailBaseShape = {
 			'Guardrail id can only contain letters, numbers, hyphens, and underscores',
 		),
 	name: z.string().trim().min(1).optional(),
-	/** When absent, runs at every model stage the kind supports. */
-	stage: z.enum(['before', 'after']).optional(),
+	/** Absent runs the kind's default scope. `both` runs before and after. */
+	stage: z.enum(['before', 'after', 'both']).optional(),
 	/**
 	 * The human-review configuration the `approval` response routes flagged
 	 * content to. Required for `approval`, rejected for every other response.
@@ -610,6 +610,8 @@ export const TOOL_GUARDRAIL_STAGE_SCOPE: Record<
 	jailbreak: ['after'],
 	nsfw: ['after'],
 	topicalAlignment: ['before', 'after'],
+	// Absent stage stays before-only. A saved workflow guardrail must not
+	// start checking tool results until the builder selects that event.
 	workflow: ['before'],
 };
 
@@ -944,18 +946,6 @@ export const AgentJsonConfigBaseSchema = z.object({
 										code: 'custom',
 										path: [index, 'entities'],
 										message: 'Select at least one PII entity or set type to "all"',
-									});
-								}
-								// The workflow kind registers before-only, so an
-								// after-stage check workflow cannot run: reject the
-								// config instead of silently dropping the hook. Every
-								// other kind honors an explicit stage, so an older
-								// config saved with one stays valid.
-								if (guardrail.kind === 'workflow' && guardrail.stage === 'after') {
-									ctx.addIssue({
-										code: 'custom',
-										path: [index, 'stage'],
-										message: 'A workflow guardrail cannot run after a tool call',
 									});
 								}
 								// The approval response routes flagged content to a
