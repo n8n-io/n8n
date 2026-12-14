@@ -97,13 +97,15 @@ Other research permission modes do not need interactive approval.
 The agent has no save, publish, credential setup, MCP, browser, or delegation tools.
 It does not request user confirmation or start follow-up runs.
 
-The runtime returns technical `status`, finish information, `usage`, and validated `output`
-when available. Output requires `outcome`, `summary`, `report`, and `candidateWorkflowIds`.
+The agent calls `submit_investigation` with `outcome`, `summary`, `report`, and `candidateWorkflowIds`.
+A valid submission ends the turn without another model call. The agent can correct a rejected
+submission. If it ends with text alone, the host reminds it once when the turn can continue.
+Without an accepted submission, the investigation stores no result.
 `candidateWorkflowIds` lists the IDs of the changed workflows. It is empty when there is no candidate.
 `fix_ready` requires at least one ID. `could_not_fix` excludes them.
 The run remembers the last file of each target that passed validation in `verify_candidate`.
-It returns a candidate compiler for each listed ID with that file and the baseline of the target.
-The run removes duplicate IDs. An ID without such a file returns no candidates. The investigation then fails and stores no result.
+The host rejects the submission if any listed ID lacks a validated file. It removes duplicate IDs
+and returns a candidate compiler for each file with the baseline of its target.
 Final compilation compiles every candidate. One failure fails the whole investigation.
 If a candidate has mocked credentials or placeholders, the producer changes `fix_ready` to `needs_you`.
 It keeps the candidates and replaces the report with setup instructions for all of them.
