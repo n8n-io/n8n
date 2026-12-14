@@ -25,6 +25,7 @@ import {
 	WorkflowPublishedVersionRepository,
 	WorkflowRepository,
 } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { ActiveWorkflowTriggers, ExternalSecretsProxy, InstanceSettings } from 'n8n-core';
@@ -40,6 +41,7 @@ import type {
 import { NodeConnectionTypes } from 'n8n-workflow';
 import { randomUUID } from 'node:crypto';
 import type { MockInstance } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
 import { ActiveExecutions } from '@/active-executions';
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
@@ -325,7 +327,7 @@ function refusePublishIn(project: Project): void {
 	vi.spyOn(policyEnforcementService, 'enforceWorkflowPublish').mockImplementation(
 		async ({ projectId }) => {
 			if (projectId === project.id) throw POLICY_REFUSAL;
-			return {} as never;
+			return mock<PolicyCleared<'workflowPublish'>>();
 		},
 	);
 }
@@ -708,7 +710,7 @@ describe('PUT /workflows/:workflowId/transfer with the publication service', () 
 		refusePublishIn(source);
 		await apply(workflow.id, workflow.versionId);
 		vi.mocked(Container.get(PolicyEnforcementService).enforceWorkflowPublish).mockResolvedValue(
-			{} as never,
+			mock<PolicyCleared<'workflowPublish'>>(),
 		);
 		fixture.failuresLeft = TRIGGER_ACTIVATION_MAX_ATTEMPTS;
 
@@ -967,7 +969,7 @@ describe('PUT /projects/:projectId/folders/:folderId/transfer with the publicati
 					await setActiveVersion(refused.id, newVersionId);
 					throw POLICY_REFUSAL;
 				}
-				return {} as never;
+				return mock<PolicyCleared<'workflowPublish'>>();
 			},
 		);
 
@@ -992,7 +994,7 @@ describe('PUT /projects/:projectId/folders/:folderId/transfer with the publicati
 			vi.spyOn(policyEnforcementService, 'enforceWorkflowPublish').mockImplementation(
 				async ({ workflow }) => {
 					if (workflow.id === 'wf-z') throw POLICY_REFUSAL;
-					return {} as never;
+					return mock<PolicyCleared<'workflowPublish'>>();
 				},
 			);
 			const blockerDataSource = new DataSource(Container.get(DbConnectionOptions).getOptions());
