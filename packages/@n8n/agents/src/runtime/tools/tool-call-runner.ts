@@ -522,7 +522,10 @@ export class ToolCallRunner {
 					const interceptor = this.deps.toolCallInterceptor;
 					// Guard the result the model receives, also when an interceptor replaces it.
 					const result = interceptor
-						? await interceptor({ tool: builtTool, toolCallId, input }, run)
+						? await interceptor(
+								{ tool: builtTool, toolCallId, input, ...(abortSignal ? { abortSignal } : {}) },
+								run,
+							)
 						: await run();
 					// Final result only: a call that suspended reports once,
 					// after resume. The after-stage check runs inside the span
