@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { effectScope, nextTick, ref } from 'vue';
+import { nextTick, ref } from 'vue';
 
 import { useTypeAvailability } from './useTypeAvailability';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
@@ -71,24 +71,6 @@ describe('useTypeAvailability', () => {
 
 			expect(fetchForProject).toHaveBeenCalledTimes(2);
 			expect(fetchForProject).toHaveBeenLastCalledWith('project-a', { workflowId: 'workflow-1' });
-		});
-
-		it('forgets the workflow when it changes and when the surface unmounts', async () => {
-			const store = useTypeAvailabilityPoliciesStore();
-			vi.spyOn(store, 'fetchForProject').mockResolvedValue(undefined);
-			const forgetWorkflow = vi.spyOn(store, 'forgetWorkflow');
-			const workflowId = ref('workflow-1');
-			const scope = effectScope();
-
-			scope.run(() => useTypeAvailability('project-a', workflowId));
-			workflowId.value = 'workflow-2';
-			await nextTick();
-
-			expect(forgetWorkflow).toHaveBeenCalledWith('project-a', 'workflow-1');
-
-			scope.stop();
-
-			expect(forgetWorkflow).toHaveBeenLastCalledWith('project-a', 'workflow-2');
 		});
 
 		it.each([null, undefined, ''])('does not fetch when the project id is %j', (value) => {

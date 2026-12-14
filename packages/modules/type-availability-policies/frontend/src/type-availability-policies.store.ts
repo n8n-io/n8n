@@ -28,6 +28,17 @@ const isRefusal = (error: unknown) =>
 const subWorkflowCheckKey = (parentWorkflowId: string, subWorkflowId: string) =>
 	`${parentWorkflowId}:${subWorkflowId}`;
 
+/** The project to read, and the workflow to read it through when the user may lack a role in it. */
+export type AvailabilitySource = { projectId: string; workflowId?: string };
+
+/**
+ * Both routes give the same answer for one project, so a request without a workflow is covered by
+ * one through a workflow of that project. Not the reverse: the project routes may be refused.
+ */
+const covers = (current: AvailabilitySource, wanted: AvailabilitySource) =>
+	current.projectId === wanted.projectId &&
+	(wanted.workflowId === undefined || current.workflowId === wanted.workflowId);
+
 function unavailableByName<T extends { name: string; available: boolean }>(
 	entries: T[],
 ): ReadonlyMap<string, T> {
@@ -46,17 +57,12 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 		);
 		const loadedProjectId = ref<string | null>(null);
 		const policyProject = shallowRef<Project | null>(null);
-		const requestedProjectId = ref<string | null>(null);
+		const requestedSource = shallowRef<AvailabilitySource | null>(null);
+		const requestedProjectId = computed(() => requestedSource.value?.projectId ?? null);
 		const isLoading = ref(false);
 		let latestRequest = 0;
 		let pendingLoad: Promise<void> | null = null;
-		let pendingWorkflowId: string | undefined;
-		/**
-		 * Kept per project so that a later load without a workflow, such as the restore after a
-		 * credential modal, uses the same route. Removed by `forgetWorkflow`, because the workflow
-		 * can be deleted or moved after its surface closes.
-		 */
-		const workflowByProject = new Map<string, string>();
+		let pendingSource: AvailabilitySource | null = null;
 
 		/**
 		 * Keyed by parent and sub-workflow, because the answer depends on whether the parent may
@@ -87,43 +93,34 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 			projectId: string,
 			{ workflowId }: { workflowId?: string } = {},
 		): Promise<void> {
+			await fetchForSource(workflowId === undefined ? { projectId } : { projectId, workflowId });
+		}
+
+		async function fetchForSource(source: AvailabilitySource): Promise<void> {
 			if (!isEnabled.value) return;
+			if (pendingLoad && pendingSource && covers(pendingSource, source)) return await pendingLoad;
 
-			if (workflowId !== undefined) workflowByProject.set(projectId, workflowId);
-
-			// A pending load through another route may be refused, or the workflow may have left the
-			// project, so it is not joined. A loaded answer is kept: both routes give the same answer
-			// for one project.
-			if (
-				pendingLoad &&
-				requestedProjectId.value === projectId &&
-				pendingWorkflowId === workflowByProject.get(projectId)
-			) {
-				return await pendingLoad;
-			}
-
-			requestedProjectId.value = projectId;
 			latestRequest++;
 
-			if (projectId === loadedProjectId.value) {
+			// A loaded answer is kept, and so is a requested workflow that still covers the request.
+			if (source.projectId === loadedProjectId.value) {
+				if (!requestedSource.value || !covers(requestedSource.value, source)) {
+					requestedSource.value = source;
+				}
 				isLoading.value = false;
 				pendingLoad = null;
 				return;
 			}
 
-			await load(projectId);
-		}
-
-		/** Later loads of the project use the project routes again. */
-		function forgetWorkflow(projectId: string, workflowId: string): void {
-			if (workflowByProject.get(projectId) === workflowId) workflowByProject.delete(projectId);
+			requestedSource.value = source;
+			await load(source);
 		}
 
 		/** Refetches the current project after the server's node set changed. */
 		async function reload(): Promise<void> {
-			if (!isEnabled.value || requestedProjectId.value === null) return;
+			if (!isEnabled.value || requestedSource.value === null) return;
 
-			await load(requestedProjectId.value);
+			await load(requestedSource.value);
 		}
 
 		/**
@@ -131,17 +128,16 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 		 * must describe the same project at the same time: either both maps are the project's or
 		 * neither is.
 		 */
-		async function load(projectId: string): Promise<void> {
-			const workflowId = workflowByProject.get(projectId);
-			const promise = runLoad(projectId, workflowId).finally(() => {
+		async function load(source: AvailabilitySource): Promise<void> {
+			const promise = runLoad(source).finally(() => {
 				if (pendingLoad === promise) pendingLoad = null;
 			});
 			pendingLoad = promise;
-			pendingWorkflowId = workflowId;
+			pendingSource = source;
 			await promise;
 		}
 
-		async function runLoad(projectId: string, workflowId: string | undefined): Promise<void> {
+		async function runLoad({ projectId, workflowId }: AvailabilitySource): Promise<void> {
 			const request = ++latestRequest;
 			const context = rootStore.restApiContext;
 			isLoading.value = true;
@@ -255,12 +251,11 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 			subWorkflowChecks.clear();
 			failedSubWorkflowChecks.clear();
 			subWorkflowRequests.clear();
-			workflowByProject.clear();
 			restrictedNodeTypes.value = new Map();
 			restrictedCredentialTypes.value = new Map();
 			policyProject.value = null;
 			loadedProjectId.value = null;
-			requestedProjectId.value = null;
+			requestedSource.value = null;
 			isLoading.value = false;
 		}
 
@@ -270,9 +265,10 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 			isLoading,
 			loadedProjectId,
 			requestedProjectId,
+			requestedSource,
 			policyProject,
 			fetchForProject,
-			forgetWorkflow,
+			fetchForSource,
 			reload,
 			getNodeTypeAvailability,
 			isNodeTypeAvailable,

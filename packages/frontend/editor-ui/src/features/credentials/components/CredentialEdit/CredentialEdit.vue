@@ -850,7 +850,7 @@ const policyProjectId = computed(() => {
 	return currentCredential.value.homeProject?.id ?? homeProject.value?.id;
 });
 
-const projectBeforeEdit = typeAvailabilityPoliciesStore.requestedProjectId;
+const sourceBeforeEdit = typeAvailabilityPoliciesStore.requestedSource;
 
 watch(
 	policyProjectId,
@@ -861,8 +861,8 @@ watch(
 );
 
 onBeforeUnmount(() => {
-	if (projectBeforeEdit && projectBeforeEdit !== policyProjectId.value) {
-		void typeAvailabilityPoliciesStore.fetchForProject(projectBeforeEdit);
+	if (sourceBeforeEdit && sourceBeforeEdit.projectId !== policyProjectId.value) {
+		void typeAvailabilityPoliciesStore.fetchForSource(sourceBeforeEdit);
 	}
 });
 

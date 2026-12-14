@@ -24,15 +24,11 @@ export function useTypeAvailability(
 
 	watch(
 		[() => toValue(projectId), () => toValue(workflowId)],
-		([id, workflow], _previous, onCleanup) => {
+		([id, workflow]) => {
 			if (!id) return;
-			if (!workflow) {
-				void store.fetchForProject(id);
-				return;
-			}
-
-			void store.fetchForProject(id, { workflowId: workflow });
-			onCleanup(() => store.forgetWorkflow(id, workflow));
+			void (workflow
+				? store.fetchForProject(id, { workflowId: workflow })
+				: store.fetchForProject(id));
 		},
 		{ immediate: true },
 	);
