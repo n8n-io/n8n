@@ -791,6 +791,13 @@ describe('License', () => {
 					error: '503 Service Unavailable',
 				},
 			);
+
+			// Oversized error messages are truncated to 1000 characters when stored
+			vi.advanceTimersByTime(HOUR_MS);
+			const longErrorMessage = 'e'.repeat(1200);
+			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error(longErrorMessage));
+			await expect(lic.renewIfDue()).rejects.toThrow(longErrorMessage);
+			expect((await lic.getRenewalHealth()).lastRenewalError).toBe('e'.repeat(1000));
 		});
 
 		it('persists failure state across restarts and shares it across multi-main instances', async () => {
@@ -943,6 +950,30 @@ describe('License', () => {
 				lastRenewalError: null,
 				renewalFailingSince: null,
 			});
+		});
+
+		it('stops notifying an unsubscribed renewal failure callback without removing other listeners', async () => {
+			const { repo } = createInMemorySettingsRepo();
+			const { license: lic, manager } = await createLicenseInstance(repo);
+			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
+			vi.mocked(manager.renewIfDue).mockRejectedValue(new Error('network error'));
+
+			const first = vi.fn();
+			const second = vi.fn();
+			const unsubscribeFirst = lic.onRenewalFailure(first);
+			lic.onRenewalFailure(second);
+
+			await expect(lic.renewIfDue()).rejects.toThrow('network error');
+			expect(first).toHaveBeenCalledTimes(1);
+			expect(second).toHaveBeenCalledTimes(1);
+
+			// Unsubscribing twice must not splice another listener via index -1
+			unsubscribeFirst();
+			unsubscribeFirst();
+
+			await expect(lic.renewIfDue()).rejects.toThrow('network error');
+			expect(first).toHaveBeenCalledTimes(1);
+			expect(second).toHaveBeenCalledTimes(2);
 		});
 	});
 });

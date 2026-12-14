@@ -68,12 +68,12 @@ describe('PrometheusLicenseMetricsService', () => {
 			service.init();
 
 			const activeOutput = await promClient.register.metrics();
-			expect(activeOutput).toContain('n8n_license_expiry_seconds 3600');
+			expect(activeOutput).toMatch(/^n8n_license_expiry_seconds 3600$/m);
 
 			// Advance past expiry: clamped to 0, never negative
 			vi.advanceTimersByTime(2 * 60 * 60 * 1000);
 			const expiredOutput = await promClient.register.metrics();
-			expect(expiredOutput).toContain('n8n_license_expiry_seconds 0');
+			expect(expiredOutput).toMatch(/^n8n_license_expiry_seconds 0$/m);
 
 			// Clearing the license omits the gauge sample again
 			licenseState.getExpiryDate.mockReturnValue(null);
@@ -98,7 +98,7 @@ describe('PrometheusLicenseMetricsService', () => {
 			failureListeners.forEach((listener) => listener());
 
 			const output = await promClient.register.metrics();
-			expect(output).toContain('custom_license_expiry_seconds 600');
+			expect(output).toMatch(/^custom_license_expiry_seconds 600$/m);
 			expect(output).toContain('custom_license_renewal_failures_total 1');
 		});
 	});
