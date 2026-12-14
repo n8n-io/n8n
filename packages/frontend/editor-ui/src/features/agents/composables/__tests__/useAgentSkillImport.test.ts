@@ -1,9 +1,13 @@
 import { strToU8, zipSync } from 'fflate';
+import { AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH } from '@n8n/api-types';
 
 import {
 	AgentSkillImportError,
 	useAgentSkillImport,
 } from '@/features/agents/composables/useAgentSkillImport';
+
+/** One byte more than the largest reference file that the ZIP reader unpacks. */
+const oversizedReferenceLength = AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH * 4 + 1;
 
 function skillMarkdown(name: string) {
 	return `---\nname: ${name}\ndescription: ${name} description\n---\nUse ${name}.`;
@@ -66,25 +70,6 @@ describe('useAgentSkillImport', () => {
 			]);
 		});
 
-		it('ignores oversized references outside skill folders', async () => {
-			const skills = await useAgentSkillImport().importSkillZip(
-				zipFile({
-					'docs/references/large.md': 'x'.repeat(4 * 1024 * 1024 + 1),
-					'a/SKILL.md': skillMarkdown('a'),
-				}),
-			);
-			expect(skills).toMatchObject([{ name: 'a' }]);
-		});
-		it('identifies the skill with malformed YAML', async () => {
-			await expect(
-				useAgentSkillImport().importSkillZip(
-					zipFile({ 'a/SKILL.md': skillMarkdown('a'), 'b/SKILL.md': skillMarkdown('[') }),
-				),
-			).rejects.toMatchObject({
-				i18nKey: 'agents.builder.skills.import.invalidFrontmatter',
-				skillPath: 'b/SKILL.md',
-			});
-		});
 		it('names the SKILL.md of the skill that cannot be imported', async () => {
 			const error = await importError(
 				zipFile({
@@ -96,6 +81,41 @@ describe('useAgentSkillImport', () => {
 
 			expect(error.i18nKey).toBe('agents.builder.skills.import.scriptsUnsupported');
 			expect(error.skillPath).toBe('skills/broken/SKILL.md');
+		});
+
+		it('names the SKILL.md whose frontmatter is not valid YAML', async () => {
+			const error = await importError(
+				zipFile({
+					'skills/broken/SKILL.md': '---\nname: [broken\ndescription: x\n---\nUse it.',
+				}),
+			);
+
+			expect(error.i18nKey).toBe('agents.builder.skills.import.invalidFrontmatter');
+			expect(error.skillPath).toBe('skills/broken/SKILL.md');
+		});
+
+		it('ignores a large reference file outside the skill folders', async () => {
+			const skills = await useAgentSkillImport().importSkillZip(
+				zipFile({
+					'docs/references/big.md': 'x'.repeat(oversizedReferenceLength),
+					'skills/ok/SKILL.md': skillMarkdown('ok'),
+				}),
+			);
+
+			expect(skills.map(({ name }) => name)).toEqual(['ok']);
+		});
+
+		it('names the SKILL.md of the skill with a reference file that is too large', async () => {
+			const error = await importError(
+				zipFile({
+					'skills/ok/SKILL.md': skillMarkdown('ok'),
+					'skills/big/SKILL.md': skillMarkdown('big'),
+					'skills/big/references/big.md': 'x'.repeat(oversizedReferenceLength),
+				}),
+			);
+
+			expect(error.i18nKey).toBe('agents.builder.skills.import.referenceTooLarge');
+			expect(error.skillPath).toBe('skills/big/SKILL.md');
 		});
 
 		it.each([

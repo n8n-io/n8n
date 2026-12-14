@@ -80,13 +80,6 @@ export function useAgentSkillImport() {
 			try {
 				skills.push(await importSkill(references, skillFile));
 			} catch (error) {
-				if (error instanceof YAMLParseError) {
-					throw new AgentSkillImportError(
-						'agents.builder.skills.import.invalidFrontmatter',
-						undefined,
-						skillFile.path,
-					);
-				}
 				if (!(error instanceof AgentSkillImportError)) throw error;
 				throw new AgentSkillImportError(error.i18nKey, error.interpolate, skillFile.path);
 			}
@@ -287,7 +280,13 @@ export function parseSkillMarkdown(content: string): AgentSkill {
 		throw new AgentSkillImportError('agents.builder.skills.import.invalidFrontmatter');
 	}
 
-	const data = parseYaml(lines.slice(1, endIndex).join('\n')) as SkillFrontmatter | null;
+	let data: SkillFrontmatter | null;
+	try {
+		data = parseYaml(lines.slice(1, endIndex).join('\n')) as SkillFrontmatter | null;
+	} catch (error) {
+		if (!(error instanceof YAMLParseError)) throw error;
+		throw new AgentSkillImportError('agents.builder.skills.import.invalidFrontmatter');
+	}
 	if (!isRecord(data)) {
 		throw new AgentSkillImportError('agents.builder.skills.import.invalidFrontmatter');
 	}
