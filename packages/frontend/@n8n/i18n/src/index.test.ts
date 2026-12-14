@@ -66,6 +66,55 @@ describe(I18nClass, () => {
 			expect(new I18nClass().displayTimer(3601234, true)).toBe('1h 0m 1.234s');
 		});
 	});
+
+	describe('credText', () => {
+		const field = (name: string, displayName: string) => ({
+			name,
+			displayName,
+			type: 'string' as const,
+			default: '',
+		});
+
+		beforeAll(() => {
+			i18nInstance.global.mergeLocaleMessage('en', {
+				_reusableDynamicText: {
+					oauth2: { clientId: 'Shared client ID', clientSecret: 'Shared client secret' },
+				},
+				'n8n-nodes-base': {
+					credentials: { translatedApi: { clientId: { displayName: 'Translated ID' } } },
+				},
+			});
+		});
+
+		it.each([
+			['clientId', 'Client ID', 'Shared client ID'],
+			['clientSecret', 'Client Secret', 'Shared client secret'],
+		])('uses the shared text for a %s field with the generic label', (name, label, expected) => {
+			expect(new I18nClass().credText('someApi').inputLabelDisplayName(field(name, label))).toBe(
+				expected,
+			);
+		});
+
+		it.each([
+			['clientId', 'Application (Client) ID'],
+			['clientSecret', 'Application Secret'],
+		])(
+			'shows the label of the credential type for a %s field with its own label',
+			(name, label) => {
+				expect(new I18nClass().credText('someApi').inputLabelDisplayName(field(name, label))).toBe(
+					label,
+				);
+			},
+		);
+
+		it('uses the translation of the credential type for a field with its own label', () => {
+			expect(
+				new I18nClass()
+					.credText('translatedApi')
+					.inputLabelDisplayName(field('clientId', 'Application (Client) ID')),
+			).toBe('Translated ID');
+		});
+	});
 });
 
 describe('autocompleteUIValues', () => {
