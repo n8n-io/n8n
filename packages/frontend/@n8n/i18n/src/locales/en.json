@@ -7965,6 +7965,7 @@
 	"settings.n8nAgent.description": "Control how the n8n Assistant runs on this instance and what data it can use.",
 	"settings.n8nAgent.docsLabel": "n8n Assistant docs",
 	"agents.modelPicker.connection": "Credential: {name}",
+	"agents.modelPicker.modelUnavailable": "{model} is not available with this credential",
 	"agents.modelPicker.suggested": "Suggested models",
 	"agents.modelPicker.preset.recommended": "Recommended",
 	"agents.modelPicker.preset.cheaper": "Cheaper",

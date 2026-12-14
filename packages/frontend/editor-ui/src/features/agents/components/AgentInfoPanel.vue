@@ -77,8 +77,14 @@ const i18n = useI18n();
 const instructionsEditorId = useId();
 const usersStore = useUsersStore();
 const { showError } = useToast();
-const { getModelInfo, ensureLoaded, getModelsForPicker, getDefaultModelForPicker, isLoading } =
-	useModelCatalog();
+const {
+	getModelInfo,
+	ensureLoaded,
+	getModelsForPicker,
+	getDefaultModelForPicker,
+	getVerifiedModels,
+	isLoading,
+} = useModelCatalog();
 
 const projectId = useAgentProjectId(() => props.projectId);
 const isModelPickerEnabled = useAgentModelPickerFlag();
@@ -168,7 +174,8 @@ const selectedAgent = computed<AgentModelOption | null>(() => {
 	return {
 		provider: parsed.provider,
 		model: parsed.name,
-		name: parsed.name,
+		// The credential's list can lack the model. The catalog still knows its name.
+		name: getModelInfo(parsed.provider, parsed.name)?.name ?? parsed.name,
 		description: null,
 		createdAt: null,
 		metadata: {
@@ -225,6 +232,20 @@ const pickerProviders = computed<ModelPickerProvider[]>(() =>
 		return credentials.length > 0 ? [{ provider, credentials, selectedId }] : [];
 	}),
 );
+
+/**
+ * The credential cannot run the agent's model: the list that its provider confirmed
+ * for it lacks the model. A list that is loading, failed or unverified does not count.
+ */
+const isModelUnavailable = computed(() => {
+	const selected = selectedAgent.value;
+	const credentialId = selected ? pickerCredentials.value?.[selected.provider] : undefined;
+	if (!selected || !credentialId) return false;
+	const models = getVerifiedModels(selected.provider, credentialId);
+	return models
+		? !models.some((model) => sanitizeModelId(selected.provider, model.id) === selected.model)
+		: false;
+});
 
 const gatewayBalance = computed(() => getAiGatewayBalancePill(aiGatewayStore.balance, i18n));
 
@@ -435,6 +456,7 @@ defineExpose({ focusInstructions, focusModel });
 						:selected="selectedAgent"
 						:credential-name="selectedCredentialName"
 						:credential-missing="isCredentialMissing"
+						:model-unavailable="isModelUnavailable"
 						:providers="pickerProviders"
 						:gateway-balance="gatewayBalance"
 						:default-model-key="defaultModelKey"

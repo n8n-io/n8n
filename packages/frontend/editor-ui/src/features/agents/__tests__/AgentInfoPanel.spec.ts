@@ -11,6 +11,7 @@ import type { AgentJsonConfig } from '../types';
 const ensureLoadedMock = vi.fn();
 const selectCredentialMock = vi.fn();
 const fetchUsableCredentialsMock = vi.fn();
+const getVerifiedModelsMock = vi.fn();
 // Reactive holder mirroring the real composable, whose verified-default cache
 // is a ref that updates when the backend response lands — watch getters that
 // call the mock must re-run when tests change the value.
@@ -175,6 +176,7 @@ vi.mock('../composables/useModelCatalog', () => ({
 			},
 		}),
 		getDefaultModelForPicker: getDefaultModelForPickerMock,
+		getVerifiedModels: getVerifiedModelsMock,
 		isLoading: ref(false),
 	}),
 }));
@@ -226,6 +228,7 @@ vi.mock('../components/model-picker/AgentModelPicker.vue', () => ({
 			selected: { type: null, default: null },
 			credentialName: { type: null, default: undefined },
 			credentialMissing: { type: Boolean, default: false },
+			modelUnavailable: { type: Boolean, default: false },
 			providers: { type: null, default: null },
 			gatewayBalance: { type: null, default: undefined },
 			defaultModelKey: { type: null, default: undefined },
@@ -960,6 +963,36 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		const { credential: _, ...unbound } = config;
 		const missing = mountModelPanel(unbound).findComponent({ name: 'AgentModelPicker' });
 		expect(missing.props('credentialMissing')).toBe(true);
+	});
+
+	it('names a model that the credential list lacks from the catalog', () => {
+		pickerFlag.value = true;
+		modelCatalog.value.anthropic!.models['claude-retired'] = {
+			id: 'claude-retired',
+			name: 'Claude Retired',
+			toolCall: true,
+		};
+		const picker = mountModelPanel({ ...config, model: 'anthropic/claude-retired' }).findComponent({
+			name: 'AgentModelPicker',
+		});
+		expect(picker.props('selected')).toEqual(expect.objectContaining({ name: 'Claude Retired' }));
+	});
+
+	it('warns only when the verified list of the credential lacks the model of the agent', () => {
+		pickerFlag.value = true;
+		const unavailable = () =>
+			mountModelPanel(config).findComponent({ name: 'AgentModelPicker' }).props('modelUnavailable');
+
+		// Loading, failed or unverified: no warning.
+		getVerifiedModelsMock.mockReturnValue(undefined);
+		expect(unavailable()).toBe(false);
+
+		getVerifiedModelsMock.mockReturnValue([{ id: 'claude-sonnet-5-5', name: 'Sonnet' }]);
+		expect(unavailable()).toBe(false);
+
+		getVerifiedModelsMock.mockReturnValue([{ id: 'claude-3-haiku', name: 'Haiku' }]);
+		expect(unavailable()).toBe(true);
+		expect(getVerifiedModelsMock).toHaveBeenLastCalledWith('anthropic', 'credential-1');
 	});
 
 	it('marks the credential as missing when the bound credential no longer exists', () => {
