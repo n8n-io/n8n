@@ -1722,7 +1722,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 						...sourceResponseBase(binding),
 						...describeSavedPublishState(saved),
 						...versionChanges,
-						...(versionChanges.nodeVersionChanges
+						...(versionChanges.nodeVersionChanges?.length
 							? { nodeVersionChangesNote: NODE_VERSION_CHANGES_NOTE }
 							: {}),
 						workflowId: saved.id,

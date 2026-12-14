@@ -20,7 +20,7 @@ import type { InstanceAiContext } from '../../types';
 
 /** Tells the model how to reply when the save result has the list. */
 export const NODE_VERSION_CHANGES_NOTE =
-	"The chat shows `nodeVersionChanges` under the save step. Do not repeat this list in the reply. Do not contradict it. Name only the `setAside` parameters, because the user must set them again. Do not quote their values.";
+	'The chat shows `nodeVersionChanges` under the save step. Do not repeat this list in the reply. Do not contradict it. Name only the `setAside` parameters, because their old values did not carry over and the user must check them. Do not quote their values. When a node has `outcomesOmitted`, tell the user to check that node.';
 
 const MAX_TEXT_LENGTH = 120;
 /** Outcomes of one save, over all nodes. The save result goes to the model. */

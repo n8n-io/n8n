@@ -703,6 +703,10 @@ describe('createBuildWorkflowTool', () => {
 				'nodeVersionChangesNote',
 				NODE_VERSION_CHANGES_NOTE,
 			);
+			// The note names fields of the list, so it must follow their names.
+			for (const name of ['nodeVersionChanges', 'setAside', 'outcomesOmitted']) {
+				expect(NODE_VERSION_CHANGES_NOTE).toContain(`\`${name}\``);
+			}
 		});
 
 		it('returns no change list when the gate of the list is closed', async () => {
@@ -731,6 +735,7 @@ describe('createBuildWorkflowTool', () => {
 
 			expect(result.success).toBe(false);
 			expect(result).not.toHaveProperty('nodeVersionChanges');
+			expect(result).not.toHaveProperty('nodeVersionChangesNote');
 		});
 	});
 
