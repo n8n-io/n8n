@@ -144,6 +144,17 @@ export interface NdvLayer {
 export const NdvLayerKey: InjectionKey<NdvLayer> = Symbol('NdvLayer');
 
 /**
+ * The z-index of the canvas context menu. By default it is
+ * `APP_Z_INDEXES.CONTEXT_MENU`. A host that renders a canvas inside a dialog
+ * provides a z-index above the dialog, so that the menu shows on top.
+ *
+ * Temporary: https://github.com/n8n-io/n8n/pull/45992 and DS-656 remove this
+ * key. They move the menu to `N8nContextMenu` and `N8nDropdownMenu`, which
+ * stack it correctly.
+ */
+export const ContextMenuZIndexKey: InjectionKey<number> = Symbol('ContextMenuZIndex');
+
+/**
  * Tells if a parameter path, such as `parameters.options.timeout`, is new
  * in the node version that the user selected.
  */

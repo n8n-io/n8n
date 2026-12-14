@@ -14,6 +14,7 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import {
+	ContextMenuZIndexKey,
 	EmbeddedCanvasElementKey,
 	LogsPanelHostKey,
 	NdvLayerKey,
@@ -51,6 +52,8 @@ const host = useTemplateRef<InstanceType<typeof ExecutionPreviewHost>>('host');
 // a layer below the node details view, so the view and the dialogs that it opens
 // show on top.
 provide(NdvLayerKey, { teleportTo: 'body', zIndex: APP_Z_INDEXES.NDV });
+// The canvas context menu must show on top of this dialog.
+provide(ContextMenuZIndexKey, APP_Z_INDEXES.CANVAS_DIALOG + 1);
 // The canvas fills the dialog body, so overlays such as the node creator align
 // to the page and not to the canvas of the artifact behind the dialog.
 provide(EmbeddedCanvasElementKey, ref(null));
