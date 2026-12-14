@@ -5,8 +5,8 @@ import { getResourcePermissions, type Scope } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useWorkflowReviewsFeature } from '@/features/workflow-reviews/composables/useWorkflowReviewsFeature';
-import { isSelfHealingEnabled } from '../projects.utils';
-import { useProjectsStore } from '../projects.store';
+import { isSelfHealingEnabled } from '@/features/collaboration/projects/projects.utils';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 
 export type ProjectSettingsPageId =
 	| 'general'

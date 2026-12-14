@@ -5,7 +5,7 @@ import { createRouter, createMemoryHistory } from 'vue-router';
 import { defineComponent } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
-import { useFoldersStore } from '../folders.store';
+import { useFoldersStore } from '@/features/core/folders/folders.store';
 import FolderHeaderPath from './FolderHeaderPath.vue';
 
 const Empty = defineComponent({ template: '<div />' });

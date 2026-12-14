@@ -4,8 +4,8 @@ import { setActivePinia } from 'pinia';
 import type { Scope } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mockedStore } from '@/__tests__/utils';
-import type { Project } from '../projects.types';
-import { useProjectsStore } from '../projects.store';
+import type { Project } from '@/features/collaboration/projects/projects.types';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useProjectSettingsPages } from './useProjectSettingsPages';
 
 vi.mock('vue-router', async (importOriginal) => ({
@@ -21,8 +21,8 @@ vi.mock('@/features/workflow-reviews/composables/useWorkflowReviewsFeature', () 
 }));
 
 const selfHealingEnabled = vi.fn(() => false);
-vi.mock('../projects.utils', async (importOriginal) => ({
-	...(await importOriginal<typeof import('../projects.utils')>()),
+vi.mock('@/features/collaboration/projects/projects.utils', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/features/collaboration/projects/projects.utils')>()),
 	isSelfHealingEnabled: () => selfHealingEnabled(),
 }));
 

@@ -10,8 +10,8 @@ import {
 	N8nText,
 	type DropdownMenuItemProps,
 } from '@n8n/design-system';
-import { useFoldersStore } from '../folders.store';
-import type { FolderShortInfo } from '../folders.types';
+import { useFoldersStore } from '@/features/core/folders/folders.store';
+import type { FolderShortInfo } from '@/features/core/folders/folders.types';
 
 type DropTarget = { id: string; name: string };
 
