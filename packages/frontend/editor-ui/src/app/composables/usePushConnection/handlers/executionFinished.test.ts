@@ -22,6 +22,7 @@ import {
 	WorkflowOperationError,
 } from 'n8n-workflow';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
+import { getGatewayUsage } from '@/features/ai/assistant/assistant.api';
 import type { INodeUi, IWorkflowDb } from '@/Interface';
 import type { Router } from 'vue-router';
 import { createTestingPinia } from '@pinia/testing';
@@ -1322,7 +1323,7 @@ describe('low Gateway credits balance toast', () => {
 		return experimentStore;
 	}
 
-	it('replaces the success toast with the top-up toast when a billed run leaves less than $0.50', async () => {
+	it('shows the top-up toast next to the success toast when a billed run leaves less than $0.50', async () => {
 		setUpBilledRun({ balanceAfterRun: 0.3 });
 		const successToast = { close: vi.fn() };
 		mockShowMessage.mockReturnValueOnce(successToast).mockReturnValue({ close: vi.fn() });
@@ -1337,19 +1338,54 @@ describe('low Gateway credits balance toast', () => {
 		expect(mockShowMessage).toHaveBeenCalledWith(
 			expect.objectContaining({ type: 'warning', title: 'Running low on Gateway credits' }),
 		);
-		expect(successToast.close).toHaveBeenCalled();
+		expect(successToast.close).not.toHaveBeenCalled();
 	});
 
-	it('keeps the success toast when the balance is not low', async () => {
+	it('shows only the success toast when the balance is not low', async () => {
 		setUpBilledRun({ balanceAfterRun: 8 });
-		const successToast = { close: vi.fn() };
-		mockShowMessage.mockReturnValueOnce(successToast);
 
 		await finish();
 		await flushPromises();
 
-		expect(successToast.close).not.toHaveBeenCalled();
+		expect(mockShowMessage).toHaveBeenCalledTimes(1);
+		expect(mockShowMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
 	});
+
+	function failWithError() {
+		vi.spyOn(useWorkflowsStore(), 'fetchExecutionDataById').mockResolvedValue({
+			id: 'exec-1',
+			workflowId: '1',
+			finished: true,
+			mode: 'manual',
+			status: 'error',
+			startedAt: new Date(),
+			createdAt: new Date(),
+			workflowData: mock<IWorkflowDb>({ id: '1', nodes: [], connections: {} }),
+			data: createRunExecutionData({
+				resultData: {
+					runData: {},
+					error: new WorkflowOperationError('Not enough credits'),
+				},
+			}),
+		});
+	}
+
+	it.each([
+		{ balanceAfterRun: 0, title: 'No Gateway credits left', shown: true },
+		{ balanceAfterRun: 0.3, title: 'Running low on Gateway credits', shown: false },
+	])(
+		'shows the top-up toast next to the error toast only when the balance is empty ($balanceAfterRun)',
+		async ({ balanceAfterRun, title, shown }) => {
+			setUpBilledRun({ balanceAfterRun });
+			failWithError();
+
+			await finish({}, 'error');
+			await flushPromises();
+
+			expect(mockShowMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+			expect(mockShowMessage.mock.calls.some(([options]) => options.title === title)).toBe(shown);
+		},
+	);
 
 	it.each(['success', 'error'] as const)(
 		'shows the card in the canvas chat instead of the toast after a %s chat run',
@@ -1374,8 +1410,6 @@ describe('low Gateway credits balance toast', () => {
 		setUpBilledRun({ balanceAfterRun: 0.3 });
 		const experimentStore = startFromCanvasChat();
 		experimentStore.isChatNudgeClaimed.mockReturnValue(true);
-		const successToast = { close: vi.fn() };
-		mockShowMessage.mockReturnValueOnce(successToast).mockReturnValue({ close: vi.fn() });
 
 		await finish();
 		await flushPromises();
@@ -1384,7 +1418,6 @@ describe('low Gateway credits balance toast', () => {
 		expect(mockShowMessage).toHaveBeenCalledWith(
 			expect.objectContaining({ title: 'Running low on Gateway credits' }),
 		);
-		expect(successToast.close).toHaveBeenCalled();
 	});
 
 	it('shows the toast for a run without a chat trigger while the canvas chat is open', async () => {
@@ -1439,5 +1472,45 @@ describe('low Gateway credits balance toast', () => {
 		await flushPromises();
 
 		expect(mockShowMessage).not.toHaveBeenCalled();
+	});
+
+	it('shows neither toast after a failed run when error toasts are suppressed', async () => {
+		setUpBilledRun({ balanceAfterRun: 0 });
+		failWithError();
+
+		await finish({ suppressExecutionErrorToasts: true }, 'error');
+		await flushPromises();
+
+		expect(mockShowMessage).not.toHaveBeenCalled();
+	});
+
+	it('keeps the card of a newer canvas chat when the earlier chat finishes late', async () => {
+		setUpBilledRun({ balanceAfterRun: 0.3 });
+		const experimentStore = startFromCanvasChat();
+		const logsStore = mockedStore(useLogsStore);
+		logsStore.chatSessionId = 'chat-a';
+		// The user starts a new chat while the usage of chat A loads.
+		vi.mocked(getGatewayUsage).mockImplementationOnce(async () => {
+			logsStore.chatSessionId = 'chat-b';
+			return { entries: [], total: 0 };
+		});
+
+		await finish();
+		await flushPromises();
+
+		expect(experimentStore.setChatNudge).not.toHaveBeenCalled();
+	});
+
+	it('shows the card in the canvas chat when the host suppresses result toasts', async () => {
+		setUpBilledRun({ balanceAfterRun: 0.3 });
+		const experimentStore = startFromCanvasChat();
+
+		await finish({ suppressExecutionSuccessToasts: true });
+		await flushPromises();
+
+		expect(experimentStore.setChatNudge).toHaveBeenCalledWith(
+			'canvas_chat',
+			expect.objectContaining({ level: 'low' }),
+		);
 	});
 });

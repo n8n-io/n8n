@@ -5920,17 +5920,37 @@ describe('AgentChatPanel', () => {
 			credential: AI_GATEWAY_MANAGED_TAG,
 		};
 
-		async function finishReply() {
+		async function toggleStreaming() {
 			isStreamingMock.value = true;
 			await nextTick();
 			isStreamingMock.value = false;
 			await nextTick();
 		}
 
-		it('checks the balance after a reply in the builder chat for the open session', async () => {
-			mountPanel({ agentConfig: managedAgentConfig, continueSessionId: 'session-1' });
+		/** Sends a message that the server accepts. */
+		async function sendAccepted(wrapper: ReturnType<typeof mountPanel>) {
+			sendMessageMock.mockImplementationOnce(
+				async (_text: string, _files: unknown, onAccepted?: () => void) => {
+					onAccepted?.();
+					return 'sent';
+				},
+			);
+			(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('Hi');
+			await flushPromises();
+		}
 
-			await finishReply();
+		async function finishReply(wrapper: ReturnType<typeof mountPanel>) {
+			await sendAccepted(wrapper);
+			await toggleStreaming();
+		}
+
+		it('checks the balance after a reply in the builder chat for the open session', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+
+			await finishReply(wrapper);
 
 			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledExactlyOnceWith({
 				chatKey: 'session-1',
@@ -5939,10 +5959,91 @@ describe('AgentChatPanel', () => {
 			expect(lowBalanceChatKeyMock?.()).toBe('session-1');
 		});
 
-		it('tells the check that a model with its own credential does not use Gateway credits', async () => {
-			mountPanel({ agentConfig: { ...defaultAgentConfig, credential: 'cred-1' } });
+		it('does not check the balance when loading the history of a chat ends', async () => {
+			mountPanel({ agentConfig: managedAgentConfig, continueSessionId: 'session-1' });
 
-			await finishReply();
+			// Loading the history turns streaming on and off without a reply.
+			await toggleStreaming();
+
+			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+		});
+
+		it('does not check the balance after a send that the server did not accept', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+			sendMessageMock.mockResolvedValueOnce('busy');
+			(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('Hi');
+			await flushPromises();
+
+			await toggleStreaming();
+
+			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+		});
+
+		it('does not check the balance when the user opens another chat during the reply', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+			isStreamingMock.value = true;
+			await sendAccepted(wrapper);
+
+			await wrapper.setProps({ continueSessionId: 'session-2' });
+			isStreamingMock.value = false;
+			await nextTick();
+
+			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+		});
+
+		it('checks the balance again after the reply of a queued message', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+			isStreamingMock.value = true;
+			await sendAccepted(wrapper);
+			// The server queues the message behind the reply that is streaming.
+			queuedMessagesMock.value = [
+				{
+					id: 'queue-1',
+					message: 'Hi',
+					attachments: [],
+					steeringExecutionId: null,
+					createdAt: new Date().toISOString(),
+				},
+			];
+			isStreamingMock.value = false;
+			await nextTick();
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledTimes(1);
+
+			// The queued message runs.
+			queuedMessagesMock.value = [];
+			await toggleStreaming();
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledTimes(2);
+		});
+
+		it('checks the balance after the first reply of a new chat', async () => {
+			const wrapper = mountPanel({ agentConfig: managedAgentConfig });
+			isStreamingMock.value = true;
+			await sendAccepted(wrapper);
+
+			// The first message creates the session.
+			await wrapper.setProps({ continueSessionId: 'session-new' });
+			isStreamingMock.value = false;
+			await nextTick();
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ chatKey: 'session-new' }),
+			);
+		});
+
+		it('tells the check that a model with its own credential does not use Gateway credits', async () => {
+			const wrapper = mountPanel({ agentConfig: { ...defaultAgentConfig, credential: 'cred-1' } });
+
+			await finishReply(wrapper);
 
 			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledWith(
 				expect.objectContaining({ usesGatewayCredits: false }),
@@ -5958,7 +6059,7 @@ describe('AgentChatPanel', () => {
 				];
 				const wrapper = mountPanel({ agentConfig: managedAgentConfig, channel });
 
-				await finishReply();
+				await finishReply(wrapper);
 
 				expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
 				expect(wrapper.find('[data-testid="low-balance-chat-card"]').exists()).toBe(false);

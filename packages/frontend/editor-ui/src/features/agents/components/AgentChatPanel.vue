@@ -1459,8 +1459,25 @@ const lowBalanceNudge = useLowBalanceChatNudge('agent_chat', {
 const lowBalanceCard = computed(() =>
 	props.channel === 'chat' ? lowBalanceNudge.nudge.value : undefined,
 );
+// Loading a chat's history also turns streaming on and off. So only a chat in which
+// the server accepted a message from this panel gets the check after a stream ends.
+type LowBalanceReplyChat = { agentId: string; sessionId?: string };
+let openChatHasAcceptedMessage = false;
+function isOpenChat(chat: LowBalanceReplyChat) {
+	if (chat.agentId !== props.agentId) return false;
+	return chat.sessionId === undefined || chat.sessionId === props.continueSessionId;
+}
+watch(
+	() => [props.agentId, props.continueSessionId] as const,
+	([agentId], [previousAgentId, previousSessionId]) => {
+		// A new chat gets its session id from its first message. It stays the same chat.
+		if (agentId === previousAgentId && previousSessionId === undefined) return;
+		openChatHasAcceptedMessage = false;
+	},
+);
 watch(isStreaming, (streaming, wasStreaming) => {
 	if (streaming || !wasStreaming || props.channel !== 'chat') return;
+	if (!openChatHasAcceptedMessage) return;
 	void lowBalanceNudge.checkAfterReply({
 		chatKey: lowBalanceChatKey(),
 		usesGatewayCredits: props.agentConfig?.credential === AI_GATEWAY_MANAGED_TAG,
@@ -1670,10 +1687,12 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 			ownedClientContext ? { ...hostClientContext, ...ownedClientContext } : hostClientContext,
 		);
 		const sentFiles = files.length > 0 ? files : undefined;
+		const sentChat = { agentId: props.agentId, sessionId: props.continueSessionId };
 		const onAccepted = (queueId?: string) => {
 			// Admission belongs to the originating request, even if its panel has since changed.
 			if (!accepted) notifyHostOnAcceptance?.();
 			accepted = true;
+			if (isOpenChat(sentChat)) openChatHasAcceptedMessage = true;
 			if (!isCurrentTarget()) return;
 			// The retry is the wallet re-check: drop the stale credits stop. A
 			// wallet still empty stops this run with a fresh notice.
