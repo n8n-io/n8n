@@ -292,6 +292,11 @@ export class KnowledgeFileService {
 		this.mirrorService.syncMirrorInBackground(scope, async () => await writeFence(async () => {}));
 	}
 
+	/** For callers that store multer files themselves. Call it before the temp file is removed. */
+	async hashUploadedFileForTelemetry(file: Express.Multer.File): Promise<string | undefined> {
+		return await this.hashUploadForTelemetry(this.toMulterUpload(file));
+	}
+
 	private async hashUploadForTelemetry(upload: KnowledgeUpload): Promise<string | undefined> {
 		// The hash exists only for telemetry, so skip the extra read when telemetry is off.
 		if (!this.globalConfig.diagnostics.enabled) {

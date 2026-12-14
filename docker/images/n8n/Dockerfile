@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.19.0@sha256:b6afd42430b15f2d2a4c5a02b919e98a525b785b1aaff16747d2f623364e39b6
 # check=skip=InvalidDefaultArgInFrom
 ARG N8N_VERSION=snapshot
 
@@ -27,15 +28,9 @@ WORKDIR /build/isolated-vm
 RUN rm -rf prebuilds && node "$NODE_GYP" rebuild --release -j max
 
 # sqlite3 needs node-addon-api for the headers, and `tar` because a gyp action
-# unpacks the sqlite source. pnpm gives each package its own directory, so the
-# dependencies of `tar` must come too.
+# unpacks the sqlite source. tar 8 has no runtime dependencies.
 COPY ./compiled/node_modules/.pnpm/sqlite3@*/node_modules/node-addon-api /build/node_modules/node-addon-api
 COPY ./compiled/node_modules/.pnpm/sqlite3@*/node_modules/tar /build/node_modules/tar
-COPY ./compiled/node_modules/.pnpm/tar@*/node_modules/@isaacs/fs-minipass /build/node_modules/@isaacs/fs-minipass
-COPY ./compiled/node_modules/.pnpm/tar@*/node_modules/chownr /build/node_modules/chownr
-COPY ./compiled/node_modules/.pnpm/tar@*/node_modules/minipass /build/node_modules/minipass
-COPY ./compiled/node_modules/.pnpm/tar@*/node_modules/minizlib /build/node_modules/minizlib
-COPY ./compiled/node_modules/.pnpm/tar@*/node_modules/yallist /build/node_modules/yallist
 COPY ./compiled/node_modules/.pnpm/sqlite3@*/node_modules/sqlite3 /build/node_modules/sqlite3
 WORKDIR /build/node_modules/sqlite3
 RUN node "$NODE_GYP" rebuild --release
@@ -68,6 +63,11 @@ RUN node --version \
     && node -e 'const want = process.env.ENABLE_POINTER_COMPRESSION === "true", got = Boolean(process.config.variables.v8_enable_pointer_compression); if (process.execPath !== "/usr/local/bin/node") throw new Error("expected /usr/local/bin/node, got " + process.execPath); if (!/-n8n\.\d+$/.test(process.versions.v8)) throw new Error("V8 " + process.versions.v8 + " has no n8n patch suffix"); if (want !== got) throw new Error("pointer compression is " + (got ? "on" : "off") + ", expected " + (want ? "on" : "off"));' \
     && ln -sf /usr/local/bin/node /usr/bin/node
 
+# A linked copy makes BuildKit merge the full tree before the next layer.
+# Copy once, before release metadata and CLI files can invalidate the layer.
+COPY ./compiled/node_modules /usr/local/lib/node_modules/n8n/node_modules
+COPY docker/images/n8n/docker-entrypoint.sh /
+
 ARG N8N_VERSION
 ARG N8N_RELEASE_TYPE=dev
 ARG IMAGE_DESCRIPTION="Workflow Automation Tool"
@@ -78,9 +78,6 @@ ENV SHELL=/bin/sh
 ENV MAGICK_CODER_STABILITY=PRIMARY
 
 WORKDIR /home/node
-
-COPY --link ./compiled /usr/local/lib/node_modules/n8n
-COPY --link docker/images/n8n/docker-entrypoint.sh /
 
 # Do not use --link here. These destinations are pnpm symlinks. A --link copy
 # resolves the destination against an empty root. It replaces the symlink with
@@ -112,6 +109,8 @@ RUN set -e; \
     mkdir -p /home/node/.n8n; \
     chown -R node:node /home/node; \
     rm -rf /root/.npm /tmp/*
+
+COPY --exclude=node_modules ./compiled /usr/local/lib/node_modules/n8n
 
 EXPOSE 5678/tcp
 USER node

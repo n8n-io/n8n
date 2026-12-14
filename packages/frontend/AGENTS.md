@@ -17,6 +17,7 @@ Read the root `AGENTS.md` first. This file does not repeat its rules.
 Skills are in `.agents/skills/<name>`. Load a skill when the task matches:
 
 - `ui-review`: you build, change or style UI in `editor-ui`, `@n8n/design-system` or a module frontend.
+  For a settings page or subpage, its `references/settings-pages.md` tells where a setting goes and where the back link sits.
 - `content-design`: you write or change UI text.
 - `experiments`: you add, change or remove an experiment or a PostHog feature flag in `editor-ui`.
 - `agent-design-language`: you change the Agent Builder UI.
@@ -67,8 +68,8 @@ Its message names the design-system component to use, or tells you to add one to
 Do not use them in new code. Use the alternative instead.
 When you change code that uses a legacy export, migrate it if the alternative supports the use case.
 
-- `N8nSelect`: use `N8nSelect2`. Use `N8nCombobox2` when the user must search the options.
-- `N8nOption`: use `N8nSelect2Item` or `N8nCombobox2Item`.
+- `N8nSelect`: use `N8nSelect2`. Use `N8nCombobox` when the user must search the options.
+- `N8nOption`: use `N8nSelect2Item` or `N8nComboboxItem`.
 - `N8nLoading`: use `N8nLoading2`.
 - `N8nDataTableServer`: no other component yet. It uses Element Plus only for its loading rows. It will move back to the root entry.
 - `N8nNodeCreatorNode`: no other component yet. It uses Element Plus only for its tags. It will move back to the root entry.

@@ -387,5 +387,36 @@ describe('useSelfHealingEntry', () => {
 				query: { projectId: 'proj-team', workflowId: 'wf-5' },
 			});
 		});
+
+		it('attributes telemetry to the entry-point workflow when opening a parent result from a sub-workflow', async () => {
+			const entry = useSelfHealingEntry();
+
+			await entry.openInboxFix({
+				source: 'workflow_card_badge',
+				target: {
+					resultId: 'res-parent',
+					projectId: 'proj-team',
+					workflowId: 'wf-parent',
+				},
+				projectId: 'proj-team',
+				workflowId: 'wf-sub',
+			});
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.SELF_HEALING.USER_CLICKED_SELF_HEALING_ENTRY_POINT,
+				{
+					source: 'workflow_card_badge',
+					action: 'view_fix',
+					project_id: 'proj-team',
+					workflow_id: 'wf-sub',
+					result_id: 'res-parent',
+				},
+			);
+			expect(push).toHaveBeenCalledWith({
+				name: INBOX_ASSISTANT_RESULT_VIEW,
+				params: { resultId: 'res-parent' },
+				query: { projectId: 'proj-team', workflowId: 'wf-parent' },
+			});
+		});
 	});
 });
