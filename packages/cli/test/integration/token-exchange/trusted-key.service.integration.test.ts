@@ -1,12 +1,10 @@
 import { mockInstance, testDb, testModules } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
-import { EntityManager } from '@n8n/typeorm';
+import { DataSource, EntityManager, type Repository } from '@n8n/typeorm';
 import type { KeyObject } from 'node:crypto';
 
-import type { TrustedKeySourceEntity } from '@/modules/token-exchange/database/entities/trusted-key-source.entity';
+import { TrustedKeySourceEntity } from '@/modules/token-exchange/database/entities/trusted-key-source.entity';
 import { TrustedKeyEntity } from '@/modules/token-exchange/database/entities/trusted-key.entity';
-import { TrustedKeySourceRepository } from '@/modules/token-exchange/database/repositories/trusted-key-source.repository';
-import { TrustedKeyRepository } from '@/modules/token-exchange/database/repositories/trusted-key.repository';
 import { TrustedKeyService } from '@/modules/token-exchange/services/trusted-key.service';
 import { TokenExchangeConfig } from '@/modules/token-exchange/token-exchange.config';
 import type { TrustedKeyData } from '@/modules/token-exchange/token-exchange.schemas';
@@ -66,7 +64,7 @@ function makeTrustedKeyData(overrides: Partial<TrustedKeyData> = {}): TrustedKey
 async function insertSource(
 	overrides: Partial<TrustedKeySourceEntity> = {},
 ): Promise<TrustedKeySourceEntity> {
-	const sourceRepo = Container.get(TrustedKeySourceRepository);
+	const sourceRepo = Container.get(DataSource).getRepository(TrustedKeySourceEntity);
 	return await sourceRepo.save({
 		id: 'static',
 		type: 'static' as const,
@@ -81,7 +79,7 @@ async function insertSource(
 async function insertKey(
 	overrides: Partial<{ sourceId: string; kid: string; data: TrustedKeyData }> = {},
 ): Promise<TrustedKeyEntity> {
-	const keyRepo = Container.get(TrustedKeyRepository);
+	const keyRepo = Container.get(DataSource).getRepository(TrustedKeyEntity);
 	const entity = new TrustedKeyEntity();
 	entity.sourceId = overrides.sourceId ?? 'static';
 	entity.kid = overrides.kid ?? 'test-kid';
@@ -100,16 +98,17 @@ const config = mockInstance(TokenExchangeConfig, {
 });
 
 let service: TrustedKeyService;
-let sourceRepo: TrustedKeySourceRepository;
-let keyRepo: TrustedKeyRepository;
+let sourceRepo: Repository<TrustedKeySourceEntity>;
+let keyRepo: Repository<TrustedKeyEntity>;
 
 beforeAll(async () => {
 	await testModules.loadModules(['token-exchange']);
 	await testDb.init();
 
 	service = Container.get(TrustedKeyService);
-	sourceRepo = Container.get(TrustedKeySourceRepository);
-	keyRepo = Container.get(TrustedKeyRepository);
+	const dataSource = Container.get(DataSource);
+	sourceRepo = dataSource.getRepository(TrustedKeySourceEntity);
+	keyRepo = dataSource.getRepository(TrustedKeyEntity);
 });
 
 beforeEach(async () => {
