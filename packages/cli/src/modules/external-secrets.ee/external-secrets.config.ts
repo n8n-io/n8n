@@ -1,5 +1,5 @@
 import { Config, Env } from '@n8n/config';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // Seconds. The upper bound keeps the millisecond value inside Node's 32-bit timer range.
 const timeoutSeconds = z.coerce.number().int().gte(1).lte(2_147_483);

@@ -12,7 +12,7 @@
 
 import type { FromAIArgument, INodeParameters } from 'n8n-workflow';
 import { generateZodSchema, traverseNodeParameters } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /**
  * Extracts $fromAI parameters from node parameters and returns unique arguments.

@@ -180,13 +180,14 @@ function initializeItemSizeCache() {
 	itemSizeCache.value = cache;
 }
 
-function updateItemSizeCache(items: Array<Record<string, string>>) {
+function updateItemSizeCache(items: Item[]) {
 	for (const item of items) {
 		onUpdateItemSize(item);
 	}
 }
 
-function onUpdateItemSize(item: { [key: string]: string }) {
+// Callers pass the key field only. The full row is not required.
+function onUpdateItemSize(item: Pick<Item, Key>) {
 	void nextTick(() => {
 		const itemId = item[props.itemKey];
 		const itemRef = itemRefs.value[itemId] as HTMLElement;
@@ -196,11 +197,17 @@ function onUpdateItemSize(item: { [key: string]: string }) {
 		const previousSize = itemSizeCache.value[itemId] ?? props.itemSize;
 		const size = itemRef ? itemRef.offsetHeight : props.itemSize;
 		const difference = size - previousSize;
+		// Read the position before the size change. This row's top does not depend on its own height.
+		const position = itemPositionCache.value[itemId] ?? 0;
 
 		itemSizeCache.value[itemId] = size;
 
-		if (scrollContainer.value && scrollTop.value) {
-			scrollContainer.value.scrollTop = scrollContainer.value.scrollTop + difference;
+		// A taller row above the anchor pushes the rows under it down. Follow that shift.
+		// A row at the anchor or below it must stay put, or a jump scrolls past the target.
+		// The anchor is measured from the top of the list, also inside a scroll parent.
+		const container = scrollContainer.value;
+		if (container && difference !== 0 && position < readScrollTop()) {
+			container.scrollTop = container.scrollTop + difference;
 			scrollTop.value = readScrollTop();
 		}
 	});
