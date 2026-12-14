@@ -158,7 +158,8 @@ const WORKFLOW_READ_TOOLS = new Set<string>([
 ]);
 
 function getWorkflowReadResult(tc: ArtifactToolCall): WorkflowSetupResult | undefined {
-	if (!WORKFLOW_READ_TOOLS.has(tc.toolName) || tc.isLoading || !isRecord(tc.result)) {
+	const toolName = resolveBuilderToolName(tc.toolName, tc.args?.action);
+	if (!WORKFLOW_READ_TOOLS.has(toolName) || tc.isLoading || !isRecord(tc.result)) {
 		return undefined;
 	}
 	// A failed read returns `error` or `found: false` and no `success` flag.

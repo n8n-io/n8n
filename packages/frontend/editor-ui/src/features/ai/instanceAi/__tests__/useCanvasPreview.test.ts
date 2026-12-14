@@ -1290,14 +1290,14 @@ describe('useCanvasPreview', () => {
 	});
 
 	describe('auto-open on workflow read', () => {
-		function readMessage(toolName: string, result: unknown, isLoading = false) {
+		function readMessage(toolName: string, result: unknown, isLoading = false, action?: string) {
 			return makeMessage({
 				agentTree: makeAgentNode({
 					toolCalls: [
 						makeToolCall({
 							toolCallId: 'tc-read',
 							toolName,
-							args: { workflowId: 'wf-1' },
+							args: { workflowId: 'wf-1', action },
 							result,
 							isLoading,
 						}),
@@ -1307,14 +1307,15 @@ describe('useCanvasPreview', () => {
 		}
 
 		test.each([
-			['get_workflow_as_code', { workflowId: 'wf-1', name: 'Saved', code: '' }],
-			['get_workflow', { id: 'wf-1', name: 'Saved', nodes: [] }],
-		])('opens the workflow that the agent reads with %s', async (toolName, result) => {
+			['get_workflow_as_code', { workflowId: 'wf-1', name: 'Saved', code: '' }, undefined],
+			['get_workflow', { id: 'wf-1', name: 'Saved', nodes: [] }, undefined],
+			['workflows', { id: 'wf-1', name: 'Saved', nodes: [] }, 'get'],
+		])('opens the workflow that the agent reads with %s', async (toolName, result, action) => {
 			const ctx = setup();
 			ctx.thread.isStreaming = true;
 			registerWorkflow(ctx.thread, 'wf-1');
 
-			ctx.thread.messages = [readMessage(toolName, result)];
+			ctx.thread.messages = [readMessage(toolName, result, false, action)];
 			await nextTick();
 
 			expect(ctx.activeTabId.value).toBe('wf-1');
