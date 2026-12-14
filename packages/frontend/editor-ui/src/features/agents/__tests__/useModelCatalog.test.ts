@@ -204,7 +204,7 @@ describe('useModelCatalog', () => {
 		});
 
 		const { useModelCatalog } = await import('../composables/useModelCatalog');
-		const { ensureLoaded, getModelsForPicker } = useModelCatalog();
+		const { ensureLoaded, getModelsForPicker, getVerifiedModels } = useModelCatalog();
 		await ensureLoaded('project-1');
 		const credentials = { 'azure-openai': 'azure-credential-id' };
 
@@ -216,6 +216,8 @@ describe('useModelCatalog', () => {
 			unavailable: true,
 			unavailableReason: 'endpoint_type_unsupported',
 		});
+		// No list is not an empty list, so the model row does not warn.
+		expect(getVerifiedModels('azure-openai', 'azure-credential-id')).toBeUndefined();
 	});
 
 	it('lists models with a priority first and the rest by name', async () => {
