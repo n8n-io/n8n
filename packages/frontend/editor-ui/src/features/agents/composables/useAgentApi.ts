@@ -1418,6 +1418,20 @@ export async function getAgentHitlChannelOptions(
 	);
 }
 
+export async function getAgentSlackAccessOptions(
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	query: Pick<AgentHitlOptionsQuery, 'credentialId' | 'query' | 'cursor'>,
+): Promise<AgentHitlOptionsPage> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/integrations/slack/access-options`,
+		query,
+	);
+}
+
 export const getAgentTaskCancellation = async (
 	context: IRestApiContext,
 	projectId: string,

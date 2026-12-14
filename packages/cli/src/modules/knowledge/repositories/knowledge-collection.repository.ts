@@ -202,6 +202,15 @@ export class KnowledgeCollectionRepository {
 		return await this.searchableByAgentQuery(agentId, projectId, ctx).getExists();
 	}
 
+	/** Same rule as `findSearchableByAgent`, as a count. */
+	async countSearchableByAgent(
+		agentId: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<number> {
+		return await this.searchableByAgentQuery(agentId, projectId, ctx).getCount();
+	}
+
 	/** Same rule as `findSearchableByAgent`, with at least one file. */
 	async hasSearchableFileByAgent(
 		agentId: string,
