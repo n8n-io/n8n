@@ -14,7 +14,7 @@ import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import { useAgentTriggerRedesignFlag } from '../composables/useAgentTriggerRedesignFlag';
 import { useAgentCapabilitiesSubSectionsFlag } from '../composables/useAgentCapabilitiesSubSectionsFlag';
-import type { SetupTask, SetupTaskId } from './AgentSetupTasks/agentSetupTasks.registry';
+import type { SetupTask } from './AgentSetupTasks/agentSetupTasks.registry';
 import type {
 	AgentJsonConfig,
 	AgentJsonVectorStoreConfig,
@@ -54,7 +54,6 @@ import AgentBuilderTabPanel from './AgentBuilderTabPanel.vue';
 import AgentPanel from './AgentPanel.vue';
 import AgentEvalsSection from './AgentEvalsSection.vue';
 import AgentTestButton from './AgentTestButton.vue';
-import AgentSetupTasks from './AgentSetupTasks/AgentSetupTasks.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
 import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
 
@@ -80,9 +79,7 @@ const props = defineProps<{
 	executionsDescription: string;
 	generatingEvalCases?: boolean;
 	tasksReloadKey?: number;
-	tasks?: Array<SetupTask<SetupTaskId>>;
 	artifactMode?: boolean;
-	chatFirst?: boolean;
 	isPreviewOpen?: boolean;
 	preventScroll?: boolean;
 	embeddedAiBuilding?: boolean;
@@ -176,7 +173,6 @@ const emit = defineEmits<{
 	'open-preview': [source: 'primary' | 'icon'];
 	'close-preview': [];
 	'publish-agent': [];
-	'setup-task-action': [task: SetupTask];
 }>();
 
 const i18n = useI18n();
@@ -323,7 +319,6 @@ defineExpose({ onSetupTaskAction });
 			$style.editorColumn,
 			{
 				[$style.embeddedAiBuilding]: props.embeddedAiBuilding,
-				[$style.chatFirst]: props.chatFirst,
 			},
 		]"
 		:aria-label="i18n.baseText('agents.builder.editorColumn.ariaLabel')"
@@ -339,12 +334,6 @@ defineExpose({ onSetupTaskAction });
 						@update:config="emit('update:config', $event)"
 					/>
 					<div :class="$style.identityActions" data-testid="agent-identity-actions">
-						<AgentSetupTasks
-							v-if="tasks && tasks.length > 0"
-							:agent-id="agentId"
-							:tasks="tasks"
-							@action="emit('setup-task-action', $event)"
-						/>
 						<AgentTestButton
 							v-if="!isTriggerRedesignEnabled"
 							:disabled-reason="props.previewDisabledReason"
@@ -860,12 +849,6 @@ defineExpose({ onSetupTaskAction });
 	gap: var(--spacing--sm);
 }
 
-.chatFirst .identityContent {
-	flex-direction: column;
-	text-align: center;
-	gap: var(--spacing--xs);
-}
-
 .tabsRow {
 	flex-shrink: 0;
 	display: flex;
@@ -882,14 +865,6 @@ defineExpose({ onSetupTaskAction });
 }
 
 .mainTabs {
-	width: 100%;
-}
-
-.setupTasks {
-	padding-inline: var(--agent-builder-content-padding-inline);
-	padding-block-end: var(--spacing--lg);
-	max-width: var(--agent-builder-content-max-width);
-	margin: 0 auto;
 	width: 100%;
 }
 </style>
