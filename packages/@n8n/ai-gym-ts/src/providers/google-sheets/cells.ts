@@ -95,3 +95,27 @@ export function sheetBounds(context: ServiceContext, docId: string, sid: number)
 	const { maxRow, maxCol } = sheetIndex(context, docId, sid);
 	return { maxRow, maxCol };
 }
+
+/** The rows of a sheet that hold a cell, in no order. */
+export function rowsOf(context: ServiceContext, docId: string, sid: number): number[] {
+	return [...sheetIndex(context, docId, sid).widths.keys()];
+}
+
+/** Empties the cells of a rectangle. Visits only the rows that hold a cell. */
+export function clearCells(
+	context: ServiceContext,
+	docId: string,
+	sid: number,
+	r1: number,
+	r2: number,
+	c1: number,
+	c2: number,
+) {
+	if (r2 < r1 || c2 < c1) return;
+	for (const row of rowsOf(context, docId, sid)) {
+		if (row < r1 || row > r2) continue;
+		const cells = readRow(context, docId, sid, row);
+		for (let col = c1; col <= Math.min(c2, cells.length); col++) cells[col - 1] = undefined;
+		writeRow(context, docId, sid, row, cells);
+	}
+}

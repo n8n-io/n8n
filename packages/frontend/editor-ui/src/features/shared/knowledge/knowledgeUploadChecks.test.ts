@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	checkKnowledgeUpload,
+	findDuplicateKnowledgeFiles,
 	uploadRejectionReports,
 	type KnowledgeUploadCheck,
 	type KnowledgeUploadLimits,
@@ -20,6 +21,36 @@ function makeFile(name: string, size = 1) {
 	Object.defineProperty(file, 'size', { value: size });
 	return file;
 }
+
+describe('findDuplicateKnowledgeFiles', () => {
+	const existing = [
+		{ id: 'f1', fileName: 'Refunds.pdf' },
+		{ id: 'f2', fileName: 'Prices.txt' },
+	];
+
+	it('matches files by the name under which they are stored', () => {
+		const refunds = makeFile('Refunds.txt');
+		const prices = makeFile('Prices.PDF');
+		const shipping = makeFile('Shipping.pdf');
+
+		expect(findDuplicateKnowledgeFiles([refunds, shipping, prices], existing)).toEqual({
+			newFiles: [shipping],
+			duplicates: [
+				{ file: refunds, existingFile: existing[0] },
+				{ file: prices, existingFile: existing[1] },
+			],
+		});
+	});
+
+	it('treats names that differ only in case as different files', () => {
+		const refunds = makeFile('refunds.pdf');
+
+		expect(findDuplicateKnowledgeFiles([refunds], existing)).toEqual({
+			newFiles: [refunds],
+			duplicates: [],
+		});
+	});
+});
 
 describe('checkKnowledgeUpload', () => {
 	it('accepts files within every limit', () => {
