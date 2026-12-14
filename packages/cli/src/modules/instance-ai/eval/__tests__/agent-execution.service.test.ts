@@ -528,6 +528,25 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		expect(result.pinnedClock).toEqual(pinned);
 	});
 
+	it('starts the memory clock at the pinned date and lets it run on', async () => {
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
+			close: vi.fn(),
+		});
+
+		await buildService().executeWithLlmMock('agent-1', user, {
+			...request,
+			agentRun: { now: '2027-09-13T09:00:00+02:00' },
+		});
+
+		const instrumentation = buildRuntime.mock.calls[0][0] as { memoryClock?: () => Date };
+		const pinned = new Date('2027-09-13T07:00:00Z').getTime();
+		const first = instrumentation.memoryClock?.().getTime() ?? 0;
+		expect(first).toBeGreaterThanOrEqual(pinned);
+		expect(first).toBeLessThan(pinned + 60_000);
+		expect(instrumentation.memoryClock?.().getTime()).toBeGreaterThanOrEqual(first);
+	});
+
 	it('dates the seed and the tool mocks from the clock the request pins', async () => {
 		buildRuntime.mockResolvedValue({
 			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
@@ -553,8 +572,12 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 
 		const result = await buildService().executeWithLlmMock('agent-1', user, request);
 
-		const instrumentation = buildRuntime.mock.calls[0][0] as { pinnedClock?: unknown };
+		const instrumentation = buildRuntime.mock.calls[0][0] as {
+			pinnedClock?: unknown;
+			memoryClock?: unknown;
+		};
 		expect(instrumentation.pinnedClock).toBeUndefined();
+		expect(instrumentation.memoryClock).toBeUndefined();
 		expect(result.pinnedClock).toBeUndefined();
 	});
 
