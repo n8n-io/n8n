@@ -20,6 +20,7 @@ const makeSource = (
 		status: TrustedKeySourceStatus;
 		lastError: string | null;
 		lastRefreshedAt: Date | null;
+		updatedAt: Date;
 	}> = {},
 ) => ({
 	id: 'source-1',
@@ -69,7 +70,8 @@ describe('TrustedKeySourceRepository & TrustedKeyRepository', () => {
 	describe('TrustedKeySourceRepository', () => {
 		it('should insert and retrieve a source', async () => {
 			const source = makeSource();
-			await sourceTable.save(sourceTable.create(source));
+			const other = makeSource({ id: 'source-2', type: 'jwks' });
+			await sourceTable.save([sourceTable.create(other), sourceTable.create(source)]);
 
 			const found = await sourceRepo.findById(source.id, {});
 
@@ -78,6 +80,7 @@ describe('TrustedKeySourceRepository & TrustedKeyRepository', () => {
 			expect(found!.type).toBe('static');
 			expect(found!.status).toBe('pending');
 			expect(found!.config).toBe(source.config);
+			expect(await sourceRepo.findById('nonexistent', {})).toBeNull();
 		});
 
 		it('should update source status and lastError', async () => {
@@ -117,6 +120,44 @@ describe('TrustedKeySourceRepository & TrustedKeyRepository', () => {
 
 			const all = await sourceRepo.findAll({});
 			expect(all).toHaveLength(2);
+		});
+
+		it('should return sources ordered least recently updated first', async () => {
+			await sourceTable.save([
+				sourceTable.create(
+					makeSource({ id: 'src-newest', updatedAt: new Date('2026-01-03T00:00:00.000Z') }),
+				),
+				sourceTable.create(
+					makeSource({ id: 'src-oldest', updatedAt: new Date('2026-01-01T00:00:00.000Z') }),
+				),
+				sourceTable.create(
+					makeSource({ id: 'src-middle', updatedAt: new Date('2026-01-02T00:00:00.000Z') }),
+				),
+			]);
+
+			const ordered = await sourceRepo.findAllLeastRecentlyUpdatedFirst({});
+
+			expect(ordered.map((source) => source.id)).toEqual([
+				'src-oldest',
+				'src-middle',
+				'src-newest',
+			]);
+		});
+
+		it('should mark only the target source as error with the failure message', async () => {
+			await sourceTable.save([
+				sourceTable.create(makeSource({ id: 'src-failed' })),
+				sourceTable.create(makeSource({ id: 'src-healthy', status: 'healthy' })),
+			]);
+
+			await sourceRepo.markError('src-failed', 'jwks endpoint unreachable', {});
+
+			const failed = await sourceRepo.findById('src-failed', {});
+			const healthy = await sourceRepo.findById('src-healthy', {});
+			expect(failed!.status).toBe('error');
+			expect(failed!.lastError).toBe('jwks endpoint unreachable');
+			expect(healthy!.status).toBe('healthy');
+			expect(healthy!.lastError).toBeNull();
 		});
 	});
 
