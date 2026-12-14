@@ -18,6 +18,14 @@ import {
 	UserError,
 } from 'n8n-workflow';
 
+<<<<<<< HEAD
+=======
+import {
+	CredentialsFinderService,
+	type CredentialUsabilityOptions,
+	type UnusableCredential,
+} from '@n8n/backend-services';
+>>>>>>> 0a4714338 (fix(core): Show execution data to project viewers for project credentials (#47442))
 import { NodeTypes } from '@/node-types';
 import { CredentialsFinderService } from '@/credentials/credentials-finder.service';
 import { OwnershipService } from '@/services/ownership.service';
@@ -161,7 +169,83 @@ export class CredentialsPermissionChecker {
 		// A user with instance-wide credential listing can use any credential.
 		if (hasGlobalScope(user, 'credential:list')) return;
 
+<<<<<<< HEAD
 		const accessibleCredentials = await this.credentialsFinderService.findCredentialsForUser(
+=======
+		throw new UnusableCredentialForUserError(credIdsToNodes[notGranted[0].id][0], notGranted[0]);
+	}
+
+	/**
+	 * Non-throwing, named-credential check for publish validation: what a triggered
+	 * run acting as the publisher could not use in this workflow (see
+	 * {@link findUnusableInWorkflow}).
+	 */
+	async findInaccessibleForUser(
+		userId: string,
+		nodes: INode[],
+		workflowId: string,
+	): Promise<Array<{ id: string; name: string; exists: boolean }>> {
+		const credIdsToNodes = this.mapCredIdsToNodes(nodes);
+		const workflowCredIds = Object.keys(credIdsToNodes);
+
+		if (workflowCredIds.length === 0) return [];
+
+		const unusable = await this.findUnusableInWorkflow(workflowId, workflowCredIds, userId);
+
+		return unusable.map(({ id, name, exists }) => ({
+			id,
+			// An entry the database could not name carries its id. This caller holds
+			// the nodes, so it can do better: use the name the node remembers.
+			name: name === id ? this.cachedCredentialName(id, credIdsToNodes) : name,
+			exists,
+		}));
+	}
+
+	/** Best-effort name for a credential id from the node's own cached reference, for when the credential row is gone. */
+	private cachedCredentialName(
+		credentialId: string,
+		credIdsToNodes: { [id: string]: INode[] },
+	): string {
+		for (const cred of Object.values(credIdsToNodes[credentialId]?.[0]?.credentials ?? {})) {
+			if (cred.id === credentialId) return cred.name;
+		}
+		return credentialId;
+	}
+
+	/**
+	 * Everything among `credentialIds` that this run may not use: the
+	 * instance-scoped provider connections no workflow may use at all, then
+	 * whatever `user` personally cannot use of the rest.
+	 *
+	 * The one composition every entry point in this file needs, so they cannot
+	 * answer the same question differently. A `null` user means the acting user
+	 * could not be resolved: nothing is usable, and the credentials are still
+	 * described as they are.
+	 *
+	 * Entries the database could not name carry the id as their name. A caller
+	 * holding the nodes can do better, and {@link findInaccessibleForUser} does.
+	 */
+	private async findUnusable(
+		user: User | null,
+		credentialIds: string[],
+		options: CredentialUsabilityOptions = {},
+	): Promise<UnusableCredentials> {
+		const { instanceScopedIds, projectScopedIds } = await this.partitionByUsageScope(credentialIds);
+
+		// A provider connection is not something a workflow may use, whoever asks, so
+		// there is no usability question to put — only a name to report, and it has
+		// to be the stored one: a node's remembered name goes stale the moment the
+		// connection is renamed.
+		const instanceScoped = instanceScopedIds.length
+			? await this.credentialsFinderService.describeCredentials(instanceScopedIds)
+			: [];
+
+		if (projectScopedIds.length === 0) return { instanceScoped, notGranted: [] };
+
+		// Handles an unresolvable user too, and describes the credentials as they are
+		// rather than guessing that they are gone.
+		const notGranted = await this.credentialsFinderService.findUnusableCredentialsForUser(
+>>>>>>> 0a4714338 (fix(core): Show execution data to project viewers for project credentials (#47442))
 			user,
 			['credential:read'],
 			{ excludeSeeOnlyRoles: true },
@@ -178,7 +262,179 @@ export class CredentialsPermissionChecker {
 	/**
 	 * Check if a workflow has the ability to execute based on the projects it's apart of.
 	 */
+<<<<<<< HEAD
 	async check(workflowId: string, nodes: INode[]) {
+=======
+	async resolveInaccessibleCredentialIdsForUserId(
+		userId: string,
+		credentialIds: string[],
+		options: { ignoreGlobalUseScope?: boolean } = {},
+	): Promise<string[]> {
+		const unusable = CredentialsPermissionChecker.flatten(
+			await this.findUnusable(await this.loadUserWithRole(userId), credentialIds, options),
+		);
+		return unusable.map((c) => c.id);
+	}
+
+	/**
+	 * The ids among `credentialIds` that `user` personally cannot use, plus the ones
+	 * no workflow may use at all. Ids only, for callers that do not need to name them
+	 * in an error — redaction, which only has to decide whether to redact.
+	 */
+	async resolveInaccessibleCredentialIdsForUser(
+		user: User,
+		credentialIds: string[],
+		options: CredentialUsabilityOptions = {},
+	): Promise<string[]> {
+		const unusable = CredentialsPermissionChecker.flatten(
+			await this.findUnusable(user, credentialIds, options),
+		);
+		return unusable.map((c) => c.id);
+	}
+
+	/**
+	 * The credentials that `user` can use through their own access: owned, shared
+	 * with them, in a project they belong to, or global. An instance-wide
+	 * `credential:use` does not count. Redaction asks the same question, so the
+	 * n8n Assistant suggests only these.
+	 */
+	async filterUsableThroughOwnAccess<T extends { id: string }>(
+		user: User,
+		credentials: T[],
+	): Promise<T[]> {
+		if (credentials.length === 0) return credentials;
+
+		const inaccessibleIds = new Set(
+			await this.resolveInaccessibleCredentialIdsForUser(
+				user,
+				credentials.map((c) => c.id),
+				{ ignoreGlobalUseScope: true },
+			),
+		);
+		return credentials.filter((c) => !inaccessibleIds.has(c.id));
+	}
+
+	/**
+	 * Whether `user` owns the personal project of the workflow and may use any credential
+	 * on the instance. A run of such a workflow skips the credential check (see
+	 * {@link findInaccessible}), so the user may also see the data its credentials produce.
+	 * A workflow without an owner, for example a deleted one, returns false.
+	 */
+	async usesAnyCredentialInOwnWorkflow(user: User, workflowId: string): Promise<boolean> {
+		if (!hasGlobalScope(user, 'credential:use')) return false;
+
+		let homeProject: Project;
+		try {
+			homeProject = await this.ownershipService.getWorkflowProjectCached(workflowId);
+		} catch (error) {
+			if (isEntityNotFoundError(error)) return false;
+			throw error;
+		}
+		if (homeProject.type !== 'personal') return false;
+
+		const homeProjectOwner = await this.ownershipService.getPersonalProjectOwnerCached(
+			homeProject.id,
+		);
+		return homeProjectOwner?.id === user.id;
+	}
+
+	/** Loads the role relation (scopes are eager) so `hasGlobalScope` can resolve. */
+	private async loadUserWithRole(userId: string) {
+		return await this.userRepository.findOne({ where: { id: userId }, relations: ['role'] });
+	}
+
+	/**
+	 * Check if a workflow may run: every credential it references has to be
+	 * reachable by the workflow's projects, or usable by whoever the run acts as.
+	 *
+	 * @param actingUserId - the session user on a manual run, the publishing user
+	 * on a triggered one. Consulted only for credentials the project route already
+	 * rejected, so a workflow whose credentials are all shared with its project
+	 * never needs one.
+	 * @returns for execution telemetry, how many credentials the run uses that the
+	 * workflow's projects do not carry and that the acting user's personal space owns.
+	 */
+	async check(
+		workflowId: string,
+		nodes: INode[],
+		actingUserId?: string,
+	): Promise<{ personalCredentialsCount: number }> {
+		const credIdsToNodes = this.mapCredIdsToNodes(nodes);
+
+		const workflowCredIds = Object.keys(credIdsToNodes);
+
+		if (workflowCredIds.length === 0) return { personalCredentialsCount: 0 };
+
+		const { homeProject, inaccessibleIds, unusableForActingUser, personalRouteIds } =
+			await this.findInaccessible(workflowId, workflowCredIds, actingUserId);
+
+		if (inaccessibleIds.length === 0) {
+			const personalCredentialsCount = await this.countOwnedByPersonalProjectOf(
+				actingUserId,
+				personalRouteIds,
+			);
+			return { personalCredentialsCount };
+		}
+
+		const unusable = unusableForActingUser.find((c) => c.id === inaccessibleIds[0]);
+		const nodeToFlag = credIdsToNodes[inaccessibleIds[0]][0];
+		throw unusable
+			? new UnusableCredentialForUserError(nodeToFlag, unusable)
+			: new InaccessibleCredentialError(nodeToFlag, homeProject);
+	}
+
+	/**
+	 * How many of `credentialIds` the personal project of `userId` owns. The user
+	 * route also accepts direct shares, other team memberships, and an instance-wide
+	 * grant, which telemetry must not count as personal credentials.
+	 */
+	private async countOwnedByPersonalProjectOf(
+		userId: string | undefined,
+		credentialIds: string[],
+	): Promise<number> {
+		if (!userId || credentialIds.length === 0) return 0;
+
+		const ownerProjects =
+			await this.sharedCredentialsRepository.findOwnerProjectsByCredentialIds(credentialIds);
+		const personalProjectIds = [...ownerProjects.values()]
+			.filter((project) => project.type === 'personal')
+			.map((project) => project.id);
+		if (personalProjectIds.length === 0) return 0;
+
+		const personalProjectOwners =
+			await this.ownershipService.getPersonalProjectOwnersCached(personalProjectIds);
+
+		return credentialIds.filter((id) => {
+			const ownerProject = ownerProjects.get(id);
+			return ownerProject && personalProjectOwners.get(ownerProject.id)?.id === userId;
+		}).length;
+	}
+
+	/**
+	 * The credentials among `credentialIds` that this run may not use, in the
+	 * order the check finds them. The same rule as `check`, for a caller that has
+	 * credential ids but no nodes.
+	 *
+	 * Two routes, in order. The project route asks whether the workflow's own
+	 * projects carry the credential; whatever it accepts is settled and the
+	 * acting user is never consulted for it, which is what keeps every workflow
+	 * that runs today running. Only what the project route rejects goes to the
+	 * acting user, who may still use a credential of their own that the project
+	 * never received.
+	 */
+	async findInaccessible(
+		workflowId: string,
+		credentialIds: string[],
+		actingUserId?: string,
+	): Promise<{
+		homeProject: Project;
+		inaccessibleIds: string[];
+		/** Details for the ids the acting user personally cannot use, to name them in an error. */
+		unusableForActingUser: UnusableCredential[];
+		/** Ids the project route rejected but the acting user may use through their own access. */
+		personalRouteIds: string[];
+	}> {
+>>>>>>> 0a4714338 (fix(core): Show execution data to project viewers for project credentials (#47442))
 		const homeProject = await this.ownershipService.getWorkflowProjectCached(workflowId);
 		const homeProjectOwner = await this.ownershipService.getPersonalProjectOwnerCached(
 			homeProject.id,
