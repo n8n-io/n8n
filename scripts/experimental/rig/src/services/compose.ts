@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { sleep } from '@n8n/utils/sleep';
 import { TEST_CONTAINER_IMAGES } from 'n8n-containers/test-containers';
 import { parse, stringify } from 'yaml';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	dedicatedServices,
@@ -32,7 +32,7 @@ import { RigError } from '../errors';
 import { RIG } from '../meta';
 import { processComponents } from '../topology/components';
 import { ui } from '../ui/output';
-import { hostPort, sharedDatabase, sharedEngineDatabase, sharedRedisPrefixes } from './shared';
+import { codeSandboxCompose, codeSandboxUrl } from './code-sandbox';
 import {
 	assertRuntimeRunning,
 	type ContainerRuntime,
@@ -40,6 +40,7 @@ import {
 	ensureContainerRuntime,
 	runningContainerRuntime,
 } from './runtime';
+import { hostPort, sharedDatabase, sharedEngineDatabase, sharedRedisPrefixes } from './shared';
 import {
 	clearTunnelUrl,
 	readTunnelUrl,
@@ -186,6 +187,16 @@ export function buildCompose(envName: string, topology: Topology): Record<string
 			},
 		};
 		volumes.mailpit = { name: `${projectName(envName)}-mailpit`, labels };
+	}
+
+	if (needed.includes('sandbox-api')) {
+		const codeSandbox = codeSandboxCompose(topology, {
+			containerName: (service) => `${projectName(envName)}-${service}`,
+			volumeName: (volume) => `${projectName(envName)}-${volume}`,
+			labels,
+		});
+		Object.assign(services, codeSandbox.services);
+		Object.assign(volumes, codeSandbox.volumes);
 	}
 
 	const compose: Record<string, unknown> = { name: projectName(envName), services };
@@ -789,6 +800,8 @@ export function serviceAddress(
 	if (service === 'mailpit') {
 		return `SMTP 127.0.0.1:${servicePort(topology, 'mailpit')} · UI ${mailpitUrl(topology)}`;
 	}
+	if (service === 'sandbox-api') return codeSandboxUrl(topology);
+	if (service === 'sandbox-runner') return 'Docker in Docker, code sandboxes only';
 	if (service !== 'tunnel') return `127.0.0.1:${servicePort(topology, service)}`;
 	const url = readTunnelUrl(paths, topology);
 	return `${url ?? 'no URL yet'} → ${topology.tunnel.target}`;

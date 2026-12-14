@@ -1,4 +1,4 @@
-import { AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH, SKILL_SYNC_FLAG } from '@n8n/api-types';
+import { AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH } from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE } from 'n8n-workflow';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -1350,9 +1350,6 @@ describe('AgentSkillModal', () => {
 			] as ProjectListItem[];
 			recommendedSkills.show.value = true;
 			recommendedSkills.discovery.value = true;
-			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
-				(flag) => flag === SKILL_SYNC_FLAG,
-			);
 			mockedStore(useSettingsStore).moduleSettings.skills = {
 				skillSyncEnabled: true,
 				skillSyncManagedByEnv: false,

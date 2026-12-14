@@ -12,7 +12,7 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import { basename, join } from 'node:path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { Topology } from './config/env-yaml';
 import { dataDir, displayPath, type EnvPaths, expandHome } from './config/paths';

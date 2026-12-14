@@ -1,9 +1,8 @@
-import {
-	SKILL_SYNC_FLAG,
-	type SkillListResponse,
-	type SkillSourceConnectResponse,
-	type SkillSourceDiscovery,
-	type SkillSourceListItem,
+import type {
+	SkillListResponse,
+	SkillSourceConnectResponse,
+	SkillSourceDiscovery,
+	SkillSourceListItem,
 } from '@n8n/api-types';
 import { InstanceWriteAccessService, PostHogClient } from '@n8n/backend-services';
 import {
@@ -24,6 +23,7 @@ import { Skill } from '../../database/entities/skill.entity';
 import { SkillSourceConnection } from '../../database/entities/skill-source-connection.entity';
 import { SkillSourceLink } from '../../database/entities/skill-source-link.entity';
 import { SkillSourceBackoff } from '../../services/skill-source-backoff';
+import { SkillSyncSettingsService } from '../../services/skill-sync-settings.service';
 import { SkillSyncService } from '../../services/skill-sync.service';
 import { FakeGitHub } from '../test-utils/fake-github';
 
@@ -54,7 +54,7 @@ afterAll(() => {
 
 describe('Sources in the skills table', () => {
 	const server = setupTestServer({ endpointGroups: ['ai'] });
-	const postHog = mockInstance(PostHogClient);
+	mockInstance(PostHogClient);
 	const github = new FakeGitHub();
 	let memberUser: User;
 	let owner: SuperAgentTest;
@@ -90,7 +90,6 @@ describe('Sources in the skills table', () => {
 	beforeEach(async () => {
 		await deleteAllSkills();
 		await db().delete(SkillSourceConnection, {});
-		postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: true });
 		(Reflect.get(Container.get(SkillSourceBackoff), 'waits') as Map<string, unknown>).clear();
 		github.start();
 		github.push('acme/zeta', repo(['z1', 'z2', 'z3']));
@@ -99,6 +98,7 @@ describe('Sources in the skills table', () => {
 
 	afterEach(() => {
 		Container.get(InstanceWriteAccessService).setReadOnly(false);
+		vi.restoreAllMocks();
 		github.stop();
 	});
 
@@ -276,8 +276,8 @@ describe('Sources in the skills table', () => {
 			expect(sources).toEqual([expect.objectContaining({ id: zeta, skillCount: 0 })]);
 		});
 
-		it('answers 404 with the flag off', async () => {
-			postHog.getFeatureFlags.mockResolvedValue({});
+		it('answers 404 with Skill Sync off', async () => {
+			vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(false);
 
 			await editor.get('/skill-sources').expect(404);
 		});
@@ -295,14 +295,14 @@ describe('Sources in the skills table', () => {
 			// A malformed id finds no source, also on Postgres, where it is not a valid uuid.
 			await editor.post('/skill-sources/not-a-uuid/check').expect(404);
 			await outsider.post(`/skill-sources/${zeta}/check`).expect(404);
-			postHog.getFeatureFlags.mockResolvedValue({});
+			vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(false);
 			await editor.post(`/skill-sources/${zeta}/check`).expect(404);
 		});
 	});
 
 	describe('GET /skills?groupBy=source', () => {
 		it('answers 404 for grouped lists with Skill Sync off and keeps the plain list available', async () => {
-			postHog.getFeatureFlags.mockResolvedValue({});
+			vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(false);
 			await editor.get('/skills').query({ groupBy: 'source' }).expect(404);
 			await editor.get('/skills').query({ sourceIds: randomUUID() }).expect(404);
 			await outsider.get('/skills').query({ groupBy: 'source', projectId: team.id }).expect(404);

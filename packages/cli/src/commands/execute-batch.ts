@@ -10,7 +10,7 @@ import { jsonParse } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 import os from 'os';
 import { sep } from 'path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ActiveExecutions } from '@/active-executions';
 import { OwnershipService } from '@/services/ownership.service';

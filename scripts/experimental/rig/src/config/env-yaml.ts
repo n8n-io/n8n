@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { parse, stringify } from 'yaml';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { RigError } from '../errors';
 
@@ -85,6 +85,29 @@ const mailSchema = z.preprocess(
 
 export type MailConfig = z.infer<typeof mailSchema>;
 
+export const CODE_SANDBOX_VERSION = '1.19.0';
+export const CODE_SANDBOX_API_PORT = 8090;
+
+/**
+ * A local sandbox service that runs the Code nodes of n8n instead of the task
+ * runners. `codeSandbox: local` is the short form of
+ * `codeSandbox: { provider: local }`. `version` is the tag of the sandbox
+ * service images.
+ */
+const codeSandboxSchema = z.preprocess(
+	(value) => (typeof value === 'string' ? { provider: value } : value),
+	z
+		.object({
+			provider: z.enum(['off', 'local']).default('off'),
+			version: z.string().default(CODE_SANDBOX_VERSION),
+			port: z.number().int().min(1).max(65535).default(CODE_SANDBOX_API_PORT),
+		})
+		.strict()
+		.default({}),
+);
+
+export type CodeSandboxConfig = z.infer<typeof codeSandboxSchema>;
+
 export const topologySchema = z
 	.object({
 		name: z.string().regex(ENV_NAME_PATTERN, 'use lowercase letters, digits, and dashes'),
@@ -112,6 +135,7 @@ export const topologySchema = z
 		engineTls: z.boolean().default(false),
 		tunnel: tunnelSchema,
 		mail: mailSchema,
+		codeSandbox: codeSandboxSchema,
 		/**
 		 * Port slot, so environments with different slots can run at the same time.
 		 * Slots 0 to 24 move the n8n ports by 1000 * k, and slots 25 to 49 by
@@ -184,7 +208,13 @@ export function saveTopology(file: string, topology: Topology): void {
 	writeFileSync(file, header + stringify(mode === 'dedicated' ? { ...saved, services } : saved));
 }
 
-export type ServiceName = 'postgres' | 'redis' | 'tunnel' | 'mailpit';
+export type ServiceName =
+	| 'postgres'
+	| 'redis'
+	| 'tunnel'
+	| 'mailpit'
+	| 'sandbox-api'
+	| 'sandbox-runner';
 
 /** Services the topology needs. */
 export function requiredServices(topology: Topology): ServiceName[] {
@@ -193,6 +223,7 @@ export function requiredServices(topology: Topology): ServiceName[] {
 	if (topology.queue || topology.engine === 'remote') services.push('redis');
 	if (topology.tunnel.provider === 'cloudflare') services.push('tunnel');
 	if (topology.mail.provider === 'mailpit') services.push('mailpit');
+	if (topology.codeSandbox.provider === 'local') services.push('sandbox-api', 'sandbox-runner');
 	return services;
 }
 
@@ -216,13 +247,17 @@ export function dedicatedServices(topology: Topology): ServiceName[] {
 	return requiredServices(topology).filter((service) => !isSharedService(topology, service));
 }
 
+/** A service that publishes a port on the host. The sandbox runner publishes none. */
+export type PublishingServiceName = Exclude<ServiceName, 'sandbox-runner'>;
+
 /**
  * The main host port of a service, with the slot. The tunnel publishes only
  * its metrics port. For Mailpit it is the SMTP port.
  */
-export function servicePort(topology: Topology, service: ServiceName): number {
+export function servicePort(topology: Topology, service: PublishingServiceName): number {
 	if (service === 'tunnel') return topology.tunnel.metricsPort + topology.slot;
 	if (service === 'mailpit') return topology.mail.smtpPort + topology.slot;
+	if (service === 'sandbox-api') return topology.codeSandbox.port + topology.slot;
 	return topology.services[service].port + topology.slot;
 }
 
@@ -233,6 +268,7 @@ export function mailpitUiPort(topology: Topology): number {
 
 /** Every host port that a service publishes, with the slot. */
 export function servicePorts(topology: Topology, service: ServiceName): number[] {
+	if (service === 'sandbox-runner') return [];
 	const ports = [servicePort(topology, service)];
 	if (service === 'mailpit') ports.push(mailpitUiPort(topology));
 	return ports;
@@ -250,11 +286,13 @@ export function describeTopology(topology: Topology): string {
 	if (topology.webhooks > 0) {
 		parts.push(`${topology.webhooks} webhook${topology.webhooks > 1 ? 's' : ''}`);
 	}
-	parts.push(
-		topology.runners.mode === 'external'
-			? `runners: ${topology.runners.languages.join('+')} via ${topology.runners.via}`
-			: 'runners: internal',
-	);
+	if (topology.codeSandbox.provider !== 'local') {
+		parts.push(
+			topology.runners.mode === 'external'
+				? `runners: ${topology.runners.languages.join('+')} via ${topology.runners.via}`
+				: 'runners: internal',
+		);
+	}
 	if (topology.engine !== 'off') {
 		parts.push(`engine: ${topology.engine}${topology.engineTls ? ' (TLS)' : ''}`);
 	}
@@ -263,6 +301,9 @@ export function describeTopology(topology: Topology): string {
 	}
 	if (topology.mail.provider === 'mailpit') parts.push('mail: mailpit');
 	if (sharedServices(topology).length > 0) parts.push('services: shared');
+	if (topology.codeSandbox.provider === 'local') {
+		parts.push(`code sandbox: local ${topology.codeSandbox.version}`);
+	}
 	if (topology.license) parts.push(`license: ${topology.license}`);
 	if (topology.slot > 0) parts.push(`slot ${topology.slot}`);
 	return parts.join(' · ');

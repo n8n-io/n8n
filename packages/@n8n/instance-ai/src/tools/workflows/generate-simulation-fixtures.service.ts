@@ -34,7 +34,7 @@ import {
 	toEngineConnections,
 } from '@n8n/workflow-sdk';
 import { getParentNodes, mapConnectionsByDestination, type IConnections } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { isTriggerNodeType } from './workflow-json-utils';
 import type { Logger } from '../../logger';

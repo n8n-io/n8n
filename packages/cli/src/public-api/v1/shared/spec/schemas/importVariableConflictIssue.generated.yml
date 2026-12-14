@@ -1,0 +1,21 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - variable-conflict
+  name:
+    type: string
+    description: Name of the variable whose value differs.
+  projectId:
+    type: string
+    description: Project owning the resolved variable. Absent when it resolved at the global scope.
+  usedBy:
+    type: array
+    items:
+      $ref: packageRequirementConsumer.generated.yml
+required:
+  - type
+  - name
+  - usedBy
+description: A variable that resolved in the target project or the global scope, but whose value differs from the one the package bundles for it, under `variableConflictPolicy=fail`. Also reported under `overwrite`, once per scope, when the projects of a package resolve one row and disagree about the value it should hold. Values are never reported — only the name and the scope the variable was found in.

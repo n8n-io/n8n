@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parse, stringify } from 'yaml';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { RigError } from '../errors';
 import { LICENSE_NAME_PATTERN, SHARED_POSTGRES_PORT, SHARED_REDIS_PORT } from './env-yaml';

@@ -10,7 +10,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import type { CredentialsOverwrites } from '@/credentials-overwrites';
 
 import type { ToolDefinition } from '@n8n/mcp-browser';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	createBrowserCredential,

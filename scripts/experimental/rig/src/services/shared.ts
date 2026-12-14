@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import {
 	isSharedService,
+	type PublishingServiceName,
 	type ServiceName,
 	servicePort,
 	servicePorts,
@@ -39,7 +40,7 @@ export function sharedRedisPrefixes(instanceKey: string): { bull: string; n8n: s
 }
 
 /** The host port of a service: the shared port for a shared service, the slot port otherwise. */
-export function hostPort(topology: Topology, service: ServiceName): number {
+export function hostPort(topology: Topology, service: PublishingServiceName): number {
 	if (isSharedService(topology, service)) return sharedServicePorts(loadGlobalConfig())[service];
 	return servicePort(topology, service);
 }

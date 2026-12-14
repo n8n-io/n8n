@@ -35,6 +35,7 @@ import {
 	runnerComponents,
 	processComponents,
 	RUNNER_LAYERS,
+	usesExternalRunners,
 	ROLES,
 	type Component,
 	type LauncherComponent,
@@ -372,8 +373,7 @@ export class RigEnv {
 		for (const role of ROLES) {
 			if (components.some((c) => c.role === role)) targets.add(role);
 		}
-		if (this.topology.runners.mode === 'external')
-			RUNNER_LAYERS.forEach((layer) => targets.add(layer));
+		if (usesExternalRunners(this.topology)) RUNNER_LAYERS.forEach((layer) => targets.add(layer));
 		for (const component of components) {
 			targets.add(component.name);
 			if (component.kind === 'launcher') {

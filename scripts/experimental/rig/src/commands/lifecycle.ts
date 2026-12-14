@@ -44,6 +44,7 @@ import { envArg, loadEnv, newSupervisor, offerRestart, stopComponents } from './
 import { editFile } from '../integrations/editor';
 import { wizard } from './wizard';
 import { RIG } from '../meta';
+import { usesExternalRunners } from '../topology/components';
 import { parseSlot, slotsInUse } from '../topology/slots';
 import { ensureContainerRuntime } from '../services/runtime';
 import { licenseForNewEnv, requireLicense } from '../licenses';
@@ -74,7 +75,7 @@ function layersFor(topology: Topology): string[] {
 	if (topology.workers > 0) layers.push('worker');
 	if (topology.webhooks > 0) layers.push('webhook');
 	if (topology.engine === 'remote') layers.push('engine');
-	if (topology.runners.mode === 'external') layers.push('launcher', 'runner-js', 'runner-py');
+	if (usesExternalRunners(topology)) layers.push('launcher', 'runner-js', 'runner-py');
 	return layers;
 }
 
@@ -114,6 +115,7 @@ interface TopologyFlags {
 	engine?: string;
 	tunnel?: boolean;
 	mail?: boolean;
+	'code-sandbox'?: boolean;
 	'engine-tls'?: boolean;
 	slot?: string;
 	services?: string;
@@ -162,6 +164,7 @@ function inputFromFlags(name: string, args: TopologyFlags): TopologyInput {
 	}
 	if (args.tunnel) input.tunnel = { provider: 'cloudflare' };
 	if (args.mail) input.mail = { provider: 'mailpit' };
+	if (args['code-sandbox']) input.codeSandbox = { provider: 'local' };
 	if (args['engine-tls']) input.engineTls = true;
 	if (args.services !== undefined) input.services = parseServices(args.services);
 	const slot = parseSlot(args.slot, name);
@@ -247,6 +250,10 @@ export const createCommand = defineCommand({
 			type: 'boolean',
 			description: 'Send the emails of n8n to a local Mailpit server',
 		},
+		'code-sandbox': {
+			type: 'boolean',
+			description: 'Run the Code nodes on a local sandbox service instead of the task runners',
+		},
 		'engine-tls': {
 			type: 'boolean',
 			description: 'With --engine remote: mutual TLS between the main and the engine',
@@ -285,6 +292,7 @@ export const createCommand = defineCommand({
 			args.engine,
 			args.tunnel,
 			args.mail,
+			args['code-sandbox'],
 			args['engine-tls'],
 			args.slot,
 			args.services,
