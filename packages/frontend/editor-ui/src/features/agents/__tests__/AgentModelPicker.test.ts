@@ -390,6 +390,29 @@ describe('AgentModelPicker', () => {
 
 	it('should not offer to create a credential without permission', async () => {
 		const user = userEvent.setup();
+		renderComponent({
+			props: {
+				models,
+				selected: option('openai', { id: 'gpt-mini' }),
+				credentialName: 'Gateway credits',
+				providers,
+			},
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-credential'));
+		await screen.findByRole('menuitem', { name: /OpenAI account/ });
+		expect(screen.queryByRole('menuitem', { name: /Create credential/ })).toBeNull();
+		await user.keyboard('{Escape}');
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
+		await screen.findByRole('menuitem', { name: /^OpenAI/ });
+		expect(screen.queryByRole('menuitem', { name: /Create credential/ })).toBeNull();
+	});
+
+	it('should not show the create button in the empty state without permission', async () => {
+		const user = userEvent.setup();
 		renderComponent({ props: { models: [], selected: null } });
 
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));

@@ -103,7 +103,7 @@ async function save() {
 		};
 		const credential = await credentialsStore.createNewCredential(
 			details,
-			form.homeProject.value?.id,
+			props.projectId ?? form.homeProject.value?.id,
 			undefined,
 			{ skipStoreUpdate: true },
 		);

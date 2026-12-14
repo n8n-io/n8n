@@ -337,6 +337,11 @@ function onSelectCredential(provider: AgentModelProvider, credentialId: string |
 		pendingOllamaCredential.value = credentialId;
 		return;
 	}
+	applyCredential(provider, credentialId);
+}
+
+/** Makes the credential the one its provider uses, and binds it when it serves the agent's model. */
+function applyCredential(provider: AgentModelProvider, credentialId: string | null) {
 	selectCredential(provider, credentialId);
 	const parsed = parseModelString(modelToString(props.config?.model));
 	if (parsed?.provider === provider && credentialId) {
@@ -363,7 +368,8 @@ async function onCredentialCreated(provider: AgentModelProvider, credentialId: s
 	} catch (error) {
 		showError(error, i18n.baseText('agents.builder.credentials.refreshError'));
 	}
-	onSelectCredential(provider, credentialId);
+	// Not onSelectCredential: it only stages an Ollama credential, and the picker is closed by now.
+	applyCredential(provider, credentialId);
 }
 
 const instructions = ref(props.config?.instructions ?? '');

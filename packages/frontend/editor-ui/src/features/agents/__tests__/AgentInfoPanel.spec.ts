@@ -1,5 +1,5 @@
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import type * as VueUse from '@vueuse/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
@@ -911,23 +911,45 @@ describe('AgentInfoPanel with the model picker flag', () => {
 
 	it('fetches the credentials, then saves a credential that the user creates in the picker', async () => {
 		pickerFlag.value = true;
+		let finishFetch = () => {};
+		fetchUsableCredentialsMock.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				finishFetch = resolve;
+			}),
+		);
 		const wrapper = mountModelPanel(config);
 		const picker = wrapper.findComponent({ name: 'AgentModelPicker' });
 		expect(picker.props('canCreateCredential')).toBe(true);
 		expect(picker.props('projectId')).toBe('project-1');
 
 		picker.vm.$emit('credential-created', 'anthropic', 'credential-3');
-		await vi.waitFor(() => expect(selectCredentialMock).toHaveBeenCalled());
+		await flushPromises();
 
 		expect(fetchUsableCredentialsMock).toHaveBeenCalledWith({
 			projectId: 'project-1',
 			forAgent: true,
 		});
-		expect(fetchUsableCredentialsMock.mock.invocationCallOrder[0]).toBeLessThan(
-			selectCredentialMock.mock.invocationCallOrder[0],
-		);
+		// The selection waits for the fetch, or the new credential is not in the list yet.
+		expect(selectCredentialMock).not.toHaveBeenCalled();
+
+		finishFetch();
+		await flushPromises();
+
 		expect(selectCredentialMock).toHaveBeenCalledExactlyOnceWith('anthropic', 'credential-3');
 		expect(wrapper.emitted('update:config')?.at(-1)?.[0]).toEqual({ credential: 'credential-3' });
+	});
+
+	it('saves a credential that the user creates for an Ollama model of the agent', async () => {
+		pickerFlag.value = true;
+		const wrapper = mountModelPanel({ ...config, model: 'ollama/gemma4:latest' });
+
+		wrapper
+			.findComponent({ name: 'AgentModelPicker' })
+			.vm.$emit('credential-created', 'ollama', 'ollama-3');
+		await flushPromises();
+
+		expect(selectCredentialMock).toHaveBeenCalledExactlyOnceWith('ollama', 'ollama-3');
+		expect(wrapper.emitted('update:config')?.at(-1)?.[0]).toEqual({ credential: 'ollama-3' });
 	});
 
 	it('marks the credential as missing only when the agent has no bound credential', () => {
