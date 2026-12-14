@@ -1,6 +1,9 @@
 import { strToU8, zipSync } from 'fflate';
 
-import { AgentSkillImportError, useAgentSkillImport } from '../useAgentSkillImport';
+import {
+	AgentSkillImportError,
+	useAgentSkillImport,
+} from '@/features/agents/composables/useAgentSkillImport';
 
 function skillMarkdown(name: string) {
 	return `---\nname: ${name}\ndescription: ${name} description\n---\nUse ${name}.`;
