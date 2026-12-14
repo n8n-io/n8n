@@ -10,14 +10,13 @@ import type {
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
-	N8nContextMenu,
 	N8nDropdownMenu,
 	N8nIconButton,
 	N8nInlineTextEdit,
 	N8nSettingsLayout,
 	N8nText,
 } from '@n8n/design-system';
-import type { ContextMenuNode, DropdownMenuItemProps } from '@n8n/design-system';
+import type { DropdownMenuItemProps } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
@@ -30,6 +29,7 @@ import AgentChipButton from '@/features/agents/components/AgentChipButton.vue';
 import AgentChipRow from '@/features/agents/components/AgentChipRow.vue';
 import AgentKnowledgeFileModal from '@/features/agents/components/AgentKnowledgeFileModal.vue';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
+import AgentRemovableChip from '@/features/agents/components/AgentRemovableChip.vue';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 import { useAgentConfirmationModal } from '@/features/agents/composables/useAgentConfirmationModal';
 import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
@@ -132,16 +132,6 @@ const badgeResource = computed<KnowledgeCollectionResource | null>(() => {
 });
 
 const collectionsRoute = { name: VIEWS.SETTINGS_CONTEXT_COLLECTIONS };
-
-const fileMenuItems = computed<ContextMenuNode[]>(() => [
-	{
-		type: 'item',
-		id: 'delete',
-		label: i18n.baseText('settings.context.collections.files.delete'),
-		icon: { type: 'icon', value: 'trash-2' },
-		variant: 'destructive',
-	},
-]);
 
 async function goBack() {
 	await router.push(collectionsRoute);
@@ -524,24 +514,23 @@ watch(files, (current) => {
 					:hide-add="!canEdit"
 					@add="fileInput?.click()"
 				>
-					<N8nContextMenu
+					<AgentRemovableChip
 						v-for="file in files"
 						:key="file.id"
-						:items="fileMenuItems"
-						:disabled="!canEdit"
-						@select="deleteFile(file)"
-					>
-						<template #trigger>
-							<AgentChipButton
-								icon="file"
-								:class="$style.filePill"
-								data-test-id="collection-file-pill"
-								@click="openFile(file)"
-							>
-								{{ file.fileName }}
-							</AgentChipButton>
-						</template>
-					</N8nContextMenu>
+						icon="file"
+						:name="file.fileName"
+						:action-label="i18n.baseText('settings.context.collections.files.delete')"
+						:action-aria-label="
+							i18n.baseText('settings.context.collections.files.deleteNamed', {
+								interpolate: { name: file.fileName },
+							})
+						"
+						:removable="canEdit"
+						:class="$style.filePill"
+						data-test-id="collection-file-pill"
+						@open="openFile(file)"
+						@remove="deleteFile(file)"
+					/>
 				</AgentChipRow>
 				<N8nText v-else size="small" color="text-light" data-test-id="collection-files-empty">
 					{{ i18n.baseText('settings.context.collections.files.empty') }}
