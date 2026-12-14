@@ -30,6 +30,7 @@ import {
 	type QuestionAnswer,
 	type QuestionId,
 } from '../questions';
+import { useSkipPublishModal } from '../composables/useSkipPublishModal';
 import { useForceFirstWorkflowStore } from '../stores/forceFirstWorkflow.store';
 import {
 	buildDailyInboxDigestWorkflow,
@@ -135,6 +136,8 @@ const buildWorkflow = () =>
 const workflowName = buildWorkflow().name ?? '';
 const workflowId = ref<string>();
 const versionId = ref<string>();
+// Publishing in this flow does not ask for a version name.
+useSkipPublishModal(workflowId);
 // The saved nodes of the latest update. The canvas shows them in place, because a reload would
 // swap it for a loading view.
 const latestWorkflow = ref<Pick<IWorkflowDb, 'nodes' | 'connections'>>();
