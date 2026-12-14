@@ -248,10 +248,15 @@ export class WorkflowPublicationApplier {
 			new Set(oldTriggerCandidates.map((node) => node.id)),
 			abort,
 		);
-		await this.recordOwnerChange(workflow.id, projects.owner);
+		const columnFailure = await this.recordOwnerChange(workflow.id, projects.owner).then(
+			() => null,
+			(error: unknown) => ensureError(error),
+		);
 
 		let result: PublicationResult;
-		if (newVersion === null) {
+		if (columnFailure !== null) {
+			result = { type: 'failed', error: columnFailure };
+		} else if (newVersion === null) {
 			result = await this.failAfterRemoval(
 				workflow.id,
 				new UserError('Published version not found'),
