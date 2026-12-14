@@ -22,7 +22,8 @@ import { WorkflowHookContextService } from '@/workflow-hook-context.service';
  * The hooks fire for the same operations as `workflow.activate` and
  * `workflow.deactivate`: a user publish, and a user or system unpublish. A
  * user publish that failed and then went live through a retry also fires
- * `workflow.afterActivate`, when the retry applies it. The hooks do not fire
+ * `workflow.afterActivate`, when the retry applies it, unless the outbox
+ * cleanup already deleted the failed record. The hooks do not fire
  * for the other passes that only restore a state (startup, leadership
  * takeover, reconcile, transfer), for system-authored versions, or for an
  * unpublish caused by archiving. A hook failure is logged; the publication

@@ -144,7 +144,9 @@ type ExternalHooksMap = {
 	 * runs on the leader. Needs the workflow publication service, and runs on the
 	 * leader main. A failure is logged and does not change the publication status.
 	 * See `PublicationLifecycleHooks` for when it fires, including a retry that
-	 * applies a failed publish.
+	 * applies a failed publish. A retry that succeeds after the outbox cleanup
+	 * deleted the failed record (`N8N_WORKFLOW_PUBLICATION_OUTBOX_FAILED_RETENTION_HOURS`)
+	 * does not fire it.
 	 */
 	'workflow.afterActivate': [
 		/** Published state: `activeVersionId`, the nodes and the connections belong to the running version. */
