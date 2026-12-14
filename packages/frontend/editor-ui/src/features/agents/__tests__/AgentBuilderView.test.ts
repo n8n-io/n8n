@@ -5961,6 +5961,14 @@ describe('AgentBuilderView — three-column shell', () => {
 		expect(wrapper.findComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(false);
 	});
 
+	it('keeps both the preview and AI dock open before the first resize measurement', async () => {
+		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		const wrapper = await renderView();
+
+		expect(wrapper.findComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(true);
+		expect(wrapper.find('[data-testid="agent-ai-dock"]').exists()).toBe(true);
+	});
+
 	it('hides the AI panel when opening the preview would make the editor too narrow', async () => {
 		const wrapper = await renderView();
 		(wrapper.vm as unknown as { builderContainerWidth: number }).builderContainerWidth = 900;
@@ -8926,6 +8934,17 @@ describe('AgentBuilderView — full-width AI panel', () => {
 		const wrapper = await renderView();
 
 		expect(wrapper.get('[data-testid="agent-ai-dock"]').attributes('data-full-width')).toBe('true');
+	});
+
+	it('should exit full width when toggleAiPanel is invoked', async () => {
+		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
+		const wrapper = await renderView();
+		expect(dockOf(wrapper).attributes('data-full-width')).toBe('true');
+
+		(wrapper.vm as unknown as { toggleAiPanel: () => void }).toggleAiPanel();
+		await nextTick();
+
+		expect(dockOf(wrapper).attributes('data-full-width')).toBeUndefined();
 	});
 
 	it('should be full width before a new agent finishes loading', async () => {

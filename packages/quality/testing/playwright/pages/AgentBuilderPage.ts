@@ -115,50 +115,6 @@ export class AgentBuilderPage extends BasePage {
 		return this.getAssistantChat().getByTestId('instance-ai-handoff-context-chip');
 	}
 
-	getTestAttachIcon(): Locator {
-		return this.getPreviewDock().getByTestId('chat-input-attach-button').locator('[data-icon]');
-	}
-
-	async attachTestFile(filePath: string): Promise<void> {
-		const chooser = this.page.waitForEvent('filechooser');
-		await this.getPreviewDock().getByTestId('chat-input-attach-button').click();
-		await (await chooser).setFiles(filePath);
-	}
-
-	getTestAttachment(name: string): Locator {
-		return this.getComposerFrame('test').getByTitle(name, { exact: true });
-	}
-
-	async removeTestAttachment(): Promise<void> {
-		const removeButton = this.getPreviewDock().getByTestId('attachment-remove');
-		/** The toolbar ignores pointer events until the attachment has hover or focus. */
-		await removeButton.focus();
-		await removeButton.click();
-	}
-
-	async isComposerScrollable(mode: 'build' | 'test'): Promise<boolean> {
-		return await this.getComposer(mode).evaluate(
-			(element) => element.scrollHeight > element.clientHeight,
-		);
-	}
-
-	async getComposerTextInset(mode: 'build' | 'test') {
-		const frame = await this.getComposerFrame(mode).boundingBox();
-		if (!frame) throw new Error('The composer is not visible');
-		return await this.getComposer(mode).evaluate((textarea, bounds) => {
-			const rect = textarea.getBoundingClientRect();
-			const style = getComputedStyle(textarea);
-			return {
-				top: rect.top + Number.parseFloat(style.paddingTop) - bounds.y,
-				left: rect.left + Number.parseFloat(style.paddingLeft) - bounds.x,
-			};
-		}, frame);
-	}
-
-	async dismissBuildAgentAttachment(): Promise<void> {
-		await this.getAssistantChat().getByTestId('instance-ai-handoff-context-chip-dismiss').click();
-	}
-
 	getOpenChatButton(): Locator {
 		return this.page.locator('[data-testid="agent-builder-show-chat"]');
 	}

@@ -691,6 +691,7 @@ function toggleAiPanel() {
 		return;
 	}
 	if (wideChat.value) {
+		setAiPanelFullWidth(false);
 		showConfiguration.value = false;
 		closePreviewDock();
 		return;
