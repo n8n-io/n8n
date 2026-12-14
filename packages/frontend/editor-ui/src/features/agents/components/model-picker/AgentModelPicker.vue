@@ -12,6 +12,7 @@ import {
 	N8nEmptyState,
 	N8nIcon,
 	N8nInput,
+	N8nLoading2,
 	N8nScrollArea,
 	N8nText,
 	type DropdownMenuItemProps,
@@ -24,6 +25,7 @@ import { computed, nextTick, reactive, ref, useTemplateRef } from 'vue';
 import type { AiGatewayBalancePillValue } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import AgentModalMultiStep from '@/features/agents/components/modals/AgentModalMultiStep.vue';
 import ModelSelectorTriggerIcon from '@/features/agents/components/model-selector/ModelSelectorTriggerIcon.vue';
+import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import {
 	getProviderCredentialTypes,
 	type AgentModelOption,
@@ -204,6 +206,13 @@ function selectCredential(credentialId: string) {
 	if (provider) emit('selectCredential', provider, credentialId);
 }
 
+// The name comes from the catalog and the icon from the credential types. Each loads on its own,
+// so the row shows a placeholder until both are in, and then shows them together.
+const credentialTypes = useCredentialTypesLoad();
+const triggerLoading = computed(
+	() => Boolean(props.selected) && (props.isLoading || credentialTypes.isLoading.value),
+);
+
 const featureItems = computed<DropdownMenuItemProps[]>(() =>
 	(Object.keys(MODEL_PICKER_FEATURES) as ModelPickerFeature[]).map((feature) => ({
 		id: feature,
@@ -269,23 +278,31 @@ defineExpose({ open: openPicker });
 			<!-- The button covers the row, so a click anywhere but the credential opens the dialog. -->
 			<button
 				type="button"
-				:class="$style.open"
+				:class="[$style.open, triggerLoading && $style.openLoading]"
 				:disabled="props.disabled"
 				data-testid="agent-model-picker-trigger"
 				@click="openPicker"
 			>
-				<ModelSelectorTriggerIcon :credential-type-name="triggerIconCredentialType" />
-				<N8nText size="small" bold :class="$style.selectedName">
-					{{
-						selectedModel?.name ??
-						props.selected?.name ??
-						i18n.baseText('agents.modelSelector.defaultLabel')
-					}}
-				</N8nText>
+				<N8nLoading2
+					v-if="triggerLoading"
+					variant="text"
+					:class="$style.triggerLoading"
+					data-testid="agent-model-picker-trigger-loading"
+				/>
+				<template v-else>
+					<ModelSelectorTriggerIcon :credential-type-name="triggerIconCredentialType" />
+					<N8nText size="small" bold :class="$style.selectedName">
+						{{
+							selectedModel?.name ??
+							props.selected?.name ??
+							i18n.baseText('agents.modelSelector.defaultLabel')
+						}}
+					</N8nText>
+				</template>
 			</button>
 
 			<N8nDropdownMenu
-				v-if="props.selected && credentialLabel"
+				v-if="!triggerLoading && props.selected && credentialLabel"
 				:items="credentialItems"
 				:disabled="props.disabled || credentialItems.length === 0"
 				placement="bottom-start"
@@ -557,6 +574,16 @@ defineExpose({ open: openPicker });
 	&:disabled {
 		cursor: not-allowed;
 	}
+}
+
+/* While loading, the button fills the row, so the placeholder has a width. */
+.openLoading {
+	flex: 1;
+}
+
+.triggerLoading {
+	flex: 1;
+	max-width: 50%;
 }
 
 .selectedName {
