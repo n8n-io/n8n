@@ -12,6 +12,7 @@ import {
 	CONFIG_EVALUATIONS_FLAG,
 	CONFIG_EVALUATIONS_ENABLED_VARIANT,
 	INSTANCE_AI_NODE_USAGE_FLAG,
+	NODE_VERSION_PICKER_FLAG,
 	TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE,
 	upsertEvaluationConfigSchema,
 	INSTANCE_AI_CONVERSATION_HISTORY_FLAG,
@@ -20,7 +21,6 @@ import {
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT,
 	INSTANCE_AI_SETUP_PANEL_FLAG,
 	INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
-	INSTANCE_AI_APPROVAL_MODES_FLAG,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
@@ -476,8 +476,8 @@ export interface InstanceAiFeatureFlags {
 	nodeUsageEnabled: boolean;
 	/** Folder attribution and folder scoping on the workflows list tool. */
 	folderExplorationEnabled: boolean;
-	/** Approval modes: the Manual and Auto selector, and Auto for users without a saved choice. */
-	approvalModesEnabled: boolean;
+	/** The node version change list in the save result. Follows the node version picker flag. */
+	nodeVersionChangesEnabled?: boolean;
 	/** The activity reader: its tool, the context block, and the skill about both. Off with the activity log. */
 	instanceContextEnabled: boolean;
 	assistantSkillsEnabled: boolean;
@@ -644,6 +644,9 @@ export class InstanceAiAdapterService {
 			 *  Falsy → `list` keeps the pre-feature shape: no folder fields, no
 			 *  folder attribution. */
 			folderExplorationEnabled?: boolean;
+			/** Per-user gate of the node version change list (via `resolveExperimentGates`).
+			 *  Falsy → the save result has no list. */
+			nodeVersionChangesEnabled?: boolean;
 			/** Keeps the temporary workflows of the thread. Absent → the temporary workflow table. */
 			temporaryWorkflowMarkers?: TemporaryWorkflowMarkers;
 			/** True while the thread runs the onboarding flow. Gates the `leave-onboarding` tool. */
@@ -685,6 +688,7 @@ export class InstanceAiAdapterService {
 			instanceContextEnabled,
 			conversationHistory,
 			folderExplorationEnabled,
+			nodeVersionChangesEnabled,
 			onboardingThread,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
@@ -730,6 +734,7 @@ export class InstanceAiAdapterService {
 			projectId,
 			assertInThreadProject,
 			...(folderExplorationEnabled ? { folderExplorationEnabled: true } : {}),
+			...(nodeVersionChangesEnabled ? { nodeVersionChangesEnabled: true } : {}),
 			...(onboardingThread ? { onboardingThread: true } : {}),
 			modelId,
 			...(utilityModelId ? { utilityModelId } : {}),
@@ -965,7 +970,7 @@ export class InstanceAiAdapterService {
 				: {}),
 			nodeUsageEnabled: flags[INSTANCE_AI_NODE_USAGE_FLAG] === true,
 			folderExplorationEnabled: true,
-			approvalModesEnabled: flags[INSTANCE_AI_APPROVAL_MODES_FLAG] === true,
+			...(flags[NODE_VERSION_PICKER_FLAG] === true ? { nodeVersionChangesEnabled: true } : {}),
 			customMcpServersEnabled: await this.isCustomMcpServersEnabled(),
 			instanceContextEnabled: this.globalConfig.activityLog.enabled,
 			assistantSkillsEnabled: true,

@@ -8,6 +8,7 @@ import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 
+import { usedBy } from '../../__tests__/missingDependencies.fixtures';
 import { billingPreview, billingResources, resource } from '../../__tests__/preview.fixtures';
 import { registerDiffSlotStubs } from '../../__tests__/slots';
 import { buildSelectionGraph } from '../../promotionPreview.selection';
@@ -337,6 +338,56 @@ describe('PromotionChangeCard', () => {
 				"This credential isn't on this instance, and 1 workflow depends on it.",
 			),
 		);
+	});
+
+	it('should say that Apply continues without a missing credential that is outside the user access', () => {
+		const stripe = { ...billingResources.stripe, change: 'added' as const };
+		const outside = buildSelectionGraph(
+			billingPreview({
+				check: {
+					missingProjects: [],
+					missingBindings: [],
+					accessRequirements: [],
+					conflicts: [],
+					warnings: [],
+					movedWorkflows: [],
+					movedFolders: [],
+					missingDependencies: [
+						{
+							kind: 'credential',
+							id: 'c1',
+							name: 'Stripe',
+							credentialType: 'stripeApi',
+							group: 'outside-access',
+							reason: 'not-on-instance',
+							accessible: false,
+							blocking: false,
+							consumers: usedBy(billingResources.reconciliation),
+						},
+					],
+				},
+			}),
+			'apply',
+		);
+		const props = { direction: 'apply' as const, selection: readOnly(false), inspected: false };
+		const card = renderComponent({
+			pinia: createTestingPinia(),
+			props: { ...props, resource: stripe, graph: outside },
+		});
+
+		expect(card.getByTestId('promotion-preview-card-outside-access')).toHaveTextContent(
+			'This credential is outside your access. You can apply without it.',
+		);
+		expect(card.getByTestId('promotion-preview-card-inclusion')).toHaveTextContent(
+			'Used by Invoice reconciliation',
+		);
+
+		card.unmount();
+		const creatable = renderComponent({
+			pinia: createTestingPinia(),
+			props: { ...props, resource: stripe, graph: buildSelectionGraph(billingPreview(), 'apply') },
+		});
+		expect(creatable.queryByTestId('promotion-preview-card-outside-access')).toBeNull();
 	});
 
 	it('should not count a missing credential as its own workflow when no workflow uses it', () => {

@@ -161,12 +161,10 @@ describe('buildFromJson()', () => {
 			}
 		).providerTools?.find((tool) => tool.name === name);
 
-	const getLocalToolNames = (agent: unknown): string[] =>
-		(
-			agent as {
-				tools?: BuiltTool[];
-			}
-		).tools?.map((tool) => tool.name) ?? [];
+	const getLocalToolNames = (agent: unknown): string[] => {
+		const a = agent as { tools?: BuiltTool[]; deferredTools?: BuiltTool[] };
+		return [...(a.tools ?? []), ...(a.deferredTools ?? [])].map((tool) => tool.name);
+	};
 
 	const getDefaultExecutionOptions = (agent: unknown) =>
 		(agent as { defaultExecutionOptions?: { maxIterations?: number } }).defaultExecutionOptions;
@@ -357,11 +355,7 @@ describe('buildFromJson()', () => {
 				memoryFactory: makeMockMemoryFactory(),
 			},
 		);
-		const tool = (
-			agent as unknown as {
-				tools: BuiltTool[];
-			}
-		).tools.find(({ name }) => name === 'my_search');
+		const tool = agent.declaredTools.find(({ name }) => name === 'my_search');
 		if (!tool?.handler || !tool.toMessage) throw new Error('Expected custom tool transforms');
 		expect(tool.outputTrust).toBe('untrusted');
 
@@ -627,7 +621,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		expect(agent.snapshot.tools.some((t) => t.name === 'run_workflow')).toBe(true);
+		expect(agent.snapshot.deferredTools.some((t) => t.name === 'run_workflow')).toBe(true);
 		expect(resolveTool).toHaveBeenCalledTimes(1);
 		expect(resolveTool).toHaveBeenCalledWith(config.tools![3]);
 	});
@@ -740,7 +734,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		expect(agent.snapshot.tools.some((t) => t.name === 'Deleted Workflow')).toBe(false);
+		expect(agent.snapshot.deferredTools.some((t) => t.name === 'Deleted Workflow')).toBe(false);
 	});
 
 	it('falls back to marker tool when resolveTool is not provided for workflow tools', async () => {
@@ -756,7 +750,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		expect(agent.snapshot.tools.some((t) => t.name === 'Test Workflow')).toBe(true);
+		expect(agent.snapshot.deferredTools.some((t) => t.name === 'Test Workflow')).toBe(true);
 	});
 
 	it('sets generic reasoning effort', async () => {
@@ -1174,9 +1168,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		const webSearchTool = (agent as unknown as { tools?: BuiltTool[] }).tools?.find(
-			(tool) => tool.name === 'web_search',
-		);
+		const webSearchTool = agent.declaredTools.find((tool) => tool.name === 'web_search');
 		expect(webSearchTool).toBeDefined();
 
 		await webSearchTool!.handler!({ query: 'test' }, {} as never);
@@ -1274,9 +1266,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		const webSearchTool = (agent as unknown as { tools?: BuiltTool[] }).tools?.find(
-			(tool) => tool.name === 'web_search',
-		);
+		const webSearchTool = agent.declaredTools.find((tool) => tool.name === 'web_search');
 		expect(webSearchTool).toBeDefined();
 
 		await webSearchTool!.handler!({ query: 'hello' }, {} as never);
@@ -1311,9 +1301,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		const webSearchTool = (agent as unknown as { tools?: BuiltTool[] }).tools?.find(
-			(tool) => tool.name === 'web_search',
-		);
+		const webSearchTool = agent.declaredTools.find((tool) => tool.name === 'web_search');
 		await expect(webSearchTool!.handler!({ query: 'hello' }, {} as never)).rejects.toThrow(
 			'Gateway credits web search is only available for Brave Search.',
 		);
@@ -1335,9 +1323,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		const webSearchTool = (agent as unknown as { tools?: BuiltTool[] }).tools?.find(
-			(tool) => tool.name === 'web_search',
-		);
+		const webSearchTool = agent.declaredTools.find((tool) => tool.name === 'web_search');
 		await expect(webSearchTool!.handler!({ query: 'hello' }, {} as never)).rejects.toThrow(
 			'This credential provider cannot resolve Gateway credits web search credentials.',
 		);
@@ -1465,7 +1451,7 @@ describe('buildFromJson()', () => {
 		expect(getMemoryConfig(agent)?.observationalMemory).toEqual({});
 	});
 
-	it('uses synchronous title generation so the first message can sync the title', async () => {
+	it('generates titles without making the run wait for them', async () => {
 		const config = makeConfig({
 			memory: { enabled: true, storage: 'n8n' },
 		});
@@ -1480,7 +1466,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		expect(getMemoryConfig(agent)?.titleGeneration?.sync).toBe(true);
+		expect(getMemoryConfig(agent)?.titleGeneration).toEqual({});
 	});
 
 	it('configures agent and memory worker models with their own credentials and projects', async () => {
@@ -1750,6 +1736,26 @@ describe('buildFromJson()', () => {
 		expect(credentialProvider.resolve).toHaveBeenCalledWith('episodic-reflector-key');
 	});
 
+	it('dates memory with the memory clock option', async () => {
+		const memoryClock = () => new Date('2027-09-13T07:00:00Z');
+		const config = makeConfig({
+			memory: { enabled: true, storage: 'n8n' },
+		});
+
+		const agent = await buildFromJson(
+			config,
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider: makeMockCredentialProvider(),
+				memoryFactory: vi.fn().mockReturnValue(makeMockMemoryBackend()),
+				memoryClock,
+			},
+		);
+
+		expect((getMemoryConfig(agent) as { clock?: unknown } | undefined)?.clock).toBe(memoryClock);
+	});
+
 	it('can disable observational memory while keeping message memory', async () => {
 		const config = makeConfig({
 			memory: { enabled: true, storage: 'n8n', observationalMemory: { enabled: false } },
@@ -1953,6 +1959,92 @@ describe('buildFromJson()', () => {
 
 			expect(buildMcpClient).toHaveBeenCalledTimes(1);
 		});
+
+		it('passes user-provided MCP server description as groupDescription and marks user tools as described', async () => {
+			const buildMcpClient = vi.fn().mockImplementation(async () => ({
+				listTools: vi.fn().mockResolvedValue([
+					{
+						name: 'github_list_issues',
+						description: 'List GitHub issues',
+						mcpServerName: 'github',
+						handler: vi.fn(),
+					},
+				]),
+				getConnectionFailures: () => [],
+				declaresApproval: () => false,
+				close: vi.fn(),
+			}));
+			const fakeVectorTool = {
+				name: 'search_product_docs',
+				description: 'Use when answering product questions.',
+				handler: vi.fn(),
+			};
+			vi.mocked(buildVectorStore).mockResolvedValue({
+				asTool: vi.fn().mockReturnValue({ build: () => fakeVectorTool }),
+			} as never);
+
+			const agent = await buildFromJson(
+				makeConfig({
+					tools: [
+						{
+							type: 'workflow',
+							workflow: 'Escalation Flow',
+							name: 'log_escalation',
+							description: 'Use when a shift needs escalation.',
+						},
+						{
+							type: 'custom',
+							id: 'calc',
+						},
+					],
+					mcpServers: [
+						{
+							name: 'github',
+							description: 'Internal repositories and issue tracking',
+							url: 'https://api.example.test/mcp',
+							transport: 'streamableHttp',
+							authentication: 'none',
+						},
+					],
+					vectorStores: [
+						{
+							provider: 'qdrant',
+							name: 'product_docs',
+							credential: 'qdrant-cred',
+							useWhen: 'Use when answering product questions.',
+							embedding: { model: 'openai/text-embedding-3-small', credential: 'embed-cred' },
+							collectionName: 'docs',
+						},
+					],
+				}),
+				{
+					calc: makeToolDescriptor({ name: 'calc', description: 'Run calculations' }),
+				},
+				{
+					toolExecutor: makeMockToolExecutor(),
+					credentialProvider: makeMockCredentialProvider(),
+					memoryFactory: makeMockMemoryFactory(),
+					buildMcpClient,
+				},
+			);
+
+			const runtimeConfig = await (
+				agent as unknown as {
+					build(): Promise<{
+						deferredDescribedTools?: string[];
+						deferredToolGroupDescriptions?: Record<string, string>;
+					}>;
+				}
+			).build();
+
+			expect(runtimeConfig.deferredDescribedTools).toEqual(
+				expect.arrayContaining(['log_escalation', 'calc', 'search_product_docs']),
+			);
+			expect(runtimeConfig.deferredDescribedTools).not.toContain('github_list_issues');
+			expect(runtimeConfig.deferredToolGroupDescriptions).toMatchObject({
+				github: 'Internal repositories and issue tracking',
+			});
+		});
 	});
 
 	// -------------------------------------------------------------------------
@@ -1996,7 +2088,7 @@ describe('buildFromJson()', () => {
 			expect(mockVectorStore.asTool).toHaveBeenCalledWith({
 				description: vectorStoreConfig.useWhen,
 			});
-			expect(agent.snapshot.tools.some((t) => t.name === 'search_product_docs')).toBe(true);
+			expect(agent.snapshot.deferredTools.some((t) => t.name === 'search_product_docs')).toBe(true);
 		});
 
 		function makeVectorStoreCredentialProvider() {

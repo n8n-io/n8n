@@ -839,6 +839,40 @@ describe('registerSubAgentJob', () => {
 		);
 	});
 
+	it.each([
+		['the user stops all jobs', true],
+		['the session ends', false],
+	])(
+		'tells the parent about a job that registers after a cancel only when %s',
+		async (_, byUser) => {
+			const { service, jobRepository } = setup();
+			const wakeService = mock<AgentWakeService>();
+			Container.set(AgentWakeService, wakeService);
+			const inserted = createDeferredPromise<boolean>();
+			jobRepository.insertSubAgentJobIfCapacity.mockReturnValue(inserted.promise);
+			const registration = service.registerSubAgentJob(registerParams);
+
+			await service.cancelForSession('agent-1', 'thread-1', { wakeParent: byUser });
+			jobRepository.findByParentThread.mockResolvedValue([makeJob()]);
+			jobRepository.settleIfActive.mockResolvedValue(true);
+			inserted.resolve(true);
+			await registration;
+
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				'job-1',
+				{ status: 'cancelled' },
+				undefined,
+			);
+			if (byUser) {
+				expect(wakeService.requestWake).toHaveBeenCalledWith('thread-1');
+				expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+			} else {
+				expect(wakeService.requestWake).not.toHaveBeenCalled();
+				expect(jobRepository.markMailConsumed).toHaveBeenCalled();
+			}
+		},
+	);
+
 	it.each([false, true])(
 		'handles a delayed registration after foreground Stop (cancel all: %s)',
 		async (cancelAll) => {
@@ -1203,6 +1237,8 @@ describe('result consumption updates', () => {
 });
 
 describe('cancel', () => {
+	afterEach(() => Container.reset());
+
 	it('tells that the run of a suspended sub-agent job ended when the job is cancelled', async () => {
 		const { service, jobRepository, eventService } = setup();
 		const job = makeJob({ id: 'suspended', status: 'suspended', childThreadId: 'child-thread-9' });
@@ -1334,6 +1370,99 @@ describe('cancel', () => {
 
 		expect(await service.cancel('thread-1', 'job-1')).toBe('cancelled');
 		expect(controller.signal.aborted).toBe(true);
+	});
+
+	describe('cancelForUser', () => {
+		it('cancels the job, keeps its result for the parent and requests a wake', async () => {
+			const { service, jobRepository } = setup();
+			jobRepository.findByParentThread.mockResolvedValue([makeJob()]);
+			jobRepository.settleIfActive.mockResolvedValue(true);
+			const wakeService = mock<AgentWakeService>();
+			Container.set(AgentWakeService, wakeService);
+			const controller = new AbortController();
+			service.registerAbortController('job-1', controller);
+
+			expect(await service.cancelForUser('agent-1', 'thread-1', 'job-1')).toBe('cancelled');
+			expect(jobRepository.findByParentThread).toHaveBeenCalledWith('thread-1', ['job-1']);
+			expect(controller.signal.aborted).toBe(true);
+			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+			expect(wakeService.requestWake).toHaveBeenCalledWith('thread-1');
+		});
+
+		it('keeps the result of a stopped workflow job for the parent and requests a wake', async () => {
+			const { service, jobRepository } = setup();
+			jobRepository.findByParentThread.mockResolvedValue([makeWorkflowJob()]);
+			jobRepository.settleIfActive.mockResolvedValue(true);
+			const executionService = mock<ExecutionService>();
+			Container.set(ExecutionService, executionService);
+			const wakeService = mock<AgentWakeService>();
+			Container.set(AgentWakeService, wakeService);
+
+			expect(await service.cancelForUser('agent-1', 'thread-1', 'wf-job-1')).toBe('cancelled');
+			expect(executionService.stop).toHaveBeenCalledWith('exec-1', ['workflow-1']);
+			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+			expect(wakeService.requestWake).toHaveBeenCalledWith('thread-1');
+		});
+
+		it('does not find a job that the thread does not have', async () => {
+			const { service, jobRepository } = setup();
+			jobRepository.findByParentThread.mockResolvedValue([]);
+
+			expect(await service.cancelForUser('agent-1', 'thread-1', 'job-1')).toBe('not-found');
+			expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
+		});
+
+		it('does not find a job of another agent', async () => {
+			const { service, jobRepository } = setup();
+			jobRepository.findByParentThread.mockResolvedValue([makeJob({ parentAgentId: 'other' })]);
+
+			expect(await service.cancelForUser('agent-1', 'thread-1', 'job-1')).toBe('not-found');
+			expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['the user stops all jobs', true],
+			['the session ends', false],
+		])('cancels the active jobs of the agent when %s', async (_, byUser) => {
+			const { service, jobRepository } = setup();
+			const jobs = [
+				makeJob({ id: 'running' }),
+				makeJob({ id: 'suspended', status: 'suspended' }),
+				makeJob({ id: 'done', status: 'completed' }),
+				makeJob({ id: 'other-agent', parentAgentId: 'other-agent' }),
+			];
+			jobRepository.findByParentThread.mockImplementation(async (_threadId, ids) =>
+				ids ? jobs.filter(({ id }) => ids.includes(id)) : jobs,
+			);
+			jobRepository.settleIfActive.mockResolvedValue(true);
+			const wakeService = mock<AgentWakeService>();
+			Container.set(AgentWakeService, wakeService);
+
+			await service.cancelForSession('agent-1', 'thread-1', { wakeParent: byUser });
+
+			expect(jobRepository.settleIfActive.mock.calls.map(([id]) => id)).toEqual([
+				'running',
+				'suspended',
+			]);
+			// A stop by the user keeps the results, so the wake tells the parent agent.
+			if (byUser) {
+				expect(wakeService.requestWake).toHaveBeenCalledWith('thread-1');
+				expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+			} else {
+				expect(wakeService.requestWake).not.toHaveBeenCalled();
+				expect(jobRepository.markMailConsumed).toHaveBeenCalled();
+			}
+		});
+
+		it('requests no wake for a job that already ended', async () => {
+			const { service, jobRepository } = setup();
+			jobRepository.findByParentThread.mockResolvedValue([makeJob({ status: 'completed' })]);
+			const wakeService = mock<AgentWakeService>();
+			Container.set(AgentWakeService, wakeService);
+
+			expect(await service.cancelForUser('agent-1', 'thread-1', 'job-1')).toBe('already-settled');
+			expect(wakeService.requestWake).not.toHaveBeenCalled();
+		});
 	});
 
 	it('still reports cancelled when the pubsub relay fails — the row is already claimed', async () => {

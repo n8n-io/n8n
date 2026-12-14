@@ -260,6 +260,11 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		return settings.value?.envManaged?.[key] ?? false;
 	}
 
+	/** Whether an env var sets this approval setting, so admins can't change it. */
+	function isEnvManagedPermission(key: keyof InstanceAiPermissions): boolean {
+		return settings.value?.envManaged?.permissions?.includes(key) ?? false;
+	}
+
 	function setField<K extends keyof InstanceAiAdminSettingsUpdateRequest>(
 		key: K,
 		value: InstanceAiAdminSettingsUpdateRequest[K],
@@ -278,6 +283,8 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 	}
 
 	function setPermission(key: keyof InstanceAiPermissions, value: InstanceAiPermissionMode): void {
+		// The server refuses another value for an approval setting that an env var sets.
+		if (isEnvManagedPermission(key)) return;
 		const existing = draft.permissions ?? {};
 		draft.permissions = { ...existing, [key]: value };
 	}
@@ -294,11 +301,10 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 
 	/** The user's approval mode. Manual until the server says otherwise. */
 	const approvalMode = ref<InstanceAiApprovalMode>('manual');
-	/** Whether the user can pick an approval mode. */
-	const approvalModesAvailable = ref(false);
 	/** The last mode that the server confirmed. A failed save shows it again. */
 	let savedApprovalMode: InstanceAiApprovalMode = 'manual';
-	let preferencesLoaded = false;
+	/** Whether the mode came from the server. Before that, `approvalMode` is a placeholder. */
+	const preferencesLoaded = ref(false);
 	/** The load in progress. Callers share it, so a page with several selectors sends one request. */
 	let preferencesRequest: Promise<void> | undefined;
 	/** Counts the saves of the mode, so that a response older than the last save changes nothing. */
@@ -310,14 +316,13 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		const savesAtStart = approvalModeSaves;
 		try {
 			const preferences = await fetchUserPreferences(rootStore.restApiContext);
-			preferencesLoaded = true;
+			preferencesLoaded.value = true;
 			if (savesAtStart !== approvalModeSaves) return;
 			savedApprovalMode = preferences.approvalMode;
 			approvalMode.value = preferences.approvalMode;
-			approvalModesAvailable.value = preferences.approvalModesAvailable;
 		} catch {
 			// Without preferences the chat shows no mode selector. Runs still use the saved mode.
-			preferencesLoaded = false;
+			// A failed reload keeps the mode of the last load.
 		}
 	}
 
@@ -332,7 +337,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 	 * load, this also lets the selector come back.
 	 */
 	async function ensurePreferences(): Promise<void> {
-		if (!preferencesLoaded) await fetchPreferences();
+		if (!preferencesLoaded.value) await fetchPreferences();
 	}
 
 	/** Saves the approval mode. The next run uses it. Returns whether the save succeeded. */
@@ -350,7 +355,6 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 			savedApprovalMode = preferences.approvalMode;
 			if (save !== approvalModeSaves) return true;
 			approvalMode.value = preferences.approvalMode;
-			approvalModesAvailable.value = preferences.approvalModesAvailable;
 			return true;
 		} catch (error) {
 			if (save === approvalModeSaves) approvalMode.value = savedApprovalMode;
@@ -537,6 +541,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		persistEnabled,
 		setField,
 		isEnvManagedSwitch,
+		isEnvManagedPermission,
 		setPermission,
 		getPermission,
 		isInstanceAiDisabled,
@@ -562,7 +567,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		verifySearch,
 		// Per-user preferences
 		approvalMode,
-		approvalModesAvailable,
+		preferencesLoaded,
 		fetchPreferences,
 		ensurePreferences,
 		setApprovalMode,
