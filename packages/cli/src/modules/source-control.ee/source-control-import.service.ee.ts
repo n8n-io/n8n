@@ -75,6 +75,7 @@ import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { isUniqueConstraintError } from '@/response-helper';
 import { ProjectService } from '@/services/project.service.ee';
+import { OwnershipService } from '@/services/ownership.service';
 import { TagService } from '@/services/tag.service';
 import { assertNever } from '@/utils';
 import { validateWorkflowNodeGroups, sanitizeNodeGroupDescriptions } from '@/workflow-helpers';
@@ -227,6 +228,7 @@ export class SourceControlImportService {
 		private readonly workflowIndexService: WorkflowIndexService,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly projectService: ProjectService,
+		private readonly ownershipService: OwnershipService,
 	) {
 		this.gitFolder = path.join(instanceSettings.n8nFolder, SOURCE_CONTROL_GIT_FOLDER);
 		this.workflowExportFolder = path.join(this.gitFolder, SOURCE_CONTROL_WORKFLOW_EXPORT_FOLDER);
@@ -1096,6 +1098,11 @@ export class SourceControlImportService {
 			targetOwnerProject.id,
 		);
 		if (moved) {
+			try {
+				await this.ownershipService.invalidateWorkflowProjectCacheByIds([id]);
+			} catch (error) {
+				this.logger.error(`Failed to delete the owner cache entry of workflow ${id}`, { error });
+			}
 			await this.workflowMutationHooks.afterWorkflowsTransferred([id], null);
 		}
 

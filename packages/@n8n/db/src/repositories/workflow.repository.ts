@@ -457,27 +457,59 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		ctx: OperationContext,
 	): Promise<boolean> {
 		const manager = this.managerFor(ctx);
-		const ownerQuery = manager
-			.createQueryBuilder()
-			.subQuery()
-			.select('shared.workflowId')
-			.from(SharedWorkflow, 'shared')
-			.where('shared.role = :ownerRole')
-			.andWhere('shared.projectId = :projectId');
-		// On Postgres the owner row lock waits for an open move of the workflow and then reads its result.
-		const ownedByProject =
-			this.globalConfig.database.type === 'postgresdb'
-				? ownerQuery.setLock('pessimistic_read').getQuery()
-				: ownerQuery.getQuery();
 		const { affected } = await manager
 			.createQueryBuilder()
 			.update(WorkflowEntity)
 			// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
 			.set({ active: false, activeVersionId: null, updatedAt })
 			.where({ id: workflowId, activeVersionId: versionId })
-			.andWhere(`id IN ${ownedByProject}`, { ownerRole: 'workflow:owner', projectId })
+			.andWhere(`id IN ${this.ownedByProjectQuery(manager)}`, {
+				ownerRole: 'workflow:owner',
+				projectId,
+				ownedWorkflowId: workflowId,
+			})
 			.execute();
 		return (affected ?? 0) > 0;
+	}
+
+	/** Sets `versionId` as the active version only while `projectId` owns the workflow, and returns whether it did. */
+	async publishVersionOwnedBy(
+		workflowId: string,
+		versionId: string,
+		projectId: string,
+		updatedAt: Date,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		const manager = this.managerFor(ctx);
+		const { affected } = await manager
+			.createQueryBuilder()
+			.update(WorkflowEntity)
+			// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
+			.set({ active: true, activeVersionId: versionId, updatedAt })
+			.where({ id: workflowId })
+			.andWhere(`id IN ${this.ownedByProjectQuery(manager)}`, {
+				ownerRole: 'workflow:owner',
+				projectId,
+				ownedWorkflowId: workflowId,
+			})
+			.execute();
+		return (affected ?? 0) > 0;
+	}
+
+	/** The id `:ownedWorkflowId` while `:projectId` owns that workflow with `:ownerRole`. */
+	private ownedByProjectQuery(manager: EntityManager): string {
+		const ownerQuery = manager
+			.createQueryBuilder()
+			.subQuery()
+			.select('shared.workflowId')
+			.from(SharedWorkflow, 'shared')
+			.where('shared.role = :ownerRole')
+			.andWhere('shared.projectId = :projectId')
+			.andWhere('shared.workflowId = :ownedWorkflowId');
+		// On Postgres the owner row lock waits for an open move of the workflow and then reads its result.
+		return this.globalConfig.database.type === 'postgresdb'
+			? ownerQuery.setLock('pessimistic_read').getQuery()
+			: ownerQuery.getQuery();
 	}
 
 	async updateContent(

@@ -2115,15 +2115,11 @@ describe('WorkflowService', () => {
 			externalHooksMock.run.mockResolvedValue(undefined);
 
 			const trx = mock<EntityManager>();
-			const managerMock = mock<EntityManager>();
-			(managerMock.transaction as unknown as Mock).mockImplementation(
-				async (runInTransaction: (entityManager: EntityManager) => Promise<unknown>) =>
-					await runInTransaction(trx),
+			const trxCtx = { trx: mock<Transaction>() };
+			workflowRepositoryMock.runInTransaction.mockImplementation(
+				async (_ctx, runInTransaction) => await runInTransaction(trx, trxCtx),
 			);
-			Object.defineProperty(workflowRepositoryMock, 'manager', {
-				value: managerMock,
-				configurable: true,
-			});
+			workflowRepositoryMock.publishVersionOwnedBy.mockResolvedValue(true);
 
 			const addToActiveWorkflowManagerSpy = vi.spyOn(
 				workflowService as never,
@@ -2136,11 +2132,13 @@ describe('WorkflowService', () => {
 				versionId: TARGET_VERSION_ID,
 			});
 
-			// activeVersionId + active are updated inside the transaction
-			expect(trx.update).toHaveBeenCalledWith(
-				WorkflowEntity,
-				{ id: WORKFLOW_ID },
-				expect.objectContaining({ active: true, activeVersionId: TARGET_VERSION_ID }),
+			// the active version is written only while the checked project owns the workflow
+			expect(workflowRepositoryMock.publishVersionOwnedBy).toHaveBeenCalledWith(
+				WORKFLOW_ID,
+				TARGET_VERSION_ID,
+				'project-1',
+				workflow.updatedAt,
+				trxCtx,
 			);
 			// the outbox record is enqueued in the same transaction
 			expect(outboxRepositoryMock.enqueue).toHaveBeenCalledWith(
@@ -2190,15 +2188,10 @@ describe('WorkflowService', () => {
 
 		describe('login id', () => {
 			const arrangeOutboxTransaction = () => {
-				const managerMock = mock<EntityManager>();
-				(managerMock.transaction as unknown as Mock).mockImplementation(
-					async (runInTransaction: (entityManager: EntityManager) => Promise<unknown>) =>
-						await runInTransaction(mock<EntityManager>()),
+				workflowRepositoryMock.runInTransaction.mockImplementation(
+					async (ctx, runInTransaction) => await runInTransaction(mock<EntityManager>(), ctx),
 				);
-				Object.defineProperty(workflowRepositoryMock, 'manager', {
-					value: managerMock,
-					configurable: true,
-				});
+				workflowRepositoryMock.publishVersionOwnedBy.mockResolvedValue(true);
 			};
 
 			test.each([

@@ -63,6 +63,7 @@ import type { PolicyEnforcementService } from '@/policy/policy-enforcement.servi
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { type ProjectService, TeamProjectOverQuotaError } from '@/services/project.service.ee';
 import type { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
+import type { OwnershipService } from '@/services/ownership.service';
 import type { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 import type { WorkflowMutationHooksProxy, WorkflowPublishGuardProxy } from '@n8n/backend-services';
 
@@ -104,6 +105,7 @@ describe('SourceControlImportService', () => {
 	const workflowHistoryService = mock<WorkflowHistoryService>();
 	const workflowPublishGuard = mock<WorkflowPublishGuardProxy>();
 	const workflowMutationHooks = mock<WorkflowMutationHooksProxy>();
+	const ownershipService = mock<OwnershipService>();
 	const dataTableRepository = mock<DataTableRepository>();
 	const dataTableColumnRepository = mock<DataTableColumnRepository>();
 	const dataTableDDLService = mock<DataTableDDLService>();
@@ -171,6 +173,7 @@ describe('SourceControlImportService', () => {
 		mock(),
 		moduleRegistry,
 		projectService,
+		ownershipService,
 	);
 
 	const globMock = fastGlob.default as unknown as Mock<(...args: string[]) => Promise<string[]>>;
@@ -1033,6 +1036,21 @@ describe('SourceControlImportService', () => {
 					'workflow1',
 					'project1',
 				);
+				expect(workflowMutationHooks.afterWorkflowsTransferred).toHaveBeenCalledExactlyOnceWith(
+					['workflow1'],
+					null,
+				);
+			});
+
+			it('fires the transfer hook when the owner cache delete fails', async () => {
+				const candidates = setupPull({ existing: {} });
+				sharedWorkflowRepository.syncImportedWorkflowOwner.mockResolvedValueOnce(true);
+				ownershipService.invalidateWorkflowProjectCacheByIds.mockRejectedValueOnce(
+					new Error('Redis unavailable'),
+				);
+
+				await service.importWorkflowFromWorkFolder(candidates, mockUserId);
+
 				expect(workflowMutationHooks.afterWorkflowsTransferred).toHaveBeenCalledExactlyOnceWith(
 					['workflow1'],
 					null,
