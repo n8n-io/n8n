@@ -98,11 +98,12 @@ function toPlainQueryText(text: string): string {
 /**
  * Short form of a tool call: the tool name and the top-level input keys.
  * A `call_tool` call names the tool it runs and that tool's argument keys.
+ * The model writes that name, so it gets the same cleanup as other query text.
  */
 function describeToolCall(toolName: string, input: unknown): string {
 	const call = unwrapToolCatalogCall(toolName, isRecord(input) ? input : {});
 	const keys = Object.keys(call.args);
-	return keys.length ? `${call.toolName} with ${keys.join(', ')}` : call.toolName;
+	return toPlainQueryText(keys.length ? `${call.toolName} with ${keys.join(', ')}` : call.toolName);
 }
 
 export { detectJustLoadedSkills, detectLoadedSkills };

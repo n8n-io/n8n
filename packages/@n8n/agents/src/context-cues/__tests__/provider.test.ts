@@ -128,6 +128,11 @@ describe('buildContextCueQuery', () => {
 			'Called run',
 		],
 		[
+			'the tool it runs, without markup or line breaks',
+			{ tool: '<b>run</b>\nnow', arguments: { query: 'slack' } },
+			'Called run now with query',
+		],
+		[
 			'call_tool itself, when the tool name is empty',
 			{ tool: '', arguments: { query: 'slack' } },
 			'Called call_tool with tool, arguments',
