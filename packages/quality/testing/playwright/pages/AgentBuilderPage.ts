@@ -105,12 +105,6 @@ export class AgentBuilderPage extends BasePage {
 		return (mode === 'build' ? this.getAssistantChat() : this.getPreviewDock()).locator('textarea');
 	}
 
-	getComposerFrame(mode: 'build' | 'test'): Locator {
-		return (mode === 'build' ? this.getAssistantChat() : this.getPreviewDock()).getByTestId(
-			'chat-input-composer',
-		);
-	}
-
 	getBuildAgentAttachment(): Locator {
 		return this.getAssistantChat().getByTestId('instance-ai-handoff-context-chip');
 	}
