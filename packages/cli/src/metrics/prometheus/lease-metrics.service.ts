@@ -115,7 +115,7 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 
 		this.handover = new promClient.Histogram({
 			name: `${prefix}lease_handover_seconds`,
-			help: 'Time from the revoke of a lease of a kind to the moment the lease became ready on its new holder on this instance.',
+			help: 'Time from the revoke of a lease of a kind to the moment the lease became ready on its new holder on this instance. Only the first claim after a revoke gives a sample, so a hand-over whose first new holder does not become ready is missing.',
 			labelNames: ['kind'],
 			buckets: DURATION_BUCKETS_SECONDS,
 		});
