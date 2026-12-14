@@ -32,9 +32,9 @@ import AgentKnowledgeFileModal from '@/features/agents/components/AgentKnowledge
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 import { useAgentConfirmationModal } from '@/features/agents/composables/useAgentConfirmationModal';
-import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
 import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
-import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
+import ProjectCardBadge from '@/features/collaboration/projects/components/ProjectCardBadge.vue';
+import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
@@ -44,6 +44,7 @@ import { useCollectionPermissions } from '@/features/shared/knowledge/useCollect
 import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 import { uploadRejectionReports } from '@/features/shared/knowledge/knowledgeUploadChecks';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
+import type { KnowledgeCollectionResource } from '@/features/shared/knowledge/types';
 
 type CollectionAction = 'rename' | 'edit-description' | 'move' | 'delete';
 
@@ -116,7 +117,19 @@ const collectionActions = computed<Array<DropdownMenuItemProps<CollectionAction>
 	},
 ]);
 
-const { projectName, projectIcon } = useAgentProjectBreadcrumb(computed(() => props.projectId));
+const badgeResource = computed<KnowledgeCollectionResource | null>(() => {
+	const current = collection.value;
+	if (!current) {
+		return null;
+	}
+
+	const project = projectsStore.myProjects.find(({ id }) => id === current.homeProject.id);
+	return {
+		...current,
+		resourceType: 'knowledgeCollection',
+		homeProject: { ...current.homeProject, icon: project?.icon ?? null },
+	};
+});
 
 const collectionsRoute = { name: VIEWS.SETTINGS_CONTEXT_COLLECTIONS };
 
@@ -446,6 +459,15 @@ watch(files, (current) => {
 						/>
 						<template v-else>{{ collection.name }}</template>
 					</N8nText>
+					<ProjectCardBadge
+						v-if="badgeResource"
+						:resource="badgeResource"
+						:resource-type="ResourceType.KnowledgeCollection"
+						:resource-type-label="i18n.baseText('settings.context.collections.resourceTypeLabel')"
+						:personal-project="projectsStore.personalProject"
+						:class="$style.projectBadge"
+						data-test-id="collection-project"
+					/>
 					<!-- A user who cannot change the collection has no menu. -->
 					<N8nDropdownMenu
 						v-if="canEdit"
@@ -537,18 +559,6 @@ watch(files, (current) => {
 			</AgentPanel>
 
 			<AgentPanel
-				:header="i18n.baseText('settings.context.collections.project.title')"
-				:description="i18n.baseText('settings.context.collections.project.description')"
-			>
-				<div :class="$style.project" data-test-id="collection-project">
-					<ProjectIcon :icon="projectIcon" size="small" />
-					<N8nText size="medium">
-						{{ projectName ?? i18n.baseText('agents.builder.header.projectFallback') }}
-					</N8nText>
-				</div>
-			</AgentPanel>
-
-			<AgentPanel
 				:header="i18n.baseText('settings.context.collections.usedBy.title')"
 				:description="i18n.baseText('settings.context.collections.usedBy.description')"
 			>
@@ -633,10 +643,8 @@ watch(files, (current) => {
 	min-width: 0;
 }
 
-.project {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
+.projectBadge {
+	flex-shrink: 0;
 }
 
 // Make sure the title does not move when the edit starts or ends.

@@ -16,7 +16,10 @@ import { flushPromises } from '@vue/test-utils';
 
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
-import { createProjectListItem } from '@/features/collaboration/projects/__tests__/utils';
+import {
+	createProjectListItem,
+	createTestProject,
+} from '@/features/collaboration/projects/__tests__/utils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 import { DEFAULT_KNOWLEDGE_UPLOAD_LIMITS } from '@/features/shared/knowledge/knowledgeUploadChecks';
@@ -103,6 +106,7 @@ const setup = async ({
 	description = 'Customer support: refunds and pricing',
 	canEdit = true,
 	sandboxConfigured = true,
+	homeProject,
 }: {
 	files?: KnowledgeCollectionFileDto[];
 	agents?: KnowledgeCollectionAgentDto[];
@@ -110,6 +114,7 @@ const setup = async ({
 	/** Whether the user holds `agent:update` in the project of the collection. */
 	canEdit?: boolean;
 	sandboxConfigured?: boolean;
+	homeProject?: KnowledgeCollectionDto['homeProject'];
 } = {}) => {
 	const pinia = createTestingPinia();
 	mockedStore(useSettingsStore).moduleSettings = {
@@ -117,7 +122,7 @@ const setup = async ({
 	};
 	collectionsStore = mockedStore(useCollectionsStore);
 	collectionsStore.getCollection.mockResolvedValue(
-		collectionDto({ description, agentCount: agents.length }),
+		collectionDto({ description, agentCount: agents.length, ...(homeProject && { homeProject }) }),
 	);
 	collectionsStore.listCollectionFiles.mockResolvedValue({
 		count: files.length,
@@ -125,6 +130,10 @@ const setup = async ({
 		data: files,
 	});
 	collectionsStore.listCollectionAgents.mockResolvedValue(agents);
+	mockedStore(useProjectsStore).personalProject = createTestProject({
+		id: 'personal-1',
+		type: 'personal',
+	});
 	mockedStore(useProjectsStore).myProjects = [
 		{
 			...createProjectListItem(),
@@ -210,6 +219,14 @@ describe('CollectionView', () => {
 		await setup();
 
 		expect(screen.getByTestId('collection-project')).toHaveTextContent('Darwin');
+	});
+
+	it('shows Personal when the collection is in the personal project of the user', async () => {
+		await setup({
+			homeProject: { id: 'personal-1', name: 'Nathan <nathan@n8n.io>', type: 'personal' },
+		});
+
+		expect(screen.getByTestId('collection-project')).toHaveTextContent('Personal');
 	});
 
 	it('goes back to the Collections list', async () => {
