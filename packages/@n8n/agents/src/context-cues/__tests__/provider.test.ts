@@ -1,3 +1,4 @@
+import { TOOL_CATALOG_CALL_TOOL_NAME } from '@n8n/api-types';
 import type { EmbeddingModel } from 'ai';
 import { MockEmbeddingModelV3 } from 'ai/test';
 
@@ -110,50 +111,26 @@ describe('buildContextCueQuery', () => {
 		expect(withCode.intent).toBe('Insert rows x using');
 	});
 
-	it('names the tool that a call_tool call runs, with its argument keys', () => {
-		const query = buildContextCueQuery([
-			user('Build it'),
-			{
-				role: 'assistant',
-				content: [
-					{
-						type: 'tool-call',
-						toolCallId: 'c1',
-						toolName: CALL_TOOL_TOOL_NAME,
-						input: { tool: 'search_nodes', arguments: { query: 'slack' } },
-						state: 'resolved',
-						output: 'NODE RESULT',
-					},
-				],
-			},
-		]);
-
-		expect(query.step).toBe('Called search_nodes with query');
-
-		const withoutTool = buildContextCueQuery([
-			user('Build it'),
-			{
-				role: 'assistant',
-				content: [
-					{
-						type: 'tool-call',
-						toolCallId: 'c2',
-						toolName: CALL_TOOL_TOOL_NAME,
-						input: { tool: '', arguments: { query: 'slack' } },
-						state: 'resolved',
-						output: 'NODE RESULT',
-					},
-				],
-			},
-		]);
-		expect(withoutTool.step).toBe('Called call_tool with tool, arguments');
+	it('uses the same call_tool name as @n8n/api-types', () => {
+		expect(CALL_TOOL_TOOL_NAME).toBe(TOOL_CATALOG_CALL_TOOL_NAME);
 	});
 
 	it.each([
 		[
-			'the tool it runs, without arguments that are not an object',
+			'the tool it runs, with its argument keys',
+			{ tool: 'search_nodes', arguments: { query: 'slack' } },
+			'Called search_nodes with query',
+		],
+		['the tool it runs, when it has no arguments', { tool: 'run' }, 'Called run'],
+		[
+			'the tool it runs, and ignores arguments in an array',
 			{ tool: 'run', arguments: [1] },
 			'Called run',
+		],
+		[
+			'call_tool itself, when the tool name is empty',
+			{ tool: '', arguments: { query: 'slack' } },
+			'Called call_tool with tool, arguments',
 		],
 		[
 			'only the outer tool of a nested call_tool',

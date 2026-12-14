@@ -110,7 +110,7 @@ function detectInstanceAiCuePhases(messages: readonly AgentMessage[]): Set<Insta
 			if (call.toolName !== part.toolName && isToolCatalogMiss(part.output)) continue;
 			// A call can use a former tool name, such as `verify-built-workflow`.
 			const name = resolveBuilderToolName(call.toolName, call.args.action);
-			// A failed execution still ran the workflow, so its error text does not matter here.
+			// Error text does not stop the after-build phase: a failed execution still ran the workflow.
 			if (AFTER_BUILD_TOOLS.has(name)) phases.add('after-build');
 			if (EDITING_TOOLS.has(name) && !hasErrorText(part.output)) phases.add('editing');
 			if (name === DOMAIN_TOOL_IDS.BUILD_WORKFLOW) {
