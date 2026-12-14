@@ -10,7 +10,13 @@ n8n no longer reads `N8N_SCHEDULER_SYSTEM_TASKS_ENABLED`.
 While the durable scheduler is enabled, internal maintenance jobs always run on it.
 If you set this variable to `false` to keep these jobs on the in-process timers, they now run on the durable scheduler.
 To keep the in-process timers, set `N8N_SCHEDULER_ENABLED=false`. This setting also moves schedules and poll triggers to the in-memory scheduler.
+Give every instance the same `N8N_SCHEDULER_ENABLED` value.
+In a multi-instance setup that upgrades from a version before 2.45.0 with a rolling deploy, older instances still run these jobs on their own timers while upgraded instances run them on the durable scheduler, so a job can run twice at the same time.
 Remove `N8N_SCHEDULER_SYSTEM_TASKS_ENABLED` from your configuration.
+
+If you downgrade to an older version that runs these jobs on in-process timers (for example, an older version with `N8N_SCHEDULER_SYSTEM_TASKS_ENABLED=false` or `N8N_SCHEDULER_ENABLED=false`, or an earlier 2.x release where the flag defaults to `false`), stop the upgraded instances and delete the rows where `"ownerType" = 'system-task'` from `scheduled_job` before you start the older version.
+On SQLite, run `PRAGMA foreign_keys = ON` first so the related rows in `scheduled_task` are deleted with them.
+Without this step, the older version keeps rows stamped by a newer n8n version and skips its in-process timers while they exist, so cluster maintenance jobs stop running.
 
 ## MongoDB nodes
 
