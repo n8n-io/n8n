@@ -1,7 +1,7 @@
 import { mock } from 'vitest-mock-extended';
 
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
-import type { KnowledgeCollectionRepository } from '@/modules/knowledge/repositories/knowledge-collection.repository';
+import type { KnowledgeCollectionStatsService } from '@/modules/knowledge/telemetry/knowledge-collection-stats.service';
 import type {
 	KnowledgeFileRepository,
 	KnowledgeFileTotals,
@@ -10,7 +10,7 @@ import type {
 import { AgentCollectionsSnapshotService } from '../agent-collections-snapshot.service';
 import type { AgentRepository, AgentVectorStoreCount } from '../repositories/agent.repository';
 
-type CollectionPage = Awaited<ReturnType<KnowledgeCollectionRepository['findSharedSnapshotPage']>>;
+type CollectionPage = { id: string; projectId: string }[];
 
 describe('AgentCollectionsSnapshotService', () => {
 	function makeService({
@@ -34,24 +34,24 @@ describe('AgentCollectionsSnapshotService', () => {
 	} = {}) {
 		const agentRepository = mock<AgentRepository>();
 		const knowledgeFileRepository = mock<KnowledgeFileRepository>();
-		const knowledgeCollectionRepository = mock<KnowledgeCollectionRepository>();
+		const knowledgeCollectionStatsService = mock<KnowledgeCollectionStatsService>();
 
 		for (const page of collectionPages) {
-			knowledgeCollectionRepository.findSharedSnapshotPage.mockResolvedValueOnce(page);
+			knowledgeCollectionStatsService.findSnapshotPage.mockResolvedValueOnce(
+				page.map(({ id }) => ({
+					id,
+					fileCount: collectionFileTotals[id]?.fileCount ?? 0,
+					totalBytes: collectionFileTotals[id]?.totalFileSizeBytes ?? 0,
+				})),
+			);
 		}
-		knowledgeCollectionRepository.findSharedSnapshotPage.mockResolvedValue([]);
+		knowledgeCollectionStatsService.findSnapshotPage.mockResolvedValue([]);
 
 		for (const page of agentPages) {
 			agentRepository.findUnarchivedVectorStoreCountsPage.mockResolvedValueOnce(page);
 		}
 		agentRepository.findUnarchivedVectorStoreCountsPage.mockResolvedValue([]);
 
-		knowledgeCollectionRepository.findFileTotals.mockImplementation(
-			async (ids) =>
-				new Map(
-					ids.filter((id) => collectionFileTotals[id]).map((id) => [id, collectionFileTotals[id]]),
-				),
-		);
 		agentRepository.countUnarchivedAndPublishedByKnowledgeCollection.mockImplementation(
 			async (ids) =>
 				new Map(
@@ -64,7 +64,7 @@ describe('AgentCollectionsSnapshotService', () => {
 			async (ids) =>
 				new Map(ids.filter((id) => agentFileTotals[id]).map((id) => [id, agentFileTotals[id]])),
 		);
-		knowledgeCollectionRepository.findCollectionIdsByAgentIds.mockImplementation(
+		knowledgeCollectionStatsService.findCollectionIdsByAgentIds.mockImplementation(
 			async (ids) =>
 				new Map(
 					ids.filter((id) => agentCollectionIds[id]).map((id) => [id, agentCollectionIds[id]]),
@@ -75,12 +75,12 @@ describe('AgentCollectionsSnapshotService', () => {
 			service: new AgentCollectionsSnapshotService(
 				agentRepository,
 				knowledgeFileRepository,
-				knowledgeCollectionRepository,
+				knowledgeCollectionStatsService,
 				makeKnowledgeAvailabilityService({ isKnowledgeActive, collectionsFlag }),
 			),
 			agentRepository,
 			knowledgeFileRepository,
-			knowledgeCollectionRepository,
+			knowledgeCollectionStatsService,
 		};
 	}
 
@@ -286,23 +286,22 @@ describe('AgentCollectionsSnapshotService', () => {
 		});
 
 		it('reads two pages of collections', async () => {
-			const { service, knowledgeCollectionRepository } = makeService({
+			const { service, knowledgeCollectionStatsService } = makeService({
 				collectionPages: [manyCollections('a'), [collection('b1')]],
 			});
 
 			const snapshot = await service.collect();
 
 			expect(snapshot?.collection_count).toBe(501);
-			expect(knowledgeCollectionRepository.findSharedSnapshotPage).toHaveBeenNthCalledWith(
+			expect(knowledgeCollectionStatsService.findSnapshotPage).toHaveBeenNthCalledWith(
 				2,
 				'a499',
 				500,
-				{},
 			);
 		});
 
 		it('stops reading pages when the signal aborts', async () => {
-			const { service, knowledgeCollectionRepository, agentRepository } = makeService({
+			const { service, knowledgeCollectionStatsService, agentRepository } = makeService({
 				collectionPages: [manyCollections('a'), [collection('b1')]],
 				agentPages: [manyAgents('x'), [agent('y1')]],
 			});
@@ -312,7 +311,7 @@ describe('AgentCollectionsSnapshotService', () => {
 			const snapshot = await service.collect(abortController.signal);
 
 			expect(snapshot?.collection_count).toBe(500);
-			expect(knowledgeCollectionRepository.findSharedSnapshotPage).toHaveBeenCalledTimes(1);
+			expect(knowledgeCollectionStatsService.findSnapshotPage).toHaveBeenCalledTimes(1);
 			expect(agentRepository.findUnarchivedVectorStoreCountsPage).toHaveBeenCalledTimes(1);
 		});
 	});
@@ -476,7 +475,7 @@ describe('AgentCollectionsSnapshotService', () => {
 	describe('with the knowledge module off', () => {
 		// An inactive module turns collections off, so the send rule returns no snapshot.
 		it('returns no snapshot and reads no collection or file tables', async () => {
-			const { service, agentRepository, knowledgeCollectionRepository, knowledgeFileRepository } =
+			const { service, agentRepository, knowledgeCollectionStatsService, knowledgeFileRepository } =
 				makeService({
 					isKnowledgeActive: false,
 					collectionsFlag: true,
@@ -488,8 +487,8 @@ describe('AgentCollectionsSnapshotService', () => {
 
 			expect(await service.collect()).toBeUndefined();
 			expect(agentRepository.findUnarchivedVectorStoreCountsPage).not.toHaveBeenCalled();
-			expect(knowledgeCollectionRepository.findSharedSnapshotPage).not.toHaveBeenCalled();
-			expect(knowledgeCollectionRepository.findCollectionIdsByAgentIds).not.toHaveBeenCalled();
+			expect(knowledgeCollectionStatsService.findSnapshotPage).not.toHaveBeenCalled();
+			expect(knowledgeCollectionStatsService.findCollectionIdsByAgentIds).not.toHaveBeenCalled();
 			expect(knowledgeFileRepository.getKnowledgeTotalsByAgentIds).not.toHaveBeenCalled();
 		});
 	});

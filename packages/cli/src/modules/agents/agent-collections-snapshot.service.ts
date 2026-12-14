@@ -2,11 +2,11 @@ import { Service } from '@n8n/di';
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
-import { KnowledgeCollectionRepository } from '@/modules/knowledge/repositories/knowledge-collection.repository';
 import {
 	KnowledgeFileRepository,
 	type KnowledgeFileTotals,
 } from '@/modules/knowledge/repositories/knowledge-file.repository';
+import { KnowledgeCollectionStatsService } from '@/modules/knowledge/telemetry/knowledge-collection-stats.service';
 
 import { AgentRepository } from './repositories/agent.repository';
 import { max, median } from './utils/number-stats';
@@ -58,7 +58,7 @@ export class AgentCollectionsSnapshotService {
 	constructor(
 		private readonly agentRepository: AgentRepository,
 		private readonly knowledgeFileRepository: KnowledgeFileRepository,
-		private readonly knowledgeCollectionRepository: KnowledgeCollectionRepository,
+		private readonly knowledgeCollectionStatsService: KnowledgeCollectionStatsService,
 		private readonly knowledgeAvailabilityService: KnowledgeAvailabilityService,
 	) {}
 
@@ -148,26 +148,21 @@ export class AgentCollectionsSnapshotService {
 
 		for await (const page of pagesAfterId(
 			async (afterId, limit) =>
-				await this.knowledgeCollectionRepository.findSharedSnapshotPage(afterId, limit, {}),
+				await this.knowledgeCollectionStatsService.findSnapshotPage(afterId, limit),
 			(collection) => collection.id,
 			PAGE_SIZE,
 			signal,
 		)) {
 			const collectionIds = page.map((collection) => collection.id);
-			const [fileTotals, agentCounts] = await Promise.all([
-				this.knowledgeCollectionRepository.findFileTotals(collectionIds, {}),
-				this.agentRepository.countUnarchivedAndPublishedByKnowledgeCollection(collectionIds),
-			]);
+			const agentCounts =
+				await this.agentRepository.countUnarchivedAndPublishedByKnowledgeCollection(collectionIds);
 
 			for (const collection of page) {
-				const files = fileTotals.get(collection.id);
 				const agents = agentCounts.get(collection.id);
 
-				const fileCount = files?.fileCount ?? 0;
-
-				stats.fileCounts.push(fileCount);
-				stats.fileCountByCollectionId.set(collection.id, fileCount);
-				stats.bytes.push(files?.totalFileSizeBytes ?? 0);
+				stats.fileCounts.push(collection.fileCount);
+				stats.fileCountByCollectionId.set(collection.id, collection.fileCount);
+				stats.bytes.push(collection.totalBytes);
 				stats.agentCounts.push(agents?.agentCount ?? 0);
 				stats.publishedAgentCounts.push(agents?.publishedAgentCount ?? 0);
 			}
@@ -207,7 +202,7 @@ export class AgentCollectionsSnapshotService {
 			const [fileTotals, collectionIdsByAgentId] = isModuleActive
 				? await Promise.all([
 						this.knowledgeFileRepository.getKnowledgeTotalsByAgentIds(agentIds, {}),
-						this.knowledgeCollectionRepository.findCollectionIdsByAgentIds(agentIds, {}),
+						this.knowledgeCollectionStatsService.findCollectionIdsByAgentIds(agentIds),
 					])
 				: [new Map<string, KnowledgeFileTotals>(), new Map<string, string[]>()];
 

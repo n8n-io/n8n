@@ -11,7 +11,7 @@ The module owns knowledge for Agents: uploaded files and their retrieval, and ex
 - `collections/` holds the collection code: `KnowledgeCollectionCatalogService` (the create, the list, the read, the change and the delete of shared collections, and the check that a collection belongs to the project in the path), `KnowledgeCollectionFileService` (upload, list, read and delete of the files of a collection) and their routes.
 - `retrieval/` holds the sandbox mirror (`KnowledgeMirrorService`), the shell commands and their parsers, the request and result schemas, `KnowledgeCollectionSourceService` (the collections that a scope can search, with their files) and `KnowledgeRetrievalService`, the entry point for consumers.
 - `vector-stores/` holds vector-store construction, embedding credential resolution, the connection test and the error sanitiser. Agents calls them and supplies the credential provider.
-- `telemetry/` holds the helpers that the knowledge telemetry events share.
+- `telemetry/` holds the helpers that the knowledge telemetry events share. It also holds `KnowledgeCollectionStatsService`, which reads the collection counts for the daily collections snapshot.
 
 ## Boundary
 
@@ -63,7 +63,7 @@ There is no barrel for the module. A consumer imports by path (`@/modules/knowle
 - Files: `files/knowledge-file.service.ts`, `files/knowledge-file-cleanup.service.ts`, `files/knowledge-upload.middleware.ts`, `files/knowledge-upload.error.ts`, and `assertKnowledgePathSegment` from `files/storage-naming.ts`, which the sandbox runtime applies to the ids that form a sandbox path.
 - Retrieval: `retrieval/knowledge-retrieval.service.ts`, and the tool input schemas and result types from `retrieval/retrieval-schemas.ts`.
 - Vector stores: `vector-stores/factory.ts`, `vector-stores/embedding-credential.ts`, `vector-stores/error-sanitizer.ts` and `vector-stores/connection-test.service.ts`.
-- Telemetry: `telemetry/helpers.ts`.
+- Telemetry: `telemetry/helpers.ts`, `telemetry/upload-telemetry.ts`, and `telemetry/knowledge-collection-stats.service.ts` for the daily collections snapshot.
 - Collections: `collections/knowledge-collection-catalog.service.ts`, for the agents of a collection and the collections of an agent.
 - The entity `AgentKnowledgeDependency` from `entities/index.ts`, only for the agent count that `KnowledgeCollectionUsage` asks for.
 - The repository, `repositories/knowledge-file.repository.ts`, only for the telemetry totals (the publish event and the daily knowledge snapshot), behind `KnowledgeAvailabilityService`. A new consumer reads through the services, not the repository.
@@ -90,7 +90,7 @@ entities/                                entity classes
 repositories/                            repositories
 files/                                   upload, storage and file service code
 retrieval/                               sandbox mirror, retrieval service, search commands, schemas
-telemetry/                               helpers shared by the knowledge telemetry events
+telemetry/                               helpers and collection stats for the knowledge telemetry events
 vector-stores/                           external vector-store connections, connection test, error sanitiser
 ```
 
