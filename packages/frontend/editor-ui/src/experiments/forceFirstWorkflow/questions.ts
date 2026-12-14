@@ -78,13 +78,3 @@ export function formatTime(hour: number, minute: number): string {
 		minute: '2-digit',
 	});
 }
-
-/** Reads the value of a time input, "HH:MM". */
-export function parseTimeInput(value: string): { hour: number; minute: number } | undefined {
-	const match = /^(\d{1,2}):(\d{2})$/.exec(value);
-	if (!match) return undefined;
-
-	const hour = Number(match[1]);
-	const minute = Number(match[2]);
-	return hour <= 23 && minute <= 59 ? { hour, minute } : undefined;
-}

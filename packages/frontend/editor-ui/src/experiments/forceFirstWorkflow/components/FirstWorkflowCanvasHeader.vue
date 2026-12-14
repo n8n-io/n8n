@@ -54,10 +54,9 @@ watch(
 </template>
 
 <style lang="scss" module>
+// The flow has its own Publish button in the chat, so the button of the canvas stays out of sight.
+// The component stays mounted, because it runs the publish when the flow asks for it.
 .header {
-	display: flex;
-	align-items: center;
-	justify-content: flex-end;
-	padding: var(--spacing--xs);
+	display: none;
 }
 </style>
