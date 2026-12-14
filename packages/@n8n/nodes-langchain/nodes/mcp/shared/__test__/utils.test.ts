@@ -3,6 +3,7 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { proxyFetch } from '@n8n/ai-utilities';
 import { createResultError, createResultOk } from '@n8n/utils/result';
+import { getAgentAccessToken } from 'n8n-nodes-base/dist/credentials/MicrosoftEntraAgentIdApi.credentials';
 import type {
 	ICredentialDataDecryptedObject,
 	IExecuteFunctions,
@@ -431,6 +432,7 @@ describe('utils', () => {
 			const result = await getAuthHeaders(ctx, 'microsoftEntraAgentIdApi');
 
 			expect(ctx.getCredentials).toHaveBeenCalledWith('microsoftEntraAgentIdApi');
+			expect(getAgentAccessToken).toHaveBeenCalledWith(credentials);
 			expect(result).toEqual({ headers: { Authorization: 'Bearer agent-token' }, credentials });
 		});
 
