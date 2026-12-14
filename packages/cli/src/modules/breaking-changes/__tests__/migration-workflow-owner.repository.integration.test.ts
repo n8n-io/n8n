@@ -2,8 +2,10 @@ import { createWorkflow, testDb, testModules } from '@n8n/backend-test-utils';
 import { TransactionRunner, UserRepository } from '@n8n/db';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource, type Repository } from '@n8n/typeorm';
 
 import { createMember } from '../../../../test/integration/shared/db/users';
+import { MigrationWorkflowOwner } from '../database/entities/migration-workflow-owner.entity';
 import { MigrationWorkflowOwnerRepository } from '../database/repositories/migration-workflow-owner.repository';
 
 // Runs against the real database: the primary key, the insert-or-ignore and the
@@ -12,6 +14,7 @@ import { MigrationWorkflowOwnerRepository } from '../database/repositories/migra
 const ctx = {};
 
 let repository: MigrationWorkflowOwnerRepository;
+let ownerTable: Repository<MigrationWorkflowOwner>;
 let alice: User;
 let bob: User;
 
@@ -19,10 +22,11 @@ beforeAll(async () => {
 	await testModules.loadModules(['breaking-changes']);
 	await testDb.init();
 	repository = Container.get(MigrationWorkflowOwnerRepository);
+	ownerTable = Container.get(DataSource).getRepository(MigrationWorkflowOwner);
 });
 
 beforeEach(async () => {
-	await repository.delete({});
+	await ownerTable.delete({});
 	await testDb.truncate(['WorkflowEntity', 'User']);
 	[alice, bob] = await Promise.all([createMember(), createMember()]);
 });
@@ -85,7 +89,7 @@ describe('MigrationWorkflowOwnerRepository', () => {
 		test('leaves an assigned owner as it is', async () => {
 			const workflow = await createWorkflow();
 			const assignedAt = new Date('2026-03-01T12:00:00.000Z');
-			await repository.insert({
+			await ownerTable.insert({
 				workflowId: workflow.id,
 				userId: alice.id,
 				source: 'assigned',
@@ -127,7 +131,7 @@ describe('MigrationWorkflowOwnerRepository', () => {
 		test('does nothing for an empty batch', async () => {
 			await repository.replaceSuggestions([], [], ctx);
 
-			expect(await repository.count()).toBe(0);
+			expect(await ownerTable.count()).toBe(0);
 		});
 
 		test('rolls back with the surrounding transaction', async () => {
@@ -145,14 +149,14 @@ describe('MigrationWorkflowOwnerRepository', () => {
 				}),
 			).rejects.toThrow('abort');
 
-			expect(await repository.count()).toBe(0);
+			expect(await ownerTable.count()).toBe(0);
 		});
 
 		test('rejects a source outside the enum', async () => {
 			const workflow = await createWorkflow();
 
 			await expect(
-				repository.insert({
+				ownerTable.insert({
 					workflowId: workflow.id,
 					userId: alice.id,
 					source: 'guessed' as never,
@@ -238,7 +242,7 @@ describe('MigrationWorkflowOwnerRepository', () => {
 
 			await testDb.truncate(['WorkflowEntity']);
 
-			expect(await repository.count()).toBe(0);
+			expect(await ownerTable.count()).toBe(0);
 		});
 
 		test('keeps the row without a user when the user is deleted', async () => {

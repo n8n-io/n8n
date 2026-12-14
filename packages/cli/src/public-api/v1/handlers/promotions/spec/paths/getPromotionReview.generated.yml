@@ -105,6 +105,7 @@ responses:
                 - auth
                 - unreachable
                 - no_connection
+                - null
               description: Why the Git host data is missing. Then `title`, `webUrl` and `headCommitSha` are NULL, and `hasConflicts` is false without a check. NULL when the Git host answered.
             headCommitSha:
               type: string

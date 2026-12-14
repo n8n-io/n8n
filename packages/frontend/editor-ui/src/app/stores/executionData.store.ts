@@ -37,6 +37,7 @@ import {
 import type { PushPayload } from '@n8n/api-types';
 import type { NodeExecuteBefore } from '@n8n/api-types/push/execution';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
+import { isEngineV2ExecutionId } from '@/features/execution/executions/executionEngine';
 import { ExecutionDataStoreKey } from '@/app/constants/injectionKeys';
 import {
 	CANVAS_EXECUTION_DATA_THROTTLE_DURATION,
@@ -660,14 +661,19 @@ export function useExecutionDataStore(id: ExecutionDataId) {
 			const current = execution.value;
 			if (!current?.data) return;
 
-			const { nodeName, data } = pushData;
+			const { executionId, nodeName, data } = pushData;
 			const isNodeWaiting = data.executionStatus === 'waiting';
 			const { resultData } = current.data;
 
 			// A copy, so the splice and push below never reach the previous array.
 			const tasksData = [...(resultData.runData[nodeName] ?? [])];
 			if (isNodeWaiting) {
-				tasksData.push(data);
+				// On engine v2, a push repair can write this waiting run before its late message.
+				const sameRunIndex = isEngineV2ExecutionId(executionId)
+					? tasksData.findIndex((task) => task.executionIndex === data.executionIndex)
+					: -1;
+				if (sameRunIndex > -1) tasksData[sameRunIndex] = data;
+				else tasksData.push(data);
 			} else {
 				// If we process items in parallel on subnodes we get several placeholder
 				// taskData items. Find and replace the item with the matching

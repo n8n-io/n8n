@@ -1,5 +1,5 @@
 import { Tool } from '@n8n/agents';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { INTEGRATION_ERROR_CODES } from './integration-error-codes';
 import { readIntegrationMessageContext } from './integration-message-context';

@@ -6,6 +6,7 @@ import { Logger } from '@n8n/backend-common';
 import { SsrfProtectionService } from '@n8n/backend-network';
 import { CacheService } from '@n8n/backend-services';
 import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-utils';
+import { ERROR_RESPONSES } from '@n8n/client-oauth2';
 import { GlobalConfig, InstanceSettingsConfig, SsrfProtectionConfig } from '@n8n/config';
 import type { CredentialsEntity, User } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -651,7 +652,7 @@ describe('OAuth2 API', () => {
 			nock.cleanAll();
 		});
 
-		const startFlowAndSpyOnRender = async () => {
+		const startFlowAndSpyOnRender = async (credentialId = credential.id) => {
 			const oauthService = Container.get(OauthService);
 			const csrfSpy = vi.spyOn(oauthService, 'createCsrfState').mockClear();
 			const renderSpy = vi.spyOn(Response, 'render').mockImplementation(function (this: any) {
@@ -659,7 +660,7 @@ describe('OAuth2 API', () => {
 				return this;
 			});
 
-			await ownerAgent.get('/oauth2-credential/auth').query({ id: credential.id }).expect(200);
+			await ownerAgent.get('/oauth2-credential/auth').query({ id: credentialId }).expect(200);
 			const [, state] = await csrfSpy.mock.results[0].value;
 
 			return { renderSpy, state };
@@ -847,6 +848,50 @@ describe('OAuth2 API', () => {
 
 			expect(openerMessages).toHaveLength(1);
 			expect(JSON.stringify(openerMessages[0].data)).toContain('invalid_client');
+		});
+
+		// Some OAuth2 token endpoints (such as Zoho) return HTTP 200 with an `{ error }`
+		// body. The callback must fail instead of saving that body as oauthTokenData
+		// without an access token.
+		it('should fail the callback and not store oauthTokenData when the token endpoint returns HTTP 200 with an OAuth2 error', async () => {
+			const oauthCredential = await saveCredential(
+				{
+					name: 'Generic OAuth2 (Body Auth)',
+					type: 'oAuth2Api',
+					data: {
+						...credentialData,
+						grantType: 'authorizationCode',
+						authentication: 'body',
+						scope: 'ZohoCRM.modules.accounts.READ',
+					},
+				},
+				{ user: owner, role: 'credential:owner' },
+			);
+
+			const { renderSpy, state } = await startFlowAndSpyOnRender(oauthCredential.id);
+
+			const tokenScope = nock('https://test.domain')
+				.post('/oauth2/token')
+				.reply(200, { error: 'invalid_client' });
+
+			await ownerAgent
+				.get('/oauth2-credential/callback')
+				.query({ code: 'auth_code', state })
+				.expect(200);
+
+			expect(tokenScope.isDone()).toBe(true);
+			expect(renderSpy).toHaveBeenCalledWith('oauth-error-callback', {
+				error: {
+					message: ERROR_RESPONSES.invalid_client,
+					reason: 'invalid_client',
+					code: 'invalid_client',
+				},
+			});
+			expect(renderSpy).not.toHaveBeenCalledWith('oauth-callback');
+
+			const stored = await getCredentialById(oauthCredential.id);
+			const decrypted = (await decryptCredentialData(stored!)) as Record<string, unknown>;
+			expect(decrypted.oauthTokenData).toBeUndefined();
 		});
 	});
 });
