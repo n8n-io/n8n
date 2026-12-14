@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/composables/useAgentActivityItems.ts
+  h_f8b427917eda26 362-363,374
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/AiActivityTrace.vue
+  h_f8b427917eda26 54,61,66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "56f43d7978a4ac4dfa9cc54c397c381fbea77a02",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
