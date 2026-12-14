@@ -85,7 +85,7 @@ export const wrappedComponentBans = [
 	},
 	{
 		library: 'reka-ui',
-		prefixes: ['NumberField'],
+		prefixes: ['NumberField', 'injectNumberField'],
 		allowedFolders: ['components/N8nInputNumber'],
 		replacement: 'N8nInputNumber',
 	},

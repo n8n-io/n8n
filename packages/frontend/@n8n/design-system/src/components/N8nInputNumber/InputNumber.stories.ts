@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import { action } from 'storybook/actions';
+import { userEvent, within } from 'storybook/test';
 import { defineComponent, reactive, ref } from 'vue';
 
 import InputNumber from './InputNumber.vue';
@@ -438,5 +439,59 @@ export const CustomButtons = {
 		max: 99,
 		controls: true,
 		controlsPosition: 'both',
+	},
+} satisfies Story;
+
+const limitFieldRender: Story['render'] = (args) => ({
+	components: { InputNumber, N8nInputLabel },
+	setup() {
+		const value = ref(args.modelValue);
+		const focused = ref(false);
+		return { value, focused };
+	},
+	template: `
+	<div style="max-width: 240px;">
+		<N8nInputLabel label="Production executions">
+			<InputNumber
+				v-model="value"
+				align="end"
+				:use-grouping="true"
+				:controls="false"
+				clearable
+				clear-label="Remove limit"
+				placeholder="None"
+				@focus="focused = true"
+				@blur="focused = false"
+			>
+				<template v-if="focused || value !== undefined" #suffix>per month</template>
+			</InputNumber>
+		</N8nInputLabel>
+	</div>
+	`,
+});
+
+export const LimitFieldEmpty = {
+	name: 'Limit field: empty',
+	render: limitFieldRender,
+	args: { modelValue: undefined },
+} satisfies Story;
+
+export const LimitFieldFocused = {
+	name: 'Limit field: focus, empty',
+	render: limitFieldRender,
+	args: { modelValue: undefined },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole('spinbutton'));
+	},
+} satisfies Story;
+
+export const LimitFieldWithValue = {
+	name: 'Limit field: focus, value, tooltip',
+	render: limitFieldRender,
+	args: { modelValue: 1433 },
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole('spinbutton'));
+		await userEvent.hover(canvas.getByRole('button', { name: 'Remove limit' }));
 	},
 } satisfies Story;

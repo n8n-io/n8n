@@ -81,14 +81,19 @@ describe('components/N8nInputNumber', () => {
 			expect(wrapper.container.querySelector('input')).toHaveValue('1433');
 		});
 
-		it('should group digits when useGrouping is true', () => {
+		test.each([
+			['default alignment', {}, {}],
+			['end alignment and a suffix', { align: 'end' as const }, { suffix: 'per month' }],
+		])('should group digits when useGrouping is true with %s', (_, props, slots) => {
 			const wrapper = render(InputNumber, {
 				props: {
 					modelValue: 1433,
 					locale: 'en-US',
 					useGrouping: true,
 					controls: false,
+					...props,
 				},
+				slots,
 			});
 			expect(wrapper.container.querySelector('input')).toHaveValue('1,433');
 		});
@@ -352,9 +357,21 @@ describe('components/N8nInputNumber', () => {
 	});
 
 	describe('slots', () => {
-		it('should not render a prefix by default', () => {
+		it('should not render a prefix or a suffix by default', () => {
 			const wrapper = render(InputNumber);
 			expect(wrapper.container.querySelector('.prefix')).not.toBeInTheDocument();
+			expect(wrapper.container.querySelector('.suffix')).not.toBeInTheDocument();
+		});
+
+		it('should render suffix slot content after the input', () => {
+			const wrapper = render(InputNumber, {
+				slots: {
+					suffix: 'per month',
+				},
+			});
+			const suffix = wrapper.getByText('per month');
+			const input = wrapper.container.querySelector('input');
+			expect(input?.compareDocumentPosition(suffix)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 		});
 
 		it('should render prefix slot content', () => {
@@ -394,6 +411,73 @@ describe('components/N8nInputNumber', () => {
 			});
 			expect(wrapper.getByTestId('custom-decrement')).toBeInTheDocument();
 			expect(wrapper.getByText('DOWN')).toBeInTheDocument();
+		});
+	});
+
+	describe('align', () => {
+		test.each([
+			[undefined, false],
+			['start' as const, false],
+			['end' as const, true],
+		])('align %s should set the end alignment class: %s', (align, expected) => {
+			const wrapper = render(InputNumber, { props: { align } });
+			expect(wrapper.getByTestId('input-number').className.includes('alignEnd')).toBe(expected);
+		});
+	});
+
+	describe('clearable', () => {
+		async function hoverTooltipTrigger(element: Element) {
+			const now = Date.now();
+			await vi.waitUntil(() => Date.now() > now, { interval: 1 });
+			element.dispatchEvent(
+				new PointerEvent('pointermove', {
+					bubbles: true,
+					cancelable: true,
+					pointerType: 'mouse',
+					clientX: 100,
+					clientY: 100,
+				}),
+			);
+		}
+
+		test.each([
+			['clearable is not set', { modelValue: 5 }],
+			['the field is empty', { clearable: true }],
+			['the field is disabled', { clearable: true, modelValue: 5, disabled: true }],
+			['the field is readonly', { clearable: true, modelValue: 5, readonly: true }],
+		])('should not render a clear button when %s', (_, props) => {
+			const wrapper = render(InputNumber, { props: { controls: false, ...props } });
+			expect(wrapper.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
+		});
+
+		it('should empty the field and keep the focus on clear', async () => {
+			const wrapper = render(InputNumber, {
+				props: { modelValue: 5, clearable: true, controls: false },
+			});
+			const input = wrapper.container.querySelector('input');
+			const button = wrapper.getByRole('button', { name: 'Clear' });
+			expect(button).toHaveAttribute('tabindex', '-1');
+
+			await userEvent.click(button);
+
+			expect(wrapper.emitted('update:modelValue')).toEqual([[undefined]]);
+			expect(input).toHaveValue('');
+			expect(document.activeElement).toBe(input);
+		});
+
+		it('should use clearLabel for the accessible name and the tooltip', async () => {
+			const wrapper = render(InputNumber, {
+				props: { modelValue: 5, clearable: true, clearLabel: 'Remove limit', controls: false },
+			});
+			const button = wrapper.getByRole('button', { name: 'Remove limit' });
+
+			await hoverTooltipTrigger(button);
+
+			await waitFor(() => {
+				expect(document.querySelector('[data-dismissable-layer]')).toHaveTextContent(
+					'Remove limit',
+				);
+			});
 		});
 	});
 
