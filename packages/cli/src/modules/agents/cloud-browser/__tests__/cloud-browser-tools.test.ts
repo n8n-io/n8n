@@ -1133,6 +1133,37 @@ describe('createCloudBrowserTools', () => {
 			expect(output).toEqual(modelText('{"url":"https://github.com/"}'));
 		});
 
+		it('opens the session without the saved login when the policy stopped allowing it while the card waited', async () => {
+			isSavedLoginAllowed.mockResolvedValue(false);
+
+			await callTool('browser_start_session', startAt, answered({ decision: 'useSavedLogin' }));
+
+			expect(sessions.findSavedLogin).not.toHaveBeenCalled();
+			expect(sessions.start).toHaveBeenCalledWith(
+				expect.anything(),
+				{ proxyCountry: undefined, loginDomain: 'github.com', savedLogin: undefined },
+				{ isSavedLoginAllowed, reportLoginResults },
+			);
+		});
+
+		it('opens no session when the run is cancelled while the saved login is looked up', async () => {
+			const run = new AbortController();
+			sessions.findSavedLogin.mockImplementation(async () => {
+				run.abort();
+				return savedLogin;
+			});
+
+			const output = await callTool('browser_start_session', startAt, {
+				...answered({ decision: 'useSavedLogin' }),
+				abortSignal: run.signal,
+			});
+
+			expect(sessions.start).not.toHaveBeenCalled();
+			expect(output).toEqual(
+				failedWith('The run was cancelled, so no browser session was opened.'),
+			);
+		});
+
 		it('opens no session when the admin blocked the browser while the card waited', async () => {
 			policy = 'blocked';
 

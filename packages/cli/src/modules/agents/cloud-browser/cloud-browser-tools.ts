@@ -636,6 +636,8 @@ export async function createCloudBrowserTools({
 		// A new session would close the browser that the user works in.
 		const waiting = await waitWhileUserInControl(threadId, ctx);
 		if (waiting) return waiting;
+		// The checks above wait for the gateway and the policy, and the run can be cancelled meanwhile.
+		if (ctx.abortSignal?.aborted) return errorResult(RUN_CANCELLED_MESSAGE);
 
 		let session: CloudBrowserStartedSession;
 		try {

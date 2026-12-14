@@ -259,7 +259,7 @@ describe('ToolApprovalCard', () => {
 	});
 
 	describe('saved-login card', () => {
-		function mountSavedLoginCard() {
+		function mountSavedLoginCard(savedAt = '2026-12-13T09:00:00.000Z') {
 			vi.useFakeTimers({ now: new Date('2026-12-13T15:00:00Z'), toFake: ['Date'] });
 			const input = parseApprovalInput({
 				type: 'approval',
@@ -268,7 +268,7 @@ describe('ToolApprovalCard', () => {
 				args: { url: 'https://app.todoist.com/app/today' },
 				kind: 'cloud-browser-saved-login',
 				hostname: 'app.todoist.com',
-				savedLogin: { domain: 'todoist.com', savedAt: '2026-12-13T09:00:00.000Z' },
+				savedLogin: { domain: 'todoist.com', savedAt },
 			});
 			return mount(ToolApprovalCard, {
 				props: { input: input!, agentName: 'Helper' },
@@ -291,6 +291,14 @@ describe('ToolApprovalCard', () => {
 			expect(wrapper.get('[data-test-id="cloud-browser-decision-deny"]').text()).toContain('Deny');
 			expect(wrapper.find('[data-test-id="approval-card-always-allow"]').exists()).toBe(false);
 			expect(wrapper.find('[data-test-id="approval-card-args"]').exists()).toBe(false);
+		});
+
+		it('names the day of a login saved before today', () => {
+			const wrapper = mountSavedLoginCard('2026-12-10T09:00:00.000Z');
+
+			expect(wrapper.text().replace(/\s+/g, ' ')).toContain(
+				'You have a saved login for todoist.com from Dec 10.',
+			);
 		});
 
 		it.each([
