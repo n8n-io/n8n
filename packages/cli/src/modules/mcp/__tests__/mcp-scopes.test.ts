@@ -479,7 +479,7 @@ describe('McpService scope enforcement', () => {
 		mockInstance(SkillService);
 		mockInstance(SkillSourceService);
 		mockInstance(SkillsGate, { isEnabled: true });
-		mockInstance(SkillSyncFlagGate).isEnabled.mockResolvedValue(true);
+		mockInstance(SkillSyncGate, { isEnabled: true });
 		const mcpSettings = { skillsEnabled: true };
 		const service = buildService({ builderEnabled: false, agentsActive: true, mcpSettings });
 		const flags = mcpFeatureFlags({ skillsExtensionEnabled: true });
