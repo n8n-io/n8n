@@ -945,6 +945,14 @@ describe('AgentBuilderEditorColumn', () => {
 		},
 	);
 
+	it('keeps the test button beside the avatar and omits it from Triggers when trigger redesign is enabled', async () => {
+		triggerRedesignEnabled.value = true;
+		const wrapper = await mountColumn({ agent: { isRunnable: true } as AgentResource });
+
+		expect(wrapper.find('[data-testid="agent-header-preview-btn"]').exists()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-triggers-preview-chat-button"]').exists()).toBe(false);
+	});
+
 	it('renders the episodic memory row on the Agent tab', async function rendersMemoryOnAgentTab() {
 		const wrapper = await mountColumn();
 

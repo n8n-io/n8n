@@ -335,7 +335,6 @@ defineExpose({ onSetupTaskAction });
 					/>
 					<div :class="$style.identityActions" data-testid="agent-identity-actions">
 						<AgentTestButton
-							v-if="!isTriggerRedesignEnabled"
 							:disabled-reason="props.previewDisabledReason"
 							:is-runnable="props.agent?.isRunnable === true"
 							:is-preview-open="props.isPreviewOpen"
@@ -401,12 +400,12 @@ defineExpose({ onSetupTaskAction });
 						:description="i18n.baseText('agents.builder.triggers.description')"
 						data-testid="agent-triggers-panel"
 					>
-						<template #header-actions>
+						<template v-if="!isTriggerRedesignEnabled" #header-actions>
 							<AgentTestButton
 								:disabled-reason="props.previewDisabledReason"
-								:icon-only="!isTriggerRedesignEnabled"
+								icon-only
 								:is-runnable="props.agent?.isRunnable === true"
-								:is-preview-open="isTriggerRedesignEnabled && props.isPreviewOpen"
+								:is-preview-open="false"
 								:validation-issues="props.configValidationIssues ?? []"
 								:variant="props.artifactMode ? 'outline' : 'solid'"
 								:schedules="scheduleTestTargets.schedules"
