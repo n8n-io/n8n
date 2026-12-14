@@ -835,6 +835,52 @@ describe('ToolsConnectionModal', () => {
 		});
 	});
 
+	// AGENT-1843
+	it('ignores accents when searching tool names and descriptions', async () => {
+		const items: ToolConnectionItem[] = [
+			{
+				id: 'workflow:cafe-orders',
+				kind: 'workflow',
+				category: 'workflows',
+				workflowId: 'wf-cafe',
+				title: 'Café Orders',
+				description: 'Process daily orders',
+				status: 'none',
+			},
+			{
+				id: 'workflow:order-sync',
+				kind: 'workflow',
+				category: 'workflows',
+				workflowId: 'wf-sync',
+				title: 'Order Sync',
+				description: 'Sync café inventory',
+				status: 'none',
+			},
+			{
+				id: 'workflow:billing',
+				kind: 'workflow',
+				category: 'workflows',
+				workflowId: 'wf-billing',
+				title: 'Billing',
+				description: 'Monthly invoices',
+				status: 'none',
+			},
+		];
+		const { getByPlaceholderText, queryByText } = renderWith({
+			items,
+			categories: ['workflows'],
+		});
+
+		await fireEvent.update(getByPlaceholderText('Search all tools...'), 'cafe');
+
+		await waitFor(() => {
+			expect(queryByText('Billing')).toBeNull();
+		});
+
+		expect(queryByText('Café Orders')).toBeTruthy();
+		expect(queryByText('Order Sync')).toBeTruthy();
+	});
+
 	it('feeds every flattened row through to the scroller', () => {
 		const items = makeLargeMcpList(300);
 		const { getAllByTestId } = renderModal({

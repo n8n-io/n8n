@@ -898,4 +898,72 @@ describe('ToolsManagerModal', () => {
 			expect(mockShowMessage).not.toHaveBeenCalled();
 		});
 	});
+
+	// AGENT-1843
+	describe('accent-insensitive search', () => {
+		const CAFE_TOOL: INodeTypeDescription = {
+			...TOOL_NODE_TYPE_A,
+			name: 'n8n-nodes-base.cafeOrdersTool',
+			displayName: 'Café Orders',
+			description: 'Process daily orders',
+		};
+		const SYNC_TOOL: INodeTypeDescription = {
+			...TOOL_NODE_TYPE_A,
+			name: 'n8n-nodes-base.orderSyncTool',
+			displayName: 'Order Sync',
+			description: 'Sync café inventory',
+		};
+
+		beforeEach(() => {
+			const getDefaultNodeType = nodeTypesStore.getNodeType;
+			nodeTypesStore.getNodeType = vi.fn().mockImplementation((name: string) => {
+				if (name === CAFE_TOOL.name) return CAFE_TOOL;
+				if (name === SYNC_TOOL.name) return SYNC_TOOL;
+				return getDefaultNodeType(name);
+			});
+			nodeTypesStore.visibleNodeTypesByOutputConnectionTypeNames = {
+				[NodeConnectionTypes.AiTool]: [CAFE_TOOL.name, SYNC_TOOL.name, TOOL_NODE_TYPE_B.name],
+			};
+		});
+
+		it('should ignore accents when searching available tools by name and description', async () => {
+			const { getByPlaceholderText, queryByText } = renderComponent({ props: defaultProps() });
+
+			await fireEvent.update(
+				getByPlaceholderText('chatHub.toolsManager.searchPlaceholder'),
+				'cafe',
+			);
+
+			await waitFor(() => {
+				expect(queryByText('Tool B')).toBeNull();
+			});
+
+			expect(queryByText('Café Orders')).toBeTruthy();
+			expect(queryByText('Order Sync')).toBeTruthy();
+		});
+
+		it('should ignore accents when searching configured tools by name', async () => {
+			chatStore.configuredTools = [
+				createMockToolDto({ id: 'tool-cafe', name: 'Café Assistant' }),
+				createMockToolDto({
+					id: 'tool-billing',
+					name: 'Billing Tool',
+					type: TOOL_NODE_TYPE_B.name,
+				}),
+			];
+
+			const { getByPlaceholderText, queryByText } = renderComponent({ props: defaultProps() });
+
+			await fireEvent.update(
+				getByPlaceholderText('chatHub.toolsManager.searchPlaceholder'),
+				'cafe',
+			);
+
+			await waitFor(() => {
+				expect(queryByText('Billing Tool')).toBeNull();
+			});
+
+			expect(queryByText('Café Assistant')).toBeTruthy();
+		});
+	});
 });
