@@ -93,6 +93,7 @@ describe('System agent background job', () => {
 				},
 			},
 		],
+		visibility: 'public',
 		authorizeUser: async () => true,
 		authorize: async () => true,
 		async prepareTurn(turn: SystemAgentTurn) {

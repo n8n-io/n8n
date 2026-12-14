@@ -233,6 +233,10 @@ export class SystemAgentExecutionService {
 		}
 	}
 
+	isPublic(agentId: string): boolean {
+		return this.registry.get(agentId)?.visibility === 'public';
+	}
+
 	/** Throws NotFoundError when no provider is registered for the id. */
 	assertRegistered(agentId: string): void {
 		this.getProvider(agentId);

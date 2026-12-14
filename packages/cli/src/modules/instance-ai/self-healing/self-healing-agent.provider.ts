@@ -23,6 +23,7 @@ import { SelfHealingInvestigationService } from './self-healing-investigation.se
 /** One background turn per admitted investigation. Not registered for chat. */
 @Service()
 export class SelfHealingAgentProvider implements SystemAgentProvider<AssistantSandboxLease> {
+	readonly visibility = 'internal';
 	readonly agentId = 'self-healing';
 	readonly name = 'Self-healing';
 

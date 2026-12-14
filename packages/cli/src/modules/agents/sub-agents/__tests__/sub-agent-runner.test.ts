@@ -930,6 +930,7 @@ describe('SubAgentRunner', () => {
 			systemAgents.register({
 				agentId: systemAgentId,
 				name: 'System Agent',
+				visibility: 'public',
 				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),

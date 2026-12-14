@@ -23,6 +23,7 @@ describe('System agent sessions', () => {
 	const provider: SystemAgentProvider = {
 		agentId: AGENT_ID,
 		name: 'Test System Agent',
+		visibility: 'public',
 		authorizeUser: async () => true,
 		authorize: async () => true,
 		prepareTurn: async () => {

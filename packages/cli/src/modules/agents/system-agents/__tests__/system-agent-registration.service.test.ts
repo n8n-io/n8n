@@ -33,6 +33,7 @@ describe('SystemAgentRegistrationService', () => {
 		const provider = {
 			agentId: 'other-agent',
 			name: 'Other Agent',
+			visibility: 'public',
 			authorizeUser: vi.fn(async () => true),
 			authorize: vi.fn(async () => true),
 			prepareTurn: vi.fn(),
