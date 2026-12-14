@@ -1,0 +1,19 @@
+packages/cli/src/auth/__tests__/auth.service.test.ts
+  s_700a419120e6cd::t_53060869e9a6a4 1442-1449
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "05640424b79257627399de0cc10bee71f74f6cf7",
+  "prompts": {},
+  "sessions": {
+    "s_700a419120e6cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2aefa1d-e997-4ae9-a2a5-6d75b7d85035",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

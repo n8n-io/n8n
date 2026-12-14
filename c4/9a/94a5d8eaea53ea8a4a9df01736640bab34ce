@@ -1,0 +1,26 @@
+packages/cli/test/integration/service-accounts/service-accounts-lifecycle.api.test.ts
+  s_bc8c702bc683f3::t_14490c84d6b9c8 346-347
+  s_bc8c702bc683f3::t_27fa6b6a51440e 358-396,398
+  s_bc8c702bc683f3::t_e3dfcb6141aa23 397
+packages/cli/src/modules/service-accounts/service-account-management.service.ts
+  s_bc8c702bc683f3::t_5625447f9a0ce1 122-137,139-145,148-157,159-172
+packages/@n8n/db/src/repositories/service-account.repository.ts
+  s_bc8c702bc683f3::t_b8a6a131ba2fe6 115-131
+  s_bc8c702bc683f3::t_a10011d4cd9a75 111-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c49a94a5d8eaea53ea8a4a9df01736640bab34ce",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

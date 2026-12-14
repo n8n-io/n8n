@@ -1,0 +1,24 @@
+packages/frontend/editor-ui/src/app/workers/index.test.ts
+  s_51a7eceeda9e43::t_4dfc84ba68dffe 167-168
+  s_51a7eceeda9e43::t_3387fc9b2779fb 162-166,169-173
+packages/quality/testing/playwright/tests/e2e/node-creator/data-worker-node-types.spec.ts
+  s_51a7eceeda9e43::t_57ac21e23aab47 63
+packages/frontend/editor-ui/src/app/workers/index.ts
+  s_51a7eceeda9e43::t_3387fc9b2779fb 95-96,100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "956a95d39ebb04dae65f9b08ee8b22fb08303716",
+  "prompts": {},
+  "sessions": {
+    "s_51a7eceeda9e43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8bb9a005-1d90-49b2-88ef-0854a05df935",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

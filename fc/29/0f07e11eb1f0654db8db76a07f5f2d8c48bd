@@ -1,0 +1,30 @@
+packages/cli/src/modules/n8n-packages/io/directory/package-directory-inventory-reader.ts
+  s_00b64de34f4882::t_0ee4883e442705 141-148,172
+packages/cli/src/modules/promotions.ee/derived-package.ts
+  s_00b64de34f4882::t_10299949edb60b 2,12,47-63,80-98,172-175,186,191-195,209,220,249-252,255,285,287-288,330,344,367-370,382,410-411,415-429,434-436
+  s_00b64de34f4882::t_5e75d8472eaa50 259-262
+  s_00b64de34f4882::t_7070d781bfb7b9 383-384
+packages/cli/src/modules/n8n-packages/entities/tag/tag-requirements.extractor.ts
+  s_00b64de34f4882::t_0ee4883e442705 8-11
+packages/cli/src/modules/n8n-packages/io/__tests__/package-directory-inventory-reader.test.ts
+  s_00b64de34f4882::t_3040561f64f788 299,304,337,349,356-366
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.test.ts
+  s_00b64de34f4882::t_7070d781bfb7b9 7-10,143-146,255-300,425-431,433-436
+  s_00b64de34f4882::t_5ba09f9a2db52f 432
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "fc290f07e11eb1f0654db8db76a07f5f2d8c48bd",
+  "prompts": {},
+  "sessions": {
+    "s_00b64de34f4882": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a95e4453-c3ae-4749-bb67-16b8a40b762f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowSettings/__tests__/WorkflowSettings.selfHealing.test.ts
+  s_da7415adab8896::t_9a4597aff6febe 1-154
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowSettings/WorkflowSettings.vue
+  s_da7415adab8896::t_3aea0fd19631e4 1573-1577,1581-1600
+  s_da7415adab8896::t_d76045a9411197 1288
+  s_da7415adab8896::t_575dbe3b18735e 380-419
+  s_da7415adab8896::t_2291125d9d961b 100-101
+  s_da7415adab8896::t_6a00cc47254cb9 1578-1580
+  s_da7415adab8896::t_f29ca7289e0f25 1572
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_da7415adab8896::t_d6b30deaf954d7 7092-7094
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "24b8facfade917856388e4fb15f2f63f2a6728e7",
+  "prompts": {},
+  "sessions": {
+    "s_da7415adab8896": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "674efc70-6c47-49f6-a81d-8c4b1266bef2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

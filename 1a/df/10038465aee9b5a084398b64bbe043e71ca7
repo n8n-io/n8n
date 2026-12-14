@@ -1,0 +1,36 @@
+packages/cli/src/workflows/publication/workflow-publication-status.service.ts
+  s_fcc1e84c24c1b9::t_4de57af9b93c9b 2,7,14,22,35-36,51-64
+  s_fcc1e84c24c1b9::t_11ec06162891d6 65-66
+packages/cli/src/workflows/workflows.controller.ts
+  s_fcc1e84c24c1b9::t_b59cbba6ac2145 647
+packages/cli/src/workflows/publication/__tests__/workflow-publication-status.service.test.ts
+  s_fcc1e84c24c1b9::t_46360525ecedbb 652-664,669-675,680-696
+  s_fcc1e84c24c1b9::t_e41b8cac28dd69 24-25,31-32
+  s_fcc1e84c24c1b9::t_ad32e6d0e6d0b7 18
+  s_fcc1e84c24c1b9::t_2e2df9d1c51422 665-668
+  s_fcc1e84c24c1b9::t_8ca64eb410ed6f 6
+  s_fcc1e84c24c1b9::t_f6740a354372af 13
+  s_fcc1e84c24c1b9::t_cc19796b56d7dc 676-679
+  s_fcc1e84c24c1b9::t_7a936fc2b7db57 1
+packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts
+  s_fcc1e84c24c1b9::t_5e915469e9398f 263
+  s_fcc1e84c24c1b9::t_caa0f7833f06e5 1027,1029
+  s_fcc1e84c24c1b9::t_86cda3ab0bf16f 30
+  s_fcc1e84c24c1b9::t_4f9dc4f02f3d6b 93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1adf10038465aee9b5a084398b64bbe043e71ca7",
+  "prompts": {},
+  "sessions": {
+    "s_fcc1e84c24c1b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75fae084-7c01-4817-93d2-d21b10f6d495",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

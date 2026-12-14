@@ -1,0 +1,55 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/InstanceAiEmptyView.vue
+  s_3d2151effe34ee::t_5f7107b12aa6d4 325
+packages/frontend/editor-ui/src/experiments/surfaceMcpToClaudeTrialUsers/useMcpDiscovery.test.ts
+  s_3d2151effe34ee::t_5f7107b12aa6d4 38
+packages/frontend/@n8n/stores/package.json
+  s_3d2151effe34ee::t_0b1c48694b5006 46
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/InstanceAiEmptyView.test.ts
+  s_3d2151effe34ee::t_5f7107b12aa6d4 24-29,1692-1695,1716,1737,1984-1987,2004,2586,2590-2593,2631,2635-2638
+packages/frontend/@n8n/stores/src/registries/experimentTracking.ts
+  s_3d2151effe34ee::t_fe8dad1ab9be1a 1-54
+packages/frontend/@n8n/stores/src/registries/experimentTracking.test.ts
+  s_3d2151effe34ee::t_a3d2b21d625fd0 1-40
+packages/frontend/@n8n/stores/src/posthog.store.ts
+  s_3d2151effe34ee::t_386fe1783629d1 247,271
+  s_3d2151effe34ee::t_fbb8b2738b9a42 9-49,51-72,76-77,111-112,141,246,249,251,264-267,309,314-316,414-419,432
+  s_3d2151effe34ee::t_7ffaee9a1be361 50
+packages/frontend/editor-ui/src/app/experimentTracking.manifest.ts
+  s_3d2151effe34ee::t_ef659dd84400da 1-56
+packages/frontend/editor-ui/src/app/stores/posthog.store.ts
+  s_3d2151effe34ee::t_742a9e0cc33459 1-2
+packages/frontend/editor-ui/src/main.ts
+  s_3d2151effe34ee::t_742a9e0cc33459 38,72-73
+  s_3d2151effe34ee::t_369661d8da1dac 74
+packages/frontend/editor-ui/src/experiments/surfaceMcpToClaudeTrialUsers/mcpDiscovery.store.test.ts
+  s_3d2151effe34ee::t_5f7107b12aa6d4 58,110,282
+packages/frontend/editor-ui/src/experiments/surfaceMcpToClaudeTrialUsers/mcpDiscovery.store.ts
+  s_3d2151effe34ee::t_5f7107b12aa6d4 63,96
+packages/frontend/@n8n/stores/src/posthog.store.test.ts
+  s_3d2151effe34ee::t_8cb24bc2344bac 572,575-577
+  s_3d2151effe34ee::t_7ffaee9a1be361 118-119
+  s_3d2151effe34ee::t_386fe1783629d1 461
+  s_3d2151effe34ee::t_3767fa76c42b51 2-5,7-8,12,15-43,58-59,63,94,133-135,137-138,241,260,270-281,452,566-571,573-574,578-613,638-639,652,669,671,682-683,692,698,705-706,712-713,716,736-737,743,761-762,771-781
+packages/frontend/editor-ui/src/app/stores/posthog.store.test.ts
+  s_3d2151effe34ee::t_e59f5f82b0fa26 1-22
+packages/frontend/editor-ui/src/app/experimentTracking.manifest.test.ts
+  s_3d2151effe34ee::t_f633a29e4ca914 1-240
+pnpm-lock.yaml
+  s_3d2151effe34ee::t_979d5bbb81e389 6989-6991
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "32cf770f300180b16e1e2b8ac22a0c6fe4f839ee",
+  "prompts": {},
+  "sessions": {
+    "s_3d2151effe34ee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c777d824-2056-41b6-80de-66bee04fba99",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

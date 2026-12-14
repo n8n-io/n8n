@@ -1,0 +1,14 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentChatMessageList.vue
+  h_f8b427917eda26 683,685-687,691-708,1061-1062,1339-1341
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb0439cc0a83c74e7569b77578439d140c29a9f8",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

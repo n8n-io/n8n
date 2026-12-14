@@ -1,0 +1,22 @@
+packages/@n8n/ai-gym-ts/src/__tests__/long-history.test.ts
+  h_8a472ace01776f 1-192
+packages/@n8n/ai-gym-ts/src/core/store.ts
+  h_8a472ace01776f 7-10,15-16,57-66,69,73-142
+packages/@n8n/ai-gym-ts/src/services/linear-mcp.ts
+  h_8a472ace01776f 393-461,537-542,621,631-635,666-667
+packages/@n8n/ai-gym-ts/src/services/slack.ts
+  h_8a472ace01776f 15,205-208,238,257-270,374-379,381-398
+packages/cli/scripts/ai-gym-compare.mjs
+  h_8a472ace01776f 30-34,596,603-613,627,648-666,670,1279-1281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8917583ae58a6aa6c2ba6157e337aea019f32d29",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.test.ts
+  s_db46c628b45151::t_8ce7571365c04e 426-428
+  s_db46c628b45151::t_7199aced3ae590 1-6,10-16,18-112,115-135,137-140,145-146
+  s_db46c628b45151::t_38799df67d7fa3 7-9,17,113-114,136,141-144,147-425,429-448
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "d4cf59c7bc8edafc78e7592e43638ab417ba6d76",
+  "prompts": {},
+  "sessions": {
+    "s_db46c628b45151": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "0dac0961-2739-4360-9efc-6d09ccd808b8",
+        "model": "grok-4.6"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

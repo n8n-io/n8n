@@ -1,0 +1,21 @@
+packages/@n8n/api-types/src/dto/workflows/workflow-publication-status-public.dto.ts
+  s_fcc1e84c24c1b9::t_8a62da7ed21bb5 14-15
+packages/cli/src/public-api/v1/handlers/workflows/spec/paths/getWorkflowPublicationStatus.generated.yml
+  s_fcc1e84c24c1b9::t_7de54969839a9a 33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9f3c0e6aa98ff3b4f07157ce2637e35454eef0a9",
+  "prompts": {},
+  "sessions": {
+    "s_fcc1e84c24c1b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75fae084-7c01-4817-93d2-d21b10f6d495",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

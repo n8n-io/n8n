@@ -1,0 +1,32 @@
+packages/cli/src/executions/pre-execution-checks/__tests__/workflow-pre-execute.test.ts
+  s_752098b7fb8f4c::t_fcc0eeca824918 201-228,230-279,281-296,298-304,307-310
+  s_752098b7fb8f4c::t_4dca6d8e610292 7
+packages/cli/src/executions/pre-execution-checks/workflow-pre-execute.ts
+  s_752098b7fb8f4c::t_97ed3c837126f9 49-50
+  s_752098b7fb8f4c::t_cb9fbd1349e05b 74,84-105
+  s_752098b7fb8f4c::t_70b3906b20043a 13
+packages/cli/src/executions/pre-execution-checks/__tests__/sub-workflow-call-carrier.test.ts
+  s_752098b7fb8f4c::t_0c2faf7e0561b8 1-27
+packages/cli/src/executions/pre-execution-checks/sub-workflow-call-carrier.ts
+  s_752098b7fb8f4c::t_fef641234959a6 1-10,12,15,19-31
+  s_752098b7fb8f4c::t_d38511bbf6816b 11,13-14,16-18,32-33
+packages/cli/src/external-hooks.ts
+  s_752098b7fb8f4c::t_5b0c9e2ef23b28 28
+  s_752098b7fb8f4c::t_6b96804ca0baeb 169-186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "df3555a6248c9caebb2b045cb3b360db9f61f99c",
+  "prompts": {},
+  "sessions": {
+    "s_752098b7fb8f4c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "879d2106-3418-4195-ad9c-c4c9a322bdfc",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Uddish Verma <uddish.verma@n8n.io>"
+    }
+  }
+}

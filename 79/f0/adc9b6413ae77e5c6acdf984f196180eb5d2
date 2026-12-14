@@ -1,0 +1,21 @@
+packages/nodes-base/nodes/Files/ReadWriteFile/actions/write.operation.ts
+  s_3978265b66703c::t_8a106f6d713693 8,106-117
+packages/nodes-base/nodes/Files/ReadWriteFile/test/write.operation.test.ts
+  s_3978265b66703c::t_1948a8b4bb291c 1-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "79f0adc9b6413ae77e5c6acdf984f196180eb5d2",
+  "prompts": {},
+  "sessions": {
+    "s_3978265b66703c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ee4d2ed-01c3-4d4e-a486-175f910d0f5f",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

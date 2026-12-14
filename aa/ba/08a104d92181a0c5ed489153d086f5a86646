@@ -1,0 +1,34 @@
+packages/cli/src/modules/n8n-packages/CLAUDE.md
+  s_c89756b3ef3a99::t_ea244a00ae8841 131,136
+  ai_agent 126,135
+packages/cli/src/modules/n8n-packages/entities/skill/skill-import.types.ts
+  ai_agent 39-42
+packages/cli/src/modules/n8n-packages/entities/agent/agent-importer.ts
+  ai_agent 27,36,44,74,106,165,168-174,188-193,241
+packages/cli/src/public-api/v1/controllers/openapi/n8n-packages.openapi.ts
+  s_c89756b3ef3a99::t_ea244a00ae8841 105-112,143-145
+packages/cli/src/modules/n8n-packages/entities/skill/skill-importer.ts
+  s_c89756b3ef3a99::t_a8d052cd74830d 442
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackage.generated.yml
+  ai_agent 18-20,376
+packages/cli/src/modules/n8n-packages/engine/package-skill-snapshots.ts
+  ai_agent 13-16,47,55,58-63,68-69,71,98,102-132,134,139-152,161,166,220-224,230-231,233-235,241,243
+packages/@n8n/cli/docs/commands/package.md
+  s_c89756b3ef3a99::t_ea244a00ae8841 253-254,260,263-265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "aaba08a104d92181a0c5ed489153d086f5a86646",
+  "prompts": {},
+  "sessions": {
+    "s_c89756b3ef3a99": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d38-3bcd-7910-9743-a90bc05c406b",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

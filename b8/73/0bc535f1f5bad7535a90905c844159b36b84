@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/features/execution/executions/components/global/ExecutionsSelfHealingButton.vue
+  s_da7415adab8896::t_80efec39a6e391 71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b8730bc535f1f5bad7535a90905c844159b36b84",
+  "prompts": {},
+  "sessions": {
+    "s_da7415adab8896": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "674efc70-6c47-49f6-a81d-8c4b1266bef2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

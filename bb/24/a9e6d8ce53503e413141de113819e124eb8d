@@ -1,0 +1,18 @@
+packages/cli/src/modules/agents/simulation/__tests__/non-http-node-types.test.ts
+  h_8a472ace01776f 20
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym-load-failure.test.ts
+  h_8a472ace01776f 152-154,161
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym-test-chat.test.ts
+  h_8a472ace01776f 42,161-169,355,360-361,366
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb24a9e6d8ce53503e413141de113819e124eb8d",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
