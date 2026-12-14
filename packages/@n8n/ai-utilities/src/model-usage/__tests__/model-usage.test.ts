@@ -130,6 +130,19 @@ describe('model-usage', () => {
 			});
 		});
 
+		it('leaves out an invalid start and takes the report time for an invalid finish', () => {
+			useCollectingSink();
+			vi.useFakeTimers({ now: FINISHED_AT });
+
+			reportModelUsage(
+				usage({ startedAt: new Date(Number.NaN), finishedAt: new Date('not a date') }),
+			);
+			vi.useRealTimers();
+
+			expect(records[0].startedAt).toBeUndefined();
+			expect(records[0].finishedAt).toEqual(FINISHED_AT);
+		});
+
 		it('keeps known units, counts malformed quantities as 0 and does not round them', () => {
 			useCollectingSink();
 

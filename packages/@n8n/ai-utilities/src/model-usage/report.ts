@@ -41,6 +41,10 @@ function callId(
 const tokenCount = (value: unknown) =>
 	typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
 
+/** A date the storage accepts. An invalid date would fail the whole batch of its record. */
+const validDate = (value: unknown) =>
+	value instanceof Date && !Number.isNaN(value.getTime()) ? value : undefined;
+
 /** Like a token count, but not rounded: a unit such as a second can be a fraction. */
 const unitQuantity = (value: unknown) =>
 	typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
@@ -80,6 +84,9 @@ export function createModelUsageRecord(
 			cacheWriteTokens:
 				usage.cacheWriteTokens === undefined ? undefined : tokenCount(usage.cacheWriteTokens),
 			...(usage.units && { units: unitQuantities(usage.units) }),
+			startedAt: validDate(usage.startedAt),
+			// The call has finished by the time it is reported, so the report time stands in.
+			finishedAt: validDate(usage.finishedAt) ?? new Date(),
 			credential: usage.credential ?? context.credential,
 		};
 		// A copy, so a later change to the scope does not change a record already written.
