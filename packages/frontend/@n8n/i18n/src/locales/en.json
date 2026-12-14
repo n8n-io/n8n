@@ -4986,6 +4986,7 @@
 	"settings.context.skills.zipImport.title": "Import skills from ZIP",
 	"settings.context.skills.zipImport.description": "Choose who can use the skills below, then import them.",
 	"settings.context.skills.zipImport.submit": "Import skills",
+	"settings.context.skills.zipImport.selectionRequired": "Select at least one skill to import",
 	"settings.context.skills.zipImport.success": "Imported {count} skill | Imported {count} skills",
 	"settings.context.skills.zipImport.failed": "Could not import {names}. Choose another scope, or fix these skills in the ZIP and upload it again.",
 	"settings.context.skills.connect.title": "Import skills",

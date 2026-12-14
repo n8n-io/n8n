@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue';
+import { computed, nextTick, ref, useId, useTemplateRef } from 'vue';
+import { useFocus } from '@vueuse/core';
 import type { DiscoveredSkill, SkillTelemetryContext } from '@n8n/api-types';
 import {
 	N8nButton,
@@ -29,6 +30,10 @@ const emit = defineEmits<{ close: []; imported: [count: number] }>();
 const i18n = useI18n();
 const skillsStore = useSkillsStore();
 const scopeLabelId = useId();
+const selectionErrorId = useId();
+const selectionError = ref(false);
+const review = useTemplateRef<InstanceType<typeof SkillSourceReview>>('review');
+const { focused: reviewFocused } = useFocus(review);
 
 /** The skills still to import. A failed import keeps only the skills that did not come in. */
 const pending = ref(props.skills);
@@ -68,7 +73,13 @@ function failureReason(cause: unknown): string {
 }
 
 async function importSkills() {
-	if (importing.value || !scope.value || !selected.value.length) return;
+	if (importing.value || !scope.value) return;
+	if (!selected.value.length) {
+		selectionError.value = true;
+		await nextTick();
+		reviewFocused.value = true;
+		return;
+	}
 	importing.value = true;
 	error.value = '';
 	const failed: Array<{ entry: ImportedSkill; reason: string }> = [];
@@ -141,13 +152,23 @@ function close() {
 				/>
 			</div>
 			<N8nCallout v-if="error" theme="danger" role="alert">{{ error }}</N8nCallout>
+			<N8nText v-if="selectionError" :id="selectionErrorId" tag="p" color="danger">
+				{{ i18n.baseText('settings.context.skills.zipImport.selectionRequired') }}
+			</N8nText>
 			<SkillSourceReview
+				ref="review"
 				v-model:selected="selected"
+				role="group"
+				tabindex="-1"
+				:aria-label="i18n.baseText('settings.context.skills.title')"
+				:aria-invalid="selectionError || undefined"
+				:aria-describedby="selectionError ? selectionErrorId : undefined"
 				:discovery="discovery"
 				unscanned
 				:disabled="importing"
 				:scope-label="scopeOptions.find((option) => option.value === scope)?.label ?? ''"
 				:project-id="parseScope(scope).projectId ?? null"
+				@update:selected="selectionError = false"
 			/>
 		</N8nDialogBody>
 		<N8nDialogFooter>
@@ -156,7 +177,7 @@ function close() {
 			</N8nButton>
 			<N8nButton
 				:loading="importing"
-				:disabled="importing || !scope || !selected.length"
+				:disabled="importing || !scope"
 				data-test-id="skill-zip-import-submit"
 				data-attr="skill-zip-import-submit"
 				@click="importSkills"

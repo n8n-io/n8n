@@ -989,8 +989,16 @@ describe('SettingsSkillsView', () => {
 			expect(dialog.queryByTestId('skill-source-file-link')).not.toBeInTheDocument();
 			await userEvent.click(dialog.getByRole('checkbox', { name: 'Select all' }));
 			const submit = dialog.getByTestId('skill-zip-import-submit');
-			expect(submit).toBeDisabled();
+			await userEvent.click(submit);
+			const selection = dialog.getByRole('group', { name: 'Skills' });
+			expect(selection).toHaveAccessibleDescription('Select at least one skill to import');
+			expect(selection).toHaveFocus();
+			expect(selection).toHaveAttribute('aria-invalid', 'true');
+			expect(skillsStore.createSkill).not.toHaveBeenCalled();
+
 			await userEvent.click(dialog.getByRole('checkbox', { name: 'research' }));
+			expect(dialog.queryByText('Select at least one skill to import')).not.toBeInTheDocument();
+			expect(selection).not.toHaveAttribute('aria-invalid');
 			await userEvent.click(submit);
 			expect(skillsStore.createSkill.mock.calls.map(([payload]) => payload.skill.name)).toEqual([
 				'research',
