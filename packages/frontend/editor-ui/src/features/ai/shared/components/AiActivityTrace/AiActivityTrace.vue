@@ -33,6 +33,8 @@ const props = defineProps<{
  * shared presentation itself.
  */
 const slots = defineSlots<{
+	/** Shows as the first rows of the trace, with the same spacing as the steps. */
+	prepend?: () => unknown;
 	/** Shows before the segments of a thinking step. */
 	'thinking-prepend'?: (props: { item: AiActivityThinkingItem }) => unknown;
 	/** Shows before the row of a tool call. */
@@ -98,6 +100,7 @@ function toolArgs(tool: AiActivityToolItem<TTool>): Record<string, unknown> | un
 
 <template>
 	<div :class="$style.trace" data-test-id="ai-activity-trace">
+		<slot name="prepend" />
 		<template v-for="item in renderItems" :key="item.id">
 			<template v-if="item.kind === 'settled-thinking'">
 				<slot name="thinking-prepend" :item="item.thinking" />

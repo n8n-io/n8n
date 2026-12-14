@@ -7,8 +7,8 @@
  * rows lives in `useAgentActivityItems`. This component adds only the UI
  * that Agents has and Instance AI does not:
  *
- * - Host events: cards from the chat host, before the thinking text and before
- *   the row of their tool call.
+ * - Host events: cards from the chat host, as the first steps of the trace and
+ *   before the row of their tool call.
  * - Policy refusals: the callout of a call that a type-availability policy
  *   blocked, with a way to contact an admin.
  * - Guardrail stops: the callout of a call that a tool guardrail stopped,
@@ -51,7 +51,7 @@ import { getToolOutputAttachments } from '../utils/tool-output-files';
 const props = defineProps<{
 	toolCalls: ToolCall[];
 	thinking?: AgentActivityThinking & {
-		/** Host events that show inside the thinking step. */
+		/** Host events that show as the first steps of the trace. */
 		hostEvents?: AgentsChatHostEventItem[];
 	};
 	projectId?: string;
@@ -92,9 +92,6 @@ const items = computed(() =>
 		showFix: showFix.value,
 	}),
 );
-
-/** Host events of the thinking show once, in the first thinking step. */
-const firstThinkingId = computed(() => items.value.find((item) => item.kind === 'thinking')?.id);
 
 /** Renders the steps of a live run without a wrapper. */
 const PassThrough: FunctionalComponent = (_, { slots }) => slots.default?.();
@@ -150,11 +147,8 @@ function emitFixWithAssistant() {
 				:items="items"
 				:group-single-tool="Boolean(testRun) || simulatedRouteItems.length > 0"
 			>
-				<template v-if="props.thinking?.hostEvents?.length" #thinking-prepend="{ item }">
-					<AgentChatHostEvents
-						v-if="item.id === firstThinkingId"
-						:items="props.thinking.hostEvents"
-					/>
+				<template v-if="props.thinking?.hostEvents?.length" #prepend>
+					<AgentChatHostEvents :items="props.thinking.hostEvents" />
 				</template>
 				<template #text="{ item }">
 					<AgentMarkdownChunk :source="item.content" />

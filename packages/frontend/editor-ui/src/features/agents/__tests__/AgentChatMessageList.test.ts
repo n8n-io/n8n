@@ -114,6 +114,7 @@ vi.mock('@/features/agents/components/AgentChatActivity.vue', async () => {
 				:data-collapsed="String(Boolean(collapsed))"
 				:data-parts="(parts ?? []).map((part) => part.type === 'text' ? 'text:' + part.text : part.type).join('|')"
 			>
+				<AgentChatHostEvents v-if="thinking?.hostEvents?.length" :items="thinking.hostEvents" />
 				<section
 					v-if="thinking?.segments.length"
 					data-test-id="shared-thinking-block"
@@ -121,7 +122,6 @@ vi.mock('@/features/agents/components/AgentChatActivity.vue', async () => {
 					:data-duration="thinking.durationSec"
 					:data-idle-label="thinking.idleLabel"
 				>
-					<AgentChatHostEvents v-if="thinking.hostEvents?.length" :items="thinking.hostEvents" />
 					<div v-for="segment in thinking.segments" :key="segment.id" data-test-id="shared-reasoning-block">{{ segment.content }}</div>
 				</section>
 				<button
@@ -2619,15 +2619,15 @@ describe('AgentChatMessageList', () => {
 			wrapper.unmount();
 		});
 
-		it('renders thinking events in the thinking block, before the reasoning', () => {
+		it('renders thinking events in the activity, before the reasoning', () => {
 			const wrapper = mountList([
 				assistantMessage([hostEvent(TEST_HOST_EVENT.THINKING, 'context')], {
 					thinkingSegments: [{ id: 'reasoning-1', content: 'Plan the reply.' }],
 				}),
 			]);
 
-			const block = wrapper.find('[data-test-id="shared-thinking-block"]');
-			const children = block
+			const activity = wrapper.find('[data-test-id="activity-stub"]');
+			const children = activity
 				.findAll('[data-testid="agent-chat-host-event"], [data-test-id="shared-reasoning-block"]')
 				.map((element) => element.attributes('data-placement') ?? 'reasoning');
 			expect(children).toEqual(['thinking', 'reasoning']);
@@ -2635,7 +2635,7 @@ describe('AgentChatMessageList', () => {
 			wrapper.unmount();
 		});
 
-		it('renders thinking events in the thinking block of a tool run', () => {
+		it('renders thinking events in the activity of a tool run', () => {
 			const wrapper = mountList([
 				assistantMessage([hostEvent(TEST_HOST_EVENT.THINKING, 'context')], {
 					content: '',
@@ -2645,21 +2645,26 @@ describe('AgentChatMessageList', () => {
 				{ id: 'assistant-2', role: 'assistant', content: 'Found it', status: 'success' },
 			]);
 
-			const block = wrapper.find('[data-test-id="shared-thinking-block"]');
-			expect(block.find('[data-testid="agent-chat-host-event"]').attributes('data-placement')).toBe(
-				'thinking',
-			);
+			const activity = wrapper.find('[data-test-id="activity-stub"]');
+			expect(
+				activity.find('[data-testid="agent-chat-host-event"]').attributes('data-placement'),
+			).toBe('thinking');
 			expect(renderOrder(wrapper)).toEqual(['thinking:context', 'text']);
 			wrapper.unmount();
 		});
 
-		it('renders thinking events at the start when the message has no thinking block', () => {
+		it('renders thinking events in the activity before the reasoning arrives', () => {
 			const wrapper = mountList([
 				assistantMessage([hostEvent(TEST_HOST_EVENT.THINKING, 'context')]),
 			]);
 
 			expect(wrapper.find('[data-test-id="shared-thinking-block"]').exists()).toBe(false);
-			expect(renderOrder(wrapper)).toEqual(['start:context', 'text']);
+			expect(
+				wrapper
+					.find('[data-test-id="activity-stub"] [data-testid="agent-chat-host-event"]')
+					.exists(),
+			).toBe(true);
+			expect(renderOrder(wrapper)).toEqual(['thinking:context', 'text']);
 			wrapper.unmount();
 		});
 

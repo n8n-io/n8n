@@ -434,7 +434,6 @@ const hostEventItems = computed(() => {
 					group.id,
 					getHostEventItems(group.hostEvents, extensions, {
 						showTransient: !group.finalMessage?.content.trim(),
-						hasThinkingBlock: group.thinkingSegments.length > 0,
 						stepToolCallIds: getStepToolCallIds(group.id),
 					}),
 				);
@@ -448,7 +447,6 @@ const hostEventItems = computed(() => {
 					group.id,
 					getHostEventItems(sources, extensions, {
 						showTransient: !message.content.trim(),
-						hasThinkingBlock: group.thinkingSegments.length > 0,
 						stepToolCallIds: getStepToolCallIds(group.id),
 					}),
 				);
@@ -912,6 +910,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						v-if="
 							getGroupToolCalls(group.id).steps.length ||
 							group.thinkingSegments.length ||
+							getGroupHostEventItems(group.id).thinking.length ||
 							getGroupTurn(group.id)?.trace.some((part) => part.type === 'text')
 						"
 						:tool-calls="getGroupToolCalls(group.id).steps"
@@ -1103,6 +1102,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						v-if="
 							getGroupToolCalls(group.id).steps.length ||
 							group.thinkingSegments.length ||
+							getGroupHostEventItems(group.id).thinking.length ||
 							getGroupTurn(group.id)?.trace.some((part) => part.type === 'text')
 						"
 						:tool-calls="getGroupToolCalls(group.id).steps"
