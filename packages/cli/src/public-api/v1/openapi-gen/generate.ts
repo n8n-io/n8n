@@ -1,5 +1,5 @@
 import { OpenAPIRegistry, OpenApiGeneratorV3 } from '@asteasolutions/zod-to-openapi';
-import type { RouteConfig } from '@asteasolutions/zod-to-openapi';
+import type { Method } from '@n8n/decorators';
 import { UnexpectedError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 import fs from 'node:fs';
@@ -15,6 +15,7 @@ import {
 } from './decorator-routes';
 import { componentNameOf, isDiscriminator } from './component-refs';
 import { applySchemaModifiers } from './schema-modifiers';
+import { findUnionDiscriminatorProblems, type GeneratedDocument } from './union-discriminators';
 
 const SHARED_SCHEMA_DIR = 'shared/spec/schemas';
 const YAML_OPTS = { aliasDuplicateObjects: false, singleQuote: true, lineWidth: 0 } as const;
@@ -90,7 +91,16 @@ function rewriteComponentRefs(node: unknown, toRef: (componentName: string) => s
 interface OperationTarget {
 	outputPath: string;
 	pathKey: string;
-	method: RouteConfig['method'];
+	method: Method;
+}
+
+function assertUnionDiscriminators(document: GeneratedDocument): void {
+	const problems = findUnionDiscriminatorProblems(document);
+	if (problems.length === 0) return;
+
+	throw new UnexpectedError(
+		`The generated spec describes these discriminated unions wrongly:\n${problems.join('\n')}`,
+	);
 }
 
 /**
@@ -108,6 +118,7 @@ export function buildArtifactsFromRegistry(
 	});
 
 	applySchemaModifiers(document);
+	assertUnionDiscriminators(document);
 
 	const artifacts: GeneratedArtifact[] = [];
 
@@ -143,9 +154,9 @@ export function buildArtifactsFromRegistry(
  */
 export function registerSharedSchemas(
 	registry: OpenAPIRegistry,
-	sharedResponseSchemas: Map<NamedResponseDto, z.ZodTypeAny>,
-): Map<NamedResponseDto, z.ZodTypeAny> {
-	const sharedZodSchemas = new Map<NamedResponseDto, z.ZodTypeAny>();
+	sharedResponseSchemas: Map<NamedResponseDto, z.ZodType>,
+): Map<NamedResponseDto, z.ZodType> {
+	const sharedZodSchemas = new Map<NamedResponseDto, z.ZodType>();
 	const dtoByComponentName = new Map<string, NamedResponseDto>();
 
 	sharedResponseSchemas.forEach((schema, dto) => {

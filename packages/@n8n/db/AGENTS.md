@@ -1,74 +1,45 @@
 # AGENTS.md
 
-Extra information specific to the `@n8n/db` package.
+Non-lintable `@n8n/db` and persistence patterns. `@n8n/code-health` checks
+repository composition (`repository-composition`) everywhere and checks TypeORM
+imports (`typeorm-persistence-boundary`) and deprecated `withTransaction` calls
+for consumers outside `@n8n/db`.
 
-## TypeORM boundary
+## Repositories & Transactions
 
-This package **is** the persistence layer, so importing `@n8n/typeorm` here is
-expected. The convention for the rest of the codebase — business logic must not
-import `@n8n/typeorm` — is in the root [AGENTS.md](../../../AGENTS.md)
-("Persistence layer & the TypeORM boundary"), along with the anti-patterns
-reviewers reject.
+- **Compose, do not extend:** A new repository is a plain `@Service()` class
+  that holds a file-private `BaseRepository` subclass (the table) as a private
+  field and resolves the manager with `this.table.managerFor(ctx)`. Never export
+  the table or register it with DI. Exemplar:
+  `packages/cli/src/modules/inbound-auth-core/database/repositories/trusted-source.repository.ts`.
+  Legacy repositories still extend `BaseRepository` or `Repository` — do not
+  copy them, and do not convert them in unrelated PRs.
+- **Keep TypeORM behind use-case methods:** Name repository methods for the use
+  case and take/return domain types. Do not add generic `find(options)`
+  passthroughs or expose `.manager`, `createQueryBuilder`, or `managerFor(ctx)`
+  to services.
+- **Transactions:** Inject `TransactionRunner` (`../services/transaction` inside
+  `@n8n/db`, `@n8n/db` in consumer packages) and wrap the unit of work in
+  `txRunner.run(ctx, async (ctx) => ...)`. Pass `{}` at the entry point and
+  thread `ctx` into every repository call below it so nested calls join the
+  active transaction instead of nesting. Do not use `.manager.transaction(...)`
+  or the deprecated `withTransaction(...)` helper.
 
-When you add a repository method for a consumer, name it for the use case and
-type its parameters and return value in **domain terms** — don't surface
-`FindOptionsWhere` / entity-`Repository` methods across the boundary, and don't
-add generic `find(options)` passthroughs. This keeps operators and query
-construction inside the persistence layer where they belong.
+## Account Kinds (`User`, `Person`, `ServiceAccount`)
 
-Repositories in this package follow the same rule as everywhere else: compose a
-file-private `BaseRepository` subclass (the table), do not extend it. Otherwise
-every injecting service inherits the full TypeORM surface and the boundary is
-gone. `src/repositories/deployment-key.repository.ts` is the in-package example;
-the root AGENTS.md "Repositories compose, they don't extend" bullet has the
-rules. Do not add new `extends BaseRepository` repositories.
+One `user` table holds both kinds split by `kind`.
 
-## Account kinds: User, Person, ServiceAccount
-
-One `user` table holds two kinds of account. The `kind` column splits them.
-
-**Pick the type by who the flow serves.**
-- `Person`: flows only a human can reach. Login, password, MFA, SSO, LDAP,
-  SCIM, invites, email. Load through `PersonRepository`.
-- `ServiceAccount`: flows only a service account can reach. Load through
-  `ServiceAccountRepository`.
-- `User`: flows that accept both kinds. Ownership, roles, project relations,
-  audit, `settings`. Load through `UserRepository`.
-
-**Narrow once, at the entry point.** Use `isPerson` or `isServiceAccount`
-(`src/utils/account-guards.ts`) where the account enters the flow, then pass the
-narrowed type down. Not `as Person`. Not a guard in every helper.
-
-**Only a real entity instance passes a guard.** A plain object, such as a cached
-copy or a test double, passes neither. In tests, build a person with
-`Object.assign(new Person(), …)`, not `mock<User>()`.
-
-**Person-only columns live on `Person`.** `email`, `firstName`, `lastName`,
-`password`, `mfaSecret`, `personalizationAnswers`, `lastActiveAt`,
-`authIdentities`, `apiKeys`. If the compiler rejects one of these on a `User`,
-decide which kind the flow serves. Do not move the column back to `User`.
-
-**Counts and lists in `UserRepository` include both kinds** unless you pass
-`kind`. Seats (license metrics) and the users list count people only.
-
-**Migrations use their own row types**, not entity types. Entities change. Old
-migrations must not.
-
-## Transactions
-
-Both transaction primitives live here: the deprecated `withTransaction` helper
-(`src/utils/transaction.ts`) and the `TransactionRunner` port
-(`src/services/transaction.ts`). New code uses `TransactionRunner`; see the root
-and `packages/cli` AGENTS.md for which to use and why.
-
-## Database migrations
-
-For full guidance on authoring migrations — scaffolding, the pre-flight
-checklist the `@n8n-io/migrations-review` team enforces, the
-`MigrationContext` API reference, the DSL type mapping, and the detailed
-rule catalogue — use the **`n8n:db-migrations`** skill.
-
-Source-of-truth files the skill defers to:
-- `packages/@n8n/db/src/migrations/migration-types.ts` — `MigrationContext`, `ReversibleMigration`, `IrreversibleMigration`
-- `packages/@n8n/db/src/migrations/dsl/` — schema builder DSL
-- `packages/@n8n/backend-test-utils/MIGRATION_TESTING.md` — migration testing helpers
+- **Pick the type and repository by who the flow serves:** `Person`
+  (`PersonRepository`) for human-only flows (login, password, MFA, SSO, LDAP,
+  SCIM, invites, email); `ServiceAccount` (`ServiceAccountRepository`) for
+  service accounts; `User` (`UserRepository`) for shared flows (ownership,
+  roles, project relations, audit, `settings`).
+- **Narrow once at the entry point** with `isPerson` / `isServiceAccount`
+  (`src/utils/account-guards.ts`), never `as Person`.
+- **Guards require real entity instances:** plain objects and `mock<User>()` fail
+  them. In tests, build with `Object.assign(new Person(), ...)`.
+- **Keep person-only columns on `Person`** (`email`, `firstName`, `lastName`,
+  `password`, `mfaSecret`, `personalizationAnswers`, `lastActiveAt`,
+  `authIdentities`, `apiKeys`).
+- `UserRepository` counts/lists include both kinds unless `kind` is passed;
+  license seats and the users list count people only.

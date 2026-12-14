@@ -73,6 +73,10 @@ const agentConfigurationTelemetry = {
 		'n8n_episodic',
 		'n8n_observational_episodic',
 	]),
+	collection_count: z
+		.number()
+		.optional()
+		.describe('Knowledge collections that the agent uses. Absent when collections are off.'),
 };
 
 // Captured before the write, so a change to a live agent reports 'production'.
@@ -581,6 +585,20 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.describe(
 					'Vector store searches that failed. Each one also counts in vector_store_search_count',
 				),
+			collection_file_find_count: z
+				.number()
+				.describe('find_file calls that returned at least one collection file'),
+			collection_file_search_count: z
+				.number()
+				.describe('search_text calls that returned at least one match in a collection file'),
+			collection_file_read_count: z
+				.number()
+				.describe('Successful read_file calls that read a collection file'),
+			collection_file_failed_count: z
+				.number()
+				.describe(
+					'Failed knowledge file tool calls that targeted only collection files. A search limited to a collection by its bare name does not count. Each one also counts in file_failed_count',
+				),
 			file_age_days_min: z
 				.number()
 				.optional()
@@ -725,7 +743,9 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		name: 'Agent knowledge snapshot',
 		description:
 			'Daily count of the published agents of the instance and the knowledge they use. One event per instance, sent by one main instance only. An instance without published agents sends no event. A vector store counts only when it is in the published version of the agent. Knowledge files have no versions, so the file counts are the current files of each published agent. Includes agents published before this event existed. Each event carries totals, not increments: do not sum snapshots over time; take the latest one for each instance in a window.',
+		userIdOptional: true,
 		properties: z.object({
+			collections_enabled: z.boolean().describe('The collections feature is on for this instance'),
 			published_agent_count: z.number(),
 			published_with_files_count: z
 				.number()
@@ -744,6 +764,110 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			vector_store_providers: z
 				.record(z.string(), z.number())
 				.describe('Vector stores for each provider, for example { pinecone: 3, qdrant: 1 }'),
+		}),
+	},
+	KNOWLEDGE_COLLECTIONS_SNAPSHOT: {
+		name: 'Knowledge collections snapshot',
+		description:
+			'Daily counts of the knowledge collections of the instance and of the knowledge of its agents. One event per instance. Sent when collections are on or the instance has a collection, also without published agents. Archived agents do not count. A statistic over an empty set is 0. Each event carries totals, not increments: take the latest one for each instance in a window.',
+		userIdOptional: true,
+		properties: z.object({
+			collections_enabled: z.boolean().describe('The collections feature is on for this instance'),
+			agent_count: z.number().describe('Agents that are not archived, published or not'),
+			published_agent_count: z.number().describe('Published agents'),
+			collection_count: z.number().describe('Shared collections on the instance'),
+			files_in_collections_count: z.number().describe('Files across all collections'),
+			files_per_collection_count_max: z.number().describe('The most files in one collection'),
+			files_per_collection_count_median: z
+				.number()
+				.describe('Median number of files in a collection'),
+			empty_collection_count: z.number().describe('Collections with no files'),
+			collections_with_1_file_count: z.number().describe('Collections with exactly 1 file'),
+			collections_with_2_to_5_files_count: z.number().describe('Collections with 2 to 5 files'),
+			collections_with_6_to_20_files_count: z.number().describe('Collections with 6 to 20 files'),
+			collections_with_21_to_100_files_count: z
+				.number()
+				.describe('Collections with 21 to 100 files'),
+			collections_with_101_to_500_files_count: z
+				.number()
+				.describe('Collections with 101 to 500 files'),
+			collections_with_over_500_files_count: z
+				.number()
+				.describe('Collections with more than 500 files'),
+			total_bytes_in_collections: z.number().describe('Original file sizes across all collections'),
+			bytes_per_collection_max: z.number().describe('The largest collection, in bytes'),
+			bytes_per_collection_median: z.number().describe('Median size of a collection, in bytes'),
+			agents_per_collection_count_sum: z
+				.number()
+				.describe(
+					'Agents per collection, summed over all collections. For example, collection A on 2 agents and collection B on 3 agents give 5. An agent that uses both collections counts once for each.',
+				),
+			agents_per_collection_count_max: z
+				.number()
+				.describe('The most agents that use one collection'),
+			agents_per_collection_count_median: z
+				.number()
+				.describe('Median number of agents that use a collection'),
+			collections_on_no_agent_count: z.number().describe('Collections that no agent uses'),
+			collections_on_multiple_agents_count: z
+				.number()
+				.describe('Collections that two or more agents use'),
+			collections_on_published_agent_count: z
+				.number()
+				.describe('Collections that at least one published agent uses'),
+			collections_on_multiple_published_agents_count: z
+				.number()
+				.describe('Collections that two or more published agents use'),
+			published_agents_per_collection_count_max: z
+				.number()
+				.describe('The most published agents that use one collection'),
+			published_agents_per_collection_count_median: z
+				.number()
+				.describe('Median number of published agents that use a collection'),
+			agents_with_collections_count: z
+				.number()
+				.describe('Agents that use at least one collection, published or not'),
+			agents_with_multiple_collections_count: z
+				.number()
+				.describe('Agents that use two or more collections, published or not'),
+			published_agents_with_collections_count: z
+				.number()
+				.describe('Published agents that use at least one collection'),
+			collections_per_agent_count_max: z
+				.number()
+				.describe('The most collections that one agent uses'),
+			collections_per_agent_count_median: z
+				.number()
+				.describe('Median number of collections that an agent uses, only agents with at least one'),
+			published_agents_with_knowledge_count: z
+				.number()
+				.describe(
+					'Published agents with own files, a vector store in the published version, or a collection',
+				),
+			published_agents_with_over_50_knowledge_items_count: z
+				.number()
+				.describe(
+					'Published agents with more than 50 files, own files and files in their collections together. A file in two collections counts twice',
+				),
+			agents_with_own_files_count: z
+				.number()
+				.describe('Agents with knowledge files of their own, outside collections'),
+			own_files_in_agents_count: z
+				.number()
+				.describe('Knowledge files of all agents, outside collections'),
+			total_bytes_in_own_files: z
+				.number()
+				.describe('Original sizes of the knowledge files of all agents, outside collections'),
+			own_files_per_agent_count_max: z.number().describe('The most own files of one agent'),
+			own_files_per_agent_count_median: z
+				.number()
+				.describe('Median number of own files of an agent, only agents with own files'),
+			agents_with_own_vector_stores_count: z
+				.number()
+				.describe('Agents with at least one vector store'),
+			own_vector_stores_per_agent_count_max: z
+				.number()
+				.describe('The most vector stores of one agent'),
 		}),
 	},
 	BUILDER_CREATED_AGENT: {
@@ -1304,6 +1428,34 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			'The user activated the enabled Trace details control in the agent preview. Fires before navigation, not after trace loading.',
 		properties: z.object({
 			agent_id: z.string(),
+			push_ref: pushRef,
+		}),
+	},
+	USER_GENERATED_TEST_SCENARIOS: {
+		name: 'User generated test scenarios',
+		description:
+			'The user clicked Write test scenarios or Write different scenarios in the Agent test chat empty state. Fires on click before the request completes, including when generation fails. Ignores clicks while generation is already in progress.',
+		properties: z.object({
+			agent_id: z.string(),
+			is_regenerate: z
+				.boolean()
+				.describe(
+					'False when the user clicked Write test scenarios; true when the user clicked Write different scenarios',
+				),
+			push_ref: pushRef,
+		}),
+	},
+	USER_SELECTED_TEST_SCENARIO: {
+		name: 'User selected test scenario',
+		description:
+			'The user clicked a generated test scenario in the Agent test chat empty state to send its prompt as a test message. Distinguishes scenario-triggered messages from typed messages in "User submitted message to agent".',
+		properties: z.object({
+			agent_id: z.string(),
+			scenario_index: z
+				.number()
+				.int()
+				.nonnegative()
+				.describe('Zero-based index of the selected scenario in the displayed list'),
 			push_ref: pushRef,
 		}),
 	},

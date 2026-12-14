@@ -1,5 +1,6 @@
 import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
 import { zodToJsonSchema } from '@n8n/ai-utilities/json-schema';
+import { z } from 'zod';
 import { APPROVAL_RESUME_SCHEMA } from '@n8n/agents/tool';
 import type { AgentJsonConfig, AgentPublishHistoryItemDto } from '@n8n/api-types';
 import {
@@ -105,7 +106,11 @@ type ToolResult = {
 };
 
 type RegisteredTool = {
-	config: { description?: string; annotations?: Record<string, unknown> };
+	config: {
+		description?: string;
+		annotations?: Record<string, unknown>;
+		inputSchema?: z.ZodType | z.ZodRawShape;
+	};
 	handler: (input: Record<string, unknown>, extra: { signal: AbortSignal }) => Promise<ToolResult>;
 };
 
@@ -1307,6 +1312,25 @@ describe('McpAgentToolsService', () => {
 	});
 
 	describe('call_agent', () => {
+		it('validates an approval request and builds its JSON Schema, as the MCP SDK does', () => {
+			const shape = tools.get('call_agent')?.config.inputSchema;
+			expect(shape).toBeDefined();
+			if (!shape) return;
+			const schema = shape instanceof z.ZodType ? shape : z.object(shape);
+
+			const result = schema.safeParse({
+				agentId: 'agent-1',
+				request: {
+					type: 'approval',
+					approved: true,
+					continuation: { runId: 'run-1', toolCallId: 'call-1', sessionId: 's-1', response: 'Ok' },
+				},
+			});
+
+			expect(result.success).toBe(true);
+			expect(() => z.toJSONSchema(schema, { io: 'input' })).not.toThrow();
+		});
+
 		it('starts a new session when the sessionId is not found', async () => {
 			userHasScopesMock.mockImplementation(async (_user, scopes) =>
 				scopes.includes('agent:execute'),

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
 	instanceAiReady: { value: true },
-	settings: { newThreadsUseAssistantAgent: false },
+	settings: { isAssistantAgentEnabled: false },
 	telemetryTrack: vi.fn(),
 	routerPush: vi.fn(),
 	syncThread: vi.fn(),
@@ -97,7 +97,7 @@ describe('useInstanceAiHandoff', () => {
 		localStorage.clear();
 		forgetAssistantAgentThread('thread-1');
 		mocks.instanceAiReady.value = true;
-		mocks.settings.newThreadsUseAssistantAgent = false;
+		mocks.settings.isAssistantAgentEnabled = false;
 		mocks.syncThread.mockResolvedValue(undefined);
 		mocks.updateThreadMetadata.mockResolvedValue(undefined);
 		mocks.deleteThread.mockResolvedValue(true);
@@ -833,7 +833,7 @@ describe('useInstanceAiHandoff', () => {
 			expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'InstanceAi' });
 		});
 	});
-	describe('with the Assistant agent flag on', () => {
+	describe('with the Assistant agent enabled', () => {
 		const runtimeOf = (threadId: string) =>
 			knownAssistantThreadRuntime(threadId, {
 				assistantAgentEnabled: true,
@@ -841,7 +841,7 @@ describe('useInstanceAiHandoff', () => {
 			});
 
 		beforeEach(() => {
-			mocks.settings.newThreadsUseAssistantAgent = true;
+			mocks.settings.isAssistantAgentEnabled = true;
 		});
 
 		it('provisions a launched thread without creating it on the current runtime', async () => {
