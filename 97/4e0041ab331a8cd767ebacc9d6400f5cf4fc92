@@ -1,0 +1,22 @@
+packages/frontend/editor-ui/src/app/router.ts
+  h_23d60aac2fe72e 31,1199-1200
+packages/frontend/editor-ui/src/features/agents/agents-design-language.md
+  h_23d60aac2fe72e 356-360
+packages/frontend/editor-ui/src/features/agents/channels/slack/AgentChannelSlackEditView.test.ts
+  h_23d60aac2fe72e 7,10-11,81-83,87-111,154-205,207,211-216,219-220,222-234,243-247,250-254,256,262,268,285
+packages/frontend/editor-ui/src/features/agents/channels/slack/AgentSlackAccessMenu.vue
+  h_23d60aac2fe72e 2-3,8-12,21,30-36,49-56,65,81-86,88-97,109,111-113,116-120,122,124-127,132,134-135,164,175,183-185,192,194,199,203,213,217,225
+packages/frontend/editor-ui/src/features/agents/channels/slack/slackAccessOptionsCache.ts
+  h_23d60aac2fe72e 1-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "974e0041ab331a8cd767ebacc9d6400f5cf4fc92",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
