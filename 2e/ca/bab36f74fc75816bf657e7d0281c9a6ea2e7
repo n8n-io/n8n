@@ -1,0 +1,29 @@
+packages/@n8n/nodes-langchain/nodes/mcp/shared/utils.ts
+  s_979579b45cd5ed::t_11a2ed607bd051 28,437-441,472-485,620-622
+packages/@n8n/nodes-langchain/nodes/mcp/shared/types.ts
+  s_979579b45cd5ed::t_11a2ed607bd051 17
+packages/@n8n/nodes-langchain/nodes/mcp/shared/descriptions.ts
+  s_979579b45cd5ed::t_9f5e1415170155 75-88
+packages/@n8n/nodes-langchain/nodes/mcp/shared/__test__/utils.test.ts
+  s_979579b45cd5ed::t_5de176856fa3ff 30-32,426-434
+  s_979579b45cd5ed::t_a93a8c461ef76a 435-436
+packages/@n8n/nodes-langchain/nodes/mcp/McpClientTool/McpClientTool.node.ts
+  s_979579b45cd5ed::t_11a2ed607bd051 173-177,212
+  s_979579b45cd5ed::t_9f5e1415170155 14,83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2ecabab36f74fc75816bf657e7d0281c9a6ea2e7",
+  "prompts": {},
+  "sessions": {
+    "s_979579b45cd5ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d46085c7-21f2-43a2-b653-130250f1ca8d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

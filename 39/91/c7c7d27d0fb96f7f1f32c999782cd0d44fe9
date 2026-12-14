@@ -1,0 +1,26 @@
+packages/@n8n/ai-gym-ts/src/__tests__/byte-limits.test.ts
+  h_8a472ace01776f 1-173
+packages/@n8n/ai-gym-ts/src/core/gym.ts
+  h_8a472ace01776f 4,27-28,34,53,70-74
+packages/@n8n/ai-gym-ts/src/core/store.ts
+  h_8a472ace01776f 3-13,16-21,28,34-50,56-60,62,68-80,85-93,98-105,109,126-138,143-175,179-182
+packages/@n8n/ai-gym-ts/src/core/tenant.ts
+  h_8a472ace01776f 5,52,55,71-75,183,185-187
+packages/@n8n/ai-gym-ts/src/core/types.ts
+  h_8a472ace01776f 57-66,73-79,82-84
+packages/@n8n/ai-gym-ts/src/index.ts
+  h_8a472ace01776f 11-12
+packages/cli/scripts/ai-gym-compare.mjs
+  h_8a472ace01776f 21-23,36-46,68,610,617-618,620-656,721-749,767,1357-1371
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3991c7c7d27d0fb96f7f1f32c999782cd0d44fe9",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
