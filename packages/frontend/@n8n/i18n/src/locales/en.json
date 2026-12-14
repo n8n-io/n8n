@@ -1661,6 +1661,8 @@
 	"credentialEdit.credentialSharing.share.tooltip": "Share this credential with {project}",
 	"credentialSelectModal.addNewCredential": "Add new credential",
 	"credentialSelectModal.continue": "Continue",
+	"credentialSelectModal.hiddenRestrictedTypes": "{count} restricted type is hidden. Search to find one. | {count} restricted types are hidden. Search to find one.",
+	"credentialSelectModal.noAvailableTypes": "No credential type is available in this project.",
 	"credentialSelectModal.searchForApp": "Search for app...",
 	"credentialSelectModal.selectAnAppOrServiceToConnectTo": "Select an app or service to connect to",
 	"credentialsList.addNew": "Add New",
