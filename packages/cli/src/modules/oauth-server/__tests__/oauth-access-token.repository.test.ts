@@ -16,6 +16,39 @@ const createFixture = () => {
 };
 
 describe('AccessTokenRepository', () => {
+	describe('findByToken', () => {
+		it('scopes lookup to the access token', async () => {
+			const { repository, entityManager } = createFixture();
+			const record = mock<AccessToken>({ token: 'access-token-1' });
+			entityManager.findOne.mockResolvedValueOnce(record).mockResolvedValueOnce(null);
+
+			await expect(repository.findByToken('access-token-1', ROOT)).resolves.toBe(record);
+			await expect(repository.findByToken('missing-token', ROOT)).resolves.toBeNull();
+
+			expect(entityManager.findOne).toHaveBeenNthCalledWith(1, AccessToken, {
+				where: { token: 'access-token-1' },
+			});
+			expect(entityManager.findOne).toHaveBeenNthCalledWith(2, AccessToken, {
+				where: { token: 'missing-token' },
+			});
+		});
+	});
+
+	describe('deleteByClientAndUser', () => {
+		it('scopes deletion to client and user', async () => {
+			const { repository, entityManager } = createFixture();
+			entityManager.delete.mockResolvedValueOnce({ raw: [], affected: 1 });
+
+			await repository.deleteByClientAndUser('client-456', 'user-789', ROOT);
+
+			expect(entityManager.delete).toHaveBeenCalledTimes(1);
+			expect(entityManager.delete).toHaveBeenCalledWith(AccessToken, {
+				clientId: 'client-456',
+				userId: 'user-789',
+			});
+		});
+	});
+
 	describe('deleteByTokenAndClient', () => {
 		it('scopes deletion to token and client and returns whether a row was deleted', async () => {
 			const { repository, entityManager } = createFixture();

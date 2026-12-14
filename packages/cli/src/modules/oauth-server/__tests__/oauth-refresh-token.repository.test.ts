@@ -16,6 +16,31 @@ const createFixture = () => {
 };
 
 describe('RefreshTokenRepository', () => {
+	describe('findByToken', () => {
+		it('scopes lookup to the refresh token and client', async () => {
+			const { repository, entityManager } = createFixture();
+			const record = mock<RefreshToken>({
+				token: 'refresh-token-1',
+				clientId: 'client-456',
+			});
+			entityManager.findOne.mockResolvedValueOnce(record).mockResolvedValueOnce(null);
+
+			await expect(repository.findByToken('refresh-token-1', 'client-456', ROOT)).resolves.toBe(
+				record,
+			);
+			await expect(
+				repository.findByToken('refresh-token-1', 'other-client', ROOT),
+			).resolves.toBeNull();
+
+			expect(entityManager.findOne).toHaveBeenNthCalledWith(1, RefreshToken, {
+				where: { token: 'refresh-token-1', clientId: 'client-456' },
+			});
+			expect(entityManager.findOne).toHaveBeenNthCalledWith(2, RefreshToken, {
+				where: { token: 'refresh-token-1', clientId: 'other-client' },
+			});
+		});
+	});
+
 	describe('deleteByTokenAndClient', () => {
 		it('scopes deletion to token and client and returns whether a row was deleted', async () => {
 			const { repository, entityManager } = createFixture();

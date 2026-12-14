@@ -1,5 +1,5 @@
 import type { OperationContext, TransactionRunner } from '@n8n/db';
-import type { DataSource, EntityManager } from '@n8n/typeorm';
+import { MoreThan, type DataSource, type EntityManager } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
 
 import { AuthorizationCode } from '../database/entities/oauth-authorization-code.entity';
@@ -16,6 +16,35 @@ const createFixture = () => {
 };
 
 describe('AuthorizationCodeRepository', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	describe('findByCodeAndClient', () => {
+		it('scopes lookup to authorization code and client', async () => {
+			const { repository, entityManager } = createFixture();
+			const record = mock<AuthorizationCode>({
+				code: 'code-123',
+				clientId: 'client-456',
+			});
+			entityManager.findOne.mockResolvedValueOnce(record).mockResolvedValueOnce(null);
+
+			await expect(repository.findByCodeAndClient('code-123', 'client-456', ROOT)).resolves.toBe(
+				record,
+			);
+			await expect(
+				repository.findByCodeAndClient('code-123', 'other-client', ROOT),
+			).resolves.toBeNull();
+
+			expect(entityManager.findOne).toHaveBeenNthCalledWith(1, AuthorizationCode, {
+				where: { code: 'code-123', clientId: 'client-456' },
+			});
+			expect(entityManager.findOne).toHaveBeenNthCalledWith(2, AuthorizationCode, {
+				where: { code: 'code-123', clientId: 'other-client' },
+			});
+		});
+	});
+
 	describe('findUnusedByCodeAndClient', () => {
 		it('queries only unused authorization codes for the given code and client', async () => {
 			const { repository, entityManager } = createFixture();
@@ -70,6 +99,42 @@ describe('AuthorizationCodeRepository', () => {
 				3,
 				AuthorizationCode,
 				{ code: 'missing-code', used: false },
+				{ used: true },
+			);
+		});
+	});
+
+	describe('consumeCode', () => {
+		it('marks an unused, unexpired code as used and returns whether a row was updated', async () => {
+			const now = 1_700_000_000_000;
+			vi.spyOn(Date, 'now').mockReturnValue(now);
+
+			const { repository, entityManager } = createFixture();
+			entityManager.update
+				.mockResolvedValueOnce({ generatedMaps: [], raw: [], affected: 1 })
+				.mockResolvedValueOnce({ generatedMaps: [], raw: [], affected: 0 })
+				.mockResolvedValueOnce({ generatedMaps: [], raw: [], affected: undefined });
+
+			await expect(repository.consumeCode('code-123', ROOT)).resolves.toBe(true);
+			await expect(repository.consumeCode('expired-or-used-code', ROOT)).resolves.toBe(false);
+			await expect(repository.consumeCode('missing-code', ROOT)).resolves.toBe(false);
+
+			expect(entityManager.update).toHaveBeenNthCalledWith(
+				1,
+				AuthorizationCode,
+				{ code: 'code-123', used: false, expiresAt: MoreThan(now) },
+				{ used: true },
+			);
+			expect(entityManager.update).toHaveBeenNthCalledWith(
+				2,
+				AuthorizationCode,
+				{ code: 'expired-or-used-code', used: false, expiresAt: MoreThan(now) },
+				{ used: true },
+			);
+			expect(entityManager.update).toHaveBeenNthCalledWith(
+				3,
+				AuthorizationCode,
+				{ code: 'missing-code', used: false, expiresAt: MoreThan(now) },
 				{ used: true },
 			);
 		});
