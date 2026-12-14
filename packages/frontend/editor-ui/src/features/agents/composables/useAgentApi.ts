@@ -1,4 +1,5 @@
 import type {
+	AgentCallerWorkflow,
 	AgentTaskCancellationState,
 	AgentTestRunCommitActionResult,
 	AgentTestRunCommitResponse,
@@ -576,6 +577,18 @@ export const getAgentTasks = async (
 		context,
 		'GET',
 		`/projects/${projectId}/agents/v2/${agentId}/tasks`,
+	);
+};
+
+export const getAgentWorkflowCallers = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<AgentCallerWorkflow[]> => {
+	return await makeRestApiRequest<AgentCallerWorkflow[]>(
+		context,
+		'GET',
+		`/projects/${projectId}/agents/v2/${agentId}/workflows`,
 	);
 };
 

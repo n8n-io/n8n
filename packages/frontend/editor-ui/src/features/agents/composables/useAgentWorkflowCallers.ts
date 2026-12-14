@@ -1,0 +1,88 @@
+import type { AgentCallerWorkflow } from '@n8n/api-types';
+import { useI18n } from '@n8n/i18n';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { onBeforeUnmount, onMounted, ref, watch, type MaybeRefOrGetter, toValue } from 'vue';
+import { useRouter } from 'vue-router';
+import { getAgentWorkflowCallers } from './useAgentApi';
+
+export interface UseAgentWorkflowCallersOptions {
+	projectId: MaybeRefOrGetter<string>;
+	agentId: MaybeRefOrGetter<string>;
+	reloadKey?: MaybeRefOrGetter<number | undefined>;
+	/** No agent row exists yet, so an unsaved agent has no callers to load. */
+	agentUnsaved?: MaybeRefOrGetter<boolean | undefined>;
+}
+
+/**
+ * Loads the workflows that call an agent through a Message an Agent node.
+ * The list is read-only and holds only the workflows the user can read.
+ */
+export function useAgentWorkflowCallers(options: UseAgentWorkflowCallersOptions) {
+	const i18n = useI18n();
+	const rootStore = useRootStore();
+	const router = useRouter();
+
+	const workflowCallers = ref<AgentCallerWorkflow[]>([]);
+	const workflowCallersErrorMessage = ref('');
+	let active = true;
+
+	onBeforeUnmount(() => {
+		active = false;
+	});
+
+	function isCurrentAgent(projectId: string, agentId: string) {
+		return (
+			active && toValue(options.projectId) === projectId && toValue(options.agentId) === agentId
+		);
+	}
+
+	async function reloadWorkflowCallers() {
+		const projectId = toValue(options.projectId);
+		const agentId = toValue(options.agentId);
+		workflowCallersErrorMessage.value = '';
+		if (toValue(options.agentUnsaved)) {
+			workflowCallers.value = [];
+			return;
+		}
+
+		try {
+			const callers = await getAgentWorkflowCallers(rootStore.restApiContext, projectId, agentId);
+			if (isCurrentAgent(projectId, agentId)) workflowCallers.value = callers;
+		} catch (error) {
+			if (!isCurrentAgent(projectId, agentId)) return;
+			workflowCallersErrorMessage.value =
+				error instanceof Error && error.message
+					? error.message
+					: i18n.baseText('agents.builder.triggers.workflow.loadError');
+		}
+	}
+
+	/** Opens the workflow in a new tab, so the builder keeps its state. */
+	function openWorkflowCaller(caller: AgentCallerWorkflow) {
+		const { href } = router.resolve({
+			name: VIEWS.WORKFLOW,
+			params: { workflowId: caller.workflowId },
+		});
+		window.open(href, '_blank', 'noopener');
+	}
+
+	onMounted(reloadWorkflowCallers);
+
+	watch(
+		[
+			() => toValue(options.reloadKey),
+			() => toValue(options.projectId),
+			() => toValue(options.agentId),
+			() => toValue(options.agentUnsaved),
+		],
+		reloadWorkflowCallers,
+	);
+
+	return {
+		workflowCallers,
+		workflowCallersErrorMessage,
+		reloadWorkflowCallers,
+		openWorkflowCaller,
+	};
+}
