@@ -417,6 +417,7 @@ async function remove(environment: PromotionEnvironmentSummary) {
 			open
 			:environment-name="pendingLink.environment.name"
 			:projects="[pendingLink.project]"
+			preselected
 			@update:open="onMissingDialogOpen"
 			@changed="linkPending"
 		/>

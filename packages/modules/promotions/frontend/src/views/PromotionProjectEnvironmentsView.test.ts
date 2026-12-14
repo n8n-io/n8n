@@ -108,7 +108,7 @@ const repositoryProject = (missing: boolean) => ({
 	project: returns,
 	missing,
 });
-const LINK_ERROR = "Couldn't add the project to the environment";
+const LINK_ERROR = "Couldn't add the project";
 
 const teamProject = (id: string, name: string) => ({ id, name }) as ProjectListItem;
 const teamProjects = [
@@ -568,7 +568,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 
 			await userEvent.click(await spareLinkButton());
 			const dialog = await screen.findByTestId('promotion-missing-projects-dialog');
-			await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Returns' }));
+			expect(within(dialog).getByRole('checkbox', { name: 'Returns' })).toBeChecked();
 			api.fetchPromotionEnvironments.mockResolvedValue([billing, shared, spareLinked, orders]);
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Add 1 missing project' }));
 
@@ -609,7 +609,6 @@ describe('PromotionProjectEnvironmentsView', () => {
 
 			await userEvent.click(await spareLinkButton());
 			const dialog = await screen.findByTestId('promotion-missing-projects-dialog');
-			await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Returns' }));
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Add 1 missing project' }));
 
 			await waitFor(() => expect(showError).toHaveBeenCalledWith(locked, LINK_ERROR));

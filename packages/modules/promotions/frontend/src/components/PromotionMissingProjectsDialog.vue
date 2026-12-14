@@ -38,6 +38,8 @@ const props = defineProps<{
 	open: boolean;
 	environmentName: string;
 	projects: PromotionMissingProject[];
+	/** Starts with every project selected. */
+	preselected?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -54,7 +56,9 @@ const rolesStore = useRolesStore();
 const usersStore = useUsersStore();
 const { next: nextSearch } = useLatestFetch();
 
-const selected = reactive(new Set<string>());
+const selected = reactive(
+	new Set<string>(props.preselected ? props.projects.map(({ id }) => id) : []),
+);
 const states = reactive(new Map<string, RowState>());
 /** The user picked as project admin, by project ID. */
 const admins = reactive(new Map<string, string>());

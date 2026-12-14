@@ -5934,7 +5934,7 @@
 	"settings.promotions.projectEnvironments.link.dialog.impact": "If the instance Promote environment contains this project, n8n removes the project from it with a commit to its base branch.",
 	"settings.promotions.projectEnvironments.link.error.projects": "Couldn't load the team projects. Close the dialog and try again.",
 	"settings.promotions.projectEnvironments.link.toast.linked": "Linked {project} to {environment}",
-	"settings.promotions.projectEnvironments.addProject.toast.error": "Couldn't add the project to the environment",
+	"settings.promotions.projectEnvironments.addProject.toast.error": "Couldn't add the project",
 	"settings.promotions.projectEnvironments.back": "Back to Project environments",
 	"settings.promotions.projectEnvironments.toast.error.connect": "n8n saved {name} but couldn't connect to its repository",
 	"settings.promotions.projectAccess.title": "Project access",
