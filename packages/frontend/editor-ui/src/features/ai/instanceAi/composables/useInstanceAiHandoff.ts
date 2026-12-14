@@ -443,9 +443,8 @@ export function resolveWorkflowThreadProjectId(workflow: {
 	return projectIds.find((id) => myProjects.some((project) => project.id === id)) ?? homeProjectId;
 }
 
-/** For a user in the rollout, hand-offs start their threads on the Assistant agent. */
 function isAssistantAgentLaunch(): boolean {
-	return useInstanceAiSettingsStore().newThreadsUseAssistantAgent;
+	return useInstanceAiSettingsStore().isAssistantAgentEnabled;
 }
 
 /**

@@ -5,7 +5,7 @@ import * as aiModule from 'ai';
 import { APICallError } from 'ai';
 import type { JSONSchema7 } from 'json-schema';
 import type { Mock, MockedFunction } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { InMemoryFilesystem } from '../../__tests__/workspace/test-utils';
 import { Agent } from '../../sdk/agent';
@@ -44,7 +44,7 @@ import { StreamSink } from '../loop/stream-sink';
 import { DEFAULT_EPISODIC_MEMORY_CAPTURE_TOOL_INSTRUCTION } from '../memory/episodic-memory-defaults';
 import { InMemoryMemory } from '../memory/memory-store';
 import { AgentEventBus } from '../state/event-bus';
-import { StaleResumeError } from '../state/run-state';
+import { RunStateManager, StaleResumeError } from '../state/run-state';
 import {
 	DELEGATE_SUB_AGENT_TOOL_NAME,
 	INLINE_DELEGATE_SUB_AGENT_TOOL_METADATA_KEY,
@@ -1641,6 +1641,64 @@ describe('AgentRuntime — execution counters', () => {
 					dispatchedTool: 'approve',
 					output: { approved: true },
 				}),
+			]),
+		);
+	});
+
+	it('lets a resumed run use a deferred tool that was added while the run was suspended', async () => {
+		const runState = new RunStateManager();
+		const makeDeferredTool = (name: string): BuiltTool => ({
+			name,
+			description: `Run ${name}`,
+			inputSchema: z.object({ id: z.string() }),
+			handler: async (input) => await Promise.resolve({ tool: name, input }),
+		});
+		const makeRuntime = (deferredNames: string[]) =>
+			new AgentRuntime({
+				name: 'test',
+				model: 'openai/gpt-4o-mini',
+				instructions: 'You are a test assistant.',
+				tools: [makeInterruptibleTool()],
+				deferredTools: deferredNames.map(makeDeferredTool),
+				toolDeferral: { mode: 'tool-catalog' },
+				runState,
+			});
+
+		generateText.mockResolvedValueOnce(
+			makeGenerateWithToolCalls([
+				{ toolCallId: 'tc-1', toolName: 'approve', args: { question: 'connect?' } },
+			]),
+		);
+		const first = await makeRuntime(['get_cell']).generate('read my page');
+		const { runId, toolCallId } = first.pendingSuspend![0];
+
+		// The host builds the agent again on resume, with the tools of the new connection.
+		generateText
+			.mockResolvedValueOnce(
+				makeGenerateWithToolCalls([
+					{
+						toolCallId: 'tc-2',
+						toolName: 'call_tool',
+						args: { tool: 'notion_search', arguments: { id: 'page-1' } },
+					},
+				]),
+			)
+			.mockResolvedValueOnce(makeGenerateSuccess('done'));
+		const resumed = await makeRuntime(['get_cell', 'notion_search']).resume(
+			'generate',
+			{ approved: true },
+			{ runId, toolCallId },
+		);
+
+		const firstResumedCall = JSON.stringify(
+			(generateText.mock.calls[1][0] as { messages: unknown }).messages,
+		);
+		expect(firstResumedCall).toContain('The tool catalog changed');
+		expect(firstResumedCall).toContain('notion_search');
+		expect(resumed.error).toBeUndefined();
+		expect(resumed.toolCalls).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ output: { tool: 'notion_search', input: { id: 'page-1' } } }),
 			]),
 		);
 	});

@@ -6,7 +6,7 @@ import {
 import { validateNodeConfig } from '@n8n/workflow-sdk';
 import { OperationalError } from '@n8n/errors';
 import type { Mock } from 'vitest';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import { executeTool, parseToolInput } from '../../__tests__/tool-test-utils';
 import { RESOURCE_EXPLORATION_UNAVAILABLE } from '../../constants/resource-exploration';
