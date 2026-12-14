@@ -17,6 +17,7 @@ import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
 import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
@@ -44,6 +45,7 @@ import {
 	type DigestNodeNames,
 	type DigestStep,
 } from '../workflows/dailyInboxDigest';
+import { forgetDraftId, openDraft } from '../workflows/draftWorkflow';
 import { isSampleMode, SAMPLE_CREDENTIAL } from '../workflows/sampleMode';
 import FirstWorkflowCanvas from './FirstWorkflowCanvas.vue';
 import FirstWorkflowChannelCard from './FirstWorkflowChannelCard.vue';
@@ -81,6 +83,7 @@ const router = useRouter();
 const toast = useToast();
 const usersStore = useUsersStore();
 const workflowsStore = useWorkflowsStore();
+const workflowsListStore = useWorkflowsListStore();
 const uiStore = useUIStore();
 const pushConnectionStore = usePushConnectionStore();
 const credentialsStore = useCredentialsStore();
@@ -171,18 +174,40 @@ onMounted(async () => {
 	// so it does not open on top of it.
 	useStorage(LOCAL_STORAGE_ACTIVATION_FLAG).value = 'true';
 
-	creation = createWorkflow();
+	creation = openWorkflow();
 	await creation;
 });
 
-// An answer can arrive before the workflow exists, so updates wait for its creation.
+// An answer can arrive before the workflow is open, so updates wait for it.
 let creation: Promise<void> | undefined;
 
-async function createWorkflow() {
+/**
+ * Opens the draft of the user, so a reload or a new visit does not make another workflow. It makes
+ * a new one when the user has none that the flow can use.
+ */
+async function openWorkflow() {
+	const createWorkflow = async () => await workflowsStore.createNewWorkflow(buildWorkflow());
+
 	try {
-		const created = await workflowsStore.createNewWorkflow(buildWorkflow());
-		workflowId.value = created.id;
-		versionId.value = created.versionId;
+		const userId = usersStore.currentUserId;
+		const draft = userId
+			? await openDraft({
+					userId,
+					fetchWorkflow: async (id) => await workflowsListStore.fetchWorkflow(id),
+					resetWorkflow: async (id, currentVersionId) => {
+						const { name, nodes, connections } = buildWorkflow();
+						return await workflowsStore.updateWorkflow(id, {
+							name,
+							nodes,
+							connections,
+							versionId: currentVersionId,
+						});
+					},
+					createWorkflow,
+				})
+			: await createWorkflow();
+		workflowId.value = draft.id;
+		versionId.value = draft.versionId;
 	} catch (error) {
 		toast.showError(error, i18n.baseText('generic.error'));
 		await leave();
@@ -716,6 +741,8 @@ async function onPublished() {
 	if (!workflowId.value || stage.value === 'live') return;
 
 	stage.value = 'live';
+	// A published workflow is the user's, so the flow does not open it as a draft again.
+	if (usersStore.currentUserId) forgetDraftId(usersStore.currentUserId);
 	// The experiment counts the first publish. The update with Slack is an extra on top of it.
 	if (phase.value === 'build') await forceFirstWorkflowStore.complete(workflowId.value);
 }
