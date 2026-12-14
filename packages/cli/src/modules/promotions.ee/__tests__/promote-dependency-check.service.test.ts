@@ -106,4 +106,33 @@ describe('PromoteDependencyCheckService', () => {
 			]);
 		},
 	);
+
+	it.each([
+		{ projectReadable: true, group: 'other-project', project: { id: 'B', name: 'Beta' } },
+		{ projectReadable: false, group: 'outside-access', project: undefined },
+	])(
+		'names the owner project of a dependency only when the user can read the project: $projectReadable',
+		async ({ projectReadable, group, project }) => {
+			credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set(['C']));
+			workflowFinder.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['sub']));
+			projectService.getProjectIdsWithScope.mockResolvedValue(projectReadable ? ['B'] : []);
+
+			const { missingDependencies } = await service.check({
+				user,
+				manifest,
+				projectIds: ['A'],
+				branchManifest: null,
+			});
+
+			expect(missingDependencies.map((entry) => [entry.group, entry.project])).toEqual([
+				[group, project],
+				[group, project],
+			]);
+			expect(projectService.getProjectIdsWithScope).toHaveBeenCalledWith(
+				user,
+				['project:read'],
+				['B'],
+			);
+		},
+	);
 });

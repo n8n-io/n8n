@@ -262,12 +262,18 @@ describe('PromotionsService', () => {
 		credentialSelection.findUnreadableOwnedIds.mockResolvedValue(new Set());
 		// The derive reads the inventory through the mock, so each test sets the inventory it needs.
 		// The committed manifest stands in for the derived one.
-		// A commit without manifest.json holds no package, as in the real derive of an empty branch.
+		// As in the real derive, a commit without manifest.json holds no package only when it holds
+		// no entity files. Entity files without manifest.json stop the read.
 		derivedPackageReader.readAtCommit.mockImplementation(async (_commitSha, readFiles) => {
 			const files = await readFiles();
-			if (!files.has('manifest.json')) return null;
-			const inventory = await inventoryReader.read(new GitCommitPackageReader(files));
-			return { inventory, manifest: mock<PackageManifest>() };
+			if (files.size === 0) return null;
+			const reader = new GitCommitPackageReader(files);
+			const inventory = await inventoryReader.read(reader);
+			if (!files.has('manifest.json')) {
+				if (Object.values(inventory).flat().length === 0) return null;
+				throw new UserError('Package is missing manifest.json.');
+			}
+			return { inventory, manifest: await reader.readManifest() };
 		});
 		gitService.readTreeAtCommit.mockResolvedValue(new Map());
 		derivedPackageReader.readCommit.mockImplementation(async ({ files }) => {
@@ -779,7 +785,8 @@ describe('PromotionsService', () => {
 				expect(gitService.commitAndPush).toHaveBeenCalled();
 			});
 
-			it('refuses a promote when a file on the branch cannot be read', async () => {
+			// The integration tests check that the real derive names the damaged file.
+			it('stops a promote before the export when the branch package cannot be read', async () => {
 				inventoryReader.read.mockRejectedValue(
 					new UserError('Invalid JSON in "projects/billing/workflows/w1/workflow.json"'),
 				);
@@ -2851,6 +2858,15 @@ describe('PromotionsService', () => {
 		it('lists no projects when the package folder holds no package', async () => {
 			gitService.listBranchTree.mockResolvedValue({ commitSha: 'a'.repeat(40), lsTreeOutput: '' });
 			gitService.readTreeAtCommit.mockResolvedValue(new Map([['.gitkeep', Buffer.from('')]]));
+			inventoryReader.read.mockResolvedValue({
+				projects: [],
+				workflows: [],
+				folders: [],
+				credentials: [],
+				variables: [],
+				dataTables: [],
+				tags: [],
+			});
 
 			await expect(service.listMissingProjects(ENVIRONMENT_ID)).resolves.toEqual({
 				environmentId: ENVIRONMENT_ID,
