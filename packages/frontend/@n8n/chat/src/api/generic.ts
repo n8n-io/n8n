@@ -2,7 +2,9 @@ async function getAccessToken() {
 	return '';
 }
 
-export async function authenticatedFetch<T>(...args: Parameters<typeof fetch>) {
+export async function authenticatedFetch<T>(
+	...args: Parameters<typeof fetch>
+): Promise<{ status: number; data: T }> {
 	const accessToken = await getAccessToken();
 
 	const body = args[1]?.body;
