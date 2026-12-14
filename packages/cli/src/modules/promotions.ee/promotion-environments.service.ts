@@ -332,11 +332,6 @@ export class PromotionEnvironmentsService {
 		return { projectIds: await this.linkRepository.findProjectIdsByEnvironment(id) };
 	}
 
-	/**
-	 * An environment links one project. A Promote link first removes the project from the base
-	 * branch of the instance Promote environment, so the instance Promote stops shipping it. An
-	 * Apply link needs the project to be the one project in the repository of the environment.
-	 */
 	async addProject(
 		{ user, environmentId, projectId }: ManageProjectLinkOptions,
 		ctx: OperationContext = {},
@@ -380,10 +375,6 @@ export class PromotionEnvironmentsService {
 		return { projectId: saved.link.projectId, environmentId: saved.link.environmentId };
 	}
 
-	/**
-	 * Checks the one-project rule and saves the link while it holds the lock of the target
-	 * environment, so two links to one environment cannot both pass the check.
-	 */
 	private async saveLinkUnderTargetLock(
 		{ id: environmentId, direction }: PromotionEnvironment,
 		project: Project,

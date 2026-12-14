@@ -62,7 +62,6 @@ const removing = ref(false);
 const reloading = ref(false);
 const linking = ref<PromotionEnvironmentSummary>();
 let linkTrigger: Element | null = null;
-/** The Apply environment whose link runs. */
 const applyLinkingId = ref<string>();
 const missingDialogOpen = ref(false);
 const pendingLink = shallowRef<{

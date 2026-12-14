@@ -534,7 +534,6 @@ describe('PromotionProjectEnvironmentsView', () => {
 			api.fetchPromotionRepositoryProject.mockResolvedValue(repositoryProject(false));
 			renderView();
 			await screen.findByText('Spare');
-			// The toast names the project as this instance does.
 			api.fetchPromotionEnvironments.mockResolvedValue([
 				billing,
 				shared,
@@ -650,7 +649,6 @@ describe('PromotionProjectEnvironmentsView', () => {
 			api.linkProjectToPromotionEnvironment.mockRejectedValue(conflict);
 			renderView();
 			await screen.findByText('Spare');
-			// Another admin links Orders in the meantime, so the reload after the refusal shows it.
 			api.fetchPromotionEnvironments.mockResolvedValue([billing, shared, spare, ordersLinked]);
 
 			await userEvent.click(await spareLinkButton());

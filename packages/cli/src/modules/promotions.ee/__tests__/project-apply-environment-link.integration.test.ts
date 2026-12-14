@@ -71,9 +71,7 @@ let orders: Project;
 let billing: Project;
 let processOrder: WorkflowEntity;
 let providerId: string;
-/** The repository of the instance Apply environment. It holds Orders and Billing. */
 let repositoryA: TestRemote;
-/** The repository of the project Apply environment. It holds Orders only. */
 let repositoryB: TestRemote;
 let instanceApply: PromotionEnvironment;
 let ownApply: PromotionEnvironment;
@@ -101,7 +99,6 @@ async function newRemote(name: string) {
 	return await copyGitRemote(seedRoot, path.join(remoteRoot, name));
 }
 
-/** Commits the package of the projects to the branch of the remote. */
 async function pushPackage(remote: TestRemote, projectIds: string[]) {
 	await writeInstancePromotionPackage(owner, path.join(remote.workingDir, 'n8n'), projectIds);
 	await remote.git.add(['--all']);
@@ -120,10 +117,6 @@ beforeAll(async () => {
 	await createGitRemoteSeed(seedRoot);
 });
 
-/**
- * Repository A holds Orders and Billing. Repository B holds Orders with another name for its
- * workflow. On this instance the Orders workflow has a third name.
- */
 beforeEach(async () => {
 	await Container.get(PromotionRunRepository).delete({});
 	await linkRepository().delete({});
@@ -169,7 +162,6 @@ beforeEach(async () => {
 afterEach(async () => {
 	emit?.mockRestore();
 	vi.unstubAllEnvs();
-	// beforeEach can fail before it creates the folder.
 	if (remoteRoot) {
 		await rm(remoteRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 	}
@@ -423,7 +415,6 @@ describe('Linking a project to its own Apply environment', () => {
 	});
 
 	it('reads the repository project but refuses the link while project environments are off', async () => {
-		// The settings API refuses this while project environments exist, so write the row.
 		await Container.get(SettingsRepository).upsertByKey(
 			'promotions.projectEnvironments',
 			'false',

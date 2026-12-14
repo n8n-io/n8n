@@ -1139,7 +1139,6 @@ describe('Promotions in Public API', () => {
 				settings: { schemaVersion: 1, branchName: 'production' },
 			});
 
-			// An Apply link reads the repository, so write the row.
 			await Container.get(PromotionEnvironmentProjectRepository).linkProject(
 				project.id,
 				id,
@@ -1834,7 +1833,6 @@ describe('Promotions in Public API', () => {
 				remote,
 			);
 			const team = await createTeamProject('Path deployment', owner);
-			// An Apply link reads the repository, so write the row.
 			await Container.get(PromotionEnvironmentProjectRepository).linkProject(team.id, id, 'apply');
 			const baseUrl = 'https://other-gitlab.example.com/installation';
 			const api = providerValidation(baseUrl);
@@ -2660,7 +2658,6 @@ describe('Promotions in Public API', () => {
 			const promoteId = await createProjectEnvironment(agent, 'Promote');
 			const linked = await createTeamProject('Linked project', owner);
 			const other = await createTeamProject('Other project', owner);
-			// An Apply link reads the repository, so write the row.
 			await Container.get(PromotionEnvironmentProjectRepository).linkProject(
 				linked.id,
 				applyId,

@@ -23,7 +23,6 @@ defineProps<{
 	loading: boolean;
 	/** A removal or a link reloads the whole table, so every row waits for it. */
 	busy?: boolean;
-	/** The environment whose Link button shows that the link runs. */
 	linkingId?: string;
 }>();
 

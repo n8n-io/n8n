@@ -38,7 +38,6 @@ const props = defineProps<{
 	open: boolean;
 	environmentName: string;
 	projects: PromotionMissingProject[];
-	/** Starts with every project selected. */
 	preselected?: boolean;
 }>();
 

@@ -143,7 +143,6 @@ export const fetchMissingPromotionProjects = async (
 		`${promotionsApiRoot}/environments/${encodeURIComponent(environmentId)}/missing-projects`,
 	);
 
-/** The one project in the repository of a project Apply environment. Each call reads the repository. */
 export const fetchPromotionRepositoryProject = async (
 	context: PublicApiContext,
 	environmentId: string,

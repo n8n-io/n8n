@@ -89,10 +89,6 @@ export async function createProjectEnvironment({
 	});
 }
 
-/**
- * Writes the package that an instance Promote exports, without the Git work of Promote. By
- * default it holds every team project.
- */
 export async function writeInstancePromotionPackage(
 	user: User,
 	targetDir: string,

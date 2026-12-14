@@ -471,12 +471,7 @@ export class PromotionsService {
 		}
 	}
 
-	/**
-	 * Runs `saveLink` only when the project is the one project in the repository of the project
-	 * Apply environment. Call it inside the lock of that environment. `saveLink` runs inside the
-	 * lock of the instance Apply environment, when there is one, so an instance Apply that started
-	 * before the link cannot import the project.
-	 */
+	/** The instance Apply lock stops an instance Apply that already started from importing the project. */
 	async requireSingleRepositoryProject<T>(
 		environmentId: string,
 		projectId: string,
@@ -1581,9 +1576,8 @@ export class PromotionsService {
 	}
 
 	/**
-	 * The package projects whose IDs do not exist on this instance. Users create them before they
-	 * apply changes to them from the project page. For a project environment, the caller links the
-	 * project before it applies.
+	 * The package projects whose IDs do not exist on this instance. Users create them
+	 * before they apply changes to them from the project page.
 	 */
 	async listMissingProjects(environmentId: string): Promise<PromotionMissingProjectListPublicDto> {
 		const resolve = async () => await this.resolver.resolveForEnvironment(environmentId, 'apply');
@@ -1600,7 +1594,6 @@ export class PromotionsService {
 		return { environmentId, git: read.git, data };
 	}
 
-	/** The one project in the repository of a project Apply environment, read at the branch tip. */
 	async readRepositoryProject(environmentId: string): Promise<PromotionRepositoryProjectPublicDto> {
 		const resolve = async () => await this.resolver.resolveForEnvironment(environmentId, 'apply');
 		const resolved = await resolve();
@@ -1614,10 +1607,6 @@ export class PromotionsService {
 		return { environmentId, git, project, missing: !existingIds.has(project.id) };
 	}
 
-	/**
-	 * Refuses unless the Apply branch holds exactly one project. `prepare` makes sure that a
-	 * checkout exists and returns the environment to read.
-	 */
 	private async findSingleRepositoryProject(prepare: () => Promise<PromotionOperationInput>) {
 		const read = await this.readRepositoryProjects(prepare);
 		if (!read?.projects.length) throw new BadRequestError(REPOSITORY_HOLDS_NO_PROJECT_MESSAGE);
@@ -1628,7 +1617,6 @@ export class PromotionsService {
 		return { git: read.git, project };
 	}
 
-	/** `null` when the remote has no Apply branch, no commit, or no package. */
 	private async readRepositoryProjects(prepare: () => Promise<PromotionOperationInput>) {
 		let input: PromotionOperationInput;
 		try {
@@ -1650,7 +1638,6 @@ export class PromotionsService {
 		return await this.readPackageProjects(head);
 	}
 
-	/** Reads projects the way Apply does, so the result matches what the project Apply finds. */
 	private async readPackageProjects(head: ApplyHead | null) {
 		const files = head && (await this.readApplyTree(head));
 		if (!head || !files?.size) return null;
