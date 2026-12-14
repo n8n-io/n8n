@@ -443,6 +443,7 @@ export class SubAgentRunner {
 				rootSessionCapUsd: context.rootSessionCapUsd,
 				budgetForwarded: context.budgetForwarded,
 				user: context.user,
+				parentThreadId: operation.request.parentThreadId,
 				instrumentation: context.instrumentation,
 				...(sandboxPrincipalHash !== undefined ? { sandboxPrincipalHash } : {}),
 				...(context.parentWorkspaceHandle !== undefined
@@ -514,6 +515,7 @@ export class SubAgentRunner {
 				),
 				{
 					toolGuardrails: reconstructed.toolGuardrails,
+					modelGuardrails: reconstructed.modelGuardrails,
 					toolRegistry: reconstructed.toolRegistry,
 					guardrailModel: reconstructed.guardrailModel,
 					guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,

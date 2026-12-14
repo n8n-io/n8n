@@ -20,6 +20,7 @@
 
 const RUNTIME_BUILD_SCRIPTS = [
 	/^scripts\/build-n8n\.mjs$/,
+	/^scripts\/production-closure\.mjs$/,
 	/^scripts\/dockerize-n8n\.mjs$/,
 	/^scripts\/smoke-n8n-image\.mjs$/,
 	/^scripts\/scan-n8n-image\.mjs$/,

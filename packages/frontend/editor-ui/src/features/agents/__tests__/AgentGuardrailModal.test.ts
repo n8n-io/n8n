@@ -32,11 +32,16 @@ vi.mock('@n8n/i18n', () => ({
 				'agents.builder.guardrails.response.review': 'Send to review',
 				'agents.builder.guardrails.approval.configuration.label': 'Human approval destination',
 				'agents.builder.guardrails.tools.all': 'All tools',
-				'agents.builder.guardrails.tools.selected': 'Select tools',
 				'agents.builder.guardrails.tools.none': 'Add tools to the agent first.',
 				'agents.builder.guardrails.remove': 'Remove guardrail',
 				'agents.builder.guardrails.create': 'Create',
 				'generic.save': 'Save',
+				'agents.builder.guardrails.stage.model.before': 'Before model call',
+				'agents.builder.guardrails.stage.model.after': 'After model call',
+				'agents.builder.guardrails.stage.model.both': 'Before and after model call',
+				'agents.builder.guardrails.target.label': 'Runs around',
+				'agents.builder.guardrails.target.tool': 'Tool calls',
+				'agents.builder.guardrails.target.model': 'The model call',
 			})[key] ?? key,
 	}),
 }));
@@ -214,6 +219,7 @@ function mountModal(
 		existingIds: string[];
 		agentId: string;
 		disabled: boolean;
+		target: 'tool' | 'model';
 	}> = {},
 ) {
 	return mount(AgentGuardrailModal, {
@@ -339,8 +345,8 @@ describe('AgentGuardrailModal', () => {
 		await keywordInput.setValue('secret');
 		await keywordInput.trigger('keydown.enter');
 
-		// "All tools" starts selected; choosing "Selected tools" narrows the scope.
-		await wrapper.get('[data-test-id="radio-button-selected"]').trigger('click');
+		// "All tools" starts on; turning the switch off narrows the scope.
+		await wrapper.get('[data-testid="agent-guardrail-tools-all"]').trigger('click');
 		await saveButton(wrapper).trigger('click');
 		expect(wrapper.emitted('save')).toBeUndefined();
 		expect(wrapper.text()).toContain('agents.builder.guardrails.validation.tools');
@@ -532,7 +538,7 @@ describe('AgentGuardrailModal', () => {
 		expect(callout.exists()).toBe(true);
 		expect(callout.text()).toContain('agents.builder.guardrails.tools.callout');
 		// Below the tool selection, inside the trigger group.
-		const toolsRadio = wrapper.get('[data-test-id="radio-button-all"]');
+		const toolsRadio = wrapper.get('[data-testid="agent-guardrail-tools-all"]');
 		expect(
 			toolsRadio.element.compareDocumentPosition(callout.element) &
 				Node.DOCUMENT_POSITION_FOLLOWING,
@@ -708,17 +714,17 @@ describe('AgentGuardrailModal', () => {
 			);
 		}
 
-		it.each(ALL_KINDS)('offers the Applies to choice for %s', (kind) => {
+		it.each(ALL_KINDS)('offers the tools switch for %s', (kind) => {
 			const wrapper = mountModal({ kind });
 
-			expect(wrapper.find('[data-testid="agent-guardrail-tools-scope"]').exists()).toBe(true);
+			expect(wrapper.find('[data-testid="agent-guardrail-tools-all"]').exists()).toBe(true);
 			expect(wrapper.find('[data-testid="agent-guardrail-tools-picker"]').exists()).toBe(false);
 		});
 
 		it('labels the picker choice as workflow and node tools', async () => {
 			const wrapper = mountModal();
 
-			await wrapper.get('[data-test-id="radio-button-selected"]').trigger('click');
+			await wrapper.get('[data-testid="agent-guardrail-tools-all"]').trigger('click');
 
 			expect(wrapper.text()).toContain('agents.builder.guardrails.tools.selectedHint');
 			expect(wrapper.find('[data-testid="agent-guardrail-tools-picker"]').exists()).toBe(true);
@@ -822,5 +828,97 @@ describe('AgentGuardrailModal', () => {
 			TELEMETRY_EVENT.AGENTS.USER_CREATED_GUARDRAIL_CHECK_WORKFLOW,
 			{ workflow_id: 'wf-new', agent_id: 'agent-1' },
 		);
+	});
+
+	describe('model target', () => {
+		it('hides the tool picker and the tools callout when target is model', () => {
+			const wrapper = mountModal({ kind: 'keywords', target: 'model' });
+
+			expect(wrapper.find('[data-testid="agent-guardrail-tools-all"]').exists()).toBe(false);
+			expect(wrapper.find('[data-testid="agent-guardrail-tools-picker"]').exists()).toBe(false);
+			expect(wrapper.find('[data-testid="agent-guardrail-tools-callout"]').exists()).toBe(false);
+		});
+
+		it('shows the target toggle in create mode', () => {
+			const wrapper = mountModal({ kind: 'keywords' });
+
+			expect(wrapper.find('[data-testid="agent-guardrail-target-field"]').exists()).toBe(true);
+			expect(wrapper.find('[data-testid="agent-guardrail-target-tool"]').exists()).toBe(true);
+			expect(wrapper.find('[data-testid="agent-guardrail-target-model"]').exists()).toBe(true);
+		});
+
+		it('hides the target toggle in edit mode', () => {
+			const wrapper = mountModal({ guardrail: KEYWORDS_ENTRY });
+
+			expect(wrapper.find('[data-testid="agent-guardrail-target-field"]').exists()).toBe(false);
+		});
+
+		it('switches to model target on toggle click and emits model on save', async () => {
+			const wrapper = mountModal({ kind: 'keywords' });
+
+			// Default is tool.
+			expect(wrapper.find('[data-testid="agent-guardrail-target-tool"]').exists()).toBe(true);
+
+			// Switch to model.
+			await wrapper.get('[data-testid="agent-guardrail-target-model"]').trigger('click');
+
+			// The tool picker is now hidden.
+			expect(wrapper.find('[data-testid="agent-guardrail-tools-all"]').exists()).toBe(false);
+
+			const keywordInput = wrapper.find('[data-testid="agent-guardrail-keywords"]');
+			await keywordInput.setValue('secret');
+			await keywordInput.trigger('keydown.enter');
+			await saveButton(wrapper).trigger('click');
+
+			const saveEvents = wrapper.emitted('save');
+			expect(saveEvents).toHaveLength(1);
+			expect(saveEvents?.[0]?.[1]).toBe('model');
+		});
+
+		it('shows model stage labels in the stage select', () => {
+			const wrapper = mountModal({ kind: 'keywords', target: 'model' });
+
+			const select = wrapper.get('[data-testid="agent-guardrail-stage"]');
+			const options = Array.from((select.element as HTMLSelectElement).options).map(
+				(option) => option.value,
+			);
+			// Keywords at the model stage run at both stages.
+			expect(options).toEqual(['default', 'before', 'after']);
+			// The before/after labels are the model-call labels.
+			const labels = Array.from((select.element as HTMLSelectElement).options).map(
+				(option) => option.textContent,
+			);
+			expect(labels).toContain('Before model call');
+			expect(labels).toContain('After model call');
+		});
+
+		it('saves a model guardrail without a tools field', async () => {
+			const wrapper = mountModal({ kind: 'keywords', target: 'model' });
+
+			const keywordInput = wrapper.find('[data-testid="agent-guardrail-keywords"]');
+			await keywordInput.setValue('secret');
+			await keywordInput.trigger('keydown.enter');
+			await saveButton(wrapper).trigger('click');
+
+			const saved = savedConfig(wrapper);
+			expect(saved).toEqual({
+				kind: 'keywords',
+				id: expect.stringMatching(/^keywords_[a-z0-9]+$/),
+				keywords: ['secret'],
+			});
+			expect('tools' in saved).toBe(false);
+		});
+
+		it('saves a model guardrail with a before stage', async () => {
+			const wrapper = mountModal({ kind: 'keywords', target: 'model' });
+
+			const keywordInput = wrapper.find('[data-testid="agent-guardrail-keywords"]');
+			await keywordInput.setValue('secret');
+			await keywordInput.trigger('keydown.enter');
+			await selectSingle(wrapper, 'agent-guardrail-stage', 'before');
+			await saveButton(wrapper).trigger('click');
+
+			expect(savedConfig(wrapper)).toMatchObject({ kind: 'keywords', stage: 'before' });
+		});
 	});
 });

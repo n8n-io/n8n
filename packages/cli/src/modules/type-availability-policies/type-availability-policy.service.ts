@@ -1085,7 +1085,7 @@ export class TypeAvailabilityPolicyService {
 		};
 		const rules =
 			instance === null
-				? applyAccessChanges(effective.rules, changes, resolvers)
+				? applyAccessChanges(effective, changes, resolvers)
 				: applyProjectAccessChanges(effective, instance, changes, resolvers);
 
 		// A write moves the version, which fails the next write of every admin who read the old one.

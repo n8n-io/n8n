@@ -1,6 +1,6 @@
 import type { Mock } from 'vitest';
 import type { Agent as RuntimeAgent } from '@n8n/agents';
-import type { AgentToolGuardrailConfig } from '@n8n/api-types';
+import type { AgentModelGuardrailConfig, AgentToolGuardrailConfig } from '@n8n/api-types';
 import type { LanguageModel } from 'ai';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
@@ -173,6 +173,23 @@ describe('AgentRuntimeCacheService', () => {
 		// The cache service rebuilds the runtime object explicitly, so every
 		// reconstruction field must be carried over by hand.
 		expect(runtime.toolGuardrails).toBe(toolGuardrails);
+	});
+
+	it('carries the model guardrails from the reconstruction onto the cached runtime', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const agent = makeAgent();
+		const modelGuardrails: AgentModelGuardrailConfig[] = [
+			{ kind: 'pii', id: 'pii_1', stage: 'before', response: 'block', type: 'all' },
+		];
+		agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue({
+			...makeRuntime(),
+			modelGuardrails,
+		});
+
+		const runtime = await service.getRuntime({ agentId, projectId });
+
+		expect(runtime.modelGuardrails).toBe(modelGuardrails);
 	});
 
 	it('carries the guardrail model from the reconstruction onto the cached runtime', async () => {
