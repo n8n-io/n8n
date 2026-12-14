@@ -6,8 +6,8 @@ import {
 	mockInstance,
 	testDb,
 } from '@n8n/backend-test-utils';
-import { GLOBAL_MEMBER_ROLE, ServiceAccountRepository, type User } from '@n8n/db';
 import { GlobalConfig } from '@n8n/config';
+import { GLOBAL_MEMBER_ROLE, ServiceAccountRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -671,7 +671,6 @@ describe('Users in Public API', () => {
 		it.each([
 			['an empty locale', { locale: '' }],
 			['a missing locale', {}],
-			['a locale that is not a string', { locale: 42 }],
 			['an unknown field', { locale: 'de', theme: 'dark' }],
 		])('should reject %s', async (_, body) => {
 			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });

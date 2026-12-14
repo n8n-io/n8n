@@ -38,11 +38,11 @@ import * as ssoHelpers from '@/sso.ee/sso-helpers';
 import type { UserManagementMailer } from '@/user-management/email';
 
 import type { OwnershipTransferService } from '../ownership-transfer/ownership-transfer.service';
+import type { LocalesService } from '../locales/locales.service';
 import type { OwnershipService } from '../ownership.service';
 import type { ProjectService } from '../project.service.ee';
 import type { PublicApiKeyService } from '../public-api-key.service';
 import type { ServiceAccountUsage } from '../service-account-usage.contracts';
-import type { LocalesService } from '@/services/locales/locales.service';
 import { ServiceAccountUsageProxy } from '../service-account-usage-proxy.service';
 
 describe('UserService', () => {

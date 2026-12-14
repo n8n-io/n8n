@@ -13,7 +13,6 @@ const CATALOG_TIMEOUT_MS = 10_000;
 let loadedLocale = 'en';
 let latestRequest = 0;
 
-/** Switches each part of the editor that shows translated text to the locale. */
 export function switchLocale(code: string) {
 	setLanguage(code);
 	// The backend translates node and credential text into the language of the request.

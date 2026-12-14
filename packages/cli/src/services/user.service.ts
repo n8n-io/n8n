@@ -151,7 +151,6 @@ export class UserService {
 		return account.settings;
 	}
 
-	/** Sets the UI language of a user. `null` removes it, so the user sees the default language. */
 	async changeLocale(userId: string, locale: string | null) {
 		if (!this.globalConfig.canvasOnly.enabled) throw new NotFoundError('Not Found');
 

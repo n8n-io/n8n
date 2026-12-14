@@ -189,7 +189,7 @@ describe('loadUiCatalog()', () => {
 			expect(i18n.locale).toBe('de');
 		});
 
-		it('keeps the newest language when an older catalog request finishes later', async () => {
+		it('keeps a newer language that needed a request when an older request finishes later', async () => {
 			let answerFrench = (_: Response) => {};
 			fetchMock.mockImplementation(async (url) => {
 				if (!String(url).includes('/fr.')) return new Response('{"generic.save":"Speichern"}');
@@ -205,7 +205,7 @@ describe('loadUiCatalog()', () => {
 			expect(i18n.baseText('generic.save')).toBe('Speichern');
 		});
 
-		it('keeps the shown language when an older catalog request for another language finishes later', async () => {
+		it('keeps a newer language that was already shown when an older request finishes later', async () => {
 			await applyLocale();
 			let answerFrench = (_: Response) => {};
 			fetchMock.mockImplementation(

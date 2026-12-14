@@ -269,6 +269,7 @@ describe('Init', () => {
 				// Earlier tests leave an implementation that runs the hooks at once.
 				usersStore.registerLoginHook.mockImplementation(() => {});
 				usersStore.registerLogoutHook.mockImplementation(() => {});
+				usersStore.currentUser = null;
 			});
 
 			afterEach(() => {
@@ -306,7 +307,6 @@ describe('Init', () => {
 
 			it('should not show the language of a user who signed out while the settings loaded', async () => {
 				rootStore.defaultLocale = 'en';
-				usersStore.currentUser = null;
 				await initializeCore();
 				const [loginHook] = usersStore.registerLoginHook.mock.calls[0];
 
@@ -317,7 +317,6 @@ describe('Init', () => {
 
 			it('should show the language of the user after sign-in, and the default after sign-out', async () => {
 				rootStore.defaultLocale = 'en';
-				usersStore.currentUser = null;
 				await initializeCore();
 				const [loginHook] = usersStore.registerLoginHook.mock.calls[0];
 				const [logoutHook] = usersStore.registerLogoutHook.mock.calls[0];
