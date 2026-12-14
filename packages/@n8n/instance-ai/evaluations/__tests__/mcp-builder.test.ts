@@ -293,6 +293,23 @@ describe('buildWorkflowViaMcp', () => {
 		);
 	});
 
+	it('retries a failed connection when building a standalone manifest', async () => {
+		let call = 0;
+		spawnReturning(() =>
+			++call === 1
+				? emitting([
+						{ ...initEvent('sess-1'), mcp_servers: [{ name: 'n8n-local', status: 'failed' }] },
+						resultEvent({ result: 'No tools.' }),
+					])
+				: emitting([initEvent('sess-2'), resultEvent({ result: 'WORKFLOW_ID=wf9' })]),
+		);
+
+		const result = await buildWorkflowViaMcp(buildOpts());
+
+		expect(result.workflowId).toBe('wf9');
+		expect(result.mcpConnectionFailed).toBeFalsy();
+	});
+
 	it('retries up to maxAttempts when claude exits without a WORKFLOW_ID', async () => {
 		spawnReturning(() => emitting([resultEvent({ result: 'built something, forgot the id' })]));
 

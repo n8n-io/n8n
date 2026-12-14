@@ -838,6 +838,9 @@ export async function buildWorkflowViaMcp(opts: {
 				}
 			: undefined;
 		if (result.mcpConnectionFailed) {
+			// Standalone manifest builds retry missing workflows up to the configured limit.
+			if (!createDriver && !result.workflowId && !result.agent && attempt < settings.maxAttempts)
+				continue;
 			workflowId = result.workflowId;
 			mcpConnectionFailed = true;
 			finished = false;
