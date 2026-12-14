@@ -36,6 +36,35 @@ describe('PromotionEnvironmentRepository', () => {
 		vi.clearAllMocks();
 	});
 
+	describe('updateEnvironment', () => {
+		it('scopes updates to id and expectedProviderId and reports whether a row was updated', async () => {
+			const { repository, entityManager } = createFixture();
+			entityManager.update
+				.mockResolvedValueOnce({ generatedMaps: [], raw: [], affected: 1 })
+				.mockResolvedValueOnce({ generatedMaps: [], raw: [], affected: 0 });
+
+			await expect(
+				repository.updateEnvironment('env-1', 'prov-1', { name: 'Production' }, ROOT),
+			).resolves.toBe(true);
+			await expect(
+				repository.updateEnvironment('env-1', 'stale-prov', { name: 'Production' }, ROOT),
+			).resolves.toBe(false);
+
+			expect(entityManager.update).toHaveBeenNthCalledWith(
+				1,
+				PromotionEnvironment,
+				{ id: 'env-1', providerId: 'prov-1' },
+				{ name: 'Production' },
+			);
+			expect(entityManager.update).toHaveBeenNthCalledWith(
+				2,
+				PromotionEnvironment,
+				{ id: 'env-1', providerId: 'stale-prov' },
+				{ name: 'Production' },
+			);
+		});
+	});
+
 	describe('deleteEnvironment', () => {
 		it('scopes deletion to the requested id and reports whether a row was deleted', async () => {
 			const { repository, entityManager } = createFixture();
@@ -51,6 +80,36 @@ describe('PromotionEnvironmentRepository', () => {
 			});
 			expect(entityManager.delete).toHaveBeenNthCalledWith(2, PromotionEnvironment, {
 				id: 'missing-id',
+			});
+		});
+	});
+
+	describe('hasProjectEnvironments', () => {
+		it('checks existence only for project-scoped environments', async () => {
+			const { repository, entityManager } = createFixture();
+			entityManager.existsBy.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+			await expect(repository.hasProjectEnvironments(ROOT)).resolves.toBe(true);
+			await expect(repository.hasProjectEnvironments(ROOT)).resolves.toBe(false);
+
+			expect(entityManager.existsBy).toHaveBeenNthCalledWith(1, PromotionEnvironment, {
+				scope: 'projects',
+			});
+			expect(entityManager.existsBy).toHaveBeenNthCalledWith(2, PromotionEnvironment, {
+				scope: 'projects',
+			});
+		});
+	});
+
+	describe('countByProviderId', () => {
+		it('counts only environments linked to the requested providerId', async () => {
+			const { repository, entityManager } = createFixture();
+			entityManager.count.mockResolvedValueOnce(2);
+
+			await expect(repository.countByProviderId('prov-1', ROOT)).resolves.toBe(2);
+
+			expect(entityManager.count).toHaveBeenCalledWith(PromotionEnvironment, {
+				where: { providerId: 'prov-1' },
 			});
 		});
 	});
