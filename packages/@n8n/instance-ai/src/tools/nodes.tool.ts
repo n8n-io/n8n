@@ -185,6 +185,7 @@ async function enrichWithSetupPreference<T extends { name: string }>(
 async function enrichSearchResults(
 	context: InstanceAiContext,
 	results: ReturnType<NodeSearchEngine['searchByName']>,
+	nodeTypes: SearchableNodeType[],
 ) {
 	// Enrich results with discriminator and credential setup metadata when available.
 	const enriched = await Promise.all(
@@ -209,7 +210,11 @@ async function enrichSearchResults(
 	}
 
 	const credentialMap = await buildCredentialMap(context.credentialService);
-	const suggestedModelNode = pickPreferredChatModelNode(credentialMap.keys());
+	// The catalog excludes node types that the project's policies block.
+	const suggestedModelNode = pickPreferredChatModelNode(
+		credentialMap.keys(),
+		new Set(nodeTypes.map((n) => n.name)),
+	);
 	if (!suggestedModelNode) {
 		return { results: enriched, totalResults: enriched.length };
 	}
@@ -369,8 +374,9 @@ async function handleSuggested(
 }
 
 /**
- * Curated categories list workflow nodes such as `gmail`. An n8n Agent can only run the
- * `*Tool` variant, so map each name to that variant and drop nodes without one.
+ * Keeps only curated category nodes that this run can use. Curated categories list workflow
+ * nodes such as `gmail`. An n8n Agent can only run the `*Tool` variant, so in agent scope map
+ * each name to that variant and drop nodes without one.
  */
 function buildCategoryNodeNameResolver(
 	nodeTypes: SearchableNodeType[],
@@ -691,7 +697,7 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 					return { results: [], totalResults: 0 };
 				}
 
-				const enriched = await enrichSearchResults(context, [...matchedByName.values()]);
+				const enriched = await enrichSearchResults(context, [...matchedByName.values()], nodeTypes);
 				return {
 					...enriched,
 					...(categorySummary

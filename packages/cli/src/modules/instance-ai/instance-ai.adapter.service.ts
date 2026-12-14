@@ -4633,13 +4633,23 @@ export class InstanceAiAdapterService {
 		// Share one policy read across search and description lookups in this run, never across projects.
 		let restrictions: Promise<ReadonlyMap<string, string>> | undefined;
 		const getRestrictions = async () => {
-			restrictions ??= getAllNodes().then(async (nodes) => {
-				const names = [...new Set(nodes.map((node) => node.name))];
-				return await Container.get(RestrictedNodeTypesProviderProxy).getNodeTypeRestrictions(
-					boundProjectId ?? null,
-					names,
-				);
-			});
+			restrictions ??= getAllNodes()
+				.then(async (nodes) => {
+					const names = [...new Set(nodes.map((node) => node.name))];
+					return await Container.get(RestrictedNodeTypesProviderProxy).getNodeTypeRestrictions(
+						boundProjectId ?? null,
+						names,
+					);
+				})
+				.catch((error: unknown) => {
+					// Save still enforces the policy, so a failed read must not break node search.
+					// Drop the cached promise so the next lookup reads again.
+					restrictions = undefined;
+					this.logger.warn('Failed to read node type policies; node search is unfiltered', {
+						error: ensureError(error).message,
+					});
+					return new Map<string, string>();
+				});
 			return await restrictions;
 		};
 		const getNodes = async () => {

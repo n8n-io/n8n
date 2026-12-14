@@ -197,6 +197,14 @@ describe('nodes tools', () => {
 					version: 1,
 					builderHint: { inputs: { ai_languageModel: { required: true } } },
 				},
+				{
+					name: '@n8n/n8n-nodes-langchain.lmChatAnthropic',
+					displayName: 'Anthropic Chat Model',
+					description: 'Chat model',
+					inputs: [],
+					outputs: ['ai_languageModel'],
+					version: 1,
+				},
 			];
 			const context = createMockContext();
 			(context.nodeService.listSearchable as Mock).mockResolvedValue(searchableNodes);
@@ -214,6 +222,50 @@ describe('nodes tools', () => {
 							expect.objectContaining({
 								connectionType: 'ai_languageModel',
 								suggestedNode: '@n8n/n8n-nodes-langchain.lmChatAnthropic',
+							}),
+						],
+					}),
+				],
+			});
+		});
+
+		it('does not suggest a chat model that the project does not allow', async () => {
+			const searchableNodes = [
+				{
+					name: '@n8n/n8n-nodes-langchain.agent',
+					displayName: 'AI Agent',
+					description: 'Reasoning agent',
+					inputs: ['main'],
+					outputs: ['main'],
+					version: 1,
+					builderHint: { inputs: { ai_languageModel: { required: true } } },
+				},
+				{
+					name: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+					displayName: 'OpenAI Chat Model',
+					description: 'Chat model',
+					inputs: [],
+					outputs: ['ai_languageModel'],
+					version: 1,
+				},
+			];
+			const context = createMockContext();
+			(context.nodeService.listSearchable as Mock).mockResolvedValue(searchableNodes);
+			(context.credentialService.list as Mock).mockResolvedValue([
+				{ id: 'cred-1', name: 'My Anthropic key', type: 'anthropicApi' },
+				{ id: 'cred-2', name: 'My OpenAI key', type: 'openAiApi' },
+			]);
+
+			const tool = createSearchNodesTool(context);
+			const result = await executeTool(tool, { query: 'agent', limit: 5 } as never, {} as never);
+
+			expect(result).toMatchObject({
+				results: [
+					expect.objectContaining({
+						subnodeRequirements: [
+							expect.objectContaining({
+								connectionType: 'ai_languageModel',
+								suggestedNode: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
 							}),
 						],
 					}),
