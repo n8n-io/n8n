@@ -247,6 +247,7 @@ describe('Shard matrix from one Playwright list pass', () => {
 		vi.restoreAllMocks();
 		rmSync(tempDir, { recursive: true, force: true });
 	});
+
 	it('uses fresh durations for packing and keeps saved timings for missing specs', async () => {
 		vi.stubEnv('PLAYWRIGHT_LIVE_METRICS', join(tempDir, 'live.json'));
 		writeFileSync(
