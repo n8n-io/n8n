@@ -942,9 +942,14 @@ describe('ToolsManagerModal', () => {
 			expect(queryByText('Order Sync')).toBeTruthy();
 		});
 
-		it('should ignore accents when searching configured tools by name', async () => {
+		it('should ignore accents when searching configured tools by name and node type', async () => {
 			chatStore.configuredTools = [
 				createMockToolDto({ id: 'tool-cafe', name: 'Café Assistant' }),
+				createMockToolDto({
+					id: 'tool-daily',
+					name: 'Daily Helper',
+					type: CAFE_TOOL.name,
+				}),
 				createMockToolDto({
 					id: 'tool-billing',
 					name: 'Billing Tool',
@@ -964,6 +969,7 @@ describe('ToolsManagerModal', () => {
 			});
 
 			expect(queryByText('Café Assistant')).toBeTruthy();
+			expect(queryByText('Daily Helper')).toBeTruthy();
 		});
 	});
 });

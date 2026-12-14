@@ -43,6 +43,7 @@ import { stripToolSuffix } from '@/app/stores/aiGateway.store';
 import { useRestrictedNodeWarning } from '@/features/shared/nodeCreator/composables/useRestrictedNodeWarning';
 import { RestrictedTypeCallout } from '@n8n/frontend-module-type-availability-policies';
 import { useChatToolRestriction } from '@/features/ai/chatHub/composables/useChatToolRestriction';
+import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
 import { partitionLast } from '@n8n/utils/sort/partition-last';
 
 defineOptions({ inheritAttrs: false });
@@ -176,34 +177,28 @@ onMounted(() => {
 });
 
 const filteredConfiguredTools = computed(() => {
-	if (!debouncedSearchQuery.value) {
+	const query = debouncedSearchQuery.value.trim();
+	if (!query) {
 		return tools.value;
 	}
-	const query = debouncedSearchQuery.value.toLowerCase();
 	return tools.value.filter((tool) => {
 		const def = tool.definition;
 		const nodeType = nodeTypesStore.getNodeType(def.type, def.typeVersion);
-		const nameMatch = def.name.toLowerCase().includes(query);
-		const typeMatch = nodeType?.displayName.toLowerCase().includes(query);
-		return nameMatch || typeMatch;
+		return matchesAllTerms(query, [def.name, nodeType?.displayName]);
 	});
 });
 
 const matchingAvailableTools = computed(() => {
-	const base = !debouncedSearchQuery.value
-		? availableToolTypes.value
-		: availableToolTypes.value.filter((nodeType) => {
-				const query = debouncedSearchQuery.value.toLowerCase();
-				const nameMatch = nodeType.displayName.toLowerCase().includes(query);
-				const descMatch = nodeType.description?.toLowerCase().includes(query);
-				return nameMatch || descMatch;
-			});
+	const query = debouncedSearchQuery.value.trim();
+	if (!query) return availableToolTypes.value;
 
-	if (!debouncedSearchQuery.value) return base;
+	const base = availableToolTypes.value.filter((nodeType) =>
+		matchesAllTerms(query, [nodeType.displayName, nodeType.description]),
+	);
 
 	const communitySearchHits = filterAndSearchNodes(
 		nodeTypesStore.communityNodesAndActions.mergedNodes,
-		debouncedSearchQuery.value,
+		query,
 		{ isAiSubcategory: true, aiConnectionType: NodeConnectionTypes.AiTool },
 	);
 	const seen = new Set(base.map((nt) => nt.name));
