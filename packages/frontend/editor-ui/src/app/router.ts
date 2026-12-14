@@ -195,6 +195,14 @@ export const routes: RouteRecordRaw[] = [
 				// Experiment cleanup (158_build_manually_by_default): restore the sync guard without this check.
 				if (await resolveFirstLanding('root')) return next({ name: VIEWS.NEW_WORKFLOW });
 				// EOF Experiment cleanup
+				// Experiment cleanup (151_force_first_workflow)
+				// An eligible treatment user builds one first workflow before the assistant. Every visit to
+				// `/` leads there until they skip or finish, and the flow ends in the assistant.
+				const forceFirstWorkflowStore = useForceFirstWorkflowStore();
+				forceFirstWorkflowStore.trackExposure();
+				if (forceFirstWorkflowStore.shouldForceFlow)
+					return next({ path: FORCE_FIRST_WORKFLOW_ROUTE });
+				// EOF Experiment cleanup
 				return next({ name: INSTANCE_AI_VIEW });
 			}
 			next('/home/workflows');
