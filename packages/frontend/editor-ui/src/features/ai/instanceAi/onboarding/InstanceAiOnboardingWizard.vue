@@ -162,6 +162,8 @@ const connectionNameEdited = ref(false);
 /** The wizard has no list, so "Add another connection" changes the mode of the step. */
 const addsAnotherConnection = ref(false);
 const discardDialogOpen = ref(false);
+/** The saved data of an edited connection whose form shows only some of its fields. A save keeps the others. */
+const savedConnectionData = ref<ICredentialDataDecryptedObject>({});
 const baseline = ref('');
 /** The form holds the saved state. Before that, a difference from the baseline is not input. */
 const hydrated = ref(false);
@@ -564,6 +566,7 @@ async function hydrateModel(generation: number): Promise<void> {
 	chosenCredentialType.value = '';
 	modelApiKey.value = '';
 	setInlineCredential();
+	savedConnectionData.value = {};
 	setConnectionName('');
 	modelName.value = store.settings?.modelName || DEFAULT_MODEL_NAME;
 	modelApiFormat.value = store.settings?.modelApiFormat ?? 'auto';
@@ -593,6 +596,8 @@ async function hydrateModel(generation: number): Promise<void> {
 	if (generation !== hydrationGeneration) return;
 	const url = readString(data, 'url');
 	modelProvider.value = modelProviderForCredentialType(connection.type) ?? 'openai';
+	// The form of a type without its own fields shows the key, or the URL and the key
+	if (!inlineCredentialType.value) savedConnectionData.value = data ?? {};
 	if (inlineCredentialType.value) {
 		chosenCredentialType.value = connection.type;
 		setInlineCredential(data);
@@ -809,9 +814,10 @@ function modelCredentialPayload(): InstanceAiConnectionUpdate {
 				name in values ? [[name, values[name]]] : [],
 			),
 		);
-		return { type, data: { ...inlineCredentialForm.value.fixedValues, ...data } };
+		const { fixedValues } = inlineCredentialForm.value;
+		return { type, data: { ...savedConnectionData.value, ...fixedValues, ...data } };
 	}
-	const data: Record<string, unknown> = {};
+	const data: Record<string, unknown> = { ...savedConnectionData.value };
 	if (modelApiKey.value.trim()) data.apiKey = modelApiKey.value.trim();
 	return { type: modelConfig.value.credentialTypes[0], data };
 }
@@ -1030,7 +1036,8 @@ const showOnboardingConnectionSwitch = computed(
 		props.surface === 'onboarding' &&
 		props.modelMode === undefined &&
 		targetIsActive.value &&
-		(activeModelMode.value === 'edit' || activeModelMode.value === 'new'),
+		!readOnly.value &&
+		['edit', 'new', 'model'].includes(activeModelMode.value),
 );
 // A switch or a model change needs no credential rights, so its model field stays editable
 const modelFieldReadOnly = computed(() => readOnly.value && activeModelMode.value !== 'model');
@@ -1228,7 +1235,7 @@ const stepLede = computed(() => {
 							{{ i18n.baseText('instanceAi.modelConnections.onboarding.settingsHint') }}
 						</N8nText>
 						<N8nButton
-							v-if="activeModelMode === 'edit'"
+							v-if="activeModelMode !== 'new'"
 							variant="ghost"
 							size="small"
 							icon="plus"

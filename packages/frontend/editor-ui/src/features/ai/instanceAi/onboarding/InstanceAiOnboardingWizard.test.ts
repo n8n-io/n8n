@@ -565,8 +565,10 @@ describe('InstanceAiOnboardingWizard', () => {
 		store.$patch({
 			instanceModelCredentials: [{ id: 'saved-custom', name: 'Model', type: 'openAiApi' }],
 		});
+		// The form shows the URL and the key. The credential also has a header.
+		const header = { header: true, headerName: 'X-Team', headerValue: CREDENTIAL_BLANKING_VALUE };
 		vi.mocked(credentialsStore.getCredentialData).mockResolvedValue({
-			data: { url: 'https://gateway.example.com/v1', apiKey: CREDENTIAL_BLANKING_VALUE },
+			data: { url: 'https://gateway.example.com/v1', apiKey: CREDENTIAL_BLANKING_VALUE, ...header },
 		} as never);
 		vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
 		const { findByTestId, getByTestId } = renderWizard({
@@ -579,12 +581,13 @@ describe('InstanceAiOnboardingWizard', () => {
 		await fireEvent.update(url, 'https://gateway.example.com/v2');
 		await fireEvent.click(getByTestId('n8n-agent-model-dialog-save'));
 
-		// The connection keeps its credential type, so the server restores the saved key
+		// The connection keeps its credential type, so the server restores the saved secrets.
+		// The saved fields that the form does not show go out too, so the save keeps them.
 		const connection = {
 			id: 'saved-custom',
 			use: false,
 			type: 'openAiApi',
-			data: { url: 'https://gateway.example.com/v2', apiKey: CREDENTIAL_BLANKING_VALUE },
+			data: { url: 'https://gateway.example.com/v2', apiKey: CREDENTIAL_BLANKING_VALUE, ...header },
 		};
 		await waitFor(() =>
 			expect(store.verifyModel).toHaveBeenCalledWith({ connection, modelName: 'gateway-model' }),
@@ -714,7 +717,7 @@ describe('InstanceAiOnboardingWizard', () => {
 			await waitFor(() => expect(store.setField).toHaveBeenCalledWith('modelCredentialId', 'groq'));
 		});
 
-		it('opens only the model of an active connection of a type that the form cannot show', async () => {
+		it('opens the model of an active connection of a type that the form cannot show, and adds another connection from there', async () => {
 			const { pinia, store, credentialsStore } = setupConnections({ modelCredentialId: 'groq' });
 			store.$patch({ instanceModelCredentials: [{ id: 'groq', name: 'Groq', type: 'groqApi' }] });
 			renderWizard({ pinia });
@@ -723,6 +726,13 @@ describe('InstanceAiOnboardingWizard', () => {
 				'Groq',
 			);
 			expect(credentialsStore.getCredentialData).not.toHaveBeenCalled();
+
+			// The form cannot edit this connection, so the wizard offers the form for a new one
+			await userEvent.click(screen.getByTestId('assistant-model-add-another'));
+
+			expect(await screen.findByText('instanceAi.modelConnections.title.new')).toBeVisible();
+			expect(screen.getByTestId('assistant-model-provider')).toBeVisible();
+			expect(screen.getByTestId('assistant-model-back-to-connection')).toBeVisible();
 		});
 
 		it('lets a user without credential rights switch and change the model', async () => {
@@ -881,10 +891,10 @@ describe('InstanceAiOnboardingWizard', () => {
 			expect(store.setField).not.toHaveBeenCalledWith('modelCredentialId', expect.anything());
 		});
 
-		it('keeps the saved name of an old connection when an edit does not change the name', async () => {
+		it('keeps the saved name and the saved fields that the form does not show on an edit', async () => {
 			const { pinia, store, credentialsStore } = setupConnections();
 			vi.mocked(credentialsStore.getCredentialData).mockResolvedValue({
-				data: { apiKey: CREDENTIAL_BLANKING_VALUE },
+				data: { apiKey: CREDENTIAL_BLANKING_VALUE, url: 'https://proxy.example.com' },
 			} as never);
 			renderWizard({
 				pinia,
@@ -910,7 +920,7 @@ describe('InstanceAiOnboardingWizard', () => {
 					id: 'active-id',
 					use: false,
 					type: 'anthropicApi',
-					data: { apiKey: 'new-key' },
+					data: { apiKey: 'new-key', url: 'https://proxy.example.com' },
 				}),
 			);
 		});
@@ -1337,6 +1347,8 @@ describe('InstanceAiOnboardingWizard', () => {
 
 			await waitFor(() => expect(screen.getByTestId('wizard-primary')).not.toBeDisabled());
 			expect(screen.queryByTestId('assistant-model-api-format')).toBeNull();
+			// A new connection needs credential rights
+			expect(screen.queryByTestId('assistant-model-add-another')).toBeNull();
 			await userEvent.click(screen.getByTestId('wizard-primary'));
 
 			await waitFor(() =>
