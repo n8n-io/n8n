@@ -522,7 +522,7 @@ export function TriggerView(_nodes: SimplifiedNodeType[] = []) {
 	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
 	// Treatment: "On a schedule" first, "On app event" second and "Trigger manually" third. The
 	// other triggers keep their order. Removal: drop this block.
-	if (useTriggerPickerScheduleFirstStore().shouldPutScheduleFirst()) {
+	if (useTriggerPickerScheduleFirstStore().isTreatment) {
 		const firstKeys = [SCHEDULE_TRIGGER_NODE_TYPE, DEFAULT_SUBCATEGORY, MANUAL_TRIGGER_NODE_TYPE];
 		const firstItems = firstKeys.flatMap((key) => view.items.filter((item) => item.key === key));
 		view.items = [...firstItems, ...view.items.filter((item) => !firstKeys.includes(item.key))];

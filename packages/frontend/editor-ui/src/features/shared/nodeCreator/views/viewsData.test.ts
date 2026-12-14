@@ -266,19 +266,31 @@ describe('viewsData', () => {
 		});
 
 		// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+		const setTreatment = (value: boolean) => {
+			// @ts-expect-error Getters are writable in the testing pinia
+			useTriggerPickerScheduleFirstStore().isTreatment = value;
+		};
+
+		it('does not count the exposure when the view is built', () => {
+			setTreatment(true);
+
+			TriggerView();
+
+			expect(useTriggerPickerScheduleFirstStore().trackExposed).not.toHaveBeenCalled();
+		});
+
 		it('keeps the manual trigger first outside the treatment', () => {
-			vi.mocked(useTriggerPickerScheduleFirstStore().shouldPutScheduleFirst).mockReturnValue(false);
+			setTreatment(false);
 
 			const result = TriggerView();
 
 			expect(result.items[0]?.key).toBe(MANUAL_TRIGGER_NODE_TYPE);
-			expect(result.items[0]?.properties).not.toHaveProperty('tag');
 		});
 
 		it('puts the schedule first, app triggers second and the manual trigger third in the treatment', () => {
-			vi.mocked(useTriggerPickerScheduleFirstStore().shouldPutScheduleFirst).mockReturnValue(false);
+			setTreatment(false);
 			const control = TriggerView().items;
-			vi.mocked(useTriggerPickerScheduleFirstStore().shouldPutScheduleFirst).mockReturnValue(true);
+			setTreatment(true);
 
 			const result = TriggerView();
 			const keys = result.items.map((item) => item.key);

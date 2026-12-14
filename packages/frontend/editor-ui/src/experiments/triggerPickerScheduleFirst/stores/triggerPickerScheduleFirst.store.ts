@@ -32,7 +32,11 @@ export const useTriggerPickerScheduleFirstStore = defineStore(
 
 		let hasTrackedExposure = false;
 
-		/** Exposure in both arms, the first time the trigger list opens in a page load. */
+		/**
+		 * Exposure in both arms, the first time the trigger list is shown in a page load. Call it
+		 * where the list is shown, not where the view is built: the node creator also builds the
+		 * view to check that "Add another trigger" leads somewhere.
+		 */
 		function trackExposed() {
 			const variant = currentVariant.value;
 			if (!variant || hasTrackedExposure) return;
@@ -43,19 +47,10 @@ export const useTriggerPickerScheduleFirstStore = defineStore(
 			);
 		}
 
-		/**
-		 * Called when the trigger list opens. Counts the exposure and says whether the list puts
-		 * "On a schedule" first, "On app event" second and "Trigger manually" third.
-		 */
-		function shouldPutScheduleFirst(): boolean {
-			trackExposed();
-			return isTreatment.value;
-		}
-
 		return {
 			currentVariant,
 			isTreatment,
-			shouldPutScheduleFirst,
+			trackExposed,
 		};
 	},
 );
