@@ -3,7 +3,7 @@ import { Service } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
 import { LeaseSession } from '../entities';
-import { dbClockNowLiteral, dbNowLiteral, dbNowPlusMsLiteral } from '../utils/dialect-time';
+import { dbClockNowLiteral, dbTxNowLiteral, dbTxNowPlusMsLiteral } from '../utils/dialect-time';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 
@@ -45,7 +45,7 @@ export class LeaseSessionRepository {
 			.into(LeaseSession)
 			.values({
 				...session,
-				expiresAt: () => dbNowPlusMsLiteral(this.isPostgres, session.leaseDurationSeconds * 1000),
+				expiresAt: () => dbTxNowPlusMsLiteral(this.isPostgres, session.leaseDurationSeconds * 1000),
 			})
 			.execute();
 	}
@@ -61,9 +61,9 @@ export class LeaseSessionRepository {
 			.createQueryBuilder()
 			.update(LeaseSession)
 			.set({
-				expiresAt: () => dbNowPlusMsLiteral(this.isPostgres, leaseDurationSeconds * 1000),
+				expiresAt: () => dbTxNowPlusMsLiteral(this.isPostgres, leaseDurationSeconds * 1000),
 			})
-			.where(`id = :id AND "expiresAt" > ${dbNowLiteral(this.isPostgres)}`, { id })
+			.where(`id = :id AND "expiresAt" > ${dbTxNowLiteral(this.isPostgres)}`, { id })
 			.execute();
 		return result.affected === 1;
 	}
@@ -76,6 +76,17 @@ export class LeaseSessionRepository {
 			.where(`id = :id AND "expiresAt" > ${dbClockNowLiteral(this.isPostgres)}`, { id })
 			.getCount();
 		return count === 1;
+	}
+
+	/** Counts the unexpired sessions of a lease kind, by database time. */
+	async countUnexpired(leaseKind: string, ctx: OperationContext): Promise<number> {
+		return await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(LeaseSession, 'leaseSession')
+			.where(`"leaseKind" = :leaseKind AND "expiresAt" > ${dbClockNowLiteral(this.isPostgres)}`, {
+				leaseKind,
+			})
+			.getCount();
 	}
 
 	async deleteSession(id: string, ctx: OperationContext): Promise<void> {

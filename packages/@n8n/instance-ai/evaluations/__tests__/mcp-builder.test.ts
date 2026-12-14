@@ -266,6 +266,7 @@ describe('buildWorkflowViaMcp', () => {
 	});
 
 	afterEach(() => {
+		vi.unstubAllEnvs();
 		rmSync(logDir, { recursive: true, force: true });
 	});
 
@@ -507,7 +508,8 @@ describe('buildWorkflowViaMcp', () => {
 		expect(() => statSync(configDir)).toThrow();
 	});
 
-	it('keeps the host setup when a build cwd is given', async () => {
+	it('keeps the host setup when a build cwd is given, with auto-memory still disabled', async () => {
+		vi.stubEnv('CLAUDE_CODE_DISABLE_AUTO_MEMORY', '');
 		spawnReturning(() => emitting([resultEvent({ result: 'WORKFLOW_ID=wf1' })]));
 
 		await buildWorkflowViaMcp({ ...buildOpts(), settings: { ...settings, buildCwd: logDir } });
@@ -516,6 +518,7 @@ describe('buildWorkflowViaMcp', () => {
 		expect(args).not.toContain('--tools');
 		expect(options.cwd).toBe(logDir);
 		expect(options.env?.CLAUDE_CONFIG_DIR).toBe(process.env.CLAUDE_CONFIG_DIR);
+		expect(options.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('1');
 	});
 
 	describe('with a simulated user', () => {

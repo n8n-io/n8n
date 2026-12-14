@@ -7,7 +7,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
-import { useCollectionsStore } from '@/features/settings/context/collections.store';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 
 import DeleteCollectionDialog from './DeleteCollectionDialog.vue';
 

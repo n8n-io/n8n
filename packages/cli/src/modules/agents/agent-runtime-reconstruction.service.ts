@@ -39,6 +39,7 @@ import {
 	type AgentApprovalRoute,
 	type AgentIntegrationConfig,
 	type AgentToolGuardrailConfig,
+	type AgentModelGuardrailConfig,
 	type AgentToolGuardrailKind,
 	type BudgetGuardrailConfig,
 	type AgentJsonConfig,
@@ -127,6 +128,8 @@ import {
 	createMarkSessionFailedTool,
 	MARK_SESSION_FAILED_TOOL_NAME,
 } from './tools/mark-session-failed.tool';
+import { CLOUD_BROWSER_START_SESSION_TOOL_NAME } from './cloud-browser/cloud-browser.constants';
+import { SystemAgentRegistry } from './system-agents/system-agent-registry';
 import { createSendFeedbackTool, SEND_FEEDBACK_TOOL_NAME } from './tools/send-feedback.tool';
 import { AgentTraceCollectionService } from './agent-trace-collection.service';
 import {
@@ -173,6 +176,8 @@ export interface ReconstructedAgentRuntime {
 	modelCredentialGatewayManaged?: boolean;
 	/** Saved tool guardrail config. Absent when the agent has none. */
 	toolGuardrails?: AgentToolGuardrailConfig[];
+	/** Saved model guardrail config. Absent when the agent has none. */
+	modelGuardrails?: AgentModelGuardrailConfig[];
 	/**
 	 * A model instance for the jailbreak/nsfw/topicalAlignment
 	 * guardrail kinds, resolved from the agent's own model and credential the
@@ -245,6 +250,8 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	 */
 	user?: User;
 	attributionUserId?: string;
+	/** The thread of the turn that delegated this run. Only delegated runs have one. */
+	parentThreadId?: string;
 	/**
 	 * The stored agent's service account (`agents.identityId`). Workflow tools stamp it
 	 * for attribution in log events only. Absent for inline agents.
@@ -305,6 +312,8 @@ interface RuntimeDependencies
 	planToolsEnabled: boolean;
 	/** The agent shares its traces with the n8n team, so the run gets `send_feedback`. */
 	feedbackToolEnabled?: boolean;
+	/** The cloud browser is on for the agent of the run, so the run gets the browser tools. */
+	cloudBrowserEnabled?: boolean;
 }
 
 interface ToolRunIdentity {
@@ -353,6 +362,9 @@ function harnessEagerToolNames(params: RuntimeDependencies): string[] {
 		...(params.backgroundTasksEnabled ? [BACKGROUND_JOBS_TOOL_NAME] : []),
 		// The model must see send_feedback to use it. Nothing would make it search for it.
 		...(params.feedbackToolEnabled ? [SEND_FEEDBACK_TOOL_NAME] : []),
+		// The model must see browser_start_session to know that it has a browser. The other
+		// browser tools stay deferred: the model finds them with a tool search.
+		...(params.cloudBrowserEnabled ? [CLOUD_BROWSER_START_SESSION_TOOL_NAME] : []),
 	];
 }
 
@@ -440,7 +452,7 @@ function workflowToolAttribution({
 	ToolRunIdentity,
 	'agentServiceAccountId' | 'delegatingAgentId'
 > {
-	if (!agentServiceAccountId || !Container.get(AgentsConfig).serviceAccountsEnabled) return {};
+	if (!agentServiceAccountId) return {};
 	return {
 		agentServiceAccountId,
 		// Only a sub-agent runtime has a delegating agent; delegation is one level deep.
@@ -464,7 +476,8 @@ function isModelBasedKind(guardrail: AgentToolGuardrailConfig): boolean {
 /** A `workflow`-kind guardrail needs the callable-workflow machinery on the runtime. */
 function hasWorkflowGuardrail(config: AgentJsonConfig): boolean {
 	return (
-		config.config?.guardrails?.tools?.some((guardrail) => guardrail.kind === 'workflow') === true
+		config.config?.guardrails?.tools?.some((guardrail) => guardrail.kind === 'workflow') === true ||
+		config.config?.guardrails?.main?.some((guardrail) => guardrail.kind === 'workflow') === true
 	);
 }
 
@@ -477,7 +490,9 @@ function buildToolGuardrailApprovalContext(
 	options: RuntimeReconstructionOptions,
 ): ToolGuardrailApprovalContext | undefined {
 	const tools = options.config.config?.guardrails?.tools ?? [];
-	if (!tools.some((guardrail) => guardrail.response === 'approval')) return undefined;
+	const main = options.config.config?.guardrails?.main ?? [];
+	if (!tools.some((g) => g.response === 'approval') && !main.some((g) => g.response === 'approval'))
+		return undefined;
 	return {
 		agentId: options.memoryOwnerAgentId,
 		projectId: options.projectId,
@@ -920,6 +935,10 @@ export class AgentRuntimeReconstructionService {
 			async () => await this.isFeedbackToolEnabled(options),
 			options.abortSignal,
 		);
+		const cloudBrowserEnabled = await raceWithAbort(
+			async () => await this.isCloudBrowserEnabled(options),
+			options.abortSignal,
+		);
 		const runtime = await this.buildCancellableRuntime(
 			options,
 			backgroundTasksEnabled,
@@ -945,6 +964,7 @@ export class AgentRuntimeReconstructionService {
 						backgroundTasksEnabled,
 						planToolsEnabled,
 						feedbackToolEnabled,
+						cloudBrowserEnabled,
 					}),
 				options.abortSignal,
 			);
@@ -979,6 +999,9 @@ export class AgentRuntimeReconstructionService {
 				: {}),
 			...(toolGuardrailsEnabled && options.config.config?.guardrails?.tools?.length
 				? { toolGuardrails: options.config.config.guardrails.tools }
+				: {}),
+			...(toolGuardrailsEnabled && options.config.config?.guardrails?.main?.length
+				? { modelGuardrails: options.config.config.guardrails.main }
 				: {}),
 			...(toolGuardrailsEnabled && runtime.guardrailModel !== undefined
 				? { guardrailModel: runtime.guardrailModel }
@@ -1116,8 +1139,13 @@ export class AgentRuntimeReconstructionService {
 		modelFetch: ReturnType<typeof createAiProxyFetch>,
 		model?: ModelConfig,
 	): Promise<{ model: LanguageModel; modelId: string } | undefined> {
-		const guardrails = config.config?.guardrails?.tools;
-		if (!guardrails?.some(isModelBasedKind) || config.model.trim() === '') return undefined;
+		const toolGuardrails = config.config?.guardrails?.tools;
+		const modelGuardrails = config.config?.guardrails?.main;
+		if (
+			!(toolGuardrails?.some(isModelBasedKind) || modelGuardrails?.some(isModelBasedKind)) ||
+			config.model.trim() === ''
+		)
+			return undefined;
 
 		try {
 			const modelConfig =
@@ -1546,6 +1574,60 @@ export class AgentRuntimeReconstructionService {
 		);
 	}
 
+	/** Whether the run gets the cloud browser tools. */
+	private async isCloudBrowserEnabled(options: RuntimeReconstructionOptions): Promise<boolean> {
+		// An inline agent has no thread that could own a browser session.
+		if (options.runtimeProfile === 'inline') return false;
+		const agentId = options.memoryOwnerAgentId;
+		const rootAgentId = options.parentAgentIdForDelegation ?? agentId;
+		// Only a system agent can turn the browser on, so the run of a project agent stops here.
+		if (!Container.get(SystemAgentRegistry).has(rootAgentId)) return false;
+		const { CloudBrowserAvailabilityService } = await import(
+			'./cloud-browser/cloud-browser-availability.service.js'
+		);
+		return await Container.get(CloudBrowserAvailabilityService).isAvailableForAgent({
+			rootAgentId,
+			agentId,
+		});
+	}
+
+	private async attachCloudBrowserTools({
+		agent,
+		agentId,
+		projectId,
+		parentAgentIdForDelegation,
+		parentThreadId,
+	}: RuntimeDependencies) {
+		const [
+			{ createCloudBrowserTools },
+			{ CloudBrowserSessionManager },
+			{ CloudBrowserAvailabilityService },
+		] = await Promise.all([
+			import('./cloud-browser/cloud-browser-tools.js'),
+			import('./cloud-browser/cloud-browser-session-manager.js'),
+			import('./cloud-browser/cloud-browser-availability.service.js'),
+		]);
+		const availability = Container.get(CloudBrowserAvailabilityService);
+		const systemAgent = Container.get(SystemAgentRegistry).get(parentAgentIdForDelegation);
+		agent.tool(
+			await createCloudBrowserTools({
+				sessions: Container.get(CloudBrowserSessionManager),
+				isAvailable: async () =>
+					await availability.isAvailableForAgent({
+						rootAgentId: parentAgentIdForDelegation,
+						agentId,
+					}),
+				siteApprovalPolicy: async () =>
+					(await systemAgent?.cloudBrowserSiteApprovalPolicy?.(agentId)) ?? 'require_approval',
+				sessionAttribution: (threadId) =>
+					systemAgent?.cloudBrowserSessionAttribution?.({ agentId, threadId, parentThreadId }),
+				agentId,
+				projectId,
+				logger: this.logger,
+			}),
+		);
+	}
+
 	private async injectRuntimeDependencies(params: RuntimeDependencies): Promise<void> {
 		const { agent, agentId, projectId, runtimeProfile, config, abortSignal } = params;
 
@@ -1555,6 +1637,10 @@ export class AgentRuntimeReconstructionService {
 		agent.tool(createGetEnvironmentTool(params.instrumentation?.pinnedClock));
 		const parentWorkspaceHandle = await this.attachWorkspaceAndKnowledge(params);
 		throwIfAborted(abortSignal);
+		if (params.cloudBrowserEnabled) {
+			await this.attachCloudBrowserTools(params);
+			throwIfAborted(abortSignal);
+		}
 		if (runtimeProfile === 'top-level') {
 			await this.attachIntegrationTools(params);
 			throwIfAborted(abortSignal);

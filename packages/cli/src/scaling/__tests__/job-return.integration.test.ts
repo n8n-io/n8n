@@ -348,6 +348,7 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('job return on shutdown (real Redis)
 			});
 
 			await returned;
+			// Wait for the pause reconnect to finish before afterEach closes the queue.
 			await paused;
 
 			expect(handled).toEqual([job1.id, job2.id]);
@@ -382,9 +383,11 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('job return on shutdown (real Redis)
 
 			await once(worker, 'completed');
 			await currentJobsFinished;
-
-			expect(returned).toBe(true);
+			const returnedWhenCurrentJobsFinished = returned;
+			// Wait for the pause reconnect to finish before afterEach closes the queue.
 			await paused;
+
+			expect(returnedWhenCurrentJobsFinished).toBe(true);
 			expect(await stateOf(producer, job2.id)).toBe('waiting');
 			expect(await control.exists(job2.lockKey())).toBe(0);
 		});

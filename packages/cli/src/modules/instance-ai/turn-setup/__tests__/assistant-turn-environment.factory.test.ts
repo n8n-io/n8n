@@ -64,6 +64,7 @@ function createSetupFactory() {
 				preferencesNoteVariant: undefined as string | undefined,
 				skillSourcesEnabled: undefined as boolean | undefined,
 				workflowsInSkillsEnabled: undefined as boolean | undefined,
+				nodeVersionChangesEnabled: undefined as boolean | undefined,
 			})),
 		},
 		settingsService: {
@@ -535,6 +536,21 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			);
 		});
 
+		it('passes the node version changes gate of the turn to the tool context', async () => {
+			const { factory, fields } = createSetupFactory();
+			fields.adapterService.resolveExperimentGates.mockResolvedValue({
+				...(await fields.adapterService.resolveExperimentGates()),
+				nodeVersionChangesEnabled: true,
+			});
+
+			await factory.create(params, createRuntime());
+
+			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
+				user,
+				expect.objectContaining({ nodeVersionChangesEnabled: true }),
+			);
+		});
+
 		it('keeps the MCP settings of a user who picked Manual', async () => {
 			const { factory, fields } = createSetupFactory();
 			fields.approvalModeService.resolveMode.mockReturnValue('manual');
@@ -735,6 +751,36 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			});
 
 			await expect(factory.assertAssistantCreditsAvailable(user)).resolves.toBeUndefined();
+		});
+	});
+
+	describe('resolveSubAgentModel', () => {
+		it('stops before it resolves a model when the balance is used up', async () => {
+			const modelService = {
+				getCredits: vi.fn(async () => ({ creditsQuota: 800, creditsClaimed: 800 })),
+				resolveAgentModelConfig: vi.fn(),
+			};
+			const factory = createFactory({ modelService, logger: { debug: vi.fn() } });
+
+			await expect(factory.resolveSubAgentModel(user, 'thread-1')).rejects.toBeInstanceOf(
+				QuotaExhaustedStreamError,
+			);
+			expect(modelService.resolveAgentModelConfig).not.toHaveBeenCalled();
+		});
+
+		it('gives the main model, labeled with the thread, while credits are left', async () => {
+			const modelService = {
+				getCredits: vi.fn(async () => ({ creditsQuota: 800, creditsClaimed: 10 })),
+				resolveAgentModelConfig: vi.fn(async () => 'anthropic/claude-sonnet'),
+			};
+			const factory = createFactory({ modelService, logger: { debug: vi.fn() } });
+
+			await expect(factory.resolveSubAgentModel(user, 'thread-1')).resolves.toBe(
+				'anthropic/claude-sonnet',
+			);
+			expect(modelService.resolveAgentModelConfig).toHaveBeenCalledWith(user, {
+				threadId: 'thread-1',
+			});
 		});
 	});
 

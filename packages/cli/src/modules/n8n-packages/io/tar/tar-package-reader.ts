@@ -4,7 +4,6 @@ import { Parser, type ReadEntry } from 'tar';
 
 import { BadRequestError } from '@n8n/errors';
 
-import type { PackageManifest } from '../../spec/manifest.schema';
 import type { PackageReader } from '../package-reader';
 
 const MANIFEST_PATH = 'manifest.json';
@@ -25,14 +24,14 @@ export class TarPackageReader implements PackageReader {
 		private readonly limits: TarReaderLimits,
 	) {}
 
-	async readManifest(): Promise<PackageManifest> {
+	async readManifest(): Promise<unknown> {
 		const entries = await this.load();
 		const manifest = entries.get(MANIFEST_PATH);
 		if (!manifest) {
 			throw new BadRequestError('Package is missing manifest.json');
 		}
 		try {
-			return jsonParse<PackageManifest>(manifest.toString('utf-8'));
+			return jsonParse<unknown>(manifest.toString('utf-8'));
 		} catch {
 			throw new BadRequestError('Package manifest is not valid JSON');
 		}

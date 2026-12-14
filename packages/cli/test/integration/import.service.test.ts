@@ -121,6 +121,26 @@ describe('ImportService', () => {
 		expect(mockWorkflowIndexService.updateIndexForDraft).toHaveBeenCalledWith(workflowToImport);
 	});
 
+	test('should return the time saved setup of each imported workflow', async () => {
+		const workflowToImport = await createWorkflow({
+			settings: { timeSavedMode: 'dynamic', timeSavedPerExecution: 4 },
+		});
+
+		const { imported } = await importService.importWorkflows(
+			[workflowToImport],
+			ownerPersonalProject.id,
+			owner.id,
+			{},
+		);
+
+		expect(imported).toEqual([
+			{
+				workflowId: workflowToImport.id,
+				timeSaved: { mode: 'dynamic', perExecution: 4, nodeModes: { once: 0, perItem: 0 } },
+			},
+		]);
+	});
+
 	test('should make user owner of imported workflow', async () => {
 		const workflowToImport = newWorkflow();
 

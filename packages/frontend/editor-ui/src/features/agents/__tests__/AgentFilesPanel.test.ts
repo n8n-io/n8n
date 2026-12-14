@@ -1,6 +1,7 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import userEvent from '@testing-library/user-event';
+import { screen } from '@testing-library/vue';
 import { n8nHtml } from '@n8n/design-system';
 import type { AgentFileDto } from '@n8n/api-types';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -228,14 +229,19 @@ describe('AgentFilesPanel', () => {
 			wrapper.unmount();
 		});
 
-		it('asks to delete the viewed file, and closes when the file leaves the list', async () => {
+		it('deletes the viewed file after the viewer confirmation, and closes when the file leaves the list', async () => {
 			const wrapper = mountPanel({ files: [file] });
 			await wrapper.get('[data-testid="agent-files-list-row"]').trigger('click');
 			await flushPromises();
 
 			await wrapper.get('[data-testid="agent-knowledge-file-delete"]').trigger('click');
+			await userEvent.click(
+				await screen.findByRole('button', {
+					name: 'agents.builder.files.viewer.deleteConfirm.button',
+				}),
+			);
 
-			expect(wrapper.emitted('delete-file')).toEqual([[file]]);
+			expect(wrapper.emitted('delete-file')).toEqual([[file, { confirmed: true }]]);
 			expect(wrapper.find('[role="dialog"]').exists()).toBe(true);
 
 			await wrapper.setProps({ files: [] });

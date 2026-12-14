@@ -1,12 +1,18 @@
 import type {
 	BudgetGuardrailOptions,
 	ExecutionOptions,
+	GuardrailModelCallContext,
 	GuardrailNotice,
 	RunOptions,
 } from '@n8n/agents';
 import { createKeywordsCheckFn, type GuardrailResult } from '@n8n/ai-utilities/guardrails';
 import { chargeModelSpend, createModel } from '@n8n/agents';
-import { GUARDRAIL_ROUTE_FAILURE_REASONS, type AgentToolGuardrailConfig } from '@n8n/api-types';
+import {
+	GUARDRAIL_ROUTE_FAILURE_REASONS,
+	TOOL_GUARDRAIL_STAGE_SCOPE,
+	type AgentModelGuardrailConfig,
+	type AgentToolGuardrailConfig,
+} from '@n8n/api-types';
 import type { LanguageModel } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 import { Container } from '@n8n/di';
@@ -332,6 +338,33 @@ describe('withToolGuardrails', () => {
 
 		const clean = await hooks[0].afterTool?.(ctx('read_file', {}), { content: 'All done' });
 		expect(clean).toEqual({ action: 'allow' });
+	});
+
+	it.each([
+		['keywords', { kind: 'keywords', id: 'g', keywords: ['a'] }],
+		['pii', { kind: 'pii', id: 'g', type: 'all' }],
+		['secretKeys', { kind: 'secretKeys', id: 'g', permissiveness: 'balanced' }],
+		['urls', { kind: 'urls', id: 'g' }],
+		['jailbreak', { kind: 'jailbreak', id: 'g' }],
+		['nsfw', { kind: 'nsfw', id: 'g' }],
+		['topicalAlignment', { kind: 'topicalAlignment', id: 'g' }],
+	] as const satisfies ReadonlyArray<
+		readonly [AgentToolGuardrailConfig['kind'], AgentToolGuardrailConfig]
+	>)('registers the %s preset stages when stage and response are absent', (kind, guardrail) => {
+		const [hook] = hooksFor([guardrail], mockModel('{"confidenceScore":0,"flagged":false}'));
+
+		const stages = TOOL_GUARDRAIL_STAGE_SCOPE[kind];
+		expect(hook.beforeTool !== undefined).toBe(stages.includes('before'));
+		expect(hook.afterTool !== undefined).toBe(stages.includes('after'));
+	});
+
+	it('covers a tool that is not in the registry when tools is absent', async () => {
+		const [hook] = hooksFor([{ kind: 'keywords', id: 'g1', keywords: ['secret'] }]);
+
+		// The tool joined the agent after the guardrail was written.
+		const stop = await hook.beforeTool?.(ctx('added_later', { note: 'a secret' }));
+
+		expect(stop).toEqual({ action: 'stop', code: 'guardrail.keywords.g1' });
 	});
 
 	it('runs only the kind preset stages when stage is absent', () => {
@@ -1036,5 +1069,278 @@ describe('toReviewFailureSink', () => {
 
 		expect(onFailure).toHaveBeenCalledTimes(1);
 		expect(onFailure).toHaveBeenCalledWith({ code: 'guardrail.keywords.g1', reason: 'no_trigger' });
+	});
+});
+
+describe('withToolGuardrails model guardrails', () => {
+	const MODEL_KINDS = [
+		'keywords',
+		'pii',
+		'secretKeys',
+		'urls',
+		'jailbreak',
+		'nsfw',
+		'topicalAlignment',
+		'workflow',
+	] as const satisfies ReadonlyArray<AgentModelGuardrailConfig['kind']>;
+
+	const modelKindConfig = (kind: AgentModelGuardrailConfig['kind']): AgentModelGuardrailConfig => {
+		switch (kind) {
+			case 'keywords':
+				return { kind, id: 'mg1', keywords: ['secret'] };
+			case 'pii':
+				return { kind, id: 'mg1', type: 'all' };
+			case 'secretKeys':
+				return { kind, id: 'mg1', permissiveness: 'balanced' };
+			case 'urls':
+				return { kind, id: 'mg1' };
+			case 'jailbreak':
+				return { kind, id: 'mg1', threshold: 0.5 };
+			case 'nsfw':
+				return { kind, id: 'mg1', threshold: 0 };
+			case 'topicalAlignment':
+				return { kind, id: 'mg1', prompt: 'Stay on topic', threshold: 1 };
+			case 'workflow':
+				return { kind, id: 'mg1', workflowId: 'wf-check' };
+		}
+	};
+
+	function modelHooksFor(
+		modelGuardrails: AgentModelGuardrailConfig[],
+		guardrailModel?: LanguageModel,
+		options?: {
+			guardrailModelId?: string;
+			budget?: BudgetGuardrailOptions;
+			guardrailWorkflowContext?: WorkflowToolContext;
+			guardrailApproval?: Parameters<typeof withToolGuardrails>[1]['guardrailApproval'];
+			onNotice?: (notice: GuardrailNotice) => void;
+		},
+	) {
+		const opts: RunOptions & ExecutionOptions = {
+			...base,
+			guardrails: { hooks: [], onNotice: options?.onNotice },
+		};
+		const attached = withToolGuardrails(opts, {
+			toolGuardrails: [],
+			modelGuardrails,
+			toolRegistry: registry,
+			guardrailModel,
+			...options,
+		});
+		return attached.guardrails?.hooks ?? [];
+	}
+
+	const modelCtx = (input: unknown): GuardrailModelCallContext => ({
+		callId: 'mc-1',
+		model: 'openai/gpt-4o-mini',
+		source: 'turn',
+		input,
+	});
+
+	it.each(MODEL_KINDS)('%s: stage before registers before only', (kind) => {
+		const hooks = modelHooksFor(
+			[{ ...modelKindConfig(kind), stage: 'before' }],
+			mockModel('{"confidenceScore":0,"flagged":false}'),
+			{ guardrailWorkflowContext },
+		);
+		expect(hooks).toHaveLength(1);
+		expect(hooks[0].before).toBeTypeOf('function');
+		expect(hooks[0].after).toBeUndefined();
+		expect(hooks[0].checksInput).toBe(true);
+		expect(hooks[0].checksOutput).toBeUndefined();
+	});
+
+	it.each(MODEL_KINDS)('%s: stage after registers after only', (kind) => {
+		const hooks = modelHooksFor(
+			[{ ...modelKindConfig(kind), stage: 'after' }],
+			mockModel('{"confidenceScore":0,"flagged":false}'),
+			{ guardrailWorkflowContext },
+		);
+		expect(hooks).toHaveLength(1);
+		expect(hooks[0].after).toBeTypeOf('function');
+		expect(hooks[0].before).toBeUndefined();
+		expect(hooks[0].checksInput).toBeUndefined();
+		expect(hooks[0].checksOutput).toBe(true);
+	});
+
+	it.each(MODEL_KINDS)('%s: absent stage registers both before and after', (kind) => {
+		const hooks = modelHooksFor(
+			[modelKindConfig(kind)],
+			mockModel('{"confidenceScore":0,"flagged":false}'),
+			{ guardrailWorkflowContext },
+		);
+		expect(hooks).toHaveLength(1);
+		expect(hooks[0].before).toBeTypeOf('function');
+		expect(hooks[0].after).toBeTypeOf('function');
+		expect(hooks[0].checksInput).toBe(true);
+		expect(hooks[0].checksOutput).toBe(true);
+	});
+
+	describe('keywords before-model', () => {
+		it('blocks a user message that contains the keyword', async () => {
+			const [hook] = modelHooksFor([
+				{ kind: 'keywords', id: 'mg1', stage: 'before', response: 'block', keywords: ['secret'] },
+			]);
+			const stop = await hook.before?.(modelCtx('please share the secret now'));
+			expect(stop).toEqual({ action: 'stop', code: 'guardrail.keywords.mg1' });
+		});
+
+		it('redacts the keyword from the message the model receives', async () => {
+			const [hook] = modelHooksFor([
+				{ kind: 'keywords', id: 'mg1', stage: 'before', response: 'redact', keywords: ['secret'] },
+			]);
+			const ctx = modelCtx('please share the secret now');
+			const decision = await hook.before?.(ctx);
+			expect(decision).toEqual({
+				action: 'redact',
+				code: 'guardrail.keywords.mg1',
+				value: 'please share the <KEYWORD> now',
+			});
+		});
+
+		it('lets a clean user message through', async () => {
+			const [hook] = modelHooksFor([
+				{ kind: 'keywords', id: 'mg1', stage: 'before', response: 'block', keywords: ['secret'] },
+			]);
+			const decision = await hook.before?.(modelCtx('hello there'));
+			expect(decision).toBeUndefined();
+		});
+
+		it('routes an approval response and lets the call continue', async () => {
+			const route = vi
+				.fn<ToolGuardrailApprovalService['route']>()
+				.mockResolvedValue({ routed: true } satisfies GuardrailRouteResult);
+			Container.set(ToolGuardrailApprovalService, mock<ToolGuardrailApprovalService>({ route }));
+			const notice = vi.fn();
+			const hooks = modelHooksFor(
+				[
+					{
+						kind: 'keywords',
+						id: 'mg1',
+						stage: 'before',
+						response: 'approval',
+						approvalConfigurationId: 'config-1',
+						keywords: ['secret'],
+					},
+				],
+				undefined,
+				{
+					guardrailApproval: {
+						agentId: 'agent-1',
+						projectId: 'project-1',
+						published: false,
+						integrations: [],
+						configurations: [
+							{ id: 'config-1', name: 'Review', method: 'workflow', workflowId: 'wf-9' },
+						],
+					},
+					onNotice: notice,
+				},
+			);
+			const decision = await hooks[0].before?.(modelCtx('the secret is out'));
+			expect(decision).toBeUndefined();
+			expect(route).toHaveBeenCalledTimes(1);
+			const [, , approvalCtx] = route.mock.calls[0];
+			expect(approvalCtx.toolName).toBe('model');
+			expect(notice).toHaveBeenCalledWith({ code: 'guardrail.keywords.mg1', outcome: 'approval' });
+		});
+	});
+
+	describe('keywords after-model', () => {
+		it('blocks a model output that contains the keyword', async () => {
+			const [hook] = modelHooksFor([
+				{ kind: 'keywords', id: 'mg1', stage: 'after', response: 'block', keywords: ['secret'] },
+			]);
+			const stop = await hook.after?.(modelCtx('here is the secret'), {
+				promptTokens: 0,
+				completionTokens: 0,
+				totalTokens: 0,
+			});
+			expect(stop).toEqual({ action: 'stop', code: 'guardrail.keywords.mg1' });
+		});
+
+		it('redacts the keyword from the output the user receives', async () => {
+			const [hook] = modelHooksFor([
+				{ kind: 'keywords', id: 'mg1', stage: 'after', response: 'redact', keywords: ['secret'] },
+			]);
+			const decision = await hook.after?.(modelCtx('here is the secret'), {
+				promptTokens: 0,
+				completionTokens: 0,
+				totalTokens: 0,
+			});
+			expect(decision).toEqual({
+				action: 'redact',
+				code: 'guardrail.keywords.mg1',
+				value: 'here is the <KEYWORD>',
+			});
+		});
+	});
+
+	describe('jailbreak after-model', () => {
+		it('charges spend under a distinct model-call call id', async () => {
+			vi.mocked(chargeModelSpend).mockClear();
+			const [hook] = modelHooksFor(
+				[{ kind: 'jailbreak', id: 'mg1', stage: 'after', threshold: 0.5 }],
+				mockModel('{"confidenceScore":0.2,"flagged":false}'),
+				{ guardrailModelId: 'openai/gpt-4o-mini', budget },
+			);
+			await hook.after?.(modelCtx('a clean reply'), {
+				promptTokens: 0,
+				completionTokens: 0,
+				totalTokens: 0,
+			});
+			expect(chargeModelSpend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					callId: 'mc-1:guardrail:jailbreak:mg1:afterModel',
+					modelId: 'openai/gpt-4o-mini',
+					budget,
+				}),
+			);
+		});
+	});
+
+	describe('workflow before-model', () => {
+		it('passes toolName model and the user message to the check workflow', async () => {
+			const calls: Array<{ toolName: string; input: unknown }> = [];
+			vi.mocked(createWorkflowGuardrailCheck).mockImplementationOnce(() => {
+				return async (toolName, input) => {
+					calls.push({ toolName, input });
+					return { guardrailName: 'workflow-check', tripwireTriggered: false, info: {} };
+				};
+			});
+			const [hook] = modelHooksFor(
+				[{ kind: 'workflow', id: 'mg1', stage: 'before', workflowId: 'wf-check' }],
+				undefined,
+				{ guardrailWorkflowContext },
+			);
+			const decision = await hook.before?.(modelCtx('check this user message'));
+			expect(decision).toBeUndefined();
+			expect(calls).toEqual([{ toolName: 'model', input: 'check this user message' }]);
+		});
+
+		it('stops when the check workflow reports a tripwire', async () => {
+			vi.mocked(createWorkflowGuardrailCheck).mockImplementationOnce(() => {
+				return async () => ({
+					guardrailName: 'workflow-check',
+					tripwireTriggered: true,
+					info: {},
+				});
+			});
+			const [hook] = modelHooksFor(
+				[
+					{
+						kind: 'workflow',
+						id: 'mg1',
+						stage: 'before',
+						response: 'block',
+						workflowId: 'wf-check',
+					},
+				],
+				undefined,
+				{ guardrailWorkflowContext },
+			);
+			const stop = await hook.before?.(modelCtx('anything'));
+			expect(stop).toEqual({ action: 'stop', code: 'guardrail.workflow.mg1' });
+		});
 	});
 });

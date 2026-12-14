@@ -53,7 +53,7 @@ function flattened(operation: SpecOperation, field: string | undefined): SpecOpe
 }
 
 function flattenErrors({ operationId, parameters }: SpecOperation, field: string): string[] {
-	if (!parameters.some((parameter) => parameter.property !== undefined)) {
+	if (!parameters.some(({ location, property }) => location === 'body' && property !== undefined)) {
 		return [
 			`flatten: "${operationId}" has no body field "${field}" that is an object or a list of objects.`,
 		];

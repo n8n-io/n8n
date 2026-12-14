@@ -57,6 +57,14 @@ export class ServiceAccountRepository {
 		});
 	}
 
+	/** The account with its role, so that a caller can build its principal. */
+	async findWithRoleById(id: string, ctx: OperationContext = {}): Promise<ServiceAccount | null> {
+		return await this.table.managerFor(ctx).findOne(ServiceAccount, {
+			where: { id },
+			relations: { role: true },
+		});
+	}
+
 	/**
 	 * Creates the `user` row and the details row in one transaction. If one
 	 * insert fails, neither row is saved. The name must not be blank.

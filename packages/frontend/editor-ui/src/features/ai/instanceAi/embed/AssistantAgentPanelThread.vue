@@ -72,6 +72,7 @@ import {
 	formatAgentPreviewContextLabel,
 } from '../instanceAi.handoffContext';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
+import { useAssistantSandboxFilesFlag } from '../composables/useAssistantSandboxFilesFlag';
 import { resolveAuthorship } from '../prefills';
 import { useBuiltWorkflowViewedTelemetry } from '@/features/ai/instanceAi/useBuiltWorkflowViewedTelemetry';
 
@@ -86,8 +87,10 @@ const props = withDefaults(
 		visible?: boolean;
 		composerHeight?: string;
 		beforeSend?: () => Promise<void>;
+		/** Centers the empty state and the composer until the new thread gets its first message. */
+		centerEmptyState?: boolean;
 	}>(),
-	{ visible: true },
+	{ visible: true, centerEmptyState: false },
 );
 
 const emit = defineEmits<{
@@ -108,6 +111,7 @@ provide(ASSISTANT_AGENT_THREAD_ID, props.threadId);
 provide(ASSISTANT_AGENT_PROJECT_ID, props.subject.projectId);
 
 const i18n = useI18n();
+const sessionFilesEnabled = useAssistantSandboxFilesFlag();
 const rootStore = useRootStore();
 const settingsStore = useInstanceAiSettingsStore();
 const threadsStore = useAssistantAgentThreadsStore();
@@ -324,12 +328,15 @@ defineExpose({
 		mode="inline"
 		:continue-session-id="props.threadId"
 		:new-session="isNewSession"
+		:center-empty-state="props.centerEmptyState"
+		:animate-composer-move="props.centerEmptyState"
 		:agent-config="agentConfig"
 		empty-state-icon="n8n-assistant"
 		:accepted-mime-types="ASSISTANT_AGENT_ACCEPTED_MIME_TYPES"
 		agent-status="production"
 		:connected-triggers="[]"
 		channel="system"
+		:session-files-enabled="sessionFilesEnabled"
 		:client-context="clientContext"
 		:interaction-extensions="interactionExtensions"
 		:steer-open-cards="false"
