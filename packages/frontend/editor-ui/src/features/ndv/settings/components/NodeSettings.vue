@@ -66,6 +66,7 @@ import { importCurlEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
 import NodeStorageLimitCallout from '@/features/core/dataTable/components/NodeStorageLimitCallout.vue';
 import { usePolicyViolationLabels } from '@/app/composables/usePolicyViolationLabels';
+import { usePastRunRestrictions } from '@/app/composables/usePastRunRestrictions';
 import { ChangeNodeVersionCommand, RenameNodeCommand, snapshotNode } from '@/app/models/history';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useHistoryStore } from '@/app/stores/history.store';
@@ -232,7 +233,16 @@ const { labelOf } = usePolicyViolationLabels();
 const canCheckSubWorkflowPolicy = computed(
 	() => !props.readOnly && workflowDocumentStore.value.scopes.includes('workflow:update'),
 );
-const { isRestricted, restriction } = useNodeTypeRestriction(() => node.value?.type);
+const { isRestricted: isRestrictedByPolicy, restriction } = useNodeTypeRestriction(
+	() => node.value?.type,
+);
+const { nodeTypeAsHint } = usePastRunRestrictions();
+const isRestricted = computed(
+	() => isRestrictedByPolicy.value && !nodeTypeAsHint(node.value?.type),
+);
+const showRestrictionHint = computed(
+	() => isRestrictedByPolicy.value && nodeTypeAsHint(node.value?.type),
+);
 
 const nodeType = computed(() =>
 	node.value ? nodeTypesStore.getNodeType(node.value.type, node.value.typeVersion) : null,
@@ -1042,6 +1052,14 @@ function handleSelectAction(params: INodeParameters) {
 				data-test-id="node-deprecated-notice"
 			>
 				{{ deprecatedNotice }}
+			</N8nCallout>
+			<N8nCallout
+				v-if="showRestrictionHint"
+				theme="warning"
+				class="mt-xs"
+				data-test-id="node-restriction-hint-notice"
+			>
+				{{ i18n.baseText('nodeSettings.restrictionHint') }}
 			</N8nCallout>
 			<N8nNotice
 				v-if="hasForeignCredential && !isHomeProjectTeam"

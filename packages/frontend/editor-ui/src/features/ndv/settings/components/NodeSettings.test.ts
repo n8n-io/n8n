@@ -16,7 +16,7 @@ import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-
 import { createComponentRenderer } from '@/__tests__/render';
 
 import NodeSettings from './NodeSettings.vue';
-import { NodeVersionNewParameterKey } from '@/app/constants';
+import { EditorEnabledFeaturesKey, NodeVersionNewParameterKey } from '@/app/constants';
 import { MESSAGE_AN_AGENT_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { NdvAgentConfigKey } from '@/features/ndv/agents/composables/useNdvAgentConfig';
 import type { UseNdvAgentConfigReturn } from '@/features/ndv/agents/composables/useNdvAgentConfig';
@@ -555,6 +555,37 @@ describe('NodeSettings', () => {
 			restrictedNodeTypes: { [httpNode.type]: 'instance' as const },
 			props: { readOnly: false },
 		};
+
+		it('shows the parameters and the hint notice in a past run', async () => {
+			const { findByTestId, queryByTestId } = renderNodeSettings({
+				...restricted,
+				props: { readOnly: true },
+				provide: {
+					[EditorEnabledFeaturesKey as symbol]: computed(() => ({
+						pastRun: { blockedNodeTypes: [], blockedCredentialTypes: [] },
+					})),
+				},
+			});
+
+			expect(await findByTestId('node-parameters')).toBeInTheDocument();
+			expect(await findByTestId('node-restriction-hint-notice')).toBeInTheDocument();
+			expect(queryByTestId('node-restricted-panel')).not.toBeInTheDocument();
+		});
+
+		it('keeps the restricted panel in a past run that was blocked for this node type', async () => {
+			const { findByTestId, queryByTestId } = renderNodeSettings({
+				...restricted,
+				props: { readOnly: true },
+				provide: {
+					[EditorEnabledFeaturesKey as symbol]: computed(() => ({
+						pastRun: { blockedNodeTypes: [httpNode.type], blockedCredentialTypes: [] },
+					})),
+				},
+			});
+
+			expect(await findByTestId('node-restricted-panel')).toBeInTheDocument();
+			expect(queryByTestId('node-restriction-hint-notice')).not.toBeInTheDocument();
+		});
 
 		it('replaces the header and the parameters with the restricted panel', async () => {
 			const { findByTestId, queryByTestId } = renderNodeSettings({
