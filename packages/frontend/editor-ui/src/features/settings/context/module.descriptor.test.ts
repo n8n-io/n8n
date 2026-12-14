@@ -220,7 +220,7 @@ describe('ContextModule routes', () => {
 			});
 		});
 
-		test.each(['/settings/context/collections', '/projects/project-1/collections/c1'])(
+		test.each(['/settings/context/collections', '/settings/context/collections/project-1/c1'])(
 			'redirects %s to the homepage while an admin has Agents off',
 			async (path) => {
 				setupKnowledge(true, true, false);
