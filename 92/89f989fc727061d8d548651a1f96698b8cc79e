@@ -140,6 +140,7 @@ packages/cli/src/workflows/publication/workflow-publication-applier.ts
   s_59c80e1e92410b::t_06c0d27664a2fe 122
   s_59c80e1e92410b::t_63edfe52c7a6e7 313
   s_59c80e1e92410b::t_8ddc24514039f0 742
+  s_59c80e1e92410b::t_7d00ec0554de45 726
 packages/@n8n/db/src/repositories/workflow-published-version.repository.ts
   s_59c80e1e92410b::t_38a517fae0efe7 47-52
   s_59c80e1e92410b::t_2575be6250c96d 55-59,65-66
