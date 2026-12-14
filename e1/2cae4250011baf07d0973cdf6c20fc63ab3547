@@ -1,0 +1,41 @@
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_e2382b62ce0213::t_df4b3d3cbe61cb 543
+  s_e2382b62ce0213::t_ead1d17d27b4c4 184-185,625,641,673
+  s_e2382b62ce0213::t_aabeb82f133118 372-374,393,529-531,695-697
+  s_e2382b62ce0213::t_331232961be3f5 106,130,144-145,147,187,191,193-194,282-304,306-313,315-320,351-358,361-364,377,403-404,408-409,412-419,424-430,434,471,476-477,482-483,486-487,490,492-495,502-504,508,510,518,528,532,535,538,540,547,562,574,576,583-584,587,589-591,616,618,637,657,664,686,720
+  s_e2382b62ce0213::t_16d63cf5868691 439
+packages/modules/promotions/frontend/src/components/PromotionProjectUnlinkDialog.vue
+  s_e2382b62ce0213::t_e99d1576c21cca 75,82-83,97,99-107
+  s_e2382b62ce0213::t_ab3762e13187aa 87-89
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  s_e2382b62ce0213::t_c552893a412f7c 64
+  s_e2382b62ce0213::t_ddea41a21fcf1c 65,141-143,146,148-149,152-153,159,167,175-182,188,196,200,207,212,218,396-397
+packages/modules/promotions/frontend/src/components/PromotionProjectLinkDialog.vue
+  s_e2382b62ce0213::t_82267e41c27c8c 104,157,166-168,231,259
+  s_e2382b62ce0213::t_ab3762e13187aa 147-149,180-182,186-188,206-208,218-220
+packages/modules/promotions/frontend/src/components/PromotionProjectEnvironmentsTable.vue
+  s_e2382b62ce0213::t_222bf6a9929cee 279
+  s_e2382b62ce0213::t_74dd54c0f150a7 24,84-115,133-137,178-180,188-189,195,207,212-216,224,226-230,280-281
+  s_e2382b62ce0213::t_ab3762e13187aa 217-223,225
+packages/modules/promotions/frontend/src/components/PromotionEnvironmentRemoveDialog.vue
+  s_e2382b62ce0213::t_16d63cf5868691 106-110
+  s_e2382b62ce0213::t_a5968f0de82f42 4,43-44,46,48-55,57-58,62,67,123-132
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_e2382b62ce0213::t_604593025345d8 5926-5945,5996,6000-6001
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e12cae4250011baf07d0973cdf6c20fc63ab3547",
+  "prompts": {},
+  "sessions": {
+    "s_e2382b62ce0213": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f47c2102-21f8-4a04-a54c-39c700886ec1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
