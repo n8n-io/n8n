@@ -1,5 +1,7 @@
+import { Tournament } from '@n8n/tournament';
 import { DateTime, Duration, Interval } from 'luxon';
 import {
+	Expression,
 	type IBinaryData,
 	setGlobalState,
 	type CodeExecutionMode,
@@ -1852,6 +1854,30 @@ describe('JsTaskRunner', () => {
 			const outcome = await executeForAllItems({
 				code: "return { val: $evaluateExpression('{{ 1 + 1 }}') }",
 				inputItems: [],
+			});
+
+			expect(outcome.result).toEqual({ val: 2 });
+		});
+
+		it('should evaluate a node parameter that holds an expression', async () => {
+			class FixedResultTournament extends Tournament {
+				override execute() {
+					return 'result of another evaluator';
+				}
+			}
+			// Replaces the evaluator that `defaultTaskRunner` registered.
+			Expression.registerLegacyEvaluator(FixedResultTournament);
+			const runner = createRunnerWithOpts();
+			const taskData = newDataRequestResponse([wrapIntoJson({ a: 1 })]);
+			taskData.node.parameters.sum = '={{ (() => 1 + 1)() }}';
+
+			const outcome = await execTaskWithParams({
+				task: newTaskParamsWithSettings({
+					code: 'return { val: $parameter.sum }',
+					nodeMode: 'runOnceForAllItems',
+				}),
+				taskData,
+				runner,
 			});
 
 			expect(outcome.result).toEqual({ val: 2 });

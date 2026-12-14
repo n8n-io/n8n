@@ -12,6 +12,7 @@ import {
 	DeploymentKeyRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { Tournament } from '@n8n/tournament';
 import { ErrorReporter } from 'n8n-core';
 import type { INode, IRun } from 'n8n-workflow';
 import { Expression } from 'n8n-workflow';
@@ -203,6 +204,7 @@ test('should not init the expression engine for commands that do not need it', a
 
 	const initSpy = vi.spyOn(Expression, 'initExpressionEngine').mockResolvedValue(undefined);
 	const setEngineSpy = vi.spyOn(Expression, 'setExpressionEngine').mockReturnValue(undefined);
+	const registerLegacySpy = vi.spyOn(Expression, 'registerLegacyEvaluator');
 	Container.set(
 		GlobalConfig,
 		mock<GlobalConfig>({
@@ -222,6 +224,8 @@ test('should not init the expression engine for commands that do not need it', a
 
 	// assert
 
+	// a caller of the legacy evaluator still finds it on a command with no engine
+	expect(registerLegacySpy).toHaveBeenCalledWith(Tournament);
 	expect(initSpy).not.toHaveBeenCalled();
 	// the configured engine is still recorded, so evaluating an expression without
 	// an initialized engine throws instead of silently using the legacy engine
