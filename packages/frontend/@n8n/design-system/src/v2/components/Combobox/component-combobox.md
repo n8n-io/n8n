@@ -4,14 +4,14 @@ Allows users to search and choose one or more options from a list. All comboboxe
 
 Single selection shows the chosen label in the field. Focus selects that label. The next key replaces the label and starts a search. A second click places the caret so the label can be edited. Focus leaves any other text in the field, including a search query kept when resetSearchTermOnBlur is false. Multiple selection keeps the search field empty. Tags show the chosen values.
 
-- **Component Name:** N8nCombobox2
+- **Component Name:** N8nCombobox
 - **Figma Component:** [ComboBox](https://www.figma.com/design/8zib7Trf2D2CHYXrEGPHkg/n8n-Design-System-V3?node-id=2631-7139&m=dev)
 - **Reka UI Component:** [Combobox](https://reka-ui.com/docs/components/combobox)
 
 ## Component structure
 
 ```
-Combobox (N8nCombobox2)
+Combobox (N8nCombobox)
 ├── ComboboxAnchor (trigger chrome)
 │   ├── Single: leading icon + ComboboxInput + clear + chevron
 │   │   └── `loading`: N8nSpinner replaces the clear button and the chevron
@@ -23,7 +23,7 @@ Combobox (N8nCombobox2)
         ├── ComboboxEmpty
         └── ComboboxGroup (one per `type: 'group'`, or batched top-level options)
             ├── ComboboxLabel (optional section heading)
-            └── N8nCombobox2Item (reka-ui ComboboxItem + default row: icon, label, check)
+            └── N8nComboboxItem (reka-ui ComboboxItem + default row: icon, label, check)
 ```
 
 There are no header/footer slots. Reka applies `role="listbox"` to `ComboboxContent`, so non-option content (buttons, links, freeform markup) would break the ARIA listbox pattern. For section headings use `type: 'group'` with an optional `label`; for actionable chrome (e.g. “Create new…”) add a selectable option — see [Header and footer actions](#header-and-footer-actions).
@@ -49,7 +49,7 @@ Use `type: 'group'` for sections. The `label` is optional. Each group maps to it
 - `defaultOpen?: boolean` — Initial open state when uncontrolled
 - `disabled?: boolean` — Disable interaction
 - `required?: boolean` — Mark the field as required (reka-ui root)
-- `icon?: IconName` — Leading icon in the trigger when no selected item icon is available
+- `icon?: IconOrEmoji` — Leading visual in the trigger when no selected item icon is available. An object is an icon or an emoji.
 - `resetSearchTermOnBlur?: boolean` — Reset search text on blur | reka default: `true`
 - `resetSearchTermOnSelect?: boolean` — Reset search text on select | reka default: `true`
 - `openOnClick?: boolean` — Open dropdown when input is clicked | reka default: `false`
@@ -94,10 +94,10 @@ The dropdown content defaults to a max height of **500px** with vertical scrolli
 
 **Slots**
 
-- `item`: `{ item: ComboboxOptionBase }` — Custom item rendering (replaces default `N8nCombobox2Item`). Prefer `#item-leading` / `#item-label` / `#item-trailing` for content customization. If you use `#item`, you must re-render `N8nCombobox2Item` (or an equivalent Reka `ComboboxItem`) yourself — otherwise the option loses selection, highlighting, filtering, and accessibility semantics.
-- `item-leading`: `{ item: ComboboxOptionBase; ui: { class: string } }` — Pass-through to `N8nCombobox2Item`
-- `item-label`: `{ item: ComboboxOptionBase }` — Pass-through to `N8nCombobox2Item`
-- `item-trailing`: `{ item: ComboboxOptionBase; ui: { class: string } }` — Pass-through to `N8nCombobox2Item`
+- `item`: `{ item: ComboboxOptionBase }` — Custom item rendering (replaces default `N8nComboboxItem`). Prefer `#item-leading` / `#item-label` / `#item-trailing` for content customization. If you use `#item`, you must re-render `N8nComboboxItem` (or an equivalent Reka `ComboboxItem`) yourself — otherwise the option loses selection, highlighting, filtering, and accessibility semantics.
+- `item-leading`: `{ item: ComboboxOptionBase; ui: { class: string } }` — Pass-through to `N8nComboboxItem`
+- `item-label`: `{ item: ComboboxOptionBase }` — Pass-through to `N8nComboboxItem`
+- `item-trailing`: `{ item: ComboboxOptionBase; ui: { class: string } }` — Pass-through to `N8nComboboxItem`
 - `label`: `{ item: ComboboxGroupItem }` — Section heading for `type: 'group'` entries that have a `label`
 
 ### Item shapes
@@ -111,7 +111,7 @@ type ComboboxOptionBase<TValue extends ComboboxValue = ComboboxValue> = {
   type?: 'item';
   value: TValue; // required — must not be ''
   label: string; // required
-  icon?: IconName;
+  icon?: IconOrEmoji;
   disabled?: boolean;
   /** Filter text when it should differ from `label` (e.g. slot-rendered label). Defaults to `label`. */
   textValue?: string;
@@ -139,7 +139,7 @@ interface CustomOption extends ComboboxOptionBase<string> {
 - **Groups** — `{ type: 'group', label?: 'Fruits', items: [...] }` — optional section heading plus nested options. Label may be omitted for an unlabeled group. Consecutive visible groups always get a decorative divider.
 - **Separators** — `{ type: 'separator' }` — splits unlabeled top-level options into sibling groups (so they get a divider). Not a DOM node; two explicit `type: 'group'` entries already divide.
 
-Object items may also include an `icon` property. When no custom `#item-leading` slot is provided, icons on items are rendered automatically. The same `#item-leading` slot (or default icon) is also used for the selected value in the trigger.
+Object items may also include an `icon` property (`{ type: 'icon', value, color? }` or `{ type: 'emoji', value }`). When no custom `#item-leading` slot is provided, that visual is rendered automatically. The same `#item-leading` slot (or default visual) is also used for the selected value in the trigger.
 
 ### Template usage examples
 
@@ -148,7 +148,7 @@ Object items may also include an `icon` property. When no custom `#item-leading`
 ```vue
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nCombobox2 } from '@n8n/design-system';
+import { N8nCombobox } from '@n8n/design-system';
 
 const items = ref([
   { label: 'Backlog', value: 'backlog' },
@@ -160,7 +160,7 @@ const value = ref('backlog');
 </script>
 
 <template>
-  <N8nCombobox2 v-model="value" :items="items" placeholder="Search status..." />
+  <N8nCombobox v-model="value" :items="items" placeholder="Search status..." />
 </template>
 ```
 
@@ -169,32 +169,32 @@ const value = ref('backlog');
 ```vue
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nCombobox2, N8nIcon } from '@n8n/design-system';
+import { N8nCombobox, N8nIcon } from '@n8n/design-system';
 
 const items = ref([
-  { value: 'light', label: 'Light', icon: 'wrench' },
-  { value: 'dark', label: 'Dark', icon: 'filled-square' },
+  { value: 'light', label: 'Light', icon: { type: 'icon' as const, value: 'wrench' } },
+  { value: 'dark', label: 'Dark', icon: { type: 'icon' as const, value: 'filled-square' } },
 ]);
 const value = ref('light');
 </script>
 
 <template>
-  <N8nCombobox2 v-model="value" :items="items">
+  <N8nCombobox v-model="value" :items="items">
     <template #item-leading="{ item, ui }">
-      <N8nIcon :icon="item.icon" color="primary" v-bind="ui" />
+      <N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="primary" v-bind="ui" />
     </template>
-  </N8nCombobox2>
+  </N8nCombobox>
 </template>
 ```
 
-**Using N8nCombobox2Item for full control**
+**Using N8nComboboxItem for full control**
 
-`#item` replaces the default item renderer entirely (same escape hatch as `N8nSelect2` / `N8nDropdownMenu`). Re-render `N8nCombobox2Item` so the option keeps Reka semantics — use this when you need to compose around the item (e.g. wrap it in a popover), not for ordinary content customization.
+`#item` replaces the default item renderer entirely (same escape hatch as `N8nSelect2` / `N8nDropdownMenu`). Re-render `N8nComboboxItem` so the option keeps Reka semantics — use this when you need to compose around the item (e.g. wrap it in a popover), not for ordinary content customization.
 
 ```vue
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nCombobox2, N8nCombobox2Item, N8nBadge } from '@n8n/design-system';
+import { N8nCombobox, N8nComboboxItem, N8nBadge } from '@n8n/design-system';
 
 const items = ref([
   { label: 'Option 1', value: 'option1' },
@@ -204,15 +204,15 @@ const value = ref<string | undefined>();
 </script>
 
 <template>
-  <N8nCombobox2 v-model="value" :items="items">
+  <N8nCombobox v-model="value" :items="items">
     <template #item="{ item }">
-      <N8nCombobox2Item v-bind="item">
+      <N8nComboboxItem v-bind="item">
         <template #item-trailing="{ ui }">
           <N8nBadge :class="ui.class">Custom</N8nBadge>
         </template>
-      </N8nCombobox2Item>
+      </N8nComboboxItem>
     </template>
-  </N8nCombobox2>
+  </N8nCombobox>
 </template>
 ```
 
@@ -221,7 +221,7 @@ const value = ref<string | undefined>();
 ```vue
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nCombobox2 } from '@n8n/design-system';
+import { N8nCombobox } from '@n8n/design-system';
 
 const items = ref([
   {
@@ -243,7 +243,7 @@ const value = ref<string | undefined>();
 </script>
 
 <template>
-  <N8nCombobox2 v-model="value" :items="items" placeholder="Select a food..." />
+  <N8nCombobox v-model="value" :items="items" placeholder="Select a food..." />
 </template>
 ```
 
@@ -254,7 +254,7 @@ Do not place buttons or other freeform interactive controls in the popup — the
 ```vue
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { N8nCombobox2 } from '@n8n/design-system';
+import { N8nCombobox } from '@n8n/design-system';
 
 const options = [
   { label: 'Apple', value: 'apple' },
@@ -276,7 +276,7 @@ const items = computed(() => [
   {
     label: 'Create new fruit',
     value: '__create__',
-    icon: 'plus' as const,
+    icon: { type: 'icon' as const, value: 'plus' },
     onSelect: (event: Event) => {
       event.preventDefault();
       open.value = false;
@@ -287,7 +287,7 @@ const items = computed(() => [
 </script>
 
 <template>
-  <N8nCombobox2
+  <N8nCombobox
     v-model="value"
     v-model:open="open"
     :items="items"
@@ -301,7 +301,7 @@ const items = computed(() => [
 ```vue
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nCombobox2 } from '@n8n/design-system';
+import { N8nCombobox } from '@n8n/design-system';
 
 const items = [
   { label: 'Workflows', value: 'workflows' },
@@ -312,7 +312,7 @@ const open = ref(false);
 </script>
 
 <template>
-  <N8nCombobox2
+  <N8nCombobox
     v-model="value"
     v-model:open="open"
     :items="items"
@@ -326,7 +326,7 @@ const open = ref(false);
 ```vue
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nCombobox2 } from '@n8n/design-system';
+import { N8nCombobox } from '@n8n/design-system';
 
 const items = [
   { label: 'Option 1', value: 'option1' },
@@ -337,7 +337,7 @@ const value = ref<string | undefined>('option1');
 </script>
 
 <template>
-  <N8nCombobox2
+  <N8nCombobox
     v-model="value"
     :items="items"
     clearable
@@ -353,7 +353,7 @@ When the clear button is clicked, single selection emits `undefined`, multiple s
 ```vue
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nCombobox2 } from '@n8n/design-system';
+import { N8nCombobox } from '@n8n/design-system';
 
 const items = [
   { label: 'Apple', value: 'apple' },
@@ -364,7 +364,7 @@ const value = ref<string[]>(['apple']);
 </script>
 
 <template>
-  <N8nCombobox2
+  <N8nCombobox
     v-model="value"
     :items="items"
     multiple
@@ -377,7 +377,7 @@ const value = ref<string[]>(['apple']);
 **Custom dropdown max height**
 
 ```vue
-<N8nCombobox2
+<N8nCombobox
   :items="items"
   content-class="narrow-combobox"
 />
@@ -396,7 +396,7 @@ Replace `items` when `update:searchTerm` fires. Keep each selected option in `it
 Set `loading` while the request runs. The spinner replaces the clear button and the popup button. Set `emptyText` to the message for an empty menu.
 
 ```vue
-<N8nCombobox2
+<N8nCombobox
   v-model="value"
   :items="items"
   :loading="loading"
@@ -410,4 +410,4 @@ Set `loading` while the request runs. The spinner replaces the clear button and 
 ## Related components
 
 - **N8nSelect2** — Use for short static lists without search (fewer than ~10 items).
-- **N8nCombobox2Item** — Reka-ui combobox item with the default row layout (icon, label, check indicator). Used inside `N8nCombobox2`.
+- **N8nComboboxItem** — Reka-ui combobox item with the default row layout (icon, label, check indicator). Used inside `N8nCombobox`.

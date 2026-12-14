@@ -14,6 +14,7 @@ import type { KnowledgeFileService } from '../../files/knowledge-file.service';
 import { KnowledgeUploadError } from '../../files/knowledge-upload.error';
 import type { KnowledgeConfig } from '../../knowledge.config';
 import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
+import type { KnowledgeCollectionRepository } from '../../repositories/knowledge-collection.repository';
 import type { KnowledgeProjectDeletionRepository } from '../../repositories/knowledge-project-deletion.repository';
 import { KnowledgeCollectionFileService } from '../knowledge-collection-file.service';
 import type { KnowledgeCollectionCatalogService } from '../knowledge-collection-catalog.service';
@@ -74,12 +75,14 @@ function makeService({
 	const knowledgeFileService = mock<KnowledgeFileService>();
 	const config = mock<KnowledgeConfig>({ maxTotalSizeBytes });
 	const projectDeletionRepository = mock<KnowledgeProjectDeletionRepository>();
+	const collectionRepository = mock<KnowledgeCollectionRepository>();
 	const logger = mock<Logger>();
 	logger.scoped.mockReturnValue(logger);
 
 	projectDeletionRepository.withWritableProject.mockImplementation(
 		async (_projectId, write, ctx) => await write(ctx),
 	);
+	collectionRepository.lockSharedInProject.mockResolvedValue(true);
 
 	fileRepository.findByCollectionId.mockResolvedValue([]);
 	fileRepository.saveUploadedFile.mockImplementation(async (file) => makeFile(file));
@@ -100,9 +103,11 @@ function makeService({
 			knowledgeFileService,
 			config,
 			projectDeletionRepository,
+			collectionRepository,
 			logger,
 		),
 		catalogService,
+		collectionRepository,
 		fileRepository,
 		fileStore,
 		knowledgeFileService,
@@ -186,7 +191,36 @@ describe('KnowledgeCollectionFileService', () => {
 				{},
 			);
 			expect(uploaded).toEqual([
-				expect.objectContaining({ id: ref.fileId, collectionId, fileName: 'report.pdf' }),
+				{
+					file: expect.objectContaining({ id: ref.fileId, collectionId, fileName: 'report.pdf' }),
+					contentHash: undefined,
+				},
+			]);
+		});
+
+		it('returns the telemetry hash of each file with the stored file', async () => {
+			const { service, knowledgeFileService } = makeService();
+			knowledgeFileService.hashUploadedFileForTelemetry
+				.mockResolvedValueOnce('hash-1')
+				.mockResolvedValueOnce(undefined);
+			const files = [
+				makeMulterFile({ originalname: 'a.txt' }),
+				makeMulterFile({ originalname: 'b.txt' }),
+			];
+
+			const uploaded = await service.uploadFiles({ user, projectId, collectionId, files });
+
+			expect(knowledgeFileService.hashUploadedFileForTelemetry).toHaveBeenNthCalledWith(
+				1,
+				files[0],
+			);
+			expect(knowledgeFileService.hashUploadedFileForTelemetry).toHaveBeenNthCalledWith(
+				2,
+				files[1],
+			);
+			expect(uploaded.map(({ file, contentHash }) => [file.fileName, contentHash])).toEqual([
+				['a.txt', 'hash-1'],
+				['b.txt', undefined],
 			]);
 		});
 
@@ -292,6 +326,40 @@ describe('KnowledgeCollectionFileService', () => {
 				expect.objectContaining({ knowledgeCollectionId: collectionId }),
 				projectWriteCtx,
 			);
+		});
+
+		it('checks the project again under the collection lock, before it saves the row', async () => {
+			const { service, collectionRepository, fileRepository, projectDeletionRepository } =
+				makeService();
+			const projectWriteCtx: OperationContext = { trx: mock<Transaction>() };
+			projectDeletionRepository.withWritableProject.mockImplementationOnce(
+				async (_projectId, write) => await write(projectWriteCtx),
+			);
+
+			await service.uploadFiles({ user, projectId, collectionId, files: [makeMulterFile()] });
+
+			expect(collectionRepository.lockSharedInProject).toHaveBeenCalledWith(
+				collectionId,
+				projectId,
+				projectWriteCtx,
+			);
+			expect(collectionRepository.lockSharedInProject.mock.invocationCallOrder[0]).toBeLessThan(
+				fileRepository.saveUploadedFile.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('answers not found, saves no row and deletes the bytes when a move took the collection out of the project first', async () => {
+			const { service, collectionRepository, fileRepository, fileStore } = makeService();
+			collectionRepository.lockSharedInProject.mockResolvedValue(false);
+
+			await expect(
+				service.uploadFiles({ user, projectId, collectionId, files: [makeMulterFile()] }),
+			).rejects.toThrow(NotFoundError);
+			expect(fileRepository.saveUploadedFile).not.toHaveBeenCalled();
+			const { fileId } = fileStore.write.mock.calls[0][0];
+			expect(fileStore.delete).toHaveBeenCalledWith([
+				{ storedAt: 'fs', storageKey: `key-of-${fileId}` },
+			]);
 		});
 
 		it('deletes the bytes and refuses the upload when the database rejects the name', async () => {
@@ -422,6 +490,55 @@ describe('KnowledgeCollectionFileService', () => {
 
 				await expect(access(file.path)).rejects.toThrow();
 			});
+		});
+	});
+
+	describe('readFileContent', () => {
+		const ref = { user, projectId, collectionId, fileId: 'file-1' };
+
+		it('reads the stored text of a file of the collection for a user who can see the collection', async () => {
+			const { service, catalogService, fileRepository, knowledgeFileService } = makeService();
+			const file = makeFile({ id: 'file-1' });
+			fileRepository.findByIdAndCollectionId.mockResolvedValue(file);
+			knowledgeFileService.readStoredContent.mockResolvedValue({
+				content: 'Check-in starts at 3 pm.',
+				truncated: false,
+			});
+
+			await expect(service.readFileContent(ref)).resolves.toEqual({
+				content: 'Check-in starts at 3 pm.',
+				truncated: false,
+			});
+
+			expect(catalogService.getInProject).toHaveBeenCalledWith(
+				user,
+				{ projectId, collectionId },
+				'agent:read',
+			);
+			expect(fileRepository.findByIdAndCollectionId).toHaveBeenCalledWith(
+				{ fileId: 'file-1', collectionId },
+				{},
+			);
+			expect(knowledgeFileService.readStoredContent).toHaveBeenCalledWith(file);
+		});
+
+		it('answers not found when the collection has no such file', async () => {
+			const { service, fileRepository, knowledgeFileService } = makeService();
+			fileRepository.findByIdAndCollectionId.mockResolvedValue(null);
+
+			const read = service.readFileContent({ ...ref, fileId: 'missing' });
+
+			await expect(read).rejects.toThrow(NotFoundError);
+			await expect(read).rejects.toThrow('Knowledge file not found');
+			expect(knowledgeFileService.readStoredContent).not.toHaveBeenCalled();
+		});
+
+		it('reads nothing when the collection is not in the project', async () => {
+			const { service, catalogService, fileRepository } = makeService();
+			catalogService.getInProject.mockRejectedValue(new NotFoundError('not found'));
+
+			await expect(service.readFileContent(ref)).rejects.toThrow(NotFoundError);
+			expect(fileRepository.findByIdAndCollectionId).not.toHaveBeenCalled();
 		});
 	});
 

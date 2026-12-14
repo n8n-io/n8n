@@ -44,7 +44,7 @@ export class AppProtectedResource implements ProtectedResourceResolver {
 			isFirstParty: true,
 			// The editor opens the preview for a user who is signed in to n8n already.
 			skipConsent: preview,
-			uiHints: { icon: 'grid-2x2', consentType: 'app' },
+			uiHints: { icon: 'app-window', consentType: 'app' },
 			scopes: [],
 			getResourceUrl: () => url,
 			getAudiences: () => [url],
@@ -53,7 +53,8 @@ export class AppProtectedResource implements ProtectedResourceResolver {
 			isAvailable: async () => !!(await currentApp()),
 			authorize: async (user) => {
 				const current = await currentApp();
-				return !!current && (await this.canRead(current, user));
+				if (!current) return false;
+				return preview ? await this.canPreview(current, user) : await this.canRead(current, user);
 			},
 			getGrant: () => this.grantFor(app, kind),
 		};
@@ -68,11 +69,19 @@ export class AppProtectedResource implements ProtectedResourceResolver {
 		kind: AppHostKind = 'published',
 	): ResourceGrant {
 		const audiences = [this.hosts.callbackUrl(app, kind)];
+		if (kind === 'preview') {
+			return { audiences, projectAccess: { projectId: app.projectId, scopes: ['app:update'] } };
+		}
 		return { audiences, projectAccess: { projectId: app.projectId, scopes: ['app:read'] } };
 	}
 
 	async canRead(app: App, user: ResourcePrincipal): Promise<boolean> {
 		return await this.projectScope.hasScopes(user, app.projectId, ['app:read']);
+	}
+
+	/** A preview runs unpublished code with the viewer's identity, so it needs edit access. */
+	async canPreview(app: App, user: ResourcePrincipal): Promise<boolean> {
+		return await this.projectScope.hasScopes(user, app.projectId, ['app:update']);
 	}
 
 	matchesVirtualClientUrl(value: string): boolean {

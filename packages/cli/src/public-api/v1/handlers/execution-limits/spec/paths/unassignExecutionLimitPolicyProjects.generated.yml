@@ -1,0 +1,42 @@
+operationId: unassignExecutionLimitPolicyProjects
+tags:
+  - ExecutionLimits
+summary: 'Preview: Remove an execution limit policy from projects'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Removes this policy from each given project. A project with a different policy keeps it. An unknown project fails the full request with 404, and a personal project with 400.
+
+  Requires the `executionLimit:update` API key scope.
+x-required-scope: executionLimit:update
+parameters:
+  - schema:
+      type: string
+      format: uuid
+    required: true
+    description: The ID of the execution limit policy.
+    name: policyId
+    in: path
+  - schema:
+      type: string
+      maxLength: 3700
+      description: Comma-separated IDs of the team projects. A request accepts at most 100 projects.
+      example: a1B2c3D4e5F6g7H8,i9J0k1L2m3N4o5P6
+    required: true
+    name: projectIds
+    in: query
+responses:
+  '204':
+    description: Operation successful.
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

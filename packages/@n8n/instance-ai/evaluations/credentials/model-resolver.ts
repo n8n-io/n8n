@@ -19,6 +19,7 @@ import {
 	getAgentModelProviderCredentialTypes,
 	getProviderPrefix,
 	isAgentModelProvider,
+	mergeAgentConfigOverrides,
 	splitModelId,
 	unsetMemoryWorkerSlots,
 	type AgentJsonConfig,
@@ -41,7 +42,7 @@ import {
 } from './model-tiers';
 import { hasRealCredentialKey } from './seeder';
 import { z } from 'zod';
-import { isDirectAgentRun } from '../harness/agent-run-schema';
+import { agentUnderTestIndex, isDirectAgentRun } from '../harness/agent-run-schema';
 import type { TestCaseCredential, WorkflowTestCase } from '../types';
 
 /** Ordered from most to least faithful to the user's own model. */
@@ -381,8 +382,21 @@ export function resolveCaseAgentModels<T extends ResolvableCase>(
 		agent,
 		...resolveAgentConfigModels(agent.config, available, options),
 	}));
-	const keepsMemory = testCase.agentRun?.keepMemory === true;
-	const resolutions = resolved.map((r) => withEmbeddingSkip(r.resolution, keepsMemory));
+	const direct = isDirectAgentRun(testCase);
+	const underTest = agentUnderTestIndex(testCase.agentRun, seed.agents);
+	const overrides = testCase.agentRun?.configOverrides;
+	const resolutions = resolved.map((r, index) => {
+		// The overrides apply to the Agent under test only, so its memory is the merged one.
+		const resolution =
+			index === underTest && overrides
+				? withEffectiveEmbeddings(
+						r.resolution,
+						mergeAgentConfigOverrides(r.config, overrides),
+						available,
+					)
+				: r.resolution;
+		return withEmbeddingSkip(resolution, direct);
+	});
 	const agents = resolved.map(({ agent, config }) => ({ ...agent, config }));
 	return {
 		testCase: {
@@ -407,13 +421,46 @@ export function resolveDirectRunAgentModels<T extends ResolvableCase>(
 	return resolveCaseAgentModels(testCase, available, options);
 }
 
-/** A run that keeps episodic memory needs OpenAI for its embeddings; without
- *  the key it is skipped, not failed. A run that strips memory needs none. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Whether a config, as the run applies it, has episodic memory on. */
+function hasEpisodicMemory(config: unknown): boolean {
+	const memory = isRecord(config) ? config.memory : undefined;
+	if (!isRecord(memory) || memory.enabled !== true) return false;
+	return isRecord(memory.episodicMemory) && memory.episodicMemory.enabled === true;
+}
+
+/** The embeddings of the config the run uses: the resolved one with the case's
+ *  overrides merged in. An override that turns episodic memory on needs the
+ *  OpenAI credential declared, like a seeded one. */
+function withEffectiveEmbeddings(
+	resolution: AgentModelResolution,
+	effective: unknown,
+	available: ReadonlySet<string>,
+): AgentModelResolution {
+	const embeddings: EmbeddingResolution = !hasEpisodicMemory(effective)
+		? 'none'
+		: available.has('openAiApi')
+			? 'openai'
+			: 'no-embedding-key';
+	if (embeddings === resolution.embeddings) return resolution;
+	const needsOpenAi = embeddings === 'openai' && !resolution.credentialTypes.includes('openAiApi');
+	const credentialTypes = needsOpenAi
+		? [...resolution.credentialTypes, 'openAiApi']
+		: resolution.credentialTypes;
+	return { ...resolution, embeddings, credentialTypes };
+}
+
+/** A direct run uses the seeded memory (with its overrides), and episodic
+ *  memory needs OpenAI for its embeddings; without the key it is skipped, not
+ *  failed. An assistant build strips memory, so it needs none. */
 function withEmbeddingSkip(
 	resolution: AgentModelResolution,
-	keepsMemory: boolean,
+	direct: boolean,
 ): AgentModelResolution {
-	if (!keepsMemory || resolution.skip || resolution.embeddings !== 'no-embedding-key') {
+	if (!direct || resolution.skip || resolution.embeddings !== 'no-embedding-key') {
 		return resolution;
 	}
 	const reason = 'no embedding key: episodic memory embeds with OpenAI, and no OpenAI key is set';

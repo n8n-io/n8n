@@ -145,6 +145,7 @@ const emit = defineEmits<{
 	'update:logs:output-open': [open?: boolean];
 	'update:has-range-selection': [isActive: boolean];
 	'update:selected-group': [id: string | null];
+	'update:selected-nodes': [nodes: CanvasNodeOrGroup[]];
 	'click:node': [id: string, position: XYPosition];
 	'click:node:add': [id: string, handle: string];
 	'run:node': [id: string];
@@ -773,6 +774,10 @@ const selectedCanvasGroupId = computed(() => {
 });
 watch(selectedCanvasGroupId, (id) => emit('update:selected-group', id), { immediate: true });
 
+watch(selectedNodesAndGroups, (nodes) => emit('update:selected-nodes', [...nodes]), {
+	immediate: true,
+});
+
 watch(
 	() => chatPanelStore.isOpen,
 	(isOpen) => {
@@ -1288,6 +1293,13 @@ function onSelectNode() {
 // A pan request for nodes that Vue Flow does not have yet, for example a node that was just added
 const pendingPanIntoView = ref<CanvasEventBusEvents['nodes:select']>();
 
+function isInWorkflow(id: string) {
+	const groupId = parseCanvasGroupNodeId(id);
+	return groupId
+		? workflowDocumentStore.value.getGroupById(groupId) !== undefined
+		: workflowDocumentStore.value.getNodeById(id) !== undefined;
+}
+
 function onSelectNodes({ ids, panIntoView }: CanvasEventBusEvents['nodes:select']) {
 	pendingPanIntoView.value = undefined;
 
@@ -1311,8 +1323,10 @@ function onSelectNodes({ ids, panIntoView }: CanvasEventBusEvents['nodes:select'
 		const nodes = resolvedIds.map(findNode).filter(isPresent);
 
 		if (nodes.length === 0) {
-			// Select and pan when the nodes mount
-			pendingPanIntoView.value = { ids: resolvedIds, panIntoView };
+			// Select and pan when the nodes mount, if they are in the workflow and so on their way
+			if (resolvedIds.some(isInWorkflow)) {
+				pendingPanIntoView.value = { ids: resolvedIds, panIntoView };
+			}
 			return;
 		}
 
@@ -1330,6 +1344,16 @@ watch(graphNodes, () => {
 		onSelectNodes(request);
 	}
 });
+
+// An undo can remove the nodes before they mount. A later add of the same IDs must not replay the request.
+watch(
+	() => pendingPanIntoView.value?.ids.some(isInWorkflow),
+	(inWorkflow) => {
+		if (inWorkflow === false) {
+			pendingPanIntoView.value = undefined;
+		}
+	},
+);
 
 function onToggleNodeEnabled(id: string) {
 	emit('update:node:enabled', id);

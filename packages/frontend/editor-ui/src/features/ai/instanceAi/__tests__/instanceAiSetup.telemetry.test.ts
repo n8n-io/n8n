@@ -56,6 +56,23 @@ describe('buildSetupSnapshot', () => {
 		});
 	});
 
+	it.each(['aws', 'awsAssumeRole'])(
+		'reports the Bedrock provider for a model credential of type %s',
+		(type) => {
+			const snapshot = buildSetupSnapshot(
+				{
+					...baseSettings,
+					modelCredentialId: 'bedrock-cred',
+					modelName: 'us.amazon.nova-pro-v1:0',
+				},
+				[{ id: 'bedrock-cred', name: 'Bedrock', type }],
+				[],
+			);
+
+			expect(snapshot.model_provider).toBe('aws-bedrock');
+		},
+	);
+
 	it('reports env-configured components, with the search provider from env flags', () => {
 		const snapshot = buildSetupSnapshot(
 			{

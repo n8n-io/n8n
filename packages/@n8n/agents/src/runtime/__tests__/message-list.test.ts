@@ -7,6 +7,7 @@ import type {
 	ContentToolCall,
 	Message,
 } from '../../types/sdk/message';
+import { lastUserMessageText } from '../guardrails/model-call-content';
 import {
 	AgentMessageList,
 	buildSystemMessages,
@@ -36,6 +37,73 @@ function makeDbMsg(text: string, createdAt: Date): AgentDbMessage {
 // ---------------------------------------------------------------------------
 // Monotonic timestamp assignment
 // ---------------------------------------------------------------------------
+
+describe('AgentMessageList — last user message text', () => {
+	it('replaces the last user message text and keeps its id and file parts', () => {
+		const list = new AgentMessageList();
+		list.addInput([
+			makeUserMsg('earlier'),
+			{
+				role: 'user',
+				content: [
+					{ type: 'text', text: 'Call 555-0100' },
+					{ type: 'file', mediaType: 'text/plain', data: 'note' },
+				],
+			},
+		]);
+		const before = list.inputDelta().at(-1);
+		const id = before?.id;
+
+		list.replaceLastUserMessageText('Call [phone]');
+
+		const after = list.inputDelta().at(-1);
+		expect(after?.id).toBe(id);
+		expect(list.lastUserMessageId()).toBe(id);
+		expect(after && 'content' in after ? after.content : []).toEqual([
+			{ type: 'text', text: 'Call [phone]' },
+			{ type: 'file', mediaType: 'text/plain', data: 'note' },
+		]);
+		expect(JSON.stringify(list.inputDelta()[0])).toContain('earlier');
+	});
+
+	it('reads the stored user text without a file label or observation notes', () => {
+		const list = new AgentMessageList();
+		list.observationLogMemory = 'Remember 555-0199';
+		list.observationLogPlacement = 'message';
+		list.addInput([
+			{
+				role: 'user',
+				content: [
+					{ type: 'text', text: 'Call 555-0100' },
+					{
+						type: 'file',
+						mediaType: 'text/plain',
+						data: new Uint8Array([1]),
+						fileRef: { id: 'file-1', fileName: 'note.txt' },
+					},
+				],
+			},
+		]);
+
+		expect(list.lastUserTextParts()).toEqual(['Call 555-0100']);
+		const modelCopy = JSON.stringify(list.forLlm('base').messages);
+		expect(modelCopy).toContain('File attachment');
+		expect(modelCopy).toContain('fileId: file-1');
+		expect(modelCopy).toContain('Remember 555-0199');
+	});
+
+	it('reads the user text when a tool-continuation reminder follows it', () => {
+		const list = new AgentMessageList();
+		list.addInput([makeUserMsg('Call 555-0100')]);
+		list.setToolContinuation('call', 'Continue with the ledger result.');
+		list.completeToolContinuation('call');
+
+		const { messages } = list.forLlm('base');
+
+		expect(JSON.stringify(messages)).toContain('Continue with the ledger result.');
+		expect(lastUserMessageText(messages)).toBe('Call 555-0100');
+	});
+});
 
 describe('AgentMessageList — monotonic timestamps', () => {
 	it('assigns a Date createdAt to every message added via addInput', () => {
@@ -624,6 +692,195 @@ describe('AgentMessageList — observation masking', () => {
 		expect(list.serialize().messages.map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
 	});
 
+	it('does not replay Anthropic signatures from earlier turns once the mask hides what precedes them', () => {
+		const signed = (id: string, createdAt: Date, text: string): AgentDbMessage => ({
+			id,
+			createdAt,
+			role: 'assistant',
+			content: [
+				{
+					type: 'reasoning',
+					text: 'thinking',
+					providerMetadata: { anthropic: { signature: `sig-${id}` } },
+				},
+				{ type: 'text', text },
+			],
+		});
+		const list = new AgentMessageList();
+		list.addHistory([
+			dbMsgWithId('m1', 'observed question', at(1)),
+			signed('m2', at(2), 'unobserved answer'),
+		]);
+		list.addInput([
+			{
+				id: 'm3',
+				createdAt: at(3),
+				role: 'user',
+				content: [{ type: 'text', text: 'follow-up' }],
+			},
+		]);
+		list.addResponse([signed('m4', at(4), 'current answer')]);
+
+		const unmasked = JSON.stringify(
+			list.forLlm('base', undefined, undefined, true, 'anthropic').messages,
+		);
+		expect(unmasked).toContain('sig-m2');
+
+		list.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
+		const masked = JSON.stringify(
+			list.forLlm('base', undefined, undefined, true, 'anthropic').messages,
+		);
+		expect(masked).toContain('unobserved answer');
+		expect(masked).not.toContain('sig-m2');
+		// The current turn keeps its own signed block.
+		expect(masked).toContain('sig-m4');
+	});
+
+	it('keeps the signatures of the running tool loop when a synthetic user message sits inside it', () => {
+		const signedStep = (id: string, createdAt: Date, toolCallId: string): AgentDbMessage => ({
+			id,
+			createdAt,
+			role: 'assistant',
+			content: [
+				{
+					type: 'reasoning',
+					text: 'thinking',
+					providerMetadata: { anthropic: { signature: `sig-${id}` } },
+				},
+				{
+					type: 'tool-call',
+					toolCallId,
+					toolName: 'lookup',
+					input: {},
+					state: 'resolved',
+					output: 'ok',
+				},
+			],
+		});
+		const list = new AgentMessageList();
+		list.addHistory([
+			dbMsgWithId('m1', 'observed question', at(1)),
+			{
+				id: 'm2',
+				createdAt: at(2),
+				role: 'assistant',
+				content: [
+					{
+						type: 'reasoning',
+						text: 'thinking',
+						providerMetadata: { anthropic: { signature: 'sig-m2' } },
+					},
+					{ type: 'text', text: 'earlier run answer' },
+				],
+			},
+		]);
+		list.addInput([
+			{
+				id: 'm3',
+				createdAt: at(3),
+				role: 'user',
+				content: [{ type: 'text', text: 'real request' }],
+			},
+		]);
+		list.addResponse([signedStep('m4', at(4), 'call-1')]);
+		// A cue the runtime inserts between two tool steps: not a turn boundary.
+		list.addInput([
+			{
+				id: 'm5',
+				createdAt: at(5),
+				role: 'user',
+				content: [{ type: 'text', text: 'injected context cue' }],
+			},
+		]);
+		list.addResponse([signedStep('m6', at(6), 'call-2')]);
+		list.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
+
+		const prompt = JSON.stringify(
+			list.forLlm('base', undefined, undefined, true, 'anthropic').messages,
+		);
+		expect(prompt).not.toContain('sig-m2');
+		expect(prompt).toContain('sig-m4');
+		expect(prompt).toContain('sig-m6');
+	});
+
+	it('keeps the signatures of the suspended run after a checkpoint round-trip and history refresh', () => {
+		const signedStep = (id: string, createdAt: Date): AgentDbMessage => ({
+			id,
+			createdAt,
+			role: 'assistant',
+			content: [
+				{
+					type: 'reasoning',
+					text: 'thinking',
+					providerMetadata: { anthropic: { signature: `sig-${id}` } },
+				},
+				{
+					type: 'tool-call',
+					toolCallId: `call-${id}`,
+					toolName: 'send_email',
+					input: {},
+					state: 'resolved',
+					output: 'approved',
+				},
+			],
+		});
+		const earlierRun = signedStep('m2', at(2));
+		const list = new AgentMessageList();
+		list.addHistory([dbMsgWithId('m1', 'observed question', at(1)), earlierRun]);
+		list.addInput([
+			{
+				id: 'm3',
+				createdAt: at(3),
+				role: 'user',
+				content: [{ type: 'text', text: 'send the report' }],
+			},
+		]);
+		list.addResponse([signedStep('m4', at(4))]);
+
+		// The run suspends for approval: the checkpoint is JSON, and the resumed run
+		// reloads history from the store, which already holds the suspended step.
+		const restored = AgentMessageList.deserialize(structuredClone(list.serialize()));
+		restored.refreshHistory([
+			dbMsgWithId('m1', 'observed question', at(1)),
+			earlierRun,
+			signedStep('m4', at(4)),
+		]);
+		restored.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
+		restored.addResponse([signedStep('m5', at(5))]);
+
+		const prompt = JSON.stringify(
+			restored.forLlm('base', undefined, undefined, true, 'anthropic').messages,
+		);
+		expect(prompt).not.toContain('sig-m2');
+		expect(prompt).toContain('sig-m4');
+		expect(prompt).toContain('sig-m5');
+	});
+
+	it('drops every signature when the masked window holds no user message', () => {
+		const list = new AgentMessageList();
+		list.addHistory([
+			dbMsgWithId('m1', 'observed question', at(1)),
+			{
+				id: 'm2',
+				createdAt: at(2),
+				role: 'assistant',
+				content: [
+					{
+						type: 'reasoning',
+						text: 'thinking',
+						providerMetadata: { anthropic: { signature: 'sig-m2' } },
+					},
+					{ type: 'text', text: 'unobserved answer' },
+				],
+			},
+		]);
+		list.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
+
+		const { messages } = list.forLlm('base', undefined, undefined, true, 'anthropic');
+		expect(JSON.stringify(messages)).toContain('unobserved answer');
+		expect(JSON.stringify(messages)).not.toContain('sig-m2');
+	});
+
 	it('refreshes history and preserves the resumed tool context through an observation mask and checkpoint', () => {
 		const list = new AgentMessageList();
 		list.addHistory([dbMsgWithId('deleted', 'Deleted input', at(1))]);
@@ -741,7 +998,7 @@ describe('AgentMessageList — observation masking', () => {
 
 		list.maskObservedMessages({ lastObservedAt: at(2), lastObservedMessageId: 'm2' });
 
-		expect(list.forLlm('base').messages).toEqual([
+		expect(list.forLlm('base').messages).toMatchObject([
 			{ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER },
 		]);
 	});
@@ -770,7 +1027,10 @@ describe('AgentMessageList — observation masking', () => {
 		list.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
 
 		const { messages } = list.forLlm('base');
-		expect(messages[0]).toEqual({ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER });
+		expect(messages[0]).toMatchObject({
+			role: 'user',
+			content: OBSERVATION_CONTINUATION_REMINDER,
+		});
 		// The host explodes into assistant tool-call + tool result — masking must
 		// never orphan one half of the pair.
 		expect(messages.map((m) => m.role)).toEqual(['user', 'assistant', 'tool']);

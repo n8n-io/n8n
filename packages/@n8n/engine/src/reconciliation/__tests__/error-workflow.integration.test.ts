@@ -259,7 +259,7 @@ describe('error workflows (integration)', () => {
 			await vi.waitFor(
 				async () => {
 					const { stepStore } = createStores(dataSource);
-					const [step] = await stepStore.loadStepsByNodeIds(cancelledId, ['node-a']);
+					const [step] = await stepStore.loadGraphStepsByNodeIds(cancelledId, ['node-a']);
 					expect(step?.status).toBe('running');
 				},
 				{ timeout: 5_000, interval: 20 },
@@ -297,7 +297,7 @@ describe('error workflows (integration)', () => {
 			errorSource: null,
 			resolveErrorWorkflowOnFailure: true,
 		});
-		const created = await stepStore.createSteps(failedId, [
+		const created = await stepStore.createGraphSteps(failedId, [
 			{ nodeId: 'trigger', iteration: 0, status: 'completed', outputs: [[{ json: {} }]] },
 			{ nodeId: 'node-a', iteration: 0, status: 'queued' },
 		]);

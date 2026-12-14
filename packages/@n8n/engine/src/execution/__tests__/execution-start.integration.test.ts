@@ -24,6 +24,7 @@ import type { CancelExecutionService } from '../cancel-execution.service';
 import type { ErrorWorkflowStarter } from '../error-workflow-starter';
 import { ExecutionStartHandler } from '../execution-start-handler';
 import { OrchestrationWorker } from '../orchestration-worker';
+import { RoundRecordedHandler } from '../round-recorded-handler';
 import { StartExecutionService } from '../start-execution.service';
 import { StepSettledHandler } from '../step-settled-handler';
 
@@ -84,6 +85,12 @@ describe('execution start (integration)', () => {
 				{ cancelSubExecutions: vi.fn() } as unknown as CancelExecutionService,
 				{ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 				{ startAfterFailure: vi.fn() } as unknown as ErrorWorkflowStarter,
+			),
+			new RoundRecordedHandler(
+				executionStore,
+				stepStore,
+				stepQueue,
+				lifecycleEventPublisherFactory,
 			),
 		);
 		worker.start();

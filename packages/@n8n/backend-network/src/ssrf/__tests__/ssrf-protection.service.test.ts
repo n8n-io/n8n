@@ -99,13 +99,18 @@ describe('SsrfProtectionService', () => {
 		});
 
 		describe('blocked metadata/special addresses', () => {
-			it.each(['0.0.0.0', '192.0.0.1', '192.0.2.1', '198.18.0.1', '198.51.100.1', '203.0.113.1'])(
-				'should block special address %s',
-				(ip) => {
-					const { service } = createService();
-					expectBlocked(service.validateIp(ip));
-				},
-			);
+			it.each([
+				'0.0.0.0',
+				'::',
+				'192.0.0.1',
+				'192.0.2.1',
+				'198.18.0.1',
+				'198.51.100.1',
+				'203.0.113.1',
+			])('should block special address %s', (ip) => {
+				const { service } = createService();
+				expectBlocked(service.validateIp(ip));
+			});
 		});
 
 		describe('blocked shared address space', () => {

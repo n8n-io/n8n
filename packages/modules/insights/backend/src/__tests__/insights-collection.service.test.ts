@@ -101,7 +101,7 @@ describe('initialization safeguards', () => {
 
 		// ASSERT - no insights raw and metadata in the buffer should have been saved
 		expect(insightsMetadataRepository.upsert).not.toHaveBeenCalled();
-		expect(insightsRawRepository.insert).not.toHaveBeenCalled();
+		expect(insightsRawRepository.insertEvents).not.toHaveBeenCalled();
 	});
 
 	test('does not schedule flushing when not initialized', async () => {
@@ -322,10 +322,11 @@ describe('flushEvents with an insight that has no shared workflow', () => {
 
 		await service.flushEvents();
 
-		expect(insightsRawRepository.insert).toHaveBeenCalledTimes(1);
-		expect(insightsRawRepository.insert).toHaveBeenCalledWith([
-			expect.objectContaining({ metaId: 1 }),
-		]);
+		expect(insightsRawRepository.insertEvents).toHaveBeenCalledTimes(1);
+		expect(insightsRawRepository.insertEvents).toHaveBeenCalledWith(
+			[expect.objectContaining({ metaId: 1 })],
+			{},
+		);
 		expect(service['bufferedInsights'].size).toBe(0);
 	});
 
@@ -338,6 +339,6 @@ describe('flushEvents with an insight that has no shared workflow', () => {
 		await service.flushEvents();
 
 		expect(service['bufferedInsights'].size).toBe(0);
-		expect(insightsRawRepository.insert).not.toHaveBeenCalled();
+		expect(insightsRawRepository.insertEvents).not.toHaveBeenCalled();
 	});
 });

@@ -1,24 +1,26 @@
 import type { Logger } from '@n8n/backend-common';
 import type { ClaimMapping, ExternalIdentity, Result } from '@n8n/inbound-auth';
-import { Expression } from 'n8n-workflow';
+import { Expression, ExpressionEngineError, type StandaloneResolver } from 'n8n-workflow';
 
-function readClaim(
+async function readClaim(
 	claims: Readonly<Record<string, unknown>>,
 	source: string,
 	logger: Logger,
-): unknown {
+	resolve: StandaloneResolver,
+): Promise<unknown> {
 	if (!source.startsWith('=')) {
 		return Object.hasOwn(claims, source) ? claims[source] : undefined;
 	}
 	const expression = source.slice(1);
 	try {
-		const value = Expression.resolveWithoutWorkflow(expression, {
-			$claims: claims,
-		});
+		const value = await resolve(expression, { $claims: claims });
 		const usable = typeof value === 'string' ? value.trim() !== '' : Array.isArray(value);
 		if (!usable) logger.debug('Claim mapping expression yielded no usable value', { source });
 		return value;
 	} catch (error) {
+		if (error instanceof ExpressionEngineError) {
+			throw error;
+		}
 		logger.debug('Claim mapping expression failed', { source, error });
 		return undefined;
 	}
@@ -62,11 +64,12 @@ function toAuthTime(value: unknown): Date | undefined {
 	return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
-export function translateClaims(
+async function translateClaimsWith(
+	resolve: StandaloneResolver,
 	claims: Readonly<Record<string, unknown>>,
 	mapping: ClaimMapping,
 	logger: Logger,
-): Result<ExternalIdentity> {
+): Promise<Result<ExternalIdentity>> {
 	const subject = nonEmptyStringExact(
 		Object.hasOwn(claims, mapping.subject) ? claims[mapping.subject] : undefined,
 	);
@@ -77,8 +80,8 @@ export function translateClaims(
 		};
 	}
 
-	const read = (source: string) => readClaim(claims, source, logger);
-	const email = nonEmptyString(read(mapping.email))?.toLowerCase();
+	const read = async (source: string) => await readClaim(claims, source, logger, resolve);
+	const email = nonEmptyString(await read(mapping.email))?.toLowerCase();
 
 	const acr = nonEmptyString(claims['acr']);
 	const amr = Array.isArray(claims['amr'])
@@ -93,12 +96,22 @@ export function translateClaims(
 		value: {
 			subject,
 			email,
-			emailVerified: toVerified(read(mapping.emailVerified)),
-			displayName: nonEmptyString(read(mapping.displayName)),
-			clientId: nonEmptyString(read(mapping.clientId)),
-			scopes: toScopes(read(mapping.scopes)),
+			emailVerified: toVerified(await read(mapping.emailVerified)),
+			displayName: nonEmptyString(await read(mapping.displayName)),
+			clientId: nonEmptyString(await read(mapping.clientId)),
+			scopes: toScopes(await read(mapping.scopes)),
 			assurance,
 			raw: claims,
 		},
 	};
+}
+
+export async function translateClaims(
+	claims: Readonly<Record<string, unknown>>,
+	mapping: ClaimMapping,
+	logger: Logger,
+): Promise<Result<ExternalIdentity>> {
+	return await Expression.withStandaloneResolver(
+		async (resolve) => await translateClaimsWith(resolve, claims, mapping, logger),
+	);
 }

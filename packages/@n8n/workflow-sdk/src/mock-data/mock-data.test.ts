@@ -843,6 +843,18 @@ describe('ai-root shapes', () => {
 			output: 'x',
 		});
 	});
+
+	it('describes the Custom Model Endpoint by its `text` item, not as a vendor response', async () => {
+		const { isAiRootNodeType, describeAiRootShape, buildAiRootPlaceholder } = await import(
+			'./ai-root-shapes.js'
+		);
+		const type = '@n8n/n8n-nodes-langchain.customModelEndpoint';
+
+		expect(isAiRootNodeType(type)).toBe(true);
+		expect(describeAiRootShape(type)).toContain('"text"');
+		expect(describeAiRootShape(type)).not.toContain('vendor API response');
+		expect(buildAiRootPlaceholder(type, 'x')).toEqual({ text: 'x' });
+	});
 });
 
 describe('buildDateAnchors', () => {
@@ -853,5 +865,14 @@ describe('buildDateAnchors', () => {
 		expect(anchors).toContain('- yesterday: 2026-01-14');
 		expect(anchors).toContain('- 30 days ago: 2025-12-16');
 		expect(anchors).toContain('- 7 days from now: 2026-01-22');
+	});
+
+	it('takes the calendar day in the given time zone', () => {
+		// 20:00 in New York on Mar 2 is already Mar 3 in UTC.
+		const anchors = buildDateAnchors(new Date('2026-03-03T01:00:00Z'), 'America/New_York');
+
+		expect(anchors).toContain('- today: 2026-03-02');
+		expect(anchors).toContain('- yesterday: 2026-03-01');
+		expect(anchors).toContain('- 1 day from now: 2026-03-03');
 	});
 });

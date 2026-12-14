@@ -1123,11 +1123,11 @@ describe('InstanceAiConfirmationPanel telemetry', () => {
 				expect.objectContaining({
 					provided_inputs: [
 						{
-							label: 'Which address should the invoice go to, [REDACTED]?',
-							question: 'Which address should the invoice go to, [REDACTED]?',
+							label: 'Which address should the invoice go to, [REDACTED:email]?',
+							question: 'Which address should the invoice go to, [REDACTED:email]?',
 							input_type: 'text',
 							options: [],
-							option_chosen: 'use [REDACTED]',
+							option_chosen: 'use [REDACTED:email]',
 						},
 					],
 				}),

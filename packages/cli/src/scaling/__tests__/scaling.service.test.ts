@@ -17,6 +17,7 @@ import { ExecutionCrashService } from '@/executions/execution-crash.service';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 
 import { JOB_TYPE_NAME } from '../constants';
+import type { InProcessRunLeases } from '../in-process-run-leases';
 import { JobOutcomeTracker } from '../job-outcome-tracker';
 import type { JobProcessor } from '../job-processor';
 import { registerMcpServiceResponseHandler } from '../mcp-service-response-handler';
@@ -109,6 +110,7 @@ describe('ScalingService', () => {
 	const executionCrashService = mockInstance(ExecutionCrashService);
 	const jobOutcomeTracker = mock<JobOutcomeTracker>();
 	const webhookResponseRelay = mock<WebhookResponseRelay>();
+	const inProcessRunLeases = mock<InProcessRunLeases>();
 
 	let scalingService: ScalingService;
 
@@ -153,6 +155,7 @@ describe('ScalingService', () => {
 		instanceSettings.markAsLeader();
 		activeExecutions.getRunningExecutionIds.mockReturnValue([]);
 		activeExecutions.cancelRunningExecutions.mockResolvedValue([]);
+		inProcessRunLeases.findLeased.mockResolvedValue(new Set());
 		jobProcessor.getRunningJobsSummary.mockReturnValue([]);
 		jobProcessor.getJobsInPreflight.mockReturnValue([]);
 		queue.whenCurrentJobsFinished.mockResolvedValue(undefined);
@@ -171,6 +174,7 @@ describe('ScalingService', () => {
 			webhookResponseRelay,
 			executionCrashService,
 			jobOutcomeTracker,
+			inProcessRunLeases,
 		);
 
 		getRunningJobsCountSpy = vi.spyOn(scalingService, 'getRunningJobsCount');
@@ -1018,6 +1022,7 @@ describe('ScalingService', () => {
 				webhookResponseRelay,
 				executionCrashService,
 				jobOutcomeTracker,
+				inProcessRunLeases,
 			);
 
 			await scalingService.setupQueue();
@@ -1058,6 +1063,7 @@ describe('ScalingService', () => {
 				webhookResponseRelay,
 				executionCrashService,
 				jobOutcomeTracker,
+				inProcessRunLeases,
 			);
 
 			await scalingService.setupQueue();
@@ -1093,6 +1099,7 @@ describe('ScalingService', () => {
 				webhookResponseRelay,
 				executionCrashService,
 				jobOutcomeTracker,
+				inProcessRunLeases,
 			);
 
 			await scalingService.setupQueue();
@@ -1288,6 +1295,7 @@ describe('ScalingService', () => {
 					webhookResponseRelay,
 					executionCrashService,
 					realTracker,
+					inProcessRunLeases,
 				);
 				await service.setupQueue();
 				const onProgress = queue.on.mock.calls
@@ -1340,6 +1348,7 @@ describe('ScalingService', () => {
 						webhookResponseRelay,
 						executionCrashService,
 						realTracker,
+						inProcessRunLeases,
 					);
 					await service.setupQueue();
 					const onProgress = queue.on.mock.calls
@@ -1409,6 +1418,7 @@ describe('ScalingService', () => {
 				webhookResponseRelay,
 				executionCrashService,
 				outcomeTracker,
+				inProcessRunLeases,
 			);
 			await scalingService.setupQueue();
 			queue.eventNames.mockReturnValue(['global:progress', 'global:completed']);
@@ -1470,6 +1480,92 @@ describe('ScalingService', () => {
 			await scalingService.recoverFromQueue();
 
 			expect(executionCrashService.markAsCrashed).not.toHaveBeenCalled();
+		});
+
+		it('should not mark an execution with an in-process lease as crashed', async () => {
+			await scalingService.setupQueue();
+			executionRepository.getInProgressExecutionIds.mockResolvedValue(['123', '456', '789']);
+			queue.getJobs.mockResolvedValue([mock<Job>({ data: { executionId: '456' } })]);
+			// A main keeps '123' in its own process, so it has a lease and no job.
+			inProcessRunLeases.findLeased.mockResolvedValue(new Set(['123']));
+
+			await scalingService.recoverFromQueue();
+
+			expect(inProcessRunLeases.findLeased).toHaveBeenCalledWith(['123', '789']);
+			expect(executionCrashService.markAsCrashed).toHaveBeenCalledWith(['789'], 'queue-recovery');
+		});
+
+		it('should not look up leases when every execution is in the queue', async () => {
+			await scalingService.setupQueue();
+			executionRepository.getInProgressExecutionIds.mockResolvedValue(['123']);
+			queue.getJobs.mockResolvedValue([mock<Job>({ data: { executionId: '123' } })]);
+
+			await scalingService.recoverFromQueue();
+
+			expect(inProcessRunLeases.findLeased).not.toHaveBeenCalled();
+		});
+
+		it('should not mark anything as crashed when the lease lookup fails', async () => {
+			await scalingService.setupQueue();
+			executionRepository.getInProgressExecutionIds.mockResolvedValue(['123']);
+			queue.getJobs.mockResolvedValue([]);
+			inProcessRunLeases.findLeased.mockRejectedValue(new Error('Redis down'));
+
+			await expect(scalingService.recoverFromQueue()).rejects.toThrow('Redis down');
+
+			expect(executionCrashService.markAsCrashed).not.toHaveBeenCalled();
+		});
+
+		it('should not mark sub-executions of a live job as crashed', async () => {
+			await scalingService.setupQueue();
+			executionRepository.getInProgressExecutionIds.mockResolvedValue(['123', '456', '789']);
+			queue.getJobs.mockResolvedValue([
+				mock<Job>({ data: { executionId: '123', subExecutionIds: ['456'] } }),
+			]);
+
+			await scalingService.recoverFromQueue();
+
+			expect(executionCrashService.markAsCrashed).toHaveBeenCalledWith(['789'], 'queue-recovery');
+		});
+
+		describe('when live runs fill a whole batch', () => {
+			// Batch size is 100. Newest first, like the query.
+			const liveIds = Array.from({ length: 100 }, (_, i) => String(1100 - i));
+
+			beforeEach(async () => {
+				await scalingService.setupQueue();
+				queue.getJobs.mockResolvedValue([]);
+				executionRepository.getInProgressExecutionIds.mockReset().mockResolvedValue([]);
+			});
+
+			it('should read older pages to find a dangling execution', async () => {
+				executionRepository.getInProgressExecutionIds
+					.mockResolvedValueOnce(liveIds)
+					.mockResolvedValueOnce(['7']);
+				// Every run of the first batch is in process on some main.
+				inProcessRunLeases.findLeased.mockImplementation(
+					async (ids) => new Set(ids.filter((id) => id !== '7')),
+				);
+
+				await scalingService.recoverFromQueue();
+
+				expect(executionRepository.getInProgressExecutionIds).toHaveBeenNthCalledWith(
+					2,
+					100,
+					'1001',
+				);
+				expect(executionCrashService.markAsCrashed).toHaveBeenCalledWith(['7'], 'queue-recovery');
+			});
+
+			it('should not read more pages once the batch is full of dangling executions', async () => {
+				executionRepository.getInProgressExecutionIds.mockResolvedValueOnce(liveIds);
+				inProcessRunLeases.findLeased.mockResolvedValue(new Set());
+
+				await scalingService.recoverFromQueue();
+
+				expect(executionRepository.getInProgressExecutionIds).toHaveBeenCalledOnce();
+				expect(executionCrashService.markAsCrashed).toHaveBeenCalledWith(liveIds, 'queue-recovery');
+			});
 		});
 	});
 

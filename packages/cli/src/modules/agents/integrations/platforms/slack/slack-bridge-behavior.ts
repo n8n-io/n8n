@@ -11,6 +11,7 @@ import type {
 	PlatformAgentContext,
 } from '../../agent-chat-integration';
 import type { ChatInstance } from '../../chat-integration.service';
+import type { IntegrationConfigFor } from '../../configured-agent-chat-integration';
 import type { ReplyExpectation } from '../../integration-tools';
 import { getInboundMessageText } from '../../inbound-message-text';
 
@@ -92,17 +93,15 @@ export function prepareSlackInboundText(text: string, context: PlatformAgentCont
 }
 
 export async function createSlackBridgeExecutionContext(
-	params: BridgeMessageContextParams,
+	params: BridgeMessageContextParams<IntegrationConfigFor<'slack'>>,
 ): Promise<BridgeExecutionContext> {
 	const platformAgentContext = getSlackPlatformAgentContext(params.chat);
 	const slackThreadContext = getSlackThreadContext(
 		params.message,
-		params.integration.type === 'slack' &&
-			params.integration.settings?.messagingExperience === 'agent',
+		params.integration.settings?.messagingExperience === 'agent',
 	);
 	// Mention-only mode skips intervening messages. Read them when the bot is tagged again.
 	const mentionOnlyFollowUp =
-		params.integration.type === 'slack' &&
 		params.integration.settings?.onlyRespondWhenMentioned === true &&
 		params.message.isMention === true &&
 		!isSlackDirectMessage(params.message.raw);

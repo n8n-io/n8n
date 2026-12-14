@@ -7,6 +7,7 @@ import type {
 	INodeProperties,
 	IRequestOptions,
 } from 'n8n-workflow';
+import { decodePathValue } from 'n8n-workflow';
 import { OperationalError } from '@n8n/errors';
 
 import {
@@ -71,11 +72,15 @@ export class MicrosoftAzureCosmosDbSharedKeyApi implements ICredentialType {
 			(requestOptions as IRequestOptions).uri ?? requestOptions.baseURL + requestOptions.url,
 		);
 
-		const pathSegments = url.pathname.split('/').filter(Boolean);
+		const rawSegments = url.pathname.split('/').filter(Boolean);
+		// Cosmos DB signs the decoded resource link, while the request URL stays percent-encoded.
+		// Decode per segment after the split, so an encoded slash in an ID stays in its segment.
+		const pathSegments = rawSegments.map((segment) => decodePathValue(segment));
 
 		const foundResource = RESOURCE_TYPES.map((type) => ({
 			type,
-			index: pathSegments.lastIndexOf(type),
+			// Match the raw segments, so an encoded ID is never mistaken for a resource type
+			index: rawSegments.lastIndexOf(type),
 		}))
 			.filter(({ index }) => index !== -1)
 			.sort((a, b) => b.index - a.index)
