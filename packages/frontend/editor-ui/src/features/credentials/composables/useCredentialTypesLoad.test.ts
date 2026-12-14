@@ -74,4 +74,75 @@ describe('useCredentialTypesLoad', () => {
 		expect(spy).toHaveBeenCalledTimes(2);
 		expect(retry.isLoaded.value).toBe(true);
 	});
+
+	describe('retry', () => {
+		it('clears the error, reports loading, then reports loaded', async () => {
+			const { promise, resolve } = Promise.withResolvers<ICredentialType[]>();
+			vi.spyOn(credentialsApi, 'getCredentialTypes')
+				.mockRejectedValueOnce(new Error('credential types'))
+				.mockReturnValueOnce(promise);
+
+			const load = useCredentialTypesLoad();
+			await load.whenSettled();
+			expect(load.error.value).toBeInstanceOf(Error);
+
+			const retried = load.retry();
+
+			expect(load.error.value).toBeUndefined();
+			expect(load.isLoading.value).toBe(true);
+
+			resolve([credentialType]);
+			await retried;
+
+			expect(load.isLoading.value).toBe(false);
+			expect(load.isLoaded.value).toBe(true);
+			expect(load.error.value).toBeUndefined();
+			await expect(load.whenLoaded()).resolves.toBeUndefined();
+		});
+
+		it('sends one request when many failed instances retry at the same time', async () => {
+			const spy = vi
+				.spyOn(credentialsApi, 'getCredentialTypes')
+				.mockRejectedValueOnce(new Error('credential types'))
+				.mockResolvedValueOnce([credentialType]);
+
+			const loads = [useCredentialTypesLoad(), useCredentialTypesLoad(), useCredentialTypesLoad()];
+			await Promise.all(loads.map(async (load) => await load.whenSettled()));
+			await Promise.all(loads.map(async (load) => await load.retry()));
+
+			expect(spy).toHaveBeenCalledTimes(2);
+			for (const load of loads) {
+				expect(load.isLoaded.value).toBe(true);
+			}
+		});
+
+		it('sends no request when the types are already in the store', async () => {
+			const spy = vi
+				.spyOn(credentialsApi, 'getCredentialTypes')
+				.mockResolvedValueOnce([credentialType]);
+			const load = useCredentialTypesLoad();
+			await load.whenLoaded();
+
+			await load.retry();
+
+			expect(spy).toHaveBeenCalledTimes(1);
+			expect(load.isLoaded.value).toBe(true);
+		});
+
+		it('reports the error again when the retry fails, and settles', async () => {
+			const retryError = new Error('credential types again');
+			vi.spyOn(credentialsApi, 'getCredentialTypes')
+				.mockRejectedValueOnce(new Error('credential types'))
+				.mockRejectedValueOnce(retryError);
+
+			const load = useCredentialTypesLoad();
+			await load.whenSettled();
+			await expect(load.retry()).resolves.toBeUndefined();
+
+			await expect(load.whenSettled()).resolves.toBeUndefined();
+			await expect(load.whenLoaded()).rejects.toBe(retryError);
+			expect(load.error.value).toBe(retryError);
+			expect(load.isLoading.value).toBe(false);
+		});
+	});
 });
