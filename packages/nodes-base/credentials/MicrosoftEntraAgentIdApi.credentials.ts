@@ -20,6 +20,7 @@ import {
 const LOGIN_HOST = 'https://login.microsoftonline.com';
 const TOKEN_EXCHANGE_SCOPE = 'api://AzureADTokenExchange/.default';
 const DEFAULT_SCOPE = 'https://graph.microsoft.com/.default';
+const ON_BEHALF_OF_FLOW = 'onBehalfOf';
 
 const GUID = /^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/;
 
@@ -28,7 +29,8 @@ const GUID = /^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/;
  *
  * The blueprint holds the credential. It gets a token that names the agent identity,
  * and the agent identity uses that token as its client assertion. In the agent user
- * flow, the agent identity then signs in as its own user account.
+ * flow, the agent identity then signs in as its own user account. In the on-behalf-of
+ * flow, it exchanges the token of a signed-in user for a token that acts as that user.
  *
  * Exported for unit testing and for consumers that cannot run `preAuthentication`.
  */
@@ -47,7 +49,11 @@ export async function getAgentAccessToken(
 	const certificate = read('certificate');
 	const agentIdentityId = read('agentIdentityId');
 	const agentUser = read('agentUser');
-	const isAgentUserFlow = read('flow') === 'agentUser';
+	// An expression can take the token from an `Authorization` header as it is.
+	const userToken = read('userToken').replace(/^Bearer\s+/i, '');
+	const flow = read('flow');
+	const isAgentUserFlow = flow === 'agentUser';
+	const isOnBehalfOfFlow = flow === ON_BEHALF_OF_FLOW;
 	const scope = read('scope') || DEFAULT_SCOPE;
 
 	const hasAuthSecret =
@@ -57,7 +63,8 @@ export async function getAgentAccessToken(
 		!clientId ||
 		!agentIdentityId ||
 		!hasAuthSecret ||
-		(isAgentUserFlow && !agentUser)
+		(isAgentUserFlow && !agentUser) ||
+		(isOnBehalfOfFlow && !userToken)
 	) {
 		throw new OperationalError('Microsoft Entra Agent ID credentials are incomplete');
 	}
@@ -82,6 +89,20 @@ export async function getAgentAccessToken(
 	);
 
 	const asAgentIdentity = { client_id: agentIdentityId, ...assertionFields(blueprintToken) };
+
+	if (isOnBehalfOfFlow) {
+		return await requestEntraToken(
+			tokenUrl,
+			{
+				grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+				scope,
+				...asAgentIdentity,
+				assertion: userToken,
+				requested_token_use: 'on_behalf_of',
+			},
+			'on-behalf-of token',
+		);
+	}
 
 	if (!isAgentUserFlow) {
 		return await requestEntraToken(
@@ -235,8 +256,31 @@ export class MicrosoftEntraAgentIdApi implements ICredentialType {
 					value: 'agentUser',
 					description: 'Access as the user account of the agent, with delegated permissions',
 				},
+				{
+					name: 'A Signed-In User (On-Behalf-Of)',
+					value: ON_BEHALF_OF_FLOW,
+					description:
+						'Access as the user whose token the workflow supplies, with delegated permissions',
+				},
 			],
 			default: 'autonomous',
+		},
+		{
+			displayName: 'User Access Token',
+			name: 'userToken',
+			type: 'string',
+			typeOptions: {
+				password: true,
+			},
+			default: '',
+			required: true,
+			displayOptions: {
+				show: {
+					flow: [ON_BEHALF_OF_FLOW],
+				},
+			},
+			description:
+				'An access token of the signed-in user, issued for a scope of the blueprint. Use an expression to take it from the request that starts the workflow. n8n exchanges it on each request and does not store the result.',
 		},
 		{
 			displayName: 'Agent User',
@@ -264,6 +308,10 @@ export class MicrosoftEntraAgentIdApi implements ICredentialType {
 
 	// Only called when "accessToken" (the expirable property) is empty or on a 401 retry.
 	async preAuthentication(this: IHttpRequestHelper, credentials: ICredentialDataDecryptedObject) {
+		// An on-behalf-of token belongs to one user. It must not go into the stored
+		// credential, which the next run can use for a different user.
+		if (credentials.flow === ON_BEHALF_OF_FLOW) return {};
+
 		return { accessToken: await getAgentAccessToken(credentials) };
 	}
 
@@ -271,9 +319,16 @@ export class MicrosoftEntraAgentIdApi implements ICredentialType {
 		credentials: ICredentialDataDecryptedObject,
 		requestOptions: IHttpRequestOptions,
 	): Promise<IHttpRequestOptions> {
+		// ponytail: the on-behalf-of flow makes two token requests for each API request.
+		// Add a cache with the user token as key if the request count matters.
+		const accessToken =
+			credentials.flow === ON_BEHALF_OF_FLOW
+				? await getAgentAccessToken(credentials)
+				: (credentials.accessToken as string);
+
 		requestOptions.headers = {
 			...requestOptions.headers,
-			Authorization: `Bearer ${credentials.accessToken as string}`,
+			Authorization: `Bearer ${accessToken}`,
 		};
 
 		return requestOptions;

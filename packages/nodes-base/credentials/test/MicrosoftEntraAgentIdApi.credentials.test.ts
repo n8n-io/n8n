@@ -172,4 +172,50 @@ describe('MicrosoftEntraAgentIdApi Credential', () => {
 		expect(options.headers).toEqual({ Accept: 'application/json', Authorization: 'Bearer cached' });
 		expect(requestMock).not.toHaveBeenCalled();
 	});
+
+	describe('on-behalf-of flow', () => {
+		const onBehalfOf = {
+			...autonomous,
+			flow: 'onBehalfOf',
+			userToken: 'Bearer user-token',
+			scope: 'https://graph.microsoft.com/User.Read',
+		};
+
+		it('exchanges the user token on each request and ignores a cached token', async () => {
+			requestMock
+				.mockResolvedValueOnce({ access_token: 'blueprint-token' })
+				.mockResolvedValueOnce({ access_token: 'token-for-user' });
+
+			const options = await credential.authenticate(
+				{ ...onBehalfOf, accessToken: 'cached' },
+				{ url: 'https://graph.microsoft.com/v1.0/me' },
+			);
+
+			expect(options.headers).toEqual({ Authorization: 'Bearer token-for-user' });
+			expect(requestMock).toHaveBeenCalledTimes(2);
+			expect(sentFields(0)).toMatchObject({ client_id: 'blueprint-id', fmi_path: 'agent-id' });
+			// The `Bearer` prefix of a header value is not part of the assertion.
+			expect(sentFields(1)).toEqual({
+				grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+				scope: 'https://graph.microsoft.com/User.Read',
+				client_id: 'agent-id',
+				client_assertion_type: ASSERTION_TYPE,
+				client_assertion: 'blueprint-token',
+				assertion: 'user-token',
+				requested_token_use: 'on_behalf_of',
+			});
+		});
+
+		it('gives the stored credential no token to keep', async () => {
+			await expect(preAuthentication(onBehalfOf)).resolves.toEqual({});
+			expect(requestMock).not.toHaveBeenCalled();
+		});
+
+		it('sends no request without the user token', async () => {
+			await expect(
+				credential.authenticate({ ...onBehalfOf, userToken: '' }, { url: 'https://example.com' }),
+			).rejects.toThrow('Microsoft Entra Agent ID credentials are incomplete');
+			expect(requestMock).not.toHaveBeenCalled();
+		});
+	});
 });
