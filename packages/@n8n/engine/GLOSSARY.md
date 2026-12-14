@@ -1,225 +1,122 @@
 # Engine v2 glossary
 
-This file lists the domain terms of engine v2. Each term has one meaning. Use
-the term in code, types, comments, PR text and reviews.
-
-Rules for this file:
-
-- Write a definition, not an implementation. Do not add columns, queries or
-  method names unless the term is the name of a type.
-- Keep each definition to one to three sentences.
-- When a word clashes with a different word, add an _Avoid_ note.
-- When a term settles in a review, add it here in the same PR.
-
-The ADRs in [`docs/adr/`](docs/adr/) record the decisions. This file records
-only the words.
+Use these terms in code, comments and reviews. Keep definitions short. Add new terms in the PR that settles them. Record decisions in [ADRs](docs/adr/).
 
 ## Planes and processes
 
-- **Control plane (CP)**: the n8n main process. It owns workflows, users,
-  credentials and access control. It sends work to the data plane and reads
-  results from it.
-- **Data plane (DP)**: the engine. It owns executions and steps, and it stores
-  them in its own database. It runs in the control plane process or in its own
-  process.
-- **Engine v2**: this execution engine. Write "engine v2", with a lowercase
-  `v2`. _Avoid:_ "Engine 2.0", "v2.0". Do not confuse it with n8n v2 (the
-  product version) or with the execution order versions of a workflow.
-- **Engine v1**: the existing n8n execution engine in `n8n-core`. Also "the v1
-  engine".
-- **Host**: the process that embeds or starts the engine and gives it its
-  adapters. In integrated mode, the host is `packages/cli`. In standalone mode,
-  it is `serve.ts`.
-- **Role**: a part of the engine that a process runs: `api`, `orchestrator` or
-  `step-worker`. A process runs one or more roles.
-- **Orchestrator**: the role that plans an execution. It reads the
-  orchestration queue, decides which steps come next and ends the execution.
-- **Step worker**: the role that runs steps. It reads the step queue and calls
-  the step executor.
-- **Work queue**: a queue of engine messages. The **orchestration queue**
-  carries the planning messages (`execution:enqueued`, `step:settled`,
-  `round:recorded`). The **step queue** carries `step:ready`.
-- **Sweeper**: a timer that finds rows that no message will move, and moves
-  them. The **wait sweeper** ends waits whose deadline passed. The
-  **reconciliation sweeper** repairs stuck rows. The **retention sweeper**
-  deletes old executions.
+| Term | Definition |
+| --- | --- |
+| **Control plane (CP)** | The n8n main process. It manages workflows, users, credentials and access. It sends work to the data plane. |
+| **Data plane (DP)** | The engine. It runs and stores executions and steps, in the main process or separately. |
+| **Engine v2** | The execution engine in this package. Write “engine v2”, not “Engine 2.0”. Product versions and workflow execution order are separate. |
+| **Engine v1** | The execution engine in `n8n-core`. |
+| **Host** | The process that starts the engine and supplies its adapters: `packages/cli` in integrated mode or `serve.ts` in standalone mode. |
+| **Role** | A function of an engine process: `api`, `orchestrator` or `step-worker`. One process can have several roles. |
+| **Orchestrator** | The role that selects the next steps and decides when an execution ends. |
+| **Step worker** | The role that takes steps from the step queue and runs them. |
+| **Work queue** | A queue for engine messages. The orchestration queue carries planning messages. The step queue carries `step:ready`. |
+| **Sweeper** | A periodic task that ends overdue waits (wait sweeper), repairs stuck records (reconciliation sweeper) or deletes old executions (retention sweeper). |
 
 ## Workflows and graphs
 
-- **Workflow document**: the full workflow that the control plane sends at
-  start, with positions, disabled nodes and settings. The engine stores it with
-  the execution and does not read it. Type: `WorkflowDocument`.
-- **Workflow graph**: the executable part of a workflow: nodes and edges,
-  without disabled nodes or UI data. The engine runs the graph. Type:
-  `WorkflowGraph`. _Avoid:_ "workflow" when you mean the graph.
-- **Stored graph**: the workflow graph as the engine stores it with an
-  execution, with the data that the engine adds at start. It does not change
-  during the execution. Type: `StoredWorkflowGraph`.
-- **Node**: a vertex of the workflow graph. A node has an id, a name and a step
-  type. Error messages use the node name, not the node id.
-- **Step type**: what kind of work a node does: `trigger`, `v1-node`, `wait`,
-  `subworkflow` or `batch`.
-- **Edge**: a connection from an output slot of one node to an input slot of
-  another node.
-- **Slot**: one position in the outputs or the inputs of a step. An output slot
-  that the step did not fill holds `null`. An empty list (`[]`) is not the
-  same: the step ran and produced zero items. Type: `StepSlots`.
-- **Live edge, dead edge**: an edge is live when its source step completed and
-  filled the output slot of the edge. It is dead when the source settled in a
-  different way or left the slot `null`.
-- **Loop**: a cycle in the graph that a batch node controls.
-- **Batch node**: the node that starts each pass of a loop. It gives the loop
-  body its next items, or it ends the loop.
-- **Pass**: one run through a loop. Pass `i + 1` starts only after pass `i`
-  settled.
-- **Iteration**: the number of the pass that a step belongs to. A node outside
-  a loop has one step, at iteration 0.
+| Term | Definition |
+| --- | --- |
+| **Workflow document** | The full workflow from the control plane, including positions, disabled nodes and settings. The engine stores it as `WorkflowDocument`. |
+| **Workflow graph** | The nodes and edges the engine runs, without disabled nodes or UI data (`WorkflowGraph`). Avoid “workflow” for the graph alone. |
+| **Stored graph** | The graph with data the engine adds at start (`StoredWorkflowGraph`). It stays fixed throughout the execution. |
+| **Node** | A point in the graph with an ID, name and step type. |
+| **Step type** | The work a node does: `trigger`, `v1-node`, `wait`, `subworkflow` or `batch`. |
+| **Edge** | A connection from one node’s output slot to another node’s input slot. |
+| **Slot** | One input or output position in `StepSlots`. An unused output is `null`. An output with zero items is `[]`. |
+| **Live edge, dead edge** | An edge is live if its source step completed and filled the output slot. Otherwise it is dead. |
+| **Loop** | A cycle in the graph that a batch node controls. |
+| **Batch node** | The node that supplies the next items to a loop or ends it. |
+| **Pass** | One trip through a loop. Each pass starts after the previous pass settles. |
+| **Iteration** | The zero-based pass number of a step. Outside a loop, the iteration is 0. |
 
 ## Executions
 
-- **Execution**: one run of a workflow graph in the data plane. It has an id, a
-  status, a stored graph and a set of steps.
-- **Execution status**: the lifecycle state of an execution: `queued`,
-  `running`, `waiting`, `completed`, `failed` or `cancelled`. Type:
-  `ExecutionStatus`. _Avoid:_ "status" for the state of the steps. Use
-  **progress** for that.
-- **Live execution**: an execution that is `running` or `waiting`. A `queued`
-  execution is not live, because it has no steps yet.
-- **Ended execution**: an execution that is `completed`, `failed` or
-  `cancelled`. It does not change again.
-- **Execution mode**: how an execution started: `production` or `manual`. Type:
-  `ExecutionMode`.
-- **Host mode**: the finer execution mode of the host, for example a v1
-  `WorkflowExecuteMode`. The engine stores it and does not read it.
-- **Caller context**: facts about the caller that the host gives at start, for
-  example the user and the project. The engine passes it to the step executor
-  and does not read it. Type: `CallerContext`.
-- **Trigger output**: the output of the trigger, which the caller gives at
-  start. The engine records it as a completed trigger step. The engine does not
-  run triggers. Type: `TriggerOutputs`.
-- **Seeded steps**: outputs that the caller already has for some nodes, for
-  example from pinned data or a partial manual run. The engine records these
-  nodes as completed and does not run them. Type: `SeededSteps`.
-- **Admittance**: the check that decides if the engine accepts a new execution.
-  A rejected request creates no execution.
-- **Retention**: the rule that decides how long the engine keeps an ended
-  execution.
+| Term | Definition |
+| --- | --- |
+| **Execution** | One instance of a workflow graph that the data plane processes. Use “execution” for the whole workflow, not “run”. |
+| **Execution status** | The state of the execution alone (`ExecutionStatus`): `queued`, `running`, `waiting`, `completed`, `failed` or `cancelled`. |
+| **Live execution** | An execution that is `running` or `waiting`. A `queued` execution has no steps yet. |
+| **Ended execution** | An execution that is `completed`, `failed` or `cancelled`. |
+| **Execution mode** | How the execution started: `production` or `manual` (`ExecutionMode`). |
+| **Host mode** | The host’s more specific mode, such as `WorkflowExecuteMode` in v1. |
+| **Caller context** | Caller details the host passes to the step executor, such as user and project (`CallerContext`). |
+| **Trigger output** | Outputs the caller supplies at start (`TriggerOutputs`). The engine records a completed step without running the trigger. |
+| **Seeded steps** | Nodes the engine marks complete using outputs the caller supplies, such as pinned data (`SeededSteps`). |
+| **Admittance** | The check that accepts or rejects a request before the engine creates an execution. |
+| **Retention** | How long the engine keeps an ended execution. |
 
 ## Steps
 
-- **Step**: one run of one node in one execution, at one iteration. A step is a
-  row in the data plane database. Its key is `(nodeId, iteration)`. _Avoid:_
-  "task" or "node run" in engine code.
-- **Step status**: the lifecycle state of a step: `queued`, `running`,
-  `waiting`, `completed`, `failed`, `skipped` or `cancelled`. Type:
-  `StepStatus`.
-- **Settled step**: a step that is `completed`, `failed`, `skipped` or
-  `cancelled`. Its status and outputs do not change again.
-- **Skipped step**: a step that the engine decided not to run, because no
-  incoming edge is live. It settles when the engine creates it.
-- **Decidable step**: a step whose predecessors all settled. The engine can
-  decide if it runs or is skipped.
-- **Announce**: publish the queue message that tells the next handler about a
-  step, for example `step:settled` after a step settled.
-- **Graph step, spawned step**: a **graph step** runs a node because the graph
-  reaches it. A **spawned step** runs an action of a round. Only graph steps
-  count for the end of an execution. Type: `StepKind`.
-- **Step executor**: the host code that runs a `v1-node` step. The engine calls
-  it through an interface and does not know what a v1 node is.
-- **Shim**: the code in `@n8n/node-engine-compatibility` that runs a v1 node as
-  an engine v2 step. It translates v1 calls, such as `putExecutionToWait`, into
-  engine declarations.
-- **Step error**: the error that failed a step: a name, a message, an optional
-  stack and optional details. Type: `StepError`.
-- **Item source**: where items in an output slot came from: a slot of another
-  step, at an offset. Only a batch node states it. Type: `ItemSource`.
+| Term | Definition |
+| --- | --- |
+| **Step** | A unit of work in an execution. Each step has a UUID and a kind (`StepKind`). Avoid “task” and “node run” in engine code. |
+| **Graph step** | A step for a node that the graph reaches. The execution, node and iteration uniquely identify it. Only graph steps count toward execution completion. |
+| **Spawned step** | A step for an action. The declaring step, round and action position uniquely identify it. |
+| **Step status** | The state of a step (`StepStatus`): `queued`, `running`, `waiting`, `completed`, `failed`, `skipped` or `cancelled`. |
+| **Settled step** | A `completed`, `failed`, `skipped` or `cancelled` step. Its status and outputs are final. |
+| **Skipped step** | A step the engine creates in the `skipped` state because no incoming edge is live. |
+| **Decidable step** | A step whose predecessors have all settled. The engine can now run or skip it. |
+| **Announce** | Publish a queue message about a step, such as `step:settled`. |
+| **Step executor** | Host code that runs a `v1-node` step. |
+| **Shim** | Code in `@n8n/node-engine-compatibility` that runs v1 nodes and translates v1 calls into engine declarations. |
+| **Step error** | The name and message of the error that caused a step to fail, with optional stack and details (`StepError`). |
+| **Item source** | The source step, slot and offset of output items (`ItemSource`). Only batch nodes specify it. |
 
 ## Waits, rounds and sub-executions
 
-- **Wait**: the state of a step that ran but has no outcome yet. The step is
-  `waiting` until the engine resumes it.
-- **Wait declaration**: what a step returns in place of outputs, to say when it
-  resumes: at a deadline, on a resume request, or on the first of the two.
-  Type: `WaitDeclaration`.
-- **Resume**: move a waiting step back to `queued`. The **resume cause**
-  records what ended the wait: a deadline, a request or the end of a
-  sub-execution.
-- **Resume request**: a request from outside n8n that ends a wait, for example
-  a webhook call, a form submission or an approval. It carries a resume token.
-- **Resume binding**: what a resume request must name: the execution or one
-  step. An **execution-bound** resume URL names the execution. A
-  **step-bound** resume URL names one step.
-- **Approval callback**: a step-bound resume request that Slack or Telegram
-  sends when a person presses a button.
-- **Round**: one set of actions that a step declares before it continues. The
-  step waits until all actions of the round settle.
-- **Action**: a request in a round to run a node as a spawned step.
-- **Parent execution, sub-execution**: a **sub-execution** is an execution that
-  a step of a **parent execution** started, through an Execute Sub-workflow
-  node. The **parent step** is that step.
-- **Awaited, fire-and-forget**: the parent step waits for an **awaited**
-  sub-execution. It does not wait for a **fire-and-forget** sub-execution.
-- **Error execution**: an execution of the error workflow that the engine
-  starts after an execution failed. Its **error source** is the execution that
-  failed.
+| Term | Definition |
+| --- | --- |
+| **Wait** | A pause while a step has no outcome. Its status is `waiting`. |
+| **Wait declaration** | A condition that ends a wait (`WaitDeclaration`). Executors can specify a deadline, a request or whichever comes first (`ExecutorWaitDeclaration`). Only the engine declares waits for sub-executions or rounds. |
+| **Resume** | Move a waiting step back to `queued`. |
+| **Resume cause** | A `ResumeCause` records a deadline, a request or the end of a sub-execution. Round completion has no separate `ResumeCause` variant. |
+| **Resume request** | An external request with a resume token, such as a webhook call, form submission or approval. |
+| **Resume binding** | The target of a resume URL: an execution (execution-bound) or a specific step (step-bound). |
+| **Approval callback** | A step-bound request from Slack or Telegram when someone clicks an approval button. |
+| **Round** | A set of actions a step declares together. The step waits until all actions settle. |
+| **Action** | A request to run a node as a spawned step in a round. |
+| **Sub-execution** | An execution that a **parent step** starts through Execute Sub-workflow. The **parent execution** contains that step. |
+| **Awaited, fire-and-forget** | The parent step waits for an awaited sub-execution to end. It continues immediately for a fire-and-forget sub-execution. |
+| **Error execution** | An error workflow execution that the engine starts after a failure. The failed execution is the **error source**. |
 
 ## Reads
 
-- **Record**: what the execution path reads and writes. Types:
-  `ExecutionRecord`, `StepRecord`.
-- **View**: what the read path loads from the store. Types: `ExecutionView`,
-  `StepView`, `ExecutionProgressView`.
-- **Snapshot, detail**: what the engine API sends on the wire. A **snapshot**
-  is an execution. A **detail** is a step. Types: `ExecutionSnapshot`,
-  `StepDetail`, `ExecutionProgressSnapshot`, `StepProgressDetail`.
-- **Progress**: the execution status, and the status and timing of each step.
-  It holds no outputs, no errors, no graph and no workflow. Route:
-  `GET /executions/:id/progress`. _Avoid:_ "execution status" for this read.
-  That term means the `ExecutionStatus` value only.
-- **Run data**: the v1 form of the step outputs of an execution, keyed by node
-  name. The shim builds it from steps for the v1 read. Type: `IRunData`.
-  _Avoid:_ "run data" for a shape that holds no outputs.
-- **Run**: this word has two meanings today. Use it only when the meaning is
-  clear from the context.
-  - **Node run** (recommended meaning): in a v1 read, one entry of the run data
-    of a node. It matches one step. Progress keys these runs by node id in
-    `runsByNodeId`.
-  - **Execution run**: the whole execution, as in "the run is over" in the
-    comments of the execution response.
-
-  <!-- Open question for review: keep both meanings, or keep "run" for a node
-  run only and write "execution" for the whole execution? -->
-
+| Term | Definition |
+| --- | --- |
+| **Record** | Data the execution path reads and writes (`ExecutionRecord`, `StepRecord`). |
+| **View** | Data the read path loads from storage (`ExecutionView`, `StepView`, `ExecutionProgressView`). |
+| **Snapshot, detail** | The engine API returns an execution as a snapshot (`ExecutionSnapshot`, `ExecutionProgressSnapshot`) and each step as a detail (`StepDetail`, `StepProgressDetail`). |
+| **Progress** | Execution status plus status and timing for graph steps only. It excludes spawned steps, outputs, errors, the graph and the workflow document. Avoid “execution status” for this read. |
+| **Engine progress** | `GET /api/workflow-executions/:id/progress` returns an `ExecutionProgressSnapshot`. |
+| **CLI progress** | `GET /executions/:id/progress` under the CLI REST prefix returns `runsByNodeId`, which groups progress entries by node ID. |
+| **Run data** | The v1 representation of step outputs by node name (`IRunData`). Avoid “run data” for progress, which has no outputs. |
+| **Node run** | A v1 entry for one node iteration. The adapter can insert an empty entry for a missing iteration. |
 
 ## Events and responses
 
-- **Lifecycle event**: a message that the data plane sends to the host when
-  something happened, for example `step:failed`. Delivery is at most once. A
-  consumer that needs certainty reads the data plane again.
-- **Execution response**: a message that an execution sends to a caller that
-  waits for it, for example the output of a Respond to Webhook node or a stream
-  chunk. _Avoid:_ "event" for a response. An event reports. A response
-  answers.
-- **Response expectation**: what kind of response the caller waits for: `none`,
-  `runEnd`, `stepResponse` or `stream`.
+| Term | Definition |
+| --- | --- |
+| **Lifecycle event** | A notification from the data plane to the host, such as `step:failed`. Delivery is at most once. Read the data plane to confirm state. |
+| **Execution response** | A reply to a waiting caller, such as webhook output or a stream chunk. An event reports a change. A response answers a caller. |
+| **Response expectation** | What the caller expects: `none`, `runEnd`, `stepResponse` or `stream`. |
 
 ## Recovery
 
-- **Reconciliation**: the engine part that finds stuck rows and repairs them.
-  The engine uses reconciliation, not transactions across stores and queues,
-  to recover from a crash.
-- **Stale**: a row that stayed in one status longer than its threshold. A stale
-  row is a candidate for reconciliation.
-- **Finding**: one stuck row that a **detector** found. A **repair** fixes one
-  kind of finding.
+| Term | Definition |
+| --- | --- |
+| **Reconciliation** | How the engine detects and repairs stuck records after a failure. |
+| **Stale** | A record is stale when it stays in one state past its threshold. It may need reconciliation. |
+| **Finding** | A stuck record that a **detector** identifies. A **repair** corrects one kind of finding. |
 
 ## Tokens
 
-- **Identity token**: a short-lived token that the control plane sends with
-  each call to the data plane, to say who calls.
-- **Action token**: a short-lived token that the data plane sends to the
-  control plane when a step needs a control plane action, for example to read
-  a credential. Each token has one scope.
-- **Resume token**: the token in a resume URL. It authorizes a resume request
-  for one execution or one step. It has no expiry: the status of the step
-  decides if the request still applies.
+| Term | Definition |
+| --- | --- |
+| **Identity token** | A short-lived token that identifies the caller on each control plane request to the data plane. |
+| **Action token** | A short-lived token that authorizes one scope of control plane work for the data plane, such as reading a credential. |
+| **Resume token** | A token in a resume URL that authorizes a request for one execution or step. Step status determines validity, not time. |

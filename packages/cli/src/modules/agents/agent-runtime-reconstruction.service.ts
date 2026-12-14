@@ -10,6 +10,7 @@ import {
 	WRITE_TODOS_TOOL_NAME,
 	type Agent as RuntimeAgent,
 	type CreateDelegateSubAgentToolOptions,
+	type MemoryClock,
 	BuiltTool,
 	createModel,
 	getCatalogModelId,
@@ -250,6 +251,8 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	 */
 	user?: User;
 	attributionUserId?: string;
+	/** The thread of the turn that delegated this run. Only delegated runs have one. */
+	parentThreadId?: string;
 	/**
 	 * The stored agent's service account (`agents.identityId`). Workflow tools stamp it
 	 * for attribution in log events only. Absent for inline agents.
@@ -1104,7 +1107,8 @@ export class AgentRuntimeReconstructionService {
 				return resolved;
 			},
 			skills,
-			memoryFactory: this.getMemoryFactory(memoryOwnerAgentId),
+			memoryFactory: this.getMemoryFactory(memoryOwnerAgentId, instrumentation?.memoryClock),
+			memoryClock: instrumentation?.memoryClock,
 			buildMcpClient,
 			resolveManagedEmbeddingProviderOptions: async () =>
 				await this.resolveManagedEmbeddingProviderOptions(projectId),
@@ -1395,8 +1399,8 @@ export class AgentRuntimeReconstructionService {
 		return { sourcesById, availableSubAgents };
 	}
 
-	private getMemoryFactory(agentId: string): MemoryFactory {
-		return (_params: AgentJsonMemoryConfig) => this.n8nMemory.getImplementation(agentId);
+	private getMemoryFactory(agentId: string, clock?: MemoryClock): MemoryFactory {
+		return (_params: AgentJsonMemoryConfig) => this.n8nMemory.getImplementation(agentId, clock);
 	}
 
 	/**
@@ -1583,7 +1587,7 @@ export class AgentRuntimeReconstructionService {
 		const { CloudBrowserAvailabilityService } = await import(
 			'./cloud-browser/cloud-browser-availability.service.js'
 		);
-		return await Container.get(CloudBrowserAvailabilityService).isAvailable({
+		return await Container.get(CloudBrowserAvailabilityService).isAvailableForAgent({
 			rootAgentId,
 			agentId,
 		});
@@ -1594,6 +1598,7 @@ export class AgentRuntimeReconstructionService {
 		agentId,
 		projectId,
 		parentAgentIdForDelegation,
+		parentThreadId,
 	}: RuntimeDependencies) {
 		const [
 			{ createCloudBrowserTools },
@@ -1605,11 +1610,19 @@ export class AgentRuntimeReconstructionService {
 			import('./cloud-browser/cloud-browser-availability.service.js'),
 		]);
 		const availability = Container.get(CloudBrowserAvailabilityService);
+		const systemAgent = Container.get(SystemAgentRegistry).get(parentAgentIdForDelegation);
 		agent.tool(
 			await createCloudBrowserTools({
 				sessions: Container.get(CloudBrowserSessionManager),
 				isAvailable: async () =>
-					await availability.isAvailable({ rootAgentId: parentAgentIdForDelegation, agentId }),
+					await availability.isAvailableForAgent({
+						rootAgentId: parentAgentIdForDelegation,
+						agentId,
+					}),
+				siteApprovalPolicy: async () =>
+					(await systemAgent?.cloudBrowserSiteApprovalPolicy?.(agentId)) ?? 'require_approval',
+				sessionAttribution: (threadId) =>
+					systemAgent?.cloudBrowserSessionAttribution?.({ agentId, threadId, parentThreadId }),
 				agentId,
 				projectId,
 				logger: this.logger,

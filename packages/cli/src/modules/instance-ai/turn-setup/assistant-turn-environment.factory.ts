@@ -235,6 +235,15 @@ export class AssistantTurnEnvironmentFactory {
 		throw assistantCreditsExhaustedError();
 	}
 
+	/**
+	 * The main model, for a sub-agent run that a turn of the thread started. Like
+	 * a turn, it stops first when the user has no credits left.
+	 */
+	async resolveSubAgentModel(user: User, threadId: string): Promise<ModelConfig> {
+		await this.assertAssistantCreditsAvailable(user);
+		return await this.modelService.resolveAgentModelConfig(user, { threadId });
+	}
+
 	areMcpConnectionsAvailable(): boolean {
 		return (
 			Container.get(ModuleRegistry).isActive('mcp-registry') &&
@@ -413,8 +422,8 @@ export class AssistantTurnEnvironmentFactory {
 		// Auto mode reviews an approval before its card shows. Manual mode keeps every card,
 		// and keeps a user's MCP settings as they are. In Auto, a user's MCP settings can only
 		// make the admin's stricter, so an admin's Ask first still reaches the review.
-		const approvalMode = this.approvalModeService.resolveMode(user, gates.approvalModesEnabled);
-		if (gates.approvalModesEnabled) context.approvalMode = approvalMode;
+		const approvalMode = this.approvalModeService.resolveMode(user);
+		context.approvalMode = approvalMode;
 		context.enforceAdminMcpPermissions = approvalMode === 'auto';
 		if (approvalMode === 'auto') {
 			context.approvalReviewer = this.approvalReviewerFactory.create({

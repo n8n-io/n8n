@@ -25,6 +25,7 @@ import {
 	resolveBuilderToolName,
 } from '../builder-tool-names';
 import { agentSkillSchema } from '../agents/agent-skill.schema';
+import type { AgentBackgroundJobDto } from '../agents/background-job';
 import { clientMintedAgentIdSchema } from '../agents/dto';
 import type { McpToolPermissions } from './mcp-tool-permissions.schema';
 import { threadTitleSearchSchema } from './thread-title-search.schema';
@@ -3380,13 +3381,6 @@ export const INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT = 'variant';
 export const INSTANCE_AI_CONCISE_STYLE_FLAG = '124_instance_ai_concise_style';
 export const INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT = 'variant';
 
-/**
- * Rollout flag for approval modes: the Manual and Auto selector in the chat.
- * Off means every user stays in Manual. On means a user without a saved
- * choice gets Auto.
- */
-export const INSTANCE_AI_APPROVAL_MODES_FLAG = '144_instance_ai_approval_modes';
-
 export const INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG = '147_assistant_empty_preferences_note';
 
 export const INSTANCE_AI_SETUP_PANEL_FLAG = '118_instance_ai_setup_overhaul';
@@ -3783,6 +3777,23 @@ export interface InstanceAiEvalAgentSideCallUsage {
 	cost?: number;
 }
 
+/** One parent turn that received the results of settled background jobs. */
+export interface InstanceAiEvalAgentBackgroundWake {
+	/** The jobs whose results this wake delivered. */
+	jobs: Array<Pick<AgentBackgroundJobDto, 'title' | 'status'>>;
+	/** The parent's reply in this wake turn. */
+	finalText: string;
+	/** The entries of `toolCalls` that this wake added. They follow the entries of earlier turns. */
+	toolCallCount: number;
+}
+
+/** The wake turns that ran after a turn started background jobs. */
+export interface InstanceAiEvalAgentBackgroundWakes {
+	/** The parent's reply before the first wake, usually a progress message. */
+	firstReplyText: string;
+	wakes: InstanceAiEvalAgentBackgroundWake[];
+}
+
 export interface InstanceAiEvalAgentExecutionResult {
 	runId: string;
 	/** The run completed without framework/model errors. Tool-level errors live on toolCalls[].error. */
@@ -3811,6 +3822,12 @@ export interface InstanceAiEvalAgentExecutionResult {
 	sideCallUsage?: InstanceAiEvalAgentSideCallUsage[];
 	/** The clock the Agent ran on, when the request pinned one. */
 	pinnedClock?: InstanceAiEvalAgentPinnedClock;
+	/**
+	 * Set when the turn started background jobs and the parent woke to receive
+	 * their results. `finalText` is then the reply of the last wake, and
+	 * `toolCalls`, `modelTurns` and `usage` include every wake turn.
+	 */
+	backgroundWakes?: InstanceAiEvalAgentBackgroundWakes;
 }
 
 export class InstanceAiEvalAgentExecutionRequest extends Z.class({

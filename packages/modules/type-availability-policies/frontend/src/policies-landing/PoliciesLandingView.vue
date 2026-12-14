@@ -87,7 +87,6 @@ onMounted(() => {
 	<N8nSettingsLayout
 		show-back
 		:back-label="i18n.baseText('typeAvailabilityPolicies.backToPolicies')"
-		:class="$style.layout"
 		data-test-id="policies-landing-view"
 		@back="onBack"
 	>
@@ -145,11 +144,3 @@ onMounted(() => {
 		/>
 	</N8nSettingsLayout>
 </template>
-
-<style lang="scss" module>
-@use '../settings-subpage';
-
-.layout {
-	@include settings-subpage.layout;
-}
-</style>

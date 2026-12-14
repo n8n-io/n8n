@@ -1721,6 +1721,26 @@ describe('buildFromJson()', () => {
 		expect(credentialProvider.resolve).toHaveBeenCalledWith('episodic-reflector-key');
 	});
 
+	it('dates memory with the memory clock option', async () => {
+		const memoryClock = () => new Date('2027-09-13T07:00:00Z');
+		const config = makeConfig({
+			memory: { enabled: true, storage: 'n8n' },
+		});
+
+		const agent = await buildFromJson(
+			config,
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider: makeMockCredentialProvider(),
+				memoryFactory: vi.fn().mockReturnValue(makeMockMemoryBackend()),
+				memoryClock,
+			},
+		);
+
+		expect((getMemoryConfig(agent) as { clock?: unknown } | undefined)?.clock).toBe(memoryClock);
+	});
+
 	it('can disable observational memory while keeping message memory', async () => {
 		const config = makeConfig({
 			memory: { enabled: true, storage: 'n8n', observationalMemory: { enabled: false } },
