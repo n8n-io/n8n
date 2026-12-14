@@ -132,7 +132,7 @@ export const RESOURCES = {
 	otel: ['manage'] as const,
 	workflowSettings: ['manage'] as const,
 	trustedSource: [...DEFAULT_OPERATIONS] as const,
-	serviceAccount: ['create', 'read', 'list'] as const,
+	serviceAccount: ['create', 'read', 'update', 'delete', 'list'] as const,
 } as const;
 
 export const API_KEY_RESOURCES = {
@@ -289,8 +289,12 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES = [
 	'eventBusDestination:read',
 	'eventBusDestination:test',
 	'eventBusDestination:update',
+	'executionLimit:read',
+	'executionLimit:update',
 	'logStreaming:manage',
 	'otel:manage',
+	'projectExecutionLimit:read',
+	'projectExecutionLimit:update',
 	'securitySettings:manage',
 	'sourceControl:manage',
 	'workflowSettings:manage',
