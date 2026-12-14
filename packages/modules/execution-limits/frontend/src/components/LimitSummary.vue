@@ -46,37 +46,35 @@ function formatCompactCount(value: number, locale: string): string {
 	);
 }
 
-const shortText = computed(() =>
-	maxExecutions === null
-		? null
-		: i18n.baseText(SHORT_TEXT_KEYS[periodUnit], {
-				interpolate: { count: formatCompactCount(maxExecutions, i18n.locale) },
-			}),
-);
+const text = computed(() => {
+	if (maxExecutions === null) return null;
 
-const label = computed(() =>
-	maxExecutions === null
-		? null
-		: i18n.baseText(LABEL_KEYS[periodUnit], {
-				adjustToNumber: maxExecutions,
-				interpolate: { count: new Intl.NumberFormat(i18n.locale).format(maxExecutions) },
-			}),
-);
+	return {
+		short: i18n.baseText(SHORT_TEXT_KEYS[periodUnit], {
+			interpolate: { count: formatCompactCount(maxExecutions, i18n.locale) },
+		}),
+		label: i18n.baseText(LABEL_KEYS[periodUnit], {
+			adjustToNumber: maxExecutions,
+			interpolate: { count: new Intl.NumberFormat(i18n.locale).format(maxExecutions) },
+		}),
+	};
+});
 </script>
 
 <template>
-	<N8nText
-		v-if="maxExecutions === null"
-		size="small"
-		color="text-dark"
+	<span
+		v-if="text"
+		:class="$style.summary"
+		role="img"
+		:aria-label="text.label"
 		data-test-id="limit-summary"
 	>
+		<N8nIcon icon="play" size="small" data-test-id="limit-summary-icon" />
+		<N8nText size="small" color="text-dark">{{ text.short }}</N8nText>
+	</span>
+	<N8nText v-else size="small" color="text-dark" data-test-id="limit-summary">
 		{{ i18n.baseText('executionLimits.limitSummary.noLimit') }}
 	</N8nText>
-	<span v-else :class="$style.summary" role="img" :aria-label="label" data-test-id="limit-summary">
-		<N8nIcon icon="play" size="small" data-test-id="limit-summary-icon" />
-		<N8nText size="small" color="text-dark">{{ shortText }}</N8nText>
-	</span>
 </template>
 
 <style module lang="scss">
