@@ -11,6 +11,7 @@ import type {
 	AgentMessageAuthor,
 	AgentChatMessagesResponse,
 	AgentToolGuardrailConfig,
+	AgentModelGuardrailConfig,
 	BudgetGuardrailConfig,
 	AgentBudgetNotice,
 	AgentGuardrailReviewNotice,
@@ -334,6 +335,8 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
 	modelCredentialGatewayManaged?: boolean;
 	/** Saved tool guardrails from the reconstructed runtime. Absent when the config has none. */
 	toolGuardrails?: AgentToolGuardrailConfig[];
+	/** Saved model guardrails from the reconstructed runtime. Absent when the config has none. */
+	modelGuardrails?: AgentModelGuardrailConfig[];
 	/** Model instance for the model-based guardrail kinds. Absent when none is configured. */
 	guardrailModel?: LanguageModel;
 	/** Catalog id of `guardrailModel`. Absent when none is configured. */
@@ -1124,6 +1127,7 @@ export class AgentExecutionOrchestratorService {
 					budget: runtime.budget,
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
@@ -1217,6 +1221,7 @@ export class AgentExecutionOrchestratorService {
 					budget: runtime.budget,
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
@@ -1311,6 +1316,7 @@ export class AgentExecutionOrchestratorService {
 					budget: runtime.budget,
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
 					agentId,
@@ -1376,6 +1382,7 @@ export class AgentExecutionOrchestratorService {
 					budget: runtime.budget,
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
@@ -1444,6 +1451,7 @@ export class AgentExecutionOrchestratorService {
 					budget: runtime.budget,
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
@@ -1903,6 +1911,7 @@ export class AgentExecutionOrchestratorService {
 				),
 				{
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					toolRegistry: runtime.toolRegistry,
 					guardrailModel: runtime.guardrailModel,
 					guardrailModelId: runtime.guardrailModelId,
@@ -2317,6 +2326,7 @@ export class AgentExecutionOrchestratorService {
 			budget: runtime.budget,
 			modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 			toolGuardrails: runtime.toolGuardrails,
+			modelGuardrails: runtime.modelGuardrails,
 			guardrailModel: runtime.guardrailModel,
 			guardrailModelId: runtime.guardrailModelId,
 			guardrailWorkflowContext: runtime.guardrailWorkflowContext,
@@ -2453,6 +2463,7 @@ export class AgentExecutionOrchestratorService {
 				),
 				{
 					toolGuardrails: config.toolGuardrails,
+					modelGuardrails: config.modelGuardrails,
 					toolRegistry: config.toolRegistry,
 					guardrailModel: config.guardrailModel,
 					guardrailModelId: config.guardrailModelId,
@@ -2603,6 +2614,7 @@ export class AgentExecutionOrchestratorService {
 			budget: runtime.budget,
 			modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 			toolGuardrails: runtime.toolGuardrails,
+			modelGuardrails: runtime.modelGuardrails,
 			guardrailModel: runtime.guardrailModel,
 			guardrailModelId: runtime.guardrailModelId,
 			guardrailWorkflowContext: runtime.guardrailWorkflowContext,

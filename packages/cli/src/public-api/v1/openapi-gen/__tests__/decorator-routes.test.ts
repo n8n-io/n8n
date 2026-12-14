@@ -1,6 +1,7 @@
 import {
 	ApiDescription,
 	ApiErrorResponse,
+	ApiHidden,
 	ApiKeyScope,
 	ApiResponse,
 	ApiSummary,
@@ -510,6 +511,46 @@ describe('getDecoratorGeneratedOperations', () => {
 			@Get('/')
 			@ApiResponse(200, { mediaType: 'application/gzip' })
 			method() {}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		expect(getSharedResponseSchemas().size).toBe(0);
+	});
+
+	it('leaves out a route marked @ApiHidden', () => {
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200)
+			list() {}
+
+			@Post('/')
+			@ApiResponse(201)
+			@ApiHidden()
+			create() {}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		const operations = getDecoratorGeneratedOperations();
+
+		expect(
+			operations.map(({ method, pathKey, config }) => ({
+				method,
+				pathKey,
+				operationId: config.operationId,
+			})),
+		).toEqual([{ method: 'get', pathKey: '/widgets', operationId: 'list' }]);
+	});
+
+	it('does not hoist a response DTO that only a hidden route reuses', () => {
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200, WidgetResponseDto)
+			list() {}
+
+			@Post('/')
+			@ApiResponse(201, WidgetResponseDto)
+			@ApiHidden()
+			create() {}
 		}
 		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
 

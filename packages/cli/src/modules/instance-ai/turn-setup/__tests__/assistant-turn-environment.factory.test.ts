@@ -59,7 +59,6 @@ function createSetupFactory() {
 				setupPanelEnabled: false,
 				setupPanelVariant: 'control',
 				folderExplorationEnabled: false,
-				approvalModesEnabled: false,
 				instanceContextEnabled: false,
 				nodeUsageEnabled: false,
 				preferencesNoteVariant: undefined as string | undefined,
@@ -452,7 +451,7 @@ describe('AssistantTurnEnvironmentFactory', () => {
 					async () => ({ enabled: sandboxEnabled, provider: 'local' }) as unknown as SandboxConfig,
 				);
 
-				const { context } = await factory.create(params, runtime);
+				const { context, orchestrationContext } = await factory.create(params, runtime);
 
 				expect(fields.skillsService.loadSkills).toHaveBeenCalledWith(
 					expect.objectContaining({ appBuildingEnabled: expected }),
@@ -460,6 +459,7 @@ describe('AssistantTurnEnvironmentFactory', () => {
 				);
 				expect(context.appService !== undefined).toBe(expected);
 				expect(context.workspace !== undefined).toBe(expected);
+				expect(orchestrationContext.sandboxNetworkAccessDisabled).toBe(false);
 			},
 		);
 
@@ -480,6 +480,28 @@ describe('AssistantTurnEnvironmentFactory', () => {
 				expect(context.workspaceRoot).toBe('/home/user/workspace');
 				expect(context.fallbackWorkspaceRoot).toBe('/home/daytona/workspace');
 				expect(orchestrationContext.workspaceRoot).toBe('/home/user/workspace');
+			},
+		);
+
+		it.each([
+			{ egress: undefined, expected: false },
+			{ egress: 'public', expected: false },
+			{ egress: 'none', expected: true },
+		])(
+			'tells the prompt whether the sandbox has network access (egress: $egress)',
+			async ({ egress, expected }) => {
+				const { factory, fields } = createSetupFactory();
+				fields.settingsService.getSandboxStatus.mockReturnValue({
+					workflowBuilderAvailable: true,
+				});
+				const runtime = createRuntime();
+				runtime.sandbox.resolveConfig = vi.fn(
+					async () => ({ enabled: true, provider: 'daytona', egress }) as unknown as SandboxConfig,
+				);
+
+				const { orchestrationContext } = await factory.create(params, runtime);
+
+				expect(orchestrationContext.sandboxNetworkAccessDisabled).toBe(expected);
 			},
 		);
 
@@ -504,18 +526,6 @@ describe('AssistantTurnEnvironmentFactory', () => {
 
 			expect(workflowTasks).not.toBeInstanceOf(WorkflowTaskCoordinator);
 			expect(runtime.syncWorkflowTasks).toHaveBeenCalledTimes(1);
-		});
-
-		it('keeps Manual mode and the MCP settings as they are while approval modes are off', async () => {
-			const { factory, fields } = createSetupFactory();
-
-			const { context } = await factory.create(params, createRuntime());
-
-			// The context is a deep mock, so check that the mode was never set.
-			expect(Object.keys(context)).not.toContain('approvalMode');
-			expect(context.enforceAdminMcpPermissions).toBe(false);
-			expect(fields.approvalModeService.resolveMode).toHaveBeenCalledWith(user, false);
-			expect(fields.approvalReviewerFactory.create).not.toHaveBeenCalled();
 		});
 
 		it.each(['control', 'variant'])(
@@ -566,15 +576,11 @@ describe('AssistantTurnEnvironmentFactory', () => {
 
 		it('keeps the MCP settings of a user who picked Manual', async () => {
 			const { factory, fields } = createSetupFactory();
-			fields.adapterService.resolveExperimentGates.mockResolvedValue({
-				...(await fields.adapterService.resolveExperimentGates()),
-				approvalModesEnabled: true,
-			});
 			fields.approvalModeService.resolveMode.mockReturnValue('manual');
 
 			const { context } = await factory.create(params, createRuntime());
 
-			expect(fields.approvalModeService.resolveMode).toHaveBeenCalledWith(user, true);
+			expect(fields.approvalModeService.resolveMode).toHaveBeenCalledWith(user);
 			expect(context.approvalMode).toBe('manual');
 			expect(context.enforceAdminMcpPermissions).toBe(false);
 			expect(fields.approvalReviewerFactory.create).not.toHaveBeenCalled();
@@ -582,10 +588,6 @@ describe('AssistantTurnEnvironmentFactory', () => {
 
 		it('creates the Auto mode reviewer for a user in Auto mode', async () => {
 			const { factory, fields } = createSetupFactory();
-			fields.adapterService.resolveExperimentGates.mockResolvedValue({
-				...(await fields.adapterService.resolveExperimentGates()),
-				approvalModesEnabled: true,
-			});
 			fields.approvalModeService.resolveMode.mockReturnValue('auto');
 			const runtime = createRuntime({ recordModelUsage: vi.fn(), recordAutoApproval: vi.fn() });
 
@@ -628,10 +630,6 @@ describe('AssistantTurnEnvironmentFactory', () => {
 
 		it('creates the Auto mode reviewer in a thread that builds an agent', async () => {
 			const { factory, fields } = createSetupFactory();
-			fields.adapterService.resolveExperimentGates.mockResolvedValue({
-				...(await fields.adapterService.resolveExperimentGates()),
-				approvalModesEnabled: true,
-			});
 			fields.approvalModeService.resolveMode.mockReturnValue('auto');
 			const runtime = createRuntime({
 				memory: mock<AssistantTurnRuntime['memory']>({
@@ -776,6 +774,36 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			});
 
 			await expect(factory.assertAssistantCreditsAvailable(user)).resolves.toBeUndefined();
+		});
+	});
+
+	describe('resolveSubAgentModel', () => {
+		it('stops before it resolves a model when the balance is used up', async () => {
+			const modelService = {
+				getCredits: vi.fn(async () => ({ creditsQuota: 800, creditsClaimed: 800 })),
+				resolveAgentModelConfig: vi.fn(),
+			};
+			const factory = createFactory({ modelService, logger: { debug: vi.fn() } });
+
+			await expect(factory.resolveSubAgentModel(user, 'thread-1')).rejects.toBeInstanceOf(
+				QuotaExhaustedStreamError,
+			);
+			expect(modelService.resolveAgentModelConfig).not.toHaveBeenCalled();
+		});
+
+		it('gives the main model, labeled with the thread, while credits are left', async () => {
+			const modelService = {
+				getCredits: vi.fn(async () => ({ creditsQuota: 800, creditsClaimed: 10 })),
+				resolveAgentModelConfig: vi.fn(async () => 'anthropic/claude-sonnet'),
+			};
+			const factory = createFactory({ modelService, logger: { debug: vi.fn() } });
+
+			await expect(factory.resolveSubAgentModel(user, 'thread-1')).resolves.toBe(
+				'anthropic/claude-sonnet',
+			);
+			expect(modelService.resolveAgentModelConfig).toHaveBeenCalledWith(user, {
+				threadId: 'thread-1',
+			});
 		});
 	});
 

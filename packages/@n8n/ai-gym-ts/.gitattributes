@@ -1,0 +1,3 @@
+# Reference data recorded from the Zig AI Gym. Collapsed in diffs.
+src/providers/*/golden.json linguist-generated
+src/providers/linear/mcp-tools.json linguist-generated

@@ -302,7 +302,6 @@ export async function getWorkflowDetails(
 		tags: toTagSummary(workflow.tags),
 		parentFolderId: workflow.parentFolder?.id ?? null,
 		description: workflow.description ?? undefined,
-		scopes,
 		canExecute,
 		...(hasPinData ? { pinnedItemCounts } : {}),
 		...(hasPinData && includePinData ? { pinData } : {}),

@@ -524,6 +524,22 @@ describe('AgentWakeService', () => {
 			}
 		});
 
+		it('returns no cues while a wake that another caller runs is active, and cues again after it', async () => {
+			const { service, jobRepository } = setup();
+			jobRepository.findWakeableUnconsumed.mockResolvedValue([makeJob({})]);
+			jobRepository.findRequestedStopIds.mockResolvedValue([]);
+
+			const during = await service.runAsActiveWake(
+				'thread-1',
+				async () => await service.getBackgroundUpdateCues('thread-1', `draft-chat:${user.id}`),
+			);
+			const after = await service.getBackgroundUpdateCues('thread-1', `draft-chat:${user.id}`);
+
+			expect(during).toEqual([]);
+			expect(after).toHaveLength(1);
+			expect(service.isWakeActive('thread-1')).toBe(false);
+		});
+
 		it('quotes job titles in per-job cues with stable IDs and includes the check rule once per batch', async () => {
 			const { service, jobRepository } = setup();
 			jobRepository.findWakeableUnconsumed.mockResolvedValue([
@@ -1239,6 +1255,9 @@ describe('AgentWakeService', () => {
 				message: 'The browser task is done',
 				hidden: true,
 				messageId: 'background-jobs:job-1',
+				backgroundJobSignal: {
+					tasks: [{ id: 'job-1', title: 'Research', kind: 'subagent', status: 'completed' }],
+				},
 			});
 			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
 			expect(orchestrator.executeForWake).not.toHaveBeenCalled();
