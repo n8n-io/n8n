@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue';
-import { N8nButton, N8nCombobox2, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nCombobox, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import {
@@ -111,7 +111,7 @@ onMounted(load);
 		</N8nText>
 
 		<template v-else>
-			<N8nCombobox2
+			<N8nCombobox
 				:model-value="selectedId"
 				:items="items"
 				:placeholder="
