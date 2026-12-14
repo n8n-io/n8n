@@ -20,6 +20,7 @@ import { ActivationErrorsService } from '@/activation-errors.service';
 import { isPolicyRefusal } from '@/policy/policy-violation.error';
 import { Publisher } from '@n8n/backend-services';
 import { formatNodeFailures } from '@/workflows/publication/format-node-failures';
+import { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
 import type {
 	FailedTriggerPublicationStatus,
 	PublicationResult,
@@ -66,6 +67,7 @@ export class PublicationStatusReporter {
 		private readonly publisher: Publisher,
 		private readonly triggerStatusRepository: WorkflowPublicationTriggerStatusRepository,
 		private readonly workflowPushNotifier: WorkflowPushNotifier,
+		private readonly lifecycleHooks: PublicationLifecycleHooks,
 	) {
 		this.logger = this.logger.scoped('workflow-publication');
 	}
@@ -79,6 +81,7 @@ export class PublicationStatusReporter {
 					type: 'workflowActivated',
 					data: { workflowId: record.workflowId, activeVersionId: record.publishedVersionId },
 				});
+				await this.lifecycleHooks.afterPublished(record);
 				return;
 			}
 
@@ -89,6 +92,7 @@ export class PublicationStatusReporter {
 					type: 'workflowDeactivated',
 					data: { workflowId: record.workflowId },
 				});
+				await this.lifecycleHooks.afterUnpublished(record);
 				return;
 			}
 
@@ -154,6 +158,8 @@ export class PublicationStatusReporter {
 				// As on 'failed': the stored/pushed message stays about activation.
 				this.surfaceTeardownFailures(result.teardownFailures);
 				await this.reportPartial(record, result.triggerStatuses, result.error);
+				// The version stays published, so this is an activation like a full success.
+				await this.lifecycleHooks.afterPublished(record);
 				return;
 			}
 		}

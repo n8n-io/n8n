@@ -14,6 +14,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { ActivationErrorsService } from '@/activation-errors.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
+import type { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
 import type { Push } from '@/push';
 import type {
 	PublicationResult,
@@ -39,6 +40,7 @@ describe('PublicationStatusReporter', () => {
 	const operationContext: OperationContext = {};
 	const workflowSharingService = mock<WorkflowSharingService>();
 	const workflowPushNotifier = new WorkflowPushNotifier(push, workflowSharingService);
+	const lifecycleHooks = mock<PublicationLifecycleHooks>();
 
 	const reporter = new PublicationStatusReporter(
 		logger,
@@ -50,6 +52,7 @@ describe('PublicationStatusReporter', () => {
 		publisher,
 		triggerStatusRepository,
 		workflowPushNotifier,
+		lifecycleHooks,
 	);
 
 	function makeRecord(
@@ -136,6 +139,69 @@ describe('PublicationStatusReporter', () => {
 				type: 'workflowActivated',
 				data: { workflowId: 'wf-1', activeVersionId: 'v-2' },
 			},
+		});
+	});
+
+	describe('lifecycle hooks', () => {
+		const activated: TriggerPublicationStatus = {
+			nodeId: 'a',
+			nodeName: 'Schedule',
+			status: 'activated',
+			triggerKind: 'in-memory',
+		};
+
+		test('completed runs the after-publish hooks once the record is completed', async () => {
+			const record = makeRecord();
+			await reporter.report(record, { type: 'completed', triggerStatuses: [activated] });
+
+			expect(lifecycleHooks.afterPublished).toHaveBeenCalledWith(record);
+			expect(outboxRepository.markCompleted.mock.invocationCallOrder[0]).toBeLessThan(
+				lifecycleHooks.afterPublished.mock.invocationCallOrder[0],
+			);
+			expect(lifecycleHooks.afterUnpublished).not.toHaveBeenCalled();
+		});
+
+		test('partial runs the after-publish hooks, because the version stays published', async () => {
+			const record = makeRecord();
+			await reporter.report(record, {
+				type: 'partial',
+				triggerStatuses: [
+					activated,
+					{
+						nodeId: 'b',
+						nodeName: 'Broken',
+						status: 'failed',
+						triggerKind: 'in-memory',
+						errorMessage: 'boom',
+					},
+				],
+				error: new Error('boom'),
+			});
+
+			expect(outboxRepository.markPartialSuccess).toHaveBeenCalled();
+			expect(lifecycleHooks.afterPublished).toHaveBeenCalledWith(record);
+		});
+
+		test('unpublished runs the after-unpublish hooks once the record is completed', async () => {
+			const record = makeRecord();
+			await reporter.report(record, { type: 'unpublished' });
+
+			expect(lifecycleHooks.afterUnpublished).toHaveBeenCalledWith(record);
+			expect(outboxRepository.markCompleted.mock.invocationCallOrder[0]).toBeLessThan(
+				lifecycleHooks.afterUnpublished.mock.invocationCallOrder[0],
+			);
+			expect(lifecycleHooks.afterPublished).not.toHaveBeenCalled();
+		});
+
+		test.each<PublicationResult>([
+			{ type: 'failed', error: new Error('registration failed') },
+			{ type: 'version-missing' },
+			{ type: 'skipped', reason: 'workflow-not-found' },
+		])('$type runs no lifecycle hook', async (result) => {
+			await reporter.report(makeRecord(), result);
+
+			expect(lifecycleHooks.afterPublished).not.toHaveBeenCalled();
+			expect(lifecycleHooks.afterUnpublished).not.toHaveBeenCalled();
 		});
 	});
 

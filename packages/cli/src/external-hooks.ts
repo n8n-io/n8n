@@ -139,6 +139,30 @@ type ExternalHooksMap = {
 		workflowContext: WorkflowHookContextService,
 		actor?: WorkflowLifecycleHookActor,
 	];
+	/**
+	 * Runs after the publication was applied, fully or partially, so the version
+	 * runs on the leader. Needs the workflow publication service, and runs on the
+	 * leader main. A failure is logged and does not change the publication status.
+	 * See `PublicationLifecycleHooks` for when it fires.
+	 */
+	'workflow.afterActivate': [
+		/** Published state: `activeVersionId`, the nodes and the connections belong to the running version. */
+		activatedWorkflow: IWorkflowBase,
+		workflowContext: WorkflowHookContextService,
+		actor?: WorkflowLifecycleHookActor,
+	];
+	/**
+	 * Runs after the unpublish was applied and the triggers stopped. Needs the
+	 * workflow publication service, and runs on the leader main. A failure is
+	 * logged and does not change the publication status. The actor is absent for
+	 * a system unpublish. See `PublicationLifecycleHooks` for when it fires.
+	 */
+	'workflow.afterDeactivate': [
+		/** Unpublished state (`active` is `false`), carrying the version that was deactivated. */
+		deactivatedWorkflow: IWorkflowBase,
+		workflowContext: WorkflowHookContextService,
+		actor?: WorkflowLifecycleHookActor,
+	];
 	'workflow.update': [
 		updatedWorkflow: IWorkflowBase,
 		workflowContext: WorkflowHookContextService,
