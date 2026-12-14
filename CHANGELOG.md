@@ -1,3 +1,29 @@
+## [2.50.10](https://github.com/n8n-io/n8n/compare/n8n@2.50.9...n8n@2.50.10) (2026-12-11)
+
+
+### Bug Fixes
+
+* **core, editor:** Log OAuth2 provider error details and show failure ([#46979](https://github.com/n8n-io/n8n/issues/46979)) ([28f5ce4](https://github.com/n8n-io/n8n/commit/28f5ce43a28d4be5e1fdd9fbb01c0d5da8fb9dc5))
+* **core, editor:** Remove the legacy expression fallback in the editor ([#47101](https://github.com/n8n-io/n8n/issues/47101)) ([4955848](https://github.com/n8n-io/n8n/commit/49558489b5e512057a37c64be89ace3104ec1970))
+* **core:** Stop an awaited sub-workflow when its parent is stopped ([#47023](https://github.com/n8n-io/n8n/issues/47023)) ([91bab6e](https://github.com/n8n-io/n8n/commit/91bab6eaeaee480d9845b44633fdfe8de0d45ac4))
+* **core:** Stop the sub-workflows of a waiting parent when it is stopped ([#47022](https://github.com/n8n-io/n8n/issues/47022)) ([d44073f](https://github.com/n8n-io/n8n/commit/d44073f84342a45673f83f636ae9a524ef498f17))
+* **core:** Upgrade cron-parser to 5.10.7 and cap cron expression ([#47106](https://github.com/n8n-io/n8n/issues/47106)) ([2b973d6](https://github.com/n8n-io/n8n/commit/2b973d6a0d654384e1800bbdba0ee39de74936ac))
+* **editor:** Keep native expression evaluation enabled when QuickJS ([#46847](https://github.com/n8n-io/n8n/issues/46847)) ([47d9d75](https://github.com/n8n-io/n8n/commit/47d9d75dd812cd3f1259f518c0058176a1571445))
+* **Microsoft SQL Node:** Update mssql to 12.8.4 and tedious to 20.4.4 ([#47004](https://github.com/n8n-io/n8n/issues/47004)) ([1623dba](https://github.com/n8n-io/n8n/commit/1623dbaedecf30efd3dc976e8ed8586bc6c15953))
+
+
+### Features
+
+* **core, editor:** Show preview not available when no expression ([#47059](https://github.com/n8n-io/n8n/issues/47059)) ([6487f39](https://github.com/n8n-io/n8n/commit/6487f3998e6628cdecab1fabe083c09804e81484))
+* **core:** Run a published agent as its service account ([#46992](https://github.com/n8n-io/n8n/issues/46992)) ([b98f12c](https://github.com/n8n-io/n8n/commit/b98f12c82d0828bf18825c8f9d74a009d1f21efb))
+* **core:** Send an audit event for each agent run ([#47007](https://github.com/n8n-io/n8n/issues/47007)) ([1bc2ea8](https://github.com/n8n-io/n8n/commit/1bc2ea8fbcbb6eee6bcaa47f87abd67069fdfbe1))
+
+
+### Performance Improvements
+
+* **core:** Evaluate $items() natively ([#47018](https://github.com/n8n-io/n8n/issues/47018)) ([5f4c838](https://github.com/n8n-io/n8n/commit/5f4c838df1367dc456804c1275aaac729e265d90))
+
+
 ## [2.50.9](https://github.com/n8n-io/n8n/compare/n8n@2.50.8...n8n@2.50.9) (2026-12-10)
 
 

@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-promotions",
-  "version": "0.4.9",
+  "version": "0.4.10",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
