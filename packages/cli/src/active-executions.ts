@@ -413,11 +413,9 @@ export class ActiveExecutions {
 	): Promise<string[]> {
 		// An execution is registered before its workflow execution is attached. To
 		// cancel inside that window records the execution as failed, not cancelled.
-		// A finishing execution has no node left to stop, and a cancel would replace its outcome.
-		const executionIds = this.getRunningExecutionIds().filter((executionId) => {
-			const execution = this.activeExecutions[executionId];
-			return execution.workflowExecution !== undefined && !execution.isFinishing;
-		});
+		const executionIds = this.getRunningExecutionIds().filter(
+			(executionId) => this.activeExecutions[executionId].workflowExecution !== undefined,
+		);
 
 		if (executionIds.length === 0) return executionIds;
 
@@ -432,12 +430,6 @@ export class ActiveExecutions {
 		await this.recordAsCancelled(executionIds, writeDeadlineMs);
 
 		return executionIds;
-	}
-
-	/** Mark an execution whose engine has run its last node and now saves the outcome. */
-	markAsFinishing(executionId: string) {
-		const execution = this.activeExecutions[executionId];
-		if (execution) execution.isFinishing = true;
 	}
 
 	/**

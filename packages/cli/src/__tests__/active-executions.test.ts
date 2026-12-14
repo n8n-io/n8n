@@ -1126,24 +1126,6 @@ describe('ActiveExecutions', () => {
 			expect(workflowExecution.cancel).toHaveBeenCalledTimes(1);
 			await expect(postExecute).rejects.toThrow(SystemShutdownExecutionCancelledError);
 		});
-
-		// Once the last node is done, a cancel stops nothing and only replaces the saved outcome.
-		test('Should not cancel an execution that is saving its outcome', async () => {
-			const executionId = await addExecutionWithStatus('running');
-			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
-			activeExecutions.markAsFinishing(executionId);
-
-			await expect(activeExecutions.cancelRunningExecutions()).resolves.toEqual([]);
-
-			expect(workflowExecution.cancel).not.toHaveBeenCalled();
-			expect(executionCancelService.markAsCanceled).not.toHaveBeenCalled();
-			// The drain still waits for the save to end.
-			expect(activeExecutions.getRunningExecutionIds()).toEqual([executionId]);
-		});
-
-		test('Should ignore a finishing mark for an execution it does not track', () => {
-			expect(() => activeExecutions.markAsFinishing('unknown')).not.toThrow();
-		});
 	});
 
 	// A worker at its drain deadline must not let a parent job start a new in-process run that

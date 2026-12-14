@@ -47,9 +47,6 @@ import { WebhookResponseRelay } from './webhook-response-relay';
 
 const DRAIN_POLL_INTERVAL_MS = 500;
 
-/** After the drain deadline the force exit is close, so the drain must notice a settled job sooner. */
-const DRAIN_POLL_INTERVAL_AFTER_DEADLINE_MS = 100;
-
 const DRAIN_LOG_INTERVAL_MS = 2 * Time.seconds.toMilliseconds;
 
 /** Share of the time left at the drain deadline that the cancellation write may use. */
@@ -362,7 +359,7 @@ export class ScalingService {
 				// Stryker disable next-line ConditionalExpression,EqualityOperator: poll cadence only; at 0 the sweep already ran
 				remainingBudgetMs > 0
 					? Math.max(1, Math.min(DRAIN_POLL_INTERVAL_MS, remainingBudgetMs))
-					: DRAIN_POLL_INTERVAL_AFTER_DEADLINE_MS;
+					: DRAIN_POLL_INTERVAL_MS;
 
 			await sleep(sleepMs);
 		}

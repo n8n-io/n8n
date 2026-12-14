@@ -1061,6 +1061,28 @@ describe('WorkflowExecuteAdditionalData', () => {
 				await vi.waitFor(() => expect(activeExecutions.finalizeExecution).toHaveBeenCalled());
 			});
 
+			it('unregisters a sub-workflow that failed to start before its outcome is saved', async () => {
+				processRunExecutionData.mockImplementationOnce(() => {
+					throw new Error('setup failed');
+				});
+				let finishSave = () => {};
+				vi.mocked(executionPersistence.saveExecutionOutcome).mockReturnValueOnce(
+					new Promise((resolve) => {
+						finishSave = () => resolve({ ended: true } as never);
+					}),
+				);
+
+				await runSubWorkflow(true);
+				await new Promise((resolve) => setTimeout(resolve, 0));
+
+				expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalled();
+				expect(activeExecutions.finalizeExecution).toHaveBeenCalledTimes(1);
+
+				finishSave();
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(activeExecutions.finalizeExecution).toHaveBeenCalledTimes(1);
+			});
+
 			it('starts the sub-workflow error workflow when the caller does not wait', async () => {
 				failCredentialCheck();
 

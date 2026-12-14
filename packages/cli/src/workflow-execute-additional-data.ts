@@ -960,6 +960,8 @@ async function startExecution(
 			fullExecutionData.workflowId = workflowData.id;
 		}
 
+		if (!isRefusedForShutdown) activeExecutions.finalizeExecution(executionId, fullRunData);
+
 		// The engine's own save may have finished the run already. Only the write that did records `ended`.
 		const saveFailure = async () => {
 			const { ended } = await Container.get(ExecutionPersistence).saveExecutionOutcome(
@@ -1013,9 +1015,9 @@ async function startExecution(
 			logUnrecordedFailure(recordError);
 		}
 
-		// Unregister only after the save: a draining process can exit as soon as nothing is
-		// registered, and a detached caller does not wait for this run.
-		activeExecutions.finalizeExecution(executionId, fullRunData);
+		// A draining worker can exit as soon as nothing is registered, and a detached caller
+		// does not wait for this run, so unregister a refused run only after its save.
+		if (isRefusedForShutdown) activeExecutions.finalizeExecution(executionId, fullRunData);
 
 		// The engine mutates `runData.executionData` in place, so a mid-run crash may leave
 		// credential flags on already-executed tasks.

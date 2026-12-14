@@ -776,12 +776,12 @@ describe('ScalingService', () => {
 					expect(activeExecutions.cancelRunningExecutions).toHaveBeenCalledTimes(1);
 
 					inProcessExecutionIds = ['exec-2'];
-					await vi.advanceTimersByTimeAsync(100);
+					await vi.advanceTimersByTimeAsync(500);
 
 					expect(hasStopped).toBe(false);
 					expect(activeExecutions.cancelRunningExecutions).toHaveBeenCalledTimes(2);
-					// Each sweep gives the write half of what is left of the window: 1.9s here.
-					expect(activeExecutions.cancelRunningExecutions).toHaveBeenNthCalledWith(2, 950);
+					// Each sweep gives the write half of what is left of the window: 1.5s here.
+					expect(activeExecutions.cancelRunningExecutions).toHaveBeenNthCalledWith(2, 750);
 
 					runningJobIds = [];
 					await vi.advanceTimersByTimeAsync(500);
@@ -795,26 +795,6 @@ describe('ScalingService', () => {
 							String(message).startsWith('Drain timeout reached'),
 						),
 					).toHaveLength(1);
-				});
-
-				// The force exit fires at the end of the window, so the drain must notice the job
-				// settle well before that, not one 500ms poll later.
-				it('should finish stopping soon after the job settles past the budget', async () => {
-					await setUpWorker(2);
-					inProcessExecutionIds = ['exec-1'];
-
-					let hasStopped = false;
-					const stopped = scalingService.stop().then(() => (hasStopped = true));
-
-					await vi.advanceTimersByTimeAsync(1_610);
-
-					expect(activeExecutions.cancelRunningExecutions).toHaveBeenCalledTimes(1);
-
-					runningJobIds = [];
-					await vi.advanceTimersByTimeAsync(389);
-
-					expect(hasStopped).toBe(true);
-					await stopped;
 				});
 
 				// A detached sub-workflow can outlive the job that started it.
