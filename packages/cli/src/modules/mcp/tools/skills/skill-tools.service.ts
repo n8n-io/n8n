@@ -22,7 +22,7 @@ import { z } from 'zod';
 import {
 	SkillService,
 	SkillSourceService,
-	SkillSyncFlagGate,
+	SkillSyncGate,
 	skillSourceReasonOf,
 	toSkillToolRefusal,
 	WorkflowsInSkillsFlagGate,
@@ -150,7 +150,7 @@ export class McpSkillToolsService {
 		private readonly telemetry: TelemetryProxy,
 		private readonly skillService: SkillService,
 		private readonly skillSourceService: SkillSourceService,
-		private readonly skillSyncFlagGate: SkillSyncFlagGate,
+		private readonly skillSyncGate: SkillSyncGate,
 		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
 	) {}
 
@@ -317,7 +317,7 @@ export class McpSkillToolsService {
 				}),
 		});
 
-		if (await this.skillSyncFlagGate.isEnabled(user)) this.registerSourceTools(registerTool, user);
+		if (this.skillSyncGate.isEnabled) this.registerSourceTools(registerTool, user);
 	}
 
 	private registerSourceTools(registerTool: RegisterToolFn, user: User) {

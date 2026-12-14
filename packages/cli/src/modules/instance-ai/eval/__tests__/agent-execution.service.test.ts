@@ -89,6 +89,11 @@ function setConfig(config: AgentJsonConfig) {
 		buildRuntime,
 	};
 	agentEvaluation.prepare.mockResolvedValue({ preparation });
+	agentEvaluation.evalBackgroundJobs.mockResolvedValue({
+		running: 0,
+		awaitingApproval: 0,
+		unreceived: [],
+	});
 }
 
 const seed = {
@@ -1006,6 +1011,45 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 				input: { document: { title: 'Research plan', items: [] } },
 				output: undefined,
 				error: 'SQLITE_CONSTRAINT: FOREIGN KEY constraint failed',
+				mocked: false,
+				interceptedRequests: [],
+			},
+		]);
+	});
+
+	it('uses dispatchedTool when call_tool entries already carry unwrapped input', async () => {
+		agentEvaluation.prepare.mockResolvedValue({
+			preparation: {
+				config: baseConfig,
+				tools: [{ name: 'log_shift_escalation', kind: 'workflow' }],
+				skippedFeatures: [],
+				buildRuntime,
+			},
+		});
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(
+				makeGenerateResult({
+					toolCalls: [
+						{
+							tool: 'call_tool',
+							dispatchedTool: 'log_shift_escalation',
+							input: { shift_id: 'SHIFT-204', details: { reason: 'timeout', summary: '12m' } },
+							output: { ok: true },
+						},
+					],
+				}),
+			),
+			close: vi.fn(),
+		});
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+		expect(result.toolCalls).toEqual([
+			{
+				tool: 'log_shift_escalation',
+				kind: 'workflow',
+				input: { shift_id: 'SHIFT-204', details: { reason: 'timeout', summary: '12m' } },
+				output: { ok: true },
 				mocked: false,
 				interceptedRequests: [],
 			},

@@ -10,7 +10,7 @@ import type { SkillSourceRepository } from '../database/repositories/skill-sourc
 import type { SkillRepository } from '../database/repositories/skill.repository';
 import { SkillSourceReadError } from '../errors/skill-source-read.error';
 import type { SkillAccessService } from '../services/skill-access.service';
-import type { SkillSyncFlagGate } from '../services/skill-sync-flag-gate';
+import type { SkillSyncGate } from '../services/skill-sync-gate';
 import { SkillSourceBackoff } from '../services/skill-source-backoff';
 import { SkillSyncService } from '../services/skill-sync.service';
 import type { SkillsTelemetry } from '../services/skills-telemetry.service';
@@ -18,7 +18,7 @@ import type { SkillSourceClient } from '../sources/skill-source-client';
 import type { SkillSourceClientRegistry } from '../sources/skill-source-client-registry.service';
 
 describe('SkillSyncService', () => {
-	const flagGate = mock<SkillSyncFlagGate>();
+	const skillSyncGate = mock<SkillSyncGate>({ isEnabled: true });
 	const access = mock<SkillAccessService>();
 	const sources = mock<SkillSourceRepository>();
 	const skills = mock<SkillRepository>();
@@ -26,11 +26,10 @@ describe('SkillSyncService', () => {
 	const txRunner = mock<TransactionRunner>();
 	const service = new SkillSyncService(
 		mock(),
-		flagGate,
+		skillSyncGate,
 		access,
 		sources,
 		skills,
-		mock(),
 		mock(),
 		mock(),
 		mock(),
@@ -136,10 +135,9 @@ describe('SkillSyncService', () => {
 			clients.get.mockReturnValue(client);
 			const sync = new SkillSyncService(
 				mock(),
-				flagGate,
+				skillSyncGate,
 				access,
 				sources,
-				mock(),
 				mock(),
 				clients,
 				mock(),
