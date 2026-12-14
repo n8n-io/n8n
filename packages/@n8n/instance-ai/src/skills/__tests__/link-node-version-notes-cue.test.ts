@@ -34,6 +34,8 @@ describe('link-node-version-notes cue', () => {
 		'Downgrade the If node to version 2.3',
 		'Change the Set node version to 3.4',
 		'Update the Set node version',
+		'Bump the HTTP Request node to v4',
+		'Bump the Set node to the latest version',
 	])('tells the agent to look up the node docs for "%s"', async (request) => {
 		const cue = (await cuesFor(request)).find(({ id }) => id === CUE_ID);
 
