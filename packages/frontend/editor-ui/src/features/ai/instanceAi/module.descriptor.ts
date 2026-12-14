@@ -34,6 +34,7 @@ import { resolveFirstLanding } from '@/experiments/buildManuallyByDefault/landin
 // Experiment cleanup (151_force_first_workflow)
 import { FORCE_FIRST_WORKFLOW_ROUTE } from '@/experiments/forceFirstWorkflow/constants';
 import { useForceFirstWorkflowStore } from '@/experiments/forceFirstWorkflow/stores/forceFirstWorkflow.store';
+import { isSampleMode } from '@/experiments/forceFirstWorkflow/workflows/sampleMode';
 // EOF Experiment cleanup
 import {
 	useInstanceAiAvailable,
@@ -220,7 +221,7 @@ export const InstanceAiModule = defineFrontendModule({
 						// Experiment cleanup (151_force_first_workflow)
 						// An eligible treatment user builds one first workflow before the assistant.
 						// The flow ends in the assistant, so whoever cannot use it yet keeps the old path.
-						if (useInstanceAiReady().value) {
+						if (useInstanceAiReady().value || isSampleMode()) {
 							const forceFirstWorkflowStore = useForceFirstWorkflowStore();
 							forceFirstWorkflowStore.trackExposure();
 							if (forceFirstWorkflowStore.shouldForceFlow)

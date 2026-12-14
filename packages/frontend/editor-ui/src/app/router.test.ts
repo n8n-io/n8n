@@ -38,6 +38,7 @@ import {
 	FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT,
 	FORCE_FIRST_WORKFLOW_ROUTE,
 } from '@/experiments/forceFirstWorkflow/constants';
+import { SAMPLE_MODE_STORAGE_KEY } from '@/experiments/forceFirstWorkflow/workflows/sampleMode';
 // EOF Experiment cleanup
 // Experiment cleanup (158_build_manually_by_default)
 import { LANDED_ON_CANVAS_STORAGE_KEY } from '@/experiments/buildManuallyByDefault/stores/buildManuallyByDefault.store';
@@ -574,6 +575,32 @@ describe('router', () => {
 				};
 
 				expect(await runRootRedirect()).toEqual({ name: VIEWS.NEW_WORKFLOW });
+			});
+		});
+
+		// The sample mode is for local development. It stands in for an eligible treatment user.
+		describe('force first workflow experiment, in the sample mode of local development', () => {
+			beforeEach(() => {
+				localStorage.clear();
+				setActivePinia(createPinia());
+				const freshSettingsStore = useSettingsStore();
+				freshSettingsStore.settings.activeModules = ['instance-ai'];
+				freshSettingsStore.moduleSettings = { 'instance-ai': { ...instanceAiModuleSettings } };
+				useRBACStore().setGlobalScopes(['instanceAi:message']);
+				localStorage.setItem(SAMPLE_MODE_STORAGE_KEY, 'true');
+			});
+
+			afterEach(() => localStorage.removeItem(SAMPLE_MODE_STORAGE_KEY));
+
+			test('sends the user to the flow without the flag, and on every visit to /', async () => {
+				expect(await runRootRedirect()).toEqual({ path: FORCE_FIRST_WORKFLOW_ROUTE });
+				expect(await runRootRedirect()).toEqual({ path: FORCE_FIRST_WORKFLOW_ROUTE });
+			});
+
+			test('reaches the flow without an assistant', async () => {
+				useSettingsStore().settings.activeModules = [];
+
+				expect(await runRootRedirect()).toEqual({ path: FORCE_FIRST_WORKFLOW_ROUTE });
 			});
 		});
 		// EOF Experiment cleanup
