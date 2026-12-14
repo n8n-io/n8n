@@ -11,7 +11,10 @@ vi.mock('@n8n/ai-utilities', () => ({
 }));
 
 import type { EvaluationConfig } from '@n8n/db';
-import type { UpsertEvaluationConfigInput } from '@n8n/instance-ai';
+import type {
+	EvaluationConfigLlmJudgeMetricInput,
+	UpsertEvaluationConfigInput,
+} from '@n8n/instance-ai';
 
 import {
 	buildEvaluationConfigDto,
@@ -19,23 +22,23 @@ import {
 	evaluationConfigToSummary,
 } from '../instance-ai.adapter.service';
 
+const baseCorrectnessMetric: EvaluationConfigLlmJudgeMetricInput = {
+	name: 'Correctness',
+	preset: 'correctness',
+	provider: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+	credentialId: 'cred-1',
+	model: 'gpt-4o',
+	outputType: 'numeric',
+	actualAnswer: '={{ $json.output }}',
+	expectedAnswer: '={{ $json.expected }}',
+};
+
 const baseCorrectness: UpsertEvaluationConfigInput = {
 	name: 'Answer quality',
 	startNodeName: 'Agent',
 	endNodeName: 'Agent',
 	dataTableId: 'dt-1',
-	metrics: [
-		{
-			name: 'Correctness',
-			preset: 'correctness',
-			provider: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
-			credentialId: 'cred-1',
-			model: 'gpt-4o',
-			outputType: 'numeric',
-			actualAnswer: '={{ $json.output }}',
-			expectedAnswer: '={{ $json.expected }}',
-		},
-	],
+	metrics: [baseCorrectnessMetric],
 };
 
 describe('buildEvaluationConfigDto', () => {
@@ -95,7 +98,7 @@ describe('buildEvaluationConfigDto', () => {
 	it('includes the prompt override only when provided', () => {
 		const withPrompt = buildEvaluationConfigDto({
 			...baseCorrectness,
-			metrics: [{ ...baseCorrectness.metrics[0], prompt: 'Rate from 0 to 1' }],
+			metrics: [{ ...baseCorrectnessMetric, prompt: 'Rate from 0 to 1' }],
 		});
 		expect(withPrompt.metrics[0]?.config).toMatchObject({ prompt: 'Rate from 0 to 1' });
 
@@ -135,6 +138,129 @@ describe('buildEvaluationConfigDto', () => {
 						model: 'claude-sonnet',
 						outputType: 'numeric',
 						actualAnswer: '={{ $json.output }}',
+					},
+				],
+			}),
+		).toThrow();
+	});
+
+	it('maps deterministic categorization, string_similarity, tools_used, and expression metrics', () => {
+		const dto = buildEvaluationConfigDto({
+			name: 'Feedback triage deterministic',
+			startNodeName: 'AI Agent',
+			endNodeName: 'AI Agent',
+			dataTableId: 'dt-1',
+			metrics: [
+				{
+					type: 'categorization',
+					name: 'Category exact match',
+					actualAnswer: '={{ $json.output.category }}',
+					expectedAnswer: '={{ $json.expected_category }}',
+				},
+				{
+					type: 'string_similarity',
+					name: 'Summary similarity',
+					actualAnswer: '={{ $json.output.summary }}',
+					expectedAnswer: '={{ $json.expected_summary }}',
+				},
+				{
+					type: 'tools_used',
+					name: 'Tools coverage',
+					expectedTools: '={{ $json.expected_tools }}',
+					intermediateSteps: '={{ $json.intermediateSteps }}',
+				},
+				{
+					type: 'expression',
+					name: 'Search called check',
+					expression:
+						"={{ ($json.intermediateSteps ?? []).some(s => s.action?.tool === 'search') === $('Trigger').item.json.expect_search }}",
+					outputType: 'boolean',
+				},
+			],
+		});
+
+		expect(dto.metrics).toHaveLength(4);
+		expect(dto.metrics[0]).toMatchObject({
+			name: 'Category exact match',
+			type: 'categorization',
+			config: {
+				inputs: {
+					actualAnswer: '={{ $json.output.category }}',
+					expectedAnswer: '={{ $json.expected_category }}',
+				},
+			},
+		});
+		expect(dto.metrics[1]).toMatchObject({
+			name: 'Summary similarity',
+			type: 'string_similarity',
+			config: {
+				inputs: {
+					actualAnswer: '={{ $json.output.summary }}',
+					expectedAnswer: '={{ $json.expected_summary }}',
+				},
+			},
+		});
+		expect(dto.metrics[2]).toMatchObject({
+			name: 'Tools coverage',
+			type: 'tools_used',
+			config: {
+				inputs: {
+					expectedTools: '={{ $json.expected_tools }}',
+					intermediateSteps: '={{ $json.intermediateSteps }}',
+				},
+			},
+		});
+		expect(dto.metrics[3]).toMatchObject({
+			name: 'Search called check',
+			type: 'expression',
+			config: {
+				expression:
+					"={{ ($json.intermediateSteps ?? []).some(s => s.action?.tool === 'search') === $('Trigger').item.json.expect_search }}",
+				outputType: 'boolean',
+			},
+		});
+		for (const metric of dto.metrics) {
+			expect(metric.id).toBeTruthy();
+		}
+	});
+
+	it('maps a mixed config with both deterministic and explicit llm_judge metrics', () => {
+		const dto = buildEvaluationConfigDto({
+			...baseCorrectness,
+			metrics: [
+				{
+					type: 'categorization',
+					name: 'Category exact match',
+					actualAnswer: '={{ $json.output.category }}',
+					expectedAnswer: '={{ $json.expected_category }}',
+				},
+				{
+					type: 'llm_judge',
+					name: 'Correctness',
+					preset: 'correctness',
+					provider: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+					credentialId: 'cred-1',
+					model: 'gpt-4o',
+					outputType: 'numeric',
+					actualAnswer: '={{ $json.output.reply }}',
+					expectedAnswer: '={{ $json.expected_reply }}',
+				},
+			],
+		});
+
+		expect(dto.metrics.map((metric) => metric.type)).toEqual(['categorization', 'llm_judge']);
+	});
+
+	it('rejects a deterministic metric with an empty required input', () => {
+		expect(() =>
+			buildEvaluationConfigDto({
+				...baseCorrectness,
+				metrics: [
+					{
+						type: 'categorization',
+						name: 'Category exact match',
+						actualAnswer: '={{ $json.output.category }}',
+						expectedAnswer: '',
 					},
 				],
 			}),

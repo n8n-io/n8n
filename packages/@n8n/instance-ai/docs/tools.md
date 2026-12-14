@@ -1352,7 +1352,7 @@ plain text / markdown → passthrough.
 Manage config-based evaluations without adding evaluation nodes to the canvas.
 The tool is registered only when `evaluationConfigService` is available. A
 config links a workflow start node, end node, Data Table dataset, and one or
-more judged metrics.
+more metrics (LLM-judged or deterministic).
 
 | Action | Required fields | Result and behavior |
 |--------|-----------------|---------------------|
@@ -1364,9 +1364,16 @@ more judged metrics.
 | `delete` | `workflowId`, `configId` | Suspends for destructive approval, then returns `{ success }` or a denial. |
 
 The config fields are `name`, `startNodeName`, `endNodeName`, `dataTableId`, and
-`metrics`. Each metric requires `name`, `preset`, `credentialId`, `model`, and
-`actualAnswer`; it can also set `provider`, `outputType`, `userQuery`,
-`expectedAnswer`, and `prompt`.
+`metrics`. Each metric selects a `type`:
+
+- `llm_judge` (default when `type` is omitted): requires `name`, `preset`,
+  `credentialId`, `model`, and `actualAnswer`; optional `provider`,
+  `outputType`, `userQuery`, `expectedAnswer`, and `prompt`.
+- `categorization` / `string_similarity`: requires `name`, `actualAnswer`, and
+  `expectedAnswer`.
+- `tools_used`: requires `name`, `expectedTools`, and `intermediateSteps`.
+- `expression`: requires `name` and `expression`; optional `outputType`
+  (defaults to `numeric`).
 
 ---
 
