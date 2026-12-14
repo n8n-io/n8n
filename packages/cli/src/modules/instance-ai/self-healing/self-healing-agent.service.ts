@@ -1,4 +1,4 @@
-import { createScopedWorkspace, type ExecutionOptions, type Workspace } from '@n8n/agents';
+import { createScopedWorkspace, type FinishReason, type Workspace } from '@n8n/agents';
 import { getWorkspaceRoot } from '@n8n/agents/sandbox';
 import { applyBranchReadOnlyOverrides, type WorkflowSuggestionBaseline } from '@n8n/api-types';
 import { getN8nVersion, Logger } from '@n8n/backend-common';
@@ -16,10 +16,7 @@ import {
 import {
 	createInstanceAiTraceContext,
 	createSelfHealingAgent,
-	getSelfHealingResourceId,
-	orchestratorAgentId,
 	SELF_HEALING_PROFILE_VERSION,
-	streamAgentRun,
 	MAX_STEPS,
 	OutsideThreadProjectError,
 	type HelperUsageHook,
@@ -34,7 +31,6 @@ import {
 	type CreateSelfHealingAgentOptions,
 	type SelfHealingThreadMetadata,
 	type ServiceProxyConfig,
-	type StreamRunResult,
 } from '@n8n/instance-ai';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
@@ -46,15 +42,11 @@ import type { ProxyTokenManager } from '@/services/proxy-token-manager';
 import { AiUsageService } from '@/services/ai-usage.service';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 
-import { InProcessEventBus } from '../event-bus/in-process-event-bus';
 import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
 import { InstanceAiCreditService } from '../instance-ai-credit.service';
 import { InstanceAiErrorReporterService } from '../instance-ai-error-reporter.service';
 import { InstanceAiModelService } from '../instance-ai-model.service';
 import { InstanceAiSettingsService } from '../instance-ai-settings.service';
-import type { InstanceAiSandboxService } from '../sandbox/instance-ai-sandbox.service';
-import { TypeORMAgentMemory } from '../storage/typeorm-agent-memory';
-import type { InstanceAiTracingService } from '../tracing/instance-ai-tracing.service';
 import { WorkflowSuggestionService } from '../workflow-suggestions/workflow-suggestion.service';
 import { toWorkflowJSON } from '../workflow-json';
 import { SelfHealingExecutionReferenceService } from './self-healing-execution-reference.service';
@@ -67,10 +59,11 @@ import type {
 import { SelfHealingConfigurationService } from './self-healing-configuration.service';
 
 type HostedPersistence = NonNullable<CreateSelfHealingAgentOptions['persistence']>;
-type RunFacts = Pick<
-	StreamRunResult,
-	'status' | 'error' | 'usage' | 'finishReason' | 'stepCount'
-> & { agentRunId?: string };
+type RunFacts = Pick<SelfHealingRunResult, 'status' | 'error' | 'finishReason'> & {
+	usage?: RunTokenUsage;
+	stepCount?: number;
+	agentRunId?: string;
+};
 type Targets = Map<string, WorkflowSuggestionBaseline>;
 type Admission = { baseline: WorkflowSuggestionBaseline } | { refusal: string };
 type CandidateFile = { baseline: WorkflowSuggestionBaseline; filePath: string };
@@ -82,42 +75,13 @@ type ProxyRunConfig = {
 	proxyBaseUrl?: string;
 };
 
-export type SelfHealingRunOptions = {
-	threadId: string;
-	runId: string;
-	messageGroupId?: string;
+type HostedOptions = SelfHealingRunLifecycle & {
 	signal: AbortSignal;
-	sandbox: Pick<InstanceAiSandboxService, 'getOrCreateWorkspace' | 'destroySandbox'>;
-	tracing: Pick<
-		InstanceAiTracingService,
-		'registerTraceContext' | 'finalizeRunTracing' | 'finalizeMessageTraceRoot'
-	>;
 	createProxyRunConfig: () => Promise<ProxyRunConfig>;
 	assertCreditsAvailable: () => Promise<void>;
-	onActivity: () => void;
-	onFinalizing: () => void;
-	onComplete: SelfHealingRunLifecycle['onComplete'];
 	getAbortReason: () => string;
-	onFinish: (
-		result: Pick<SelfHealingRunResult, 'status' | 'reason' | 'finishReason'>,
-		modelId?: ModelConfig,
-		stream?: StreamRunResult,
-	) => void;
-};
-
-type HostedOptions = Pick<
-	SelfHealingRunOptions,
-	| 'threadId'
-	| 'runId'
-	| 'signal'
-	| 'createProxyRunConfig'
-	| 'assertCreditsAvailable'
-	| 'onComplete'
-	| 'getAbortReason'
-> & {
 	getWorkspace: (context: InstanceAiContext) => Promise<Workspace | undefined>;
 };
-type TurnOptions = HostedOptions | SelfHealingRunOptions;
 
 const MAX_SUB_WORKFLOW_TARGETS = 10;
 const INVESTIGATION_MESSAGE = 'Investigate the failed execution using the execution tools.';
@@ -129,40 +93,17 @@ export class SelfHealingAgentService {
 		private readonly logger: Logger,
 		private readonly suggestions: WorkflowSuggestionService,
 		private readonly executions: SelfHealingExecutionReferenceService,
-		private readonly memory: TypeORMAgentMemory,
 		private readonly adapter: InstanceAiAdapterService,
 		private readonly models: InstanceAiModelService,
 		private readonly settings: InstanceAiSettingsService,
 		private readonly writeAccess: InstanceWriteAccessService,
 		private readonly aiUsage: AiUsageService,
 		private readonly credits: InstanceAiCreditService,
-		private readonly events: InProcessEventBus,
 		private readonly candidates: SelfHealingCandidateService,
 		private readonly errorReporter: InstanceAiErrorReporterService,
 		private readonly configurations: SelfHealingConfigurationService,
 		private readonly dependencies: WorkflowDependencyRepository,
 	) {}
-
-	assertEnabled(): void {
-		if (!this.config.instanceAi.workflowSuggestionsEnabled) {
-			throw new BadRequestError('Self-healing investigations are disabled.');
-		}
-	}
-
-	async execute(
-		input: SelfHealingRunInput,
-		options: SelfHealingRunOptions,
-	): Promise<SelfHealingRunResult> {
-		const prepared = await this.prepare(input, options);
-		if (prepared.failure) return prepared.failure;
-		let stream: StreamRunResult;
-		try {
-			stream = await this.streamLegacy(prepared, options);
-		} catch (error) {
-			return await prepared.settle({ status: 'errored', error });
-		}
-		return await prepared.settle(stream, stream);
-	}
 
 	async prepareHostedTurn(
 		input: SelfHealingRunInput,
@@ -170,11 +111,10 @@ export class SelfHealingAgentService {
 		persistence: HostedPersistence,
 	): Promise<SystemAgentTurnHandle> {
 		const prepared = await this.prepare(input, options, persistence);
-		if (prepared.failure) throw prepared.failure.error;
 		const { agent, message, tracing, runOptions } = prepared;
 		let steps = 0;
 		let usage: RunTokenUsage | undefined;
-		let finishReason: StreamRunResult['finishReason'];
+		let finishReason: FinishReason | undefined;
 		return {
 			agent,
 			input: message,
@@ -218,16 +158,14 @@ export class SelfHealingAgentService {
 
 	private async prepare(
 		input: SelfHealingRunInput,
-		options: TurnOptions,
-		persistence?: HostedPersistence,
+		options: HostedOptions,
+		persistence: HostedPersistence,
 	) {
 		input = { ...input, baseline: structuredClone(input.baseline) };
 		let user = input.user;
 
 		const { baseline, executionId } = input;
 		const { threadId, runId, signal } = options;
-		const legacy = 'sandbox' in options ? options : undefined;
-		const messageGroupId = legacy?.messageGroupId;
 		const startedAt = Date.now();
 
 		const metadata: SelfHealingThreadMetadata = {
@@ -239,7 +177,7 @@ export class SelfHealingAgentService {
 			},
 			profileVersion: SELF_HEALING_PROFILE_VERSION,
 		};
-		const resourceId = getSelfHealingResourceId(user.id);
+
 		const messageId = nanoid();
 
 		let tracing: InstanceAiTraceContext | undefined;
@@ -267,12 +205,12 @@ export class SelfHealingAgentService {
 		};
 
 		let prepared: Awaited<ReturnType<SelfHealingAgentService['buildAgent']>> | undefined;
-		const settle = async (facts: RunFacts, stream?: StreamRunResult) => {
+		const settle = async (facts: RunFacts) => {
 			result.status = facts.status;
 			result.error = facts.error;
-			if (!stream && facts.error !== undefined)
+			if (facts.error !== undefined)
 				result.reason = sanitizeErrorDetail(getErrorMessage(facts.error), 1000);
-			if (prepared && (stream || !legacy)) {
+			if (prepared) {
 				const { context } = prepared;
 				result.finishReason = facts.finishReason;
 				result.usage.turns = facts.stepCount ?? null;
@@ -294,8 +232,7 @@ export class SelfHealingAgentService {
 					result.reason = 'unexpected_suspension';
 				}
 			}
-			// Model work has stopped. The final charge must not cancel result persistence.
-			legacy?.onFinalizing();
+
 			result.usage.durationSeconds = (Date.now() - startedAt) / 1000;
 			result.tokenUsage = facts.usage?.usage;
 
@@ -353,37 +290,10 @@ export class SelfHealingAgentService {
 				throw error;
 			} finally {
 				// A successful completion has committed. A later abort cannot undo that result.
-				try {
-					await this.finish(result, stream, tracing, modelId, options);
-				} finally {
-					if (legacy)
-						await legacy.sandbox
-							.destroySandbox(threadId, 'thread_cleanup', user.id)
-							.catch((error: unknown) => {
-								this.logger.warn('Could not clear the self-healing workspace.', {
-									runId,
-									error: getErrorMessage(error),
-								});
-							});
-				}
+				await this.finishTrace(result, tracing, modelId);
 			}
-			return result;
 		};
 		try {
-			if (legacy) {
-				await this.memory.saveThreadWithProject(
-					{ id: threadId, resourceId, metadata },
-					baseline.projectId,
-				);
-
-				this.events.publish(threadId, {
-					type: 'run-start',
-					runId,
-					agentId: orchestratorAgentId(runId),
-					userId: user.id,
-					payload: { messageId, messageGroupId },
-				});
-			}
 			user = await this.validateInput(input);
 			signal.throwIfAborted();
 
@@ -403,7 +313,7 @@ export class SelfHealingAgentService {
 					helperClaims.push(claim);
 					await claim;
 				},
-				persistence?.memory ?? this.memory,
+				persistence.memory,
 			);
 			modelId = environment.modelId;
 			const { context, proxy, admit } = environment;
@@ -412,7 +322,7 @@ export class SelfHealingAgentService {
 				threadId,
 				runId,
 				messageId,
-				messageGroupId,
+
 				userId: user.id,
 				modelId,
 				input: { message: INVESTIGATION_MESSAGE },
@@ -427,16 +337,10 @@ export class SelfHealingAgentService {
 				n8nVersion: getN8nVersion(),
 				workflowSdkVersion: WORKFLOW_SDK_VERSION,
 			});
-			if (tracing && legacy) {
-				legacy.tracing.registerTraceContext(runId, threadId, tracing, messageGroupId);
-			}
 			context.tracing = tracing;
 
 			signal.throwIfAborted();
-			const workspace =
-				'getWorkspace' in options
-					? await options.getWorkspace(context)
-					: (await options.sandbox.getOrCreateWorkspace(threadId, user, context))?.workspace;
+			const workspace = await options.getWorkspace(context);
 			if (!workspace) throw new UnexpectedError('The self-healing workspace is unavailable.');
 			const root = await getWorkspaceRoot(workspace);
 			context.workspace = createScopedWorkspace(workspace, root);
@@ -451,9 +355,10 @@ export class SelfHealingAgentService {
 				admit,
 			});
 
-			return { ...prepared, settle, metadata, resourceId, tracing, modelId };
+			return { ...prepared, settle, tracing, modelId };
 		} catch (error) {
-			return { failure: await settle({ status: signal.aborted ? 'cancelled' : 'errored', error }) };
+			await settle({ status: signal.aborted ? 'cancelled' : 'errored', error });
+			throw error;
 		}
 	}
 
@@ -528,7 +433,7 @@ export class SelfHealingAgentService {
 	private async prepareEnvironment(
 		input: SelfHealingRunInput,
 		targets: Targets,
-		options: TurnOptions,
+		options: HostedOptions,
 		onHelperUsage: HelperUsageHook,
 		threadMemory: InstanceAiContext['threadMemory'],
 	) {
@@ -698,10 +603,10 @@ export class SelfHealingAgentService {
 		admit,
 	}: {
 		input: SelfHealingRunInput;
-		options: TurnOptions;
+		options: HostedOptions;
 		context: InstanceAiContext;
 		modelId: ModelConfig;
-		persistence?: HostedPersistence;
+		persistence: HostedPersistence;
 		admit: (workflowId: string) => Promise<Admission>;
 	}) {
 		const { user, baseline, executionId } = input;
@@ -796,115 +701,33 @@ export class SelfHealingAgentService {
 		};
 	}
 
-	private async streamLegacy(
-		prepared: Exclude<
-			Awaited<ReturnType<SelfHealingAgentService['prepare']>>,
-			{ failure: SelfHealingRunResult }
-		>,
-		options: SelfHealingRunOptions,
-	) {
-		const { agent, message, metadata, resourceId, tracing } = prepared;
-		const { threadId, runId, signal } = options;
-		let reminded = false;
-		const onInputBoundary: ExecutionOptions['onInputBoundary'] = async ({
-			completing,
-			canContinue,
-		}) => {
-			if (!completing || !canContinue || reminded) return [];
-			const instruction = prepared.reminder();
-			if (!instruction) return [];
-			reminded = true;
-			return [
-				{
-					id: nanoid(),
-					createdAt: new Date(),
-					role: 'user',
-					content: [
-						{
-							type: 'text',
-							text: instruction.content,
-						},
-					],
-				},
-			];
-		};
-		const consume = async () => {
-			return await streamAgentRun(
-				agent,
-				message,
-				{
-					...prepared.runOptions,
-					onInputBoundary,
-					abortSignal: signal,
-					persistence: { resourceId, threadId, hostRunId: runId, hostMetadata: metadata },
-				},
-				{
-					threadId,
-					runId,
-					agentId: orchestratorAgentId(runId),
-					signal,
-					eventBus: this.events,
-					logger: this.logger,
-					onActivity: options.onActivity,
-				},
-			);
-		};
-
-		return tracing ? await tracing.withActiveSpan(tracing.actorRun, consume) : await consume();
-	}
-
-	private async finish(
+	private async finishTrace(
 		result: SelfHealingRunResult,
-		stream: StreamRunResult | undefined,
 		tracing: InstanceAiTraceContext | undefined,
 		modelId: ModelConfig | undefined,
-		options: TurnOptions,
 	): Promise<void> {
+		if (!tracing) return;
+		const status =
+			result.status === 'errored' || result.status === 'suspended' ? 'error' : result.status;
+		const metadata = { final_status: status, model_id: modelId };
 		try {
-			if ('onFinish' in options) options.onFinish(result, modelId, stream);
-		} catch (error) {
-			this.logger.warn('Could not report self-healing completion.', {
-				runId: result.runId,
-				error: getErrorMessage(error),
-			});
-		}
-
-		const finalization = {
-			status:
-				result.status === 'errored' || result.status === 'suspended' ? 'error' : result.status,
-			reason: result.reason ?? result.finishReason,
-			modelId,
-			outputs: { output: result.output, validationError: result.validationError },
-		} satisfies Parameters<InstanceAiTracingService['finalizeRunTracing']>[2];
-
-		if (!('tracing' in options)) {
-			if (!tracing) return;
-			const metadata = { final_status: finalization.status, model_id: modelId };
-			try {
-				for (const run of [tracing.actorRun, tracing.rootRun]) {
-					if (run.endTime) continue;
-					await tracing
-						.finishRun(run, {
-							outputs: finalization.outputs,
-							metadata,
-							...(finalization.status === 'error' ? { error: finalization.reason } : {}),
-						})
-						.catch((error: unknown) => {
-							this.logger.warn('Could not close a self-healing trace.', {
-								runId: result.runId,
-								error: getErrorMessage(error),
-							});
+			for (const run of [tracing.actorRun, tracing.rootRun]) {
+				if (run.endTime) continue;
+				await tracing
+					.finishRun(run, {
+						outputs: { output: result.output, validationError: result.validationError },
+						metadata,
+						...(status === 'error' ? { error: result.reason ?? result.finishReason } : {}),
+					})
+					.catch((error: unknown) => {
+						this.logger.warn('Could not close a self-healing trace.', {
+							runId: result.runId,
+							error: getErrorMessage(error),
 						});
-				}
-			} finally {
-				releaseTraceClient(tracing.rootRun.traceId);
+					});
 			}
-			return;
-		}
-		await options.tracing.finalizeRunTracing(result.runId, tracing, finalization);
-
-		if (tracing) {
-			await options.tracing.finalizeMessageTraceRoot(result.runId, tracing, finalization);
+		} finally {
+			releaseTraceClient(tracing.rootRun.traceId);
 		}
 	}
 }

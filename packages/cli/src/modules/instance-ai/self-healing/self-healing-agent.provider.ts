@@ -19,12 +19,13 @@ import { AssistantTurnEnvironmentFactory } from '../turn-setup/assistant-turn-en
 import { SelfHealingAgentService } from './self-healing-agent.service';
 import { SelfHealingConfigurationService } from './self-healing-configuration.service';
 import { SelfHealingInvestigationService } from './self-healing-investigation.service';
+import { SELF_HEALING_AGENT_ID } from './self-healing-run';
 
 /** One background turn per admitted investigation. Not registered for chat. */
 @Service()
 export class SelfHealingAgentProvider implements SystemAgentProvider<AssistantSandboxLease> {
 	readonly visibility = 'internal';
-	readonly agentId = 'self-healing';
+	readonly agentId = SELF_HEALING_AGENT_ID;
 	readonly name = 'Self-healing';
 
 	constructor(

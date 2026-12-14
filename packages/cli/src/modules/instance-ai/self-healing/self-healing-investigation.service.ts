@@ -7,7 +7,6 @@ import {
 	SharedWorkflowRepository,
 	TransactionRunner,
 	type OperationContext,
-	type User,
 } from '@n8n/db';
 import type { PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -110,7 +109,7 @@ export class SelfHealingInvestigationService {
 			return null;
 		}
 		// Only failures in watched workflows get here, so the locked setup read is rare.
-		if (!(await this.configurationService.hasAssistantSetup())) return null;
+		if (!(await this.configurationService.canStartInvestigation())) return null;
 		const skip = (reason: SkipReason) => {
 			this.trackEvaluated(input, reason, configuration);
 			return null;
@@ -150,13 +149,16 @@ export class SelfHealingInvestigationService {
 			if ('kind' in claimed) return claimed;
 			this.trackEvaluated(input, null, configuration, claimed);
 
-			// Return the investigation ID without waiting for the agent to finish.
-			void this.run(claimed, baseline, actor, configuration).catch((error: unknown) => {
-				this.logger.error('Self-healing investigation failed.', {
+			// Wait for durable admission, not for the investigation to finish.
+			try {
+				await this.runner.start(claimed, actor);
+			} catch (error) {
+				await this.failRun(claimed, error);
+				this.logger.error('Could not queue a self-healing investigation.', {
 					investigationId: claimed.id,
 					error,
 				});
-			});
+			}
 			return { kind: 'investigation', investigationId: claimed.id };
 		} catch (error) {
 			// A unique constraint error means that another main started this investigation.
@@ -314,37 +316,6 @@ export class SelfHealingInvestigationService {
 	private cooldownQuery({ workflowId, projectId }: StartInvestigation) {
 		const completedAfter = new Date(Date.now() - SELF_HEALING_CANNOT_FIX_COOLDOWN_MS);
 		return { workflowId, projectId, completedAfter };
-	}
-
-	private async run(
-		investigation: SelfHealingInvestigation,
-		baseline: WorkflowSuggestionBaseline,
-		user: User,
-		configuration: Pick<SelfHealingConfiguration, 'id' | 'includeSubWorkflows'>,
-	) {
-		let completedRun: SelfHealingRunResult | undefined;
-		try {
-			await this.runner.start(
-				{
-					user,
-					baseline,
-					configurationId: configuration.id,
-					includeSubWorkflows: configuration.includeSubWorkflows,
-					executionId: investigation.executionId,
-				},
-				{
-					threadId: investigation.threadId,
-					runId: investigation.runId,
-					onComplete: async (run, signal) => {
-						completedRun = run;
-						await this.handleRunCompletion(investigation, baseline, run, signal);
-					},
-				},
-			);
-		} catch (error) {
-			await this.failRun(investigation, error, completedRun);
-			throw error;
-		}
 	}
 
 	private async failRun(

@@ -283,7 +283,7 @@ export class AgentMessageQueueService {
 	/** Call after authorizing session access. Clear future turns before aborting the current turn. */
 	async prepareSessionStop(
 		threadId: string,
-		options: { preserveInput?: boolean } = {},
+		options: { preserveInput?: boolean; agentId?: string } = {},
 	): Promise<{
 		executionIds: string[];
 		queueIds: string[];
@@ -291,7 +291,9 @@ export class AgentMessageQueueService {
 	}> {
 		const result = await this.txRunner.run({}, async (ctx) => {
 			const thread = await this.threadRepository.lockById(threadId, ctx);
-			if (!thread) throw new NotFoundError('Session not found');
+			if (!thread || (options.agentId !== undefined && thread.agentId !== options.agentId)) {
+				throw new NotFoundError('Session not found');
+			}
 			const running = await this.executionRepository.findRunningByThread(threadId, ctx);
 			const pending = await this.repository.listPending(threadId, ctx);
 			await this.repository.discardPendingForSession(threadId, ctx);

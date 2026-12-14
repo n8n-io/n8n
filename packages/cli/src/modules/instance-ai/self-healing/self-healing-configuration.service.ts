@@ -5,7 +5,7 @@ import {
 	type SelfHealingStatusDto,
 	type UpdateSelfHealingConfigurationDto,
 } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { PostHogClient, RoleService, type RoleLoader, TelemetryProxy } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -30,6 +30,7 @@ import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { afterCommit, runInTransaction } from '../after-commit';
 import { InstanceAiSettingsService } from '../instance-ai-settings.service';
+import { SELF_HEALING_AGENT_ID } from './self-healing-run';
 import { SelfHealingConfiguration } from './database/self-healing-configuration.entity';
 import { SelfHealingConfigurationRepository } from './database/self-healing-configuration.repository';
 import { SelfHealingInvestigationRepository } from './database/self-healing-investigation.repository';
@@ -66,14 +67,13 @@ export class SelfHealingConfigurationService {
 		private readonly postHogClient: PostHogClient,
 		private readonly license: License,
 		private readonly instanceAiSettings: InstanceAiSettingsService,
+		private readonly modules: ModuleRegistry,
 	) {}
 
-	/** Tells whether new self-healing work can start now. */
+	/** Check feature access for both new work and saved results. */
 	async isEnabled(): Promise<boolean> {
 		if (!this.globalConfig.instanceAi.workflowSuggestionsEnabled) return false;
-		// Self-healing runs through the n8n Assistant. This check reads no database, so the
-		// settings and each failed execution can call it. Creating or enabling a
-		// configuration also checks the Assistant setup.
+		// Do not read the setup from the database for every failed execution.
 		if (!this.instanceAiSettings.isInstanceAiEnabled()) return false;
 		if (this.globalConfig.deployment.type !== 'cloud') {
 			// Self-healing is not available on self-hosted Enterprise yet.
@@ -86,11 +86,17 @@ export class SelfHealingConfigurationService {
 		return (await this.postHogClient.getFeatureFlagForInstance(SELF_HEALING_FLAG)) === true;
 	}
 
-	/**
-	 * Tells whether the n8n Assistant setup is complete. This reads the Assistant setup
-	 * from the database, so call it only when a run is about to start or a user saves a
-	 * configuration.
-	 */
+	/** Only new runs need the registered provider. Saved configurations can outlive it. */
+	async canStartInvestigation(): Promise<boolean> {
+		if (!this.modules.isActive('agents')) return false;
+		const { SystemAgentRegistrationService } = await import(
+			'@/modules/agents/system-agents/system-agent-registration.service.js'
+		);
+		if (!Container.get(SystemAgentRegistrationService).isRegistered(SELF_HEALING_AGENT_ID))
+			return false;
+		return await this.hasAssistantSetup();
+	}
+
 	async hasAssistantSetup(): Promise<boolean> {
 		return await this.instanceAiSettings.isSetupCompleted();
 	}
@@ -411,7 +417,7 @@ export class SelfHealingConfigurationService {
 	private async cancelInvestigations(threadIds: string[]) {
 		for (const threadId of threadIds) {
 			try {
-				// Selection cleanup and saved reviews do not need the Assistant runtime.
+				// Selection cleanup and saved reviews do not need the Agents runtime.
 				const { SelfHealingRunner } = await import('./self-healing-runner.service.js');
 				await Container.get(SelfHealingRunner).cancel(threadId);
 			} catch (error) {

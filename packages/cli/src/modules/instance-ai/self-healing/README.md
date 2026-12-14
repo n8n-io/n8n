@@ -17,13 +17,12 @@ Worker and webhook processes wait for relay publication before the hook returns.
 Main processes start admission in the background after the execution save finishes.
 Admission does not delay execution completion and can be lost during shutdown.
 Main processes call the investigation service. Each workflow can have one unfinished investigation
-or open result. Different workflows can have investigations at the same time, subject to the
-existing Assistant concurrency limits. The database claim prevents duplicate investigations.
+or open result. Different workflows can have investigations at the same time, subject to Agents queue limits. The database claim prevents duplicate investigations.
 The agent runs in the background after admission.
 
 `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED` defaults to `true`. Set it to `false` on each process before startup to turn off investigations and review routes.
-The Assistant runtime loads only on main processes.
-If a notification is lost or an Assistant concurrency limit refuses the run, no retry is queued.
+The main process registers the internal provider when the Agents module loads. The Assistant chat runtime flag does not control registration.
+If a notification is lost or admission fails, the producer does not retry it.
 A later eligible production failure can start a new investigation. Free capacity alone does not start one.
 Trigger errors do not interrupt execution completion or normal error workflows.
 There is no catch-up queue or recovery of agent output that failed to save.
@@ -67,14 +66,13 @@ Leaving the project does not delete those records or necessarily remove globally
 The user who re-enables self-healing becomes the background user for new investigations.
 Re-enablement does not change the background user recorded on an existing investigation.
 
-The producer asks `SelfHealingRunner` to start the run with its stored thread and run IDs.
-The runner uses the Assistant lifecycle to start and cancel runs and detect interruptions.
-The investigation service owns the claim and saves the result before the workspace closes.
+SelfHealingRunner creates one Agents thread per investigation and queues one hidden turn.
+The investigation run ID identifies the message. Agents assigns a separate execution ID.
+Only the investigation ID goes into the turn options. The producer returns after queue admission.
 
-`SelfHealingAgentProvider` is not registered yet. It prepares a single Agents turn from an
-investigation ID, not a chat prompt. It checks the thread owner, project, current configuration,
-failed execution, and published version again. The Agents runtime supplies memory and checkpoints.
-The provider settles the report before it releases the sandbox. Production still uses the runner above.
+SelfHealingAgentProvider checks the thread owner, project, current configuration,
+failed execution, and published version again. The investigation service saves the report before
+the provider releases and removes the sandbox.
 
 The backend binds `verify_candidate({ workflowId, filePath, validationOnly?, triggerNodeName?, inputData? })` to this investigation.
 It checks current access before it reads and compiles the candidate against the captured baseline.
@@ -124,21 +122,10 @@ A stale member or a pending suggestion of another result rolls back the whole gr
 Unknown usage measurements stay null. The invocation claims measured credits once.
 Callers must not claim those credits again.
 
-Each invocation has a separate thread under `ia-self-healing:<actorId>`.
-The database thread record keeps this resource identity for ownership and cleanup.
-SDK conversation history and checkpoints stay in process memory.
-Each invocation starts with empty conversation history.
-Run events remain in the database. These events can include text and tool results.
-Server metadata records the actor, project, workflow, and execution IDs.
-The conversation stays hidden from every user, including the actor.
-Account credit updates omit its thread ID and thread total.
-Deleting the actor also removes these internal threads.
-
-The host uses its existing admission limits, run registry, sandbox, tracing, and shutdown drain.
-An unexpected suspension stops the invocation.
-A crashed invocation becomes `crash_interrupted`. It cannot resume as ordinary chat.
-Workspace retention follows the existing sandbox lifecycle.
-The awaited completion hook saves the result before the host releases the run.
+Each invocation starts with empty conversation history. Agents stores the thread, messages,
+checkpoints, and execution records. The internal provider has no user-facing conversation,
+even for the actor. Account credit updates omit the thread ID and thread total.
+An interrupted investigation cannot resume as ordinary chat.
 
 `SelfHealingInvestigationService` owns admission, final candidate compilation, and acceptance.
 When parameter sharing is disabled, candidate source omits node parameters and verification is unavailable.
@@ -250,7 +237,7 @@ such reviewer, the configuration pauses.
 
 Pause stops new investigations and prevents results from being saved while paused.
 After an explicit pause commits, the service requests cancellation of its unfinished investigations.
-The Assistant runtime routes cancellation to local runs and runs on other main processes.
+Agents removes pending input and sends a stop request to the main process that owns the execution.
 Re-enabling permits future investigations. It does not resume canceled agents.
 Saved results remain available to assigned reviewers while the configuration is paused.
 
@@ -307,11 +294,13 @@ A repeated completion returns the saved result.
 A failed transaction releases the investigation claim. The report is not saved for retry.
 Changed baselines and lost access stop completion without creating a result.
 
-Startup releases interrupted claims after the interrupted-run sweep.
+At startup and during scheduled cleanup, the producer gives new claims two minutes to enter the queue.
+It keeps a claim while input is pending or an execution is running. If neither exists, it closes
+the unfinished investigation without a result. A failed status lookup leaves the claim for the next check.
 A separate scheduled task checks unfinished claims every minute, even when data pruning is disabled.
 Investigation cleanup failures do not block Assistant data pruning or temporary workflow cleanup.
 Investigation cleanup remains available when new investigations are disabled.
-Technical status and termination reasons stay in the existing Assistant run events.
+Agents records the execution status. Investigation telemetry records the termination reason.
 Completion releases the investigation claim. An open result then prevents new investigations.
 Apply, discard, dismissal, and outdated reconciliation use the existing suggestion lifecycle.
 Call `complete()` only for accepted investigation outcomes. Technical failures without an accepted result stay
