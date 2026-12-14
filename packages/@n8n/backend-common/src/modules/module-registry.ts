@@ -104,7 +104,6 @@ export class ModuleRegistry {
 		'scim',
 		'type-availability-policies',
 		'execution-ledger',
-		// execution-limits counts usage from the rows that execution-ledger records.
 		'execution-limits',
 	];
 
