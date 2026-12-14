@@ -1,0 +1,16 @@
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/world.test.ts
+  h_8a472ace01776f 5,37,138-157
+packages/@n8n/ai-gym-ts/src/providers/linear/world.ts
+  h_8a472ace01776f 148-151,179-196
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ca123beffd9a8142e5e1efea4f2774b89dad03e",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

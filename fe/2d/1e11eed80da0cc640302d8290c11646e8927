@@ -1,0 +1,105 @@
+packages/frontend/@n8n/design-system/src/components/AskAssistantButton/AskAssistantButton.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 8
+packages/frontend/@n8n/design-system/src/components/InlineAskAssistantButton/InlineAskAssistantButton.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 8
+packages/frontend/@n8n/design-system/src/components/N8nAiActivityStepGroup/AiActivityStepGroup.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 17
+packages/frontend/@n8n/design-system/src/components/CodeDiff/CodeDiff.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 7
+packages/frontend/@n8n/design-system/src/components/N8nSetupPanel/SetupPanel.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 17
+packages/frontend/@n8n/design-system/src/components/N8nSettingsLayout/SettingsLayout.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 16
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/messages/ToolMessage.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 8
+packages/frontend/@n8n/design-system/src/v2/components/TagsInput/TagsInput.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 15
+packages/frontend/@n8n/design-system/src/components/AskAssistantText/AssistantText.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 7
+packages/frontend/@n8n/design-system/src/components/AskAssistantAvatar/AssistantAvatar.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 7
+packages/frontend/@n8n/design-system/src/components/BlinkingCursor/BlinkingCursor.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 7
+packages/frontend/@n8n/design-system/src/components/N8nApprovalCard/ApprovalCard.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 8
+packages/frontend/@n8n/design-system/src/components/N8nChatMessage/ChatMessage.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 10
+packages/frontend/@n8n/design-system/src/components/N8nSettingsEnableRow/SettingsEnableRow.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 9
+packages/frontend/@n8n/design-system/src/components/N8nSettingsPageHeader/SettingsPageHeader.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 9
+packages/frontend/@n8n/design-system/src/components/N8nSettingsSection/SettingsSection.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 12
+packages/frontend/@n8n/design-system/src/components/N8nSetupConnection/SetupConnection.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 7
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/Combobox.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 305
+packages/frontend/@n8n/design-system/src/v2/components/Loading/Loading.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 8
+packages/frontend/@n8n/design-system/src/v2/components/Select/Select.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 38
+packages/frontend/@n8n/design-system/src/components/N8nChatScrollArea/ChatScrollArea.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 12
+packages/frontend/@n8n/design-system/src/v2/components/Tree/Tree.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 124
+packages/frontend/@n8n/design-system/src/components/N8nAttachments/Attachment/Attachment.stories.utils.ts
+  s_9660dbd3317682::t_984969e6b7cceb 1-17
+packages/frontend/@n8n/design-system/src/components/N8nChatActions/ChatActions.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 10
+packages/frontend/@n8n/design-system/src/components/N8nSettingsLayout/Examples.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 45
+packages/frontend/@n8n/design-system/src/components/N8nChatInput/ChatInput.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 21
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/messages/BlockMessage.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 7
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/AskAssistantChat.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 8
+packages/frontend/@n8n/design-system/src/components/N8nAttachments/Attachment/Attachment.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 8
+  s_9660dbd3317682::t_984969e6b7cceb 3,17,45
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRowConfigure/SettingsRowConfigure.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 7
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/messages/TextMessage.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 7
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRow/SettingsRow.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 16
+packages/frontend/@n8n/design-system/src/components/N8nChatToken/ChatToken.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 7
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRowButton/SettingsRowButton.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 8
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRowGroup/SettingsRowGroup.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 12
+packages/frontend/@n8n/design-system/src/v2/components/Tree/TreeNodeDefault.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 110
+packages/frontend/@n8n/design-system/src/components/N8nAiModelSelectorDropdown/AiModelSelectorDropdown.stories.ts
+  s_9660dbd3317682::t_d47ec3f64b6ac8 84
+  s_9660dbd3317682::t_b73e75f180f98d 69
+  s_9660dbd3317682::t_bd56fd69d227d4 46-49
+  s_9660dbd3317682::t_f89ddb39765034 42-45,122,144
+packages/frontend/@n8n/design-system/src/components/N8nAttachments/AttachmentGroup/AttachmentGroup.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 13
+  s_9660dbd3317682::t_984969e6b7cceb 6,33-34
+  s_9660dbd3317682::t_f74012be2366fc 67-68
+packages/frontend/@n8n/design-system/src/components/N8nSettingsSaveBar/SettingsSaveBar.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 28
+packages/frontend/@n8n/design-system/src/components/DateRangePicker/DateRangePicker.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 8
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/messages/RestoreVersionConfirm.stories.ts
+  s_9660dbd3317682::t_b73e75f180f98d 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fe2d1e11eed80da0cc640302d8290c11646e8927",
+  "prompts": {},
+  "sessions": {
+    "s_9660dbd3317682": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "655faf0f-4e6c-404e-81e1-a1ce81f589bb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
