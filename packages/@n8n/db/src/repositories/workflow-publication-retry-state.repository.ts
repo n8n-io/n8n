@@ -69,7 +69,8 @@ export class WorkflowPublicationRetryStateRepository extends BaseRepository<Work
 		await this.managerFor(ctx).update(
 			WorkflowPublicationRetryState,
 			{ workflowId, targetVersionId },
-			{ fromUserRequest: true },
+			// `updatedAt` is the retry clock, so the mark must not move it.
+			{ fromUserRequest: true, updatedAt: () => '"updatedAt"' },
 		);
 	}
 

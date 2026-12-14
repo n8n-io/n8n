@@ -1081,6 +1081,21 @@ describe('PublicationStatusReporter', () => {
 		},
 	);
 
+	// The partial result fires workflow.afterActivate itself, so a later retry must not fire it again.
+	test('partial user publish does not mark the retry note as from a user request', async () => {
+		await reporter.report(makeRecord({ reason: 'publish' }), {
+			type: 'partial',
+			triggerStatuses: [
+				{ nodeId: 'ok', nodeName: 'Running', status: 'activated', triggerKind: 'in-memory' },
+				failedRow('persisted'),
+			],
+			error: unreachable(),
+		});
+
+		expect(retryStateRepository.scheduleRetry).toHaveBeenCalled();
+		expect(retryStateRepository.markFromUserRequest).not.toHaveBeenCalled();
+	});
+
 	test('partial keeps a permanent failure suppressed', async () => {
 		await reporter.report(makeRecord(), {
 			type: 'partial',

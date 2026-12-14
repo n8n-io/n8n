@@ -48,6 +48,19 @@ describe('WorkflowPublicationRetryStateRepository', () => {
 			expect(await repository.findUserRequestRetryTarget(workflow.id)).toBe('version-1');
 		});
 
+		it('does not move the retry clock when it marks a note', async () => {
+			const workflow = await createWorkflow();
+			await repository.scheduleRetry(workflow.id, 'version-1');
+			const failedAt = new Date('2026-01-01T00:00:00.000Z');
+			await repository.update({ workflowId: workflow.id }, { updatedAt: failedAt });
+
+			await repository.markFromUserRequest(workflow.id, 'version-1');
+
+			const [note] = await repository.find();
+			expect(note.updatedAt).toEqual(failedAt);
+			expect(note.fromUserRequest).toBe(true);
+		});
+
 		it('ignores a note that no user request caused', async () => {
 			const workflow = await createWorkflow();
 			await repository.scheduleRetry(workflow.id, 'version-1');

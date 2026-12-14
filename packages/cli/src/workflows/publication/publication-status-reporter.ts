@@ -144,6 +144,15 @@ export class PublicationStatusReporter {
 						);
 					}
 					await this.updateRetryNote(record, result.error, ctx);
+					// The retry that applies this request then fires the lifecycle hook that this failure did not.
+					// A partial result fired it already, so only a failure marks the note.
+					if (isUserRequested(record)) {
+						await this.retryStateRepository.markFromUserRequest(
+							record.workflowId,
+							record.publishedVersionId,
+							ctx,
+						);
+					}
 					await this.outboxRepository.markFailed(record.id, result.error.message, ctx);
 				});
 				// An expected denial, already logged as a warning by the applier — the
@@ -186,14 +195,6 @@ export class PublicationStatusReporter {
 			);
 		} else {
 			await this.retryStateRepository.scheduleRetry(
-				record.workflowId,
-				record.publishedVersionId,
-				ctx,
-			);
-		}
-		// The retry that applies this request then fires the lifecycle hook that this failure did not.
-		if (isUserRequested(record)) {
-			await this.retryStateRepository.markFromUserRequest(
 				record.workflowId,
 				record.publishedVersionId,
 				ctx,

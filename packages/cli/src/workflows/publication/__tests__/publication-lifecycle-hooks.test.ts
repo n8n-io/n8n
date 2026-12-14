@@ -18,6 +18,7 @@ import type { ExternalHooks } from '@/external-hooks';
 import type { WorkflowHookContextService } from '@/workflow-hook-context.service';
 import {
 	isUserRequested,
+	LIFECYCLE_HOOK_SHUTDOWN_WAIT_MS,
 	LIFECYCLE_HOOK_TIMEOUT_MS,
 	PublicationLifecycleHooks,
 	type LifecycleHookCall,
@@ -426,12 +427,11 @@ describe('PublicationLifecycleHooks', () => {
 		test('stops waiting after the timeout and logs the workflows it leaves', async () => {
 			vi.useFakeTimers();
 			const hang = async () => await new Promise<void>(() => {});
-			// Each call times out on its own after the limit, so two calls outlast the shutdown wait.
 			hooks.dispatch(makeCall('wf-b', hang));
 			hooks.dispatch(makeCall('wf-b', hang));
 
 			const shutdown = hooks.shutdown();
-			await vi.advanceTimersByTimeAsync(LIFECYCLE_HOOK_TIMEOUT_MS);
+			await vi.advanceTimersByTimeAsync(LIFECYCLE_HOOK_SHUTDOWN_WAIT_MS);
 			await shutdown;
 
 			expect(logger.warn).toHaveBeenCalledWith(

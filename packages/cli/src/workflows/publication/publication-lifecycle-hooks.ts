@@ -28,6 +28,9 @@ export type LifecycleHookCall = {
 /** After this time, the next hook of the same workflow runs, and the slow hook keeps running. */
 export const LIFECYCLE_HOOK_TIMEOUT_MS = 30_000;
 
+/** Kept well below the default graceful shutdown timeout of 30s, which also covers the other handlers. */
+export const LIFECYCLE_HOOK_SHUTDOWN_WAIT_MS = 5_000;
+
 /**
  * Runs the `workflow.afterActivate` and `workflow.afterDeactivate` external
  * hooks once the outbox consumer applied a publication, so they see the final
@@ -46,8 +49,8 @@ export const LIFECYCLE_HOOK_TIMEOUT_MS = 30_000;
  * outside the lock: the calls of one workflow run in order, and a slow hook
  * does not delay the next publication. A hook failure or timeout is logged;
  * the publication status stays as it is. On shutdown, the queued calls get up
- * to {@link LIFECYCLE_HOOK_TIMEOUT_MS} to finish; calls that are still queued
- * then are lost.
+ * to {@link LIFECYCLE_HOOK_SHUTDOWN_WAIT_MS} to finish; calls that are still
+ * queued then are lost.
  */
 @Service()
 export class PublicationLifecycleHooks {
@@ -190,7 +193,7 @@ export class PublicationLifecycleHooks {
 
 		let timer: NodeJS.Timeout | undefined;
 		const timeout = new Promise<'timeout'>((resolve) => {
-			timer = setTimeout(() => resolve('timeout'), LIFECYCLE_HOOK_TIMEOUT_MS);
+			timer = setTimeout(() => resolve('timeout'), LIFECYCLE_HOOK_SHUTDOWN_WAIT_MS);
 		});
 		const outcome = await Promise.race([Promise.allSettled([...this.queues.values()]), timeout]);
 		clearTimeout(timer);
