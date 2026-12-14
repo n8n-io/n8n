@@ -28,6 +28,7 @@ describe('Test EmailSendV2, send operation', () => {
 			helpers: {
 				assertBinaryData: vi.fn(),
 				getBinaryDataBuffer: vi.fn(),
+				getSecureEgressFilter: vi.fn(),
 			},
 		} as unknown as Mocked<IExecuteFunctions>;
 		vi.clearAllMocks();

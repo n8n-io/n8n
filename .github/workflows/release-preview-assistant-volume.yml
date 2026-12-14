@@ -1,0 +1,88 @@
+name: 'Release: Preview Assistant volume'
+run-name: 'Preview Assistant volume (${{ inputs.release-tag || github.ref_name }}, ${{ inputs.architecture }})'
+
+on:
+  workflow_dispatch:
+    inputs:
+      release-tag:
+        description: 'Release tag (e.g. n8n@3.5.1). Leave blank for a checkout-only preview.'
+        required: false
+        type: string
+      architecture:
+        description: Linux architecture for the preview archive
+        type: choice
+        default: amd64
+        options: [amd64, arm64]
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    name: Prepare Assistant volume preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.source.outputs.version }}
+      source-image: ${{ steps.source.outputs.source-image }}
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
+    steps:
+      - name: Checkout sources for a branch preview
+        if: inputs.release-tag == ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select preview source
+        id: source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release-tag }}
+        run: |
+          if [[ -z "$RELEASE_TAG" ]]; then
+            version=$(node -p 'require("./packages/cli/package.json").version')
+            echo 'Checkout-only preview: this does not verify parity with a released image.' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$RELEASE_TAG" =~ ^n8n@[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+([.-][a-z0-9]+)*)?$ ]]; then
+            gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null
+            version=${RELEASE_TAG#n8n@}
+            repository=ghcr.io/n8n-io/n8n
+            digest=$(docker buildx imagetools inspect "$repository:$version" --raw | sha256sum | cut -d ' ' -f 1)
+            echo "source-image=$repository@sha256:$digest" >> "$GITHUB_OUTPUT"
+            echo "Release image: \`$repository@sha256:$digest\`." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Expected a version tag like n8n@3.5.1' >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build Instance AI and its dependencies
+        if: inputs.release-tag == ''
+        uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: pnpm exec turbo run build --filter=@n8n/instance-ai
+
+      - name: Stage Assistant volume inputs
+        if: inputs.release-tag == ''
+        run: node packages/packaging/recipes/assistant/stage-input.mjs "$RUNNER_TEMP/assistant-volume-input"
+
+      - name: Retain Assistant volume inputs
+        if: inputs.release-tag == ''
+        id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: assistant-volume-input-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/assistant-volume-input
+          include-hidden-files: true
+          if-no-files-found: error
+
+  build:
+    name: Build downloadable Assistant volume
+    needs: stage
+    uses: ./.github/workflows/release-build-volume-reusable.yml
+    with:
+      recipe: assistant
+      version: ${{ needs.stage.outputs.version }}
+      architecture: ${{ inputs.architecture }}
+      input-artifact: ${{ needs.stage.outputs.artifact }}
+      source-image: ${{ needs.stage.outputs.source-image }}

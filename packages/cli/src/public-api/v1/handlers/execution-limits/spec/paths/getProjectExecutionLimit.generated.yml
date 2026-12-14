@@ -1,0 +1,35 @@
+operationId: getProjectExecutionLimit
+tags:
+  - ExecutionLimits
+summary: 'Preview: Retrieve the execution limit of a project'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Returns the limit that applies to a project. A team project has `source` `policy` (a named policy, with its ID and name), `project` (its own limits), or `none`. A personal project uses the `personalProjects` scope policy: `policy` when that scope has one, otherwise `none`. Returns 404 for an unknown project.
+
+  Requires the `executionLimit:read` API key scope.
+x-required-scope: executionLimit:read
+parameters:
+  - schema:
+      type: string
+    required: true
+    description: The ID of the project
+    name: projectId
+    in: path
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/projectExecutionLimitDto.generated.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

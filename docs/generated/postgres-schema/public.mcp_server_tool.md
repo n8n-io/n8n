@@ -7,7 +7,7 @@
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | description | text | ''::text | false |  |  |  |
 | draftSource | varchar(16) | 'defaults'::character varying | false |  |  | Who wrote the tool text: an AI draft, the defaults of the target, or the builder |
-| id | uuid |  | false |  |  | UUIDv7, made by the application |
+| id | uuid |  | false | [public.mcp_server_tool_call](public.mcp_server_tool_call.md) |  | UUIDv7, made by the application |
 | kind | varchar(16) |  | false |  |  | What the tool runs: a workflow, a node, an agent, or a skill |
 | position | integer | 0 | false |  |  | Order of the tool in the server |
 | serverId | uuid |  | false |  | [public.mcp_server](public.mcp_server.md) |  |
@@ -46,6 +46,7 @@
 ```mermaid
 erDiagram
 
+"public.mcp_server_tool_call" }o--o| "public.mcp_server_tool" : "FOREIGN KEY (#quot;toolId#quot;) REFERENCES mcp_server_tool(id) ON DELETE SET NULL"
 "public.mcp_server_tool" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 
 "public.mcp_server_tool" {
@@ -60,6 +61,22 @@ erDiagram
   json toolData
   varchar_64_ toolName
   timestamp_3__with_time_zone updatedAt
+}
+"public.mcp_server_tool_call" {
+  varchar_255_ clientName
+  integer durationMs
+  text errorMessage
+  varchar_36_ executionId
+  integer id
+  varchar oauthClientId FK
+  uuid serverId FK
+  timestamp_3__with_time_zone startedAt
+  varchar_16_ status
+  varchar_36_ targetId
+  uuid toolId FK
+  varchar_16_ toolKind
+  varchar_64_ toolName
+  uuid userId FK
 }
 "public.mcp_server" {
   timestamp_3__with_time_zone createdAt

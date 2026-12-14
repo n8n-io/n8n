@@ -1,4 +1,5 @@
 import type { PromotionMissingDependency, PromotionMissingDependencyReason } from '@n8n/api-types';
+import type { CredentialUsageScope } from '@n8n/db';
 import type { IWorkflowSettings, WorkflowSettings } from 'n8n-workflow';
 
 import type {
@@ -27,6 +28,11 @@ export type ReferencedWorkflowState = {
 export type ApplyDependencyFacts = {
 	/** The package projects in which the user can create a credential. */
 	credentialProjectIds: ReadonlySet<string>;
+	/**
+	 * The credentials that the plan did not resolve and that this instance holds, with their usage
+	 * scope. The import tells only a user who can read all credentials that they exist.
+	 */
+	unusableCredentials: ReadonlyMap<string, CredentialUsageScope>;
 	/** The workflows that the Apply imports. The branch gives their state after the Apply. */
 	appliedWorkflowIds: ReadonlySet<string>;
 	/** The referenced workflows that the Apply deletes. A reference to one does not resolve after it. */

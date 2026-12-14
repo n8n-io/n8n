@@ -13,6 +13,7 @@ import { FolderService } from '@/services/folder.service';
 import type { ValidAgentConfigValidationResponse } from './agent-publish.service';
 import { AgentRunnableStateService, type AgentRunnableState } from './agent-runnable-state.service';
 import type { Agent } from './entities/agent.entity';
+import { hasN8nChatChannel } from './repositories/agent.repository';
 
 @Service()
 export class AgentResponseMapper {
@@ -142,7 +143,7 @@ export function mapAgentListItem(
 		name: agent.name ?? '',
 		projectId: agent.projectId ?? '',
 		parentFolderId: agent.parentFolderId ?? null,
-		project: mapProject(agent.project),
+		project: mapListProject(agent.project),
 		availableInMCP: agent.availableInMCP ?? false,
 		isArchived: agent.isArchived,
 		versionId: agent.versionId ?? null,
@@ -151,6 +152,7 @@ export function mapAgentListItem(
 		updatedAt: toIsoTimestamp(agent.updatedAt),
 		personalisation: agent.schema?.personalisation ?? null,
 		hasConfig: isPresent(agent.schema),
+		publishedIncludesN8nChat: hasN8nChatChannel(agent.activeVersion?.schema?.integrations),
 		...(agent.skillVersions === undefined ? {} : { skillVersions: agent.skillVersions }),
 		...(agent.folderPath === undefined ? {} : { folderPath: agent.folderPath }),
 	};
@@ -161,6 +163,18 @@ function mapProject(project: Agent['project']): AgentDto['project'] {
 		return null;
 	}
 	return { id: project.id, name: project.name, type: project.type };
+}
+
+function mapListProject(project: Agent['project']): AgentListItemDto['project'] {
+	if (!project?.id || !project.name || !isPresent(project.type)) {
+		return null;
+	}
+	return {
+		id: project.id,
+		name: project.name,
+		type: project.type,
+		icon: project.icon ?? null,
+	};
 }
 
 function mapActiveVersion(agent: Agent): AgentDto['activeVersion'] {

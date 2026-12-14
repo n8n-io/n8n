@@ -5,8 +5,8 @@
 declare module 'vue-agile';
 
 declare module 'markdown-it-footnote' {
-	import type MarkdownIt from 'markdown-it';
-	const footnotePlugin: MarkdownIt.PluginSimple;
+	import type { PluginSimple } from 'markdown-it';
+	const footnotePlugin: PluginSimple;
 	export default footnotePlugin;
 }
 

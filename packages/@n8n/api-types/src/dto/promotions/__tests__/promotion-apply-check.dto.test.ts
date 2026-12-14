@@ -59,10 +59,20 @@ describe('promotionMissingDependencySchema', () => {
 		},
 	);
 
-	it('requires a workflow that uses the dependency', () => {
+	it.each([
+		['variable', { kind: 'variable', id: undefined, credentialType: undefined }],
+		['workflow', { kind: 'workflow', credentialType: undefined }],
+	])('requires a workflow that uses a %s dependency', (_kind, overrides) => {
 		expect(
-			promotionMissingDependencySchema.safeParse({ ...credential, consumers: [] }).success,
+			promotionMissingDependencySchema.safeParse({ ...credential, ...overrides, consumers: [] })
+				.success,
 		).toBe(false);
+	});
+
+	it('accepts a credential that no workflow uses', () => {
+		const selected = { ...credential, consumers: [] };
+
+		expect(promotionMissingDependencySchema.parse(selected)).toEqual(selected);
 	});
 
 	it('accepts an entry that names the project of the dependency', () => {
@@ -144,7 +154,6 @@ describe('promotionDependencyWarningSchema', () => {
 		code: 'missing-on-source',
 		id: 'workflow2',
 		name: 'Notify',
-		blocking: false,
 		consumers,
 	};
 

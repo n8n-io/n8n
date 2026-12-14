@@ -33,6 +33,7 @@ test(
 					file: FILES.bullQueue,
 					target: 'prototype',
 					method: 'processJob',
+					where: [{ path: 'args.0', truthy: true }],
 					detail: { jobId: 'args.0.id', executionId: 'args.0.data.executionId' },
 				},
 				{

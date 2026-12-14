@@ -9,6 +9,7 @@ const credentialMocks = vi.hoisted(() => ({
 		value: {
 			anthropic: 'local-anthropic-credential',
 			openai: 'local-openai-credential',
+			ollama: 'saved-ollama-credential',
 		},
 	},
 	selectCredential: vi.fn(),
@@ -56,7 +57,7 @@ vi.mock('../components/AgentModelSelector.vue', () => ({
 			credentialModalAppendToBody: Boolean,
 			disabled: Boolean,
 		},
-		emits: ['change', 'select-credential'],
+		emits: ['change', 'select-credential', 'close'],
 	},
 }));
 
@@ -175,6 +176,35 @@ describe('AgentMemoryModelSetting', () => {
 						model: 'openai/gpt-5-mini',
 						credential: 'local-openai-credential',
 					},
+				},
+			},
+		});
+	});
+
+	it('remembers an Ollama credential only after selecting a memory model', async () => {
+		credentialMocks.selectCredential.mockClear();
+		const wrapper = mountSetting();
+		const selector = wrapper.getComponent({ name: 'AgentModelSelector' });
+
+		selector.vm.$emit('select-credential', 'ollama', 'new-ollama-credential');
+		await wrapper.vm.$nextTick();
+		expect(selector.props('credentials')).toMatchObject({ ollama: 'new-ollama-credential' });
+		selector.vm.$emit('close');
+		await wrapper.vm.$nextTick();
+		expect(selector.props('credentials')).toMatchObject({ ollama: 'saved-ollama-credential' });
+		expect(credentialMocks.selectCredential).not.toHaveBeenCalled();
+		expect(wrapper.emitted('update:config')).toBeUndefined();
+
+		selector.vm.$emit('select-credential', 'ollama', 'new-ollama-credential');
+		selector.vm.$emit('change', { provider: 'ollama', model: 'qwen3:8b' });
+		expect(credentialMocks.selectCredential).toHaveBeenCalledExactlyOnceWith(
+			'ollama',
+			'new-ollama-credential',
+		);
+		expect(wrapper.emitted('update:config')?.[0]?.[0]).toMatchObject({
+			memory: {
+				observationalMemory: {
+					observerModel: { model: 'ollama/qwen3:8b', credential: 'new-ollama-credential' },
 				},
 			},
 		});

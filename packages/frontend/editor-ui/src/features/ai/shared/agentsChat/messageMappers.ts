@@ -2,6 +2,7 @@ import {
 	APPROVAL_TOOL_NAME,
 	N8N_CHAT_ACTION_TOOL_NAME,
 	WAIT_TOOL_NAME,
+	cloudBrowserApprovalSchema,
 	instanceAiApprovalAskReasonSchema,
 	toolCallSimulationSchema,
 	type AgentBuilderOpenSuspension,
@@ -26,6 +27,7 @@ import { isDelegateSubAgentTool, isFailedDelegateOutput } from './delegateTool';
 import type { AgentsChatInteractionExtension } from './interactionRegistry';
 import { summariseToolCall } from './interactiveSummary';
 import { addReplyAttachments, newReplyAttachments } from './replyFiles';
+import { isToolInputValidationError, settleRejectedToolInputs } from './toolInputValidation';
 import { isPolicyRefusedToolOutput } from './toolPolicyRefusal';
 import { resolveToolCatalogCall } from './toolCatalogCall';
 import type {
@@ -146,6 +148,7 @@ export function parseApprovalInput(value: unknown): ApprovalInput | undefined {
 	if (value.type !== 'approval') return undefined;
 	if (typeof value.toolName !== 'string' || value.toolName.length === 0) return undefined;
 	const askReason = instanceAiApprovalAskReasonSchema.safeParse(value.askReason);
+	const cloudBrowserApproval = cloudBrowserApprovalSchema.safeParse(value);
 	return {
 		type: 'approval',
 		toolName: value.toolName,
@@ -157,6 +160,7 @@ export function parseApprovalInput(value: unknown): ApprovalInput | undefined {
 			: {}),
 		args: value.argumentsRedacted === true ? undefined : value.args,
 		...(askReason.success && { askReason: askReason.data }),
+		...(cloudBrowserApproval.success && { cloudBrowser: cloudBrowserApproval.data }),
 	};
 }
 
@@ -362,6 +366,7 @@ export function convertDbMessages(
 			} else if (part.type === 'tool-call' && part.toolName) {
 				let state: ToolCallState;
 				let output: unknown;
+				let inputRejected = false;
 				const canceled =
 					part.canceled === true ||
 					(msg.executionStatus === 'cancelled' &&
@@ -380,8 +385,9 @@ export function convertDbMessages(
 						state = TOOL_CALL_STATE.DONE;
 					}
 				} else if (part.state === 'rejected') {
-					state = TOOL_CALL_STATE.ERROR;
 					output = part.error;
+					inputRejected = isToolInputValidationError(part.toolName, part.error);
+					state = inputRejected ? TOOL_CALL_STATE.DONE : TOOL_CALL_STATE.ERROR;
 				} else if (canceled) {
 					state = TOOL_CALL_STATE.CANCELLED;
 					output = undefined;
@@ -404,6 +410,7 @@ export function convertDbMessages(
 					input: call.input,
 					...(output !== undefined && { output }),
 					...(canceled && { canceled }),
+					...(inputRejected && { inputRejected }),
 					state,
 					...(part.startTime !== undefined && { startTime: part.startTime }),
 					...(part.endTime !== undefined && { endTime: part.endTime }),
@@ -450,6 +457,9 @@ export function convertDbMessages(
 			...(msg.executionId ? { executionId: msg.executionId } : {}),
 			...(role === CHAT_MESSAGE_ROLE.ASSISTANT && msg.backgroundTaskSignal
 				? { backgroundJobSignal: msg.backgroundTaskSignal }
+				: {}),
+			...(role === CHAT_MESSAGE_ROLE.ASSISTANT && msg.guardrailStopCode
+				? { guardrailStopCode: msg.guardrailStopCode }
 				: {}),
 			...(Number.isFinite(createdAt) && { createdAt }),
 		};
@@ -555,5 +565,7 @@ export function applyOpenSuspensions(
 				: CHAT_MESSAGE_STATUS.SUCCESS;
 		}
 	}
+	// Last, so that a card that is no longer open on the backend does not count as a waiting run.
+	settleRejectedToolInputs(chat);
 	return chat;
 }
