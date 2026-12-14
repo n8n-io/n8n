@@ -158,6 +158,44 @@ describe('AppsService', () => {
 		expect(appRepository.createApp).not.toHaveBeenCalled();
 	});
 
+	it('lists apps scoped to the requested project', async () => {
+		const { service, appRepository } = createService();
+		const query = ListAppsQueryDto.parse({});
+		const app = mock<App>({
+			id: '11111111-1111-4111-8111-111111111111',
+			projectId: 'project-1',
+			name: 'App',
+			namespace: 'app',
+			draftVersionId: null,
+			publishedVersionId: null,
+			createdAt: new Date('2026-10-13T00:00:00.000Z'),
+			updatedAt: new Date('2026-10-13T00:00:00.000Z'),
+		});
+		appRepository.projectExists.mockResolvedValue(true);
+		appRepository.list.mockResolvedValue({ data: [app], count: 1 });
+
+		const response = await service.listApps('project-1', query);
+
+		expect(appRepository.projectExists).toHaveBeenCalledExactlyOnceWith('project-1', {});
+		expect(appRepository.list).toHaveBeenCalledExactlyOnceWith(['project-1'], query, {});
+		expect(response).toEqual({
+			data: [
+				{
+					id: '11111111-1111-4111-8111-111111111111',
+					projectId: 'project-1',
+					name: 'App',
+					namespace: 'app',
+					draftVersionId: null,
+					publishedVersionId: null,
+					publishedUrl: null,
+					createdAt: '2026-10-13T00:00:00.000Z',
+					updatedAt: '2026-10-13T00:00:00.000Z',
+				},
+			],
+			count: 1,
+		});
+	});
+
 	it('returns not found when listing apps in a missing project', async () => {
 		const { service, appRepository } = createService();
 		const query = ListAppsQueryDto.parse({});

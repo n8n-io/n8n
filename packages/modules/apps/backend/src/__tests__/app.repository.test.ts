@@ -78,6 +78,16 @@ describe('AppRepository', () => {
 		});
 
 		expect(txManager.findOneBy).toHaveBeenCalledTimes(4);
+		expect(txManager.findOneBy).toHaveBeenNthCalledWith(1, App, { id: appId });
+		expect(txManager.findOneBy).toHaveBeenNthCalledWith(2, App, {
+			id: appId,
+			projectId: 'project-1',
+		});
+		expect(txManager.findOneBy).toHaveBeenNthCalledWith(3, App, { namespace: 'sales' });
+		expect(txManager.findOneBy).toHaveBeenNthCalledWith(4, App, {
+			id: appId,
+			projectId: 'project-1',
+		});
 		expect(txManager.existsBy).toHaveBeenCalledExactlyOnceWith(Project, { id: 'project-1' });
 		expect(txManager.update).toHaveBeenCalledExactlyOnceWith(
 			App,
