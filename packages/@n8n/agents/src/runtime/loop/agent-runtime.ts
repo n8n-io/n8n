@@ -1341,10 +1341,17 @@ export class AgentRuntime {
 				userMessageId !== undefined && userMessageId === state.checkedUserMessageId;
 			const guardCtx = guardrails?.modelCallContext('turn', this.modelIdString, userInput);
 			if (guardrails && guardCtx) {
-				const stop = await guardrails.before(
-					guardCtx,
-					contentChecked ? { contentChecked: true } : undefined,
-				);
+				const checkingInput = !contentChecked && guardrails.hasBeforeModelHooks;
+				if (checkingInput) await sink.emitModelCheck?.('input', 'start');
+				let stop: GuardrailStop | undefined;
+				try {
+					stop = await guardrails.before(
+						guardCtx,
+						contentChecked ? { contentChecked: true } : undefined,
+					);
+				} finally {
+					if (checkingInput) await sink.emitModelCheck?.('input', 'end');
+				}
 				if (!contentChecked && userMessageId !== undefined) {
 					state.checkedUserMessageId = userMessageId;
 				}
@@ -1405,10 +1412,13 @@ export class AgentRuntime {
 			if (buffering) {
 				if (guardrails && guardCtx) {
 					guardCtx.input = modelOutputText(turn.newMessages);
-					const outcome: GuardrailModelCallOutcome | undefined = await guardrails.after(
-						guardCtx,
-						turn.usage,
-					);
+					await sink.emitModelCheck?.('output', 'start');
+					let outcome: GuardrailModelCallOutcome | undefined;
+					try {
+						outcome = await guardrails.after(guardCtx, turn.usage);
+					} finally {
+						await sink.emitModelCheck?.('output', 'end');
+					}
 					if (outcome && 'stop' in outcome) {
 						state.guardrailStop = outcome.stop;
 						await sink.releaseBufferedModelOutput?.({ action: 'block' });
