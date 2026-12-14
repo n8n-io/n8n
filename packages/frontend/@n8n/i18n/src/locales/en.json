@@ -1620,6 +1620,8 @@
 	"credentialEdit.credentialEdit.showMessage.title": "Credential deleted",
 	"credentialEdit.credentialEdit.showMessage.disconnected.title": "Account disconnected",
 	"credentialEdit.credentialEdit.testing": "Testing",
+	"credentialEdit.credentialEdit.testConnection": "Test connection",
+	"credentialEdit.credentialEdit.testConnection.restricted": "Can't test a restricted credential type",
 	"credentialEdit.credentialEdit.info.sharee": "Only {credentialOwnerName} can edit this connection",
 	"credentialEdit.credentialEdit.info.sharee.team": "Only users with credential edit permission can edit this connection",
 	"credentialEdit.credentialInfo.allowUseBy": "Allow use by",
