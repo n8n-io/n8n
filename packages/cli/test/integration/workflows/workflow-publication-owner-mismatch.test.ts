@@ -18,6 +18,7 @@ import {
 	WorkflowPublishedVersionRepository,
 	WorkflowRepository,
 } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import { ActiveWorkflowTriggers, ExternalSecretsProxy, InstanceSettings } from 'n8n-core';
@@ -32,6 +33,7 @@ import type {
 import { NodeConnectionTypes } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 import type { MockInstance } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
 import { ActiveExecutions } from '@/active-executions';
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
@@ -251,7 +253,7 @@ function refuseInProject(project: Project): void {
 	vi.spyOn(policyEnforcementService, 'enforceWorkflowPublish').mockImplementation(
 		async ({ projectId }) => {
 			if (projectId === project.id) throw POLICY_REFUSAL;
-			return {} as never;
+			return mock<PolicyCleared<'workflowPublish'>>();
 		},
 	);
 }
@@ -651,7 +653,8 @@ describe('owner mismatch on the leader (integration)', () => {
 		]);
 		vi.mocked(Container.get(WorkflowService).publishAsSystem).mockResolvedValue({
 			published: true,
-		} as never);
+			versionId: 'healed-version',
+		});
 		refuseInProject(newOwner);
 
 		await apply(workflow.id, brokenVersionId);
