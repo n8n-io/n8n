@@ -669,6 +669,11 @@ export interface AgentPersistedMessageDto {
 	 * so history renders the same error bubble the live stream showed.
 	 */
 	executionError?: string;
+	/**
+	 * Stop code when a model guardrail ended the turn (`guardrail.<kind>.<id>`).
+	 * The chat shows the guardrail callout. Budget stops do not use this field.
+	 */
+	guardrailStopCode?: string;
 	/** ISO timestamp of when this turn was recorded. Absent on older history. */
 	createdAt?: string;
 }

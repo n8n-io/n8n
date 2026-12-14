@@ -349,6 +349,7 @@ export function buildAgentPlanDisplayGroups(messages: ChatMessage[]): DisplayGro
 			!group.thinkingSegments.length &&
 			!group.budgetNotices.length &&
 			!group.guardrailNotices.length &&
+			!group.guardrailStopCode &&
 			!group.interactives.length &&
 			!group.hostEvents?.length
 		) {

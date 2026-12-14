@@ -9,10 +9,16 @@ import {
 	createCanvasNodeProvide,
 	createCanvasProvide,
 } from '@/features/workflows/canvas/__tests__/utils';
-import { CanvasNodeRenderType } from '../../../canvas.types';
+import { CanvasNodeRenderType } from '@/features/workflows/canvas/canvas.types';
 import { createPinia, setActivePinia, type Pinia } from 'pinia';
 import { EditorEnabledFeaturesKey, WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
 import { useFocusedNodesStore } from '@/features/ai/assistant/focusedNodes.store';
+import { useContextMenu } from '@/features/shared/contextMenu/composables/useContextMenu';
+import {
+	useWorkflowDocumentStore,
+	createWorkflowDocumentId,
+} from '@/app/stores/workflowDocument.store';
+import { createTestNode } from '@/__tests__/mocks';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 
@@ -175,20 +181,103 @@ describe('CanvasNodeToolbar', () => {
 		expect(emitted('delete')[0]).toEqual([]);
 	});
 
-	it('should emit "open:contextmenu" when overflow node button is clicked', async () => {
-		const { getByTestId, emitted } = renderComponent({
-			pinia,
-			global: {
-				provide: {
-					...createCanvasNodeProvide(),
-					...createCanvasProvide(),
+	describe('node actions dropdown', () => {
+		function renderMenu(readOnly = false, menuReadOnly = false, canvas = createCanvasProvide()) {
+			const workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId('menu-test'));
+			workflowDocumentStore.setNodes([createTestNode({ id: 'node-1', name: 'Test node' })]);
+			workflowDocumentStore.setScopes(['workflow:update']);
+			return renderComponent({
+				pinia,
+				props: { readOnly, menuReadOnly },
+				global: {
+					provide: {
+						...createCanvasNodeProvide({ id: 'node-1', data: { name: 'Test node' } }),
+						...canvas,
+						[WorkflowDocumentStoreKey]: shallowRef(workflowDocumentStore),
+					},
 				},
-			},
+			});
+		}
+
+		it('opens a dropdown and dispatches actions without opening the shared context menu', async () => {
+			const contextMenu = useContextMenu();
+			contextMenu.close();
+			const { getByTestId, emitted } = renderMenu();
+			await userEvent.click(getByTestId('overflow-node-button'));
+
+			expect(screen.getByTestId('canvas-node-menu')).toHaveAttribute('data-align', 'end');
+			expect(contextMenu.isOpen.value).toBe(false);
+			expect(screen.queryByTestId('context-menu-item-copy')).not.toBeInTheDocument();
+			expect(screen.getByTestId('canvas-node-menu-item-copy')).toHaveTextContent('Copy');
+			await userEvent.click(screen.getByTestId('canvas-node-menu-item-copy'));
+
+			expect(emitted('menu:action')).toEqual([['copy']]);
+			await waitFor(() => expect(screen.queryByTestId('canvas-node-menu')).not.toBeInTheDocument());
 		});
 
-		await userEvent.click(getByTestId('overflow-node-button'));
+		it('closes on a second trigger click and on Escape', async () => {
+			const { getByTestId } = renderMenu();
+			const button = getByTestId('overflow-node-button');
+			await userEvent.click(button);
+			await userEvent.click(button);
+			await waitFor(() => expect(screen.queryByTestId('canvas-node-menu')).not.toBeInTheDocument());
+			button.focus();
+			await userEvent.keyboard('{Enter}');
+			expect(screen.getByTestId('canvas-node-menu')).toBeInTheDocument();
+			await userEvent.keyboard('{Escape}');
+			await waitFor(() => expect(button).toHaveFocus());
+		});
 
-		expect(emitted('open:contextmenu')[0]).toEqual([expect.any(MouseEvent)]);
+		it.each(['x', 'y', 'zoom'] as const)('closes when viewport %s changes', async (axis) => {
+			const canvas = createCanvasProvide();
+			const { getByTestId } = renderMenu(false, false, canvas);
+			await userEvent.click(getByTestId('overflow-node-button'));
+			expect(screen.getByTestId('canvas-node-menu')).toBeInTheDocument();
+
+			Object.values(canvas)[0].viewport.value[axis] += 1;
+
+			await waitFor(() => expect(screen.queryByTestId('canvas-node-menu')).not.toBeInTheDocument());
+		});
+
+		it.each(['{Escape}', 'copy'])(
+			'keeps the tooltip closed after closing with %s',
+			async (action) => {
+				const { getByTestId } = renderMenu();
+				const button = getByTestId('overflow-node-button');
+				await userEvent.click(button);
+				if (action === 'copy') {
+					await userEvent.click(screen.getByTestId('canvas-node-menu-item-copy'));
+				} else {
+					await userEvent.keyboard(action);
+				}
+
+				await waitFor(() => expect(button).toHaveFocus());
+				expect(document.querySelector('.n8n-tooltip')).not.toBeInTheDocument();
+			},
+		);
+
+		it('disables menu mutations without disabling other toolbar controls', async () => {
+			const { getByTestId, emitted } = renderMenu(false, true);
+			await userEvent.click(getByTestId('disable-node-button'));
+			expect(emitted('toggle')).toEqual([[]]);
+			expect(getByTestId('delete-node-button')).toBeEnabled();
+			expect(getByTestId('execute-node-button')).toBeEnabled();
+
+			await userEvent.click(getByTestId('overflow-node-button'));
+			expect(screen.getByTestId('canvas-node-menu-item-delete')).toHaveAttribute(
+				'aria-disabled',
+				'true',
+			);
+		});
+
+		it('disables mutating actions on a read-only canvas', async () => {
+			const { getByTestId, emitted } = renderMenu(true);
+			await userEvent.click(getByTestId('overflow-node-button'));
+			const deleteItem = screen.getByTestId('canvas-node-menu-item-delete');
+			expect(deleteItem).toHaveAttribute('aria-disabled', 'true');
+			await userEvent.click(deleteItem);
+			expect(emitted('menu:action')).toBeUndefined();
+		});
 	});
 
 	it('should emit "update" when sticky note color is changed', async () => {
