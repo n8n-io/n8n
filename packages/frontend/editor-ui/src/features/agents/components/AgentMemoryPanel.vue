@@ -8,11 +8,10 @@ import {
 	N8nDialogTitle,
 	N8nIconButton,
 	N8nInput,
-	N8nOption,
-	N8nSelect,
 	N8nText,
 	N8nSwitch,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import {
 	DEFAULT_MONGODB_MEMORY_COLLECTION_NAME,
