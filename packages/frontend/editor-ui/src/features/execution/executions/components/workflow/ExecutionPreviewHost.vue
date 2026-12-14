@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed, nextTick, onMounted, onUnmounted, provide, watch } from 'vue';
-import { deepCopy } from 'n8n-workflow';
+import { deepCopy, hasPolicyRefusalMarker } from 'n8n-workflow';
 import { POLICY_VIOLATION_KIND, POLICY_VIOLATION_SUBJECT_TYPE } from '@n8n/api-types';
 import { getPolicyViolations } from '@n8n/frontend-module-type-availability-policies';
 import { useI18n } from '@n8n/i18n';
@@ -41,7 +41,9 @@ provide(WorkflowDocumentStoreKey, preview.documentStore);
 // A run that a policy refused names the types it was blocked for. Every other restricted type
 // is a restriction of the current policy that the run may never have met.
 const pastRun = computed(() => {
-	const violations = getPolicyViolations(preview.execution.value?.data?.resultData.error) ?? [];
+	// A parent run keeps the violations of a refused sub-workflow, without the marker.
+	const error = preview.execution.value?.data?.resultData.error;
+	const violations = hasPolicyRefusalMarker(error) ? (getPolicyViolations(error) ?? []) : [];
 	const subjectsOf = (kind: string, subjectType: string) =>
 		violations
 			.filter((violation) => violation.kind === kind && violation.subjectType === subjectType)
