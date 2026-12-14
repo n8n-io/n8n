@@ -287,6 +287,22 @@ describe('wrapLangChainParserError', () => {
 				},
 			);
 
+			// AGENT-1826: Upstream HTTP 524 timeouts should be classified as warnings, not errors.
+			it('sets level to warning for an upstream 524 timeout error', () => {
+				const err = Object.assign(new Error('524 status code (no body)'), { status: 524 });
+
+				const result = wrapLangChainParserError(err, node, 0, {
+					enrichNonParserErrors: true,
+					fallbackMessage: 'Model execution failed',
+				}) as NodeOperationError;
+
+				expect(result).toBeInstanceOf(NodeOperationError);
+				expect(result.level).toBe('warning');
+				expect(result.message).toBe(err.message);
+				expect(result.description).toBe('Original error: Error');
+				expect(result.context.itemIndex).toBe(0);
+			});
+
 			it.each([503, 429])(
 				'sets level to warning for an error with numeric statusCode %i',
 				(statusCode) => {
