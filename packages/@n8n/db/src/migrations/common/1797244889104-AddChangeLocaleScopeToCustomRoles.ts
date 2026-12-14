@@ -1,9 +1,21 @@
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
+const MANAGE_USERS_SCOPES = [
+	'user:changeRole',
+	'user:create',
+	'user:delete',
+	'user:enforceMfa',
+	'user:generateInviteLink',
+	'user:list',
+	'user:read',
+	'user:resetPassword',
+	'user:update',
+];
+
 /**
  * `user:changeLocale` is now part of the "Manage users" permission of custom instance roles.
- * A custom role that has this permission has `user:changeRole`, so this grants the new scope to
- * each custom instance role with `user:changeRole`.
+ * This grants the new scope to each custom instance role that has all the other scopes of
+ * "Manage users". A role with only a part of them does not have the permission.
  *
  * System roles are excluded: their scopes are reconciled from code on every startup
  * (AuthRolesService), so touching them here would only be undone.
@@ -41,15 +53,21 @@ export class AddChangeLocaleScopeToCustomRoles1797244889104 implements Reversibl
 		// way each engine expects (Postgres `false` vs SQLite `0`).
 		await runQuery(
 			`INSERT INTO ${roleScopeTable} (${mappedRoleSlug}, ${mappedScopeSlug})
-			 SELECT DISTINCT role.${roleSlug}, 'user:changeLocale'
+			 SELECT role.${roleSlug}, 'user:changeLocale'
 			 FROM ${roleTable} role
 			 INNER JOIN ${roleScopeTable} role_scope
 			   ON role.${roleSlug} = role_scope.${mappedRoleSlug}
 			 WHERE role.${roleType} = 'global'
 			   AND role.${systemRole} = :isSystemRole
-			   AND role_scope.${mappedScopeSlug} = 'user:changeRole'
+			   AND role_scope.${mappedScopeSlug} IN (:...manageUsersScopes)
+			 GROUP BY role.${roleSlug}
+			 HAVING COUNT(DISTINCT role_scope.${mappedScopeSlug}) = :manageUsersScopeCount
 			 ON CONFLICT (${mappedRoleSlug}, ${mappedScopeSlug}) DO NOTHING`,
-			{ isSystemRole: false },
+			{
+				isSystemRole: false,
+				manageUsersScopes: MANAGE_USERS_SCOPES,
+				manageUsersScopeCount: MANAGE_USERS_SCOPES.length,
+			},
 		);
 	}
 

@@ -13,6 +13,19 @@ const MIGRATION_NAME = 'AddChangeLocaleScopeToCustomRoles1797244889104';
 
 const CHANGE_LOCALE = 'user:changeLocale';
 
+/** The scopes of the "Manage users" option before this migration. */
+const MANAGE_USERS = [
+	'user:changeRole',
+	'user:create',
+	'user:delete',
+	'user:enforceMfa',
+	'user:generateInviteLink',
+	'user:list',
+	'user:read',
+	'user:resetPassword',
+	'user:update',
+];
+
 interface RoleData {
 	slug: string;
 	displayName: string;
@@ -169,48 +182,58 @@ describe('AddChangeLocaleScopeToCustomRoles Migration', () => {
 			await postContext.queryRunner.release();
 		});
 
-		it('grants the scope to custom instance roles that can change roles', async () => {
-			expect(await migrateRole('global:user-manager', ['user:changeRole', 'user:list'])).toEqual([
-				'user:changeLocale',
+		it('grants the scope to custom instance roles with "Manage users"', async () => {
+			expect(await migrateRole('global:user-manager', [...MANAGE_USERS, 'workflow:list'])).toEqual(
+				[CHANGE_LOCALE, ...MANAGE_USERS, 'workflow:list'].sort(),
+			);
+		});
+
+		it('leaves custom instance roles with only a part of "Manage users" untouched', async () => {
+			expect(await migrateRole('global:role-changer', ['user:changeRole', 'user:list'])).toEqual([
 				'user:changeRole',
 				'user:list',
 			]);
 		});
 
-		it('leaves custom instance roles without user:changeRole untouched', async () => {
-			expect(await migrateRole('global:user-viewer', ['user:list'])).toEqual(['user:list']);
-		});
-
 		it('leaves system roles untouched, since their scopes are reconciled on startup', async () => {
-			expect(await migrateRole('global:admin', ['user:changeRole'], { systemRole: true })).toEqual([
-				'user:changeRole',
-			]);
+			expect(await migrateRole('global:admin', MANAGE_USERS, { systemRole: true })).toEqual(
+				MANAGE_USERS,
+			);
 		});
 
 		it('leaves project roles untouched', async () => {
-			expect(
-				await migrateRole('project:custom', ['user:changeRole'], { roleType: 'project' }),
-			).toEqual(['user:changeRole']);
+			expect(await migrateRole('project:custom', MANAGE_USERS, { roleType: 'project' })).toEqual(
+				MANAGE_USERS,
+			);
 		});
 
 		it('does not duplicate the scope for roles that already have it', async () => {
-			expect(
-				await migrateRole('global:already-granted', ['user:changeLocale', 'user:changeRole']),
-			).toEqual(['user:changeLocale', 'user:changeRole']);
+			expect(await migrateRole('global:already-granted', [CHANGE_LOCALE, ...MANAGE_USERS])).toEqual(
+				[CHANGE_LOCALE, ...MANAGE_USERS].sort(),
+			);
 		});
 	});
 
 	describe('down migration', () => {
-		it('removes the scope and each grant of it', async () => {
-			await migrateRole('global:user-manager', ['user:changeRole']);
+		it('removes the scope and each grant of it, and up() grants it again', async () => {
+			await migrateRole('global:user-manager', MANAGE_USERS);
 
 			await undoLastSingleMigration();
 			dataSource = Container.get(DataSource);
 
 			const context = createTestMigrationContext(dataSource);
-			expect(await scopesOfRole(context, 'global:user-manager')).toEqual(['user:changeRole']);
+			expect(await scopesOfRole(context, 'global:user-manager')).toEqual(MANAGE_USERS);
 			expect(await findScope(context, CHANGE_LOCALE)).toBeNull();
 			await context.queryRunner.release();
+
+			await runSingleMigration(MIGRATION_NAME);
+			dataSource = Container.get(DataSource);
+
+			const postContext = createTestMigrationContext(dataSource);
+			expect(await scopesOfRole(postContext, 'global:user-manager')).toEqual(
+				[CHANGE_LOCALE, ...MANAGE_USERS].sort(),
+			);
+			await postContext.queryRunner.release();
 		});
 	});
 });
