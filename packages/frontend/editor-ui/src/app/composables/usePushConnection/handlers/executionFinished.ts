@@ -118,6 +118,13 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 		return;
 	}
 
+	// The finish can arrive before the id is known. The local data then lives in
+	// the pending scaffold. Move it to the real id before anything clears the
+	// active id, so the fetched run data has a place to go.
+	if (activeExecutionId === null && workflowExecutionStateStore.pendingExecution !== null) {
+		workflowExecutionStateStore.promotePendingExecution(data.executionId);
+	}
+
 	dismissWorkflowErrorNudge();
 
 	// A run using an n8n-managed credential consumes credits; invalidate the wallet
@@ -581,15 +588,6 @@ export function setRunExecutionData(
 	const runDataExecutedErrorMessage = getRunDataExecutedErrorMessage(execution, documentId);
 
 	workflowExecutionStateStore.executingNode.clearNodeExecutionQueue();
-
-	// The finish can arrive before the id is known. The local data then lives
-	// in the pending scaffold, so move it to the real id before it is updated.
-	if (
-		workflowExecutionStateStore.activeExecutionId === null &&
-		workflowExecutionStateStore.pendingExecution !== null
-	) {
-		workflowExecutionStateStore.promotePendingExecution(execution.id);
-	}
 
 	const executionDataStore = useExecutionDataStore(createExecutionDataId(execution.id));
 	const workflowExecution = executionDataStore.getExecutionSnapshot();

@@ -712,61 +712,64 @@ describe('executionFinished', () => {
 		expect(fetchSpy).toHaveBeenCalledWith('exec-x');
 	});
 
-	it('applies fetched run data when the finish arrives while the execution is pending', async () => {
-		setActivePinia(createTestingPinia({ stubActions: false }));
+	it.each(['error', 'success'] as const)(
+		'applies fetched run data when a %s finish arrives while the execution is pending',
+		async (status) => {
+			setActivePinia(createTestingPinia({ stubActions: false }));
 
-		const executionId = 'exec-raced';
-		const nodeName = 'Break pairedItem chain';
-		const workflowExecutionStateStore = useWorkflowExecutionStateStore(documentId);
-		workflowExecutionStateStore.setWorkflowExecutionData({
-			id: IN_PROGRESS_EXECUTION_ID,
-			workflowId: '1',
-			finished: false,
-			mode: 'manual',
-			status: 'running',
-			startedAt: new Date(),
-			createdAt: new Date(),
-			workflowData: mock<IWorkflowDb>({ id: '1', nodes: [], connections: {} }),
-			data: createRunExecutionData({ resultData: { runData: {} } }),
-		});
-		expect(workflowExecutionStateStore.activeExecutionId).toBeNull();
+			const executionId = 'exec-raced';
+			const nodeName = 'Break pairedItem chain';
+			const workflowExecutionStateStore = useWorkflowExecutionStateStore(documentId);
+			workflowExecutionStateStore.setWorkflowExecutionData({
+				id: IN_PROGRESS_EXECUTION_ID,
+				workflowId: '1',
+				finished: false,
+				mode: 'manual',
+				status: 'running',
+				startedAt: new Date(),
+				createdAt: new Date(),
+				workflowData: mock<IWorkflowDb>({ id: '1', nodes: [], connections: {} }),
+				data: createRunExecutionData({ resultData: { runData: {} } }),
+			});
+			expect(workflowExecutionStateStore.activeExecutionId).toBeNull();
 
-		const runData = {
-			[nodeName]: [
-				{
-					executionStatus: 'success' as const,
-					executionTime: 0,
-					startTime: 0,
-					executionIndex: 0,
-					source: [],
-					data: { main: [[{ json: { a: 1 } }, { json: { a: 2 } }]] },
-				},
-			],
-		};
-		vi.spyOn(useWorkflowsStore(), 'fetchExecutionDataById').mockResolvedValue({
-			id: executionId,
-			workflowId: '1',
-			finished: true,
-			mode: 'manual',
-			status: 'error',
-			startedAt: new Date(),
-			createdAt: new Date(),
-			workflowData: mock<IWorkflowDb>({ id: '1', nodes: [], connections: {} }),
-			data: createRunExecutionData({ resultData: { runData } }),
-		});
+			const runData = {
+				[nodeName]: [
+					{
+						executionStatus: 'success' as const,
+						executionTime: 0,
+						startTime: 0,
+						executionIndex: 0,
+						source: [],
+						data: { main: [[{ json: { a: 1 } }, { json: { a: 2 } }]] },
+					},
+				],
+			};
+			vi.spyOn(useWorkflowsStore(), 'fetchExecutionDataById').mockResolvedValue({
+				id: executionId,
+				workflowId: '1',
+				finished: true,
+				mode: 'manual',
+				status,
+				startedAt: new Date(),
+				createdAt: new Date(),
+				workflowData: mock<IWorkflowDb>({ id: '1', nodes: [], connections: {} }),
+				data: createRunExecutionData({ resultData: { runData } }),
+			});
 
-		await executionFinished(
-			{ type: 'executionFinished', data: { executionId, workflowId: '1', status: 'error' } },
-			opts,
-		);
+			await executionFinished(
+				{ type: 'executionFinished', data: { executionId, workflowId: '1', status } },
+				opts,
+			);
 
-		expect(workflowExecutionStateStore.activeExecutionId).toBeUndefined();
-		expect(workflowExecutionStateStore.displayedExecutionId).toBe(executionId);
-		expect(
-			useExecutionDataStore(createExecutionDataId(executionId)).getExecutionSnapshot()?.data
-				?.resultData.runData[nodeName][0].data?.main[0],
-		).toHaveLength(2);
-	});
+			expect(workflowExecutionStateStore.activeExecutionId).toBeUndefined();
+			expect(workflowExecutionStateStore.displayedExecutionId).toBe(executionId);
+			expect(
+				useExecutionDataStore(createExecutionDataId(executionId)).getExecutionSnapshot()?.data
+					?.resultData.runData[nodeName][0].data?.main[0],
+			).toHaveLength(2);
+		},
+	);
 
 	it('keeps fetched execution pin data available after a live execution finishes', async () => {
 		setActivePinia(createTestingPinia({ stubActions: false }));
