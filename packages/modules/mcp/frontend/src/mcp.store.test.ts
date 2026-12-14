@@ -649,7 +649,7 @@ describe('mcp.store', () => {
 		});
 	});
 
-	it('patches only skillsEnabled and refreshes the shared Skills gate', async () => {
+	it('updates the extension setting without changing general Skills access', async () => {
 		const response = {
 			mcpAccessEnabled: true,
 			autoExposeNewWorkflows: false,
@@ -665,7 +665,8 @@ describe('mcp.store', () => {
 			mcpManagedByEnv: false,
 		};
 
-		expect(settingsStore.isSkillsEnabled).toBe(false);
+		expect(settingsStore.isSkillsEnabled).toBe(true);
+		expect(store.skillsEnabled).toBe(false);
 		await store.setSkillsEnabled(true);
 
 		expect(updateSpy).toHaveBeenCalledWith(expect.anything(), { skillsEnabled: true });

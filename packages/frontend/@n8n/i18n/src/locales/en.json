@@ -13544,7 +13544,7 @@
 	"settings.context.skills.catalog.requirements.assistant.disabled": "To use this skill in n8n Assistant, enable it in Settings > Assistant or ask an admin",
 	"settings.context.skills.catalog.requirements.assistant.unavailable": "n8n Assistant isn't available on this instance",
 	"settings.context.skills.catalog.requirements.mcp.enabled": "Instance-level MCP is enabled. Connect your external agent to this instance's MCP server to use this skill.",
-	"settings.context.skills.catalog.requirements.mcp.disabled": "To use this skill with external agents, check that MCP access and Skills are both on in Settings > Instance-level MCP, or ask an admin",
+	"settings.context.skills.catalog.requirements.mcp.disabled": "To use this skill with external agents, enable instance-level MCP in Settings > Instance-level MCP, or ask an admin",
 	"settings.context.skills.catalog.requirements.mcp.unavailable": "Instance-level MCP isn't available on this instance. External agents need an n8n MCP connection to use this skill.",
 	"settings.context.skills.catalog.requirements.text": "Provide the relevant text, audience, and product context in the conversation. Optional local context files and integrations are not included.",
 	"settings.context.skills.catalog.requirements.web": "Provide page content and search reports, or connect web search and page-reading tools. Browser checks need a browser tool. The skill does not connect tools.",

@@ -981,16 +981,17 @@ export class McpService {
 		}
 
 		if (Container.get(SkillsGate).isEnabled) {
-			const extensionEnabled =
-				featureFlags.skillsExtensionEnabled === true &&
-				this.moduleRegistry.settings.get('mcp')?.skillsEnabled === true;
 			const { McpSkillToolsService } = await import('./tools/skills/skill-tools.service.js');
 			await Container.get(McpSkillToolsService).registerTools(
 				registerIfAllowed,
 				user,
-				extensionEnabled,
+				featureFlags.skillsExtensionEnabled === true,
 			);
-			if (extensionEnabled && (allowedToolNames?.has('get_skill') ?? true)) {
+			if (
+				featureFlags.skillsExtensionEnabled &&
+				this.moduleRegistry.settings.get('mcp')?.skillsEnabled === true &&
+				(allowedToolNames?.has('get_skill') ?? true)
+			) {
 				const { McpSkillExtensionService } = await import(
 					'./tools/skills/skill-extension.service.js'
 				);

@@ -51,27 +51,6 @@ it.each([
 	},
 );
 
-it('keeps skills available when only the MCP extension is off', () => {
-	setActivePinia(createPinia());
-	const store = useSettingsStore();
-	store.settings.activeModules = ['agents'];
-	store.moduleSettings.mcp = {
-		mcpAccessEnabled: true,
-		mcpManagedByEnv: false,
-		autoExposeNewWorkflows: false,
-		preferencesEnabled: true,
-		skillsEnabled: false,
-	};
-
-	expect(store.isSkillsEnabled).toBe(true);
-	expect(store.isMcpSkillsEnabled).toBe(false);
-	store.moduleSettings.mcp.skillsEnabled = true;
-	expect(store.isMcpSkillsEnabled).toBe(true);
-	store.moduleSettings.mcp.mcpAccessEnabled = false;
-	expect(store.isMcpSkillsEnabled).toBe(false);
-	expect(store.isSkillsEnabled).toBe(false);
-});
-
 it.each(['approval', 'human-review'])('enables approval with the %s module token', (token) => {
 	setActivePinia(createPinia());
 	const store = useSettingsStore();

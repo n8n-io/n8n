@@ -151,7 +151,7 @@ const setupGuidance = computed<BaseTextKey[]>(() => {
 				: 'settings.context.skills.catalog.requirements.assistant.disabled',
 		!settingsStore.isModuleActive('mcp')
 			? 'settings.context.skills.catalog.requirements.mcp.unavailable'
-			: settingsStore.isMcpSkillsEnabled
+			: settingsStore.moduleSettings.mcp?.mcpAccessEnabled
 				? 'settings.context.skills.catalog.requirements.mcp.enabled'
 				: 'settings.context.skills.catalog.requirements.mcp.disabled',
 	];

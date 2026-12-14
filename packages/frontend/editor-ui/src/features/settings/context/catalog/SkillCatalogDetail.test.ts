@@ -151,22 +151,18 @@ it('shows installations and links only to skills the user can read', async () =>
 });
 
 it.each([
-	{ assistantEnabled: true, mcpEnabled: false, skillsEnabled: true },
-	{ assistantEnabled: true, mcpEnabled: true, skillsEnabled: false },
-	{ assistantEnabled: false, mcpEnabled: true, skillsEnabled: true },
+	{ assistantEnabled: true, mcpEnabled: false },
+	{ assistantEnabled: false, mcpEnabled: true },
 ])(
-	'explains setup when Assistant is $assistantEnabled and MCP is $mcpEnabled (Skills: $skillsEnabled)',
-	async ({ assistantEnabled, mcpEnabled, skillsEnabled }) => {
+	'explains setup when Assistant is $assistantEnabled and MCP is $mcpEnabled without blocking import',
+	async ({ assistantEnabled, mcpEnabled }) => {
 		const settings = useSettingsStore();
 		vi.mocked(settings.isModuleActive).mockReturnValue(true);
 		settings.moduleSettings = {
 			'instance-ai': mock<NonNullable<FrontendModuleSettings['instance-ai']>>({
 				enabled: assistantEnabled,
 			}),
-			mcp: mock<NonNullable<FrontendModuleSettings['mcp']>>({
-				mcpAccessEnabled: mcpEnabled,
-				skillsEnabled,
-			}),
+			mcp: mock<NonNullable<FrontendModuleSettings['mcp']>>({ mcpAccessEnabled: mcpEnabled }),
 		};
 		const view = render();
 		expect(view.getByText('Give your agent access to n8n workflow tools')).toBeVisible();
@@ -177,9 +173,7 @@ it.each([
 		).toBeVisible();
 		expect(
 			view.getByText(
-				mcpEnabled && skillsEnabled
-					? /Connect your external agent/
-					: /check that MCP access and Skills are both on/,
+				mcpEnabled ? /Connect your external agent/ : /enable instance-level MCP in Settings/,
 			),
 		).toBeVisible();
 		await waitFor(() => expect(view.getByTestId('skill-catalog-add')).toBeEnabled());
