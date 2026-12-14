@@ -74,6 +74,7 @@ export const RESOURCES = {
 	user: [
 		'resetPassword',
 		'changeRole',
+		'changeLocale',
 		'enforceMfa',
 		'generateInviteLink',
 		...DEFAULT_OPERATIONS,
