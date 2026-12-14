@@ -114,5 +114,63 @@ describe('HelpScout GenericFunctions', () => {
 			expect(result).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
 			expect(mockRequestOAuth2).toHaveBeenCalledTimes(3);
 		});
+		it('should stop at maxItems without sending it as a query parameter', async () => {
+			mockRequestOAuth2
+				.mockResolvedValueOnce({
+					_embedded: { conversations: [{ id: 1 }, { id: 2 }] },
+					_links: { next: { href: 'https://api.helpscout.net/v3/conversations?cursor=abc' } },
+				})
+				.mockResolvedValueOnce({
+					_embedded: { conversations: [{ id: 3 }, { id: 4 }] },
+					_links: { next: { href: 'https://api.helpscout.net/v3/conversations?cursor=def' } },
+				});
+
+			const result = await helpscoutApiRequestAllItems.call(
+				mockContext,
+				'_embedded.conversations',
+				'GET',
+				requestPath`/v3/conversations`,
+				{},
+				{ status: 'closed' },
+				3,
+			);
+
+			expect(mockRequestOAuth2.mock.calls[0][1].qs).toEqual({ status: 'closed' });
+			expect(mockRequestOAuth2.mock.calls[1][1].uri).toBe(
+				'https://api.helpscout.net/v3/conversations?cursor=abc',
+			);
+			expect(mockRequestOAuth2).toHaveBeenCalledTimes(2);
+			expect(result).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }]);
+		});
+
+		it('should follow v3 cursor links until next is absent', async () => {
+			mockRequestOAuth2
+				.mockResolvedValueOnce({
+					_embedded: { customers: [{ id: 1 }] },
+					_links: { next: { href: 'https://api.helpscout.net/v3/customers?cursor=abc' } },
+				})
+				.mockResolvedValueOnce({
+					_embedded: { customers: [{ id: 2 }] },
+					_links: { next: { href: 'https://api.helpscout.net/v3/customers?cursor=def' } },
+				})
+				.mockResolvedValueOnce({
+					_embedded: { customers: [{ id: 3 }] },
+					_links: { self: { href: 'https://api.helpscout.net/v3/customers?cursor=def' } },
+				});
+
+			const result = await helpscoutApiRequestAllItems.call(
+				mockContext,
+				'_embedded.customers',
+				'GET',
+				requestPath`/v3/customers`,
+			);
+
+			expect(mockRequestOAuth2.mock.calls.map(([, options]) => String(options.uri))).toEqual([
+				'https://api.helpscout.net/v3/customers',
+				'https://api.helpscout.net/v3/customers?cursor=abc',
+				'https://api.helpscout.net/v3/customers?cursor=def',
+			]);
+			expect(result).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
+		});
 	});
 });

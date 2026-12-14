@@ -15,7 +15,13 @@ import { conversationFields, conversationOperations } from './ConversationDescri
 import type { IConversation } from './ConversationInterface';
 import { customerFields, customerOperations } from './CustomerDescription';
 import type { ICustomer } from './CustomerInterface';
-import { helpscoutApiRequest, helpscoutApiRequestAllItems } from './GenericFunctions';
+import {
+	assertNoRemovedV2Options,
+	buildConversationSearchQuery,
+	buildCustomerSearchQuery,
+	helpscoutApiRequest,
+	helpscoutApiRequestAllItems,
+} from './GenericFunctions';
 import { mailboxFields, mailboxOperations } from './MailboxDescription';
 import { threadFields, threadOperations } from './ThreadDescription';
 import type { IAttachment, IThread } from './ThreadInterface';
@@ -242,42 +248,60 @@ export class HelpScout implements INodeType {
 							requestPath`/v2/conversations/${conversationId}`,
 						);
 					}
-					//https://developer.helpscout.com/mailbox-api/endpoints/conversations/list
+					//https://developer.helpscout.com/mailbox-api/endpoints/conversations/list-v3
+					//https://developer.helpscout.com/mailbox-api/endpoints/conversations/search-v3
 					if (operation === 'getAll') {
 						const returnAll = this.getNodeParameter('returnAll', i);
-						// Copy so deleting normalized fields does not change upstream item data
+						// Copy so normalizing fields does not change upstream item data
 						const options = { ...this.getNodeParameter('options', i) };
-						if (options.tags) {
-							qs.tag = options.tags.toString();
-						}
+						// Per item, so one item's parameters never leak into the next request
+						const params: IDataObject = {};
+						assertNoRemovedV2Options(this.getNode(), 'conversation', options, i);
 						if (options.modifiedSince) {
 							const value = options.modifiedSince;
-							qs.modifiedSince = (Array.isArray(value) ? value[0] : value) as string;
-							delete options.modifiedSince;
+							options.modifiedSince = (Array.isArray(value) ? value[0] : value) as string;
 						}
-						Object.assign(qs, options);
-						delete qs.tags;
 
-						if (returnAll) {
-							responseData = await helpscoutApiRequestAllItems.call(
-								this,
-								'_embedded.conversations',
-								'GET',
-								requestPath`/v2/conversations`,
-								{},
-								qs,
+						// The v3 endpoints reject unknown and blank parameters, so only set ones are sent
+						const set = (name: string, value: unknown) => {
+							if (value !== undefined && value !== null && value !== '' && value !== 0) {
+								params[name] = value as IDataObject[keyof IDataObject];
+							}
+						};
+						set('embed', options.embed);
+						set('sortField', options.sortField);
+						set('sortOrder', options.sortOrder);
+
+						let endpoint = requestPath`/v3/conversations`;
+						if (options.query) {
+							endpoint = requestPath`/v3/conversations/search`;
+							params.query = buildConversationSearchQuery(
+								this.getNode(),
+								options.query as string,
+								options,
+								i,
 							);
 						} else {
-							qs.limit = this.getNodeParameter('limit', i);
-							responseData = await helpscoutApiRequestAllItems.call(
-								this,
-								'_embedded.conversations',
-								'GET',
-								requestPath`/v2/conversations`,
-								{},
-								qs,
-							);
-							responseData = responseData.splice(0, qs.limit);
+							set('inboxId', options.mailbox);
+							set('assignedId', options.assignTo);
+							set('status', options.status);
+							set('tag', (options.tags as string[] | undefined)?.toString());
+							set('number', options.number);
+							set('modifiedSince', options.modifiedSince);
+						}
+
+						const limit = returnAll ? undefined : (this.getNodeParameter('limit', i) as number);
+						responseData = await helpscoutApiRequestAllItems.call(
+							this,
+							'_embedded.conversations',
+							'GET',
+							endpoint,
+							{},
+							params,
+							limit,
+						);
+						if (limit !== undefined) {
+							responseData = responseData.splice(0, limit);
 						}
 					}
 				}
@@ -374,37 +398,47 @@ export class HelpScout implements INodeType {
 							requestPath`/v2/customers/${customerId}`,
 						);
 					}
-					//https://developer.helpscout.com/mailbox-api/endpoints/customers/list
+					//https://developer.helpscout.com/mailbox-api/endpoints/customers/list-v3
+					//https://developer.helpscout.com/mailbox-api/endpoints/customers/search-v3
 					if (operation === 'getAll') {
 						const returnAll = this.getNodeParameter('returnAll', i);
-						// Copy so deleting normalized fields does not change upstream item data
+						// Copy so normalizing fields does not change upstream item data
 						const options = { ...this.getNodeParameter('options', i) };
+						// Per item, so one item's parameters never leak into the next request
+						const params: IDataObject = {};
+						assertNoRemovedV2Options(this.getNode(), 'customer', options, i);
 						if (options.modifiedSince) {
 							const value = options.modifiedSince;
-							qs.modifiedSince = (Array.isArray(value) ? value[0] : value) as string;
-							delete options.modifiedSince;
+							options.modifiedSince = (Array.isArray(value) ? value[0] : value) as string;
 						}
-						Object.assign(qs, options);
-						if (returnAll) {
-							responseData = await helpscoutApiRequestAllItems.call(
-								this,
-								'_embedded.customers',
-								'GET',
-								requestPath`/v2/customers`,
-								{},
-								qs,
+
+						let endpoint = requestPath`/v3/customers`;
+						if (options.query) {
+							endpoint = requestPath`/v3/customers/search`;
+							params.query = buildCustomerSearchQuery(
+								this.getNode(),
+								options.query as string,
+								options,
+								i,
 							);
 						} else {
-							qs.limit = this.getNodeParameter('limit', i);
-							responseData = await helpscoutApiRequestAllItems.call(
-								this,
-								'_embedded.customers',
-								'GET',
-								requestPath`/v2/customers`,
-								{},
-								qs,
-							);
-							responseData = responseData.splice(0, qs.limit);
+							for (const name of ['firstName', 'lastName', 'modifiedSince']) {
+								if (options[name]) params[name] = options[name];
+							}
+						}
+
+						const limit = returnAll ? undefined : (this.getNodeParameter('limit', i) as number);
+						responseData = await helpscoutApiRequestAllItems.call(
+							this,
+							'_embedded.customers',
+							'GET',
+							endpoint,
+							{},
+							params,
+							limit,
+						);
+						if (limit !== undefined) {
+							responseData = responseData.splice(0, limit);
 						}
 					}
 					//https://developer.helpscout.com/mailbox-api/endpoints/customers/overwrite/

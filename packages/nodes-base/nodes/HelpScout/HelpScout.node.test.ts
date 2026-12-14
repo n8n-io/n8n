@@ -8,7 +8,11 @@ import { HelpScout } from './HelpScout.node';
 import * as GenericFunctions from './GenericFunctions';
 import type { Mock, MockedFunction } from 'vitest';
 
-vi.mock('./GenericFunctions');
+vi.mock('./GenericFunctions', async (importOriginal) => ({
+	...(await importOriginal<typeof import('./GenericFunctions')>()),
+	helpscoutApiRequest: vi.fn(),
+	helpscoutApiRequestAllItems: vi.fn(),
+}));
 
 describe('HelpScout Node', () => {
 	let helpScout: HelpScout;
@@ -462,9 +466,10 @@ describe('HelpScout Node', () => {
 			expect(mockHelpscoutApiRequestAllItems).toHaveBeenCalledWith(
 				'_embedded.conversations',
 				'GET',
-				expect.objectContaining({ value: '/v2/conversations' }),
+				expect.objectContaining({ value: '/v3/conversations' }),
 				{},
 				expect.objectContaining({ modifiedSince: '2024-01-01T00:00:00Z' }),
+				undefined,
 			);
 		});
 
@@ -480,9 +485,10 @@ describe('HelpScout Node', () => {
 			expect(mockHelpscoutApiRequestAllItems).toHaveBeenCalledWith(
 				'_embedded.conversations',
 				'GET',
-				expect.objectContaining({ value: '/v2/conversations' }),
+				expect.objectContaining({ value: '/v3/conversations' }),
 				{},
 				expect.objectContaining({ modifiedSince: '2024-06-15T12:00:00Z' }),
+				undefined,
 			);
 		});
 	});
@@ -506,9 +512,10 @@ describe('HelpScout Node', () => {
 			expect(mockHelpscoutApiRequestAllItems).toHaveBeenCalledWith(
 				'_embedded.customers',
 				'GET',
-				expect.objectContaining({ value: '/v2/customers' }),
+				expect.objectContaining({ value: '/v3/customers' }),
 				{},
 				expect.objectContaining({ modifiedSince: '2024-03-01T00:00:00Z' }),
+				undefined,
 			);
 		});
 
@@ -524,10 +531,228 @@ describe('HelpScout Node', () => {
 			expect(mockHelpscoutApiRequestAllItems).toHaveBeenCalledWith(
 				'_embedded.customers',
 				'GET',
-				expect.objectContaining({ value: '/v2/customers' }),
+				expect.objectContaining({ value: '/v3/customers' }),
 				{},
 				expect.objectContaining({ modifiedSince: '2024-09-01T00:00:00Z' }),
+				undefined,
 			);
+		});
+	});
+
+	describe('Get many on the v3 endpoints', () => {
+		const node = {
+			name: 'HelpScout',
+			type: 'n8n-nodes-base.helpScout',
+			typeVersion: 1,
+			id: 'test-node-id',
+		};
+
+		const runGetMany = async (
+			resource: 'conversation' | 'customer',
+			options: Record<string, unknown>,
+			limit?: number,
+		) => {
+			mockExecuteFunctions.getNodeParameter
+				.mockReturnValueOnce(resource)
+				.mockReturnValueOnce('getAll')
+				.mockReturnValueOnce(limit === undefined)
+				.mockReturnValueOnce(options);
+			if (limit !== undefined) mockExecuteFunctions.getNodeParameter.mockReturnValueOnce(limit);
+			return await helpScout.execute.call(mockExecuteFunctions);
+		};
+
+		const lastCall = () => {
+			const [property, method, endpoint, body, qs, maxItems] =
+				mockHelpscoutApiRequestAllItems.mock.calls.at(-1)!;
+			return { property, method, path: (endpoint as { value: string }).value, body, qs, maxItems };
+		};
+
+		beforeEach(() => {
+			mockExecuteFunctions.getInputData.mockReturnValue([{ json: {} }]);
+			mockExecuteFunctions.continueOnFail.mockReturnValue(false);
+			mockExecuteFunctions.getNode.mockReturnValue(node as any);
+			mockHelpscoutApiRequestAllItems.mockResolvedValue([]);
+		});
+
+		describe('Conversation', () => {
+			it('should send the typed filters to List Conversations with their v3 names', async () => {
+				await runGetMany('conversation', {
+					mailbox: '123',
+					assignTo: 1771,
+					status: 'closed',
+					tags: ['vip', 'urgent'],
+					number: 42,
+					modifiedSince: '2024-01-01T00:00:00Z',
+					embed: 'threads',
+					sortField: 'modifiedAt',
+					sortOrder: 'asc',
+				});
+
+				expect(lastCall().path).toBe('/v3/conversations');
+				expect(lastCall().qs).toEqual({
+					inboxId: '123',
+					assignedId: 1771,
+					status: 'closed',
+					tag: 'vip,urgent',
+					number: 42,
+					modifiedSince: '2024-01-01T00:00:00Z',
+					embed: 'threads',
+					sortField: 'modifiedAt',
+					sortOrder: 'asc',
+				});
+			});
+
+			it('should not send blank or zero options, which v3 rejects', async () => {
+				await runGetMany('conversation', { embed: '', assignTo: 0, number: 0, sortField: '' });
+
+				expect(lastCall().qs).toEqual({});
+			});
+
+			it('should call Search Conversations with the filters folded into the query', async () => {
+				await runGetMany('conversation', {
+					query: 'subject:refund OR body:refund',
+					mailbox: '1, 2',
+					status: 'open',
+					tags: ['dogs love carrots'],
+					assignTo: 1771,
+					number: 42,
+					modifiedSince: '2024-02-27T10:00:00.000+02:00',
+					embed: 'threads',
+					sortField: 'createdAt',
+					sortOrder: 'desc',
+				});
+
+				expect(lastCall().path).toBe('/v3/conversations/search');
+				expect(lastCall().qs).toEqual({
+					query:
+						'(subject:refund OR body:refund) AND inboxId:(1 OR 2) AND status:(active OR pending) AND tag:"dogs love carrots" AND assignedId:1771 AND number:42 AND modifiedAt:[2024-02-27T08:00:00Z TO *]',
+					embed: 'threads',
+					sortField: 'createdAt',
+					sortOrder: 'desc',
+				});
+			});
+
+			it('should keep v2 query semantics by adding status:active when no status is set', async () => {
+				await runGetMany('conversation', { query: 'tag:vip' });
+
+				expect(lastCall().qs).toEqual({ query: '(tag:vip) AND status:active' });
+			});
+
+			it('should add no status clause for status all', async () => {
+				await runGetMany('conversation', { query: 'tag:vip', status: 'all' });
+
+				expect(lastCall().qs).toEqual({ query: '(tag:vip)' });
+			});
+
+			it('should quote and escape tag names in the query', async () => {
+				await runGetMany('conversation', {
+					query: 'tag:vip',
+					status: 'all',
+					tags: ['a"b', 'c\\d'],
+				});
+
+				expect(lastCall().qs).toEqual({ query: '(tag:vip) AND tag:("a\\"b" OR "c\\\\d")' });
+			});
+		});
+
+		describe('Customer', () => {
+			it('should send only firstName, lastName and modifiedSince to List Customers', async () => {
+				await runGetMany('customer', {
+					firstName: 'Mary Ann',
+					lastName: 'Smith',
+					modifiedSince: ['2024-03-01T00:00:00Z'],
+				});
+
+				expect(lastCall().path).toBe('/v3/customers');
+				expect(lastCall().qs).toEqual({
+					firstName: 'Mary Ann',
+					lastName: 'Smith',
+					modifiedSince: '2024-03-01T00:00:00Z',
+				});
+			});
+
+			it('should call Search Customers with the filters folded into the query', async () => {
+				await runGetMany('customer', {
+					query: 'email:(a@acme.com OR b@acme.com)',
+					firstName: 'Mary Ann',
+					lastName: 'Smith',
+					modifiedSince: '2024-03-01T00:00:00Z',
+				});
+
+				expect(lastCall().path).toBe('/v3/customers/search');
+				expect(lastCall().qs).toEqual({
+					query:
+						'(email:(a@acme.com OR b@acme.com)) AND firstName:"Mary Ann" AND lastName:"Smith" AND modifiedAt:[2024-03-01T00:00:00Z TO *]',
+				});
+			});
+		});
+
+		describe('limit', () => {
+			it.each([
+				['conversation', '_embedded.conversations', {}],
+				['conversation', '_embedded.conversations', { query: 'tag:vip' }],
+				['customer', '_embedded.customers', {}],
+				['customer', '_embedded.customers', { query: 'firstName:Ada' }],
+			] as const)(
+				'should not send limit to the %s endpoint and truncate to it (%j)',
+				async (resource, property, options) => {
+					mockHelpscoutApiRequestAllItems.mockResolvedValue([{ id: 1 }, { id: 2 }, { id: 3 }]);
+
+					const result = await runGetMany(resource, options, 2);
+
+					expect(lastCall().property).toBe(property);
+					expect(lastCall().qs).not.toHaveProperty('limit');
+					expect(lastCall().maxItems).toBe(2);
+					expect(result[0]).toHaveLength(2);
+				},
+			);
+		});
+
+		describe('options removed with v3', () => {
+			it.each([
+				['conversation', { folder: '555' }, '"Folder ID"'],
+				['conversation', { sortField: 'score' }, '"Sort Field" option value "score"'],
+				[
+					'conversation',
+					{ sortField: 'customerEmail' },
+					'"Sort Field" option value "customerEmail"',
+				],
+				['customer', { mailbox: '123' }, '"Mailbox ID"'],
+				['customer', { sortField: 'score' }, '"Sort Field"'],
+				['customer', { sortOrder: 'desc' }, '"Sort Order"'],
+			] as const)('should reject a stored %s option %j', async (resource, options, name) => {
+				const error = await runGetMany(resource, options).catch((e: unknown) => e);
+
+				expect(error).toBeInstanceOf(NodeOperationError);
+				expect((error as Error).message).toContain(name);
+				expect((error as Error).message).toContain('v3');
+				expect(mockHelpscoutApiRequestAllItems).not.toHaveBeenCalled();
+			});
+
+			it('should accept the conversation sort fields v3 supports', async () => {
+				for (const sortField of ['createdAt', 'modifiedAt', 'waitingSince', 'number']) {
+					await runGetMany('conversation', { sortField });
+					expect(lastCall().qs).toEqual({ sortField });
+				}
+			});
+		});
+
+		it("should not leak one item's query into the next item's request", async () => {
+			mockExecuteFunctions.getInputData.mockReturnValue([{ json: {} }, { json: {} }]);
+			mockExecuteFunctions.getNodeParameter
+				.mockReturnValueOnce('conversation')
+				.mockReturnValueOnce('getAll')
+				.mockReturnValueOnce(true)
+				.mockReturnValueOnce({ query: 'tag:vip' })
+				.mockReturnValueOnce(true)
+				.mockReturnValueOnce({ status: 'closed' });
+
+			await helpScout.execute.call(mockExecuteFunctions);
+
+			const [first, second] = mockHelpscoutApiRequestAllItems.mock.calls;
+			expect((first[2] as { value: string }).value).toBe('/v3/conversations/search');
+			expect((second[2] as { value: string }).value).toBe('/v3/conversations');
+			expect(second[4]).toEqual({ status: 'closed' });
 		});
 	});
 

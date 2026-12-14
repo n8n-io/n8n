@@ -431,18 +431,12 @@ export const conversationFields: INodeProperties[] = [
 				description: 'Allows embedding/loading of sub-entities',
 			},
 			{
-				displayName: 'Folder ID',
-				name: 'folder',
-				type: 'string',
-				default: '',
-				description: 'Filters conversations from a specific folder ID',
-			},
-			{
 				displayName: 'Mailbox ID',
 				name: 'mailbox',
 				type: 'string',
 				default: '',
-				description: 'Filters conversations from a specific mailbox',
+				description:
+					'Filters conversations from a specific mailbox. Separate several mailbox IDs with commas to match any of them.',
 			},
 			{
 				displayName: 'Modified Since',
@@ -467,7 +461,7 @@ export const conversationFields: INodeProperties[] = [
 				type: 'string',
 				default: '',
 				description:
-					'Advanced search <a href="https://developer.helpscout.com/mailbox-api/endpoints/conversations/list/#query">Examples</a>',
+					'Advanced search <a href="https://developer.helpscout.com/mailbox-api/endpoints/conversations/search-v3/#query-syntax">Syntax</a>. The other options are added to the query as clauses, and only active conversations are returned unless Status is set.',
 			},
 			{
 				displayName: 'Sort Field',
@@ -479,36 +473,12 @@ export const conversationFields: INodeProperties[] = [
 						value: 'createdAt',
 					},
 					{
-						name: 'Customer Email',
-						value: 'customerEmail',
-					},
-					{
-						name: 'Customer Name',
-						value: 'customerName',
-					},
-					{
-						name: 'Mailbox ID',
-						value: 'mailboxid',
-					},
-					{
 						name: 'Modified At',
 						value: 'modifiedAt',
 					},
 					{
 						name: 'Number',
 						value: 'number',
-					},
-					{
-						name: 'Score',
-						value: 'score',
-					},
-					{
-						name: 'Status',
-						value: 'status',
-					},
-					{
-						name: 'Subject',
-						value: 'subject',
 					},
 				],
 				default: '',

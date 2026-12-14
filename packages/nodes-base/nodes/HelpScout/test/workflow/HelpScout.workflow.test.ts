@@ -26,18 +26,30 @@ describe('HelpScout > Workflows', () => {
 		api.get('/v2/conversations/1001').reply(200, { id: 1001, subject: 'Printer is broken' });
 		api.delete('/v2/conversations/1001').reply(204, {});
 		api.get('/v2/conversations/1001').reply(200, { id: 1001 });
+		// v3 rejects unknown parameters, so the limit must not be sent
+		const noQuery = (query: object) => Object.keys(query).length === 0;
 		api
-			.get('/v2/conversations')
-			.query({ limit: 2 })
-			.reply(200, { _embedded: { conversations: [{ id: 1001 }] } });
-		api.get('/v2/conversations').reply(200, {
-			_embedded: { conversations: [{ id: 1001 }] },
-			_links: { next: { href: 'https://api.helpscout.net/v2/conversations?page=2' } },
-		});
+			.get('/v3/conversations')
+			.query(noQuery)
+			.reply(200, { _embedded: { conversations: [{ id: 1001 }, { id: 1002 }, { id: 1003 }] } });
 		api
-			.get('/v2/conversations')
-			.query({ page: 2 })
-			.reply(200, { _embedded: { conversations: [{ id: 1002 }] } });
+			.get('/v3/conversations')
+			.query(noQuery)
+			.reply(200, {
+				_embedded: { conversations: [{ id: 1001 }] },
+				_links: { next: { href: 'https://api.helpscout.net/v3/conversations?cursor=abc' } },
+			});
+		api
+			.get('/v3/conversations')
+			.query({ cursor: 'abc' })
+			.reply(200, {
+				_embedded: { conversations: [{ id: 1002 }] },
+				_links: { next: { href: 'https://api.helpscout.net/v3/conversations?cursor=def' } },
+			});
+		api
+			.get('/v3/conversations')
+			.query({ cursor: 'def' })
+			.reply(200, { _embedded: { conversations: [{ id: 1003 }] } });
 		api
 			.post('/v2/customers')
 			.reply(
@@ -50,8 +62,8 @@ describe('HelpScout > Workflows', () => {
 			.reply(200, { _embedded: { 'customer-properties': [{ slug: 'plan' }] } });
 		api.get('/v2/customers/501').reply(200, { id: 501 });
 		api
-			.get('/v2/customers')
-			.query({ limit: 2 })
+			.get('/v3/customers')
+			.query(noQuery)
 			.reply(200, { _embedded: { customers: [{ id: 501 }] } });
 		api.put('/v2/customers/501').reply(204, {});
 		api.get('/v2/mailboxes/321').reply(200, { id: 321 });

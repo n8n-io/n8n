@@ -590,13 +590,6 @@ export const customerFields: INodeProperties[] = [
 				description: 'Filters customers by last name',
 			},
 			{
-				displayName: 'Mailbox ID',
-				name: 'mailbox',
-				type: 'string',
-				default: '',
-				description: 'Filters customers from a specific mailbox',
-			},
-			{
 				displayName: 'Modified Since',
 				name: 'modifiedSince',
 				type: 'dateTime',
@@ -604,53 +597,12 @@ export const customerFields: INodeProperties[] = [
 				description: 'Returns only customers that were modified after this date',
 			},
 			{
-				displayName: 'Sort Field',
-				name: 'sortField',
-				type: 'options',
-				options: [
-					{
-						name: 'Score',
-						value: 'score',
-					},
-					{
-						name: 'First Name',
-						value: 'firstName',
-					},
-					{
-						name: 'Last Name',
-						value: 'lastName',
-					},
-					{
-						name: 'Modified At',
-						value: 'modifiedAt',
-					},
-				],
-				default: 'score',
-				description: 'Sorts the result by specified field',
-			},
-			{
-				displayName: 'Sort Order',
-				name: 'sortOrder',
-				type: 'options',
-				options: [
-					{
-						name: 'ASC',
-						value: 'asc',
-					},
-					{
-						name: 'DESC',
-						value: 'desc',
-					},
-				],
-				default: 'desc',
-			},
-			{
 				displayName: 'Query',
 				name: 'query',
 				type: 'string',
 				default: '',
 				description:
-					'Advanced search <a href="https://developer.helpscout.com/mailbox-api/endpoints/customers/list/#query">Examples</a>',
+					'Advanced search <a href="https://developer.helpscout.com/mailbox-api/endpoints/customers/search-v3/#query-syntax">Syntax</a>. First Name, Last Name and Modified Since are added to the query as clauses.',
 			},
 		],
 	},
