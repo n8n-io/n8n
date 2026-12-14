@@ -61,6 +61,19 @@ describe('link-node-version-notes cue', () => {
 		expect(entries.map(({ id }) => id)).toContain(CUE_ID);
 	});
 
+	it('is given when call_tool names the workflow code tool by a former name', async () => {
+		const entries = await createInstanceAiContextCueProvider()({
+			messages: [
+				user('Upgrade the Kafka node to version 2'),
+				called('call_tool', { tool: 'workflows', arguments: { action: 'get-as-code' } }),
+			],
+			loadedSkillIds: new Set(['workflow-builder']),
+			sentCueIds: new Set(),
+		});
+
+		expect(entries.map(({ id }) => id)).toContain(CUE_ID);
+	});
+
 	it('is not given for an edit that does not change a node version', async () => {
 		const entries = await cuesFor('Rename the HTTP Request node');
 

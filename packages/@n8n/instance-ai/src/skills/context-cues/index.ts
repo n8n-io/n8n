@@ -5,6 +5,7 @@ import {
 	createContextCueProvider,
 	parseAblatedContextCues,
 } from '@n8n/agents';
+import { resolveBuilderToolName, unwrapToolCatalogCall } from '@n8n/api-types';
 
 import { INTENT_RECOGNITION_CUES } from './intent-recognition.cues';
 import { POST_BUILD_FLOW_CUES } from './post-build-flow.cues';
@@ -63,13 +64,14 @@ function isFailedOutput(output: unknown): boolean {
 	);
 }
 
-/** The `@n8n/agents` tool that runs a tool from the tool catalog. */
-const CALL_TOOL = 'call_tool';
-
-/** The name of the tool that ran: catalog tools run through `call_tool`, which names them in its input. */
+/** The current name of the tool that ran: catalog tools run through `call_tool`, and stored calls can carry a former name. */
 function calledToolName(toolName: string, input: unknown): string {
-	if (toolName !== CALL_TOOL || typeof input !== 'object' || input === null) return toolName;
-	return 'tool' in input && typeof input.tool === 'string' ? input.tool : toolName;
+	const call = unwrapToolCatalogCall(toolName, input);
+	const action =
+		typeof call.args === 'object' && call.args !== null && 'action' in call.args
+			? call.args.action
+			: undefined;
+	return resolveBuilderToolName(call.toolName, action);
 }
 
 /** Phases the conversation has reached, from the tools that succeeded so far. */

@@ -55,6 +55,10 @@ export interface N8nDocsRegistryContext {
 let registryCache: ParsedN8nDocsRegistry | undefined;
 let registryFetchedAtMs = 0;
 let registryFetchPromise: Promise<ParsedN8nDocsRegistry> | undefined;
+/** The last load missed a sub-index, so the cached registry can lack pages or be out of date. */
+let registryIncomplete = false;
+const INCOMPLETE_REGISTRY_HINT =
+	'Some n8n docs indexes failed to load, so pages can be missing or out of date.';
 
 function parseDocsUrl(rawUrl: string): URL | undefined {
 	let parsed: URL;
@@ -243,7 +247,7 @@ async function fetchRegistry(abortSignal?: AbortSignal): Promise<ParsedN8nDocsRe
 	let complete = true;
 	const deadline = AbortSignal.timeout(SUB_INDEXES_TIMEOUT_MS);
 	const subIndexSignal = abortSignal ? AbortSignal.any([deadline, abortSignal]) : deadline;
-	// Load the sub-indexes one level at a time. A sub-index that fails leaves out its pages only.
+	// Load the sub-indexes one level at a time. A sub-index that fails leaves out its pages and the indexes under it.
 	while (pending.length > 0 && seen.size < MAX_INDEX_FILES) {
 		const level = [...new Set(pending)]
 			.filter((url) => !seen.has(url))
@@ -274,10 +278,14 @@ async function fetchRegistry(abortSignal?: AbortSignal): Promise<ParsedN8nDocsRe
 	if (registry.entries.length === 0) {
 		throw new Error('n8n docs registry was empty');
 	}
-	// A brief sub-index failure should not drop pages that an earlier load found.
-	if (!complete && registryCache) return registryCache;
-	registryCache = registry;
+	registryIncomplete = !complete;
+	// Both outcomes wait a full TTL before the next load, so a sub-index that stays down is not refetched on every call.
 	registryFetchedAtMs = Date.now();
+	// A brief sub-index failure should not drop pages that an earlier load found.
+	if (!complete && registryCache && registryCache.entries.length >= registry.entries.length) {
+		return registryCache;
+	}
+	registryCache = registry;
 	return registry;
 }
 
@@ -287,7 +295,10 @@ export async function getN8nDocsRegistry(
 ): Promise<N8nDocsRegistryResult> {
 	const now = Date.now();
 	if (registryCache && now - registryFetchedAtMs < REGISTRY_CACHE_TTL_MS) {
-		return { registry: registryCache };
+		return {
+			registry: registryCache,
+			hint: registryIncomplete ? INCOMPLETE_REGISTRY_HINT : undefined,
+		};
 	}
 
 	try {
@@ -296,7 +307,9 @@ export async function getN8nDocsRegistry(
 		const registry = abortSignal
 			? await fetchRegistry(abortSignal)
 			: await (registryFetchPromise ??= fetchRegistry());
-		return { registry };
+		if (!registryIncomplete) return { registry };
+		context.logger?.warn('Failed to fetch some n8n docs indexes');
+		return { registry, hint: INCOMPLETE_REGISTRY_HINT };
 	} catch (error) {
 		if (isAbortError(error) || abortSignal?.aborted) {
 			throw error;
@@ -339,4 +352,5 @@ export function resetN8nDocsRegistryCacheForTests(): void {
 	registryCache = undefined;
 	registryFetchedAtMs = 0;
 	registryFetchPromise = undefined;
+	registryIncomplete = false;
 }

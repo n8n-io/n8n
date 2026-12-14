@@ -132,6 +132,8 @@ function scoreEntry(
 	const nodePageName = input.nodeType?.toLowerCase().replace(/^@n8n\//, '');
 	if (
 		nodePageName &&
+		!input.credentialType &&
+		!input.documentationUrl &&
 		!isCredentialSetupIntent(input.intent) &&
 		entry.path.endsWith(`/${nodePageName}.md`)
 	) {
