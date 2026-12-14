@@ -6,15 +6,23 @@ import { RunnableSequence } from '@langchain/core/runnables';
 import { OperationalError } from '@n8n/errors';
 import type { z } from 'zod';
 
-import type { EvaluationInput } from '../evaluation';
+import type { SimpleWorkflow } from '../../../src/types/workflow';
 
-type EvaluatorChainInput = {
+interface EvaluatorChainInput {
 	userPrompt: string;
 	generatedWorkflow: string;
 	referenceSection: string;
 	agentTextResponse?: string;
 	workflowBefore?: string;
-};
+}
+
+export interface EvaluatorInvokeInput {
+	userPrompt: string;
+	generatedWorkflow: SimpleWorkflow;
+	existingWorkflow?: SimpleWorkflow;
+	referenceWorkflows?: SimpleWorkflow[];
+	agentTextResponse?: string;
+}
 
 export function createEvaluatorChain<TResult extends Record<string, unknown>>(
 	llm: BaseChatModel,
@@ -38,7 +46,7 @@ export function createEvaluatorChain<TResult extends Record<string, unknown>>(
 
 export async function invokeEvaluatorChain<TResult>(
 	chain: Runnable<EvaluatorChainInput, TResult>,
-	input: EvaluationInput,
+	input: EvaluatorInvokeInput,
 	config?: RunnableConfig,
 ): Promise<TResult> {
 	const referenceSection =
@@ -46,7 +54,7 @@ export async function invokeEvaluatorChain<TResult>(
 			? `<reference_workflows>\n${JSON.stringify(input.referenceWorkflows, null, 2)}\n</reference_workflows>`
 			: '';
 
-	const result = await chain.invoke(
+	return await chain.invoke(
 		{
 			userPrompt: input.userPrompt,
 			generatedWorkflow: JSON.stringify(input.generatedWorkflow, null, 2),
@@ -58,6 +66,4 @@ export async function invokeEvaluatorChain<TResult>(
 		},
 		config,
 	);
-
-	return result;
 }

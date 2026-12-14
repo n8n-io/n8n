@@ -4,7 +4,7 @@ import { defineConfig } from 'oxlint';
 export default defineConfig({
 	extends: [backendConfig],
 	options: { typeAware: true },
-	ignorePatterns: ['coverage/**', 'vitest.config.*.ts', 'evaluations/programmatic/python/.venv/**'],
+	ignorePatterns: ['coverage/**', 'vitest.config.*.ts'],
 	rules: {
 		complexity: 'error',
 	},
