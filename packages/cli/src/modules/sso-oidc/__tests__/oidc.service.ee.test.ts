@@ -38,10 +38,11 @@ import {
 } from '@/modules/inbound-auth-core/trusted-source.store';
 import { type ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
 import { Publisher } from '@n8n/backend-services';
-import type { JwtService, UrlService } from '@n8n/backend-services';
+import type { EventService, JwtService, UrlService } from '@n8n/backend-services';
 import * as ssoHelpers from '@/sso.ee/sso-helpers';
 
 import { OIDC_PREFERENCES_DB_KEY } from '../constants';
+import { OidcTrustedSourceSyncService } from '../oidc-trusted-source-sync.service';
 import { OidcService } from '../oidc.service.ee';
 
 describe('OidcService', () => {
@@ -60,6 +61,7 @@ describe('OidcService', () => {
 	let customFetch: Mock;
 	let transactionRunner: TransactionRunner;
 	let moduleRegistry: ModuleRegistry;
+	let trustedSourceSync: OidcTrustedSourceSyncService;
 
 	const mockOidcConfig = {
 		clientId: 'test-client-id',
@@ -130,6 +132,12 @@ describe('OidcService', () => {
 		moduleRegistry = mock<ModuleRegistry>({ isActive: vi.fn().mockReturnValue(true) });
 		// Every settings save also writes the trusted source.
 		mockInstance(TrustedSourceDbStore);
+		trustedSourceSync = new OidcTrustedSourceSyncService(
+			logger,
+			moduleRegistry,
+			transactionRunner,
+			mock<EventService>(),
+		);
 
 		oidcService = new OidcService(
 			settingsRepository,
@@ -145,11 +153,84 @@ describe('OidcService', () => {
 			outboundHttp,
 			personRepository,
 			transactionRunner,
-			moduleRegistry,
+			trustedSourceSync,
 		);
 
 		await oidcService.init();
 		setOidcState(true, true);
+	});
+
+	describe('init', () => {
+		it('does not wait for the trusted-source sync', async () => {
+			const syncOnStartup = vi
+				.spyOn(trustedSourceSync, 'syncOnStartup')
+				.mockReturnValue(new Promise<void>(() => {}));
+
+			await expect(oidcService.init()).resolves.toBeUndefined();
+
+			expect(syncOnStartup).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([
+			[
+				'a value that is not JSON',
+				'not json',
+				'not_json_object',
+				'The stored OIDC settings are not a JSON object',
+			],
+			[
+				'a secret that does not decrypt',
+				JSON.stringify(mockOidcConfig),
+				'secret_not_decryptable',
+				'The stored OIDC client secret cannot be decrypted',
+			],
+		])('gives the sync the reason for %s', async (_case, value, code, reason) => {
+			settingsRepository.findByKey = vi.fn().mockResolvedValue({ ...mockConfigFromDB, value });
+			cipher.decryptV2 = vi.fn().mockRejectedValue(new Error('bad decrypt'));
+			const syncOnStartup = vi.spyOn(trustedSourceSync, 'syncOnStartup').mockResolvedValue();
+
+			await oidcService.init();
+
+			await expect(syncOnStartup.mock.lastCall?.[0].readSettings()).resolves.toEqual({
+				kind: 'invalid',
+				code,
+				reason,
+			});
+		});
+
+		it('gives the sync the settings with the secret decrypted', async () => {
+			settingsRepository.findByKey = vi.fn().mockResolvedValue(mockConfigFromDB);
+			cipher.decryptV2 = vi.fn().mockResolvedValue('decrypted-secret');
+			const syncOnStartup = vi.spyOn(trustedSourceSync, 'syncOnStartup').mockResolvedValue();
+
+			await oidcService.init();
+
+			await expect(syncOnStartup.mock.lastCall?.[0].readSettings()).resolves.toEqual({
+				kind: 'settings',
+				settings: expect.objectContaining({
+					clientId: 'test-client-id',
+					clientSecret: 'decrypted-secret',
+					discoveryEndpoint: mockOidcConfig.discoveryEndpoint,
+				}),
+			});
+		});
+
+		it.each([
+			['no settings row', null],
+			[
+				'OIDC turned off by the env loader',
+				{ ...mockConfigFromDB, value: '{"loginEnabled":false}' },
+			],
+		])('tells the sync that OIDC is not configured for %s', async (_case, row) => {
+			settingsRepository.findByKey = vi.fn().mockResolvedValue(row);
+			const syncOnStartup = vi.spyOn(trustedSourceSync, 'syncOnStartup').mockResolvedValue();
+
+			await oidcService.init();
+
+			await expect(syncOnStartup.mock.lastCall?.[0].readSettings()).resolves.toEqual({
+				kind: 'none',
+			});
+		});
 	});
 
 	describe('reload', () => {
@@ -1350,7 +1431,7 @@ describe('OidcService', () => {
 				realOutboundHttp,
 				personRepository,
 				transactionRunner,
-				moduleRegistry,
+				trustedSourceSync,
 			);
 		});
 

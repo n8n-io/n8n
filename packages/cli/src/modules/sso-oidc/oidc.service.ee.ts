@@ -1,5 +1,5 @@
 import { OidcConfigDto } from '@n8n/api-types';
-import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import { Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -25,7 +25,6 @@ import type * as openidClientTypes from 'openid-client';
 import { inspect } from 'util';
 
 import { BadRequestError, ForbiddenError, UserError } from '@n8n/errors';
-import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { buildOidcClaimsContext } from '@/modules/provisioning.ee/claims-context.builder';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
 import { JwtService, UrlService } from '@n8n/backend-services';
@@ -44,9 +43,9 @@ import {
 	OIDC_CLIENT_SECRET_REDACTED_VALUE,
 	OIDC_ID_TOKEN_PURPOSE,
 	OIDC_PREFERENCES_DB_KEY,
-	OIDC_TRUSTED_SOURCE_NAME,
 } from './constants';
-import { fromOidcSettings } from './oidc-trusted-source';
+import { parseStoredOidcSettings, type StoredOidcSettings } from './oidc-settings';
+import { OidcTrustedSourceSyncService } from './oidc-trusted-source-sync.service';
 
 const DEFAULT_OIDC_CONFIG: OidcConfigDto = {
 	clientId: '',
@@ -117,7 +116,7 @@ export class OidcService {
 		private readonly outboundHttp: OutboundHttp,
 		private readonly personRepository: PersonRepository,
 		private readonly transactionRunner: TransactionRunner,
-		private readonly moduleRegistry: ModuleRegistry,
+		private readonly trustedSourceSync: OidcTrustedSourceSyncService,
 	) {}
 
 	async init() {
@@ -127,6 +126,20 @@ export class OidcService {
 		if (this.oidcConfig.loginEnabled) {
 			await this.loadOpenIdClient();
 		}
+		// Not awaited: the login still reads the settings row, so the start does not wait for it.
+		void this.trustedSourceSync.syncOnStartup({
+			readSettings: async () => await this.readStoredSettings(),
+			discoverIssuer: async (settings) => await this.discoverIssuer(settings),
+		});
+	}
+
+	private async discoverIssuer(settings: OidcConfigDto): Promise<string> {
+		const configuration = await this.createProxyAwareConfiguration(
+			new URL(settings.discoveryEndpoint),
+			settings.clientId,
+			settings.clientSecret,
+		);
+		return configuration.serverMetadata().issuer;
 	}
 
 	private async loadOpenIdClient() {
@@ -732,6 +745,15 @@ export class OidcService {
 		return undefined;
 	}
 
+	/** The stored settings for the trusted-source sync, or why they cannot be used. */
+	private async readStoredSettings(): Promise<StoredOidcSettings> {
+		const row = await this.settingsRepository.findByKey(OIDC_PREFERENCES_DB_KEY);
+		return await parseStoredOidcSettings(
+			row?.value,
+			async (secret) => await this.cipher.decryptV2(secret),
+		);
+	}
+
 	async loadConfig(decryptSecret = false): Promise<OidcRuntimeConfig> {
 		const currentConfig = await this.loadConfigurationFromDatabase(decryptSecret);
 
@@ -759,7 +781,7 @@ export class OidcService {
 			newConfig.clientSecret = this.oidcConfig.clientSecret;
 		}
 		// Discovery makes network calls, so it runs before the transaction opens.
-		const store = this.trustedSourceStoreForSave();
+		const store = this.trustedSourceSync.storeForWrite();
 		let issuer = '';
 		try {
 			const discoveredMetadata = await this.createProxyAwareConfiguration(
@@ -818,53 +840,9 @@ export class OidcService {
 		}
 
 		// Before the broadcast, so a pub/sub failure cannot skip it. It logs its own failures.
-		if (store) await this.storeAsTrustedSource(store, issuer, newConfig);
+		if (store) await this.trustedSourceSync.store(store, issuer, newConfig);
 
 		await this.broadcastReloadOIDCConfigurationCommand();
-	}
-
-	/**
-	 * Copies the saved settings to the trusted source for the provider, in a transaction of its own.
-	 * The login still reads the settings row, so a failure is logged and does not fail the save.
-	 */
-	private async storeAsTrustedSource(
-		store: TrustedSourceDbStore,
-		issuer: string,
-		settings: OidcConfigDto,
-	): Promise<void> {
-		try {
-			const write = await this.transactionRunner.run(
-				{},
-				async (ctx) =>
-					await store.saveSsoLogin(
-						{
-							name: OIDC_TRUSTED_SOURCE_NAME,
-							issuer,
-							protocol: 'oidc',
-							config: fromOidcSettings(settings),
-						},
-						ctx,
-					),
-			);
-			// After the commit, or another reader can cache the old rows again.
-			await store.invalidateAfterSsoWrite(write);
-		} catch (error) {
-			this.logger.error('Could not store the OIDC settings as a trusted source', { issuer, error });
-		}
-	}
-
-	/**
-	 * The store, when the save also writes the trusted source for the provider. The login still
-	 * reads the settings row, so without the inbound-auth module the save skips the source.
-	 */
-	private trustedSourceStoreForSave(): TrustedSourceDbStore | undefined {
-		if (!this.moduleRegistry.isActive('inbound-auth-core')) {
-			this.logger.warn(
-				'The OIDC settings are not stored as a trusted source: the inbound-auth-core module is not active',
-			);
-			return undefined;
-		}
-		return Container.get(TrustedSourceDbStore);
 	}
 
 	/** SSO methods switch only to email; turning OIDC off while another method is active keeps it. */

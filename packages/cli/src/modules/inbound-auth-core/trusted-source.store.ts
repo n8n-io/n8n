@@ -471,6 +471,29 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		return { rows: written };
 	}
 
+	/** Uncached: the admin source that holds the login of `protocol` now, or `undefined`. */
+	async findSsoLoginHolder(protocol: SsoLoginProtocol): Promise<TrustedSource | undefined> {
+		const [holder] = await this.findSsoLoginHolders(protocol, {});
+		return holder && this.toRuntime(holder.row, holder.config);
+	}
+
+	/** Sets the source to `error` with `reason`. The next discovery run sets the status again. */
+	async markError(source: Pick<TrustedSource, 'id' | 'issuer'>, reason: string): Promise<void> {
+		await this.trustedSourceRepository.updateById(
+			source.id,
+			{ status: 'error', lastError: reason },
+			{},
+		);
+		try {
+			await this.invalidateCache(source);
+		} catch (error) {
+			this.logger.warn('Trusted source marked as failed but the cache could not be invalidated', {
+				id: source.id,
+				error,
+			});
+		}
+	}
+
 	/** The admin sources that hold the login of `protocol`. Unreadable rows hold none. */
 	private async findSsoLoginHolders(protocol: SsoLoginProtocol, ctx: OperationContext) {
 		const holders: Array<{ row: TrustedSourceEntity; config: TrustedSourceConfigLatest }> = [];
