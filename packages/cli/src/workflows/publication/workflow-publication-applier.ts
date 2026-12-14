@@ -12,7 +12,6 @@ import {
 	WorkflowPublicationTriggerStatusRepository,
 	WorkflowPublishedVersionRepository,
 	WorkflowRepository,
-	type WorkflowPublicationTriggerKind,
 	type WorkflowPublishedVersion,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -29,10 +28,7 @@ import { DurableJobProvisioner } from '@/scheduling/durable-job-provisioner';
 import { WorkflowScheduledJobOwner } from '@/scheduling/workflow-scheduled-job-owner';
 import { OwnershipService } from '@/services/ownership.service';
 import { Telemetry } from '@/telemetry';
-import {
-	formatFailedActivationError,
-	formatNodeFailures,
-} from '@/workflows/publication/format-node-failures';
+import { formatNodeFailures } from '@/workflows/publication/format-node-failures';
 import { healNodeIds } from '@/workflows/publication/heal-node-ids';
 import { isPermanentFailure } from '@/workflows/publication/permanent-failure';
 import type {
@@ -42,6 +38,12 @@ import type {
 import { computeTriggerDiff } from '@/workflows/publication/trigger-diff';
 import { TriggerNodeIdTooLongError } from '@/workflows/publication/trigger-node-id-too-long.error';
 import {
+	buildTriggerStatuses,
+	classifyActivationOutcome,
+	failedTriggerStatuses,
+	withTeardownFailures,
+} from '@/workflows/publication/trigger-statuses';
+import {
 	isTriggerLikeNodeType,
 	type WorkflowTriggerVersion,
 } from '@/workflows/triggers/enabled-trigger-nodes';
@@ -49,8 +51,6 @@ import { WorkflowPublisherService } from '@/workflows/workflow-publisher.service
 import { WorkflowService } from '@/workflows/workflow.service';
 import {
 	WorkflowTriggerActivator,
-	type TriggerActivationFailure,
-	type TriggerActivationOutcome,
 	type TriggerOperationAbort,
 	type TriggerTeardownFailure,
 } from '@/workflows/triggers/workflow-trigger-activator';
@@ -287,7 +287,7 @@ export class WorkflowPublicationApplier {
 			}
 		}
 
-		return this.withTeardownFailures(
+		return withTeardownFailures(
 			this.withOldTriggersFailed(
 				result,
 				oldVersion?.versionId ?? record.publishedVersionId,
@@ -444,7 +444,7 @@ export class WorkflowPublicationApplier {
 			await this.advancePublishedVersion(record, projects.owner);
 			return {
 				type: 'completed',
-				triggerStatuses: this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
+				triggerStatuses: buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
 					activated: [],
 					failures: [],
 				}),
@@ -473,8 +473,8 @@ export class WorkflowPublicationApplier {
 		// Whatever the activation outcome, the remove phase already ran (and the
 		// version advances below), so its abandoned external deregistrations must
 		// ride along for the reporter to surface.
-		const withTeardownFailures = (result: PublicationResult): PublicationResult =>
-			this.withTeardownFailures(result, teardownFailures);
+		const attachTeardownFailures = (result: PublicationResult): PublicationResult =>
+			withTeardownFailures(result, teardownFailures);
 
 		// Inside the try: once teardown has run, any failure — advancing the
 		// version included — must return a `failed` result (not throw) so the
@@ -501,8 +501,8 @@ export class WorkflowPublicationApplier {
 					abort,
 					retriedNodeIds,
 				);
-				return withTeardownFailures(
-					this.classifyActivationOutcome(
+				return attachTeardownFailures(
+					classifyActivationOutcome(
 						outcome,
 						desiredTriggerNodes,
 						triggerKinds,
@@ -519,12 +519,12 @@ export class WorkflowPublicationApplier {
 				);
 			}
 		} catch (e) {
-			return withTeardownFailures({ type: 'failed', error: ensureError(e) });
+			return attachTeardownFailures({ type: 'failed', error: ensureError(e) });
 		}
 
-		return withTeardownFailures({
+		return attachTeardownFailures({
 			type: 'completed',
-			triggerStatuses: this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
+			triggerStatuses: buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
 				activated: [],
 				failures: [],
 			}),
@@ -626,7 +626,7 @@ export class WorkflowPublicationApplier {
 			// the version's known triggers, as a failed activation would.
 			await this.workflowTriggerActivator.updateTriggerCount(workflow, projects.owner, runnable);
 		} catch (e) {
-			return this.withTeardownFailures({ type: 'failed', error: ensureError(e) }, teardownFailures);
+			return withTeardownFailures({ type: 'failed', error: ensureError(e) }, teardownFailures);
 		}
 
 		const error = new UserError(
@@ -637,14 +637,7 @@ export class WorkflowPublicationApplier {
 		const desiredTriggerNodes = this.workflowTriggerActivator.getEnabledTriggerNodes(runnable);
 		const triggerKinds = this.workflowTriggerActivator.getTriggerKinds(desiredTriggerNodes);
 		const triggerStatuses: TriggerPublicationStatus[] = [
-			...this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
-				activated: [],
-				failures: desiredTriggerNodes.map((node) => ({
-					nodeId: node.id,
-					nodeName: node.name,
-					error,
-				})),
-			}),
+			...failedTriggerStatuses(desiredTriggerNodes, triggerKinds, error),
 			...unresolvable.map(
 				({ node, error }): TriggerPublicationStatus => ({
 					nodeId: node.id,
@@ -656,7 +649,7 @@ export class WorkflowPublicationApplier {
 			),
 		];
 
-		return this.withTeardownFailures(
+		return withTeardownFailures(
 			{
 				type: 'failed',
 				error,
@@ -704,20 +697,6 @@ export class WorkflowPublicationApplier {
 			abort,
 		);
 		return teardownFailures;
-	}
-
-	/**
-	 * Attaches abandoned external deregistrations from the remove phase to a
-	 * result that follows a teardown, so the reporter can surface them.
-	 */
-	private withTeardownFailures(
-		result: PublicationResult,
-		teardownFailures: TriggerTeardownFailure[],
-	): PublicationResult {
-		return (result.type === 'completed' || result.type === 'partial' || result.type === 'failed') &&
-			teardownFailures.length > 0
-			? { ...result, teardownFailures }
-			: result;
 	}
 
 	/** After the removal of an owner change a refusal also removes the applied state; otherwise the old triggers keep running. */
@@ -849,7 +828,7 @@ export class WorkflowPublicationApplier {
 			...result,
 			triggerState: {
 				versionId: oldVersion.versionId,
-				triggerStatuses: this.buildTriggerStatuses(
+				triggerStatuses: buildTriggerStatuses(
 					triggers,
 					this.workflowTriggerActivator.getTriggerKinds(triggers),
 					{
@@ -928,10 +907,7 @@ export class WorkflowPublicationApplier {
 
 		return {
 			versionId,
-			triggerStatuses: this.buildTriggerStatuses(triggerNodes, triggerKinds, {
-				activated: [],
-				failures: triggerNodes.map((node) => ({ nodeId: node.id, nodeName: node.name, error })),
-			}),
+			triggerStatuses: failedTriggerStatuses(triggerNodes, triggerKinds, error),
 		};
 	}
 
@@ -1017,82 +993,6 @@ export class WorkflowPublicationApplier {
 		);
 
 		await this.workflowPublishedVersionRepository.removePublishedVersion(workflowId);
-	}
-
-	/**
-	 * Maps per-node activation outcomes to a combined publication result, attaching
-	 * the full desired trigger set's statuses to every version-advancing result.
-	 */
-	private classifyActivationOutcome(
-		outcome: TriggerActivationOutcome,
-		desiredTriggerNodes: INode[],
-		triggerKinds: Map<INode['id'], WorkflowPublicationTriggerKind>,
-		versionId: string,
-	): PublicationResult {
-		const triggerStatuses = this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, outcome);
-		if (outcome.failures.length === 0) return { type: 'completed', triggerStatuses };
-
-		// Check whether this is a partial or full failure: If at least one trigger
-		// has been activated successfully, it's partial.
-		const hasRunningTrigger = triggerStatuses.some((s) => s.status === 'activated');
-		if (!hasRunningTrigger) {
-			return {
-				type: 'failed',
-				error: this.toActivationError(outcome.failures),
-				nodeId: outcome.failures.length === 1 ? outcome.failures[0].nodeId : undefined,
-				triggerState: { versionId, triggerStatuses },
-			};
-		}
-
-		return {
-			type: 'partial',
-			triggerStatuses,
-			error: this.toActivationError(outcome.failures),
-		};
-	}
-
-	/**
-	 * Builds per-trigger statuses for the full set of desired trigger nodes.
-	 * Nodes in `outcome.failures` are marked `failed`; all others are `activated`,
-	 * including unchanged-but-still-running triggers that were not in `toAdd`.
-	 */
-	private buildTriggerStatuses(
-		desiredTriggerNodes: INode[],
-		triggerKinds: Map<INode['id'], WorkflowPublicationTriggerKind>,
-		outcome: TriggerActivationOutcome,
-	): TriggerPublicationStatus[] {
-		const failureByNodeId = new Map(outcome.failures.map((f) => [f.nodeId, f]));
-		return desiredTriggerNodes.map((node): TriggerPublicationStatus => {
-			// Every desired node is classified by `getTriggerKinds`; the fallback only
-			// guards an unexpected miss, and 'persisted' is the safe one (the reconciler
-			// ignores it) since a stray in-memory guess would re-enqueue forever.
-			const triggerKind = triggerKinds.get(node.id) ?? 'persisted';
-			const failure = failureByNodeId.get(node.id);
-			return failure
-				? {
-						nodeId: node.id,
-						nodeName: node.name,
-						status: 'failed',
-						triggerKind,
-						errorMessage: failure.error.message,
-					}
-				: { nodeId: node.id, nodeName: node.name, status: 'activated', triggerKind };
-		});
-	}
-
-	/**
-	 * Combines multiple per trigger failures into a single error.
-	 */
-	private toActivationError(failures: TriggerActivationFailure[]): Error {
-		// The lone error keeps its class: the reporter checks it for a policy refusal.
-		if (failures.length === 1) return failures[0].error;
-
-		return new AggregateError(
-			failures.map(({ error }) => error),
-			formatFailedActivationError(
-				failures.map(({ nodeName, error }) => ({ nodeName, message: error.message })),
-			),
-		);
 	}
 
 	/**
@@ -1210,13 +1110,10 @@ export class WorkflowPublicationApplier {
 			nodeId: oversized.length === 1 ? oversized[0].id : undefined,
 			triggerState: {
 				versionId: newVersion.versionId,
-				triggerStatuses: this.buildTriggerStatuses(
+				triggerStatuses: failedTriggerStatuses(
 					storable,
 					this.workflowTriggerActivator.getTriggerKinds(storable),
-					{
-						activated: [],
-						failures: storable.map((node) => ({ nodeId: node.id, nodeName: node.name, error })),
-					},
+					error,
 				),
 			},
 		};
