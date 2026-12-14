@@ -2,7 +2,7 @@ import { type FrontendModuleDescription } from '@n8n/frontend-module-sdk';
 
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { usePostHog, waitForFeatureFlagsWithTimeout } from '@/app/stores/posthog.store';
-import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useIsCollectionsEnabled';
+import { useCollectionsAvailability } from '@/features/shared/knowledge/useIsCollectionsEnabled';
 
 import {
 	canManageContextPreferences,
@@ -10,13 +10,16 @@ import {
 	isContextSkillsEnabled,
 } from './context.utils';
 
-/** PostHog can still load the flags on a page reload, so wait for them before the check. */
+/**
+ * PostHog can still load the flags on a page reload, so wait for them before the check.
+ * The Agents switch comes from the module settings, so it needs no wait.
+ */
 async function collectionsGuard() {
-	const collectionsEnabled = useIsCollectionsEnabled();
-	if (!collectionsEnabled.value) {
+	const availability = useCollectionsAvailability();
+	if (availability.value === 'unavailable') {
 		await waitForFeatureFlagsWithTimeout(usePostHog(), 3000);
 	}
-	return collectionsEnabled.value || { name: VIEWS.HOMEPAGE };
+	return availability.value === 'enabled' || { name: VIEWS.HOMEPAGE };
 }
 
 /**

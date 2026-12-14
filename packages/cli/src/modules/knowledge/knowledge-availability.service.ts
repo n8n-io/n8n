@@ -7,6 +7,7 @@ import { NotFoundError } from '@n8n/errors';
 
 import { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
+import { KnowledgeCollectionUsageProxy } from './knowledge-collection-usage-proxy';
 import { KnowledgeConfig } from './knowledge.config';
 
 /**
@@ -21,6 +22,7 @@ export class KnowledgeAvailabilityService {
 		private readonly sandboxSettingsService: SandboxSettingsService,
 		private readonly postHogClient: PostHogClient,
 		private readonly knowledgeConfig: KnowledgeConfig,
+		private readonly collectionUsage: KnowledgeCollectionUsageProxy,
 	) {}
 
 	/**
@@ -40,12 +42,13 @@ export class KnowledgeAvailabilityService {
 	}
 
 	/**
-	 * Whether collections are on: the module is active, and the operator override
-	 * or the instance flag is on. The flag is read for the instance because
-	 * retrieval runs without a user.
+	 * Whether collections are on: the module is active, Agents are on, and the operator
+	 * override or the instance flag is on. The flag is read for the instance because
+	 * retrieval runs without a user. The Agents check is temporary: Agents are the only
+	 * consumer of knowledge today. Remove it when knowledge serves other consumers.
 	 */
 	async isCollectionsEnabled(): Promise<boolean> {
-		if (!this.isModuleActive()) {
+		if (!this.isModuleActive() || !(await this.collectionUsage.isAgentsEnabled())) {
 			return false;
 		}
 

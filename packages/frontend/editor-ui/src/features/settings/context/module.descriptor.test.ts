@@ -145,12 +145,19 @@ describe('ContextModule routes', () => {
 	describe('collections', () => {
 		const limits = { maxFileSizeBytes: 1, maxFilesPerUpload: 1, maxTotalSizeBytes: 1 };
 
-		const setupKnowledge = (knowledgeActive: boolean, collectionsEnabled: boolean) => {
-			setup(false, { knowledge: { limits, collectionsEnabled } } as FrontendModuleSettings);
+		const setupKnowledge = (
+			knowledgeActive: boolean,
+			collectionsEnabled: boolean,
+			agentsEnabled = true,
+		) => {
+			setup(false, {
+				knowledge: { limits, collectionsEnabled },
+				agents: { enabled: agentsEnabled },
+			} as FrontendModuleSettings);
 			const settingsStore = useSettingsStore();
 			settingsStore.settings = {
 				...settingsStore.settings,
-				activeModules: knowledgeActive ? ['knowledge'] : [],
+				activeModules: knowledgeActive ? ['knowledge', 'agents'] : ['agents'],
 			};
 		};
 
@@ -190,6 +197,18 @@ describe('ContextModule routes', () => {
 				collectionId: 'c1',
 			});
 		});
+
+		test.each(['/settings/context/collections', '/projects/project-1/collections/c1'])(
+			'redirects %s to the homepage while an admin has Agents off',
+			async (path) => {
+				setupKnowledge(true, true, false);
+				const router = createTestRouter();
+
+				await router.push(path);
+
+				expect(router.currentRoute.value.name).toBe(VIEWS.HOMEPAGE);
+			},
+		);
 
 		test('redirects the collection page to the homepage while collections are off', async () => {
 			setupKnowledge(true, false);
