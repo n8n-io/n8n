@@ -661,6 +661,41 @@ describe('SamlService', () => {
 			// ASSERT
 			expect(samlService.reset).toHaveBeenCalledTimes(0);
 		});
+
+		test('checks the trusted source against the settings that the start loaded', async () => {
+			// ARRANGE
+			settingsRepository.findOne = vi.fn().mockResolvedValue(mockConfigFromDB);
+
+			// ACT
+			await samlService.init();
+
+			// ASSERT
+			expect(trustedSourceSync.syncOnStartup).toHaveBeenCalledTimes(1);
+			const [{ settings, entityIdOf }] = trustedSourceSync.syncOnStartup.mock.calls[0];
+			expect(settings).toMatchObject({
+				metadata: mockSamlConfig.metadata,
+				loginLabel: 'SAML',
+				relayState: 'http://localhost:5678',
+			});
+			// The entity ID comes from the metadata that the step asks about.
+			await expect(entityIdOf(mockSamlConfig.metadata)).resolves.toBe(
+				'https://saml.example.com/entityid',
+			);
+		});
+
+		test('does not check the trusted source after a reset', async () => {
+			// ARRANGE
+			vi.spyOn(samlService, 'loadFromDbAndApplySamlPreferences').mockRejectedValue(
+				new SyntaxError(),
+			);
+
+			// ACT
+			await samlService.init();
+
+			// ASSERT
+			expect(trustedSourceSync.remove).toHaveBeenCalledTimes(1);
+			expect(trustedSourceSync.syncOnStartup).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('handleSamlLogin', () => {

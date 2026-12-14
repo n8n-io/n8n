@@ -256,11 +256,22 @@ export class SamlService {
 				this.logger.warn(
 					`SAML initialization failed because of invalid metadata in database: ${error.message}. IMPORTANT: Disabling SAML and switching to email-based login for all users. Please review your configuration and re-enable SAML.`,
 				);
+				// The reset removed the SAML login from the trusted sources.
 				await this.reset();
+				return;
 			} else {
 				throw error;
 			}
 		}
+
+		// Settings that an older version saved, or that this start wrote from environment
+		// variables, have no trusted source yet. Awaited: the step makes no network call, so the
+		// source is in line before this instance takes a login. It logs its own failures.
+		await this.trustedSourceSync.syncOnStartup({
+			settings: this.samlPreferences,
+			entityIdOf: async (metadata) =>
+				(await this.createIdentityProviderFromMetadata(metadata)).entityMeta.getEntityID(),
+		});
 	}
 
 	async loadSamlify() {

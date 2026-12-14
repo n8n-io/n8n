@@ -1,6 +1,17 @@
 import type { SamlPreferences } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { Container, Service } from '@n8n/di';
+import {
+	migrateToLatest,
+	type TrustedSource,
+	type TrustedSourceConfigLatest,
+	trustedSourceConfigSchemaFor,
+	withSsoLoginPartOf,
+} from '@n8n/inbound-auth';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { truncate } from '@n8n/utils/string/truncate';
+import isEqual from 'lodash/isEqual';
+import { jsonParse } from 'n8n-workflow';
 
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 
@@ -14,9 +25,36 @@ export type SamlSettingsForSource = {
 	entityIdOf: (metadata: string) => string | Promise<string>;
 };
 
+/** Why the start-up step left the trusted sources as they were. */
+export type SamlStartupSyncFailure =
+	| 'invalid_metadata'
+	| 'not_valid_trusted_source'
+	| 'write_failed'
+	| 'unexpected_error';
+
+/**
+ * What the start-up step did. `created`: no single source held the SAML login before. `removed`:
+ * the settings name no identity provider. `skipped`: the trusted source module is not active.
+ */
+export type SamlStartupSyncOutcome =
+	| { status: 'created' | 'updated' | 'unchanged' | 'removed' | 'skipped' }
+	| { status: 'failed'; reason: SamlStartupSyncFailure };
+
+/** A config as the database holds it: without the keys that are set to `undefined`. */
+const asStored = (config: TrustedSourceConfigLatest): unknown => jsonParse(JSON.stringify(config));
+
+/**
+ * Whether a save of `config` leaves `holder` as it is. The save merges into the source of the
+ * issuer, so the check merges too: a source that also holds the login of another protocol keeps
+ * the settings that the SAML settings do not have. The metadata is part of the config and names
+ * the issuer, so the check needs no entity ID.
+ */
+const isInLine = (holder: TrustedSource, config: TrustedSourceConfigLatest) =>
+	isEqual(asStored(withSsoLoginPartOf(holder.config, config, 'saml')), asStored(holder.config));
+
 /**
  * Writes the SAML settings to the trusted source for the identity provider. The settings row is
- * the record that a save writes first, so no failure here stops a save.
+ * the record that a save writes first, so no failure here stops a save or a start.
  */
 @Service()
 export class SamlTrustedSourceSyncService {
@@ -61,6 +99,99 @@ export class SamlTrustedSourceSyncService {
 		} catch (error) {
 			this.logger.error('Could not remove the SAML login from the trusted sources', { error });
 		}
+	}
+
+	/**
+	 * Brings the trusted sources in line with the settings that this instance loaded at startup.
+	 * Settings that an older version saved, or that the start wrote from environment variables,
+	 * get their source without a save. The step writes only when a save of the same settings
+	 * changes a source, so a restart and a second main instance write nothing. It never rejects.
+	 */
+	async syncOnStartup(input: SamlSettingsForSource): Promise<SamlStartupSyncOutcome> {
+		try {
+			if (!this.moduleRegistry.isActive('inbound-auth-core')) {
+				this.logger.debug(
+					'The SAML settings are not checked against the trusted sources: the inbound-auth-core module is not active',
+				);
+				return { status: 'skipped' };
+			}
+			return await this.bringInLine(Container.get(TrustedSourceDbStore), input);
+		} catch (error) {
+			return this.failed('unexpected_error', error);
+		}
+	}
+
+	private async bringInLine(
+		store: TrustedSourceDbStore,
+		{ settings, entityIdOf }: SamlSettingsForSource,
+	): Promise<SamlStartupSyncOutcome> {
+		const { metadata } = settings;
+		if (!metadata) return await this.removeAtStartup(store);
+
+		const withMetadata = { ...settings, metadata };
+		// Stryker disable next-line StringLiteral: every value but 'system' gets the rules of an admin source
+		const parsed = trustedSourceConfigSchemaFor('admin').safeParse(fromSamlSettings(withMetadata));
+		if (!parsed.success) {
+			const issues = parsed.error.issues.map(
+				(issue) => `${issue.path.join('.')}: ${issue.message}`,
+			);
+			return this.failed('not_valid_trusted_source', issues.join('; '));
+		}
+		// Stryker disable next-line ObjectLiteral,StringLiteral: the mapper writes the latest version, so no migration reads the context
+		const config = migrateToLatest(parsed.data, { managedBy: 'admin' });
+
+		// Before the entity ID is read: a start with nothing to write does not parse the metadata.
+		const holder = await store.findSsoLoginSource('saml');
+		if (holder && isInLine(holder, config)) return { status: 'unchanged' };
+
+		let issuer: string;
+		try {
+			issuer = await entityIdOf(metadata);
+		} catch (error) {
+			return this.failed('invalid_metadata', error);
+		}
+		if (!issuer) return this.failed('invalid_metadata', 'the metadata names no entity ID');
+
+		try {
+			await this.saveLogin(store, issuer, withMetadata);
+		} catch (error) {
+			// Another main instance can store the same settings first. Then the source is in line.
+			const winner = await store.findSsoLoginSource('saml');
+			if (winner && isInLine(winner, config)) return { status: 'unchanged' };
+			return this.failed('write_failed', error);
+		}
+		this.logger.info(
+			holder
+				? 'Updated the trusted source of the SAML login from the SAML settings at startup'
+				: 'Stored the SAML settings as a trusted source at startup',
+			{ issuer },
+		);
+		return { status: holder ? 'updated' : 'created' };
+	}
+
+	/** The settings name no identity provider, as after a save that cleared the metadata. */
+	private async removeAtStartup(store: TrustedSourceDbStore): Promise<SamlStartupSyncOutcome> {
+		let removed: number;
+		try {
+			removed = (await store.removeSsoLogin('saml')).length;
+		} catch (error) {
+			return this.failed('write_failed', error);
+		}
+		if (removed === 0) return { status: 'unchanged' };
+		this.logger.info(
+			'Removed the SAML login from the trusted sources at startup: the SAML settings name no identity provider',
+		);
+		return { status: 'removed' };
+	}
+
+	private failed(reason: SamlStartupSyncFailure, cause: unknown): SamlStartupSyncOutcome {
+		const detail = typeof cause === 'string' ? cause : ensureError(cause).message;
+		// The default log format prints only the message, so the message holds the reason.
+		this.logger.error(
+			`Could not store the SAML settings as a trusted source at startup, the next start tries again (${reason}): ${truncate(detail.replace(/\s+/g, ' '), 300)}`,
+			{ reason, error: cause },
+		);
+		return { status: 'failed', reason };
 	}
 
 	private async saveLogin(
