@@ -9,7 +9,7 @@ import { Service } from '@n8n/di';
 
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import { VariableRequirementsExtractor } from '@/modules/n8n-packages/entities/variable/variable-requirements.extractor';
-import type { PackageDirectoryInventory } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
+import type { PackageDirectoryInventory } from '@/modules/n8n-packages';
 import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -442,10 +442,11 @@ export class ApplyPreviewService {
 			),
 		};
 		const workflows = collectWorkflowReferences(scoped);
+		const credentials = collectCredentialReferences(scoped);
 		return toPreviewCheck({
 			plan,
 			inventory,
-			credentials: collectCredentialReferences(scoped),
+			credentials,
 			variables: collectVariableReferences(scoped, this.variableExtractor),
 			workflows,
 			moves,
@@ -454,6 +455,7 @@ export class ApplyPreviewService {
 				inventory,
 				applied: scoped.workflows,
 				references: workflows,
+				credentialReferences: credentials,
 				wholeInstance: selection === undefined,
 				selectionOpen,
 			}),

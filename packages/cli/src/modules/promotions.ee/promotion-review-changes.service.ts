@@ -7,6 +7,7 @@ import {
 	type PromotionReviewDetailsRequestDto,
 	type PromotionReviewOutcome,
 	type PromotionReviewWarning,
+	type SerializedCredential,
 } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import { accountSummary } from '@n8n/db';
@@ -15,7 +16,6 @@ import { Logger } from '@n8n/backend-common';
 import { BadRequestError, NotFoundError, UserError } from '@n8n/errors';
 import { hasGlobalScope } from '@n8n/permissions';
 
-import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
 import type { PromotionEnvironment } from './database/entities/promotion-environment.entity';
@@ -27,13 +27,19 @@ import {
 } from './git-hosts/gitlab-merge-request.client';
 import type { GitLabMergeRequest, MergeRequestRef } from './git-hosts/gitlab-merge-request.types';
 import { PromoteDependencyCheckService } from './promote-dependency-check.service';
-import { toDetail, unreadableCredentialKeys, type DetailSide } from './promotion-change.service';
+import {
+	branchDetailSide,
+	derivedCredentials,
+	toDetail,
+	unreadableCredentialKeys,
+} from './promotion-change.service';
 import {
 	buildPreview,
 	indexProjects,
 	resourceKey,
 	scopeManifestToProject,
 	type PreviewSide,
+	type SideResource,
 } from './promotion-preview';
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
 import { PromotionReviewHostResolver } from './promotion-review-host.resolver';
@@ -166,6 +172,7 @@ export class PromotionReviewChangesService {
 			manifest: review.projectId ? scopeManifestToProject(head, review.projectId) : head,
 			projectIds: reviewProjectIds(review, head),
 			branchManifest: head,
+			branchIsReviewHead: true,
 		});
 		return missingDependencies;
 	}
@@ -236,6 +243,12 @@ export class PromotionReviewChangesService {
 			commits.head.readFiles(readableKeys.flatMap((key) => headIndex.get(key)?.path ?? [])),
 		]);
 		const canSeeVariableValues = hasGlobalScope(user, 'variable:list');
+		const baseCredentials = derivedCredentials(basePackage);
+		const headCredentials = derivedCredentials(headPackage);
+		const credentialOf = (
+			resource: SideResource | undefined,
+			credentials: ReadonlyMap<string, SerializedCredential>,
+		) => (resource?.type === 'credential' ? credentials.get(resource.id) : undefined);
 
 		const details = readableKeys.flatMap((key): PromotionResourceDetail[] => {
 			const before = baseIndex.get(key);
@@ -246,8 +259,14 @@ export class PromotionReviewChangesService {
 				toDetail({
 					key,
 					type: resource.type,
-					before: detailSide(before && baseContents.get(before.path)),
-					after: detailSide(after && headContents.get(after.path)),
+					before: branchDetailSide(
+						before && baseContents.get(before.path),
+						credentialOf(before, baseCredentials),
+					),
+					after: branchDetailSide(
+						after && headContents.get(after.path),
+						credentialOf(after, headCredentials),
+					),
 					hideVariableValues: resource.type === 'variable' && !canSeeVariableValues,
 				}),
 			];
@@ -378,12 +397,6 @@ function projectIdsOf(...manifests: Array<PackageManifest | null>): string[] {
 	return [
 		...new Set(manifests.flatMap((manifest) => manifest?.projects?.map(({ id }) => id) ?? [])),
 	];
-}
-
-function detailSide(content: string | undefined): DetailSide {
-	return content === undefined
-		? { content: null, blobSha: null }
-		: { content, blobSha: gitBlobSha(content) };
 }
 
 function sameCommit(commits: { baseline: PackageCommit; head: PackageCommit }): boolean {

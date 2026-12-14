@@ -22,7 +22,7 @@ import type { ProjectService } from '@/services/project.service.ee';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { ApplyDependencyCheckService } from '../apply-dependency-check.service';
-import type { WorkflowReference } from '../package-references';
+import type { CredentialReference, WorkflowReference } from '../package-references';
 
 const userWith = (...scopes: Scope[]) =>
 	({ role: { slug: 'custom', scopes: scopes.map((slug) => ({ slug })) } }) as User;
@@ -66,6 +66,7 @@ describe('ApplyDependencyCheckService', () => {
 		selectionOpen = false,
 		issues = [],
 		createdProjectIds = [],
+		credentialReferences = [],
 	}: {
 		user?: User;
 		references?: WorkflowReference[];
@@ -75,6 +76,7 @@ describe('ApplyDependencyCheckService', () => {
 		selectionOpen?: boolean;
 		issues?: BlockingIssue[];
 		createdProjectIds?: string[];
+		credentialReferences?: CredentialReference[];
 	}) =>
 		await service.facts({
 			plan: {
@@ -104,8 +106,9 @@ describe('ApplyDependencyCheckService', () => {
 					{ projectId: null, credential: { id: 'top-level-key' } },
 				],
 			} as unknown as PackageDirectoryInventory,
-			applied: [{ id: 'applied', projectId: 'alpha' }] as InventoryWorkflow[],
+			applied: [{ id: 'applied', name: 'Applied', projectId: 'alpha' }] as InventoryWorkflow[],
 			references,
+			credentialReferences,
 			wholeInstance,
 			selectionOpen,
 		});
@@ -258,6 +261,42 @@ describe('ApplyDependencyCheckService', () => {
 		);
 		expect(credentialsRepository.findNamesByIds).toHaveBeenCalledWith(['other']);
 	});
+
+	it.each([
+		{ readable: true, names: [['shared-key', 'Shared key']] },
+		{ readable: false, names: [] },
+	])(
+		'reads the name of a credential with two types that the plan resolves, when readable is $readable',
+		async ({ readable, names }) => {
+			credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(
+				new Set(readable ? ['shared-key'] : []),
+			);
+			credentialsRepository.findNamesByIds.mockImplementation(async (ids) =>
+				ids.includes('shared-key') ? [{ id: 'shared-key', name: 'Shared key' }] : [],
+			);
+
+			// The plan resolves the first type, so it raises no issue for the credential.
+			const result = await facts({
+				missingCredentialIds: [],
+				credentialReferences: [
+					{
+						sourceId: 'shared-key',
+						name: 'Shared key',
+						expectedTypes: ['httpHeaderAuth', 'httpBasicAuth'],
+						file: undefined,
+						workflows: [],
+					},
+				],
+			});
+
+			expect(credentialsFinder.findCredentialIdsWithScopeForUser).toHaveBeenCalledWith(
+				['shared-key'],
+				expect.anything(),
+				['credential:read'],
+			);
+			expect([...result.credentialNames]).toEqual(names);
+		},
+	);
 
 	it('reads the state and the owner project of a referenced workflow that the Apply does not import', async () => {
 		workflowRepository.findByIds.mockResolvedValue([

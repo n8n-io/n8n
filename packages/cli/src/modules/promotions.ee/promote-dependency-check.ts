@@ -26,6 +26,11 @@ export type PromoteDependencyFacts = {
 	promotedProjectIds: ReadonlySet<string>;
 	/** `null` when the branch holds no package, or when the Promote replaces the whole package. */
 	branchManifest: PackageManifest | null;
+	/**
+	 * `branchManifest` is the head of a review, which does not change. A dependency that it holds
+	 * is present, also when its owner on this instance is a personal project.
+	 */
+	branchIsReviewHead?: boolean;
 	existingCredentialIds: ReadonlySet<string>;
 	/** A credential without an entry has no owner project, as an instance credential. */
 	credentialOwners: ReadonlyMap<string, DependencyOwner>;
@@ -182,7 +187,9 @@ function placementOf(
 	{ onBranch, readable }: { onBranch: boolean; readable: boolean },
 ): Placement | null {
 	if (facts.promotedProjectIds.has(owner.id)) return null;
-	// A promotion never carries a personal project, so the branch cannot hold the dependency.
+	if (onBranch && facts.branchIsReviewHead) return null;
+	// A Promote never carries a personal project, so the branch that it writes cannot hold the
+	// dependency.
 	if (owner.type === 'personal') {
 		return { group: 'personal', reason: 'personal-project', accessible: readable };
 	}

@@ -37,7 +37,6 @@ import type {
 	InventoryProject,
 	InventoryWorkflow,
 	PackageDirectoryInventory,
-	PackageDirectoryInventoryReader,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
 import type { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import type { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
@@ -46,10 +45,7 @@ import {
 	CredentialExportPolicy,
 	ExportVersionPolicy,
 } from '@/modules/n8n-packages/n8n-packages.types';
-import {
-	packageManifestSchema,
-	type PackageManifest,
-} from '@/modules/n8n-packages/spec/manifest.schema';
+import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import type { Publisher } from '@n8n/backend-services';
 import type { FolderService } from '@/services/folder.service';
 import type { ProjectService } from '@/services/project.service.ee';
@@ -71,7 +67,8 @@ import { ApplyPreviewService } from '../apply-preview.service';
 import type { PromotePreviewService } from '../promote-preview.service';
 import type { PromotionCredentialSelectionService } from '../promotion-credential-selection.service';
 import { GitCommitPackageReader } from '../git-commit-package-reader';
-import type { DerivedPackageReader } from '../derived-package';
+import { NO_APPLY_PACKAGE_MESSAGE } from '../constants';
+import type { DerivedPackage, DerivedPackageReader } from '../derived-package';
 import { PromotionGitError } from '../promotions-git.error';
 import { PromotionsService } from '../promotions.service';
 import type { PromotionOperationInput, ResolvedPromotionConfig } from '../promotions.types';
@@ -97,6 +94,20 @@ const emptyManifest = packageManifestSchema.parse({
 	packageFormatVersion: '1',
 	sourceN8nVersion: '1.0.0',
 	sourceId: 'inst-1',
+});
+
+/** A complete inventory. The lists that a test does not give are empty. */
+const inventoryOf = (
+	lists: Partial<PackageDirectoryInventory> = {},
+): PackageDirectoryInventory => ({
+	projects: [],
+	workflows: [],
+	folders: [],
+	credentials: [],
+	variables: [],
+	dataTables: [],
+	tags: [],
+	...lists,
 });
 
 const dependencyConsumers = [
@@ -162,7 +173,6 @@ describe('PromotionsService', () => {
 	const folderService = mock<FolderService>();
 	const credentialSelection = mock<PromotionCredentialSelectionService>();
 	const n8nPackagesService = mock<N8nPackagesService>();
-	const inventoryReader = mock<PackageDirectoryInventoryReader>();
 	const derivedPackageReader = mock<DerivedPackageReader>();
 	const packageImportConfig = mock<PackageImportConfig>();
 	const runRepository = mock<PromotionRunRepository>();
@@ -236,6 +246,27 @@ describe('PromotionsService', () => {
 
 	const holdLock = async () => await holdEnvironmentLock(environmentLock, ENVIRONMENT_ID);
 
+	/**
+	 * Sets the package that the reader derives at each commit. The reader still reads the commit
+	 * files, as on a cache miss, so a test can check the Git read.
+	 */
+	const derives = (result: DerivedPackage | null | UserError) => {
+		derivedPackageReader.readAtCommit.mockImplementation(async (_commitSha, readFiles) => {
+			await readFiles();
+			if (result instanceof UserError) throw result;
+			return result;
+		});
+		derivedPackageReader.readCommit.mockImplementation(async ({ files }) => {
+			if (result instanceof UserError) throw result;
+			if (result === null) throw new BadRequestError(NO_APPLY_PACKAGE_MESSAGE);
+			return { ...result, reader: new GitCommitPackageReader(files, result.manifest) };
+		});
+	};
+
+	/** Sets a package with this inventory and an empty manifest. */
+	const derivesInventory = (lists: Partial<PackageDirectoryInventory>) =>
+		derives({ inventory: inventoryOf(lists), manifest: emptyManifest });
+
 	beforeEach(async () => {
 		vi.clearAllMocks();
 		logger.scoped.mockReturnValue(logger);
@@ -260,30 +291,9 @@ describe('PromotionsService', () => {
 			revision: 'check-revision',
 		});
 		credentialSelection.findUnreadableOwnedIds.mockResolvedValue(new Set());
-		// The derive reads the inventory through the mock, so each test sets the inventory it needs.
-		// The committed manifest stands in for the derived one.
-		// As in the real derive, a commit without manifest.json holds no package only when it holds
-		// no entity files. Entity files without manifest.json stop the read.
-		derivedPackageReader.readAtCommit.mockImplementation(async (_commitSha, readFiles) => {
-			const files = await readFiles();
-			if (files.size === 0) return null;
-			const reader = new GitCommitPackageReader(files);
-			const inventory = await inventoryReader.read(reader);
-			if (!files.has('manifest.json')) {
-				if (Object.values(inventory).flat().length === 0) return null;
-				throw new UserError('Package is missing manifest.json.');
-			}
-			return { inventory, manifest: await reader.readManifest() };
-		});
 		gitService.readTreeAtCommit.mockResolvedValue(new Map());
-		derivedPackageReader.readCommit.mockImplementation(async ({ files }) => {
-			const reader = new GitCommitPackageReader(files);
-			const inventory = await inventoryReader.read(reader);
-			const manifest = files.has('manifest.json')
-				? await reader.readManifest()
-				: mock<PackageManifest>();
-			return { inventory, manifest, reader };
-		});
+		// The commits hold no package by default.
+		derives(null);
 		n8nFolder = await mkdtemp(path.join(tmpdir(), 'n8n-promotions-'));
 		workingDirectory = new PromotionWorkingDirectoryService(mock<InstanceSettings>({ n8nFolder }));
 		environmentLock = new PromotionEnvironmentLockService(Container.get(LockService));
@@ -520,15 +530,6 @@ describe('PromotionsService', () => {
 			resolver.resolveForEnvironment.mockResolvedValue(input);
 			resolver.findInstanceEnvironmentProjectIds.mockResolvedValue(['project-a', 'project-b']);
 			await markCloned(input, 'staging');
-			inventoryReader.read.mockResolvedValue({
-				projects: [],
-				workflows: [],
-				folders: [],
-				credentials: [],
-				variables: [],
-				dataTables: [],
-				tags: [],
-			});
 			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(new Map());
 			gitService.commitAndPush.mockResolvedValue({ commitSha: 'newsha' });
 			n8nPackagesService.exportPackageToDirectory.mockImplementation(
@@ -659,18 +660,13 @@ describe('PromotionsService', () => {
 
 		describe('workflows on the branch that moved to another project', () => {
 			const billing = { id: 'p-billing', name: 'Billing', path: 'projects/billing' };
-			const branchInventory = {
+			const branchInventory = inventoryOf({
 				projects: [billing],
 				workflows: [
-					{ id: 'w1', name: 'Invoices', projectId: 'p-billing' },
-					{ id: 'w2', name: 'Reminders', projectId: 'p-billing' },
+					mock<InventoryWorkflow>({ id: 'w1', name: 'Invoices', projectId: 'p-billing' }),
+					mock<InventoryWorkflow>({ id: 'w2', name: 'Reminders', projectId: 'p-billing' }),
 				],
-				folders: [],
-				credentials: [],
-				variables: [],
-				dataTables: [],
-				tags: [],
-			} as unknown as PackageDirectoryInventory;
+			});
 
 			beforeEach(() => {
 				gitService.prepareCheckoutForPromotion.mockResolvedValue({ commitSha: 'a'.repeat(40) });
@@ -681,7 +677,7 @@ describe('PromotionsService', () => {
 				gitService.readTreeAtCommit.mockResolvedValue(
 					new Map([['manifest.json', Buffer.from('{}')]]),
 				);
-				inventoryReader.read.mockResolvedValue(branchInventory);
+				derives({ inventory: branchInventory, manifest: emptyManifest });
 				projectRepository.findTypesByIds.mockResolvedValue([{ id: 'p-billing', type: 'team' }]);
 			});
 
@@ -738,10 +734,21 @@ describe('PromotionsService', () => {
 			});
 
 			it('refuses a promote while a branch folder belongs to another team project', async () => {
-				inventoryReader.read.mockResolvedValue({
+				derivesInventory({
 					...branchInventory,
-					folders: [{ projectId: 'p-billing', folder: { id: 'f1', name: 'Payments' } }],
-				} as unknown as PackageDirectoryInventory);
+					folders: [
+						{
+							path: 'projects/billing/folders/payments/folder.json',
+							projectId: 'p-billing',
+							folder: {
+								id: 'f1',
+								name: 'Payments',
+								parentFolderId: null,
+								resourceType: 'workflow',
+							},
+						},
+					],
+				});
 				sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(new Map());
 				folderService.getFoldersByIds.mockResolvedValue([
 					{ id: 'f1', homeProject: { id: 'p-ops', name: 'Ops', type: 'team' } },
@@ -787,9 +794,7 @@ describe('PromotionsService', () => {
 
 			// The integration tests check that the real derive names the damaged file.
 			it('stops a promote before the export when the branch package cannot be read', async () => {
-				inventoryReader.read.mockRejectedValue(
-					new UserError('Invalid JSON in "projects/billing/workflows/w1/workflow.json"'),
-				);
+				derives(new UserError('Invalid JSON in "projects/billing/workflows/w1/workflow.json"'));
 
 				await expect(
 					service.promote(ENVIRONMENT_ID, actor, {
@@ -800,7 +805,7 @@ describe('PromotionsService', () => {
 			});
 
 			it('promotes when the branch package holds no workflows', async () => {
-				inventoryReader.read.mockResolvedValue({ ...branchInventory, workflows: [] });
+				derivesInventory({ ...branchInventory, workflows: [] });
 
 				await service.promote(ENVIRONMENT_ID, actor, {
 					commitMessage: 'sync projects',
@@ -815,12 +820,13 @@ describe('PromotionsService', () => {
 					lsTreeOutput: '',
 				});
 				gitService.readTreeAtCommit.mockResolvedValue(new Map());
+				derives(null);
 
 				await service.promote(ENVIRONMENT_ID, actor, {
 					commitMessage: 'first promote',
 				});
 
-				expect(inventoryReader.read).not.toHaveBeenCalled();
+				expect(sharedWorkflowRepository.findOwnerProjectsByWorkflowIds).not.toHaveBeenCalled();
 				expect(gitService.commitAndPush).toHaveBeenCalled();
 			});
 
@@ -1320,15 +1326,12 @@ describe('PromotionsService', () => {
 			gitService.readTreeAtCommit.mockResolvedValue(
 				new Map([['manifest.json', Buffer.from('{}')]]),
 			);
-			inventoryReader.read.mockResolvedValue({
+			derivesInventory({
 				projects: [{ id: 'p-billing', name: 'Billing', path: 'projects/billing' }],
-				workflows: [{ id: 'w1', name: 'Invoices', projectId: 'p-billing' }],
-				folders: [],
-				credentials: [],
-				variables: [],
-				dataTables: [],
-				tags: [],
-			} as unknown as PackageDirectoryInventory);
+				workflows: [
+					mock<InventoryWorkflow>({ id: 'w1', name: 'Invoices', projectId: 'p-billing' }),
+				],
+			});
 			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
 				new Map([['w1', mock<Project>({ id: 'p9', type: 'personal' })]]),
 			);
@@ -2816,7 +2819,7 @@ describe('PromotionsService', () => {
 					['projects/billing/project.json', Buffer.from('{}')],
 				]),
 			);
-			inventoryReader.read.mockResolvedValue({
+			derivesInventory({
 				projects: [
 					{ id: 'p-support', name: 'Support', path: 'projects/support' },
 					{ id: 'p1', name: 'Exists here', path: 'projects/exists' },
@@ -2827,12 +2830,6 @@ describe('PromotionsService', () => {
 						path: 'projects/billing',
 					},
 				],
-				workflows: [],
-				folders: [],
-				credentials: [],
-				variables: [],
-				dataTables: [],
-				tags: [],
 			});
 
 			await expect(service.listMissingProjects(ENVIRONMENT_ID)).resolves.toEqual({
@@ -2858,15 +2855,7 @@ describe('PromotionsService', () => {
 		it('lists no projects when the package folder holds no package', async () => {
 			gitService.listBranchTree.mockResolvedValue({ commitSha: 'a'.repeat(40), lsTreeOutput: '' });
 			gitService.readTreeAtCommit.mockResolvedValue(new Map([['.gitkeep', Buffer.from('')]]));
-			inventoryReader.read.mockResolvedValue({
-				projects: [],
-				workflows: [],
-				folders: [],
-				credentials: [],
-				variables: [],
-				dataTables: [],
-				tags: [],
-			});
+			derives(null);
 
 			await expect(service.listMissingProjects(ENVIRONMENT_ID)).resolves.toEqual({
 				environmentId: ENVIRONMENT_ID,
@@ -3043,15 +3032,9 @@ describe('PromotionsService', () => {
 			}) as unknown as Awaited<ReturnType<N8nPackagesService['applyPackagePlan']>>;
 
 		const plan = mock<PackageImportPlan>();
-		const packageInventory = {
+		const packageInventory = inventoryOf({
 			projects: [mock<InventoryProject>({ id: 'p1' }), mock<InventoryProject>({ id: 'p2' })],
-			workflows: [],
-			folders: [],
-			credentials: [],
-			variables: [],
-			dataTables: [],
-			tags: [],
-		};
+		});
 		const checked = (applyCheck: PromotionApplyCheck) => ({
 			...applyCheck,
 			movedWorkflows: [],
@@ -3083,7 +3066,7 @@ describe('PromotionsService', () => {
 			gitService.readTreeAtCommit.mockResolvedValue(
 				new Map([['manifest.json', Buffer.from('{}')]]),
 			);
-			inventoryReader.read.mockResolvedValue(packageInventory);
+			derives({ inventory: packageInventory, manifest: emptyManifest });
 			n8nPackagesService.planPackage.mockResolvedValue(plan);
 			n8nPackagesService.applyPackagePlan.mockResolvedValue(importResult());
 			projectRepository.findTeamProjectIds.mockResolvedValue(['p1', 'p2']);
@@ -3112,10 +3095,6 @@ describe('PromotionsService', () => {
 					...entry,
 					folder: { ...entry.folder, parentFolderId: null, resourceType: 'workflow' as const },
 				})),
-				credentials: [],
-				variables: [],
-				dataTables: [],
-				tags: [],
 			});
 			const movedConflict = async () => {
 				const result = await service.apply(ENVIRONMENT_ID, actor);
@@ -3125,7 +3104,7 @@ describe('PromotionsService', () => {
 			};
 
 			it('blocks a workflow that the branch holds in another project, and names both projects', async () => {
-				inventoryReader.read.mockResolvedValue(inventoryWith([invoices('p2')]));
+				derivesInventory(inventoryWith([invoices('p2')]));
 				sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
 					new Map([['wa1', mock<Project>({ id: 'p1', name: 'Alpha', type: 'team' })]]),
 				);
@@ -3144,7 +3123,7 @@ describe('PromotionsService', () => {
 			});
 
 			it('blocks a folder that the branch holds in another project', async () => {
-				inventoryReader.read.mockResolvedValue(
+				derivesInventory(
 					inventoryWith([], [{ projectId: 'p2', folder: { id: 'f1', name: 'Payments' } }]),
 				);
 				folderService.getFoldersByIds.mockResolvedValue([
@@ -3162,7 +3141,7 @@ describe('PromotionsService', () => {
 			});
 
 			it('imports when workflows and folders stay in their own project', async () => {
-				inventoryReader.read.mockResolvedValue(
+				derivesInventory(
 					inventoryWith(
 						[invoices('p1')],
 						[{ projectId: 'p1', folder: { id: 'f1', name: 'Payments' } }],
@@ -3693,18 +3672,13 @@ describe('PromotionsService', () => {
 			const foreignProject = mock<Project>({ id: 'p2', name: 'Ops', type: 'team' });
 			const alpha = { id: 'p1', name: 'Alpha' };
 			const ops = { id: 'p2', name: 'Ops' };
-			const inventory = {
+			const inventory = inventoryOf({
 				projects: [
 					{ ...alpha, path: 'projects/alpha' },
 					{ ...ops, path: 'projects/ops' },
 				],
 				workflows: [branchWorkflow, foreignWorkflow, movedWorkflow],
-				folders: [],
-				credentials: [],
-				variables: [],
-				dataTables: [],
-				tags: [],
-			};
+			});
 			const payments = (projectId: string) => ({
 				path: 'projects/any/folders/payments/folder.json',
 				projectId,
@@ -3720,7 +3694,7 @@ describe('PromotionsService', () => {
 				const input = applyInput({ scope: 'projects' });
 				resolver.resolveForProject.mockResolvedValue(input);
 				await markCloned(input, 'dev');
-				inventoryReader.read.mockResolvedValue(inventory);
+				derives({ inventory, manifest: emptyManifest });
 				sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
 					new Map([
 						['deleted', project],
@@ -3732,7 +3706,7 @@ describe('PromotionsService', () => {
 			});
 
 			it('selects the credentials that the branch holds under the project', async () => {
-				inventoryReader.read.mockResolvedValue({
+				derivesInventory({
 					...inventory,
 					credentials: [
 						{
@@ -3763,7 +3737,7 @@ describe('PromotionsService', () => {
 			});
 
 			it('rejects a selected credential that the user cannot read', async () => {
-				inventoryReader.read.mockResolvedValue({
+				derivesInventory({
 					...inventory,
 					credentials: [
 						{
@@ -3787,7 +3761,7 @@ describe('PromotionsService', () => {
 					projectId: 'p1',
 					credential: { id, name, type: 'stripeApi' },
 				});
-				inventoryReader.read.mockResolvedValue({
+				derivesInventory({
 					...inventory,
 					credentials: [credential('c1', 'Stripe'), credential('c2', 'Payroll')],
 				});
@@ -3816,7 +3790,7 @@ describe('PromotionsService', () => {
 			});
 
 			it('rejects a credential that the branch does not hold under the project', async () => {
-				inventoryReader.read.mockResolvedValue({
+				derivesInventory({
 					...inventory,
 					credentials: [
 						{
@@ -3844,8 +3818,8 @@ describe('PromotionsService', () => {
 					'other',
 				);
 
-				expect(inventoryReader.read).toHaveBeenCalledExactlyOnceWith(
-					expect.any(GitCommitPackageReader),
+				expect(derivedPackageReader.readCommit).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({ commitSha: 'remotesha' }),
 				);
 				expect(sharedWorkflowRepository.findOwnerProjectsByWorkflowIds).toHaveBeenCalledWith(
 					selection.workflowIds,
@@ -3940,7 +3914,7 @@ describe('PromotionsService', () => {
 
 			it('blocks a workflow that moved into the project, and names both projects', async () => {
 				// The branch holds `moved-in` under p1, while this instance still has it in p2.
-				inventoryReader.read.mockResolvedValue({
+				derivesInventory({
 					...inventory,
 					workflows: [
 						...inventory.workflows,
@@ -3971,7 +3945,7 @@ describe('PromotionsService', () => {
 			});
 
 			it('blocks every selection while a folder of this project on the branch is elsewhere here', async () => {
-				inventoryReader.read.mockResolvedValue({ ...inventory, folders: [payments('p1')] });
+				derivesInventory({ ...inventory, folders: [payments('p1')] });
 				folderService.getFoldersByIds.mockResolvedValue([
 					{ id: 'f1', homeProject: { id: 'p2', name: 'Ops', type: 'team' } },
 				] as never);
@@ -3997,7 +3971,7 @@ describe('PromotionsService', () => {
 
 			it('applies while a folder of this project moved to another project on the branch', async () => {
 				// The import of this project never reads a folder the branch holds elsewhere.
-				inventoryReader.read.mockResolvedValue({ ...inventory, folders: [payments('p2')] });
+				derivesInventory({ ...inventory, folders: [payments('p2')] });
 				folderService.getFoldersByIds.mockResolvedValue([
 					{ id: 'f1', homeProject: { id: 'p1', name: 'Alpha', type: 'team' } },
 				] as never);
@@ -4064,7 +4038,7 @@ describe('PromotionsService', () => {
 								git: { branchName: 'dev', commitSha: 'remotesha' },
 							});
 							expect(gitService.listBranchTree).toHaveBeenCalledOnce();
-							expect(inventoryReader.read).not.toHaveBeenCalled();
+							expect(derivedPackageReader.readCommit).not.toHaveBeenCalled();
 							expect(n8nPackagesService.planPackageSelection).not.toHaveBeenCalled();
 						},
 					);

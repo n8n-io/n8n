@@ -188,7 +188,6 @@ export function toPreviewCheck(input: ApplyCheckInput): PromotionPreviewCheck {
 	const unusableWorkflows = missingWorkflowDependencies({
 		references: input.workflows,
 		inventory,
-		manifest: plan.manifest,
 		facts: input.dependencies,
 		projectOf,
 	});

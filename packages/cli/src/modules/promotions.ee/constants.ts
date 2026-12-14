@@ -1,6 +1,6 @@
 import { PROMOTION_BRANCH_PREFIX } from '@n8n/api-types';
 
-import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
+import { MANIFEST_FILE } from '@/modules/n8n-packages';
 
 export { PROMOTION_BRANCH_PREFIX };
 

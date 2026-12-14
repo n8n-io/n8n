@@ -319,6 +319,56 @@ describe('checkPromoteDependencies', () => {
 		});
 	});
 
+	describe('a dependency that moved to a personal project', () => {
+		const manifest = exportOf({ credentials: [credentialRow], workflows: [workflowRow] });
+		// The branch still holds both dependencies in the team project that owned them before.
+		const branchManifest = manifestOf({
+			projects: [BETA],
+			credentials: [{ id: 'C', name: 'CRM key', target: `${BETA.target}/credentials/crm-key-C` }],
+			workflows: [
+				{
+					id: 'sub',
+					name: 'Notify',
+					target: `${BETA.target}/workflows/notify-sub`,
+					isArchived: false,
+				},
+			],
+		});
+		const owners = {
+			credentialOwners: new Map([['C', PERSONAL_OWNER]]),
+			workflowOwners: new Map([['sub', PERSONAL_OWNER]]),
+		};
+
+		it('does not list a dependency that the review head holds', () => {
+			const result = check({ manifest, branchManifest, branchIsReviewHead: true, ...owners });
+
+			expect(result.missingDependencies).toEqual([]);
+		});
+
+		it('lists a dependency that the branch holds before a Promote', () => {
+			const result = check({ manifest, branchManifest, ...owners });
+
+			expect(result.missingDependencies).toMatchObject([
+				{ kind: 'credential', id: 'C', group: 'personal', reason: 'personal-project' },
+				{ kind: 'workflow', id: 'sub', group: 'personal', reason: 'personal-project' },
+			]);
+		});
+
+		it('lists a dependency that the review head does not hold', () => {
+			const result = check({
+				manifest,
+				branchManifest: manifestOf({ projects: [BETA] }),
+				branchIsReviewHead: true,
+				...owners,
+			});
+
+			expect(result.missingDependencies).toMatchObject([
+				{ kind: 'credential', id: 'C', group: 'personal' },
+				{ kind: 'workflow', id: 'sub', group: 'personal' },
+			]);
+		});
+	});
+
 	describe('variables', () => {
 		const manifest = exportOf({ variables: [{ name: 'region', usedBy: usedBy('wf') }] });
 

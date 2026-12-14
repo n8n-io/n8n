@@ -21,6 +21,7 @@ import {
 	type PackageFileSource,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
 import { entityIdOfSegment } from '@/modules/n8n-packages/io/manifest-entry';
+import { readWorkflowMetadataFile } from '@/modules/n8n-packages';
 import { FORMAT_VERSION, MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
 import {
 	packageManifestSchema,
@@ -30,19 +31,20 @@ import {
 } from '@/modules/n8n-packages/spec/manifest.schema';
 import { compactRequirements } from '@/modules/n8n-packages/spec/compact-requirements';
 import { mergeRequirementConsumers } from '@/modules/n8n-packages/spec/requirement-consumers';
-import type {
-	PackageCredentialRequirement,
-	PackageDataTableRequirement,
-	PackageNodeTypeRequirement,
-	PackageRequirementConsumer,
-	PackageRequirements,
-	PackageTagRequirement,
-	PackageVariableRequirement,
-	PackageWorkflowRequirement,
+import {
+	packageCredentialRequirementSchema,
+	type PackageCredentialRequirement,
+	type PackageDataTableRequirement,
+	type PackageNodeTypeRequirement,
+	type PackageRequirementConsumer,
+	type PackageRequirements,
+	type PackageTagRequirement,
+	type PackageVariableRequirement,
+	type PackageWorkflowRequirement,
 } from '@/modules/n8n-packages/spec/requirements.schema';
 
 import { NO_APPLY_PACKAGE_MESSAGE, PACKAGE_SUBFOLDER } from './constants';
-import { GitCommitPackageReader } from './git-commit-package-reader';
+import { commitFileSource, GitCommitPackageReader } from './git-commit-package-reader';
 
 export interface DerivedPackageHeader {
 	packageFormatVersion: '1';
@@ -185,6 +187,28 @@ function extractFromWorkflows<T>(
 	});
 }
 
+/**
+ * The workflow schema is looser than the requirement row, for example a node credential with an
+ * empty type key. Name the workflow files that use the credential, so the user knows what to fix.
+ */
+function assertValidCredentialRequirement(
+	row: PackageCredentialRequirement,
+	workflowsById: ReadonlyMap<string, { path: string }>,
+): void {
+	const result = packageCredentialRequirementSchema.safeParse(row);
+	if (result.success) return;
+	const paths = row.usedBy.flatMap(({ id }) => workflowsById.get(id)?.path ?? []);
+	const files =
+		paths.length === 1
+			? `workflow file at ${paths[0]} has`
+			: `workflow files at ${paths.join(', ')} have`;
+	const issues = result.error.issues.map(({ message }) => message).join('; ');
+	throw new UserError(
+		`Package ${files} an invalid reference to credential "${row.id}": ${issues}`,
+		{ cause: result.error },
+	);
+}
+
 function deriveRequirements(
 	inventory: PackageDirectoryInventory,
 	extractors: RequirementExtractors,
@@ -213,12 +237,14 @@ function deriveRequirements(
 		...groupRequirementUsage(credentialExtracted, ({ credentialId }) => credentialId),
 	].map(([id, { usedBy }]) => {
 		const file = credentialsById.get(id);
-		return {
+		const row = {
 			id,
 			name: file?.name ?? id,
 			type: file?.type ?? credentialTypeById.get(id),
 			usedBy,
 		};
+		assertValidCredentialRequirement(row, workflowsById);
+		return row;
 	});
 
 	const dataTableExtracted = extractFromWorkflows(inventory.workflows, (workflow) =>
@@ -476,18 +502,11 @@ export class DerivedPackageReader {
 	) {}
 
 	/**
-	 * `sourceId` is the instance that reads the branch, not the one that exported it.
-	 *
-	 * Pass a `cacheKey` only for content that cannot change, such as a commit SHA and the
-	 * package directory. The result is then deep-frozen and shared with later calls.
+	 * Derives the package of any file source, without the cache. `sourceId` is the instance that
+	 * reads the branch, not the one that exported it.
 	 */
-	async read(
-		source: PackageFileSource,
-		options: { cacheKey?: string } = {},
-	): Promise<DerivedPackage | null> {
-		const { cacheKey } = options;
-		if (cacheKey === undefined) return await this.readUncached(source);
-		return await this.readShared(cacheKey, async () => source);
+	async read(source: PackageFileSource): Promise<DerivedPackage | null> {
+		return await this.readUncached(source);
 	}
 
 	/** Serves `cacheKey` from the cache, or from a read in flight, before it calls `loadSource`. */
@@ -528,9 +547,8 @@ export class DerivedPackageReader {
 		commitSha: string,
 		readFiles: () => Promise<ReadonlyMap<string, Buffer>>,
 	): Promise<DerivedPackage | null> {
-		return await this.readShared(
-			commitPackageCacheKey(commitSha),
-			async () => new GitCommitPackageReader(await readFiles()),
+		return await this.readShared(commitPackageCacheKey(commitSha), async () =>
+			commitFileSource(await readFiles()),
 		);
 	}
 
@@ -580,6 +598,10 @@ export class DerivedPackageReader {
 		}
 
 		const inventory = await this.inventoryReader.read(source, { includeTags: true });
+		// Apply reads the metadata file of each workflow. Check it here, so Promote fails first.
+		for (const workflow of inventory.workflows) {
+			await readWorkflowMetadataFile(source, entryTarget(workflow.path));
+		}
 		const header: DerivedPackageHeader = {
 			packageFormatVersion: FORMAT_VERSION,
 			sourceN8nVersion: getN8nVersion(),

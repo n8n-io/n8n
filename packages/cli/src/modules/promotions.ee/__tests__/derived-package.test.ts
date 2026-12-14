@@ -25,7 +25,7 @@ import {
 	type DerivedPackageHeader,
 	type RequirementExtractors,
 } from '../derived-package';
-import { GitCommitPackageReader } from '../git-commit-package-reader';
+import { commitFileSource } from '../git-commit-package-reader';
 
 const header: DerivedPackageHeader = {
 	packageFormatVersion: '1',
@@ -147,6 +147,8 @@ function serializedWorkflow(
 		...overrides,
 	};
 }
+
+const metadata = { versionId: 'v1', publishedVersionId: null };
 
 function makeReader(instanceId = 'inst-test'): DerivedPackageReader {
 	const credentialTypes = mock<CredentialTypes>();
@@ -455,26 +457,22 @@ describe('DerivedPackageReader', () => {
 	const reader = makeReader();
 
 	it('returns null for an empty source', async () => {
-		expect(await reader.read(new GitCommitPackageReader(new Map()))).toBeNull();
+		expect(await reader.read(commitFileSource(new Map()))).toBeNull();
 	});
 
 	it('returns null for a source with only files outside the package', async () => {
-		expect(
-			await reader.read(new GitCommitPackageReader(filesOf({ 'README.md': 'hi' }))),
-		).toBeNull();
+		expect(await reader.read(commitFileSource(filesOf({ 'README.md': 'hi' })))).toBeNull();
 	});
 
 	it('throws when entity files exist but manifest.json is missing', async () => {
 		const files = filesOf({ 'tags/urgent-t1/tag.json': { id: 't1', name: 'Urgent' } });
-		await expect(reader.read(new GitCommitPackageReader(files))).rejects.toThrow(UserError);
-		await expect(reader.read(new GitCommitPackageReader(files))).rejects.toThrow(
-			'missing manifest.json',
-		);
+		await expect(reader.read(commitFileSource(files))).rejects.toThrow(UserError);
+		await expect(reader.read(commitFileSource(files))).rejects.toThrow('missing manifest.json');
 	});
 
 	it('throws when manifest.json is not valid JSON', async () => {
 		await expect(
-			reader.read(new GitCommitPackageReader(filesOf({ 'manifest.json': 'not json {' }))),
+			reader.read(commitFileSource(filesOf({ 'manifest.json': 'not json {' }))),
 		).rejects.toThrow('manifest.json is not valid JSON');
 	});
 
@@ -485,25 +483,95 @@ describe('DerivedPackageReader', () => {
 			'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A', {
 				nodes: [{ ...credentialNode('c1'), credentials: { '': { id: 'c1' } } }],
 			}),
+			'projects/alpha-p1/workflows/a-w1/workflow-metadata.json': metadata,
 		});
 
-		await expect(reader.read(new GitCommitPackageReader(files))).rejects.toThrow(UserError);
-		await expect(reader.read(new GitCommitPackageReader(files))).rejects.toThrow(
-			'Package files do not form a valid package',
+		await expect(reader.read(commitFileSource(files))).rejects.toThrow(UserError);
+		await expect(reader.read(commitFileSource(files))).rejects.toThrow(
+			'Package workflow file at projects/alpha-p1/workflows/a-w1/workflow.json has an invalid reference to credential "c1"',
+		);
+	});
+
+	it('throws a UserError that names the metadata path when a workflow has no metadata file', async () => {
+		const files = filesOf({
+			'manifest.json': { packageFormatVersion: '1' },
+			'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+			'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A'),
+		});
+
+		const read = reader.read(commitFileSource(files));
+
+		await expect(read).rejects.toThrow(UserError);
+		await expect(read).rejects.toThrow(
+			'Package workflow metadata file is missing at projects/alpha-p1/workflows/a-w1/workflow-metadata.json.',
+		);
+	});
+
+	it('throws a UserError that names the metadata path when the metadata file is invalid', async () => {
+		const files = filesOf({
+			'manifest.json': { packageFormatVersion: '1' },
+			'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+			'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A'),
+			'projects/alpha-p1/workflows/a-w1/workflow-metadata.json': { publishedVersionId: 42 },
+		});
+
+		const read = reader.read(commitFileSource(files));
+
+		await expect(read).rejects.toThrow(UserError);
+		await expect(read).rejects.toThrow(
+			'Package workflow metadata file at projects/alpha-p1/workflows/a-w1/workflow-metadata.json failed schema validation.',
+		);
+	});
+
+	it('throws a UserError that names both files when two workflows have the same id', async () => {
+		const files = filesOf({
+			'manifest.json': { packageFormatVersion: '1' },
+			'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+			'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A'),
+			'projects/alpha-p1/workflows/a-w1/workflow-metadata.json': metadata,
+			'projects/alpha-p1/workflows/b-w1/workflow.json': serializedWorkflow('w1', 'B'),
+			'projects/alpha-p1/workflows/b-w1/workflow-metadata.json': metadata,
+		});
+
+		const read = reader.read(commitFileSource(files));
+
+		await expect(read).rejects.toThrow(UserError);
+		await expect(read).rejects.toThrow(
+			'The files at projects/alpha-p1/workflows/a-w1/workflow.json and projects/alpha-p1/workflows/b-w1/workflow.json both use it.',
+		);
+	});
+
+	it('throws a UserError that names the file for a credential nested too deeply', async () => {
+		// JSON.stringify overflows at this depth too, so build the file text directly.
+		const depth = 20_000;
+		const data = `${'{"nested":'.repeat(depth)}"x"${'}'.repeat(depth)}`;
+		const path = 'projects/alpha-p1/credentials/deep-c1/credential.json';
+
+		const read = reader.read(
+			commitFileSource(
+				filesOf({
+					'manifest.json': { packageFormatVersion: '1' },
+					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+					[path]: `{"id":"c1","name":"Deep","type":"githubApi","data":{"deep":${data}}}`,
+				}),
+			),
+		);
+
+		await expect(read).rejects.toThrow(UserError);
+		await expect(read).rejects.toThrow(
+			`Package credential file at ${path} is nested too deeply to read.`,
 		);
 	});
 
 	it('throws when the package format version is not 1', async () => {
 		await expect(
-			reader.read(
-				new GitCommitPackageReader(filesOf({ 'manifest.json': { packageFormatVersion: '2' } })),
-			),
+			reader.read(commitFileSource(filesOf({ 'manifest.json': { packageFormatVersion: '2' } }))),
 		).rejects.toThrow('package format version "2"');
 	});
 
 	it('reads lists from entity files and ignores lists on the branch manifest', async () => {
 		const result = await reader.read(
-			new GitCommitPackageReader(
+			commitFileSource(
 				filesOf({
 					'manifest.json': {
 						packageFormatVersion: '1',
@@ -514,6 +582,7 @@ describe('DerivedPackageReader', () => {
 					},
 					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
 					'projects/alpha-p1/workflows/root-w1/workflow.json': serializedWorkflow('w1', 'Root'),
+					'projects/alpha-p1/workflows/root-w1/workflow-metadata.json': metadata,
 				}),
 			),
 		);
@@ -535,7 +604,7 @@ describe('DerivedPackageReader', () => {
 
 	it('ignores an agent.json file on the branch', async () => {
 		const result = await reader.read(
-			new GitCommitPackageReader(
+			commitFileSource(
 				filesOf({
 					'manifest.json': { packageFormatVersion: '1' },
 					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
@@ -550,46 +619,36 @@ describe('DerivedPackageReader', () => {
 		]);
 	});
 
-	describe('cache', () => {
+	describe('readAtCommit', () => {
 		const files = () =>
 			filesOf({
 				'manifest.json': { packageFormatVersion: '1' },
 				'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
 			});
 
-		const countManifestReads = (source: GitCommitPackageReader) => {
-			const readFile = vi.spyOn(source, 'readFile');
-			return () => readFile.mock.calls.filter(([entry]) => entry === 'manifest.json').length;
-		};
+		it('reads the files of a commit once and returns a frozen package', async () => {
+			const readFiles = vi.fn(async () => files());
 
-		it('reads a source once for one cache key and returns a frozen package', async () => {
-			const first = new GitCommitPackageReader(files());
-			const listEntries = vi.spyOn(first, 'listEntries');
-
-			const a = await reader.read(first, { cacheKey: 'sha-1:package' });
-			const b = await reader.read(new GitCommitPackageReader(new Map()), {
-				cacheKey: 'sha-1:package',
-			});
+			const a = await reader.readAtCommit('sha-1', readFiles);
+			const b = await reader.readAtCommit('sha-1', readFiles);
 
 			expect(b).toBe(a);
-			expect(listEntries).toHaveBeenCalled();
-			listEntries.mockClear();
-			await reader.read(first, { cacheKey: 'sha-1:package' });
-			expect(listEntries).not.toHaveBeenCalled();
+			expect(readFiles).toHaveBeenCalledTimes(1);
 			expect(Object.isFrozen(a?.manifest.projects)).toBe(true);
+			expect(Object.isFrozen(a?.inventory.projects[0])).toBe(true);
 		});
 
-		it('caches a source without a package', async () => {
-			await reader.read(new GitCommitPackageReader(new Map()), { cacheKey: 'sha-2:package' });
+		it('caches a commit without a package', async () => {
+			await reader.readAtCommit('sha-2', async () => new Map());
+			const readFiles = vi.fn(async () => files());
 
-			expect(
-				await reader.read(new GitCommitPackageReader(files()), { cacheKey: 'sha-2:package' }),
-			).toBeNull();
+			expect(await reader.readAtCommit('sha-2', readFiles)).toBeNull();
+			expect(readFiles).not.toHaveBeenCalled();
 		});
 
-		it('reads the source again without a cache key', async () => {
-			const a = await reader.read(new GitCommitPackageReader(files()));
-			const b = await reader.read(new GitCommitPackageReader(files()));
+		it('reads a generic source again on each call and does not freeze it', async () => {
+			const a = await reader.read(commitFileSource(files()));
+			const b = await reader.read(commitFileSource(files()));
 
 			expect(b).not.toBe(a);
 			expect(Object.isFrozen(a?.manifest)).toBe(false);
@@ -613,16 +672,6 @@ describe('DerivedPackageReader', () => {
 			]);
 		});
 
-		it('skips the file read of a commit that it derived before', async () => {
-			const readFiles = vi.fn(async () => files());
-
-			const a = await reader.readAtCommit('sha-5', readFiles);
-			const b = await reader.readAtCommit('sha-5', readFiles);
-
-			expect(b).toBe(a);
-			expect(readFiles).toHaveBeenCalledTimes(1);
-		});
-
 		it('reads the files of a commit once for concurrent calls', async () => {
 			const readFiles = vi.fn(async () => files());
 
@@ -643,78 +692,63 @@ describe('DerivedPackageReader', () => {
 			);
 		});
 
-		it('shares one read between concurrent calls for one cache key', async () => {
-			const source = new GitCommitPackageReader(files());
-			const manifestReads = countManifestReads(source);
-
-			const [a, b] = await Promise.all([
-				reader.read(source, { cacheKey: 'concurrent:package' }),
-				reader.read(source, { cacheKey: 'concurrent:package' }),
-			]);
-
-			expect(b).toBe(a);
-			expect(manifestReads()).toBe(1);
-		});
-
-		it('reads the source again after a concurrent read fails', async () => {
-			const broken = new GitCommitPackageReader(filesOf({ 'manifest.json': 'not json {' }));
+		it('reads the files of a commit again after a concurrent read fails', async () => {
+			const broken = vi.fn(async () => filesOf({ 'manifest.json': 'not json {' }));
 
 			await expect(
 				Promise.all([
-					reader.read(broken, { cacheKey: 'failed:package' }),
-					reader.read(broken, { cacheKey: 'failed:package' }),
+					reader.readAtCommit('sha-failed', broken),
+					reader.readAtCommit('sha-failed', broken),
 				]),
 			).rejects.toThrow('manifest.json is not valid JSON');
+			expect(broken).toHaveBeenCalledTimes(1);
 
-			expect(
-				await reader.read(new GitCommitPackageReader(files()), { cacheKey: 'failed:package' }),
-			).not.toBeNull();
+			expect(await reader.readAtCommit('sha-failed', async () => files())).not.toBeNull();
 		});
 
 		it('keeps at most 16 packages', async () => {
-			const first = new GitCommitPackageReader(files());
-			await reader.read(first, { cacheKey: 'lru-0' });
+			const first = vi.fn(async () => files());
+			await reader.readAtCommit('sha-lru-0', first);
 			for (let i = 1; i <= 16; i++) {
-				await reader.read(new GitCommitPackageReader(files()), { cacheKey: `lru-${i}` });
+				await reader.readAtCommit(`sha-lru-${i}`, async () => files());
 			}
-			const manifestReads = countManifestReads(first);
 
-			await reader.read(first, { cacheKey: 'lru-0' });
+			await reader.readAtCommit('sha-lru-0', first);
 
-			expect(manifestReads()).toBe(1);
+			expect(first).toHaveBeenCalledTimes(2);
 		});
 
 		it('does not keep a package whose files take more than 128 MB', async () => {
-			const large = files();
-			// The cache weighs the byte length of each file. A real 128 MB buffer is too slow for a unit test.
-			Object.defineProperty(large.get('manifest.json'), 'byteLength', {
-				value: 128 * 1024 * 1024 + 1,
+			const readFiles = vi.fn(async () => {
+				const large = files();
+				// The cache weighs the byte length of each file. A real 128 MB buffer is too slow for a unit test.
+				Object.defineProperty(large.get('manifest.json'), 'byteLength', {
+					value: 128 * 1024 * 1024 + 1,
+				});
+				return large;
 			});
-			const source = new GitCommitPackageReader(large);
-			const manifestReads = countManifestReads(source);
 
-			await reader.read(source, { cacheKey: 'large:package' });
-			await reader.read(source, { cacheKey: 'large:package' });
+			await reader.readAtCommit('sha-large', readFiles);
+			await reader.readAtCommit('sha-large', readFiles);
 
-			expect(manifestReads()).toBe(2);
+			expect(readFiles).toHaveBeenCalledTimes(2);
 		});
 
 		it('reads a package again after 15 minutes without a read', async () => {
-			const source = new GitCommitPackageReader(files());
-			const manifestReads = countManifestReads(source);
-			await reader.read(source, { cacheKey: 'ttl:package' });
+			const readFiles = vi.fn(async () => files());
+			await reader.readAtCommit('sha-ttl', readFiles);
 			// The cache keeps the current time for 1 ms.
 			await new Promise((resolve) => setTimeout(resolve, 5));
 			const start = performance.now();
 			const now = vi.spyOn(performance, 'now').mockReturnValue(start + 15 * 60 * 1000 + 1);
 
 			try {
-				await reader.read(source, { cacheKey: 'ttl:package' });
+				await reader.readAtCommit('sha-ttl', readFiles);
 			} finally {
 				now.mockRestore();
 			}
 
-			expect(manifestReads()).toBe(2);
+			expect(readFiles).toHaveBeenCalledTimes(2);
 		});
 	});
 
@@ -726,11 +760,12 @@ describe('DerivedPackageReader', () => {
 		const workflow = `{"id":"w1","name":"Deep","nodes":[${node}],"connections":{},"parentFolderId":null,"isArchived":false}`;
 
 		const read = reader.read(
-			new GitCommitPackageReader(
+			commitFileSource(
 				filesOf({
 					'manifest.json': { packageFormatVersion: '1' },
 					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
 					'projects/alpha-p1/workflows/deep-w1/workflow.json': workflow,
+					'projects/alpha-p1/workflows/deep-w1/workflow-metadata.json': metadata,
 				}),
 			),
 		);

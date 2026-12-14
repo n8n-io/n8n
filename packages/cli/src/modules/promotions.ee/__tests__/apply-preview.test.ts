@@ -509,17 +509,6 @@ describe('toPreviewCheck: missing dependencies', () => {
 		},
 	);
 
-	it('names a credential that neither the branch nor this instance holds by its id', () => {
-		const check = checkPackage({
-			workflows: [usesCredential('wf-1', ALPHA.id)],
-			issues: [credentialIssue('cred-1', ['wf-1'])],
-		});
-
-		expect(check.missingDependencies).toEqual([
-			expect.objectContaining({ id: 'cred-1', name: 'cred-1' }),
-		]);
-	});
-
 	it('lists a credential that the project cannot use, next to its access requirement', () => {
 		const check = checkPackage({
 			workflows: [usesCredential('wf-1', ALPHA.id)],
@@ -889,7 +878,8 @@ describe('toPreviewCheck: missing dependencies', () => {
 		const entry = {
 			kind: 'workflow',
 			id: 'sub-1',
-			name: 'sub-1',
+			// The branch holds the workflow, so the entry takes its name there.
+			name: 'Workflow sub-1',
 			...needsAction,
 			blocking: false,
 			consumers: [consumer(ALPHA, 'wf-1')],

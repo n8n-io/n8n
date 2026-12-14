@@ -19,7 +19,7 @@ import { ProjectService } from '@/services/project.service.ee';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import type { ApplyDependencyFacts, ReferencedWorkflowState } from './apply-dependency-check';
-import type { WorkflowReference } from './package-references';
+import type { CredentialReference, WorkflowReference } from './package-references';
 
 /** Reads what the list of missing dependencies of an Apply needs to know about this instance. */
 @Service()
@@ -55,6 +55,7 @@ export class ApplyDependencyCheckService {
 		inventory,
 		applied,
 		references,
+		credentialReferences,
 		wholeInstance,
 		selectionOpen,
 	}: {
@@ -65,6 +66,8 @@ export class ApplyDependencyCheckService {
 		applied: InventoryWorkflow[];
 		/** The workflows that `applied` reference. */
 		references: WorkflowReference[];
+		/** The credentials that `applied` reference. */
+		credentialReferences: CredentialReference[];
 		/** An Apply of the whole instance deletes the team projects that the package lacks. */
 		wholeInstance: boolean;
 		/** The user applies a selection of the plan, which the caller does not know yet. */
@@ -101,7 +104,12 @@ export class ApplyDependencyCheckService {
 			// Apply continues only without a credential that this instance does not hold, so the
 			// lookup does not depend on what the user can read.
 			this.credentialsService.findUsageScopes(notFoundCredentialIds(plan)),
-			this.readableCredentialNames(user, unresolvedCredentialIds(plan)),
+			this.readableCredentialNames(user, [
+				...new Set([
+					...unresolvedCredentialIds(plan),
+					...typeConflictCredentialIds(credentialReferences),
+				]),
+			]),
 			this.workflowFinder.findWorkflowIdsWithScopeForUser([...localNames.keys()], user, [
 				'workflow:read',
 			]),
@@ -215,6 +223,16 @@ function unresolvedCredentialIds(plan: PackageImportPlan): string[] {
 			),
 		),
 	];
+}
+
+/**
+ * The credentials without a file that the applied workflows reference with two types. The plan can
+ * resolve one type, so the credential is not in its issues, but the conflict still names it.
+ */
+function typeConflictCredentialIds(references: CredentialReference[]): string[] {
+	return references.flatMap(({ sourceId, file, expectedTypes }) =>
+		sourceId !== null && !file && expectedTypes.length > 1 ? sourceId : [],
+	);
 }
 
 /** The credentials that the import looked for by their id, and did not find for the project. */

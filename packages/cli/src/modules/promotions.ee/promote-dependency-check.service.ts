@@ -39,6 +39,7 @@ export class PromoteDependencyCheckService {
 		manifest,
 		projectIds,
 		branchManifest,
+		branchIsReviewHead = false,
 	}: {
 		user: User;
 		/** The export of the promoted projects. */
@@ -46,6 +47,8 @@ export class PromoteDependencyCheckService {
 		projectIds: readonly string[];
 		/** `null` when the branch holds no package, or when the Promote replaces the whole package. */
 		branchManifest: PackageManifest | null;
+		/** `branchManifest` is the head of a review. */
+		branchIsReviewHead?: boolean;
 	}): Promise<PromoteDependencyCheck> {
 		const { requirements } = manifest;
 		const credentialIds = (requirements?.credentials ?? []).map(({ id }) => id);
@@ -63,7 +66,7 @@ export class PromoteDependencyCheckService {
 				this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(workflowIds),
 				// The unfiltered list, because a workflow resolves a variable that the user cannot see.
 				requirements?.variables?.length ? this.variablesService.getAllCached() : [],
-				workflowIds.length > 0 ? this.workflowRepository.findIn(workflowIds) : [],
+				this.workflowRepository.findByIds(workflowIds, { fields: ['name'] }),
 			]);
 		const promotedProjectIds = new Set(projectIds);
 
@@ -71,6 +74,7 @@ export class PromoteDependencyCheckService {
 			manifest,
 			promotedProjectIds,
 			branchManifest,
+			branchIsReviewHead,
 			existingCredentialIds: new Set(credentialNames.map(({ id }) => id)),
 			credentialOwners: toOwners(credentialOwners),
 			workflowOwners: toOwners(workflowOwners),

@@ -30,7 +30,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import type { InstanceSettings } from 'n8n-core';
 import { mkdtempSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { vi } from 'vitest';
@@ -48,6 +48,7 @@ import {
 	buildWorkflowReferencingVariables,
 	executeWorkflowNode,
 } from '@/modules/n8n-packages/__tests__/utils/test-builders';
+import { gitBlobSha } from '@/modules/n8n-packages';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import { TagService } from '@/services/tag.service';
@@ -1561,6 +1562,61 @@ describe('resources in the preview', () => {
 			expect(JSON.stringify(check)).not.toContain('$json.token');
 		}
 	}, 60_000);
+
+	it('shows the credential that Apply writes in the Apply details, with the revision of the branch file', async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Billing', owner);
+		const credential = await saveCredential(
+			{
+				name: 'Billing API',
+				type: 'httpHeaderAuth',
+				data: { name: 'Authorization', value: '={{ $json.token }}' },
+			},
+			{ project, role: 'credential:owner' },
+		);
+		await buildWorkflowReferencingCredential({ name: 'Charge customers', project, credential });
+		const environments = await createInstanceEnvironments(['apply']);
+		await exportPreviewBaseline(environments.apply, owner);
+		// The branch file holds a plain value that the credential type does not declare.
+		const { dir, git } = await (sourceFixture ??= createSourceFixture());
+		const [relativePath] = (await readdir(dir, { recursive: true })).filter((file) =>
+			file.endsWith(`-${credential.id}${path.sep}credential.json`),
+		);
+		const filePath = path.join(dir, relativePath);
+		const file = JSON.parse(await readFile(filePath, 'utf8'));
+		const branchContent = `${JSON.stringify(
+			{ ...file, data: { ...file.data, extra: 'plain-value' } },
+			null,
+			2,
+		)}\n`;
+		await writeFile(filePath, branchContent);
+		await git.add('--all').commit('Add a plain value to the credential');
+		await git.push('origin', 'HEAD:refs/heads/main');
+		const agent = server.publicApiAgentWithCookie(owner);
+		const key = `credential:${credential.id}`;
+
+		for (const endpoint of [
+			`/promotions/projects/${project.id}/changes/apply`,
+			`/promotions/environments/${environments.apply.id}/changes`,
+		]) {
+			const { commitSha } = (await agent.get(endpoint).expect(200)).body;
+			const { body } = await agent
+				.post(`${endpoint}/details`)
+				.send({ commitSha, keys: [key] })
+				.expect(200);
+
+			expect(body.details).toEqual([
+				expect.objectContaining({
+					key,
+					after: expect.objectContaining({
+						id: credential.id,
+						data: { value: '={{ $json.token }}' },
+					}),
+					revision: expect.objectContaining({ after: gitBlobSha(branchContent) }),
+				}),
+			]);
+		}
+	}, 30_000);
 
 	it('returns both sides of a project whose id has a colon', async () => {
 		const owner = await createOwner();

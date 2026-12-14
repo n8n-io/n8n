@@ -11,8 +11,7 @@ import type {
 import { mock } from 'vitest-mock-extended';
 
 import type { VariablesService } from '@/environments.ee/variables/variables.service.ee';
-import { FORMAT_VERSION } from '@/modules/n8n-packages/spec/constants';
-import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
+import { FORMAT_VERSION, type PackageManifest } from '@/modules/n8n-packages';
 import type { ProjectService } from '@/services/project.service.ee';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
@@ -66,7 +65,7 @@ describe('PromoteDependencyCheckService', () => {
 		sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
 			new Map([['sub', BETA]]),
 		);
-		workflowRepository.findIn.mockResolvedValue([
+		workflowRepository.findByIds.mockResolvedValue([
 			{ id: 'sub', name: 'Local notify' } as WorkflowEntity,
 		]);
 		projectService.getProjectIdsWithScope.mockResolvedValue(['B']);
@@ -104,6 +103,7 @@ describe('PromoteDependencyCheckService', () => {
 			expect(workflowFinder.findWorkflowIdsWithScopeForUser).toHaveBeenCalledWith(['sub'], user, [
 				'workflow:read',
 			]);
+			expect(workflowRepository.findByIds).toHaveBeenCalledWith(['sub'], { fields: ['name'] });
 		},
 	);
 

@@ -25,7 +25,7 @@ import { DataSource } from '@n8n/typeorm';
 import type { InstanceSettings } from 'n8n-core';
 import assert from 'node:assert';
 import { mkdtempSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { onTestFinished } from 'vitest';
@@ -36,7 +36,7 @@ import {
 	buildWorkflowReferencingCredential,
 	executeWorkflowNode,
 } from '@/modules/n8n-packages/__tests__/utils/test-builders';
-import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
+import { gitBlobSha, PackageImportConfig } from '@/modules/n8n-packages';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
 import { saveCredential, shareCredentialWithProjects } from '@test-integration/db/credentials';
 import { createOwner, createUserShell } from '@test-integration/db/users';
@@ -1042,6 +1042,47 @@ it('warns when the review head holds package files but no manifest.json', async 
 		'Could not read the package of a promotion review',
 		expect.objectContaining({ side: 'head', error: 'Package is missing manifest.json.' }),
 	);
+}, 60_000);
+
+it('shows the credential that Apply writes in the review details, with the revision of the branch file', async () => {
+	const sales = await createTeamProject('Sales', owner);
+	const credential = await saveCredential(
+		{
+			name: 'Helpdesk API',
+			type: 'httpHeaderAuth',
+			data: { name: 'Authorization', value: '={{ $json.token }}' },
+		},
+		{ project: sales, role: 'credential:owner' },
+	);
+	await buildWorkflowReferencingCredential({ name: 'Open ticket', project: sales, credential });
+	const review = await promote('Changes');
+	const { baselineCommitSha } = await changesOf(review.reviewId);
+	// The head file holds a plain value that the credential type does not declare.
+	let headContent = '';
+	await commitOnReview(review, async (folder) => {
+		const [relativePath] = (await readdir(folder, { recursive: true })).filter((file) =>
+			file.endsWith(`-${credential.id}${path.sep}credential.json`),
+		);
+		const filePath = path.join(folder, relativePath);
+		const file = JSON.parse(await readFile(filePath, 'utf8'));
+		headContent = `${JSON.stringify({ ...file, data: { ...file.data, extra: 'plain-value' } }, null, 2)}\n`;
+		await writeFile(filePath, headContent);
+	});
+	const key = `credential:${credential.id}`;
+
+	const { body } = await server
+		.authAgentFor(owner)
+		.post(`/promotions/reviews/${review.reviewId}/changes/details`)
+		.send({ baselineCommitSha, headCommitSha: hostMergeRequests.get(review.iid)?.sha, keys: [key] })
+		.expect(200);
+
+	expect(body.data.details).toEqual([
+		expect.objectContaining({
+			key,
+			after: expect.objectContaining({ id: credential.id, data: { value: '={{ $json.token }}' } }),
+			revision: expect.objectContaining({ after: gitBlobSha(headContent) }),
+		}),
+	]);
 }, 60_000);
 
 it('fails the details of a review with 400 when a file in the review cannot be read', async () => {

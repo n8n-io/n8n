@@ -6,7 +6,6 @@ import type {
 	InventoryWorkflow,
 	PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
-import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
 import {
 	compare,
@@ -34,9 +33,9 @@ export type ApplyDependencyFacts = {
 	 */
 	unusableCredentials: ReadonlyMap<string, CredentialUsageScope>;
 	/**
-	 * The names on this instance of the credentials that the plan did not resolve and that the user
-	 * can read. A workflow file holds no credential name, so a credential without a file on the
-	 * branch takes this name.
+	 * The names on this instance of the credentials that the user can read, of those that the plan
+	 * did not resolve or that a workflow references with two types. A workflow file holds no
+	 * credential name, so a credential without a file on the branch takes this name.
 	 */
 	credentialNames: ReadonlyMap<string, string>;
 	/**
@@ -123,24 +122,16 @@ type Finding = Pick<PromotionMissingDependency, 'reason' | 'accessible' | 'condi
 export function missingWorkflowDependencies({
 	references,
 	inventory,
-	manifest,
 	facts,
 	projectOf,
 }: {
 	references: WorkflowReference[];
 	/** The whole package. */
 	inventory: PackageDirectoryInventory;
-	manifest: PackageManifest;
 	facts: ApplyDependencyFacts;
 	projectOf: ProjectLookup;
 }): PromotionMissingDependency[] {
 	const onBranch = new Map(inventory.workflows.map((workflow) => [workflow.id, workflow]));
-	// A row has a name only when the branch holds the workflow.
-	const names = new Map(
-		(manifest.requirements?.workflows ?? []).flatMap(({ id, name }) =>
-			name === undefined ? [] : [[id, name] as const],
-		),
-	);
 
 	return references.flatMap(({ id, workflows }) => {
 		const branchWorkflow = onBranch.get(id);
@@ -172,7 +163,7 @@ export function missingWorkflowDependencies({
 				{
 					kind: 'workflow',
 					id,
-					name: names.get(id) ?? facts.workflowNames.get(id) ?? id,
+					name: branchWorkflow?.name ?? facts.workflowNames.get(id) ?? id,
 					...placementOf(reason, accessible),
 					blocking: false,
 					...(condition ? { condition } : {}),

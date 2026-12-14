@@ -42,7 +42,7 @@ import {
 	NotFoundError,
 } from '@n8n/errors';
 
-import type { PackageDirectoryInventory } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
+import type { PackageDirectoryInventory } from '@/modules/n8n-packages';
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
@@ -1959,8 +1959,8 @@ export class PromotionsService {
 
 	/**
 	 * The whole package at the remote head, not the checkout on disk, which can be behind the
-	 * remote. It applies the import limits, so a damaged file stops the promote and the error names
-	 * the file. `null` when the branch holds nothing to check: the remote doesn't hold the branch
+	 * remote. Git checks the import limits before it reads the files. If a package file is damaged,
+	 * validation stops Promote and names the file. `null` when the branch holds nothing to check: the remote doesn't hold the branch
 	 * (the push creates it), the remote is empty, or the branch has no package. Any other read
 	 * failure throws, so a transient error never skips the check. With `knownHead`, a commit just
 	 * fetched from the remote, it reads that commit and skips a second fetch.

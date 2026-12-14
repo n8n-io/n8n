@@ -99,6 +99,7 @@ import {
 	ExportDependencyPolicy,
 	ExportVersionPolicy,
 } from '@/modules/n8n-packages/n8n-packages.types';
+import { PackageDirectoryInventoryReader } from '@/modules/n8n-packages';
 import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import type { Publisher } from '@n8n/backend-services';
 import { FolderService } from '@/services/folder.service';
@@ -1356,11 +1357,8 @@ describe('Promote and Apply', () => {
 		);
 		await commitAndPushRemote(remote, 'Add a workflow file');
 		await Container.get(WorkflowRepository).delete(added.id);
-		const derive = vi.spyOn(
-			Container.get(DerivedPackageReader) as unknown as { readUncached: () => Promise<unknown> },
-			'readUncached',
-		);
-		onTestFinished(() => derive.mockRestore());
+		const inventoryRead = vi.spyOn(Container.get(PackageDirectoryInventoryReader), 'read');
+		onTestFinished(() => inventoryRead.mockRestore());
 
 		const preview = await changeService().getInstanceApplyPreview(owner, environments.apply.id);
 		const result = await service.apply(environments.apply.id, owner);
@@ -1373,7 +1371,7 @@ describe('Promote and Apply', () => {
 			name: 'Refund order',
 		});
 		// The preview and the Apply read one commit, so the cache derives it one time.
-		expect(derive).toHaveBeenCalledTimes(1);
+		expect(inventoryRead).toHaveBeenCalledTimes(1);
 	});
 
 	it('previews and applies an older branch whose manifest.json still holds requirement reasons', async () => {
@@ -3945,7 +3943,6 @@ describe('Missing dependencies of an Apply', () => {
 
 	const headerCredentialData = { name: 'X-Token', value: 'secret' };
 
-	/** A credential of the personal project of the owner. The branch holds it without an owner project. */
 	/**
 	 * The nodes after an Apply that keeps a credential that the branch and this instance lack. The
 	 * node keeps the id, and the id is also its name, because no file names the credential.
@@ -3965,6 +3962,7 @@ describe('Missing dependencies of an Apply', () => {
 				: node,
 		);
 
+	/** A credential of the personal project of the owner. The branch holds it without an owner project. */
 	async function savePersonalCredential(name: string) {
 		return await saveCredential(
 			{ name, type: 'httpHeaderAuth', data: headerCredentialData },

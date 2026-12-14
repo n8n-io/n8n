@@ -6,6 +6,7 @@ import type {
 	PromotionResourceDetails,
 	PromotionResourceDetailsRequestDto,
 	PromotionResourceType,
+	SerializedCredential,
 } from '@n8n/api-types';
 import {
 	serializedCredentialSchema,
@@ -29,6 +30,7 @@ import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service'
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { NO_APPLY_PACKAGE_MESSAGE } from './constants';
+import type { DerivedPackage } from './derived-package';
 import {
 	blobsByPath,
 	indexSide,
@@ -206,6 +208,7 @@ export class PromotionChangeService {
 			instanceIndex,
 			instance,
 			readBranch,
+			branchCredentials: derivedCredentials(branchPackage),
 			canSeeVariableValues,
 			tableProjectId: projectId,
 		});
@@ -266,6 +269,7 @@ export class PromotionChangeService {
 				instanceIndex,
 				instance,
 				readBranch,
+				branchCredentials: derivedCredentials(branchPackage),
 				canSeeVariableValues,
 				tableProjectId: null,
 			}),
@@ -304,6 +308,7 @@ export class PromotionChangeService {
 		instanceIndex,
 		instance,
 		readBranch,
+		branchCredentials,
 		canSeeVariableValues,
 		tableProjectId,
 	}: {
@@ -313,6 +318,7 @@ export class PromotionChangeService {
 		instanceIndex: SideIndex;
 		instance: InstancePackage;
 		readBranch: (paths: readonly string[]) => Promise<Map<string, string>>;
+		branchCredentials: ReadonlyMap<string, SerializedCredential>;
 		canSeeVariableValues: boolean;
 		/** The project whose local data tables a project Apply reuses. `null` for the whole instance. */
 		tableProjectId: string | null;
@@ -350,10 +356,10 @@ export class PromotionChangeService {
 			const branchContent = fromBranch && branchContents.get(fromBranch.path);
 			const localCopy =
 				fromBranch && (fromBranch.type === 'tag' ? localTags : localTables).get(fromBranch.id);
-			const branchSide: DetailSide =
-				branchContent === undefined
-					? { content: null, blobSha: null }
-					: { content: branchContent, blobSha: gitBlobSha(branchContent) };
+			const branchSide = branchDetailSide(
+				branchContent,
+				fromBranch?.type === 'credential' ? branchCredentials.get(fromBranch.id) : undefined,
+			);
 			const instanceSide: DetailSide = fromInstance
 				? {
 						content: instance.contents.get(fromInstance.path) ?? null,
@@ -411,6 +417,33 @@ export async function unreadableCredentialKeys(
 		if (!canRead) hidden.add(key);
 	}
 	return hidden;
+}
+
+/** The credentials of a derived package by id. Its reader drops the values that do not travel. */
+export function derivedCredentials(
+	branchPackage: DerivedPackage | null,
+): Map<string, SerializedCredential> {
+	return new Map(
+		(branchPackage?.inventory.credentials ?? []).map(({ credential }) => [
+			credential.id,
+			credential,
+		]),
+	);
+}
+
+/**
+ * One side of a resource on the branch. A credential shows its copy in the derived package,
+ * without the values that Apply does not write. The revision stays the blob SHA of the file.
+ */
+export function branchDetailSide(
+	content: string | undefined,
+	derivedCredential: SerializedCredential | undefined,
+): DetailSide {
+	if (content === undefined) return { content: null, blobSha: null };
+	return {
+		content: derivedCredential ? JSON.stringify(derivedCredential) : content,
+		blobSha: gitBlobSha(content),
+	};
 }
 
 /** Entity directories end with `-<id>`, and the entity file sits inside that directory. */

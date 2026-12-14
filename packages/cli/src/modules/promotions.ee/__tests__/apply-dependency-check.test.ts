@@ -5,7 +5,6 @@ import type {
 	InventoryWorkflow,
 	PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
-import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
 import {
 	callerPolicyAllows,
@@ -41,7 +40,8 @@ const workflow = (
 		path: `projects/${projectId}/workflows/${id}/workflow.json`,
 		projectId,
 		id,
-		name: `Workflow ${id}`,
+		// The name is the id, so an entry names a workflow alike with or without a branch file.
+		name: id,
 		content: {
 			name: `Workflow ${id}`,
 			nodes: calls.map(callNode),
@@ -53,7 +53,7 @@ const workflow = (
 
 const consumer = (project: typeof ALPHA, ...ids: string[]) => ({
 	project,
-	workflows: ids.map((id) => ({ id, name: `Workflow ${id}` })),
+	workflows: ids.map((id) => ({ id, name: id })),
 });
 
 const onInstance = (
@@ -69,12 +69,8 @@ function check(
 	workflows: InventoryWorkflow[],
 	{
 		applied = workflows.map(({ id }) => id),
-		rows = [],
 		...facts
-	}: Partial<ApplyDependencyFacts> & {
-		applied?: string[];
-		rows?: Array<{ id: string; name?: string }>;
-	} = {},
+	}: Partial<ApplyDependencyFacts> & { applied?: string[] } = {},
 ) {
 	const inventory = { workflows } as PackageDirectoryInventory;
 	const appliedWorkflowIds = new Set(applied);
@@ -84,9 +80,6 @@ function check(
 			workflows: workflows.filter(({ id }) => appliedWorkflowIds.has(id)),
 		}),
 		inventory,
-		manifest: {
-			requirements: { workflows: rows.map((row) => ({ ...row, usedBy: [] })) },
-		} as unknown as PackageManifest,
 		facts: {
 			credentialProjectIds: new Set(),
 			unusableCredentials: new Map(),
@@ -258,11 +251,13 @@ describe('missingWorkflowDependencies', () => {
 		]);
 	});
 
-	it('uses the name of the requirement row, then the readable name on this instance, then the id', () => {
+	it('uses the name on the branch, then the readable name on this instance, then the id', () => {
 		const caller = workflow('caller', ALPHA.id, { calls: ['named', 'local', 'unnamed'] });
+		// The branch holds an archived copy, so the caller cannot use it after the Apply.
+		const named = { ...workflow('named', BETA.id, { isArchived: true }), name: 'Notify' };
 
-		const names = check([caller], {
-			rows: [{ id: 'named', name: 'Notify' }, { id: 'local' }, { id: 'unnamed' }],
+		const names = check([caller, named], {
+			applied: ['caller', 'named'],
 			workflowNames: new Map([
 				['named', 'Old name'],
 				['local', 'Helper'],
