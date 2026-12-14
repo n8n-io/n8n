@@ -121,8 +121,6 @@ export type InstanceContextGates = {
 export class AssistantTurnEnvironmentFactory {
 	private readonly logger: Logger;
 
-	private lastWarnedPromptVersion?: string;
-
 	private readonly instanceAiConfig: InstanceAiConfig;
 
 	private readonly aiConfig: AiConfig;
@@ -333,12 +331,7 @@ export class AssistantTurnEnvironmentFactory {
 		const selectedPrompt = resolvePromptProfile({
 			version: turnVersion ?? (this.instanceAiConfig.promptVersion?.trim() || undefined),
 		});
-		if (
-			turnVersion === undefined &&
-			selectedPrompt.fallbackFrom &&
-			selectedPrompt.fallbackFrom !== this.lastWarnedPromptVersion
-		) {
-			this.lastWarnedPromptVersion = selectedPrompt.fallbackFrom;
+		if (turnVersion === undefined && selectedPrompt.fallbackFrom) {
 			this.logger.warn('Unknown N8N_INSTANCE_AI_PROMPT_VERSION. Using the default prompt.', {
 				requestedVersion: selectedPrompt.fallbackFrom,
 				fallbackVersion: selectedPrompt.profile.version,
