@@ -45,7 +45,7 @@ export const useTriggerPickerScheduleFirstStore = defineStore(
 
 		/**
 		 * Called when the trigger list opens. Counts the exposure and says whether the list puts
-		 * "On a schedule" first and "Trigger manually" second.
+		 * "On a schedule" first, "On app event" second and "Trigger manually" third.
 		 */
 		function shouldPutScheduleFirst(): boolean {
 			trackExposed();

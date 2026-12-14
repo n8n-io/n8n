@@ -57,9 +57,7 @@ const { t } = useI18n();
 				<N8nBadge
 					v-else-if="tag?.pill"
 					size="xxsmall"
-					:variant="
-						tag.variant ?? (tag.type === 'info' || tag.type === 'danger' ? tag.type : 'success')
-					"
+					:variant="tag.type === 'info' || tag.type === 'danger' ? tag.type : 'success'"
 				>
 					{{ tag.text }}
 				</N8nBadge>

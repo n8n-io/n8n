@@ -315,7 +315,7 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 	TRIGGER_PICKER_SCHEDULE_FIRST_EXPOSED: {
 		name: 'Trigger picker schedule first exposed',
 		description:
-			'Fires in every variant, including control, when the user opens the trigger list of the node creator. In the variant, the list shows On a schedule first and Trigger manually second. Fires once per page load.',
+			'Fires in every variant, including control, when the user opens the trigger list of the node creator. In the variant, the list shows On a schedule first, On app event second and Trigger manually third. Fires once per page load.',
 		properties: z.object({
 			variant: triggerPickerScheduleFirstVariant,
 			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
