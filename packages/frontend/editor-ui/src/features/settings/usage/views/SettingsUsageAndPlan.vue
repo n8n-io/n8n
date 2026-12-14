@@ -78,6 +78,48 @@ const canUserRegisterCommunityPlus = computed(
 	() => getResourcePermissions(usersStore.currentUser?.globalScopes).community.register,
 );
 
+const formatRenewalDate = (value: string): string | null => {
+	const parsed = new Date(value);
+	if (Number.isNaN(parsed.getTime())) return null;
+	return parsed.toLocaleDateString(locale.locale, { dateStyle: 'medium' });
+};
+
+const renewalFailureWarning = computed(() => {
+	if (!canUserActivateLicense.value || !usageStore.isRenewalFailing) {
+		return null;
+	}
+
+	const failingSinceIso = usageStore.renewalFailingSince ?? usageStore.lastRenewalAttemptAt;
+	if (!failingSinceIso) {
+		return null;
+	}
+
+	const since = formatRenewalDate(failingSinceIso);
+	if (!since) {
+		return null;
+	}
+
+	const expiresAtIso = usageStore.expiresAt;
+	const expiresAtDate = expiresAtIso ? new Date(expiresAtIso) : null;
+	if (!expiresAtDate || Number.isNaN(expiresAtDate.getTime())) {
+		return locale.baseText('settings.usageAndPlan.license.renewalFailing', {
+			interpolate: { since },
+		});
+	}
+
+	const expiresAt = expiresAtDate.toLocaleDateString(locale.locale, { dateStyle: 'medium' });
+	const isExpired = expiresAtDate.getTime() < Date.now();
+
+	return locale.baseText(
+		isExpired
+			? 'settings.usageAndPlan.license.renewalFailing.expired'
+			: 'settings.usageAndPlan.license.renewalFailing.expires',
+		{
+			interpolate: { since, expiresAt },
+		},
+	);
+});
+
 const showActivationSuccess = () => {
 	activationSuccessModal.value = true;
 };
@@ -263,6 +305,15 @@ const openCommunityRegisterModal = () => {
 					</N8nTooltip>
 				</span>
 			</N8nText>
+
+			<N8nNotice
+				v-if="renewalFailureWarning"
+				class="mt-0"
+				theme="warning"
+				data-test-id="license-renewal-warning"
+			>
+				{{ renewalFailureWarning }}
+			</N8nNotice>
 
 			<N8nNotice v-if="isCommunity && canUserRegisterCommunityPlus" class="mt-0" theme="warning">
 				<I18nT keypath="settings.usageAndPlan.callOut" scope="global">

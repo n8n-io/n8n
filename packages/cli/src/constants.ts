@@ -124,6 +124,7 @@ export const TRIGGER_TEARDOWN_MAX_ATTEMPTS = 3;
 export const TRIGGER_TEARDOWN_RETRY_INITIAL_DELAY_MS = 1000;
 
 export const SETTINGS_LICENSE_CERT_KEY = 'license.cert';
+export const SETTINGS_LICENSE_RENEWAL_HEALTH_KEY = 'license.renewalHealth';
 
 export const UM_FIX_INSTRUCTION =
 	'Please fix the database by running ./packages/cli/bin/n8n user-management:reset';
