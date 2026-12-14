@@ -307,9 +307,11 @@ export class SchedulerConfig {
 	 * Give every main instance the same value and the same
 	 * `N8N_SCHEDULER_ENABLED`. A main instance that starts with this flag off
 	 * removes durable agent-task jobs, including ones created by a main instance
-	 * with the flag on. During a rolling upgrade from a version without durable
-	 * agent tasks, older leaders still run these tasks on their own timer, so a
-	 * task can run twice.
+	 * with the flag on. During a rolling upgrade from a version where this flag
+	 * is off (including the previous default), older leaders still run these
+	 * tasks on their own timer, so a task can run twice. If an older main
+	 * instance starts during the rollout, it removes those durable jobs, so
+	 * restart the new main instances after the rollout finishes.
 	 *
 	 * The two schedulers differ on a DST spring-forward: a time inside the
 	 * skipped hour runs when the clock jumps on the in-process timer, and shifts
