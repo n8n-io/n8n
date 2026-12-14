@@ -2,6 +2,7 @@ import type { User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import fs from 'fs';
 import { diff } from 'json-diff';
 import pick from 'lodash/pick';
@@ -29,20 +30,47 @@ import type {
 
 const re = /\d+/;
 
-const isRefusal = (error: unknown) => isPolicyRefusal(error) || isPolicyCheckFailure(error);
+interface BatchExecutionOutcome {
+	execution: IExecutionResult;
+	retryable: boolean;
+}
 
-const getErrorMessage = (error: unknown): string => {
-	if (error instanceof Error) return error.message;
-	if (
-		typeof error === 'object' &&
-		error !== null &&
-		'message' in error &&
-		typeof error.message === 'string'
-	) {
-		return error.message;
+function summarizeExecutions(executions: IExecutionResult[], totalWorkflows: number): IResult {
+	const errors: IResult['summary']['errors'] = [];
+	const warnings: IResult['summary']['warnings'] = [];
+	const coveredNodes: IResult['coveredNodes'] = {};
+	let successfulExecutions = 0;
+
+	for (const execution of executions) {
+		const { workflowId, executionStatus, error } = execution;
+		if (executionStatus === 'success') {
+			successfulExecutions++;
+			for (const [nodeType, count] of Object.entries(execution.coveredNodes)) {
+				coveredNodes[nodeType] = (coveredNodes[nodeType] ?? 0) + count;
+			}
+		} else if (executionStatus === 'warning') {
+			warnings.push({ workflowId, error: error! });
+		} else if (executionStatus === 'error') {
+			errors.push({ workflowId, error: error! });
+		} else {
+			throw new UnexpectedError('Wrong execution status - cannot proceed');
+		}
 	}
-	return String(error);
-};
+
+	return {
+		totalWorkflows,
+		slackMessage: '',
+		summary: {
+			failedExecutions: errors.length,
+			warningExecutions: warnings.length,
+			successfulExecutions,
+			errors,
+			warnings,
+		},
+		coveredNodes,
+		executions,
+	};
+}
 
 interface ISkipList {
 	workflowId: string;
@@ -154,8 +182,6 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 	override needsCodeExecution = true;
 
-	private policyRefusedWorkflowIds = new Set<string>();
-
 	/**
 	 * Gracefully handles exit.
 	 * @param {boolean} skipExit Whether to skip exit or number according to received signal
@@ -209,6 +235,7 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	async init() {
+		// Let the base command select the Redis lock provider before we switch to regular mode.
 		await super.init();
 
 		if (this.globalConfig.executions.mode === 'queue') {
@@ -229,7 +256,6 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 	// eslint-disable-next-line complexity
 	async run() {
 		const { flags } = this;
-		this.policyRefusedWorkflowIds.clear();
 		ExecuteBatch.debug = flags.debug;
 		ExecuteBatch.concurrency = flags.concurrency || 1;
 
@@ -340,34 +366,7 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 			process.stdout.write(`Found ${allWorkflows.length} workflows to execute.\n`);
 		}
 
-		// Send a shallow copy of allWorkflows so we still have all workflow data.
-		const results = await this.runTests([...allWorkflows]);
-
-		let { retries } = flags;
-
-		while (
-			retries > 0 &&
-			results.summary.warningExecutions + results.summary.failedExecutions > 0 &&
-			!ExecuteBatch.cancelled
-		) {
-			const failedWorkflowIds = results.summary.errors.map((execution) => execution.workflowId);
-			failedWorkflowIds.push(...results.summary.warnings.map((execution) => execution.workflowId));
-
-			const newWorkflowList = allWorkflows.filter(
-				(workflow) =>
-					failedWorkflowIds.includes(workflow.id) &&
-					!this.policyRefusedWorkflowIds.has(workflow.id),
-			);
-			if (newWorkflowList.length === 0) {
-				break;
-			}
-
-			const retryResults = await this.runTests(newWorkflowList);
-
-			this.mergeResults(results, retryResults);
-			// By now, `results` has been updated with the latest retry outcomes.
-			retries--;
-		}
+		const results = await this.runBatch(allWorkflows, flags.retries);
 
 		if (ExecuteBatch.githubWorkflow) {
 			if (results.summary.errors.length < 6) {
@@ -415,180 +414,58 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 		}
 	}
 
-	mergeResults(results: IResult, retryResults: IResult) {
-		retryResults.executions.forEach((newExecution) => {
-			if (
-				newExecution.executionStatus !== 'success' &&
-				newExecution.executionStatus !== 'warning' &&
-				newExecution.executionStatus !== 'error'
-			) {
-				return;
-			}
-
-			const previousExecutionIndex = results.executions.findIndex(
-				(previousExecution) => previousExecution.workflowId === newExecution.workflowId,
-			);
-			const errorIndex = results.summary.errors.findIndex(
-				(summaryInformation) => summaryInformation.workflowId === newExecution.workflowId,
-			);
-			const hadPreviousError =
-				errorIndex !== -1 ||
-				(previousExecutionIndex !== -1 &&
-					results.executions[previousExecutionIndex].executionStatus === 'error');
-			if (newExecution.executionStatus === 'warning' && hadPreviousError) {
-				// Keep an earlier error instead of downgrading it to a warning on retry.
-				return;
-			}
-
-			if (previousExecutionIndex !== -1) {
-				if (results.executions[previousExecutionIndex].executionStatus === 'success') {
-					results.summary.successfulExecutions--;
-				}
-				results.executions.splice(previousExecutionIndex, 1);
-			}
-
-			if (errorIndex !== -1) {
-				results.summary.failedExecutions--;
-				results.summary.errors.splice(errorIndex, 1);
-			}
-
-			const warningIndex = results.summary.warnings.findIndex(
-				(summaryInformation) => summaryInformation.workflowId === newExecution.workflowId,
-			);
-			if (warningIndex !== -1) {
-				results.summary.warningExecutions--;
-				results.summary.warnings.splice(warningIndex, 1);
-			}
-
-			if (newExecution.executionStatus === 'success') {
-				results.summary.successfulExecutions++;
-			} else if (newExecution.executionStatus === 'warning') {
-				results.summary.warningExecutions++;
-				results.summary.warnings.push({
-					workflowId: newExecution.workflowId,
-					error: newExecution.error!,
-				});
-			} else {
-				results.summary.failedExecutions++;
-				results.summary.errors.push({
-					workflowId: newExecution.workflowId,
-					error: newExecution.error!,
-				});
-			}
-
-			results.executions.push(newExecution);
-		});
-	}
-
-	private async runTests(allWorkflows: IWorkflowBase[]): Promise<IResult> {
-		const result: IResult = {
-			totalWorkflows: allWorkflows.length,
-			slackMessage: '',
-			summary: {
-				failedExecutions: 0,
-				warningExecutions: 0,
-				successfulExecutions: 0,
-				errors: [],
-				warnings: [],
-			},
-			coveredNodes: {},
-			executions: [],
-		};
-
-		if (ExecuteBatch.debug) {
-			this.initializeLogs();
+	private async runBatch(workflows: IWorkflowBase[], retries: number): Promise<IResult> {
+		const outcomes = new Map<string, BatchExecutionOutcome>();
+		let pending = workflows;
+		for (let attempt = 0; pending.length > 0 && !ExecuteBatch.cancelled; attempt++) {
+			await this.runPass(pending, outcomes);
+			if (attempt >= retries) break;
+			pending = pending.filter(({ id }) => outcomes.get(id)?.retryable);
 		}
 
-		return await new Promise(async (res) => {
-			const promisesArray = [];
-			for (let i = 0; i < ExecuteBatch.concurrency; i++) {
-				const promise = new Promise(async (resolve) => {
-					let workflow: IWorkflowBase | undefined;
-					while (allWorkflows.length > 0) {
-						workflow = allWorkflows.shift();
-						if (ExecuteBatch.cancelled) {
-							process.stdout.write(`Thread ${i + 1} resolving and quitting.`);
-							resolve(true);
-							break;
-						}
-						// This if shouldn't be really needed
-						// but it's a concurrency precaution.
-						if (workflow === undefined) {
-							resolve(true);
-							return;
-						}
+		const executions = Array.from(outcomes.values(), ({ execution }) => execution);
+		return summarizeExecutions(executions, workflows.length);
+	}
 
-						if (ExecuteBatch.debug) {
-							ExecuteBatch.workflowExecutionsProgress[i].push({
-								workflowId: workflow.id,
-								status: 'running',
-							});
-							this.updateStatus();
-						}
+	private async runPass(workflows: IWorkflowBase[], outcomes: Map<string, BatchExecutionOutcome>) {
+		if (ExecuteBatch.debug) this.initializeLogs();
 
-						await this.startThread(workflow).then((executionResult) => {
-							if (ExecuteBatch.debug) {
-								ExecuteBatch.workflowExecutionsProgress[i].pop();
-							}
-							result.executions.push(executionResult);
-							if (executionResult.executionStatus === 'success') {
-								if (ExecuteBatch.debug) {
-									ExecuteBatch.workflowExecutionsProgress[i].push({
-										workflowId: workflow!.id,
-										status: 'success',
-									});
-									this.updateStatus();
-								}
-								result.summary.successfulExecutions++;
-								const nodeNames = Object.keys(executionResult.coveredNodes);
+		const queue = workflows.values();
+		const runWorker = async (index: number) => {
+			for (const workflow of queue) {
+				if (ExecuteBatch.cancelled) {
+					process.stdout.write(`Thread ${index + 1} resolving and quitting.`);
+					return;
+				}
 
-								nodeNames.map((nodeName) => {
-									if (result.coveredNodes[nodeName] === undefined) {
-										result.coveredNodes[nodeName] = 0;
-									}
-									result.coveredNodes[nodeName] += executionResult.coveredNodes[nodeName];
-								});
-							} else if (executionResult.executionStatus === 'warning') {
-								result.summary.warningExecutions++;
-								result.summary.warnings.push({
-									workflowId: executionResult.workflowId,
-									error: executionResult.error!,
-								});
-								if (ExecuteBatch.debug) {
-									ExecuteBatch.workflowExecutionsProgress[i].push({
-										workflowId: workflow!.id,
-										status: 'warning',
-									});
-									this.updateStatus();
-								}
-							} else if (executionResult.executionStatus === 'error') {
-								result.summary.failedExecutions++;
-								result.summary.errors.push({
-									workflowId: executionResult.workflowId,
-									error: executionResult.error!,
-								});
-								if (ExecuteBatch.debug) {
-									ExecuteBatch.workflowExecutionsProgress[i].push({
-										workflowId: workflow!.id,
-										status: 'error',
-									});
-									this.updateStatus();
-								}
-							} else {
-								throw new UnexpectedError('Wrong execution status - cannot proceed');
-							}
-						});
-					}
+				if (ExecuteBatch.debug) {
+					ExecuteBatch.workflowExecutionsProgress[index].push({
+						workflowId: workflow.id,
+						status: 'running',
+					});
+					this.updateStatus();
+				}
 
-					resolve(true);
-				});
+				const outcome = await this.startThread(workflow);
+				const status = outcome.execution.executionStatus;
+				if (ExecuteBatch.debug) {
+					const progress = ExecuteBatch.workflowExecutionsProgress[index];
+					progress[progress.length - 1].status = status;
+					this.updateStatus();
+				}
 
-				promisesArray.push(promise);
+				// A warning does not clear an earlier failure. Only a success does.
+				const previous = outcomes.get(workflow.id);
+				if (status === 'warning' && previous?.execution.executionStatus === 'error') continue;
+
+				// Keep the output in completion order when a retry replaces an earlier result.
+				if (previous) outcomes.delete(workflow.id);
+				outcomes.set(workflow.id, outcome);
 			}
+		};
 
-			await Promise.allSettled(promisesArray);
-			res(result);
-		});
+		const workerCount = Math.min(ExecuteBatch.concurrency, workflows.length);
+		await Promise.all(Array.from({ length: workerCount }, async (_, i) => await runWorker(i)));
 	}
 
 	setOutput(key: string, value: any) {
@@ -652,7 +529,17 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 		}
 	}
 
-	async startThread(workflowData: IWorkflowBase): Promise<IExecutionResult> {
+	private handlePolicyError(error: unknown): boolean {
+		if (isPolicyCheckFailure(error)) {
+			this.logger.error(
+				`Correlation IDs of the failed policy checks: ${error.meta.correlationIds.join(', ')}`,
+			);
+			return true;
+		}
+		return isPolicyRefusal(error);
+	}
+
+	async startThread(workflowData: IWorkflowBase): Promise<BatchExecutionOutcome> {
 		// This will be the object returned by the promise.
 		// It will be updated according to execution progress below.
 		const executionResult: IExecutionResult = {
@@ -703,13 +590,18 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		return await new Promise(async (resolve) => {
 			let gotCancel = false;
+			let refused = false;
 
-			// Timeouts execution after 5 minutes.
 			const timeoutTimer = setTimeout(() => {
 				gotCancel = true;
-				executionResult.error = 'Workflow execution timed out.';
-				executionResult.executionStatus = 'warning';
-				resolve(executionResult);
+				resolve({
+					execution: {
+						...executionResult,
+						error: 'Workflow execution timed out.',
+						executionStatus: 'warning',
+					},
+					retryable: true,
+				});
 			}, ExecuteBatch.executionTimeout);
 
 			try {
@@ -745,24 +637,14 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 					const resultError = data.data.resultData.error;
 					if (resultError) {
-						if (isPolicyCheckFailure(resultError)) {
-							this.logger.error(
-								`Correlation IDs of the failed policy checks: ${resultError.meta.correlationIds.join(', ')}`,
-							);
-						}
-						if (isRefusal(resultError)) {
-							this.policyRefusedWorkflowIds.add(workflowData.id);
-						}
+						refused = this.handlePolicyError(resultError);
 						executionResult.error = resultError.description || resultError.message;
 						if (data.data.resultData.lastNodeExecuted !== undefined) {
 							executionResult.error += ` on node ${data.data.resultData.lastNodeExecuted}`;
 						}
 						executionResult.executionStatus = 'error';
 
-						if (
-							!isRefusal(resultError) &&
-							this.shouldBeConsideredAsWarning(executionResult.error || '')
-						) {
+						if (!refused && this.shouldBeConsideredAsWarning(executionResult.error || '')) {
 							executionResult.executionStatus = 'warning';
 						}
 					} else {
@@ -925,27 +807,19 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 					}
 				}
 			} catch (e) {
-				if (isPolicyCheckFailure(e)) {
-					this.logger.error(
-						`Correlation IDs of the failed policy checks: ${e.meta.correlationIds.join(', ')}`,
-					);
-				}
-				if (isRefusal(e)) {
-					this.policyRefusedWorkflowIds.add(workflowData.id);
-				}
+				refused = this.handlePolicyError(e);
 				if (!isPolicyRefusal(e)) {
-					this.errorReporter?.error(e, {
-						extra: {
-							workflowId: workflowData.id,
-						},
-					});
+					this.errorReporter.error(e, { extra: { workflowId: workflowData.id } });
 				}
 				const message = getErrorMessage(e);
-				executionResult.error = isRefusal(e) ? message : `Workflow failed to execute: ${message}`;
+				executionResult.error = refused ? message : `Workflow failed to execute: ${message}`;
 				executionResult.executionStatus = 'error';
 			}
 			clearTimeout(timeoutTimer);
-			resolve(executionResult);
+			resolve({
+				execution: executionResult,
+				retryable: !refused && executionResult.executionStatus !== 'success',
+			});
 		});
 	}
 }
