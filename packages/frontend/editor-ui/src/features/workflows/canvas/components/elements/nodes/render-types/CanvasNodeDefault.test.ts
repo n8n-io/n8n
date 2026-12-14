@@ -201,6 +201,8 @@ describe('CanvasNodeDefault', () => {
 			expect(node.querySelector('node-icon-stub')).not.toHaveAttribute('disabled', 'true');
 			expect(queryByTestId('canvas-node-restricted')).not.toBeInTheDocument();
 			expect(node).toHaveTextContent('send: message');
+			expect(getByTestId('node-restriction-hint')).toBeInTheDocument();
+			expect(queryByTestId('node-restricted')).not.toBeInTheDocument();
 		});
 
 		it('keeps the restricted treatment in a past run that was blocked for this node type', () => {
@@ -233,6 +235,23 @@ describe('CanvasNodeDefault', () => {
 			});
 
 			expect(getByTestId('node-restricted')).toBeInTheDocument();
+		});
+
+		it('shows the hint lock on a deactivated node restricted now in a past run', () => {
+			const { getByTestId, queryByTestId } = renderComponent({
+				global: {
+					stubs,
+					provide: {
+						...createCanvasNodeProvide({
+							data: { type: 'n8n-nodes-base.slack', disabled: true },
+						}),
+						...pastRunProvide(),
+					},
+				},
+			});
+
+			expect(getByTestId('node-restriction-hint')).toBeInTheDocument();
+			expect(queryByTestId('node-restricted')).not.toBeInTheDocument();
 		});
 	});
 

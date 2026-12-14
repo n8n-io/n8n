@@ -137,7 +137,7 @@ const hintItems = computed(() => [
 		: []),
 	...hintCredentialLines.value,
 ]);
-const hasHint = computed(() => hintItems.value.length > 0);
+const hasHint = computed(() => restrictionHint.value || hintCredentialLines.value.length > 0);
 
 const groupedExecutionErrors = computed(() => {
 	const errorCounts = executionErrors.value.reduce(
@@ -177,6 +177,7 @@ const groupedExecutionErrors = computed(() => {
 	</div>
 	<div v-else-if="isDisabled" :class="[...commonClasses, $style.disabled]">
 		<N8nIcon icon="power" :size="size" />
+		<CanvasNodeRestrictionHint v-if="hasHint" :items="hintItems" :size="size" />
 	</div>
 	<div
 		v-else-if="credentialTypeRestrictionLines.length > 0"
@@ -213,6 +214,7 @@ const groupedExecutionErrors = computed(() => {
 			<template #content> {{ deprecatedTooltip }} </template>
 			<N8nIcon icon="triangle-alert" :size="size" />
 		</N8nTooltip>
+		<CanvasNodeRestrictionHint v-if="hasHint" :items="hintItems" :size="size" />
 	</div>
 	<div
 		v-else-if="hasValidationErrors && !hideNodeIssues"
@@ -228,6 +230,7 @@ const groupedExecutionErrors = computed(() => {
 			</template>
 			<N8nIcon :icon="needsCredentialSetup ? 'key-round' : 'node-validation-error'" :size="size" />
 		</N8nTooltip>
+		<CanvasNodeRestrictionHint v-if="hasHint" :items="hintItems" :size="size" />
 	</div>
 	<div
 		v-else-if="subWorkflowRestriction"
@@ -244,8 +247,9 @@ const groupedExecutionErrors = computed(() => {
 			<N8nIcon icon="triangle-alert" :size="size" />
 		</N8nTooltip>
 	</div>
-	<div v-else-if="executionStatus === 'unknown'">
-		<!-- Do nothing, unknown means the node never executed -->
+	<div v-else-if="executionStatus === 'unknown'" :class="hasHint ? commonClasses : undefined">
+		<!-- Unknown means the node never executed, so only a past-run hint can show -->
+		<CanvasNodeRestrictionHint v-if="hasHint" :items="hintItems" :size="size" />
 	</div>
 	<div
 		v-else-if="
@@ -255,6 +259,7 @@ const groupedExecutionErrors = computed(() => {
 		:class="[...commonClasses, $style.pinnedData]"
 	>
 		<N8nIcon icon="node-pin" :size="size" />
+		<CanvasNodeRestrictionHint v-if="hasHint" :items="hintItems" :size="size" />
 	</div>
 	<div v-else-if="dirtiness !== undefined" :class="hasHint ? commonClasses : undefined">
 		<N8nTooltip :show-after="500" placement="bottom">

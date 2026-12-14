@@ -50,6 +50,7 @@ const {
 	render,
 	isNotInstalledCommunityNode,
 	isRestricted,
+	restrictionHint,
 } = useCanvasNode();
 const { hasPrivateCredential, tooltipText: privateCredentialTooltip } =
 	useNodePrivateCredential(name);
@@ -269,7 +270,7 @@ function onActivate(event: MouseEvent) {
 			</div>
 		</div>
 		<CanvasNodeStatusIcons
-			v-if="!isDisabled || isRestricted || isDeprecated"
+			v-if="!isDisabled || isRestricted || restrictionHint || isDeprecated"
 			:class="$style.statusIcons"
 		/>
 	</div>

@@ -563,6 +563,71 @@ describe('CanvasNodeStatusIcons', () => {
 				expect(getByTestId('node-restriction-hint')).toBeInTheDocument();
 			});
 
+			it.each<{ state: string; data: Partial<CanvasNodeData>; pinned?: boolean; testId?: string }>([
+				{
+					state: 'pinned data',
+					data: successData,
+					pinned: true,
+					testId: 'canvas-node-status-pinned',
+				},
+				{
+					state: 'validation issues',
+					data: { ...successData, issues: { visible: true, validation: ['Channel is required.'] } },
+					testId: 'node-issues',
+				},
+				{
+					state: 'a deprecated type',
+					data: {
+						...successData,
+						render: { type: CanvasNodeRenderType.Default, options: { deprecated: true } },
+					},
+					testId: 'canvas-node-status-deprecated',
+				},
+				{ state: 'a deactivated state', data: { ...successData, disabled: true } },
+				{
+					state: 'an unknown status',
+					data: { type: 'n8n-nodes-base.slack', execution: { status: 'unknown', running: false } },
+				},
+			])('should show the hint lock next to $state', ({ data, pinned, testId }) => {
+				if (pinned) pinnedDataByNodeName['Test Node'] = [{ json: { key: 'value' } }];
+
+				const { getByTestId, queryByTestId } = renderComponent({
+					global: {
+						provide: {
+							...createCanvasProvide(),
+							...createCanvasNodeProvide({ data }),
+							...pastRunProvide(),
+						},
+					},
+				});
+
+				const container = testId ? within(getByTestId(testId)) : { getByTestId };
+				expect(container.getByTestId('node-restriction-hint')).toBeInTheDocument();
+				expect(queryByTestId('node-restricted')).not.toBeInTheDocument();
+			});
+
+			it('should name the policy and the scope in the hint tooltip', async () => {
+				const { getByTestId } = renderComponent({
+					global: {
+						provide: {
+							...createCanvasProvide(),
+							...createCanvasNodeProvide({ data: successData }),
+							...pastRunProvide(),
+						},
+					},
+				});
+
+				await userEvent.hover(getByTestId('node-restriction-hint'));
+
+				// The tooltip also renders a visually hidden copy for screen readers.
+				expect(
+					(await screen.findAllByText('Node type: restricted on this instance')).length,
+				).toBeGreaterThan(0);
+				expect(
+					(await screen.findAllByText(/^Restricted by the current policy\./)).length,
+				).toBeGreaterThan(0);
+			});
+
 			it('should show the full lock when the run was blocked for this node type', () => {
 				const { getByTestId, queryByTestId } = renderComponent({
 					global: {

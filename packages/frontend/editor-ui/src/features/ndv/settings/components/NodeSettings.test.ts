@@ -551,6 +551,12 @@ describe('NodeSettings', () => {
 	});
 
 	describe('restricted node type', () => {
+		const pastRunProvide = (blockedNodeTypes: string[] = []) => ({
+			[EditorEnabledFeaturesKey as symbol]: computed(() => ({
+				pastRun: { blockedNodeTypes, blockedCredentialTypes: [] },
+			})),
+		});
+
 		const restricted = {
 			restrictedNodeTypes: { [httpNode.type]: 'instance' as const },
 			props: { readOnly: false },
@@ -560,11 +566,7 @@ describe('NodeSettings', () => {
 			const { findByTestId, queryByTestId } = renderNodeSettings({
 				...restricted,
 				props: { readOnly: true },
-				provide: {
-					[EditorEnabledFeaturesKey as symbol]: computed(() => ({
-						pastRun: { blockedNodeTypes: [], blockedCredentialTypes: [] },
-					})),
-				},
+				provide: pastRunProvide(),
 			});
 
 			expect(await findByTestId('node-parameters')).toBeInTheDocument();
@@ -576,11 +578,7 @@ describe('NodeSettings', () => {
 			const { findByTestId, queryByTestId } = renderNodeSettings({
 				...restricted,
 				props: { readOnly: true },
-				provide: {
-					[EditorEnabledFeaturesKey as symbol]: computed(() => ({
-						pastRun: { blockedNodeTypes: [httpNode.type], blockedCredentialTypes: [] },
-					})),
-				},
+				provide: pastRunProvide([httpNode.type]),
 			});
 
 			expect(await findByTestId('node-restricted-panel')).toBeInTheDocument();
@@ -600,6 +598,21 @@ describe('NodeSettings', () => {
 			expect(queryByTestId('node-parameters')).not.toBeInTheDocument();
 			expect(queryByTestId('tab-params')).not.toBeInTheDocument();
 			expect(queryByTestId('node-execute-button')).not.toBeInTheDocument();
+			expect(queryByTestId('node-restriction-hint-notice')).not.toBeInTheDocument();
+		});
+
+		it('ignores a parameter update from the event bus in a past run', async () => {
+			const { findByTestId, workflowDocumentStore } = renderNodeSettings({
+				...restricted,
+				node: freshHttpNode(),
+				props: { readOnly: true },
+				provide: pastRunProvide(),
+			});
+			await findByTestId('node-restriction-hint-notice');
+
+			ndvEventBus.emit('updateParameterValue', urlUpdate);
+
+			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.parameters.url).toBeUndefined();
 		});
 
 		it('ignores a parameter update from the event bus', async () => {
