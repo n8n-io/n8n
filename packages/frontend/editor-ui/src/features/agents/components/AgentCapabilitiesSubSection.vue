@@ -34,10 +34,10 @@ const i18n = useI18n();
 
 <template>
 	<N8nItem
-		:class="props.itemCount === 0 && $style.stackableItem"
 		:title="props.title"
 		:description="props.description"
-		:orientation="props.itemCount > 0 ? 'vertical' : 'horizontal'"
+		:orientation="props.itemCount > 0 ? 'vertical' : 'auto'"
+		stack-below="compact"
 	>
 		<template #actions>
 			<AgentChipRow
@@ -84,22 +84,7 @@ const i18n = useI18n();
 	gap: var(--spacing--3xs);
 }
 
-@container agent-editor (max-width: 25rem) {
-	.stackableItem.stackableItem {
-		flex-wrap: wrap;
-
-		> [data-test-id='item-content'] {
-			padding-block-end: var(--spacing--2xs);
-		}
-
-		> [data-test-id='item-actions'] {
-			flex-basis: 100%;
-			max-width: 100%;
-			justify-content: flex-start;
-			padding-block-end: var(--spacing--sm);
-		}
-	}
-
+@container n8n-item (width < 25rem) {
 	.emptyActions {
 		margin-inline-start: calc(-1 * var(--spacing--xs));
 	}
