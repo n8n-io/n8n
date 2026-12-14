@@ -114,7 +114,7 @@ describe('NodeSoftExcludeService', () => {
 		});
 	});
 
-	describe('OVERRIDE_SOFT_EXCLUDE', () => {
+	describe('N8N_OVERRIDE_SOFT_EXCLUDE', () => {
 		const withOverride = (nodeTypes: string[]) => {
 			const nodesConfig = new NodesConfig();
 			nodesConfig.overrideSoftExclude = nodeTypes;
@@ -160,20 +160,20 @@ describe('NodeSoftExcludeService', () => {
 			expect(service.isNodeExcluded('n8n-nodes-base.ssh')).toBe(true);
 		});
 
-		it('tells whether OVERRIDE_SOFT_EXCLUDE keeps a node', () => {
+		it('tells whether N8N_OVERRIDE_SOFT_EXCLUDE keeps a node', () => {
 			withOverride(['n8n-nodes-base.git']);
 
 			expect(service.isSoftExcludeOverridden('n8n-nodes-base.git')).toBe(true);
 			expect(service.isSoftExcludeOverridden('n8n-nodes-base.ssh')).toBe(false);
 		});
 
-		it('logs the nodes that OVERRIDE_SOFT_EXCLUDE keeps available', async () => {
+		it('logs the nodes that N8N_OVERRIDE_SOFT_EXCLUDE keeps available', async () => {
 			const logger = withOverride(['n8n-nodes-base.git']);
 
 			await loadEntries([{ nodeType: 'n8n-nodes-base.git', mode: 'blocked', reason }]);
 
 			expect(logger.info).toHaveBeenCalledWith(
-				'OVERRIDE_SOFT_EXCLUDE keeps these nodes available, so they are not soft-excluded',
+				'N8N_OVERRIDE_SOFT_EXCLUDE keeps these nodes available, so they are not soft-excluded',
 				{ nodeTypes: ['n8n-nodes-base.git'] },
 			);
 		});

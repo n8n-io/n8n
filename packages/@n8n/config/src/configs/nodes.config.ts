@@ -43,7 +43,7 @@ export class NodesConfig {
 	 * array, for example `["n8n-nodes-base.git"]`. The node's tool variants stay available too.
 	 * Restart n8n after you change it.
 	 */
-	@Env('OVERRIDE_SOFT_EXCLUDE')
+	@Env('N8N_OVERRIDE_SOFT_EXCLUDE')
 	overrideSoftExclude: JsonStringArray = [];
 
 	/** Node type name used as the default error trigger when workflow execution fails. */

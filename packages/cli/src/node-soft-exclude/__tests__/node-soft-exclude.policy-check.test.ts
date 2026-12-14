@@ -136,7 +136,7 @@ describe('SoftExcludePolicyCheck', () => {
 			expect((await save([other], [])).violations).toEqual([]);
 		});
 
-		it('allows a node that OVERRIDE_SOFT_EXCLUDE lists', async () => {
+		it('allows a node that N8N_OVERRIDE_SOFT_EXCLUDE lists', async () => {
 			const nodesConfig = new NodesConfig();
 			nodesConfig.overrideSoftExclude = ['n8n-nodes-base.git'];
 			softExclude = new NodeSoftExcludeService(mock(), nodesConfig);

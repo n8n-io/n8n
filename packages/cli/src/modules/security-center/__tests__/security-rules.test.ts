@@ -1,3 +1,4 @@
+import { LockAcquisitionTimeoutError } from '@n8n/backend-common';
 import type { LockService, Logger } from '@n8n/backend-common';
 import type { WorkflowEntity, WorkflowHistoryRepository, WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -304,6 +305,19 @@ describe('SecurityRuleRunner', () => {
 		expect(scanner.scan).not.toHaveBeenCalled();
 	});
 
+	it('waits for the lock for a limited time', async () => {
+		repository.findAll.mockResolvedValue([]);
+
+		await runner.runStartupRules();
+
+		expect(lockService.withLease).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.any(String),
+			expect.any(Function),
+			{ waitTimeoutMs: 60_000 },
+		);
+	});
+
 	describe('runAtStartup', () => {
 		it('tells the running instances to reload when a rule decides', async () => {
 			repository.findAll.mockResolvedValue([]);
@@ -333,6 +347,22 @@ describe('SecurityRuleRunner', () => {
 			expect(logger.error).toHaveBeenCalledWith('Security rules failed to run at startup', {
 				error,
 			});
+		});
+
+		it('logs a warning and does not throw when the lock is not available in time', async () => {
+			const error = new LockAcquisitionTimeoutError('timed out');
+			repository.findAll.mockResolvedValue([]);
+			lockService.withLease.mockRejectedValue(error);
+
+			await expect(runner.runAtStartup()).resolves.toBeUndefined();
+
+			expect(scanner.scan).not.toHaveBeenCalled();
+			expect(nodeSoftExclude.publishReload).not.toHaveBeenCalled();
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Security rules did not run at startup: the lock is not available',
+				{ error },
+			);
+			expect(logger.error).not.toHaveBeenCalled();
 		});
 	});
 });

@@ -1,4 +1,9 @@
-import { LockNamespace, LockService, Logger } from '@n8n/backend-common';
+import {
+	LockAcquisitionTimeoutError,
+	LockNamespace,
+	LockService,
+	Logger,
+} from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 
 import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
@@ -8,6 +13,9 @@ import { SecurityRuleRegistry } from './security-rule-registry.service';
 import { SecurityRuleScanner } from './security-rule-scanner';
 
 const STARTUP_RULES_LOCK_KEY = 'security-center-startup-rules';
+
+// Without a limit, a lock backend that keeps failing stops the startup.
+const STARTUP_RULES_LOCK_WAIT_MS = 60_000;
 
 /** Runs each startup rule once in the life of the instance, before nodes become available. */
 @Service()
@@ -30,6 +38,12 @@ export class SecurityRuleRunner {
 			// This instance loads the decisions later in its startup. The running instances must reload.
 			if (await this.runStartupRules()) await this.nodeSoftExclude.publishReload();
 		} catch (error) {
+			if (error instanceof LockAcquisitionTimeoutError) {
+				this.logger.warn('Security rules did not run at startup: the lock is not available', {
+					error,
+				});
+				return;
+			}
 			this.logger.error('Security rules failed to run at startup', { error });
 		}
 	}
@@ -56,6 +70,7 @@ export class SecurityRuleRunner {
 				}
 				return rows.length > 0;
 			},
+			{ waitTimeoutMs: STARTUP_RULES_LOCK_WAIT_MS },
 		);
 	}
 

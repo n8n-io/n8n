@@ -93,7 +93,7 @@ export class NodeSoftExcludeService {
 			}
 		}
 
-		// An admin who lists a node in `OVERRIDE_SOFT_EXCLUDE` wants it, so no source can exclude it.
+		// An admin who lists a node in `N8N_OVERRIDE_SOFT_EXCLUDE` wants it, so no source can exclude it.
 		const allEntries = [...this.entriesBySource.values()].flat();
 		const entries = allEntries.filter(({ nodeType }) => !this.isSoftExcludeOverridden(nodeType));
 		this.state = mergeSoftExcludeEntries(entries);
@@ -103,7 +103,7 @@ export class NodeSoftExcludeService {
 		);
 		if (overridden.length > 0) {
 			this.logger.info(
-				'OVERRIDE_SOFT_EXCLUDE keeps these nodes available, so they are not soft-excluded',
+				'N8N_OVERRIDE_SOFT_EXCLUDE keeps these nodes available, so they are not soft-excluded',
 				{
 					nodeTypes: overridden,
 				},
@@ -151,7 +151,7 @@ export class NodeSoftExcludeService {
 		}
 	}
 
-	/** Whether the admin lists the node in `OVERRIDE_SOFT_EXCLUDE`. Soft exclude never applies to it. */
+	/** Whether the admin lists the node in `N8N_OVERRIDE_SOFT_EXCLUDE`. Soft exclude never applies to it. */
 	isSoftExcludeOverridden(nodeType: string): boolean {
 		return this.nodesConfig.overrideSoftExclude.includes(nodeType);
 	}
