@@ -713,6 +713,23 @@ describe('CloudBrowserSessionManager', () => {
 				expect(await manager.getLoginToSave('thread-1', 'user-1')).toBeUndefined();
 			});
 
+			it.each([
+				[
+					'the page leaves the site',
+					(browser: ReturnType<typeof fakeToolkit>) =>
+						vi.mocked(browser.adapter.getPageUrl).mockReturnValue('https://example.com/'),
+				],
+				['the session ends', async () => await manager.release('thread-1')],
+			])('offers no login to save when %s during the saved-login lookup', async (_, change) => {
+				const browser = await startSignIn();
+				provider.listSavedLoginProfiles.mockImplementation(async () => {
+					await change(browser);
+					return [savedLogin];
+				});
+
+				expect(await manager.getLoginToSave('thread-1', 'user-1')).toBeUndefined();
+			});
+
 			it('offers no login to save for a thread without a session', async () => {
 				expect(await manager.getLoginToSave('thread-1', 'user-1')).toBeUndefined();
 				expect(await manager.markLoginToSave('thread-1', 'user-1')).toBe(false);

@@ -281,6 +281,12 @@ export class CloudBrowserSessionManager {
 		if (!domain) return undefined;
 		// A save replaces the user's saved login for the site, so the user is told before they save.
 		const savedLogin = await this.findSavedLogin(threadId, userId, domain);
+		if (
+			this.sessions.get(threadId) !== connected ||
+			!(await this.canSaveLogin(connected, userId))
+		) {
+			return undefined;
+		}
 		return { domain, ...(savedLogin?.savedAt && { replacesSavedLoginFrom: savedLogin.savedAt }) };
 	}
 
