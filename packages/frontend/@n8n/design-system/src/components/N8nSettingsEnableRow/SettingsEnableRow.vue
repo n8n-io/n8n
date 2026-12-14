@@ -81,7 +81,7 @@ function onEnabledChange(value: boolean) {
 	<div :class="$style.row" data-item>
 		<N8nItem size="medium" :description-lines="3">
 			<template #title>
-				<div :class="$style.header">
+				<div :class="[$style.header, { [$style.disabled]: disabled }]">
 					<label :for="switchId">
 						<N8nText :class="$style.title" bold step="sm" color="text-dark">
 							{{ title }}
@@ -100,7 +100,7 @@ function onEnabledChange(value: boolean) {
 				</div>
 			</template>
 			<template #description>
-				<label :for="switchId" :class="$style.block">
+				<label :for="switchId" :class="[$style.block, { [$style.disabled]: disabled }]">
 					<N8nText :class="$style.description" step="sm" color="text-light">
 						{{ description }}
 					</N8nText>
@@ -154,6 +154,15 @@ function onEnabledChange(value: boolean) {
 
 .block {
 	display: block;
+}
+
+.disabled {
+	opacity: 0.5;
+
+	.title,
+	.description {
+		cursor: default;
+	}
 }
 
 .badges {
