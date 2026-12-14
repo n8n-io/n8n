@@ -121,7 +121,7 @@ const importedAgentSummarySchema = z.object({
 			z.object({
 				type: z.literal('skill'),
 				id: z.string(),
-				versionId: z.string().uuid().optional(),
+				versionId: z.guid().optional(),
 			}),
 		)
 		.optional(),

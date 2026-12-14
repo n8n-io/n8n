@@ -21,14 +21,14 @@ export const importedSkillSummarySchema = z.object({
 		.object({
 			mappings: z.array(
 				z.object({
-					originVersionId: z.string().uuid(),
-					versionId: z.string().uuid(),
+					originVersionId: z.guid(),
+					versionId: z.guid(),
 					version: z.number().int().positive(),
 				}),
 			),
-			addedVersionIds: z.array(z.string().uuid()),
-			preservationVersionId: z.string().uuid().nullable(),
-			currentVersionId: z.string().uuid(),
+			addedVersionIds: z.array(z.guid()),
+			preservationVersionId: z.guid().nullable(),
+			currentVersionId: z.guid(),
 			copyPolicy: z.literal('independent-unsynced'),
 		})
 		.openapi('SkillSnapshotImportSummary')
