@@ -1645,7 +1645,7 @@ describe('AgentRuntime — execution counters', () => {
 			name,
 			description: `Run ${name}`,
 			inputSchema: z.object({ id: z.string() }),
-			handler: async ({ id }: { id: string }) => await Promise.resolve({ tool: name, id }),
+			handler: async (input) => await Promise.resolve({ tool: name, input }),
 		});
 		const makeRuntime = (deferredNames: string[]) =>
 			new AgentRuntime({
@@ -1692,7 +1692,7 @@ describe('AgentRuntime — execution counters', () => {
 		expect(resumed.error).toBeUndefined();
 		expect(resumed.toolCalls).toEqual(
 			expect.arrayContaining([
-				expect.objectContaining({ output: { tool: 'notion_search', id: 'page-1' } }),
+				expect.objectContaining({ output: { tool: 'notion_search', input: { id: 'page-1' } } }),
 			]),
 		);
 	});
