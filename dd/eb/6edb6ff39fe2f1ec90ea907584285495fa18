@@ -1,0 +1,26 @@
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.vue
+  h_f8b427917eda26 91,113,217,219,231,264-266,269-280
+packages/frontend/@n8n/design-system/src/components/N8nItem/ItemGroup.vue
+  h_f8b427917eda26 40,57
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRow/SettingsRow.vue
+  h_f8b427917eda26 294,322-323,395,411
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/settings/SavedLoginsSettingsRows.vue
+  h_f8b427917eda26 156-206,208-212,214-215,218-219
+packages/frontend/editor-ui/src/features/ai/instanceAi/onboarding/InstanceAiOnboardingIntro.vue
+  h_f8b427917eda26 89
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowSettings/__tests__/WorkflowSettings.rows.test.ts
+  h_f8b427917eda26 192,194
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowSettings/_settingsRow.scss
+  h_f8b427917eda26 5,9,13-14,20-21,25-26,35,37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ddeb6edb6ff39fe2f1ec90ea907584285495fa18",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

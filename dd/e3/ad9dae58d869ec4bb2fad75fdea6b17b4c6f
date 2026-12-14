@@ -1,0 +1,49 @@
+packages/cli/src/modules/agents/simulation/__tests__/register-gym-simulation-backend.test.ts
+  h_8a472ace01776f 12,44,62-71
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  h_8a472ace01776f 55,59-66,146-188,631-645
+packages/cli/src/modules/agents/simulation/gym/packaged-ai-gym.ts
+  h_8a472ace01776f 1,7-8,73-77,79-83,127-135
+packages/cli/tsconfig.json
+  h_8a472ace01776f 41
+packages/cli/src/modules/agents/simulation/gym/ts-ai-gym.ts
+  h_8a472ace01776f 1-206
+  h_8a472ace01776f 207
+pnpm-workspace.yaml
+  h_8a472ace01776f 125
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 7,39-41,107-111,123-143,150,159,163,165-168,234-242,282-284,310-311,330-347
+packages/cli/package.json
+  h_8a472ace01776f 164
+packages/cli/src/modules/agents/simulation/__tests__/gym-world-slack-node.test.ts
+  h_8a472ace01776f 125-126
+pnpm-lock.yaml
+  h_8a472ace01776f 365-366,1470-1496,5245-5248,14506-14507,14512-14513,14518-14519,14524-14525,14530-14531,14536-14537,14542-14543,14548-14549,14554-14555,19002,19443,22277,32648,33423,33426,33429,33432,33435,33438,33441,33444,33447,33449-33456,45548,45552-45556,45581,45588-45598
+packages/cli/src/modules/agents/simulation/gym/agent-simulation-gym.ts
+  h_8a472ace01776f 4-6,14,28-40,43-48,96-101,106-110
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym-test-chat.test.ts
+  h_8a472ace01776f 1-675
+packages/cli/src/modules/agents/simulation/__tests__/linear-node-queries.test.ts
+  h_8a472ace01776f 1-16
+packages/cli/src/modules/agents/simulation/gym/in-process-gym-tenant.ts
+  h_8a472ace01776f 1-146
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym.test.ts
+  h_8a472ace01776f 1-68
+packages/@n8n/config/test/config.test.ts
+  h_8a472ace01776f 806-807
+packages/cli/src/modules/agents/simulation/gym/register-gym-simulation-backend.ts
+  h_8a472ace01776f 9,12-16,19,22-23,26-27
+packages/@n8n/config/src/configs/agents.config.ts
+  h_8a472ace01776f 45,125-128,131-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dde3ad9dae58d869ec4bb2fad75fdea6b17b4c6f",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
