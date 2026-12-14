@@ -21,7 +21,6 @@ import {
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT,
 	INSTANCE_AI_SETUP_PANEL_FLAG,
 	INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
-	INSTANCE_AI_APPROVAL_MODES_FLAG,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
@@ -477,8 +476,6 @@ export interface InstanceAiFeatureFlags {
 	nodeUsageEnabled: boolean;
 	/** Folder attribution and folder scoping on the workflows list tool. */
 	folderExplorationEnabled: boolean;
-	/** Approval modes: the Manual and Auto selector, and Auto for users without a saved choice. */
-	approvalModesEnabled: boolean;
 	/** The node version change list in the save result. Follows the node version picker flag. */
 	nodeVersionChangesEnabled?: boolean;
 	/** The activity reader: its tool, the context block, and the skill about both. Off with the activity log. */
@@ -973,7 +970,6 @@ export class InstanceAiAdapterService {
 				: {}),
 			nodeUsageEnabled: flags[INSTANCE_AI_NODE_USAGE_FLAG] === true,
 			folderExplorationEnabled: true,
-			approvalModesEnabled: flags[INSTANCE_AI_APPROVAL_MODES_FLAG] === true,
 			...(flags[NODE_VERSION_PICKER_FLAG] === true ? { nodeVersionChangesEnabled: true } : {}),
 			customMcpServersEnabled: await this.isCustomMcpServersEnabled(),
 			instanceContextEnabled: this.globalConfig.activityLog.enabled,
