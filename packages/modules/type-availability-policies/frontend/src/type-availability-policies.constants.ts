@@ -13,6 +13,9 @@ export const PROJECT_POLICY_STORE_ID = 'typeAvailabilityProjectPolicy';
 
 export const RESTRICT_REVIEW_STORE_ID = 'typeAvailabilityRestrictReview';
 
+/** Keeps `content-toast`, which `showMessage` would drop, and keeps the case of a project name in the title. */
+export const KEEP_TITLE_CASE_TOAST_CLASS = 'content-toast el-notification--keep-title-case';
+
 export const RESTRICTED_NODE_POPOVER_WIDTH = 254;
 
 /** The default gap between the popover card and the row it explains. */

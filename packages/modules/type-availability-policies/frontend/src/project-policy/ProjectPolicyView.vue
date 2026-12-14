@@ -33,6 +33,7 @@ import {
 	type ProjectPolicyByKind,
 } from '../type-availability-policies.api';
 import {
+	KEEP_TITLE_CASE_TOAST_CLASS,
 	POLICIES_LANDING_VIEW,
 	POLICY_KINDS,
 	POLICY_TAB_LABEL_KEY,
@@ -210,6 +211,7 @@ async function onDeletePolicy() {
 			interpolate: { name: current.name },
 		}),
 		message: i18n.baseText('typeAvailabilityPolicies.projectPolicy.delete.success.message'),
+		customClass: KEEP_TITLE_CASE_TOAST_CLASS,
 	});
 	if (isStillOn(current.projectId)) openLandingPage();
 }
