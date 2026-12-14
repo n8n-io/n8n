@@ -681,15 +681,21 @@ function isStreamingStepEmpty(group: Extract<DisplayGroup, { kind: 'toolRun' }>)
 		);
 	}
 	/** Between steps nothing else moves, so the indicator shows until the next model output. **/
+	/** Text from an earlier step must not hide the indicator, so only the latest step counts. **/
+	const latestStep = group.messages.at(-1);
 	return (
-		!getGroupResponseText(group) &&
+		!latestStep?.content &&
 		!group.toolCalls.some((toolCall) => UNSETTLED_TOOL_CALL_STATES.has(toolCall.state)) &&
-		!group.messages.some(hasOpenReasoning)
+		!(latestStep && hasOpenReasoning(latestStep))
 	);
 }
 
+/** Settled messages can keep segments without an end time, so only a streaming message counts. **/
 function hasOpenReasoning(message: ChatMessage): boolean {
-	return getMessageThinkingSegments(message).some((segment) => segment.endTime === undefined);
+	return (
+		message.status === CHAT_MESSAGE_STATUS.STREAMING &&
+		getMessageThinkingSegments(message).some((segment) => segment.endTime === undefined)
+	);
 }
 
 /** In v2 a step can settle before the next step starts, while the run still receives. **/
