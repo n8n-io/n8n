@@ -219,6 +219,7 @@
   },
   "devDependencies": {
     "@n8n/eslint-plugin-community-nodes": "workspace:*",
+    "@n8n/tournament": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
     "@typescript-eslint/typescript-estree": "catalog:",
     "@types/basic-auth": "catalog:",
