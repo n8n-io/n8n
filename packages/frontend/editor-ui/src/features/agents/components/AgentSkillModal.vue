@@ -2312,7 +2312,14 @@ function onRemove() {
 	gap: 0;
 	align-items: stretch;
 	width: auto;
-	flex: 1;
+	/* A percentage basis lets the dialog step grow to the height of the longer column. */
+	flex: 1 1 0px;
+	min-height: 0;
+}
+
+.contentFlush > .fileColumn,
+.contentFlush > .formColumn {
+	overflow-y: auto;
 }
 
 /* Nested, so it wins over the file list's own background. */
@@ -2331,6 +2338,7 @@ function onRemove() {
 
 @container skill-editor (max-width: 480px) {
 	.inlineContent {
+		flex: none;
 		flex-direction: column;
 	}
 
@@ -2346,6 +2354,10 @@ function onRemove() {
 }
 
 @media (max-width: 480px) {
+	.contentFlush {
+		flex: none;
+	}
+
 	.content {
 		flex-direction: column;
 	}
