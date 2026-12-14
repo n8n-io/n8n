@@ -347,8 +347,8 @@ export class AgentRepository extends BaseRepository<Agent> {
 
 		query.leftJoinAndSelect('agent.tags', 'tags');
 
-		// Only cross-project consumers (MCP settings) label each agent by its home
-		// project; the overview lists don't read it, so they skip the extra join.
+		// Cross-project consumers label each agent by its home project. Project-specific
+		// lists do not read it, so they skip the extra join.
 		if (withProject) {
 			query.leftJoinAndSelect('agent.project', 'project');
 		}
@@ -1345,6 +1345,24 @@ export class AgentRepository extends BaseRepository<Agent> {
 	) {
 		if (!previous || previous.name === name || name.trim() === '') return;
 		await this.serviceAccountRepository.rename(previous.identityId, name, ctx);
+	}
+
+	/** The project agents among `ids`, archived agents included. */
+	async findNamesAndProjectsByIds(
+		ids: string[],
+		ctx: OperationContext,
+	): Promise<Array<ProjectScoped<Pick<Agent, 'id' | 'name' | 'projectId' | 'isArchived'>>>> {
+		const agents: Array<Pick<Agent, 'id' | 'name' | 'projectId' | 'isArchived'>> = [];
+		// In batches: a collection can have more agents than SQLite allows bound parameters.
+		for (const chunk of chunkIds([...new Set(ids)])) {
+			agents.push(
+				...(await this.managerFor(ctx).find(Agent, {
+					where: { id: In(chunk) },
+					select: ['id', 'name', 'projectId', 'isArchived'],
+				})),
+			);
+		}
+		return agents.filter(isProjectAgent);
 	}
 
 	/** The project of each agent, to send an update push to the right project. */

@@ -46,7 +46,7 @@ describe('ApplyDependencyCheckService', () => {
 
 	/**
 	 * The package holds the projects `alpha`, `beta` and `gamma`. Beta holds `on-branch` and the
-	 * credential `beta-key`. By default, the plan does not find `beta-key`.
+	 * credential `beta-key`. By default, the plan does not find `beta-key` and creates no project.
 	 */
 	const facts = async ({
 		user = userWith(),
@@ -56,6 +56,7 @@ describe('ApplyDependencyCheckService', () => {
 		wholeInstance = false,
 		selectionOpen = false,
 		issues = [],
+		createdProjectIds = [],
 	}: {
 		user?: User;
 		references?: WorkflowReference[];
@@ -64,10 +65,17 @@ describe('ApplyDependencyCheckService', () => {
 		wholeInstance?: boolean;
 		selectionOpen?: boolean;
 		issues?: BlockingIssue[];
+		createdProjectIds?: string[];
 	}) =>
 		await service.facts({
 			plan: {
 				request: { user },
+				projectPlan: {
+					items: createdProjectIds.map((sourceProjectId) => ({
+						action: 'create',
+						sourceProjectId,
+					})),
+				},
 				scopes: [{ plan: { removalPlan: { removals: removedIds.map((id) => ({ id })) } } }],
 				issues: [
 					{ type: 'workflow-conflict', sourceWorkflowId: 'applied' },
@@ -98,7 +106,6 @@ describe('ApplyDependencyCheckService', () => {
 		workflowRepository.findByIds.mockResolvedValue([]);
 		sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(new Map());
 		projectService.getProjectIdsWithScope.mockResolvedValue([]);
-		projectService.findExistingProjectIds.mockResolvedValue(new Set());
 		credentialsService.findUsageScopes.mockResolvedValue(new Map());
 	});
 
@@ -123,7 +130,6 @@ describe('ApplyDependencyCheckService', () => {
 			['credential:create'],
 			['gamma'],
 		);
-		expect(projectService.findExistingProjectIds).toHaveBeenCalledWith(['gamma']);
 	});
 
 	it('reads no access to a credential project when the plan finds every credential', async () => {
@@ -134,7 +140,6 @@ describe('ApplyDependencyCheckService', () => {
 
 		expect(result.credentialProjectIds.size).toBe(0);
 		expect(projectService.getProjectIdsWithScope).not.toHaveBeenCalled();
-		expect(projectService.findExistingProjectIds).not.toHaveBeenCalled();
 	});
 
 	it('lets a project member create a credential only in a project that grants it', async () => {
@@ -149,20 +154,17 @@ describe('ApplyDependencyCheckService', () => {
 			['credential:create'],
 			['beta'],
 		);
-		// Without the scope to create projects, a missing project gives no access.
-		expect(projectService.findExistingProjectIds).not.toHaveBeenCalled();
 	});
 
-	it('lets a user who can create projects create a credential in a project that this instance lacks', async () => {
-		const result = await facts({ user: userWith('project:create') });
+	it('lets the user create a credential in a project that the Apply creates first', async () => {
+		const result = await facts({ createdProjectIds: ['beta'] });
 
 		expect([...result.credentialProjectIds]).toEqual(['beta']);
 	});
 
-	it('gives a user who can create projects no access to an existing project', async () => {
-		projectService.findExistingProjectIds.mockResolvedValue(new Set(['beta']));
-
-		const result = await facts({ user: userWith('project:create') });
+	it('gives a user who can create projects no access to a project that the Apply does not create', async () => {
+		// A project Apply plans only its own project, even when the owner project is missing.
+		const result = await facts({ user: userWith('project:create'), createdProjectIds: ['alpha'] });
 
 		expect([...result.credentialProjectIds]).toEqual([]);
 	});

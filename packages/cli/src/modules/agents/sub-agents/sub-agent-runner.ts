@@ -519,6 +519,7 @@ export class SubAgentRunner {
 				),
 				{
 					toolGuardrails: reconstructed.toolGuardrails,
+					modelGuardrails: reconstructed.modelGuardrails,
 					toolRegistry: reconstructed.toolRegistry,
 					guardrailModel: reconstructed.guardrailModel,
 					guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,

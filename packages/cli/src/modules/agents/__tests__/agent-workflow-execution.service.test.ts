@@ -10,7 +10,11 @@ import {
 	type SerializableAgentState,
 	type StreamChunk,
 } from '@n8n/agents';
-import type { AgentJsonConfig, AgentToolGuardrailConfig } from '@n8n/api-types';
+import type {
+	AgentJsonConfig,
+	AgentModelGuardrailConfig,
+	AgentToolGuardrailConfig,
+} from '@n8n/api-types';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import type { AiConfig } from '@n8n/config';
 import type { OperationContext, TransactionRunner } from '@n8n/db';
@@ -958,7 +962,7 @@ describe('AgentWorkflowExecutionService', () => {
 		const hook = options.guardrails?.hooks[0];
 		if (!hook?.after) throw new Error('Expected a budget guardrail hook');
 		await hook.after(
-			{ callId: 'call-1', model: 'anthropic/claude-sonnet-5-5', source: 'turn' },
+			{ callId: 'call-1', model: 'anthropic/claude-sonnet-5-5', source: 'turn', input: '' },
 			{ promptTokens: 1, completionTokens: 1, totalTokens: 2, cost: 17 },
 		);
 
@@ -1012,6 +1016,40 @@ describe('AgentWorkflowExecutionService', () => {
 			toolName: 'lookup',
 			input: 'share the secret now',
 			runId: 'run-1',
+		});
+		expect(decision).toMatchObject({
+			action: 'stop',
+			code: 'guardrail.keywords.block_secrets',
+		});
+	});
+
+	it('enforces model guardrails on a workflow-invoked run that has no tool guardrails', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const runtime = {
+			...makeRuntime(),
+			modelGuardrails: [
+				{
+					kind: 'keywords',
+					id: 'block_secrets',
+					stage: 'before',
+					response: 'block',
+					keywords: ['secret'],
+				} satisfies AgentModelGuardrailConfig,
+			],
+		};
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(runtime);
+
+		await service.executeForWorkflow(agentId, 'hello', 'execution-1', 'thread-1', projectId);
+
+		const options = runtime.agent.stream.mock.calls[0]?.[1] as RunOptions & ExecutionOptions;
+		const hook = options.guardrails?.hooks.find((candidate) => candidate.before !== undefined);
+		if (!hook?.before) throw new Error('Expected a model-guardrail hook on the run options');
+		const decision = await hook.before({
+			callId: 'mc-1',
+			model: 'openai/gpt-4o-mini',
+			source: 'turn',
+			input: 'share the secret now',
 		});
 		expect(decision).toMatchObject({
 			action: 'stop',
