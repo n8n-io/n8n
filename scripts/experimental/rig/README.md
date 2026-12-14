@@ -273,6 +273,29 @@ mail:
 | Data | Stays after `stop`. `reset` and `destroy` delete it |
 | Ports | `pnpm rig status` |
 
+## Code sandbox
+
+Runs the Code nodes on a local
+[n8n sandbox service](https://github.com/n8n-io/n8n-sandbox-service) instead of
+the task runners. Experimental. Turn it on with `--code-sandbox` or in
+`env.yaml`:
+
+```yaml
+codeSandbox: local
+# or, with another image version or port:
+codeSandbox:
+  provider: local
+  version: 1.19.0  # optional, tag of the sandbox service images
+  port: 8090       # optional, API port on the host
+```
+
+| Item | Value |
+|---|---|
+| Containers | `sandbox-api`, and `sandbox-runner`: Docker in Docker, privileged, code sandboxes only |
+| n8n config | `rig` sets `N8N_CODE_TASKS_BACKEND=sandbox` and the `N8N_CODE_SANDBOX_*` vars of every n8n process |
+| Runtime volume | n8n publishes it. Without a GitHub Release of the n8n version, build the archive (`packages/packaging/README.md`) and set `N8N_CODE_SANDBOX_JS_RUNTIME_VOLUME_URL=file://<path>` |
+| Data | Stays after `stop`. `reset` and `destroy` delete it |
+
 ## Licenses
 
 `rig` stores n8n licenses in `~/.config/rig/licenses/<name>.env`. An

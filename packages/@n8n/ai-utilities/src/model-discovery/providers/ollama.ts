@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { baseUrl, bearerHeaders, byName, getJson, ModelDiscoveryHttpError } from '../request';
 import type { ListModelsFn, ProviderModel } from '../types';
