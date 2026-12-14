@@ -14,7 +14,12 @@ import {
 import type { McpServerConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
+<<<<<<< HEAD
 import { z } from 'zod';
+=======
+import type { ExecutionAdmissionResult } from 'n8n-workflow';
+import { z } from 'zod/v3';
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 import { QueuedExecutionStrategy } from '../execution/QueuedExecutionStrategy';
 import { McpServer } from '../McpServer';

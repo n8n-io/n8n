@@ -171,6 +171,7 @@ beforeAll(async () => {
 				taskId,
 				enabled: false,
 				...task,
+				timezone: task.timezone ?? null,
 			})),
 		);
 		await agentRepository.setActiveVersionFenced(

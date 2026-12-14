@@ -1,3 +1,5 @@
+import '../../openapi-extend';
+
 import { z } from 'zod';
 
 import { credentialDescriptionSchema } from '../../schemas/credential-description.schema';
@@ -16,6 +18,10 @@ export type SerializedCredentialDataValue =
 const serializedCredentialDataValueSchema: z.ZodType<SerializedCredentialDataValue> = z.lazy(() =>
 	z.union([
 		z.string(),
+<<<<<<< HEAD
+=======
+		z.number(),
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 		z.boolean(),
 		z.array(serializedCredentialDataValueSchema),
 		z.record(z.string(), serializedCredentialDataValueSchema),

@@ -49,8 +49,8 @@ responses:
               format: date-time
             metrics:
               type: object
-              description: Aggregated metrics collected across the run's test cases.
               additionalProperties: true
+              description: Aggregated metrics collected across the run's test cases.
               nullable: true
             errorCode:
               type: string
@@ -66,6 +66,7 @@ responses:
                 - success
                 - error
                 - warning
+                - null
               description: Overall result of the run, derived from its test cases once completed.
             testCaseCount:
               type: integer

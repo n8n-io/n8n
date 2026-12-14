@@ -2,7 +2,7 @@ import { Tool } from '@n8n/agents/tool';
 import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { DateTime } from 'luxon';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // some models don't see difference between {} and null and try to pass null as input.
 const DESCRIPTION =

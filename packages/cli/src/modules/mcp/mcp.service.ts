@@ -36,8 +36,17 @@ import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { InstanceSettings } from 'n8n-core';
+<<<<<<< HEAD
 import { ManualExecutionCancelledError, type FeatureFlags, type IRun } from 'n8n-workflow';
 import type z from 'zod';
+=======
+import {
+	ManualExecutionCancelledError,
+	type FeatureFlags,
+	type INode,
+	type IRun,
+} from 'n8n-workflow';
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 import { ActiveExecutions } from '@/active-executions';
 import { CollaborationService } from '@/collaboration/collaboration.service';
@@ -91,6 +100,7 @@ import type {
 	RegisterToolFn,
 	ToolDefinition,
 	ToolHandlerResult,
+	ToolShape,
 } from './mcp.types';
 import { shapeToStandardSchema } from './tool-schema.util';
 import { createCreateFolderTool } from './tools/create-folder.tool';
@@ -402,7 +412,7 @@ export class McpService {
 		const caller = auth?.caller;
 		const telemetryCaller = caller?.authType === 'api_key' ? { authType: caller.authType } : caller;
 		// EOF Experiment cleanup
-		return (tool: ToolDefinition<z.ZodRawShape, ToolHandlerResult>) => {
+		return (tool: ToolDefinition<ToolShape, ToolHandlerResult>) => {
 			// `ToolHandler` is a union of 1- and 2-arity signatures, so we invoke it
 			// through a generic callable and narrow the result back to a tool result.
 			const invoke = tool.handler as (...handlerArgs: unknown[]) => Promise<ToolHandlerResult>;

@@ -17,7 +17,7 @@ import { Logger } from '@n8n/backend-common';
 import { WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { jsonParse } from 'n8n-workflow';
-import { ZodError, type ZodType, type ZodTypeDef } from 'zod';
+import { ZodError, type ZodType } from 'zod';
 
 import { BadRequestError, UserError } from '@n8n/errors';
 import { CredentialTypes } from '@/credential-types';
@@ -269,8 +269,13 @@ export class N8nPackageParser {
 	private async readEntityFile<T>(
 		reader: PackageReader,
 		path: string,
+<<<<<<< HEAD
 		label: 'Agent' | 'skill',
 		schema: ZodType<T, ZodTypeDef, unknown>,
+=======
+		label: 'Agent' | 'skill' | 'Preference',
+		schema: ZodType<T>,
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 	): Promise<T> {
 		const wire = await this.readJson(reader, path, label);
 		const result = schema.safeParse(wire);

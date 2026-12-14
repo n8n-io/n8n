@@ -1,5 +1,10 @@
+<<<<<<< HEAD
 import { Config, Env } from '@n8n/config';
 import { z } from 'zod';
+=======
+import { Config, Env, positiveIntSchema } from '@n8n/config';
+import { z } from 'zod/v3';
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 /** Normalized to origin + path without a trailing slash; query and fragment are dropped. */
 const baseUrlSchema = z

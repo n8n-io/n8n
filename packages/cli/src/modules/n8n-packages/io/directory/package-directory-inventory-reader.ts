@@ -286,7 +286,28 @@ export class PackageDirectoryInventoryReader {
 		return dataTables;
 	}
 
+<<<<<<< HEAD
 	private async readEntity<TSchema extends z.ZodTypeAny>(
+=======
+	private async readTags(source: PackageFileSource, files: EntityFile[]): Promise<InventoryTag[]> {
+		const tags: InventoryTag[] = [];
+		const seenIds = new Set<string>();
+
+		for (const file of files.filter((f) => f.kind === 'tags')) {
+			// Tags live only at the package root (`tags/<dir>/tag.json`), never under a project.
+			if (file.projectDir !== null || !isCollectionLocation(file.segments, 'tags')) {
+				throw unsupportedLocation(file);
+			}
+			const tag = await this.readEntity(source, file, serializedTagSchema);
+			assertUnseen(seenIds, tag.id, 'tag id');
+			tags.push({ path: file.path, tag });
+		}
+
+		return tags;
+	}
+
+	private async readEntity<TSchema extends z.ZodType>(
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 		source: PackageFileSource,
 		file: EntityFile,
 		schema: TSchema,

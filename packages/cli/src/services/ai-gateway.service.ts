@@ -32,6 +32,19 @@ import {
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { OwnershipService } from '@/services/ownership.service';
 import { UrlService } from '@n8n/backend-services';
+<<<<<<< HEAD
+=======
+import { z } from 'zod/v3';
+
+// A malformed optional field is dropped, so that the balance still loads.
+const walletResponseSchema = z.object({
+	budget: z.number(),
+	balance: z.number(),
+	hasEverToppedUp: z.boolean().catch(false),
+	state: z.enum(['healthy', 'running_low', 'empty']).optional().catch(undefined),
+	autoTopUpEnabled: z.boolean().optional().catch(undefined),
+});
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 interface GatewayTokenResponse {
 	token: string;

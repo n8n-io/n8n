@@ -2,7 +2,7 @@ import { DynamicStructuredTool, type DynamicStructuredToolInput } from '@langcha
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { CompatibilityCallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { type IDataObject } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { convertJsonSchemaToZod } from '@utils/schemaParsing';
 

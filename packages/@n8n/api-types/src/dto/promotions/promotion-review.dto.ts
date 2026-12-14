@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	promotionResourceDependencySchema,
@@ -96,6 +97,18 @@ export class ListPromotionReviewsQueryDto extends Z.class({
 	limit: z.coerce.number().int().positive().max(100).optional(),
 }) {}
 
+<<<<<<< HEAD
+=======
+export class ListPromotionReviewsQueryDto extends Z.class(
+	{
+		state: promotionReviewTabSchema.prefault('open'),
+		limit: publicApiPaginationSchema.limit,
+		cursor: z.string().max(2048).optional(),
+	},
+	{ strict: true },
+) {}
+
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 const commitShaSchema = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
 
 export const promotionReviewWarningSchema = z.enum([
@@ -108,7 +121,7 @@ export type PromotionReviewWarning = z.infer<typeof promotionReviewWarningSchema
 /** How a review ended on the host. The actor is the host user, or the n8n approver. */
 export const promotionReviewOutcomeSchema = z.object({
 	state: z.enum(['merged', 'closed']),
-	at: z.string().datetime().nullable(),
+	at: isoDateTime().nullable(),
 	by: z.string().nullable(),
 	webUrl: z.string(),
 });

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { messageToText } from './message-text';
 import { getCreatedAt } from '../../sdk/message';

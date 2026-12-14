@@ -2,7 +2,7 @@
 // MCP surface uses). Reads unwrap the `{ data }` envelope; writes return their raw
 // object, so `write()` deliberately does NOT unwrap.
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { LangTracerConfig } from './config';
 import type { LangTracerCreateCaseBody } from './to-exported';

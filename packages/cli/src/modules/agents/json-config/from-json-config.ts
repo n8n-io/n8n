@@ -37,7 +37,7 @@ import {
 } from '@n8n/api-types';
 import { UserError } from '@n8n/errors';
 import { createHash } from 'crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	resolveEpisodicMemoryEmbeddingProviderOptions,

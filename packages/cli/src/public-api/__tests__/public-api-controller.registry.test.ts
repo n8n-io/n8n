@@ -374,7 +374,7 @@ describe('PublicApiControllerRegistry', () => {
 	describe('validation failures', () => {
 		class WidgetValidationDto extends Z.class({
 			name: z.string(),
-			active: z.undefined({ invalid_type_error: 'is read-only' }),
+			active: z.undefined({ error: 'is read-only' }).optional(),
 		}) {}
 
 		it('returns the formatted message as a 400', async () => {

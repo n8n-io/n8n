@@ -27,6 +27,8 @@ import {
 } from './shared/trigger-input-descriptions';
 import { recordLiveRunVerification } from './orchestration/verification/record-live-run';
 
+type ActionSchema = z.ZodObject<{ action: z.ZodType } & z.core.$ZodShape, z.core.$ZodObjectConfig>;
+
 // ── Constants ──────────────────────────────────────────────────────────────
 
 const MAX_TIMEOUT_MS = 600_000;
@@ -76,7 +78,7 @@ const runAction = z.object({
 	action: z.literal('run').describe('Execute a workflow and wait for completion'),
 	approvalSummary: approvalSummarySchema,
 	workflowId: z.string().describe('Workflow ID'),
-	inputData: z.record(z.unknown()).optional().describe(TRIGGER_INPUT_DATA_DESCRIPTION),
+	inputData: z.record(z.string(), z.unknown()).optional().describe(TRIGGER_INPUT_DATA_DESCRIPTION),
 	triggerNodeName: z.string().optional().describe(TRIGGER_NODE_NAME_DESCRIPTION),
 	timeout: z
 		.number()
@@ -87,6 +89,23 @@ const runAction = z.object({
 		.describe('Max wait time in milliseconds (default 300000, max 600000)'),
 });
 
+<<<<<<< HEAD
+=======
+const MOCK_INPUT_DESCRIPTION =
+	'Items to feed the target node, as `{ json }` items, skipping every node above it. Good for ' +
+	'studying one node on its own: probing an edge case, or holding the input ' +
+	'still while upstream data changes between runs. The result shows the node ' +
+	'handles THIS input; it shows nothing about what the workflow really ' +
+	'produces, so use reuseExecutionId or a chain run when that is the ' +
+	'question. This does not make a write node safe: the node still runs for ' +
+	'real, only its input is invented.';
+
+const mockInputItem = z.object({ json: z.record(z.string(), z.unknown()) });
+
+// Only when the host can pass files to runs. See `actionSchemaFor`.
+const mockInputItemWithFiles = mockInputItem.extend({ files: inputItemFilesSchema });
+
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 const runStepAction = z.object({
 	action: z
 		.literal('run-step')
@@ -128,7 +147,7 @@ const runStepAction = z.object({
 				'real, only its input is invented.',
 		),
 	toolArguments: z
-		.union([z.string(), z.record(z.unknown())])
+		.union([z.string(), z.record(z.string(), z.unknown())])
 		.optional()
 		.describe(
 			'Only for a tool node: the arguments an agent would pass it. Keys are the ' +
@@ -219,7 +238,7 @@ const ACTION_SCHEMAS = {
 	'get-node-output': getNodeOutputAction,
 	'get-resolved-node-parameters': getResolvedNodeParametersAction,
 	stop: stopAction,
-} as const satisfies Record<ExecutionToolAction, z.ZodDiscriminatedUnionOption<'action'>>;
+} as const satisfies Record<ExecutionToolAction, ActionSchema>;
 
 type Input = z.infer<(typeof ACTION_SCHEMAS)[ExecutionToolAction]>;
 
@@ -575,6 +594,22 @@ const neverSuspend = async (): Promise<never> => {
 	throw new Error('This execution tool cannot ask for approval');
 };
 
+<<<<<<< HEAD
+=======
+/** The input schema of an action, without the file fields when the host cannot store files. */
+function actionSchemaFor(context: InstanceAiContext, action: ExecutionToolAction): ActionSchema {
+	if (workflowFilesOf(context)) return ACTION_SCHEMAS[action];
+	if (action === 'run') return runAction.omit({ files: true });
+	if (action === 'get-node-output') return getNodeOutputAction.omit({ storeFiles: true });
+	if (action === 'run-step') {
+		return runStepAction.extend({
+			mockInput: z.array(mockInputItem).optional().describe(MOCK_INPUT_DESCRIPTION),
+		});
+	}
+	return ACTION_SCHEMAS[action];
+}
+
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 /** Builds the tool for one execution action. */
 export function createExecutionTool(context: InstanceAiContext, action: ExecutionToolAction) {
 	const name = EXECUTION_TOOL_NAME_BY_ACTION[action];

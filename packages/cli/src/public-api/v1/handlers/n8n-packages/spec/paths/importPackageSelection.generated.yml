@@ -24,8 +24,20 @@ requestBody:
         properties:
           package:
             type: string
-            description: Gzip-compressed tar package (`.n8np`).
             format: binary
+<<<<<<< HEAD
+=======
+            description: Gzip-compressed tar package (`.n8np`).
+          selectedPreferenceIds:
+            type: string
+            description: JSON array of Preference UUIDs to import. Omit to import no Preferences. Project Preferences must belong to selectedProjectId. Instance and personal Preferences can be selected explicitly.
+          selectedSkillIds:
+            type: string
+            description: Source Skill IDs to import as a JSON array. Omit or send an empty array to leave Skills unselected.
+          deletedSkillIds:
+            type: string
+            description: Destination Skill IDs to remove as a JSON array. Consumer references and source-managed destinations block removal.
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
           selectedProjectId:
             type: string
             minLength: 1

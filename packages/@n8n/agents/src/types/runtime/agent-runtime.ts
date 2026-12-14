@@ -1,6 +1,5 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { JSONSchema7 } from 'json-schema';
-import type { z } from 'zod';
 
 import type { FetchFn } from '../../runtime/model/model-factory';
 import type { ScopedMemoryTaskEvent } from '../../runtime/memory/scoped-memory-task-runner';
@@ -33,6 +32,7 @@ import type {
 	PromptCachingConfig,
 	ToolDeferralConfig,
 } from '../sdk/agent';
+import type { AnyZodSchema } from '../sdk/tool';
 
 export interface VolatileInstructionsContext {
 	persistence?: AgentPersistenceOptions;
@@ -113,7 +113,13 @@ export interface AgentRuntimeConfig {
 	observationLog?: ObservationLogMemoryConfig;
 	observationalMemory?: ObservationalMemoryConfig;
 	episodicMemory?: EpisodicMemoryConfig;
+<<<<<<< HEAD
 	structuredOutput?: z.ZodType | JSONSchema7;
+=======
+	/** Dates memory. See {@link MemoryClock}. Default: the real clock. */
+	memoryClock?: MemoryClock;
+	structuredOutput?: AnyZodSchema | JSONSchema7;
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 	checkpointStorage?: 'memory' | CheckpointStore;
 	thinking?: ThinkingConfig;
 	reasoning?: ReasoningLevel;

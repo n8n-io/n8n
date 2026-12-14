@@ -1,4 +1,3 @@
-import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import { AgentJsonConfigBaseSchema } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -35,7 +34,12 @@ import { AGENT_CAPABILITIES, AGENT_LIMITATIONS } from './agent-capabilities';
 import { toAgentSessionDetail, toSessionTitle } from './agent-session-read';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import { composeJsonConfig } from './json-config/agent-config-composition';
+<<<<<<< HEAD
 import { jsonSchemaToCompactText } from './json-config/schema-text-serializer';
+=======
+import { zodSchemaToCompactText } from './json-config/schema-text-serializer';
+import { findWorkflowToolWorkflows } from './tools/workflow-tool-workflow-resolver';
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 import { getAgentConfigHash } from './utils/agent-config-hash';
 
 const toSessionSummary = (thread: ThreadListItem): AgentSessionSummary => ({
@@ -222,9 +226,7 @@ export class AgentContextService {
 
 		if (input.type === 'config-schema') {
 			return {
-				configurableProperties: jsonSchemaToCompactText(
-					zodSchemaToJsonSchema(AgentJsonConfigBaseSchema),
-				),
+				configurableProperties: zodSchemaToCompactText(AgentJsonConfigBaseSchema),
 			};
 		}
 

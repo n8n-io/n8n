@@ -1,5 +1,10 @@
 import { resolveBuilderToolName, type InstanceAiEvent } from '@n8n/api-types';
+<<<<<<< HEAD
 import { z } from 'zod';
+=======
+import { isRecord } from '@n8n/utils/is-record';
+import { z } from 'zod/v3';
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 import { DOMAIN_TOOL_IDS } from '../tools/tool-ids';
 

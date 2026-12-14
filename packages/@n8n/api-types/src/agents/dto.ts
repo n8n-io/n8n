@@ -1,5 +1,6 @@
 import { jsonParse } from 'n8n-workflow';
 import { z, type ZodRawShape } from 'zod';
+import { isoDateTime } from '../schemas/iso-date-time.schema';
 
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
@@ -143,7 +144,8 @@ const agentListFilterValidator = z
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 export class ListAgentsQueryDto extends Z.class({
 	offset: offsetValidator,
@@ -192,7 +194,13 @@ export class ListAgentMemoryEntriesQueryDto extends Z.class({
 	sourceFacetId: z.string().min(1).max(255).optional(),
 }) {}
 
+<<<<<<< HEAD
 /** Cross-agent n8n Chat thread list: cursor + limit only, no status/origin/scope filters. */
+=======
+const threadCursorTimestamp = isoDateTime();
+
+/** Cross-agent n8n Chat thread list: no status, origin, or scope filters. */
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 export class ListN8nChatThreadsQueryDto extends Z.class({
 	// The cursor is a thread's `updatedAt` ISO string (see `paginateByUpdatedAt`).
 	cursor: z.string().datetime().optional(),
@@ -265,7 +273,7 @@ export const clientMintedAgentIdSchema = z.string().regex(/^[0-9A-Za-z]{16}$/);
 
 const createAgentToolEntrySchema = z.object({
 	code: z.string(),
-	descriptor: z.object({ name: z.string() }).passthrough(),
+	descriptor: z.object({ name: z.string() }).loose(),
 });
 
 const createAgentShape = {
@@ -701,7 +709,7 @@ export class CreateAgentTaskDto extends Z.class({
 	cronExpression: agentTaskSchema.shape.cronExpression,
 	timezone: agentTaskSchema.shape.timezone,
 	// Seeds the config ref's enabled flag; the task body itself has no enabled.
-	enabled: z.boolean().optional().default(true),
+	enabled: z.boolean().prefault(true),
 }) {}
 
 export class UpdateAgentTaskDto extends Z.class({
@@ -798,7 +806,7 @@ const agentChatMessageShape = {
 	// (attachment-only sends) — see the schema-level refinement below.
 	message: z.string(),
 	sessionId: z.string().min(1).optional(),
-	messageId: z.string().uuid().optional(),
+	messageId: z.guid().optional(),
 	newSession: z.literal(true).optional(),
 	attachments: z
 		.array(agentChatAttachmentSchema)
@@ -835,8 +843,7 @@ const agentChatMessageSchema = z
  * same name.
  */
 export const lowercaseUuidSchema = z
-	.string()
-	.uuid()
+	.guid()
 	.refine((value) => value === value.toLowerCase(), { message: 'The UUID must be lowercase' });
 
 /**
@@ -928,7 +935,7 @@ export class AgentChatQueueReorderDto extends Z.class({
 
 export class AgentTaskApprovalDto extends Z.class({
 	toolCallId: z.string().min(1),
-	resumeData: z.unknown(),
+	resumeData: z.unknown().optional(),
 }) {}
 
 export class AgentChatResumeDto extends Z.class({
@@ -940,7 +947,7 @@ export class AgentChatResumeDto extends Z.class({
 	// matches first, silently stripping fields the "wrong" schema doesn't
 	// know about). Each interactive tool validates its own resume payload via
 	// `.resume(schema)`.
-	resumeData: z.unknown(),
+	resumeData: z.unknown().optional(),
 }) {}
 
 const agentConnectIntegrationShape = {
@@ -1006,7 +1013,7 @@ export class AgentTeamsPackageDto extends Z.class({
  * escaped at each use: Microsoft issues these as GUIDs, and nothing else is a
  * legitimate value.
  */
-const microsoftId = z.string().uuid();
+const microsoftId = z.guid();
 
 /** Names the Microsoft sign-in the Entra app is registered with. */
 export class AgentTeamsProvisionAppDto extends Z.class({
@@ -1074,5 +1081,5 @@ export class AgentChatCancelDto extends Z.class({
 }) {}
 
 export class AgentTaskCancellationDto extends Z.class({
-	planId: z.string().uuid().toLowerCase().nullable(),
+	planId: z.guid().toLowerCase().nullable(),
 }) {}

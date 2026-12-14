@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { Z } from '../../zod-class';
 
 export class ScimPatchRequestDto extends Z.class({
-	schemas: z.array(z.string()).default(['urn:ietf:params:scim:api:messages:2.0:PatchOp']),
+	schemas: z.array(z.string()).prefault(['urn:ietf:params:scim:api:messages:2.0:PatchOp']),
 	Operations: z.array(
 		z.object({
 			// Entra ID sends `Add`, `Replace` and `Remove` when the tenant URL

@@ -34,7 +34,7 @@ import { jsonParse } from 'n8n-workflow';
 import { createRequire } from 'node:module';
 import { v4 as uuid } from 'uuid';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createAgent, ensureInstanceAgent } from '@test-integration/db/agents';
 

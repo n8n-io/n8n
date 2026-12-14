@@ -155,6 +155,73 @@ export class SubAgentSourceResolver {
 		};
 	}
 
+<<<<<<< HEAD
+=======
+	/**
+	 * Resolve an instance agent from the config in its row. The config can have
+	 * no model and no credential: the system agent that delegates to it gives
+	 * the model.
+	 */
+	async resolveInstanceAgentForRuntime(
+		agentId: string,
+		runtimeSnapshot?: string,
+	): Promise<ResolvedSubAgentRuntimeSource<AgentJsonConfig>> {
+		const agent = await this.agentRepository.findInstanceAgentById(agentId);
+		if (!agent) throw new NotFoundError(`Agent "${agentId}" not found`);
+
+		const attribution = agent.identityId ? { agentServiceAccountId: agent.identityId } : {};
+
+		if (runtimeSnapshot !== undefined) {
+			return {
+				...this.readSnapshot(runtimeSnapshot, agentId, AgentJsonConfigSchema),
+				...attribution,
+			};
+		}
+
+		if (!agent.schema) throw new UserError(`Sub-agent "${agentId}" has no config`);
+		const { skillRefs, skills } = await this.agentSkillRefs.readDraft(
+			agent,
+			{},
+			{ textOnly: true },
+		);
+		const result = AgentJsonConfigSchema.safeParse(toAgentDocument(agent.schema, skillRefs));
+		if (!result.success) {
+			throw new UserError(
+				`Invalid sub-agent config: ${result.error.issues[0]?.message ?? 'Invalid config'}`,
+			);
+		}
+		return {
+			source: { sourceId: agentId, config: result.data },
+			...getAgentRuntimeAssets(agent, skills),
+			...attribution,
+		};
+	}
+
+	/** Reads the configuration that a background run saved when it started. */
+	private readSnapshot<TConfig extends AgentJsonConfig>(
+		runtimeSnapshot: string,
+		agentId: string,
+		schema: { safeParse(config: unknown): z.ZodSafeParseResult<TConfig> },
+	): ResolvedSubAgentRuntimeSource<TConfig> {
+		const saved = jsonParse<ResolvedSubAgentRuntimeSource | null>(runtimeSnapshot, {
+			fallbackValue: null,
+		});
+		if (!isRecord(saved) || !isRecord(saved.source) || typeof saved.source.sourceId !== 'string') {
+			throw new UnexpectedError('Invalid saved background task configuration');
+		}
+		if (saved.source.sourceId !== agentId) {
+			throw new UserError('Saved background task configuration does not match this agent');
+		}
+		const result = schema.safeParse(saved.source.config);
+		if (!result.success) {
+			throw new UnexpectedError('Invalid saved background task configuration', {
+				cause: result.error,
+			});
+		}
+		return { ...saved, source: { ...saved.source, config: result.data } };
+	}
+
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 	private toRunnableConfig(config: AgentJsonConfig): ResolvedSubAgentSource['config'] {
 		const result = RunnableAgentJsonConfigSchema.safeParse(config);
 		if (!result.success) {

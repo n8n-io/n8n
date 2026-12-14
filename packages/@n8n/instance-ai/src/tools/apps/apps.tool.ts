@@ -29,11 +29,17 @@ import {
 	writeBaseVersion,
 } from './app-workspace';
 
+<<<<<<< HEAD
 export { APPS_TOOL_ID };
+=======
+type ActionSchema = z.ZodObject<{ action: z.ZodType } & z.core.$ZodShape, z.core.$ZodObjectConfig>;
+
+const MAX_LOG_CHARS = 4000;
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 const MAX_LOG_CHARS = 4000;
 
-const appIdSchema = z.string().uuid().describe('ID of the app');
+const appIdSchema = z.guid().describe('ID of the app');
 
 const labelSchema = z.string().max(255).describe('Short summary of the change set');
 const appBlueprintProposalSchema = appBlueprintSchema.omit({ additionalInstructions: true });
@@ -64,9 +70,26 @@ const inputSchema = z.discriminatedUnion('action', [
 		appId: appIdSchema,
 		key: appBindingKeySchema.describe('Key of the binding to remove'),
 	}),
+<<<<<<< HEAD
 	z.object({ action: z.literal('commit'), appId: appIdSchema, label: labelSchema }),
 	z.object({ action: z.literal('discard'), appId: appIdSchema }),
 ]);
+=======
+	commit: z.object({
+		action: z
+			.literal('commit')
+			.describe('Save the open app folder as one version of the app and build it'),
+		appId: appIdSchema,
+		label: labelSchema,
+	}),
+	discard: z.object({
+		action: z
+			.literal('discard')
+			.describe('Replace the open app folder with the current draft. Drops uncommitted edits.'),
+		appId: appIdSchema,
+	}),
+} satisfies Record<AppToolAction, ActionSchema>;
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 type Input = z.infer<typeof inputSchema>;
 type NonCreateInput = Exclude<Input, { action: 'create' }>;
@@ -331,11 +354,95 @@ export function createAppsTool(context: InstanceAiContext) {
 							error: error instanceof Error ? error.message : String(error),
 						};
 					}
+<<<<<<< HEAD
 				}
 				return await handle(context, workspace, apps, input);
 			} catch (error) {
 				return { error: error instanceof Error ? error.message : String(error) };
 			}
 		})
+=======
+				}),
+		)
+		.build();
+}
+
+/** Names the resource when it is known, otherwise falls back to its ID. */
+function describeBinding(binding: AppBinding, name: string | undefined): string {
+	switch (binding.kind) {
+		case 'workflow':
+			return `workflow "${name ?? binding.workflowId}"`;
+		case 'dataTable':
+			return `data table "${name ?? binding.dataTableId}" (${binding.permissions.join(', ')})`;
+		case 'agent':
+			return `agent "${name ?? binding.agentId}" (${binding.permissions.join(', ')})`;
+	}
+}
+
+function createBindAppTool(context: InstanceAiContext) {
+	const schema = ACTION_SCHEMAS.bind;
+	return new Tool(APP_TOOL_NAME_BY_ACTION.bind)
+		.description(schema.shape.action.description ?? '')
+		.input(sanitizeInputSchema(schema.omit({ action: true })))
+		.suspend(
+			z.object({
+				requestId: z.string(),
+				message: z.string(),
+				resourceName: z.string(),
+				severity: z.literal('warning'),
+			}),
+		)
+		.resume(instanceAiApprovalResumeSchema)
+		.handler(
+			async ({ appId, binding }, ctx) =>
+				await withApps(context, async (apps, workspace) => {
+					const resumeData = ctx.resumeData;
+					if (resumeData && !resumeData.approved) {
+						return { denied: true, reason: 'User denied the action' };
+					}
+					const grantKey = buildAppBindSessionGrantKey(appId, binding);
+					if (!resumeData && context.sessionApprovedToolKeys?.has(grantKey) !== true) {
+						const [app, resource] = await Promise.all([
+							apps.getApp(appId),
+							apps.describeBinding(binding),
+						]);
+						return await ctx.suspend({
+							requestId: nanoid(),
+							message: `Give the app access to ${describeBinding(binding, resource?.name)}`,
+							resourceName: app.name,
+							severity: 'warning',
+						});
+					}
+					if (resumeData?.scope === 'session') {
+						await context.grantSessionToolApproval?.(grantKey);
+					}
+					return await changeBindings(context, workspace, apps, appId, (bindings) => [
+						...bindings.filter(({ key }) => key !== binding.key),
+						binding,
+					]);
+				}),
+		)
+		.build();
+}
+
+/** Builds the tool for one app action. */
+export function createAppTool(context: InstanceAiContext, action: AppToolAction) {
+	if (action === 'create') return createCreateAppTool(context);
+	if (action === 'bind') return createBindAppTool(context);
+	const schema: ActionSchema = ACTION_SCHEMAS[action];
+	// The input schema omits `action`, so restore it for the shared handler.
+	const withAction = (input: unknown) =>
+		({ ...(typeof input === 'object' && input !== null ? input : {}), action }) as UngatedInput;
+	return new Tool(APP_TOOL_NAME_BY_ACTION[action])
+		.description(schema.shape.action.description ?? '')
+		.input(sanitizeInputSchema(schema.omit({ action: true })))
+		.handler(
+			async (input) =>
+				await withApps(
+					context,
+					async (apps, workspace) => await handle(context, workspace, apps, withAction(input)),
+				),
+		)
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 		.build();
 }

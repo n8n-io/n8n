@@ -1,6 +1,6 @@
 import { redactText } from '@n8n/utils/redaction/redact-text';
 import { Buffer } from 'node:buffer';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { assertKnowledgePathSegment, type KnowledgeMirrorPaths } from '../files/storage-naming';
 import {

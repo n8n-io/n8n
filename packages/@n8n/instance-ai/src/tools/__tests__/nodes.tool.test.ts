@@ -6,6 +6,10 @@ import {
 import { validateNodeConfig } from '@n8n/workflow-sdk';
 import { OperationalError } from '@n8n/errors';
 import type { Mock } from 'vitest';
+<<<<<<< HEAD
+=======
+import type { z } from 'zod/v3';
+>>>>>>> 35507cd6b (build: Upgrade zod to 4.6.7 and keep zod 3 code on zod/v3 (no-changelog) (#47479))
 
 import { executeTool, parseToolInput } from '../../__tests__/tool-test-utils';
 import { RESOURCE_EXPLORATION_UNAVAILABLE } from '../../constants/resource-exploration';
