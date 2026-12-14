@@ -14,6 +14,20 @@ export const MAILBOX_NODE_TYPE: Record<DigestProvider, string> = {
 	outlook: 'n8n-nodes-base.microsoftOutlook',
 };
 
+/**
+ * The AI step uses Gateway credits, so the user needs no key of their own. The cheapest model of
+ * the Flash-Lite tier does the work, because a digest is a short text. Change the model here.
+ */
+export const AI_NODE_TYPE = '@n8n/n8n-nodes-langchain.googleGemini';
+export const AI_NODE_VERSION = 1.2;
+export const AI_CREDENTIAL_TYPE = 'googlePalmApi';
+export const AI_MODEL = 'models/gemini-3.1-flash-lite';
+
+/** The formats that an AI step writes. The bullet list needs none. */
+export function usesAi(format: DigestFormat): boolean {
+	return format !== 'bullets';
+}
+
 export const SLACK_CREDENTIAL_TYPE = 'slackOAuth2Api';
 export const SLACK_NODE_TYPE = 'n8n-nodes-base.slack';
 export const SLACK_NODE_VERSION = 2.3;
@@ -58,21 +72,21 @@ export interface DailyInboxDigestOptions {
 }
 
 /**
- * The steps of the workflow. The first four run in a line. The Slack step runs next to the email
- * step, after the digest, and the user adds it when the first workflow is live.
+ * The steps of the workflow. They run in a line, and the AI step comes only for the formats that
+ * an AI writes. The Slack step runs next to the email step, after the digest, and the user adds it
+ * when the first workflow is live.
  */
-export type DigestStep = 'trigger' | 'read' | 'build' | 'send' | 'slack';
+export type DigestStep = 'trigger' | 'read' | 'build' | 'ai' | 'send' | 'slack';
 
-const DIGEST_STEPS: DigestStep[] = ['trigger', 'read', 'build', 'send', 'slack'];
-const EMAIL_STEPS: DigestStep[] = ['trigger', 'read', 'build', 'send'];
+const DIGEST_STEPS: DigestStep[] = ['trigger', 'read', 'build', 'ai', 'send', 'slack'];
 
-/** Which step runs after which. */
-const DIGEST_CONNECTIONS: Array<[DigestStep, DigestStep]> = [
-	['trigger', 'read'],
-	['read', 'build'],
-	['build', 'send'],
-	['build', 'slack'],
-];
+/** Which step runs after which. The delivery steps follow the AI step, or the digest without it. */
+function digestConnections(withAi: boolean): Array<[DigestStep, DigestStep]> {
+	const last: DigestStep = withAi ? 'ai' : 'build';
+	const toTheAiStep: Array<[DigestStep, DigestStep]> = withAi ? [['build', 'ai']] : [];
+
+	return [['trigger', 'read'], ['read', 'build'], ...toTheAiStep, [last, 'send'], [last, 'slack']];
+}
 
 /** Names of the nodes. They are shown on the canvas, so the caller translates them. */
 export type DigestNodeNames = Record<DigestStep, string>;
@@ -88,6 +102,13 @@ export const DEFAULT_DIGEST_OPTIONS: DailyInboxDigestOptions = {
 
 const NO_UNREAD_TEXT = 'No unread emails right now.';
 
+/** What the AI step is told to do with the list of emails, for each format that it writes. */
+const AI_INSTRUCTIONS: Record<Exclude<DigestFormat, 'bullets'>, string> = {
+	priority: `You sort a person's unread emails. Each email has a sender, a subject and a short preview. Group them under three headings: Needs a reply, Worth reading, Can wait. Put one email on each line: the sender, then a few words about it. Leave out a heading that has no emails. Write plain text. If the list says there are no unread emails, answer exactly: ${NO_UNREAD_TEXT}`,
+	briefing: `You write a short briefing for a person's unread emails. Each email has a sender, a subject and a short preview. Write 3 to 5 sentences of plain text. Start with what needs a reply. If the list says there are no unread emails, answer exactly: ${NO_UNREAD_TEXT}`,
+	decide: `You write a daily digest of a person's unread emails. Each email has a sender, a subject and a short preview. Choose the form that fits these emails best: a list grouped under Needs a reply, Worth reading and Can wait, or a short briefing of 3 to 5 sentences. Write plain text. If the list says there are no unread emails, answer exactly: ${NO_UNREAD_TEXT}`,
+};
+
 /** The fields of an email that the digest shows. They differ by provider. */
 const EMAIL_FIELDS: Record<DigestProvider, { sender: string; subject: string; preview: string }> = {
 	gmail: { sender: 'From', subject: 'Subject', preview: 'snippet' },
@@ -95,8 +116,8 @@ const EMAIL_FIELDS: Record<DigestProvider, { sender: string; subject: string; pr
 };
 
 /**
- * One message for all the unread emails, built in a single step. The format only changes how each
- * email shows for now. A real summary needs an AI node, which the flow does not add yet.
+ * One message for all the unread emails, built in a single step. The bullet list is the digest. For
+ * the other formats this is the list that the AI step reads, so each email comes with its preview.
  */
 function buildDigestExpression(
 	format: DigestFormat,
@@ -105,8 +126,7 @@ function buildDigestExpression(
 ): string {
 	const fields = EMAIL_FIELDS[provider];
 	const bullet = format === 'bullets' ? '• ' : '';
-	const showsPreview = format === 'briefing' || format === 'decide';
-	const preview = showsPreview ? ` + '\\n' + item.json.${fields.preview}` : '';
+	const preview = usesAi(format) ? ` + '\\n' + item.json.${fields.preview}` : '';
 	const line = `'${bullet}' + item.json.${fields.sender} + ': ' + item.json.${fields.subject}${preview}`;
 
 	return (
@@ -124,7 +144,19 @@ const NODE_IDS = {
 	buildField: '5f1d5c0e-6d1a-4f0e-9a51-0c2b6f6a0004',
 	send: '5f1d5c0e-6d1a-4f0e-9a51-0c2b6f6a0005',
 	slack: '5f1d5c0e-6d1a-4f0e-9a51-0c2b6f6a0006',
+	ai: '5f1d5c0e-6d1a-4f0e-9a51-0c2b6f6a0007',
 };
+
+// The nodes run from left to right. The delivery steps move one place to the right for the AI step.
+const COLUMN_WIDTH = 240;
+const deliveryColumn = (withAi: boolean) => (withAi ? 4 : 3) * COLUMN_WIDTH;
+
+/**
+ * The text that the delivery steps send. The AI step puts it in `mergedResponse`. If that step
+ * fails, for example when the credits are used up, the digest goes out as the plain list.
+ */
+const deliveredText = (withAi: boolean) =>
+	withAi ? '={{ $json.mergedResponse ?? $json.digest }}' : '={{ $json.digest }}';
 
 const SUBJECT = 'Your daily inbox digest';
 
@@ -222,6 +254,60 @@ function buildSampleDeliveryNode(
 	return { id, name, type: 'n8n-nodes-base.noOp', typeVersion: 1, position, parameters: {} };
 }
 
+const SAMPLE_AI_TEXT: Record<Exclude<DigestFormat, 'bullets'>, string> = {
+	priority:
+		'Needs a reply\n- Maya Chen: Contract needs your signature by Friday\n\nWorth reading\n- Billing: Your invoice for November\n\nCan wait\n- Sam Rivera: Lunch next week?',
+	briefing:
+		'You have three new emails. Maya Chen needs your signature on a contract by Friday. Billing sent your invoice for November. Sam Rivera asks about lunch next week.',
+	decide:
+		'You have three new emails. Maya Chen needs your signature on a contract by Friday. Billing sent your invoice for November. Sam Rivera asks about lunch next week.',
+};
+
+/** Stands in for the AI step, so a local test needs no Gateway. */
+function buildSampleAiNode(format: DigestFormat, name: string): WorkflowNode {
+	const text = format === 'bullets' ? '' : SAMPLE_AI_TEXT[format];
+
+	return {
+		id: NODE_IDS.ai,
+		name,
+		type: 'n8n-nodes-base.code',
+		typeVersion: 2,
+		position: [720, 0],
+		parameters: {
+			jsCode: `return [{ json: { ...$input.first().json, mergedResponse: ${JSON.stringify(text)} } }];`,
+		},
+	};
+}
+
+/** The step that writes the digest. It uses Gateway credits, so it needs no credential of the user. */
+function buildAiNode(format: DigestFormat, name: string): WorkflowNode {
+	return {
+		id: NODE_IDS.ai,
+		name,
+		type: AI_NODE_TYPE,
+		typeVersion: AI_NODE_VERSION,
+		position: [720, 0],
+		// One call writes the digest of all the emails.
+		executeOnce: true,
+		// A failed call passes the plain list on, so the digest is never empty.
+		onError: 'continueRegularOutput',
+		parameters: {
+			resource: 'text',
+			operation: 'message',
+			modelId: { __rl: true, mode: 'id', value: AI_MODEL },
+			messages: { values: [{ content: '={{ $json.digest }}', role: 'user' }] },
+			simplify: true,
+			jsonOutput: false,
+			builtInTools: {},
+			options: {
+				systemMessage: format === 'bullets' ? '' : AI_INSTRUCTIONS[format],
+				includeMergedResponse: true,
+			},
+		},
+		credentials: { [AI_CREDENTIAL_TYPE]: { id: null, name: '', __aiGatewayManaged: true } },
+	};
+}
+
 /** Gives a mailbox node the connected credential, when there is one. */
 function withMailboxCredential(
 	node: WorkflowNode,
@@ -247,23 +333,25 @@ function slackTargetParameters(target?: SlackTarget) {
 	return { select: 'channel', channelId: locator(target?.id ?? '', target?.name) };
 }
 
-/** Sends the same digest to Slack, from the digest step and next to the email. */
+/** Sends the same digest to Slack, from the last step of the digest and next to the email. */
 function buildSlackNode(
-	{ slackCredential, slackTarget }: DailyInboxDigestOptions,
+	{ slackCredential, slackTarget, format }: DailyInboxDigestOptions,
 	name: string,
 ): WorkflowNode {
+	const withAi = usesAi(format);
+
 	return {
 		id: NODE_IDS.slack,
 		name,
 		type: SLACK_NODE_TYPE,
 		typeVersion: SLACK_NODE_VERSION,
-		position: [720, 200],
+		position: [deliveryColumn(withAi), 200],
 		parameters: {
 			authentication: 'oAuth2',
 			resource: 'message',
 			operation: 'post',
 			...slackTargetParameters(slackTarget),
-			text: '={{ $json.digest }}',
+			text: deliveredText(withAi),
 			otherOptions: {},
 		},
 		...(slackCredential ? { credentials: { [SLACK_CREDENTIAL_TYPE]: slackCredential } } : {}),
@@ -271,10 +359,15 @@ function buildSlackNode(
 }
 
 function buildSendNode(
-	{ provider, recipientEmail }: DailyInboxDigestOptions,
+	{ provider, recipientEmail, format }: DailyInboxDigestOptions,
 	name: string,
 ): WorkflowNode {
-	const base = { id: NODE_IDS.send, name, position: [720, 0] as [number, number] };
+	const withAi = usesAi(format);
+	const base = {
+		id: NODE_IDS.send,
+		name,
+		position: [deliveryColumn(withAi), 0] as [number, number],
+	};
 
 	if (provider === 'outlook') {
 		return {
@@ -286,7 +379,7 @@ function buildSendNode(
 				operation: 'send',
 				toRecipients: recipientEmail,
 				subject: SUBJECT,
-				bodyContent: '={{ $json.digest }}',
+				bodyContent: deliveredText(withAi),
 			},
 		};
 	}
@@ -301,7 +394,7 @@ function buildSendNode(
 			sendTo: recipientEmail,
 			subject: SUBJECT,
 			emailType: 'text',
-			message: '={{ $json.digest }}',
+			message: deliveredText(withAi),
 		},
 	};
 }
@@ -312,6 +405,7 @@ function buildNodes(
 	names: DigestNodeNames,
 ): Array<NonNullable<WorkflowDataCreate['nodes']>[number]> {
 	const { format, hour, minute, weekdaysOnly, provider } = options;
+	const deliveryX = deliveryColumn(usesAi(format));
 
 	return [
 		{
@@ -361,11 +455,12 @@ function buildNodes(
 				options: {},
 			},
 		},
+		options.useSampleNodes ? buildSampleAiNode(format, names.ai) : buildAiNode(format, names.ai),
 		options.useSampleNodes
-			? buildSampleDeliveryNode(NODE_IDS.send, names.send, [720, 0])
+			? buildSampleDeliveryNode(NODE_IDS.send, names.send, [deliveryX, 0])
 			: withMailboxCredential(buildSendNode(options, names.send), options),
 		options.useSampleNodes
-			? buildSampleDeliveryNode(NODE_IDS.slack, names.slack, [720, 200])
+			? buildSampleDeliveryNode(NODE_IDS.slack, names.slack, [deliveryX, 200])
 			: buildSlackNode(options, names.slack),
 	];
 }
@@ -381,10 +476,21 @@ export function buildDailyInboxDigestWorkflow(
 	options: DailyInboxDigestOptions,
 	names: DigestNodeNames,
 ): WorkflowDataCreate {
-	const shown = new Set(options.shownSteps ?? EMAIL_STEPS);
+	const withAi = usesAi(options.format);
+	const shown = new Set<DigestStep>(
+		options.shownSteps ?? [
+			'trigger',
+			'read',
+			'build',
+			...(withAi ? (['ai'] as const) : []),
+			'send',
+		],
+	);
+	// The bullet list has no AI step, whatever the caller asks for.
+	if (!withAi) shown.delete('ai');
 	const connections: NonNullable<WorkflowDataCreate['connections']> = {};
 
-	for (const [from, to] of DIGEST_CONNECTIONS) {
+	for (const [from, to] of digestConnections(withAi)) {
 		if (!shown.has(from) || !shown.has(to)) continue;
 
 		// A step with two next steps sends to both from its one output.

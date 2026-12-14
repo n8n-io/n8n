@@ -1,21 +1,29 @@
 import {
+	AI_CREDENTIAL_TYPE,
+	AI_MODEL,
+	AI_NODE_TYPE,
 	buildDailyInboxDigestWorkflow,
 	DEFAULT_DIGEST_OPTIONS,
+	type DigestFormat,
 	type DigestNodeNames,
+	usesAi,
 } from './dailyInboxDigest';
 
 const NAMES: DigestNodeNames = {
 	trigger: 'Every day at 8:00 AM',
 	read: 'Get unread emails',
-	build: 'Group by priority',
+	build: 'List the unread emails',
+	ai: 'Group by priority',
 	send: 'Email me the digest',
 	slack: 'Send the digest to Slack',
 };
 
+// The plain bullet list has no AI step, so it is the baseline of the structure tests.
 const build = (overrides: Partial<typeof DEFAULT_DIGEST_OPTIONS> = {}) =>
 	buildDailyInboxDigestWorkflow(
 		{
 			...DEFAULT_DIGEST_OPTIONS,
+			format: 'bullets',
 			recipientEmail: 'me@example.com',
 			...overrides,
 		},
@@ -57,7 +65,7 @@ describe('buildDailyInboxDigestWorkflow', () => {
 
 			expect(workflow.nodes?.map((node) => node.name)).toEqual([
 				'Every day at 8:00 AM',
-				'Group by priority',
+				'List the unread emails',
 				'Email me the digest',
 			]);
 		});
@@ -66,7 +74,9 @@ describe('buildDailyInboxDigestWorkflow', () => {
 			const workflow = build({ shownSteps: ['trigger', 'build', 'send'] });
 
 			expect(workflow.connections).toEqual({
-				'Group by priority': { main: [[{ node: 'Email me the digest', type: 'main', index: 0 }]] },
+				'List the unread emails': {
+					main: [[{ node: 'Email me the digest', type: 'main', index: 0 }]],
+				},
 			});
 		});
 	});
@@ -77,13 +87,15 @@ describe('buildDailyInboxDigestWorkflow', () => {
 		expect(workflow.nodes?.map((node) => node.name)).toEqual([
 			'Every day at 8:00 AM',
 			'Get unread emails',
-			'Group by priority',
+			'List the unread emails',
 			'Email me the digest',
 		]);
 		expect(workflow.connections).toEqual({
 			'Every day at 8:00 AM': { main: [[{ node: 'Get unread emails', type: 'main', index: 0 }]] },
-			'Get unread emails': { main: [[{ node: 'Group by priority', type: 'main', index: 0 }]] },
-			'Group by priority': { main: [[{ node: 'Email me the digest', type: 'main', index: 0 }]] },
+			'Get unread emails': { main: [[{ node: 'List the unread emails', type: 'main', index: 0 }]] },
+			'List the unread emails': {
+				main: [[{ node: 'Email me the digest', type: 'main', index: 0 }]],
+			},
 		});
 	});
 
@@ -195,7 +207,7 @@ describe('buildDailyInboxDigestWorkflow', () => {
 		});
 
 		it('runs the email and the Slack node from the digest step', () => {
-			expect(withSlack().connections?.['Group by priority']).toEqual({
+			expect(withSlack().connections?.['List the unread emails']).toEqual({
 				main: [
 					[
 						{ node: 'Email me the digest', type: 'main', index: 0 },
@@ -251,6 +263,7 @@ describe('buildDailyInboxDigestWorkflow', () => {
 			trigger: 'Weekdays at 6:00 PM',
 			read: 'Read',
 			build: 'Build',
+			ai: 'Write',
 			send: 'Send',
 			slack: 'Slack',
 		});
@@ -259,6 +272,7 @@ describe('buildDailyInboxDigestWorkflow', () => {
 			'Weekdays at 6:00 PM',
 			'Read',
 			'Build',
+			'Write',
 		]);
 	});
 
@@ -297,6 +311,142 @@ describe('buildDailyInboxDigestWorkflow', () => {
 
 		expect(new Set(ids).size).toBe(ids.length);
 	});
+	describe('with an AI step', () => {
+		const aiFormats: DigestFormat[] = ['priority', 'briefing', 'decide'];
+		const withAi = (overrides: Partial<typeof DEFAULT_DIGEST_OPTIONS> = {}) =>
+			build({ format: 'priority', ...overrides });
+		const aiNode = (workflow: ReturnType<typeof build>) =>
+			workflow.nodes?.find((node) => node.type === AI_NODE_TYPE);
+
+		it.each(aiFormats)(
+			'writes the %s format with an AI step between the digest and the delivery',
+			(format) => {
+				const workflow = withAi({ format });
+
+				expect(nodeTypes(workflow)).toEqual([
+					'n8n-nodes-base.scheduleTrigger',
+					'n8n-nodes-base.gmail',
+					'n8n-nodes-base.set',
+					AI_NODE_TYPE,
+					'n8n-nodes-base.gmail',
+				]);
+				expect(workflow.connections).toMatchObject({
+					'List the unread emails': {
+						main: [[{ node: 'Group by priority', type: 'main', index: 0 }]],
+					},
+					'Group by priority': {
+						main: [[{ node: 'Email me the digest', type: 'main', index: 0 }]],
+					},
+				});
+			},
+		);
+
+		it('has no AI step for the bullet list, even when the caller asks for one', () => {
+			const workflow = build({ shownSteps: ['trigger', 'read', 'build', 'ai', 'send'] });
+
+			expect(nodeTypes(workflow)).not.toContain(AI_NODE_TYPE);
+			expect(workflow.connections).not.toHaveProperty('Group by priority');
+		});
+
+		it('uses Gateway credits, so the node holds no credential of the user', () => {
+			const node = aiNode(withAi({ mailboxCredential: { id: 'cred-1', name: 'Gmail account' } }));
+
+			expect(node?.credentials).toEqual({
+				[AI_CREDENTIAL_TYPE]: { id: null, name: '', __aiGatewayManaged: true },
+			});
+		});
+
+		it('asks the cheapest model, once for all the emails, and with no tools', () => {
+			const node = aiNode(withAi());
+
+			expect(node?.parameters).toMatchObject({
+				resource: 'text',
+				operation: 'message',
+				modelId: { mode: 'id', value: AI_MODEL },
+				builtInTools: {},
+				options: { includeMergedResponse: true },
+			});
+			expect(AI_MODEL).toContain('flash-lite');
+			expect(node?.executeOnce).toBe(true);
+		});
+
+		it('reads the digest that the previous step built', () => {
+			const node = aiNode(withAi());
+
+			expect(node?.parameters).toMatchObject({
+				messages: { values: [{ content: '={{ $json.digest }}', role: 'user' }] },
+			});
+		});
+
+		it('tells the model what each format is', () => {
+			const instructions = (format: DigestFormat) =>
+				String(
+					(aiNode(withAi({ format }))?.parameters?.options as { systemMessage: string })
+						.systemMessage,
+				);
+
+			expect(instructions('priority')).toContain('Needs a reply, Worth reading, Can wait');
+			expect(instructions('briefing')).toContain('3 to 5 sentences');
+			expect(instructions('decide')).toContain('Choose the form');
+			for (const format of aiFormats) {
+				expect(instructions(format)).toContain('No unread emails right now.');
+			}
+		});
+
+		it('sends the plain list when the AI step fails, so the digest is never empty', () => {
+			expect(aiNode(withAi())?.onError).toBe('continueRegularOutput');
+			expect(withAi().nodes?.at(-1)?.parameters).toMatchObject({
+				message: '={{ $json.mergedResponse ?? $json.digest }}',
+			});
+		});
+
+		it('delivers the digest without the AI field for the bullet list', () => {
+			expect(build().nodes?.at(-1)?.parameters).toMatchObject({ message: '={{ $json.digest }}' });
+		});
+
+		it('gives the AI step each email with its preview, and the bullet list none', () => {
+			const valueOf = (workflow: ReturnType<typeof build>) =>
+				(
+					workflow.nodes?.[2]?.parameters as {
+						assignments: { assignments: Array<{ value: string }> };
+					}
+				).assignments.assignments[0].value;
+
+			expect(valueOf(withAi())).toContain('item.json.snippet');
+			expect(valueOf(build())).not.toContain('item.json.snippet');
+			expect(valueOf(build())).toContain('•');
+		});
+
+		it('moves the delivery one place to the right, to make room for the AI step', () => {
+			const deliveryX = (workflow: ReturnType<typeof build>) =>
+				workflow.nodes?.at(-1)?.position?.[0];
+
+			expect(deliveryX(build())).toBe(720);
+			expect(deliveryX(withAi())).toBe(960);
+		});
+
+		it('sends the email and the Slack node from the AI step', () => {
+			const workflow = withAi({ shownSteps: ['trigger', 'read', 'build', 'ai', 'send', 'slack'] });
+
+			expect(workflow.connections?.['Group by priority']).toEqual({
+				main: [
+					[
+						{ node: 'Email me the digest', type: 'main', index: 0 },
+						{ node: 'Send the digest to Slack', type: 'main', index: 0 },
+					],
+				],
+			});
+			expect(workflow.nodes?.at(-1)?.parameters).toMatchObject({
+				text: '={{ $json.mergedResponse ?? $json.digest }}',
+			});
+		});
+
+		it('says which formats an AI writes', () => {
+			expect(aiFormats.every(usesAi)).toBe(true);
+			expect(usesAi('bullets')).toBe(false);
+		});
+	});
+
 	describe('with sample nodes, for local development', () => {
 		const sample = (overrides: Partial<typeof DEFAULT_DIGEST_OPTIONS> = {}) =>
 			build({
@@ -334,6 +484,20 @@ describe('buildDailyInboxDigestWorkflow', () => {
 
 		it('does not touch the real workflow', () => {
 			expect(nodeTypes(build())).not.toContain('n8n-nodes-base.noOp');
+		});
+
+		it('writes a sample digest in place of the AI step, with no Gateway', () => {
+			const workflow = sample({
+				format: 'priority',
+				shownSteps: ['trigger', 'read', 'build', 'ai', 'send'],
+			});
+			const ai = workflow.nodes?.find((node) => node.name === NAMES.ai);
+
+			expect(nodeTypes(workflow)).not.toContain(AI_NODE_TYPE);
+			expect(ai?.type).toBe('n8n-nodes-base.code');
+			expect(String(ai?.parameters?.jsCode)).toContain('mergedResponse');
+			expect(String(ai?.parameters?.jsCode)).toContain('Needs a reply');
+			expect(workflow.nodes?.some((node) => node.credentials)).toBe(false);
 		});
 	});
 });

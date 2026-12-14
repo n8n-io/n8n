@@ -44,6 +44,7 @@ import {
 	type SlackTarget,
 	type DigestNodeNames,
 	type DigestStep,
+	usesAi,
 } from '../workflows/dailyInboxDigest';
 import { forgetDraftId, openDraft } from '../workflows/draftWorkflow';
 import { isSampleMode, SAMPLE_CREDENTIAL } from '../workflows/sampleMode';
@@ -115,7 +116,13 @@ const nodeNames = computed<DigestNodeNames>(() => {
 			{ interpolate: { time: formatTime(options.hour, options.minute) } },
 		),
 		read: i18n.baseText('experiments.forceFirstWorkflow.node.read'),
-		build: i18n.baseText(`experiments.forceFirstWorkflow.node.build.${options.format}`),
+		// With an AI step, the AI step has the name of the format, and this step lists the emails.
+		build: i18n.baseText(
+			usesAi(options.format)
+				? 'experiments.forceFirstWorkflow.node.collect'
+				: 'experiments.forceFirstWorkflow.node.build.bullets',
+		),
+		ai: i18n.baseText(`experiments.forceFirstWorkflow.node.build.${options.format}`),
 		send: i18n.baseText('experiments.forceFirstWorkflow.node.send.email'),
 		slack: i18n.baseText('experiments.forceFirstWorkflow.node.send.slack'),
 	};
@@ -127,7 +134,11 @@ const shownSteps = computed(() => {
 	const steps: DigestStep[] = [];
 	if (answers.value.schedule) steps.push('trigger');
 	if (answers.value.provider) steps.push('read');
-	if (answers.value.format) steps.push('build', 'send');
+	if (answers.value.format) {
+		steps.push('build');
+		if (usesAi(digestOptions.value.format)) steps.push('ai');
+		steps.push('send');
+	}
 	if (phase.value === 'slack') steps.push('slack');
 	return steps;
 });
