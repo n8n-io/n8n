@@ -51,19 +51,19 @@ const i18n = useI18n();
 const activityTraceV2 = useActivityTraceV2Enabled();
 
 const renderItems = computed(() => {
-	const settledText = new Map<string, string>();
+	const settledText = new Map<AiActivityThinkingItem, string>();
 	const items = props.items.filter((item) => {
 		if (!activityTraceV2.value || item.kind !== 'thinking' || item.active) return true;
 		const content = item.segments
 			.map((segment) => segment.content.trim())
 			.filter(Boolean)
 			.join('\n\n');
-		settledText.set(item.id, content);
+		settledText.set(item, content);
 		return Boolean(content || slots['thinking-prepend']);
 	});
 	return groupActivityItems(items, { minGroupSize: props.groupSingleTool ? 1 : 2 }).map((item) => {
 		if (item.kind !== 'thinking') return item;
-		const content = settledText.get(item.id);
+		const content = settledText.get(item);
 		if (content === undefined) return item;
 		return { kind: 'settled-thinking' as const, id: item.id, thinking: item, content };
 	});

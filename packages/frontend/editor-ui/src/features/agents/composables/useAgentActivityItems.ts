@@ -359,6 +359,8 @@ export function useAgentActivityItems(options: {
 		const shownToolCallIds = new Set<string>();
 		const items: Array<AiActivityItem<ToolCall>> = [];
 		let segments: ThinkingSegment[] = [];
+		/** Live reasoning ids can repeat across steps, so the index keeps item ids unique. **/
+		let thinkingIndex = 0;
 
 		const flushThinking = (live: boolean) => {
 			if (segments.length === 0) return;
@@ -369,7 +371,7 @@ export function useAgentActivityItems(options: {
 			const open = run.some((segment) => segment.endTime === undefined);
 			items.push(
 				thinkingItem(
-					`thinking-${run[0].id}`,
+					`thinking-${thinkingIndex++}-${run[0].id}`,
 					run,
 					thinking,
 					live && open,
