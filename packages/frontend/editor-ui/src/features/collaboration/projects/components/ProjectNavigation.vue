@@ -242,18 +242,13 @@ function onChatItemClick(item: RecentChatItem): void {
 
 const isInboxVisible = computed(() => inboxStore.enabled);
 
-watch(
-	isInboxVisible,
-	(enabled) => {
-		if (enabled && !isInboxRoute(route)) void inboxStore.fetchSummary();
-	},
-	{ immediate: true },
-);
-onDocumentVisible(() => {
-	if (!isInboxVisible.value) return;
-	if (isInboxRoute(route)) void inboxStore.refreshListAndSummary();
-	else void inboxStore.fetchSummary();
-});
+function refreshInboxCount() {
+	// Inbox manages its own list and counts. A reload would lose the current page.
+	if (isInboxVisible.value && !isInboxRoute(route)) void inboxStore.fetchSummary();
+}
+
+watch(isInboxVisible, refreshInboxCount, { immediate: true });
+onDocumentVisible(refreshInboxCount);
 
 const inbox = computed<IMenuItem>(() => ({
 	id: 'inbox',

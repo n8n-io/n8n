@@ -202,7 +202,7 @@ describe('ProjectsNavigation', () => {
 			expect(inboxStore.refreshListAndSummary).not.toHaveBeenCalled();
 		});
 
-		it('refreshes the Inbox list and counts on tab return without duplicating the initial load', async () => {
+		it('leaves the Inbox list and counts unchanged on tab return inside Inbox', async () => {
 			settingsStore.settings.inbox = { enabled: true, availableTypes: [], failedTypes: [] };
 			const inboxStore = mockedStore(useInboxStore);
 			const router = createRouter({
@@ -215,10 +215,9 @@ describe('ProjectsNavigation', () => {
 			});
 
 			renderInbox({ props: { collapsed: false } });
-			expect(inboxStore.refreshListAndSummary).not.toHaveBeenCalled();
-
 			document.dispatchEvent(new Event('visibilitychange'));
-			expect(inboxStore.refreshListAndSummary).toHaveBeenCalledOnce();
+
+			expect(inboxStore.refreshListAndSummary).not.toHaveBeenCalled();
 			expect(inboxStore.fetchSummary).not.toHaveBeenCalled();
 		});
 
