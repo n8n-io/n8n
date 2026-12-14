@@ -1,0 +1,14 @@
+packages/cli/scripts/ai-gym-demo/gym-wrapper.cjs
+  h_8a472ace01776f 4-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8ecddde5fd7f4e1df6254602044072f96822b059",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
