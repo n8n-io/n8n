@@ -215,7 +215,7 @@ export const WORKFLOW_BUILDER_CUES: ContextCueSet = {
 		{
 			id: 'link-node-version-notes',
 			phase: 'editing',
-			text: 'Before you change a node\'s `version`, call `n8n-docs(action="lookup", intent="node-help", nodeType)` for that node. If its page has a section on the node\'s versions, such as `## Node versions` or `## Kafka node version 2`, link that section in the reply and say what it lists as changed between the old and new version. Build the link only from the `url` that `n8n-docs` returned, plus `#` and the heading\'s anchor: its `id` when the heading has one, else the heading text in lowercase with spaces as hyphens (`#node-versions`). If the page has no such section, do not mention version notes or invent a link.',
+			text: 'Before you change a node\'s `version`, call `n8n-docs(action="lookup", intent="node-help", nodeType)` for that node. If its page has a section on the node\'s versions, such as `## Node versions`, link that section in the reply and say what it lists as changed between the old and new version. Build the link only from the `url` that `n8n-docs` returned, plus `#` and the heading\'s anchor: its `id` when the heading has one, else the heading text in lowercase with spaces as hyphens (`#node-versions`). If the page has no such section, do not mention version notes or invent a link.',
 			appliesWhen:
 				'The user asks to upgrade, downgrade, update or change the version of a node in an existing workflow.',
 		},
