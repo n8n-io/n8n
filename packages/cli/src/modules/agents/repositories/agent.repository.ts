@@ -931,7 +931,8 @@ export class AgentRepository extends BaseRepository<Agent> {
 	}
 
 	/**
-	 * Unarchived agents per knowledge collection. Collections nobody uses are left out.
+	 * Unarchived agents per knowledge collection.
+	 * A collection that no unarchived agent uses has no entry in the map.
 	 */
 	async countUnarchivedByKnowledgeCollection(
 		collectionIds: string[],
@@ -943,7 +944,7 @@ export class AgentRepository extends BaseRepository<Agent> {
 
 	/**
 	 * Unarchived agents and, of these, published agents per knowledge collection.
-	 * Collections nobody uses are left out.
+	 * A collection that no unarchived agent uses has no entry in the map.
 	 */
 	async countUnarchivedAndPublishedByKnowledgeCollection(
 		collectionIds: string[],

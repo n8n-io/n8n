@@ -756,7 +756,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			collections_enabled: z.boolean().describe('The collections feature is on for this instance'),
 			agent_count: z.number().describe('Agents that are not archived, published or not'),
-			published_agent_count: z.number().describe('Published agents that are not archived'),
+			published_agent_count: z.number().describe('Published agents'),
 			collection_count: z.number().describe('Shared collections on the instance'),
 			files_in_collections_count: z.number().describe('Files across all collections'),
 			files_per_collection_count_max: z.number().describe('The most files in one collection'),
@@ -781,7 +781,9 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			bytes_per_collection_median: z.number().describe('Median size of a collection, in bytes'),
 			agents_per_collection_count_sum: z
 				.number()
-				.describe('Agent links over all collections. A collection on 3 agents adds 3'),
+				.describe(
+					'Agents per collection, summed over all collections. For example, collection A on 2 agents and collection B on 3 agents give 5. An agent that uses both collections counts once for each.',
+				),
 			agents_per_collection_count_max: z
 				.number()
 				.describe('The most agents that use one collection'),
