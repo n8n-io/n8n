@@ -1,13 +1,11 @@
 import { computed, shallowRef, watch, type ComponentPublicInstance } from 'vue';
 import { useElementVisibility } from '@vueuse/core';
+import { GATEWAY_CREDITS_SETTINGS_ITEM_ID } from '@/app/constants/navigation';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useGatewayCreditsTopUpNudgesStore } from '@/experiments/gatewayCreditsTopUpNudges/stores/gatewayCreditsTopUpNudges.store';
 import { getBalanceLevel } from '@/experiments/gatewayCreditsTopUpNudges/utils/balance';
 
 export type BalanceBadgeVariant = 'success' | 'warning' | 'danger';
-
-/** The id of the Gateway credits settings item, which shows the badge. */
-export const GATEWAY_CREDITS_SETTINGS_ITEM_ID = 'settings-n8n-connect';
 
 /** Badge color of the Gateway credits balance: warning when low, danger when empty. */
 export function useBalanceBadgeVariant() {

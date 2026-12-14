@@ -7,7 +7,8 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mockedStore } from '@/__tests__/utils';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { usePostHog } from '@/app/stores/posthog.store';
-import { GATEWAY_CREDITS_SETTINGS_ITEM_ID, useBalanceBadgeVariant } from './useBalanceBadgeVariant';
+import { GATEWAY_CREDITS_SETTINGS_ITEM_ID } from '@/app/constants/navigation';
+import { useBalanceBadgeVariant } from './useBalanceBadgeVariant';
 
 const trackMock = vi.hoisted(() => vi.fn());
 
