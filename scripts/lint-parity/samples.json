@@ -11,7 +11,7 @@
 		"src/adapters/langchain-chat-model.ts"
 	],
 	"packages/@n8n/ai-workflow-builder.ee": [
-		"evaluations/__tests__/argument-parser.test.ts",
+		"evaluations/evaluators/pairwise/helpers.test.ts",
 		"src/agents/planner.agent.ts",
 		"src/test/ai-workflow-builder-agent.service.test.ts"
 	],
