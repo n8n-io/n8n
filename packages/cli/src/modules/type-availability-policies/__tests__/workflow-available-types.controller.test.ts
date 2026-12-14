@@ -1,6 +1,6 @@
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { Project } from '@n8n/db';
-import { ControllerRegistryMetadata } from '@n8n/decorators';
+import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { Request, Response } from 'express';
 import { mock } from 'vitest-mock-extended';
@@ -16,7 +16,7 @@ import type { TypeAvailabilityPolicyService } from '../type-availability-policy.
  */
 describe('WorkflowAvailableTypesController route access scopes', () => {
 	const metadata = Container.get(ControllerRegistryMetadata).getControllerMetadata(
-		WorkflowAvailableTypesController as never,
+		WorkflowAvailableTypesController as Controller,
 	);
 	const routeCases = Array.from(metadata.routes.entries()).map(([handlerName, route]) => ({
 		handlerName,
