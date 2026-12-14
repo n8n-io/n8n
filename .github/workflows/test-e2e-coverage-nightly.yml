@@ -143,10 +143,8 @@ jobs:
           path: ${{ runner.temp }}/coverage-upload/
           retention-days: 3
 
-  # Both Python packages in one job — they're fast and share the uv install
-  # (each still pins its own Python version: 3.13 task-runner, 3.11 evals).
   python-coverage:
-    name: Python Coverage (task-runner + ai-workflow-builder)
+    name: Python Coverage (task-runner)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -172,26 +170,12 @@ jobs:
         working-directory: packages/@n8n/task-runner-python
         run: uv run pytest --cov=src --cov-report=xml --cov-report=term-missing
 
-      - name: Install Python 3.11 (ai-workflow-builder evals)
-        working-directory: packages/@n8n/ai-workflow-builder.ee/evaluations/programmatic/python
-        run: uv python install 3.11
-
-      - name: Install ai-workflow-builder eval dependencies
-        working-directory: packages/@n8n/ai-workflow-builder.ee/evaluations/programmatic/python
-        run: just sync-all
-
-      - name: Test ai-workflow-builder evals
-        working-directory: packages/@n8n/ai-workflow-builder.ee/evaluations/programmatic/python
-        run: uv run pytest --cov=src --cov-report=xml --cov-report=term-missing
-
       - name: Upload Python Coverage to Codecov
         if: always()
         uses: codecov/codecov-action@671740ac38dd9b0130fbe1cec585b89eea48d3de # v5.5.2
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: |
-            packages/@n8n/task-runner-python/coverage.xml
-            packages/@n8n/ai-workflow-builder.ee/evaluations/programmatic/python/coverage.xml
+          files: packages/@n8n/task-runner-python/coverage.xml
           flags: nightly-python
           name: nightly-python-coverage
           fail_ci_if_error: false

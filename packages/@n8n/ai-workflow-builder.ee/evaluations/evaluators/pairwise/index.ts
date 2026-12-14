@@ -4,12 +4,7 @@ import type { SimpleWorkflow } from '@/types/workflow';
 
 import { runJudgePanel, type EvalCriteria } from './judge-panel';
 import { PAIRWISE_METRICS } from './metrics';
-import type {
-	DisplayLine,
-	EvaluationContext,
-	Evaluator,
-	Feedback,
-} from '../../harness/harness-types';
+import type { DisplayLine, EvaluationContext, Evaluator, Feedback } from './types';
 
 // Re-exports so downstream consumers (e.g. instance-ai evals) can pull the
 // evaluator and its input/output types from a single module surface.
