@@ -201,6 +201,7 @@ describe('AgentModelPicker', () => {
 		const trigger = screen.getByTestId('agent-model-picker-trigger');
 		// The raw id and the credential do not show while the catalog loads.
 		expect(screen.getByTestId('agent-model-picker-trigger-loading')).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Loading' })).toBe(trigger);
 		expect(trigger).not.toHaveTextContent('gpt-mini');
 		expect(screen.queryByTestId('agent-model-picker-credential')).toBeNull();
 
@@ -208,6 +209,7 @@ describe('AgentModelPicker', () => {
 
 		await waitFor(() => expect(trigger).toHaveTextContent('GPT Mini'));
 		expect(screen.queryByTestId('agent-model-picker-trigger-loading')).toBeNull();
+		expect(trigger).not.toHaveAttribute('aria-label');
 		expect(screen.getByTestId('agent-model-picker-credential')).toBeInTheDocument();
 	});
 
