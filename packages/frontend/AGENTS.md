@@ -17,6 +17,7 @@ Read the root `AGENTS.md` first. This file does not repeat its rules.
 Skills are in `.agents/skills/<name>`. Load a skill when the task matches:
 
 - `ui-review`: you build, change or style UI in `editor-ui`, `@n8n/design-system` or a module frontend.
+  For a settings page or subpage, its `references/settings-pages.md` tells where a setting goes and where the back link sits.
 - `content-design`: you write or change UI text.
 - `experiments`: you add, change or remove an experiment or a PostHog feature flag in `editor-ui`.
 - `agent-design-language`: you change the Agent Builder UI.
