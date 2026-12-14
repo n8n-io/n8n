@@ -94,8 +94,13 @@
 			"outputs": ["dist/**"],
 			"env": ["RELEASE"]
 		},
+		// Packages that run `vize check` load their config from `@n8n/oxlint-config/vize-check`.
 		"typecheck": {
-			"dependsOn": ["^build", "@n8n/vitest-config#build:test-tooling"]
+			"dependsOn": [
+				"^build",
+				"@n8n/vitest-config#build:test-tooling",
+				"@n8n/oxlint-config#build:lint-config"
+			]
 		},
 		"n8n-playwright#typecheck": {
 			"dependsOn": [
@@ -240,6 +245,12 @@
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "TEST_IMAGE_POSTGRES"],
 			"passThroughEnv": ["CHANGED_FILES", "DOCKER_HOST", "TESTCONTAINERS_*"]
+		},
+		"test:chaos": {
+			"dependsOn": ["^build", "build"],
+			"env": ["CHAOS_PROFILE"],
+			"passThroughEnv": ["DOCKER_HOST", "TESTCONTAINERS_*"],
+			"cache": false
 		},
 		"test:integration:changed": {
 			"dependsOn": [

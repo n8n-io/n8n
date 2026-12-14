@@ -59,11 +59,13 @@ import AgentChatTaskSummary from './AgentChatTaskSummary.vue';
 import AiTypingIndicator from '@/features/ai/shared/components/AiTypingIndicator.vue';
 import AgentBudgetNoticeCard from './AgentBudgetNoticeCard.vue';
 import AgentChatGuardrailReviewFailedCallout from './AgentChatGuardrailReviewFailedCallout.vue';
+import AgentChatGuardrailStopCallout from './AgentChatGuardrailStopCallout.vue';
 import InteractiveCard from './interactive/InteractiveCard.vue';
 import type { AgentFixWithAssistantFailure, AgentSendToAssistantEvent } from '../types';
 import { looksLikeAgentChangeRequest } from '../utils/agent-change-request';
 import { buildAgentPlanDisplayGroups, getTaskSummaryGroupIds } from '../utils/agent-plan';
 import { isRetryableChatError } from '../utils/errors';
+import { parseModelGuardrailStop, type ModelGuardrailStop } from '../utils/guardrail-stop';
 import { isSameLocalDay, useChatDividerTimestamp } from '../utils/relative-time';
 import {
 	CHAT_MESSAGE_ROLE,
@@ -263,7 +265,8 @@ function hasBubbleContent(message: ChatMessage): boolean {
 		message.interactives?.length ||
 		message.attachments?.length ||
 		message.budgetNotices?.length ||
-		message.guardrailNotices?.length
+		message.guardrailNotices?.length ||
+		message.guardrailStopCode
 	);
 }
 
@@ -582,6 +585,10 @@ function getAssistantRunContent(groupId: string): string {
 	return lines.join('\n\n');
 }
 
+function modelGuardrailStop(code: string | undefined): ModelGuardrailStop | undefined {
+	return code === undefined ? undefined : parseModelGuardrailStop(code);
+}
+
 function canIncreaseForNotice(notice: NonNullable<ChatMessage['budgetNotices']>[number]) {
 	return (
 		props.canIncreaseBudget && (notice.agentId === undefined || notice.agentId === props.agentId)
@@ -849,6 +856,10 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:key="notice.id"
 						:reason="notice.reason"
 					/>
+					<AgentChatGuardrailStopCallout
+						v-if="modelGuardrailStop(group.guardrailStopCode)"
+						:stop="modelGuardrailStop(group.guardrailStopCode)!"
+					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
 					<template #actions v-if="shouldShowAssistantFooter(group.id)">
 						<div :class="$style.messageFooter" :data-open="openMemoryFooterGroupId === group.id">
@@ -1070,6 +1081,10 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						v-for="notice in group.message.guardrailNotices ?? []"
 						:key="notice.id"
 						:reason="notice.reason"
+					/>
+					<AgentChatGuardrailStopCallout
+						v-if="modelGuardrailStop(group.message.guardrailStopCode)"
+						:stop="modelGuardrailStop(group.message.guardrailStopCode)!"
 					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
 					<template #after-actions>

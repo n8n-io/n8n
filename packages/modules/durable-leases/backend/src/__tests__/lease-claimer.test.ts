@@ -6,10 +6,11 @@ import type {
 	OperationContext,
 	TransactionRunner,
 } from '@n8n/db';
-import type { Lease } from '@n8n/leases';
+import type { Lease, LeaseMetrics } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
 import type { LeaseTransaction } from '../durable-lease.service';
+import type { HeldLease } from '../held-lease';
 import type { FenceBound } from '../fence-bound';
 import { LeaseClaimer } from '../lease-claimer';
 import type { SessionClock } from '../lease-session-manager';
@@ -28,6 +29,7 @@ describe('LeaseClaimer', () => {
 	let kinds: ReturnType<typeof mock<LeaseKindRepository>>;
 	let sessions: ReturnType<typeof mock<LeaseSessionRepository>>;
 	let logger: ReturnType<typeof mock<Logger>>;
+	let metrics: ReturnType<typeof mock<LeaseMetrics>>;
 	let session: { currentSessionId: string | undefined; remainingMs: number | undefined };
 	let txRunner: { run: ReturnType<typeof vi.fn> };
 	let hold: ReturnType<typeof vi.fn<(lease: Lease<LeaseTransaction>) => Promise<void>>>;
@@ -67,6 +69,7 @@ describe('LeaseClaimer', () => {
 				heldLeaseCheckTimeoutMs: CHECK_TIMEOUT_MS,
 				backoffBaseSeconds: 5,
 				backoffMaxSeconds: 300,
+				runtimeBackoffSeconds: 10,
 				renewSeconds: 5,
 				renewJitterRatio: 0.1,
 				handoverSeconds: HANDOVER_SECONDS,
@@ -81,6 +84,7 @@ describe('LeaseClaimer', () => {
 			clock,
 			hold,
 			logger,
+			metrics,
 		});
 
 	const startAndPoll = async (id = 'session-1', ms = POLL_MS * 1.2) => {
@@ -103,6 +107,7 @@ describe('LeaseClaimer', () => {
 		sessions = mock<LeaseSessionRepository>();
 		sessions.existsUnexpired.mockResolvedValue(true);
 		logger = mock<Logger>();
+		metrics = mock<LeaseMetrics>({ recording: true });
 		session = { currentSessionId: undefined, remainingMs: undefined };
 		txRunner = {
 			run: vi.fn(
@@ -409,6 +414,7 @@ describe('LeaseClaimer', () => {
 				expect(leases.assignToSession).toHaveBeenCalled();
 				expect(hold).not.toHaveBeenCalled();
 				expect(leases.lockAndFetchClaimable).toHaveBeenCalledTimes(1);
+				expect(metrics.recordClaims).toHaveBeenCalledExactlyOnceWith('test-kind', 2);
 			},
 		);
 
@@ -443,7 +449,7 @@ describe('LeaseClaimer', () => {
 			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
 		});
 
-		const expectReleased = () =>
+		const expectEnding = (ending: Record<string, unknown>) => {
 			expect(leases.releaseIfStillHeld).toHaveBeenCalledWith(
 				expect.objectContaining({
 					leaseKind: 'test-kind',
@@ -451,25 +457,174 @@ describe('LeaseClaimer', () => {
 					leaseSessionId: 'session-1',
 					fencingToken: 11,
 				}),
+				ending,
 				{},
 			);
+			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(1);
+		};
 
-		it.each([
-			{ ending: 'returns', holder: async () => {} },
+		const outcomes = [
 			{
-				ending: 'throws',
-				holder: async () => {
+				outcome: 'returns',
+				finish: async () => {},
+			},
+			{
+				outcome: 'throws',
+				finish: async () => {
 					throw new Error('arming failed');
 				},
 			},
-		])('releases the lease with its fence when the holder $ending', async ({ holder }) => {
-			hold.mockImplementation(holder);
+		];
+
+		const endTriggers = [
+			{ reason: 'lost', trigger: async () => claimer.onSessionLost('session-1') },
+			{ reason: 'shutdown', trigger: async () => await claimer.stop() },
+		];
+
+		it('records a failed start with a fixed message when the holder returns before ready', async () => {
+			hold.mockResolvedValue();
 
 			await startAndPoll();
 
-			expectReleased();
-			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(1);
+			expectEnding({ type: 'start-failed', error: 'Holder returned before ready' });
 		});
+
+		it('records a failed start when the lease ends with start-timeout before ready', async () => {
+			hold.mockImplementation(async (lease) => {
+				(lease as HeldLease).abort('start-timeout');
+				throw new Error('start timed out');
+			});
+
+			await startAndPoll();
+
+			expectEnding({ type: 'start-failed', error: 'start timed out' });
+		});
+
+		it.each(endTriggers.flatMap((end) => outcomes.map((outcome) => ({ ...end, ...outcome }))))(
+			'gives the start attempt back when the lease ends with $reason before ready and the holder $outcome',
+			async ({ trigger, finish }) => {
+				hold.mockImplementation(async (lease) => {
+					await untilAborted(lease);
+					await finish();
+				});
+				await startAndPoll();
+
+				await trigger();
+				await vi.advanceTimersByTimeAsync(0);
+
+				expectEnding({ type: 'start-given-back' });
+			},
+		);
+
+		it.each([
+			{ random: 0, seconds: 8 },
+			{ random: 0.5, seconds: 10 },
+			{ random: 1, seconds: 12 },
+		])(
+			'records a runtime failure with a backoff of $seconds seconds when the holder throws after ready and the jitter source returns $random',
+			async ({ random, seconds }) => {
+				leases.markReadyIfStillHeld.mockResolvedValue(true);
+				hold.mockImplementation(async (lease) => {
+					await lease.ready();
+					vi.mocked(Math.random).mockReturnValue(random);
+					throw new Error('crashed');
+				});
+
+				await startAndPoll();
+
+				expectEnding({
+					type: 'run-failed',
+					error: 'crashed',
+					backoffSeconds: expect.closeTo(seconds, 10),
+				});
+			},
+		);
+
+		it.each([
+			{ thrown: new Error('arming failed'), message: 'arming failed' },
+			{ thrown: 'plain failure', message: 'plain failure' },
+			{ thrown: { code: 42 }, message: '[object Object]' },
+		])(
+			'records $message as the error when the holder throws before ready',
+			async ({ thrown, message }) => {
+				hold.mockRejectedValue(thrown);
+
+				await startAndPoll();
+
+				expectEnding({ type: 'start-failed', error: message });
+			},
+		);
+
+		it('records a fixed message and releases the lease when the holder throws a value that cannot be shown as text', async () => {
+			hold.mockRejectedValue(Object.create(null));
+
+			await startAndPoll();
+
+			expectEnding({
+				type: 'start-failed',
+				error: 'Holder failed with a value that cannot be shown as text',
+			});
+		});
+
+		it('releases the lease when the lease ends with start-timeout after ready, even when the holder throws', async () => {
+			leases.markReadyIfStillHeld.mockResolvedValue(true);
+			hold.mockImplementation(async (lease) => {
+				await lease.ready();
+				(lease as HeldLease).abort('start-timeout');
+				throw new Error('crashed');
+			});
+
+			await startAndPoll();
+
+			expectEnding({ type: 'released' });
+		});
+
+		it('releases the lease when the holder returns after ready', async () => {
+			leases.markReadyIfStillHeld.mockResolvedValue(true);
+			hold.mockImplementation(async (lease) => {
+				await lease.ready();
+			});
+
+			await startAndPoll();
+
+			expectEnding({ type: 'released' });
+		});
+
+		it('waits for a ready mark the holder did not await before releasing the lease', async () => {
+			let commitMark: (marked: boolean) => void = () => {};
+			leases.markReadyIfStillHeld.mockReturnValue(
+				new Promise<boolean>((resolve) => (commitMark = resolve)),
+			);
+			hold.mockImplementation(async (lease) => {
+				void lease.ready();
+			});
+
+			await startAndPoll();
+			expect(leases.releaseIfStillHeld).not.toHaveBeenCalled();
+
+			commitMark(true);
+			await vi.advanceTimersByTimeAsync(0);
+
+			expectEnding({ type: 'released' });
+		});
+
+		it.each(endTriggers)(
+			'releases the lease when the lease ends with $reason after ready, even when the holder throws',
+			async ({ trigger }) => {
+				leases.markReadyIfStillHeld.mockResolvedValue(true);
+				hold.mockImplementation(async (lease) => {
+					await lease.ready();
+					await untilAborted(lease);
+					throw new Error('crashed');
+				});
+				await startAndPoll();
+
+				await trigger();
+				await vi.advanceTimersByTimeAsync(0);
+
+				expectEnding({ type: 'released' });
+			},
+		);
 
 		it('logs a warning when the holder throws', async () => {
 			hold.mockRejectedValue(new Error('arming failed'));
@@ -489,7 +644,7 @@ describe('LeaseClaimer', () => {
 			await claimer.stop();
 
 			expect(heldLeases()[0].signal.aborted).toBe(true);
-			expectReleased();
+			expectEnding({ type: 'start-given-back' });
 		});
 
 		it('keeps polling and drops the lease when its release fails', async () => {
@@ -1105,6 +1260,311 @@ describe('LeaseClaimer', () => {
 				expect(lease.signal.aborted).toBe(true);
 				expect(lease.signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
 			}
+		});
+	});
+
+	describe('metrics', () => {
+		const heldGauge = () => metrics.setLeasesHeld.mock.calls;
+		let finishHolders: () => void;
+		let holdersFinished: Promise<void>;
+
+		beforeEach(() => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			holdersFinished = new Promise<void>((resolve) => (finishHolders = resolve));
+		});
+
+		afterEach(() => {
+			finishHolders();
+		});
+
+		it('records the claimed leases and sets the held gauge on each round', async () => {
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a'), row('b')]);
+
+			await startAndPoll();
+
+			expect(metrics.recordClaims).toHaveBeenCalledExactlyOnceWith('test-kind', 2);
+			expect(heldGauge()).toEqual([
+				['test-kind', 2],
+				['test-kind', 2],
+			]);
+		});
+
+		it('records no claims when a claim round claims nothing', async () => {
+			await startAndPoll();
+
+			expect(txRunner.run).toHaveBeenCalledTimes(1);
+			expect(metrics.recordClaims).not.toHaveBeenCalled();
+			expect(heldGauge()).toEqual([['test-kind', 0]]);
+		});
+
+		it('sets the held gauge on a round with nothing claimable', async () => {
+			leases.hasClaimableWithoutLocking.mockReset();
+			leases.hasClaimableWithoutLocking.mockResolvedValue(false);
+
+			await startAndPoll();
+
+			expect(txRunner.run).not.toHaveBeenCalled();
+			expect(heldGauge()).toEqual([['test-kind', 0]]);
+		});
+
+		it('lowers the held gauge when a holder returns and its lease is released', async () => {
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			hold.mockResolvedValue();
+
+			await startAndPoll();
+
+			expect(heldGauge()).toEqual([
+				['test-kind', 1],
+				['test-kind', 0],
+			]);
+		});
+
+		it('lowers the held gauge to zero on a session loss and not again when the aborted holders return', async () => {
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a'), row('b')]);
+			hold.mockImplementation(async (lease) => {
+				await untilAborted(lease);
+				await holdersFinished;
+			});
+			await startAndPoll();
+
+			claimer.onSessionLost('session-1');
+
+			expect(heldGauge().at(-1)).toEqual(['test-kind', 0]);
+			expect(leases.releaseIfStillHeld).not.toHaveBeenCalled();
+
+			finishHolders();
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(2);
+			expect(heldGauge()).toEqual([
+				['test-kind', 2],
+				['test-kind', 2],
+				['test-kind', 1],
+				['test-kind', 0],
+			]);
+		});
+
+		it('lowers the held gauge when ready finds the lease gone', async () => {
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			leases.markReadyIfStillHeld.mockResolvedValue(false);
+			hold.mockImplementation(async (lease) => {
+				await lease.ready().catch(() => {});
+				await holdersFinished;
+			});
+
+			await startAndPoll();
+
+			expect(heldGauge()).toEqual([
+				['test-kind', 1],
+				['test-kind', 0],
+			]);
+
+			finishHolders();
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(heldGauge()).toHaveLength(2);
+		});
+
+		it('does not lower the held gauge again when ready runs after the holder returned', async () => {
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			leases.markReadyIfStillHeld.mockResolvedValue(false);
+			hold.mockResolvedValue();
+			await startAndPoll();
+			const [lease] = heldLeases();
+
+			await expect(lease.ready()).rejects.toThrow();
+
+			expect(heldGauge()).toEqual([
+				['test-kind', 1],
+				['test-kind', 0],
+			]);
+		});
+
+		describe('ready gauge', () => {
+			const readyGauge = () => metrics.setLeasesReady.mock.calls;
+
+			it('sets the ready gauge on each round', async () => {
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a'), row('b')]);
+
+				await startAndPoll();
+
+				expect(readyGauge()).toEqual([
+					['test-kind', 0],
+					['test-kind', 0],
+				]);
+			});
+
+			it('raises the ready gauge when ready succeeds', async () => {
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a'), row('b')]);
+				leases.markReadyIfStillHeld.mockResolvedValue(true);
+				hold.mockImplementation(async (lease) => {
+					await lease.ready();
+					await untilAborted(lease);
+				});
+
+				await startAndPoll();
+
+				expect(readyGauge()).toEqual([
+					['test-kind', 0],
+					['test-kind', 1],
+					['test-kind', 2],
+					['test-kind', 2],
+				]);
+			});
+
+			it('does not raise the ready gauge when markReadyIfStillHeld fails', async () => {
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+				leases.markReadyIfStillHeld.mockResolvedValue(false);
+				hold.mockImplementation(async (lease) => {
+					await lease.ready().catch(() => {});
+					await holdersFinished;
+				});
+
+				await startAndPoll();
+				finishHolders();
+				await vi.advanceTimersByTimeAsync(0);
+
+				expect(readyGauge()).toEqual([['test-kind', 0]]);
+			});
+
+			it('does not raise the ready gauge when the lease is aborted while markReadyIfStillHeld is pending', async () => {
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+				let resolveMarkReady: (marked: boolean) => void = () => {};
+				leases.markReadyIfStillHeld.mockReturnValue(
+					new Promise<boolean>((resolve) => {
+						resolveMarkReady = resolve;
+					}),
+				);
+				hold.mockImplementation(async (lease) => {
+					await lease.ready().catch(() => {});
+				});
+				await startAndPoll();
+
+				claimer.onSessionLost('session-1');
+				resolveMarkReady(true);
+				await vi.advanceTimersByTimeAsync(0);
+
+				expect(readyGauge()).toEqual([['test-kind', 0]]);
+			});
+
+			it('lowers the ready gauge when the holder of a ready lease returns', async () => {
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+				leases.markReadyIfStillHeld.mockResolvedValue(true);
+				hold.mockImplementation(async (lease) => {
+					await lease.ready();
+				});
+
+				await startAndPoll();
+
+				expect(readyGauge()).toEqual([
+					['test-kind', 0],
+					['test-kind', 1],
+					['test-kind', 0],
+				]);
+			});
+
+			it('lowers the ready gauge once when a ready lease is aborted and not again when its holder returns', async () => {
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+				leases.markReadyIfStillHeld.mockResolvedValue(true);
+				hold.mockImplementation(async (lease) => {
+					await lease.ready();
+					await untilAborted(lease);
+					await holdersFinished;
+				});
+				await startAndPoll();
+
+				claimer.onSessionLost('session-1');
+				finishHolders();
+				await vi.advanceTimersByTimeAsync(0);
+
+				expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(1);
+				expect(readyGauge()).toEqual([
+					['test-kind', 0],
+					['test-kind', 1],
+					['test-kind', 0],
+				]);
+			});
+
+			it('does not lower the ready gauge when a lease that never became ready ends', async () => {
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a'), row('b')]);
+				leases.markReadyIfStillHeld.mockResolvedValue(true);
+				hold.mockImplementation(async (lease) => {
+					if (lease.key === 'a') await lease.ready();
+					await untilAborted(lease);
+				});
+				await startAndPoll();
+				const writesBefore = readyGauge().length;
+
+				claimer.onSessionLost('session-1');
+
+				expect(readyGauge().slice(writesBefore)).toEqual([['test-kind', 0]]);
+			});
+		});
+	});
+
+	describe('fence checks counter', () => {
+		const heldLease = async (fenceBound: FenceBound = { type: 'none' }) => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			leases.limitFencedTransaction.mockResolvedValue();
+			leases.lockAndCheckStillHeld.mockResolvedValue(true);
+			await claimer.stop();
+			claimer = build({ fenceBound });
+			await startAndPoll();
+			const [lease] = heldLeases();
+			return lease;
+		};
+
+		it('counts a check that finds the lease held as held', async () => {
+			const lease = await heldLease();
+
+			await expect(lease.isHeld(txCtx)).resolves.toBe(true);
+
+			expect(metrics.recordFenceCheck).toHaveBeenCalledExactlyOnceWith('test-kind', 'held');
+		});
+
+		it.each<{ path: string; fenceBound: FenceBound; arrange: () => void }>([
+			{
+				path: 'the lease is aborted',
+				fenceBound: { type: 'none' },
+				arrange: () => claimer.onSessionLost('session-1'),
+			},
+			{
+				path: 'the session has no time left',
+				fenceBound: { type: 'session-remaining' },
+				arrange: () => (session.remainingMs = 0),
+			},
+			{
+				path: 'the row is no longer held',
+				fenceBound: { type: 'none' },
+				arrange: () => leases.lockAndCheckStillHeld.mockResolvedValue(false),
+			},
+		])('counts a check as refused when $path', async ({ fenceBound, arrange }) => {
+			const lease = await heldLease(fenceBound);
+			arrange();
+
+			await expect(lease.isHeld(txCtx)).resolves.toBe(false);
+
+			expect(metrics.recordFenceCheck).toHaveBeenCalledExactlyOnceWith('test-kind', 'refused');
+		});
+
+		it('counts a check that fails in the database as refused and rethrows', async () => {
+			const lease = await heldLease();
+			leases.lockAndCheckStillHeld.mockRejectedValue(
+				new Error('canceling statement due to statement timeout'),
+			);
+
+			await expect(lease.isHeld(txCtx)).rejects.toThrow('statement timeout');
+
+			expect(metrics.recordFenceCheck).toHaveBeenCalledExactlyOnceWith('test-kind', 'refused');
+		});
+
+		it('counts nothing when the check throws without a transaction', async () => {
+			const lease = await heldLease();
+
+			await expect(lease.isHeld({})).rejects.toThrow();
+
+			expect(metrics.recordFenceCheck).not.toHaveBeenCalled();
 		});
 	});
 });

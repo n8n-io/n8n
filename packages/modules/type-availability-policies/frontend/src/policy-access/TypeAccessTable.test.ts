@@ -1176,14 +1176,14 @@ describe('TypeAccessTable', () => {
 				expect(popupLabels(MENU_ITEM)).toEqual(['Allowed', 'Restricted by default']);
 			});
 
-			it('counts it under Restricted and under Restricted by default', async () => {
+			it('counts it under Restricted by default only', async () => {
 				const { getByTestId, getByRole } = setup(OPT_IN_ROWS, { showSetBy: true });
 
 				await openFilter(getByRole);
 				expect(popupLabels(MENU_ITEM)).toEqual([
 					'All (3)',
 					'Allowed (2)',
-					'Restricted (1)',
+					'Restricted (0)',
 					'Restricted by default (1)',
 					'Set by this project (1)',
 					'Locked by instance (0)',
