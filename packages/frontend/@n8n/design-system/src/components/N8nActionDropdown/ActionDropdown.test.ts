@@ -2,6 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { render, waitFor } from '@testing-library/vue';
 import { nextTick } from 'vue';
 
+import N8nIconButton from '../N8nIconButton';
 import N8nActionDropdown from './ActionDropdown.vue';
 
 describe('components', () => {
@@ -402,6 +403,33 @@ describe('components', () => {
 			expect(button.className).toMatch(/xsmall/);
 			expect(button.querySelector('svg')).toHaveAttribute('data-icon', 'ellipsis-12');
 			expect(button.querySelector('svg')).toHaveAttribute('width', '12px');
+		});
+
+		// DS-829: Default activator should use N8nIconButton styles without a custom hover override class.
+		it('uses N8nIconButton styles for the default activator without custom override classes', () => {
+			const iconButtonRender = render(N8nIconButton, {
+				props: {
+					variant: 'ghost',
+					size: 'medium',
+					icon: 'ellipsis',
+				},
+				attrs: {
+					'aria-label': 'Actions',
+				},
+			});
+			const iconButtonClasses = [...iconButtonRender.getByRole('button').classList];
+			iconButtonRender.unmount();
+
+			const dropdownButton = render(N8nActionDropdown, {
+				props: {
+					items: [{ id: 'edit', label: 'Edit' }],
+				},
+			}).getByRole('button');
+
+			const expectedClasses = new Set([...iconButtonClasses, 'trigger']);
+			const actualClasses = new Set(dropdownButton.classList);
+
+			expect(actualClasses).toEqual(expectedClasses);
 		});
 	});
 });
