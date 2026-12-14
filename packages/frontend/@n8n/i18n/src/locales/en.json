@@ -10952,6 +10952,8 @@
 	"agents.relativeTime.yesterday": "Yesterday",
 	"agents.chat.retry": "Resend message",
 	"agents.chat.retry.error": "Couldn't resend the message. Try again.",
+	"agents.chat.guardrails.checkingInput": "Checking your message…",
+	"agents.chat.guardrails.checkingOutput": "Checking the reply…",
 	"agents.chat.timestamp.today": "Today at {time}",
 	"agents.chat.timestamp.yesterday": "Yesterday at {time}",
 	"agents.chat.timestamp.date": "{date} at {time}",
