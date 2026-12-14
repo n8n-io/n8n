@@ -15,6 +15,7 @@ import { AgentKnowledgeSnapshotTask } from '../agent-knowledge-snapshot.task';
 
 describe('AgentKnowledgeSnapshotTask', () => {
 	const snapshot: AgentKnowledgeSnapshot = {
+		collections_enabled: true,
 		published_agent_count: 4,
 		published_with_files_count: 2,
 		published_with_vector_stores_count: 2,

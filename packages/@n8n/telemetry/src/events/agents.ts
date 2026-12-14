@@ -727,6 +727,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			'Daily count of the published agents of the instance and the knowledge they use. One event per instance, sent by one main instance only. An instance without published agents sends no event. A vector store counts only when it is in the published version of the agent. Knowledge files have no versions, so the file counts are the current files of each published agent. Includes agents published before this event existed. Each event carries totals, not increments: do not sum snapshots over time; take the latest one for each instance in a window.',
 		userIdOptional: true,
 		properties: z.object({
+			collections_enabled: z.boolean().describe('The collections feature is on for this instance'),
 			published_agent_count: z.number(),
 			published_with_files_count: z
 				.number()

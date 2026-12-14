@@ -12,6 +12,7 @@ import { pagesAfterId } from './utils/pages-after-id';
 const PAGE_SIZE = 500;
 
 export interface AgentKnowledgeSnapshot {
+	collections_enabled: boolean;
 	published_agent_count: number;
 	published_with_files_count: number;
 	published_with_vector_stores_count: number;
@@ -33,7 +34,7 @@ export class AgentKnowledgeSnapshotService {
 
 	/** Stops reading pages once `signal` aborts. The counts are then incomplete. */
 	async collect(signal?: AbortSignal): Promise<AgentKnowledgeSnapshot> {
-		const snapshot = emptySnapshot();
+		const snapshot = emptySnapshot(await this.knowledgeAvailabilityService.isCollectionsEnabled());
 
 		for await (const page of pagesAfterId(
 			async (afterId, limit) =>
@@ -64,8 +65,9 @@ export class AgentKnowledgeSnapshotService {
 	}
 }
 
-function emptySnapshot(): AgentKnowledgeSnapshot {
+function emptySnapshot(collectionsEnabled: boolean): AgentKnowledgeSnapshot {
 	return {
+		collections_enabled: collectionsEnabled,
 		published_agent_count: 0,
 		published_with_files_count: 0,
 		published_with_vector_stores_count: 0,
