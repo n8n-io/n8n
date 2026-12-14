@@ -1,0 +1,23 @@
+packages/@n8n/instance-ai/docs/tools.md
+  s_b583e36946d921::t_3293c8641ce0e6 421
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/build-workflow.tool.test.ts
+  s_b583e36946d921::t_a45f5c21f15272 706
+packages/@n8n/instance-ai/src/tools/workflows/node-version-changes.ts
+  s_b583e36946d921::t_56ff4322b81835 23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2ed83018e6ad3fac79e0658ae37921d168964c49",
+  "prompts": {},
+  "sessions": {
+    "s_b583e36946d921": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2739a-b511-7011-9ec3-5e2e5449f422",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
