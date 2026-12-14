@@ -295,8 +295,9 @@ async function setEvent(
 	id: GuardrailRunEvent,
 	checked: boolean,
 ) {
-	const input = wrapper.get(`[data-testid="agent-guardrail-event-${id}"] input`);
-	await input.setChecked(checked);
+	const input = wrapper.get<HTMLInputElement>(`[data-testid="agent-guardrail-event-${id}"] input`);
+	input.element.checked = checked;
+	await input.trigger('change');
 }
 
 beforeEach(() => {
@@ -402,7 +403,8 @@ describe('AgentGuardrailModal', () => {
 
 		await saveButton(wrapper).trigger('click');
 
-		const saved = savedConfig(wrapper);
+		const saved = savedPayload(wrapper).tool;
+		if (!saved) throw new Error('expected a tool guardrail');
 		expect(saved.tools).toEqual([
 			{ type: 'node', name: 'HTTP Request' },
 			{ type: 'workflow', workflowId: 'wf-1' },
