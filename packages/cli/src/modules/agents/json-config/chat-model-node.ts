@@ -124,6 +124,7 @@ export async function buildChatModelNodeModel({
 			return await createOpenAiConfigModel(options, egressFilter, {
 				id: model,
 				assertAllowedUrl: assertAllowedRequestUrl,
+				modelUsageCredential: { id: credential.id },
 			});
 		},
 	);
