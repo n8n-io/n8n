@@ -276,6 +276,7 @@ describe('Init', () => {
 				fetchMock.mockReset();
 				// The i18n instance is shared, so the locale would stay for the later tests.
 				setLanguage('en');
+				usersStore.currentUser = null;
 			});
 
 			const requestedUrls = () => fetchMock.mock.calls.map(([url]) => String(url));

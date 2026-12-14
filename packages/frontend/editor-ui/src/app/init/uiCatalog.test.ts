@@ -1,8 +1,13 @@
+import axios from 'axios';
 import { createPinia, setActivePinia } from 'pinia';
+import { locale as designSystemLocale } from '@n8n/design-system';
 import { i18n, setLanguage } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { applyLocale, loadUiCatalog } from '@/app/init/uiCatalog';
+import { registerTimeAgoLocale } from '@/app/utils/timeAgoLocale';
+
+vi.mock('@/app/utils/timeAgoLocale', () => ({ registerTimeAgoLocale: vi.fn() }));
 
 describe('loadUiCatalog()', () => {
 	const fetchMock = vi.fn<typeof fetch>();
@@ -39,7 +44,7 @@ describe('loadUiCatalog()', () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 		const [url, options] = fetchMock.mock.calls[0];
 		expect(String(url)).toBe(`${window.location.origin}/n8n/locales/de.6fa8ce5ab2f85192.json`);
-		expect(options).toEqual({ credentials: 'omit' });
+		expect(options).toEqual({ credentials: 'omit', signal: expect.any(AbortSignal) });
 		expect(i18n.baseText('generic.save')).toBe('Speichern');
 		expect(i18n.baseText('generic.cancel')).toBe('Cancel');
 		expect(document.documentElement.getAttribute('lang')).toBe('de');
@@ -154,6 +159,65 @@ describe('loadUiCatalog()', () => {
 
 			expect(i18n.locale).toBe('de');
 			expect(i18n.baseText('generic.save')).toBe('Speichern');
+		});
+
+		it('switches the request, design-system and time-ago language with the user language', async () => {
+			const useDesignSystemLocale = vi.spyOn(designSystemLocale, 'use');
+
+			await applyLocale('fr');
+
+			expect(axios.defaults.headers.common['Accept-Language']).toBe('fr');
+			expect(useDesignSystemLocale).toHaveBeenCalledWith('fr');
+			expect(registerTimeAgoLocale).toHaveBeenCalledWith('fr');
+		});
+
+		it('shows the default language when the catalog request takes too long', async () => {
+			const timeout = new AbortController();
+			const createTimeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+			fetchMock.mockImplementation(async (url, options) => {
+				if (!String(url).includes('/fr.')) return new Response('{"generic.save":"Speichern"}');
+				return await new Promise((_, reject) =>
+					options?.signal?.addEventListener('abort', () => reject(new Error('Timeout'))),
+				);
+			});
+
+			const applying = applyLocale('fr');
+			timeout.abort();
+			await applying;
+
+			expect(createTimeout).toHaveBeenCalledWith(10_000);
+			expect(i18n.locale).toBe('de');
+		});
+
+		it('keeps the newest language when an older catalog request finishes later', async () => {
+			let answerFrench = (_: Response) => {};
+			fetchMock.mockImplementation(async (url) => {
+				if (!String(url).includes('/fr.')) return new Response('{"generic.save":"Speichern"}');
+				return await new Promise<Response>((resolve) => (answerFrench = resolve));
+			});
+
+			const applyingFrench = applyLocale('fr');
+			await applyLocale();
+			answerFrench(new Response('{"generic.save":"Enregistrer"}'));
+			await applyingFrench;
+
+			expect(i18n.locale).toBe('de');
+			expect(i18n.baseText('generic.save')).toBe('Speichern');
+		});
+
+		it('keeps the shown language when an older catalog request for another language finishes later', async () => {
+			await applyLocale();
+			let answerFrench = (_: Response) => {};
+			fetchMock.mockImplementation(
+				async () => await new Promise<Response>((resolve) => (answerFrench = resolve)),
+			);
+
+			const applyingFrench = applyLocale('fr');
+			await applyLocale();
+			answerFrench(new Response('{"generic.save":"Enregistrer"}'));
+			await applyingFrench;
+
+			expect(i18n.locale).toBe('de');
 		});
 
 		it('sends no request for the language that the editor already shows', async () => {
