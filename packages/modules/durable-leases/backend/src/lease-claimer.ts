@@ -246,7 +246,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private async claimRound(): Promise<boolean> {
-		const { kind, config, leases, kinds, sessions, txRunner, session, metrics } = this.deps;
+		const { kind, config, leases, kinds, sessions, txRunner, session, metrics, clock } = this.deps;
 		const sessionId = session.currentSessionId;
 		if (sessionId === undefined) return false;
 
@@ -263,6 +263,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			if (counter === undefined) return [];
 			// The session can expire while the claim waits for the kind lock.
 			if (!(await sessions.existsUnexpired(sessionId, ctx))) return [];
+			const lockReadAtMs = clock.monotonicMs();
 			const rows = await leases.lockAndFetchClaimable(filter, config.claimBatch, ctx);
 			// `advanceTokenCounter` rejects a count of zero.
 			if (rows.length === 0) return [];
@@ -281,14 +282,20 @@ export class LeaseClaimer implements LeaseSessionListener {
 				};
 			});
 			await leases.assignToSession(kind, sessionId, assignments, ctx);
-			return rows.map((row, i) => ({ row, fencingToken: assignments[i].fencingToken }));
+			return rows.map((row, i) => ({
+				row,
+				fencingToken: assignments[i].fencingToken,
+				lockReadAtMs,
+			}));
 		});
 
 		// Counts every committed claim, also one not started because the claimer stopped or the session changed.
 		if (claimed.length > 0) metrics.recordClaims(kind, claimed.length);
 		// Holders start only after commit, and a session that has since been replaced no longer holds these rows.
 		if (this.stopped || session.currentSessionId !== sessionId) return false;
-		for (const { row, fencingToken } of claimed) this.startHolder(row, fencingToken, sessionId);
+		for (const { row, fencingToken, lockReadAtMs } of claimed) {
+			this.startHolder(row, fencingToken, sessionId, lockReadAtMs);
+		}
 		metrics.setLeasesHeld(kind, this.heldCount);
 		metrics.setLeasesReady(kind, this.readyCount);
 		return claimed.length === config.claimBatch;
@@ -304,10 +311,17 @@ export class LeaseClaimer implements LeaseSessionListener {
 		};
 	}
 
-	private startHolder(row: ClaimableLease, fencingToken: number, leaseSessionId: string): void {
+	private startHolder(
+		row: ClaimableLease,
+		fencingToken: number,
+		leaseSessionId: string,
+		lockReadAtMs: number,
+	): void {
 		const createdAtMs = this.deps.clock.monotonicMs();
-		const revokedBeforeClaimMs =
-			row.revokedAt === null ? undefined : row.lockedAt.getTime() - row.revokedAt.getTime();
+		const revokedBeforeStartMs =
+			row.revokedAt === null
+				? undefined
+				: row.lockedAt.getTime() - row.revokedAt.getTime() + (createdAtMs - lockReadAtMs);
 		const lease = new HeldLease({
 			kind: this.deps.kind,
 			key: row.key,
@@ -317,7 +331,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			createdAtMs,
 			leases: this.deps.leases,
 			onEnded: () => this.leaseEnded(lease),
-			onReady: () => this.leaseReady(createdAtMs, revokedBeforeClaimMs),
+			onReady: () => this.leaseReady(createdAtMs, revokedBeforeStartMs),
 			onFenceChecked: (held) =>
 				this.deps.metrics.recordFenceCheck(this.deps.kind, held ? 'held' : 'refused'),
 			// Undefined once the manager's session is not this lease's session.
@@ -377,14 +391,14 @@ export class LeaseClaimer implements LeaseSessionListener {
 		this.keysWithUnfinishedHolders.delete(lease.key);
 	}
 
-	private leaseReady(createdAtMs: number, revokedBeforeClaimMs: number | undefined): void {
+	private leaseReady(createdAtMs: number, revokedBeforeStartMs: number | undefined): void {
 		const { kind, clock, metrics } = this.deps;
 		this.readyCount++;
 		metrics.setLeasesReady(kind, this.readyCount);
 		const claimToReadyMs = clock.monotonicMs() - createdAtMs;
 		metrics.recordClaimToReady(kind, claimToReadyMs / 1000);
-		if (revokedBeforeClaimMs !== undefined) {
-			metrics.recordHandover(kind, (revokedBeforeClaimMs + claimToReadyMs) / 1000);
+		if (revokedBeforeStartMs !== undefined) {
+			metrics.recordHandover(kind, (revokedBeforeStartMs + claimToReadyMs) / 1000);
 		}
 	}
 

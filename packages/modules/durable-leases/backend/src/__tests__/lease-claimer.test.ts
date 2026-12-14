@@ -1434,6 +1434,23 @@ describe('LeaseClaimer', () => {
 				expect(metrics.recordHandover.mock.calls).toEqual([['test-kind', 7.5]]);
 			});
 
+			it('includes the claim transaction after the lock read in the hand-over time', async () => {
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([
+					row('a', 0, new Date('2027-01-01T00:00:04.000Z')),
+				]);
+				leases.assignToSession.mockImplementationOnce(
+					async () => await new Promise((resolve) => setTimeout(resolve, 500)),
+				);
+				leases.markReadyIfStillHeld.mockResolvedValue(true);
+				readyAfterDelay();
+
+				await startAndPoll();
+				await vi.advanceTimersByTimeAsync(500 + READY_AFTER_MS);
+
+				expect(metrics.recordClaimToReady.mock.calls).toEqual([['test-kind', 1.5]]);
+				expect(metrics.recordHandover.mock.calls).toEqual([['test-kind', 8]]);
+			});
+
 			it('observes no hand-over time for a lease that was not revoked', async () => {
 				leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
 				leases.markReadyIfStillHeld.mockResolvedValue(true);
