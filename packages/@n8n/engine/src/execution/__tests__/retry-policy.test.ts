@@ -80,12 +80,12 @@ describe('continuesPastFailure', () => {
 		).toBe(false);
 	});
 
-	it('goes on past a step that failed after its sub-execution ended, as v1 does', () => {
+	it('goes on past a step whose sub-execution was cancelled', () => {
 		const resumeCause = {
 			kind: 'subExecution',
 			executionId: 'child',
-			status: 'failed',
-			error: { name: 'Error', message: 'child failed' },
+			status: 'cancelled',
+			error: { name: 'Error', message: 'child cancelled' },
 		} as const;
 
 		expect(continuesPastFailure(continuing, run({ resumeCause }))).toBe(true);

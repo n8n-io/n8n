@@ -31,8 +31,8 @@ export function shouldRetry(policy: RetryPolicy | undefined, run: FailedRun): bo
 /**
  * Whether the execution goes on past a failed step that does not run again.
  * An error that the engine wrote itself always ends the execution. A step
- * that failed after its sub-execution ended does not run again, but the
- * execution can go on past it, as in v1.
+ * whose sub-execution was cancelled does not run again, but the execution can
+ * go on past it.
  */
 export function continuesPastFailure(policy: RetryPolicy | undefined, run: FailedRun): boolean {
 	if (policy?.onExhausted !== 'continue') return false;
