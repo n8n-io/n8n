@@ -9,14 +9,8 @@ export const workflowTriggerLeaseKindDefinition = {
 	options: { leaseSeconds: 20, maxFailedStarts: null },
 } as const satisfies Pick<LeaseKind<LeaseTransaction>, 'name' | 'options'>;
 
-export function workflowTriggerLeaseSpecs(
+export function workflowTriggerLeaseSpec(
 	row: Pick<WorkflowTriggerRegistrationRow, 'workflowId' | 'nodeId' | 'registrationId'>,
-): LeaseSpec[] {
-	// One lease for each registration; `replicaCount` is ignored.
-	return [
-		{
-			key: `${row.workflowId}:${row.nodeId}`,
-			data: { registrationId: row.registrationId },
-		},
-	];
+): LeaseSpec {
+	return { key: `${row.workflowId}:${row.nodeId}`, data: { registrationId: row.registrationId } };
 }

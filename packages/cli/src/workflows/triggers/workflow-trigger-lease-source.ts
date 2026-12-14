@@ -4,7 +4,7 @@ import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import type { LeaseSource, LeaseSpec, LeaseSpecPage } from '@n8n/leases';
 
-import { workflowTriggerLeaseSpecs } from './workflow-trigger-lease-kind';
+import { workflowTriggerLeaseSpec } from './workflow-trigger-lease-kind';
 
 const encodeCursor = (position: WorkflowTriggerRegistrationPosition) =>
 	Buffer.from(JSON.stringify([position.workflowId, position.nodeId])).toString('base64url');
@@ -37,7 +37,7 @@ export class WorkflowTriggerLeaseSource implements LeaseSource {
 			}
 		}
 		const rows = await this.repository.findByWorkflowIds([...candidates]);
-		return rows.flatMap(workflowTriggerLeaseSpecs).filter((spec) => requested.has(spec.key));
+		return rows.map(workflowTriggerLeaseSpec).filter((spec) => requested.has(spec.key));
 	}
 
 	async pageDesired(cursor: string | undefined, limit: number): Promise<LeaseSpecPage> {
@@ -47,7 +47,7 @@ export class WorkflowTriggerLeaseSource implements LeaseSource {
 		const page = rows.slice(0, limit);
 		const last = page[page.length - 1];
 		return {
-			specs: page.flatMap(workflowTriggerLeaseSpecs),
+			specs: page.map(workflowTriggerLeaseSpec),
 			nextCursor: rows.length > limit && last ? encodeCursor(last) : undefined,
 		};
 	}

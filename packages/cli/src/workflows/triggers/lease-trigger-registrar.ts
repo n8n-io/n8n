@@ -14,7 +14,7 @@ import type { AsyncTriggerRegistrar } from './async-trigger-registrar';
 import { LeasedTriggerPolicy } from './leased-trigger-policy';
 import {
 	WORKFLOW_TRIGGER_LEASE_KIND,
-	workflowTriggerLeaseSpecs,
+	workflowTriggerLeaseSpec,
 } from './workflow-trigger-lease-kind';
 
 @Service()
@@ -50,7 +50,7 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 			);
 		});
 		if (rows.length === 0) return;
-		await this.notifyChanged(rows.flatMap(workflowTriggerLeaseSpecs).map((spec) => spec.key));
+		await this.notifyChanged(rows.map(workflowTriggerLeaseSpec).map((spec) => spec.key));
 	}
 
 	async deregister(workflowId: string, nodeIds: string[]): Promise<void> {
@@ -59,7 +59,7 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 			async (ctx) => await this.repository.deleteRegistrations(workflowId, nodeIds, ctx),
 		);
 		if (deleted.length === 0) return;
-		await this.notifyChanged(deleted.flatMap(workflowTriggerLeaseSpecs).map((spec) => spec.key));
+		await this.notifyChanged(deleted.map(workflowTriggerLeaseSpec).map((spec) => spec.key));
 	}
 
 	async registeredNodeIds(workflowId: string): Promise<Set<string>> {
