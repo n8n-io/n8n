@@ -1314,7 +1314,9 @@ describe('McpAgentToolsService', () => {
 	describe('call_agent', () => {
 		it('validates an approval request and builds its JSON Schema, as the MCP SDK does', () => {
 			const shape = tools.get('call_agent')?.config.inputSchema;
-			const schema = shape instanceof z.ZodType ? shape : z.object(shape ?? {});
+			expect(shape).toBeDefined();
+			if (!shape) return;
+			const schema = shape instanceof z.ZodType ? shape : z.object(shape);
 
 			const result = schema.safeParse({
 				agentId: 'agent-1',

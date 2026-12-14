@@ -75,8 +75,8 @@ export const dataTableColumnValueSchema = z.union([
 
 /**
  * A row keyed by column name. zod 4 reports a bad key as a generic `invalid_key` issue, so report
- * the message of the column-name rule instead.
+ * the column-name rule instead.
  */
 export const dataTableRowSchema = z.record(dataTableColumnNameSchema, dataTableColumnValueSchema, {
-	error: (issue) => (issue.code === 'invalid_key' ? issue.issues?.[0]?.message : undefined),
+	error: (issue) => (issue.code === 'invalid_key' ? DATA_TABLE_COLUMN_ERROR_MESSAGE : undefined),
 });

@@ -7,6 +7,7 @@ import type {
 	WorkflowFEMeta,
 } from 'n8n-workflow';
 import z from 'zod';
+import { datetimeRegex } from 'zod/v3';
 
 export const nodeCredentialSummarySchema = z
 	.object({
@@ -112,18 +113,12 @@ export const createLimitSchema = (max: number) =>
 		.describe(`Limit the number of results (max ${max})`);
 
 // zod 3 `.datetime()` accepts a time without seconds and an offset without a colon.
-// `z.iso.datetime()` rejects both, so match the zod 3 pattern to accept the same input.
-const DATE_PATTERN =
-	'((\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-((0[13578]|1[02])-(0[1-9]|[12]\\d|3[01])|(0[469]|11)-(0[1-9]|[12]\\d|30)|(02)-(0[1-9]|1\\d|2[0-8])))';
-const TIME_PATTERN = '([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d(\\.\\d+)?)?';
-
+// `z.iso.datetime()` rejects both. Build the pattern from zod 3's own rule, as the api-types
+// `isoDateTime()` does, and keep it as a regex so that MCP clients see it in the JSON Schema.
 export const isoDateTimeSchema = ({ offset = false }: { offset?: boolean } = {}) =>
 	z
 		.string()
-		.regex(
-			new RegExp(`^${DATE_PATTERN}T${TIME_PATTERN}(Z${offset ? '|([+-]\\d{2}:?\\d{2})' : ''})$`),
-			{ error: 'Invalid datetime' },
-		)
+		.regex(datetimeRegex({ offset }), { error: 'Invalid datetime' })
 		.meta({ format: 'date-time' });
 
 export const dataTableProjectIdSchema = z
