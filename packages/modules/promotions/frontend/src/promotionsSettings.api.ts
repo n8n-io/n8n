@@ -12,7 +12,7 @@ import type {
 	PromotionEnvironmentPublicDto,
 	PromotionEnvironmentSummary,
 	PromotionMissingProjectListPublicDto,
-	PromotionRepositoryProjectPublicDto,
+	PromotionPackageProjectListPublicDto,
 	PromotePackageDto,
 	PromotePackageResultDto,
 	PromotionPromoteCheck,
@@ -143,14 +143,14 @@ export const fetchMissingPromotionProjects = async (
 		`${promotionsApiRoot}/environments/${encodeURIComponent(environmentId)}/missing-projects`,
 	);
 
-export const fetchPromotionRepositoryProject = async (
+export const fetchPromotionPackageProjects = async (
 	context: PublicApiContext,
 	environmentId: string,
-): Promise<PromotionRepositoryProjectPublicDto> =>
+): Promise<PromotionPackageProjectListPublicDto> =>
 	await makePublicApiRequest(
 		context,
 		'GET',
-		`${promotionsApiRoot}/environments/${encodeURIComponent(environmentId)}/repository-project`,
+		`${promotionsApiRoot}/environments/${encodeURIComponent(environmentId)}/package-projects`,
 	);
 
 export const createPromotionEnvironment = async (

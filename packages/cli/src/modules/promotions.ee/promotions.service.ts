@@ -16,7 +16,7 @@ import {
 	type PromotionDirection,
 	type PromotionMissingDependency,
 	type PromotionMissingProjectListPublicDto,
-	type PromotionRepositoryProjectPublicDto,
+	type PromotionPackageProjectListPublicDto,
 	type PromotionPreviewCheck,
 	type PromotionPreview,
 	type PromotionPromoteCheck,
@@ -145,7 +145,7 @@ const PROJECT_LINK_LOCKED_MESSAGE =
 	"Another promotion operation is running for the instance Promote environment. n8n didn't link the project. Try again when the operation finishes.";
 
 const APPLY_LINK_LOCKED_MESSAGE =
-	"Another promotion operation is running for the instance Apply environment. n8n didn't link the project. Try again when the operation finishes.";
+	"Another promotion operation is running for the default Apply environment. n8n didn't link the project. Try again when the operation finishes.";
 
 const REPOSITORY_HOLDS_NO_PROJECT_MESSAGE =
 	'This repository holds no project yet. Promote the project from the source instance first.';
@@ -471,7 +471,7 @@ export class PromotionsService {
 		}
 	}
 
-	/** The instance Apply lock stops an instance Apply that already started from importing the project. */
+	/** The default Apply lock stops an Apply of the default environment that already started from importing the project. */
 	async requireSingleRepositoryProject<T>(
 		environmentId: string,
 		projectId: string,
@@ -484,9 +484,7 @@ export class PromotionsService {
 			return input;
 		});
 		if (project.id !== projectId) {
-			throw new BadRequestError(
-				`This repository holds another project: "${project.name}". Link that project instead.`,
-			);
+			throw new BadRequestError(`This repository holds another project: "${project.name}".`);
 		}
 
 		const instance = await this.resolver.resolveInstanceEnvironment('apply');
@@ -1594,17 +1592,19 @@ export class PromotionsService {
 		return { environmentId, git: read.git, data };
 	}
 
-	async readRepositoryProject(environmentId: string): Promise<PromotionRepositoryProjectPublicDto> {
+	async listPackageProjects(environmentId: string): Promise<PromotionPackageProjectListPublicDto> {
 		const resolve = async () => await this.resolver.resolveForEnvironment(environmentId, 'apply');
 		const resolved = await resolve();
-		if (resolved.scope !== 'projects') {
-			throw new BadRequestError('Only a project Apply environment has a repository project');
-		}
-		const { git, project } = await this.findSingleRepositoryProject(
+		const read = await this.readRepositoryProjects(
 			async () => await this.ensureCheckoutForRead(resolved, resolve),
 		);
-		const existingIds = await this.existingProjectIds([project]);
-		return { environmentId, git, project, missing: !existingIds.has(project.id) };
+		if (!read) return { environmentId, git: null, data: [] };
+
+		const existingIds = await this.existingProjectIds(read.projects);
+		const data = read.projects
+			.map(({ path: _path, ...project }) => ({ ...project, missing: !existingIds.has(project.id) }))
+			.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+		return { environmentId, git: read.git, data };
 	}
 
 	private async findSingleRepositoryProject(prepare: () => Promise<PromotionOperationInput>) {

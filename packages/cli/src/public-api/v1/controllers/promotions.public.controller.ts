@@ -22,7 +22,7 @@ import {
 	PromotionEnvironmentProjectPublicDto,
 	PromotionEnvironmentPublicDto,
 	PromotionMissingProjectListPublicDto,
-	PromotionRepositoryProjectPublicDto,
+	PromotionPackageProjectListPublicDto,
 	PromotionInstanceApplyPreviewDto,
 	PromotionPreviewDto,
 	PromotionPromoteCheckDto,
@@ -547,28 +547,28 @@ export class PromotionsPublicController {
 		return await (await this.promotionsService()).listMissingProjects(promotionEnvironmentId);
 	}
 
-	@Get('/environments/:promotionEnvironmentId/repository-project')
+	@Get('/environments/:promotionEnvironmentId/package-projects')
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:readEnvironments')
 	@GlobalScope('promotions:readEnvironments')
-	@ApiSummary('Beta: Get the project in the repository of a project Apply environment')
+	@ApiSummary('Beta: List the team projects in the package of an Apply environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Reads the package at the Apply branch tip and returns its one team project. `missing` is true when no project on this instance has its ID. Link this project to the environment with `POST /promotions/environments/{promotionEnvironmentId}/projects/{projectId}`. When `missing` is true, create the project with `POST /projects` first. Returns 400 when the repository holds no project or several projects, or when the environment is not a project Apply environment.',
+			'Reads the package at the Apply branch tip and returns its team projects. `missing` is true when no project on this instance has the ID of the project. A project Apply environment can link a project only when its package holds exactly one project. Link it with `POST /promotions/environments/{promotionEnvironmentId}/projects/{projectId}`. When `missing` is true, create the project with `POST /projects` first. `git` is null when the branch has no package yet. Requires an Apply environment.',
 	)
 	@ApiTags(tags)
-	@ApiResponse(200, PromotionRepositoryProjectPublicDto)
+	@ApiResponse(200, PromotionPackageProjectListPublicDto)
 	@ApiErrorResponse(400)
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(423)
 	@ApiErrorResponse(503)
-	async getPromotionEnvironmentRepositoryProject(
+	async getPromotionEnvironmentPackageProjects(
 		_req: AuthenticatedRequest,
 		_res: Response,
 		@Param('promotionEnvironmentId', promotionEnvironmentIdParamSchema)
 		promotionEnvironmentId: string,
-	): Promise<PromotionRepositoryProjectPublicDto> {
-		return await (await this.promotionsService()).readRepositoryProject(promotionEnvironmentId);
+	): Promise<PromotionPackageProjectListPublicDto> {
+		return await (await this.promotionsService()).listPackageProjects(promotionEnvironmentId);
 	}
 
 	@Post('/environments/:promotionEnvironmentId/projects/:projectId')
@@ -578,7 +578,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Link a project to a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Links a team project to a project-scoped environment. A project can have one environment for each direction. A new link needs an environment without a linked project, else it returns 409. Links that existed before this rule stay. A direction without a project environment uses the instance environment. Another operation on the environment returns 423. When n8n cannot check the lock, the link returns 503. A link to an Apply environment reads the Apply branch of its repository. The repository must hold this project and no other project, else the link fails with 400. Another operation on the instance Apply environment returns 423. A link to an Apply environment writes nothing to Git. A link to a Promote environment first removes the project from the repository of the instance Promote environment, when that repository holds the project. n8n commits the removal to the base branch and pushes it. This commit does not use a promotion branch (`createBranchOnPromotion`) and does not wait for an approval. Another operation on the instance Promote environment returns 423. The provider credentials need push access to the base branch of the instance Promote environment. When the Git host rejects the push, for example on a protected branch, the link fails with 400 and nothing is saved. Other Git errors are those of a Promote (400 or 503).',
+			'Links a team project to a project-scoped environment. A project can have one environment for each direction. A new link needs an environment without a linked project, else it returns 409. Links that existed before this rule stay. A direction without a project environment uses the default environment. Another operation on the environment returns 423. When n8n cannot check the lock, the link returns 503. A link to an Apply environment reads the Apply branch of its repository. The repository must hold this project and no other project, else the link fails with 400. Another operation on the default Apply environment returns 423. A link to an Apply environment writes nothing to Git. A link to a Promote environment first removes the project from the repository of the default Promote environment, when that repository holds the project. n8n commits the removal to the base branch and pushes it. This commit does not use a promotion branch (`createBranchOnPromotion`) and does not wait for an approval. Another operation on the default Promote environment returns 423. The provider credentials need push access to the base branch of the default Promote environment. When the Git host rejects the push, for example on a protected branch, the link fails with 400 and nothing is saved. Other Git errors are those of a Promote (400 or 503).',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionEnvironmentProjectPublicDto)

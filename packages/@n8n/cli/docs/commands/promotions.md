@@ -1230,14 +1230,14 @@ n8n-cli promotion-environment remove-project env-3 proj-abc
 
 A project can have one environment for each direction. A new link needs an
 environment without a linked project. Links that existed before this rule stay.
-A direction without a project environment uses the instance environment.
+A direction without a project environment uses the default environment.
 
 `add-project` with an Apply environment reads the repository of the environment.
 The repository must hold this project and no other project, else the link fails
 and nothing is saved.
 
 `add-project` with a Promote environment first removes the project from the
-repository of the instance Promote environment, when that repository holds the
+repository of the default Promote environment, when that repository holds the
 project. n8n commits the removal to the base branch and pushes it, without a
 promotion branch or an approval. The provider credentials need push access to
 this base branch. When the Git host rejects the push, for example on a protected

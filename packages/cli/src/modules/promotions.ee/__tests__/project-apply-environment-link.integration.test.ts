@@ -92,8 +92,8 @@ const workflowName = async (id: string) =>
 const agent = () => server.publicApiAgentFor(owner);
 const link = async (environmentId: string, projectId: string) =>
 	await agent().post(`/promotions/environments/${environmentId}/projects/${projectId}`);
-const repositoryProject = async (environmentId: string) =>
-	await agent().get(`/promotions/environments/${environmentId}/repository-project`);
+const packageProjects = async (environmentId: string) =>
+	await agent().get(`/promotions/environments/${environmentId}/package-projects`);
 
 async function newRemote(name: string) {
 	return await copyGitRemote(seedRoot, path.join(remoteRoot, name));
@@ -238,6 +238,7 @@ describe('Linking a project to its own Apply environment', () => {
 		{
 			case: 'several projects',
 			message: SEVERAL_PROJECTS,
+			listed: 2,
 			setup: async () => await pushPackage(repositoryB, [orders.id, billing.id]),
 		},
 		{
@@ -260,7 +261,7 @@ describe('Linking a project to its own Apply environment', () => {
 			case: 'no branch, and n8n has a checkout of it',
 			message: NO_PROJECT,
 			setup: async () => {
-				expect((await repositoryProject(ownApply.id)).status).toBe(200);
+				expect((await packageProjects(ownApply.id)).status).toBe(200);
 				await createFixtureGit(repositoryB.bareDir).raw(['branch', '-m', 'main', 'release']);
 			},
 		},
@@ -280,26 +281,23 @@ describe('Linking a project to its own Apply environment', () => {
 		},
 		{
 			case: 'another project',
-			message: /^This repository holds another project: "Orders"\./,
+			message: /^This repository holds another project: "Orders"\.$/,
+			listed: 1,
 			projectId: () => billing.id,
 			setup: async () => {},
 		},
 	])(
 		'refuses the link and links nothing when the repository holds $case',
-		async ({ case: name, message, setup, projectId }) => {
+		async ({ message, setup, projectId, listed = 0 }) => {
 			await setup();
 
-			const read = await repositoryProject(ownApply.id);
+			const read = await packageProjects(ownApply.id);
 			const response = await link(ownApply.id, projectId?.() ?? orders.id);
 
 			expect(response.status, JSON.stringify(response.body)).toBe(400);
 			expect(response.body.message).toMatch(message);
-			if (name === 'another project') {
-				expect(read.status, JSON.stringify(read.body)).toBe(200);
-			} else {
-				expect(read.status, JSON.stringify(read.body)).toBe(400);
-				expect(read.body.message).toMatch(message);
-			}
+			expect(read.status, JSON.stringify(read.body)).toBe(200);
+			expect(read.body.data).toHaveLength(listed);
 			expect(await linkRows()).toEqual([]);
 			expect(linkedEvents()).toEqual([]);
 		},
@@ -307,21 +305,22 @@ describe('Linking a project to its own Apply environment', () => {
 	);
 
 	it('reads the repository again on each request', async () => {
-		const first = await repositoryProject(ownApply.id);
+		const first = await packageProjects(ownApply.id);
 		expect(first.status, JSON.stringify(first.body)).toBe(200);
 		expect(first.body).toEqual({
 			environmentId: ownApply.id,
 			git: { branchName: 'main', commitSha: (await repositoryB.git.revparse(['HEAD'])).trim() },
-			project: expect.objectContaining({ id: orders.id, name: 'Orders' }),
-			missing: false,
+			data: [expect.objectContaining({ id: orders.id, name: 'Orders', missing: false })],
 		});
 
 		await pushPackage(repositoryB, [orders.id, billing.id]);
 
 		const response = await link(ownApply.id, orders.id);
-		const read = await repositoryProject(ownApply.id);
-		expect([response.status, read.status]).toEqual([400, 400]);
-		expect(read.body.message).toMatch(SEVERAL_PROJECTS);
+		const read = await packageProjects(ownApply.id);
+		expect([response.status, read.status]).toEqual([400, 200]);
+		expect(read.body.data.map(({ id }: { id: string }) => id).sort()).toEqual(
+			[orders.id, billing.id].sort(),
+		);
 		expect(response.body.message).toMatch(SEVERAL_PROJECTS);
 		expect(await linkRows()).toEqual([]);
 	});
@@ -334,9 +333,9 @@ describe('Linking a project to its own Apply environment', () => {
 			cause: async () => await holdLock(ownApply.id),
 		},
 		{
-			case: 'another operation holds the instance Apply environment',
+			case: 'another operation holds the default Apply environment',
 			status: 423,
-			message: /instance Apply environment\. n8n didn't link the project\./,
+			message: /default Apply environment\. n8n didn't link the project\./,
 			cause: async () => await holdLock(instanceApply.id),
 		},
 		{
@@ -353,7 +352,7 @@ describe('Linking a project to its own Apply environment', () => {
 			status: 400,
 			message: /^Could not complete the Git operation/,
 			cause: async () => {
-				expect((await repositoryProject(ownApply.id)).status).toBe(200);
+				expect((await packageProjects(ownApply.id)).status).toBe(200);
 				await rename(repositoryB.bareDir, `${repositoryB.bareDir}.offline`);
 				return async () => await rename(`${repositoryB.bareDir}.offline`, repositoryB.bareDir);
 			},
@@ -396,9 +395,8 @@ describe('Linking a project to its own Apply environment', () => {
 			await link(ownApply.id, orders.id),
 			await link(ownApply.id, personal.id),
 			await link(secondApply.id, (await createTeamProject('Returns', owner)).id),
-			await repositoryProject(instanceApply.id),
-			await repositoryProject(ownPromote.id),
-			await repositoryProject(uuidv7()),
+			await packageProjects(ownPromote.id),
+			await packageProjects(uuidv7()),
 		];
 		await rename(`${repositoryB.bareDir}.offline`, repositoryB.bareDir);
 
@@ -406,7 +404,6 @@ describe('Linking a project to its own Apply environment', () => {
 			{ status: 409, message: 'This project already has a apply promotion environment' },
 			{ status: 400, message: 'Only team projects can be linked to a promotion environment' },
 			{ status: 409, message: expect.stringMatching(/already has a linked project/) },
-			{ status: 400, message: expect.stringMatching(/project Apply environment/) },
 			{ status: 400, message: 'The promotion environment is for promote, not apply' },
 			{ status: 404, message: 'Promotion environment not found' },
 		]);
@@ -414,7 +411,7 @@ describe('Linking a project to its own Apply environment', () => {
 		expect(linkedEvents()).toEqual([]);
 	});
 
-	it('reads the repository project but refuses the link while project environments are off', async () => {
+	it('lists the package projects but refuses the link while project environments are off', async () => {
 		await Container.get(SettingsRepository).upsertByKey(
 			'promotions.projectEnvironments',
 			'false',
@@ -422,7 +419,7 @@ describe('Linking a project to its own Apply environment', () => {
 			{},
 		);
 
-		const read = await repositoryProject(ownApply.id);
+		const read = await packageProjects(ownApply.id);
 		const response = await link(ownApply.id, orders.id);
 
 		expect(read.status, JSON.stringify(read.body)).toBe(200);
@@ -438,12 +435,13 @@ describe('Project Apply through its own Apply environment', () => {
 		const missing = await agent().get(`/promotions/environments/${ownApply.id}/missing-projects`);
 		expect(missing.status, JSON.stringify(missing.body)).toBe(200);
 		expect(missing.body.data).toEqual([expect.objectContaining({ id: orders.id, name: 'Orders' })]);
-		const before = await repositoryProject(ownApply.id);
-		expect(before.body).toMatchObject({ project: { id: orders.id }, missing: true });
+		const before = await packageProjects(ownApply.id);
+		const [{ missing: isMissing, ...project }] = before.body.data;
+		expect({ id: project.id, isMissing }).toEqual({ id: orders.id, isMissing: true });
 
-		const created = await agent().post('/projects').send(before.body.project);
+		const created = await agent().post('/projects').send(project);
 		expect(created.status, JSON.stringify(created.body)).toBe(201);
-		expect((await repositoryProject(ownApply.id)).body.missing).toBe(false);
+		expect((await packageProjects(ownApply.id)).body.data[0].missing).toBe(false);
 		expect((await link(ownApply.id, orders.id)).status).toBe(200);
 
 		const applied = await agent()
@@ -458,7 +456,7 @@ describe('Project Apply through its own Apply environment', () => {
 		expect(await workflowName(processOrder.id)).toBe('Process order B');
 	}, 30_000);
 
-	it('previews and applies a linked project from its own repository, and an unlinked project from the instance Apply environment', async () => {
+	it('previews and applies a linked project from its own repository, and an unlinked project from the default Apply environment', async () => {
 		expect((await link(ownApply.id, orders.id)).status).toBe(200);
 
 		const ordersPreview = await agent().get(`/promotions/projects/${orders.id}/changes/apply`);

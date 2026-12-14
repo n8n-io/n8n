@@ -3,7 +3,7 @@ import {
 	promotionDirectionSchema,
 	type PromotionDirection,
 	type PromotionMissingProject,
-	type PromotionRepositoryProjectPublicDto,
+	type PromotionPackageProjectListPublicDto,
 } from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useToast } from '@n8n/composables/useToast';
@@ -40,7 +40,7 @@ import {
 } from '../promotions.constants';
 import {
 	fetchPromotionEnvironments,
-	fetchPromotionRepositoryProject,
+	fetchPromotionPackageProjects,
 	linkProjectToPromotionEnvironment,
 	type PromotionEnvironmentSummary,
 } from '../promotionsSettings.api';
@@ -156,18 +156,31 @@ async function openLinkDialog(environment: PromotionEnvironmentSummary) {
 	if (applyLinkingId.value !== undefined) return;
 	linkTrigger = document.activeElement;
 	applyLinkingId.value = environment.id;
-	let read: PromotionRepositoryProjectPublicDto;
+	let projects: PromotionPackageProjectListPublicDto['data'];
 	try {
-		read = await fetchPromotionRepositoryProject(rootStore.publicApiContext, environment.id);
+		({ data: projects } = await fetchPromotionPackageProjects(
+			rootStore.publicApiContext,
+			environment.id,
+		));
 	} catch (error) {
 		await onApplyLinkFailed(error);
 		return;
 	}
-	if (!read.missing) {
-		await linkApply(environment, read.project);
+	if (projects.length !== 1) {
+		const message = i18n.baseText(
+			projects.length
+				? 'settings.promotions.projectEnvironments.addProject.error.severalProjects'
+				: 'settings.promotions.projectEnvironments.addProject.error.noProject',
+		);
+		await onApplyLinkFailed(new Error(message));
 		return;
 	}
-	pendingLink.value = { environment, project: read.project };
+	const [{ missing, ...project }] = projects;
+	if (!missing) {
+		await linkApply(environment, project);
+		return;
+	}
+	pendingLink.value = { environment, project };
 	applyLinkingId.value = undefined;
 	missingDialogOpen.value = true;
 }

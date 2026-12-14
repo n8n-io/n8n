@@ -23,7 +23,7 @@ const api = vi.hoisted(() => ({
 	deleteProviderIfUnused: vi.fn<typeof PromotionsApi.deleteProviderIfUnused>(),
 	linkProjectToPromotionEnvironment:
 		vi.fn<typeof PromotionsApi.linkProjectToPromotionEnvironment>(),
-	fetchPromotionRepositoryProject: vi.fn<typeof PromotionsApi.fetchPromotionRepositoryProject>(),
+	fetchPromotionPackageProjects: vi.fn<typeof PromotionsApi.fetchPromotionPackageProjects>(),
 }));
 vi.mock('../promotionsSettings.api', () => api);
 
@@ -102,12 +102,12 @@ const environments = [billing, shared, spare, orders];
 const ordersLinked = { ...orders, projects: [{ id: 'project-orders', name: 'Orders' }] };
 const returns = { id: 'project-returns', name: 'Returns' };
 const spareLinked = { ...spare, projects: [returns] };
-const repositoryProject = (missing: boolean) => ({
+const packageProjects = (...data: Array<typeof returns & { missing: boolean }>) => ({
 	environmentId: spare.id,
 	git: { branchName: 'main', commitSha: 'a'.repeat(40) },
-	project: returns,
-	missing,
+	data,
 });
+const repositoryProject = (missing: boolean) => packageProjects({ ...returns, missing });
 const LINK_ERROR = "Couldn't add the project";
 
 const teamProject = (id: string, name: string) => ({ id, name }) as ProjectListItem;
@@ -498,23 +498,23 @@ describe('PromotionProjectEnvironmentsView', () => {
 			new ResponseError(message, { httpStatusCode });
 
 		it('reads the repository on each click, and not when the table loads', async () => {
-			api.fetchPromotionRepositoryProject.mockRejectedValue(refused('Read failed'));
+			api.fetchPromotionPackageProjects.mockRejectedValue(refused('Read failed'));
 			renderView();
 			await screen.findByText('Spare');
-			expect(api.fetchPromotionRepositoryProject).not.toHaveBeenCalled();
+			expect(api.fetchPromotionPackageProjects).not.toHaveBeenCalled();
 
 			await userEvent.click(await spareLinkButton());
 			await waitFor(() => expect(showError).toHaveBeenCalledTimes(1));
 			await waitFor(async () => expect(await spareLinkButton()).toBeEnabled());
 			await userEvent.click(await spareLinkButton());
 
-			await waitFor(() => expect(api.fetchPromotionRepositoryProject).toHaveBeenCalledTimes(2));
-			expect(api.fetchPromotionRepositoryProject).toHaveBeenCalledWith(expect.anything(), spare.id);
+			await waitFor(() => expect(api.fetchPromotionPackageProjects).toHaveBeenCalledTimes(2));
+			expect(api.fetchPromotionPackageProjects).toHaveBeenCalledWith(expect.anything(), spare.id);
 		});
 
 		it('shows the Link button of the row as loading while it reads the repository', async () => {
 			const read = Promise.withResolvers<ReturnType<typeof repositoryProject>>();
-			api.fetchPromotionRepositoryProject.mockReturnValue(read.promise);
+			api.fetchPromotionPackageProjects.mockReturnValue(read.promise);
 			renderView();
 			await screen.findByText('Spare');
 
@@ -531,7 +531,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 		});
 
 		it('links the project of the repository at once when it exists here', async () => {
-			api.fetchPromotionRepositoryProject.mockResolvedValue(repositoryProject(false));
+			api.fetchPromotionPackageProjects.mockResolvedValue(repositoryProject(false));
 			renderView();
 			await screen.findByText('Spare');
 			api.fetchPromotionEnvironments.mockResolvedValue([
@@ -560,7 +560,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 		});
 
 		it('creates the missing project in the dialog, then links it', async () => {
-			api.fetchPromotionRepositoryProject.mockResolvedValue(repositoryProject(true));
+			api.fetchPromotionPackageProjects.mockResolvedValue(repositoryProject(true));
 			projectsApi.createPublicProject.mockResolvedValue(mock());
 			renderView();
 			await screen.findByText('Spare');
@@ -580,7 +580,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 		});
 
 		it('creates and links nothing when the admin closes the dialog', async () => {
-			api.fetchPromotionRepositoryProject.mockResolvedValue(repositoryProject(true));
+			api.fetchPromotionPackageProjects.mockResolvedValue(repositoryProject(true));
 			renderView();
 			await screen.findByText('Spare');
 
@@ -596,7 +596,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 		});
 
 		it('keeps the created project when the link fails, and links it on the next click', async () => {
-			api.fetchPromotionRepositoryProject
+			api.fetchPromotionPackageProjects
 				.mockResolvedValueOnce(repositoryProject(true))
 				.mockResolvedValueOnce(repositoryProject(false));
 			projectsApi.createPublicProject.mockResolvedValue(mock());
@@ -621,17 +621,35 @@ describe('PromotionProjectEnvironmentsView', () => {
 			expect(api.linkProjectToPromotionEnvironment).toHaveBeenCalledTimes(2);
 		});
 
+		const busy = refused('Another promotion operation is running', 423);
 		it.each([
-			{ case: 'holds several projects', error: refused('This repository holds several projects.') },
+			{
+				case: 'holds several projects',
+				read: async () =>
+					packageProjects(
+						{ ...returns, missing: false },
+						{ id: 'project-other', name: 'Other', missing: true },
+					),
+				error: expect.objectContaining({
+					message:
+						'This repository holds several projects. A project Apply environment needs a repository with one project.',
+				}),
+			},
 			{
 				case: 'holds no project',
-				error: refused(
-					'This repository holds no project yet. Promote the project from the source instance first.',
-				),
+				read: async () => packageProjects(),
+				error: expect.objectContaining({
+					message:
+						'This repository holds no project yet. Promote the project from the source instance first.',
+				}),
 			},
-			{ case: 'is busy', error: refused('Another promotion operation is running', 423) },
-		])('shows the server text and links nothing when the repository $case', async ({ error }) => {
-			api.fetchPromotionRepositoryProject.mockRejectedValue(error);
+			{
+				case: 'is busy',
+				read: async () => await Promise.reject(busy),
+				error: busy,
+			},
+		])('shows the reason and links nothing when the repository $case', async ({ read, error }) => {
+			api.fetchPromotionPackageProjects.mockImplementation(read);
 			renderView();
 			await screen.findByText('Spare');
 
@@ -644,7 +662,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 		});
 
 		it('shows the server text and keeps the row unlinked when the server refuses the link', async () => {
-			api.fetchPromotionRepositoryProject.mockResolvedValue(repositoryProject(false));
+			api.fetchPromotionPackageProjects.mockResolvedValue(repositoryProject(false));
 			const conflict = refused('This project already has a apply promotion environment', 409);
 			api.linkProjectToPromotionEnvironment.mockRejectedValue(conflict);
 			renderView();

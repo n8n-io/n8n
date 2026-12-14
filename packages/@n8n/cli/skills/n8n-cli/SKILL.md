@@ -361,11 +361,11 @@ Key points:
   need it. Do not run `connect` before each command.
 - A project can have one environment for each direction. A new link needs an
   environment without a linked project. Links that existed before this rule
-  stay. A direction without a project environment uses the instance environment.
+  stay. A direction without a project environment uses the default environment.
 - `add-project` with an Apply environment links the project only when the
   repository of the environment holds this project and no other project.
 - `add-project` with a Promote environment commits the removal of the project
-  to the base branch of the instance Promote environment, when that repository
+  to the base branch of the default Promote environment, when that repository
   holds the project. The provider credentials need push access to that base
   branch. When the Git host rejects the push, for example on a protected branch,
   the link fails and nothing is saved. Other Git errors are those of a `promote`.
