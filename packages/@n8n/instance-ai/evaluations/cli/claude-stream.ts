@@ -147,7 +147,9 @@ export function parseClaudeStream(
 
 		if (type === 'system' && event.data.subtype === 'init') {
 			capture.mcpConnectionFailed = event.data.mcp_servers?.some(
-				(server) => server.name === configuredName && server.status === 'failed',
+				(server) =>
+					server.name === configuredName &&
+					(server.status === 'failed' || server.status === 'needs-auth'),
 			);
 			continue;
 		}
