@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { InboxItem, InboxState } from '@n8n/api-types';
-import { N8nButton, N8nHeading, N8nTabs, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nCount, N8nTabs, N8nText } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useIntersectionObserver } from '@vueuse/core';
@@ -69,12 +69,10 @@ const tabs = computed(() => [
 	{
 		value: 'open',
 		label: i18n.baseText('inbox.tabs.open'),
-		tag: props.openCount === null ? undefined : String(props.openCount),
 	},
 	{
 		value: 'closed',
 		label: i18n.baseText('inbox.tabs.closed'),
-		tag: props.closedCount === null ? undefined : String(props.closedCount),
 	},
 ]);
 function onTabChange(value: string | number | boolean) {
@@ -89,15 +87,24 @@ function onListBackgroundClick() {
 <template>
 	<aside :class="$style.sidebar" data-test-id="inbox-list">
 		<div :class="$style.title">
-			<N8nHeading bold tag="h2" size="xlarge">{{ i18n.baseText('inbox.title') }}</N8nHeading>
+			<N8nText bold tag="h2" step="xl">{{ i18n.baseText('inbox.title') }}</N8nText>
 		</div>
 		<div :class="$style.header">
 			<N8nTabs
 				:model-value="activeTab"
 				:options="tabs"
+				style="--n8n-tabs--height: var(--height--lg); --n8n-tabs--tab--gap: var(--spacing--3xs)"
 				data-test-id="inbox-tabs"
 				@update:model-value="onTabChange"
-			/>
+			>
+				<template #trailing="{ option }">
+					<N8nCount v-if="option.value === 'open' && openCount !== null" :count="openCount" />
+					<N8nCount
+						v-else-if="option.value === 'closed' && closedCount !== null"
+						:count="closedCount"
+					/>
+				</template>
+			</N8nTabs>
 		</div>
 		<div ref="list" :class="$style.list" @click.self="onListBackgroundClick">
 			<N8nLoading v-if="loading" :loading="true" :rows="3" data-test-id="inbox-list-skeleton" />

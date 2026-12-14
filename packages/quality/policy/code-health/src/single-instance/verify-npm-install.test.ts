@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { resolve } from 'node:path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 import {
+	buildNpmInstallManifest,
 	closureOf,
 	expectedNpmDuplicateReason,
 	findWorkspacePackageJsonFiles,
@@ -38,7 +41,7 @@ describe('expectedNpmDuplicateReason', () => {
 		).toContain('MCP v2 requires Zod 4');
 	});
 
-	it('allows the exact known form-data origins', () => {
+	it('rejects form-data duplicates even from the previously allowed origins', () => {
 		expect(
 			expectedNpmDuplicateReason({
 				name: 'form-data',
@@ -46,20 +49,6 @@ describe('expectedNpmDuplicateReason', () => {
 					attributedCopy(null, null),
 					attributedCopy('@getzep/zep-cloud', '4.0.0'),
 					attributedCopy('@getzep/zep-js', '4.0.0'),
-				],
-			}),
-		).toContain('Legacy Zep SDKs');
-	});
-
-	it('rejects an additional origin', () => {
-		expect(
-			expectedNpmDuplicateReason({
-				name: 'form-data',
-				copies: [
-					attributedCopy(null, null),
-					attributedCopy('@getzep/zep-cloud', '4.0.0'),
-					attributedCopy('@getzep/zep-js', '4.0.0'),
-					attributedCopy('new-package', '^4.0.0'),
 				],
 			}),
 		).toBeUndefined();
@@ -76,6 +65,34 @@ describe('expectedNpmDuplicateReason', () => {
 				],
 			}),
 		).toBeUndefined();
+	});
+});
+
+describe('buildNpmInstallManifest', () => {
+	it.each([
+		{ pin: '  form-data: 4.0.6\n', expected: { 'form-data': '4.0.6' } },
+		{ pin: '  "axios>form-data": 4.0.6\n', expected: {} },
+	])('mirrors only the global form-data pin ($pin)', ({ pin, expected }) => {
+		const root = mkdtempSync(join(tmpdir(), 'npm-install-overrides-test-'));
+		try {
+			writeFileSync(join(root, 'pnpm-workspace.yaml'), `overrides:\n  zod: 3.25.76\n${pin}`);
+			const manifest = buildNpmInstallManifest(root, ['n8n-core'], {
+				'n8n-core': '/tarballs/core.tgz',
+				'n8n-workflow': '/tarballs/workflow.tgz',
+			});
+			expect(manifest).toEqual({
+				name: 'single-instance-scratch',
+				private: true,
+				dependencies: { 'n8n-core': 'file:/tarballs/core.tgz' },
+				overrides: {
+					'n8n-core': 'file:/tarballs/core.tgz',
+					'n8n-workflow': 'file:/tarballs/workflow.tgz',
+					...expected,
+				},
+			});
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });
 

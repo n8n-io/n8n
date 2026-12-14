@@ -1,6 +1,6 @@
 // Export the public API here. Do not export McpServersModule or database entities from this file.
 export { McpServersConfig } from './mcp-servers.config';
-export { CustomMcpServersFlagGate } from './services/custom-mcp-servers-flag-gate';
+export { CustomMcpServersGate } from './services/custom-mcp-servers-gate';
 export { McpServersService } from './services/mcp-servers.service';
 export {
 	McpServerToolsService,
@@ -22,6 +22,32 @@ export {
 	type WorkflowToolRunResult,
 	type WorkflowToolStartedRun,
 } from './ports/workflow-tool.port';
+export {
+	AgentToolPort,
+	type AgentToolCaller,
+	type AgentToolDescription,
+	type AgentToolInspection,
+	type AgentToolListItem,
+	type AgentToolRunInput,
+	type AgentToolRunOptions,
+	type AgentToolRunResult,
+} from './ports/agent-tool.port';
+export {
+	NodeToolPort,
+	type NodeToolCheck,
+	type NodeToolRefusal,
+	type NodeToolRunOptions,
+	type NodeToolRunResult,
+} from './ports/node-tool.port';
 export { TextDraftPort, type TextDraftResult } from './ports/text-draft.port';
 export { OAuthClientNamePort } from './ports/oauth-client-name.port';
+export { OAuthClientUsagePort, type OAuthClientUse } from './ports/oauth-client-usage.port';
 export { RefreshTokenPort } from './ports/refresh-token.port';
+export { OAuthFlowStepsPort, type OAuthFlowStepSignal } from './ports/oauth-flow-steps.port';
+export {
+	SkillPort,
+	type SkillCheck,
+	type SkillExtensionEntry,
+	type SkillFileContents,
+	type SkillListItem,
+} from './ports/skill.port';

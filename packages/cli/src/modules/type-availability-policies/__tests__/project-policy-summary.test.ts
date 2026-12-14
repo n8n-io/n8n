@@ -163,8 +163,22 @@ describe('TypeAvailabilityPolicyService project policy reads', () => {
 
 		expect(result.byProject.get('project-a')).toEqual({
 			updatedAt: UPDATED_AT,
-			summary: { restricted: 2, optedIn: 0, effective: { allowed: 1, restricted: 3 } },
+			summary: {
+				restricted: 2,
+				optedIn: 0,
+				effective: { allowed: 1, restricted: 3 },
+				version: 1,
+			},
 		});
+	});
+
+	it('reports the version of the project scope', async () => {
+		givenInstance([]);
+		givenProjects({ id: 'project-a', rules: [deny('p1', GMAIL)] });
+
+		const result = await summarize();
+
+		expect(projectSummary(result)?.version).toBe(1);
 	});
 
 	it('does not count a project rule on a type the instance already restricts', async () => {

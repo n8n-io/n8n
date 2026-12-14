@@ -1,6 +1,11 @@
 import type { IRestApiContext } from '../../types';
 import * as utils from '../../utils';
-import { exportReport, notifyFindingOwners, updateFindingStatuses } from '../breaking-changes';
+import {
+	exportReport,
+	exportReportForRule,
+	notifyFindingOwners,
+	updateFindingStatuses,
+} from '../breaking-changes';
 
 // Keep the error class real: the export test builds one.
 vi.mock('../../utils', async (importOriginal) => ({
@@ -101,5 +106,35 @@ describe('exportReport', () => {
 		vi.mocked(utils.requestResponse).mockRejectedValueOnce(error);
 
 		await expect(exportReport(restContext)).rejects.toBe(error);
+	});
+});
+
+describe('exportReportForRule', () => {
+	const restContext = {
+		baseUrl: 'http://localhost:5678/rest',
+		pushRef: 'push-1',
+	} as IRestApiContext;
+
+	it('posts the shown workflow ids and returns the CSV blob with the server file name', async () => {
+		const blob = new Blob(['rule_id\r\n'], { type: 'text/csv' });
+		vi.mocked(utils.requestResponse).mockResolvedValueOnce({
+			data: blob,
+			headers: {
+				'content-disposition':
+					'attachment; filename="migration-report-removed-nodes-v3-2026-12-04.csv"',
+			},
+		} as unknown as Awaited<ReturnType<typeof utils.requestResponse>>);
+
+		const result = await exportReportForRule(restContext, 'removed-nodes-v3', ['wf-2', 'wf-1']);
+
+		expect(utils.requestResponse).toHaveBeenCalledWith(
+			expect.objectContaining({
+				method: 'POST',
+				endpoint: '/breaking-changes/report/removed-nodes-v3/export',
+				data: { workflowIds: ['wf-2', 'wf-1'] },
+				responseType: 'blob',
+			}),
+		);
+		expect(result).toEqual({ blob, filename: 'migration-report-removed-nodes-v3-2026-12-04.csv' });
 	});
 });

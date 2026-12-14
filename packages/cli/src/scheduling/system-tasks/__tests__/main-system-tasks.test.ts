@@ -16,6 +16,9 @@ import { WorkflowPublicationOutboxCleanupTask } from '@/workflows/publication/wo
 
 import { mainSystemTasks } from '../main-system-tasks';
 
+const runtimeVolumeTaskNames = (tasks: Array<{ name: string }>) =>
+	tasks.map((task) => task.name).filter((name) => name === 'RuntimeVolumeProvisioningTask');
+
 const configWith = ({
 	pruneData = true,
 	useWorkflowPublicationService = true,
@@ -23,6 +26,8 @@ const configWith = ({
 	diagnosticsEnabled = true,
 	historyPruneTimeHours = -1,
 	dbType = 'postgresdb',
+	codeTasksBackend = 'task-runners',
+	volumePublisherApiKey = '',
 } = {}) =>
 	mock<GlobalConfig>({
 		executions: { pruneData },
@@ -32,6 +37,10 @@ const configWith = ({
 		workflowHistory: { pruneTime: historyPruneTimeHours },
 		workflowHistoryCompaction: { trimmingMinimumAgeDays: 6 },
 		database: { type: dbType as GlobalConfig['database']['type'] },
+		codeExecution: {
+			backend: codeTasksBackend as GlobalConfig['codeExecution']['backend'],
+			sandbox: { volumePublisherApiKey },
+		},
 	});
 
 it('should return every main task when all features are on', async () => {
@@ -92,4 +101,21 @@ it('should leave out the statistics rollup when the database is not Postgres', a
 	const tasks = await mainSystemTasks(configWith({ dbType: 'sqlite' }));
 
 	expect(tasks).not.toContain(WorkflowStatisticsRollupTask);
+});
+
+it('should add the runtime volume task when the sandbox backend has a volume publisher key', async () => {
+	const tasks = await mainSystemTasks(
+		configWith({ codeTasksBackend: 'sandbox', volumePublisherApiKey: 'publisher-key' }),
+	);
+
+	expect(runtimeVolumeTaskNames(tasks)).toEqual(['RuntimeVolumeProvisioningTask']);
+});
+
+it.each([
+	{ codeTasksBackend: 'sandbox', volumePublisherApiKey: '' },
+	{ codeTasksBackend: 'task-runners', volumePublisherApiKey: 'publisher-key' },
+])('should leave out the runtime volume task with %o', async (codeExecution) => {
+	const tasks = await mainSystemTasks(configWith(codeExecution));
+
+	expect(runtimeVolumeTaskNames(tasks)).toEqual([]);
 });

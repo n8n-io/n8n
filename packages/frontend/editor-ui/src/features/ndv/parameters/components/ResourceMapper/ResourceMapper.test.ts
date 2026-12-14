@@ -7,6 +7,7 @@ import {
 import type { MockedStore } from '@/__tests__/utils';
 import { mockedStore, waitAllPromises } from '@/__tests__/utils';
 import ResourceMapper from './ResourceMapper.vue';
+import merge from 'lodash/merge';
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import type { MockInstance } from 'vitest';
@@ -22,6 +23,7 @@ import {
 } from './ResourceMapper.test.constants';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import {
+	NodeVersionNewParameterKey,
 	ResourceMapperRefreshEmptySchemaKey,
 	ResourceMapperSchemaAutoRefreshKey,
 } from '@/app/constants';
@@ -61,6 +63,71 @@ describe('ResourceMapper.vue', () => {
 		expect(
 			getByTestId('mapping-fields-container').querySelectorAll('.parameter-input').length,
 		).toBe(MAPPING_COLUMNS_RESPONSE.fields.length);
+	});
+
+	it('shows the new tag when the node version added the parameter', async () => {
+		const tagged = renderComponent({
+			global: {
+				provide: {
+					[NodeVersionNewParameterKey as symbol]: (path: string) => path === 'parameters.columns',
+				},
+			},
+		});
+		await waitAllPromises();
+		expect(tagged.getByTestId('mapping-mode-select')).toContainElement(
+			tagged.getByTestId('parameter-new-tag'),
+		);
+		tagged.unmount();
+
+		const other = renderComponent({
+			global: {
+				provide: {
+					[NodeVersionNewParameterKey as symbol]: (path: string) => path === 'parameters.other',
+				},
+			},
+		});
+		await waitAllPromises();
+		expect(other.queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
+	});
+
+	it('shows the new tag on the values label when auto-map is off', async () => {
+		const { getByTestId } = renderComponent({
+			props: {
+				...DEFAULT_SETUP.props,
+				parameter: merge({}, DEFAULT_SETUP.props?.parameter, {
+					typeOptions: { resourceMapper: { supportAutoMap: false } },
+				}),
+			},
+			global: {
+				provide: {
+					[NodeVersionNewParameterKey as symbol]: (path: string) => path === 'parameters.columns',
+				},
+			},
+		});
+		await waitAllPromises();
+		expect(getByTestId('mapping-fields-container')).toContainElement(
+			getByTestId('parameter-new-tag'),
+		);
+	});
+
+	it('shows no new tag when there is no label to carry it (empty notice)', async () => {
+		fetchFieldsSpy.mockResolvedValueOnce({ fields: [], emptyFieldsNotice: 'Nothing here' });
+		const { getByTestId, queryByTestId } = renderComponent({
+			props: {
+				...DEFAULT_SETUP.props,
+				parameter: merge({}, DEFAULT_SETUP.props?.parameter, {
+					typeOptions: { resourceMapper: { supportAutoMap: false } },
+				}),
+			},
+			global: {
+				provide: {
+					[NodeVersionNewParameterKey as symbol]: (path: string) => path === 'parameters.columns',
+				},
+			},
+		});
+		await waitAllPromises();
+		expect(getByTestId('empty-fields-notice')).toBeInTheDocument();
+		expect(queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
 	});
 
 	it('renders an input for url fields', async () => {

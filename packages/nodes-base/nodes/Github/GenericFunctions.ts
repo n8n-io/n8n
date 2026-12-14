@@ -9,7 +9,87 @@ import type {
 	RequestPath,
 	WithRequestTarget,
 } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError, requestPath, requestUrl } from 'n8n-workflow';
+import { deepCopy, NodeApiError, NodeOperationError, requestPath, requestUrl } from 'n8n-workflow';
+
+import { pullRequestCache } from './pull-request-cache';
+
+const PULL_REQUEST_ENDPOINT_REGEX = /^\/repos\/[^/]+\/[^/]+\/pulls(?:\/\d+)?$/;
+
+async function fetchPullRequestWithCache(
+	this: IHookFunctions | IExecuteFunctions | ILoadOptionsFunctions,
+	credentialType: string,
+	credentialId: string,
+	options: WithRequestTarget<IRequestOptions, 'uri'>,
+	resolveWithFullResponse: boolean,
+): Promise<unknown> {
+	const key = JSON.stringify([
+		credentialType,
+		credentialId,
+		options.uri.value,
+		options.qs,
+		options.headers,
+	]);
+	const cached = pullRequestCache.get(key);
+	if (cached) {
+		options.headers = { ...options.headers, 'If-None-Match': cached.etag };
+	}
+	options.resolveWithFullResponse = true;
+	options.acceptedStatusCodes = cached ? [304] : undefined;
+
+	const response: {
+		statusCode: number;
+		headers: IDataObject;
+		body: IDataObject | IDataObject[];
+	} = await this.helpers.requestWithAuthentication.call(this, credentialType, options);
+
+	if (response.statusCode === 304 && cached) {
+		// Prefer live 304 headers (e.g. updated Link pagination headers) and fall back to cached ones.
+		const liveHeaders = response.headers
+			? Object.fromEntries(
+					Object.entries(response.headers).filter(([, value]) => value !== undefined),
+				)
+			: {};
+		const nextEtag =
+			typeof liveHeaders.etag === 'string' && liveHeaders.etag.length > 0
+				? liveHeaders.etag
+				: cached.etag;
+		const mergedHeaders: IDataObject = {
+			...cached.headers,
+			...liveHeaders,
+			etag: nextEtag,
+		};
+
+		if (Object.keys(liveHeaders).length > 0) {
+			pullRequestCache.updateMetadata(key, cached, nextEtag, mergedHeaders);
+		}
+
+		if (!resolveWithFullResponse) {
+			return deepCopy(cached.body);
+		}
+
+		return deepCopy({
+			statusCode: 200,
+			headers: mergedHeaders,
+			body: cached.body,
+		});
+	}
+
+	if (
+		response.statusCode === 200 &&
+		typeof response.headers?.etag === 'string' &&
+		response.headers.etag.length > 0
+	) {
+		pullRequestCache.set(key, {
+			etag: response.headers.etag,
+			headers: response.headers,
+			body: response.body,
+		});
+	} else {
+		pullRequestCache.delete(key);
+	}
+
+	return resolveWithFullResponse ? response : response.body;
+}
 
 /**
  * Make an API request to Github
@@ -53,7 +133,23 @@ export async function githubApiRequest(
 			Object.assign(options, option);
 		}
 
-		return await this.helpers.requestWithAuthentication.call(this, credentialType, options);
+		const isPrRequest =
+			method === 'GET' &&
+			options.json !== false &&
+			PULL_REQUEST_ENDPOINT_REGEX.test(String(endpoint));
+		const credentialId = isPrRequest ? this.getNode().credentials?.[credentialType]?.id : undefined;
+
+		if (!credentialId) {
+			return await this.helpers.requestWithAuthentication.call(this, credentialType, options);
+		}
+
+		return await fetchPullRequestWithCache.call(
+			this,
+			credentialType,
+			credentialId,
+			options,
+			Boolean(option.resolveWithFullResponse),
+		);
 	} catch (error) {
 		throw new NodeApiError(this.getNode(), error as JsonObject);
 	}

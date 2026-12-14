@@ -15,7 +15,11 @@ import type {
 	StatusResult,
 } from 'simple-git';
 
-import { buildHttpsGitConfig, buildSshCommand } from '@/modules/promotions.ee/promotions-git.utils';
+import {
+	buildHttpsGitConfig,
+	buildSshCommand,
+	HTTPS_GIT_ALLOW_CONFIG,
+} from '@/modules/promotions.ee/promotions-git.utils';
 import { OwnershipService } from '@/services/ownership.service';
 
 import {
@@ -123,6 +127,7 @@ export class SourceControlGitService {
 			baseDir: gitFolder,
 			binary: 'git',
 			config: ['core.symlinks=false'],
+			allowConfig: ['core.symlinks'],
 			maxConcurrentProcesses: 6,
 			trimmed: false,
 		};
@@ -138,7 +143,7 @@ export class SourceControlGitService {
 			const httpsGitOptions = {
 				...this.gitOptions,
 				config,
-				unsafe: { allowUnsafeCredentialHelper: true },
+				allowConfig: [...(this.gitOptions.allowConfig ?? []), ...HTTPS_GIT_ALLOW_CONFIG],
 				allowEnvironment: ['GIT_TERMINAL_PROMPT'],
 			};
 
@@ -157,7 +162,6 @@ export class SourceControlGitService {
 			// This is safe because the command is constructed internally above, not from user input.
 			this.git = simpleGit({
 				...this.gitOptions,
-				unsafe: { allowUnsafeSshCommand: true },
 				allowEnvironment: ['GIT_SSH_COMMAND', 'GIT_TERMINAL_PROMPT'],
 			})
 				.env('GIT_SSH_COMMAND', sshCommand)

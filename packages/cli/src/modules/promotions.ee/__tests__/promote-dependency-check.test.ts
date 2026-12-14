@@ -55,7 +55,6 @@ function check(over: Partial<PromoteDependencyFacts>) {
 		readableCredentialIds: new Set(),
 		readableWorkflowIds: new Set(),
 		variables: [],
-		stopsOnWorkflowOutsideExport: false,
 		...over,
 	});
 }
@@ -73,7 +72,6 @@ describe('checkPromoteDependencies', () => {
 						code: 'missing-on-source',
 						id: 'C',
 						name: 'CRM key',
-						blocking: false,
 						consumers: CONSUMERS,
 					},
 				],
@@ -220,7 +218,6 @@ describe('checkPromoteDependencies', () => {
 						code: 'missing-on-source',
 						id: 'sub',
 						name: 'Notify',
-						blocking: false,
 						consumers: CONSUMERS,
 					},
 				],
@@ -334,7 +331,6 @@ describe('checkPromoteDependencies', () => {
 						kind: 'variable',
 						code: 'missing-on-source',
 						name: 'region',
-						blocking: false,
 						consumers: CONSUMERS,
 					},
 				],
@@ -387,34 +383,28 @@ describe('checkPromoteDependencies', () => {
 		});
 	});
 
-	describe('an instance Promote', () => {
-		const manifest = exportOf({
-			credentials: [credentialRow],
-			workflows: [workflowRow, { id: 'gone', usedBy: usedBy('wf') }],
-			variables: [{ name: 'region', usedBy: usedBy('wf') }],
+	it('never stops the Promote on an entry, and gives a warning no `blocking`', () => {
+		const result = check({
+			manifest: exportOf({
+				credentials: [credentialRow],
+				workflows: [workflowRow, { id: 'gone', usedBy: usedBy('wf') }],
+				variables: [{ name: 'region', usedBy: usedBy('wf') }],
+			}),
+			credentialOwners: new Map([['C', PERSONAL_OWNER]]),
+			workflowOwners: new Map([['sub', PERSONAL_OWNER]]),
 		});
 
-		it('stops only on a workflow that the export does not hold', () => {
-			const result = check({
-				manifest,
-				credentialOwners: new Map([['C', PERSONAL_OWNER]]),
-				workflowOwners: new Map([['sub', PERSONAL_OWNER]]),
-				stopsOnWorkflowOutsideExport: true,
-			});
-
-			expect(
-				result.missingDependencies.map(({ kind, id, blocking }) => ({ kind, id, blocking })),
-			).toEqual([
-				{ kind: 'credential', id: 'C', blocking: false },
-				{ kind: 'workflow', id: 'sub', blocking: true },
-			]);
-			expect(result.warnings.map(({ kind, name, blocking }) => ({ kind, name, blocking }))).toEqual(
-				[
-					{ kind: 'variable', name: 'region', blocking: false },
-					{ kind: 'workflow', name: 'gone', blocking: true },
-				],
-			);
-		});
+		expect(
+			result.missingDependencies.map(({ kind, id, blocking }) => ({ kind, id, blocking })),
+		).toEqual([
+			{ kind: 'credential', id: 'C', blocking: false },
+			{ kind: 'workflow', id: 'sub', blocking: false },
+		]);
+		expect(result.warnings.map(({ kind, name }) => ({ kind, name }))).toEqual([
+			{ kind: 'variable', name: 'region' },
+			{ kind: 'workflow', name: 'gone' },
+		]);
+		for (const warning of result.warnings) expect(warning).not.toHaveProperty('blocking');
 	});
 
 	it('groups the consumers by project, and sorts the workflows by id', () => {

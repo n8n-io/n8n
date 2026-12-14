@@ -1007,6 +1007,36 @@ describe('OidcService', () => {
 			);
 			expect(provisioningService.provisionExpressionMappedRolesForUser).not.toHaveBeenCalled();
 		});
+
+		it('passes a single-string project role claim to provisionProjectRolesForUser', async () => {
+			const claimsWithSingleProjectRole = {
+				...claims,
+				n8n_projects: 'project-1:editor',
+			};
+			vi.mocked(client.authorizationCodeGrant).mockResolvedValue({
+				access_token: 'valid-access-token',
+				token_type: 'bearer',
+				claims: () => claimsWithSingleProjectRole,
+			} as unknown as client.TokenEndpointResponse & client.TokenEndpointResponseHelpers);
+			provisioningService.isExpressionMappingEnabled = vi.fn().mockResolvedValue(false);
+			provisioningService.getConfig = vi.fn().mockResolvedValue({
+				scopesInstanceRoleClaimName: 'n8n_instance_role',
+				scopesProjectsRolesClaimName: 'n8n_projects',
+			});
+			provisioningService.provisionInstanceRoleForUser = vi.fn().mockResolvedValue(undefined);
+			provisioningService.provisionProjectRolesForUser = vi.fn().mockResolvedValue(undefined);
+			authIdentityRepository.findOne = vi.fn().mockResolvedValue({ user });
+
+			const callbackUrl = new URL('https://example.com/callback');
+			const storedState = oidcService.generateState().signed;
+			const storedNonce = oidcService.generateNonce().signed;
+			await oidcService.loginUser(callbackUrl, storedState, storedNonce);
+
+			expect(provisioningService.provisionProjectRolesForUser).toHaveBeenCalledWith(
+				user.id,
+				'project-1:editor',
+			);
+		});
 	});
 
 	describe('createProxyAwareConfiguration', () => {

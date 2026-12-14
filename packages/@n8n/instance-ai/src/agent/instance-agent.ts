@@ -7,6 +7,7 @@ import {
 } from '@n8n/agents';
 import { SPLIT_BUILDER_TOOLS } from '@n8n/api-types';
 
+import { applyAgentOutputLimit } from './apply-agent-output-limit';
 import { applyAgentThinking } from './apply-agent-thinking';
 import {
 	addSafeMcpTools,
@@ -273,6 +274,7 @@ export async function createInstanceAgent(
 	if (options.thinkingEnabled !== false) {
 		applyAgentThinking(agent, modelId);
 	}
+	applyAgentOutputLimit(agent, modelId, options.maxOutputTokens);
 	if (hasDeferrableTools) {
 		// Tool catalog mode keeps the toolset fixed for the whole run, so the prompt cache
 		// survives, and a deferred tool costs one call_tool call instead of a load step.

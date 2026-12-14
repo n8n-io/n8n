@@ -93,7 +93,8 @@ async function mergeIntoEmbeddedSettings(
 				if (source === undefined) return target;
 				if (!isObject(target) || !isObject(source)) return source;
 				for (const [name, value] of Object.entries(source)) {
-					target[name] = merge(target[name], value);
+					if (name === '__proto__' || name === 'constructor' || name === 'prototype') continue;
+					target[name] = merge(Object.hasOwn(target, name) ? target[name] : undefined, value);
 				}
 				return target;
 			};

@@ -5,6 +5,7 @@ import {
 	AGENT_SKILL_REFERENCES_TOTAL_MAX_LENGTH,
 } from '@n8n/api-types';
 import { Container } from '@n8n/di';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { sha256 } from '@n8n/utils/sha256';
 import nock from 'nock';
 
@@ -120,6 +121,34 @@ describe('GitHubSkillSourceClient', () => {
 	});
 
 	describeSkillSourceClientContract(() => contractSubject(false));
+
+	it('can import a repository while two catalog previews are waiting for GitHub', async () => {
+		github.stop();
+		const release = createDeferredPromise();
+		const previews = nock('https://raw.githubusercontent.com')
+			.get(/\/acme\/skills\/.+\.md$/)
+			.twice()
+			.reply(200, async () => {
+				await release.promise;
+				return 'Preview';
+			});
+		github.start();
+		const url = 'https://github.com/acme/skills';
+		const sha = github.push('acme/skills', { 'example/SKILL.md': skillMd('example') });
+		const locator = await client.parseLocator(url);
+		const reads = Promise.all(
+			['SKILL.md', 'guide.md'].map(async (path) => await client.readPublicFile(url, sha, path)),
+		);
+		try {
+			await vi.waitFor(() => expect(previews.isDone()).toBe(true));
+			const discovery = client.discover(locator);
+			await vi.waitFor(() => expect(github.requests.archives).toBe(1));
+			expect((await discovery).items).toHaveLength(1);
+		} finally {
+			release.resolve();
+			await reads;
+		}
+	});
 
 	describe('commit details', () => {
 		it.each([undefined, tokenAuth])(

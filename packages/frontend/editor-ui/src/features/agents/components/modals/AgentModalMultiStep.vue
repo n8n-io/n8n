@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import type { SlotAgentModalMultiStepProps } from '@n8n/frontend-module-sdk';
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, provide, ref, watch } from 'vue';
+
+import AgentPersonalisationIcon from '@/features/agents/components/AgentPersonalisationIcon.vue';
+import { TOOL_ICON_AVATAR_RENDERER_KEY } from '@/features/shared/toolsConnection/types';
 
 import AgentModal from './AgentModal.vue';
 
@@ -25,6 +28,8 @@ const props = withDefaults(defineProps<SlotAgentModalMultiStepProps>(), {
 	trapFocus: true,
 	disableOutsidePointerEvents: true,
 });
+
+provide(TOOL_ICON_AVATAR_RENDERER_KEY, AgentPersonalisationIcon);
 
 const emit = defineEmits<{
 	'update:open': [value: boolean];

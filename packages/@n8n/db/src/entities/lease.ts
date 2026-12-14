@@ -34,6 +34,9 @@ export class Lease extends WithTimestamps {
 	@DateTimeColumn({ nullable: true })
 	revokedAt: Date | null;
 
+	@DateTimeColumn({ nullable: true })
+	removedAt: Date | null;
+
 	@Column({ type: 'int', default: 0 })
 	failedStartAttempts: number;
 

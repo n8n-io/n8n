@@ -128,13 +128,22 @@ describe('UserService', () => {
 				mfaEnabled: false,
 				mfaSecret: 'test',
 				mfaRecoveryCodes: ['test'],
+				sessionGeneration: 2,
 				updatedAt: new Date(),
 				authIdentities: [],
 				role: GLOBAL_MEMBER_ROLE,
 			});
 
 			type MaybeSensitiveProperties = Partial<
-				Pick<Person, 'password' | 'updatedAt' | 'authIdentities' | 'mfaSecret' | 'mfaRecoveryCodes'>
+				Pick<
+					Person,
+					| 'password'
+					| 'updatedAt'
+					| 'authIdentities'
+					| 'mfaSecret'
+					| 'mfaRecoveryCodes'
+					| 'sessionGeneration'
+				>
 			>;
 
 			// to prevent typechecking from blocking assertions
@@ -145,6 +154,7 @@ describe('UserService', () => {
 			expect(publicUser.authIdentities).toBeUndefined();
 			expect(publicUser.mfaSecret).toBeUndefined();
 			expect(publicUser.mfaRecoveryCodes).toBeUndefined();
+			expect(publicUser.sessionGeneration).toBeUndefined();
 		});
 
 		it('returns only the public fields of a service account', async () => {
@@ -1295,6 +1305,16 @@ describe('UserService', () => {
 			);
 		});
 
+		it('runs the user.deleted hook for a person', async () => {
+			await userService.deleteUser(actor, userToDelete.id);
+
+			expect(externalHooks.run).toHaveBeenCalledWith('user.deleted', [expect.anything()]);
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'user-deleted',
+				expect.objectContaining({ targetUserKind: 'person' }),
+			);
+		});
+
 		it('emits no login id on user-deleted without an operation context', async () => {
 			await userService.deleteUser(actor, userToDelete.id);
 
@@ -1312,15 +1332,35 @@ describe('UserService', () => {
 				userRepository.findByIdWithRole.mockResolvedValue(serviceAccount);
 			});
 
-			it('deletes a service account that no agent acts as', async () => {
-				await userService.deleteUser(actor, serviceAccount.id);
+			// A service account is deleted only as a service account, with its own scope and event.
+			it('refuses a service account that no agent acts as, and changes nothing', async () => {
+				const result = userService.deleteUser(actor, serviceAccount.id);
 
+				await expect(result).rejects.toThrow(BadRequestError);
+				await expect(result).rejects.toThrow('This account is a service account');
 				expect(serviceAccountUsage.findAgent).toHaveBeenCalledWith(serviceAccount.id);
-				expect(userRepository.deleteAccount).toHaveBeenCalledWith(
+				expect(ownershipTransferService.transferAllResources).not.toHaveBeenCalled();
+				expect(transactions.run).not.toHaveBeenCalled();
+			});
+
+			it('marks the internal event as a service account and runs no hook for people', async () => {
+				await userService.deleteServiceAccount(
+					actor,
 					serviceAccount.id,
-					personalProject.id,
-					expect.anything(),
+					undefined,
+					{},
+					{
+						cleanUp: async () => {},
+						deleteInTransaction: async () => {},
+					},
 				);
+
+				// Modules still clean up after the account; audit and telemetry skip it.
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'user-deleted',
+					expect.objectContaining({ targetUserId: serviceAccount.id, targetUserKind: 'service' }),
+				);
+				expect(externalHooks.run).not.toHaveBeenCalledWith('user.deleted', expect.anything());
 			});
 
 			it('rejects the service account of an agent and changes nothing', async () => {
@@ -1412,6 +1452,7 @@ describe('UserService', () => {
 					publicApi: false,
 					targetUserOldStatus: 'active',
 					targetUserId: userToDelete.id,
+					targetUserKind: 'person',
 					migrationStrategy: 'delete_data',
 					migrationUserId: undefined,
 				});

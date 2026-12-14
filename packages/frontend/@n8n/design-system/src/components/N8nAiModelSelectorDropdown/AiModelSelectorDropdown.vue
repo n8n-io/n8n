@@ -141,8 +141,8 @@ defineExpose({
 						<N8nBadge
 							v-else-if="restrictedLabel"
 							variant="danger"
-							size="small"
-							:class="$style.credsBadge"
+							size="xxsmall"
+							:class="$style.badge"
 							data-test-id="ai-model-selector-restricted-badge"
 						>
 							{{ restrictedLabel }}
@@ -150,8 +150,8 @@ defineExpose({
 						<N8nBadge
 							v-else-if="credentialsMissing"
 							variant="danger"
-							size="small"
-							:class="$style.credsBadge"
+							size="xxsmall"
+							:class="$style.badge"
 						>
 							{{ resolvedCredentialsMissingLabel }}
 						</N8nBadge>
@@ -409,11 +409,6 @@ defineExpose({
 
 .badge {
 	flex-shrink: 0;
-}
-
-.credsBadge {
-	flex-shrink: 0;
-	transform: translateY(-1px);
 }
 
 .loading {
