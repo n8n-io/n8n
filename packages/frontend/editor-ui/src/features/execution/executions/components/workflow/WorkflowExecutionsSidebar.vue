@@ -330,7 +330,8 @@ const goToUpgrade = () => {
 }
 
 .filterNote {
-	margin: var(--spacing--2xs) var(--spacing--md) var(--spacing--xs) 0;
+	margin-block: var(--spacing--2xs) var(--spacing--xs);
+	margin-inline: 0 var(--spacing--md);
 }
 
 .executionList {
