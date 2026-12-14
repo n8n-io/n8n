@@ -234,7 +234,7 @@ import type {
 } from './turn-setup/assistant-turn-overrides';
 import { DataTableRepository, DataTableService } from '@n8n/backend-module-data-table';
 
-import { SkillsGate, SkillSyncFlagGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
+import { SkillsGate, SkillSyncGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import {
 	MCP_REGISTRY_PACKAGE_NAME,
 	getMcpRegistryCredentialOptions,
@@ -950,8 +950,7 @@ export class InstanceAiAdapterService {
 			if (userFlags.status === 'fulfilled') flags = userFlags.value;
 			workflowsInSkillsEnabled =
 				workflowsInSkillsFlag.status === 'fulfilled' && workflowsInSkillsFlag.value;
-			// Reuse the assignments already fetched for this turn.
-			skillSourcesEnabled = Container.get(SkillSyncFlagGate).isEnabledForFlags(flags);
+			skillSourcesEnabled = Container.get(SkillSyncGate).isEnabled;
 		} catch {
 			// Leave unreadable flags unassigned.
 		}

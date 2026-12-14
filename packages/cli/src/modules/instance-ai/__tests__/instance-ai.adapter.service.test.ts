@@ -2061,7 +2061,7 @@ import { OtelTestProvider } from '@/modules/otel/__tests__/support/otel-test-pro
 import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
 import { InstanceAiBuilderDelegateAdapterService } from '../instance-ai-builder-delegate.adapter';
 import { InstanceAiSkillsAdapterService } from '../instance-ai-skills.adapter';
-import { SkillsGate, SkillSyncFlagGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
+import { SkillsGate, SkillSyncGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { WorkflowEngineDefaults } from '@/workflows/workflow-engine-defaults';
@@ -9491,12 +9491,16 @@ describe('resolveExperimentGates', () => {
 		const getFeatureFlags = vi.fn().mockResolvedValue(flags);
 		getFeatureFlagForInstance.mockReset();
 		// One stub for every token: the PostHog client, the module registry, and the flag gate.
-		vi.spyOn(Container, 'get').mockReturnValue({
-			getFeatureFlags,
-			getFeatureFlagForInstance,
-			isActive: () => true,
-			isEnabled: vi.fn().mockResolvedValue(customMcpServers),
-		});
+		vi.spyOn(Container, 'get').mockImplementation((token: unknown) =>
+			token === SkillSyncGate
+				? { isEnabled: false }
+				: {
+						getFeatureFlags,
+						getFeatureFlagForInstance,
+						isActive: () => true,
+						isEnabled: vi.fn().mockResolvedValue(customMcpServers),
+					},
+		);
 		return getFeatureFlags;
 	}
 
@@ -9538,26 +9542,21 @@ describe('resolveExperimentGates', () => {
 		expect(getFeatureFlagForInstance).not.toHaveBeenCalled();
 	});
 
-	it.each([true, false])(
-		'reads skill sources %s from the Skill Sync gate, with the flags of the turn',
-		async (enabled) => {
-			const flags = { [INSTANCE_AI_NODE_USAGE_FLAG]: true };
-			const getFeatureFlags = vi.fn().mockResolvedValue(flags);
-			getFeatureFlagForInstance.mockReset().mockResolvedValue(false);
-			const isEnabledForFlags = vi.fn().mockReturnValue(enabled);
-			vi.spyOn(Container, 'get').mockImplementation((token: unknown) =>
-				token === SkillSyncFlagGate
-					? { isEnabledForFlags }
-					: { getFeatureFlags, getFeatureFlagForInstance },
-			);
+	it.each([true, false])('reads skill sources %s from the Skill Sync gate', async (enabled) => {
+		const flags = { [INSTANCE_AI_NODE_USAGE_FLAG]: true };
+		const getFeatureFlags = vi.fn().mockResolvedValue(flags);
+		getFeatureFlagForInstance.mockReset().mockResolvedValue(false);
+		vi.spyOn(Container, 'get').mockImplementation((token: unknown) =>
+			token === SkillSyncGate
+				? { isEnabled: enabled }
+				: { getFeatureFlags, getFeatureFlagForInstance },
+		);
 
-			const gates = await createAdapter().resolveExperimentGates(user);
+		const gates = await createAdapter().resolveExperimentGates(user);
 
-			expect(isEnabledForFlags).toHaveBeenCalledWith(flags);
-			expect(gates.skillSourcesEnabled).toBe(enabled ? true : undefined);
-			expect(getFeatureFlags).toHaveBeenCalledTimes(1);
-		},
-	);
+		expect(gates.skillSourcesEnabled).toBe(enabled ? true : undefined);
+		expect(getFeatureFlags).toHaveBeenCalledTimes(1);
+	});
 
 	it.each([true, false])('reads workflows in skills %s from its flag gate', async (enabled) => {
 		const getFeatureFlags = vi.fn().mockResolvedValue({});
@@ -9566,7 +9565,7 @@ describe('resolveExperimentGates', () => {
 		vi.spyOn(Container, 'get').mockImplementation((token: unknown) =>
 			token === WorkflowsInSkillsFlagGate
 				? { isEnabled }
-				: { getFeatureFlags, getFeatureFlagForInstance, isEnabledForFlags: () => false },
+				: { getFeatureFlags, getFeatureFlagForInstance, isEnabled: false },
 		);
 
 		const gates = await createAdapter().resolveExperimentGates(user);
