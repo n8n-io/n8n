@@ -159,11 +159,7 @@ afterEach(() => {
 	}
 });
 
-<<<<<<< HEAD
 loadLanguage('en', englishBaseText as unknown as LocaleMessages);
-=======
-loadLanguage('en', englishBaseText);
 
 // A test has no engine setting, so its expressions run on the legacy engine.
 await loadLegacyExpressionEvaluator();
->>>>>>> db1b0da24 (refactor(editor): Load the legacy expression evaluator when the instance selects the legacy engine (#47346))
