@@ -121,11 +121,12 @@ describe('AgentBackgroundJobRepository', () => {
 		};
 		await repository.insertWorkflowJobOrGetExisting(request, {});
 		const noExpiryId = uuid();
+		const noExpiryExecutionId = uuid();
 		await repository.insertWorkflowJobOrGetExisting(
 			{
 				...request,
 				id: noExpiryId,
-				childExecutionId: uuid(),
+				childExecutionId: noExpiryExecutionId,
 				timeoutAt: undefined,
 			},
 			{},
@@ -141,6 +142,17 @@ describe('AgentBackgroundJobRepository', () => {
 				{},
 			),
 		).toMatchObject({ inserted: false, existing: { id: request.id, timeoutAt } });
+		expect(
+			await repository.insertWorkflowJobOrGetExisting(
+				{
+					...request,
+					id: uuid(),
+					childExecutionId: noExpiryExecutionId,
+					timeoutAt: new Date(now.getTime() + 60_000),
+				},
+				{},
+			),
+		).toMatchObject({ inserted: false, existing: { id: noExpiryId, timeoutAt: null } });
 		await insertJob({
 			id: uuid(),
 			parentThreadId: request.parentThreadId,
@@ -305,6 +317,15 @@ describe('AgentBackgroundJobRepository', () => {
 		).toBe(false);
 		expect(await repository.releasePausedResume(ids[1], agentId, timeoutAt, {})).toBe(false);
 		const missingThreadId = uuid();
+		const orphanPausedId = uuid();
+		await insertJob({
+			id: orphanPausedId,
+			parentThreadId: missingThreadId,
+			status: 'paused',
+			pauseRequestId: agentId,
+			result: 'Saved progress',
+			notifiedAt: new Date(),
+		});
 		await expect(
 			repository.insertSubAgentJobIfCapacity(
 				{ ...jobs[0], id: uuid(), parentThreadId: missingThreadId },
@@ -313,8 +334,45 @@ describe('AgentBackgroundJobRepository', () => {
 			),
 		).rejects.toThrow('Session not found');
 		expect(
-			await repository.reservePausedGroup(missingThreadId, agentId, ids, timeoutAt, 5, {}),
+			await repository.reservePausedGroup(
+				missingThreadId,
+				agentId,
+				[orphanPausedId],
+				timeoutAt,
+				5,
+				{},
+			),
 		).toBe('changed');
+		expect((await repository.findById(orphanPausedId, {}))?.status).toBe('paused');
+	});
+
+	it('finds a workflow job by its child execution ID', async () => {
+		const firstId = uuid();
+		const secondId = uuid();
+		const firstExecutionId = uuid();
+		const secondExecutionId = uuid();
+		await insertJob({
+			id: firstId,
+			parentThreadId: 'thread-1',
+			kind: 'workflow',
+			status: 'running',
+			childExecutionId: firstExecutionId,
+			settledAt: null,
+		});
+		await insertJob({
+			id: secondId,
+			parentThreadId: 'thread-1',
+			kind: 'workflow',
+			status: 'running',
+			childExecutionId: secondExecutionId,
+			settledAt: null,
+		});
+
+		expect(await repository.findWorkflowJobByExecutionId(secondExecutionId, {})).toMatchObject({
+			id: secondId,
+			childExecutionId: secondExecutionId,
+		});
+		expect(await repository.findWorkflowJobByExecutionId(uuid(), {})).toBeNull();
 	});
 
 	it('filters running jobs by kind or returns all running jobs when kind is omitted', async () => {
@@ -409,6 +467,12 @@ describe('AgentBackgroundJobRepository', () => {
 				timeoutAt,
 				notifiedAt: null,
 			});
+			await repository.markApprovalDelivered(id, expiredRunId, state, {});
+			expect((await repository.findById(id, {}))?.notifiedAt).toBeNull();
+			await repository.markApprovalDelivered(id, runId, '{"status":"other"}', {});
+			expect((await repository.findById(id, {}))?.notifiedAt).toBeNull();
+			await repository.markApprovalDelivered(id, runId, state, {});
+			expect((await repository.findById(id, {}))?.notifiedAt).toBeInstanceOf(Date);
 		} finally {
 			await checkpoints.delete(expiredRunId);
 			await checkpoints.delete(runId);

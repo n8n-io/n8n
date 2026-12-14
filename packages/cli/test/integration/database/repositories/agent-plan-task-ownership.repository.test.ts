@@ -228,7 +228,26 @@ describe('Plan task ownership and continuation', () => {
 			agentName: 'Child',
 		});
 		const nested = await register(0, child.id, true);
+		const nestedWorkflowId = randomUUID();
+		expect(
+			await jobs.insertWorkflowJobOrGetExisting(
+				{
+					id: nestedWorkflowId,
+					kind: 'workflow',
+					parentAgentId: agentId,
+					parentThreadId: child.id,
+					parentResourceId: 'test',
+					parentPrincipalHash: 'principal',
+					title: 'Child workflow',
+					childExecutionId: randomUUID(),
+					workflowId: randomUUID(),
+					planTask: ref(),
+				},
+				{},
+			),
+		).toEqual({ inserted: true });
 		await db.getRepository(AgentBackgroundJob).update(nested.id, { status: 'failed' });
+		await db.getRepository(AgentBackgroundJob).update(nestedWorkflowId, { status: 'failed' });
 
 		expect((await snapshot()).data.items[0]).toMatchObject({
 			jobId: owner.id,
