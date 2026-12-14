@@ -338,7 +338,7 @@ function onCreateFallbackCredential() {
 
 <template>
 	<N8nItem
-		:class="shared.agentItem"
+		:class="[shared.agentItem, $style.webSearchItem]"
 		:title="i18n.baseText('agents.builder.advanced.webSearch.label')"
 		:description="i18n.baseText('agents.builder.advanced.webSearch.hint')"
 		data-testid="agent-web-search-content"
@@ -505,5 +505,22 @@ function onCreateFallbackCredential() {
 
 .switchControl:not([data-disabled]) {
 	cursor: pointer;
+}
+
+@container agent-editor (max-width: 25rem) {
+	.webSearchItem.webSearchItem {
+		flex-wrap: wrap;
+
+		> [data-test-id='item-content'] {
+			padding-block-end: var(--spacing--2xs);
+		}
+
+		> [data-test-id='item-actions'] {
+			flex-basis: 100%;
+			max-width: 100%;
+			justify-content: flex-start;
+			padding-block-end: var(--spacing--sm);
+		}
+	}
 }
 </style>
