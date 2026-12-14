@@ -1,0 +1,22 @@
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym-mcp-test-chat.test.ts
+  h_8a472ace01776f 21,37,82-90,105-113,265-270,272-274,279,282,286,298-301,389,395,398,406-469,505-509,511-512,515,517,529-532,534,538,541-581
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym.test.ts
+  h_8a472ace01776f 28,163-232
+packages/cli/src/modules/agents/simulation/gym/packaged-ai-gym.ts
+  h_8a472ace01776f 1-8,51,55,59-60,62,64-74,110,158,160-161,165-170,172-173,198-200,224-227,238,256-258,291,304,311,314,346-350,357,387-407
+pnpm-lock.yaml
+  h_8a472ace01776f 365-366,5218,14476-14477,14482-14483,14488-14489,14494-14495,14500-14501,14506-14507,14512-14513,14518-14519,14524-14525,18972,19413,22247,32618,33393,33396,33399,33402,33405,33408,33411,33414,33417,33419-33426,45518,45522-45526,45551,45558-45568
+pnpm-workspace.yaml
+  h_8a472ace01776f 125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4b0f084c5ea183ede914cb56525976c65890a043",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

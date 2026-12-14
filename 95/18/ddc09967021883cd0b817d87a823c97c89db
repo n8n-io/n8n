@@ -1,0 +1,20 @@
+packages/@n8n/telemetry/src/__tests__/registry-checks.test.ts
+  h_8a472ace01776f 271-316
+packages/@n8n/telemetry/src/events/agents.ts
+  h_8a472ace01776f 316-332,1582-1601
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 496-498,500,506-512
+packages/cli/src/modules/agents/simulation/tool-simulation.contracts.ts
+  h_8a472ace01776f 14-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9518ddc09967021883cd0b817d87a823c97c89db",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

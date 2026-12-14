@@ -1,0 +1,21 @@
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowSettings/__tests__/WorkflowSettings.selfHealing.test.ts
+  s_da7415adab8896::t_22a4f27bf625a3 146
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowSettings/WorkflowSettings.vue
+  s_da7415adab8896::t_6e736eac794e39 387,390
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a9d8734a811bb643559f4a13d4c62406ad2c782c",
+  "prompts": {},
+  "sessions": {
+    "s_da7415adab8896": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "674efc70-6c47-49f6-a81d-8c4b1266bef2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

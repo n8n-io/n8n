@@ -1,0 +1,46 @@
+scripts/experimental/rig/src/env/managed.ts
+  s_9aa2f20de5bbe3::t_a80b443b8c6231 43
+scripts/experimental/rig/test/code-sandbox.test.ts
+  s_9aa2f20de5bbe3::t_b3ddac33c65804 107-118
+  s_9aa2f20de5bbe3::t_db80cb0c2a46f8 77
+  s_9aa2f20de5bbe3::t_cabb05cc9ea62b 24
+  s_88e44a9c9e1cc8::t_c3cdb0bab504c2 2-3,5,8-9,11-18,35-59,61-76,78-106,119-171
+  s_9aa2f20de5bbe3::t_87a988c47670e8 19-23
+  s_9aa2f20de5bbe3::t_64411826955177 25-34
+  s_9aa2f20de5bbe3::t_846acae200cd87 1
+  s_9aa2f20de5bbe3::t_33fa94cea1e5a6 4,6-7,10
+scripts/experimental/rig/README.md
+  s_88e44a9c9e1cc8::t_cd7805488ffa99 276-298
+scripts/experimental/rig/src/services/compose.ts
+  ai_agent 26,161-170,401-402
+scripts/experimental/rig/src/services/code-sandbox.ts
+  s_9aa2f20de5bbe3::t_e8795b61cd4395 92-93
+  s_88e44a9c9e1cc8::t_744ca2ec33ee71 1-91,94-114,131-142
+  s_9aa2f20de5bbe3::t_f99047de82be28 115-130
+scripts/experimental/rig/test/env-set.test.ts
+  s_9aa2f20de5bbe3::t_9f8715db55103c 88-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ced835c0325cf019d425649cd370d4826b6e54de",
+  "prompts": {},
+  "sessions": {
+    "s_88e44a9c9e1cc8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10cc96a1-a9d5-4f3b-8d16-9c381551fbdc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    },
+    "s_9aa2f20de5bbe3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80b2fa7b-568e-49b2-9cf3-8c1676e79ab4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

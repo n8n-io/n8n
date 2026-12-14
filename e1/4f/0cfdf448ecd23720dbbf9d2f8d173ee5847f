@@ -1,0 +1,476 @@
+.github/scripts/workflow-validation.test.mjs
+  h_52a137d26d774c 515
+.github/workflows/release-publish.yml
+  h_52a137d26d774c 115
+CHANGELOG.md
+  h_52a137d26d774c 1-33
+README.md
+  h_52a137d26d774c 2
+docker/AGENTS.md
+  h_52a137d26d774c 35,52-55
+docker/docker-bake.hcl
+  h_52a137d26d774c 44-46,160
+docker/images/n8n/Dockerfile.debian
+  h_52a137d26d774c 11-12,15,61,74-82,84
+docs/generated/postgres-schema/README.md
+  h_52a137d26d774c 131,1783,1786
+docs/generated/postgres-schema/public.oauth_clients.md
+  h_52a137d26d774c 82,85
+docs/generated/postgres-schema/public.oauth_refresh_tokens.md
+  h_52a137d26d774c 8,11,28,39,52,55
+docs/generated/postgres-schema/public.user.md
+  h_52a137d26d774c 444,447
+docs/generated/sqlite-schema/README.md
+  h_52a137d26d774c 130,393,1764,1767
+docs/generated/sqlite-schema/oauth_clients.md
+  h_52a137d26d774c 86,89
+docs/generated/sqlite-schema/oauth_refresh_tokens.md
+  h_52a137d26d774c 9,19,22,33-34,42,55,58
+docs/generated/sqlite-schema/user.md
+  h_52a137d26d774c 448,451
+package.json
+  h_52a137d26d774c 3
+packages/@n8n/agents/package.json
+  h_52a137d26d774c 3
+packages/@n8n/ai-node-sdk/package.json
+  h_52a137d26d774c 3
+packages/@n8n/ai-utilities/package.json
+  h_52a137d26d774c 3
+packages/@n8n/ai-workflow-builder.ee/package.json
+  h_52a137d26d774c 3
+packages/@n8n/api-types/package.json
+  h_52a137d26d774c 3
+packages/@n8n/api-types/src/agents/__tests__/update-agent.dto.test.ts
+  h_52a137d26d774c 89-113
+packages/@n8n/api-types/src/agents/dto.ts
+  h_52a137d26d774c 546-547
+packages/@n8n/api-types/src/dto/breaking-changes/export-rule-findings-request.dto.ts
+  h_52a137d26d774c 1-8
+packages/@n8n/api-types/src/dto/index.ts
+  h_52a137d26d774c 79
+packages/@n8n/backend-common/package.json
+  h_52a137d26d774c 3
+packages/@n8n/backend-network/package.json
+  h_52a137d26d774c 3
+packages/@n8n/backend-services/package.json
+  h_52a137d26d774c 3
+packages/@n8n/backend-test-utils/package.json
+  h_52a137d26d774c 3
+packages/@n8n/blob-storage/package.json
+  h_52a137d26d774c 3
+packages/@n8n/chat-hub/package.json
+  h_52a137d26d774c 3
+packages/@n8n/client-oauth2/package.json
+  h_52a137d26d774c 3
+packages/@n8n/config/package.json
+  h_52a137d26d774c 3
+packages/@n8n/config/src/configs/__tests__/expression-engine.config.test.ts
+  h_52a137d26d774c 28-60
+packages/@n8n/config/src/configs/expression-engine.config.ts
+  h_52a137d26d774c 99-102,105,108-110,113,116-118,122
+packages/@n8n/config/test/config.test.ts
+  h_52a137d26d774c 740-742
+packages/@n8n/create-node/package.json
+  h_52a137d26d774c 3
+packages/@n8n/db/package.json
+  h_52a137d26d774c 3
+packages/@n8n/db/src/migrations/common/1796373669700-TrackOAuthRefreshTokenRotation.ts
+  h_52a137d26d774c 1-72
+packages/@n8n/db/src/services/transaction.ts
+  h_52a137d26d774c 2,53-57
+packages/@n8n/decorators/package.json
+  h_52a137d26d774c 3
+packages/@n8n/engine/package.json
+  h_52a137d26d774c 3
+packages/@n8n/expression-runtime/README.md
+  h_52a137d26d774c 206-210
+packages/@n8n/expression-runtime/package.json
+  h_52a137d26d774c 3
+packages/@n8n/inbound-auth/package.json
+  h_52a137d26d774c 3
+packages/@n8n/instance-ai/package.json
+  h_52a137d26d774c 3
+packages/@n8n/mcp-apps/package.json
+  h_52a137d26d774c 3
+packages/@n8n/mcp-browser/package.json
+  h_52a137d26d774c 3
+packages/@n8n/node-cli/package.json
+  h_52a137d26d774c 3
+packages/@n8n/node-engine-compatibility/package.json
+  h_52a137d26d774c 3
+packages/@n8n/nodes-langchain/package.json
+  h_52a137d26d774c 3
+packages/@n8n/scheduler/package.json
+  h_52a137d26d774c 3
+packages/@n8n/task-runner/package.json
+  h_52a137d26d774c 3
+packages/@n8n/telemetry/package.json
+  h_52a137d26d774c 3
+packages/@n8n/telemetry/src/events/agents.ts
+  h_52a137d26d774c 1122-1150
+packages/@n8n/typeorm/package.json
+  h_52a137d26d774c 123
+packages/@n8n/typeorm/src/driver/postgres/PostgresDriver.ts
+  h_52a137d26d774c 1058-1069,1072
+packages/@n8n/typeorm/test/unit/postgres-driver-checkout.ts
+  h_52a137d26d774c 1-82
+packages/@n8n/workflow-engine-check/package.json
+  h_52a137d26d774c 3
+packages/@n8n/workflow-sdk/package.json
+  h_52a137d26d774c 3
+packages/cli/package.json
+  h_52a137d26d774c 3
+packages/cli/src/deprecation/deprecation.service.ts
+  h_52a137d26d774c 259
+packages/cli/src/modules/agents/__tests__/agent-execution-orchestrator.service.test.ts
+  h_52a137d26d774c 2502-2524
+packages/cli/src/modules/agents/__tests__/agent-message-queue-consumer.service.test.ts
+  h_52a137d26d774c 14,172-206
+packages/cli/src/modules/agents/__tests__/agent-response.mapper.test.ts
+  h_52a137d26d774c 162-187
+packages/cli/src/modules/agents/__tests__/agent-runtime-cache.service.test.ts
+  h_52a137d26d774c 6,125-138
+packages/cli/src/modules/agents/__tests__/agents-credential-provider.test.ts
+  h_52a137d26d774c 284-328
+packages/cli/src/modules/agents/__tests__/agents.service.test.ts
+  h_52a137d26d774c 134,430,439,445,473,478
+packages/cli/src/modules/agents/__tests__/n8n-chat-flag.service.test.ts
+  h_52a137d26d774c 1-38
+packages/cli/src/modules/agents/adapters/agents-credential-provider.ts
+  h_52a137d26d774c 8,60-61,64-78
+packages/cli/src/modules/agents/agent-chat.controller.ts
+  h_52a137d26d774c 271
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  h_52a137d26d774c 20-25,129-130,206-207,938,971,1040,1061,1117,1135,1182,1198,1372,1526,1558,1846,1886,2092,2128
+packages/cli/src/modules/agents/agent-message-queue-consumer.service.ts
+  h_52a137d26d774c 3,27,189-190,204,206,269,287,308,336,341
+packages/cli/src/modules/agents/agent-response.mapper.ts
+  h_52a137d26d774c 16,154
+packages/cli/src/modules/agents/agent-runtime-cache.service.ts
+  h_52a137d26d774c 4,49-55,337,365,376
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  h_52a137d26d774c 45,175-179,452,465,515,1024-1031,1035
+packages/cli/src/modules/agents/agent-turn-execution.service.ts
+  h_52a137d26d774c 12,64-65,274
+packages/cli/src/modules/agents/agents.service.ts
+  h_52a137d26d774c 1109-1111
+packages/cli/src/modules/agents/integrations/platforms/n8n-chat/n8n-chat-flag.service.ts
+  h_52a137d26d774c 13-23,25,27
+packages/cli/src/modules/agents/json-config/mcp-client-factory.ts
+  h_52a137d26d774c 7,104-105
+packages/cli/src/modules/agents/sub-agents/__tests__/delegate-sub-agent-tool.test.ts
+  h_52a137d26d774c 307-338
+packages/cli/src/modules/agents/sub-agents/__tests__/sub-agent-runner.test.ts
+  h_52a137d26d774c 225-241
+packages/cli/src/modules/agents/sub-agents/delegate-sub-agent-tool.ts
+  h_52a137d26d774c 19,113,148
+packages/cli/src/modules/agents/sub-agents/sub-agent-runner.ts
+  h_52a137d26d774c 37,95-96,366,416
+packages/cli/src/modules/agents/tools/__tests__/node-tool-factory.test.ts
+  h_52a137d26d774c 120-139
+packages/cli/src/modules/agents/tools/__tests__/workflow-tool-factory.test.ts
+  h_52a137d26d774c 1098-1108
+packages/cli/src/modules/agents/tools/node-tool-factory.ts
+  h_52a137d26d774c 22,199
+packages/cli/src/modules/agents/tools/workflow-tool-factory.ts
+  h_52a137d26d774c 88,640,650
+packages/cli/src/modules/agents/utils/__tests__/run-operation-context.test.ts
+  h_52a137d26d774c 1-36
+packages/cli/src/modules/agents/utils/agent-credential-provider.ts
+  h_52a137d26d774c 1,12,14
+packages/cli/src/modules/agents/utils/run-operation-context.ts
+  h_52a137d26d774c 1-20
+packages/cli/src/modules/breaking-changes/__tests__/breaking-changes.controller.test.ts
+  h_52a137d26d774c 324-325,442-517
+packages/cli/src/modules/breaking-changes/__tests__/migration-report-csv.test.ts
+  h_52a137d26d774c 1-5,7-12,179-324
+packages/cli/src/modules/breaking-changes/breaking-changes.controller.ts
+  h_52a137d26d774c 7,41-46,90-117,189-192,208-235
+packages/cli/src/modules/breaking-changes/migration-report-csv.ts
+  h_52a137d26d774c 3,6-7,43-46,49-50,107-166
+packages/cli/src/modules/breaking-changes/rules/v3/docker-only-deployment.rule.ts
+  h_52a137d26d774c 23,41,49
+packages/cli/src/modules/oauth-server/__tests__/oauth-grant.service.integration.test.ts
+  h_52a137d26d774c 171
+packages/cli/src/modules/oauth-server/__tests__/oauth-token.service.test.ts
+  h_52a137d26d774c 240,245-255,308-330
+packages/cli/src/modules/oauth-server/__tests__/oauth.controller.integration.test.ts
+  h_52a137d26d774c 20,1039-1137
+packages/cli/src/modules/oauth-server/database/entities/oauth-refresh-token.entity.ts
+  h_52a137d26d774c 1,44-52
+packages/cli/src/modules/oauth-server/database/repositories/oauth-refresh-token.repository.ts
+  h_52a137d26d774c 14
+packages/cli/src/modules/oauth-server/oauth-token.service.ts
+  h_52a137d26d774c 127,211
+packages/cli/src/modules/otel/README.md
+  h_52a137d26d774c 40-42,44-47,110-156
+packages/cli/src/modules/otel/__tests__/otel-settings.controller.test.ts
+  h_52a137d26d774c 42,47-58,90
+packages/cli/src/modules/otel/__tests__/otel.service.provider.test.ts
+  h_52a137d26d774c 8,115-126,134,140-141,169-181,195,199,203,207-208,210,216-243
+packages/cli/src/modules/otel/__tests__/otel.service.test.ts
+  h_52a137d26d774c 144-152,674-753
+packages/cli/src/modules/otel/otel-settings.controller.ts
+  h_52a137d26d774c 5,18,30,39-45
+packages/cli/src/modules/otel/otel-settings.service.ts
+  h_52a137d26d774c 16-17
+packages/cli/src/modules/otel/otel.service.ts
+  h_52a137d26d774c 13,39,69-70,87-90,93,116-139,268
+packages/cli/src/node-execution/ephemeral-node-executor.ts
+  h_52a137d26d774c 2,52-53,73-74,515
+packages/cli/src/observability/__tests__/otel-sdk.test.ts
+  h_52a137d26d774c 97-98,253-277
+packages/cli/src/observability/__tests__/traces-sampler.test.ts
+  h_52a137d26d774c 1-101
+packages/cli/src/observability/otel-sdk.ts
+  h_52a137d26d774c 204-211,220-225
+packages/cli/src/observability/traces-sampler.ts
+  h_52a137d26d774c 1-64
+packages/cli/src/push/__tests__/push-websocket-server.test.ts
+  h_52a137d26d774c 1-199
+packages/cli/src/services/__tests__/project.service.ee.test.ts
+  h_52a137d26d774c 8,51,77-78,98-99,1287,1323-1328,1457-1600
+packages/cli/src/services/project.service.ee.ts
+  h_52a137d26d774c 4,52,120-121,199,204,247-255,366-386
+packages/cli/test/integration/agents/agents-list.api.test.ts
+  h_52a137d26d774c 130-169
+packages/cli/test/integration/project.api.test.ts
+  h_52a137d26d774c 2052-2165
+packages/cli/test/migration/1796373669700-track-oauth-refresh-token-rotation.test.ts
+  h_52a137d26d774c 1-236
+packages/core/package.json
+  h_52a137d26d774c 3
+packages/frontend/@n8n/chat/package.json
+  h_52a137d26d774c 3
+packages/frontend/@n8n/composables/package.json
+  h_52a137d26d774c 4
+packages/frontend/@n8n/design-system/package.json
+  h_52a137d26d774c 4
+packages/frontend/@n8n/frontend-module-sdk/package.json
+  h_52a137d26d774c 4
+packages/frontend/@n8n/i18n/package.json
+  h_52a137d26d774c 4
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_52a137d26d774c 1965,4600,5792-5793,10054,10092-10093,11236-11250,11390
+packages/frontend/@n8n/rest-api-client/package.json
+  h_52a137d26d774c 4
+packages/frontend/@n8n/rest-api-client/src/api/__tests__/breaking-changes.test.ts
+  h_52a137d26d774c 3-8,111-140
+packages/frontend/@n8n/rest-api-client/src/api/breaking-changes.ts
+  h_52a137d26d774c 46,48-50,53,55,57,67-88
+packages/frontend/@n8n/stores/package.json
+  h_52a137d26d774c 4
+packages/frontend/editor-ui/package.json
+  h_52a137d26d774c 3
+packages/frontend/editor-ui/src/app/App.vue
+  h_52a137d26d774c 7-8,47-56,155,162
+packages/frontend/editor-ui/src/app/components/app/AppLayout.test.ts
+  h_52a137d26d774c 4,39-44,47-54,111,123-134
+packages/frontend/editor-ui/src/app/components/app/AppLayout.vue
+  h_52a137d26d774c 4,21-23,27,48-51
+packages/frontend/editor-ui/src/app/constants/experiments.ts
+  h_52a137d26d774c 199
+packages/frontend/editor-ui/src/app/layouts/AgentChatLayout.test.ts
+  h_52a137d26d774c 1-44
+packages/frontend/editor-ui/src/app/layouts/AgentChatLayout.vue
+  h_52a137d26d774c 1-23
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderEditorColumn.spec.ts
+  h_52a137d26d774c 4,9,106,122-127,208,225,268-306
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderHeader.test.ts
+  h_52a137d26d774c 113-118,143-148,211-229
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentCard.test.ts
+  h_52a137d26d774c 92,99-107,414-480
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChannelModal.test.ts
+  h_52a137d26d774c 59-68,1284-1314
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatChip.test.ts
+  h_52a137d26d774c 1-251
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionsFilter.spec.ts
+  h_52a137d26d774c 7-10
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSetupTasks.test.ts
+  h_52a137d26d774c 3-4,11-18,82-101,103-105,216-302
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTestMoreMenu.test.ts
+  h_52a137d26d774c 32-35
+packages/frontend/editor-ui/src/features/agents/__tests__/module.descriptor.test.ts
+  h_52a137d26d774c 18-26,69,111-143
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentIntegrationStatus.test.ts
+  h_52a137d26d774c 31-68
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentTelemetry.test.ts
+  h_52a137d26d774c 418-454
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentsN8nChatVariantC.test.ts
+  h_52a137d26d774c 1-102
+packages/frontend/editor-ui/src/features/agents/__tests__/useProjectAgentsList.test.ts
+  h_52a137d26d774c 207,212-287
+packages/frontend/editor-ui/src/features/agents/__tests__/useTalkToAgent.test.ts
+  h_52a137d26d774c 1-56
+packages/frontend/editor-ui/src/features/agents/agent.types.ts
+  h_52a137d26d774c 1,60-62
+packages/frontend/editor-ui/src/features/agents/channels/n8nChat/useN8nChatChannel.ts
+  h_52a137d26d774c 6,18
+packages/frontend/editor-ui/src/features/agents/channels/registry.test.ts
+  h_52a137d26d774c 4-15,22-25,223-234
+packages/frontend/editor-ui/src/features/agents/channels/registry.ts
+  h_52a137d26d774c 5-9,249-250
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderEditorColumn.vue
+  h_52a137d26d774c 3-4,73-74,83-91,294-295,297,309
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderHeader.vue
+  h_52a137d26d774c 259
+packages/frontend/editor-ui/src/features/agents/components/AgentCard.vue
+  h_52a137d26d774c 2,26,60-69,71-74,322-345,374-382
+packages/frontend/editor-ui/src/features/agents/components/AgentChannelModal.vue
+  h_52a137d26d774c 15-18,126,129,133,137
+packages/frontend/editor-ui/src/features/agents/components/AgentChatChip.vue
+  h_52a137d26d774c 1-353
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionsFilter.vue
+  h_52a137d26d774c 2,35,43,51
+packages/frontend/editor-ui/src/features/agents/components/AgentSetupTasks/AgentSetupTasks.vue
+  h_52a137d26d774c 8-9,14,23,87-103,119,128,134,204
+packages/frontend/editor-ui/src/features/agents/components/AgentTestMoreMenu.vue
+  h_52a137d26d774c 2,140
+packages/frontend/editor-ui/src/features/agents/components/AgentTriggersSection.vue
+  h_52a137d26d774c 2,34-36,52-55,74-75,92,176,252,258-259,290-292,295-303,331-354,423-437,439
+packages/frontend/editor-ui/src/features/agents/composables/useAgentIntegrationStatus.ts
+  h_52a137d26d774c 31,69,179-182,186-187,189,195,322
+packages/frontend/editor-ui/src/features/agents/composables/useAgentTelemetry.ts
+  h_52a137d26d774c 33-35,225-242,484-485
+packages/frontend/editor-ui/src/features/agents/composables/useAgentsN8nChatVariantC.ts
+  h_52a137d26d774c 1-73
+packages/frontend/editor-ui/src/features/agents/composables/useStandaloneAgentChat.ts
+  h_52a137d26d774c 1-19
+packages/frontend/editor-ui/src/features/agents/composables/useTalkToAgent.ts
+  h_52a137d26d774c 1-24
+packages/frontend/editor-ui/src/features/agents/module.descriptor.ts
+  h_52a137d26d774c 20,45-52,130
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/AgentN8nChatView.vue
+  h_52a137d26d774c 5,17-18,37,193-202,230-249,287-301,343-352,363-377
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/__tests__/AgentN8nChatView.test.ts
+  h_52a137d26d774c 2,72-81,148-184
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/__tests__/N8nChatAgentLibraryView.test.ts
+  h_52a137d26d774c 41-45
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/components/N8nChatPageLayout.vue
+  h_52a137d26d774c 7,18-19,29-35,40
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/components/N8nChatThreadHistory.vue
+  h_52a137d26d774c 17,34-36,71,106-107,155,157-158
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/components/__tests__/N8nChatPageLayout.test.ts
+  h_52a137d26d774c 1-33
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/components/__tests__/N8nChatThreadHistory.test.ts
+  h_52a137d26d774c 62-130,157-171
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/useMergedChatHistory.test.ts
+  h_52a137d26d774c 5-7,123-158
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/useMergedChatHistory.ts
+  h_52a137d26d774c 3,33-34
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/useRecentChats.test.ts
+  h_52a137d26d774c 4-6,52-68
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/useRecentChats.ts
+  h_52a137d26d774c 8,24-25
+packages/frontend/editor-ui/src/features/agents/utils/validationIssues.test.ts
+  h_52a137d26d774c 1-21
+packages/frontend/editor-ui/src/features/agents/utils/validationIssues.ts
+  h_52a137d26d774c 59-71
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  h_52a137d26d774c 87,258-261,3749
+packages/frontend/editor-ui/src/features/agents/views/AgentSessionTimelineView.vue
+  h_52a137d26d774c 2,165
+packages/frontend/editor-ui/src/features/agents/views/AgentSessionsListView.vue
+  h_52a137d26d774c 2,175
+packages/frontend/editor-ui/src/features/ai/instanceAi/InstanceAiThreadsView.vue
+  h_52a137d26d774c 41-42
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/InstanceAiThreadsView.test.ts
+  h_52a137d26d774c 54-57
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiThreadList.vue
+  h_52a137d26d774c 19,70-71,80-81,475
+packages/frontend/editor-ui/src/features/ai/shared/components/ChannelSetupCard.vue
+  h_52a137d26d774c 34,497
+packages/frontend/editor-ui/src/features/ai/shared/components/ChatHistoryDropdownTrigger.test.ts
+  h_52a137d26d774c 1-33
+packages/frontend/editor-ui/src/features/ai/shared/components/ChatHistoryDropdownTrigger.vue
+  h_52a137d26d774c 8-12,21
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectNavigation.vue
+  h_52a137d26d774c 34,74-75,119,138,280
+packages/frontend/editor-ui/src/features/settings/migrationReport/MigrationRuleDetail.test.ts
+  h_52a137d26d774c 31,34-36,218-291,450-464
+packages/frontend/editor-ui/src/features/settings/migrationReport/MigrationRuleDetail.vue
+  h_52a137d26d774c 39,41,70,276-283,457-462,494-513,655-664
+packages/frontend/editor-ui/src/features/settings/migrationReport/MigrationRules.test.ts
+  h_52a137d26d774c 488
+packages/frontend/editor-ui/src/features/settings/migrationReport/MigrationRules.vue
+  h_52a137d26d774c 11,192-198,200-209,350-385,388-421,423-437
+packages/frontend/editor-ui/src/features/settings/migrationReport/workflowFilters.test.ts
+  h_52a137d26d774c 159,166-187
+packages/frontend/editor-ui/src/features/settings/migrationReport/workflowFilters.ts
+  h_52a137d26d774c 138-141,143,146,148
+packages/modules/apps/backend/package.json
+  h_52a137d26d774c 3
+packages/modules/apps/frontend/package.json
+  h_52a137d26d774c 3
+packages/modules/code-sandbox/backend/package.json
+  h_52a137d26d774c 3
+packages/modules/data-table/backend/package.json
+  h_52a137d26d774c 3
+packages/modules/engine-v2/frontend/package.json
+  h_52a137d26d774c 3
+packages/modules/execution-ledger/backend/package.json
+  h_52a137d26d774c 3
+packages/modules/execution-limits/backend/package.json
+  h_52a137d26d774c 3
+packages/modules/inbox/frontend/package.json
+  h_52a137d26d774c 3
+packages/modules/insights/backend/package.json
+  h_52a137d26d774c 3
+packages/modules/insights/frontend/package.json
+  h_52a137d26d774c 3
+packages/modules/instance-registry/frontend/package.json
+  h_52a137d26d774c 3
+packages/modules/mcp/frontend/package.json
+  h_52a137d26d774c 3
+packages/modules/otel/frontend/package.json
+  h_52a137d26d774c 3
+packages/modules/otel/frontend/src/SettingsOpenTelemetryView.test.ts
+  h_52a137d26d774c 67,680-697
+packages/modules/otel/frontend/src/SettingsOpenTelemetryView.vue
+  h_52a137d26d774c 162-167,693,699
+packages/modules/otel/frontend/src/otel.api.test.ts
+  h_52a137d26d774c 30
+packages/modules/otel/frontend/src/otel.api.ts
+  h_52a137d26d774c 24
+packages/modules/otel/frontend/src/otel.store.test.ts
+  h_52a137d26d774c 38,43,136-144
+packages/modules/otel/frontend/src/otel.store.ts
+  h_52a137d26d774c 47,57,69-73,80,92,106,154
+packages/modules/promotions/frontend/package.json
+  h_52a137d26d774c 3
+packages/modules/quick-connect/backend/package.json
+  h_52a137d26d774c 3
+packages/modules/self-healing/frontend/package.json
+  h_52a137d26d774c 3
+packages/modules/type-availability-policies/frontend/package.json
+  h_52a137d26d774c 3
+packages/modules/workflow-builder/backend/package.json
+  h_52a137d26d774c 3
+packages/nodes-base/package.json
+  h_52a137d26d774c 3
+packages/quality/testing/playwright/tests/e2e/workflows/editor/expressions/quickjs-engine-helpers.ts
+  h_52a137d26d774c 1-171
+packages/quality/testing/playwright/tests/e2e/workflows/editor/expressions/quickjs-engine-strict-csp.spec.ts
+  h_52a137d26d774c 1-138
+packages/quality/testing/playwright/tests/e2e/workflows/editor/expressions/quickjs-engine.spec.ts
+  h_52a137d26d774c 1-3,5-10,20,22-33,35-59,80,91-93,151-203
+packages/workflow/package.json
+  h_52a137d26d774c 3
+packages/workflow/src/interfaces.ts
+  h_52a137d26d774c 3673-3677
+pnpm-lock.yaml
+  h_52a137d26d774c 1011-1012,1037,1357,1467,1473,1476,1479,1503,1582,1585,1588,1591,1594,1636,1639,3465,3502,3505,3727-3728,4082,4085,4088,4091,4097,4100,4103,4106,4109,4112,4115,4118,4121,4124,4127,4130,4133,4136,4139,4142,4196,4259,4286,4676-4677,5158,5461,5598-5599,5777,5810,9285,9397,10162,10323,12882,19455-19456,19459-19460,21998,22349,23830,27305-27306,30491,30545,30551,30615,30958-30959,31022,31347,31378,31381,31384,31390,31394,31396-31398,31408,31419,31421,31432-31434,31439,31441,31487,31499-31501,31506,31508,31558,31566,31571,31582,31584,31587,31589,31595,31598,31601,31603,31608,31610,31615,31617,31619,31621,31630,31632-31634,31642,31644,31654,31656,31667,31669,31673,31675,31677,31685,31687,31689,31697,31699,31706,31708,31714,31716,31720,31722,31725,31727,31809,32165,32204,33012,33014-33015,34212,36352,38296,38310,38318,39216,39701,39743,39878,39903,39916,40274,40582,41538,41540,41695,41724,41919,41921-41924,41936,41943-41944,43453,43739,43894,43898,44912,45867,46354,47105,47113,48266
+pnpm-workspace.yaml
+  h_52a137d26d774c 399-400,425
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e14f0cfdf448ecd23720dbbf9d2f8d173ee5847f",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

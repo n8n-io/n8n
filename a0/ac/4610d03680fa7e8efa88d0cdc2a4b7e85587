@@ -1,0 +1,19 @@
+packages/@n8n/engine/src/lifecycle-events/execution-stopped-publisher.ts
+  s_551401f73f6248::t_83298e211d5df7 20-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a0ac4610d03680fa7e8efa88d0cdc2a4b7e85587",
+  "prompts": {},
+  "sessions": {
+    "s_551401f73f6248": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52f165d0-bdca-4cf5-9b83-11ca6900374e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,39 @@
+packages/@n8n/telemetry/src/events/instance-ai.ts
+  s_27bb887d5cef63::t_1420932a6f2b95 640-648
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_27bb887d5cef63::t_c246201340e2f8 342,3019-3021
+packages/frontend/editor-ui/src/app/components/MainHeader/ActionsDropdownMenu.test.ts
+  s_27bb887d5cef63::t_6646001e875e21 6,11,18,45-59,97-107,124,174-318
+  s_27bb887d5cef63::t_5efc37d61e5e83 319
+packages/frontend/editor-ui/src/app/composables/useInstanceAiEditorCapability.ts
+  s_27bb887d5cef63::t_1420932a6f2b95 11
+packages/frontend/editor-ui/src/app/components/MainHeader/ActionsDropdownMenu.vue
+  s_27bb887d5cef63::t_090c63e84fc1db 407
+  s_27bb887d5cef63::t_9bb689e2d51ef6 13,25,57-60,104-116,336-344,399-406,408-419,442,487-490,668-674,676-700,715-717
+packages/@n8n/api-types/src/schemas/instance-ai.schema.ts
+  s_27bb887d5cef63::t_1420932a6f2b95 2189,2218,2272-2273,2300
+packages/frontend/editor-ui/src/app/components/HintPopover.vue
+  s_27bb887d5cef63::t_1cb5df333a1ba9 1-108
+packages/frontend/editor-ui/src/app/constants/actions.ts
+  s_27bb887d5cef63::t_f3d2026198e76a 14
+packages/frontend/editor-ui/src/app/constants/localStorage.ts
+  s_27bb887d5cef63::t_9ca40b5bf6b9e2 61-62
+packages/frontend/editor-ui/src/features/agents/components/N8nChatHintPopover.vue
+  s_27bb887d5cef63::t_a38899e8b4d503 2,25-30,34-37,39-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "58c416215aec0ef3ce9e1e9393ae7cc7ad27f6eb",
+  "prompts": {},
+  "sessions": {
+    "s_27bb887d5cef63": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a3c6808d-f460-4adb-a1d3-e90358d64090",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}
