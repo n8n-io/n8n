@@ -1,3 +1,20 @@
+## [2.50.11](https://github.com/n8n-io/n8n/compare/n8n@2.50.10...n8n@2.50.11) (2026-12-14)
+
+
+### Bug Fixes
+
+* **core:** Always pass explicit HTTP and HTTPS agents in OAuth2 token ([#47207](https://github.com/n8n-io/n8n/issues/47207)) ([6338066](https://github.com/n8n-io/n8n/commit/6338066dd7eed22a0659bb13d6905d868b9ba388))
+* **core:** Hide headers used by built-in authentication in resume output of  the Wait node ([#47250](https://github.com/n8n-io/n8n/issues/47250)) ([92f233c](https://github.com/n8n-io/n8n/commit/92f233c086497373d3023a38e32eb85f6c8b4cd3))
+* **editor:** Add vertical spacing above credential help banner ([#47221](https://github.com/n8n-io/n8n/issues/47221)) ([6d63647](https://github.com/n8n-io/n8n/commit/6d6364738c71043960e35319535355cf2342611a))
+* **editor:** Prevent sign-in error notifications from stacking ([#47263](https://github.com/n8n-io/n8n/issues/47263)) ([d53e162](https://github.com/n8n-io/n8n/commit/d53e162f3e0c38091b1c4e1f15f60b544a8926d7))
+
+
+### Features
+
+* **core:** Hide headers used by built-in authentication in Form Trig… ([#47241](https://github.com/n8n-io/n8n/issues/47241)) ([830f4e9](https://github.com/n8n-io/n8n/commit/830f4e9481afb241c3c917405d0de9e88ed7611d))
+* **core:** Hide headers used by built-in authentication in webhook node output ([#47211](https://github.com/n8n-io/n8n/issues/47211)) ([14730d1](https://github.com/n8n-io/n8n/commit/14730d1ceb31ce2997bd42a2a3cb1dcd7bbfc1ce))
+
+
 ## [2.50.10](https://github.com/n8n-io/n8n/compare/n8n@2.50.9...n8n@2.50.10) (2026-12-11)
 
 
