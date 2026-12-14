@@ -199,6 +199,7 @@ function personalisationStyle(value: AgentPersonalisation): Record<string, strin
 }
 
 .title {
+	min-width: 0;
 	font-size: var(--font-size--2xl);
 	font-weight: var(--font-weight--medium);
 	line-height: var(--line-height--lg);
