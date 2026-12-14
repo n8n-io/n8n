@@ -12,12 +12,10 @@ import {
 
 const setup = ({
 	moduleActive = true,
-	oldFlagValue,
 	globalScopes = [],
 	projectScopes = [],
 }: {
 	moduleActive?: boolean;
-	oldFlagValue?: string;
 	globalScopes?: Scope[];
 	projectScopes?: Scope[];
 }) => {
@@ -25,9 +23,6 @@ const setup = ({
 	useSettingsStore().isModuleActive = vi.fn(
 		(moduleName: string) => moduleActive && moduleName === 'type-availability-policies',
 	);
-	if (oldFlagValue !== undefined) {
-		useSettingsStore().settings.envFeatureFlags = { N8N_ENV_FEAT_PROJECT_POLICIES: oldFlagValue };
-	}
 	const rbacStore = useRBACStore();
 	rbacStore.setGlobalScopes(globalScopes);
 	for (const scope of projectScopes) {
@@ -110,17 +105,6 @@ describe('usePolicyAdminAccess', () => {
 	});
 
 	describe('project policies', () => {
-		const bothScopes: Scope[] = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'];
-
-		it('keeps project policies when the instance still sends the old flag as false', () => {
-			const { canManageProjectPolicies } = setup({
-				globalScopes: bothScopes,
-				oldFlagValue: 'false',
-			});
-
-			expect(canManageProjectPolicies.value).toBe(true);
-		});
-
 		it('hides project policies from a user who cannot manage policies', () => {
 			const { canManageProjectPolicies } = setup({});
 

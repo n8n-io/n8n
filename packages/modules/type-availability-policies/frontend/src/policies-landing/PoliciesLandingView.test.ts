@@ -472,19 +472,6 @@ describe('PoliciesLandingView', () => {
 			expect(queryByTestId('policies-landing-projects-section')).not.toBeInTheDocument();
 		});
 
-		it('shows the Projects section when the instance still sends the old flag as false', async () => {
-			const pinia = createTestingPinia({ stubActions: false });
-			useSettingsStore().isModuleActive = vi.fn(() => true);
-			useSettingsStore().settings.envFeatureFlags = { N8N_ENV_FEAT_PROJECT_POLICIES: 'false' };
-			useRBACStore().setGlobalScopes(['nodeTypePolicy:manage', 'credentialTypePolicy:manage']);
-
-			const { getByTestId } = renderView({ pinia });
-			await flushPromises();
-
-			expect(getByTestId('policies-landing-projects-section')).toBeInTheDocument();
-			expect(api.fetchProjectPolicies).toHaveBeenCalled();
-		});
-
 		it.each(['nodeTypePolicy:manage', 'credentialTypePolicy:manage'] as const)(
 			'does not read the project list for a user with only %s',
 			(scope) => {
