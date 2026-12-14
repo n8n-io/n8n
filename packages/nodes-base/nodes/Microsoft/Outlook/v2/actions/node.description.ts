@@ -106,7 +106,7 @@ export const description: INodeTypeDescription = {
 			default: '',
 			displayOptions: {
 				show: {
-					authentication: ['microsoftEntraServicePrincipalApi'],
+					authentication: ['microsoftEntraServicePrincipalApi', 'microsoftEntraAgentIdApi'],
 				},
 			},
 		},

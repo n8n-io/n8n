@@ -331,9 +331,11 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 
 		it('should target /users/{mailbox} with the Agent ID credential, which is app-only too', async () => {
 			setupSP({ mailbox: 'user@example.com' });
-			mockExecuteFunctions.getNodeParameter.mockImplementation((name: string) =>
-				name === 'authentication' ? 'microsoftEntraAgentIdApi' : 'user@example.com',
-			);
+			mockExecuteFunctions.getNodeParameter.mockImplementation((name: string) => {
+				if (name === 'authentication') return 'microsoftEntraAgentIdApi';
+				if (name === 'mailbox') return 'user@example.com';
+				return undefined;
+			});
 
 			await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath`/messages`, 0);
 
