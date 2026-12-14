@@ -22,45 +22,36 @@ const OUTPUT_PATH = path.join(ROOT_DIR, '.github', 'test-metrics', 'playwright.j
 const CURRENTS_API = 'https://api.currents.dev/v1';
 const DEFAULT_DURATION = 60000; // 1 minute default for new specs (accounts for container startup)
 
-const PROJECT_ID = process.argv.find((a) => a.startsWith('--project='))?.split('=')[1];
-if (!PROJECT_ID) {
-	console.error('Usage: CURRENTS_API_KEY=<key> node fetch-currents-metrics.mjs --project=nHHLA5');
-	process.exit(1);
-}
-
-async function fetchSpecPerformance(apiKey) {
+export async function fetchSpecPerformance(apiKey, projectId, group, signal) {
 	const specs = [];
-	let page = 0;
-	let hasMore = true;
+	// Pin the time window so runs that start between pages cannot change the ordering.
+	const end = new Date();
+	const url = new URL(`${CURRENTS_API}/projects/${projectId}/spec-files`);
+	url.searchParams.set('limit', '50');
+	url.searchParams.set('spec', 'tests/e2e/');
+	if (group) url.searchParams.set('groups[]', group);
+	url.searchParams.set('date_start', new Date(end.getTime() - 7 * 86_400_000).toISOString());
+	url.searchParams.set('date_end', end.toISOString());
 
-	const sevenDaysAgo = new Date();
-	sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-
-	while (hasMore && page < 100) {
-		const url = new URL(`${CURRENTS_API}/spec-files/${PROJECT_ID}`);
-		url.searchParams.set('limit', '50');
+	for (let page = 0; page < 100; page++) {
 		url.searchParams.set('page', page.toString());
-		url.searchParams.set('date_start', sevenDaysAgo.toISOString());
-		url.searchParams.set('date_end', new Date().toISOString());
 
 		const res = await fetch(url, {
 			headers: { Authorization: `Bearer ${apiKey}` },
+			signal,
 		});
 
 		if (!res.ok) throw new Error(`API error: ${res.status}`);
-		const data = await res.json();
-
-		// Filter to e2e specs only
-		const e2eSpecs = data.data.list.filter((s) => s.spec.startsWith('tests/e2e/'));
-		specs.push(...e2eSpecs);
-		hasMore = data.data.nextPage !== false;
-		page++;
-
-		process.stdout.write(`\rFetched ${specs.length} e2e specs...`);
+		const { data } = await res.json();
+		for (const item of data.list) {
+			const duration = item.metrics.avgDuration;
+			if (item.spec.startsWith('tests/e2e/') && Number.isFinite(duration) && duration > 0)
+				specs.push(item);
+		}
+		if (data.nextPage === false) return specs;
+		if (data.nextPage !== page + 1) throw new Error('Unexpected Currents pagination');
 	}
-	console.log();
-
-	return specs;
+	throw new Error('Too many Currents pages');
 }
 
 function getPlaywrightSpecs() {
@@ -83,19 +74,31 @@ function getPlaywrightSpecs() {
 }
 
 async function main() {
+	const projectId = process.argv.find((a) => a.startsWith('--project='))?.split('=')[1];
+	if (!projectId) throw new Error('Specify the Currents project with --project=<id>');
 	const apiKey = process.env.CURRENTS_API_KEY;
 	if (!apiKey) {
 		console.error('CURRENTS_API_KEY required');
 		process.exit(1);
 	}
 
-	const validSpecs = getPlaywrightSpecs();
-	const specMetrics = await fetchSpecPerformance(apiKey);
+	delete process.env.CURRENTS_API_KEY;
+	// The matrix already discovers the selected specs. Only the manual snapshot needs a list here.
+	const livePath = process.argv
+		.find((a) => a.startsWith('--live-output='))
+		?.slice('--live-output='.length);
+	const validSpecs = livePath ? undefined : getPlaywrightSpecs();
+	const specMetrics = await fetchSpecPerformance(
+		apiKey,
+		projectId,
+		livePath ? 'multi-main:e2e' : undefined,
+		AbortSignal.timeout(livePath ? 5000 : 30000),
+	);
 
 	const output = {
 		updatedAt: new Date().toISOString(),
 		source: 'currents',
-		projectId: PROJECT_ID,
+		projectId,
 		specs: {},
 	};
 
@@ -106,12 +109,8 @@ async function main() {
 			staleSpecs.push(item.spec);
 			continue;
 		}
-		const duration =
-			!item.metrics.avgDuration || item.metrics.avgDuration <= 0
-				? DEFAULT_DURATION
-				: Math.round(item.metrics.avgDuration);
 		output.specs[item.spec] = {
-			avgDuration: duration,
+			avgDuration: Math.max(1, Math.round(item.metrics.avgDuration)),
 			testCount: item.metrics.suiteSize,
 			flakyRate: Math.round(item.metrics.flakeRate * 10000) / 10000,
 		};
@@ -128,8 +127,9 @@ async function main() {
 		}
 	}
 
-	fs.mkdirSync(path.dirname(OUTPUT_PATH), { recursive: true });
-	fs.writeFileSync(OUTPUT_PATH, JSON.stringify(output, null, 2) + '\n');
+	const destination = livePath || OUTPUT_PATH;
+	fs.mkdirSync(path.dirname(destination), { recursive: true });
+	fs.writeFileSync(destination, JSON.stringify(output, null, 2) + '\n');
 
 	console.log(`Wrote ${Object.keys(output.specs).length} specs`);
 	if (staleSpecs.length) {
@@ -144,7 +144,9 @@ async function main() {
 	}
 }
 
-main().catch((e) => {
-	console.error(e.message);
-	process.exit(1);
-});
+if (import.meta.main) {
+	main().catch((e) => {
+		console.error(e.message);
+		process.exitCode = 1;
+	});
+}

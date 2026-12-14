@@ -146,8 +146,14 @@ echo "$MATRIX_SPECS" | janitor filter-shard
 
 ## Refreshing Metrics
 
+For internal PRs, the matrix job fetches seven days of `multi-main:e2e` durations once for all shards.
+It uses the checked-in timings for missing specs, fork PRs, or a failed request.
+The fetch has a five-second limit across all pages. The job writes only to the runner's temporary directory.
+
+To refresh the fallback file, set `CURRENTS_API_KEY` in your environment and run:
+
 ```bash
-CURRENTS_API_KEY=<key> node packages/quality/testing/playwright/scripts/fetch-currents-metrics.mjs --project=nHHLA5
+node packages/quality/testing/playwright/scripts/fetch-currents-metrics.mjs --project=nHHLA5
 ```
 
 This fetches the last 7 days of test durations from Currents, aggregates by spec, and writes to `.github/test-metrics/playwright.json`. The PR-CI project is `nHHLA5` (n8n-ci); the legacy `LRxcNt` project still backs the nightly e2e workflows.
