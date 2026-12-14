@@ -558,12 +558,6 @@ export class CanvasPage extends BasePage {
 		return this.getProductionChecklistActionItem('Test reliability of AI steps');
 	}
 
-	getProductionChecklistActionCompletedIcon(index = 0): Locator {
-		return this.getProductionChecklistActionItem()
-			.nth(index)
-			.locator('svg[data-icon="circle-check"]');
-	}
-
 	async duplicateNode(nodeName: string): Promise<void> {
 		await this.nodeByName(nodeName).click({ button: 'right' });
 		await this.clickContextMenuAction('duplicate');

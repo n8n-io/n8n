@@ -2,6 +2,7 @@ import {
 	APPROVAL_TOOL_NAME,
 	N8N_CHAT_ACTION_TOOL_NAME,
 	WAIT_TOOL_NAME,
+	cloudBrowserApprovalSchema,
 	instanceAiApprovalAskReasonSchema,
 	toolCallSimulationSchema,
 	type AgentBuilderOpenSuspension,
@@ -147,6 +148,7 @@ export function parseApprovalInput(value: unknown): ApprovalInput | undefined {
 	if (value.type !== 'approval') return undefined;
 	if (typeof value.toolName !== 'string' || value.toolName.length === 0) return undefined;
 	const askReason = instanceAiApprovalAskReasonSchema.safeParse(value.askReason);
+	const cloudBrowserApproval = cloudBrowserApprovalSchema.safeParse(value);
 	return {
 		type: 'approval',
 		toolName: value.toolName,
@@ -158,6 +160,7 @@ export function parseApprovalInput(value: unknown): ApprovalInput | undefined {
 			: {}),
 		args: value.argumentsRedacted === true ? undefined : value.args,
 		...(askReason.success && { askReason: askReason.data }),
+		...(cloudBrowserApproval.success && { cloudBrowser: cloudBrowserApproval.data }),
 	};
 }
 
