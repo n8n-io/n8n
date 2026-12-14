@@ -33,7 +33,6 @@ export type InputNumberControlSlotProps = {
 };
 
 export type InputNumberSlots = {
-	/** Content shown inside the input, before the number (e.g. a currency symbol). */
 	prefix?: () => unknown;
 	/** Content shown inside the input, after the number (e.g. a unit or a button). */
 	suffix?: () => unknown;
