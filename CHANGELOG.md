@@ -1,3 +1,12 @@
+## [3.5.8](https://github.com/n8n-io/n8n/compare/n8n@3.5.7...n8n@3.5.8) (2026-12-14)
+
+
+### Bug Fixes
+
+* **core:** Hide headers used by built-in authentication in resume output of  the Wait node ([#47197](https://github.com/n8n-io/n8n/issues/47197)) ([52e01e4](https://github.com/n8n-io/n8n/commit/52e01e4e531bf8a04be78ce4efcca8c4827f9017))
+* **core:** Let the verified Brave Search package install again ([#47296](https://github.com/n8n-io/n8n/issues/47296)) ([3102bfe](https://github.com/n8n-io/n8n/commit/3102bfeb2831ff8523b330df843583eae3740895))
+
+
 ## [3.5.7](https://github.com/n8n-io/n8n/compare/n8n@3.5.6...n8n@3.5.7) (2026-12-11)
 
 
