@@ -1,5 +1,5 @@
 import { Config, Env } from '@n8n/config';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { INSIGHTS_MAX_AGE_DAYS_DEFAULT } from './insights.constants';
 

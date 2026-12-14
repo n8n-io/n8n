@@ -16,7 +16,7 @@ import { Container } from '@n8n/di';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import type { ExecutionAdmissionResult } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createCallTool } from '../../McpClientTool/utils';
 import { QueuedExecutionStrategy } from '../execution/QueuedExecutionStrategy';

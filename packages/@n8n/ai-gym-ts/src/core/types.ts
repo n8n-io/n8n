@@ -58,13 +58,15 @@ export interface GymLimits {
 	/** Records that one tenant can hold. A write past this limit gets status 507. */
 	maxRecordsPerTenant: number;
 	/**
-	 * Bytes of records that one tenant can hold, as UTF-8 JSON. A write past this limit gets
-	 * status 507. `Infinity` turns the limit off.
+	 * Bytes of records that one tenant can hold: for each record, the UTF-8 bytes of its key and
+	 * of its JSON form. A write past this limit gets status 507. `Infinity` turns the limit off.
+	 * The seed records of a service count, but always fit.
 	 */
 	maxBytesPerTenant: number;
 	/**
-	 * Bytes of records that all tenants of the Gym can hold together. A write past this limit
-	 * gets status 507 in each tenant. `Infinity` turns the limit off.
+	 * Bytes of records that all tenants of the Gym can hold together, counted as for
+	 * `maxBytesPerTenant`. A write past this limit gets status 507 in each tenant. `Infinity`
+	 * turns the limit off.
 	 */
 	maxBytes: number;
 	/** Bytes of a request body. A larger body gets status 413. */
@@ -92,7 +94,7 @@ const MIB = 1_048_576;
  * stop the others. The JSON depth and the text sizes are the ones of the reference Gym
  *, so the two Gyms answer the same request in the same way.
  */
-export const DEFAULT_LIMITS: GymLimits = {
+export const DEFAULT_LIMITS: Readonly<GymLimits> = Object.freeze({
 	maxRecordsPerTenant: 65_536,
 	maxBytesPerTenant: 8 * MIB,
 	maxBytes: 32 * MIB,
@@ -102,4 +104,4 @@ export const DEFAULT_LIMITS: GymLimits = {
 	maxSlackMessageBytes: 8_192,
 	maxLinearTitleBytes: 512,
 	maxLinearDescriptionBytes: 1_024,
-};
+});

@@ -186,6 +186,7 @@ const onConnectClick = () => {
 				:page-sizes="[10, 25, 50]"
 				:show-select="itemsLength > 0"
 				:item-selectable="isRowSelectable"
+				:row-label="(workflow: McpWorkflow) => workflow.name"
 				@update:options="emit('update:options', $event)"
 			>
 				<template v-if="itemsLength === 0" #cover>
