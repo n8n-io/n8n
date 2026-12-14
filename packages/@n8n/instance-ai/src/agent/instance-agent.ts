@@ -241,6 +241,7 @@ export async function createInstanceAgent(
 				orchestrationContext?.workspace && orchestrationContext.workspaceRoot
 					? orchestrationContext.workspaceRoot
 					: undefined,
+			sandboxNetworkAccessDisabled: orchestrationContext?.sandboxNetworkAccessDisabled,
 		},
 	);
 
