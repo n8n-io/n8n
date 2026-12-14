@@ -20,21 +20,19 @@ describe('useByokModelSuggestionsStore', () => {
 		setActivePinia(createTestingPinia({ stubActions: false }));
 	});
 
-	it('shows the suggestion and tracks one exposure per node type for the variant', () => {
+	it('shows the suggestion and tracks the adoption exposure for the variant', () => {
 		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
 		const store = useByokModelSuggestionsStore();
 
-		store.trackExposure({ nodeType, credentialType: 'openAiApi' });
-		store.trackExposure({ nodeType, credentialType: 'openAiApi' });
+		store.trackExposure();
 
 		expect(store.shouldShowSuggestion).toBe(true);
 		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
-			TELEMETRY_EVENT.CREDENTIALS.BYOK_MODEL_SUGGESTION_EXPOSED,
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
 			{
-				node_type: nodeType,
-				credential_type: 'openAiApi',
+				placement: 'chat_model_suggestion',
 				variant: 'variant',
-				'$feature/174_byok_model_suggestions': 'variant',
+				'$feature/171_gateway_credits_adoption_nudges': 'variant',
 			},
 		);
 	});
@@ -55,7 +53,7 @@ describe('useByokModelSuggestionsStore', () => {
 		expect(store.shouldShowSuggestion).toBe(false);
 		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
 			TELEMETRY_EVENT.CREDENTIALS.USER_CLICKED_BYOK_MODEL_SUGGESTION,
-			expect.objectContaining({ action: 'dismiss', node_type: nodeType }),
+			expect.objectContaining({ action: 'dismiss', node_type: nodeType, variant: 'variant' }),
 		);
 	});
 
@@ -70,6 +68,7 @@ describe('useByokModelSuggestionsStore', () => {
 			expect.objectContaining({
 				action: 'try_model',
 				suggested_node_type: '@n8n/n8n-nodes-langchain.lmChatMoonshot',
+				'$feature/171_gateway_credits_adoption_nudges': 'variant',
 			}),
 		);
 	});

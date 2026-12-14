@@ -59,8 +59,7 @@ const canCompare = computed(() => !!instanceAiCapability.openWorkflow);
 watch(
 	isEligible,
 	(eligible) => {
-		if (!eligible || !ownCredentialType.value) return;
-		store.trackExposure({ nodeType: props.node.type, credentialType: ownCredentialType.value });
+		if (eligible) store.trackExposure();
 	},
 	{ immediate: true },
 );

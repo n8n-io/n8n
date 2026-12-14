@@ -1,6 +1,5 @@
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
-import { nextTick, ref } from 'vue';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mockedStore } from '@/__tests__/utils';
 import { usePostHog } from '@/app/stores/posthog.store';
@@ -20,21 +19,20 @@ describe('useGatewayCreditsByokFallbackStore', () => {
 		setActivePinia(createTestingPinia({ stubActions: false }));
 	});
 
-	it('shows the option and tracks one exposure per context for the variant', () => {
+	it('shows the option and tracks the adoption exposure once for the variant', () => {
 		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
 		const store = useGatewayCreditsByokFallbackStore();
 
-		store.trackExposure(context);
-		store.trackExposure(context);
+		store.trackExposure();
+		store.trackExposure();
 
 		expect(store.shouldShowBackupOption).toBe(true);
 		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
-			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_BACKUP_EXPOSED,
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
 			{
-				node_type: context.nodeType,
-				credential_type: context.credentialType,
+				placement: 'node_credential_backup',
 				variant: 'variant',
-				'$feature/173_gateway_credits_byok_fallback': 'variant',
+				'$feature/171_gateway_credits_adoption_nudges': 'variant',
 			},
 		);
 	});
@@ -43,30 +41,16 @@ describe('useGatewayCreditsByokFallbackStore', () => {
 		mockedStore(usePostHog).getVariant.mockReturnValue('control');
 		const store = useGatewayCreditsByokFallbackStore();
 
-		store.trackExposure(context);
+		store.trackExposure();
 
 		expect(store.shouldShowBackupOption).toBe(false);
 		expect(trackMock).toHaveBeenCalledWith(
-			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_BACKUP_EXPOSED,
-			expect.objectContaining({ variant: 'control' }),
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
+			expect.objectContaining({ placement: 'node_credential_backup', variant: 'control' }),
 		);
 	});
 
-	it('tracks an exposure from before the flag loaded once the variant arrives', async () => {
-		const flagValue = ref<string | undefined>();
-		mockedStore(usePostHog).getVariant.mockImplementation(() => flagValue.value);
-		const store = useGatewayCreditsByokFallbackStore();
-
-		store.trackExposure(context);
-		expect(trackMock).not.toHaveBeenCalled();
-
-		flagValue.value = 'variant';
-		await nextTick();
-
-		expect(trackMock).toHaveBeenCalledOnce();
-	});
-
-	it('tracks toggles with the state', () => {
+	it('tracks toggles with the state and the variant', () => {
 		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
 		const store = useGatewayCreditsByokFallbackStore();
 
@@ -74,17 +58,22 @@ describe('useGatewayCreditsByokFallbackStore', () => {
 
 		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
 			TELEMETRY_EVENT.CREDENTIALS.USER_TOGGLED_GATEWAY_CREDITS_BACKUP,
-			expect.objectContaining({ enabled: false, credential_type: 'openAiApi' }),
+			{
+				node_type: context.nodeType,
+				credential_type: context.credentialType,
+				enabled: false,
+				variant: 'variant',
+				'$feature/171_gateway_credits_adoption_nudges': 'variant',
+			},
 		);
 	});
 
 	it.each([undefined, false, 'unknown-variant'])(
-		'hides the option and tracks nothing when the flag value is %s',
+		'hides the option and tracks no toggle when the flag value is %s',
 		(flagValue) => {
 			mockedStore(usePostHog).getVariant.mockReturnValue(flagValue);
 			const store = useGatewayCreditsByokFallbackStore();
 
-			store.trackExposure(context);
 			store.trackToggled(context, true);
 
 			expect(store.shouldShowBackupOption).toBe(false);

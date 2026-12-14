@@ -89,7 +89,7 @@ import CommunityNodeUpdateInfo from '@/features/settings/communityNodes/componen
 import QuickConnectBanner from '@/features/credentials/quickConnect/components/QuickConnectBanner.vue';
 import { useGatewayCreditsPromotion } from '@/features/credentials/gatewayCreditsPromotion/useGatewayCreditsPromotion';
 import GatewayCreditsPromotion from '@/features/credentials/gatewayCreditsPromotion/GatewayCreditsPromotion.vue';
-// Experiment cleanup (174_byok_model_suggestions)
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
 import ByokModelSuggestion from '@/experiments/byokModelSuggestions/components/ByokModelSuggestion.vue';
 // EOF Experiment cleanup
 import { useQuickConnect } from '@/features/credentials/quickConnect/composables/useQuickConnect';
@@ -1131,7 +1131,7 @@ function handleSelectAction(params: INodeParameters) {
 						@value-changed="valueChanged"
 						@blur="onParameterBlur"
 					/>
-					<!-- Experiment cleanup (174_byok_model_suggestions) -->
+					<!-- Experiment cleanup (171_gateway_credits_adoption_nudges) -->
 					<ByokModelSuggestion
 						v-if="node && !isEmbeddedInCanvas && !isDemoPreview && !isReadOnly"
 						:node="node"

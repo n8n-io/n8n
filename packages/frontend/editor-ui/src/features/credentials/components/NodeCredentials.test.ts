@@ -29,7 +29,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import type { IUser } from '@n8n/rest-api-client/api/users';
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import { usePostHog } from '@/app/stores/posthog.store';
-import { GATEWAY_CREDITS_BYOK_FALLBACK_EXPERIMENT } from '@/app/constants/experiments';
+import { GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT } from '@/app/constants/experiments';
 import { AI_GATEWAY_TOP_UP_MODAL_KEY } from '@/app/constants';
 import {
 	ChatHubToolContextKey,
@@ -2559,8 +2559,8 @@ describe('NodeCredentials', () => {
 			});
 		});
 
-		// Experiment cleanup (173_gateway_credits_byok_fallback)
-		describe('Gateway credits backup (experiment 173)', () => {
+		// Experiment cleanup (171_gateway_credits_adoption_nudges)
+		describe('Gateway credits backup (experiment 171)', () => {
 			const ownCred = {
 				id: 'cred-1',
 				name: 'My Google Key',
@@ -2578,7 +2578,7 @@ describe('NodeCredentials', () => {
 
 			function setVariant(variant: string | undefined) {
 				mockedStore(usePostHog).getVariant.mockImplementation((name: string) =>
-					name === GATEWAY_CREDITS_BYOK_FALLBACK_EXPERIMENT.name ? variant : undefined,
+					name === GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.name ? variant : undefined,
 				);
 			}
 

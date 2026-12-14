@@ -294,14 +294,10 @@ export const GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT = createExperiment(
 );
 // EOF Experiment cleanup
 
-// Experiment cleanup (173_gateway_credits_byok_fallback)
-export const GATEWAY_CREDITS_BYOK_FALLBACK_EXPERIMENT = createExperiment(
-	'173_gateway_credits_byok_fallback',
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+export const GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT = createExperiment(
+	'171_gateway_credits_adoption_nudges',
 );
-// EOF Experiment cleanup
-
-// Experiment cleanup (174_byok_model_suggestions)
-export const BYOK_MODEL_SUGGESTIONS_EXPERIMENT = createExperiment('174_byok_model_suggestions');
 // EOF Experiment cleanup
 
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
@@ -316,8 +312,7 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 
 export const EXPERIMENTS_TO_TRACK = [
 	GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.name,
-	GATEWAY_CREDITS_BYOK_FALLBACK_EXPERIMENT.name,
-	BYOK_MODEL_SUGGESTIONS_EXPERIMENT.name,
+	GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.name,
 	AGENT_SETUP_HEADER_EXPERIMENT.name,
 	AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,

@@ -10,7 +10,7 @@ import { mockedStore } from '@/__tests__/utils';
 import type { INodeUi } from '@/Interface';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { usePostHog } from '@/app/stores/posthog.store';
-import { BYOK_MODEL_SUGGESTIONS_EXPERIMENT } from '@/app/constants/experiments';
+import { GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT } from '@/app/constants/experiments';
 
 const addNodesAndConnections = vi.hoisted(() => vi.fn());
 const openWorkflow = vi.hoisted(() => vi.fn());
@@ -60,7 +60,7 @@ describe('ByokModelSuggestion', () => {
 
 	function setVariant(variant: string | undefined) {
 		mockedStore(usePostHog).getVariant.mockImplementation((name: string) =>
-			name === BYOK_MODEL_SUGGESTIONS_EXPERIMENT.name ? variant : undefined,
+			name === GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.name ? variant : undefined,
 		);
 	}
 

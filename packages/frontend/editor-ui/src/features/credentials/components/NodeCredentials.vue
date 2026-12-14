@@ -95,7 +95,7 @@ import { getAiGatewayBalancePill } from '@/app/utils/formatters/aiGatewayBalance
 import { N8nIcon, N8nInput, N8nInputLabel, N8nLink, N8nText, N8nTooltip } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
-// Experiment cleanup (173_gateway_credits_byok_fallback)
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
 import GatewayCreditsBackupToggle from '@/experiments/gatewayCreditsByokFallback/components/GatewayCreditsBackupToggle.vue';
 import { useGatewayCreditsByokFallbackStore } from '@/experiments/gatewayCreditsByokFallback/stores/gatewayCreditsByokFallback.store';
 // EOF Experiment cleanup
@@ -219,7 +219,7 @@ const { canOAuthCredentialQuickConnect, hasManualCredentialInputFields, authoriz
 
 const aiGateway = useAiGateway();
 const { openTopUp } = useAiGatewayTopUp();
-// Experiment cleanup (173_gateway_credits_byok_fallback)
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
 const gatewayCreditsByokFallbackStore = useGatewayCreditsByokFallbackStore();
 // EOF Experiment cleanup
 
@@ -1167,7 +1167,7 @@ function onAiGatewaySelector(credentialType: string, enable: boolean, isUserActi
 	if (!props.standalone) void aiGateway.saveAfterToggle();
 }
 
-// Experiment cleanup (173_gateway_credits_byok_fallback)
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
 /** Whether a user's own credential of this type can fall back to Gateway credits. */
 function isGatewayCreditsBackupAvailable(credentialType: string): boolean {
 	return (
@@ -1234,9 +1234,7 @@ watch(
 				);
 			}),
 	(types) => {
-		for (const credentialType of types) {
-			gatewayCreditsByokFallbackStore.trackExposure({ nodeType: props.node.type, credentialType });
-		}
+		if (types.length > 0) gatewayCreditsByokFallbackStore.trackExposure();
 	},
 	{ immediate: true },
 );
@@ -2157,7 +2155,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 					@switch-account="onConnectFromRow(type.name)"
 					@disconnect="onDisconnectFromRow(type.name)"
 				/>
-				<!-- Experiment cleanup (173_gateway_credits_byok_fallback) -->
+				<!-- Experiment cleanup (171_gateway_credits_adoption_nudges) -->
 				<GatewayCreditsBackupToggle
 					v-if="showGatewayCreditsBackup(type.name)"
 					:model-value="selected[type.name]?.__aiGatewayFallback === true"
