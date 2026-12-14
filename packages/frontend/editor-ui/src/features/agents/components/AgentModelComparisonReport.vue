@@ -9,18 +9,22 @@ import type { ModelComparisonStatus } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { N8nBadge, N8nButton, N8nIconButton, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, toRef } from 'vue';
 
 import { useAgentComparisonsStore } from '@/features/agents/agentComparisons.store';
 import AgentModelComparisonRunTiles from '@/features/agents/components/AgentModelComparisonRunTiles.vue';
 import AgentModelComparisonBlock from '@/features/agents/components/AgentModelComparisonBlock.vue';
-import AgentQualityCallout from '@/features/agents/components/quality/AgentQualityCallout.vue';
-import {
-	RUN_ROWS_CALLOUT,
-	useComparisonVerdict,
-} from '@/features/agents/composables/useComparisonVerdict';
-import type { AppliedTry } from '@/features/agents/utils/applied-try';
+import AgentQualityChangeDetail, {
+	type DetailLane,
+} from '@/features/agents/components/quality/AgentQualityChangeDetail.vue';
+import type {
+	AgentRunLineData,
+	AgentRunLineKind,
+} from '@/features/agents/components/runs/agentRunTile.types';
+import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
+import { useComparisonRunTiles } from '@/features/agents/composables/useComparisonRunTiles';
 import { useComparisonPolling } from '@/features/agents/composables/useComparisonPolling';
+import { detailRows, type DetailRow } from '@/features/agents/utils/change-detail';
 import { comparisonBlockMetrics } from '@/features/agents/utils/comparison-format';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
 import { useAgentRunSidePane } from '@/features/agents/composables/useAgentRunSidePane';
@@ -33,18 +37,19 @@ const props = defineProps<{
 	initialCandidateKey?: string;
 	/** Where the builder came from. Set, the page says why it is there, for a cold arrival. */
 	arrivedFrom?: 'inbox' | 'slack' | 'quality';
+	/** One sentence on what the numbers say, for "What we found". */
+	found?: string;
 }>();
 
 const emit = defineEmits<{
 	back: [];
-	/** Switch the agent to the tried model. The parent writes the config and records it. */
-	apply: [change: AppliedTry];
 }>();
 
 const i18n = useI18n();
 const sidePane = useAgentRunSidePane();
 const toast = useToast();
 const comparisonsStore = useAgentComparisonsStore();
+const sessionsStore = useAgentSessionsStore();
 
 const projectId = computed(() => props.projectId);
 const agentId = computed(() => props.agentId);
@@ -90,18 +95,71 @@ const metrics = computed(() =>
 );
 const settled = ref(false);
 
-const verdict = useComparisonVerdict(baseline, candidate);
+/** The builder started a replay on this page. The page of the change stays while it runs. */
+const replaying = ref(false);
 
-function onSwitch() {
-	if (!report.value || !candidate.value) return;
-	emit('apply', {
-		type: 'model',
-		modelKey: candidate.value.modelKey,
-		model: shortModel(candidate.value.model),
-		sourceReportId: comparisonId.value,
-		result: verdict.result.value,
-	});
-}
+/**
+ * A finished comparison shows the page of the change, and so does a replay that runs. A first run
+ * shows its live run tiles.
+ */
+const showDetail = computed(
+	() =>
+		(report.value?.status === 'completed' || replaying.value) &&
+		baseline.value !== undefined &&
+		candidate.value !== undefined &&
+		report.value.cases.length > 0,
+);
+const rows = computed(() =>
+	showDetail.value && report.value && baseline.value && candidate.value
+		? detailRows(report.value, baseline.value.modelKey, candidate.value.modelKey)
+		: [],
+);
+
+// The run tiles read the sessions of the runs that go on. The page needs them only for a replay.
+const { tiles } = useComparisonRunTiles(
+	computed(() => (replaying.value ? report.value : undefined)),
+	async (sessionId) =>
+		await sessionsStore.getThreadDetail(projectId.value, agentId.value, sessionId),
+	toRef(() => modelKeys.value),
+);
+
+/** The line kinds of a run that has not ended. */
+const LIVE_KINDS: ReadonlySet<AgentRunLineKind> = new Set([
+	'waiting',
+	'user',
+	'agent',
+	'thinking',
+	'tool',
+	'held',
+]);
+
+/** The examples where the tried model runs now, each with its current step. */
+const lanes = computed<Record<string, DetailLane | undefined>>(() => {
+	const key = candidate.value?.modelKey;
+	if (!replaying.value || !key || !report.value) return {};
+	const result: Record<string, DetailLane | undefined> = {};
+	for (const row of report.value.cases) {
+		const live = (row.byModel[key] ?? []).some(
+			(run) => run.status === 'queued' || run.status === 'running',
+		);
+		if (!live) continue;
+		const tile = tiles.value.find(({ id }) => id === row.originalThreadId);
+		const own = tile?.lines.find((line) => line.id === key && line.role === 'agent');
+		const base: Pick<AgentRunLineData, 'id' | 'role'> = { id: key, role: 'agent' };
+		let line: AgentRunLineData = {
+			...base,
+			kind: 'waiting',
+			text: i18n.baseText('agentRunTile.line.waiting'),
+		};
+		if (tile?.phase === 'checking') {
+			line = { ...base, kind: 'waiting', text: i18n.baseText('agentRunTile.status.checking') };
+		} else if (own && LIVE_KINDS.has(own.kind)) {
+			line = own;
+		}
+		result[row.originalThreadId] = { line, startedAt: tile?.startedAt };
+	}
+	return result;
+});
 
 const STATUS_KEYS = {
 	queued: 'agentComparison.status.queued',
@@ -123,6 +181,23 @@ async function fetchReport() {
 
 const polling = useComparisonPolling(fetchReport);
 onMounted(() => polling.start());
+
+/** Runs the tried model again on some examples, or on all of them. */
+async function replay(goldCaseIds?: string[]) {
+	try {
+		await comparisonsStore.replay(projectId.value, agentId.value, comparisonId.value, goldCaseIds);
+	} catch (error) {
+		toast.showError(error, i18n.baseText('agentQuality.detail.replayError'));
+		return;
+	}
+	replaying.value = true;
+	await fetchReport().catch(() => undefined);
+	polling.start();
+}
+
+function onReplayRow(row: DetailRow) {
+	if (row.goldCaseId) void replay([row.goldCaseId]);
+}
 
 async function onCancel() {
 	cancelling.value = true;
@@ -156,8 +231,25 @@ function openSession(threadId: string, caseTitle?: string) {
 
 <template>
 	<div :class="$style.page">
+		<AgentQualityChangeDetail
+			v-if="showDetail && baseline && candidate"
+			:title="
+				i18n.baseText('agentQuality.detail.title', {
+					interpolate: { model: shortModel(candidate.model) },
+				})
+			"
+			:model-from="shortModel(baseline.model)"
+			:model-to="shortModel(candidate.model)"
+			:found="found ?? ''"
+			:rows="rows"
+			:lanes="lanes"
+			@back="emit('back')"
+			@replay="onReplayRow"
+			@replay-all="replay()"
+			@stop="onCancel"
+		/>
 		<!-- The builder's way into a detail view and back: the same row as Knowledge › Memory. -->
-		<header :class="$style.header">
+		<header v-else :class="$style.header">
 			<N8nIconButton
 				icon="arrow-left"
 				variant="ghost"
@@ -199,40 +291,11 @@ function openSession(threadId: string, caseTitle?: string) {
 		</header>
 
 		<AgentPanel
-			v-if="report"
+			v-if="report && !showDetail"
 			:header="title"
 			header-visibility="visually-hidden"
 			:container-class="$style.body"
 		>
-			<N8nText v-if="report.error" color="danger" data-test-id="comparison-error">
-				{{
-					i18n.baseText('agentComparison.report.error', {
-						interpolate: { message: report.error },
-					})
-				}}
-			</N8nText>
-			<section
-				v-if="report.skipped.length"
-				:class="$style.section"
-				data-test-id="comparison-skipped"
-			>
-				<N8nText bold>{{ i18n.baseText('agentComparison.report.skipped') }}</N8nText>
-				<ul :class="$style.skipped">
-					<li
-						v-for="skipped in report.skipped"
-						:key="skipped.goldCaseId"
-						data-test-id="comparison-skipped-case"
-					>
-						<N8nText size="small" color="text-base">
-							{{
-								i18n.baseText('agentComparison.report.skippedCase', {
-									interpolate: { title: skipped.caseTitle, reason: skipped.reason },
-								})
-							}}
-						</N8nText>
-					</li>
-				</ul>
-			</section>
 			<AgentModelComparisonBlock
 				v-if="baseline && candidate"
 				:candidate-key="candidate.modelKey"
@@ -256,25 +319,37 @@ function openSession(threadId: string, caseTitle?: string) {
 					@update:candidate-key="chosenKey = $event"
 					@open-session="openSession"
 				/>
-				<template #actions>
-					<AgentQualityCallout
-						:text="verdict.text.value"
-						:icon="verdict.better.value ? 'sparkles' : 'info'"
-						v-bind="RUN_ROWS_CALLOUT"
-					>
-						<template v-if="verdict.better.value" #actions>
-							<N8nButton
-								variant="solid"
-								size="small"
-								data-test-id="comparison-switch"
-								@click="onSwitch"
-								>{{ i18n.baseText('agentQuality.landing.switch') }}</N8nButton
-							>
-						</template>
-					</AgentQualityCallout>
-				</template>
 			</AgentModelComparisonBlock>
 		</AgentPanel>
+		<N8nText v-if="report?.error" color="danger" data-test-id="comparison-error">
+			{{
+				i18n.baseText('agentComparison.report.error', {
+					interpolate: { message: report?.error ?? '' },
+				})
+			}}
+		</N8nText>
+		<section
+			v-if="report?.skipped.length"
+			:class="$style.section"
+			data-test-id="comparison-skipped"
+		>
+			<N8nText bold>{{ i18n.baseText('agentComparison.report.skipped') }}</N8nText>
+			<ul :class="$style.skipped">
+				<li
+					v-for="skipped in report?.skipped"
+					:key="skipped.goldCaseId"
+					data-test-id="comparison-skipped-case"
+				>
+					<N8nText size="small" color="text-base">
+						{{
+							i18n.baseText('agentComparison.report.skippedCase', {
+								interpolate: { title: skipped.caseTitle, reason: skipped.reason },
+							})
+						}}
+					</N8nText>
+				</li>
+			</ul>
+		</section>
 	</div>
 </template>
 

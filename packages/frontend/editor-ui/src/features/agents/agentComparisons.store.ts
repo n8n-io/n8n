@@ -66,6 +66,22 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 		);
 	}
 
+	/** Runs the tried models again, on some examples or on all of them. */
+	async function replay(
+		projectId: string,
+		agentId: string,
+		comparisonId: string,
+		goldCaseIds?: string[],
+	): Promise<{ id: string }> {
+		return await comparisonsApi.replayComparison(
+			rootStore.restApiContext,
+			projectId,
+			agentId,
+			comparisonId,
+			goldCaseIds,
+		);
+	}
+
 	/** `true` when the server stopped a running job. */
 	async function cancel(
 		projectId: string,
@@ -94,5 +110,5 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 		);
 	}
 
-	return { summaries, reports, list, load, estimate, start, cancel, remove };
+	return { summaries, reports, list, load, estimate, start, replay, cancel, remove };
 });

@@ -9,7 +9,8 @@ import {
 	parseModelKey,
 	pickTriedComparisons,
 	rowTile,
-	tryModelChoices,
+	tryKeyFor,
+	tryModelsByProvider,
 } from './quality-models';
 
 const NOW_KEY = 'openai/gpt-4o@c1';
@@ -108,23 +109,25 @@ describe('pickTriedComparisons', () => {
 	});
 });
 
-describe('tryModelChoices', () => {
+describe('tryModelsByProvider', () => {
 	const offers = { openai: { models: [option('gpt-4o'), option('gpt-5-mini')] } };
+	const names = (result: ReturnType<typeof tryModelsByProvider>) =>
+		(result.openai?.models ?? []).map(({ model }) => model);
 
-	it('lists the models of the providers that have a credential, with the credential in the key', () => {
-		expect(tryModelChoices(offers, { openai: 'c1' }, new Set())).toEqual([
-			{ value: 'openai/gpt-4o@c1', label: 'gpt-4o' },
-			{ value: 'openai/gpt-5-mini@c1', label: 'gpt-5-mini' },
+	it('keeps the models of the providers that have a credential', () => {
+		expect(names(tryModelsByProvider(offers, { openai: 'c1' }, new Set()))).toEqual([
+			'gpt-4o',
+			'gpt-5-mini',
 		]);
 	});
 
 	it('leaves out a provider without a credential', () => {
-		expect(tryModelChoices(offers, { anthropic: 'c2' }, new Set())).toEqual([]);
-		expect(tryModelChoices(offers, null, new Set())).toEqual([]);
+		expect(tryModelsByProvider(offers, { anthropic: 'c2' }, new Set())).toEqual({});
+		expect(tryModelsByProvider(offers, null, new Set())).toEqual({});
 	});
 
 	it('leaves out a model that is not available, that cannot call tools, or that has a row', () => {
-		const choices = tryModelChoices(
+		const result = tryModelsByProvider(
 			{
 				openai: {
 					models: [
@@ -139,7 +142,28 @@ describe('tryModelChoices', () => {
 			new Set(['openai/gpt-4o@c1']),
 		);
 
-		expect(choices.map(({ value }) => value)).toEqual(['openai/gpt-5-mini@c1']);
+		expect(names(result)).toEqual(['gpt-5-mini']);
+	});
+
+	it('leaves out a provider that has no model left to try', () => {
+		const result = tryModelsByProvider(
+			{ openai: { models: [option('gpt-4o')] } },
+			{ openai: 'c1' },
+			new Set(['openai/gpt-4o@c1']),
+		);
+
+		expect(result).toEqual({});
+	});
+});
+
+describe('tryKeyFor', () => {
+	it('names the model with the credential of its provider', () => {
+		expect(tryKeyFor('openai', 'gpt-4o', { openai: 'c1' })).toBe('openai/gpt-4o@c1');
+	});
+
+	it('gives no key without a credential', () => {
+		expect(tryKeyFor('openai', 'gpt-4o', { anthropic: 'c2' })).toBeNull();
+		expect(tryKeyFor('openai', 'gpt-4o', null)).toBeNull();
 	});
 });
 

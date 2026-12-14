@@ -37,6 +37,7 @@ const report = (overrides: Partial<ModelComparisonReport> = {}): ModelComparison
 		],
 		cases: [
 			{
+				goldCaseId: 'g-1',
 				originalThreadId: 'case-1',
 				caseTitle: 'Webhooks time out',
 				goal: null,
@@ -49,6 +50,8 @@ const report = (overrides: Partial<ModelComparisonReport> = {}): ModelComparison
 							verdict: 'achieved',
 							sessionId: 's1',
 							verdictReason: null,
+							costUsd: null,
+							latencyMs: null,
 						},
 					],
 					mini: [
@@ -59,6 +62,8 @@ const report = (overrides: Partial<ModelComparisonReport> = {}): ModelComparison
 							verdict: 'not_achieved',
 							sessionId: 's2',
 							verdictReason: null,
+							costUsd: null,
+							latencyMs: null,
 						},
 					],
 				},
@@ -136,6 +141,7 @@ describe('useComparisonRunTiles', () => {
 			status: 'running',
 			cases: [
 				{
+					goldCaseId: 'g-1',
 					originalThreadId: 'case-1',
 					caseTitle: 'Webhooks time out',
 					goal: null,
@@ -148,6 +154,8 @@ describe('useComparisonRunTiles', () => {
 								verdict: null,
 								sessionId: null,
 								verdictReason: null,
+								costUsd: null,
+								latencyMs: null,
 							},
 						],
 						mini: [
@@ -158,6 +166,8 @@ describe('useComparisonRunTiles', () => {
 								verdict: null,
 								sessionId: null,
 								verdictReason: null,
+								costUsd: null,
+								latencyMs: null,
 							},
 						],
 					},
@@ -205,6 +215,7 @@ describe('useComparisonRunTiles', () => {
 			status: 'running',
 			cases: [
 				{
+					goldCaseId: 'g-1',
 					originalThreadId: 'case-1',
 					caseTitle: 'Webhooks time out',
 					goal: null,
@@ -217,6 +228,8 @@ describe('useComparisonRunTiles', () => {
 								verdict: null,
 								sessionId: null,
 								verdictReason: null,
+								costUsd: null,
+								latencyMs: null,
 							},
 						],
 						mini: [
@@ -227,6 +240,8 @@ describe('useComparisonRunTiles', () => {
 								verdict: null,
 								sessionId: null,
 								verdictReason: null,
+								costUsd: null,
+								latencyMs: null,
 							},
 						],
 					},
@@ -253,6 +268,7 @@ describe('useComparisonRunTiles', () => {
 				models: [{ modelKey: 'terra', model: 'openai/gpt-6.1-terra' }] as never,
 				cases: [
 					{
+						goldCaseId: 'g-1',
 						originalThreadId: 'case-1',
 						caseTitle: 'Webhooks time out',
 						goal: null,
@@ -265,6 +281,8 @@ describe('useComparisonRunTiles', () => {
 									verdict: status === 'completed' ? 'achieved' : null,
 									sessionId: 's1',
 									verdictReason: null,
+									costUsd: null,
+									latencyMs: null,
 								},
 							],
 						},

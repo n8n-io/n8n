@@ -80,7 +80,18 @@ const currentModelKey = computed(() =>
 		: undefined,
 );
 
-const { exampleCount, tried, nowNumbers, tryOptions, tryModel, retry, remove } = useQualityModels({
+const {
+	exampleCount,
+	tried,
+	nowNumbers,
+	tryModels,
+	credentialsByProvider,
+	selectCredential,
+	catalogLoading,
+	tryPicked,
+	retry,
+	remove,
+} = useQualityModels({
 	projectId: () => props.projectId,
 	agentId: () => props.agentId,
 	currentModelKey: () => currentModelKey.value,
@@ -163,6 +174,14 @@ function summaryOf(cells: ModelCell[]): string | undefined {
 				});
 	return sentence.charAt(0).toLocaleUpperCase() + sentence.slice(1);
 }
+
+/** The sentence on the model of the open comparison, for "What we found" on its page. */
+const openFound = computed(() => {
+	const row = tried.value.find(({ comparisonId }) => comparisonId === openComparisonId.value);
+	return row?.hasResult && row.numbers
+		? summaryOf(modelCells(row.numbers, row.baselineNumbers ?? undefined))
+		: undefined;
+});
 
 const baselineRows = computed<ModelTableRow[]>(() => [
 	{
@@ -321,11 +340,8 @@ const lastApply = shallowRef<UndoApply | null>(null);
 /** The model applied to the draft from a row, until you undo it or leave. */
 const appliedKey = ref<string | null>(null);
 
-/**
- * Applies a change. From a comparison, it says so in a toast and goes back to the rows. From a row,
- * the row says so, with Undo.
- */
-async function applyChange(change: AppliedTry, from: 'comparison' | 'row' = 'comparison') {
+/** Applies a change from a row: the row says so, with Undo. */
+function applyChange(change: AppliedTry) {
 	const before: Partial<AgentJsonConfig> = {
 		model: props.config?.model,
 		credential: props.config?.credential,
@@ -333,38 +349,20 @@ async function applyChange(change: AppliedTry, from: 'comparison' | 'row' = 'com
 		providerTools: props.config?.providerTools,
 	};
 	if (!applyModel(change.modelKey)) return;
-	if (from === 'row') {
-		lastApply.value = { modelKey: change.modelKey, config: before };
-		appliedKey.value = change.modelKey;
-		return;
-	}
-	toast.showMessage({
-		type: 'success',
-		title: i18n.baseText('agentQuality.applied', { interpolate: { model: change.model } }),
-	});
-	await router.replace({
-		query: {
-			...route.query,
-			[COMPARISON_QUERY_PARAM]: undefined,
-			candidate: undefined,
-			from: undefined,
-		},
-	});
+	lastApply.value = { modelKey: change.modelKey, config: before };
+	appliedKey.value = change.modelKey;
 }
 
 function onApply() {
 	const row = selectedRow.value;
 	if (!row) return;
-	void applyChange(
-		{
-			type: 'model',
-			modelKey: row.modelKey,
-			model: row.model,
-			sourceReportId: row.comparisonId,
-			result: historyResultOf(row.numbers, row.baselineNumbers),
-		},
-		'row',
-	);
+	applyChange({
+		type: 'model',
+		modelKey: row.modelKey,
+		model: row.model,
+		sourceReportId: row.comparisonId,
+		result: historyResultOf(row.numbers, row.baselineNumbers),
+	});
 }
 
 /** Puts the model of the draft back. */
@@ -384,10 +382,10 @@ function onUndo() {
 			:project-id="projectId"
 			:agent-id="agentId"
 			:comparison-id="openComparisonId"
+			:found="openFound"
 			:initial-candidate-key="queryString('candidate')"
 			:arrived-from="arrivedFrom"
 			@back="closeComparison"
-			@apply="applyChange"
 		/>
 
 		<div v-else :class="$style.home" data-test-id="agent-quality-home">
@@ -396,14 +394,18 @@ function onUndo() {
 				:tried-rows="triedRows"
 				:state="slotState"
 				:selected-id="shownSelectedId"
-				:try-options="tryOptions"
+				:project-id="projectId"
+				:try-models="tryModels"
+				:try-credentials="credentialsByProvider"
+				:models-loading="catalogLoading"
 				@select="select"
 				@open="openRow"
 				@remove="removeRow"
 				@apply="onApply"
 				@undo="onUndo"
 				@retry="retry"
-				@try-model="tryModel"
+				@pick-model="(selection) => tryPicked(selection.provider, selection.model)"
+				@select-credential="selectCredential"
 			/>
 		</div>
 	</div>

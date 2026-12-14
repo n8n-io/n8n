@@ -12,16 +12,11 @@ import type { ComparisonRunTile } from '@/features/agents/composables/useCompari
 import {
 	AGENT_MODEL_PROVIDERS,
 	type AgentCredentialsByProvider,
+	type AgentModelProvider,
 	type AgentModelsByProvider,
 } from '@/features/agents/model-providers';
 import type { ModelNumbers } from '@/features/agents/utils/quality-landing';
 import { sanitizeModelId } from '@/features/agents/utils/model-string';
-
-/** A model that the builder can try, with the credential that runs it. `value` is the model key. */
-export interface TryModelChoice {
-	value: string;
-	label: string;
-}
 
 /** The model key of a comparison: `provider/model@credentialId`. */
 export const modelKeyOf = ({ model, credential }: ModelRef): string => `${model}@${credential}`;
@@ -72,31 +67,44 @@ export function pickTriedComparisons(
 	return picked;
 }
 
+/** The model key of a model that a provider offers, run with the credential of that provider. */
+function tryKeyOf(provider: AgentModelProvider, model: string, credential: string): string {
+	return modelKeyOf({ model: `${provider}/${sanitizeModelId(provider, model)}`, credential });
+}
+
 /**
  * The models that the builder can still try: every model that a provider with a credential offers
  * and that runs tools, without the model of now and the models that already have a row.
  */
-export function tryModelChoices(
+export function tryModelsByProvider(
 	modelsByProvider: AgentModelsByProvider,
 	credentials: AgentCredentialsByProvider | null,
 	exclude: ReadonlySet<string>,
-): TryModelChoice[] {
-	const choices: TryModelChoice[] = [];
+): AgentModelsByProvider {
+	const result: AgentModelsByProvider = {};
 	for (const provider of AGENT_MODEL_PROVIDERS) {
 		const credential = credentials?.[provider];
 		const offer = modelsByProvider[provider];
 		if (!credential || !offer) continue;
-		for (const option of offer.models) {
-			if (!option.metadata.available || !option.metadata.functionCalling) continue;
-			const key = modelKeyOf({
-				model: `${provider}/${sanitizeModelId(provider, option.model)}`,
-				credential,
-			});
-			if (exclude.has(key)) continue;
-			choices.push({ value: key, label: option.name });
-		}
+		const models = offer.models.filter(
+			(option) =>
+				option.metadata.available &&
+				option.metadata.functionCalling &&
+				!exclude.has(tryKeyOf(provider, option.model, credential)),
+		);
+		if (models.length > 0) result[provider] = { ...offer, models };
 	}
-	return choices;
+	return result;
+}
+
+/** The model key that trying `model` of `provider` would start, or `null` without a credential. */
+export function tryKeyFor(
+	provider: AgentModelProvider,
+	model: string,
+	credentials: AgentCredentialsByProvider | null,
+): string | null {
+	const credential = credentials?.[provider];
+	return credential ? tryKeyOf(provider, model, credential) : null;
 }
 
 /** The phase of a whole run tile from the phases of its lanes. */

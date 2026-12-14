@@ -10,11 +10,11 @@
  *
  * The rows of all cards are one radio group, so only one row is selected on the page.
  */
-import { N8nButton, N8nDropdownMenu, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
-import type { DropdownMenuItemProps } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, useId } from 'vue';
+import { computed, useId, useTemplateRef } from 'vue';
 
+import AgentModelSelector from '@/features/agents/components/AgentModelSelector.vue';
 import AgentQualityModelTable, {
 	type ModelTableRow,
 } from '@/features/agents/components/quality/AgentQualityModelTable.vue';
@@ -23,12 +23,13 @@ import type {
 	AgentRunLineData,
 	AgentRunPhase,
 } from '@/features/agents/components/runs/agentRunTile.types';
+import type {
+	AgentCredentialsByProvider,
+	AgentModelProvider,
+	AgentModelSelection,
+	AgentModelsByProvider,
+} from '@/features/agents/model-providers';
 import type { ImproveSlotState } from '@/features/agents/utils/quality-landing';
-
-export interface TryModelOption {
-	value: string;
-	label: string;
-}
 
 export interface CheckRun {
 	phase: AgentRunPhase;
@@ -48,8 +49,11 @@ const props = defineProps<{
 	/** The run tile of the check, when `state` is `checking`. */
 	checkRun?: CheckRun;
 	selectedId: string;
-	/** The models you can still try. The button hides when there are none. */
-	tryOptions: TryModelOption[];
+	projectId: string;
+	/** The models you can still try, for the model selector. */
+	tryModels: AgentModelsByProvider;
+	tryCredentials: AgentCredentialsByProvider | null;
+	modelsLoading: boolean;
 	/** An example stopped reaching its goal: the row of now leads to it. */
 	needsYou?: boolean;
 }>();
@@ -61,16 +65,15 @@ const emit = defineEmits<{
 	apply: [];
 	undo: [];
 	retry: [id: string];
-	tryModel: [value: string];
+	pickModel: [selection: AgentModelSelection];
+	selectCredential: [provider: AgentModelProvider, credentialId: string | null];
 	openConversation: [];
 }>();
 
 const i18n = useI18n();
 const radioName = useId();
+const selector = useTemplateRef('selector');
 
-const tryItems = computed<Array<DropdownMenuItemProps<string>>>(() =>
-	props.tryOptions.map((option) => ({ id: option.value, label: option.label })),
-);
 /** Too few examples to compare: you cannot try a model yet. */
 const tryDisabled = computed(() => props.state === 'few');
 
@@ -181,7 +184,7 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 			</div>
 		</Transition>
 
-		<div v-if="tryItems.length" :class="$style.tryRow">
+		<div :class="$style.tryRow">
 			<N8nTooltip
 				v-if="tryDisabled"
 				as-child
@@ -198,23 +201,33 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 					>{{ i18n.baseText('agentQuality.models.tryAnother') }}</N8nButton
 				>
 			</N8nTooltip>
-			<N8nDropdownMenu
-				v-else
-				:items="tryItems"
-				placement="bottom-start"
-				data-test-id="agent-quality-try-model"
-				@select="emit('tryModel', $event)"
-			>
-				<template #trigger>
-					<N8nButton
-						variant="outline"
-						size="small"
-						icon="plus"
-						data-test-id="agent-quality-try-another"
-						>{{ i18n.baseText('agentQuality.models.tryAnother') }}</N8nButton
-					>
-				</template>
-			</N8nDropdownMenu>
+			<!--
+				The button is the trigger. The model selector sits invisible under it, so its menu opens
+				from the button with the same search, providers and credentials as the Build tab.
+			-->
+			<div v-else :class="$style.tryAnchor">
+				<N8nButton
+					variant="outline"
+					size="small"
+					icon="plus"
+					data-test-id="agent-quality-try-another"
+					@click="selector?.open()"
+					>{{ i18n.baseText('agentQuality.models.tryAnother') }}</N8nButton
+				>
+				<div :class="$style.tryPicker" inert aria-hidden="true">
+					<AgentModelSelector
+						ref="selector"
+						:selected-model="null"
+						:credentials="tryCredentials"
+						:models-by-provider="tryModels"
+						:is-loading="modelsLoading"
+						:project-id="projectId"
+						data-test-id="agent-quality-try-model"
+						@change="(selection, source) => source !== 'auto' && emit('pickModel', selection)"
+						@select-credential="(provider, id) => emit('selectCredential', provider, id)"
+					/>
+				</div>
+			</div>
 		</div>
 	</section>
 </template>
@@ -281,6 +294,24 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 
 .tryRow {
 	display: flex;
+}
+
+.tryAnchor {
+	position: relative;
+	display: inline-flex;
+}
+
+// Invisible and out of the layout. The menu is as wide as this trigger, so the trigger itself gets
+// the width, enough for long model names.
+.tryPicker {
+	position: absolute;
+	inset: 0 auto 0 0;
+	opacity: 0;
+	pointer-events: none;
+
+	:global(button) {
+		min-width: 28rem;
+	}
 }
 
 // A card that comes or goes fades with a short rise. It never moves the data people read.

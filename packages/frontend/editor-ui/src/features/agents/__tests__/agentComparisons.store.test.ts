@@ -6,6 +6,7 @@ import { useAgentComparisonsStore } from '@/features/agents/agentComparisons.sto
 const api = vi.hoisted(() => ({
 	estimateComparison: vi.fn(),
 	startComparison: vi.fn(),
+	replayComparison: vi.fn(),
 	listComparisons: vi.fn(),
 	getComparison: vi.fn(),
 	cancelComparison: vi.fn(),
@@ -56,6 +57,14 @@ describe('useAgentComparisonsStore', () => {
 		expect(await store.start('project-1', 'agent-1', input)).toEqual({ id: 'cmp-1' });
 		expect(api.estimateComparison).toHaveBeenCalledWith(ctx, 'project-1', 'agent-1', input);
 		expect(api.startComparison).toHaveBeenCalledWith(ctx, 'project-1', 'agent-1', input);
+	});
+
+	it('replays the tried models of a comparison on the examples that were asked for', async () => {
+		api.replayComparison.mockResolvedValue({ id: 'cmp-1' });
+		const store = useAgentComparisonsStore();
+
+		expect(await store.replay('project-1', 'agent-1', 'cmp-1', ['g1'])).toEqual({ id: 'cmp-1' });
+		expect(api.replayComparison).toHaveBeenCalledWith(ctx, 'project-1', 'agent-1', 'cmp-1', ['g1']);
 	});
 
 	it('answers whether a cancel stopped a job', async () => {

@@ -27,12 +27,14 @@ import { useComparisonPolling } from '@/features/agents/composables/useCompariso
 import { useComparisonRunTiles } from '@/features/agents/composables/useComparisonRunTiles';
 import { useModelCatalog } from '@/features/agents/composables/useModelCatalog';
 import { COMPARISON_REPEATS } from '@/features/agents/constants';
+import type { AgentModelProvider } from '@/features/agents/model-providers';
 import {
 	numbersOf,
 	parseModelKey,
 	pickTriedComparisons,
 	rowTile,
-	tryModelChoices,
+	tryKeyFor,
+	tryModelsByProvider,
 	type RowTile,
 } from '@/features/agents/utils/quality-models';
 import type { ModelNumbers } from '@/features/agents/utils/quality-landing';
@@ -78,8 +80,8 @@ export function useQualityModels(options: {
 	const goldCasesStore = useAgentGoldCasesStore();
 	const sessionsStore = useAgentSessionsStore();
 
-	const { getModelsForPicker, ensureLoaded } = useModelCatalog();
-	const { credentialsByProvider } = useAgentModelCredentials(
+	const { getModelsForPicker, ensureLoaded, isLoading: catalogLoading } = useModelCatalog();
+	const { credentialsByProvider, selectCredential } = useAgentModelCredentials(
 		usersStore.currentUserId ?? 'anonymous',
 		options.projectId,
 	);
@@ -173,9 +175,10 @@ export function useQualityModels(options: {
 		return null;
 	});
 
-	const tryOptions = computed(() => {
+	/** The models that the picker offers: those with a credential that have no row and are not now. */
+	const tryModels = computed(() => {
 		const current = options.currentModelKey();
-		return tryModelChoices(
+		return tryModelsByProvider(
 			getModelsForPicker(credentialsByProvider.value),
 			credentialsByProvider.value,
 			new Set([...tried.value.map(({ modelKey }) => modelKey), ...(current ? [current] : [])]),
@@ -197,6 +200,16 @@ export function useQualityModels(options: {
 		} finally {
 			starting.value = false;
 		}
+	}
+
+	/** Tries the model that the builder picked, with the credential that its provider has. */
+	async function tryPicked(provider: AgentModelProvider, model: string) {
+		const key = tryKeyFor(provider, model, credentialsByProvider.value);
+		if (!key) {
+			toast.showError(new Error(i18n.baseText('credentials.noResults')), i18n.baseText('error'));
+			return;
+		}
+		await tryModel(key);
 	}
 
 	async function remove(modelKey: string) {
@@ -238,7 +251,11 @@ export function useQualityModels(options: {
 		exampleCount,
 		tried,
 		nowNumbers,
-		tryOptions,
+		tryModels,
+		credentialsByProvider,
+		selectCredential,
+		catalogLoading,
+		tryPicked,
 		starting,
 		loaded,
 		tryModel,

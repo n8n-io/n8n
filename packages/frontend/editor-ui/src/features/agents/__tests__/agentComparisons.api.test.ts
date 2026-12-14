@@ -7,6 +7,7 @@ import {
 	estimateComparison,
 	getComparison,
 	listComparisons,
+	replayComparison,
 	startComparison,
 } from '@/features/agents/agentComparisons.api';
 
@@ -42,6 +43,13 @@ describe('agentComparisons.api', () => {
 			'POST',
 			base,
 			input,
+		],
+		[
+			'replayComparison',
+			async () => await replayComparison(restApiContext, 'project-1', 'agent-1', 'cmp-1', ['g1']),
+			'POST',
+			`${base}/cmp-1/replay`,
+			{ goldCaseIds: ['g1'] },
 		],
 		[
 			'listComparisons',

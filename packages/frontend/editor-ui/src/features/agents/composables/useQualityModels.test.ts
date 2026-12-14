@@ -1,7 +1,7 @@
 import type { ModelComparisonReport, ModelComparisonSummary } from '@n8n/api-types';
 import { flushPromises } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { effectScope, reactive, ref } from 'vue';
+import { computed, effectScope, reactive, ref } from 'vue';
 
 import { useQualityModels } from './useQualityModels';
 
@@ -40,11 +40,19 @@ vi.mock('@/features/agents/agentGoldCases.store', () => ({
 vi.mock('@/features/agents/agentSessions.store', () => ({
 	useAgentSessionsStore: () => ({ getThreadDetail: vi.fn() }),
 }));
+const credentials = vi.hoisted(() => ({ byProvider: {} as Record<string, string> }));
 vi.mock('@/features/agents/composables/useModelCatalog', () => ({
-	useModelCatalog: () => ({ ensureLoaded: vi.fn(), getModelsForPicker: () => ({}) }),
+	useModelCatalog: () => ({
+		ensureLoaded: vi.fn(),
+		getModelsForPicker: () => ({}),
+		isLoading: ref(false),
+	}),
 }));
 vi.mock('@/features/agents/composables/useAgentModelCredentials', () => ({
-	useAgentModelCredentials: () => ({ credentialsByProvider: ref({}) }),
+	useAgentModelCredentials: () => ({
+		credentialsByProvider: computed(() => credentials.byProvider),
+		selectCredential: vi.fn(),
+	}),
 }));
 vi.mock('@/features/agents/composables/useComparisonRunTiles', () => ({
 	useComparisonRunTiles: () => ({ tiles: ref([]), settled: ref(false) }),
@@ -121,6 +129,7 @@ describe('useQualityModels', () => {
 		comparisons.cancel.mockResolvedValue(true);
 		comparisons.remove.mockResolvedValue(undefined);
 		goldCases.load.mockResolvedValue(undefined);
+		credentials.byProvider = {};
 	});
 
 	it('makes a row for each model that was tried alone on the model of now, with its numbers', async () => {
@@ -202,6 +211,31 @@ describe('useQualityModels', () => {
 			repeats: 1,
 		});
 		expect(comparisons.list).toHaveBeenCalledTimes(1);
+		scope.stop();
+	});
+
+	it('starts the model that the builder picked, with the credential of its provider', async () => {
+		credentials.byProvider = { anthropic: 'c2' };
+		const { tryPicked, scope } = setup();
+		await flushPromises();
+
+		await tryPicked('anthropic', 'claude-sonnet-4');
+
+		expect(comparisons.start).toHaveBeenCalledWith('project-1', 'agent-1', {
+			models: [{ model: 'anthropic/claude-sonnet-4', credential: 'c2' }],
+			repeats: 1,
+		});
+		scope.stop();
+	});
+
+	it('tells the user when the picked model has no credential, and starts nothing', async () => {
+		const { tryPicked, scope } = setup();
+		await flushPromises();
+
+		await tryPicked('anthropic', 'claude-sonnet-4');
+
+		expect(comparisons.start).not.toHaveBeenCalled();
+		expect(showError).toHaveBeenCalledTimes(1);
 		scope.stop();
 	});
 

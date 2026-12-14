@@ -2,8 +2,8 @@
 import type { ModelComparisonReport } from '@n8n/api-types';
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { reactive } from 'vue';
 
-import AgentModelPicker from '@/features/agents/components/AgentModelPicker.vue';
 import { useAgentRunSidePane } from '@/features/agents/composables/useAgentRunSidePane';
 
 import AgentModelComparisonReport from '@/features/agents/components/AgentModelComparisonReport.vue';
@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
 	reports: {} as Record<string, unknown>,
 	load: vi.fn(),
 	cancel: vi.fn(),
+	replay: vi.fn(),
 	routerPush: vi.fn(),
 	showError: vi.fn(),
 	showMessage: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock('@/features/agents/agentComparisons.store', () => ({
 		reports: state.reports,
 		load: state.load,
 		cancel: state.cancel,
+		replay: state.replay,
 	}),
 }));
 vi.mock('@/features/agents/agentSessions.store', () => ({
@@ -106,6 +108,7 @@ const report = (overrides: Partial<ModelComparisonReport> = {}): ModelComparison
 	],
 	cases: [
 		{
+			goldCaseId: 'g-1',
 			originalThreadId: 'thread-1',
 			caseTitle: 'Where is my order?',
 			goal: null,
@@ -118,6 +121,8 @@ const report = (overrides: Partial<ModelComparisonReport> = {}): ModelComparison
 						verdict: 'achieved',
 						sessionId: 'session-1',
 						verdictReason: null,
+						costUsd: null,
+						latencyMs: null,
 					},
 				],
 				'openai/gpt-4.1@c1': [
@@ -128,6 +133,8 @@ const report = (overrides: Partial<ModelComparisonReport> = {}): ModelComparison
 						verdict: 'not_achieved',
 						sessionId: 'session-2',
 						verdictReason: null,
+						costUsd: null,
+						latencyMs: null,
 					},
 				],
 			},
@@ -137,7 +144,7 @@ const report = (overrides: Partial<ModelComparisonReport> = {}): ModelComparison
 });
 
 async function mountReport(current: ModelComparisonReport | null = report()) {
-	state.reports = current ? { 'cmp-1': current } : {};
+	state.reports = reactive(current ? { 'cmp-1': current } : {}) as Record<string, unknown>;
 	const wrapper = mount(AgentModelComparisonReport, {
 		props: { projectId: 'p-1', agentId: 'a-1', comparisonId: 'cmp-1' },
 	});
@@ -150,6 +157,7 @@ describe('AgentModelComparisonReport', () => {
 		state.reports = {};
 		state.load.mockReset().mockResolvedValue(undefined);
 		state.cancel.mockReset().mockResolvedValue(true);
+		state.replay.mockReset().mockResolvedValue({ id: 'cmp-1' });
 		state.routerPush.mockReset();
 		state.showError.mockReset();
 		state.showMessage.mockReset();
@@ -165,41 +173,239 @@ describe('AgentModelComparisonReport', () => {
 		expect(state.load).toHaveBeenCalledWith('p-1', 'a-1', 'cmp-1');
 	});
 
-	it('says Compare next to the back button, and shows the comparison block and the cases', async () => {
-		const wrapper = await mountReport();
+	it('shows the page of the change for a finished comparison, with a row for each example', async () => {
+		const wrapper = await mountReport(report({ status: 'completed' }));
 
-		expect(wrapper.find('[data-test-id="comparison-back"]').exists()).toBe(true);
-		expect(wrapper.get('[data-test-id="comparison-title"]').text()).toBe(
-			'agentComparison.report.compareTitle',
+		expect(wrapper.get('[data-test-id="agent-quality-change-detail"]').text()).toContain(
+			'agentQuality.detail.title:{"model":"gpt-4.1"}',
 		);
-		expect(wrapper.get('[data-test-id="agent-run-rows-progress"]').text()).toContain(
-			'agentRunRows.triedOn',
-		);
-		// A finished comparison needs no status or progress: the numbers say how it went.
-		expect(wrapper.find('[data-test-id="comparison-status"]').exists()).toBe(false);
-		expect(wrapper.find('[data-test-id="comparison-progress"]').exists()).toBe(false);
-		const rows = wrapper.get('[data-test-id="agent-run-rows"]');
-		expect(rows.attributes('data-mode')).toBe('compare');
-		expect(rows.text()).toContain('gpt-4o-mini');
-		expect(rows.text()).toContain('gpt-4.1');
-		expect(wrapper.findAll('[data-test-id="agent-run-row"]')).toHaveLength(1);
-		// One candidate: the "Trying" header is a plain chip, not a menu.
-		expect(wrapper.findComponent(AgentModelPicker).exists()).toBe(false);
+		const swap = wrapper.get('[data-test-id="agent-quality-detail-swap"]').text();
+		expect(swap).toContain('gpt-4o-mini');
+		expect(swap).toContain('gpt-4.1');
+		expect(wrapper.findAll('[data-test-id="agent-quality-detail-example"]')).toHaveLength(1);
+		expect(wrapper.find('[data-test-id="comparison-block"]').exists()).toBe(false);
 	});
 
-	it('reveals the numbers when every row has finished, and marks the better value only', async () => {
+	it('shows what we found only when there is a sentence for it', async () => {
+		const without = await mountReport();
+		expect(without.text()).not.toContain('agentQuality.detail.found');
+
+		const withText = mount(AgentModelComparisonReport, {
+			props: { projectId: 'p-1', agentId: 'a-1', comparisonId: 'cmp-1', found: '81% cheaper' },
+		});
+		await flushPromises();
+		expect(withText.text()).toContain('agentQuality.detail.found');
+		expect(withText.text()).toContain('81% cheaper');
+	});
+
+	it('shows the result, the cost and the time of each model on each example', async () => {
+		const base = report();
+		const withNumbers = report({
+			cases: [
+				{
+					...base.cases[0],
+					byModel: {
+						'openai/gpt-4o-mini@c1': [
+							{
+								...base.cases[0].byModel['openai/gpt-4o-mini@c1'][0],
+								costUsd: 0.038,
+								latencyMs: 370000,
+							},
+						],
+						'openai/gpt-4.1@c1': [
+							{
+								...base.cases[0].byModel['openai/gpt-4.1@c1'][0],
+								costUsd: 0.055,
+								latencyMs: 407000,
+							},
+						],
+					},
+				},
+			],
+		});
+		const wrapper = await mountReport(withNumbers);
+
+		const row = wrapper.get('[data-test-id="agent-quality-detail-example"]').text();
+		expect(row).toContain('agentQuality.detail.met');
+		expect(row).toContain('agentQuality.detail.missed');
+		expect(row).toContain('$0.038');
+		expect(row).toContain('6m 10s');
+		expect(row).toContain('$0.055');
+		expect(row).toContain('6m 47s');
+	});
+
+	it('shows an unknown cost and time as unknown, not as zero', async () => {
 		const wrapper = await mountReport();
 
-		expect(wrapper.get('[data-test-id="comparison-block"]').attributes('data-revealed')).toBe(
-			'true',
-		);
-		// The totals mark the better value of each row; a tie marks none.
-		const better = (total: string) =>
-			wrapper
-				.findAll(`[data-total="${total}"] [data-test-id="agent-run-rows-total-value"]`)
-				.map((value) => value.attributes('data-better') === 'true');
-		expect(better('reached')).toEqual([true, false]);
-		expect(better('time')).toEqual([false, true]);
+		const row = wrapper.get('[data-test-id="agent-quality-detail-example"]').text();
+		expect(row).toContain('agentQuality.landing.unknown');
+		expect(row).not.toContain('$0');
+	});
+
+	it('opens the replayed session of the tried model from View, and stays on the page', async () => {
+		const wrapper = await mountReport();
+		const sidePane = useAgentRunSidePane();
+		sidePane.close();
+
+		await wrapper.get('[data-test-id="agent-quality-detail-view"]').trigger('click');
+
+		expect(sidePane.openRun.value?.threadId).toBe('session-2');
+		expect(state.routerPush).not.toHaveBeenCalled();
+		sidePane.close();
+	});
+
+	it('turns View off for an example whose run has no session', async () => {
+		const base = report();
+		const noSession = report({
+			cases: [
+				{
+					...base.cases[0],
+					byModel: {
+						...base.cases[0].byModel,
+						'openai/gpt-4.1@c1': [
+							{ ...base.cases[0].byModel['openai/gpt-4.1@c1'][0], sessionId: null },
+						],
+					},
+				},
+			],
+		});
+		const wrapper = await mountReport(noSession);
+
+		expect(
+			wrapper.get('[data-test-id="agent-quality-detail-view"]').attributes('disabled'),
+		).toBeDefined();
+	});
+
+	it('goes back to the Quality home from the breadcrumb', async () => {
+		const wrapper = await mountReport();
+
+		await wrapper.get('[data-test-id="agent-quality-detail-back"]').trigger('click');
+
+		expect(wrapper.emitted('back')).toHaveLength(1);
+		expect(state.routerPush).not.toHaveBeenCalled();
+	});
+
+	describe('replay', () => {
+		const replayingReport = () => {
+			const base = report();
+			const key = 'openai/gpt-4.1@c1';
+			return report({
+				status: 'running',
+				cases: [
+					{
+						...base.cases[0],
+						byModel: {
+							...base.cases[0].byModel,
+							[key]: [
+								{
+									...base.cases[0].byModel[key][0],
+									runId: 'r3',
+									status: 'running',
+									verdict: null,
+									sessionId: null,
+								},
+							],
+						},
+					},
+				],
+			});
+		};
+
+		it('replays one example from its button', async () => {
+			const wrapper = await mountReport();
+
+			await wrapper.get('[data-test-id="agent-quality-detail-replay"]').trigger('click');
+			await flushPromises();
+
+			expect(state.replay).toHaveBeenCalledWith('p-1', 'a-1', 'cmp-1', ['g-1']);
+			expect(state.pollingStart).toHaveBeenCalled();
+		});
+
+		it('replays every example from Replay all', async () => {
+			const wrapper = await mountReport();
+
+			await wrapper.get('[data-test-id="agent-quality-detail-replay-all"]').trigger('click');
+			await flushPromises();
+
+			expect(state.replay).toHaveBeenCalledWith('p-1', 'a-1', 'cmp-1', undefined);
+		});
+
+		it('turns Replay off for an example that is no longer a gold case', async () => {
+			const base = report();
+			const wrapper = await mountReport(
+				report({ cases: [{ ...base.cases[0], goldCaseId: null }] }),
+			);
+
+			expect(
+				wrapper.get('[data-test-id="agent-quality-detail-replay"]').attributes('disabled'),
+			).toBeDefined();
+			expect(
+				wrapper.get('[data-test-id="agent-quality-detail-replay-all"]').attributes('disabled'),
+			).toBeDefined();
+		});
+
+		it('tells the user when the replay cannot start, and shows no lane', async () => {
+			const error = new Error('This agent already has a model comparison running.');
+			state.replay.mockRejectedValue(error);
+			const wrapper = await mountReport();
+			// Polling starts when the page opens. Only a replay that started would start it again.
+			state.pollingStart.mockClear();
+
+			await wrapper.get('[data-test-id="agent-quality-detail-replay"]').trigger('click');
+			await flushPromises();
+
+			expect(state.showError).toHaveBeenCalledWith(error, 'agentQuality.detail.replayError');
+			expect(wrapper.find('[data-test-id="agent-quality-detail-lane"]').exists()).toBe(false);
+			expect(state.pollingStart).not.toHaveBeenCalled();
+		});
+
+		it('keeps the page and shows a live lane while the example runs, with Stop in place of Replay', async () => {
+			const wrapper = await mountReport();
+			await wrapper.get('[data-test-id="agent-quality-detail-replay"]').trigger('click');
+			await flushPromises();
+
+			state.reports['cmp-1'] = replayingReport();
+			await flushPromises();
+
+			expect(wrapper.find('[data-test-id="agent-quality-change-detail"]').exists()).toBe(true);
+			expect(wrapper.find('[data-test-id="comparison-block"]').exists()).toBe(false);
+			expect(wrapper.findAll('[data-test-id="agent-quality-detail-lane"]')).toHaveLength(1);
+			const button = wrapper.get('[data-test-id="agent-quality-detail-replay"]');
+			expect(button.attributes('aria-label')).toContain('agentQuality.detail.stopLabel');
+			// One job runs the examples, so Replay all waits for it.
+			expect(
+				wrapper.get('[data-test-id="agent-quality-detail-replay-all"]').attributes('disabled'),
+			).toBeDefined();
+		});
+
+		it('stops the replay with Stop', async () => {
+			const wrapper = await mountReport();
+			await wrapper.get('[data-test-id="agent-quality-detail-replay"]').trigger('click');
+			await flushPromises();
+			state.reports['cmp-1'] = replayingReport();
+			await flushPromises();
+
+			await wrapper.get('[data-test-id="agent-quality-detail-replay"]').trigger('click');
+			await flushPromises();
+
+			expect(state.cancel).toHaveBeenCalledWith('p-1', 'a-1', 'cmp-1');
+		});
+
+		it('shows the result again when the replay ends', async () => {
+			const wrapper = await mountReport();
+			await wrapper.get('[data-test-id="agent-quality-detail-replay"]').trigger('click');
+			await flushPromises();
+			state.reports['cmp-1'] = replayingReport();
+			await flushPromises();
+
+			state.reports['cmp-1'] = report();
+			await flushPromises();
+
+			expect(wrapper.find('[data-test-id="agent-quality-detail-lane"]').exists()).toBe(false);
+			expect(
+				wrapper.get('[data-test-id="agent-quality-detail-replay"]').attributes('aria-label'),
+			).toContain('agentQuality.detail.replayLabel');
+		});
 	});
 
 	it('keeps the numbers hidden while the comparison runs', async () => {
@@ -208,68 +414,6 @@ describe('AgentModelComparisonReport', () => {
 		expect(wrapper.get('[data-test-id="comparison-block"]').attributes('data-revealed')).toBe(
 			'false',
 		);
-	});
-
-	it('states plainly that the tried model missed a goal, with no switch', async () => {
-		const wrapper = await mountReport();
-
-		const callout = wrapper.get('[data-test-id="agent-quality-callout"]');
-		expect(callout.text()).toContain('agentComparison.verdict.missed');
-		expect(wrapper.find('[data-test-id="comparison-switch"]').exists()).toBe(false);
-	});
-
-	it('offers a switch when the tried model reaches as many goals for less, and emits it', async () => {
-		const base = report();
-		const [now, trying] = base.models;
-		const wrapper = await mountReport(
-			report({
-				models: [now, { ...trying, achieved: now.achieved, meanCostUsd: 0 }],
-			}),
-		);
-
-		expect(wrapper.get('[data-test-id="agent-quality-callout"]').text()).toContain(
-			'agentComparison.verdict.lowerCost',
-		);
-		await wrapper.get('[data-test-id="comparison-switch"]').trigger('click');
-		expect(wrapper.emitted('apply')?.[0]?.[0]).toEqual(
-			expect.objectContaining({ type: 'model', modelKey: trying.modelKey, result: 'lowerCost' }),
-		);
-		expect(state.showMessage).not.toHaveBeenCalled();
-	});
-
-	it('keeps a higher cost in the callout of a faster model, and still offers the switch', async () => {
-		const base = report();
-		const [now, trying] = base.models;
-		const wrapper = await mountReport(
-			report({
-				models: [
-					now,
-					{
-						...trying,
-						achieved: now.achieved,
-						meanCostUsd: (now.meanCostUsd ?? 0) * 1.02,
-						meanLatencyMs: (now.meanLatencyMs ?? 0) / 2,
-					},
-				],
-			}),
-		);
-
-		expect(wrapper.get('[data-test-id="agent-quality-callout"]').text()).toContain(
-			'agentComparison.verdict.fasterSlightCost',
-		);
-		await wrapper.get('[data-test-id="comparison-switch"]').trigger('click');
-		expect(wrapper.emitted('apply')?.[0]?.[0]).toEqual(
-			expect.objectContaining({ result: 'faster' }),
-		);
-	});
-
-	it('offers a switch for the candidate when more than two models were compared', async () => {
-		const base = report();
-		const third = { ...base.models[1], modelKey: 'openai/o3@c1', model: 'openai/o3' };
-		const wrapper = await mountReport(report({ models: [...base.models, third] }));
-
-		expect(wrapper.findComponent(AgentModelPicker).props('options')).toHaveLength(2);
-		expect(wrapper.get('[data-test-id="agent-run-rows"]').text()).toContain('gpt-4.1');
 	});
 
 	it('offers Cancel while the comparison runs, and cancels it', async () => {
@@ -332,29 +476,6 @@ describe('AgentModelComparisonReport', () => {
 		const wrapper = await mountReport();
 
 		expect(wrapper.find('[data-test-id="comparison-skipped"]').exists()).toBe(false);
-	});
-
-	it('opens the replayed session of a run read-only in the side pane, and stays on the page', async () => {
-		const wrapper = await mountReport();
-		const sidePane = useAgentRunSidePane();
-		sidePane.close();
-
-		await wrapper
-			.get('[data-test-id="agent-run-row-cell"][data-column="openai/gpt-4o-mini@c1"]')
-			.trigger('click');
-
-		expect(sidePane.openRun.value?.threadId).toBe('session-1');
-		expect(state.routerPush).not.toHaveBeenCalled();
-		sidePane.close();
-	});
-
-	it('goes back to the Quality home from the back button', async () => {
-		const wrapper = await mountReport();
-
-		await wrapper.get('[data-test-id="comparison-back"]').trigger('click');
-
-		expect(wrapper.emitted('back')).toHaveLength(1);
-		expect(state.routerPush).not.toHaveBeenCalled();
 	});
 
 	it('shows no report and no number before the first report arrives', async () => {

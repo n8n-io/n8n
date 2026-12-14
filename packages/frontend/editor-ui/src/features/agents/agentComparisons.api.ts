@@ -45,6 +45,22 @@ export const startComparison = async (
 	);
 };
 
+/** Runs the tried models of a finished comparison again. Without `goldCaseIds`, on every example. */
+export const replayComparison = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	comparisonId: string,
+	goldCaseIds?: string[],
+) => {
+	return await makeRestApiRequest<{ id: string }>(
+		context,
+		'POST',
+		`${comparisonsPath(projectId, agentId)}/${comparisonId}/replay`,
+		{ goldCaseIds },
+	);
+};
+
 export const listComparisons = async (
 	context: IRestApiContext,
 	projectId: string,
