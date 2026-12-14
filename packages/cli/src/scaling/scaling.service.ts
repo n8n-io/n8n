@@ -348,10 +348,8 @@ export class ScalingService {
 
 			// Before the deadline, cap the sleep at what is left of the budget, so the
 			// cancellation starts at the deadline and not up to one tick after it.
-			// Stryker disable next-line ArithmeticOperator: poll cadence only; the deadline check uses isWithinDrainBudget
 			const remainingBudgetMs = drainTimeoutMs - (Date.now() - start);
 			const sleepMs =
-				// Stryker disable next-line ConditionalExpression,EqualityOperator: poll cadence only; at 0 the sweep already ran
 				remainingBudgetMs > 0
 					? Math.max(1, Math.min(DRAIN_POLL_INTERVAL_MS, remainingBudgetMs))
 					: DRAIN_POLL_INTERVAL_MS;
