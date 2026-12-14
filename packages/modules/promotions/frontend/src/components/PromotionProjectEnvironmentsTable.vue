@@ -81,27 +81,34 @@ const headers = computed<Array<TableHeader<PromotionEnvironmentSummary>>>(() => 
 	},
 ]);
 
-const REMOVE_PROJECT = 'remove-project:';
+const REMOVE_PROJECT_PREFIX = 'remove-project:';
 
-const projectOf = (environment: PromotionEnvironmentSummary, action: string) =>
-	environment.projects.find((project) => `${REMOVE_PROJECT}${project.id}` === action);
+type RowAction = 'edit' | 'remove' | `${typeof REMOVE_PROJECT_PREFIX}${string}`;
+
+const projectOf = (environment: PromotionEnvironmentSummary, action: RowAction) =>
+	environment.projects.find((project) => `${REMOVE_PROJECT_PREFIX}${project.id}` === action);
 
 const actions = computed(
 	() =>
 		new Map(
 			props.environments.map((environment) => {
-				const several = environment.projects.length > 1;
-				const items: Array<ActionDropdownItem<string>> = [
+				const hasSeveralProjects = environment.projects.length > 1;
+				const items: Array<ActionDropdownItem<RowAction>> = [
 					{ label: i18n.baseText('generic.edit'), id: 'edit' },
-					...environment.projects.map((project) => ({
-						label: several
-							? i18n.baseText('settings.promotions.projectEnvironments.removeProject.menu.named', {
-									interpolate: { project: project.name },
-								})
-							: i18n.baseText('settings.promotions.projectEnvironments.removeProject.menu'),
-						id: `${REMOVE_PROJECT}${project.id}`,
-						testId: 'promotion-project-environment-remove-project',
-					})),
+					...environment.projects.map(
+						(project): ActionDropdownItem<RowAction> => ({
+							label: hasSeveralProjects
+								? i18n.baseText(
+										'settings.promotions.projectEnvironments.removeProject.menu.named',
+										{
+											interpolate: { project: project.name },
+										},
+									)
+								: i18n.baseText('settings.promotions.projectEnvironments.removeProject.menu'),
+							id: `${REMOVE_PROJECT_PREFIX}${project.id}`,
+							testId: 'promotion-project-environment-remove-project',
+						}),
+					),
 					{
 						label: i18n.baseText('settings.promotions.projectEnvironments.menu.removeEnvironment'),
 						id: 'remove',
@@ -130,7 +137,7 @@ function focusMenu(environmentId: string): boolean {
 
 defineExpose({ focusMenu });
 
-function onAction(action: string, environment: PromotionEnvironmentSummary) {
+function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
 	const project = projectOf(environment, action);
 	if (project) emit('unlink', environment, project);
 	else if (action === 'edit') emit('edit', environment);
@@ -215,7 +222,9 @@ function onAction(action: string, environment: PromotionEnvironmentSummary) {
 							<span :class="$style.srOnly">
 								{{
 									i18n.baseText(
-										'settings.promotions.projectEnvironments.removeProject.menu.label',
+										item.projects.length > 1
+											? 'settings.promotions.projectEnvironments.removeProject.menu.label'
+											: 'settings.promotions.projectEnvironments.removeProject.menu.label.single',
 										{
 											interpolate: {
 												project: projectOf(item, action.id)?.name ?? '',

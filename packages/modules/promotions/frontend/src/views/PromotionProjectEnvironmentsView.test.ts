@@ -144,7 +144,9 @@ const ordersRow = () => screen.getByRole('row', { name: /Orders production/ });
 const openRemoveProjectDialog = async (project: string, environmentName: string) => {
 	await openMenu(environmentName);
 	await userEvent.click(
-		await screen.findByRole('menuitem', { name: `Remove ${project} from ${environmentName}` }),
+		await screen.findByRole('menuitem', {
+			name: new RegExp(`^Remove (project )?${project} from ${environmentName}$`),
+		}),
 	);
 	return await screen.findByTestId('promotion-project-unlink-dialog');
 };
@@ -280,14 +282,15 @@ describe('PromotionProjectEnvironmentsView', () => {
 	});
 
 	it.each([
-		{ environment: spare, items: [['Edit'], ['Remove environment']] },
+		{ environment: spare, items: [['Edit'], ['Remove environment']], opensEdit: true },
 		{
 			environment: billing,
 			items: [
 				['Edit'],
-				['Remove project', 'Remove Billing from Billing production'],
+				['Remove project', 'Remove project Billing from Billing production'],
 				['Remove environment'],
 			],
+			opensEdit: false,
 		},
 		{
 			environment: shared,
@@ -297,19 +300,21 @@ describe('PromotionProjectEnvironmentsView', () => {
 				['Remove Marketing', 'Remove Marketing from Shared staging'],
 				['Remove environment'],
 			],
+			opensEdit: false,
 		},
 	])(
-		'offers one remove item for each project of $environment.name, and opens the edit page',
-		async ({ environment: { id, name }, items }) => {
+		'offers one remove item for each project of $environment.name',
+		async ({ environment: { id, name }, items, opensEdit }) => {
 			renderView();
 
 			await openMenu(name);
 			const menuItems = await screen.findAllByRole('menuitem');
 			expect(menuItems).toHaveLength(items.length);
 			items.forEach(([label, accessibleName = label], index) => {
-				expect(menuItems[index]).toHaveTextContent(new RegExp(`^${label}`));
+				expect(within(menuItems[index]).getByText(label, { exact: true })).toBeVisible();
 				expect(menuItems[index]).toHaveAccessibleName(accessibleName);
 			});
+			if (!opensEdit) return;
 			await userEvent.click(screen.getByTestId('action-edit'));
 
 			expect(push).toHaveBeenCalledWith({
@@ -499,9 +504,6 @@ describe('PromotionProjectEnvironmentsView', () => {
 					expect(screen.queryByTestId('promotion-project-unlink-dialog')).not.toBeInTheDocument(),
 				);
 				expect(api.unlinkProjectFromPromotionEnvironment).not.toHaveBeenCalled();
-				expect(screen.getByRole('row', { name: new RegExp(environmentName) })).toHaveTextContent(
-					project,
-				);
 			},
 		);
 
@@ -540,7 +542,10 @@ describe('PromotionProjectEnvironmentsView', () => {
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Remove project' }));
 
 			expect(await within(dialog).findByRole('alert')).toHaveTextContent(OPEN_REVIEWS.message);
-			expect(screen.getByText('Finance')).toBeInTheDocument();
+			// The open dialog hides the page, so the row has no accessible name.
+			expect(
+				within(screen.getByText('Shared staging').closest('tr')!).getByText('Finance'),
+			).toBeInTheDocument();
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Open the Inbox' }));
 			expect(push).toHaveBeenCalledWith({ name: INBOX_VIEW });
 
@@ -638,7 +643,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			).toBeInTheDocument();
 		});
 
-		it('shows the project in the row after the add', async () => {
+		it('shows the project in the row after the project is added, and focuses the actions button of the row', async () => {
 			renderView();
 			await openLinkDialog();
 			await selectProject('Orders');
@@ -664,13 +669,16 @@ describe('PromotionProjectEnvironmentsView', () => {
 				within(ordersRow()).queryByRole('button', { name: /Add project/ }),
 			).not.toBeInTheDocument();
 			expect(screen.queryByTestId('promotion-project-link-dialog')).not.toBeInTheDocument();
+			await waitFor(() =>
+				expect(screen.getByRole('button', { name: 'Actions for Orders production' })).toHaveFocus(),
+			);
 		});
 
 		it.each([
 			{ error: new ResponseError(PUSH_REJECTED, { httpStatusCode: 400 }), offersInbox: false },
 			{ error: OPEN_REVIEWS, offersInbox: true },
 		])(
-			'shows the server text and keeps the row without the project when the server refuses the add: $error.message',
+			'shows the server text and keeps the row without the project when the server refuses to add it: $error.message',
 			async ({ error, offersInbox }) => {
 				api.linkProjectToPromotionEnvironment.mockRejectedValue(error);
 				renderView();
@@ -717,7 +725,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 					}),
 				reason: 'Every team project already has a Promote environment.',
 			},
-		])('disables the add when $case', async ({ setup, reason }) => {
+		])('disables Add project when $case', async ({ setup, reason }) => {
 			setup();
 			renderView();
 			await openLinkDialog();

@@ -5935,6 +5935,7 @@
 	"settings.promotions.projectEnvironments.removeProject.menu": "Remove project",
 	"settings.promotions.projectEnvironments.removeProject.menu.named": "Remove {project}",
 	"settings.promotions.projectEnvironments.removeProject.menu.label": "Remove {project} from {environment}",
+	"settings.promotions.projectEnvironments.removeProject.menu.label.single": "Remove project {project} from {environment}",
 	"settings.promotions.projectEnvironments.removeProject.dialog.title": "Remove project from {environment}?",
 	"settings.promotions.projectEnvironments.removeProject.dialog.description.promote": "The next Promote of {project} uses the default environment again. n8n doesn't change or delete anything in the repository of {environment}.",
 	"settings.promotions.projectEnvironments.removeProject.dialog.description.apply": "The next Apply of {project} uses the default environment again.",
