@@ -451,11 +451,12 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 
 			// A few rows fit in one page, and there the planner reads the whole
 			// table instead of an index. Disabling that shows which index the
-			// query can use. `SET` is per connection, so EXPLAIN runs on one session.
+			// query can use. `SET LOCAL` ends with the transaction, so the pooled
+			// connection does not keep it.
 			const session = dataSource.createQueryRunner();
 			try {
-				await session.connect();
-				await session.query('SET enable_seqscan = off');
+				await session.startTransaction();
+				await session.query('SET LOCAL enable_seqscan = off');
 				const [row]: Array<{ 'QUERY PLAN': Array<{ Plan: PlanNode }> }> = await session.query(
 					`EXPLAIN (FORMAT JSON) ${sql}`,
 					parameters,
@@ -464,6 +465,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 					'uniq_workflow_step_execution_spawned_key',
 				);
 			} finally {
+				if (session.isTransactionActive) await session.rollbackTransaction();
 				await session.release();
 			}
 		});
