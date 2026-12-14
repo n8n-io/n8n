@@ -218,7 +218,9 @@ describe('ToolCatalog', () => {
 		const renderedDescription = line.slice('  - notify_oncall: '.length);
 		expect(renderedDescription.length).toBeLessThanOrEqual(200);
 		expect(renderedDescription.endsWith('…')).toBe(true);
-		expect(renderedDescription.isWellFormed()).toBe(true);
+		expect(renderedDescription).not.toMatch(
+			/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
+		);
 	});
 
 	it('ignores inherited prototype properties when looking up group descriptions', () => {
