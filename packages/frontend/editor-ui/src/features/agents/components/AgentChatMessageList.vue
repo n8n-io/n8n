@@ -621,10 +621,6 @@ const turnsByGroupId = computed(() => {
 	for (const group of displayGroups.value) {
 		if (!isAssistantGroup(group)) continue;
 		const messages = groupMessages(group);
-		const toolCalls =
-			group.kind === DISPLAY_GROUP_KIND.TOOL_RUN
-				? group.toolCalls
-				: (group.message.toolCalls ?? []);
 		const interactives =
 			group.kind === DISPLAY_GROUP_KIND.TOOL_RUN
 				? group.interactives
@@ -637,11 +633,8 @@ const turnsByGroupId = computed(() => {
 				.filter((card) => renderedCards.has(card.toolCallId) || (!card.resolvedAt && card.runId))
 				.map(({ toolCallId }) => toolCallId),
 		);
-		const layout = getTurnLayout(
-			messages,
-			new Set(toolCalls.map(({ toolCallId }) => toolCallId)),
-			stops,
-		);
+		/** Host-rendered calls show outside the trace, so they are not work. */
+		const layout = getTurnLayout(messages, getStepToolCallIds(group.id), stops);
 		const promptsByCardId: GroupTurn['promptsByCardId'] = new Map();
 		const responseText: string[] = [];
 		for (const part of layout.response) {
