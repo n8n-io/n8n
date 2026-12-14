@@ -838,6 +838,158 @@ describe('GoogleSheetsTrigger', () => {
 			exportScope.done();
 			expect(workflowStaticData).toEqual(previousState);
 		}, 15_000);
+
+		it('should advance the saved revision without emitting rows when the watched sheet was renamed', async () => {
+			const previousRevisionBuffer = buildPreviousRevisionBuffer([['name'], ['apple'], ['banana']]);
+			const nextExportUrl = 'https://docs.google.com/spreadsheets/export?id=testDocumentId&rev=2';
+
+			const sheetsScope = nock(baseUrl)
+				.get('/v4/spreadsheets/testDocumentId')
+				.query({ fields: 'sheets.properties' })
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'RenamedSheet' } }],
+				})
+				.get((uri) => uri.startsWith('/v4/spreadsheets/testDocumentId/values/RenamedSheet!A:ZZZ'))
+				.reply(200, { values: [['name'], ['apple'], ['banana']] });
+			const driveScope = nock(driveBaseUrl)
+				.get('/drive/v3/files/testDocumentId/revisions')
+				.query(true)
+				.reply(200, {
+					revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: nextExportUrl } }],
+				});
+			const exportScope = nock(exportHost)
+				.get(previousExportPath)
+				.query(true)
+				.reply(200, previousRevisionBuffer, {
+					'Content-Type': BINARY_MIME_TYPE,
+				});
+
+			const workflowStaticData = {
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 1,
+				lastRevisionLink: previousExportUrl,
+			};
+
+			const { response } = await testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData,
+				node: {
+					parameters: {
+						authentication: 'triggerOAuth2',
+						documentId: 'testDocumentId',
+						sheetName: 1,
+						event: 'anyUpdate',
+						options: { dataLocationOnSheet: null },
+					},
+				},
+			});
+
+			sheetsScope.done();
+			driveScope.done();
+			exportScope.done();
+			expect(response).toBeNull();
+			expect(workflowStaticData).toEqual({
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 2,
+				lastRevisionLink: nextExportUrl,
+			});
+		});
+
+		it('should skip an overlapping poll while the same trigger node is still diffing a revision', async () => {
+			const previousRevisionBuffer = buildPreviousRevisionBuffer([['name'], ['apple']]);
+			const nextExportUrl = 'https://docs.google.com/spreadsheets/export?id=testDocumentId&rev=2';
+			let releaseExport!: () => void;
+			const exportStarted = new Promise<void>((resolve) => {
+				nock(exportHost)
+					.get(previousExportPath)
+					.query(true)
+					.reply(
+						200,
+						async () => {
+							resolve();
+							return await new Promise<Buffer>((done) => {
+								releaseExport = () => done(previousRevisionBuffer);
+							});
+						},
+						{
+							'Content-Type': BINARY_MIME_TYPE,
+						},
+					);
+			});
+
+			const sheetsScope = nock(baseUrl)
+				.get('/v4/spreadsheets/testDocumentId')
+				.query({ fields: 'sheets.properties' })
+				.times(2)
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
+				})
+				.get((uri) => uri.startsWith('/v4/spreadsheets/testDocumentId/values/testSheetName!A:ZZZ'))
+				.reply(200, { values: [['name'], ['banana']] });
+			const driveScope = nock(driveBaseUrl)
+				.get('/drive/v3/files/testDocumentId/revisions')
+				.query(true)
+				.times(2)
+				.reply(200, {
+					revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: nextExportUrl } }],
+				});
+
+			const workflowStaticData = {
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 1,
+				lastRevisionLink: previousExportUrl,
+			};
+			const nodeConfig = {
+				id: 'overlapping-trigger-node',
+				parameters: {
+					authentication: 'triggerOAuth2',
+					documentId: 'testDocumentId',
+					sheetName: 1,
+					event: 'anyUpdate',
+					options: { dataLocationOnSheet: null },
+				},
+			};
+
+			const firstPoll = testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData,
+				node: nodeConfig,
+			});
+
+			await exportStarted;
+
+			const overlappingPoll = await testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData,
+				node: nodeConfig,
+			});
+
+			expect(overlappingPoll.response).toBeNull();
+
+			releaseExport();
+			const firstResult = await firstPoll;
+
+			sheetsScope.done();
+			driveScope.done();
+			expect(firstResult.response).toEqual([
+				[
+					{
+						json: {
+							row_number: 2,
+							change_type: 'updated',
+							name: 'banana',
+						},
+					},
+				],
+			]);
+			expect(workflowStaticData.lastRevision).toBe(2);
+		});
 	});
 
 	describe('node description', () => {

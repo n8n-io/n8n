@@ -139,6 +139,20 @@ describe('GoogleSheetsTrigger.utils', () => {
 			expect(result).toEqual(mockSheetData);
 		});
 
+		it('should return undefined when the sheet is missing from the workbook', () => {
+			const mockWorkbook = {
+				Sheets: {
+					OtherSheet: { '!ref': 'A1:A1' },
+				},
+			};
+
+			(XLSX.read as Mock).mockReturnValue(mockWorkbook);
+
+			const result = sheetBinaryToArrayOfArrays(mockBuffer, 'Sheet1', undefined);
+
+			expect(result).toBeUndefined();
+		});
+
 		it('should handle empty sheet', () => {
 			const mockSheet = {};
 			const mockWorkbook = {
@@ -208,13 +222,98 @@ describe('GoogleSheetsTrigger.utils', () => {
 	describe('sheetBinaryToArrayOfArraysInWorker', () => {
 		const node = mock<INode>();
 
+		const buildWorkbookBuffer = async (rows: Array<Array<string | number>>) => {
+			const realXlsx = await vi.importActual<typeof import('@e965/xlsx')>('@e965/xlsx');
+			const worksheet = realXlsx.utils.aoa_to_sheet(rows);
+			const workbook = realXlsx.utils.book_new();
+			realXlsx.utils.book_append_sheet(workbook, worksheet, 'Sheet1');
+			return realXlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+		};
+
+		it('should transfer a standalone revision buffer to the worker without cloning', async () => {
+			const raw = await buildWorkbookBuffer([
+				['Name', 'Age'],
+				['Ada', 36],
+			]);
+			const standalone = Buffer.alloc(raw.byteLength);
+			raw.copy(standalone);
+
+			const rows = await sheetBinaryToArrayOfArraysInWorker(
+				node,
+				standalone,
+				'Sheet1',
+				undefined,
+				5_000,
+			);
+
+			expect(rows).toEqual([
+				['Name', 'Age'],
+				['Ada', 36],
+			]);
+			expect(standalone.byteLength).toBe(0);
+		});
+
+		it('should parse pooled and subarray revision buffers without detaching the outer buffer', async () => {
+			const raw = await buildWorkbookBuffer([
+				['Name', 'Age'],
+				['Ada', 36],
+			]);
+			const pooled = Buffer.from(raw);
+
+			const pooledRows = await sheetBinaryToArrayOfArraysInWorker(
+				node,
+				pooled,
+				'Sheet1',
+				undefined,
+				5_000,
+			);
+			expect(pooledRows).toEqual([
+				['Name', 'Age'],
+				['Ada', 36],
+			]);
+
+			const outer = Buffer.alloc(raw.byteLength + 32, 0xff);
+			raw.copy(outer, 16);
+			const view = outer.subarray(16, 16 + raw.byteLength);
+
+			const viewRows = await sheetBinaryToArrayOfArraysInWorker(
+				node,
+				view,
+				'Sheet1',
+				undefined,
+				5_000,
+			);
+			expect(viewRows).toEqual([
+				['Name', 'Age'],
+				['Ada', 36],
+			]);
+			expect(outer.byteLength).toBe(raw.byteLength + 32);
+		});
+
+		it('should return undefined when the requested sheet is absent from the revision workbook', async () => {
+			const raw = await buildWorkbookBuffer([
+				['Name', 'Age'],
+				['Ada', 36],
+			]);
+
+			const rows = await sheetBinaryToArrayOfArraysInWorker(
+				node,
+				raw,
+				'RenamedSheet',
+				undefined,
+				5_000,
+			);
+
+			expect(rows).toBeUndefined();
+		});
+
 		it('should reject an oversized revision buffer before spawning a worker', async () => {
 			await expect(
 				sheetBinaryToArrayOfArraysInWorker(node, Buffer.alloc(16), 'Sheet1', undefined, 5_000, 8),
 			).rejects.toMatchObject({
 				message: 'Previous spreadsheet revision is too large to process',
 				description:
-					'The previous revision export (16 bytes) exceeds the 8 bytes limit. Switch "Trigger On" to "Row Added" or reduce the spreadsheet size.',
+					'The previous revision export (16 bytes) exceeds the 8 bytes limit. Switch "Trigger On" to "Row Added", or reduce the spreadsheet size and reselect the sheet to reset the saved revision.',
 			});
 		});
 

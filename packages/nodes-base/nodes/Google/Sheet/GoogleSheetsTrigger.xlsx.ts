@@ -4,10 +4,13 @@ export function sheetBinaryToArrayOfArrays(
 	data: Buffer,
 	sheetName: string,
 	range: string | undefined,
-): string[][] {
+): string[][] | undefined {
 	const workbook = XLSX.read(data, { type: 'buffer', sheets: [sheetName] });
 	const sheet = workbook.Sheets[sheetName];
-	const sheetData: string[][] = sheet?.['!ref']
+	if (!sheet) {
+		return undefined;
+	}
+	const sheetData: string[][] = sheet['!ref']
 		? XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', range })
 		: [];
 

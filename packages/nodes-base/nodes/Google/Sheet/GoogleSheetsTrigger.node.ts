@@ -23,6 +23,22 @@ import { sheetsSearch, spreadSheetsSearch } from './v2/methods/listSearch';
 import { getSheetHeaderRowAndSkipEmpty } from './v2/methods/loadOptions';
 import { apiRequest } from './v2/transport';
 
+// Guard against overlapping legacy cron polls for the same trigger node while
+// an earlier tick is still downloading or parsing a revision.
+const inFlightPolls = new Set<string>();
+
+function getInFlightPollKey(
+	context: IPollFunctions,
+	documentId: string,
+	sheetId: number | string,
+): string {
+	const rawWorkflowId = context.getWorkflow().id;
+	const workflowId = typeof rawWorkflowId === 'string' ? rawWorkflowId : '';
+	const node = context.getNode();
+	const nodeKey = (typeof node.id === 'string' && node.id) || node.name;
+	return `${workflowId}:${nodeKey}:${documentId}:${sheetId}`;
+}
+
 export const document: INodeProperties = {
 	displayName: 'Document',
 	name: 'documentId',
@@ -412,6 +428,7 @@ export class GoogleSheetsTrigger implements INodeType {
 	};
 
 	async poll(this: IPollFunctions): Promise<INodeExecutionData[][] | null> {
+		let claimedPollKey: string | undefined;
 		try {
 			const workflowStaticData = this.getWorkflowStaticData('node');
 			const event = this.getNodeParameter('event', 0) as string;
@@ -514,6 +531,15 @@ export class GoogleSheetsTrigger implements INodeType {
 						}
 					}
 				} while (pageToken);
+
+				if (nextRevision !== undefined) {
+					const pollKey = getInFlightPollKey(this, documentId, sheetId);
+					if (inFlightPolls.has(pollKey)) {
+						return null;
+					}
+					inFlightPolls.add(pollKey);
+					claimedPollKey = pollKey;
+				}
 			}
 
 			let range = 'A:ZZZ';
@@ -676,14 +702,21 @@ export class GoogleSheetsTrigger implements INodeType {
 					documentId,
 				);
 
-				const previousRevisionSheetData =
-					(await sheetBinaryToArrayOfArraysInWorker(
-						this.getNode(),
-						previousRevisionBinaryData,
-						sheetName,
-						rangeDefinition === 'specifyRangeA1' ? range : undefined,
-						this.getPollBudgetMs(),
-					)) || [];
+				const previousRevisionSheetData = await sheetBinaryToArrayOfArraysInWorker(
+					this.getNode(),
+					previousRevisionBinaryData,
+					sheetName,
+					rangeDefinition === 'specifyRangeA1' ? range : undefined,
+					this.getPollBudgetMs(),
+				);
+
+				if (previousRevisionSheetData === undefined) {
+					// The watched tab is absent from the previous revision (for example,
+					// after a rename). Advance to the current revision instead of diffing
+					// against an empty sheet and emitting every row as added.
+					commitRevisionState();
+					return null;
+				}
 
 				const includeInOutput = this.getNodeParameter('includeInOutput', 'new') as string;
 
@@ -742,6 +775,10 @@ export class GoogleSheetsTrigger implements INodeType {
 				});
 			}
 			throw error;
+		} finally {
+			if (claimedPollKey) {
+				inFlightPolls.delete(claimedPollKey);
+			}
 		}
 		return null;
 	}

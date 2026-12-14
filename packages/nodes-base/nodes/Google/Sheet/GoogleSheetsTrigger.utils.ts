@@ -88,7 +88,7 @@ function formatByteSize(bytes: number): string {
 
 function revisionTooLargeError(node: INode, byteLength: number, maxFileSizeBytes: number) {
 	return new NodeOperationError(node, 'Previous spreadsheet revision is too large to process', {
-		description: `The previous revision export (${formatByteSize(byteLength)}) exceeds the ${formatByteSize(maxFileSizeBytes)} limit. Switch "Trigger On" to "Row Added" or reduce the spreadsheet size.`,
+		description: `The previous revision export (${formatByteSize(byteLength)}) exceeds the ${formatByteSize(maxFileSizeBytes)} limit. Switch "Trigger On" to "Row Added", or reduce the spreadsheet size and reselect the sheet to reset the saved revision.`,
 	});
 }
 
@@ -99,6 +99,24 @@ function revisionTimeoutError(node: INode) {
 	});
 }
 
+// Return a standalone transferable ArrayBuffer for the worker.
+// Large Buffers from HTTP downloads own their ArrayBuffer and transfer without
+// copying. Pooled Buffers (whose shared slab cannot be transferred) and
+// subarray views copy only their active bytes.
+function toTransferableRevisionBuffer(data: Buffer): ArrayBuffer {
+	if (
+		data.buffer instanceof ArrayBuffer &&
+		data.byteOffset === 0 &&
+		data.byteLength === data.buffer.byteLength
+	) {
+		return data.buffer;
+	}
+
+	const copy = new Uint8Array(data.byteLength);
+	copy.set(data);
+	return copy.buffer;
+}
+
 export async function sheetBinaryToArrayOfArraysInWorker(
 	node: INode,
 	data: Buffer,
@@ -106,7 +124,7 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 	range: string | undefined,
 	budgetMs: number = DEFAULT_REVISION_PARSE_TIMEOUT_MS,
 	maxFileSizeBytes: number = MAX_REVISION_FILE_SIZE_BYTES,
-): Promise<string[][]> {
+): Promise<string[][] | undefined> {
 	if (data.byteLength > maxFileSizeBytes) {
 		throw revisionTooLargeError(node, data.byteLength, maxFileSizeBytes);
 	}
@@ -115,15 +133,22 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 		throw revisionTimeoutError(node);
 	}
 
+	const revisionBuffer = toTransferableRevisionBuffer(data);
+
 	const worker = new Worker(resolveRevisionWorkerPath(), {
-		workerData: { data, sheetName, range } satisfies RevisionWorkerData,
+		workerData: {
+			data: revisionBuffer,
+			sheetName,
+			range,
+		} satisfies RevisionWorkerData,
+		transferList: [revisionBuffer],
 	});
 	let timer: NodeJS.Timeout | undefined;
 	let settled = false;
 
 	try {
-		return await new Promise<string[][]>((resolve, reject) => {
-			const finishResolve = (rows: string[][]) => {
+		return await new Promise<string[][] | undefined>((resolve, reject) => {
+			const finishResolve = (rows: string[][] | undefined) => {
 				if (settled) return;
 				settled = true;
 				resolve(rows);
