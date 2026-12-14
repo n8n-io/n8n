@@ -1,5 +1,5 @@
 import type { TransactionRunner } from '@n8n/db';
-import type { DeleteResult } from '@n8n/typeorm';
+import { type DeleteResult, LessThan } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
 
 import { mockEntityManager } from '@test/mocking';
@@ -141,6 +141,66 @@ describe('InstanceAiPendingConfirmationRepository.isPastExpiry', () => {
 		await expect(repo.isPastExpiry('req-1', 'attacker-user', new Date(), {})).resolves.toBe(false);
 		expect((countMock.mock.calls[0][1] as { where: Record<string, unknown> }).where).toMatchObject({
 			userId: 'attacker-user',
+		});
+	});
+});
+
+describe('InstanceAiPendingConfirmationRepository teardown and lookups', () => {
+	const entityManager = mockEntityManager(InstanceAiPendingConfirmation);
+	let repo: InstanceAiPendingConfirmationRepository;
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		repo = new InstanceAiPendingConfirmationRepository(
+			entityManager.connection,
+			mock<TransactionRunner>(),
+		);
+	});
+
+	it('deleteByRequestId deletes only the matching requestId and returns the affected count', async () => {
+		entityManager.delete.mockResolvedValueOnce({ affected: 1 } as DeleteResult);
+
+		await expect(repo.deleteByRequestId('req-1', {})).resolves.toBe(1);
+		expect(entityManager.delete).toHaveBeenCalledWith(InstanceAiPendingConfirmation, {
+			requestId: 'req-1',
+		});
+	});
+
+	it('deleteByThreadId deletes only confirmations scoped to threadId', async () => {
+		entityManager.delete.mockResolvedValueOnce({ affected: 2 } as DeleteResult);
+
+		await expect(repo.deleteByThreadId('thread-1', {})).resolves.toBe(2);
+		expect(entityManager.delete).toHaveBeenCalledWith(InstanceAiPendingConfirmation, {
+			threadId: 'thread-1',
+		});
+	});
+
+	it('deleteByRunId deletes only confirmations scoped to runId', async () => {
+		entityManager.delete.mockResolvedValueOnce({ affected: 1 } as DeleteResult);
+
+		await expect(repo.deleteByRunId('run-1', {})).resolves.toBe(1);
+		expect(entityManager.delete).toHaveBeenCalledWith(InstanceAiPendingConfirmation, {
+			runId: 'run-1',
+		});
+	});
+
+	it('deleteExpired deletes only confirmations with expiresAt before now', async () => {
+		const now = new Date('2026-05-13T12:00:00.000Z');
+		entityManager.delete.mockResolvedValueOnce({ affected: 3 } as DeleteResult);
+
+		await expect(repo.deleteExpired(now, {})).resolves.toBe(3);
+		expect(entityManager.delete).toHaveBeenCalledWith(InstanceAiPendingConfirmation, {
+			expiresAt: LessThan(now),
+		});
+	});
+
+	it('findByThreadId returns only confirmations scoped to threadId', async () => {
+		const row = makeRow({ threadId: 'thread-1' });
+		entityManager.find.mockResolvedValueOnce([row]);
+
+		await expect(repo.findByThreadId('thread-1', {})).resolves.toEqual([row]);
+		expect(entityManager.find).toHaveBeenCalledWith(InstanceAiPendingConfirmation, {
+			where: { threadId: 'thread-1' },
 		});
 	});
 });
