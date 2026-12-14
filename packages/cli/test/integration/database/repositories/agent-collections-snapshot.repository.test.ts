@@ -121,9 +121,9 @@ describe('Collections snapshot repository methods', () => {
 
 	describe('KnowledgeCollectionRepository.findSharedSnapshotPage', () => {
 		it('returns shared collections with a home project, ordered by id', async () => {
-			await createCollection('col-b', { description: null });
-			await createCollection('col-a', { description: '   ' });
-			await createCollection('col-c', { description: 'Text' });
+			await createCollection('col-b');
+			await createCollection('col-a');
+			await createCollection('col-c');
 			const agent = await createAgent({ projectId });
 			await createCollection('col-private', {
 				kind: 'agent',
@@ -132,9 +132,9 @@ describe('Collections snapshot repository methods', () => {
 			});
 
 			await expect(collectionRepo.findSharedSnapshotPage(null, 10, {})).resolves.toEqual([
-				{ id: 'col-a', projectId, hasDescription: false },
-				{ id: 'col-b', projectId, hasDescription: false },
-				{ id: 'col-c', projectId, hasDescription: true },
+				{ id: 'col-a', projectId },
+				{ id: 'col-b', projectId },
+				{ id: 'col-c', projectId },
 			]);
 		});
 
@@ -149,8 +149,8 @@ describe('Collections snapshot repository methods', () => {
 		});
 	});
 
-	describe('KnowledgeCollectionRepository.countByAgentIds', () => {
-		it('counts the collection links of each agent', async () => {
+	describe('KnowledgeCollectionRepository.findCollectionIdsByAgentIds', () => {
+		it('lists the collection ids of each agent', async () => {
 			const one = await createAgent({ projectId });
 			const two = await createAgent({ projectId });
 			const none = await createAgent({ projectId });
@@ -160,18 +160,18 @@ describe('Collections snapshot repository methods', () => {
 			await link(two.id, c1);
 			await link(two.id, c2);
 
-			const counts = await collectionRepo.countByAgentIds([one.id, two.id, none.id], {});
-
-			expect(counts).toEqual(
-				new Map([
-					[one.id, 1],
-					[two.id, 2],
-				]),
+			const collectionIds = await collectionRepo.findCollectionIdsByAgentIds(
+				[one.id, two.id, none.id],
+				{},
 			);
+
+			expect(collectionIds.size).toBe(2);
+			expect(collectionIds.get(one.id)).toEqual([c1]);
+			expect(collectionIds.get(two.id)?.sort()).toEqual([c1, c2].sort());
 		});
 
 		it('returns an empty map for an empty list', async () => {
-			await expect(collectionRepo.countByAgentIds([], {})).resolves.toEqual(new Map());
+			await expect(collectionRepo.findCollectionIdsByAgentIds([], {})).resolves.toEqual(new Map());
 		});
 	});
 

@@ -1,4 +1,4 @@
-import { average, max, median } from '../number-stats';
+import { max, median } from '../number-stats';
 
 describe('number-stats', () => {
 	describe('max', () => {
@@ -50,24 +50,6 @@ describe('number-stats', () => {
 
 		it('rounds to 2 decimals', () => {
 			expect(median([0.333, 0.334])).toBe(0.33);
-		});
-	});
-
-	describe('average', () => {
-		it('returns 0 for an empty list', () => {
-			expect(average([])).toBe(0);
-		});
-
-		it('returns the only value', () => {
-			expect(average([4])).toBe(4);
-		});
-
-		it('returns the mean of the values', () => {
-			expect(average([1, 2, 6])).toBe(3);
-		});
-
-		it('rounds to 2 decimals', () => {
-			expect(average([1, 1, 2])).toBe(1.33);
 		});
 	});
 });

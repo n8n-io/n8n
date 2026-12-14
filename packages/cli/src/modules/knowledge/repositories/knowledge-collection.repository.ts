@@ -92,11 +92,11 @@ export class KnowledgeCollectionRepository {
 		afterId: string | null,
 		limit: number,
 		ctx: OperationContext,
-	): Promise<{ id: string; projectId: string; hasDescription: boolean }[]> {
+	): Promise<{ id: string; projectId: string }[]> {
 		const query = this.table
 			.managerFor(ctx)
 			.createQueryBuilder(KnowledgeCollection, 'collection')
-			.select(['collection.id', 'collection.projectId', 'collection.description'])
+			.select(['collection.id', 'collection.projectId'])
 			.where('collection.kind = :kind', { kind: 'shared' })
 			.andWhere('collection.projectId IS NOT NULL')
 			.orderBy('collection.id', 'ASC')
@@ -108,28 +108,34 @@ export class KnowledgeCollectionRepository {
 
 		const collections = await query.getMany();
 
-		return collections.flatMap(({ id, projectId, description }) =>
-			projectId ? [{ id, projectId, hasDescription: (description ?? '').trim().length > 0 }] : [],
-		);
+		return collections.flatMap(({ id, projectId }) => (projectId ? [{ id, projectId }] : []));
 	}
 
-	/** The number of collections that each agent uses. An agent without collections is not in the map. */
-	async countByAgentIds(agentIds: string[], ctx: OperationContext): Promise<Map<string, number>> {
+	/** The ids of the collections that each agent uses. An agent without collections is not in the map. */
+	async findCollectionIdsByAgentIds(
+		agentIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string[]>> {
+		const collectionIdsByAgentId = new Map<string, string[]>();
 		if (agentIds.length === 0) {
-			return new Map();
+			return collectionIdsByAgentId;
 		}
 
 		const rows = await this.table
 			.managerFor(ctx)
 			.createQueryBuilder(AgentKnowledgeDependency, 'dependency')
 			.select('dependency.agentId', 'agentId')
-			.addSelect('COUNT(*)', 'collectionCount')
+			.addSelect('dependency.knowledgeCollectionId', 'collectionId')
 			.where('dependency.agentId IN (:...agentIds)', { agentIds })
-			.groupBy('dependency.agentId')
-			.getRawMany<{ agentId: string; collectionCount: number | string }>();
+			.getRawMany<{ agentId: string; collectionId: string }>();
 
-		// PostgreSQL returns COUNT as a string.
-		return new Map(rows.map((row) => [row.agentId, Number(row.collectionCount)]));
+		for (const { agentId, collectionId } of rows) {
+			const collectionIds = collectionIdsByAgentId.get(agentId) ?? [];
+			collectionIds.push(collectionId);
+			collectionIdsByAgentId.set(agentId, collectionIds);
+		}
+
+		return collectionIdsByAgentId;
 	}
 
 	/** Returns whether the call added the link. `affected` counts an ignored duplicate as 0 on Postgres and SQLite. */

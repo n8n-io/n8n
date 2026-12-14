@@ -754,23 +754,33 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		userIdOptional: true,
 		properties: z.object({
 			collections_enabled: z.boolean().describe('The collections feature is on for this instance'),
+			agent_count: z.number().describe('Agents that are not archived, published or not'),
+			published_agent_count: z.number().describe('Published agents that are not archived'),
 			collection_count: z.number().describe('Shared collections on the instance'),
 			files_in_collections_count: z.number().describe('Files across all collections'),
 			files_per_collection_count_max: z.number().describe('The most files in one collection'),
 			files_per_collection_count_median: z
 				.number()
 				.describe('Median number of files in a collection'),
-			files_per_collection_count_avg: z
-				.number()
-				.describe('Average number of files in a collection'),
 			empty_collection_count: z.number().describe('Collections with no files'),
+			collections_with_1_file_count: z.number().describe('Collections with exactly 1 file'),
+			collections_with_2_to_5_files_count: z.number().describe('Collections with 2 to 5 files'),
+			collections_with_6_to_20_files_count: z.number().describe('Collections with 6 to 20 files'),
+			collections_with_21_to_100_files_count: z
+				.number()
+				.describe('Collections with 21 to 100 files'),
+			collections_with_101_to_500_files_count: z
+				.number()
+				.describe('Collections with 101 to 500 files'),
+			collections_with_over_500_files_count: z
+				.number()
+				.describe('Collections with more than 500 files'),
 			total_bytes_in_collections: z.number().describe('Original file sizes across all collections'),
 			bytes_per_collection_max: z.number().describe('The largest collection, in bytes'),
 			bytes_per_collection_median: z.number().describe('Median size of a collection, in bytes'),
-			bytes_per_collection_avg: z.number().describe('Average size of a collection, in bytes'),
-			collections_with_description_count: z
+			agents_per_collection_count_sum: z
 				.number()
-				.describe('Collections with a description that is not blank'),
+				.describe('Agent links over all collections. A collection on 3 agents adds 3'),
 			agents_per_collection_count_max: z
 				.number()
 				.describe('The most agents that use one collection'),
@@ -781,6 +791,12 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			collections_on_multiple_agents_count: z
 				.number()
 				.describe('Collections that two or more agents use'),
+			collections_on_published_agent_count: z
+				.number()
+				.describe('Collections that at least one published agent uses'),
+			collections_on_multiple_published_agents_count: z
+				.number()
+				.describe('Collections that two or more published agents use'),
 			published_agents_per_collection_count_max: z
 				.number()
 				.describe('The most published agents that use one collection'),
@@ -790,6 +806,9 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			agents_with_collections_count: z
 				.number()
 				.describe('Agents that use at least one collection, published or not'),
+			agents_with_multiple_collections_count: z
+				.number()
+				.describe('Agents that use two or more collections, published or not'),
 			published_agents_with_collections_count: z
 				.number()
 				.describe('Published agents that use at least one collection'),
@@ -799,9 +818,25 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			collections_per_agent_count_median: z
 				.number()
 				.describe('Median number of collections that an agent uses, only agents with at least one'),
+			published_agents_with_knowledge_count: z
+				.number()
+				.describe(
+					'Published agents with own files, a vector store in the published version, or a collection',
+				),
+			published_agents_with_over_50_knowledge_items_count: z
+				.number()
+				.describe(
+					'Published agents with more than 50 files, own files and files in their collections together. A file in two collections counts twice',
+				),
 			agents_with_own_files_count: z
 				.number()
 				.describe('Agents with knowledge files of their own, outside collections'),
+			own_files_in_agents_count: z
+				.number()
+				.describe('Knowledge files of all agents, outside collections'),
+			total_bytes_in_own_files: z
+				.number()
+				.describe('Original sizes of the knowledge files of all agents, outside collections'),
 			own_files_per_agent_count_max: z.number().describe('The most own files of one agent'),
 			own_files_per_agent_count_median: z
 				.number()

@@ -18,12 +18,6 @@ export function median(values: number[]): number {
 	);
 }
 
-export function average(values: number[]): number {
-	if (values.length === 0) return 0;
-
-	return round(values.reduce((total, value) => total + value, 0) / values.length);
-}
-
 function round(value: number): number {
 	return Math.round(value * 100) / 100;
 }
