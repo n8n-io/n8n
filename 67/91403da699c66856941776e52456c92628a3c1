@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentCapabilitiesSection.types.ts
+  h_23d60aac2fe72e 19
+packages/frontend/editor-ui/src/features/agents/components/AgentToolsConnectionModalWrapper.vue
+  h_23d60aac2fe72e 189-190,281-285,1162-1163,1355
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6791403da699c66856941776e52456c92628a3c1",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
