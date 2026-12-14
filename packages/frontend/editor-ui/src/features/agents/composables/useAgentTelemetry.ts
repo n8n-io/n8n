@@ -231,6 +231,22 @@ export function useAgentTelemetry() {
 		});
 	}
 
+	function trackGeneratedTestScenarios(params: { agentId: string; isRegenerate: boolean }) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_GENERATED_TEST_SCENARIOS, {
+			agent_id: params.agentId,
+			is_regenerate: params.isRegenerate,
+			...common(),
+		});
+	}
+
+	function trackSelectedTestScenario(params: { agentId: string; scenarioIndex: number }) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_SELECTED_TEST_SCENARIO, {
+			agent_id: params.agentId,
+			scenario_index: params.scenarioIndex,
+			...common(),
+		});
+	}
+
 	function trackClickedFinishSetup(params: { agentId?: string } = {}) {
 		safeTrack(TELEMETRY_EVENT.AGENTS.USER_CLICKED_FINISH_SETUP, {
 			...(params.agentId ? { agent_id: params.agentId } : {}),
@@ -545,6 +561,8 @@ export function useAgentTelemetry() {
 		trackOpenedAddSkillModal,
 		trackRevertedChangesOnAgent,
 		trackClickedTraceDetailsFromTestPanel,
+		trackGeneratedTestScenarios,
+		trackSelectedTestScenario,
 		trackClickedFinishSetup,
 		trackClickedSetupListItem,
 		trackImportedSkill,

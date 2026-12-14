@@ -1,8 +1,25 @@
 # AGENTS.md
 
-Guidance for the agents module (`packages/cli/src/modules/agents`). See the [cli package AGENTS.md](../../../AGENTS.md) and the [root AGENTS.md](../../../../../AGENTS.md) for repo-wide conventions.
+`packages/cli/src/modules/agents` judgment rules. Cross-module boundaries
+(`agents-instance-ai-boundary`, `skills-module-boundary`,
+`knowledge-module-boundary`) are enforced by `@n8n/code-health`.
 
-## Documentation
+- **Docs:** update `BUILT_IN_TOOLS.md` when changing built-in tools; see
+  `TEST_CHAT_RECOVERY.md` for chat recovery semantics.
+- **Responsibility split:** Agents owns data access and authorization; Instance
+  AI owns presentation, model policy, and billing. Never persist pruned eval
+  configs; authorized draft deletion must still work when Agents is disabled.
+- **Skill refs:** never read or write legacy `agents.skills` /
+  `agent_history.skills` (only `MigrateAgentSkillsToHub` reads them). Route all
+  skill-ref reads/writes through `AgentSkillRefsService`. Compute `configHash`
+  on the composed document (`toAgentDocument` / `composeJsonConfig`); skill
+  saves do not write Agent rows.
+- **Knowledge events:** keep `AgentKnowledgeChangeListener` handlers
+  synchronous (not `async`) — `EventService` does not await handlers, so
+  synchronous throws surface errors instead of unhandled rejections. Collection
+  membership changes (add, remove, delete, move) must invalidate cached
+  runtimes; file-only updates do not. Collection agent counts
+  (`KnowledgeCollectionUsageProxy`) exclude archived agents.
 
 - [BUILT_IN_TOOLS.md](./BUILT_IN_TOOLS.md) — the built-in tools that the runtime attaches to an agent, with the attach condition for each. Read it before you add a built-in tool. Update it when you add, remove, or change a built-in tool.
 - [TEST_CHAT_RECOVERY.md](./TEST_CHAT_RECOVERY.md) — the preview chat recovery contract.

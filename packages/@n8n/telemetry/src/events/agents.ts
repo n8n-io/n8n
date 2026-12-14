@@ -1331,6 +1331,34 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			push_ref: pushRef,
 		}),
 	},
+	USER_GENERATED_TEST_SCENARIOS: {
+		name: 'User generated test scenarios',
+		description:
+			'The user clicked Write test scenarios or Write different scenarios in the Agent test chat empty state. Fires on click before the request completes, including when generation fails. Ignores clicks while generation is already in progress.',
+		properties: z.object({
+			agent_id: z.string(),
+			is_regenerate: z
+				.boolean()
+				.describe(
+					'False when the user clicked Write test scenarios; true when the user clicked Write different scenarios',
+				),
+			push_ref: pushRef,
+		}),
+	},
+	USER_SELECTED_TEST_SCENARIO: {
+		name: 'User selected test scenario',
+		description:
+			'The user clicked a generated test scenario in the Agent test chat empty state to send its prompt as a test message. Distinguishes scenario-triggered messages from typed messages in "User submitted message to agent".',
+		properties: z.object({
+			agent_id: z.string(),
+			scenario_index: z
+				.number()
+				.int()
+				.nonnegative()
+				.describe('Zero-based index of the selected scenario in the displayed list'),
+			push_ref: pushRef,
+		}),
+	},
 	USER_CLICKED_FINISH_SETUP: {
 		name: 'User clicked finish setup',
 		description:

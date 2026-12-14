@@ -293,7 +293,6 @@ async function mountColumn(
 		ensureAgentPersisted: () => Promise<void>;
 		humanReviewEnabled: boolean;
 		tasks: Array<SetupTask<SetupTaskId>>;
-		hidePreviewButton: boolean;
 		traceCollectionAllowed: boolean;
 	}> = {},
 ) {
@@ -343,7 +342,6 @@ async function mountColumn(
 			canEditAgent: overrides.canEditAgent ?? true,
 			isPreviewOpen: overrides.isPreviewOpen,
 			tasks: overrides.tasks,
-			hidePreviewButton: overrides.hidePreviewButton,
 			executionsDescription: '',
 		},
 		global: {
@@ -567,10 +565,6 @@ describe('AgentBuilderEditorColumn', () => {
 		setupTasks.vm.$emit('action', task);
 		expect(wrapper.emitted('setup-task-action')).toEqual([[task]]);
 
-		await wrapper.setProps({ hidePreviewButton: true });
-		expect(actions.findComponent(AgentSetupTasks).exists()).toBe(true);
-		expect(actions.find('[data-testid="agent-header-preview-btn"]').exists()).toBe(false);
-
 		await wrapper.setProps({ tasks: undefined });
 		expect(actions.findComponent(AgentSetupTasks).exists()).toBe(false);
 		await wrapper.setProps({ tasks: [] });
@@ -662,10 +656,15 @@ describe('AgentBuilderEditorColumn', () => {
 		expect(wrapper.emitted('open-preview')).toBeUndefined();
 	});
 
-	it('shows the outlined test action beside the Agent title', async () => {
+	it('shows the solid test action beside the Agent title in standalone mode and outlined in artifact mode', async () => {
 		const wrapper = await mountColumn();
 		const titleRow = wrapper.get('[data-testid="agent-builder-identity-header"]');
 		expect(titleRow.find('[data-testid="agent-identity-header"]').exists()).toBe(true);
+		expect(
+			titleRow.get('[data-testid="agent-header-preview-btn"]').attributes('data-variant'),
+		).toBe('solid');
+
+		await wrapper.setProps({ artifactMode: true });
 		expect(
 			titleRow.get('[data-testid="agent-header-preview-btn"]').attributes('data-variant'),
 		).toBe('outline');
