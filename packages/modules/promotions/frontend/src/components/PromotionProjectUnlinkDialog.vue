@@ -39,7 +39,6 @@ const names = computed(() => ({
 	project: props.project.name,
 	environment: props.environment.name,
 }));
-const hasBody = computed(() => !isPromote.value || requestError.value !== undefined);
 
 function onOpenChange(value: boolean) {
 	if (value || isSubmitting.value) return;
@@ -73,19 +72,21 @@ async function unlink() {
 	<N8nAlertDialog
 		:open="open"
 		:title="
-			i18n.baseText('settings.promotions.projectEnvironments.unlink.dialog.title', {
+			i18n.baseText('settings.promotions.projectEnvironments.removeProject.dialog.title', {
 				interpolate: names,
 			})
 		"
 		:description="
 			i18n.baseText(
 				isPromote
-					? 'settings.promotions.projectEnvironments.unlink.dialog.description.promote'
-					: 'settings.promotions.projectEnvironments.unlink.dialog.description.apply',
+					? 'settings.promotions.projectEnvironments.removeProject.dialog.description.promote'
+					: 'settings.promotions.projectEnvironments.removeProject.dialog.description.apply',
 				{ interpolate: names },
 			)
 		"
-		:action-label="i18n.baseText('settings.promotions.projectEnvironments.unlink.dialog.confirm')"
+		:action-label="
+			i18n.baseText('settings.promotions.projectEnvironments.removeProject.dialog.confirm')
+		"
 		:cancel-label="i18n.baseText('generic.cancel')"
 		:loading="isSubmitting"
 		size="medium"
@@ -93,10 +94,17 @@ async function unlink() {
 		@action="unlink"
 		@update:open="onOpenChange"
 	>
-		<template v-if="hasBody" #default>
+		<template #default>
 			<div :class="$style.body">
-				<N8nCallout v-if="!isPromote" theme="warning" role="note">
-					{{ i18n.baseText('settings.promotions.projectEnvironments.repositoriesWarning') }}
+				<N8nCallout theme="info" role="note">
+					{{
+						i18n.baseText(
+							isPromote
+								? 'settings.promotions.projectEnvironments.otherInstance.promote'
+								: 'settings.promotions.projectEnvironments.otherInstance.apply',
+							{ interpolate: names },
+						)
+					}}
 				</N8nCallout>
 				<N8nCallout
 					v-if="requestError"

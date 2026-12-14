@@ -21,7 +21,7 @@ import {
 	promotionRepositoryLabel,
 } from '../promotionsSettings.utils';
 
-defineProps<{
+const props = defineProps<{
 	environments: PromotionEnvironmentSummary[];
 	loading: boolean;
 	/** A removal or a link reloads the whole table, so every row waits for it. */
@@ -81,15 +81,38 @@ const headers = computed<Array<TableHeader<PromotionEnvironmentSummary>>>(() => 
 	},
 ]);
 
-const actions = computed<Array<ActionDropdownItem<'edit' | 'remove'>>>(() => [
-	{ label: i18n.baseText('generic.edit'), id: 'edit' },
-	{
-		label: i18n.baseText('settings.promotions.environment.remove'),
-		id: 'remove',
-		variant: 'destructive',
-		divided: true,
-	},
-]);
+const REMOVE_PROJECT = 'remove-project:';
+
+const projectOf = (environment: PromotionEnvironmentSummary, action: string) =>
+	environment.projects.find((project) => `${REMOVE_PROJECT}${project.id}` === action);
+
+const actions = computed(
+	() =>
+		new Map(
+			props.environments.map((environment) => {
+				const several = environment.projects.length > 1;
+				const items: Array<ActionDropdownItem<string>> = [
+					{ label: i18n.baseText('generic.edit'), id: 'edit' },
+					...environment.projects.map((project) => ({
+						label: several
+							? i18n.baseText('settings.promotions.projectEnvironments.removeProject.menu.named', {
+									interpolate: { project: project.name },
+								})
+							: i18n.baseText('settings.promotions.projectEnvironments.removeProject.menu'),
+						id: `${REMOVE_PROJECT}${project.id}`,
+						testId: 'promotion-project-environment-remove-project',
+					})),
+					{
+						label: i18n.baseText('settings.promotions.projectEnvironments.menu.removeEnvironment'),
+						id: 'remove',
+						variant: 'destructive',
+						divided: true,
+					},
+				];
+				return [environment.id, items];
+			}),
+		),
+);
 
 const menus = new Map<string, Element>();
 
@@ -107,9 +130,11 @@ function focusMenu(environmentId: string): boolean {
 
 defineExpose({ focusMenu });
 
-function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSummary) {
-	if (action === 'edit') emit('edit', environment);
-	else emit('remove', environment);
+function onAction(action: string, environment: PromotionEnvironmentSummary) {
+	const project = projectOf(environment, action);
+	if (project) emit('unlink', environment, project);
+	else if (action === 'edit') emit('edit', environment);
+	else if (action === 'remove') emit('remove', environment);
 }
 </script>
 
@@ -150,24 +175,9 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 		</template>
 		<template #[`item.projects`]="{ item }">
 			<div v-if="item.projects.length > 0">
-				<div v-for="project in item.projects" :key="project.id" :class="$style.project">
-					<N8nText :class="$style.wrap">{{ project.name }}</N8nText>
-					<N8nButton
-						:class="$style.unlink"
-						variant="outline"
-						size="small"
-						:disabled="busy"
-						:aria-label="
-							i18n.baseText('settings.promotions.projectEnvironments.unlink.button.label', {
-								interpolate: { project: project.name, environment: item.name },
-							})
-						"
-						data-test-id="promotion-project-environment-unlink"
-						@click="emit('unlink', item, project)"
-					>
-						{{ i18n.baseText('settings.promotions.projectEnvironments.unlink.button') }}
-					</N8nButton>
-				</div>
+				<N8nText v-for="project in item.projects" :key="project.id" :class="$style.wrap">
+					{{ project.name }}
+				</N8nText>
 			</div>
 			<N8nButton
 				v-else-if="item.direction === 'promote'"
@@ -175,14 +185,14 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 				size="small"
 				:disabled="busy"
 				:aria-label="
-					i18n.baseText('settings.promotions.projectEnvironments.link.button.label', {
-						interpolate: { name: item.name },
+					i18n.baseText('settings.promotions.projectEnvironments.addProject.button.label', {
+						interpolate: { environment: item.name },
 					})
 				"
 				data-test-id="promotion-project-environment-link"
 				@click="emit('link', item)"
 			>
-				{{ i18n.baseText('settings.promotions.projectEnvironments.link.button') }}
+				{{ i18n.baseText('settings.promotions.projectEnvironments.addProject.button') }}
 			</N8nButton>
 			<N8nText v-else color="text-light">
 				{{ i18n.baseText('settings.promotions.projectEnvironments.notLinked') }}
@@ -194,11 +204,30 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 				data-test-id="promotion-project-environment-menu"
 			>
 				<N8nActionDropdown
-					:items="actions"
+					:items="actions.get(item.id) ?? []"
 					:disabled="busy"
 					placement="bottom-end"
 					@select="onAction($event, item)"
 				>
+					<template #menuItem="action">
+						<template v-if="projectOf(item, action.id)">
+							<span aria-hidden="true">{{ action.label }}</span>
+							<span :class="$style.srOnly">
+								{{
+									i18n.baseText(
+										'settings.promotions.projectEnvironments.removeProject.menu.label',
+										{
+											interpolate: {
+												project: projectOf(item, action.id)?.name ?? '',
+												environment: item.name,
+											},
+										},
+									)
+								}}
+							</span>
+						</template>
+						<template v-else>{{ action.label }}</template>
+					</template>
 					<template #activator>
 						<N8nIconButton
 							variant="ghost"
@@ -247,21 +276,9 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 	overflow-wrap: break-word;
 }
 
-/* A long name takes the whole line and the Unlink button moves below it. */
-.project {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	column-gap: var(--spacing--2xs);
-}
-
-.project > .wrap {
-	flex: 1 1 auto;
-}
-
-.unlink {
-	flex-shrink: 0;
-	margin-inline-start: auto;
+/* The visible label alone does not name the project and the environment. */
+.srOnly {
+	@include utils.utils-sr-only;
 }
 
 /* The cover cell has no padding or height. Match the height and inset of a row. */

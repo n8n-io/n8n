@@ -61,8 +61,8 @@ const unlinking = ref<{
 }>();
 const removal = ref<PromotionEnvironmentSummary>();
 let linkTrigger: Element | null = null;
-/** The environment whose row menu opened the remove dialog. */
-let removalMenu: string | undefined;
+/** The row whose menu or Add project button opened the dialog. */
+let menuEnvironment: string | undefined;
 const search = ref('');
 const direction = ref<PromotionDirection>();
 
@@ -138,26 +138,25 @@ async function focusAddButton() {
 	addButton.value?.$el?.focus();
 }
 
+async function focusRowMenu() {
+	await nextTick();
+	if (!menuEnvironment || !table.value?.focusMenu(menuEnvironment)) await focusAddButton();
+}
+
 function openLinkDialog(environment: PromotionEnvironmentSummary) {
 	linkTrigger = document.activeElement;
+	menuEnvironment = environment.id;
 	linking.value = environment;
 }
 
-function openUnlinkDialog(
-	environment: PromotionEnvironmentSummary,
-	project: PromotionEnvironmentProject,
-) {
-	linkTrigger = document.activeElement;
-	unlinking.value = { environment, project };
-}
-
-// The dialog restores focus while the reload still disables the Link or Unlink button, so focus it again.
+// The dialog restores focus while the reload still disables the Add project button, so focus it
+// again. After a server-side add the button is gone.
 async function onOutdated() {
 	const trigger = linkTrigger;
 	await reloadEnvironments();
 	await nextTick();
 	if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
-	else await focusAddButton();
+	else await focusRowMenu();
 }
 
 async function onLinked(project: { name: string }) {
@@ -165,7 +164,7 @@ async function onLinked(project: { name: string }) {
 	linking.value = undefined;
 	await reloadEnvironments();
 	toast.showMessage({
-		title: i18n.baseText('settings.promotions.projectEnvironments.link.toast.linked', {
+		title: i18n.baseText('settings.promotions.projectEnvironments.addProject.toast.added', {
 			interpolate: { project: project.name, environment: environment?.name ?? '' },
 		}),
 		type: 'success',
@@ -173,12 +172,20 @@ async function onLinked(project: { name: string }) {
 	await focusAddButton();
 }
 
+function openUnlinkDialog(
+	environment: PromotionEnvironmentSummary,
+	project: PromotionEnvironmentProject,
+) {
+	menuEnvironment = environment.id;
+	unlinking.value = { environment, project };
+}
+
 async function onUnlinked() {
 	const current = unlinking.value;
 	unlinking.value = undefined;
 	await reloadEnvironments();
 	toast.showMessage({
-		title: i18n.baseText('settings.promotions.projectEnvironments.unlink.toast.unlinked', {
+		title: i18n.baseText('settings.promotions.projectEnvironments.removeProject.toast.removed', {
 			interpolate: {
 				project: current?.project.name ?? '',
 				environment: current?.environment.name ?? '',
@@ -186,34 +193,29 @@ async function onUnlinked() {
 		}),
 		type: 'success',
 	});
-	await focusAddButton();
+	await focusRowMenu();
 }
 
 function openRemoveDialog(environment: PromotionEnvironmentSummary) {
-	removalMenu = environment.id;
+	menuEnvironment = environment.id;
 	removal.value = environment;
-}
-
-async function focusRemovalMenu() {
-	await nextTick();
-	if (!removalMenu || !table.value?.focusMenu(removalMenu)) await focusAddButton();
 }
 
 // The menu item that opened the dialog closed with its menu, so focus the menu button instead.
 async function onRemoveDialogCloseAutoFocus(event: Event) {
 	event.preventDefault();
-	if (removalMenu) await focusRemovalMenu();
+	if (menuEnvironment) await focusRowMenu();
 }
 
 async function onRemoveDialogOutdated() {
 	await reloadEnvironments();
-	await focusRemovalMenu();
+	await focusRowMenu();
 }
 
 async function onRemoved() {
 	const environment = removal.value;
 	removal.value = undefined;
-	removalMenu = undefined;
+	menuEnvironment = undefined;
 	if (!environment) return;
 	removing.value = true;
 	await load();
@@ -391,7 +393,8 @@ async function onRemoved() {
 			:project="unlinking.project"
 			@update:open="unlinking = undefined"
 			@unlinked="onUnlinked"
-			@outdated="onOutdated"
+			@outdated="onRemoveDialogOutdated"
+			@close-auto-focus="onRemoveDialogCloseAutoFocus"
 		/>
 		<PromotionEnvironmentRemoveDialog
 			v-if="removal"

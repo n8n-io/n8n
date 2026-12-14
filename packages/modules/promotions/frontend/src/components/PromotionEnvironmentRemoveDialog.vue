@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { isPromotionGitHostType } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nAlertDialog, N8nCallout, N8nText } from '@n8n/design-system';
+import { N8nAlertDialog, N8nCallout } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -40,43 +40,31 @@ const removalFailed = ref(false);
 const projectNames = computed(() =>
 	props.environment.projects.map((project) => project.name).join(', '),
 );
+const hasProjects = computed(() => props.environment.projects.length > 0);
+const isPromote = computed(() => props.environment.direction === 'promote');
 
-// Only a Promote environment on a Git host has promotion reviews to close. Reviews that hold a
-// linked project stop the removal instead.
+// Only a Promote environment on a Git host has promotion reviews to close.
 const message = computed(() => {
-	const { direction, provider, projects, name } = props.environment;
-	if (direction !== 'promote' || !isPromotionGitHostType(provider.type)) {
+	const { provider, name } = props.environment;
+	if (hasProjects.value) {
+		return i18n.baseText(
+			isPromote.value
+				? 'settings.promotions.environment.remove.confirm.project.promote'
+				: 'settings.promotions.environment.remove.confirm.project.apply',
+			{ interpolate: { project: projectNames.value } },
+		);
+	}
+	if (!isPromote.value || !isPromotionGitHostType(provider.type)) {
 		return i18n.baseText('settings.promotions.environment.remove.confirm.message', {
 			interpolate: { name },
 		});
 	}
-	if (projects.length === 0) {
-		return i18n.baseText('settings.promotions.environment.remove.confirm.message.gitHost', {
-			interpolate: { name },
-		});
-	}
-	return i18n.baseText('settings.promotions.environment.remove.confirm.message.gitHost.linked', {
+	return i18n.baseText('settings.promotions.environment.remove.confirm.message.gitHost', {
 		interpolate: { name },
 	});
 });
 
-const linkedProjectText = computed(() => {
-	const { projects, direction } = props.environment;
-	if (projects.length === 0) return undefined;
-	return i18n.baseText(
-		direction === 'promote'
-			? 'settings.promotions.environment.remove.confirm.linked.promote'
-			: 'settings.promotions.environment.remove.confirm.linked.apply',
-		{
-			adjustToNumber: projects.length,
-			interpolate: { project: projectNames.value },
-		},
-	);
-});
-
-const hasBody = computed(
-	() => linkedProjectText.value !== undefined || requestError.value !== undefined,
-);
+const hasBody = computed(() => hasProjects.value || requestError.value !== undefined);
 
 function onOpenChange(value: boolean) {
 	if (value || isSubmitting.value) return;
@@ -115,7 +103,11 @@ async function remove() {
 <template>
 	<N8nAlertDialog
 		:open="open"
-		:title="i18n.baseText('settings.promotions.environment.remove.confirm.title')"
+		:title="
+			i18n.baseText('settings.promotions.environment.remove.confirm.title.named', {
+				interpolate: { environment: environment.name },
+			})
+		"
 		:description="message"
 		:action-label="i18n.baseText('settings.promotions.environment.remove.confirm.button')"
 		:cancel-label="i18n.baseText('generic.cancel')"
@@ -128,12 +120,16 @@ async function remove() {
 	>
 		<template v-if="hasBody" #default>
 			<div :class="$style.body">
-				<template v-if="linkedProjectText">
-					<N8nText color="text-base">{{ linkedProjectText }}</N8nText>
-					<N8nCallout v-if="environment.direction === 'apply'" theme="warning" role="note">
-						{{ i18n.baseText('settings.promotions.projectEnvironments.repositoriesWarning') }}
-					</N8nCallout>
-				</template>
+				<N8nCallout v-if="hasProjects" theme="info" role="note">
+					{{
+						i18n.baseText(
+							isPromote
+								? 'settings.promotions.projectEnvironments.otherInstance.promote'
+								: 'settings.promotions.projectEnvironments.otherInstance.apply',
+							{ interpolate: { project: projectNames } },
+						)
+					}}
+				</N8nCallout>
 				<N8nCallout
 					v-if="requestError"
 					theme="danger"
