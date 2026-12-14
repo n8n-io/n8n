@@ -66,6 +66,7 @@ beforeEach(() => {
 	outboxRepository.enqueueByWorkflowIds.mockResolvedValue();
 	outboxRepository.findInFlightByWorkflowId.mockResolvedValue(null);
 	outboxRepository.findVersionSkewedWorkflowIds.mockResolvedValue([]);
+	outboxRepository.findOwnerMismatchedWorkflowIds.mockResolvedValue([]);
 	outboxRepository.findTriggerStatusDriftedWorkflowIds.mockResolvedValue([]);
 	outboxRepository.findUnreportedPublishedWorkflowIds.mockResolvedValue([]);
 	outboxRepository.findRetryDueWorkflowIds.mockResolvedValue([]);

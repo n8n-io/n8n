@@ -166,6 +166,11 @@ export class WorkflowPublicationReconciler {
 						await this.outboxRepository.findVersionSkewedWorkflowIds(),
 						'Re-enqueuing workflows whose published version diverged from the active version',
 					);
+					const ownerMismatched = await this.outboxRepository.findOwnerMismatchedWorkflowIds();
+					await republish(
+						ownerMismatched.filter((id) => !enqueuedThisPass.has(id)),
+						'Re-enqueuing workflows whose published project is no longer an owner',
+					);
 					// Also after the earlier drains, for the same reason: rows those
 					// passes already converged must not be re-detected here.
 					const statusDrift = await republish(
