@@ -393,8 +393,9 @@ export class PromotionEnvironmentsService {
 			// A delete that finished before the lock answers 404.
 			await this.getEntity(environmentId);
 			await this.assertNoOtherProject(environmentId, project.id);
-			const saveLink = async () => {
+			const saveLink = async (instanceSignal?: AbortSignal) => {
 				throwIfLockLost(signal);
+				if (instanceSignal) throwIfLockLost(instanceSignal);
 				const saved = await mapPromotionConflicts(
 					async () => await this.linkRepository.linkProject(project.id, environmentId, direction),
 				);

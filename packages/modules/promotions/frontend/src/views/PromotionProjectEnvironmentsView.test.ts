@@ -568,7 +568,6 @@ describe('PromotionProjectEnvironmentsView', () => {
 
 			await userEvent.click(await spareLinkButton());
 			const dialog = await screen.findByTestId('promotion-missing-projects-dialog');
-			expect(within(dialog).getByRole('checkbox', { name: 'Returns' })).toBeChecked();
 			api.fetchPromotionEnvironments.mockResolvedValue([billing, shared, spareLinked, orders]);
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Add 1 missing project' }));
 

@@ -481,7 +481,7 @@ export class PromotionsService {
 		environmentId: string,
 		projectId: string,
 		signal: AbortSignal,
-		saveLink: () => Promise<T>,
+		saveLink: (instanceSignal?: AbortSignal) => Promise<T>,
 	): Promise<T> {
 		const input = await this.resolver.resolveForEnvironment(environmentId, 'apply');
 		const { project } = await this.findSingleRepositoryProject(async () => {
