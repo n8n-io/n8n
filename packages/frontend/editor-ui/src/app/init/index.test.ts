@@ -296,7 +296,7 @@ describe('Init', () => {
 
 			it('should request only the UI catalog of the language of the signed-in user', async () => {
 				rootStore.defaultLocale = 'de';
-				usersStore.currentUser = mock<CurrentUserResponse>({ settings: { locale: 'fr' } });
+				usersStore.currentUser = mock<IUser>({ settings: { locale: 'fr' } });
 
 				await initializeCore();
 
@@ -321,9 +321,9 @@ describe('Init', () => {
 				const [loginHook] = usersStore.registerLoginHook.mock.calls[0];
 				const [logoutHook] = usersStore.registerLogoutHook.mock.calls[0];
 
-				const user = mock<CurrentUserResponse>({ id: 'userId', settings: { locale: 'de' } });
-				usersStore.currentUser = user;
-				await loginHook(user);
+				const settings = { locale: 'de' };
+				usersStore.currentUser = mock<IUser>({ id: 'userId', settings });
+				await loginHook(mock<CurrentUserResponse>({ id: 'userId', settings }));
 				expect(i18n.locale).toBe('de');
 
 				await logoutHook();
