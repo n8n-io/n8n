@@ -874,6 +874,7 @@ describe('License', () => {
 				lastRenewalError: null,
 				renewalFailingSince: null,
 			});
+			expect(repo.upsert).not.toHaveBeenCalled();
 			expect(logger.warn).not.toHaveBeenCalled();
 		});
 
@@ -885,6 +886,11 @@ describe('License', () => {
 			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
 			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error('ECONNREFUSED'));
 			await expect(lic.renewIfDue()).rejects.toThrow('ECONNREFUSED');
+
+			// While renewal is still due, a pass that resolves without renewing keeps the failure streak
+			vi.mocked(manager.renewIfDue).mockResolvedValueOnce(undefined);
+			await lic.renewIfDue();
+			expect((await lic.getRenewalHealth()).renewalFailingSince).toBe(BASE_TIME.toISOString());
 
 			vi.advanceTimersByTime(15 * 60 * 1000);
 			vi.mocked(manager.isRenewalDue).mockReturnValue(false);
