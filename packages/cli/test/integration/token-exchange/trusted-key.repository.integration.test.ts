@@ -69,8 +69,9 @@ describe('TrustedKeySourceRepository & TrustedKeyRepository', () => {
 
 	describe('TrustedKeySourceRepository', () => {
 		it('should insert and retrieve a source', async () => {
+			const other = makeSource({ id: 'other-source', type: 'jwks' });
 			const source = makeSource();
-			await sourceTableRepo.save(sourceTableRepo.create(source));
+			await sourceTableRepo.save([sourceTableRepo.create(other), sourceTableRepo.create(source)]);
 
 			const found = await sourceRepo.findById(source.id, {});
 
@@ -79,6 +80,7 @@ describe('TrustedKeySourceRepository & TrustedKeyRepository', () => {
 			expect(found!.type).toBe('static');
 			expect(found!.status).toBe('pending');
 			expect(found!.config).toBe(source.config);
+			expect(await sourceRepo.findById('nonexistent', {})).toBeNull();
 		});
 
 		it('should update source status and lastError', async () => {
@@ -119,9 +121,70 @@ describe('TrustedKeySourceRepository & TrustedKeyRepository', () => {
 			const all = await sourceRepo.findAll({});
 			expect(all).toHaveLength(2);
 		});
+
+		it('should return sources ordered by updatedAt ascending via findAllLeastRecentlyUpdated', async () => {
+			await sourceTableRepo.save([
+				sourceTableRepo.create({
+					...makeSource({ id: 'newer' }),
+					updatedAt: new Date('2026-01-03T00:00:00.000Z'),
+				}),
+				sourceTableRepo.create({
+					...makeSource({ id: 'oldest' }),
+					updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+				}),
+				sourceTableRepo.create({
+					...makeSource({ id: 'middle' }),
+					updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+				}),
+			]);
+
+			const ordered = await sourceRepo.findAllLeastRecentlyUpdated({});
+			expect(ordered.map((s) => s.id)).toEqual(['oldest', 'middle', 'newer']);
+		});
+
+		it('should record error status and message only for the target source via recordError', async () => {
+			await sourceTableRepo.save([
+				sourceTableRepo.create(makeSource({ id: 'source-1' })),
+				sourceTableRepo.create(makeSource({ id: 'source-2' })),
+			]);
+
+			await sourceRepo.recordError('source-1', 'connection refused', {});
+
+			const failed = await sourceRepo.findById('source-1', {});
+			expect(failed!.status).toBe('error');
+			expect(failed!.lastError).toBe('connection refused');
+
+			const untouched = await sourceRepo.findById('source-2', {});
+			expect(untouched!.status).toBe('pending');
+			expect(untouched!.lastError).toBeNull();
+		});
 	});
 
 	describe('TrustedKeyRepository', () => {
+		it('should return all keys across sources via findAll', async () => {
+			await sourceTableRepo.save([
+				sourceTableRepo.create(makeSource({ id: 'src-a' })),
+				sourceTableRepo.create(makeSource({ id: 'src-b' })),
+			]);
+
+			await keyTableRepo.save([
+				keyTableRepo.create({
+					kid: 'key-a',
+					sourceId: 'src-a',
+					data: serializeKeyData(),
+					createdAt: new Date(),
+				}),
+				keyTableRepo.create({
+					kid: 'key-b',
+					sourceId: 'src-b',
+					data: serializeKeyData({ issuer: 'https://other.example.com' }),
+					createdAt: new Date(),
+				}),
+			]);
+
+			const all = await keyRepo.findAll({});
+			expect(all.map((k) => k.kid).sort()).toEqual(['key-a', 'key-b']);
+		});
 		it('should insert a key and retrieve it by source and kid', async () => {
 			await sourceTableRepo.save(sourceTableRepo.create(makeSource()));
 
