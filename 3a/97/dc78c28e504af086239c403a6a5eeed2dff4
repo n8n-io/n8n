@@ -1,0 +1,35 @@
+packages/modules/promotions/frontend/src/components/PromotionProjectUnlinkDialog.vue
+  s_ec13910ebe4a55::t_c65b442132fb93 75,82-83,87-89,97,99-107
+packages/modules/promotions/frontend/src/components/PromotionEnvironmentRemoveDialog.vue
+  s_ec13910ebe4a55::t_c65b442132fb93 4,43-44,46,48-55,57-58,62,67,106-110,123-132
+packages/cli/src/modules/promotions.ee/promotion-open-reviews-hold-project.error.ts
+  s_ec13910ebe4a55::t_c65b442132fb93 8
+packages/modules/promotions/frontend/src/components/PromotionProjectLinkDialog.vue
+  s_ec13910ebe4a55::t_c65b442132fb93 104,147-149,157,166-168,180-182,186-188,206-208,218-220,231,259
+packages/modules/promotions/frontend/src/components/PromotionProjectEnvironmentsTable.vue
+  s_ec13910ebe4a55::t_c65b442132fb93 24,86-124,142-146,187-189,198-199,205,214,219-239,288-290
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_ec13910ebe4a55::t_c65b442132fb93 128,152,169-170,172-174,219-220,222,229,231-232,320-344,346-354,356-361,392-399,402-405,413-415,418,434,444-445,449-450,453-460,465-471,475,480,512,517-518,523-524,527-528,531,533-536,546,548,556,566-570,573,576,578,581,583,588,603,615,617,624-625,628,630-632,657,659,666,678,682,698,705,708-710,717,730,739-741,764
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  ai_agent 169
+packages/frontend/@n8n/i18n/src/locales/en.json
+  ai_agent 5927-5948,6000,6004-6005
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  s_ec13910ebe4a55::t_c65b442132fb93 723,990,1123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "3a97dc78c28e504af086239c403a6a5eeed2dff4",
+  "prompts": {},
+  "sessions": {
+    "s_ec13910ebe4a55": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dac1219c-6b6e-4f4d-bd2e-b2f12d0c20c2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
