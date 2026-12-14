@@ -3,6 +3,7 @@ import {
 	applyForwardedChildChunk,
 	emptyChildTrace,
 	settleChildTrace,
+	unwrapToolCatalogCall,
 	WORKFLOW_WAIT_SUSPEND_TYPE,
 	type PersistedChildTrace,
 	type AgentBackgroundJobSignal,
@@ -21,7 +22,6 @@ import {
 } from 'n8n-workflow';
 
 import type { ToolRegistry, ToolRegistryEntry } from './tool-registry';
-import { unwrapToolCall } from './utils/unwrap-tool-call';
 
 /** Cap on child trace characters persisted per delegation. Tighter than the
  *  live forwarding budget because this is written into every parent execution row. */
@@ -769,7 +769,7 @@ export class ExecutionRecorder {
 		this.flushReasoningBuffer();
 		this.flushTextBuffer();
 
-		const { toolName: effectiveName, input: effectiveInput } = unwrapToolCall(name, input);
+		const { toolName: effectiveName, args: effectiveInput } = unwrapToolCatalogCall(name, input);
 		const recordedInput = sanitizeExecutionLogValue(effectiveInput);
 
 		const entry = this.registry.get(effectiveName);

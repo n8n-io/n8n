@@ -1,10 +1,10 @@
 import type { StreamChunk } from '@n8n/agents';
+import { unwrapToolCatalogCall } from '@n8n/api-types';
 import type { Thread } from 'chat';
 import type { Logger } from 'n8n-workflow';
 import { OperationalError } from '@n8n/errors';
 
 import type { AgentExecutionStreamChunk } from '../types/agent-steering';
-import { unwrapToolCall } from '../utils/unwrap-tool-call';
 import type { BridgeStatusHandle } from './agent-chat-integration';
 import { isIntegrationActionSuspendPayload } from './agent-chat-suspension-cards';
 import { type TextEndFn, type TextYieldFn } from './types';
@@ -344,7 +344,7 @@ export class AgentChatStreamConsumer {
 					case 'tool-call':
 						responseState.toolCallNames.set(
 							chunk.toolCallId,
-							unwrapToolCall(chunk.toolName, chunk.input).toolName,
+							unwrapToolCatalogCall(chunk.toolName, chunk.input).toolName,
 						);
 						await flushStreamingPost();
 						await responseLifecycle.resumeThinking();
@@ -660,7 +660,7 @@ export class AgentChatStreamConsumer {
 					case 'tool-call':
 						responseState.toolCallNames.set(
 							chunk.toolCallId,
-							unwrapToolCall(chunk.toolName, chunk.input).toolName,
+							unwrapToolCatalogCall(chunk.toolName, chunk.input).toolName,
 						);
 						break;
 					case 'tool-call-suspended': {

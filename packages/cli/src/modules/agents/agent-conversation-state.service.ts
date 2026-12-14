@@ -1,11 +1,11 @@
 import type { SerializableAgentState } from '@n8n/agents';
+import { unwrapToolCatalogCall } from '@n8n/api-types';
 import type { OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { getBackgroundApproval } from './approval/decision-continuation';
 import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
 import { AgentExecutionRepository } from './repositories/agent-execution.repository';
-import { unwrapToolCall } from './utils/unwrap-tool-call';
 
 @Service()
 export class AgentConversationStateService {
@@ -65,7 +65,7 @@ export class AgentConversationStateService {
 					? [
 							{
 								toolCallId: block.toolCallId,
-								toolName: unwrapToolCall(block.toolName, block.input).toolName,
+								toolName: unwrapToolCatalogCall(block.toolName, block.input).toolName,
 								output: block.output,
 							},
 						]

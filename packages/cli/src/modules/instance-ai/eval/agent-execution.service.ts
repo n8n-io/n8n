@@ -27,7 +27,7 @@ import type {
 	InstanceAiEvalAgentSideCallUsage,
 	InstanceAiEvalAgentApprovalPolicy,
 } from '@n8n/api-types';
-import { TOOL_CATALOG_CALL_TOOL_NAME } from '@n8n/api-types';
+import { unwrapToolCatalogCall } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import { ExecutionsConfig } from '@n8n/config';
@@ -57,13 +57,6 @@ import { createLlmMockHandler } from './mock-handler';
 import { redactSecretValuePatterns, truncateForLlm } from './request-sanitizer';
 import { createWebSearchMock } from './web-search-mock';
 
-/** A deferred tool runs through the tool catalog's `call_tool`; resolve the real tool it ran. */
-function effectiveToolName(toolName: string, input: unknown): string {
-	if (toolName !== TOOL_CATALOG_CALL_TOOL_NAME) return toolName;
-	if (typeof input !== 'object' || input === null || !('tool' in input)) return toolName;
-	return typeof input.tool === 'string' ? input.tool : toolName;
-}
-
 /**
  * The tool an approval request is for. A sub-agent's request reaches the parent
  * as a suspension of the delegate tool, so the real tool is the one the request
@@ -74,7 +67,7 @@ function approvalToolName(pending: { toolName: string; input: unknown; suspendPa
 	if (isRecord(payload) && payload.type === 'approval' && typeof payload.toolName === 'string') {
 		return payload.toolName;
 	}
-	return effectiveToolName(pending.toolName, pending.input);
+	return unwrapToolCatalogCall(pending.toolName, pending.input).toolName;
 }
 
 /** Whether the approval policy refuses a call of `tool`. Omitted: approve all. */
@@ -1208,7 +1201,7 @@ export class EvalAgentExecutionService {
 		});
 		const toolCalls = segmentToolCalls.map((entry): InstanceAiEvalAgentToolCallRecord => {
 			// The ledger and the tool summaries use the real tool name, not `call_tool`.
-			const tool = entry.dispatchedTool ?? effectiveToolName(entry.tool, entry.input);
+			const tool = entry.dispatchedTool ?? unwrapToolCatalogCall(entry.tool, entry.input).toolName;
 			const interceptedRequests = toolLedger.get(tool) ?? [];
 			const error = entry.canceled ? 'canceled' : entry.error;
 			return {

@@ -1,9 +1,7 @@
 import { SKILL_LOAD_TOOL_NAME, type StreamChunk } from '@n8n/agents';
-import type { AgentNodeCapability, PushPayload } from '@n8n/api-types';
+import { unwrapToolCatalogCall, type AgentNodeCapability, type PushPayload } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import type { ExecuteAgentInvocationContext, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
-
-import { unwrapToolCall } from './utils/unwrap-tool-call';
 
 type WorkflowAgentStreamEvent =
 	| { type: 'response-begin' }
@@ -105,9 +103,11 @@ export class WorkflowAgentStreamAdapter {
 			case 'error':
 				this.fail();
 				return;
-			case 'tool-call':
-				this.pendingTools.set(chunk.toolCallId, unwrapToolCall(chunk.toolName, chunk.input));
+			case 'tool-call': {
+				const { toolName, args } = unwrapToolCatalogCall(chunk.toolName, chunk.input);
+				this.pendingTools.set(chunk.toolCallId, { toolName, input: args });
 				return;
+			}
 			case 'tool-execution-start':
 				await this.startCapability(chunk.toolCallId, chunk.toolName);
 				return;

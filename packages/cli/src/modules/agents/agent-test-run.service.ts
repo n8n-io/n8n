@@ -7,6 +7,7 @@ import {
 import type { ApprovalSuspendPayload } from '@n8n/agents/tool';
 import {
 	N8N_CHAT_INTEGRATION_TYPE,
+	unwrapToolCatalogCall,
 	type AgentChatMode,
 	type ToolCallSimulation,
 } from '@n8n/api-types';
@@ -23,7 +24,6 @@ import {
 	type ResumeForChatConfig,
 } from './agent-execution-orchestrator.service';
 import { AgentExecutionService } from './agent-execution.service';
-import { unwrapToolCall } from './utils/unwrap-tool-call';
 import { AgentValidationService } from './agent-validation.service';
 import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
 import type { SimulationSession } from './simulation/simulation-session';
@@ -634,7 +634,8 @@ export class AgentTestRunService {
 		}
 		if (state.errorChunk) return;
 		if (chunk.type === 'tool-call') {
-			state.toolCallInputs.set(chunk.toolCallId, unwrapToolCall(chunk.toolName, chunk.input));
+			const { toolName, args } = unwrapToolCatalogCall(chunk.toolName, chunk.input);
+			state.toolCallInputs.set(chunk.toolCallId, { toolName, input: args });
 		} else if (chunk.type === 'text-delta') {
 			state.response += chunk.delta;
 		} else if (chunk.type === 'finish' && chunk.finishReason === 'max-iterations') {
