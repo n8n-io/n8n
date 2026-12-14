@@ -439,6 +439,7 @@ function closeBuilderChat() {
 	if (compactChatLayout.value) {
 		showConfiguration.value = true;
 	} else {
+		if (chatModeBusy.value) return;
 		isAiPanelOpen.value = false;
 		setAiPanelFullWidth(false);
 	}
@@ -451,7 +452,10 @@ let previewRequest = 0;
 async function setChatMode(mode: 'build' | 'test') {
 	if (mode === 'test') return await onOpenPreview();
 	if (chatModeBusy.value) return false;
-	if (!isArtifactMode.value && instanceAiReady.value) isAiPanelOpen.value = true;
+	if (!isArtifactMode.value && instanceAiReady.value && !isAiPanelOpen.value) {
+		isAiPanelOpen.value = true;
+		setAiPanelFullWidth(false);
+	}
 	closePreviewDock();
 	return true;
 }
@@ -589,7 +593,10 @@ async function handoffToAssistantPanel(
 	if (isArtifactMode.value || !instanceAiReady.value) return false;
 	const targetAgentId = agentId.value;
 	const targetProjectId = projectId.value;
-	isAiPanelOpen.value = true;
+	if (!isAiPanelOpen.value) {
+		isAiPanelOpen.value = true;
+		setAiPanelFullWidth(false);
+	}
 	await nextTick();
 	if (disposed || agentId.value !== targetAgentId || projectId.value !== targetProjectId)
 		return false;
@@ -686,7 +693,7 @@ const chatPanelLayout = computed(() => {
 		),
 		defaultWidth: defaultChatWidth.value - resizeOffset,
 		showAssistant:
-			isAiPanelOpen.value &&
+			(compactChatLayout.value || isAiPanelOpen.value) &&
 			(!isPreviewDockOpen.value ||
 				containerWidth === 0 ||
 				containerWidth >= AGENT_CONFIG_MIN_WIDTH + AGENT_MIN_PANEL_WIDTH * 2),
@@ -723,6 +730,7 @@ function toggleAiPanel() {
 			return;
 		}
 		if (showAiPanel.value) {
+			if (chatModeBusy.value) return;
 			isAiPanelOpen.value = false;
 			setAiPanelFullWidth(false);
 			return;
@@ -3808,7 +3816,7 @@ useKeybindings({
 					<InstanceAiChatPanel
 						ref="aiPanelRef"
 						:visible="!(compactChatLayout && showConfiguration)"
-						:closable="!isAiPanelFullWidth"
+						:closable="!isAiPanelFullWidth && (compactChatLayout || !chatModeBusy)"
 						:show-open-full-assistant="false"
 						@message-sent="hasSentBuilderMessage = true"
 						:placeholder-preview="promptInspiration.placeholder"

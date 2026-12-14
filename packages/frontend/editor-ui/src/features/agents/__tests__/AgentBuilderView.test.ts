@@ -8300,6 +8300,47 @@ describe('chat-first builder', () => {
 		expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(true);
 		expect(handoffMock).toHaveBeenCalled();
 	});
+
+	it('keeps the assistant dock mounted in compact layout even when closed at wide width', async () => {
+		const wrapper = await renderView();
+		const vm = wrapper.vm as unknown as {
+			builderContainerWidth: number;
+			builderHostWidth: number;
+		};
+		vm.builderContainerWidth = 1440;
+		vm.builderHostWidth = 1440;
+		await nextTick();
+
+		wrapper.getComponent({ name: 'InstanceAiChatPanel' }).vm.$emit('close');
+		await nextTick();
+		expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(false);
+
+		// Switching to compact width ignores the saved wide-layout closed state.
+		vm.builderContainerWidth = 500;
+		vm.builderHostWidth = 500;
+		await nextTick();
+		expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(true);
+	});
+
+	it('blocks closing the assistant chat while a build is running', async () => {
+		const wrapper = await renderView();
+		const vm = wrapper.vm as unknown as {
+			builderContainerWidth: number;
+			toggleAiPanel: () => void;
+		};
+		vm.builderContainerWidth = 1440;
+		await nextTick();
+
+		const assistant = wrapper.getComponent({ name: 'InstanceAiChatPanel' });
+		assistant.vm.$emit('update:building', true);
+		await nextTick();
+
+		expect(assistant.props('closable')).toBe(false);
+		assistant.vm.$emit('close');
+		vm.toggleAiPanel();
+		await nextTick();
+		expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(true);
+	});
 	it('ignores a pending Test transition after the user selects Build', async () => {
 		const wrapper = await renderView();
 		const save = Promise.withResolvers<{
