@@ -329,15 +329,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	 * with no elevated scopes would be asked. The owner and admins are implicit
 	 * members of every team project, so credentials shared with a team project
 	 * count for them, and credentials that only a personal project holds do not.
-<<<<<<< HEAD
-=======
 	 * See-only roles (project viewer) count too: seeing output is not using a credential.
-	 *
-	 * One exception follows the run check: in a workflow of their own personal
-	 * project, a viewer with an instance-wide `credential:use` may run any
-	 * credential, so its own nodes' credentials are checked with that scope.
-	 * Credentials that sub-workflows reported still need the viewer's own access.
->>>>>>> 0a4714338 (fix(core): Show execution data to project viewers for project credentials (#47442))
 	 */
 	private async resolveCredentialInaccessibleExecutions(
 		executions: RedactableExecution[],
@@ -366,7 +358,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 			await this.credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser(
 				user,
 				[...allCredentialIds],
-				{ ignoreGlobalUseScope: true },
+				{ ignoreGlobalUseScope: true, excludeSeeOnlyRoles: false },
 			);
 		if (inaccessibleIds.length === 0) return new Map();
 
@@ -379,45 +371,6 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 		return result;
 	}
 
-<<<<<<< HEAD
-=======
-	/** The workflows among `executions` in which `user` may use any credential, as a run allows. */
-	private async findWorkflowsUsingAnyCredential(
-		executions: RedactableExecution[],
-		user: User,
-	): Promise<Set<string>> {
-		const workflowIds = [...new Set(executions.map((e) => e.workflowId))];
-		const results = await Promise.all(
-			workflowIds.map(
-				async (workflowId) =>
-					[
-						workflowId,
-						await this.credentialsPermissionChecker.usesAnyCredentialInOwnWorkflow(
-							user,
-							workflowId,
-						),
-					] as const,
-			),
-		);
-		return new Set(results.filter(([, usesAny]) => usesAny).map(([workflowId]) => workflowId));
-	}
-
-	private async resolveInaccessible(
-		user: User,
-		credentialIds: Set<string>,
-		options: { ignoreGlobalUseScope: boolean },
-	): Promise<Set<string>> {
-		if (credentialIds.size === 0) return new Set();
-		return new Set(
-			await this.credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser(
-				user,
-				[...credentialIds],
-				{ ...options, excludeSeeOnlyRoles: false },
-			),
-		);
-	}
-
->>>>>>> 0a4714338 (fix(core): Show execution data to project viewers for project credentials (#47442))
 	/**
 	 * Returns true when the execution resolved a dynamic credential, or its
 	 * workflow references one. Such executions must always be redacted with
