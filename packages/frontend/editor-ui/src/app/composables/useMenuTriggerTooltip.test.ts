@@ -1,7 +1,7 @@
 import { TOOLTIP_DELAY_MS } from '@n8n/design-system';
 import { effectScope, nextTick, ref } from 'vue';
 
-import { useMenuTriggerTooltip } from '../useMenuTriggerTooltip';
+import { useMenuTriggerTooltip } from './useMenuTriggerTooltip';
 
 describe('useMenuTriggerTooltip', () => {
 	beforeEach(() => {

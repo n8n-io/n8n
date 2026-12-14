@@ -3002,6 +3002,7 @@ export interface InstanceAiEnvManagedFields {
 	/** The switches below are set by env vars, which win over saved values. */
 	enabled: boolean;
 	sandboxEnabled: boolean;
+	sandboxEgressEnabled: boolean;
 	browserUseEnabled: boolean;
 	cloudBrowserEnabled: boolean;
 	mcpAccessEnabled: boolean;
@@ -3028,6 +3029,8 @@ export interface InstanceAiAdminSettingsResponse {
 	permissions: InstanceAiPermissions;
 	mcpAccessEnabled: boolean;
 	sandboxEnabled: boolean;
+	/** Whether Assistant sandboxes can reach the internet. */
+	sandboxEgressEnabled: boolean;
 	sandboxProvider: InstanceAiSandboxProvider;
 	daytonaCredentialId: string | null;
 	n8nSandboxCredentialId: string | null;
@@ -3144,6 +3147,7 @@ export class InstanceAiAdminSettingsUpdateRequest extends Z.class({
 	mcpServers: z.string().optional(),
 	mcpAccessEnabled: z.boolean().optional(),
 	sandboxEnabled: z.boolean().optional(),
+	sandboxEgressEnabled: z.boolean().optional(),
 	sandboxProvider: instanceAiSandboxProviderSchema.optional(),
 	sandboxImage: z.string().optional(),
 	sandboxTimeout: z.number().int().positive().optional(),

@@ -19,9 +19,9 @@ import { usePinnedData } from '@/app/composables/usePinnedData';
 import { useSelectionValidation } from '@/app/composables/useSelectionValidation';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { isNodeTypeRestricted } from '@n8n/frontend-module-type-availability-policies';
-import { injectContextMenuGroupView } from './contextMenuGroupView';
+import { injectContextMenuGroupView } from '@/features/shared/contextMenu/composables/contextMenuGroupView';
 
-export type ContextMenuAction =
+export type CanvasMenuAction =
 	| 'open'
 	| 'copy'
 	| 'paste'
@@ -59,12 +59,12 @@ export type ContextMenuAction =
 /**
  * Actions that, once selected, hand off to another floating layer or input
  * (e.g. a popover, the group title editor) which then takes focus. For these
- * the context menu must not restore focus on close — otherwise the restore
+ * the menu must not restore focus on close — otherwise the restore
  * lands outside the freshly-focused element and immediately dismisses it.
  * `group_nodes` qualifies because it autofocuses the created group's title
  * editor, just like `rename_group`.
  */
-const FOCUS_HANDOFF_ACTIONS = new Set<ContextMenuAction>([
+const FOCUS_HANDOFF_ACTIONS = new Set<CanvasMenuAction>([
 	'change_color',
 	'rename_group',
 	'group_nodes',
@@ -73,13 +73,13 @@ const FOCUS_HANDOFF_ACTIONS = new Set<ContextMenuAction>([
 	'add_nodes_to_chat',
 ]);
 
-export function isFocusHandoffAction(action: ContextMenuAction): boolean {
+export function isFocusHandoffAction(action: CanvasMenuAction): boolean {
 	return FOCUS_HANDOFF_ACTIONS.has(action);
 }
 
-type Item = ActionDropdownItem<ContextMenuAction>;
+type Item = ActionDropdownItem<CanvasMenuAction>;
 
-export function useContextMenuItems(
+export function useCanvasMenuItems(
 	targetNodeIds: ComputedRef<string[]>,
 	targetGroupId?: ComputedRef<string | undefined>,
 	targetReadOnly?: ComputedRef<boolean>,
