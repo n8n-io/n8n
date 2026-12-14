@@ -422,8 +422,8 @@ describe('ToolCallRunner guardrail after-stage stop', () => {
 		const tool: BuiltTool = {
 			name: 'closed_tool',
 			description: 'Tool with a closed input schema',
-			// Mirrors what buildWorkflowToolInputSchema returns for a non-passthrough
-			// Execute Workflow Trigger with no declared fields.
+			// A strict schema, like the one buildWorkflowToolInputSchema returns for a
+			// non-passthrough Execute Workflow Trigger with declared fields.
 			inputSchema: z.object({}).strict(),
 			handler,
 		};
