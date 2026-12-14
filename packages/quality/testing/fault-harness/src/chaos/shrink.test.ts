@@ -56,7 +56,7 @@ describe('shrink', () => {
 		expect(result.runs).toBe(3);
 	});
 
-	it('reports a time budget that ran out on the last candidate', async () => {
+	it('does not report an exhausted budget when every removal was tried', async () => {
 		let now = 0;
 		const result = await shrink(
 			[fault(1), fault(2)],
@@ -66,7 +66,17 @@ describe('shrink', () => {
 			},
 			{ ...options, budgetMs: 15, now: () => now },
 		);
-		expect(result).toMatchObject({ runs: 2, exhausted: true });
+		expect(result).toMatchObject({ runs: 2, exhausted: false });
+	});
+
+	it('reports a budget that ran out partway through a candidate', async () => {
+		const result = await shrink([fault(1), fault(2)], async () => await Promise.resolve(false), {
+			...options,
+			repeats: 3,
+			minFailures: 1,
+			maxRuns: 4,
+		});
+		expect(result).toMatchObject({ runs: 4, exhausted: true });
 	});
 
 	it('does not report an exhausted budget when the last run empties the schedule', async () => {
