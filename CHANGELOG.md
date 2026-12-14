@@ -1,3 +1,12 @@
+## [3.6.2](https://github.com/n8n-io/n8n/compare/n8n@3.6.1...n8n@3.6.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **core:** Upgrade cron-parser to 5.10.7 and cap cron expression ([#47104](https://github.com/n8n-io/n8n/issues/47104)) ([fbb634b](https://github.com/n8n-io/n8n/commit/fbb634bafba8d1dd307bd3cf02527f14524cbf86))
+* Fixes agents experiment on aia empty state force hiding suggesti… ([#47000](https://github.com/n8n-io/n8n/issues/47000)) ([8a7fc07](https://github.com/n8n-io/n8n/commit/8a7fc07331d0671c78f6b4e4e879c775356395a7))
+
+
 ## [3.6.1](https://github.com/n8n-io/n8n/compare/n8n@3.6.0...n8n@3.6.1) (2026-12-10)
 
 
