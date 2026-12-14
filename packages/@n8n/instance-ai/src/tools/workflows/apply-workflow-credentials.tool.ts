@@ -25,7 +25,9 @@ import { ORCHESTRATION_TOOL_IDS } from '../tool-ids';
 export const applyWorkflowCredentialsInputSchema = z.object({
 	workItemId: z.string().describe('The work item ID from the build (wi_XXXXXXXX)'),
 	workflowId: z.string().describe('The workflow ID to update'),
-	credentials: z.record(z.string()).describe('Map of credentialType → credentialId to apply'),
+	credentials: z
+		.record(z.string(), z.string())
+		.describe('Map of credentialType → credentialId to apply'),
 });
 
 export function createApplyWorkflowCredentialsTool(context: OrchestrationContext) {

@@ -474,7 +474,7 @@ it('applies selected Agents with complete bodies, cycles, workflow bindings and 
 	for (const agent of [saved, child]) {
 		expect(telemetry.track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT,
-			expect.objectContaining({ agent_id: agent.id, event_version: '3' }),
+			expect.objectContaining({ agent_id: agent.id, event_version: '4' }),
 		);
 	}
 	expect(input).toEqual(original);
@@ -692,7 +692,7 @@ it('reuses destination IDs, replaces removed content, skips writes and preserves
 	expect(updated.agent.versionId).not.toBe(initial.versionId);
 	expect(telemetry.track).toHaveBeenCalledWith(
 		TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
-		expect.objectContaining({ agent_id: initial.id, event_version: '2' }),
+		expect.objectContaining({ agent_id: initial.id, event_version: '3' }),
 	);
 	expect(telemetry.track).not.toHaveBeenCalledWith(
 		TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT,

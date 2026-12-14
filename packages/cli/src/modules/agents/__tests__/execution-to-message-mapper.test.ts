@@ -219,6 +219,35 @@ describe('execution-to-message-mapper', () => {
 		expect(executionToMessagesDto(execution({ author: null }))[0]).not.toHaveProperty('author');
 	});
 
+	it('keeps an assistant message when a model guardrail stopped a turn with no text', () => {
+		const result = executionsToMessagesDto([
+			execution({
+				status: 'success',
+				timeline: [{ type: 'guardrail', code: 'guardrail.pii.pii_1', timestamp: 100 }],
+			}),
+		]);
+
+		const assistant = result.find((message) => message.role === 'assistant');
+		expect(assistant).toMatchObject({
+			role: 'assistant',
+			content: [],
+			executionId: 'execution-1',
+			executionStatus: 'success',
+			guardrailStopCode: 'guardrail.pii.pii_1',
+		});
+	});
+
+	it('does not treat a budget stop as a model guardrail stop', () => {
+		const result = executionsToMessagesDto([
+			execution({
+				status: 'success',
+				timeline: [{ type: 'guardrail', code: 'budget.session', timestamp: 100 }],
+			}),
+		]);
+
+		expect(result.find((message) => message.role === 'assistant')).toBeUndefined();
+	});
+
 	it('keeps an assistant message for an errored turn that produced no output at all', () => {
 		const result = executionsToMessagesDto([
 			execution({ status: 'error', error: 'fetch failed', timeline: [] }),

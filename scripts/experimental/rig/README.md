@@ -298,6 +298,29 @@ pnpm rig env set RIG_OWNER_PASSWORD --secret          # change the password, the
 - While the env vars manage the owner, the n8n UI does not let you change the email or the password of the owner. Change them in `secrets.env`, then restart the mains.
 - A checkout of n8n without the instance settings loader ignores these env vars. n8n then shows its setup screen.
 
+## Code sandbox
+
+Runs the Code nodes on a local
+[n8n sandbox service](https://github.com/n8n-io/n8n-sandbox-service) instead of
+the task runners. Experimental. Turn it on with `--code-sandbox` or in
+`env.yaml`:
+
+```yaml
+codeSandbox: local
+# or, with another image version or port:
+codeSandbox:
+  provider: local
+  version: 1.19.0  # optional, tag of the sandbox service images
+  port: 8090       # optional, API port on the host
+```
+
+| Item | Value |
+|---|---|
+| Containers | `sandbox-api`, and `sandbox-runner`: Docker in Docker, privileged, code sandboxes only |
+| n8n config | `rig` sets `N8N_CODE_TASKS_BACKEND=sandbox` and the `N8N_CODE_SANDBOX_*` vars of every n8n process |
+| Runtime volume | n8n publishes it. Without a GitHub Release of the n8n version, build the archive (`packages/packaging/README.md`) and set `N8N_CODE_SANDBOX_JS_RUNTIME_VOLUME_URL=file://<path>` |
+| Data | Stays after `stop`. `reset` and `destroy` delete it |
+
 ## Licenses
 
 `rig` stores n8n licenses in `~/.config/rig/licenses/<name>.env`. An

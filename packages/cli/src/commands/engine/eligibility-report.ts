@@ -2,7 +2,7 @@ import { WorkflowPublishedVersionRepository, WorkflowRepository } from '@n8n/db'
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { checkEngineV2Eligibility, type EngineV2ReasonCode } from '@n8n/workflow-engine-check';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { BaseCommand } from '../base-command';
 
