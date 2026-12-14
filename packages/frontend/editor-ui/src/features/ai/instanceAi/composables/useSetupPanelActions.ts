@@ -201,7 +201,7 @@ export function useSetupPanelActions(options: {
 	const credentialSaves = new Map<string, Promise<void>>();
 	const pendingParameterApplies = shallowReactive(new Map<string, SetupParameterChange[]>());
 	const applyingDeltas = shallowReactive(new Map<NodesDelta, string>());
-	/** Choices whose last write failed. They stay saved for the agent and the next flush. */
+	/** Choices whose last write failed. They stay saved for the agent, and no flush writes them again until a build ends. */
 	const failedSelectionIds = shallowReactive(new Set<string>());
 	/** A flush that a running write blocked runs again when the write ends. */
 	let flushAfterWrite = false;
@@ -268,17 +268,27 @@ export function useSetupPanelActions(options: {
 			.filter(({ item }) => item.nodeBindings?.length);
 	}
 
-	/** Choices for absent services and failed choices stay saved without blocking the current workflow. */
-	const pendingApplyCount = computed(() => {
+	function countCurrentBinds(binds: CredentialBind[]) {
 		const nodes = toValue(options.workflowNodes);
-		const binds = savedCredentialBinds.value.filter(
-			({ selectionId }) => !failedSelectionIds.has(selectionId),
-		);
-		return (
-			(nodes ? resolveCredentialBinds(binds, nodes).length : binds.length) +
-			pendingParameterApplies.size
-		);
-	});
+		return nodes ? resolveCredentialBinds(binds, nodes).length : binds.length;
+	}
+
+	/** Choices for absent services stay saved without blocking the current workflow. Failed choices count in failedApplyCount. */
+	const pendingApplyCount = computed(
+		() =>
+			countCurrentBinds(
+				savedCredentialBinds.value.filter(
+					({ selectionId }) => !failedSelectionIds.has(selectionId),
+				),
+			) + pendingParameterApplies.size,
+	);
+
+	/** The nodes do not have these choices yet, but the panel shows them. */
+	const failedApplyCount = computed(() =>
+		countCurrentBinds(
+			savedCredentialBinds.value.filter(({ selectionId }) => failedSelectionIds.has(selectionId)),
+		),
+	);
 
 	function getPendingCredential(itemId: string, nodeName?: string): SetupCredentialRef | undefined {
 		const workflowId = toValue(options.workflowId);
@@ -641,13 +651,14 @@ export function useSetupPanelActions(options: {
 		});
 	}
 
-	/** Apply queued values after the agent finishes. Failed credential choices stay saved. */
+	/** Apply queued values after the agent finishes. Failed credential choices stay saved, and this does not write them. */
 	async function flushPendingApplies(): Promise<SetupPanelApplyResult | undefined> {
 		// The lock rule holds for manual flushes too — the queue stays intact.
 		if (toValue(options.isAgentBuilding)) return undefined;
 		// A choice that is still saving applies through its own write.
 		const credentialBinds = savedCredentialBinds.value.filter(
-			({ item }) => !credentialSaves.has(item.id),
+			({ item, selectionId }) =>
+				!credentialSaves.has(item.id) && !failedSelectionIds.has(selectionId),
 		);
 		if (credentialBinds.length === 0 && pendingParameterApplies.size === 0) return undefined;
 		const workflowId = toValue(options.workflowId);
@@ -686,7 +697,9 @@ export function useSetupPanelActions(options: {
 			// Saved choices can load after the panel opens.
 			() => savedCredentialBinds.value.map(({ selectionId }) => selectionId).join(),
 		],
-		([workflowId, building]) => {
+		([workflowId, building], [, wasBuilding]) => {
+			// The agent's build can apply a failed choice, so the flush tries it again.
+			if (wasBuilding && !building) failedSelectionIds.clear();
 			if (!building && workflowId) flushAndReport();
 		},
 		{ immediate: true },
@@ -707,6 +720,7 @@ export function useSetupPanelActions(options: {
 		applyParameterBatch,
 		flushPendingApplies,
 		pendingApplyCount,
+		failedApplyCount,
 		getPendingCredential,
 		getPendingParameterChanges,
 		isApplying,

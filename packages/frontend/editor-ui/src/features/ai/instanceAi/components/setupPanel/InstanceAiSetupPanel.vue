@@ -649,7 +649,8 @@ function finishSubmission(
 }
 
 const terminalStatus = computed(() => {
-	if (!allRowsDone.value || hasChanges.value) return 'incomplete';
+	if (!allRowsDone.value || hasChanges.value || actions.failedApplyCount.value > 0)
+		return 'incomplete';
 	if (requestingExecution.value) return 'executing';
 	if (isAgentBuilding.value || isAwaitingFirstBuild.value) return 'incomplete';
 	if (

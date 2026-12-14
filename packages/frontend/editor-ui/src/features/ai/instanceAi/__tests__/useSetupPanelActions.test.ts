@@ -1,4 +1,5 @@
 import { nextTick, ref } from 'vue';
+import { flushPromises } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -169,9 +170,55 @@ describe('useSetupPanelActions', () => {
 		await expect(actions.flushPendingApplies()).resolves.toBe(failed ? 'error' : 'applied');
 		expect(actions.isApplying.value).toBe(false);
 		expect(actions.pendingApplyCount.value).toBe(0);
+		expect(actions.failedApplyCount.value).toBe(failed ? 1 : 0);
 		expect(actions.getPendingCredential(credentialItem.id)).toEqual(
 			failed ? credential : undefined,
 		);
+	});
+
+	it('does not write a failed choice again when the user picks another credential', async () => {
+		const onFlushResult = vi.fn();
+		const { actions, updateWorkflow } = createHarness({ onFlushResult });
+		vi.mocked(getWorkflow).mockImplementation(async () =>
+			makeWorkflow({
+				nodes: [createTestNode({ name: 'Slack' }), createTestNode({ name: 'Second' })],
+			}),
+		);
+		updateWorkflow.mockRejectedValueOnce(new Error('boom'));
+		await expect(actions.bindCredential(credentialItem, credential)).resolves.toBe('error');
+		await flushPromises();
+
+		const second = {
+			...credentialItem,
+			id: `${credentialItem.id}:Second`,
+			nodeBindings: [{ nodeName: 'Second' }],
+		};
+		const secondCredential = { id: 'cred-2', name: 'Second account' };
+		await expect(actions.bindCredential(second, secondCredential)).resolves.toBe('applied');
+		await flushPromises();
+
+		expect(updateWorkflow).toHaveBeenCalledTimes(2);
+		expect(
+			updateWorkflow.mock.calls[1][1].nodes.map((node: INodeUi) => node.credentials?.slackApi),
+		).toEqual([undefined, secondCredential]);
+		expect(onFlushResult).not.toHaveBeenCalled();
+		expect(actions.failedApplyCount.value).toBe(1);
+	});
+
+	it('writes a failed choice again when an agent build ends', async () => {
+		const { actions, building, updateWorkflow } = createHarness();
+		updateWorkflow.mockRejectedValueOnce(new Error('boom'));
+		await expect(actions.bindCredential(credentialItem, credential)).resolves.toBe('error');
+		await flushPromises();
+		expect(updateWorkflow).toHaveBeenCalledTimes(1);
+
+		building.value = true;
+		await nextTick();
+		building.value = false;
+
+		await vi.waitFor(() => expect(actions.failedApplyCount.value).toBe(0));
+		expect(updateWorkflow).toHaveBeenCalledTimes(2);
+		expect(actions.pendingApplyCount.value).toBe(0);
 	});
 
 	it('applies a saved choice that loads after the panel opens', async () => {
