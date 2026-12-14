@@ -23,6 +23,7 @@ describe('LimitSummary', () => {
 		[20000, '20k/mo'],
 		[999499, '999k/mo'],
 		[999500, '1M/mo'],
+		[1500000, '1.5M/mo'],
 		[2147483647, '2,147M/mo'],
 	])('shows %s in compact form', (maxExecutions, text) => {
 		const { getByText } = renderComponent({ props: { periodUnit: 'month', maxExecutions } });
