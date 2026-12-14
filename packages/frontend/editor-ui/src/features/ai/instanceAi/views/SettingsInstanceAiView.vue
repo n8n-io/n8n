@@ -70,7 +70,7 @@ const settingsStore = useSettingsStore();
 const credentialsStore = useCredentialsStore();
 const store = useInstanceAiSettingsStore();
 const { isTestingCredential, testSavedCredential } = useInstanceCredentialTest();
-const { connectionLabel, isSupportedConnection } = useModelConnectionLabels();
+const { connectionLabel } = useModelConnectionLabels();
 const {
 	modelCredential,
 	modelConfigured: isModelConfigured,
@@ -139,12 +139,11 @@ const isSearchEnvManaged = computed(
 	() => isSelfManaged.value && (store.settings?.searchEnvConfigured ?? false),
 );
 
-/** The saved model connections that the dialog can show: the active one, then the others by label. */
+/** The saved model connections: the active one, then the others by label. */
 const modelConnections = computed(() => {
 	const activeId = store.settings?.modelCredentialId;
 	return (
 		store.instanceModelCredentials
-			.filter(isSupportedConnection)
 			.map((connection) => ({ connection, label: connectionLabel(connection) }))
 			// Old connections share one name, so the ID keeps their order the same after each save
 			.sort(
@@ -412,6 +411,11 @@ function showModelDialogResult() {
 	}
 }
 
+function onConnectionAction(action: string, id: string) {
+	if (action === 'delete') askToDeleteConnection(id);
+	else openModelDialog(action === 'edit' ? 'edit' : 'model', id);
+}
+
 const connectionToDelete = ref<{ id: string; name: string } | null>(null);
 const isDeletingConnection = ref(false);
 
@@ -430,7 +434,7 @@ async function deleteConnection() {
 	if (!connection) return;
 	isDeletingConnection.value = true;
 	try {
-		await credentialsStore.deleteCredential({ id: connection.id });
+		if (!(await credentialsStore.deleteCredential({ id: connection.id }))) throw new Error();
 		await store.refreshInstanceModelCredentials();
 		toast.showMessage({
 			title: i18n.baseText('settings.n8nAgent.modelConnections.toast.deleted'),
@@ -742,10 +746,7 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 					:connections="modelConnections"
 					:active-id="store.settings?.modelCredentialId ?? null"
 					:can-manage="store.canManageInstanceCredentials"
-					@set-active="openModelDialog('model', $event)"
-					@change-model="openModelDialog('model', $event)"
-					@edit="openModelDialog('edit', $event)"
-					@delete="askToDeleteConnection"
+					@action="onConnectionAction"
 				/>
 				<N8nSettingsRowGroup v-else>
 					<N8nSettingsRow

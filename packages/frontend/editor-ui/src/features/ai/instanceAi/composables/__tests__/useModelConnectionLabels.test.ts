@@ -1,4 +1,7 @@
-import { useModelConnectionLabels } from '../useModelConnectionLabels';
+import { createTestingPinia } from '@pinia/testing';
+import { setActivePinia } from 'pinia';
+import { useModelConnectionLabels } from '@/features/ai/instanceAi/composables/useModelConnectionLabels';
+import { useCredentialsStore } from '@/features/credentials/credentials.store';
 
 const TEXTS: Record<string, string> = {
 	'instanceAi.modelConnections.customProvider': 'Custom endpoint',
@@ -25,6 +28,13 @@ vi.mock('@n8n/i18n', async (importOriginal) => ({
 const OLD_NAME = 'n8n Assistant model';
 
 describe('useModelConnectionLabels', () => {
+	beforeEach(() => {
+		setActivePinia(createTestingPinia({ stubActions: false }));
+		useCredentialsStore().setCredentialTypes([
+			{ name: 'groqApi', displayName: 'Groq', properties: [] },
+		] as never);
+	});
+
 	it.each([
 		['a named connection', { name: 'EU production', type: 'aws' }, 'EU production'],
 		['an old AWS connection', { name: OLD_NAME, type: 'aws' }, 'Amazon Bedrock (Access keys)'],
@@ -35,6 +45,8 @@ describe('useModelConnectionLabels', () => {
 			{ name: OLD_NAME, type: 'customModelEndpointApi' },
 			'Custom endpoint',
 		],
+		// The form cannot show this type, so the label is the name of the credential type
+		['an old Groq connection', { name: OLD_NAME, type: 'groqApi' }, 'Groq'],
 	])('labels %s', (_case, connection, expected) => {
 		const { connectionLabel } = useModelConnectionLabels();
 

@@ -942,6 +942,15 @@ export class InstanceAiSettingsService {
 						ctx,
 					),
 				]);
+				// A switch without a model takes the model that the next connection ran last
+				const nextRecord =
+					modelCredentialId && modelCredentialId !== currentModelCredentialId
+						? persisted.modelByCredentialId?.[modelCredentialId]
+						: undefined;
+				if (nextRecord && settingsUpdate.modelName === undefined) {
+					settingsUpdate.modelName = nextRecord.modelName;
+					settingsUpdate.modelApiFormat ??= nextRecord.modelApiFormat;
+				}
 				const nextDaytonaCredentialId =
 					daytonaCredentialId === undefined ? currentDaytonaCredentialId : daytonaCredentialId;
 				const nextN8nCredentialId =

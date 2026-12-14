@@ -7,18 +7,14 @@ import {
 	N8nSettingsRow,
 	N8nSettingsRowGroup,
 	N8nText,
-	N8nTooltip,
 	type DropdownMenuItemProps,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { truncate } from '@n8n/utils/string/truncate';
 import { useModelConnectionLabels } from '@/features/ai/instanceAi/composables/useModelConnectionLabels';
 import CredentialIcon from '@/features/credentials/components/CredentialIcon.vue';
 
 type ConnectionAction = 'set-active' | 'change-model' | 'edit' | 'delete';
 
-/** A longer model name shows in full in a tooltip. */
-const MODEL_NAME_LENGTH = 40;
 /** The provider icon fits the visual box of a settings row. */
 const ICON_SIZE = 20;
 
@@ -30,19 +26,22 @@ const props = defineProps<{
 	canManage: boolean;
 }>();
 
-const emit = defineEmits<{
-	'set-active': [id: string];
-	'change-model': [id: string];
-	edit: [id: string];
-	delete: [id: string];
-}>();
+const emit = defineEmits<{ action: [action: ConnectionAction, id: string] }>();
 
 const i18n = useI18n();
-const { connectionLabel, connectionDescription } = useModelConnectionLabels();
+const { connectionLabel, connectionDescription, isSupportedConnection } =
+	useModelConnectionLabels();
+
+/** The user can edit a connection of a type that the form can show. */
+function canEdit(connection: InstanceAiProviderConnection): boolean {
+	return props.canManage && isSupportedConnection(connection);
+}
 
 /** The items that the user may use. A user without credential rights can only set the model. */
-function menuItems(id: string): Array<DropdownMenuItemProps<ConnectionAction>> {
-	const active = id === props.activeId;
+function menuItems(
+	connection: InstanceAiProviderConnection,
+): Array<DropdownMenuItemProps<ConnectionAction>> {
+	const active = connection.id === props.activeId;
 	const items: Array<DropdownMenuItemProps<ConnectionAction>> = [
 		active
 			? {
@@ -58,16 +57,16 @@ function menuItems(id: string): Array<DropdownMenuItemProps<ConnectionAction>> {
 					testId: 'n8n-agent-model-connection-set-active',
 				},
 	];
-	if (!props.canManage) return items;
-	return [
-		...items,
-		{
+	if (canEdit(connection)) {
+		items.push({
 			id: 'edit',
 			label: i18n.baseText('instanceAi.modelConnections.title.edit'),
 			icon: { type: 'icon', value: 'pen' },
 			testId: 'n8n-agent-model-connection-edit',
-		},
-		{
+		});
+	}
+	if (props.canManage) {
+		items.push({
 			id: 'delete',
 			label: i18n.baseText('generic.delete'),
 			icon: { type: 'icon', value: 'trash-2' },
@@ -77,22 +76,15 @@ function menuItems(id: string): Array<DropdownMenuItemProps<ConnectionAction>> {
 			hoverTooltip: active
 				? i18n.baseText('settings.n8nAgent.modelConnections.menu.deleteActive')
 				: undefined,
-		},
-	];
+		});
+	}
+	return items;
 }
 
-function onAction(id: string, action: ConnectionAction) {
-	if (action === 'set-active') emit('set-active', id);
-	else if (action === 'change-model') emit('change-model', id);
-	else if (action === 'edit') emit('edit', id);
-	else emit('delete', id);
-}
-
-/** A click on a row opens the connection. Without credential rights, it opens the model of the connection. */
-function onRowClick(id: string) {
-	if (props.canManage) emit('edit', id);
-	else if (id === props.activeId) emit('change-model', id);
-	else emit('set-active', id);
+/** A click on a row opens the connection. When the user cannot edit it, it opens the model of the connection. */
+function onRowClick(connection: InstanceAiProviderConnection) {
+	const model = connection.id === props.activeId ? 'change-model' : 'set-active';
+	emit('action', canEdit(connection) ? 'edit' : model, connection.id);
 }
 </script>
 
@@ -106,7 +98,7 @@ function onRowClick(id: string) {
 			show-visual
 			clickable
 			:data-test-id="`n8n-agent-model-connection-${connection.id}`"
-			@click="onRowClick(connection.id)"
+			@click="onRowClick(connection)"
 		>
 			<template #visual>
 				<CredentialIcon :credential-type-name="connection.type" :size="ICON_SIZE" />
@@ -134,29 +126,23 @@ function onRowClick(id: string) {
 			</template>
 			<template #action>
 				<span :class="$style.actions">
-					<N8nTooltip
-						:content="connection.modelName ?? ''"
-						:disabled="(connection.modelName ?? '').length <= MODEL_NAME_LENGTH"
-						placement="top"
+					<!-- The ellipsis can cut a long model name, and the title has it in full -->
+					<N8nText
+						size="small"
+						:color="connection.modelName ? 'text-dark' : 'text-light'"
+						:class="$style.ellipsis"
+						:title="connection.modelName ?? undefined"
+						data-test-id="n8n-agent-model-connection-model"
 					>
-						<N8nText
-							size="small"
-							:color="connection.modelName ? 'text-dark' : 'text-light'"
-							:class="$style.ellipsis"
-							data-test-id="n8n-agent-model-connection-model"
-						>
-							{{
-								connection.modelName
-									? truncate(connection.modelName, MODEL_NAME_LENGTH)
-									: i18n.baseText('settings.n8nAgent.modelConnections.noModel')
-							}}
-						</N8nText>
-					</N8nTooltip>
+						{{
+							connection.modelName || i18n.baseText('settings.n8nAgent.modelConnections.noModel')
+						}}
+					</N8nText>
 					<N8nDropdownMenu
-						:items="menuItems(connection.id)"
+						:items="menuItems(connection)"
 						placement="bottom-end"
 						:data-test-id="`n8n-agent-model-connection-menu-${connection.id}`"
-						@select="onAction(connection.id, $event)"
+						@select="emit('action', $event, connection.id)"
 					>
 						<template #trigger>
 							<N8nButton

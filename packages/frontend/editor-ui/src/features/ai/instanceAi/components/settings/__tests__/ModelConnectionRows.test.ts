@@ -1,9 +1,9 @@
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
-import { screen } from '@testing-library/vue';
+import { screen, within } from '@testing-library/vue';
 import { setActivePinia } from 'pinia';
 import { createComponentRenderer } from '@/__tests__/render';
-import ModelConnectionRows from '../ModelConnectionRows.vue';
+import ModelConnectionRows from '@/features/ai/instanceAi/components/settings/ModelConnectionRows.vue';
 
 vi.mock('@n8n/i18n', async (importOriginal) => ({
 	...(await importOriginal()),
@@ -16,6 +16,8 @@ const connections = [
 	{ id: 'foundry', name: 'EU Foundry', type: 'azureOpenAiApi', modelName: 'claude-opus-5-5' },
 	{ id: 'bedrock', name: 'EU Bedrock', type: 'aws', modelName: null },
 	{ id: 'vertex', name: 'Vertex', type: 'googleVertexAiApi', modelName: LONG_MODEL },
+	// The form cannot show this type
+	{ id: 'groq', name: 'Groq', type: 'groqApi', modelName: 'llama-4' },
 ];
 
 const renderRows = createComponentRenderer(ModelConnectionRows, {
@@ -31,12 +33,14 @@ describe('ModelConnectionRows', () => {
 		setActivePinia(createTestingPinia());
 	});
 
-	it('shortens a long model name', () => {
+	it('has a long model name in full in the text and in its title', () => {
 		const { getByTestId } = renderRows();
 
-		expect(getByTestId('n8n-agent-model-connection-vertex')).toHaveTextContent(
-			'eu.anthropic.claude-sonnet-5-5-20260101-...',
+		const model = within(getByTestId('n8n-agent-model-connection-vertex')).getByTestId(
+			'n8n-agent-model-connection-model',
 		);
+		expect(model).toHaveTextContent(LONG_MODEL);
+		expect(model).toHaveAttribute('title', LONG_MODEL);
 	});
 
 	it('offers "Set as active" for a connection that is not active, and no "Change model"', async () => {
@@ -51,11 +55,11 @@ describe('ModelConnectionRows', () => {
 		await openMenu('bedrock');
 		await userEvent.click(await screen.findByTestId('n8n-agent-model-connection-delete'));
 
-		expect(emitted()).toMatchObject({
-			'set-active': [['bedrock']],
-			edit: [['bedrock']],
-			delete: [['bedrock']],
-		});
+		expect(emitted().action).toEqual([
+			['set-active', 'bedrock'],
+			['edit', 'bedrock'],
+			['delete', 'bedrock'],
+		]);
 	});
 
 	it('offers "Change model" for the active connection, and cannot delete it', async () => {
@@ -68,9 +72,8 @@ describe('ModelConnectionRows', () => {
 		expect(screen.queryByTestId('n8n-agent-model-connection-set-active')).toBeNull();
 		await userEvent.click(screen.getByTestId('n8n-agent-model-connection-change-model'));
 
-		expect(emitted()['change-model']).toEqual([['foundry']]);
 		// A click on the menu does not open the row
-		expect(emitted().edit).toBeUndefined();
+		expect(emitted().action).toEqual([['change-model', 'foundry']]);
 	});
 
 	it('opens the connection for an edit on a click on its row', async () => {
@@ -79,9 +82,21 @@ describe('ModelConnectionRows', () => {
 		await userEvent.click(getByTestId('n8n-agent-model-connection-foundry'));
 		await userEvent.click(getByTestId('n8n-agent-model-connection-bedrock'));
 
-		expect(emitted().edit).toEqual([['foundry'], ['bedrock']]);
-		expect(emitted()['set-active']).toBeUndefined();
-		expect(emitted()['change-model']).toBeUndefined();
+		expect(emitted().action).toEqual([
+			['edit', 'foundry'],
+			['edit', 'bedrock'],
+		]);
+	});
+
+	it('offers no edit for a connection of a type that the form cannot show', async () => {
+		const { emitted, getByTestId } = renderRows();
+
+		await userEvent.click(getByTestId('n8n-agent-model-connection-groq'));
+
+		expect(emitted().action).toEqual([['set-active', 'groq']]);
+		await openMenu('groq');
+		expect(await screen.findByTestId('n8n-agent-model-connection-delete')).toBeVisible();
+		expect(screen.queryByTestId('n8n-agent-model-connection-edit')).toBeNull();
 	});
 
 	it('offers only the model of a connection to a user who cannot manage connections', async () => {
@@ -90,9 +105,10 @@ describe('ModelConnectionRows', () => {
 		await userEvent.click(getByTestId('n8n-agent-model-connection-foundry'));
 		await userEvent.click(getByTestId('n8n-agent-model-connection-bedrock'));
 
-		expect(emitted()['change-model']).toEqual([['foundry']]);
-		expect(emitted()['set-active']).toEqual([['bedrock']]);
-		expect(emitted().edit).toBeUndefined();
+		expect(emitted().action).toEqual([
+			['change-model', 'foundry'],
+			['set-active', 'bedrock'],
+		]);
 		await openMenu('bedrock');
 		expect(await screen.findByTestId('n8n-agent-model-connection-set-active')).toBeVisible();
 		expect(screen.queryByTestId('n8n-agent-model-connection-edit')).toBeNull();

@@ -1289,6 +1289,12 @@ describe('InstanceAiSettingsService', () => {
 				});
 
 				it('keeps the model record of a connection on an update without a model', async () => {
+					const record = { modelName: 'gpt-6', modelApiFormat: 'chat' };
+					persistedSettingsValue = JSON.stringify({
+						modelName: 'gpt-5',
+						modelByCredentialId: { 'cred-2': record },
+					});
+
 					await service.updateAdminSettings(
 						{
 							modelConnection: {
@@ -1301,7 +1307,7 @@ describe('InstanceAiSettingsService', () => {
 						adminUser,
 					);
 
-					expect(savedSettings().modelByCredentialId?.['cred-2']).toBeUndefined();
+					expect(savedSettings().modelByCredentialId['cred-2']).toEqual(record);
 				});
 
 				it('changes the model of the instance when the saved connection is the one in use', async () => {
@@ -1343,6 +1349,21 @@ describe('InstanceAiSettingsService', () => {
 							'cred-2': { modelName: 'gpt-6', modelApiFormat: 'chat' },
 						},
 					});
+				});
+
+				it('takes the model that a connection ran last on a switch without a model', async () => {
+					persistedSettingsValue = JSON.stringify({
+						modelName: 'gpt-5',
+						modelByCredentialId: { 'cred-2': { modelName: 'gpt-6', modelApiFormat: 'chat' } },
+					});
+
+					const response = await service.updateAdminSettings(
+						{ modelCredentialId: 'cred-2' },
+						adminUser,
+					);
+
+					expect(response).toMatchObject({ modelCredentialId: 'cred-2', modelName: 'gpt-6' });
+					expect(savedSettings()).toMatchObject({ modelName: 'gpt-6', modelApiFormat: 'chat' });
 				});
 
 				it('rejects a save without a switch that names no target', async () => {
@@ -3516,7 +3537,11 @@ describe('InstanceAiSettingsService', () => {
 			).resolves.toEqual({ type: 'braveSearchApi', data: { apiKey: 'saved-search-key' } });
 		});
 
-		it('restores redacted model fields from the connection that the draft names', async () => {
+		it.each([
+			['from the connection that the draft names', 'other-credential', 'key-of-other-credential'],
+			// A draft of a new connection has no saved fields
+			['from no connection for a draft of a new connection', null, '__redacted__'],
+		])('restores redacted model fields %s', async (_case, id, apiKey) => {
 			instanceCredentialBroker.resolveAvailableForUse.mockImplementation(async (_use, id) => ({
 				id,
 				name: 'Other',
@@ -3526,10 +3551,10 @@ describe('InstanceAiSettingsService', () => {
 
 			await expect(
 				service.resolveModelConnectionForVerification(
-					{ id: 'other-credential', type: 'openAiApi', data: { apiKey: '__redacted__' } },
+					{ id, type: 'openAiApi', data: { apiKey: '__redacted__' } },
 					connectionManager,
 				),
-			).resolves.toEqual({ type: 'openAiApi', data: { apiKey: 'key-of-other-credential' } });
+			).resolves.toEqual({ type: 'openAiApi', data: { apiKey } });
 		});
 
 		it('rejects a missing prepared connection', async () => {

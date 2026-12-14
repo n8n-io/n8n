@@ -9,7 +9,11 @@ import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 
 import InstanceAiOnboardingWizard from './InstanceAiOnboardingWizard.vue';
-import { CREDENTIAL_BLANKING_VALUE, type ICredentialType } from 'n8n-workflow';
+import {
+	CREDENTIAL_BLANKING_VALUE,
+	CREDENTIAL_EMPTY_VALUE,
+	type ICredentialType,
+} from 'n8n-workflow';
 
 vi.mock('@n8n/i18n', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@n8n/i18n')>();
@@ -45,6 +49,15 @@ const string = (name: string, extra: Partial<ICredentialType['properties'][numbe
 	default: '',
 	...extra,
 });
+// Before the custom option had its own credential type, it saved this type with a URL
+const openAiType = {
+	name: 'openAiApi',
+	displayName: 'OpenAI',
+	properties: [
+		string('apiKey', { required: true, typeOptions: { password: true } }),
+		string('url', { default: 'https://api.openai.com/v1' }),
+	],
+};
 // Each AWS type also has a field of another AWS service, which the Assistant does not read
 const awsTypes = {
 	aws: {
@@ -265,6 +278,7 @@ function setupStore(overrides: Record<string, unknown> = {}) {
 	const credentialsStore = useCredentialsStore();
 	credentialsStore.state.credentialTypes = {
 		customModelEndpointApi: customModelEndpointType,
+		openAiApi: openAiType,
 		...awsTypes,
 		...googleTypes,
 		...foundryTypes,
@@ -543,7 +557,7 @@ describe('InstanceAiOnboardingWizard', () => {
 		expect(store.setField).toHaveBeenCalledWith('modelName', 'gateway-model');
 	});
 
-	it('asks for the key again when a custom connection of an OpenAI credential changes', async () => {
+	it('saves an old custom connection of an OpenAI credential in place', async () => {
 		const { pinia, store, credentialsStore } = setupStore({
 			modelCredentialId: 'saved-custom',
 			modelName: 'gateway-model',
@@ -560,29 +574,22 @@ describe('InstanceAiOnboardingWizard', () => {
 			props: { editMode: true, surface: 'settings', allowUnchanged: true },
 		});
 
-		expect(inputFor(await findByTestId('parameter-input-url'))).toHaveValue(
-			'https://gateway.example.com/v1',
-		);
-		// The saved key belongs to the OpenAI credential, and this form saves another type
-		expect(inputFor(await findByTestId('parameter-input-apiKey'))).toHaveValue('');
-		expect(getByTestId('n8n-agent-model-dialog-save')).toBeDisabled();
-
-		await fireEvent.update(inputFor(await findByTestId('parameter-input-apiKey')), 'gateway-key');
+		const url = inputFor(await findByTestId('parameter-input-url'));
+		expect(url).toHaveValue('https://gateway.example.com/v1');
+		await fireEvent.update(url, 'https://gateway.example.com/v2');
 		await fireEvent.click(getByTestId('n8n-agent-model-dialog-save'));
 
+		// The connection keeps its credential type, so the server restores the saved key
+		const connection = {
+			id: 'saved-custom',
+			use: false,
+			type: 'openAiApi',
+			data: { url: 'https://gateway.example.com/v2', apiKey: CREDENTIAL_BLANKING_VALUE },
+		};
 		await waitFor(() =>
-			expect(store.setField).toHaveBeenCalledWith('modelConnection', {
-				// Another credential type cannot update the saved connection, so this saves a new one
-				id: null,
-				name: 'Model',
-				type: 'customModelEndpointApi',
-				data: {
-					url: 'https://gateway.example.com/v1',
-					authentication: 'bearer',
-					apiKey: 'gateway-key',
-				},
-			}),
+			expect(store.verifyModel).toHaveBeenCalledWith({ connection, modelName: 'gateway-model' }),
 		);
+		await waitFor(() => expect(store.setField).toHaveBeenCalledWith('modelConnection', connection));
 	});
 
 	describe('a saved connection', () => {
@@ -679,6 +686,45 @@ describe('InstanceAiOnboardingWizard', () => {
 			expect(store.setField).not.toHaveBeenCalledWith('modelConnection', expect.anything());
 		});
 
+		it('sets a connection of a type that the form cannot show as active, with a typed model', async () => {
+			const { pinia, store } = setupConnections();
+			store.$patch({
+				instanceModelCredentials: [anthropic, { id: 'groq', name: 'Groq', type: 'groqApi' }],
+			});
+			renderWizard({
+				pinia,
+				props: { ...settingsProps, modelMode: 'model', modelConnectionId: 'groq' },
+			});
+
+			expect(inputFor(await screen.findByTestId('assistant-model-connection-summary'))).toHaveValue(
+				'Groq',
+			);
+			// The type has no model list and no choice of API format
+			expect(screen.getByTestId('assistant-model-missing-hint')).toBeVisible();
+			expect(screen.queryByTestId('assistant-model-api-format')).toBeNull();
+			await fireEvent.update(inputFor(screen.getByTestId('n8n-agent-model-name-input')), 'llama-4');
+			await userEvent.click(screen.getByTestId('n8n-agent-model-dialog-save'));
+
+			await waitFor(() =>
+				expect(store.verifyModel).toHaveBeenCalledWith({
+					credentialId: 'groq',
+					modelName: 'llama-4',
+				}),
+			);
+			await waitFor(() => expect(store.setField).toHaveBeenCalledWith('modelCredentialId', 'groq'));
+		});
+
+		it('opens only the model of an active connection of a type that the form cannot show', async () => {
+			const { pinia, store, credentialsStore } = setupConnections({ modelCredentialId: 'groq' });
+			store.$patch({ instanceModelCredentials: [{ id: 'groq', name: 'Groq', type: 'groqApi' }] });
+			renderWizard({ pinia });
+
+			expect(inputFor(await screen.findByTestId('assistant-model-connection-summary'))).toHaveValue(
+				'Groq',
+			);
+			expect(credentialsStore.getCredentialData).not.toHaveBeenCalled();
+		});
+
 		it('lets a user without credential rights switch and change the model', async () => {
 			vi.mocked(hasPermission).mockImplementation(
 				(_types, options) => options?.rbac?.scope !== 'credential:manageInstance',
@@ -717,10 +763,14 @@ describe('InstanceAiOnboardingWizard', () => {
 			await fireEvent.update(inputFor(screen.getByTestId('n8n-agent-model-api-key-input')), 'key');
 			const save = screen.getByTestId('n8n-agent-model-dialog-save');
 			expect(save).toHaveTextContent('instanceAi.modelConnections.action.add');
-			// A name needs 3 to 128 characters
+			// A name needs 3 to 128 characters. A save with another name shows the reason and saves nothing.
 			await fireEvent.update(name, 'EU');
-			expect(await screen.findByTestId('assistant-model-connection-name-error')).toBeVisible();
-			expect(save).toBeDisabled();
+			await userEvent.click(save);
+			expect(screen.getByTestId('assistant-model-connection-name-error')).toBeVisible();
+			expect(name).toHaveFocus();
+			expect(name).toHaveAttribute('aria-invalid', 'true');
+			expect(name).toHaveAccessibleDescription('instanceAi.modelConnections.name.invalid');
+			expect(store.verifyModel).not.toHaveBeenCalled();
 			await fireEvent.update(name, 'EU gateway');
 			await userEvent.click(save);
 
@@ -1239,15 +1289,12 @@ describe('InstanceAiOnboardingWizard', () => {
 
 			await waitFor(() =>
 				expect(store.verifyModel).toHaveBeenCalledWith({
-					// A connection of the old self-hosted option is saved as the new credential type
+					// A connection of the old self-hosted option keeps its credential type
 					connection: {
-						id: null,
-						name: 'Custom model',
-						type: 'customModelEndpointApi',
-						data: expect.objectContaining({
-							url: 'https://gateway.example/v1',
-							authentication: 'none',
-						}),
+						id: 'custom-model-credential',
+						use: false,
+						type: 'openAiApi',
+						data: { url: 'https://gateway.example/v1', apiKey: CREDENTIAL_EMPTY_VALUE },
 					},
 					modelName: 'gateway-model',
 					modelApiFormat: 'chat',
@@ -1266,15 +1313,12 @@ describe('InstanceAiOnboardingWizard', () => {
 
 			await waitFor(() =>
 				expect(store.verifyModel).toHaveBeenCalledWith({
-					// A connection of the old self-hosted option is saved as the new credential type
+					// A connection of the old self-hosted option keeps its credential type
 					connection: {
-						id: null,
-						name: 'Custom model',
-						type: 'customModelEndpointApi',
-						data: expect.objectContaining({
-							url: 'https://gateway.example/v1',
-							authentication: 'none',
-						}),
+						id: 'custom-model-credential',
+						use: false,
+						type: 'openAiApi',
+						data: { url: 'https://gateway.example/v1', apiKey: CREDENTIAL_EMPTY_VALUE },
 					},
 					modelName: 'other-model',
 					modelApiFormat: 'chat',

@@ -1,8 +1,9 @@
 import { createTestingPinia } from '@pinia/testing';
+import userEvent from '@testing-library/user-event';
 import { setActivePinia } from 'pinia';
 import { createComponentRenderer } from '@/__tests__/render';
-import { useInstanceAiSettingsStore } from '../../../instanceAiSettings.store';
-import SandboxSettingsRow from '../SandboxSettingsRow.vue';
+import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
+import SandboxSettingsRow from '@/features/ai/instanceAi/components/settings/SandboxSettingsRow.vue';
 
 vi.mock('@n8n/i18n', async (importOriginal) => ({
 	...(await importOriginal()),
@@ -62,5 +63,14 @@ describe('SandboxSettingsRow', () => {
 		const { getByTestId } = renderRow({ props: { titled: true } });
 
 		expect(getByTestId('n8n-agent-sandbox-row')).toHaveTextContent(text);
+	});
+
+	it('opens the dialog of a saved sandbox on a click on its row', async () => {
+		setSettings({ ...n8nSandbox, sandboxEnabled: true });
+		const { emitted, getByTestId } = renderRow();
+
+		await userEvent.click(getByTestId('n8n-agent-sandbox-row'));
+
+		expect(emitted().configure).toEqual([[]]);
 	});
 });

@@ -1954,6 +1954,15 @@ describe('model connection target', () => {
 		).toEqual(modelConnection);
 	});
 
+	it('trims the name of a connection', () => {
+		const modelConnection = { ...connection, name: '  EU production  ' };
+
+		expect(
+			InstanceAiAdminSettingsUpdateRequest.safeParse({ modelConnection }).data?.modelConnection
+				?.name,
+		).toBe('EU production');
+	});
+
 	it.each([
 		['a name of two characters after the trim', { name: ' EU ' }],
 		['a name of 129 characters', { name: 'a'.repeat(129) }],

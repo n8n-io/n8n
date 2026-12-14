@@ -175,6 +175,8 @@ const modelConfig = computed(
 // An option without an API key shows the fields of its credential type
 const inlineCredentialType = computed(() => {
 	const { placeholder, credentialTypes } = modelConfig.value;
+	// An edit of an old custom endpoint, which is an OpenAI credential with a URL, keeps its type
+	if (chosenCredentialType.value === 'openAiApi') return 'openAiApi';
 	if (placeholder !== undefined) return undefined;
 	return credentialTypes.find((type) => type === chosenCredentialType.value) ?? credentialTypes[0];
 });
@@ -186,9 +188,6 @@ const inlineCredentialForm = computed(() =>
 
 const modelConnectionLocked = computed(() => store.settings?.envManaged?.model?.provider === true);
 const readOnly = computed(() => !store.canManageInstanceCredentials);
-const savedModelConnections = computed(() =>
-	store.instanceModelCredentials.filter(isSupportedConnection),
-);
 // The mode and its connection are set when the step opens. A save changes the saved state,
 // and the step must not change its mode while it closes.
 const activeModelMode = ref<ModelMode>('first');
@@ -199,11 +198,11 @@ const targetIsActive = ref(false);
 const hadActiveModelConnection = ref(false);
 
 function resolveModelMode(): void {
-	const active = savedModelConnections.value.find(
+	const active = store.instanceModelCredentials.find(
 		({ id }) => id === store.settings?.modelCredentialId,
 	);
 	const target = props.modelConnectionId
-		? savedModelConnections.value.find(({ id }) => id === props.modelConnectionId)
+		? store.instanceModelCredentials.find(({ id }) => id === props.modelConnectionId)
 		: active;
 	let mode: ModelMode;
 	if (modelConnectionLocked.value) mode = 'locked';
@@ -211,8 +210,8 @@ function resolveModelMode(): void {
 	else if (!target) mode = 'first';
 	else if (props.modelMode) mode = props.modelMode;
 	else if (addsAnotherConnection.value) mode = 'new';
-	// A user without credential rights cannot read the connection data
-	else mode = readOnly.value ? 'model' : 'edit';
+	// A user without credential rights cannot read the connection data, and the form cannot show each type
+	else mode = readOnly.value || !isSupportedConnection(target) ? 'model' : 'edit';
 	activeModelMode.value = mode;
 	// In the wizard, "Back to {name}" needs the active connection while the form is for a new one
 	targetModelConnection.value = mode === 'locked' || mode === 'first' ? undefined : target;
@@ -266,6 +265,9 @@ const modelApiFormatLocked = computed(() => store.settings?.envManaged?.model?.a
 const showModelApiFormat = computed(
 	() =>
 		modelConfig.value.apiFormatHint !== undefined &&
+		// A saved connection of a type that the form cannot show has no choice
+		(!selectedExistingCredential.value ||
+			isSupportedConnection(selectedExistingCredential.value)) &&
 		!modelConnectionLocked.value &&
 		!hasCustomModelDefaults(modelName.value),
 );
@@ -342,7 +344,7 @@ const compatibleCredentials = computed(() => {
 
 // The model step has no select, so its connection can be the active connection
 const selectedExistingCredential = computed(() =>
-	(props.step === 'model' ? allCompatibleCredentials.value : compatibleCredentials.value).find(
+	(props.step === 'model' ? store.instanceModelCredentials : compatibleCredentials.value).find(
 		({ id }) => id === selectedExistingCredentialId.value,
 	),
 );
@@ -396,7 +398,6 @@ const stepReady = computed(() => {
 		if (modelConnectionLocked.value)
 			return modelNameLocked.value || modelName.value.trim().length > 0;
 		if (selectedExistingCredentialId.value) return modelName.value.trim().length > 0;
-		if (showConnectionName.value && !connectionNameValid.value) return false;
 		return Boolean(
 			modelName.value.trim() &&
 				(inlineCredentialType.value ? inlineCredentialFilled.value : modelApiKey.value.trim()),
@@ -492,7 +493,8 @@ async function credentialData(
 function applyExistingCredential(credential: InstanceAiProviderConnection): void {
 	selectedExistingCredentialId.value = credential.id;
 	if (props.step === 'model') {
-		modelProvider.value = modelProviderForCredentialType(credential.type) ?? 'openai';
+		// A type that the form cannot show has no model list, as the custom option
+		modelProvider.value = modelProviderForCredentialType(credential.type) ?? 'custom';
 		// The model that this connection ran last, when n8n has a record of it
 		modelName.value =
 			credential.modelName ||
@@ -580,7 +582,7 @@ async function hydrateModel(generation: number): Promise<void> {
 			modelName.value = DEFAULT_MODEL_NAME;
 			modelApiFormat.value = 'auto';
 		}
-		setConnectionName(newConnectionName(modelProvider.value, savedModelConnections.value));
+		setConnectionName(newConnectionName(modelProvider.value, store.instanceModelCredentials));
 		return;
 	}
 	// The options without an API key take the names of their fields from the credential type
@@ -596,11 +598,11 @@ async function hydrateModel(generation: number): Promise<void> {
 		setInlineCredential(data);
 	} else if (connection.type === 'openAiApi' && url) {
 		// Before the custom option had its own credential type, it saved an OpenAI credential with a URL.
-		// The server keeps a redacted key only within one credential type, so the key field starts empty.
+		// An edit keeps that type. The key keeps its placeholder, also an empty one, so the server restores it.
 		const apiKey = readString(data, 'apiKey');
-		const hasKey = apiKey !== '' && apiKey !== CREDENTIAL_EMPTY_VALUE;
 		modelProvider.value = 'custom';
-		setInlineCredential({ url, authentication: hasKey ? 'bearer' : 'none' });
+		chosenCredentialType.value = connection.type;
+		inlineCredential.credentialData.value = { url, apiKey: apiKey || CREDENTIAL_EMPTY_VALUE };
 	} else {
 		modelApiKey.value = readString(data, 'apiKey');
 	}
@@ -719,7 +721,7 @@ function selectModelProvider(provider: unknown): void {
 	modelApiFormat.value = 'auto';
 	// A default name follows the provider. A name that the user typed stays.
 	if (!connectionNameEdited.value) {
-		connectionName.value = newConnectionName(next.id, savedModelConnections.value);
+		connectionName.value = newConnectionName(next.id, store.instanceModelCredentials);
 	}
 	if (!inlineCredentialType.value) void store.loadModelCatalog();
 }
@@ -781,10 +783,6 @@ function modelConnection(): InstanceAiModelConnectionUpdate {
 	const target = targetModelConnection.value;
 	const name = connectionName.value.trim();
 	if (activeModelMode.value === 'edit' && target) {
-		// An old OpenAI connection with a URL is saved again as a custom endpoint, which is another type
-		if (connection.type !== target.type) {
-			return { ...connection, id: null, name, ...(targetIsActive.value ? {} : { use: false }) };
-		}
 		return {
 			...connection,
 			id: target.id,
@@ -973,6 +971,10 @@ async function runVerification(): Promise<InstanceAiVerificationResponse | null>
 async function handlePrimary(): Promise<void> {
 	if (props.step === 'done') {
 		emit('completed');
+		return;
+	}
+	if (showConnectionName.value && !connectionNameValid.value) {
+		document.getElementById('assistant-model-connection-name')?.focus();
 		return;
 	}
 	busy.value = true;
@@ -1264,12 +1266,15 @@ const stepLede = computed(() => {
 								:placeholder="i18n.baseText('instanceAi.modelConnections.name.placeholder')"
 								:maxlength="CONNECTION_NAME_MAX_LENGTH"
 								autocomplete="off"
+								:aria-invalid="!connectionNameValid"
+								aria-describedby="assistant-model-connection-name-error"
 								data-test-id="assistant-model-connection-name"
 								@update:model-value="onConnectionNameInput"
 							/>
 						</N8nInputLabel>
 						<N8nText
 							v-if="showConnectionName && !connectionNameValid"
+							id="assistant-model-connection-name-error"
 							step="xs"
 							color="danger"
 							:class="$style.fieldHint"

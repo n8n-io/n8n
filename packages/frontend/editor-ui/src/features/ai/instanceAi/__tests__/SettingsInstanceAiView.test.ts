@@ -790,8 +790,8 @@ describe('SettingsInstanceAiView', () => {
 							detail: 'eu-central-1',
 						},
 						{ id: 'anthropic-id', name: 'Backup', type: 'anthropicApi' },
-						// The dialog cannot show this type, so the page does not list it
-						{ id: 'other-id', name: 'Other', type: 'slackApi' },
+						// The form cannot show this type. The page lists it too.
+						{ id: 'other-id', name: 'Other', type: 'groqApi' },
 					],
 				});
 				// The page loads the settings and the connections again when it opens
@@ -808,7 +808,7 @@ describe('SettingsInstanceAiView', () => {
 			}
 
 			it('lists the saved connections in their own section, with the active one first', () => {
-				const { getByTestId, getAllByTestId, queryByTestId, queryByText } = renderComponent();
+				const { getByTestId, getAllByTestId, queryByTestId } = renderComponent();
 
 				const section = getByTestId('n8n-agent-model-section');
 				expect(section).toHaveTextContent('settings.n8nAgent.modelCredential.label');
@@ -828,12 +828,13 @@ describe('SettingsInstanceAiView', () => {
 				expect(queryByTestId('n8n-agent-model-add')).toBeNull();
 				// The label "Backup" sorts before the label of the active connection
 				const rows = within(getByTestId('n8n-agent-model-connections'))
-					.getAllByTestId(/^n8n-agent-model-connection-(openai|anthropic|bedrock)-id$/)
+					.getAllByTestId(/^n8n-agent-model-connection-(openai|anthropic|bedrock|other)-id$/)
 					.map((row) => row.getAttribute('data-test-id'));
 				expect(rows).toEqual([
 					'n8n-agent-model-connection-openai-id',
 					'n8n-agent-model-connection-anthropic-id',
 					'n8n-agent-model-connection-bedrock-id',
+					'n8n-agent-model-connection-other-id',
 				]);
 				const active = getByTestId('n8n-agent-model-connection-openai-id');
 				expect(active).toHaveTextContent('EU production');
@@ -845,7 +846,6 @@ describe('SettingsInstanceAiView', () => {
 				expect(other).toHaveTextContent('instanceAi.modelConnections.label.withSignIn');
 				expect(other).toHaveTextContent('instanceAi.modelConnections.meta.providerSignInDetail');
 				expect(other).toHaveTextContent('settings.n8nAgent.modelConnections.noModel');
-				expect(queryByText('Other')).toBeNull();
 			});
 
 			it('warns in the section when connections are saved and none is active', () => {
@@ -923,7 +923,7 @@ describe('SettingsInstanceAiView', () => {
 			it('deletes a connection that is not active after a confirmation', async () => {
 				const deleteCredential = vi
 					.spyOn(useCredentialsStore(), 'deleteCredential')
-					.mockResolvedValue(undefined as never);
+					.mockResolvedValue(true);
 				renderComponent();
 
 				await openMenu('bedrock-id');
@@ -945,9 +945,11 @@ describe('SettingsInstanceAiView', () => {
 				expect(store.refreshInstanceModelCredentials).toHaveBeenCalled();
 			});
 
-			it('reports a delete that fails', async () => {
-				const error = new Error('in use');
-				vi.spyOn(useCredentialsStore(), 'deleteCredential').mockRejectedValue(error);
+			it.each([
+				['fails', async () => await Promise.reject(new Error('in use'))],
+				['is not confirmed by the server', async () => false],
+			])('reports a delete that %s', async (_case, deleteCredential) => {
+				vi.spyOn(useCredentialsStore(), 'deleteCredential').mockImplementation(deleteCredential);
 				renderComponent();
 
 				await openMenu('bedrock-id');
@@ -960,10 +962,11 @@ describe('SettingsInstanceAiView', () => {
 
 				await waitFor(() =>
 					expect(toastMock.showError).toHaveBeenCalledWith(
-						error,
+						expect.any(Error),
 						'settings.n8nAgent.modelConnections.toast.deleteError',
 					),
 				);
+				expect(toastMock.showMessage).not.toHaveBeenCalled();
 			});
 
 			it('shows one row and no list when the connection comes from the environment', () => {
@@ -998,6 +1001,7 @@ describe('SettingsInstanceAiView', () => {
 					'n8n-agent-model-connections-add',
 					'instanceAi.modelConnections.title.new',
 					['assistant-model-connection-name', 'Anthropic'],
+					0,
 				],
 				[
 					'the form of a connection on a click on its row',
@@ -1005,6 +1009,7 @@ describe('SettingsInstanceAiView', () => {
 					'n8n-agent-model-connection-bedrock-id',
 					'instanceAi.modelConnections.title.edit',
 					['assistant-model-connection-name', 'instanceAi.modelConnections.label.withSignIn'],
+					1,
 				],
 				[
 					'"Set as active" on a click on a row, without credential rights',
@@ -1012,6 +1017,7 @@ describe('SettingsInstanceAiView', () => {
 					'n8n-agent-model-connection-bedrock-id',
 					'instanceAi.modelConnections.title.setActive',
 					['assistant-model-connection-summary', 'instanceAi.modelConnections.label.withSignIn'],
+					0,
 				],
 				[
 					'"Change model" on a click on the active row, without credential rights',
@@ -1019,14 +1025,15 @@ describe('SettingsInstanceAiView', () => {
 					'n8n-agent-model-connection-openai-id',
 					'instanceAi.modelConnections.title.changeModel',
 					['assistant-model-connection-summary', 'EU production'],
+					0,
 				],
-			])('opens %s', async (_case, canManage, trigger, title, [field, value]) => {
+			])('opens %s', async (_case, canManage, trigger, title, [field, value], dataReads) => {
 				vi.mocked(hasPermission).mockImplementation(
 					(_types, options) => canManage || options?.rbac?.scope !== 'credential:manageInstance',
 				);
-				vi.spyOn(useCredentialsStore(), 'getCredentialData').mockResolvedValue({
-					data: { region: 'eu-central-1' },
-				} as never);
+				const getCredentialData = vi
+					.spyOn(useCredentialsStore(), 'getCredentialData')
+					.mockResolvedValue({ data: { region: 'eu-central-1' } } as never);
 				const { findByTestId, getByTestId, queryByTestId } = renderComponent();
 
 				await flushPromises();
@@ -1037,19 +1044,33 @@ describe('SettingsInstanceAiView', () => {
 				const dialog = await findByTestId('n8n-agent-model-dialog');
 				expect(within(dialog).getByText(title)).toBeVisible();
 				await waitFor(() => expect(getByTestId(field)).toHaveValue(value));
+				// The form of a connection, with its name and its data, needs credential rights
+				expect(queryByTestId('assistant-model-connection-name') !== null).toBe(canManage);
+				expect(getCredentialData).toHaveBeenCalledTimes(dataReads);
 			});
 		});
 
-		it('shows the type and the model of an active connection that the form cannot show', () => {
+		it('marks an active connection of a type that the form cannot show as active', () => {
 			store.$patch({
 				settings: { ...store.settings!, modelCredentialId: 'groq-id', modelName: 'llama-4' },
 				instanceModelCredentials: [{ id: 'groq-id', name: 'Groq', type: 'groqApi' }],
 			});
 
-			const { getByTestId, queryByTestId } = renderComponent();
+			const { getByTestId } = renderComponent();
 
-			expect(queryByTestId('n8n-agent-model-connections')).toBeNull();
-			expect(getByTestId('n8n-agent-model-row')).toHaveTextContent('groqApi · llama-4');
+			expect(getByTestId('n8n-agent-model-connection-groq-id')).toHaveTextContent(
+				'instanceAi.modelConnections.status.active',
+			);
+		});
+
+		it('shows the model on the single row when the list of connections did not load', () => {
+			store.$patch({
+				settings: { ...store.settings!, modelCredentialId: 'openai-id', modelName: 'gpt-4o' },
+			});
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('n8n-agent-model-row')).toHaveTextContent('gpt-4o');
 		});
 
 		it('shows the call to action in the Model section when no connection is saved', async () => {
