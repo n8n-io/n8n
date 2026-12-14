@@ -1856,6 +1856,7 @@
 	"experiments.forceFirstWorkflow.node.trigger.everyDay": "Every day at {time}",
 	"experiments.forceFirstWorkflow.node.trigger.weekdays": "Weekdays at {time}",
 	"experiments.forceFirstWorkflow.node.read": "Get unread emails",
+	"experiments.forceFirstWorkflow.node.collect": "List the unread emails",
 	"experiments.forceFirstWorkflow.node.build.priority": "Group by priority",
 	"experiments.forceFirstWorkflow.node.build.bullets": "Short bullet list",
 	"experiments.forceFirstWorkflow.node.build.briefing": "Write a briefing",

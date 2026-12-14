@@ -9,6 +9,7 @@ import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 
 import { useForceFirstWorkflowStore } from '../stores/forceFirstWorkflow.store';
+import { AI_NODE_TYPE } from '../workflows/dailyInboxDigest';
 import { readDraftId, rememberDraftId } from '../workflows/draftWorkflow';
 import { SAMPLE_MODE_STORAGE_KEY } from '../workflows/sampleMode';
 import FirstWorkflowView from './FirstWorkflowView.vue';
@@ -203,10 +204,14 @@ describe('FirstWorkflowView', () => {
 		it('add the nodes of each answer to the workflow', async () => {
 			const view = renderView();
 
-			// The format adds the digest, and the email that sends it.
+			// The format adds the list of emails, the AI step that writes the digest, and the email.
 			await pick(view, 'first-workflow-option-priority', 'first-workflow-time-8-0');
 			await waitFor(() =>
-				expect(lastSavedNodeTypes(view)).toEqual(['n8n-nodes-base.set', 'n8n-nodes-base.gmail']),
+				expect(lastSavedNodeTypes(view)).toEqual([
+					'n8n-nodes-base.set',
+					AI_NODE_TYPE,
+					'n8n-nodes-base.gmail',
+				]),
 			);
 
 			// The schedule adds the trigger.
@@ -215,6 +220,7 @@ describe('FirstWorkflowView', () => {
 				expect(lastSavedNodeTypes(view)).toEqual([
 					'n8n-nodes-base.scheduleTrigger',
 					'n8n-nodes-base.set',
+					AI_NODE_TYPE,
 					'n8n-nodes-base.gmail',
 				]),
 			);
@@ -226,8 +232,19 @@ describe('FirstWorkflowView', () => {
 					'n8n-nodes-base.scheduleTrigger',
 					'n8n-nodes-base.gmail',
 					'n8n-nodes-base.set',
+					AI_NODE_TYPE,
 					'n8n-nodes-base.gmail',
 				]),
+			);
+		});
+
+		it('add no AI step for the bullet list', async () => {
+			const view = renderView();
+
+			await pick(view, 'first-workflow-option-bullets', 'first-workflow-time-8-0');
+
+			await waitFor(() =>
+				expect(lastSavedNodeTypes(view)).toEqual(['n8n-nodes-base.set', 'n8n-nodes-base.gmail']),
 			);
 		});
 
