@@ -1,5 +1,5 @@
 import { Service } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, In } from '@n8n/typeorm';
 
 import { WorkflowTriggerRegistration } from '../entities';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
@@ -61,11 +61,10 @@ export class WorkflowTriggerRegistrationRepository {
 			})),
 			['workflowId', 'nodeId'],
 		);
-		const stored = await manager
-			.createQueryBuilder(WorkflowTriggerRegistration, 'r')
-			.where('r.workflowId = :workflowId', { workflowId })
-			.andWhere('r.nodeId IN (:...nodeIds)', { nodeIds: registrations.map(({ nodeId }) => nodeId) })
-			.getMany();
+		const stored = await manager.findBy(WorkflowTriggerRegistration, {
+			workflowId,
+			nodeId: In(registrations.map(({ nodeId }) => nodeId)),
+		});
 		return stored.map(toRow);
 	}
 
@@ -78,32 +77,24 @@ export class WorkflowTriggerRegistrationRepository {
 		if (nodeIds.length === 0) return [];
 		const manager = this.table.managerFor(ctx);
 		// Select first: SQLite has no `RETURNING` through TypeORM.
-		const existing = await manager
-			.createQueryBuilder(WorkflowTriggerRegistration, 'r')
-			.where('r.workflowId = :workflowId', { workflowId })
-			.andWhere('r.nodeId IN (:...nodeIds)', { nodeIds })
-			.getMany();
+		const existing = await manager.findBy(WorkflowTriggerRegistration, {
+			workflowId,
+			nodeId: In([...nodeIds]),
+		});
 		if (existing.length === 0) return [];
-		await manager
-			.createQueryBuilder()
-			.delete()
-			.from(WorkflowTriggerRegistration)
-			.where('"workflowId" = :workflowId AND "nodeId" IN (:...nodeIds)', {
-				workflowId,
-				nodeIds: existing.map((row) => row.nodeId),
-			})
-			.execute();
+		await manager.delete(WorkflowTriggerRegistration, {
+			workflowId,
+			nodeId: In(existing.map((row) => row.nodeId)),
+		});
 		return existing.map(toRow);
 	}
 
 	/** Returns the node ids that have a registration in the workflow. */
 	async findNodeIds(workflowId: string, ctx: OperationContext = {}): Promise<string[]> {
-		const rows = await this.table
-			.managerFor(ctx)
-			.createQueryBuilder(WorkflowTriggerRegistration, 'r')
-			.select('r.nodeId')
-			.where('r.workflowId = :workflowId', { workflowId })
-			.getMany();
+		const rows = await this.table.managerFor(ctx).find(WorkflowTriggerRegistration, {
+			select: { nodeId: true },
+			where: { workflowId },
+		});
 		return rows.map((row) => row.nodeId);
 	}
 
@@ -115,9 +106,7 @@ export class WorkflowTriggerRegistrationRepository {
 		if (workflowIds.length === 0) return [];
 		const found = await this.table
 			.managerFor(ctx)
-			.createQueryBuilder(WorkflowTriggerRegistration, 'r')
-			.where('r.workflowId IN (:...workflowIds)', { workflowIds })
-			.getMany();
+			.findBy(WorkflowTriggerRegistration, { workflowId: In([...workflowIds]) });
 		return found.map(toRow);
 	}
 
