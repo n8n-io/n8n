@@ -43,7 +43,10 @@ import DeleteCollectionDialog from '@/features/settings/context/components/Delet
 import MoveCollectionDialog from '@/features/settings/context/components/MoveCollectionDialog.vue';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
-import { uploadRejectionReports } from '@/features/shared/knowledge/knowledgeUploadChecks';
+import {
+	findDuplicateKnowledgeFiles,
+	uploadRejectionReports,
+} from '@/features/shared/knowledge/knowledgeUploadChecks';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 
 const COLLECTIONS_CRUMB = 'collections';
@@ -335,9 +338,19 @@ async function onFilesSelected(event: Event) {
 		return;
 	}
 
-	const existingSizeBytes = files.value.reduce((total, file) => total + file.fileSizeBytes, 0);
+	const { newFiles, duplicates } = findDuplicateKnowledgeFiles(selectedFiles, files.value);
+	// Only a file uploaded on its own can replace a file. In a larger selection, duplicates are skipped.
+	const replacedFile = selectedFiles.length === 1 ? duplicates[0]?.existingFile : undefined;
+	if (!replacedFile && duplicates.length > 0) {
+		reportSkippedDuplicates(duplicates.map(({ file }) => file.name));
+	}
+
+	const existingSizeBytes = files.value.reduce(
+		(total, file) => (file.id === replacedFile?.id ? total : total + file.fileSizeBytes),
+		0,
+	);
 	// The server sees one file for each request, so only this check limits the count of the selection.
-	const check = checkUpload(selectedFiles, existingSizeBytes, {
+	const check = checkUpload(replacedFile ? selectedFiles : newFiles, existingSizeBytes, {
 		title: 'settings.context.collections.files.uploadTotalTooLarge.title',
 		message: 'settings.context.collections.files.uploadTotalTooLarge.message',
 	});
@@ -356,27 +369,104 @@ async function onFilesSelected(event: Event) {
 		return;
 	}
 
+	if (replacedFile) {
+		await replaceFile(accepted[0], replacedFile);
+		return;
+	}
+
 	const { projectId, collectionId } = props;
 	uploading.value = true;
 	// One request for each file: the server rejects the whole batch when one file fails.
 	for (const file of accepted) {
-		try {
-			const uploaded = await collectionsStore.uploadCollectionFiles(projectId, collectionId, [
-				file,
-			]);
+		await uploadFile(projectId, collectionId, file);
+	}
+	uploading.value = false;
+}
+
+async function uploadFile(projectId: string, collectionId: string, file: File) {
+	try {
+		const uploaded = await collectionsStore.uploadCollectionFiles(projectId, collectionId, [file]);
+		if (isCurrent(projectId, collectionId)) {
+			files.value = [...files.value, ...uploaded];
+		}
+	} catch (error) {
+		toast.showError(
+			error,
+			i18n.baseText('settings.context.collections.files.uploadError', {
+				interpolate: { name: file.name },
+			}),
+		);
+	}
+}
+
+function reportSkippedDuplicates(names: string[]) {
+	toast.showError(
+		new Error(
+			i18n.baseText('settings.context.collections.files.duplicates.message', {
+				adjustToNumber: names.length,
+				interpolate: { names: names.map((name) => `"${name}"`).join(', ') },
+			}),
+		),
+		i18n.baseText('settings.context.collections.files.duplicates.title', {
+			adjustToNumber: names.length,
+			interpolate: { count: String(names.length) },
+		}),
+	);
+	agentTelemetry.trackFailedKnowledgeCollectionUpload({
+		collectionId: props.collectionId,
+		reason: 'duplicate_name',
+		fileCount: names.length,
+	});
+}
+
+async function replaceFile(file: File, replacedFile: KnowledgeCollectionFileDto) {
+	// The confirmation stays open when the route changes, so replace in the collection that the user saw.
+	const { projectId, collectionId } = props;
+	const confirmation = await openAgentConfirmationModal({
+		title: i18n.baseText('settings.context.collections.files.replaceModal.title', {
+			interpolate: { name: file.name },
+		}),
+		description: i18n.baseText('settings.context.collections.files.replaceModal.description', {
+			interpolate: { name: replacedFile.fileName },
+		}),
+		confirmButtonText: i18n.baseText(
+			'settings.context.collections.files.replaceModal.button.replace',
+		),
+		cancelButtonText: i18n.baseText('generic.cancel'),
+	});
+	if (confirmation !== MODAL_CONFIRM) {
+		return;
+	}
+
+	uploading.value = true;
+	try {
+		const replaced = await collectionsStore.replaceCollectionFile(
+			projectId,
+			collectionId,
+			replacedFile.id,
+			file,
+		);
+		if (isCurrent(projectId, collectionId)) {
+			files.value = [...files.value.filter(({ id }) => id !== replacedFile.id), replaced];
+		}
+	} catch (error) {
+		// Another user deleted the file while the confirmation was open, so nothing is left to replace.
+		if (error instanceof ResponseError && error.httpStatusCode === 404) {
 			if (isCurrent(projectId, collectionId)) {
-				files.value = [...files.value, ...uploaded];
+				files.value = files.value.filter(({ id }) => id !== replacedFile.id);
 			}
-		} catch (error) {
+			await uploadFile(projectId, collectionId, file);
+		} else {
 			toast.showError(
 				error,
-				i18n.baseText('settings.context.collections.files.uploadError', {
+				i18n.baseText('settings.context.collections.files.replaceError', {
 					interpolate: { name: file.name },
 				}),
 			);
 		}
+	} finally {
+		uploading.value = false;
 	}
-	uploading.value = false;
 }
 
 function openFile(file: KnowledgeCollectionFileDto) {

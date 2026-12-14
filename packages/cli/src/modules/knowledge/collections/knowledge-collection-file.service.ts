@@ -107,6 +107,62 @@ export class KnowledgeCollectionFileService {
 		}
 	}
 
+	/**
+	 * Swaps a file of the collection for the uploaded file. The new file gets a
+	 * new id, so the sandbox mirrors copy it on the next search.
+	 * Removes the multer temp file it was given, also when the upload is rejected.
+	 */
+	async replaceFile({
+		user,
+		projectId,
+		collectionId,
+		fileId,
+		file,
+	}: KnowledgeCollectionRef & {
+		user: User;
+		fileId: string;
+		file: Express.Multer.File;
+	}): Promise<KnowledgeCollectionFileUploadResult> {
+		try {
+			await this.catalogService.getInProject(user, { projectId, collectionId }, 'agent:update');
+			this.knowledgeFileService.validateUploadMetadata([file]);
+			this.validateFileSizes([file]);
+
+			const replacedFile = await this.fileRepository.findByIdAndCollectionId(
+				{ fileId, collectionId },
+				{},
+			);
+			if (!replacedFile) {
+				throw new NotFoundError('Knowledge file not found');
+			}
+			await this.validateUploadBatch({ collectionId, files: [file], replacedFileId: fileId });
+
+			const contentHash = await this.knowledgeFileService.hashUploadedFileForTelemetry(file);
+			const stored = await this.storeFile({
+				user,
+				projectId,
+				collectionId,
+				file,
+				replacedFileId: fileId,
+			});
+
+			// Deleted after the commit, so a failed replace keeps the old file readable.
+			await this.fileStore
+				.delete([{ storedAt: replacedFile.storedAt, storageKey: replacedFile.storageKey }])
+				.catch((error) => {
+					this.logger.warn('Failed to delete knowledge collection file blob', {
+						collectionId,
+						fileId,
+						error: getErrorMessage(error),
+					});
+				});
+
+			return { file: toKnowledgeCollectionFileDto(stored), contentHash };
+		} finally {
+			await cleanupUploadedTempFiles([file]);
+		}
+	}
+
 	async readFileContent({
 		user,
 		projectId,
@@ -166,16 +222,20 @@ export class KnowledgeCollectionFileService {
 	 * limit of the knowledge base of an agent. Then rejects a name that a file of
 	 * the collection or of the same upload has. The name check compares stored
 	 * names: a PDF is stored as text, so `a.pdf` and `a.txt` cannot both be in one
-	 * collection.
+	 * collection. The file that a replace removes counts for neither check.
 	 */
 	private async validateUploadBatch({
 		collectionId,
 		files,
+		replacedFileId,
 	}: {
 		collectionId: string;
 		files: Express.Multer.File[];
+		replacedFileId?: string;
 	}) {
-		const existingFiles = await this.fileRepository.findByCollectionId(collectionId, {});
+		const existingFiles = (await this.fileRepository.findByCollectionId(collectionId, {})).filter(
+			(file) => file.id !== replacedFileId,
+		);
 
 		const existingTotalSizeBytes = existingFiles.reduce(
 			(total, file) => total + file.fileSizeBytes,
@@ -205,17 +265,21 @@ export class KnowledgeCollectionFileService {
 	/**
 	 * Stores the bytes of the file, then its row. The row goes in only while the
 	 * project is not being deleted, so a project delete never misses a file.
+	 * The row of the replaced file goes in the same transaction, because the unique
+	 * index refuses the new row while the old one has the same name.
 	 */
 	private async storeFile({
 		user,
 		projectId,
 		collectionId,
 		file,
+		replacedFileId,
 	}: {
 		user: User;
 		projectId: string;
 		collectionId: string;
 		file: Express.Multer.File;
+		replacedFileId?: string;
 	}): Promise<KnowledgeFile> {
 		const fileId = generateNanoId();
 		const content = await this.knowledgeFileService.prepareUploadContent(file);
@@ -235,6 +299,13 @@ export class KnowledgeCollectionFileService {
 						!(await this.collectionRepository.lockSharedInProject(collectionId, projectId, ctx))
 					) {
 						throw new NotFoundError('Knowledge collection not found');
+					}
+
+					if (replacedFileId) {
+						await this.fileRepository.deleteByIdAndCollectionId(
+							{ fileId: replacedFileId, collectionId },
+							ctx,
+						);
 					}
 
 					return await this.fileRepository.saveUploadedFile(
