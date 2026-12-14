@@ -10,8 +10,9 @@ Source: https://linear.app/n8n/issue/IAM-2108
 
 ## Context
 
-A trusted source accepts a JWT as an access token only when its `typ` header names an access token
-type from RFC 9068. This check keeps another JWT of the same issuer, such as an ID token, out.
+A trusted source accepts a JWT as an access token only when its `typ` header is in the allowed
+token types of the source. The default is the access token types of RFC 9068. This check keeps
+another JWT of the same issuer, such as an ID token, out.
 
 Some authorization servers issue access tokens that have no `typ` header. An admin cannot change
 this on the server. Such a server cannot be a trusted source.
@@ -30,7 +31,8 @@ A trusted source refuses a token that has no `typ` header, unless the admin sets
 With this value, the source accepts a token that has no `typ` header. It refuses the token when
 the token carries one of these claims: `nonce`, `at_hash`, `c_hash`, `s_hash`, `events`. OpenID
 Connect defines the first four for an ID token. A logout token carries `events`. An access token
-needs none of them, so the check does not refuse a valid access token.
+needs none of them. The check refuses on the presence of a claim, with any value. Thus it also
+refuses an access token that carries one of the claims.
 
 Only the explicit value accepts. A source that has no value, or a value that n8n does not know,
 refuses the token.
@@ -74,6 +76,9 @@ none of the five claims. Such a token passes when the source accepts its audienc
 reach a user through email linking or user creation. We accept this downside. The admin must
 configure an audience that only n8n accepts when the server supports it. The documentation of the
 setting must say this.
+
+A server that omits the `typ` header and puts one of the five claims in its access tokens cannot
+use the setting. The source refuses these access tokens.
 
 A source that allows the type `JWT` gets no claim check. An ID token that is typed `JWT` passes
 there as before.

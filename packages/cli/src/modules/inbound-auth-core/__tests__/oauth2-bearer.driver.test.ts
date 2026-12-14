@@ -273,6 +273,16 @@ describe('Oauth2BearerDriver', () => {
 					});
 				});
 
+				it('rejects a token with no typ that carries a claim with a null value', async () => {
+					const token = await sign({ nonce: null }, NO_TYP);
+
+					expect(await verify(token, optedIn())).toEqual({
+						ok: false,
+						reason: 'not-an-access-token',
+						detail: 'token carries the nonce claim',
+					});
+				});
+
 				it.each([
 					['at+jwt', {}],
 					['application/at+jwt', {}],
