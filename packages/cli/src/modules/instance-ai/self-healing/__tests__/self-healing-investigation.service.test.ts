@@ -758,6 +758,34 @@ describe('SelfHealingInvestigationService', () => {
 			);
 	});
 
+	describe('cancel', () => {
+		it('closes a discarded turn and reports cancellation', async () => {
+			runtime.cancelInternalTurn.mockResolvedValueOnce('discarded');
+
+			await service.cancel(investigation);
+
+			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id);
+			expect(tracked(SELF_HEALING_FINISHED_INVESTIGATION)).toEqual([
+				expect.objectContaining({
+					investigation_id: investigation.id,
+					termination_reason: 'cancelled',
+				}),
+			]);
+		});
+
+		it.each(['running', 'absent'] as const)(
+			'keeps the claim open when the turn is %s',
+			async (outcome) => {
+				runtime.cancelInternalTurn.mockResolvedValueOnce(outcome);
+
+				await service.cancel(investigation);
+
+				expect(investigations.finishWithoutResult).not.toHaveBeenCalled();
+				expect(tracked(SELF_HEALING_FINISHED_INVESTIGATION)).toEqual([]);
+			},
+		);
+	});
+
 	it('expires a live turn after 24 hours even if cancellation fails', async () => {
 		investigation.createdAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
 		investigations.listUnfinished.mockResolvedValue([investigation]);
