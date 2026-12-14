@@ -28,11 +28,11 @@ describe('FirstWorkflowQuestions', () => {
 		const { getByRole, getByText } = renderCard({ questionId: 'provider' });
 
 		expect(getByText('Which email do you use?')).toBeInTheDocument();
-		expect(getByRole('navigation', { name: 'Question 2 of 3' })).toBeInTheDocument();
+		expect(getByRole('navigation', { name: 'Question 3 of 3' })).toBeInTheDocument();
 	});
 
 	it('introduces the questions on the first one only', () => {
-		const first = renderCard({ questionId: 'schedule' });
+		const first = renderCard({ questionId: 'format' });
 		expect(first.getByText(/A few quick questions/)).toBeInTheDocument();
 		first.unmount();
 
@@ -91,30 +91,30 @@ describe('FirstWorkflowQuestions', () => {
 
 		it('fills in with the answers, and with the option that was just picked', async () => {
 			const { getByTestId, getByText } = renderCard({
-				questionId: 'format',
+				questionId: 'provider',
 				answers: {
+					format: { id: 'format', value: 'priority' },
 					schedule: { id: 'schedule', hour: 18, minute: 0, weekdaysOnly: true },
-					provider: { id: 'provider', value: 'gmail' },
 				},
 				reachable: 1,
 			});
 
 			expect(getByText(/6:00 PM, Weekdays only/)).toBeInTheDocument();
-			expect(getByText('Gmail', { selector: '[title]' })).toBeInTheDocument();
+			expect(getByText('Grouped by priority', { selector: '[title]' })).toBeInTheDocument();
 
-			await fireEvent.click(getByTestId('first-workflow-option-bullets'));
+			await fireEvent.click(getByTestId('first-workflow-option-outlook'));
 
-			expect(getByText('Short bullet list', { selector: '[title]' })).toBeInTheDocument();
+			expect(getByText('Outlook', { selector: '[title]' })).toBeInTheDocument();
 		});
 	});
 
 	describe('the steps', () => {
 		it('only lets the user go to the questions that they can come back to', () => {
 			const { getByTestId } = renderCard({
-				questionId: 'format',
+				questionId: 'provider',
 				answers: {
+					format: { id: 'format', value: 'priority' },
 					schedule: { id: 'schedule', hour: 8, minute: 0, weekdaysOnly: false },
-					provider: { id: 'provider', value: 'gmail' },
 				},
 				reachable: 1,
 			});
@@ -128,7 +128,10 @@ describe('FirstWorkflowQuestions', () => {
 		it('goes to an earlier question', async () => {
 			const { getByTestId, emitted } = renderCard({
 				questionId: 'provider',
-				answers: { schedule: { id: 'schedule', hour: 8, minute: 0, weekdaysOnly: false } },
+				answers: {
+					format: { id: 'format', value: 'priority' },
+					schedule: { id: 'schedule', hour: 8, minute: 0, weekdaysOnly: false },
+				},
 				reachable: 1,
 			});
 

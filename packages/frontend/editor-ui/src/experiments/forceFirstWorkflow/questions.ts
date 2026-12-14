@@ -2,8 +2,8 @@ import type { BaseTextKey } from '@n8n/i18n';
 
 import type { DigestFormat, DigestProvider } from './workflows/dailyInboxDigest';
 
-// The order of the workflow: the trigger, the node that reads the inbox, then the digest.
-export const QUESTION_IDS = ['schedule', 'provider', 'format'] as const;
+// The email comes last, so the mailbox connects right after the user chooses it.
+export const QUESTION_IDS = ['format', 'schedule', 'provider'] as const;
 export type QuestionId = (typeof QUESTION_IDS)[number];
 
 export type QuestionAnswer =
