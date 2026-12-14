@@ -5,7 +5,6 @@ import { createTestingPinia } from '@pinia/testing';
 import {
 	SKILL_CATALOG,
 	SKILL_NAME_TAKEN_MESSAGE,
-	SKILL_SYNC_FLAG,
 	type SkillDetail,
 	type SkillListItem,
 	type SkillNewUpdate,
@@ -307,9 +306,10 @@ describe('SettingsSkillsView', () => {
 
 		it.each([false, true])('clamps and saves an invalid page with grouping=%s', async (grouped) => {
 			localStorage.setItem(key, JSON.stringify({ page: 99, itemsPerPage: 10 }));
-			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
-				(flag) => grouped && String(flag) === SKILL_SYNC_FLAG,
-			);
+			mockedStore(useSettingsStore).moduleSettings.skills = {
+				skillSyncEnabled: grouped,
+				skillSyncManagedByEnv: false,
+			};
 			skillsStore.fetchSources.mockResolvedValue([]);
 			skillsStore.fetchSkills.mockImplementation(async () => {
 				skillsStore.count = 23;
@@ -1170,9 +1170,6 @@ describe('SettingsSkillsView', () => {
 					skillSyncEnabled: true,
 					skillSyncManagedByEnv: false,
 				};
-				mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
-					(flag) => String(flag) === SKILL_SYNC_FLAG,
-				);
 				const view = renderView();
 				const emptyState = await view.findByTestId(
 					recommendations ? 'skills-recommended-empty-state' : 'skills-empty-state',
@@ -1333,9 +1330,6 @@ describe('SettingsSkillsView', () => {
 
 		it('offers "Recommended skills" in the menu with Skill Sync enabled and shows the cards in a dialog', async () => {
 			assignVariant('variant');
-			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
-				(flag) => String(flag) === SKILL_SYNC_FLAG,
-			);
 			skillsStore.skills = [skill()];
 			skillsStore.count = 1;
 			skillsStore.createSkill.mockResolvedValue(detail({ id: 's-new' }));
@@ -1877,9 +1871,6 @@ describe('SettingsSkillsView', () => {
 		};
 
 		function enableSkillSync({ switchOn = true, managedByEnv = false } = {}) {
-			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
-				(flag) => String(flag) === SKILL_SYNC_FLAG,
-			);
 			mockedStore(useSettingsStore).moduleSettings = {
 				skills: { skillSyncEnabled: switchOn, skillSyncManagedByEnv: managedByEnv },
 			};
@@ -2087,7 +2078,7 @@ describe('SettingsSkillsView', () => {
 		});
 
 		describe('switch', () => {
-			it('shows the switch to an admin while the flag is on', async () => {
+			it('shows the switch to an admin', async () => {
 				enableSkillSync();
 				allowSkillSyncManage();
 				const view = renderWithDialogStub();
@@ -2108,17 +2099,6 @@ describe('SettingsSkillsView', () => {
 			it('hides the switch from a user without the manage scope', async () => {
 				enableSkillSync();
 				allowSkillSyncManage(false);
-				const view = renderWithDialogStub();
-				await new Promise(process.nextTick);
-
-				expect(view.queryByTestId('skill-sync-settings-button')).not.toBeInTheDocument();
-			});
-
-			it('hides the switch while the flag is off', async () => {
-				mockedStore(useSettingsStore).moduleSettings = {
-					skills: { skillSyncEnabled: true, skillSyncManagedByEnv: false },
-				};
-				allowSkillSyncManage();
 				const view = renderWithDialogStub();
 				await new Promise(process.nextTick);
 

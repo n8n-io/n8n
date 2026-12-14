@@ -41,7 +41,16 @@ async function appAccessTokenRead(
 	try {
 		return await this.helpers.httpRequest.call(this, options);
 	} catch (error) {
-		throw new NodeApiError(this.getNode(), error as JsonObject);
+		const apiError = new NodeApiError(this.getNode(), error as JsonObject);
+		// The request sends only the credential values, so Meta's 400 means a bad Client ID or Client Secret.
+		// Set the text after construction: NodeApiError replaces a description option with Meta's message.
+		// Meta's message stays in the error context.
+		if (apiError.httpCode === '400') {
+			apiError.message = "Meta didn't accept the Client ID and Client Secret";
+			apiError.description =
+				'Check that the Client Secret is the App Secret of the Meta app with this Client ID. Both are in the Meta App Dashboard, under App settings > Basic.';
+		}
+		throw apiError;
 	}
 }
 

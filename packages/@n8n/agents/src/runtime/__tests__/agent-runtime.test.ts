@@ -44,7 +44,7 @@ import { StreamSink } from '../loop/stream-sink';
 import { DEFAULT_EPISODIC_MEMORY_CAPTURE_TOOL_INSTRUCTION } from '../memory/episodic-memory-defaults';
 import { InMemoryMemory } from '../memory/memory-store';
 import { AgentEventBus } from '../state/event-bus';
-import { StaleResumeError } from '../state/run-state';
+import { RunStateManager, StaleResumeError } from '../state/run-state';
 import {
 	DELEGATE_SUB_AGENT_TOOL_NAME,
 	INLINE_DELEGATE_SUB_AGENT_TOOL_METADATA_KEY,
@@ -1635,8 +1635,112 @@ describe('AgentRuntime — execution counters', () => {
 		expect(resumed.error).toBeUndefined();
 		expect(resumed.pendingSuspend).toBeUndefined();
 		expect(resumed.toolCalls).toEqual(
-			expect.arrayContaining([expect.objectContaining({ output: { approved: true } })]),
+			expect.arrayContaining([
+				expect.objectContaining({
+					tool: 'call_tool',
+					dispatchedTool: 'approve',
+					output: { approved: true },
+				}),
+			]),
 		);
+	});
+
+	it('lets a resumed run use a deferred tool that was added while the run was suspended', async () => {
+		const runState = new RunStateManager();
+		const makeDeferredTool = (name: string): BuiltTool => ({
+			name,
+			description: `Run ${name}`,
+			inputSchema: z.object({ id: z.string() }),
+			handler: async (input) => await Promise.resolve({ tool: name, input }),
+		});
+		const makeRuntime = (deferredNames: string[]) =>
+			new AgentRuntime({
+				name: 'test',
+				model: 'openai/gpt-4o-mini',
+				instructions: 'You are a test assistant.',
+				tools: [makeInterruptibleTool()],
+				deferredTools: deferredNames.map(makeDeferredTool),
+				toolDeferral: { mode: 'tool-catalog' },
+				runState,
+			});
+
+		generateText.mockResolvedValueOnce(
+			makeGenerateWithToolCalls([
+				{ toolCallId: 'tc-1', toolName: 'approve', args: { question: 'connect?' } },
+			]),
+		);
+		const first = await makeRuntime(['get_cell']).generate('read my page');
+		const { runId, toolCallId } = first.pendingSuspend![0];
+
+		// The host builds the agent again on resume, with the tools of the new connection.
+		generateText
+			.mockResolvedValueOnce(
+				makeGenerateWithToolCalls([
+					{
+						toolCallId: 'tc-2',
+						toolName: 'call_tool',
+						args: { tool: 'notion_search', arguments: { id: 'page-1' } },
+					},
+				]),
+			)
+			.mockResolvedValueOnce(makeGenerateSuccess('done'));
+		const resumed = await makeRuntime(['get_cell', 'notion_search']).resume(
+			'generate',
+			{ approved: true },
+			{ runId, toolCallId },
+		);
+
+		const firstResumedCall = JSON.stringify(
+			(generateText.mock.calls[1][0] as { messages: unknown }).messages,
+		);
+		expect(firstResumedCall).toContain('The tool catalog changed');
+		expect(firstResumedCall).toContain('notion_search');
+		expect(resumed.error).toBeUndefined();
+		expect(resumed.toolCalls).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ output: { tool: 'notion_search', input: { id: 'page-1' } } }),
+			]),
+		);
+	});
+
+	it('emits resumed tool-result chunks under the real dispatched tool name for call_tool streams', async () => {
+		const runtime = new AgentRuntime({
+			name: 'test',
+			model: 'openai/gpt-4o-mini',
+			instructions: 'You are a test assistant.',
+			deferredTools: [makeInterruptibleTool()],
+			toolDeferral: { mode: 'tool-catalog' },
+			checkpointStorage: 'memory',
+		});
+
+		streamText.mockReturnValueOnce(
+			makeStreamWithToolCalls([
+				{
+					toolCallId: 'tc-stream-1',
+					toolName: 'call_tool',
+					args: { tool: 'approve', arguments: { question: 'continue?' } },
+				},
+			]),
+		);
+
+		const firstStream = await runtime.stream('needs approval');
+		const firstChunks = await collectChunks(firstStream.stream);
+		const suspended = firstChunks.find((chunk) => chunk.type === 'tool-call-suspended');
+		expect(suspended).toMatchObject({ toolName: 'approve', input: { question: 'continue?' } });
+
+		streamText.mockReturnValueOnce(makeStreamSuccess('approved'));
+		const resumedStream = await runtime.resume(
+			'stream',
+			{ approved: true },
+			{ runId: firstStream.runId, toolCallId: 'tc-stream-1' },
+		);
+		const resumedChunks = await collectChunks(resumedStream.stream);
+		const toolResult = resumedChunks.find((chunk) => chunk.type === 'tool-result');
+		expect(toolResult).toMatchObject({
+			toolCallId: 'tc-stream-1',
+			toolName: 'approve',
+			output: { approved: true },
+		});
 	});
 
 	it('persists dynamic suspension state privately and validates resume before claiming', async () => {
@@ -5123,6 +5227,7 @@ describe('AgentRuntime — deferred tool loading', () => {
 			],
 		});
 		const callCall = result.toolCalls?.find((toolCall) => toolCall.tool === 'call_tool');
+		expect(callCall?.dispatchedTool).toBe('deferred_capability');
 		expect(callCall?.output).toEqual({ ran: true });
 
 		const generateTextCalls = generateText.mock.calls as Array<
@@ -9421,6 +9526,92 @@ describe('AgentRuntime — observation log jobs', () => {
 		expect(lockedScope).toEqual({ resourceId: 'resource-1', threadId: 'thread-1' });
 		expect(typeof lockOptions.holderId).toBe('string');
 		expect(typeof lockOptions.ttlMs).toBe('number');
+	});
+
+	describe('memory clock', () => {
+		const PINNED = new Date('2025-03-01T09:00:00.000Z');
+
+		/** Runs one turn that writes a message, an observation and an episodic entry. */
+		async function runMemoryTurn(memoryClock?: () => Date) {
+			generateText
+				.mockResolvedValueOnce(
+					makeGenerateWithToolCall('tc-memory', 'flag_memory', {
+						content: 'User chose Postgres for memory storage.',
+						evidence: 'Please remember the Postgres decision.',
+						kind: 'decision',
+					}),
+				)
+				.mockResolvedValueOnce(makeGenerateSuccess('Remembered response'));
+			embed.mockResolvedValue({ embedding: [1, 0], usage: { tokens: 1 } });
+			embedMany.mockResolvedValue({ embeddings: [[1, 0]], usage: { tokens: 1 } });
+			const memory = new InMemoryMemory(memoryClock ? { clock: memoryClock } : {});
+			await memory.saveThread({ id: 'thread-1', resourceId: 'resource-1' });
+			const runtime = new AgentRuntime({
+				name: 'observing-agent',
+				model: 'openai/gpt-4o-mini',
+				instructions: 'You are a test assistant.',
+				memory,
+				...(memoryClock ? { memoryClock } : {}),
+				observationalMemory: {
+					observerThresholdTokens: 1,
+					reflectorThresholdTokens: 10_000,
+					observationLogTailLimit: 20,
+					observe: async () =>
+						await Promise.resolve('* CRITICAL (14:30) User chose Postgres for memory storage.'),
+					reflect: async () => await Promise.resolve('{"drop":[],"merge":[]}'),
+				},
+				episodicMemory: { embedder: { specificationVersion: 'v2' } as never },
+			});
+			await runtime.generate('Please remember the Postgres decision.', {
+				persistence: { threadId: 'thread-1', resourceId: 'resource-1' },
+			});
+			await runtime.dispose();
+
+			const entries = await memory.episodic.searchEntries(
+				{ resourceId: 'resource-1', threadId: 'thread-1' },
+				'Postgres storage',
+				{ queryEmbedding: [1, 0] },
+			);
+			const sources = await memory.episodic.getEntrySources(entries.map((entry) => entry.id));
+			const messages = await memory.getMessages('thread-1', { resourceId: 'resource-1' });
+			const observations = await memory.getActiveObservationLog({
+				observationScopeId: 'thread-1',
+			});
+			return [
+				...messages.map((message) => new Date(message.createdAt)),
+				...observations.map((observation) => observation.createdAt),
+				...entries.flatMap((entry) => [entry.createdAt, entry.lastSeenAt ?? entry.createdAt]),
+				...sources.map((source) => source.createdAt),
+			];
+		}
+
+		/** Reads the pinned date and moves on in real time, as the eval clock does. */
+		function advancingClock(start: Date): () => Date {
+			const startedAt = Date.now();
+			return () => new Date(start.getTime() + (Date.now() - startedAt));
+		}
+
+		it('dates messages, observations and episodic memory with the memory clock', async () => {
+			const dates = await runMemoryTurn(advancingClock(PINNED));
+
+			expect(dates.length).toBeGreaterThanOrEqual(6);
+			for (const date of dates) {
+				expect(date.getTime()).toBeGreaterThanOrEqual(PINNED.getTime());
+				expect(date.getTime()).toBeLessThan(PINNED.getTime() + 60 * 60_000);
+			}
+		});
+
+		it('dates memory with the real clock when no memory clock is set', async () => {
+			const before = Date.now();
+			const dates = await runMemoryTurn();
+
+			expect(dates.length).toBeGreaterThanOrEqual(6);
+			for (const date of dates) {
+				expect(date.getTime()).toBeGreaterThanOrEqual(before);
+				// Message times can run a few ms ahead: the list keeps them strictly ordered.
+				expect(date.getTime()).toBeLessThan(Date.now() + 60_000);
+			}
+		});
 	});
 
 	it('serializes episodic memory tasks for one resource across threads', async () => {
