@@ -28,8 +28,6 @@ Extends Reka UI `NumberFieldRootProps` (except `formatOptions`, derived from `pr
 - `disabled?: boolean` - Disables the field. Default: `false`
 - `placeholder?: string` - Placeholder when empty (pass an i18n string from the consumer).
 - `align?: 'start' | 'end'` - Aligns the value and the placeholder. `end` also uses tabular digits. Default: `'start'`
-- `clearable?: boolean` - Shows a clear button while the field has a value and is not disabled or readonly. A click empties the field (`undefined`) and keeps the focus. Default: `false`
-- `clearLabel?: string` - Accessible name and tooltip of the clear button. Default: "Clear" from the design-system locale.
 - Also forwards Reka form/field props: `id`, `name`, `required`, `readonly`, `locale`, `disableWheelChange`, `invertWheelChange`.
 
 **Events**
@@ -51,7 +49,7 @@ Same contract as `N8nInput`, so `ParameterInput` can programmatically focus, blu
 **Slots**
 
 - `prefix` - Content shown before the number, e.g. a currency symbol.
-- `suffix` - Content shown after the number, e.g. a unit. The caller decides when it shows.
+- `suffix` - Content shown after the number, e.g. a unit or a button. The caller decides when it shows.
 - `increment` - Fully custom increment control. Scope: `{ ui: { class } }`. Default: button with plus/chevron icon.
 - `decrement` - Fully custom decrement control. Scope: `{ ui: { class } }`. Default: button with minus/chevron icon.
 

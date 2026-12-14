@@ -18,7 +18,6 @@ import type {
 	InputNumberSlots,
 	InputNumberExposed,
 } from './InputNumber.types';
-import InputNumberClearButton from './InputNumberClearButton.vue';
 
 defineOptions({ name: 'N8nInputNumber', inheritAttrs: false });
 
@@ -50,10 +49,7 @@ const props = withDefaults(defineProps<InputNumberProps>(), {
 	stepSnapping: false,
 	useGrouping: false,
 	align: 'start',
-	clearable: false,
 });
-
-const clearLabelText = computed(() => props.clearLabel ?? t('nds.inputNumber.clear'));
 
 const isControlsRight = computed(() => props.controls && props.controlsPosition === 'right');
 const isControlsBoth = computed(() => props.controls && props.controlsPosition === 'both');
@@ -230,8 +226,6 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 			<slot name="suffix" />
 		</span>
 
-		<InputNumberClearButton v-if="clearable" :label="clearLabelText" />
-
 		<NumberFieldIncrement v-if="isControlsBoth" as-child>
 			<slot name="increment" :ui="{ class: [$style.button, $style.buttonIncrement].join(' ') }">
 				<button
@@ -345,24 +339,21 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 	font-variant-numeric: tabular-nums;
 }
 
-.prefix {
-	display: flex;
-	align-items: center;
-	flex-shrink: 0;
-	padding-left: var(--input--padding);
-	color: var(--color--text--shade-1);
-	opacity: 0.7;
-}
-
+.prefix,
 .suffix {
 	display: flex;
 	align-items: center;
 	flex-shrink: 0;
-	padding-right: var(--input--padding);
-	font-size: var(--input--font-size);
-	white-space: nowrap;
-	color: var(--color--text--tint-1);
+	color: var(--color--text--shade-1);
 	opacity: 0.7;
+}
+
+.prefix {
+	padding-left: var(--input--padding);
+}
+
+.suffix {
+	padding-right: var(--input--padding);
 }
 
 .button {

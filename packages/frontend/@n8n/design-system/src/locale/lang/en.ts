@@ -41,7 +41,6 @@ export default {
 	'nds.select.noResults': 'No results found',
 	'nds.inputNumber.increase': 'Increase',
 	'nds.inputNumber.decrease': 'Decrease',
-	'nds.inputNumber.clear': 'Clear',
 	'resizeWrapper.resize': 'Resize',
 	'resizeWrapper.drag': 'Drag',
 	'notice.showMore': 'Show more',

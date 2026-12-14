@@ -425,62 +425,6 @@ describe('components/N8nInputNumber', () => {
 		});
 	});
 
-	describe('clearable', () => {
-		async function hoverTooltipTrigger(element: Element) {
-			const now = Date.now();
-			await vi.waitUntil(() => Date.now() > now, { interval: 1 });
-			element.dispatchEvent(
-				new PointerEvent('pointermove', {
-					bubbles: true,
-					cancelable: true,
-					pointerType: 'mouse',
-					clientX: 100,
-					clientY: 100,
-				}),
-			);
-		}
-
-		test.each([
-			['clearable is not set', { modelValue: 5 }],
-			['the field is empty', { clearable: true }],
-			['the field is disabled', { clearable: true, modelValue: 5, disabled: true }],
-			['the field is readonly', { clearable: true, modelValue: 5, readonly: true }],
-		])('should not render a clear button when %s', (_, props) => {
-			const wrapper = render(InputNumber, { props: { controls: false, ...props } });
-			expect(wrapper.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
-		});
-
-		it('should empty the field and keep the focus on clear', async () => {
-			const wrapper = render(InputNumber, {
-				props: { modelValue: 5, clearable: true, controls: false },
-			});
-			const input = wrapper.container.querySelector('input');
-			const button = wrapper.getByRole('button', { name: 'Clear' });
-			expect(button).toHaveAttribute('tabindex', '-1');
-
-			await userEvent.click(button);
-
-			expect(wrapper.emitted('update:modelValue')).toEqual([[undefined]]);
-			expect(input).toHaveValue('');
-			expect(document.activeElement).toBe(input);
-		});
-
-		it('should use clearLabel for the accessible name and the tooltip', async () => {
-			const wrapper = render(InputNumber, {
-				props: { modelValue: 5, clearable: true, clearLabel: 'Remove limit', controls: false },
-			});
-			const button = wrapper.getByRole('button', { name: 'Remove limit' });
-
-			await hoverTooltipTrigger(button);
-
-			await waitFor(() => {
-				expect(document.querySelector('[data-dismissable-layer]')).toHaveTextContent(
-					'Remove limit',
-				);
-			});
-		});
-	});
-
 	describe('precision', () => {
 		it('should format value with precision', () => {
 			const wrapper = render(InputNumber, {

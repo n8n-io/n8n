@@ -411,11 +411,6 @@ vueRuleTester.run('no-direct-component-imports templates', NoDirectComponentImpo
 			code: "<script>import { RadioGroupRoot, injectRadioGroupRootContext } from 'reka-ui';</script>",
 		},
 		{
-			name: 'reka number field context in the allowed wrapper path',
-			filename: wrapperFile('components/N8nInputNumber', 'InputNumberClearButton.vue'),
-			code: "<script>import { injectNumberFieldRootContext } from 'reka-ui';</script>",
-		},
-		{
 			name: 'named import in the allowed wrapper path',
 			filename: paginationWrapper,
 			code: "<script>import { PaginationRoot } from 'reka-ui';</script>",
