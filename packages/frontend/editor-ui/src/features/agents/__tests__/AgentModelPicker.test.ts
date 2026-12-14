@@ -1,7 +1,7 @@
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { configure, screen, waitFor, within } from '@testing-library/vue';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import AgentModelPicker from '../components/model-picker/AgentModelPicker.vue';
@@ -15,6 +15,23 @@ import type { AgentModelOption, AgentModelsByProvider } from '../model-providers
 import { AI_GATEWAY_MANAGED_TAG, type AgentCatalogModel } from '@n8n/api-types';
 
 configure({ testIdAttribute: 'data-testid' });
+
+// The real form brings the credential editor. This one saves at once.
+vi.mock('../components/model-picker/ModelPickerCredentialForm.vue', async () => {
+	const { defineComponent, h } = await import('vue');
+	return {
+		// The picker loads the form with defineAsyncComponent, which reads `default` of an ES module.
+		__esModule: true,
+		default: defineComponent({
+			props: { provider: { type: String, required: true }, projectId: String },
+			emits: ['created'],
+			setup(props, { emit, expose }) {
+				expose({ save: () => emit('created', { id: `new-${props.provider}` }), isSaving: false });
+				return () => h('div', { 'data-testid': 'credential-form' }, props.provider);
+			},
+		}),
+	};
+});
 
 function model(overrides: Partial<ModelPickerModel> & { id: string }): ModelPickerModel {
 	const provider = overrides.provider ?? 'openai';
@@ -323,5 +340,60 @@ describe('AgentModelPicker', () => {
 		await user.keyboard('{ArrowDown}{Enter}');
 
 		expect(emitted('selectCredential')).toEqual([['openai', 'openai-1']]);
+	});
+
+	it('should create a credential for a provider that the user chooses, then show the models again', async () => {
+		const user = userEvent.setup();
+		const { emitted } = renderComponent({
+			props: { models: [], selected: null, canCreateCredential: true, projectId: 'project-1' },
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByRole('button', { name: /Create credential/ }));
+
+		await user.type(
+			await within(dialog).findByTestId('agent-model-picker-provider-search'),
+			'anthr',
+		);
+		await user.keyboard('{Enter}');
+		expect(await within(dialog).findByTestId('credential-form')).toHaveTextContent('anthropic');
+
+		await user.click(within(dialog).getByTestId('agent-model-picker-credential-save'));
+
+		expect(emitted('credentialCreated')).toEqual([['anthropic', 'new-anthropic']]);
+		expect(within(dialog).getByTestId('agent-model-picker-empty')).toBeVisible();
+	});
+
+	it('should create a credential for the provider of the selected model from the trigger', async () => {
+		const user = userEvent.setup();
+		const { emitted } = renderComponent({
+			props: {
+				models,
+				selected: option('openai', { id: 'gpt-mini' }),
+				credentialName: 'Gateway credits',
+				providers,
+				canCreateCredential: true,
+			},
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-credential'));
+		await user.click(await screen.findByRole('menuitem', { name: /Create credential/ }));
+		const dialog = await screen.findByRole('dialog');
+		expect(await within(dialog).findByTestId('credential-form')).toHaveTextContent('openai');
+
+		await user.click(within(dialog).getByTestId('agent-model-picker-credential-save'));
+
+		expect(emitted('credentialCreated')).toEqual([['openai', 'new-openai']]);
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+	});
+
+	it('should not offer to create a credential without permission', async () => {
+		const user = userEvent.setup();
+		renderComponent({ props: { models: [], selected: null } });
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		expect(within(dialog).queryByRole('button', { name: /Create credential/ })).toBeNull();
 	});
 });

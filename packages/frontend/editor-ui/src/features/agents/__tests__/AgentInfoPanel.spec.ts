@@ -10,6 +10,7 @@ import type { AgentJsonConfig } from '../types';
 
 const ensureLoadedMock = vi.fn();
 const selectCredentialMock = vi.fn();
+const fetchUsableCredentialsMock = vi.fn();
 // Reactive holder mirroring the real composable, whose verified-default cache
 // is a ref that updates when the backend response lands — watch getters that
 // call the mock must re-run when tests change the value.
@@ -204,6 +205,15 @@ vi.mock('@/features/credentials/credentials.store', () => ({
 	useCredentialsStore: () => ({
 		getCredentialById: (id: string) =>
 			missingCredentialIds.has(id) ? undefined : { id, name: `Credential ${id}` },
+		fetchUsableCredentials: fetchUsableCredentialsMock,
+	}),
+}));
+
+vi.mock('@/features/collaboration/projects/projects.store', () => ({
+	useProjectsStore: () => ({
+		currentProject: { id: 'project-1', scopes: ['credential:create'] },
+		personalProject: null,
+		myProjects: [],
 	}),
 }));
 
@@ -219,10 +229,12 @@ vi.mock('../components/model-picker/AgentModelPicker.vue', () => ({
 			providers: { type: null, default: null },
 			gatewayBalance: { type: null, default: undefined },
 			defaultModelKey: { type: null, default: undefined },
+			canCreateCredential: { type: Boolean, default: false },
+			projectId: { type: null, default: undefined },
 			isLoading: { type: Boolean, default: false },
 			disabled: { type: Boolean, default: false },
 		},
-		emits: ['change', 'select-credential'],
+		emits: ['change', 'select-credential', 'credential-created'],
 	},
 }));
 
@@ -895,6 +907,27 @@ describe('AgentInfoPanel with the model picker flag', () => {
 
 		expect(selectCredentialMock).toHaveBeenCalledExactlyOnceWith('anthropic', 'credential-2');
 		expect(wrapper.emitted('update:config')?.at(-1)?.[0]).toEqual({ credential: 'credential-2' });
+	});
+
+	it('fetches the credentials, then saves a credential that the user creates in the picker', async () => {
+		pickerFlag.value = true;
+		const wrapper = mountModelPanel(config);
+		const picker = wrapper.findComponent({ name: 'AgentModelPicker' });
+		expect(picker.props('canCreateCredential')).toBe(true);
+		expect(picker.props('projectId')).toBe('project-1');
+
+		picker.vm.$emit('credential-created', 'anthropic', 'credential-3');
+		await vi.waitFor(() => expect(selectCredentialMock).toHaveBeenCalled());
+
+		expect(fetchUsableCredentialsMock).toHaveBeenCalledWith({
+			projectId: 'project-1',
+			forAgent: true,
+		});
+		expect(fetchUsableCredentialsMock.mock.invocationCallOrder[0]).toBeLessThan(
+			selectCredentialMock.mock.invocationCallOrder[0],
+		);
+		expect(selectCredentialMock).toHaveBeenCalledExactlyOnceWith('anthropic', 'credential-3');
+		expect(wrapper.emitted('update:config')?.at(-1)?.[0]).toEqual({ credential: 'credential-3' });
 	});
 
 	it('marks the credential as missing only when the agent has no bound credential', () => {

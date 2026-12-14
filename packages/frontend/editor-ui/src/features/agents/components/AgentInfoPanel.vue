@@ -42,6 +42,8 @@ import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { getAiGatewayBalancePill } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { getResourcePermissions } from '@n8n/permissions';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 
 const props = withDefaults(
 	defineProps<{
@@ -342,6 +344,28 @@ function onSelectCredential(provider: AgentModelProvider, credentialId: string |
 	}
 }
 
+const projectsStore = useProjectsStore();
+const canCreateCredential = computed(() => {
+	const project = [
+		projectsStore.currentProject,
+		projectsStore.personalProject,
+		...projectsStore.myProjects,
+	].find((candidate) => candidate?.id === projectId.value);
+	return !!getResourcePermissions(project?.scopes).credential.create;
+});
+
+/** The picker reads the usable credentials, which only a fetch writes. Fetch them before the selection. */
+async function onCredentialCreated(provider: AgentModelProvider, credentialId: string) {
+	try {
+		await (projectId.value
+			? credentialsStore.fetchUsableCredentials({ projectId: projectId.value, forAgent: true })
+			: credentialsStore.refreshUsableCredentials());
+	} catch (error) {
+		showError(error, i18n.baseText('agents.builder.credentials.refreshError'));
+	}
+	onSelectCredential(provider, credentialId);
+}
+
 const instructions = ref(props.config?.instructions ?? '');
 const instructionsEditor = ref<InstanceType<typeof N8nMarkdownEditor>>();
 const modelSelector = ref<InstanceType<typeof AgentModelSelector>>();
@@ -408,10 +432,13 @@ defineExpose({ focusInstructions, focusModel });
 						:providers="pickerProviders"
 						:gateway-balance="gatewayBalance"
 						:default-model-key="defaultModelKey"
+						:can-create-credential="canCreateCredential"
+						:project-id="projectId"
 						:is-loading="isLoading"
 						data-testid="agent-model-picker"
 						@change="onModelChange"
 						@select-credential="onSelectCredential"
+						@credential-created="onCredentialCreated"
 					/>
 					<AgentModelSelector
 						v-else
