@@ -13,7 +13,7 @@ import {
 	BINARY_MIME_TYPE,
 	compareRevisions,
 	getRevisionFile,
-	sheetBinaryToArrayOfArrays,
+	sheetBinaryToArrayOfArraysInWorker,
 } from './GoogleSheetsTrigger.utils';
 import { GOOGLE_DRIVE_FILE_URL_REGEX, GOOGLE_SHEETS_SHEET_URL_REGEX } from '../constants';
 import { GoogleSheet } from './v2/helpers/GoogleSheet';
@@ -450,6 +450,15 @@ export class GoogleSheetsTrigger implements INodeType {
 
 			const previousRevision = workflowStaticData.lastRevision as number;
 			const previousRevisionLink = workflowStaticData.lastRevisionLink as string;
+			let nextRevision: number | undefined;
+			let nextRevisionLink: string | undefined;
+
+			const commitRevisionState = () => {
+				if (this.getMode() !== 'manual' && nextRevision !== undefined) {
+					workflowStaticData.lastRevision = nextRevision;
+					workflowStaticData.lastRevisionLink = nextRevisionLink;
+				}
+			};
 
 			if (event !== 'rowAdded') {
 				let pageToken;
@@ -497,12 +506,11 @@ export class GoogleSheetsTrigger implements INodeType {
 						const lastRevision = +revisions[revisions.length - 1].id;
 						if (lastRevision <= previousRevision) {
 							return null;
-						} else {
-							if (this.getMode() !== 'manual') {
-								workflowStaticData.lastRevision = lastRevision;
-								workflowStaticData.lastRevisionLink =
-									revisions[revisions.length - 1].exportLinks[BINARY_MIME_TYPE];
-							}
+						} else if (this.getMode() !== 'manual') {
+							// Defer saving the new revision until the diff succeeds so a failed
+							// download, oversize file, or parse timeout does not drop changes.
+							nextRevision = lastRevision;
+							nextRevisionLink = revisions[revisions.length - 1].exportLinks[BINARY_MIME_TYPE];
 						}
 					}
 				} while (pageToken);
@@ -640,6 +648,7 @@ export class GoogleSheetsTrigger implements INodeType {
 
 				if (previousRevision === undefined) {
 					if (currentData.length === 0) {
+						commitRevisionState();
 						return [[]];
 					}
 					const zeroBasedKeyRow = keyRow - 1;
@@ -653,6 +662,7 @@ export class GoogleSheetsTrigger implements INodeType {
 						returnData = arrayOfArraysToJson(currentData, columns);
 					}
 
+					commitRevisionState();
 					if (Array.isArray(returnData) && returnData.length !== 0 && this.getMode() === 'manual') {
 						return [this.helpers.returnJsonArray(returnData)];
 					} else {
@@ -667,11 +677,13 @@ export class GoogleSheetsTrigger implements INodeType {
 				);
 
 				const previousRevisionSheetData =
-					sheetBinaryToArrayOfArrays(
+					(await sheetBinaryToArrayOfArraysInWorker(
+						this.getNode(),
 						previousRevisionBinaryData,
 						sheetName,
 						rangeDefinition === 'specifyRangeA1' ? range : undefined,
-					) || [];
+						this.getPollBudgetMs(),
+					)) || [];
 
 				const includeInOutput = this.getNodeParameter('includeInOutput', 'new') as string;
 
@@ -697,6 +709,8 @@ export class GoogleSheetsTrigger implements INodeType {
 						event,
 					);
 				}
+
+				commitRevisionState();
 
 				if (Array.isArray(returnData) && returnData.length !== 0) {
 					return [this.helpers.returnJsonArray(returnData)];

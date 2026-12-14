@@ -1,6 +1,7 @@
 import * as XLSX from '@e965/xlsx';
-import type { IPollFunctions } from 'n8n-workflow';
-import { requestPath, requestUrl } from 'n8n-workflow';
+import type { INode, IPollFunctions } from 'n8n-workflow';
+import { NodeOperationError, requestPath, requestUrl } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
 
 import type { Mock } from 'vitest';
 import {
@@ -9,6 +10,7 @@ import {
 	compareRevisions,
 	getRevisionFile,
 	sheetBinaryToArrayOfArrays,
+	sheetBinaryToArrayOfArraysInWorker,
 } from '../GoogleSheetsTrigger.utils';
 import { apiRequest } from '../v2/transport';
 
@@ -200,6 +202,46 @@ describe('GoogleSheetsTrigger.utils', () => {
 			const result = sheetBinaryToArrayOfArrays(mockBuffer, 'Sheet1', undefined);
 
 			expect(result).toEqual([['Name', 'Age', 'City']]);
+		});
+	});
+
+	describe('sheetBinaryToArrayOfArraysInWorker', () => {
+		const node = mock<INode>();
+
+		it('should reject an oversized revision buffer before spawning a worker', async () => {
+			await expect(
+				sheetBinaryToArrayOfArraysInWorker(node, Buffer.alloc(16), 'Sheet1', undefined, 5_000, 8),
+			).rejects.toMatchObject({
+				message: 'Previous spreadsheet revision is too large to process',
+				description:
+					'The previous revision export (16 bytes) exceeds the 8 bytes limit. Switch "Trigger On" to "Row Added" or reduce the spreadsheet size.',
+			});
+		});
+
+		it('should reject immediately when the poll budget is exhausted', async () => {
+			await expect(
+				sheetBinaryToArrayOfArraysInWorker(node, Buffer.from('x'), 'Sheet1', undefined, 0),
+			).rejects.toThrow(NodeOperationError);
+			await expect(
+				sheetBinaryToArrayOfArraysInWorker(node, Buffer.from('x'), 'Sheet1', undefined, 0),
+			).rejects.toMatchObject({
+				message: 'Timed out while processing previous spreadsheet revision',
+			});
+		});
+
+		it('should surface a NodeOperationError when the worker fails to parse corrupt revision data', async () => {
+			const truncatedZip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]);
+
+			const result = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				truncatedZip,
+				'Sheet1',
+				undefined,
+				5_000,
+			);
+
+			await expect(result).rejects.toBeInstanceOf(NodeOperationError);
+			await expect(result).rejects.toThrow('Failed to parse previous spreadsheet revision:');
 		});
 	});
 

@@ -1,13 +1,20 @@
 import isEqual from 'lodash/isEqual';
 import zip from 'lodash/zip';
-import type { IDataObject, IPollFunctions } from 'n8n-workflow';
+import type { IDataObject, INode, IPollFunctions } from 'n8n-workflow';
 import { NodeOperationError, requestPath, requestUrl } from 'n8n-workflow';
-import * as XLSX from '@e965/xlsx';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 
+import type { RevisionWorkerData, RevisionWorkerResponse } from './GoogleSheetsTrigger.worker';
 import type { SheetDataRow, SheetRangeData } from './v2/helpers/GoogleSheets.types';
 import { apiRequest } from './v2/transport';
 
+export { sheetBinaryToArrayOfArrays } from './GoogleSheetsTrigger.xlsx';
+
 export const BINARY_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const MAX_REVISION_FILE_SIZE_BYTES = 50 * 1024 * 1024;
+export const DEFAULT_REVISION_PARSE_TIMEOUT_MS = 30_000;
 
 type DiffData = Array<{
 	rowIndex: number;
@@ -52,28 +59,115 @@ export async function getRevisionFile(
 		'sheetV2Trigger',
 	);
 
-	return Buffer.from(response.body as string);
+	return Buffer.isBuffer(response.body) ? response.body : Buffer.from(response.body as string);
 }
 
-export function sheetBinaryToArrayOfArrays(
+// Compiled output is `GoogleSheetsTrigger.utils.js`, with
+// `GoogleSheetsTrigger.worker.js` beside it. Under Vitest the source `.ts`
+// runs, whose sibling `.js` is absent, so fall back to the build output
+// (the package is built before tests run). `lastIndexOf` keeps the mapping
+// correct even when a parent directory is also named `nodes`.
+function resolveRevisionWorkerPath() {
+	const { dir } = path.parse(__filename);
+	const sibling = path.join(dir, 'GoogleSheetsTrigger.worker.js');
+	if (existsSync(sibling)) return sibling;
+
+	const marker = `${path.sep}nodes${path.sep}`;
+	const at = dir.lastIndexOf(marker);
+	const distDir = `${dir.slice(0, at)}${path.sep}dist${dir.slice(at)}`;
+	return path.join(distDir, 'GoogleSheetsTrigger.worker.js');
+}
+
+function formatByteSize(bytes: number): string {
+	if (bytes >= 1024 * 1024) {
+		const mb = bytes / (1024 * 1024);
+		return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
+	}
+	return `${bytes} bytes`;
+}
+
+function revisionTooLargeError(node: INode, byteLength: number, maxFileSizeBytes: number) {
+	return new NodeOperationError(node, 'Previous spreadsheet revision is too large to process', {
+		description: `The previous revision export (${formatByteSize(byteLength)}) exceeds the ${formatByteSize(maxFileSizeBytes)} limit. Switch "Trigger On" to "Row Added" or reduce the spreadsheet size.`,
+	});
+}
+
+function revisionTimeoutError(node: INode) {
+	return new NodeOperationError(node, 'Timed out while processing previous spreadsheet revision', {
+		description:
+			'The previous revision took too long to parse within the poll time budget. Narrow the range with "Data Location on Sheet", reduce the spreadsheet size, or switch "Trigger On" to "Row Added".',
+	});
+}
+
+export async function sheetBinaryToArrayOfArraysInWorker(
+	node: INode,
 	data: Buffer,
 	sheetName: string,
 	range: string | undefined,
-) {
-	const workbook = XLSX.read(data, { type: 'buffer', sheets: [sheetName] });
-	const sheet = workbook.Sheets[sheetName];
-	const sheetData: string[][] = sheet['!ref']
-		? XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', range })
-		: [];
+	budgetMs: number = DEFAULT_REVISION_PARSE_TIMEOUT_MS,
+	maxFileSizeBytes: number = MAX_REVISION_FILE_SIZE_BYTES,
+): Promise<string[][]> {
+	if (data.byteLength > maxFileSizeBytes) {
+		throw revisionTooLargeError(node, data.byteLength, maxFileSizeBytes);
+	}
 
-	const lastDataRowIndex = sheetData.reduce((lastRowIndex, row, rowIndex) => {
-		if (row.some((cell) => cell !== '')) {
-			return rowIndex;
-		}
-		return lastRowIndex;
-	}, 0);
+	if (budgetMs <= 0) {
+		throw revisionTimeoutError(node);
+	}
 
-	return sheetData.slice(0, lastDataRowIndex + 1);
+	const worker = new Worker(resolveRevisionWorkerPath(), {
+		workerData: { data, sheetName, range } satisfies RevisionWorkerData,
+	});
+	let timer: NodeJS.Timeout | undefined;
+	let settled = false;
+
+	try {
+		return await new Promise<string[][]>((resolve, reject) => {
+			const finishResolve = (rows: string[][]) => {
+				if (settled) return;
+				settled = true;
+				resolve(rows);
+			};
+			const finishReject = (error: unknown) => {
+				if (settled) return;
+				settled = true;
+				reject(error);
+			};
+
+			timer = setTimeout(() => finishReject(revisionTimeoutError(node)), budgetMs);
+
+			worker.once('message', (response: RevisionWorkerResponse) => {
+				if (response.ok) {
+					finishResolve(response.rows);
+					return;
+				}
+				finishReject(
+					new NodeOperationError(
+						node,
+						`Failed to parse previous spreadsheet revision: ${response.error.message}`,
+					),
+				);
+			});
+			worker.once('error', (error) => {
+				finishReject(new NodeOperationError(node, error));
+			});
+			worker.once('exit', (code) => {
+				if (!settled) {
+					finishReject(
+						new NodeOperationError(
+							node,
+							`Revision parser worker stopped unexpectedly (exit code ${code})`,
+						),
+					);
+				}
+			});
+		});
+	} finally {
+		if (timer) clearTimeout(timer);
+		// Fire-and-forget: tear the thread down without blocking the result or
+		// letting a terminate rejection mask the real outcome.
+		void worker.terminate().catch(() => {});
+	}
 }
 
 export function arrayOfArraysToJson(sheetData: SheetRangeData, columns: SheetDataRow) {

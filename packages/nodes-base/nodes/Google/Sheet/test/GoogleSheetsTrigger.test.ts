@@ -7,7 +7,7 @@ import { mockDeep } from 'vitest-mock-extended';
 
 import { getGoogleAccessToken } from '../../GenericFunctions';
 import { GoogleSheetsTrigger } from '../GoogleSheetsTrigger.node';
-import { BINARY_MIME_TYPE } from '../GoogleSheetsTrigger.utils';
+import { BINARY_MIME_TYPE, MAX_REVISION_FILE_SIZE_BYTES } from '../GoogleSheetsTrigger.utils';
 
 // Mock only the service-account token mint so the service-account branch in the
 // shared transport does not perform real JWT signing / token network calls.
@@ -508,15 +508,17 @@ describe('GoogleSheetsTrigger', () => {
 				'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 			});
 
+			const workflowStaticData = {
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 1,
+				lastRevisionLink: previousExportUrl,
+			};
+
 			const { response } = await testPollingTriggerNode(GoogleSheetsTrigger, {
 				credential: mockDeep(),
 				mode: 'trigger',
-				workflowStaticData: {
-					documentId: 'testDocumentId',
-					sheetId: 1,
-					lastRevision: 1,
-					lastRevisionLink: previousExportUrl,
-				},
+				workflowStaticData,
 				node: {
 					parameters: {
 						authentication: 'serviceAccount',
@@ -547,6 +549,12 @@ describe('GoogleSheetsTrigger', () => {
 					},
 				],
 			]);
+			expect(workflowStaticData).toEqual({
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 2,
+				lastRevisionLink: 'https://example.com/export/current',
+			});
 
 			// (b) Per-call least-privilege confinement: BOTH Drive content-read calls
 			// (the revisions listing + the export download) mint with the broader
@@ -689,6 +697,146 @@ describe('GoogleSheetsTrigger', () => {
 
 			const maxEventLoopDelayMs = eventLoopDelay.max / 1e6;
 			expect(maxEventLoopDelayMs).toBeLessThan(200);
+		}, 15_000);
+
+		it('should reject an oversized revision and preserve the saved revision', async () => {
+			const sheetsScope = nock(baseUrl)
+				.get('/v4/spreadsheets/testDocumentId')
+				.query({ fields: 'sheets.properties' })
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
+				})
+				.get((uri) => uri.startsWith('/v4/spreadsheets/testDocumentId/values/testSheetName!A:ZZZ'))
+				.reply(200, { values: [['name'], ['apple']] });
+			const driveScope = nock(driveBaseUrl)
+				.get('/drive/v3/files/testDocumentId/revisions')
+				.query(true)
+				.reply(200, {
+					revisions: [
+						{
+							id: '2',
+							exportLinks: {
+								[BINARY_MIME_TYPE]:
+									'https://docs.google.com/spreadsheets/export?id=testDocumentId&rev=2',
+							},
+						},
+					],
+				});
+			const exportScope = nock(exportHost)
+				.get(previousExportPath)
+				.query(true)
+				.reply(200, Buffer.alloc(MAX_REVISION_FILE_SIZE_BYTES + 1), {
+					'Content-Type': BINARY_MIME_TYPE,
+				});
+
+			const workflowStaticData = {
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 1,
+				lastRevisionLink: previousExportUrl,
+			};
+			const previousState = { ...workflowStaticData };
+
+			const poll = testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData,
+				node: {
+					parameters: {
+						authentication: 'triggerOAuth2',
+						documentId: 'testDocumentId',
+						sheetName: 1,
+						event: 'anyUpdate',
+						options: { dataLocationOnSheet: null },
+					},
+				},
+			});
+
+			await expect(poll).rejects.toBeInstanceOf(NodeOperationError);
+			await expect(poll).rejects.toMatchObject({
+				message: 'Previous spreadsheet revision is too large to process',
+			});
+
+			sheetsScope.done();
+			driveScope.done();
+			exportScope.done();
+			expect(workflowStaticData).toEqual(previousState);
+		});
+
+		it('should abort parsing when the poll time budget is exceeded and preserve the saved revision', async () => {
+			const rowCount = 25_000;
+			const columnCount = 20;
+			const header = Array.from({ length: columnCount }, (_, col) => `col_${col}`);
+			const previousRows: Array<Array<string | number>> = [header];
+			for (let row = 1; row <= rowCount; row++) {
+				previousRows.push(Array.from({ length: columnCount }, (_, col) => row * 100 + col));
+			}
+			const previousRevisionBuffer = buildPreviousRevisionBuffer(previousRows, true);
+
+			const sheetsScope = nock(baseUrl)
+				.get('/v4/spreadsheets/testDocumentId')
+				.query({ fields: 'sheets.properties' })
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
+				})
+				.get((uri) => uri.startsWith('/v4/spreadsheets/testDocumentId/values/testSheetName!A:ZZZ'))
+				.reply(200, { values: [header, Array.from({ length: columnCount }, (_, col) => col)] });
+			const driveScope = nock(driveBaseUrl)
+				.get('/drive/v3/files/testDocumentId/revisions')
+				.query(true)
+				.reply(200, {
+					revisions: [
+						{
+							id: '2',
+							exportLinks: {
+								[BINARY_MIME_TYPE]:
+									'https://docs.google.com/spreadsheets/export?id=testDocumentId&rev=2',
+							},
+						},
+					],
+				});
+			const exportScope = nock(exportHost)
+				.get(previousExportPath)
+				.query(true)
+				.reply(200, previousRevisionBuffer, {
+					'Content-Type': BINARY_MIME_TYPE,
+				});
+
+			const workflowStaticData = {
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 1,
+				lastRevisionLink: previousExportUrl,
+			};
+			const previousState = { ...workflowStaticData };
+
+			const start = Date.now();
+			const poll = testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData,
+				pollBudgetMs: 25,
+				node: {
+					parameters: {
+						authentication: 'triggerOAuth2',
+						documentId: 'testDocumentId',
+						sheetName: 1,
+						event: 'anyUpdate',
+						options: { dataLocationOnSheet: null },
+					},
+				},
+			});
+
+			await expect(poll).rejects.toBeInstanceOf(NodeOperationError);
+			await expect(poll).rejects.toMatchObject({
+				message: 'Timed out while processing previous spreadsheet revision',
+			});
+			expect(Date.now() - start).toBeLessThan(2000);
+
+			sheetsScope.done();
+			driveScope.done();
+			exportScope.done();
+			expect(workflowStaticData).toEqual(previousState);
 		}, 15_000);
 	});
 
