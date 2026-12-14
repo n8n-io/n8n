@@ -1,6 +1,7 @@
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createTestingPinia } from '@pinia/testing';
+import { flushPromises } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 
 import { EMPTY_ASSISTANT_MENTION_COUNTS } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
@@ -34,7 +35,13 @@ function sending(text: string, extra: { isFirstMessage?: boolean; files?: File[]
 
 describe('useAssistantAgentMessageTelemetry', () => {
 	beforeEach(() => {
-		setActivePinia(createTestingPinia({ stubActions: false }));
+		// With loaded preferences, a send reports its telemetry at once.
+		setActivePinia(
+			createTestingPinia({
+				stubActions: false,
+				initialState: { instanceAiSettings: { preferencesLoaded: true } },
+			}),
+		);
 		useRootStore().setInstanceId('instance-1');
 		telemetryTrack.mockReset();
 	});
@@ -54,7 +61,7 @@ describe('useAssistantAgentMessageTelemetry', () => {
 			prefill_type: null,
 			prefill_id: null,
 			prompt_modified: null,
-			approval_mode: 'unavailable',
+			approval_mode: 'manual',
 			mention_counts: EMPTY_ASSISTANT_MENTION_COUNTS,
 			attachment_count: 3,
 			selected_element_count: 1,
@@ -63,20 +70,17 @@ describe('useAssistantAgentMessageTelemetry', () => {
 	});
 
 	test.each([
-		{ available: false, attachesAgent: false, metadata: undefined, expected: 'unavailable' },
-		{ available: true, attachesAgent: false, metadata: undefined, expected: 'auto' },
-		{ available: true, attachesAgent: true, metadata: undefined, expected: 'auto' },
+		{ attachesAgent: false, metadata: undefined, expected: 'auto' },
+		{ attachesAgent: true, metadata: undefined, expected: 'auto' },
 		{
-			available: true,
 			attachesAgent: false,
 			metadata: { instanceAiAgentBuilderTarget: { agentId: 'agent-1', projectId: 'p1' } },
 			expected: 'auto',
 		},
 	])(
 		'reports the approval mode $expected (agent attached: $attachesAgent)',
-		({ available, attachesAgent, metadata, expected }) => {
+		({ attachesAgent, metadata, expected }) => {
 			const settingsStore = useInstanceAiSettingsStore();
-			settingsStore.approvalModesAvailable = available;
 			settingsStore.approvalMode = 'auto';
 			useAssistantAgentThreadsStore().openedThreads = [
 				{
@@ -102,6 +106,28 @@ describe('useAssistantAgentMessageTelemetry', () => {
 				EVENT,
 				expect.objectContaining({ approval_mode: expected }),
 			);
+		},
+	);
+
+	test.each([
+		{ loads: true, expected: 'auto' },
+		{ loads: false, expected: undefined },
+	])(
+		'waits for the preferences of a message sent before they load (loads: $loads)',
+		async ({ loads, expected }) => {
+			const settingsStore = useInstanceAiSettingsStore();
+			settingsStore.preferencesLoaded = false;
+			vi.mocked(settingsStore.ensurePreferences).mockImplementation(async () => {
+				settingsStore.approvalMode = 'auto';
+				settingsStore.preferencesLoaded = loads;
+			});
+			const telemetry = useAssistantAgentMessageTelemetry('thread-1');
+
+			telemetry.trackSend(sending('Add a Slack tool'));
+			expect(telemetryTrack).not.toHaveBeenCalled();
+			await flushPromises();
+
+			expect(telemetryTrack.mock.calls[0][1].approval_mode).toBe(expected);
 		},
 	);
 

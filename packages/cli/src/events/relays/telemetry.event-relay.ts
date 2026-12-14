@@ -3261,8 +3261,11 @@ export class TelemetryEventRelay extends EventRelay {
 		targetUserOldStatus,
 		migrationStrategy,
 		targetUserId,
+		targetUserKind,
 		migrationUserId,
 	}: RelayEventMap['user-deleted']) {
+		// Telemetry of service accounts has its own ticket.
+		if (targetUserKind === 'service') return;
 		this.telemetry.track('User deleted user', {
 			// A system deletion, for example by SCIM, has no acting user.
 			// RudderStack then gets the event under the instance id, PostHog
