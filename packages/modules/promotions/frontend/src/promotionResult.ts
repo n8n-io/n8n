@@ -1,13 +1,11 @@
-import type { PromotedResult } from '@n8n/api-types';
 import type { I18nClass } from '@n8n/i18n';
 import { h, type VNode } from 'vue';
 
-import type { AppliedResult } from './promotions.types';
+import type { AppliedResult, PromotedResult } from './promotions.types';
 
-type PromoteOutcome = Pick<PromotedResult, 'git' | 'review' | 'warnings'>;
-type PromoteWarning = NonNullable<PromoteOutcome['warnings']>[number];
+type PromoteWarning = NonNullable<PromotedResult['warnings']>[number];
 
-export type WarningSegment = { kind: 'text'; text: string } | { kind: 'link'; url: string };
+type WarningSegment = { kind: 'text'; text: string } | { kind: 'link'; url: string };
 
 /** Returns the URL when it uses http or https. */
 export function httpUrl(value: string | undefined): string | undefined {
@@ -21,10 +19,7 @@ export function httpUrl(value: string | undefined): string | undefined {
 }
 
 /** Renders the translated sentence when the warning has a safe link. */
-export function warningSegments(
-	warning: PromoteWarning,
-	reviewNotRecorded: string,
-): WarningSegment[] {
+function warningSegments(warning: PromoteWarning, reviewNotRecorded: string): WarningSegment[] {
 	const url = httpUrl(warning.linkUrl);
 	if (!url) return [{ kind: 'text', text: warning.message }];
 	const [before, after = ''] = reviewNotRecorded.split('%%url%%');
@@ -35,33 +30,81 @@ export function warningSegments(
 	];
 }
 
+// Toasts give links the text color, so the underline is the only cue that the text is a link.
 const externalLink = (href: string, label: string) =>
-	h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, label);
+	h(
+		'a',
+		{ href, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'underline' } },
+		label,
+	);
 
-/** Toast body for a selection promote. A link or a warning keeps the toast open. */
+/** How many confirmed dependencies a Promote left out. Empty when it left out none. */
+function notIncludedNote(
+	i18n: I18nClass,
+	{ missingDependencies }: Pick<PromotedResult, 'missingDependencies'>,
+): string {
+	const count = missingDependencies.length;
+	return count > 0
+		? i18n.baseText('promotions.result.notIncluded', {
+				adjustToNumber: count,
+				interpolate: { count: String(count) },
+			})
+		: '';
+}
+
+/**
+ * Toast options for a promoted result. Warnings keep the toast open. A merge request link uses
+ * the standard duration.
+ */
 export function promoteSuccessToast(
-	result: PromoteOutcome,
-	text: { pushed: string; viewMergeRequest: string; reviewNotRecorded: string },
-): { message: string | VNode; duration?: 0 } {
+	i18n: I18nClass,
+	result: PromotedResult,
+	title: string,
+	environmentName?: string,
+): {
+	title: string;
+	type: 'success' | 'warning';
+	message: string | VNode;
+	duration?: 0;
+} {
 	const warnings = result.warnings ?? [];
+	const type = warnings.length > 0 ? 'warning' : 'success';
+	const pushed = environmentName
+		? i18n.baseText('promotions.result.pushed', {
+				interpolate: { environment: environmentName },
+			})
+		: '';
+	const notIncluded = notIncludedNote(i18n, result);
 	const mergeRequestUrl = httpUrl(result.review?.webUrl);
-	if (!mergeRequestUrl && warnings.length === 0) return { message: text.pushed };
+	if (!mergeRequestUrl && warnings.length === 0) {
+		return { title, type, message: [pushed, notIncluded].filter(Boolean).join(' ') };
+	}
 
+	const mergeRequest = i18n.baseText('promotions.result.toast.mergeRequest');
+	const [before, after = ''] = i18n
+		.baseText('promotions.result.toast.mergeRequestOpened')
+		.split('%%url%%');
+	const reviewNotRecorded = i18n.baseText('promotions.result.toast.reviewNotRecorded');
 	const summary = mergeRequestUrl
-		? externalLink(mergeRequestUrl, text.viewMergeRequest)
-		: text.pushed;
+		? [before, externalLink(mergeRequestUrl, mergeRequest), after]
+		: [pushed];
 	return {
+		title,
+		type,
 		message: h('div', [
-			h('div', [summary]),
-			...warnings.map((warning) => h('div', warningNodes(warning, text.reviewNotRecorded))),
+			h('div', summary),
+			...(notIncluded ? [h('div', notIncluded)] : []),
+			...warnings.map((warning) =>
+				h('div', warningNodes(warning, reviewNotRecorded, mergeRequest)),
+			),
 		]),
-		duration: 0,
+		...(warnings.length > 0 ? { duration: 0 as const } : {}),
 	};
 }
 
-const warningNodes = (warning: PromoteWarning, reviewNotRecorded: string) =>
+const warningNodes = (warning: PromoteWarning, reviewNotRecorded: string, linkLabel: string) =>
 	warningSegments(warning, reviewNotRecorded).map((segment) =>
-		segment.kind === 'link' ? externalLink(segment.url, segment.url) : segment.text,
+		segment.kind === 'link' ? externalLink(segment.url, linkLabel) : segment.text,
 	);
 
 /**
@@ -108,4 +151,18 @@ export function withFolderNotes(
 		);
 	}
 	return notes.join(' ');
+}
+
+/** How many confirmed dependencies are still missing after an Apply. Empty when none is. */
+export function stillMissingNote(
+	i18n: I18nClass,
+	{ missingDependencies }: Pick<AppliedResult, 'missingDependencies'>,
+): string {
+	const count = missingDependencies.length;
+	return count > 0
+		? i18n.baseText('promotions.applied.stillMissing', {
+				adjustToNumber: count,
+				interpolate: { count: String(count) },
+			})
+		: '';
 }

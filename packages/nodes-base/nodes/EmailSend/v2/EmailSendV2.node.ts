@@ -22,7 +22,7 @@ export const versionDescription: INodeTypeDescription = {
 	icon: 'node:send-mail',
 	iconColor: 'black',
 	group: ['output'],
-	version: [2, 2.1],
+	version: [2, 2.1, 2.2],
 	description: 'Sends an email using SMTP protocol',
 	annotations: { effect: 'write', destructive: false, idempotent: false },
 	defaults: {

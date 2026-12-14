@@ -1,6 +1,6 @@
 {
   "name": "@n8n/ai-utilities",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Utilities for building AI nodes in n8n",
   "types": "dist/esm/index.d.ts",
   "module": "dist/esm/index.js",
@@ -25,8 +25,14 @@
       "fromai-helpers": [
         "dist/esm/utils/fromai-helpers.d.ts"
       ],
+      "follow-redirects": [
+        "dist/esm/utils/follow-redirects.d.ts"
+      ],
       "http-proxy-agent": [
         "dist/esm/utils/http-proxy-agent.d.ts"
+      ],
+      "failed-attempt-handler": [
+        "dist/esm/utils/failed-attempt-handler/n8nDefaultFailedAttemptHandler.d.ts"
       ],
       "refreshing-auth-fetch": [
         "dist/esm/utils/refreshing-auth-fetch.d.ts"
@@ -89,6 +95,16 @@
       "types": "./dist/esm/utils/fromai-helpers.d.ts",
       "import": "./dist/esm/utils/fromai-helpers.js",
       "require": "./dist/cjs/utils/fromai-helpers.js"
+    },
+    "./failed-attempt-handler": {
+      "types": "./dist/esm/utils/failed-attempt-handler/n8nDefaultFailedAttemptHandler.d.ts",
+      "import": "./dist/esm/utils/failed-attempt-handler/n8nDefaultFailedAttemptHandler.js",
+      "require": "./dist/cjs/utils/failed-attempt-handler/n8nDefaultFailedAttemptHandler.js"
+    },
+    "./follow-redirects": {
+      "types": "./dist/esm/utils/follow-redirects.d.ts",
+      "import": "./dist/esm/utils/follow-redirects.js",
+      "require": "./dist/cjs/utils/follow-redirects.js"
     },
     "./http-proxy-agent": {
       "types": "./dist/esm/utils/http-proxy-agent.d.ts",
@@ -157,23 +173,24 @@
     "dist"
   ],
   "devDependencies": {
+    "@n8n/eslint-config": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
-    "@types/json-schema": "catalog:",
     "@n8n/vitest-config": "workspace:*",
-    "@vitest/coverage-v8": "catalog:",
-    "vite": "catalog:",
-    "vitest": "catalog:",
-    "vitest-mock-extended": "catalog:",
+    "@types/json-schema": "catalog:",
     "@types/lodash": "catalog:",
-    "fast-check": "catalog:",
-    "fast-glob": "catalog:",
-    "tsx": "catalog:",
-    "typescript": "catalog:typescript",
+    "@vitest/coverage-v8": "catalog:",
     "ai": "catalog:",
     "axios": "catalog:",
+    "fast-check": "catalog:",
+    "fast-glob": "catalog:",
     "nock": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:"
+    "oxlint-tsgolint": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:typescript",
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "vitest-mock-extended": "catalog:"
   },
   "dependencies": {
     "@ai-sdk/provider": "catalog:",

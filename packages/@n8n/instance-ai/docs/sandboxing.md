@@ -133,6 +133,11 @@ request.
 The release snapshot packs the workflow SDK and its runtime workspace
 dependencies from the release checkout. Its `package.json` installs these local
 tarballs instead of waiting for the same versions to become available from npm.
+The snapshot context and the n8n image build both include the tarballs and a
+manifest with a SHA-256 digest for each tarball. Daytona stages a new image
+context if the tarball contents change, even when the package version stays the
+same. This does not replace an existing named snapshot.
+
 Run this focused smoke test without the release pipeline or Daytona credentials:
 
 ```sh

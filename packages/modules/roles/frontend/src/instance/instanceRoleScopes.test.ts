@@ -26,6 +26,7 @@ import {
 	resolveOptionState,
 	toggleOptionInGroup,
 	supersedingKey,
+	visibleInstanceScopeGroups,
 	withMandatoryInstanceScopes,
 } from './instanceRoleScopes';
 
@@ -414,6 +415,28 @@ describe('toggleOptionInGroup', () => {
 			expect(getOptionState(afterUncheck, aiAssistantUse.scopes)).toBe('checked');
 		});
 	});
+	it('removes hidden scopes when unchecking a filtered settings bundle while omitting them on check', () => {
+		expect(visibleInstanceScopeGroups()).toBe(INSTANCE_SCOPE_GROUP_LIST);
+
+		const hidden = new Set(['mcpServer']);
+		const settingsGroup = visibleInstanceScopeGroups(hidden).find(
+			(g) => g.resource === 'settings',
+		)!;
+		const manageAllSettings = settingsGroup.options.find((o) => o.key === 'Manage')!;
+
+		const afterCheck = toggleOptionInGroup([], manageAllSettings, settingsGroup.options);
+		expect(afterCheck).not.toContain('mcpServer:manage');
+
+		const roleWithHiddenScope = [...INSTANCE_SCOPE_GROUPS.settings.Manage, 'user:list'];
+		expect(roleWithHiddenScope).toContain('mcpServer:manage');
+
+		const afterUncheck = toggleOptionInGroup(
+			roleWithHiddenScope,
+			manageAllSettings,
+			settingsGroup.options,
+		);
+		expect(afterUncheck).toEqual(['user:list']);
+	});
 });
 
 describe('mandatory instance options', () => {
@@ -586,13 +609,19 @@ describe('system roles', () => {
 		expect(countGrantedInstancePermissions(GLOBAL_ADMIN_SCOPES)).toBe(TOTAL_INSTANCE_PERMISSIONS);
 	});
 
-	it('leaves the options of hidden resources out of both counts', () => {
+	it('leaves the options of hidden resources out of both counts and ignores hidden scopes inside remaining options', () => {
 		const hidden = new Set(['mcpServer']);
 		const mcpServerOptions = Object.keys(INSTANCE_SCOPE_GROUPS.mcpServer).length;
+		const adminWithoutHidden = GLOBAL_ADMIN_SCOPES.filter(
+			(scope) => !scope.startsWith('mcpServer:'),
+		);
 
 		expect(countInstancePermissions()).toBe(TOTAL_INSTANCE_PERMISSIONS);
 		expect(countInstancePermissions(hidden)).toBe(TOTAL_INSTANCE_PERMISSIONS - mcpServerOptions);
 		expect(countGrantedInstancePermissions(GLOBAL_ADMIN_SCOPES, hidden)).toBe(
+			TOTAL_INSTANCE_PERMISSIONS - mcpServerOptions,
+		);
+		expect(countGrantedInstancePermissions(adminWithoutHidden, hidden)).toBe(
 			TOTAL_INSTANCE_PERMISSIONS - mcpServerOptions,
 		);
 	});

@@ -1,9 +1,10 @@
+import type { PromotionBindingConflict } from '@n8n/api-types';
+
 import type { ApplyCheckResult } from './promotions.types';
 
 import { credential, destructiveChange, variable } from './__tests__/bindings.fixtures';
 import {
 	archivedWorkflow,
-	notOnBranchCredential,
 	otherProjectCredential,
 	outsideAccessWorkflow,
 	personalCredential,
@@ -12,6 +13,7 @@ import {
 	targetSelectedWorkflow,
 	unreachableCredential,
 	unreachableWorkflow,
+	unsharedCredential,
 } from './__tests__/missingDependencies.fixtures';
 import { billingPreview, billingResources, resource } from './__tests__/preview.fixtures';
 import {
@@ -19,6 +21,7 @@ import {
 	indexByWorkflow,
 	isWarningDependency,
 	listBlockers,
+	listDependencyBlockers,
 	listOnlyDependencies,
 	crossProjectMoveBlockers,
 	scopeCheck,
@@ -37,6 +40,15 @@ const consumer = (...ids: string[]) => [
 ];
 
 const noSelection: ReadonlySet<string> = new Set();
+
+const forbiddenFolder: Extract<PromotionBindingConflict, { code: 'folder-forbidden' }> = {
+	kind: 'folder',
+	code: 'folder-forbidden',
+	id: 'f1',
+	name: 'Payments',
+	reason: 'create',
+	consumers: [],
+};
 
 const check = (fields: Partial<ApplyCheckResult> = {}): ApplyCheckResult => ({
 	environmentId: 'environment-1',
@@ -89,25 +101,22 @@ describe('promotion operation', () => {
 		});
 	});
 
-	it('should block only the workflows that need a missing binding or moved to another project', () => {
+	it('should block only the workflows that need a missing binding, need a folder that the role cannot write, or moved to another project', () => {
 		const index = indexBlockers(
 			listBlockers(
 				{
 					...check({
 						missingBindings: [{ ...credential, sourceId: 'c1', consumers: consumer('w1') }],
-						conflicts: [{ ...destructiveChange, id: 't1', consumers: consumer('w2') }],
+						conflicts: [
+							{ ...destructiveChange, id: 't1', consumers: consumer('w2') },
+							{ ...forbiddenFolder, consumers: consumer('w5') },
+						],
 						warnings: [
 							{
 								kind: 'variable',
 								code: 'variable-shadowed',
 								name: 'API_URL',
 								scope: { kind: 'global' },
-								consumers: consumer('w3'),
-							},
-							{
-								kind: 'variable',
-								code: 'missing-on-source',
-								name: 'GONE',
 								consumers: consumer('w3'),
 							},
 						],
@@ -124,19 +133,20 @@ describe('promotion operation', () => {
 					movedFolders: [],
 				},
 				[],
-				noSelection,
 			),
 		);
 
-		expect([...index.blocked]).toEqual(['workflow:w1', 'workflow:w4']);
+		expect([...index.blocked]).toEqual(['workflow:w1', 'workflow:w5', 'workflow:w4']);
+		expect(index.byResource.get('folder:f1')?.[0]).toMatchObject({
+			kind: 'conflict',
+			workflowKeys: ['workflow:w5'],
+		});
 		// The tree marks the dependency rows with the same keys as the preview.
 		expect(index.byResource.get('credential:c1')?.[0]).toMatchObject({
 			kind: 'missing',
 			workflowKeys: ['workflow:w1'],
 		});
 		expect(index.byResource.get('variable:global:API_URL')?.[0].kind).toBe('warning');
-		// A reference that is broken on the source instance marks no row.
-		expect([...index.byResource.keys()].filter((key) => key.includes('GONE'))).toEqual([]);
 		// A data table change that removes values needs a confirmation, but does not block.
 		expect(touchesDestructiveChange(index, ['workflow:w2'])).toBe(true);
 		expect(touchesDestructiveChange(index, ['workflow:w1', 'workflow:w3'])).toBe(false);
@@ -158,7 +168,6 @@ describe('promotion operation', () => {
 					],
 				},
 				[],
-				noSelection,
 			),
 		);
 
@@ -197,7 +206,7 @@ describe('promotion operation', () => {
 		const listed = ['workflow:w1', 'workflow:w2', 'workflow:w3'];
 		const project = { id: 'p1', name: 'Billing' };
 		const blockersOf = (conflicts: ApplyCheckResult['conflicts']) =>
-			indexBlockers(listBlockers(check({ conflicts }), listed, noSelection));
+			indexBlockers(listBlockers(check({ conflicts }), listed));
 
 		const tagConflict = blockersOf([
 			{
@@ -215,6 +224,39 @@ describe('promotion operation', () => {
 		expect([...checkNotRun.blocked]).toEqual(listed);
 	});
 
+	it('should block the row of a listed credential that no workflow uses', () => {
+		const preview = billingPreview();
+		const owned = resource({
+			key: 'credential:c9',
+			name: 'CRM key',
+			parentKey: 'project:p1',
+			change: 'added',
+			selectable: true,
+		});
+		const graph = buildSelectionGraph(
+			{ ...preview, resources: [...preview.resources, owned] },
+			'apply',
+		);
+		const own = { ...credential, sourceId: 'c9', consumers: [] };
+		const unlisted = { ...credential, sourceId: 'c99', consumers: [] };
+
+		const scoped = scopeCheck(check({ missingBindings: [own, unlisted] }), graph);
+		const index = indexBlockers(listBlockers(scoped, []));
+
+		expect(scoped.missingBindings).toEqual([own]);
+		expect([...index.blocked]).toEqual(['credential:c9']);
+		expect(index.byResource.get('credential:c9')).toHaveLength(1);
+	});
+
+	it('should not block the row of a missing variable that no workflow uses', () => {
+		const [blocker] = listBlockers(
+			check({ missingBindings: [{ ...variable, consumers: [] }] }),
+			[],
+		);
+
+		expect(blocker.workflowKeys).toEqual([]);
+	});
+
 	it('should ignore the blockers of workflows that the preview does not list', () => {
 		const graph = buildSelectionGraph(billingPreview(), 'apply');
 		// "w99" is unchanged, so the preview does not list it. The check covers it anyway.
@@ -228,57 +270,60 @@ describe('promotion operation', () => {
 					{ ...unreachableCredential, consumers: consumer('w1', 'w99') },
 					{ ...unreachableWorkflow, consumers: consumer('w99') },
 				],
+				conflicts: [
+					{ ...forbiddenFolder, consumers: consumer('w99') },
+					{ ...forbiddenFolder, id: 'f99', consumers: consumer('w99') },
+				],
 			}),
 			graph,
 		);
 
 		expect(scoped.accessRequirements).toEqual([]);
+		// A listed folder keeps its blocker without workflows. An unlisted one has none left.
+		expect(scoped.conflicts).toEqual([{ ...forbiddenFolder, consumers: [] }]);
 		expect(scoped.missingBindings[0].consumers[0].workflows).toEqual([{ id: 'w1', name: 'w1' }]);
 		expect(scoped.missingDependencies).toEqual([
 			{ ...unreachableCredential, consumers: consumer('w1') },
 		]);
 	});
 
-	it('should block the workflows of a missing dependency only when the dependency stops the Apply', () => {
-		const index = indexBlockers(
-			listBlockers(
-				check({
-					missingDependencies: [unreachableCredential, unreachableWorkflow, archivedWorkflow],
-				}),
-				[],
+	it('should not block a workflow for a dependency that only the list of missing dependencies holds', () => {
+		const blockers = listBlockers(
+			check({
+				missingDependencies: [unreachableCredential, unreachableWorkflow, archivedWorkflow],
+			}),
+			[],
+		);
+
+		// The user accepts these dependencies in the confirmation of the Apply.
+		expect(blockers).toEqual([]);
+	});
+
+	it('should block the workflows of a dependency that stops the Apply, and only those', () => {
+		const blockers = listDependencyBlockers(
+			listOnlyDependencies(
+				[
+					// "Invoice reconciliation" (w1) uses a credential that the project cannot use.
+					unsharedCredential,
+					// The Apply continues without these two.
+					{ ...unreachableCredential, id: 'c5', consumers: consumer('w2') },
+					unreachableWorkflow,
+				],
 				noSelection,
 			),
 		);
 
-		// "Invoice reconciliation" (w1) uses the credential. The two sub-workflows stop nothing.
+		expect(blockers).toEqual([
+			{ kind: 'outside', resourceKey: 'credential:c1', workflowKeys: ['workflow:w1'] },
+		]);
+		const index = indexBlockers(blockers);
 		expect([...index.blocked]).toEqual(['workflow:w1']);
-		expect(index.byWorkflow.has('workflow:w3')).toBe(false);
-		expect(index.byResource.get('credential:c1')).toEqual([
-			{
-				kind: 'outside',
-				reason: 'not-on-instance',
-				resourceKey: 'credential:c1',
-				workflowKeys: ['workflow:w1'],
-			},
-		]);
-	});
-
-	it('should give the blocker of a missing dependency the reason of the dependency', () => {
-		const blockers = listBlockers(
-			check({ missingDependencies: [unreachableCredential, notOnBranchCredential] }),
-			[],
-			noSelection,
-		);
-
-		expect(blockers.map(({ kind, reason, resourceKey }) => [kind, reason, resourceKey])).toEqual([
-			['outside', 'not-on-instance', 'credential:c1'],
-			['outside', 'not-on-branch', 'credential:c9'],
-		]);
+		expect(index.byResource.get('credential:c1')).toEqual(blockers);
 	});
 
 	it('should keep a dependency that does not stop the Apply only for the selected workflows, and keep one that stops it whole', () => {
 		// "w1" and "w3" use each dependency. Only the first one stops the Apply.
-		const stops = { ...unreachableCredential, consumers: consumer('w1', 'w3') };
+		const stops = { ...unsharedCredential, consumers: consumer('w1', 'w3') };
 		const accepted = { ...archivedWorkflow, consumers: consumer('w1', 'w3') };
 		const scoped = (selected: string[]) =>
 			scopeNonBlockingToSelection([stops, accepted, unreachableWorkflow], new Set(selected));
@@ -286,6 +331,40 @@ describe('promotion operation', () => {
 		expect(scoped(['workflow:w1', 'workflow:w3'])).toEqual([stops, accepted, unreachableWorkflow]);
 		expect(scoped(['workflow:w1'])).toEqual([stops, { ...accepted, consumers: consumer('w1') }]);
 		expect(scoped([])).toEqual([stops]);
+	});
+
+	it('should block for a dependency with a condition only while the selection matches the condition', () => {
+		// The entry holds while the selection includes "Weekly KPI report" (w3).
+		const missingDependencies = [{ ...targetSelectedWorkflow, blocking: true }];
+		const blocked = (selected: string[]) => [
+			...indexBlockers(
+				listDependencyBlockers(listOnlyDependencies(missingDependencies, new Set(selected))),
+			).blocked,
+		];
+
+		expect(blocked(['workflow:w3'])).toEqual(['workflow:w1']);
+		expect(blocked([])).toEqual([]);
+	});
+
+	it('should mark a shadowed variable as a warning', () => {
+		const blockers = listBlockers(
+			check({
+				warnings: [
+					{
+						kind: 'variable',
+						code: 'variable-shadowed',
+						name: 'API_URL',
+						scope: { kind: 'global' },
+						consumers: consumer('w3'),
+					},
+				],
+			}),
+			[],
+		);
+
+		expect(blockers).toEqual([
+			{ kind: 'warning', resourceKey: 'variable:global:API_URL', workflowKeys: ['workflow:w3'] },
+		]);
 	});
 
 	it('should not count a credential or a variable twice when the check also details it', () => {
@@ -306,14 +385,13 @@ describe('promotion operation', () => {
 			listBlockers(
 				check({ missingBindings: [missingCredential, missingVariable], missingDependencies }),
 				[],
-				noSelection,
 			).map(({ kind }) => kind),
 		).toEqual(['missing', 'missing']);
 	});
 
 	it('should say that only a sub-workflow that the user can access is a warning', () => {
 		const listed = listOnlyDependencies(
-			[archivedWorkflow, unreachableWorkflow, unreachableCredential, notOnBranchCredential],
+			[archivedWorkflow, unreachableWorkflow, unreachableCredential, unsharedCredential],
 			new Set(),
 		);
 
@@ -333,17 +411,6 @@ describe('promotion operation', () => {
 		expect(reasons(['workflow:w1', 'workflow:w3'])).toEqual(['archived', 'caller-policy']);
 		expect(reasons(['workflow:w1'])).toEqual(['archived', 'not-on-instance']);
 		expect(reasons([])).toEqual(['archived', 'not-on-instance']);
-	});
-
-	it('should block the workflows of a missing dependency with a condition only when the selection matches the condition', () => {
-		const stops = { ...targetSelectedWorkflow, blocking: true };
-		const blocked = (selected: string[]) => [
-			...indexBlockers(listBlockers(check({ missingDependencies: [stops] }), [], new Set(selected)))
-				.blocked,
-		];
-
-		expect(blocked(['workflow:w3'])).toEqual(['workflow:w1']);
-		expect(blocked(['workflow:w1'])).toEqual([]);
 	});
 
 	it('should keep the missing dependencies that a selected workflow uses, with only the selected workflows', () => {

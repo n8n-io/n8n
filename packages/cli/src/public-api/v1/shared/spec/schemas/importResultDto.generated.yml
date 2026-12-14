@@ -105,43 +105,13 @@ properties:
           type: array
           items:
             oneOf:
-              - type: object
-                properties:
-                  type:
-                    type: string
-                    description: Channel type, for example `slack`.
-                  status:
-                    type: string
-                    enum:
-                      - reused
-                    description: The import kept the channel connection that the destination Agent already had.
-                required:
-                  - type
-                  - status
-              - type: object
-                properties:
-                  type:
-                    type: string
-                    description: Channel type, for example `slack`.
-                  status:
-                    type: string
-                    enum:
-                      - setup-required
-                    description: The import saved the channel settings without a connection. Set up the channel in the destination before the Agent can be published.
-                  reason:
-                    type: string
-                    enum:
-                      - new-channel
-                      - destination-draft
-                    description: '`new-channel`: the destination Agent had no connection for this channel. `destination-draft`: the destination Agent has this channel, but its setup is not complete.'
-                  setupUrl:
-                    type: string
-                    description: Link to the destination Agent, where you can set up the channel.
-                required:
-                  - type
-                  - status
-                  - reason
-                  - setupUrl
+              - $ref: importedAgentReusedChannel.generated.yml
+              - $ref: importedAgentSetupRequiredChannel.generated.yml
+            discriminator:
+              propertyName: status
+              mapping:
+                reused: importedAgentReusedChannel.generated.yml
+                setup-required: importedAgentSetupRequiredChannel.generated.yml
             type: object
           description: Channel outcome for each external channel in the imported definition. A credential from the package never connects a channel. Empty for skipped Agents.
       required:
@@ -157,51 +127,14 @@ properties:
     type: array
     items:
       oneOf:
-        - type: object
-          properties:
-            id:
-              type: string
-              format: uuid
-            scope:
-              type: string
-              enum:
-                - project
-            projectId:
-              type: string
-              minLength: 1
-            status:
-              type: string
-              enum:
-                - created
-                - updated
-                - deleted
-                - skipped
-          required:
-            - id
-            - scope
-            - projectId
-            - status
-        - type: object
-          properties:
-            id:
-              type: string
-              format: uuid
-            scope:
-              type: string
-              enum:
-                - instance
-                - user
-            status:
-              type: string
-              enum:
-                - created
-                - updated
-                - deleted
-                - skipped
-          required:
-            - id
-            - scope
-            - status
+        - $ref: importedProjectPreference.generated.yml
+        - $ref: importedInstanceOrUserPreference.generated.yml
+      discriminator:
+        propertyName: scope
+        mapping:
+          project: importedProjectPreference.generated.yml
+          instance: importedInstanceOrUserPreference.generated.yml
+          user: importedInstanceOrUserPreference.generated.yml
       type: object
   counts:
     type: object

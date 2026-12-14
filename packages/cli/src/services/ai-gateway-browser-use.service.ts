@@ -21,6 +21,14 @@ export const BROWSER_VIEWPORT = { width: 1280, height: 800 };
 
 const REQUEST_TIMEOUT_MS = 30 * Time.seconds.toMilliseconds;
 
+/** The country sites see a browser in for each Browserbase region, without a proxy. */
+const BROWSERBASE_REGION_COUNTRIES = new Map([
+	['us-west-2', 'US'],
+	['us-east-1', 'US'],
+	['eu-central-1', 'DE'],
+	['ap-southeast-1', 'SG'],
+]);
+
 const createdSessionSchema = z.object({
 	id: z.string().min(1),
 	connectUrl: z.string().min(1),
@@ -76,7 +84,13 @@ export type GatewayErrorDetails = {
 };
 
 /** A browser session. `connectUrl` carries a signing key, so it must never be logged. */
-export type AiGatewayBrowserSession = z.infer<typeof createdSessionSchema>;
+export type AiGatewayBrowserSession = z.infer<typeof createdSessionSchema> & {
+	/**
+	 * The country of `region`, as a two-letter code such as "DE". Sites see the browser there
+	 * unless it uses a proxy. Absent for a region that is not known.
+	 */
+	regionCountry?: string;
+};
 
 /**
  * The live view links of a session. A link lets anyone who has it watch and control the
@@ -155,7 +169,8 @@ export class AiGatewayBrowserUseService {
 		if (!parsed.success) {
 			throw new OperationalError('Gateway credits returned an invalid browser session.');
 		}
-		return parsed.data;
+		const regionCountry = BROWSERBASE_REGION_COUNTRIES.get(parsed.data.region);
+		return { ...parsed.data, ...(regionCountry && { regionCountry }) };
 	}
 
 	async getLiveView({

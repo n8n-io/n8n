@@ -139,6 +139,7 @@ export class AssistantAgentFactory {
 			checkpointStore: runtime.checkpointStore,
 			onMemoryTaskEvent: runtime.onMemoryTaskEvent,
 			thinkingEnabled: this.instanceAiConfig.thinkingEnabled,
+			maxOutputTokens: this.instanceAiConfig.maxOutputTokens,
 			modelFetch: this.modelService.getLabeledModelFetch({ runId, threadId }),
 			requestLabels: this.instanceAiConfig.modelRequestLabels,
 		});

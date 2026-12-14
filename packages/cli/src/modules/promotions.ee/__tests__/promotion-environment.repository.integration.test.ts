@@ -1,7 +1,9 @@
 import { testDb, testModules } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
+import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
 
@@ -22,20 +24,23 @@ afterAll(async () => {
 
 beforeEach(async () => {
 	await environmentRepository.delete({});
-	await providerRepository.delete({});
+	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 });
 
 async function insertProvider(type: 'git' | 'gitlab') {
-	return await providerRepository.insertProvider({
-		name: type,
-		type,
-		authType: 'token',
-		config:
-			type === 'gitlab'
-				? { schemaVersion: 1, baseUrl: 'https://gitlab.example.com' }
-				: { schemaVersion: 1 },
-		auth: `encrypted-${type}`,
-	});
+	return await providerRepository.insertProvider(
+		{
+			name: type,
+			type,
+			authType: 'token',
+			config:
+				type === 'gitlab'
+					? { schemaVersion: 1, baseUrl: 'https://gitlab.example.com' }
+					: { schemaVersion: 1 },
+			auth: `encrypted-${type}`,
+		},
+		{},
+	);
 }
 
 async function insertEnvironment(

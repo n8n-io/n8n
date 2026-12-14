@@ -107,6 +107,7 @@ erDiagram
   varchar password
   TEXT personalizationAnswers
   varchar_128_ roleSlug FK
+  INTEGER sessionGeneration
   TEXT settings
   datetime_3_ updatedAt
 }
@@ -126,6 +127,7 @@ erDiagram
   varchar_32_ taskId
   TEXT taskStop
   varchar_36_ taskVersionId FK
+  VARCHAR_32_ testTaskId
   varchar_255_ title
   INTEGER totalCompletionTokens
   REAL totalCost

@@ -3,6 +3,7 @@ import type { Tracer } from '@opentelemetry/api';
 import type { Telemetry as AiSdkTelemetry } from 'ai';
 
 import { ensureContextManager } from './context-manager';
+import { createGenAiUsageTracer } from './gen-ai-usage-tracer';
 import { createMetadataEnrichedTracer } from './metadata-enriched-tracer';
 import type {
 	AttributeValue,
@@ -178,7 +179,9 @@ async function createAiSdkOpenTelemetryIntegrationFactory(
 
 	const { LegacyOpenTelemetry } = await import('@ai-sdk/otel');
 	return (metadata) =>
-		new LegacyOpenTelemetry({ tracer: createMetadataEnrichedTracer(tracer, metadata) });
+		new LegacyOpenTelemetry({
+			tracer: createGenAiUsageTracer(createMetadataEnrichedTracer(tracer, metadata)),
+		});
 }
 
 /**

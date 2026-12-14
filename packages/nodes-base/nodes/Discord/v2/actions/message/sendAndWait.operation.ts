@@ -6,7 +6,10 @@ import type {
 } from 'n8n-workflow';
 
 import { configureWaitTillDate } from '../../../../../utils/sendAndWait/configureWaitTillDate.util';
-import { getSendAndWaitProperties } from '../../../../../utils/sendAndWait/utils';
+import {
+	FORM_VERSION_OVERWRITE,
+	getSendAndWaitProperties,
+} from '../../../../../utils/sendAndWait/utils';
 import {
 	createSendAndWaitMessageBody,
 	parseDiscordError,
@@ -22,6 +25,7 @@ export const description: INodeProperties[] = getSendAndWaitProperties(
 		noButtonStyle: true,
 		defaultApproveLabel: '✓ Approve',
 		defaultDisapproveLabel: '✗ Decline',
+		formVersion: FORM_VERSION_OVERWRITE['n8n-nodes-base.discord'],
 	},
 ).filter((p) => p.name !== 'subject');
 

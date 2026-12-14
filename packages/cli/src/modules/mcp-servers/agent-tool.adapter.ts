@@ -1,4 +1,5 @@
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	AgentToolPort,
 	type AgentToolCaller,
@@ -149,7 +150,7 @@ export class AgentToolAdapter extends AgentToolPort {
 		agentId: string,
 		{ message, sessionId }: AgentToolRunInput,
 		caller: AgentToolCaller,
-		{ waitMs, maxRunMs }: AgentToolRunOptions,
+		{ waitMs, maxRunMs, onHardStop }: AgentToolRunOptions,
 	): Promise<AgentToolRunResult> {
 		const described = await this.describe(projectId, agentId);
 		if (!described.callable) return { status: 'refused', reason: described.reason };
@@ -161,6 +162,7 @@ export class AgentToolAdapter extends AgentToolPort {
 			(await this.ownsSession(services, { sessionId, projectId, agentId, resourceId }));
 		const threadId = continued ? sessionId : `${agentId}:mcp-server:${randomUUID()}`;
 		const controller = new AbortController();
+		const startedAt = Date.now();
 		const stream = services.orchestrator.executeForChatPublished({
 			agentId,
 			projectId,
@@ -178,7 +180,17 @@ export class AgentToolAdapter extends AgentToolPort {
 			abortSignal: controller.signal,
 		});
 
-		const hardStop = setTimeout(() => controller.abort(services.SESSION_STOPPED_REASON), maxRunMs);
+		const hardStop = setTimeout(() => {
+			controller.abort(services.SESSION_STOPPED_REASON);
+			// Telemetry only. A throw in a timer is an uncaught exception on main.
+			try {
+				onHardStop?.(Math.max(0, Date.now() - startedAt));
+			} catch (error) {
+				this.logger.warn('Could not record the hard stop of an agent tool run', {
+					error: ensureError(error).message,
+				});
+			}
+		}, maxRunMs);
 		const outcome = this.readAnswer(stream, async () => {
 			const execution = await services.executions.findLatestSuspendedRun(threadId);
 			if (execution) {

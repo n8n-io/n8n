@@ -16,6 +16,11 @@ export interface ToolDraftSource {
 	workflowDescription: string | null;
 	/** The inputs of the published version. The prompt names each input and its type. */
 	inputSchema: WorkflowToolInputSchema;
+	/**
+	 * The label of each input in the workflow trigger, by input name, when it differs from the
+	 * name. A Form field labeled "名前" has a generated name, so only its label says what it holds.
+	 */
+	inputLabels?: Record<string, string>;
 	nodeNames: string[];
 }
 
@@ -57,10 +62,16 @@ function inputType(property: unknown): string {
 	return types.length > 0 ? types.join(' or ') : 'any';
 }
 
-function describeInputs(schema: WorkflowToolInputSchema): string {
-	const inputs = Object.entries(schema.properties ?? {}).map(
-		([name, property]) => `${name} (${inputType(property)})`,
-	);
+function inputLabel(labels: Record<string, string> | undefined, name: string): string | undefined {
+	return labels && Object.prototype.hasOwnProperty.call(labels, name) ? labels[name] : undefined;
+}
+
+function describeInputs(schema: WorkflowToolInputSchema, labels?: Record<string, string>): string {
+	const inputs = Object.entries(schema.properties ?? {}).map(([name, property]) => {
+		const label = inputLabel(labels, name);
+		const details = [inputType(property), ...(label ? [`label ${JSON.stringify(label)}`] : [])];
+		return `${name} (${details.join(', ')})`;
+	});
 	return inputs.length > 0 ? inputs.join(', ') : 'none';
 }
 
@@ -99,7 +110,7 @@ function sourceLines(source: ToolDraftSource | AgentToolDraftSource): string[] {
 		'The workflow:',
 		`Workflow name: ${source.workflowName}`,
 		`Workflow description: ${source.workflowDescription?.trim() || 'none'}`,
-		`Inputs: ${describeInputs(source.inputSchema)}`,
+		`Inputs: ${describeInputs(source.inputSchema, source.inputLabels)}`,
 		`Nodes: ${source.nodeNames.length > 0 ? source.nodeNames.join(', ') : 'none'}`,
 	];
 }
@@ -130,6 +141,16 @@ export function buildToolDraftPrompt(
 			`- Input description: for the input "${request.input.name}" only, ${INPUT_DESCRIPTION_RULE}`,
 		);
 	}
+	const hasLabels =
+		!('agentName' in source) &&
+		Object.keys(source.inputLabels ?? {}).some(
+			(name) => name in (source.inputSchema.properties ?? {}),
+		);
+	if (hasLabels && (inputNames.length > 0 || request?.field === 'inputDescription')) {
+		lines.push(
+			'- An input label is the text of the field in the workflow. It says what value the input holds, also when the label is in another language. For an input with a label, describe the input from its label, not from its name.',
+		);
+	}
 	if (request) {
 		lines.push(
 			'',
@@ -137,6 +158,9 @@ export function buildToolDraftPrompt(
 			`The current description: ${request.current.description || 'none'}`,
 		);
 		if (request.field === 'inputDescription') {
+			const label =
+				'agentName' in source ? undefined : inputLabel(source.inputLabels, request.input.name);
+			if (label) lines.push(`The label of the input "${request.input.name}": ${label}`);
 			lines.push(
 				`The current description of the input "${request.input.name}": ${request.input.description || 'none'}`,
 			);

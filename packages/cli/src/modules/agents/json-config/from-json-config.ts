@@ -7,6 +7,7 @@ import type {
 	CredentialProvider,
 	FetchFn,
 	McpClient,
+	MemoryClock,
 	ModelConfig,
 	ToolDescriptor,
 	JSONObject,
@@ -113,6 +114,8 @@ export interface BuildFromJsonOptions {
 	/** Executes custom tool handlers inside isolates. */
 	toolExecutor: ToolExecutor;
 	credentialProvider: CredentialProvider;
+	/** The model of the agent. It replaces the model that the config and its credential give. */
+	model?: ModelConfig;
 	/** Resolves workflow/node tool refs into BuiltTool instances. */
 	resolveTool?: ToolResolver;
 	/** Stored skill bodies keyed by skill id. Only refs present in config.skills are attached. */
@@ -145,6 +148,11 @@ export interface BuildFromJsonOptions {
 	 * every call goes through a tool handler.
 	 */
 	disableProviderTools?: boolean;
+	/**
+	 * Dates memory instead of the real clock. Give `memoryFactory` the same
+	 * clock. Set by eval runs that pin the date.
+	 */
+	memoryClock?: MemoryClock;
 	/**
 	 * Attach MCP servers whose credential is still pending instead of skipping
 	 * them. Only safe when MCP traffic cannot reach the real server — set by
@@ -215,7 +223,8 @@ export async function buildFromJson(
 	const { Agent, createRuntimeSkillRegistry } = await import('@n8n/agents');
 	const agent = new Agent(config.name);
 
-	const resolvedModelConfig = await resolveModelConfig(config, options.credentialProvider);
+	const resolvedModelConfig =
+		options.model ?? (await resolveModelConfig(config, options.credentialProvider));
 	agent.model(resolvedModelConfig);
 	if (options.modelFetch) {
 		agent.modelFetch(options.modelFetch);
@@ -620,10 +629,12 @@ async function applyMemoryFromConfig(
 		credentialProvider,
 		resolveManagedEmbeddingProviderOptions,
 		modelFetch,
+		memoryClock,
 	}: BuildFromJsonOptions,
 ) {
 	const { Memory } = await import('@n8n/agents');
 	const memory = new Memory();
+	if (memoryClock) memory.clock(memoryClock);
 
 	const builtMemory = memoryFactory(memoryConfig);
 	memory.storage(await Promise.resolve(builtMemory));
@@ -685,7 +696,8 @@ async function applyMemoryFromConfig(
 		});
 	}
 
-	memory.titleGeneration({ sync: true });
+	// The run does not wait for the title: the host stores and pushes it through `onThreadTitle`.
+	memory.titleGeneration(true);
 
 	agent.memory(memory);
 }
@@ -736,6 +748,7 @@ export async function resolveModelConfig(
 		config.model,
 		config.credential,
 		credentialProvider,
+		{ responsesApiEnabled: config.config?.responsesApiEnabled },
 	);
 }
 

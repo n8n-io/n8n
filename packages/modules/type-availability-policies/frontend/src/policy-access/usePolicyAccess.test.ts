@@ -31,6 +31,20 @@ const policy = (version: number): InstancePolicy<'node'> => ({
 	rules: [],
 	defaultAction: 'allow',
 	version,
+	warnings: [],
+});
+
+const access = (version: number) => ({
+	scopeId: 'scope-1',
+	version,
+	defaultAction: 'allow' as const,
+	types: [],
+});
+
+const written = (version: number) => ({
+	...policy(version),
+	warnings: [],
+	access: access(version),
 });
 
 const setup = () => {
@@ -45,12 +59,7 @@ describe('usePolicyAccess', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mocks.fetchInstancePolicy.mockResolvedValue(policy(1));
-		mocks.fetchInstanceAccess.mockResolvedValue({
-			scopeId: 'scope-1',
-			version: 1,
-			defaultAction: 'allow',
-			types: [],
-		});
+		mocks.fetchInstanceAccess.mockResolvedValue(access(1));
 	});
 
 	it('reads the access again and shows an error when it still fails', async () => {
@@ -151,7 +160,7 @@ describe('usePolicyAccess', () => {
 	it('shows nothing after a successful save', async () => {
 		const { load, setAccessMany } = setup();
 		await load();
-		mocks.setInstanceTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+		mocks.setInstanceTypeAccess.mockResolvedValue(written(2));
 
 		await setAccessMany('node', ['a'], 'deny');
 
@@ -161,36 +170,40 @@ describe('usePolicyAccess', () => {
 
 	describe('setAccessMany', () => {
 		it('sends the access of each type in one write, with the loaded version', async () => {
-			mocks.setInstanceTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+			mocks.setInstanceTypeAccess.mockResolvedValue(written(2));
 			const { load, setAccessMany } = setup();
 			await load();
 
 			await setAccessMany('node', ['a', 'b'], 'deny');
 
 			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1);
-			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
-				changes: [
-					{ type: 'a', access: 'deny' },
-					{ type: 'b', access: 'deny' },
-				],
-				version: 1,
-			});
+			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				{
+					changes: [
+						{ type: 'a', access: 'deny' },
+						{ type: 'b', access: 'deny' },
+					],
+					version: 1,
+				},
+				{ includeUninstalledCommunityTypes: true },
+			);
 		});
 	});
 
-	it('shows an error when a save succeeds but the access cannot be read', async () => {
-		const { load, setAccessMany } = setup();
+	it('uses the access that a save returns and does not read it again', async () => {
+		const { store, load, setAccessMany } = setup();
 		await load();
-		mocks.setInstanceTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+		mocks.setInstanceTypeAccess.mockResolvedValue(written(2));
 		mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
 
 		const result = await setAccessMany('node', ['a'], 'deny');
 
 		expect(result.status).toBe('saved');
-		expect(mocks.showError).toHaveBeenCalledWith(
-			new Error('offline'),
-			'Could not load the access of the types',
-		);
+		expect(store.typeAccess.node?.version).toBe(2);
+		expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(1);
+		expect(mocks.showError).not.toHaveBeenCalled();
 	});
 
 	it('shows an error when the policy changed and the access of the new policy cannot be read', async () => {

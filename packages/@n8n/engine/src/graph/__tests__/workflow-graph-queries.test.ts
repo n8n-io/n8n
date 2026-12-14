@@ -7,6 +7,7 @@ import {
 	getDescendantNodeIds,
 	getPredecessorNodeIds,
 	getSuccessorNodeIds,
+	getTriggerReachableNodeIds,
 } from '../workflow-graph-queries';
 
 const graph: WorkflowGraph = {
@@ -117,5 +118,21 @@ describe('getDescendantNodeIds', () => {
 
 	it('returns an empty array for a terminal node', () => {
 		expect(getDescendantNodeIds(graph, 'b')).toEqual([]);
+	});
+});
+
+describe('getTriggerReachableNodeIds', () => {
+	it('returns the trigger and every node it reaches, but not a node without edges', () => {
+		const withToolNode: WorkflowGraph = {
+			...graph,
+			nodes: [...graph.nodes, { id: 'tool', name: 'Tool', type: 'v1-node' }],
+		};
+		expect(getTriggerReachableNodeIds(withToolNode)).toEqual(new Set(['trigger', 'a', 'b']));
+	});
+
+	it('returns an empty set when there is no trigger', () => {
+		expect(
+			getTriggerReachableNodeIds({ nodes: [{ id: 'a', name: 'A', type: 'v1-node' }], edges: [] }),
+		).toEqual(new Set());
 	});
 });

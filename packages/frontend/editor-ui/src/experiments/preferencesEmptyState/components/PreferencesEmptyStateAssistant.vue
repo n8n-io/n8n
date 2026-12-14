@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import { N8nButton, N8nHeading, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 
 import {
 	ensurePersonalProjectId,
@@ -42,9 +42,9 @@ async function suggestPreferences() {
 
 <template>
 	<div :class="$style.emptyState" data-test-id="preferences-empty-state-assistant">
-		<N8nHeading tag="h2" size="medium" bold>
+		<N8nText tag="h2" step="md" bold>
 			{{ i18n.baseText('experiments.preferencesEmptyState.assistant.title') }}
-		</N8nHeading>
+		</N8nText>
 		<ol :class="$style.steps">
 			<li
 				v-for="(step, index) in steps"

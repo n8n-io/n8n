@@ -4,7 +4,7 @@ import {
 	type AgentConfigValidationIssue,
 	type AgentJsonTaskConfig,
 } from '@n8n/api-types';
-import { N8nButton, N8nIcon, N8nSwitch2, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nSwitch, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -14,6 +14,7 @@ import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggest
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
 import { describeSchedule, summarizeSchedule } from '../utils/scheduleBuilder';
 import type { AgentTriggerChannelItem } from './AgentTriggersList.types';
+import type { AgentScheduleTestTargets, AgentTaskTestRequest } from '../types';
 
 const props = withDefaults(
 	defineProps<{
@@ -59,7 +60,8 @@ const emit = defineEmits<{
 	'toggle-channel': [payload: { type: string; enabled: boolean }];
 	'toggle-task': [payload: { id: string; enabled: boolean }];
 	'tasks-changed': [];
-	'preview-task': [instructions: string];
+	'preview-task': [request: AgentTaskTestRequest];
+	'update:test-targets': [targets: AgentScheduleTestTargets];
 	'open-task': [task: AgentTaskRow];
 }>();
 
@@ -81,7 +83,8 @@ const { taskRows, taskErrorMessage, removingTaskId, toggleTask, reloadTasks } = 
 	getEnsureAgentPersisted: () => props.ensureAgentPersisted,
 	onToggle: (payload) => emit('toggle-task', payload),
 	onChanged: () => emit('tasks-changed'),
-	onPreview: (instructions) => emit('preview-task', instructions),
+	onPreview: (request) => emit('preview-task', request),
+	onTestTargetsChange: (targets) => emit('update:test-targets', targets),
 });
 
 /**
@@ -243,7 +246,7 @@ defineExpose({ reloadTasks });
 					</template>
 				</AgentChatChip>
 				<div v-if="isN8nChat(channel)" :class="$style.actions">
-					<N8nSwitch2
+					<N8nSwitch
 						:model-value="channel.connected"
 						:disabled="props.disabled || props.removingChannel"
 						:aria-label="
@@ -288,7 +291,7 @@ defineExpose({ reloadTasks });
 					</N8nTooltip>
 				</button>
 				<div :class="$style.actions">
-					<N8nSwitch2
+					<N8nSwitch
 						:model-value="task.enabled"
 						:disabled="props.disabled || removingTaskId !== null"
 						:aria-label="

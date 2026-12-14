@@ -4,6 +4,14 @@ This list shows all the versions which include breaking changes and how to upgra
 
 # Unreleased
 
+## MongoDB nodes
+
+The MongoDB, MongoDB Chat Memory, and MongoDB Atlas Vector Store nodes now use version 7.9.1 of the MongoDB Node.js driver.
+This driver does not support MongoDB server 4.2 or earlier.
+Connections to these servers fail with `MongoServerSelectionError`.
+Upgrade your MongoDB server to version 4.4 or later before you upgrade n8n.
+MongoDB 4.2 reached end of life in April 2023.
+
 ## Design system package
 
 `@n8n/design-system` no longer exports components and composables that use Element Plus from its root entry.
@@ -114,6 +122,7 @@ Such an Apply still returns `blocked`.
 
 A Promote or an Apply with missing dependencies now stops, returns the list and changes nothing.
 To continue without them, send `confirmMissingDependencies: true` with the Promote or with the Apply Continue.
+In the CLI, use `--confirm-missing-dependencies`.
 The instance Promote now returns a `status`, as the selective Promote does.
 
 # 3.0.0
@@ -136,11 +145,11 @@ If you mount a volume at `~/.n8n/binaryData`, n8n does not start: mount it at `~
 
 ### What changed?
 
-n8n is no longer published to npm. The `n8n` package on npm stays at the last 2.x release and is marked as deprecated. The official Docker image is the only supported way to run n8n.
+n8n is no longer published to npm. The `n8n` package on npm stays at the last 2.x release and is marked as deprecated. Docker is the only supported way to run n8n. Use our one-line Docker install: https://docs.n8n.io/deploy/host-n8n
 
 ### When is action necessary?
 
-If you run n8n from the npm package, move to the Docker image before you update. Reuse your existing database and encryption key. See https://docs.n8n.io/deploy/host-n8n
+If you run n8n from the npm package, move to Docker before you update. Use our one-line Docker install: https://docs.n8n.io/deploy/host-n8n. Copy your existing `~/.n8n` data directory into the data volume of the install, which n8n mounts at `/home/node/.n8n`. Connect to the same external database if you use one, and set `N8N_ENCRYPTION_KEY` to your current encryption key.
 
 ### What changed?
 

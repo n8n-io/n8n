@@ -17,6 +17,7 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { McpServerToolNameTakenError } from '../../errors/mcp-server-tool-name-taken.error';
 import { McpServerTool } from '../entities/mcp-server-tool.entity';
+import { McpServer } from '../entities/mcp-server.entity';
 
 class McpServerToolTable extends BaseRepository<McpServerTool> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -30,6 +31,14 @@ export type NewWorkflowTool = {
 	description: string;
 	draftSource?: McpServerToolDraftSource;
 	toolData?: Record<string, unknown>;
+};
+
+/** A skill row. `key` fills the unique tool name column, and no tool name has its form. */
+export type NewSkillItem = {
+	skillId: string;
+	key: string;
+	description: string;
+	toolData: Record<string, unknown>;
 };
 
 export type NewAgentTool = {
@@ -89,6 +98,28 @@ export class McpServerToolRepository {
 		});
 	}
 
+	/** The items of one kind of a server, in their order. */
+	async listByServerAndKind(
+		serverId: string,
+		kind: McpServerToolKind,
+		ctx: OperationContext = {},
+	): Promise<McpServerTool[]> {
+		return await this.table.managerFor(ctx).find(McpServerTool, {
+			where: { serverId, kind },
+			order: { position: 'ASC', createdAt: 'ASC' },
+		});
+	}
+
+	/** All tools belonging to non-deleted servers, for the daily instance snapshot. */
+	async listByActiveServers(ctx: OperationContext = {}): Promise<McpServerTool[]> {
+		return await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServerTool, 'tool')
+			.innerJoin(McpServer, 'server', 'server.id = tool.serverId')
+			.where('server.deletedAt IS NULL')
+			.getMany();
+	}
+
 	/** The number of tools of each server. A server without tools is not in the map. */
 	async countByServers(
 		serverIds: string[],
@@ -132,6 +163,25 @@ export class McpServerToolRepository {
 			serverId,
 			'workflow',
 			tools.map(({ workflowId, ...tool }) => ({ targetId: workflowId, ...tool })),
+			ctx,
+		);
+	}
+
+	/** Appends the skills after the last position. All or nothing. */
+	async addSkills(
+		serverId: string,
+		skills: NewSkillItem[],
+		ctx: OperationContext = {},
+	): Promise<McpServerTool[]> {
+		return await this.appendTools(
+			serverId,
+			'skill',
+			skills.map(({ skillId, key, description, toolData }) => ({
+				targetId: skillId,
+				toolName: key,
+				description,
+				toolData,
+			})),
 			ctx,
 		);
 	}

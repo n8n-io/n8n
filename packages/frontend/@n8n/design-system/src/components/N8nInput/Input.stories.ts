@@ -10,6 +10,7 @@ import Input from './Input.vue';
 const meta = {
 	title: 'Core/Input',
 	component: Input,
+	tags: ['visual'],
 	argTypes: {
 		type: {
 			control: 'select',
@@ -92,6 +93,14 @@ export const Default = {
 		disabled: false,
 		readonly: false,
 		clearable: false,
+	},
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: 'input' },
+				{ name: 'focus', action: 'focus', selector: 'input' },
+			],
+		},
 	},
 } satisfies Story;
 
@@ -233,6 +242,34 @@ export const WithPrefixAndSuffixSlots = {
 	args: {
 		placeholder: 'Email address...',
 		modelValue: '',
+	},
+} satisfies Story;
+
+export const WithPrependAndAppendSlots = {
+	render: (args: InputProps) => ({
+		components: { Input },
+		setup() {
+			const hours = ref(args.modelValue);
+			const url = ref('n8n.io');
+			const seconds = ref(args.modelValue);
+			return { args, hours, url, seconds };
+		},
+		template: `
+			<div style="display: flex; flex-direction: column; gap: var(--spacing--sm); max-width: 400px;">
+				<Input v-bind="args" v-model="hours">
+					<template #append>hours</template>
+				</Input>
+				<Input v-bind="args" v-model="url">
+					<template #prepend>https://</template>
+				</Input>
+				<Input v-bind="args" v-model="seconds" disabled>
+					<template #append>seconds</template>
+				</Input>
+			</div>
+		`,
+	}),
+	args: {
+		modelValue: '0',
 	},
 } satisfies Story;
 

@@ -1,10 +1,13 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
+import userEvent from '@testing-library/user-event';
+import { screen } from '@testing-library/vue';
 import { n8nHtml } from '@n8n/design-system';
 import type { AgentFileDto } from '@n8n/api-types';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import AgentFilesPanel from '../components/AgentFilesPanel.vue';
+import { AgentModalTestStub } from '@/features/agents/__tests__/utils/AgentModalTestStub';
 
 const track = vi.fn();
 vi.mock('@n8n/composables/useTelemetry', () => ({
@@ -13,6 +16,7 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ pushRef: 'session-xyz' }),
 }));
+const loadFileContent = vi.fn();
 
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({
@@ -39,11 +43,15 @@ const actionDropdownStub = {
 	emits: ['select'],
 };
 
-function mountPanel(props: Partial<InstanceType<typeof AgentFilesPanel>['$props']> = {}) {
+function mountPanel(
+	props: Partial<InstanceType<typeof AgentFilesPanel>['$props']> = {},
+	options: { attachTo?: HTMLElement } = {},
+) {
 	return mount(AgentFilesPanel, {
 		props: {
 			agentId: 'agent-1',
 			files: [] as AgentFileDto[],
+			loadFileContent,
 			...props,
 		},
 		global: {
@@ -51,8 +59,10 @@ function mountPanel(props: Partial<InstanceType<typeof AgentFilesPanel>['$props'
 			stubs: {
 				N8nActionDropdown: actionDropdownStub,
 				ActionDropdown: actionDropdownStub,
+				AgentModal: AgentModalTestStub,
 			},
 		},
+		...options,
 	});
 }
 
@@ -169,11 +179,84 @@ describe('AgentFilesPanel', () => {
 		expect(wrapper.find('[data-testid="agent-file-created-at"]').text()).toContain('2025');
 	});
 
-	it('emits delete-file from the row action menu', async () => {
+	it('emits delete-file from the row action menu, without opening the file', async () => {
 		const wrapper = mountPanel({ files: [file] });
 
 		await wrapper.find('[data-testid="agent-files-actions"]').trigger('click');
+		await flushPromises();
 
 		expect(wrapper.emitted('delete-file')).toEqual([[file]]);
+		expect(loadFileContent).not.toHaveBeenCalled();
+		expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+	});
+
+	describe('file viewer', () => {
+		const viewedText = (wrapper: ReturnType<typeof mountPanel>) =>
+			wrapper.get('[data-testid="agent-knowledge-file-content"]').text();
+
+		beforeEach(() => {
+			loadFileContent.mockResolvedValue({ content: 'Step 1: restart', truncated: false });
+		});
+
+		it('shows the text of a file when its row is clicked', async () => {
+			const wrapper = mountPanel({ files: [file] });
+
+			await wrapper.get('[data-testid="agent-files-list-row"]').trigger('click');
+			await flushPromises();
+
+			expect(loadFileContent).toHaveBeenCalledExactlyOnceWith(file);
+			expect(viewedText(wrapper)).toBe('Step 1: restart');
+		});
+
+		it('opens a file once from its name', async () => {
+			const wrapper = mountPanel({ files: [file] });
+
+			await wrapper.get('[data-testid="agent-file-name"]').trigger('click');
+			await flushPromises();
+
+			expect(loadFileContent).toHaveBeenCalledTimes(1);
+			expect(viewedText(wrapper)).toBe('Step 1: restart');
+		});
+
+		it('opens a file with Tab and Enter', async () => {
+			const wrapper = mountPanel({ files: [file] }, { attachTo: document.body });
+
+			await userEvent.tab();
+			await userEvent.keyboard('{Enter}');
+			await flushPromises();
+
+			expect(viewedText(wrapper)).toBe('Step 1: restart');
+			wrapper.unmount();
+		});
+
+		it('deletes the viewed file after the viewer confirmation, and closes when the file leaves the list', async () => {
+			const wrapper = mountPanel({ files: [file] });
+			await wrapper.get('[data-testid="agent-files-list-row"]').trigger('click');
+			await flushPromises();
+
+			await wrapper.get('[data-testid="agent-knowledge-file-delete"]').trigger('click');
+			await userEvent.click(
+				await screen.findByRole('button', {
+					name: 'agents.builder.files.viewer.deleteConfirm.button',
+				}),
+			);
+
+			expect(wrapper.emitted('delete-file')).toEqual([[file, { confirmed: true }]]);
+			expect(wrapper.find('[role="dialog"]').exists()).toBe(true);
+
+			await wrapper.setProps({ files: [] });
+
+			expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+		});
+
+		it('lets a user who cannot change the agent read a file, without Delete file', async () => {
+			const wrapper = mountPanel({ files: [file], disabled: true });
+
+			await wrapper.get('[data-testid="agent-files-list-row"]').trigger('click');
+			await flushPromises();
+
+			expect(viewedText(wrapper)).toBe('Step 1: restart');
+			expect(wrapper.find('[data-testid="agent-knowledge-file-delete"]').exists()).toBe(false);
+		});
 	});
 });

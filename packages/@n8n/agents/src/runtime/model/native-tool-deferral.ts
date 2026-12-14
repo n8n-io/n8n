@@ -150,9 +150,9 @@ function adaptSearchTool(nativeTool: NativeSearchTool, configuredTool?: Provider
 		...('supportsDeferredResults' in nativeTool
 			? { supportsDeferredResults: nativeTool.supportsDeferredResults }
 			: {}),
+		...configuredTool,
 		inputSchema: jsonSchema<unknown>(input.jsonSchema, { validate: input.validate }),
 		outputSchema: jsonSchema<unknown>(output.jsonSchema, { validate: output.validate }),
-		...configuredTool,
 		isProviderExecuted: true,
 	};
 }

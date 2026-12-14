@@ -9,10 +9,12 @@ import {
 	type OAuthDiscoveryClient,
 } from '@n8n/backend-services';
 import { createTeamProject, linkUserToProject } from '@n8n/backend-test-utils';
+import { NodeToolPort } from '@n8n/backend-module-mcp-servers';
 import {
 	clearMcpServerTables,
 	createMcpServer,
 	createMcpServerTool,
+	findMcpServerToolCalls,
 } from '@n8n/backend-module-mcp-servers/testing';
 import type { McpServerNodeTool } from '@n8n/api-types';
 import type { Project, User } from '@n8n/db';
@@ -223,6 +225,18 @@ describe('Custom MCP server runtime with a node tool', () => {
 			'mcp-server-tool-called',
 			expect.objectContaining({ serverId, toolKind: 'node', status: 'success' }),
 		);
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolName: 'greet_a_person',
+				toolKind: 'node',
+				targetId: null,
+				userId: member.id,
+				clientName: 'Claude Code',
+				status: 'success',
+				executionId: null,
+				errorMessage: null,
+			}),
+		]);
 		await client.close();
 	});
 
@@ -272,6 +286,57 @@ describe('Custom MCP server runtime with a node tool', () => {
 			'mcp-server-tool-called',
 			expect.objectContaining({ serverId, toolKind: 'node', status: 'error' }),
 		);
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolName: 'call_greeting_service',
+				toolKind: 'node',
+				status: 'error',
+				executionId: null,
+				errorMessage: 'Error: The greeting service is down',
+			}),
+		]);
+		await client.close();
+	});
+
+	it('logs a node run that outlives the wait as unfinished', async () => {
+		await addNodeTool(
+			'call_greeting_service',
+			{
+				name: 'Call the greeting service',
+				nodeType: 'n8n-nodes-base.greetingService',
+				nodeTypeVersion: 1,
+				nodeParameters: {},
+			},
+			1,
+		);
+		vi.spyOn(Container.get(NodeToolPort), 'run').mockResolvedValue({
+			status: 'running',
+			finished: Promise.resolve(),
+		});
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const client = await connect(member);
+
+		const result = await client.callTool({ name: 'call_greeting_service', arguments: {} });
+
+		expect(result.isError).toBe(true);
+		expect(emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({
+				serverId,
+				toolKind: 'node',
+				status: 'unfinished',
+				errorReason: 'still_running',
+			}),
+		);
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolName: 'call_greeting_service',
+				toolKind: 'node',
+				targetId: null,
+				status: 'unfinished',
+				executionId: null,
+			}),
+		]);
 		await client.close();
 	});
 
@@ -311,6 +376,24 @@ describe('Custom MCP server runtime with a node tool', () => {
 				},
 			],
 		});
+		expect(await findMcpServerToolCalls(serverId)).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					toolName: 'removed_node',
+					toolKind: 'node',
+					status: 'error',
+					errorMessage:
+						'The node of this tool cannot run as a tool. Ask a builder of the server to fix it.',
+				}),
+				expect.objectContaining({
+					toolName: 'lost_credential',
+					toolKind: 'node',
+					status: 'error',
+					errorMessage:
+						'The credential of this tool is not available. Ask a builder of the server to fix it.',
+				}),
+			]),
+		);
 		await client.close();
 	});
 });

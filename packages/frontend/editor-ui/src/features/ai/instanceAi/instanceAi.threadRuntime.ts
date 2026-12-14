@@ -1023,22 +1023,25 @@ export function createThreadRuntime(
 					// quotes tool args and recipients — scrub before it leaves the browser.
 					telemetry.track(
 						'User finished providing input',
-						redactTelemetryProperties({
-							thread_id: threadId,
-							input_thread_id: conf.inputThreadId ?? '',
-							instance_id: rootStore.instanceId,
-							type: 'approval',
-							runtime: 'instance-ai',
-							provided_inputs: [
-								{
-									label: conf.message,
-									options: ['approve', 'deny', 'approve_always'],
-									option_chosen: 'approve_auto',
-								},
-							],
-							skipped_inputs: [],
-							auto_resolved: true,
-						}),
+						redactTelemetryProperties(
+							{
+								thread_id: threadId,
+								input_thread_id: conf.inputThreadId ?? '',
+								instance_id: rootStore.instanceId,
+								type: 'approval',
+								runtime: 'instance-ai',
+								provided_inputs: [
+									{
+										label: conf.message,
+										options: ['approve', 'deny', 'approve_always'],
+										option_chosen: 'approve_auto',
+									},
+								],
+								skipped_inputs: [],
+								auto_resolved: true,
+							},
+							{ redactDates: true },
+						),
 					);
 				} finally {
 					autoApproveInFlight.delete(conf.requestId);

@@ -7,6 +7,7 @@ import {
 	UpdateCredentialTypePolicyDocumentDto,
 	type CredentialTypeUsageResponse,
 	type InstanceTypeAccessResponse,
+	type InstanceTypeAccessWriteResult,
 	type TypeProjectAccessResponse,
 	type TypeProjectPoliciesResponse,
 } from '@n8n/api-types';
@@ -33,7 +34,10 @@ import { CredentialTypes } from '@/credential-types';
 
 import { CREDENTIAL_TYPES_KIND } from './constants';
 import { TypeUsageRepository } from './database/repositories/type-usage.repository';
-import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
+import {
+	TypeAvailabilityPolicyService,
+	type AccessWritePolicy,
+} from './type-availability-policy.service';
 
 /**
  * Instance-scope REST surface for credential type availability policies. Same shape as
@@ -112,13 +116,13 @@ export class CredentialTypePolicyInstanceController {
 		req: AuthenticatedRequest,
 		_res: Response,
 		@Body dto: SetInstanceTypeAccessDto,
-	) {
-		const result = await this.service.setTypeAccess(
+	): Promise<AccessWritePolicy & InstanceTypeAccessWriteResult> {
+		const result = await this.service.setInstanceTypeAccess(
 			CREDENTIAL_TYPES_KIND,
-			null,
 			dto.changes,
 			dto.version,
 			req.user.id,
+			Object.keys(this.credentialTypes.getKnownTypes()),
 		);
 
 		return {
@@ -127,6 +131,7 @@ export class CredentialTypePolicyInstanceController {
 			defaultAction: result.defaultAction,
 			version: result.version,
 			warnings: result.warnings,
+			access: result.access,
 		};
 	}
 

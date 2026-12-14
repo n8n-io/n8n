@@ -244,11 +244,11 @@ type EntityName =
 	| 'ExecutionLedgerEntity'
 	| 'ExecutionLedgerParkedEntity'
 	| 'ExecutionLimitAudit'
-	| 'ProjectExecutionLimit'
 	| 'McpServer'
 	| 'McpServerTool'
 	| 'McpServerConnection'
-	| 'McpServerBlock';
+	| 'McpServerBlock'
+	| 'McpServerReservedSlug';
 
 /**
  * Truncate specific DB tables in a test DB.

@@ -11,7 +11,7 @@ import {
 import {
 	ExecutionLimitAssignmentService,
 	ExecutionLimitPolicyService,
-	ExecutionLimitsService,
+	ExecutionLimitsSnapshot,
 } from '@n8n/backend-module-execution-limits';
 import { EventService } from '@n8n/backend-services';
 import {
@@ -73,30 +73,12 @@ describe('ProjectService', () => {
 		await testDb.terminate();
 	});
 
-	describe('createTeamProject', () => {
-		it('gives the new project the default execution limit', async () => {
-			await Container.get(ExecutionLimitsService).updateSettings(
-				{ defaultProjectMaxExecutions: 50 },
-				null,
-			);
-
-			const project = await projectService.createTeamProject(await createOwner(), {
-				name: 'Team',
-			});
-
-			expect(
-				await Container.get(DataSource)
-					.getRepository('ProjectExecutionLimit')
-					.find({ select: ['projectId', 'maxExecutions'], where: { projectId: project.id } }),
-			).toEqual([{ projectId: project.id, maxExecutions: 50 }]);
-		});
-	});
-
 	describe('execution limit policies', () => {
 		const changes: unknown[] = [];
 		let policyService: ExecutionLimitPolicyService;
 		let assignmentService: ExecutionLimitAssignmentService;
 		let owner: User;
+		const actor = () => ({ userId: owner.id, publicApi: false }) as const;
 
 		const assignmentsOf = async (projectId: string) =>
 			(
@@ -108,7 +90,9 @@ describe('ProjectService', () => {
 		beforeAll(() => {
 			policyService = Container.get(ExecutionLimitPolicyService);
 			assignmentService = Container.get(ExecutionLimitAssignmentService);
-			Container.get(EventService).on('execution-limit-updated', (event) => changes.push(event));
+			Container.get(EventService).on('execution-limit-audit-recorded', (event) =>
+				changes.push(event),
+			);
 		});
 
 		beforeEach(async () => {
@@ -121,9 +105,10 @@ describe('ProjectService', () => {
 			await assignmentService.setProjectSpecificLimits(
 				project.id,
 				{ periodUnit: 'week', maxExecutions: 10 },
-				owner.id,
+				actor(),
 			);
 			const [ownPolicyId] = await assignmentsOf(project.id);
+			changes.length = 0;
 
 			await projectService.deleteProject(owner, project.id);
 
@@ -132,6 +117,17 @@ describe('ProjectService', () => {
 					.getRepository('ExecutionLimitPolicy')
 					.findOneBy({ id: ownPolicyId }),
 			).toBeNull();
+			expect(changes).toEqual([
+				{
+					action: 'deleted',
+					policyId: ownPolicyId,
+					projectId: project.id,
+					scope: null,
+					before: { name: null, periodUnit: 'week', maxExecutions: 10 },
+					after: null,
+					updatedBy: owner.id,
+				},
+			]);
 		});
 
 		describe('deleteProject', () => {
@@ -142,9 +138,9 @@ describe('ProjectService', () => {
 				project = await createTeamProject('Limited', owner);
 				({ id: policyId } = await policyService.createPolicy(
 					{ name: 'Limited', periodUnit: 'month', maxExecutions: 10 },
-					owner.id,
+					actor(),
 				));
-				await assignmentService.assignPolicyToProjects(policyId, [project.id], owner.id);
+				await assignmentService.assignPolicyToProjects(policyId, [project.id], actor());
 				changes.length = 0;
 			});
 
@@ -157,7 +153,17 @@ describe('ProjectService', () => {
 						.getRepository('ExecutionLimitPolicy')
 						.findOneBy({ id: policyId }),
 				).not.toBeNull();
-				expect(changes).toEqual([]);
+				expect(changes).toEqual([
+					{
+						action: 'unassigned',
+						policyId,
+						projectId: project.id,
+						scope: null,
+						before: { name: 'Limited', periodUnit: 'month', maxExecutions: 10 },
+						after: null,
+						updatedBy: owner.id,
+					},
+				]);
 			});
 
 			it('keeps the policy when the project delete fails', async () => {
@@ -172,6 +178,81 @@ describe('ProjectService', () => {
 
 				expect(await assignmentsOf(project.id)).toEqual([policyId]);
 				expect(changes).toEqual([]);
+			});
+		});
+
+		describe('createTeamProject', () => {
+			const createPolicy = async (name: string) =>
+				(
+					await policyService.createPolicy(
+						{ name, periodUnit: 'month', maxExecutions: 10 },
+						actor(),
+					)
+				).id;
+			const createProject = async (name: string) =>
+				await projectService.createTeamProject(owner, { name });
+
+			it('gives the new project the newProjects policy', async () => {
+				const policyId = await createPolicy('New projects');
+				await assignmentService.assignPolicyToScope(policyId, 'newProjects', actor());
+
+				const project = await createProject('New');
+
+				expect(await assignmentsOf(project.id)).toEqual([policyId]);
+				expect(
+					Container.get(ExecutionLimitsSnapshot).read(project.id, 'team')?.project,
+				).toMatchObject({ policy: { id: policyId }, maxExecutions: 10 });
+			});
+
+			it('writes no assignment for a personal project and gives a new team project only the newProjects policy', async () => {
+				const [personalPolicy, newProjectsPolicy] = [
+					await createPolicy('Personal'),
+					await createPolicy('New projects'),
+				];
+				await assignmentService.assignPolicyToScope(personalPolicy, 'personalProjects', actor());
+				await assignmentService.assignPolicyToScope(newProjectsPolicy, 'newProjects', actor());
+
+				const personal = await getPersonalProject(await createUser());
+				const team = await createProject('New');
+
+				expect(await assignmentsOf(personal.id)).toEqual([]);
+				expect(await assignmentsOf(team.id)).toEqual([newProjectsPolicy]);
+				expect(
+					Container.get(ExecutionLimitsSnapshot).read(personal.id, 'personal')?.project,
+				).toMatchObject({ policy: { id: personalPolicy }, maxExecutions: 10 });
+			});
+
+			it('assigns no policy when newProjects has no policy', async () => {
+				const project = await createProject('New');
+
+				expect(await assignmentsOf(project.id)).toEqual([]);
+			});
+
+			it('assigns no policy when the instance is not licensed', async () => {
+				const policyId = await createPolicy('New projects');
+				await assignmentService.assignPolicyToScope(policyId, 'newProjects', actor());
+				const licensedSpy = vi
+					.spyOn(Container.get(LicenseState), 'isExecutionLimitsLicensed')
+					.mockReturnValue(false);
+
+				try {
+					const project = await createProject('New');
+
+					expect(await assignmentsOf(project.id)).toEqual([]);
+				} finally {
+					licensedSpy.mockRestore();
+				}
+			});
+
+			it('keeps the policy of the project when newProjects changes later', async () => {
+				const [first, second] = [await createPolicy('First'), await createPolicy('Second')];
+				await assignmentService.assignPolicyToScope(first, 'newProjects', actor());
+				const project = await createProject('New');
+
+				await assignmentService.assignPolicyToScope(second, 'newProjects', actor());
+				expect(await assignmentsOf(project.id)).toEqual([first]);
+				await assignmentService.unassignPolicyFromScope('newProjects', actor());
+				expect(await assignmentsOf(project.id)).toEqual([first]);
 			});
 		});
 	});

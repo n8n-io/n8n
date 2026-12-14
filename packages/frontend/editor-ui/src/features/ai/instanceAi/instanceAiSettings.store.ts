@@ -38,6 +38,7 @@ import {
 import { i18n } from '@n8n/i18n';
 import type { ToolConnectionStatus } from '@/features/shared/toolsConnection/types';
 import { isBrowserUseSupportedOnDevice } from './utils/browserUseSupport';
+import { isInstanceAiEnvManagedSwitch, type InstanceAiEnvManagedSwitch } from './constants';
 import { useInstanceAiSetupPanelExperiment } from '@/experiments/instanceAiSetupPanel/useInstanceAiSetupPanelExperiment';
 import {
 	INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT,
@@ -153,6 +154,13 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 	const canManageInstanceCredentials = computed(() =>
 		hasPermission(['rbac'], { rbac: { scope: 'credential:manageInstance' } }),
 	);
+	// The usage is a page of Insights, so it needs the license of the Insights dashboard.
+	const canViewUsage = computed(
+		() =>
+			!isInstanceAiDisabled.value &&
+			settingsStore.moduleSettings?.insights?.dashboard === true &&
+			hasPermission(['rbac'], { rbac: { scope: 'instanceAi:viewUsage' } }),
+	);
 
 	async function fetch(): Promise<boolean> {
 		isLoading.value = true;
@@ -247,10 +255,23 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		return hasObservedBrowserConnection.value ? 'disconnected' : 'none';
 	});
 
+	/** Whether an env var sets this switch, so admins can't change it. */
+	function isEnvManagedSwitch(key: InstanceAiEnvManagedSwitch): boolean {
+		return settings.value?.envManaged?.[key] ?? false;
+	}
+
+	/** Whether an env var sets this approval setting, so admins can't change it. */
+	function isEnvManagedPermission(key: keyof InstanceAiPermissions): boolean {
+		return settings.value?.envManaged?.permissions?.includes(key) ?? false;
+	}
+
 	function setField<K extends keyof InstanceAiAdminSettingsUpdateRequest>(
 		key: K,
 		value: InstanceAiAdminSettingsUpdateRequest[K],
 	): void {
+		// Setup flows switch the sandbox on as they go. When an env var sets it, the server
+		// refuses another value, so the draft leaves it out.
+		if (isInstanceAiEnvManagedSwitch(key) && isEnvManagedSwitch(key)) return;
 		if (value === undefined) delete draft[key];
 		else draft[key] = value;
 	}
@@ -262,6 +283,8 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 	}
 
 	function setPermission(key: keyof InstanceAiPermissions, value: InstanceAiPermissionMode): void {
+		// The server refuses another value for an approval setting that an env var sets.
+		if (isEnvManagedPermission(key)) return;
 		const existing = draft.permissions ?? {};
 		draft.permissions = { ...existing, [key]: value };
 	}
@@ -506,6 +529,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		canManage,
 		canManageAiUsage,
 		canManageInstanceCredentials,
+		canViewUsage,
 		settings,
 		serviceCredentials,
 		instanceModelCredentials,
@@ -519,6 +543,8 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		save,
 		persistEnabled,
 		setField,
+		isEnvManagedSwitch,
+		isEnvManagedPermission,
 		setPermission,
 		getPermission,
 		isInstanceAiDisabled,

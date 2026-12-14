@@ -26,6 +26,7 @@ import type { AssistantRunDebugService } from '../../assistant-agent/assistant-r
 import type { InstanceAiSettingsService } from '../../instance-ai-settings.service';
 import { AssistantAgentEvalController } from '../assistant-agent-eval.controller';
 import { EvalAssistantTurnOverrides } from '../eval-assistant-turn-overrides';
+import type { EvalSimGym } from '../sim-gym';
 
 const THREAD_ID = '6b1f0f5e-3c43-4a59-9e0c-2f6f4f3f9b11';
 const PROJECT_ID = 'project-1';
@@ -42,7 +43,7 @@ describe('AssistantAgentEvalController', () => {
 		systemAgents.getUsableThread.mockResolvedValue(thread);
 		systemAgents.createThread.mockResolvedValue(thread);
 		const allowlists = new EvalThreadCredentialAllowlistService();
-		const overrides = new EvalAssistantTurnOverrides(allowlists);
+		const overrides = new EvalAssistantTurnOverrides(allowlists, mock<EvalSimGym>());
 		const restore = mock<EvalThreadRestoreService>();
 		const portability = mock<FailedExecutionPortabilityService>();
 		// Stands in for the locked thread row: `patch` replaces the stored metadata.
@@ -99,6 +100,12 @@ describe('AssistantAgentEvalController', () => {
 					threadId: THREAD_ID,
 					credentialIds: ['cred-1'],
 				}),
+			setThreadSim: async () =>
+				await controller.setThreadSim(req, res, {
+					threadId: THREAD_ID,
+					simTenant: 'ev-1',
+					services: ['slack'],
+				}),
 			setThreadCredentialTestTarget: async () =>
 				await controller.setThreadCredentialTestTarget(req, res, {
 					threadId: THREAD_ID,
@@ -142,6 +149,7 @@ describe('AssistantAgentEvalController', () => {
 			['getRunDebug', 'get', '/eval/debug/runs/:runId'],
 			['listThreadDebugRuns', 'get', '/eval/debug/threads/:threadId/runs'],
 			['setThreadCredentialAllowlist', 'post', '/eval/thread-credential-allowlist'],
+			['setThreadSim', 'post', '/eval/thread-sim'],
 			['setThreadCredentialTestTarget', 'post', '/eval/thread-credential-test-target'],
 			['exportExecution', 'post', '/eval/export-execution'],
 			['restoreExecution', 'post', '/eval/restore-execution'],

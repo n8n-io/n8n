@@ -202,4 +202,24 @@ describe('AgentResponseMapper', () => {
 		expect(item.skillVersions).toEqual(skillVersions);
 		expect(mapAgentListItem(agentFixture(schema as never))).not.toHaveProperty('skillVersions');
 	});
+
+	it('preserves project icon metadata on a list item', () => {
+		const icon = { type: 'icon' as const, value: 'star' };
+		const agent = agentFixture(null);
+		agent.project = { id: 'project-1', name: 'Support Team', type: 'team', icon } as never;
+
+		expect(mapAgentListItem(agent).project).toEqual({
+			id: 'project-1',
+			name: 'Support Team',
+			type: 'team',
+			icon,
+		});
+
+		expect(mapAgentListItem(agentFixture(null)).project).toEqual({
+			id: 'project-1',
+			name: 'Team',
+			type: 'team',
+			icon: null,
+		});
+	});
 });

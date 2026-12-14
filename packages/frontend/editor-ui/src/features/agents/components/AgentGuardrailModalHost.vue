@@ -29,6 +29,8 @@ export interface AgentGuardrailModalData {
 	getApprovalContext?: () => AgentHitlContext | undefined;
 	/** The agent's project: the check workflow picker lists its workflows. */
 	getProjectId?: () => string | undefined;
+	/** The agent that owns the guardrail, for telemetry. */
+	getAgentId?: () => string | undefined;
 	onUpdateGuardrails: (tools: AgentToolGuardrailConfig[]) => void;
 	disabled?: MaybeRefOrGetter<boolean>;
 	/** Reopens the tool modal this one replaced. Runs on every close path. */
@@ -76,6 +78,7 @@ function onRemove() {
 		:approval-configurations="data.getApprovalConfigurations?.() ?? []"
 		:approval-context="data.getApprovalContext?.()"
 		:project-id="data.getProjectId?.()"
+		:agent-id="data.getAgentId?.()"
 		:existing-ids="data.getGuardrails().map((guardrail) => guardrail.id)"
 		data-testid="agent-guardrail-modal-host"
 		@update:open="!$event && close()"

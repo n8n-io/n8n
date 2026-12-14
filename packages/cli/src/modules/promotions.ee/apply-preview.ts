@@ -2,7 +2,6 @@ import type {
 	PromotionApplyCheck,
 	PromotionBindingConflict,
 	PromotionBindingConsumer,
-	PromotionDependencyWarning,
 	PromotionMissingDependency,
 	PromotionMissingDependencyReason,
 	PromotionPreviewCheck,
@@ -21,11 +20,9 @@ import type { BlockingIssue } from '@/modules/n8n-packages/n8n-packages.types';
 import type { PackageRequirementConsumer } from '@/modules/n8n-packages/spec/requirements.schema';
 
 import {
-	idsMissingOnSource,
 	missingWorkflowDependencies,
 	placementOf,
 	sortDependencies,
-	toSourceWarning,
 	type ApplyDependencyFacts,
 } from './apply-dependency-check';
 import {
@@ -68,15 +65,27 @@ export function plannedChanges(plan: PackageImportPlan): Map<string, PlannedChan
 		}
 	}
 	for (const { project, plan: scope } of plan.scopes) {
-		for (const sourceId of scope.credentialPlan.successes.keys()) {
+		const { selected } = scope.credentialPlan;
+		for (const sourceId of [...scope.credentialPlan.successes.keys(), ...selected.unchanged]) {
 			changes.set(resourceKey('credential', sourceId), { change: 'unchanged' });
 		}
 		// Apply writes the branch name and expression values to a credential that the project owns.
-		for (const { sourceId, targetName, name } of scope.credentialPlan.updates) {
+		for (const { sourceId, targetName, name } of [
+			...scope.credentialPlan.updates,
+			...selected.updates,
+		]) {
 			changes.set(resourceKey('credential', sourceId), {
 				change: 'modified',
 				...(targetName !== name ? { previousName: targetName } : {}),
 			});
+		}
+		// Listed as `added`, but Apply blocks until the user creates it on the bindings screen.
+		for (const sourceId of selected.missing) {
+			changes.set(resourceKey('credential', sourceId), { change: 'added' });
+		}
+		// Apply cannot update a credential that the user may not change, so it stays as it is.
+		for (const { sourceId } of scope.credentialPlan.forbidden) {
+			changes.set(resourceKey('credential', sourceId), { change: 'unchanged' });
 		}
 		for (const { reason, sourceId } of scope.credentialPlan.failures) {
 			if (reason === 'access-required' || reason === 'incompatible-usage-scope') {
@@ -158,7 +167,6 @@ export type ApplyCheckInput = {
  *
  * `missingDependencies` lists what the planned workflows cannot use after the Apply. It repeats
  * the entries of the other lists that are a dependency, and it adds the ones that only it shows.
- * A reference that Promote marked as broken on the source instance is a warning instead.
  */
 export function toPreviewCheck(input: ApplyCheckInput): PromotionPreviewCheck {
 	const { plan, inventory, moves } = input;
@@ -177,9 +185,6 @@ export function toPreviewCheck(input: ApplyCheckInput): PromotionPreviewCheck {
 			projectOf,
 		);
 
-	const brokenOnSource = idsMissingOnSource(plan.manifest.requirements?.workflows);
-	const isBrokenOnSource = ({ id }: PromotionMissingDependency) =>
-		id !== undefined && brokenOnSource.has(id);
 	const unusableWorkflows = missingWorkflowDependencies({
 		references: input.workflows,
 		inventory,
@@ -207,8 +212,8 @@ export function toPreviewCheck(input: ApplyCheckInput): PromotionPreviewCheck {
 		missingBindings: [],
 		accessRequirements: [],
 		conflicts: [],
-		warnings: sourceWarnings(unusableWorkflows.filter(isBrokenOnSource)),
-		missingDependencies: unusableWorkflows.filter((workflow) => !isBrokenOnSource(workflow)),
+		warnings: [],
+		missingDependencies: unusableWorkflows,
 	};
 
 	const handled = new Set<BlockingIssue>();
@@ -288,17 +293,11 @@ export function stopsApply(check: PromotionApplyCheck, confirmations: ApplyConfi
 	);
 }
 
-/**
- * The credentials that an Apply leaves unresolved: the missing dependencies that do not stop it,
- * and the references that Promote marked as broken on the source instance.
- */
+/** The credentials that an Apply leaves unresolved: the missing dependencies that do not stop it. */
 export function credentialsLeftUnresolved(check: PromotionApplyCheck): string[] {
-	const ids = [
-		...check.missingDependencies.filter(({ kind, blocking }) => kind === 'credential' && !blocking),
-		...check.warnings.filter(
-			(warning) => warning.code === 'missing-on-source' && warning.kind === 'credential',
-		),
-	].flatMap((entry) => ('id' in entry && entry.id !== undefined ? entry.id : []));
+	const ids = check.missingDependencies.flatMap(({ kind, blocking, id }) =>
+		kind === 'credential' && !blocking && id !== undefined ? id : [],
+	);
 	return [...new Set(ids)].sort(compare);
 }
 
@@ -373,7 +372,17 @@ function describeIssue(
 			);
 		case 'workflow-conflict':
 		case 'workflow-archive-forbidden':
+		case 'workflow-write-forbidden':
 			return workflowConflict('workflow-forbidden', issue.type, ofWorkflow(issue.sourceWorkflowId));
+		case 'folder-write-forbidden':
+			return {
+				kind: 'folder',
+				code: 'folder-forbidden',
+				id: issue.sourceFolderId,
+				name: issue.name,
+				reason: issue.action,
+				consumers: consumersOfIds(issue.usedBy),
+			};
 		case 'credential-update-forbidden':
 			return workflowConflict('workflow-forbidden', issue.type, consumersOfIds(issue.usedBy));
 		case 'credential-policy-violation':
@@ -489,8 +498,6 @@ function addCredentialRules(
 	type Binding = { reference: CredentialReference; consumers: PromotionBindingConsumer[] };
 	const missing = new Map<string, Binding & { file: InventoryCredential; projectId: string }>();
 	const access = new Map<string, Binding>();
-	const brokenOnSource = new Map<string, Binding>();
-	const markedBrokenOnSource = idsMissingOnSource(plan.manifest.requirements?.credentials);
 	// The list names a credential once for each reason, also when two projects raise the issue.
 	const listed = new Map<string, PromotionMissingDependency>();
 	const list = (
@@ -564,11 +571,6 @@ function addCredentialRules(
 					usageScope === 'project' ? 'not-shared' : 'incompatible-usage-scope',
 					{ accessible: false },
 				);
-			} else if (markedBrokenOnSource.has(sourceId)) {
-				brokenOnSource.set(sourceId, {
-					reference,
-					consumers: mergeConsumers(brokenOnSource.get(sourceId)?.consumers, consumers),
-				});
 			} else if (!file || file.projectId === null) {
 				// Nobody can create a credential that has no owner project on the branch, so the
 				// Apply continues without it when the user confirms.
@@ -585,6 +587,30 @@ function addCredentialRules(
 				});
 			}
 		}
+	}
+
+	// A selected credential that no workflow uses has no consumer. Its file's project owns it.
+	for (const [sourceId, issues] of issuesById) {
+		const file = files.get(sourceId);
+		if (missing.has(sourceId) || !file?.projectId) continue;
+		const own = issues.filter(
+			({ kind, reason, usedBy }) =>
+				kind === 'not_found' && reason === 'not-on-instance' && usedBy.length === 0,
+		);
+		if (own.length === 0) continue;
+		for (const issue of own) handled.add(issue);
+		missing.set(sourceId, {
+			reference: {
+				sourceId,
+				name: file.credential.name,
+				expectedTypes: [file.credential.type],
+				file,
+				workflows: [],
+			},
+			file,
+			projectId: file.projectId,
+			consumers: [],
+		});
 	}
 
 	for (const [sourceId, { reference, consumers }] of access) {
@@ -621,15 +647,6 @@ function addCredentialRules(
 			consumers,
 			ownerProject: projectOf(projectId),
 			...(file.credential.data !== undefined ? { expressionData: file.credential.data } : {}),
-		});
-	}
-	for (const [sourceId, { reference, consumers }] of brokenOnSource) {
-		result.warnings.push({
-			kind: 'credential',
-			code: 'missing-on-source',
-			id: sourceId,
-			name: nameOf(sourceId, reference),
-			consumers,
 		});
 	}
 	result.missingDependencies.push(...listed.values());
@@ -709,24 +726,6 @@ function addVariableRules(
 			}
 		}
 	}
-}
-
-/**
- * One warning for each workflow that Promote marked as broken on the source instance. The preview
- * of a project can hold two entries of one workflow, each for a condition on the selection. A
- * warning holds for every selection, so it names the workflows of both entries.
- */
-function sourceWarnings(entries: PromotionMissingDependency[]): PromotionDependencyWarning[] {
-	const byId = new Map<string, PromotionDependencyWarning>();
-	for (const entry of entries) {
-		const warning = toSourceWarning(entry);
-		const key = entry.id ?? entry.name;
-		byId.set(key, {
-			...warning,
-			consumers: mergeConsumers(byId.get(key)?.consumers, warning.consumers),
-		});
-	}
-	return [...byId.values()];
 }
 
 function mergeConsumers(

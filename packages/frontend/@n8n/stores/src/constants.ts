@@ -41,6 +41,7 @@ export const STORES = {
 	AGENT_EVALS: 'agentEvals',
 	FOLDERS: 'folders',
 	MODULES: 'modules',
+	MODALS: 'modals',
 	FOCUS_PANEL: 'focusPanel',
 	AI_TEMPLATES_STARTER_COLLECTION: 'aiTemplatesStarterCollection',
 	PERSONALIZED_TEMPLATES: 'personalizedTemplates',
@@ -58,6 +59,9 @@ export const STORES = {
 	EXPERIMENT_SURFACE_MCP_TO_NEW_CLOUD_USERS: 'surfaceMcpToNewCloudUsers',
 	EXPERIMENT_EXPOSE_ALL_WORKFLOWS_TO_MCP: 'exposeAllWorkflowsToMcp',
 	EXPERIMENT_MCP_PREFERENCES_ENTRY_POINTS: 'mcpPreferencesEntryPoints',
+	// Experiment cleanup (158_build_manually_by_default)
+	EXPERIMENT_BUILD_MANUALLY_BY_DEFAULT: 'buildManuallyByDefault',
+	// EOF Experiment cleanup
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	EXPERIMENT_MCP_DISCOVERY: 'surfaceMcpToClaudeTrialUsers',
 	// EOF Experiment cleanup
@@ -65,6 +69,9 @@ export const STORES = {
 	EXPERIMENT_INSTANCE_AI_FREE_NUDGE: 'instanceAiFreeNudge',
 	EXPERIMENT_AGENT_BUILDER: 'agentBuilderExperiment',
 	EXPERIMENT_OPEN_WORKFLOW_IN_ASSISTANT: 'openWorkflowInAssistant',
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	EXPERIMENT_UNPUBLISHED_WORKFLOWS_REMINDER: 'unpublishedWorkflowsReminder',
+	// EOF Experiment cleanup
 	SETUP_PANEL: 'setupPanel',
 	FOCUSED_NODES: 'focusedNodes',
 	FAVORITES: 'favorites',
