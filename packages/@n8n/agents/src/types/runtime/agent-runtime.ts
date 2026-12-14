@@ -19,6 +19,7 @@ import type {
 	CheckpointStore,
 	EpisodicMemoryConfig,
 	McpConnectionFailedEvent,
+	MemoryClock,
 	ObservationalMemoryConfig,
 	ObservationLogMemoryConfig,
 	ReasoningLevel,
@@ -113,6 +114,8 @@ export interface AgentRuntimeConfig {
 	observationLog?: ObservationLogMemoryConfig;
 	observationalMemory?: ObservationalMemoryConfig;
 	episodicMemory?: EpisodicMemoryConfig;
+	/** Dates memory. See {@link MemoryClock}. Default: the real clock. */
+	memoryClock?: MemoryClock;
 	structuredOutput?: z.ZodType | JSONSchema7;
 	checkpointStorage?: 'memory' | CheckpointStore;
 	thinking?: ThinkingConfig;

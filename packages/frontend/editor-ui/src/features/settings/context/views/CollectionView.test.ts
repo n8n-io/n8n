@@ -48,7 +48,12 @@ vi.mock('vue-router', () => ({
 		resolve: () => ({ href: '/somewhere' }),
 	}),
 	useRoute: () => ({ params: {}, query: {} }),
-	RouterLink: vi.fn(),
+	// Shows the route params of a link in its `href`. It has no name, so the base `RouterLink`
+	// stub of the renderer, which has no `href`, does not replace it.
+	RouterLink: {
+		props: ['to'],
+		template: `<a :href="to?.params ? '/' + Object.values(to.params).join('/') : to"><slot /></a>`,
+	},
 }));
 
 const { openAgentConfirmationModal } = vi.hoisted(() => ({
@@ -637,7 +642,7 @@ describe('CollectionView', () => {
 		expect(screen.queryByRole('button', { name: 'Upload file' })).toBeNull();
 	});
 
-	it('shows each agent with the name of its project', async () => {
+	it('shows each agent with the name of its project, as a link to the agent', async () => {
 		await setup({
 			agents: [
 				{ id: 'a1', name: 'Support agent', projectId: 'p1' },
@@ -649,6 +654,8 @@ describe('CollectionView', () => {
 		expect(known).toHaveTextContent('Support agent');
 		expect(known).toHaveTextContent('Darwin');
 		expect(unknown.textContent?.trim()).toBe('Other agent');
+		expect(known).toHaveAttribute('href', '/p1/a1');
+		expect(unknown).toHaveAttribute('href', '/unknown/a2');
 		expect(screen.queryByTestId('collection-used-by-empty')).not.toBeInTheDocument();
 	});
 

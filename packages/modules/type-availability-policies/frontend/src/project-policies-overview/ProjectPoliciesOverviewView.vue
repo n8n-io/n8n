@@ -331,12 +331,6 @@ onMounted(() => {
 </template>
 
 <style lang="scss" module>
-@use '../settings-subpage';
-
-.layout {
-	@include settings-subpage.layout;
-}
-
 .header {
 	display: flex;
 	align-items: flex-start;

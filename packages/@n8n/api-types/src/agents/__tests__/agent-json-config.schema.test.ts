@@ -1092,16 +1092,11 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 		expect(parseGuardrails([{ ...baseGuardrail, kind: 'workflow' }]).success).toBe(false);
 	});
 
-	it('rejects a workflow guardrail at the after stage', () => {
+	it.each(['after', 'both'] as const)('accepts a workflow guardrail at the %s stage', (stage) => {
 		const result = parseGuardrails([
-			{ ...baseGuardrail, kind: 'workflow', workflowId: 'wf-1', stage: 'after' },
+			{ ...baseGuardrail, kind: 'workflow', workflowId: 'wf-1', stage },
 		]);
-		expect(result.success).toBe(false);
-		if (!result.success) {
-			expect(result.error.issues[0].message).toBe(
-				'A workflow guardrail cannot run after a tool call',
-			);
-		}
+		expect(result.success).toBe(true);
 	});
 
 	it('accepts an explicit stage outside the kind preset: an older config keeps working', () => {

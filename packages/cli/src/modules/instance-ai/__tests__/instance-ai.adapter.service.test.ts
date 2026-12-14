@@ -70,7 +70,6 @@ import {
 	AI_GATEWAY_MANAGED_TAG,
 	CONFIG_EVALUATIONS_FLAG,
 	INSTANCE_AI_CONVERSATION_HISTORY_FLAG,
-	INSTANCE_AI_APPROVAL_MODES_FLAG,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
 	INSTANCE_AI_NODE_USAGE_FLAG,
@@ -9511,7 +9510,6 @@ describe('resolveExperimentGates', () => {
 		[INSTANCE_AI_CONCISE_STYLE_FLAG]: INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 		[INSTANCE_AI_SETUP_PANEL_FLAG]: INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
 		[INSTANCE_AI_NODE_USAGE_FLAG]: true,
-		[INSTANCE_AI_APPROVAL_MODES_FLAG]: true,
 		[NODE_VERSION_PICKER_FLAG]: true,
 	};
 
@@ -9527,7 +9525,6 @@ describe('resolveExperimentGates', () => {
 			setupPanelVariant: 'variant',
 			nodeUsageEnabled: true,
 			folderExplorationEnabled: true,
-			approvalModesEnabled: true,
 			nodeVersionChangesEnabled: true,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
@@ -9626,7 +9623,6 @@ describe('resolveExperimentGates', () => {
 			setupPanelVariant: 'control',
 			nodeUsageEnabled: false,
 			folderExplorationEnabled: true,
-			approvalModesEnabled: false,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
 			customMcpServersEnabled: false,
@@ -9680,14 +9676,6 @@ describe('resolveExperimentGates', () => {
 		});
 	});
 
-	it('opens the approval modes gate only on a boolean true', async () => {
-		stubContainer({ ...allEnabled, [INSTANCE_AI_APPROVAL_MODES_FLAG]: 'variant' });
-
-		await expect(createAdapter().resolveExperimentGates(user)).resolves.toMatchObject({
-			approvalModesEnabled: false,
-		});
-	});
-
 	it('opens the node version changes gate only on a boolean true', async () => {
 		stubContainer({ ...allEnabled, [NODE_VERSION_PICKER_FLAG]: 'variant' });
 
@@ -9707,7 +9695,6 @@ describe('resolveExperimentGates', () => {
 			setupPanelEnabled: false,
 			nodeUsageEnabled: false,
 			folderExplorationEnabled: true,
-			approvalModesEnabled: false,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
 			customMcpServersEnabled: false,
@@ -9726,7 +9713,6 @@ describe('resolveExperimentGates', () => {
 			setupPanelEnabled: false,
 			nodeUsageEnabled: false,
 			folderExplorationEnabled: true,
-			approvalModesEnabled: false,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
 			customMcpServersEnabled: false,
