@@ -323,6 +323,20 @@ jobs:
       - name: Fetch impact map commit
         run: node packages/quality/testing/playwright/scripts/fetch-impact-map-commit.mjs
 
+      # One paginated read for the whole matrix. Only this step needs the API key.
+      - name: Refresh multi-main spec durations
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          CURRENTS_API_KEY: ${{ secrets.CURRENTS_API_KEY }}
+        run: |
+          if [ -z "$CURRENTS_API_KEY" ]; then exit 0; fi
+          metrics="$RUNNER_TEMP/multi-main-durations.json"
+          if node packages/quality/testing/playwright/scripts/fetch-currents-metrics.mjs --project=nHHLA5 --live-output="$metrics"; then
+            echo "PLAYWRIGHT_LIVE_METRICS=$metrics" >> "$GITHUB_ENV"
+          else
+            echo '::warning::Could not refresh Currents durations. Using the checked-in timings.'
+          fi
+
       - name: Generate shard matrix
         id: generate-matrix
         env:
