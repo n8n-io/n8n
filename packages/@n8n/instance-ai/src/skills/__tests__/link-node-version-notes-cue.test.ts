@@ -7,7 +7,10 @@ const CUE_ID = 'cue:workflow-builder:link-node-version-notes';
 
 const user = (text: string): AgentMessage => ({ role: 'user', content: [{ type: 'text', text }] });
 
-const called = (toolName: string, input: Record<string, string>): AgentMessage => ({
+const called = (
+	toolName: string,
+	input: Record<string, string | Record<string, string>>,
+): AgentMessage => ({
 	role: 'assistant',
 	content: [
 		{
@@ -40,6 +43,22 @@ describe('link-node-version-notes cue', () => {
 		const cue = (await cuesFor(request)).find(({ id }) => id === CUE_ID);
 
 		expect(cue?.content).toContain('n8n-docs(action="lookup", intent="node-help"');
+	});
+
+	it('is given when the agent fetches the workflow code through call_tool', async () => {
+		const entries = await createInstanceAiContextCueProvider()({
+			messages: [
+				user('Upgrade the Kafka node to version 2'),
+				called('call_tool', {
+					tool: DOMAIN_TOOL_IDS.GET_WORKFLOW_AS_CODE,
+					arguments: { workflowId: '1' },
+				}),
+			],
+			loadedSkillIds: new Set(['workflow-builder']),
+			sentCueIds: new Set(),
+		});
+
+		expect(entries.map(({ id }) => id)).toContain(CUE_ID);
 	});
 
 	it('is not given for an edit that does not change a node version', async () => {

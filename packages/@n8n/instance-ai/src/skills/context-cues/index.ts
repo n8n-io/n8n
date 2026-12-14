@@ -63,6 +63,15 @@ function isFailedOutput(output: unknown): boolean {
 	);
 }
 
+/** The `@n8n/agents` tool that runs a tool from the tool catalog. */
+const CALL_TOOL = 'call_tool';
+
+/** The name of the tool that ran: catalog tools run through `call_tool`, which names them in its input. */
+function calledToolName(toolName: string, input: unknown): string {
+	if (toolName !== CALL_TOOL || typeof input !== 'object' || input === null) return toolName;
+	return 'tool' in input && typeof input.tool === 'string' ? input.tool : toolName;
+}
+
 /** Phases the conversation has reached, from the tools that succeeded so far. */
 function detectInstanceAiCuePhases(messages: readonly AgentMessage[]): Set<InstanceAiCuePhase> {
 	const phases = new Set<InstanceAiCuePhase>();
@@ -80,7 +89,7 @@ function detectInstanceAiCuePhases(messages: readonly AgentMessage[]): Set<Insta
 			if (part.type !== 'tool-call' || part.state !== 'resolved' || part.canceled) continue;
 			// Denied or failed calls report `success: false` and change no workflow.
 			if (isFailedOutput(part.output)) continue;
-			const name = part.toolName;
+			const name = calledToolName(part.toolName, part.input);
 			if (AFTER_BUILD_TOOLS.has(name)) phases.add('after-build');
 			if (EDITING_TOOLS.has(name)) phases.add('editing');
 			if (name === DOMAIN_TOOL_IDS.BUILD_WORKFLOW) {
