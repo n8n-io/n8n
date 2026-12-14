@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { h } from 'vue';
-import AgentChatMessageList from '../components/AgentChatMessageList.vue';
+import AgentChatMessageList from '@/features/agents/components/AgentChatMessageList.vue';
 import type { ChatMessage, ToolCall } from '@/features/ai/shared/agentsChat/types';
 
 vi.mock('@/features/agents/components/AgentChatMessageActions.vue', () => ({
