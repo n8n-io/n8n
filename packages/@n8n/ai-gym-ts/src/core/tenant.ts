@@ -1,10 +1,158 @@
 import { randomBytes } from 'node:crypto';
 
 import { bearerToken, isAdminPath, json, parseTarget, textBodyBytes, withBody } from './http';
-import type { ProviderAuth } from './provider';
+import type { ProviderAuth, ProviderDefinition } from './provider';
 import { type ServiceContext, type ServiceDefinition, unknownTenant } from './service';
-import { type ByteBudget, type SeedTemplate, TenantStore } from './store';
+import {
+	type ByteBudget,
+	type SeedTemplate,
+	SnapshotFormatError,
+	type StoreSnapshot,
+	TenantStore,
+} from './store';
 import type { CredentialResult, GymEvent, GymLimits, GymRequest, GymResponse } from './types';
+
+export const TENANT_SNAPSHOT_FORMAT = 'ai-gym-ts-tenant';
+
+export const TENANT_SNAPSHOT_VERSION = 1;
+
+/** What a tenant holds for one provider, in a snapshot. */
+export interface ProviderSnapshot {
+	/** The ID of the provider. */
+	id: string;
+	/** The version of the provider that wrote the records. */
+	version: number;
+	/** The services of the provider whose seed records the tenant has. */
+	seeded: string[];
+	/** Token to service slug. */
+	tokens: Array<[token: string, service: string]>;
+	/** Service slug to signing secret. */
+	secrets: Array<[service: string, secret: string]>;
+	store: StoreSnapshot;
+}
+
+/**
+ * What `Tenant.export()` returns: plain JSON. It holds what the tenant wrote, by provider. It does
+ * not hold the shared seed records, which come with the code of a service, or the buffered
+ * events: an import continues the event sequence with an empty log.
+ */
+export interface TenantSnapshot {
+	format: typeof TENANT_SNAPSHOT_FORMAT;
+	version: typeof TENANT_SNAPSHOT_VERSION;
+	id: string;
+	/** The key that the tokens of the tenant carry. */
+	key: string;
+	/** The last value of the ID counter. */
+	seq: number;
+	/** The sequence number of the last event. */
+	eventSeq: number;
+	providers: ProviderSnapshot[];
+}
+
+/** A snapshot as JSON text, with its size. See `Tenant.exportJson()`. */
+export interface TenantExport {
+	json: string;
+	/** The UTF-8 length of `json`. */
+	bytes: number;
+	/** The number of records that the tenant wrote, without the shared seed records. */
+	records: number;
+}
+
+export { SnapshotFormatError };
+
+function field(value: unknown, name: keyof TenantSnapshot): unknown {
+	return typeof value === 'object' && value !== null && name in value
+		? Reflect.get(value, name)
+		: undefined;
+}
+
+function isTenantSnapshot(value: unknown): value is TenantSnapshot {
+	const key = field(value, 'key');
+	const providers = field(value, 'providers');
+	return (
+		typeof field(value, 'id') === 'string' &&
+		typeof key === 'string' &&
+		/^[0-9a-f]{14}$/.test(key) &&
+		isCounter(field(value, 'seq')) &&
+		isCounter(field(value, 'eventSeq')) &&
+		Array.isArray(providers) &&
+		providers.every(isProviderSnapshot) &&
+		new Set(providers.map((provider) => provider.id)).size === providers.length
+	);
+}
+
+const isText = (value: unknown): value is string => typeof value === 'string';
+
+const isCounter = (value: unknown): value is number =>
+	Number.isSafeInteger(value) && typeof value === 'number' && value >= 0;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A list of `[name, value]` pairs whose name is text and whose value passes `isValue`. */
+function isPairList(value: unknown, isValue: (item: unknown) => boolean): boolean {
+	return (
+		Array.isArray(value) &&
+		value.every(
+			(pair) => Array.isArray(pair) && pair.length === 2 && isText(pair[0]) && isValue(pair[1]),
+		)
+	);
+}
+
+function isStoreSnapshot(value: unknown): value is StoreSnapshot {
+	if (!isRecord(value)) return false;
+	const { kinds, deleted, indexes } = value;
+	return (
+		isPairList(kinds, (rows) => isPairList(rows, isRecord)) &&
+		Array.isArray(deleted) &&
+		deleted.every((key) => isText(key) && key.includes('\u0000')) &&
+		isPairList(indexes, () => true)
+	);
+}
+
+function isProviderSnapshot(value: unknown): value is ProviderSnapshot {
+	if (!isRecord(value)) return false;
+	const { id, version, seeded, tokens, secrets, store } = value;
+	return (
+		isText(id) &&
+		typeof version === 'number' &&
+		Array.isArray(seeded) &&
+		seeded.every(isText) &&
+		isPairList(tokens, isText) &&
+		isPairList(secrets, isText) &&
+		isStoreSnapshot(store)
+	);
+}
+
+function parseJson(text: string): unknown {
+	try {
+		return JSON.parse(text);
+	} catch {
+		throw new SnapshotFormatError('The tenant snapshot is not valid JSON.');
+	}
+}
+
+/** Checks the format, version and shape of a snapshot, as an object or as JSON text. */
+export function parseTenantSnapshot(value: unknown): TenantSnapshot {
+	const parsed: unknown = typeof value === 'string' ? parseJson(value) : value;
+	if (field(parsed, 'format') !== TENANT_SNAPSHOT_FORMAT) {
+		throw new SnapshotFormatError(
+			`The value is not a tenant snapshot of this Gym (format ${TENANT_SNAPSHOT_FORMAT}).`,
+		);
+	}
+	const version = field(parsed, 'version');
+	if (version !== TENANT_SNAPSHOT_VERSION) {
+		throw new SnapshotFormatError(
+			`The tenant snapshot has version ${String(version)}. This Gym reads version ${TENANT_SNAPSHOT_VERSION} only.`,
+		);
+	}
+	if (!isTenantSnapshot(parsed)) {
+		throw new SnapshotFormatError(
+			'The tenant snapshot is missing a field or has one of another shape.',
+		);
+	}
+	return parsed;
+}
 
 /** Events that one tenant keeps. Older events are dropped first. */
 const MAX_EVENTS = 1_000;
@@ -25,12 +173,18 @@ export type RequestHandler = (request: GymRequest) => Promise<GymResponse | unde
 
 /** What a tenant needs from its Gym: the providers, services and their shared seed records. */
 export interface TenantServices {
+	/** The service when its provider is loaded. */
+	get(slug: string): ServiceDefinition | undefined;
 	/** The service, loaded with its provider on the first call. */
 	load(slug: string): Promise<ServiceDefinition | undefined>;
 	/** The first service, of the selected ones, that serves the host, loaded. */
 	forHost(host: string, selected?: ReadonlySet<string>): Promise<ServiceDefinition | undefined>;
 	/** The shared seed records of the service, built on the first call. */
 	seed(service: ServiceDefinition): SeedTemplate;
+	providerOf(slug: string): ProviderDefinition | undefined;
+	provider(id: string): ProviderDefinition | undefined;
+	/** The ID of the provider that owns a store kind or index, by its namespace. */
+	providerOfStoreName(name: string): string | undefined;
 	auth(slug: string): ProviderAuth | undefined;
 }
 
@@ -55,6 +209,16 @@ export class Tenant {
 
 	/** Service slug to the secret the tenant signs its events with. */
 	private readonly secrets = new Map<string, string>();
+
+	/** The services whose shared seed records the store has. */
+	private readonly seeded = new Set<string>();
+
+	/**
+	 * The records of providers that a snapshot named and this Gym cannot read: a provider that it
+	 * does not have, or another version of one. They go back into each export as they came, and
+	 * the tenant does not serve the provider.
+	 */
+	private readonly carried = new Map<string, ProviderSnapshot>();
 
 	private readonly context: ServiceContext;
 
@@ -129,8 +293,112 @@ export class Tenant {
 	async reset(): Promise<{ reset: boolean }> {
 		this.assertLive();
 		this.store.clear();
+		this.seeded.clear();
+		this.carried.clear();
 		this.eventLog.add('admin', 'tenant.reset', '', true);
 		return { reset: true };
+	}
+
+	/** The IDs of the providers whose saved records this tenant keeps but cannot serve. */
+	get carriedProviders(): string[] {
+		return [...this.carried.keys()];
+	}
+
+	/**
+	 * The state of the tenant as plain JSON, for `Gym.importTenant`. The records are the objects
+	 * of the tenant, so serialise the snapshot before the next call to the tenant.
+	 */
+	async export(): Promise<TenantSnapshot> {
+		this.assertLive();
+		const byProvider = new Map<string, ProviderSnapshot>();
+		const entry = (providerId: string): ProviderSnapshot | undefined => {
+			if (this.carried.has(providerId)) return undefined;
+			let found = byProvider.get(providerId);
+			if (!found) {
+				const provider = this.services.provider(providerId);
+				if (!provider) throw new Error(`The Gym has no provider ${providerId}.`);
+				found = {
+					id: providerId,
+					version: provider.version,
+					seeded: [],
+					tokens: [],
+					secrets: [],
+					store: { kinds: [], deleted: [], indexes: [] },
+				};
+				byProvider.set(providerId, found);
+			}
+			return found;
+		};
+		const ofService = (slug: string) => {
+			const provider = this.services.providerOf(slug);
+			if (!provider) throw new Error(`The Gym has no service ${slug}.`);
+			return entry(provider.id);
+		};
+		const ofStoreName = (name: string) => {
+			const provider = this.services.providerOfStoreName(name);
+			if (!provider) throw new Error(`No provider owns the store name ${name}.`);
+			return entry(provider);
+		};
+
+		for (const slug of this.seeded) ofService(slug)?.seeded.push(slug);
+		for (const [token, slug] of this.tokens) ofService(slug)?.tokens.push([token, slug]);
+		for (const [slug, secret] of this.secrets) ofService(slug)?.secrets.push([slug, secret]);
+		const store = this.store.snapshot();
+		for (const [kind, rows] of store.kinds) ofStoreName(kind)?.store.kinds.push([kind, rows]);
+		for (const deleted of store.deleted) {
+			ofStoreName(deleted.slice(0, deleted.indexOf('\u0000')))?.store.deleted.push(deleted);
+		}
+		for (const [name, value] of store.indexes) {
+			ofStoreName(name)?.store.indexes.push([name, value]);
+		}
+		return {
+			format: TENANT_SNAPSHOT_FORMAT,
+			version: TENANT_SNAPSHOT_VERSION,
+			id: this.id,
+			key: this.key,
+			seq: this.seq,
+			eventSeq: this.eventLog.position,
+			providers: [...byProvider.values(), ...this.carried.values()],
+		};
+	}
+
+	/** The snapshot of `export()` as JSON text, with its size in bytes and its record count. */
+	async exportJson(): Promise<TenantExport> {
+		const snapshot = await this.export();
+		const json = JSON.stringify(snapshot);
+		let records = 0;
+		for (const provider of snapshot.providers) {
+			for (const [, rows] of provider.store.kinds) records += rows.length;
+		}
+		return { json, bytes: Buffer.byteLength(json, 'utf8'), records };
+	}
+
+	/**
+	 * Fills a new tenant from a snapshot. For `Gym.importTenant` only, after it loaded the seeded
+	 * services. The records of a provider that this Gym does not have, or has in another version,
+	 * stay as they are for the next export.
+	 */
+	restore(snapshot: TenantSnapshot): void {
+		for (const saved of snapshot.providers) {
+			const provider = this.services.provider(saved.id);
+			if (!provider || provider.version !== saved.version) {
+				// The records count against the budgets, though the tenant does not serve them.
+				if (!this.store.carry(saved.store)) throw new CapacityExceededError();
+				this.carried.set(saved.id, saved);
+				continue;
+			}
+			const seeds = saved.seeded.map((slug) => {
+				const service = this.services.get(slug);
+				if (!service) throw new Error(`The Gym has no service ${slug}.`);
+				this.seeded.add(slug);
+				return this.services.seed(service);
+			});
+			if (!this.store.restore(saved.store, seeds)) throw new CapacityExceededError();
+			for (const [token, service] of saved.tokens) this.tokens.set(token, service);
+			for (const [service, secret] of saved.secrets) this.secrets.set(service, secret);
+		}
+		this.seq = snapshot.seq;
+		this.eventLog.position = snapshot.eventSeq;
 	}
 
 	async destroy(): Promise<{ deleted: boolean }> {
@@ -174,6 +442,7 @@ export class Tenant {
 		if (!service) return undefined;
 		// A handler can outlive its tenant. It then answers as the reference Gym, and does not throw.
 		if (this.destroyed) return service.replyWithoutTenant(target);
+		if (this.isCarried(service.slug)) return undefined;
 		if (isAdminPath(target.path)) {
 			return this.logged(service.slug, target, '', false, json(404, adminPath));
 		}
@@ -220,12 +489,21 @@ export class Tenant {
 		const template = this.services.seed(service);
 		if (!this.store.hasSeed(template)) {
 			this.store.attach(template);
+			this.seeded.add(service.slug);
 		}
+	}
+
+	private isCarried(slug: string): boolean {
+		const provider = this.services.providerOf(slug);
+		return provider !== undefined && this.carried.has(provider.id);
 	}
 
 	private async loadService(slug: string): Promise<ServiceDefinition> {
 		const service = await this.services.load(slug);
 		if (!service) throw new Error(`The Gym has no service ${slug}.`);
+		if (this.isCarried(slug)) {
+			throw new Error(`The tenant keeps records of ${slug} from another version of its provider.`);
+		}
 		return service;
 	}
 
@@ -340,6 +618,10 @@ class EventLog {
 	/** The sequence number of the last event. An import sets it on an empty log. */
 	get position(): number {
 		return this.last;
+	}
+
+	set position(seq: number) {
+		this.last = seq;
 	}
 
 	add(
