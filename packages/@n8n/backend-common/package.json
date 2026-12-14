@@ -41,7 +41,11 @@
   "devDependencies": {
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
+<<<<<<< HEAD
     "@types/stream-json": "1.7.8",
+=======
+    "@n8n/vitest-config": "workspace:*",
+>>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
     "@types/yargs-parser": "21.0.0",
     "@n8n/vitest-config": "workspace:*",
     "@vitest/coverage-v8": "catalog:",
