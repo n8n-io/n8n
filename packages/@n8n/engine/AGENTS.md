@@ -16,4 +16,5 @@ pg, TypeORM, config, DI, and `database/`) is enforced by
   execution entities onto read views.
 - **Errors:** name nodes in user-facing error messages, never raw node IDs. Use
   `labelNode(graph, nodeId)` inside the error branch. For a broken step
-  invariant, throw `StepInvariantError`.
+  invariant, throw `StepInvariantError`. Use `createNodeLabeler(graph)` only
+  when one pass labels many nodes.
