@@ -354,7 +354,7 @@ defineExpose({ open: openPicker });
 				/>
 				<N8nEmptyState
 					v-else-if="props.models.length > 0"
-					:icon="{ type: 'icon', value: 'eye-off' }"
+					:icon="{ type: 'icon', value: 'funnel' }"
 					:heading="i18n.baseText('agents.modelPicker.hidden.heading')"
 					:description="i18n.baseText('agents.modelPicker.hidden.description')"
 					:class="$style.emptyState"
