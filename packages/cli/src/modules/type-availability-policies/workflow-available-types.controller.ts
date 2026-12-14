@@ -5,11 +5,8 @@ import { Get, Licensed, Param, ProjectScope, RestController } from '@n8n/decorat
 import { NotFoundError } from '@n8n/errors';
 import type { Request, Response } from 'express';
 
-import { CredentialTypes } from '@/credential-types';
-import { NodeTypes } from '@/node-types';
 import { OwnershipService } from '@/services/ownership.service';
 
-import { toAvailabilityEntry } from './availability-entry';
 import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND } from './constants';
 import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
 
@@ -18,16 +15,14 @@ import { TypeAvailabilityPolicyService } from './type-availability-policy.servic
  * but has no role in that project, such as a user the workflow is shared with. The policy checks
  * judge the workflow against its home project, so the builder must show that project's policy.
  *
- * Same answers as `AvailableTypesController` and `AvailableCredentialTypesController`, and the
- * same reason to read the known-types registries. The response never names the home project.
+ * Same answers as `AvailableTypesController` and `AvailableCredentialTypesController`. The
+ * response never names the home project.
  */
 @RestController('/workflows')
 export class WorkflowAvailableTypesController {
 	constructor(
 		private readonly service: TypeAvailabilityPolicyService,
 		private readonly ownershipService: OwnershipService,
-		private readonly nodeTypes: NodeTypes,
-		private readonly credentialTypes: CredentialTypes,
 	) {}
 
 	@Get('/:workflowId/available-types')
@@ -38,7 +33,8 @@ export class WorkflowAvailableTypesController {
 		_res: Response,
 		@Param('workflowId') workflowId: string,
 	): Promise<AvailableTypesResponse> {
-		return await this.evaluate(NODE_TYPES_KIND, this.nodeTypes.getKnownTypes(), workflowId);
+		const project = await this.getHomeProject(workflowId);
+		return await this.service.availabilityFor(NODE_TYPES_KIND, project.id);
 	}
 
 	@Get('/:workflowId/available-credential-types')
@@ -49,21 +45,8 @@ export class WorkflowAvailableTypesController {
 		_res: Response,
 		@Param('workflowId') workflowId: string,
 	): Promise<AvailableCredentialTypesResponse> {
-		return await this.evaluate(
-			CREDENTIAL_TYPES_KIND,
-			this.credentialTypes.getKnownTypes(),
-			workflowId,
-		);
-	}
-
-	private async evaluate(kind: string, knownTypes: object, workflowId: string) {
 		const project = await this.getHomeProject(workflowId);
-		const verdicts = await this.service.evaluateComposedTypes(
-			kind,
-			project.id,
-			Object.keys(knownTypes),
-		);
-		return verdicts.map(toAvailabilityEntry);
+		return await this.service.availabilityFor(CREDENTIAL_TYPES_KIND, project.id);
 	}
 
 	/** A user with a global scope passes the access check before the workflow lookup. */

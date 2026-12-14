@@ -5,8 +5,6 @@ import { Container } from '@n8n/di';
 import type { Request, Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
-import type { CredentialTypes } from '@/credential-types';
-import type { NodeTypes } from '@/node-types';
 import type { OwnershipService } from '@/services/ownership.service';
 
 import { WorkflowAvailableTypesController } from '../workflow-available-types.controller';
@@ -45,43 +43,30 @@ describe('WorkflowAvailableTypesController route access scopes', () => {
 describe('WorkflowAvailableTypesController', () => {
 	const service = mock<TypeAvailabilityPolicyService>();
 	const ownershipService = mock<OwnershipService>();
-	const nodeTypes = mock<NodeTypes>();
-	const credentialTypes = mock<CredentialTypes>();
-	const controller = new WorkflowAvailableTypesController(
-		service,
-		ownershipService,
-		nodeTypes,
-		credentialTypes,
-	);
+	const controller = new WorkflowAvailableTypesController(service, ownershipService);
+	const entries = [{ name: 'n8n-nodes-base.code', available: true }];
 
 	beforeEach(() => {
 		vi.clearAllMocks();
 		ownershipService.getWorkflowProjectCached.mockResolvedValue(mock<Project>({ id: 'home-1' }));
-		service.evaluateComposedTypes.mockResolvedValue([]);
+		service.availabilityFor.mockResolvedValue(entries);
 	});
 
-	it('evaluates the node types against the home project of the workflow', async () => {
-		nodeTypes.getKnownTypes.mockReturnValue({
-			'n8n-nodes-base.code': { className: 'Code', sourcePath: '' },
-		});
-
-		await controller.getAvailableTypes(mock<Request>(), mock<Response>(), 'workflow-1');
+	it('reads the node types of the home project of the workflow', async () => {
+		const result = await controller.getAvailableTypes(
+			mock<Request>(),
+			mock<Response>(),
+			'workflow-1',
+		);
 
 		expect(ownershipService.getWorkflowProjectCached).toHaveBeenCalledWith('workflow-1');
-		expect(service.evaluateComposedTypes).toHaveBeenCalledWith('node-types', 'home-1', [
-			'n8n-nodes-base.code',
-		]);
+		expect(service.availabilityFor).toHaveBeenCalledWith('node-types', 'home-1');
+		expect(result).toBe(entries);
 	});
 
-	it('evaluates the credential types against the home project of the workflow', async () => {
-		credentialTypes.getKnownTypes.mockReturnValue({
-			postgres: { className: 'Postgres', sourcePath: '' },
-		});
-
+	it('reads the credential types of the home project of the workflow', async () => {
 		await controller.getAvailableCredentialTypes(mock<Request>(), mock<Response>(), 'workflow-1');
 
-		expect(service.evaluateComposedTypes).toHaveBeenCalledWith('credential-types', 'home-1', [
-			'postgres',
-		]);
+		expect(service.availabilityFor).toHaveBeenCalledWith('credential-types', 'home-1');
 	});
 });

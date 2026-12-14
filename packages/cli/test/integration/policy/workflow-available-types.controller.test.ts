@@ -8,9 +8,10 @@ import {
 } from '@n8n/backend-test-utils';
 import type { PolicyRule } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
+import { Container } from '@n8n/di';
 import type { IWorkflowDb, Project, User } from '@n8n/db';
 
-import { CredentialTypes } from '@/credential-types';
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { NodeTypes } from '@/node-types';
 import { createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
@@ -19,7 +20,6 @@ import { reloadPolicySnapshot } from './shared/policy-snapshot';
 import { fakeResolveBaseName } from './shared/workflow-index';
 
 const nodeTypes = mockInstance(NodeTypes);
-const credentialTypes = mockInstance(CredentialTypes);
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['type-availability-policies'],
@@ -84,11 +84,11 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-	nodeTypes.getKnownTypes.mockReturnValue(
+	vi.spyOn(Container.get(LoadNodesAndCredentials), 'knownNodes', 'get').mockReturnValue(
 		Object.fromEntries(KNOWN_NODE_TYPES.map((name) => [name, { className: name, sourcePath: '' }])),
 	);
 	nodeTypes.resolveBaseName.mockImplementation(fakeResolveBaseName());
-	credentialTypes.getKnownTypes.mockReturnValue(
+	vi.spyOn(Container.get(LoadNodesAndCredentials), 'knownCredentials', 'get').mockReturnValue(
 		Object.fromEntries(
 			KNOWN_CREDENTIAL_TYPES.map((name) => [name, { className: name, sourcePath: '' }]),
 		),
