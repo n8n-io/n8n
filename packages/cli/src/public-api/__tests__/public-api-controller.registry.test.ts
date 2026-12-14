@@ -5,6 +5,7 @@ import type { AuthStrategyRegistry } from '@n8n/backend-services/auth';
 import { UNLIMITED_LICENSE_QUOTA } from '@n8n/constants';
 import type { AuthenticatedRequest, User } from '@n8n/db';
 import {
+	ApiHidden,
 	ApiKeyScope,
 	ApiResponse,
 	Body,
@@ -1034,6 +1035,42 @@ describe('PublicApiControllerRegistry', () => {
 			const response = await request(activate()).get('/api/v1/widgets').expect(403);
 
 			expect(response.body).toEqual({ message: 'Forbidden' });
+		});
+	});
+
+	describe('@ApiHidden', () => {
+		it('serves a route marked @ApiHidden and still checks its API key scope', async () => {
+			const grantApiKeyScopes = (
+				apiKeyScopes: NonNullable<AuthenticatedRequest['tokenGrant']>['apiKeyScopes'],
+			) =>
+				authStrategyRegistry.authenticate.mockImplementation(async (req: AuthenticatedRequest) => {
+					req.user = authenticatedUser;
+					req.tokenGrant = {
+						scopes: [],
+						apiKeyScopes,
+						subject: authenticatedUser,
+					};
+					return { authenticated: true };
+				});
+
+			@Service()
+			class WidgetsPublicController {
+				@Get('/')
+				@ApiResponse(200)
+				@ApiKeyScope('workflow:create')
+				@ApiHidden()
+				method() {
+					return { ok: true };
+				}
+			}
+			markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+			const app = activate();
+
+			grantApiKeyScopes(['workflow:create']);
+			await request(app).get('/api/v1/widgets').expect(200, { ok: true });
+
+			grantApiKeyScopes(['workflow:read']);
+			await request(app).get('/api/v1/widgets').expect(403, { message: 'Forbidden' });
 		});
 	});
 

@@ -231,36 +231,9 @@ export const MCP_PREFERENCES_ENTRY_POINTS_EXPERIMENT = createExperiment(
 	},
 );
 
-export const TEST_BUTTON_PRIMARY_COLOR_EXPERIMENT = createExperiment(
-	'148_test_button_primary_color',
-);
-
 export const AGENTS_INVOCATION_STEP_EXPERIMENT = createExperiment('153_agents_invocation_step');
 
 export const AGENT_TEST_SCENARIOS_EXPERIMENT = createExperiment('156_agent_test_scenarios');
-export const AGENT_BUILDER_EXPERIMENT_COHORT = createExperiment(
-	'133_agent_builder_experiment_cohort',
-	{
-		outside: 'outside',
-		chatWidth: 'chat-width',
-		testToggle: 'test-toggle',
-	},
-);
-export const AGENT_BUILDER_CHAT_WIDTH_EXPERIMENT = createExperiment(
-	'134_agent_builder_chat_width',
-	{
-		control: 'control',
-		wide: 'wide',
-	},
-);
-export const AGENT_BUILDER_TEST_TOGGLE_EXPERIMENT = createExperiment(
-	'135_agent_builder_test_toggle',
-	{
-		control: 'control',
-		wide: 'toggle-wide',
-		current: 'toggle-current',
-	},
-);
 
 export const AGENT_SETUP_HEADER_EXPERIMENT = createExperiment('136_agent_setup_header');
 export const AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT = createExperiment(
@@ -331,8 +304,6 @@ export const EXPERIMENTS_TO_TRACK = [
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
 	AGENT_CAPABILITIES_SUBSECTIONS_EXPERIMENT.name,
 	CUSTOM_MCP_SERVERS_EXPERIMENT.name,
-	AGENT_BUILDER_CHAT_WIDTH_EXPERIMENT.name,
-	AGENT_BUILDER_TEST_TOGGLE_EXPERIMENT.name,
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	MCP_DISCOVERY_EXPERIMENT.name,
 	// EOF Experiment cleanup
@@ -383,7 +354,6 @@ export const EXPERIMENTS_TO_TRACK = [
 	AGENTS_LIST_EMPTY_STATE_TEMPLATES_EXPERIMENT.name,
 	AGENTS_N8N_CHAT_EXPERIMENT.name,
 	QUICKJS_EXPRESSION_SHADOW_EXPERIMENT.name,
-	TEST_BUTTON_PRIMARY_COLOR_EXPERIMENT.name,
 	AGENTS_INVOCATION_STEP_EXPERIMENT.name,
 	AGENT_TEST_SCENARIOS_EXPERIMENT.name,
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
