@@ -30,6 +30,7 @@
     "@n8n/permissions": "workspace:*",
     "@n8n/rest-api-client": "workspace:*",
     "@n8n/stores": "workspace:*",
+    "lodash": "catalog:",
     "pinia": "catalog:frontend",
     "vue": "catalog:frontend",
     "vue-router": "catalog:frontend"
@@ -44,7 +45,9 @@
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
     "@testing-library/jest-dom": "catalog:frontend",
+    "@testing-library/user-event": "catalog:frontend",
     "@testing-library/vue": "catalog:frontend",
+    "@types/lodash": "catalog:",
     "@vitejs/plugin-vue": "catalog:frontend",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",

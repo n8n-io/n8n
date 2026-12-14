@@ -1,4 +1,4 @@
-import type { ExecutionLimitPeriodUnit, ResolvedProjectLimit } from '@n8n/api-types';
+import { EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD, type ResolvedProjectLimit } from '@n8n/api-types';
 
 import type { PolicyAssignmentRow, PolicyLimitsRow } from './execution-limit-assignment.repository';
 import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
@@ -198,12 +198,6 @@ export function diffSharedPolicy(
 
 type RankedPolicy = Pick<PolicyAssignmentRow, 'policyId' | 'periodUnit' | 'maxExecutions'>;
 
-const PERIOD_DAYS: Record<ExecutionLimitPeriodUnit, number> = {
-	day: 1,
-	week: 7,
-	month: 30,
-};
-
 export function toProjectLimits(row: PolicyLimitsRow): ResolvedProjectLimit {
 	const { policyId, name, periodUnit, maxExecutions } = row;
 	return { periodUnit, maxExecutions, policy: { id: policyId, name } };
@@ -239,10 +233,14 @@ export function isStricterPolicy(a: RankedPolicy, b: RankedPolicy): boolean {
 	if (a.maxExecutions === null) return false;
 	if (b.maxExecutions === null) return true;
 
-	const aScaled = a.maxExecutions * PERIOD_DAYS[b.periodUnit];
-	const bScaled = b.maxExecutions * PERIOD_DAYS[a.periodUnit];
+	const aScaled = a.maxExecutions * EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[b.periodUnit];
+	const bScaled = b.maxExecutions * EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[a.periodUnit];
 	if (aScaled !== bScaled) return aScaled < bScaled;
 
-	if (a.periodUnit !== b.periodUnit) return PERIOD_DAYS[a.periodUnit] < PERIOD_DAYS[b.periodUnit];
+	if (a.periodUnit !== b.periodUnit)
+		return (
+			EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[a.periodUnit] <
+			EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[b.periodUnit]
+		);
 	return a.policyId < b.policyId;
 }
