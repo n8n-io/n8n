@@ -578,7 +578,7 @@ describe('Users in Public API', () => {
 			rmSync(localesDir, { recursive: true, force: true });
 		});
 
-		const changeLocale = async (caller: User, userId: string, body: unknown) =>
+		const changeLocale = async (caller: User, userId: string, body: object) =>
 			await testServer.publicApiAgentFor(caller).patch(`/users/${userId}/locale`).send(body);
 
 		it('if not authenticated, should reject', async () => {
