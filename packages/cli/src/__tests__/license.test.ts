@@ -8,7 +8,7 @@ import type { InstanceSettings } from 'n8n-core';
 import type { MockedClass } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { N8N_VERSION } from '@/constants';
+import { N8N_VERSION, SETTINGS_LICENSE_RENEWAL_HEALTH_KEY } from '@/constants';
 import { License } from '@/license';
 
 vi.mock('@n8n_io/license-sdk');
@@ -809,6 +809,13 @@ describe('License', () => {
 
 			await expect(leader.license.renewIfDue()).rejects.toThrow('ECONNREFUSED');
 			const firstFailureIso = BASE_TIME.toISOString();
+			expect(repo.upsert).toHaveBeenCalledWith(
+				expect.objectContaining({
+					key: SETTINGS_LICENSE_RENEWAL_HEALTH_KEY,
+					loadOnStartup: false,
+				}),
+				['key'],
+			);
 
 			// Follower reads the same persisted failure status
 			const follower = await createLicenseInstance(repo, undefined, false);
@@ -844,7 +851,7 @@ describe('License', () => {
 
 		it('does not record an attempt or error when renewal is not due', async () => {
 			const { repo } = createInMemorySettingsRepo();
-			const { license: lic, manager } = await createLicenseInstance(repo);
+			const { license: lic, logger, manager } = await createLicenseInstance(repo);
 			vi.mocked(manager.getExpiryDate).mockReturnValue(new Date(EXPIRY_ISO));
 			vi.mocked(manager.isRenewalDue).mockReturnValue(false);
 			vi.mocked(manager.renewIfDue).mockResolvedValueOnce(undefined);
@@ -858,6 +865,7 @@ describe('License', () => {
 				lastRenewalError: null,
 				renewalFailingSince: null,
 			});
+			expect(logger.warn).not.toHaveBeenCalled();
 		});
 
 		it('ignores manual renewal failures and clears failure state on manual renewal success', async () => {
@@ -974,6 +982,60 @@ describe('License', () => {
 			await expect(lic.renewIfDue()).rejects.toThrow('network error');
 			expect(first).toHaveBeenCalledTimes(1);
 			expect(second).toHaveBeenCalledTimes(2);
+		});
+
+		it('logs an error and still notifies remaining callbacks when a renewal failure callback throws', async () => {
+			const { repo } = createInMemorySettingsRepo();
+			const { license: lic, logger, manager } = await createLicenseInstance(repo);
+			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
+			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error('network error'));
+
+			const callbackError = new Error('metrics callback failed');
+			const throwingCallback = vi.fn().mockImplementation(() => {
+				throw callbackError;
+			});
+			const secondCallback = vi.fn();
+			lic.onRenewalFailure(throwingCallback);
+			lic.onRenewalFailure(secondCallback);
+
+			await expect(lic.renewIfDue()).rejects.toThrow('network error');
+
+			expect(throwingCallback).toHaveBeenCalledTimes(1);
+			expect(secondCallback).toHaveBeenCalledTimes(1);
+			expect(logger.error).toHaveBeenCalledWith('Error in license renewal failure callback', {
+				error: callbackError,
+			});
+		});
+
+		it('returns without recording a failure when renewIfDue is called before init', async () => {
+			const { repo } = createInMemorySettingsRepo();
+			const scopedLogger = mock<Logger>();
+			scopedLogger.scoped.mockReturnValue(scopedLogger);
+			const uninitializedLicense = new License(
+				scopedLogger,
+				mock<InstanceSettings>({
+					instanceId: MOCK_INSTANCE_ID,
+					installId: 'test-install-id',
+					instanceType: 'main',
+					isLeader: true,
+				}),
+				repo,
+				mock(),
+				mock<GlobalConfig>({
+					license: licenseConfig,
+					multiMainSetup: { enabled: false },
+				}),
+			);
+
+			await expect(uninitializedLicense.renewIfDue()).resolves.toBeUndefined();
+			expect(repo.upsert).not.toHaveBeenCalled();
+			expect(await uninitializedLicense.getRenewalHealth()).toEqual({
+				expiresAt: null,
+				lastRenewalAttemptAt: null,
+				lastRenewalSuccessAt: null,
+				lastRenewalError: null,
+				renewalFailingSince: null,
+			});
 		});
 	});
 });
