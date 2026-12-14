@@ -43,6 +43,25 @@ COPY ./compiled/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules
 WORKDIR /build/node_modules/@confluentinc/kafka-javascript
 RUN BUILD_LIBRDKAFKA=0 node "$NODE_GYP" rebuild --release
 
+# Temporary bridge for npm 11.21.3. Remove this stage when npm supports tar 8.
+# Keep native builds on the original toolchain. Only the runtime uses this copy.
+FROM node-source AS npm-runtime
+WORKDIR /usr/local/lib/node_modules/npm
+COPY docker/images/n8n/npm-compat/ /tmp/npm-compat/
+RUN set -eu; \
+    test "$(npm --version)" = 11.21.3 || { echo 'Review the temporary npm-compat patch for this npm version.' >&2; exit 1; }; \
+    apk add --no-cache patch; \
+    patch --batch --forward --fuzz=0 -p1 < /tmp/npm-compat/tar.patch; \
+    rm -rf node_modules/tar node_modules/glob node_modules/minimatch node_modules/path-scurry \
+        node_modules/@isaacs/fs-minipass node_modules/chownr node_modules/yallist
+# Reuse the locked packages from the deployed app, without a second registry install.
+COPY ./compiled/node_modules/.pnpm/tar@8.1.6/node_modules/tar ./node_modules/tar
+COPY ./compiled/node_modules/.pnpm/glob@14.0.9/node_modules/glob ./node_modules/glob
+COPY ./compiled/node_modules/.pnpm/minimatch@11.0.12/node_modules/minimatch ./node_modules/minimatch
+COPY ./compiled/node_modules/.pnpm/path-scurry@3.0.3/node_modules/path-scurry ./node_modules/path-scurry
+COPY ./compiled/node_modules/.pnpm/@isaacs+nonrecursive-glob-match@1.1.0/node_modules/@isaacs/nonrecursive-glob-match ./node_modules/@isaacs/nonrecursive-glob-match
+RUN --network=none node /tmp/npm-compat/sync-deps.mjs && sh /tmp/npm-compat/check.sh
+
 # A separate workflow builds the base image. A new base reaches this image only
 # when you change its pin in docker/docker-bake.hcl.
 FROM ${RUNTIME_IMAGE}
@@ -54,9 +73,10 @@ FROM ${RUNTIME_IMAGE}
 # check-v8-patches.js when BUILDER_IMAGE is built; verify the binary path,
 # runtime ABI, `-n8n.N` V8 suffix, and pointer-compression flag here so a future
 # inputs PR updating check-v8-patches.js does not fail against the pinned image.
-RUN rm -f /usr/bin/node /usr/bin/nodejs /usr/bin/npm /usr/bin/npx /usr/local/bin/node
+RUN rm -f /usr/bin/node /usr/bin/nodejs /usr/bin/npm /usr/bin/npx /usr/local/bin/node && \
+    rm -rf /usr/lib/node_modules/npm
 COPY --from=node-source /usr/local/bin /usr/local/bin
-COPY --from=node-source /usr/local/lib /usr/local/lib
+COPY --from=npm-runtime /usr/local/lib /usr/local/lib
 ARG ENABLE_POINTER_COMPRESSION
 RUN node --version \
     && node -e 'const want = process.env.ENABLE_POINTER_COMPRESSION === "true", got = Boolean(process.config.variables.v8_enable_pointer_compression); if (process.execPath !== "/usr/local/bin/node") throw new Error("expected /usr/local/bin/node, got " + process.execPath); if (!/-n8n\.\d+$/.test(process.versions.v8)) throw new Error("V8 " + process.versions.v8 + " has no n8n patch suffix"); if (want !== got) throw new Error("pointer compression is " + (got ? "on" : "off") + ", expected " + (want ? "on" : "off"));' \
