@@ -100,6 +100,7 @@
       "@lezer/common": "^1.2.0",
       "@mistralai/mistralai": "^1.10.0",
       "@n8n/typeorm>@sentry/node": "catalog:",
+      "@opentelemetry/api": "1.9.1",
       "@opentelemetry/sdk-trace-base": "2.12.1",
       "bundle-name": "4.1.1",
       "@types/node": "^20.17.50",
