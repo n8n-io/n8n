@@ -173,15 +173,18 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			},
 		);
 
-		it('falls back and warns for an unavailable operator pin', async () => {
+		it('falls back and warns on each turn for an unavailable operator pin', async () => {
 			const { factory, fields } = createSetupFactory(' missing@1 ');
 
-			const environment = await factory.create(params, createRuntime());
+			for (const runId of ['run-1', 'run-2']) {
+				const environment = await factory.create({ ...params, runId }, createRuntime());
+				expect(environment.orchestrationContext.promptConfiguration).toMatchObject({
+					version: 'default@1',
+					fallbackFrom: 'missing@1',
+				});
+			}
 
-			expect(environment.orchestrationContext.promptConfiguration).toMatchObject({
-				version: 'default@1',
-				fallbackFrom: 'missing@1',
-			});
+			expect(fields.logger.warn).toHaveBeenCalledTimes(2);
 			expect(fields.logger.warn).toHaveBeenCalledWith(
 				expect.stringContaining('N8N_INSTANCE_AI_PROMPT_VERSION'),
 				{ requestedVersion: 'missing@1', fallbackVersion: 'default@1' },
