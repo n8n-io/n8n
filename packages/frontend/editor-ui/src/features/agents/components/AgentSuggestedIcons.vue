@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { N8nIcon, N8nTooltip } from '@n8n/design-system';
+import { N8nIcon } from '@n8n/design-system';
 import type { IconName } from '@n8n/design-system';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import type { SimplifiedNodeType } from '@/Interface';
 
 export type AgentSuggestedIconItem = {
-	/** Accessible name and tooltip of the icon. */
+	/** Accessible name of the icon. */
 	label: string;
 	/** Design System icon, used for channel suggestions. */
 	icon?: IconName;
@@ -27,13 +27,11 @@ const props = withDefaults(
 <template>
 	<ul :class="$style.list" :data-testid="props.testId">
 		<li v-for="item in props.items" :key="item.label" :class="$style.item">
-			<N8nTooltip placement="top">
-				<span :class="$style.icon" role="img" :aria-label="item.label">
-					<NodeIcon v-if="item.nodeType" :node-type="item.nodeType" :size="16" />
-					<N8nIcon v-else-if="item.icon" :icon="item.icon" :size="16" />
-				</span>
-				<template #content>{{ item.label }}</template>
-			</N8nTooltip>
+			<!-- Decorative hints, not buttons: no tooltip or other hover response. -->
+			<span :class="$style.icon" role="img" :aria-label="item.label">
+				<NodeIcon v-if="item.nodeType" :node-type="item.nodeType" :size="16" />
+				<N8nIcon v-else-if="item.icon" :icon="item.icon" :size="16" />
+			</span>
 		</li>
 	</ul>
 </template>
