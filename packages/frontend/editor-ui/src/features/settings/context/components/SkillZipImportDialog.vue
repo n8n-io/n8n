@@ -10,14 +10,13 @@ import {
 	N8nIcon,
 	N8nSelect2,
 	N8nText,
-	type SelectOptionBase,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
 import type { AgentSkillModalScopeOption } from '@/features/agents/components/AgentSkillModal.vue';
 import { isSkillNameTakenError } from '@/features/agents/utils/agentSkill';
 import { useSkillsStore } from '@/features/settings/context/skills.store';
-import { parseScope } from '@/features/settings/context/skills.utils';
+import { toScopeItem, parseScope } from '@/features/settings/context/skills.utils';
 
 const props = defineProps<{
 	skills: AgentSkill[];
@@ -35,13 +34,7 @@ const scope = ref(props.scopeOptions[0]?.value ?? '');
 const importing = ref(false);
 const error = ref('');
 
-const scopeItems = computed<SelectOptionBase[]>(() =>
-	props.scopeOptions.map((option) => ({
-		value: option.value,
-		label: option.label,
-		icon: { type: 'icon', value: option.icon },
-	})),
-);
+const scopeItems = computed(() => props.scopeOptions.map(toScopeItem));
 
 function failureReason(cause: unknown): string {
 	if (isSkillNameTakenError(cause)) return i18n.baseText('settings.context.skills.error.nameTaken');

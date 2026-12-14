@@ -1008,12 +1008,18 @@ describe('SettingsSkillsView', () => {
 			expect(skillsStore.fetchSkills).toHaveBeenCalled();
 		});
 
-		it('keeps the skills of a ZIP that did not import in the dialog, with the reason', async () => {
+		it('shows the reason and retries only failed skills in the new project', async () => {
+			setPermissions({
+				projects: [
+					{ id: 'team-1', name: 'Marketing', type: 'team', scopes: ['projectSkill:create'] },
+				],
+			});
 			skillsStore.createSkill
 				.mockResolvedValueOnce(detail({ id: 's-new' }))
 				.mockRejectedValueOnce(
 					new ResponseError(SKILL_NAME_TAKEN_MESSAGE, { httpStatusCode: 409 }),
 				);
+			skillsStore.createSkill.mockResolvedValueOnce(detail({ id: 's-retry' }));
 			const view = renderView();
 			await new Promise(process.nextTick);
 
@@ -1039,6 +1045,19 @@ describe('SettingsSkillsView', () => {
 				title: 'Imported 1 skill',
 				type: 'success',
 			});
+			await userEvent.click(within(dialog).getByTestId('skill-zip-import-scope'));
+			await userEvent.click(await screen.findByRole('option', { name: 'Marketing' }));
+			await userEvent.click(within(dialog).getByTestId('skill-zip-import-submit'));
+			await waitFor(() =>
+				expect(screen.queryByTestId('skill-zip-import-dialog')).not.toBeInTheDocument(),
+			);
+			expect(
+				skillsStore.createSkill.mock.calls.map(([{ projectId, skill }]) => [projectId, skill.name]),
+			).toEqual([
+				['personal-1', 'brand-voice'],
+				['personal-1', 'research'],
+				['team-1', 'research'],
+			]);
 		});
 
 		it.each([

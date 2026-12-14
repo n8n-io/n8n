@@ -54,6 +54,37 @@ describe('useAgentSkillImport', () => {
 			]);
 		});
 
+		it('keeps SKILL.md under references as a document even when it comes first', async () => {
+			const skills = await useAgentSkillImport().importSkillZip(
+				zipFile({
+					'a/references/SKILL.md': 'Example',
+					'a/SKILL.md': skillMarkdown('a'),
+				}),
+			);
+			expect(skills).toMatchObject([
+				{ name: 'a', references: [{ path: 'references/SKILL.md', content: 'Example' }] },
+			]);
+		});
+
+		it('ignores oversized references outside skill folders', async () => {
+			const skills = await useAgentSkillImport().importSkillZip(
+				zipFile({
+					'docs/references/large.md': 'x'.repeat(4 * 1024 * 1024 + 1),
+					'a/SKILL.md': skillMarkdown('a'),
+				}),
+			);
+			expect(skills).toMatchObject([{ name: 'a' }]);
+		});
+		it('identifies the skill with malformed YAML', async () => {
+			await expect(
+				useAgentSkillImport().importSkillZip(
+					zipFile({ 'a/SKILL.md': skillMarkdown('a'), 'b/SKILL.md': skillMarkdown('[') }),
+				),
+			).rejects.toMatchObject({
+				i18nKey: 'agents.builder.skills.import.invalidFrontmatter',
+				skillPath: 'b/SKILL.md',
+			});
+		});
 		it('names the SKILL.md of the skill that cannot be imported', async () => {
 			const error = await importError(
 				zipFile({

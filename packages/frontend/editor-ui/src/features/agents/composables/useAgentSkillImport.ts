@@ -1,5 +1,5 @@
 import type { Unzipped } from 'fflate';
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml, YAMLParseError } from 'yaml';
 import {
 	AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH,
 	AGENT_SKILL_REFERENCE_MAX_COUNT,
@@ -56,7 +56,7 @@ export function useAgentSkillImport() {
 			throw new AgentSkillImportError('agents.builder.skills.import.noFiles');
 		}
 
-		const skillFiles = findSkillFiles(fileEntries);
+		const skillFiles = fileEntries.filter(({ path }) => isSkillPath(path));
 		if (skillFiles.length > 1) {
 			throw new AgentSkillImportError('agents.builder.skills.import.multipleSkills', {
 				count: skillFiles.length,
@@ -71,16 +71,22 @@ export function useAgentSkillImport() {
 
 	/** Reads each skill in a ZIP. A skill is a SKILL.md with its `references/` folder. */
 	async function importSkillZip(zip: File): Promise<AgentSkill[]> {
-		const fileEntries = await readZip(zip);
-		const skillFiles = findSkillFiles(fileEntries);
-		if (skillFiles.length === 0) {
+		const groups = await readZip(zip);
+		if (!groups.length) {
 			throw new AgentSkillImportError('agents.builder.skills.import.zipMissingSkillFile');
 		}
 		const skills: AgentSkill[] = [];
-		for (const skillFile of skillFiles) {
+		for (const { skillFile, references } of groups) {
 			try {
-				skills.push(await importSkill(fileEntries, skillFile));
+				skills.push(await importSkill(references, skillFile));
 			} catch (error) {
+				if (error instanceof YAMLParseError) {
+					throw new AgentSkillImportError(
+						'agents.builder.skills.import.invalidFrontmatter',
+						undefined,
+						skillFile.path,
+					);
+				}
 				if (!(error instanceof AgentSkillImportError)) throw error;
 				throw new AgentSkillImportError(error.i18nKey, error.interpolate, skillFile.path);
 			}
@@ -100,14 +106,7 @@ export function useAgentSkillImport() {
 			if (entry === skillFile) continue;
 			const relativePath = pathRelativeToSkillDir(entry.path, skillDir);
 			if (!relativePath) continue;
-			if (relativePath === SKILL_FILE_NAME) continue;
-			if (relativePath.startsWith('scripts/')) {
-				throw new AgentSkillImportError('agents.builder.skills.import.scriptsUnsupported');
-			}
-			if (!relativePath.startsWith('references/')) continue;
-			if (!isMarkdownPath(relativePath)) {
-				throw new AgentSkillImportError('agents.builder.skills.import.referenceMarkdownOnly');
-			}
+			if (!isReferencePath(relativePath)) continue;
 			if (seenPaths.has(relativePath)) {
 				throw new AgentSkillImportError('agents.builder.skills.import.duplicateReference');
 			}
@@ -144,42 +143,76 @@ export function useAgentSkillImport() {
 	return { importSkillFiles, importSkillEntries, importSkillZip };
 }
 
-function isIgnoredZipPath(path: string): boolean {
-	return !path || path.endsWith('/') || path.startsWith('__MACOSX/');
+function isReferencePath(path: string, skillPath?: string) {
+	if (path.startsWith('scripts/')) {
+		throw new AgentSkillImportError(
+			'agents.builder.skills.import.scriptsUnsupported',
+			undefined,
+			skillPath,
+		);
+	}
+	if (!path.startsWith('references/')) return false;
+	if (!isMarkdownPath(path)) {
+		throw new AgentSkillImportError(
+			'agents.builder.skills.import.referenceMarkdownOnly',
+			undefined,
+			skillPath,
+		);
+	}
+	return true;
 }
 
-function isZipPathToExtract(path: string): boolean {
-	return (
-		path === SKILL_FILE_NAME ||
-		path.endsWith(`/${SKILL_FILE_NAME}`) ||
-		(isMarkdownPath(path) && /(^|\/)references\//.test(path))
-	);
+type ZipSkill = { name: string; references: string[] };
+
+/** Check outer folders first: a reference named SKILL.md is not a new skill. */
+function owningDirectory(path: string, skills: Map<string, ZipSkill>) {
+	let dir = '';
+	for (const part of path.split('/').slice(0, -1)) {
+		if ((part === 'references' || part === 'scripts') && skills.has(dir)) return dir;
+		dir += part + '/';
+	}
+	return undefined;
 }
 
-/**
- * Unpacks only the SKILL.md and markdown reference files. Other files keep their path with
- * no content, so the import still refuses scripts and non-markdown references by path.
- */
-async function readZip(zip: File): Promise<SkillFile[]> {
+async function readZip(zip: File) {
 	if (zip.size > MAX_ZIP_BYTES) {
 		throw new AgentSkillImportError('agents.builder.skills.import.zipTooLarge');
 	}
 	const { unzipSync } = await import('fflate');
 	const data = new Uint8Array(await readFileBytes(zip));
-	const skipped: string[] = [];
+	const skills = new Map<string, ZipSkill>();
 	let extractedBytes = 0;
 	let unpacked: Unzipped;
 	try {
+		// Read the directory without inflating files. References can precede their skill.
+		unzipSync(data, {
+			filter: ({ name }) => {
+				const path = normalizePath(name);
+				if (!path.startsWith('__MACOSX/') && isSkillPath(path)) {
+					skills.set(path.slice(0, -SKILL_FILE_NAME.length), { name, references: [] });
+				}
+				return false;
+			},
+		});
+		for (const dir of skills.keys()) {
+			if (owningDirectory(dir, skills) !== undefined) skills.delete(dir);
+		}
 		unpacked = unzipSync(data, {
 			filter: ({ name, originalSize }) => {
 				const path = normalizePath(name);
-				if (isIgnoredZipPath(path)) return false;
-				if (!isZipPathToExtract(path)) {
-					skipped.push(path);
-					return false;
+				if (path.endsWith('/') || path.startsWith('__MACOSX/')) return false;
+				const owner = owningDirectory(path, skills);
+				if (owner === undefined && !isSkillPath(path)) return false;
+				const skillPath = owner === undefined ? path : owner + SKILL_FILE_NAME;
+				if (owner !== undefined && isReferencePath(path.slice(owner.length), skillPath)) {
+					skills.get(owner)?.references.push(name);
 				}
 				if (originalSize > MAX_REFERENCE_FILE_BYTES) {
-					throw new AgentSkillImportError('agents.builder.skills.import.referenceTooLarge');
+					throw new AgentSkillImportError(
+						'agents.builder.skills.import.referenceTooLarge',
+						undefined,
+						skillPath,
+					);
 				}
 				extractedBytes += originalSize;
 				if (extractedBytes > MAX_ZIP_EXTRACTED_BYTES) {
@@ -192,13 +225,14 @@ async function readZip(zip: File): Promise<SkillFile[]> {
 		if (error instanceof AgentSkillImportError) throw error;
 		throw new AgentSkillImportError('agents.builder.skills.import.invalidZip');
 	}
-	return [
-		...Object.entries(unpacked).map(([name, bytes]) => {
-			const path = normalizePath(name);
-			return { file: new File([bytes], path), path };
-		}),
-		...skipped.map((path) => ({ file: new File([], path), path })),
-	];
+	function toFile(name: string): SkillFile {
+		const path = normalizePath(name);
+		return { path, file: new File([unpacked[name]], path) };
+	}
+	return Array.from(skills.values(), ({ name, references }) => ({
+		skillFile: toFile(name),
+		references: references.map(toFile),
+	}));
 }
 
 function isFileEntry(entry: FileSystemEntry): entry is FileSystemFileEntry {
@@ -231,10 +265,8 @@ async function readEntry(entry: FileSystemEntry): Promise<SkillFile[]> {
 	return files;
 }
 
-function findSkillFiles(entries: SkillFile[]) {
-	return entries.filter(
-		(entry) => entry.path === SKILL_FILE_NAME || entry.path.endsWith(`/${SKILL_FILE_NAME}`),
-	);
+function isSkillPath(path: string) {
+	return path === SKILL_FILE_NAME || path.endsWith(`/${SKILL_FILE_NAME}`);
 }
 
 function pathRelativeToSkillDir(path: string, skillDir: string): string | null {
