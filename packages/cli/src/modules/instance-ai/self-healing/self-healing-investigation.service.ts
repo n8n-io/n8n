@@ -386,21 +386,16 @@ export class SelfHealingInvestigationService {
 		}
 		const { projectId, workflowId, configurationId, executionId, threadId, runId } = investigation;
 		try {
-			const configuration = await this.configurations.findForWorkflow(projectId, workflowId);
-			if (
-				configuration?.id !== configurationId ||
-				!configuration.enabled ||
-				configuration.enabledById !== scope.userId
-			)
-				throw new ForbiddenError('The self-healing configuration changed.');
 			const authorized = await runInTransaction(this.txRunner, {}, async (ctx) => {
 				const current = await this.configurations.findForUpdate(configurationId, projectId, ctx);
-				if (!current || current.enabledById !== scope.userId) return null;
+				if (!current?.enabled || current.enabledById !== scope.userId) return null;
+				const covering = await this.configurations.findForWorkflow(projectId, workflowId, ctx);
+				if (covering?.id !== configurationId) return null;
 				const user = await this.configurationService.resolveActorOrPause(current, workflowId, ctx);
 				return user ? { user, includeSubWorkflows: current.includeSubWorkflows } : null;
 			});
 			if (!authorized || authorized.user.id !== scope.userId)
-				throw new ForbiddenError('The self-healing actor changed.');
+				throw new ForbiddenError('The self-healing configuration or actor changed.');
 			const { user, includeSubWorkflows } = authorized;
 			const baseline = await this.suggestions.captureBaseline(workflowId, user.id);
 			if (

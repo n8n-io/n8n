@@ -33,6 +33,7 @@ describe('SelfHealingAgentProvider', () => {
 		agent,
 		environment,
 		source,
+		mock(),
 	);
 	const user = mock<Turn['user']>({ id: 'actor', disabled: false });
 	const thread = mock<Turn['thread']>({
@@ -86,7 +87,14 @@ describe('SelfHealingAgentProvider', () => {
 		});
 	});
 
-	it('destroys the one-use workspace after release', async () => {
+	it('allows admitted work when new investigations are disabled', async () => {
+		configuration.isEnabled.mockResolvedValue(false);
+		expect(await provider.authorizeUser(user)).toBe(true);
+		expect(await provider.authorizeUser(mock({ disabled: true }))).toBe(false);
+	});
+
+	it('releases the one-use workspace without waiting for sandbox destruction', async () => {
+		source.destroy.mockReturnValueOnce(new Promise<void>(() => {}));
 		await provider.workspace.release?.(
 			{ threadId: thread.id, agentId: provider.agentId, projectId: thread.projectId, user },
 			mock(),

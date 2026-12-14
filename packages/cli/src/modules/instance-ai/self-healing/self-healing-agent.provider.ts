@@ -1,3 +1,4 @@
+import { Logger } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ForbiddenError } from '@n8n/errors';
@@ -31,16 +32,24 @@ export class SelfHealingAgentProvider implements SystemAgentProvider<AssistantSa
 		private readonly agent: SelfHealingAgentService,
 		private readonly environment: AssistantTurnEnvironmentFactory,
 		private readonly source: AssistantSandboxWorkspaceSource,
+		logger: Logger,
 	) {
 		this.workspace = {
 			acquire: async (scope) => await source.acquire(scope),
 			release: async (scope) => {
 				await source.release(scope);
-				await source.destroy({
-					agentId: scope.agentId,
-					threadId: scope.threadId,
-					userId: scope.user.id,
-				});
+				void source
+					.destroy({
+						agentId: scope.agentId,
+						threadId: scope.threadId,
+						userId: scope.user.id,
+					})
+					.catch((error: unknown) => {
+						logger.warn('Could not destroy the self-healing sandbox.', {
+							threadId: scope.threadId,
+							error,
+						});
+					});
 			},
 			destroy: async (scope) => await source.destroy(scope),
 		};
@@ -49,7 +58,8 @@ export class SelfHealingAgentProvider implements SystemAgentProvider<AssistantSa
 	readonly workspace: SystemAgentWorkspaceSource<AssistantSandboxLease>;
 
 	async authorizeUser(user: User) {
-		return !user.disabled && (await this.configurations.isEnabled());
+		// Availability gates new investigations, not work already in the queue.
+		return !user.disabled;
 	}
 
 	async authorize() {

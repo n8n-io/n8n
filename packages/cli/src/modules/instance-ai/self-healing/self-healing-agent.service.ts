@@ -187,9 +187,10 @@ export class SelfHealingAgentService {
 				: {}),
 			onCompletingBoundary: async () => prepared.reminder(),
 			onChunk: (chunk) => {
-				if (chunk.type === 'finish-step') steps++;
-				if (chunk.type !== 'finish') return;
-				finishReason = chunk.finishReason;
+				if (chunk.type === 'start-step') steps++;
+				if (chunk.type !== 'finish' && chunk.type !== 'usage') return;
+				if (chunk.type === 'finish') finishReason = chunk.finishReason;
+				// The SDK reports cumulative usage. Keep the last snapshot if the stream stops early.
 				if (!chunk.usage) return;
 				usage = {
 					promptTokens: chunk.usage.promptTokens,

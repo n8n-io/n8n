@@ -223,9 +223,18 @@ describe('SelfHealingInvestigationService', () => {
 			await expect(service.loadClaim(scope)).rejects.toThrow(ForbiddenError);
 		});
 
+		it('releases a claim if coverage changes while waiting for the configuration lock', async () => {
+			configurations.findForUpdate.mockImplementationOnce(async () => {
+				configurations.findForWorkflow.mockResolvedValue(null);
+				return configuration;
+			});
+			await expect(service.loadClaim(scope)).rejects.toThrow(ForbiddenError);
+			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id);
+		});
+
 		it('releases the claim if the configuration was paused before execution', async () => {
-			configurations.findForWorkflow.mockResolvedValueOnce(
-				mock<SelfHealingConfiguration>({ id: 1, enabled: false }),
+			configurations.findForUpdate.mockResolvedValueOnce(
+				mock<SelfHealingConfiguration>({ id: 1, enabled: false, enabledById: user.id }),
 			);
 			await expect(service.loadClaim(scope)).rejects.toThrow(ForbiddenError);
 			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id);

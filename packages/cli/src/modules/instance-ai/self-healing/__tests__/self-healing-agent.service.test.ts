@@ -347,6 +347,54 @@ describe('SelfHealingAgentService', () => {
 		expect(result.usage).toMatchObject({ credits: null });
 	});
 
+	it('retains cumulative usage and counts the interrupted step when the stream fails', async () => {
+		const persistence = {
+			memory: mock<ObservationLogObserverMemory>(),
+			checkpointStore: mock<CheckpointStore>(),
+		};
+		const handle = await service.prepareHostedTurn(
+			input,
+			{
+				threadId: options.threadId,
+				runId: options.runId,
+				signal: controller.signal,
+				assertCreditsAvailable: options.assertCreditsAvailable,
+				createProxyRunConfig: options.createProxyRunConfig,
+				getAbortReason: options.getAbortReason,
+				onComplete: options.onComplete,
+				getWorkspace: async () => workspace,
+			},
+			persistence,
+		);
+		handle.onChunk?.({ type: 'start-step' });
+		handle.onChunk?.({ type: 'finish-step' });
+		for (const completionTokens of [2, 5]) {
+			handle.onChunk?.({
+				type: 'usage',
+				model: 'test/model',
+				usage: { promptTokens: 10, completionTokens, totalTokens: 10 + completionTokens },
+			});
+		}
+		handle.onChunk?.({ type: 'start-step' });
+		await handle.onSettled?.({
+			status: 'errored',
+			executionId: 'agents-execution',
+			error: new Error('stream failed'),
+		});
+		expect(credits.claimRunUsage).toHaveBeenCalledWith(
+			user,
+			options.threadId,
+			'agents-execution',
+			[expect.objectContaining({ model: 'test/model', output: 5 })],
+			expect.any(String),
+			'self_healing',
+		);
+		expect(options.onComplete).toHaveBeenCalledWith(
+			expect.objectContaining({ usage: expect.objectContaining({ turns: 2 }) }),
+			controller.signal,
+		);
+	});
+
 	it('settles a hosted report with final usage without creating a legacy thread', async () => {
 		const persistence = {
 			memory: mock<ObservationLogObserverMemory>(),
@@ -376,7 +424,13 @@ describe('SelfHealingAgentService', () => {
 		expect(agentOptions.context.threadMemory).toBe(persistence.memory);
 		agentOptions.submitInvestigation(validOutput);
 		expect(await handle.onCompletingBoundary?.()).toBeUndefined();
+		handle.onChunk?.({ type: 'start-step' });
 		handle.onChunk?.({ type: 'finish-step' });
+		handle.onChunk?.({
+			type: 'usage',
+			model: 'test/model',
+			usage: { promptTokens: 10, completionTokens: 2, totalTokens: 12 },
+		});
 		handle.onChunk?.({
 			type: 'finish',
 			finishReason: 'stop',
