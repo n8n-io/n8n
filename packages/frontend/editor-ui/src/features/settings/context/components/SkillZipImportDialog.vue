@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, useTemplateRef } from 'vue';
-import { useFocus } from '@vueuse/core';
 import type { DiscoveredSkill, SkillTelemetryContext } from '@n8n/api-types';
 import {
 	N8nButton,
@@ -33,7 +32,6 @@ const scopeLabelId = useId();
 const selectionErrorId = useId();
 const selectionError = ref(false);
 const review = useTemplateRef<InstanceType<typeof SkillSourceReview>>('review');
-const { focused: reviewFocused } = useFocus(review);
 
 /** The skills still to import. A failed import keeps only the skills that did not come in. */
 const pending = ref(props.skills);
@@ -77,7 +75,7 @@ async function importSkills() {
 	if (!selected.value.length) {
 		selectionError.value = true;
 		await nextTick();
-		reviewFocused.value = true;
+		review.value?.focus();
 		return;
 	}
 	importing.value = true;

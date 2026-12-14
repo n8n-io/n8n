@@ -78,6 +78,9 @@ const tabOptions = computed<Array<TabOptions<ReviewTab>>>(() =>
 	})),
 );
 
+const review = useTemplateRef<HTMLDivElement>('review');
+defineExpose({ focus: () => review.value?.focus() });
+
 const activeTab = ref<ReviewTab>('warning');
 const search = ref('');
 const searchOpen = ref(false);
@@ -256,7 +259,12 @@ function warningLabel(key: string): string {
 </script>
 
 <template>
-	<div :class="$style.review" :aria-busy="loading || undefined" data-test-id="skill-source-review">
+	<div
+		ref="review"
+		:class="$style.review"
+		:aria-busy="loading || undefined"
+		data-test-id="skill-source-review"
+	>
 		<N8nTabs
 			v-if="!unscanned"
 			:class="$style.tabs"
