@@ -31,6 +31,7 @@ import { SamlEmailNotVerifiedError } from '../errors/saml-email-not-verified.err
 import { SamlLoginDisabledError } from '../errors/saml-login-disabled.error';
 import * as samlHelpers from '../saml-helpers';
 import { fromSamlSettings } from '../saml-trusted-source';
+import type { SamlTrustedSourceSyncService } from '../saml-trusted-source-sync.service';
 import { SamlValidator } from '../saml-validator';
 import { SamlService } from '../saml.service.ee';
 
@@ -200,6 +201,7 @@ describe('SamlService', () => {
 	let urlService: MockProxy<UrlService>;
 	let eventService: MockProxy<EventService>;
 	let moduleRegistry: MockProxy<ModuleRegistry>;
+	let trustedSourceSync: MockProxy<SamlTrustedSourceSyncService>;
 	let httpRequest: Mock;
 	const validator = new SamlValidator(mock());
 	const logger = mockLogger();
@@ -263,8 +265,9 @@ describe('SamlService', () => {
 		urlService = mock<UrlService>({ getInstanceBaseUrl: () => 'http://localhost:5678' });
 		eventService = mock<EventService>();
 		moduleRegistry = mock<ModuleRegistry>();
-		// The trusted-source write has its own integration test.
 		moduleRegistry.isActive.mockReturnValue(false);
+		// The trusted-source write has its own unit and integration tests.
+		trustedSourceSync = mock<SamlTrustedSourceSyncService>();
 
 		vi.spyOn(ssoHelpers, 'reloadAuthenticationMethod').mockImplementation(
 			async () => await Promise.resolve(),
@@ -288,6 +291,7 @@ describe('SamlService', () => {
 			authIdentityRepository,
 			eventService,
 			moduleRegistry,
+			trustedSourceSync,
 		);
 		// Mock GlobalConfig container access
 		Container.set(require('@n8n/config').GlobalConfig, globalConfig);
