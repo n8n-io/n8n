@@ -133,7 +133,8 @@ export async function parseFlattedAsync(flattedString: string): Promise<unknown>
 			},
 		});
 
-		const jsonParser = parserStream();
+		// A stored value can exceed the parser default, but cannot exceed the input string.
+		const jsonParser = parserStream({ maxPackedLength: flattedString.length });
 		Asm.connectTo(jsonParser, {
 			onDone(asmResult) {
 				try {
