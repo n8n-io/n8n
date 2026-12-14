@@ -946,6 +946,29 @@ describe('workflow publication outbox', () => {
 			expect(publishedVersionAfter).not.toBeNull();
 		});
 
+		test('should commit the archive flag and the new version id with the unpublish', async () => {
+			const owner = await createOwner();
+			const workflow = await createWorkflowWithHistory({}, owner);
+			await workflowService.activateWorkflow(owner, workflow.id);
+
+			const updateSpy = vi
+				.spyOn(workflowRepository, 'update')
+				.mockRejectedValueOnce(new Error('connection lost'));
+
+			try {
+				await expect(workflowService.archive(owner, workflow.id)).rejects.toThrow(
+					'connection lost',
+				);
+			} finally {
+				updateSpy.mockRestore();
+			}
+
+			const updated = await workflowRepository.findOne({ where: { id: workflow.id } });
+			expect(updated?.isArchived).toBe(true);
+			expect(updated?.activeVersionId).toBeNull();
+			expect(updated?.versionId).not.toBe(workflow.versionId);
+		});
+
 		test('should reject deletion while the published-version mapping still exists', async () => {
 			const owner = await createOwner();
 			const workflow = await createWorkflowWithHistory({}, owner);
