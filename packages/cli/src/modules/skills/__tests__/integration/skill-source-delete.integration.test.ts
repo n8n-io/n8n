@@ -1,4 +1,4 @@
-import { SKILL_SYNC_FLAG, type SkillSourceDeleteBlock } from '@n8n/api-types';
+import type { SkillSourceDeleteBlock } from '@n8n/api-types';
 import { InstanceWriteAccessService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 import {
 	createTeamProject,
@@ -20,6 +20,7 @@ import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.
 import { SkillSourceConnection } from '../../database/entities/skill-source-connection.entity';
 import { SkillSourceLink } from '../../database/entities/skill-source-link.entity';
 import { SkillSourceRepository } from '../../database/repositories/skill-source.repository';
+import { SkillSyncSettingsService } from '../../services/skill-sync-settings.service';
 import {
 	createSkill,
 	createSkillVersion,
@@ -42,7 +43,7 @@ beforeAll(async () => {
 
 describe('Delete a skill source', () => {
 	const server = setupTestServer({ endpointGroups: ['ai'] });
-	const postHog = mockInstance(PostHogClient);
+	mockInstance(PostHogClient);
 	const telemetry = mockInstance(TelemetryProxy);
 	let ownerUser: User;
 	let owner: SuperAgentTest;
@@ -85,7 +86,6 @@ describe('Delete a skill source', () => {
 	});
 
 	beforeEach(() => {
-		postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: true });
 		telemetry.track.mockClear();
 	});
 
@@ -470,7 +470,7 @@ describe('Delete a skill source', () => {
 
 	it('answers 404 with Skill Sync off and deletes nothing', async () => {
 		const { sourceId } = await sourceWithSkills();
-		postHog.getFeatureFlags.mockResolvedValue({});
+		vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(false);
 		const before = await snapshot();
 
 		await owner.delete(`/skill-sources/${sourceId}`).expect(404);
