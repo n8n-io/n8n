@@ -29,12 +29,14 @@ describe('toBackgroundJobsResponse', () => {
 		expect(response.pendingTaskIds).toEqual(['completed', 'failed']);
 	});
 
-	it('gives the plan task, the stop request, the end time and a redacted approval', () => {
+	it('gives the sub-agent, its thread, the plan task, the stop request, the end time and a redacted approval', () => {
 		const settledAt = new Date('2026-12-09T10:05:00.000Z');
 
 		const response = toBackgroundJobsResponse([
 			job({
 				status: 'suspended',
+				subAgentId: 'browser-agent',
+				childThreadId: 'child-thread-1',
 				planId: 'plan-1',
 				planTaskId: 'task-1',
 				pauseRequestId: 'pause-1',
@@ -52,6 +54,8 @@ describe('toBackgroundJobsResponse', () => {
 				id: 'job-1',
 				title: 'Find the price',
 				kind: 'subagent',
+				subAgentId: 'browser-agent',
+				childThreadId: 'child-thread-1',
 				status: 'suspended',
 				planTask: { planId: 'plan-1', planTaskId: 'task-1' },
 				pauseRequested: true,

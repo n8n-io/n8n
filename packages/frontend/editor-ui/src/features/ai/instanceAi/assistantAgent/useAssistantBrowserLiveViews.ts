@@ -4,6 +4,7 @@ import { useEventListener } from '@vueuse/core';
 import { onScopeDispose, reactive, watch } from 'vue';
 
 import { CLOUD_BROWSER_LIVE_VIEW_RETRY_INTERVAL } from '@/app/constants/durations';
+import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { getSystemAgentBackgroundJobLiveView } from '@/features/agents/composables/useAgentApi';
 import type { CloudBrowserLiveView } from '@/features/ai/instanceAi/composables/useCloudBrowserLiveViews';
 
@@ -22,7 +23,7 @@ const DISCONNECTED_MESSAGE = 'browserbase-disconnected';
 /** The server's answer in the shape that the Browsers card and the preview tab read. */
 function toLiveView(jobId: string, view: ServerLiveView): CloudBrowserLiveView {
 	if (view.status === 'closed') return { status: 'disconnected', reason: view.reason };
-	// The link follows the current window, so one frame shows every window of the job.
+	// One frame for each job. Its link shows one window, and changes when another window is current.
 	if (view.status === 'live') {
 		return { status: 'live', liveViewUrl: view.liveViewUrl, windowId: jobId };
 	}
@@ -44,14 +45,16 @@ function jobOfMessage(event: MessageEvent): string | undefined {
 /**
  * The live view of each active browser job, by job id. The runtime sends no event
  * when a job opens a browser, so a running job is asked again every few seconds until its browser
- * is live. A change of the job's status asks again, and so does a live view that disconnects.
+ * is live. A change of the job's status asks again, and so do a live view that disconnects and a
+ * window that opens or closes.
  * Links let anyone who has them watch and control the browser, so they are kept in memory only.
  */
 export function useAssistantBrowserLiveViews(
-	jobs: () => Array<Pick<AgentBackgroundJobDto, 'id' | 'status'>>,
+	jobs: () => Array<Pick<AgentBackgroundJobDto, 'id' | 'status' | 'childThreadId'>>,
 	threadId: () => string,
 ) {
 	const rootStore = useRootStore();
+	const pushStore = usePushConnectionStore();
 	const views = reactive(new Map<string, CloudBrowserLiveView>());
 	/** The job status that the view was fetched for. A job that is not here is not shown. */
 	const fetchedStatuses = new Map<string, AgentBackgroundJobDto['status']>();
@@ -125,7 +128,16 @@ export function useAssistantBrowserLiveViews(
 		void refresh(jobId);
 	});
 
+	// The link shows one window, so a pop-up that opens or closes needs a new link.
+	const removePushListener = pushStore.addEventListener((event) => {
+		if (event.type !== 'agentCloudBrowserWindowChanged') return;
+		// The session runs on the job's own thread.
+		const job = jobs().find(({ childThreadId }) => childThreadId === event.data.threadId);
+		if (job) void refresh(job.id);
+	});
+
 	onScopeDispose(() => {
+		removePushListener();
 		for (const jobId of [...retryTimers.keys()]) clearRetry(jobId);
 		// A request that is still running then finds no job and does not ask again.
 		fetchedStatuses.clear();

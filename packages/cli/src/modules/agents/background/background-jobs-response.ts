@@ -23,6 +23,7 @@ export function toBackgroundJobsResponse(
 			title: scrubSecretsInText(job.title),
 			kind: job.kind,
 			...(job.subAgentId ? { subAgentId: job.subAgentId } : {}),
+			...(job.childThreadId ? { childThreadId: job.childThreadId } : {}),
 			status: job.status,
 			...(job.planId && job.planTaskId
 				? { planTask: { planId: job.planId, planTaskId: job.planTaskId } }
