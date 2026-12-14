@@ -74,7 +74,6 @@ export const RESOURCES = {
 	user: [
 		'resetPassword',
 		'changeRole',
-		'changeLocale',
 		'enforceMfa',
 		'generateInviteLink',
 		...DEFAULT_OPERATIONS,
@@ -169,7 +168,7 @@ export const API_KEY_RESOURCES = {
 	otel: ['manage'] as const,
 	ldap: ['manage', 'sync'] as const,
 	project: ['create', 'update', 'delete', 'list', 'export', 'manageMembers'] as const,
-	user: ['read', 'list', 'create', 'changeRole', 'changeLocale', 'delete'] as const,
+	user: ['read', 'list', 'create', 'update', 'changeRole', 'delete'] as const,
 	execution: ['delete', 'read', 'retry', 'list', 'stop'] as const,
 	executionLimit: ['read', 'update'] as const,
 	testRun: ['read', 'list', 'create', 'cancel'] as const,

@@ -7,8 +7,8 @@ description: |-
 
   Sets the UI language of a user. Set `locale` to a language that the instance offers in its locales folder (`N8N_LOCALES_DIR`), or to `null` to show the instance's default language. A language that is not available is rejected with 400.
 
-  Requires the `user:changeLocale` API key scope.
-x-required-scope: user:changeLocale
+  Requires the `user:update` API key scope.
+x-required-scope: user:update
 parameters:
   - schema:
       type: string

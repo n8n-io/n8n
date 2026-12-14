@@ -16,7 +16,6 @@ const EXCLUDED_SCOPES: readonly Scope[] = [
 	'user:update',
 	'user:delete',
 	'user:changeRole',
-	'user:changeLocale',
 	'user:resetPassword',
 	'user:generateInviteLink',
 	'user:enforceMfa',

@@ -594,7 +594,7 @@ describe('Users in Public API', () => {
 
 		it('if canvas-only mode is off, should return 404 and keep the language', async () => {
 			Container.get(GlobalConfig).canvasOnly.enabled = false;
-			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
 			const member = await createMember();
 
 			const response = await changeLocale(owner, member.id, { locale: 'de' });
@@ -614,7 +614,7 @@ describe('Users in Public API', () => {
 		});
 
 		it('if the role of the caller is missing the scope, should reject', async () => {
-			const member = await createMemberWithApiKey({ scopes: ['user:changeLocale'] });
+			const member = await createMemberWithApiKey({ scopes: ['user:update'] });
 			const secondMember = await createMember();
 
 			const response = await changeLocale(member, secondMember.id, { locale: 'de' });
@@ -624,7 +624,7 @@ describe('Users in Public API', () => {
 		});
 
 		it("should set a user's locale and return no body", async () => {
-			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
 			const member = await createMember();
 
 			const response = await changeLocale(owner, member.id, { locale: 'de' });
@@ -635,7 +635,7 @@ describe('Users in Public API', () => {
 		});
 
 		it('should store the canonical code of the locale', async () => {
-			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
 			const member = await createMember();
 
 			const response = await changeLocale(owner, member.id, { locale: 'pt-br' });
@@ -645,7 +645,7 @@ describe('Users in Public API', () => {
 		});
 
 		it("should clear a user's locale with null and keep the other settings", async () => {
-			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
 			const member = await createMember();
 			await Container.get(UserService).updateSettings(member.id, { userActivated: true });
 			await changeLocale(owner, member.id, { locale: 'de' });
@@ -657,7 +657,7 @@ describe('Users in Public API', () => {
 		});
 
 		it('should reject a locale that the instance does not offer', async () => {
-			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
 			const member = await createMember();
 			await changeLocale(owner, member.id, { locale: 'de' });
 
@@ -674,7 +674,7 @@ describe('Users in Public API', () => {
 			['a locale that is not a string', { locale: 42 }],
 			['an unknown field', { locale: 'de', theme: 'dark' }],
 		])('should reject %s', async (_, body) => {
-			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
 			const member = await createMember();
 
 			const response = await changeLocale(owner, member.id, body);
@@ -684,7 +684,7 @@ describe('Users in Public API', () => {
 		});
 
 		it('if the id is not a valid UUID, should reject', async () => {
-			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
 
 			const response = await changeLocale(owner, 'not-an-id', { locale: 'de' });
 
@@ -693,7 +693,7 @@ describe('Users in Public API', () => {
 		});
 
 		it('if no user has the id, should return 404', async () => {
-			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
 
 			const response = await changeLocale(owner, '00000000-0000-4000-8000-000000000000', {
 				locale: 'de',
@@ -703,11 +703,11 @@ describe('Users in Public API', () => {
 		});
 
 		it('should let a custom role with the scope set a locale', async () => {
-			const role = await createCustomRoleWithScopeSlugs(['user:changeLocale'], {
+			const role = await createCustomRoleWithScopeSlugs(['user:update'], {
 				roleType: 'global',
 			});
 			const userManager = await createUser({ role });
-			userManager.apiKeys = [await addApiKey(userManager, { scopes: ['user:changeLocale'] })];
+			userManager.apiKeys = [await addApiKey(userManager, { scopes: ['user:update'] })];
 			const member = await createMember();
 
 			const response = await changeLocale(userManager, member.id, { locale: 'de' });
