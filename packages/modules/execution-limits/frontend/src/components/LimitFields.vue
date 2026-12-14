@@ -7,10 +7,12 @@ import {
 	type ExecutionLimitPolicyDto,
 } from '@n8n/api-types';
 import {
+	N8nIconButton,
 	N8nInputNumber,
 	N8nSegmentControl,
 	N8nSettingsRow,
 	N8nText,
+	N8nTooltip,
 	N8nVisuallyHidden,
 } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
@@ -120,8 +122,6 @@ function setMaxExecutions(value: number | undefined) {
 						:controls="false"
 						use-grouping
 						align="end"
-						clearable
-						:clear-label="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
 						:placeholder="i18n.baseText('executionLimits.noLimit')"
 						:disabled="disabled"
 						:aria-labelledby="hardLimitLabelId"
@@ -132,7 +132,24 @@ function setMaxExecutions(value: number | undefined) {
 						@blur="isHardLimitFocused = false"
 					>
 						<template v-if="isHardLimitFocused || model.maxExecutions !== null" #suffix>
-							{{ i18n.baseText(hardLimitSuffixKeys[model.periodUnit]) }}
+							<span :class="$style.suffix">
+								{{ i18n.baseText(hardLimitSuffixKeys[model.periodUnit]) }}
+								<N8nTooltip
+									v-if="model.maxExecutions !== null && !disabled"
+									:content="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
+									placement="top"
+								>
+									<N8nIconButton
+										icon="x"
+										variant="ghost"
+										size="mini"
+										tabindex="-1"
+										:aria-label="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
+										@mousedown.prevent
+										@click="setMaxExecutions(undefined)"
+									/>
+								</N8nTooltip>
+							</span>
 						</template>
 					</N8nInputNumber>
 				</div>
@@ -153,5 +170,12 @@ function setMaxExecutions(value: number | undefined) {
 
 .hardLimit {
 	width: 15rem;
+}
+
+.suffix {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--4xs);
+	white-space: nowrap;
 }
 </style>
