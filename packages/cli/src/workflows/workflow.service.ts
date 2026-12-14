@@ -2071,6 +2071,9 @@ export class WorkflowService {
 		}
 
 		const versionId = uuid();
+		const unpublishesViaOutbox =
+			workflow.activeVersionId !== null &&
+			this.globalConfig.workflows.useWorkflowPublicationService;
 
 		if (workflow.activeVersionId !== null) {
 			await this._teardownActiveVersion(workflow, workflow.activeVersionId, user.id, {
@@ -2085,13 +2088,17 @@ export class WorkflowService {
 		workflow.activeVersionId = null;
 		workflow.activeVersion = null;
 
-		await this.workflowRepository.update(workflowId, {
-			isArchived: true,
-			// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
-			active: false,
-			activeVersion: null,
-			versionId,
-		});
+		// The outbox unpublish already committed these. Writing them again could
+		// fail after that commit, and a retry would then hit "already archived".
+		if (!unpublishesViaOutbox) {
+			await this.workflowRepository.update(workflowId, {
+				isArchived: true,
+				// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
+				active: false,
+				activeVersion: null,
+				versionId,
+			});
+		}
 
 		await this.workflowHistoryService.saveVersion(
 			user,
@@ -2555,8 +2562,8 @@ export class WorkflowService {
 	 * transaction. They must commit together: otherwise the consumer could claim
 	 * the record while the workflow still looks active and handle it as a publish.
 	 * An archive also sets `isArchived` and the new `versionId` here, so the
-	 * consumer never sees an unarchived workflow and reports the archive as an
-	 * unpublish, and the archive state commits as one unit.
+	 * archive state commits as one unit. Its record has the `archive` reason, so
+	 * the lifecycle hooks do not report it as an unpublish.
 	 */
 	private async _unpublishViaOutbox(
 		userId: string | null,
@@ -2592,7 +2599,7 @@ export class WorkflowService {
 			await this.outboxRepository.enqueue(
 				workflowId,
 				deactivatedVersionId,
-				WorkflowPublicationReason.Publish,
+				archive ? WorkflowPublicationReason.Archive : WorkflowPublicationReason.Publish,
 				trx,
 			);
 		});

@@ -946,19 +946,16 @@ describe('workflow publication outbox', () => {
 			expect(publishedVersionAfter).not.toBeNull();
 		});
 
-		test('should commit the archive flag and the new version id with the unpublish', async () => {
+		test('should commit the archive state with the unpublish, without a second write', async () => {
 			const owner = await createOwner();
 			const workflow = await createWorkflowWithHistory({}, owner);
 			await workflowService.activateWorkflow(owner, workflow.id);
-
-			const updateSpy = vi
-				.spyOn(workflowRepository, 'update')
-				.mockRejectedValueOnce(new Error('connection lost'));
+			// A write after the unpublish commit could fail, and a retry would then hit "already archived".
+			const updateSpy = vi.spyOn(workflowRepository, 'update');
 
 			try {
-				await expect(workflowService.archive(owner, workflow.id)).rejects.toThrow(
-					'connection lost',
-				);
+				await workflowService.archive(owner, workflow.id);
+				expect(updateSpy).not.toHaveBeenCalled();
 			} finally {
 				updateSpy.mockRestore();
 			}
@@ -967,6 +964,14 @@ describe('workflow publication outbox', () => {
 			expect(updated?.isArchived).toBe(true);
 			expect(updated?.activeVersionId).toBeNull();
 			expect(updated?.versionId).not.toBe(workflow.versionId);
+			const records = await outboxRepository.find({
+				where: { workflowId: workflow.id },
+				order: { id: 'DESC' },
+			});
+			expect(records[0]).toMatchObject({
+				reason: 'archive',
+				publishedVersionId: workflow.versionId,
+			});
 		});
 
 		test('should reject deletion while the published-version mapping still exists', async () => {

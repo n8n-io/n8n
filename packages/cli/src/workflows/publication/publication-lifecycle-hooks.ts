@@ -9,6 +9,7 @@ import {
 	WorkflowPublishHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
+import { DEFAULT_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
@@ -33,19 +34,20 @@ export const LIFECYCLE_HOOK_TIMEOUT_MS = 30_000;
  * state instead of the requested one.
  *
  * The hooks fire for the same operations as `workflow.activate` and
- * `workflow.deactivate`: a user publish, and a user or system unpublish. A
- * user publish that failed and then went live through a retry also fires
- * `workflow.afterActivate`, when the retry applies it, unless the outbox
- * cleanup already deleted the failed record. The hooks do not fire for the
- * other passes that only restore a state (startup, leadership takeover,
- * reconcile, transfer), for system-authored versions, for an unpublish caused
- * by archiving, or for a record that a later record of the workflow replaces.
+ * `workflow.deactivate`: a user publish, and a user or system unpublish. When
+ * such a request fails, the retry note remembers it, and the retry that
+ * applies the request fires the hook. The hooks do not fire for the other
+ * passes that only restore a state (startup, leadership takeover, reconcile,
+ * transfer), for system-authored versions, for an archive, or for a record
+ * that a later request of the workflow replaces.
  *
  * The reporter prepares a call under the publication lock, so the decision
  * and the payload match the applied state. {@link dispatch} then runs the hook
  * outside the lock: the calls of one workflow run in order, and a slow hook
  * does not delay the next publication. A hook failure or timeout is logged;
- * the publication status stays as it is.
+ * the publication status stays as it is. On shutdown, the queued calls get up
+ * to {@link LIFECYCLE_HOOK_TIMEOUT_MS} to finish; calls that are still queued
+ * then are lost.
  */
 @Service()
 export class PublicationLifecycleHooks {
@@ -68,13 +70,19 @@ export class PublicationLifecycleHooks {
 
 	/**
 	 * Prepares `workflow.afterActivate` for a fully or partially published record.
-	 * Call it before the record completes, because completing deletes the retry note.
+	 * Call the prepare methods before the record completes, because completing
+	 * deletes the retry note.
 	 */
 	async prepareAfterActivate(
 		record: WorkflowPublicationOutbox,
 	): Promise<LifecycleHookCall | undefined> {
 		return await this.prepareSafely('workflow.afterActivate', record, async () => {
-			if (!isUserRequested(record) && !(await this.isRetryOfFailedUserPublish(record))) return;
+			if (
+				!isUserRequested(record) &&
+				(await this.findUserRequestRetryTarget(record)) !== record.publishedVersionId
+			) {
+				return;
+			}
 
 			const publish = await this.publishHistoryRepository.findLatestEvent(
 				record.workflowId,
@@ -116,17 +124,22 @@ export class PublicationLifecycleHooks {
 		record: WorkflowPublicationOutbox,
 	): Promise<LifecycleHookCall | undefined> {
 		return await this.prepareSafely('workflow.afterDeactivate', record, async () => {
-			if (!isUserRequested(record)) return;
+			let deactivatedVersionId: string | null = record.publishedVersionId;
+			if (!isUserRequested(record)) {
+				// A retry record carries the unpublish sentinel. The note keeps the
+				// version of the failed user unpublish.
+				deactivatedVersionId = await this.findUserRequestRetryTarget(record);
+				if (!deactivatedVersionId) return;
+			}
 
 			const workflow = await this.workflowRepository.findOne({ where: { id: record.workflowId } });
-			// Archiving reports through `workflow.afterArchive`; a republish reports through its own record.
-			if (!workflow || workflow.isArchived || workflow.activeVersionId !== null) return;
+			// A republish reports through its own record.
+			if (!workflow || workflow.activeVersionId !== null) return;
 
 			// A publish that a quick unpublish overtook also applies as an unpublish.
 			// Only the last request reports it, so the hook fires once.
 			if (await this.outboxRepository.hasLaterPublishRequest(record)) return;
 
-			const deactivatedVersionId = record.publishedVersionId;
 			const [unpublish, deactivatedVersion] = await Promise.all([
 				this.publishHistoryRepository.findLatestEvent(
 					record.workflowId,
@@ -170,18 +183,35 @@ export class PublicationLifecycleHooks {
 		});
 	}
 
+	/** Runs after the outbox consumer, which dispatches the last calls while it drains. */
+	@OnShutdown(DEFAULT_SHUTDOWN_PRIORITY - 1)
+	async shutdown(): Promise<void> {
+		if (this.queues.size === 0) return;
+
+		let timer: NodeJS.Timeout | undefined;
+		const timeout = new Promise<'timeout'>((resolve) => {
+			timer = setTimeout(() => resolve('timeout'), LIFECYCLE_HOOK_TIMEOUT_MS);
+		});
+		const outcome = await Promise.race([Promise.allSettled([...this.queues.values()]), timeout]);
+		clearTimeout(timer);
+
+		if (outcome === 'timeout') {
+			this.logger.warn(
+				'Lifecycle hooks did not finish before shutdown, the queued calls are lost',
+				{
+					workflowIds: [...this.queues.keys()],
+				},
+			);
+		}
+	}
+
 	/**
-	 * A retry applies a failed user publish only while the failure is unresolved.
-	 * The retry note is the durable signal. The outbox history alone is not:
-	 * the cleanup deletes the completed records long before the failed ones.
+	 * The target of a failed user request that is still unresolved. The
+	 * retry note survives the outbox cleanup, and a successful apply deletes it,
+	 * so a later pass does not fire again.
 	 */
-	private async isRetryOfFailedUserPublish(record: WorkflowPublicationOutbox): Promise<boolean> {
-		return (
-			(await this.retryStateRepository.hasFailedAttempt(
-				record.workflowId,
-				record.publishedVersionId,
-			)) && (await this.outboxRepository.isRetryOfFailedUserPublish(record))
-		);
+	private async findUserRequestRetryTarget(record: WorkflowPublicationOutbox) {
+		return await this.retryStateRepository.findUserRequestRetryTarget(record.workflowId);
 	}
 
 	private async findActor(userId: string | null) {
@@ -199,6 +229,9 @@ export class PublicationLifecycleHooks {
 		record: WorkflowPublicationOutbox,
 		prepare: () => Promise<(() => Promise<void>) | undefined>,
 	): Promise<LifecycleHookCall | undefined> {
+		// Most installs register no hook, and a startup pass prepares every workflow.
+		if (!this.externalHooks.hasHook(hook)) return undefined;
+
 		try {
 			const run = await prepare();
 			return run ? { hook, record, run } : undefined;
@@ -238,7 +271,11 @@ export class PublicationLifecycleHooks {
 	}
 }
 
-/** Records from before the `reason` column count as `publish`. */
-function isUserRequested(record: WorkflowPublicationOutbox): boolean {
+/**
+ * Whether a user (or the system for a user) published or unpublished the
+ * workflow. Archive and transfer records are not. Records from before the
+ * `reason` column count as `publish`.
+ */
+export function isUserRequested(record: WorkflowPublicationOutbox): boolean {
 	return (record.reason ?? WorkflowPublicationReason.Publish) === WorkflowPublicationReason.Publish;
 }

@@ -470,6 +470,30 @@ describe('PublicationStatusReporter', () => {
 		});
 	});
 
+	test.each([
+		['publish', true],
+		['reconcile', false],
+		['archive', false],
+	] as const)(
+		'failed %s record marks the retry note as from a user request: %s',
+		async (reason, marked) => {
+			await reporter.report(makeRecord({ reason }), {
+				type: 'failed',
+				error: new Error('registration failed'),
+			});
+
+			if (marked) {
+				expect(retryStateRepository.markFromUserRequest).toHaveBeenCalledWith(
+					'wf-1',
+					'v-2',
+					operationContext,
+				);
+			} else {
+				expect(retryStateRepository.markFromUserRequest).not.toHaveBeenCalled();
+			}
+		},
+	);
+
 	// An expected denial: the record must still fail and the UI must still be told,
 	// but it is not a fault to report.
 	test('failed by policy marks the record failed without reporting a fault', async () => {

@@ -37,4 +37,65 @@ describe('WorkflowPublicationRetryStateRepository', () => {
 
 		expect(await repository.find()).toEqual([]);
 	});
+
+	describe('findUserRequestRetryTarget', () => {
+		it('finds the target of a failed user request', async () => {
+			const workflow = await createWorkflow();
+			await repository.scheduleRetry(workflow.id, 'version-1');
+
+			await repository.markFromUserRequest(workflow.id, 'version-1');
+
+			expect(await repository.findUserRequestRetryTarget(workflow.id)).toBe('version-1');
+		});
+
+		it('ignores a note that no user request caused', async () => {
+			const workflow = await createWorkflow();
+			await repository.scheduleRetry(workflow.id, 'version-1');
+
+			expect(await repository.findUserRequestRetryTarget(workflow.id)).toBeNull();
+		});
+
+		it('does not mark a note for another target', async () => {
+			const workflow = await createWorkflow();
+			await repository.scheduleRetry(workflow.id, 'version-1');
+
+			await repository.markFromUserRequest(workflow.id, 'version-2');
+
+			expect(await repository.findUserRequestRetryTarget(workflow.id)).toBeNull();
+		});
+
+		it('keeps the mark when a retry of the same target fails again', async () => {
+			const workflow = await createWorkflow();
+			await repository.scheduleRetry(workflow.id, 'version-1');
+			await repository.markFromUserRequest(workflow.id, 'version-1');
+
+			await repository.scheduleRetry(workflow.id, 'version-1');
+			await repository.suppressRetry(workflow.id, 'version-1');
+
+			expect(await repository.findUserRequestRetryTarget(workflow.id)).toBe('version-1');
+		});
+
+		it.each(['scheduleRetry', 'suppressRetry'] as const)(
+			'drops the mark when %s starts a note for another target',
+			async (method) => {
+				const workflow = await createWorkflow();
+				await repository.scheduleRetry(workflow.id, 'version-1');
+				await repository.markFromUserRequest(workflow.id, 'version-1');
+
+				await repository[method](workflow.id, 'version-2');
+
+				expect(await repository.findUserRequestRetryTarget(workflow.id)).toBeNull();
+			},
+		);
+
+		it('finds nothing after a successful apply deleted the note', async () => {
+			const workflow = await createWorkflow();
+			await repository.scheduleRetry(workflow.id, 'version-1');
+			await repository.markFromUserRequest(workflow.id, 'version-1');
+
+			await repository.clearRetrySuppression(workflow.id);
+
+			expect(await repository.findUserRequestRetryTarget(workflow.id)).toBeNull();
+		});
+	});
 });

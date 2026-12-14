@@ -37,6 +37,8 @@ export const WorkflowPublicationReason = {
 	Reconcile: 'reconcile',
 	/** A move to another project, which re-registers every trigger in the new project's context. */
 	Transfer: 'transfer',
+	/** A user archived a published workflow, which unpublishes it. */
+	Archive: 'archive',
 } as const;
 
 export type WorkflowPublicationReason =

@@ -144,9 +144,7 @@ type ExternalHooksMap = {
 	 * runs on the leader. Needs the workflow publication service, and runs on the
 	 * leader main. A failure is logged and does not change the publication status.
 	 * See `PublicationLifecycleHooks` for when it fires, including a retry that
-	 * applies a failed publish. A retry that succeeds after the outbox cleanup
-	 * deleted the failed record (`N8N_WORKFLOW_PUBLICATION_OUTBOX_FAILED_RETENTION_HOURS`)
-	 * does not fire it.
+	 * applies a failed publish.
 	 */
 	'workflow.afterActivate': [
 		/** Published state: `activeVersionId`, the nodes and the connections belong to the running version. */
@@ -160,8 +158,10 @@ type ExternalHooksMap = {
 	 * logged and does not change the publication status. The actor is absent for
 	 * a system unpublish. Archiving a published workflow does not fire it, the
 	 * same as `workflow.deactivate`. Use `workflow.afterArchive` for that case.
-	 * `workflow.afterArchive` runs when the unpublish is queued, before the
-	 * triggers stop. See `PublicationLifecycleHooks` for when it fires.
+	 * With the workflow publication service, `workflow.afterArchive` runs when
+	 * the unpublish is queued, before the triggers stop. See
+	 * `PublicationLifecycleHooks` for when it fires, including a retry that
+	 * applies a failed unpublish.
 	 */
 	'workflow.afterDeactivate': [
 		/** Unpublished state (`active` is `false`), carrying the version that was deactivated. */

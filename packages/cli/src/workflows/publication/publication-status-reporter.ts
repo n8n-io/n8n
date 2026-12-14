@@ -20,7 +20,10 @@ import { ActivationErrorsService } from '@/activation-errors.service';
 import { isPolicyRefusal } from '@/policy/policy-violation.error';
 import { Publisher } from '@n8n/backend-services';
 import { formatNodeFailures } from '@/workflows/publication/format-node-failures';
-import { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
+import {
+	isUserRequested,
+	PublicationLifecycleHooks,
+} from '@/workflows/publication/publication-lifecycle-hooks';
 import type {
 	FailedTriggerPublicationStatus,
 	PublicationResult,
@@ -183,6 +186,14 @@ export class PublicationStatusReporter {
 			);
 		} else {
 			await this.retryStateRepository.scheduleRetry(
+				record.workflowId,
+				record.publishedVersionId,
+				ctx,
+			);
+		}
+		// The retry that applies this request then fires the lifecycle hook that this failure did not.
+		if (isUserRequested(record)) {
+			await this.retryStateRepository.markFromUserRequest(
 				record.workflowId,
 				record.publishedVersionId,
 				ctx,

@@ -72,13 +72,16 @@ const ACTIVATION_MODE_BY_REASON: Record<WorkflowPublicationReason, WorkflowActiv
 	[WorkflowPublicationReason.LeadershipTakeover]: 'leadershipChange',
 	[WorkflowPublicationReason.Reconcile]: 'update',
 	[WorkflowPublicationReason.Transfer]: 'update',
+	[WorkflowPublicationReason.Archive]: 'update',
 };
 
 /** Whether a user asked for the publication; records from before the `reason` column count as `publish`. */
 function isUserIntent(record: WorkflowPublicationOutbox): boolean {
 	const reason = record.reason ?? WorkflowPublicationReason.Publish;
 	return (
-		reason === WorkflowPublicationReason.Publish || reason === WorkflowPublicationReason.Transfer
+		reason === WorkflowPublicationReason.Publish ||
+		reason === WorkflowPublicationReason.Transfer ||
+		reason === WorkflowPublicationReason.Archive
 	);
 }
 

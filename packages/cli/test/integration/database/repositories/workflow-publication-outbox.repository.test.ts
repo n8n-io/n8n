@@ -343,58 +343,17 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		expect(record?.errorMessage).toBe('boom');
 	});
 
-	describe('isRetryOfFailedUserPublish', () => {
-		async function finish(
-			versionId: string,
-			reason: 'publish' | 'reconcile',
-			outcome: 'completed' | 'failed',
-		) {
-			await repository.enqueue('wf-1', versionId, reason);
-			const claimed = await repository.claimNextPendingRecord();
-			assert(claimed);
-			if (outcome === 'completed') await repository.markCompleted(claimed.id);
-			else await repository.markFailed(claimed.id, 'boom');
-			return claimed;
-		}
-
-		it('is true for a retry that applies a failed user publish, past failed retries', async () => {
-			await finish('v-1', 'publish', 'failed');
-			await finish('v-1', 'reconcile', 'failed');
-			const retry = await finish('v-1', 'reconcile', 'completed');
-
-			expect(await repository.isRetryOfFailedUserPublish(retry)).toBe(true);
-		});
-
-		it('is false when the user publish succeeded', async () => {
-			await finish('v-1', 'publish', 'completed');
-			const retry = await finish('v-1', 'reconcile', 'completed');
-
-			expect(await repository.isRetryOfFailedUserPublish(retry)).toBe(false);
-		});
-
-		it('is false when a retry already applied the failed user publish', async () => {
-			await finish('v-1', 'publish', 'failed');
-			await finish('v-1', 'reconcile', 'completed');
-			const laterRetry = await finish('v-1', 'reconcile', 'completed');
-
-			expect(await repository.isRetryOfFailedUserPublish(laterRetry)).toBe(false);
-		});
-
-		it('is false when the failed user publish was for another version', async () => {
-			await finish('v-1', 'publish', 'failed');
-			const retry = await finish('v-2', 'reconcile', 'completed');
-
-			expect(await repository.isRetryOfFailedUserPublish(retry)).toBe(false);
-		});
-
-		it('is false without an earlier record', async () => {
-			const retry = await finish('v-1', 'reconcile', 'completed');
-
-			expect(await repository.isRetryOfFailedUserPublish(retry)).toBe(false);
-		});
-	});
-
 	describe('hasLaterPublishRequest', () => {
+		it('counts a later archive as a request', async () => {
+			await repository.enqueue('wf-1', 'v-1', 'publish');
+			const record = await repository.claimNextPendingRecord();
+			assert(record);
+
+			await repository.enqueue('wf-1', 'v-1', 'archive');
+
+			expect(await repository.hasLaterPublishRequest(record)).toBe(true);
+		});
+
 		it('is true only when a publish or unpublish was requested after the record', async () => {
 			await repository.enqueue('wf-1', 'v-1', 'publish');
 			const record = await repository.claimNextPendingRecord();
