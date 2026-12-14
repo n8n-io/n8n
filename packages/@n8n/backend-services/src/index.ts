@@ -32,6 +32,7 @@ export {
 export {
 	CredentialsFinderService,
 	CREDENTIAL_USABILITY_SCOPES,
+	type CredentialUsabilityOptions,
 	type UnusableCredential,
 } from './credentials/credentials-finder.service';
 export {
