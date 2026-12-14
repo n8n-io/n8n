@@ -373,6 +373,7 @@ export class FrontendService {
 				},
 				customRoles: false,
 				personalSpacePolicy: false,
+				executionLimits: false,
 				dataRedaction: false,
 				otelCustomSpanAttributes: false,
 				workflowReviews: false,
@@ -404,6 +405,8 @@ export class FrontendService {
 			ai: {
 				allowSendingParameterValues: true,
 				allowModelTraining: true,
+				// Stryker disable next-line BooleanLiteral: getSettings sets the real value on every call.
+				allowModelTrainingManagedByEnv: false,
 			},
 			aiPreferences: {
 				enabled: false,
@@ -543,6 +546,8 @@ export class FrontendService {
 			// Show the instance as opted out rather than claim its traces train models.
 			this.settings.ai.allowModelTraining = false;
 		}
+		this.settings.ai.allowModelTrainingManagedByEnv =
+			this.aiUsageService.isModelTrainingManagedByEnv;
 
 		this.settings.aiPreferences = {
 			enabled: this.aiPreferenceSettingsService.isSwitchOn,
@@ -605,6 +610,7 @@ export class FrontendService {
 			namedVersions: this.license.isLicensed(LICENSE_FEATURES.NAMED_VERSIONS),
 			customRoles: this.licenseState.isCustomRolesLicensed(),
 			personalSpacePolicy: this.licenseState.isPersonalSpacePolicyLicensed(),
+			executionLimits: this.licenseState.isExecutionLimitsLicensed(),
 			dataRedaction: this.licenseState.isDataRedactionLicensed(),
 			otelCustomSpanAttributes: this.licenseState.isOtelCustomSpanAttributesLicensed(),
 			workflowReviews: this.licenseState.isWorkflowReviewsLicensed(),

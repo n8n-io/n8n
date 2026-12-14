@@ -8,11 +8,12 @@ The sandbox provider is also overridable there (via the sandbox connection); a p
 persisted in settings takes precedence over `N8N_INSTANCE_AI_SANDBOX_PROVIDER`.
 
 The on/off switches `N8N_INSTANCE_AI_ENABLED`, `N8N_INSTANCE_AI_SANDBOX_ENABLED`,
-`N8N_INSTANCE_AI_BROWSER_USE_ENABLED`, and `N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED` work the
-other way. When one of them is set, it wins over the saved value, and the settings page locks
-the switch. A save stores only the values that an admin changed. Older versions saved every
-value, including values copied from env vars. When the env var is unset, such a saved value
-still applies.
+`N8N_INSTANCE_AI_BROWSER_USE_ENABLED`, `N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED`,
+`N8N_INSTANCE_AI_MCP_ACCESS_ENABLED`, and `N8N_AI_ALLOW_MODEL_TRAINING` work the other way.
+When one of them is set, it wins over the saved value, and the settings page locks the switch.
+`N8N_INSTANCE_AI_PERMISSIONS` does the same for each approval setting that it lists. A save
+stores only the values that an admin changed. Older versions saved every value, including
+values copied from env vars. When the env var is unset, such a saved value still applies.
 
 ### Core
 
@@ -39,6 +40,9 @@ still applies.
 | `N8N_INSTANCE_AI_REPLAY_REASONING` | string | unset | Set to `conversation` to send a `custom/*` model the reasoning of earlier turns as well. Unset = reasoning is sent back within the current tool chain only. Use it when the model's chat template keeps earlier reasoning. |
 | `N8N_INSTANCE_AI_SUPPORTS_STRUCTURED_OUTPUTS` | string | unset | Optional `true`/`false` for `custom/*` structured-output support. Unset = known-model map; still unresolved = omit. |
 | `N8N_INSTANCE_AI_MCP_SERVERS` | string | `''` | Comma-separated MCP server configs. Format: `name=url,name=url` |
+| `N8N_INSTANCE_AI_MCP_ACCESS_ENABLED` | boolean | `true` | Whether users can connect the n8n Assistant to servers from the MCP registry. When set, it overrides the choice in Settings > Assistant, and admins can't change it there. It does not affect `N8N_MCP_ACCESS_ENABLED`, which controls the instance-level MCP server. |
+| `N8N_INSTANCE_AI_PERMISSIONS` | string | `''` | Approval settings as comma-separated `action=mode` pairs, for example `fetchUrl=blocked,webSearch=blocked`. The mode is `require_approval`, `always_allow`, or `blocked`. `createPreference` accepts only `always_allow` and `blocked`. Each listed action overrides its choice in Settings > Assistant, and admins can't change it there. Actions that are not listed keep the saved value or the default. A blocked `runWorkflow` also blocks `executeNode` when the list does not set `executeNode`. n8n logs a warning that lists the known actions, and ignores a pair with an unknown action or mode. When the list sets an action twice, the first pair applies and n8n logs the second. The actions are `createWorkflow`, `updateWorkflow`, `runWorkflow`, `publishWorkflow`, `deleteWorkflow`, `restoreWorkflowVersion`, `tagWorkflow`, `moveWorkflowToFolder`, `executeNode`, `createFolder`, `deleteFolder`, `createDataTable`, `mutateDataTableSchema`, `mutateDataTableRows`, `deleteDataTable`, `createCredential`, `deleteCredential`, `cleanupTestExecutions`, `fetchUrl`, `webSearch`, `mcpRead`, `mcpWrite`, `createPreference`, `createSkill`, `updateSkill`, `deleteSkill`, and `deleteMcpServer`. On a protected (read-only) source control branch, n8n blocks every action except `fetchUrl`, `webSearch`, `mcpRead`, `mcpWrite`, `publishWorkflow`, `createCredential`, `deleteCredential`, `restoreWorkflowVersion`, `mutateDataTableRows`, and `deleteMcpServer`, whatever this variable sets. The actions in this list keep the mode from this variable or Settings > Assistant. |
+| `N8N_AI_ALLOW_MODEL_TRAINING` | boolean | unset | Whether n8n can use this instance's Assistant traces to train models. When set, it overrides the choice in Settings > Assistant, and admins can't change it there. When unset, the saved choice applies, and without one, the Enterprise plan is opted out and all other plans are opted in. This is a global n8n AI setting. |
 | `N8N_AI_ALLOW_SENDING_PARAMETER_VALUES` | boolean | `true` | Deprecated; removal is planned for v4. Allow Instance AI to receive workflow and node parameter values. The effective value is `true` only when this variable and the "Send actual data values" setting in Settings > AI usage are both on. Instance AI reads it at the start of each run. When it is `false`, the adapter hides parameter values and execution data, and the Assistant runs in a limited mode: it cannot create or edit workflows. After it is turned on, the Assistant must read a workflow again before it can rebuild or save it. This is a global n8n AI setting. |
 
 For built-in providers, the setup service recognizes `ANTHROPIC_API_KEY`,

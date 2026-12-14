@@ -4,6 +4,7 @@ export const defaultSettings: FrontendSettings = {
 	ai: {
 		allowSendingParameterValues: true,
 		allowModelTraining: true,
+		allowModelTrainingManagedByEnv: false,
 	},
 	aiPreferences: {
 		enabled: true,
@@ -60,6 +61,7 @@ export const defaultSettings: FrontendSettings = {
 		},
 		customRoles: false,
 		personalSpacePolicy: false,
+		executionLimits: false,
 		dataRedaction: false,
 		otelCustomSpanAttributes: false,
 		workflowReviews: false,

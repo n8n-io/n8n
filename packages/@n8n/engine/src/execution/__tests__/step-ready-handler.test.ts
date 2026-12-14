@@ -25,7 +25,7 @@ import {
 import { InvalidParentLinkError, type StartExecutionService } from '../start-execution.service';
 import { attachStepErrorDetails } from '../step-error-details';
 import { resolveInputReads, StepReadyHandler } from '../step-ready-handler';
-import type { StepRecord, StepStore, StepSummary } from '../step-store';
+import type { RoundRecord, StepRecord, StepStore, StepSummary } from '../step-store';
 import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 /** Key for a `loadGraphStepsByKeys` result at iteration 0, as the handler requests them. */
@@ -188,6 +188,9 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		failWaitingStep: vi.fn().mockResolvedValue(true),
 		recordRound: vi.fn().mockResolvedValue(true),
 		hasRounds: vi.fn().mockResolvedValue(false),
+		loadRound: vi.fn().mockResolvedValue(null),
+		loadAction: vi.fn().mockResolvedValue(null),
+		createSpawnedSteps: vi.fn().mockResolvedValue([]),
 		...overrides,
 	} satisfies StepStore;
 }
@@ -1869,7 +1872,7 @@ describe('StepReadyHandler actions', () => {
 	const failedWith = (message: string) =>
 		expect.objectContaining({ message: expect.stringContaining(message) as string });
 
-	it('records the round and announces nothing when the executor declares actions', async () => {
+	it('records the round and announces it only to the orchestrator when the executor declares actions', async () => {
 		const { handler, stepStore, executionStore, queue, lifecycleEventPublisher, onStepSuspended } =
 			setup({ actions });
 
@@ -1879,12 +1882,39 @@ describe('StepReadyHandler actions', () => {
 		expect(stepStore.suspendStep).not.toHaveBeenCalled();
 		expect(stepStore.completeStep).not.toHaveBeenCalled();
 		expect(stepStore.failStep).not.toHaveBeenCalled();
+		expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
 		expect(vi.mocked(lifecycleEventPublisher.publish).mock.calls.map(([e]) => e.type)).toEqual([
 			'step:started',
 		]);
 		expect(onStepSuspended).not.toHaveBeenCalled();
 		expect(executionStore.refreshLiveStatus).not.toHaveBeenCalled();
-		expect(queue.publish).not.toHaveBeenCalled();
+		expect(queue.publish).toHaveBeenCalledExactlyOnceWith({
+			type: 'round:recorded',
+			executionId: 'exec-1',
+			stepId: 'step-a',
+		});
+	});
+
+	it('publishes round:recorded only after the round write has finished', async () => {
+		const order: string[] = [];
+		const stepStore = makeStepStore(
+			{},
+			{
+				recordRound: vi.fn(async () => {
+					await Promise.resolve();
+					order.push('recordRound');
+					return true;
+				}),
+			},
+		);
+		const { handler, queue } = setup({ actions }, stepStore);
+		vi.mocked(queue.publish).mockImplementation(async () => {
+			order.push('publish');
+		});
+
+		await handler.handle(event);
+
+		expect(order).toEqual(['recordRound', 'publish']);
 	});
 
 	it('announces nothing when the round is not recorded', async () => {
@@ -1951,6 +1981,199 @@ describe('StepReadyHandler actions', () => {
 		await handler.handle(event);
 
 		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', 1, [[]], null);
+	});
+});
+
+describe('StepReadyHandler spawned steps', () => {
+	const spawnedEvent = { type: 'step:ready', executionId: 'exec-1', stepId: 'step-s' } as const;
+	const spawnedStep: Partial<StepRecord> = {
+		id: 'step-s',
+		nodeId: 'b',
+		iteration: 2,
+		kind: 'spawned',
+		declaringStepId: 'step-a',
+		round: 0,
+		position: 1,
+	};
+	const round: RoundRecord = {
+		actions: [
+			{ nodeId: 'b', inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] }, metadata: null },
+			{ nodeId: 'b', inputs: { kind: 'raw', value: [[{ json: { q: 2 } }], null] }, metadata: 7 },
+		],
+		payload: { messages: ['hi'] },
+	};
+
+	function setup(
+		{
+			step = spawnedStep,
+			actions = round.actions,
+			executor = makeExecutor(),
+			executionGraph = graph,
+		}: {
+			step?: Partial<StepRecord>;
+			/** The actions of the round, or `null` when the round does not exist. */
+			actions?: RoundRecord['actions'] | null;
+			executor?: IStepExecutor | null;
+			executionGraph?: WorkflowGraph;
+		} = {},
+		storeOverrides: Partial<StepStore> = {},
+	) {
+		const loadAction = vi.fn(
+			async (_stepId: string, _round: number, position: number) => actions?.at(position) ?? null,
+		);
+		const stepStore = makeStepStore(step, { loadAction, ...storeOverrides });
+		const queue = makeQueue();
+		const handler = makeHandler(
+			makeExecutionStore({ graph: executionGraph }),
+			stepStore,
+			queue,
+			executor ? { v1StepExecutor: executor } : {},
+		);
+		return { handler, stepStore, queue, executor };
+	}
+
+	it('runs the target node with the inputs of its action and reports the outcome', async () => {
+		const { handler, stepStore, queue, executor } = setup();
+
+		await handler.handle(spawnedEvent);
+
+		expect(stepStore.loadAction).toHaveBeenCalledExactlyOnceWith('step-a', 0, 1);
+		expect(stepStore.loadRound).not.toHaveBeenCalled();
+		expect(stepStore.loadGraphStepsByKeys).not.toHaveBeenCalled();
+		expect(executor?.execute).toHaveBeenCalledWith(
+			expect.objectContaining({
+				node: { id: 'b', name: 'B', type: 'v1-node' },
+				inputs: [[{ json: { q: 2 } }], null],
+				inputSources: [[], []],
+				context: expect.objectContaining({ stepId: 'step-s', iteration: 2 }) as unknown,
+			}),
+		);
+		expect(stepStore.completeStep).toHaveBeenCalledExactlyOnceWith(
+			'step-s',
+			1,
+			[[{ json: { ok: true } }]],
+			null,
+		);
+		expect(queue.publish).toHaveBeenCalledExactlyOnceWith({
+			type: 'step:settled',
+			executionId: 'exec-1',
+			stepId: 'step-s',
+		});
+	});
+
+	it('records the error and reports the outcome when the node throws', async () => {
+		const executor: IStepExecutor = { execute: vi.fn().mockRejectedValue(new Error('boom')) };
+		const { handler, stepStore, queue } = setup({ executor });
+
+		await handler.handle(spawnedEvent);
+
+		expect(stepStore.failStep).toHaveBeenCalledExactlyOnceWith(
+			'step-s',
+			1,
+			expect.objectContaining({ message: 'boom' }),
+		);
+		expect(queue.publish).toHaveBeenCalledExactlyOnceWith({
+			type: 'step:settled',
+			executionId: 'exec-1',
+			stepId: 'step-s',
+		});
+	});
+
+	it('suspends the step when the node declares a wait', async () => {
+		const wait = { resumeBinding: 'execution' } as const;
+		const { handler, stepStore, queue } = setup({ executor: makeExecutor({ wait }) });
+
+		await handler.handle(spawnedEvent);
+
+		expect(stepStore.suspendStep).toHaveBeenCalledExactlyOnceWith('step-s', 1, wait);
+		expect(queue.publish).not.toHaveBeenCalled();
+	});
+
+	it('runs the node again with the inputs of its action and the sub-execution result when a sub-execution resume dispatches the step', async () => {
+		const cause = {
+			kind: 'subExecution' as const,
+			executionId: 'exec-sub',
+			status: 'completed' as const,
+			result: [{ nodeId: 'x', iteration: 0, outputs: [[{ json: { from: 'sub-execution' } }]] }],
+		};
+		const { handler, stepStore, executor } = setup({
+			step: { ...spawnedStep, waitDeclaration: { subExecutionId: 'exec-sub' }, resumeCause: cause },
+		});
+
+		await handler.handle(spawnedEvent);
+
+		expect(executor?.execute).toHaveBeenCalledWith(
+			expect.objectContaining({ inputs: [[{ json: { q: 2 } }], null], resume: cause }),
+		);
+		expect(stepStore.completeStep).toHaveBeenCalledExactlyOnceWith(
+			'step-s',
+			1,
+			[[{ json: { ok: true } }]],
+			null,
+		);
+	});
+
+	it.each<[string, Parameters<typeof setup>[0], string]>([
+		[
+			'its round does not exist',
+			{ actions: null },
+			'reads action 1 of round 0 of step step-a, which does not exist',
+		],
+		[
+			'its action does not exist',
+			{ step: { ...spawnedStep, position: 2 } },
+			'reads action 2 of round 0 of step step-a, which does not exist',
+		],
+		[
+			'the inputs of its action are of an unknown kind',
+			{ actions: [round.actions[0], { nodeId: 'b', inputs: { kind: 'ref', step: 'x' } }] },
+			'whose inputs are of an unknown kind or shape',
+		],
+		[
+			'the inputs of its action carry a slot list under a kind other than raw',
+			{
+				actions: [
+					round.actions[0],
+					{ nodeId: 'b', inputs: { kind: 'ref', value: [[{ json: { q: 2 } }]] } },
+				],
+			},
+			'whose inputs are of an unknown kind or shape',
+		],
+		[
+			'the raw inputs of its action are not a slot list',
+			{ actions: [round.actions[0], { nodeId: 'b', inputs: { kind: 'raw', value: 'x' } }] },
+			'whose inputs are of an unknown kind or shape',
+		],
+		[
+			'its target node is not in the graph',
+			{ step: { ...spawnedStep, nodeId: 'ghost' } },
+			'which is absent from the execution graph',
+		],
+		[
+			'no executor is configured for its node',
+			{ executor: null },
+			'no executor configured for v1-node steps',
+		],
+		[
+			'its target node is a batch node',
+			{
+				executionGraph: {
+					...graph,
+					nodes: graph.nodes.map((n) => (n.id === 'b' ? { ...n, type: 'batch' } : n)),
+				},
+			},
+			'spawned step step-s targets batch node "B", which is not supported',
+		],
+	])('claims the step but throws, recording nothing, when %s', async (_, options, message) => {
+		const { handler, stepStore, queue } = setup(options);
+
+		await expect(handler.handle(spawnedEvent)).rejects.toThrow(message);
+
+		expect(stepStore.claimStep).toHaveBeenCalledWith('step-s');
+		expect(stepStore.completeStep).not.toHaveBeenCalled();
+		expect(stepStore.failStep).not.toHaveBeenCalled();
+		expect(stepStore.suspendStep).not.toHaveBeenCalled();
+		expect(queue.publish).not.toHaveBeenCalled();
 	});
 });
 
