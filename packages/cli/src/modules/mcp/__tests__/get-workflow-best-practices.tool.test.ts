@@ -140,7 +140,7 @@ describe('get-workflow-best-practices MCP tool', () => {
 
 	describe('node grouping guidance', () => {
 		test('includes grouping guidance in both text and structuredContent for technique="list"', async () => {
-			const result = await createTool().handler({ technique: 'list' }, {} as never);
+			const result = await createTool().handler({ technique: 'list' });
 			const text = textOf(result);
 			const groupingGuidance = structuredOf(result)?.groupingGuidance;
 
@@ -157,7 +157,7 @@ describe('get-workflow-best-practices MCP tool', () => {
 		test.each([WorkflowTechnique.CHATBOT, WorkflowTechnique.MONITORING])(
 			'omits groupingGuidance from structuredContent for individual technique "%s"',
 			async (technique) => {
-				const result = await createTool().handler({ technique }, {} as never);
+				const result = await createTool().handler({ technique });
 
 				expect(structuredOf(result)?.groupingGuidance).toBeUndefined();
 			},

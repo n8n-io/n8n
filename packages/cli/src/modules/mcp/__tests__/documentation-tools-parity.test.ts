@@ -113,7 +113,7 @@ describe('documentation MCP tools content and structuredContent parity', () => {
 	describe('get_workflow_best_practices', () => {
 		test('preserves all text lines including grouping guidance in structuredContent for technique="list"', async () => {
 			const tool = createGetWorkflowBestPracticesTool(user, telemetry);
-			const result = await tool.handler({ technique: 'list' }, {} as never);
+			const result = await tool.handler({ technique: 'list' });
 			const structured = structuredOf(result);
 			const available = structured?.availableTechniques as Array<{
 				technique: string;
@@ -136,7 +136,7 @@ describe('documentation MCP tools content and structuredContent parity', () => {
 			'preserves all text lines in structuredContent for technique="%s"',
 			async (technique) => {
 				const tool = createGetWorkflowBestPracticesTool(user, telemetry);
-				const result = await tool.handler({ technique }, {} as never);
+				const result = await tool.handler({ technique });
 
 				assertContentCoveredByStructuredContent(result);
 			},
@@ -148,7 +148,7 @@ describe('documentation MCP tools content and structuredContent parity', () => {
 			'preserves all text lines in structuredContent for section=%s',
 			async (section) => {
 				const tool = createGetWorkflowSdkReferenceTool(user, telemetry);
-				const result = await tool.handler({ section }, {} as never);
+				const result = await tool.handler({ section });
 
 				expect(structuredOf(result)?.reference).toBe(textOf(result));
 				assertContentCoveredByStructuredContent(result);
@@ -164,7 +164,7 @@ describe('documentation MCP tools content and structuredContent parity', () => {
 				telemetry,
 				aiGatewayService,
 			);
-			const result = await tool.handler({ queries: ['gmail'] }, {} as never);
+			const result = await tool.handler({ queries: ['gmail'] }, undefined);
 
 			expect(structuredOf(result)?.gatewayCredits).toBeUndefined();
 			assertContentCoveredByStructuredContent(result);
@@ -178,7 +178,7 @@ describe('documentation MCP tools content and structuredContent parity', () => {
 				telemetry,
 				aiGatewayService,
 			);
-			const result = await tool.handler({ queries: ['openai'] }, {} as never);
+			const result = await tool.handler({ queries: ['openai'] }, undefined);
 
 			expect(structuredOf(result)?.gatewayCredits).toEqual(expectedGatewayCredits);
 			assertContentCoveredByStructuredContent(result, (line) => line === expectedGatewayLine);
@@ -193,10 +193,7 @@ describe('documentation MCP tools content and structuredContent parity', () => {
 				telemetry,
 				aiGatewayService,
 			);
-			const result = await tool.handler(
-				{ nodeIds: [{ nodeId: 'n8n-nodes-base.gmail' }] },
-				{} as never,
-			);
+			const result = await tool.handler({ nodeIds: [{ nodeId: 'n8n-nodes-base.gmail' }] });
 
 			expect(structuredOf(result)?.gatewayCredits).toBeUndefined();
 			assertContentCoveredByStructuredContent(result);
@@ -210,10 +207,9 @@ describe('documentation MCP tools content and structuredContent parity', () => {
 				telemetry,
 				aiGatewayService,
 			);
-			const result = await tool.handler(
-				{ nodeIds: [{ nodeId: '@n8n/n8n-nodes-langchain.openAi' }] },
-				{} as never,
-			);
+			const result = await tool.handler({
+				nodeIds: [{ nodeId: '@n8n/n8n-nodes-langchain.openAi' }],
+			});
 
 			expect(structuredOf(result)?.gatewayCredits).toEqual(expectedGatewayCredits);
 			assertContentCoveredByStructuredContent(result, (line) => line === expectedGatewayLine);
