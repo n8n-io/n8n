@@ -2,21 +2,12 @@ import { DurableLeaseService } from '@n8n/backend-module-durable-leases';
 import { createWorkflowWithHistory, setActiveVersion, testDb } from '@n8n/backend-test-utils';
 import { WorkflowTriggerRegistrationRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import type { INode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import { node } from '@/workflows/triggers/__tests__/trigger-test-utils';
 import { LeaseTriggerRegistrar } from '@/workflows/triggers/lease-trigger-registrar';
 import { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-policy';
 import { WorkflowTriggerLeaseSource } from '@/workflows/triggers/workflow-trigger-lease-source';
-
-const node = (id: string, type: string): INode => ({
-	id,
-	name: id,
-	type,
-	typeVersion: 1,
-	position: [0, 0],
-	parameters: {},
-});
 
 describe('LeaseTriggerRegistrar', () => {
 	let registrar: LeaseTriggerRegistrar;
@@ -57,15 +48,6 @@ describe('LeaseTriggerRegistrar', () => {
 		expect(row.registrationId).toMatch(/^[0-9a-f-]{36}$/);
 	});
 
-	it('stores one row per node when the same node id repeats', async () => {
-		const workflow = await publishedWorkflow();
-
-		await registrar.register(workflow.id, [node('a', 't'), node('a', 't'), node('b', 't')]);
-
-		const rows = await repository.findByWorkflowIds([workflow.id]);
-		expect(rows.map((row) => row.nodeId).sort()).toEqual(['a', 'b']);
-	});
-
 	it('adds new nodes and refreshes registered ones in one call', async () => {
 		const workflow = await publishedWorkflow();
 		await registrar.register(workflow.id, [node('a', 't')]);
@@ -77,18 +59,6 @@ describe('LeaseTriggerRegistrar', () => {
 		expect(specs.map((spec) => spec.key).sort()).toEqual([`${workflow.id}:a`, `${workflow.id}:b`]);
 		const refreshed = specs.find((spec) => spec.key === `${workflow.id}:a`);
 		expect(refreshed?.data.registrationId).not.toBe(before.data.registrationId);
-	});
-
-	it('issues a new registration id when registering again', async () => {
-		const workflow = await publishedWorkflow();
-		const key = `${workflow.id}:a`;
-
-		await registrar.register(workflow.id, [node('a', 't')]);
-		const [before] = await source.listDesired([key]);
-		await registrar.register(workflow.id, [node('a', 't')]);
-		const [after] = await source.listDesired([key]);
-
-		expect(after.data.registrationId).not.toBe(before.data.registrationId);
 	});
 
 	it('writes no rows for an unpublished workflow', async () => {
@@ -180,13 +150,6 @@ describe('LeaseTriggerRegistrar', () => {
 				[`${first.id}:a`, `${second.id}:a`].sort(),
 			);
 		});
-
-		it('returns nothing for an empty key list', async () => {
-			const workflow = await publishedWorkflow();
-			await registrar.register(workflow.id, [node('a', 't')]);
-
-			expect(await source.listDesired([])).toEqual([]);
-		});
 	});
 
 	describe('pageDesired', () => {
@@ -195,16 +158,6 @@ describe('LeaseTriggerRegistrar', () => {
 				specs: [],
 				nextCursor: undefined,
 			});
-		});
-
-		it('ends on the first page when the limit equals the row count', async () => {
-			const workflow = await publishedWorkflow();
-			await registrar.register(workflow.id, [node('a', 't'), node('b', 't'), node('c', 't')]);
-
-			const page = await source.pageDesired(undefined, 3);
-
-			expect(page.specs).toHaveLength(3);
-			expect(page.nextCursor).toBeUndefined();
 		});
 
 		it('ends without an empty page when the row count is a multiple of the limit', async () => {

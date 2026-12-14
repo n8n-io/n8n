@@ -139,16 +139,7 @@ describe('LeaseTriggerRegistrar', () => {
 	});
 
 	describe('deregister', () => {
-		it('announces the keys of the deleted rows', async () => {
-			repository.deleteRegistrations.mockResolvedValue([row('wf', 'a')]);
-
-			await registrar.deregister('wf', ['a', 'unknown']);
-
-			expect(repository.deleteRegistrations).toHaveBeenCalledWith('wf', ['a', 'unknown'], ctx);
-			expect(leaseService.changed).toHaveBeenCalledWith('workflow-trigger', ['wf:a']);
-		});
-
-		it('announces only after the transaction resolved', async () => {
+		it('announces the keys of the deleted rows only after the transaction resolved', async () => {
 			let committed = false;
 			let committedAtAnnounce: boolean | undefined;
 			txRunner.run.mockImplementation(async (_ctx, fn) => {
@@ -161,8 +152,10 @@ describe('LeaseTriggerRegistrar', () => {
 			});
 			repository.deleteRegistrations.mockResolvedValue([row('wf', 'a')]);
 
-			await registrar.deregister('wf', ['a']);
+			await registrar.deregister('wf', ['a', 'unknown']);
 
+			expect(repository.deleteRegistrations).toHaveBeenCalledWith('wf', ['a', 'unknown'], ctx);
+			expect(leaseService.changed).toHaveBeenCalledWith('workflow-trigger', ['wf:a']);
 			expect(committedAtAnnounce).toBe(true);
 		});
 
