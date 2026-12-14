@@ -74,7 +74,7 @@ export function attachAgentGraph<T extends object>(
 ): T & { agent_graph?: AgentGraph } {
 	try {
 		const graph = buildAgentGraph(source.config, source.integrations, {
-			hmacSecret: source.hmacSecret(),
+			hmacSecret: source.hmacSecret,
 			modelCredentialType: source.modelCredentialType,
 		});
 		return propertiesWithAgentGraph(properties, graph);
@@ -86,7 +86,7 @@ export function attachAgentGraph<T extends object>(
 export function buildAgentGraph(
 	config: AgentJsonConfig | null,
 	integrations: AgentJsonConfig['integrations'],
-	options: { hmacSecret: string; modelCredentialType?: string },
+	options: { hmacSecret: () => string; modelCredentialType?: string },
 ): AgentGraph {
 	const credential = config?.credential;
 	const modelCredential: AgentGraph['model_credential'] = {
@@ -94,6 +94,7 @@ export function buildAgentGraph(
 		ai_gateway_managed: credential !== undefined && MANAGED_CREDENTIALS.has(credential),
 	};
 	if (options.modelCredentialType) modelCredential.type = options.modelCredentialType;
+	const hash = createAgentGraphHasher(options.hmacSecret);
 
 	return {
 		graph_version: '1',
@@ -103,9 +104,7 @@ export function buildAgentGraph(
 		memory: memoryGraph(config),
 		tools: (config?.tools ?? []).map(toolGraph),
 		provider_tools: Object.keys(config?.providerTools ?? {}).sort(),
-		mcp_servers: (config?.mcpServers ?? []).map((server) =>
-			mcpServerGraph(server, options.hmacSecret),
-		),
+		mcp_servers: (config?.mcpServers ?? []).map((server) => mcpServerGraph(server, hash)),
 		integrations: integrationTypes(config, integrations),
 		skills: (config?.skills ?? []).map((skill) => ({
 			id: skill.id,
@@ -114,50 +113,58 @@ export function buildAgentGraph(
 		tasks: (config?.tasks ?? []).map((task) => ({ id: task.id, enabled: task.enabled })),
 		sub_agents: subAgentGraph(config),
 		vector_stores: (config?.vectorStores ?? []).map((store) => ({
-			fingerprint: buildVectorStoreFingerprints([store], options.hmacSecret)[0] ?? '',
+			fingerprint: hash.vectorStore(store),
 			provider: store.provider,
 			embedding_model: store.embedding.model,
 		})),
 	};
 }
 
+/** The HMAC secret is read once. Fingerprints use it from here. */
+function createAgentGraphHasher(resolveSecret: () => string) {
+	const hmacSecret = resolveSecret();
+	return {
+		mcp(url: string, transport: string, authentication: string): string {
+			return createKnowledgeTelemetryHmac(hmacSecret)
+				.update(JSON.stringify([url, transport, authentication]))
+				.digest('hex');
+		},
+		vectorStore(store: NonNullable<AgentJsonConfig['vectorStores']>[number]): string {
+			return buildVectorStoreFingerprints([store], hmacSecret)[0] ?? '';
+		},
+	};
+}
+
+type AgentGraphHasher = ReturnType<typeof createAgentGraphHasher>;
+
 function settingsGraph(config: AgentJsonConfig | null): AgentGraph['settings'] {
 	const feature = config?.config;
-	const settings: AgentGraph['settings'] = {
-		tool_guardrails: (feature?.guardrails?.tools ?? []).map(guardrailGraph),
-		model_guardrails: (feature?.guardrails?.main ?? []).map(guardrailGraph),
+	const promptCaching = feature?.promptCaching;
+	const webSearch = feature?.webSearch;
+	const guardrails = feature?.guardrails;
+	const budget = guardrails?.budget;
+	return {
+		reasoning: feature?.reasoning,
+		prompt_caching: promptCaching
+			? { enabled: promptCaching.enabled, ttl: promptCaching.anthropic?.ttl }
+			: undefined,
+		web_search: webSearch
+			? { enabled: webSearch.enabled, provider: webSearch.provider }
+			: undefined,
+		max_iterations: feature?.maxIterations,
+		tool_call_concurrency: feature?.toolCallConcurrency,
+		responses_api_enabled: feature?.responsesApiEnabled,
+		sandbox_egress: feature?.sandboxEgress,
+		budget: budget
+			? {
+					enabled: budget.enabled,
+					session_cap_set: budget.sessionCostCapUsd !== undefined,
+					monthly_budget_set: budget.monthlyBudgetUsd !== undefined,
+				}
+			: undefined,
+		tool_guardrails: (guardrails?.tools ?? []).map(guardrailGraph),
+		model_guardrails: (guardrails?.main ?? []).map(guardrailGraph),
 	};
-	if (feature?.reasoning) settings.reasoning = feature.reasoning;
-	if (feature?.promptCaching) {
-		const ttl = feature.promptCaching.anthropic?.ttl;
-		settings.prompt_caching = {
-			enabled: feature.promptCaching.enabled,
-			...(ttl ? { ttl } : {}),
-		};
-	}
-	if (feature?.webSearch) {
-		settings.web_search = {
-			enabled: feature.webSearch.enabled,
-			...(feature.webSearch.provider ? { provider: feature.webSearch.provider } : {}),
-		};
-	}
-	if (feature?.maxIterations !== undefined) settings.max_iterations = feature.maxIterations;
-	if (feature?.toolCallConcurrency !== undefined) {
-		settings.tool_call_concurrency = feature.toolCallConcurrency;
-	}
-	if (feature?.responsesApiEnabled !== undefined) {
-		settings.responses_api_enabled = feature.responsesApiEnabled;
-	}
-	if (feature?.sandboxEgress !== undefined) settings.sandbox_egress = feature.sandboxEgress;
-	const budget = feature?.guardrails?.budget;
-	if (budget) {
-		settings.budget = {
-			enabled: budget.enabled,
-			session_cap_set: budget.sessionCostCapUsd !== undefined,
-			monthly_budget_set: budget.monthlyBudgetUsd !== undefined,
-		};
-	}
-	return settings;
 }
 
 function guardrailGraph(
@@ -245,14 +252,12 @@ function plainSetting(value: unknown): string | undefined {
 
 function mcpServerGraph(
 	server: NonNullable<AgentJsonConfig['mcpServers']>[number],
-	hmacSecret: string,
+	hash: AgentGraphHasher,
 ): AgentGraph['mcp_servers'][number] {
 	const transport = server.transport ?? 'streamableHttp';
 	const authentication = server.authentication ?? 'none';
 	const graph: AgentGraph['mcp_servers'][number] = {
-		fingerprint: createKnowledgeTelemetryHmac(hmacSecret)
-			.update(JSON.stringify([server.url, transport, authentication]))
-			.digest('hex'),
+		fingerprint: hash.mcp(server.url, transport, authentication),
 		transport,
 		authentication,
 		is_configured: server.url.length > 0,

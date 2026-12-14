@@ -194,7 +194,7 @@ describe('buildAgentGraph', () => {
 		const graph = buildAgentGraph(
 			config,
 			[{ type: 'slack', credentialId: 'SENTINEL_CREDENTIAL_channel' }],
-			{ hmacSecret: secret, modelCredentialType: 'anthropicApi' },
+			{ hmacSecret: () => secret, modelCredentialType: 'anthropicApi' },
 		);
 
 		expect(graph).toEqual({
@@ -391,7 +391,7 @@ describe('buildAgentGraph', () => {
 				],
 			},
 			[],
-			{ hmacSecret: secret },
+			{ hmacSecret: () => secret },
 		);
 
 		expect(graph.mcp_servers).toEqual([
