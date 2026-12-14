@@ -1,6 +1,7 @@
 import { reconcileNativeWebSearch } from '@n8n/ai-utilities/agent-config';
 import {
 	AgentJsonConfigSchema,
+	findReservedToolCatalogNameCollisions,
 	findVectorStoreToolNameCollisions,
 	formatAgentConfigZodError,
 	sanitizeAgentJsonConfig,
@@ -413,6 +414,14 @@ export class AgentConfigPreparationService {
 		}
 
 		const config = parsed.data;
+
+		const reservedToolCollisions = findReservedToolCatalogNameCollisions(config);
+		if (reservedToolCollisions.length > 0) {
+			return {
+				valid: false,
+				error: `Tool name is reserved for the tool catalog: ${reservedToolCollisions.map(({ name }) => name).join(', ')}`,
+			};
+		}
 
 		const toolNameCollisions = findVectorStoreToolNameCollisions(config);
 		if (toolNameCollisions.length > 0) {

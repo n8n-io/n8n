@@ -424,6 +424,8 @@ export interface PromptCachingConfig {
 
 export interface ToolResultEntry {
 	tool: string;
+	/** Real tool name when executed through a dispatcher such as `call_tool`. */
+	dispatchedTool?: string;
 	input: unknown;
 	output: unknown;
 	transformed?: boolean;
