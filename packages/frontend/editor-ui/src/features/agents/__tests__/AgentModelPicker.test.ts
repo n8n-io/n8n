@@ -193,7 +193,7 @@ describe('AgentModelPicker', () => {
 		model({ id: 'o-think', name: 'O Think', reasoning: true }),
 	];
 
-	it('should show the selected model and its credential on the trigger', () => {
+	it('should show the selected model and its credential on the trigger', async () => {
 		renderComponent({
 			props: {
 				models,
@@ -202,8 +202,30 @@ describe('AgentModelPicker', () => {
 			},
 		});
 		const trigger = screen.getByTestId('agent-model-picker-trigger');
-		expect(trigger).toHaveTextContent('GPT Mini');
+		await waitFor(() => expect(trigger).toHaveTextContent('GPT Mini'));
 		expect(screen.getByTestId('agent-model-picker-credential')).toHaveTextContent('OpenAI account');
+	});
+
+	it('should show a placeholder on the trigger until the catalog has loaded', async () => {
+		const { rerender } = renderComponent({
+			props: {
+				models,
+				selected: { ...option('openai', { id: 'gpt-mini' }), name: 'gpt-mini' },
+				credentialName: 'OpenAI account',
+				isLoading: true,
+			},
+		});
+		const trigger = screen.getByTestId('agent-model-picker-trigger');
+		// The raw id and the credential do not show while the catalog loads.
+		expect(screen.getByTestId('agent-model-picker-trigger-loading')).toBeInTheDocument();
+		expect(trigger).not.toHaveTextContent('gpt-mini');
+		expect(screen.queryByTestId('agent-model-picker-credential')).toBeNull();
+
+		await rerender({ isLoading: false });
+
+		await waitFor(() => expect(trigger).toHaveTextContent('GPT Mini'));
+		expect(screen.queryByTestId('agent-model-picker-trigger-loading')).toBeNull();
+		expect(screen.getByTestId('agent-model-picker-credential')).toBeInTheDocument();
 	});
 
 	it('should emit the provider and the model of a suggestion', async () => {
@@ -275,7 +297,7 @@ describe('AgentModelPicker', () => {
 			},
 		});
 
-		await user.click(screen.getByTestId('agent-model-picker-credential'));
+		await user.click(await screen.findByTestId('agent-model-picker-credential'));
 		const menu = await screen.findByRole('menu');
 		expect(within(menu).getByRole('menuitem', { name: /Gateway credits/ })).toHaveTextContent(
 			'$12.30 left',
@@ -286,7 +308,7 @@ describe('AgentModelPicker', () => {
 		expect(emitted('change')).toBeUndefined();
 	});
 
-	it('should show that the credential is missing', () => {
+	it('should show that the credential is missing', async () => {
 		renderComponent({
 			props: {
 				models,
@@ -296,7 +318,7 @@ describe('AgentModelPicker', () => {
 				providers,
 			},
 		});
-		expect(screen.getByTestId('agent-model-picker-credential')).toHaveTextContent(
+		expect(await screen.findByTestId('agent-model-picker-credential')).toHaveTextContent(
 			'Credentials missing',
 		);
 	});
@@ -313,7 +335,7 @@ describe('AgentModelPicker', () => {
 			},
 		});
 
-		const badge = screen.getByTestId('agent-model-picker-credential');
+		const badge = await screen.findByTestId('agent-model-picker-credential');
 		expect(badge).toHaveAccessibleName(
 			'Credential: OpenAI account. GPT Mini is not available with this credential',
 		);
@@ -424,7 +446,7 @@ describe('AgentModelPicker', () => {
 			},
 		});
 
-		await user.click(screen.getByTestId('agent-model-picker-credential'));
+		await user.click(await screen.findByTestId('agent-model-picker-credential'));
 		await user.click(await screen.findByRole('menuitem', { name: /Create credential/ }));
 		const dialog = await screen.findByRole('dialog');
 		expect(await within(dialog).findByTestId('credential-form')).toHaveTextContent('openai');
@@ -446,7 +468,7 @@ describe('AgentModelPicker', () => {
 			},
 		});
 
-		await user.click(screen.getByTestId('agent-model-picker-credential'));
+		await user.click(await screen.findByTestId('agent-model-picker-credential'));
 		await screen.findByRole('menuitem', { name: /OpenAI account/ });
 		expect(screen.queryByRole('menuitem', { name: /Create credential/ })).toBeNull();
 		await user.keyboard('{Escape}');
