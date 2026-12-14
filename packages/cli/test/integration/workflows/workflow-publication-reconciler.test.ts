@@ -773,15 +773,21 @@ describe('WorkflowPublicationReconciler owner check (integration)', () => {
 	test.each([
 		['a 4 hour delay', FOUR_HOURS_IN_SECONDS],
 		['no delay', null],
-	])('does not skip a workflow that has a retry note with %s', async (_, retryDelaySeconds) => {
+	])('skips a workflow that has a retry note with %s', async (_, retryDelaySeconds) => {
 		const workflow = await publishedWorkflow([scheduleNode('noted')]);
-		const teamId = await moveToTeamProject(workflow);
+		await moveToTeamProject(workflow);
 		await retryStateRepository.suppressRetry(workflow.id, workflow.versionId);
 		await retryStateRepository.update({ workflowId: workflow.id }, { retryDelaySeconds });
 
-		const queued = await recordsQueuedByOnePass(workflow.id);
+		expect(await recordsQueuedByOnePass(workflow.id)).toBe(0);
+	});
 
-		expect({ queued, column: await columnOf(workflow.id) }).toEqual({ queued: 1, column: teamId });
+	test('queues a workflow whose retry note is for another version', async () => {
+		const workflow = await publishedWorkflow([scheduleNode('old-note')]);
+		await moveToTeamProject(workflow);
+		await retryStateRepository.suppressRetry(workflow.id, 'an-older-version');
+
+		expect(await recordsQueuedByOnePass(workflow.id)).toBe(1);
 	});
 
 	test('skips a published workflow that has no owner row', async () => {
