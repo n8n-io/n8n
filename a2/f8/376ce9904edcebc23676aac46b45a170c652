@@ -1,0 +1,91 @@
+packages/cli/src/modules/promotions.ee/apply-dependency-check.service.ts
+  s_d017d02b8dac1d::t_f6e39df484873e 22,58,69-70,107-112,228-234
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_d017d02b8dac1d::t_a46fa3bfa42514 45
+  s_d017d02b8dac1d::t_da59e23575d3ab 1962-1963
+packages/cli/src/modules/promotions.ee/__tests__/git-commit-package-reader.test.ts
+  s_d017d02b8dac1d::t_f886f3b90fffdb 1-22,24-41
+  s_d017d02b8dac1d::t_9d05da781908ce 23
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  s_d017d02b8dac1d::t_5b30017797cc90 1340-1343,1351-1353
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  s_d017d02b8dac1d::t_f6e39df484873e 445,449,458
+  s_d017d02b8dac1d::t_a46fa3bfa42514 12
+packages/cli/src/modules/n8n-packages/index.ts
+  s_d017d02b8dac1d::t_7f9632fcda40e9 1-12
+packages/cli/src/modules/n8n-packages/io/directory/package-directory-inventory-reader.ts
+  s_d017d02b8dac1d::t_d03deddc0e438d 181,188,201,211,218,231,240,253,258-260,262,275,281-282,285,300-301,308,310,320,328,343-356,358,404-434
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.service.test.ts
+  s_d017d02b8dac1d::t_caa61b2194669e 14
+  s_d017d02b8dac1d::t_9d05da781908ce 68,106
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_d017d02b8dac1d::t_a46fa3bfa42514 102
+  s_d017d02b8dac1d::t_8681858436d350 1360-1361,1374,3965
+packages/cli/src/modules/n8n-packages/io/__tests__/package-directory-inventory-reader.test.ts
+  ai_agent 1,259-261,270-272,284-286,303-305,348-350,393-407
+packages/cli/src/modules/promotions.ee/promotion-review-changes.service.ts
+  s_d017d02b8dac1d::t_0f109bc942fd81 175
+  s_d017d02b8dac1d::t_4ac70394f7c2a7 10,30-35,42,246-251,262-269
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review-changes.integration.test.ts
+  s_d017d02b8dac1d::t_caa61b2194669e 39
+  s_d017d02b8dac1d::t_b58d04b3cbad5f 28,1047-1085
+packages/cli/src/modules/promotions.ee/__tests__/apply-preview.test.ts
+  s_d017d02b8dac1d::t_081af2c9756edd 881-882
+packages/cli/src/modules/promotions.ee/promote-dependency-check.ts
+  s_d017d02b8dac1d::t_0f109bc942fd81 29-33,190-192
+packages/cli/src/modules/promotions.ee/git-commit-package-reader.ts
+  s_d017d02b8dac1d::t_6b20e10efe54cf 8-25,28-29,31-35,38,42,46
+  s_d017d02b8dac1d::t_a46fa3bfa42514 3
+packages/cli/src/modules/n8n-packages/io/workflow-metadata-file.ts
+  s_d017d02b8dac1d::t_1d2f7c81ce8ecf 1-43
+packages/cli/src/modules/promotions.ee/constants.ts
+  s_d017d02b8dac1d::t_a46fa3bfa42514 3
+packages/cli/src/modules/n8n-packages/engine/n8n-package-parser.ts
+  s_d017d02b8dac1d::t_9d64d5f5c4bc84 337
+  s_d017d02b8dac1d::t_6be50c1121e5a0 39,41
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.parity.integration.test.ts
+  s_d017d02b8dac1d::t_f886f3b90fffdb 41
+  s_d017d02b8dac1d::t_9d05da781908ce 183
+packages/cli/src/modules/promotions.ee/promotion-change.service.ts
+  s_d017d02b8dac1d::t_f55195f75a258f 427-430
+  s_d017d02b8dac1d::t_4ac70394f7c2a7 9,33,211,272,311,321,359-362,422-426,431-446
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_d017d02b8dac1d::t_263f1322eec799 48,70-71,99-100,102-112,249-269,295-296,663,666-667,669,680,737,739-746,748-751,797,808,823,829,1329,1331,1333-1334,2822,2858,3035,3037,3069,3107,3126,3144,3675,3681,3697,3709,3740,3764,3793,3821-3822,3917,3948,3974,4041
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.integration.test.ts
+  s_d017d02b8dac1d::t_ff0c0883696155 313
+  s_d017d02b8dac1d::t_1033d2cf47da0a 304-306,308,312
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.test.ts
+  s_d017d02b8dac1d::t_cb8cf117fde559 152,486,491-562,585,768
+  s_d017d02b8dac1d::t_9d05da781908ce 464,470,568
+  s_d017d02b8dac1d::t_e3860a2bafdd1e 151
+  s_d017d02b8dac1d::t_9810a493e579d5 28,460,469,475,489-490,574,607,622,629-630,632-633,636,638,641-643,645-646,649-651,695-696,700-701,704,706,710-711,713,716,718,722-728,731-732,734,738-739,746,751,763
+packages/cli/src/modules/promotions.ee/promote-dependency-check.service.ts
+  s_d017d02b8dac1d::t_0f109bc942fd81 42,50-51,69,77
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  s_d017d02b8dac1d::t_a46fa3bfa42514 51
+  s_d017d02b8dac1d::t_b58d04b3cbad5f 33,1566-1619
+packages/cli/src/modules/promotions.ee/derived-package.ts
+  s_d017d02b8dac1d::t_3dc609893a6a34 34-43
+  s_d017d02b8dac1d::t_a46fa3bfa42514 24
+  s_d017d02b8dac1d::t_549f13133bc7f2 550-551
+  s_d017d02b8dac1d::t_ee578cc3865b43 47,190-199,205-206,208-211,240,246-247,505-506,508-509,601-604
+packages/cli/src/modules/promotions.ee/__tests__/apply-dependency-check.service.test.ts
+  s_d017d02b8dac1d::t_f6e39df484873e 69,79,109,111
+  s_d017d02b8dac1d::t_a93e41d8d542e4 25,281-289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a2f8376ce9904edcebc23676aac46b45a170c652",
+  "prompts": {},
+  "sessions": {
+    "s_d017d02b8dac1d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6e3fc59-6e53-490b-b9cf-0cd43e22bfff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
