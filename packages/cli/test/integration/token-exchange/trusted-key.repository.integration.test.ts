@@ -70,7 +70,10 @@ describe('TrustedKeySourceRepository & TrustedKeyRepository', () => {
 	describe('TrustedKeySourceRepository', () => {
 		it('should insert and retrieve a source', async () => {
 			const source = makeSource();
-			await sourceTableRepo.save(sourceTableRepo.create(source));
+			await sourceTableRepo.save([
+				sourceTableRepo.create(makeSource({ id: 'source-0', type: 'jwks' })),
+				sourceTableRepo.create(source),
+			]);
 
 			const found = await sourceRepo.findById(source.id, {});
 
@@ -79,6 +82,7 @@ describe('TrustedKeySourceRepository & TrustedKeyRepository', () => {
 			expect(found!.type).toBe('static');
 			expect(found!.status).toBe('pending');
 			expect(found!.config).toBe(source.config);
+			expect(await sourceRepo.findById('nonexistent', {})).toBeNull();
 		});
 
 		it('should update source status and lastError', async () => {
@@ -118,6 +122,39 @@ describe('TrustedKeySourceRepository & TrustedKeyRepository', () => {
 
 			const all = await sourceRepo.findAll({});
 			expect(all).toHaveLength(2);
+		});
+
+		it('should return sources ordered by updatedAt ascending', async () => {
+			await sourceTableRepo.save([
+				sourceTableRepo.create({
+					...makeSource({ id: 'src-newer' }),
+					updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+				}),
+				sourceTableRepo.create({
+					...makeSource({ id: 'src-older' }),
+					updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+				}),
+			]);
+
+			const ordered = await sourceRepo.findAllLeastRecentlyUpdated({});
+			expect(ordered.map((s) => s.id)).toEqual(['src-older', 'src-newer']);
+		});
+
+		it('should record an error on the target source only', async () => {
+			await sourceTableRepo.save([
+				sourceTableRepo.create(makeSource({ id: 'src-failing' })),
+				sourceTableRepo.create(makeSource({ id: 'src-healthy', status: 'healthy' })),
+			]);
+
+			await sourceRepo.recordError('src-failing', 'jwks timeout', {});
+
+			const failing = await sourceRepo.findById('src-failing', {});
+			expect(failing!.status).toBe('error');
+			expect(failing!.lastError).toBe('jwks timeout');
+
+			const healthy = await sourceRepo.findById('src-healthy', {});
+			expect(healthy!.status).toBe('healthy');
+			expect(healthy!.lastError).toBeNull();
 		});
 	});
 
