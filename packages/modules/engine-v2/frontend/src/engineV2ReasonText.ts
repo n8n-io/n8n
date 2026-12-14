@@ -68,7 +68,6 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 		reason: 'engineV2Compatibility.reason.continueErrorOutput',
 		fix: 'engineV2Compatibility.fix.continueErrorOutput',
 	},
-	RETRY_ON_FAIL: unsupportedNodeSetting('nodeSettings.retryOnFail.displayName'),
 	MERGE_CHOOSE_BRANCH: {
 		reason: 'engineV2Compatibility.reason.mergeChooseBranch',
 		fix: 'engineV2Compatibility.fix.mergeChooseBranch',
@@ -82,6 +81,7 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 		'nodeSettings.alwaysOutputData.displayName',
 	),
 	SPLIT_IN_BATCHES_EXECUTE_ONCE: unsupportedNodeSetting('nodeSettings.executeOnce.displayName'),
+	SPLIT_IN_BATCHES_RETRY_ON_FAIL: unsupportedNodeSetting('nodeSettings.retryOnFail.displayName'),
 	SPLIT_IN_BATCHES_OPTIONS_EXPRESSION: {
 		reason: 'engineV2Compatibility.reason.splitInBatchesOptionsExpression',
 		fix: 'engineV2Compatibility.fix.splitInBatchesOptionsExpression',

@@ -26,15 +26,12 @@ describe('getWorkflowBuilderCues', () => {
 		(newWorkflowEngine) => {
 			const cues = getWorkflowBuilderCues({ engineV2Available: true, newWorkflowEngine });
 
-			// Engine v2 supports Always Output Data and Execute Once, so these cues keep their v1 text.
+			// Engine v2 supports Always Output Data, Execute Once and Retry On Fail, so these cues keep their v1 text.
 			for (const id of ['zero-items-end-branch', 'always-output-data-empty-json', 'execute-once']) {
 				expect(cueText(cues, id)).toBe(cueText(WORKFLOW_BUILDER_CUES, id));
 			}
 			expect(cueText(cues, 'on-error-one-handler')).toContain(
 				ENGINE_V2_NODE_SETTING_RULES.CONTINUE_ERROR_OUTPUT.text,
-			);
-			expect(cueText(cues, 'engine-v2-retry-on-fail')).toContain(
-				ENGINE_V2_NODE_SETTING_RULES.RETRY_ON_FAIL.text,
 			);
 		},
 	);
@@ -54,10 +51,7 @@ describe('getWorkflowBuilderCues', () => {
 		const ids = cues.cues.map((cue) => cue.id);
 
 		expect(new Set(ids).size).toBe(ids.length);
-		expect(ids).toEqual([
-			...WORKFLOW_BUILDER_CUES.cues.map((cue) => cue.id),
-			'engine-v2-retry-on-fail',
-		]);
+		expect(ids).toEqual(WORKFLOW_BUILDER_CUES.cues.map((cue) => cue.id));
 		expect(cueText(cues, 'tool-names')).toBe(cueText(WORKFLOW_BUILDER_CUES, 'tool-names'));
 		expect(cues.isActive).toBe(WORKFLOW_BUILDER_CUES.isActive);
 	});
@@ -82,7 +76,6 @@ describe('getWorkflowBuilderCues', () => {
 		for (const id of ['zero-items-end-branch', 'always-output-data-empty-json', 'execute-once']) {
 			expect(cueText(cues, id)).toBe(cueText(fresh.WORKFLOW_BUILDER_CUES, id));
 		}
-		expect(cueText(cues, 'engine-v2-retry-on-fail')).toBeUndefined();
 		vi.doUnmock('@n8n/workflow-sdk/prompts/sdk-reference');
 	});
 });

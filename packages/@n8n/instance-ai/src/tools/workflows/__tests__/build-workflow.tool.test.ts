@@ -453,9 +453,10 @@ describe('createBuildWorkflowTool', () => {
 		it('names the engine when an engine v2 issue fails the build', async () => {
 			const { context, filePath } = makeContext({ overrides: { engineSetup: v2Default } });
 			const engineIssue: ValidationWarning = {
-				code: 'ENGINE_V2_RETRY_ON_FAIL',
+				code: 'ENGINE_V2_CONTINUE_ERROR_OUTPUT',
 				nodeName: 'Webhook',
-				message: 'engine v2 does not support Retry On Fail yet. Remove `retryOnFail`.',
+				message:
+					"engine v2 does not support the error output (`onError: 'continueErrorOutput'`) yet.",
 			};
 			vi.mocked(compileWorkflowSource).mockResolvedValue({
 				success: true,
@@ -473,7 +474,7 @@ describe('createBuildWorkflowTool', () => {
 			});
 
 			expect(result.success).toBe(false);
-			expect(result.errors?.join('\n')).toContain('[ENGINE_V2_RETRY_ON_FAIL] (Webhook)');
+			expect(result.errors?.join('\n')).toContain('[ENGINE_V2_CONTINUE_ERROR_OUTPUT] (Webhook)');
 			expect(result.targetEngine).toEqual({ engine: 'v2', source: 'instance-default' });
 			expect(context.workflowService.createFromWorkflowJSON).not.toHaveBeenCalled();
 		});
