@@ -1,6 +1,6 @@
 import type { Mock } from 'vitest';
 
-import { executeTool } from '../../../__tests__/tool-test-utils';
+import { executeTool, parseToolInput } from '../../../__tests__/tool-test-utils';
 import { OutsideThreadProjectError } from '../../../errors/outside-thread-project.error';
 import type {
 	EvaluationConfigDetail,
@@ -331,6 +331,100 @@ describe('eval-config tool', () => {
 			expect(result).toEqual({
 				error: 'Config-based evaluations are not available on this instance.',
 			});
+		});
+	});
+
+	// ECDC-112: eval-config only accepts LLM-judged presets (correctness/helpfulness)
+	// that require a judge credential and model, so deterministic metrics cannot be created.
+	describe('deterministic metrics (ECDC-112)', () => {
+		const baseCreateInput = {
+			action: 'create',
+			workflowId: 'wf-1',
+			name: 'Feedback triage eval',
+			startNodeName: 'AI Agent',
+			endNodeName: 'AI Agent',
+			dataTableId: 'dt-1',
+		};
+
+		it('should accept an LLM-judged correctness metric with a judge credential and model', () => {
+			const tool = createEvalConfigTool(createMockContext());
+
+			const result = parseToolInput(tool, {
+				...baseCreateInput,
+				metrics: [
+					{
+						name: 'Correctness',
+						preset: 'correctness',
+						credentialId: 'cred-1',
+						model: 'gpt-4o',
+						actualAnswer: '={{ $json.output }}',
+						expectedAnswer: '={{ $json.expected_output }}',
+					},
+				],
+			});
+
+			expect(result.success).toBe(true);
+		});
+
+		it('should accept a deterministic exact-match metric without a judge credential or model', () => {
+			const tool = createEvalConfigTool(createMockContext());
+			const deterministicMetrics = [
+				// Categorization (exact match) — flat shape matching eval-config's metric inputs
+				{
+					name: 'Category exact match',
+					type: 'categorization',
+					actualAnswer: '={{ $json.output.category }}',
+					expectedAnswer: '={{ $json.expected_category }}',
+				},
+				// Categorization (exact match) — nested shape matching @n8n/api-types evaluationMetricSchema
+				{
+					name: 'Category exact match',
+					type: 'categorization',
+					config: {
+						inputs: {
+							actualAnswer: '={{ $json.output.category }}',
+							expectedAnswer: '={{ $json.expected_category }}',
+						},
+					},
+				},
+				// Categorization (exact match) — preset-based shape extending metricInputSchema.preset
+				{
+					name: 'Category exact match',
+					preset: 'categorization',
+					actualAnswer: '={{ $json.output.category }}',
+					expectedAnswer: '={{ $json.expected_category }}',
+				},
+				// Rule-based expression — flat shape
+				{
+					name: 'Category exact match',
+					type: 'expression',
+					expression: '={{ $json.output.category === $json.expected_category }}',
+					outputType: 'boolean',
+				},
+				// Rule-based expression — nested shape matching @n8n/api-types evaluationMetricSchema
+				{
+					name: 'Category exact match',
+					type: 'expression',
+					config: {
+						expression: '={{ $json.output.category === $json.expected_category }}',
+						outputType: 'boolean',
+					},
+				},
+			];
+
+			const results = deterministicMetrics.map((metric) =>
+				parseToolInput(tool, { ...baseCreateInput, metrics: [metric] }),
+			);
+
+			const failureSummary = results
+				.map((result, index) => (result.success ? '' : `shape[${index}]: ${result.error.message}`))
+				.filter(Boolean)
+				.join('\n');
+
+			expect(
+				results.some((result) => result.success),
+				`Expected eval-config to accept a deterministic metric without a judge credential/model:\n${failureSummary}`,
+			).toBe(true);
 		});
 	});
 });
