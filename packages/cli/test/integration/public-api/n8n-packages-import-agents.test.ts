@@ -323,13 +323,6 @@ it.each(['loose', 'project'] as const)(
 		const result = ImportResultDto.parse(response.body);
 		expect(result.agents).toHaveLength(2);
 		expect(result.counts.agents).toEqual({ created: 2, updated: 0, skipped: 0 });
-		expect(result.counts.skills).toEqual({
-			created: 2,
-			updated: 0,
-			unchanged: 0,
-			skipped: 0,
-			deleted: 0,
-		});
 		const projectId = shape === 'project' ? sourceProject.id : destination.id;
 		if (shape === 'project')
 			expect(result.projects).toMatchObject([{ localId: projectId, status: 'created' }]);
@@ -337,9 +330,10 @@ it.each(['loose', 'project'] as const)(
 			const localId = result.bindings.agents[source.id];
 			expect(localId).toBe(source.id);
 			const savedSkills = await skillRefs.readDraft({ id: localId }, {});
+			// These Agents follow their Skills, so the package keeps format 1 and the result
+			// carries no Skill refs. Format 3 results add them.
 			expect(response.body.agents).toContainEqual({
 				sourceAgentId: source.id,
-				skillRefs: savedSkills.skillRefs,
 				localId,
 				name: source.name,
 				projectId,
@@ -1202,7 +1196,7 @@ it.each(['explicit', 'project'] as const)(
 			{ path: 'scripts/helper.py', content: 'print("hello")\n' },
 			{ path: 'assets/image.png', content: 'AAECAw==', isBinary: true as const },
 		];
-		const { id, versionId } = await createSkill({
+		const { id } = await createSkill({
 			projectId: sourceProject.id,
 			content: {
 				name: 'Selected files',
@@ -1218,22 +1212,17 @@ it.each(['explicit', 'project'] as const)(
 		);
 		const reader = new TarPackageReader(buffer, new PackageImportConfig());
 		const parser = Container.get(N8nPackageParser);
+		// Without Agent pins, a Skill selection keeps format 2, so older destinations can read it.
 		expect(await parser.getManifest(reader)).toMatchObject({
-			packageFormatVersion: '3',
+			packageFormatVersion: '2',
 			selectedSkillIds: expect.arrayContaining([id]),
 		});
 		expect(await parser.getSkills(reader)).toContainEqual(
 			expect.objectContaining({
 				id,
 				scope: 'project',
-				currentVersionId: versionId,
-				snapshots: [
-					{
-						versionId,
-						skill: expect.objectContaining({ references: expect.arrayContaining(references) }),
-						frontmatter: null,
-					},
-				],
+				skill: expect.objectContaining({ references: expect.arrayContaining(references) }),
+				frontmatter: null,
 			}),
 		);
 	},

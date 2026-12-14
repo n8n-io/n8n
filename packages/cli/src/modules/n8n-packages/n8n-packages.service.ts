@@ -452,9 +452,14 @@ export class N8nPackagesService {
 		);
 		let skillEntries: ManifestEntry[] = [];
 		let snapshotIds = new Map<string, string>();
+		let withSkillSnapshots = false;
 		if (hasSkillSelection || agentExportResult?.agents.length) {
 			const { SkillExporter } = await import('./entities/skill/skill.exporter.js');
-			({ entries: skillEntries, snapshotIds } = await Container.get(SkillExporter).export({
+			({
+				entries: skillEntries,
+				snapshotIds,
+				withSnapshots: withSkillSnapshots,
+			} = await Container.get(SkillExporter).export({
 				user: request.user,
 				writer,
 				skillIds: selectedSkillIds,
@@ -469,12 +474,11 @@ export class N8nPackagesService {
 			? await this.agentSelectionExporter.write(agentExportResult, writer, snapshotIds)
 			: [];
 		const written = {
-			packageFormatVersion:
-				skillEntries.length > 0
-					? SKILL_SNAPSHOT_FORMAT_VERSION
-					: preferencesIncluded || hasSkillSelection
-						? EXTENDED_FORMAT_VERSION
-						: FORMAT_VERSION,
+			packageFormatVersion: withSkillSnapshots
+				? SKILL_SNAPSHOT_FORMAT_VERSION
+				: preferencesIncluded || hasSkillSelection
+					? EXTENDED_FORMAT_VERSION
+					: FORMAT_VERSION,
 			...(preferencesIncluded ? { preferences: preferenceEntries } : {}),
 			sourceN8nVersion: getN8nVersion(),
 			sourceId: this.instanceSettings.instanceId,

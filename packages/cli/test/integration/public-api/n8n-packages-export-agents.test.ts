@@ -149,7 +149,7 @@ it('downloads an Agent with its skills, tools, tasks, and dependencies', async (
 		skill,
 		frontmatter,
 	} = serializedSkillSchema.parse(fixture.files['skills/support_source_skill/skill.json']);
-	const { versionId } = await createSkill({
+	await createSkill({
 		id: skillId,
 		projectId: project.id,
 		content: toSkillContent(skill, frontmatter),
@@ -184,13 +184,10 @@ it('downloads an Agent with its skills, tools, tasks, and dependencies', async (
 		tasks: { [`${agent.id}_task`]: { cronExpression: '0 9 * * *', timezone: null } },
 	});
 	expect(manifest.skills?.map(({ id }) => id)).toEqual([skillId]);
+	// The Agent follows its Skill, so the package keeps format 1 for older destinations.
+	expect(manifest.packageFormatVersion).toBe('1');
 	expect(await Container.get(N8nPackageParser).getSkills(reader)).toEqual([
-		{
-			id: skillId,
-			scope: 'project',
-			currentVersionId: versionId,
-			snapshots: [{ versionId, skill, frontmatter }],
-		},
+		{ id: skillId, scope: 'project', skill, frontmatter },
 	]);
 });
 

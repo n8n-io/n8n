@@ -183,8 +183,9 @@ it.each(['project', 'instance'] as const)(
 		const packageBuffer = await streamToBuffer(exported.stream);
 		expect(exported.counts.skills).toBe(1);
 		const reader = new TarPackageReader(packageBuffer, new PackageImportConfig());
+		// Without Agent pins, a Skill selection keeps format 2, so older destinations can read it.
 		expect(await Container.get(N8nPackageParser).getManifest(reader)).toMatchObject({
-			packageFormatVersion: '3',
+			packageFormatVersion: '2',
 			selectedSkillIds: [id],
 		});
 		await deleteAllSkills();
@@ -340,7 +341,8 @@ it.each([true, false])(
 			await streamToBuffer(exported.stream),
 			new PackageImportConfig(),
 		);
-		const { manifest } = await parseSkillSnapshotPackage(reader);
+		const manifest = await Container.get(N8nPackageParser).getManifest(reader);
+		expect(manifest.packageFormatVersion).toBe('2');
 		const target = manifest.projects!.find(({ id }) => id === dependency.id)!.target;
 		expect(manifest.skills).toEqual([
 			expect.objectContaining({ id, target: expect.stringMatching(`^${target}/skills/`) }),
@@ -348,50 +350,80 @@ it.each([true, false])(
 	},
 );
 
-it.each([true, false])('exports saved source content with an active link: %s', async (linked) => {
-	vi.spyOn(Container.get(SkillSyncGate), 'isEnabled', 'get').mockReturnValue(false);
-	const source = await createTeamProject('Saved source content', owner);
-	const { id } = await createSkill({ projectId: source.id, source: 'github', content });
-	if (linked)
-		await linkSkill(
-			id,
-			{ projectId: source.id, createdById: owner.id },
-			{ pendingContentHash: 'pending' },
-		);
-	const before = await readSkillTables();
-	const exported = await service.exportPackage({ user: owner, skillIds: [id] });
-	const buffer = await streamToBuffer(exported.stream);
-	const parsed = await parseSkillSnapshotPackage(
-		new TarPackageReader(buffer, new PackageImportConfig()),
-	);
-	expect(parsed.skills[0].snapshots).toEqual([
-		{
-			versionId: expect.any(String),
-			skill: {
-				name: content.name,
-				description: content.description,
-				instructions: content.instructions,
-				references: content.files,
-			},
-			frontmatter: content.frontmatter,
-		},
-	]);
-	expect(Object.keys(parsed.skills[0]).sort()).toEqual([
-		'currentVersionId',
-		'id',
-		'scope',
-		'snapshots',
-	]);
-	expect(await readSkillTables()).toEqual(before);
-	await deleteAllSkills();
-	await importSkills(buffer);
-	expect(await findSkill(id)).toMatchObject({ source: 'import', projectId: destination.id });
-	await Container.get(SkillService).update(owner, id, {
-		name: 'Editable copy',
-		baseSkillHash: getSkillHash(parsed.skills[0].snapshots[0].skill),
-	});
-	expect(await findLatestSkillVersion(id)).toMatchObject({ name: 'Editable copy' });
-});
+it.each([
+	{ linked: true, pinned: false },
+	{ linked: false, pinned: false },
+	{ linked: true, pinned: true },
+])(
+	'exports saved source content (active link: $linked, pinned by an Agent: $pinned)',
+	async ({ linked, pinned }) => {
+		vi.spyOn(Container.get(SkillSyncGate), 'isEnabled', 'get').mockReturnValue(false);
+		const source = await createTeamProject('Saved source content', owner);
+		const { id, versionId } = await createSkill({
+			projectId: source.id,
+			source: 'github',
+			content,
+		});
+		if (linked)
+			await linkSkill(
+				id,
+				{ projectId: source.id, createdById: owner.id },
+				{ pendingContentHash: 'pending' },
+			);
+		const agent = pinned
+			? await createAgent({ projectId: source.id, name: 'Pinned', schema: agentSchema })
+			: undefined;
+		if (agent) {
+			await Container.get(AgentSkillRefsService).replaceDraftRefs(
+				agent,
+				[{ type: 'skill', id, versionId }],
+				{},
+			);
+		}
+		const saved = {
+			name: content.name,
+			description: content.description,
+			instructions: content.instructions,
+			references: content.files,
+		};
+		const before = await readSkillTables();
+		const exported = await service.exportPackage({
+			user: owner,
+			skillIds: [id],
+			...(agent ? { agentIds: [agent.id] } : {}),
+		});
+		const buffer = await streamToBuffer(exported.stream);
+		const reader = new TarPackageReader(buffer, new PackageImportConfig());
+		// Only an Agent pin needs Skill snapshots. A Skill selection alone keeps format 2.
+		if (pinned) {
+			const parsed = await parseSkillSnapshotPackage(reader);
+			expect(parsed.skills[0].snapshots).toEqual([
+				{ versionId: expect.any(String), skill: saved, frontmatter: content.frontmatter },
+			]);
+			expect(Object.keys(parsed.skills[0]).sort()).toEqual([
+				'currentVersionId',
+				'id',
+				'scope',
+				'snapshots',
+			]);
+		} else {
+			const parser = Container.get(N8nPackageParser);
+			const [skill] = await parser.getSkills(reader, await parser.getManifest(reader));
+			expect(skill).toMatchObject({ id, skill: saved, frontmatter: content.frontmatter });
+			expect(Object.keys(skill).sort()).toEqual(['frontmatter', 'id', 'scope', 'skill']);
+		}
+		expect(await readSkillTables()).toEqual(before);
+		await deleteAllSkills();
+		if (agent) await Container.get(AgentRepository).delete(agent.id);
+		await importSkills(buffer);
+		expect(await findSkill(id)).toMatchObject({ source: 'import', projectId: destination.id });
+		await Container.get(SkillService).update(owner, id, {
+			name: 'Editable copy',
+			baseSkillHash: getSkillHash(saved),
+		});
+		expect(await findLatestSkillVersion(id)).toMatchObject({ name: 'Editable copy' });
+	},
+);
 
 it.each([false, true])(
 	'checks Skill read access before including project Skills (allowed: %s)',
@@ -454,7 +486,7 @@ it.each([
 			new TarPackageReader(buffer, new PackageImportConfig()),
 		);
 		expect(manifest).toMatchObject({
-			packageFormatVersion: '3',
+			packageFormatVersion: '2',
 			selectedSkillIds: [id],
 			preferences: [expect.objectContaining({ id: preference.id })],
 		});

@@ -1,5 +1,6 @@
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { UnexpectedError } from '@n8n/errors';
 
 import {
 	SkillAccessService,
@@ -12,6 +13,7 @@ import {
 import { projectScopedDirectory, writeManifestEntry } from '../../io/manifest-entry';
 import type { PackageWriter } from '../../io/package-writer';
 import type { ManifestEntry } from '../../spec/manifest.schema';
+import { serializedSkillSchema, type PackageSkill } from '../../spec/serialized/skill.schema';
 import {
 	serializedVersionedSkillSchema,
 	type SerializedSkillSnapshot,
@@ -35,7 +37,11 @@ type SelectedSkill = {
 	snapshots: Map<string, SerializedSkillSnapshot>;
 };
 
-/** Writes only the saved versions that the selection needs. */
+/**
+ * Writes only the saved versions that the selection needs. Snapshots (format 3) are needed
+ * only when an exported Agent pins a Skill version. Without pins, each Skill is written at its
+ * current version in the format 1 and 2 shape, so older destinations can still import it.
+ */
 @Service()
 export class SkillExporter {
 	constructor(
@@ -50,7 +56,10 @@ export class SkillExporter {
 		];
 		const entries: ManifestEntry[] = [];
 		const snapshotIds = new Map<string, string>();
-		if (refs.length === 0) return { entries, snapshotIds };
+		const withSnapshots = request.agents.some(({ skills }) =>
+			skills.some(({ versionId }) => versionId),
+		);
+		if (refs.length === 0) return { entries, snapshotIds, withSnapshots };
 		const { latest, pinned } = await this.skillService.findForExport(
 			[...new Set(refs.filter((ref) => !ref.versionId).map(({ id }) => id))],
 			[...new Set(refs.flatMap(({ versionId }) => versionId ?? []))],
@@ -91,12 +100,7 @@ export class SkillExporter {
 			skills.set(id, skill);
 		}
 		for (const [id, skill] of skills) {
-			const serialized = serializedVersionedSkillSchema.parse({
-				id,
-				scope: skillScopeOf(skill.target),
-				currentVersionId: skill.currentVersionId,
-				snapshots: [...skill.snapshots.values()],
-			});
+			const serialized = serializeSkill(id, skill, withSnapshots);
 			const ownerProjectId = skill.target.projectId ?? undefined;
 			if (
 				request.skillIds?.includes(id) &&
@@ -120,13 +124,39 @@ export class SkillExporter {
 					directory,
 					{
 						id,
-						name: (skill.snapshots.get(skill.currentVersionId ?? '') ?? serialized.snapshots[0])
-							.skill.name,
+						name: (
+							skill.snapshots.get(skill.currentVersionId ?? '') ?? [...skill.snapshots.values()][0]
+						).skill.name,
 					},
 					serialized,
 				),
 			);
 		}
-		return { entries, snapshotIds };
+		return { entries, snapshotIds, withSnapshots };
 	}
+}
+
+function serializeSkill(id: string, skill: SelectedSkill, withSnapshots: boolean): PackageSkill {
+	const scope = skillScopeOf(skill.target);
+	if (withSnapshots) {
+		return serializedVersionedSkillSchema.parse({
+			id,
+			scope,
+			currentVersionId: skill.currentVersionId,
+			snapshots: [...skill.snapshots.values()],
+		});
+	}
+	// Without pins, every reference is a follower or a direct selection of the current version.
+	const current = skill.snapshots.get(skill.currentVersionId ?? '');
+	if (!current) {
+		throw new UnexpectedError('A Skill without pins has no current version to export', {
+			extra: { skillId: id },
+		});
+	}
+	return serializedSkillSchema.parse({
+		id,
+		scope,
+		skill: current.skill,
+		frontmatter: current.frontmatter,
+	});
 }

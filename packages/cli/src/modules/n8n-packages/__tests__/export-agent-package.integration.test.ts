@@ -245,7 +245,7 @@ it.each([
 		const manifest: PackageManifest = {
 			...looseAgentsFixture().manifest,
 			agents: entries,
-			packageFormatVersion: '3',
+			packageFormatVersion: skillExport.withSnapshots ? '3' : '1',
 			skills: skillExport.entries,
 			requirements: undefined,
 			projects: prefix ? [{ id: project.id, name: project.name, target: prefix }] : undefined,
@@ -286,25 +286,30 @@ it.each([
 		expect(
 			skillExport.entries.every(({ target }) => target.startsWith(`${basePrefix}skills/`)),
 		).toBe(true);
+		// Published Agents pin their Skill versions, so only they need snapshots (format 3).
+		// Draft Agents follow their Skills, which keep the current-version shape of format 1.
+		expect(skillExport.withSnapshots).toBe(selected === 'published');
 		expect(skills).toEqual(
-			sources.map(({ agent, published }) => ({
-				id: `${agent.id}_skill`,
-				scope: 'project',
-				...(selected === 'draft' ? { currentVersionId: expect.any(String) } : {}),
-				snapshots: [
-					{
-						versionId:
-							selected === 'published'
-								? published.config!.skills![0].versionId
-								: expect.any(String),
-						skill: expect.objectContaining({
-							instructions:
-								selected === 'published' ? 'Published skill' : 'Read references/guide.md.',
-						}),
-						frontmatter: { license: 'MIT' },
-					},
-				],
-			})),
+			sources.map(({ agent, published }) =>
+				selected === 'published'
+					? {
+							id: `${agent.id}_skill`,
+							scope: 'project',
+							snapshots: [
+								{
+									versionId: published.config!.skills![0].versionId,
+									skill: expect.objectContaining({ instructions: 'Published skill' }),
+									frontmatter: { license: 'MIT' },
+								},
+							],
+						}
+					: {
+							id: `${agent.id}_skill`,
+							scope: 'project',
+							skill: expect.objectContaining({ instructions: 'Read references/guide.md.' }),
+							frontmatter: { license: 'MIT' },
+						},
+			),
 		);
 		expect(await readSourceRecords()).toEqual(before);
 	},
@@ -337,18 +342,25 @@ it('rejects a stale draft through the definition service', async () => {
 	);
 });
 
-it('uses format 3 when exporting Skills as Agent dependencies', async () => {
-	const agent = sources[0].agent;
-	const writer = new CapturingWriter();
-	const { manifest } = await Container.get(N8nPackagesService).exportPackageToWriter(
-		{ user: owner, agentIds: [agent.id] },
-		writer,
-	);
+it.each([
+	{ versionPolicy: ExportVersionPolicy.Latest, format: '1' },
+	{ versionPolicy: ExportVersionPolicy.PublishedStrict, format: '3' },
+])(
+	'writes format $format for Skills of Agents exported with $versionPolicy',
+	async ({ versionPolicy, format }) => {
+		const agent = sources[0].agent;
+		const writer = new CapturingWriter();
+		const { manifest } = await Container.get(N8nPackagesService).exportPackageToWriter(
+			{ user: owner, agentIds: [agent.id], versionPolicy },
+			writer,
+		);
 
-	expect(manifest.packageFormatVersion).toBe('3');
-	expect(manifest.skills).toEqual([expect.objectContaining({ id: `${agent.id}_skill` })]);
-	expect(writer.files.some(({ path }) => path.endsWith('/skill.json'))).toBe(true);
-});
+		// The draft follows its Skill. The published version pins it, so only it needs format 3.
+		expect(manifest.packageFormatVersion).toBe(format);
+		expect(manifest.skills).toEqual([expect.objectContaining({ id: `${agent.id}_skill` })]);
+		expect(writer.files.some(({ path }) => path.endsWith('/skill.json'))).toBe(true);
+	},
+);
 
 it('exports channels without credential IDs and requires no channel-only credential', async () => {
 	const model = await saveCredential(
