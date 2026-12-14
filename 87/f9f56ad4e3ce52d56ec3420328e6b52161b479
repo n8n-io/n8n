@@ -1,0 +1,24 @@
+packages/cli/src/modules/agents/approval/__tests__/agent-hitl-channels.controller.test.ts
+  h_23d60aac2fe72e 54-60
+packages/cli/src/modules/agents/approval/__tests__/channel-hitl-options.test.ts
+  h_23d60aac2fe72e 95,106,117-135
+packages/cli/src/modules/agents/approval/agent-channel-hitl.service.ts
+  h_23d60aac2fe72e 175-181,199
+packages/cli/src/modules/agents/approval/agent-hitl-channels.controller.ts
+  h_23d60aac2fe72e 44-50
+packages/cli/src/modules/agents/integrations/channel-hitl.ts
+  h_23d60aac2fe72e 114
+packages/cli/src/modules/agents/integrations/platforms/slack/slack-hitl.ts
+  h_23d60aac2fe72e 19-21,131,172-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "87f9f56ad4e3ce52d56ec3420328e6b52161b479",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
