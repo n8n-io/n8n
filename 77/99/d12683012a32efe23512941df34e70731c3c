@@ -1,0 +1,22 @@
+packages/cli/src/modules/agents/approval/__tests__/agent-decision-workflow.service.test.ts
+  h_23d60aac2fe72e 188-194,196-217,246,248-253,263-265,268-272,294-296,305-308
+packages/cli/src/modules/agents/approval/__tests__/approval-description.test.ts
+  h_23d60aac2fe72e 130-155,183-200
+packages/cli/src/modules/agents/approval/agent-decision-workflow.service.ts
+  h_23d60aac2fe72e 39,336-337,371,435-438
+packages/cli/src/modules/agents/approval/approval-description.ts
+  h_23d60aac2fe72e 8,82-83
+packages/cli/src/modules/agents/execution-recorder.ts
+  h_23d60aac2fe72e 14,210-211,216,225-257,260-268
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7799d12683012a32efe23512941df34e70731c3c",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
