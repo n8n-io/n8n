@@ -7,16 +7,12 @@ describe('resolveOperatorPromptVersion', () => {
 		expect(resolveOperatorPromptVersion(configured)).toBeUndefined();
 	});
 
-	it.each(['default@1', 'concise@1'])('accepts published version %s', (version) => {
-		expect(resolveOperatorPromptVersion(version)).toBe(version);
-	});
-
 	it('trims surrounding whitespace', () => {
-		expect(resolveOperatorPromptVersion('  concise@1\n')).toBe('concise@1');
+		expect(resolveOperatorPromptVersion('  default@1\n')).toBe('default@1');
 	});
 
 	it('throws on an unpublished version, so a typo fails the run instead of silently serving the default', () => {
-		expect(() => resolveOperatorPromptVersion('concise@99')).toThrow(
+		expect(() => resolveOperatorPromptVersion('missing@1')).toThrow(
 			'Unknown Instance AI prompt version',
 		);
 	});

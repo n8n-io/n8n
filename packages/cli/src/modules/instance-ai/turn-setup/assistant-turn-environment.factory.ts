@@ -13,7 +13,6 @@ import { type User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import {
 	assertInstanceAiPromptVersion,
-	CONCISE_PROMPT_VERSION,
 	createLazyRuntimeWorkspace,
 	resolvePromptProfile,
 	describePromptProfile,
@@ -328,7 +327,6 @@ export class AssistantTurnEnvironmentFactory {
 			configEvalsEnabled,
 			conversationHistoryEnabled,
 			draftWorkflowPreviewEnabled,
-			conciseStyleEnabled,
 			setupPanelEnabled,
 			setupPanelVariant,
 			folderExplorationEnabled,
@@ -352,8 +350,7 @@ export class AssistantTurnEnvironmentFactory {
 		const selectedPrompt = resolvePromptProfile({
 			version:
 				runtime.turnState.getPromptVersion() ??
-				resolveOperatorPromptVersion(this.instanceAiConfig.promptVersion) ??
-				(conciseStyleEnabled ? CONCISE_PROMPT_VERSION : undefined),
+				resolveOperatorPromptVersion(this.instanceAiConfig.promptVersion),
 		});
 		// Read per run so a settings change applies to the next message.
 		const allowSendingParameterValues = await this.aiUsageService.isParameterValueSharingAllowed();

@@ -55,7 +55,6 @@ function createSetupFactory() {
 				configEvalsEnabled: false,
 				conversationHistoryEnabled: false,
 				draftWorkflowPreviewEnabled: false,
-				conciseStyleEnabled: false,
 				setupPanelEnabled: false,
 				setupPanelVariant: 'control',
 				folderExplorationEnabled: false,
@@ -166,16 +165,17 @@ describe('AssistantTurnEnvironmentFactory', () => {
 		it('reads and stores the turn settings through the runtime', async () => {
 			const { factory } = createSetupFactory();
 			const runtime = createRuntime();
-			vi.mocked(runtime.turnState.getPromptVersion).mockReturnValue('concise@1');
+			vi.mocked(runtime.turnState.getPromptVersion).mockReturnValue('retired@1');
 
 			const environment = await factory.create(params, runtime);
 
 			expect(runtime.turnState.setSetupPanelEnabled).toHaveBeenCalledWith(false);
 			expect(runtime.turnState.setPromptConfiguration).toHaveBeenCalledWith(
-				expect.objectContaining({ version: 'concise@1' }),
+				expect.objectContaining({ version: 'default@1' }),
 			);
 			expect(environment.orchestrationContext.promptConfiguration).toMatchObject({
-				version: 'concise@1',
+				version: 'default@1',
+				fallbackFrom: 'retired@1',
 			});
 		});
 

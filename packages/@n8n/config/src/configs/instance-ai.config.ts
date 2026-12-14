@@ -467,15 +467,8 @@ export class InstanceAiConfig {
 	maxOutputTokens: number = 0;
 
 	/**
-	 * Pin every Instance AI run on this instance to one published prompt profile
-	 * (e.g. `concise@1`). Empty keeps the backend experiment assignment.
-	 *
-	 * Instance-wide on purpose, so the two system prompts never fragment the
-	 * prompt cache within one instance. A request-level `promptVersion` and a
-	 * value already selected for the thread both still win, so an eval keeps the
-	 * profile it pinned. Checkpoints do not store this pin, so a suspended run
-	 * that resumes after you change it uses the new value. An unknown version
-	 * fails the run, and n8n keeps serving everything else.
+	 * Sets the prompt profile for n8n Assistant runs that don't specify a version.
+	 * When unset, n8n uses `default@1`. An unknown version causes the run to fail.
 	 */
 	@Env('N8N_INSTANCE_AI_PROMPT_VERSION')
 	promptVersion: string = '';
