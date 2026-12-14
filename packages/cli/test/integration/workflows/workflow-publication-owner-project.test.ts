@@ -11,7 +11,6 @@ import type { Project, WorkflowEntity } from '@n8n/db';
 import {
 	SharedWorkflowRepository,
 	WorkflowPublicationOutboxRepository,
-	WorkflowPublicationRetryStateRepository,
 	WorkflowPublishedVersionRepository,
 	WorkflowRepository,
 } from '@n8n/db';
@@ -43,14 +42,12 @@ mockInstance(ExternalHooks);
 mockInstance(Telemetry);
 
 const OWNER_CACHE = 'workflow-project';
-const FIRST_RETRY_DELAY_SECONDS = 60;
 
 const abortSignal = new AbortController().signal;
 
 let consumer: WorkflowPublicationOutboxConsumer;
 let outboxRepository: WorkflowPublicationOutboxRepository;
 let publishedVersionRepository: WorkflowPublishedVersionRepository;
-let retryStateRepository: WorkflowPublicationRetryStateRepository;
 let cacheService: CacheService;
 let activeWorkflowTriggers: ActiveWorkflowTriggers;
 let originalUseWorkflowPublicationService: boolean;
@@ -80,7 +77,6 @@ beforeAll(async () => {
 	consumer = Container.get(WorkflowPublicationOutboxConsumer);
 	outboxRepository = Container.get(WorkflowPublicationOutboxRepository);
 	publishedVersionRepository = Container.get(WorkflowPublishedVersionRepository);
-	retryStateRepository = Container.get(WorkflowPublicationRetryStateRepository);
 	cacheService = Container.get(CacheService);
 	activeWorkflowTriggers = Container.get(ActiveWorkflowTriggers);
 });
@@ -186,7 +182,7 @@ describe('owner project on the leader (integration)', () => {
 		expect(new Set(getBaseProjects())).toEqual(new Set([higherId]));
 	});
 
-	test('a failed owner cache delete fails a publish record and schedules a retry', async () => {
+	test('a publish record completes when the owner cache delete fails', async () => {
 		const ownerProject = await createTeamProject();
 		const workflow = await createWorkflowWithHistory(
 			{ active: true, nodes: [scheduleNode('only')] },
@@ -195,17 +191,16 @@ describe('owner project on the leader (integration)', () => {
 		await setActiveVersion(workflow.id, workflow.versionId);
 		failOwnerCacheDeletes();
 
-		const failedId = await apply(workflow.id, workflow.versionId);
-		const failed = await statusOf(failedId);
-		const retryNote = await retryStateRepository.findOneBy({ workflowId: workflow.id });
+		const recordId = await apply(workflow.id, workflow.versionId);
+		const { status } = await statusOf(recordId);
 
-		expect({ status: failed.status, retryDelaySeconds: retryNote?.retryDelaySeconds }).toEqual({
-			status: 'failed',
-			retryDelaySeconds: FIRST_RETRY_DELAY_SECONDS,
+		expect({ status, registered: isRegistered(workflow.id, 'node-only') }).toEqual({
+			status: 'completed',
+			registered: true,
 		});
 	});
 
-	test('a failed owner cache delete fails an unpublish record after the trigger removal and before the mapping removal', async () => {
+	test('an unpublish record removes the mapping when the owner cache delete fails', async () => {
 		const ownerProject = await createTeamProject();
 		const workflow = await publishedWorkflowIn(ownerProject, ownerProject.id);
 		await Container.get(ActiveWorkflowManager).add(workflow.id, 'activate');
@@ -213,15 +208,15 @@ describe('owner project on the leader (integration)', () => {
 		failOwnerCacheDeletes();
 		expect(isRegistered(workflow.id, 'node-old')).toBe(true);
 
-		const failedId = await apply(workflow.id, workflow.versionId);
-		const failed = await statusOf(failedId);
+		const recordId = await apply(workflow.id, workflow.versionId);
+		const { status } = await statusOf(recordId);
 		const mapping = await publishedVersionRepository.findOneBy({ workflowId: workflow.id });
 
 		expect({
 			registered: isRegistered(workflow.id, 'node-old'),
 			mappingPresent: mapping !== null,
-			status: failed.status,
-		}).toEqual({ registered: false, mappingPresent: true, status: 'failed' });
+			status,
+		}).toEqual({ registered: false, mappingPresent: false, status: 'completed' });
 	});
 
 	test('an unpublish after an owner change removes the triggers as the column project', async () => {

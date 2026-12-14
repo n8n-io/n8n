@@ -19,7 +19,7 @@ import { Service } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type { INode, WorkflowActivateMode } from 'n8n-workflow';
-import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
 
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
 import { NodeTypes } from '@/node-types';
@@ -180,7 +180,7 @@ export class WorkflowPublicationApplier {
 		record: WorkflowPublicationOutbox,
 		abort: TriggerOperationAbort,
 	): Promise<PublicationResult> {
-		const ownerCacheFailure = await this.deleteOwnerCacheEntry(record.workflowId);
+		await this.deleteOwnerCacheEntry(record.workflowId);
 		const { workflow, oldVersion, newVersion, projects } = await this.resolveVersions(record);
 
 		if (!workflow) return { type: 'skipped', reason: 'workflow-not-found' };
@@ -190,12 +190,12 @@ export class WorkflowPublicationApplier {
 		// A null `activeVersionId` means the workflow has been unpublished, so we
 		// reconcile its triggers down to nothing rather than to a target version.
 		if (workflow.activeVersionId === null) {
-			return await this.unpublish(workflow, oldVersion, record, abort, projects, ownerCacheFailure);
+			return await this.unpublish(workflow, oldVersion, record, abort, projects);
 		}
 
 		// Before the owner-change removal, so the record of the healed version does the removal.
 		let healSkip: PublicationResult | null = null;
-		if (ownerCacheFailure === null && newVersion !== null) {
+		if (newVersion !== null) {
 			healSkip = await this.healBrokenNodeIds(workflow, newVersion);
 		}
 		if (healSkip !== null) return healSkip;
@@ -211,11 +211,8 @@ export class WorkflowPublicationApplier {
 				activationMode,
 				abort,
 				projects,
-				ownerCacheFailure,
 			);
 		}
-
-		if (ownerCacheFailure) return { type: 'failed', error: ownerCacheFailure };
 
 		if (!newVersion) return { type: 'version-missing' };
 
@@ -242,7 +239,6 @@ export class WorkflowPublicationApplier {
 		activationMode: WorkflowActivateMode,
 		abort: TriggerOperationAbort,
 		projects: RecordProjects,
-		ownerCacheFailure: Error | null,
 	): Promise<PublicationResult> {
 		const { old, oldTriggerCandidates } = this.resolveOldTriggerCandidates(oldVersion);
 		const teardownFailures = await this.teardownOldVersionNodes(
@@ -252,11 +248,14 @@ export class WorkflowPublicationApplier {
 			new Set(oldTriggerCandidates.map((node) => node.id)),
 			abort,
 		);
-		await this.recordOwnerChange(workflow.id, projects.owner);
+		const columnFailure = await this.recordOwnerChange(workflow.id, projects.owner).then(
+			() => null,
+			(error: unknown) => ensureError(error),
+		);
 
 		let result: PublicationResult;
-		if (ownerCacheFailure) {
-			result = { type: 'failed', error: ownerCacheFailure };
+		if (columnFailure !== null) {
+			result = { type: 'failed', error: columnFailure };
 		} else if (newVersion === null) {
 			result = await this.failAfterRemoval(
 				workflow.id,
@@ -337,14 +336,14 @@ export class WorkflowPublicationApplier {
 			: result;
 	}
 
-	/** Returns the error of a failed delete, so the record fails after the steps that must still run. */
-	private async deleteOwnerCacheEntry(workflowId: string): Promise<Error | null> {
+	/** Best effort, as on every other owner cache write: the record arms from the database owner. */
+	private async deleteOwnerCacheEntry(workflowId: string): Promise<void> {
 		try {
 			await this.ownershipService.invalidateWorkflowProjectCacheByIds([workflowId]);
-			return null;
 		} catch (error) {
-			return new OperationalError('Failed to delete the owner cache entry of the workflow', {
-				cause: ensureError(error),
+			this.logger.warn('Failed to delete the owner cache entry of the workflow', {
+				workflowId,
+				error: ensureError(error).message,
 			});
 		}
 	}
@@ -971,7 +970,6 @@ export class WorkflowPublicationApplier {
 		record: WorkflowPublicationOutbox,
 		abort: TriggerOperationAbort,
 		projects: RecordProjects,
-		ownerCacheFailure: Error | null,
 	): Promise<PublicationResult> {
 		// If there is no oldVersion we may be retrying an unpublish that was
 		// interrupted after removing the mapping: nothing to tear down, but we
@@ -986,13 +984,6 @@ export class WorkflowPublicationApplier {
 			toRemove,
 			abort,
 		);
-
-		if (ownerCacheFailure) {
-			return this.withTeardownFailures(
-				{ type: 'failed', error: ownerCacheFailure },
-				teardownFailures,
-			);
-		}
 
 		await this.removeAppliedState(record.workflowId);
 
