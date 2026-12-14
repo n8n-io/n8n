@@ -1888,7 +1888,6 @@
 	"experiments.forceFirstWorkflow.channel.error": "I couldn't load that from Slack. Try again, or skip for now.",
 	"experiments.forceFirstWorkflow.channel.reply": "Done. I will post in #{name}.",
 	"experiments.forceFirstWorkflow.channel.skipped": "No problem. You can choose where to send it later. The test needs it, so it may fail.",
-	"experiments.forceFirstWorkflow.connect.skipped": "No problem. You can connect {provider} later. The test needs it, so it may fail.",
 	"experiments.instanceAiFreeNudge.variant1": "Free to use. No execution cost",
 	"experiments.instanceAiFreeNudge.variant2": "The new n8n Assistant is free to use",
 	"experiments.instanceAiPromptSuggestionsV2.emptyState.title": "What do you want to automate?",

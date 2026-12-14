@@ -38,14 +38,19 @@ describe('FirstWorkflowConnectCard', () => {
 		expect(getByText('So I can post your digest.')).toBeInTheDocument();
 	});
 
-	it('asks to connect and to skip', async () => {
+	it('asks to connect', async () => {
 		const { getByTestId, emitted } = renderCard('gmail');
 
 		await fireEvent.click(getByTestId('first-workflow-connect-button'));
-		await fireEvent.click(getByTestId('first-workflow-connect-skip'));
 
 		expect(emitted('connect')).toHaveLength(1);
-		expect(emitted('skip')).toHaveLength(1);
+	});
+
+	it('has no way to skip the connection', () => {
+		const { queryByTestId, queryByText } = renderCard('gmail');
+
+		expect(queryByTestId('first-workflow-connect-skip')).not.toBeInTheDocument();
+		expect(queryByText('Skip for now')).not.toBeInTheDocument();
 	});
 
 	it('shows an error only after a failed attempt', () => {
