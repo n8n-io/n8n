@@ -743,6 +743,28 @@ describe('buildWorkflowViaMcp', () => {
 			expect(result.timeout).toEqual({ kind: 'conversation', turn: 2, elapsedMs: 50 });
 		});
 
+		it('keeps the saved ID for cleanup when a follow-up cannot connect', async () => {
+			let call = 0;
+			spawnReturning(() =>
+				++call === 1
+					? emitting([initEvent('sess-1'), resultEvent({ result: 'WORKFLOW_ID=wf9' })])
+					: emitting([
+							{ ...initEvent('sess-1'), mcp_servers: [{ name: 'n8n-local', status: 'failed' }] },
+							resultEvent({ result: 'No tools.' }),
+						]),
+			);
+
+			const result = await buildWorkflowViaMcp({
+				...buildOpts(),
+				conversation: multiTurn,
+				createDriver: () => makeDriver([{ kind: 'followUp', message: 'Use #alerts' }]),
+			});
+
+			expect(result.workflowId).toBe('wf9');
+			expect(result.mcpConnectionFailed).toBe(true);
+			expect(result.finished).toBe(false);
+		});
+
 		it('does not credit a seeded workflow when the MCP server failed to connect', async () => {
 			spawnReturning(() =>
 				emitting([

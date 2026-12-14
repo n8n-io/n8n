@@ -358,6 +358,15 @@ async function buildWorkflowViaMcpOnLane(config: {
 			}
 		: {};
 
+	// A prior turn may have saved a workflow. Keep it registered for cleanup, but do not grade it.
+	if (result.mcpConnectionFailed) {
+		return {
+			...failure(result.failureReason ?? 'MCP server failed to connect', transcript),
+			...seedFields,
+			mcpConnectionFailed: true,
+		};
+	}
+
 	// A conversation the build timeout ended is graded on what it saved, with its
 	// verdicts kept out of the rate, as on the Instance AI arm.
 	const timeoutField = result.timeout ? { timeout: result.timeout } : {};
@@ -392,7 +401,6 @@ async function buildWorkflowViaMcpOnLane(config: {
 			),
 			...seedFields,
 			...timeoutField,
-			...(result.mcpConnectionFailed ? { mcpConnectionFailed: true } : {}),
 		};
 	}
 

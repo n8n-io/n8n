@@ -837,6 +837,14 @@ export async function buildWorkflowViaMcp(opts: {
 					elapsedMs: settings.buildTimeoutMs ?? 0,
 				}
 			: undefined;
+		if (result.mcpConnectionFailed) {
+			workflowId = result.workflowId;
+			mcpConnectionFailed = true;
+			finished = false;
+			failureReason = 'MCP server failed to connect';
+			log(`  [${label}] ${failureReason} (log: ${logFile})`);
+			break;
+		}
 		if (result.workflowId || result.agent) {
 			workflowId = result.workflowId;
 			failureReason = undefined;
@@ -859,13 +867,6 @@ export async function buildWorkflowViaMcp(opts: {
 			log(
 				`  [${slug}#${String(iteration)}] attempt ${String(attempt)}: build timed out after ${String(settings.buildTimeoutMs)}ms — killed, not retrying (log: ${logFile})`,
 			);
-			break;
-		}
-		if (result.mcpConnectionFailed) {
-			mcpConnectionFailed = true;
-			finished = false;
-			failureReason = 'MCP server failed to connect';
-			log(`  [${label}] ${failureReason} (log: ${logFile})`);
 			break;
 		}
 		// The session's own result text, not just its subtype: a provider outage
@@ -902,7 +903,7 @@ export async function buildWorkflowViaMcp(opts: {
 	}
 
 	const built = [workflowId, agent ? `agent ${agent.id}` : undefined].filter(Boolean).join(', ');
-	if (!built) {
+	if (!built || mcpConnectionFailed) {
 		const attempts = attemptsUsed === 1 ? '1 attempt' : `${String(attemptsUsed)} attempts`;
 		log(`  [${slug}#${String(iteration)}] FAILED after ${attempts}`);
 	} else {
@@ -916,7 +917,7 @@ export async function buildWorkflowViaMcp(opts: {
 		turns: totalTurns,
 		durationMs: totalDurationMs,
 		logFile: lastLogFile,
-		failureReason: built ? undefined : failureReason,
+		failureReason,
 		...(mcpConnectionFailed ? { mcpConnectionFailed } : {}),
 		transcript,
 		...(timeout ? { timeout } : {}),
