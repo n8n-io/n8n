@@ -158,7 +158,10 @@ type ExternalHooksMap = {
 	 * Runs after the unpublish was applied and the triggers stopped. Needs the
 	 * workflow publication service, and runs on the leader main. A failure is
 	 * logged and does not change the publication status. The actor is absent for
-	 * a system unpublish. See `PublicationLifecycleHooks` for when it fires.
+	 * a system unpublish. Archiving a published workflow does not fire it, the
+	 * same as `workflow.deactivate`. Use `workflow.afterArchive` for that case.
+	 * `workflow.afterArchive` runs when the unpublish is queued, before the
+	 * triggers stop. See `PublicationLifecycleHooks` for when it fires.
 	 */
 	'workflow.afterDeactivate': [
 		/** Unpublished state (`active` is `false`), carrying the version that was deactivated. */
