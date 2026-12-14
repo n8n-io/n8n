@@ -1,7 +1,7 @@
 import type { DataSource, QueryRunner } from '@n8n/typeorm';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import postgresVersions from 'n8n-containers/postgres-versions.json';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type {
 	ActionsDeclaration,
@@ -442,6 +442,32 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 			});
 		});
 
+		it('reads the spawned steps of a round through the spawned-step key index', async () => {
+			const { stepId } = await seedSpawnedRound('completed');
+			const query = vi.spyOn(dataSource.manager, 'query').mockResolvedValueOnce([]);
+			await store.loadRoundProgress(stepId, 0);
+			const [sql, parameters] = query.mock.calls[0];
+			query.mockRestore();
+
+			// A few rows fit in one page, and there the planner reads the whole
+			// table instead of an index. Disabling that shows which index the
+			// query can use. `SET` is per connection, so EXPLAIN runs on one session.
+			const session = dataSource.createQueryRunner();
+			try {
+				await session.connect();
+				await session.query('SET enable_seqscan = off');
+				const [row]: Array<{ 'QUERY PLAN': Array<{ Plan: PlanNode }> }> = await session.query(
+					`EXPLAIN (FORMAT JSON) ${sql}`,
+					parameters,
+				);
+				expect(indexNames(row['QUERY PLAN'][0].Plan)).toContain(
+					'uniq_workflow_step_execution_spawned_key',
+				);
+			} finally {
+				await session.release();
+			}
+		});
+
 		it('wakes a step waiting on round 0 once across two concurrent calls, with a new queued threshold and the same attempt', async () => {
 			const { stepId } = await seedRunningStep();
 			await store.recordRound(stepId, 1, round);
@@ -524,3 +550,15 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 		expect(step.waitDeclaration).toEqual({ round: 0 });
 	});
 });
+
+interface PlanNode {
+	'Index Name'?: string;
+	Plans?: PlanNode[];
+}
+
+function indexNames(node: PlanNode): string[] {
+	return [
+		...(node['Index Name'] ? [node['Index Name']] : []),
+		...(node.Plans ?? []).flatMap(indexNames),
+	];
+}

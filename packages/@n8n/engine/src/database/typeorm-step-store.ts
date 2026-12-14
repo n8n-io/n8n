@@ -505,7 +505,7 @@ export class TypeOrmStepStore implements StepStore {
 				(count(s.id) FILTER (WHERE s.status IN ('completed', 'failed')))::int AS "settledCount"
 			 FROM workflow_step_round r
 			 LEFT JOIN workflow_step_execution s
-				ON s.declaring_step_id = r.step_id AND s.round = r.round
+				ON s.kind = 'spawned' AND s.declaring_step_id = r.step_id AND s.round = r.round
 			 WHERE r.step_id = $1 AND r.round = $2
 			 GROUP BY r.step_id, r.round`,
 			[stepId, round],
