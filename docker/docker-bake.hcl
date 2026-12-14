@@ -31,7 +31,11 @@ variable "DEBIAN_BUILDER_IMAGE" {
 
 # Published by build-base-image.yml on master.
 variable "RUNTIME_IMAGE" {
+<<<<<<< HEAD
   default = "n8nio/base:26.13.0-c86615646b167060211ad428f021f59099b62284@sha256:02079402e2a7f33a41e8bf8943a2f6a08b45fd7a749abafaa20ef44bf4b6fd76"
+=======
+  default = "n8nio/base:26.15.0-fdb0abc9a175476763d1e18ad53cbadc5dcf8240@sha256:07dba57197f80dd8664462a2565f6c5131d9af034cf0965b0b542b4bfc748af8"
+>>>>>>> ff475cb8 (build: Pin the published Alpine Node 26.15.0 images (#47459))
 }
 variable "DEBIAN_RUNTIME_IMAGE" {
   default = "n8nio/base:26.14.0-debian-39021c494b14281895c11db4c7b3e2ecae3ce0d3@sha256:b3e8ed277cf8681711573b769db506adcdbcefc5934e1c2e9d4c2c1f584b237b"
@@ -39,13 +43,22 @@ variable "DEBIAN_RUNTIME_IMAGE" {
 
 # Published by build-node-pc-image.yml on master.
 variable "N8N_BUILDER_IMAGE" {
+<<<<<<< HEAD
   default = "n8nio/node-patched:26.13.0-6484e2d8092f46c7ce7a4fbd97847ba3cb539e72-dev@sha256:2bb25015cc92814809410aaab21ad5696a901a2f58c9bce6ed5faeafe4fd5f15"
+=======
+  default = "n8nio/node-patched:26.15.0-fdb0abc9a175476763d1e18ad53cbadc5dcf8240-dev@sha256:fcff9864f717a3b51fda3debefa1504eefd7d03a9a73d201c7dc6a8dded482a3"
+>>>>>>> ff475cb8 (build: Pin the published Alpine Node 26.15.0 images (#47459))
 }
 variable "N8N_DEBIAN_BUILDER_IMAGE" {
   default = "n8nio/node-patched:26.13.1-debian-5a77469a2f8a5de378cb0a4a361168208cfc6aee-dev@sha256:bf87d668cd7564035fc9759fd5dd406a7ca694ad62e5f0d24ee53b841522c50e"
 }
+<<<<<<< HEAD
 variable "N8N_RUNTIME_IMAGE" {
   default = "n8nio/node-patched:26.13.0-6484e2d8092f46c7ce7a4fbd97847ba3cb539e72@sha256:c1ae64f56f1e54ef84bcd9e6205a8d167a929ae1e0f057bc6b8949ccdaa2212c"
+=======
+variable "PC_BUILDER_IMAGE" {
+  default = "n8nio/node-pc:26.15.0-fdb0abc9a175476763d1e18ad53cbadc5dcf8240-dev@sha256:17fd9a9c7dab3dfa2354b40d5166e47bb6601ac6df19c9eae2f0c550543dbfce"
+>>>>>>> ff475cb8 (build: Pin the published Alpine Node 26.15.0 images (#47459))
 }
 
 # Published by build-node-pc-image.yml on master.
