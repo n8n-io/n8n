@@ -64,7 +64,10 @@ describe('GlobalConfig', () => {
 			oauthCimdEnabled: false,
 			oauthClientMetadataUrl: '',
 		},
-		defaultLocale: 'en',
+		localization: {
+			defaultLocale: 'en',
+			localesDir: '',
+		},
 		hideUsagePage: false,
 		deployment: {
 			type: 'default',
@@ -403,6 +406,7 @@ describe('GlobalConfig', () => {
 			approvalJudgeModel: '',
 			midRunObservation: true,
 			sandboxEnabled: false,
+			sandboxEgressEnabled: true,
 			sandboxProvider: 'n8n-sandbox',
 			sandboxImage: 'daytonaio/sandbox:0.5.0',
 			sandboxSnapshot: '',

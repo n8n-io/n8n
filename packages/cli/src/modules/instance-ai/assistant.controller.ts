@@ -60,8 +60,8 @@ export class AssistantController {
 
 	@Get('/preferences')
 	@GlobalScope('instanceAi:message')
-	async getUserPreferences(req: AuthenticatedRequest): Promise<InstanceAiApprovalPreferences> {
-		return await this.approvalModeService.getPreferences(req.user);
+	getUserPreferences(req: AuthenticatedRequest): InstanceAiApprovalPreferences {
+		return this.approvalModeService.getPreferences(req.user);
 	}
 
 	@Put('/preferences')

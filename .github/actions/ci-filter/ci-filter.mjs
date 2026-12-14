@@ -638,14 +638,15 @@ export function getChangedFiles(baseRef, headRef = 'HEAD') {
 		.filter(Boolean);
 }
 
-// Files added (not merely modified) in this PR. Same merge-base scoping as
-// getChangedFiles; assumes the fetch it performs has already run.
+// Files newly added (not modified or renamed/moved) in this PR. Same
+// merge-base scoping as getChangedFiles; assumes the fetch it performs has
+// already run.
 export function getAddedFiles(baseRef, headRef = 'HEAD') {
 	if (!SAFE_REF.test(baseRef)) {
 		throw new Error(`Unsafe base ref: "${baseRef}"`);
 	}
 	const output = execSync(
-		`git diff --name-only --no-renames --diff-filter=A --merge-base FETCH_HEAD ${headRef}`,
+		`git diff --name-only --find-renames --diff-filter=A --merge-base FETCH_HEAD ${headRef}`,
 		{ encoding: 'utf-8' },
 	);
 	return output

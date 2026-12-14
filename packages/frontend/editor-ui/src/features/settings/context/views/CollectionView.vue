@@ -27,6 +27,7 @@ import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { MODAL_CONFIRM } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import AgentChipButton from '@/features/agents/components/AgentChipButton.vue';
+import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import AgentChipRow from '@/features/agents/components/AgentChipRow.vue';
 import AgentKnowledgeFileModal from '@/features/agents/components/AgentKnowledgeFileModal.vue';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
@@ -584,8 +585,12 @@ watch(files, (current) => {
 							v-for="agent in agents"
 							:key="agent.id"
 							icon="bot"
-							:clickable="false"
+							:to="{
+								name: AGENT_BUILDER_VIEW,
+								params: { projectId: agent.projectId, agentId: agent.id },
+							}"
 							data-test-id="collection-agent-pill"
+							data-attr="collection-agent-pill"
 						>
 							{{ agent.name }}
 							<N8nText v-if="projectNameOf(agent.projectId)" size="small" color="text-light">

@@ -270,9 +270,9 @@ Design System context menu and shows one destructive `Remove` action.
 Keep normal-click editing and existing modal removal controls.
 
 Collection and skill chips on the agent page, and file chips on the collection
-page, use `AgentRemovableChip` instead of a context menu. It shows an `x`
-button at the end of the chip on hover and keyboard focus, and always on touch
-screens. The `x` removes a collection or a skill at once. On a file chip, the
+page, use `AgentRemovableChip` instead of a context menu. It shows a round,
+solid `x` button on the top-right corner of the chip on hover and keyboard
+focus, and always on touch screens. The `x` removes a collection or a skill at once. On a file chip, the
 `x` deletes the file and opens the file deletion confirmation first. The `x` is
 not shown under edit locks and read-only access. A reader can still open the
 item.
