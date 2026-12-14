@@ -363,7 +363,7 @@ describe('CommunityPackagesService install rollback (real filesystem)', () => {
 					n8n: { n8nNodesApiVersion: oneMinorAboveSupported },
 				};
 				// The follower resolves the version to install from the leader's database record.
-				installedPackageRepository.findOne.mockResolvedValue(
+				installedPackageRepository.findByPackageNameWithNodes.mockResolvedValue(
 					mock<InstalledPackages>({ packageName: PACKAGE_NAME, installedVersion: '2.0.0' }),
 				);
 
@@ -411,7 +411,7 @@ describe('CommunityPackagesService install rollback (real filesystem)', () => {
 		test('restores the previous version from the database instead of dropping the entry', async () => {
 			// Unlike the shared beforeEach's valid ledger, this one can't be read at all.
 			await writeFile(path.join(nodesDownloadDir, 'package.json'), 'not valid json', 'utf-8');
-			installedPackageRepository.find.mockResolvedValue([
+			installedPackageRepository.findAllWithNodes.mockResolvedValue([
 				mock<InstalledPackages>({ packageName: PACKAGE_NAME, installedVersion: '1.0.0' }),
 			]);
 			loadNodesAndCredentials.loadPackage.mockRejectedValueOnce(new Error('broken package'));
@@ -434,7 +434,7 @@ describe('CommunityPackagesService install rollback (real filesystem)', () => {
 	describe('pub/sub follower', () => {
 		// The follower installs the version the leader stored, so the record has to be there.
 		beforeEach(() => {
-			installedPackageRepository.findOne.mockResolvedValue(
+			installedPackageRepository.findByPackageNameWithNodes.mockResolvedValue(
 				mock<InstalledPackages>({ packageName: PACKAGE_NAME, installedVersion: '2.0.0' }),
 			);
 		});
