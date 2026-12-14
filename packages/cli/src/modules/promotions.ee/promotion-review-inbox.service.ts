@@ -9,6 +9,7 @@ import {
 	type PromotionReviewRemoteError,
 	type PromotionReviewState,
 	promotionReviewTabSchema,
+	isoDateTime,
 } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
@@ -659,8 +660,8 @@ const toPublicItem = ({
 const cursorSchema = z
 	.object({
 		state: promotionReviewTabSchema,
-		updatedAt: z.string().datetime(),
-		id: z.string().uuid(),
+		updatedAt: isoDateTime(),
+		id: z.guid(),
 	})
 	.strict();
 type ReviewCursor = z.infer<typeof cursorSchema>;

@@ -31,6 +31,9 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
 jobs:
   populate-cloud-with-releases:
     name: Populate cloud databases with new release

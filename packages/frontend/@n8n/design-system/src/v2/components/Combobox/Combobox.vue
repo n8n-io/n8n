@@ -170,7 +170,7 @@ function warnInvalidItem(message: string, item: ComboboxItem) {
 	}
 
 	// eslint-disable-next-line no-console
-	console.warn(`[N8nCombobox2] ${message}`, item);
+	console.warn(`[N8nCombobox] ${message}`, item);
 }
 
 function normaliseOption(item: ComboboxOptionBase): ComboboxOptionBase | undefined {

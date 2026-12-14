@@ -3246,7 +3246,7 @@ describe('Missing dependencies of an Apply', () => {
 		]);
 	});
 
-	it('lists a missing credential of a project that this instance lacks by the scope to create projects', async () => {
+	it('lists a missing credential of a project that this instance lacks as outside the access of a project Apply', async () => {
 		const credential = await saveHeaderCredential('CRM key', beta);
 		await shareCredentialWithProjects(credential, [alpha]);
 		const workflow = await createWorkflow(
@@ -3265,29 +3265,19 @@ describe('Missing dependencies of an Apply', () => {
 			consumers: usedBy(workflow),
 		};
 
-		// A user who can create projects can create the owner project, then the credential.
-		const withScope = await expectBlocked(await createAlphaApplier(['project:create']), workflow);
+		// A project Apply does not create the owner project, so the scope to create projects does
+		// not help. Every user can only continue without the credential.
+		const withScope = await createAlphaApplier(['project:create']);
+		for (const applier of [withScope, await createAlphaApplier()]) {
+			const blocked = await expectBlocked(applier, workflow);
 
-		expect(withScope.missingDependencies).toEqual([
-			{ ...entry, group: 'needs-action', accessible: true, blocking: true },
-		]);
-		expect(withScope.missingBindings).toEqual([
-			expect.objectContaining({
-				kind: 'credential',
-				sourceId: credential.id,
-				ownerProject: { id: beta.id, name: beta.name },
-			}),
-		]);
-
-		const applier = await createAlphaApplier();
-		const withoutScope = await expectBlocked(applier, workflow);
-
-		// The other users can only continue without it.
-		expect(withoutScope.missingDependencies).toEqual([
-			{ ...entry, group: 'outside-access', accessible: false, blocking: false },
-		]);
-		expect(withoutScope).toMatchObject({ missingBindings: [], conflicts: [] });
-		expectNotNamed(beta, ...(await readPreviewAndBlocked(applier, workflow)));
+			expect(blocked.missingDependencies).toEqual([
+				{ ...entry, group: 'outside-access', accessible: false, blocking: false },
+			]);
+			expect(blocked).toMatchObject({ missingBindings: [], conflicts: [] });
+		}
+		// Without a binding, the user who can create projects does not learn the owner project.
+		expectNotNamed(beta, ...(await readPreviewAndBlocked(withScope, workflow)));
 	});
 
 	it('lists a missing credential outside the access of the user for an Apply of the whole instance', async () => {

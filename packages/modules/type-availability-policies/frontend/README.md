@@ -67,13 +67,6 @@ reads the list again after each add, also when the admin closed the dialog befor
 list again. If the first list read fails, the page shows the Global section only. A later read that
 fails keeps the last list, and a read that ends after a newer one is ignored.
 
-The project policy pages show only when the env feature flag `N8N_ENV_FEAT_PROJECT_POLICIES` is
-`true`. The backend sends it in `envFeatureFlags` with the other `N8N_ENV_FEAT_` flags, and
-`canManageProjectPolicies` reads it. When it is off, the landing page shows the Global section
-only, the instance policy page has no Projects column, and the project pages send the admin back to
-the entry page. Project policies that exist still apply, and the restriction callouts still name
-them.
-
 The "All projects" row of the landing page opens the Project policies overview at
 `security/node-and-credential-policies/project-policies`. It lists the instance row and every team
 project from the same `GET /project-policies` response, with the effective counts of each. Each
@@ -92,10 +85,9 @@ access again, and a read that ends after a newer one is ignored.
 The tables of the admin page let the admin select rows and act on them with
 `PolicySelectionBar`. The bar does not know the scope of the policy, so the project page can use it
 too. A selection stays in its tab and is kept across a page change, a search and a filter. The
-table draws its own checkbox column, because the select column of `N8nDataTableServer` has no
-accessible names. The checkbox in the header of that column selects the rows of the current page.
-The "Select all" button above the table selects the rows of every page that the search and the
-filter show.
+tables use the select column of `N8nDataTableServer`. The checkbox in the header of that column
+selects the rows of the current page. When they are all selected, the select-all row of the table
+offers to select the rows of every page that the search and the filter show.
 `useInstanceTypeAccess(kind).changeAccessMany` leaves out the read-only types and the types that
 already have the access. A bulk restriction asks once, through the review store, for all the types
 that workflows use.

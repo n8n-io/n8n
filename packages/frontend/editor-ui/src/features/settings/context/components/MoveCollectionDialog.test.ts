@@ -22,6 +22,15 @@ vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError, showMessage }),
 }));
 
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
+	useRouter: () => ({
+		resolve: ({ params }: { params: { projectId: string; agentId: string } }) => ({
+			href: `/projects/${params.projectId}/agents/${params.agentId}`,
+		}),
+	}),
+}));
+
 // N8nDialog teleports out of the tree (Reka UI's DialogPortal), so replace it with a
 // render-inline pass-through that keeps the header and the close button of the title row.
 vi.mock('@n8n/design-system', async () => {
@@ -202,6 +211,9 @@ describe('MoveCollectionDialog', () => {
 		expect(await view.findByTestId('collection-move-agents-warning')).toHaveTextContent(
 			'1 agent outside Ops uses this collection and will stop using it: Support bot.',
 		);
+		const link = view.getByRole('link', { name: 'Support bot' });
+		expect(link).toHaveAttribute('href', '/projects/darwin/agents/agent-1');
+		expect(link).toHaveAttribute('target', '_blank');
 
 		await waitFor(() => expect(view.getByTestId('collection-move-confirm')).toBeEnabled());
 		await userEvent.click(view.getByTestId('collection-move-confirm'));
@@ -241,6 +253,40 @@ describe('MoveCollectionDialog', () => {
 				.getAllByRole('listitem')
 				.map((item) => item.textContent?.trim()),
 		).toEqual(['A,', 'B,', 'C,', 'D,', 'E,', 'F']);
+		expect(
+			within(list)
+				.getAllByRole('link')
+				.map((link) => link.getAttribute('href')),
+		).toEqual([
+			'/projects/darwin/agents/agent-1',
+			'/projects/darwin/agents/agent-2',
+			'/projects/darwin/agents/agent-3',
+			'/projects/darwin/agents/agent-4',
+			'/projects/darwin/agents/agent-5',
+			'/projects/darwin/agents/agent-6',
+		]);
+	});
+
+	it('links each inline name to its agent, also when two agents have the same name', async () => {
+		const view = setup();
+		collectionsStore.getMovePreview.mockResolvedValue(
+			preview({ agents: agentsNamed(['Support bot', 'Support bot', 'Billing']) }),
+		);
+
+		await selectDestination(view, 'Ops');
+
+		expect(await view.findByTestId('collection-move-agents-warning')).toHaveTextContent(
+			'3 agents outside Ops use this collection and will stop using it: Support bot, Support bot, Billing.',
+		);
+		expect(
+			view
+				.getAllByTestId('collection-move-agents-link')
+				.map((link) => [link.textContent?.trim(), link.getAttribute('href')]),
+		).toEqual([
+			['Support bot', '/projects/darwin/agents/agent-1'],
+			['Support bot', '/projects/darwin/agents/agent-2'],
+			['Billing', '/projects/darwin/agents/agent-3'],
+		]);
 	});
 
 	it('refuses a destination that has a collection with the same name', async () => {

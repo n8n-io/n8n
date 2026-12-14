@@ -7,7 +7,7 @@
 
 import { realpathSync } from 'fs';
 import * as path from 'path';
-import type { ZodSchema, ZodIssue } from 'zod';
+import type { ZodSchema, ZodIssue } from 'zod/v3';
 
 // Import all schema helpers for factory function support
 import * as schemaHelpers from './schema-helpers';
