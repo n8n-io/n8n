@@ -168,9 +168,59 @@ describe('useSetupPanelActions', () => {
 		building.value = false;
 		await expect(actions.flushPendingApplies()).resolves.toBe(failed ? 'error' : 'applied');
 		expect(actions.isApplying.value).toBe(false);
+		expect(actions.pendingApplyCount.value).toBe(0);
 		expect(actions.getPendingCredential(credentialItem.id)).toEqual(
 			failed ? credential : undefined,
 		);
+	});
+
+	it('applies a saved choice that loads after the panel opens', async () => {
+		const cached = ref<Record<string, unknown>>();
+		const metadataStore: SetupPanelMetadataStore = {
+			getThreadMetadata: () => cached.value,
+			setThreadMetadata: (metadata) => (cached.value = metadata),
+			updateThreadMetadata: vi.fn(async () => {}),
+			fetchThreadMetadata: async () => cached.value,
+		};
+		mockedStore(useCredentialsStore).getCredentialById = vi.fn().mockReturnValue(credential);
+		const { actions, updateWorkflow } = createHarness({ metadataStore });
+		await nextTick();
+
+		cached.value = {
+			[instanceAiSetupCredentialSelectionKey(credentialItem.id)]: {
+				selectionId: 'selection-1',
+				credentialType: 'slackApi',
+				credentialId: 'cred-1',
+				nodeNames: ['Slack'],
+			},
+		};
+		expect(actions.pendingApplyCount.value).toBe(1);
+
+		await vi.waitFor(() => expect(actions.pendingApplyCount.value).toBe(0));
+		expect(updateWorkflow).toHaveBeenCalledTimes(1);
+		expect(updateWorkflow.mock.calls[0][1].nodes[0].credentials.slackApi).toEqual(credential);
+	});
+
+	it('applies values queued during a running write after that write ends', async () => {
+		const { actions, building, updateWorkflow } = createHarness({ agentBuilding: true });
+		await actions.bindCredential(credentialItem, credential);
+		const saved = Promise.withResolvers<IWorkflowDb>();
+		updateWorkflow.mockReturnValueOnce(saved.promise);
+		building.value = false;
+		await vi.waitFor(() => expect(updateWorkflow).toHaveBeenCalledTimes(1));
+
+		building.value = true;
+		await nextTick();
+		await expect(actions.applyParameterValues('Slack', { channel: '#general' })).resolves.toBe(
+			'queued',
+		);
+		building.value = false;
+		await nextTick();
+		saved.resolve(makeWorkflow({ versionId: 'v2', checksum: 'c2' }));
+
+		await vi.waitFor(() => expect(actions.pendingApplyCount.value).toBe(0));
+		expect(updateWorkflow).toHaveBeenCalledTimes(2);
+		expect(updateWorkflow.mock.calls[1][1].nodes[0].parameters).toEqual({ channel: '#general' });
 	});
 
 	beforeEach(() => {
@@ -349,6 +399,8 @@ describe('useSetupPanelActions', () => {
 		await expect(actions.bindCredential(credentialItem, credential)).resolves.toBe('conflict');
 		expect(updateWorkflow).toHaveBeenCalledTimes(2);
 		expect(onSaved).not.toHaveBeenCalled();
+		expect(actions.pendingApplyCount.value).toBe(0);
+		expect(actions.getPendingCredential(credentialItem.id)).toEqual(credential);
 	});
 
 	it('returns error when the workflow fetch fails', async () => {

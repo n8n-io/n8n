@@ -201,6 +201,10 @@ export function useSetupPanelActions(options: {
 	const credentialSaves = new Map<string, Promise<void>>();
 	const pendingParameterApplies = shallowReactive(new Map<string, SetupParameterChange[]>());
 	const applyingDeltas = shallowReactive(new Map<NodesDelta, string>());
+	/** Choices whose last write failed. They stay saved for the agent and the next flush. */
+	const failedSelectionIds = shallowReactive(new Set<string>());
+	/** A flush that a running write blocked runs again when the write ends. */
+	let flushAfterWrite = false;
 	const savedCredentialBinds = computed(() => {
 		const workflowId = toValue(options.workflowId);
 		if (!workflowId) return [];
@@ -264,10 +268,12 @@ export function useSetupPanelActions(options: {
 			.filter(({ item }) => item.nodeBindings?.length);
 	}
 
-	/** Choices for absent services stay saved without blocking the current workflow. */
+	/** Choices for absent services and failed choices stay saved without blocking the current workflow. */
 	const pendingApplyCount = computed(() => {
 		const nodes = toValue(options.workflowNodes);
-		const binds = savedCredentialBinds.value;
+		const binds = savedCredentialBinds.value.filter(
+			({ selectionId }) => !failedSelectionIds.has(selectionId),
+		);
 		return (
 			(nodes ? resolveCredentialBinds(binds, nodes).length : binds.length) +
 			pendingParameterApplies.size
@@ -432,7 +438,7 @@ export function useSetupPanelActions(options: {
 	 * (another writer landed in between) refetches, re-applies and retries
 	 * once; a second conflict gives up.
 	 */
-	async function patchWorkflowNodes(
+	async function writeWorkflowNodes(
 		workflowId: string,
 		delta: NodesDelta,
 	): Promise<SetupPanelApplyResult> {
@@ -539,6 +545,21 @@ export function useSetupPanelActions(options: {
 		}
 	}
 
+	async function patchWorkflowNodes(
+		workflowId: string,
+		delta: NodesDelta,
+	): Promise<SetupPanelApplyResult> {
+		const result = await writeWorkflowNodes(workflowId, delta);
+		if (result === 'error' || result === 'conflict') {
+			for (const { selectionId } of delta.credentialBinds) failedSelectionIds.add(selectionId);
+		}
+		if (flushAfterWrite) {
+			flushAfterWrite = false;
+			flushAndReport();
+		}
+		return result;
+	}
+
 	/**
 	 * Binds a credential to every node the item covers. While the agent builds,
 	 * the bind queues instead (latest wins per item) — this is also the
@@ -624,15 +645,22 @@ export function useSetupPanelActions(options: {
 	async function flushPendingApplies(): Promise<SetupPanelApplyResult | undefined> {
 		// The lock rule holds for manual flushes too — the queue stays intact.
 		if (toValue(options.isAgentBuilding)) return undefined;
-		if (savedCredentialBinds.value.length === 0 && pendingParameterApplies.size === 0)
-			return undefined;
+		// A choice that is still saving applies through its own write.
+		const credentialBinds = savedCredentialBinds.value.filter(
+			({ item }) => !credentialSaves.has(item.id),
+		);
+		if (credentialBinds.length === 0 && pendingParameterApplies.size === 0) return undefined;
 		const workflowId = toValue(options.workflowId);
-		if (!workflowId || [...applyingDeltas.values()].includes(workflowId)) return undefined;
+		if (!workflowId) return undefined;
+		if ([...applyingDeltas.values()].includes(workflowId)) {
+			flushAfterWrite = true;
+			return undefined;
+		}
 		if (workflowId !== queuedWorkflowId) {
 			pendingParameterApplies.clear();
 		}
 		const delta: NodesDelta = {
-			credentialBinds: savedCredentialBinds.value,
+			credentialBinds,
 			parameterApplies: [...pendingParameterApplies.entries()].map(([nodeName, changes]) => ({
 				nodeName,
 				changes,
@@ -642,18 +670,24 @@ export function useSetupPanelActions(options: {
 		return await patchWorkflowNodes(workflowId, delta);
 	}
 
+	function flushAndReport() {
+		const workflowId = toValue(options.workflowId);
+		if (!workflowId) return;
+		void flushPendingApplies().then((result) => {
+			if (result) options.onFlushResult?.(result, workflowId);
+		});
+	}
+
 	watch(
 		[
 			() => toValue(options.workflowId),
 			() => toValue(options.isAgentBuilding),
 			() => toValue(options.savedWorkflowChecksum),
+			// Saved choices can load after the panel opens.
+			() => savedCredentialBinds.value.map(({ selectionId }) => selectionId).join(),
 		],
 		([workflowId, building]) => {
-			if (!building && workflowId) {
-				void flushPendingApplies().then((result) => {
-					if (result) options.onFlushResult?.(result, workflowId);
-				});
-			}
+			if (!building && workflowId) flushAndReport();
 		},
 		{ immediate: true },
 	);
