@@ -16,7 +16,7 @@ import type { MigrationContext, ReversibleMigration } from '../migration-types';
  *
  * Compatible with SQLite and PostgreSQL.
  */
-export class AddChangeLocaleScopeToCustomRoles1796905405604 implements ReversibleMigration {
+export class AddChangeLocaleScopeToCustomRoles1797244889104 implements ReversibleMigration {
 	async up({ escape, runQuery }: MigrationContext) {
 		const scopeTable = escape.tableName('scope');
 		const scopeSlug = escape.columnName('slug');

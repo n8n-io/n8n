@@ -9,7 +9,7 @@ import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
-const MIGRATION_NAME = 'AddChangeLocaleScopeToCustomRoles1796905405604';
+const MIGRATION_NAME = 'AddChangeLocaleScopeToCustomRoles1797244889104';
 
 const CHANGE_LOCALE = 'user:changeLocale';
 
