@@ -12047,6 +12047,7 @@
 	"agents.builder.skills.import.tooManyReferences": "The skill folder has too many reference files.",
 	"agents.builder.skills.import.referenceTooLarge": "A skill file is too large. Reduce its size and try again.",
 	"agents.builder.skills.import.referencesTooLarge": "Skill files contain too much data. Remove some files and try again.",
+	"agents.builder.skills.import.invalidScript": "Can’t import {path}. Save the script as UTF-8 text without null characters and try again.",
 	"agents.builder.skills.import.invalidZip": "Could not read the ZIP file. Make sure that it is a valid ZIP file without a password, then upload it again.",
 	"agents.builder.skills.import.zipMissingSkillFile": "The ZIP file has no SKILL.md. Put a SKILL.md file in each skill folder, then upload the ZIP again.",
 	"agents.builder.skills.import.zipTooLarge": "The ZIP file is too large. Remove the files that the skills do not need, then upload it again.",

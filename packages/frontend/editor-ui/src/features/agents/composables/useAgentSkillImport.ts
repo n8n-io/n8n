@@ -127,7 +127,9 @@ export function useAgentSkillImport() {
 			}
 			seenPaths.add(relativePath);
 
-			const content = await readFileText(entry.file);
+			const content = relativePath.startsWith('scripts/')
+				? await readScriptText(entry.file, relativePath)
+				: await readFileText(entry.file);
 			if (content.length > AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH) {
 				throw new AgentSkillImportError('agents.builder.skills.import.referenceTooLarge');
 			}
@@ -339,6 +341,20 @@ function normalizePath(path: string): string {
 
 function isMarkdownPath(path: string): boolean {
 	return path.endsWith('.md') || path.endsWith('.markdown');
+}
+
+async function readScriptText(file: File, path: string): Promise<string> {
+	const bytes = await readFileBytes(file);
+	let content: string;
+	try {
+		content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+	} catch {
+		throw new AgentSkillImportError('agents.builder.skills.import.invalidScript', { path });
+	}
+	if (content.includes('\0')) {
+		throw new AgentSkillImportError('agents.builder.skills.import.invalidScript', { path });
+	}
+	return content;
 }
 
 async function readFileText(file: File): Promise<string> {

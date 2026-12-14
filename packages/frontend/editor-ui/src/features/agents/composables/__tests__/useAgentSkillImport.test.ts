@@ -74,6 +74,20 @@ describe('useAgentSkillImport', () => {
 			]);
 		});
 
+		it.each([
+			['invalid UTF-8', new Uint8Array([0x80])],
+			['a null character', strToU8('a\0b')],
+		] as const)('names the script that contains %s', async (_, bytes) => {
+			const zip = zipSync({
+				'brand/SKILL.md': strToU8(skillMarkdown('brand')),
+				'brand/scripts/check.py': bytes,
+			});
+			const error = await importError(new File([zip], 'brand.zip'));
+			expect(error.i18nKey).toBe('agents.builder.skills.import.invalidScript');
+			expect(error.skillPath).toBe('brand/SKILL.md');
+			expect(error.interpolate).toEqual({ path: 'scripts/check.py' });
+		});
+
 		it('names the SKILL.md of the skill that cannot be imported', async () => {
 			const error = await importError(
 				zipFile({
