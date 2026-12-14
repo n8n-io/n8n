@@ -213,7 +213,7 @@ export class InstanceAiOnboardingService {
 		if (request.kind !== 'questions') {
 			throw new BadRequestError('The onboarding card takes answers of kind "questions"');
 		}
-		const row = await this.pendingConfirmationRepo.claim(requestId, userId);
+		const row = await this.pendingConfirmationRepo.claim(requestId, userId, {});
 		if (!row?.toolCallId) return undefined;
 
 		const metadata = await this.memoryService.getThreadMetadata(userId, row.threadId);
@@ -362,8 +362,8 @@ export class InstanceAiOnboardingService {
 			// must find the row. No expiry: nothing could revive the card after a timeout.
 			// ponytail: kind 'inline' (no checkpoint) because the column CHECK allows only 'inline' and
 			// 'suspended'; a 'seeded' kind needs a migration. The prefix above is the real marker.
-			await this.pendingConfirmationRepo.save(
-				this.pendingConfirmationRepo.create({
+			await this.pendingConfirmationRepo.createConfirmation(
+				{
 					requestId,
 					threadId,
 					userId: turn.userId,
@@ -372,7 +372,8 @@ export class InstanceAiOnboardingService {
 					messageGroupId,
 					toolCallId,
 					expiresAt: null,
-				}),
+				},
+				{},
 			);
 		}
 		for (const event of events) this.eventBus.publish(threadId, event);

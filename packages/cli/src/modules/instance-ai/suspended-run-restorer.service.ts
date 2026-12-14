@@ -121,7 +121,7 @@ export class SuspendedRunRestorer {
 	): Promise<InstanceAiConfirmResponse | null> {
 		let orphan: Awaited<ReturnType<OrphanConfirmationStore['claim']>>;
 		try {
-			orphan = await this.pendingConfirmationRepo.claim(requestId, userId);
+			orphan = await this.pendingConfirmationRepo.claim(requestId, userId, {});
 		} catch (error: unknown) {
 			this.logger.warn('Failed to claim orphaned pending confirmation', {
 				requestId,

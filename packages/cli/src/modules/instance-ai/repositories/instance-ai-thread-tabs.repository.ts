@@ -1,19 +1,32 @@
 import type { AssistantThreadTabsState } from '@n8n/api-types';
-import { BaseRepository, TransactionRunner } from '@n8n/db';
+import { BaseRepository, type OperationContext, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
 import { InstanceAiThreadTabs } from '../entities/instance-ai-thread-tabs.entity';
 
-@Service()
-export class InstanceAiThreadTabsRepository extends BaseRepository<InstanceAiThreadTabs> {
+class InstanceAiThreadTabsTable extends BaseRepository<InstanceAiThreadTabs> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(InstanceAiThreadTabs, dataSource.manager, transactionRunner);
 	}
+}
+
+@Service()
+export class InstanceAiThreadTabsRepository {
+	private readonly table: InstanceAiThreadTabsTable;
+
+	constructor(
+		dataSource: DataSource,
+		private readonly transactionRunner: TransactionRunner,
+	) {
+		this.table = new InstanceAiThreadTabsTable(dataSource, transactionRunner);
+	}
 
 	/** The stored tabs of this user in this thread, as saved. `null` when none are stored. */
-	async findState(threadId: string, userId: string): Promise<unknown> {
-		const row = await this.findOne({ where: { threadId, userId }, select: ['state'] });
+	async findState(threadId: string, userId: string, ctx: OperationContext): Promise<unknown> {
+		const row = await this.table
+			.managerFor(ctx)
+			.findOne(InstanceAiThreadTabs, { where: { threadId, userId }, select: ['state'] });
 		return row?.state ?? null;
 	}
 
@@ -22,8 +35,14 @@ export class InstanceAiThreadTabsRepository extends BaseRepository<InstanceAiThr
 		threadId: string,
 		userId: string,
 		state: AssistantThreadTabsState,
+		ctx: OperationContext,
 	): Promise<void> {
-		await this.upsert({ threadId, userId, state, updatedAt: new Date() }, ['threadId', 'userId']);
+		await this.table
+			.managerFor(ctx)
+			.upsert(InstanceAiThreadTabs, { threadId, userId, state, updatedAt: new Date() }, [
+				'threadId',
+				'userId',
+			]);
 	}
 
 	/**
@@ -34,10 +53,11 @@ export class InstanceAiThreadTabsRepository extends BaseRepository<InstanceAiThr
 		threadId: string,
 		userId: string,
 		update: (stored: unknown) => AssistantThreadTabsState | null,
+		ctx: OperationContext,
 	): Promise<void> {
-		await this.runInTransaction({}, async (manager) => {
-			const repository = manager.getRepository(InstanceAiThreadTabs);
-			const row = await repository.findOne({
+		await this.transactionRunner.run(ctx, async (txCtx) => {
+			const manager = this.table.managerFor(txCtx);
+			const row = await manager.findOne(InstanceAiThreadTabs, {
 				where: { threadId, userId },
 				select: ['state'],
 				lock:
@@ -47,10 +67,11 @@ export class InstanceAiThreadTabsRepository extends BaseRepository<InstanceAiThr
 			});
 			const state = update(row?.state ?? null);
 			if (state === null) return;
-			await repository.upsert({ threadId, userId, state, updatedAt: new Date() }, [
-				'threadId',
-				'userId',
-			]);
+			await manager.upsert(
+				InstanceAiThreadTabs,
+				{ threadId, userId, state, updatedAt: new Date() },
+				['threadId', 'userId'],
+			);
 		});
 	}
 }

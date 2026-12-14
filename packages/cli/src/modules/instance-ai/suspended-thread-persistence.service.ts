@@ -1,22 +1,18 @@
 import type { Logger } from '@n8n/backend-common';
 import type { InstanceAiConfig } from '@n8n/config';
-import type { DeepPartial } from '@n8n/typeorm';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 
-import type { InstanceAiPendingConfirmation } from './entities/instance-ai-pending-confirmation.entity';
+import type { InstanceAiPendingConfirmationRepository } from './repositories/instance-ai-pending-confirmation.repository';
 
 /**
  * The slice of the pending-confirmation repository this service writes to.
  * Kept narrow so callers (and tests) see exactly which persistence operations
  * are used, and so tests can pass a plain typed mock instead of the full repo.
  */
-export interface PendingConfirmationStore {
-	create(entityLike: DeepPartial<InstanceAiPendingConfirmation>): InstanceAiPendingConfirmation;
-	save(entity: InstanceAiPendingConfirmation): Promise<InstanceAiPendingConfirmation>;
-	deleteByRequestId(requestId: string): Promise<number>;
-	deleteByThreadId(threadId: string): Promise<number>;
-	deleteExpired(now: Date): Promise<number>;
-}
+export type PendingConfirmationStore = Pick<
+	InstanceAiPendingConfirmationRepository,
+	'createConfirmation' | 'deleteByRequestId' | 'deleteByThreadId' | 'deleteExpired'
+>;
 
 export interface SuspendedThreadPersistenceServiceOptions {
 	logger: Logger;
@@ -52,7 +48,7 @@ export class SuspendedThreadPersistenceService {
 
 	async pruneStalePendingConfirmations(now: number): Promise<void> {
 		try {
-			const count = await this.pendingConfirmationRepo.deleteExpired(new Date(now));
+			const count = await this.pendingConfirmationRepo.deleteExpired(new Date(now), {});
 			if (count === 0) {
 				this.logger.debug('No stale Instance AI pending confirmations to drop');
 				return;
@@ -89,8 +85,8 @@ export class SuspendedThreadPersistenceService {
 		checkpointKey?: string;
 	}): Promise<void> {
 		try {
-			await this.pendingConfirmationRepo.save(
-				this.pendingConfirmationRepo.create({
+			await this.pendingConfirmationRepo.createConfirmation(
+				{
 					requestId: params.requestId,
 					threadId: params.threadId,
 					userId: params.userId,
@@ -100,7 +96,8 @@ export class SuspendedThreadPersistenceService {
 					toolCallId: params.toolCallId ?? null,
 					checkpointKey: params.checkpointKey ?? null,
 					expiresAt: this.computePendingConfirmationExpiresAt(),
-				}),
+				},
+				{},
 			);
 		} catch (error: unknown) {
 			this.logger.warn('Failed to persist pending confirmation', {
@@ -114,7 +111,7 @@ export class SuspendedThreadPersistenceService {
 
 	async dropPendingConfirmation(requestId: string): Promise<void> {
 		try {
-			await this.pendingConfirmationRepo.deleteByRequestId(requestId);
+			await this.pendingConfirmationRepo.deleteByRequestId(requestId, {});
 		} catch (error: unknown) {
 			this.logger.warn('Failed to drop pending confirmation', {
 				requestId,
@@ -125,7 +122,7 @@ export class SuspendedThreadPersistenceService {
 
 	async dropPendingConfirmationsForThread(threadId: string): Promise<void> {
 		try {
-			await this.pendingConfirmationRepo.deleteByThreadId(threadId);
+			await this.pendingConfirmationRepo.deleteByThreadId(threadId, {});
 		} catch (error: unknown) {
 			this.logger.warn('Failed to drop pending confirmations for thread', {
 				threadId,

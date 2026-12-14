@@ -1,12 +1,39 @@
+import { BaseRepository, type OperationContext, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, In, IsNull, LessThan, MoreThanOrEqual, Or, Repository } from '@n8n/typeorm';
+import { DataSource, In, IsNull, LessThan, MoreThanOrEqual, Or } from '@n8n/typeorm';
 
 import { InstanceAiPendingConfirmation } from '../entities/instance-ai-pending-confirmation.entity';
 
+class InstanceAiPendingConfirmationTable extends BaseRepository<InstanceAiPendingConfirmation> {
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		super(InstanceAiPendingConfirmation, dataSource.manager, transactionRunner);
+	}
+}
+
+export type NewInstanceAiPendingConfirmation = Pick<
+	InstanceAiPendingConfirmation,
+	'requestId' | 'threadId' | 'userId' | 'kind' | 'runId' | 'expiresAt'
+> &
+	Partial<Pick<InstanceAiPendingConfirmation, 'messageGroupId' | 'toolCallId' | 'checkpointKey'>>;
+
 @Service()
-export class InstanceAiPendingConfirmationRepository extends Repository<InstanceAiPendingConfirmation> {
-	constructor(dataSource: DataSource) {
-		super(InstanceAiPendingConfirmation, dataSource.manager);
+export class InstanceAiPendingConfirmationRepository {
+	private readonly table: InstanceAiPendingConfirmationTable;
+
+	constructor(
+		dataSource: DataSource,
+		private readonly transactionRunner: TransactionRunner,
+	) {
+		this.table = new InstanceAiPendingConfirmationTable(dataSource, transactionRunner);
+	}
+
+	async createConfirmation(
+		values: NewInstanceAiPendingConfirmation,
+		ctx: OperationContext,
+	): Promise<InstanceAiPendingConfirmation> {
+		const manager = this.table.managerFor(ctx);
+		const confirmation = manager.create(InstanceAiPendingConfirmation, values);
+		return await manager.save(InstanceAiPendingConfirmation, confirmation);
 	}
 
 	/**
@@ -21,16 +48,17 @@ export class InstanceAiPendingConfirmationRepository extends Repository<Instance
 	async claim(
 		requestId: string,
 		userId: string,
+		ctx: OperationContext,
 	): Promise<InstanceAiPendingConfirmation | undefined> {
-		return await this.manager.transaction(async (manager) => {
-			const repo = manager.getRepository(InstanceAiPendingConfirmation);
+		return await this.transactionRunner.run(ctx, async (txCtx) => {
+			const manager = this.table.managerFor(txCtx);
 			const now = new Date();
 			const liveWhere = {
 				requestId,
 				userId,
 				expiresAt: Or(IsNull(), MoreThanOrEqual(now)),
 			};
-			const row = await repo.findOne({
+			const row = await manager.findOne(InstanceAiPendingConfirmation, {
 				where: liveWhere,
 				...(manager.connection.options.type === 'postgres'
 					? { lock: { mode: 'pessimistic_write' as const } }
@@ -38,30 +66,38 @@ export class InstanceAiPendingConfirmationRepository extends Repository<Instance
 			});
 			if (!row) return undefined;
 
-			const result = await repo.delete(liveWhere);
+			const result = await manager.delete(InstanceAiPendingConfirmation, liveWhere);
 			if (result.affected === 0) return undefined;
 			return row;
 		});
 	}
 
 	/** Drop a confirmation regardless of owner — for thread/run-level teardown. */
-	async deleteByRequestId(requestId: string): Promise<number> {
-		const result = await this.delete({ requestId });
+	async deleteByRequestId(requestId: string, ctx: OperationContext): Promise<number> {
+		const result = await this.table
+			.managerFor(ctx)
+			.delete(InstanceAiPendingConfirmation, { requestId });
 		return result.affected ?? 0;
 	}
 
-	async deleteByThreadId(threadId: string): Promise<number> {
-		const result = await this.delete({ threadId });
+	async deleteByThreadId(threadId: string, ctx: OperationContext): Promise<number> {
+		const result = await this.table
+			.managerFor(ctx)
+			.delete(InstanceAiPendingConfirmation, { threadId });
 		return result.affected ?? 0;
 	}
 
-	async deleteByRunId(runId: string): Promise<number> {
-		const result = await this.delete({ runId });
+	async deleteByRunId(runId: string, ctx: OperationContext): Promise<number> {
+		const result = await this.table
+			.managerFor(ctx)
+			.delete(InstanceAiPendingConfirmation, { runId });
 		return result.affected ?? 0;
 	}
 
-	async deleteExpired(now: Date): Promise<number> {
-		const result = await this.delete({ expiresAt: LessThan(now) });
+	async deleteExpired(now: Date, ctx: OperationContext): Promise<number> {
+		const result = await this.table
+			.managerFor(ctx)
+			.delete(InstanceAiPendingConfirmation, { expiresAt: LessThan(now) });
 		return result.affected ?? 0;
 	}
 
@@ -73,20 +109,36 @@ export class InstanceAiPendingConfirmationRepository extends Repository<Instance
 	 * Rows with a null `expiresAt` (timeout disabled) — and a missing row — are
 	 * not expired.
 	 */
-	async isPastExpiry(requestId: string, userId: string, now: Date): Promise<boolean> {
-		const count = await this.count({ where: { requestId, userId, expiresAt: LessThan(now) } });
+	async isPastExpiry(
+		requestId: string,
+		userId: string,
+		now: Date,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		const count = await this.table.managerFor(ctx).count(InstanceAiPendingConfirmation, {
+			where: { requestId, userId, expiresAt: LessThan(now) },
+		});
 		return count > 0;
 	}
 
-	async findByThreadId(threadId: string): Promise<InstanceAiPendingConfirmation[]> {
-		return await this.find({ where: { threadId } });
+	async findByThreadId(
+		threadId: string,
+		ctx: OperationContext,
+	): Promise<InstanceAiPendingConfirmation[]> {
+		return await this.table
+			.managerFor(ctx)
+			.find(InstanceAiPendingConfirmation, { where: { threadId } });
 	}
 
 	/** Of the given request IDs, return those still actionable (row exists and
 	 *  not past `expiresAt`). The complement is treated as expired by the UI. */
-	async findLiveRequestIds(requestIds: string[], now: Date): Promise<Set<string>> {
+	async findLiveRequestIds(
+		requestIds: string[],
+		now: Date,
+		ctx: OperationContext,
+	): Promise<Set<string>> {
 		if (requestIds.length === 0) return new Set();
-		const rows = await this.find({
+		const rows = await this.table.managerFor(ctx).find(InstanceAiPendingConfirmation, {
 			where: {
 				requestId: In(requestIds),
 				expiresAt: Or(IsNull(), MoreThanOrEqual(now)),
