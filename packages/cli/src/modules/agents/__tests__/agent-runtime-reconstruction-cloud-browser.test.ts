@@ -323,7 +323,9 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 
 		await reconstruct(service);
 
-		expect(attachedToolNames()).toEqual(expect.arrayContaining([...withoutBrowser, 'browser_start_session']));
+		expect(attachedToolNames()).toEqual(
+			expect.arrayContaining([...withoutBrowser, 'browser_start_session']),
+		);
 		expect(attachedToolNames()).toHaveLength(withoutBrowser.length + 1);
 		expect(deferredToolNames()).toContain('browser_navigate');
 	});

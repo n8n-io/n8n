@@ -1,3 +1,4 @@
+import { nodeNameToToolName } from 'n8n-workflow';
 import { z, type ZodError } from 'zod';
 
 import { isDraftAgentConfig } from './agent-config-lifecycle';
@@ -1193,7 +1194,7 @@ export function findReservedToolCatalogNameCollisions(
 				? tool.id
 				: tool.type === 'workflow'
 					? sanitizeAgentToolName(tool.name ?? tool.workflow)
-					: tool.name;
+					: nodeNameToToolName(tool.name);
 		if (RESERVED_TOOL_CATALOG_NAMES.has(name)) {
 			collisions.push({ index, toolType: tool.type, name });
 		}

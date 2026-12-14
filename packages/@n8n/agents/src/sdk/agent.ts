@@ -192,9 +192,13 @@ export class BackgroundTasksTimeoutError extends Error {
  * Returned by `Agent.snapshot` for testing and debugging purposes.
  */
 export interface McpRegistrationOptions {
-	/** Defer this client's tools into the tool catalog instead of loading them eagerly. */
+	/**
+	 * Register this client's tools as deferred instead of loading them eagerly.
+	 * Pair with `.toolDeferral({ mode: 'tool-catalog' })` to expose them through
+	 * the tool catalog; otherwise they follow the agent's configured deferral mode.
+	 */
 	deferred?: boolean;
-	/** Tool group name for deferred MCP tools. Defaults to each tool's MCP server name. */
+	/** Tool group name for deferred MCP tools in the tool catalog. Defaults to each tool's MCP server name. */
 	group?: string;
 	/** One-line description of this MCP server's tools in the tool catalog. */
 	groupDescription?: string;

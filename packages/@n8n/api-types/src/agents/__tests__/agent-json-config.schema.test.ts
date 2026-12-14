@@ -699,6 +699,15 @@ describe('AgentJsonConfigSchema — vectorStores', () => {
 							nodeParameters: {},
 						},
 					},
+					{
+						type: 'node',
+						name: 'find tools',
+						node: {
+							nodeType: 'n8n-nodes-base.httpRequest',
+							nodeTypeVersion: 1,
+							nodeParameters: {},
+						},
+					},
 					{ type: 'custom', id: 'call_tool', enabled: false },
 					{ type: 'custom', id: 'safe_tool' },
 				],
@@ -707,6 +716,7 @@ describe('AgentJsonConfigSchema — vectorStores', () => {
 				{ index: 0, toolType: 'custom', name: 'find_tools' },
 				{ index: 1, toolType: 'workflow', name: 'call_tool' },
 				{ index: 2, toolType: 'node', name: 'call_tool' },
+				{ index: 3, toolType: 'node', name: 'find_tools' },
 			]);
 		});
 	});
