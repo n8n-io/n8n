@@ -1,0 +1,90 @@
+.github/scripts/docker/ai-gym-native-smoke-check.mjs
+  h_8a472ace01776f 1-43
+.github/workflows/docker-build-smoke.yml
+  h_8a472ace01776f 34
+knip.ts
+  h_8a472ace01776f 80-81
+packages/@n8n/config/src/configs/agents.config.ts
+  h_8a472ace01776f 45,125-128,131,135
+packages/@n8n/config/test/config.test.ts
+  h_8a472ace01776f 806
+packages/@n8n/instance-ai/evaluations/sim/README.md
+  h_8a472ace01776f 60-64
+packages/cli/package.json
+  h_8a472ace01776f 163
+packages/cli/scripts/ai-gym-build-before.mjs
+  h_8a472ace01776f 1-50
+packages/cli/scripts/ai-gym-compare.mjs
+  h_8a472ace01776f 1-3408
+packages/cli/scripts/ai-gym-demo/README.md
+  h_8a472ace01776f 4-5,28,31-32,40-46,53,59,62,64,103,118-121,125-127
+packages/cli/scripts/ai-gym-demo/gym-ts-wrapper.cjs
+  h_8a472ace01776f 2,4-5,22,25-27
+packages/cli/scripts/ai-gym-demo/gym-zig-wrapper.cjs
+  h_8a472ace01776f 1-6
+packages/cli/scripts/ai-gym-demo/lib.mjs
+  h_8a472ace01776f 2-3,115-116,141-198
+packages/cli/scripts/ai-gym-demo/preload.cjs
+  h_8a472ace01776f 51-59,110-121,125-127,129-130
+packages/cli/scripts/ai-gym-demo/run-cross-main.mjs
+  h_8a472ace01776f 23,197-198,223,228-231,234,239-242,501-510
+packages/cli/scripts/ai-gym-demo/run-demo.mjs
+  h_8a472ace01776f 3,20,42-44,151-152,319,388-402
+packages/cli/scripts/ai-gym-demo/serve.mjs
+  h_8a472ace01776f 4,25
+packages/cli/scripts/ai-gym-extract-linear-tools.mjs
+  h_8a472ace01776f 1-54
+packages/cli/scripts/ai-gym-multi-main.mjs
+  h_8a472ace01776f 1-298
+packages/cli/scripts/ai-gym-record-golden.mjs
+  h_8a472ace01776f 1-61
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  h_8a472ace01776f 165-188,631-645
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym-load-failure.test.ts
+  h_8a472ace01776f 1-165
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym-test-chat.test.ts
+  h_8a472ace01776f 1-691
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym.test.ts
+  h_8a472ace01776f 1-383
+packages/cli/src/modules/agents/simulation/__tests__/register-gym-simulation-backend.test.ts
+  h_8a472ace01776f 10,12,17,44,53,59-69
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym-test-chat.test.ts
+  h_8a472ace01776f 43,321
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym.test.ts
+  h_8a472ace01776f 5,10,13,60-62,64
+packages/cli/src/modules/agents/simulation/gym/agent-simulation-gym.ts
+  h_8a472ace01776f 4-6,14,30-31,33,39
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 38-47,107,165-167,235-237
+packages/cli/src/modules/agents/simulation/gym/packaged-ai-gym.ts
+  h_8a472ace01776f 1-381
+packages/cli/src/modules/agents/simulation/gym/register-gym-simulation-backend.ts
+  h_8a472ace01776f 8-9,12-15,21-22,25-26
+packages/cli/src/modules/agents/simulation/gym/ts-ai-gym.ts
+  h_8a472ace01776f 40-43,46,89,95,125-130,136
+packages/cli/src/modules/instance-ai/eval/README.md
+  h_8a472ace01776f 121-122
+packages/cli/test/integration/agents/test-chat-world-across-mains.test.ts
+  h_8a472ace01776f 50-51,70-81,195,203-221,318,434,437,441-450,595-596
+pnpm-lock.yaml
+  h_8a472ace01776f 364-366,5243-5245,14506-14559,33423-33457
+pnpm-workspace.yaml
+  h_8a472ace01776f 125
+scripts/build-n8n.mjs
+  h_8a472ace01776f 260-261,263,267,270,273,275,287,291-293,297-304,493-495
+scripts/smoke-n8n-image.mjs
+  h_8a472ace01776f 148
+turbo.json
+  h_8a472ace01776f 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb75c65e1c049cfdb9d2fd71de488ea788359e28",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
