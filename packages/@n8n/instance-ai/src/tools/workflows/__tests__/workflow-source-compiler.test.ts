@@ -1058,6 +1058,15 @@ describe('compileWorkflowSource > target engine', () => {
 		expect(await compile(errorOutputWorkflow())).not.toContain('ENGINE_V2_CONTINUE_ERROR_OUTPUT');
 	});
 
+	it('lets a v2 build use Retry On Fail, which engine v2 runs', async () => {
+		const workflow = errorOutputWorkflow();
+		workflow.nodes = workflow.nodes.map((node) =>
+			node.name === 'Fetch' ? { ...node, onError: undefined, retryOnFail: true } : node,
+		);
+
+		expect(await compile(workflow, 'v2')).toEqual([]);
+	});
+
 	it('lets the engineType of the code win over the given engine', async () => {
 		expect(await compile(errorOutputWorkflow({ engineType: 'v1' }), 'v2')).not.toContain(
 			'ENGINE_V2_CONTINUE_ERROR_OUTPUT',

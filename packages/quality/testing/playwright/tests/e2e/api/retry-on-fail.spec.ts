@@ -193,7 +193,7 @@ test.describe(
 				alwaysThrowsWorkflow({
 					retryOnFail: true,
 					maxTries: 2,
-					waitBetweenTries: SHORTEST_WAIT_MS,
+					waitBetweenTries: WAIT_BETWEEN_TRIES_MS,
 					onError: 'continueRegularOutput',
 				}),
 			);
@@ -201,6 +201,8 @@ test.describe(
 			expect(execution.status).toBe('success');
 			expect(error).toBeUndefined();
 			expect(runs).toHaveLength(1);
+			// The run spans both tries and the wait between them, so the node ran again.
+			expect(runs[0].executionTime).toBeGreaterThanOrEqual(WAIT_BETWEEN_TRIES_MS);
 			// The node keeps its error, and passes its input through.
 			expect(runs[0].executionStatus).toBe('error');
 			expect(runs[0].error).toMatchObject({ message: 'still down' });
