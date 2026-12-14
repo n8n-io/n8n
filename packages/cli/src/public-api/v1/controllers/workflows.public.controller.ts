@@ -646,8 +646,9 @@ export class WorkflowsPublicController {
 	@ApiTags(['Workflow'])
 	@ApiResponse(204)
 	@ApiErrorResponse(404)
+	@ApiErrorResponse(409)
 	async transferWorkflow(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Param('workflowId', workflowIdParamSchema) workflowId: string,
 		@Body body: TransferWorkflowPublicDto,
@@ -656,6 +657,9 @@ export class WorkflowsPublicController {
 			req.user,
 			workflowId,
 			body.destinationProjectId,
+			[],
+			undefined,
+			{ publicApi: req.publicApiClient },
 		);
 	}
 

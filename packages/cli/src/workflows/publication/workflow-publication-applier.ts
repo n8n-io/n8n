@@ -180,6 +180,10 @@ export class WorkflowPublicationApplier {
 		record: WorkflowPublicationOutbox,
 		abort: TriggerOperationAbort,
 	): Promise<PublicationResult> {
+		// The report of the record before this one is committed, because a workflow with a record in progress is never claimed.
+		if (record.reason === WorkflowPublicationReason.Publish) {
+			await this.retryStateRepository.clearRetrySuppression(record.workflowId);
+		}
 		const ownerCacheFailure = await this.deleteOwnerCacheEntry(record.workflowId);
 		const { workflow, oldVersion, newVersion, projects } = await this.resolveVersions(record);
 

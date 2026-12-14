@@ -1746,6 +1746,15 @@ export class WorkflowService {
 		deactivatedVersionId: string,
 		user: User | null,
 	): Promise<void> {
+		await this.runDeactivateHookAsWarning(workflow, deactivatedVersionId, user);
+		await this._teardownActiveVersion(workflow, deactivatedVersionId, user?.id ?? null);
+	}
+
+	async runDeactivateHookAsWarning(
+		workflow: WorkflowEntity,
+		deactivatedVersionId: string,
+		user: User | null,
+	): Promise<void> {
 		// `active` is still true here: the hook sees the pre-deactivation state.
 		const deactivatedWorkflow = this.workflowRepository.create({
 			...workflow,
@@ -1772,8 +1781,6 @@ export class WorkflowService {
 				error: ensureError(error).message,
 			});
 		}
-
-		await this._teardownActiveVersion(workflow, deactivatedVersionId, user?.id ?? null);
 	}
 
 	/**
@@ -2551,7 +2558,7 @@ export class WorkflowService {
 		deactivatedVersionId: string,
 		updatedAt: Date,
 	): Promise<void> {
-		await this.workflowRepository.manager.transaction(async (trx) => {
+		await this.workflowRepository.runInTransaction({}, async (trx) => {
 			await trx.update(
 				WorkflowEntity,
 				{ id: workflowId },
@@ -2563,17 +2570,7 @@ export class WorkflowService {
 					updatedAt,
 				},
 			);
-
-			await this.workflowPublishHistoryRepository.addRecord(
-				{
-					workflowId,
-					versionId: deactivatedVersionId,
-					event: 'deactivated',
-					userId,
-				},
-				trx,
-			);
-
+			await this._addDeactivatedHistory(workflowId, userId, deactivatedVersionId, trx);
 			await this.outboxRepository.enqueue(
 				workflowId,
 				deactivatedVersionId,
@@ -2585,6 +2582,50 @@ export class WorkflowService {
 		// Wake the leader now that the record is committed, so it drains without
 		// waiting for the next poll cycle.
 		this.workflowPublicationNotifier.requestDrain();
+	}
+
+	/**
+	 * Clears the active version and writes the history row only while `versionId` is active and
+	 * `ownerProjectId` owns the workflow, and returns whether it did. The caller queues the outbox record in `ctx`.
+	 */
+	async deactivateIfStillActive(
+		userId: string | null,
+		workflowId: string,
+		versionId: string,
+		ownerProjectId: string,
+		updatedAt: Date,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		return await this.workflowRepository.runInTransaction(ctx, async (trx, trxCtx) => {
+			const deactivated = await this.workflowRepository.unpublishVersionOwnedBy(
+				workflowId,
+				versionId,
+				ownerProjectId,
+				updatedAt,
+				trxCtx,
+			);
+			if (deactivated) {
+				await this._addDeactivatedHistory(workflowId, userId, versionId, trx);
+			}
+			return deactivated;
+		});
+	}
+
+	private async _addDeactivatedHistory(
+		workflowId: string,
+		userId: string | null,
+		deactivatedVersionId: string,
+		trx: EntityManager,
+	): Promise<void> {
+		await this.workflowPublishHistoryRepository.addRecord(
+			{
+				workflowId,
+				versionId: deactivatedVersionId,
+				event: 'deactivated',
+				userId,
+			},
+			trx,
+		);
 	}
 
 	/**

@@ -22,6 +22,9 @@ import { isUniqueConstraintError } from '../utils/is-unique-constraint-error';
 /** Sqlite bound-variable budget per statement (ids + the reason); safely under every build's cap. */
 const SQLITE_ENQUEUE_CHUNK_SIZE = 998;
 
+/** The row order of every bulk enqueue on Postgres; `COLLATE "C"` matches the JS sort of the chunked ids. */
+const POSTGRES_ID_LOCK_ORDER_SQL = 'ORDER BY w."id" COLLATE "C"';
+
 @Service()
 export class WorkflowPublicationOutboxRepository extends BaseRepository<WorkflowPublicationOutbox> {
 	constructor(
@@ -210,6 +213,7 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 			 SELECT w."id", COALESCE(w."activeVersionId", '${UNPUBLISH_VERSION_SENTINEL}'), '${Status.Pending}', $2
 			 FROM ${workflowTableName} w
 			 WHERE w."id" = ANY($1)
+			 ${POSTGRES_ID_LOCK_ORDER_SQL}
 			 ON CONFLICT ("workflowId", "status") WHERE "status" IN ('${Status.Pending}', '${Status.InProgress}')
 			 DO NOTHING`,
 			[workflowIds, reason],
@@ -241,6 +245,59 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 				[reason, ...chunk],
 			);
 		}
+	}
+
+	/**
+	 * Queues a `publish` record for each published workflow among `workflowIds` and for each of
+	 * `unpublishedIds`, in id order, and deletes its retry note. A pending record keeps its
+	 * version, takes the reason `publish`, and stays locked until `ctx` commits.
+	 */
+	async enqueueMovedWorkflows(
+		workflowIds: string[],
+		unpublishedIds: string[],
+		ctx: OperationContext,
+	): Promise<void> {
+		const outboxTableName = this.getTableName('workflow_publication_outbox');
+		const retryStateTableName = this.getTableName('workflow_publication_retry_state');
+		const workflowTableName = this.getTableName('workflow_entity');
+		const isPostgres = this.globalConfig.database.type === 'postgresdb';
+		const unpublished = new Set(unpublishedIds);
+		const ids = [...new Set([...workflowIds, ...unpublishedIds])].sort();
+
+		await this.runInTransaction(ctx, async (manager) => {
+			for (const chunk of chunkIds(ids)) {
+				const unpublishedInChunk = chunk.filter((id) => unpublished.has(id));
+				const idsMatch = isPostgres
+					? 'w."id" = ANY($1)'
+					: `w."id" IN (${chunk.map(() => '?').join(', ')})`;
+				let unpublishedMatch = 'w."id" = ANY($2)';
+				if (!isPostgres) {
+					unpublishedMatch =
+						unpublishedInChunk.length > 0
+							? `w."id" IN (${unpublishedInChunk.map(() => '?').join(', ')})`
+							: '1 = 0';
+				}
+				const parameters = isPostgres
+					? [chunk, unpublishedInChunk]
+					: [...chunk, ...unpublishedInChunk];
+				const queued = `${idsMatch} AND (w."activeVersionId" IS NOT NULL OR ${unpublishedMatch})`;
+
+				await manager.query(
+					`DELETE FROM ${retryStateTableName} WHERE "workflowId" IN (SELECT w."id" FROM ${workflowTableName} w WHERE ${queued})`,
+					parameters,
+				);
+				await manager.query(
+					`INSERT INTO ${outboxTableName} ("workflowId", "publishedVersionId", "status", "reason")
+					 SELECT w."id", COALESCE(w."activeVersionId", '${UNPUBLISH_VERSION_SENTINEL}'), '${Status.Pending}', '${WorkflowPublicationReason.Publish}'
+					 FROM ${workflowTableName} w
+					 WHERE ${queued}
+					 ${isPostgres ? POSTGRES_ID_LOCK_ORDER_SQL : ''}
+					 ON CONFLICT ("workflowId", "status") WHERE "status" IN ('${Status.Pending}', '${Status.InProgress}')
+					 DO UPDATE SET "reason" = '${WorkflowPublicationReason.Publish}', "updatedAt" = ${dbTxNowLiteral(isPostgres)}`,
+					parameters,
+				);
+			}
+		});
 	}
 
 	/**
