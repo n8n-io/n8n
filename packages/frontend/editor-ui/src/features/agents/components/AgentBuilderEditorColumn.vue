@@ -849,6 +849,7 @@ defineExpose({ onSetupTaskAction });
 	align-items: center;
 	flex-wrap: wrap;
 	gap: var(--spacing--sm);
+	margin-inline-start: auto;
 }
 
 .tabsRow {
