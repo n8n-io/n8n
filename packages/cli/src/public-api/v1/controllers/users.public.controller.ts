@@ -16,6 +16,7 @@ import { isPerson, type User } from '@n8n/db';
 import {
 	ApiDescription,
 	ApiErrorResponse,
+	ApiHidden,
 	ApiKeyScope,
 	ApiResponse,
 	ApiSummary,
@@ -200,6 +201,7 @@ export class UsersPublicController {
 	}
 
 	@Patch('/:userId/locale')
+	@ApiHidden()
 	@ApiKeyScope('user:update')
 	@GlobalScope('user:update')
 	@ApiSummary("Preview: Change a user's language")
