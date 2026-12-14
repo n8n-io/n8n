@@ -55,6 +55,15 @@ export const description: INodeTypeDescription = {
 				},
 			},
 		},
+		{
+			name: 'microsoftEntraAgentIdApi',
+			required: true,
+			displayOptions: {
+				show: {
+					authentication: ['microsoftEntraAgentIdApi'],
+				},
+			},
+		},
 	],
 	waitingNodeTooltip: SEND_AND_WAIT_WAITING_TOOLTIP,
 	webhooks: sendAndWaitWebhooksDescription,
@@ -78,6 +87,12 @@ export const description: INodeTypeDescription = {
 					value: 'microsoftEntraServicePrincipalApi',
 					description:
 						'App-only access via a Microsoft Entra app registration. Choose which mailbox to act on under "Mailbox".',
+				},
+				{
+					name: 'Microsoft Entra Agent ID (App-Only)',
+					value: 'microsoftEntraAgentIdApi',
+					description:
+						'App-only access as a Microsoft Entra agent identity. Choose which mailbox to act on under "Mailbox".',
 				},
 			],
 			default: 'microsoftOutlookOAuth2Api',

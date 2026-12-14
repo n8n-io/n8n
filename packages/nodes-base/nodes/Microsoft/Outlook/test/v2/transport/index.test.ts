@@ -329,6 +329,22 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 			);
 		});
 
+		it('should target /users/{mailbox} with the Agent ID credential, which is app-only too', async () => {
+			setupSP({ mailbox: 'user@example.com' });
+			mockExecuteFunctions.getNodeParameter.mockImplementation((name: string) =>
+				name === 'authentication' ? 'microsoftEntraAgentIdApi' : 'user@example.com',
+			);
+
+			await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath`/messages`, 0);
+
+			expect(mockRequestWithAuthentication).toHaveBeenCalledWith(
+				'microsoftEntraAgentIdApi',
+				expect.objectContaining({
+					uri: requestUrl`https://graph.microsoft.com/v1.0/users/user@example.com/messages`,
+				}),
+			);
+		});
+
 		it('should extract the id from an id-mode resource locator object and encode it', async () => {
 			// Production reads the raw RLC object (not a bare string) and takes .value;
 			// this covers the isResourceLocatorValue(raw) ? raw.value branch directly.

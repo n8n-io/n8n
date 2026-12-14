@@ -32,7 +32,7 @@ export const mailboxRLC: INodeProperties = {
 	],
 	displayOptions: {
 		show: {
-			authentication: ['microsoftEntraServicePrincipalApi'],
+			authentication: ['microsoftEntraServicePrincipalApi', 'microsoftEntraAgentIdApi'],
 		},
 	},
 };
