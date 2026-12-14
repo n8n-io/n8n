@@ -15,6 +15,7 @@ import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import { OutboundHttp } from '@n8n/backend-network';
 import {
 	GLOBAL_MEMBER_ROLE,
+	type CredentialsRepository,
 	type OperationContext,
 	User,
 	type WorkflowRepository,
@@ -262,6 +263,7 @@ describe('McpAgentToolsService', () => {
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			mock<EventService>(),
 			// EOF Experiment cleanup
+			mock<CredentialsRepository>(),
 		);
 		const localCredentialsService = mock<CredentialsService>();
 		const workflowRepository = mock<WorkflowRepository>();
