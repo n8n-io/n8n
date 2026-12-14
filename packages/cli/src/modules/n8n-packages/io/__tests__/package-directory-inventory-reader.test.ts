@@ -284,6 +284,21 @@ describe('PackageDirectoryInventoryReader', () => {
 		).rejects.toThrow(
 			'Package contains a duplicate data table column id: col1. The files at data-tables/x/data-table.json and data-tables/y/data-table.json both use it.',
 		);
+		await expect(
+			reader.read(
+				sourceOf({
+					'data-tables/x/data-table.json': {
+						...dataTable('dt1'),
+						columns: [
+							{ id: 'col1', name: 'email', type: 'string', index: 0 },
+							{ id: 'col1', name: 'phone', type: 'string', index: 1 },
+						],
+					},
+				}),
+			),
+		).rejects.toThrow(
+			'Package contains a duplicate data table column id: col1. The file at data-tables/x/data-table.json uses it more than once.',
+		);
 	});
 
 	it('rejects the same variable name twice in one scope but allows it in different scopes', async () => {

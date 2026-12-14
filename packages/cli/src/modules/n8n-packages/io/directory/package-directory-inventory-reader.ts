@@ -427,9 +427,11 @@ function assertUnclaimed(
 ): void {
 	const other = pathByKey.get(key);
 	if (other !== undefined) {
-		throw new UserError(
-			`Package contains a duplicate ${label}: ${displayKey}. The files at ${other} and ${filePath} both use it.`,
-		);
+		const where =
+			other === filePath
+				? `The file at ${filePath} uses it more than once.`
+				: `The files at ${other} and ${filePath} both use it.`;
+		throw new UserError(`Package contains a duplicate ${label}: ${displayKey}. ${where}`);
 	}
 	pathByKey.set(key, filePath);
 }
