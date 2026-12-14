@@ -1,5 +1,5 @@
 ---
-description: Multi-discipline parallel sub-agent review of the local working-tree / branch changes in an n8n checkout (no PR needed)
+description: Multi-discipline parallel sub-agent review of the local working-tree / branch changes in an n8n checkout (no PR needed; optional leading words quick/standard/deep, fix or fix:all, rounds:N, push)
 ---
 
 Run a multi-discipline review of the **local changes** by fanning out specialized `n8n:autodev-*` sub-agents in parallel plus an independent second opinion, then synthesizing. Same lenses as a PR review, but on your working tree / branch (e.g. a worktree) instead of a PR.
@@ -10,15 +10,26 @@ This command **explores and reviews only** — unless I explicitly tell you to m
 - By default: never edit, commit, push, checkout, stage, or otherwise modify any code, file, or git state; never open or touch a PR.
 - Use only read-only git inspection (`git diff`, `git status`, `git log`).
 - Sub-agents inherit this constraint: review only and report back, never edit files or touch git/GitHub.
-- The sole output is the synthesized review. Only act (apply a fix, commit) when I explicitly instruct it, doing exactly that and nothing more.
+- The sole output is the synthesized review. Only act (apply a fix, commit) when I explicitly instruct it, doing exactly that and nothing more. Fix mode (below) is that instruction, for the working tree and local commits of the current branch only.
 
 ## Step 1 — Gather the diff
 
-No PR required. If `$ARGUMENTS` starts with `quick`, `standard` or `deep`, that word is the depth (below) and the rest, if any, is the base ref. Determine the base ref: if `$ARGUMENTS` names one, use it; otherwise detect the default branch.
+No PR required. `$ARGUMENTS` may start with `quick`, `standard` or `deep` (the depth, below) and with the fix mode words `fix`, `fix:major`, `fix:all`, `rounds:N` and `push` (Fix mode, below), in any order; the rest, if any, is the base ref. Determine the base ref: if `$ARGUMENTS` names one, use it; otherwise detect the default branch.
 
 ```bash
 set -- $ARGUMENTS
-case "$1" in quick|standard|deep) depth="$1"; shift ;; esac
+while [ $# -gt 0 ]; do
+  case "$1" in
+    quick|standard|deep) depth="$1" ;;
+    fix|fix:major) fix=major ;;
+    fix:all) fix=all ;;
+    rounds:*) rounds="${1#rounds:}" ;;
+    push) push=yes ;;
+    *) break ;;
+  esac
+  shift
+done
+echo "depth: ${depth:-auto} fix: ${fix:-off} rounds: ${rounds:-default} push: ${push:-no}"
 base="$1"
 [ -n "$base" ] || base=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's@^origin/@@')
 base="${base:-master}"
@@ -67,7 +78,7 @@ Also run one **unbriefed run-it pass**. Start a fresh `general-purpose` agent. G
 - Each dropped finding gets one line in the coverage note (claim and votes).
 - Style, naming, comment wording and cleanup are `[MINOR]` at most, no vote. Keep at most 5 `[MINOR]` (or the `REVIEW.md` cap).
 - Pre-existing findings are listed as `[PRE-EXISTING]` follow-ups, without a severity tag, and do not set the verdict, unless the change adds a caller to the flaw or claims to fix it.
-- Wait until every voter has returned before you write the synthesis, and write it once: it is your last message and stands on its own. Never end a turn while a voter runs, and never close with a note that points back at an earlier message ("the review above stands").
+- Wait until every voter has returned before you write the synthesis, and write it once: it is your last message (in fix mode, the round 0 interim message) and stands on its own. Never end a turn while a voter runs, and never close with a note that points back at an earlier message ("the review above stands").
 
 1. **Verdict**: start with the count ("2 to fix, 1 follow-up, 3 minor", or "Nothing to fix"), then one line: looks-good / fix-before-PR / needs-work, plus the single most important reason.
 2. **`[BLOCKER]` & `[MAJOR]`**: deduplicated across disciplines, each with discipline tag, `file:line`, suggested fix, and whether the change introduces it or it is pre-existing.
@@ -78,4 +89,33 @@ Also run one **unbriefed run-it pass**. Start a fresh `general-purpose` agent. G
 
 **Probe the fix that you suggest.** A suggested fix is a claim. Before you list it, run it on the cases next to the case that showed the bug. Run it in the scratch clone of the run-it pass, never in the working tree. Use a value below, at and above each limit that the fix adds. Let each side misbehave alone, then both together. If the fix ran on one example only, write "run on one case" next to it. If there is no scratch clone or the fix cannot run, write "unverified" next to it.
 
-Deduplicate overlapping findings and resolve contradictions, flagging any unresolved. Output the synthesis as your final message. Modify code only if I explicitly ask afterward.
+Deduplicate overlapping findings and resolve contradictions, flagging any unresolved. Output the synthesis as your final message (in fix mode, as the round 0 interim message). Modify code only if I explicitly ask afterward, or fix mode is on.
+
+## Fix mode: `fix`, `rounds`, `push`
+
+- `fix` (same as `fix:major`): after the review, fix every surviving `[BLOCKER]` and `[MAJOR]` routed "fix here". `fix:all`: those plus the surviving `[MINOR]`s (the `[MINOR]` cap still holds). `[PRE-EXISTING]` and follow-up findings are never fixed, only listed.
+- `rounds:N`: how many re-reviews follow fixes. Default 1, ceiling 5 (a larger N runs 5; say so). `rounds:N` without `fix` means `fix`.
+- `push`: push after the last round. Without it nothing is pushed.
+
+Without `fix` the command stays read-only. With it, the working tree and local commits on the current branch are open to change; nothing on GitHub is.
+
+**Before the first fix**, check: not a fork PR (Step 1), and HEAD is not on the base branch. When the working tree has uncommitted or untracked changes, ask once whether to commit them first as their own commit, so each round's delta holds only fixes. Never checkout, stash or reset on your own.
+
+**The loop.** Round 0 is the review (Steps 1 to 3): write its synthesis as an interim message and carry on without waiting for me. Then for each round k = 1..N:
+
+1. **Fix** the findings of the previous review at this round's level (below). Hand them to `n8n:autodev-implementer` with the fix rules below. It edits, you commit: one commit per round, its message naming the findings. Run the tests of the packages the fixes touched and keep the counts.
+2. **Re-review** the round's delta (`git diff <previous round sha>..HEAD`): the lenses whose findings were fixed, the architecture lens when a fix added logic, the run-it pass only when a fix added runnable logic, 1 voter, no second opinion. The last round (k = N) asks one question only: did this fix break anything? It runs one fresh `general-purpose` agent with the delta and the round 0 findings, no lenses, no vote; it reports regressions with the line that shows them.
+
+**Level.** Round 1 fixes at the level I chose. From round 2 on, a regression the fix caused and a `[BLOCKER]` or `[MAJOR]` on the fix code are always fixed. A `[MINOR]` is fixed (under `fix:all`) only when it sits on lines an earlier fix round added and changes what a user sees or gets. Test-strength findings ("this test would also pass if...", "assert more") and style are listed, not fixed, once the tests fail when the behaviour they name breaks. A `[MINOR]` or any finding on older code is a follow-up. This is what makes the loop stop: a re-review can always find another minor nearby, and stronger tests have no floor.
+
+**Stop early** when a review leaves nothing at the next round's level (done), when the tests stay red after the implementer's 2 tries (report), or when a finding asks to undo an earlier round's fix or names a `file:line` an earlier round already fixed (it oscillates: stop and ask whether the approach is right).
+
+**The loop ends on a review, never on a fix.** What the last re-review finds is reported, not fixed: a fix with no review after it is a half-fix.
+
+**Fix rules.** The fix round is an unreviewed change of its own:
+- A fix that changes behaviour (tightened validation, a new rejection, a changed default) is verified first, as "Probe the fix that you suggest" says, even when tagged `[MINOR]`.
+- A new reject rule comes with accept-side tests for every documented legitimate shape of the value, not only the reject cases.
+- When a finding shows two places that apply the same rule differently, make them share one helper instead of covering only the input the finding names.
+- A re-review reads the fix diff only and is given every finding already raised: it repeats none and reopens no code the first pass read.
+
+**Final report**, the last message: the round 0 verdict line; one line per round (found B/M/m, fixed, commit sha, test counts); what the last review left open, with tags; the follow-ups (pre-existing findings and findings on older code); pushed or not.
