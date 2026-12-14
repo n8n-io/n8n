@@ -209,7 +209,8 @@ async function resumeConnect(
 
 	return {
 		connectedSlugs,
-		message: `Connected: ${connectedSlugs.join(', ')}. Their tools load on the user's next message. Tell the user the connection worked and ask them to send their request again to continue.`,
+		// The host builds the agent again on resume, so the new tools are in this run.
+		message: `Connected: ${connectedSlugs.join(', ')}. Their tools are available now. Continue the user's request with them. Do not ask the user to send it again.`,
 	};
 }
 

@@ -493,7 +493,7 @@ describe('mcp-servers tool', () => {
 			expect(suspend).not.toHaveBeenCalled();
 		});
 
-		it('reports only the slugs the server confirms are connected', async () => {
+		it('reports the confirmed slugs and tells the agent to continue the request now', async () => {
 			const mcpService = makeService([notion], withConnections('notion'));
 			const tool = createMcpServersTool(makeContext(mcpService));
 
@@ -504,7 +504,10 @@ describe('mcp-servers tool', () => {
 			);
 
 			expect(output.connectedSlugs).toEqual(['notion']);
-			expect(output.message).toContain('next message');
+			// The host builds the agent again on resume, so the tools are in this same run.
+			expect(output.message).toBe(
+				"Connected: notion. Their tools are available now. Continue the user's request with them. Do not ask the user to send it again.",
+			);
 		});
 
 		it('ignores a client claim the server cannot confirm', async () => {
