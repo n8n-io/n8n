@@ -14,7 +14,7 @@ const unpricedIndexName = (tablePrefix: string) => `IDX_${tablePrefix}model_usag
  * be gone, and one failed reference would fail the whole batch. Cost history must also outlive
  * the workflows, projects, users and credentials that it names.
  */
-export class CreateModelUsageTable1796973092394 implements ReversibleMigration {
+export class CreateModelUsageTable1797258934218 implements ReversibleMigration {
 	async up({
 		schemaBuilder: { createTable, createIndex, column },
 		escape,
