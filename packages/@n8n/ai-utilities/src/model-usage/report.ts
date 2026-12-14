@@ -111,9 +111,9 @@ export function reportModelUsage(usage: ModelUsage, context?: ModelCallContext):
 	if (!record) return;
 
 	try {
-		// Typed as void, but an async sink returns a promise that can reject.
-		const result: unknown = sink.write(record);
-		if (result instanceof Promise) result.catch(() => {});
+		// Typed as void, but an async sink returns a promise (or thenable) that can reject. Not
+		// awaited: the caller never waits for the sink.
+		void Promise.resolve(sink.write(record)).catch(() => {});
 	} catch {
 		// The sink must not throw. If it does, the call still goes on.
 	}

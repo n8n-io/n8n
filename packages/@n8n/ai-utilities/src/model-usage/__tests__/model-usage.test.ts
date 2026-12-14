@@ -196,6 +196,16 @@ describe('model-usage', () => {
 			expect(() => reportModelUsage(usage())).not.toThrow();
 		});
 
+		it('returns at once, without waiting for an async sink', () => {
+			const write = vi.fn(async () => await new Promise<void>(() => {}));
+			setModelUsageSink({ write });
+
+			reportModelUsage(usage());
+
+			// Synchronous: the call has returned, and the sink still has not settled.
+			expect(write).toHaveBeenCalledTimes(1);
+		});
+
 		it('does not let an async sink reject into the process', async () => {
 			const unhandled = vi.fn();
 			process.on('unhandledRejection', unhandled);
