@@ -2,7 +2,7 @@
 
 A list of versions, groups, and headings. A group hides its versions behind a toggle. The list scrolls. The list fades the top and the bottom. The list is the scrollport. Turn off a parent scroll area. Set `scrollable` to false on `N8nSidebar`.
 
-The component writes every label and control name. The caller does not pass those strings.
+The list supplies accessible names. Pass `label`, `loadingLabel`, or `loadingMoreLabel` to replace them. Compare shows on each version. Set `showCompare` to false on a version to hide it.
 
 - **Component Name:** N8nVersionHistory
 
@@ -28,12 +28,15 @@ N8nVersionHistory
 **Props**
 
 - `items: VersionHistoryEntry[]` — Versions, newest first. A group hides its versions until the user opens the toggle. Every version id, group id, and heading id must be unique. See [Item shapes](#item-shapes).
+- `label?: string` — Accessible name for the list. The empty list uses this name. | `default: 'Versions'`
 - `selectedId?: string` — Id of the open version. Pass it to control the selection. The list emits `select` and does not change this value. Set it to the current version so the list opens on that row. The parent updates it from `select`.
 - `defaultSelectedId?: string` — Id of the version selected on first render. Use this when the parent does not pass `selectedId`. The list keeps later choices. A passed `selectedId` replaces this value.
 - `scrollToId?: string` — Id of the row to bring into view. The list scrolls when this id changes. It does not follow the open version. A group that contains this id opens before the scroll. The id can be a version, a group, or a heading. Call `scrollTo` to scroll to the same id again.
-- `loading?: boolean` — Replace the list with skeleton rows. The list and the empty state stay hidden. The region is named "Loading versions" (`versionHistory.loading`). Use this for the first page. | `default: false`
+- `loading?: boolean` — Replace the list with skeleton rows. The list and the empty state stay hidden. The region uses `loadingLabel`. Use this for the first page. | `default: false`
+- `loadingLabel?: string` — Accessible name for the loading state. | `default: 'Loading versions'`
 - `hasMore?: boolean` — More versions can be loaded. The list emits `loadMore` when the end is near the bottom of the scroll area. The list does not emit `loadMore` while `loading` or `loadingMore` is true, or while `items` is empty. | `default: false`
-- `loadingMore?: boolean` — A later page is loading. The rows stay visible. A loader at the end of the list is named "Loading more versions" (`versionHistory.loadingMore`). | `default: false`
+- `loadingMore?: boolean` — A later page is loading. The rows stay visible. A loader at the end of the list uses `loadingMoreLabel`. | `default: false`
+- `loadingMoreLabel?: string` — Accessible name for the loader at the end of the list. | `default: 'Loading more versions'`
 
 Omit `selectedId` and the list keeps the row the user selects. Omit `selectedId` and `defaultSelectedId` and no version is open until the user selects one.
 
@@ -53,7 +56,7 @@ A group that contains the open version starts open. The user can close it. It op
 
 **Slots**
 
-- `empty` — Content shown when `items` is empty and `loading` is false. The empty list is named "Versions" (`versionHistory.label`).
+- `empty` — Content shown when `items` is empty and `loading` is false. The empty list uses `label`.
 - `heading`: `{ id: string, label: string }` — Replaces the heading label.
 
 ### Item shapes
@@ -165,7 +168,7 @@ A heading is not a version and it has no controls.
 
 **Compare and the menu**
 
-Each version row has a compare control and an actions menu.
+Each version row has a compare control and an actions menu. Set `showCompare` to false to hide compare on that version. The default is true.
 
 The compare tooltip and the accessible name are "Compare" (`versionHistory.compare`). The caller does not replace that text.
 
