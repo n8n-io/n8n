@@ -1475,11 +1475,7 @@ importers:
         version: 1.0.27(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(@smithy/signature-v4@5.7.2)(cheerio@1.1.0)(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
       '@langchain/community':
         specifier: 'catalog:'
-<<<<<<< HEAD
-        version: 1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(4d3b7c0254c08c6f3185a18c70a7ea92)
-=======
-        version: 1.1.27(ed3ba667dec4a82fba83dd74a193009b)
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
+        version: 1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(b74af72c0d3e20973dc0a19f6fb16c00)
       '@langchain/core':
         specifier: 'catalog:'
         version: 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
@@ -3655,11 +3651,7 @@ importers:
         version: 3.5.26(typescript@6.0.2)
       vue-i18n:
         specifier: catalog:frontend
-<<<<<<< HEAD
-        version: 11.4.14(vue@3.5.26(typescript@6.0.2))
-=======
-        version: 11.4.27(vue@3.5.47(typescript@6.0.2))
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
+        version: 11.4.27(vue@3.5.26(typescript@6.0.2))
       zod:
         specifier: 3.25.76
         version: 3.25.76
@@ -4113,11 +4105,7 @@ importers:
         version: 1.0.1(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(encoding@0.1.13)
       '@langchain/community':
         specifier: 'catalog:'
-<<<<<<< HEAD
-        version: 1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(bc6fcbdd71ef2346e371a3a8168b58e8)
-=======
-        version: 1.1.27(778fff5e54dafc7548014f7c13fde604)
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
+        version: 1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(ff6bdbb9ad2bfcc3a41dca65e11b1667)
       '@langchain/core':
         specifier: 'catalog:'
         version: 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
@@ -4321,17 +4309,13 @@ importers:
         version: 4.6.14
       sanitize-html:
         specifier: 'catalog:'
-<<<<<<< HEAD
-        version: 2.18.0
+        version: 2.18.2
       sqlite3:
         specifier: 5.1.7
         version: 5.1.7
       tmp-promise:
         specifier: 'catalog:'
         version: 3.0.3
-=======
-        version: 2.18.2
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
       uuid:
         specifier: 'catalog:'
         version: 11.1.1
@@ -6745,11 +6729,7 @@ importers:
         version: 3.5.26(typescript@6.0.2)
       vue-i18n:
         specifier: catalog:frontend
-<<<<<<< HEAD
-        version: 11.4.14(vue@3.5.26(typescript@6.0.2))
-=======
-        version: 11.4.27(vue@3.5.47(typescript@6.0.2))
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
+        version: 11.4.27(vue@3.5.26(typescript@6.0.2))
     devDependencies:
       '@n8n/oxlint-config':
         specifier: workspace:*
@@ -7528,11 +7508,7 @@ importers:
         version: 2.2.12
       vue-i18n:
         specifier: catalog:frontend
-<<<<<<< HEAD
-        version: 11.4.14(vue@3.5.26(typescript@6.0.2))
-=======
-        version: 11.4.27(vue@3.5.47(typescript@6.0.2))
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
+        version: 11.4.27(vue@3.5.26(typescript@6.0.2))
       vue-json-pretty:
         specifier: 2.6.0
         version: 2.6.0(vue@3.5.26(typescript@6.0.2))
@@ -7573,136 +7549,6 @@ importers:
         specifier: 3.25.76
         version: 3.25.76
 
-<<<<<<< HEAD
-=======
-  packages/modules/api-keys/frontend:
-    dependencies:
-      '@n8n/api-types':
-        specifier: workspace:*
-        version: link:../../../@n8n/api-types
-      '@n8n/composables':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/composables
-      '@n8n/design-system':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/design-system
-      '@n8n/frontend-constants':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-constants
-      '@n8n/frontend-module-sdk':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-module-sdk
-      '@n8n/i18n':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/i18n
-      '@n8n/permissions':
-        specifier: workspace:*
-        version: link:../../../@n8n/permissions
-      '@n8n/rest-api-client':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/rest-api-client
-      '@n8n/stores':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/stores
-      '@vueuse/core':
-        specifier: catalog:frontend
-        version: 14.3.0(vue@3.5.47(typescript@6.0.2))
-      change-case:
-        specifier: 'catalog:'
-        version: 5.4.4
-      element-plus:
-        specifier: catalog:frontend
-        version: 2.4.3(patch_hash=95b9793afc4529bc887bf7dac437131975e133feb7152dce68aa4b3c9b648aff)(vue@3.5.47(typescript@6.0.2))
-      luxon:
-        specifier: 'catalog:'
-        version: 3.7.2
-      pinia:
-        specifier: catalog:frontend
-        version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
-      reka-ui:
-        specifier: catalog:frontend
-        version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
-      vue:
-        specifier: catalog:frontend
-        version: 3.5.47(typescript@6.0.2)
-      vue-i18n:
-        specifier: catalog:frontend
-        version: 11.4.27(vue@3.5.47(typescript@6.0.2))
-      vue-router:
-        specifier: catalog:frontend
-        version: 4.5.0(vue@3.5.47(typescript@6.0.2))
-    devDependencies:
-      '@iconify/json':
-        specifier: 'catalog:'
-        version: 2.2.488
-      '@n8n/frontend-test-utils':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-test-utils
-      '@n8n/frontend-vite-config':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-vite-config
-      '@n8n/oxlint-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/oxlint-config
-      '@n8n/playwright-janitor':
-        specifier: workspace:*
-        version: link:../../../quality/testing/janitor
-      '@n8n/stylelint-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/stylelint-config
-      '@n8n/typescript-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/typescript-config
-      '@pinia/testing':
-        specifier: catalog:frontend
-        version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
-      '@testing-library/jest-dom':
-        specifier: catalog:frontend
-        version: 6.9.1
-      '@testing-library/user-event':
-        specifier: catalog:frontend
-        version: 14.6.1(@testing-library/dom@10.4.1)
-      '@testing-library/vue':
-        specifier: catalog:frontend
-        version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
-      '@types/luxon':
-        specifier: 'catalog:'
-        version: 3.2.0
-      '@vue/test-utils':
-        specifier: catalog:frontend
-        version: 2.4.6
-      oxlint:
-        specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
-      stylelint:
-        specifier: 'catalog:'
-        version: 16.23.0(supports-color@8.1.1)(typescript@6.0.2)
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.2
-      unplugin-icons:
-        specifier: catalog:frontend
-        version: 23.0.1(@vue/compiler-sfc@3.5.47)
-      vite:
-        specifier: 'catalog:'
-        version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3)
-      vite-svg-loader:
-        specifier: catalog:frontend
-        version: 5.1.0(vue@3.5.47(typescript@6.0.2))
-      vitest:
-        specifier: 'catalog:'
-        version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
-      vize:
-        specifier: 'catalog:'
-        version: 0.715.0(vue@3.5.47(typescript@6.0.2))
-      vue-tsc:
-        specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
-
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   packages/modules/apps/backend:
     dependencies:
       '@n8n/agents':
@@ -8380,11 +8226,7 @@ importers:
         version: 3.5.26(typescript@6.0.2)
       vue-i18n:
         specifier: catalog:frontend
-<<<<<<< HEAD
-        version: 11.4.14(vue@3.5.26(typescript@6.0.2))
-=======
-        version: 11.4.27(vue@3.5.47(typescript@6.0.2))
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
+        version: 11.4.27(vue@3.5.26(typescript@6.0.2))
       vue-router:
         specifier: catalog:frontend
         version: 4.5.0(vue@3.5.26(typescript@6.0.2))
@@ -8614,11 +8456,7 @@ importers:
         version: 5.2.0(chart.js@4.4.0)(vue@3.5.26(typescript@6.0.2))
       vue-i18n:
         specifier: catalog:frontend
-<<<<<<< HEAD
-        version: 11.4.14(vue@3.5.26(typescript@6.0.2))
-=======
-        version: 11.4.27(vue@3.5.47(typescript@6.0.2))
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
+        version: 11.4.27(vue@3.5.26(typescript@6.0.2))
       vue-router:
         specifier: catalog:frontend
         version: 4.5.0(vue@3.5.26(typescript@6.0.2))
@@ -8758,338 +8596,13 @@ importers:
         version: 6.0.2
       unplugin-icons:
         specifier: catalog:frontend
-<<<<<<< HEAD
         version: 23.0.1(@vue/compiler-sfc@3.5.26)
-=======
-        version: 23.0.1(@vue/compiler-sfc@3.5.47)
-      vite:
-        specifier: 'catalog:'
-        version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3)
-      vite-svg-loader:
-        specifier: catalog:frontend
-        version: 5.1.0(vue@3.5.47(typescript@6.0.2))
-      vitest:
-        specifier: 'catalog:'
-        version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
-      vue-tsc:
-        specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
-
-  packages/modules/log-streaming.ee/frontend:
-    dependencies:
-      '@n8n/composables':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/composables
-      '@n8n/constants':
-        specifier: workspace:*
-        version: link:../../../@n8n/constants
-      '@n8n/design-system':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/design-system
-      '@n8n/frontend-constants':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-constants
-      '@n8n/frontend-module-sdk':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-module-sdk
-      '@n8n/i18n':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/i18n
-      '@n8n/rest-api-client':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/rest-api-client
-      '@n8n/stores':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/stores
-      '@n8n/utils':
-        specifier: workspace:*
-        version: link:../../../@n8n/utils
-      '@vueuse/core':
-        specifier: catalog:frontend
-        version: 14.3.0(vue@3.5.47(typescript@6.0.2))
-      element-plus:
-        specifier: catalog:frontend
-        version: 2.4.3(patch_hash=95b9793afc4529bc887bf7dac437131975e133feb7152dce68aa4b3c9b648aff)(vue@3.5.47(typescript@6.0.2))
-      lodash:
-        specifier: 4.18.1
-        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
-      n8n-workflow:
-        specifier: workspace:*
-        version: link:../../../workflow
-      pinia:
-        specifier: catalog:frontend
-        version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
-      uuid:
-        specifier: 'catalog:'
-        version: 11.1.1
-      vue:
-        specifier: catalog:frontend
-        version: 3.5.47(typescript@6.0.2)
-      vue-router:
-        specifier: catalog:frontend
-        version: 4.5.0(vue@3.5.47(typescript@6.0.2))
-    devDependencies:
-      '@iconify/json':
-        specifier: 'catalog:'
-        version: 2.2.488
-      '@n8n/frontend-test-utils':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-test-utils
-      '@n8n/frontend-vite-config':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-vite-config
-      '@n8n/oxlint-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/oxlint-config
-      '@n8n/playwright-janitor':
-        specifier: workspace:*
-        version: link:../../../quality/testing/janitor
-      '@n8n/stylelint-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/stylelint-config
-      '@n8n/typescript-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/typescript-config
-      '@pinia/testing':
-        specifier: catalog:frontend
-        version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
-      '@testing-library/jest-dom':
-        specifier: catalog:frontend
-        version: 6.9.1
-      '@testing-library/vue':
-        specifier: catalog:frontend
-        version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
-      '@types/lodash':
-        specifier: 'catalog:'
-        version: 4.17.17
-      '@vue/test-utils':
-        specifier: catalog:frontend
-        version: 2.4.6
-      oxlint:
-        specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
-      stylelint:
-        specifier: 'catalog:'
-        version: 16.23.0(supports-color@8.1.1)(typescript@6.0.2)
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.2
-      unplugin-icons:
-        specifier: catalog:frontend
-        version: 23.0.1(@vue/compiler-sfc@3.5.47)
-      vite:
-        specifier: 'catalog:'
-        version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3)
-      vite-svg-loader:
-        specifier: catalog:frontend
-        version: 5.1.0(vue@3.5.47(typescript@6.0.2))
-      vitest:
-        specifier: 'catalog:'
-        version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
-      vize:
-        specifier: 'catalog:'
-        version: 0.715.0(vue@3.5.47(typescript@6.0.2))
-      vue-tsc:
-        specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
-
-  packages/modules/mcp-servers/backend:
-    dependencies:
-      '@modelcontextprotocol/node':
-        specifier: 'catalog:'
-        version: 2.1.0(@modelcontextprotocol/server@2.3.0)(hono@4.13.24)
-      '@modelcontextprotocol/server':
-        specifier: 'catalog:'
-        version: 2.3.0
-      '@n8n/ai-utilities':
-        specifier: workspace:*
-        version: link:../../../@n8n/ai-utilities
-      '@n8n/api-types':
-        specifier: workspace:*
-        version: link:../../../@n8n/api-types
-      '@n8n/backend-common':
-        specifier: workspace:*
-        version: link:../../../@n8n/backend-common
-      '@n8n/backend-services':
-        specifier: workspace:*
-        version: link:../../../@n8n/backend-services
-      '@n8n/config':
-        specifier: workspace:*
-        version: link:../../../@n8n/config
-      '@n8n/db':
-        specifier: workspace:*
-        version: link:../../../@n8n/db
-      '@n8n/decorators':
-        specifier: workspace:*
-        version: link:../../../@n8n/decorators
-      '@n8n/di':
-        specifier: workspace:*
-        version: link:../../../@n8n/di
-      '@n8n/errors':
-        specifier: workspace:*
-        version: link:../../../@n8n/errors
-      '@n8n/inbound-auth':
-        specifier: workspace:*
-        version: link:../../../@n8n/inbound-auth
-      '@n8n/permissions':
-        specifier: workspace:*
-        version: link:../../../@n8n/permissions
-      '@n8n/typeorm':
-        specifier: workspace:*
-        version: link:../../../@n8n/typeorm
-      '@n8n/utils':
-        specifier: workspace:*
-        version: link:../../../@n8n/utils
-      uuid:
-        specifier: 'catalog:'
-        version: 11.1.1
-    devDependencies:
-      '@n8n/oxlint-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/oxlint-config
-      '@n8n/typescript-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/typescript-config
-      '@n8n/vitest-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/vitest-config
-      '@types/express':
-        specifier: 'catalog:'
-        version: 5.0.1
-      oxlint:
-        specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.0.2
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3)
       vitest:
         specifier: 'catalog:'
         version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
-<<<<<<< HEAD
-=======
-      vitest-mock-extended:
-        specifier: 'catalog:'
-        version: 3.1.0(typescript@7.0.2)(vitest@5.0.1)
-      zod:
-        specifier: 3.25.76
-        version: 3.25.76
-
-  packages/modules/mcp-servers/frontend:
-    dependencies:
-      '@n8n/api-types':
-        specifier: workspace:*
-        version: link:../../../@n8n/api-types
-      '@n8n/composables':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/composables
-      '@n8n/design-system':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/design-system
-      '@n8n/frontend-constants':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-constants
-      '@n8n/frontend-module-sdk':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-module-sdk
-      '@n8n/frontend-utils':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-utils
-      '@n8n/i18n':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/i18n
-      '@n8n/permissions':
-        specifier: workspace:*
-        version: link:../../../@n8n/permissions
-      '@n8n/rest-api-client':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/rest-api-client
-      '@n8n/stores':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/stores
-      '@n8n/telemetry':
-        specifier: workspace:*
-        version: link:../../../@n8n/telemetry
-      '@n8n/utils':
-        specifier: workspace:*
-        version: link:../../../@n8n/utils
-      vue:
-        specifier: catalog:frontend
-        version: 3.5.47(typescript@6.0.2)
-      vue-i18n:
-        specifier: catalog:frontend
-        version: 11.4.27(vue@3.5.47(typescript@6.0.2))
-      vue-router:
-        specifier: catalog:frontend
-        version: 4.5.0(vue@3.5.47(typescript@6.0.2))
-    devDependencies:
-      '@iconify/json':
-        specifier: 'catalog:'
-        version: 2.2.488
-      '@n8n/frontend-test-utils':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-test-utils
-      '@n8n/frontend-vite-config':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-vite-config
-      '@n8n/oxlint-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/oxlint-config
-      '@n8n/playwright-janitor':
-        specifier: workspace:*
-        version: link:../../../quality/testing/janitor
-      '@n8n/stylelint-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/stylelint-config
-      '@n8n/typescript-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/typescript-config
-      '@testing-library/jest-dom':
-        specifier: catalog:frontend
-        version: 6.9.1
-      '@testing-library/user-event':
-        specifier: catalog:frontend
-        version: 14.6.1(@testing-library/dom@10.4.1)
-      '@testing-library/vue':
-        specifier: catalog:frontend
-        version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
-      oxlint:
-        specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
-      stylelint:
-        specifier: 'catalog:'
-        version: 16.23.0(supports-color@8.1.1)(typescript@6.0.2)
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.2
-      unplugin-icons:
-        specifier: catalog:frontend
-        version: 23.0.1(@vue/compiler-sfc@3.5.47)
-      vite:
-        specifier: 'catalog:'
-        version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3)
-      vite-svg-loader:
-        specifier: catalog:frontend
-        version: 5.1.0(vue@3.5.47(typescript@6.0.2))
-      vitest:
-        specifier: 'catalog:'
-        version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
-      vize:
-        specifier: 'catalog:'
-        version: 0.715.0(vue@3.5.47(typescript@6.0.2))
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
       vue-tsc:
         specifier: ^2.2.8
         version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
@@ -9146,11 +8659,7 @@ importers:
         version: 3.5.26(typescript@6.0.2)
       vue-i18n:
         specifier: catalog:frontend
-<<<<<<< HEAD
-        version: 11.4.14(vue@3.5.26(typescript@6.0.2))
-=======
-        version: 11.4.27(vue@3.5.47(typescript@6.0.2))
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
+        version: 11.4.27(vue@3.5.26(typescript@6.0.2))
       vue-router:
         specifier: catalog:frontend
         version: 4.5.0(vue@3.5.26(typescript@6.0.2))
@@ -9398,11 +8907,7 @@ importers:
         version: 3.5.26(typescript@6.0.2)
       vue-i18n:
         specifier: catalog:frontend
-<<<<<<< HEAD
-        version: 11.4.14(vue@3.5.26(typescript@6.0.2))
-=======
-        version: 11.4.27(vue@3.5.47(typescript@6.0.2))
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
+        version: 11.4.27(vue@3.5.26(typescript@6.0.2))
       vue-router:
         specifier: catalog:frontend
         version: 4.5.0(vue@3.5.26(typescript@6.0.2))
@@ -9556,130 +9061,6 @@ importers:
         specifier: 3.25.76
         version: 3.25.76
 
-<<<<<<< HEAD
-=======
-  packages/modules/roles/frontend:
-    dependencies:
-      '@n8n/api-types':
-        specifier: workspace:*
-        version: link:../../../@n8n/api-types
-      '@n8n/composables':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/composables
-      '@n8n/design-system':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/design-system
-      '@n8n/frontend-constants':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-constants
-      '@n8n/frontend-module-sdk':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-module-sdk
-      '@n8n/i18n':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/i18n
-      '@n8n/permissions':
-        specifier: workspace:*
-        version: link:../../../@n8n/permissions
-      '@n8n/stores':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/stores
-      '@vueuse/core':
-        specifier: catalog:frontend
-        version: 14.3.0(vue@3.5.47(typescript@6.0.2))
-      dateformat:
-        specifier: catalog:frontend
-        version: 3.0.3
-      lodash:
-        specifier: 4.18.1
-        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
-      pinia:
-        specifier: catalog:frontend
-        version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
-      vue:
-        specifier: catalog:frontend
-        version: 3.5.47(typescript@6.0.2)
-      vue-i18n:
-        specifier: catalog:frontend
-        version: 11.4.27(vue@3.5.47(typescript@6.0.2))
-      vue-router:
-        specifier: catalog:frontend
-        version: 4.5.0(vue@3.5.47(typescript@6.0.2))
-    devDependencies:
-      '@iconify/json':
-        specifier: 'catalog:'
-        version: 2.2.488
-      '@n8n/frontend-test-utils':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-test-utils
-      '@n8n/frontend-vite-config':
-        specifier: workspace:*
-        version: link:../../../frontend/@n8n/frontend-vite-config
-      '@n8n/oxlint-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/oxlint-config
-      '@n8n/playwright-janitor':
-        specifier: workspace:*
-        version: link:../../../quality/testing/janitor
-      '@n8n/stylelint-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/stylelint-config
-      '@n8n/typescript-config':
-        specifier: workspace:*
-        version: link:../../../@n8n/typescript-config
-      '@pinia/testing':
-        specifier: catalog:frontend
-        version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
-      '@testing-library/jest-dom':
-        specifier: catalog:frontend
-        version: 6.9.1
-      '@testing-library/user-event':
-        specifier: catalog:frontend
-        version: 14.6.1(@testing-library/dom@10.4.1)
-      '@testing-library/vue':
-        specifier: catalog:frontend
-        version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
-      '@types/dateformat':
-        specifier: catalog:frontend
-        version: 3.0.1
-      '@types/lodash':
-        specifier: 'catalog:'
-        version: 4.17.17
-      '@vue/test-utils':
-        specifier: catalog:frontend
-        version: 2.4.6
-      oxlint:
-        specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
-      stylelint:
-        specifier: 'catalog:'
-        version: 16.23.0(supports-color@8.1.1)(typescript@6.0.2)
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.2
-      unplugin-icons:
-        specifier: catalog:frontend
-        version: 23.0.1(@vue/compiler-sfc@3.5.47)
-      vite:
-        specifier: 'catalog:'
-        version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3)
-      vite-svg-loader:
-        specifier: catalog:frontend
-        version: 5.1.0(vue@3.5.47(typescript@6.0.2))
-      vitest:
-        specifier: 'catalog:'
-        version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
-      vize:
-        specifier: 'catalog:'
-        version: 0.715.0(vue@3.5.47(typescript@6.0.2))
-      vue-tsc:
-        specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
-
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   packages/modules/self-healing/frontend:
     dependencies:
       '@n8n/api-types':
@@ -11865,8 +11246,8 @@ packages:
     resolution: {integrity: sha512-DXrkmKi2+zZCZEWPZN2cwEv3++NSeoo93F6FlHivoT+t7Q/7IRxLrCVttn22jGvFs8636cRKcWA8tqS8jPFOsQ==}
     engines: {node: '>=22.0.0'}
 
-  '@azure/msal-browser@5.31.1':
-    resolution: {integrity: sha512-DUthLEckBls+DlmJ0gHGJCNx/DH6uPup81v6l9jH1DIz8KPiMuPXfA4Ri4hGel7bwqkvHQW1Ln0vJqfZOQdmbQ==}
+  '@azure/msal-browser@5.31.2':
+    resolution: {integrity: sha512-nLoWuabcj67wiefYFryIXFlWUd9bm7Klv6+l7GmuhKBZ9WVqvRSYoYlqAOVMDgaPpXjhzrnAUeKE0dIZEr/nfQ==}
     engines: {node: '>=0.8.0'}
 
   '@azure/msal-common@16.14.2':
@@ -13263,16 +12644,9 @@ packages:
   '@ioredis/commands@2.0.0':
     resolution: {integrity: sha512-vrx0AE/T0h7cRZwfo1M39Cr+ZhZrkf0V8mQN75wucKCxCLD9l/VX6no3gFvrLqD1IlG/1LtzWovqEw3t0Vr9zg==}
 
-<<<<<<< HEAD
   '@ioredis/commands@2.4.0':
     resolution: {integrity: sha512-fyu7ZM5RvtsYZ3pz4DFlPqSGB3aoVD9ir0vL6/TLtRo8EMuC7f0Z+qGBskDkUL/gJs5fzelxityZAfNNUCrVrQ==}
 
-  '@isaacs/cliui@8.0.2':
-    resolution: {integrity: sha512-O8jcjabXaleOG9DQ0+ARXWZBTfnP4WNAqzuiJK7ll44AmxGKv/J2M4TPjxjY3znBCfvBXFzucm1twdyFybFqEA==}
-    engines: {node: '>=12'}
-
-=======
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   '@isaacs/fs-minipass@4.0.1':
     resolution: {integrity: sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==}
     engines: {node: '>=18.0.0'}
@@ -14400,17 +13774,12 @@ packages:
     resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
     engines: {node: ^14.21.3 || >=16}
 
-<<<<<<< HEAD
   '@noble/hashes@2.2.0':
     resolution: {integrity: sha512-IYqDGiTXab6FniAgnSdZwgWbomxpy9FtYvLKs7wCUs2a8RkITG+DFGO1DM9cr+E3/RgADRpFjrKVaJ1z6sjtEg==}
     engines: {node: '>= 20.19.0'}
 
-  '@nodable/entities@2.1.0':
-    resolution: {integrity: sha512-nyT7T3nbMyBI/lvr6L5TyWbFJAI9FTgVRakNoBqCD+PmID8DzFrrNdLLtHMwMszOtqZa8PAOV24ZqDnQrhQINA==}
-=======
   '@nodable/entities@3.1.0':
     resolution: {integrity: sha512-LsS/DjHr+uDM647Gru/cA8+J3a3HfhttwCKLyuoyN7yXTFCxKBtSgMQBvrW9yNPa2/zDRUNuGPaH5QUFoa4arQ==}
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
 
   '@nodelib/fs.scandir@2.1.5':
     resolution: {integrity: sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g==}
@@ -19120,7 +18489,6 @@ packages:
     resolution: {integrity: sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ==}
     engines: {node: '>=8'}
 
-<<<<<<< HEAD
   ansi-regex@6.0.1:
     resolution: {integrity: sha512-n5M855fKb2SsfMIiFFoVrABHJC8QtHwVx+mHWP3QcEqBHYienj5dHSgjbxtC0WEZXYt4wcD6zrQElDPhFuZgfA==}
     engines: {node: '>=12'}
@@ -19129,8 +18497,6 @@ packages:
     resolution: {integrity: sha512-zhvbbbdt1kbw7EJ9OQoxmQcuaNR9P5kTj7e/YdmOSU10aHWbycofJxA6jKfoEy3vlLdctOF9ZHaxLtmSm998wQ==}
     engines: {node: '>=12'}
 
-=======
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   ansi-styles@4.3.0:
     resolution: {integrity: sha512-zbB9rCJAT1rbjiVDb2hqKFHNYLxgtk8NURxZ3IZwD3F6NtxbXZQCnnSi1Lkx+IDohdPlFp222wVALIheZJQSEg==}
     engines: {node: '>=8'}
@@ -23855,17 +23221,6 @@ packages:
     resolution: {integrity: sha512-7RN35vit8DeBclkofOVmBY0eDAZZQd1HzmukRdSyz95CRh8FT54eqnbj0krQr3mrHR6sfRyYkyhwBWjoV5uqlQ==}
     engines: {node: '>=10'}
 
-<<<<<<< HEAD
-  minimatch@8.0.7:
-    resolution: {integrity: sha512-V+1uQNdzybxa14e/p00HZnQNNcTjnRJjDxg2V8wtkjFctq4M7hXFws4oekyTP0Jebeq7QYtpFyOeBAjc88zvYg==}
-    engines: {node: '>=16 || 14 >=14.17'}
-
-  minimatch@9.0.9:
-    resolution: {integrity: sha512-OBwBN9AL4dqmETlpS2zasx+vTeWclWzkblfZk7KTA5j3jeOONz/tRCnZomUyvNg83wL5Zv9Ss6HMJXAgL8R2Yg==}
-    engines: {node: '>=16 || 14 >=14.17'}
-
-=======
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   minimist@1.2.8:
     resolution: {integrity: sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA==}
 
@@ -24031,19 +23386,8 @@ packages:
   moment-timezone@0.5.48:
     resolution: {integrity: sha512-f22b8LV1gbTO2ms2j2z13MuPogNoh5UzxL3nzNAYKGraILnbGc9NEE6dyiiiLv46DGRb8A4kg8UKWLjPthxBHw==}
 
-<<<<<<< HEAD
   moment@2.31.0:
     resolution: {integrity: sha512-0acOTfMiWOheYS4eoWb80yYMb/JLvVv9SHbs2PehaDzfUG0Bw855SKyk0IKTnPGa5+U2bmi3W68l1+sGLX/pvw==}
-
-  mongodb-connection-string-url@3.0.2:
-    resolution: {integrity: sha512-rMO7CGo/9BFwyZABcKAWL8UJwH/Kc2x0g72uhDWzG48URRax5TCIcJ7Rc3RZqffZzO/Gwff/jyKwCU9TN8gehA==}
-=======
-  moment-timezone@0.6.5:
-    resolution: {integrity: sha512-KKzZAxGv2Qx4cnk6eSlvf4C+DLFW52vmMY5MN7UARY7GONbozkutylQG3DrrtmLCTXdQ5XZrqao9cI16bLFzXA==}
-
-  moment@2.31.0:
-    resolution: {integrity: sha512-0acOTfMiWOheYS4eoWb80yYMb/JLvVv9SHbs2PehaDzfUG0Bw855SKyk0IKTnPGa5+U2bmi3W68l1+sGLX/pvw==}
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
 
   mongodb-connection-string-url@7.0.3:
     resolution: {integrity: sha512-5I/pX3C2gPEz1EDdYMdZwBx1b/jE/f+J+KItSUJ02uQZ66bbe7kHKjv2uqCHJWaMCagem3dyfWqoAcv+XYZ6aw==}
@@ -26443,11 +25787,6 @@ packages:
     resolution: {integrity: sha512-wKyQRQpjJ0sIp62ErSZdGsjMJWsap5oRNihHhu6G7JVO/9jIB6UyevL+tXuOqrng8j/cxKTWyWUwvSTriiZz/g==}
     engines: {node: '>=8'}
 
-<<<<<<< HEAD
-  string-width@5.1.2:
-    resolution: {integrity: sha512-HnLOCR3vjcY8beoNLtcjZ5/nxn2afmME6lhrDrebokqMap+XbeW8n9TXpPDOqdGK5qcI3oT0GKTW6wC7EMiVqA==}
-    engines: {node: '>=12'}
-
   string-width@7.2.0:
     resolution: {integrity: sha512-tsaTIkKW9b4N+AEj+SVA+WhJzV7/zMhcSu78mLKWSk7cXMOSHsBKFWUs0fWwq8QyK3MgJBQRX6Gbi4kYbdvGkQ==}
     engines: {node: '>=18'}
@@ -26456,8 +25795,6 @@ packages:
     resolution: {integrity: sha512-ZbmZM0JCihQN91dWnxoipT2KOEyHqEyfRXUyjuRhW8b/xnqPDoq4gWEVApTVa9db2wN8mmoikgFBbjh71+cGeQ==}
     engines: {node: '>=20'}
 
-=======
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   string.prototype.trim@1.2.10:
     resolution: {integrity: sha512-Rs66F0P/1kedk5lyYyH9uBzuiI/kNRmwJAR9quK6VOtIpZ2G+hMZd+HQbbv25MgCA6gEffoMZYxlTod4WcdrKA==}
     engines: {node: '>= 0.4'}
@@ -26490,7 +25827,6 @@ packages:
     resolution: {integrity: sha512-Y38VPSHcqkFrCpFnQ9vuSXmquuv5oXOKpGeT6aGrr3o3Gc9AlVa6JBfUSOCnbxGGZF+/0ooI7KrPuUSztUdU5A==}
     engines: {node: '>=8'}
 
-<<<<<<< HEAD
   strip-ansi@7.1.0:
     resolution: {integrity: sha512-iq6eVVI64nQQTRYq2KtEg2d2uU7LElhTJwsH4YzIHZshxlgZms/wIc4VoDQTlG/IvVIrBKG06CrZnp0qv7hkcQ==}
     engines: {node: '>=12'}
@@ -26499,8 +25835,6 @@ packages:
     resolution: {integrity: sha512-yDPMNjp4WyfYBkHnjIRLfca1i6KMyGCtsVgoKe/z1+6vukgaENdgGBZt+ZmKPc4gavvEZ5OgHfHdrazhgNyG7w==}
     engines: {node: '>=12'}
 
-=======
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   strip-bom@3.0.0:
     resolution: {integrity: sha512-vavAMRXOgBVNF6nyEEmL3DBK19iRpDcoIwW+swQ+CbGiu7lju6t+JklA1MHweoWtadgt4ISVUsXLyDq34ddcwA==}
     engines: {node: '>=4'}
@@ -27994,17 +27328,10 @@ packages:
     resolution: {integrity: sha512-YVGIj2kamLSTxw6NsZjoBxfSwsn0ycdesmc4p+Q21c5zPuZ1pl+NfxVdxPtdHvmNVOQ6XSYG4AUtyt/Fi7D16Q==}
     engines: {node: '>=10'}
 
-<<<<<<< HEAD
-  wrap-ansi@8.1.0:
-    resolution: {integrity: sha512-si7QWI6zUMq56bESFvagtmzMdGOtoxfR+Sez11Mobfc7tm+VkUckk9bW2UeffTGVUbOksxmSw0AA2gs8g71NCQ==}
-    engines: {node: '>=12'}
-
   wrap-ansi@9.0.2:
     resolution: {integrity: sha512-42AtmgqjV+X1VpdOfyTGOYRi0/zsoLqtXQckTmqTeybT+BDIbM/Guxo7x3pE2vtpr1ok6xRqM9OpBe+Jyoqyww==}
     engines: {node: '>=18'}
 
-=======
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
@@ -30168,7 +29495,7 @@ snapshots:
       '@azure/core-tracing': 1.3.1
       '@azure/core-util': 1.13.1(supports-color@8.1.1)
       '@azure/logger': 1.4.0(supports-color@8.1.1)
-      '@azure/msal-browser': 5.31.1
+      '@azure/msal-browser': 5.31.2
       '@azure/msal-node': 7.1.0
       open: 11.0.4
       tslib: 2.8.1
@@ -30254,7 +29581,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@azure/msal-browser@5.31.1':
+  '@azure/msal-browser@5.31.2':
     dependencies:
       '@azure/msal-common': 16.18.0
 
@@ -31677,7 +31004,7 @@ snapshots:
       form-data: 4.0.6
       formdata-node: 6.0.3
       node-fetch: 2.7.0(encoding@0.1.13)
-      qs: 6.16.0
+      qs: 6.17.1
       url-join: 4.0.1
     transitivePeerDependencies:
       - encoding
@@ -31990,20 +31317,8 @@ snapshots:
 
   '@ioredis/commands@2.0.0': {}
 
-<<<<<<< HEAD
   '@ioredis/commands@2.4.0': {}
 
-  '@isaacs/cliui@8.0.2':
-    dependencies:
-      string-width: 5.1.2
-      string-width-cjs: string-width@4.2.3
-      strip-ansi: 7.1.0
-      strip-ansi-cjs: strip-ansi@6.0.1
-      wrap-ansi: 8.1.0
-      wrap-ansi-cjs: wrap-ansi@7.0.0
-
-=======
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   '@isaacs/fs-minipass@4.0.1':
     dependencies:
       minipass: 7.1.3
@@ -32142,8 +31457,7 @@ snapshots:
       - aws-crt
       - encoding
 
-<<<<<<< HEAD
-  '@langchain/community@1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(4d3b7c0254c08c6f3185a18c70a7ea92)':
+  '@langchain/community@1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(b74af72c0d3e20973dc0a19f6fb16c00)':
     dependencies:
       '@browserbasehq/stagehand': empty-npm-package@1.0.0
       '@ibm-cloud/watsonx-ai': 1.1.2(supports-color@8.1.1)
@@ -32184,7 +31498,7 @@ snapshots:
       d3-dsv: 3.0.2
       discord.js: 14.27.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
       epub2: 3.0.2(ts-toolbelt@9.6.0)
-      fast-xml-parser: 5.7.2
+      fast-xml-parser: 5.12.1
       google-auth-library: 10.9.1(supports-color@8.1.1)
       html-to-text: 9.0.5
       ignore: 7.0.5
@@ -32193,6 +31507,7 @@ snapshots:
       jsonwebtoken: 9.0.3
       lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mammoth: 1.12.3
+      mongodb: 7.9.1(@aws-sdk/credential-providers@3.808.0)(socks@2.8.9)
       mysql2: 3.26.1(@types/node@20.19.41)
       pdf-parse: 2.4.5(patch_hash=3827ce0d19ea8a667a03b05afe753b3d8a7a5a837ccfc4b8f5516e738e6cea82)
       pg: 8.21.0(pg-native@3.8.0)
@@ -32209,10 +31524,7 @@ snapshots:
       - '@smithy/hash-node'
       - peggy
 
-  '@langchain/community@1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(bc6fcbdd71ef2346e371a3a8168b58e8)':
-=======
-  '@langchain/community@1.1.27(778fff5e54dafc7548014f7c13fde604)':
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
+  '@langchain/community@1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(ff6bdbb9ad2bfcc3a41dca65e11b1667)':
     dependencies:
       '@browserbasehq/stagehand': empty-npm-package@1.0.0
       '@ibm-cloud/watsonx-ai': 1.1.2(supports-color@8.1.1)
@@ -32273,72 +31585,6 @@ snapshots:
       pg-copy-streams: 7.0.0
       playwright: 1.62.1
       puppeteer: 24.41.0(@typescript/typescript6@6.0.2)(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
-      redis: 4.6.14
-      weaviate-client: 3.9.0(patch_hash=fa0a287aabbb267a9390a72cb310a641afd7fb1d96311589acd38137739f4a99)(encoding@0.1.13)
-      ws: 8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
-    transitivePeerDependencies:
-      - '@opentelemetry/api'
-      - '@opentelemetry/exporter-trace-otlp-proto'
-      - '@opentelemetry/sdk-trace-base'
-      - '@smithy/hash-node'
-      - peggy
-
-  '@langchain/community@1.1.27(ed3ba667dec4a82fba83dd74a193009b)':
-    dependencies:
-      '@browserbasehq/stagehand': empty-npm-package@1.0.0
-      '@ibm-cloud/watsonx-ai': 1.1.2(supports-color@8.1.1)
-      '@langchain/classic': 1.0.27(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(@smithy/signature-v4@5.7.2)(cheerio@1.1.0)(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      '@langchain/core': 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      '@langchain/openai': 1.4.1(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      binary-extensions: 2.2.0
-      flat: 5.0.2
-      ibm-cloud-sdk-core: 5.5.0(supports-color@8.1.1)
-      js-yaml: 4.3.3
-      langsmith: 0.6.0(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      math-expression-evaluator: 2.0.7
-      openai: 6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76)
-      uuid: 13.0.1
-      zod: 3.25.76
-    optionalDependencies:
-      '@aws-crypto/sha256-js': 5.2.0
-      '@aws-sdk/client-s3': 3.1111.0
-      '@aws-sdk/credential-provider-node': 3.972.80
-      '@azure/storage-blob': 12.32.0(supports-color@8.1.1)
-      '@browserbasehq/sdk': 2.12.0(encoding@0.1.13)
-      '@getzep/zep-cloud': 1.0.6(3a1cb3b9f59bb76e66f0a802c4550bb5)
-      '@google-cloud/storage': 7.12.1(encoding@0.1.13)(supports-color@8.1.1)
-      '@libsql/client': 0.17.2(bufferutil@4.0.9)(encoding@0.1.13)(utf-8-validate@5.0.10)
-      '@mozilla/readability': 0.6.0
-      '@pinecone-database/pinecone': 5.1.2
-      '@qdrant/js-client-rest': 1.19.0(typescript@7.0.2)
-      '@smithy/eventstream-codec': 4.4.14
-      '@smithy/protocol-http': 5.3.12
-      '@smithy/signature-v4': 5.7.2
-      '@smithy/util-utf8': 4.4.14
-      '@supabase/supabase-js': 2.112.3(@opentelemetry/api@1.9.1)
-      '@zilliz/milvus2-sdk-node': 2.5.7
-      chromadb: 3.2.0
-      cohere-ai: 7.14.0(encoding@0.1.13)
-      crypto-js: 4.2.0
-      d3-dsv: 3.0.2
-      discord.js: 14.27.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
-      epub2: 3.0.2(ts-toolbelt@9.6.0)
-      fast-xml-parser: 5.12.1
-      google-auth-library: 10.9.1(supports-color@8.1.1)
-      html-to-text: 9.0.5
-      ignore: 7.0.5
-      ioredis: 6.0.0(supports-color@8.1.1)
-      jsdom: 23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
-      jsonwebtoken: 9.0.3
-      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
-      mammoth: 1.12.1
-      mongodb: 7.9.1(@aws-sdk/credential-providers@3.808.0)(socks@2.8.9)
-      mysql2: 3.26.1(@types/node@20.19.41)
-      pdf-parse: 2.4.5(patch_hash=3827ce0d19ea8a667a03b05afe753b3d8a7a5a837ccfc4b8f5516e738e6cea82)
-      pg: 8.21.0(pg-native@3.8.0)
-      pg-copy-streams: 7.0.0
-      playwright: 1.62.1
-      puppeteer: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.0.2)(utf-8-validate@5.0.10)
       redis: 4.6.14
       weaviate-client: 3.9.0(patch_hash=fa0a287aabbb267a9390a72cb310a641afd7fb1d96311589acd38137739f4a99)(encoding@0.1.13)
       ws: 8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
@@ -33055,7 +32301,7 @@ snapshots:
       dayjs: 1.11.10
       debug: 4.4.3(supports-color@8.1.1)
       dotenv: 16.6.1
-      glob: 10.5.0
+      glob: 14.0.9
       mkdirp: 2.1.3
       reflect-metadata: 0.2.2
       sha.js: 2.4.12
@@ -33246,13 +32492,9 @@ snapshots:
 
   '@noble/hashes@1.8.0': {}
 
-<<<<<<< HEAD
   '@noble/hashes@2.2.0': {}
 
-  '@nodable/entities@2.1.0': {}
-=======
   '@nodable/entities@3.1.0': {}
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
 
   '@nodelib/fs.scandir@2.1.5':
     dependencies:
@@ -36737,19 +35979,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-<<<<<<< HEAD
-  '@typescript-eslint/project-service@8.35.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)':
-    dependencies:
-      '@typescript-eslint/tsconfig-utils': 8.70.0(@typescript/typescript6@6.0.2)
-      '@typescript-eslint/types': 8.70.0
-      debug: 4.4.3(supports-color@8.1.1)
-      typescript: '@typescript/typescript6@6.0.2'
-    transitivePeerDependencies:
-      - supports-color
-    optional: true
-
-=======
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   '@typescript-eslint/project-service@8.35.0(supports-color@8.1.1)(typescript@5.9.3)':
     dependencies:
       '@typescript-eslint/tsconfig-utils': 8.70.0(typescript@5.9.3)
@@ -36835,26 +36064,6 @@ snapshots:
 
   '@typescript-eslint/types@8.70.0': {}
 
-<<<<<<< HEAD
-  '@typescript-eslint/typescript-estree@8.35.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)':
-    dependencies:
-      '@typescript-eslint/project-service': 8.35.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
-      '@typescript-eslint/tsconfig-utils': 8.35.0(@typescript/typescript6@6.0.2)
-      '@typescript-eslint/types': 8.35.0
-      '@typescript-eslint/visitor-keys': 8.35.0
-      debug: 4.4.3(supports-color@8.1.1)
-      fast-glob: 3.3.3
-      is-glob: 4.0.3
-      minimatch: 9.0.9
-      semver: 7.7.3
-      ts-api-utils: 2.5.0(@typescript/typescript6@6.0.2)
-      typescript: '@typescript/typescript6@6.0.2'
-    transitivePeerDependencies:
-      - supports-color
-    optional: true
-
-=======
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   '@typescript-eslint/typescript-estree@8.35.0(supports-color@8.1.1)(typescript@5.9.3)':
     dependencies:
       '@typescript-eslint/project-service': 8.35.0(supports-color@8.1.1)(typescript@5.9.3)
@@ -37923,13 +37132,10 @@ snapshots:
 
   ansi-regex@5.0.1: {}
 
-<<<<<<< HEAD
   ansi-regex@6.0.1: {}
 
   ansi-regex@6.5.0: {}
 
-=======
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   ansi-styles@4.3.0:
     dependencies:
       color-convert: 2.0.1
@@ -38863,13 +38069,8 @@ snapshots:
       formdata-node: 6.0.3
       js-base64: 3.7.2
       node-fetch: 2.7.0(encoding@0.1.13)
-<<<<<<< HEAD
-      qs: 6.16.0
-      readable-stream: 4.7.0
-=======
       qs: 6.17.1
-      readable-stream: 4.5.2
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
+      readable-stream: 4.7.0
       url-join: 4.0.1
     transitivePeerDependencies:
       - aws-crt
@@ -41322,34 +40523,7 @@ snapshots:
     dependencies:
       minimatch: 11.0.12
       minipass: 7.1.3
-<<<<<<< HEAD
-      package-json-from-dist: 1.0.0
-      path-scurry: 1.11.1
-
-  glob@11.1.0:
-    dependencies:
-      foreground-child: 3.3.1
-      jackspeak: 4.1.1
-      minimatch: 10.2.3
-      minipass: 7.1.3
-      package-json-from-dist: 1.0.0
-      path-scurry: 2.0.2
-
-  glob@13.0.6:
-    dependencies:
-      minimatch: 10.2.3
-      minipass: 7.1.3
-      path-scurry: 2.0.2
-
-  glob@9.3.5:
-    dependencies:
-      fs.realpath: 1.0.0
-      minimatch: 8.0.7
-      minipass: 4.2.8
-      path-scurry: 1.11.1
-=======
       path-scurry: 3.0.3
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
 
   global-modules@2.0.0:
     dependencies:
@@ -43763,17 +42937,6 @@ snapshots:
     dependencies:
       brace-expansion: 2.1.8
 
-<<<<<<< HEAD
-  minimatch@8.0.7:
-    dependencies:
-      brace-expansion: 2.1.8
-
-  minimatch@9.0.9:
-    dependencies:
-      brace-expansion: 2.1.8
-
-=======
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   minimist@1.2.8: {}
 
   minipass@7.1.3: {}
@@ -44152,21 +43315,7 @@ snapshots:
     dependencies:
       moment: 2.31.0
 
-<<<<<<< HEAD
   moment@2.31.0: {}
-
-  mongodb-connection-string-url@3.0.2:
-    dependencies:
-      '@types/whatwg-url': 11.0.4
-      whatwg-url: 13.0.0
-    optional: true
-=======
-  moment-timezone@0.6.5:
-    dependencies:
-      moment: 2.31.0
-
-  moment@2.31.0: {}
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
 
   mongodb-connection-string-url@7.0.3:
     dependencies:
@@ -46100,7 +45249,7 @@ snapshots:
   replace-in-file@8.4.0:
     dependencies:
       chalk: 5.6.2
-      glob: 13.0.6
+      glob: 14.0.9
       yargs: 18.2.0
 
   replacestream@4.0.3:
@@ -47178,13 +46327,6 @@ snapshots:
       is-fullwidth-code-point: 3.0.0
       strip-ansi: 6.0.1
 
-<<<<<<< HEAD
-  string-width@5.1.2:
-    dependencies:
-      eastasianwidth: 0.2.0
-      emoji-regex: 9.2.2
-      strip-ansi: 7.1.0
-
   string-width@7.2.0:
     dependencies:
       emoji-regex: 10.6.0
@@ -47196,8 +46338,6 @@ snapshots:
       get-east-asian-width: 1.7.0
       strip-ansi: 7.2.0
 
-=======
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   string.prototype.trim@1.2.10:
     dependencies:
       call-bind: 1.0.8
@@ -47246,7 +46386,6 @@ snapshots:
     dependencies:
       ansi-regex: 5.0.1
 
-<<<<<<< HEAD
   strip-ansi@7.1.0:
     dependencies:
       ansi-regex: 6.0.1
@@ -47255,8 +46394,6 @@ snapshots:
     dependencies:
       ansi-regex: 6.5.0
 
-=======
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   strip-bom@3.0.0: {}
 
   strip-eof@1.0.0: {}
@@ -47799,13 +46936,6 @@ snapshots:
 
   ts-algebra@2.0.0: {}
 
-<<<<<<< HEAD
-=======
-  ts-api-utils@2.1.0(typescript@5.9.3):
-    dependencies:
-      typescript: 5.9.3
-
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   ts-api-utils@2.5.0(@typescript/typescript6@6.0.2):
     dependencies:
       typescript: '@typescript/typescript6@6.0.2'
@@ -48720,11 +47850,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-<<<<<<< HEAD
-  vue-i18n@11.4.14(vue@3.5.26(typescript@6.0.2)):
-=======
-  vue-i18n@11.4.27(vue@3.5.47(typescript@6.0.2)):
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
+  vue-i18n@11.4.27(vue@3.5.26(typescript@6.0.2)):
     dependencies:
       '@intlify/core-base': 11.4.27
       '@intlify/devtools-types': 11.4.27
@@ -49054,21 +48180,12 @@ snapshots:
       string-width: 4.2.3
       strip-ansi: 6.0.1
 
-<<<<<<< HEAD
-  wrap-ansi@8.1.0:
-    dependencies:
-      ansi-styles: 6.2.1
-      string-width: 5.1.2
-      strip-ansi: 7.1.0
-
   wrap-ansi@9.0.2:
     dependencies:
       ansi-styles: 6.2.1
       string-width: 7.2.0
       strip-ansi: 7.1.0
 
-=======
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
   wrappy@1.0.2: {}
 
   write-file-atomic@5.0.1:

@@ -348,14 +348,8 @@ catalogs:
     pinia: ^2.2.4
     unplugin-icons: ^23.0.1
     vite-svg-loader: 5.1.0
-<<<<<<< HEAD
     vue: ^3.5.13
-    vue-i18n: 11.4.14
-=======
-    vue: ^3.5.27
-    vue-chartjs: ^5.2.0
     vue-i18n: 11.4.27
->>>>>>> 57ca60bf (build: Update runners launcher, remove runtime pip, and bump dependencies (#47370))
     vue-markdown-render: ^2.3.1
     vue-router: ^4.5.0
     vue-tsc: ^2.2.8
