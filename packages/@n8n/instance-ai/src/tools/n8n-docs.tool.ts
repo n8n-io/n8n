@@ -101,6 +101,8 @@ async function withResolvedDocumentationUrl<
 	return resolved ? { ...input, documentationUrl: resolved } : input;
 }
 
+const NO_DOCS_MATCH_HINT = 'No matching n8n docs page was found in the docs registry.';
+
 async function handleSearch(
 	context: N8nDocsToolContext,
 	input: N8nDocsSearchInput,
@@ -112,6 +114,9 @@ async function handleSearch(
 	const maxResults = clamp(input.maxResults, DEFAULT_MAX_RESULTS, MAX_RESULTS);
 	const ranked = await withResolvedDocumentationUrl(context, input);
 	const matches = rankN8nDocsEntries(registry.registry.entries, ranked).slice(0, maxResults);
+	const hints = [registry.hint, matches.length === 0 ? NO_DOCS_MATCH_HINT : undefined].filter(
+		(hint): hint is string => typeof hint === 'string' && hint.length > 0,
+	);
 
 	return {
 		query: getLookupQuery(input),
@@ -119,7 +124,7 @@ async function handleSearch(
 		registryUrl: N8N_DOCS_REGISTRY_URL,
 		registryFetchedAt: registry.registry.fetchedAt,
 		matches: matches.map(toPublicMatch),
-		...(registry.hint ? { hint: registry.hint } : {}),
+		...(hints.length ? { hint: hints.join(' ') } : {}),
 	};
 }
 
@@ -163,6 +168,7 @@ async function handleLookup(
 
 	const hints = [
 		registry.hint,
+		pagesToRead.length === 0 ? NO_DOCS_MATCH_HINT : undefined,
 		readErrors.length ? `Some docs pages could not be read: ${readErrors.join('; ')}` : undefined,
 	].filter((hint): hint is string => typeof hint === 'string' && hint.length > 0);
 
