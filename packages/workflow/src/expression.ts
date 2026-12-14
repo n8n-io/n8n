@@ -20,6 +20,7 @@ import { ExpressionEngineError } from './errors/expression-engine.error';
 import { ExpressionExtensionError } from './errors/expression-extension.error';
 import { ExpressionError } from './errors/expression.error';
 import {
+	assertLegacyEvaluatorRegistered,
 	evaluateExpression,
 	registerLegacyEvaluator,
 	setErrorHandler,
@@ -402,7 +403,11 @@ export class Expression {
 	}
 
 	/**
-	 * Registers the evaluator of the legacy engine. It replaces the registered one.
+	 * Registers the evaluator of the legacy engine. Until this call, a legacy
+	 * evaluation throws an `ExpressionEngineError`.
+	 *
+	 * `n8n-workflow` does not import the evaluator. A host that does not register
+	 * it can keep `new Function` out of its bundle.
 	 *
 	 * @param {LegacyEvaluatorClass} TournamentClass - The `Tournament` class of `@n8n/tournament`
 	 */
@@ -1154,6 +1159,10 @@ export class Expression {
 				},
 			);
 		}
+
+		// `evaluateLegacy` turns an unknown error into `null`, so the check is here.
+		// It is also before the shadow run, which must not start without a legacy run.
+		assertLegacyEvaluatorRegistered();
 
 		// Fall back to current implementation
 		const finishShadow = Expression.startShadow({
