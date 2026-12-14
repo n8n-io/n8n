@@ -64,7 +64,10 @@ describe('GlobalConfig', () => {
 			oauthCimdEnabled: false,
 			oauthClientMetadataUrl: '',
 		},
-		defaultLocale: 'en',
+		localization: {
+			defaultLocale: 'en',
+			localesDir: '',
+		},
 		hideUsagePage: false,
 		deployment: {
 			type: 'default',
