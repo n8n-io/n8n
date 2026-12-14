@@ -274,6 +274,7 @@ describe('PollerStateRepository', () => {
 				await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
 					published.id,
 					published.versionId,
+					null,
 				);
 
 				const owner = {

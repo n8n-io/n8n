@@ -1,11 +1,12 @@
-import { createWorkflowWithHistory, setActiveVersion, testDb } from '@n8n/backend-test-utils';
+import {
+	createWorkflowWithHistory,
+	setPublishedVersionAsOwner,
+	setActiveVersion,
+	testDb,
+} from '@n8n/backend-test-utils';
 import { SchedulerConfig, WorkflowsConfig } from '@n8n/config';
 import type { WorkflowEntity } from '@n8n/db';
-import {
-	PollerStateRepository,
-	ScheduledJobRepository,
-	WorkflowPublishedVersionRepository,
-} from '@n8n/db';
+import { PollerStateRepository, ScheduledJobRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { INode } from 'n8n-workflow';
 
@@ -28,7 +29,6 @@ describe('PollTriggerJobRegistrar', () => {
 	let registrar: PollTriggerJobRegistrar;
 	let pollerStateRepository: PollerStateRepository;
 	let scheduledJobRepository: ScheduledJobRepository;
-	let workflowPublishedVersionRepository: WorkflowPublishedVersionRepository;
 	let schedulerConfig: SchedulerConfig;
 	let workflowsConfig: WorkflowsConfig;
 	let owner: Awaited<ReturnType<typeof createOwner>>;
@@ -39,7 +39,6 @@ describe('PollTriggerJobRegistrar', () => {
 		registrar = Container.get(PollTriggerJobRegistrar);
 		pollerStateRepository = Container.get(PollerStateRepository);
 		scheduledJobRepository = Container.get(ScheduledJobRepository);
-		workflowPublishedVersionRepository = Container.get(WorkflowPublishedVersionRepository);
 		schedulerConfig = Container.get(SchedulerConfig);
 		workflowsConfig = Container.get(WorkflowsConfig);
 		owner = await createOwner();
@@ -62,7 +61,7 @@ describe('PollTriggerJobRegistrar', () => {
 		// FKs to workflow_history, so a job insert needs all three rows in place.
 		workflow = await createWorkflowWithHistory({ nodes: [node] }, owner);
 		await setActiveVersion(workflow.id, workflow.versionId);
-		await workflowPublishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 
 		// Backoff reset is gated on durable cursors and the durable poller chain;
 		// enable them for these tests, matching a real instance with cursors on.

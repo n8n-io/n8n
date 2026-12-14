@@ -39,7 +39,7 @@ describe('scheduled job owner teardown', () => {
 
 	const publishWorkflow = async (): Promise<WorkflowEntity> => {
 		const workflow = await createWorkflowWithHistory({ active: true });
-		await publishedVersions.setPublishedVersion(workflow.id, workflow.versionId);
+		await publishedVersions.setPublishedVersion(workflow.id, workflow.versionId, null);
 		return workflow;
 	};
 

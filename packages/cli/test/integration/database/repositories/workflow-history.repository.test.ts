@@ -2,11 +2,11 @@ import {
 	createTeamProject,
 	createWorkflow,
 	createWorkflowHistory,
+	setPublishedVersionAsOwner,
 	testDb,
 } from '@n8n/backend-test-utils';
 import {
 	WorkflowHistoryRepository,
-	WorkflowPublishedVersionRepository,
 	WorkflowReviewRequestRepository,
 	WorkflowReviewRequestWorkflowRepository,
 } from '@n8n/db';
@@ -498,10 +498,7 @@ describe('WorkflowHistoryRepository', () => {
 			await createWorkflowHistory(workflow);
 
 			// The published version has advanced away from current/active
-			await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
-				workflow.id,
-				vPublished,
-			);
+			await setPublishedVersionAsOwner(workflow.id, vPublished);
 
 			const repository = Container.get(WorkflowHistoryRepository);
 
