@@ -415,6 +415,14 @@ describe('WorkflowDependencyRepository', () => {
 	});
 
 	describe('findWorkflowsCallingAgent()', () => {
+		const messageAnAgentRow = (agentId?: string, nodeType = 'n8n-nodes-base.messageAnAgent') => ({
+			dependencyType: 'nodeType',
+			dependencyKey: nodeType,
+			dependencyInfo: agentId
+				? { nodeId: 'node', nodeVersion: 1, agentId }
+				: { nodeId: 'node', nodeVersion: 1 },
+		});
+
 		const addAgentCalls = async (
 			workflowId: string,
 			publishedVersionId: string | null,
@@ -422,11 +430,7 @@ describe('WorkflowDependencyRepository', () => {
 		) => {
 			const dependencies = new WorkflowDependencies(workflowId, 1, publishedVersionId);
 			for (const agentId of agentIds) {
-				dependencies.add({
-					dependencyType: 'agentCall',
-					dependencyKey: agentId,
-					dependencyInfo: null,
-				});
+				dependencies.add(messageAnAgentRow(agentId));
 			}
 			await workflowDependencyRepository.updateDependenciesForWorkflow(
 				workflowId,
@@ -448,6 +452,21 @@ describe('WorkflowDependencyRepository', () => {
 			]);
 		});
 
+		it('should find calls from the Message an Agent tool node', async () => {
+			const workflow = await createWorkflow({ name: 'Tool caller', versionId: 'v1', nodes: [] });
+			const dependencies = new WorkflowDependencies(workflow.id, 1);
+			dependencies.add(messageAnAgentRow('agent-1', 'n8n-nodes-base.messageAnAgentTool'));
+			await workflowDependencyRepository.updateDependenciesForWorkflow(
+				workflow.id,
+				dependencies,
+				{},
+			);
+
+			expect(await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', {})).toEqual([
+				{ workflowId: workflow.id, workflowName: 'Tool caller', published: false },
+			]);
+		});
+
 		it('should skip archived workflows', async () => {
 			const archived = await createWorkflow({ versionId: 'v1', nodes: [], isArchived: true });
 			await addAgentCalls(archived.id, null, ['agent-1']);
@@ -457,13 +476,15 @@ describe('WorkflowDependencyRepository', () => {
 			);
 		});
 
-		it('should skip calls to other agents and other dependency types', async () => {
+		it('should skip other agents, rows without an agent and other node types', async () => {
 			const workflow = await createWorkflow({ versionId: 'v1', nodes: [] });
 			const dependencies = new WorkflowDependencies(workflow.id, 1);
+			dependencies.add(messageAnAgentRow('agent-2'));
+			dependencies.add(messageAnAgentRow());
 			dependencies.add({
-				dependencyType: 'agentCall',
-				dependencyKey: 'agent-2',
-				dependencyInfo: null,
+				dependencyType: 'nodeType',
+				dependencyKey: 'n8n-nodes-base.httpRequest',
+				dependencyInfo: { nodeId: 'node', nodeVersion: 1, agentId: 'agent-1' },
 			});
 			dependencies.add({
 				dependencyType: 'credentialId',

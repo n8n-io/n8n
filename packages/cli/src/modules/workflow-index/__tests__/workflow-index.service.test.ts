@@ -428,7 +428,7 @@ describe('WorkflowIndexService', () => {
 			);
 		});
 
-		it('should create one agentCall dependency for each Message an Agent node with a saved agent', async () => {
+		it('should add the called agentId to the nodeType row of each Message an Agent node', async () => {
 			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
 
 			const workflow = createWorkflow([
@@ -448,20 +448,21 @@ describe('WorkflowIndexService', () => {
 
 			const [, updates] =
 				mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mock.calls[0];
-			const agentCalls = updates.dependencies.filter((dep) => dep.dependencyType === 'agentCall');
-			expect(agentCalls).toEqual([
+			expect(updates.dependencies).toEqual([
 				expect.objectContaining({
-					dependencyKey: 'agent-1',
-					dependencyInfo: { nodeId: 'node-1', nodeVersion: 1 },
+					dependencyType: 'nodeType',
+					dependencyKey: 'n8n-nodes-base.messageAnAgent',
+					dependencyInfo: { nodeId: 'node-1', nodeVersion: 1, agentId: 'agent-1' },
 				}),
 				expect.objectContaining({
-					dependencyKey: 'agent-1',
-					dependencyInfo: { nodeId: 'node-2', nodeVersion: 1 },
+					dependencyType: 'nodeType',
+					dependencyKey: 'n8n-nodes-base.messageAnAgentTool',
+					dependencyInfo: { nodeId: 'node-2', nodeVersion: 1, agentId: 'agent-1' },
 				}),
 			]);
 		});
 
-		it('should not create agentCall dependencies for inline agents, expressions or empty ids', async () => {
+		it('should not add agentId for inline agents, expressions or empty ids', async () => {
 			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
 
 			const workflow = createWorkflow([
@@ -486,7 +487,11 @@ describe('WorkflowIndexService', () => {
 
 			const [, updates] =
 				mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mock.calls[0];
-			expect(updates.dependencies.some((dep) => dep.dependencyType === 'agentCall')).toBe(false);
+			expect(updates.dependencies.map((dep) => dep.dependencyInfo)).toEqual([
+				{ nodeId: 'node-1', nodeVersion: 1 },
+				{ nodeId: 'node-2', nodeVersion: 1 },
+				{ nodeId: 'node-3', nodeVersion: 1 },
+			]);
 		});
 
 		it('should handle multiple credentials on a single node', async () => {

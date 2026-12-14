@@ -36,7 +36,11 @@ describe('GET /projects/:projectId/agents/v2/:agentId/workflows', () => {
 
 	async function indexAgentCall(workflow: { id: string; versionCounter: number }, agentId: string) {
 		const dependencies = new WorkflowDependencies(workflow.id, workflow.versionCounter);
-		dependencies.add({ dependencyType: 'agentCall', dependencyKey: agentId, dependencyInfo: null });
+		dependencies.add({
+			dependencyType: 'nodeType',
+			dependencyKey: 'n8n-nodes-base.messageAnAgent',
+			dependencyInfo: { nodeId: 'node', nodeVersion: 1, agentId },
+		});
 		await Container.get(WorkflowDependencyRepository).updateDependenciesForWorkflow(
 			workflow.id,
 			dependencies,

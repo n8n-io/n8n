@@ -9,6 +9,7 @@ import {
 	Not,
 	type EntityManager,
 } from '@n8n/typeorm';
+import { MESSAGE_AN_AGENT_NODE_TYPE, MESSAGE_AN_AGENT_TOOL_NODE_TYPE } from 'n8n-workflow';
 
 import { BaseRepository } from './base-repository';
 import { SharedWorkflowRepository } from './shared-workflow.repository';
@@ -98,7 +99,7 @@ export class WorkflowDependencyRepository {
 	}
 
 	/**
-	 * Every non-archived workflow that calls the agent through a Message an Agent node,
+	 * Every non-archived workflow with a Message an Agent node that calls the agent,
 	 * one entry per workflow. Not filtered by project or access: the caller checks access.
 	 * `published` is true when the published version of the workflow calls the agent.
 	 */
@@ -113,8 +114,11 @@ export class WorkflowDependencyRepository {
 			.select('dependency.workflowId', 'workflowId')
 			.addSelect('workflow.name', 'workflowName')
 			.addSelect('dependency.publishedVersionId', 'publishedVersionId')
-			.where('dependency.dependencyType = :dependencyType', { dependencyType: 'agentCall' })
-			.andWhere('dependency.dependencyKey = :agentId', { agentId })
+			.where('dependency.dependencyType = :dependencyType', { dependencyType: 'nodeType' })
+			.andWhere('dependency.dependencyKey IN (:...nodeTypes)', {
+				nodeTypes: [MESSAGE_AN_AGENT_NODE_TYPE, MESSAGE_AN_AGENT_TOOL_NODE_TYPE],
+			})
+			.andWhere(`${this.agentIdFromDependencyInfo()} = :agentId`, { agentId })
 			.andWhere('workflow.isArchived = :isArchived', { isArchived: false })
 			.getRawMany<{
 				workflowId: string;
@@ -137,6 +141,13 @@ export class WorkflowDependencyRepository {
 		}
 
 		return [...byWorkflow.values()].sort((a, b) => a.workflowName.localeCompare(b.workflowName));
+	}
+
+	/** SQL that reads `dependencyInfo.agentId`. The JSON syntax depends on the database. */
+	private agentIdFromDependencyInfo(): string {
+		return this.databaseConfig.type === 'postgresdb'
+			? `dependency."dependencyInfo"->>'agentId'`
+			: "json_extract(dependency.dependencyInfo, '$.agentId')";
 	}
 
 	async findDependenciesForResources(
