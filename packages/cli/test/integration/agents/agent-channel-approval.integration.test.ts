@@ -28,7 +28,7 @@ import type { IExecuteFunctions, INodeType, INodeTypeData } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
 import { AgentChannelApproval } from 'n8n-nodes-base/nodes/AgentChannelApproval/AgentChannelApproval.node';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ActiveExecutions } from '@/active-executions';
 import { ExecutionPersistence } from '@/executions/execution-persistence';

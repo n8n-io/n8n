@@ -11,6 +11,7 @@ import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
 
 import { MigrationFindingSync } from '../database/entities/migration-finding-sync.entity';
+import { MigrationFinding } from '../database/entities/migration-finding.entity';
 import { MigrationFindingSyncRepository } from '../database/repositories/migration-finding-sync.repository';
 import {
 	MigrationFindingRepository,
@@ -23,6 +24,7 @@ import {
 const ctx = {};
 
 let findingRepository: MigrationFindingRepository;
+let findingTable: Repository<MigrationFinding>;
 let syncRepository: MigrationFindingSyncRepository;
 let syncTable: Repository<MigrationFindingSync>;
 
@@ -39,25 +41,26 @@ const PAST = new Date('2026-01-01T00:00:00.000Z');
 async function insertWithStatusChangedAt(workflowId: string, statusChangedAt: Date) {
 	await findingRepository.insertMany([finding(workflowId)], ctx);
 	const [row] = await findingRepository.listForWorkflows('v3', [workflowId], ctx);
-	await findingRepository.update({ id: row.id }, { statusChangedAt });
+	await findingTable.update({ id: row.id }, { statusChangedAt });
 	return row.id;
 }
 
 /** Moves the v3 finding of the rule on the workflow to `status`. */
 async function setStatus(workflowId: string, ruleId: string, status: MigrationFindingStatus) {
-	await findingRepository.update({ targetVersion: 'v3', ruleId, workflowId }, { status });
+	await findingTable.update({ targetVersion: 'v3', ruleId, workflowId }, { status });
 }
 
 beforeAll(async () => {
 	await testModules.loadModules(['breaking-changes']);
 	await testDb.init();
 	findingRepository = Container.get(MigrationFindingRepository);
+	findingTable = Container.get(DataSource).getRepository(MigrationFinding);
 	syncRepository = Container.get(MigrationFindingSyncRepository);
 	syncTable = Container.get(DataSource).getRepository(MigrationFindingSync);
 });
 
 beforeEach(async () => {
-	await findingRepository.delete({});
+	await findingTable.delete({});
 	await syncTable.delete({});
 	await testDb.truncate(['WorkflowEntity']);
 });
@@ -126,7 +129,7 @@ describe('MigrationFindingRepository', () => {
 		test('does nothing for an empty finding array', async () => {
 			await findingRepository.insertMany([], ctx);
 
-			expect(await findingRepository.count()).toBe(0);
+			expect(await findingTable.count()).toBe(0);
 		});
 
 		test('keeps the existing row when the same finding is inserted again', async () => {
@@ -158,7 +161,7 @@ describe('MigrationFindingRepository', () => {
 
 			await findingRepository.insertMany([finding(workflow.id, 'rule-a', 'v3')], ctx);
 
-			expect(await findingRepository.count()).toBe(2);
+			expect(await findingTable.count()).toBe(2);
 		});
 
 		test('rolls back the insert when the surrounding transaction fails', async () => {
@@ -171,7 +174,7 @@ describe('MigrationFindingRepository', () => {
 				}),
 			).rejects.toThrow('abort');
 
-			expect(await findingRepository.count()).toBe(0);
+			expect(await findingTable.count()).toBe(0);
 		});
 	});
 
@@ -283,7 +286,7 @@ describe('MigrationFindingRepository', () => {
 			const workflow = await createWorkflow();
 			const id = await insertWithStatusChangedAt(workflow.id, PAST);
 			await findingRepository.markNotifiedForIds([id], ctx);
-			await findingRepository.update({ id }, { statusChangedAt: PAST, notifiedAt: PAST });
+			await findingTable.update({ id }, { statusChangedAt: PAST, notifiedAt: PAST });
 
 			await findingRepository.markNotifiedForIds([id], ctx);
 
@@ -428,7 +431,7 @@ describe('MigrationFindingRepository', () => {
 			await setStatus(first.id, 'rule-a', 'wont_fix');
 			await setStatus(second.id, 'rule-a', 'wont_fix');
 			await setStatus(third.id, 'rule-b', 'fixed');
-			await findingRepository.update(
+			await findingTable.update(
 				{ targetVersion: 'v2', ruleId: 'rule-d', workflowId: first.id },
 				{ status: 'wont_fix' },
 			);
@@ -717,7 +720,7 @@ describe('MigrationFindingRepository', () => {
 		test('sets open on a wont_fix finding and moves statusChangedAt', async () => {
 			const workflow = await createWorkflow();
 			const id = await insertWithStatusChangedAt(workflow.id, PAST);
-			await findingRepository.update({ id }, { status: 'wont_fix', statusChangedAt: PAST });
+			await findingTable.update({ id }, { status: 'wont_fix', statusChangedAt: PAST });
 
 			const updated = await findingRepository.setTriageStatus(
 				'v3',
@@ -754,7 +757,7 @@ describe('MigrationFindingRepository', () => {
 		test('returns false and keeps the finding fixed when a sync marks it fixed after the read', async () => {
 			const workflow = await createWorkflow();
 			const id = await insertWithStatusChangedAt(workflow.id, PAST);
-			const { manager } = findingRepository;
+			const { manager } = findingTable;
 			const findOne = manager.findOne.bind(manager);
 			vi.spyOn(manager, 'findOne').mockImplementationOnce(async (...args) => {
 				const row = await findOne(...args);
@@ -799,7 +802,7 @@ describe('MigrationFindingRepository', () => {
 			expect(
 				await findingRepository.setTriageStatus('v3', RULE_ID, workflow.id, 'wont_fix', ctx),
 			).toBe(false);
-			expect(await findingRepository.count()).toBe(0);
+			expect(await findingTable.count()).toBe(0);
 		});
 
 		test('changes only the finding of the given version, rule and workflow', async () => {
@@ -816,7 +819,7 @@ describe('MigrationFindingRepository', () => {
 
 			await findingRepository.setTriageStatus('v3', RULE_ID, target.id, 'wont_fix', ctx);
 
-			const rows = await findingRepository.find();
+			const rows = await findingTable.find();
 			const statusOf = (workflowId: string, ruleId: string, targetVersion: string) =>
 				rows.find(
 					(row) =>
@@ -857,7 +860,7 @@ describe('MigrationFindingRepository', () => {
 		test('keeps statusChangedAt on a finding that already has the status', async () => {
 			const workflow = await createWorkflow();
 			const id = await insertWithStatusChangedAt(workflow.id, PAST);
-			await findingRepository.update({ id }, { status: 'wont_fix', statusChangedAt: PAST });
+			await findingTable.update({ id }, { status: 'wont_fix', statusChangedAt: PAST });
 
 			await findingRepository.setTriageStatusForWorkflows(
 				'v3',
@@ -886,7 +889,7 @@ describe('MigrationFindingRepository', () => {
 				ctx,
 			);
 
-			const rows = await findingRepository.find();
+			const rows = await findingTable.find();
 			expect(rows.find((row) => row.workflowId === fixed.id)?.status).toBe('fixed');
 			expect(rows.find((row) => row.workflowId === open.id)?.status).toBe('wont_fix');
 		});
@@ -911,7 +914,7 @@ describe('MigrationFindingRepository', () => {
 				ctx,
 			);
 
-			const rows = await findingRepository.find();
+			const rows = await findingTable.find();
 			const statusOf = (workflowId: string, ruleId: string, targetVersion: string) =>
 				rows.find(
 					(row) =>
@@ -933,8 +936,8 @@ describe('MigrationFindingRepository', () => {
 
 			await Container.get(WorkflowRepository).delete({ id: deleted.id });
 
-			expect(await findingRepository.findBy({ workflowId: deleted.id })).toEqual([]);
-			expect(await findingRepository.findBy({ workflowId: kept.id })).toHaveLength(1);
+			expect(await findingTable.findBy({ workflowId: deleted.id })).toEqual([]);
+			expect(await findingTable.findBy({ workflowId: kept.id })).toHaveLength(1);
 		});
 	});
 });

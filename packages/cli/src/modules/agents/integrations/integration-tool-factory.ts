@@ -8,7 +8,7 @@ import {
 } from '@n8n/agents';
 import type { AgentIntegrationConfig, RichCardComponentType } from '@n8n/api-types';
 import { UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	DEFAULT_INTEGRATION_ACTION_TOOL_DEFINITIONS,
