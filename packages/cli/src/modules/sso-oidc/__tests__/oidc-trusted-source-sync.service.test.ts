@@ -307,7 +307,7 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		]);
 	});
 
-	it('resolves, logs and reports when a database read fails', async () => {
+	it('resolves, logs and reports an unknown holder when the holder lookup fails', async () => {
 		store.findSsoLoginHolder.mockRejectedValue(new Error('connection lost'));
 
 		await expect(run()).resolves.toBeUndefined();
@@ -319,8 +319,40 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		expect(failureEvents()).toEqual([
 			[
 				'oidc-trusted-source-sync-failed',
-				{ reason: 'unexpected_error', hadSource: false, loginEnabled: true },
+				{ reason: 'unexpected_error', hadSource: null, loginEnabled: true },
 			],
 		]);
+	});
+
+	it('reports whether a holder existed when the check fails after the lookup', async () => {
+		store.findSsoLoginHolder.mockResolvedValue(
+			holderOf(settings({ clientId: 'old-client' }), 'https://issuer-of-holder.example.com'),
+		);
+		transactionRunner.run.mockRejectedValue(new Error('database is locked'));
+
+		await run();
+
+		expect(failureEvents()).toEqual([
+			[
+				'oidc-trusted-source-sync-failed',
+				{ reason: 'write_failed', hadSource: true, loginEnabled: true },
+			],
+		]);
+	});
+
+	it.each<[string, StoredOidcSettings]>([
+		['other settings', { kind: 'settings', settings: settings({ clientId: 'newer-client' }) }],
+		['no settings', { kind: 'none' }],
+	])('leaves the source alone when a save stores %s during discovery', async (_case, latest) => {
+		const readSettings = vi
+			.fn<() => Promise<StoredOidcSettings>>()
+			.mockResolvedValueOnce({ kind: 'settings', settings: settings() })
+			.mockResolvedValueOnce(latest);
+
+		await sync.syncOnStartup({ readSettings, discoverIssuer });
+
+		expect(discoverIssuer).toHaveBeenCalledTimes(1);
+		expect(store.saveSsoLogin).not.toHaveBeenCalled();
+		expect(failureEvents()).toEqual([]);
 	});
 });

@@ -34,7 +34,7 @@ export type OidcTrustedSourceSyncFailureReason =
 	| 'unexpected_error';
 
 /** What the check knows when it fails, for the failure event. */
-type FailureContext = { hadSource: boolean; loginEnabled: boolean | null };
+type FailureContext = { hadSource: boolean | null; loginEnabled: boolean | null };
 
 /** The stored config drops keys set to `undefined`, so equal settings must compare equal. */
 const normalized = (value: object | undefined) => value && omitBy(value, isUndefined);
@@ -93,7 +93,7 @@ export class OidcTrustedSourceSyncService {
 	 * It never rejects, and it never writes the settings row.
 	 */
 	async syncOnStartup(sources: StartupSyncSources): Promise<void> {
-		const context: FailureContext = { hadSource: false, loginEnabled: null };
+		const context: FailureContext = { hadSource: null, loginEnabled: null };
 		try {
 			await this.runStartupSync(sources, context);
 		} catch (error) {
@@ -149,6 +149,15 @@ export class OidcTrustedSourceSyncService {
 					{ reason: ensureError(error).message },
 				);
 				this.reportFailure('discovery_failed', context);
+				return;
+			}
+			// A save on another main can commit newer settings during discovery. That save writes the
+			// source itself, so the settings read before discovery must not overwrite it.
+			const latest = await readSettings();
+			if (latest.kind !== 'settings' || !isEqual(latest.settings, settings)) {
+				this.logger.info(
+					'The OIDC settings changed during discovery, so the startup check leaves the trusted source to that save',
+				);
 				return;
 			}
 		}

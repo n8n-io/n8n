@@ -250,5 +250,7 @@ describe('corrupt OIDC settings at startup', () => {
 			lastError: 'The stored OIDC client secret cannot be decrypted',
 			config: holder.config,
 		});
+		// The discovery task would set the status again; it waits for the error retry interval.
+		expect(await store.listDue(10)).toEqual([]);
 	});
 });

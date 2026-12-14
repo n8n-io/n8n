@@ -49,14 +49,19 @@ describe('every OIDC settings row a version of n8n can store', () => {
 		);
 	});
 
-	it('without a discovery endpoint is read as not configured', async () => {
+	it('without a discovery endpoint is not configured, or invalid when the login is on', async () => {
 		await fc.assert(
 			fc.asyncProperty(
 				randomStoredOidcSettings,
 				fc.constantFrom('', undefined),
 				async (stored, discoveryEndpoint) => {
 					const value = JSON.stringify({ ...stored, discoveryEndpoint });
-					expect(await parseStoredOidcSettings(value, decryptAsIs)).toEqual({ kind: 'none' });
+					const result = await parseStoredOidcSettings(value, decryptAsIs);
+					if (stored.loginEnabled === true) {
+						expect(result).toMatchObject({ kind: 'invalid', code: 'invalid_settings' });
+					} else {
+						expect(result).toEqual({ kind: 'none' });
+					}
 				},
 			),
 			RUNS,

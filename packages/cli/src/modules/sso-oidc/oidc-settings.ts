@@ -18,7 +18,7 @@ export type StoredOidcSettings =
 /**
  * The stored settings row, with the secret decrypted. Unlike the login's reader, it returns why a
  * row cannot be used. A row without a discovery endpoint is not configured: the env loader writes
- * one when OIDC is off.
+ * one when OIDC is off. With the login on, such a row is invalid: the login cannot use it either.
  */
 export async function parseStoredOidcSettings(
 	value: string | undefined,
@@ -34,7 +34,10 @@ export async function parseStoredOidcSettings(
 			reason: 'The stored OIDC settings are not a JSON object',
 		};
 	}
-	if (parsedJson.discoveryEndpoint === undefined || parsedJson.discoveryEndpoint === '') {
+	if (
+		(parsedJson.discoveryEndpoint === undefined || parsedJson.discoveryEndpoint === '') &&
+		parsedJson.loginEnabled !== true
+	) {
 		return { kind: 'none' };
 	}
 

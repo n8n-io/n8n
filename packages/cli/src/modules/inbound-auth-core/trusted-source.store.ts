@@ -477,13 +477,12 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		return holder && this.toRuntime(holder.row, holder.config);
 	}
 
-	/** Sets the source to `error` with `reason`. The next discovery run sets the status again. */
+	/**
+	 * Sets the source to `error` with `reason`. A discovery run in flight loses its lease, so it
+	 * cannot record over the error. The next due discovery run sets the status again.
+	 */
 	async markError(source: Pick<TrustedSource, 'id' | 'issuer'>, reason: string): Promise<void> {
-		await this.trustedSourceRepository.updateById(
-			source.id,
-			{ status: 'error', lastError: reason },
-			{},
-		);
+		await this.trustedSourceRepository.markError(source.id, reason, {});
 		try {
 			await this.invalidateCache(source);
 		} catch (error) {

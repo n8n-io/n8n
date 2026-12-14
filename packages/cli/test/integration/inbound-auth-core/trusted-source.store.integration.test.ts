@@ -651,6 +651,27 @@ describe('TrustedSourceStore (integration)', () => {
 			});
 		});
 
+		it('markError keeps the error over a run that was in flight and waits for the error retry', async () => {
+			const row = await seedRow({ status: 'healthy', lastCheckedAt: secondsAgo(2 * 3600) });
+			const source = await loadSource(row.id);
+			const token = await claim(source);
+
+			await store.markError(source, 'The stored settings are not valid');
+
+			expect(
+				await store.recordDiscovery(source, token, {
+					metadata,
+					status: 'healthy',
+					lastError: null,
+				}),
+			).toBe(false);
+			expect(await loadSource(row.id)).toMatchObject({
+				status: 'error',
+				lastError: 'The stored settings are not valid',
+			});
+			expect(await store.listDue(10)).toEqual([]);
+		});
+
 		it('reads unparseable metadata as null and still returns the source', async () => {
 			const row = await seedRow({ metadata: 'not json' });
 

@@ -1357,8 +1357,8 @@ export type RelayEventMap = ModuleEventMap & {
 	/** The startup check could not bring the OIDC trusted source in line with the OIDC settings. */
 	'oidc-trusted-source-sync-failed': {
 		reason: OidcTrustedSourceSyncFailureReason;
-		/** A trusted source held the OIDC login before the check. */
-		hadSource: boolean;
+		/** A trusted source held the OIDC login before the check. `null` when it failed before the lookup. */
+		hadSource: boolean | null;
 		/** OIDC login is on in the saved settings. `null` when they cannot be read. */
 		loginEnabled: boolean | null;
 	};

@@ -99,8 +99,9 @@ export const TRUSTED_SOURCES_TELEMETRY = defineTelemetryEvents({
 				),
 			had_source: z
 				.boolean()
+				.nullable()
 				.describe(
-					'Whether a trusted source held the OIDC login before the check. When true and the settings are corrupt, that source is set to the error status',
+					'Whether a trusted source held the OIDC login before the check. When true and the settings are corrupt, that source is set to the error status. Null when the check failed before it looked for the source',
 				),
 			login_enabled: z
 				.boolean()
