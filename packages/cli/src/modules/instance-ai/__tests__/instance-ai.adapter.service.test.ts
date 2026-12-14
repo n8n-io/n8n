@@ -2108,6 +2108,8 @@ function createNodeAdapterServiceForTests(
 		});
 	const loadNodesAndCredentials = options?.loadNodesAndCredentials ?? {};
 
+	const finder = mock<ConstructorParameters<typeof InstanceAiAdapterService>[3]>();
+	const shares = mock<SharedWorkflowRepository>();
 	const service = new InstanceAiAdapterService(
 		{
 			error: vi.fn(),
@@ -2116,9 +2118,9 @@ function createNodeAdapterServiceForTests(
 		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[0],
 		globalConfigStub(),
 		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[2],
-		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[3],
+		finder,
 		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[4],
-		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[5],
+		shares,
 		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[6],
 		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[7],
 		(options?.credentialsService ?? {}) as unknown as ConstructorParameters<
@@ -2192,6 +2194,8 @@ function createNodeAdapterServiceForTests(
 	const context = service.createContext(mockUser);
 
 	return {
+		finder,
+		shares,
 		service,
 		mockUser,
 		nodeService: context.nodeService,
@@ -2552,6 +2556,61 @@ describe('createNodeAdapter', () => {
 			Container.get(ModuleRegistry).settings.delete('agents');
 			vi.restoreAllMocks();
 		});
+
+		it('uses the shared workflow owner for discovery only while editing that workflow', async () => {
+			const { service, mockUser, finder, shares } = createNodeAdapterServiceForTests(gatedNodes);
+			const nodes = service.createContext(mockUser, { projectId: 'thread' }).nodeService;
+			finder.findWorkflowHeadForUser.mockResolvedValue({
+				versionId: 'v1',
+				activeVersionId: null,
+				updatedAt: new Date(),
+			});
+			shares.findProjectIds.mockResolvedValue(['thread', 'owner']);
+			shares.getWorkflowOwningProjectId.mockResolvedValue('owner');
+			const name = 'n8n-nodes-base.set';
+			vi.spyOn(
+				Container.get(RestrictedNodeTypesProviderProxy),
+				'getNodeTypeRestrictions',
+			).mockImplementation(async (projectId) =>
+				projectId === 'owner' ? new Map([[name, 'Blocked by owner']]) : new Map(),
+			);
+
+			expect((await nodes.listSearchable()).map((n) => n.name)).toContain(name);
+			nodes.setWorkflowTarget?.('shared');
+			expect(await nodes.listSearchable()).toEqual([]);
+			expect((await nodes.getDescription(name)).unavailable).toBe('Blocked by owner');
+			nodes.setWorkflowTarget?.(undefined);
+			expect((await nodes.listAvailable()).map((n) => n.name)).toContain(name);
+		});
+
+		it.each(['outside', 'inaccessible'])(
+			'keeps thread policies for an %s workflow',
+			async (target) => {
+				const { service, mockUser, finder, shares } = createNodeAdapterServiceForTests(gatedNodes);
+				const nodes = service.createContext(mockUser, { projectId: 'thread' }).nodeService;
+				finder.findWorkflowHeadForUser.mockResolvedValue(
+					target === 'inaccessible'
+						? null
+						: { versionId: 'v1', activeVersionId: null, updatedAt: new Date() },
+				);
+				shares.findProjectIds.mockResolvedValue([
+					target === 'outside' ? 'other' : 'thread',
+					'owner',
+				]);
+				shares.getWorkflowOwningProjectId.mockResolvedValue('owner');
+				vi.spyOn(
+					Container.get(RestrictedNodeTypesProviderProxy),
+					'getNodeTypeRestrictions',
+				).mockImplementation(async (projectId) =>
+					projectId === 'thread'
+						? new Map([['n8n-nodes-base.set', 'Blocked by thread']])
+						: new Map(),
+				);
+
+				nodes.setWorkflowTarget?.(target);
+				expect(await nodes.listSearchable()).toEqual([]);
+			},
+		);
 
 		it('keeps project restrictions out of the shared node catalog', async () => {
 			const { service, mockUser } = createNodeAdapterServiceForTests(gatedNodes);

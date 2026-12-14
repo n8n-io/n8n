@@ -1138,6 +1138,8 @@ export interface UnavailableLocatorValue {
 }
 
 export interface InstanceAiNodeService {
+	/** Use the policy of the workflow being edited. Clear the target for a new workflow. */
+	setWorkflowTarget?(workflowId: string | undefined): void;
 	listAvailable(options?: { query?: string; gatewayCreditsOnly?: boolean }): Promise<NodeSummary[]>;
 	getDescription(
 		nodeType: string,

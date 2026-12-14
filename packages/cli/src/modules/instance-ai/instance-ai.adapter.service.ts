@@ -4630,27 +4630,55 @@ export class InstanceAiAdapterService {
 		// Use the service-level cache instead of a per-adapter closure.
 		// This avoids each run retaining its own ~31 MB copy of node descriptions.
 		const getAllNodes = async () => await this.getNodesFromCache();
-		// Share one policy read across search and description lookups in this run, never across projects.
-		let restrictions: Promise<ReadonlyMap<string, string>> | undefined;
+		// A shared workflow saves under its owner's policy, not the thread project's policy.
+		const resolveOwner = async (workflowId: string) => {
+			const head = await this.workflowFinderService.findWorkflowHeadForUser(workflowId, user, [
+				'workflow:update',
+			]);
+			if (!head) return boundProjectId;
+			if (boundProjectId) {
+				const projects = await this.sharedWorkflowRepository.findProjectIds(workflowId);
+				if (!projects.includes(boundProjectId) || projects.length === 1) return boundProjectId;
+			}
+			return (
+				(await this.sharedWorkflowRepository.getWorkflowOwningProjectId(workflowId)) ??
+				boundProjectId
+			);
+		};
+		let targetWorkflowId: string | undefined;
+		let owner: Promise<string | undefined> | undefined;
+		const restrictions = new Map<string | undefined, Promise<ReadonlyMap<string, string>>>();
 		const getRestrictions = async () => {
-			restrictions ??= getAllNodes()
+			let projectId = boundProjectId;
+			if (targetWorkflowId) {
+				owner ??= resolveOwner(targetWorkflowId).catch((error: unknown) => {
+					this.logger.warn('Failed to resolve workflow owner for node search', {
+						error: ensureError(error).message,
+					});
+					return boundProjectId;
+				});
+				projectId = await owner;
+			}
+			const cached = restrictions.get(projectId);
+			if (cached) return await cached;
+			const pending = getAllNodes()
 				.then(async (nodes) => {
 					const names = [...new Set(nodes.map((node) => node.name))];
 					return await Container.get(RestrictedNodeTypesProviderProxy).getNodeTypeRestrictions(
-						boundProjectId ?? null,
+						projectId ?? null,
 						names,
 					);
 				})
 				.catch((error: unknown) => {
-					// Save still enforces the policy, so a failed read must not break node search.
-					// Drop the cached promise so the next lookup reads again.
-					restrictions = undefined;
+					// Save still enforces the policy. Retry a failed read on the next lookup.
+					restrictions.delete(projectId);
 					this.logger.warn('Failed to read node type policies; node search is unfiltered', {
 						error: ensureError(error).message,
 					});
 					return new Map<string, string>();
 				});
-			return await restrictions;
+			restrictions.set(projectId, pending);
+			return await pending;
 		};
 		const getNodes = async () => {
 			const [nodes, blocked] = await Promise.all([getAllNodes(), getRestrictions()]);
@@ -4683,6 +4711,12 @@ export class InstanceAiAdapterService {
 		};
 
 		return {
+			setWorkflowTarget(workflowId) {
+				if (workflowId === targetWorkflowId) return;
+				targetWorkflowId = workflowId;
+				owner = undefined;
+			},
+
 			async listAvailable(options) {
 				const [nodes, gatewayConfig] = await Promise.all([
 					getNodes(),
