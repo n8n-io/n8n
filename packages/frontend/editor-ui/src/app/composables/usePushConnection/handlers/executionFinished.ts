@@ -582,6 +582,15 @@ export function setRunExecutionData(
 
 	workflowExecutionStateStore.executingNode.clearNodeExecutionQueue();
 
+	// The finish can arrive before the id is known. The local data then lives
+	// in the pending scaffold, so move it to the real id before it is updated.
+	if (
+		workflowExecutionStateStore.activeExecutionId === null &&
+		workflowExecutionStateStore.pendingExecution !== null
+	) {
+		workflowExecutionStateStore.promotePendingExecution(execution.id);
+	}
+
 	const executionDataStore = useExecutionDataStore(createExecutionDataId(execution.id));
 	const workflowExecution = executionDataStore.getExecutionSnapshot();
 
