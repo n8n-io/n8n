@@ -389,12 +389,21 @@ describe('StepSettledHandler', () => {
 	it('plans successors while another step has failed, and leaves the failure to its own handler', async () => {
 		// b failed, but settled(c) is handled first. Only b's handler ends the
 		// execution, so c's handler plans as usual.
-		const stepStore = makeStepStore({ id: 'step-c', nodeId: 'c' });
-		const { handler, executionStore } = makeHandler(stepStore);
+		const stepStore = makeStepStore({ id: 'step-c', nodeId: 'c' }, {}, [
+			...defaultSummaries,
+			summary('b', 'failed'),
+			summary('c', 'completed', [true]),
+		]);
+		const { handler, executionStore, stepQueue } = makeHandler(stepStore);
 
 		await handler.handle({ ...event, stepId: 'step-c' });
 
-		expect(stepStore.loadGraphStepSummariesByKeys).toHaveBeenCalled();
+		expect(stepStore.createGraphSteps).toHaveBeenCalledExactlyOnceWith('exec-1', [
+			{ nodeId: 'm', iteration: 0, status: 'queued' },
+		]);
+		expect(stepQueue.publish).toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'step:ready', stepId: 'step-m' }),
+		);
 		expect(executionStore.finishExecution).not.toHaveBeenCalledWith('exec-1', 'failed');
 		expect(stepStore.cancelPendingSteps).not.toHaveBeenCalled();
 	});

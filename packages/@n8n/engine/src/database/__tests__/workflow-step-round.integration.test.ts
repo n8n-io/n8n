@@ -362,7 +362,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 				steps.create({ executionId, nodeId: 'other', iteration: 0, status: 'failed' }),
 			);
 
-			expect(await store.createSpawnedSteps(spawn)).not.toEqual([]);
+			expect(await store.createSpawnedSteps(spawn)).toHaveLength(spawn.nodeIds.length);
 		});
 
 		it('waits out a concurrently committing end of the execution and creates nothing', async () => {
