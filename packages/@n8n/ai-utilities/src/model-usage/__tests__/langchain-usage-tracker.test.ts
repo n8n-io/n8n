@@ -192,6 +192,24 @@ describe('LangChainUsageTracker', () => {
 		expect(records[0].startedAt).toBeUndefined();
 	});
 
+	it('does not wait for an async sink, and keeps its failure out of the process', async () => {
+		const unhandled = vi.fn();
+		process.on('unhandledRejection', unhandled);
+		tracker.start('run-1');
+		const usage = { input_tokens: 1, output_tokens: 1, total_tokens: 2 };
+
+		endRun(chatResult(new AIMessage({ content: '', usage_metadata: usage })), {
+			...target,
+			sink: { write: async () => await Promise.reject(new Error('sink failed')) },
+		});
+		// Real timers, so the rejection gets a turn of the event loop to surface.
+		vi.useRealTimers();
+		await new Promise((resolve) => setImmediate(resolve));
+		process.off('unhandledRejection', unhandled);
+
+		expect(unhandled).not.toHaveBeenCalled();
+	});
+
 	it('never throws, also when the sink throws or the output is malformed', () => {
 		tracker.start('run-1');
 		const throwingSink = {

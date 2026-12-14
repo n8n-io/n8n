@@ -116,9 +116,9 @@ export class LangChainUsageTracker {
 
 function write(sink: ModelUsageNodeSink, record: ModelUsageNodeRecord) {
 	try {
-		// Typed as void, but an async sink returns a promise that can reject.
-		const result: unknown = sink.write(record);
-		if (result instanceof Promise) result.catch(() => {});
+		// Typed as void, but an async sink returns a promise (or thenable) that can reject. Not
+		// awaited: the node never waits for the sink.
+		void Promise.resolve(sink.write(record)).catch(() => {});
 	} catch {
 		// The sink must not throw. If it does, the node still goes on.
 	}
