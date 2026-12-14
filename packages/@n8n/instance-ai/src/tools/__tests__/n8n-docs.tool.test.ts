@@ -529,4 +529,41 @@ describe('n8n-docs tool', () => {
 		expect(result.documents?.[0].content).toContain('# Create and edit cr');
 		expect(result.documents?.[0].content).not.toContain('abcdefghijklmnopqrstuvwxyz');
 	});
+
+	// ECDC-1295: node and topic lookups against a registry missing the target page
+	// must not return unrelated overview pages (such as Create nodes) solely on
+	// generic tokens like "node", "nodes", or "n8n".
+	it('lookup does not return unrelated Create nodes overview when the requested node page is not in the registry', async () => {
+		const createNodesUrl = 'https://docs.n8n.io/connect/create-nodes.md';
+		const hostN8nUrl = 'https://docs.n8n.io/deploy/host-n8n.md';
+		const n8nApiUrl = 'https://docs.n8n.io/connect/n8n-api.md';
+		const partialRegistry = `# n8n Docs
+
+## All documentation
+
+- [Create nodes](${createNodesUrl}): Overview of creating custom nodes in n8n.
+- [n8n API](${n8nApiUrl}): Interact with n8n via the public REST API.
+- [Host n8n](${hostN8nUrl}): Self-hosting guide for n8n.
+- [Manage credentials](https://docs.n8n.io/administer/manage-credentials.md): Manage stored credentials.
+- [Use n8n Cloud](https://docs.n8n.io/deploy/use-n8n-cloud.md): Hosted n8n Cloud overview.
+`;
+
+		stubFetchWithMap({
+			[N8N_DOCS_REGISTRY_URL]: partialRegistry,
+			[createNodesUrl]: '# Create nodes\n\nBuild your own custom node for n8n.',
+			[hostN8nUrl]: '# Host n8n\n\nSelf-host n8n with Docker.',
+			[n8nApiUrl]: '# n8n API\n\nAuthenticate with an API key.',
+		});
+		const tool = createN8nDocsTool(createMockContext());
+
+		const result = await executeTool<N8nDocsToolResult>(tool, {
+			action: 'lookup',
+			query: 'SSH node upload and command operations',
+			intent: 'node-help',
+			nodeType: 'n8n-nodes-base.ssh',
+		});
+
+		expect(result.matches).toEqual([]);
+		expect(result.documents).toEqual([]);
+	});
 });
