@@ -178,6 +178,16 @@ export function useModelCatalog() {
 		return verificationStatusByKey.value[`${projectId}|${provider}|${credentialId}`] ?? 'idle';
 	}
 
+	/** The models that the provider confirmed for the credential. `undefined` while loading, after a failure, or for an unverified list. */
+	function getVerifiedModels(
+		provider: AgentModelProvider,
+		credentialId: string,
+	): ModelInfo[] | undefined {
+		const projectId = activeProjectId.value;
+		if (!projectId) return undefined;
+		return verifiedModelsByKey.value[`${projectId}|${provider}|${credentialId}`] ?? undefined;
+	}
+
 	function getModelsForPicker(
 		credentials: AgentCredentialsByProvider | null,
 	): AgentModelsByProvider {
@@ -247,5 +257,6 @@ export function useModelCatalog() {
 		getModelInfo,
 		getModelsForPicker,
 		getDefaultModelForPicker,
+		getVerifiedModels,
 	};
 }

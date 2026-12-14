@@ -284,6 +284,29 @@ describe('AgentModelPicker', () => {
 		);
 	});
 
+	it('should warn on the credential when it cannot run the selected model', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: {
+				models,
+				selected: option('openai', { id: 'gpt-mini', name: 'GPT Mini' }),
+				credentialName: 'OpenAI account',
+				modelUnavailable: true,
+				providers,
+			},
+		});
+
+		const badge = screen.getByTestId('agent-model-picker-credential');
+		expect(badge).toHaveAccessibleName(
+			'Credential: OpenAI account. GPT Mini is not available with this credential',
+		);
+		await user.click(badge);
+		const menu = await screen.findByRole('menu');
+		expect(menu).toHaveTextContent('GPT Mini is not available with this credential');
+		// The user can still switch to a credential that runs the model.
+		expect(within(menu).getByRole('menuitem', { name: /Gateway credits/ })).toBeInTheDocument();
+	});
+
 	it('should hide the models of a provider that the user turns off', async () => {
 		const user = userEvent.setup();
 		renderComponent({

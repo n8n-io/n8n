@@ -68,6 +68,8 @@ const props = withDefaults(
 		credentialName?: string;
 		/** The agent has no usable credential for the selected model. */
 		credentialMissing?: boolean;
+		/** The credential works, but its provider does not offer the selected model with it. */
+		modelUnavailable?: boolean;
 		/** The providers that the user can call, and their credentials. */
 		providers?: ModelPickerProvider[];
 		/** The Gateway credits balance. */
@@ -80,6 +82,7 @@ const props = withDefaults(
 	{
 		credentialName: undefined,
 		credentialMissing: false,
+		modelUnavailable: false,
 		providers: () => [],
 		gatewayBalance: undefined,
 		defaultModelKey: undefined,
@@ -165,10 +168,22 @@ const selectedProvider = computed(() =>
 	props.providers.find((candidate) => candidate.provider === props.selected?.provider),
 );
 
+const modelWarning = computed(() =>
+	!props.credentialMissing && props.modelUnavailable
+		? i18n.baseText('agents.modelPicker.modelUnavailable', {
+				interpolate: { model: selectedModel.value?.name ?? props.selected?.name ?? '' },
+			})
+		: undefined,
+);
+
 const credentialItems = computed<
 	Array<DropdownMenuItemProps<string, { balance?: AiGatewayBalancePillValue }>>
->(() =>
-	(selectedProvider.value?.credentials ?? []).map((credential) => ({
+>(() => [
+	// The menu says why the badge warns, above the credentials that can fix it.
+	...(modelWarning.value
+		? [{ id: 'model-unavailable', label: modelWarning.value, header: true, disabled: true }]
+		: []),
+	...(selectedProvider.value?.credentials ?? []).map((credential) => ({
 		id: credential.id,
 		label: credential.name,
 		checked: !props.credentialMissing && credential.id === selectedProvider.value?.selectedId,
@@ -176,7 +191,7 @@ const credentialItems = computed<
 			balance: credential.id === AI_GATEWAY_MANAGED_TAG ? props.gatewayBalance : undefined,
 		},
 	})),
-);
+]);
 
 const credentialLabel = computed(() =>
 	props.credentialMissing
@@ -283,19 +298,27 @@ defineExpose({ open: openPicker });
 					-->
 					<N8nBadge
 						clickable
-						:variant="props.credentialMissing ? 'danger' : 'outline'"
+						:variant="props.credentialMissing ? 'danger' : modelWarning ? 'warning' : 'outline'"
 						:disabled="props.disabled || credentialItems.length === 0"
 						:class="$style.credential"
 						:aria-label="
-							i18n.baseText('agents.modelPicker.connection', {
-								interpolate: { name: credentialLabel },
-							})
+							[
+								i18n.baseText('agents.modelPicker.connection', {
+									interpolate: { name: credentialLabel },
+								}),
+								modelWarning,
+							]
+								.filter(Boolean)
+								.join('. ')
 						"
 						data-testid="agent-model-picker-credential"
 					>
+						<template v-if="modelWarning" #leading>
+							<N8nIcon icon="triangle-alert" size="small" :class="$style.badgeIcon" />
+						</template>
 						{{ credentialLabel }}
 						<template #trailing>
-							<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
+							<N8nIcon icon="chevron-down" size="small" :class="$style.badgeIcon" />
 						</template>
 					</N8nBadge>
 				</template>
@@ -550,7 +573,7 @@ defineExpose({ open: openPicker });
 	max-width: 50%;
 }
 
-.chevron {
+.badgeIcon {
 	flex-shrink: 0;
 }
 
