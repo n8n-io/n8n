@@ -27,13 +27,13 @@ export interface ConformanceSource {
 	createGym: () => Promise<Gym>;
 }
 
-/** A built-in provider: its entry in `PROVIDER_CONFORMANCE` and its `golden.json`. */
+/** A built-in provider: its entry in `PROVIDER_CONFORMANCE` and its `__tests__/golden.json`. */
 function builtInSource(provider: string): ConformanceSource {
 	const conformance = PROVIDER_CONFORMANCE[provider];
 	if (!conformance) throw new Error(`No conformance cases for the provider ${provider}.`);
 	return {
 		conformance,
-		golden: readGolden(join(PROVIDERS_DIR, provider, 'golden.json')),
+		golden: readGolden(join(PROVIDERS_DIR, provider, '__tests__', 'golden.json')),
 		createGym: async () => await createAiGym({ enabledProviders: [provider] }),
 	};
 }
