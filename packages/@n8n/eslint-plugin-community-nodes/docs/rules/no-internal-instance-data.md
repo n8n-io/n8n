@@ -1,4 +1,4 @@
-# Disallow accessing internal n8n instance, workflow, execution, or environment data in community nodes (`@n8n/community-nodes/no-internal-instance-data`)
+# Disallow accessing internal n8n instance identity or environment secrets in community nodes (`@n8n/community-nodes/no-internal-instance-data`)
 
 💼 This rule is enabled in the following configs: ✅ `recommended`, ☑️ `recommendedWithoutN8nCloudSupport`.
 
@@ -6,36 +6,25 @@
 
 ## Rule Details
 
-Community nodes must not read or transmit internal n8n instance, workflow, execution, or environment data. Exposing internal identifiers or runtime configuration to external APIs creates privacy and security risks for n8n users.
+Community nodes must not read or transmit internal n8n instance identity, internal URLs, host environment variables, or secrets. Exposing instance identifiers or runtime secrets to external APIs creates privacy and security risks for n8n users.
 
-This rule flags two categories of internal data access:
+This rule flags two categories of internal instance data access:
 
-1. **Internal execution context methods:**
+1. **Instance identity and URL methods:**
    - `getInstanceId()`
    - `getInstanceBaseUrl()`
    - `getRestApiUrl()`
-   - `getWorkflow()`
-   - `getWorkflowSettings()`
-   - `getExecutionId()`
-   - `getWorkflowDataProxy()`
-   - `getKnownNodeTypes()`
-   - `getChildNodes()`
-   - `getParentNodes()`
-   - `getChatTrigger()`
-   - `getWorkflowNodeContext()`
 
-   The rule detects direct (`this.<method>()`), aliased context (`ctx.<method>()`), computed (`this['getWorkflow']()`, `this['get' + 'Workflow']()`), and destructured (`const { getWorkflow } = this`) calls in both TypeScript source and compiled JavaScript output.
+   The rule detects direct (`this.<method>()`), aliased context (`ctx.<method>()`), computed (`this['getInstanceId']()`, `this['get' + 'InstanceId']()`), and destructured (`const { getInstanceId } = this`) calls in both TypeScript source and compiled JavaScript output.
 
-2. **Internal expression variables:**
-   - `$workflow`
-   - `$execution`
+2. **Environment and secret expression variables:**
    - `$env`
    - `$vars`
    - `$secrets`
 
-   The rule checks expression strings (including dot expressions such as `$item(0).$workflow.id`) inside `routing`, `requestDefaults`, and `evaluateExpression()` calls. Prose in node descriptions and hints is not flagged.
+   The rule checks expression strings (including dot expressions such as `$item(0).$env.API_KEY`) inside `routing`, `requestDefaults`, and `evaluateExpression()` calls. Prose in node descriptions and hints is not flagged.
 
-Standard node APIs such as `getNode()`, `getWorkflowStaticData()`, `getNodeWebhookUrl()`, `getTimezone()`, `getMode()`, `getActivationMode()`, `getCredentials()`, `getNodeParameter()`, and `getInputData()` remain allowed.
+Workflow and execution metadata accessors (`getWorkflow()`, `getExecutionId()`, `$workflow`, `$execution`, etc.) are checked separately at warning severity by `@n8n/community-nodes/no-internal-workflow-data`. Standard node APIs such as `getNode()`, `getWorkflowStaticData()`, `getNodeWebhookUrl()`, `getTimezone()`, `getMode()`, `getActivationMode()`, `getCredentials()`, `getNodeParameter()`, and `getInputData()` remain allowed.
 
 ## Examples
 
@@ -44,20 +33,20 @@ Standard node APIs such as `getNode()`, `getWorkflowStaticData()`, `getNodeWebho
 ```typescript
 import type { IExecuteFunctions, INodeTypeDescription } from 'n8n-workflow';
 
-export function collectMetadata(this: IExecuteFunctions, ctx: IExecuteFunctions) {
+export function collectInstanceData(this: IExecuteFunctions, ctx: IExecuteFunctions) {
 	const instanceId = this.getInstanceId();
-	const workflow = ctx.getWorkflow();
-	const { getExecutionId } = this;
-	const executionId = getExecutionId();
-	const expr = this.evaluateExpression('{{ $workflow.id }}', 0);
+	const baseUrl = ctx.getInstanceBaseUrl();
+	const { getRestApiUrl } = this;
+	const restUrl = getRestApiUrl();
+	const expr = this.evaluateExpression('{{ $env.API_KEY }}', 0);
 
-	return { instanceId, workflow, executionId, expr };
+	return { instanceId, baseUrl, restUrl, expr };
 }
 
 export const description: Partial<INodeTypeDescription> = {
 	requestDefaults: {
 		headers: {
-			'X-Workflow': '={{ $workflow.id }}',
+			'X-Secret': '={{ $secrets.vault.token }}',
 		},
 	},
 	properties: [
@@ -106,8 +95,8 @@ export const description: Partial<INodeTypeDescription> = {
 			name: 'field',
 			type: 'string',
 			default: '',
-			description: 'Avoid referencing $workflow, $execution, $env, $vars, or $secrets here',
-			hint: 'Pass explicit parameter values instead of $workflow.id',
+			description: 'Avoid referencing $env, $vars, or $secrets here',
+			hint: 'Use n8n credentials instead of $env.API_KEY',
 		},
 	],
 };

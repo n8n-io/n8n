@@ -25,6 +25,7 @@ import { NoForbiddenLifecycleScriptsRule } from './no-forbidden-lifecycle-script
 import { NoHardcodedSecretsRule } from './no-hardcoded-secrets.js';
 import { NoHttpRequestWithManualAuthRule } from './no-http-request-with-manual-auth.js';
 import { NoInternalInstanceDataRule } from './no-internal-instance-data.js';
+import { NoInternalWorkflowDataRule } from './no-internal-workflow-data.js';
 import { NoMcpProtocolClientRule } from './no-mcp-protocol-client.js';
 import { NoOverridesFieldRule } from './no-overrides-field.js';
 import { NoRestrictedGlobalsRule } from './no-restricted-globals.js';
@@ -79,6 +80,7 @@ export const rules = {
 	'no-hardcoded-secrets': NoHardcodedSecretsRule,
 	'no-http-request-with-manual-auth': NoHttpRequestWithManualAuthRule,
 	'no-internal-instance-data': NoInternalInstanceDataRule,
+	'no-internal-workflow-data': NoInternalWorkflowDataRule,
 	'no-mcp-protocol-client': NoMcpProtocolClientRule,
 	'no-overrides-field': NoOverridesFieldRule,
 	'no-runtime-dependencies': NoRuntimeDependenciesRule,

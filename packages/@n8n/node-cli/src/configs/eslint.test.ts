@@ -119,7 +119,7 @@ export class Example {
 		);
 
 		tmpdirTest(
-			`${name} flags internal instance data method calls as errors (CE-4091)`,
+			`${name} flags instance identity calls as errors and workflow metadata calls as warnings (CE-4091)`,
 			async ({ tmpdir }) => {
 				const helperPath = path.join(tmpdir, 'helpers.ts');
 				await fs.writeFile(
@@ -137,20 +137,27 @@ export class Example {
 
 				const result = await lintFile(helperPath, eslintConfig);
 
-				const ruleErrors = result.messages.filter(
+				const instanceErrors = result.messages.filter(
 					(message) =>
 						message.ruleId === '@n8n/community-nodes/no-internal-instance-data' &&
 						message.severity === 2,
 				);
-				expect(ruleErrors).toEqual([
+				const workflowWarnings = result.messages.filter(
+					(message) =>
+						message.ruleId === '@n8n/community-nodes/no-internal-workflow-data' &&
+						message.severity === 1,
+				);
+				expect(instanceErrors).toEqual([
 					expect.objectContaining({
 						line: 3,
 						messageId: 'noInternalInstanceMethod',
 						message: expect.stringContaining('getInstanceId'),
 					}),
+				]);
+				expect(workflowWarnings).toEqual([
 					expect.objectContaining({
 						line: 4,
-						messageId: 'noInternalInstanceMethod',
+						messageId: 'noInternalWorkflowMethod',
 						message: expect.stringContaining('getWorkflow'),
 					}),
 				]);
@@ -158,7 +165,7 @@ export class Example {
 		);
 
 		tmpdirTest(
-			`${name} flags internal instance data expressions in routing, requestDefaults, and evaluateExpression as errors (CE-4091)`,
+			`${name} flags secret expressions as errors and workflow/execution expressions as warnings (CE-4091)`,
 			async ({ tmpdir }) => {
 				const helperPath = path.join(tmpdir, 'expressions.ts');
 				await fs.writeFile(
@@ -182,21 +189,28 @@ export class Example {
 
 				const result = await lintFile(helperPath, eslintConfig);
 
-				const ruleErrors = result.messages.filter(
+				const instanceErrors = result.messages.filter(
 					(message) =>
 						message.ruleId === '@n8n/community-nodes/no-internal-instance-data' &&
 						message.severity === 2,
 				);
-				expect(ruleErrors).toEqual([
-					expect.objectContaining({
-						line: 4,
-						messageId: 'noInternalExpressionVariable',
-						message: expect.stringContaining('$workflow'),
-					}),
+				const workflowWarnings = result.messages.filter(
+					(message) =>
+						message.ruleId === '@n8n/community-nodes/no-internal-workflow-data' &&
+						message.severity === 1,
+				);
+				expect(instanceErrors).toEqual([
 					expect.objectContaining({
 						line: 7,
 						messageId: 'noInternalExpressionVariable',
 						message: expect.stringContaining('$env'),
+					}),
+				]);
+				expect(workflowWarnings).toEqual([
+					expect.objectContaining({
+						line: 4,
+						messageId: 'noInternalExpressionVariable',
+						message: expect.stringContaining('$workflow'),
 					}),
 					expect.objectContaining({
 						line: 11,
@@ -236,6 +250,13 @@ export class Example {
 				const result = await lintFile(helperPath, eslintConfig);
 
 				expect(result.errorCount).toBe(0);
+				expect(
+					result.messages.filter(
+						(message) =>
+							message.ruleId === '@n8n/community-nodes/no-internal-instance-data' ||
+							message.ruleId === '@n8n/community-nodes/no-internal-workflow-data',
+					),
+				).toEqual([]);
 			},
 		);
 	}

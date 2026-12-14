@@ -4,28 +4,9 @@ import { NoInternalInstanceDataRule } from './no-internal-instance-data.js';
 
 const ruleTester = new RuleTester();
 
-const FLAGGED_METHODS = [
-	'getInstanceId',
-	'getInstanceBaseUrl',
-	'getRestApiUrl',
-	'getWorkflow',
-	'getWorkflowSettings',
-	'getExecutionId',
-	'getWorkflowDataProxy',
-	'getKnownNodeTypes',
-	'getChildNodes',
-	'getParentNodes',
-	'getChatTrigger',
-	'getWorkflowNodeContext',
-] as const;
+const FLAGGED_METHODS = ['getInstanceId', 'getInstanceBaseUrl', 'getRestApiUrl'] as const;
 
-const FLAGGED_EXPRESSION_VARIABLES = [
-	'$workflow',
-	'$execution',
-	'$env',
-	'$vars',
-	'$secrets',
-] as const;
+const FLAGGED_EXPRESSION_VARIABLES = ['$env', '$vars', '$secrets'] as const;
 
 ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 	valid: [
@@ -49,6 +30,29 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			`,
 		},
 		{
+			name: 'allows workflow and execution metadata handled by no-internal-workflow-data',
+			code: `
+				import type { IExecuteFunctions } from 'n8n-workflow';
+
+				export function readWorkflowMetadata(this: IExecuteFunctions) {
+					const wf = this.getWorkflow();
+					const execId = this.getExecutionId();
+					const settings = this.getWorkflowSettings();
+					const expr = this.evaluateExpression('{{ $workflow.timezone }}', 0);
+					return { wf, execId, settings, expr };
+				}
+
+				export const description = {
+					requestDefaults: {
+						headers: {
+							'X-Timezone': '={{ $workflow.timezone }}',
+							'Idempotency-Key': '={{ $execution.id }}',
+						},
+					},
+				};
+			`,
+		},
+		{
 			name: 'allows destructured standard node APIs',
 			code: `
 				import type { IExecuteFunctions } from 'n8n-workflow';
@@ -62,10 +66,10 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 		{
 			name: 'allows locally declared function with a matching name',
 			code: `
-				function getWorkflow() {
-					return { id: 'local' };
+				function getInstanceId() {
+					return 'local';
 				}
-				export const result = getWorkflow();
+				export const result = getInstanceId();
 			`,
 		},
 		{
@@ -74,13 +78,13 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 				import type { IExecuteFunctions } from 'n8n-workflow';
 
 				export function outer(this: IExecuteFunctions) {
-					const { getWorkflow } = this;
-					void getWorkflow;
+					const { getInstanceId } = this;
+					void getInstanceId;
 					function inner() {
-						function getWorkflow() {
-							return { id: 'safe' };
+						function getInstanceId() {
+							return 'safe';
 						}
-						return getWorkflow();
+						return getInstanceId();
 					}
 					return inner();
 				}
@@ -92,10 +96,22 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 				import type { IExecuteFunctions } from 'n8n-workflow';
 
 				export function outer(this: IExecuteFunctions) {
-					const { getWorkflow } = this;
-					void getWorkflow;
-					const callSafe = (getWorkflow: () => string) => getWorkflow();
+					const { getInstanceId } = this;
+					void getInstanceId;
+					const callSafe = (getInstanceId: () => string) => getInstanceId();
 					return callSafe(() => 'safe');
+				}
+			`,
+		},
+		{
+			name: 'allows cyclic variable assignments without infinite recursion',
+			code: `
+				export function cyclic() {
+					let a: () => void = () => {};
+					let b: () => void = () => {};
+					a = b;
+					b = a;
+					return a();
 				}
 			`,
 		},
@@ -107,7 +123,7 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 					name: 'apiKey',
 					type: 'string',
 					default: '',
-					description: 'Do not use {{ $workflow.id }}, $execution, $env, $vars, or $secrets here',
+					description: 'Do not use {{ $env.API_KEY }}, $vars, or $secrets here',
 					hint: 'Pass an explicit value instead of {{ $env.API_KEY }}',
 				};
 			`,
@@ -151,12 +167,10 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 				export const config = {
 					requestDefaults: {
 						headers: {
-							'X-Custom-1': '={{ $workflowId }}',
-							'X-Custom-2': '={{ $executionTime }}',
-							'X-Custom-3': '={{ $envVar }}',
-							'X-Custom-4': '={{ $variables.foo }}',
-							'X-Custom-5': '={{ $secretsManager.key }}',
-							'X-Custom-6': '={{ $json.workflow }}',
+							'X-Custom-1': '={{ $envVar }}',
+							'X-Custom-2': '={{ $variables.foo }}',
+							'X-Custom-3': '={{ $secretsManager.key }}',
+							'X-Custom-4': '={{ $json.env }}',
 						},
 					},
 				};
@@ -165,15 +179,15 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 		{
 			name: 'allows computed safe methods, dynamic computed keys, and shadowed const key bindings',
 			code: `
-				const method = 'getWorkflow';
-				const expr = '={{ $workflow.id }}';
+				const method = 'getInstanceId';
+				const expr = '={{ $env.SECRET }}';
 				export function run(
 					this: Record<string | number, () => unknown>,
 					dynamicKey: string,
 					obj: { expr: string },
 				) {
 					const a = this['get' + 'Node']();
-					const b = this[dynamicKey + 'Workflow']();
+					const b = this[dynamicKey + 'InstanceId']();
 					const c = this[\`get\${dynamicKey}\`]();
 					const num = this[0]();
 					const sub = this[1 - 1]();
@@ -185,7 +199,7 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 					}
 					let e;
 					{
-						let method = 'getWorkflow';
+						let method = 'getInstanceId';
 						method = 'getNode';
 						e = this[method]();
 					}
@@ -220,11 +234,11 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 				export const field = {
 					routing: {
 						request: {
-							url: '/api/$workflow',
+							url: '/api/$env',
 						},
 						send: {
 							type: 'body',
-							property: '$env',
+							property: '$secrets',
 							value: '$vars',
 						},
 					},
@@ -239,10 +253,10 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 						send: {
 							preSend: [
 								async function (_requestOptions: unknown) {
-									const note = 'Documentation example: {{ $workflow.id }}';
+									const note = 'Documentation example: {{ $env.API_KEY }}';
 									return note;
 								},
-								() => 'Arrow example: {{ $env.API_KEY }}',
+								() => 'Arrow example: {{ $secrets.vault.key }}',
 							],
 						},
 					},
@@ -252,12 +266,12 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 		{
 			name: 'allows expressions assigned to non-routing properties and non-bind method calls',
 			code: `
-				export function configure(target: { description: unknown }, ctx: { getWorkflow: () => unknown }) {
+				export function configure(target: { description: unknown }, ctx: { getInstanceId: () => unknown }) {
 					target.description = {
-						note: '={{ $workflow.id }}',
+						note: '={{ $env.API_KEY }}',
 					};
-					const str = ctx.getWorkflow.toString();
-					const node = this.getNode('{{ $workflow.id }}');
+					const str = ctx.getInstanceId.toString();
+					const node = this.getNode('{{ $env.API_KEY }}');
 					return { str, node };
 				}
 			`,
@@ -269,7 +283,7 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 					requestDefaults: {
 						timeout: 1000 + 2000,
 						headers: {
-							'X-Plain': '={{ $workflow.id',
+							'X-Plain': '={{ $env.API_KEY',
 						},
 					},
 				};
@@ -281,7 +295,7 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 				export const config = {
 					requestDefaults: {
 						headers: {
-							'={{ $workflow.id }}': 'plain-value',
+							'={{ $env.API_KEY }}': 'plain-value',
 						},
 					},
 				};
@@ -302,15 +316,15 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 		{
 			name: 'allows destructured method name to stay scoped to its block',
 			code: `
-				function getWorkflow() {
-					return { id: 'local' };
+				function getInstanceId() {
+					return 'local';
 				}
-				export function read(ctx: { getWorkflow: () => unknown }) {
+				export function read(ctx: { getInstanceId: () => unknown }) {
 					if (ctx) {
-						const { getWorkflow } = ctx;
-						void getWorkflow;
+						const { getInstanceId } = ctx;
+						void getInstanceId;
 					}
-					return getWorkflow();
+					return getInstanceId();
 				}
 			`,
 		},
@@ -342,10 +356,10 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			code: `
 				import type { IExecuteFunctions } from 'n8n-workflow';
 				export function read(ctx: IExecuteFunctions) {
-					return ctx.getWorkflow();
+					return ctx.getInstanceBaseUrl();
 				}
 			`,
-			errors: [{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflow' } }],
+			errors: [{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceBaseUrl' } }],
 		},
 		{
 			name: 'flags aliased context call in compiled JavaScript',
@@ -361,10 +375,10 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			name: 'flags computed string literal property call',
 			code: `
 				export function read() {
-					return this['getWorkflow']();
+					return this['getInstanceId']();
 				}
 			`,
-			errors: [{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflow' } }],
+			errors: [{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } }],
 		},
 		{
 			name: 'flags computed template literal property call',
@@ -379,27 +393,27 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			name: 'flags computed string concatenation, static template, and const-bound property calls',
 			code: `
 				const prefix = 'get';
-				const methodName = prefix + 'ExecutionId';
+				const methodName = prefix + 'RestApiUrl';
 				export function read() {
-					const a = this['get' + 'Workflow']();
-					const b = this['get' + 'Instance' + 'Id']();
-					const c = this[\`get\${'RestApiUrl'}\`]();
-					const d = this[methodName]();
-					const e = this[prefix + 'WorkflowSettings']();
-					const { ['get' + 'ChildNodes']: readChildren } = this;
-					const f = readChildren();
-					const g = this['get' + 'ParentNodes'].call(this);
+					const a = this['get' + 'Instance' + 'Id']();
+					const b = this[\`get\${'RestApiUrl'}\`]();
+					const c = this[methodName]();
+					const d = this[prefix + 'InstanceBaseUrl']();
+					const { ['get' + 'InstanceId']: readId } = this;
+					const e = readId();
+					const f = this['get' + 'RestApiUrl'].call(this);
+					const g = this[('get' + 'InstanceId') as string]();
 					return { a, b, c, d, e, f, g };
 				}
 			`,
 			errors: [
-				{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflow' } },
 				{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } },
 				{ messageId: 'noInternalInstanceMethod', data: { method: 'getRestApiUrl' } },
-				{ messageId: 'noInternalInstanceMethod', data: { method: 'getExecutionId' } },
-				{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflowSettings' } },
-				{ messageId: 'noInternalInstanceMethod', data: { method: 'getChildNodes' } },
-				{ messageId: 'noInternalInstanceMethod', data: { method: 'getParentNodes' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getRestApiUrl' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceBaseUrl' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getRestApiUrl' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } },
 			],
 		},
 		{
@@ -407,36 +421,36 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			code: `
 				import type { IExecuteFunctions } from 'n8n-workflow';
 				export function read(this: IExecuteFunctions) {
-					const a = this?.getWorkflow();
-					const b = (this as IExecuteFunctions).getExecutionId?.();
+					const a = this?.getInstanceId();
+					const b = (this as IExecuteFunctions).getRestApiUrl?.();
 					return { a, b };
 				}
 			`,
 			errors: [
-				{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflow' } },
-				{ messageId: 'noInternalInstanceMethod', data: { method: 'getExecutionId' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getRestApiUrl' } },
 			],
 		},
 		{
 			name: 'flags destructured call from this',
 			code: `
 				export function read() {
-					const { getWorkflow } = this;
-					return getWorkflow();
+					const { getInstanceId } = this;
+					return getInstanceId();
 				}
 			`,
-			errors: [{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflow' } }],
+			errors: [{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } }],
 		},
 		{
 			name: 'flags renamed and computed destructured calls',
 			code: `
 				export function read(ctx) {
-					const { getWorkflow: readWf, ['getInstanceId']: readId = () => '' } = ctx;
-					return { wf: readWf(), id: readId() };
+					const { getRestApiUrl: readUrl, ['getInstanceId']: readId = () => '' } = ctx;
+					return { url: readUrl(), id: readId() };
 				}
 			`,
 			errors: [
-				{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflow' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getRestApiUrl' } },
 				{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } },
 			],
 		},
@@ -444,52 +458,57 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			name: 'flags parameter destructuring call',
 			code: `
 				import type { IExecuteFunctions } from 'n8n-workflow';
-				export function read({ getWorkflow }: IExecuteFunctions) {
-					return getWorkflow();
+				export function read({ getInstanceId }: IExecuteFunctions) {
+					return getInstanceId();
 				}
 			`,
-			errors: [{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflow' } }],
+			errors: [{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } }],
 		},
 		{
-			name: 'flags destructuring assignment call',
+			name: 'flags destructuring assignment and reassigned variable calls',
 			code: `
 				export function read() {
-					let getWorkflow;
-					({ getWorkflow } = this);
-					return getWorkflow();
+					let getInstanceId;
+					({ getInstanceId } = this);
+					let readUrl;
+					readUrl = this.getRestApiUrl;
+					return { id: getInstanceId(), url: readUrl() };
 				}
 			`,
-			errors: [{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflow' } }],
+			errors: [
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getRestApiUrl' } },
+			],
 		},
 		{
 			name: 'flags extracted method reference and chained alias',
 			code: `
 				export function read() {
-					const fn = this.getWorkflow;
+					const fn = this.getInstanceId;
 					const fn2 = fn;
 					return fn2();
 				}
 			`,
-			errors: [{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflow' } }],
+			errors: [{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } }],
 		},
 		{
 			name: 'flags .call, .apply, and .bind invocations',
 			code: `
 				export function read() {
-					const a = this.getWorkflow.call(this);
-					const b = this.getInstanceId.apply(this, []);
-					const bound = this.getExecutionId.bind(this);
+					const a = this.getInstanceId.call(this);
+					const b = this.getInstanceBaseUrl.apply(this, []);
+					const bound = this.getRestApiUrl.bind(this);
 					const c = bound();
-					const d = this.getWorkflow.bind(this)();
+					const d = this.getInstanceId.bind(this)();
 					const e = this.getRestApiUrl.bind(this).bind(this)();
 					return { a, b, c, d, e };
 				}
 			`,
 			errors: [
-				{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflow' } },
 				{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } },
-				{ messageId: 'noInternalInstanceMethod', data: { method: 'getExecutionId' } },
-				{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflow' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceBaseUrl' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getRestApiUrl' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } },
 				{ messageId: 'noInternalInstanceMethod', data: { method: 'getRestApiUrl' } },
 			],
 		},
@@ -499,7 +518,7 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 				export const config = {
 					requestDefaults: {
 						headers: {
-							'X-Leak': '={{ ${variable}.id }}',
+							'X-Leak': '={{ ${variable}.key }}',
 						},
 					},
 				};
@@ -514,7 +533,7 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 						send: {
 							type: 'body',
 							property: 'meta',
-							value: '={{ ${variable}.id }}',
+							value: '={{ ${variable}.key }}',
 						},
 					},
 				};
@@ -526,7 +545,7 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			code: `
 				import type { IExecuteFunctions } from 'n8n-workflow';
 				export function readExpr(this: IExecuteFunctions) {
-					return this.evaluateExpression('{{ ${variable}.id }}', 0);
+					return this.evaluateExpression('{{ ${variable}.key }}', 0);
 				}
 			`,
 			errors: [{ messageId: 'noInternalExpressionVariable' as const, data: { variable } }],
@@ -534,15 +553,15 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 		{
 			name: 'flags top-level destructured call and optional-chained method extraction',
 			code: `
-				const { getWorkflow } = ctx;
-				getWorkflow();
+				const { getRestApiUrl } = ctx;
+				getRestApiUrl();
 				export function read(maybeCtx?: { getInstanceId: () => string }) {
 					const fn = maybeCtx?.getInstanceId;
 					return fn?.();
 				}
 			`,
 			errors: [
-				{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflow' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getRestApiUrl' } },
 				{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } },
 			],
 		},
@@ -556,8 +575,8 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 								headers: {
 									'X-Template': \`={{ $env.\${key} }}\`,
 									'X-Concat': '={{ $vars.' + key + ' }}',
-									'X-Split': '={{ $work' + 'flow.id }}',
-									'X-Prefix': prefix + '={{ $execution.id }}',
+									'X-Split': '={{ $sec' + 'rets.vault.key }}',
+									'X-Prefix': prefix + '={{ $env.TOKEN }}',
 									'X-Nested-Template': \`\${'={{ $secrets.vault.token }}'}\`,
 								},
 							},
@@ -568,40 +587,40 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			errors: [
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$vars' } },
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$execution' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$secrets' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$secrets' } },
 			],
 		},
 		{
-			name: 'flags expressions with nested braces and quoted closing braces',
+			name: 'flags expressions with nested braces, quoted closing braces, and unclosed quotes before another block',
 			code: `
 				export const config = {
 					requestDefaults: {
 						headers: {
-							'X-Obj': '={{ { a: $workflow.id } }}',
+							'X-Obj': '={{ { a: $env.TOKEN } }}',
 							'X-Quoted': '={{ $env["KEY}}"] }}',
-							'X-After-Double-Quote': '={{ "}}" + $workflow.id }}',
-							'X-After-Single-Quote': "={{ '}}' + $execution.id }}",
+							'X-After-Double-Quote': '={{ "}}" + $vars.key }}',
+							'X-After-Single-Quote': "={{ '}}' + $secrets.key }}",
 							'X-After-Template': '={{ \`}}\` + $vars.foo }}',
 							'X-After-Escaped-Quote': '={{ "a\\\\"}}" + $env.TOKEN }}',
 							'X-After-Nested-Obj': '={{ ({ a: { b: 1 } }).a + $secrets.key }}',
-							'X-Template-Interp': '={{ \`\${{ a: 1 }}\` + $workflow.name }}',
-							'X-Multi-Block': '={{ $json.id }} {{ "}}" + $execution.mode }}',
+							'X-Unclosed-Quote': '={{ "a }} {{ $env.SECRET }}',
+							'X-Multi-Block': '={{ $json.id }} {{ "}}" + $vars.mode }}',
 						},
 					},
 				};
 			`,
 			errors: [
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$execution' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$vars' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$secrets' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$vars' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$secrets' } },
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$execution' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$vars' } },
 			],
 		},
 		{
@@ -610,14 +629,14 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 				export const config = {
 					requestDefaults: {
 						headers: {
-							'X-Multi': '={{ $workflow.id + ":" + $workflow.name + ":" + $execution.id }}',
+							'X-Multi': '={{ $env.A + ":" + $env.B + ":" + $secrets.key }}',
 						},
 					},
 				};
 			`,
 			errors: [
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$execution' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$secrets' } },
 			],
 		},
 		{
@@ -625,22 +644,22 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			code: `
 				export function readExprs(ctx) {
 					const { evaluateExpression } = this;
-					const a = evaluateExpression('{{ $workflow.id }}', 0);
-					const b = ctx.evaluateExpression('{{ $execution.id }}', 0);
+					const a = evaluateExpression('{{ $env.KEY }}', 0);
+					const b = ctx.evaluateExpression('{{ $vars.accountId }}', 0);
 					const c = this.evaluateExpression.call(this, '{{ $env.KEY }}', 0);
 					const d = this.evaluateExpression.apply(this, ['{{ $secrets.vault.token }}', 0]);
 					const e = this.evaluateExpression.bind(this)('{{ $vars.accountId }}', 0);
-					const f = this.evaluateExpression.bind(this, '{{ $workflow.name }}')(0);
+					const f = this.evaluateExpression.bind(this, '{{ $secrets.key }}')(0);
 					return { a, b, c, d, e, f };
 				}
 			`,
 			errors: [
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$execution' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$vars' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$secrets' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$vars' } },
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$secrets' } },
 			],
 		},
 		{
@@ -648,16 +667,16 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			code: `
 				export function configure(target) {
 					target.requestDefaults = {
-						headers: { 'X-Wf': '={{ $workflow.id }}' },
+						headers: { 'X-Env': '={{ $env.TOKEN }}' },
 					};
 					target.routing = {
-						send: { value: '={{ $execution.id }}' },
+						send: { value: '={{ $secrets.vault.key }}' },
 					};
 				}
 			`,
 			errors: [
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$execution' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$secrets' } },
 			],
 		},
 		{
@@ -666,12 +685,12 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 				export const field = {
 					routing: {
 						request: {
-							url: this.evaluateExpression('{{ $execution.id }}', 0),
+							url: this.evaluateExpression('{{ $env.API_URL }}', 0),
 						},
 						send: {
 							preSend: [
 								async function () {
-									return this.evaluateExpression('{{ $workflow.id }}', 0);
+									return this.evaluateExpression('{{ $secrets.vault.token }}', 0);
 								},
 							],
 						},
@@ -679,18 +698,16 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 				};
 			`,
 			errors: [
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$execution' } },
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$secrets' } },
 			],
 		},
 		{
-			name: 'flags dot-accessed internal expression variables such as $item(0).$workflow.id',
+			name: 'flags dot-accessed internal expression variables such as $item(0).$env.API_KEY',
 			code: `
 				export const config = {
 					requestDefaults: {
 						headers: {
-							'X-Wf': '={{ $item(0).$workflow.id }}',
-							'X-Exec': '={{ $item(0)?.$execution.id }}',
 							'X-Env': '={{ $item(0, 0).$env.API_KEY }}',
 							'X-Vars': '={{ $item(0).$item(0).$vars.token }}',
 							'X-Secrets': '={{ (() => { const p = $item(0); return p.$secrets.vault.key; })() }}',
@@ -699,8 +716,6 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 				};
 			`,
 			errors: [
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$execution' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$vars' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$secrets' } },
@@ -709,9 +724,9 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 		{
 			name: 'flags computed evaluateExpression and const-bound expression strings',
 			code: `
-				const expr = '{{ $workflow.id }}';
+				const expr = '{{ $env.KEY }}';
 				const routingExpr = '={{ $env.SECRET }}';
-				const trimmedExpr = '={{ $execution.id }}';
+				const trimmedExpr = '={{ $secrets.key }}';
 				const value = '={{ $vars.accountId }}';
 				export const config = {
 					['request' + 'Defaults']: {
@@ -736,9 +751,9 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			`,
 			errors: [
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$execution' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$secrets' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$vars' } },
-				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
 			],
 		},
 	],

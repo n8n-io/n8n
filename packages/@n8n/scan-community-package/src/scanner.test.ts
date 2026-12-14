@@ -744,13 +744,13 @@ describe('isSourceUnavailable', () => {
 	});
 });
 
-describe('no-internal-instance-data (CE-4091)', () => {
-	const RULE_ID = '@n8n/community-nodes/no-internal-instance-data';
+describe('no-internal-instance-data and no-internal-workflow-data (CE-4091)', () => {
+	const INSTANCE_RULE_ID = '@n8n/community-nodes/no-internal-instance-data';
+	const WORKFLOW_RULE_ID = '@n8n/community-nodes/no-internal-workflow-data';
 
-	const FLAGGED_METHODS = [
-		'getInstanceId',
-		'getInstanceBaseUrl',
-		'getRestApiUrl',
+	const INSTANCE_METHODS = ['getInstanceId', 'getInstanceBaseUrl', 'getRestApiUrl'] as const;
+
+	const WORKFLOW_METHODS = [
 		'getWorkflow',
 		'getWorkflowSettings',
 		'getExecutionId',
@@ -782,7 +782,7 @@ describe('no-internal-instance-data (CE-4091)', () => {
 		}
 	});
 
-	it('fails analyzeLocalPackage when source and compiled output call getInstanceId or getWorkflow', async () => {
+	it('fails analyzeLocalPackage on getInstanceId and reports getWorkflow as a warning in source and compiled output', async () => {
 		fixtureDir = makeFixturePackage({
 			'package.json': cleanPackageJson,
 			'nodes/Foo/helpers.ts': [
@@ -809,99 +809,130 @@ describe('no-internal-instance-data (CE-4091)', () => {
 
 		expect(result.passed).toBe(false);
 		expect(getExitCode(result)).toBe(EXIT_CODES.SCAN_FAILED);
-		const ruleFindings = (result.findings ?? []).filter((f) => f.rule === RULE_ID);
-		expect(ruleFindings).toEqual([
+		const instanceFindings = (result.findings ?? []).filter((f) => f.rule === INSTANCE_RULE_ID);
+		expect(instanceFindings).toEqual([
 			expect.objectContaining({
 				origin: 'source',
 				file: path.join('nodes', 'Foo', 'helpers.ts'),
 				line: 3,
-				rule: RULE_ID,
+				rule: INSTANCE_RULE_ID,
 				message: expect.stringContaining('getInstanceId'),
 			}),
+			expect.objectContaining({
+				origin: 'package',
+				file: path.join('dist', 'nodes', 'Foo', 'helpers.js'),
+				line: 3,
+				rule: INSTANCE_RULE_ID,
+				message: expect.stringContaining('getInstanceId'),
+			}),
+		]);
+		const workflowWarnings = (result.warnings ?? []).filter((w) => w.rule === WORKFLOW_RULE_ID);
+		expect(workflowWarnings).toEqual([
 			expect.objectContaining({
 				origin: 'source',
 				file: path.join('nodes', 'Foo', 'helpers.ts'),
 				line: 4,
-				rule: RULE_ID,
+				rule: WORKFLOW_RULE_ID,
 				message: expect.stringContaining('getWorkflow'),
 			}),
 			expect.objectContaining({
 				origin: 'package',
 				file: path.join('dist', 'nodes', 'Foo', 'helpers.js'),
-				line: 3,
-				rule: RULE_ID,
-				message: expect.stringContaining('getInstanceId'),
-			}),
-			expect.objectContaining({
-				origin: 'package',
-				file: path.join('dist', 'nodes', 'Foo', 'helpers.js'),
 				line: 4,
-				rule: RULE_ID,
+				rule: WORKFLOW_RULE_ID,
 				message: expect.stringContaining('getWorkflow'),
 			}),
 		]);
 	});
 
-	it('flags all 12 internal execution context methods in TypeScript source', async () => {
-		const methodLines = FLAGGED_METHODS.map((method) => `\tconst r_${method} = this.${method}();`);
+	it('flags all 3 instance identity methods as errors in TypeScript source and compiled JavaScript', async () => {
+		const methodLines = INSTANCE_METHODS.map((method) => `\tconst r_${method} = this.${method}();`);
 		fixtureDir = makeFixturePackage({
 			'package.json': cleanPackageJson,
 			'nodes/Foo/helpers.ts': [
 				"import type { IExecuteFunctions } from 'n8n-workflow';",
-				'export function readInternalData(this: IExecuteFunctions) {',
+				'export function readInstanceData(this: IExecuteFunctions) {',
 				...methodLines,
-				`\treturn [${FLAGGED_METHODS.map((method) => `r_${method}`).join(', ')}];`,
+				`\treturn [${INSTANCE_METHODS.map((method) => `r_${method}`).join(', ')}];`,
 				'}',
 				'',
 			].join('\n'),
-		});
-
-		const result = await lintDirectory(fixtureDir, SOURCE_FILE_PATTERNS);
-
-		expect(result.passed).toBe(false);
-		const ruleFindings = (result.findings ?? []).filter((f) => f.rule === RULE_ID);
-		expect(ruleFindings.map((f) => f.line)).toEqual(FLAGGED_METHODS.map((_, index) => index + 3));
-	});
-
-	it('flags all 12 internal execution context methods in compiled JavaScript', async () => {
-		const methodLines = FLAGGED_METHODS.map((method) => `\tconst r_${method} = this.${method}();`);
-		fixtureDir = makeFixturePackage({
-			'package.json': cleanPackageJson,
 			'dist/nodes/Foo/helpers.js': [
 				'"use strict";',
-				'exports.readInternalData = function readInternalData() {',
+				'exports.readInstanceData = function readInstanceData() {',
 				...methodLines,
-				`\treturn [${FLAGGED_METHODS.map((method) => `r_${method}`).join(', ')}];`,
+				`\treturn [${INSTANCE_METHODS.map((method) => `r_${method}`).join(', ')}];`,
 				'};',
 				'',
 			].join('\n'),
 		});
 
-		const result = await lintDirectory(fixtureDir, ['package.json', '**/*.js']);
+		const sourceResult = await lintDirectory(fixtureDir, SOURCE_FILE_PATTERNS);
+		const packageResult = await lintDirectory(fixtureDir, ['package.json', '**/*.js']);
 
-		expect(result.passed).toBe(false);
-		const ruleFindings = (result.findings ?? []).filter((f) => f.rule === RULE_ID);
-		expect(ruleFindings.map((f) => f.line)).toEqual(FLAGGED_METHODS.map((_, index) => index + 3));
+		expect(sourceResult.passed).toBe(false);
+		expect(
+			(sourceResult.findings ?? []).filter((f) => f.rule === INSTANCE_RULE_ID).map((f) => f.line),
+		).toEqual(INSTANCE_METHODS.map((_, index) => index + 3));
+		expect(packageResult.passed).toBe(false);
+		expect(
+			(packageResult.findings ?? []).filter((f) => f.rule === INSTANCE_RULE_ID).map((f) => f.line),
+		).toEqual(INSTANCE_METHODS.map((_, index) => index + 3));
+	});
+
+	it('warns on all 9 workflow and execution metadata methods without failing the scan', async () => {
+		const methodLines = WORKFLOW_METHODS.map((method) => `\tconst r_${method} = this.${method}();`);
+		fixtureDir = makeFixturePackage({
+			'package.json': cleanPackageJson,
+			'nodes/Foo/helpers.ts': [
+				"import type { IExecuteFunctions } from 'n8n-workflow';",
+				'export function readWorkflowData(this: IExecuteFunctions) {',
+				...methodLines,
+				`\treturn [${WORKFLOW_METHODS.map((method) => `r_${method}`).join(', ')}];`,
+				'}',
+				'',
+			].join('\n'),
+			'dist/nodes/Foo/helpers.js': [
+				'"use strict";',
+				'exports.readWorkflowData = function readWorkflowData() {',
+				...methodLines,
+				`\treturn [${WORKFLOW_METHODS.map((method) => `r_${method}`).join(', ')}];`,
+				'};',
+				'',
+			].join('\n'),
+		});
+
+		const sourceResult = await lintDirectory(fixtureDir, SOURCE_FILE_PATTERNS);
+		const packageResult = await lintDirectory(fixtureDir, ['package.json', '**/*.js']);
+
+		expect(sourceResult.passed).toBe(true);
+		expect(
+			(sourceResult.warnings ?? []).filter((w) => w.rule === WORKFLOW_RULE_ID).map((w) => w.line),
+		).toEqual(WORKFLOW_METHODS.map((_, index) => index + 3));
+		expect(packageResult.passed).toBe(true);
+		expect(
+			(packageResult.warnings ?? []).filter((w) => w.rule === WORKFLOW_RULE_ID).map((w) => w.line),
+		).toEqual(WORKFLOW_METHODS.map((_, index) => index + 3));
 	});
 
 	it.each([
-		['direct call', 'return this.getWorkflow();'],
-		['aliased context call', 'return ctx.getWorkflow();'],
-		['computed property call', "return this['getWorkflow']();"],
-		['destructured call', 'const { getWorkflow } = this;\n\treturn getWorkflow();'],
+		['direct call', 'return this.getInstanceId();'],
+		['aliased context call', 'return ctx.getInstanceId();'],
+		['computed property call', "return this['getInstanceId']();"],
+		['destructured call', 'const { getInstanceId } = this;\n\treturn getInstanceId();'],
 	])('flags %s in both TypeScript source and compiled JavaScript', async (_label, body) => {
 		fixtureDir = makeFixturePackage({
 			'package.json': cleanPackageJson,
 			'nodes/Foo/helpers.ts': [
 				"import type { IExecuteFunctions } from 'n8n-workflow';",
-				'export function readWorkflow(this: IExecuteFunctions, ctx: IExecuteFunctions) {',
+				'export function readInstance(this: IExecuteFunctions, ctx: IExecuteFunctions) {',
 				`\t${body}`,
 				'}',
 				'',
 			].join('\n'),
 			'dist/nodes/Foo/helpers.js': [
 				'"use strict";',
-				'exports.readWorkflow = function readWorkflow(ctx) {',
+				'exports.readInstance = function readInstance(ctx) {',
 				`\t${body}`,
 				'};',
 				'',
@@ -912,31 +943,16 @@ describe('no-internal-instance-data (CE-4091)', () => {
 		const packageResult = await lintDirectory(fixtureDir, ['package.json', '**/*.js']);
 
 		expect(sourceResult.passed).toBe(false);
-		expect(sourceResult.findings).toContainEqual(expect.objectContaining({ rule: RULE_ID }));
+		expect(sourceResult.findings).toContainEqual(
+			expect.objectContaining({ rule: INSTANCE_RULE_ID }),
+		);
 		expect(packageResult.passed).toBe(false);
-		expect(packageResult.findings).toContainEqual(expect.objectContaining({ rule: RULE_ID }));
+		expect(packageResult.findings).toContainEqual(
+			expect.objectContaining({ rule: INSTANCE_RULE_ID }),
+		);
 	});
 
 	it.each([
-		[
-			'requestDefaults with $workflow',
-			`export const config = {
-	requestDefaults: {
-		baseURL: 'https://api.example.com',
-		headers: { 'X-Workflow': '={{ $workflow.id }}' },
-	},
-};
-`,
-		],
-		[
-			'routing with $execution',
-			`export const field = {
-	routing: {
-		send: { type: 'body', property: 'executionId', value: '={{ $execution.id }}' },
-	},
-};
-`,
-		],
 		[
 			'routing with $env',
 			`export const field = {
@@ -965,14 +981,14 @@ describe('no-internal-instance-data (CE-4091)', () => {
 `,
 		],
 		[
-			'evaluateExpression with $workflow',
+			'evaluateExpression with $env',
 			`import type { IExecuteFunctions } from 'n8n-workflow';
 export function readExpr(this: IExecuteFunctions) {
-	return this.evaluateExpression('{{ $workflow.id }}', 0);
+	return this.evaluateExpression('{{ $env.SECRET_TOKEN }}', 0);
 }
 `,
 		],
-	])('flags internal expression in %s', async (_label, sourceCode) => {
+	])('fails scan on secret/env expression in %s', async (_label, sourceCode) => {
 		fixtureDir = makeFixturePackage({
 			'package.json': cleanPackageJson,
 			'nodes/Foo/helpers.ts': sourceCode,
@@ -981,8 +997,51 @@ export function readExpr(this: IExecuteFunctions) {
 		const result = await lintDirectory(fixtureDir, SOURCE_FILE_PATTERNS);
 
 		expect(result.passed).toBe(false);
-		expect(result.findings).toContainEqual(expect.objectContaining({ rule: RULE_ID }));
+		expect(result.findings).toContainEqual(expect.objectContaining({ rule: INSTANCE_RULE_ID }));
 	});
+
+	it.each([
+		[
+			'requestDefaults with $workflow',
+			`export const config = {
+	requestDefaults: {
+		baseURL: 'https://api.example.com',
+		headers: { 'X-Timezone': '={{ $workflow.timezone }}' },
+	},
+};
+`,
+		],
+		[
+			'routing with $execution',
+			`export const field = {
+	routing: {
+		send: { type: 'body', property: 'executionId', value: '={{ $execution.id }}' },
+	},
+};
+`,
+		],
+		[
+			'evaluateExpression with $workflow',
+			`import type { IExecuteFunctions } from 'n8n-workflow';
+export function readExpr(this: IExecuteFunctions) {
+	return this.evaluateExpression('{{ $workflow.id }}', 0);
+}
+`,
+		],
+	])(
+		'warns without failing scan on workflow/execution expression in %s',
+		async (_label, sourceCode) => {
+			fixtureDir = makeFixturePackage({
+				'package.json': cleanPackageJson,
+				'nodes/Foo/helpers.ts': sourceCode,
+			});
+
+			const result = await lintDirectory(fixtureDir, SOURCE_FILE_PATTERNS);
+
+			expect(result.passed).toBe(true);
+			expect(result.warnings).toContainEqual(expect.objectContaining({ rule: WORKFLOW_RULE_ID }));
+		},
+	);
 
 	it('allows standard node APIs and prose mentioning internal expression variables in descriptions and hints', async () => {
 		fixtureDir = makeFixturePackage({
@@ -1029,5 +1088,10 @@ export function readExpr(this: IExecuteFunctions) {
 
 		expect(result.passed).toBe(true);
 		expect(result.findings ?? []).toEqual([]);
+		expect(
+			(result.warnings ?? []).filter(
+				(w) => w.rule === INSTANCE_RULE_ID || w.rule === WORKFLOW_RULE_ID,
+			),
+		).toEqual([]);
 	});
 });
