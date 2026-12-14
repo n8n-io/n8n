@@ -10,7 +10,6 @@ import type {
 	KnowledgeFileContentDto,
 } from '@n8n/api-types';
 
-import { useTestButtonPrimaryColorExperiment } from '@/experiments/testButtonPrimaryColor/useTestButtonPrimaryColorExperiment';
 import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import { useAgentTriggerRedesignFlag } from '../composables/useAgentTriggerRedesignFlag';
@@ -85,7 +84,6 @@ const props = defineProps<{
 	artifactMode?: boolean;
 	chatFirst?: boolean;
 	isPreviewOpen?: boolean;
-	hidePreviewButton?: boolean;
 	preventScroll?: boolean;
 	embeddedAiBuilding?: boolean;
 	/** No agent row exists yet, so agent-scoped endpoints would 404. */
@@ -183,7 +181,6 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const agentTelemetry = useAgentTelemetry();
-const testButtonPrimaryColorExperiment = useTestButtonPrimaryColorExperiment();
 
 /**
  * Write access to the agent's human-review configurations for the guardrail
@@ -208,12 +205,6 @@ const guardrailApprovalContext: AgentHitlContext = {
 	ensureAgentPersisted: () => props.ensureAgentPersisted?.() ?? Promise.resolve(),
 };
 
-// AGENT-1437 scopes the treatment to the standalone agent page. The same
-// component also renders inside the Assistant artifact builder, which must
-// keep the existing outlined button.
-const showPrimaryColorTestButton = computed(
-	() => !props.artifactMode && testButtonPrimaryColorExperiment.isEnabled.value,
-);
 const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
 const isCapabilitiesSubSectionsEnabled = useAgentCapabilitiesSubSectionsFlag();
 
@@ -355,12 +346,12 @@ defineExpose({ onSetupTaskAction });
 							@action="emit('setup-task-action', $event)"
 						/>
 						<AgentTestButton
-							v-if="!props.hidePreviewButton && !isTriggerRedesignEnabled"
+							v-if="!isTriggerRedesignEnabled"
 							:disabled-reason="props.previewDisabledReason"
 							:is-runnable="props.agent?.isRunnable === true"
 							:is-preview-open="props.isPreviewOpen"
 							:validation-issues="props.configValidationIssues ?? []"
-							:variant="showPrimaryColorTestButton ? 'solid' : 'outline'"
+							:variant="props.artifactMode ? 'outline' : 'solid'"
 							:schedules="scheduleTestTargets.schedules"
 							:schedules-disabled="childrenDisabled || scheduleTestTargets.removing"
 							test-id="agent-header-preview-btn"

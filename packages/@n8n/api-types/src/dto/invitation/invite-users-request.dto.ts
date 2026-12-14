@@ -2,8 +2,8 @@ import { assignableGlobalRoleSchema } from '@n8n/permissions';
 import { z } from 'zod';
 
 export const invitedUserSchema = z.object({
-	email: z.string().email(),
-	role: assignableGlobalRoleSchema.default('global:member'),
+	email: z.email(),
+	role: assignableGlobalRoleSchema.prefault('global:member'),
 });
 
 const invitationsSchema = z.array(invitedUserSchema);

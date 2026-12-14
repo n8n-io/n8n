@@ -10,7 +10,7 @@ import { AuthError, BadRequestError, NotFoundError } from '@n8n/errors';
 import type { SecurityContext } from '@n8n/permissions';
 import type { NextFunction, Request, Response } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { App } from '../app.entity';
 import { AppRepository } from '../app.repository';

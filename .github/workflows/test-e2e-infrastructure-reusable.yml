@@ -9,6 +9,9 @@ concurrency:
   group: e2e-infrastructure-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   prepare-docker:
     uses: ./.github/workflows/prepare-docker-reusable.yml

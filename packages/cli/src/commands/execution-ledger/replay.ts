@@ -2,7 +2,7 @@ import { FoldStepRegistry, UNREADABLE_ROWS_STEP } from '@n8n/db';
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { BaseCommand } from '../base-command';
 

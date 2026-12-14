@@ -18,6 +18,7 @@ parameters:
       type: string
       description: ID of the project to transfer the deleted user's workflows and credentials to. Omit to delete those resources instead of transferring them.
     required: false
+    description: ID of the project to transfer the deleted user's workflows and credentials to. Omit to delete those resources instead of transferring them.
     name: transferId
     in: query
 responses:

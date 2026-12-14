@@ -38,7 +38,7 @@ import {
 } from '@n8n/api-types';
 import { UserError } from '@n8n/errors';
 import { createHash } from 'crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	resolveEpisodicMemoryEmbeddingProviderOptions,
@@ -215,6 +215,27 @@ function wrapVectorStoreSearch(
  * there are no source strings to evaluate. Custom tool handlers are dispatched
  * individually per tool-id via the ToolExecutor.
  */
+const USER_TOOL_GROUPS: Record<
+	AgentJsonToolConfig['type'],
+	{ group: string; groupDescription: string; includeDescriptions: true }
+> = {
+	workflow: {
+		group: 'workflows',
+		groupDescription: 'Workflow tools configured for this agent',
+		includeDescriptions: true,
+	},
+	node: {
+		group: 'nodes',
+		groupDescription: 'Node tools configured for this agent',
+		includeDescriptions: true,
+	},
+	custom: {
+		group: 'custom',
+		groupDescription: 'Custom tools configured for this agent',
+		includeDescriptions: true,
+	},
+};
+
 export async function buildFromJson(
 	config: AgentJsonConfig,
 	toolDescriptors: Record<string, ToolDescriptor>,
@@ -243,7 +264,7 @@ export async function buildFromJson(
 			if (ref.enabled === false) continue;
 			const built = await resolveToolRef(ref, toolDescriptors, options);
 			if (built) {
-				agent.tool(built);
+				agent.deferredTool(built, USER_TOOL_GROUPS[ref.type]);
 			}
 		}
 	}
@@ -264,7 +285,11 @@ export async function buildFromJson(
 				continue;
 
 			const client = await options.buildMcpClient(server);
-			agent.mcp(client);
+			const serverDescription = server.description?.trim();
+			agent.mcp(client, {
+				deferred: true,
+				...(serverDescription ? { groupDescription: serverDescription } : {}),
+			});
 		}
 	}
 
@@ -280,8 +305,13 @@ export async function buildFromJson(
 			try {
 				const vectorStore = await buildVectorStore(vectorStoreConfig, sanitizer.credentialProvider);
 				const searchTool = vectorStore.asTool({ description: vectorStoreConfig.useWhen }).build();
-				agent.tool(
+				agent.deferredTool(
 					wrapVectorStoreSearch(searchTool, sanitizer.sanitize, options.onVectorStoreSearch),
+					{
+						group: 'vector_stores',
+						groupDescription: 'Vector store search tools',
+						includeDescriptions: true,
+					},
 				);
 			} catch (error) {
 				throw sanitizer.sanitize(error);
@@ -309,7 +339,10 @@ export async function buildFromJson(
 		options.disableProviderTools,
 	);
 	if (fallbackWebSearchTool) {
-		agent.tool(fallbackWebSearchTool);
+		agent.deferredTool(fallbackWebSearchTool, {
+			group: 'web_search',
+			groupDescription: 'Web search tools',
+		});
 	}
 
 	// Memory
@@ -336,6 +369,8 @@ export async function buildFromJson(
 		// Existing agents receive the cache default without a config update.
 		agent.promptCaching({ enabled: true });
 	}
+
+	agent.toolDeferral({ mode: 'tool-catalog' });
 
 	return agent;
 }
