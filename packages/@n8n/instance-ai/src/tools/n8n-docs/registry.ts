@@ -12,6 +12,8 @@ const FETCH_TIMEOUT_MS = 10_000;
 const REGISTRY_MAX_BYTES = 1_000_000;
 /** The site's index links to sub-indexes (`…/llms.txt`), for example the node and credential pages. */
 const MAX_INDEX_FILES = 20;
+/** One deadline for all sub-indexes, so a chain of slow levels cannot add up. */
+const SUB_INDEXES_TIMEOUT_MS = 30_000;
 
 export interface N8nDocsRegistryEntry {
 	title: string;
@@ -238,6 +240,9 @@ async function fetchRegistry(abortSignal?: AbortSignal): Promise<ParsedN8nDocsRe
 	const byUrl = new Map(root.byUrl);
 	const seen = new Set([N8N_DOCS_REGISTRY_URL]);
 	let pending = root.indexUrls;
+	let complete = true;
+	const deadline = AbortSignal.timeout(SUB_INDEXES_TIMEOUT_MS);
+	const subIndexSignal = abortSignal ? AbortSignal.any([deadline, abortSignal]) : deadline;
 	// Load the sub-indexes one level at a time. A sub-index that fails leaves out its pages only.
 	while (pending.length > 0 && seen.size < MAX_INDEX_FILES) {
 		const level = [...new Set(pending)]
@@ -245,12 +250,15 @@ async function fetchRegistry(abortSignal?: AbortSignal): Promise<ParsedN8nDocsRe
 			.slice(0, MAX_INDEX_FILES - seen.size);
 		for (const url of level) seen.add(url);
 		const results = await Promise.allSettled(
-			level.map(async (url) => await fetchIndex(url, fetchedAt, abortSignal)),
+			level.map(async (url) => await fetchIndex(url, fetchedAt, subIndexSignal)),
 		);
 		if (abortSignal?.aborted) throw abortSignal.reason;
 		pending = [];
 		for (const result of results) {
-			if (result.status !== 'fulfilled') continue;
+			if (result.status !== 'fulfilled') {
+				complete = false;
+				continue;
+			}
 			for (const entry of result.value.entries) {
 				if (!byUrl.has(entry.url)) byUrl.set(entry.url, entry);
 			}
@@ -266,6 +274,8 @@ async function fetchRegistry(abortSignal?: AbortSignal): Promise<ParsedN8nDocsRe
 	if (registry.entries.length === 0) {
 		throw new Error('n8n docs registry was empty');
 	}
+	// A brief sub-index failure should not drop pages that an earlier load found.
+	if (!complete && registryCache) return registryCache;
 	registryCache = registry;
 	registryFetchedAtMs = Date.now();
 	return registry;
