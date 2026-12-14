@@ -2,6 +2,7 @@ import * as XLSX from '@e965/xlsx';
 import { testPollingTriggerNode } from '@test/nodes/TriggerHelpers';
 import { NodeOperationError } from 'n8n-workflow';
 import nock from 'nock';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { mockDeep } from 'vitest-mock-extended';
 
 import { getGoogleAccessToken } from '../../GenericFunctions';
@@ -352,11 +353,14 @@ describe('GoogleSheetsTrigger', () => {
 		// Build a real xlsx workbook for the previous revision so the real XLSX.read
 		// inside sheetBinaryToArrayOfArrays parses a valid file. The sheet name must
 		// match the title resolved from the spreadsheet metadata nock ('testSheetName').
-		const buildPreviousRevisionBuffer = (rows: Array<Array<string | number>>) => {
+		const buildPreviousRevisionBuffer = (
+			rows: Array<Array<string | number>>,
+			compression = false,
+		) => {
 			const worksheet = XLSX.utils.aoa_to_sheet(rows);
 			const workbook = XLSX.utils.book_new();
 			XLSX.utils.book_append_sheet(workbook, worksheet, 'testSheetName');
-			return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+			return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx', compression }) as Buffer;
 		};
 
 		// NODE-5842: A poll must preserve its saved revision when Drive returns no revisions.
@@ -598,6 +602,94 @@ describe('GoogleSheetsTrigger', () => {
 
 			expect(foreignScope.isDone()).toBe(false);
 		});
+
+		// NODE-6905: Parsing a large previous XLSX revision must not block the main event loop.
+		it('should not block the event loop while diffing a large XLSX revision', async () => {
+			const rowCount = 25_000;
+			const columnCount = 20;
+			const header = Array.from({ length: columnCount }, (_, col) => `col_${col}`);
+			const previousRows: Array<Array<string | number>> = [header];
+			for (let row = 1; row <= rowCount; row++) {
+				previousRows.push(Array.from({ length: columnCount }, (_, col) => row * 100 + col));
+			}
+			const currentRows = previousRows.map((row) => row.slice());
+			currentRows[1][1] = 999_999;
+
+			const previousRevisionBuffer = buildPreviousRevisionBuffer(previousRows, true);
+			const currentValuesPayload = JSON.stringify({ values: currentRows });
+
+			const sheetsScope = nock(baseUrl);
+			sheetsScope
+				.get('/v4/spreadsheets/testDocumentId')
+				.query({ fields: 'sheets.properties' })
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
+				});
+			sheetsScope
+				.get((uri) => uri.startsWith('/v4/spreadsheets/testDocumentId/values/testSheetName!A:ZZZ'))
+				.reply(200, currentValuesPayload, { 'Content-Type': 'application/json' });
+
+			const driveScope = nock(driveBaseUrl)
+				.get('/drive/v3/files/testDocumentId/revisions')
+				.query(true)
+				.reply(200, {
+					revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: previousExportUrl } }],
+				});
+
+			const exportScope = nock(exportHost)
+				.get(previousExportPath)
+				.query(true)
+				.reply(200, previousRevisionBuffer, {
+					'Content-Type': BINARY_MIME_TYPE,
+				});
+
+			// Start measuring on a fresh turn so fixture generation does not skew the sample.
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			const eventLoopDelay = monitorEventLoopDelay({ resolution: 10 });
+			eventLoopDelay.enable();
+			let response;
+			try {
+				({ response } = await testPollingTriggerNode(GoogleSheetsTrigger, {
+					credential: mockDeep(),
+					mode: 'trigger',
+					workflowStaticData: {
+						documentId: 'testDocumentId',
+						sheetId: 1,
+						lastRevision: 1,
+						lastRevisionLink: previousExportUrl,
+					},
+					node: {
+						parameters: {
+							authentication: 'triggerOAuth2',
+							documentId: 'testDocumentId',
+							sheetName: 1,
+							event: 'anyUpdate',
+							options: { dataLocationOnSheet: null },
+						},
+					},
+				}));
+				// Wait one timer turn so libuv samples the lag from the final synchronous phase.
+				await new Promise((resolve) => setTimeout(resolve, 20));
+			} finally {
+				eventLoopDelay.disable();
+			}
+
+			sheetsScope.done();
+			driveScope.done();
+			exportScope.done();
+
+			expect(response).toHaveLength(1);
+			expect(response?.[0]).toHaveLength(1);
+			expect(response?.[0]?.[0]?.json).toMatchObject({
+				row_number: 2,
+				change_type: 'updated',
+				col_0: 100,
+				col_1: 999_999,
+			});
+
+			const maxEventLoopDelayMs = eventLoopDelay.max / 1e6;
+			expect(maxEventLoopDelayMs).toBeLessThan(200);
+		}, 15_000);
 	});
 
 	describe('node description', () => {
