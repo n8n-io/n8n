@@ -76,6 +76,7 @@ export interface IEnterpriseSettings {
 	};
 	customRoles: boolean;
 	personalSpacePolicy: boolean;
+	executionLimits: boolean;
 	dataRedaction: boolean;
 	otelCustomSpanAttributes: boolean;
 	workflowReviews: boolean;
@@ -152,6 +153,19 @@ export interface FrontendSettings {
 	};
 	personalizationSurveyEnabled: boolean;
 	defaultLocale: string;
+	/** The languages that the instance offers. English is always the first entry. */
+	availableLocales: Array<{
+		code: string;
+		/**
+		 * URL of the UI translations, relative to the n8n base URL. Absent for English, which is
+		 * built in, and for a language whose folder has no usable `ui.json`. Such a language shows
+		 * English text.
+		 *
+		 * @see `Server.serveLocaleCatalogs` in `packages/cli/src/server.ts`, which serves the file
+		 * that this URL points to.
+		 */
+		uiCatalogUrl?: string;
+	}>;
 	userManagement: IUserManagementSettings;
 	sso: {
 		managedByEnv: boolean;
@@ -268,6 +282,8 @@ export interface FrontendSettings {
 		allowSendingParameterValues: boolean;
 		/** Whether n8n may train models on this instance's Assistant traces. */
 		allowModelTraining: boolean;
+		/** Whether an env var sets `allowModelTraining`, so admins can't change it. */
+		allowModelTrainingManagedByEnv: boolean;
 	};
 	aiPreferences: {
 		enabled: boolean;

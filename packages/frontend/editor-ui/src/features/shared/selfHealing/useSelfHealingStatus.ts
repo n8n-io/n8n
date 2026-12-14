@@ -28,6 +28,7 @@ const emptyWorkflowStatus = (): WorkflowSelfHealingStatus => ({
 	covered: false,
 	configurationId: null,
 	openFixCount: 0,
+	latestOpenFix: null,
 });
 
 /**

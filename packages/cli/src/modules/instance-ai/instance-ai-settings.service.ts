@@ -95,8 +95,10 @@ import {
 	type SavedLoginPolicy,
 	toSavedLoginSite,
 } from './browser/cloud-browser-saved-login-policy';
+import { parseEnvironmentPermissions, permissionKeys } from './environment-permissions';
 import { withModelName } from './model-config-name';
 import { InstanceAiThreadRepository } from './repositories/instance-ai-thread.repository';
+import { getNoEgressNamePrefixError } from './sandbox';
 import {
 	N8N_SANDBOX_SERVICE_URL_REQUIRED_MESSAGE,
 	normalizeSandboxProvider,
@@ -124,16 +126,20 @@ const MODEL_PROVIDER_API_KEY_ENV: ReadonlyMap<string, string> = new Map([
  */
 const ENV_BACKED_ADMIN_SWITCHES = [
 	'sandboxEnabled',
+	'sandboxEgressEnabled',
 	'browserUseEnabled',
 	'cloudBrowserEnabled',
+	'mcpAccessEnabled',
 ] as const;
 
 type EnvBackedAdminSwitch = (typeof ENV_BACKED_ADMIN_SWITCHES)[number];
 
 const ADMIN_SWITCH_ENV_VARS: Record<EnvBackedAdminSwitch, string> = {
 	sandboxEnabled: 'N8N_INSTANCE_AI_SANDBOX_ENABLED',
+	sandboxEgressEnabled: 'N8N_INSTANCE_AI_SANDBOX_EGRESS_ENABLED',
 	browserUseEnabled: 'N8N_INSTANCE_AI_BROWSER_USE_ENABLED',
 	cloudBrowserEnabled: 'N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED',
+	mcpAccessEnabled: 'N8N_INSTANCE_AI_MCP_ACCESS_ENABLED',
 };
 
 /**
@@ -343,6 +349,7 @@ interface PersistedAdminSettings {
 	permissions?: Partial<InstanceAiPermissions>;
 	mcpAccessEnabled?: boolean;
 	sandboxEnabled?: boolean;
+	sandboxEgressEnabled?: boolean;
 	sandboxProvider?: string;
 	modelName?: string | null;
 	modelApiFormat?: InstanceAiModelApiFormat;
@@ -401,11 +408,13 @@ export class InstanceAiSettingsService {
 	/** The saved on/off choice. Unset means the env var or the license plan decides. */
 	private enabled?: boolean;
 
-	/** Whether users may connect the n8n Assistant to MCP servers from the registry. */
-	private mcpAccessEnabled = true;
+	/** Per-action HITL permissions: the saved ones, with the env var's values over them. */
+	private permissions: InstanceAiPermissions;
 
-	/** Per-action HITL permission overrides. */
-	private permissions: InstanceAiPermissions = { ...DEFAULT_INSTANCE_AI_PERMISSIONS };
+	/** Approval settings from `N8N_INSTANCE_AI_PERMISSIONS`. They win over saved values. */
+	private readonly environmentPermissions: Partial<InstanceAiPermissions>;
+
+	private readonly invalidEnvironmentPermissions: string[];
 
 	private adminModelName: string | null = null;
 
@@ -453,6 +462,10 @@ export class InstanceAiSettingsService {
 		this.securityConfig = globalConfig.security;
 		this.environmentSandboxProvider = this.sandboxSettingsService.getProvider();
 		this.environmentN8nSandboxServiceUrl = this.config.n8nSandboxServiceUrl;
+		const { permissions, invalidEntries } = parseEnvironmentPermissions(this.config.permissions);
+		this.environmentPermissions = permissions;
+		this.invalidEnvironmentPermissions = invalidEntries;
+		this.permissions = { ...DEFAULT_INSTANCE_AI_PERMISSIONS, ...permissions };
 	}
 
 	/** Whether this instance is running on the cloud platform. */
@@ -490,8 +503,19 @@ export class InstanceAiSettingsService {
 		if (sandboxStatus.unavailableReason) {
 			logger.warn(`Sandbox unavailable: ${sandboxStatus.unavailableReason}`);
 		}
+		// Only Daytona puts the prefix in the sandbox name.
+		const namePrefixError =
+			c.sandboxEgressEnabled || normalizeSandboxProvider(c.sandboxProvider) !== 'daytona'
+				? null
+				: getNoEgressNamePrefixError(c.sandboxNamePrefix);
+		if (namePrefixError) logger.error(namePrefixError);
 		// Validate the trusted domains at startup, so a typo shows before the first run.
 		this.getTrustedDomains();
+		if (this.invalidEnvironmentPermissions.length > 0) {
+			logger.warn(
+				`Ignoring N8N_INSTANCE_AI_PERMISSIONS entries without a known action and mode, or with a repeated action: ${this.invalidEnvironmentPermissions.join(', ')}. Known actions: ${Object.keys(DEFAULT_INSTANCE_AI_PERMISSIONS).join(', ')}`,
+			);
+		}
 		try {
 			await this.keepEnabledIfInUse();
 		} catch (error) {
@@ -590,8 +614,9 @@ export class InstanceAiSettingsService {
 		return {
 			enabled: this.isInstanceAiEnabled(),
 			permissions: { ...this.permissions },
-			mcpAccessEnabled: this.mcpAccessEnabled,
+			mcpAccessEnabled: c.mcpAccessEnabled,
 			sandboxEnabled: c.sandboxEnabled,
+			sandboxEgressEnabled: c.sandboxEgressEnabled,
 			sandboxProvider,
 			daytonaCredentialId:
 				isManaged || (directEnvironmentConfig && sandboxEnvConfigured)
@@ -648,8 +673,11 @@ export class InstanceAiSettingsService {
 				},
 				enabled: this.isEnvManagedSetting('enabled'),
 				sandboxEnabled: this.isEnvManagedSetting('sandboxEnabled'),
+				sandboxEgressEnabled: this.isEnvManagedSetting('sandboxEgressEnabled'),
 				browserUseEnabled: this.isEnvManagedSetting('browserUseEnabled'),
 				cloudBrowserEnabled: this.isEnvManagedSetting('cloudBrowserEnabled'),
+				mcpAccessEnabled: this.isEnvManagedSetting('mcpAccessEnabled'),
+				permissions: permissionKeys(this.environmentPermissions),
 			},
 			browserUseEnabled: this.isBrowserUseEnabled(),
 			cloudBrowserEnabled: this.isCloudBrowserEnabled(),
@@ -1468,7 +1496,7 @@ export class InstanceAiSettingsService {
 
 	/** Whether users may connect the n8n Assistant to MCP servers from the registry. */
 	isMcpAccessEnabled(): boolean {
-		return this.mcpAccessEnabled;
+		return this.config.mcpAccessEnabled;
 	}
 
 	/** Whether the n8n Agent is enabled for this instance. */
@@ -1863,6 +1891,22 @@ export class InstanceAiSettingsService {
 			if (update[key] === this.config[key]) delete update[key];
 			else managedFields.push(key);
 		}
+		if (update.permissions) {
+			const managedPermissions: string[] = [];
+			for (const key of permissionKeys(update.permissions)) {
+				const environmentMode = this.environmentPermissions[key];
+				if (environmentMode === undefined) continue;
+				if (update.permissions[key] === environmentMode) delete update.permissions[key];
+				else managedPermissions.push(`permissions.${key}`);
+			}
+			if (managedPermissions.length > 0) {
+				throw new UnprocessableRequestError(
+					`Cannot update environment-managed fields: ${[...managedFields, ...managedPermissions].join(', ')}`,
+				);
+			}
+			// An empty set would still save every permission, which freezes today's defaults.
+			if (permissionKeys(update.permissions).length === 0) delete update.permissions;
+		}
 		if (!this.isDirectSelfManaged()) {
 			this.rejectManagedFields(update, managedFields, 'environment');
 			return;
@@ -1923,6 +1967,21 @@ export class InstanceAiSettingsService {
 			update.daytonaCredentialId !== undefined ||
 			update.n8nSandboxCredentialId !== undefined ||
 			update.sandboxConnection !== undefined;
+
+		// Check the egress setting and provider that apply after the save: the request has
+		// only the changed fields. Only Daytona puts the prefix in the sandbox name.
+		if (
+			(touchesSandboxSettings || update.sandboxEgressEnabled !== undefined) &&
+			update.sandboxEnabled !== false &&
+			!(update.sandboxEgressEnabled ?? this.config.sandboxEgressEnabled) &&
+			normalizeSandboxProvider(
+				sandboxProviderOverride ?? update.sandboxProvider ?? this.config.sandboxProvider,
+			) === 'daytona'
+		) {
+			const namePrefixError = getNoEgressNamePrefixError(this.config.sandboxNamePrefix);
+			if (namePrefixError) throw new UnprocessableRequestError(namePrefixError);
+		}
+
 		if (!touchesSandboxSettings) return;
 
 		const sandboxProvider = normalizeSandboxProvider(
@@ -2001,7 +2060,13 @@ export class InstanceAiSettingsService {
 		for (const key of ENV_BACKED_ADMIN_SWITCHES) {
 			if (this.isEnvManagedSetting(key)) result[key] = this.config[key];
 		}
+		result.permissions = this.withEnvironmentPermissions(result.permissions ?? {});
 		return result;
+	}
+
+	/** The saved permissions with their defaults, and the env var's values over them. */
+	private withEnvironmentPermissions(saved: Partial<InstanceAiPermissions>): InstanceAiPermissions {
+		return { ...resolveInstanceAiPermissions(saved), ...this.environmentPermissions };
 	}
 
 	/**
@@ -2281,10 +2346,8 @@ export class InstanceAiSettingsService {
 		const c = this.config;
 		if (persisted.enabled !== undefined) this.enabled = persisted.enabled;
 		if (persisted.permissions) {
-			this.permissions = resolveInstanceAiPermissions(persisted.permissions);
+			this.permissions = this.withEnvironmentPermissions(persisted.permissions);
 		}
-		if (persisted.mcpAccessEnabled !== undefined)
-			this.mcpAccessEnabled = persisted.mcpAccessEnabled;
 		for (const key of ENV_BACKED_ADMIN_SWITCHES) {
 			const value = persisted[key];
 			if (value !== undefined && !this.isEnvManagedSetting(key)) c[key] = value;
@@ -2315,8 +2378,9 @@ export class InstanceAiSettingsService {
 		return {
 			enabled: this.enabled,
 			permissions: this.permissions,
-			mcpAccessEnabled: this.mcpAccessEnabled,
+			mcpAccessEnabled: c.mcpAccessEnabled,
 			sandboxEnabled: c.sandboxEnabled,
+			sandboxEgressEnabled: c.sandboxEgressEnabled,
 			...(this.sandboxProviderOverride ? { sandboxProvider: this.sandboxProviderOverride } : {}),
 			modelName: this.adminModelName,
 			searchDisabled: this.searchDisabled,

@@ -1612,6 +1612,155 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		expect(assistant?.budgetNotices?.[0]?.code).toBe('budget.monthly');
 	});
 
+	it('shows a model guardrail stop and does not add a budget card', async () => {
+		getTestChatMessagesMock.mockResolvedValue({
+			messages: [
+				{
+					id: 'user-1',
+					role: 'user',
+					content: [{ type: 'text', text: 'hi' }],
+					executionId: 'exec-1',
+				},
+			],
+			openSuspensions: [],
+		});
+		const events: AgentSseEvent[] = [
+			{
+				type: 'finish',
+				finishReason: 'guardrail',
+				guardrail: { code: 'guardrail.pii.pii_1' },
+			},
+			{ type: 'done', executionId: 'exec-1' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook(undefined, { budgetCards: true });
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		const assistant = hook.messages.value.find((message) => message.role === 'assistant');
+		expect(assistant?.guardrailStopCode).toBe('guardrail.pii.pii_1');
+		expect(assistant?.budgetNotices).toBeUndefined();
+	});
+
+	it('keeps a model guardrail stop that history already recorded', async () => {
+		getTestChatMessagesMock.mockResolvedValue({
+			messages: [
+				{
+					id: 'user-1',
+					role: 'user',
+					content: [{ type: 'text', text: 'hi' }],
+					executionId: 'exec-1',
+				},
+				{
+					id: 'exec-1:assistant',
+					role: 'assistant',
+					content: [],
+					executionId: 'exec-1',
+					executionStatus: 'success',
+					guardrailStopCode: 'guardrail.pii.pii_1',
+				},
+			],
+			openSuspensions: [],
+		});
+		const events: AgentSseEvent[] = [
+			{
+				type: 'finish',
+				finishReason: 'guardrail',
+				guardrail: { code: 'guardrail.pii.pii_1' },
+			},
+			{ type: 'done', executionId: 'exec-1' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		const assistants = hook.messages.value.filter((message) => message.role === 'assistant');
+		expect(assistants).toHaveLength(1);
+		expect(assistants[0]?.guardrailStopCode).toBe('guardrail.pii.pii_1');
+		expect(assistants[0]?.budgetNotices).toBeUndefined();
+	});
+
+	it('does not append an older model guardrail stop when a refresh drops that turn', async () => {
+		const stoppedTurn: AgentPersistedMessageDto[] = [
+			{
+				id: 'e1:user',
+				role: 'user',
+				executionId: 'e1',
+				content: [{ type: 'text', text: 'email' }],
+			},
+			{
+				id: 'e1:assistant',
+				role: 'assistant',
+				executionId: 'e1',
+				content: [],
+				guardrailStopCode: 'guardrail.pii.pii_1',
+			},
+		];
+		const secondTurn: AgentPersistedMessageDto[] = [
+			{
+				id: 'e2:user',
+				role: 'user',
+				executionId: 'e2',
+				content: [{ type: 'text', text: 'later' }],
+			},
+			{
+				id: 'e2:assistant',
+				role: 'assistant',
+				executionId: 'e2',
+				content: [{ type: 'text', text: 'ok' }],
+			},
+		];
+		const thirdTurn: AgentPersistedMessageDto[] = [
+			{
+				id: 'e3:user',
+				role: 'user',
+				executionId: 'e3',
+				content: [{ type: 'text', text: 'newest' }],
+			},
+			{
+				id: 'e3:assistant',
+				role: 'assistant',
+				executionId: 'e3',
+				content: [{ type: 'text', text: 'done' }],
+			},
+		];
+		const page = (
+			pageMessages: AgentPersistedMessageDto[],
+			nextCursor: string | null,
+		): AgentChatMessagesResponse => ({
+			messages: pageMessages,
+			openSuspensions: [],
+			nextCursor,
+		});
+		getTestChatMessagesMock
+			.mockResolvedValueOnce(page(secondTurn, 'cursor-1'))
+			.mockResolvedValueOnce(page(stoppedTurn, null))
+			.mockResolvedValueOnce(page([...secondTurn, ...thirdTurn], 'cursor-1'));
+
+		const hook = buildHook('thread-1');
+		await hook.loadHistory();
+		await hook.loadOlderMessages();
+
+		hook.refresh();
+		await vi.waitFor(() => expect(getChatMessagesMock).toHaveBeenCalledTimes(3));
+		await flushPromises();
+
+		expect(hook.messages.value.map((message) => message.id)).toEqual([
+			'e1:user',
+			'e1:assistant',
+			'e2:user',
+			'e2:assistant',
+			'e3:user',
+			'e3:assistant',
+		]);
+		expect(
+			hook.messages.value.filter((message) => message.guardrailStopCode === 'guardrail.pii.pii_1'),
+		).toHaveLength(1);
+	});
+
 	it('does not reinsert a budget stop card on a later history refresh', async () => {
 		getTestChatMessagesMock.mockResolvedValue({
 			messages: [
@@ -4317,6 +4466,77 @@ describe('useAgentChatStream — done executionId', () => {
 			}
 		},
 	);
+
+	it('sends a task id only with the first message of a new session', async () => {
+		getChatMessagesMock.mockRejectedValue({ httpStatusCode: 404 });
+		const fetchMock = vi.fn(
+			async (_input: RequestInfo | URL, _init?: RequestInit) =>
+				new Response(JSON.stringify({ message: 'Unavailable' }), { status: 503 }),
+		);
+		globalThis.fetch = fetchMock as typeof fetch;
+		const newSession = ref(true);
+		const hook = buildHook('thread-new', { newSession });
+
+		await hook.loadHistory();
+		expect(hook.sessionTestTaskId.value).toBeUndefined();
+		await hook.sendMessage('Summarize', undefined, undefined, undefined, {
+			taskId: 'task-1',
+		});
+		await flushPromises();
+		// The server refused the test, so the session stays open.
+		expect(hook.sessionTestTaskId.value).toBeUndefined();
+		newSession.value = false;
+		await hook.sendMessage('Summarize', undefined, undefined, undefined, {
+			taskId: 'task-1',
+		});
+		await flushPromises();
+
+		expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+			newSession: true,
+			testTaskId: 'task-1',
+		});
+		expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).not.toHaveProperty('testTaskId');
+	});
+
+	it('marks a schedule test session once the server accepts the test', async () => {
+		getChatMessagesMock.mockRejectedValue({ httpStatusCode: 404 });
+		const response = Promise.withResolvers<Response>();
+		globalThis.fetch = vi.fn(async () => await response.promise) as typeof fetch;
+		const hook = buildHook('thread-new', { newSession: ref(true) });
+		const onAccepted = vi.fn(() => {
+			// The host consumes the pending prompt here, so the mark must be set too.
+			expect(hook.sessionTestTaskId.value).toBe('task-1');
+		});
+
+		await hook.loadHistory();
+		const sending = hook.sendMessage('Summarize', undefined, onAccepted, undefined, {
+			taskId: 'task-1',
+		});
+		await flushPromises();
+		// No notice yet: the user cannot start another session before the test is accepted.
+		expect(hook.sessionTestTaskId.value).toBeUndefined();
+
+		response.resolve(makeSseResponse([{ type: 'finish', finishReason: 'stop' } as AgentSseEvent]));
+		await sending;
+		await flushPromises();
+
+		expect(onAccepted).toHaveBeenCalledOnce();
+		expect(hook.sessionTestTaskId.value).toBe('task-1');
+	});
+
+	it('marks a reopened schedule test session from its history', async () => {
+		getChatMessagesMock.mockResolvedValue({
+			messages: [],
+			openSuspensions: [],
+			activeExecutionId: null,
+			testTaskId: 'task-1',
+		});
+		const hook = buildHook('thread-test');
+
+		await hook.loadHistory();
+
+		expect(hook.sessionTestTaskId.value).toBe('task-1');
+	});
 });
 
 describe('useAgentChatStream — subagent-chunk', () => {

@@ -73,6 +73,10 @@ const agentConfigurationTelemetry = {
 		'n8n_episodic',
 		'n8n_observational_episodic',
 	]),
+	collection_count: z
+		.number()
+		.optional()
+		.describe('Knowledge collections that the agent uses. Absent when collections are off.'),
 };
 
 // Captured before the write, so a change to a live agent reports 'production'.
@@ -318,6 +322,36 @@ const knowledgeUploadServerFailureReason = z.enum([
 	'unknown',
 ]);
 
+const knowledgeCollectionSource = z
+	.enum(['settings', 'agent'])
+	.describe('settings: the collections page. agent: the knowledge tab of an agent.');
+
+const knowledgeCollectionLinkProperties = z.object({
+	agent_id: z.string(),
+	collection_id: z.string(),
+	project_id: z.string(),
+	user_id: z.string(),
+	agent_published: z.boolean().describe('The agent has a published version'),
+	collection_agent_count: z
+		.number()
+		.describe('Agents that use the collection after the change, without archived agents'),
+	agent_collection_count: z.number().describe('Collections that the agent uses after the change'),
+	collection_file_count: z.number().describe('Files in the collection'),
+});
+
+const knowledgeUploadedFile = z.object({
+	mime_type: z.string().describe('MIME type that the browser sent with the file'),
+	content_hash: z
+		.string()
+		.optional()
+		.describe(
+			'Keyed hash of the original uploaded bytes, independent of the file name. The key is different for each instance, so the same file produces the same code only in one instance. Omitted if the telemetry hash could not be computed.',
+		),
+	size_bytes: z
+		.number()
+		.describe('Size of the original file, not of the stored text extracted from a PDF'),
+});
+
 export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	AGENT_TEAMS_SETUP_STEP: {
 		name: 'Agent Teams setup step',
@@ -550,6 +584,20 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.number()
 				.describe(
 					'Vector store searches that failed. Each one also counts in vector_store_search_count',
+				),
+			collection_file_find_count: z
+				.number()
+				.describe('find_file calls that returned at least one collection file'),
+			collection_file_search_count: z
+				.number()
+				.describe('search_text calls that returned at least one match in a collection file'),
+			collection_file_read_count: z
+				.number()
+				.describe('Successful read_file calls that read a collection file'),
+			collection_file_failed_count: z
+				.number()
+				.describe(
+					'Failed knowledge file tool calls that targeted only collection files. A search limited to a collection by its bare name does not count. Each one also counts in file_failed_count',
 				),
 			file_age_days_min: z
 				.number()
@@ -1252,9 +1300,11 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			agent_id: z.string(),
 			source: z
-				.enum(['icon', 'primary'])
+				.enum(['icon', 'primary', 'schedule', 'schedule_modal', 'schedule_rerun'])
 				.optional()
-				.describe('The button that opened the preview. Omit this for non-button openings.'),
+				.describe(
+					'The button that opened the preview. schedule: the Test action of a schedule in the agent config. schedule_modal: Preview in the schedule modal. schedule_rerun: Run again in a schedule test session. Omit this for non-button openings.',
+				),
 		}),
 	},
 	USER_REVERTED_CHANGES_ON_AGENT: {
@@ -1272,6 +1322,34 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			'The user activated the enabled Trace details control in the agent preview. Fires before navigation, not after trace loading.',
 		properties: z.object({
 			agent_id: z.string(),
+			push_ref: pushRef,
+		}),
+	},
+	USER_GENERATED_TEST_SCENARIOS: {
+		name: 'User generated test scenarios',
+		description:
+			'The user clicked Write test scenarios or Write different scenarios in the Agent test chat empty state. Fires on click before the request completes, including when generation fails. Ignores clicks while generation is already in progress.',
+		properties: z.object({
+			agent_id: z.string(),
+			is_regenerate: z
+				.boolean()
+				.describe(
+					'False when the user clicked Write test scenarios; true when the user clicked Write different scenarios',
+				),
+			push_ref: pushRef,
+		}),
+	},
+	USER_SELECTED_TEST_SCENARIO: {
+		name: 'User selected test scenario',
+		description:
+			'The user clicked a generated test scenario in the Agent test chat empty state to send its prompt as a test message. Distinguishes scenario-triggered messages from typed messages in "User submitted message to agent".',
+		properties: z.object({
+			agent_id: z.string(),
+			scenario_index: z
+				.number()
+				.int()
+				.nonnegative()
+				.describe('Zero-based index of the selected scenario in the displayed list'),
 			push_ref: pushRef,
 		}),
 	},
@@ -1321,20 +1399,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			user_id: z.string(),
 			file_count: z.number(),
 			total_bytes: z.number().describe('Sum of size_bytes for all files in the upload'),
-			files: z.array(
-				z.object({
-					mime_type: z.string().describe('MIME type that the browser sent with the file'),
-					content_hash: z
-						.string()
-						.optional()
-						.describe(
-							'Keyed hash of the original uploaded bytes, independent of the file name. The key is different for each instance, so the same file produces the same code only in one instance. Omitted if the telemetry hash could not be computed.',
-						),
-					size_bytes: z
-						.number()
-						.describe('Size of the original file, not of the stored text extracted from a PDF'),
-				}),
-			),
+			files: z.array(knowledgeUploadedFile),
 		}),
 	},
 	USER_OPENED_AGENT_KNOWLEDGE_TAB: {
@@ -1389,6 +1454,95 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			'The server deleted one knowledge file of an agent at the request of a user. Not sent when the agent itself is deleted. Removing a vector store sends "User modified agent" with the vectorStores part instead.',
 		properties: z.object({
 			agent_id: z.string(),
+			project_id: z.string(),
+			user_id: z.string(),
+		}),
+	},
+	USER_VIEWED_KNOWLEDGE_COLLECTIONS: {
+		name: 'User viewed knowledge collections',
+		description: 'The user opened the list of knowledge collections and it loaded.',
+		properties: z.object({
+			collection_count: z.number().describe('Collections in the loaded list'),
+			push_ref: pushRef,
+		}),
+	},
+	USER_STARTED_CREATING_KNOWLEDGE_COLLECTION: {
+		name: 'User started creating knowledge collection',
+		description: 'The user opened the form to create a knowledge collection.',
+		properties: z.object({
+			source: knowledgeCollectionSource,
+			agent_id: z.string().optional().describe('Only for source agent'),
+			push_ref: pushRef,
+		}),
+	},
+	USER_CREATED_KNOWLEDGE_COLLECTION: {
+		name: 'User created knowledge collection',
+		description:
+			'The user created a knowledge collection. Sent after the server saves it. Adding it to an agent is a separate event.',
+		properties: z.object({
+			collection_id: z.string(),
+			project_id: z.string(),
+			source: knowledgeCollectionSource,
+			agent_id: z.string().optional().describe('Only for source agent'),
+			push_ref: pushRef,
+		}),
+	},
+	USER_ADDED_KNOWLEDGE_COLLECTION_TO_AGENT: {
+		name: 'User added knowledge collection to agent',
+		description: 'The user added a knowledge collection to an agent.',
+		properties: knowledgeCollectionLinkProperties,
+	},
+	USER_REMOVED_KNOWLEDGE_COLLECTION_FROM_AGENT: {
+		name: 'User removed knowledge collection from agent',
+		description: 'The user removed a knowledge collection from an agent.',
+		properties: knowledgeCollectionLinkProperties,
+	},
+	USER_UPLOADED_KNOWLEDGE_COLLECTION_FILES: {
+		name: 'User uploaded knowledge collection files',
+		description:
+			'The user stored one or more files in a knowledge collection. Fires once for each upload request that stored all of its files. The editor sends one request for each file. A failed upload sends "User failed knowledge collection upload" instead.',
+		properties: z.object({
+			collection_id: z.string(),
+			project_id: z.string(),
+			user_id: z.string(),
+			file_count: z.number(),
+			total_bytes: z.number().describe('Sum of size_bytes for all files in the upload'),
+			files: z.array(knowledgeUploadedFile),
+		}),
+	},
+	USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD: {
+		name: 'User failed knowledge collection upload',
+		description:
+			'A file upload to a knowledge collection was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and stored no files. When only some chosen files have a type that is not allowed or are too large, the editor reports a client file_type or file_size failure, one event for each reason, and still uploads the other files, so the same upload can also send "User uploaded knowledge collection files".',
+		properties: z.discriminatedUnion('stage', [
+			z.object({
+				stage: z.literal('client'),
+				collection_id: z.string(),
+				file_count: z.number().describe('Files rejected by the check'),
+				reason: knowledgeUploadClientFailureReason,
+				push_ref: pushRef,
+			}),
+			z.object({
+				stage: z.literal('server'),
+				collection_id: z.string(),
+				project_id: z.string(),
+				user_id: z.string(),
+				file_count: z
+					.number()
+					.describe(
+						'Files that the server received in the rejected request. The server stores none of them. When the server rejects a file while it reads the request, the count does not include that file or any file after it.',
+					),
+				reason: knowledgeUploadServerFailureReason,
+			}),
+		]),
+	},
+	USER_FAILED_SAVING_KNOWLEDGE_COLLECTION: {
+		name: 'User failed saving knowledge collection',
+		description:
+			'The server rejected a create or an update of a knowledge collection. name_exists: another collection in the project has the name. Not sent for a missing collection, a disabled feature or a missing permission.',
+		properties: z.object({
+			action: z.enum(['create', 'update']),
+			reason: z.enum(['name_exists', 'unknown']),
 			project_id: z.string(),
 			user_id: z.string(),
 		}),

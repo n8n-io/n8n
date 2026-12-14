@@ -38,7 +38,9 @@ describe('createInstanceAiContextCueProvider — workflow engine', () => {
 
 		const { sets } = vi.mocked(createContextCueProvider).mock.calls[0][0];
 		expect(sets[0]).toBe(getWorkflowBuilderCues(engineSetup));
-		expect(sets[0].cues.find((cue) => cue.id === 'execute-once')?.text).toContain('On engine v2:');
+		expect(sets[0].cues.find((cue) => cue.id === 'on-error-one-handler')?.text).toContain(
+			'On engine v2:',
+		);
 		expect(sets[2]).toBe(POST_BUILD_FLOW_CUES);
 	});
 

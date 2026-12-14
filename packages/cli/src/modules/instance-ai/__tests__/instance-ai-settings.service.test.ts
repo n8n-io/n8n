@@ -122,6 +122,8 @@ describe('InstanceAiSettingsService', () => {
 			modelApiKey: '',
 			modelUrl: '',
 			sandboxEnabled: false,
+			sandboxEgressEnabled: true,
+			sandboxNamePrefix: '',
 			sandboxProvider: 'n8n-sandbox',
 			n8nSandboxServiceUrl: '',
 			n8nSandboxServiceApiKey: '',
@@ -136,6 +138,8 @@ describe('InstanceAiSettingsService', () => {
 			vertexServiceAccountJson: '',
 			enabled: undefined,
 			cloudBrowserEnabled: true,
+			mcpAccessEnabled: true,
+			permissions: '',
 			utilityModel: '',
 			approvalJudgeModel: '',
 			defaultTrustedDomainsEnabled: true,
@@ -1600,9 +1604,124 @@ describe('InstanceAiSettingsService', () => {
 			aiService.isProxyEnabled.mockReturnValue(false);
 			Object.assign(globalConfig.instanceAi, {
 				sandboxEnabled: false,
+				sandboxEgressEnabled: true,
+				sandboxNamePrefix: '',
 				browserUseEnabled: true,
 				cloudBrowserEnabled: true,
 			});
+		});
+
+		it('ignores the saved sandbox egress value when the env var sets it', async () => {
+			vi.stubEnv('N8N_INSTANCE_AI_SANDBOX_EGRESS_ENABLED', 'false');
+			globalConfig.instanceAi.sandboxEgressEnabled = false;
+			persistedSettingsValue = JSON.stringify({ sandboxEgressEnabled: true });
+
+			await service.loadFromDb();
+			const settings = await service.getAdminSettings();
+
+			expect(settings.sandboxEgressEnabled).toBe(false);
+			expect(settings.envManaged.sandboxEgressEnabled).toBe(true);
+			await expect(service.updateAdminSettings({ sandboxEgressEnabled: true })).rejects.toThrow(
+				'Cannot update environment-managed fields: sandboxEgressEnabled',
+			);
+		});
+
+		it('saves the sandbox egress value that an admin picks when no env var sets it', async () => {
+			const result = await service.updateAdminSettings({ sandboxEgressEnabled: false });
+
+			expect(result.sandboxEgressEnabled).toBe(false);
+			expect(result.envManaged.sandboxEgressEnabled).toBe(false);
+			expect(jsonParse(persistedSettingsValue ?? '{}')).toMatchObject({
+				sandboxEgressEnabled: false,
+			});
+		});
+
+		it('rejects turning off sandbox egress while the name prefix is too long', async () => {
+			globalConfig.instanceAi.sandboxProvider = 'daytona';
+			globalConfig.instanceAi.sandboxNamePrefix = 'evals-ci';
+
+			await expect(service.updateAdminSettings({ sandboxEgressEnabled: false })).rejects.toThrow(
+				'N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most 7 characters',
+			);
+			expect(globalConfig.instanceAi.sandboxEgressEnabled).toBe(true);
+			// The prefix limit applies only to sandboxes without egress.
+			await expect(
+				service.updateAdminSettings({ sandboxEgressEnabled: true }),
+			).resolves.toMatchObject({ sandboxEgressEnabled: true });
+
+			globalConfig.instanceAi.sandboxNamePrefix = 'evalsci';
+			await expect(
+				service.updateAdminSettings({ sandboxEgressEnabled: false }),
+			).resolves.toMatchObject({ sandboxEgressEnabled: false });
+		});
+
+		it('rejects a switch to Daytona while saved egress is off and the name prefix is too long', async () => {
+			globalConfig.instanceAi.sandboxEgressEnabled = false;
+			globalConfig.instanceAi.sandboxNamePrefix = 'evals-ci';
+
+			// The request has only the changed field, not the saved egress value.
+			await expect(service.updateAdminSettings({ sandboxProvider: 'daytona' })).rejects.toThrow(
+				'N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most 7 characters',
+			);
+			expect(globalConfig.instanceAi.sandboxProvider).toBe('n8n-sandbox');
+		});
+
+		it('lets an admin turn the sandbox off while egress is off and the name prefix is too long', async () => {
+			Object.assign(globalConfig.instanceAi, {
+				sandboxEnabled: true,
+				sandboxEgressEnabled: false,
+				sandboxProvider: 'daytona',
+				sandboxNamePrefix: 'evals-ci',
+			});
+
+			await expect(service.updateAdminSettings({ sandboxEnabled: false })).resolves.toMatchObject({
+				sandboxEnabled: false,
+			});
+		});
+
+		it('accepts a long name prefix without egress on n8n-sandbox, which does not use it', async () => {
+			globalConfig.instanceAi.sandboxNamePrefix = 'evals-ci';
+
+			await expect(
+				service.updateAdminSettings({ sandboxEgressEnabled: false }),
+			).resolves.toMatchObject({ sandboxEgressEnabled: false });
+		});
+
+		it('logs an error at startup when egress is off and the name prefix is too long', async () => {
+			globalConfig.instanceAi.sandboxNamePrefix = 'evals-ci';
+			persistedSettingsValue = JSON.stringify({
+				sandboxEgressEnabled: false,
+				sandboxProvider: 'daytona',
+			});
+
+			await service.loadFromDb();
+
+			expect(logger.error).toHaveBeenCalledWith(
+				expect.stringContaining(
+					'N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most 7 characters',
+				),
+			);
+		});
+
+		it.each([
+			{ sandboxProvider: 'daytona', sandboxEgressEnabled: true, sandboxNamePrefix: 'evals-ci' },
+			{ sandboxProvider: 'daytona', sandboxEgressEnabled: false, sandboxNamePrefix: 'evalsci' },
+			{
+				sandboxProvider: 'n8n-sandbox',
+				sandboxEgressEnabled: false,
+				sandboxNamePrefix: 'evals-ci',
+			},
+		])('logs no prefix error at startup for %o', async (settings) => {
+			globalConfig.instanceAi.sandboxNamePrefix = settings.sandboxNamePrefix;
+			persistedSettingsValue = JSON.stringify({
+				sandboxEgressEnabled: settings.sandboxEgressEnabled,
+				sandboxProvider: settings.sandboxProvider,
+			});
+
+			await service.loadFromDb();
+
+			expect(globalConfig.instanceAi.sandboxProvider).toBe(settings.sandboxProvider);
+			expect(logger.error).not.toHaveBeenCalled();
 		});
 
 		it('ignores saved values for switches that an env var sets', async () => {
@@ -1669,6 +1788,20 @@ describe('InstanceAiSettingsService', () => {
 			expect(jsonParse(persistedSettingsValue ?? '{}')).not.toHaveProperty('sandboxEnabled');
 		});
 
+		it('lets the MCP access env var win over a saved value and refuses a change', async () => {
+			vi.stubEnv('N8N_INSTANCE_AI_MCP_ACCESS_ENABLED', 'false');
+			globalConfig.instanceAi.mcpAccessEnabled = false;
+			persistedSettingsValue = JSON.stringify({ mcpAccessEnabled: true });
+
+			await service.loadFromDb();
+
+			expect(service.isMcpAccessEnabled()).toBe(false);
+			expect((await service.getAdminSettings()).envManaged.mcpAccessEnabled).toBe(true);
+			await expect(service.updateAdminSettings({ mcpAccessEnabled: true })).rejects.toThrow(
+				'Cannot update environment-managed fields: mcpAccessEnabled',
+			);
+		});
+
 		it('does not switch on a sandbox that an env var keeps off when a connection is assigned', async () => {
 			vi.stubEnv('N8N_INSTANCE_AI_SANDBOX_ENABLED', 'false');
 			await service.updateAdminSettings(
@@ -1682,6 +1815,143 @@ describe('InstanceAiSettingsService', () => {
 
 			expect(result.sandboxEnabled).toBe(false);
 			expect(jsonParse(persistedSettingsValue ?? '{}')).not.toHaveProperty('sandboxEnabled');
+		});
+	});
+
+	describe('approval settings set by an env var', () => {
+		const admin = mock<User>({ id: 'admin-1' });
+
+		const createServiceWithEnvironmentPermissions = (permissions: string) => {
+			globalConfig.instanceAi.permissions = permissions;
+			service = createService();
+		};
+
+		beforeEach(() => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			globalConfig.instanceAi.browserUseEnabled = true;
+		});
+
+		it('wins over saved values and leaves the other saved values in place', async () => {
+			createServiceWithEnvironmentPermissions('fetchUrl=blocked,mcpRead=blocked');
+			persistedSettingsValue = JSON.stringify({
+				permissions: { fetchUrl: 'always_allow', webSearch: 'always_allow' },
+			});
+
+			await service.loadFromDb();
+			const settings = await service.getAdminSettings();
+
+			expect(service.getPermissions()).toMatchObject({
+				fetchUrl: 'blocked',
+				webSearch: 'always_allow',
+				mcpRead: 'blocked',
+			});
+			expect(service.getMcpToolPermissions().categories.read).toBe('blocked');
+			expect(settings.permissions.fetchUrl).toBe('blocked');
+			expect(settings.envManaged.permissions).toEqual(['fetchUrl', 'mcpRead']);
+		});
+
+		it('applies before anything is loaded or saved', () => {
+			createServiceWithEnvironmentPermissions('webSearch=blocked');
+
+			expect(service.getPermissions().webSearch).toBe('blocked');
+		});
+
+		it('blocks executeNode with runWorkflow, even when executeNode is saved as allowed', async () => {
+			createServiceWithEnvironmentPermissions('runWorkflow=blocked');
+			persistedSettingsValue = JSON.stringify({
+				permissions: { runWorkflow: 'always_allow', executeNode: 'always_allow' },
+			});
+
+			await service.loadFromDb();
+
+			expect(service.getPermissions()).toMatchObject({
+				runWorkflow: 'blocked',
+				executeNode: 'blocked',
+			});
+			expect((await service.getAdminSettings()).envManaged.permissions).toEqual([
+				'runWorkflow',
+				'executeNode',
+			]);
+		});
+
+		it('keeps applying after an admin saves another approval setting', async () => {
+			createServiceWithEnvironmentPermissions('fetchUrl=blocked');
+
+			const result = await service.updateAdminSettings({
+				permissions: { webSearch: 'always_allow' },
+			});
+
+			expect(result.permissions).toMatchObject({ fetchUrl: 'blocked', webSearch: 'always_allow' });
+			expect(service.getPermissions().fetchUrl).toBe('blocked');
+			expect(
+				jsonParse<{ permissions: object }>(persistedSettingsValue ?? '{}').permissions,
+			).toEqual({ ...DEFAULT_INSTANCE_AI_PERMISSIONS, webSearch: 'always_allow' });
+		});
+
+		it('rejects a different value for an approval setting that the env var sets', async () => {
+			createServiceWithEnvironmentPermissions('fetchUrl=blocked,mcpRead=blocked');
+
+			await expect(
+				service.updateAdminSettings({
+					permissions: { fetchUrl: 'always_allow', mcpRead: 'always_allow', webSearch: 'blocked' },
+				}),
+			).rejects.toThrow(
+				'Cannot update environment-managed fields: permissions.fetchUrl, permissions.mcpRead',
+			);
+			expect(persistedSettingsValue).toBeUndefined();
+		});
+
+		it('accepts the value that the env var sets and does not save it', async () => {
+			createServiceWithEnvironmentPermissions('fetchUrl=blocked');
+
+			await service.updateAdminSettings({ permissions: { fetchUrl: 'blocked' } });
+
+			expect(jsonParse(persistedSettingsValue ?? '{}')).toEqual({ modelName: null });
+		});
+
+		it('does not record a change of an approval setting that the env var sets', async () => {
+			createServiceWithEnvironmentPermissions('fetchUrl=blocked');
+			persistedSettingsValue = JSON.stringify({
+				permissions: {
+					...DEFAULT_INSTANCE_AI_PERMISSIONS,
+					fetchUrl: 'always_allow',
+					webSearch: 'always_allow',
+				},
+			});
+			await service.loadFromDb();
+
+			await service.updateAdminSettings({ browserUseEnabled: false }, admin);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-admin-settings-saved', {
+				user: expect.objectContaining({ id: 'admin-1' }),
+				settingsChanged: { browserUseEnabled: { from: true, to: false } },
+				connectionsUpdated: [],
+			});
+		});
+
+		it('logs the pairs it ignores', async () => {
+			createServiceWithEnvironmentPermissions(
+				'fetchUrl=deny,webSearch=blocked,runWorkflows=blocked',
+			);
+
+			await service.loadFromDb();
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.stringMatching(
+					/^Ignoring N8N_INSTANCE_AI_PERMISSIONS entries .*: fetchUrl=deny, runWorkflows=blocked\. Known actions: createWorkflow, .*fetchUrl, webSearch/,
+				),
+			);
+			expect(service.getPermissions().webSearch).toBe('blocked');
+		});
+
+		it('logs nothing when every pair is valid', async () => {
+			createServiceWithEnvironmentPermissions('webSearch=blocked');
+
+			await service.loadFromDb();
+
+			expect(logger.warn).not.toHaveBeenCalledWith(
+				expect.stringContaining('N8N_INSTANCE_AI_PERMISSIONS'),
+			);
 		});
 	});
 

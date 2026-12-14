@@ -337,6 +337,18 @@ attestation bundle. Retry failed volume jobs without republishing npm packages
 or images. A retried upload reuses the same archive and never replaces an
 existing asset.
 
+The JS code runtime volume does not wait for npm or Docker publication. The
+`stage-code-runtime-js-volume` job builds `@n8n/code-runtime-js` from the release
+checkout one time. The two architecture builds use that build output. The
+release gets `code-runtime-n8n-js-<version>-<architecture>.tar.gz` and its
+`.sigstore.json` for `amd64` and `arm64`. n8n builds the download URL of this
+asset from its version and its CPU architecture, so the asset name is a public
+contract.
+
+Each upload job gives a `volume` name that is unique in the release. The name
+is part of the concurrency group of the upload. A shared group cancels a
+pending upload when a third upload starts.
+
 Volume failures turn the release workflow red and notify the release Slack
 channel, but they do not block release creation or promotion. The automatic
 starter scaffold refresh waits for a successful workflow run.
@@ -569,6 +581,7 @@ ci-master.yml
 release-publish.yml
     ├──────────────────────────▶  docker-build-push.yml
     │                                 └──────────▶  security-trivy-scan-callable.yml
+    ├──────────────────────────▶  test-release-smoke.yml
     └──────────────────────────▶  sbom-generation-callable.yml
 
 release-publish-post-release.yml
@@ -621,7 +634,9 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 │  │   ├─ Build the application once on amd64                                │
 │  │   ├─ Build/push images on native amd64 + arm64 runners                  │
 │  │   └─ Merge manifests, then add release provenance                       │
-│  │       └─ Release VEX/SBOM attestations follow provenance                 │
+│  │       └─ Release VEX/SBOM attestations follow provenance                │
+│  ├─ test-release-smoke ───────────▶ test-release-smoke.yml                 │
+│  │   └─ Smoke-test published compose + cloud-runtime images by digest      │
 │  ├─ create-github-release                                                  │
 │  ├─ create-sentry-release (sourcemaps)                                     │
 │  ├─ generate-sbom ────────────────▶ sbom-generation-callable.yml           │

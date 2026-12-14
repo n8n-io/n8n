@@ -5,6 +5,8 @@ on:
     types: [closed]
     branches: [master, '2.x']
 
+permissions: {}
+
 jobs:
   sync-security-fix:
     if: |

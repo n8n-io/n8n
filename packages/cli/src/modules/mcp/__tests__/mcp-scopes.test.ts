@@ -61,7 +61,7 @@ import { RuleRegistry } from '@/modules/breaking-changes/breaking-changes.rule-r
 import { MigrationFindingQueryService } from '@/modules/breaking-changes/query/migration-finding-query.service';
 import { MigrationFindingSyncService } from '@/modules/breaking-changes/sync/migration-finding-sync.service';
 import { MigrationFindingTriageService } from '@/modules/breaking-changes/triage/migration-finding-triage.service';
-import { SkillService, SkillSourceService, SkillsGate, SkillSyncFlagGate } from '@/modules/skills';
+import { SkillService, SkillSourceService, SkillsGate, SkillSyncGate } from '@/modules/skills';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { DataTableProxyService } from '@n8n/backend-module-data-table';
 import { InstanceContextService } from '@/modules/instance-ai/instance-context.service';
@@ -458,7 +458,7 @@ describe('McpService scope enforcement', () => {
 			mockInstance(SkillService);
 			mockInstance(SkillSourceService);
 			mockInstance(SkillsGate, { isEnabled: skillsEnabled });
-			mockInstance(SkillSyncFlagGate).isEnabled.mockResolvedValue(true);
+			mockInstance(SkillSyncGate, { isEnabled: true });
 			const server = await buildService({
 				builderEnabled: false,
 				agentsActive: true,
@@ -484,7 +484,7 @@ describe('McpService scope enforcement', () => {
 		async (_, skillsEnabled, skillsExtensionEnabled, grantedScopes, declared) => {
 			mockInstance(SkillService);
 			mockInstance(SkillSourceService);
-			mockInstance(SkillSyncFlagGate).isEnabled.mockResolvedValue(false);
+			mockInstance(SkillSyncGate, { isEnabled: false });
 			mockInstance(SkillsGate, { isEnabled: skillsEnabled });
 			const server = await buildService({ builderEnabled: false }).getServer(
 				user,

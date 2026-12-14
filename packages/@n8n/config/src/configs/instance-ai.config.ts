@@ -161,6 +161,25 @@ export class InstanceAiConfig {
 	mcpServers: string = '';
 
 	/**
+	 * Whether users can connect the n8n Assistant to servers from the MCP registry. When set, it
+	 * overrides the choice in Settings > Assistant, and admins can't change it there. This is
+	 * separate from `N8N_MCP_ACCESS_ENABLED`, which controls the instance-level MCP server.
+	 */
+	@Env('N8N_INSTANCE_AI_MCP_ACCESS_ENABLED')
+	mcpAccessEnabled: boolean = true;
+
+	/**
+	 * Approval settings for n8n Assistant actions, as a comma-separated list of `action=mode`
+	 * pairs, for example `fetchUrl=blocked,webSearch=blocked`. The mode is one of
+	 * `require_approval`, `always_allow`, or `blocked`. Each action you list overrides its choice in
+	 * Settings > Assistant, and admins can't change it there. Blocking `runWorkflow` also blocks
+	 * `executeNode` unless you list it. n8n ignores a pair it doesn't recognize, or a second pair for
+	 * the same action, and logs a warning that lists the known actions.
+	 */
+	@Env('N8N_INSTANCE_AI_PERMISSIONS')
+	permissions: string = '';
+
+	/**
 	 * Token threshold for Observer to trigger compression of message history.
 	 * Applies only when `N8N_INSTANCE_AI_OBSERVATION_MAX_WINDOW_TOKENS` is `0` and n8n can't find the model's context window.
 	 * Otherwise, thresholds are shares of the model's window or of the max window, whichever is smaller.
@@ -260,6 +279,13 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_SANDBOX_ENABLED')
 	sandboxEnabled: boolean = false;
 
+	/**
+	 * Whether n8n Assistant sandboxes can reach the internet. Set to false to block outbound network access from them. When set, it overrides the choice in Settings > Assistant, and admins can't change it there.
+	 * With the shared volume or the prebuilt Daytona snapshot for your n8n version, sandbox setup works without network access.
+	 */
+	@Env('N8N_INSTANCE_AI_SANDBOX_EGRESS_ENABLED')
+	sandboxEgressEnabled: boolean = true;
+
 	/** Sandbox provider: 'n8n-sandbox' for n8n sandbox service, 'daytona' for Daytona-backed containers. */
 	@Env('N8N_INSTANCE_AI_SANDBOX_PROVIDER')
 	sandboxProvider: string = 'n8n-sandbox';
@@ -297,7 +323,10 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_SANDBOX_TIMEOUT')
 	sandboxTimeout: number = 5 * Time.minutes.toMilliseconds;
 
-	/** Prefix prepended to every Daytona sandbox name (e.g. `eval-baseline-daily`); also surfaced as a `name_prefix` label. */
+	/**
+	 * Prefix that n8n adds to every Daytona sandbox name and to the `name_prefix` label, for example `eval-ci`.
+	 * When sandbox outbound network access is off, the prefix can have at most seven characters, or five for the n8n Assistant v1 runtime, and n8n rejects a longer one.
+	 */
 	@Env('N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX')
 	sandboxNamePrefix: string = '';
 

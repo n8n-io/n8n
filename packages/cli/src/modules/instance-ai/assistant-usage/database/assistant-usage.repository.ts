@@ -1,12 +1,14 @@
 import type {
 	AssistantUsageDay,
+	AssistantUsageProject,
+	AssistantUsageProjectsSortBy,
 	AssistantUsageSummary,
 	AssistantUsageUser,
 	AssistantUsageUsersSortBy,
 } from '@n8n/api-types';
 import { GlobalConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
-import { BaseRepository, OperationContext, Person, TransactionRunner } from '@n8n/db';
+import { BaseRepository, OperationContext, Person, Project, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, LessThan, type SelectQueryBuilder } from '@n8n/typeorm';
 import { DateTime } from 'luxon';
@@ -30,6 +32,12 @@ type AssistantUsageUsersPage = {
 	skip: number;
 	take: number;
 	sortBy: AssistantUsageUsersSortBy;
+};
+
+type AssistantUsageProjectsPage = {
+	skip: number;
+	take: number;
+	sortBy: AssistantUsageProjectsSortBy;
 };
 
 type NewAssistantUsageEvent = Pick<
@@ -80,6 +88,10 @@ function toDate(value: unknown): Date | null {
 
 function toText(value: unknown): string | null {
 	return typeof value === 'string' ? value : null;
+}
+
+function toProjectType(value: unknown): AssistantUsageProject['type'] {
+	return value === 'personal' || value === 'team' ? value : null;
 }
 
 function toCounts(row: Record<string, unknown> | undefined): Counts {
@@ -306,6 +318,55 @@ export class AssistantUsageRepository {
 				...toCounts(row),
 				...toTokens(row),
 				lastUsedAt: toDate(row.lastUsedAt)?.toISOString() ?? null,
+			})),
+		};
+	}
+
+	/**
+	 * One page of the projects with usage in the range, and how many such projects there are.
+	 * The usage without a project and the usage of deleted projects share one row.
+	 */
+	async countByProject(
+		range: Omit<AssistantUsageRange, 'projectId'>,
+		page: AssistantUsageProjectsPage,
+		ctx: OperationContext,
+	): Promise<{ count: number; data: AssistantUsageProject[] }> {
+		const [column, direction] = page.sortBy.split(':');
+		const escape = (name: string) => this.table.managerFor(ctx).connection.driver.escape(name);
+
+		// The `null` group adds one row to the distinct projects.
+		const totals = this.eventsIn(range, ctx)
+			.select('COUNT(DISTINCT event.projectId)', 'projects')
+			.addSelect('MAX(CASE WHEN event.projectId IS NULL THEN 1 ELSE 0 END)', 'noProject')
+			.getRawOne<Record<string, unknown>>();
+
+		const query = this.eventsIn(range, ctx)
+			.leftJoin(Project, 'project', 'project.id = event.projectId')
+			.select('event.projectId', 'projectId')
+			.addSelect('project.name', 'name')
+			.addSelect('project.type', 'type');
+		const rows = selectTokens(selectCounts(query))
+			// Only for the sort: the response has the input and output tokens.
+			.addSelect('SUM(COALESCE(event.inputTokens, 0) + COALESCE(event.outputTokens, 0))', 'tokens')
+			.groupBy('event.projectId')
+			.addGroupBy('project.name')
+			.addGroupBy('project.type')
+			.orderBy(escape(column), direction === 'asc' ? 'ASC' : 'DESC', 'NULLS LAST')
+			// Postgres and SQLite put NULL at opposite ends. On a tie, the `null` group comes last on both.
+			.addOrderBy('event.projectId', 'ASC', 'NULLS LAST')
+			.offset(page.skip)
+			.limit(page.take)
+			.getRawMany<Record<string, unknown>>();
+
+		const [total, data] = await Promise.all([totals, rows]);
+		return {
+			count: toCount(total?.projects) + toCount(total?.noProject),
+			data: data.map((row) => ({
+				projectId: toText(row.projectId),
+				name: toText(row.name),
+				type: toProjectType(row.type),
+				...toCounts(row),
+				...toTokens(row),
 			})),
 		};
 	}

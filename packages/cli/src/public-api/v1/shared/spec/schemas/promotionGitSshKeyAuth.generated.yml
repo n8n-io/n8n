@@ -1,0 +1,15 @@
+type: object
+properties:
+  authType:
+    type: string
+    enum:
+      - ssh-key
+  keyType:
+    type: string
+    enum:
+      - ed25519
+      - rsa
+    default: ed25519
+required:
+  - authType
+additionalProperties: false
