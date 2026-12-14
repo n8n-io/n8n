@@ -50,6 +50,7 @@ import FirstWorkflowConnectCard from './FirstWorkflowConnectCard.vue';
 import FirstWorkflowMessage from './FirstWorkflowMessage.vue';
 import FirstWorkflowPublished from './FirstWorkflowPublished.vue';
 import FirstWorkflowSlackKindCard from './FirstWorkflowSlackKindCard.vue';
+import FirstWorkflowStepDots from './FirstWorkflowStepDots.vue';
 import FirstWorkflowQuestions from './FirstWorkflowQuestions.vue';
 import FirstWorkflowTopBar from './FirstWorkflowTopBar.vue';
 
@@ -133,7 +134,6 @@ const buildWorkflow = () =>
 		nodeNames.value,
 	);
 
-const workflowName = buildWorkflow().name ?? '';
 const workflowId = ref<string>();
 const versionId = ref<string>();
 // Publishing in this flow does not ask for a version name.
@@ -153,14 +153,10 @@ function say(role: ChatMessage['role'], text: string) {
 	flowMessages.value.push({ role, text });
 }
 
-// The user can go back to any answered question, and to the first one that has no answer yet.
-const reachableQuestion = computed(() => {
-	const firstOpen = QUESTION_IDS.findIndex((id) => answers.value[id] === undefined);
-	return firstOpen === -1 ? QUESTION_IDS.length - 1 : firstOpen;
-});
+const canGoBack = computed(() => questionIndex.value > 0);
 
-function visitQuestion(index: number) {
-	if (index <= reachableQuestion.value) questionIndex.value = index;
+function goBack() {
+	if (canGoBack.value) questionIndex.value--;
 }
 
 onMounted(async () => {
@@ -200,6 +196,14 @@ const telemetryStep = computed<ForceFirstWorkflowStep>(() => {
 	if (stage.value === 'test') return isTestSuccessful.value ? 'publish' : 'test';
 	return 'publish';
 });
+
+// The dots above the chat follow the stage of the flow.
+const stepLabels = computed(() => [
+	i18n.baseText('experiments.forceFirstWorkflow.steps.questions'),
+	i18n.baseText('experiments.forceFirstWorkflow.steps.connect'),
+	i18n.baseText('experiments.forceFirstWorkflow.steps.test'),
+	i18n.baseText('experiments.forceFirstWorkflow.steps.publish'),
+]);
 
 const stepIndex = computed(() => {
 	if (stage.value === 'questions') return 0;
@@ -333,16 +337,18 @@ function transcriptFor(answer: QuestionAnswer): Array<Pick<ChatMessage, 'role' |
 	}
 }
 
-// The chat opens after the questions. It starts with the answers, and goes on with what the flow
-// said next.
+// While the user answers, the conversation follows the question on screen: stepping back hides the
+// answers after it. After the last answer it has all of them and what the flow said next.
 const conversation = computed<ChatMessage[]>(() => {
+	const isAnswering = stage.value === 'questions';
+	const answeredQuestions = QUESTION_IDS.slice(0, isAnswering ? questionIndex.value : undefined);
+
 	const messages: Array<Pick<ChatMessage, 'role' | 'text'>> = [
-		{ role: 'assistant', text: i18n.baseText('experiments.forceFirstWorkflow.chat.intro') },
-		...QUESTION_IDS.flatMap((id) => {
+		...answeredQuestions.flatMap((id) => {
 			const answer = answers.value[id];
 			return answer ? transcriptFor(answer) : [];
 		}),
-		...flowMessages.value,
+		...(isAnswering ? [] : flowMessages.value),
 	];
 
 	return messages.map((message, id) => ({ id, ...message }));
@@ -373,14 +379,12 @@ async function onAnswer(answer: QuestionAnswer) {
 		digestOptions.value.mailboxCredential = undefined;
 	}
 
-	// The canvas is not on screen while the user answers. The last answer builds the whole workflow.
-	if (questionIndex.value < QUESTION_IDS.length - 1) {
-		questionIndex.value++;
-		return;
-	}
+	const isLastQuestion = questionIndex.value === QUESTION_IDS.length - 1;
+	// The next question shows right away. The canvas catches up as soon as the save is done.
+	if (!isLastQuestion) questionIndex.value++;
 
 	await syncCanvas();
-	askToConnectMailbox();
+	if (isLastQuestion) askToConnectMailbox();
 }
 
 const providerLabel = () => labelOf(PROVIDER_OPTIONS, digestOptions.value.provider);
@@ -601,8 +605,6 @@ async function startSlackStep() {
 	hasTested.value = false;
 	hasConnectFailed.value = false;
 	connectTarget.value = 'slack';
-	// The canvas mounts again for this step. It shows the saved nodes once it has loaded.
-	isCanvasLoaded.value = false;
 
 	say('user', i18n.baseText('experiments.forceFirstWorkflow.published.slack.cta'));
 	say('assistant', i18n.baseText('experiments.forceFirstWorkflow.slack.start'));
@@ -654,8 +656,6 @@ async function goBackFromStep() {
 	// Every step of the first workflow goes back to the last question.
 	flowMessages.value = [];
 	questionIndex.value = QUESTION_IDS.length - 1;
-	// The canvas goes away with the chat. It loads again, and shows the latest nodes, on the way back.
-	isCanvasLoaded.value = false;
 	stage.value = 'questions';
 }
 
@@ -712,140 +712,129 @@ async function onPublished() {
 </script>
 
 <template>
-	<FirstWorkflowPublished
-		v-if="stage === 'live'"
-		:workflow-name="workflowName"
-		:schedule="nodeNames.trigger"
-		:has-slack="phase === 'slack'"
-		@add-slack="startSlackStep"
-		@start-new="leave"
-	/>
-	<div v-else :class="$style.view" data-test-id="first-workflow-view">
-		<FirstWorkflowTopBar
-			:workflow-name="workflowName"
-			:step-index="stepIndex"
-			:show-skip="stage !== 'live'"
-			@skip="skip"
-		/>
+	<div :class="$style.view" data-test-id="first-workflow-view">
+		<FirstWorkflowTopBar :show-skip="stage !== 'live'" @skip="skip" />
 
-		<main v-if="stage === 'questions'" :class="$style.questions">
-			<header :class="$style.intro">
-				<N8nText color="text-light" bold>
-					{{ i18n.baseText('experiments.forceFirstWorkflow.welcome') }}
-				</N8nText>
-				<N8nText tag="h1" size="xlarge" bold>
-					{{ i18n.baseText('experiments.forceFirstWorkflow.headline') }}
-				</N8nText>
-			</header>
+		<main :class="$style.stage">
+			<div :class="$style.card">
+				<section :class="$style.chat" data-test-id="first-workflow-chat">
+					<header :class="$style.chatHeader">
+						<FirstWorkflowStepDots :steps="stepLabels" :current="stepIndex" />
+					</header>
 
-			<FirstWorkflowQuestions
-				:key="currentQuestion"
-				:question-id="currentQuestion"
-				:answers="answers"
-				:reachable="reachableQuestion"
-				@answer="onAnswer"
-				@visit="visitQuestion"
-			/>
-		</main>
+					<FirstWorkflowPublished
+						v-if="stage === 'live'"
+						:has-slack="phase === 'slack'"
+						@add-slack="startSlackStep"
+						@start-new="leave"
+					/>
 
-		<div v-else :class="$style.body">
-			<section :class="$style.chat" data-test-id="first-workflow-chat">
-				<!-- Reversed, so the conversation sits at the bottom and stays scrolled to its end. -->
-				<div :class="$style.scroll">
-					<div :class="$style.conversation">
-						<header :class="$style.welcome">
-							<N8nText color="text-light" bold>
-								{{ i18n.baseText('experiments.forceFirstWorkflow.welcome') }}
-							</N8nText>
-							<N8nText tag="h1" size="xlarge" bold>
-								{{ i18n.baseText('experiments.forceFirstWorkflow.headline') }}
-							</N8nText>
-						</header>
+					<!-- Reversed, so the conversation sits at the bottom and stays scrolled to its end. -->
+					<div v-else :class="$style.scroll">
+						<div :class="$style.conversation">
+							<header :class="$style.welcome">
+								<N8nText color="text-light" bold>
+									{{ i18n.baseText('experiments.forceFirstWorkflow.welcome') }}
+								</N8nText>
+								<N8nText tag="h1" size="xlarge" bold>
+									{{ i18n.baseText('experiments.forceFirstWorkflow.headline') }}
+								</N8nText>
+							</header>
 
-						<FirstWorkflowMessage
-							v-for="message in conversation"
-							:key="message.id"
-							:role="message.role"
-							:text="message.text"
-						/>
-
-						<FirstWorkflowConnectCard
-							v-if="stage === 'connect'"
-							:service="connectService"
-							:is-connecting="isConnecting"
-							:has-failed="hasConnectFailed"
-							@connect="connectSelected"
-							@skip="skipConnect"
-						/>
-						<FirstWorkflowSlackKindCard
-							v-else-if="stage === 'slackKind'"
-							@select="onSlackKindSelected"
-							@skip="skipSlackTarget"
-						/>
-						<FirstWorkflowChannelCard
-							v-else-if="stage === 'slackTarget' && digestOptions.slackCredential"
-							:kind="slackKind"
-							:credential="digestOptions.slackCredential"
-							:workflow-id="workflowId"
-							@select="onTargetSelected"
-							@skip="skipSlackTarget"
-						/>
-						<div v-else-if="stage === 'test'" :class="$style.actions">
-							<N8nButton
-								v-if="!hasTested"
-								:label="i18n.baseText('experiments.forceFirstWorkflow.test.button')"
-								:loading="isTesting"
-								data-test-id="first-workflow-test-button"
-								data-attr="first-workflow-test-button"
-								@click="runTest"
+							<FirstWorkflowMessage
+								v-for="message in conversation"
+								:key="message.id"
+								:role="message.role"
+								:text="message.text"
 							/>
-							<N8nButton
-								v-else-if="isTestSuccessful"
-								:label="
-									i18n.baseText(
-										phase === 'slack'
-											? 'experiments.forceFirstWorkflow.publish.update'
-											: 'experiments.forceFirstWorkflow.publish.button',
-									)
-								"
-								data-test-id="first-workflow-publish"
-								data-attr="first-workflow-publish"
-								@click="publish"
+
+							<FirstWorkflowQuestions
+								v-if="stage === 'questions'"
+								:key="currentQuestion"
+								:question-id="currentQuestion"
+								:answers="answers"
+								:can-go-back="canGoBack"
+								@answer="onAnswer"
+								@back="goBack"
 							/>
+							<FirstWorkflowConnectCard
+								v-else-if="stage === 'connect'"
+								:service="connectService"
+								:is-connecting="isConnecting"
+								:has-failed="hasConnectFailed"
+								@connect="connectSelected"
+								@skip="skipConnect"
+							/>
+							<FirstWorkflowSlackKindCard
+								v-else-if="stage === 'slackKind'"
+								@select="onSlackKindSelected"
+								@skip="skipSlackTarget"
+							/>
+							<FirstWorkflowChannelCard
+								v-else-if="stage === 'slackTarget' && digestOptions.slackCredential"
+								:kind="slackKind"
+								:credential="digestOptions.slackCredential"
+								:workflow-id="workflowId"
+								@select="onTargetSelected"
+								@skip="skipSlackTarget"
+							/>
+							<div v-else-if="stage === 'test'" :class="$style.actions">
+								<N8nButton
+									v-if="!hasTested"
+									:label="i18n.baseText('experiments.forceFirstWorkflow.test.button')"
+									:loading="isTesting"
+									data-test-id="first-workflow-test-button"
+									data-attr="first-workflow-test-button"
+									@click="runTest"
+								/>
+								<N8nButton
+									v-else-if="isTestSuccessful"
+									:label="
+										i18n.baseText(
+											phase === 'slack'
+												? 'experiments.forceFirstWorkflow.publish.update'
+												: 'experiments.forceFirstWorkflow.publish.button',
+										)
+									"
+									data-test-id="first-workflow-publish"
+									data-attr="first-workflow-publish"
+									@click="publish"
+								/>
+								<N8nButton
+									variant="outline"
+									:disabled="isTesting"
+									:label="i18n.baseText('experiments.forceFirstWorkflow.edit')"
+									data-test-id="first-workflow-edit"
+									data-attr="first-workflow-edit"
+									@click="goBackFromStep"
+								/>
+							</div>
 							<N8nButton
-								variant="outline"
+								v-if="isConnectStage"
+								variant="ghost"
 								:disabled="isTesting"
-								:label="i18n.baseText('experiments.forceFirstWorkflow.edit')"
-								data-test-id="first-workflow-edit"
-								data-attr="first-workflow-edit"
+								:label="i18n.baseText('experiments.forceFirstWorkflow.back')"
+								:class="$style.action"
+								data-test-id="first-workflow-back"
+								data-attr="first-workflow-back"
 								@click="goBackFromStep"
 							/>
 						</div>
-						<N8nButton
-							v-if="isConnectStage"
-							variant="ghost"
-							:disabled="isTesting"
-							:label="i18n.baseText('experiments.forceFirstWorkflow.back')"
-							:class="$style.action"
-							data-test-id="first-workflow-back"
-							data-attr="first-workflow-back"
-							@click="goBackFromStep"
-						/>
 					</div>
-				</div>
-			</section>
+				</section>
 
-			<main :class="$style.canvas">
-				<FirstWorkflowCanvas
-					v-if="workflowId"
-					:workflow-id="workflowId"
-					@loaded="onCanvasLoaded"
-					:test-request="testRequest"
-					@tested="onTested"
-					@published="onPublished"
-				/>
-			</main>
-		</div>
+				<div :class="$style.canvas">
+					<FirstWorkflowCanvas
+						v-if="workflowId"
+						:workflow-id="workflowId"
+						:test-request="testRequest"
+						@loaded="onCanvasLoaded"
+						@tested="onTested"
+						@published="onPublished"
+					/>
+				</div>
+			</div>
+		</main>
 	</div>
 </template>
 
@@ -858,39 +847,44 @@ async function onPublished() {
 	background: var(--color--background--light-2);
 }
 
-.body {
+// The flow sits in a card in the middle of the page, like the prompt builder of the Cloud onboarding.
+.stage {
 	display: flex;
 	flex: 1;
-	min-height: 0;
-}
-
-.questions {
-	display: flex;
-	flex: 1;
-	flex-direction: column;
 	align-items: center;
 	justify-content: center;
-	gap: var(--spacing--lg);
 	min-height: 0;
-	padding: var(--spacing--lg) var(--spacing--sm);
-	overflow-y: auto;
+	padding: var(--spacing--md);
 }
 
-.intro {
+// The card has a height of its own, so the chat scrolls inside it and the newest message stays at
+// the bottom. A height that follows the content would let the chat grow without a scroll.
+.card {
 	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	text-align: center;
+	width: min(100%, 1120px);
+	height: clamp(30rem, calc(100vh - 7.5rem), 42.5rem);
+	overflow: clip;
+	background: var(--background--surface);
+	border: var(--border);
+	border-radius: var(--radius--lg);
+	box-shadow: var(--shadow--light);
+
+	@media (max-width: 47.999rem) {
+		flex-direction: column;
+		height: calc(100vh - 7.5rem);
+	}
+}
+
+.chatHeader {
+	padding: var(--spacing--md) var(--spacing--lg) 0;
 }
 
 .chat {
 	display: flex;
-	flex: 0 0 55%;
+	flex: 1 1 50%;
 	flex-direction: column;
 	min-width: 0;
 	min-height: 0;
-	border-right: var(--border);
 }
 
 .scroll {
@@ -926,9 +920,13 @@ async function onPublished() {
 	align-self: flex-start;
 }
 
+// The canvas sits inside the card, on its own surface.
 .canvas {
-	flex: 1;
+	flex: 1 1 50%;
 	min-width: 0;
-	height: 100%;
+	min-height: 0;
+	margin: var(--spacing--3xs);
+	overflow: hidden;
+	border-radius: var(--radius--3xs);
 }
 </style>
