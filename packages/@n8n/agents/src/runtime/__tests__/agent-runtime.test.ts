@@ -10169,11 +10169,13 @@ describe('AgentRuntime — mid-run observation', () => {
 		expect(generateText).toHaveBeenCalledTimes(3);
 		expect(JSON.stringify(capturedCall(0).messages)).toContain('start work');
 
-		// After the first boundary's compaction the prompt is just the reminder,
-		// and the refreshed system prompt carries the observation.
+		// AST-2275: the model must see each result once, even if every step compacts.
 		const second = capturedCall(1);
-		// The turn's request stays visible after the swap.
-		expect(second.messages).toHaveLength(1);
+		expect(second.messages.map((message) => message.role)).toEqual(['user', 'assistant', 'tool']);
+		expect(JSON.stringify(second.messages)).toContain('tc-1');
+		const third = JSON.stringify(capturedCall(2).messages);
+		expect(third).not.toContain('tc-1');
+		expect(third).toContain('tc-2');
 		expect(JSON.stringify(second.messages)).toContain('start work');
 		expect(flattenInstructions(second.instructions)).toContain('Mid-run observation captured.');
 		expect(second.instructions).toHaveLength(2);
@@ -10189,7 +10191,7 @@ describe('AgentRuntime — mid-run observation', () => {
 		expect(await memory.getCursor('thread-1')).not.toBeNull();
 	});
 
-	it('persists full skill content on the load_skill result', async () => {
+	it('shows the full load_skill result after compaction and persists it', async () => {
 		const instructions = 'Wait for a real execution before extending the workflow.';
 		const source = createRuntimeSkillSource([
 			{ id: 'builder', name: 'builder', description: 'Build workflows.', instructions },
@@ -10208,6 +10210,7 @@ describe('AgentRuntime — mid-run observation', () => {
 		await runtime.generate('Build it', { persistence: PERSISTENCE });
 		await runtime.dispose();
 
+		expect(JSON.stringify(capturedCall(1).messages)).toContain(instructions);
 		const messages = await memory.getMessages(PERSISTENCE.threadId);
 		const loads = messages
 			.flatMap((message) => (isLlmMessage(message) ? message.content : []))
@@ -10492,10 +10495,9 @@ describe('AgentRuntime — mid-run observation', () => {
 		await resumed.dispose();
 		await runtime.dispose();
 
-		// The first post-resume model call already sees the compacted window:
-		// the resumed tool results were observed before reaching the model.
+		// The first post-resume call needs the approval even when observation ran.
 		const resumeCall = capturedCall(1);
-		expect(resumeCall.messages).toHaveLength(1);
+		expect(JSON.stringify(resumeCall.messages)).toContain('tc-approve');
 		expect(JSON.stringify(resumeCall.messages)).toContain('start work');
 		expect(flattenInstructions(resumeCall.instructions)).toContain('Mid-run observation captured.');
 		expect(await memory.getCursor('thread-1')).not.toBeNull();

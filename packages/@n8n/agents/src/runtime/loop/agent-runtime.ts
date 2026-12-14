@@ -1158,6 +1158,7 @@ export class AgentRuntime {
 		ctx.list.clearToolContinuationInstruction();
 		// Before the response joins the list, so the measurement matches the request.
 		await this.memory.recordModelCallUsage(ctx.list, turn.usage);
+		ctx.list.markToolResultsSeen();
 		for (const message of ctx.list.inputDelta()) ctx.acceptedInputIds.add(message.id);
 
 		state.lastFinishReason = turn.finishReason;
