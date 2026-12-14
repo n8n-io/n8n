@@ -1,17 +1,11 @@
 <script setup lang="ts">
 import {
 	N8N_CHAT_INTEGRATION_TYPE,
+	type AgentCallerWorkflow,
 	type AgentConfigValidationIssue,
 	type AgentJsonTaskConfig,
 } from '@n8n/api-types';
-import {
-	N8nButton,
-	N8nHoverCard,
-	N8nIcon,
-	N8nSwitch,
-	N8nText,
-	N8nTooltip,
-} from '@n8n/design-system';
+import { N8nButton, N8nHoverCard, N8nIcon, N8nSwitch, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -21,6 +15,8 @@ import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggest
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
 import { useAgentWorkflowCallers } from '../composables/useAgentWorkflowCallers';
 import { describeSchedule, summarizeSchedule } from '../utils/scheduleBuilder';
+import AgentTriggerListItem from './AgentTriggerListItem.vue';
+import type { AgentTriggerListItemAlert } from './AgentTriggerListItem.types';
 import type { AgentTriggerChannelItem } from './AgentTriggersList.types';
 import type { AgentScheduleTestTargets, AgentTaskTestRequest } from '../types';
 
@@ -159,8 +155,32 @@ function channelSource(channel: AgentTriggerChannelItem) {
 	});
 }
 
-function channelReasons(channel: AgentTriggerChannelItem) {
-	return channel.invalidReasons.length > 0 ? channel.invalidReasons : channel.warningReasons;
+/** A disconnected channel shows no alert. Errors come before warnings. */
+function channelAlert(channel: AgentTriggerChannelItem): AgentTriggerListItemAlert | undefined {
+	if (!channel.connected) return undefined;
+	if (channel.invalidReasons.length > 0) {
+		return {
+			level: 'error',
+			reasons: channel.invalidReasons,
+			icon: channel.invalidIcon,
+		};
+	}
+	if (channel.warningReasons.length > 0) {
+		return { level: 'warning', reasons: channel.warningReasons };
+	}
+	return undefined;
+}
+
+function taskAlert(task: AgentTaskRow): AgentTriggerListItemAlert | undefined {
+	return task.enabled && task.invalid
+		? { level: 'error', reasons: task.invalidReasons }
+		: undefined;
+}
+
+function workflowCallerDescription(workflowCaller: AgentCallerWorkflow) {
+	return workflowCaller.published
+		? undefined
+		: i18n.baseText('agents.builder.triggers.workflow.unpublished');
 }
 
 function scheduleTitle(task: AgentTaskRow) {
@@ -189,7 +209,7 @@ defineExpose({ reloadTasks });
 <template>
 	<div :class="$style.container">
 		<ul :class="$style.list" data-testid="agent-triggers-list">
-			<li v-for="channel in props.channels" :key="channel.type" :class="$style.row">
+			<li v-for="channel in props.channels" :key="channel.type">
 				<AgentChatChip
 					:enabled="isVariantC && channel.type === N8N_CHAT_INTEGRATION_TYPE"
 					:agent-id="props.agentId"
@@ -205,17 +225,13 @@ defineExpose({ reloadTasks });
 					@publish="emit('publish-agent')"
 				>
 					<template #trigger="{ state }">
-						<button
-							type="button"
-							:class="[
-								$style.item,
-								$style.button,
-								{
-									[$style.deactivated]: !channel.connected,
-									[$style.invalid]: channel.invalidReasons.length > 0,
-								},
-							]"
+						<AgentTriggerListItem
+							:icon="channel.icon"
+							:title="channelTitle(channel)"
+							:source="channelSource(channel)"
+							:alert="channelAlert(channel)"
 							:disabled="props.disabled || props.removingChannel"
+							:class="{ [$style.deactivated]: !channel.connected }"
 							:aria-description="
 								channel.connected
 									? undefined
@@ -224,11 +240,7 @@ defineExpose({ reloadTasks });
 							data-testid="agent-triggers-channel"
 							@click="emit('open-channel', { type: channel.type, connected: channel.connected })"
 						>
-							<N8nIcon :icon="channel.icon" :size="16" :class="$style.icon" />
-							<span :class="$style.text">
-								<N8nText :class="$style.title" size="medium" bold color="text-dark">
-									{{ channelTitle(channel) }}
-								</N8nText>
+							<template #status>
 								<N8nText v-if="state === 'suggested'" step="2xs" color="text-light">
 									{{ i18n.baseText('agents.chatChip.suggested.tag') }}
 								</N8nText>
@@ -239,229 +251,169 @@ defineExpose({ reloadTasks });
 									:class="$style.liveDot"
 									data-testid="agent-triggers-chat-live"
 								/>
-								<N8nText
-									v-if="channelSource(channel)"
-									:class="$style.source"
-									size="medium"
-									bold
-									color="text-light"
-								>
-									{{ channelSource(channel) }}
-								</N8nText>
-							</span>
-							<N8nTooltip
-								v-if="channel.connected && channelReasons(channel).length > 0"
-								placement="top"
-							>
-								<N8nIcon
-									:icon="
-										channel.invalidReasons.length > 0
-											? (channel.invalidIcon ?? 'triangle-alert')
-											: 'triangle-alert'
+							</template>
+							<template v-if="isN8nChat(channel)" #end>
+								<N8nSwitch
+									:model-value="channel.connected"
+									:disabled="props.disabled || props.removingChannel"
+									:aria-label="
+										i18n.baseText(
+											channel.connected
+												? 'agents.channels.n8nChat.makeUnavailable'
+												: 'agents.channels.n8nChat.makeAvailable',
+										)
 									"
-									:size="14"
-									:class="channel.invalidReasons.length > 0 ? $style.errorIcon : $style.warningIcon"
-									data-testid="agent-triggers-channel-alert"
+									data-testid="agent-triggers-channel-toggle"
+									@update:model-value="
+										emit('toggle-channel', { type: channel.type, enabled: $event })
+									"
 								/>
-								<template #content>
-									<div v-for="reason in channelReasons(channel)" :key="reason">{{ reason }}</div>
-								</template>
-							</N8nTooltip>
-						</button>
+							</template>
+						</AgentTriggerListItem>
 					</template>
 				</AgentChatChip>
-				<div v-if="isN8nChat(channel)" :class="$style.actions">
-					<N8nSwitch
-						:model-value="channel.connected"
-						:disabled="props.disabled || props.removingChannel"
-						:aria-label="
-							i18n.baseText(
-								channel.connected
-									? 'agents.channels.n8nChat.makeUnavailable'
-									: 'agents.channels.n8nChat.makeAvailable',
-							)
-						"
-						data-testid="agent-triggers-channel-toggle"
-						@update:model-value="emit('toggle-channel', { type: channel.type, enabled: $event })"
-					/>
-				</div>
 			</li>
 
-			<li v-for="task in taskRows" :key="task.id" :class="$style.row">
-				<button
-					type="button"
-					:class="[
-						$style.item,
-						$style.button,
-						{ [$style.deactivated]: !task.enabled, [$style.invalid]: task.invalid },
-					]"
+			<li v-for="task in taskRows" :key="task.id">
+				<AgentTriggerListItem
+					icon="clock"
+					:title="scheduleTitle(task)"
+					:source="scheduleSource(task)"
+					:alert="taskAlert(task)"
 					:disabled="props.disabled || removingTaskId === task.id"
+					:class="{ [$style.deactivated]: !task.enabled }"
 					data-testid="agent-triggers-schedule"
 					@click="emit('open-task', task)"
 				>
-					<N8nIcon icon="clock" :size="16" :class="$style.icon" />
-					<span :class="$style.text">
-						<N8nText :class="$style.title" size="medium" bold color="text-dark">
-							{{ scheduleTitle(task) }}
-						</N8nText>
-						<N8nText :class="$style.source" size="medium" bold color="text-light">
-							{{ scheduleSource(task) }}
-						</N8nText>
-					</span>
-					<N8nTooltip v-if="task.enabled && task.invalid" placement="top">
-						<N8nIcon icon="triangle-alert" :size="14" :class="$style.errorIcon" />
-						<template #content>
-							<div v-for="reason in task.invalidReasons" :key="reason">{{ reason }}</div>
-						</template>
-					</N8nTooltip>
-				</button>
-				<div :class="$style.actions">
-					<N8nSwitch
-						:model-value="task.enabled"
-						:disabled="props.disabled || removingTaskId !== null"
-						:aria-label="
-							i18n.baseText(
-								task.enabled
-									? 'agents.builder.contextMenu.deactivate'
-									: 'agents.builder.contextMenu.activate',
-							)
-						"
-						data-testid="agent-triggers-schedule-toggle"
-						@update:model-value="toggleTask(task, $event)"
-					/>
-				</div>
+					<template #end>
+						<N8nSwitch
+							:model-value="task.enabled"
+							:disabled="props.disabled || removingTaskId !== null"
+							:aria-label="
+								i18n.baseText(
+									task.enabled
+										? 'agents.builder.contextMenu.deactivate'
+										: 'agents.builder.contextMenu.activate',
+								)
+							"
+							data-testid="agent-triggers-schedule-toggle"
+							@update:model-value="toggleTask(task, $event)"
+						/>
+					</template>
+				</AgentTriggerListItem>
 			</li>
 
-			<li v-if="taskErrorMessage" :class="$style.item">
+			<li v-if="taskErrorMessage" :class="$style.message">
 				<N8nText size="small" :class="$style.error">{{ taskErrorMessage }}</N8nText>
 			</li>
 
-			<li v-if="stackWorkflowCallers" :class="[$style.item, $style.stackedRow]">
-				<N8nIcon icon="workflow" :size="16" :class="$style.icon" />
-				<span :class="$style.text">
-					<N8nText :class="$style.title" size="medium" bold color="text-dark">
-						{{ i18n.baseText('agents.builder.triggers.workflow.from') }}
-					</N8nText>
-					<N8nHoverCard
-						v-model:open="isWorkflowCallersListOpen"
-						:open-delay="200"
-						:close-delay="100"
-						side="bottom"
-						align="start"
-						max-width="20rem"
-						max-height="15rem"
-						enable-scrolling
-					>
-						<template #trigger>
-							<!-- A button, so a click or the keyboard also opens the list. -->
-							<button
-								type="button"
-								:class="$style.stackTrigger"
-								aria-haspopup="true"
-								:aria-expanded="isWorkflowCallersListOpen"
-								data-testid="agent-triggers-workflow-stack"
-								@click="isWorkflowCallersListOpen = !isWorkflowCallersListOpen"
-							>
-								<N8nText size="medium" bold color="text-dark">
-									{{
-										i18n.baseText('agents.builder.triggers.workflow.count', {
-											adjustToNumber: workflowCallers.length,
-											interpolate: { count: String(workflowCallers.length) },
-										})
-									}}
-								</N8nText>
-							</button>
-						</template>
-						<template #content="{ close }">
-							<ul :class="$style.stackList" data-testid="agent-triggers-workflow-stack-list">
-								<li v-for="workflowCaller in workflowCallers" :key="workflowCaller.workflowId">
-									<button
-										type="button"
-										:class="[
-											$style.item,
-											$style.button,
-											{ [$style.deactivated]: !workflowCaller.published },
-										]"
-										:aria-description="
-											workflowCaller.published
-												? undefined
-												: i18n.baseText('agents.builder.triggers.workflow.unpublished')
-										"
-										data-testid="agent-triggers-workflow"
-										@click="
-											openWorkflowCaller(workflowCaller);
-											close();
-										"
+			<li v-if="stackWorkflowCallers">
+				<AgentTriggerListItem
+					as="div"
+					icon="workflow"
+					:source="i18n.baseText('agents.builder.triggers.workflow.source')"
+				>
+					<template #title>
+						<N8nText :class="$style.stackLabel" size="medium" bold color="text-dark">
+							{{ i18n.baseText('agents.builder.triggers.workflow.from') }}
+						</N8nText>
+						<N8nHoverCard
+							v-model:open="isWorkflowCallersListOpen"
+							:open-delay="200"
+							:close-delay="100"
+							side="bottom"
+							align="start"
+							max-width="48rem"
+							max-height="15rem"
+							enable-scrolling
+						>
+							<template #trigger>
+								<button
+									type="button"
+									:class="$style.stackTrigger"
+									aria-haspopup="true"
+									:aria-expanded="isWorkflowCallersListOpen"
+									data-testid="agent-triggers-workflow-stack"
+									@click="isWorkflowCallersListOpen = !isWorkflowCallersListOpen"
+								>
+									<N8nText size="medium" bold color="text-dark">
+										{{
+											i18n.baseText('agents.builder.triggers.workflow.count', {
+												adjustToNumber: workflowCallers.length,
+												interpolate: { count: String(workflowCallers.length) },
+											})
+										}}
+									</N8nText>
+								</button>
+							</template>
+							<template #content="{ close }">
+								<ul :class="$style.stackList" data-testid="agent-triggers-workflow-stack-list">
+									<li
+										v-for="workflowCaller in workflowCallers"
+										:key="workflowCaller.workflowId"
+										:class="$style.workflowRow"
 									>
-										<N8nIcon icon="workflow" :size="16" :class="$style.icon" />
-										<span :class="$style.text">
-											<N8nText :class="$style.title" size="medium" bold color="text-dark">
-												{{ workflowCaller.workflowName }}
-											</N8nText>
-										</span>
-										<N8nIcon
-											icon="square-arrow-out-up-right"
-											:size="14"
-											:class="$style.openIcon"
-											aria-hidden="true"
-										/>
-									</button>
-								</li>
-							</ul>
-						</template>
-					</N8nHoverCard>
-					<N8nText :class="$style.source" size="medium" bold color="text-light">
-						{{ i18n.baseText('agents.builder.triggers.workflow.source') }}
-					</N8nText>
-				</span>
+										<AgentTriggerListItem
+											icon="workflow"
+											:title="workflowCaller.workflowName"
+											:class="{ [$style.deactivated]: !workflowCaller.published }"
+											:aria-description="workflowCallerDescription(workflowCaller)"
+											data-testid="agent-triggers-workflow"
+											@click="
+												openWorkflowCaller(workflowCaller);
+												close();
+											"
+										>
+											<template #end>
+												<N8nIcon
+													icon="square-arrow-out-up-right"
+													:size="14"
+													:class="$style.openIcon"
+													aria-hidden="true"
+												/>
+											</template>
+										</AgentTriggerListItem>
+									</li>
+								</ul>
+							</template>
+						</N8nHoverCard>
+					</template>
+				</AgentTriggerListItem>
 			</li>
 
 			<template v-else>
 				<li
 					v-for="workflowCaller in workflowCallers"
 					:key="workflowCaller.workflowId"
-					:class="$style.row"
+					:class="$style.workflowRow"
 				>
-					<button
-						type="button"
-						:class="[
-							$style.item,
-							$style.button,
-							{ [$style.deactivated]: !workflowCaller.published },
-						]"
-						:aria-description="
-							workflowCaller.published
-								? undefined
-								: i18n.baseText('agents.builder.triggers.workflow.unpublished')
+					<AgentTriggerListItem
+						icon="workflow"
+						:title="
+							i18n.baseText('agents.builder.triggers.workflow.title', {
+								interpolate: { workflow: workflowCaller.workflowName },
+							})
 						"
+						:source="i18n.baseText('agents.builder.triggers.workflow.source')"
+						:class="{ [$style.deactivated]: !workflowCaller.published }"
+						:aria-description="workflowCallerDescription(workflowCaller)"
 						data-testid="agent-triggers-workflow"
 						@click="openWorkflowCaller(workflowCaller)"
 					>
-						<N8nIcon icon="workflow" :size="16" :class="$style.icon" />
-						<span :class="$style.text">
-							<N8nText :class="$style.title" size="medium" bold color="text-dark">
-								{{
-									i18n.baseText('agents.builder.triggers.workflow.title', {
-										interpolate: { workflow: workflowCaller.workflowName },
-									})
-								}}
-							</N8nText>
-							<N8nText :class="$style.source" size="medium" bold color="text-light">
-								{{ i18n.baseText('agents.builder.triggers.workflow.source') }}
-							</N8nText>
-						</span>
-						<N8nIcon
-							icon="square-arrow-out-up-right"
-							:size="14"
-							:class="$style.openIcon"
-							aria-hidden="true"
-							data-testid="agent-triggers-workflow-open-icon"
-						/>
-					</button>
+						<template #end>
+							<N8nIcon
+								icon="square-arrow-out-up-right"
+								:size="14"
+								:class="$style.openIcon"
+								aria-hidden="true"
+								data-testid="agent-triggers-workflow-open-icon"
+							/>
+						</template>
+					</AgentTriggerListItem>
 				</li>
 			</template>
 
-			<li v-if="workflowCallersErrorMessage" :class="$style.item">
+			<li v-if="workflowCallersErrorMessage" :class="$style.message">
 				<N8nText size="small" :class="$style.error">{{ workflowCallersErrorMessage }}</N8nText>
 			</li>
 		</ul>
@@ -491,7 +443,6 @@ defineExpose({ reloadTasks });
 
 <style module lang="scss">
 @use '@n8n/design-system/css/mixins/_focus.scss' as focus;
-@use '@n8n/design-system/css/mixins/utils';
 
 .container {
 	display: flex;
@@ -512,47 +463,12 @@ defineExpose({ reloadTasks });
 	margin-block-start: calc(-1 * var(--spacing--2xs));
 }
 
-.item {
+/** A load error line, aligned with the row content. */
+.message {
 	display: flex;
 	align-items: center;
-	gap: var(--spacing--2xs);
-	width: 100%;
 	height: var(--height--md);
 	padding: 0 var(--spacing--xs);
-	border-radius: var(--radius);
-	text-align: left;
-	user-select: none;
-}
-
-.row {
-	position: relative;
-}
-
-.actions {
-	position: absolute;
-	inset-block: 0;
-	inset-inline-end: var(--spacing--xs);
-	display: flex;
-	align-items: center;
-}
-
-.button {
-	border: none;
-	background: transparent;
-	cursor: pointer;
-
-	&:not(:disabled):hover {
-		background-color: var(--background--hover);
-	}
-
-	&:focus-visible {
-		@include focus.focus-ring;
-	}
-
-	&:disabled {
-		cursor: not-allowed;
-		opacity: 0.6;
-	}
 }
 
 /** Matches the labelled add button of AgentChipRow */
@@ -572,38 +488,12 @@ defineExpose({ reloadTasks });
 	}
 }
 
-.icon {
-	flex-shrink: 0;
-}
-
-.text {
-	display: flex;
-	flex: 1;
-	gap: var(--spacing--4xs);
-	min-width: 0;
-	overflow: hidden;
-}
-
-.title,
-.source {
-	@include utils.utils-ellipsis;
-}
-
-.title {
-	min-width: 0;
-}
-
-.source {
-	flex-shrink: 0;
-}
-
 .deactivated {
-	opacity: 0.5;
+	--trigger-list-item--opacity: 0.5;
 }
 
-.stackedRow {
-	/** Only the count opens the list, so the row itself has no hover state. */
-	cursor: default;
+.stackLabel {
+	flex-shrink: 0;
 }
 
 .stackTrigger {
@@ -629,25 +519,18 @@ defineExpose({ reloadTasks });
 }
 
 /** Shows that the row opens in a new tab. Hidden until hover or keyboard focus. */
+.workflowRow {
+	--trigger-list-item--end-width: var(--spacing--sm);
+}
+
 .openIcon {
-	flex-shrink: 0;
 	color: var(--text-color--subtler);
 	opacity: 0;
 
-	.button:hover &,
-	.button:focus-visible & {
+	.workflowRow:hover &,
+	.workflowRow:focus-within & {
 		opacity: 1;
 	}
-}
-
-.invalid .title {
-	/** Overrides the N8nText color for rows with errors. */
-	color: var(--color--danger);
-}
-
-.warningIcon {
-	flex-shrink: 0;
-	color: var(--color--warning);
 }
 
 .liveDot {
@@ -656,11 +539,6 @@ defineExpose({ reloadTasks });
 	block-size: var(--spacing--3xs);
 	border-radius: 50%;
 	background-color: var(--color--success);
-}
-
-.errorIcon {
-	flex-shrink: 0;
-	color: var(--color--danger);
 }
 
 .error {

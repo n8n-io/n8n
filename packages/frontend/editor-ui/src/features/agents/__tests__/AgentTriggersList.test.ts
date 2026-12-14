@@ -213,7 +213,7 @@ describe('AgentTriggersList', () => {
 				],
 			});
 
-			expect(wrapper.findAll('[data-testid="agent-triggers-channel-alert"]')).toHaveLength(1);
+			expect(wrapper.findAll('[data-testid="agent-trigger-list-item-alert"]')).toHaveLength(1);
 		});
 	});
 
