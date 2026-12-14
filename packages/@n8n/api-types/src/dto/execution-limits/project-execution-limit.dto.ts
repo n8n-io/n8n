@@ -51,7 +51,9 @@ const putProjectExecutionLimitSchema = z.discriminatedUnion('source', [
 			}),
 		})
 		.strict()
-		.openapi({ description: 'Limits for this project only.' }),
+		.openapi('PutProjectExecutionLimitFromProject', {
+			description: 'Limits for this project only.',
+		}),
 	z
 		.object({
 			source: z.literal('policy'),
@@ -61,7 +63,7 @@ const putProjectExecutionLimitSchema = z.discriminatedUnion('source', [
 			}),
 		})
 		.strict()
-		.openapi({ description: 'A named policy.' }),
+		.openapi('PutProjectExecutionLimitFromPolicy', { description: 'A named policy.' }),
 ]);
 
 /** `source: project` sets limits for this project only, `source: policy` gives it a named policy. */
