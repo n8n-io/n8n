@@ -12,6 +12,7 @@ const ensureLoadedMock = vi.fn();
 const selectCredentialMock = vi.fn();
 const fetchUsableCredentialsMock = vi.fn();
 const getVerifiedModelsMock = vi.fn();
+const loadVerifiedModelsMock = vi.fn();
 // Reactive holder mirroring the real composable, whose verified-default cache
 // is a ref that updates when the backend response lands — watch getters that
 // call the mock must re-run when tests change the value.
@@ -177,6 +178,7 @@ vi.mock('../composables/useModelCatalog', () => ({
 		}),
 		getDefaultModelForPicker: getDefaultModelForPickerMock,
 		getVerifiedModels: getVerifiedModelsMock,
+		loadVerifiedModels: loadVerifiedModelsMock,
 		isLoading: ref(false),
 	}),
 }));
@@ -234,10 +236,11 @@ vi.mock('../components/model-picker/AgentModelPicker.vue', () => ({
 			defaultModelKey: { type: null, default: undefined },
 			canCreateCredential: { type: Boolean, default: false },
 			projectId: { type: null, default: undefined },
+			onCredentialCreated: { type: Function, default: undefined },
 			isLoading: { type: Boolean, default: false },
 			disabled: { type: Boolean, default: false },
 		},
-		emits: ['change', 'select-credential', 'credential-created'],
+		emits: ['change', 'select-credential'],
 	},
 }));
 
@@ -912,7 +915,7 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		expect(wrapper.emitted('update:config')?.at(-1)?.[0]).toEqual({ credential: 'credential-2' });
 	});
 
-	it('fetches the credentials, then saves a credential that the user creates in the picker', async () => {
+	it('fetches the credentials, saves a credential that the user creates in the picker, then loads its models', async () => {
 		pickerFlag.value = true;
 		let finishFetch = () => {};
 		fetchUsableCredentialsMock.mockReturnValueOnce(
@@ -920,12 +923,21 @@ describe('AgentInfoPanel with the model picker flag', () => {
 				finishFetch = resolve;
 			}),
 		);
+		let finishModels = () => {};
+		loadVerifiedModelsMock.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				finishModels = resolve;
+			}),
+		);
 		const wrapper = mountModelPanel(config);
 		const picker = wrapper.findComponent({ name: 'AgentModelPicker' });
 		expect(picker.props('canCreateCredential')).toBe(true);
 		expect(picker.props('projectId')).toBe('project-1');
 
-		picker.vm.$emit('credential-created', 'anthropic', 'credential-3');
+		let done = false;
+		void picker
+			.props('onCredentialCreated')('anthropic', 'credential-3')
+			.then(() => (done = true));
 		await flushPromises();
 
 		expect(fetchUsableCredentialsMock).toHaveBeenCalledWith({
@@ -940,16 +952,23 @@ describe('AgentInfoPanel with the model picker flag', () => {
 
 		expect(selectCredentialMock).toHaveBeenCalledExactlyOnceWith('anthropic', 'credential-3');
 		expect(wrapper.emitted('update:config')?.at(-1)?.[0]).toEqual({ credential: 'credential-3' });
+		// The picker waits until the credential's own models arrive.
+		expect(loadVerifiedModelsMock).toHaveBeenCalledWith('anthropic', 'credential-3');
+		expect(done).toBe(false);
+
+		finishModels();
+		await flushPromises();
+		expect(done).toBe(true);
 	});
 
 	it('saves a credential that the user creates for an Ollama model of the agent', async () => {
 		pickerFlag.value = true;
 		const wrapper = mountModelPanel({ ...config, model: 'ollama/gemma4:latest' });
 
-		wrapper
-			.findComponent({ name: 'AgentModelPicker' })
-			.vm.$emit('credential-created', 'ollama', 'ollama-3');
-		await flushPromises();
+		await wrapper.findComponent({ name: 'AgentModelPicker' }).props('onCredentialCreated')(
+			'ollama',
+			'ollama-3',
+		);
 
 		expect(selectCredentialMock).toHaveBeenCalledExactlyOnceWith('ollama', 'ollama-3');
 		expect(wrapper.emitted('update:config')?.at(-1)?.[0]).toEqual({ credential: 'ollama-3' });

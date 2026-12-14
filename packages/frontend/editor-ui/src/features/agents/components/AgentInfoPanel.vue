@@ -83,6 +83,7 @@ const {
 	getModelsForPicker,
 	getDefaultModelForPicker,
 	getVerifiedModels,
+	loadVerifiedModels,
 	isLoading,
 } = useModelCatalog();
 
@@ -389,8 +390,10 @@ async function onCredentialCreated(provider: AgentModelProvider, credentialId: s
 	} catch (error) {
 		showError(error, i18n.baseText('agents.builder.credentials.refreshError'));
 	}
-	// Not onSelectCredential: it only stages an Ollama credential, and the picker is closed by now.
+	// Not onSelectCredential: it only stages an Ollama credential.
 	applyCredential(provider, credentialId);
+	// The picker waits for this, so it does not show the public list first and then swap it.
+	await loadVerifiedModels(provider, credentialId);
 }
 
 const instructions = ref(props.config?.instructions ?? '');

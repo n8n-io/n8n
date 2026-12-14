@@ -94,6 +94,14 @@ const props = withDefaults(
 		canCreateCredential?: boolean;
 		/** The project that gets a new credential. */
 		projectId?: string;
+		/**
+		 * The user created a credential, and it passed its test. The form stays busy until the
+		 * returned promise settles, so the list shows the credential's own models at once.
+		 */
+		onCredentialCreated?: (
+			provider: AgentModelProvider,
+			credentialId: string,
+		) => Promise<void> | void;
 		isLoading?: boolean;
 		disabled?: boolean;
 	}>(),
@@ -106,6 +114,7 @@ const props = withDefaults(
 		defaultModelKey: undefined,
 		canCreateCredential: false,
 		projectId: undefined,
+		onCredentialCreated: undefined,
 		isLoading: false,
 		disabled: false,
 	},
@@ -114,8 +123,6 @@ const props = withDefaults(
 const emit = defineEmits<{
 	change: [selection: AgentModelSelection];
 	selectCredential: [provider: AgentModelProvider, credentialId: string];
-	/** The user created a credential, and it passed its test. */
-	credentialCreated: [provider: AgentModelProvider, credentialId: string];
 }>();
 
 const i18n = useI18n();
@@ -378,10 +385,20 @@ const dialogTitle = computed(() => {
 		: i18n.baseText('agents.modelSelector.configureCredentials');
 });
 
-function onCredentialCreated(credential: ICredentialsResponse) {
+const finishingCredential = ref(false);
+const credentialBusy = computed(
+	() => (credentialForm.value?.isSaving ?? false) || finishingCredential.value,
+);
+
+async function finishCredential(credential: ICredentialsResponse) {
 	const flow = credentialFlow.value;
 	if (!flow?.provider) return;
-	emit('credentialCreated', flow.provider, credential.id);
+	finishingCredential.value = true;
+	try {
+		await props.onCredentialCreated?.(flow.provider, credential.id);
+	} finally {
+		finishingCredential.value = false;
+	}
 	credentialFlow.value = null;
 	if (flow.returnStep) step.value = flow.returnStep;
 	else open.value = false;
@@ -478,7 +495,7 @@ defineExpose({ open: openPicker });
 			:title="dialogTitle"
 			:show-back="canGoBack"
 			:show-footer="step === 'credential' && Boolean(credentialProvider)"
-			:busy="credentialForm?.isSaving ?? false"
+			:busy="credentialBusy"
 			data-testid="agent-model-picker-modal"
 			@update:open="open = $event"
 			@back="goBack"
@@ -514,7 +531,7 @@ defineExpose({ open: openPicker });
 					:key="credentialProvider"
 					:provider="credentialProvider"
 					:project-id="props.projectId"
-					@created="onCredentialCreated"
+					@created="finishCredential"
 				/>
 				<div v-else :class="$style.providerChoice">
 					<N8nInput
@@ -699,7 +716,7 @@ defineExpose({ open: openPicker });
 			<template v-if="step === 'credential' && credentialProvider" #footerActions>
 				<N8nButton
 					variant="solid"
-					:loading="credentialForm?.isSaving ?? false"
+					:loading="credentialBusy"
 					data-testid="agent-model-picker-credential-save"
 					@click="credentialForm?.save()"
 				>

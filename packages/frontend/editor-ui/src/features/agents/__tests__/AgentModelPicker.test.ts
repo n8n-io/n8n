@@ -367,8 +367,21 @@ describe('AgentModelPicker', () => {
 
 	it('should create a credential for a provider that the user chooses, then show the models again', async () => {
 		const user = userEvent.setup();
-		const { emitted } = renderComponent({
-			props: { models: [], selected: null, canCreateCredential: true, projectId: 'project-1' },
+		let finishCreated = () => {};
+		const onCredentialCreated = vi.fn(
+			async () =>
+				await new Promise<void>((resolve) => {
+					finishCreated = resolve;
+				}),
+		);
+		renderComponent({
+			props: {
+				models: [],
+				selected: null,
+				canCreateCredential: true,
+				projectId: 'project-1',
+				onCredentialCreated,
+			},
 		});
 
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));
@@ -384,19 +397,30 @@ describe('AgentModelPicker', () => {
 
 		await user.click(within(dialog).getByTestId('agent-model-picker-credential-save'));
 
-		expect(emitted('credentialCreated')).toEqual([['anthropic', 'new-anthropic']]);
-		expect(within(dialog).getByTestId('agent-model-picker-empty')).toBeVisible();
+		expect(onCredentialCreated).toHaveBeenCalledExactlyOnceWith('anthropic', 'new-anthropic');
+		// The form stays busy until the new credential's models have loaded.
+		expect(within(dialog).getByTestId('credential-form')).toBeVisible();
+		expect(within(dialog).getByTestId('agent-model-picker-credential-save')).toBeDisabled();
+
+		expect(within(dialog).getByTestId('agent-model-picker-empty')).not.toBeVisible();
+
+		finishCreated();
+		await waitFor(() =>
+			expect(within(dialog).getByTestId('agent-model-picker-empty')).toBeVisible(),
+		);
 	});
 
 	it('should create a credential for the provider of the selected model from the trigger', async () => {
 		const user = userEvent.setup();
-		const { emitted } = renderComponent({
+		const onCredentialCreated = vi.fn();
+		renderComponent({
 			props: {
 				models,
 				selected: option('openai', { id: 'gpt-mini' }),
 				credentialName: 'Gateway credits',
 				providers,
 				canCreateCredential: true,
+				onCredentialCreated,
 			},
 		});
 
@@ -407,7 +431,7 @@ describe('AgentModelPicker', () => {
 
 		await user.click(within(dialog).getByTestId('agent-model-picker-credential-save'));
 
-		expect(emitted('credentialCreated')).toEqual([['openai', 'new-openai']]);
+		expect(onCredentialCreated).toHaveBeenCalledExactlyOnceWith('openai', 'new-openai');
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 	});
 

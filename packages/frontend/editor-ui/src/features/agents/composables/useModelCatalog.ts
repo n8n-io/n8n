@@ -35,7 +35,7 @@ const verifiedDefaultModelsByKey = ref<Record<string, string | null>>({});
 // "couldn't load" rather than "no models available".
 const unavailableByKey = ref<Record<string, boolean>>({});
 const unavailableReasonByKey = ref<Record<string, AgentModelsUnavailableReason | undefined>>({});
-const verifiedFetchesInFlight = new Set<string>();
+const verifiedFetchesInFlight = new Map<string, Promise<void>>();
 const verificationStatusByKey = ref<Record<string, 'loading' | 'resolved' | 'failed'>>({});
 
 function createEmptyModelsResponse(): AgentModelsByProvider {
@@ -136,9 +136,13 @@ export function useModelCatalog() {
 		const key = `${projectId}|${provider}|${providerCredentialId}`;
 		if (key in verifiedModelsByKey.value || verifiedFetchesInFlight.has(key)) return;
 
-		verifiedFetchesInFlight.add(key);
 		verificationStatusByKey.value = { ...verificationStatusByKey.value, [key]: 'loading' };
-		getProviderModels(rootStore.restApiContext, projectId, provider, providerCredentialId)
+		const request = getProviderModels(
+			rootStore.restApiContext,
+			projectId,
+			provider,
+			providerCredentialId,
+		)
 			.then((result) => {
 				verifiedModelsByKey.value = {
 					...verifiedModelsByKey.value,
@@ -168,6 +172,15 @@ export function useModelCatalog() {
 			.finally(() => {
 				verifiedFetchesInFlight.delete(key);
 			});
+		verifiedFetchesInFlight.set(key, request);
+	}
+
+	/** Loads the provider's list for the credential, and settles when it has arrived or failed. */
+	async function loadVerifiedModels(provider: AgentModelProvider, credentialId: string) {
+		const projectId = activeProjectId.value;
+		if (!projectId) return;
+		ensureVerifiedModels(projectId, provider, credentialId);
+		await verifiedFetchesInFlight.get(`${projectId}|${provider}|${credentialId}`);
 	}
 
 	function getVerificationStatus(
@@ -265,5 +278,6 @@ export function useModelCatalog() {
 		getModelsForPicker,
 		getDefaultModelForPicker,
 		getVerifiedModels,
+		loadVerifiedModels,
 	};
 }
