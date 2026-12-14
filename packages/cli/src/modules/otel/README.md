@@ -37,12 +37,14 @@ Only these tracers export spans:
 
 `OTEL_*` env vars fill in what the n8n settings do not set:
 
-- n8n ignores `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_EXPORTER`,
-  `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER`. `OTEL_PROPAGATORS` applies: see
+- n8n ignores `OTEL_SERVICE_NAME`, `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER` and
+  `OTEL_LOGS_EXPORTER`. The n8n OTel export also ignores `OTEL_TRACES_SAMPLER_ARG`, and logs a
+  warning when it is set. `OTEL_PROPAGATORS` applies: see
   [Outbound propagation](#outbound-propagation).
-- These apply: `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_NODE_RESOURCE_DETECTORS`, the
-  `OTEL_EXPORTER_OTLP_*` certificate, timeout and compression variables, `OTEL_BSP_*`, extra
-  header keys from `OTEL_EXPORTER_OTLP_HEADERS`, and `OTEL_LOG_LEVEL` (default `warn`).
+- These apply: `OTEL_TRACES_SAMPLER` (see [Sampling](#sampling)), `OTEL_RESOURCE_ATTRIBUTES`,
+  `OTEL_NODE_RESOURCE_DETECTORS`, the `OTEL_EXPORTER_OTLP_*` certificate, timeout and
+  compression variables, `OTEL_BSP_*`, extra header keys from `OTEL_EXPORTER_OTLP_HEADERS`, and
+  `OTEL_LOG_LEVEL` (default `warn`).
 
 ### Outbound propagation
 
@@ -105,6 +107,53 @@ Both ways obey these rules:
 - **A failure never stops the request.** The request goes out without the headers, and n8n
   logs a warning.
 
+### Sampling
+
+`OTEL_TRACES_SAMPLER` chooses the sampler of the n8n OTel export. The rate is the trace sample
+rate: `N8N_OTEL_TRACES_SAMPLE_RATE` or the saved setting.
+
+| `OTEL_TRACES_SAMPLER`      | Sampler                                                  |
+| -------------------------- | -------------------------------------------------------- |
+| not set                    | `ParentBased(root: TraceIdRatioBased(rate))`, as in 2.47 |
+| `always_on`                | `AlwaysOn`                                               |
+| `always_off`               | `AlwaysOff`                                              |
+| `traceidratio`             | `TraceIdRatioBased(rate)`, as in 2.46                    |
+| `parentbased_always_on`    | `ParentBased(root: AlwaysOn)`                            |
+| `parentbased_always_off`   | `ParentBased(root: AlwaysOff)`                           |
+| `parentbased_traceidratio` | `ParentBased(root: TraceIdRatioBased(rate))`             |
+
+- n8n reads the variable one time at startup, so a change needs a restart. Write the name in
+  lower case and without spaces, as the OTel SDK requires. Set the same value on the main,
+  worker and webhook processes.
+- A change of the sample rate in the settings applies without a restart and keeps the sampler.
+- n8n logs one line at startup in each of these cases:
+  - A value that n8n does not support, such as `jaeger_remote`, `parentbased_jaeger_remote`,
+    `xray` or `ALWAYS_ON`: a warning. n8n then uses the default sampler.
+  - A sampler that does not use a rate, such as `always_on`: an info line that says the sample
+    rate has no effect.
+    The settings page then disables the trace sample rate field.
+  - `OTEL_TRACES_SAMPLER_ARG` is set: a warning that the n8n OTel export ignores it.
+- n8n does not log the messages of the OTel SDK about `OTEL_TRACES_SAMPLER` and
+  `OTEL_TRACES_SAMPLER_ARG`. These messages name a fallback that the n8n OTel export does not
+  use.
+- The same sampler decides which Microsoft Agent 365 spans go to the OTLP endpoint of the n8n
+  settings. When another OTel setup is registered first, n8n applies no sampler.
+
+The variable does not apply to all of n8n. The two tracer providers of `@n8n/agents`
+(`createLangSmithTracer` and `createOtlpTracer`) get no sampler from n8n, so the OTel SDK applies
+`OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` to them with its own rules: the ratio comes
+from `OTEL_TRACES_SAMPLER_ARG`, and a value that the SDK does not support gives
+`parentbased_always_on`. With `always_off`, the n8n Assistant sends no LangSmith traces.
+
+Up to 2.46, the sampler was `TraceIdRatioBased(rate)`. From 2.47.0, it is
+`ParentBased(root: TraceIdRatioBased(rate))`, so the sampled flag of an inbound `traceparent`
+header decides. A webhook call with a `traceparent` that ends in `-00` exports no spans. Set
+`OTEL_TRACES_SAMPLER=always_on` to export a span for each execution.
+
+`always_on` and `traceidratio` ignore the sampled flag of the caller, so a backend can show the
+n8n span without its parent. With the default sampler, the sample rate applies only to calls
+without a `traceparent`.
+
 ### Execution identity
 
 Workflow and node spans carry `n8n.execution.id`, `n8n.workflow.id`, `n8n.workflow.name`,
@@ -161,6 +210,39 @@ baggage that nothing sends. The public API does not return it.
 send the caller baggage as the parent does. Both handle the run the caller started, and both
 already keep the parent's `traceparent`, so a downstream service would otherwise see the trace
 without the entries that explain it.
+
+### Span hierarchy
+
+```mermaid
+graph TD
+  W["workflow.execute"] --> TR["node.execute: Chat Trigger"]
+  W --> A["node.execute: AI Agent"]
+  A --> M["node.execute: Chat Model"]
+  A --> MEM["node.execute: Memory"]
+  A --> MCP["node.execute: MCP Client Tool"]
+  MCP --> S["MCP server spans (traceparent from the tool span)"]
+  W --> N["node.execute: next main node"]
+```
+
+A node span is a child of the span of the node in `taskData.source[0]` when both of these
+are true:
+
+- The node has a non-main connection to that node.
+- The span of that node is open.
+
+Else the node span is a child of `workflow.execute`. This rule covers chat models, memory,
+output parsers and tools, and the tools that AI Agent version 3 runs as engine requests. A main
+node has no non-main connection to its upstream node, so it never nests.
+
+An outbound `traceparent` from a nested tool carries the span of the tool. A sub-workflow still
+parents on the workflow span of its caller.
+
+After a wait or a suspension, an AI Agent version 3 has no span in the new segment. Its later
+tool and model spans are children of `workflow.execute`.
+
+The span map keys node spans by node name. When a run starts while a span of the same node name
+is open, n8n ends the old span with `n8n.node.termination_reason` set to
+`replaced_by_concurrent_run`, so the children of the old span keep an exported parent.
 
 ### Start marker spans
 

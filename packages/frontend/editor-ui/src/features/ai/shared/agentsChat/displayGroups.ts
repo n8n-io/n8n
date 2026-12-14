@@ -60,6 +60,13 @@ export type DisplayGroup =
 			 * the card would fold away while Send stays blocked.
 			 */
 			budgetNotices: NonNullable<AgentsChatMessage['budgetNotices']>;
+			/** Review-failed callouts from every folded message, deduped by code and reason. */
+			guardrailNotices: NonNullable<AgentsChatMessage['guardrailNotices']>;
+			/**
+			 * Model-guardrail stop code from a folded message. A stop can land
+			 * on a tool-only message, and the chat shows the callout on the group.
+			 */
+			guardrailStopCode?: string;
 			/**
 			 * Trailing assistant message in the turn that carries text content.
 			 * Folding it into the same group keeps a single bubble per turn
@@ -215,6 +222,14 @@ function appendToolCalls(existing: ToolCall[], next: ToolCall[]): ToolCall[] {
 	return merged;
 }
 
+/** Keeps the first stop code. A turn records one model-guardrail stop. */
+function keepGuardrailStop(
+	current: string | undefined,
+	next: string | undefined,
+): string | undefined {
+	return current ?? next;
+}
+
 function appendBudgetNotices(
 	existing: NonNullable<AgentsChatMessage['budgetNotices']>,
 	next: AgentsChatMessage['budgetNotices'],
@@ -223,6 +238,20 @@ function appendBudgetNotices(
 	const merged = [...existing];
 	for (const notice of next) {
 		if (!merged.some((item) => item.code === notice.code)) merged.push(notice);
+	}
+	return merged;
+}
+
+function appendGuardrailNotices(
+	existing: NonNullable<AgentsChatMessage['guardrailNotices']>,
+	next: AgentsChatMessage['guardrailNotices'],
+): NonNullable<AgentsChatMessage['guardrailNotices']> {
+	if (!next?.length) return existing;
+	const merged = [...existing];
+	for (const notice of next) {
+		if (!merged.some((item) => item.code === notice.code && item.reason === notice.reason)) {
+			merged.push(notice);
+		}
 	}
 	return merged;
 }
@@ -270,7 +299,8 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 				!getMessageThinkingSegments(message).length &&
 				!getMessageInteractives(message).length &&
 				!message.attachments?.length &&
-				!message.hostEvents?.length
+				!message.hostEvents?.length &&
+				!message.guardrailStopCode
 			)
 				continue;
 		}
@@ -286,6 +316,14 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 					getMessageInteractives(message),
 				);
 				last.budgetNotices = appendBudgetNotices(last.budgetNotices, message.budgetNotices);
+				last.guardrailNotices = appendGuardrailNotices(
+					last.guardrailNotices,
+					message.guardrailNotices,
+				);
+				last.guardrailStopCode = keepGuardrailStop(
+					last.guardrailStopCode,
+					message.guardrailStopCode,
+				);
 				last.awaitingInput = last.interactives.some((payload) => payload.resolvedAt === undefined);
 				last.executionId ??= message.executionId;
 				appendHostEvents(last, message);
@@ -300,6 +338,8 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 				toolCalls: [...(message.toolCalls ?? [])],
 				interactives: getMessageInteractives(message),
 				budgetNotices: appendBudgetNotices([], message.budgetNotices),
+				guardrailNotices: appendGuardrailNotices([], message.guardrailNotices),
+				...(message.guardrailStopCode ? { guardrailStopCode: message.guardrailStopCode } : {}),
 				...(message.executionId ? { executionId: message.executionId } : {}),
 			};
 			appendHostEvents(group, message);
@@ -322,6 +362,14 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 					getMessageInteractives(message),
 				);
 				last.budgetNotices = appendBudgetNotices(last.budgetNotices, message.budgetNotices);
+				last.guardrailNotices = appendGuardrailNotices(
+					last.guardrailNotices,
+					message.guardrailNotices,
+				);
+				last.guardrailStopCode = keepGuardrailStop(
+					last.guardrailStopCode,
+					message.guardrailStopCode,
+				);
 				last.awaitingInput = last.interactives.some((payload) => payload.resolvedAt === undefined);
 				appendHostEvents(last, message);
 				continue;

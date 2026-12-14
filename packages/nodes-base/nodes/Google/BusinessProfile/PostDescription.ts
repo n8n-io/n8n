@@ -7,6 +7,7 @@ import {
 	handleErrorsGetPost,
 	handleErrorsUpdatePost,
 	handlePagination,
+	ignoreHttpStatusErrorsConfig,
 	localPostsPresend,
 	postNamePresend,
 } from './GenericFunctions';
@@ -41,7 +42,7 @@ export const postOperations: INodeProperties[] = [
 					send: { preSend: [postNamePresend] },
 					request: {
 						method: 'DELETE',
-						ignoreHttpStatusErrors: true,
+						ignoreHttpStatusErrors: ignoreHttpStatusErrorsConfig,
 					},
 					output: {
 						postReceive: [handleErrorsDeletePost],
@@ -57,7 +58,7 @@ export const postOperations: INodeProperties[] = [
 					send: { preSend: [postNamePresend] },
 					request: {
 						method: 'GET',
-						ignoreHttpStatusErrors: true,
+						ignoreHttpStatusErrors: ignoreHttpStatusErrorsConfig,
 					},
 					output: {
 						postReceive: [handleErrorsGetPost],
@@ -92,7 +93,7 @@ export const postOperations: INodeProperties[] = [
 					},
 					request: {
 						method: 'PATCH',
-						ignoreHttpStatusErrors: true,
+						ignoreHttpStatusErrors: ignoreHttpStatusErrorsConfig,
 					},
 					output: {
 						postReceive: [handleErrorsUpdatePost],

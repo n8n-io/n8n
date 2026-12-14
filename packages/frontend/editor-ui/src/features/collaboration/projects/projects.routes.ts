@@ -1,5 +1,5 @@
 import type { RouteLocationNormalized, RouteRecordRaw } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useProjectsStore } from './projects.store';
 import { ProjectTypes } from './projects.types';
 import { getResourcePermissions } from '@n8n/permissions';

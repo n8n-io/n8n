@@ -254,6 +254,16 @@ describe('writeEvalResults — agent scenario runs', () => {
 		expect(run).not.toHaveProperty('memoryState');
 	});
 
+	it('records the clock a run pinned on the run row', () => {
+		const pinnedClock = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
+
+		expect(writeAgentRun({ ...agentResult, pinnedClock })).toMatchObject({ pinnedClock });
+	});
+
+	it('leaves pinnedClock off a run on the real clock', () => {
+		expect(writeAgentRun(agentResult)).not.toHaveProperty('pinnedClock');
+	});
+
 	it('records the side-call usage of a run and its priced total', () => {
 		const sideCallUsage = [
 			{

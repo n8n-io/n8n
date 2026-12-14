@@ -1,0 +1,60 @@
+operationId: assignExecutionLimitPolicyProjects
+tags:
+  - ExecutionLimits
+summary: 'Preview: Assign an execution limit policy to projects'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Gives this policy to each team project. It replaces the policy or the project-specific limits that a project has. An unknown project fails the full request with 404, and a personal project with 400.
+
+  Requires the `executionLimit:update` API key scope.
+x-required-scope: executionLimit:update
+parameters:
+  - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
+  - schema:
+      type: string
+      format: uuid
+    required: true
+    description: The ID of the execution limit policy.
+    name: policyId
+    in: path
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          projectIds:
+            type: array
+            items:
+              type: string
+              minLength: 1
+              maxLength: 36
+            minItems: 1
+            maxItems: 100
+            description: The IDs of the team projects. A request accepts at most 100 projects.
+        required:
+          - projectIds
+        additionalProperties: false
+responses:
+  '204':
+    description: Operation successful.
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '422':
+    $ref: ../../../../shared/spec/responses/unprocessableEntity.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

@@ -55,7 +55,7 @@ on:
         description: 'Anthropic model id for the claude MCP build step (injected as ANTHROPIC_MODEL)'
         required: false
         type: string
-        default: 'claude-opus-4-8'
+        default: 'claude-opus-5-5'
       experiment-name:
         description: 'LangSmith experiment name (mcp-baseline refreshes the baseline)'
         required: false
@@ -120,11 +120,13 @@ on:
       build-model:
         description: 'Anthropic model id for the claude MCP build step (injected as ANTHROPIC_MODEL)'
         required: false
-        default: 'claude-opus-4-8'
+        default: 'claude-opus-5-5'
       experiment-name:
         description: 'LangSmith experiment name (set to mcp-baseline to refresh the baseline)'
         required: false
         default: ''
+
+permissions: {}
 
 jobs:
   run-evals:
@@ -140,7 +142,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.branch || github.ref }}
           fetch-depth: 1
@@ -289,15 +291,12 @@ jobs:
           CONCURRENCY="${EVAL_CONCURRENCY:-$((LANES * 2))}"
           echo "Lanes: $LANES | eval concurrency: $CONCURRENCY"
 
-          # Spawn the `claude` build subprocess from an empty directory outside
-          # the checkout. Inheriting the repo cwd would load the repo's Claude
-          # config into the builder (CLAUDE.md/AGENTS.md, .claude/settings.json
-          # with the n8n plugin's skills and hooks) and allow permissionless
-          # reads of repo files — including the eval harness and case corpus.
-          # The MCP config is unaffected: it is staged per lane and pinned with
-          # --strict-mcp-config either way.
-          BUILD_CWD="$RUNNER_TEMP/mcp-build-cwd"
-          mkdir -p "$BUILD_CWD"
+          # Omit --build-cwd so cli/mcp-builder.ts isolates each build attempt in
+          # its own empty temp cwd and CLAUDE_CONFIG_DIR with
+          # CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 and `--tools Read --permission-mode
+          # dontAsk`. This prevents `claude` from loading repo files or config
+          # (CLAUDE.md, AGENTS.md, .claude/settings.json) and prevents shared
+          # `~/.claude` auto-memory from leaking across cases and iterations.
 
           # --dataset + --baseline-prefix keep the MCP cohort isolated from the
           # Instance AI dataset/baseline in LangSmith (both halves required).
@@ -315,7 +314,6 @@ jobs:
             --timeout-ms 1500000
             --dataset mcp-workflow-evals
             --baseline-prefix mcp-baseline-
-            --build-cwd "$BUILD_CWD"
             --verbose
           )
           # LangTracer is the only CI case source (no disk fallback by design).

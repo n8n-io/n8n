@@ -8,6 +8,7 @@ import {
 	N8nEmptyState,
 	N8nIcon,
 	N8nInput,
+	N8nLoading2,
 	N8nSelect2,
 	N8nText,
 	N8nTimeAgo,
@@ -20,6 +21,9 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, useTemplateRef, watch } from 'vue';
 
 import PolicyCountsCell from './PolicyCountsCell.vue';
+import TypeAccessCell from './TypeAccessCell.vue';
+import TypeAccessPicker from './TypeAccessPicker.vue';
+import type { PickedType, TypeAccessColumn } from '../policy-access/useTypeProjectAccess';
 import ProjectPolicyIcon from '../components/ProjectPolicyIcon.vue';
 
 type SetByFilter = 'all' | 'project' | 'instance';
@@ -36,6 +40,8 @@ const INSTANCE_ROW_ID = 'instance';
 const props = defineProps<{
 	projects: ProjectPolicySummary[];
 	instance: ProjectPoliciesResponse['instance'];
+	/** The access column of the picked type. `null` hides the column. */
+	typeAccess: TypeAccessColumn | null;
 }>();
 
 const emit = defineEmits<{
@@ -46,6 +52,9 @@ const emit = defineEmits<{
 
 /** The ids of the selected projects. Only a project with its own policy can be selected. */
 const selection = defineModel<string[]>('selection', { default: () => [] });
+
+/** The type of the access column. The search and the filter of the projects do not change it. */
+const selectedType = defineModel<PickedType | null>('selectedType', { default: null });
 
 const i18n = useI18n();
 const rootStore = useRootStore();
@@ -137,10 +146,21 @@ const headers = computed<Array<TableHeader<OverviewRow>>>(() => {
 		width,
 		resize: false,
 	});
+	const typeAccessColumn = selectedType.value
+		? [
+				{
+					...blank('typeAccess', 220),
+					title: i18n.baseText('typeAvailabilityPolicies.projectsOverview.typeAccess.column', {
+						interpolate: { name: selectedType.value.displayName },
+					}),
+				},
+			]
+		: [];
 	return [
 		blank('select', 40),
 		{ ...column('project', undefined, true), minWidth: 340 },
 		column('setBy', 150, true),
+		...typeAccessColumn,
 		column('nodes', 180),
 		column('credentials', 180),
 		column('updated', 140),
@@ -151,6 +171,15 @@ const headers = computed<Array<TableHeader<OverviewRow>>>(() => {
 /** The effective counts of a project, or the instance counts on the instance row. */
 function countsFor(item: OverviewRow, kind: 'node' | 'credential') {
 	return item.project ? item.project[kind].effective : props.instance[kind];
+}
+
+/** The access of the picked type in a project, or the instance access with no source. */
+function typeAccessOf(item: OverviewRow) {
+	if (!item.project) {
+		return { access: props.typeAccess?.instance };
+	}
+	const entry = props.typeAccess?.projects.get(item.id);
+	return { access: entry?.access, source: entry?.source };
 }
 
 const selectedIds = computed(() => new Set(selection.value));
@@ -246,17 +275,20 @@ function clearSearchAndFilter() {
 					<N8nIcon icon="search" />
 				</template>
 			</N8nInput>
-			<N8nSelect2
-				:model-value="setByFilter"
-				:items="filterOptions"
-				size="large"
-				icon="funnel"
-				align="end"
-				:class="$style.filter"
-				:aria-label="i18n.baseText('typeAvailabilityPolicies.projectsOverview.filter.label')"
-				data-test-id="project-policies-filter"
-				@update:model-value="onFilterChange"
-			/>
+			<div :class="$style.end">
+				<TypeAccessPicker v-model="selectedType" :class="$style.picker" />
+				<N8nSelect2
+					:model-value="setByFilter"
+					:items="filterOptions"
+					size="large"
+					:icon="{ type: 'icon', value: 'funnel' }"
+					align="end"
+					:class="$style.filter"
+					:aria-label="i18n.baseText('typeAvailabilityPolicies.projectsOverview.filter.label')"
+					data-test-id="project-policies-filter"
+					@update:model-value="onFilterChange"
+				/>
+			</div>
 		</div>
 		<N8nDataTableServer
 			v-model:sort-by="sortBy"
@@ -325,6 +357,19 @@ function clearSearchAndFilter() {
 						{{ i18n.baseText('typeAvailabilityPolicies.projectsOverview.setBy.instance') }}
 					</N8nText>
 				</div>
+			</template>
+			<template #[`item.typeAccess`]="{ item }">
+				<template v-if="typeAccess">
+					<N8nLoading2 v-if="typeAccess.state === 'loading'" variant="p" :rows="1" />
+					<N8nText
+						v-else-if="typeAccess.state === 'failed' && !item.project"
+						color="danger"
+						data-test-id="project-policies-type-access-error"
+					>
+						{{ i18n.baseText('typeAvailabilityPolicies.projectsOverview.typeAccess.error') }}
+					</N8nText>
+					<TypeAccessCell v-else v-bind="typeAccessOf(item)" />
+				</template>
 			</template>
 			<template #[`item.nodes`]="{ item }">
 				<PolicyCountsCell v-bind="countsFor(item, 'node')" />
@@ -416,10 +461,21 @@ function clearSearchAndFilter() {
 	flex-shrink: 0;
 }
 
+.end {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--xs);
+	margin-inline-start: auto;
+}
+
+.picker {
+	/* No width token fits; this matches the picker of the design. */
+	width: 320px;
+}
+
 .filter {
 	/* No width token fits; this matches the filter of the instance policy table. */
 	width: 232px;
-	margin-inline-start: auto;
 }
 
 .row {

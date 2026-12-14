@@ -32,9 +32,11 @@ import MistralIcon from '../assets/client-icons/mistral.svg?component';
 import OpenAiIcon from '../assets/client-icons/openai.svg?component';
 import VsCodeIcon from '../assets/client-icons/vscode.svg?component';
 
-const CLIENT_CLICKED =
+const SHARE_PAGE_CLICKED =
 	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE;
-type ClientClickProps = InferTelemetryProps<typeof CLIENT_CLICKED>;
+const CONNECT_MODAL_CLICKED =
+	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_IN_CUSTOM_MCP_SERVER_CONNECT_MODAL;
+type ClientClickMethod = InferTelemetryProps<typeof CONNECT_MODAL_CLICKED>['method'];
 
 const ICONS: Record<McpClientId, Component> = {
 	'claude-code': ClaudeIcon,
@@ -49,9 +51,19 @@ const ICONS: Record<McpClientId, Component> = {
 	vscode: VsCodeIcon,
 };
 
-const props = defineProps<{
-	server: { id: string; name: string; slug: string; serverUrl: string };
-	surface: ClientClickProps['surface'];
+const props = withDefaults(
+	defineProps<{
+		server: { id: string; name: string; slug: string; serverUrl: string };
+		surface: 'share_page' | 'connect_modal';
+		signedIn?: boolean;
+	}>(),
+	{
+		signedIn: true,
+	},
+);
+
+const emit = defineEmits<{
+	publicClick: [payload: { client: McpClientId; method: ClientClickMethod }];
 }>();
 
 const i18n = useI18n();
@@ -155,12 +167,24 @@ const configDescription = computed(() => {
 	});
 });
 
-function track(client: McpClientId, method: ClientClickProps['method']) {
-	telemetry.track(CLIENT_CLICKED, {
+function track(client: McpClientId, method: ClientClickMethod) {
+	if (props.surface === 'connect_modal') {
+		telemetry.track(CONNECT_MODAL_CLICKED, {
+			server_id: props.server.id,
+			client,
+			method,
+		});
+		return;
+	}
+	if (!props.signedIn) {
+		emit('publicClick', { client, method });
+		return;
+	}
+	telemetry.track(SHARE_PAGE_CLICKED, {
 		server_id: props.server.id,
 		client,
 		method,
-		surface: props.surface,
+		signed_in: true,
 	});
 }
 </script>

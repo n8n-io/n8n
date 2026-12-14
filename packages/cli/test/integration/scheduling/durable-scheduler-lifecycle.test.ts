@@ -6,7 +6,6 @@ import { DataSource, ScheduledJobRepository, ScheduledTaskRepository } from '@n8
 import { Container } from '@n8n/di';
 import type { ClaimedTask } from '@n8n/scheduler';
 import type { InstanceSettings } from 'n8n-core';
-import { Tracing } from 'n8n-core';
 
 import { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
 import { AgentScheduledJobOwner } from '@/scheduling/agent-scheduled-job-owner';
@@ -77,7 +76,6 @@ describe('durable scheduler process lifecycle and flag gating', () => {
 			taskRepo,
 			instanceSettings,
 			globalConfig,
-			Container.get(Tracing),
 			Container.get(ScheduleTriggerTaskHandler),
 			Container.get(PollTriggerTaskHandler),
 			Container.get(PrometheusSchedulerMetricsService),

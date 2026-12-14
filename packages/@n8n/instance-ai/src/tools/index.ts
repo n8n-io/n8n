@@ -209,14 +209,11 @@ function getOrchestratorDomainToolFactories(
 			DOMAIN_TOOL_IDS.BUILD_WORKFLOW,
 			() => loadBuildWorkflowTool().createBuildWorkflowTool(context),
 		],
-	];
-
-	if (context.credentialDescriptionsEnabled === true) {
-		tools.push([
+		[
 			DOMAIN_TOOL_IDS.UPDATE_CREDENTIAL_DESCRIPTION,
 			() => loadCredentialsTool().createUpdateCredentialDescriptionTool(context),
-		]);
-	}
+		],
+	];
 
 	// Onboarding threads only: the tool ends the flow the host seeded, and the frontend restores
 	// the chat chrome when it sees the call.

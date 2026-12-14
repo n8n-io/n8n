@@ -12,15 +12,31 @@ export const convertToDisplayDateComponents = (
 	return { date, time };
 };
 
-export function convertToDisplayDate(fullDate: Date | string | number): {
+function formatShortTimeZone(date: Date): string {
+	return (
+		new Intl.DateTimeFormat('en', { timeZoneName: 'short' })
+			.formatToParts(date)
+			.find((part) => part.type === 'timeZoneName')?.value ?? ''
+	);
+}
+
+export function convertToDisplayDate(
+	fullDate: Date | string | number,
+	options?: { includeTimeZone?: boolean },
+): {
 	date: string;
 	time: string;
 } {
+	const parsedDate = fullDate || fullDate === 0 ? new Date(fullDate) : new Date();
 	const mask = `mmm d${
-		new Date(fullDate).getFullYear() === new Date().getFullYear() ? '' : ', yyyy'
+		parsedDate.getFullYear() === new Date().getFullYear() ? '' : ', yyyy'
 	}#HH:MM:ss`;
-	const formattedDate = dateformat(fullDate, mask);
+	const formattedDate = dateformat(parsedDate, mask);
 	const [date, time] = formattedDate.split('#');
+	if (options?.includeTimeZone) {
+		const timeZone = formatShortTimeZone(parsedDate);
+		return { date, time: timeZone ? `${time} ${timeZone}` : time };
+	}
 	return { date, time };
 }
 

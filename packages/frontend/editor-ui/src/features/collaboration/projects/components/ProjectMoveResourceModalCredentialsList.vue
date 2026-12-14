@@ -5,7 +5,7 @@ import type {
 	IUsedCredential,
 } from '@/features/credentials/credentials.types';
 import { getResourcePermissions } from '@n8n/permissions';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 const props = withDefaults(
 	defineProps<{

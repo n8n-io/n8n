@@ -60,6 +60,134 @@ describe('dataTable', () => {
 		await dataTableService.deleteDataTableAll();
 	});
 
+	describe('CSV export', () => {
+		it('streams keyset pages and excludes rows inserted after export starts', async () => {
+			const { id: dataTableId } = await dataTableService.createDataTable(project1.id, {
+				name: 'CSV export',
+				columns: [{ name: 'value', type: 'string' }],
+			});
+			const rows = Array.from({ length: 205 }, (_, index) => ({ value: `row-${index + 1}` }));
+			const ids = await dataTableService.insertRows(dataTableId, project1.id, rows, 'id');
+			await dataTableService.deleteRows(dataTableId, project1.id, {
+				filter: {
+					type: 'or',
+					filters: [
+						{ columnName: 'id', condition: 'eq', value: ids[2].id },
+						{ columnName: 'id', condition: 'eq', value: ids[103].id },
+					],
+				},
+			});
+
+			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, project1.id);
+			await dataTableService.insertRows(dataTableId, project1.id, [{ value: 'late-row' }], 'id');
+
+			const chunks: Buffer[] = [];
+			for await (const chunk of csvStream) chunks.push(Buffer.from(chunk));
+			const csv = Buffer.concat(chunks).toString('utf8');
+			const lines = csv.replace(/^\uFEFF/, '').split('\n');
+
+			expect(lines).toHaveLength(204);
+			expect(lines[0]).toBe('id,value,createdAt,updatedAt');
+			expect(lines[1]).toMatch(/^1,row-1,/);
+			expect(lines[3]).toMatch(/^4,row-4,/);
+			expect(csv).not.toContain('late-row');
+		});
+
+		it('excludes a row that reuses the ID of a deleted top row', async () => {
+			const { id: dataTableId } = await dataTableService.createDataTable(project1.id, {
+				name: 'CSV export id reuse',
+				columns: [{ name: 'value', type: 'string' }],
+			});
+			const rows = Array.from({ length: 5 }, (_, index) => ({ value: `row-${index + 1}` }));
+			const ids = await dataTableService.insertRows(dataTableId, project1.id, rows, 'id');
+
+			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, project1.id);
+			await dataTableService.deleteRows(dataTableId, project1.id, {
+				filter: {
+					type: 'and',
+					filters: [{ columnName: 'id', condition: 'eq', value: ids[4].id }],
+				},
+			});
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			await dataTableService.insertRows(
+				dataTableId,
+				project1.id,
+				[{ value: 'reused-id-row' }],
+				'id',
+			);
+
+			const chunks: Buffer[] = [];
+			for await (const chunk of csvStream) chunks.push(Buffer.from(chunk));
+			const csv = Buffer.concat(chunks).toString('utf8');
+			const lines = csv.replace(/^\uFEFF/, '').split('\n');
+
+			expect(csv).not.toContain('reused-id-row');
+			expect(csv).not.toContain('row-5');
+			expect(lines).toHaveLength(5);
+		});
+
+		it('ends the stream with an error when a column is dropped during the export', async () => {
+			const { id: dataTableId, columns } = await dataTableService.createDataTable(project1.id, {
+				name: 'CSV export dropped column',
+				columns: [
+					{ name: 'keep', type: 'string' },
+					{ name: 'drop', type: 'string' },
+				],
+			});
+			const rows = Array.from({ length: 3 }, (_, index) => ({
+				keep: `keep-${index + 1}`,
+				drop: `drop-${index + 1}`,
+			}));
+			await dataTableService.insertRows(dataTableId, project1.id, rows, 'id');
+
+			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, project1.id);
+			const dropColumn = columns.find((column) => column.name === 'drop');
+			await dataTableService.deleteColumn(dataTableId, project1.id, dropColumn!.id);
+
+			const chunks: Buffer[] = [];
+			const consume = async () => {
+				for await (const chunk of csvStream) chunks.push(Buffer.from(chunk));
+			};
+
+			await expect(consume()).rejects.toThrow();
+			expect(chunks.map((chunk) => chunk.toString('utf8'))).toEqual([
+				'\uFEFFid,keep,drop,createdAt,updatedAt',
+			]);
+		});
+
+		it('exports timestamps as UTC when the process timezone is not UTC', async () => {
+			const previousTz = process.env.TZ;
+			process.env.TZ = 'Pacific/Kiritimati';
+			try {
+				const { id: dataTableId } = await dataTableService.createDataTable(project1.id, {
+					name: 'CSV export timezone',
+					columns: [{ name: 'value', type: 'string' }],
+				});
+				const before = Date.now();
+				await dataTableService.insertRows(dataTableId, project1.id, [{ value: 'tz-row' }], 'id');
+				const after = Date.now();
+
+				const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, project1.id);
+				const chunks: Buffer[] = [];
+				for await (const chunk of csvStream) chunks.push(Buffer.from(chunk));
+				const lines = Buffer.concat(chunks)
+					.toString('utf8')
+					.replace(/^\uFEFF/, '')
+					.split('\n');
+				const [, , createdAt, updatedAt] = lines[1].split(',');
+
+				for (const cell of [createdAt, updatedAt]) {
+					expect(cell).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+					expect(new Date(cell).getTime()).toBeGreaterThanOrEqual(before - 5_000);
+					expect(new Date(cell).getTime()).toBeLessThanOrEqual(after + 5_000);
+				}
+			} finally {
+				if (previousTz === undefined) delete process.env.TZ;
+				else process.env.TZ = previousTz;
+			}
+		});
+	});
+
 	describe('findProjectIdForScope', () => {
 		it('returns the project that owns the table', async () => {
 			const table = await dataTableService.createDataTable(project1.id, {

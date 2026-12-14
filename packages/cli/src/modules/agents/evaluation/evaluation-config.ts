@@ -31,7 +31,7 @@ export function pruneConfigForEval(
 	if (config.memory?.enabled && !keepMemory) {
 		skippedFeatures.push({
 			feature: 'memory',
-			reason: 'Memory is disabled for the run unless the case keeps it (agentRun.keepMemory).',
+			reason: 'Memory is disabled for this run.',
 		});
 		config.memory = undefined;
 	}

@@ -41,6 +41,21 @@ describe('useTypeUsage', () => {
 		expect(usageOf(SLACK)).toBeNull();
 	});
 
+	it('drops the earlier counts when a later load fails', async () => {
+		const fetchUsage = vi
+			.fn()
+			.mockResolvedValueOnce({})
+			.mockRejectedValueOnce(new Error('offline'));
+		const { load, usageOf, isLoaded } = useTypeUsage(fetchUsage);
+
+		await load();
+		expect(usageOf(SLACK)).toEqual(NO_USAGE);
+		await load();
+
+		expect(usageOf(SLACK)).toBeNull();
+		expect(isLoaded()).toBe(false);
+	});
+
 	it('sends one request for loads that overlap', async () => {
 		const response = createDeferredPromise<Record<string, TypeUsage>>();
 		const fetchUsage = vi.fn().mockReturnValue(response.promise);

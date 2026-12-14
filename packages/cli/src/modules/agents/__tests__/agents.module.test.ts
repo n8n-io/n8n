@@ -1,6 +1,6 @@
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { AgentsConfig, GlobalConfig } from '@n8n/config';
+import { AgentsConfig, GlobalConfig, setHumanReviewFlagResolver } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
@@ -154,11 +154,16 @@ describe('AgentsModule', () => {
 
 	beforeEach(() => {
 		Container.reset();
+		setHumanReviewFlagResolver(undefined);
 		Container.set(
 			AgentsSettingsService,
 			mock<AgentsSettingsService>({ getEnabled: async () => true }),
 		);
 		module = new AgentsModule();
+	});
+
+	afterEach(() => {
+		setHumanReviewFlagResolver(undefined);
 	});
 
 	describe('systemTasks()', () => {
@@ -279,6 +284,57 @@ describe('AgentsModule', () => {
 				expect(settings.traceCollectionAllowed).toBe(expected);
 			},
 		);
+
+		function stubSettingsDependencies(config: Partial<AgentsConfig>) {
+			Container.set(AgentsConfig, mock<AgentsConfig>(config));
+			Container.set(
+				KnowledgeAvailabilityService,
+				makeKnowledgeAvailabilityService({ isSandboxEnabled: false, isKnowledgeActive: false }),
+			);
+			Container.set(
+				SandboxSettingsService,
+				mock<SandboxSettingsService>({ isAgentSandboxEnabled: () => false }),
+			);
+			Container.set(AiService, mock<AiService>({ isProxyEnabled: () => false }));
+		}
+
+		it('publishes approval and human-review when the instance flag is on', async () => {
+			stubSettingsDependencies({ modules: [], humanReviewEnabled: false });
+			setHumanReviewFlagResolver(async () => true);
+
+			const settings = await module.settings();
+
+			expect(settings.modules).toEqual(['approval', 'human-review']);
+		});
+
+		it('publishes no approval modules when the instance flag is off', async () => {
+			stubSettingsDependencies({ modules: [], humanReviewEnabled: false });
+			setHumanReviewFlagResolver(async () => false);
+
+			const settings = await module.settings();
+
+			expect(settings.modules).toEqual([]);
+		});
+
+		it('publishes both tokens when the env var enables approval and the flag is off', async () => {
+			stubSettingsDependencies({ modules: ['approval'], humanReviewEnabled: true });
+			setHumanReviewFlagResolver(async () => false);
+
+			const settings = await module.settings();
+
+			expect(settings.modules).toEqual(['approval', 'human-review']);
+		});
+
+		it('publishes no approval modules when the flag resolver rejects', async () => {
+			stubSettingsDependencies({ modules: [], humanReviewEnabled: false });
+			setHumanReviewFlagResolver(async () => {
+				throw new Error('PostHog unavailable');
+			});
+
+			const settings = await module.settings();
+
+			expect(settings.modules).toEqual([]);
+		});
 	});
 
 	describe('init()', () => {

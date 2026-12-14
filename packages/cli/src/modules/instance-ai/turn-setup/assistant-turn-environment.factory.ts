@@ -104,6 +104,8 @@ export interface AssistantTurnEnvironment {
 	nodeUsageEnabled: boolean;
 	skillScope: InstanceAiSkillScope;
 	preferencesNoteVariant?: string;
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	unpublishedWorkflowsReminderEnabled?: boolean;
 }
 
 export interface AssistantTurnEnvironmentParams {
@@ -233,6 +235,15 @@ export class AssistantTurnEnvironmentFactory {
 		throw assistantCreditsExhaustedError();
 	}
 
+	/**
+	 * The main model, for a sub-agent run that a turn of the thread started. Like
+	 * a turn, it stops first when the user has no credits left.
+	 */
+	async resolveSubAgentModel(user: User, threadId: string): Promise<ModelConfig> {
+		await this.assertAssistantCreditsAvailable(user);
+		return await this.modelService.resolveAgentModelConfig(user, { threadId });
+	}
+
 	areMcpConnectionsAvailable(): boolean {
 		return (
 			Container.get(ModuleRegistry).isActive('mcp-registry') &&
@@ -321,12 +332,13 @@ export class AssistantTurnEnvironmentFactory {
 			setupPanelEnabled,
 			setupPanelVariant,
 			folderExplorationEnabled,
-			credentialDescriptionsEnabled,
+			nodeVersionChangesEnabled,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
 			workflowsInSkillsEnabled,
 			preferencesNoteVariant,
 			customMcpServersEnabled,
+			unpublishedWorkflowsReminderEnabled, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 		} = gates;
 		runtime.turnState.setSetupPanelEnabled(setupPanelEnabled);
 		// Resumed segments use the gates bound to the original turn.
@@ -366,6 +378,7 @@ export class AssistantTurnEnvironmentFactory {
 				this.turnOverrides.shouldBypassCredentialTest(threadId, credentialId),
 			getCredentialTestTarget: (credentialType: string) =>
 				this.turnOverrides.getCredentialTestTarget(threadId, credentialType),
+			runNodeRequests: async (work) => await this.turnOverrides.runNodeRequests(threadId, work),
 			configEvalsEnabled,
 			setupPanelVariant,
 			mcpConnectionsAvailable,
@@ -373,8 +386,8 @@ export class AssistantTurnEnvironmentFactory {
 			instanceContextEnabled,
 			conversationHistory,
 			folderExplorationEnabled,
+			nodeVersionChangesEnabled,
 			onboardingThread,
-			credentialDescriptionsEnabled,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
 			customMcpServersEnabled,
@@ -409,8 +422,8 @@ export class AssistantTurnEnvironmentFactory {
 		// Auto mode reviews an approval before its card shows. Manual mode keeps every card,
 		// and keeps a user's MCP settings as they are. In Auto, a user's MCP settings can only
 		// make the admin's stricter, so an admin's Ask first still reaches the review.
-		const approvalMode = this.approvalModeService.resolveMode(user, gates.approvalModesEnabled);
-		if (gates.approvalModesEnabled) context.approvalMode = approvalMode;
+		const approvalMode = this.approvalModeService.resolveMode(user);
+		context.approvalMode = approvalMode;
 		context.enforceAdminMcpPermissions = approvalMode === 'auto';
 		if (approvalMode === 'auto') {
 			context.approvalReviewer = this.approvalReviewerFactory.create({
@@ -486,6 +499,7 @@ export class AssistantTurnEnvironmentFactory {
 		const domainTracker = createDomainAccessTracker({
 			grantedKeys: sessionGrants,
 			persistGrant: grantSessionToolApproval,
+			trustedDomains: this.settingsService.getTrustedDomains(),
 		});
 		runtime.onDomainAccessTracker(domainTracker);
 		context.domainAccessTracker = domainTracker;
@@ -586,7 +600,7 @@ export class AssistantTurnEnvironmentFactory {
 		// remediation reasons, node error strings) — scrub at the boundary so a
 		// new call site can't leak by omission.
 		context.trackTelemetry = (eventName, properties) => {
-			this.telemetry.track(eventName, redactTelemetryProperties(properties));
+			this.telemetry.track(eventName, redactTelemetryProperties(properties, { redactDates: true }));
 		};
 		const orchestrationContext: OrchestrationContext = {
 			threadId,
@@ -605,7 +619,10 @@ export class AssistantTurnEnvironmentFactory {
 			eventBus: runtime.eventBus,
 			logger: this.logger,
 			trackTelemetry: (eventName, properties) => {
-				this.telemetry.track(eventName, redactTelemetryProperties(properties));
+				this.telemetry.track(
+					eventName,
+					redactTelemetryProperties(properties, { redactDates: true }),
+				);
 			},
 			// Aggregate on the instance-AI thread (not the `ia-builder:` session
 			// thread) so the credit service's per-thread display total and FE push
@@ -700,6 +717,7 @@ export class AssistantTurnEnvironmentFactory {
 			nodeUsageEnabled,
 			skillScope,
 			preferencesNoteVariant,
+			unpublishedWorkflowsReminderEnabled, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 		};
 	}
 

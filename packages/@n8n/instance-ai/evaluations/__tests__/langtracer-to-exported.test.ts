@@ -14,6 +14,16 @@ function diskCase(overrides: Partial<EvalTestCaseInput> = {}): EvalTestCaseInput
 }
 
 describe('diskCaseToLangTracerCreate', () => {
+	it('forwards the simSetup of a case as written, and sends no key without one', () => {
+		const opts = { suiteId: 7, setKind: 'regression' as const, synthetic: true };
+		const simSetup = { source: 'abc', services: ['slack'], worlds: { slack: {} } };
+
+		expect(diskCaseToLangTracerCreate(diskCase({ simSetup }), 's', opts).simSetup).toEqual(
+			simSetup,
+		);
+		expect('simSetup' in diskCaseToLangTracerCreate(diskCase({}), 's', opts)).toBe(false);
+	});
+
 	it('renames disk keys to the lang-tracer create-case keys', () => {
 		const body = diskCaseToLangTracerCreate(
 			diskCase({
@@ -461,6 +471,22 @@ describe('the agent runtime contract on push', () => {
 		['seed rows', diskCase({ seed: rowsSeed })],
 	])('allows a case that uses %s', (_field, input) => {
 		expect(unsupportedPushReason(input, { synthetic: true })).toBeNull();
+	});
+
+	it("carries a scenario's approval policy into the create body", () => {
+		const body = diskCaseToLangTracerCreate(
+			diskCase({
+				executionScenarios: [
+					{ ...scenario, expectations: ['Asks first'], approvals: { deny: ['delete_card'] } },
+				],
+			}),
+			'agent-case',
+			opts,
+		);
+
+		expect(body.scenarios).toEqual([
+			expect.objectContaining({ approvals: { deny: ['delete_card'] } }),
+		]);
 	});
 
 	it('refuses seed rows unless the push is synthetic', () => {
