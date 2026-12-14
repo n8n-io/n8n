@@ -1241,6 +1241,27 @@ describe('WorkflowPublicationApplier', () => {
 		});
 	});
 
+	test('carries external teardown failures when the column write of an owner change throws', async () => {
+		workflowPublishedVersionRepository.findOne.mockResolvedValue({
+			...makePublishedVersion(oldVersion),
+			publishedProjectId: 'project-old',
+		} as unknown as WorkflowPublishedVersionEntity);
+		setTriggerSets([triggerNode('a')], [triggerNode('a')]);
+		const teardownFailure = { nodeName: 'a', error: new Error('remote unreachable') };
+		workflowTriggerActivator.deactivate.mockResolvedValue({
+			externalTeardownFailures: [teardownFailure],
+		});
+		transactionRunner.run.mockRejectedValueOnce(new Error('db down'));
+
+		const result = await applier.apply(makeRecord(), abort);
+
+		expect(result).toMatchObject({
+			type: 'failed',
+			error: expect.objectContaining({ message: 'db down' }),
+			teardownFailures: [teardownFailure],
+		});
+	});
+
 	test('returns partial when a deterministic failure coexists with an activated trigger', async () => {
 		setTriggerSets([triggerNode('a')], [triggerNode('a'), triggerNode('b')]);
 		const error = new WebhookPathTakenError('b');
