@@ -7,7 +7,7 @@
  * and every entry carries the id to call them with.
  */
 import { Tool } from '@n8n/agents';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { sanitizeInputSchema } from '../agent/sanitize-mcp-schemas';
 import type { InstanceAiContext } from '../types';

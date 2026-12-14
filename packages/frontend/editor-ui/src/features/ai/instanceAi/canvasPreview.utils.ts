@@ -151,6 +151,30 @@ export function getLatestWorkflowUpdateResult(
 	return findLatestInTurns(turns, getWorkflowUpdateResult);
 }
 
+/** Tools that read one saved workflow. A list or a search does not count. */
+const WORKFLOW_READ_TOOLS = new Set<string>([
+	WORKFLOW_BUILDER_TOOL_NAMES.GET_WORKFLOW,
+	WORKFLOW_BUILDER_TOOL_NAMES.GET_WORKFLOW_AS_CODE,
+]);
+
+function getWorkflowReadResult(tc: ArtifactToolCall): WorkflowSetupResult | undefined {
+	const toolName = resolveBuilderToolName(tc.toolName, tc.args?.action);
+	if (!WORKFLOW_READ_TOOLS.has(toolName) || tc.isLoading || !isRecord(tc.result)) {
+		return undefined;
+	}
+	// A failed read returns `error` or `found: false` and no `success` flag.
+	if (typeof tc.result.error === 'string' || tc.result.found === false) return undefined;
+	const workflowId = tc.args?.workflowId;
+	return typeof workflowId === 'string' ? { workflowId, toolCallId: tc.toolCallId } : undefined;
+}
+
+/** The workflowId (from args) and toolCallId of the latest successful read of one saved workflow. */
+export function getLatestWorkflowReadResult(
+	turns: readonly ArtifactTurn[],
+): WorkflowSetupResult | undefined {
+	return findLatestInTurns(turns, getWorkflowReadResult);
+}
+
 const WORKFLOW_LOCKING_TOOLS = new Set<string>([
 	WORKFLOW_BUILDER_TOOL_NAMES.BUILD_WORKFLOW,
 	REMOVED_BUILDER_TOOL_NAMES.BUILD_WORKFLOW_WITH_AGENT,
