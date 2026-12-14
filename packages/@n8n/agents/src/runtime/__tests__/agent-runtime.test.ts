@@ -1639,8 +1639,6 @@ describe('AgentRuntime — execution counters', () => {
 		);
 	});
 
-<<<<<<< HEAD
-=======
 	it('lets a resumed run use a deferred tool that was added while the run was suspended', async () => {
 		const runState = new RunStateManager();
 		const makeDeferredTool = (name: string): BuiltTool => ({
@@ -1699,47 +1697,6 @@ describe('AgentRuntime — execution counters', () => {
 		);
 	});
 
-	it('emits resumed tool-result chunks under the real dispatched tool name for call_tool streams', async () => {
-		const runtime = new AgentRuntime({
-			name: 'test',
-			model: 'openai/gpt-4o-mini',
-			instructions: 'You are a test assistant.',
-			deferredTools: [makeInterruptibleTool()],
-			toolDeferral: { mode: 'tool-catalog' },
-			checkpointStorage: 'memory',
-		});
-
-		streamText.mockReturnValueOnce(
-			makeStreamWithToolCalls([
-				{
-					toolCallId: 'tc-stream-1',
-					toolName: 'call_tool',
-					args: { tool: 'approve', arguments: { question: 'continue?' } },
-				},
-			]),
-		);
-
-		const firstStream = await runtime.stream('needs approval');
-		const firstChunks = await collectChunks(firstStream.stream);
-		const suspended = firstChunks.find((chunk) => chunk.type === 'tool-call-suspended');
-		expect(suspended).toMatchObject({ toolName: 'approve', input: { question: 'continue?' } });
-
-		streamText.mockReturnValueOnce(makeStreamSuccess('approved'));
-		const resumedStream = await runtime.resume(
-			'stream',
-			{ approved: true },
-			{ runId: firstStream.runId, toolCallId: 'tc-stream-1' },
-		);
-		const resumedChunks = await collectChunks(resumedStream.stream);
-		const toolResult = resumedChunks.find((chunk) => chunk.type === 'tool-result');
-		expect(toolResult).toMatchObject({
-			toolCallId: 'tc-stream-1',
-			toolName: 'approve',
-			output: { approved: true },
-		});
-	});
-
->>>>>>> d67a2acdf (fix(ai-builder): Let the Assistant continue after the user connects an MCP server (#47473))
 	it('persists dynamic suspension state privately and validates resume before claiming', async () => {
 		const continuation = { childRunId: 'child-run-1', taskPath: '/root/research_0' };
 		const dynamicResumeSchema = z.object({ decision: z.literal('continue') });
