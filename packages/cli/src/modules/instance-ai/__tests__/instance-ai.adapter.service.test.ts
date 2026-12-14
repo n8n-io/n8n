@@ -6375,33 +6375,39 @@ describe('createExecutionAdapter run()', () => {
 		expect(span.events.map(({ name }) => name)).toEqual(['workflow execution started']);
 	});
 
-	it('names the trigger whose output the caller injected', async () => {
-		const { adapter } = createRunAdapterForTests(
-			{
-				id: 'wf-1',
-				nodes: [
-					{
-						id: 'n1',
-						name: 'Webhook',
-						type: 'n8n-nodes-base.webhook',
-						typeVersion: 2,
-						position: [0, 0],
-					},
-				],
-				connections: {},
-			},
-			{ execution: makeExecution({ status: 'success' }) },
+	it('names the trigger whose output did not come from a real event', async () => {
+		// The Webhook type has a `webhook` method. The Manual Trigger type does not.
+		const nodeTypes = mock<NodeTypesProxy>();
+		nodeTypes.getByNameAndVersion.mockImplementation(
+			(type: string) =>
+				({
+					description: { name: type, outputs: [NodeConnectionTypes.Main] },
+					...(type === 'n8n-nodes-base.webhook' ? { webhook: vi.fn() } : { trigger: vi.fn() }),
+				}) as never,
 		);
+		const runWith = (name: string, type: string) =>
+			createRunAdapterForTests(
+				{
+					id: 'wf-1',
+					nodes: [{ id: 'n1', name, type, typeVersion: 1, position: [0, 0] }],
+					connections: {},
+				},
+				{ execution: makeExecution({ status: 'success' }), nodeTypes },
+			).adapter;
+		const webhook = runWith('Webhook', 'n8n-nodes-base.webhook');
 
-		const injected = await adapter.run('wf-1', { body: { name: 'Ada' } });
-		const pinned = await adapter.run('wf-1', undefined, {
+		const injected = await webhook.run('wf-1', { body: { name: 'Ada' } });
+		const pinned = await webhook.run('wf-1', undefined, {
 			verificationPinData: { Webhook: [{ body: { name: 'Ada' } }] },
 		});
-		const live = await adapter.run('wf-1');
+		const noInput = await webhook.run('wf-1');
+		const manual = await runWith('Manual Trigger', 'n8n-nodes-base.manualTrigger').run('wf-1');
 
 		expect(injected.injectedTriggerNodeName).toBe('Webhook');
 		expect(pinned.injectedTriggerNodeName).toBe('Webhook');
-		expect(live).not.toHaveProperty('injectedTriggerNodeName');
+		// No request reached the Webhook: the run started it with an empty item.
+		expect(noInput.injectedTriggerNodeName).toBe('Webhook');
+		expect(manual).not.toHaveProperty('injectedTriggerNodeName');
 	});
 
 	it('records the run in the audit log under the user', async () => {

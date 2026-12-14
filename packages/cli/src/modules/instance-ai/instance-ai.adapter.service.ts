@@ -385,6 +385,20 @@ function isToolNode(nodeTypes: INodeTypes, node: INode): boolean {
 }
 
 /**
+ * Whether the engine skips this node in a run and passes its input on. It does this
+ * for a webhook node (`WorkflowExecute.runNode`), so in a run a webhook trigger
+ * outputs the item that the run starts with, not a real request.
+ */
+function isPassThroughWebhookNode(nodeTypes: INodeTypes, node: INode): boolean {
+	try {
+		const nodeType = nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
+		return nodeType.webhook !== undefined && nodeType.execute === undefined;
+	} catch {
+		return false;
+	}
+}
+
+/**
  * A credential class's `documentationUrl` is normally a docs slug ("slack"), but a
  * few declare a full URL. Normalizes both to a URL.
  */
@@ -2971,11 +2985,13 @@ export class InstanceAiAdapterService {
 					// Saved workflow pins fed this run (they ride every instance-ai run) —
 					// report them so callers don't mistake pin-fed nodes for live ones.
 					const workflowPinnedNodeNames = Object.keys(workflow.pinData ?? {});
-					// The trigger did not fire when the assistant supplied its output.
+					// The trigger did not fire when the assistant supplied its output, or when
+					// the engine passed the run's empty start item through a webhook trigger.
 					const injectedTriggerNodeName =
 						triggerNode &&
 						(pinDataPlan.mockDataSources.includes('trigger_input') ||
-							Object.hasOwn(pinDataPlan.verificationPinData, triggerNode.name))
+							Object.hasOwn(pinDataPlan.verificationPinData, triggerNode.name) ||
+							isPassThroughWebhookNode(nodeTypes, triggerNode))
 							? triggerNode.name
 							: undefined;
 					// Report only the waits this run reached; the rest never executed.

@@ -229,7 +229,8 @@ export interface ExecutionResult {
 	workflowVersionId?: string | null;
 	/**
 	 * Set when the trigger did not fire from a real event: its output came from
-	 * injected `inputData` or verification pin data. Such a run proves nothing
+	 * injected `inputData`, verification pin data or, for a webhook trigger, the
+	 * empty item that the run starts with. Such a run proves nothing
 	 * about the trigger's ingress (auth, payload shape, response mode).
 	 */
 	injectedTriggerNodeName?: string;
@@ -2678,6 +2679,8 @@ export interface WorkflowTaskService {
 	reportVerificationVerdict(verdict: VerificationResult): Promise<WorkflowLoopAction>;
 	getBuildOutcome(workItemId: string): Promise<WorkflowBuildOutcome | undefined>;
 	getLatestBuildOutcomeForWorkflow(workflowId: string): Promise<WorkflowBuildOutcome | undefined>;
+	/** Version of the newest build of the workflow in this thread that verification fully proved. */
+	getLatestVerifiedVersionId(workflowId: string): Promise<string | undefined>;
 	getWorkflowLoopState(workItemId: string): Promise<WorkflowLoopState | undefined>;
 	beginVerification(
 		outcome: WorkflowBuildOutcome,

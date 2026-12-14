@@ -765,6 +765,8 @@ export class AssistantTurnEnvironmentFactory {
 			},
 			getLatestBuildOutcomeForWorkflow: async (workflowId) =>
 				await workflowTasks.getLatestBuildOutcomeForWorkflow(workflowId),
+			getLatestVerifiedVersionId: async (workflowId) =>
+				await workflowTasks.getLatestVerifiedVersionId(workflowId),
 			getWorkflowLoopState: async (workItemId) =>
 				await workflowTasks.getWorkflowLoopState(workItemId),
 		};

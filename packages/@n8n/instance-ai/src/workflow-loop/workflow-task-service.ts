@@ -54,13 +54,23 @@ export class WorkflowTaskCoordinator implements WorkflowTaskService {
 	async getLatestBuildOutcomeForWorkflow(
 		workflowId: string,
 	): Promise<WorkflowBuildOutcome | undefined> {
+		return (await this.submittedOutcomesNewestFirst(workflowId))[0];
+	}
+
+	async getLatestVerifiedVersionId(workflowId: string): Promise<string | undefined> {
+		const outcomes = await this.submittedOutcomesNewestFirst(workflowId);
+		const claim = outcomes.find((outcome) => outcome.verification?.claim?.level === 'verified')
+			?.verification?.claim;
+		return claim?.verifiedVersionId;
+	}
+
+	private async submittedOutcomesNewestFirst(workflowId: string): Promise<WorkflowBuildOutcome[]> {
 		const items = await this.storage.listWorkItems(this.threadId);
-		const matches = items
+		return items
 			.filter((item) => item.lastBuildOutcome?.workflowId === workflowId)
 			.filter((item) => item.lastBuildOutcome?.submitted)
-			.sort((a, b) => lastAttemptTimeMs(b) - lastAttemptTimeMs(a));
-
-		return matches[0]?.lastBuildOutcome;
+			.sort((a, b) => lastAttemptTimeMs(b) - lastAttemptTimeMs(a))
+			.flatMap((item) => (item.lastBuildOutcome ? [item.lastBuildOutcome] : []));
 	}
 
 	async getWorkflowLoopState(workItemId: string): Promise<WorkflowLoopState | undefined> {

@@ -24,7 +24,12 @@ import { approvalSummarySchema, formatApprovalMessage } from './approval-copy';
 import { sanitizeInputSchema } from '../agent/sanitize-mcp-schemas';
 import { isOutsideThreadProjectError } from '../errors/outside-thread-project.error';
 import { WorkflowSnapshotChangedError } from '../errors/workflow-snapshot-changed.error';
-import type { FolderResolutionFailure, InstanceAiContext, SetupItemsEmitter } from '../types';
+import type {
+	FolderResolutionFailure,
+	InstanceAiContext,
+	SetupItemsEmitter,
+	WorkflowTaskService,
+} from '../types';
 import {
 	findSetupHintProblems,
 	findSetupHintTestUrlOriginProblem,
@@ -33,7 +38,12 @@ import {
 	TEMPLATABLE_PLAIN_AUTH_TYPES,
 } from './credentials.tool';
 import { formatTimestamp } from '../utils/format-timestamp';
-import { formatClaimDisclosure } from '../workflow-loop/render-claim';
+import {
+	describeEarlierVerifiedVersion,
+	formatClaimDisclosure,
+} from '../workflow-loop/render-claim';
+import type { VerificationClaim } from '../workflow-loop/workflow-loop-state';
+import { computeChangedNodeNames, counterpartFinder } from './workflows/workflow-node-diff';
 import { filterSatisfiedSetupCredentialTypes } from './workflows/setup-credential-selections';
 import { isSetupPanelEnabled, requestsCredentialReplacement } from './workflows/setup-items';
 import {
@@ -1356,6 +1366,41 @@ async function filterToSetupScope(
 }
 
 /**
+ * Nodes added, changed or removed in the draft since the newest version that
+ * verification fully proved, or undefined when no earlier version was proved.
+ * Without this, a builder edit after a passed live test (for example, a
+ * webhook in place of a manual trigger before publishing) reads as a failure.
+ * Advisory only: a failure omits the fact and never removes the disclosure.
+ */
+async function findChangesSinceVerifiedVersion(
+	context: InstanceAiContext,
+	workflowTaskService: WorkflowTaskService,
+	workflowId: string,
+	claim: VerificationClaim,
+): Promise<string[] | undefined> {
+	if (!claim.verifiedVersionId) return undefined;
+	try {
+		const verifiedVersionId = await workflowTaskService.getLatestVerifiedVersionId(workflowId);
+		if (!verifiedVersionId || verifiedVersionId === claim.verifiedVersionId) return undefined;
+		const [verified, draft] = await Promise.all([
+			context.workflowService.getAsWorkflowJSON(workflowId, verifiedVersionId),
+			context.workflowService.getAsWorkflowJSON(workflowId),
+		]);
+		const inDraft = counterpartFinder(draft);
+		const removed = (verified.nodes ?? []).flatMap((node) =>
+			node.name && !inDraft(node) ? [node.name] : [],
+		);
+		return [...computeChangedNodeNames(draft, verified), ...removed];
+	} catch (error) {
+		context.logger.warn('Failed to compare the draft with the last fully verified version', {
+			workflowId,
+			error: error instanceof Error ? error.message : String(error),
+		});
+		return undefined;
+	}
+}
+
+/**
  * Coverage disclosure for the workflow's latest verification, or undefined when
  * it was fully verified or no claim exists. Absent evidence never blocks: a
  * workflow built before this record, or outside the assistant, is unknown
@@ -1382,8 +1427,16 @@ async function resolveUnverifiedPublishDisclosure(
 		if (claim) {
 			const message = claim.publishReady ? undefined : formatClaimDisclosure(claim);
 			if (!message || claim.level === 'verified') return undefined;
+			const changedSinceVerified = await findChangesSinceVerifiedVersion(
+				context,
+				workflowTaskService,
+				workflowId,
+				claim,
+			);
 			return {
-				message,
+				message: changedSinceVerified
+					? `${message} ${describeEarlierVerifiedVersion(changedSinceVerified)}`
+					: message,
 				details: {
 					level: claim.level,
 					unprovenTargets: claim.unprovenTargets,
@@ -1392,6 +1445,7 @@ async function resolveUnverifiedPublishDisclosure(
 					plannedNodeCount: claim.plannedNodeCount,
 					simulatedNodes: claim.simulatedNodes.map((node) => node.nodeName),
 					pinnedNodes: claim.pinnedNodes,
+					...(changedSinceVerified ? { changedSinceVerified } : {}),
 				},
 			};
 		}
