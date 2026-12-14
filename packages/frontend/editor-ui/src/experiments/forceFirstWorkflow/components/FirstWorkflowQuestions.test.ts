@@ -11,10 +11,10 @@ const renderComponent = createComponentRenderer(FirstWorkflowQuestions);
 function renderCard(props: {
 	questionId: QuestionId;
 	answers?: Partial<Record<QuestionId, QuestionAnswer>>;
-	reachable?: number;
+	canGoBack?: boolean;
 }) {
 	return renderComponent({
-		props: { answers: {}, reachable: 0, ...props },
+		props: { answers: {}, ...props },
 		pinia: createTestingPinia(),
 	});
 }
@@ -24,20 +24,17 @@ const answered = (emitted: ReturnType<typeof renderCard>['emitted']) => async ()
 	expect(emitted('answer')).toBeTruthy();
 
 describe('FirstWorkflowQuestions', () => {
-	it('shows the question and the progress', () => {
-		const { getByRole, getByText } = renderCard({ questionId: 'provider' });
+	it('shows the question', () => {
+		const { getByText } = renderCard({ questionId: 'provider' });
 
 		expect(getByText('Which email do you use?')).toBeInTheDocument();
-		expect(getByRole('navigation', { name: 'Question 3 of 3' })).toBeInTheDocument();
 	});
 
-	it('introduces the questions on the first one only', () => {
-		const first = renderCard({ questionId: 'format' });
-		expect(first.getByText(/A few quick questions/)).toBeInTheDocument();
-		first.unmount();
+	it('does not tell the user how the questions go, or how many there are', () => {
+		const { queryByText, queryByRole } = renderCard({ questionId: 'format' });
 
-		const second = renderCard({ questionId: 'provider' });
-		expect(second.queryByText(/A few quick questions/)).not.toBeInTheDocument();
+		expect(queryByText(/A few quick questions/)).not.toBeInTheDocument();
+		expect(queryByRole('navigation')).not.toBeInTheDocument();
 	});
 
 	it('answers as soon as the user picks an option', async () => {
@@ -82,69 +79,19 @@ describe('FirstWorkflowQuestions', () => {
 		expect(getByTestId('first-workflow-option-priority')).toHaveAttribute('aria-pressed', 'false');
 	});
 
-	describe('the preview', () => {
-		it('stays empty until the user has answered', () => {
-			const { getAllByText } = renderCard({ questionId: 'schedule' });
+	describe('going back', () => {
+		it('offers no way back on the first question', () => {
+			const { queryByTestId } = renderCard({ questionId: 'format' });
 
-			expect(getAllByText('Not chosen yet')).toHaveLength(3);
+			expect(queryByTestId('first-workflow-previous')).not.toBeInTheDocument();
 		});
 
-		it('fills in with the answers, and with the option that was just picked', async () => {
-			const { getByTestId, getByText } = renderCard({
-				questionId: 'provider',
-				answers: {
-					format: { id: 'format', value: 'priority' },
-					schedule: { id: 'schedule', hour: 18, minute: 0, weekdaysOnly: true },
-				},
-				reachable: 1,
-			});
+		it('goes back to the question before', async () => {
+			const { getByTestId, emitted } = renderCard({ questionId: 'schedule', canGoBack: true });
 
-			expect(getByText(/6:00 PM, Weekdays only/)).toBeInTheDocument();
-			expect(getByText('Grouped by priority', { selector: '[title]' })).toBeInTheDocument();
+			await fireEvent.click(getByTestId('first-workflow-previous'));
 
-			await fireEvent.click(getByTestId('first-workflow-option-outlook'));
-
-			expect(getByText('Outlook', { selector: '[title]' })).toBeInTheDocument();
-		});
-	});
-
-	describe('the steps', () => {
-		it('only lets the user go to the questions that they can come back to', () => {
-			const { getByTestId } = renderCard({
-				questionId: 'provider',
-				answers: {
-					format: { id: 'format', value: 'priority' },
-					schedule: { id: 'schedule', hour: 8, minute: 0, weekdaysOnly: false },
-				},
-				reachable: 1,
-			});
-
-			expect(getByTestId('first-workflow-step-1')).toBeEnabled();
-			expect(getByTestId('first-workflow-step-2')).toBeEnabled();
-			// This is the question on screen.
-			expect(getByTestId('first-workflow-step-3')).toBeDisabled();
-		});
-
-		it('goes to an earlier question', async () => {
-			const { getByTestId, emitted } = renderCard({
-				questionId: 'provider',
-				answers: {
-					format: { id: 'format', value: 'priority' },
-					schedule: { id: 'schedule', hour: 8, minute: 0, weekdaysOnly: false },
-				},
-				reachable: 1,
-			});
-
-			await fireEvent.click(getByTestId('first-workflow-step-1'));
-
-			expect(emitted('visit')).toEqual([[0]]);
-		});
-
-		it('does not go to a question that has no answer yet', async () => {
-			const { getByTestId } = renderCard({ questionId: 'schedule', reachable: 0 });
-
-			expect(getByTestId('first-workflow-step-2')).toBeDisabled();
-			expect(getByTestId('first-workflow-step-3')).toBeDisabled();
+			expect(emitted('back')).toHaveLength(1);
 		});
 	});
 

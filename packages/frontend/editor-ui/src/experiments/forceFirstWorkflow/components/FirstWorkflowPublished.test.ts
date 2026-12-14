@@ -6,32 +6,29 @@ import FirstWorkflowPublished from './FirstWorkflowPublished.vue';
 
 const renderComponent = createComponentRenderer(FirstWorkflowPublished);
 
-const renderPage = (hasSlack = false) =>
-	renderComponent({
-		props: { workflowName: 'Daily inbox digest', schedule: 'Every day at 8:00 AM', hasSlack },
-	});
+const renderPage = (hasSlack = false) => renderComponent({ props: { hasSlack } });
 
 describe('FirstWorkflowPublished', () => {
-	it('says that the workflow is live', () => {
+	it('says that the workflow is live and asks what is next', () => {
 		const { getByText } = renderPage();
 
-		expect(getByText('Your first workflow is live')).toBeInTheDocument();
-		expect(getByText('Active')).toBeInTheDocument();
+		expect(getByText('Your first workflow is live!')).toBeInTheDocument();
+		expect(getByText('What would you like to do next?')).toBeInTheDocument();
 	});
 
-	it('shows the workflow and when it runs', () => {
-		const { getByTestId } = renderPage();
+	it('keeps to the headline, the question and the two choices', () => {
+		const { queryByTestId, queryByText } = renderPage();
 
-		const status = getByTestId('first-workflow-published-status');
-		expect(status).toHaveTextContent('Daily inbox digest');
-		expect(status).toHaveTextContent('Every day at 8:00 AM');
+		expect(queryByTestId('first-workflow-published-status')).not.toBeInTheDocument();
+		expect(queryByText('Active')).not.toBeInTheDocument();
 	});
 
 	it('offers to integrate Slack and to start something new', async () => {
 		const { getByTestId, getByText, emitted } = renderPage();
 
 		expect(getByText('Integrate with Slack')).toBeInTheDocument();
-		expect(getByText('Send your digest to Slack')).toBeInTheDocument();
+		expect(getByText('Suggested')).toBeInTheDocument();
+		expect(getByText('Start something new')).toBeInTheDocument();
 
 		await fireEvent.click(getByTestId('first-workflow-add-slack'));
 		await fireEvent.click(getByTestId('first-workflow-start-new'));
@@ -45,5 +42,6 @@ describe('FirstWorkflowPublished', () => {
 
 		expect(getByText('Your digest now goes to Slack too')).toBeInTheDocument();
 		expect(queryByTestId('first-workflow-add-slack')).not.toBeInTheDocument();
+		expect(queryByTestId('first-workflow-start-new')).toBeInTheDocument();
 	});
 });

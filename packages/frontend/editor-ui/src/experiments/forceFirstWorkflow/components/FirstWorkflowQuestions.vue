@@ -8,7 +8,6 @@ import { useNumberKeyChoice } from '../composables/useNumberKeyChoice';
 import {
 	FORMAT_OPTIONS,
 	PROVIDER_OPTIONS,
-	QUESTION_IDS,
 	SCHEDULE_TIMES,
 	formatTime,
 	parseTimeInput,
@@ -18,9 +17,6 @@ import {
 } from '../questions';
 import type { DigestFormat } from '../workflows/dailyInboxDigest';
 import FirstWorkflowFormatPreview from './FirstWorkflowFormatPreview.vue';
-import FirstWorkflowQuestionPreview, {
-	type PreviewStage,
-} from './FirstWorkflowQuestionPreview.vue';
 
 interface Choice {
 	value: string;
@@ -36,20 +32,19 @@ interface Choice {
 
 const props = defineProps<{
 	questionId: QuestionId;
+	/** The answers given before, so the question opens on what the user chose. */
 	answers: Partial<Record<QuestionId, QuestionAnswer>>;
-	/** The last question that the user can go to. Later ones have no answer to come back to. */
-	reachable: number;
+	canGoBack?: boolean;
 }>();
 
-const emit = defineEmits<{ answer: [answer: QuestionAnswer]; visit: [index: number] }>();
+const emit = defineEmits<{ answer: [answer: QuestionAnswer]; back: [] }>();
 
-// The answer shows in the preview for a moment before the next question comes.
+// The answer shows as chosen for a moment before the next question comes.
 const ADVANCE_DELAY_MS = 200;
 
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
 
-const index = computed(() => QUESTION_IDS.indexOf(props.questionId));
 const group = ref<HTMLElement>();
 const heading = ref<HTMLElement>();
 
@@ -80,7 +75,6 @@ const questionTitleKeys: Record<QuestionId, BaseTextKey> = {
 	provider: 'experiments.forceFirstWorkflow.provider.title',
 	format: 'experiments.forceFirstWorkflow.format.title',
 };
-const titleOf = (id: QuestionId) => i18n.baseText(questionTitleKeys[id]);
 
 /** What the user has answered for a question, or what they have just picked. */
 const answerOf = (id: QuestionId) => (chosen.value?.id === id ? chosen.value : props.answers[id]);
@@ -127,49 +121,6 @@ const choices = computed<Choice[]>(() => {
 	}
 });
 
-const labelOf = (options: Array<ChoiceOption<string>>, value: string) => {
-	const option = options.find((candidate) => candidate.value === value);
-	return option ? i18n.baseText(option.labelKey) : value;
-};
-
-const previewStages = computed<PreviewStage[]>(() => {
-	const schedule = answerOf('schedule');
-	const provider = answerOf('provider');
-	const format = answerOf('format');
-
-	return [
-		{
-			kind: 'trigger',
-			label: i18n.baseText('experiments.forceFirstWorkflow.preview.trigger'),
-			value:
-				schedule?.id === 'schedule'
-					? `${formatTime(schedule.hour, schedule.minute)}, ${i18n.baseText(
-							schedule.weekdaysOnly
-								? 'experiments.forceFirstWorkflow.schedule.weekdays'
-								: 'experiments.forceFirstWorkflow.schedule.everyDay',
-						)}`
-					: undefined,
-		},
-		{
-			kind: 'read',
-			label: i18n.baseText('experiments.forceFirstWorkflow.preview.read'),
-			value: provider?.id === 'provider' ? labelOf(PROVIDER_OPTIONS, provider.value) : undefined,
-		},
-		{
-			kind: 'digest',
-			label: i18n.baseText('experiments.forceFirstWorkflow.preview.digest'),
-			value: format?.id === 'format' ? labelOf(FORMAT_OPTIONS, format.value) : undefined,
-		},
-	];
-});
-
-const canVisit = (target: number) =>
-	chosen.value === undefined && target !== index.value && target <= props.reachable;
-
-function visit(target: number) {
-	if (canVisit(target)) emit('visit', target);
-}
-
 function commit(answer: QuestionAnswer) {
 	if (chosen.value) return;
 
@@ -206,268 +157,127 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 </script>
 
 <template>
-	<section :class="$style.setup" data-test-id="first-workflow-question">
-		<div :class="$style.card">
-			<div :class="$style.columns">
-				<nav
-					:class="$style.dots"
-					:aria-label="
-						i18n.baseText('experiments.forceFirstWorkflow.question.progress', {
-							interpolate: {
-								current: String(index + 1),
-								total: String(QUESTION_IDS.length),
-							},
-						})
-					"
-				>
-					<button
-						v-for="(id, position) in QUESTION_IDS"
-						:key="id"
-						type="button"
-						:disabled="!canVisit(position)"
-						:aria-current="position === index ? 'step' : undefined"
-						:aria-label="
-							i18n.baseText('experiments.forceFirstWorkflow.question.stepLink', {
-								interpolate: { step: String(position + 1), question: titleOf(id) },
-							})
-						"
-						:title="titleOf(id)"
-						:data-test-id="`first-workflow-step-${position + 1}`"
-						@click="visit(position)"
-					/>
-				</nav>
+	<section :class="$style.card" data-test-id="first-workflow-question">
+		<h2 ref="heading" :class="$style.title" tabindex="-1">
+			{{ i18n.baseText(questionTitleKeys[questionId]) }}
+		</h2>
 
-				<div :class="$style.questionColumn">
-					<div :key="questionId" :class="$style.question">
-						<div :class="$style.heading">
-							<h1 ref="heading" :class="$style.title" tabindex="-1">
-								{{ titleOf(questionId) }}
-							</h1>
-							<N8nText v-if="index === 0" tag="p" color="text-base">
-								{{ i18n.baseText('experiments.forceFirstWorkflow.chat.intro') }}
-							</N8nText>
-						</div>
-
-						<div v-if="questionId === 'schedule'" :class="$style.repeat" role="radiogroup">
-							<button
-								v-for="option in [false, true]"
-								:key="String(option)"
-								type="button"
-								role="radio"
-								:aria-checked="weekdaysOnly === option"
-								:class="[$style.pill, weekdaysOnly === option && $style.pillSelected]"
-								:data-test-id="`first-workflow-repeat-${option ? 'weekdays' : 'every-day'}`"
-								@click="chooseRepeat(option)"
-							>
-								{{
-									i18n.baseText(
-										option
-											? 'experiments.forceFirstWorkflow.schedule.weekdays'
-											: 'experiments.forceFirstWorkflow.schedule.everyDay',
-									)
-								}}
-							</button>
-						</div>
-
-						<div ref="group" :class="$style.options" role="group" :aria-label="titleOf(questionId)">
-							<button
-								v-for="(choice, position) in choices"
-								:key="choice.value"
-								type="button"
-								:class="[$style.option, choice.selected && $style.optionSelected]"
-								:aria-pressed="choice.selected"
-								:aria-keyshortcuts="String(position + 1)"
-								:data-test-id="choice.testId"
-								@click="commit(choice.answer)"
-							>
-								<kbd :class="$style.key" aria-hidden="true">{{ position + 1 }}</kbd>
-								<FirstWorkflowFormatPreview v-if="choice.format" :format="choice.format" />
-								<span v-else-if="choice.nodeTypeName" :class="$style.iconTile" aria-hidden="true">
-									<NodeIcon
-										:node-type="nodeTypesStore.getNodeType(choice.nodeTypeName)"
-										:size="24"
-									/>
-								</span>
-								<span :class="$style.optionText">
-									<span :class="$style.optionLabel">
-										<span>{{ choice.label }}</span>
-										<span v-if="choice.badge" :class="$style.badge">
-											{{ i18n.baseText('experiments.forceFirstWorkflow.badge.popular') }}
-										</span>
-									</span>
-									<N8nText v-if="choice.description" size="small" color="text-light">
-										{{ choice.description }}
-									</N8nText>
-								</span>
-							</button>
-						</div>
-
-						<form
-							v-if="questionId === 'schedule'"
-							:class="$style.field"
-							@submit.prevent="commitCustomTime"
-						>
-							<N8nText tag="label" size="small" for="first-workflow-custom-time">
-								{{ i18n.baseText('experiments.forceFirstWorkflow.question.customTime') }}
-							</N8nText>
-							<div :class="$style.fieldRow">
-								<input
-									id="first-workflow-custom-time"
-									v-model="customTime"
-									type="time"
-									:class="$style.timeInput"
-									data-test-id="first-workflow-custom-time-input"
-								/>
-								<N8nButton
-									v-if="parsedCustomTime"
-									type="submit"
-									icon="arrow-right"
-									icon-only
-									size="large"
-									:aria-label="i18n.baseText('experiments.forceFirstWorkflow.question.next')"
-									data-test-id="first-workflow-custom-time-next"
-									data-attr="first-workflow-custom-time-next"
-								/>
-							</div>
-						</form>
-					</div>
-				</div>
-
-				<div :class="$style.previewColumn">
-					<div :class="$style.previewPanel">
-						<FirstWorkflowQuestionPreview :stages="previewStages" />
-					</div>
-				</div>
-			</div>
+		<div v-if="questionId === 'schedule'" :class="$style.repeat" role="radiogroup">
+			<button
+				v-for="option in [false, true]"
+				:key="String(option)"
+				type="button"
+				role="radio"
+				:aria-checked="weekdaysOnly === option"
+				:class="[$style.pill, weekdaysOnly === option && $style.pillSelected]"
+				:data-test-id="`first-workflow-repeat-${option ? 'weekdays' : 'every-day'}`"
+				@click="chooseRepeat(option)"
+			>
+				{{
+					i18n.baseText(
+						option
+							? 'experiments.forceFirstWorkflow.schedule.weekdays'
+							: 'experiments.forceFirstWorkflow.schedule.everyDay',
+					)
+				}}
+			</button>
 		</div>
+
+		<div
+			ref="group"
+			:class="$style.options"
+			role="group"
+			:aria-label="i18n.baseText(questionTitleKeys[questionId])"
+		>
+			<button
+				v-for="(choice, position) in choices"
+				:key="choice.value"
+				type="button"
+				:class="[$style.option, choice.selected && $style.optionSelected]"
+				:aria-pressed="choice.selected"
+				:aria-keyshortcuts="String(position + 1)"
+				:data-test-id="choice.testId"
+				@click="commit(choice.answer)"
+			>
+				<kbd :class="$style.key" aria-hidden="true">{{ position + 1 }}</kbd>
+				<FirstWorkflowFormatPreview v-if="choice.format" :format="choice.format" />
+				<span v-else-if="choice.nodeTypeName" :class="$style.iconTile" aria-hidden="true">
+					<NodeIcon :node-type="nodeTypesStore.getNodeType(choice.nodeTypeName)" :size="24" />
+				</span>
+				<span :class="$style.optionText">
+					<span :class="$style.optionLabel">
+						<span>{{ choice.label }}</span>
+						<span v-if="choice.badge" :class="$style.badge">
+							{{ i18n.baseText('experiments.forceFirstWorkflow.badge.popular') }}
+						</span>
+					</span>
+					<N8nText v-if="choice.description" size="small" color="text-light">
+						{{ choice.description }}
+					</N8nText>
+				</span>
+			</button>
+		</div>
+
+		<form v-if="questionId === 'schedule'" :class="$style.field" @submit.prevent="commitCustomTime">
+			<N8nText tag="label" size="small" for="first-workflow-custom-time">
+				{{ i18n.baseText('experiments.forceFirstWorkflow.question.customTime') }}
+			</N8nText>
+			<div :class="$style.fieldRow">
+				<input
+					id="first-workflow-custom-time"
+					v-model="customTime"
+					type="time"
+					:class="$style.timeInput"
+					data-test-id="first-workflow-custom-time-input"
+				/>
+				<N8nButton
+					v-if="parsedCustomTime"
+					type="submit"
+					icon="arrow-right"
+					icon-only
+					size="large"
+					:aria-label="i18n.baseText('experiments.forceFirstWorkflow.question.next')"
+					data-test-id="first-workflow-custom-time-next"
+					data-attr="first-workflow-custom-time-next"
+				/>
+			</div>
+		</form>
+
+		<N8nButton
+			v-if="canGoBack"
+			variant="ghost"
+			:class="$style.back"
+			:label="i18n.baseText('experiments.forceFirstWorkflow.back')"
+			data-test-id="first-workflow-previous"
+			data-attr="first-workflow-previous"
+			@click="emit('back')"
+		/>
 	</section>
 </template>
 
 <style lang="scss" module>
-.setup {
-	container-type: inline-size;
-	width: min(100%, 50rem);
-	color: var(--color--text);
-}
-
 .card {
-	overflow: clip;
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--xs);
+	padding: var(--spacing--sm);
+	color: var(--color--text);
 	background: var(--background--surface);
 	border: var(--border);
 	border-radius: var(--radius--lg);
 	box-shadow: var(--shadow--light);
 }
 
-.columns {
-	--question-padding: var(--spacing--lg);
-	--dot-target: var(--spacing--lg);
-
-	position: relative;
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-
-	@media (min-width: 48rem) {
-		block-size: 31rem;
-		grid-template-rows: minmax(0, 1fr);
-	}
-
-	@media (max-width: 47.999rem) {
-		grid-template-columns: minmax(0, 1fr);
-	}
-}
-
-.questionColumn,
-.previewColumn {
-	display: grid;
-	min-width: 0;
-	overflow: clip;
-}
-
-.question {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-	min-width: 0;
-	padding: calc(var(--question-padding) + var(--dot-target) + var(--spacing--xs))
-		var(--question-padding) var(--question-padding);
-
-	@media (min-width: 48rem) {
-		overflow-y: auto;
-	}
-}
-
-.heading {
-	display: grid;
-	gap: var(--spacing--xs);
-
-	p {
-		margin: 0;
-	}
-}
-
 .title {
 	margin: 0;
-	font-size: var(--font-size--xl);
+	font-size: var(--font-size--lg);
 	font-weight: var(--font-weight--bold);
 	line-height: var(--line-height--md);
 }
 
-// The heading takes the focus to announce the step. It needs no ring for that.
+// The heading takes the focus to announce the question. It needs no ring for that.
 .title:focus {
 	outline: none;
-}
-
-.dots {
-	--dot-size: var(--spacing--3xs);
-	--active-dot-size: var(--spacing--xs);
-	--dot-inset: calc((var(--dot-target) - var(--active-dot-size)) / 2);
-
-	position: absolute;
-	z-index: 1;
-	inset-block-start: var(--question-padding);
-	inset-inline-start: calc(var(--question-padding) - var(--dot-inset));
-	display: flex;
-
-	button {
-		display: grid;
-		place-items: center;
-		flex: none;
-		inline-size: var(--dot-target);
-		block-size: var(--dot-target);
-		padding: 0;
-		cursor: pointer;
-		background: transparent;
-		border: 0;
-		border-radius: var(--radius--2xs);
-
-		&::after {
-			content: '';
-			inline-size: var(--dot-size);
-			block-size: var(--dot-size);
-			border-radius: var(--radius--4xs);
-			background: var(--background--brand);
-		}
-
-		&:enabled:hover {
-			background: var(--background--subtle);
-		}
-
-		&:focus-visible {
-			outline: var(--focus--border-width) solid var(--focus--outline-color);
-		}
-
-		&:disabled {
-			cursor: default;
-		}
-
-		&:disabled:not([aria-current])::after {
-			background: var(--border-color--stronger);
-		}
-
-		&[aria-current]::after {
-			inline-size: var(--active-dot-size);
-		}
-	}
 }
 
 .options,
@@ -588,7 +398,6 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 
 .field {
 	display: grid;
-	flex-shrink: 0;
 	gap: var(--spacing--3xs);
 }
 
@@ -610,25 +419,13 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 	border-radius: var(--radius--xs);
 }
 
-.previewPanel {
-	display: grid;
-	padding: var(--spacing--3xs);
-
-	@media (min-width: 48rem) {
-		overflow-y: auto;
-	}
+.back {
+	align-self: flex-start;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	.heading,
 	.options {
 		animation: appear var(--duration--snappy) var(--easing--ease-out);
-	}
-
-	.dots button::after {
-		transition:
-			inline-size var(--duration--snappy) var(--easing--ease-out),
-			background-color var(--duration--snappy) var(--easing--ease-out);
 	}
 }
 
