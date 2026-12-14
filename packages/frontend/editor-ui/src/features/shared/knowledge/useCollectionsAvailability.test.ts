@@ -1,7 +1,7 @@
 import { KNOWLEDGE_COLLECTIONS_FLAG, type FrontendModuleSettings } from '@n8n/api-types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useCollectionsAvailability, useIsCollectionsEnabled } from './useIsCollectionsEnabled';
+import { useCollectionsAvailability, useIsCollectionsEnabled } from './useCollectionsAvailability';
 
 const flagValues = vi.hoisted(() => new Map<string, boolean>());
 const activeModules = vi.hoisted(() => new Set<string>());

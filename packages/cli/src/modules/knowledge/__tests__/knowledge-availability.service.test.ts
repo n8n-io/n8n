@@ -84,6 +84,17 @@ describe('KnowledgeAvailabilityService', () => {
 			expect(await availability.isCollectionsEnabled()).toBe(false);
 		});
 
+		it('does not read the Agents switch from the database while the flag and the override are off', async () => {
+			const isAgentsEnabled = vi.fn(async () => true);
+			const availability = makeKnowledgeAvailabilityService({
+				collectionsFlag: false,
+				isAgentsEnabled,
+			});
+
+			expect(await availability.isCollectionsEnabled()).toBe(false);
+			expect(isAgentsEnabled).not.toHaveBeenCalled();
+		});
+
 		it('does not need the sandbox', async () => {
 			const availability = makeKnowledgeAvailabilityService({ isSandboxEnabled: false });
 

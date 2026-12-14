@@ -48,14 +48,16 @@ export class KnowledgeAvailabilityService {
 	 * consumer of knowledge today. Remove it when knowledge serves other consumers.
 	 */
 	async isCollectionsEnabled(): Promise<boolean> {
-		if (!this.isModuleActive() || !(await this.collectionUsage.isAgentsEnabled())) {
+		if (!this.isModuleActive()) {
 			return false;
 		}
 
-		return (
+		const flagOn =
 			this.knowledgeConfig.collectionsEnabled ||
-			(await this.postHogClient.getFeatureFlagForInstance(KNOWLEDGE_COLLECTIONS_FLAG)) === true
-		);
+			(await this.postHogClient.getFeatureFlagForInstance(KNOWLEDGE_COLLECTIONS_FLAG)) === true;
+
+		// The switch is a database read and retrieval calls this on every search, so read it last.
+		return flagOn && (await this.collectionUsage.isAgentsEnabled());
 	}
 
 	/** For calls that need the module's entities but not the sandbox, such as file cleanup. */

@@ -7,7 +7,7 @@ import SettingsContextView from './SettingsContextView.vue';
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 import { useContextStore } from '../context.store';
 import { useSkillsStore } from '../skills.store';
-import type { CollectionsAvailability } from '@/features/shared/knowledge/useIsCollectionsEnabled';
+import type { CollectionsAvailability } from '@/features/shared/knowledge/useCollectionsAvailability';
 
 const push = vi.fn();
 const flags = vi.hoisted(() => ({
@@ -24,7 +24,7 @@ vi.mock('../context.utils', () => ({
 	canManageContextPreferences: () => flags.managePreferences,
 }));
 
-vi.mock('@/features/shared/knowledge/useIsCollectionsEnabled', async () => {
+vi.mock('@/features/shared/knowledge/useCollectionsAvailability', async () => {
 	const { computed } = await import('vue');
 	return { useCollectionsAvailability: () => computed(() => flags.collections) };
 });

@@ -15,7 +15,7 @@ import {
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import { useCollectionsAvailability } from '@/features/shared/knowledge/useIsCollectionsEnabled';
+import { useCollectionsAvailability } from '@/features/shared/knowledge/useCollectionsAvailability';
 import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';

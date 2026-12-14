@@ -28,8 +28,8 @@ export function makeKnowledgeAvailabilityService({
 	collectionsFlag?: boolean | string;
 	/** The value of `N8N_KNOWLEDGE_COLLECTIONS_ENABLED`. */
 	collectionsOverride?: boolean;
-	/** The "Enable Agents" switch. */
-	isAgentsEnabled?: boolean;
+	/** The "Enable Agents" switch, or a function that answers it, to count the reads. */
+	isAgentsEnabled?: boolean | (() => Promise<boolean>);
 	/** Whether the agents module registered its collection usage. */
 	isAgentsActive?: boolean;
 } = {}): KnowledgeAvailabilityService {
@@ -38,7 +38,8 @@ export function makeKnowledgeAvailabilityService({
 		collectionUsage.register({
 			countAgentsByCollection: async () => new Map(),
 			findAgents: async () => [],
-			isAgentsEnabled: async () => isAgentsEnabled,
+			isAgentsEnabled:
+				typeof isAgentsEnabled === 'function' ? isAgentsEnabled : async () => isAgentsEnabled,
 		});
 	}
 

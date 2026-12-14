@@ -2,7 +2,7 @@ import { type FrontendModuleDescription } from '@n8n/frontend-module-sdk';
 
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { usePostHog, waitForFeatureFlagsWithTimeout } from '@/app/stores/posthog.store';
-import { useCollectionsAvailability } from '@/features/shared/knowledge/useIsCollectionsEnabled';
+import { useCollectionsAvailability } from '@/features/shared/knowledge/useCollectionsAvailability';
 
 import {
 	canManageContextPreferences,
