@@ -518,6 +518,21 @@ jobs:
                 "members":[],
                 "chat":{"email":"chat@n8n.io","password":"PlaywrightTest123","firstName":"Chat","lastName":"User"}
               }'
+            # The reset sets all license features to false. Turn the project features
+            # back on, as the Playwright suite does (ApiHelpers.applyDefaultFeatures).
+            # Without team projects, the harness builds in a member's personal
+            # project, and the owner thread cannot use the seeded credentials there.
+            # The e2e controller keeps these settings in memory only. A lane that
+            # docker restarts comes back without them, and its later team-project
+            # builds fail.
+            for feature in sharing folders advancedPermissions projectRole:admin projectRole:editor; do
+              curl -sf -X PATCH "http://localhost:$port/rest/e2e/feature" \
+                -H "Content-Type: application/json" \
+                -d "{\"feature\":\"feat:$feature\",\"enabled\":true}"
+            done
+            curl -sf -X PATCH "http://localhost:$port/rest/e2e/quota" \
+              -H "Content-Type: application/json" \
+              -d '{"feature":"quota:maxTeamProjects","value":-1}'
           done
 
       # Belt-and-suspenders: env vars set sandbox config but persisted
