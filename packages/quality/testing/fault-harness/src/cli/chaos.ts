@@ -34,10 +34,18 @@ async function main(): Promise<number> {
 		const violated = new Set(result.violations.map((v) => v.invariant));
 		const shrunk = await shrink(
 			schedule,
-			async (candidate) =>
-				(await chaosRun({ ...args, outDir: undefined }, candidate)).violations.some((v) =>
-					violated.has(v.invariant),
-				),
+			async (candidate) => {
+				try {
+					return (await chaosRun({ ...args, outDir: undefined }, candidate)).violations.some((v) =>
+						violated.has(v.invariant),
+					);
+				} catch (error) {
+					console.log(
+						`  candidate run failed: ${error instanceof Error ? error.message : String(error)}`,
+					);
+					return false;
+				}
+			},
 			{
 				repeats: args.repeats,
 				minFailures: args.minFailures,
