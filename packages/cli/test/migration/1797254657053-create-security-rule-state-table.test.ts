@@ -9,9 +9,9 @@ import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
-const migration = 'CreateSecurityRuleStateTable1796908908911';
+const migration = 'CreateSecurityRuleStateTable1797254657053';
 
-describe('CreateSecurityRuleStateTable1796908908911', () => {
+describe('CreateSecurityRuleStateTable1797254657053', () => {
 	let dataSource: DataSource;
 
 	beforeAll(async () => {

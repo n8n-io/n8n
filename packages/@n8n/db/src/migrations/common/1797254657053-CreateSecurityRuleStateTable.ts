@@ -9,7 +9,7 @@ const DECISIONS = ['resolved', 'kept'];
  * Persists the decisions of the startup security rules: one row per rule. A rule with a row never
  * runs again. Its key is the rule id from code, so the table holds a few rows only.
  */
-export class CreateSecurityRuleStateTable1796908908911 implements ReversibleMigration {
+export class CreateSecurityRuleStateTable1797254657053 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, column } }: MigrationContext) {
 		await createTable(TABLE).withColumns(
 			column('ruleId')
