@@ -4,7 +4,9 @@ import {
 	getProviderPrefix,
 	isAzureFoundryAnthropicModel,
 	isGoogleVertexAnthropicModel,
+	splitModelId,
 } from '@n8n/ai-utilities/agent-config';
+import { isAwsBedrockAnthropicModel } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import type { ModelMessage, SystemModelMessage, ToolSet } from 'ai';
 import { createHash } from 'crypto';
@@ -71,6 +73,11 @@ export function isAnthropicMessagesProvider(modelId: string): boolean {
 		isGoogleVertexAnthropicModel(modelId) ||
 		isAzureFoundryAnthropicModel(modelId)
 	);
+}
+
+/** Claude models that take Anthropic cache markers. Bedrock gets them as cache points. */
+function usesAnthropicCacheMarkers(modelId: string): boolean {
+	return isAnthropicMessagesProvider(modelId) || isAwsBedrockAnthropicModel(modelId);
 }
 
 /**
@@ -162,37 +169,37 @@ export function buildInstructionPromptCacheOptions(
 	config: PromptCachingConfig | undefined,
 	modelId: string,
 ): ProviderOptions | undefined {
-	if (!isAnthropicMessagesProvider(modelId) || !isEnabledForProvider(config, 'anthropic')) {
+	if (!usesAnthropicCacheMarkers(modelId) || !isEnabledForProvider(config, 'anthropic')) {
 		return undefined;
 	}
 
 	return buildAnthropicCacheControl(config);
 }
 
-/**
- * Cache options for the recovered-skills system message. It reuses the
- * instruction breakpoint, so it is cached only when the instructions are.
- * Undefined when the extra breakpoint would leave no slot for the
- * conversation breakpoint next to the caller's tool and message breakpoints.
- */
-export function buildSkillInstructionCacheOptions(
-	instructionProviderOptions: ProviderOptions | undefined,
-	aiTools: ToolSet,
-	messages: ModelMessage[],
-): ProviderOptions | undefined {
-	if (!hasAnthropicCacheControl(instructionProviderOptions)) return undefined;
-	const callerBreakpoints = countAnthropicBreakpoints([], aiTools, messages);
-	// Instructions + skills + conversation breakpoint.
-	if (callerBreakpoints + 3 > MAX_ANTHROPIC_CACHE_BREAKPOINTS) return undefined;
-	return instructionProviderOptions;
-}
-
 const HOUR_MS = 60 * 60_000;
 
 /**
+ * OpenAI keeps a cache entry for at least 30 minutes by default on GPT-5.6 and later
+ * (`prompt_cache_options.ttl`). It may keep it longer.
+ */
+const OPENAI_DEFAULT_MIN_CACHE_MS = 30 * 60_000;
+
+/**
+ * GPT-6 and later do not accept `promptCacheRetention`: the AI SDK drops it and logs
+ * a warning on every call, even when the config sets it. Unknown model names keep the
+ * retention.
+ */
+function supportsPromptCacheRetention(modelId: string): boolean {
+	const version = /^gpt-(\d+)/.exec(splitModelId(modelId).model);
+	return !version || Number(version[1]) < 6;
+}
+
+/**
  * How long the provider keeps a prompt cache warm for this model. Anthropic uses
- * the configured TTL. OpenAI uses its retention, 24 hours by default. Other
- * providers cache on their own terms, so assume one hour.
+ * the configured TTL. OpenAI uses its retention, 24 hours by default. GPT-6 and later
+ * take no retention, so assume the 30 minute minimum lifetime that OpenAI documents
+ * for them. A Bedrock cache point lives five minutes. Other providers cache on their own
+ * terms, so assume one hour.
  */
 export function getPromptCacheRetentionMs(
 	config: PromptCachingConfig | undefined,
@@ -200,14 +207,20 @@ export function getPromptCacheRetentionMs(
 ): number {
 	const anthropicTtl = getEffectiveAnthropicCacheTtl(config, modelId);
 	if (anthropicTtl) return anthropicTtl === '5m' ? 5 * 60_000 : HOUR_MS;
+	if (isAwsBedrockAnthropicModel(modelId) && isEnabledForProvider(config, 'anthropic')) {
+		return 5 * 60_000;
+	}
 	if (getProviderPrefix(modelId) === 'openai' && isEnabledForProvider(config, 'openai')) {
 		const openaiConfig = typeof config?.openai === 'object' ? config.openai : undefined;
-		return (openaiConfig?.promptCacheRetention ?? '24h') === '24h' ? 24 * HOUR_MS : HOUR_MS;
+		// The retention is never sent to these models, so a configured one does not apply either.
+		if (!supportsPromptCacheRetention(modelId)) return OPENAI_DEFAULT_MIN_CACHE_MS;
+		const retention = openaiConfig?.promptCacheRetention ?? '24h';
+		return retention === '24h' ? 24 * HOUR_MS : HOUR_MS;
 	}
 	return HOUR_MS;
 }
 
-/** OpenAI call-level cache options (routing key + retention). Undefined for non-OpenAI models or when disabled. */
+/** OpenAI call-level cache options (routing key + retention, where the model takes one). Undefined for non-OpenAI models or when disabled. */
 export function buildCallPromptCacheOptions(
 	config: PromptCachingConfig | undefined,
 	modelId: string,
@@ -218,11 +231,15 @@ export function buildCallPromptCacheOptions(
 	}
 
 	const openaiConfig = typeof config?.openai === 'object' ? config.openai : undefined;
+	// Models that reject the retention get none, even when the config sets one.
+	const retention = supportsPromptCacheRetention(modelId)
+		? (openaiConfig?.promptCacheRetention ?? '24h')
+		: undefined;
 	return {
 		openai: {
 			promptCacheKey:
 				openaiConfig?.promptCacheKey ?? createOpenAIPromptCacheKey({ ...context, modelId }),
-			promptCacheRetention: openaiConfig?.promptCacheRetention ?? '24h',
+			...(retention ? { promptCacheRetention: retention } : {}),
 		},
 	};
 }
@@ -257,7 +274,7 @@ export function applyRuntimeCacheBreakpoints(params: {
 	staticToolCacheName: string | undefined;
 }): { messages: ModelMessage[]; aiTools: ToolSet } {
 	const { system, messages, aiTools, promptCaching, modelId, staticToolCacheName } = params;
-	if (!isAnthropicMessagesProvider(modelId) || !isEnabledForProvider(promptCaching, 'anthropic')) {
+	if (!usesAnthropicCacheMarkers(modelId) || !isEnabledForProvider(promptCaching, 'anthropic')) {
 		return { messages, aiTools };
 	}
 
@@ -303,4 +320,101 @@ export function applyRuntimeCacheBreakpoints(params: {
 	}
 
 	return { messages: nextMessages, aiTools: nextTools };
+}
+
+/**
+ * Moves a call-level Anthropic `cacheControl` onto the last user or tool message.
+ * The call-level form is a request-level field that caches up to the last block.
+ * A marker on that block does the same, and some gateways forward block-level
+ * markers only.
+ */
+export function moveCallCacheControlToLastMessage(params: {
+	system: SystemModelMessage | SystemModelMessage[];
+	messages: ModelMessage[];
+	aiTools: ToolSet;
+	providerOptions: ProviderOptions | undefined;
+	modelId: string;
+}): { messages: ModelMessage[]; providerOptions: ProviderOptions | undefined } {
+	const { system, messages, aiTools, providerOptions, modelId } = params;
+	const { cacheControl, ...callOptions } = providerOptions?.anthropic ?? {};
+	const lastMessage = messages.at(-1);
+	if (
+		!usesAnthropicCacheMarkers(modelId) ||
+		!isRecord(cacheControl) ||
+		(lastMessage?.role !== 'user' && lastMessage?.role !== 'tool')
+	) {
+		return { messages, providerOptions };
+	}
+
+	// The request-level field is one more breakpoint, so drop it even when no marker is added.
+	const nextProviderOptions = { ...providerOptions, anthropic: callOptions };
+	if (
+		lastContentPartHasAnthropicCacheControl(lastMessage) ||
+		countAnthropicBreakpoints(system, aiTools, messages) >= MAX_ANTHROPIC_CACHE_BREAKPOINTS
+	) {
+		return { messages, providerOptions: nextProviderOptions };
+	}
+
+	const marked = {
+		...lastMessage,
+		providerOptions: mergeProviderOptions(lastMessage.providerOptions, {
+			anthropic: { cacheControl },
+		}),
+	};
+	return { messages: [...messages.slice(0, -1), marked], providerOptions: nextProviderOptions };
+}
+
+/** No TTL: Bedrock's 5-minute default works on every Claude model that caches, 1 hour on some only. */
+const BEDROCK_CACHE_POINT: ProviderOptions = { amazonBedrock: { cachePoint: { type: 'default' } } };
+
+function withBedrockCachePoint<T extends { providerOptions?: ProviderOptions }>(item: T): T {
+	if (!hasAnthropicCacheControl(item.providerOptions)) return item;
+	return {
+		...item,
+		providerOptions: mergeProviderOptions(item.providerOptions, BEDROCK_CACHE_POINT),
+	};
+}
+
+type MessagePart = Exclude<ModelMessage['content'], string>[number];
+
+function partWithBedrockCachePoint<T extends MessagePart>(part: T): T {
+	if (!('providerOptions' in part) || !hasAnthropicCacheControl(part.providerOptions)) return part;
+	return {
+		...part,
+		providerOptions: mergeProviderOptions(part.providerOptions, BEDROCK_CACHE_POINT),
+	};
+}
+
+/** A marker can be on the message or on one of its content parts. Each role has its own part types. */
+function withBedrockCachePoints(message: ModelMessage): ModelMessage {
+	const marked = withBedrockCachePoint(message);
+	if (marked.role === 'system' || typeof marked.content === 'string') return marked;
+	if (marked.role === 'user') {
+		return { ...marked, content: marked.content.map(partWithBedrockCachePoint) };
+	}
+	if (marked.role === 'assistant') {
+		return { ...marked, content: marked.content.map(partWithBedrockCachePoint) };
+	}
+	return { ...marked, content: marked.content.map(partWithBedrockCachePoint) };
+}
+
+/**
+ * Claude on Bedrock ignores Anthropic markers and caches at cache points. Add a
+ * cache point to each system message, message and content part that has a
+ * marker, so the breakpoints and their budget stay the same. The SDK sends no
+ * cache point on a tool, so a tool marker has no effect.
+ */
+export function applyBedrockCachePoints(params: {
+	system: SystemModelMessage | SystemModelMessage[];
+	messages: ModelMessage[];
+	modelId: string;
+}): { system: SystemModelMessage | SystemModelMessage[]; messages: ModelMessage[] } {
+	const { system, messages, modelId } = params;
+	if (!isAwsBedrockAnthropicModel(modelId)) return { system, messages };
+	return {
+		system: Array.isArray(system)
+			? system.map(withBedrockCachePoint)
+			: withBedrockCachePoint(system),
+		messages: messages.map(withBedrockCachePoints),
+	};
 }

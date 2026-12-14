@@ -34,7 +34,7 @@ describe('createErrorFromParameters', () => {
 			const result = createErrorFromParameters('errorObject', errorObject);
 
 			expect(result.message).toBe('Custom error message');
-			expect(result.options?.level).toBe('error');
+			expect(result.options).not.toHaveProperty('level');
 			expect(result.options?.metadata).toEqual({
 				message: 'Custom error message',
 				code: '404',
@@ -67,8 +67,9 @@ describe('createErrorFromParameters', () => {
 
 		it('should stringify object when no recognizable message properties exist', () => {
 			const errorObjectData = {
-				code: '404',
-				status: 'not found',
+				buyer: 'ACME',
+				'supplier-id': 'S-1',
+				'svix-id': 'msg_1',
 			};
 			const errorObject = JSON.stringify(errorObjectData);
 
@@ -76,6 +77,7 @@ describe('createErrorFromParameters', () => {
 
 			expect(result.message).toBe(`Error: ${JSON.stringify(errorObjectData)}`);
 			expect(result.options?.metadata).toEqual(errorObjectData);
+			expect(result.options).not.toHaveProperty('level');
 		});
 
 		it('should include type and description in options when available', () => {
@@ -91,7 +93,7 @@ describe('createErrorFromParameters', () => {
 			expect(result.message).toBe('Main error');
 			expect(result.options?.description).toBe('Detailed description');
 			expect(result.options?.type).toBe('ValidationError');
-			expect(result.options?.level).toBe('error');
+			expect(result.options).not.toHaveProperty('level');
 		});
 
 		it('should handle complex nested object', () => {

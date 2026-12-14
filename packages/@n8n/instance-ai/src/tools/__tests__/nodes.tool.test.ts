@@ -4,8 +4,9 @@ import {
 	type SearchableNodeType,
 } from '@n8n/ai-utilities/node-catalog';
 import { validateNodeConfig } from '@n8n/workflow-sdk';
-import { OperationalError } from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
 import type { Mock } from 'vitest';
+import type { z } from 'zod';
 
 import { executeTool, parseToolInput } from '../../__tests__/tool-test-utils';
 import { RESOURCE_EXPLORATION_UNAVAILABLE } from '../../constants/resource-exploration';
@@ -55,7 +56,7 @@ function createMockContext(overrides: Partial<InstanceAiContext> = {}): Instance
 		nodeService: {
 			listAvailable: vi.fn(),
 			getDescription: vi.fn(),
-			listSearchable: vi.fn(),
+			listSearchable: vi.fn().mockResolvedValue([]),
 			exploreResources: vi.fn(),
 		},
 		dataTableService: {
@@ -447,7 +448,6 @@ describe('nodes tools', () => {
 					outputs: ['ai_languageModel'],
 				},
 			]);
-			const loadSkill = vi.fn().mockResolvedValue(null);
 			const tool = createGetNodeTypesTool(context);
 			for (const nodeType of [
 				'@n8n/n8n-nodes-langchain.lmChatOpenRouter',
@@ -455,13 +455,35 @@ describe('nodes tools', () => {
 				'@n8n/n8n-nodes-langchain.googleGemini',
 				'@n8n/n8n-nodes-langchain.anthropic',
 			]) {
-				loadSkill.mockClear();
-				const result = await executeTool(tool, { nodeTypes: [nodeType] }, { loadSkill });
+				const result = await executeTool(tool, { nodeTypes: [nodeType] });
 				expect(result.definitions).toEqual([
 					expect.objectContaining({ nodeType, content: expect.stringContaining('modelId') }),
 				]);
-				expect(loadSkill).toHaveBeenCalledExactlyOnceWith('model-selection');
+				expect(result.hint).toContain('model-selection');
 			}
+		});
+
+		it('accepts and resolves more than ten node types in one call', async () => {
+			const context = createMockContext();
+			context.nodeService.getNodeTypeDefinition = vi
+				.fn()
+				.mockResolvedValue({ content: 'export type Params = { fileId: string };' });
+			vi.mocked(context.nodeService.listSearchable).mockResolvedValue([]);
+			const tool = createGetNodeTypesTool(context);
+			const nodeTypes = Array.from({ length: 25 }, (_, index) => ({
+				nodeType: `n8n-nodes-base.node${index}`,
+			}));
+
+			expect(parseToolInput(tool, { nodeTypes }).success).toBe(true);
+
+			const result = await executeTool(tool, { nodeTypes });
+			expect(result.definitions).toHaveLength(25);
+		});
+
+		it('still rejects an empty node type list', () => {
+			const tool = createGetNodeTypesTool(createMockContext());
+
+			expect(parseToolInput(tool, { nodeTypes: [] }).success).toBe(false);
 		});
 
 		it('keeps model selection inactive for unrelated operations and failed definitions', async () => {
@@ -471,16 +493,11 @@ describe('nodes tools', () => {
 				.mockResolvedValueOnce({ content: 'export type Params = { fileId: string };' })
 				.mockResolvedValueOnce({ error: 'Unknown node type' });
 			vi.mocked(context.nodeService.listSearchable).mockResolvedValue([]);
-			const loadSkill = vi.fn();
 			const tool = createGetNodeTypesTool(context);
-			await executeTool(
-				tool,
-				{
-					nodeTypes: ['@n8n/n8n-nodes-langchain.openAi', 'missing.node'],
-				},
-				{ loadSkill },
-			);
-			expect(loadSkill).not.toHaveBeenCalled();
+			const result = await executeTool(tool, {
+				nodeTypes: ['@n8n/n8n-nodes-langchain.openAi', 'missing.node'],
+			});
+			expect(result).not.toHaveProperty('hint');
 		});
 
 		it('should require a non-empty nodeTypes list', () => {
@@ -500,7 +517,7 @@ describe('nodes tools', () => {
 				nodeService: {
 					listAvailable: vi.fn(),
 					getDescription: vi.fn(),
-					listSearchable: vi.fn(),
+					listSearchable: vi.fn().mockResolvedValue([]),
 					exploreResources: vi.fn(),
 					getNodeTypeDefinition: vi.fn().mockResolvedValue({
 						content: 'export type IfNode = unknown;',
@@ -534,7 +551,7 @@ describe('nodes tools', () => {
 				nodeService: {
 					listAvailable: vi.fn(),
 					getDescription: vi.fn(),
-					listSearchable: vi.fn(),
+					listSearchable: vi.fn().mockResolvedValue([]),
 					exploreResources: vi.fn(),
 					getNodeTypeDefinition: vi.fn().mockResolvedValue({
 						content: '/**\n * @deprecated This node type is retired.\n */',
@@ -576,7 +593,7 @@ describe('nodes tools', () => {
 				nodeService: {
 					listAvailable: vi.fn(),
 					getDescription: vi.fn(),
-					listSearchable: vi.fn(),
+					listSearchable: vi.fn().mockResolvedValue([]),
 					exploreResources: vi.fn(),
 					getNodeTypeDefinition: vi.fn().mockResolvedValue({
 						content: 'export type MessageAnAgentNode = unknown;',
@@ -1046,7 +1063,7 @@ describe('nodes tools', () => {
 						credentials: { slackApi: { id: 'cred-1', name: 'Slack' } },
 					},
 					input: [{ json: { text: 'hi' } }],
-					timeoutMs: 10_000,
+					timeoutMs: 120_000,
 				} as never,
 				{ resumeData: { approved: true } } as never,
 			);
@@ -1059,7 +1076,7 @@ describe('nodes tools', () => {
 					credentials: { slackApi: { id: 'cred-1', name: 'Slack' } },
 				},
 				input: [{ json: { text: 'hi' } }],
-				timeoutMs: 10_000,
+				timeoutMs: 120_000,
 			});
 			expect(result).toEqual(serviceResult);
 		});
@@ -1076,6 +1093,203 @@ describe('nodes tools', () => {
 			);
 
 			expect(result).toMatchObject({ status: 'error' });
+		});
+
+		describe('files', () => {
+			const pngBinary = {
+				id: 'filesystem-v2:a',
+				data: 'filesystem-v2',
+				mimeType: 'image/png',
+				fileName: 'a.png',
+			};
+
+			function contextWithFiles(overrides: Parameters<typeof createMockContext>[0] = {}) {
+				const storedFiles = {
+					read: vi.fn(),
+					readBinary: vi.fn(async (fileId: string) =>
+						fileId === 'file-1' ? pngBinary : undefined,
+					),
+					storeWorkflowFile: vi.fn(),
+				};
+				const executeNodeService = {
+					execute: vi.fn().mockResolvedValue({ status: 'success', output: '' }),
+				};
+				const context = createMockContext({ executeNodeService, storedFiles, ...overrides });
+				return { context, storedFiles, executeNodeService };
+			}
+
+			const inputShape = (context: InstanceAiContext) =>
+				(createExecuteNodeTool(context).inputSchema as z.AnyZodObject).shape;
+			const itemShape = (context: InstanceAiContext) =>
+				(
+					(inputShape(context).input as z.ZodOptional<z.ZodArray<z.AnyZodObject>>).unwrap()
+						.element as z.AnyZodObject
+				).shape;
+
+			it('takes files only when the host can pass files to node runs', () => {
+				expect(itemShape(createMockContext())).not.toHaveProperty('files');
+				expect(inputShape(createMockContext())).not.toHaveProperty('storeFiles');
+				expect(itemShape(contextWithFiles().context)).toHaveProperty('files');
+				expect(inputShape(contextWithFiles().context)).toHaveProperty('storeFiles');
+			});
+
+			it('gives each item its files and stores the output files when asked', async () => {
+				const { context, storedFiles, executeNodeService } = contextWithFiles();
+
+				await executeTool(
+					createExecuteNodeTool(context),
+					{
+						...executeInput,
+						input: [{ json: { n: 1 } }, { json: { n: 2 }, files: { data: 'file-1' } }],
+						storeFiles: true,
+					} as never,
+					{ resumeData: { approved: true } } as never,
+				);
+
+				expect(storedFiles.readBinary).toHaveBeenCalledWith('file-1');
+				const request = executeNodeService.execute.mock.calls[0][0];
+				expect(request.input).toEqual([
+					{ json: { n: 1 } },
+					{ json: { n: 2 }, binary: { data: pngBinary } },
+				]);
+				await request.storeOutputFile(pngBinary);
+				expect(storedFiles.storeWorkflowFile).toHaveBeenCalledWith(pngBinary);
+			});
+
+			it('names the input files in the approval prompt', async () => {
+				const { context } = contextWithFiles();
+				const suspendFn = vi.fn();
+
+				await executeTool(
+					createExecuteNodeTool(context),
+					{
+						...executeInput,
+						input: [{ json: {}, files: { data: 'file-1' } }],
+					} as never,
+					{ suspend: suspendFn } as never,
+				);
+
+				expect(suspendFn.mock.calls[0][0].message).toMatch(/ with the file a\.png$/);
+			});
+
+			it('reads a file that several items get one time, and names it one time', async () => {
+				const { context, storedFiles } = contextWithFiles();
+				const suspendFn = vi.fn();
+
+				await executeTool(
+					createExecuteNodeTool(context),
+					{
+						...executeInput,
+						input: [
+							{ json: {}, files: { data: 'file-1' } },
+							{ json: {}, files: { data: 'file-1', copy: 'file-1' } },
+						],
+					} as never,
+					{ suspend: suspendFn } as never,
+				);
+
+				expect(storedFiles.readBinary).toHaveBeenCalledTimes(1);
+				expect(suspendFn.mock.calls[0][0].message).toMatch(/ with the file a\.png$/);
+			});
+
+			it('gives each item its own copy of a file entry', async () => {
+				const { context, executeNodeService } = contextWithFiles();
+
+				await executeTool(
+					createExecuteNodeTool(context),
+					{
+						...executeInput,
+						input: [
+							{ json: {}, files: { data: 'file-1' } },
+							{ json: {}, files: { data: 'file-1' } },
+						],
+					} as never,
+					{ resumeData: { approved: true } } as never,
+				);
+
+				const [first, second] = executeNodeService.execute.mock.calls[0][0].input;
+				expect(first.binary.data).toEqual(pngBinary);
+				expect(first.binary.data).not.toBe(second.binary.data);
+			});
+
+			it.each([
+				[
+					'a session grant for the node type',
+					{ sessionApprovedToolKeys: new Set(['nodes:execute:n8n-nodes-base.set:manual']) },
+				],
+				['always_allow', { permissions: { executeNode: 'always_allow' } as never }],
+			])('asks for every node run with files, also with %s', async (_, overrides) => {
+				const { context, executeNodeService } = contextWithFiles(overrides);
+				const suspendFn = vi.fn();
+
+				await executeTool(
+					createExecuteNodeTool(context),
+					{ ...executeInput, input: [{ json: {}, files: { data: 'file-1' } }] } as never,
+					{ suspend: suspendFn } as never,
+				);
+
+				expect(suspendFn).toHaveBeenCalled();
+				expect(executeNodeService.execute).not.toHaveBeenCalled();
+			});
+
+			it('does not store a grant when the user approves a node run with files for the session', async () => {
+				const grantSessionToolApproval = vi.fn();
+				const { context, executeNodeService } = contextWithFiles({ grantSessionToolApproval });
+
+				await executeTool(
+					createExecuteNodeTool(context),
+					{ ...executeInput, input: [{ json: {}, files: { data: 'file-1' } }] } as never,
+					{ resumeData: { approved: true, scope: 'session' } } as never,
+				);
+
+				expect(grantSessionToolApproval).not.toHaveBeenCalled();
+				expect(executeNodeService.execute).toHaveBeenCalled();
+			});
+
+			it('does not read the files when the user denied the run', async () => {
+				const { context, storedFiles, executeNodeService } = contextWithFiles();
+
+				const result = await executeTool(
+					createExecuteNodeTool(context),
+					{ ...executeInput, input: [{ json: {}, files: { data: 'other' } }] } as never,
+					{ resumeData: { approved: false } } as never,
+				);
+
+				expect(result).toEqual({ status: 'error', denied: true, reason: 'User denied the action' });
+				expect(storedFiles.readBinary).not.toHaveBeenCalled();
+				expect(executeNodeService.execute).not.toHaveBeenCalled();
+			});
+
+			it('stores no output files without storeFiles', async () => {
+				const { context, executeNodeService } = contextWithFiles();
+
+				await executeTool(
+					createExecuteNodeTool(context),
+					executeInput as never,
+					{ resumeData: { approved: true } } as never,
+				);
+
+				expect(executeNodeService.execute.mock.calls[0][0]).not.toHaveProperty('storeOutputFile');
+			});
+
+			it('does not ask for approval or run the node with a file that the conversation does not have', async () => {
+				const { context, executeNodeService } = contextWithFiles();
+				const suspendFn = vi.fn();
+
+				const result = await executeTool(
+					createExecuteNodeTool(context),
+					{ ...executeInput, input: [{ json: {}, files: { data: 'other' } }] } as never,
+					{ suspend: suspendFn } as never,
+				);
+
+				expect(suspendFn).not.toHaveBeenCalled();
+
+				expect(result).toEqual({
+					status: 'error',
+					error: { message: 'File "other" not found in this conversation' },
+				});
+				expect(executeNodeService.execute).not.toHaveBeenCalled();
+			});
 		});
 	});
 

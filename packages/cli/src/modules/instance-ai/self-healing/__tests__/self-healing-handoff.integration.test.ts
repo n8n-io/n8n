@@ -5,6 +5,7 @@ import {
 	linkUserToProject,
 	mockInstance,
 } from '@n8n/backend-test-utils';
+import { InstanceAiConfig } from '@n8n/config';
 import { ProjectRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { randomUUID } from 'node:crypto';
@@ -37,6 +38,9 @@ const settings = mockInstance(InstanceAiSettingsService, {
 		unavailableReason: null,
 	}),
 });
+
+// Only the instance-ai module loads here, so the agents tables the Assistant agent needs are missing.
+Container.get(InstanceAiConfig).assistantAgentEnabled = false;
 
 const testServer = setupTestServer({
 	modules: ['instance-ai'],
@@ -71,7 +75,6 @@ async function savedResult() {
 			projectId: ownerProject.id,
 			backgroundUserId: backgroundUser.id,
 			executionId: execution.id,
-			suggestionId: null,
 			usage: {
 				credits: 1,
 				turns: 2,

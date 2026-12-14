@@ -5,15 +5,16 @@ import {
 	N8nDialogBody,
 	N8nDialogDescription,
 	N8nLink,
-	N8nLoading,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useI18n } from '@n8n/i18n';
 import { staticRolesWithScope } from '@n8n/permissions';
-import type { IUserResponse } from '@n8n/rest-api-client';
+import type { IUserResponse, Project } from '@n8n/rest-api-client';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { useUsersStore } from '@n8n/stores/users.store';
-import { useEventListener } from '@vueuse/core';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref, watch } from 'vue';
 
 import {
@@ -23,21 +24,33 @@ import {
 	type ContactAudience,
 	type RestrictedTypeKind,
 } from '../type-availability-policies.constants';
+import { useCloseOnEscape } from '../composables/useCloseOnEscape';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
+import {
+	TELEMETRY_POLICY_KIND,
+	type RestrictedTypeSurface,
+} from '../type-availability-policies.telemetry';
 
 const {
-	nodeTypeName,
+	typeName,
 	kind = 'node',
 	audience,
+	project,
+	telemetrySource,
 } = defineProps<{
-	nodeTypeName: string;
+	/** Several names switch to copy that does not assume one node or one credential type. */
+	typeName: string | string[];
 	kind?: RestrictedTypeKind;
 	audience: ContactAudience;
+	/** Whose project admins to list. Defaults to the open project. */
+	project?: Project | null;
+	telemetrySource: RestrictedTypeSurface;
 }>();
 
 const open = defineModel<boolean>('open', { default: false });
 
 const i18n = useI18n();
+const telemetry = useTelemetry();
 const usersStore = useUsersStore();
 const rolesStore = useRolesStore();
 const policiesStore = useTypeAvailabilityPoliciesStore();
@@ -45,10 +58,17 @@ const policiesStore = useTypeAvailabilityPoliciesStore();
 const isLoading = ref(false);
 let lookupId = 0;
 
+const typeNames = computed(() => (Array.isArray(typeName) ? typeName : [typeName]));
+const isSeveral = computed(() => typeNames.value.length > 1);
+const typeLabel = computed(() => typeNames.value.join(', '));
+
 const mailSubject = computed(() =>
-	i18n.baseText(RESTRICTED_TYPE_COPY[kind].mailSubject, {
-		interpolate: { nodeType: nodeTypeName },
-	}),
+	i18n.baseText(
+		isSeveral.value
+			? 'typeAvailabilityPolicies.contactAdmin.several.mailSubject'
+			: RESTRICTED_TYPE_COPY[kind].mailSubject,
+		{ interpolate: { nodeType: typeLabel.value } },
+	),
 );
 
 type Admin = Pick<IUserResponse, 'id' | 'firstName' | 'lastName'> & { email: string };
@@ -73,14 +93,18 @@ const projectManagerRoles = computed(() => {
 	]);
 });
 
+const listedProject = computed(() =>
+	project === undefined ? policiesStore.policyProject : project,
+);
+
 const projectManagers = computed<Admin[]>(() =>
-	(policiesStore.policyProject?.relations ?? [])
+	(listedProject.value?.relations ?? [])
 		.filter((relation) => projectManagerRoles.value.has(relation.role))
 		.filter(hasEmail),
 );
 
 const implicitInstanceAdmins = computed<Admin[]>(() =>
-	(policiesStore.policyProject?.implicitMembers ?? []).filter(hasEmail),
+	(listedProject.value?.implicitMembers ?? []).filter(hasEmail),
 );
 
 const listedAudience = computed<ContactAudience>(() =>
@@ -98,15 +122,22 @@ const admins = computed(() => {
 
 const copy = computed(() => CONTACT_DIALOG_COPY[listedAudience.value]);
 const description = computed(() =>
-	i18n.baseText(copy.value.description[kind], {
-		interpolate: { nodeType: nodeTypeName },
+	i18n.baseText(copy.value.description[isSeveral.value ? 'several' : kind], {
+		interpolate: { nodeType: typeLabel.value },
 	}),
 );
 
 watch(
 	open,
 	async (isOpen) => {
-		if (!isOpen || audience === 'project') return;
+		if (!isOpen) return;
+		telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_CONTACT_ADMIN_DIALOG, {
+			kind: TELEMETRY_POLICY_KIND[kind],
+			audience: listedAudience.value,
+			source: telemetrySource,
+			restricted_type_count: typeNames.value.length,
+		});
+		if (audience === 'project') return;
 
 		// A reopen can start a second lookup before the first resolves; only the latest one ends loading.
 		const id = ++lookupId;
@@ -121,18 +152,16 @@ watch(
 	{ immediate: true },
 );
 
-// An Element Plus modal under the dialog closes on a document Escape listener, which runs before
-// the dialog's own window listener. Only a window capture listener runs before it.
-useEventListener(
-	() => (open.value ? window : null),
-	'keydown',
-	(event: KeyboardEvent) => {
-		if (event.key !== 'Escape') return;
-		event.stopPropagation();
-		open.value = false;
-	},
-	{ capture: true },
-);
+useCloseOnEscape(open, () => (open.value = false));
+
+function onAdminEmailClick() {
+	telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_CLICKED_ADMIN_EMAIL, {
+		kind: TELEMETRY_POLICY_KIND[kind],
+		audience: listedAudience.value,
+		source: telemetrySource,
+		admin_count: admins.value.length,
+	});
+}
 
 function mailtoHref(email: string): string {
 	return `mailto:${email}?subject=${encodeURIComponent(mailSubject.value)}`;
@@ -155,7 +184,12 @@ function mailtoHref(email: string): string {
 					<N8nAvatar :first-name="admin.firstName" :last-name="admin.lastName" size="small" />
 					<div :class="$style.identity">
 						<N8nText size="medium" color="text-dark">{{ displayName(admin) }}</N8nText>
-						<N8nLink :to="mailtoHref(admin.email)" size="small" theme="text">
+						<N8nLink
+							:to="mailtoHref(admin.email)"
+							size="small"
+							theme="text"
+							@click="onAdminEmailClick"
+						>
 							{{ admin.email }}
 						</N8nLink>
 					</div>

@@ -52,7 +52,7 @@ const makeUser = (id: string, scopeSlugs: string[]): User =>
 			slug: 'global:member',
 			scopes: scopeSlugs.map((slug) => ({ ...mock(), slug: slug as Scope })),
 		},
-	}) as User;
+	}) as unknown as User;
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -191,7 +191,7 @@ describe('PublicApiOAuthStrategy', () => {
 
 				expect(await strategy.authenticate(req)).toEqual({
 					outcome: 'rejected',
-					challenge: 'Bearer, error="invalid_token", error_description="unknown-issuer"',
+					challenge: 'Bearer error="invalid_token", error_description="unknown-issuer"',
 				});
 			});
 		});

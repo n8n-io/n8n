@@ -9,13 +9,7 @@ export function nodeToolsSkill(): RuntimeSkill {
 		name: 'Agent Builder Node Tools',
 		description:
 			'Use whenever adding, removing, or updating an n8n node-backed tool, including search_nodes/get_node_types discovery, nodeParameters, node credential slots, $fromAI usage, n8n expressions, and HTTP Request Tool configuration.',
-		recommendedTools: [
-			'agent-context',
-			'search_nodes',
-			'get_node_types',
-			'setup_credentials',
-			'agent_builder_patch_config',
-		],
+		recommendedToolGroups: ['agents', 'nodes', 'credentials'],
 		allowedTools: [
 			'agent-context',
 			'search_nodes',
@@ -123,6 +117,8 @@ through \`$json\`; use \`$fromAI\` for those fields instead.
 - Node tools execute inline, so never use waiting operations such as \`sendAndWait\`
   or \`dispatchAndWait\`. When the user requests human approval, configure the
   intended non-waiting operation and set \`requireApproval: true\` on the tool.
+  Load \`agent-builder-human-review\` to choose and configure its reviewers.
+  Put waiting review steps in a review workflow, not in the tool itself.
 
 ## Verify
 

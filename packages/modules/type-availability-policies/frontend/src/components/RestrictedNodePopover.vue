@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { N8nButton, N8nIcon, N8nPopover, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import type { ProjectType } from '@n8n/rest-api-client';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import {
 	unrefElement,
 	useActiveElement,
@@ -10,14 +13,21 @@ import {
 } from '@vueuse/core';
 import { computed, getCurrentInstance, nextTick, ref, watch } from 'vue';
 
+import { ESCAPE_OWNER_ATTRIBUTE } from '../composables/useCloseOnEscape';
 import { useExclusiveOpen } from '../composables/useExclusiveOpen';
 import { useRestrictionContact, type OptionalVerdict } from '../composables/useNodeTypeRestriction';
 import {
+	RESTRICTED_NODE_POPOVER_SIDE_OFFSET,
+	RESTRICTED_NODE_POPOVER_WIDTH,
 	RESTRICTED_TYPE_COPY,
 	SCOPE_LABEL_KEY,
 	type ContactAudience,
 	type RestrictedTypeKind,
 } from '../type-availability-policies.constants';
+import {
+	TELEMETRY_POLICY_KIND,
+	type RestrictedTypeSurface,
+} from '../type-availability-policies.telemetry';
 import ContactAdminModal from './ContactAdminModal.vue';
 
 const props = withDefaults(
@@ -25,6 +35,7 @@ const props = withDefaults(
 		nodeTypeName: string;
 		restriction?: OptionalVerdict;
 		kind?: RestrictedTypeKind;
+		telemetrySource: RestrictedTypeSurface;
 		/** The list row the popover explains. It opens beside this element, not beside the lock. */
 		anchor?: MaybeElement;
 		/** Keyboard-active without DOM focus, such as a virtual list selection. */
@@ -33,6 +44,11 @@ const props = withDefaults(
 		align?: 'start' | 'center' | 'end';
 		sideOffset?: number;
 		markerSize?: 'small' | 'xsmall';
+		/** Replace the scope line and the description, for a type that is unusable for another reason. */
+		scopeLabel?: string;
+		description?: string;
+		/** The project the restriction applies to, when it is not the open one. */
+		projectType?: ProjectType | null;
 	}>(),
 	{
 		kind: 'node',
@@ -41,8 +57,10 @@ const props = withDefaults(
 		active: false,
 		side: 'left',
 		align: 'center',
-		sideOffset: 24,
+		sideOffset: RESTRICTED_NODE_POPOVER_SIDE_OFFSET,
 		markerSize: 'small',
+		scopeLabel: undefined,
+		description: undefined,
 	},
 );
 
@@ -54,6 +72,7 @@ const parentHandlesContactAdmin = Boolean(getCurrentInstance()?.vnode.props?.onC
 const HOVER_GRACE_MS = 200;
 
 const i18n = useI18n();
+const telemetry = useTelemetry();
 
 const anchorElement = computed(() => unrefElement(props.anchor) ?? undefined);
 const markerRef = ref<HTMLElement | null>(null);
@@ -71,14 +90,10 @@ const anchorFocused = computed(() =>
 const contentFocused = computed(() =>
 	Boolean(contentRef.value?.contains(activeElement.value ?? null)),
 );
-const hasIntent = computed(
-	() =>
-		anchorHovered.value ||
-		contentHovered.value ||
-		anchorFocused.value ||
-		contentFocused.value ||
-		props.active,
+const hasUserIntent = computed(
+	() => anchorHovered.value || contentHovered.value || anchorFocused.value || contentFocused.value,
 );
+const hasIntent = computed(() => hasUserIntent.value || props.active);
 /**
  * A dismissed card stays closed until the pointer and the focus leave, so it cannot open again at once.
  * A new pointer entry or a press on the lock also opens it, because a focused lock keeps the intent.
@@ -92,6 +107,27 @@ const wantsOpen = computed(
 );
 const { open, claim } = useExclusiveOpen(wantsOpen);
 
+// Hover opens the card, so each pass of the pointer would report it again; one card reports once.
+// An `active` row alone does not count: a list can select its first row before the user does anything.
+let hasTrackedOpen = false;
+const isOpenByUser = computed(() => open.value && hasUserIntent.value);
+watch(
+	isOpenByUser,
+	(isOpen) => {
+		if (!isOpen || hasTrackedOpen) return;
+		hasTrackedOpen = true;
+		telemetry.track(
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_RESTRICTED_TYPE_DETAILS,
+			{
+				kind: TELEMETRY_POLICY_KIND[props.kind],
+				scope: props.restriction?.scope ?? null,
+				source: props.telemetrySource,
+			},
+		);
+	},
+	{ immediate: true },
+);
+
 // The leave grace keeps wantsOpen true when the pointer comes back fast, so each entry claims the card.
 function reopen() {
 	isDismissed.value = false;
@@ -99,7 +135,11 @@ function reopen() {
 }
 useEventListener(anchorElement, 'mouseenter', reopen, { passive: true });
 
-const { copy: contactCopy } = useRestrictionContact(() => props.restriction);
+const { copy: contactCopy } = useRestrictionContact(
+	() => props.restriction,
+	undefined,
+	() => props.projectType,
+);
 const scopeKey = computed<BaseTextKey>(() => {
 	const scope = props.restriction?.scope;
 	return scope ? SCOPE_LABEL_KEY[scope] : RESTRICTED_TYPE_COPY[props.kind].title;
@@ -117,6 +157,8 @@ function requestContactAdmin() {
 	if (parentHandlesContactAdmin) emit('contactAdmin', contactCopy.value.audience);
 	else isContactAdminOpen.value = true;
 }
+
+defineExpose({ requestContactAdmin });
 
 function onMarkerKeydown(event: KeyboardEvent) {
 	if (event.key === 'Enter' || event.key === ' ') {
@@ -155,7 +197,7 @@ function onContentKeydown(event: KeyboardEvent) {
 			:suppress-auto-focus="true"
 			:hide-when-detached="true"
 			:content-class="$style.card"
-			width="254px"
+			:width="`${RESTRICTED_NODE_POPOVER_WIDTH}px`"
 			z-index="var(--floating-ui--z)"
 		>
 			<template #trigger>
@@ -165,6 +207,7 @@ function onContentKeydown(event: KeyboardEvent) {
 					tabindex="0"
 					role="img"
 					:aria-label="i18n.baseText(RESTRICTED_TYPE_COPY[kind].title)"
+					:[ESCAPE_OWNER_ATTRIBUTE]="open ? '' : undefined"
 					@keydown="onMarkerKeydown"
 					@pointerdown="reopen"
 				>
@@ -178,14 +221,17 @@ function onContentKeydown(event: KeyboardEvent) {
 					ref="contentRef"
 					:class="$style.popover"
 					data-test-id="node-restricted-popover"
+					:[ESCAPE_OWNER_ATTRIBUTE]="''"
 					@pointerdown.stop
 					@mousedown.prevent
 					@keydown="onContentKeydown"
 				>
 					<N8nText tag="p" size="large" color="text-dark">{{ nodeTypeName }}</N8nText>
-					<N8nText tag="p" size="small" color="text-light">{{ i18n.baseText(scopeKey) }}</N8nText>
+					<N8nText tag="p" size="small" color="text-light">
+						{{ scopeLabel ?? i18n.baseText(scopeKey) }}
+					</N8nText>
 					<N8nText tag="p" size="small" color="text-base" :class="$style.description">
-						{{ i18n.baseText(contactCopy.popoverDescription[kind]) }}
+						{{ description ?? i18n.baseText(contactCopy.popoverDescription[kind]) }}
 					</N8nText>
 					<N8nButton
 						variant="outline"
@@ -204,9 +250,10 @@ function onContentKeydown(event: KeyboardEvent) {
 		<ContactAdminModal
 			v-if="!parentHandlesContactAdmin"
 			v-model:open="isContactAdminOpen"
-			:node-type-name="nodeTypeName"
+			:type-name="nodeTypeName"
 			:kind="kind"
 			:audience="contactCopy.audience"
+			:telemetry-source="telemetrySource"
 		/>
 	</span>
 </template>

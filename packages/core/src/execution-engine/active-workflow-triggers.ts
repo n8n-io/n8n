@@ -2,7 +2,9 @@ import { Logger } from '@n8n/backend-common';
 import { Container, Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type {
+	IDataObject,
 	INode,
+	IObservableObject,
 	ITriggerResponse,
 	IWorkflowExecuteAdditionalData,
 	TriggerTime,
@@ -11,13 +13,15 @@ import type {
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
 import {
+	deepCopy,
 	isSubMinuteCron,
+	ObservableObject,
 	toCronExpression,
 	TriggerCloseError,
-	UserError,
 	WorkflowActivationError,
 	WorkflowDeactivationError,
 } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 import { ErrorReporter } from '@/errors/error-reporter';
 
@@ -103,6 +107,45 @@ export class ActiveWorkflowTriggers {
 	}
 
 	/**
+	 * Makes `workflow` use the static data object of the triggers registered for its workflow.
+	 * Each save writes the whole column, so all of them must save from one object.
+	 * The object keeps the node data of registered triggers that hold their state in memory.
+	 * All other data comes from `workflow`, which the caller loaded from the database.
+	 * Nodes in `nodeIdsToStart` get new node data, so an old start of the same node cannot write to it.
+	 */
+	shareStaticData(workflow: Workflow, nodeIdsToStart: ReadonlySet<string>) {
+		const triggers = this.activeTriggersByWorkflowId.get(workflow.id);
+		const shared = triggers?.staticData;
+		if (!triggers || !shared) return;
+
+		// Durable polls keep their cursor in the database, not in memory.
+		const pollersInDatabase = new Set(this.getPollJobManager() ? triggers.pollerNodeIds : []);
+		const nodes = Object.values(workflow.nodes);
+		const keptKeys = new Set<string>();
+		for (const nodeId of triggers.nodeIds) {
+			if (nodeIdsToStart.has(nodeId) || pollersInDatabase.has(nodeId)) continue;
+			const node = nodes.find((n) => n.id === nodeId);
+			if (node) keptKeys.add(`node:${node.name}`);
+		}
+
+		// The refreshed data equals the database copy, so the refresh alone must not cause a save.
+		const wasChanged = shared.__dataChanged;
+		for (const key of Object.keys(shared)) {
+			if (!keptKeys.has(key)) delete shared[key];
+		}
+		for (const [key, value] of Object.entries(workflow.staticData)) {
+			if (keptKeys.has(key)) continue;
+			shared[key] =
+				typeof value === 'object' && value !== null
+					? ObservableObject.create(deepCopy(value as IDataObject), shared as IObservableObject)
+					: value;
+		}
+		shared.__dataChanged = wasChanged;
+
+		workflow.staticData = shared;
+	}
+
+	/**
 	 * Returns the ids of the trigger and poll nodes currently registered in memory
 	 * for the workflow. Scheduler node ids are included defensively so publication
 	 * can still see stranded crons left outside the canonical registration state.
@@ -175,6 +218,7 @@ export class ActiveWorkflowTriggers {
 		if (triggerFunctionNodes.length === 0 && pollTriggerNodes.length === 0) return;
 
 		const triggers = this.getOrCreateWorkflowTriggersState(workflowId);
+		triggers.staticData ??= workflow.staticData;
 
 		triggers.beginRegistration();
 		try {
@@ -215,6 +259,20 @@ export class ActiveWorkflowTriggers {
 			attemptedNodeIds.add(triggerNode.id);
 
 			try {
+				// Closed before the new start, since both starts of a node can share external state (e.g. Postgres trigger names).
+				const storedResponse = triggers.get(triggerNode.id);
+				if (storedResponse) {
+					await this.closeRegistration(triggers, triggerNode.id, storedResponse, workflowId);
+					triggers.delete(triggerNode.id);
+				}
+
+				// False until this start records its registration, and again once a close of that registration starts.
+				let token: TriggerRegistrationToken | undefined;
+				const isCurrentRegistration = () =>
+					token !== undefined &&
+					(this.activeTriggersByWorkflowId.get(workflowId)?.isCurrent(triggerNode.id, token) ??
+						false);
+
 				const triggerResponse = await this.triggersAndPollers.runTriggerFunction(
 					workflow,
 					triggerNode,
@@ -222,16 +280,17 @@ export class ActiveWorkflowTriggers {
 					additionalData,
 					mode,
 					activation,
+					isCurrentRegistration,
 				);
 				if (triggerResponse !== undefined) {
-					triggers.addTriggerResponse(triggerNode.id, triggerResponse);
+					token = triggers.addTriggerResponse(triggerNode.id, triggerResponse);
 					registeredNodeIds.add(triggerNode.id);
 
 					this.logTriggerActivation(workflow, triggerNode);
 				} else if (
 					this.scheduledTaskManager.hasTarget(workflowScheduleGroup(workflowId), triggerNode.id)
 				) {
-					triggers.addScheduledTrigger(triggerNode.id);
+					token = triggers.addScheduledTrigger(triggerNode.id);
 					registeredNodeIds.add(triggerNode.id);
 
 					this.logTriggerActivation(workflow, triggerNode);
@@ -312,9 +371,9 @@ export class ActiveWorkflowTriggers {
 
 			const response = activeTriggers.get(nodeId);
 			if (response) {
-				await this.closeTrigger(response, workflowId);
+				await this.closeRegistration(activeTriggers, nodeId, response, workflowId);
 			}
-			activeTriggers.delete(nodeId);
+			activeTriggers.deleteIfResponse(nodeId, response);
 
 			this.logTriggerDeactivation(workflowId, nodeId);
 		}
@@ -351,7 +410,7 @@ export class ActiveWorkflowTriggers {
 			}
 
 			try {
-				await this.closeTrigger(response, workflowId);
+				await this.closeRegistration(triggers, nodeId, response, workflowId);
 			} catch (e) {
 				this.errorReporter.error(ensureError(e), { extra: { workflowId } });
 			} finally {
@@ -483,8 +542,8 @@ export class ActiveWorkflowTriggers {
 		// teardown passes) while the rest of the cleanup proceeds.
 		for (const { nodeId, response } of triggers.closableTriggers()) {
 			try {
-				await this.closeTrigger(response, workflowId);
-				triggers.delete(nodeId);
+				await this.closeRegistration(triggers, nodeId, response, workflowId);
+				triggers.deleteIfResponse(nodeId, response);
 			} catch (error) {
 				errors.push(ensureError(error));
 			}
@@ -533,7 +592,14 @@ export class ActiveWorkflowTriggers {
 		});
 	}
 
-	private async closeTrigger(response: ITriggerResponse, workflowId: string) {
+	/** A registration stops being current when its close starts, not when the close ends. */
+	private async closeRegistration(
+		triggers: WorkflowActiveTriggersState,
+		nodeId: INode['id'],
+		response: ITriggerResponse,
+		workflowId: string,
+	): Promise<void> {
+		const registration = triggers.retire(nodeId);
 		if (!response.closeFunction) return;
 
 		try {
@@ -546,6 +612,9 @@ export class ActiveWorkflowTriggers {
 				this.errorReporter.error(e, { extra: { workflowId } });
 				return;
 			}
+
+			// The connection may still run, so its later errors must still count.
+			if (registration) triggers.reinstate(registration);
 
 			const error = e instanceof Error ? e : new Error(`${e}`);
 

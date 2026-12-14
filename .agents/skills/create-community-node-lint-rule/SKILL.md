@@ -81,11 +81,11 @@ export const YourRuleNameRule = createRule({
 **Naming**: Export as `PascalCaseRule` (e.g. `MissingPairedItemRule`). The `name` field is kebab-case.
 
 **Helpers**: before you write a helper function, look for an existing one:
-1. `src/utils/`: see [reference.md](reference.md) for the catalog of `ast-utils` and `file-utils` exports.
+1. `src/utils/index.ts` (`ast-utils.ts` and `file-utils.ts`): inspect existing helpers directly.
 2. `ASTUtils` from `@typescript-eslint/utils`. For example, `ASTUtils.getPropertyName(node)` returns the name in `a.b` and `a['b']`.
 
 Put each new helper where its scope is:
-- **Generic AST check** (other rules can use it): export it from `src/utils/ast-utils.ts`, next to similar helpers. Add a row for it to [reference.md](reference.md).
+- **Generic AST check** (other rules can use it): export it from `src/utils/ast-utils.ts`, next to similar helpers.
 - **Logic for this rule only** (its messages, value checks, constant lists): keep it in the rule file.
 
 Follow this scope rule also when the rule you copy from keeps generic helpers in its own file.
@@ -220,7 +220,7 @@ popd
 ## Checklist
 
 - [ ] Rule file: `src/rules/<rule-name>.ts`
-- [ ] Each generic helper is exported from `src/utils/` and listed in `reference.md`
+- [ ] Each generic helper is exported from `src/utils/`
 - [ ] Test file: `src/rules/<rule-name>.test.ts`
 - [ ] Registered in `src/rules/index.ts`
 - [ ] Added to configs in `src/plugin.ts`

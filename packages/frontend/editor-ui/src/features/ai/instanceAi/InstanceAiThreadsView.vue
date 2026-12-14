@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import {
 	N8nActionDropdown,
 	N8nButton,
-	N8nHeading,
 	N8nIcon,
 	N8nIconButton,
 	N8nInput,
@@ -13,10 +12,10 @@ import {
 import type { ActionDropdownItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
-import type { InstanceAiThreadSummary } from '@n8n/api-types';
 import PageViewLayout from '@/app/components/layouts/PageViewLayout.vue';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { formatTimeAgo } from '@/app/utils/formatters/dateFormatter';
+import { useCanExecuteAnyAgent } from '@/features/agents/composables/useAgentPermissions';
 import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
 import RecentChatIcon from '@/features/agents/n8nChatPage/components/RecentChatIcon.vue';
 import { useAgentN8nChatThreadsStore } from '@/features/agents/n8nChatPage/n8nChatThreads.store';
@@ -25,6 +24,7 @@ import {
 	agentThreadActions,
 	chatItemRoute,
 	chatItemTitle,
+	isAssistantChatItem,
 	type RecentChatItem,
 } from '@/features/agents/n8nChatPage/mergeRecentChats';
 import { clearPendingThreadHandoff } from './composables/useInstanceAiHandoff';
@@ -38,7 +38,11 @@ const assistantAgentThreadsStore = useAssistantAgentThreadsStore();
 const i18n = useI18n();
 const router = useRouter();
 const toast = useToast();
+// Icons follow the flag (variant C keeps the Assistant glyph); agent rows are left out by
+// `useMergedChatHistory`. Execute still hides the icon when the user cannot talk to an agent.
 const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
+const canExecuteAnyAgent = useCanExecuteAnyAgent();
+const showChatIcons = computed(() => isAgentsN8nChatFlag.value && canExecuteAnyAgent.value);
 
 useDocumentTitle().set(i18n.baseText('instanceAi.sidebar.chatHistory'));
 
@@ -70,9 +74,12 @@ function itemTitle(item: RecentChatItem): string {
 
 const itemRoute = chatItemRoute;
 
-function startRename(thread: InstanceAiThreadSummary) {
+/** An n8n Assistant thread on either runtime. n8n Chat agent threads have no rename. */
+type AssistantChatItem = Extract<RecentChatItem, { kind: 'assistant' | 'assistant-agent' }>;
+
+function startRename({ thread }: AssistantChatItem) {
 	editingThreadId.value = thread.id;
-	editingTitle.value = thread.title;
+	editingTitle.value = thread.title ?? '';
 	// Focus once here: a function ref runs on every render and re-selects the text on each key.
 	void nextTick(() => {
 		renameInput.value?.focus();
@@ -84,14 +91,16 @@ function setRenameInput(element: unknown) {
 	renameInput.value = element instanceof HTMLInputElement ? element : null;
 }
 
-async function confirmRename(thread: InstanceAiThreadSummary) {
+async function confirmRename(item: AssistantChatItem) {
+	const { thread } = item;
 	// Enter removes the input, which can also fire blur. Rename once.
 	if (editingThreadId.value !== thread.id) return;
 	editingThreadId.value = null;
 	const title = editingTitle.value.trim();
 	if (!title || title === thread.title) return;
 	try {
-		await store.renameThread(thread.id, title);
+		if (item.kind === 'assistant') await store.renameThread(thread.id, title);
+		else await assistantAgentThreadsStore.renameThread(thread.id, title);
 		toast.showMessage({
 			type: 'success',
 			title: i18n.baseText('instanceAi.threads.renameSuccess'),
@@ -101,21 +110,22 @@ async function confirmRename(thread: InstanceAiThreadSummary) {
 	}
 }
 
-async function handleThreadAction(action: string, thread: InstanceAiThreadSummary) {
-	if (action === 'rename') startRename(thread);
-	if (action === 'delete' && (await store.deleteThread(thread.id))) {
-		clearPendingThreadHandoff(thread.id);
+async function handleThreadAction(action: string, item: AssistantChatItem) {
+	if (action === 'rename') startRename(item);
+	if (action !== 'delete') return;
+	if (item.kind === 'assistant-agent') {
+		await assistantAgentThreadsStore.deleteThread(item.thread);
+	} else if (await store.deleteThread(item.thread.id)) {
+		clearPendingThreadHandoff(item.thread.id);
 	}
 }
 
-/** The delete-only menu of n8n Chat agent threads and Assistant agent threads. */
+/** The delete-only menu of n8n Chat agent threads. */
 async function handleAgentThreadAction(
 	action: string,
-	item: Exclude<RecentChatItem, { kind: 'assistant' }>,
+	item: Extract<RecentChatItem, { kind: 'agent' }>,
 ) {
-	if (action !== 'delete') return;
-	if (item.kind === 'assistant-agent') await assistantAgentThreadsStore.deleteThread(item.thread);
-	else await agentThreadsStore.deleteThread(item.thread);
+	if (action === 'delete') await agentThreadsStore.deleteThread(item.thread);
 }
 </script>
 
@@ -129,9 +139,9 @@ async function handleAgentThreadAction(
 					:aria-label="i18n.baseText('instanceAi.threads.backToAssistant')"
 					@click="router.push({ name: INSTANCE_AI_VIEW })"
 				/>
-				<N8nHeading :class="$style.heading" tag="h1" size="xlarge" bold>
+				<N8nText :class="$style.heading" tag="h1" step="xl" bold>
 					{{ i18n.baseText('instanceAi.sidebar.chatHistory') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nInput
 					v-model="search"
 					:class="$style.search"
@@ -158,24 +168,24 @@ async function handleAgentThreadAction(
 					data-test-id="instance-ai-history-thread"
 				>
 					<input
-						v-if="item.kind === 'assistant' && editingThreadId === item.thread.id"
+						v-if="isAssistantChatItem(item) && editingThreadId === item.thread.id"
 						:ref="setRenameInput"
 						v-model="editingTitle"
 						:class="$style.renameInput"
 						type="text"
 						maxlength="255"
-						@keydown.enter="confirmRename(item.thread)"
+						@keydown.enter="confirmRename(item)"
 						@keydown.escape="editingThreadId = null"
-						@blur="confirmRename(item.thread)"
+						@blur="confirmRename(item)"
 					/>
 					<template v-else>
 						<RouterLink
 							:to="itemRoute(item)"
 							:class="$style.link"
 							:title="itemTitle(item)"
-							@dblclick.prevent="item.kind === 'assistant' && startRename(item.thread)"
+							@dblclick.prevent="isAssistantChatItem(item) && startRename(item)"
 						>
-							<template v-if="isAgentsN8nChatFlag">
+							<template v-if="showChatIcons">
 								<RecentChatIcon :class="$style.icon" :item="item" :size="20" />
 							</template>
 							<N8nIcon v-else :class="$style.icon" icon="message-circle" size="medium" />
@@ -185,11 +195,11 @@ async function handleAgentThreadAction(
 							formatTimeAgo(item.thread.updatedAt)
 						}}</N8nText>
 						<N8nActionDropdown
-							v-if="item.kind === 'assistant'"
+							v-if="isAssistantChatItem(item)"
 							:items="threadActions"
 							:class="$style.actions"
 							placement="bottom-end"
-							@select="handleThreadAction($event, item.thread)"
+							@select="handleThreadAction($event, item)"
 						>
 							<template #activator>
 								<N8nIconButton

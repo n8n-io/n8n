@@ -1,0 +1,178 @@
+type: object
+properties:
+  missingProjects:
+    type: array
+    items:
+      type: object
+      properties:
+        id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+        icon:
+          type: object
+          properties:
+            type:
+              type: string
+              enum:
+                - emoji
+                - icon
+            value:
+              type: string
+          required:
+            - type
+            - value
+        description:
+          type: string
+        customTelemetryTags:
+          type: array
+          items:
+            type: object
+            properties:
+              key:
+                type: string
+              value:
+                type: string
+            required:
+              - key
+              - value
+      required:
+        - id
+        - name
+    description: Projects in the package that do not exist on this instance. The check keeps their metadata without checking project creation rules. The project creation API can reject invalid values.
+  missingBindings:
+    type: array
+    items:
+      oneOf:
+        - $ref: promotionMissingCredentialBinding.generated.yml
+        - $ref: promotionMissingVariableBinding.generated.yml
+      discriminator:
+        propertyName: kind
+        mapping:
+          credential: promotionMissingCredentialBinding.generated.yml
+          variable: promotionMissingVariableBinding.generated.yml
+      type: object
+  accessRequirements:
+    type: array
+    items:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum:
+            - credential
+        sourceId:
+          type: string
+          minLength: 1
+        name:
+          type: string
+        credentialType:
+          type: string
+          minLength: 1
+        consumers:
+          type: array
+          items:
+            type: object
+            properties:
+              project:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    minLength: 1
+                  name:
+                    type: string
+                required:
+                  - id
+                  - name
+              workflows:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                      minLength: 1
+                    name:
+                      type: string
+                  required:
+                    - id
+                    - name
+                minItems: 1
+            required:
+              - project
+              - workflows
+          minItems: 1
+        code:
+          type: string
+          enum:
+            - access-required
+      required:
+        - kind
+        - sourceId
+        - name
+        - credentialType
+        - consumers
+        - code
+  conflicts:
+    type: array
+    items:
+      oneOf:
+        - $ref: promotionCredentialMissingIdConflict.generated.yml
+        - $ref: promotionCredentialConflictingTypesConflict.generated.yml
+        - $ref: promotionCredentialUnknownTypeConflict.generated.yml
+        - $ref: promotionCredentialTypeMismatchConflict.generated.yml
+        - $ref: promotionCredentialIncompatibleUsageScopeConflict.generated.yml
+        - $ref: promotionVariableMissingDefinitionConflict.generated.yml
+        - $ref: promotionProjectNotTeamConflict.generated.yml
+        - $ref: promotionProjectDeletionConflict.generated.yml
+        - $ref: promotionDataTableDestructiveChangeConflict.generated.yml
+        - $ref: promotionWorkflowConflict.generated.yml
+        - $ref: promotionFolderForbiddenConflict.generated.yml
+        - $ref: promotionDataTableConflict.generated.yml
+        - $ref: promotionTagConflict.generated.yml
+        - $ref: promotionProjectConflict.generated.yml
+        - $ref: promotionMovedConflict.generated.yml
+      discriminator:
+        propertyName: code
+        mapping:
+          missing-id: promotionCredentialMissingIdConflict.generated.yml
+          conflicting-types: promotionCredentialConflictingTypesConflict.generated.yml
+          unknown-type: promotionCredentialUnknownTypeConflict.generated.yml
+          type-mismatch: promotionCredentialTypeMismatchConflict.generated.yml
+          incompatible-usage-scope: promotionCredentialIncompatibleUsageScopeConflict.generated.yml
+          missing-definition: promotionVariableMissingDefinitionConflict.generated.yml
+          project-not-team: promotionProjectNotTeamConflict.generated.yml
+          project-deletion: promotionProjectDeletionConflict.generated.yml
+          destructive-change: promotionDataTableDestructiveChangeConflict.generated.yml
+          workflow-id-conflict: promotionWorkflowConflict.generated.yml
+          lineage-conflict: promotionWorkflowConflict.generated.yml
+          policy-violation: promotionWorkflowConflict.generated.yml
+          missing-node-type: promotionWorkflowConflict.generated.yml
+          workflow-forbidden: promotionWorkflowConflict.generated.yml
+          folder-forbidden: promotionFolderForbiddenConflict.generated.yml
+          data-table-conflict: promotionDataTableConflict.generated.yml
+          tag-conflict: promotionTagConflict.generated.yml
+          project-conflict: promotionProjectConflict.generated.yml
+          check-not-run: promotionProjectConflict.generated.yml
+          import-blocked: promotionProjectConflict.generated.yml
+          project-not-on-branch: promotionProjectConflict.generated.yml
+          moved: promotionMovedConflict.generated.yml
+      type: object
+  warnings:
+    type: array
+    items:
+      $ref: promotionApplyWarning.generated.yml
+  missingDependencies:
+    type: array
+    items:
+      $ref: promotionMissingDependency.generated.yml
+    description: Every credential, variable, sub-workflow and error workflow that the applied workflows use, and that is not usable on this instance after the Apply. An entry of the group `needs-action` can also be in `missingBindings`, `accessRequirements` or `conflicts`, which hold the details to resolve it. An entry of the group `outside-access` is only in this list.
+required:
+  - missingProjects
+  - missingBindings
+  - accessRequirements
+  - conflicts
+  - warnings
+  - missingDependencies

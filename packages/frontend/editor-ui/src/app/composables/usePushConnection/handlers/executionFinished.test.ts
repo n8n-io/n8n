@@ -41,6 +41,7 @@ import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRunWorkflow } from '@/app/composables/useRunWorkflow';
+import { IN_PROGRESS_EXECUTION_ID } from '@/app/constants/placeholders';
 import type { PushHandlerOptions } from './types';
 
 // Instantiates a store that derives the workflow id from the route. These tests run
@@ -86,23 +87,19 @@ vi.mock('@/app/composables/useRunWorkflow', () => ({
 	})),
 }));
 
-// Experiment cleanup (119_surface_assistant_on_workflow_error)
+// Workflow error nudge
 const nudge = vi.hoisted(() => ({
 	dismiss: vi.fn(),
 	release: vi.fn(),
 	trigger: vi.fn(),
 }));
 
-vi.mock(
-	'@/experiments/surfaceAssistantOnWorkflowError/composables/useSurfaceAssistantOnWorkflowError',
-	() => ({
-		WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS: 'content-toast workflow-error-nudge-toast',
-		dismissWorkflowErrorNudge: nudge.dismiss,
-		releaseWorkflowErrorNudge: nudge.release,
-		useSurfaceAssistantOnWorkflowError: () => ({ triggerOnWorkflowError: nudge.trigger }),
-	}),
-);
-// EOF Experiment cleanup
+vi.mock('@/features/ai/instanceAi/workflowErrorNudge/composables/useWorkflowErrorNudge', () => ({
+	WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS: 'content-toast workflow-error-nudge-toast',
+	dismissWorkflowErrorNudge: nudge.dismiss,
+	releaseWorkflowErrorNudge: nudge.release,
+	useWorkflowErrorNudge: () => ({ triggerOnWorkflowError: nudge.trigger }),
+}));
 
 describe('refreshWalletAfterBilledRun()', () => {
 	beforeEach(() => {
@@ -715,6 +712,65 @@ describe('executionFinished', () => {
 		expect(fetchSpy).toHaveBeenCalledWith('exec-x');
 	});
 
+	it.each(['error', 'success'] as const)(
+		'applies fetched run data when a %s finish arrives while the execution is pending',
+		async (status) => {
+			setActivePinia(createTestingPinia({ stubActions: false }));
+
+			const executionId = 'exec-raced';
+			const nodeName = 'Break pairedItem chain';
+			const workflowExecutionStateStore = useWorkflowExecutionStateStore(documentId);
+			workflowExecutionStateStore.setWorkflowExecutionData({
+				id: IN_PROGRESS_EXECUTION_ID,
+				workflowId: '1',
+				finished: false,
+				mode: 'manual',
+				status: 'running',
+				startedAt: new Date(),
+				createdAt: new Date(),
+				workflowData: mock<IWorkflowDb>({ id: '1', nodes: [], connections: {} }),
+				data: createRunExecutionData({ resultData: { runData: {} } }),
+			});
+			expect(workflowExecutionStateStore.activeExecutionId).toBeNull();
+
+			const runData = {
+				[nodeName]: [
+					{
+						executionStatus: 'success' as const,
+						executionTime: 0,
+						startTime: 0,
+						executionIndex: 0,
+						source: [],
+						data: { main: [[{ json: { a: 1 } }, { json: { a: 2 } }]] },
+					},
+				],
+			};
+			vi.spyOn(useWorkflowsStore(), 'fetchExecutionDataById').mockResolvedValue({
+				id: executionId,
+				workflowId: '1',
+				finished: true,
+				mode: 'manual',
+				status,
+				startedAt: new Date(),
+				createdAt: new Date(),
+				workflowData: mock<IWorkflowDb>({ id: '1', nodes: [], connections: {} }),
+				data: createRunExecutionData({ resultData: { runData } }),
+			});
+
+			await executionFinished(
+				{ type: 'executionFinished', data: { executionId, workflowId: '1', status } },
+				opts,
+			);
+
+			expect(workflowExecutionStateStore.activeExecutionId).toBeUndefined();
+			expect(workflowExecutionStateStore.displayedExecutionId).toBe(executionId);
+			expect(
+				useExecutionDataStore(createExecutionDataId(executionId)).getExecutionSnapshot()?.data
+					?.resultData.runData[nodeName][0].data?.main[0],
+			).toHaveLength(2);
+		},
+	);
+
 	it('keeps fetched execution pin data available after a live execution finishes', async () => {
 		setActivePinia(createTestingPinia({ stubActions: false }));
 
@@ -1119,7 +1175,6 @@ describe('manual execution stats tracking', () => {
 	});
 });
 
-// Experiment cleanup (119_surface_assistant_on_workflow_error)
 describe('workflow error nudge', () => {
 	beforeEach(() => {
 		setActivePinia(createTestingPinia());

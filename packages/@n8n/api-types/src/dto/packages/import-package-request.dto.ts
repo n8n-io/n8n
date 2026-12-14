@@ -13,6 +13,10 @@ const packageFileSchema = publicApiUploadedFileSchema.openapi(
 
 /** Multipart text field names validated by {@link ImportPackageRequestDto}. */
 export const IMPORT_PACKAGE_REQUEST_FORM_FIELDS = [
+	'preferenceConflictPolicy',
+	'deletedPreferenceIds',
+	'skillIds',
+	'deletedSkillIds',
 	'projectId',
 	'folderId',
 	'credentialMatchingMode',
@@ -85,14 +89,14 @@ const bindingsSchema = z
 		try {
 			parsed = JSON.parse(value);
 		} catch {
-			ctx.addIssue({ code: z.ZodIssueCode.custom, message: BINDINGS_ERROR_MESSAGE });
+			ctx.addIssue({ code: 'custom', message: BINDINGS_ERROR_MESSAGE });
 			return z.NEVER;
 		}
 
 		const result = bindingsObjectSchema.safeParse(parsed);
 		if (!result.success) {
 			for (const issue of result.error.issues) {
-				ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue.message, path: issue.path });
+				ctx.addIssue({ code: 'custom', message: issue.message, path: issue.path });
 			}
 			return z.NEVER;
 		}
@@ -100,9 +104,32 @@ const bindingsSchema = z
 		return result.data;
 	});
 
+function preferenceIdArray() {
+	return z
+		.string()
+		.optional()
+		.transform((value, ctx) => {
+			if (value === undefined || !value.trim()) return undefined;
+			return parseIdArray(value, ctx, 'Preference IDs must be a JSON array of UUIDs.');
+		})
+		.pipe(z.array(z.string().uuid()).optional());
+}
+
 export class ImportPackageRequestDto extends Z.class(
 	{
+		preferenceConflictPolicy: optionalEnumNoDefault(['fail', 'skip', 'replace']).openapi(
+			importPackageRequestFieldDocs.preferenceConflictPolicy,
+		),
+		deletedPreferenceIds: preferenceIdArray().openapi(
+			importPackageRequestFieldDocs.deletedPreferenceIds,
+		),
 		package: packageFileSchema,
+		skillIds: optionalJsonStringIdArray('skillIds must be a JSON array of Skill IDs').openapi(
+			importPackageRequestFieldDocs.skillIds,
+		),
+		deletedSkillIds: optionalJsonStringIdArray(
+			'deletedSkillIds must be a JSON array of Skill IDs',
+		).openapi(importPackageRequestFieldDocs.deletedSkillIds),
 		projectId: optionalFormId.openapi(importPackageRequestFieldDocs.projectId),
 		folderId: optionalFormId.openapi(importPackageRequestFieldDocs.folderId),
 		credentialMatchingMode: optionalEnum(
@@ -173,6 +200,11 @@ export class ImportPackageRequestDto extends Z.class(
 
 /** Multipart text field names validated by {@link ImportPackageSelectionRequestDto}. */
 export const IMPORT_PACKAGE_SELECTION_REQUEST_FORM_FIELDS = [
+	'preferenceConflictPolicy',
+	'selectedPreferenceIds',
+	'deletedPreferenceIds',
+	'selectedSkillIds',
+	'deletedSkillIds',
 	'selectedProjectId',
 	'selectedWorkflowIds',
 	'deletedWorkflowIds',
@@ -193,13 +225,13 @@ function parseIdArray(value: string, ctx: z.RefinementCtx, errorMessage: string)
 	try {
 		parsed = JSON.parse(value);
 	} catch {
-		ctx.addIssue({ code: z.ZodIssueCode.custom, message: errorMessage });
+		ctx.addIssue({ code: 'custom', message: errorMessage });
 		return z.NEVER;
 	}
 
 	const result = idArraySchema.safeParse(parsed);
 	if (!result.success) {
-		ctx.addIssue({ code: z.ZodIssueCode.custom, message: errorMessage });
+		ctx.addIssue({ code: 'custom', message: errorMessage });
 		return z.NEVER;
 	}
 
@@ -210,25 +242,41 @@ function parseIdArray(value: string, ctx: z.RefinementCtx, errorMessage: string)
 const requiredJsonStringIdArray = (errorMessage: string) =>
 	z.string().transform((value, ctx): string[] => {
 		if (value.trim().length === 0) {
-			ctx.addIssue({ code: z.ZodIssueCode.custom, message: errorMessage });
+			ctx.addIssue({ code: 'custom', message: errorMessage });
 			return z.NEVER;
 		}
 		return parseIdArray(value, ctx, errorMessage);
 	});
 
 /** Treat blank or omitted fields as `undefined`. */
-const optionalJsonStringIdArray = (errorMessage: string) =>
-	z
+function optionalJsonStringIdArray(errorMessage: string) {
+	return z
 		.string()
 		.optional()
 		.transform((value, ctx): string[] | undefined => {
 			if (value === undefined || value.trim().length === 0) return undefined;
 			return parseIdArray(value, ctx, errorMessage);
 		});
+}
 
 export class ImportPackageSelectionRequestDto extends Z.class(
 	{
+		preferenceConflictPolicy: optionalEnumNoDefault(['fail', 'skip', 'replace']).openapi(
+			importPackageRequestFieldDocs.preferenceConflictPolicy,
+		),
+		deletedPreferenceIds: preferenceIdArray().openapi(
+			importPackageRequestFieldDocs.deletedPreferenceIds,
+		),
 		package: packageFileSchema,
+		selectedPreferenceIds: preferenceIdArray().openapi(
+			importPackageSelectionRequestFieldDocs.selectedPreferenceIds,
+		),
+		selectedSkillIds: optionalJsonStringIdArray(
+			'selectedSkillIds must be a JSON array of Skill IDs',
+		).openapi(importPackageSelectionRequestFieldDocs.selectedSkillIds),
+		deletedSkillIds: optionalJsonStringIdArray(
+			'deletedSkillIds must be a JSON array of Skill IDs',
+		).openapi(importPackageSelectionRequestFieldDocs.deletedSkillIds),
 		selectedProjectId: z
 			.string()
 			.trim()

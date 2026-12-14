@@ -1,4 +1,4 @@
-import type { VIEWS } from '@/app/constants';
+import type { VIEWS } from '@n8n/frontend-constants/views';
 import type { IWorkflowDb, NodeAuthenticationOption, Schema } from '@/Interface';
 import type {
 	ExecutionError,
@@ -159,7 +159,7 @@ export namespace ChatRequest {
 			name: VIEWS;
 			description?: string;
 		};
-		aiUsageSettings?: FrontendSettings['ai'];
+		aiUsageSettings?: Pick<FrontendSettings['ai'], 'allowSendingParameterValues'>;
 	}
 
 	export type AssistantContext = UserContext & WorkflowContext;
@@ -302,19 +302,6 @@ export namespace ReplaceCodeRequest {
 	export interface ResponsePayload {
 		sessionId: string;
 		parameters: INodeParameters;
-	}
-}
-
-export namespace AskAiRequest {
-	export interface RequestPayload {
-		question: string;
-		context: {
-			schema: ChatRequest.NodeExecutionSchema[];
-			inputSchema: ChatRequest.NodeExecutionSchema;
-			pushRef: string;
-			ndvPushRef: string;
-		};
-		forNode: 'code' | 'transform';
 	}
 }
 

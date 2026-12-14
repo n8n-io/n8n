@@ -13,6 +13,8 @@ export type OtelSettingsResponse = OtelConfig & {
 	envManagedFields: Array<keyof OtelConfig>;
 };
 
+export type OtelSettingsPageResponse = OtelSettingsResponse & { samplerUsesSampleRate: boolean };
+
 export type OtelConnectionParams = Pick<
 	OtelConfig,
 	| 'exporterProtocol'
@@ -69,6 +71,10 @@ export class OtelSettingsService {
 		private readonly settingsRepository: SettingsRepository,
 		private readonly logger: Logger,
 	) {}
+
+	isOutboundInjectionEnabled(): boolean {
+		return Boolean(this.currentSettings?.enabled && this.currentSettings?.injectOutbound);
+	}
 
 	getSettings(): OtelSettingsResponse {
 		if (!this.currentSettings) throw new Error('OTel settings not yet initialized');

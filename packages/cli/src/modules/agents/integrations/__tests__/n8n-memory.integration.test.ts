@@ -12,16 +12,18 @@ import {
 } from '@n8n/agents';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
+import { TransactionRunner, type OperationContext } from '@n8n/db';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { Container } from '@n8n/di';
 import { jsonParse } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentObservationEntity } from '../../entities/agent-observation.entity';
 import { AgentMemoryEntryRepository } from '../../repositories/agent-memory-entry.repository';
+import { AgentMemoryScopeRepository } from '../../repositories/agent-memory-scope.repository';
 import { AgentMemoryEntrySourceRepository } from '../../repositories/agent-memory-entry-source.repository';
 import { AgentObservationRepository } from '../../repositories/agent-observation.repository';
 import { AgentThreadRepository } from '../../repositories/agent-thread.repository';
-import { AgentRepository } from '../../repositories/agent.repository';
 import { integrationMemoryResourceId } from '../../utils/agent-memory-scope';
 import type { EpisodicScopeContext } from '../agent-chat-integration';
 import {
@@ -37,6 +39,8 @@ import {
 } from '../integration-tools';
 import { N8nMemory, type N8nMemoryImpl } from '../n8n-memory';
 import { SlackIntegration } from '../platforms/slack/slack-integration';
+
+import { createAgent } from '@test-integration/db/agents';
 
 describe('N8nMemoryImpl', () => {
 	let repository: AgentThreadRepository;
@@ -56,15 +60,10 @@ describe('N8nMemoryImpl', () => {
 		observations = Container.get(AgentObservationRepository);
 		entryRepository = Container.get(AgentMemoryEntryRepository);
 		const project = await createTeamProject();
-		const agentRepository = Container.get(AgentRepository);
-		const agents = await agentRepository.save([
-			agentRepository.create({ name: 'Memory agent', projectId: project.id, integrations: [] }),
-			agentRepository.create({
-				name: 'Other memory agent',
-				projectId: project.id,
-				integrations: [],
-			}),
-		]);
+		const agents = [
+			await createAgent({ name: 'Memory agent', projectId: project.id, integrations: [] }),
+			await createAgent({ name: 'Other memory agent', projectId: project.id, integrations: [] }),
+		];
 		agentId = agents[0].id;
 		otherAgentId = agents[1].id;
 		memory = Container.get(N8nMemory).getImplementation(agentId);
@@ -302,6 +301,119 @@ describe('N8nMemoryImpl', () => {
 		if (!entry) throw new Error('Expected an episodic entry');
 		return { entry, source };
 	}
+
+	describe('deleteThread', () => {
+		it.each(['active', 'dropped', 'superseded', 'deleted'] as const)(
+			'removes an orphaned %s entry and permits a later capture',
+			async (status) => {
+				const scope = { resourceId: 'user-1', threadId: 'deleted-thread' };
+				const { entry } = await captureEntry(memory, scope);
+				await entryRepository.update(entry.id, { status });
+
+				await memory.deleteThread(scope.threadId);
+
+				expect(await entryRepository.findOneBy({ id: entry.id })).toBeNull();
+				expect(await memory.episodic.getEntrySources([entry.id])).toEqual([]);
+				expect(await memory.getThread(scope.threadId)).toBeNull();
+				const { entry: capturedAgain } = await captureEntry(memory, {
+					...scope,
+					threadId: 'new-thread',
+				});
+				expect(capturedAgain).toMatchObject({
+					content: entry.content,
+					embedding: entry.embedding,
+					status: 'active',
+				});
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'waits for a concurrent source write before deleting orphaned entries',
+			async () => {
+				const scope = { resourceId: 'shared-memory-scope', threadId: 'deleted-thread' };
+				const { entry } = await captureEntry(memory, scope);
+				await memory.saveThread({ id: 'kept-thread', resourceId: scope.resourceId });
+				const candidate = await memory.episodic.enqueueCaptureCandidate({
+					resourceId: scope.resourceId,
+					threadId: 'kept-thread',
+					sourceMessageId: null,
+					runId: crypto.randomUUID(),
+					toolCallId: 'call-2',
+					content: entry.content,
+					evidenceText: entry.content,
+					kind: 'fact',
+				});
+				const locked = createDeferredPromise();
+				const continueWrite = createDeferredPromise();
+				let deletionWaiting = false;
+				const scopes = Container.get(AgentMemoryScopeRepository);
+				const originalLock = scopes.lockActiveScope.bind(scopes);
+				let writer: OperationContext;
+				const lockSpy = vi.spyOn(scopes, 'lockActiveScope').mockImplementation(async (id, ctx) => {
+					if (writer && ctx.trx !== writer.trx) deletionWaiting = true;
+					return await originalLock(id, ctx);
+				});
+				const write = Container.get(TransactionRunner).run({}, async (ctx) => {
+					writer = ctx;
+					await scopes.lockActiveScope(scope.resourceId, ctx);
+					locked.resolve();
+					await continueWrite.promise;
+					return await entryRepository.addSources(
+						agentId,
+						entry.id,
+						[
+							{
+								candidateId: candidate.id,
+								threadId: 'kept-thread',
+								evidenceText: entry.content,
+							},
+						],
+						new Date(),
+						ctx,
+					);
+				});
+				await locked.promise;
+				const deletion = memory.deleteThread(scope.threadId);
+				try {
+					await vi.waitFor(() => expect(deletionWaiting).toBe(true));
+					continueWrite.resolve();
+					await Promise.all([write, deletion]);
+					expect(await entryRepository.findOneByOrFail({ id: entry.id })).toMatchObject({
+						status: 'active',
+					});
+					expect(await memory.episodic.getEntrySources([entry.id])).toEqual([
+						expect.objectContaining({ threadId: 'kept-thread' }),
+					]);
+				} finally {
+					continueWrite.resolve();
+					await Promise.allSettled([write, deletion]);
+					lockSpy.mockRestore();
+				}
+			},
+		);
+
+		it('keeps entries with another session source and entries of another agent', async () => {
+			const scope = { resourceId: 'user-1', threadId: 'deleted-thread' };
+			const { entry } = await captureEntry(memory, scope);
+			await captureEntry(memory, { ...scope, threadId: 'kept-thread' });
+			const { entry: other } = await captureEntry(otherMemory, {
+				...scope,
+				threadId: 'other-thread',
+			});
+
+			await memory.deleteThread(scope.threadId);
+
+			expect(await entryRepository.findOneBy({ id: entry.id })).toMatchObject({
+				status: 'active',
+				content: entry.content,
+				embedding: entry.embedding,
+			});
+			expect(await memory.episodic.getEntrySources([entry.id])).toEqual([
+				expect.objectContaining({ threadId: 'kept-thread' }),
+			]);
+			expect(await entryRepository.findOneBy({ id: other.id })).toMatchObject(other);
+		});
+	});
 
 	describe('saveThread', () => {
 		it('keeps every write when saves and patches run at the same time', async () => {
@@ -1022,6 +1134,73 @@ describe('N8nMemoryImpl', () => {
 				await expect(entryRepository.findBy({ status: 'active' })).resolves.toEqual([
 					expect.objectContaining({ id: old.id }),
 				]);
+			});
+		});
+
+		describe('memory clock', () => {
+			const pinned = new Date('2025-03-01T09:00:00.000Z');
+			const pinnedMemory = () => Container.get(N8nMemory).getImplementation(agentId, () => pinned);
+
+			it('dates capture candidates with the memory clock', async () => {
+				const store = pinnedMemory();
+				await store.saveThread({ id: scope.threadId, resourceId: scope.resourceId });
+
+				const candidate = await store.episodic.enqueueCaptureCandidate({
+					...scope,
+					sourceMessageId: null,
+					runId: crypto.randomUUID(),
+					toolCallId: 'call-1',
+					content: 'User prefers concise reports.',
+					evidenceText: 'User prefers concise reports.',
+					kind: 'preference',
+				});
+
+				expect(candidate.createdAt).toEqual(pinned);
+			});
+
+			it('dates capture candidates with the real clock when no memory clock is set', async () => {
+				const before = Date.now();
+				await memory.saveThread({ id: scope.threadId, resourceId: scope.resourceId });
+
+				const candidate = await memory.episodic.enqueueCaptureCandidate({
+					...scope,
+					sourceMessageId: null,
+					runId: crypto.randomUUID(),
+					toolCallId: 'call-1',
+					content: 'User prefers concise reports.',
+					evidenceText: 'User prefers concise reports.',
+					kind: 'preference',
+				});
+
+				// The database may store whole seconds.
+				expect(candidate.createdAt.getTime()).toBeGreaterThanOrEqual(before - 1_000);
+			});
+
+			it('dates the sources that a merge copies with the memory clock', async () => {
+				const store = pinnedMemory();
+				const { entry: old } = await captureEntry(store, scope, 'Acme renewal is on 1 March.', {
+					createdAt: pinned,
+					lastSeenAt: pinned,
+				});
+
+				const result = await store.episodic.applyReflection(scope, {
+					drop: [],
+					merge: [
+						{
+							supersedes: [old.id],
+							entry: {
+								resourceId: scope.resourceId,
+								content: 'Acme renewal is on 15 March.',
+								createdAt: pinned,
+								lastSeenAt: pinned,
+							},
+						},
+					],
+				});
+
+				const sources = await store.episodic.getEntrySources([result.inserted[0].id]);
+				expect(sources).toHaveLength(1);
+				expect(sources[0].createdAt).toEqual(pinned);
 			});
 		});
 

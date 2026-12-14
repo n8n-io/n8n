@@ -1,5 +1,5 @@
 import { createTestingPinia } from '@pinia/testing';
-import { screen, waitFor } from '@testing-library/vue';
+import { fireEvent, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { createComponentRenderer } from '@/__tests__/render';
@@ -9,6 +9,11 @@ import { useRBACStore } from '@n8n/stores/rbac.store';
 import MigrationRules from './MigrationRules.vue';
 import * as breakingChangesApi from '@n8n/rest-api-client/api/breaking-changes';
 import type { BreakingChangeLightReportResult } from '@n8n/api-types';
+
+vi.mock('@n8n/api-types', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/api-types')>()),
+	MIGRATION_REPORT_TARGET_VERSION: 'v3',
+}));
 
 vi.mock('@n8n/rest-api-client/api/breaking-changes', () => ({
 	getReport: vi.fn(),
@@ -125,6 +130,7 @@ describe('MigrationRules', () => {
 
 	afterEach(() => {
 		vi.clearAllMocks();
+		vi.useRealTimers();
 	});
 
 	describe('initial rendering and loading', () => {
@@ -157,6 +163,59 @@ describe('MigrationRules', () => {
 
 			// Loading skeletons are gone
 			expect(document.querySelectorAll('.el-skeleton').length).toBe(0);
+		});
+
+		it('shows a message over the skeleton only after the report loads for 5 seconds', async () => {
+			vi.useFakeTimers();
+			let resolveReport: (report: BreakingChangeLightReportResult) => void = () => {};
+			vi.mocked(breakingChangesApi.getReport).mockReturnValue(
+				new Promise((resolve) => (resolveReport = resolve)),
+			);
+			renderComponent();
+
+			await vi.advanceTimersByTimeAsync(4999);
+			expect(screen.queryByTestId('migration-report-slow-loading')).not.toBeInTheDocument();
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(screen.getByTestId('migration-report-slow-loading')).toHaveTextContent(
+				'Still scanning your workflows…',
+			);
+
+			resolveReport(mockReport);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(screen.queryByTestId('migration-report-slow-loading')).not.toBeInTheDocument();
+		});
+
+		it('does not show the message when the report loads in less than 5 seconds', async () => {
+			vi.useFakeTimers();
+			renderComponent();
+
+			await vi.advanceTimersByTimeAsync(0);
+			expect(screen.getByText('Test Rule 1')).toBeInTheDocument();
+
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(screen.queryByTestId('migration-report-slow-loading')).not.toBeInTheDocument();
+		});
+
+		it('shows the message when a refresh takes more than 5 seconds', async () => {
+			vi.useFakeTimers();
+			let resolveRefresh: (report: BreakingChangeLightReportResult) => void = () => {};
+			vi.mocked(breakingChangesApi.refreshReport).mockReturnValue(
+				new Promise((resolve) => (resolveRefresh = resolve)),
+			);
+			renderComponent();
+			await vi.advanceTimersByTimeAsync(0);
+
+			await fireEvent.click(screen.getByText('Refresh'));
+			await vi.advanceTimersByTimeAsync(4999);
+			expect(screen.queryByTestId('migration-report-slow-loading')).not.toBeInTheDocument();
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(screen.getByTestId('migration-report-slow-loading')).toBeInTheDocument();
+
+			resolveRefresh(mockReport);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(screen.queryByTestId('migration-report-slow-loading')).not.toBeInTheDocument();
 		});
 	});
 
@@ -364,9 +423,9 @@ describe('MigrationRules', () => {
 
 			renderComponent();
 
-			await waitFor(() => {
-				expect(screen.getAllByTestId('migration-rule-finding-counts')).toHaveLength(3);
-			});
+			await userEvent.click(await screen.findByRole('button', { name: 'Show 1 resolved rule' }));
+
+			expect(screen.getAllByTestId('migration-rule-finding-counts')).toHaveLength(3);
 			const counts = screen
 				.getAllByTestId('migration-rule-finding-counts')
 				.map((element) => element.textContent?.replace(/\s+/g, ' ').trim());
@@ -384,7 +443,7 @@ describe('MigrationRules', () => {
 			nbWontFixWorkflows: 2,
 		};
 
-		it('lists a rule without open findings last, as resolved, with a link to its detail page', async () => {
+		it('hides the rules without open findings in a collapsed section after the open rules', async () => {
 			vi.mocked(breakingChangesApi.getReport).mockResolvedValue(
 				createMockReport({
 					report: {
@@ -400,26 +459,42 @@ describe('MigrationRules', () => {
 			renderComponent();
 
 			await waitFor(() => {
-				expect(screen.getByText('Resolved')).toBeInTheDocument();
+				expect(screen.getByText('Test Rule 1')).toBeInTheDocument();
 			});
-			expect(screen.getByText('Resolved').closest('a')).toBeInTheDocument();
-			expect(screen.queryByText('0 Workflows')).not.toBeInTheDocument();
+			expect(screen.queryByText('Resolved Rule')).not.toBeInTheDocument();
+			// The tab counts only the rule with open findings.
+			expect(screen.getByText('Workflow issues').parentElement).toHaveTextContent('1');
+
+			await userEvent.click(screen.getByRole('button', { name: 'Show 1 resolved rule' }));
+
 			const titles = screen
 				.getAllByRole('heading', { level: 3 })
 				.map((heading) => heading.textContent?.trim());
 			expect(titles).toEqual(['Test Rule 1', 'Resolved Rule']);
-			// The tab counts only the rule with open findings.
-			expect(screen.getByText('Workflow issues').parentElement).toHaveTextContent('1');
+			expect(screen.getByText('Resolved').closest('a')).toBeInTheDocument();
+			expect(screen.queryByText('0 Workflows')).not.toBeInTheDocument();
+			expect(
+				screen.getByText(
+					"These rules have no open workflows. Select a rule to reopen a workflow marked as won't fix.",
+				),
+			).toBeInTheDocument();
+			expect(screen.getByRole('button', { name: 'Hide resolved rules' })).toHaveAttribute(
+				'aria-expanded',
+				'true',
+			);
 		});
 
-		it('shows the empty state and keeps the resolved rules listed when no rule has open findings', async () => {
+		it('shows the empty state above the collapsed resolved rules when no rule has open findings', async () => {
 			vi.mocked(breakingChangesApi.getReport).mockResolvedValue(
 				createMockReport({
 					report: {
 						generatedAt: new Date('2024-01-01'),
 						targetVersion: '2.0.0',
 						currentVersion: '1.0.0',
-						workflowResults: [resolvedRule],
+						workflowResults: [
+							resolvedRule,
+							{ ...resolvedRule, ruleId: 'rule-resolved-2', ruleTitle: 'Other Resolved Rule' },
+						],
 						instanceResults: [],
 					},
 				}),
@@ -430,7 +505,11 @@ describe('MigrationRules', () => {
 			await waitFor(() => {
 				expect(screen.getByText('No workflow issues detected')).toBeInTheDocument();
 			});
-			expect(screen.getByText('Resolved Rule')).toBeInTheDocument();
+			expect(screen.getByRole('button', { name: 'Show 2 resolved rules' })).toHaveAttribute(
+				'aria-expanded',
+				'false',
+			);
+			expect(screen.queryByText('Resolved Rule')).not.toBeInTheDocument();
 			expect(screen.getByText('Workflow issues').parentElement).not.toHaveTextContent(/\d/);
 		});
 	});

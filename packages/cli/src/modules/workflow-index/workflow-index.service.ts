@@ -63,8 +63,15 @@ export class WorkflowIndexService {
 				);
 				return;
 			}
-			// At activation time, the draft nodes are the published nodes.
-			await this.updateIndexForPublished(workflow, workflow.activeVersionId, workflow.nodes);
+			await this.updateIndexForPublished(
+				workflow,
+				workflow.activeVersionId,
+				workflow.activeVersion?.nodes ?? workflow.nodes,
+			);
+		});
+		this.eventService.on('workflow-deactivated', async ({ workflow, workflowId }) => {
+			if (workflow.activeVersionId !== null) return;
+			await this.removePublishedDependenciesForWorkflow(workflowId);
 		});
 	}
 
@@ -84,8 +91,14 @@ export class WorkflowIndexService {
 					'published',
 				);
 
+				const unpublishedWorkflowIds =
+					await this.dependencyRepository.findUnpublishedWorkflowIdsWithPublishedDependencies({});
+				for (const workflowId of unpublishedWorkflowIds) {
+					await this.removePublishedDependenciesForWorkflow(workflowId);
+				}
+
 				this.logger.info(
-					`Finished building workflow dependency index. Processed ${draftCount} draft workflows, ${publishedCount} published workflows.`,
+					`Finished building workflow dependency index. Processed ${draftCount} draft workflows, ${publishedCount} published workflows, ${unpublishedWorkflowIds.length} unpublished workflows.`,
 				);
 				span.setStatus({ code: SpanStatus.ok });
 			},
@@ -180,10 +193,25 @@ export class WorkflowIndexService {
 				attributes: this.tracing.pickWorkflowAttributes({ id: workflowId }),
 			},
 			async (span) => {
-				await this.dependencyRepository.removeDependenciesForWorkflow(workflowId);
+				await this.dependencyRepository.removeDependenciesForWorkflow(workflowId, {});
 				span.setStatus({ code: SpanStatus.ok });
 			},
 		);
+	}
+
+	async removePublishedDependenciesForWorkflow(workflowId: string) {
+		try {
+			await this.dependencyRepository.removePublishedDependenciesForUnpublishedWorkflow(
+				workflowId,
+				{},
+			);
+		} catch (e) {
+			const error = ensureError(e);
+			this.logger.error(
+				`Failed to remove published dependency index for workflow ${workflowId}: ${error.message}`,
+			);
+			this.errorReporter.error(error);
+		}
 	}
 
 	/**
@@ -244,6 +272,7 @@ export class WorkflowIndexService {
 					updated = await this.dependencyRepository.updateDependenciesForWorkflow(
 						workflowId,
 						dependencyUpdates,
+						{},
 					);
 				} catch (e) {
 					const error = ensureError(e);
@@ -387,9 +416,21 @@ export class WorkflowIndexService {
 		) {
 			return node.parameters['workflowId']['value'];
 		}
+		const workflowIdParam = node.parameters['workflowId'];
+		const workflowIdValueType =
+			workflowIdParam === null
+				? 'null'
+				: Array.isArray(workflowIdParam)
+					? 'array'
+					: typeof workflowIdParam;
 		this.errorReporter.warn(
 			`While indexing, could not determine called workflow ID from ${node.type} node ${node.id}`,
-			{ extra: node.parameters },
+			{
+				extra: {
+					nodeType: node.type,
+					workflowIdValueType,
+				},
+			},
 		);
 		return undefined;
 	}

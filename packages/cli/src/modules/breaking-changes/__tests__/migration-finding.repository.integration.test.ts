@@ -8,7 +8,9 @@ import {
 } from '@n8n/backend-test-utils';
 import { TransactionRunner, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource, type Repository } from '@n8n/typeorm';
 
+import { MigrationFindingSync } from '../database/entities/migration-finding-sync.entity';
 import { MigrationFindingSyncRepository } from '../database/repositories/migration-finding-sync.repository';
 import {
 	MigrationFindingRepository,
@@ -22,6 +24,7 @@ const ctx = {};
 
 let findingRepository: MigrationFindingRepository;
 let syncRepository: MigrationFindingSyncRepository;
+let syncTable: Repository<MigrationFindingSync>;
 
 const finding = (
 	workflowId: string,
@@ -50,11 +53,12 @@ beforeAll(async () => {
 	await testDb.init();
 	findingRepository = Container.get(MigrationFindingRepository);
 	syncRepository = Container.get(MigrationFindingSyncRepository);
+	syncTable = Container.get(DataSource).getRepository(MigrationFindingSync);
 });
 
 beforeEach(async () => {
 	await findingRepository.delete({});
-	await syncRepository.delete({});
+	await syncTable.delete({});
 	await testDb.truncate(['WorkflowEntity']);
 });
 
@@ -341,6 +345,33 @@ describe('MigrationFindingRepository', () => {
 				{ ruleId: 'rule-a', count: 2 },
 				{ ruleId: 'rule-b', count: 1 },
 			]);
+		});
+
+		test('does not count the findings of archived workflows', async () => {
+			const [kept, archived] = await Promise.all([
+				createWorkflow(),
+				createWorkflow({ isArchived: true }),
+			]);
+			await findingRepository.insertMany(
+				[
+					finding(kept.id, 'rule-a'),
+					finding(archived.id, 'rule-a'),
+					finding(archived.id, 'rule-b'),
+				],
+				ctx,
+			);
+			const [wontFix] = await findingRepository.listForWorkflows('v3', [archived.id], ctx);
+			await findingRepository.updateStatusForIds([wontFix.id], 'wont_fix', undefined, ctx);
+
+			expect(await findingRepository.countUnresolvedByRule('v3', undefined, ctx)).toEqual([
+				{ ruleId: 'rule-a', count: 1 },
+			]);
+			expect(await findingRepository.countWontFixByRule('v3', undefined, ctx)).toEqual([]);
+			expect(await findingRepository.countDistinctUnresolvedWorkflows('v3', undefined, ctx)).toBe(
+				1,
+			);
+			const listed = await findingRepository.listTriageableForRule('v3', 'rule-a', undefined, ctx);
+			expect(listed.map(({ workflow }) => workflow.isArchived)).toEqual([false, true]);
 		});
 
 		test('counts a fixed_unpublished finding as unresolved', async () => {
@@ -933,7 +964,7 @@ describe('MigrationFindingSyncRepository', () => {
 		const updated = await syncRepository.getForVersion('v3', ctx);
 		expect(updated?.syncedAt.getTime()).toBe(secondSync.getTime());
 		expect(updated?.ruleSetFingerprint).toBe('fp-2');
-		expect(await syncRepository.count()).toBe(1);
+		expect(await syncTable.count()).toBe(1);
 	});
 
 	test('keeps the records of different target versions apart', async () => {
@@ -970,6 +1001,32 @@ describe('MigrationFindingSyncRepository', () => {
 
 	test('deleteForVersion is a no-op when the version has no record', async () => {
 		await expect(syncRepository.deleteForVersion('v3', ctx)).resolves.toBeUndefined();
-		expect(await syncRepository.count()).toBe(0);
+		expect(await syncTable.count()).toBe(0);
+	});
+
+	test('reads and writes inside an active transaction and rolls back on failure', async () => {
+		const syncedAt = new Date('2026-01-01T00:00:00.000Z');
+		await syncRepository.upsertForVersion(
+			{ targetVersion: 'v2', syncedAt, ruleSetFingerprint: 'fp-v2' },
+			ctx,
+		);
+
+		await expect(
+			Container.get(TransactionRunner).run(ctx, async (trxCtx) => {
+				await syncRepository.upsertForVersion(
+					{ targetVersion: 'v3', syncedAt, ruleSetFingerprint: 'fp-v3' },
+					trxCtx,
+				);
+				expect((await syncRepository.getForVersion('v3', trxCtx))?.ruleSetFingerprint).toBe(
+					'fp-v3',
+				);
+				await syncRepository.deleteForVersion('v2', trxCtx);
+				expect(await syncRepository.getForVersion('v2', trxCtx)).toBeNull();
+				throw new Error('abort');
+			}),
+		).rejects.toThrow('abort');
+
+		expect(await syncRepository.getForVersion('v3', ctx)).toBeNull();
+		expect((await syncRepository.getForVersion('v2', ctx))?.ruleSetFingerprint).toBe('fp-v2');
 	});
 });

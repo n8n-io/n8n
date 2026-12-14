@@ -1,5 +1,6 @@
 import type { PolicyViolation } from '@n8n/decorators';
-import { NodeOperationError, UserError } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 import type { INode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
@@ -93,6 +94,52 @@ describe('PolicyViolationError', () => {
 
 			expect(status).toBe(403);
 			expect(body.meta).toEqual({ violations: [violation()] });
+		});
+	});
+
+	describe('reset time', () => {
+		const now = Date.parse('2026-12-01T00:00:00.000Z');
+
+		it('answers 429 with a retry delay when the violation resets', () => {
+			const error = new PolicyViolationError([violation({ resetsAt: '2026-12-01T00:01:00.500Z' })]);
+
+			expect(error.httpStatusCode).toBe(429);
+			expect(error.resetsAt).toEqual(new Date('2026-12-01T00:01:00.500Z'));
+			expect(error.retryAfterSeconds(now)).toBe(61);
+		});
+
+		it('uses the latest reset when every violation resets', () => {
+			const error = new PolicyViolationError([
+				violation({ resetsAt: '2026-12-02T00:00:00.000Z' }),
+				violation({ resetsAt: '2026-12-03T00:00:00.000Z' }),
+				violation({ resetsAt: '2026-12-01T12:00:00.000Z' }),
+			]);
+
+			expect(error.resetsAt).toEqual(new Date('2026-12-03T00:00:00.000Z'));
+		});
+
+		it('stays 403 when one violation does not reset', () => {
+			const error = new PolicyViolationError([
+				violation({ resetsAt: '2026-12-02T00:00:00.000Z' }),
+				violation(),
+			]);
+
+			expect(error.httpStatusCode).toBe(403);
+			expect(error.resetsAt).toBeUndefined();
+			expect(error.retryAfterSeconds(now)).toBeUndefined();
+		});
+
+		it('stays 403 when a reset time is not a date', () => {
+			const error = new PolicyViolationError([violation({ resetsAt: 'tomorrow-ish' })]);
+
+			expect(error.httpStatusCode).toBe(403);
+			expect(error.resetsAt).toBeUndefined();
+		});
+
+		it('never gives a negative retry delay', () => {
+			const error = new PolicyViolationError([violation({ resetsAt: '2026-11-30T00:00:00.000Z' })]);
+
+			expect(error.retryAfterSeconds(now)).toBe(0);
 		});
 	});
 

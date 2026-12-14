@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { CommaSeparatedStringArray } from '../custom-types';
 import { Config, Env, Nested } from '../decorators';
@@ -23,9 +23,11 @@ export const LOG_SCOPES = [
 	'task-runner-py',
 	'insights',
 	'workflow-statistics',
+	'execution-ledger',
 	'workflow-activation',
 	'ssh-client',
 	'data-table',
+	'durable-leases',
 	'cron',
 	'community-nodes',
 	'chat-hub',

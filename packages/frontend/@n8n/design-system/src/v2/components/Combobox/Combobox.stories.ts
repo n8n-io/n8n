@@ -9,8 +9,9 @@ import N8nDialogDescription from '@n8n/design-system/components/N8nDialog/Dialog
 import N8nDialogFooter from '@n8n/design-system/components/N8nDialog/DialogFooter.vue';
 import N8nIcon from '@n8n/design-system/components/N8nIcon/Icon.vue';
 import N8nInput from '@n8n/design-system/components/N8nInput';
+import N8nInputLabel from '@n8n/design-system/components/N8nInputLabel';
 
-import type { ComboboxItem as ComboboxItemType } from './Combobox.types';
+import type { ComboboxItem as ComboboxItemType, ComboboxSizes } from './Combobox.types';
 import Combobox from './Combobox.vue';
 
 type GenericMeta<C> = Omit<Meta<C>, 'component'> & {
@@ -31,10 +32,10 @@ const objectItems: ComboboxItemType[] = [
 ];
 
 const controlledDemoItems: ComboboxItemType[] = [
-	{ label: 'Workflows', value: 'workflows', icon: 'bolt-filled' },
-	{ label: 'Credentials', value: 'credentials', icon: 'lock' },
-	{ label: 'Executions', value: 'executions', icon: 'list' },
-	{ label: 'Variables', value: 'variables', icon: 'variable' },
+	{ label: 'Workflows', value: 'workflows', icon: { type: 'icon', value: 'bolt-filled' } },
+	{ label: 'Credentials', value: 'credentials', icon: { type: 'icon', value: 'lock' } },
+	{ label: 'Executions', value: 'executions', icon: { type: 'icon', value: 'list' } },
+	{ label: 'Variables', value: 'variables', icon: { type: 'icon', value: 'variable' } },
 ];
 
 const fruitItems: ComboboxItemType[] = [
@@ -87,18 +88,36 @@ const iconItems: ComboboxItemType[] = [
 	{
 		value: 'system',
 		label: 'System Default',
-		icon: 'settings',
+		icon: { type: 'icon', value: 'settings' },
 		disabled: true,
 	},
 	{
 		value: 'light',
 		label: 'Light',
-		icon: 'wrench',
+		icon: { type: 'icon', value: 'wrench' },
 	},
 	{
 		value: 'dark',
 		label: 'Dark',
-		icon: 'filled-square',
+		icon: { type: 'icon', value: 'filled-square' },
+	},
+];
+
+const emojiItems: ComboboxItemType[] = [
+	{
+		value: 'team',
+		label: 'Team',
+		icon: { type: 'emoji', value: '🚀' },
+	},
+	{
+		value: 'design',
+		label: 'Design',
+		icon: { type: 'emoji', value: '🎨' },
+	},
+	{
+		value: 'support',
+		label: 'Support',
+		icon: { type: 'emoji', value: '💬' },
 	},
 ];
 
@@ -106,23 +125,23 @@ const slotItems: ComboboxItemType[] = [
 	{
 		value: 'system',
 		label: 'System Default',
-		icon: 'settings',
+		icon: { type: 'icon', value: 'settings' },
 		disabled: true,
 	},
 	{
 		value: 'light',
 		label: 'Light',
-		icon: 'wrench',
+		icon: { type: 'icon', value: 'wrench' },
 	},
 	{
 		value: 'dark',
 		label: 'Dark',
-		icon: 'filled-square',
+		icon: { type: 'icon', value: 'filled-square' },
 	},
 	{
 		value: 'dark2',
 		label: 'Dark2',
-		icon: 'filled-square',
+		icon: { type: 'icon', value: 'filled-square' },
 	},
 ];
 
@@ -322,6 +341,26 @@ export const Items = {
 	},
 } satisfies Story;
 
+export const LongList = {
+	name: 'Long list',
+	render: () => ({
+		components: { Combobox },
+		setup() {
+			const items = Array.from({ length: 40 }, (_, index) => ({
+				label: `Option ${index + 1}`,
+				value: `option-${index + 1}`,
+			}));
+			const value = ref<string>();
+			return { items, value };
+		},
+		template: `
+		<div style="${storyContainerStyle}">
+			<Combobox :items="items" v-model="value" placeholder="Search options..." />
+		</div>
+		`,
+	}),
+} satisfies Story;
+
 export const ItemsTypes = {
 	render: (args) => ({
 		components: { Combobox },
@@ -445,6 +484,44 @@ export const Clearable = {
 	args: {
 		items: statusItems,
 		modelValue: 'In Progress',
+	},
+} satisfies Story;
+
+export const InsideDialog = {
+	name: 'Inside Dialog',
+	render: () => ({
+		components: { Combobox, N8nButton, N8nDialog, N8nDialogBody, N8nDialogDescription },
+		setup() {
+			const open = ref(false);
+			const value = ref<string | undefined>('In Progress');
+			return { open, value, statusItems };
+		},
+		template: `
+		<div style="${storyContainerStyle}">
+			<N8nButton label="Open dialog" variant="outline" @click="open = true" />
+			<N8nDialog v-model:open="open" header="Edit status" size="small">
+				<N8nDialogBody>
+					<N8nDialogDescription>
+						Clear the selection. This dialog stays open.
+					</N8nDialogDescription>
+					<Combobox
+						v-model="value"
+						:items="statusItems"
+						clearable
+						placeholder="Search status..."
+					/>
+				</N8nDialogBody>
+			</N8nDialog>
+		</div>
+		`,
+	}),
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'A clearable combobox inside a dialog. Click the clear button. The selection clears and the dialog stays open.',
+			},
+		},
 	},
 } satisfies Story;
 
@@ -860,27 +937,38 @@ export const WithKeywords = {
 	},
 } satisfies Story;
 
-export const WithIcons = {
+export const WithIconsAndEmojis = {
+	name: 'With Icons and Emojis',
 	render: (args) => ({
-		components: { Combobox, N8nIcon },
+		components: { Combobox, N8nInputLabel },
 		setup() {
-			const value = ref(args.modelValue);
-			return { args, value };
+			const sizes: ComboboxSizes[] = ['mini', 'small', 'medium', 'large', 'xlarge'];
+			const iconValues = Object.fromEntries(sizes.map((size) => [size, ref('light')]));
+			const emojiValues = Object.fromEntries(sizes.map((size) => [size, ref('team')]));
+			return { args, sizes, iconValues, emojiValues, iconItems, emojiItems };
 		},
 		template: `
-		<div style="${storyContainerStyle}; display: flex; gap: 16px; align-items: center;">
-			<Combobox v-bind="args" v-model="value">
-				<template #item-leading="{ item, ui }">
-					<N8nIcon :icon="item.icon" color="primary" v-bind="ui" />
-				</template>
-			</Combobox>
+		<div style="${storyContainerStyle}; display: flex; flex-direction: column; gap: var(--spacing--xl);">
+			<section style="display: flex; flex-direction: column; gap: var(--spacing--md);">
+				<h3 style="margin: 0; font-size: var(--font-size--sm); font-weight: var(--font-weight--bold);">
+					Icon
+				</h3>
+				<N8nInputLabel v-for="size in sizes" :key="size" :label="size">
+					<Combobox v-bind="args" v-model="iconValues[size].value" :items="iconItems" :size="size" />
+				</N8nInputLabel>
+			</section>
+			<section style="display: flex; flex-direction: column; gap: var(--spacing--md);">
+				<h3 style="margin: 0; font-size: var(--font-size--sm); font-weight: var(--font-weight--bold);">
+					Emoji
+				</h3>
+				<N8nInputLabel v-for="size in sizes" :key="size" :label="size">
+					<Combobox v-bind="args" v-model="emojiValues[size].value" :items="emojiItems" :size="size" />
+				</N8nInputLabel>
+			</section>
 		</div>
 		`,
 	}),
-	args: {
-		items: iconItems,
-		modelValue: 'light',
-	},
+	args: {},
 } satisfies Story;
 
 export const WithSlots = {
@@ -894,7 +982,7 @@ export const WithSlots = {
 		<div style="${storyContainerStyle}">
 			<Combobox v-bind="args" v-model="value">
 				<template #item-leading="{ item, ui }">
-					<N8nIcon :icon="item.icon" color="primary" v-bind="ui" />
+					<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="primary" v-bind="ui" />
 				</template>
 
 				<template #item-label="{ item }">
@@ -902,7 +990,7 @@ export const WithSlots = {
 				</template>
 
 				<template #item-trailing="{ item, ui }">
-					<N8nIcon :icon="item.icon" color="secondary" v-bind="ui" />
+					<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="secondary" v-bind="ui" />
 				</template>
 			</Combobox>
 		</div>
@@ -949,7 +1037,7 @@ export const WithHeaderAndFooterActions = {
 				{
 					label: 'Create new fruit',
 					value: CREATE_FRUIT_VALUE,
-					icon: 'plus' as const,
+					icon: { type: 'icon' as const, value: 'plus' },
 					onSelect: (event: Event) => {
 						event.preventDefault();
 						open.value = false;

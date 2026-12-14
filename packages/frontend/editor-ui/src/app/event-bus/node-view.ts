@@ -11,9 +11,6 @@ export interface NodeViewEventBusEvents {
 	/** Command to import a workflow from given data */
 	importWorkflowData: IDataObject;
 
-	/** Command to import a workflow from given URL */
-	importWorkflowUrl: IDataObject;
-
 	'runWorkflowButton:mouseenter': never;
 
 	'runWorkflowButton:mouseleave': never;
@@ -43,6 +40,9 @@ export interface NodeViewEventBusEvents {
 
 	/** Command to unpublish current workflow */
 	unpublishWorkflow: never;
+
+	/** Command to replace the node with this id, from a surface outside the canvas */
+	replaceNode: string;
 }
 
 export const nodeViewEventBus = createEventBus<NodeViewEventBusEvents>();

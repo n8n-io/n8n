@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { useI18n } from '@n8n/i18n';
 
-import { N8nCard, N8nHeading, N8nText } from '@n8n/design-system';
+import { N8nCard, N8nText } from '@n8n/design-system';
 defineProps<{
 	entityType: 'credential' | 'workflow';
 }>();
@@ -37,9 +37,9 @@ const locale = useI18n();
 				</svg>
 			</div>
 
-			<N8nHeading size="xlarge" align="center" tag="h2" color="text-dark" class="mb-2xs">
+			<N8nText step="xl" align="center" tag="h2" color="text-dark" class="mb-2xs">
 				{{ locale.baseText('error.entityUnAuthorized.title') }}
-			</N8nHeading>
+			</N8nText>
 			<N8nText color="text-base" tag="p" align="center">
 				{{
 					locale.baseText('error.entityUnAuthorized.content', {

@@ -235,7 +235,6 @@ describe('native tool catalog', () => {
 				tools,
 				instructionProviderOptions: undefined,
 				hostVolatileInstructions: undefined,
-				activeSkills: undefined,
 			});
 			const results = prompt.messages.flatMap((message) =>
 				message.role === 'assistant' && Array.isArray(message.content)
@@ -300,7 +299,6 @@ describe('native tool catalog', () => {
 			tools,
 			instructionProviderOptions: undefined,
 			hostVolatileInstructions: undefined,
-			activeSkills: undefined,
 		});
 		expect(prompt.messages.filter((message) => message.role === 'assistant')).toMatchObject([
 			{
@@ -368,15 +366,42 @@ describe('native tool catalog', () => {
 		['anthropic', 'anthropic.tool_search_bm25_20251119'],
 		['anthropic', 'anthropic.tool_search_regex_20251119'],
 	] as const)('reuses configured %s search %s', async (provider, id) => {
-		const tools = {
+		const configuredOutputSchema = z.object({ raw: z.string() });
+		const providerTools = toAiSdkProviderTools([{ name: id, args: {} }]);
+		const tools: ToolSet = {
 			...toAiSdkTools([makeTool('lookup')]),
-			...toAiSdkProviderTools([{ name: id, args: {} }]),
+			[id]: {
+				...providerTools[id],
+				outputSchema: configuredOutputSchema,
+			},
 		};
 		const { tools: native } = await applyNativeToolDeferral(tools, providers[provider], policy);
 		expect(Object.keys(native)).toEqual(Object.keys(tools));
 		expect(native[id]).toMatchObject({ type: 'provider', id, args: {} });
+		expect(native[id].inputSchema).not.toBe(tools[id].inputSchema);
 		expect(native[id].outputSchema).toBeDefined();
+		expect(native[id].outputSchema).not.toBe(configuredOutputSchema);
+		expect(native[id].inputSchema).toMatchObject({
+			jsonSchema: { type: 'object' },
+		});
 	});
+
+	it.each(Object.entries(providers))(
+		'adds the words of a deferred tool name to its description for %s',
+		async (_provider, implementation) => {
+			const tools = toAiSdkTools([
+				makeTool('my-workflow-3'),
+				makeTool('Linear_getIssue'),
+				makeTool('Slack'),
+				makeTool('workspace_read_file'),
+			]);
+			const { tools: native } = await applyNativeToolDeferral(tools, implementation, policy);
+			expect(native['my-workflow-3'].description).toBe('Run my-workflow-3. (my workflow 3)');
+			expect(native.Linear_getIssue.description).toBe('Run Linear_getIssue. (linear get issue)');
+			expect(native.Slack.description).toBe('Run Slack.');
+			expect(native.workspace_read_file.description).toBe('Run workspace_read_file.');
+		},
+	);
 
 	it('keeps user tools when the generated search name is occupied', async () => {
 		const tools = toAiSdkTools([makeTool('openai.tool_search')]);

@@ -1,8 +1,9 @@
-import type { IConnections, INode } from 'n8n-workflow';
+import type { IConnections, INode, INodeTypes } from 'n8n-workflow';
 
 import {
 	applyOperations,
 	partialUpdateOperationSchema,
+	toStoredPinData,
 	toWorkflowSlice,
 	type PartialUpdateOperation,
 } from '../tools/workflow-builder/workflow-operations';
@@ -199,22 +200,206 @@ describe('applyOperations', () => {
 			expect(result.success).toBe(false);
 		});
 
-		test('rejects path that does not start with /', () => {
-			const ops: PartialUpdateOperation[] = [
-				{ type: 'setNodeParameter', nodeName: 'B', path: 'url', value: 'x' },
-			];
-			const result = applyOperations(baseWorkflow(), ops);
-			expect(result.success).toBe(false);
+		test('accepts a single key without a leading slash', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'setNodeParameter', nodeName: 'B', path: 'url', value: 'https://new' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+				url: 'https://new',
+			});
 		});
 
-		test('rejects unsafe segment in path', () => {
-			const ops: PartialUpdateOperation[] = [
-				{ type: 'setNodeParameter', nodeName: 'B', path: '/__proto__/polluted', value: true },
-			];
-			const result = applyOperations(baseWorkflow(), ops);
-			expect(result.success).toBe(false);
-			expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+		test('schema accepts a one-character key without a leading slash', () => {
+			const parsed = partialUpdateOperationSchema.safeParse({
+				type: 'setNodeParameter',
+				nodeName: 'B',
+				path: 'n',
+				value: 2,
+			});
+			expect(parsed.success).toBe(true);
 		});
+
+		test('accepts a slash-separated path without a leading slash', () => {
+			const wf = baseWorkflow();
+			wf.nodes[1].parameters = { assignments: { assignments: [{ name: 'a', value: 1 }] } };
+			const result = applyOperations(wf, [
+				{
+					type: 'setNodeParameter',
+					nodeName: 'B',
+					path: 'assignments/assignments/0/value',
+					value: 2,
+				},
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+				assignments: { assignments: [{ name: 'a', value: 2 }] },
+			});
+		});
+
+		test.each(['parameters.url', 'parameters/url', '/parameters/url'])(
+			'removes a leading parameters segment in %s',
+			(path) => {
+				const result = applyOperations(baseWorkflow(), [
+					{ type: 'setNodeParameter', nodeName: 'B', path, value: 'https://new' },
+				]);
+				expect(result.success).toBe(true);
+				if (!result.success) return;
+				expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+					url: 'https://new',
+				});
+			},
+		);
+
+		test('removes a leading parameters segment before a nested path', () => {
+			const wf = baseWorkflow();
+			wf.nodes[1].parameters = { options: { mode: 'manual' } };
+			const result = applyOperations(wf, [
+				{ type: 'setNodeParameter', nodeName: 'B', path: '/parameters/options/timeout', value: 60 },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+				options: { mode: 'manual', timeout: 60 },
+			});
+		});
+
+		test.each(['parameters.url', 'parameters/url', '/parameters/url'])(
+			'keeps the leading parameters segment in %s when the node has a parameters key',
+			(path) => {
+				const wf = baseWorkflow();
+				wf.nodes[1].parameters = { parameters: { url: 'https://old' } };
+				const result = applyOperations(wf, [
+					{ type: 'setNodeParameter', nodeName: 'B', path, value: 'https://new' },
+				]);
+				expect(result.success).toBe(true);
+				if (!result.success) return;
+				expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+					parameters: { url: 'https://new' },
+				});
+			},
+		);
+
+		describe('with node types', () => {
+			// Only the MCP Client type declares its own top-level `parameters` parameter.
+			const nodeTypes = {
+				getByNameAndVersion: (type: string) => ({
+					description: {
+						properties:
+							type === '@n8n/n8n-nodes-langchain.mcpClient'
+								? [{ name: 'tool' }, { name: 'parameters' }]
+								: [{ name: 'jsCode' }],
+					},
+				}),
+			} as unknown as INodeTypes;
+
+			test('keeps the leading parameters segment when the node type declares it', () => {
+				const wf = baseWorkflow();
+				wf.nodes[1].type = '@n8n/n8n-nodes-langchain.mcpClient';
+				wf.nodes[1].parameters = { tool: 'search' };
+				const result = applyOperations(
+					wf,
+					[
+						{
+							type: 'setNodeParameter',
+							nodeName: 'B',
+							path: '/parameters/value/query',
+							value: 'n8n',
+						},
+					],
+					nodeTypes,
+				);
+				expect(result.success).toBe(true);
+				if (!result.success) return;
+				expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+					tool: 'search',
+					parameters: { value: { query: 'n8n' } },
+				});
+			});
+
+			test('removes the leading parameters segment when only a stale key exists', () => {
+				const wf = baseWorkflow();
+				wf.nodes[1].parameters = { jsCode: 'old', parameters: { jsCode: 'stale' } };
+				const result = applyOperations(
+					wf,
+					[{ type: 'setNodeParameter', nodeName: 'B', path: '/parameters/jsCode', value: 'new' }],
+					nodeTypes,
+				);
+				expect(result.success).toBe(true);
+				if (!result.success) return;
+				expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+					jsCode: 'new',
+					parameters: { jsCode: 'stale' },
+				});
+			});
+
+			test.each(['parameters', '/parameters'])(
+				'rejects the path %s that points to the whole parameters object',
+				(path) => {
+					const result = applyOperations(
+						baseWorkflow(),
+						[{ type: 'setNodeParameter', nodeName: 'B', path, value: { jsCode: 'new' } }],
+						nodeTypes,
+					);
+					expect(result.success).toBe(false);
+					if (result.success) return;
+					expect(result.error).toContain(
+						`path '${path}' points to the whole parameters object. Use updateNodeParameters`,
+					);
+				},
+			);
+
+			test('sets a whole parameters object when the node type declares it', () => {
+				const wf = baseWorkflow();
+				wf.nodes[1].type = '@n8n/n8n-nodes-langchain.mcpClient';
+				wf.nodes[1].parameters = {};
+				const value = { mappingMode: 'defineBelow', value: { query: 'n8n' } };
+				const result = applyOperations(
+					wf,
+					[{ type: 'setNodeParameter', nodeName: 'B', path: 'parameters', value }],
+					nodeTypes,
+				);
+				expect(result.success).toBe(true);
+				if (!result.success) return;
+				expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+					parameters: value,
+				});
+			});
+		});
+
+		test.each([
+			'options.timeout',
+			'parameters.options.timeout',
+			'parameters.options/timeout',
+			'options[timeout]',
+			'parameters.options[timeout]',
+			'#/jsCode',
+			'js Code',
+		])('rejects the path %s that is not in the JSON Pointer format', (path) => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'setNodeParameter', nodeName: 'B', path, value: 1 },
+			]);
+			expect(result.success).toBe(false);
+			if (result.success) return;
+			expect(result.error).toContain(
+				`path '${path}' is not a valid JSON Pointer. Use a JSON Pointer such as "/jsCode" or "/options/timeout"`,
+			);
+		});
+
+		test.each(['/__proto__/polluted', '__proto__/polluted', 'constructor', 'parameters.__proto__'])(
+			'rejects the unsafe segment in %s',
+			(path) => {
+				const result = applyOperations(baseWorkflow(), [
+					{ type: 'setNodeParameter', nodeName: 'B', path, value: true },
+				]);
+				expect(result.success).toBe(false);
+				if (result.success) return;
+				expect(result.error).toContain(`path '${path}' contains an unsafe segment`);
+				expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+			},
+		);
 
 		test('sanitizes unsafe keys inside the value', () => {
 			const ops: PartialUpdateOperation[] = [
@@ -288,7 +473,7 @@ describe('applyOperations', () => {
 				]);
 				expect(result.success).toBe(false);
 				if (result.success) continue;
-				expect(result.error).toContain('invalid');
+				expect(result.error).toContain('is not a valid JSON Pointer');
 			}
 		});
 
@@ -299,7 +484,7 @@ describe('applyOperations', () => {
 				]);
 				expect(result.success).toBe(false);
 				if (result.success) continue;
-				expect(result.error).toContain('invalid');
+				expect(result.error).toContain('is not a valid JSON Pointer');
 			}
 		});
 
@@ -504,6 +689,18 @@ describe('applyOperations', () => {
 			expect(result.workflow.nodeGroups).toEqual([{ id: 'g1', name: 'Group', nodeIds: ['a'] }]);
 			expect(result.nodeGroupsChanged).toBe(false);
 		});
+
+		test('removes the pinned data of the removed node', () => {
+			const wf = {
+				...baseWorkflow(),
+				pinData: { A: [{ json: { a: 1 } }], B: [{ json: { b: 1 } }] },
+			};
+			const result = applyOperations(wf, [{ type: 'removeNode', nodeName: 'B' }]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({ A: [{ json: { a: 1 } }] });
+			expect(result.pinDataChanged).toBe(true);
+		});
 	});
 
 	describe('renameNode', () => {
@@ -553,6 +750,177 @@ describe('applyOperations', () => {
 		test('rejects when oldName does not exist', () => {
 			const result = applyOperations(baseWorkflow(), [
 				{ type: 'renameNode', oldName: 'X', newName: 'Y' },
+			]);
+			expect(result.success).toBe(false);
+		});
+
+		test('moves the pinned data to the new name', () => {
+			const wf = { ...baseWorkflow(), pinData: { B: [{ json: { id: 'fx-17' } }] } };
+			const result = applyOperations(wf, [
+				{ type: 'renameNode', oldName: 'B', newName: 'BRenamed' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({ BRenamed: [{ json: { id: 'fx-17' } }] });
+			expect(result.pinDataChanged).toBe(true);
+		});
+
+		test('drops a stale pin stored under the new name', () => {
+			const wf = { ...baseWorkflow(), pinData: { BRenamed: [{ json: { id: 'stale' } }] } };
+			const result = applyOperations(wf, [
+				{ type: 'renameNode', oldName: 'B', newName: 'BRenamed' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({});
+			expect(result.pinDataChanged).toBe(true);
+		});
+
+		test('leaves pinData unchanged when the renamed node has no pin', () => {
+			const wf = { ...baseWorkflow(), pinData: { A: [{ json: { id: 'a' } }] } };
+			const result = applyOperations(wf, [
+				{ type: 'renameNode', oldName: 'B', newName: 'BRenamed' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({ A: [{ json: { id: 'a' } }] });
+			expect(result.pinDataChanged).toBe(false);
+		});
+	});
+
+	describe('setNodePinData', () => {
+		test('pins items on the node and wraps flat items in json', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{
+					type: 'setNodePinData',
+					nodeName: 'B',
+					items: [{ json: { id: 'fx-17' } }, { id: 'fx-18' }],
+				},
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({
+				B: [{ json: { id: 'fx-17' } }, { json: { id: 'fx-18' } }],
+			});
+			expect(result.pinDataChanged).toBe(true);
+		});
+
+		test('replaces the existing pin on the node and keeps pins on other nodes', () => {
+			const wf = {
+				...baseWorkflow(),
+				pinData: { A: [{ json: { a: 1 } }], B: [{ json: { old: true } }] },
+			};
+			const result = applyOperations(wf, [
+				{ type: 'setNodePinData', nodeName: 'B', items: [{ json: { new: true } }] },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({
+				A: [{ json: { a: 1 } }],
+				B: [{ json: { new: true } }],
+			});
+		});
+
+		test('keeps only the json part of an item and strips unsafe keys', () => {
+			const items = [
+				{ json: JSON.parse('{"ok":1,"__proto__":{"polluted":true}}'), binary: { data: {} } },
+			];
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'setNodePinData', nodeName: 'B', items },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({ B: [{ json: { ok: 1 } }] });
+		});
+
+		test('pins a node added earlier in the same batch', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'addNode', node: { name: 'C', type: 'n8n-nodes-base.set', typeVersion: 1 } },
+				{ type: 'setNodePinData', nodeName: 'C', items: [{ id: 1 }] },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({ C: [{ json: { id: 1 } }] });
+		});
+
+		test('rejects when the node does not exist', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'setNodePinData', nodeName: 'Nope', items: [{ id: 1 }] },
+			]);
+			expect(result.success).toBe(false);
+			if (result.success) return;
+			expect(result.error).toContain("node 'Nope' not found");
+		});
+
+		test('rejects a sticky note', () => {
+			const wf = baseWorkflow();
+			wf.nodes.push(makeNode({ id: 's', name: 'Note', type: 'n8n-nodes-base.stickyNote' }));
+			const result = applyOperations(wf, [
+				{ type: 'setNodePinData', nodeName: 'Note', items: [{ id: 1 }] },
+			]);
+			expect(result.success).toBe(false);
+		});
+
+		test('schema rejects an empty items array', () => {
+			const parsed = partialUpdateOperationSchema.safeParse({
+				type: 'setNodePinData',
+				nodeName: 'B',
+				items: [],
+			});
+			expect(parsed.success).toBe(false);
+		});
+
+		test('does not mutate the input pinData', () => {
+			const wf = { ...baseWorkflow(), pinData: { A: [{ json: { a: 1 } }] } };
+			applyOperations(wf, [{ type: 'setNodePinData', nodeName: 'A', items: [{ b: 2 }] }]);
+			expect(wf.pinData).toEqual({ A: [{ json: { a: 1 } }] });
+		});
+	});
+
+	describe('removeNodePinData', () => {
+		test('removes the pin from the node', () => {
+			const wf = {
+				...baseWorkflow(),
+				pinData: { A: [{ json: { a: 1 } }], B: [{ json: { b: 1 } }] },
+			};
+			const result = applyOperations(wf, [{ type: 'removeNodePinData', nodeName: 'B' }]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({ A: [{ json: { a: 1 } }] });
+			expect(result.pinDataChanged).toBe(true);
+		});
+
+		test('removes a pin stored under a name that no node has', () => {
+			const wf = { ...baseWorkflow(), pinData: { Gone: [{ json: { a: 1 } }] } };
+			const result = applyOperations(wf, [{ type: 'removeNodePinData', nodeName: 'Gone' }]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({});
+		});
+
+		test('is a no-op when the node has no pin', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'removeNodePinData', nodeName: 'B' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.pinDataChanged).toBe(false);
+		});
+
+		test('is a no-op when the batch already removed the node', () => {
+			const wf = { ...baseWorkflow(), pinData: { B: [{ json: { b: 1 } }] } };
+			const result = applyOperations(wf, [
+				{ type: 'removeNode', nodeName: 'B' },
+				{ type: 'removeNodePinData', nodeName: 'B' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({});
+		});
+
+		test('rejects when neither a node nor a pin has the name', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'removeNodePinData', nodeName: 'Nope' },
 			]);
 			expect(result.success).toBe(false);
 		});
@@ -675,6 +1043,186 @@ describe('applyOperations', () => {
 			expect(result.success).toBe(true);
 			if (!result.success) return;
 			expect(result.workflow.nodes[0].disabled).toBe(true);
+		});
+	});
+
+	describe('setNodeNotes', () => {
+		test('sets notes on a node without notes and keeps the rest of the node', () => {
+			const wf = baseWorkflow();
+			const result = applyOperations(wf, [
+				{ type: 'setNodeNotes', nodeName: 'B', notes: 'Calls the upstream API' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const b = result.workflow.nodes.find((n) => n.name === 'B')!;
+			expect(b).toEqual({ ...wf.nodes[1], notes: 'Calls the upstream API' });
+			expect(result.workflow.connections).toEqual(wf.connections);
+			expect(result.addedNodeNames).toEqual([]);
+		});
+
+		test('replaces existing notes and leaves notesInFlow unchanged', () => {
+			const wf = baseWorkflow();
+			wf.nodes[1].notes = 'old note';
+			wf.nodes[1].notesInFlow = true;
+			const result = applyOperations(wf, [
+				{ type: 'setNodeNotes', nodeName: 'B', notes: 'new note' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const b = result.workflow.nodes.find((n) => n.name === 'B')!;
+			expect(b.notes).toBe('new note');
+			expect(b.notesInFlow).toBe(true);
+		});
+
+		test('clears notes when given an empty string', () => {
+			const wf = baseWorkflow();
+			wf.nodes[1].notes = 'old note';
+			const result = applyOperations(wf, [{ type: 'setNodeNotes', nodeName: 'B', notes: '' }]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const b = result.workflow.nodes.find((n) => n.name === 'B')!;
+			expect(b).not.toHaveProperty('notes');
+		});
+
+		test('clears notesInFlow with the notes when notesInFlow is omitted', () => {
+			const wf = baseWorkflow();
+			wf.nodes[1].notes = 'old note';
+			wf.nodes[1].notesInFlow = true;
+			const result = applyOperations(wf, [{ type: 'setNodeNotes', nodeName: 'B', notes: '' }]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const b = result.workflow.nodes.find((n) => n.name === 'B')!;
+			expect(b).not.toHaveProperty('notes');
+			expect(b).not.toHaveProperty('notesInFlow');
+		});
+
+		test('keeps an explicit notesInFlow when clearing notes', () => {
+			const wf = baseWorkflow();
+			wf.nodes[1].notes = 'old note';
+			wf.nodes[1].notesInFlow = true;
+			const result = applyOperations(wf, [
+				{ type: 'setNodeNotes', nodeName: 'B', notes: '', notesInFlow: false },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const b = result.workflow.nodes.find((n) => n.name === 'B')!;
+			expect(b).not.toHaveProperty('notes');
+			expect(b.notesInFlow).toBe(false);
+		});
+
+		test('rejects a sticky note and points to its content parameter', () => {
+			const wf = baseWorkflow();
+			wf.nodes.push(
+				makeNode({
+					id: 's',
+					name: 'Sticky',
+					type: 'n8n-nodes-base.stickyNote',
+					parameters: { content: 'hello' },
+				}),
+			);
+			const result = applyOperations(wf, [
+				{ type: 'setNodeNotes', nodeName: 'Sticky', notes: 'x' },
+			]);
+			expect(result.success).toBe(false);
+			if (result.success) return;
+			expect(result.opIndex).toBe(0);
+			expect(result.error).toContain('sticky note');
+			expect(result.error).toContain('"content" parameter');
+		});
+
+		test('toggles notesInFlow and leaves notes unchanged', () => {
+			const wf = baseWorkflow();
+			wf.nodes[1].notes = 'keep me';
+			const shown = applyOperations(wf, [
+				{ type: 'setNodeNotes', nodeName: 'B', notesInFlow: true },
+			]);
+			expect(shown.success).toBe(true);
+			if (!shown.success) return;
+			const shownNode = shown.workflow.nodes.find((n) => n.name === 'B')!;
+			expect(shownNode.notesInFlow).toBe(true);
+			expect(shownNode.notes).toBe('keep me');
+
+			const hidden = applyOperations(shown.workflow, [
+				{ type: 'setNodeNotes', nodeName: 'B', notesInFlow: false },
+			]);
+			expect(hidden.success).toBe(true);
+			if (!hidden.success) return;
+			const hiddenNode = hidden.workflow.nodes.find((n) => n.name === 'B')!;
+			expect(hiddenNode.notesInFlow).toBe(false);
+			expect(hiddenNode.notes).toBe('keep me');
+		});
+
+		test('sets notes on a node renamed earlier in the same batch', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'renameNode', oldName: 'B', newName: 'Fetch' },
+				{ type: 'setNodeNotes', nodeName: 'Fetch', notes: 'n', notesInFlow: true },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const node = result.workflow.nodes.find((n) => n.name === 'Fetch')!;
+			expect(node.id).toBe('b');
+			expect(node.notes).toBe('n');
+			expect(node.notesInFlow).toBe(true);
+		});
+
+		test('rejects when neither notes nor notesInFlow is given', () => {
+			const result = applyOperations(baseWorkflow(), [{ type: 'setNodeNotes', nodeName: 'B' }]);
+			expect(result.success).toBe(false);
+			if (result.success) return;
+			expect(result.opIndex).toBe(0);
+			expect(result.error).toContain('at least one of notes or notesInFlow');
+		});
+
+		test('rejects when node does not exist', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'setNodeNotes', nodeName: 'Missing', notes: 'x' },
+			]);
+			expect(result.success).toBe(false);
+			if (result.success) return;
+			expect(result.opIndex).toBe(0);
+			expect(result.error).toContain("node 'Missing' not found");
+		});
+
+		test('does not mutate input', () => {
+			const wf = baseWorkflow();
+			const before = JSON.stringify(wf);
+			applyOperations(wf, [{ type: 'setNodeNotes', nodeName: 'B', notes: 'x', notesInFlow: true }]);
+			expect(JSON.stringify(wf)).toBe(before);
+		});
+	});
+
+	describe('addNode notes', () => {
+		test('sets notes and notesInFlow on a new node', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{
+					type: 'addNode',
+					node: {
+						name: 'C',
+						type: 'n8n-nodes-base.set',
+						typeVersion: 1,
+						notes: 'new node note',
+						notesInFlow: true,
+					},
+				},
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const c = result.workflow.nodes.find((n) => n.name === 'C')!;
+			expect(c.notes).toBe('new node note');
+			expect(c.notesInFlow).toBe(true);
+		});
+
+		test('omits empty notes on a new node', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{
+					type: 'addNode',
+					node: { name: 'C', type: 'n8n-nodes-base.set', typeVersion: 1, notes: '' },
+				},
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const c = result.workflow.nodes.find((n) => n.name === 'C')!;
+			expect(c).not.toHaveProperty('notes');
 		});
 	});
 
@@ -1750,6 +2298,30 @@ describe('applyOperations', () => {
 				nodeGroups: [{ id: 'g1', name: 'Group', nodeIds: ['a'] }],
 			} as never);
 			expect(slice.nodeGroups).toEqual([{ id: 'g1', name: 'Group', nodeIds: ['a'] }]);
+		});
+
+		test('carries pinData through from the workflow entity', () => {
+			const slice = toWorkflowSlice({
+				name: 'wf',
+				nodes: [],
+				connections: {},
+				pinData: { A: [{ json: { a: 1 } }] },
+			} as never);
+			expect(slice.pinData).toEqual({ A: [{ json: { a: 1 } }] });
+		});
+	});
+
+	describe('toStoredPinData', () => {
+		test('wraps flat items in json and keeps wrapped items', () => {
+			expect(toStoredPinData({ A: [{ id: 1 }, { json: { id: 2 } }] })).toEqual({
+				A: [{ json: { id: 1 } }, { json: { id: 2 } }],
+			});
+		});
+
+		test('skips unsafe node names', () => {
+			expect(toStoredPinData(JSON.parse('{"__proto__":[{"a":1}],"B":[{"b":1}]}'))).toEqual({
+				B: [{ json: { b: 1 } }],
+			});
 		});
 	});
 });

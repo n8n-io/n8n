@@ -1,6 +1,7 @@
 import { OpenAPIRegistry, OpenApiGeneratorV3 } from '@asteasolutions/zod-to-openapi';
 import type { RouteConfig } from '@asteasolutions/zod-to-openapi';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stringify } from 'yaml';
@@ -12,9 +13,10 @@ import {
 	type NamedResponseDto,
 	type SchemaResolver,
 } from './decorator-routes';
+import { componentNameOf, isDiscriminator } from './component-refs';
 import { applySchemaModifiers } from './schema-modifiers';
+import { findUnionDiscriminatorProblems, type GeneratedDocument } from './union-discriminators';
 
-const COMPONENT_SCHEMA_REF = /^#\/components\/schemas\/(.+)$/;
 const SHARED_SCHEMA_DIR = 'shared/spec/schemas';
 const YAML_OPTS = { aliasDuplicateObjects: false, singleQuote: true, lineWidth: 0 } as const;
 
@@ -23,8 +25,11 @@ const YAML_OPTS = { aliasDuplicateObjects: false, singleQuote: true, lineWidth: 
 // the envelope (see `assembleSpec`).
 export const DECORATOR_ROOT_FILENAME = 'openapi.decorator-routes.generated.yml';
 
+const N8N_VERSION_EXTENSION = 'x-n8n-version';
+
 /** The subset of an OpenAPI document this module reads or assembles. Everything else passes through. */
 export interface OpenApiDocument {
+	info?: Record<string, unknown>;
 	paths?: Record<string, Record<string, unknown>>;
 	components?: Record<string, Record<string, unknown>>;
 	[key: string]: unknown;
@@ -43,9 +48,22 @@ function schemaFileName(componentName: string): string {
 	return `${componentName[0].toLowerCase()}${componentName.slice(1)}.generated.yml`;
 }
 
+function rewriteDiscriminatorMapping(
+	discriminator: Record<string, unknown>,
+	toRef: (componentName: string) => string,
+): void {
+	const { mapping } = discriminator;
+	if (!isRecord(mapping)) return;
+
+	Object.entries(mapping).forEach(([value, ref]) => {
+		const name = componentNameOf(ref);
+		if (name) mapping[value] = toRef(name);
+	});
+}
+
 /**
- * Rewrites every `$ref: '#/components/schemas/<Name>'` in an already-generated document node to a
- * file path, in place.
+ * Rewrites every `$ref: '#/components/schemas/<Name>'` and every `discriminator.mapping` target in
+ * an already-generated document node to a file path, in place.
  */
 function rewriteComponentRefs(node: unknown, toRef: (componentName: string) => string): void {
 	if (Array.isArray(node)) {
@@ -59,9 +77,11 @@ function rewriteComponentRefs(node: unknown, toRef: (componentName: string) => s
 
 	const record = node as Record<string, unknown>;
 	Object.entries(record).forEach(([key, value]) => {
-		const match = key === '$ref' && typeof value === 'string' && COMPONENT_SCHEMA_REF.exec(value);
-		if (match) {
-			record[key] = toRef(match[1]);
+		const name = key === '$ref' ? componentNameOf(value) : undefined;
+		if (name) {
+			record[key] = toRef(name);
+		} else if (key === 'discriminator' && isDiscriminator(value)) {
+			rewriteDiscriminatorMapping(value, toRef);
 		} else {
 			rewriteComponentRefs(value, toRef);
 		}
@@ -72,6 +92,15 @@ interface OperationTarget {
 	outputPath: string;
 	pathKey: string;
 	method: RouteConfig['method'];
+}
+
+function assertUnionDiscriminators(document: GeneratedDocument): void {
+	const problems = findUnionDiscriminatorProblems(document);
+	if (problems.length === 0) return;
+
+	throw new UnexpectedError(
+		`The generated spec describes these discriminated unions wrongly:\n${problems.join('\n')}`,
+	);
 }
 
 /**
@@ -89,6 +118,7 @@ export function buildArtifactsFromRegistry(
 	});
 
 	applySchemaModifiers(document);
+	assertUnionDiscriminators(document);
 
 	const artifacts: GeneratedArtifact[] = [];
 
@@ -231,6 +261,7 @@ function assertConsistentPathParameterNames(paths: OpenApiDocument['paths']): vo
 export function assembleSpec(
 	envelope: OpenApiDocument,
 	generated: OpenApiDocument,
+	n8nVersion: string,
 ): OpenApiDocument {
 	// Ensure the envelope itself does not declare any paths.
 	const envelopePaths = Object.keys(envelope.paths ?? {});
@@ -238,6 +269,17 @@ export function assembleSpec(
 		throw new UnexpectedError(
 			`openapi.yml still declares paths (${envelopePaths.join(', ')}). Paths come from the generated spec.`,
 		);
+	}
+
+	// Ensure the envelope does not set a version that the build would silently replace.
+	if (envelope.info?.[N8N_VERSION_EXTENSION] !== undefined) {
+		throw new UnexpectedError(
+			`openapi.yml still declares ${N8N_VERSION_EXTENSION}. The build sets it from the n8n version in package.json.`,
+		);
+	}
+
+	if (n8nVersion.trim() === '') {
+		throw new UnexpectedError('The n8n version for the Public API spec is empty.');
 	}
 
 	// Ensure the generated root has at least one path.
@@ -261,5 +303,7 @@ export function assembleSpec(
 		components[section] = { ...target, ...items };
 	}
 
-	return { ...envelope, paths: generatedPaths, components };
+	const info = { ...envelope.info, [N8N_VERSION_EXTENSION]: n8nVersion };
+
+	return { ...envelope, info, paths: generatedPaths, components };
 }

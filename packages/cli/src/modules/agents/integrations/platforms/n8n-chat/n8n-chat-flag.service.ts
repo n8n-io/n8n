@@ -1,8 +1,7 @@
 import { AGENTS_N8N_CHAT_FLAG } from '@n8n/api-types';
+import { PostHogClient } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
-
-import { PostHogClient } from '@/posthog';
 
 /** Backend read of the n8n Chat experiment flag, for the paths the editor's gate cannot reach. */
 @Service()
@@ -11,11 +10,21 @@ export class N8nChatFlagService {
 
 	/** Mirrors the editor's `useAgentsN8nChatFlag`: every variant except `control` is on. Fails closed. */
 	async isEnabledFor(user: User): Promise<boolean> {
+		const variant = await this.variantFor(user);
+		return typeof variant === 'string' && variant !== 'control';
+	}
+
+	/** Whether a new agent starts with n8n Chat added: not for control and variant C (it suggests Chat). */
+	async isAddedToNewAgentsFor(user: User): Promise<boolean> {
+		const variant = await this.variantFor(user);
+		return typeof variant === 'string' && variant !== 'control' && variant !== 'variant-c';
+	}
+
+	private async variantFor(user: User): Promise<unknown> {
 		try {
-			const variant = (await this.postHogClient.getFeatureFlags(user))[AGENTS_N8N_CHAT_FLAG];
-			return typeof variant === 'string' && variant !== 'control';
+			return (await this.postHogClient.getFeatureFlags(user))[AGENTS_N8N_CHAT_FLAG];
 		} catch {
-			return false;
+			return undefined;
 		}
 	}
 }

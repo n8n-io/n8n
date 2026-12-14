@@ -1,29 +1,8 @@
 import { nanoid } from 'nanoid';
 
-import type { TestRequirements } from '../../../Types';
 import { expect, instanceAiTestConfig, test } from './fixtures';
 
-const mentionsTestConfig = {
-	...instanceAiTestConfig,
-	capability: {
-		...instanceAiTestConfig.capability,
-		env: {
-			...instanceAiTestConfig.capability.env,
-			N8N_FEATURE_FLAG_OVERRIDES: JSON.stringify({
-				'116_at_mentions_enabled': true,
-				'104_canvas_aia_node_context': false,
-			}),
-		},
-	},
-} as const;
-
-const requirements: TestRequirements = {
-	storage: {
-		N8N_EXPERIMENT_OVERRIDES: JSON.stringify({ '116_at_mentions_enabled': true }),
-	},
-};
-
-test.use(mentionsTestConfig);
+test.use(instanceAiTestConfig);
 
 test.describe(
 	'Instance AI mentions',
@@ -41,8 +20,7 @@ test.describe(
 					},
 				],
 			},
-			async ({ n8n, api, setupRequirements, a11y }) => {
-				await setupRequirements(requirements);
+			async ({ n8n, api, a11y }) => {
 				const project = await api.projects.getMyPersonalProject();
 				const workflow = await api.workflows.createWorkflow(
 					{
@@ -81,7 +59,7 @@ test.describe(
 				expect(violations).toEqual([]);
 
 				await n8n.instanceAi.selectMentionWithKeyboard(workflow.name);
-				await expect(input).toHaveValue(`"${workflow.name}"`);
+				await expect(input).toHaveValue('');
 				await expect(n8n.instanceAi.getComposerWorkflowChip(workflow.name)).toBeVisible();
 				expect(n8n.instanceAi.getCurrentPath()).toBe('/assistant');
 				await expect(n8n.instanceAi.getPreviewTabByName(workflow.name)).toBeHidden();
@@ -112,7 +90,7 @@ test.describe(
 		);
 
 		test(
-			'keeps keyboard-selected child context after parent removal and reload',
+			'opens the mentioned workflow tab with the sent message and keeps child context after parent removal and reload',
 			{
 				annotation: [
 					{
@@ -121,8 +99,7 @@ test.describe(
 					},
 				],
 			},
-			async ({ n8n, api, setupRequirements }) => {
-				await setupRequirements(requirements);
+			async ({ n8n, api }) => {
 				const project = await api.projects.getMyPersonalProject();
 				const imported = await api.workflows.importWorkflowFromFile(
 					'Canvas-node-groups-persisted-fixture.json',
@@ -133,11 +110,22 @@ test.describe(
 
 				await n8n.start.fromInstanceAiThread(thread.id);
 				const input = n8n.instanceAi.getChatInput();
+
+				// A pick only stages the workflow as a draft. Its tab opens with the message that sends it.
 				await input.fill('@');
 				await input.pressSequentially(workflowName);
 				await n8n.instanceAi.selectMentionWithKeyboard(workflowName);
+				await expect(n8n.instanceAi.getComposerWorkflowChip(workflowName)).toBeVisible();
+				await expect(n8n.instanceAi.getPreviewTabByName(workflowName)).toBeHidden();
+
+				await input.fill('Say hello back to me');
+				await input.press('Enter');
+				await n8n.instanceAi.waitForResponseComplete(120_000);
 				await expect(n8n.instanceAi.getPreviewTabByName(workflowName)).toBeVisible();
 
+				// The workflow is a tab of the thread now, so its groups and nodes are mentionable.
+				await input.fill('@');
+				await n8n.instanceAi.selectMentionWithKeyboard(workflowName);
 				await input.fill('@');
 				await n8n.instanceAi.highlightMentionWithKeyboard(workflowName);
 				await n8n.instanceAi.openHighlightedMentionSubmenu();
@@ -153,6 +141,7 @@ test.describe(
 				await expect(n8n.instanceAi.getComposerGroupChip('Persisted group')).toBeVisible();
 				await expect(n8n.instanceAi.getComposerNodeChip('Set A')).toBeVisible();
 
+				// Removing a mention changes the draft only: the child context and the tab stay.
 				const removeWorkflow = n8n.instanceAi.getComposerWorkflowRemoveButton(workflowName);
 				await removeWorkflow.focus();
 				await removeWorkflow.press('Space');
@@ -161,12 +150,13 @@ test.describe(
 				await expect(n8n.instanceAi.getComposerNodeChip('Set A')).toBeVisible();
 				await expect(n8n.instanceAi.getPreviewTabByName(workflowName)).toBeVisible();
 
+				// The same text keeps the replayed LLM recording valid for this second turn.
 				await input.fill('Say hello back to me');
 				await input.press('Enter');
 				await n8n.instanceAi.waitForResponseComplete(120_000);
 				await n8n.instanceAi.reloadThread();
 
-				const userMessage = n8n.instanceAi.getUserMessageByText('Say hello back to me');
+				const userMessage = n8n.instanceAi.getUserMessageByText('Say hello back to me').last();
 				await expect(
 					n8n.instanceAi.getNodeChipInMessage(userMessage, 'Persisted group'),
 				).toBeVisible();

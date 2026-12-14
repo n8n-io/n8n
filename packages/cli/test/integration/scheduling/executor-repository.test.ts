@@ -3,6 +3,8 @@ import { GlobalConfig } from '@n8n/config';
 import type { ScheduledJob as ScheduledJobEntity, ScheduledTask } from '@n8n/db';
 import { DataSource, ScheduledJobRepository, ScheduledTaskRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { EntityManager } from '@n8n/typeorm';
+import { sleep } from '@n8n/utils/sleep';
 
 import { selfOwned } from './shared/job-factory';
 
@@ -75,6 +77,7 @@ describe('ScheduledTaskRepository executor methods', () => {
 	}
 
 	const reload = async (id: string) => await taskRepository.findOneByOrFail({ id });
+	const reloadJob = async () => await jobRepository.findOneByOrFail({ id: job.id });
 
 	beforeAll(async () => {
 		// Use separate connections for concurrent claims.
@@ -708,11 +711,43 @@ describe('ScheduledTaskRepository executor methods', () => {
 				0,
 			);
 			expect((await reload(id)).dispatchedAt).toBeNull();
+			expect((await reloadJob()).lastDispatchedAt).toBeNull();
 
 			expect(await taskRepository.markDispatched({ host: HOST_A, id, claimedEpoch: epoch })).toBe(
 				1,
 			);
 			expect((await reload(id)).dispatchedAt).not.toBeNull();
+		});
+
+		it('markDispatched stamps the same instant on the job', async () => {
+			const { id, epoch } = await claimOne();
+
+			await taskRepository.markDispatched({ host: HOST_A, id, claimedEpoch: epoch });
+
+			const { dispatchedAt } = await reload(id);
+			const { lastDispatchedAt } = await reloadJob();
+			expect(dispatchedAt).not.toBeNull();
+			expect(lastDispatchedAt).not.toBeNull();
+			expect(Math.abs(lastDispatchedAt!.getTime() - dispatchedAt!.getTime())).toBeLessThanOrEqual(
+				1000,
+			);
+		});
+
+		it('markDispatched leaves dispatchedAt unset when the job stamp fails', async () => {
+			const { id, epoch } = await claimOne();
+			vi.spyOn(EntityManager.prototype, 'query').mockRejectedValueOnce(
+				new Error('job stamp failed'),
+			);
+
+			try {
+				await expect(
+					taskRepository.markDispatched({ host: HOST_A, id, claimedEpoch: epoch }),
+				).rejects.toThrow('job stamp failed');
+			} finally {
+				vi.restoreAllMocks();
+			}
+
+			expect((await reload(id)).dispatchedAt).toBeNull();
 		});
 
 		it('markDispatched is not fenced on an existing marker (at-least-once allows redelivery)', async () => {
@@ -1005,6 +1040,28 @@ describe('ScheduledTaskRepository executor methods', () => {
 		});
 	});
 
+	describe('task id reuse after deleting the newest task', () => {
+		it('does not let a claim on a deleted task act on a task inserted after it', async () => {
+			await createTask();
+			const [stale] = await taskRepository.claimDueTasks(claimOpts({ host: HOST_A }));
+			await taskRepository.delete({ id: stale.id });
+
+			await createTask();
+			const [fresh] = await taskRepository.claimDueTasks(claimOpts({ host: HOST_A }));
+			expect(fresh.leaseEpoch).toBe(stale.leaseEpoch);
+
+			expect(Number(fresh.id)).toBeGreaterThan(Number(stale.id));
+			expect(
+				await taskRepository.completeTask({
+					host: HOST_A,
+					id: stale.id,
+					claimedEpoch: stale.leaseEpoch,
+				}),
+			).toBe(0);
+			expect((await reload(fresh.id)).status).toBe('running');
+		});
+	});
+
 	describe('reaper primitives', () => {
 		// A `running` row with an already-past lease: what the reaper sweep recovers.
 		// The running-lease CHECK only requires a lease to be present, not future.
@@ -1183,6 +1240,49 @@ describe('ScheduledTaskRepository executor methods', () => {
 				const dbNow = await taskRepository.readDbTime();
 				expect(row.leaseExpiresAt!.getTime()).toBeGreaterThan(dbNow.getTime());
 			});
+
+			it.skipIf(!isPostgres)(
+				'reclaims a renewed lease that runs out while the reclaim waits on the row lock',
+				async () => {
+					const task = await createExpiredRunning({ leaseEpoch: 1, attempts: 0 });
+					const taskTable = dataSource.driver.escape(taskRepository.metadata.tableName);
+					const holder = dataSource.createQueryRunner();
+					await holder.connect();
+					await holder.startTransaction();
+					let reclaim: Promise<number> | undefined;
+
+					try {
+						await holder.query(
+							`UPDATE ${taskTable} SET "leaseExpiresAt" = clock_timestamp() + interval '1 second' WHERE "id" = $1`,
+							[task.id],
+						);
+						reclaim = taskRepository.reclaimExpired(
+							{ id: task.id, claimedEpoch: 1 },
+							30_000,
+							'lease expired',
+						);
+						await expect
+							.poll(async () => {
+								const [row]: Array<{ blocked: boolean }> = await holder.query(
+									`SELECT EXISTS (
+										SELECT 1 FROM pg_stat_activity
+										WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
+									) AS blocked`,
+								);
+								return row.blocked;
+							})
+							.toBe(true);
+						await sleep(1500);
+						await holder.commitTransaction();
+					} finally {
+						if (holder.isTransactionActive) await holder.rollbackTransaction();
+						await holder.release();
+					}
+
+					expect(await reclaim).toBe(1);
+					expect((await reload(task.id)).status).toBe('pending');
+				},
+			);
 
 			it('makes a later renewal by the previous owner a no-op', async () => {
 				const task = await createExpiredRunning({ leaseEpoch: 1, attempts: 0 });
@@ -1688,6 +1788,19 @@ describe('ScheduledTaskRepository executor methods', () => {
 			const task = await createTask({ runAt, missedAfter });
 
 			await taskRepository.updateMissedAfterForJobs(taskRepository.manager, [job.id], 90);
+
+			expect((await reload(task.id)).missedAfter!.getTime()).toBe(missedAfter.getTime());
+		});
+
+		it('leaves a row whose deadline passed within a long transaction alone', async () => {
+			const dbNow = await taskRepository.readDbTime();
+			const missedAfter = new Date(dbNow.getTime() + 1000);
+			const task = await createTask({ runAt: past(), missedAfter });
+
+			await dataSource.transaction(async (manager) => {
+				await sleep(1500);
+				await taskRepository.updateMissedAfterForJobs(manager, [job.id], 90);
+			});
 
 			expect((await reload(task.id)).missedAfter!.getTime()).toBe(missedAfter.getTime());
 		});

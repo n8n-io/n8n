@@ -11,7 +11,8 @@ import { createEvalAgent } from '@n8n/instance-ai';
 import type { OutputSchemaLookup } from '@n8n/workflow-sdk';
 import type { EvalNodeMockHandler } from 'n8n-core';
 import type { IDataObject, IExecuteFunctions, INode, INodeExecutionData } from 'n8n-workflow';
-import { NodeOperationError, OperationalError } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
 import { z } from 'zod';
 
 import { buildDateAnchors } from './date-anchors';
@@ -87,18 +88,24 @@ export function createNodeRunMockHandler(options: NodeRunMockOptions): EvalNodeM
 			})),
 		};
 
-		let submitted: SubmitOutput | undefined;
-		let failure = 'the model submitted no output';
-		for (let attempt = 0; attempt < MAX_ATTEMPTS && !submitted; attempt++) {
+		const assertNotAborted = () => {
 			if (options.signal?.aborted) {
 				throw new OperationalError('The eval run has ended, so this mocked node run was cancelled');
 			}
+		};
+
+		let submitted: SubmitOutput | undefined;
+		let failure = 'the model submitted no output';
+		for (let attempt = 0; attempt < MAX_ATTEMPTS && !submitted; attempt++) {
+			assertNotAborted();
 			try {
 				submitted = await generateOutput(node, request, options);
 			} catch (error) {
 				failure = error instanceof Error ? error.message : String(error);
 			}
 		}
+
+		assertNotAborted();
 
 		if (!submitted) {
 			options.onRun?.(node, request, { _evalMockError: true, message: failure });

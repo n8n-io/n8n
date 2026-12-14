@@ -15,8 +15,8 @@ import { agentSkillSchema } from './agent-skill.schema';
  * context.
  */
 const InlineAgentToolConfigSchema = z.discriminatedUnion('type', [
-	WorkflowToolJsonConfigSchema.omit({ requireApproval: true }).strict(),
-	NodeToolJsonConfigSchema.omit({ requireApproval: true }).strict(),
+	WorkflowToolJsonConfigSchema.omit({ requireApproval: true, approvalRoute: true }).strict(),
+	NodeToolJsonConfigSchema.omit({ requireApproval: true, approvalRoute: true }).strict(),
 ]);
 
 /**
@@ -97,7 +97,7 @@ function assertSkillRefIntegrity(
 	for (const [index, ref] of (value.config.skills ?? []).entries()) {
 		if (!Object.hasOwn(bodies, ref.id)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `Skill "${ref.id}" is referenced in config.skills but has no body in skills`,
 				path: ['config', 'skills', index, 'id'],
 			});
@@ -107,7 +107,7 @@ function assertSkillRefIntegrity(
 		const existingId = idsByName.get(name.toLowerCase());
 		if (existingId !== undefined) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `Skill "${ref.id}" has the same name as skill "${existingId}" ("${name}")`,
 				path: ['skills', ref.id, 'name'],
 			});

@@ -5,13 +5,15 @@ summary: "Preview: Retrieve a project's node type policy"
 description: |-
   **Preview** — breaking changes may still occur without major version bump.
 
-  Returns the project's own composed policy, not the result of combining it with the instance policy. A project that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`.
+  Returns the project's own composed policy, not the result of combining it with the instance policy. A project that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`. `warnings` is the list that a `PUT` of the same rules returns, computed from the current instance policy. It includes `blockedByInstance` for an `allow` rule that the instance policy denies.
+
+  Requires the `nodeTypePolicy:manage` API key scope.
 x-required-scope: nodeTypePolicy:manage
 parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the project.
+    description: The ID of the project
     name: projectId
     in: path
 responses:

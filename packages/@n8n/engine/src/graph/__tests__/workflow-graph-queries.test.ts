@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import type { WorkflowGraph } from '../workflow-graph';
 import {
+	createNodeLabeler,
 	findTriggerNode,
 	getDescendantNodeIds,
 	getPredecessorNodeIds,
 	getSuccessorNodeIds,
+	getTriggerReachableNodeIds,
 } from '../workflow-graph-queries';
 
 const graph: WorkflowGraph = {
@@ -22,6 +24,16 @@ const graph: WorkflowGraph = {
 		{ from: 'a', to: 'b', outputIndex: 0, inputIndex: 0 },
 	],
 };
+
+describe('createNodeLabeler', () => {
+	it('labels a node id with the quoted node name', () => {
+		expect(createNodeLabeler(graph)('a')).toBe('"A"');
+	});
+
+	it('falls back to the quoted id for an id that is not in the graph', () => {
+		expect(createNodeLabeler(graph)('missing')).toBe('"missing"');
+	});
+});
 
 describe('findTriggerNode', () => {
 	it('returns the trigger node', () => {
@@ -106,5 +118,21 @@ describe('getDescendantNodeIds', () => {
 
 	it('returns an empty array for a terminal node', () => {
 		expect(getDescendantNodeIds(graph, 'b')).toEqual([]);
+	});
+});
+
+describe('getTriggerReachableNodeIds', () => {
+	it('returns the trigger and every node it reaches, but not a node without edges', () => {
+		const withToolNode: WorkflowGraph = {
+			...graph,
+			nodes: [...graph.nodes, { id: 'tool', name: 'Tool', type: 'v1-node' }],
+		};
+		expect(getTriggerReachableNodeIds(withToolNode)).toEqual(new Set(['trigger', 'a', 'b']));
+	});
+
+	it('returns an empty set when there is no trigger', () => {
+		expect(
+			getTriggerReachableNodeIds({ nodes: [{ id: 'a', name: 'A', type: 'v1-node' }], edges: [] }),
+		).toEqual(new Set());
 	});
 });

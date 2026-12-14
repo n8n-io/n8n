@@ -1,0 +1,19 @@
+oneOf:
+  - $ref: promotionProjectResourceDetail.generated.yml
+  - $ref: promotionFolderResourceDetail.generated.yml
+  - $ref: promotionWorkflowResourceDetail.generated.yml
+  - $ref: promotionCredentialResourceDetail.generated.yml
+  - $ref: promotionDataTableResourceDetail.generated.yml
+  - $ref: promotionVariableResourceDetail.generated.yml
+  - $ref: promotionTagResourceDetail.generated.yml
+discriminator:
+  propertyName: type
+  mapping:
+    project: promotionProjectResourceDetail.generated.yml
+    folder: promotionFolderResourceDetail.generated.yml
+    workflow: promotionWorkflowResourceDetail.generated.yml
+    credential: promotionCredentialResourceDetail.generated.yml
+    dataTable: promotionDataTableResourceDetail.generated.yml
+    variable: promotionVariableResourceDetail.generated.yml
+    tag: promotionTagResourceDetail.generated.yml
+type: object

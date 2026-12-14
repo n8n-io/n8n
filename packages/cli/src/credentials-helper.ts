@@ -33,13 +33,12 @@ import {
 	MANAGED_VERSION_KEY,
 	NodeHelpers,
 	Workflow,
-	UnexpectedError,
-	UserError,
 	classifyTriggerIdentity,
 	getCredentialOwnRequestAllowedDomains,
 	isExpression,
 	jsonParse,
 } from 'n8n-workflow';
+import { UnexpectedError, UserError } from '@n8n/errors';
 
 import { CredentialTypes } from '@/credential-types';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
@@ -218,21 +217,12 @@ export class CredentialsHelper extends ICredentialsHelper {
 			return undefined;
 		}
 
-		// check if the node is the mockup node used for testing
-		// if so, it means this is a credential test and not normal node execution
-		const isTestingCredentials =
-			node?.parameters?.temp === '' && node?.type === 'n8n-nodes-base.noOp';
-
 		if (credentialType.preAuthentication) {
 			if (typeof credentialType.preAuthentication === 'function') {
-				// if the expirable property is empty in the credentials
-				// or are expired, call pre authentication method
-				// or the credentials are being tested
-				if (
-					credentials[expirableProperty?.name] === '' ||
-					credentialsExpired ||
-					isTestingCredentials
-				) {
+				// Mint a token when the expirable property is empty or the caller reports the
+				// cached one as expired. A request-based credential test always reports it as
+				// expired (see CredentialsTester.runRequestTest), so no node-shape check is needed.
+				if (credentials[expirableProperty?.name] === '' || credentialsExpired) {
 					const output = await credentialType.preAuthentication.call(
 						restrictToCredentialDomains(helpers, credentials),
 						credentials,
@@ -245,6 +235,9 @@ export class CredentialsHelper extends ICredentialsHelper {
 						return undefined;
 					}
 
+					// Cache the token on the stored credential the node points at. A node without
+					// credentials (the credential test) has no stored credential to update: the
+					// token then serves the current request only.
 					if (node.credentials) {
 						const nodeCredentials = node.credentials[credentialType.name];
 						// Cache the freshly-fetched token onto the raw stored credentials, but
@@ -261,8 +254,8 @@ export class CredentialsHelper extends ICredentialsHelper {
 						}
 
 						await this.updateCredentials(nodeCredentials, credentialType.name, dataToPersist);
-						return Object.assign(credentials, output);
 					}
+					return Object.assign(credentials, output);
 				}
 			}
 		}
@@ -393,45 +386,16 @@ export class CredentialsHelper extends ICredentialsHelper {
 		return this.credentialTypes.getSupportedNodes(credentialType).includes(nodeType);
 	}
 
+	/** Whether the credential type offers Automatic OAuth mode (dynamic client registration). */
+	supportsDynamicClientRegistration(type: string): boolean {
+		return !!this.credentialTypes.getByName(type)?.dynamicClientRegistration;
+	}
+
 	/**
 	 * Returns all the properties of the credentials with the given name
 	 */
 	getCredentialsProperties(type: string): INodeProperties[] {
-		const credentialTypeData = this.credentialTypes.getByName(type);
-
-		if (credentialTypeData === undefined) {
-			throw new UnexpectedError('Unknown credential type', { tags: { credentialType: type } });
-		}
-
-		if (credentialTypeData.extends === undefined) {
-			// Manually add the special OAuth parameter which stores
-			// data like access- and refresh-token
-			if (['oAuth1Api', 'oAuth2Api'].includes(type)) {
-				return [
-					...credentialTypeData.properties,
-					{
-						displayName: 'oauthTokenData',
-						name: 'oauthTokenData',
-						type: 'json',
-						required: false,
-						default: {},
-					},
-				];
-			}
-
-			return credentialTypeData.properties;
-		}
-
-		const combineProperties = [] as INodeProperties[];
-		for (const credentialsTypeName of credentialTypeData.extends) {
-			const mergeCredentialProperties = this.getCredentialsProperties(credentialsTypeName);
-			NodeHelpers.mergeNodeProperties(combineProperties, mergeCredentialProperties);
-		}
-
-		// The properties defined on the parent credentials take precedence
-		NodeHelpers.mergeNodeProperties(combineProperties, credentialTypeData.properties);
-
-		return combineProperties;
+		return this.credentialTypes.getProperties(type);
 	}
 
 	private resolveCredentialExpressions(
@@ -757,11 +721,14 @@ export class CredentialsHelper extends ICredentialsHelper {
 		managedVersion?: number,
 	): Promise<ICredentialDataDecryptedObject> {
 		const credentialsProperties = this.getCredentialsProperties(type);
+		const dynamicClientRegistration = this.supportsDynamicClientRegistration(type);
 
 		// The credential type owns hidden OAuth endpoint/flow fields. Drop stored values so
 		// applyOverwrite (admin overwrite) and getNodeParameters (type default) fill them.
+		// Registration types let the user choose, so keep the stored choice.
 		const storedData = { ...decryptedDataOriginal };
 		for (const field of OAUTH_PINNED_FIELDS) {
+			if (dynamicClientRegistration && field === 'useDynamicClientRegistration') continue;
 			if (credentialsProperties.some((p) => p.name === field && p.type === 'hidden')) {
 				delete storedData[field];
 			}
@@ -904,6 +871,47 @@ export class CredentialsHelper extends ICredentialsHelper {
 		};
 
 		await this.credentialsRepository.update(findQuery, newCredentialsData);
+	}
+
+	/**
+	 * Removes the caller's stored token of a per-user credential after the provider
+	 * rejected its refresh token. The pre-run check then reports the credential as
+	 * missing, and the next webhook call answers with a connect link.
+	 * Shared credentials keep their token: the owner reconnects them in the editor.
+	 */
+	async discardRejectedOauthTokenData(
+		nodeCredentials: INodeCredentialsDetails,
+		type: string,
+		rejectedRefreshToken: string,
+		additionalData: IWorkflowExecuteAdditionalData,
+	): Promise<void> {
+		const credentialsEntity = await this.getCredentialsEntity(nodeCredentials, type);
+
+		const resolverId =
+			credentialsEntity.resolverId ??
+			this.dynamicCredentialsProxy.getEffectiveResolverId(additionalData.workflowSettings);
+
+		if (
+			!credentialsEntity.isResolvable ||
+			!resolverId ||
+			!additionalData.executionContext?.credentials
+		) {
+			return;
+		}
+
+		await this.dynamicCredentialsProxy.discardRejectedOAuthTokenDataIfNeeded(
+			{
+				id: credentialsEntity.id,
+				name: credentialsEntity.name,
+				type: credentialsEntity.type,
+				isResolvable: credentialsEntity.isResolvable,
+				resolverId,
+			},
+			rejectedRefreshToken,
+			additionalData.executionContext,
+			additionalData.workflowSettings,
+			additionalData.executionId,
+		);
 	}
 
 	/**

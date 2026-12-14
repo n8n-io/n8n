@@ -20,6 +20,7 @@ import { AgentMemoryEntryCandidateEntity } from '../entities/agent-memory-entry-
 import { AgentMemoryEntrySourceEntity } from '../entities/agent-memory-entry-source.entity';
 import { AgentMemoryEntryEntity } from '../entities/agent-memory-entry.entity';
 import { AgentMessageEntity } from '../entities/agent-message.entity';
+import { AgentMemoryScopeRepository } from './agent-memory-scope.repository';
 
 export type MemorySourceMessageField = 'channelId' | 'teamId' | 'authorId';
 
@@ -72,7 +73,11 @@ const userDeletedState = { status: 'deleted', supersededBy: null } as const;
 
 @Service()
 export class AgentMemoryEntryRepository extends BaseRepository<AgentMemoryEntryEntity> {
-	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+	constructor(
+		dataSource: DataSource,
+		transactionRunner: TransactionRunner,
+		private readonly memoryScopeRepository: AgentMemoryScopeRepository,
+	) {
 		super(AgentMemoryEntryEntity, dataSource.manager, transactionRunner);
 	}
 
@@ -166,6 +171,26 @@ export class AgentMemoryEntryRepository extends BaseRepository<AgentMemoryEntryE
 		return (result.affected ?? 0) > 0;
 	}
 
+	/** Stop user-scoped recall and capture. Keep the text and sources for historical traces. */
+	async retireUserScopes(resourceIds: string[], ctx: OperationContext): Promise<void> {
+		if (resourceIds.length === 0) return;
+		await this.runInTransaction(ctx, async (manager, transactionCtx) => {
+			for (const resourceId of [...resourceIds].sort()) {
+				await this.memoryScopeRepository.retireScope(resourceId, transactionCtx);
+			}
+			await manager.update(
+				AgentMemoryEntryCandidateEntity,
+				{ resourceId: In(resourceIds) },
+				{ status: 'deleted' },
+			);
+			await manager.update(
+				AgentMemoryEntryEntity,
+				{ resourceId: In(resourceIds) },
+				{ ...userDeletedState, embedding: null, embeddingModel: null },
+			);
+		});
+	}
+
 	/**
 	 * Saves the entry only after it claims the capture candidates of its sources.
 	 * Returns null when a user deleted the candidate.
@@ -177,6 +202,9 @@ export class AgentMemoryEntryRepository extends BaseRepository<AgentMemoryEntryE
 		ctx: OperationContext,
 	): Promise<AgentMemoryEntryEntity | null> {
 		return await this.runInTransaction(ctx, async (_manager, transactionCtx) => {
+			if (!(await this.memoryScopeRepository.lockActiveScope(entry.resourceId, transactionCtx))) {
+				return null;
+			}
 			if (!(await this.claimCandidates(agentId, sources, transactionCtx))) return null;
 			const persisted = await this.upsertEntry(agentId, entry, transactionCtx);
 			await this.saveSources(persisted, sources, transactionCtx);
@@ -197,6 +225,13 @@ export class AgentMemoryEntryRepository extends BaseRepository<AgentMemoryEntryE
 		ctx: OperationContext,
 	): Promise<AgentMemoryEntryEntity | null> {
 		return await this.runInTransaction(ctx, async (manager, transactionCtx) => {
+			const current = await manager.findOneBy(AgentMemoryEntryEntity, { agentId, id: entryId });
+			if (
+				!current ||
+				!(await this.memoryScopeRepository.lockActiveScope(current.resourceId, transactionCtx))
+			) {
+				return null;
+			}
 			if (!(await this.claimCandidates(agentId, sources, transactionCtx))) return null;
 			const refreshed = await manager.update(
 				AgentMemoryEntryEntity,
@@ -219,8 +254,13 @@ export class AgentMemoryEntryRepository extends BaseRepository<AgentMemoryEntryE
 		resourceId: string,
 		reflection: EpisodicMemoryReflectionApply,
 		ctx: OperationContext,
+		/** Dates the sources that a merge copies. */
+		now: Date = new Date(),
 	): Promise<AppliedMemoryReflection> {
 		return await this.runInTransaction(ctx, async (manager, transactionCtx) => {
+			if (!(await this.memoryScopeRepository.lockActiveScope(resourceId, transactionCtx))) {
+				return { droppedIds: [], supersededIds: [], inserted: [] };
+			}
 			const actionIds = uniqueStrings([
 				...reflection.drop,
 				...reflection.merge.flatMap((merge) => merge.supersedes),
@@ -239,7 +279,7 @@ export class AgentMemoryEntryRepository extends BaseRepository<AgentMemoryEntryE
 			});
 			const applied: AppliedMemoryReflection = { droppedIds: [], supersededIds: [], inserted: [] };
 			for (const merge of normalized.merge) {
-				await this.applyMerge(agentId, resourceId, merge, applied, transactionCtx);
+				await this.applyMerge(agentId, resourceId, merge, applied, transactionCtx, now);
 			}
 			const replacementIds = new Set(applied.inserted.map((entry) => entry.id));
 			applied.droppedIds = normalized.drop.filter((id) => !replacementIds.has(id));
@@ -331,6 +371,7 @@ export class AgentMemoryEntryRepository extends BaseRepository<AgentMemoryEntryE
 		merge: EpisodicMemoryReflectionApplyMerge,
 		applied: AppliedMemoryReflection,
 		ctx: OperationContext,
+		now: Date,
 	): Promise<void> {
 		const sources = merge.sources ?? [];
 		if (!(await this.claimCandidates(agentId, sources, ctx))) return;
@@ -339,7 +380,7 @@ export class AgentMemoryEntryRepository extends BaseRepository<AgentMemoryEntryE
 		});
 		await this.saveSources(
 			replacement,
-			[...(await this.findSourcesToCopy(agentId, merge.supersedes, ctx)), ...sources],
+			[...(await this.findSourcesToCopy(agentId, merge.supersedes, ctx, now)), ...sources],
 			ctx,
 		);
 		const supersededIds = merge.supersedes.filter((id) => id !== replacement.id);
@@ -359,12 +400,12 @@ export class AgentMemoryEntryRepository extends BaseRepository<AgentMemoryEntryE
 		agentId: string,
 		entryIds: string[],
 		ctx: OperationContext,
+		createdAt: Date,
 	): Promise<NewEpisodicMemoryEntrySourceForEntry[]> {
 		const rows = await this.managerFor(ctx).find(AgentMemoryEntrySourceEntity, {
 			where: { agentId, memoryEntryId: In(entryIds) },
 			order: { createdAt: 'ASC', id: 'ASC' },
 		});
-		const createdAt = new Date();
 		return rows.flatMap((row): NewEpisodicMemoryEntrySourceForEntry[] => {
 			const base = { threadId: row.threadId, evidenceText: row.evidenceText, createdAt };
 			if (row.observationId) return [{ ...base, observationId: row.observationId }];

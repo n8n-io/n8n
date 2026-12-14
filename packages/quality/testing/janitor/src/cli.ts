@@ -19,7 +19,6 @@
 import {
 	encodeImpactMap,
 	buildImpactMap,
-	distributeShards,
 	selectTests,
 	changedRuntimeDepsFromManifests,
 	changedOverrideTargets,
@@ -40,13 +39,25 @@ import {
 	showRulesHelp,
 	showTcrHelp,
 	showDiscoverHelp,
-	showOrchestrateHelp,
 	showAffectedPackagesHelp,
 	showScopeHelp,
 	showTestScopedHelp,
 } from './cli/index.js';
 import { setConfig, getConfig, defineConfig, type JanitorConfig } from './config.js';
-import { affectedPackages, findWorkspaceRoot } from './core/affected-packages-analyzer.js';
+import {
+	affectedPackages,
+	dependencyAffectedPackages,
+	findWorkspaceRoot,
+} from './core/affected-packages-analyzer.js';
+import { matchesSinkPackage } from './core/global-triggers.js';
+import { parseTestRunArgs, runTestRun, spawnDryRun, spawnRun } from './core/test-run.js';
+import {
+	LOCKFILE,
+	formatLockfileImpact,
+	parseLockfileImpact,
+	readLockfileImpact,
+	selectLockfileImpactedDirs,
+} from './core/read-lockfile-impact.js';
 import {
 	generateBaseline,
 	saveBaseline,
@@ -82,6 +93,7 @@ import {
 } from './core/method-usage-analyzer.js';
 import { createProject } from './core/project-loader.js';
 import { readLockfileImporters, readRuntimeClosure } from './core/read-lockfile-importers.js';
+import { readLineScopes } from './core/read-line-scopes.js';
 import { isManifest, readFileDiffs } from './core/read-manifest-diffs.js';
 import { toJSON, toConsole } from './core/reporter.js';
 import { filterToFailedSpecs } from './core/retry-filter.js';
@@ -495,141 +507,6 @@ async function runFilterShard(options: CliOptions): Promise<void> {
 	}
 }
 
-async function runDistribute(options: CliOptions): Promise<void> {
-	const config = getConfig();
-
-	if (!options.shards || options.shards < 1) {
-		console.error('Error: --shards=<N> is required (N >= 1)');
-		process.exit(1);
-	}
-
-	const { project } = createProject(config.rootDir);
-	const discoveryAnalyzer = new TestDiscoveryAnalyzer(project);
-	const report = discoveryAnalyzer.discover();
-
-	let specs = config.orchestration.specFilter
-		? report.specs.filter((s) => s.path.startsWith(config.orchestration.specFilter!))
-		: report.specs;
-
-	if (options.impact) {
-		let changedFiles = options.files ?? [];
-
-		if (changedFiles.length === 0) {
-			const { getChangedFiles } = await import('./utils/git-operations.js');
-			changedFiles = getChangedFiles({
-				scopeDir: config.rootDir,
-				extensions: ['.ts'],
-				targetBranch: options.baseRef,
-			});
-		} else {
-			changedFiles = resolveInputPaths(changedFiles);
-		}
-
-		if (changedFiles.length === 0) {
-			console.error('Impact: No changed files detected. Returning empty orchestration.');
-			specs = [];
-		} else {
-			const baseRef = options.baseRef ?? 'HEAD';
-			const diffs = extractDiffs(changedFiles, baseRef);
-			const impactAnalyzer = new ImpactAnalyzer(project);
-			const impactResult = impactAnalyzer.analyze(changedFiles, { diffs });
-			const affectedSet = new Set(impactResult.affectedTests);
-			const totalBefore = specs.length;
-			specs = specs.filter((s) => affectedSet.has(s.path));
-			console.error(
-				`Impact: ${specs.length}/${totalBefore} specs affected by ${changedFiles.length} changed files`,
-			);
-		}
-	}
-
-	// Composable allowlist filter. distribute-tests.mjs pre-computes the union
-	// of AST + V8 selection and writes it here; distributeShards then balances shards
-	// against that subset instead of the full discovered set.
-	if (options.includeSpecsFile) {
-		const includeRaw = fs.readFileSync(options.includeSpecsFile, 'utf-8');
-		const include = new Set(
-			includeRaw
-				.split(/[\n,]+/)
-				.map((s) => s.trim())
-				.filter(Boolean),
-		);
-		const totalBefore = specs.length;
-		specs = specs.filter((s) => include.has(s.path));
-		console.error(
-			`Include: ${specs.length}/${totalBefore} specs after applying allowlist (${include.size} entries)`,
-		);
-	}
-
-	if (options.groupsFile) {
-		const groupsPath = path.isAbsolute(options.groupsFile)
-			? options.groupsFile
-			: path.resolve(config.rootDir, options.groupsFile);
-		let groups: unknown;
-		try {
-			groups = JSON.parse(fs.readFileSync(groupsPath, 'utf-8'));
-		} catch (error) {
-			throw new Error(`Cannot parse distribution groups from ${groupsPath}`, { cause: error });
-		}
-		if (typeof groups !== 'object' || groups === null || Array.isArray(groups)) {
-			throw new Error('Distribution groups must be a JSON object');
-		}
-		specs = specs.map((spec) => {
-			const fixturePools: unknown = Reflect.get(groups, spec.path.replaceAll('\\', '/'));
-			if (
-				!Array.isArray(fixturePools) ||
-				fixturePools.length === 0 ||
-				!fixturePools.every((fixture): fixture is string => typeof fixture === 'string')
-			) {
-				throw new Error(`Fixture pools missing for ${spec.path}`);
-			}
-			const sortedPools = [...fixturePools].sort();
-			return { ...spec, fixturePools: sortedPools };
-		});
-	}
-
-	const metrics: Record<string, number> = {};
-	if (config.orchestration.metricsPath) {
-		const metricsPath = path.isAbsolute(config.orchestration.metricsPath)
-			? config.orchestration.metricsPath
-			: path.resolve(config.rootDir, config.orchestration.metricsPath);
-
-		if (fs.existsSync(metricsPath)) {
-			try {
-				const raw = JSON.parse(fs.readFileSync(metricsPath, 'utf-8')) as {
-					specs?: Record<string, { avgDuration?: number }>;
-				};
-				if (raw.specs) {
-					for (const [specPath, data] of Object.entries(raw.specs)) {
-						if (data.avgDuration) {
-							metrics[specPath] = data.avgDuration;
-						}
-					}
-				}
-			} catch (error) {
-				console.error(`Warning: Failed to parse metrics file ${metricsPath}: ${String(error)}`);
-			}
-		} else {
-			console.error(`Warning: Metrics file not found: ${metricsPath}`);
-		}
-	}
-
-	const result = distributeShards(specs, options.shards, metrics, config.orchestration);
-
-	if (options.shardIndex !== undefined) {
-		if (Number.isNaN(options.shardIndex) || options.shardIndex < 0) {
-			console.error('Error: --shard-index must be >= 0');
-			process.exit(1);
-		}
-		const shard = result.shards[options.shardIndex];
-		if (shard) {
-			console.log(shard.specs.join('\n'));
-		}
-		return;
-	}
-
-	console.log(JSON.stringify(result, null, 2));
-}
-
 /**
  * Read CHANGED_FILES from --changed-files flag or env. Returns null when
  * neither is set — callers treat that as "no signal, run everything" so local
@@ -667,6 +544,18 @@ function readPackageName(packageDir: string): string | undefined {
  * CHANGED_FILES. Never let a graph-analysis failure break scoping for every
  * package — degrade to "no signal" (skip on no local changes).
  */
+/**
+ * Packages whose resolved dependencies a lockfile change touched, or null when
+ * unknown. With `--base`, read the lockfile diff; otherwise use the
+ * `LOCKFILE_IMPACTED_PACKAGES` value that CI computed once in install-and-build.
+ */
+function readLockfileSignal(options: CliOptions, changedFiles: string[] | null): string[] | null {
+	if (!changedFiles?.includes(LOCKFILE)) return null;
+	return options.baseRef
+		? readLockfileImpact(options.baseRef)
+		: parseLockfileImpact(process.env.LOCKFILE_IMPACTED_PACKAGES);
+}
+
 function resolveAffectedPackages(rootDir: string, changedFiles: string[] | null): string[] | null {
 	if (changedFiles === null) return null;
 	try {
@@ -677,24 +566,84 @@ function resolveAffectedPackages(rootDir: string, changedFiles: string[] | null)
 	}
 }
 
+function resolveDependencyAffectedPackages(
+	rootDir: string,
+	changedFiles: string[] | null,
+): string[] | null {
+	if (changedFiles === null) return null;
+	try {
+		return dependencyAffectedPackages({ rootDir, changedFiles });
+	} catch (error) {
+		console.warn(`[janitor] Could not compute affected packages: ${(error as Error).message}`);
+		return null;
+	}
+}
+
 function runAffectedPackages(options: CliOptions): void {
+	const changedFiles = readChangedFiles(options);
 	const result = affectedPackages({
 		rootDir: findWorkspaceRoot(process.cwd()),
-		changedFiles: readChangedFiles(options),
+		changedFiles,
+		lockfileImpactedPackages: readLockfileSignal(options, changedFiles),
 	});
 	console.log(result.join('\n'));
+}
+
+/** test-run: cached results first, then janitor scoping. See core/test-run.ts. */
+function runTestRunCmd(options: CliOptions): void {
+	const args = parseTestRunArgs(process.argv.slice(3));
+	const rootDir = findWorkspaceRoot(process.cwd());
+	const changedFiles = readChangedFiles(options);
+	const lockfileImpactedPackages = readLockfileSignal(options, changedFiles);
+	const dependencyAffected = resolveDependencyAffectedPackages(rootDir, changedFiles);
+	const sinkAffected = resolveAffectedPackages(
+		rootDir,
+		changedFiles?.filter(matchesSinkPackage) ?? null,
+	);
+	const exitCode = runTestRun(args, {
+		dryRun: spawnDryRun(rootDir),
+		run: spawnRun(rootDir),
+		decide: (task) =>
+			computeScope({
+				packageDir: task.directory,
+				rootDir,
+				changedFiles,
+				packageName: task.package,
+				dependencyAffectedPackages: dependencyAffected,
+				sinkAffectedPackages: sinkAffected,
+				lockfileImpactedPackages,
+			}),
+		log: (message) => console.log(message),
+	});
+	process.exit(exitCode);
+}
+
+/** lockfile-impact: print the `LOCKFILE_IMPACTED_PACKAGES` value for test jobs. */
+function runLockfileImpact(options: CliOptions): void {
+	const changedFiles = readChangedFiles(options);
+	if (changedFiles && !changedFiles.includes(LOCKFILE)) {
+		console.log(formatLockfileImpact([]));
+		return;
+	}
+	console.log(formatLockfileImpact(options.baseRef ? readLockfileImpact(options.baseRef) : null));
 }
 
 function runTestScopedCmd(options: CliOptions): void {
 	const packageDir = options.packageDir ?? process.cwd();
 	const rootDir = findWorkspaceRoot(process.cwd());
 	const changedFiles = readChangedFiles(options);
+	const lockfileImpactedPackages = readLockfileSignal(options, changedFiles);
 	const exitCode = runTestScoped({
 		packageDir,
 		rootDir,
 		changedFiles,
 		packageName: readPackageName(packageDir),
-		affectedPackages: resolveAffectedPackages(rootDir, changedFiles),
+		dependencyAffectedPackages: resolveDependencyAffectedPackages(rootDir, changedFiles),
+		lockfileImpactedPackages,
+		sinkAffectedPackages: resolveAffectedPackages(
+			rootDir,
+			changedFiles?.filter(matchesSinkPackage) ?? null,
+		),
 		passthroughArgs: options.passthroughArgs,
 		collectCoverage: process.env.COVERAGE_ENABLED === 'true',
 	});
@@ -705,12 +654,18 @@ function runScope(options: CliOptions): void {
 	const packageDir = options.packageDir ?? process.cwd();
 	const rootDir = findWorkspaceRoot(process.cwd());
 	const changedFiles = readChangedFiles(options);
+	const lockfileImpactedPackages = readLockfileSignal(options, changedFiles);
 	const result = computeScope({
 		packageDir,
 		changedFiles,
 		rootDir,
 		packageName: readPackageName(packageDir),
-		affectedPackages: resolveAffectedPackages(rootDir, changedFiles),
+		dependencyAffectedPackages: resolveDependencyAffectedPackages(rootDir, changedFiles),
+		lockfileImpactedPackages,
+		sinkAffectedPackages: resolveAffectedPackages(
+			rootDir,
+			changedFiles?.filter(matchesSinkPackage) ?? null,
+		),
 	});
 	console.log(formatScope(result));
 }
@@ -737,11 +692,32 @@ function runMergeCoverage(options: CliOptions): void {
 	const result = buildImpactMap(inputs);
 	fs.writeFileSync(options.outLcov, result.lcov);
 	// Interned on-disk form — spec paths once, referenced by index (~10x smaller).
-	fs.writeFileSync(options.outMap, JSON.stringify(encodeImpactMap(result.impactMap)));
+	fs.writeFileSync(
+		options.outMap,
+		JSON.stringify(encodeImpactMap(result.impactMap, options.mapSha)),
+	);
 	console.error(
 		`merge-coverage: ${files.length} lcov(s) → ${result.stats.files} files, ` +
 			`${result.stats.mapEntries} map entries, ${result.stats.specs} specs`,
 	);
+}
+
+/** The commit the impact map was built from, or undefined if it has none. */
+function readMapSha(mapFile: string): string | undefined {
+	try {
+		const parsed: unknown = JSON.parse(fs.readFileSync(mapFile, 'utf8'));
+		if (typeof parsed !== 'object' || parsed === null || !('sha' in parsed)) return undefined;
+		return typeof parsed.sha === 'string' ? parsed.sha : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Line-level scopes need the base commit and the commit the map was built from. */
+function readSelectLineScopes(changedFiles: string[], options: CliOptions) {
+	if (!options.baseRef || !options.mapFile) return undefined;
+	const mapSha = readMapSha(options.mapFile);
+	return mapSha ? readLineScopes(changedFiles, options.baseRef, mapSha) : undefined;
 }
 
 /** select: changed files + impact map → spec list (JSON). I/O wrapper
@@ -762,6 +738,14 @@ function runSelect(options: CliOptions): void {
 		? changedRuntimeDepsFromManifests(manifests).length > 0
 		: false;
 	const lockfileImporters = runtimeDepsChanged ? readLockfileImporters() : undefined;
+	// Which packages' resolved runtime dependencies the lockfile change touched.
+	// CI checks out the PR merge commit and sets LOCKFILE_BASE to its first
+	// parent, so lockfile changes that master made after the merge base do not
+	// count as the PR's.
+	const lockfileImpactedDirs =
+		runtimeDepsChanged && options.baseRef
+			? selectLockfileImpactedDirs(changedFiles, process.env.LOCKFILE_BASE || options.baseRef)
+			: undefined;
 	// The closure classifies override pins; a runtime-dep change already forces
 	// broad, so don't compute it then.
 	const overridesChanged =
@@ -778,7 +762,9 @@ function runSelect(options: CliOptions): void {
 		tsconfigs: diffs(isTsconfig),
 		configs: diffs(isBackendConfig),
 		lockfileImporters,
+		lockfileImpactedDirs,
 		runtimeClosure: overridesChanged ? readRuntimeClosure() : undefined,
+		lineScopes: readSelectLineScopes(changedFiles, options),
 	});
 	console.log(JSON.stringify(result));
 }
@@ -810,9 +796,6 @@ async function main(): Promise<void> {
 			case 'discover':
 				showDiscoverHelp();
 				break;
-			case 'distribute':
-				showOrchestrateHelp();
-				break;
 			case 'affected-packages':
 				showAffectedPackagesHelp();
 				break;
@@ -829,6 +812,16 @@ async function main(): Promise<void> {
 	}
 
 	// Workspace-wide CI utilities: no config file required.
+	if (options.command === 'test-run') {
+		runTestRunCmd(options);
+		return;
+	}
+
+	if (options.command === 'lockfile-impact') {
+		runLockfileImpact(options);
+		return;
+	}
+
 	if (options.command === 'affected-packages') {
 		runAffectedPackages(options);
 		return;
@@ -886,9 +879,6 @@ async function main(): Promise<void> {
 			break;
 		case 'discover':
 			runDiscover();
-			break;
-		case 'distribute':
-			await runDistribute(options);
 			break;
 		case 'filter-shard':
 			await runFilterShard(options);

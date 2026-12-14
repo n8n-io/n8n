@@ -1,11 +1,13 @@
 export * from './api';
 export * from './browser';
+export * from './client';
 export * from './community-nodes';
 export * from './csp';
 export * from './instance';
 export * from './execution';
 export * from './logstreaming';
 export * from './nodes';
+export * from './node-categories';
 export * from './scheduler';
 export * from './uuid';
 
@@ -14,6 +16,7 @@ export const LICENSE_FEATURES = {
 	LDAP: 'feat:ldap',
 	SCIM: 'feat:scim',
 	TYPE_AVAILABILITY_POLICIES: 'feat:typeAvailabilityPolicies',
+	EXECUTION_LIMITS: 'feat:executionLimits',
 	SAML: 'feat:saml',
 	OIDC: 'feat:oidc',
 	MFA_ENFORCEMENT: 'feat:mfaEnforcement',
@@ -37,7 +40,6 @@ export const LICENSE_FEATURES = {
 	PROJECT_ROLE_EDITOR: 'feat:projectRole:editor',
 	PROJECT_ROLE_VIEWER: 'feat:projectRole:viewer',
 	AI_ASSISTANT: 'feat:aiAssistant',
-	ASK_AI: 'feat:askAi',
 	COMMUNITY_NODES_CUSTOM_REGISTRY: 'feat:communityNodes:customRegistry',
 	AI_CREDITS: 'feat:aiCredits',
 	AI_GATEWAY: 'feat:aiGateway',

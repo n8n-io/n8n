@@ -53,6 +53,19 @@ describe('useAgentToolTelemetry', () => {
 		});
 	});
 
+	it('omits workflow names from edited tool events', () => {
+		useAgentToolTelemetry('agent-42').trackEdited({
+			type: 'workflow',
+			name: 'Private tool name',
+			workflow: 'Private workflow name',
+		});
+
+		expect(trackMock).toHaveBeenCalledWith(TELEMETRY_EVENT.AGENTS.USER_EDITED_AGENT_TOOL, {
+			tool_type: 'workflow',
+			agent_id: 'agent-42',
+		});
+	});
+
 	it('omits agent_id when not provided', () => {
 		const t = useAgentToolTelemetry();
 		t.trackAddStarted('node');
@@ -61,5 +74,14 @@ describe('useAgentToolTelemetry', () => {
 			tool_type: 'node',
 			source: 'manual',
 		});
+	});
+
+	it('fires "User created guardrail check workflow" with the workflow and agent', () => {
+		useAgentToolTelemetry('agent-42').trackGuardrailCheckWorkflowCreated('wf-new');
+
+		expect(trackMock).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.AGENTS.USER_CREATED_GUARDRAIL_CHECK_WORKFLOW,
+			{ workflow_id: 'wf-new', agent_id: 'agent-42' },
+		);
 	});
 });

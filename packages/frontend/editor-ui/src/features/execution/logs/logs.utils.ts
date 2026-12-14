@@ -16,7 +16,6 @@ import {
 	type INodeExecutionData,
 	type IWorkflowGroup,
 	createEmptyRunExecutionData,
-	createRunExecutionData,
 	isEmptyGroupAnchor,
 } from 'n8n-workflow';
 import {
@@ -30,7 +29,7 @@ import {
 	isNodeLog,
 	isGroupLog,
 } from './logs.types';
-import { CHAT_TRIGGER_NODE_TYPE, MANUAL_CHAT_TRIGGER_NODE_TYPE } from '@/app/constants';
+import { CHAT_TRIGGER_NODE_TYPE } from '@/app/constants';
 import type {
 	GroupExecutionStatus,
 	NodeExecutionSnapshot,
@@ -241,6 +240,7 @@ function snapshotFromRunData(runData: ITaskData | undefined): NodeExecutionSnaps
 		// Crashed nodes carry no error object but must not read as success (mirrors canvas)
 		hasExecutionError: status === 'error' || status === 'crashed' || Boolean(runData?.error),
 		hasValidationError: false,
+		needsCredentialSetup: false,
 		status,
 		dirty: false,
 		iterations: 0,
@@ -715,18 +715,17 @@ export function mergeStartData(
 	startData: { [nodeName: string]: ITaskStartedData[] },
 	response: IExecutionResponse,
 ): IExecutionResponse {
-	if (!response.data) {
-		return response;
-	}
+	// The response is the store's execution object as is, so `data` and
+	// `runData` can be missing.
+	const data = response.data ?? createEmptyRunExecutionData();
+	const responseRunData = data.resultData.runData ?? {};
 
 	const nodeNames = [
-		...new Set(
-			Object.keys(startData).concat(Object.keys(response.data.resultData.runData)),
-		).values(),
+		...new Set(Object.keys(startData).concat(Object.keys(responseRunData))).values(),
 	];
 	const runData = Object.fromEntries(
 		nodeNames.map<[string, ITaskData[]]>((nodeName) => {
-			const tasks = response.data?.resultData.runData[nodeName] ?? [];
+			const tasks = responseRunData[nodeName] ?? [];
 
 			const mergedTasks = tasks.concat(
 				(startData[nodeName] ?? [])
@@ -761,9 +760,9 @@ export function mergeStartData(
 	return {
 		...response,
 		data: {
-			...response.data,
+			...data,
 			resultData: {
-				...response.data.resultData,
+				...data.resultData,
 				runData,
 			},
 		},
@@ -821,9 +820,6 @@ export function getDepth(entry: LogEntry): number {
 }
 
 export function getInputKey(node: INodeUi): string {
-	if (node.type === MANUAL_CHAT_TRIGGER_NODE_TYPE && node.typeVersion < 1.1) {
-		return 'input';
-	}
 	if (node.type === CHAT_TRIGGER_NODE_TYPE) {
 		return 'chatInput';
 	}
@@ -1001,25 +997,4 @@ export function isSubNodeLog(logEntry: LogEntry): boolean {
 
 export function isPlaceholderLog(treeNode: LogEntry): boolean {
 	return isNodeLog(treeNode) && treeNode.runData === undefined;
-}
-
-/**
- * Creates a copy of execution data just deep enough to keeps logs immutable and not reactive.
- * We deliberately avoid full deep copy here for performance reason.
- *
- * TODO: use shallowRef() for execution data in workflows store to make this unnecessary.
- */
-export function copyExecutionData(executionData: IExecutionResponse): IExecutionResponse {
-	return {
-		...executionData,
-		data: createRunExecutionData({
-			...executionData.data,
-			resultData: {
-				...executionData.data?.resultData,
-				runData: Object.fromEntries(
-					Object.entries(executionData.data?.resultData.runData ?? {}).map(([k, v]) => [k, [...v]]),
-				),
-			},
-		}),
-	};
 }

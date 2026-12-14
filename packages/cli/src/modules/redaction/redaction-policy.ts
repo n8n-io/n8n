@@ -1,5 +1,5 @@
 import type { RedactionFloor } from '@n8n/api-types';
-import type { WorkflowSettings } from 'n8n-workflow';
+import { channelsToPolicy, policyToChannels, type WorkflowSettings } from 'n8n-workflow';
 
 type RedactionPolicy = WorkflowSettings.RedactionPolicy;
 type RedactionScope = { production: boolean; manual: boolean };
@@ -47,4 +47,28 @@ export function policyMeetsFloor(policy: RedactionPolicy, floor: RedactionFloor)
  */
 export function policyForFloor(floor: RedactionFloor): RedactionPolicy | undefined {
 	return FLOOR_SEED_POLICY[floor];
+}
+
+/**
+ * Weakest policy that redacts everything `policy` redacts and everything `floor`
+ * requires (strictest per channel). Unlike {@link policyForFloor}, this keeps the
+ * channels the policy already redacts: 'manual-only' under a 'production' floor
+ * becomes 'all', not 'non-manual'.
+ *
+ * Tolerates values outside the enum (e.g. hand-edited Git files): `policyToChannels`
+ * reads them as no redaction, as the runtime does. With the floor off, the value is
+ * returned unchanged.
+ */
+export function raisePolicyToFloor(
+	policy: RedactionPolicy,
+	floor: RedactionFloor,
+): RedactionPolicy {
+	if (floor === 'off') return policy;
+
+	const channels = policyToChannels(policy);
+	const required = FLOOR_REQUIREMENTS[floor];
+	return channelsToPolicy({
+		production: channels.production || required.production,
+		manual: channels.manual || required.manual,
+	});
 }

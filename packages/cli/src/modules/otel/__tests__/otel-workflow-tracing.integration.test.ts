@@ -24,7 +24,9 @@ import {
 	createMultiNodeWorkflowFixture,
 	createFailingWorkflowFixture,
 	createWaitWorkflowFixture,
+	createSubNodeWorkflowFixture,
 } from './support/otel-workflow-fixtures';
+import { ExecutionLevelTracer } from '../execution-level-tracer';
 import { OtelSettingsService } from '../otel-settings.service';
 import { OtelConfig, OtelCustomAttributesConfig } from '../otel.config';
 import { DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES } from '../otel.constants';
@@ -154,8 +156,8 @@ describe('OTEL Workflow Tracing Integration', () => {
 		const resumedContext = (await executionRepository.findOneBy({ id: executionId }))
 			?.tracingContext;
 
-		const [, parkedTraceId, parkedSpanId] = parkedContext!.traceparent.split('-');
-		const [, resumedTraceId, resumedSpanId] = resumedContext!.traceparent.split('-');
+		const [, parkedTraceId, parkedSpanId] = parkedContext!.traceparent!.split('-');
+		const [, resumedTraceId, resumedSpanId] = resumedContext!.traceparent!.split('-');
 		expect(resumedTraceId).toBe(parkedTraceId);
 		expect(resumedSpanId).not.toBe(parkedSpanId);
 	});
@@ -220,6 +222,96 @@ describe('OTEL Workflow Tracing Integration', () => {
 		const workflowSpan = otel.getFinishedSpans().find((s) => s.name === 'workflow.execute')!;
 		expect(workflowSpan).toBeDefined();
 		expect(workflowSpan.spanContext().traceId).toBe(inboundTraceId);
+	});
+
+	it.each([
+		['supply data', 'n8n-nodes-base.subNodeCallerTestNode'],
+		['an engine request', 'n8n-nodes-base.engineRequestCallerTestNode'],
+	])(
+		'should nest the span of a sub-node that runs as %s under its caller',
+		async (_, callerType) => {
+			const project = await createTeamProject();
+			const workflow = await createWorkflow(createSubNodeWorkflowFixture(callerType), project);
+			const executionId = await executeWorkflow(workflowRunner, workflow, project.id);
+			await waitForExecution(executionRepository, executionId);
+
+			const spans = otel.getFinishedSpans();
+			const workflowSpan = spans.find((s) => s.name === 'workflow.execute')!;
+			const nodeSpan = (name: string) =>
+				spans.find((s) => s.name === 'node.execute' && s.attributes['n8n.node.name'] === name)!;
+			const workflowSpanId = workflowSpan.spanContext().spanId;
+
+			expect(nodeSpan('Sub-node').parentSpanContext?.spanId).toBe(
+				nodeSpan('Caller').spanContext().spanId,
+			);
+			expect(nodeSpan('Caller').parentSpanContext?.spanId).toBe(workflowSpanId);
+			expect(nodeSpan('Trigger').parentSpanContext?.spanId).toBe(workflowSpanId);
+			expect(
+				new Set(
+					['Trigger', 'Caller', 'Sub-node'].map((name) => nodeSpan(name).spanContext().traceId),
+				),
+			).toEqual(new Set([workflowSpan.spanContext().traceId]));
+			expect(nodeSpan('Sub-node').attributes['n8n.execution.id']).toBe(executionId);
+		},
+	);
+});
+
+describe('Caller baggage', () => {
+	const tracingContext = { baggage: 'tenant=acme' };
+
+	const sentHeaders: Array<Record<string, string>> = [];
+
+	beforeEach(() => {
+		sentHeaders.length = 0;
+		const tracer = Container.get(ExecutionLevelTracer);
+		const endNode = tracer.endNode.bind(tracer);
+		vi.spyOn(tracer, 'endNode').mockImplementation((params) => {
+			const headers: Record<string, string> = {};
+			tracer.injectTraceHeaders(params.executionId, params.node.name, headers);
+			sentHeaders.push(headers);
+			endNode(params);
+		});
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	const savedBaggage = async (executionId: string) =>
+		(await executionRepository.findOneBy({ id: executionId }))?.tracingContext?.baggage;
+
+	it('should keep the caller baggage and send it from each node on a worker', async () => {
+		const project = await createTeamProject();
+		const workflow = await createWorkflow(createMultiNodeWorkflowFixture(), project);
+
+		const executionId = await executeWorkflowOnWorker(workflow, project.id, { tracingContext });
+
+		expect(await savedBaggage(executionId)).toBe('tenant=acme');
+		expect(sentHeaders).toHaveLength(workflow.nodes.length);
+		for (const headers of sentHeaders) {
+			expect(headers).toMatchObject({ traceparent: expect.any(String), baggage: 'tenant=acme' });
+		}
+		for (const span of otel.getFinishedSpans()) {
+			expect(span.attributes).not.toHaveProperty('tenant');
+		}
+	});
+
+	it('should send the caller baggage from each node after a Wait node resumes', async () => {
+		const project = await createTeamProject();
+		const workflow = await createWorkflow(createWaitWorkflowFixture(), project);
+		const executionId = await executeWorkflow(workflowRunner, workflow, project.id, {
+			tracingContext,
+		});
+		await waitForExecutionStatus(executionRepository, executionId, 'waiting');
+		sentHeaders.length = 0;
+
+		await Container.get(WaitTracker).startExecution(executionId);
+		await waitForExecutionStatus(executionRepository, executionId, 'success');
+
+		expect(sentHeaders.length).toBeGreaterThan(0);
+		for (const headers of sentHeaders) {
+			expect(headers.baggage).toBe('tenant=acme');
+		}
 	});
 });
 
@@ -409,7 +501,7 @@ describe('Custom Telemetry Tags', () => {
 		expect(helperB.attributes['n8n.node.custom.service']).toBeUndefined();
 	});
 
-	it('should attach workflow custom telemetry tags only to the workflow span', async () => {
+	it('should attach workflow custom telemetry tags to the workflow span and node spans', async () => {
 		const project = await createTeamProject();
 		const workflow = await createWorkflow(
 			{
@@ -438,8 +530,8 @@ describe('Custom Telemetry Tags', () => {
 		);
 		expect(workflowSpan.attributes['n8n.workflow.custom.retryCount']).toBe('3');
 		expect(workflowSpan.attributes['n8n.workflow.custom.isCritical']).toBe('true');
-		expect(nodeSpan.attributes['n8n.workflow.custom.environment']).toBeUndefined();
-		expect(nodeSpan.attributes['n8n.workflow.custom.workflowName']).toBeUndefined();
+		expect(nodeSpan.attributes['n8n.workflow.custom.environment']).toBe('production');
+		expect(nodeSpan.attributes['n8n.workflow.custom.workflowName']).toBe('Custom Tags Workflow');
 	});
 
 	it('should send tags under their own keys when the prefixes are empty', async () => {

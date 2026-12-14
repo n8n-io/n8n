@@ -4,14 +4,12 @@ import userEvent from '@testing-library/user-event';
 
 import type { AppVersions } from '../../composables/useAppVersions';
 import AppConfigure from './AppConfigure.vue';
-import type { AppConfigureTab } from './appConfigureTabs';
 
 const app: AppResponse = {
 	id: 'app-1',
 	projectId: 'project-1',
 	name: 'Expense tracker',
 	namespace: 'expenses',
-	visibility: 'project',
 	draftVersionId: null,
 	publishedVersionId: null,
 	publishedUrl: null,
@@ -20,42 +18,52 @@ const app: AppResponse = {
 };
 
 const renderComponent = createComponentRenderer(AppConfigure, {
-	props: { app, versions: {} as AppVersions, tab: 'basics' },
+	props: { app, versions: {} as AppVersions },
 	global: {
 		stubs: {
-			AppConfigureTabBasics: {
-				props: ['app', 'versions'],
+			AppConfigureGeneral: {
+				props: ['app'],
 				emits: ['updated'],
 				template:
-					'<button data-test-id="basics-tab" @click="$emit(\'updated\', { ...app, name: \'Renamed\' })">{{ app.name }}</button>',
+					'<button data-test-id="general" @click="$emit(\'updated\', { ...app, name: \'Renamed\' })">{{ app.name }}</button>',
+			},
+			AppConnectionsCard: {
+				props: ['app'],
+				emits: ['updated'],
+				template:
+					'<button data-test-id="connections" @click="$emit(\'updated\', { ...app, draftVersionId: \'v2\' })">{{ app.name }}</button>',
 			},
 		},
 	},
 });
 
 describe('AppConfigure', () => {
-	it('shows the sub-tabs and the active tab with the app', () => {
-		const { getByTestId, getByText } = renderComponent();
+	it('shows the general card with the app', () => {
+		const { getByTestId } = renderComponent();
 
-		expect(getByText('Basics')).toBeInTheDocument();
-		expect(getByTestId('basics-tab')).toHaveTextContent('Expense tracker');
+		expect(getByTestId('general')).toHaveTextContent('Expense tracker');
 	});
 
-	it('passes an update of the tab on', async () => {
+	it('shows the connections card as a separate panel', () => {
+		const { getByTestId } = renderComponent();
+
+		expect(getByTestId('connections')).toHaveTextContent('Expense tracker');
+		expect(getByTestId('general')).not.toContainElement(getByTestId('connections'));
+	});
+
+	it('passes an update of the connections card on', async () => {
 		const { getByTestId, emitted } = renderComponent();
 
-		await userEvent.click(getByTestId('basics-tab'));
+		await userEvent.click(getByTestId('connections'));
 
-		expect(emitted('updated')).toEqual([[{ ...app, name: 'Renamed' }]]);
+		expect(emitted('updated')).toEqual([[{ ...app, draftVersionId: 'v2' }]]);
 	});
 
-	it('emits the selected sub-tab', async () => {
-		const { getByText, emitted } = renderComponent({
-			props: { tab: 'previous' as AppConfigureTab },
-		});
+	it('passes an update of a card on', async () => {
+		const { getByTestId, emitted } = renderComponent();
 
-		await userEvent.click(getByText('Basics'));
+		await userEvent.click(getByTestId('general'));
 
-		expect(emitted('update:tab')).toEqual([['basics']]);
+		expect(emitted('updated')).toEqual([[{ ...app, name: 'Renamed' }]]);
 	});
 });

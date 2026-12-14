@@ -7,15 +7,21 @@ import {
 	serializedFolderSchema,
 	type SerializedProject,
 	serializedProjectSchema,
+	type SerializedTag,
+	serializedTagSchema,
 	type SerializedVariable,
 	serializedVariableSchema,
 	serializedWorkflowSchema,
 } from '@n8n/api-types';
 import { Service } from '@n8n/di';
-import { jsonParse, UserError } from 'n8n-workflow';
+import { jsonParse } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 import type { z } from 'zod';
 import { ZodError } from 'zod';
 
+import { CredentialTypes } from '@/credential-types';
+
+import { dropUnshareableCredentialData } from '../../entities/credential/credential-shareable-values';
 import {
 	WorkflowSerializer,
 	type WorkflowPackageContent,
@@ -36,6 +42,8 @@ export interface InventoryWorkflow {
 	projectId: string;
 	id: string;
 	name: string;
+	/** From `workflow.json`. Not on `WorkflowPackageContent`: the importer uses that type. */
+	tagIds: string[];
 	content: WorkflowPackageContent;
 }
 
@@ -64,6 +72,11 @@ export interface InventoryDataTable {
 	dataTable: SerializedDataTable;
 }
 
+export interface InventoryTag {
+	path: string;
+	tag: SerializedTag;
+}
+
 export interface PackageDirectoryInventory {
 	projects: InventoryProject[];
 	workflows: InventoryWorkflow[];
@@ -71,9 +84,17 @@ export interface PackageDirectoryInventory {
 	credentials: InventoryCredential[];
 	variables: InventoryVariable[];
 	dataTables: InventoryDataTable[];
+	tags: InventoryTag[];
 }
 
-type EntityKind = 'projects' | 'workflows' | 'folders' | 'credentials' | 'variables' | 'dataTables';
+type EntityKind =
+	| 'projects'
+	| 'workflows'
+	| 'folders'
+	| 'credentials'
+	| 'variables'
+	| 'dataTables'
+	| 'tags';
 
 const KIND_BY_FILE_NAME: Record<string, EntityKind> = {
 	[PACKAGE_ENTITY_LAYOUT.projects.fileName]: 'projects',
@@ -82,6 +103,7 @@ const KIND_BY_FILE_NAME: Record<string, EntityKind> = {
 	[PACKAGE_ENTITY_LAYOUT.credentials.fileName]: 'credentials',
 	[PACKAGE_ENTITY_LAYOUT.variables.fileName]: 'variables',
 	[PACKAGE_ENTITY_LAYOUT.dataTables.fileName]: 'dataTables',
+	[PACKAGE_ENTITY_LAYOUT.tags.fileName]: 'tags',
 };
 
 const LABELS: Record<EntityKind, string> = {
@@ -91,6 +113,7 @@ const LABELS: Record<EntityKind, string> = {
 	credentials: 'credential',
 	variables: 'variable',
 	dataTables: 'data table',
+	tags: 'tag',
 };
 
 interface EntityFile {
@@ -103,16 +126,26 @@ interface EntityFile {
 }
 
 /**
- * Reads the projects, workflows, folders, credentials, variables and data tables of a
- * package from its entity files. The directory layout decides which project a
+ * Reads the projects, workflows, folders, credentials, variables, data tables and
+ * tags of a package from its entity files. The directory layout decides which project a
  * file belongs to; the file content supplies every id and name.
  * `manifest.json` and other files are ignored.
  */
 @Service()
 export class PackageDirectoryInventoryReader {
-	constructor(private readonly workflowSerializer: WorkflowSerializer) {}
+	constructor(
+		private readonly workflowSerializer: WorkflowSerializer,
+		private readonly credentialTypes: CredentialTypes,
+	) {}
 
-	async read(source: PackageFileSource): Promise<PackageDirectoryInventory> {
+	/**
+	 * Tag files are read only with `includeTags`. Apply does not use them, so a bad
+	 * tag file must not block it.
+	 */
+	async read(
+		source: PackageFileSource,
+		options: { includeTags?: boolean } = {},
+	): Promise<PackageDirectoryInventory> {
 		const files = (await source.listEntries()).sort().flatMap((path) => classify(path) ?? []);
 
 		const projects = await this.readProjects(source, files);
@@ -136,6 +169,7 @@ export class PackageDirectoryInventoryReader {
 			credentials: await this.readCredentials(source, files, projectIdOf),
 			variables: await this.readVariables(source, files, projectIdOf),
 			dataTables: await this.readDataTables(source, files, projectIdOf),
+			tags: options.includeTags ? await this.readTags(source, files) : [],
 		};
 	}
 
@@ -180,6 +214,7 @@ export class PackageDirectoryInventoryReader {
 				projectId,
 				id: serialized.id,
 				name: serialized.name,
+				tagIds: serialized.tagIds ?? [],
 				content: this.workflowSerializer.deserialize(serialized),
 			});
 		}
@@ -219,7 +254,11 @@ export class PackageDirectoryInventoryReader {
 
 		for (const file of files.filter((f) => f.kind === 'credentials')) {
 			if (!isCollectionLocation(file.segments, 'credentials')) throw unsupportedLocation(file);
-			const credential = await this.readEntity(source, file, serializedCredentialSchema);
+			// The Apply preview shows this data in the editor, so it follows the same rule as the import.
+			const { credential } = dropUnshareableCredentialData(
+				await this.readEntity(source, file, serializedCredentialSchema),
+				this.credentialTypes,
+			);
 			assertUnseen(seenIds, credential.id, 'credential id');
 			credentials.push({ path: file.path, projectId: projectIdOf(file), credential });
 		}
@@ -273,6 +312,23 @@ export class PackageDirectoryInventoryReader {
 		}
 
 		return dataTables;
+	}
+
+	private async readTags(source: PackageFileSource, files: EntityFile[]): Promise<InventoryTag[]> {
+		const tags: InventoryTag[] = [];
+		const seenIds = new Set<string>();
+
+		for (const file of files.filter((f) => f.kind === 'tags')) {
+			// Tags live only at the package root (`tags/<dir>/tag.json`), never under a project.
+			if (file.projectDir !== null || !isCollectionLocation(file.segments, 'tags')) {
+				throw unsupportedLocation(file);
+			}
+			const tag = await this.readEntity(source, file, serializedTagSchema);
+			assertUnseen(seenIds, tag.id, 'tag id');
+			tags.push({ path: file.path, tag });
+		}
+
+		return tags;
 	}
 
 	private async readEntity<TSchema extends z.ZodTypeAny>(

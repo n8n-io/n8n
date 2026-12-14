@@ -705,3 +705,99 @@ describe('analyzeVerificationResult — redacted runs', () => {
 		expect(analysis.redactionNote).toBeUndefined();
 	});
 });
+
+describe('analyzeVerificationResult — skipped wait delays', () => {
+	const waitOutcome = makeBuildOutcome({
+		nodeSimulationPlan: [
+			{
+				nodeName: 'Wait Before Retry',
+				verdict: 'execute',
+				reason: 'Time-based wait — verification runs it without the delay',
+				confidence: 'high',
+				source: 'deterministic',
+			},
+			{
+				nodeName: 'Wait Before Report',
+				verdict: 'execute',
+				reason: 'Time-based wait — verification runs it without the delay',
+				confidence: 'high',
+				source: 'deterministic',
+			},
+		],
+	});
+
+	function analyze(executedNodeNames: string[]) {
+		return analyzeVerificationResult({
+			result: {
+				executionId: 'exec-1',
+				status: 'success',
+				executedNodeNames,
+				data: Object.fromEntries(executedNodeNames.map((name) => [name, [{}]])),
+				skippedWaitNodeNames: ['Wait Before Retry', 'Wait Before Report'],
+			} as unknown as ExecutionRunResult,
+			buildOutcome: waitOutcome,
+			simulatedNodes: [],
+			stateBefore: undefined,
+			runId: 'run-1',
+		});
+	}
+
+	it('counts a wait that ran without its delay as reached', () => {
+		const analysis = analyze(['Trigger', 'Wait Before Retry']);
+
+		expect(analysis.success).toBe(true);
+		expect(analysis.nodesExecuted).toContain('Wait Before Retry');
+		expect(analysis.reachedSimulatedNodes).toEqual([]);
+	});
+
+	it('names only the reached waits whose delay was skipped', () => {
+		const analysis = analyze(['Trigger', 'Wait Before Retry']);
+
+		expect(analysis.simulationNote).toContain('Wait Before Retry');
+		expect(analysis.simulationNote).not.toContain('Wait Before Report');
+	});
+
+	it('adds no note when no skipped wait was reached', () => {
+		const analysis = analyze(['Trigger']);
+
+		expect(analysis.simulationNote).toBeUndefined();
+	});
+});
+
+describe('analyzeVerificationResult — cancelled runs', () => {
+	const analyze = (result: Partial<ExecutionRunResult>) =>
+		analyzeVerificationResult({
+			result: { executionId: 'exec-1', status: 'error', ...result },
+			buildOutcome: makeBuildOutcome(),
+			simulatedNodes: [],
+			stateBefore: undefined,
+			runId: 'run-1',
+		});
+
+	it.each([
+		'Execution was cancelled',
+		'The execution was stopped because the instance was running out of memory',
+	])('stops code edits for a cancelled run that ended with "%s"', (error) => {
+		expect(analyze({ cancelled: true, error }).remediation).toMatchObject({
+			category: 'blocked',
+			shouldEdit: false,
+			reason: 'execution_cancelled',
+			guidance: expect.stringContaining('cancelled'),
+		});
+	});
+
+	it('keeps the timeout routing for a run that was cancelled because it timed out', () => {
+		const error = 'The execution was cancelled because it timed out';
+		expect(analyze({ cancelled: true, error }).remediation).toMatchObject({
+			shouldEdit: false,
+			reason: 'external_service_or_timeout',
+		});
+	});
+
+	it('repairs a node failure whose message only mentions a cancel', () => {
+		expect(analyze({ error: 'Order was cancelled by the shop' }).remediation).toMatchObject({
+			shouldEdit: true,
+			reason: 'runtime_failure',
+		});
+	});
+});

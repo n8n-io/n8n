@@ -1,13 +1,17 @@
 import type {
-	PolicyEffectiveWriteResultPublicDto,
+	CreatePolicyDocumentDto,
+	ReplaceAttachmentsDto,
+	UpdatePolicyDocumentDto,
 	PutInstancePolicyDto,
 	PutProjectPolicyDto,
+	PolicyEffectivePublicDto,
 } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
 import { LICENSE_FEATURES } from '@n8n/constants';
-import type { AuthenticatedRequest, User } from '@n8n/db';
+import type { AuthenticatedRequest, OperationContext, User } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import type { SecurityContext } from '@n8n/permissions';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
@@ -156,17 +160,23 @@ describe('NodeTypePoliciesPublicController handler bodies', () => {
 		attachments: [],
 	};
 
+	const effectiveRead = {
+		...effectivePolicy,
+		warnings: [{ kind: 'blockedByInstance' as const, ruleId: 'r1' }],
+	};
+
 	const effectiveWrite = {
 		scopeId: 'scope-id',
 		defaultAction: 'deny' as const,
 		version: 4,
 		rules,
 		warnings: [{ kind: 'shadowed' as const, ruleId: 'r2', shadowedByRuleId: 'r1' }],
+		policy: effectivePolicy,
 	};
 
 	it('fails loudly instead of returning an extends rule, which no node type write accepts', async () => {
-		service.getEffectivePolicy.mockResolvedValue({
-			...effectivePolicy,
+		service.getEffectivePolicyWithWarnings.mockResolvedValue({
+			...effectiveRead,
 			rules: [{ id: 'r1', action: 'deny', selector: { kind: 'extends', value: 'oAuth2Api' } }],
 		});
 
@@ -205,30 +215,38 @@ describe('NodeTypePoliciesPublicController handler bodies', () => {
 	});
 
 	it('getNodeTypeInstancePolicy reads the null-project scope and maps the response', async () => {
-		service.getEffectivePolicy.mockResolvedValue(effectivePolicy);
+		service.getEffectivePolicyWithWarnings.mockResolvedValue(effectiveRead);
 
 		const result = await controller.getNodeTypeInstancePolicy();
 
-		expect(service.getEffectivePolicy).toHaveBeenCalledWith(NODE_TYPES_KIND, null);
+		expect(service.getEffectivePolicyWithWarnings).toHaveBeenCalledWith(NODE_TYPES_KIND, null);
 		expect(result).toEqual({
 			scopeId: effectivePolicy.scopeId,
 			rules: effectivePolicy.rules,
 			defaultAction: effectivePolicy.defaultAction,
 			version: effectivePolicy.version,
+			warnings: effectiveRead.warnings,
 		});
 	});
 
 	it('getNodeTypeProjectPolicy reads the given project scope and maps the response', async () => {
-		service.getEffectivePolicy.mockResolvedValue({ ...effectivePolicy, projectId: 'project-id' });
+		service.getEffectivePolicyWithWarnings.mockResolvedValue({
+			...effectiveRead,
+			projectId: 'project-id',
+		});
 
 		const result = await controller.getNodeTypeProjectPolicy(req, res, 'project-id');
 
-		expect(service.getEffectivePolicy).toHaveBeenCalledWith(NODE_TYPES_KIND, 'project-id');
+		expect(service.getEffectivePolicyWithWarnings).toHaveBeenCalledWith(
+			NODE_TYPES_KIND,
+			'project-id',
+		);
 		expect(result).toEqual({
 			scopeId: effectivePolicy.scopeId,
 			rules: effectivePolicy.rules,
 			defaultAction: effectivePolicy.defaultAction,
 			version: effectivePolicy.version,
+			warnings: effectiveRead.warnings,
 		});
 	});
 
@@ -236,7 +254,7 @@ describe('NodeTypePoliciesPublicController handler bodies', () => {
 		service.setEffectivePolicy.mockResolvedValue(effectiveWrite);
 		const dto = { rules, defaultAction: 'deny', version: 3 } as PutInstancePolicyDto;
 
-		const result: PolicyEffectiveWriteResultPublicDto = await controller.putNodeTypeInstancePolicy(
+		const result: PolicyEffectivePublicDto = await controller.putNodeTypeInstancePolicy(
 			req,
 			res,
 			dto,
@@ -248,6 +266,7 @@ describe('NodeTypePoliciesPublicController handler bodies', () => {
 			{ rules: dto.rules, defaultAction: dto.defaultAction },
 			dto.version,
 			'user-id',
+			req.ctx,
 		);
 		expect(result).toEqual({
 			scopeId: effectiveWrite.scopeId,
@@ -270,6 +289,7 @@ describe('NodeTypePoliciesPublicController handler bodies', () => {
 			{ rules: dto.rules, defaultAction: dto.defaultAction },
 			dto.version,
 			'user-id',
+			req.ctx,
 		);
 		expect(result).toEqual({
 			scopeId: effectiveWrite.scopeId,
@@ -278,5 +298,113 @@ describe('NodeTypePoliciesPublicController handler bodies', () => {
 			version: effectiveWrite.version,
 			warnings: effectiveWrite.warnings,
 		});
+	});
+});
+
+describe('NodeTypePoliciesPublicController operation context on policy writes', () => {
+	const moduleRegistry = mock<ModuleRegistry>();
+	const service = mock<TypeAvailabilityPolicyService>();
+	const controller = new NodeTypePoliciesPublicController(moduleRegistry);
+	const res = mock<Response>();
+	const stop = new Error('Stopping for test');
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		moduleRegistry.isActive.mockReturnValue(true);
+		Container.set(TypeAvailabilityPolicyService, service);
+	});
+
+	afterEach(() => {
+		Container.reset();
+	});
+
+	type Route = {
+		route: string;
+		call: (req: AuthenticatedRequest) => Promise<unknown>;
+		arrange: () => void;
+		ctxPassed: () => OperationContext | undefined;
+	};
+
+	const routes: Route[] = [
+		{
+			route: 'putNodeTypeInstancePolicy',
+			call: async (req) =>
+				await controller.putNodeTypeInstancePolicy(req, res, {} as PutInstancePolicyDto),
+			arrange: () => service.setEffectivePolicy.mockRejectedValue(stop),
+			ctxPassed: () => service.setEffectivePolicy.mock.calls[0][5],
+		},
+		{
+			route: 'putNodeTypeProjectPolicy',
+			call: async (req) =>
+				await controller.putNodeTypeProjectPolicy(
+					req,
+					res,
+					'project-id',
+					{} as PutProjectPolicyDto,
+				),
+			arrange: () => service.setEffectivePolicy.mockRejectedValue(stop),
+			ctxPassed: () => service.setEffectivePolicy.mock.calls[0][5],
+		},
+		{
+			route: 'createNodeTypePolicyDocument',
+			call: async (req) =>
+				await controller.createNodeTypePolicyDocument(req, res, {} as CreatePolicyDocumentDto),
+			arrange: () => service.createPolicyDocument.mockRejectedValue(stop),
+			ctxPassed: () => service.createPolicyDocument.mock.calls[0][3],
+		},
+		{
+			route: 'updateNodeTypePolicyDocument',
+			call: async (req) =>
+				await controller.updateNodeTypePolicyDocument(
+					req,
+					res,
+					'policy-id',
+					{} as UpdatePolicyDocumentDto,
+				),
+			arrange: () => service.updatePolicyDocument.mockRejectedValue(stop),
+			ctxPassed: () => service.updatePolicyDocument.mock.calls[0][5],
+		},
+		{
+			route: 'deleteNodeTypePolicyDocument',
+			call: async (req) => await controller.deleteNodeTypePolicyDocument(req, res, 'policy-id'),
+			arrange: () => service.deletePolicyDocument.mockRejectedValue(stop),
+			ctxPassed: () => service.deletePolicyDocument.mock.calls[0][3],
+		},
+		{
+			route: 'replaceNodeTypePolicyAttachments',
+			call: async (req) =>
+				await controller.replaceNodeTypePolicyAttachments(
+					req,
+					res,
+					'scope-id',
+					{} as ReplaceAttachmentsDto,
+				),
+			arrange: () => service.replaceAttachments.mockRejectedValue(stop),
+			ctxPassed: () => service.replaceAttachments.mock.calls[0][5],
+		},
+	];
+
+	const callRoute = async ({ call }: Route, ctx?: OperationContext) => {
+		const req = mock<AuthenticatedRequest>({ user: mock<User>({ id: 'user-id' }), ctx });
+		await call(req).catch((e: unknown) => {
+			if (e !== stop) throw e;
+		});
+		return req;
+	};
+
+	it.each(routes)('$route passes the request operation context to the service', async (route) => {
+		route.arrange();
+		const req = await callRoute(route, { security: mock<SecurityContext>() });
+
+		expect(req.ctx).toBeDefined();
+		expect(route.ctxPassed()).toBe(req.ctx);
+	});
+
+	it.each(routes)('$route passes no operation context when the request has none', async (route) => {
+		route.arrange();
+
+		await callRoute(route, undefined);
+
+		expect(route.ctxPassed()).toBeUndefined();
 	});
 });

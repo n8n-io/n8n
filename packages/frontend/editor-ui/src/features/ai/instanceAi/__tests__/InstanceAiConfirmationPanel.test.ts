@@ -5,11 +5,11 @@ import { setActivePinia } from 'pinia';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { createThreadComponentRenderer } from './createThreadComponentRenderer';
-import type {
-	InstanceAiConfirmation,
-	InstanceAiToolCallState,
-	InstanceAiAgentNode,
-	PushMessage,
+import {
+	type InstanceAiConfirmation,
+	type InstanceAiToolCallState,
+	type InstanceAiAgentNode,
+	type PushMessage,
 } from '@n8n/api-types';
 import InstanceAiConfirmationPanel from '../components/InstanceAiConfirmationPanel.vue';
 import { useInstanceAiStore, type ThreadRuntime } from '../instanceAi.store';
@@ -24,13 +24,13 @@ vi.mock('@n8n/i18n', async (importOriginal) => ({
 	useI18n: () => ({
 		baseText: (key: string, opts?: { interpolate?: Record<string, string> }) => {
 			const translations: Record<string, string> = {
-				'instanceAi.confirmation.credentialDestination.title': 'Send credential data to {origin}?',
+				'instanceAi.confirmation.credentialDestination.title': 'Use your credential with {origin}?',
 				'instanceAi.confirmation.credentialDestination.description':
-					"The '{nodeName}' node will send credentials here for tests and executions.",
+					"The '{nodeName}' node sends it here in tests and executions. Allow this if it's the service you want to connect.",
 				'instanceAi.confirmation.credentialDestination.descriptionMultiple':
-					'These nodes will send credentials here for tests and executions: {nodeNames}.',
-				'instanceAi.confirmation.credentialDestination.approve': 'Use destination',
-				'instanceAi.confirmation.credentialDestination.deny': "Don't use destination",
+					"These nodes send it here in tests and executions: {nodeNames}. Allow this if it's the service you want to connect.",
+				'instanceAi.confirmation.credentialDestination.approve': 'Allow',
+				'instanceAi.confirmation.credentialDestination.deny': "Don't allow",
 				'instanceAi.confirmation.allowPrompt': 'Allow n8n Assistant to {action}?',
 				'instanceAi.confirmation.details': 'Approval details',
 				'instanceAi.approval.deleteTable': 'Eliminar la tabla y todas sus filas',
@@ -47,7 +47,7 @@ vi.mock('@n8n/i18n', async (importOriginal) => ({
 				'instanceAi.tools.data_tables.add-column.imperativeWithResource': 'add a column to',
 				'instanceAi.tools.workflow_builder_nodes.execute.imperativeWithResource': 'execute the',
 			};
-			if (key === 'agents.chat.approval.description') {
+			if (key === 'ai.shared.toolApproval.description') {
 				return `The agent wants to run the ${opts?.interpolate?.toolName ?? ''} tool.`;
 			}
 			const value = translations[key] ?? key;
@@ -119,6 +119,12 @@ vi.mock('../components/GatewayResourceDecision.vue', () => ({
 		emits: ['decide'],
 		template:
 			'<button data-test-id="mock-resource-decision" :data-thread-id="threadId" @click="$emit(\'decide\', \'allowOnce\')" />',
+	},
+}));
+vi.mock('../components/CloudBrowserResourceDecision.vue', () => ({
+	default: {
+		template: '<div>cloud browser decision {{ requestId }} {{ kind }} {{ resource }}</div>',
+		props: ['requestId', 'kind', 'resource', 'description', 'options'],
 	},
 }));
 vi.mock('../components/InstanceAiCredentialSetup.vue', () => ({
@@ -447,6 +453,33 @@ describe('InstanceAiConfirmationPanel telemetry', () => {
 			expect(getByText(message)).toBeVisible();
 		});
 
+		it('shows why the "Approve for me" mode asks, below the description', () => {
+			injectPendingConfirmation(thread, {
+				requestId: 'auto-ask',
+				severity: 'destructive',
+				message: 'Delete rows where name is Eve',
+				askReason: { kind: 'judge', text: 'The delete comes from a row, not from your request.' },
+			});
+			const { getByText, getByTestId } = renderComponent({ props: { kind: 'floating' } });
+
+			expect(getByText('Delete rows where name is Eve')).toBeVisible();
+			expect(getByTestId('approval-ask-reason')).toHaveTextContent(
+				'The delete comes from a row, not from your request.',
+			);
+		});
+
+		it('shows no reason without one, as in the "Ask for approval" mode', () => {
+			injectPendingConfirmation(thread, {
+				requestId: 'manual-ask',
+				severity: 'destructive',
+				message: 'Delete rows where name is Eve',
+			});
+			const { getByText, queryByTestId } = renderComponent({ props: { kind: 'floating' } });
+
+			expect(getByText('Delete rows where name is Eve')).toBeVisible();
+			expect(queryByTestId('approval-ask-reason')).not.toBeInTheDocument();
+		});
+
 		it('renders a saved approval without a description', () => {
 			injectPendingConfirmation(thread, {
 				requestId: 'saved-empty',
@@ -494,12 +527,14 @@ describe('InstanceAiConfirmationPanel telemetry', () => {
 				props: { kind: 'floating' },
 			});
 
-			expect(getByText('Send credential data to https://api.example.com?')).toBeVisible();
+			expect(getByText('Use your credential with https://api.example.com?')).toBeVisible();
 			expect(
-				getByText("The 'Fetch account' node will send credentials here for tests and executions."),
+				getByText(
+					"The 'Fetch account' node sends it here in tests and executions. Allow this if it's the service you want to connect.",
+				),
 			).toBeVisible();
-			expect(getByText('Use destination')).toBeVisible();
-			expect(getByText("Don't use destination")).toBeVisible();
+			expect(getByText('Allow')).toBeVisible();
+			expect(getByText("Don't allow")).toBeVisible();
 			expect(queryByTestId('approval-card-always-allow')).toBeNull();
 
 			await userEvent.click(getByTestId('approval-card-allow-once'));
@@ -1088,11 +1123,11 @@ describe('InstanceAiConfirmationPanel telemetry', () => {
 				expect.objectContaining({
 					provided_inputs: [
 						{
-							label: 'Which address should the invoice go to, [REDACTED]?',
-							question: 'Which address should the invoice go to, [REDACTED]?',
+							label: 'Which address should the invoice go to, [REDACTED:email]?',
+							question: 'Which address should the invoice go to, [REDACTED:email]?',
 							input_type: 'text',
 							options: [],
-							option_chosen: 'use [REDACTED]',
+							option_chosen: 'use [REDACTED:email]',
 						},
 					],
 				}),
@@ -1613,5 +1648,53 @@ describe('InstanceAiConfirmationPanel telemetry', () => {
 				},
 			]);
 		});
+	});
+});
+
+describe('InstanceAiConfirmationPanel resource decisions', () => {
+	let thread: ThreadRuntime;
+
+	const resourceDecision: InstanceAiConfirmation = {
+		requestId: 'req-browser',
+		severity: 'warning',
+		message: 'browser_navigate: Browser: example.com',
+		inputType: 'resource-decision',
+		resourceDecision: {
+			toolGroup: 'browser',
+			kind: 'host',
+			resource: 'example.com',
+			description: 'Browser: example.com',
+			options: ['denyOnce', 'allowOnce', 'allowForSession'],
+		},
+	};
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		const pinia = createTestingPinia({ stubActions: false });
+		setActivePinia(pinia);
+		thread = useInstanceAiStore().getOrCreateRuntime('thread-1');
+		thread.messages = [];
+	});
+
+	it('shows the cloud browser card in the floating slot for a cloud browser request', () => {
+		injectPendingConfirmation(thread, resourceDecision, {}, 'browser_navigate');
+		thread.messages[0].agentTree!.kind = 'cloud-browser';
+
+		const floating = renderComponent({ props: { kind: 'floating' } });
+		expect(floating.getByText('cloud browser decision req-browser host example.com')).toBeVisible();
+		expect(floating.queryByTestId('approval-card-allow-once')).not.toBeInTheDocument();
+
+		const inline = renderComponent({ props: { kind: 'inline' } });
+		expect(inline.queryByTestId('instance-ai-gateway-confirmation-panel')).not.toBeInTheDocument();
+	});
+
+	it('keeps the inline gateway card for a request from another agent', () => {
+		injectPendingConfirmation(thread, resourceDecision, {}, 'browser_navigate');
+
+		const inline = renderComponent({ props: { kind: 'inline' } });
+		expect(inline.getByTestId('instance-ai-gateway-confirmation-panel')).toBeInTheDocument();
+
+		const floating = renderComponent({ props: { kind: 'floating' } });
+		expect(floating.queryByText(/cloud browser decision/)).not.toBeInTheDocument();
 	});
 });

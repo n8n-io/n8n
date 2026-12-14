@@ -12,22 +12,21 @@ import type {
 	BrowserConnection,
 	CDPRelayServer,
 	CreateCredentialPayload,
-	SecretsBuffer,
 	ToolContext,
 } from '@n8n/mcp-browser';
-import { UnexpectedError } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
 import { timingSafeEqual } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { CredentialsService } from '@/credentials/credentials.service';
-import { Push } from '@/push';
-import { UrlService } from '@n8n/backend-services';
-import { Telemetry } from '@/telemetry';
+import { CredentialsOverwrites } from '@/credentials-overwrites';
+import { EventService, PushProxy, UrlService, TelemetryProxy } from '@n8n/backend-services';
 
 import { BrowserLocalMcpServer } from './browser-local-mcp-server';
+import {
+	createBrowserCredential,
+	createBrowserWorkDir,
+	createInMemorySecretsBuffer,
+} from './browser.helpers';
 import {
 	BROWSER_USE_WS_NAMESPACE,
 	CDP_TOKEN_HEADER,
@@ -66,11 +65,13 @@ export class InstanceAiBrowserSessionService {
 	constructor(
 		logger: Logger,
 		private readonly urlService: UrlService,
-		private readonly push: Push,
+		private readonly push: PushProxy,
 		private readonly userRepository: UserRepository,
 		private readonly credentialsService: CredentialsService,
 		private readonly globalConfig: GlobalConfig,
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
+		private readonly eventService: EventService,
+		private readonly credentialsOverwrites: CredentialsOverwrites,
 	) {
 		this.logger = logger.scoped('instance-ai');
 	}
@@ -182,13 +183,22 @@ export class InstanceAiBrowserSessionService {
 				cdpConnectHeaders: { [CDP_TOKEN_HEADER]: cdpToken },
 			},
 		);
-		const workDir = join(tmpdir(), 'n8n-instance-ai-browser', userId);
-		await mkdir(workDir, { recursive: true });
+		const workDir = await createBrowserWorkDir('n8n-instance-ai-browser', userId);
 		const toolContext: ToolContext = {
 			dir: workDir,
 			secretsBuffer: createInMemorySecretsBuffer(),
 			createCredential: async (payload: CreateCredentialPayload) =>
-				await this.createCredential(userId, payload),
+				await createBrowserCredential(
+					{
+						userRepository: this.userRepository,
+						credentialsService: this.credentialsService,
+						credentialsOverwrites: this.credentialsOverwrites,
+						eventService: this.eventService,
+						logger: this.logger,
+					},
+					userId,
+					payload,
+				),
 		};
 
 		const session: BrowserSession = {
@@ -302,22 +312,6 @@ export class InstanceAiBrowserSessionService {
 		);
 	}
 
-	private async createCredential(
-		userId: string,
-		payload: CreateCredentialPayload,
-	): Promise<{ credentialId: string }> {
-		const user = await this.userRepository.findOne({
-			where: { id: userId },
-			relations: ['role'],
-		});
-		if (!user) {
-			throw new UnexpectedError('User for browser session not found');
-		}
-
-		const credential = await this.credentialsService.createUnmanagedCredential(payload, user);
-		return { credentialId: credential.id };
-	}
-
 	private buildExtensionEndpoint(session: BrowserSession): string {
 		const token = encodeURIComponent(session.relayAuthToken);
 		return `${this.getPublicWsBaseUrl()}${BROWSER_USE_WS_NAMESPACE}/extension/${session.sessionId}?token=${token}`;
@@ -332,21 +326,4 @@ export class InstanceAiBrowserSessionService {
 		const scheme = base.protocol === 'https:' ? 'wss' : 'ws';
 		return `${scheme}://${base.host}`;
 	}
-}
-
-function createInMemorySecretsBuffer(): SecretsBuffer {
-	const store = new Map<string, Map<string, string>>();
-	return {
-		capture(credentialsKey: string, field: string, value: string): void {
-			const fields = store.get(credentialsKey) ?? new Map<string, string>();
-			fields.set(field, value);
-			store.set(credentialsKey, fields);
-		},
-		getFields(credentialsKey: string): Map<string, string> | undefined {
-			return store.get(credentialsKey);
-		},
-		clear(credentialsKey: string): void {
-			store.delete(credentialsKey);
-		},
-	};
 }

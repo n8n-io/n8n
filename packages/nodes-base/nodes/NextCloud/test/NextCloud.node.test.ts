@@ -5,7 +5,12 @@ import type {
 	INodeExecutionData,
 	INodeType,
 } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError } from 'n8n-workflow';
+import {
+	NodeApiError,
+	NodeOperationError,
+	READ_ONLY_ANNOTATIONS,
+	resolveNodeAnnotations,
+} from 'n8n-workflow';
 import type { Mock } from 'vitest';
 
 import { NextCloud } from '../NextCloud.node';
@@ -56,6 +61,37 @@ const webDavFolderListResponse = `<?xml version="1.0"?>
   </d:response>
 </d:multistatus>`;
 
+// What Nextcloud answers to the named props of version 1.2: every entry carries oc:fileid, only files carry nc:upload_time.
+// The 404 propstat on archive is what Nextcloud sends for the file-only props of a folder. It checks that the 200 propstat is read.
+const webDavFolderListWithFileIdResponse = `<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
+  <d:response>
+    <d:href>/remote.php/webdav/projects/</d:href>
+    <d:propstat><d:prop><oc:fileid>10</oc:fileid><d:getlastmodified>Mon, 01 Jan 2024</d:getlastmodified><d:resourcetype><d:collection /></d:resourcetype><d:getetag>"folder-etag"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>/remote.php/webdav/projects/file1.txt</d:href>
+    <d:propstat><d:prop><oc:fileid>11</oc:fileid><d:getlastmodified>Tue, 02 Jan 2024</d:getlastmodified><d:getcontentlength>1024</d:getcontentlength><d:getcontenttype>text/plain</d:getcontenttype><nc:upload_time>1795176000</nc:upload_time><d:resourcetype></d:resourcetype><d:getetag>"file-etag"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>/remote.php/webdav/projects/archive/</d:href>
+    <d:propstat><d:prop><oc:fileid>12</oc:fileid><d:getlastmodified>Wed, 03 Jan 2024</d:getlastmodified><d:resourcetype><d:collection /></d:resourcetype><d:getetag>"archive-etag"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+    <d:propstat><d:prop><d:getcontentlength/><d:getcontenttype/><nc:upload_time/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>
+  </d:response>
+</d:multistatus>`;
+
+const webDavEncodedFolderListResponse = `<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+  <d:response>
+    <d:href>/remote.php/webdav/My%20Folder/</d:href>
+    <d:propstat><d:prop><d:getlastmodified>Mon, 01 Jan 2024</d:getlastmodified><d:resourcetype><d:collection /></d:resourcetype><d:getetag>"folder-etag"</d:getetag></d:prop></d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>/remote.php/webdav/My%20Folder/a%20b%23c%3f%25d%c3%a9.txt</d:href>
+    <d:propstat><d:prop><d:getlastmodified>Tue, 02 Jan 2024</d:getlastmodified><d:getcontentlength>1024</d:getcontentlength><d:getcontenttype>text/plain</d:getcontenttype><d:resourcetype></d:resourcetype><d:getetag>"file-etag"</d:getetag></d:prop></d:propstat>
+  </d:response>
+</d:multistatus>`;
+
 const webDavMissingFileIdResponse = `<?xml version="1.0"?>
 <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
   <d:response>
@@ -83,6 +119,7 @@ interface BuildExecuteFunctionsOptions {
 	inputData?: INodeExecutionData[];
 	authentication?: 'accessToken' | 'oAuth2';
 	continueOnFail?: boolean;
+	typeVersion?: number;
 }
 
 const nextCloudNode = new NextCloud();
@@ -92,6 +129,7 @@ function buildExecuteFunctions({
 	inputData = [{ json: {} }],
 	authentication = 'accessToken',
 	continueOnFail = false,
+	typeVersion = 1,
 }: BuildExecuteFunctionsOptions) {
 	const requestWithAuthentication = vi.fn();
 	const getCredentials = vi.fn(async () => ({ webDavUrl }));
@@ -120,7 +158,7 @@ function buildExecuteFunctions({
 					id: 'nextcloud-node',
 					name: 'Nextcloud',
 					type: 'n8n-nodes-base.nextCloud',
-					typeVersion: 1,
+					typeVersion,
 					position: [0, 0],
 					parameters: {},
 				}) as INode,
@@ -159,8 +197,9 @@ async function executeNode(executeFunctions: IExecuteFunctions) {
 	)) as INodeExecutionData[][];
 }
 
-function requestOptions(requestWithAuthentication: Mock, callIndex = 0) {
-	return requestWithAuthentication.mock.calls[callIndex][1] as IDataObject;
+function requestOptions(requestWithAuthentication: Mock, callIndex = 0): IDataObject {
+	const options = requestWithAuthentication.mock.calls[callIndex][1] as IDataObject;
+	return { ...options, uri: String(options.uri) };
 }
 
 function expectWebDavUri(uri: unknown) {
@@ -178,6 +217,34 @@ function webDavUri(path: string) {
 describe('NextCloud Node', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	it('gives new nodes version 1.2', () => {
+		expect(nextCloudNode.description.version).toEqual([1, 1.1, 1.2]);
+	});
+
+	it.each([
+		['file', 'download'],
+		['folder', 'list'],
+		['folder', 'search'],
+		['user', 'get'],
+		['user', 'getAll'],
+	])('marks %s %s as read-only', (resource, operation) => {
+		expect(
+			resolveNodeAnnotations(nextCloudNode.description, {
+				parameters: { resource, operation },
+				typeVersion: 1.1,
+			}),
+		).toEqual(READ_ONLY_ANNOTATIONS);
+	});
+
+	it('keeps a write operation off the read-only list', () => {
+		expect(
+			resolveNodeAnnotations(nextCloudNode.description, {
+				parameters: { resource: 'folder', operation: 'create' },
+				typeVersion: 1.1,
+			}),
+		).not.toEqual(READ_ONLY_ANNOTATIONS);
 	});
 
 	describe.each(['accessToken', 'oAuth2'] as const)('authentication: %s', (authentication) => {
@@ -353,6 +420,31 @@ describe('NextCloud Node', () => {
 		});
 	});
 
+	describe('relative path segments', () => {
+		it('rejects a file path with a relative segment', async () => {
+			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+				parameters: { resource: 'file', operation: 'delete', path: 'a/../../ocs/x' },
+			});
+
+			await expect(executeNode(executeFunctions)).rejects.toThrow();
+			expect(requestWithAuthentication).not.toHaveBeenCalled();
+		});
+
+		it('rejects a destination path with a relative segment', async () => {
+			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+				parameters: {
+					resource: 'file',
+					operation: 'move',
+					path: '/from.txt',
+					toPath: 'a/../../ocs/x',
+				},
+			});
+
+			await expect(executeNode(executeFunctions)).rejects.toThrow();
+			expect(requestWithAuthentication).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('folder', () => {
 		it('creates a folder', async () => {
 			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
@@ -389,7 +481,9 @@ describe('NextCloud Node', () => {
 			expect(requestOptions(requestWithAuthentication)).toMatchObject({
 				method: 'PROPFIND',
 				uri: `${webDavUri('/projects')}`,
+				body: '',
 			});
+			expect(requestOptions(requestWithAuthentication).headers).toEqual({});
 			expectWebDavUri(requestOptions(requestWithAuthentication).uri);
 			expect(result).toEqual([
 				[
@@ -407,6 +501,118 @@ describe('NextCloud Node', () => {
 				],
 			]);
 		});
+
+		it('sends no PROPFIND body on version 1.1', async () => {
+			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+				parameters: { resource: 'folder', operation: 'list', path: '/projects' },
+				typeVersion: 1.1,
+			});
+			requestWithAuthentication.mockResolvedValue(webDavFolderListResponse);
+
+			await executeNode(executeFunctions);
+
+			expect(requestOptions(requestWithAuthentication)).toMatchObject({ body: '' });
+			expect(requestOptions(requestWithAuthentication).headers).toEqual({});
+		});
+
+		it('asks for every output prop plus the file ID on version 1.2, and keeps every field', async () => {
+			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+				parameters: { resource: 'folder', operation: 'list', path: '/projects' },
+				typeVersion: 1.2,
+			});
+			requestWithAuthentication.mockResolvedValue(webDavFolderListWithFileIdResponse);
+
+			const result = await executeNode(executeFunctions);
+
+			const options = requestOptions(requestWithAuthentication);
+			expect(options).toMatchObject({ method: 'PROPFIND', uri: webDavUri('/projects') });
+			expect(options.headers).toEqual({ 'Content-Type': 'application/xml', Depth: '1' });
+			for (const prop of [
+				'oc:fileid',
+				'd:getlastmodified',
+				'd:getcontentlength',
+				'd:getcontenttype',
+				'nc:upload_time',
+				'd:getetag',
+				'd:resourcetype',
+			]) {
+				expect(String(options.body)).toContain(`<${prop}/>`);
+			}
+			expect(String(options.body)).toContain('xmlns:oc="http://owncloud.org/ns"');
+			expect(String(options.body)).toContain('xmlns:nc="http://nextcloud.org/ns"');
+			expect(result).toEqual([
+				[
+					{
+						json: {
+							path: '/projects/file1.txt',
+							fileId: '11',
+							lastModified: 'Tue, 02 Jan 2024',
+							contentLength: '1024',
+							contentType: 'text/plain',
+							uploadTime: 'Fri, 20 Nov 2026 12:00:00 GMT',
+							type: 'file',
+							eTag: 'file-etag',
+						},
+						pairedItem: { item: 0 },
+					},
+					{
+						json: {
+							path: '/projects/archive',
+							fileId: '12',
+							lastModified: 'Wed, 03 Jan 2024',
+							type: 'folder',
+							eTag: 'archive-etag',
+						},
+						pairedItem: { item: 0 },
+					},
+				],
+			]);
+		});
+
+		it('keeps the encoded folder list path on version 1', async () => {
+			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+				parameters: { resource: 'folder', operation: 'list', path: '/My Folder' },
+			});
+			requestWithAuthentication.mockResolvedValue(webDavEncodedFolderListResponse);
+
+			const [[listedFile]] = await executeNode(executeFunctions);
+
+			expect(listedFile.json.path).toBe('My%20Folder/a%20b%23c%3f%25d%c3%a9.txt');
+		});
+
+		it.each([
+			[1.1, 'My Folder/a b#c?%dé.txt', 'My%20Folder/a%20b%23c%3F%25d%C3%A9.txt'],
+			[1.2, '/My Folder/a b#c?%dé.txt', '/My%20Folder/a%20b%23c%3F%25d%C3%A9.txt'],
+		])(
+			'copies a listed file by the path that folder list %s returns',
+			async (typeVersion, listedPath, copiedPath) => {
+				const list = buildExecuteFunctions({
+					parameters: { resource: 'folder', operation: 'list', path: '/My Folder' },
+					typeVersion,
+				});
+				list.requestWithAuthentication.mockResolvedValue(webDavEncodedFolderListResponse);
+
+				const [[listedFile]] = await executeNode(list.executeFunctions);
+
+				expect(listedFile.json.path).toBe(listedPath);
+
+				const copy = buildExecuteFunctions({
+					parameters: {
+						resource: 'file',
+						operation: 'copy',
+						path: listedFile.json.path as string,
+						toPath: '/archive/a b.txt',
+					},
+				});
+				copy.requestWithAuthentication.mockResolvedValue({ status: 'copied' });
+
+				await executeNode(copy.executeFunctions);
+
+				const { uri } = requestOptions(copy.requestWithAuthentication);
+				expect(uri).toBe(webDavUri(copiedPath));
+				expect(uri).not.toContain('%2520');
+			},
+		);
 
 		it('copies a folder', async () => {
 			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
@@ -727,6 +933,29 @@ describe('NextCloud Node', () => {
 				{ itemData: { item: 0 } },
 			);
 			expect(result).toEqual([[{ json: { link: `${baseUrl}/f/77777` }, pairedItem: { item: 0 } }]]);
+		});
+
+		it('returns an internal link for a dav/files WebDAV URL', async () => {
+			const { executeFunctions, getCredentials, requestWithAuthentication } = buildExecuteFunctions(
+				{
+					parameters: {
+						resource,
+						operation: 'share',
+						path,
+						shareType: 200,
+						options: {},
+					},
+				},
+			);
+			getCredentials.mockResolvedValue({ webDavUrl: `${baseUrl}/remote.php/dav/files/alice` });
+			requestWithAuthentication.mockResolvedValue(webDavFilePropfindResponse);
+
+			const result = await executeNode(executeFunctions);
+
+			expect(requestOptions(requestWithAuthentication).uri).toBe(
+				`${baseUrl}/remote.php/dav/files/alice/${encodeURI(path)}`,
+			);
+			expect(result).toEqual([[{ json: { link: `${baseUrl}/f/55555` }, pairedItem: { item: 0 } }]]);
 		});
 
 		it('throws when webDavUrl does not match the expected pattern for internal links', async () => {
