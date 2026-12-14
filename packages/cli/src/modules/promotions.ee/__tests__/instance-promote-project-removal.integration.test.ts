@@ -705,7 +705,7 @@ describe('Link checks on the target project environment and on open reviews', ()
 
 		expect(response.status).toBe(409);
 		expect(response.body).toEqual({
-			message: 'Open reviews in Default hold Orders. Close them, then try again.',
+			message: 'Orders has open promotion reviews in Default. Close them, then try again.',
 			meta: { code: PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE },
 		});
 		expect(await head()).toBe(before);
@@ -972,7 +972,7 @@ describe('Unlinking a project from its own environment', () => {
 			expect(response.status, JSON.stringify(response.body)).toBe(status);
 			if (status === 409) {
 				expect(response.body).toEqual({
-					message: `Open reviews in ${ownPromote.name} hold Orders. Close them, then try again.`,
+					message: `Orders has open promotion reviews in ${ownPromote.name}. Close them, then try again.`,
 					meta: { code: PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE },
 				});
 				expect(await linkRows()).toEqual(rows);
@@ -1105,7 +1105,7 @@ describe('Deleting a project environment with a linked project', () => {
 		});
 		if (status === 409) {
 			expect(response.body.message).toBe(
-				`Open reviews in ${ownPromote.name} hold Orders. Close them, then try again.`,
+				`Orders has open promotion reviews in ${ownPromote.name}. Close them, then try again.`,
 			);
 			expect(
 				await Container.get(PromotionEnvironmentRepository).existsBy({ id: ownPromote.id }),
