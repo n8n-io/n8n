@@ -235,6 +235,15 @@ export class AssistantTurnEnvironmentFactory {
 		throw assistantCreditsExhaustedError();
 	}
 
+	/**
+	 * The main model, for a sub-agent run that a turn of the thread started. Like
+	 * a turn, it stops first when the user has no credits left.
+	 */
+	async resolveSubAgentModel(user: User, threadId: string): Promise<ModelConfig> {
+		await this.assertAssistantCreditsAvailable(user);
+		return await this.modelService.resolveAgentModelConfig(user, { threadId });
+	}
+
 	areMcpConnectionsAvailable(): boolean {
 		return (
 			Container.get(ModuleRegistry).isActive('mcp-registry') &&

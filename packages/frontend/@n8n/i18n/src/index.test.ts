@@ -61,6 +61,21 @@ describe(I18nClass, () => {
 	});
 });
 
+describe('autocompleteUIValues', () => {
+	afterEach(() => {
+		i18nInstance.global.locale.value = 'en';
+		document.querySelector('html')?.setAttribute('lang', 'en');
+	});
+
+	it('shows the documentation link label in a locale that loads after the instance exists', () => {
+		const i18n = new I18nClass();
+
+		loadLanguage('nl', { 'expressionEdit.learnMore': 'Meer informatie' });
+
+		expect(i18n.autocompleteUIValues.docLinkLabel).toBe('Meer informatie');
+	});
+});
+
 describe('loadLanguage', () => {
 	beforeEach(() => {
 		// Reset to English before each test

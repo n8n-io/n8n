@@ -1,4 +1,5 @@
 import type { SerializableAgentState } from '@n8n/agents';
+import type { AgentBackgroundJobSignal } from '@n8n/api-types';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 
 /** In a module without runtime imports, so the eager tool list does not load the lazy tool module. */
@@ -11,6 +12,27 @@ export const AGENT_BACKGROUND_UPDATES_CLOSE_TAG = '</background-updates>';
 export const WAKE_RESULT_TEXT_MAX_CHARS = 8_000;
 export const REPLACED_PAUSE_GROUP_NOTICE =
 	'This stopped group replaced the previous stopped group. The previous tasks can no longer be resumed.';
+
+/**
+ * The UI marker of a turn that reports ended jobs. The chat shows it as a
+ * step with the job titles. A batch that a Stop paused reports no tasks.
+ */
+export function backgroundJobSignalOf(
+	jobs: AgentBackgroundJob[],
+	isFinal = false,
+): AgentBackgroundJobSignal {
+	return {
+		...(isFinal ? { isFinal: true } : {}),
+		tasks: jobs.flatMap(({ id, title, kind, status, files }) =>
+			status === 'running' ||
+			status === 'suspended' ||
+			status === 'paused' ||
+			jobs[0]?.pauseRequestId
+				? []
+				: [{ id, title, kind, status, ...(files?.length ? { files } : {}) }],
+		),
+	};
+}
 
 export function formatPauseHandoff(checkpoint: SerializableAgentState): string {
 	const { messages, inputIds, responseIds } = checkpoint.messageList;

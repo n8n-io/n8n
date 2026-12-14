@@ -854,6 +854,8 @@ export type {
 	InstanceAiEvalAgentScenarioSeed,
 	InstanceAiEvalAgentSkippedFeature,
 	InstanceAiEvalAgentExecutionResult,
+	InstanceAiEvalAgentBackgroundWake,
+	InstanceAiEvalAgentBackgroundWakes,
 	InstanceAiEvalAgentThreadEcho,
 	InstanceAiEvalAgentThreadTurn,
 	InstanceAiEvalAgentRunOptions,
@@ -905,6 +907,8 @@ export type {
 	AssistantUsageResponse,
 	AssistantUsageUser,
 	AssistantUsageUsersResponse,
+	AssistantUsageProject,
+	AssistantUsageProjectsResponse,
 } from './schemas/assistant-usage.schema';
 
 export {
