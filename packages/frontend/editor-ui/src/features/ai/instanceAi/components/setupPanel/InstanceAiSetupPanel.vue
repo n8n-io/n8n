@@ -698,7 +698,8 @@ async function onExecute() {
 			!isAgentBuilding.value &&
 			!hasChanges.value &&
 			!actions.isApplying.value &&
-			actions.pendingApplyCount.value === 0
+			actions.pendingApplyCount.value === 0 &&
+			actions.failedApplyCount.value === 0
 		) {
 			setupDismissed.value = true;
 			panelTelemetry.trackDismissed('execution_finished');

@@ -639,6 +639,17 @@ describe('InstanceAiSetupPanel', () => {
 		expect(view.getByTestId('instance-ai-setup-panel')).toBeVisible();
 	});
 
+	it('keeps the panel visible when a credential choice fails during the execution', async () => {
+		const view = await completeSetup();
+		actionsMock.executeWorkflow.mockImplementationOnce(async () => {
+			stateMock.failedApplyCount = 1;
+			return { workflowId: 'wf1', executionId: 'execution-1', status: 'success', notified: true };
+		});
+		await fireEvent.click(view.getByRole('button', { name: 'Execute' }));
+		await flushPromises();
+		expect(view.getByTestId('instance-ai-setup-panel')).toBeVisible();
+	});
+
 	it('renders nothing when there are no rows', () => {
 		const { queryByTestId } = renderComponent();
 		expect(queryByTestId('instance-ai-setup-panel')).toBeNull();

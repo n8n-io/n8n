@@ -107,6 +107,21 @@ interface NodesDelta {
  */
 type NodesBaseline = Map<string, Pick<INodeUi, 'credentials' | 'parameters'>>;
 
+function nodeHasCredential(
+	node: INodeUi,
+	credentialType: string,
+	credential: SetupCredentialRef,
+): boolean {
+	const current = node.credentials?.[credentialType];
+	// Legacy workflow JSON may carry a plain credential name; the bind
+	// overwrites it with a proper { id, name } reference.
+	return (
+		typeof current !== 'string' &&
+		current?.id === credential.id &&
+		(current?.__aiGatewayManaged === true) === (credential.__aiGatewayManaged === true)
+	);
+}
+
 /**
  * Re-applies the delta onto freshly fetched nodes. Mutates the given array's
  * nodes in place (the caller owns a per-request fetch result).
@@ -121,16 +136,7 @@ function applyDeltaToNodes(nodes: INodeUi[], delta: NodesDelta): 'changed' | 'no
 			const node = nodesByName.get(binding.nodeName);
 			if (!node) continue;
 			sawTarget = true;
-			const current = node.credentials?.[item.credentialType];
-			// Legacy workflow JSON may carry a plain credential name; the bind
-			// overwrites it with a proper { id, name } reference.
-			if (
-				typeof current !== 'string' &&
-				current?.id === credential.id &&
-				(current?.__aiGatewayManaged === true) === (credential.__aiGatewayManaged === true)
-			) {
-				continue;
-			}
+			if (nodeHasCredential(node, item.credentialType, credential)) continue;
 			node.credentials = { ...node.credentials, [item.credentialType]: { ...credential } };
 			changed = true;
 		}
@@ -268,27 +274,33 @@ export function useSetupPanelActions(options: {
 			.filter(({ item }) => item.nodeBindings?.length);
 	}
 
-	function countCurrentBinds(binds: CredentialBind[]) {
-		const nodes = toValue(options.workflowNodes);
-		return nodes ? resolveCredentialBinds(binds, nodes).length : binds.length;
-	}
-
 	/** Choices for absent services stay saved without blocking the current workflow. Failed choices count in failedApplyCount. */
-	const pendingApplyCount = computed(
-		() =>
-			countCurrentBinds(
-				savedCredentialBinds.value.filter(
-					({ selectionId }) => !failedSelectionIds.has(selectionId),
-				),
-			) + pendingParameterApplies.size,
-	);
+	const pendingApplyCount = computed(() => {
+		const nodes = toValue(options.workflowNodes);
+		const binds = savedCredentialBinds.value.filter(
+			({ selectionId }) => !failedSelectionIds.has(selectionId),
+		);
+		return (
+			(nodes ? resolveCredentialBinds(binds, nodes).length : binds.length) +
+			pendingParameterApplies.size
+		);
+	});
 
-	/** The nodes do not have these choices yet, but the panel shows them. */
-	const failedApplyCount = computed(() =>
-		countCurrentBinds(
-			savedCredentialBinds.value.filter(({ selectionId }) => failedSelectionIds.has(selectionId)),
-		),
-	);
+	/** Failed choices that a bound node does not have yet. The panel shows them as chosen. */
+	const failedApplyCount = computed(() => {
+		const nodes = toValue(options.workflowNodes);
+		const binds = savedCredentialBinds.value.filter(({ selectionId }) =>
+			failedSelectionIds.has(selectionId),
+		);
+		if (!nodes) return binds.length;
+		return resolveCredentialBinds(binds, nodes).filter(({ item, credential }) =>
+			nodes.some(
+				(node) =>
+					item.nodeBindings?.some(({ nodeName }) => nodeName === node.name) &&
+					!nodeHasCredential(node, item.credentialType, credential),
+			),
+		).length;
+	});
 
 	function getPendingCredential(itemId: string, nodeName?: string): SetupCredentialRef | undefined {
 		const workflowId = toValue(options.workflowId);

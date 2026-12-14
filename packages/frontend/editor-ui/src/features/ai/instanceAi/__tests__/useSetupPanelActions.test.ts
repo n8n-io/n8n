@@ -205,6 +205,19 @@ describe('useSetupPanelActions', () => {
 		expect(actions.failedApplyCount.value).toBe(1);
 	});
 
+	it('does not count a failed choice that the nodes already have', async () => {
+		const { actions, updateWorkflow, workflowNodes } = createHarness();
+		workflowNodes.value = [createTestNode({ name: 'Slack' })];
+		updateWorkflow.mockRejectedValueOnce(new Error('boom'));
+		await expect(actions.bindCredential(credentialItem, credential)).resolves.toBe('error');
+		expect(actions.failedApplyCount.value).toBe(1);
+
+		workflowNodes.value = [
+			createTestNode({ name: 'Slack', credentials: { slackApi: credential } }),
+		];
+		expect(actions.failedApplyCount.value).toBe(0);
+	});
+
 	it('writes a failed choice again when an agent build ends', async () => {
 		const { actions, building, updateWorkflow } = createHarness();
 		updateWorkflow.mockRejectedValueOnce(new Error('boom'));
