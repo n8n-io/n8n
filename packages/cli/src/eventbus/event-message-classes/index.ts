@@ -128,6 +128,8 @@ export const eventNamesAudit = [
 	'n8n.audit.service-account.disabled',
 	'n8n.audit.service-account.enabled',
 	'n8n.audit.service-account.deleted',
+	'n8n.audit.service-account.credential.created',
+	'n8n.audit.service-account.credential.revoked',
 	'n8n.audit.workflow.activated',
 	'n8n.audit.workflow.deactivated',
 	'n8n.audit.workflow.version.updated',

@@ -103,6 +103,9 @@ describe('ServiceAccountsController route access scopes', () => {
 			disable: { skipAuth: false, scope: 'serviceAccount:update', globalOnly: true },
 			enable: { skipAuth: false, scope: 'serviceAccount:update', globalOnly: true },
 			delete: { skipAuth: false, scope: 'serviceAccount:delete', globalOnly: true },
+			listCredentials: { skipAuth: false, scope: 'serviceAccount:read', globalOnly: true },
+			createCredential: { skipAuth: false, scope: 'serviceAccount:update', globalOnly: true },
+			revokeCredential: { skipAuth: false, scope: 'serviceAccount:update', globalOnly: true },
 		});
 	});
 });

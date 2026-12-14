@@ -242,7 +242,7 @@ export class ServiceAccountManagementService {
 	}
 
 	/** Throws `NotFoundError` for an unknown ID and for the account of an agent. */
-	private async findStandaloneOrFail(id: string): Promise<ServiceAccount> {
+	async findStandaloneOrFail(id: string): Promise<ServiceAccount> {
 		// Account IDs are UUIDs. Postgres rejects another value in the query, so answer it here.
 		const account = isUuid(id)
 			? await this.serviceAccountRepository.findStandaloneAccountById(id)
@@ -299,7 +299,7 @@ function toResponse(account: ServiceAccount, clientId: string | null): ServiceAc
 }
 
 /** People create these accounts. Any other kind of account shows by its ID only. */
-function toCreator(user: User): ServiceAccountCreator {
+export function toCreator(user: User): ServiceAccountCreator {
 	if (!(user instanceof Person)) {
 		return { id: user.id, firstName: null, lastName: null, email: null };
 	}
