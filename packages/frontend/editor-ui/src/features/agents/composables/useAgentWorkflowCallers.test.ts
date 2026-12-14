@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { render } from '@testing-library/vue';
 import { defineComponent, h, ref } from 'vue';
-import type { AgentCallerWorkflow } from '@n8n/api-types';
+import type { AgentCallerWorkflow, AgentCallerWorkflowsResponse } from '@n8n/api-types';
 
 import { useAgentWorkflowCallers } from './useAgentWorkflowCallers';
 
@@ -35,6 +35,13 @@ const callers: AgentCallerWorkflow[] = [
 	{ workflowId: 'wf-2', workflowName: 'Weekly digest', published: false },
 ];
 
+function response(
+	workflows: AgentCallerWorkflow[],
+	inaccessibleCount = 0,
+): AgentCallerWorkflowsResponse {
+	return { workflows, inaccessibleCount };
+}
+
 function mountComposable(options: Parameters<typeof useAgentWorkflowCallers>[0]) {
 	let result: ReturnType<typeof useAgentWorkflowCallers> | undefined;
 	const view = render(
@@ -55,13 +62,26 @@ describe('useAgentWorkflowCallers', () => {
 	});
 
 	it('loads the callers of the agent on mount', async () => {
-		getAgentWorkflowCallersMock.mockResolvedValue(callers);
+		getAgentWorkflowCallersMock.mockResolvedValue(response(callers));
 
 		const { workflowCallers } = mountComposable({ projectId: 'p1', agentId: 'a1' });
 		await flushPromises();
 
 		expect(getAgentWorkflowCallersMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1');
 		expect(workflowCallers.value).toEqual(callers);
+	});
+
+	it('keeps the count of callers the user cannot access', async () => {
+		getAgentWorkflowCallersMock.mockResolvedValue(response([callers[0]], 4));
+
+		const { workflowCallers, inaccessibleWorkflowCallersCount } = mountComposable({
+			projectId: 'p1',
+			agentId: 'a1',
+		});
+		await flushPromises();
+
+		expect(workflowCallers.value).toEqual([callers[0]]);
+		expect(inaccessibleWorkflowCallersCount.value).toBe(4);
 	});
 
 	it('does not load callers for an unsaved agent', async () => {
@@ -95,7 +115,7 @@ describe('useAgentWorkflowCallers', () => {
 	});
 
 	it('reloads when the agent or the reload key changes', async () => {
-		getAgentWorkflowCallersMock.mockResolvedValue([]);
+		getAgentWorkflowCallersMock.mockResolvedValue(response([]));
 		const agentId = ref('a1');
 		const reloadKey = ref(0);
 
@@ -114,25 +134,26 @@ describe('useAgentWorkflowCallers', () => {
 	});
 
 	it('ignores a response for an agent that is no longer shown', async () => {
-		let resolveFirst: (value: AgentCallerWorkflow[]) => void = () => {};
+		let resolveFirst: (value: AgentCallerWorkflowsResponse) => void = () => {};
 		getAgentWorkflowCallersMock
 			.mockImplementationOnce(
-				async () => await new Promise<AgentCallerWorkflow[]>((resolve) => (resolveFirst = resolve)),
+				async () =>
+					await new Promise<AgentCallerWorkflowsResponse>((resolve) => (resolveFirst = resolve)),
 			)
-			.mockResolvedValueOnce([]);
+			.mockResolvedValueOnce(response([]));
 		const agentId = ref('a1');
 
 		const { workflowCallers } = mountComposable({ projectId: 'p1', agentId });
 		agentId.value = 'a2';
 		await flushPromises();
-		resolveFirst(callers);
+		resolveFirst(response(callers, 2));
 		await flushPromises();
 
 		expect(workflowCallers.value).toEqual([]);
 	});
 
 	it('opens the workflow in a new tab', async () => {
-		getAgentWorkflowCallersMock.mockResolvedValue([]);
+		getAgentWorkflowCallersMock.mockResolvedValue(response([]));
 		const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
 
 		const { openWorkflowCaller } = mountComposable({ projectId: 'p1', agentId: 'a1' });

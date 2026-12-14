@@ -24,6 +24,8 @@ export function useAgentWorkflowCallers(options: UseAgentWorkflowCallersOptions)
 	const router = useRouter();
 
 	const workflowCallers = ref<AgentCallerWorkflow[]>([]);
+	/** Callers the user cannot read. Only the count is known. */
+	const inaccessibleWorkflowCallersCount = ref(0);
 	const workflowCallersErrorMessage = ref('');
 	let active = true;
 
@@ -43,12 +45,15 @@ export function useAgentWorkflowCallers(options: UseAgentWorkflowCallersOptions)
 		workflowCallersErrorMessage.value = '';
 		if (toValue(options.agentUnsaved)) {
 			workflowCallers.value = [];
+			inaccessibleWorkflowCallersCount.value = 0;
 			return;
 		}
 
 		try {
-			const callers = await getAgentWorkflowCallers(rootStore.restApiContext, projectId, agentId);
-			if (isCurrentAgent(projectId, agentId)) workflowCallers.value = callers;
+			const response = await getAgentWorkflowCallers(rootStore.restApiContext, projectId, agentId);
+			if (!isCurrentAgent(projectId, agentId)) return;
+			workflowCallers.value = response.workflows;
+			inaccessibleWorkflowCallersCount.value = response.inaccessibleCount;
 		} catch (error) {
 			if (!isCurrentAgent(projectId, agentId)) return;
 			workflowCallersErrorMessage.value =
@@ -81,6 +86,7 @@ export function useAgentWorkflowCallers(options: UseAgentWorkflowCallersOptions)
 
 	return {
 		workflowCallers,
+		inaccessibleWorkflowCallersCount,
 		workflowCallersErrorMessage,
 		reloadWorkflowCallers,
 		openWorkflowCaller,

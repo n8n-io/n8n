@@ -12459,6 +12459,7 @@
 	"agents.builder.triggers.workflow.source": "in Workflows",
 	"agents.builder.triggers.workflow.from": "Message from",
 	"agents.builder.triggers.workflow.count": "1 workflow | {count} workflows",
+	"agents.builder.triggers.workflow.inaccessible": "1 workflow you cannot access | {count} workflows you cannot access",
 	"agents.builder.triggers.workflow.unpublished": "Workflow is not published",
 	"agents.builder.triggers.suggestions.slack": "Slack",
 	"agents.builder.triggers.suggestions.telegram": "Telegram",

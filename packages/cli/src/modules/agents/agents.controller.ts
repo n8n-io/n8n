@@ -1,5 +1,5 @@
 import {
-	type AgentCallerWorkflow,
+	type AgentCallerWorkflowsResponse,
 	type AgentCapabilitySummary,
 	AgentJsonConfigSchema,
 	CreateAgentDto,
@@ -163,7 +163,7 @@ export class AgentsController {
 		req: AuthenticatedRequest<{ projectId: string }>,
 		_res: Response,
 		@Param('agentId') agentId: string,
-	): Promise<AgentCallerWorkflow[]> {
+	): Promise<AgentCallerWorkflowsResponse> {
 		const agent = await this.agentsService.findById(agentId, req.params.projectId);
 
 		if (!agent) {

@@ -1,5 +1,5 @@
 import type {
-	AgentCallerWorkflow,
+	AgentCallerWorkflowsResponse,
 	DependenciesBatchResponse,
 	DependencyCountsBatchResponse,
 	DependencyResourceType,
@@ -635,7 +635,10 @@ export class WorkflowDependencyQueryService {
 	 * Workflows that call the agent through a Message an Agent node, limited to the
 	 * workflows the user can read.
 	 */
-	async getWorkflowsCallingAgent(user: User, agentId: string): Promise<AgentCallerWorkflow[]> {
+	async getWorkflowsCallingAgent(
+		user: User,
+		agentId: string,
+	): Promise<AgentCallerWorkflowsResponse> {
 		const callers = await this.dependencyRepository.findWorkflowsCallingAgent(agentId, {});
 		const accessible = new Set(
 			await this.filterByAccess(
@@ -644,7 +647,8 @@ export class WorkflowDependencyQueryService {
 				user,
 			),
 		);
-		return callers.filter((caller) => accessible.has(caller.workflowId));
+		const workflows = callers.filter((caller) => accessible.has(caller.workflowId));
+		return { workflows, inaccessibleCount: callers.length - workflows.length };
 	}
 
 	/**

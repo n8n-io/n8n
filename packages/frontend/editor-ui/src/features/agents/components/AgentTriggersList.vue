@@ -91,13 +91,17 @@ const { taskRows, taskErrorMessage, removingTaskId, toggleTask, reloadTasks } = 
 	onTestTargetsChange: (targets) => emit('update:test-targets', targets),
 });
 
-const { workflowCallers, workflowCallersErrorMessage, openWorkflowCaller } =
-	useAgentWorkflowCallers({
-		projectId: () => props.projectId,
-		agentId: () => props.agentId,
-		reloadKey: () => props.reloadKey,
-		agentUnsaved: () => props.agentUnsaved,
-	});
+const {
+	workflowCallers,
+	inaccessibleWorkflowCallersCount,
+	workflowCallersErrorMessage,
+	openWorkflowCaller,
+} = useAgentWorkflowCallers({
+	projectId: () => props.projectId,
+	agentId: () => props.agentId,
+	reloadKey: () => props.reloadKey,
+	agentUnsaved: () => props.agentUnsaved,
+});
 
 /** More callers than this stack into one row, with the full list in a hover card. */
 const WORKFLOW_CALLERS_STACK_THRESHOLD = 3;
@@ -412,6 +416,21 @@ defineExpose({ reloadTasks });
 					</AgentTriggerListItem>
 				</li>
 			</template>
+
+			<li
+				v-if="inaccessibleWorkflowCallersCount > 0"
+				:class="$style.message"
+				data-testid="agent-triggers-workflow-inaccessible"
+			>
+				<N8nText size="small" color="text-light">
+					{{
+						i18n.baseText('agents.builder.triggers.workflow.inaccessible', {
+							adjustToNumber: inaccessibleWorkflowCallersCount,
+							interpolate: { count: String(inaccessibleWorkflowCallersCount) },
+						})
+					}}
+				</N8nText>
+			</li>
 
 			<li v-if="workflowCallersErrorMessage" :class="$style.message">
 				<N8nText size="small" :class="$style.error">{{ workflowCallersErrorMessage }}</N8nText>

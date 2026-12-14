@@ -70,10 +70,35 @@ describe('GET /projects/:projectId/agents/v2/:agentId/workflows', () => {
 			.get(`/projects/${agentProject.id}/agents/v2/${agent.id}/workflows`)
 			.expect(200);
 
-		expect(response.body.data).toEqual([
-			{ workflowId: sameProject.id, workflowName: 'Alpha', published: false },
-			{ workflowId: crossProject.id, workflowName: 'Bravo', published: false },
-		]);
+		expect(response.body.data).toEqual({
+			workflows: [
+				{ workflowId: sameProject.id, workflowName: 'Alpha', published: false },
+				{ workflowId: crossProject.id, workflowName: 'Bravo', published: false },
+			],
+			inaccessibleCount: 1,
+		});
+	});
+
+	it('counts the callers the user cannot access and does not return their names', async () => {
+		const owner = await createOwner();
+		const member = await createMember();
+		const agentProject = await createTeamProject('Agent project', owner);
+		const hiddenProject = await createTeamProject('Hidden project', owner);
+		await linkUserToProject(member, agentProject, 'project:editor');
+		const agent = await createProjectAgent(agentProject.id);
+
+		for (const name of ['Secret 1', 'Secret 2', 'Secret 3', 'Secret 4']) {
+			const workflow = await createWorkflow({ name, nodes: [] }, hiddenProject);
+			await indexAgentCall(workflow, agent.id);
+		}
+
+		const response = await server
+			.authAgentFor(member)
+			.get(`/projects/${agentProject.id}/agents/v2/${agent.id}/workflows`)
+			.expect(200);
+
+		expect(response.body.data).toEqual({ workflows: [], inaccessibleCount: 4 });
+		expect(JSON.stringify(response.body)).not.toContain('Secret');
 	});
 
 	it('returns an empty list when no workflow calls the agent', async () => {
@@ -86,7 +111,7 @@ describe('GET /projects/:projectId/agents/v2/:agentId/workflows', () => {
 			.get(`/projects/${project.id}/agents/v2/${agent.id}/workflows`)
 			.expect(200);
 
-		expect(response.body.data).toEqual([]);
+		expect(response.body.data).toEqual({ workflows: [], inaccessibleCount: 0 });
 	});
 
 	it('returns 404 when the agent is not in the project', async () => {

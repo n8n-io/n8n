@@ -7,3 +7,11 @@ export type AgentCallerWorkflow = {
 	/** Unpublished workflows show a different UI state */
 	published: boolean;
 };
+
+/** The workflows that call an agent, as the user is allowed to see them. */
+export type AgentCallerWorkflowsResponse = {
+	/** The callers that the user can read */
+	workflows: AgentCallerWorkflow[];
+	/** How many other callers exist that the user cannot read. Their names are not returned */
+	inaccessibleCount: number;
+};

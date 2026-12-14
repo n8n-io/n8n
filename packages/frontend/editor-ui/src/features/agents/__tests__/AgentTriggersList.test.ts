@@ -133,7 +133,7 @@ describe('AgentTriggersList', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		getAgentTasksSpy.mockResolvedValue([]);
-		getAgentWorkflowCallersSpy.mockResolvedValue([]);
+		getAgentWorkflowCallersSpy.mockResolvedValue({ workflows: [], inaccessibleCount: 0 });
 	});
 
 	describe('channels', () => {
@@ -322,10 +322,13 @@ describe('AgentTriggersList', () => {
 
 	describe('workflows', () => {
 		it('shows a row for each workflow that messages the agent', async () => {
-			getAgentWorkflowCallersSpy.mockResolvedValue([
-				{ workflowId: 'wf-1', workflowName: 'Lead enrichment', published: true },
-				{ workflowId: 'wf-2', workflowName: 'Weekly digest', published: false },
-			]);
+			getAgentWorkflowCallersSpy.mockResolvedValue({
+				workflows: [
+					{ workflowId: 'wf-1', workflowName: 'Lead enrichment', published: true },
+					{ workflowId: 'wf-2', workflowName: 'Weekly digest', published: false },
+				],
+				inaccessibleCount: 0,
+			});
 			const wrapper = mountList();
 			await flushPromises();
 
@@ -340,9 +343,10 @@ describe('AgentTriggersList', () => {
 		});
 
 		it('opens the workflow in a new tab on click', async () => {
-			getAgentWorkflowCallersSpy.mockResolvedValue([
-				{ workflowId: 'wf-1', workflowName: 'Lead enrichment', published: true },
-			]);
+			getAgentWorkflowCallersSpy.mockResolvedValue({
+				workflows: [{ workflowId: 'wf-1', workflowName: 'Lead enrichment', published: true }],
+				inaccessibleCount: 0,
+			});
 			const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
 			const wrapper = mountList();
 			await flushPromises();
@@ -353,8 +357,49 @@ describe('AgentTriggersList', () => {
 			openSpy.mockRestore();
 		});
 
+		it('shows how many workflows the user cannot access', async () => {
+			getAgentWorkflowCallersSpy.mockResolvedValue({
+				workflows: makeCallers(1),
+				inaccessibleCount: 4,
+			});
+			const wrapper = mountList();
+			await flushPromises();
+
+			expect(wrapper.get('[data-testid="agent-triggers-workflow-inaccessible"]').text()).toBe(
+				'agents.builder.triggers.workflow.inaccessible:{"count":"4"}',
+			);
+			expect(wrapper.findAll('[data-testid="agent-triggers-workflow"]')).toHaveLength(1);
+		});
+
+		it('shows the inaccessible count when the user can access no caller', async () => {
+			getAgentWorkflowCallersSpy.mockResolvedValue({ workflows: [], inaccessibleCount: 2 });
+			const wrapper = mountList();
+			await flushPromises();
+
+			expect(wrapper.find('[data-testid="agent-triggers-workflow-inaccessible"]').exists()).toBe(
+				true,
+			);
+			expect(wrapper.find('[data-testid="agent-triggers-workflow"]').exists()).toBe(false);
+		});
+
+		it('hides the inaccessible count when the user can access every caller', async () => {
+			getAgentWorkflowCallersSpy.mockResolvedValue({
+				workflows: makeCallers(2),
+				inaccessibleCount: 0,
+			});
+			const wrapper = mountList();
+			await flushPromises();
+
+			expect(wrapper.find('[data-testid="agent-triggers-workflow-inaccessible"]').exists()).toBe(
+				false,
+			);
+		});
+
 		it('shows one row for each workflow when there are 3 or fewer', async () => {
-			getAgentWorkflowCallersSpy.mockResolvedValue(makeCallers(3));
+			getAgentWorkflowCallersSpy.mockResolvedValue({
+				workflows: makeCallers(3),
+				inaccessibleCount: 0,
+			});
 			const wrapper = mountList();
 			await flushPromises();
 
@@ -363,7 +408,10 @@ describe('AgentTriggersList', () => {
 		});
 
 		it('stacks more than 3 workflows into one row with a count', async () => {
-			getAgentWorkflowCallersSpy.mockResolvedValue(makeCallers(4));
+			getAgentWorkflowCallersSpy.mockResolvedValue({
+				workflows: makeCallers(4),
+				inaccessibleCount: 0,
+			});
 			const wrapper = mountList();
 			await flushPromises();
 
@@ -374,7 +422,10 @@ describe('AgentTriggersList', () => {
 		});
 
 		it('lists the stacked workflows when the count is clicked, and opens one on click', async () => {
-			getAgentWorkflowCallersSpy.mockResolvedValue(makeCallers(4));
+			getAgentWorkflowCallersSpy.mockResolvedValue({
+				workflows: makeCallers(4),
+				inaccessibleCount: 0,
+			});
 			const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
 			const wrapper = mountList();
 			await flushPromises();

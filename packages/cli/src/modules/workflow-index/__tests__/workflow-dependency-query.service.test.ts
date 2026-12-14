@@ -55,9 +55,24 @@ describe('WorkflowDependencyQueryService', () => {
 
 			const result = await service.getWorkflowsCallingAgent(user, 'agent-1');
 
-			expect(result).toEqual([
-				{ workflowId: 'wf-2', workflowName: 'Weekly digest', published: false },
+			expect(result).toEqual({
+				workflows: [{ workflowId: 'wf-2', workflowName: 'Weekly digest', published: false }],
+				inaccessibleCount: 1,
+			});
+		});
+
+		it('counts the callers the user cannot read without returning them', async () => {
+			dependencyRepository.findWorkflowsCallingAgent.mockResolvedValue([
+				{ workflowId: 'wf-1', workflowName: 'Secret 1', published: true },
+				{ workflowId: 'wf-2', workflowName: 'Secret 2', published: true },
+				{ workflowId: 'wf-3', workflowName: 'Secret 3', published: false },
+				{ workflowId: 'wf-4', workflowName: 'Secret 4', published: true },
 			]);
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
+
+			const result = await service.getWorkflowsCallingAgent(user, 'agent-1');
+
+			expect(result).toEqual({ workflows: [], inaccessibleCount: 4 });
 		});
 	});
 
