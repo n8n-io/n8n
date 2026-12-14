@@ -74,6 +74,6 @@ export class OAuthServerLocalAuthorizationServer extends LocalAuthorizationServe
 
 	/** Revocation deletes the row; the JWT itself stays verifiable until `exp`. */
 	async isAccessTokenActive(token: string): Promise<boolean> {
-		return await this.accessTokens.isActive(token);
+		return await this.accessTokens.isActive(token, {});
 	}
 }

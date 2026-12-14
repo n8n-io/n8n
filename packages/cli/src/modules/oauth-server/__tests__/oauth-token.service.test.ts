@@ -547,7 +547,7 @@ describe('OAuthTokenService', () => {
 				userId,
 			});
 
-			accessTokenRepository.findOne.mockResolvedValue(accessTokenRecord);
+			accessTokenRepository.findByToken.mockResolvedValue(accessTokenRecord);
 
 			const result = await service.verifyAccessToken(accessToken);
 
@@ -587,7 +587,7 @@ describe('OAuthTokenService', () => {
 				audience,
 			);
 
-			accessTokenRepository.findOne.mockResolvedValue(
+			accessTokenRepository.findByToken.mockResolvedValue(
 				mock<AccessToken>({
 					token: canonicalAudienceToken,
 					clientId: 'client-456',
@@ -612,7 +612,7 @@ describe('OAuthTokenService', () => {
 				'mcp-server-api',
 			);
 
-			accessTokenRepository.findOne.mockResolvedValue(
+			accessTokenRepository.findByToken.mockResolvedValue(
 				mock<AccessToken>({
 					token: legacyAudienceToken,
 					clientId: 'client-456',
@@ -632,7 +632,7 @@ describe('OAuthTokenService', () => {
 			const userId = 'user-123';
 			const clientId = 'client-456';
 			const legacyToken = signLegacyHmac({ sub: userId, client_id: clientId }, 'mcp-server-api');
-			accessTokenRepository.findOne.mockResolvedValue(
+			accessTokenRepository.findByToken.mockResolvedValue(
 				mock<AccessToken>({ token: legacyToken, clientId, userId }),
 			);
 
@@ -646,7 +646,7 @@ describe('OAuthTokenService', () => {
 			const userId = 'user-123';
 			const clientId = 'client-456';
 			const urlToken = signLegacyHmac({ sub: userId, client_id: clientId }, TEST_RESOURCE_URL);
-			accessTokenRepository.findOne.mockResolvedValue(
+			accessTokenRepository.findByToken.mockResolvedValue(
 				mock<AccessToken>({ token: urlToken, clientId, userId }),
 			);
 
@@ -661,7 +661,7 @@ describe('OAuthTokenService', () => {
 			const clientId = 'client-456';
 			const { accessToken } = service.generateTokenPair(userId, clientId, undefined, []);
 
-			accessTokenRepository.findOne.mockResolvedValue(null);
+			accessTokenRepository.findByToken.mockResolvedValue(null);
 
 			await expect(service.verifyAccessToken(accessToken)).rejects.toThrow(
 				'Access Token Not Found in Database',
@@ -672,7 +672,9 @@ describe('OAuthTokenService', () => {
 	describe('verifyOAuthAccessToken', () => {
 		it('requires an active user for a stored access token', async () => {
 			const { accessToken } = service.generateTokenPair('user-123', 'client-123', undefined, []);
-			accessTokenRepository.findOne.mockResolvedValue(mock<AccessToken>({ token: accessToken }));
+			accessTokenRepository.findByToken.mockResolvedValue(
+				mock<AccessToken>({ token: accessToken }),
+			);
 			userRepository.findOne.mockResolvedValueOnce(mock<User>({ id: 'user-123', disabled: true }));
 			await expect(service.verifyOAuthAccessToken(accessToken)).resolves.toEqual({
 				user: null,
@@ -693,7 +695,7 @@ describe('OAuthTokenService', () => {
 
 			const user = mock<User>({ id: userId, disabled: false });
 
-			accessTokenRepository.findOne.mockResolvedValue(accessTokenRecord);
+			accessTokenRepository.findByToken.mockResolvedValue(accessTokenRecord);
 			userRepository.findOne.mockResolvedValue(user);
 
 			const result = await service.verifyOAuthAccessToken(accessToken);
@@ -726,7 +728,7 @@ describe('OAuthTokenService', () => {
 				userId,
 			});
 
-			accessTokenRepository.findOne.mockResolvedValue(accessTokenRecord);
+			accessTokenRepository.findByToken.mockResolvedValue(accessTokenRecord);
 			userRepository.findOne.mockResolvedValue(null);
 
 			const result = await service.verifyOAuthAccessToken(accessToken);
@@ -757,17 +759,21 @@ describe('OAuthTokenService', () => {
 			const token = 'access-token-123';
 			const clientId = 'client-456';
 
-			accessTokenRepository.delete.mockResolvedValue({ affected: 1 } as any);
+			accessTokenRepository.deleteByTokenAndClient.mockResolvedValue(true);
 
 			const result = await service.revokeAccessToken(token, clientId);
 
 			expect(result).toBe(true);
-			expect(accessTokenRepository.delete).toHaveBeenCalledWith({ token, clientId });
+			expect(accessTokenRepository.deleteByTokenAndClient).toHaveBeenCalledWith(
+				token,
+				clientId,
+				{},
+			);
 			expect(logger.info).toHaveBeenCalledWith('Access token revoked', { clientId });
 		});
 
 		it('should return false when token not found', async () => {
-			accessTokenRepository.delete.mockResolvedValue({ affected: 0 } as any);
+			accessTokenRepository.deleteByTokenAndClient.mockResolvedValue(false);
 
 			const result = await service.revokeAccessToken('nonexistent-token', 'client-456');
 
@@ -780,17 +786,21 @@ describe('OAuthTokenService', () => {
 			const token = 'refresh-token-123';
 			const clientId = 'client-456';
 
-			refreshTokenRepository.delete.mockResolvedValue({ affected: 1 } as any);
+			refreshTokenRepository.deleteByTokenAndClient.mockResolvedValue(true);
 
 			const result = await service.revokeRefreshToken(token, clientId);
 
 			expect(result).toBe(true);
-			expect(refreshTokenRepository.delete).toHaveBeenCalledWith({ token, clientId });
+			expect(refreshTokenRepository.deleteByTokenAndClient).toHaveBeenCalledWith(
+				token,
+				clientId,
+				{},
+			);
 			expect(logger.info).toHaveBeenCalledWith('Refresh token revoked', { clientId });
 		});
 
 		it('should return false when token not found', async () => {
-			refreshTokenRepository.delete.mockResolvedValue({ affected: 0 } as any);
+			refreshTokenRepository.deleteByTokenAndClient.mockResolvedValue(false);
 
 			const result = await service.revokeRefreshToken('nonexistent-token', 'client-456');
 
@@ -967,7 +977,7 @@ describe('OAuthTokenService', () => {
 				{ sub: 'user-123', client_id: 'client-456' },
 				RESOURCE_B_URL,
 			);
-			accessTokenRepository.findOne.mockResolvedValue(
+			accessTokenRepository.findByToken.mockResolvedValue(
 				mock<AccessToken>({ token: tokenForResourceB, clientId: 'client-456', userId: 'user-123' }),
 			);
 
@@ -981,7 +991,7 @@ describe('OAuthTokenService', () => {
 				{ sub: 'user-123', client_id: 'client-456' },
 				LEGACY_AUDIENCE,
 			);
-			accessTokenRepository.findOne.mockResolvedValue(
+			accessTokenRepository.findByToken.mockResolvedValue(
 				mock<AccessToken>({ token: legacyToken, clientId: 'client-456', userId: 'user-123' }),
 			);
 
@@ -1050,7 +1060,7 @@ describe('OAuthTokenService', () => {
 				{ sub: 'user-123', client_id: 'client-456' },
 				TEST_RESOURCE_URL,
 			);
-			accessTokenRepository.findOne.mockResolvedValue(
+			accessTokenRepository.findByToken.mockResolvedValue(
 				mock<AccessToken>({ token: legacyToken, clientId: 'client-456', userId: 'user-123' }),
 			);
 
@@ -1063,7 +1073,7 @@ describe('OAuthTokenService', () => {
 			const { accessToken } = scopedService.generateTokenPair('user-123', 'client-456', undefined, [
 				'workflow:read',
 			]);
-			accessTokenRepository.findOne.mockResolvedValue(
+			accessTokenRepository.findByToken.mockResolvedValue(
 				mock<AccessToken>({ token: accessToken, clientId: 'client-456', userId: 'user-123' }),
 			);
 
@@ -1079,7 +1089,7 @@ describe('OAuthTokenService', () => {
 				undefined,
 				[],
 			);
-			accessTokenRepository.findOne.mockResolvedValue(
+			accessTokenRepository.findByToken.mockResolvedValue(
 				mock<AccessToken>({ token: accessToken, clientId: 'client-456', userId: 'user-123' }),
 			);
 
@@ -1092,7 +1102,7 @@ describe('OAuthTokenService', () => {
 			const { accessToken } = scopedService.generateTokenPair('user-123', 'client-456', undefined, [
 				'workflow:read',
 			]);
-			accessTokenRepository.findOne.mockResolvedValue(
+			accessTokenRepository.findByToken.mockResolvedValue(
 				mock<AccessToken>({ token: accessToken, clientId: 'client-456', userId: 'user-123' }),
 			);
 			userRepository.findOne.mockResolvedValue(mock<User>({ id: 'user-123', disabled: false }));
@@ -1148,7 +1158,7 @@ describe('OAuthTokenService', () => {
 			['the legacy audience', LEGACY_AUDIENCE],
 		])('should accept a token whose aud is %s', async (_, audience) => {
 			const token = signLegacyHmac({ sub: 'user-123', client_id: 'client-456' }, audience);
-			accessTokenRepository.findOne.mockResolvedValue(
+			accessTokenRepository.findByToken.mockResolvedValue(
 				mock<AccessToken>({ token, clientId: 'client-456', userId: 'user-123' }),
 			);
 
@@ -1203,7 +1213,7 @@ describe('OAuthTokenService', () => {
 		};
 
 		const storeToken = (token: string) => {
-			accessTokenRepository.findOne.mockResolvedValue(
+			accessTokenRepository.findByToken.mockResolvedValue(
 				mock<AccessToken>({ token, clientId: CLIENT_ID, userId: USER_ID }),
 			);
 		};

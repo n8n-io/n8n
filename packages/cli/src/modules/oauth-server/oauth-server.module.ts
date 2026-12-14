@@ -30,7 +30,7 @@ export class OAuthServerModule implements ModuleInterface {
 		});
 
 		if (instanceType === 'main') {
-			await grants.deleteGrantsForDisabledUsers().catch((error: unknown) => {
+			await grants.deleteGrantsForDisabledUsers({}).catch((error: unknown) => {
 				Container.get(Logger).error('Failed to clean up OAuth grants for disabled users', {
 					error,
 				});
