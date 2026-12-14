@@ -444,9 +444,12 @@ describe('LeaseKindSync', () => {
 			expect(metrics.recordSyncRound).toHaveBeenCalledWith(KIND, 'failed');
 		});
 
-		it('records no rows when the transaction fails after the writes', async () => {
+		it('records no rows when the commit fails after the transaction body', async () => {
 			source.listDesired.mockResolvedValue([spec('a')]);
-			kinds.releaseSyncLock.mockRejectedValue(new Error('commit failed'));
+			txRunner.run.mockImplementationOnce(async (_ctx, work) => {
+				await work(txCtx);
+				throw new Error('commit failed');
+			});
 
 			await expect(sync.syncKeys(['a'])).rejects.toThrow('commit failed');
 
