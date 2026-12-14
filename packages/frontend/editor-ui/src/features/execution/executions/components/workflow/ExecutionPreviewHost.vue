@@ -1,6 +1,8 @@
 <script lang="ts" setup>
 import { computed, nextTick, onMounted, onUnmounted, provide, watch } from 'vue';
 import { deepCopy } from 'n8n-workflow';
+import { POLICY_VIOLATION_KIND, POLICY_VIOLATION_SUBJECT_TYPE } from '@n8n/api-types';
+import { getPolicyViolations } from '@n8n/frontend-module-type-availability-policies';
 import { useI18n } from '@n8n/i18n';
 import { N8nIcon, N8nSpinner, N8nText } from '@n8n/design-system';
 import NodeView from '@/app/views/NodeView.vue';
@@ -36,6 +38,27 @@ provide(
 const preview = useExecutionPreviewDocument({ executionId: () => props.executionId });
 provide(WorkflowDocumentStoreKey, preview.documentStore);
 
+// A run that a policy refused names the types it was blocked for. Every other restricted type
+// is a restriction of the current policy that the run may never have met.
+const pastRun = computed(() => {
+	const violations = getPolicyViolations(preview.execution.value?.data?.resultData.error) ?? [];
+	const subjectsOf = (kind: string, subjectType: string) =>
+		violations
+			.filter((violation) => violation.kind === kind && violation.subjectType === subjectType)
+			.flatMap(({ subject }) => (subject ? [subject] : []));
+
+	return {
+		blockedNodeTypes: subjectsOf(
+			POLICY_VIOLATION_KIND.nodeTypeUnavailable,
+			POLICY_VIOLATION_SUBJECT_TYPE.nodeType,
+		),
+		blockedCredentialTypes: subjectsOf(
+			POLICY_VIOLATION_KIND.credentialTypeUnavailable,
+			POLICY_VIOLATION_SUBJECT_TYPE.credentialType,
+		),
+	};
+});
+
 // Mirrors the old iframe knobs: the preview is always read-only, AI editing
 // affordances are superseded, and execution result toasts are owned by the
 // preview itself (the loader surfaces failed-execution toasts on open).
@@ -49,6 +72,7 @@ provide(
 		executionErrorToasts: false,
 		// Keep groups collapsed but surface the ones that contain a failed node.
 		expandGroups: 'errored',
+		pastRun: pastRun.value,
 	})),
 );
 
