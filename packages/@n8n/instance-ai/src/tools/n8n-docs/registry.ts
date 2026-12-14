@@ -14,6 +14,8 @@ const REGISTRY_MAX_BYTES = 1_000_000;
 const MAX_INDEX_FILES = 20;
 /** One deadline for all sub-indexes, so a chain of slow levels cannot add up. */
 const SUB_INDEXES_TIMEOUT_MS = 30_000;
+/** A load that missed a sub-index is tried again after this long, not after the full cache time. */
+const INCOMPLETE_REGISTRY_RETRY_MS = 30_000;
 
 export interface N8nDocsRegistryEntry {
 	title: string;
@@ -279,8 +281,9 @@ async function fetchRegistry(abortSignal?: AbortSignal): Promise<ParsedN8nDocsRe
 		throw new Error('n8n docs registry was empty');
 	}
 	registryIncomplete = !complete;
-	// Both outcomes wait a full TTL before the next load, so a sub-index that stays down is not refetched on every call.
-	registryFetchedAtMs = Date.now();
+	// An incomplete load is tried again sooner, but not on every call while a sub-index stays down.
+	registryFetchedAtMs =
+		Date.now() - (complete ? 0 : REGISTRY_CACHE_TTL_MS - INCOMPLETE_REGISTRY_RETRY_MS);
 	// A brief sub-index failure should not drop pages that an earlier load found.
 	if (!complete && registryCache && registryCache.entries.length >= registry.entries.length) {
 		return registryCache;

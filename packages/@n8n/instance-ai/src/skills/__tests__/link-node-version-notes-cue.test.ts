@@ -82,4 +82,14 @@ describe('link-node-version-notes cue', () => {
 		expect(ids).toContain('cue:workflow-builder:keep-node-ids-and-layout');
 		expect(ids).not.toContain(CUE_ID);
 	});
+
+	it.each([
+		'Switch the HTTP node to another URL',
+		'Move the Set node to another branch',
+		'Update the Notion page and switch the status',
+	])('is not given for "%s"', async (request) => {
+		const entries = await cuesFor(request);
+
+		expect(entries.map(({ id }) => id)).not.toContain(CUE_ID);
+	});
 });

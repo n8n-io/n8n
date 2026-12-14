@@ -220,6 +220,29 @@ describe('n8n-docs tool', () => {
 			expect(fetchMock).toHaveBeenCalledTimes(fetchesAfterRefresh);
 		});
 
+		it('loads the index again soon after a nested index failed on the first load', async () => {
+			vi.useFakeTimers();
+			vi.setSystemTime(new Date('2026-12-14T08:00:00.000Z'));
+			stubFetchWithMap({ [N8N_DOCS_REGISTRY_URL]: ROOT_INDEX });
+			const tool = createN8nDocsTool(createMockContext());
+			await executeTool<N8nDocsToolResult>(tool, { action: 'search', query: 'kafka' });
+
+			vi.setSystemTime(new Date('2026-12-14T08:01:00.000Z'));
+			stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: ROOT_INDEX,
+				[NODES_INDEX_URL]: NODES_INDEX,
+				[APP_NODES_INDEX_URL]: APP_NODES_INDEX,
+			});
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				nodeType: 'n8n-nodes-base.kafka',
+			});
+
+			expect(result.matches?.[0].url).toBe(
+				'https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.kafka/',
+			);
+		});
+
 		it('keeps the pages it has when a nested index fails to load', async () => {
 			stubFetchWithMap({ [N8N_DOCS_REGISTRY_URL]: ROOT_INDEX });
 			const tool = createN8nDocsTool(createMockContext());
