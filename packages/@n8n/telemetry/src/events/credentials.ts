@@ -85,7 +85,7 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 			node_type: z.string(),
 			action: z.enum(['try_model', 'compare_models', 'dismiss', 'switch_back']),
 			suggested_node_type: z.string().optional(),
-			/** The model of the suggested node, for example `qwen-plus`. */
+			/** The model of the suggested node, for example `qwen4-max`. */
 			suggested_model: z.string().optional(),
 			/** How much less the suggested model costs than the current one at list prices, in percent. */
 			savings_percent: z.number().optional(),

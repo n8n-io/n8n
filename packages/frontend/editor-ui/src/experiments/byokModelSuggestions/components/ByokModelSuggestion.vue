@@ -68,13 +68,10 @@ const canSuggest = computed(
 );
 
 watch(
-	canSuggest,
-	(can) => {
+	[canSuggest, currentCatalogIds],
+	([can]) => {
 		if (!can) return;
-		void store.loadPrices([
-			...currentCatalogIds.value,
-			...availableModels.value.flatMap((model) => model.candidates.map((c) => c.catalogId)),
-		]);
+		void store.loadPrices(currentCatalogIds.value);
 	},
 	{ immediate: true },
 );

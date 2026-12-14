@@ -15,8 +15,8 @@ export interface SuggestedModelCandidate {
 	model: string;
 	/** Shown in the button label and the toast. */
 	label: string;
-	/** The id of the model in the models.dev catalog, which has its list price. */
-	catalogId: string;
+	/** The Gateway credits price, in USD per million tokens. */
+	price: AiGatewayModelPrice;
 }
 
 export interface SuggestedModel {
@@ -28,22 +28,28 @@ export interface SuggestedModel {
 	candidates: SuggestedModelCandidate[];
 }
 
-/** Lower-cost chat models that Gateway credits serve. */
+/**
+ * Lower-cost chat models that Gateway credits serve. The prices are the Gateway
+ * prices (the fallback pricing of the AI Gateway), because the user pays these
+ * prices on Gateway credits. They can be different from the models.dev list prices.
+ */
 export const SUGGESTED_MODELS: SuggestedModel[] = [
 	{
 		label: 'Kimi',
 		nodeType: '@n8n/n8n-nodes-langchain.lmChatMoonshot',
 		credentialType: 'moonshotApi',
-		candidates: [{ model: 'kimi-k2.6', label: 'Kimi K2.6', catalogId: 'moonshotai/kimi-k2.6' }],
+		candidates: [
+			{ model: 'kimi-k3.1-pro', label: 'Kimi K3.1 Pro', price: { input: 2, output: 10 } },
+			{ model: 'kimi-k2.6', label: 'Kimi K2.6', price: { input: 0.95, output: 4 } },
+		],
 	},
 	{
 		label: 'Qwen',
 		nodeType: '@n8n/n8n-nodes-langchain.lmChatAlibabaCloud',
 		credentialType: 'alibabaCloudApi',
 		candidates: [
-			{ model: 'qwen-max', label: 'Qwen Max', catalogId: 'alibaba/qwen-max' },
-			{ model: 'qwen-plus', label: 'Qwen Plus', catalogId: 'alibaba/qwen-plus' },
-			{ model: 'qwen-flash', label: 'Qwen Flash', catalogId: 'alibaba/qwen-flash' },
+			{ model: 'qwen4-max', label: 'Qwen 4 Max', price: { input: 1.5, output: 4.5 } },
+			{ model: 'qwen3.8-flash', label: 'Qwen 3.8 Flash', price: { input: 0.15, output: 0.47 } },
 		],
 	},
 ];
@@ -116,7 +122,8 @@ export interface ModelOffer {
 
 /**
  * For each suggested model family, the strongest candidate that costs at least
- * {@link MIN_SAVINGS} less than the current model. Without a known current price, nothing.
+ * {@link MIN_SAVINGS} less than the current model. The current price is the models.dev
+ * list price of the current model. Without a known current price, nothing.
  */
 export function getCheaperModelOffers(
 	currentCatalogIds: string[],
@@ -130,9 +137,7 @@ export function getCheaperModelOffers(
 
 	return suggestions.flatMap((suggestion) => {
 		for (const candidate of suggestion.candidates) {
-			const price = prices[candidate.catalogId];
-			if (!price) continue;
-			const savings = 1 - blendedPrice(price) / current;
+			const savings = 1 - blendedPrice(candidate.price) / current;
 			if (savings + EPSILON >= MIN_SAVINGS) {
 				return [{ suggestion, candidate, savingsPercent: Math.floor(savings * 100 + EPSILON) }];
 			}

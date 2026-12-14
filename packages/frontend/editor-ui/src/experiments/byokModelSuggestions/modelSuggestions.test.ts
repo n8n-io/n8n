@@ -10,14 +10,13 @@ import {
 
 // List prices from models.dev, in USD per million tokens.
 const prices = {
+	'openai/gpt-5.5': { input: 5, output: 30 },
 	'openai/gpt-4.1': { input: 2, output: 8 },
 	'openai/gpt-4.1-mini': { input: 0.4, output: 1.6 },
 	'openai/gpt-4o-mini': { input: 0.15, output: 0.6 },
 	'anthropic/claude-haiku-4-5': { input: 1, output: 5 },
-	'moonshotai/kimi-k2.6': { input: 0.95, output: 4 },
-	'alibaba/qwen-max': { input: 1.6, output: 6.4 },
-	'alibaba/qwen-plus': { input: 0.4, output: 1.2 },
-	'alibaba/qwen-flash': { input: 0.05, output: 0.4 },
+	// Blended 2.8125: Qwen 4 Max (2.25) costs exactly 20% less.
+	'openai/exactly-20': { input: 2.8125, output: 2.8125 },
 };
 
 function offersFor(currentId: string) {
@@ -77,30 +76,40 @@ describe('modelSuggestions', () => {
 	});
 
 	it('suggests the strongest model of each family that saves at least 20%', () => {
-		// GPT-4.1 costs 3.50: Kimi K2.6 (1.71) and Qwen Max (2.80) both save enough.
-		expect(offersFor('openai/gpt-4.1')).toEqual(['kimi-k2.6 51%', 'qwen-max 20%']);
-		// Claude Haiku 4.5 costs 2.00: Kimi saves only 14%, and Qwen Max costs more, so Qwen Plus.
-		expect(offersFor('anthropic/claude-haiku-4-5')).toEqual(['qwen-plus 70%']);
+		// GPT-5.5 costs 11.25: Kimi K3.1 Pro (4.00) and Qwen 4 Max (2.25) save enough.
+		expect(offersFor('openai/gpt-5.5')).toEqual(['kimi-k3.1-pro 64%', 'qwen4-max 80%']);
+		// GPT-4.1 costs 3.50: Kimi K3.1 Pro costs more, so Kimi K2.6 (1.71).
+		expect(offersFor('openai/gpt-4.1')).toEqual(['kimi-k2.6 51%', 'qwen4-max 35%']);
+		// Claude Haiku 4.5 costs 2.00: Kimi K2.6 saves only 14%, and Qwen 4 Max costs more.
+		expect(offersFor('anthropic/claude-haiku-4-5')).toEqual(['qwen3.8-flash 88%']);
+	});
+
+	it('suggests a model that saves exactly 20%', () => {
+		expect(offersFor('openai/exactly-20')).toEqual(['kimi-k2.6 39%', 'qwen4-max 20%']);
 	});
 
 	it('does not suggest a model that saves less than 20%', () => {
-		// GPT-4.1 mini costs 0.70: Kimi costs more and Qwen Plus saves only 14%.
-		expect(offersFor('openai/gpt-4.1-mini')).toEqual(['qwen-flash 80%']);
-		// GPT-4o mini costs 0.26: only Qwen Flash saves enough.
-		expect(offersFor('openai/gpt-4o-mini')).toEqual(['qwen-flash 47%']);
+		// GPT-4.1 mini costs 0.70: only Qwen 3.8 Flash (0.23) saves enough.
+		expect(offersFor('openai/gpt-4.1-mini')).toEqual(['qwen3.8-flash 67%']);
+		// GPT-4o mini costs 0.26: Qwen 3.8 Flash saves only 12%.
+		expect(offersFor('openai/gpt-4o-mini')).toEqual([]);
 	});
 
 	it('suggests nothing when the price of the current model is not known', () => {
 		expect(offersFor('openai/gpt-unknown')).toEqual([]);
 		expect(getCheaperModelOffers([], SUGGESTED_MODELS, prices)).toEqual([]);
+		expect(
+			getCheaperModelOffers(['openai/gpt-4.1'], SUGGESTED_MODELS, { 'openai/gpt-4.1': null }),
+		).toEqual([]);
 	});
 
-	it('skips a candidate whose price is not known', () => {
-		const { 'moonshotai/kimi-k2.6': _kimi, ...withoutKimi } = prices;
+	it('uses the first current id that has a price', () => {
 		expect(
-			getCheaperModelOffers(['openai/gpt-4.1'], SUGGESTED_MODELS, withoutKimi).map(
-				(offer) => offer.candidate.model,
-			),
-		).toEqual(['qwen-max']);
+			getCheaperModelOffers(
+				['anthropic/claude-haiku-4-5-20251001', 'anthropic/claude-haiku-4-5'],
+				SUGGESTED_MODELS,
+				prices,
+			).map((offer) => offer.candidate.model),
+		).toEqual(['qwen3.8-flash']);
 	});
 });

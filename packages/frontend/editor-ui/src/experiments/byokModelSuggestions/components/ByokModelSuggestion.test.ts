@@ -22,14 +22,9 @@ const getGatewayModelPrices = vi.hoisted(() => vi.fn());
 
 vi.mock('@/features/ai/assistant/assistant.api', () => ({ getGatewayModelPrices }));
 
-// Blended prices: gpt-4.1 3.5, kimi-k2.6 1.71 (51% less), qwen-max 2.8 (20% less).
-const PRICES = {
-	'openai/gpt-4.1': { input: 2, output: 8 },
-	'moonshotai/kimi-k2.6': { input: 0.95, output: 4 },
-	'alibaba/qwen-max': { input: 1.6, output: 6.4 },
-	'alibaba/qwen-plus': { input: 0.4, output: 1.2 },
-	'alibaba/qwen-flash': { input: 0.05, output: 0.4 },
-};
+// The models.dev list price of the current model. GPT-4.1 blended: 3.50.
+// Kimi K2.6 (1.71) saves 51%, Qwen 4 Max (2.25) saves 35%.
+const PRICES = { 'openai/gpt-4.1': { input: 2, output: 8 } };
 
 vi.mock('@n8n/composables/useToast', async (importOriginal) => ({
 	...(await importOriginal<object>()),
@@ -104,12 +99,9 @@ describe('ByokModelSuggestion', () => {
 			'Try Kimi K2.6 · 51% less',
 		);
 		expect(screen.getByTestId('byok-model-suggestion-try-qwen')).toHaveTextContent(
-			'Try Qwen Max · 20% less',
+			'Try Qwen 4 Max · 35% less',
 		);
-		expect(getGatewayModelPrices).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.arrayContaining(['openai/gpt-4.1', 'moonshotai/kimi-k2.6', 'alibaba/qwen-max']),
-		);
+		expect(getGatewayModelPrices).toHaveBeenCalledWith(expect.anything(), ['openai/gpt-4.1']);
 	});
 
 	it('suggests only the models that cost at least 20% less', async () => {
@@ -118,24 +110,18 @@ describe('ByokModelSuggestion', () => {
 			...openAiChatModel,
 			parameters: { model: { __rl: true, mode: 'list', value: 'gpt-4.1-mini' } },
 		};
-		getGatewayModelPrices.mockResolvedValue({
-			...PRICES,
-			'openai/gpt-4.1-mini': { input: 0.4, output: 1.6 },
-		});
+		getGatewayModelPrices.mockResolvedValue({ 'openai/gpt-4.1-mini': { input: 0.4, output: 1.6 } });
 		renderComponent({ props: { node } });
 
 		expect(await screen.findByTestId('byok-model-suggestion-try-qwen')).toHaveTextContent(
-			'Try Qwen Flash · 80% less',
+			'Try Qwen 3.8 Flash · 67% less',
 		);
 		expect(screen.queryByTestId('byok-model-suggestion-try-kimi')).not.toBeInTheDocument();
 	});
 
 	it('shows nothing when no model costs at least 20% less', async () => {
 		setVariant('variant');
-		getGatewayModelPrices.mockResolvedValue({
-			...PRICES,
-			'openai/gpt-4.1': { input: 0.04, output: 0.1 },
-		});
+		getGatewayModelPrices.mockResolvedValue({ 'openai/gpt-4.1': { input: 0.1, output: 0.4 } });
 		renderComponent({ props: { node: openAiChatModel } });
 
 		await vi.waitFor(() => expect(getGatewayModelPrices).toHaveBeenCalled());
