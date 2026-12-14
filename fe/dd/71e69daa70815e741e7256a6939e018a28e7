@@ -1,0 +1,21 @@
+packages/cli/src/scheduling/system-tasks/__tests__/system-task-run-observer.test.ts
+  s_6f12f55115dd86::t_76d13e9d7ada52 107,136
+packages/cli/src/scheduling/system-tasks/system-task-run-observer.ts
+  s_6f12f55115dd86::t_c1a67ed1c5f9e4 64-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fedd71e69daa70815e741e7256a6939e018a28e7",
+  "prompts": {},
+  "sessions": {
+    "s_6f12f55115dd86": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "db350ca3-bcdb-41ff-a001-dc5132128abc",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Jani Jez <jani.jez@n8n.io>"
+    }
+  }
+}

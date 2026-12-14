@@ -1,0 +1,29 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_4a494bfdece475::t_bdca855aba37bc 12598-12599
+packages/modules/promotions/frontend/src/components/preview/PromotionBlockers.vue
+  s_4a494bfdece475::t_1f9851f447f6cc 30,300-303,315-316,319,418,424,427,430,479-486,489-493,495-497,499-503,510,543-545,782,801-802,807-808,810-817,823,831
+packages/modules/promotions/frontend/src/promotionOperation.test.ts
+  s_4a494bfdece475::t_3c53db2bcafbd9 20,314-315,317-322
+packages/modules/promotions/frontend/src/promotionOperation.ts
+  s_4a494bfdece475::t_b81722c02b664f 146-149
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_4a494bfdece475::t_0d4b290937a2cc 1751-1754,1758-1762,1764-1766,1768-1784,1789,1794,1902,1911,1922,1951-1952,1955-1957,1959-1961,1972,2026,2037-2038,2056,2062,2075,2097-2098,2100-2105,2148-2150,2156,2166,2170,2432-2434,2436
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  s_4a494bfdece475::t_59972103a64d76 42,393-394
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e4510158449ac74f51831fd1b20b798fbf38afff",
+  "prompts": {},
+  "sessions": {
+    "s_4a494bfdece475": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "64240406-7a90-4cf7-9a1d-31fa1cac357e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

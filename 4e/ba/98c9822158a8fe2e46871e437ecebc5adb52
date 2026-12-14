@@ -1,0 +1,25 @@
+packages/cli/src/services/__tests__/frontend.service.test.ts
+  s_a765e3c3307bcc::t_e44df3e0066a74 5,15,224,226
+packages/cli/src/services/__tests__/api-key-auth.strategy.integration.test.ts
+  s_a765e3c3307bcc::t_e44df3e0066a74 1
+packages/cli/src/public-api/index.ts
+  s_a765e3c3307bcc::t_e44df3e0066a74 17-18,216-224
+packages/cli/src/modules/instance-ai/instance-ai.adapter.service.ts
+  s_a765e3c3307bcc::t_31303fa20a08d0 1174,1176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4eba98c9822158a8fe2e46871e437ecebc5adb52",
+  "prompts": {},
+  "sessions": {
+    "s_a765e3c3307bcc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "086db117-b649-41d9-b87f-fff1309e4e89",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

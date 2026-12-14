@@ -1,0 +1,28 @@
+packages/@n8n/instance-ai/src/tools/__tests__/workflows.tool.test.ts
+  s_28b15edf0cc952::t_217fcdfa3b2cf1 3351-3352
+packages/@n8n/instance-ai/src/tools/workflows.tool.ts
+  s_28b15edf0cc952::t_cca6a7c7ede080 1495,1499
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/AssistantConfirmationCard.test.ts
+  s_28b15edf0cc952::t_15ed4dd5d40b5e 329
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/InstanceAiConfirmationPanel.test.ts
+  s_28b15edf0cc952::t_bfac6148825d68 27,29,31-33
+  s_28b15edf0cc952::t_d78c2cc5b96475 530,532-534,536-537
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_28b15edf0cc952::t_96be80ee33fca2 9525-9529
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a93362b4e2cb694399ab9ad43c50aa0b47736ef6",
+  "prompts": {},
+  "sessions": {
+    "s_28b15edf0cc952": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "20de9b30-dd91-4e83-a9c7-8d3ce5de6c25",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

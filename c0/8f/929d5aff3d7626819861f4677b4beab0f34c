@@ -1,0 +1,18 @@
+docker/images/n8n/Dockerfile
+  h_8a472ace01776f 52-69,100-104,132-135
+docker/images/n8n/Dockerfile.debian
+  h_8a472ace01776f 72-89,115-119,145-148
+scripts/build-n8n.mjs
+  h_8a472ace01776f 300-301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c08f929d5aff3d7626819861f4677b4beab0f34c",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

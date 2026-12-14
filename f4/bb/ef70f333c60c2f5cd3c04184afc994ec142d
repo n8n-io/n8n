@@ -1,0 +1,23 @@
+packages/@n8n/instance-ai/src/stream/__tests__/assistant-usage.test.ts
+  s_6271067a7170c5::t_2cd325efb56ddf 76,84
+packages/@n8n/instance-ai/src/stream/assistant-usage.ts
+  s_6271067a7170c5::t_15429ce4c4f0dc 15,59-73,207,211
+packages/@n8n/instance-ai/src/tools/custom-mcp-servers.tool.ts
+  s_6271067a7170c5::t_7be704e8aca808 181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f4bbef70f333c60c2f5cd3c04184afc994ec142d",
+  "prompts": {},
+  "sessions": {
+    "s_6271067a7170c5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "176686c7-c99c-43fa-b39c-8624357543a2",
+        "model": "unknown"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

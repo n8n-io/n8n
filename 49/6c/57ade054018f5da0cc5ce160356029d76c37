@@ -1,0 +1,34 @@
+packages/frontend/editor-ui/src/app/components/FocusPanel.vue
+  s_2102adeaac2a4d::t_5066502c28959c 47-51,60-61,135,143,234
+packages/frontend/editor-ui/src/app/components/FocusSidebar.vue
+  s_2102adeaac2a4d::t_5066502c28959c 12-16,30,32,93,211
+packages/frontend/editor-ui/src/app/components/FocusPanel.test.ts
+  s_2102adeaac2a4d::t_5b6769a334cce5 18,47,154,162-166,171-172,175-177,186
+  s_2102adeaac2a4d::t_40e63728b270f7 167-170,173-174,178-181
+  s_2102adeaac2a4d::t_d6cad1d663ac75 182-183
+packages/frontend/editor-ui/src/app/components/FocusSidebar.test.ts
+  s_2102adeaac2a4d::t_5b6769a334cce5 75,201
+packages/frontend/editor-ui/src/app/views/NodeView.vue
+  s_2102adeaac2a4d::t_5066502c28959c 12,47,321-322,2178,2360
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.test.ts
+  s_2102adeaac2a4d::t_9a025fe2afac6e 3593
+packages/frontend/editor-ui/src/app/views/NodeView.test.ts
+  s_2102adeaac2a4d::t_557b5d2d0c2c1f 242-245,254,276-279,300-313
+  s_2102adeaac2a4d::t_12b4beef10fd69 314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "496c57ade054018f5da0cc5ce160356029d76c37",
+  "prompts": {},
+  "sessions": {
+    "s_2102adeaac2a4d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f00699a8-d26a-442d-8d66-e2d3a621d20e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

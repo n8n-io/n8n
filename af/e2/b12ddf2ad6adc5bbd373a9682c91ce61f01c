@@ -1,0 +1,9 @@
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  ai_agent 74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "afe2b12ddf2ad6adc5bbd373a9682c91ce61f01c",
+  "prompts": {}
+}

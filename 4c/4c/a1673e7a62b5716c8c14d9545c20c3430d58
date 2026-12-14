@@ -1,0 +1,19 @@
+packages/packaging/recipes/code-runtime/Dockerfile
+  s_ddf912a0c3cba6::t_70d8d2c369bc66 2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "4c4ca1673e7a62b5716c8c14d9545c20c3430d58",
+  "prompts": {},
+  "sessions": {
+    "s_ddf912a0c3cba6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f7360bff-291d-4623-97be-49c945644dfb",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

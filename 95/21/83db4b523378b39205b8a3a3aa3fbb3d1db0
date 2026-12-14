@@ -1,0 +1,26 @@
+packages/cli/src/modules/mcp/tools/workflow-builder/credentials-auto-assign.ts
+  s_31a8d2914b9e9a::t_f58356788a5ec9 367-368
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/resolve-credentials.test.ts
+  s_31a8d2914b9e9a::t_814d6e08a5f96c 902-919,921-937
+  s_31a8d2914b9e9a::t_d6b521a3a4f0d6 920
+packages/cli/src/modules/mcp/__tests__/credentials-auto-assign.test.ts
+  s_31a8d2914b9e9a::t_7b1abbb4c0608f 493-499,501,506
+packages/@n8n/instance-ai/src/tools/workflows/resolve-credentials.ts
+  s_31a8d2914b9e9a::t_4e3e13b94b3de2 338-340,345-346,354-356,359-361,393-395,402
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "952183db4b523378b39205b8a3a3aa3fbb3d1db0",
+  "prompts": {},
+  "sessions": {
+    "s_31a8d2914b9e9a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fe5ddc9d-548c-49e5-82a2-2fe8f3659bcf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

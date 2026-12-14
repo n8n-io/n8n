@@ -1,0 +1,25 @@
+packages/@n8n/config/src/configs/__tests__/expression-engine.config.test.ts
+  s_93fa7367258c75::t_ccc0dd9cc3b530 33-36,42-45
+packages/@n8n/config/src/configs/expression-engine.config.ts
+  s_93fa7367258c75::t_ccc0dd9cc3b530 108-110,113
+packages/@n8n/config/test/config.test.ts
+  s_93fa7367258c75::t_ccc0dd9cc3b530 750
+packages/@n8n/expression-runtime/README.md
+  s_93fa7367258c75::t_ccc0dd9cc3b530 209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "23c6b142d08e9b68ad658536917f681bf111ca79",
+  "prompts": {},
+  "sessions": {
+    "s_93fa7367258c75": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3cae126e-57d1-4cd9-a1ba-3863166433b8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

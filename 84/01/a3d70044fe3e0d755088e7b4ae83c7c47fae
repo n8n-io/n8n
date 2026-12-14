@@ -1,0 +1,23 @@
+packages/frontend/@n8n/design-system/src/v2/components/Form/FormSection.vue
+  s_ca75ae405f4199::t_95053871353424 48-49,55-56
+packages/frontend/@n8n/design-system/src/v2/components/Form/Form.stories.ts
+  s_ca75ae405f4199::t_2ceca4dd08e805 8,37,48,51-57,59-78
+  s_ca75ae405f4199::t_e94e43c2c8e947 49
+  s_ca75ae405f4199::t_8baa3f8756ec09 50,58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8401a3d70044fe3e0d755088e7b4ae83c7c47fae",
+  "prompts": {},
+  "sessions": {
+    "s_ca75ae405f4199": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a23187-fc61-7089-872d-26a14a55d5a6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

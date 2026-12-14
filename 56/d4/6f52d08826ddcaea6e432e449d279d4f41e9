@@ -1,0 +1,143 @@
+packages/@n8n/typescript-config/tsconfig.frontend-module.json
+  s_29d95df604872c::t_7b1d15f627919f 52-65
+packages/frontend/@n8n/frontend-module-sdk/tsconfig.json
+  s_29d95df604872c::t_7b1d15f627919f 12-25
+  s_29d95df604872c::t_ef8d086eb72b8f 28-29
+  s_29d95df604872c::t_63b9a89dd79b82 7,30
+packages/modules/insights/frontend/tsconfig.json
+  s_29d95df604872c::t_043d56e22b53ad 22-26
+  s_29d95df604872c::t_dc10a1133a8f40 14,17-21,27-32
+packages/frontend/@n8n/design-system/src/components/N8nRadioGroup/RadioGroupItem.types.ts
+  s_29d95df604872c::t_171114708c0c30 17
+packages/frontend/editor-ui/src/features/core/folders/components/ProjectBreadcrumb.vue
+  s_29d95df604872c::t_5788b09cc0eced 102
+packages/frontend/@n8n/composables/tsconfig.json
+  s_29d95df604872c::t_7b1d15f627919f 7-22
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.stories.ts
+  s_29d95df604872c::t_6b77f7989dea7c 16
+packages/frontend/@n8n/design-system/src/components/N8nContextMenu/ContextMenu.stories.ts
+  s_29d95df604872c::t_9ebf15f255e8f6 13
+packages/modules/self-healing/frontend/tsconfig.json
+  s_29d95df604872c::t_63b9a89dd79b82 8
+  s_29d95df604872c::t_dc10a1133a8f40 10-14,20-25
+  s_29d95df604872c::t_043d56e22b53ad 15-19
+packages/frontend/@n8n/design-system/src/components/N8nMarkdownEditor/MarkdownEditor.vue
+  s_29d95df604872c::t_a4f77023b5e115 93-95
+packages/modules/instance-registry/frontend/tsconfig.json
+  s_29d95df604872c::t_dc10a1133a8f40 10-14,20-25
+  s_29d95df604872c::t_63b9a89dd79b82 8
+  s_29d95df604872c::t_043d56e22b53ad 15-19
+packages/modules/mcp-servers/frontend/tsconfig.json
+  s_29d95df604872c::t_dc10a1133a8f40 10-14,20-25
+  s_29d95df604872c::t_043d56e22b53ad 15-19
+  s_29d95df604872c::t_63b9a89dd79b82 8
+packages/@n8n/mcp-apps/tsconfig.json
+  s_29d95df604872c::t_7b1d15f627919f 15-28
+  s_29d95df604872c::t_d873d73a7d19ca 31-32
+  s_29d95df604872c::t_63b9a89dd79b82 10,33-37
+packages/@n8n/module-cli/src/templates/frontend/tsconfig.json.template
+  s_29d95df604872c::t_043d56e22b53ad 15-19
+  s_29d95df604872c::t_28ba4f9fcf7612 8
+  s_29d95df604872c::t_dc10a1133a8f40 10-14,20-25
+packages/frontend/@n8n/design-system/src/components/N8nAiModelSelectorDropdown/AiModelSelectorDropdown.stories.ts
+  s_29d95df604872c::t_a589a39c9e7126 13
+packages/modules/log-streaming.ee/frontend/tsconfig.json
+  s_29d95df604872c::t_dc10a1133a8f40 10-14,20-25
+  s_29d95df604872c::t_043d56e22b53ad 15-19
+  s_29d95df604872c::t_63b9a89dd79b82 8
+packages/frontend/@n8n/design-system/src/components/N8nActionDropdown/ActionDropdown.stories.ts
+  s_29d95df604872c::t_f62e72eb6dfdcb 8
+packages/modules/apps/frontend/tsconfig.json
+  s_29d95df604872c::t_043d56e22b53ad 15-19
+  s_29d95df604872c::t_63b9a89dd79b82 8
+  s_29d95df604872c::t_dc10a1133a8f40 10-14,20-25
+packages/frontend/@n8n/storybook/tsconfig.app.json
+  s_29d95df604872c::t_4940f9cbc07190 34-35
+  s_29d95df604872c::t_63b9a89dd79b82 9,41-42
+  s_29d95df604872c::t_7b1d15f627919f 18-31
+packages/modules/type-availability-policies/frontend/tsconfig.json
+  s_29d95df604872c::t_043d56e22b53ad 15-19
+  s_29d95df604872c::t_63b9a89dd79b82 8
+  s_29d95df604872c::t_dc10a1133a8f40 10-14,20-25
+packages/modules/otel/frontend/tsconfig.json
+  s_29d95df604872c::t_043d56e22b53ad 15-19
+  s_29d95df604872c::t_63b9a89dd79b82 8
+  s_29d95df604872c::t_dc10a1133a8f40 10-14,20-25
+packages/frontend/editor-ui/src/features/agents/components/AgentSkillInlineShell.vue
+  s_29d95df604872c::t_94437297fed82e 4-15
+packages/frontend/editor-ui/src/features/agents/components/AgentToolGuardrailsSection.vue
+  s_29d95df604872c::t_2541fe91e55736 10
+packages/frontend/@n8n/chat/tsconfig.json
+  s_29d95df604872c::t_7b1d15f627919f 17-30
+packages/modules/html-display-mode/frontend/tsconfig.json
+  s_29d95df604872c::t_dc10a1133a8f40 10-14,20-25
+  s_29d95df604872c::t_043d56e22b53ad 15-19
+  s_29d95df604872c::t_63b9a89dd79b82 8
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/messages/TextMessage.vue
+  s_29d95df604872c::t_f51a9c4775069f 32
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/components/N8nChatAgentCard.vue
+  s_8936adb71e1c2d::t_fe869ffcf0f2af 28-29,40
+packages/frontend/@n8n/design-system/tsconfig.json
+  s_29d95df604872c::t_7b1d15f627919f 12-25
+packages/modules/promotions/frontend/tsconfig.json
+  s_29d95df604872c::t_63b9a89dd79b82 8
+  s_29d95df604872c::t_dc10a1133a8f40 10-14,20-25
+  s_29d95df604872c::t_043d56e22b53ad 15-19
+packages/modules/api-keys/frontend/tsconfig.json
+  s_29d95df604872c::t_63b9a89dd79b82 8
+  s_29d95df604872c::t_dc10a1133a8f40 10-14,20-25
+  s_29d95df604872c::t_043d56e22b53ad 15-19
+packages/frontend/@n8n/frontend-test-utils/tsconfig.json
+  s_29d95df604872c::t_b53f40e4446a3b 18,26-39,44-47
+  s_29d95df604872c::t_d2d9d22d0498f5 48-58
+packages/modules/roles/frontend/tsconfig.json
+  s_29d95df604872c::t_dc10a1133a8f40 10-14,20-25
+  s_29d95df604872c::t_043d56e22b53ad 15-19
+  s_29d95df604872c::t_63b9a89dd79b82 8
+packages/modules/engine-v2/frontend/tsconfig.json
+  s_29d95df604872c::t_043d56e22b53ad 15-19
+  s_29d95df604872c::t_dc10a1133a8f40 10-14,20-25
+  s_29d95df604872c::t_63b9a89dd79b82 8
+packages/frontend/editor-ui/src/features/agents/components/AgentIntegrationCredentialConnection.vue
+  s_29d95df604872c::t_6fb4447a3f6c21 3
+packages/modules/mcp/frontend/tsconfig.json
+  s_29d95df604872c::t_dc10a1133a8f40 10-14,20-25
+  s_29d95df604872c::t_043d56e22b53ad 15-19
+  s_29d95df604872c::t_63b9a89dd79b82 8
+packages/modules/inbox/frontend/tsconfig.json
+  s_29d95df604872c::t_63b9a89dd79b82 8
+  s_29d95df604872c::t_dc10a1133a8f40 10-14,20-25
+  s_29d95df604872c::t_043d56e22b53ad 15-19
+packages/frontend/editor-ui/tsconfig.json
+  s_29d95df604872c::t_5402e9561e7445 99-100
+  s_29d95df604872c::t_63b9a89dd79b82 16,101-106
+  s_29d95df604872c::t_7b1d15f627919f 81-94
+packages/frontend/editor-ui/src/features/credentials/credentialSetupFields.ts
+  s_29d95df604872c::t_5788b09cc0eced 118-119
+packages/frontend/@n8n/design-system/src/components/N8nChatInput/ChatTokenNodeView.vue
+  s_29d95df604872c::t_1e733e2ae1b2b2 20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "56d46f52d08826ddcaea6e432e449d279d4f41e9",
+  "prompts": {},
+  "sessions": {
+    "s_29d95df604872c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "821a1257-3eb8-475b-85ca-00804f3e2d30",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    },
+    "s_8936adb71e1c2d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "55baa970-caee-4f55-9c75-4760db2f6ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,47 @@
+packages/nodes-base/nodes/NextCloud/test/NextCloud.node.test.ts
+  s_69d18b007d0835::t_322885f0ff4cb5 221-222
+  s_69d18b007d0835::t_75966901781bd1 568-570
+  s_69d18b007d0835::t_30331f48dbce45 571-578,580,582,584-592,594,596-600
+packages/nodes-base/nodes/NextCloud/GenericFunctions.ts
+  s_69d18b007d0835::t_2b0f800d99ec5f 89-93,101
+  s_69d18b007d0835::t_515728164b2eec 117,119-120,124
+  s_69d18b007d0835::t_35d7c8139140e7 2,10,79-87,252-309
+  s_69d18b007d0835::t_cc6c704762b731 88
+packages/nodes-base/nodes/NextCloud/test/GenericFunctions.test.ts
+  s_69d18b007d0835::t_ab0b2a86f8e598 593,595-596,604,612
+packages/nodes-base/nodes/NextCloud/__schema__/v1.2.0/folder/create.json
+  s_69d18b007d0835::t_76a5de593d9a91 1-9
+packages/nodes-base/nodes/NextCloud/__schema__/v1.2.0/folder/list.json
+  s_69d18b007d0835::t_76a5de593d9a91 1-24
+packages/nodes-base/nodes/NextCloud/NextCloud.node.ts
+  s_69d18b007d0835::t_784931907d748d 43
+  s_69d18b007d0835::t_9377878a403d69 1476
+  s_69d18b007d0835::t_35d7c8139140e7 34,162-167,415-419,967-970
+packages/nodes-base/nodes/NextCloud/__schema__/v1.2.0/file/download.json
+  s_69d18b007d0835::t_76a5de593d9a91 1-24
+packages/nodes-base/nodes/NextCloud/actions/file/createFromText.operation.ts
+  s_69d18b007d0835::t_35d7c8139140e7 8,189
+packages/nodes-base/nodes/NextCloud/actions/file/update.operation.ts
+  s_69d18b007d0835::t_35d7c8139140e7 1-158,160-162,164,167-170,172,174-219,223-230,238-240,245-260,263-295,310-311,314-329
+packages/nodes-base/nodes/NextCloud/actions/folder/search.operation.ts
+  s_69d18b007d0835::t_35d7c8139140e7 2,13-14,175,189,201,250
+  s_69d18b007d0835::t_cc6c704762b731 187
+packages/nodes-base/nodes/NextCloud/test/update.operation.test.ts
+  s_69d18b007d0835::t_35d7c8139140e7 1-70,72-124,126-128,130-315,401-459,462-465,471-473,475-490,493-554,580-726
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d632cac81202840f0c70a1f7850635c147c53351",
+  "prompts": {},
+  "sessions": {
+    "s_69d18b007d0835": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2742f16a-41df-4d0f-909f-e67f21d45770",
+        "model": "unknown"
+      },
+      "human_author": "Ilfat Mindubaev <ilfat.mindubaev@n8n.io>"
+    }
+  }
+}

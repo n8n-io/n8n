@@ -1,0 +1,43 @@
+packages/nodes-base/nodes/MySql/test/v2/runQueries.test.ts
+  s_791270d9bd6194::t_13decca19ddfa3 543-546
+  s_791270d9bd6194::t_c1108653738ded 575,1011-1014
+  s_791270d9bd6194::t_7c550652ae8bd9 667-693,697,732-747,773,785-801,990-991,993-994,997-1010,1015-1018
+  s_791270d9bd6194::t_677287d67b95e4 753
+  s_791270d9bd6194::t_ed97dd8c6f074e 511-512,514-525
+  s_791270d9bd6194::t_0793bf83e8f290 526-542,569-572,748-749,751-752,754,761-764,766-768
+  s_791270d9bd6194::t_47341c6de8661b 1019
+packages/nodes-base/nodes/MySql/test/v2/utils.test.ts
+  s_791270d9bd6194::t_9d0fb374a1fa57 190
+  s_791270d9bd6194::t_1bbd194bd77d67 186-189,191-203
+packages/nodes-base/nodes/MySql/v2/helpers/utils.ts
+  s_791270d9bd6194::t_21b14a328980b6 239,243-244,406-407,409,412
+  s_791270d9bd6194::t_f73ad925b3742f 413
+  s_791270d9bd6194::t_13decca19ddfa3 414-415,440-460,473
+  s_791270d9bd6194::t_d8ffea5bc4aa31 398
+  s_791270d9bd6194::t_af35ad2f49b997 234-235,237-238,245-252,260
+  s_791270d9bd6194::t_e6838bb9b939ca 236,549
+  s_791270d9bd6194::t_26147e41f07846 495,502-504,506
+  s_791270d9bd6194::t_0793bf83e8f290 240-242
+  s_791270d9bd6194::t_c4002034a8334f 438,464
+  s_791270d9bd6194::t_5df53761a23637 91-93,95,189
+  s_791270d9bd6194::t_c1108653738ded 186-187
+  s_791270d9bd6194::t_7d4a3fe805b8f1 395-396,465-467,470-472,474
+  s_791270d9bd6194::t_97e3e3c03b06a6 280-283
+  s_791270d9bd6194::t_b23a7b9ecc9245 439
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2d311351954fb88d2fafc9c385572807445bee65",
+  "prompts": {},
+  "sessions": {
+    "s_791270d9bd6194": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "63540b67-b65e-495e-8860-48880306d98d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

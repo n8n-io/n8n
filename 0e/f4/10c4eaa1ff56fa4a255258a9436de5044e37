@@ -1,0 +1,18 @@
+packages/@n8n/db/src/repositories/auth-identity.repository.ts
+  h_52a137d26d774c 13-20
+packages/cli/src/sso.ee/saml/saml-helpers.ts
+  h_52a137d26d774c 107-109,111-121,171-176
+packages/cli/test/integration/evaluation/test-runs.api.test.ts
+  h_52a137d26d774c 94-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0ef410c4eaa1ff56fa4a255258a9436de5044e37",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

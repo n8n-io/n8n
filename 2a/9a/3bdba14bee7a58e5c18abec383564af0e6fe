@@ -1,0 +1,30 @@
+packages/@n8n/api-types/src/dto/workflows/__tests__/list-workflows-query.dto.test.ts
+  s_0b65bdb5fd8081::t_cb269da056bada 13,17-20,22-24,26-28
+packages/cli/test/integration/public-api/workflows.test.ts
+  s_0b65bdb5fd8081::t_9bfac1a1332787 381,394,396-399,401,403-407,410,417,426,437-438
+packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts
+  s_0b65bdb5fd8081::t_3dee1f2c7e0d7b 273
+packages/@n8n/api-types/src/dto/workflows/list-workflows-query.dto.ts
+  s_0b65bdb5fd8081::t_c26f0840883546 14
+  s_0b65bdb5fd8081::t_dd30766a707f08 5
+packages/@n8n/api-types/src/dto/workflows/workflow-public.openapi.ts
+  s_0b65bdb5fd8081::t_51e4902b6fe506 336,338
+packages/cli/src/public-api/v1/handlers/workflows/spec/paths/getWorkflows.generated.yml
+  s_0b65bdb5fd8081::t_08db636458318f 22-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2a9a3bdba14bee7a58e5c18abec383564af0e6fe",
+  "prompts": {},
+  "sessions": {
+    "s_0b65bdb5fd8081": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "f3cfa9e7-fcb7-4b36-a4a4-b35febc02277",
+        "model": "grok-4.7"
+      },
+      "human_author": "Ali Elkhateeb <ali.elkhateeb@n8n.io>"
+    }
+  }
+}
