@@ -30,6 +30,33 @@ describe('TrustedKeyRepository', () => {
 		vi.clearAllMocks();
 	});
 
+	describe('findBySourceAndKid', () => {
+		it('queries TrustedKeyEntity filtered by sourceId and kid and returns the matching key', async () => {
+			const { repository, entityManager } = createFixture();
+			const key = makeKey({ sourceId: 'src-a', kid: 'key-1' });
+			entityManager.findOneBy.mockResolvedValueOnce(key);
+
+			const result = await repository.findBySourceAndKid('src-a', 'key-1', ROOT);
+
+			expect(result).toBe(key);
+			expect(entityManager.findOneBy).toHaveBeenCalledWith(TrustedKeyEntity, {
+				sourceId: 'src-a',
+				kid: 'key-1',
+			});
+		});
+
+		it('returns null when no key matches sourceId and kid', async () => {
+			const { repository, entityManager } = createFixture();
+			entityManager.findOneBy.mockResolvedValueOnce(null);
+
+			await expect(repository.findBySourceAndKid('src-a', 'missing-kid', ROOT)).resolves.toBeNull();
+			expect(entityManager.findOneBy).toHaveBeenCalledWith(TrustedKeyEntity, {
+				sourceId: 'src-a',
+				kid: 'missing-kid',
+			});
+		});
+	});
+
 	describe('findAllByKid', () => {
 		it('queries TrustedKeyEntity filtered by kid and returns matching keys', async () => {
 			const { repository, entityManager } = createFixture();
