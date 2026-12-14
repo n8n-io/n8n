@@ -128,10 +128,9 @@ export class AgentSessionLangSmithExportService {
 			input.user.id,
 			new Set(),
 		);
-		const draft = buildSessionRun(
-			tree,
-			`sessions/${tree.thread.id}`,
-			Boolean(tree.thread.testChat),
+		const draft = withThreadId(
+			buildSessionRun(tree, `sessions/${tree.thread.id}`, Boolean(tree.thread.testChat)),
+			tree.thread.id,
 		);
 		return await this.send(draft, input.user.id, input, { project: MANUAL_EXPORT_PROJECT });
 	}
@@ -166,15 +165,18 @@ export class AgentSessionLangSmithExportService {
 			input.includeChildSession,
 		);
 		const turn = buildTurnRun(detail.thread, execution, children);
-		const draft = {
-			...turn,
-			metadata: {
-				...turn.metadata,
-				// Kept apart from `source`, which says where the turn came from (chat, task, …).
-				traceCollection: true,
-				instanceId: this.instanceSettings.instanceId,
+		const draft = withThreadId(
+			{
+				...turn,
+				metadata: {
+					...turn.metadata,
+					// Kept apart from `source`, which says where the turn came from (chat, task, …).
+					traceCollection: true,
+					instanceId: this.instanceSettings.instanceId,
+				},
 			},
-		};
+			detail.thread.id,
+		);
 		return await this.send(draft, input.tokenSubject, input, {
 			project: COLLECTION_PROJECT,
 			rootTags: [COLLECTION_TAG, `agent:${input.agentId}`],
@@ -451,6 +453,15 @@ function buildTurnRun(
 		isTestChat,
 	);
 	return { ...run, metadata: { ...sessionMetadata(thread, isTestChat), ...run.metadata } };
+}
+
+/** Writes the root `thread_id` on every run of the trace so LangSmith groups turns into a thread. */
+function withThreadId(run: DraftRun, threadId: string): DraftRun {
+	return {
+		...run,
+		metadata: { ...run.metadata, thread_id: threadId },
+		children: run.children.map((child) => withThreadId(child, threadId)),
+	};
 }
 
 function buildExecutionRun(
