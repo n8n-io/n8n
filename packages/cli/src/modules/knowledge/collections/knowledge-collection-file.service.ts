@@ -17,7 +17,11 @@ import { KnowledgeFileStore } from '../files/knowledge-file-store';
 import { KnowledgeFileService } from '../files/knowledge-file.service';
 import { KnowledgeUploadError } from '../files/knowledge-upload.error';
 import { cleanupUploadedTempFiles } from '../files/knowledge-upload.middleware';
-import { toKnowledgeCollectionFileDto, toKnowledgeContentFileName } from '../files/storage-naming';
+import {
+	toKnowledgeCollectionFileDto,
+	toKnowledgeContentFileName,
+	tryKnowledgeContentFileName,
+} from '../files/storage-naming';
 import { KnowledgeConfig } from '../knowledge.config';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
 import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
@@ -317,6 +321,18 @@ export class KnowledgeCollectionFileService {
 							{ fileId: replacedFileId, collectionId },
 							ctx,
 						);
+					}
+
+					// The unique index compares the raw names, so `a.pdf` and `a.txt` from two
+					// requests that passed the first check both get in. The lock makes this check final.
+					const contentFileName = toKnowledgeContentFileName(file.originalname);
+					const collectionFiles = await this.fileRepository.findByCollectionId(collectionId, ctx);
+					if (
+						collectionFiles.some(
+							({ name }) => tryKnowledgeContentFileName(name) === contentFileName,
+						)
+					) {
+						throw this.duplicateFileNameError(file.originalname);
 					}
 
 					return await this.fileRepository.saveUploadedFile(

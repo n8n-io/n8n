@@ -410,14 +410,15 @@ describe('CollectionView', () => {
 		});
 
 		it('asks again and replaces the newer file when another user replaced the file first', async () => {
-			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			await setup({ files: [file('f1', 'Refund policy.pdf'), file('f9', 'Price list.pdf')] });
 			collectionsStore.replaceCollectionFile
 				.mockRejectedValueOnce(notFound())
 				.mockResolvedValueOnce(file('f3', 'Refund policy.pdf'));
+			// The other user replaced the PDF with a text file, which is now at the end of the list.
 			collectionsStore.listCollectionFiles.mockResolvedValue({
-				count: 1,
-				totalSizeBytes: 1,
-				data: [file('f2', 'Refund policy.pdf')],
+				count: 2,
+				totalSizeBytes: 2,
+				data: [file('f9', 'Price list.pdf'), file('f2', 'Refund policy.txt')],
 			});
 			const selected = selectedFile('Refund policy.pdf');
 
@@ -432,8 +433,13 @@ describe('CollectionView', () => {
 				),
 			);
 			expect(openAgentConfirmationModal).toHaveBeenCalledTimes(2);
+			expect(openAgentConfirmationModal).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					description: expect.stringContaining('"Refund policy.txt"'),
+				}),
+			);
 			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
-			await waitFor(() => expect(filePills()).toHaveLength(1));
+			await waitFor(() => expect(pillNames()).toEqual(['Price list.pdf', 'Refund policy.pdf']));
 			expect(showErrorMock).not.toHaveBeenCalled();
 		});
 
@@ -478,6 +484,22 @@ describe('CollectionView', () => {
 
 			await waitFor(() => expect(collectionsStore.replaceCollectionFile).toHaveBeenCalled());
 			expect(showErrorMock).not.toHaveBeenCalled();
+		});
+
+		it('shows the size error and does not ask to replace a file that is too large', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+
+			await selectFiles([selectedFile('Refund policy.pdf', 25 * MB + 1)]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(
+					expect.objectContaining({ message: 'Refund policy.pdf is larger than 25 MB.' }),
+					'File too large',
+				),
+			);
+			expect(openAgentConfirmationModal).not.toHaveBeenCalled();
+			expect(collectionsStore.replaceCollectionFile).not.toHaveBeenCalled();
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
 		});
 
 		it('skips a duplicate in a larger selection, says how to replace it, and uploads the rest', async () => {

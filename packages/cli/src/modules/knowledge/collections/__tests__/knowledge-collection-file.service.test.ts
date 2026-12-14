@@ -380,6 +380,28 @@ describe('KnowledgeCollectionFileService', () => {
 			]);
 		});
 
+		it('refuses a file whose stored name another upload saved after the first check', async () => {
+			const { service, fileRepository, fileStore } = makeService();
+			// The first check sees no file. Under the collection lock, a concurrent `report.txt` is there.
+			fileRepository.findByCollectionId
+				.mockResolvedValueOnce([])
+				.mockResolvedValueOnce([makeFile({ id: 'other-file', name: 'report.txt' })]);
+
+			await expect(
+				service.uploadFiles({
+					user,
+					projectId,
+					collectionId,
+					files: [makeMulterFile({ originalname: 'report.pdf' })],
+				}),
+			).rejects.toMatchObject({ reason: 'duplicate_name' });
+			expect(fileRepository.saveUploadedFile).not.toHaveBeenCalled();
+			const { fileId } = fileStore.write.mock.calls[0][0];
+			expect(fileStore.delete).toHaveBeenCalledWith([
+				{ storedAt: 'fs', storageKey: `key-of-${fileId}` },
+			]);
+		});
+
 		it('logs a failed delete of the bytes and still refuses the upload with the name error', async () => {
 			const { service, fileRepository, fileStore, logger } = makeService();
 			fileRepository.saveUploadedFile.mockRejectedValue(makeUniqueViolation());
@@ -498,11 +520,13 @@ describe('KnowledgeCollectionFileService', () => {
 
 		function makeReplaceService(options?: { maxTotalSizeBytes?: number }) {
 			const setup = makeService(options);
+			// The rows of the collection, so the check in the transaction sees the delete of the old row.
+			let rows = [oldFile, makeFile({ id: 'other-file', name: 'other.txt', fileSizeBytes: 2 })];
 			setup.fileRepository.findByIdAndCollectionId.mockResolvedValue(oldFile);
-			setup.fileRepository.findByCollectionId.mockResolvedValue([
-				oldFile,
-				makeFile({ id: 'other-file', name: 'other.txt', fileSizeBytes: 2 }),
-			]);
+			setup.fileRepository.findByCollectionId.mockImplementation(async () => rows);
+			setup.fileRepository.deleteByIdAndCollectionId.mockImplementation(async ({ fileId }) => {
+				rows = rows.filter(({ id }) => id !== fileId);
+			});
 			return setup;
 		}
 
@@ -636,6 +660,29 @@ describe('KnowledgeCollectionFileService', () => {
 				}),
 			).rejects.toMatchObject({ reason: 'duplicate_name' });
 
+			const { fileId: newFileId } = fileStore.write.mock.calls[0][0];
+			expect(fileStore.delete).toHaveBeenCalledTimes(1);
+			expect(fileStore.delete).toHaveBeenCalledWith([
+				{ storedAt: 'fs', storageKey: `key-of-${newFileId}` },
+			]);
+		});
+
+		it('keeps the old file when a move took the collection out of the project first', async () => {
+			const { service, collectionRepository, fileRepository, fileStore } = makeReplaceService();
+			collectionRepository.lockSharedInProject.mockResolvedValue(false);
+
+			await expect(
+				service.replaceFile({
+					user,
+					projectId,
+					collectionId,
+					fileId: 'old-file',
+					file: makeMulterFile({ originalname: 'report.txt' }),
+				}),
+			).rejects.toThrow(NotFoundError);
+
+			expect(fileRepository.deleteByIdAndCollectionId).not.toHaveBeenCalled();
+			expect(fileRepository.saveUploadedFile).not.toHaveBeenCalled();
 			const { fileId: newFileId } = fileStore.write.mock.calls[0][0];
 			expect(fileStore.delete).toHaveBeenCalledTimes(1);
 			expect(fileStore.delete).toHaveBeenCalledWith([

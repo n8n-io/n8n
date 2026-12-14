@@ -339,6 +339,34 @@ describe('KnowledgeCollectionFilesController', () => {
 			expect(fileService.replaceFile).not.toHaveBeenCalled();
 		});
 
+		it('removes the temp files when it rejects a replace with two files', async () => {
+			const { controller, fileService } = makeController();
+			const tempDir = await mkdtemp(path.join(tmpdir(), 'n8n-collection-replace-'));
+			const tempPaths = [path.join(tempDir, 'first'), path.join(tempDir, 'second')];
+			await Promise.all(tempPaths.map(async (tempPath) => await writeFile(tempPath, 'hello')));
+
+			try {
+				await expect(
+					controller.replaceFile(
+						fakeUploadRequest({
+							files: tempPaths.map((tempPath) => ({ path: tempPath })) as Express.Multer.File[],
+						}),
+						undefined as never,
+						projectId,
+						collectionId,
+						'file-1',
+					),
+				).rejects.toThrow('Upload one file to replace a file');
+
+				expect(fileService.replaceFile).not.toHaveBeenCalled();
+				for (const tempPath of tempPaths) {
+					await expect(access(tempPath)).rejects.toThrow();
+				}
+			} finally {
+				await rm(tempDir, { recursive: true, force: true });
+			}
+		});
+
 		it('tracks the reason of a failed replace', async () => {
 			const { controller, fileService, telemetry } = makeController();
 			fileService.replaceFile.mockRejectedValue(
