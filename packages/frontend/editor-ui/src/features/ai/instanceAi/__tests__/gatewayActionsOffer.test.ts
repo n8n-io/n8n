@@ -4,6 +4,7 @@ import type { McpRegistryServerResponse } from '@n8n/api-types';
 import {
 	agentChangeOf,
 	agentToOfferNodes,
+	gatewayActionsOfferKey,
 	getGatewayActionsOffer,
 	matchGatewayActions,
 	toGatewayActionAttachment,
@@ -264,8 +265,8 @@ describe('getGatewayActionsOffer', () => {
 		});
 	});
 
-	it('offers at most three actions', () => {
-		const extra = Array.from({ length: 3 }, (_, i) => ({
+	it('offers at most five actions', () => {
+		const extra = Array.from({ length: 5 }, (_, i) => ({
 			...searchTheWeb,
 			slug: `extra-${i}`,
 			nodeTypeName: `extra-${i}`,
@@ -273,7 +274,7 @@ describe('getGatewayActionsOffer', () => {
 
 		const offer = getGatewayActionsOffer(input({ actions: [searchTheWeb, readWebPage, ...extra] }));
 
-		expect(offer?.chips).toHaveLength(3);
+		expect(offer?.chips).toHaveLength(5);
 	});
 
 	it.each<[string, Partial<GatewayActionsOfferInput>]>([
@@ -312,19 +313,19 @@ describe('getGatewayActionsOffer', () => {
 		expect(offer).toBeNull();
 	});
 
-	// The chip moves to the input; removing it there puts it back in the row.
+	// The send of the draft adds it, so the card does not offer it twice.
 	it('leaves out an action that is attached to the input', () => {
 		const offer = getGatewayActionsOffer(input({ attachedSlugs: [searchTheWeb.slug] }));
 
 		expect(offer?.chips).toEqual([readWebPage]);
 	});
 
-	it('keeps the offer with no chips while every action is attached', () => {
+	it('offers nothing while every offered action is attached', () => {
 		const offer = getGatewayActionsOffer(
 			input({ attachedSlugs: [searchTheWeb.slug, readWebPage.slug] }),
 		);
 
-		expect(offer).toEqual({ targetId: 'wf-1', chips: [] });
+		expect(offer).toBeNull();
 	});
 
 	// An action picked in the @ menu was not taken from the row, so removing its
@@ -343,9 +344,9 @@ describe('getGatewayActionsOffer', () => {
 		expect(offer).toBeNull();
 	});
 
-	// Attaching a chip must not pull a fourth action into the row.
-	it('does not refill the row from the actions past the limit', () => {
-		const extra = Array.from({ length: 2 }, (_, i) => ({
+	// Attaching a chip must not pull a sixth action into the card.
+	it('does not refill the card from the actions past the limit', () => {
+		const extra = Array.from({ length: 4 }, (_, i) => ({
 			...searchTheWeb,
 			slug: `extra-${i}`,
 			nodeTypeName: `extra-${i}`,
@@ -355,6 +356,22 @@ describe('getGatewayActionsOffer', () => {
 			input({ actions: [searchTheWeb, readWebPage, ...extra], attachedSlugs: [searchTheWeb.slug] }),
 		);
 
-		expect(offer?.chips.map(({ slug }) => slug)).toEqual([readWebPage.slug, 'extra-0']);
+		expect(offer?.chips.map(({ slug }) => slug)).toEqual([
+			readWebPage.slug,
+			'extra-0',
+			'extra-1',
+			'extra-2',
+		]);
+	});
+
+	it('keys the offer by its target and its actions', () => {
+		const chips = [searchTheWeb, readWebPage];
+
+		expect(gatewayActionsOfferKey({ targetId: 'wf-1', chips })).toBe(
+			`wf-1:${searchTheWeb.slug},${readWebPage.slug}`,
+		);
+		expect(gatewayActionsOfferKey({ targetId: 'wf-2', chips })).not.toBe(
+			gatewayActionsOfferKey({ targetId: 'wf-1', chips }),
+		);
 	});
 });

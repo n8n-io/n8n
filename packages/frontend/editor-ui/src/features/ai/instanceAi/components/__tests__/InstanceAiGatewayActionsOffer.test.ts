@@ -35,14 +35,14 @@ describe('InstanceAiGatewayActionsOffer', () => {
 		expect(useNodeTypesStore().loadNodeTypesIfNotLoaded).toHaveBeenCalled();
 	});
 
-	it('asks to add tools that Gateway credits cover, and shows one chip for each action', () => {
+	it('names the workflow in the title, says Gateway credits cover the tools, and shows one chip for each action', () => {
 		const { getByTestId, getAllByTestId } = renderComponent({
 			props: { chips: [searchTheWeb, readWebPage] },
 		});
 
-		expect(getByTestId('instance-ai-gateway-actions-offer')).toHaveTextContent(
-			"Want to give this workflow more tools? Gateway credits cover them, so you don't need accounts or API keys.",
-		);
+		const card = getByTestId('instance-ai-gateway-actions-offer');
+		expect(card).toHaveTextContent('Give your workflow superpowers');
+		expect(card).toHaveTextContent('Included with your Gateway credits, with nothing to set up.');
 		expect(
 			getAllByTestId('instance-ai-gateway-action-chip').map((chip) => chip.textContent),
 		).toEqual([
@@ -51,40 +51,59 @@ describe('InstanceAiGatewayActionsOffer', () => {
 		]);
 	});
 
-	// The visible title is the accessible name; the plus icon only decorates.
-	it('names each chip by its visible title', () => {
-		const { getByRole } = renderComponent({ props: { chips: [searchTheWeb] } });
-
-		expect(getByRole('button', { name: 'Search the web' })).toBeInTheDocument();
-	});
-
-	it('asks to add the action that the user clicks', async () => {
-		const { getAllByTestId, emitted } = renderComponent({
-			props: { chips: [searchTheWeb, readWebPage] },
-		});
-
-		await userEvent.click(getAllByTestId('instance-ai-gateway-action-chip')[1]);
-
-		expect(emitted().add).toEqual([[readWebPage]]);
-	});
-
-	it('asks about the Agent when the actions are for an Agent', () => {
+	it('names the agent in the title when the actions are for an Agent', () => {
 		const { getByTestId } = renderComponent({
 			props: { chips: [searchTheWeb], targetType: 'agent' },
 		});
 
 		expect(getByTestId('instance-ai-gateway-actions-offer')).toHaveTextContent(
-			'Want to give this agent more tools?',
+			'Give your agent superpowers',
 		);
 	});
 
-	it('tells the user to send once every action is in the input', () => {
-		const { getByTestId, queryAllByTestId } = renderComponent({ props: { chips: [] } });
+	it('counts the tools in the add button', () => {
+		const { getByTestId } = renderComponent({
+			props: { chips: [searchTheWeb, readWebPage] },
+		});
 
-		expect(queryAllByTestId('instance-ai-gateway-action-chip')).toHaveLength(0);
-		expect(getByTestId('instance-ai-gateway-actions-offer')).toHaveTextContent(
-			'Send your message to add the tools you chose.',
-		);
+		expect(getByTestId('instance-ai-gateway-actions-add-all')).toHaveTextContent('Add 2 tools');
+	});
+
+	it('says "Add tool" for one tool', () => {
+		const { getByTestId } = renderComponent({ props: { chips: [searchTheWeb] } });
+
+		expect(getByTestId('instance-ai-gateway-actions-add-all')).toHaveTextContent('Add tool');
+	});
+
+	// The chips only show what the add button adds.
+	it('does not make the chips buttons', () => {
+		const { queryByRole } = renderComponent({ props: { chips: [searchTheWeb] } });
+
+		expect(queryByRole('button', { name: 'Search the web' })).not.toBeInTheDocument();
+	});
+
+	it('asks to add every action, or to dismiss the card', async () => {
+		const { getByTestId, emitted } = renderComponent({
+			props: { chips: [searchTheWeb, readWebPage] },
+		});
+
+		await userEvent.click(getByTestId('instance-ai-gateway-actions-add-all'));
+		await userEvent.click(getByTestId('instance-ai-gateway-actions-dismiss'));
+
+		expect(emitted().addAll).toHaveLength(1);
+		expect(emitted().dismiss).toHaveLength(1);
+	});
+
+	it('shows "More tools" only when the host can open the full list', async () => {
+		const { queryByTestId, getByTestId, emitted, rerender } = renderComponent({
+			props: { chips: [searchTheWeb] },
+		});
+		expect(queryByTestId('instance-ai-gateway-actions-more')).not.toBeInTheDocument();
+
+		await rerender({ chips: [searchTheWeb], showMoreTools: true });
+		await userEvent.click(getByTestId('instance-ai-gateway-actions-more'));
+
+		expect(emitted().moreTools).toHaveLength(1);
 	});
 
 	it('shows the action description on hover', async () => {
@@ -95,12 +114,5 @@ describe('InstanceAiGatewayActionsOffer', () => {
 		await userEvent.hover(getAllByTestId('instance-ai-gateway-action-chip')[1]);
 
 		expect(await findByText('Read one web page as clean markdown')).toBeInTheDocument();
-	});
-
-	// The offer goes away with the next message, so it needs no dismiss button.
-	it('has no dismiss button', () => {
-		const { queryByRole } = renderComponent({ props: { chips: [searchTheWeb] } });
-
-		expect(queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument();
 	});
 });

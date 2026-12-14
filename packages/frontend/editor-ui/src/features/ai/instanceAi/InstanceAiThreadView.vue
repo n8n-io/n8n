@@ -60,7 +60,7 @@ import { useSetupPanelWorkflow } from '@/features/ai/instanceAi/composables/useS
 import InstanceAiTestAgentPanel from './components/InstanceAiTestAgentPanel.vue';
 import InstanceAiGatewayActionsOffer from './components/InstanceAiGatewayActionsOffer.vue';
 import { useGatewayActionsOffer } from './composables/useGatewayActionsOffer';
-import { toGatewayActionAttachment, type GatewayActionChip } from './gatewayActionsOffer';
+import { gatewayActionsOfferKey, toGatewayActionAttachment } from './gatewayActionsOffer';
 import InstanceAiTestAgentPreviewPanel from './components/InstanceAiTestAgentPreviewPanel.vue';
 import InstanceAiPreviewTabBar from './components/InstanceAiPreviewTabBar.vue';
 import InstanceAiViewHeader from './components/InstanceAiViewHeader.vue';
@@ -179,9 +179,37 @@ const gatewayActionsOffer = useGatewayActionsOffer({
 	hiddenSlugs: () => store.menuGatewayActionSlugs,
 });
 
-function addGatewayAction(chip: GatewayActionChip) {
-	store.stageGatewayAction(toGatewayActionAttachment(chip));
-	conversationRef.value?.focus();
+const dismissedGatewayActionsOfferKey = ref<string | null>(null);
+const activeGatewayActionsOffer = computed(() => {
+	const offer = gatewayActionsOffer.value;
+	if (!offer || gatewayActionsOfferKey(offer) === dismissedGatewayActionsOfferKey.value)
+		return null;
+	return offer;
+});
+
+function dismissGatewayActionsOffer() {
+	const offer = activeGatewayActionsOffer.value;
+	if (offer) dismissedGatewayActionsOfferKey.value = gatewayActionsOfferKey(offer);
+}
+
+/** Sends one message that attaches every offered action. The Assistant adds them and tests again. */
+function addAllGatewayActions() {
+	const offer = activeGatewayActionsOffer.value;
+	if (!offer) return;
+	dismissedGatewayActionsOfferKey.value = gatewayActionsOfferKey(offer);
+	conversationRef.value?.resetScroll();
+	void thread.sendMessage(
+		i18n.baseText(
+			offer.targetType === 'agent'
+				? 'instanceAi.gatewayActions.messageAgent'
+				: 'instanceAi.gatewayActions.messageWorkflow',
+		),
+		{
+			authorship: { kind: 'prefill', prefillType: 'gateway_actions_offer' },
+			pushRef: rootStore.pushRef,
+			attachments: offer.chips.map(toGatewayActionAttachment),
+		},
+	);
 }
 
 // The agent the builder actually persisted in this thread. Absent until then,
@@ -999,10 +1027,11 @@ function handleNewThreadClick() {
 						</Transition>
 						<Transition name="confirmation-slide">
 							<InstanceAiGatewayActionsOffer
-								v-if="gatewayActionsOffer"
-								:chips="gatewayActionsOffer.chips"
-								:target-type="gatewayActionsOffer.targetType"
-								@add="addGatewayAction"
+								v-if="activeGatewayActionsOffer"
+								:chips="activeGatewayActionsOffer.chips"
+								:target-type="activeGatewayActionsOffer.targetType"
+								@add-all="addAllGatewayActions"
+								@dismiss="dismissGatewayActionsOffer"
 							/>
 						</Transition>
 						<Transition name="confirmation-slide">

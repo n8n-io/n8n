@@ -17,7 +17,7 @@ export interface GatewayActionChip {
 export interface GatewayActionsOffer {
 	/** The workflow or Agent that the offered actions would be added to. */
 	targetId: string;
-	/** Empty while the user has attached every offered action, so the offer row stays. */
+	/** The offered actions that the draft does not attach yet. Never empty. */
 	chips: GatewayActionChip[];
 }
 
@@ -87,7 +87,7 @@ export function agentToOfferNodes(agent: GatewayActionsOfferAgent): GatewayActio
 }
 
 /** More chips would turn a suggestion into a catalog. */
-const MAX_OFFERED_ACTIONS = 3;
+const MAX_OFFERED_ACTIONS = 5;
 
 /** The active actions in the MCP registry list, as offer chips. */
 export function toGatewayActionChips(
@@ -193,5 +193,12 @@ export function getGatewayActionsOffer(
 	if (offered.length === 0) return null;
 
 	const attached = new Set(input.attachedSlugs);
-	return { targetId, chips: offered.filter((action) => !attached.has(action.slug)) };
+	// The draft already adds every offered action, so the send does what the card would.
+	const chips = offered.filter((action) => !attached.has(action.slug));
+	return chips.length > 0 ? { targetId, chips } : null;
+}
+
+/** Changes when the target or the offered actions change, so a dismissed card stays hidden only for that offer. */
+export function gatewayActionsOfferKey(offer: GatewayActionsOffer): string {
+	return `${offer.targetId}:${offer.chips.map((chip) => chip.slug).join(',')}`;
 }

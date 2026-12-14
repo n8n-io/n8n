@@ -2230,6 +2230,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'preferences_suggestion', // Experiment cleanup (127_preferences_empty_state)
 	'mcp_server_build_prompt',
 	'mcp_server_suggestion',
+	'gateway_actions_offer', // Experiment cleanup (171_gateway_credits_adoption_nudges)
 ] as const;
 export type InstanceAiPrefillType = (typeof INSTANCE_AI_PREFILL_TYPES)[number];
 

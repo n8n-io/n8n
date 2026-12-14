@@ -606,7 +606,15 @@ vi.mock('../../composables/useMentionGatewayActions', async () => {
 	return { useMentionGatewayActions: () => computed(() => mentionGatewayActions.current) };
 });
 vi.mock('../../composables/useGatewayActionsOffer', async () => {
-	const { computed } = await import('vue');
+	const { computed, shallowRef } = await import('vue');
+	// Reactive, so a test can change the offer after the render.
+	const state = shallowRef(gatewayActionsOffer.current);
+	Object.defineProperty(gatewayActionsOffer, 'current', {
+		get: () => state.value,
+		set: (value: unknown) => {
+			state.value = value;
+		},
+	});
 	return {
 		useGatewayActionsOffer: (options: { hiddenSlugs: { value: string[] } }) => {
 			gatewayActionsOfferOptions.current = options;
@@ -616,14 +624,20 @@ vi.mock('../../composables/useGatewayActionsOffer', async () => {
 });
 vi.mock('../../components/InstanceAiGatewayActionsOffer.vue', () => ({
 	default: defineComponent({
-		props: { chips: { type: Array, default: () => [] } },
-		emits: ['add'],
-		setup(props, { emit }) {
+		emits: ['addAll', 'dismiss', 'moreTools'],
+		setup(_props, { emit }) {
 			return () =>
-				h('button', {
-					'data-test-id': 'gateway-actions-offer-stub',
-					onClick: () => emit('add', props.chips[0]),
-				});
+				h('div', { 'data-test-id': 'gateway-actions-offer-stub' }, [
+					h('button', { 'data-test-id': 'gateway-actions-add-all', onClick: () => emit('addAll') }),
+					h('button', {
+						'data-test-id': 'gateway-actions-dismiss',
+						onClick: () => emit('dismiss'),
+					}),
+					h('button', {
+						'data-test-id': 'gateway-actions-more-tools',
+						onClick: () => emit('moreTools'),
+					}),
+				]);
 		},
 	}),
 }));
@@ -3403,18 +3417,99 @@ describe('AssistantAgentThreadView', () => {
 			expect(showError).toHaveBeenCalled();
 		});
 
-		it('shows the offer under the reply, and adds a chosen action as a chip', async () => {
-			gatewayActionsOffer.current = { chips: [readWebPage], targetType: 'workflow' };
+		it('sends every offered action in one message past the composer, and hides the card', async () => {
+			gatewayActionsOffer.current = {
+				targetId: 'agent-1',
+				chips: [readWebPage],
+				targetType: 'agent',
+			};
+			const { findByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			await userEvent.click(await findByTestId('gateway-actions-add-all'));
+			await flushPromises();
+
+			expect(sendHostMessage).toHaveBeenCalledOnce();
+			const [text, clientContext] = sendHostMessage.mock.calls[0];
+			expect(text).toBe('Add these tools to the agent, then test it again.');
+			expect(clientContext).toEqual({
+				attachments: [
+					{
+						type: 'gateway-action',
+						slug: readWebPage.slug,
+						nodeTypeName: readWebPage.nodeTypeName,
+						title: readWebPage.title,
+					},
+				],
+			});
+			expect(composerAttachments.value).toHaveLength(0);
+			expect(queryByTestId('gateway-actions-offer-stub')).not.toBeInTheDocument();
+			const onMessageSending = panelProps.current.onMessageSending as (payload: unknown) => void;
+			onMessageSending({ text, files: [], isFirstMessage: false });
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE,
+				expect.objectContaining({ prefill_type: 'gateway_actions_offer', prompt_modified: false }),
+			);
+		});
+
+		it('shows the card again when the chat refuses the send', async () => {
+			sendHostMessage.mockResolvedValue('busy');
+			gatewayActionsOffer.current = {
+				targetId: 'wf-1',
+				chips: [readWebPage],
+				targetType: 'workflow',
+			};
+			const { findByTestId, getByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			await userEvent.click(await findByTestId('gateway-actions-add-all'));
+			await flushPromises();
+
+			expect(getByTestId('gateway-actions-offer-stub')).toBeInTheDocument();
+		});
+
+		it('hides the card on dismiss until the offer changes', async () => {
+			gatewayActionsOffer.current = {
+				targetId: 'wf-1',
+				chips: [readWebPage],
+				targetType: 'workflow',
+			};
+			const { findByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			await userEvent.click(await findByTestId('gateway-actions-dismiss'));
+			expect(queryByTestId('gateway-actions-offer-stub')).not.toBeInTheDocument();
+			expect(sendHostMessage).not.toHaveBeenCalled();
+
+			gatewayActionsOffer.current = {
+				targetId: 'wf-2',
+				chips: [readWebPage],
+				targetType: 'workflow',
+			};
+			expect(await findByTestId('gateway-actions-offer-stub')).toBeInTheDocument();
+		});
+
+		it('opens the @ menu for more tools', async () => {
+			gatewayActionsOffer.current = {
+				targetId: 'wf-1',
+				chips: [readWebPage],
+				targetType: 'workflow',
+			};
 			const { findByTestId } = renderView({
 				props: { threadId: 'thread-1', projectId: 'project-1' },
 			});
 			await flushPromises();
 
-			await userEvent.click(await findByTestId('gateway-actions-offer-stub'));
+			await userEvent.click(await findByTestId('gateway-actions-more-tools'));
+			await flushPromises();
 
-			expect(composerAttachments.value.map(({ chip }) => chip.id)).toEqual([
-				`gateway-action:${readWebPage.slug}`,
-			]);
+			expect(mentionPickerProps.current?.['model-value']).toBe(true);
 			expect(focusInput).toHaveBeenCalled();
 		});
 	});

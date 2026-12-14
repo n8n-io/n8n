@@ -120,7 +120,11 @@ import { chatTokensToPlainText } from '@n8n/utils/chat-tokens';
 import InstanceAiGatewayActionsOffer from '../components/InstanceAiGatewayActionsOffer.vue';
 import { useGatewayActionsOffer } from '../composables/useGatewayActionsOffer';
 import { useMentionGatewayActions } from '../composables/useMentionGatewayActions';
-import type { GatewayActionChip } from '../gatewayActionsOffer';
+import {
+	gatewayActionsOfferKey,
+	toGatewayActionAttachment,
+	type GatewayActionChip,
+} from '../gatewayActionsOffer';
 import {
 	stagedGatewayActions,
 	toGatewayActionComposerAttachment,
@@ -785,8 +789,49 @@ function stageGatewayAction(action: GatewayActionChip): boolean {
 	return true;
 }
 
-function addGatewayAction(action: GatewayActionChip): void {
-	if (stageGatewayAction(action)) panel.value?.focusInput();
+const dismissedGatewayActionsOfferKey = ref<string | null>(null);
+const activeGatewayActionsOffer = computed(() => {
+	const offer = gatewayActionsOffer.value;
+	if (!offer || gatewayActionsOfferKey(offer) === dismissedGatewayActionsOfferKey.value)
+		return null;
+	return offer;
+});
+
+function dismissGatewayActionsOffer(): void {
+	const offer = activeGatewayActionsOffer.value;
+	if (offer) dismissedGatewayActionsOfferKey.value = gatewayActionsOfferKey(offer);
+}
+
+/** Sends one message that attaches every offered action. The Assistant adds them and tests again. */
+async function addAllGatewayActions(): Promise<void> {
+	const offer = activeGatewayActionsOffer.value;
+	if (!offer || !panel.value) return;
+	// Hidden before the send settles, so a second click cannot send it twice.
+	const key = gatewayActionsOfferKey(offer);
+	dismissedGatewayActionsOfferKey.value = key;
+	const text = i18n.baseText(
+		offer.targetType === 'agent'
+			? 'instanceAi.gatewayActions.messageAgent'
+			: 'instanceAi.gatewayActions.messageWorkflow',
+	);
+	messageTelemetry.expectHostSend({
+		text,
+		authorship: { kind: 'prefill', prefillType: 'gateway_actions_offer' },
+	});
+	// Sent past the composer, so the user's draft and staged chips stay.
+	const result = await panel.value.sendHostMessage(text, {
+		attachments: offer.chips.map(toGatewayActionAttachment),
+	});
+	// A refused send leaves the user nothing to retry with, so offer it again.
+	if (result !== 'sent' && dismissedGatewayActionsOfferKey.value === key) {
+		dismissedGatewayActionsOfferKey.value = null;
+	}
+}
+
+/** The @ menu lists every action that fits, so "More tools" opens it. */
+function openGatewayActionsMenu(): void {
+	panel.value?.focusInput();
+	mentions.handleMenuOpenChange(true);
 }
 
 /** A refused pick keeps the menu open, so the user sees why nothing was added. */
@@ -1290,7 +1335,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							/>
 						</template>
 						<!-- Passed only with an offer, so the chat keeps its empty state and spacing. -->
-						<template v-if="activeFixWithAiOffer || gatewayActionsOffer" #inline-offers>
+						<template v-if="activeFixWithAiOffer || activeGatewayActionsOffer" #inline-offers>
 							<InstanceAiFixWithAiPanel
 								v-if="activeFixWithAiOffer"
 								:node-name="activeFixWithAiOffer.errors[0].nodeName"
@@ -1300,10 +1345,13 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								@dismiss="dismissFixWithAiOffer"
 							/>
 							<InstanceAiGatewayActionsOffer
-								v-if="gatewayActionsOffer"
-								:chips="gatewayActionsOffer.chips"
-								:target-type="gatewayActionsOffer.targetType"
-								@add="addGatewayAction"
+								v-if="activeGatewayActionsOffer"
+								:chips="activeGatewayActionsOffer.chips"
+								:target-type="activeGatewayActionsOffer.targetType"
+								show-more-tools
+								@add-all="addAllGatewayActions"
+								@dismiss="dismissGatewayActionsOffer"
+								@more-tools="openGatewayActionsMenu"
 							/>
 						</template>
 						<template #above-input>

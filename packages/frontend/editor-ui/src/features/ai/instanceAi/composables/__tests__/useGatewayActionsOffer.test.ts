@@ -211,13 +211,14 @@ describe('useGatewayActionsOffer', () => {
 		expect(offer.value).toBeNull();
 	});
 
-	it('moves an attached action out of the row', async () => {
+	// The send of the draft adds the attached action, so the card has nothing left to add.
+	it('shows no card once the draft attaches every offered action', async () => {
 		const { offer, attachedSlugs } = setup();
 		await flushPromises();
 
 		attachedSlugs.value = [searchTheWeb.slug];
 
-		expect(offer.value).toEqual({ targetId: 'wf-1', targetType: 'workflow', chips: [] });
+		expect(offer.value).toBeNull();
 	});
 
 	it('shows no offer when loading the workflow fails', async () => {
