@@ -88,7 +88,7 @@ function formatByteSize(bytes: number): string {
 
 function revisionTooLargeError(node: INode, byteLength: number, maxFileSizeBytes: number) {
 	return new NodeOperationError(node, 'Previous spreadsheet revision is too large to process', {
-		description: `The previous revision export (${formatByteSize(byteLength)}) exceeds the ${formatByteSize(maxFileSizeBytes)} limit. Switch "Trigger On" to "Row Added", or reduce the spreadsheet size and reselect the sheet to reset the saved revision.`,
+		description: `The previous revision export (${formatByteSize(byteLength)}) exceeds the ${formatByteSize(maxFileSizeBytes)} limit. Switch "Trigger On" to "Row Added", or reduce the spreadsheet size, switch to a different sheet for one poll, and switch back to reset the saved revision.`,
 	});
 }
 

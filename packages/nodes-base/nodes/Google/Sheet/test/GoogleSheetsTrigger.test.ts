@@ -923,7 +923,6 @@ describe('GoogleSheetsTrigger', () => {
 			const sheetsScope = nock(baseUrl)
 				.get('/v4/spreadsheets/testDocumentId')
 				.query({ fields: 'sheets.properties' })
-				.times(2)
 				.reply(200, {
 					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
 				})
@@ -932,7 +931,6 @@ describe('GoogleSheetsTrigger', () => {
 			const driveScope = nock(driveBaseUrl)
 				.get('/drive/v3/files/testDocumentId/revisions')
 				.query(true)
-				.times(2)
 				.reply(200, {
 					revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: nextExportUrl } }],
 				});
@@ -977,6 +975,112 @@ describe('GoogleSheetsTrigger', () => {
 
 			sheetsScope.done();
 			driveScope.done();
+			expect(firstResult.response).toEqual([
+				[
+					{
+						json: {
+							row_number: 2,
+							change_type: 'updated',
+							name: 'banana',
+						},
+					},
+				],
+			]);
+			expect(workflowStaticData.lastRevision).toBe(2);
+		});
+
+		it('should not emit duplicate rows when a second poll overlaps during revision listing', async () => {
+			const previousRevisionBuffer = buildPreviousRevisionBuffer([['name'], ['apple']]);
+			const nextExportUrl = 'https://docs.google.com/spreadsheets/export?id=testDocumentId&rev=2';
+			let releaseFirstRevisions!: () => void;
+			let resolveFirstPollDone!: () => void;
+			const firstPollDone = new Promise<void>((resolve) => {
+				resolveFirstPollDone = resolve;
+			});
+			let revisionsCalls = 0;
+
+			nock(baseUrl)
+				.persist()
+				.get('/v4/spreadsheets/testDocumentId')
+				.query({ fields: 'sheets.properties' })
+				.reply(200, {
+					sheets: [{ properties: { sheetId: 1, title: 'testSheetName' } }],
+				})
+				.get((uri) => uri.startsWith('/v4/spreadsheets/testDocumentId/values/testSheetName!A:ZZZ'))
+				.reply(200, { values: [['name'], ['banana']] });
+			nock(exportHost)
+				.persist()
+				.get(previousExportPath)
+				.query(true)
+				.reply(200, previousRevisionBuffer, {
+					'Content-Type': BINARY_MIME_TYPE,
+				});
+
+			const firstRevisionsStarted = new Promise<void>((resolve) => {
+				nock(driveBaseUrl)
+					.persist()
+					.get('/drive/v3/files/testDocumentId/revisions')
+					.query(true)
+					.reply(200, async () => {
+						revisionsCalls += 1;
+						if (revisionsCalls === 1) {
+							resolve();
+							await new Promise<void>((done) => {
+								releaseFirstRevisions = done;
+							});
+						} else {
+							await firstPollDone;
+						}
+						return {
+							revisions: [{ id: '2', exportLinks: { [BINARY_MIME_TYPE]: nextExportUrl } }],
+						};
+					});
+			});
+
+			const workflowStaticData = {
+				documentId: 'testDocumentId',
+				sheetId: 1,
+				lastRevision: 1,
+				lastRevisionLink: previousExportUrl,
+			};
+			const nodeConfig = {
+				id: 'revisions-overlap-trigger-node',
+				parameters: {
+					authentication: 'triggerOAuth2',
+					documentId: 'testDocumentId',
+					sheetName: 1,
+					event: 'anyUpdate',
+					options: { dataLocationOnSheet: null },
+				},
+			};
+
+			const firstPoll = testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData,
+				node: nodeConfig,
+			});
+
+			await firstRevisionsStarted;
+
+			// Start a second tick while the first is still listing revisions.
+			const secondPoll = testPollingTriggerNode(GoogleSheetsTrigger, {
+				credential: mockDeep(),
+				mode: 'trigger',
+				workflowStaticData,
+				node: nodeConfig,
+			});
+
+			// Yield a tick so an unguarded second poll can enter revision listing before the first finishes.
+			await new Promise((resolve) => setTimeout(resolve, 10));
+
+			releaseFirstRevisions();
+			const firstResult = await firstPoll;
+			resolveFirstPollDone();
+			const secondResult = await secondPoll;
+
+			expect(secondResult.response).toBeNull();
+			expect(revisionsCalls).toBe(1);
 			expect(firstResult.response).toEqual([
 				[
 					{

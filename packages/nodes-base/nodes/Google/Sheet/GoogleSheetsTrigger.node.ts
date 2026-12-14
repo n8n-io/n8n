@@ -30,13 +30,13 @@ const inFlightPolls = new Set<string>();
 function getInFlightPollKey(
 	context: IPollFunctions,
 	documentId: string,
-	sheetId: number | string,
+	sheetWithinDocument: number | string,
 ): string {
 	const rawWorkflowId = context.getWorkflow().id;
 	const workflowId = typeof rawWorkflowId === 'string' ? rawWorkflowId : '';
 	const node = context.getNode();
 	const nodeKey = (typeof node.id === 'string' && node.id) || node.name;
-	return `${workflowId}:${nodeKey}:${documentId}:${sheetId}`;
+	return `${workflowId}:${nodeKey}:${documentId}:${sheetWithinDocument}`;
 }
 
 export const document: INodeProperties = {
@@ -444,6 +444,17 @@ export class GoogleSheetsTrigger implements INodeType {
 				mode: ResourceLocator;
 			};
 
+			// Claim before any async work or cursor read so overlapping legacy ticks
+			// cannot read the same saved revision and emit duplicate changes.
+			if (this.getMode() !== 'manual' && event !== 'rowAdded') {
+				const pollKey = getInFlightPollKey(this, documentId, sheetWithinDocument);
+				if (inFlightPolls.has(pollKey)) {
+					return null;
+				}
+				inFlightPolls.add(pollKey);
+				claimedPollKey = pollKey;
+			}
+
 			const googleSheet = new GoogleSheet(documentId, this);
 			const { sheetId, title: sheetName } = await googleSheet.spreadsheetGetSheet(
 				this.getNode(),
@@ -531,15 +542,6 @@ export class GoogleSheetsTrigger implements INodeType {
 						}
 					}
 				} while (pageToken);
-
-				if (nextRevision !== undefined) {
-					const pollKey = getInFlightPollKey(this, documentId, sheetId);
-					if (inFlightPolls.has(pollKey)) {
-						return null;
-					}
-					inFlightPolls.add(pollKey);
-					claimedPollKey = pollKey;
-				}
 			}
 
 			let range = 'A:ZZZ';

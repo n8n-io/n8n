@@ -313,7 +313,7 @@ describe('GoogleSheetsTrigger.utils', () => {
 			).rejects.toMatchObject({
 				message: 'Previous spreadsheet revision is too large to process',
 				description:
-					'The previous revision export (16 bytes) exceeds the 8 bytes limit. Switch "Trigger On" to "Row Added", or reduce the spreadsheet size and reselect the sheet to reset the saved revision.',
+					'The previous revision export (16 bytes) exceeds the 8 bytes limit. Switch "Trigger On" to "Row Added", or reduce the spreadsheet size, switch to a different sheet for one poll, and switch back to reset the saved revision.',
 			});
 		});
 
