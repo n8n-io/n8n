@@ -26,8 +26,8 @@ import { validateStepContext } from './validate-step-context';
  * step lands in an execution that has ended.
  *
  * Safe to repeat. A spawned step is unique per declaring step, round and
- * position, so a second run creates and announces nothing. The wake is a
- * compare-and-set, so only one run announces the declaring step.
+ * position, and the wake is a compare-and-set. So a repeated run creates or
+ * announces no step a second time.
  *
  * An action whose target node is not in the graph makes the handler throw
  * before it creates any step.
@@ -51,7 +51,7 @@ export class RoundRecordedHandler {
 
 		// The round write set the step `waiting`. Until this refresh, the execution
 		// can read `waiting`, although new spawned steps or the woken step are
-		// `queued`. When `advanceRound` changed nothing, the refresh writes nothing.
+		// `queued`.
 		await refreshLiveStatusAndAnnounceWait(
 			this.executionStore,
 			this.lifecycleEventPublisherFactory,

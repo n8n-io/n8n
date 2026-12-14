@@ -60,12 +60,14 @@ export interface RoundProgress {
 }
 
 export interface NumberedRoundRecord extends RoundRecord {
+	/** The first round of a step is 0. */
 	round: number;
 }
 
 export interface SpawnedStepOutcome {
 	round: number;
 	position: number;
+	/** Any status. Only `completed` and `failed` give an outcome. */
 	status: StepStatus;
 	outputs: StepSlots | null;
 	error: StepError | null;
