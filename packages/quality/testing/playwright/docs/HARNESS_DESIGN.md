@@ -269,7 +269,7 @@ groups, and messages.
 
 ## Playwright features used
 
-The package uses Playwright 1.62.1.
+See [`.playwright-version`](../.playwright-version) for the current Playwright version.
 
 | Feature | Since | Use |
 | --- | --- | --- |
