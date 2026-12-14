@@ -1,6 +1,11 @@
 import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-utils';
+<<<<<<< HEAD
 import { SsrfProtectionService } from '@n8n/backend-network';
 import { SsrfProtectionConfig } from '@n8n/config';
+=======
+import { ERROR_RESPONSES } from '@n8n/client-oauth2';
+import { GlobalConfig, InstanceSettingsConfig, SsrfProtectionConfig } from '@n8n/config';
+>>>>>>> 79389303 (fix(core): Reject HTTP 200 OAuth2 token responses containing error (#47447))
 import type { CredentialsEntity, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { response as Response } from 'express';
@@ -637,7 +642,7 @@ describe('OAuth2 API', () => {
 			nock.cleanAll();
 		});
 
-		const startFlowAndSpyOnRender = async () => {
+		const startFlowAndSpyOnRender = async (credentialId = credential.id) => {
 			const oauthService = Container.get(OauthService);
 			const csrfSpy = vi.spyOn(oauthService, 'createCsrfState').mockClear();
 			const renderSpy = vi.spyOn(Response, 'render').mockImplementation(function (this: any) {
@@ -645,7 +650,7 @@ describe('OAuth2 API', () => {
 				return this;
 			});
 
-			await ownerAgent.get('/oauth2-credential/auth').query({ id: credential.id }).expect(200);
+			await ownerAgent.get('/oauth2-credential/auth').query({ id: credentialId }).expect(200);
 			const [, state] = await csrfSpy.mock.results[0].value;
 
 			return { renderSpy, state };
@@ -688,5 +693,198 @@ describe('OAuth2 API', () => {
 				error: { message: 'HTTP status 400', reason: undefined },
 			});
 		});
+<<<<<<< HEAD
+=======
+
+		// Regression test for IAM-1933: the serialized server log must preserve the provider's
+		// OAuth2 error code and error_description while keeping error_description out of the page.
+		it('should log the provider error code and error_description on token exchange failure without rendering error_description', async () => {
+			const { renderSpy, state } = await startFlowAndSpyOnRender();
+			const loggerErrorMock = vi.mocked(Container.get(Logger).error);
+			loggerErrorMock.mockClear();
+
+			nock('https://test.domain').post('/oauth2/token').reply(400, {
+				error: 'invalid_client',
+				error_description: 'The OAuth client was not found.',
+			});
+
+			await ownerAgent
+				.get('/oauth2-credential/callback')
+				.query({ code: 'auth_code', state })
+				.expect(200);
+
+			expect(renderSpy).toHaveBeenCalledWith(
+				'oauth-error-callback',
+				expect.objectContaining({
+					error: expect.objectContaining({ reason: 'invalid_client' }),
+				}),
+			);
+			expect(JSON.stringify(renderSpy.mock.calls)).not.toContain('The OAuth client was not found.');
+
+			expect(loggerErrorMock).toHaveBeenCalled();
+
+			// Run the captured error log through a real Logger so serializeError() executes
+			// identically to production (which drops non-standard properties like AuthError.body).
+			const realLogger = new Logger(
+				Container.get(GlobalConfig),
+				Container.get(InstanceSettingsConfig),
+				{ isRoot: false },
+			);
+			const internalLogSpy = vi.spyOn(realLogger.getInternalLogger(), 'log');
+			for (const [message, metadata] of loggerErrorMock.mock.calls) {
+				realLogger.error(message, metadata ? { ...metadata } : {});
+			}
+
+			const serializedErrorLogs = JSON.stringify(internalLogSpy.mock.calls);
+			expect(serializedErrorLogs).toContain('The OAuth client was not found.');
+			expect(serializedErrorLogs).toContain('invalid_client');
+		});
+
+		it('should redact configured client credentials from logged error_description on token exchange failure', async () => {
+			const { state } = await startFlowAndSpyOnRender();
+			const loggerErrorMock = vi.mocked(Container.get(Logger).error);
+			loggerErrorMock.mockClear();
+
+			const basicToken = Buffer.from(
+				`${credentialData.clientId}:${credentialData.clientSecret}`,
+			).toString('base64');
+
+			nock('https://test.domain')
+				.post('/oauth2/token')
+				.reply(400, {
+					error: 'invalid_client',
+					error_description: `Invalid secret ${credentialData.clientSecret} in Basic ${basicToken}`,
+				});
+
+			await ownerAgent
+				.get('/oauth2-credential/callback')
+				.query({ code: 'auth_code', state })
+				.expect(200);
+
+			expect(loggerErrorMock).toHaveBeenCalled();
+
+			const realLogger = new Logger(
+				Container.get(GlobalConfig),
+				Container.get(InstanceSettingsConfig),
+				{ isRoot: false },
+			);
+			const internalLogSpy = vi.spyOn(realLogger.getInternalLogger(), 'log');
+			for (const [message, metadata] of loggerErrorMock.mock.calls) {
+				realLogger.error(message, metadata ? { ...metadata } : {});
+			}
+
+			const serializedErrorLogs = JSON.stringify(internalLogSpy.mock.calls);
+			expect(serializedErrorLogs).toContain('Invalid secret [REDACTED] in [REDACTED]');
+			expect(serializedErrorLogs).not.toContain(credentialData.clientSecret);
+			expect(serializedErrorLogs).not.toContain(basicToken);
+		});
+
+		// Regression test for IAM-1933: the error callback page script must pass the safe OAuth2
+		// error code to the editor window instead of posting only a bare "error" string.
+		it('should post the OAuth2 error code from the callback error page without leaking error_description', async () => {
+			const oauthService = Container.get(OauthService);
+			const csrfSpy = vi.spyOn(oauthService, 'createCsrfState').mockClear();
+
+			await ownerAgent.get('/oauth2-credential/auth').query({ id: credential.id }).expect(200);
+			const [, state] = await csrfSpy.mock.results[0].value;
+
+			nock('https://test.domain').post('/oauth2/token').reply(400, {
+				error: 'invalid_client',
+				error_description: 'The OAuth client was not found.',
+			});
+
+			const response = await ownerAgent
+				.get('/oauth2-credential/callback')
+				.query({ code: 'auth_code', state })
+				.expect(200);
+
+			expect(response.text).not.toContain('The OAuth client was not found.');
+
+			const { window, document } = parseHTML(response.text);
+			const scriptElement = document.querySelector('script');
+			expect(scriptElement?.textContent).toBeTruthy();
+			Object.defineProperty(document, 'currentScript', {
+				value: scriptElement,
+				configurable: true,
+			});
+
+			const broadcastMessages: Array<{ channel: string; data: unknown }> = [];
+			const openerMessages: Array<{ data: unknown; targetOrigin: string }> = [];
+
+			class MockBroadcastChannel {
+				constructor(private readonly name: string) {}
+				postMessage(data: unknown) {
+					broadcastMessages.push({ channel: this.name, data });
+				}
+			}
+
+			Object.defineProperty(window, 'opener', {
+				value: {
+					postMessage(data: unknown, targetOrigin: string) {
+						openerMessages.push({ data, targetOrigin });
+					},
+				},
+				configurable: true,
+			});
+
+			// eslint-disable-next-line @typescript-eslint/no-implied-eval
+			new Function('window', 'document', 'BroadcastChannel', scriptElement!.textContent!)(
+				window,
+				document,
+				MockBroadcastChannel,
+			);
+
+			expect(broadcastMessages).toHaveLength(1);
+			expect(broadcastMessages[0].channel).toBe('oauth-callback');
+			expect(JSON.stringify(broadcastMessages[0].data)).toContain('invalid_client');
+
+			expect(openerMessages).toHaveLength(1);
+			expect(JSON.stringify(openerMessages[0].data)).toContain('invalid_client');
+		});
+
+		// Some OAuth2 token endpoints (such as Zoho) return HTTP 200 with an `{ error }`
+		// body. The callback must fail instead of saving that body as oauthTokenData
+		// without an access token.
+		it('should fail the callback and not store oauthTokenData when the token endpoint returns HTTP 200 with an OAuth2 error', async () => {
+			const oauthCredential = await saveCredential(
+				{
+					name: 'Generic OAuth2 (Body Auth)',
+					type: 'oAuth2Api',
+					data: {
+						...credentialData,
+						grantType: 'authorizationCode',
+						authentication: 'body',
+						scope: 'ZohoCRM.modules.accounts.READ',
+					},
+				},
+				{ user: owner, role: 'credential:owner' },
+			);
+
+			const { renderSpy, state } = await startFlowAndSpyOnRender(oauthCredential.id);
+
+			const tokenScope = nock('https://test.domain')
+				.post('/oauth2/token')
+				.reply(200, { error: 'invalid_client' });
+
+			await ownerAgent
+				.get('/oauth2-credential/callback')
+				.query({ code: 'auth_code', state })
+				.expect(200);
+
+			expect(tokenScope.isDone()).toBe(true);
+			expect(renderSpy).toHaveBeenCalledWith('oauth-error-callback', {
+				error: {
+					message: ERROR_RESPONSES.invalid_client,
+					reason: 'invalid_client',
+					code: 'invalid_client',
+				},
+			});
+			expect(renderSpy).not.toHaveBeenCalledWith('oauth-callback');
+
+			const stored = await getCredentialById(oauthCredential.id);
+			const decrypted = (await decryptCredentialData(stored!)) as Record<string, unknown>;
+			expect(decrypted.oauthTokenData).toBeUndefined();
+		});
+>>>>>>> 79389303 (fix(core): Reject HTTP 200 OAuth2 token responses containing error (#47447))
 	});
 });
