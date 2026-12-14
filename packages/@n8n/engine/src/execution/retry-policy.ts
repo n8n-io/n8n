@@ -28,6 +28,17 @@ export function shouldRetry(policy: RetryPolicy | undefined, run: FailedRun): bo
 	return run.attempt < policy.stopAfter.attempts;
 }
 
+/**
+ * Whether the execution goes on past a failed step that does not run again.
+ * An error that the engine wrote itself always ends the execution. A step
+ * that failed after its sub-execution ended does not run again, but the
+ * execution can go on past it, as in v1.
+ */
+export function continuesPastFailure(policy: RetryPolicy | undefined, run: FailedRun): boolean {
+	if (policy?.onExhausted !== 'continue') return false;
+	return run.error?.origin !== 'engine';
+}
+
 /** When the next run of a failed step starts, as ISO-8601. */
 export function nextRunAt(policy: RetryPolicy, now = Date.now()): string {
 	return new Date(now + (policy.initialDelayMs ?? 0)).toISOString();

@@ -2228,6 +2228,54 @@ describe('workflow_step_execution table (integration)', () => {
 			expect((await store.loadStep(id)).status).toBe('failed');
 		});
 
+		it('continues past the failure with the outputs that failStep recorded, and keeps the error', async () => {
+			const executionId = await createExecution();
+			const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
+			const { id } = await seedStep({ executionId, nodeId: 'a', status: 'running' });
+			const outputs = [[{ json: { passed: 'through' } }]];
+			await store.failStep(id, 1, error, outputs);
+
+			expect(await store.continueStep(id, 1)).toBe(true);
+			expect(await store.continueStep(id, 1)).toBe(false);
+
+			expect(await store.loadStep(id)).toMatchObject({ status: 'completed', outputs, error });
+		});
+
+		it('continues as a success when the node returned the outputs and did not throw', async () => {
+			const executionId = await createExecution();
+			const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
+			const { id } = await seedStep({ executionId, nodeId: 'a', status: 'running' });
+			const outputs = [[{ json: { error: 'quota exceeded' } }]];
+			await store.failStep(id, 1, { ...error, returnedOutputs: true }, outputs);
+
+			expect(await store.continueStep(id, 1)).toBe(true);
+
+			expect(await store.loadStep(id)).toMatchObject({ status: 'completed', outputs, error: null });
+		});
+
+		it('continues with no outputs when failStep recorded none', async () => {
+			const executionId = await createExecution();
+			const { store, id } = await failedStep(executionId);
+
+			expect(await store.continueStep(id, 1)).toBe(true);
+
+			expect(await store.loadStep(id)).toMatchObject({ status: 'completed', outputs: [] });
+		});
+
+		it('drops the outputs of an earlier run when a later run fails without any', async () => {
+			const executionId = await createExecution();
+			const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
+			const { id } = await seedStep({ executionId, nodeId: 'a', status: 'running' });
+			await store.failStep(id, 1, error, [[{ json: { run: 1 } }]]);
+			await store.scheduleRetry(id, 1, { ...wait, resumeAt: '2020-01-01T00:00:00.000Z' });
+			await store.resumeDueSteps(new Date(), 10);
+			await store.claimStep(id);
+
+			await store.failStep(id, 2, error);
+
+			expect((await store.loadStep(id)).outputs).toBeNull();
+		});
+
 		it('clears the error when the next run completes', async () => {
 			const executionId = await createExecution();
 			const { store, id } = await failedStep(executionId);

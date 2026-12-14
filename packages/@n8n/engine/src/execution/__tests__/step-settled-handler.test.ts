@@ -153,6 +153,7 @@ function makeStepStore(
 		failStep: vi.fn(),
 		failWaitingStep: vi.fn(),
 		scheduleRetry: vi.fn().mockResolvedValue(true),
+		continueStep: vi.fn().mockResolvedValue(true),
 		recordRound: vi.fn(),
 		hasRounds: vi.fn(),
 		loadRound: vi.fn(),
@@ -1655,5 +1656,90 @@ describe('StepSettledHandler retries', () => {
 		await handler.handle(event);
 
 		expect(stepStore.scheduleRetry).not.toHaveBeenCalled();
+	});
+
+	describe('after the last run', () => {
+		const continueGraph: WorkflowGraph = {
+			...graph,
+			nodes: graph.nodes.map((node) =>
+				node.id === 'a'
+					? {
+							...node,
+							retryPolicy: {
+								retryOn: 'any-error',
+								stopAfter: { attempts: 1 },
+								onExhausted: 'continue',
+							},
+						}
+					: node,
+			),
+		};
+		const passedThrough: StepSlots = [[{ json: { passed: 'through' } }]];
+
+		it('goes on past the step with its outputs, keeps its error, and plans its successors', async () => {
+			const stepStore = makeStepStore({
+				status: 'failed',
+				error,
+				attempt: 1,
+				outputs: passedThrough,
+			});
+			const { handler, executionStore, stepQueue, lifecycleEventPublisher } = makeHandler(
+				stepStore,
+				{
+					executionStore: makeExecutionStore({ graph: continueGraph }),
+				},
+			);
+
+			await handler.handle(event);
+
+			expect(stepStore.continueStep).toHaveBeenCalledExactlyOnceWith('step-a', 1);
+			expect(executionStore.finishExecution).not.toHaveBeenCalledWith('exec-1', 'failed');
+			expect(lifecycleEventPublisher.publish).toHaveBeenCalledWith(
+				expect.objectContaining({
+					type: 'step:completed',
+					stepId: 'step-a',
+					outputs: passedThrough,
+				}),
+			);
+			expect(lifecycleEventPublisher.publish).not.toHaveBeenCalledWith(
+				expect.objectContaining({ type: 'step:failed' }),
+			);
+			// Planned as any completed step: its successor reads the outputs.
+			expect(stepStore.createGraphSteps).toHaveBeenCalled();
+			expect(stepQueue.publish).toHaveBeenCalled();
+		});
+
+		it('fails the execution when another handler did not continue and the execution ended', async () => {
+			const stepStore = makeStepStore(
+				{ status: 'failed', error, attempt: 1 },
+				{ continueStep: vi.fn().mockResolvedValue(false) },
+			);
+			const { handler, executionStore } = makeHandler(stepStore, {
+				executionStore: makeExecutionStore({ graph: continueGraph }),
+			});
+
+			await handler.handle(event);
+
+			expect(executionStore.finishExecution).toHaveBeenCalledExactlyOnceWith('exec-1', 'failed');
+		});
+
+		it('does nothing more when another handler of the same failure continued first', async () => {
+			const stepStore = makeStepStore(
+				{ status: 'failed', error, attempt: 1 },
+				{ continueStep: vi.fn().mockResolvedValue(false) },
+			);
+			const failed = await stepStore.loadStep('step-a');
+			vi.mocked(stepStore.loadStep)
+				.mockResolvedValueOnce(failed)
+				.mockResolvedValueOnce({ ...failed, status: 'completed' });
+			const { handler, executionStore, lifecycleEventPublisher } = makeHandler(stepStore, {
+				executionStore: makeExecutionStore({ graph: continueGraph }),
+			});
+
+			await handler.handle(event);
+
+			expect(executionStore.finishExecution).not.toHaveBeenCalled();
+			expect(lifecycleEventPublisher.publish).not.toHaveBeenCalled();
+		});
 	});
 });
