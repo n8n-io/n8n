@@ -96,6 +96,13 @@
 	.el-icon.el-notification--warning {
 		color: var.$notification-warning-icon-color;
 	}
+
+	// Keeps the case of a title that starts with a user-supplied name, such as a project name
+	&.el-notification--keep-title-case {
+		.el-notification__title:first-letter {
+			text-transform: none;
+		}
+	}
 }
 
 .el-notification-fade-enter-from {
