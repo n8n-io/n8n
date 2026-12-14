@@ -18,7 +18,7 @@ import { WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { jsonParse } from 'n8n-workflow';
-import { ZodError, type ZodType, type ZodTypeDef } from 'zod';
+import { ZodError, type ZodType } from 'zod';
 
 import { BadRequestError, UserError } from '@n8n/errors';
 import { CredentialTypes } from '@/credential-types';
@@ -27,6 +27,10 @@ import * as WorkflowHelpers from '@/workflow-helpers';
 
 import { deriveParentFolderId, foldersInScope, workflowsInScope } from './package-layout';
 import { toImportBlockedError } from './import-blocked.error';
+import {
+	readSkillSnapshots,
+	validateSkillSnapshotReferences,
+} from './skill-snapshot-package-parser';
 import { agentBodyIssues } from '../entities/agent/agent-body-issues';
 import { dropUnshareableCredentialData } from '../entities/credential/credential-shareable-values';
 import type { PreparedAgent } from '../entities/agent/agent-import.types';
@@ -39,7 +43,11 @@ import { assertUnseen } from '../io/directory/package-directory-inventory-reader
 import { agentMetadataFilePath, entityFilePath } from '../io/manifest-entry';
 import type { PackageReader } from '../io/package-reader';
 import { readWorkflowMetadataFile } from '../io/workflow-metadata-file';
-import { EXTENDED_FORMAT_VERSION, FORMAT_VERSION } from '../spec/constants';
+import {
+	EXTENDED_FORMAT_VERSION,
+	FORMAT_VERSION,
+	SKILL_SNAPSHOT_FORMAT_VERSION,
+} from '../spec/constants';
 import type { ManifestEntry, PackageManifest } from '../spec/manifest.schema';
 import { packageManifestSchema } from '../spec/manifest.schema';
 import {
@@ -47,7 +55,12 @@ import {
 	serializedAgentMetadataSchema,
 	type SerializedAgent,
 } from '../spec/serialized/agent.schema';
-import { serializedSkillSchema, type SerializedSkill } from '../spec/serialized/skill.schema';
+import {
+	serializedSkillSchema,
+	type PackageSkill,
+	type SerializedSkill,
+} from '../spec/serialized/skill.schema';
+import { serializedVersionedAgentSchema } from '../spec/serialized/versioned-agent.schema';
 
 /**
  * Parses the typed entities out of a `.n8np` package — the read-side counterpart
@@ -72,7 +85,8 @@ export class N8nPackageParser {
 				typeof version === 'string' &&
 				/^[1-9][0-9]{0,5}$/.test(version) &&
 				version !== FORMAT_VERSION &&
-				version !== EXTENDED_FORMAT_VERSION
+				version !== EXTENDED_FORMAT_VERSION &&
+				version !== SKILL_SNAPSHOT_FORMAT_VERSION
 			) {
 				throw new BadRequestError(
 					`Package format ${version} is not supported. Update the destination n8n instance to a version that supports this package format.`,
@@ -99,8 +113,12 @@ export class N8nPackageParser {
 		return workflows;
 	}
 
-	async getAgents(reader: PackageReader, basePrefix = ''): Promise<PreparedAgent[]> {
-		const manifest = await this.getManifest(reader);
+	async getAgents(
+		reader: PackageReader,
+		basePrefix = '',
+		manifest?: PackageManifest,
+	): Promise<PreparedAgent[]> {
+		manifest ??= await this.getManifest(reader);
 		const folderTargetToId = new Map(
 			(manifest.folders ?? []).map((folder) => [folder.target, folder.id]),
 		);
@@ -123,9 +141,32 @@ export class N8nPackageParser {
 				throw new UserError('An Agent must be in an Agent folder');
 			}
 
-			agents.push({ ...(await this.readAgent(reader, entry)), parentFolderId });
+			agents.push({
+				...(await this.readAgent(reader, entry, manifest.packageFormatVersion)),
+				parentFolderId,
+			});
 		}
 		return agents;
+	}
+
+	/** Read each Agent once, then check its snapshot references before planning. */
+	async getAgentsAndSkills(reader: PackageReader, manifest: PackageManifest) {
+		const skills = await this.getSkills(reader, manifest);
+		const agents: PreparedAgent[] = [];
+		for (const prefix of ['', ...(manifest.projects ?? []).map(({ target }) => `${target}/`)]) {
+			agents.push(...(await this.getAgents(reader, prefix, manifest)));
+		}
+		if (manifest.packageFormatVersion === SKILL_SNAPSHOT_FORMAT_VERSION) {
+			if (agents.length !== (manifest.agents?.length ?? 0)) {
+				throw new BadRequestError('An Agent is outside the package project scopes.');
+			}
+			validateSkillSnapshotReferences(
+				manifest,
+				skills.filter((skill) => 'snapshots' in skill),
+				agents.map(({ sourceAgentId, config }) => ({ id: sourceAgentId, config })),
+			);
+		}
+		return { agents, skills };
 	}
 
 	/** Read portable Preferences and derive their source projects from the package layout. */
@@ -163,8 +204,11 @@ export class N8nPackageParser {
 	}
 
 	/** Reads every skill of the package. Agents in any scope can reference an instance skill. */
-	async getSkills(reader: PackageReader): Promise<SerializedSkill[]> {
-		const manifest = await this.getManifest(reader);
+	async getSkills(reader: PackageReader, manifest?: PackageManifest): Promise<PackageSkill[]> {
+		manifest ??= await this.getManifest(reader);
+		if (manifest.packageFormatVersion === SKILL_SNAPSHOT_FORMAT_VERSION) {
+			return await readSkillSnapshots(reader, manifest);
+		}
 		const skills: SerializedSkill[] = [];
 		for (const entry of manifest.skills ?? []) {
 			const path = entityFilePath('skills', entry.target);
@@ -255,9 +299,20 @@ export class N8nPackageParser {
 		return credentials;
 	}
 
-	private async readAgent(reader: PackageReader, entry: ManifestEntry): Promise<PreparedAgent> {
+	private async readAgent(
+		reader: PackageReader,
+		entry: ManifestEntry,
+		format: string,
+	): Promise<PreparedAgent> {
 		const path = entityFilePath('agents', entry.target);
-		const agent = await this.readEntityFile(reader, path, 'Agent', serializedAgentSchema);
+		const agent = await this.readEntityFile(
+			reader,
+			path,
+			'Agent',
+			format === SKILL_SNAPSHOT_FORMAT_VERSION
+				? serializedVersionedAgentSchema
+				: serializedAgentSchema,
+		);
 		if (agent.id !== entry.id) {
 			throw new UserError(
 				`Package Agent at ${path} declares id "${agent.id}" but the manifest lists "${entry.id}".`,
@@ -315,7 +370,7 @@ export class N8nPackageParser {
 		reader: PackageReader,
 		path: string,
 		label: 'Agent' | 'skill' | 'Preference',
-		schema: ZodType<T, ZodTypeDef, unknown>,
+		schema: ZodType<T>,
 	): Promise<T> {
 		const wire = await this.readJson(reader, path, label);
 		const result = schema.safeParse(wire);

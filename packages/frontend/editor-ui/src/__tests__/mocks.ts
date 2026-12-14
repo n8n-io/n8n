@@ -297,6 +297,7 @@ export function createMockEnterpriseSettings(
 		},
 		customRoles: false,
 		personalSpacePolicy: false,
+		executionLimits: false,
 		dataRedaction: false,
 		otelCustomSpanAttributes: false,
 		workflowReviews: false,

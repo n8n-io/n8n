@@ -99,6 +99,13 @@ describe('ServiceAccountsController route access scopes', () => {
 			create: { skipAuth: false, scope: 'serviceAccount:create', globalOnly: true },
 			list: { skipAuth: false, scope: 'serviceAccount:list', globalOnly: true },
 			get: { skipAuth: false, scope: 'serviceAccount:read', globalOnly: true },
+			update: { skipAuth: false, scope: 'serviceAccount:update', globalOnly: true },
+			disable: { skipAuth: false, scope: 'serviceAccount:update', globalOnly: true },
+			enable: { skipAuth: false, scope: 'serviceAccount:update', globalOnly: true },
+			delete: { skipAuth: false, scope: 'serviceAccount:delete', globalOnly: true },
+			listCredentials: { skipAuth: false, scope: 'serviceAccount:read', globalOnly: true },
+			createCredential: { skipAuth: false, scope: 'serviceAccount:update', globalOnly: true },
+			revokeCredential: { skipAuth: false, scope: 'serviceAccount:update', globalOnly: true },
 		});
 	});
 });
