@@ -370,91 +370,41 @@ describe('createChat()', () => {
 		});
 	});
 
-	// GOV-566: Non-streaming chat must mark an execution limit refusal as an error, matching streaming chat.
 	describe('policy refusal', () => {
-		const limitMessage =
-			'The execution limit of this project is reached (1 of 1). It resets on 1 May 2026 at 00:00 UTC.';
+		const refusal = {
+			code: 429,
+			message: 'The execution limit of this project is reached.',
+			meta: { code: 'policy_refusal' },
+		};
 
-		it('should display an execution limit refusal as an error when streaming is enabled', async () => {
-			const input = 'Hello!';
-			const chunks = [
-				{
-					type: 'error',
-					content: limitMessage,
-					metadata: {
-						nodeId: 'node-1',
-						itemIndex: 0,
-						runIndex: 0,
-						nodeName: 'When chat message received',
-						timestamp: Date.now(),
-					},
-				},
-			];
+		it.each([true, false])(
+			'displays an execution limit refusal as an error with enableStreaming=%s',
+			async (enableStreaming) => {
+				const afterMessageSent = vi.fn();
+				vi.spyOn(window, 'fetch')
+					.mockResolvedValueOnce(Response.json(refusal, { status: 429 }))
+					.mockImplementationOnce(
+						enableStreaming
+							? createMockStreamingFetchResponse([{ type: 'error', content: refusal.message }])
+							: async () => Response.json(refusal, { status: 429 }),
+					);
 
-			const fetchSpy = vi.spyOn(window, 'fetch');
-			fetchSpy
-				.mockImplementationOnce(createFetchResponse(createGetLatestMessagesResponse()))
-				.mockImplementationOnce(createMockStreamingFetchResponse(chunks));
+				app = createChat({ mode: 'fullscreen', enableStreaming, afterMessageSent });
+				await waitFor(() => expect(getChatInputTextarea()).toBeInTheDocument());
+				await fireEvent.update(getChatInputTextarea() as HTMLElement, 'Hello!');
+				await fireEvent.click(getChatInputSendButton() as HTMLElement);
 
-			app = createChat({
-				mode: 'fullscreen',
-				enableStreaming: true,
-			});
-
-			await waitFor(() => expect(getChatInputTextarea()).toBeInTheDocument());
-
-			const textarea = getChatInputTextarea();
-			const sendButton = getChatInputSendButton();
-			await fireEvent.update(textarea as HTMLElement, input);
-			await fireEvent.click(sendButton as HTMLElement);
-
-			expect(getChatMessageByText(input)).toBeInTheDocument();
-
-			await waitFor(() => expect(getChatMessageTyping()).not.toBeInTheDocument());
-			expect(getChatMessage(-1)).toHaveTextContent(`Error: ${limitMessage}`);
-		});
-
-		it('should display an execution limit refusal as an error when streaming is disabled', async () => {
-			const input = 'Hello!';
-
-			const fetchSpy = vi.spyOn(window, 'fetch');
-			fetchSpy
-				.mockImplementationOnce(createFetchResponse(createGetLatestMessagesResponse()))
-				.mockImplementationOnce(
-					async () =>
-						new Response(
-							JSON.stringify({
-								code: 429,
-								message: limitMessage,
-								meta: { code: 'policy_refusal' },
-							}),
-							{
-								status: 429,
-								statusText: 'Too Many Requests',
-								headers: {
-									'Content-Type': 'application/json',
-									'Retry-After': '3600',
-								},
-							},
-						),
+				await waitFor(() => expect(getChatMessageTyping()).not.toBeInTheDocument());
+				expect(getChatMessage(-1)).toHaveTextContent(
+					'Error: The execution limit of this project is reached.',
 				);
-
-			app = createChat({
-				mode: 'fullscreen',
-				enableStreaming: false,
-			});
-
-			await waitFor(() => expect(getChatInputTextarea()).toBeInTheDocument());
-
-			const textarea = getChatInputTextarea();
-			const sendButton = getChatInputSendButton();
-			await fireEvent.update(textarea as HTMLElement, input);
-			await fireEvent.click(sendButton as HTMLElement);
-
-			expect(getChatMessageByText(input)).toBeInTheDocument();
-
-			await waitFor(() => expect(getChatMessageTyping()).not.toBeInTheDocument());
-			expect(getChatMessage(-1)).toHaveTextContent(`Error: ${limitMessage}`);
-		});
+				if (!enableStreaming) {
+					expect(afterMessageSent).toHaveBeenCalledExactlyOnceWith('Hello!', {
+						...refusal,
+						message: 'Error: The execution limit of this project is reached.',
+					});
+				}
+			},
+		);
 	});
 });
