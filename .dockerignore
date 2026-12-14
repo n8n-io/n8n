@@ -30,6 +30,8 @@ dist/task-runner-javascript/node_modules/.modules.yaml
 !docker/images
 !docker/images/n8n
 !docker/images/n8n/docker-entrypoint.sh
+!docker/images/n8n/npm-compat
+!docker/images/n8n/npm-compat/**
 !docker/images/node-pc
 !docker/images/node-pc/check-v8-patches.js
 !docker/images/node-pc/patches

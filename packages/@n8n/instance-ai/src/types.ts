@@ -2204,7 +2204,7 @@ export interface InstanceAiContext {
 	 * when the review approves it. Absent means Manual mode.
 	 */
 	approvalReviewer?: InstanceAiApprovalReviewer;
-	/** The approval mode of this run. Absent while approval modes are off. */
+	/** The approval mode of this run. Absent for a run that is not a chat turn. */
 	approvalMode?: InstanceAiApprovalMode;
 	/**
 	 * When true, a user's MCP tool permissions can only make the admin's
@@ -2759,6 +2759,8 @@ export interface OrchestrationContext {
 	workspace?: Workspace;
 	/** Absolute or host-relative sandbox workspace root for `<workspace_root>` paths in prompts. */
 	workspaceRoot?: string;
+	/** The sandbox workspace has no outbound network access. */
+	sandboxNetworkAccessDisabled?: boolean;
 	/** Directories containing node type definition files (.ts) for materializing into sandbox */
 	nodeDefinitionDirs?: string[];
 	/** The current user message being processed — needed because memory history only
