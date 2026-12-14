@@ -4,30 +4,33 @@
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
+| action | varchar(16) |  | false |  |  | What happened: created, updated, deleted, assigned or unassigned. See ExecutionLimitAuditAction |
+| after | json |  | true |  |  | Name, periodUnit and maxExecutions of the policy after the write. NULL for deleted and unassigned |
+| before | json |  | true |  |  | Name, periodUnit and maxExecutions of the policy before the write. NULL for created and assigned |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
-| field | varchar(32) |  | false |  |  | What changed. periodUnit, instanceMaxExecutions and defaultProjectMaxExecutions are the instance settings in features.executionLimits. projectMaxExecutions is the limit of the project in projectId |
 | id | integer |  | false |  |  |  |
 | loginId | varchar(255) |  | true |  |  | Login that a service account used to make the change. NULL for a person and for a change that n8n made. No foreign key, so the row stays when the login is deleted |
-| newValue | json |  | true |  |  | Value after the change: a period unit or a maximum number of executions. NULL for no limit |
-| oldValue | json |  | true |  |  | Value before the change: a period unit or a maximum number of executions. NULL for no limit |
-| projectId | varchar(36) |  | true |  |  | Project whose execution limit changed. NULL for a change to the instance settings. No foreign key, so the row stays when the project is deleted |
+| policyId | uuid |  | false |  |  | Policy that the row is about. No foreign key, so the row stays when the policy is deleted |
+| projectId | varchar(36) |  | true |  |  | Project of an assignment row, or project that owns the policy. NULL for a shared policy and for a scope. No foreign key, so the row stays when the project is deleted |
+| scope | varchar(32) |  | true |  |  | Scope of an assignment row: newProjects, personalProjects or instance. NULL for a project and for a shared policy |
 | updatedBy | uuid |  | true |  |  | User who made the change. NULL for a change that n8n made. No foreign key, so the row stays when the user is deleted |
 
 ## Constraints
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
-| CHK_execution_limit_audit_field | CHECK | CHECK (((field)::text = ANY ((ARRAY['periodUnit'::character varying, 'instanceMaxExecutions'::character varying, 'defaultProjectMaxExecutions'::character varying, 'projectMaxExecutions'::character varying])::text[]))) |
-| CHK_execution_limit_audit_project_field | CHECK | CHECK (((((field)::text = 'projectMaxExecutions'::text) AND ("projectId" IS NOT NULL)) OR (((field)::text <> 'projectMaxExecutions'::text) AND ("projectId" IS NULL)))) |
 | PK_eaff1c6bc11b40a5e2310811cc6 | PRIMARY KEY | PRIMARY KEY (id) |
+| execution_limit_audit_action_not_null | n | NOT NULL action |
 | execution_limit_audit_createdAt_not_null | n | NOT NULL "createdAt" |
-| execution_limit_audit_field_not_null | n | NOT NULL field |
 | execution_limit_audit_id_not_null | n | NOT NULL id |
+| execution_limit_audit_policyId_not_null | n | NOT NULL "policyId" |
 
 ## Indexes
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_09049b4b5a3fb0abcbbdb8f586 | CREATE INDEX "IDX_09049b4b5a3fb0abcbbdb8f586" ON public.execution_limit_audit USING btree ("projectId", "createdAt") |
+| IDX_aa0734c03b80ceb7c1abb84db1 | CREATE INDEX "IDX_aa0734c03b80ceb7c1abb84db1" ON public.execution_limit_audit USING btree ("policyId", "createdAt") |
 | PK_eaff1c6bc11b40a5e2310811cc6 | CREATE UNIQUE INDEX "PK_eaff1c6bc11b40a5e2310811cc6" ON public.execution_limit_audit USING btree (id) |
 
 ## Relations
@@ -37,13 +40,15 @@ erDiagram
 
 
 "public.execution_limit_audit" {
+  varchar_16_ action
+  json after
+  json before
   timestamp_3__with_time_zone createdAt
-  varchar_32_ field
   integer id
   varchar_255_ loginId
-  json newValue
-  json oldValue
+  uuid policyId
   varchar_36_ projectId
+  varchar_32_ scope
   uuid updatedBy
 }
 ```

@@ -21,7 +21,12 @@ import { useInstanceAiStore, type ThreadRuntime } from '../instanceAi.store';
 import { useAssistantCreditsStore } from '../assistantCredits.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { usePostHog } from '@/app/stores/posthog.store';
-import { INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT } from '@/app/constants/experiments';
+import {
+	INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT,
+	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
+	INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT,
+	// EOF Experiment cleanup
+} from '@/app/constants/experiments';
 import { INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_VIEW } from '../constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
@@ -1684,7 +1689,10 @@ describe('InstanceAiEmptyView', () => {
 				'$feature/142_aia_inspiration_from_taxonomy_v3': 'variant',
 			},
 		);
-		expect(usePostHog().setTaxonomyInspirationEligible).toHaveBeenCalledWith(true);
+		expect(usePostHog().setExperimentEligible).toHaveBeenCalledWith(
+			INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
+			true,
+		);
 	});
 
 	it('treats an unmapped taxonomy role as control and does not expose the treatment', () => {
@@ -1705,7 +1713,7 @@ describe('InstanceAiEmptyView', () => {
 			TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
 			expect.anything(),
 		);
-		expect(usePostHog().setTaxonomyInspirationEligible).not.toHaveBeenCalled();
+		expect(usePostHog().setExperimentEligible).not.toHaveBeenCalled();
 	});
 
 	it('excludes an IT respondent from the taxonomy suggestions and from exposure', () => {
@@ -1726,7 +1734,7 @@ describe('InstanceAiEmptyView', () => {
 			TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
 			expect.anything(),
 		);
-		expect(usePostHog().setTaxonomyInspirationEligible).not.toHaveBeenCalled();
+		expect(usePostHog().setExperimentEligible).not.toHaveBeenCalled();
 	});
 
 	it('waits for taxonomy metadata before falling back to the control catalog', async () => {
@@ -1973,7 +1981,10 @@ describe('InstanceAiEmptyView', () => {
 				'$feature/142_aia_inspiration_from_taxonomy_v3': 'control',
 			},
 		);
-		expect(usePostHog().setTaxonomyInspirationEligible).toHaveBeenCalledWith(true);
+		expect(usePostHog().setExperimentEligible).toHaveBeenCalledWith(
+			INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
+			true,
+		);
 	});
 
 	it('does not track inspiration from taxonomy exposure for a control user without a mapped role', () => {
@@ -1990,7 +2001,7 @@ describe('InstanceAiEmptyView', () => {
 			TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
 			expect.anything(),
 		);
-		expect(usePostHog().setTaxonomyInspirationEligible).not.toHaveBeenCalled();
+		expect(usePostHog().setExperimentEligible).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -2572,11 +2583,14 @@ describe('InstanceAiEmptyView', () => {
 				expect.anything(),
 			);
 			// The experiment exposure must wait too: the user has not seen the suggestions yet.
-			expect(usePostHog().setTaxonomyInspirationEligible).not.toHaveBeenCalled();
+			expect(usePostHog().setExperimentEligible).not.toHaveBeenCalled();
 
 			await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
 
-			expect(usePostHog().setTaxonomyInspirationEligible).toHaveBeenCalledExactlyOnceWith(true);
+			expect(usePostHog().setExperimentEligible).toHaveBeenCalledExactlyOnceWith(
+				INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
+				true,
+			);
 			expect(queryByTestId('n8n-chat-agent-section-stub')).not.toBeInTheDocument();
 			expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('6');
 			expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
@@ -2614,11 +2628,14 @@ describe('InstanceAiEmptyView', () => {
 				TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
 				expect.anything(),
 			);
-			expect(usePostHog().setTaxonomyInspirationEligible).not.toHaveBeenCalled();
+			expect(usePostHog().setExperimentEligible).not.toHaveBeenCalled();
 
 			await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
 
-			expect(usePostHog().setTaxonomyInspirationEligible).toHaveBeenCalledExactlyOnceWith(true);
+			expect(usePostHog().setExperimentEligible).toHaveBeenCalledExactlyOnceWith(
+				INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
+				true,
+			);
 			expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
 				'v3-workflow-preview',
 			);

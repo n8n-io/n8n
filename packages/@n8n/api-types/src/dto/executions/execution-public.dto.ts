@@ -43,7 +43,7 @@ export const executionPublicSchema = z.object({
 	id: z.string().openapi(executionFieldDocs.id),
 	...executionBaseShape,
 	data: anyObjectSchema.optional().openapi(dataOpenApi),
-	customData: z.record(z.string()).optional().openapi(customDataOpenApi),
+	customData: z.record(z.string(), z.string()).optional().openapi(customDataOpenApi),
 	workflowData: anyObjectSchema.optional().openapi(workflowDataOpenApi),
 	dataTooLargeToDisplay: z.boolean().optional().openapi(executionFieldDocs.dataTooLargeToDisplay),
 });

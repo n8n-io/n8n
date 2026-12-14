@@ -143,9 +143,6 @@ describe('resolveModelCapabilities', () => {
 		expect(resolveModelCapabilities('openrouter/anthropic/claude-sonnet-4.5')).toMatchObject({
 			promptCaching: 'ttl',
 		});
-		expect(resolveModelCapabilities('azure-openai/anthropic/my-claude')).toMatchObject({
-			promptCaching: 'ttl',
-		});
 		expect(resolveModelCapabilities(undefined)).toMatchObject({
 			thinking: false,
 			promptCaching: false,
@@ -183,6 +180,21 @@ describe('resolveModelCapabilities', () => {
 			promptCaching: false,
 			webSearch: false,
 			providerTools: [],
+			attachments: { image: false, pdf: false, audio: false },
+		});
+	});
+
+	it('gives a Claude deployment on Foundry the Claude capabilities and other deployments none', () => {
+		expect(resolveModelCapabilities('azure-openai/anthropic/my-claude')).toEqual({
+			thinking: 'budgetTokens',
+			promptCaching: 'ttl',
+			webSearch: false,
+			providerTools: [],
+			attachments: { image: true, pdf: false, audio: false },
+		});
+		expect(resolveModelCapabilities('azure-openai/gpt-6-luna')).toMatchObject({
+			thinking: false,
+			promptCaching: false,
 			attachments: { image: false, pdf: false, audio: false },
 		});
 	});

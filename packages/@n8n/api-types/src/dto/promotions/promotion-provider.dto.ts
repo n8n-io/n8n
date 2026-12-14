@@ -15,13 +15,20 @@ export const promotionProviderAuthTypeSchema = z.enum(['ssh-key', 'token']);
 export type PromotionProviderAuthType = z.infer<typeof promotionProviderAuthTypeSchema>;
 
 export const promotionProviderTypeCapabilities = {
-	git: { authTypes: ['ssh-key', 'token'], hasHostApi: false, tokenUsername: null },
-	gitlab: { authTypes: ['token'], hasHostApi: true, tokenUsername: 'n8n' },
+	git: {
+		authTypes: ['ssh-key', 'token'],
+		hasHostApi: false,
+		supportsReviews: false,
+		tokenUsername: null,
+	},
+	gitlab: { authTypes: ['token'], hasHostApi: true, supportsReviews: true, tokenUsername: 'n8n' },
 } as const satisfies Record<
 	PromotionProviderType,
 	{
 		authTypes: readonly PromotionProviderAuthType[];
 		hasHostApi: boolean;
+		/** Whether n8n can open and enforce a review, so "Always required" applies. */
+		supportsReviews: boolean;
 		/** Null means the user supplies the Git transport username. */
 		tokenUsername: string | null;
 	}
@@ -35,6 +42,9 @@ export type PromotionGitHostType = {
 
 export const isPromotionGitHostType = (type: PromotionProviderType): type is PromotionGitHostType =>
 	promotionProviderTypeCapabilities[type].hasHostApi;
+
+export const supportsPromotionReviews = (type: PromotionProviderType) =>
+	promotionProviderTypeCapabilities[type].supportsReviews;
 
 export const supportsPromotionAuthType = (
 	type: PromotionProviderType,
@@ -153,15 +163,18 @@ export const promotionGitTokenAuthInputSchema = z
 	})
 	.strict();
 
+const promotionGitTokenAuthVariant =
+	promotionGitTokenAuthInputSchema.openapi('PromotionGitTokenAuth');
+
 export const promotionProviderAuthInputSchema = z.discriminatedUnion('authType', [
-	promotionGitSshKeyAuthInputSchema,
-	promotionGitTokenAuthInputSchema,
+	promotionGitSshKeyAuthInputSchema.openapi('PromotionGitSshKeyAuth'),
+	promotionGitTokenAuthVariant,
 ]);
 export type PromotionProviderAuthInput = z.infer<typeof promotionProviderAuthInputSchema>;
 
 export const promotionProviderAuthUpdateSchema = z.discriminatedUnion('authType', [
-	promotionGitSshKeyAuthUpdateSchema,
-	promotionGitTokenAuthInputSchema,
+	promotionGitSshKeyAuthUpdateSchema.openapi('PromotionGitSshKeyAuthUpdate'),
+	promotionGitTokenAuthVariant,
 ]);
 export type PromotionProviderAuthUpdate = z.infer<typeof promotionProviderAuthUpdateSchema>;
 

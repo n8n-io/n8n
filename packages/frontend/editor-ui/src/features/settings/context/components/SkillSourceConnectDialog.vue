@@ -17,7 +17,7 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nCheckbox,
-	N8nCombobox2,
+	N8nCombobox,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -41,9 +41,13 @@ import { useCredentialOAuth } from '@/features/credentials/composables/useCreden
 import SkillSourceDialogHeader from './SkillSourceDialogHeader.vue';
 import SkillSourceReview from './SkillSourceReview.vue';
 import SkillScopeBadge from './SkillScopeBadge.vue';
-import { useSkillsStore } from '../skills.store';
-import { isSelectableSkill, sourceLineOf } from '../skillSourceReview.utils';
-import { parseScope, useSkillSourceReasons } from '../skills.utils';
+import { useSkillsStore } from '@/features/settings/context/skills.store';
+import {
+	isSelectableSkill,
+	resolveBlockedDuplicate,
+	sourceLineOf,
+} from '@/features/settings/context/skillSourceReview.utils';
+import { parseScope, useSkillSourceReasons } from '@/features/settings/context/skills.utils';
 
 /** What the page needs to confirm an import: the answer, and the names it shows in the toast. */
 export type SkillSourceConnected = {
@@ -149,6 +153,7 @@ const discovered = ref<{
 	credentialId?: string;
 	telemetry?: SkillTelemetryContext;
 } | null>(null);
+const EMPTY_DISCOVERY = { skills: [], truncated: false };
 
 /** `''` is "None, the repository is public". */
 const credentialId = ref('');
@@ -175,6 +180,8 @@ let repositoriesRun = 0;
 let dialogSession = 0;
 /** A GitHub sign-in is open. The OAuth helper holds one at a time, so the select waits. */
 const signingIn = ref(false);
+/** Closing via View source moves focus to the source row instead of restoring dialog focus. */
+let openingSource = false;
 
 function resetRepositories() {
 	repositoriesRun += 1;
@@ -215,6 +222,7 @@ watch(
 			credentialOAuth.cancelAuthorize();
 			return;
 		}
+		openingSource = false;
 		discoverRun += 1;
 		credentialsRun += 1;
 		discovering.value = false;
@@ -251,8 +259,10 @@ watch(
 onBeforeUnmount(() => credentialOAuth.cancelAuthorize());
 
 // A new scope, credential or repository needs a new read, so the old answer and its
-// messages go.
+// messages go. Drop a read that is still in flight, so Next can submit the new link at once.
 watch([scope, credentialId, repository], () => {
+	discoverRun += 1;
+	discovering.value = false;
 	linkError.value = '';
 	discovery.value = null;
 });
@@ -586,7 +596,10 @@ function onCredentialSelect(value: string) {
 	createdCredential.value = null;
 }
 
-const sourceLine = computed(() => (discovery.value ? sourceLineOf(discovery.value.source) : ''));
+const sourceLine = computed(() => {
+	if (discovery.value) return sourceLineOf(discovery.value.source);
+	return selectedRepository.value ? repositoryKey(selectedRepository.value) : repository.value;
+});
 
 const duplicate = computed(() => discovery.value?.duplicate ?? { kind: 'none' as const });
 
@@ -621,14 +634,39 @@ const catalogDuplicate = computed(() => {
 /** A repository that is already connected in Global or in the scope is an error of the field. */
 const duplicateError = computed(() => {
 	const dup = duplicate.value;
-	if (dup.kind !== 'blocked') return '';
-	const repo = sourceLine.value;
+	if (dup.kind !== 'blocked' || !discovery.value) return '';
+	const scope = selectedScope.value?.label ?? '';
+	const { overlap, existingLine } = resolveBlockedDuplicate(
+		dup,
+		discovery.value.source,
+		skillsStore.sources,
+	);
+	if (overlap) {
+		const repo = sourceLine.value;
+		if (existingLine) {
+			return dup.where === 'global'
+				? i18n.baseText('settings.context.skills.connect.duplicate.overlapGlobal', {
+						interpolate: { repo, existing: existingLine },
+					})
+				: i18n.baseText('settings.context.skills.connect.duplicate.overlapScope', {
+						interpolate: { repo, existing: existingLine, scope },
+					});
+		}
+		return dup.where === 'global'
+			? i18n.baseText('settings.context.skills.connect.duplicate.overlapGlobalUnknown', {
+					interpolate: { repo },
+				})
+			: i18n.baseText('settings.context.skills.connect.duplicate.overlapScopeUnknown', {
+					interpolate: { repo, scope },
+				});
+	}
+	const repo = existingLine ?? sourceLine.value;
 	return dup.where === 'global'
 		? i18n.baseText('settings.context.skills.connect.duplicate.global', {
 				interpolate: { repo },
 			})
 		: i18n.baseText('settings.context.skills.connect.duplicate.scope', {
-				interpolate: { repo, scope: selectedScope.value?.label ?? '' },
+				interpolate: { repo, scope },
 			});
 });
 
@@ -681,6 +719,11 @@ async function onNext() {
 		...(props.telemetryContext ? { telemetry: props.telemetryContext } : {}),
 		...(requestedCredential ? { credentialId: requestedCredential } : {}),
 	};
+	// Stay on this step until the answer arrives. A duplicate then shows here, with no review in between.
+	discovery.value = null;
+	discovered.value = null;
+	selected.value = [];
+	reviewed.value = false;
 	discovering.value = true;
 	try {
 		let result = await skillsStore.discoverSource({
@@ -701,11 +744,14 @@ async function onNext() {
 		discovery.value = result;
 		discovered.value = target;
 		if (result.duplicate.kind === 'blocked') return;
+		step.value = 'review';
 		selected.value = result.skills.filter(isSelectableSkill).map((skill) => skill.key);
 		reviewed.value = false;
-		step.value = 'review';
 	} catch (error) {
-		if (isCurrent()) linkError.value = discoverErrorText(error, link);
+		if (isCurrent()) {
+			linkError.value = discoverErrorText(error, link);
+			step.value = 'repository';
+		}
 	} finally {
 		if (run === discoverRun) discovering.value = false;
 	}
@@ -791,6 +837,15 @@ function onOpenChange(open: boolean) {
 function onInteractOutside(event: Event) {
 	if (credentialModalOpen.value) event.preventDefault();
 }
+
+function onOpenExistingSource(sourceId: string) {
+	openingSource = true;
+	emit('openSource', sourceId);
+}
+
+function onCloseAutoFocus(event: Event) {
+	if (openingSource) event.preventDefault();
+}
 </script>
 
 <template>
@@ -803,6 +858,7 @@ function onInteractOutside(event: Event) {
 		data-test-id="skill-source-connect-dialog"
 		@update:open="onOpenChange"
 		@interact-outside="onInteractOutside"
+		@close-auto-focus="onCloseAutoFocus"
 	>
 		<SkillSourceDialogHeader
 			:title="dialogTitle"
@@ -910,7 +966,7 @@ function onInteractOutside(event: Event) {
 					:label="i18n.baseText('settings.context.skills.connect.repository.label')"
 					color="text-dark"
 				>
-					<N8nCombobox2
+					<N8nCombobox
 						:model-value="repository || undefined"
 						:items="repositoryItems"
 						size="large"
@@ -931,7 +987,7 @@ function onInteractOutside(event: Event) {
 								:title="i18n.baseText('settings.context.skills.connect.repository.private')"
 							/>
 						</template>
-					</N8nCombobox2>
+					</N8nCombobox>
 				</N8nInputLabel>
 				<!-- The error takes the place of the hint, so the field shows one line under it. -->
 				<N8nText
@@ -947,7 +1003,7 @@ function onInteractOutside(event: Event) {
 						size="small"
 						:label="i18n.baseText('settings.context.skills.sources.view')"
 						data-test-id="skill-source-view-existing"
-						@click="emit('openSource', duplicateSourceId)"
+						@click="onOpenExistingSource(duplicateSourceId)"
 					/>
 				</N8nText>
 				<N8nText v-else-if="!preset" size="small" color="text-light">
@@ -967,7 +1023,7 @@ function onInteractOutside(event: Event) {
 			</N8nCallout>
 		</N8nDialogBody>
 
-		<N8nDialogBody v-else-if="discovery" :class="$style.body">
+		<N8nDialogBody v-else-if="step === 'review'" :class="$style.body">
 			<N8nText
 				v-if="alsoConnected"
 				size="small"
@@ -978,7 +1034,8 @@ function onInteractOutside(event: Event) {
 			</N8nText>
 			<SkillSourceReview
 				v-model:selected="selected"
-				:discovery="discovery"
+				:discovery="discovery ?? EMPTY_DISCOVERY"
+				:loading="discovering"
 				:scope-label="selectedScope?.label ?? ''"
 				:project-id="scopeSkill.projectId"
 			/>

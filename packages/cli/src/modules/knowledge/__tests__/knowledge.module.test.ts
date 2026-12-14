@@ -4,6 +4,7 @@ import { S3ByteStore } from '@n8n/blob-storage';
 import { ObjectStoreService } from '@n8n/blob-storage/object-store';
 import { ModuleMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -15,6 +16,8 @@ import {
 	SharedKnowledgeCollection,
 } from '../entities';
 import { KnowledgeFileStore } from '../files/knowledge-file-store';
+import { SandboxSettingsService } from '@/services/sandbox-settings.service';
+
 import { KnowledgeConfig } from '../knowledge.config';
 import { KnowledgeModule } from '../knowledge.module';
 
@@ -29,7 +32,49 @@ describe('KnowledgeModule', () => {
 	});
 
 	describe('settings()', () => {
-		it('exposes the configured upload limits in bytes and counts, and the collections override', async () => {
+		beforeEach(() => {
+			Container.set(InstanceSettings, mock<InstanceSettings>({ instanceType: 'main' }));
+		});
+
+		// The registry calls settings() during the init of the module, before it counts as active.
+		it.each([true, false])(
+			'reports the sandbox state %s while the module is not active yet',
+			async (sandboxConfigured) => {
+				Container.set(KnowledgeConfig, mock<KnowledgeConfig>({ collectionsEnabled: false }));
+				Container.set(
+					SandboxSettingsService,
+					mock<SandboxSettingsService>({
+						isAgentSandboxConfigured: async () => sandboxConfigured,
+					}),
+				);
+
+				await expect(new KnowledgeModule().settings()).resolves.toMatchObject({
+					sandboxConfigured,
+				});
+			},
+		);
+
+		it.each(['worker', 'webhook'] as const)(
+			'reports no sandbox and reads no sandbox connection on a %s, where no editor reads the settings',
+			async (instanceType) => {
+				Container.set(InstanceSettings, mock<InstanceSettings>({ instanceType }));
+				Container.set(KnowledgeConfig, mock<KnowledgeConfig>({ collectionsEnabled: false }));
+				const sandboxSettings = mock<SandboxSettingsService>();
+				sandboxSettings.isAgentSandboxConfigured.mockResolvedValue(true);
+				Container.set(SandboxSettingsService, sandboxSettings);
+
+				await expect(new KnowledgeModule().settings()).resolves.toMatchObject({
+					sandboxConfigured: false,
+				});
+				expect(sandboxSettings.isAgentSandboxConfigured).not.toHaveBeenCalled();
+			},
+		);
+
+		it('exposes the configured upload limits in bytes and counts, the collections override and the sandbox state', async () => {
+			Container.set(
+				SandboxSettingsService,
+				mock<SandboxSettingsService>({ isAgentSandboxConfigured: async () => false }),
+			);
 			Container.set(
 				KnowledgeConfig,
 				mock<KnowledgeConfig>({
@@ -47,6 +92,7 @@ describe('KnowledgeModule', () => {
 					maxTotalSizeBytes: 500 * 1024 * 1024,
 				},
 				collectionsEnabled: true,
+				sandboxConfigured: false,
 			});
 		});
 	});

@@ -3,6 +3,7 @@ import {
 	instanceAiApprovalDetailsSchema,
 	instanceAiApprovalResumeSchema,
 	instanceAiConfirmationSeveritySchema,
+	instanceAiNodeVersionChangesResultSchema,
 } from '@n8n/api-types';
 import { Tool } from '@n8n/agents';
 import { hasPlaceholderDeep } from '@n8n/utils/placeholder';
@@ -11,6 +12,7 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 
 import { computeChatModelValidationWarnings } from './chat-model-validation';
+import { collectNodeVersionChanges } from './node-version-changes';
 import { planVerificationSimulation } from './plan-verification-simulation';
 import { prepareWorkflowForSave } from './prepare-workflow-for-save';
 import {
@@ -576,6 +578,7 @@ const buildWorkflowOutputSchema = z.object({
 	referencedWorkflowIds: z.array(z.string()).optional(),
 	hasUnresolvedPlaceholders: z.boolean().optional(),
 	...savedWorkflowStateSchema.shape,
+	...instanceAiNodeVersionChangesResultSchema.shape,
 	grouping: groupingOutcomeSchema.optional(),
 	targetEngine: targetEngineSchema.optional(),
 	denied: z.boolean().optional(),
@@ -1257,6 +1260,14 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				};
 			}
 
+			// The list shows what the model wrote, so read it here. Two later steps can change a
+			// parameter: credential resolution, and `prepareWorkflowForSave`, which puts a stored
+			// setup value back over a placeholder. The list follows the node version picker flag.
+			const versionChanges =
+				context.nodeVersionChangesEnabled === true
+					? collectNodeVersionChanges(json, savedWorkflowSnapshot, context)
+					: {};
+
 			const credentialMap = await buildCredentialMap(context.credentialService);
 			const setupSelections = await applyPendingSetupCredentialSelections(
 				json,
@@ -1709,6 +1720,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 						success: true,
 						...sourceResponseBase(binding),
 						...describeSavedPublishState(saved),
+						...versionChanges,
 						workflowId: saved.id,
 						workflowName: json.name || undefined,
 						workItemId: resolvedWorkItemId,

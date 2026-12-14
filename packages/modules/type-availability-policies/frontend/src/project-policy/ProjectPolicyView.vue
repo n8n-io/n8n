@@ -119,6 +119,7 @@ const { activeTab, details, openDetails, closeDetails, onDialogCloseAutoFocus } 
 	useTypeAccessDetails({
 		typeAccess: store.typeAccess,
 		returnFocus: (name) => tab.value?.returnFocus(name),
+		telemetryScope: () => ({ scope: 'project', project_id: projectId.value }),
 	});
 
 async function loadPolicies() {
@@ -341,10 +342,6 @@ onMounted(() => {
 
 .layout.layout {
 	@include settings-subpage.full-width;
-}
-
-.layout {
-	@include settings-subpage.layout;
 }
 
 .pageMenu {

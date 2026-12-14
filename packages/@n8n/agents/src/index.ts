@@ -10,6 +10,7 @@ export type {
 	GuardrailModelCallContext,
 	GuardrailModelCallSource,
 	GuardrailModelCallDecision,
+	GuardrailModelCallOutcome,
 	GuardrailNotice,
 	GuardrailStop,
 	GuardrailToolCallContext,
@@ -49,6 +50,7 @@ export type {
 	ReasoningLevel,
 	SerializableAgentState,
 	AgentRunState,
+	MemoryClock,
 	MemoryConfig,
 	ObservationLogMemoryConfig,
 	MemoryDescriptor,
@@ -380,6 +382,7 @@ export {
 	hasAzureApiKey,
 	hasAzureEntraToken,
 	isAzureEntraCredential,
+	PROVIDER_CREDENTIAL_SCHEMAS,
 	type AzureOpenAiAuthFields,
 } from './runtime/model/provider-credentials';
 export {

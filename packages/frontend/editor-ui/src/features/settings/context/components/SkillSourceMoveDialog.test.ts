@@ -287,6 +287,56 @@ it.each([
 });
 
 it.each([
+	{
+		where: 'global' as const,
+		sourceId: 'other-source',
+		existingSource: { label: 'acme/skills / skills/pdf', ref: 'main', path: 'skills/pdf' },
+		message:
+			'acme/skills overlaps an existing source in Global: acme/skills / skills/pdf · main. Resolve the overlapping source before moving this one.',
+	},
+	{
+		where: 'scope' as const,
+		sourceId: 'other-source',
+		existingSource: { label: 'acme/skills / skills/pdf', ref: 'main', path: 'skills/pdf' },
+		message:
+			'acme/skills overlaps an existing source in Target: acme/skills / skills/pdf · main. Choose another scope.',
+	},
+	{
+		where: 'global' as const,
+		sourceId: null,
+		existingSource: undefined,
+		message:
+			'acme/skills overlaps an existing source in Global. Resolve the overlapping source before moving this one.',
+	},
+	{
+		where: 'scope' as const,
+		sourceId: null,
+		existingSource: undefined,
+		message: 'acme/skills overlaps an existing source in Target. Choose another scope.',
+	},
+])(
+	'describes an overlapping source in $where without claiming the moving source is already connected',
+	async ({ where, sourceId, existingSource, message }) => {
+		const view = setup();
+		view.store.previewSourceMove.mockResolvedValue({
+			...clearPreview(),
+			canMove: false,
+			duplicate: {
+				kind: 'blocked',
+				where,
+				sourceId,
+				overlap: true,
+				...(existingSource ? { existingSource } : {}),
+			},
+		});
+		await select(view, 'source-move-scope', 'Target');
+		expect(await view.findByText('Overlapping source connected')).toBeVisible();
+		expect(view.getByText(message)).toBeVisible();
+		expect(view.getByTestId('source-move-submit')).toBeDisabled();
+	},
+);
+
+it.each([
 	['project', source, 'Origin'],
 	['global', { ...source, projectId: null, projectName: null, projectType: null }, 'Global'],
 ] as const)(

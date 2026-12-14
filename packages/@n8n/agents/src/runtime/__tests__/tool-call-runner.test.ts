@@ -401,6 +401,22 @@ describe('ToolCallRunner guardrail after-stage stop', () => {
 		expect(handler).not.toHaveBeenCalled();
 	});
 
+	it('gives the interceptor the abort signal of the run', async () => {
+		const handler = vi.fn<NonNullable<BuiltTool['handler']>>().mockResolvedValue('real result');
+		const tool: BuiltTool = { name: 'fetch_page', description: 'Synthetic tool', handler };
+		const interceptor = vi.fn<ToolCallInterceptor>(async (_call, run) => await run());
+		const { runner } = makeRunner(interceptor);
+		const { params } = makeCall(tool);
+		const run = new AbortController();
+
+		await runner.processToolCall({ ...params, abortSignal: run.signal });
+
+		expect(interceptor).toHaveBeenCalledWith(
+			expect.objectContaining({ abortSignal: run.signal }),
+			expect.any(Function),
+		);
+	});
+
 	it('rejects unknown keys against a strict tool input schema before running the handler', async () => {
 		const handler = vi.fn<NonNullable<BuiltTool['handler']>>().mockResolvedValue('ran');
 		const tool: BuiltTool = {
