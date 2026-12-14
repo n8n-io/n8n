@@ -36,6 +36,8 @@ Read these files before you hand back the work.
   Scaffold one with `pnpm n8n-module-sdk create`. Then obey `packages/@n8n/module-cli/frontend-module-guide.md`.
   A module owns its tsconfig, its lint config and its vitest config.
   A module must never import `@/…` or another `@n8n/frontend-module-*`.
+- Do not add a feature folder to `editor-ui/src/features`. The code-health rule `editor-feature-folders` fails CI
+  when a folder is not in `editor-ui/feature-folders.txt`. That list only shrinks.
 - Pure Vue components go in `@n8n/design-system`.
 - Shared frontend packages are in `packages/frontend/@n8n`: `composables`, `stores`, `i18n`, `frontend-constants`, `frontend-utils` and `rest-api-client`.
 

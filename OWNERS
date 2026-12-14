@@ -98,6 +98,7 @@ docs/backend/how-to/build-a-backend-module.md @n8n-io/core-application
 patches/                                                @n8n-io/qa-dx
 security/                                               @n8n-io/qa-dx
 .code-health-baseline.json                              @n8n-io/qa-dx required
+packages/frontend/editor-ui/feature-folders.txt         @n8n-io/frontend required
 OWNERS                                                  @n8n-io/qa-dx required
 
 # @n8n/cli
