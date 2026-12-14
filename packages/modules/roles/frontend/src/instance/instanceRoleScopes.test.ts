@@ -109,6 +109,7 @@ describe('instanceRoleScopes config', () => {
 				'Mcp manage',
 				'AiAssistant use',
 				'AiAssistant manage',
+				'Limits manage',
 			]);
 		});
 	});
@@ -569,12 +570,12 @@ describe('MCP and n8n Assistant use/manage tiering', () => {
 		).toEqual(new Set(aiAssistantUse.scopes));
 	});
 
-	it('lets "Manage all settings" cover the four MCP/n8n Assistant options without implying them', () => {
+	it('lets "Manage all settings" cover the MCP, n8n Assistant, and limits options without implying them', () => {
 		expect(
 			getCoveredOptions(manageAllSettings, settingsGroup.options)
 				.map((o) => o.key)
 				.sort(),
-		).toEqual(['AiAssistant manage', 'AiAssistant use', 'Mcp manage', 'Mcp use']);
+		).toEqual(['AiAssistant manage', 'AiAssistant use', 'Limits manage', 'Mcp manage', 'Mcp use']);
 		expect(isOptionImplied(mcpManage, settingsGroup.options, manageAllSettings.scopes)).toBe(false);
 		expect(
 			isOptionImplied(aiAssistantManage, settingsGroup.options, manageAllSettings.scopes),

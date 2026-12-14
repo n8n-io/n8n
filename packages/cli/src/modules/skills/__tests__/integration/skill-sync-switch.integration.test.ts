@@ -1,4 +1,4 @@
-import { SKILL_SYNC_FLAG, type SkillDetail, type SkillListItem } from '@n8n/api-types';
+import type { SkillDetail, SkillListItem } from '@n8n/api-types';
 import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import { PostHogClient, Publisher } from '@n8n/backend-services';
 import { mockInstance, testModules } from '@n8n/backend-test-utils';
@@ -23,7 +23,7 @@ beforeAll(async () => {
 
 describe('Skill Sync switch', () => {
 	const server = setupTestServer({ endpointGroups: ['ai'] });
-	const postHog = mockInstance(PostHogClient);
+	mockInstance(PostHogClient);
 	const publisher = mockInstance(Publisher);
 	const loaderConfig = Container.get(InstanceSettingsLoaderConfig);
 	let ownerUser: User;
@@ -41,7 +41,6 @@ describe('Skill Sync switch', () => {
 	beforeEach(async () => {
 		await deleteAllSkills();
 		await Container.get(DataSource).manager.delete(SkillSourceConnection, {});
-		postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: true });
 		loaderConfig.skillSyncManagedByEnv = false;
 		await Container.get(SkillSyncSettingsService).setEnabled(true);
 		await Container.get(ModuleRegistry).refreshModuleSettings('skills');
@@ -191,15 +190,17 @@ describe('Skill Sync switch', () => {
 
 		it.each([
 			{
-				reason: 'the 136_skill_sync flag is off for the user',
-				disableSkillSync: async () => {
-					postHog.getFeatureFlags.mockResolvedValue({});
-				},
-			},
-			{
 				reason: 'an admin turns the Skill Sync switch off',
 				disableSkillSync: async () => {
 					await owner.put('/skill-sync/settings').send({ enabled: false }).expect(200);
+				},
+			},
+			{
+				reason: 'env manages the Skill Sync switch off',
+				disableSkillSync: async () => {
+					loaderConfig.skillSyncManagedByEnv = true;
+					loaderConfig.skillSyncEnabled = false;
+					await Container.get(ModuleRegistry).refreshModuleSettings('skills');
 				},
 			},
 		])(

@@ -10,7 +10,7 @@ import type { SkillSourceRepository } from '../database/repositories/skill-sourc
 import type { SkillRepository } from '../database/repositories/skill.repository';
 import { SkillSourceReadError } from '../errors/skill-source-read.error';
 import type { SkillAccessService } from '../services/skill-access.service';
-import type { SkillSyncFlagGate } from '../services/skill-sync-flag-gate';
+import type { SkillSyncGate } from '../services/skill-sync-gate';
 import type { SkillsGate } from '../services/skills-gate';
 import { SkillSourceBackoff } from '../services/skill-source-backoff';
 import { SkillSyncService } from '../services/skill-sync.service';
@@ -19,7 +19,7 @@ import type { SkillSourceClient } from '../sources/skill-source-client';
 import type { SkillSourceClientRegistry } from '../sources/skill-source-client-registry.service';
 
 describe('SkillSyncService', () => {
-	const flagGate = mock<SkillSyncFlagGate>();
+	const skillSyncGate = mock<SkillSyncGate>({ isEnabled: true });
 	const skillsGate = mock<SkillsGate>();
 	const access = mock<SkillAccessService>();
 	const sources = mock<SkillSourceRepository>();
@@ -28,12 +28,11 @@ describe('SkillSyncService', () => {
 	const txRunner = mock<TransactionRunner>();
 	const service = new SkillSyncService(
 		mock(),
-		flagGate,
+		skillSyncGate,
 		skillsGate,
 		access,
 		sources,
 		skills,
-		mock(),
 		mock(),
 		mock(),
 		mock(),
@@ -63,6 +62,7 @@ describe('SkillSyncService', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		Object.assign(skillSyncGate, { isEnabled: true });
 		setSkillsEnabled(true);
 		txRunner.run.mockImplementation(async (_ctx, fn) => await fn(TX_CTX));
 		sources.findById.mockResolvedValue(source);
@@ -134,11 +134,14 @@ describe('SkillSyncService', () => {
 
 		it('stops syncing while Skill Sync is off as long as skills are enabled', async () => {
 			givenLink(null);
-			flagGate.assertEnabled.mockRejectedValue(new NotFoundError('Not found'));
+			Object.assign(skillSyncGate, { isEnabled: false });
+			skillSyncGate.assertEnabled.mockImplementation(() => {
+				throw new NotFoundError('Not found');
+			});
 
 			await service.stopSyncing(user, 'skill_a');
 
-			expect(flagGate.assertEnabled).not.toHaveBeenCalled();
+			expect(skillSyncGate.assertEnabled).not.toHaveBeenCalled();
 			expect(sources.deleteLink).toHaveBeenCalledWith('skill_a', TX_CTX);
 			expect(telemetry.stoppedSync).toHaveBeenCalledWith(
 				{ provider: 'github', had_pending_update: false },
@@ -168,11 +171,10 @@ describe('SkillSyncService', () => {
 			clients.get.mockReturnValue(client);
 			const sync = new SkillSyncService(
 				mock(),
-				flagGate,
+				skillSyncGate,
 				skillsGate,
 				access,
 				sources,
-				mock(),
 				mock(),
 				clients,
 				mock(),
