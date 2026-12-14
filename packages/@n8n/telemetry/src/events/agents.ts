@@ -238,7 +238,7 @@ const agentGraphGuardrail = z.object({
 	response: z.enum(['block', 'redact', 'approval']),
 	type: z.enum(['all', 'selected']).optional(),
 	permissiveness: z.enum(['strict', 'balanced', 'permissive']).optional(),
-	stage: z.enum(['before', 'after']).optional(),
+	stage: z.enum(['before', 'after', 'both']).optional(),
 	block_userinfo: z.boolean().optional(),
 	allow_subdomains: z.boolean().optional(),
 });
