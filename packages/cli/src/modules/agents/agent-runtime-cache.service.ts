@@ -415,7 +415,7 @@ export class AgentRuntimeCacheService {
 			ctx,
 		);
 		// Runs next to the reconstruction, so the count adds no wait to the build.
-		const collectionCountPromise = this.collectionTelemetry.countCollections(agentId);
+		const collectionCountPromise = this.collectionTelemetry.countCollections(agentId, projectId);
 		const reconstruction = this.agentRuntimeReconstructionService.reconstructFromAgentEntity(
 			runSource,
 			credentialProvider,

@@ -15,13 +15,14 @@ export class AgentCollectionTelemetryService {
 	) {}
 
 	/** Undefined when collections are off, or when the count fails: telemetry must not fail a run. */
-	async countCollections(agentId: string): Promise<number | undefined> {
+	async countCollections(agentId: string, projectId: string): Promise<number | undefined> {
 		try {
 			if (!(await this.knowledgeAvailabilityService.isCollectionsEnabled())) return undefined;
-			return await this.knowledgeCollectionCatalogService.countAgentCollections(agentId);
+			return await this.knowledgeCollectionCatalogService.countAgentCollections(agentId, projectId);
 		} catch (error) {
 			this.logger.warn('Could not count the knowledge collections of an agent for telemetry', {
 				agentId,
+				projectId,
 				error: getErrorMessage(error),
 			});
 			return undefined;

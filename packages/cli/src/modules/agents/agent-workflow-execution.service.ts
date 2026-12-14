@@ -1053,7 +1053,7 @@ export class AgentWorkflowExecutionService {
 			prepareForEval,
 		} = params;
 		// Runs next to the preparation, so the count adds no wait to the run.
-		const collectionCountPromise = this.collectionTelemetry.countCollections(agentId);
+		const collectionCountPromise = this.collectionTelemetry.countCollections(agentId, projectId);
 		// Keep the original intent if deletion happens during preparation.
 		const sessionMode = await this.turnExecutionService.getSessionMode(threadId);
 		const loaded = await this.loadWorkflowAgent(params);

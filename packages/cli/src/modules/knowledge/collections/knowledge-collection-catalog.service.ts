@@ -470,9 +470,9 @@ export class KnowledgeCollectionCatalogService {
 		return await this.collectionRepository.findAgentIds(ref.collectionId, {});
 	}
 
-	/** Counts the collections of an agent, without a permission check. */
-	async countAgentCollections(agentId: string): Promise<number> {
-		return (await this.collectionRepository.findAgentCollectionIds(agentId, {})).length;
+	/** Counts the collections that an agent can search, without a permission check. */
+	async countAgentCollections(agentId: string, projectId: string): Promise<number> {
+		return await this.collectionRepository.countSearchableByAgent(agentId, projectId, {});
 	}
 
 	/**

@@ -613,7 +613,7 @@ describe('AgentWorkflowExecutionService', () => {
 			userId,
 		);
 
-		expect(collectionTelemetry.countCollections).toHaveBeenCalledWith(agentId);
+		expect(collectionTelemetry.countCollections).toHaveBeenCalledWith(agentId, projectId);
 		expect(executionService.startExecutionRecording).toHaveBeenCalledWith(
 			expect.objectContaining({
 				telemetry: expect.objectContaining({

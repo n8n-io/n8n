@@ -126,7 +126,7 @@ describe('AgentRuntimeCacheService', () => {
 			const runtime = await service.getRuntime({ agentId, projectId });
 
 			expect(runtime.telemetryConfiguration.collection_count).toBe(2);
-			expect(collectionTelemetry.countCollections).toHaveBeenCalledWith(agentId);
+			expect(collectionTelemetry.countCollections).toHaveBeenCalledWith(agentId, projectId);
 		});
 
 		it('leaves the count out when there is no count', async () => {

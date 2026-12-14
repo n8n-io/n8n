@@ -742,12 +742,16 @@ describe('KnowledgeCollectionCatalogService', () => {
 	});
 
 	describe('countAgentCollections', () => {
-		it('counts the collections of the agent', async () => {
+		it('counts the collections that the agent can search', async () => {
 			const { service, collectionRepository } = makeService();
-			collectionRepository.findAgentCollectionIds.mockResolvedValue(['c-1', 'c-2']);
+			collectionRepository.countSearchableByAgent.mockResolvedValue(2);
 
-			await expect(service.countAgentCollections('agent-1')).resolves.toBe(2);
-			expect(collectionRepository.findAgentCollectionIds).toHaveBeenCalledWith('agent-1', {});
+			await expect(service.countAgentCollections('agent-1', 'project-1')).resolves.toBe(2);
+			expect(collectionRepository.countSearchableByAgent).toHaveBeenCalledWith(
+				'agent-1',
+				'project-1',
+				{},
+			);
 		});
 	});
 
