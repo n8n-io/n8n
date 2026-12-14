@@ -34,7 +34,7 @@ export type InputNumberControlSlotProps = {
 
 export type InputNumberSlots = {
 	prefix?: () => unknown;
-	/** Content shown inside the input, after the number (e.g. a unit or a button). */
+	/** Content shown inside the input, after the number (e.g. a unit or a button). The caller styles it. */
 	suffix?: () => unknown;
 	/** Fully custom increment control. Default: button with plus/chevron icon. */
 	increment?: (props: InputNumberControlSlotProps) => unknown;

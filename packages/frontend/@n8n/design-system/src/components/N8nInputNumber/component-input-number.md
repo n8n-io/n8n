@@ -49,7 +49,7 @@ Same contract as `N8nInput`, so `ParameterInput` can programmatically focus, blu
 **Slots**
 
 - `prefix` - Content shown before the number, e.g. a currency symbol.
-- `suffix` - Content shown after the number, e.g. a unit or a button. The caller decides when it shows.
+- `suffix` - Content shown after the number, e.g. a unit or a button. The wrapper sets only the layout, so the caller styles the content and decides when it shows.
 - `increment` - Fully custom increment control. Scope: `{ ui: { class } }`. Default: button with plus/chevron icon.
 - `decrement` - Fully custom decrement control. Scope: `{ ui: { class } }`. Default: button with minus/chevron icon.
 

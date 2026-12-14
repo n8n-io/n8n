@@ -352,10 +352,7 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 	display: flex;
 	align-items: center;
 	flex-shrink: 0;
-	gap: var(--spacing--4xs);
 	padding-right: var(--input--padding);
-	white-space: nowrap;
-	color: var(--color--text--tint-1);
 }
 
 .button {
