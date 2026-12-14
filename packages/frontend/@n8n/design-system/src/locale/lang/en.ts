@@ -69,6 +69,7 @@ export default {
 	'pagination.all': 'All',
 	'pagination.goTo': 'Go to',
 	'pagination.goToPage': 'Go to page',
+	'dataTable.select.all': 'Select all rows',
 	'dataTable.select.page': 'Select all rows on this page',
 	'dataTable.select.row': 'Select {name}',
 	'dataTable.select.rowUnnamed': 'Select row',

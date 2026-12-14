@@ -514,6 +514,11 @@ function handleSortingChange(updaterOrValue: Updater<SortingState>) {
 	});
 }
 
+// Other pages exist when the table has more rows than it shows.
+const pageCheckboxLabel = computed(() =>
+	props.itemsLength > props.items.length ? t('dataTable.select.page') : t('dataTable.select.all'),
+);
+
 const SELECT_COLUMN_ID = 'data-table-select';
 const selectColumn: ColumnDef<T> = {
 	id: SELECT_COLUMN_ID,
@@ -528,7 +533,7 @@ const selectColumn: ColumnDef<T> = {
 			modelValue: table.getIsAllPageRowsSelected(),
 			indeterminate: table.getIsSomePageRowsSelected(),
 			disabled: !table.getRowModel().rows.some((row) => row.getCanSelect()),
-			'aria-label': t('dataTable.select.page'),
+			'aria-label': pageCheckboxLabel.value,
 			'data-test-id': 'data-table-select-page',
 			'onUpdate:modelValue': (value: boolean) => {
 				table.toggleAllPageRowsSelected(value);

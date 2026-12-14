@@ -12,7 +12,7 @@ import {
 } from './accessOptions';
 import { findPopupItem, MENU_ITEM, OPTION, popupLabels } from '../__tests__/popups';
 import { FINANCE } from '../__tests__/projects';
-import { accessFilter, pageCheckbox, rowCheckbox } from '../__tests__/table';
+import { accessFilter, allRowsCheckbox, pageCheckbox, rowCheckbox } from '../__tests__/table';
 
 const row = (
 	name: string,
@@ -269,9 +269,9 @@ describe('TypeAccessTable', () => {
 			(element) => element.tabIndex >= 0 && follows(filter, element) && follows(element, firstRow),
 		);
 		const headers = ['Name', 'Access', 'Uses', 'Workflows', 'Active workflows'];
-		// The page checkbox comes before the sort headers, and the checkbox of the first row after them.
+		// The header checkbox comes before the sort headers, and the checkbox of the first row after them.
 		expect(reachedBetween).toEqual([
-			getByRole('checkbox', { name: 'Select all rows on this page' }),
+			allRowsCheckbox(getByRole),
 			...headers.map((name) => getByRole('button', { name })),
 			rowCheckbox(getByRole, 'Airtable API'),
 		]);
@@ -874,7 +874,7 @@ describe('TypeAccessTable', () => {
 
 			expect(rowCheckbox(getByRole, 'Bitly API')).toBeEnabled();
 			expect(rowCheckbox(getByRole, 'Slack API')).toBeDisabled();
-			expect(getByRole('checkbox', { name: 'Select all rows on this page' })).toBeInTheDocument();
+			expect(allRowsCheckbox(getByRole)).toBeInTheDocument();
 		});
 
 		it('shows the bar with the count and the actions, and announces the count', async () => {
@@ -987,7 +987,7 @@ describe('TypeAccessTable', () => {
 
 			await openFilter(getByRole);
 			await userEvent.click(await findPopupItem(MENU_ITEM, 'Restricted (1)'));
-			await userEvent.click(getByRole('checkbox', { name: 'Select all rows on this page' }));
+			await userEvent.click(allRowsCheckbox(getByRole));
 			expect(within(getByTestId('selected-items-info')).getByText('1 row selected')).toBeVisible();
 
 			await userEvent.click(getByTestId('policy-bulk-allow'));
@@ -1082,7 +1082,7 @@ describe('TypeAccessTable', () => {
 			it('disables the page checkbox when no row can change', () => {
 				const { getByRole } = setup([row('readOnly', 'Read only', 'delegate', false)]);
 
-				expect(getByRole('checkbox', { name: 'Select all rows on this page' })).toBeDisabled();
+				expect(allRowsCheckbox(getByRole)).toBeDisabled();
 			});
 		});
 
@@ -1095,9 +1095,7 @@ describe('TypeAccessTable', () => {
 			expect(queryByTestId('selected-items-info')).not.toBeInTheDocument();
 			expect(rowCheckbox(getByRole, 'Bitly API')).toHaveAttribute('aria-checked', 'false');
 			expect(getByTestId('policy-bulk-status')).toHaveTextContent('Selection cleared');
-			await waitFor(() =>
-				expect(getByRole('checkbox', { name: 'Select all rows on this page' })).toHaveFocus(),
-			);
+			await waitFor(() => expect(allRowsCheckbox(getByRole)).toHaveFocus());
 		});
 
 		it('keeps the focus on the action while it runs, then moves it to the select-all checkbox', async () => {
@@ -1114,9 +1112,7 @@ describe('TypeAccessTable', () => {
 			expect(allow).toHaveFocus();
 
 			await rerender({ bulkBusy: false, selection: [] });
-			await waitFor(() =>
-				expect(getByRole('checkbox', { name: 'Select all rows on this page' })).toHaveFocus(),
-			);
+			await waitFor(() => expect(allRowsCheckbox(getByRole)).toHaveFocus());
 		});
 
 		it('moves the focus to the access filter when no row on the page can change after the action', async () => {
@@ -1129,7 +1125,7 @@ describe('TypeAccessTable', () => {
 				selection: [],
 			});
 
-			expect(getByRole('checkbox', { name: 'Select all rows on this page' })).toBeDisabled();
+			expect(allRowsCheckbox(getByRole)).toBeDisabled();
 			await waitFor(() => expect(accessFilter(getByRole)).toHaveFocus());
 		});
 

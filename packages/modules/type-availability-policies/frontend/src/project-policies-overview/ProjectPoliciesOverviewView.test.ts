@@ -461,7 +461,7 @@ describe('ProjectPoliciesOverviewView', () => {
 	it('selects every project that has a policy with the checkbox in the header', async () => {
 		const { getByRole, getAllByText } = await renderLoaded();
 
-		await fireEvent.click(getByRole('checkbox', { name: 'Select all rows on this page' }));
+		await fireEvent.click(getByRole('checkbox', { name: 'Select all rows' }));
 
 		// The bar and its live region both say it.
 		expect(getAllByText('6 rows selected').length).toBeGreaterThan(0);

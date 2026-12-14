@@ -892,6 +892,17 @@ describe('N8nDataTableServer', () => {
 			}
 		});
 
+		it('names the header checkbox for all rows when the table has no other pages', async () => {
+			const { rerender } = renderTable({ itemsLength: 3 });
+
+			expect(screen.getByRole('checkbox', { name: 'Select all rows' })).toBeInTheDocument();
+
+			await rerender({ itemsLength: 10 });
+			expect(
+				screen.getByRole('checkbox', { name: 'Select all rows on this page' }),
+			).toBeInTheDocument();
+		});
+
 		it('names each row checkbox with a generic label when the screen gives no row label', () => {
 			renderTable();
 

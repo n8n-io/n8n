@@ -22,8 +22,8 @@ import { blockedByInstance, mockProjectPolicy, typeAccessSelectStub } from '../_
 import { findPopupItem, MENU_ITEM, popupLabels } from '../__tests__/popups';
 import {
 	accessFilter,
+	allRowsCheckbox,
 	hoverTooltipTrigger,
-	pageCheckbox,
 	policyTableCells,
 	rowCheckbox,
 } from '../__tests__/table';
@@ -947,10 +947,10 @@ describe('ProjectPolicyView', () => {
 			await findByText('Slack');
 
 			expect(rowCheckbox(getByRole, 'Telegram')).toBeDisabled();
-			// The page checkbox leaves out the locked row.
-			await userEvent.click(pageCheckbox(getByRole));
+			// The header checkbox leaves out the locked row.
+			await userEvent.click(allRowsCheckbox(getByRole));
 			expect(within(getByTestId('selected-items-info')).getByText('2 rows selected')).toBeVisible();
-			await userEvent.click(pageCheckbox(getByRole));
+			await userEvent.click(allRowsCheckbox(getByRole));
 
 			await restrictSelected(['Slack', 'Slack Trigger']);
 			// Only Slack is in use, so the review counts it, and it restricts both rows.

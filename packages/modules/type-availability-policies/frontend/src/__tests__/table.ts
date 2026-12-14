@@ -18,6 +18,10 @@ export const rowCheckbox = (getByRole: GetByRole, name: string) =>
 export const pageCheckbox = (getByRole: GetByRole) =>
 	getByRole('checkbox', { name: 'Select all rows on this page' });
 
+/** The header checkbox of a table that shows all its rows on one page. */
+export const allRowsCheckbox = (getByRole: GetByRole) =>
+	getByRole('checkbox', { name: 'Select all rows' });
+
 /** Opens the tooltip of `trigger`. Reka opens a tooltip on a pointer move from a mouse. */
 export function hoverTooltipTrigger(trigger: HTMLElement) {
 	trigger.dispatchEvent(
