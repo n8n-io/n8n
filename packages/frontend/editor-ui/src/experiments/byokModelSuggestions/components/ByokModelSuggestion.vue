@@ -2,13 +2,15 @@
 import { N8nButton, N8nCallout, N8nIcon, N8nText } from '@n8n/design-system';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
-import { computed, watch } from 'vue';
+import { computed, nextTick, watch } from 'vue';
 
 import type { INodeUi } from '@/Interface';
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useByokModelSuggestionsStore } from '@/experiments/byokModelSuggestions/stores/byokModelSuggestions.store';
 import {
 	SUGGESTED_MODELS,
@@ -26,6 +28,7 @@ const nodeTypesStore = useNodeTypesStore();
 const canvasOperations = useCanvasOperations();
 const instanceAiCapability = useInstanceAiEditorCapability();
 const store = useByokModelSuggestionsStore();
+const workflowDocumentStore = injectWorkflowDocumentStore();
 
 function getLatestVersion(nodeType: string): number | undefined {
 	const version = nodeTypesStore.getNodeType(nodeType)?.version;
@@ -66,6 +69,13 @@ watch(
 
 async function tryModel(model: SuggestedModel) {
 	store.trackClicked(props.node.type, 'try_model', model.nodeType);
+	// Close the panel first. When the panel switches directly to the new node, its
+	// parameter inputs mount before the node is ready and do not load the model list.
+	const ndvStore = useNDVStore(workflowDocumentStore.value.documentId);
+	if (ndvStore.activeNode) {
+		ndvStore.unsetActiveNodeName();
+		await nextTick();
+	}
 	const { addedNodes } = await canvasOperations.addNodesAndConnections(
 		[
 			{
