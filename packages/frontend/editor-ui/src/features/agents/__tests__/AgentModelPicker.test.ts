@@ -176,7 +176,7 @@ describe('AgentModelPicker', () => {
 		model({ id: 'o-think', name: 'O Think', reasoning: true }),
 	];
 
-	it('should show the selected model and its credential on the trigger', () => {
+	it('should show the selected model and its credential on the trigger', async () => {
 		renderComponent({
 			props: {
 				models,
@@ -185,8 +185,30 @@ describe('AgentModelPicker', () => {
 			},
 		});
 		const trigger = screen.getByTestId('agent-model-picker-trigger');
-		expect(trigger).toHaveTextContent('GPT Mini');
+		await waitFor(() => expect(trigger).toHaveTextContent('GPT Mini'));
 		expect(screen.getByTestId('agent-model-picker-credential')).toHaveTextContent('OpenAI account');
+	});
+
+	it('should show a placeholder on the trigger until the catalog has loaded', async () => {
+		const { rerender } = renderComponent({
+			props: {
+				models,
+				selected: { ...option('openai', { id: 'gpt-mini' }), name: 'gpt-mini' },
+				credentialName: 'OpenAI account',
+				isLoading: true,
+			},
+		});
+		const trigger = screen.getByTestId('agent-model-picker-trigger');
+		// The raw id and the credential do not show while the catalog loads.
+		expect(screen.getByTestId('agent-model-picker-trigger-loading')).toBeInTheDocument();
+		expect(trigger).not.toHaveTextContent('gpt-mini');
+		expect(screen.queryByTestId('agent-model-picker-credential')).toBeNull();
+
+		await rerender({ isLoading: false });
+
+		await waitFor(() => expect(trigger).toHaveTextContent('GPT Mini'));
+		expect(screen.queryByTestId('agent-model-picker-trigger-loading')).toBeNull();
+		expect(screen.getByTestId('agent-model-picker-credential')).toBeInTheDocument();
 	});
 
 	it('should emit the provider and the model of a suggestion', async () => {

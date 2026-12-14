@@ -12,6 +12,7 @@ import {
 	N8nEmptyState,
 	N8nIcon,
 	N8nInput,
+	N8nLoading2,
 	N8nScrollArea,
 	N8nText,
 	type DropdownMenuItemProps,
@@ -22,6 +23,7 @@ import { computed, nextTick, reactive, ref, useTemplateRef } from 'vue';
 
 import AgentModalMultiStep from '@/features/agents/components/modals/AgentModalMultiStep.vue';
 import ModelSelectorTriggerIcon from '@/features/agents/components/model-selector/ModelSelectorTriggerIcon.vue';
+import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import {
 	getProviderCredentialTypes,
 	type AgentModelOption,
@@ -127,6 +129,13 @@ const triggerIconCredentialType = computed(() =>
 	props.selected ? getProviderCredentialTypes(props.selected.provider)[0] : null,
 );
 
+// The name comes from the catalog and the icon from the credential types. Each loads on its own,
+// so the row shows a placeholder until both are in, and then shows them together.
+const credentialTypes = useCredentialTypesLoad();
+const triggerLoading = computed(
+	() => Boolean(props.selected) && (props.isLoading || credentialTypes.isLoading.value),
+);
+
 const featureItems = computed<DropdownMenuItemProps[]>(() =>
 	(Object.keys(MODEL_PICKER_FEATURES) as ModelPickerFeature[]).map((feature) => ({
 		id: feature,
@@ -196,16 +205,24 @@ defineExpose({ open: openPicker });
 			data-testid="agent-model-picker-trigger"
 			@click="openPicker"
 		>
-			<ModelSelectorTriggerIcon :credential-type-name="triggerIconCredentialType" />
-			<N8nText size="small" bold :class="$style.selectedName">
-				{{
-					selectedModel?.name ??
-					props.selected?.name ??
-					i18n.baseText('agents.modelSelector.defaultLabel')
-				}}
-			</N8nText>
+			<N8nLoading2
+				v-if="triggerLoading"
+				variant="text"
+				:class="$style.triggerLoading"
+				data-testid="agent-model-picker-trigger-loading"
+			/>
+			<template v-else>
+				<ModelSelectorTriggerIcon :credential-type-name="triggerIconCredentialType" />
+				<N8nText size="small" bold :class="$style.selectedName">
+					{{
+						selectedModel?.name ??
+						props.selected?.name ??
+						i18n.baseText('agents.modelSelector.defaultLabel')
+					}}
+				</N8nText>
+			</template>
 			<N8nBadge
-				v-if="props.selected && props.credentialName"
+				v-if="!triggerLoading && props.selected && props.credentialName"
 				:class="$style.credential"
 				:aria-label="
 					i18n.baseText('agents.modelPicker.connection', {
@@ -388,6 +405,11 @@ defineExpose({ open: openPicker });
 		opacity: 0.5;
 		cursor: not-allowed;
 	}
+}
+
+.triggerLoading {
+	flex: 1;
+	max-width: 50%;
 }
 
 .selectedName {
