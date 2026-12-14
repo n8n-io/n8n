@@ -271,6 +271,7 @@ export class AgentRuntime {
 					...config.toolSearch,
 					toolGroups: config.deferredToolGroups,
 					toolGroupDescriptions: config.deferredToolGroupDescriptions,
+					describedTools: config.deferredDescribedTools,
 					// A lookup for an always-available tool says to call it directly.
 					activeTools: config.tools,
 					unloadedSkillsForGroup: (group) => {
@@ -1110,6 +1111,7 @@ export class AgentRuntime {
 			batch,
 			toolMap,
 			state.iterationCount,
+			true,
 		);
 		if (settlement.suspended) return settlement;
 		// Save the resumed results before the next model call, so a reader of memory during
@@ -1467,13 +1469,26 @@ export class AgentRuntime {
 		batch: ToolCallBatchResult,
 		toolMap: Map<string, BuiltTool>,
 		nextIteration: number,
+		// Live turns emit `tool-call` with the dispatcher name (`call_tool`) straight from the AI SDK
+		// stream, and hosts unwrap it from that `tool-call` chunk. A resumed stream emits only
+		// `tool-result` with no preceding `tool-call`, so `resumePendingTools` unwraps results and
+		// errors here (matching `suspensions` below) so consumers still see the real tool name.
+		unwrapReportedToolNames = false,
 	): Promise<ToolBatchSettlement<T>> {
 		const { list, options, abortScope } = ctx;
 		const hasPending = Object.keys(batch.pending).length > 0;
 		let completed = false;
 		try {
 			this.assertNotAborted(abortScope);
-			await sink.emitToolBatch(batch);
+			await sink.emitToolBatch(
+				unwrapReportedToolNames
+					? {
+							...batch,
+							results: batch.results.map((result) => reportedToolCall(toolMap, result)),
+							errors: batch.errors.map((error) => reportedToolCall(toolMap, error)),
+						}
+					: batch,
+			);
 			this.assertNotAborted(abortScope);
 			if (!hasPending) {
 				completed = true;
