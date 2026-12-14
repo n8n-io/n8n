@@ -1788,7 +1788,9 @@ function onRemove() {
 				:empty-message="
 					libraryLoading
 						? i18n.baseText('agents.builder.skills.picker.loading')
-						: i18n.baseText('agents.builder.skills.picker.empty')
+						: attachOnly
+							? i18n.baseText('settings.context.skills.empty.title')
+							: i18n.baseText('agents.builder.skills.picker.empty')
 				"
 				:no-results-message="i18n.baseText('agents.builder.skills.picker.noResults')"
 				:create-action="
