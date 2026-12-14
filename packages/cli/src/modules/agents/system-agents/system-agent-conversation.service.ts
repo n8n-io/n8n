@@ -105,22 +105,26 @@ export class SystemAgentConversationService {
 		});
 	}
 
-	async cancelInternalTurn(agentId: string, threadId: string): Promise<void> {
+	async cancelInternalTurn(
+		agentId: string,
+		threadId: string,
+	): Promise<'absent' | 'discarded' | 'running'> {
 		const { AgentMessageQueueService } = await import('../agent-message-queue.service.js');
 		const queue = Container.get(AgentMessageQueueService);
 		let stop;
 		try {
 			stop = await queue.prepareSessionStop(threadId, { agentId });
 		} catch (error) {
-			if (error instanceof NotFoundError) return;
+			if (error instanceof NotFoundError) return 'absent';
 			throw error;
 		}
-		if (stop.executionIds.length === 0) return;
+		if (stop.executionIds.length === 0) return stop.queueIds.length > 0 ? 'discarded' : 'absent';
 		const { AgentSessionStopService } = await import('../agent-session-stop.service.js');
 		const sessions = Container.get(AgentSessionStopService);
 		for (const id of stop.executionIds) {
 			await sessions.abortExecution(agentId, threadId, id);
 		}
+		return 'running';
 	}
 
 	async isInternalTurnActive(agentId: string, threadId: string): Promise<boolean> {

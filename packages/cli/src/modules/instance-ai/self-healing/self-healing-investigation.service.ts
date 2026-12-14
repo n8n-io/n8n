@@ -153,11 +153,18 @@ export class SelfHealingInvestigationService {
 			try {
 				await this.runner.start(claimed, actor);
 			} catch (error) {
-				await this.failRun(claimed, error);
 				this.logger.error('Could not queue a self-healing investigation.', {
 					investigationId: claimed.id,
 					error,
 				});
+				try {
+					await this.failRun(claimed, error);
+				} catch (cleanupError) {
+					this.logger.error(
+						'Could not release a self-healing claim after queue admission failed.',
+						{ investigationId: claimed.id, error: cleanupError },
+					);
+				}
 			}
 			return { kind: 'investigation', investigationId: claimed.id };
 		} catch (error) {
@@ -487,11 +494,23 @@ export class SelfHealingInvestigationService {
 		this.trackFinished(investigation, saved ? 'completed' : 'not_saved', run, saved);
 	}
 
+	async cancel(investigation: SelfHealingInvestigation) {
+		// Only a discarded message is certain to have no execution that can settle the claim.
+		if ((await this.runner.cancel(investigation.threadId)) === 'discarded') {
+			await this.finishWithoutResult(investigation, 'cancelled');
+		}
+	}
+
 	async reconcile(signal?: AbortSignal) {
 		for (const investigation of await this.investigations.listUnfinished()) {
 			if (signal?.aborted) return;
 			try {
-				if (await this.runner.isInterrupted(investigation)) {
+				// A live process can send heartbeats even when a tool stops responding.
+				if (Date.now() - investigation.createdAt.getTime() >= Time.days.toMilliseconds) {
+					if (await this.finishWithoutResult(investigation, 'timeout')) {
+						await this.runner.cancel(investigation.threadId);
+					}
+				} else if (await this.runner.isInterrupted(investigation)) {
 					await this.finishWithoutResult(investigation, 'crash_interrupted');
 				}
 			} catch (error) {
@@ -515,6 +534,7 @@ export class SelfHealingInvestigationService {
 		if (finished || !(await this.investigations.findInvestigation(investigation.id))) {
 			this.trackFinished(investigation, reason, run);
 		}
+		return finished;
 	}
 
 	private async requireProject(workflowId: string, projectId: string) {

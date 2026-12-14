@@ -2994,7 +2994,10 @@ describe('configuration lifecycle', () => {
 		const { user, project, original, investigation, completion } = await prepareInvestigation();
 		const configurations = Container.get(SelfHealingConfigurationService);
 		const abort = new AbortController();
-		runtime.cancelInternalTurn.mockImplementationOnce(async () => abort.abort());
+		runtime.cancelInternalTurn.mockImplementationOnce(async () => {
+			abort.abort();
+			return 'running';
+		});
 
 		await configurations.setEnabled(user, project.id, investigation.configurationId, false);
 		await configurations.setEnabled(user, project.id, investigation.configurationId, true);

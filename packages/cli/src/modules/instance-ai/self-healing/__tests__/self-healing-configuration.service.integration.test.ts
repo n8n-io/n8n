@@ -145,6 +145,21 @@ async function createInvestigation(
 	});
 }
 
+it('releases the workflow immediately when a pause discards queued work', async () => {
+	const first = await fixture();
+	const configuration = await configurations.save(first.user, first.project.id, {
+		...first.input,
+		enabled: true,
+	});
+	const active = await createInvestigation(configuration.id, first);
+	runner.cancel.mockResolvedValueOnce('discarded');
+	await configurations.setEnabled(first.user, first.project.id, configuration.id, false);
+	const saved = await Container.get(DataSource)
+		.getRepository(SelfHealingInvestigation)
+		.findOneByOrFail({ id: active.id });
+	expect(saved.finishedAt).toBeInstanceOf(Date);
+});
+
 it('shares role reads on cache misses and reads them in the transaction', async () => {
 	const { user, project, input } = await fixture();
 	const configuration = await configurations.save(user, project.id, input);
@@ -188,6 +203,7 @@ it.each(['pause', 'remove'] as const)(
 		const persistedStates: (boolean | undefined)[] = [];
 		runner.cancel.mockImplementationOnce(async () => {
 			persistedStates.push((await repository.findOneBy({ id: configuration.id }))?.enabled);
+			return 'running';
 		});
 
 		if (action === 'pause') {

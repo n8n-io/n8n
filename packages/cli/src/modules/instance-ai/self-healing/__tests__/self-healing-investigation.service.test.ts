@@ -739,6 +739,51 @@ describe('SelfHealingInvestigationService', () => {
 		);
 	});
 
+	it('keeps the admission decision if both queueing and claim cleanup fail', async () => {
+		const admission = new Error('Queue unavailable');
+		const cleanup = new Error('Database unavailable');
+		runtime.startInternalTurn.mockRejectedValue(admission);
+		investigations.finishWithoutResult.mockRejectedValueOnce(cleanup);
+		await expect(service.start(input)).resolves.toEqual({
+			kind: 'investigation',
+			investigationId: investigation.id,
+		});
+		expect(tracked(SELF_HEALING_EVALUATED_FAILURE)).toEqual([
+			expect.objectContaining({ decision: 'investigate' }),
+		]);
+		for (const error of [admission, cleanup])
+			expect(logger.error).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.objectContaining({ error }),
+			);
+	});
+
+	it('expires a live turn after 24 hours even if cancellation fails', async () => {
+		investigation.createdAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
+		investigations.listUnfinished.mockResolvedValue([investigation]);
+		runtime.isInternalTurnActive.mockResolvedValue(true);
+		runtime.cancelInternalTurn.mockRejectedValueOnce(new Error('Unavailable'));
+		await service.reconcile();
+		expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id);
+		expect(runtime.cancelInternalTurn).toHaveBeenCalledExactlyOnceWith(
+			'self-healing',
+			investigation.threadId,
+		);
+		expect(tracked(SELF_HEALING_FINISHED_INVESTIGATION)).toEqual([
+			expect.objectContaining({ termination_reason: 'timeout' }),
+		]);
+	});
+
+	it('does not stop an expired turn if another main already finished it', async () => {
+		investigation.createdAt = new Date(0);
+		investigations.listUnfinished.mockResolvedValue([investigation]);
+		investigations.finishWithoutResult.mockResolvedValueOnce(false);
+		investigations.findInvestigation.mockResolvedValueOnce(investigation);
+		await service.reconcile();
+		expect(runtime.cancelInternalTurn).not.toHaveBeenCalled();
+		expect(tracked(SELF_HEALING_FINISHED_INVESTIGATION)).toEqual([]);
+	});
+
 	it('releases abandoned claims only after the queue and execution are idle', async () => {
 		investigations.listUnfinished.mockResolvedValue([investigation]);
 		runtime.isInternalTurnActive.mockResolvedValueOnce(true).mockResolvedValueOnce(false);

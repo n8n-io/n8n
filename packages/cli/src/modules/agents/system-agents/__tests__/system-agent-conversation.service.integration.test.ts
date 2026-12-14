@@ -122,14 +122,14 @@ describe('SystemAgentConversationService', () => {
 		});
 
 		it('cancels pending work only for the specified agent and tolerates missing sessions', async () => {
-			await service.cancelInternalTurn(AGENT_ID, threadId);
+			await expect(service.cancelInternalTurn(AGENT_ID, threadId)).resolves.toBe('absent');
 			await start();
 			await service.cancelInternalTurn('other-instance-agent', threadId);
 			await expect(service.isInternalTurnActive('other-instance-agent', threadId)).resolves.toBe(
 				false,
 			);
 			await expect(service.isInternalTurnActive(AGENT_ID, threadId)).resolves.toBe(true);
-			await service.cancelInternalTurn(AGENT_ID, threadId);
+			await expect(service.cancelInternalTurn(AGENT_ID, threadId)).resolves.toBe('discarded');
 			await expect(service.isInternalTurnActive(AGENT_ID, threadId)).resolves.toBe(false);
 			expect(await Container.get(AgentMessageQueueRepository).listPending(threadId)).toEqual([]);
 		});
@@ -143,7 +143,7 @@ describe('SystemAgentConversationService', () => {
 				claim.admission.executionId,
 			);
 			expect(signal.aborted).toBe(false);
-			await service.cancelInternalTurn(AGENT_ID, threadId);
+			await expect(service.cancelInternalTurn(AGENT_ID, threadId)).resolves.toBe('running');
 			expect(signal.aborted).toBe(true);
 			await expect(service.isInternalTurnActive(AGENT_ID, threadId)).resolves.toBe(true);
 			await queue.recordFailure(claim, new Error('Stopped'), signal);

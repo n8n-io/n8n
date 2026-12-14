@@ -33,6 +33,7 @@ import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { SELF_HEALING_AGENT_ID } from './self-healing-run';
 import { SelfHealingConfiguration } from './database/self-healing-configuration.entity';
 import { SelfHealingConfigurationRepository } from './database/self-healing-configuration.repository';
+import type { SelfHealingInvestigation } from './database/self-healing-investigation.entity';
 import { SelfHealingInvestigationRepository } from './database/self-healing-investigation.repository';
 
 export const REVIEWER_SCOPES: Scope[] = ['workflow:read', 'workflow:update'];
@@ -277,7 +278,7 @@ export class SelfHealingConfigurationService {
 			canEnable = await this.canEnable(user, projectId);
 		}
 
-		const threadIds = await runInTransaction(this.transactionRunner, {}, async (ctx) => {
+		const toCancel = await runInTransaction(this.transactionRunner, {}, async (ctx) => {
 			const configuration = await this.requireConfiguration(id, projectId, ctx);
 			if (enabled && !(await this.hasEligibleReviewer(configuration, ctx))) {
 				throw new BadRequestError(NO_ELIGIBLE_REVIEWER);
@@ -292,11 +293,9 @@ export class SelfHealingConfigurationService {
 					}),
 				);
 			}
-			return enabled
-				? []
-				: await this.investigations.getUnfinishedThreadIdsForConfiguration(id, ctx);
+			return enabled ? [] : await this.investigations.getUnfinishedForConfiguration(id, ctx);
 		});
-		await this.cancelInvestigations(threadIds);
+		await this.cancelInvestigations(toCancel);
 
 		return await this.get(projectId, id);
 	}
@@ -403,25 +402,30 @@ export class SelfHealingConfigurationService {
 	}
 
 	async remove(user: User, projectId: string, id: number) {
-		const threadIds = await runInTransaction(this.transactionRunner, {}, async (ctx) => {
+		const toCancel = await runInTransaction(this.transactionRunner, {}, async (ctx) => {
 			const configuration = await this.requireConfiguration(id, projectId, ctx);
-			const unfinished = await this.investigations.getUnfinishedThreadIdsForConfiguration(id, ctx);
+			const unfinished = await this.investigations.getUnfinishedForConfiguration(id, ctx);
 			await this.configurations.deleteConfiguration(id, ctx);
 			afterCommit(ctx, () => this.trackChange(configuration, 'deleted', { actorId: user.id }));
 			return unfinished;
 		});
-		await this.cancelInvestigations(threadIds);
+		await this.cancelInvestigations(toCancel);
 	}
 
 	/** Request cancellation only after the configuration transaction commits. */
-	private async cancelInvestigations(threadIds: string[]) {
-		for (const threadId of threadIds) {
+	private async cancelInvestigations(toCancel: SelfHealingInvestigation[]) {
+		for (const investigation of toCancel) {
 			try {
 				// Selection cleanup and saved reviews do not need the Agents runtime.
-				const { SelfHealingRunner } = await import('./self-healing-runner.service.js');
-				await Container.get(SelfHealingRunner).cancel(threadId);
+				const { SelfHealingInvestigationService } = await import(
+					'./self-healing-investigation.service.js'
+				);
+				await Container.get(SelfHealingInvestigationService).cancel(investigation);
 			} catch (error) {
-				this.logger.warn('Could not cancel a self-healing investigation.', { threadId, error });
+				this.logger.warn('Could not cancel a self-healing investigation.', {
+					threadId: investigation.threadId,
+					error,
+				});
 			}
 		}
 	}

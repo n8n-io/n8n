@@ -237,6 +237,8 @@ such reviewer, the configuration pauses.
 
 Pause stops new investigations and prevents results from being saved while paused.
 After an explicit pause commits, the service requests cancellation of its unfinished investigations.
+If the queue discards a pending turn, the service closes its claim immediately as cancelled.
+A running turn closes its own claim when it stops.
 Agents removes pending input and sends a stop request to the main process that owns the execution.
 Re-enabling permits future investigations. It does not resume canceled agents.
 Saved results remain available to assigned reviewers while the configuration is paused.
@@ -244,7 +246,7 @@ Saved results remain available to assigned reviewers while the configuration is 
 A result groups its suggestions, one for each changed workflow. Reports without changes have no suggestion.
 Removal deletes the configuration. Foreign keys cascade deletion to selections, reviewers,
 investigations, results, their suggestions, and suggestion activity.
-Removal collects unfinished thread IDs before deletion and requests cancellation after commit.
+Removal collects unfinished investigations before deletion and requests cancellation after commit.
 Cancellation is best-effort. A failed request does not fail a committed pause or removal.
 A rolled-back pause or removal does not request cancellation.
 Cancellation can arrive late, so result acceptance still checks the configuration and abort signal.
@@ -294,10 +296,17 @@ A repeated completion returns the saved result.
 A failed transaction releases the investigation claim. The report is not saved for retry.
 Changed baselines and lost access stop completion without creating a result.
 
+**Rolling upgrade to Agents:** Stop new investigations and let active investigations finish before
+you upgrade the first main. Resume investigations only after all mains use the same runtime. During
+a mixed-version rollout, each runtime can mistake the other runtime's live investigations for
+interrupted runs after the two-minute grace period. Those investigations can lose their results.
+
 At startup and during scheduled cleanup, the producer gives new claims two minutes to enter the queue.
 It keeps a claim while input is pending or an execution is running. If neither exists, it closes
 the unfinished investigation without a result. A failed status lookup leaves the claim for the next check.
 A separate scheduled task checks unfinished claims every minute, even when data pruning is disabled.
+After 24 hours, cleanup closes the claim and requests cancellation even if the execution still sends
+heartbeats. A failed cancellation does not block new investigations.
 Investigation cleanup failures do not block Assistant data pruning or temporary workflow cleanup.
 Investigation cleanup remains available when new investigations are disabled.
 Agents records the execution status. Investigation telemetry records the termination reason.

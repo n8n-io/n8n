@@ -28,8 +28,8 @@ export class SelfHealingRunner {
 		});
 	}
 
-	async cancel(threadId: string): Promise<void> {
-		await this.runtime.cancelInternalTurn(SELF_HEALING_AGENT_ID, threadId);
+	async cancel(threadId: string) {
+		return await this.runtime.cancelInternalTurn(SELF_HEALING_AGENT_ID, threadId);
 	}
 
 	async isInterrupted({ threadId, createdAt }: SelfHealingInvestigation): Promise<boolean> {
