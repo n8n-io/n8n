@@ -431,7 +431,7 @@ describe('ProjectPolicyView', () => {
 			expect(mocks.showMessage).toHaveBeenCalledWith({
 				type: 'success',
 				title: 'Security Engineering policy deleted',
-				message: 'The projects follow the instance policy again.',
+				message: 'The project follows the instance policy again.',
 			});
 		});
 
@@ -815,7 +815,7 @@ describe('ProjectPolicyView', () => {
 			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
 		});
 
-		it('allows a type again by removing the rule of the project', async () => {
+		it('allows a type again that the project restricts', async () => {
 			mocks.fetchProjectAccess.mockImplementation(
 				async (_context: unknown, kind: RestrictedTypeKind) =>
 					access(
@@ -838,7 +838,7 @@ describe('ProjectPolicyView', () => {
 					expect.anything(),
 					'node',
 					'security',
-					{ changes: [{ type: SLACK, access: 'inherit' }], version: 3 },
+					{ changes: [{ type: SLACK, access: 'allow' }], version: 3 },
 				),
 			);
 		});
@@ -1473,7 +1473,7 @@ describe('ProjectPolicyView', () => {
 			expect((await dialogItem('Slack API')).select).not.toHaveAttribute('data-value');
 		});
 
-		it('allows a type again from the dialog by removing the rule of the project', async () => {
+		it('allows a type again from the dialog that the project restricts', async () => {
 			mocks.fetchProjectAccess.mockImplementation(
 				async (_context: unknown, kind: RestrictedTypeKind) =>
 					access(3, kind === 'node' ? [type(SLACK, 'deny', 'project')] : CREDENTIAL_TYPES),
@@ -1491,7 +1491,7 @@ describe('ProjectPolicyView', () => {
 					expect.anything(),
 					'node',
 					'security',
-					{ changes: [{ type: SLACK, access: 'inherit' }], version: 3 },
+					{ changes: [{ type: SLACK, access: 'allow' }], version: 3 },
 				),
 			);
 		});

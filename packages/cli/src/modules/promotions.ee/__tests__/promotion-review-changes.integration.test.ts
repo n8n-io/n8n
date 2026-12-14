@@ -421,7 +421,7 @@ it('lists context for credential changes the review viewer can read', async () =
 	});
 }, 60_000);
 
-it('lists the missing dependencies that the author confirmed, as each reviewer sees them now', async () => {
+it('lists the missing dependencies that the head uses, as each reviewer sees them now', async () => {
 	const sales = await createTeamProject('Sales', owner);
 	const support = await createTeamProject('Support', owner);
 	const credential = await saveCredential(
@@ -442,6 +442,11 @@ it('lists the missing dependencies that the author confirmed, as each reviewer s
 		}),
 	);
 	await mergeOnHost(baseline.iid, baseline.commitSha);
+	// Sales owns this sub-workflow, and the selection leaves it out of the head.
+	const salesHelper = await createWorkflow(
+		{ name: 'Sales helper', nodes: [], connections: {} },
+		sales,
+	);
 	const ticket = await createWorkflow(
 		{
 			name: 'Open ticket',
@@ -456,6 +461,7 @@ it('lists the missing dependencies that the author confirmed, as each reviewer s
 					credentials: { httpHeaderAuth: { id: credential.id, name: credential.name } },
 				},
 				executeWorkflowNode(helper.id),
+				executeWorkflowNode(salesHelper.id),
 			],
 			connections: {},
 		},
@@ -467,6 +473,14 @@ it('lists the missing dependencies that the author confirmed, as each reviewer s
 			confirmMissingDependencies: true,
 		}),
 	);
+
+	const headFiles = await createFixtureGit(remoteFolder).raw([
+		'ls-tree',
+		'-r',
+		'--name-only',
+		review.commitSha,
+	]);
+	expect(headFiles).not.toContain(salesHelper.id);
 
 	const changes = await changesOf(review.reviewId);
 
@@ -501,6 +515,8 @@ it('lists the missing dependencies that the author confirmed, as each reviewer s
 			consumers,
 		},
 	]);
+	// A dependency of the reviewed project is not missing, though the head does not hold it.
+	expect(JSON.stringify(changes.missingDependencies)).not.toContain(salesHelper.id);
 	// The description of the merge request lists the same entries.
 	expect(hostMergeRequests.get(review.iid)?.description).toContain(
 		[

@@ -36,6 +36,7 @@ import { AgentsCredentialProvider } from '../../adapters/agents-credential-provi
 import type { SubAgentBackgroundRunner } from '../../background/sub-agent-background-runner';
 import type { Agent } from '../../entities/agent.entity';
 import type { AgentChatAttachment } from '../../entities/agent-chat-attachment.entity';
+import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../../entities/agent-execution-thread.entity';
 import { ExecutionRecorder, type TimelineEvent } from '../../execution-recorder';
 import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
@@ -128,7 +129,6 @@ function setup(
 	checkpointStorage.getStorage.mockReturnValue(agentCheckpointStore);
 	const threadGrants = mock<AgentThreadGrantRepository>();
 	const sandboxFiles = mock<AgentSandboxFilesService>({ maxImportBytes: 200 * 1024 * 1024 });
-	sandboxFiles.isEnabled.mockResolvedValue(false);
 	const fileBridge = mock<AgentFileBridge>();
 	const binaryDataAccess = mock<BinaryDataAccessService>();
 	binaryDataAccess.assertIsAllowed.mockRejectedValue(new Error('not allowed'));
@@ -162,6 +162,7 @@ function setup(
 			async (_user: User, _error: unknown): Promise<FormattedTurnError | undefined> => undefined,
 		),
 		normalizeResumeData: vi.fn((data: unknown) => ({ normalized: data })),
+		usesSandboxFiles: vi.fn(async () => false),
 		subAgents: [
 			{
 				id: 'sub-agent-1',
@@ -599,6 +600,56 @@ describe('SystemAgentExecutionService', () => {
 		});
 	});
 
+	describe('resumeBackgroundJob', () => {
+		const job = (subAgentId: string | null) =>
+			mock<AgentBackgroundJob>({ id: 'job-1', subAgentId, childThreadId: 'child-1' });
+		const thread = {
+			id: 'thread-1',
+			agentId: AGENT_ID,
+			projectId: 'project-1',
+		} as AgentExecutionThread;
+
+		it('runs the job on with the answer, as the parent turn started it', async () => {
+			const { service, backgroundRunner } = setup();
+			const suspended = job('sub-agent-1');
+
+			await service.resumeBackgroundJob({
+				user,
+				thread,
+				job: suspended,
+				toolCallId: 'token-1',
+				resumeData: { approved: true },
+			});
+
+			expect(backgroundRunner.resume).toHaveBeenCalledWith(
+				suspended,
+				{ token: 'token-1', resumeData: { normalized: { approved: true } } },
+				{
+					projectId: 'project-1',
+					parentAgentId: AGENT_ID,
+					credentialProvider: expect.any(AgentsCredentialProvider),
+					runType: 'production',
+					user,
+				},
+			);
+		});
+
+		it('refuses a job without a sub-agent', async () => {
+			const { service, backgroundRunner } = setup();
+
+			await expect(
+				service.resumeBackgroundJob({
+					user,
+					thread,
+					job: job(null),
+					toolCallId: 'token-1',
+					resumeData: { approved: true },
+				}),
+			).rejects.toThrow('This background approval is no longer available');
+			expect(backgroundRunner.resume).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('startBackgroundJob', () => {
 		const request = { subAgentId: 'sub-agent-1', title: 'Find the price', goal: 'Open the page' };
 
@@ -912,13 +963,22 @@ describe('SystemAgentExecutionService', () => {
 			expect(threadGrants.revoke).toHaveBeenCalledWith('thread-1', 'tool:run');
 		});
 
-		it('gives the turn the sandbox files of project agents only when their flag is on', async () => {
+		it('gives the turn the sandbox files of project agents only when the provider uses them', async () => {
 			const off = setup([textChunk]);
+			// The flag of project agents does not decide for a system agent.
+			off.sandboxFiles.isEnabled.mockResolvedValue(true);
 			await off.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 			expect(off.provider.prepareTurn.mock.calls[0][0].sandboxFiles).toBeUndefined();
 
+			// The hook is optional: a provider without it gets none.
+			const withoutHook = setup([textChunk]);
+			withoutHook.sandboxFiles.isEnabled.mockResolvedValue(true);
+			Reflect.deleteProperty(withoutHook.provider, 'usesSandboxFiles');
+			await withoutHook.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			expect(withoutHook.provider.prepareTurn.mock.calls[0][0].sandboxFiles).toBeUndefined();
+
 			const on = setup([textChunk]);
-			on.sandboxFiles.isEnabled.mockResolvedValue(true);
+			on.provider.usesSandboxFiles.mockResolvedValue(true);
 			await on.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 			// The import cap of project agents, N8N_AGENTS_FILES_MAX_IMPORT_MB.
 			expect(on.provider.prepareTurn.mock.calls[0][0].sandboxFiles).toEqual({
@@ -934,7 +994,7 @@ describe('SystemAgentExecutionService', () => {
 
 			async function importFilesOfTurn() {
 				const context = setup([textChunk]);
-				context.sandboxFiles.isEnabled.mockResolvedValue(true);
+				context.provider.usesSandboxFiles.mockResolvedValue(true);
 				await context.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 				const { sandboxFiles } = context.provider.prepareTurn.mock.calls[0][0];
 				if (!sandboxFiles) throw new Error('expected sandbox files');
@@ -1019,7 +1079,7 @@ describe('SystemAgentExecutionService', () => {
 
 			async function storeOutputOfTurn() {
 				const context = setup([textChunk]);
-				context.sandboxFiles.isEnabled.mockResolvedValue(true);
+				context.provider.usesSandboxFiles.mockResolvedValue(true);
 				await context.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 				const sandboxFiles = context.provider.prepareTurn.mock.calls[0][0].sandboxFiles;
 				if (!sandboxFiles) throw new Error('expected the sandbox files of the turn');
@@ -1175,8 +1235,8 @@ describe('SystemAgentExecutionService', () => {
 			});
 
 			it('lists the files of the thread in the scope that a read by id uses, with their origin', async () => {
-				const { service, provider, sandboxFiles, attachmentService } = setup([textChunk]);
-				sandboxFiles.isEnabled.mockResolvedValue(true);
+				const { service, provider, attachmentService } = setup([textChunk]);
+				provider.usesSandboxFiles.mockResolvedValue(true);
 				await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 				const turnFiles = provider.prepareTurn.mock.calls[0][0].sandboxFiles;
 				const file = {
@@ -2836,6 +2896,8 @@ describe('SystemAgentExecutionService', () => {
 				executionId: 'exec-2',
 				userId: 'user-1',
 				surface: 'system',
+				// Background jobs of the thread keep running.
+				scope: 'foreground',
 			});
 		});
 

@@ -28,7 +28,16 @@ import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useElementSize } from '@vueuse/core';
-import { computed, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, watch } from 'vue';
+import {
+	computed,
+	nextTick,
+	onBeforeUnmount,
+	onMounted,
+	provide,
+	ref,
+	useTemplateRef,
+	watch,
+} from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
@@ -56,6 +65,8 @@ import InstanceAiMcpServerEmptyState from '@/features/ai/instanceAi/components/I
 import InstanceAiMcpServerPreview from '@/features/ai/instanceAi/components/InstanceAiMcpServerPreview.vue';
 import InstanceAiDataTablePreview from '../components/InstanceAiDataTablePreview.vue';
 import InstanceAiFixWithAiPanel from '../components/InstanceAiFixWithAiPanel.vue';
+import InstanceAiPostPublishPanel from '@/features/ai/instanceAi/components/InstanceAiPostPublishPanel.vue';
+import { usePostPublishOffer } from '@/features/ai/instanceAi/composables/usePostPublishOffer';
 import InstanceAiSetupPanel from '@/features/ai/instanceAi/components/setupPanel/InstanceAiSetupPanel.vue';
 import { useSetupPanelWorkflow } from '@/features/ai/instanceAi/composables/useSetupPanelWorkflow';
 import InstanceAiInputMenu from '../components/InstanceAiInputMenu.vue';
@@ -107,7 +118,10 @@ import {
 	INSTANCE_AI_VIEW,
 } from '../constants';
 import { buildFixWithAiPrompt } from '../fixWithAi';
-import { formatAgentPreviewContextLabel } from '../instanceAi.handoffContext';
+import {
+	formatAgentPreviewContextLabel,
+	getDismissedContextKeys,
+} from '../instanceAi.handoffContext';
 import { useInstanceAiStore } from '../instanceAi.store';
 import {
 	getAppTargetsFromThreadMetadata,
@@ -176,6 +190,7 @@ import { useAssistantAgentFeedback } from './useAssistantAgentFeedback';
 import { useAssistantArtifactThread } from './useAssistantArtifactThread';
 import { useAssistantWorkflowDrafts } from './useAssistantWorkflowDrafts';
 import { formatThreadTitle } from '@/features/agents/utils/thread-title';
+import { useAssistantSandboxFilesFlag } from '../composables/useAssistantSandboxFilesFlag';
 
 const props = defineProps<{ threadId: string; projectId: string }>();
 
@@ -191,6 +206,7 @@ provide(ASSISTANT_AGENT_PROJECT_ID, props.projectId);
 
 const telemetry = useTelemetry();
 const i18n = useI18n();
+const sessionFilesEnabled = useAssistantSandboxFilesFlag();
 const router = useRouter();
 const route = useRoute();
 const rootStore = useRootStore();
@@ -823,6 +839,36 @@ async function handleFixWithAiFromOffer(): Promise<void> {
 	}
 }
 
+// --- Post-publish next steps (the card that takes the place of the composer) ---
+const {
+	workflowId: activePostPublishWorkflowId,
+	continueChatting: continuePostPublishChatting,
+	setUpSelfHealing: handlePostPublishSelfHealing,
+	sendErrorNotifications: sendPostPublishErrorNotifications,
+} = usePostPublishOffer({
+	thread,
+	runtime: 'agents',
+	// The card comes back once credits do, because the publish stays the latest turn.
+	canSend: () => !panel.value?.isBusy && !creditsStore.isOutOfCredits,
+	dismissedKeys: () =>
+		getDismissedContextKeys(threadsStore.threadsById.get(props.threadId)?.metadata),
+	dismiss: (key) => threadsStore.dismissContextKey(props.threadId, key),
+	composerHasDraft: () => panel.value?.isDirty() ?? false,
+});
+
+function handlePostPublishErrorNotifications(workflowId: string): void {
+	void sendPostPublishErrorNotifications(workflowId, async ({ text, authorship, attachment }) => {
+		messageTelemetry.expectHostSend({ text, authorship });
+		// Sent past the composer, so the user's draft and staged chips stay.
+		return (await panel.value?.sendHostMessage(text, { attachments: [attachment] })) === 'sent';
+	});
+}
+
+function handlePostPublishContinue(workflowId: string): void {
+	continuePostPublishChatting(workflowId);
+	void nextTick(() => panel.value?.focusInput());
+}
+
 // --- Agent preview ---
 // The test chat of the agent preview docks over the chat column.
 const isAgentTestDockOpen = ref(false);
@@ -1241,6 +1287,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 						agent-status="production"
 						:connected-triggers="[]"
 						channel="system"
+						:session-files-enabled="sessionFilesEnabled"
 						:thinking-label="draftPreview.thinkingWord.value"
 						:stopped-label="i18n.baseText('instanceAi.agentTree.stoppedByUser')"
 						:client-context="clientContext"
@@ -1278,6 +1325,15 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								:failed-count="activeFixWithAiOffer.errors.length"
 								@fix-with-ai="handleFixWithAiFromOffer"
 								@dismiss="dismissFixWithAiOffer"
+							/>
+						</template>
+						<template v-if="activePostPublishWorkflowId" #composer-replacement>
+							<InstanceAiPostPublishPanel
+								@set-up-self-healing="handlePostPublishSelfHealing(activePostPublishWorkflowId)"
+								@set-up-error-notifications="
+									handlePostPublishErrorNotifications(activePostPublishWorkflowId)
+								"
+								@continue-chatting="handlePostPublishContinue(activePostPublishWorkflowId)"
 							/>
 						</template>
 						<template #above-input>

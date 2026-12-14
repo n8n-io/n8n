@@ -4,18 +4,12 @@ import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHe
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
-import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { getWorkflow } from '@/app/api/workflows';
-import { deriveHomeProject } from '@/app/stores/workflowDocument.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
-import {
-	resolveWorkflowThreadProjectId,
-	useInstanceAiHandoff,
-} from '@/features/ai/instanceAi/composables/useInstanceAiHandoff';
-import { EXECUTION_FAILED_HANDOFF_MESSAGE } from '@/features/ai/instanceAi/constants';
+import { useFixExecutionWithAssistant } from '@/features/execution/executions/composables/useFixExecutionWithAssistant';
+import { useSelfHealingEntry } from '@/features/shared/selfHealing/useSelfHealingEntry';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 import type { IWorkflowDb } from '@/Interface';
 import { useI18n } from '@n8n/i18n';
 import type { PermissionsRecord } from '@n8n/permissions';
@@ -25,7 +19,10 @@ import type { ExecutionSummary } from 'n8n-workflow';
 import { computed, ref, useTemplateRef, watch, type ComponentPublicInstance } from 'vue';
 import { useExecutionsStore } from '../../executions.store';
 import type { ExecutionFilterType, ExecutionSummaryWithScopes } from '../../executions.types';
-import { executionRetryMessage } from '../../executions.utils';
+import {
+	executionRetryMessage,
+	isFailedExecutionStatus,
+} from '@/features/execution/executions/executions.utils';
 import ConcurrentExecutionsHeader from '../ConcurrentExecutionsHeader.vue';
 import ExecutionsFilter from '../ExecutionsFilter.vue';
 import ExecutionStopAllText from '../ExecutionStopAllText.vue';
@@ -61,13 +58,14 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const telemetry = useTelemetry();
-const rootStore = useRootStore();
 const workflowsListStore = useWorkflowsListStore();
 const executionsStore = useExecutionsStore();
 const settingsStore = useSettingsStore();
 const pageRedirectionHelper = usePageRedirectionHelper();
 const assistantReady = useInstanceAiReady();
-const { startThread, showOpenFailed } = useInstanceAiHandoff();
+const { fixWithAssistant } = useFixExecutionWithAssistant('executions_list');
+const { openInboxFix } = useSelfHealingEntry();
+const { fetchExecutionStatuses, getExecutionStatus } = useSelfHealingStatus();
 
 const autoRefresh = computed({
 	get: () => executionsStore.autoRefresh,
@@ -130,6 +128,19 @@ watch(
 		}
 		adjustSelectionAfterMoreItemsLoaded();
 	},
+);
+
+// Fixes exist only for failed executions, so only their statuses are fetched.
+watch(
+	() =>
+		props.executions
+			.filter(({ status }) => isFailedExecutionStatus(status))
+			.map(({ id }) => id)
+			.join(),
+	(ids) => {
+		if (ids) void fetchExecutionStatuses(ids.split(','));
+	},
+	{ immediate: true },
 );
 
 watch(
@@ -321,35 +332,13 @@ async function retryExecution(execution: ExecutionSummary, loadWorkflow?: boolea
 	});
 }
 
-async function fixWithAssistant(execution: ExecutionSummary) {
-	const { workflowId, workflowName, id: executionId } = execution;
-	telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_CLICKED_FIX_WITH_ASSISTANT, {
-		source: 'executions_list',
-		workflow_id: workflowId,
-		execution_id: executionId,
+async function viewFix(execution: ExecutionSummary) {
+	await openInboxFix({
+		source: 'executions_list_menu',
+		target: getExecutionStatus(execution.id),
+		workflowId: execution.workflowId,
+		executionId: execution.id,
 	});
-	// Like the editor hand-off, the conversation belongs to a project of the workflow.
-	// The list cache has no archived workflows, and it is empty until the first load ends.
-	const workflow =
-		workflowsListStore.getWorkflowById(workflowId) ??
-		(await getWorkflow(rootStore.restApiContext, workflowId).catch(() => undefined));
-	const projectId =
-		workflow &&
-		resolveWorkflowThreadProjectId({
-			homeProject: deriveHomeProject(workflow),
-			sharedWithProjects: workflow.sharedWithProjects,
-		});
-	if (!projectId) {
-		showOpenFailed();
-		return;
-	}
-	await startThread(
-		projectId,
-		EXECUTION_FAILED_HANDOFF_MESSAGE,
-		{ kind: 'prefill', prefillType: 'handoff_execution_error' },
-		{ source: 'executions_list', origin: 'internal', sourceContext: { workflowId, executionId } },
-		[{ type: 'workflow', id: workflowId, name: workflowName, executionId }],
-	);
 }
 
 async function stopExecution(execution: ExecutionSummary) {
@@ -491,6 +480,7 @@ const goToUpgrade = () => {
 							:concurrency-cap="settingsStore.concurrency"
 							:is-cloud-deployment="settingsStore.isCloudDeployment"
 							:can-fix-with-assistant="assistantReady"
+							:fix-outcome="getExecutionStatus(execution.id)?.outcome"
 							data-test-id="global-execution-list-item"
 							@stop="stopExecution"
 							@delete="deleteExecution"
@@ -498,6 +488,7 @@ const goToUpgrade = () => {
 							@retry-saved="retrySavedExecution"
 							@retry-original="retryOriginalExecution"
 							@fix-with-assistant="fixWithAssistant"
+							@view-fix="viewFix"
 							@go-to-upgrade="goToUpgrade"
 						/>
 						<template v-if="isInitialLoad && executionsStore.loading && !executions.length">

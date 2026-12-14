@@ -1597,6 +1597,11 @@ export type RelayEventMap = ModuleEventMap & {
 		projectId: string;
 	};
 
+	/** The run of a thread ended and cannot continue. */
+	'agent-run-ended': {
+		threadId: string;
+	};
+
 	'agent-archived': {
 		user: UserLike;
 		agentId: string;

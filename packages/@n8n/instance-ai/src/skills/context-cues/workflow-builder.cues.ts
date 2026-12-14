@@ -318,7 +318,6 @@ type WorkflowBuilderCue = ContextCueSet['cues'][number];
  */
 const ENGINE_AWARE_CUES: Record<string, { code: EngineV2NodeSettingCode; v1Only?: true }> = {
 	'on-error-one-handler': { code: 'CONTINUE_ERROR_OUTPUT' },
-	'execute-once': { code: 'EXECUTE_ONCE', v1Only: true },
 };
 
 function lowerFirst(text: string): string {

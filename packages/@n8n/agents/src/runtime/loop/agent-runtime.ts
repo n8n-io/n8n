@@ -51,7 +51,7 @@ import type {
 	ExecutionOptions,
 	ResumeOptions,
 } from '../../types/sdk/agent';
-import type { GuardrailStop } from '../../types/sdk/guardrail';
+import type { GuardrailModelCallOutcome, GuardrailStop } from '../../types/sdk/guardrail';
 import { isRuntimeContextCue } from '../../sdk/message';
 import { detectLoadedSkills, detectSeenSkillVersions } from '../../skills/loaded-skills';
 import type {
@@ -63,6 +63,11 @@ import type {
 import { getCatalogModelId, getModelIdString } from '../../utils/model';
 import { removeToolResultRun } from '../../workspace';
 import { GuardrailRunner } from '../guardrails/guardrail-runner';
+import {
+	modelOutputText,
+	withModelOutputText,
+	withStoredUserText,
+} from '../guardrails/model-call-content';
 import { createFilteredLogger } from '../logger';
 import { MemoryOrchestrator } from '../memory/memory-orchestrator';
 import { sanitizeOffloadedToolResultsForMemory } from '../memory/tool-result-memory';
@@ -197,6 +202,8 @@ interface LoopState {
 	iterationCount: number;
 	reachedStopCondition: boolean;
 	guardrailStop?: GuardrailStop;
+	/** User message the before-model content check already ran on. */
+	checkedUserMessageId?: string;
 }
 
 type ToolBatchSettlement<T> = { suspended: false } | { suspended: true; result: T };
@@ -1318,14 +1325,54 @@ export class AgentRuntime {
 	): Promise<ModelTurnResult | undefined> {
 		const guardrails = GuardrailRunner.from(ctx.options?.guardrails);
 		const callModel = async (): Promise<ModelTurnResult | undefined> => {
-			const guardCtx = guardrails?.modelCallContext('turn', this.modelIdString);
+			// Before-model check: the stored user text. A redact rewrites that text
+			// on the stored message and in the model copy. A file label or
+			// observation note stays on the model copy and is not saved.
+			// Content hooks run once for that message. A later step and an
+			// empty-turn retry reuse the result. A spend check still runs
+			// before every model call.
+			const storedTextParts = ctx.list.lastUserTextParts();
+			const userInput =
+				storedTextParts !== undefined && storedTextParts.length > 0
+					? storedTextParts.join('')
+					: undefined;
+			const userMessageId = ctx.list.lastUserMessageId();
+			const contentChecked =
+				userMessageId !== undefined && userMessageId === state.checkedUserMessageId;
+			const guardCtx = guardrails?.modelCallContext('turn', this.modelIdString, userInput);
 			if (guardrails && guardCtx) {
-				const stop = await guardrails.before(guardCtx);
+				const stop = await guardrails.before(
+					guardCtx,
+					contentChecked ? { contentChecked: true } : undefined,
+				);
+				if (!contentChecked && userMessageId !== undefined) {
+					state.checkedUserMessageId = userMessageId;
+				}
 				if (stop) {
 					state.guardrailStop = stop;
 					return undefined;
 				}
+				if (
+					storedTextParts !== undefined &&
+					storedTextParts.length > 0 &&
+					guardCtx.input !== userInput
+				) {
+					const text = String(guardCtx.input);
+					modelCallContext.messages = withStoredUserText(
+						modelCallContext.messages,
+						storedTextParts,
+						text,
+					);
+					ctx.list.replaceLastUserMessageText(text);
+					// The raw message was stored before this check. Write the
+					// redacted text now, under the same message id.
+					await this.memory.persistInputMessages(ctx.list, ctx.options);
+				}
 			}
+			// An after-model guardrail may block or redact the output, so hold
+			// the streamed text until the check completes.
+			const buffering = guardrails?.hasAfterModelHooks === true;
+			if (buffering) sink.setModelOutputBuffering?.(true);
 			let turn: ModelTurnResult;
 			try {
 				turn = await sink.callModel(modelCallContext).catch(async (error: unknown) => {
@@ -1347,6 +1394,7 @@ export class AgentRuntime {
 				const stop = ctx.options?.classifyModelError?.(error);
 				if (stop) {
 					state.guardrailStop = stop;
+					if (buffering) await sink.releaseBufferedModelOutput?.({ action: 'block' });
 					return undefined;
 				}
 				throw error;
@@ -1354,7 +1402,36 @@ export class AgentRuntime {
 			// Price the turn before guardrails see it. The finish chunk prices
 			// the summed tokens later; mergeUsage drops per-turn cost.
 			turn.usage = this.applyCost(turn.usage);
-			if (guardrails && guardCtx) await guardrails.after(guardCtx, turn.usage);
+			if (buffering) {
+				if (guardrails && guardCtx) {
+					guardCtx.input = modelOutputText(turn.newMessages);
+					const outcome: GuardrailModelCallOutcome | undefined = await guardrails.after(
+						guardCtx,
+						turn.usage,
+					);
+					if (outcome && 'stop' in outcome) {
+						state.guardrailStop = outcome.stop;
+						await sink.releaseBufferedModelOutput?.({ action: 'block' });
+						return undefined;
+					}
+					if (outcome && 'redacted' in outcome) {
+						turn.newMessages = withModelOutputText(turn.newMessages, String(outcome.redacted));
+						await sink.releaseBufferedModelOutput?.({
+							action: 'redact',
+							value: outcome.redacted,
+						});
+					} else {
+						await sink.releaseBufferedModelOutput?.({ action: 'allow' });
+					}
+				} else {
+					await sink.releaseBufferedModelOutput?.({ action: 'allow' });
+				}
+			} else if (guardrails && guardCtx) {
+				// No after-model hooks to run (e.g. only a budget guardrail): the
+				// `after` hook charges spend but never blocks or redacts.
+				guardCtx.input = modelOutputText(turn.newMessages);
+				await guardrails.after(guardCtx, turn.usage);
+			}
 			return turn;
 		};
 		const retryModel = async () => {
