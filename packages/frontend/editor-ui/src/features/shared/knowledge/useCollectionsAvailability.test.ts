@@ -1,7 +1,7 @@
 import { KNOWLEDGE_COLLECTIONS_FLAG, type FrontendModuleSettings } from '@n8n/api-types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useIsCollectionsEnabled } from './useIsCollectionsEnabled';
+import { useCollectionsAvailability, useIsCollectionsEnabled } from './useCollectionsAvailability';
 
 const flagValues = vi.hoisted(() => new Map<string, boolean>());
 const activeModules = vi.hoisted(() => new Set<string>());
@@ -15,15 +15,27 @@ vi.mock('@n8n/stores/settings.store', () => ({
 	useSettingsStore: () => ({
 		isModuleActive: (name: string) => activeModules.has(name),
 		moduleSettings: settingsState.moduleSettings,
+		// Same rule as the real store.
+		get isAgentsEnabled() {
+			return activeModules.has('agents') && settingsState.moduleSettings.agents?.enabled !== false;
+		},
 	}),
 }));
 
 const limits = { maxFileSizeBytes: 1, maxFilesPerUpload: 1, maxTotalSizeBytes: 1 };
 
+function turnAgentsOff() {
+	settingsState.moduleSettings = {
+		...settingsState.moduleSettings,
+		agents: { enabled: false } as FrontendModuleSettings['agents'],
+	};
+}
+
 describe('useIsCollectionsEnabled', () => {
 	beforeEach(() => {
 		flagValues.clear();
 		activeModules.clear();
+		activeModules.add('agents');
 		settingsState.moduleSettings = {};
 	});
 
@@ -52,5 +64,47 @@ describe('useIsCollectionsEnabled', () => {
 		settingsState.moduleSettings = { knowledge: { limits, collectionsEnabled: true } };
 
 		expect(useIsCollectionsEnabled().value).toBe(false);
+	});
+
+	it('is off while an admin has Agents off', () => {
+		flagValues.set(KNOWLEDGE_COLLECTIONS_FLAG, true);
+		activeModules.add('knowledge');
+		turnAgentsOff();
+
+		expect(useIsCollectionsEnabled().value).toBe(false);
+	});
+});
+
+describe('useCollectionsAvailability', () => {
+	beforeEach(() => {
+		flagValues.clear();
+		activeModules.clear();
+		activeModules.add('knowledge');
+		activeModules.add('agents');
+		settingsState.moduleSettings = {};
+		flagValues.set(KNOWLEDGE_COLLECTIONS_FLAG, true);
+	});
+
+	it('is enabled with the flag, both modules and Agents on', () => {
+		expect(useCollectionsAvailability().value).toBe('enabled');
+	});
+
+	it('is agentsOff while an admin has Agents off', () => {
+		turnAgentsOff();
+
+		expect(useCollectionsAvailability().value).toBe('agentsOff');
+	});
+
+	it('is unavailable while the agents module is off, whatever the switch says', () => {
+		activeModules.delete('agents');
+
+		expect(useCollectionsAvailability().value).toBe('unavailable');
+	});
+
+	it('is unavailable with Agents off and the flag off, so the row stays hidden', () => {
+		flagValues.clear();
+		turnAgentsOff();
+
+		expect(useCollectionsAvailability().value).toBe('unavailable');
 	});
 });

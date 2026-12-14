@@ -5325,6 +5325,8 @@
 	"settings.context.collections.sandboxOff.moduleDisabled": "The Assistant module is disabled. Set up the sandbox with environment variables, or enable the module.",
 	"settings.context.collections.sandboxOff.setUp": "Add sandbox",
 	"settings.context.collections.sandboxOff.enable": "Enable sandbox",
+	"settings.context.collections.agentsOff.status": "Disabled",
+	"settings.context.collections.agentsOff.description": "Turn on agents to use collections",
 	"settings.context.collections.needsSandbox": "Needs a code sandbox",
 	"settings.context.collections.create.success": "Collection “{name}” created.",
 	"settings.context.collections.error.load": "Could not load collections",
