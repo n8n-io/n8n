@@ -48,8 +48,17 @@ describe('getMcpInstructions', () => {
 			});
 
 			expect(instructions).toMatch(/group/i);
-			// Points at the on-demand groups section of the SDK reference.
+			// Points at the groups section of the SDK reference.
 			expect(instructions).toContain('"groups"');
+		});
+
+		// The full SDK reference already contains every section. Asking for them again costs tokens.
+		test('does not send the client back for sections of the full SDK reference', () => {
+			const instructions = getMcpInstructions({ isBuilderEnabled: true });
+
+			expect(instructions).not.toContain('"guidelines"');
+			expect(instructions).not.toContain('"design"');
+			expect(instructions).not.toMatch(/call get_workflow_sdk_reference with section/);
 		});
 
 		test('stays intro-only when the builder is disabled', () => {
@@ -301,6 +310,17 @@ describe('minified instructions variant', () => {
 		);
 	});
 
+	test('tells the agent to create without a separate validation call', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			useMinifiedInstructions: true,
+		});
+		expect(instructions).toContain(
+			'create_workflow_from_code with description; it validates, so do not call validate_node_config or validate_workflow first.',
+		);
+		expect(instructions).not.toContain('until valid');
+	});
+
 	test('returns intro-only string when builder is disabled', () => {
 		const instructions = getMcpInstructions({
 			isBuilderEnabled: false,
@@ -339,8 +359,6 @@ describe('minified instructions variant', () => {
 			'search_nodes',
 			'get_node_types',
 			'explore_node_resources',
-			'validate_node_config',
-			'validate_workflow',
 			'create_workflow_from_code',
 		];
 

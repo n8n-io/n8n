@@ -2226,6 +2226,7 @@ export interface InstanceAiCloudBrowserLoginToSaveResponse {
  * - `canvas_choice_prompt` — empty-canvas choice prompt that opens Instance AI
  * - `node_error_view` — "Ask AI" from a node error / failed-execution view
  * - `node_version_banner` - "Fix with Assistant" on the banner that shows after a node version change
+ * - `workflow_menu` - "Review with Assistant" in the workflow editor's menu
  * - `workflow_error_nudge` — nudge on a workflow error toast that opens the Assistant to fix the run
  * - `credential_edit` — credential setup help from the credential edit modal
  * - `credentials_list` — credential setup help from the credentials list
@@ -2256,6 +2257,7 @@ export const INSTANCE_AI_THREAD_SOURCES = [
 	'canvas_choice_prompt',
 	'node_error_view',
 	'node_version_banner',
+	'workflow_menu',
 	'workflow_error_nudge',
 	'credential_edit',
 	'credentials_list',
@@ -2311,6 +2313,8 @@ export type InstanceAiThreadSourcePersisted =
  *   finding row or after an automated migration left work behind
  * - `handoff_node_version_change` - the values and defaults that a node version
  *   change left behind, from the banner in the node settings
+ * - `handoff_workflow_review` - a review of the whole workflow, from "Review with
+ *   Assistant" in the workflow editor's menu
  * - `handoff_unpublished_workflows_reminder` — get one workflow from the unpublished workflows reminder running
  * - `cloud_onboarding_build` — a Cloud onboarding prompt the owner chooses to send or edit
  * - `template_adjustment` — "start from this template and help me adapt it",
@@ -2327,6 +2331,8 @@ export type InstanceAiThreadSourcePersisted =
  *   after a build, accepted with Tab; lands mid-thread
  * - `preferences_suggestion` — the "Suggest preferences" message from the empty
  *   AI preferences page, put in the composer for the user to send
+ * - `post_publish_error_notifications`: "Set up error notifications" in the card
+ *   that the thread shows after the agent publishes a workflow; lands mid-thread
  */
 export const INSTANCE_AI_PREFILL_TYPES = [
 	'handoff_self_healing_report',
@@ -2337,6 +2343,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'handoff_agent_change_request',
 	'handoff_migration_report',
 	'handoff_node_version_change',
+	'handoff_workflow_review',
 	'handoff_unpublished_workflows_reminder', // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	// Experiment cleanup (162_onboarding_builds_prompt)
 	'cloud_onboarding_build',
@@ -2350,6 +2357,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'preferences_suggestion', // Experiment cleanup (127_preferences_empty_state)
 	'mcp_server_build_prompt',
 	'mcp_server_suggestion',
+	'post_publish_error_notifications',
 ] as const;
 export type InstanceAiPrefillType = (typeof INSTANCE_AI_PREFILL_TYPES)[number];
 
