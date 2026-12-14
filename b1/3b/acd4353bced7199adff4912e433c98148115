@@ -1,0 +1,18 @@
+packages/frontend/@n8n/design-system/src/components/N8nAiModelSelectorDropdown/AiModelSelectorDropdown.vue
+  h_23d60aac2fe72e 6,42-43,67-70,87-94,135,138,143-149,152-190,192-194
+packages/frontend/editor-ui/src/features/agents/components/AgentInfoPanel.vue
+  h_23d60aac2fe72e 10-16,52-53,66,304-336,338,444-450
+packages/frontend/editor-ui/src/features/agents/components/AgentModelSelector.vue
+  h_23d60aac2fe72e 2,114-115,787-788,795-797
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b13bacd4353bced7199adff4912e433c98148115",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
