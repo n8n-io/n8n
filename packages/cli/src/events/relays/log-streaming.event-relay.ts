@@ -141,6 +141,14 @@ export class LogStreamingEventRelay extends EventRelay {
 			'agent-service-account-deleted': (event) => this.agentServiceAccountDeleted(event),
 			'agent-run-started': (event) => this.agentRunStarted(event),
 			'service-account-created': (event) => this.serviceAccountCreated(event),
+			'service-account-updated': (event) =>
+				this.serviceAccountChanged('n8n.audit.service-account.updated', event),
+			'service-account-disabled': (event) =>
+				this.serviceAccountChanged('n8n.audit.service-account.disabled', event),
+			'service-account-enabled': (event) =>
+				this.serviceAccountChanged('n8n.audit.service-account.enabled', event),
+			'service-account-deleted': (event) =>
+				this.serviceAccountChanged('n8n.audit.service-account.deleted', event),
 			'workflow-activated': (event) => this.workflowActivated(event),
 			'workflow-deactivated': (event) => this.workflowDeactivated(event),
 			'workflow-deactivated-by-system': (event) => this.workflowDeactivatedBySystem(event),
@@ -470,6 +478,29 @@ export class LogStreamingEventRelay extends EventRelay {
 	}: RelayEventMap['service-account-created']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.service-account.created',
+			payload: { ...user, ...target, ...(loginId !== undefined && { loginId }) },
+		});
+	}
+
+	@Redactable()
+	private serviceAccountChanged(
+		eventName:
+			| 'n8n.audit.service-account.updated'
+			| 'n8n.audit.service-account.disabled'
+			| 'n8n.audit.service-account.enabled'
+			| 'n8n.audit.service-account.deleted',
+		{
+			user,
+			loginId,
+			...target
+		}: RelayEventMap[
+			| 'service-account-updated'
+			| 'service-account-disabled'
+			| 'service-account-enabled'
+			| 'service-account-deleted'],
+	) {
+		void this.eventBus.sendAuditEvent({
+			eventName,
 			payload: { ...user, ...target, ...(loginId !== undefined && { loginId }) },
 		});
 	}
@@ -811,7 +842,15 @@ export class LogStreamingEventRelay extends EventRelay {
 	// #region User
 
 	@Redactable()
-	private userDeleted({ user, source, targetUserId, loginId }: RelayEventMap['user-deleted']) {
+	private userDeleted({
+		user,
+		source,
+		targetUserId,
+		targetUserKind,
+		loginId,
+	}: RelayEventMap['user-deleted']) {
+		// The deletion of a service account has its own audit event.
+		if (targetUserKind === 'service') return;
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.user.deleted',
 			// A system deletion has no acting user, so name the system and the

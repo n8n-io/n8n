@@ -19,7 +19,7 @@ import type {
 	RedactionFloor,
 	ScimDeprovisioningPolicy,
 } from '@n8n/api-types';
-import type { AuthProviderType, User, IWorkflowDb } from '@n8n/db';
+import type { AuthProviderType, User, IWorkflowDb, UserKind } from '@n8n/db';
 import type {
 	CancellationReason,
 	HitlResponseTelemetryPayload,
@@ -154,6 +154,17 @@ export type ProjectSummary = {
 };
 
 type ModuleEventMap = DataTableEventMap & AppEventMap & ExecutionLimitsEventMap & McpServerEventMap;
+
+/** What each lifecycle event of a service account carries. */
+type ServiceAccountLifecycleEvent = {
+	/** The owner or admin who acted. */
+	user: UserLike;
+	serviceAccountId: string;
+	/** The current name, so that audit names the account after a rename or a deletion. */
+	serviceAccountName: string;
+	/** Login of the service account that acted. Absent for people and outside a request. */
+	loginId?: string;
+};
 
 export type RelayEventMap = ModuleEventMap & {
 	// #region Lifecycle
@@ -447,6 +458,11 @@ export type RelayEventMap = ModuleEventMap & {
 		targetUserOldStatus: 'active' | 'invited';
 		migrationStrategy?: 'transfer_data' | 'delete_data';
 		targetUserId?: string;
+		/**
+		 * The kind of the deleted account. Modules clean up after either kind. The
+		 * audit and telemetry of a person skip a service account: it has its own event.
+		 */
+		targetUserKind: UserKind;
 		migrationUserId?: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
@@ -1686,6 +1702,26 @@ export type RelayEventMap = ModuleEventMap & {
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
 	};
+
+	/** An admin changed the name, the description or the role of a service account. */
+	'service-account-updated': ServiceAccountLifecycleEvent & {
+		/** The fields that changed. */
+		changedFields: Array<'name' | 'description' | 'role'>;
+		/** The name before the change. Present only when the name changed. */
+		previousName?: string;
+		/** Slugs of the old and the new global role. Present only when the role changed. */
+		previousRole?: string;
+		role?: string;
+	};
+
+	/** An admin disabled a service account. */
+	'service-account-disabled': ServiceAccountLifecycleEvent;
+
+	/** An admin enabled a service account again. */
+	'service-account-enabled': ServiceAccountLifecycleEvent;
+
+	/** An admin deleted a service account. Sent after the account is gone. */
+	'service-account-deleted': ServiceAccountLifecycleEvent;
 
 	// #region Instance Policies
 
