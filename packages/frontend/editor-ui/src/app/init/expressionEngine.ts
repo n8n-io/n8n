@@ -8,8 +8,16 @@ import { Expression } from 'n8n-workflow';
  * image serves either engine. It is independent of the backend's own
  * `N8N_EXPRESSION_ENGINE`: the editor can evaluate with quickjs while the
  * backend evaluates with vm. `vm` is not an option here — isolated-vm is a
+<<<<<<< HEAD
  * native module — so anything other than `quickjs` leaves the legacy evaluator
  * in place.
+=======
+ * native module.
+ *
+ * `legacy` loads the legacy evaluator. It is not in the editor until then, so
+ * without an engine each expression throws `ExpressionEngineError`
+ * (`not_started`).
+>>>>>>> f310fffbe (refactor(core): Remove the default legacy expression evaluator (#47350))
  *
  * A failure to load the engine leaves `Expression` with `quickjs` selected and
  * no evaluator. Native evaluation still resolves simple previews, and
