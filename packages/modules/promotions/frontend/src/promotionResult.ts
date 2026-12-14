@@ -3,10 +3,9 @@ import { h, type VNode } from 'vue';
 
 import type { AppliedResult, PromotedResult } from './promotions.types';
 
-type PromoteOutcome = Pick<PromotedResult, 'git' | 'review' | 'warnings'>;
-type PromoteWarning = NonNullable<PromoteOutcome['warnings']>[number];
+type PromoteWarning = NonNullable<PromotedResult['warnings']>[number];
 
-export type WarningSegment = { kind: 'text'; text: string } | { kind: 'link'; url: string };
+type WarningSegment = { kind: 'text'; text: string } | { kind: 'link'; url: string };
 
 /** Returns the URL when it uses http or https. */
 export function httpUrl(value: string | undefined): string | undefined {
@@ -20,10 +19,7 @@ export function httpUrl(value: string | undefined): string | undefined {
 }
 
 /** Renders the translated sentence when the warning has a safe link. */
-export function warningSegments(
-	warning: PromoteWarning,
-	reviewNotRecorded: string,
-): WarningSegment[] {
+function warningSegments(warning: PromoteWarning, reviewNotRecorded: string): WarningSegment[] {
 	const url = httpUrl(warning.linkUrl);
 	if (!url) return [{ kind: 'text', text: warning.message }];
 	const [before, after = ''] = reviewNotRecorded.split('%%url%%');
@@ -43,7 +39,7 @@ const externalLink = (href: string, label: string) =>
 	);
 
 /** How many confirmed dependencies a Promote left out. Empty when it left out none. */
-export function notIncludedNote(
+function notIncludedNote(
 	i18n: I18nClass,
 	{ missingDependencies }: Pick<PromotedResult, 'missingDependencies'>,
 ): string {
@@ -56,36 +52,50 @@ export function notIncludedNote(
 		: '';
 }
 
-/** Toast body for a selection promote. Warnings keep the toast open. A merge request link uses the standard duration. */
+/**
+ * Toast options for a promoted result. Warnings keep the toast open. A merge request link uses
+ * the standard duration.
+ */
 export function promoteSuccessToast(
-	result: PromoteOutcome,
-	text: {
-		pushed: string;
-		/** The link words, for example "merge request". */
-		mergeRequest: string;
-		/** The sentence around the link. `%%url%%` marks the link. */
-		mergeRequestOpened: string;
-		reviewNotRecorded: string;
-		/** Empty when the Promote left out no dependency. */
-		notIncluded: string;
-	},
-): { message: string | VNode; duration?: 0 } {
+	i18n: I18nClass,
+	result: PromotedResult,
+	title: string,
+	environmentName?: string,
+): {
+	title: string;
+	type: 'success' | 'warning';
+	message: string | VNode;
+	duration?: 0;
+} {
 	const warnings = result.warnings ?? [];
+	const type = warnings.length > 0 ? 'warning' : 'success';
+	const pushed = environmentName
+		? i18n.baseText('promotions.result.pushed', {
+				interpolate: { environment: environmentName },
+			})
+		: '';
+	const notIncluded = notIncludedNote(i18n, result);
 	const mergeRequestUrl = httpUrl(result.review?.webUrl);
 	if (!mergeRequestUrl && warnings.length === 0) {
-		return { message: [text.pushed, text.notIncluded].filter(Boolean).join(' ') };
+		return { title, type, message: [pushed, notIncluded].filter(Boolean).join(' ') };
 	}
 
-	const [before, after = ''] = text.mergeRequestOpened.split('%%url%%');
+	const mergeRequest = i18n.baseText('promotions.result.toast.mergeRequest');
+	const [before, after = ''] = i18n
+		.baseText('promotions.result.toast.mergeRequestOpened')
+		.split('%%url%%');
+	const reviewNotRecorded = i18n.baseText('promotions.result.toast.reviewNotRecorded');
 	const summary = mergeRequestUrl
-		? [before, externalLink(mergeRequestUrl, text.mergeRequest), after]
-		: [text.pushed];
+		? [before, externalLink(mergeRequestUrl, mergeRequest), after]
+		: [pushed];
 	return {
+		title,
+		type,
 		message: h('div', [
 			h('div', summary),
-			...(text.notIncluded ? [h('div', text.notIncluded)] : []),
+			...(notIncluded ? [h('div', notIncluded)] : []),
 			...warnings.map((warning) =>
-				h('div', warningNodes(warning, text.reviewNotRecorded, text.mergeRequest)),
+				h('div', warningNodes(warning, reviewNotRecorded, mergeRequest)),
 			),
 		]),
 		...(warnings.length > 0 ? { duration: 0 as const } : {}),

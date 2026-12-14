@@ -32,7 +32,11 @@ import { AgentSandboxFilesService } from '../agent-sandbox-files.service';
 import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
 import { chatErrorCode, emitChunkEvents } from '../agent-sse-stream';
 import { AgentTurnExecutionService, type AgentTurnRequest } from '../agent-turn-execution.service';
-import { SubAgentBackgroundRunner } from '../background/sub-agent-background-runner';
+import {
+	type BackgroundSubAgentRunContext,
+	SubAgentBackgroundRunner,
+} from '../background/sub-agent-background-runner';
+import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentChatAttachment } from '../entities/agent-chat-attachment.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
@@ -1073,7 +1077,40 @@ export class SystemAgentExecutionService {
 			executionId: latest.id,
 			userId: user.id,
 			surface: 'system',
+			// Background jobs of the thread keep running. The user stops them on their own.
+			scope: 'foreground',
 		});
+	}
+
+	/**
+	 * Answers the approval that a background job of the thread waits for. The job runs on
+	 * as the parent turn started it.
+	 */
+	async resumeBackgroundJob({
+		user,
+		thread,
+		job,
+		toolCallId,
+		resumeData,
+	}: {
+		user: User;
+		thread: AgentExecutionThread;
+		job: AgentBackgroundJob;
+		toolCallId: string;
+		resumeData: unknown;
+	}): Promise<void> {
+		if (!job.subAgentId) throw new UserError('This background approval is no longer available');
+		const provider = this.getProvider(thread.agentId);
+		await this.backgroundRunner.resume(
+			job,
+			{
+				token: toolCallId,
+				resumeData: provider.normalizeResumeData
+					? provider.normalizeResumeData(resumeData)
+					: resumeData,
+			},
+			this.backgroundRunContextOf(thread, user, job.subAgentId),
+		);
 	}
 
 	/** The Agents state of the thread that the provider builds the turn with. */
@@ -1136,20 +1173,29 @@ export class SystemAgentExecutionService {
 							? { sourceExecutionId: turnExecution.id, parentExecutionId: turnExecution.id }
 							: {}),
 					},
-					{
-						projectId: thread.projectId,
-						parentAgentId: thread.agentId,
-						credentialProvider: createAgentCredentialProvider(
-							this.credentialsService,
-							thread.projectId,
-							user,
-							subAgentId,
-						),
-						runType: 'production',
-						user,
-					},
+					this.backgroundRunContextOf(thread, user, subAgentId),
 				);
 			},
+		};
+	}
+
+	/** How a background job of the thread runs, when it starts and when it resumes. */
+	private backgroundRunContextOf(
+		thread: AgentExecutionThread,
+		user: User,
+		subAgentId: string,
+	): { projectId: string; parentAgentId: string } & BackgroundSubAgentRunContext {
+		return {
+			projectId: thread.projectId,
+			parentAgentId: thread.agentId,
+			credentialProvider: createAgentCredentialProvider(
+				this.credentialsService,
+				thread.projectId,
+				user,
+				subAgentId,
+			),
+			runType: 'production',
+			user,
 		};
 	}
 

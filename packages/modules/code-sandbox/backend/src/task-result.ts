@@ -11,15 +11,22 @@ import { createResultError, createResultOk, type Result } from '@n8n/utils/resul
 import { setAllWorkflowExecutionMetadata } from 'n8n-core';
 import type { IDataObject } from 'n8n-workflow';
 
-// TODO(CET-1335): download a result that is larger than this size.
+import { isByteCount } from './task-output-download';
+
 /** The max size of a result file that n8n asks the code daemon to send inline. */
 export const MAX_INLINE_RESULT_BYTES = 1024 * 1024;
+
+/** The max size of a result file that n8n downloads. It is the default max output size of the code daemon. */
+export const MAX_RESULT_BYTES = 64 * 1024 * 1024;
+
+/** Downloads the content of an output file of a finished task. */
+export type DownloadTaskOutput = (file: CodeTaskOutput) => Promise<Buffer>;
 
 export class CodeTaskResultTooLargeError extends UserError {
 	constructor(sizeBytes: number) {
 		super('The result of the code is too large for the code sandbox', {
-			description: `Return less data from the code. The max is ${MAX_INLINE_RESULT_BYTES / 1024 / 1024} MiB.`,
-			extra: { sizeBytes, maxBytes: MAX_INLINE_RESULT_BYTES },
+			description: `Return less data from the code. The max is ${MAX_RESULT_BYTES / 1024 / 1024} MiB.`,
+			extra: { sizeBytes, maxBytes: MAX_RESULT_BYTES },
 		});
 	}
 }
@@ -42,29 +49,61 @@ function resultFileOf(done: CodeTaskDoneEvent): CodeTaskOutput {
 	return file;
 }
 
-/** The sandbox must leave a result file out of the event only when the file is over the inline max. */
-function missingInlineResultError(file: CodeTaskOutput) {
-	return file.size > MAX_INLINE_RESULT_BYTES
-		? new CodeTaskResultTooLargeError(file.size)
-		: invalidResultFile('The task event has no inline result.');
-}
-
-function inlineResultOf(done: CodeTaskDoneEvent): unknown {
-	if (done.result === null || done.result === undefined) {
-		throw missingInlineResultError(resultFileOf(done));
+/**
+ * Returns the result file of a task whose event has no inline result.
+ * The sandbox must leave a result file out of the event only when the file is over the inline max.
+ *
+ * @throws {InvalidCodeTaskFileError} when the result file is missing, has no valid size, or is small enough for the event
+ * @throws {CodeTaskResultTooLargeError} when the result file exceeds the download limit
+ */
+function downloadableResultFileOf(done: CodeTaskDoneEvent): CodeTaskOutput {
+	const file = resultFileOf(done);
+	if (!isByteCount(file.size)) {
+		throw invalidResultFile('The result file has no valid size.');
+	}
+	if (file.size <= MAX_INLINE_RESULT_BYTES) {
+		throw invalidResultFile('The task event has no inline result.');
+	}
+	if (file.size > MAX_RESULT_BYTES) {
+		throw new CodeTaskResultTooLargeError(file.size);
 	}
 
-	return done.result;
+	return file;
+}
+
+/** @throws {InvalidCodeTaskFileError} when the content is not JSON */
+function parseResultFile(content: Buffer): unknown {
+	try {
+		return JSON.parse(content.toString()) as unknown;
+	} catch {
+		throw invalidResultFile('The result file is not valid JSON.');
+	}
+}
+
+async function downloadResult(
+	done: CodeTaskDoneEvent,
+	downloadOutput: DownloadTaskOutput,
+): Promise<unknown> {
+	return parseResultFile(await downloadOutput(downloadableResultFileOf(done)));
+}
+
+function hasInlineResult(done: CodeTaskDoneEvent) {
+	return done.result !== null && done.result !== undefined;
 }
 
 /**
- * Returns the validated inline result of a finished task.
+ * Returns the validated result of a finished task. Takes the inline result of the event.
+ * Downloads the result file when the event has no inline result.
  *
- * @throws {CodeTaskResultTooLargeError} when the omitted result file exceeds the inline limit
+ * @throws {CodeTaskResultTooLargeError} when the result file exceeds the download limit
  * @throws {InvalidCodeTaskFileError} when the result file is missing or not valid
  */
-export function readTaskResult(done: CodeTaskDoneEvent): CodeTaskResult {
-	const parsed = parseCodeTaskResult(inlineResultOf(done));
+export async function readTaskResult(
+	done: CodeTaskDoneEvent,
+	downloadOutput: DownloadTaskOutput,
+): Promise<CodeTaskResult> {
+	const content = hasInlineResult(done) ? done.result : await downloadResult(done, downloadOutput);
+	const parsed = parseCodeTaskResult(content);
 	if (!parsed.ok) {
 		throw parsed.error;
 	}

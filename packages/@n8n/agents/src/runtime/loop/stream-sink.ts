@@ -90,6 +90,11 @@ export class StreamSink implements RunOutputSink<void> {
 	// Text streamed for the in-flight turn, retained so a stop landing mid-response
 	// can still persist what the user already saw. Cleared once the turn is folded.
 	private partialText = '';
+	// When an after-model guardrail is configured, text chunks are held
+	// instead of written through, so the guardrail can block or redact them
+	// before the user sees anything. `partialText` still accumulates so the
+	// full text is available to flush once the check passes.
+	private buffering = false;
 	// Reads provider failure signals (e.g. a prompt safety block) from raw
 	// chunks, so an output-less rejected request can report why. Per-provider
 	// implementations live behind `RawErrorReader`; undefined when the run's
@@ -121,6 +126,36 @@ export class StreamSink implements RunOutputSink<void> {
 		this.partialText = '';
 	}
 
+	setModelOutputBuffering(enabled: boolean): void {
+		this.buffering = enabled;
+	}
+
+	async releaseBufferedModelOutput(
+		outcome: { action: 'allow' } | { action: 'block' } | { action: 'redact'; value: unknown },
+	): Promise<void> {
+		this.buffering = false;
+		if (outcome.action === 'block') {
+			// The user never saw this text; an abort snapshot must not save it.
+			this.partialText = '';
+			return;
+		}
+		const text =
+			outcome.action === 'redact'
+				? typeof outcome.value === 'string'
+					? outcome.value
+					: ''
+				: this.partialText;
+		if (outcome.action === 'redact') {
+			// Keep the snapshot consistent with what the user saw.
+			this.partialText = text;
+		}
+		// `partialText` is the accumulated text the guard never saw while
+		// buffering. Emit it as one delta so a redact replaces it cleanly.
+		if (text) {
+			await this.guard.write({ type: 'text-delta', id: 'guardrail-model-output', delta: text });
+		}
+	}
+
 	/**
 	 * Cost-applied usage + model to stamp on the terminal finish chunk of an
 	 * aborted or failed run, so a run cut short still bills the tokens consumed
@@ -145,10 +180,11 @@ export class StreamSink implements RunOutputSink<void> {
 	 * the user already saw is persisted (and rendered on reload) rather than lost — the
 	 * turn's `newMessages` are only built once the stream completes, which an abort skips.
 	 * Text only: an unfinished tool call has no result and would render as stuck-loading
-	 * or be stripped on load. Undefined between turns / when nothing streamed yet.
+	 * or be stripped on load. Undefined between turns, when nothing streamed yet, or
+	 * while an after-model check still holds the text. That text has not been shown.
 	 */
 	getAbortSnapshot(): AgentMessage | undefined {
-		if (!this.partialText) return undefined;
+		if (this.buffering || !this.partialText) return undefined;
 		return { role: 'assistant', content: [{ type: 'text', text: this.partialText }] };
 	}
 
@@ -384,6 +420,20 @@ export class StreamSink implements RunOutputSink<void> {
 		}
 
 		const converted = convertChunk(chunk);
+
+		// Hold text chunks when an after-model guardrail may block or redact
+		// the output. The buffer is flushed or dropped once the check completes.
+		// `partialText` still accumulates (in filterChunk) so a redact or allow
+		// can emit the full text from releaseBufferedModelOutput.
+		if (
+			this.buffering &&
+			converted &&
+			(converted.type === 'text-delta' ||
+				converted.type === 'text-start' ||
+				converted.type === 'text-end')
+		) {
+			return;
+		}
 		if (converted) await this.guard.write(converted);
 
 		if (chunk.type === 'tool-call' && chunk.providerExecuted) {

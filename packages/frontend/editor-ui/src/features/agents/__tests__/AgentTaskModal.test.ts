@@ -187,6 +187,12 @@ function makeTask(overrides: Partial<AgentTaskDto> = {}): AgentTaskDto {
 	};
 }
 
+/** The form hands the task name to the modal title after the first render. */
+async function syncTitle() {
+	await nextTick();
+	await nextTick();
+}
+
 describe('AgentTaskModal', () => {
 	let uiStore: ReturnType<typeof mockedStore<typeof useUIStore>>;
 
@@ -386,9 +392,27 @@ describe('AgentTaskModal', () => {
 
 		expect(queryByTestId('agent-task-toggle')).not.toBeInTheDocument();
 		expect(getByText(/agents\.builder\.capabilities\.deactivated/)).toBeInTheDocument();
+		await syncTitle();
 		await fireEvent.click(getByTestId('agent-task-preview'));
 
-		expect(onPreview).toHaveBeenCalledWith('Obj');
+		expect(onPreview).toHaveBeenCalledWith({
+			objective: 'Obj',
+			taskId: 'task-9',
+			source: 'schedule_modal',
+		});
+	});
+
+	it('disables Preview of a new schedule until it is saved', async () => {
+		const onPreview = vi.fn();
+		const { getByTestId } = renderModal({ isRunnable: true, onPreview });
+
+		await fireEvent.update(getByTestId('agent-task-objective-input'), 'Draft objective');
+		const button = getByTestId('agent-task-preview');
+		expect(button).toBeDisabled();
+		await fireEvent.click(button);
+
+		expect(onPreview).not.toHaveBeenCalled();
+		expect(uiStore.closeModal).not.toHaveBeenCalled();
 	});
 
 	describe('schedule timezone', () => {
@@ -522,9 +546,14 @@ describe('AgentTaskModal', () => {
 			onPreview,
 		});
 
+		await syncTitle();
 		await fireEvent.click(getByTestId('agent-task-preview'));
 
-		expect(onPreview).toHaveBeenCalledWith('Test these instructions');
+		expect(onPreview).toHaveBeenCalledWith({
+			objective: 'Test these instructions',
+			taskId: 'task-9',
+			source: 'schedule_modal',
+		});
 		expect(uiStore.closeModal).toHaveBeenCalledWith(MODAL_NAME);
 	});
 
@@ -559,21 +588,101 @@ describe('AgentTaskModal', () => {
 		await nextTick();
 		expect(button).toBeEnabled();
 		await fireEvent.click(button);
-		expect(onPreview).toHaveBeenCalledWith('Obj');
+		expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ objective: 'Obj' }));
 	});
 
-	it('does not open Preview when the objective is invalid', async () => {
+	it('disables Preview while the schedule is being deleted', async () => {
+		const pending = Promise.withResolvers<{ success: boolean }>();
+		deleteAgentTaskSpy.mockReturnValueOnce(pending.promise);
 		const onPreview = vi.fn();
-		const { getByTestId } = renderModal({
-			task: makeTask({ objective: '' }),
+		const { getByTestId } = renderModal({ task: makeTask(), isRunnable: true, onPreview });
+
+		await fireEvent.click(getByTestId('agent-task-delete'));
+		const button = getByTestId('agent-task-preview');
+		await waitFor(() => expect(button).toBeDisabled());
+		await fireEvent.click(button);
+
+		expect(onPreview).not.toHaveBeenCalled();
+		expect(uiStore.closeModal).not.toHaveBeenCalled();
+		pending.resolve({ success: true });
+	});
+
+	it('saves unsaved edits first, then tests the saved task', async () => {
+		const onPreview = vi.fn();
+		const saved = makeTask({ objective: ' Edited objective ' });
+		updateAgentTaskSpy.mockResolvedValue(saved);
+		const { getByTestId, onSaved } = renderModal({
+			task: makeTask({ objective: 'Saved objective' }),
 			isRunnable: true,
 			onPreview,
 		});
 
+		await fireEvent.update(getByTestId('agent-task-objective-input'), 'Edited objective');
 		await fireEvent.click(getByTestId('agent-task-preview'));
 
+		await waitFor(() => expect(onPreview).toHaveBeenCalled());
+		expect(updateAgentTaskSpy).toHaveBeenCalledWith(
+			{},
+			'p1',
+			'a1',
+			'task-9',
+			expect.objectContaining({ objective: 'Edited objective' }),
+		);
+		expect(onSaved).toHaveBeenCalledTimes(1);
+		expect(onPreview).toHaveBeenCalledWith({
+			objective: 'Edited objective',
+			taskId: 'task-9',
+			source: 'schedule_modal',
+		});
+		expect(uiStore.closeModal).toHaveBeenCalledWith(MODAL_NAME);
+	});
+
+	it('keeps the modal open and does not test when saving the edits fails', async () => {
+		const onPreview = vi.fn();
+		updateAgentTaskSpy.mockRejectedValue(new Error('Could not save'));
+		const { getByTestId, getByText, onSaved } = renderModal({
+			task: makeTask(),
+			isRunnable: true,
+			onPreview,
+		});
+
+		await fireEvent.update(getByTestId('agent-task-objective-input'), 'Edited objective');
+		await fireEvent.click(getByTestId('agent-task-preview'));
+
+		await waitFor(() => expect(getByText('Could not save')).toBeInTheDocument());
+		expect(onPreview).not.toHaveBeenCalled();
+		expect(onSaved).not.toHaveBeenCalled();
+		expect(uiStore.closeModal).not.toHaveBeenCalled();
+	});
+
+	it('keeps the modal open when the edits are invalid', async () => {
+		const onPreview = vi.fn();
+		const { getByTestId } = renderModal({ task: makeTask(), isRunnable: true, onPreview });
+
+		await fireEvent.update(getByTestId('agent-task-objective-input'), '   ');
+		await fireEvent.click(getByTestId('agent-task-preview'));
+
+		expect(updateAgentTaskSpy).not.toHaveBeenCalled();
 		expect(onPreview).not.toHaveBeenCalled();
 		expect(uiStore.closeModal).not.toHaveBeenCalled();
+	});
+
+	it('tests an unchanged task without saving it', async () => {
+		const onPreview = vi.fn();
+		const { getByTestId, onSaved } = renderModal({
+			task: makeTask({ objective: 'Saved objective' }),
+			isRunnable: true,
+			onPreview,
+		});
+
+		await syncTitle();
+		await fireEvent.click(getByTestId('agent-task-preview'));
+
+		expect(updateAgentTaskSpy).not.toHaveBeenCalled();
+		expect(onSaved).not.toHaveBeenCalled();
+		expect(onPreview).toHaveBeenCalledWith(
+			expect.objectContaining({ objective: 'Saved objective', taskId: 'task-9' }),
+		);
 	});
 
 	it('removes an existing task immediately', async () => {

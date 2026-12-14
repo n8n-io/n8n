@@ -219,6 +219,11 @@ export interface AgentsChatMessage {
 		code: string;
 		reason: GuardrailRouteFailureReason;
 	}>;
+	/**
+	 * Stop code when a model guardrail ended this turn (`guardrail.<kind>.<id>`).
+	 * The chat shows the guardrail callout. Budget codes stay on `budgetNotices`.
+	 */
+	guardrailStopCode?: string;
 	/** Host events of this turn, in arrival order. Host extensions render them. */
 	hostEvents?: AgentsChatHostEvent[];
 }

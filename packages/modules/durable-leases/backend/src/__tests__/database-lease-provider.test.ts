@@ -9,7 +9,7 @@ import type {
 } from '@n8n/db';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { InvalidLeaseKindOptionsError } from '@n8n/leases';
-import type { LeaseKindOptions, LeaseSource } from '@n8n/leases';
+import type { LeaseKindOptions, LeaseMetrics, LeaseSource } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
 import { DatabaseLeaseProvider } from '../database-lease-provider';
@@ -43,6 +43,7 @@ describe('DatabaseLeaseProvider', () => {
 	let leases: ReturnType<typeof mock<LeaseRepository>>;
 	let txRunner: ReturnType<typeof mock<TransactionRunner>>;
 	let logger: ReturnType<typeof mock<Logger>>;
+	let metrics: ReturnType<typeof mock<LeaseMetrics>>;
 	let provider: DatabaseLeaseProvider;
 
 	const sourceWithWorkingSync = () => {
@@ -76,6 +77,7 @@ describe('DatabaseLeaseProvider', () => {
 		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
 		txRunner = mock<TransactionRunner>();
 		logger = mock<Logger>();
+		metrics = mock<LeaseMetrics>({ recording: false });
 		provider = new DatabaseLeaseProvider({
 			config,
 			kinds,
@@ -86,6 +88,7 @@ describe('DatabaseLeaseProvider', () => {
 			bootId: 'boot-1',
 			clock,
 			logger,
+			metrics,
 		});
 	});
 
@@ -440,6 +443,25 @@ describe('DatabaseLeaseProvider', () => {
 			expect.objectContaining({ leaseKind: 'test-kind', claimingSessionId: inserted.id }),
 			{},
 		);
+	});
+
+	it('reports the held leases of the kind through the lease metrics', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+
+		await provider.registerHolder('test-kind', options, hold);
+		await vi.advanceTimersByTimeAsync(2000 * 1.2);
+
+		expect(metrics.setLeasesHeld).toHaveBeenCalledWith('test-kind', 0);
+	});
+
+	it('reports a lost session of the kind through the lease metrics', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		sessions.renewLive.mockResolvedValue(false);
+
+		await provider.registerHolder('test-kind', options, hold);
+		await vi.advanceTimersByTimeAsync(5 * 1000 * 1.1);
+
+		expect(metrics.recordSessionLost).toHaveBeenCalledWith('test-kind');
 	});
 
 	it('stops the claimer and keeps no claimer for a kind whose first session fails to insert', async () => {

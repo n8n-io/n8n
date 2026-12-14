@@ -7,10 +7,12 @@ import {
 	type CodeTaskDoneEvent,
 	type CodeTaskEvent,
 } from '@n8n/sandbox-client';
+import { Readable } from 'node:stream';
 import type { MockInstance } from 'vitest';
 
 import { CodeSandboxClient } from '../code-sandbox-client';
 import { CodeTaskOutcomeUnknownError } from '../task-outcome';
+import { CodeTaskOutputDownloadError } from '../task-output-download';
 import { MAX_INLINE_RESULT_BYTES } from '../task-result';
 
 describe('CodeSandboxClient deletes', () => {
@@ -72,7 +74,20 @@ describe('CodeSandboxClient.runTask', () => {
 		result: success,
 		outputs: [{ path: 'result.json', size: content.length }],
 	};
+	const largeDone: CodeTaskDoneEvent = {
+		type: 'done',
+		taskId: 't1',
+		result: null,
+		outputs: [{ path: 'result.json', size: MAX_INLINE_RESULT_BYTES + 1 }],
+	};
+	const largeContent = Buffer.from(
+		JSON.stringify({ ...success, result: [{ json: { text: 'x' } }] }).padEnd(
+			MAX_INLINE_RESULT_BYTES + 1,
+		),
+	);
+
 	let logger: ReturnType<typeof mockLogger>;
+	let downloadCodeTaskOutput: MockInstance<SandboxClient['downloadCodeTaskOutput']>;
 	let deleteCodeTaskOutputs: MockInstance<SandboxClient['deleteCodeTaskOutputs']>;
 
 	function mockTaskEvents(...taskEvents: CodeTaskEvent[]) {
@@ -82,14 +97,26 @@ describe('CodeSandboxClient.runTask', () => {
 		return vi.spyOn(SandboxClient.prototype, 'runCodeTask').mockResolvedValue(events());
 	}
 
+	/** Mocks a download that sends no data, and that fails with `aborted` when its signal aborts. */
+	function mockStalledDownload(aborted: Error) {
+		downloadCodeTaskOutput.mockImplementation(async (_sandboxId, _taskId, _path, options) => {
+			const stalled = new Readable({ read: () => {} });
+			options?.signal?.addEventListener('abort', () => stalled.destroy(aborted));
+			return stalled;
+		});
+	}
+
 	beforeEach(() => {
 		logger = mockLogger();
+		downloadCodeTaskOutput = vi
+			.spyOn(SandboxClient.prototype, 'downloadCodeTaskOutput')
+			.mockImplementation(async () => Readable.from([largeContent]));
 		deleteCodeTaskOutputs = vi
 			.spyOn(SandboxClient.prototype, 'deleteCodeTaskOutputs')
 			.mockResolvedValue();
 	});
 
-	it('asks the sandbox for the configured timeout and an inline result up to the max size that n8n reads', async () => {
+	it('asks the sandbox for the configured timeout and an inline result up to the max inline size', async () => {
 		const runCodeTask = mockTaskEvents(inlineDone);
 
 		await new CodeSandboxClient(config, logger).runTask('sbx', 't1', taskInput);
@@ -97,17 +124,74 @@ describe('CodeSandboxClient.runTask', () => {
 		expect(runCodeTask).toHaveBeenCalledExactlyOnceWith(
 			'sbx',
 			expect.objectContaining({
-				spec: { taskId: 't1', timeoutMs: 120_000, inlineResultMaxBytes: MAX_INLINE_RESULT_BYTES },
+				spec: { taskId: 't1', timeoutMs: 120_000, inlineResultMaxBytes: 1024 * 1024 },
 			}),
 		);
 	});
 
-	it('returns the inline result of a finished task, and deletes the outputs', async () => {
+	it('returns the inline result of a finished task without a download, and deletes the outputs', async () => {
 		mockTaskEvents(inlineDone);
 
 		const outcome = await new CodeSandboxClient(config, logger).runTask('sbx', 't1', taskInput);
 
 		expect(outcome).toEqual({ type: 'done', result: success });
+		expect(downloadCodeTaskOutput).not.toHaveBeenCalled();
+		expect(deleteCodeTaskOutputs).toHaveBeenCalledExactlyOnceWith('sbx', 't1');
+	});
+
+	it('downloads a result that is not inline, then deletes the outputs', async () => {
+		mockTaskEvents(largeDone);
+
+		const outcome = await new CodeSandboxClient(config, logger).runTask('sbx', 't1', taskInput);
+
+		expect(outcome).toEqual({
+			type: 'done',
+			result: { ...success, result: [{ json: { text: 'x' } }] },
+		});
+		expect(downloadCodeTaskOutput).toHaveBeenCalledExactlyOnceWith('sbx', 't1', 'result.json', {
+			signal: expect.any(AbortSignal),
+		});
+		expect(deleteCodeTaskOutputs).toHaveBeenCalledExactlyOnceWith('sbx', 't1');
+		expect(downloadCodeTaskOutput.mock.invocationCallOrder[0]).toBeLessThan(
+			deleteCodeTaskOutputs.mock.invocationCallOrder[0],
+		);
+	});
+
+	it('aborts the download and passes on the abort error when n8n cancels during the download', async () => {
+		mockTaskEvents(largeDone);
+		const controller = new AbortController();
+		const aborted = new SandboxServiceError('Request aborted', 0);
+		mockStalledDownload(aborted);
+
+		const run = new CodeSandboxClient(config, logger)
+			.runTask('sbx', 't1', taskInput, controller.signal)
+			.catch((e: unknown) => e);
+		await vi.waitFor(() => expect(downloadCodeTaskOutput).toHaveBeenCalled());
+		controller.abort();
+
+		expect(await run).toBe(aborted);
+	});
+
+	it.each([
+		['with a cancel signal', new AbortController().signal],
+		['without a cancel signal', undefined],
+	])('fails when a download %s does not end in 60 seconds', async (_, signal) => {
+		mockTaskEvents(largeDone);
+		const timeout = new AbortController();
+		const timeoutOf = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+		const aborted = new SandboxServiceError('Request aborted', 0);
+		mockStalledDownload(aborted);
+
+		const run = new CodeSandboxClient(config, logger)
+			.runTask('sbx', 't1', taskInput, signal)
+			.catch((e: unknown) => e);
+		await vi.waitFor(() => expect(downloadCodeTaskOutput).toHaveBeenCalled());
+		timeout.abort();
+		const error: unknown = await run;
+
+		expect(timeoutOf).toHaveBeenCalledExactlyOnceWith(60_000);
+		expect(error).toBeInstanceOf(CodeTaskOutputDownloadError);
+		expect(error).toHaveProperty('cause', aborted);
 		expect(deleteCodeTaskOutputs).toHaveBeenCalledExactlyOnceWith('sbx', 't1');
 	});
 
@@ -171,6 +255,34 @@ describe('CodeSandboxClient.runTask', () => {
 			new CodeSandboxClient(config, logger).runTask('sbx', 't1', taskInput),
 		).resolves.toBe(failure);
 		expect(deleteCodeTaskOutputs).not.toHaveBeenCalled();
+	});
+
+	it.each([404, 410, 429, 502])(
+		'hides status %i of a failed download, and deletes the outputs',
+		async (status) => {
+			mockTaskEvents(largeDone);
+			const failure = new SandboxServiceError('download failed', status);
+			downloadCodeTaskOutput.mockRejectedValue(failure);
+
+			const error: unknown = await new CodeSandboxClient(config, logger)
+				.runTask('sbx', 't1', taskInput)
+				.catch((e: unknown) => e);
+
+			expect(error).toBeInstanceOf(CodeTaskOutputDownloadError);
+			expect(error).toHaveProperty('cause', failure);
+			expect(deleteCodeTaskOutputs).toHaveBeenCalledExactlyOnceWith('sbx', 't1');
+		},
+	);
+
+	it('fails when the download has more bytes than the sandbox reported', async () => {
+		mockTaskEvents(largeDone);
+		downloadCodeTaskOutput.mockImplementation(async () =>
+			Readable.from([largeContent, Buffer.from(' ')]),
+		);
+
+		await expect(
+			new CodeSandboxClient(config, logger).runTask('sbx', 't1', taskInput),
+		).rejects.toThrow(CodeTaskOutputDownloadError);
 	});
 
 	it('deletes the outputs when the result of a finished task is not valid', async () => {
