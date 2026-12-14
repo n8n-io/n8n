@@ -11,6 +11,7 @@ import type {
 	AgentMessageAuthor,
 	AgentChatMessagesResponse,
 	AgentToolGuardrailConfig,
+	AgentModelGuardrailConfig,
 	BudgetGuardrailConfig,
 	AgentBudgetNotice,
 	AgentGuardrailReviewNotice,
@@ -191,6 +192,8 @@ export interface ExecuteForChatConfig extends ChatExecutionInput, ChatExecutionC
 	onGuardrailNotice?: (notice: AgentGuardrailReviewNotice) => void;
 	abortSignal?: AbortSignal;
 	simulation?: DraftSimulationResolver;
+	/** False for a schedule test, which runs like a scheduled run. Defaults to true. */
+	allowBackgroundTasks?: boolean;
 }
 
 export interface ExecuteForChatPublishedConfig extends ChatExecutionInput {
@@ -332,6 +335,8 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
 	modelCredentialGatewayManaged?: boolean;
 	/** Saved tool guardrails from the reconstructed runtime. Absent when the config has none. */
 	toolGuardrails?: AgentToolGuardrailConfig[];
+	/** Saved model guardrails from the reconstructed runtime. Absent when the config has none. */
+	modelGuardrails?: AgentModelGuardrailConfig[];
 	/** Model instance for the model-based guardrail kinds. Absent when none is configured. */
 	guardrailModel?: LanguageModel;
 	/** Catalog id of `guardrailModel`. Absent when none is configured. */
@@ -744,11 +749,23 @@ export class AgentExecutionOrchestratorService {
 			...resume,
 			source: resume.source ?? checkpoint.scope.source,
 			simulationSession,
+			...((await this.isScheduleTest(checkpoint.memoryScope.threadId))
+				? { allowBackgroundTasks: false }
+				: {}),
 		};
 		yield* this.withRuntimeLease(
 			async () => await this.getResumeRuntime(run, checkpoint),
 			(runtime) => this.resumeRuntimeTurn(run, checkpoint, runtime),
 		);
+	}
+
+	/**
+	 * A schedule test runs and resumes like a scheduled run, without background
+	 * tasks. The mark is on the thread, so every surface keeps it.
+	 */
+	private async isScheduleTest(threadId: string): Promise<boolean> {
+		const thread = await this.agentExecutionService.findThreadById(threadId);
+		return Boolean(thread?.testTaskId);
 	}
 
 	/**
@@ -994,8 +1011,20 @@ export class AgentExecutionOrchestratorService {
 			previewChat: config.previewChat,
 			sessionMode,
 		});
+		// Every new draft turn passes here: the Preview queue, MCP and Instance AI.
+		const scheduleTest = await this.isScheduleTest(config.memory.threadId);
+		// A schedule test runs one turn, like the scheduled run. Only the Preview queue
+		// creates a test session and admits its first turn, so any other turn is a follow-up.
+		if (scheduleTest && !config.admittedExecution) {
+			throw new UserError('A schedule test runs once. Start a new session to chat with the agent.');
+		}
 		const simulationSession = await config.simulation?.(config.memory.threadId);
-		const draft = { ...config, sessionMode, simulationSession };
+		const draft = {
+			...config,
+			sessionMode,
+			simulationSession,
+			...(scheduleTest ? { allowBackgroundTasks: false } : {}),
+		};
 		// The session is known only after the access check, and a new test chat is marked only
 		// when its turn starts, so the test chat's own sandbox is chosen here.
 		const draftSetup = simulationSession
@@ -1110,6 +1139,7 @@ export class AgentExecutionOrchestratorService {
 					budget: runtime.budget,
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
@@ -1203,6 +1233,7 @@ export class AgentExecutionOrchestratorService {
 					budget: runtime.budget,
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
@@ -1297,6 +1328,7 @@ export class AgentExecutionOrchestratorService {
 					budget: runtime.budget,
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
 					agentId,
@@ -1362,6 +1394,7 @@ export class AgentExecutionOrchestratorService {
 					budget: runtime.budget,
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
@@ -1430,6 +1463,7 @@ export class AgentExecutionOrchestratorService {
 					budget: runtime.budget,
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
@@ -1453,6 +1487,10 @@ export class AgentExecutionOrchestratorService {
 
 	async executeForWake(config: ExecuteForWakeConfig): Promise<void> {
 		const { agentId, memory, identity, abortSignal } = config;
+		// A schedule test runs one turn, like the scheduled run. It takes no wake.
+		if (await this.isScheduleTest(memory.threadId)) {
+			throw new OperationalError('A schedule test session takes no background job wake');
+		}
 		const isDraft = identity.type === 'draft';
 		const productionUserId = isDraft
 			? undefined
@@ -1885,6 +1923,7 @@ export class AgentExecutionOrchestratorService {
 				),
 				{
 					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
 					toolRegistry: runtime.toolRegistry,
 					guardrailModel: runtime.guardrailModel,
 					guardrailModelId: runtime.guardrailModelId,
@@ -2237,6 +2276,8 @@ export class AgentExecutionOrchestratorService {
 				user: setup.runtime.user,
 				sandboxPrincipalHash: setup.sandboxPrincipalHash,
 				previewChat: setup.runtime.previewChat,
+				// Before the simulation params: a test run turns background tasks off.
+				allowBackgroundTasks: config.allowBackgroundTasks,
 				...(config.modelOverride ? { modelOverride: config.modelOverride } : {}),
 				...simulationRuntimeParams(config.simulationSession),
 			},
@@ -2297,6 +2338,7 @@ export class AgentExecutionOrchestratorService {
 			budget: runtime.budget,
 			modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 			toolGuardrails: runtime.toolGuardrails,
+			modelGuardrails: runtime.modelGuardrails,
 			guardrailModel: runtime.guardrailModel,
 			guardrailModelId: runtime.guardrailModelId,
 			guardrailWorkflowContext: runtime.guardrailWorkflowContext,
@@ -2433,6 +2475,7 @@ export class AgentExecutionOrchestratorService {
 				),
 				{
 					toolGuardrails: config.toolGuardrails,
+					modelGuardrails: config.modelGuardrails,
 					toolRegistry: config.toolRegistry,
 					guardrailModel: config.guardrailModel,
 					guardrailModelId: config.guardrailModelId,
@@ -2583,6 +2626,7 @@ export class AgentExecutionOrchestratorService {
 			budget: runtime.budget,
 			modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 			toolGuardrails: runtime.toolGuardrails,
+			modelGuardrails: runtime.modelGuardrails,
 			guardrailModel: runtime.guardrailModel,
 			guardrailModelId: runtime.guardrailModelId,
 			guardrailWorkflowContext: runtime.guardrailWorkflowContext,

@@ -1084,6 +1084,8 @@ export class ChatIntegrationService {
 		const conn = this.connections.get(key);
 		if (!conn) return;
 		conn.disconnecting = true;
+		// Drop messages held for settling, so no turn starts on a closing connection.
+		conn.bridge?.dispose();
 		if (conn.queueConsumers) await Promise.all(conn.queueConsumers);
 
 		// External teardown runs while the chat is still live — symmetric with
