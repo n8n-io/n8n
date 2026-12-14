@@ -416,10 +416,6 @@ async function onRemoved() {
 	@include settings-subpage.full-width;
 }
 
-.layout {
-	@include settings-subpage.layout;
-}
-
 .toolbar {
 	display: flex;
 	align-items: center;

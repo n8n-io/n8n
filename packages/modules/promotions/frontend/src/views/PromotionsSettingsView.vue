@@ -6,7 +6,6 @@ import {
 	N8nButton,
 	N8nEmptyState,
 	N8nEnterpriseReadinessBadge,
-	N8nExternalLink,
 	N8nIcon,
 	N8nLoading2,
 	N8nPreviewBadge,
@@ -32,18 +31,17 @@ import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import PromotionEnvironmentCard from '../components/PromotionEnvironmentCard.vue';
 import PromotionEnvironmentRemoveDialog from '../components/PromotionEnvironmentRemoveDialog.vue';
 import PromotionProjectEnvironmentsRow from '../components/PromotionProjectEnvironmentsRow.vue';
+import PromotionReviewsSection from '../components/PromotionReviewsSection.vue';
 import PromotionSettingsRows from '../components/PromotionSettingsRows.vue';
 import { useInstanceProtection } from '../composables/useInstanceProtection';
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
 import { isProjectEnvironmentsAvailable } from '../promotionProjectEnvironments';
 import {
-	ENVIRONMENTS_DOCS_URL,
 	ENVIRONMENTS_PLAN_DOCS_URL,
 	PROMOTIONS_ENVIRONMENT_ADD_VIEW,
 	PROMOTIONS_ENVIRONMENT_EDIT_VIEW,
 	PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
 	PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE,
-	PROMOTION_REVIEW_SETTINGS_ON_ENVIRONMENTS_PAGE,
 } from '../promotions.constants';
 import {
 	fetchPromotionEnvironment,
@@ -191,17 +189,6 @@ async function onRemoved() {
 		</N8nSettingsPageHeader>
 
 		<N8nSettingsSection :title="i18n.baseText('settings.promotions.environments.title')">
-			<template #description>
-				<N8nText size="small" color="text-base">
-					<I18nT keypath="settings.promotions.environments.description" tag="span" scope="global">
-						<template #environments>
-							<N8nExternalLink inline size="small" :href="ENVIRONMENTS_DOCS_URL">{{
-								i18n.baseText('settings.promotions.environments.description.link')
-							}}</N8nExternalLink>
-						</template>
-					</I18nT>
-				</N8nText>
-			</template>
 			<N8nLoading2 v-if="isInitialLoading" :rows="2" :shrink-last="false" />
 			<N8nEmptyState
 				v-else-if="loadError"
@@ -306,10 +293,9 @@ async function onRemoved() {
 		<N8nSettingsSection
 			v-if="canManageSettings"
 			:title="i18n.baseText('settings.promotions.reviews.title')"
-			:description="i18n.baseText('settings.promotions.reviews.description')"
 			data-test-id="promotion-reviews-section"
 		>
-			<PromotionSettingsRows :settings="PROMOTION_REVIEW_SETTINGS_ON_ENVIRONMENTS_PAGE" />
+			<PromotionReviewsSection />
 		</N8nSettingsSection>
 		<N8nSettingsSection
 			v-if="showProjectAccess"

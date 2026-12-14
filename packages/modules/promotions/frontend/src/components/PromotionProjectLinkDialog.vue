@@ -2,7 +2,7 @@
 import {
 	N8nButton,
 	N8nCallout,
-	N8nCombobox2,
+	N8nCombobox,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -168,7 +168,7 @@ async function submit() {
 				</N8nCallout>
 				<div>
 					<N8nInputLabel :input-name="FIELD_ID" :label="i18n.baseText('generic.project')">
-						<N8nCombobox2
+						<N8nCombobox
 							:id="FIELD_ID"
 							ref="field"
 							v-model:open="listOpen"

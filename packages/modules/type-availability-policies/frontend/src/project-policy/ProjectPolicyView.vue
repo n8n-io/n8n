@@ -47,9 +47,7 @@ const message = useMessage();
 const rootStore = useRootStore();
 const { manageableKinds, entryRouteName, canManageProjectPolicies } = usePolicyAdminAccess();
 // The page redirects when this is false, so it renders nothing in the meantime.
-const canOpen = computed(
-	() => entryRouteName.value === POLICIES_LANDING_VIEW && canManageProjectPolicies.value,
-);
+const canOpen = computed(() => canManageProjectPolicies.value);
 const { projects, load } = useProjectPolicies();
 const store = useProjectPolicyStore();
 const { load: loadPolicy } = usePolicyAccess(store, POLICY_KINDS);
@@ -119,6 +117,7 @@ const { activeTab, details, openDetails, closeDetails, onDialogCloseAutoFocus } 
 	useTypeAccessDetails({
 		typeAccess: store.typeAccess,
 		returnFocus: (name) => tab.value?.returnFocus(name),
+		telemetryScope: () => ({ scope: 'project', project_id: projectId.value }),
 	});
 
 async function loadPolicies() {
@@ -341,10 +340,6 @@ onMounted(() => {
 
 .layout.layout {
 	@include settings-subpage.full-width;
-}
-
-.layout {
-	@include settings-subpage.layout;
 }
 
 .pageMenu {

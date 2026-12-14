@@ -29,7 +29,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useModalsStore } from '@n8n/stores/modals.store';
 import { applyThemeToBody, getThemeOverride, isValidTheme } from './ui.utils';
 import { computed, ref, toRef, watch } from 'vue';
-import type { Connection } from '@vue-flow/core';
+import type { CanvasConnectionEndpoints } from '@/features/workflows/canvas/canvas.types';
 import { useLocalStorage, useMediaQuery } from '@vueuse/core';
 import type { EventBus } from '@n8n/utils/event-bus';
 import type { ProjectSharingData } from '@/features/collaboration/projects/projects.types';
@@ -133,7 +133,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 	const appGridDimensions = ref<{ width: number; height: number }>({ width: 0, height: 0 });
 
 	// Last interacted with - Canvas v2 specific
-	const lastInteractedWithNodeConnection = ref<Connection | undefined>();
+	const lastInteractedWithNodeConnection = ref<CanvasConnectionEndpoints | undefined>();
 	const lastInteractedWithNodeHandle = ref<string | null>(null);
 	const lastInteractedWithNodeId = ref<string | undefined>();
 	const lastCancelledConnectionPosition = ref<XYPosition | undefined>();

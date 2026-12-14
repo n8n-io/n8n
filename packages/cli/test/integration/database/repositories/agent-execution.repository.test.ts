@@ -35,7 +35,7 @@ import { jsonParse } from 'n8n-workflow';
 import { createRequire } from 'node:module';
 import { v4 as uuid } from 'uuid';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createAgent, ensureInstanceAgent } from '@test-integration/db/agents';
 
@@ -259,6 +259,7 @@ describe('AgentExecutionRepository', () => {
 			mock<AgentExecutionMetrics>(),
 			mock<AgentGoalBasedTelemetryService>(),
 			mock<AgentTraceCollectionService>(),
+			mock<EventService>(),
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
 		const settingsService = new AgentsSettingsService(
@@ -561,6 +562,7 @@ describe('AgentExecutionRepository', () => {
 					Container.get(AgentMessageRepository),
 					Container.get(AgentPlanRepository),
 					mock<AgentFileBridge>(),
+					mock<EventService>(),
 				);
 				const runner = new SubAgentBackgroundRunner(
 					new SubAgentRunner(

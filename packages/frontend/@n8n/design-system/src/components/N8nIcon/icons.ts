@@ -23,6 +23,7 @@ import Lovable from './custom/lovable.svg';
 import Mcp from './custom/mcp.svg';
 import Meta from './custom/meta.svg';
 import Microsoft from './custom/microsoft.svg';
+import N8n from './custom/n8n.svg';
 import NodeDirty from './custom/node-dirty.svg';
 import NodeEllipsis from './custom/brand/dots-horizontal--solid-16.svg';
 import NodeExecutionError from './custom/node-execution-error.svg';
@@ -694,6 +695,7 @@ export const updatedIconSet = {
 	entra: Entra,
 	meta: Meta,
 	microsoft: Microsoft,
+	n8n: N8n,
 	spinner: Spinner,
 	'node-dirty': NodeDirty,
 	'node-ellipsis': NodeEllipsis,

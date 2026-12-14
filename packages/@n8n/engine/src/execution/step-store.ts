@@ -1,3 +1,4 @@
+import type { JsonValue } from '../common';
 import type {
 	ActionsDeclaration,
 	StepError,
@@ -26,6 +27,51 @@ export type NewStepRecord = { nodeId: string; iteration: number } & (
 	| { status: Extract<StepStatus, 'queued' | 'skipped'>; outputs?: never }
 	| { status: Extract<StepStatus, 'completed'>; outputs: StepSlots }
 );
+
+/**
+ * The spawned steps of one round to persist, one for each action. Each step
+ * runs the target node of its action, at the iteration of the declaring step.
+ */
+export interface NewSpawnedSteps {
+	executionId: string;
+	declaringStepId: string;
+	/** The iteration of the declaring step. */
+	iteration: number;
+	round: number;
+	/** The target node of each action, in declared order. The index is the position. */
+	nodeIds: string[];
+}
+
+/**
+ * A round as the round table holds it. The actions are not checked against
+ * `ActionDeclaration`: each reader checks the fields it reads.
+ */
+export interface RoundRecord {
+	actions: JsonValue[];
+	payload: Exclude<JsonValue, null>;
+}
+
+export interface RoundProgress {
+	actionCount: number;
+	/** Spawned steps of the round, in any status. */
+	spawnedCount: number;
+	/** Spawned steps of the round that completed or failed. */
+	settledCount: number;
+}
+
+export interface NumberedRoundRecord extends RoundRecord {
+	/** The first round of a step is 0. */
+	round: number;
+}
+
+export interface SpawnedStepOutcome {
+	round: number;
+	position: number;
+	/** Only `completed` and `failed` give an outcome. */
+	status: StepStatus;
+	outputs: StepSlots | null;
+	error: StepError | null;
+}
 
 /** What running and settling a step needs of its row. */
 export type StepRecord = GraphStepRecord | SpawnedStepRecord;
@@ -217,6 +263,52 @@ export interface StepStore {
 	recordRound(id: string, attempt: number, round: ActionsDeclaration): Promise<boolean>;
 
 	hasRounds(id: string): Promise<boolean>;
+
+	/** Load a round of a step, or `null` when the step has no such round. */
+	loadRound(stepId: string, round: number): Promise<RoundRecord | null>;
+
+	/**
+	 * Load one action of a round of a step, or `null` when the step has no such
+	 * round or the round has no action at `position`. It reads only that action,
+	 * not the other actions or the payload. The action is not checked against
+	 * `ActionDeclaration`, as in `RoundRecord`.
+	 */
+	loadAction(stepId: string, round: number, position: number): Promise<JsonValue | null>;
+
+	/**
+	 * Persist the spawned steps of a round as `queued`, one for each action.
+	 * Returns the rows actually created, in the order of their positions.
+	 *
+	 * A step that already exists for a `(declaringStepId, round, position)` is
+	 * skipped and not returned, so a repeated call creates nothing and the caller
+	 * announces each step once.
+	 *
+	 * Creates nothing in an ended execution, or once any graph step in the
+	 * execution has failed. The check and the insert are serialized with the
+	 * write that ends the execution, as in `createGraphSteps`, so the
+	 * cancellation sweep cancels a step that lands first.
+	 */
+	createSpawnedSteps(steps: NewSpawnedSteps): Promise<Array<{ id: string; position: number }>>;
+
+	/**
+	 * Count the actions of a round of a step, its spawned steps, and those of them
+	 * that are `completed` or `failed`. Returns `null` when the step has no such round.
+	 */
+	loadRoundProgress(stepId: string, round: number): Promise<RoundProgress | null>;
+
+	/** Every round of a step, in round order. */
+	loadRounds(stepId: string): Promise<NumberedRoundRecord[]>;
+
+	/** Every spawned step of a declaring step, ordered by round and position. */
+	loadSpawnedStepOutcomes(declaringStepId: string): Promise<SpawnedStepOutcome[]>;
+
+	/**
+	 * Wake a step after every action of `round` settled: persist the resume cause
+	 * of the round and return the step to `queued`, as `resumeStep`. A
+	 * compare-and-set on `waiting` and on a wait on `round`, so a step that runs
+	 * or waits on a later round is not woken again. The `attempt` stays.
+	 */
+	resumeAfterRound(id: string, round: number): Promise<boolean>;
 
 	/**
 	 * Resume a wait: persist `resume_cause` and return the step to `queued`, from

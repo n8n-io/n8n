@@ -6,6 +6,12 @@
   "peerDependencies": {
     "vite": "catalog:"
   },
+  "dependencies": {
+    "@n8n/vitest-config": "workspace:*",
+    "@vitejs/plugin-vue": "catalog:frontend",
+    "unplugin-icons": "catalog:frontend",
+    "vite-svg-loader": "catalog:frontend"
+  },
   "devDependencies": {
     "@n8n/typescript-config": "workspace:*",
     "typescript": "catalog:typescript",
@@ -13,7 +19,8 @@
   },
   "main": "index.ts",
   "exports": {
-    ".": "./index.ts"
+    ".": "./index.ts",
+    "./module": "./module.ts"
   },
   "scripts": {
     "clean": "rimraf .turbo",

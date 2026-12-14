@@ -132,7 +132,15 @@ const agentApplyHandoffMock = vi.hoisted(() => vi.fn());
 
 const AssistantAgentPanelThreadStub = defineComponent({
 	name: 'AssistantAgentPanelThread',
-	props: ['threadId', 'subject', 'newSession', 'beforeSend', 'visible', 'placeholderPreview'],
+	props: [
+		'threadId',
+		'subject',
+		'newSession',
+		'beforeSend',
+		'visible',
+		'placeholderPreview',
+		'centerEmptyState',
+	],
 	emits: ['content-change', 'session-created'],
 	methods: {
 		focus: vi.fn(),
@@ -165,6 +173,7 @@ function mountPanel(props: {
 	beforeNewThread?: () => Promise<void>;
 	visible?: boolean;
 	closable?: boolean;
+	centerEmptyState?: boolean;
 }) {
 	return mount(InstanceAiChatPanel, { props, global: { stubs: panelStubs } });
 }
@@ -1254,7 +1263,6 @@ describe('InstanceAiChatPanel', () => {
 		beforeEach(() => {
 			const settingsStore = mockedStore(useInstanceAiSettingsStore);
 			settingsStore.isAssistantAgentEnabled = true;
-			settingsStore.newThreadsUseAssistantAgent = true;
 			// The current runtime knows only its own threads.
 			store.getThreadMetadata.mockImplementation(
 				(threadId) => store.threads.find(({ id }) => id === threadId)?.metadata,
@@ -1297,6 +1305,20 @@ describe('InstanceAiChatPanel', () => {
 			expect(wrapper.find('[data-test-id="conversation-stub"]').exists()).toBe(false);
 		});
 
+		it.each([true, false])(
+			'passes the host centered empty state choice (%s) to the thread',
+			async (centerEmptyState) => {
+				const wrapper = mountPanel({ subject, launch, centerEmptyState });
+				await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());
+				await wrapper.setProps({ threadId: 'thread-2' });
+				await flushPromises();
+
+				expect(wrapper.getComponent(AssistantAgentPanelThreadStub).props('centerEmptyState')).toBe(
+					centerEmptyState,
+				);
+			},
+		);
+
 		it('opens a new thread in the full view as new, with the agent as its subject', async () => {
 			const wrapper = mountPanel({ subject, launch });
 			await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());
@@ -1322,8 +1344,8 @@ describe('InstanceAiChatPanel', () => {
 			expect(getAssistantAgentLaunch('thread-2')).toBeUndefined();
 		});
 
-		it('starts a new thread on the current runtime for a user outside the rollout', async () => {
-			mockedStore(useInstanceAiSettingsStore).newThreadsUseAssistantAgent = false;
+		it('starts a legacy thread when the Assistant agent is disabled', async () => {
+			mockedStore(useInstanceAiSettingsStore).isAssistantAgentEnabled = false;
 
 			const wrapper = mountPanel({ subject, launch });
 			await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());

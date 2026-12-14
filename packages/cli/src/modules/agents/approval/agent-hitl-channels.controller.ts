@@ -1,4 +1,4 @@
-import { AgentHitlOptionsQueryDto } from '@n8n/api-types';
+import { AgentHitlOptionsQueryDto, AgentSlackAccessOptionsQueryDto } from '@n8n/api-types';
 import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Get, Param, ProjectScope, Query, RestController } from '@n8n/decorators';
@@ -33,7 +33,24 @@ export class AgentHitlChannelsController {
 		return await this.channels.listOptions(req.user, req.params.projectId, agentId, query);
 	}
 
-	/** Destination lookups use Agent credentials, so they need the human review module. */
+	@Get('/:agentId/integrations/slack/access-options')
+	@ProjectScope('agent:update')
+	async slackAccessOptions(
+		req: AuthenticatedRequest<{ projectId: string }>,
+		_res: unknown,
+		@Param('agentId') agentId: string,
+		@Query query: AgentSlackAccessOptionsQueryDto,
+	) {
+		return await this.channels.listOptions(
+			req.user,
+			req.params.projectId,
+			agentId,
+			{ ...query, channel: 'slack', field: 'recipient' },
+			'chat-access',
+		);
+	}
+
+	/** Approval lookups need the human review module. */
 	private async assertEnabled() {
 		if (!(await isHumanReviewEnabled(this.agentsConfig)))
 			throw new NotFoundError('Human review is not enabled');

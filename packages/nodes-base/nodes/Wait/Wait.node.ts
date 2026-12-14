@@ -274,7 +274,7 @@ export class Wait extends Webhook {
 		icon: 'node:wait',
 		iconColor: 'crimson',
 		group: ['organization'],
-		version: [1, 1.1, 1.2],
+		version: [1, 1.1, 1.2, 1.3],
 		description: 'Wait before continue with execution',
 		defaults: {
 			name: 'Wait',

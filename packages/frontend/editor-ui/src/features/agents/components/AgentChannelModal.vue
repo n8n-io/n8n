@@ -35,6 +35,7 @@ import AgentTaskForm from './AgentTaskForm.vue';
 import AgentTestButton from './AgentTestButton.vue';
 import AgentModalMultiStep from './modals/AgentModalMultiStep.vue';
 import { AGENT_SCHEDULE_VIEW_TYPE } from '../constants';
+import type { AgentTaskTestRequest } from '../types';
 
 export type ChannelView = AgentChannelView;
 
@@ -85,7 +86,7 @@ const emit = defineEmits<{
 	'channel-disconnected': [channelType: string];
 	'agent-changed': [];
 	'tasks-changed': [];
-	'preview-task': [instructions: string];
+	'preview-task': [request: AgentTaskTestRequest];
 }>();
 
 const i18n = useI18n();
@@ -681,11 +682,23 @@ async function removeTask() {
 	completeAndClose();
 }
 
+/** A schedule that is not saved yet has no task to test, and one that is changing is not a stable target. */
+const schedulePreviewDisabledReason = computed(() => {
+	if (!scheduleTask.value) return i18n.baseText('agents.builder.tasks.test.saveFirst');
+	if (taskBusy.value) return i18n.baseText('agents.builder.tasks.test.busy');
+	return props.previewDisabledReason;
+});
+
+/** Tests the saved schedule. Unsaved edits in the form are not part of the test. */
 function previewTask() {
-	const objective = taskFormRef.value?.previewObjective();
-	if (!objective || props.previewDisabledReason) return;
+	const task = scheduleTask.value;
+	if (!task || schedulePreviewDisabledReason.value) return;
 	completeAndClose();
-	emit('preview-task', objective);
+	emit('preview-task', {
+		objective: task.objective.trim(),
+		taskId: task.id,
+		source: 'schedule_modal',
+	});
 }
 
 async function loadChannelState() {
@@ -896,7 +909,7 @@ watch(
 		</template>
 		<template v-if="isScheduleSelected" #footerBeforeCancel>
 			<AgentTestButton
-				:disabled-reason="previewDisabledReason"
+				:disabled-reason="schedulePreviewDisabledReason"
 				:is-runnable="isRunnable"
 				:validation-issues="validationIssues"
 				variant="ghost"
