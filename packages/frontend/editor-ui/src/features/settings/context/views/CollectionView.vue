@@ -46,6 +46,7 @@ import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/use
 import {
 	findDuplicateKnowledgeFiles,
 	uploadRejectionReports,
+	type KnowledgeDuplicateFile,
 } from '@/features/shared/knowledge/knowledgeUploadChecks';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 
@@ -342,7 +343,7 @@ async function onFilesSelected(event: Event) {
 	// Only a file uploaded on its own can replace a file. In a larger selection, duplicates are skipped.
 	const replacedFile = selectedFiles.length === 1 ? duplicates[0]?.existingFile : undefined;
 	if (!replacedFile && duplicates.length > 0) {
-		reportSkippedDuplicates(duplicates.map(({ file }) => file.name));
+		reportSkippedDuplicates(duplicates);
 	}
 
 	const existingSizeBytes = files.value.reduce(
@@ -399,29 +400,36 @@ async function uploadFile(projectId: string, collectionId: string, file: File) {
 	}
 }
 
-function reportSkippedDuplicates(names: string[]) {
+// The message names the files of the collection: `b.txt` is skipped because of `b.pdf`.
+function reportSkippedDuplicates(
+	duplicates: Array<KnowledgeDuplicateFile<KnowledgeCollectionFileDto>>,
+) {
+	const existingNames = [...new Set(duplicates.map(({ existingFile }) => existingFile.fileName))];
 	toast.showError(
 		new Error(
 			i18n.baseText('settings.context.collections.files.duplicates.message', {
-				adjustToNumber: names.length,
-				interpolate: { names: names.map((name) => `"${name}"`).join(', ') },
+				adjustToNumber: existingNames.length,
+				interpolate: { names: existingNames.map((name) => `"${name}"`).join(', ') },
 			}),
 		),
 		i18n.baseText('settings.context.collections.files.duplicates.title', {
-			adjustToNumber: names.length,
-			interpolate: { count: String(names.length) },
+			adjustToNumber: duplicates.length,
+			interpolate: { count: String(duplicates.length) },
 		}),
 	);
 	agentTelemetry.trackFailedKnowledgeCollectionUpload({
 		collectionId: props.collectionId,
 		reason: 'duplicate_name',
-		fileCount: names.length,
+		fileCount: duplicates.length,
 	});
 }
 
-async function replaceFile(file: File, replacedFile: KnowledgeCollectionFileDto) {
-	// The confirmation stays open when the route changes, so replace in the collection that the user saw.
-	const { projectId, collectionId } = props;
+// The confirmation stays open when the route changes, so replace in the collection that the user saw.
+async function replaceFile(
+	file: File,
+	replacedFile: KnowledgeCollectionFileDto,
+	{ projectId, collectionId }: { projectId: string; collectionId: string } = props,
+) {
 	const confirmation = await openAgentConfirmationModal({
 		title: i18n.baseText('settings.context.collections.files.replaceModal.title', {
 			interpolate: { name: file.name },
@@ -450,12 +458,8 @@ async function replaceFile(file: File, replacedFile: KnowledgeCollectionFileDto)
 			files.value = [...files.value.filter(({ id }) => id !== replacedFile.id), replaced];
 		}
 	} catch (error) {
-		// Another user deleted the file while the confirmation was open, so nothing is left to replace.
 		if (error instanceof ResponseError && error.httpStatusCode === 404) {
-			if (isCurrent(projectId, collectionId)) {
-				files.value = files.value.filter(({ id }) => id !== replacedFile.id);
-			}
-			await uploadFile(projectId, collectionId, file);
+			await retryAfterMissingFile({ projectId, collectionId }, file);
 		} else {
 			toast.showError(
 				error,
@@ -466,6 +470,41 @@ async function replaceFile(file: File, replacedFile: KnowledgeCollectionFileDto)
 		}
 	} finally {
 		uploading.value = false;
+	}
+}
+
+/**
+ * A replace answers not found when the file or the collection changed while the confirmation
+ * was open. The list from the server tells which: a file with the name asks again, no file
+ * uploads the file as new, and a missing collection shows the error.
+ */
+async function retryAfterMissingFile(
+	target: { projectId: string; collectionId: string },
+	file: File,
+) {
+	let currentFiles: KnowledgeCollectionFileDto[];
+	try {
+		currentFiles = (
+			await collectionsStore.listCollectionFiles(target.projectId, target.collectionId)
+		).data;
+	} catch (error) {
+		toast.showError(
+			error,
+			i18n.baseText('settings.context.collections.files.replaceError', {
+				interpolate: { name: file.name },
+			}),
+		);
+		return;
+	}
+	if (isCurrent(target.projectId, target.collectionId)) {
+		files.value = currentFiles;
+	}
+
+	const [duplicate] = findDuplicateKnowledgeFiles([file], currentFiles).duplicates;
+	if (duplicate) {
+		await replaceFile(file, duplicate.existingFile, target);
+	} else {
+		await uploadFile(target.projectId, target.collectionId, file);
 	}
 }
 

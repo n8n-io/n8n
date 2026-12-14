@@ -7,7 +7,7 @@ import {
 import { Logger } from '@n8n/backend-common';
 import { isUniqueConstraintError, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { NotFoundError } from '@n8n/errors';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { formatMbOrGb } from '@n8n/utils/number/bytes';
@@ -134,6 +134,15 @@ export class KnowledgeCollectionFileService {
 			);
 			if (!replacedFile) {
 				throw new NotFoundError('Knowledge file not found');
+			}
+			// Agents find a file by its stored name, so a replace must keep it.
+			if (
+				toKnowledgeContentFileName(file.originalname) !==
+				toKnowledgeContentFileName(replacedFile.name)
+			) {
+				throw new BadRequestError(
+					`"${file.originalname}" can't replace "${replacedFile.name}". A file can replace only a file with the same name.`,
+				);
 			}
 			await this.validateUploadBatch({ collectionId, files: [file], replacedFileId: fileId });
 
@@ -301,6 +310,8 @@ export class KnowledgeCollectionFileService {
 						throw new NotFoundError('Knowledge collection not found');
 					}
 
+					// A row that a concurrent delete removed is not an error: the upload then adds
+					// the file, as the editor does when a replace answers not found.
 					if (replacedFileId) {
 						await this.fileRepository.deleteByIdAndCollectionId(
 							{ fileId: replacedFileId, collectionId },

@@ -1,7 +1,7 @@
 import { MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { OperationContext, Transaction, User } from '@n8n/db';
-import { NotFoundError } from '@n8n/errors';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { QueryFailedError } from '@n8n/typeorm';
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -599,19 +599,27 @@ describe('KnowledgeCollectionFileService', () => {
 			expect(fileStore.write).not.toHaveBeenCalled();
 		});
 
-		it('refuses a name that another file of the collection has', async () => {
-			const { service, fileStore } = makeReplaceService();
+		it.each([
+			['another name', 'budget.md'],
+			['the name of another file of the collection', 'other.txt'],
+			['a name that differs only in case', 'Report.txt'],
+		])('refuses a file with %s and stores nothing', async (_case, originalname) => {
+			const { service, fileRepository, fileStore } = makeReplaceService();
 
-			await expect(
-				service.replaceFile({
-					user,
-					projectId,
-					collectionId,
-					fileId: 'old-file',
-					file: makeMulterFile({ originalname: 'other.txt' }),
-				}),
-			).rejects.toMatchObject({ reason: 'duplicate_name' });
+			const replace = service.replaceFile({
+				user,
+				projectId,
+				collectionId,
+				fileId: 'old-file',
+				file: makeMulterFile({ originalname }),
+			});
+
+			await expect(replace).rejects.toThrow(BadRequestError);
+			await expect(replace).rejects.toThrow(
+				`"${originalname}" can't replace "report.txt". A file can replace only a file with the same name.`,
+			);
 			expect(fileStore.write).not.toHaveBeenCalled();
+			expect(fileRepository.deleteByIdAndCollectionId).not.toHaveBeenCalled();
 		});
 
 		it('keeps the old bytes and deletes the new bytes when the row swap fails', async () => {

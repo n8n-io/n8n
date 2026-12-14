@@ -388,22 +388,67 @@ describe('CollectionView', () => {
 			expect(pillNames()).toEqual(['Refund policy.pdf']);
 		});
 
-		it('uploads the file as a new file when the replaced file is gone', async () => {
-			await setup({ files: [file('f1', 'Refund policy.pdf')] });
-			collectionsStore.replaceCollectionFile.mockRejectedValue(
-				new ResponseError('Knowledge file not found', { httpStatusCode: 404 }),
-			);
+		const notFound = () => new ResponseError('Knowledge file not found', { httpStatusCode: 404 });
+
+		it('uploads the file as a new file when another user deleted the replaced file', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf'), file('f2', 'Price list.pdf')] });
+			collectionsStore.replaceCollectionFile.mockRejectedValue(notFound());
+			collectionsStore.listCollectionFiles.mockResolvedValue({
+				count: 1,
+				totalSizeBytes: 1,
+				data: [file('f2', 'Price list.pdf')],
+			});
 			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f3', 'Refund policy.pdf')]);
 			const selected = selectedFile('Refund policy.pdf');
 
 			await selectFiles([selected]);
 
-			await waitFor(() =>
-				expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [selected]),
-			);
-			await waitFor(() => expect(filePills()).toHaveLength(1));
-			expect(pillNames()).toEqual(['Refund policy.pdf']);
+			await waitFor(() => expect(pillNames()).toEqual(['Price list.pdf', 'Refund policy.pdf']));
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [selected]);
+			expect(openAgentConfirmationModal).toHaveBeenCalledTimes(1);
 			expect(showErrorMock).not.toHaveBeenCalled();
+		});
+
+		it('asks again and replaces the newer file when another user replaced the file first', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			collectionsStore.replaceCollectionFile
+				.mockRejectedValueOnce(notFound())
+				.mockResolvedValueOnce(file('f3', 'Refund policy.pdf'));
+			collectionsStore.listCollectionFiles.mockResolvedValue({
+				count: 1,
+				totalSizeBytes: 1,
+				data: [file('f2', 'Refund policy.pdf')],
+			});
+			const selected = selectedFile('Refund policy.pdf');
+
+			await selectFiles([selected]);
+
+			await waitFor(() =>
+				expect(collectionsStore.replaceCollectionFile).toHaveBeenLastCalledWith(
+					'p1',
+					'c1',
+					'f2',
+					selected,
+				),
+			);
+			expect(openAgentConfirmationModal).toHaveBeenCalledTimes(2);
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+			await waitFor(() => expect(filePills()).toHaveLength(1));
+			expect(showErrorMock).not.toHaveBeenCalled();
+		});
+
+		it('shows the error and uploads nothing when the collection is gone', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			collectionsStore.replaceCollectionFile.mockRejectedValue(notFound());
+			const error = new ResponseError('Knowledge collection not found', { httpStatusCode: 404 });
+			collectionsStore.listCollectionFiles.mockRejectedValue(error);
+
+			await selectFiles([selectedFile('Refund policy.pdf')]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not replace Refund policy.pdf'),
+			);
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
 		});
 
 		it('keeps the old pill and shows the server error when the replace fails', async () => {
@@ -467,22 +512,39 @@ describe('CollectionView', () => {
 			);
 		});
 
-		it('uploads nothing and names every skipped file when the whole selection is in the collection', async () => {
+		it('uploads nothing and names the files of the collection when the whole selection is in it', async () => {
 			await setup({ files: [file('f1', 'a.pdf'), file('f2', 'b.pdf')] });
 
+			// `b.txt` has the stored name of `b.pdf`, so the message names `b.pdf`.
 			await selectFiles([selectedFile('a.pdf'), selectedFile('b.txt')]);
 
 			await waitFor(() =>
 				expect(showErrorMock).toHaveBeenCalledWith(
 					expect.objectContaining({
 						message:
-							'This collection already has files named "a.pdf", "b.txt". To replace a file, upload it on its own.',
+							'This collection already has files named "a.pdf", "b.pdf". To replace a file, upload it on its own.',
 					}),
 					'2 files not uploaded',
 				),
 			);
 			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
 			expect(openAgentConfirmationModal).not.toHaveBeenCalled();
+		});
+
+		it('names a file of the collection once when two selected files match it', async () => {
+			await setup({ files: [file('f1', 'a.pdf')] });
+
+			await selectFiles([selectedFile('a.pdf'), selectedFile('a.txt')]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(
+					expect.objectContaining({
+						message:
+							'This collection already has a file named "a.pdf". To replace it, upload the file on its own.',
+					}),
+					'2 files not uploaded',
+				),
+			);
 		});
 	});
 
