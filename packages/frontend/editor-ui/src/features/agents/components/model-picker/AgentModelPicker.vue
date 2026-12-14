@@ -54,6 +54,7 @@ import {
 } from './modelPicker.utils';
 import ModelPickerList from './ModelPickerList.vue';
 import ModelPickerProviders from './ModelPickerProviders.vue';
+import type ModelPickerCredentialFormInstance from './ModelPickerCredentialForm.vue';
 
 /** Loaded on first use. It brings the credential editor, which the model list does not need. */
 const ModelPickerCredentialForm = defineAsyncComponent(
@@ -129,7 +130,9 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const searchInput = useTemplateRef('searchInput');
-const credentialForm = useTemplateRef('credentialForm');
+// Typed by hand: inferring it from the template is circular, because the template reads credentialBusy.
+const credentialForm =
+	useTemplateRef<InstanceType<typeof ModelPickerCredentialFormInstance>>('credentialForm');
 
 const open = ref(false);
 const step = ref<'select' | 'list' | 'credential'>('select');
