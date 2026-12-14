@@ -94,7 +94,7 @@ vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
 		template: `
 			<div data-testid="agent-skill-picker">
 				<span data-testid="agent-skill-picker-tabs" :data-hide-empty="String(hideEmptyCategories)">{{ categories.join(',') }} {{ categoryLabels?.project }}</span>
-				<button data-testid="agent-skill-picker-create" @click="$emit('create', 'all')">
+				<button v-if="createAction" data-testid="agent-skill-picker-create" @click="$emit('create', 'all')">
 					{{ createAction.label }}
 				</button>
 				<button
@@ -105,7 +105,7 @@ vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
 				/>
 				<div v-if="items.length === 0" data-testid="agent-skill-picker-empty">{{ emptyMessage }}</div>
 				<div v-for="item in items" :key="item.id" data-testid="agent-skill-picker-row">
-					<button data-testid="agent-skill-picker-row-open" @click="$emit('open-detail', item)">{{ item.title }}</button>
+					<button v-if="!item.previewDisabled" data-testid="agent-skill-picker-row-open" @click="$emit('open-detail', item)">{{ item.title }}</button>
 					<span data-testid="agent-skill-picker-category">{{ item.category }}</span>
 					<slot name="row-footer" :item="item" />
 					<span v-if="item.disabled" data-testid="agent-skill-picker-disabled">{{ item.disabledReason }}</span>
@@ -1869,6 +1869,7 @@ describe('AgentSkillModal', () => {
 		});
 
 		it('notes the MCP needs of mentioned workflows for a skill that the agent builder opens', async () => {
+			mockedStore(useSettingsStore).isMcpSkillsEnabled = true;
 			mockedStore(usePostHog).isFeatureEnabled = vi.fn(() => true);
 			mockedStore(usePostHog).isVariantEnabled = vi.fn(
 				(name: string, variant: string) =>
@@ -2783,6 +2784,24 @@ describe('AgentSkillModal from Settings', () => {
 			});
 			return { ...view, listSkills, onAttach };
 		}
+
+		beforeEach(() => {
+			mockedStore(useSettingsStore).isSkillsEnabled = true;
+		});
+
+		it('only offers to attach existing skills while the Skills API is off', async () => {
+			mockedStore(useSettingsStore).isSkillsEnabled = false;
+			recommendedSkills.show.value = true;
+			const { findByTestId, queryByTestId, getAllByTestId, onAttach } = renderServerPicker();
+
+			await fireEvent.click(await findByTestId('agent-skill-picker-add'));
+
+			expect(onAttach).toHaveBeenCalledWith(serverSkill);
+			expect(getAllByTestId('agent-skill-picker-row')).toHaveLength(2);
+			expect(queryByTestId('agent-skill-picker-row-open')).not.toBeInTheDocument();
+			expect(queryByTestId('agent-skill-picker-create')).not.toBeInTheDocument();
+			expect(queryByTestId('agent-skill-picker-manage')).not.toBeInTheDocument();
+		});
 
 		it('lists the skills of the server, names the server and adds a skill', async () => {
 			const { findAllByTestId, getAllByTestId, listSkills, onAttach } = renderServerPicker();

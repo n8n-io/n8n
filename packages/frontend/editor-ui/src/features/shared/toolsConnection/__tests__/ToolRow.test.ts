@@ -219,6 +219,13 @@ describe('ToolRow', () => {
 			});
 		}
 
+		it('keeps Add available without a preview button', () => {
+			const { getAllByRole } = renderSkill({ ...skill, previewDisabled: true });
+
+			expect(getAllByRole('button')).toHaveLength(1);
+			expect(getAllByRole('button')[0]).toHaveAccessibleName('Add Support tone');
+		});
+
 		it('adds a skill that is not on the agent', async () => {
 			const { getByRole, emitted } = renderSkill(skill);
 

@@ -116,7 +116,10 @@ const addDisabledReason = computed(() =>
 const isIconless = computed(() => props.iconless || props.item.kind === 'skill');
 // A collection row has nothing to open in the picker. Its buttons do all the work.
 const isRowNavigable = computed(
-	() => props.item.kind !== 'service' && props.item.kind !== 'collection',
+	() =>
+		props.item.kind !== 'service' &&
+		props.item.kind !== 'collection' &&
+		!(props.item.kind === 'skill' && props.item.previewDisabled),
 );
 
 const restriction = computed(() =>

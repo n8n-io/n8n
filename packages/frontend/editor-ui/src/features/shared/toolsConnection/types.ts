@@ -144,6 +144,7 @@ export interface ServiceConnectionItem extends BaseConnectionItem {
 export interface SkillConnectionItem extends BaseConnectionItem {
 	kind: 'skill';
 	skillId: string;
+	previewDisabled?: boolean;
 	attached: boolean;
 	attaching?: boolean;
 }
