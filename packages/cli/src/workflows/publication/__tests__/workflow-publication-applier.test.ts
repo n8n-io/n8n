@@ -1,8 +1,10 @@
 import type {
 	SharedWorkflowRepository,
+	TransactionRunner,
 	WorkflowEntity,
 	WorkflowHistory,
 	WorkflowPublicationOutbox,
+	WorkflowPublicationRetryStateRepository,
 	WorkflowPublicationTriggerStatusRepository,
 	WorkflowPublishedVersion as WorkflowPublishedVersionEntity,
 	WorkflowPublishedVersionRepository,
@@ -57,6 +59,8 @@ describe('WorkflowPublicationApplier', () => {
 	const workflowPublisherService = mock<WorkflowPublisherService>();
 	const triggerStatusRepository = mock<WorkflowPublicationTriggerStatusRepository>();
 	const sharedWorkflowRepository = mock<SharedWorkflowRepository>();
+	const retryStateRepository = mock<WorkflowPublicationRetryStateRepository>();
+	const transactionRunner = mock<TransactionRunner>();
 
 	const applier = new WorkflowPublicationApplier(
 		logger,
@@ -76,6 +80,8 @@ describe('WorkflowPublicationApplier', () => {
 		workflowPublisherService,
 		triggerStatusRepository,
 		sharedWorkflowRepository,
+		retryStateRepository,
+		transactionRunner,
 	);
 
 	function makeRecord(

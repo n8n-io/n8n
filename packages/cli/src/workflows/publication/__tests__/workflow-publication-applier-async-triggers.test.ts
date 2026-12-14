@@ -4,10 +4,12 @@ import type { WorkflowsConfig } from '@n8n/config';
 import { NODE_ID_MAX_LENGTH } from '@n8n/constants';
 import type {
 	SharedWorkflowRepository,
+	TransactionRunner,
 	WorkflowEntity,
 	WorkflowHistory,
 	WorkflowHistoryRepository,
 	WorkflowPublicationOutbox,
+	WorkflowPublicationRetryStateRepository,
 	WorkflowPublicationTriggerStatusRepository,
 	WorkflowPublishedVersion as WorkflowPublishedVersionEntity,
 	WorkflowPublishedVersionRepository,
@@ -125,6 +127,8 @@ describe('WorkflowPublicationApplier with an async trigger registrar', () => {
 		workflowPublisherService,
 		triggerStatusRepository,
 		sharedWorkflowRepository,
+		mock<WorkflowPublicationRetryStateRepository>(),
+		mock<TransactionRunner>(),
 	);
 
 	const abort = { signal: new AbortController().signal, onDetached: vi.fn() };

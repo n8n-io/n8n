@@ -12,14 +12,13 @@ import {
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { ErrorReporter } from 'n8n-core';
-import { OperationalError, UserError } from '@n8n/errors';
-import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { errorChain } from '@n8n/utils/errors/error-chain';
+import { OperationalError } from '@n8n/errors';
 
 import { ActivationErrorsService } from '@/activation-errors.service';
 import { isPolicyRefusal } from '@/policy/policy-violation.error';
 import { Publisher } from '@n8n/backend-services';
 import { formatNodeFailures } from '@/workflows/publication/format-node-failures';
+import { isPermanentFailure } from '@/workflows/publication/permanent-failure';
 import type {
 	FailedTriggerPublicationStatus,
 	PublicationResult,
@@ -27,20 +26,7 @@ import type {
 	TriggerPublicationStatus,
 } from '@/workflows/publication/publication-result';
 import { WorkflowPushNotifier } from '@/workflows/workflow-push-notifier.service';
-import { isTransientActivationError } from '@/workflows/triggers/trigger-activation-retry';
 import type { TriggerTeardownFailure } from '@/workflows/triggers/workflow-trigger-activator';
-
-/** A failure that only a user change can fix, for every failed trigger, so automatic retries never run it again. */
-function isPermanentFailure(error: Error): boolean {
-	return error instanceof AggregateError
-		? error.errors.every((triggerError) => isPermanentFailure(ensureError(triggerError)))
-		: errorChain(error).some(
-				(level) =>
-					level instanceof UserError ||
-					isPolicyRefusal(level) ||
-					(level instanceof Error && !isTransientActivationError(level)),
-			);
-}
 
 /**
  * Turns a {@link PublicationResult} into terminal state. This is the only place
