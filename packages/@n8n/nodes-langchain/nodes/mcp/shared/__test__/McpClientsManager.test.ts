@@ -33,21 +33,21 @@ describe('McpClientsManager', () => {
 	it('runs the factory once and caches the client', async () => {
 		manager = makeManager();
 		const client = fakeClient();
-		const factory = vi.fn().mockResolvedValue({ client, mcpTools: [] });
+		const factory = vi.fn().mockResolvedValue(client);
 
 		const a = await manager.getOrConnect('k', factory);
 		const b = await manager.getOrConnect('k', factory);
 
 		expect(factory).toHaveBeenCalledTimes(1);
-		expect(a.client).toBe(client);
-		expect(b.client).toBe(client);
+		expect(a).toBe(client);
+		expect(b).toBe(client);
 		expect(manager.size).toBe(1);
 	});
 
 	it('dedups concurrent cache misses', async () => {
 		manager = makeManager();
 		const client = fakeClient();
-		let resolveFactory: (value: { client: FakeClient; mcpTools: [] }) => void = () => {};
+		let resolveFactory: (value: FakeClient) => void = () => {};
 		const factory = vi.fn().mockReturnValue(
 			new Promise((resolve) => {
 				resolveFactory = resolve;
@@ -56,7 +56,7 @@ describe('McpClientsManager', () => {
 
 		const p1 = manager.getOrConnect('k', factory);
 		const p2 = manager.getOrConnect('k', factory);
-		resolveFactory({ client, mcpTools: [] });
+		resolveFactory(client);
 		await Promise.all([p1, p2]);
 
 		expect(factory).toHaveBeenCalledTimes(1);
@@ -76,7 +76,7 @@ describe('McpClientsManager', () => {
 
 			await manager.getOrConnect(
 				'k',
-				async () => ({ client, mcpTools: [] }),
+				async () => client,
 				captureHandler((h) => {
 					handler = h;
 				}),
@@ -93,12 +93,12 @@ describe('McpClientsManager', () => {
 			let handler: () => void = () => {};
 
 			// Run that connects and later transitions to waiting — its finish handler never fires.
-			await manager.getOrConnect('k', async () => ({ client, mcpTools: [] }));
+			await manager.getOrConnect('k', async () => client);
 
 			// The resumed run gets a cache hit and registers on its fresh lifecycle hooks.
 			await manager.getOrConnect(
 				'k',
-				async () => ({ client: fakeClient(), mcpTools: [] }),
+				async () => fakeClient(),
 				captureHandler((h) => {
 					handler = h;
 				}),
@@ -115,10 +115,10 @@ describe('McpClientsManager', () => {
 			const client2 = fakeClient();
 			let hitHandler: () => void = () => {};
 
-			await manager.getOrConnect('k', async () => ({ client: client1, mcpTools: [] }));
+			await manager.getOrConnect('k', async () => client1);
 			await manager.getOrConnect(
 				'k',
-				async () => ({ client: fakeClient(), mcpTools: [] }),
+				async () => fakeClient(),
 				captureHandler((h) => {
 					hitHandler = h;
 				}),
@@ -126,7 +126,7 @@ describe('McpClientsManager', () => {
 
 			// Transport drop evicts client1's entry, then a reconnect stores client2.
 			client1.onclose?.();
-			await manager.getOrConnect('k', async () => ({ client: client2, mcpTools: [] }));
+			await manager.getOrConnect('k', async () => client2);
 			expect(manager.size).toBe(1);
 
 			hitHandler();
@@ -143,7 +143,7 @@ describe('McpClientsManager', () => {
 
 			await manager.getOrConnect(
 				'k',
-				async () => ({ client: client1, mcpTools: [] }),
+				async () => client1,
 				captureHandler((h) => {
 					handler1 = h;
 				}),
@@ -155,7 +155,7 @@ describe('McpClientsManager', () => {
 
 			await manager.getOrConnect(
 				'k',
-				async () => ({ client: client2, mcpTools: [] }),
+				async () => client2,
 				captureHandler((h) => {
 					handler2 = h;
 				}),
@@ -172,10 +172,37 @@ describe('McpClientsManager', () => {
 		});
 	});
 
+	it.each(['onExecutionCancellation', 'onExecutionFinish'] as const)(
+		'closes a client that finishes connecting after %s fired',
+		async (hookName) => {
+			manager = makeManager();
+			const client = fakeClient();
+			let resolveFactory: (value: FakeClient) => void = () => {};
+			let endExecution: () => void = () => {};
+
+			const pending = manager.getOrConnect(
+				'k',
+				async () =>
+					await new Promise<FakeClient>((resolve) => {
+						resolveFactory = resolve;
+					}),
+				{ [hookName]: (handler: () => void) => (endExecution = handler) },
+			);
+			endExecution();
+			resolveFactory(client);
+
+			await expect(pending).rejects.toThrow(
+				'The execution ended before the MCP connection was ready',
+			);
+			expect(client.close).toHaveBeenCalledTimes(1);
+			expect(manager.size).toBe(0);
+		},
+	);
+
 	it('remove() closes the client and is idempotent', async () => {
 		manager = makeManager();
 		const client = fakeClient();
-		await manager.getOrConnect('k', async () => ({ client, mcpTools: [] }));
+		await manager.getOrConnect('k', async () => client);
 
 		manager.remove('k');
 		manager.remove('k');
@@ -191,7 +218,7 @@ describe('McpClientsManager', () => {
 		client.close.mockImplementation(async () => {
 			handlersAtClose = { onclose: client.onclose, onerror: client.onerror };
 		});
-		await manager.getOrConnect('k', async () => ({ client, mcpTools: [] }));
+		await manager.getOrConnect('k', async () => client);
 		expect(client.onclose).toBeInstanceOf(Function);
 		expect(client.onerror).toBeInstanceOf(Function);
 
@@ -206,7 +233,7 @@ describe('McpClientsManager', () => {
 	it('evicts idle entries past the TTL', async () => {
 		manager = makeManager({ cacheTtl: 50 });
 		const client = fakeClient();
-		await manager.getOrConnect('k', async () => ({ client, mcpTools: [] }));
+		await manager.getOrConnect('k', async () => client);
 
 		// Backdate last use so the entry is considered idle.
 		manager.getEntry('k')!.lastUsedAt = Date.now() - 10_000;
@@ -219,7 +246,7 @@ describe('McpClientsManager', () => {
 	it('keeps recently-used entries during eviction', async () => {
 		manager = makeManager({ cacheTtl: 10_000 });
 		const client = fakeClient();
-		await manager.getOrConnect('k', async () => ({ client, mcpTools: [] }));
+		await manager.getOrConnect('k', async () => client);
 
 		manager.evictStale();
 
@@ -230,10 +257,10 @@ describe('McpClientsManager', () => {
 	it('enforces the max cache size on insert, evicting the oldest entries', async () => {
 		manager = makeManager({ cacheTtl: 10_000_000, cacheMaxSize: 2 });
 		const clients = [fakeClient(), fakeClient(), fakeClient()];
-		await manager.getOrConnect('a', async () => ({ client: clients[0], mcpTools: [] }));
-		await manager.getOrConnect('b', async () => ({ client: clients[1], mcpTools: [] }));
+		await manager.getOrConnect('a', async () => clients[0]);
+		await manager.getOrConnect('b', async () => clients[1]);
 		// Cap enforced on insert — no periodic sweep needed.
-		await manager.getOrConnect('c', async () => ({ client: clients[2], mcpTools: [] }));
+		await manager.getOrConnect('c', async () => clients[2]);
 
 		expect(manager.size).toBe(2);
 		expect(clients[0].close).toHaveBeenCalled(); // oldest evicted
@@ -244,7 +271,7 @@ describe('McpClientsManager', () => {
 	it('evicts the entry and detaches handlers when the transport closes', async () => {
 		manager = makeManager();
 		const client = fakeClient();
-		await manager.getOrConnect('k', async () => ({ client, mcpTools: [] }));
+		await manager.getOrConnect('k', async () => client);
 		expect(manager.size).toBe(1);
 
 		client.onclose?.();
@@ -260,12 +287,12 @@ describe('McpClientsManager', () => {
 		const client1 = fakeClient();
 		const client2 = fakeClient();
 
-		await manager.getOrConnect('k', async () => ({ client: client1, mcpTools: [] }));
+		await manager.getOrConnect('k', async () => client1);
 		const attachedOnClose = client1.onclose;
 		client1.onclose?.();
 		expect(manager.size).toBe(0);
 
-		await manager.getOrConnect('k', async () => ({ client: client2, mcpTools: [] }));
+		await manager.getOrConnect('k', async () => client2);
 		expect(manager.size).toBe(1);
 
 		// A duplicate close already dispatched to the old handler must not drop client2.
@@ -280,7 +307,7 @@ describe('McpClientsManager', () => {
 	it('evicts and closes the client when the transport errors', async () => {
 		manager = makeManager();
 		const client = fakeClient();
-		await manager.getOrConnect('k', async () => ({ client, mcpTools: [] }));
+		await manager.getOrConnect('k', async () => client);
 		expect(manager.size).toBe(1);
 
 		client.onerror?.(new Error('boom'));
@@ -295,12 +322,12 @@ describe('McpClientsManager', () => {
 		const client1 = fakeClient();
 		const client2 = fakeClient();
 
-		await manager.getOrConnect('k', async () => ({ client: client1, mcpTools: [] }));
+		await manager.getOrConnect('k', async () => client1);
 		const attachedOnError = client1.onerror;
 		client1.onclose?.();
 		expect(manager.size).toBe(0);
 
-		await manager.getOrConnect('k', async () => ({ client: client2, mcpTools: [] }));
+		await manager.getOrConnect('k', async () => client2);
 		expect(manager.size).toBe(1);
 
 		// An error already dispatched to the old handler closes the orphan but leaves client2 live.
@@ -315,7 +342,7 @@ describe('McpClientsManager', () => {
 		manager = makeManager({ cacheMaxSize: 0 });
 		const client = fakeClient();
 
-		await manager.getOrConnect('k', async () => ({ client, mcpTools: [] }));
+		await manager.getOrConnect('k', async () => client);
 
 		expect(manager.size).toBe(1);
 		expect(client.close).not.toHaveBeenCalled();
@@ -324,7 +351,7 @@ describe('McpClientsManager', () => {
 	it('refresh() updates lastUsedAt', async () => {
 		manager = makeManager();
 		const client = fakeClient();
-		await manager.getOrConnect('k', async () => ({ client, mcpTools: [] }));
+		await manager.getOrConnect('k', async () => client);
 		const before = manager.getEntry('k')!.lastUsedAt;
 
 		await new Promise((resolve) => setTimeout(resolve, 5));

@@ -5,7 +5,7 @@ import {
 	type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
 import { isRecord } from '@n8n/utils/is-record';
-import { type IDataObject } from 'n8n-workflow';
+import { type IDataObject, NodeOperationError } from 'n8n-workflow';
 import { z } from 'zod';
 
 import { convertJsonSchemaToZod } from '@utils/schemaParsing';
@@ -59,10 +59,20 @@ export const getErrorDescriptionFromToolCall = (result: unknown): string | undef
 	return undefined;
 };
 
+/**
+ * A failed connection is a `NodeOperationError` with a generic message and the
+ * cause in its description. Return both, so the agent knows why the call failed.
+ */
+function describeConnectionError(error: unknown): string | undefined {
+	if (!(error instanceof NodeOperationError) || !error.description) return undefined;
+	return `${error.message}: ${error.description}`;
+}
+
 export const createCallTool =
 	(
 		name: string,
-		client: Client,
+		/** A function lets the caller reconnect if its cached client was closed. */
+		client: Client | (() => Promise<Client>),
 		timeout: number,
 		onError: (error: string) => void,
 		getAbortSignal?: () => AbortSignal | undefined,
@@ -77,7 +87,9 @@ export const createCallTool =
 
 		function handleError(error: unknown): CallToolResult {
 			const errorDescription =
-				getErrorDescriptionFromToolCall(error) ?? `Failed to execute tool "${name}"`;
+				describeConnectionError(error) ??
+				getErrorDescriptionFromToolCall(error) ??
+				`Failed to execute tool "${name}"`;
 			onError(errorDescription);
 			const content =
 				isRecord(error) && isMcpContentArray(error.content)
@@ -87,10 +99,15 @@ export const createCallTool =
 		}
 
 		try {
-			result = await client.callTool({ name, arguments: args }, CompatibilityCallToolResultSchema, {
-				timeout,
-				signal: getAbortSignal?.(),
-			});
+			const connectedClient = typeof client === 'function' ? await client() : client;
+			result = await connectedClient.callTool(
+				{ name, arguments: args },
+				CompatibilityCallToolResultSchema,
+				{
+					timeout,
+					signal: getAbortSignal?.(),
+				},
+			);
 		} catch (error) {
 			// If the execution was cancelled mid-flight, treat it as cancellation, not a tool error
 			if (getAbortSignal?.()?.aborted) {
