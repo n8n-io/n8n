@@ -376,7 +376,7 @@ describe('RoundRecordedHandler', () => {
 			const { handler, stepQueue } = makeHandler(stepStore);
 
 			await expect(handler.handle(event)).rejects.toThrow(
-				'step step-agent of node "Agent" waits on round 1, which does not exist',
+				/^step step-agent of node "Agent" waits on round 1, which does not exist$/,
 			);
 
 			expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
