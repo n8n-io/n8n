@@ -18,6 +18,11 @@ vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError, showMessage }),
 }));
 
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
+	useRouter: () => ({ resolve: () => ({ href: '/agent' }) }),
+}));
+
 // N8nDialog teleports out of the tree (Reka UI's DialogPortal), so replace it with a
 // render-inline pass-through that keeps the header and the close button of the title row.
 vi.mock('@n8n/design-system', async () => {

@@ -3,8 +3,7 @@ import { z } from 'zod';
 
 import type { SerializedVersionedSkill } from './skill-snapshot.schema';
 
-export const skillIdSchema = AgentJsonConfigBaseSchema.shape.skills.unwrap().innerType().element
-	.shape.id;
+export const skillIdSchema = AgentJsonConfigBaseSchema.shape.skills.unwrap().element.shape.id;
 
 /**
  * One skill, at its latest saved version: a project skill or an instance skill. Version
@@ -15,7 +14,7 @@ export const serializedSkillSchema = z
 		id: skillIdSchema,
 		scope: skillScopeSchema,
 		skill: CreateSkillDto.schema.shape.skill,
-		frontmatter: z.record(z.unknown()).nullable(),
+		frontmatter: z.record(z.string(), z.unknown()).nullable(),
 	})
 	.strict();
 

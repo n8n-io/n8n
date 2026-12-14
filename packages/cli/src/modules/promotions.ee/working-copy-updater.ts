@@ -6,7 +6,7 @@ import { jsonParse } from 'n8n-workflow';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { BadRequestError, InternalServerError } from '@n8n/errors';
 import { entityIdOfSegment, PACKAGE_ENTITY_LAYOUT } from '@/modules/n8n-packages/io/manifest-entry';

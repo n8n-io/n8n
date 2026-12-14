@@ -10,7 +10,7 @@ import { AuthError, BadRequestError, NotFoundError } from '@n8n/errors';
 import type { SecurityContext } from '@n8n/permissions';
 import type { NextFunction, Request, Response } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { App } from '../app.entity';
 import { AppRepository } from '../app.repository';
@@ -77,7 +77,7 @@ export class AppPreviewService {
 		if (!app) throw new NotFoundError('App not found.');
 		const origin = this.hosts.previewOrigin(app.namespace);
 		if (!origin) throw new BadRequestError('Use a valid app namespace before previewing this app.');
-		assertBuiltVersion(await this.versions.findVersionById(versionId), appId);
+		assertBuiltVersion(await this.versions.findVersionById(versionId, {}), appId);
 
 		const signIn = await this.auth.startSignIn(app, 'preview', { userId, versionId });
 		const code = randomBytes(32).toString('hex');

@@ -10,6 +10,9 @@ name: 'Util: Data Tooling'
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   sqlite-export-sqlite-import:
     name: sqlite database export -> sqlite database import

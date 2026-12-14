@@ -97,7 +97,7 @@ async function readEntries<T extends { id: string }>(
 	reader: PackageReader,
 	kind: 'agents' | 'skills',
 	entries: ManifestEntry[] = [],
-	schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+	schema: z.ZodType<T>,
 ): Promise<T[]> {
 	const values: T[] = [];
 	for (const entry of entries) {

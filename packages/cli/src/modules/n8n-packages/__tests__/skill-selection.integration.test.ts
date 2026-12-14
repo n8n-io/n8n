@@ -24,12 +24,7 @@ import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-hist
 import { AgentPublishHistoryRepository } from '@/modules/agents/repositories/agent-publish-history.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { registerSkillUsage } from '@/modules/agents/register-skill-usage';
-import {
-	SkillAccessService,
-	SkillService,
-	SkillSyncFlagGate,
-	getSkillHash,
-} from '@/modules/skills';
+import { SkillAccessService, SkillService, SkillSyncGate, getSkillHash } from '@/modules/skills';
 import { ForbiddenError } from '@n8n/errors';
 import {
 	createSkill,
@@ -354,7 +349,7 @@ it.each([true, false])(
 );
 
 it.each([true, false])('exports saved source content with an active link: %s', async (linked) => {
-	vi.spyOn(Container.get(SkillSyncFlagGate), 'isAvailable', 'get').mockReturnValue(false);
+	vi.spyOn(Container.get(SkillSyncGate), 'isEnabled', 'get').mockReturnValue(false);
 	const source = await createTeamProject('Saved source content', owner);
 	const { id } = await createSkill({ projectId: source.id, source: 'github', content });
 	if (linked)

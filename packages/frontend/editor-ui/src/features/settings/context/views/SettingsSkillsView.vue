@@ -100,7 +100,7 @@ import SkillSourceConnectDialog, {
 import SkillsTable from '../components/SkillsTable.vue';
 import SkillSourceDeleteDialog from '../components/SkillSourceDeleteDialog.vue';
 import SkillSourceCredentialDialog from '../components/SkillSourceCredentialDialog.vue';
-import { useSkillSyncEnabled, useSkillSyncFlag } from '../composables/useSkillSyncFlag';
+import { useSkillSyncEnabled } from '@/features/settings/context/composables/useSkillSyncEnabled';
 import {
 	CONTEXT_DEFAULT_SORT_BY,
 	PREFERENCES_PAGE_SIZES,
@@ -166,12 +166,9 @@ const skillTelemetry = useSkillTelemetry(route.query.skillsFrom);
 const { showError, showMessage } = useToast();
 const { scopeDisplay } = useSkillScopeDisplay();
 const { failedSkillReason, reasonText } = useSkillSourceReasons();
-const skillSyncFlagEnabled = useSkillSyncFlag();
 const skillSyncEnabled = useSkillSyncEnabled();
 const rbacStore = useRBACStore();
-const canManageSkillSync = computed(
-	() => skillSyncFlagEnabled.value && rbacStore.hasScope('skill:manage'),
-);
+const canManageSkillSync = computed(() => rbacStore.hasScope('skill:manage'));
 const skillSyncManagedByEnv = computed(
 	() => settingsStore.moduleSettings.skills?.skillSyncManagedByEnv === true,
 );
@@ -243,6 +240,7 @@ function onCatalogSelect(entry: SkillCatalogEntry) {
 }
 
 const movingSource = ref<SkillSourceListItem | null>(null);
+const focusedSourceId = ref<string | null>(null);
 const recommendedOpen = ref(false);
 const sourceToDelete = ref<SkillSourceListItem>();
 const sourceToReplaceCredential = ref<SkillSourceListItem>();
@@ -1253,17 +1251,28 @@ async function onSourceMoved(sourceId: string) {
 	await onOpenSource(sourceId);
 }
 
+const { next: nextSourceFocus } = useLatestFetch();
+
 async function onOpenSource(sourceId: string) {
+	const isLatest = nextSourceFocus();
 	connectOpen.value = false;
 	await onViewChange('installed');
+	if (!isLatest()) return;
 	search.value = '';
 	filters.value = { ...NO_FILTERS };
 	collapsedSourceIds.value = collapsedSourceIds.value.filter((id) => id !== sourceId);
 	await Promise.all([load(sourceId), loadSources()]);
+	if (!isLatest()) return;
 	await nextTick();
+	if (!isLatest()) return;
 	const row = document.getElementById(`skill-source-${sourceId}`);
-	row?.scrollIntoView({ block: 'center' });
-	row?.focus({ preventScroll: true });
+	if (!row) {
+		focusedSourceId.value = null;
+		return;
+	}
+	focusedSourceId.value = sourceId;
+	row.scrollIntoView({ block: 'center' });
+	row.focus({ preventScroll: true });
 }
 
 async function goBack() {
@@ -1598,6 +1607,7 @@ onMounted(async () => {
 			:collapsed-sources="skillsStore.collapsedSources"
 			:source-ranges="skillsStore.sourceRanges"
 			:checking-source-ids="checkingSourceIds"
+			:focused-source-id="focusedSourceId"
 			@open="openEditModal($event)"
 			@timeline="openEditModal($event, 'versions')"
 			@download="onDownload"
@@ -1610,6 +1620,7 @@ onMounted(async () => {
 			@replace-credential="sourceToReplaceCredential = $event"
 			@stop-syncing="onStopSyncing($event)"
 			@delete="onDelete"
+			@clear-focused-source="focusedSourceId = null"
 			@update:options="onOptionsUpdate"
 		>
 			<template #empty>

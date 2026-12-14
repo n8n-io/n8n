@@ -9,6 +9,9 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   # Skip all CI on upper-stack draft PRs (draft targeting a non-trunk/non-release branch)
   # unless opted in with `run-ci`. Runs automatically when promoted to master or marked ready.
@@ -323,6 +326,20 @@ jobs:
       - name: Fetch impact map commit
         run: node packages/quality/testing/playwright/scripts/fetch-impact-map-commit.mjs
 
+      # One paginated read for the whole matrix. Only this step needs the API key.
+      - name: Refresh multi-main spec durations
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          CURRENTS_API_KEY: ${{ secrets.CURRENTS_API_KEY }}
+        run: |
+          if [ -z "$CURRENTS_API_KEY" ]; then exit 0; fi
+          metrics="$RUNNER_TEMP/multi-main-durations.json"
+          if node packages/quality/testing/playwright/scripts/fetch-currents-metrics.mjs --project=nHHLA5 --live-output="$metrics"; then
+            echo "PLAYWRIGHT_LIVE_METRICS=$metrics" >> "$GITHUB_ENV"
+          else
+            echo '::warning::Could not refresh Currents durations. Using the checked-in timings.'
+          fi
+
       - name: Generate shard matrix
         id: generate-matrix
         env:
@@ -454,6 +471,9 @@ jobs:
     name: Security Checks
     needs: [install-and-build, format-check]
     if: needs.install-and-build.outputs.workflows == 'true'
+    permissions:
+      contents: read
+      security-events: write
     uses: ./.github/workflows/sec-ci-reusable.yml
     with:
       ref: ${{ needs.install-and-build.outputs.commit_sha }}
@@ -489,6 +509,9 @@ jobs:
       needs.install-and-build.result == 'success' &&
       needs.format-check.result == 'success' &&
       needs.install-and-build.outputs.instance_ai_workflow_eval == 'true'
+    permissions:
+      contents: read
+      pull-requests: write
     uses: ./.github/workflows/test-evals-discovery.yml
     with:
       branch: ${{ needs.install-and-build.outputs.commit_sha }}
@@ -570,6 +593,7 @@ jobs:
   cleanup-docker-image:
     name: Cleanup Docker image
     needs: [prepare-docker, e2e-performance, required-checks]
+    permissions: {}
     if: |
       always() &&
       needs.prepare-docker.result == 'success' &&
@@ -595,6 +619,8 @@ jobs:
     # Only post when the perf suite actually measured this PR, otherwise the
     # comment fires on trivial PRs and flags master drift/noise that isn't theirs.
     if: always() && needs.e2e-performance.result == 'success'
+    permissions:
+      pull-requests: write
     uses: ./.github/workflows/util-qa-metrics-comment-reusable.yml
     with:
       metrics: memory-heap-used-baseline,memory-rss-baseline,instance-ai-heap-used-baseline,instance-ai-rss-baseline,agents-heap-used-baseline,agents-rss-baseline,docker-image-size-n8n,docker-image-size-runners,canvas-cold-load-S-ms,canvas-cold-load-M-ms,canvas-cold-load-L-ms,canvas-server-heap-M-mb,canvas-server-heap-L-mb,canvas-browser-heap-M-mb,canvas-browser-heap-L-mb,canvas-pan-frame-p95-M-ms,canvas-pan-frame-p95-L-ms,canvas-tidy-up-M-ms,canvas-tidy-up-L-ms,canvas-exec-heavy-M-ms,canvas-exec-heavy-L-ms

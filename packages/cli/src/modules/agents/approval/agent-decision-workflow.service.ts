@@ -23,7 +23,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import { truncate } from '@n8n/utils/string/truncate';
 import { jsonParse } from 'n8n-workflow';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ActiveExecutions } from '@/active-executions';
 import { ExecutionPersistence } from '@/executions/execution-persistence';

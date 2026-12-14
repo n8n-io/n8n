@@ -77,7 +77,7 @@ import {
 	findLatestSkillVersion,
 	toSkillContent,
 } from '@/modules/skills/testing';
-import { SkillService, SkillSyncFlagGate, getSkillHash } from '@/modules/skills';
+import { SkillService, SkillSyncGate, getSkillHash } from '@/modules/skills';
 import { serializedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill.schema';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { Telemetry } from '@/telemetry';
@@ -1100,7 +1100,7 @@ it.each([
 ] as const)(
 	'round trips saved synced Skill pins with %s and sync enabled=%s',
 	async (versionPolicy, syncEnabled) => {
-		vi.spyOn(Container.get(SkillSyncFlagGate), 'isAvailable', 'get').mockReturnValue(syncEnabled);
+		vi.spyOn(Container.get(SkillSyncGate), 'isEnabled', 'get').mockReturnValue(syncEnabled);
 		nock('https://api.github.com').persist().get(/.*/).reply(503);
 		nock('https://raw.githubusercontent.com').persist().get(/.*/).reply(503);
 		try {

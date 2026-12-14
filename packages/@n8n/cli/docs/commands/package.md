@@ -273,8 +273,8 @@ This import path keeps workflow mentions within snapshots unchanged.
 Exports with Skill snapshots, including `--skill-id` exports, use format 3.
 Without snapshots, packages with Preferences or an explicitly selected empty Skills
 collection use format 2. Other packages use format 1. This destination reads all three formats.
-Destinations that do not support the package format reject
-the import. Update the destination to a version that supports that format, including format 3 for snapshots.
+Destinations that do not support the package format reject the import.
+Update the destination to a version that supports that format, including format 3 for snapshots.
 Enable Skills on the destination. Unsupported formats and files fail validation before writes.
 The main Skill definition uses Markdown. Supporting files can use any extension,
 such as `.md`, `.py`, or `.png`, with safe paths relative to the Skill folder.
@@ -455,6 +455,6 @@ apply.
 Packages with Preferences and no Skill snapshots use format `2`.
 Packages that also include Skill snapshots use format `3`.
 The destination must support the format and have Preferences enabled to import
-Preferences. Unknown manifest fields and unsupported formats fail before writes.
-The source n8n version does not override this check. Do not change the format
-number to bypass a rejection.
+Preferences. Unknown fields in format `2` or `3`
+manifests and unsupported formats fail before writes. The source n8n version
+does not override this check. Do not change the format number to bypass a rejection.
