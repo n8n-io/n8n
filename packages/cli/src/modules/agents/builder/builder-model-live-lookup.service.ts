@@ -141,7 +141,11 @@ export class BuilderModelLiveLookupService {
 		credentialId: string,
 	): Promise<LiveModelLookupResult> {
 		const usable = await this.findUsableCredential(user, projectId, credentialId);
-		const models = await listChatModelNodeModels({ userId: user.id, credential: usable });
+		const models = await listChatModelNodeModels({
+			userId: user.id,
+			projectId,
+			credential: usable,
+		});
 		return { status: 'success', models, policy: 'endpoint-only' };
 	}
 

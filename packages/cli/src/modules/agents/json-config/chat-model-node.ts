@@ -131,9 +131,11 @@ function toModelChoices(options: INodePropertyOptions[]): ModelChoice[] {
  */
 export async function listChatModelNodeModels({
 	userId,
+	projectId,
 	credential,
 }: {
 	userId: string;
+	projectId: string;
 	credential: { id: string; name: string; type: string };
 }): Promise<ModelChoice[]> {
 	const found = findChatModelNode(credential.type);
@@ -164,7 +166,7 @@ export async function listChatModelNodeModels({
 	]);
 	const service = Container.get(DynamicNodeParametersService);
 	const path = `parameters.${property.name}`;
-	const additionalData = await getBase({ userId });
+	const additionalData = await getBase({ userId, projectId });
 	const node = { name: found.name, version: found.version };
 	const credentials = { [credential.type]: { id: credential.id, name: credential.name } };
 	if (searchListMethod !== undefined) {

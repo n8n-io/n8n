@@ -23,9 +23,10 @@ import {
 	listChatModelNodes,
 } from '../chat-model-node';
 
-const additionalData = { userId: 'user-1' };
+// The model list reads the variables of the agent's project, as the agent does when it runs.
+const additionalData = { userId: 'user-1', projectId: 'project-1' };
 vi.mock('@/workflow-execute-additional-data', () => ({
-	getBase: vi.fn(async () => additionalData),
+	getBase: vi.fn(async (options: object) => options),
 }));
 
 const CHAT_NODE = 'n8n-nodes-vendor.vendorChatModel';
@@ -407,7 +408,11 @@ describe('listChatModelNodeModels', () => {
 			results: [{ name: 'Vendor Large', value: 'vendor-large' }],
 		});
 
-		const models = await listChatModelNodeModels({ userId: 'user-1', credential });
+		const models = await listChatModelNodeModels({
+			userId: 'user-1',
+			projectId: 'project-1',
+			credential,
+		});
 
 		expect(models).toEqual([{ name: 'Vendor Large', value: 'vendor-large' }]);
 		expect(service.getResourceLocatorResults).toHaveBeenCalledWith(
@@ -425,7 +430,11 @@ describe('listChatModelNodeModels', () => {
 		const service = givenNodeParameters();
 		service.getOptionsViaMethodName.mockResolvedValue([{ name: 'Vendor Small', value: 1 }]);
 
-		const models = await listChatModelNodeModels({ userId: 'user-1', credential });
+		const models = await listChatModelNodeModels({
+			userId: 'user-1',
+			projectId: 'project-1',
+			credential,
+		});
 
 		expect(models).toEqual([{ name: 'Vendor Small', value: '1' }]);
 		expect(service.getOptionsViaMethodName).toHaveBeenCalledWith(
@@ -445,7 +454,11 @@ describe('listChatModelNodeModels', () => {
 			{ name: 'mistral-small-4', value: 'mistral-small-4' },
 		]);
 
-		const models = await listChatModelNodeModels({ userId: 'user-1', credential });
+		const models = await listChatModelNodeModels({
+			userId: 'user-1',
+			projectId: 'project-1',
+			credential,
+		});
 
 		expect(models).toEqual([{ name: 'mistral-small-4', value: 'mistral-small-4' }]);
 		expect(service.getOptionsViaLoadOptionsByPath).toHaveBeenCalledWith(
@@ -461,7 +474,11 @@ describe('listChatModelNodeModels', () => {
 		givenInstalledNodes([NODE_WITH_FIXED_MODELS]);
 		const service = givenNodeParameters();
 
-		const models = await listChatModelNodeModels({ userId: 'user-1', credential });
+		const models = await listChatModelNodeModels({
+			userId: 'user-1',
+			projectId: 'project-1',
+			credential,
+		});
 
 		expect(models).toEqual([{ name: 'Vendor Mini', value: 'vendor-mini' }]);
 		expect(service.getOptionsViaMethodName).not.toHaveBeenCalled();
@@ -471,15 +488,17 @@ describe('listChatModelNodeModels', () => {
 		givenInstalledNodes([CHAT_NODE]);
 		const service = givenNodeParameters();
 
-		await expect(listChatModelNodeModels({ userId: 'user-1', credential })).resolves.toEqual([]);
+		await expect(
+			listChatModelNodeModels({ userId: 'user-1', projectId: 'project-1', credential }),
+		).resolves.toEqual([]);
 		expect(service.getResourceLocatorResults).not.toHaveBeenCalled();
 	});
 
 	it('refuses a credential type that no installed chat model node reads', async () => {
 		givenInstalledNodes([EMBEDDINGS_NODE]);
 
-		await expect(listChatModelNodeModels({ userId: 'user-1', credential })).rejects.toThrow(
-			'No installed chat model node runs with the credential type "vendorApi"',
-		);
+		await expect(
+			listChatModelNodeModels({ userId: 'user-1', projectId: 'project-1', credential }),
+		).rejects.toThrow('No installed chat model node runs with the credential type "vendorApi"');
 	});
 });
