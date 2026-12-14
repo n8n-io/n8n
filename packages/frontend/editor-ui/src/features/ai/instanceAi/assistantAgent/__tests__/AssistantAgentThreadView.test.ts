@@ -17,6 +17,7 @@ import { defineComponent, h, inject, ref, type Ref } from 'vue';
 
 import { formatChatToken } from '@n8n/utils/chat-tokens';
 
+import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import type { AgentChatComposerAttachment } from '@/features/agents/utils/composer-attachments';
 import type { AgentChatSend } from '@/features/agents/types'; // Experiment cleanup (162_onboarding_builds_prompt)
 import { EMPTY_ASSISTANT_MENTION_COUNTS } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
@@ -719,6 +720,7 @@ function noTargets(): AssistantAgentTargetsState {
 describe('AssistantAgentThreadView', () => {
 	beforeEach(() => {
 		setActivePinia(createTestingPinia());
+		vi.mocked(usePushConnectionStore().addEventListener).mockReturnValue(() => {});
 		sendMessageFromOutside.mockReset();
 		sendHostMessage.mockReset().mockResolvedValue('sent');
 		telemetryTrack.mockReset();
