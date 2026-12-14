@@ -3002,6 +3002,7 @@ export interface InstanceAiEnvManagedFields {
 	/** The switches below are set by env vars, which win over saved values. */
 	enabled: boolean;
 	sandboxEnabled: boolean;
+	sandboxEgressEnabled: boolean;
 	browserUseEnabled: boolean;
 	cloudBrowserEnabled: boolean;
 	mcpAccessEnabled: boolean;
@@ -3028,6 +3029,8 @@ export interface InstanceAiAdminSettingsResponse {
 	permissions: InstanceAiPermissions;
 	mcpAccessEnabled: boolean;
 	sandboxEnabled: boolean;
+	/** Whether Assistant sandboxes can reach the internet. */
+	sandboxEgressEnabled: boolean;
 	sandboxProvider: InstanceAiSandboxProvider;
 	daytonaCredentialId: string | null;
 	n8nSandboxCredentialId: string | null;
@@ -3144,6 +3147,7 @@ export class InstanceAiAdminSettingsUpdateRequest extends Z.class({
 	mcpServers: z.string().optional(),
 	mcpAccessEnabled: z.boolean().optional(),
 	sandboxEnabled: z.boolean().optional(),
+	sandboxEgressEnabled: z.boolean().optional(),
 	sandboxProvider: instanceAiSandboxProviderSchema.optional(),
 	sandboxImage: z.string().optional(),
 	sandboxTimeout: z.number().int().positive().optional(),
@@ -3380,13 +3384,6 @@ export const INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT = 'variant';
  */
 export const INSTANCE_AI_CONCISE_STYLE_FLAG = '124_instance_ai_concise_style';
 export const INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT = 'variant';
-
-/**
- * Rollout flag for approval modes: the Manual and Auto selector in the chat.
- * Off means every user stays in Manual. On means a user without a saved
- * choice gets Auto.
- */
-export const INSTANCE_AI_APPROVAL_MODES_FLAG = '144_instance_ai_approval_modes';
 
 export const INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG = '147_assistant_empty_preferences_note';
 

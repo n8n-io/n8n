@@ -107,6 +107,19 @@ export { default as N8nInput } from './N8nInput';
 export { default as N8nInputLabel } from './N8nInputLabel';
 export { default as N8nInputNumber } from './N8nInputNumber';
 export type * from './N8nInputNumber/InputNumber.types';
+export { N8nItem, N8nItemGroup } from './N8nItem';
+export type {
+	ItemActionsVisibility,
+	ItemGroupDivider,
+	ItemGroupElement,
+	ItemGroupProps,
+	ItemGroupSlots,
+	ItemGroupVariant,
+	ItemOrientation,
+	ItemProps,
+	ItemSize,
+	ItemSlots,
+} from './N8nItem';
 export { default as N8nLink } from './N8nLink';
 export { N8nListbox, N8nListboxItem } from './N8nListbox';
 export type {
@@ -143,7 +156,6 @@ export type { SettingsRowButtonProps } from './N8nSettingsRowButton';
 export { default as N8nSettingsRowConfigure } from './N8nSettingsRowConfigure';
 export type { SettingsRowConfigureProps } from './N8nSettingsRowConfigure';
 export { default as N8nSettingsRowGroup } from './N8nSettingsRowGroup';
-export type { SettingsRowGroupProps } from './N8nSettingsRowGroup';
 export { default as N8nSettingsSaveBar } from './N8nSettingsSaveBar';
 export type { SettingsSaveBarProps } from './N8nSettingsSaveBar';
 export { default as N8nSettingsSection } from './N8nSettingsSection';

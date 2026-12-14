@@ -19,7 +19,7 @@
     "ajv": "8.20.0",
     "conventional-changelog": "7.2.0",
     "minimatch": "10.2.5",
-    "playwright-core": "1.62.1",
+    "playwright-core": "1.66.0",
     "semver": "7.7.4",
     "tempfile": "6.0.1",
     "yaml": "^2.8.3"

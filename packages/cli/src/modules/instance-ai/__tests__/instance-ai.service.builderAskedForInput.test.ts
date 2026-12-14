@@ -228,8 +228,10 @@ describe('InstanceAiService — "Builder asked for input" telemetry', () => {
 
 		expect(service.telemetry.track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_ASKED_FOR_INPUT,
-			expect.objectContaining({ type: 'approval', num_steps: 1, approval_mode: 'unavailable' }),
+			expect.objectContaining({ type: 'approval', num_steps: 1 }),
 		);
+		// No mode was passed, so the card reports none.
+		expect(service.telemetry.track.mock.calls[0][1]).not.toHaveProperty('approval_mode');
 	});
 
 	it('links an approval card to its tool call and records the approval mode of the run', () => {
