@@ -187,6 +187,7 @@ const headlineKey = computed(() => {
 	<N8nCallout
 		:theme="isDanger ? 'danger' : 'success'"
 		iconless
+		:class="$style.banner"
 		aria-atomic="false"
 		data-test-id="node-version-change-banner"
 	>
@@ -201,23 +202,23 @@ const headlineKey = computed(() => {
 						{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
 					</div>
 					<div v-if="canUndo || canFixWithAssistant" :class="$style.actions">
-						<N8nButton
-							v-if="canUndo"
-							variant="outline"
-							size="xsmall"
-							:aria-label="i18n.baseText('nodeSettings.versionChange.undoAriaLabel')"
-							data-test-id="node-version-change-undo"
-							@click="emit('undo')"
-						>
-							<N8nIcon icon="undo-2" size="xsmall" />
-							{{ i18n.baseText('nodeSettings.versionChange.undo') }}
-						</N8nButton>
 						<div v-if="canFixWithAssistant" data-test-id="node-version-change-fix-with-assistant">
 							<N8nInlineAskAssistantButton
 								:label="i18n.baseText('nodeSettings.versionChange.fixWithAssistant')"
 								@click="onFixWithAssistantClick"
 							/>
 						</div>
+						<N8nButton
+							v-if="canUndo"
+							variant="ghost"
+							size="xsmall"
+							:class="$style.undo"
+							:aria-label="i18n.baseText('nodeSettings.versionChange.undoAriaLabel')"
+							data-test-id="node-version-change-undo"
+							@click="emit('undo')"
+						>
+							{{ i18n.baseText('nodeSettings.versionChange.undo') }}
+						</N8nButton>
 					</div>
 				</div>
 
@@ -332,6 +333,13 @@ const headlineKey = computed(() => {
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/_focus.scss' as focus;
 
+// The callout sizes its message to the content, which leaves the actions mid-banner in a wide panel.
+.banner > div:first-child,
+.banner > div:first-child > :global(.n8n-text) {
+	flex: 1;
+	min-width: 0;
+}
+
 .content {
 	display: flex;
 	align-items: flex-start;
@@ -340,15 +348,21 @@ const headlineKey = computed(() => {
 
 .headline {
 	display: flex;
-	align-items: flex-start;
+	align-items: center;
 	justify-content: space-between;
-	gap: var(--spacing--2xs);
+	gap: var(--spacing--xs);
 }
 
 .actions {
 	display: flex;
 	flex: none;
-	gap: var(--spacing--2xs);
+	align-items: center;
+	gap: var(--spacing--sm);
+}
+
+.undo {
+	padding-inline: 0;
+	text-decoration: underline;
 }
 
 .icon {

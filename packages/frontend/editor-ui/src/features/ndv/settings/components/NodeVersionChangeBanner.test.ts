@@ -535,6 +535,18 @@ describe('NodeVersionChangeBanner', () => {
 			expect(getByTestId(FIX_BUTTON)).toHaveTextContent('Fix with Assistant');
 		});
 
+		it('puts the button before Undo', async () => {
+			const { getByTestId, rerender } = renderBanner({}, RED, {
+				capability: { openWorkflow: vi.fn() },
+			});
+			await rerender({ canUndo: true });
+
+			const position = getByTestId(FIX_BUTTON).compareDocumentPosition(
+				getByTestId('node-version-change-undo'),
+			);
+			expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		});
+
 		it('hides the button when the assistant is off', () => {
 			editorContext.instanceAi = false;
 			const { queryByTestId } = renderBanner({}, RED, { capability: { openWorkflow: vi.fn() } });
