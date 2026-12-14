@@ -24,6 +24,7 @@ interface CredentialLocation {
 // Only these fields refer to local credentials. Tool inputs and node parameters are opaque.
 const CREDENTIAL_LOCATIONS: CredentialLocation[] = [
 	{ path: ['credential'], managedToken: AI_GATEWAY_MANAGED_TAG },
+	{ path: ['memory', 'externalStorage', 'credential'] },
 	{ path: ['memory', 'episodicMemory', 'credential'], managedToken: MANAGED_CREDENTIAL_TOKEN },
 	{
 		path: ['memory', 'observationalMemory', 'observerModel', 'credential'],

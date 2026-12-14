@@ -36,7 +36,13 @@ describe('AgentMemoryController', () => {
 		await expect(
 			controller.listMemoryEntries(req, mock<Response>(), 'project-1', 'agent-1', { limit: '10' }),
 		).resolves.toBe(page);
-		expect(service.list).toHaveBeenCalledWith('agent-1', 'project-1', 'viewer-1', { limit: '10' });
+		expect(service.list).toHaveBeenCalledWith(
+			'agent-1',
+			'project-1',
+			'viewer-1',
+			{ limit: '10' },
+			req.user,
+		);
 	});
 
 	it('lists the source facets for the requesting user', async () => {
@@ -46,20 +52,30 @@ describe('AgentMemoryController', () => {
 		await expect(
 			controller.listMemorySourceFacets(req, mock<Response>(), 'project-1', 'agent-1'),
 		).resolves.toBe(facets);
-		expect(service.listSourceFacets).toHaveBeenCalledWith('agent-1', 'project-1', 'viewer-1');
+		expect(service.listSourceFacets).toHaveBeenCalledWith(
+			'agent-1',
+			'project-1',
+			'viewer-1',
+			req.user,
+		);
 	});
 
 	it('deletes one entry', async () => {
 		await expect(
 			controller.deleteMemoryEntry(req, mock<Response>(), 'project-1', 'agent-1', 'entry-1'),
 		).resolves.toEqual({ success: true });
-		expect(service.delete).toHaveBeenCalledWith('agent-1', 'project-1', 'entry-1');
+		expect(service.delete).toHaveBeenCalledWith('agent-1', 'project-1', 'entry-1', req.user);
 	});
 
 	it('deletes one flagged capture', async () => {
 		await expect(
 			controller.deleteMemoryCapture(req, mock<Response>(), 'project-1', 'agent-1', 'capture-1'),
 		).resolves.toEqual({ success: true });
-		expect(service.deleteCapture).toHaveBeenCalledWith('agent-1', 'project-1', 'capture-1');
+		expect(service.deleteCapture).toHaveBeenCalledWith(
+			'agent-1',
+			'project-1',
+			'capture-1',
+			req.user,
+		);
 	});
 });

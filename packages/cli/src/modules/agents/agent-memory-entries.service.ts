@@ -1,20 +1,21 @@
+import type { EpisodicMemoryEntry } from '@n8n/agents';
 import type {
 	AgentMemoryEntriesPageDto,
 	AgentMemoryEntryDto,
 	AgentMemorySourceFacetsDto,
 	ListAgentMemoryEntriesQueryDto,
 } from '@n8n/api-types';
-import { PersonRepository, type Person } from '@n8n/db';
+import { PersonRepository, type Person, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 
-import { N8nMemory, type EpisodicMemorySourceWithMessageContext } from './integrations/n8n-memory';
 import {
-	AgentMemoryEntryRepository,
-	type MemoryEntrySourceFilter,
-} from './repositories/agent-memory-entry.repository';
+	AgentMemoryStorageFactory,
+	type AgentMemoryStorage,
+	type EpisodicMemorySourceWithMessageContext,
+} from './integrations/memory-storage';
+import type { MemoryEntrySourceFilter } from './repositories/agent-memory-entry.repository';
 import { AgentRepository } from './repositories/agent.repository';
-import type { AgentMemoryEntryEntity } from './entities/agent-memory-entry.entity';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
 import { buildMemoryEntrySource, chatSourceOwner } from './utils/memory-entry-source';
 import {
@@ -37,7 +38,7 @@ function parseLimit(limit: string | undefined): number {
 	return Math.min(parsed, MAX_PAGE_SIZE);
 }
 
-function encodeCursor(entry: AgentMemoryEntryEntity): string {
+function encodeCursor(entry: Pick<EpisodicMemoryEntry, 'createdAt' | 'id'>): string {
 	return `${entry.createdAt.toISOString()}|${entry.id}`;
 }
 
@@ -68,8 +69,7 @@ function displayName(person: Pick<Person, 'firstName' | 'lastName'>): string | u
 export class AgentMemoryEntriesService {
 	constructor(
 		private readonly agentRepository: AgentRepository,
-		private readonly memoryEntryRepository: AgentMemoryEntryRepository,
-		private readonly n8nMemory: N8nMemory,
+		private readonly memoryStorageFactory: AgentMemoryStorageFactory,
 		private readonly personRepository: PersonRepository,
 	) {}
 
@@ -78,58 +78,85 @@ export class AgentMemoryEntriesService {
 		projectId: string,
 		viewerId: string,
 		query: ListAgentMemoryEntriesQueryDto,
+		user?: User,
 	): Promise<AgentMemoryEntriesPageDto> {
-		await getAgentOrThrow(this.agentRepository, agentId, projectId);
+		const agent = await getAgentOrThrow(this.agentRepository, agentId, projectId);
+		const storage = await this.memoryStorageFactory.resolveForProject({
+			agentId,
+			projectId,
+			memoryConfig: agent.schema?.memory,
+			user,
+		});
 		const filter = toMemoryEntrySourceFilter(query);
 		const limit = parseLimit(query.limit);
-		const [rows, total] = await Promise.all([
-			this.memoryEntryRepository.listActiveByAgent(
-				agentId,
-				limit + 1,
-				parseCursor(query.cursor),
-				filter,
-			),
-			this.memoryEntryRepository.countActiveByAgent(agentId, filter),
-		]);
-		const entries = rows.slice(0, limit);
-		const items = await this.toDtos(agentId, entries, viewerId, filter);
-		const hasMore = rows.length > limit;
-		return { items, total, nextCursor: hasMore ? encodeCursor(entries[entries.length - 1]) : null };
+		const { entries, total, hasMore } = await storage.listActiveEpisodicEntries({
+			limit,
+			cursor: parseCursor(query.cursor),
+			filter,
+		});
+		const items = await this.toDtos(storage, entries, viewerId, filter);
+		return {
+			items,
+			total,
+			nextCursor: hasMore && entries.length > 0 ? encodeCursor(entries[entries.length - 1]) : null,
+		};
 	}
 
 	async listSourceFacets(
 		agentId: string,
 		projectId: string,
 		viewerId: string,
+		user?: User,
 	): Promise<AgentMemorySourceFacetsDto> {
-		await getAgentOrThrow(this.agentRepository, agentId, projectId);
-		const rows = await this.memoryEntryRepository.findSourceFacetRows(agentId);
+		const agent = await getAgentOrThrow(this.agentRepository, agentId, projectId);
+		const storage = await this.memoryStorageFactory.resolveForProject({
+			agentId,
+			projectId,
+			memoryConfig: agent.schema?.memory,
+			user,
+		});
+		const rows = await storage.getEpisodicSourceFacetRows();
 		const userNames = await this.loadChatUserNames(rows);
 		return { groups: buildMemorySourceFacetGroups(rows, userNames, viewerId) };
 	}
 
-	async delete(agentId: string, projectId: string, entryId: string): Promise<void> {
-		await getAgentOrThrow(this.agentRepository, agentId, projectId);
-		const deleted = await this.memoryEntryRepository.markDeleted(agentId, entryId);
+	async delete(agentId: string, projectId: string, entryId: string, user?: User): Promise<void> {
+		const agent = await getAgentOrThrow(this.agentRepository, agentId, projectId);
+		const storage = await this.memoryStorageFactory.resolveForProject({
+			agentId,
+			projectId,
+			memoryConfig: agent.schema?.memory,
+			user,
+		});
+		const deleted = await storage.markEpisodicEntryDeleted(entryId);
 		if (!deleted) throw new NotFoundError(`Memory entry "${entryId}" not found`);
 	}
 
 	/** Deletes a flagged fact: cancels a pending capture or deletes what it stored. */
-	async deleteCapture(agentId: string, projectId: string, captureId: string): Promise<void> {
-		await getAgentOrThrow(this.agentRepository, agentId, projectId);
-		const deleted = await this.memoryEntryRepository.deleteCandidate(agentId, captureId, {});
+	async deleteCapture(
+		agentId: string,
+		projectId: string,
+		captureId: string,
+		user?: User,
+	): Promise<void> {
+		const agent = await getAgentOrThrow(this.agentRepository, agentId, projectId);
+		const storage = await this.memoryStorageFactory.resolveForProject({
+			agentId,
+			projectId,
+			memoryConfig: agent.schema?.memory,
+			user,
+		});
+		const deleted = await storage.deleteEpisodicCaptureCandidate(captureId);
 		if (!deleted) throw new NotFoundError(`Memory capture "${captureId}" not found`);
 	}
 
 	private async toDtos(
-		agentId: string,
-		entries: AgentMemoryEntryEntity[],
+		storage: AgentMemoryStorage,
+		entries: EpisodicMemoryEntry[],
 		viewerId: string,
 		filter: MemoryEntrySourceFilter,
 	): Promise<AgentMemoryEntryDto[]> {
-		const sources = await this.n8nMemory
-			.getImplementation(agentId)
-			.getEntrySourcesWithMessageContext(entries.map(({ id }) => id));
+		const sources = await storage.getEntrySourcesWithMessageContext(entries.map(({ id }) => id));
 		const sourcesByEntry = groupByEntry(sources);
 		const userNames = await this.loadChatUserNames(entries);
 		return entries.map((entry) => {
@@ -156,7 +183,7 @@ export class AgentMemoryEntriesService {
 	}
 
 	private async loadChatUserNames(
-		entries: Array<Pick<AgentMemoryEntryEntity, 'resourceId'>>,
+		entries: Array<Pick<EpisodicMemoryEntry, 'resourceId'>>,
 	): Promise<Map<string, string>> {
 		const userIds = new Set(
 			entries.flatMap(({ resourceId }) => chatSourceOwner(resourceId)?.userId ?? []),

@@ -1,0 +1,479 @@
+{
+	"backend": "redis",
+	"engineVersion": "redis 7.4.5",
+	"recordedAt": "2026-12-11T12:31:07.598Z",
+	"tests": {
+		"saves, merges metadata on, retrieves, and deletes threads": [
+			{
+				"op": "redis.get",
+				"signature": "get",
+				"result": null
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire",
+				"result": [[null, "OK"], [null, 1], [null, 1], [null, 1], [null, 1]]
+			},
+			{
+				"op": "redis.get",
+				"signature": "get",
+				"result": "{\"agentId\":\"agent-redis-it\",\"recordType\":\"thread\",\"recordId\":\"thread-1\",\"scopeId\":\"user-1\",\"status\":null,\"payload\":{\"resourceId\":\"user-1\",\"title\":\"First chat\",\"metadata\":{\"a\":1}},\"createdAt\":\"2026-12-11T12:31:07.569Z\",\"updatedAt\":\"2026-12-11T12:31:07.569Z\"}"
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire",
+				"result": [[null, "OK"], [null, 0], [null, 1], [null, 0], [null, 1]]
+			},
+			{
+				"op": "redis.get",
+				"signature": "get",
+				"result": "{\"agentId\":\"agent-redis-it\",\"recordType\":\"thread\",\"recordId\":\"thread-1\",\"scopeId\":\"user-1\",\"status\":null,\"payload\":{\"resourceId\":\"user-1\",\"title\":\"First chat\",\"metadata\":{\"a\":1,\"b\":2}},\"createdAt\":\"2026-12-11T12:31:07.569Z\",\"updatedAt\":\"2026-12-11T12:31:07.573Z\"}"
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": []
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": []
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": []
+			},
+			{
+				"op": "redis.get",
+				"signature": "get",
+				"result": null
+			},
+			{
+				"op": "redis.get",
+				"signature": "get",
+				"result": "{\"agentId\":\"agent-redis-it\",\"recordType\":\"thread\",\"recordId\":\"thread-1\",\"scopeId\":\"user-1\",\"status\":null,\"payload\":{\"resourceId\":\"user-1\",\"title\":\"First chat\",\"metadata\":{\"a\":1,\"b\":2}},\"createdAt\":\"2026-12-11T12:31:07.569Z\",\"updatedAt\":\"2026-12-11T12:31:07.573Z\"}"
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "del,srem",
+				"result": [[null, 0], [null, 0]]
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "del,srem,srem",
+				"result": [[null, 1], [null, 1], [null, 1]]
+			},
+			{
+				"op": "redis.get",
+				"signature": "get",
+				"result": null
+			}
+		],
+		"upserts messages idempotently and supports limit/before/resourceId filtering": [
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire,set,sadd,expire,sadd,expire",
+				"result": [
+					[null, "OK"],
+					[null, 1],
+					[null, 1],
+					[null, 1],
+					[null, 1],
+					[null, "OK"],
+					[null, 1],
+					[null, 1],
+					[null, 1],
+					[null, 1]
+				]
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire,set,sadd,expire,sadd,expire",
+				"result": [
+					[null, "OK"],
+					[null, 0],
+					[null, 1],
+					[null, 0],
+					[null, 1],
+					[null, "OK"],
+					[null, 1],
+					[null, 1],
+					[null, 1],
+					[null, 1]
+				]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": ["m1", "m2", "m3"]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"message\",\"recordId\":\"m1\",\"scopeId\":\"thread-1\",\"status\":null,\"payload\":{\"threadId\":\"thread-1\",\"resourceId\":\"draft-chat:u1\",\"message\":{\"id\":\"m1\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"}],\"createdAt\":\"2026-10-01T10:00:00.000Z\"}},\"createdAt\":\"2026-10-01T10:00:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.575Z\"}",
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"message\",\"recordId\":\"m2\",\"scopeId\":\"thread-1\",\"status\":null,\"payload\":{\"threadId\":\"thread-1\",\"resourceId\":\"draft-chat:u1\",\"message\":{\"id\":\"m2\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"world updated\"}],\"createdAt\":\"2026-10-01T10:01:00.000Z\"}},\"createdAt\":\"2026-10-01T10:01:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.577Z\"}",
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"message\",\"recordId\":\"m3\",\"scopeId\":\"thread-1\",\"status\":null,\"payload\":{\"threadId\":\"thread-1\",\"resourceId\":\"draft-chat:u1\",\"message\":{\"id\":\"m3\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"later\"}],\"createdAt\":\"2026-10-01T10:02:00.000Z\"}},\"createdAt\":\"2026-10-01T10:02:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.577Z\"}"
+				]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": ["m1", "m2", "m3"]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"message\",\"recordId\":\"m1\",\"scopeId\":\"thread-1\",\"status\":null,\"payload\":{\"threadId\":\"thread-1\",\"resourceId\":\"draft-chat:u1\",\"message\":{\"id\":\"m1\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"}],\"createdAt\":\"2026-10-01T10:00:00.000Z\"}},\"createdAt\":\"2026-10-01T10:00:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.575Z\"}",
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"message\",\"recordId\":\"m2\",\"scopeId\":\"thread-1\",\"status\":null,\"payload\":{\"threadId\":\"thread-1\",\"resourceId\":\"draft-chat:u1\",\"message\":{\"id\":\"m2\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"world updated\"}],\"createdAt\":\"2026-10-01T10:01:00.000Z\"}},\"createdAt\":\"2026-10-01T10:01:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.577Z\"}",
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"message\",\"recordId\":\"m3\",\"scopeId\":\"thread-1\",\"status\":null,\"payload\":{\"threadId\":\"thread-1\",\"resourceId\":\"draft-chat:u1\",\"message\":{\"id\":\"m3\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"later\"}],\"createdAt\":\"2026-10-01T10:02:00.000Z\"}},\"createdAt\":\"2026-10-01T10:02:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.577Z\"}"
+				]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": ["m1", "m2", "m3"]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"message\",\"recordId\":\"m1\",\"scopeId\":\"thread-1\",\"status\":null,\"payload\":{\"threadId\":\"thread-1\",\"resourceId\":\"draft-chat:u1\",\"message\":{\"id\":\"m1\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"}],\"createdAt\":\"2026-10-01T10:00:00.000Z\"}},\"createdAt\":\"2026-10-01T10:00:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.575Z\"}",
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"message\",\"recordId\":\"m2\",\"scopeId\":\"thread-1\",\"status\":null,\"payload\":{\"threadId\":\"thread-1\",\"resourceId\":\"draft-chat:u1\",\"message\":{\"id\":\"m2\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"world updated\"}],\"createdAt\":\"2026-10-01T10:01:00.000Z\"}},\"createdAt\":\"2026-10-01T10:01:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.577Z\"}",
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"message\",\"recordId\":\"m3\",\"scopeId\":\"thread-1\",\"status\":null,\"payload\":{\"threadId\":\"thread-1\",\"resourceId\":\"draft-chat:u1\",\"message\":{\"id\":\"m3\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"later\"}],\"createdAt\":\"2026-10-01T10:02:00.000Z\"}},\"createdAt\":\"2026-10-01T10:02:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.577Z\"}"
+				]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": ["m1", "m2", "m3"]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"message\",\"recordId\":\"m1\",\"scopeId\":\"thread-1\",\"status\":null,\"payload\":{\"threadId\":\"thread-1\",\"resourceId\":\"draft-chat:u1\",\"message\":{\"id\":\"m1\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"}],\"createdAt\":\"2026-10-01T10:00:00.000Z\"}},\"createdAt\":\"2026-10-01T10:00:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.575Z\"}",
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"message\",\"recordId\":\"m2\",\"scopeId\":\"thread-1\",\"status\":null,\"payload\":{\"threadId\":\"thread-1\",\"resourceId\":\"draft-chat:u1\",\"message\":{\"id\":\"m2\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"world updated\"}],\"createdAt\":\"2026-10-01T10:01:00.000Z\"}},\"createdAt\":\"2026-10-01T10:01:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.577Z\"}",
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"message\",\"recordId\":\"m3\",\"scopeId\":\"thread-1\",\"status\":null,\"payload\":{\"threadId\":\"thread-1\",\"resourceId\":\"draft-chat:u1\",\"message\":{\"id\":\"m3\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"later\"}],\"createdAt\":\"2026-10-01T10:02:00.000Z\"}},\"createdAt\":\"2026-10-01T10:02:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.577Z\"}"
+				]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"message\",\"recordId\":\"m2\",\"scopeId\":\"thread-1\",\"status\":null,\"payload\":{\"threadId\":\"thread-1\",\"resourceId\":\"draft-chat:u1\",\"message\":{\"id\":\"m2\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"world updated\"}],\"createdAt\":\"2026-10-01T10:01:00.000Z\"}},\"createdAt\":\"2026-10-01T10:01:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.577Z\"}"
+				]
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "del,srem,srem",
+				"result": [[null, 1], [null, 1], [null, 1]]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": ["m1", "m3"]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"message\",\"recordId\":\"m1\",\"scopeId\":\"thread-1\",\"status\":null,\"payload\":{\"threadId\":\"thread-1\",\"resourceId\":\"draft-chat:u1\",\"message\":{\"id\":\"m1\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"}],\"createdAt\":\"2026-10-01T10:00:00.000Z\"}},\"createdAt\":\"2026-10-01T10:00:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.575Z\"}",
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"message\",\"recordId\":\"m3\",\"scopeId\":\"thread-1\",\"status\":null,\"payload\":{\"threadId\":\"thread-1\",\"resourceId\":\"draft-chat:u1\",\"message\":{\"id\":\"m3\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"later\"}],\"createdAt\":\"2026-10-01T10:02:00.000Z\"}},\"createdAt\":\"2026-10-01T10:02:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.577Z\"}"
+				]
+			}
+		],
+		"handles observation log batch commit, optimistic CAS, reflection, resume state, and locks": [
+			{
+				"op": "redis.get",
+				"signature": "get",
+				"result": null
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire",
+				"result": [[null, "OK"], [null, 1], [null, 1], [null, 1], [null, 1]]
+			},
+			{
+				"op": "redis.get",
+				"signature": "get",
+				"result": null
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire",
+				"result": [[null, "OK"], [null, 1], [null, 1], [null, 1], [null, 1]]
+			},
+			{
+				"op": "redis.get",
+				"signature": "get",
+				"result": "{\"agentId\":\"agent-redis-it\",\"recordType\":\"observation_cursor\",\"recordId\":\"thread-obs\",\"scopeId\":\"thread-obs\",\"status\":null,\"payload\":{\"observationScopeId\":\"thread-obs\",\"lastObservedMessageId\":\"m1\",\"lastObservedAt\":\"2026-10-01T12:00:00.000Z\",\"updatedAt\":\"2026-10-01T12:00:00.000Z\",\"workingSet\":\"plan step 1\"},\"createdAt\":\"2026-12-11T12:31:07.582Z\",\"updatedAt\":\"2026-12-11T12:31:07.582Z\"}"
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": ["wuFsk7No07wY1KVjrIGzD"]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"observation\",\"recordId\":\"wuFsk7No07wY1KVjrIGzD\",\"scopeId\":\"thread-obs\",\"status\":\"active\",\"payload\":{\"observationScopeId\":\"thread-obs\",\"marker\":\"important\",\"text\":\"User prefers dark mode\",\"parentId\":null,\"tokenCount\":10,\"status\":\"active\",\"supersededBy\":null},\"createdAt\":\"2026-10-01T12:00:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.582Z\"}"
+				]
+			},
+			{
+				"op": "redis.get",
+				"signature": "get",
+				"result": "{\"agentId\":\"agent-redis-it\",\"recordType\":\"observation_cursor\",\"recordId\":\"thread-obs\",\"scopeId\":\"thread-obs\",\"status\":null,\"payload\":{\"observationScopeId\":\"thread-obs\",\"lastObservedMessageId\":\"m1\",\"lastObservedAt\":\"2026-10-01T12:00:00.000Z\",\"updatedAt\":\"2026-10-01T12:00:00.000Z\",\"workingSet\":\"plan step 1\"},\"createdAt\":\"2026-12-11T12:31:07.582Z\",\"updatedAt\":\"2026-12-11T12:31:07.582Z\"}"
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire",
+				"result": [[null, "OK"], [null, 0], [null, 1], [null, 0], [null, 1]]
+			},
+			{
+				"op": "redis.get",
+				"signature": "get",
+				"result": "{\"agentId\":\"agent-redis-it\",\"recordType\":\"observation_cursor\",\"recordId\":\"thread-obs\",\"scopeId\":\"thread-obs\",\"status\":null,\"payload\":{\"observationScopeId\":\"thread-obs\",\"lastObservedMessageId\":\"m1\",\"lastObservedAt\":\"2026-10-01T12:00:00.000Z\",\"updatedAt\":\"2026-10-01T12:00:00.000Z\",\"workingSet\":\"plan step 1\",\"resumeFromMessageId\":\"m1\",\"resumeFromAt\":\"2026-10-01T12:00:00.000Z\",\"resumeNotes\":\"rendered notes\",\"lastRequestTokens\":500,\"lastModelId\":\"openai/gpt-5\"},\"createdAt\":\"2026-12-11T12:31:07.582Z\",\"updatedAt\":\"2026-12-11T12:31:07.582Z\"}"
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": ["wuFsk7No07wY1KVjrIGzD"]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"observation\",\"recordId\":\"wuFsk7No07wY1KVjrIGzD\",\"scopeId\":\"thread-obs\",\"status\":\"active\",\"payload\":{\"observationScopeId\":\"thread-obs\",\"marker\":\"important\",\"text\":\"User prefers dark mode\",\"parentId\":null,\"tokenCount\":10,\"status\":\"active\",\"supersededBy\":null},\"createdAt\":\"2026-10-01T12:00:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.582Z\"}"
+				]
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire",
+				"result": [[null, "OK"], [null, 1], [null, 1], [null, 1], [null, 1]]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"observation\",\"recordId\":\"wuFsk7No07wY1KVjrIGzD\",\"scopeId\":\"thread-obs\",\"status\":\"active\",\"payload\":{\"observationScopeId\":\"thread-obs\",\"marker\":\"important\",\"text\":\"User prefers dark mode\",\"parentId\":null,\"tokenCount\":10,\"status\":\"active\",\"supersededBy\":null},\"createdAt\":\"2026-10-01T12:00:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.582Z\"}"
+				]
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire",
+				"result": [[null, "OK"], [null, 0], [null, 1], [null, 0], [null, 1]]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": ["wuFsk7No07wY1KVjrIGzD", "0lfbs8j6mkRW_qYUEkAr3"]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"observation\",\"recordId\":\"wuFsk7No07wY1KVjrIGzD\",\"scopeId\":\"thread-obs\",\"status\":\"superseded\",\"payload\":{\"observationScopeId\":\"thread-obs\",\"marker\":\"important\",\"text\":\"User prefers dark mode\",\"parentId\":null,\"tokenCount\":10,\"status\":\"superseded\",\"supersededBy\":\"0lfbs8j6mkRW_qYUEkAr3\"},\"createdAt\":\"2026-10-01T12:00:00.000Z\",\"updatedAt\":\"2026-12-11T12:31:07.585Z\"}",
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"observation\",\"recordId\":\"0lfbs8j6mkRW_qYUEkAr3\",\"scopeId\":\"thread-obs\",\"status\":\"active\",\"payload\":{\"observationScopeId\":\"thread-obs\",\"marker\":\"critical\",\"text\":\"Consolidated preference: dark mode\",\"parentId\":null,\"tokenCount\":12,\"status\":\"active\",\"supersededBy\":null},\"createdAt\":\"2026-12-11T12:31:07.584Z\",\"updatedAt\":\"2026-12-11T12:31:07.584Z\"}"
+				]
+			},
+			{
+				"op": "redis.eval",
+				"signature": "eval(1 keys)",
+				"result": 1
+			},
+			{
+				"op": "redis.eval",
+				"signature": "eval(1 keys)",
+				"result": 1
+			},
+			{
+				"op": "redis.eval",
+				"signature": "eval(1 keys)",
+				"result": 0
+			},
+			{
+				"op": "redis.eval",
+				"signature": "eval(1 keys)",
+				"result": 1
+			},
+			{
+				"op": "redis.eval",
+				"signature": "eval(1 keys)",
+				"result": 1
+			},
+			{
+				"op": "redis.eval",
+				"signature": "eval(1 keys)",
+				"result": 1
+			}
+		],
+		"handles episodic entries, vector search ranking, candidates, and Knowledge tab CRUD": [
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": []
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire",
+				"result": [[null, "OK"], [null, 1], [null, 1], [null, 1], [null, 1]]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": ["hWJluJ7VwCMng9twYSWPR"]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"episodic_candidate\",\"recordId\":\"hWJluJ7VwCMng9twYSWPR\",\"scopeId\":\"draft-chat:user-1\",\"status\":\"pending\",\"payload\":{\"resourceId\":\"draft-chat:user-1\",\"threadId\":\"t1\",\"sourceMessageId\":\"m1\",\"runId\":\"run-1\",\"toolCallId\":\"tc-1\",\"content\":\"User works in Berlin\",\"evidenceText\":\"I live and work in Berlin\",\"kind\":\"fact\",\"status\":\"pending\",\"attemptCount\":0},\"createdAt\":\"2026-12-11T12:31:07.589Z\",\"updatedAt\":\"2026-12-11T12:31:07.589Z\"}"
+				]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"episodic_candidate\",\"recordId\":\"hWJluJ7VwCMng9twYSWPR\",\"scopeId\":\"draft-chat:user-1\",\"status\":\"pending\",\"payload\":{\"resourceId\":\"draft-chat:user-1\",\"threadId\":\"t1\",\"sourceMessageId\":\"m1\",\"runId\":\"run-1\",\"toolCallId\":\"tc-1\",\"content\":\"User works in Berlin\",\"evidenceText\":\"I live and work in Berlin\",\"kind\":\"fact\",\"status\":\"pending\",\"attemptCount\":0},\"createdAt\":\"2026-12-11T12:31:07.589Z\",\"updatedAt\":\"2026-12-11T12:31:07.589Z\"}"
+				]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": []
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire",
+				"result": [[null, "OK"], [null, 1], [null, 1], [null, 1], [null, 1]]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": []
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire",
+				"result": [[null, "OK"], [null, 1], [null, 1], [null, 1], [null, 1]]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"episodic_candidate\",\"recordId\":\"hWJluJ7VwCMng9twYSWPR\",\"scopeId\":\"draft-chat:user-1\",\"status\":\"pending\",\"payload\":{\"resourceId\":\"draft-chat:user-1\",\"threadId\":\"t1\",\"sourceMessageId\":\"m1\",\"runId\":\"run-1\",\"toolCallId\":\"tc-1\",\"content\":\"User works in Berlin\",\"evidenceText\":\"I live and work in Berlin\",\"kind\":\"fact\",\"status\":\"pending\",\"attemptCount\":0},\"createdAt\":\"2026-12-11T12:31:07.589Z\",\"updatedAt\":\"2026-12-11T12:31:07.589Z\"}"
+				]
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire",
+				"result": [[null, "OK"], [null, 0], [null, 1], [null, 0], [null, 1]]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": ["Y13ZkCt0tsEsEtqDztyao"]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"episodic_entry\",\"recordId\":\"Y13ZkCt0tsEsEtqDztyao\",\"scopeId\":\"draft-chat:user-1\",\"status\":\"active\",\"payload\":{\"resourceId\":\"draft-chat:user-1\",\"content\":\"User works in Berlin\",\"contentHash\":\"7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062\",\"status\":\"active\",\"supersededBy\":null,\"embeddingBase64\":\"AACAPwAAAAAAAAAA\",\"embeddingModel\":\"text-embedding-3-small\",\"metadata\":null,\"lastSeenAt\":\"2026-12-11T12:31:07.590Z\"},\"createdAt\":\"2026-12-11T12:31:07.590Z\",\"updatedAt\":\"2026-12-11T12:31:07.590Z\"}"
+				]
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire",
+				"result": [[null, "OK"], [null, 1], [null, 1], [null, 1], [null, 1]]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": []
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire",
+				"result": [[null, "OK"], [null, 1], [null, 1], [null, 1], [null, 1]]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": ["hWJluJ7VwCMng9twYSWPR"]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"episodic_candidate\",\"recordId\":\"hWJluJ7VwCMng9twYSWPR\",\"scopeId\":\"draft-chat:user-1\",\"status\":\"completed\",\"payload\":{\"resourceId\":\"draft-chat:user-1\",\"threadId\":\"t1\",\"sourceMessageId\":\"m1\",\"runId\":\"run-1\",\"toolCallId\":\"tc-1\",\"content\":\"User works in Berlin\",\"evidenceText\":\"I live and work in Berlin\",\"kind\":\"fact\",\"status\":\"completed\",\"attemptCount\":0},\"createdAt\":\"2026-12-11T12:31:07.589Z\",\"updatedAt\":\"2026-12-11T12:31:07.591Z\"}"
+				]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": ["Y13ZkCt0tsEsEtqDztyao", "5RBzwI3jqDx0ShGNx_1pp"]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"episodic_entry\",\"recordId\":\"Y13ZkCt0tsEsEtqDztyao\",\"scopeId\":\"draft-chat:user-1\",\"status\":\"active\",\"payload\":{\"resourceId\":\"draft-chat:user-1\",\"content\":\"User works in Berlin\",\"contentHash\":\"7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062\",\"status\":\"active\",\"supersededBy\":null,\"embeddingBase64\":\"AACAPwAAAAAAAAAA\",\"embeddingModel\":\"text-embedding-3-small\",\"metadata\":null,\"lastSeenAt\":\"2026-12-11T12:31:07.590Z\"},\"createdAt\":\"2026-12-11T12:31:07.590Z\",\"updatedAt\":\"2026-12-11T12:31:07.590Z\"}",
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"episodic_entry\",\"recordId\":\"5RBzwI3jqDx0ShGNx_1pp\",\"scopeId\":\"draft-chat:user-1\",\"status\":\"active\",\"payload\":{\"resourceId\":\"draft-chat:user-1\",\"content\":\"User likes espresso\",\"contentHash\":\"8515e3a0c876bbd8abcfe9ffdd77f8a78115aa4384bad914f1fee9de50753a49\",\"status\":\"active\",\"supersededBy\":null,\"embeddingBase64\":\"AAAAAAAAgD8AAAAA\",\"embeddingModel\":\"text-embedding-3-small\",\"metadata\":null,\"lastSeenAt\":\"2026-12-11T12:31:07.591Z\"},\"createdAt\":\"2026-12-11T12:31:07.591Z\",\"updatedAt\":\"2026-12-11T12:31:07.591Z\"}"
+				]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": ["Y13ZkCt0tsEsEtqDztyao", "5RBzwI3jqDx0ShGNx_1pp"]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"episodic_entry\",\"recordId\":\"Y13ZkCt0tsEsEtqDztyao\",\"scopeId\":\"draft-chat:user-1\",\"status\":\"active\",\"payload\":{\"resourceId\":\"draft-chat:user-1\",\"content\":\"User works in Berlin\",\"contentHash\":\"7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062\",\"status\":\"active\",\"supersededBy\":null,\"embeddingBase64\":\"AACAPwAAAAAAAAAA\",\"embeddingModel\":\"text-embedding-3-small\",\"metadata\":null,\"lastSeenAt\":\"2026-12-11T12:31:07.590Z\"},\"createdAt\":\"2026-12-11T12:31:07.590Z\",\"updatedAt\":\"2026-12-11T12:31:07.590Z\"}",
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"episodic_entry\",\"recordId\":\"5RBzwI3jqDx0ShGNx_1pp\",\"scopeId\":\"draft-chat:user-1\",\"status\":\"active\",\"payload\":{\"resourceId\":\"draft-chat:user-1\",\"content\":\"User likes espresso\",\"contentHash\":\"8515e3a0c876bbd8abcfe9ffdd77f8a78115aa4384bad914f1fee9de50753a49\",\"status\":\"active\",\"supersededBy\":null,\"embeddingBase64\":\"AAAAAAAAgD8AAAAA\",\"embeddingModel\":\"text-embedding-3-small\",\"metadata\":null,\"lastSeenAt\":\"2026-12-11T12:31:07.591Z\"},\"createdAt\":\"2026-12-11T12:31:07.591Z\",\"updatedAt\":\"2026-12-11T12:31:07.591Z\"}"
+				]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": ["Y13ZkCt0tsEsEtqDztyao", "5RBzwI3jqDx0ShGNx_1pp"]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"episodic_entry\",\"recordId\":\"Y13ZkCt0tsEsEtqDztyao\",\"scopeId\":\"draft-chat:user-1\",\"status\":\"active\",\"payload\":{\"resourceId\":\"draft-chat:user-1\",\"content\":\"User works in Berlin\",\"contentHash\":\"7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062\",\"status\":\"active\",\"supersededBy\":null,\"embeddingBase64\":\"AACAPwAAAAAAAAAA\",\"embeddingModel\":\"text-embedding-3-small\",\"metadata\":null,\"lastSeenAt\":\"2026-12-11T12:31:07.590Z\"},\"createdAt\":\"2026-12-11T12:31:07.590Z\",\"updatedAt\":\"2026-12-11T12:31:07.590Z\"}",
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"episodic_entry\",\"recordId\":\"5RBzwI3jqDx0ShGNx_1pp\",\"scopeId\":\"draft-chat:user-1\",\"status\":\"active\",\"payload\":{\"resourceId\":\"draft-chat:user-1\",\"content\":\"User likes espresso\",\"contentHash\":\"8515e3a0c876bbd8abcfe9ffdd77f8a78115aa4384bad914f1fee9de50753a49\",\"status\":\"active\",\"supersededBy\":null,\"embeddingBase64\":\"AAAAAAAAgD8AAAAA\",\"embeddingModel\":\"text-embedding-3-small\",\"metadata\":null,\"lastSeenAt\":\"2026-12-11T12:31:07.591Z\"},\"createdAt\":\"2026-12-11T12:31:07.591Z\",\"updatedAt\":\"2026-12-11T12:31:07.591Z\"}"
+				]
+			},
+			{
+				"op": "redis.get",
+				"signature": "get",
+				"result": "{\"agentId\":\"agent-redis-it\",\"recordType\":\"episodic_entry\",\"recordId\":\"Y13ZkCt0tsEsEtqDztyao\",\"scopeId\":\"draft-chat:user-1\",\"status\":\"active\",\"payload\":{\"resourceId\":\"draft-chat:user-1\",\"content\":\"User works in Berlin\",\"contentHash\":\"7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062\",\"status\":\"active\",\"supersededBy\":null,\"embeddingBase64\":\"AACAPwAAAAAAAAAA\",\"embeddingModel\":\"text-embedding-3-small\",\"metadata\":null,\"lastSeenAt\":\"2026-12-11T12:31:07.590Z\"},\"createdAt\":\"2026-12-11T12:31:07.590Z\",\"updatedAt\":\"2026-12-11T12:31:07.590Z\"}"
+			},
+			{
+				"op": "redis.pipeline.exec",
+				"signature": "set,sadd,expire,sadd,expire",
+				"result": [[null, "OK"], [null, 0], [null, 1], [null, 0], [null, 1]]
+			},
+			{
+				"op": "redis.smembers",
+				"signature": "smembers",
+				"result": ["Y13ZkCt0tsEsEtqDztyao", "5RBzwI3jqDx0ShGNx_1pp"]
+			},
+			{
+				"op": "redis.mget",
+				"signature": "mget",
+				"result": [
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"episodic_entry\",\"recordId\":\"Y13ZkCt0tsEsEtqDztyao\",\"scopeId\":\"draft-chat:user-1\",\"status\":\"deleted\",\"payload\":{\"resourceId\":\"draft-chat:user-1\",\"content\":\"User works in Berlin\",\"contentHash\":\"7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062\",\"status\":\"deleted\",\"supersededBy\":null,\"embeddingBase64\":\"AACAPwAAAAAAAAAA\",\"embeddingModel\":\"text-embedding-3-small\",\"metadata\":null,\"lastSeenAt\":\"2026-12-11T12:31:07.590Z\"},\"createdAt\":\"2026-12-11T12:31:07.590Z\",\"updatedAt\":\"2026-12-11T12:31:07.593Z\"}",
+					"{\"agentId\":\"agent-redis-it\",\"recordType\":\"episodic_entry\",\"recordId\":\"5RBzwI3jqDx0ShGNx_1pp\",\"scopeId\":\"draft-chat:user-1\",\"status\":\"active\",\"payload\":{\"resourceId\":\"draft-chat:user-1\",\"content\":\"User likes espresso\",\"contentHash\":\"8515e3a0c876bbd8abcfe9ffdd77f8a78115aa4384bad914f1fee9de50753a49\",\"status\":\"active\",\"supersededBy\":null,\"embeddingBase64\":\"AAAAAAAAgD8AAAAA\",\"embeddingModel\":\"text-embedding-3-small\",\"metadata\":null,\"lastSeenAt\":\"2026-12-11T12:31:07.591Z\"},\"createdAt\":\"2026-12-11T12:31:07.591Z\",\"updatedAt\":\"2026-12-11T12:31:07.591Z\"}"
+				]
+			}
+		]
+	}
+}

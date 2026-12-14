@@ -5629,6 +5629,9 @@ importers:
       moment-timezone:
         specifier: 'catalog:'
         version: 0.6.5
+      mongodb:
+        specifier: 7.9.1
+        version: 7.9.1(@aws-sdk/credential-providers@3.808.0)(socks@2.8.9)
       ms:
         specifier: 'catalog:'
         version: 2.1.3
