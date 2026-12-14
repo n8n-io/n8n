@@ -1102,6 +1102,7 @@ describe('AgentTaskService', () => {
 				expect(taskRunLockRepository.renew).toHaveBeenCalledWith(
 					expect.objectContaining({ agentId: AGENT_ID, taskId: 'task-1' }),
 					expect.any(Number),
+					{},
 				);
 
 				finishRun();
