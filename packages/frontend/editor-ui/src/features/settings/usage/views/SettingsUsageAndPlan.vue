@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useNow } from '@vueuse/core';
 import type { UsageTelemetry } from '../usage.store';
 import { useUsageStore } from '../usage.store';
 import { telemetry } from '@/app/plugins/telemetry';
@@ -78,37 +79,27 @@ const canUserRegisterCommunityPlus = computed(
 	() => getResourcePermissions(usersStore.currentUser?.globalScopes).community.register,
 );
 
-const formatRenewalDate = (value: string): string | null => {
-	const parsed = new Date(value);
-	if (Number.isNaN(parsed.getTime())) return null;
-	return parsed.toLocaleDateString(locale.locale, { dateStyle: 'medium' });
-};
+// Ticks so that the warning switches to "expired on" while the page stays open.
+const now = useNow({ interval: 60_000 });
+
+const formatRenewalDate = (date: Date) =>
+	date.toLocaleDateString(locale.locale, { dateStyle: 'medium' });
 
 const renewalFailureWarning = computed(() => {
-	if (!canUserActivateLicense.value || !usageStore.isRenewalFailing) {
+	if (!canUserActivateLicense.value || !usageStore.renewalFailingSince) {
 		return null;
 	}
 
-	const failingSinceIso = usageStore.renewalFailingSince ?? usageStore.lastRenewalAttemptAt;
-	if (!failingSinceIso) {
-		return null;
-	}
-
-	const since = formatRenewalDate(failingSinceIso);
-	if (!since) {
-		return null;
-	}
-
-	const expiresAtIso = usageStore.expiresAt;
-	const expiresAtDate = expiresAtIso ? new Date(expiresAtIso) : null;
-	if (!expiresAtDate || Number.isNaN(expiresAtDate.getTime())) {
+	const since = formatRenewalDate(new Date(usageStore.renewalFailingSince));
+	if (!usageStore.expiresAt) {
 		return locale.baseText('settings.usageAndPlan.license.renewalFailing', {
 			interpolate: { since },
 		});
 	}
 
-	const expiresAt = expiresAtDate.toLocaleDateString(locale.locale, { dateStyle: 'medium' });
-	const isExpired = expiresAtDate.getTime() < Date.now();
+	const expiresAtDate = new Date(usageStore.expiresAt);
+	const expiresAt = formatRenewalDate(expiresAtDate);
+	const isExpired = expiresAtDate < now.value;
 
 	return locale.baseText(
 		isExpired

@@ -669,7 +669,7 @@ describe('SettingsUsageAndPlan', () => {
 		});
 
 		beforeEach(() => {
-			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
 			vi.setSystemTime(new Date('2026-12-14T13:00:00.000Z'));
 		});
 
@@ -704,6 +704,21 @@ describe('SettingsUsageAndPlan', () => {
 			expect(getByTestId('license-renewal-warning')).toHaveTextContent(
 				'License renewal failing since Dec 14, 2026, expired on Dec 17, 2026.',
 			);
+		});
+
+		it('switches to "expired on ..." when expiry passes while the page is open', async () => {
+			vi.setSystemTime(new Date('2026-12-17T11:59:30.000Z'));
+			rbacStore.setGlobalScopes(['license:manage']);
+			usageStore.setData(failingLicenseData());
+
+			const { getByTestId } = renderComponent();
+			await waitAllPromises();
+			expect(getByTestId('license-renewal-warning')).toHaveTextContent('expires Dec 17, 2026');
+
+			vi.advanceTimersByTime(60_000);
+			await nextTick();
+
+			expect(getByTestId('license-renewal-warning')).toHaveTextContent('expired on Dec 17, 2026');
 		});
 
 		it('hides the warning for users without license:manage', async () => {

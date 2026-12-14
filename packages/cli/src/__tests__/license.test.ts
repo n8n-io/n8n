@@ -698,11 +698,14 @@ describe('License', () => {
 				globalConfig,
 			);
 			await instance.init();
-			const { instances } = (LicenseManager as MockedClass<typeof LicenseManager>).mock;
+			const { instances, calls } = (LicenseManager as MockedClass<typeof LicenseManager>).mock;
+			const { onLicenseRenewed } = calls[calls.length - 1][0];
 			return {
 				license: instance,
 				logger: scopedLogger,
 				manager: instances[instances.length - 1],
+				/** Stands in for the SDK, which calls `onLicenseRenewed` after every successful renewal. */
+				renewSuccessfully: async () => await Promise.resolve(onLicenseRenewed?.()),
 			};
 		}
 
@@ -717,12 +720,17 @@ describe('License', () => {
 
 		it('records failure state, rethrows errors, and logs ERROR once after >24h and daily thereafter', async () => {
 			const { repo } = createInMemorySettingsRepo();
-			const { license: lic, logger, manager } = await createLicenseInstance(repo);
+			const {
+				license: lic,
+				logger,
+				manager,
+				renewSuccessfully,
+			} = await createLicenseInstance(repo);
 			vi.mocked(manager.getExpiryDate).mockReturnValue(new Date(EXPIRY_ISO));
 			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
 
 			// Seed an initial successful renewal so lastRenewalSuccessAt is populated
-			vi.mocked(manager.renewIfDue).mockResolvedValueOnce(undefined);
+			vi.mocked(manager.renewIfDue).mockImplementationOnce(renewSuccessfully);
 			await lic.renewIfDue();
 			const initialSuccessIso = BASE_TIME.toISOString();
 
@@ -847,7 +855,7 @@ describe('License', () => {
 
 		it('ignores manual renewal failures and clears failure state on manual renewal success', async () => {
 			const { repo } = createInMemorySettingsRepo();
-			const { license: lic, manager } = await createLicenseInstance(repo);
+			const { license: lic, manager, renewSuccessfully } = await createLicenseInstance(repo);
 			vi.mocked(manager.getExpiryDate).mockReturnValue(new Date(EXPIRY_ISO));
 			const failureCallbacks = vi.fn();
 			lic.onRenewalFailure(failureCallbacks);
@@ -873,7 +881,7 @@ describe('License', () => {
 			// Manual renewal success clears the failure state
 			vi.advanceTimersByTime(HOUR_MS);
 			const successIso = new Date().toISOString();
-			vi.mocked(manager.renew).mockResolvedValueOnce(undefined);
+			vi.mocked(manager.renew).mockImplementationOnce(renewSuccessfully);
 			await lic.renew();
 
 			expect(await lic.getRenewalHealth()).toEqual({
@@ -887,7 +895,7 @@ describe('License', () => {
 
 		it('clears failure state on background renewal success, activation, and license clear', async () => {
 			const { repo } = createInMemorySettingsRepo();
-			const { license: lic, manager } = await createLicenseInstance(repo);
+			const { license: lic, manager, renewSuccessfully } = await createLicenseInstance(repo);
 			vi.mocked(manager.getExpiryDate).mockReturnValue(new Date(EXPIRY_ISO));
 			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
 
@@ -897,7 +905,7 @@ describe('License', () => {
 
 			vi.advanceTimersByTime(HOUR_MS);
 			const bgSuccessIso = new Date().toISOString();
-			vi.mocked(manager.renewIfDue).mockResolvedValueOnce(undefined);
+			vi.mocked(manager.renewIfDue).mockImplementationOnce(renewSuccessfully);
 			await lic.renewIfDue();
 			expect(await lic.getRenewalHealth()).toEqual({
 				expiresAt: EXPIRY_ISO,

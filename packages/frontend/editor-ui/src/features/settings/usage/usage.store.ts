@@ -50,22 +50,8 @@ export const useUsageStore = defineStore('usage', () => {
 	const planName = computed(() => state.data.license.planName || DEFAULT_PLAN_NAME);
 	const planId = computed(() => state.data.license.planId);
 	const expiresAt = computed(() => state.data.license.expiresAt ?? null);
-	const lastRenewalAttemptAt = computed(() => state.data.license.lastRenewalAttemptAt ?? null);
-	const lastRenewalSuccessAt = computed(() => state.data.license.lastRenewalSuccessAt ?? null);
-	const lastRenewalError = computed(() => state.data.license.lastRenewalError ?? null);
+	// The server sets this on each failed background renewal and clears it on success.
 	const renewalFailingSince = computed(() => state.data.license.renewalFailingSince ?? null);
-	const isRenewalFailing = computed(() => {
-		if (renewalFailingSince.value) {
-			return true;
-		}
-		if (!lastRenewalAttemptAt.value) {
-			return false;
-		}
-		if (!lastRenewalSuccessAt.value) {
-			return true;
-		}
-		return Date.parse(lastRenewalSuccessAt.value) < Date.parse(lastRenewalAttemptAt.value);
-	});
 	const activeWorkflowTriggersLimit = computed(() => state.data.usage.activeWorkflowTriggers.limit);
 	const activeWorkflowTriggersCount = computed(() => state.data.usage.activeWorkflowTriggers.value);
 	const workflowsWithEvaluationsLimit = computed(
@@ -141,11 +127,7 @@ export const useUsageStore = defineStore('usage', () => {
 		planName,
 		planId,
 		expiresAt,
-		lastRenewalAttemptAt,
-		lastRenewalSuccessAt,
-		lastRenewalError,
 		renewalFailingSince,
-		isRenewalFailing,
 		activeWorkflowTriggersLimit,
 		activeWorkflowTriggersCount,
 		workflowsWithEvaluationsLimit,

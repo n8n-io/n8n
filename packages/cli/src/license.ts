@@ -70,31 +70,6 @@ const EMPTY_RENEWAL_HEALTH: PersistedRenewalHealth = {
 type LicenseRefreshCallback = (cert: string) => void;
 type LicenseRenewalFailureCallback = () => void;
 
-function asIsoOrNull(value: unknown): string | null {
-	return typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : null;
-}
-
-function asStringOrNull(value: unknown): string | null {
-	return typeof value === 'string' ? value : null;
-}
-
-function parsePersistedRenewalHealth(raw: string): PersistedRenewalHealth | null {
-	try {
-		const parsed: unknown = JSON.parse(raw);
-		if (typeof parsed !== 'object' || parsed === null) return null;
-		const record = parsed as Record<string, unknown>;
-		return {
-			lastRenewalAttemptAt: asIsoOrNull(record.lastRenewalAttemptAt),
-			lastRenewalSuccessAt: asIsoOrNull(record.lastRenewalSuccessAt),
-			lastRenewalError: asStringOrNull(record.lastRenewalError),
-			renewalFailingSince: asIsoOrNull(record.renewalFailingSince),
-			lastErrorLoggedAt: asIsoOrNull(record.lastErrorLoggedAt),
-		};
-	} catch {
-		return null;
-	}
-}
-
 /** A free add-on that can be activated next to a paid plan. Lowercased, as the frontend compares it. */
 const REGISTERED_COMMUNITY_PLAN_NAME = 'registered community';
 
@@ -121,10 +96,6 @@ export class License implements LicenseProvider {
 	private renewalFailureCallbacks: LicenseRenewalFailureCallback[] = [];
 
 	private renewalHealth: PersistedRenewalHealth = { ...EMPTY_RENEWAL_HEALTH };
-
-	private explicitRenewalDepth = 0;
-
-	private autoRenewalSucceededInSdk = false;
 
 	private hasWarnedShortDeviceFingerprint = false;
 
@@ -268,10 +239,7 @@ export class License implements LicenseProvider {
 	}
 
 	private async onLicenseRenewed() {
-		this.autoRenewalSucceededInSdk = true;
-		if (this.explicitRenewalDepth === 0) {
-			await this.recordRenewalSuccess(new Date());
-		}
+		await this.recordRenewalSuccess(new Date());
 		void this.broadcastReloadLicenseCommand();
 		await this.notifyRefreshCallbacks();
 	}
@@ -357,11 +325,10 @@ export class License implements LicenseProvider {
 		try {
 			const setting = await this.settingsRepository.findByKey(SETTINGS_LICENSE_RENEWAL_HEALTH_KEY);
 			if (setting?.value) {
-				const parsed = parsePersistedRenewalHealth(setting.value);
-				if (parsed) {
-					this.renewalHealth = parsed;
-					return { ...parsed };
-				}
+				this.renewalHealth = {
+					...EMPTY_RENEWAL_HEALTH,
+					...(JSON.parse(setting.value) as Partial<PersistedRenewalHealth>),
+				};
 			}
 		} catch (error: unknown) {
 			this.logger.warn('Failed to load license renewal health', {
@@ -369,7 +336,7 @@ export class License implements LicenseProvider {
 			});
 		}
 
-		return { ...this.renewalHealth };
+		return this.renewalHealth;
 	}
 
 	private async savePersistedRenewalHealth(state: PersistedRenewalHealth): Promise<void> {
@@ -490,21 +457,13 @@ export class License implements LicenseProvider {
 			return;
 		}
 
-		const wasDue = this.manager.isRenewalDue();
+		// Success is recorded in `onLicenseRenewed`, which the SDK calls on every successful renewal.
 		const attemptAt = new Date();
-		this.explicitRenewalDepth += 1;
-		this.autoRenewalSucceededInSdk = false;
 		try {
 			await this.manager.renewIfDue();
 		} catch (error: unknown) {
 			await this.recordRenewalFailure(attemptAt, ensureError(error));
 			throw error;
-		} finally {
-			this.explicitRenewalDepth -= 1;
-		}
-
-		if (this.autoRenewalSucceededInSdk || wasDue) {
-			await this.recordRenewalSuccess(attemptAt);
 		}
 	}
 
@@ -513,15 +472,7 @@ export class License implements LicenseProvider {
 			return;
 		}
 
-		this.explicitRenewalDepth += 1;
-		try {
-			await this.manager.renew();
-		} finally {
-			this.explicitRenewalDepth -= 1;
-		}
-		if (!this.isEphemeral()) {
-			await this.recordRenewalSuccess(new Date());
-		}
+		await this.manager.renew();
 		this.logger.debug('License renewed');
 	}
 
