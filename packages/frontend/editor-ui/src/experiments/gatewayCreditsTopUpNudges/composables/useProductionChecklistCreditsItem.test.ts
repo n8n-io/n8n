@@ -164,6 +164,28 @@ describe('useProductionChecklistCreditsItem', () => {
 		expect(item.value).toMatchObject({ title: 'Auto top-up is on', completed: true });
 	});
 
+	it.each([
+		{ case: 'auto top-up is already on', options: { autoTopUpEnabled: true } },
+		{ case: 'the item is not shown', options: { balance: 0.5 } },
+	])('does not refresh the wallet on return when $case', async ({ options }) => {
+		await setUp(options);
+		const { fetchWallet } = mockedStore(useAiGatewayStore);
+
+		document.dispatchEvent(new Event('visibilitychange'));
+		await flushPromises();
+
+		expect(fetchWallet).not.toHaveBeenCalledWith({ force: true });
+	});
+
+	it('does not fetch the wallet when Gateway credits are off', async () => {
+		mockedStore(useSettingsStore).isAiGatewayEnabled = false;
+
+		const { item } = await setUp();
+
+		expect(mockedStore(useAiGatewayStore).fetchWallet).not.toHaveBeenCalled();
+		expect(item.value).toBeNull();
+	});
+
 	it('removes the done item when the user unpublishes the workflow', async () => {
 		const isPublished = ref(true);
 		const { item } = await setUp({ isPublished });
