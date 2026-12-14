@@ -415,6 +415,47 @@ describe('derivePackage', () => {
 		]);
 		expect(manifest.requirements?.workflows?.[0]).not.toHaveProperty('name');
 	});
+
+	it('names a required credential, data table and workflow without a file by its committed name', () => {
+		const manifest = derivePackage(
+			emptyInventory({
+				workflows: [
+					inventoryWorkflow({
+						id: 'Y',
+						name: 'Y',
+						path: 'projects/p1/workflows/y/workflow.json',
+						content: workflowContent({
+							nodes: [
+								credentialNode('c-missing'),
+								dataTableNode('T'),
+								executeWorkflowNode('sub-1', 'Helper'),
+							],
+						}),
+					}),
+				],
+			}),
+			header,
+			extractors,
+			{
+				credentials: new Map([['c-missing', 'GitHub key']]),
+				dataTables: new Map([['T', 'Orders']]),
+				// A file on the branch names the workflow, so this name does not count.
+				workflows: new Map([
+					['sub-1', 'Notify'],
+					['Y', 'Old name'],
+				]),
+			},
+		);
+
+		expect(manifest.requirements?.credentials?.[0]).toMatchObject({
+			id: 'c-missing',
+			name: 'GitHub key',
+		});
+		expect(manifest.requirements?.dataTables?.[0]).toMatchObject({ id: 'T', name: 'Orders' });
+		expect(manifest.requirements?.workflows).toEqual([
+			{ id: 'sub-1', name: 'Notify', usedBy: [{ kind: 'workflow', id: 'Y' }] },
+		]);
+	});
 });
 
 describe('canonicalizeManifest', () => {
@@ -601,6 +642,39 @@ describe('DerivedPackageReader', () => {
 			}),
 		);
 	});
+
+	it.each([
+		{
+			committed: {
+				credentials: [{ id: 'c-missing', name: 'GitHub key', type: 'githubApi', usedBy: [] }],
+			},
+			name: 'GitHub key',
+		},
+		{ committed: { credentials: [{ id: 'c-missing', name: 42 }] }, name: 'c-missing' },
+		{ committed: { credentials: 'not a list' }, name: 'c-missing' },
+		{ committed: 'not an object', name: 'c-missing' },
+	])(
+		'takes the committed name of a credential without a file, and keeps the id when the row is damaged: $name',
+		async ({ committed, name }) => {
+			const result = await reader.read(
+				commitFileSource(
+					filesOf({
+						'manifest.json': { packageFormatVersion: '1', requirements: committed },
+						'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+						'projects/alpha-p1/workflows/root-w1/workflow.json': serializedWorkflow('w1', 'Root', {
+							nodes: [credentialNode('c-missing')],
+						}),
+						'projects/alpha-p1/workflows/root-w1/workflow-metadata.json': metadata,
+					}),
+				),
+			);
+
+			expect(result?.manifest.requirements?.credentials?.[0]).toMatchObject({
+				id: 'c-missing',
+				name,
+			});
+		},
+	);
 
 	it('ignores an agent.json file on the branch', async () => {
 		const result = await reader.read(

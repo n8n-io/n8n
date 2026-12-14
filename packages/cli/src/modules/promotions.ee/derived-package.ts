@@ -64,6 +64,46 @@ const branchManifestVersionSchema = z.object({
 	packageFormatVersion: z.string(),
 });
 
+/**
+ * The names that the exporting instance wrote into the requirement rows of `manifest.json`.
+ * They only label a dependency that the branch holds no file for: a damaged or missing name
+ * leaves the id, and nothing else in the committed manifest is read.
+ */
+export interface CommittedNames {
+	credentials: ReadonlyMap<string, string>;
+	workflows: ReadonlyMap<string, string>;
+	dataTables: ReadonlyMap<string, string>;
+}
+
+const NO_COMMITTED_NAMES: CommittedNames = {
+	credentials: new Map(),
+	workflows: new Map(),
+	dataTables: new Map(),
+};
+
+const committedNameRowSchema = z.object({ id: z.string(), name: z.string().min(1) });
+
+function committedNames(wire: unknown): CommittedNames {
+	const requirements = z
+		.object({ requirements: z.record(z.string(), z.unknown()) })
+		.safeParse(wire);
+	if (!requirements.success) return NO_COMMITTED_NAMES;
+	const namesOf = (kind: string) => {
+		const rows = requirements.data.requirements[kind];
+		const names = new Map<string, string>();
+		for (const row of Array.isArray(rows) ? rows : []) {
+			const parsed = committedNameRowSchema.safeParse(row);
+			if (parsed.success) names.set(parsed.data.id, parsed.data.name);
+		}
+		return names;
+	};
+	return {
+		credentials: namesOf('credentials'),
+		workflows: namesOf('workflows'),
+		dataTables: namesOf('dataTables'),
+	};
+}
+
 function compareStrings(a: string, b: string): number {
 	return a < b ? -1 : a > b ? 1 : 0;
 }
@@ -212,6 +252,7 @@ function assertValidCredentialRequirement(
 function deriveRequirements(
 	inventory: PackageDirectoryInventory,
 	extractors: RequirementExtractors,
+	names: CommittedNames,
 ): PackageRequirements | undefined {
 	const credentialsById = new Map(
 		inventory.credentials.map(({ credential }) => [credential.id, credential]),
@@ -239,7 +280,7 @@ function deriveRequirements(
 		const file = credentialsById.get(id);
 		const row = {
 			id,
-			name: file?.name ?? id,
+			name: file?.name ?? names.credentials.get(id) ?? id,
 			type: file?.type ?? credentialTypeById.get(id),
 			usedBy,
 		};
@@ -254,7 +295,7 @@ function deriveRequirements(
 		...groupRequirementUsage(dataTableExtracted, ({ dataTableId }) => dataTableId),
 	].map(([id, { usedBy }]) => ({
 		id,
-		name: dataTablesById.get(id)?.name ?? id,
+		name: dataTablesById.get(id)?.name ?? names.dataTables.get(id) ?? id,
 		usedBy,
 	}));
 
@@ -279,7 +320,7 @@ function deriveRequirements(
 	const workflows: PackageWorkflowRequirement[] = [
 		...groupRequirementUsage(workflowExtracted, ({ referencedWorkflowId }) => referencedWorkflowId),
 	].map(([id, { usedBy }]) => {
-		const name = workflowsById.get(id)?.name;
+		const name = workflowsById.get(id)?.name ?? names.workflows.get(id);
 		return {
 			id,
 			...(name !== undefined ? { name } : {}),
@@ -322,6 +363,7 @@ export function derivePackage(
 	inventory: PackageDirectoryInventory,
 	header: DerivedPackageHeader,
 	extractors: RequirementExtractors,
+	names: CommittedNames = NO_COMMITTED_NAMES,
 ): PackageManifest {
 	assertUniqueVariableIds(inventory);
 
@@ -380,7 +422,7 @@ export function derivePackage(
 		})),
 	);
 
-	const requirements = deriveRequirements(inventory, extractors);
+	const requirements = deriveRequirements(inventory, extractors, names);
 	const manifest = {
 		packageFormatVersion: header.packageFormatVersion,
 		sourceN8nVersion: header.sourceN8nVersion,
@@ -610,12 +652,17 @@ export class DerivedPackageReader {
 
 		let manifest: PackageManifest;
 		try {
-			manifest = derivePackage(inventory, header, {
-				credential: this.credentialExtractor,
-				dataTable: this.dataTableExtractor,
-				variable: this.variableExtractor,
-				tag: this.tagExtractor,
-			});
+			manifest = derivePackage(
+				inventory,
+				header,
+				{
+					credential: this.credentialExtractor,
+					dataTable: this.dataTableExtractor,
+					variable: this.variableExtractor,
+					tag: this.tagExtractor,
+				},
+				committedNames(wire),
+			);
 		} catch (cause) {
 			// The entity schemas are looser than the manifest schema, for example a node
 			// credential with an empty type key passes `workflow.json` but not the requirement row.

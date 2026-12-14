@@ -33,14 +33,16 @@ export type ApplyDependencyFacts = {
 	 */
 	unusableCredentials: ReadonlyMap<string, CredentialUsageScope>;
 	/**
-	 * The names on this instance of the credentials that the user can read, of those that the plan
-	 * did not resolve or that a workflow references with two types. A workflow file holds no
-	 * credential name, so a credential without a file on the branch takes this name.
+	 * The names of the credentials that a workflow file cannot name, so a credential without a file
+	 * on the branch takes this name. The name on this instance comes first, when the user can read
+	 * the credential and the plan did not resolve it or a workflow references it with two types.
+	 * Otherwise the name that the exporting instance committed in `manifest.json`.
 	 */
 	credentialNames: ReadonlyMap<string, string>;
 	/**
-	 * The names on this instance of the referenced workflows that the user can read. A workflow
-	 * without a file on the branch takes this name.
+	 * The names of the referenced workflows, for a workflow without a file on the branch. The name on
+	 * this instance comes first, when the user can read the workflow. Otherwise the name that the
+	 * exporting instance committed in `manifest.json`.
 	 */
 	workflowNames: ReadonlyMap<string, string>;
 	/** The workflows that the Apply imports. The branch gives their state after the Apply. */

@@ -290,8 +290,7 @@ test.describe(
 			await test.step('list the missing workflow on the Issues tab', async () => {
 				await expect(preview.getIssuesTab()).toHaveText(/Issues\s*1$/);
 				await preview.getIssuesTab().click();
-				// The branch and this instance do not hold the workflow, so the row shows its id.
-				await expect(preview.getIssueRow(subWorkflow.id)).toContainText('No access');
+				await expect(preview.getIssueRow(subWorkflow.name)).toContainText('No access');
 			});
 
 			await test.step('keep the workflow that calls it selectable', async () => {
@@ -315,7 +314,7 @@ test.describe(
 					"1 workflow can't be published because its dependency doesn't exist here.",
 				);
 				await expect(preview.getUnresolvedSummary(dialog)).toContainText(
-					`Missing ${subWorkflow.id}.`,
+					`Missing ${subWorkflow.name}.`,
 				);
 				const apply = n8n.page.waitForResponse(
 					(response) =>

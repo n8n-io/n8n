@@ -2,6 +2,7 @@
 // Older imports of internal files are legacy: move them here when you change them.
 export { FORMAT_VERSION, MANIFEST_FILE } from './spec/constants';
 export type { PackageManifest } from './spec/manifest.schema';
+export type { PackageRequirements } from './spec/requirements.schema';
 export { PackageImportConfig } from './n8n-packages.config';
 export {
 	PackageDirectoryInventoryReader,

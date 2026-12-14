@@ -3349,12 +3349,12 @@ describe('Missing dependencies of an Apply', () => {
 		const check = await expectBlocked(owner, workflow);
 
 		expect(check).toMatchObject({ missingBindings: [], accessRequirements: [], conflicts: [] });
-		// No file and no credential on this instance gives the name.
+		// No file and no credential on this instance names it, so the committed manifest does.
 		expect(check.missingDependencies).toEqual([
 			{
 				kind: 'credential',
 				id: credential.id,
-				name: credential.id,
+				name: credential.name,
 				credentialType: 'httpHeaderAuth',
 				group: 'outside-access',
 				reason: 'not-on-branch',
@@ -3617,11 +3617,11 @@ describe('Missing dependencies of an Apply', () => {
 		await apply([helper.id]);
 		expect(await workflows.existsBy({ id: helper.id })).toBe(false);
 		// Now neither this instance nor the branch holds the workflow, for every selection, so the
-		// list names it by its id.
+		// list names it by its name in the committed manifest.
 		expect((await loadApplyPreview(alpha.id)).check.missingDependencies).toEqual([
 			{
 				...entry,
-				name: helper.id,
+				name: 'Helper',
 				group: 'outside-access',
 				reason: 'not-on-branch',
 				accessible: false,
@@ -3629,7 +3629,7 @@ describe('Missing dependencies of an Apply', () => {
 		]);
 	});
 
-	it('names a called workflow that neither side holds by its name on this instance, only for a user who can read it', async () => {
+	it('names a called workflow that neither side holds by its name on this instance for a user who can read it, else by its committed name', async () => {
 		const helper = await createWorkflow(
 			{ name: 'Helper', nodes: [], connections: {}, settings: { callerPolicy: 'any' } },
 			beta,
@@ -3642,13 +3642,14 @@ describe('Missing dependencies of an Apply', () => {
 				),
 		);
 		await removeFromBranch(helper.id);
+		await Container.get(WorkflowRepository).update(helper.id, { name: 'Helper renamed' });
 		const helperRow = async (user?: User) =>
 			(await loadApplyPreview(alpha.id, user)).resources.find(
 				({ key }) => key === `workflow:${helper.id}`,
 			);
 
-		expect(await helperRow()).toMatchObject({ name: 'Helper', change: 'unchanged' });
-		expect(await helperRow(await createAlphaApplier())).toMatchObject({ name: helper.id });
+		expect(await helperRow()).toMatchObject({ name: 'Helper renamed', change: 'unchanged' });
+		expect(await helperRow(await createAlphaApplier())).toMatchObject({ name: 'Helper' });
 	});
 
 	it('lists a sub-workflow that this instance archives, and changes the preview revision with the list', async () => {
@@ -3943,25 +3944,6 @@ describe('Missing dependencies of an Apply', () => {
 
 	const headerCredentialData = { name: 'X-Token', value: 'secret' };
 
-	/**
-	 * The nodes after an Apply that keeps a credential that the branch and this instance lack. The
-	 * node keeps the id, and the id is also its name, because no file names the credential.
-	 */
-	const withCredentialNamedById = (nodes: INode[]) =>
-		nodes.map((node) =>
-			node.credentials
-				? {
-						...node,
-						credentials: Object.fromEntries(
-							Object.entries(node.credentials).map(([type, details]) => [
-								type,
-								{ ...details, name: details.id },
-							]),
-						),
-					}
-				: node,
-		);
-
 	/** A credential of the personal project of the owner. The branch holds it without an owner project. */
 	async function savePersonalCredential(name: string) {
 		return await saveCredential(
@@ -4027,8 +4009,8 @@ describe('Missing dependencies of an Apply', () => {
 				{
 					kind: 'credential',
 					id: credential.id,
-					// Only a credential file on the branch gives the name of a deleted credential.
-					name: reason === 'not-on-branch' ? credential.id : credential.name,
+					// A credential file on the branch or the committed manifest names it.
+					name: credential.name,
 					credentialType: 'httpHeaderAuth',
 					group: 'outside-access',
 					reason,
@@ -4041,9 +4023,7 @@ describe('Missing dependencies of an Apply', () => {
 			expect(applied.counts.credentials).toEqual({ matched: 0, stubbed: 0, updated: 0 });
 			// Each node keeps the reference of the branch, and no project gets a credential.
 			for (const authored of [updated, created]) {
-				expect((await landed(authored)).nodes).toEqual(
-					reason === 'not-on-branch' ? withCredentialNamedById(authored.nodes) : authored.nodes,
-				);
+				expect((await landed(authored)).nodes).toEqual(authored.nodes);
 			}
 			expect(await credentialRows()).toEqual(rows);
 			// No result names the project that owns the credential.
@@ -4308,7 +4288,7 @@ describe('Missing dependencies of an Apply', () => {
 
 		assert(applied.status === 'applied', JSON.stringify(applied));
 		expect(applied.warnings).toEqual([]);
-		expect((await landed(workflow)).nodes).toEqual(withCredentialNamedById(workflow.nodes));
+		expect((await landed(workflow)).nodes).toEqual(workflow.nodes);
 		expect(await credentialRows()).toEqual(rows);
 	});
 
@@ -4359,7 +4339,7 @@ describe('Missing dependencies of an Apply', () => {
 			failed: 0,
 		});
 		const current = await landed(workflow);
-		expect(current.nodes).toEqual(withCredentialNamedById(branchNodes));
+		expect(current.nodes).toEqual(branchNodes);
 		// The Apply saved a new version, and the published one stays live.
 		expect(current.versionId).not.toBe(workflow.versionId);
 		expect(current).toMatchObject({ active: true, activeVersionId: workflow.activeVersionId });
@@ -4428,7 +4408,7 @@ describe('Missing dependencies of an Apply', () => {
 		const missing = {
 			kind: 'credential',
 			id: credential.id,
-			name: credential.id,
+			name: credential.name,
 			credentialType: 'httpHeaderAuth',
 			group: 'outside-access',
 			reason: 'not-on-branch',
@@ -4475,7 +4455,7 @@ describe('Missing dependencies of an Apply', () => {
 		expect(applied.counts.projects.deleted).toBe(1);
 		expect(applied.counts.credentials).toEqual({ matched: 0, stubbed: 0, updated: 0 });
 		expect(await projectRepository.findOneBy({ id: targetOnly.id })).toBeNull();
-		expect((await landed(workflow)).nodes).toEqual(withCredentialNamedById(workflow.nodes));
+		expect((await landed(workflow)).nodes).toEqual(workflow.nodes);
 		expect(await credentialRows()).toEqual(rows);
 	});
 });
