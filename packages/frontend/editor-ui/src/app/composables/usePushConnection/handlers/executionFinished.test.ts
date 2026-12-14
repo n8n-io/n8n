@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { flushPromises } from '@vue/test-utils';
 import { mock } from 'vitest-mock-extended';
 import {
 	continueEvaluationLoop,
@@ -39,8 +40,10 @@ import { useReadyToRunStore } from '@/features/workflows/readyToRun/stores/ready
 import { useBuilderStore } from '@/features/ai/assistant/builder.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import { usePostHog } from '@/app/stores/posthog.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRunWorkflow } from '@/app/composables/useRunWorkflow';
+import { IN_PROGRESS_EXECUTION_ID } from '@/app/constants/placeholders';
 import type { PushHandlerOptions } from './types';
 
 // Instantiates a store that derives the workflow id from the route. These tests run
@@ -64,6 +67,7 @@ vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({
 		showMessage: mockShowMessage,
 	}),
+	isDroppedNotification: () => false,
 }));
 
 const mockShowPolicyViolationToast = vi.hoisted(() => vi.fn());
@@ -86,6 +90,10 @@ vi.mock('@/app/composables/useRunWorkflow', () => ({
 	})),
 }));
 
+vi.mock('@/features/ai/assistant/assistant.api', () => ({
+	getGatewayUsage: vi.fn(async () => ({ entries: [], total: 0 })),
+}));
+
 // Workflow error nudge
 const nudge = vi.hoisted(() => ({
 	dismiss: vi.fn(),
@@ -100,16 +108,16 @@ vi.mock('@/features/ai/instanceAi/workflowErrorNudge/composables/useWorkflowErro
 	useWorkflowErrorNudge: () => ({ triggerOnWorkflowError: nudge.trigger }),
 }));
 
+function stubWorkflowNodes(nodes: INodeUi[]) {
+	vi.spyOn(useWorkflowDocumentStore(documentId), 'getSnapshot').mockReturnValue({
+		nodes,
+	} as IWorkflowDb);
+}
+
 describe('refreshWalletAfterBilledRun()', () => {
 	beforeEach(() => {
 		setActivePinia(createTestingPinia());
 	});
-
-	function stubSnapshotNodes(nodes: INodeUi[]) {
-		vi.spyOn(useWorkflowDocumentStore(documentId), 'getSnapshot').mockReturnValue({
-			nodes,
-		} as IWorkflowDb);
-	}
 
 	it('does nothing when the AI gateway is disabled', () => {
 		const settingsStore = mockedStore(useSettingsStore);
@@ -126,7 +134,7 @@ describe('refreshWalletAfterBilledRun()', () => {
 		settingsStore.isAiGatewayEnabled = true;
 		const aiGatewayStore = mockedStore(useAiGatewayStore);
 		aiGatewayStore.hasGatewayManagedCredential.mockReturnValue(false);
-		stubSnapshotNodes([mock<INodeUi>()]);
+		stubWorkflowNodes([mock<INodeUi>({ disabled: false })]);
 
 		refreshWalletAfterBilledRun(documentId);
 
@@ -138,7 +146,7 @@ describe('refreshWalletAfterBilledRun()', () => {
 		settingsStore.isAiGatewayEnabled = true;
 		const aiGatewayStore = mockedStore(useAiGatewayStore);
 		aiGatewayStore.hasGatewayManagedCredential.mockReturnValue(true);
-		stubSnapshotNodes([mock<INodeUi>()]);
+		stubWorkflowNodes([mock<INodeUi>({ disabled: false })]);
 
 		refreshWalletAfterBilledRun(documentId);
 
@@ -711,6 +719,65 @@ describe('executionFinished', () => {
 		expect(fetchSpy).toHaveBeenCalledWith('exec-x');
 	});
 
+	it.each(['error', 'success'] as const)(
+		'applies fetched run data when a %s finish arrives while the execution is pending',
+		async (status) => {
+			setActivePinia(createTestingPinia({ stubActions: false }));
+
+			const executionId = 'exec-raced';
+			const nodeName = 'Break pairedItem chain';
+			const workflowExecutionStateStore = useWorkflowExecutionStateStore(documentId);
+			workflowExecutionStateStore.setWorkflowExecutionData({
+				id: IN_PROGRESS_EXECUTION_ID,
+				workflowId: '1',
+				finished: false,
+				mode: 'manual',
+				status: 'running',
+				startedAt: new Date(),
+				createdAt: new Date(),
+				workflowData: mock<IWorkflowDb>({ id: '1', nodes: [], connections: {} }),
+				data: createRunExecutionData({ resultData: { runData: {} } }),
+			});
+			expect(workflowExecutionStateStore.activeExecutionId).toBeNull();
+
+			const runData = {
+				[nodeName]: [
+					{
+						executionStatus: 'success' as const,
+						executionTime: 0,
+						startTime: 0,
+						executionIndex: 0,
+						source: [],
+						data: { main: [[{ json: { a: 1 } }, { json: { a: 2 } }]] },
+					},
+				],
+			};
+			vi.spyOn(useWorkflowsStore(), 'fetchExecutionDataById').mockResolvedValue({
+				id: executionId,
+				workflowId: '1',
+				finished: true,
+				mode: 'manual',
+				status,
+				startedAt: new Date(),
+				createdAt: new Date(),
+				workflowData: mock<IWorkflowDb>({ id: '1', nodes: [], connections: {} }),
+				data: createRunExecutionData({ resultData: { runData } }),
+			});
+
+			await executionFinished(
+				{ type: 'executionFinished', data: { executionId, workflowId: '1', status } },
+				opts,
+			);
+
+			expect(workflowExecutionStateStore.activeExecutionId).toBeUndefined();
+			expect(workflowExecutionStateStore.displayedExecutionId).toBe(executionId);
+			expect(
+				useExecutionDataStore(createExecutionDataId(executionId)).getExecutionSnapshot()?.data
+					?.resultData.runData[nodeName][0].data?.main[0],
+			).toHaveLength(2);
+		},
+	);
+
 	it('keeps fetched execution pin data available after a live execution finishes', async () => {
 		setActivePinia(createTestingPinia({ stubActions: false }));
 
@@ -1199,3 +1266,87 @@ describe('workflow error nudge', () => {
 	});
 });
 // EOF Experiment cleanup
+
+describe('low Gateway credits balance toast', () => {
+	beforeEach(() => {
+		setActivePinia(createTestingPinia());
+		vi.clearAllMocks();
+	});
+
+	function setUpBilledRun({ balanceAfterRun }: { balanceAfterRun: number }) {
+		vi.spyOn(
+			useWorkflowExecutionStateStore(documentId),
+			'activeExecutionId',
+			'get',
+		).mockReturnValue('exec-1');
+		vi.spyOn(useWorkflowsStore(), 'fetchExecutionDataById').mockResolvedValue(null);
+		stubWorkflowNodes([mock<INodeUi>({ disabled: false })]);
+		mockedStore(useSettingsStore).isAiGatewayEnabled = true;
+		const aiGatewayStore = mockedStore(useAiGatewayStore);
+		aiGatewayStore.hasGatewayManagedCredential.mockReturnValue(true);
+		aiGatewayStore.fetchWallet.mockImplementation(async () => {
+			aiGatewayStore.balance = balanceAfterRun;
+		});
+		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
+	}
+
+	function finish(options: Partial<PushHandlerOptions> = {}) {
+		return executionFinished(
+			{
+				type: 'executionFinished',
+				data: { executionId: 'exec-1', workflowId: '1', status: 'success' },
+			},
+			{ ...opts, ...options },
+		);
+	}
+
+	it('replaces the success toast with the top-up toast when a billed run leaves less than $0.50', async () => {
+		setUpBilledRun({ balanceAfterRun: 0.3 });
+		const successToast = { close: vi.fn() };
+		mockShowMessage.mockReturnValueOnce(successToast).mockReturnValue({ close: vi.fn() });
+
+		await finish();
+		await flushPromises();
+
+		expect(mockShowMessage).toHaveBeenNthCalledWith(
+			1,
+			expect.objectContaining({ type: 'success' }),
+		);
+		expect(mockShowMessage).toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'warning', title: 'Running low on Gateway credits' }),
+		);
+		expect(successToast.close).toHaveBeenCalled();
+	});
+
+	it('keeps the success toast when the balance is not low', async () => {
+		setUpBilledRun({ balanceAfterRun: 8 });
+		const successToast = { close: vi.fn() };
+		mockShowMessage.mockReturnValueOnce(successToast);
+
+		await finish();
+		await flushPromises();
+
+		expect(successToast.close).not.toHaveBeenCalled();
+	});
+
+	it('does not show the top-up toast when the Gateway credential is on a disabled node', async () => {
+		setUpBilledRun({ balanceAfterRun: 0.3 });
+		stubWorkflowNodes([mock<INodeUi>({ disabled: true })]);
+
+		await finish();
+		await flushPromises();
+
+		expect(mockShowMessage).not.toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Running low on Gateway credits' }),
+		);
+	});
+
+	it('does not show the top-up toast when success toasts are suppressed', async () => {
+		setUpBilledRun({ balanceAfterRun: 0.3 });
+
+		await finish({ suppressExecutionSuccessToasts: true });
+		await flushPromises();
+
+		expect(mockShowMessage).not.toHaveBeenCalled();
+	});
+});

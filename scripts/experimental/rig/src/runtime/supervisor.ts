@@ -3,7 +3,7 @@ import { closeSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { sleep } from '@n8n/utils/sleep';
 import pc from 'picocolors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { RigEnv } from '../environment';
 import { RigError } from '../errors';

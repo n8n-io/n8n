@@ -1,7 +1,7 @@
 import { BufferWindowMemory } from '@langchain/classic/memory';
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import type { Tool } from '@langchain/core/tools';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 
 import {

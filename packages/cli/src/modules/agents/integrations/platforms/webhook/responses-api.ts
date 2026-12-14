@@ -2,7 +2,7 @@ import { APPROVAL_RESUME_SCHEMA, type ApprovalSuspendPayload } from '@n8n/agents
 import { UnprocessableRequestError } from '@n8n/errors';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /**
  * The subset of the OpenAI Responses API that the webhook channel speaks: one
