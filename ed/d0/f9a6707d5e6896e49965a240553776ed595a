@@ -1,0 +1,14 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentTriggersList.vue
+  h_23d60aac2fe72e 189,272,375-379,443,447,451
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "edd0f9a6707d5e6896e49965a240553776ed595a",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
