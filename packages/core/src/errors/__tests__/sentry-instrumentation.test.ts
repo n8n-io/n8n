@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 
-describe('Sentry instrumentation overrides', () => {
+describe('Sentry instrumentation', () => {
 	it('should construct and set up the Knex and Mongoose integrations', () => {
 		// Use Node's real module loader and isolate the process-wide instrumentation hooks from Jest.
 		expect(() =>

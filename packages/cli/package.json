@@ -114,7 +114,7 @@
     "@n8n/utils": "workspace:*",
     "@n8n_io/ai-assistant-sdk": "catalog:",
     "@n8n_io/license-sdk": "3.0.0",
-    "@opentelemetry/api": "^1.9.0",
+    "@opentelemetry/api": "1.9.1",
     "@parcel/watcher": "^2.5.1",
     "@rudderstack/rudder-sdk-node": "3.0.5",
     "@sentry/node": "catalog:",
