@@ -13,7 +13,6 @@ export type InputNumberProps = Omit<NumberFieldRootProps, 'formatOptions'> & {
 	controls?: boolean;
 	controlsPosition?: InputNumberControlsPosition;
 	placeholder?: string;
-	/** Aligns the value and the placeholder. `end` also uses tabular digits. Default: 'start'. */
 	align?: InputNumberAlign;
 };
 
