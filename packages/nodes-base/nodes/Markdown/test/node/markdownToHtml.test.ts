@@ -54,6 +54,16 @@ describe('convertMarkdownToHtml', () => {
 		).toBe(`<p>Visit <a href="${href}">${url}</a>! today</p>`);
 	});
 
+	it('excludes only the final punctuation mark as Showdown did', () => {
+		const html = convertMarkdownToHtml('See https://example.com/path?!', {
+			simplifiedAutoLink: true,
+			excludeTrailingPunctuationFromURLs: true,
+		});
+		expect(html).toBe(
+			'<p>See <a href="https://example.com/path?">https://example.com/path?</a>!</p>',
+		);
+	});
+
 	it('preserves underscores in automatic links and email addresses', () => {
 		const input = 'www.example.com/a_b_c and a_b_c@example.com';
 		const paragraph =

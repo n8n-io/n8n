@@ -207,6 +207,19 @@ describe('readRepositoryArchive', () => {
 			expect([...archive.files.keys()]).toEqual(['skills/a/SKILL.md']);
 		});
 
+		it('rejects excessive expansion even outside the selected folder', async () => {
+			const archive = archiveOf({
+				'other/file.txt': 'x'.repeat(10 * 1024 * 1024),
+				'skills/a/SKILL.md': 'a',
+			});
+			await expect(
+				readRepositoryArchive(streamOf(archive), { root: 'skills' }),
+			).rejects.toMatchObject({
+				reason: 'unreachable',
+				message: 'GitHub sent an archive that n8n cannot read.',
+			});
+		});
+
 		it('counts only the files under the folder toward the limits', async () => {
 			const limits = { ...DEFAULT_ARCHIVE_LIMITS, maxEntries: 5, maxUncompressedBytes: 100 };
 			const files = {

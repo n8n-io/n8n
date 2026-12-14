@@ -7,6 +7,7 @@ import type { PackageManifest } from '../../spec/manifest.schema';
 export interface UnpackedEntry {
 	name: string;
 	type: string;
+	mtime: Date | undefined;
 	content: Buffer;
 }
 
@@ -24,6 +25,7 @@ export async function unpackTar(buffer: Buffer): Promise<UnpackedEntry[]> {
 		result.push({
 			name: entry.path,
 			type: entry.type,
+			mtime: entry.mtime,
 			content: Buffer.from(await entry.bytes()),
 		});
 	}

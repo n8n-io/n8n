@@ -59,6 +59,14 @@ describe('boundedUntar', () => {
 		expect(result['sub/b.txt'].toString()).toBe('world!!');
 	});
 
+	it('rejects a bad header after a valid file instead of returning partial output', async () => {
+		const invalid = tarHeader('second.txt', 0);
+		invalid[0] ^= 1; // Change the name without updating the checksum.
+		const archive = Buffer.concat([tarHeader('first.txt', 0), invalid, Buffer.alloc(1024)]);
+
+		await expect(boundedUntar(archive, 1024, 10)).rejects.toThrow(/checksum/i);
+	});
+
 	it('should auto-detect and extract a gzip-compressed tar', async () => {
 		const archive = Buffer.from(fflate.gzipSync(createTar({ 'a.txt': { content: 'hello' } })));
 
@@ -139,9 +147,10 @@ describe('boundedUntar', () => {
 	it('should handle an empty tar archive', async () => {
 		const archive = createTar({});
 
-		const result = await boundedUntar(archive, 1024, 100);
-
-		expect(Object.keys(result)).toHaveLength(0);
+		await expect(boundedUntar(archive, 1024, 100)).resolves.toEqual({});
+		await expect(boundedUntar(Buffer.from(fflate.gzipSync(archive)), 1024, 100)).resolves.toEqual(
+			{},
+		);
 	});
 
 	it('should accept entries at the exact entry-count and size limits', async () => {

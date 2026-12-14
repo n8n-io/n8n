@@ -44,7 +44,14 @@ export async function boundedUntar(
 	let totalSize = 0;
 
 	try {
-		for await (const entry of entries(data)) {
+		const archive = entries(data, {
+			onwarn(code, message, details) {
+				// tar 8 also warns at end of input for an empty archive, which this node accepts.
+				if (code === 'TAR_BAD_ARCHIVE' && !('header' in details) && entryCount === 0) return;
+				throw new UserError(message);
+			},
+		});
+		for await (const entry of archive) {
 			// Only surface regular files, mirroring how the zip path skips directories.
 			if (entry.type !== 'File' && entry.type !== 'OldFile' && entry.type !== 'ContiguousFile') {
 				continue;

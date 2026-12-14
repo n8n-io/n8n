@@ -1,35 +1,5 @@
-import type { Readable } from 'node:stream';
-import { entries as readTarEntries } from 'tar';
-
+import { streamToBuffer, unpackTar } from '../../__tests__/utils/tar-support';
 import { TarPackageWriter } from '../tar/tar-package-writer';
-
-async function streamToBuffer(stream: Readable): Promise<Buffer> {
-	const chunks: Buffer[] = [];
-	for await (const chunk of stream) {
-		chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as ArrayBuffer));
-	}
-	return Buffer.concat(chunks);
-}
-
-interface UnpackedEntry {
-	name: string;
-	type: string;
-	mtime: Date | undefined;
-	content: Buffer;
-}
-
-async function unpackTar(buffer: Buffer): Promise<UnpackedEntry[]> {
-	const result: UnpackedEntry[] = [];
-	for await (const entry of readTarEntries(buffer, { maxDecompressionRatio: Infinity })) {
-		result.push({
-			name: entry.path,
-			type: entry.type,
-			mtime: entry.mtime,
-			content: Buffer.from(await entry.bytes()),
-		});
-	}
-	return result;
-}
 
 describe('TarPackageWriter', () => {
 	it('emits manifest.json as the first entry regardless of write order', async () => {
