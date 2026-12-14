@@ -179,7 +179,7 @@ it.each([
 			view.getByText(
 				mcpEnabled && skillsEnabled
 					? /Connect your external agent/
-					: /enable instance-level MCP and Skills in Settings/,
+					: /check that MCP access and Skills are both on/,
 			),
 		).toBeVisible();
 		await waitFor(() => expect(view.getByTestId('skill-catalog-add')).toBeEnabled());

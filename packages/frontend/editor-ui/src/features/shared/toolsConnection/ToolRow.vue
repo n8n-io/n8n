@@ -258,6 +258,7 @@ function handleConnect() {
 			<component
 				:is="isRowNavigable ? 'button' : 'div'"
 				ref="mainActionRef"
+				:tabindex="item.kind === 'skill' && item.previewDisabled ? -1 : undefined"
 				:type="isRowNavigable ? 'button' : undefined"
 				:class="[$style.mainAction, { [$style.mainActionStatic]: !isRowNavigable }]"
 				:disabled="isRowNavigable ? isDisabled || item.status === 'connecting' : undefined"

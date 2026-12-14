@@ -158,8 +158,8 @@ not against a missing user decision. An imported skill starts with
 add an MCP source action that takes a skill with a warning or accepts an update:
 those need a review by a person, in the Skills UI.
 
-All three surfaces (Skills UI, MCP, n8n Assistant) require Skill Sync.
-Instance MCP also requires direct access to skills.
+Only source features require Skill Sync. The Skills page and core skill tools do not.
+Instance MCP requires direct access to skills for both core and source tools.
 
 ## Gates
 

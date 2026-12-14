@@ -255,15 +255,19 @@ describe('ToolRow', () => {
 			expect(getAllByRole('button')).toEqual([getByTestId('tools-connection-row-main')]);
 		});
 
-		it('moves focus to the row when a focused add button turns into added', async () => {
-			const { getByTestId, rerender } = renderSkill(skill);
+		it.each([true, false])(
+			'moves focus to the skill row after Add (previewDisabled: %s)',
+			async (previewDisabled) => {
+				const item = { ...skill, previewDisabled };
+				const { getByTestId, rerender } = renderSkill(item);
 
-			getByTestId('tools-connection-row-attach').focus();
-			await userEvent.keyboard('{Enter}');
-			await rerender({ item: { ...skill, attached: true } });
+				getByTestId('tools-connection-row-attach').focus();
+				await userEvent.keyboard('{Enter}');
+				await rerender({ item: { ...item, attached: true } });
 
-			await waitFor(() => expect(getByTestId('tools-connection-row-main')).toHaveFocus());
-		});
+				await waitFor(() => expect(getByTestId('tools-connection-row-main')).toHaveFocus());
+			},
+		);
 
 		it('leaves focus alone when the add button did not have it', async () => {
 			const { getByTestId, rerender } = renderSkill(skill);

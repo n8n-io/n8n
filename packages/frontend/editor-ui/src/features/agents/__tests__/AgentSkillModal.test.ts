@@ -98,7 +98,7 @@ vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
 					{{ createAction.label }}
 				</button>
 				<button
-					v-for="category in categories"
+					v-for="category in createAction ? categories : []"
 					:key="category"
 					:data-testid="'agent-skill-picker-create-' + category"
 					@click="$emit('create', category)"

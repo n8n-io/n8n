@@ -124,6 +124,12 @@ describe('ContextModule routes', () => {
 
 		test.each<{ agentsActive: boolean; moduleSettings: FrontendModuleSettings }>([
 			{ agentsActive: true, moduleSettings: allConsumersOff },
+			{
+				agentsActive: false,
+				moduleSettings: {
+					mcp: { mcpAccessEnabled: true, skillsEnabled: true },
+				} as FrontendModuleSettings,
+			},
 			{ agentsActive: true, moduleSettings: {} },
 			{
 				agentsActive: true,
