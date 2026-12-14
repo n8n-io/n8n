@@ -50,7 +50,7 @@ import FirstWorkflowConnectCard from './FirstWorkflowConnectCard.vue';
 import FirstWorkflowMessage from './FirstWorkflowMessage.vue';
 import FirstWorkflowPublished from './FirstWorkflowPublished.vue';
 import FirstWorkflowSlackKindCard from './FirstWorkflowSlackKindCard.vue';
-import FirstWorkflowQuestionCard from './FirstWorkflowQuestionCard.vue';
+import FirstWorkflowQuestions from './FirstWorkflowQuestions.vue';
 import FirstWorkflowTopBar from './FirstWorkflowTopBar.vue';
 
 type FlowStage = 'questions' | 'connect' | 'slackKind' | 'slackTarget' | 'test' | 'live';
@@ -153,19 +153,14 @@ function say(role: ChatMessage['role'], text: string) {
 	flowMessages.value.push({ role, text });
 }
 
-const canGoBack = computed(() => questionIndex.value > 0);
-const canGoForward = computed(
-	() =>
-		questionIndex.value < QUESTION_IDS.length - 1 &&
-		answers.value[currentQuestion.value] !== undefined,
-);
+// The user can go back to any answered question, and to the first one that has no answer yet.
+const reachableQuestion = computed(() => {
+	const firstOpen = QUESTION_IDS.findIndex((id) => answers.value[id] === undefined);
+	return firstOpen === -1 ? QUESTION_IDS.length - 1 : firstOpen;
+});
 
-function goBack() {
-	if (canGoBack.value) questionIndex.value--;
-}
-
-function goForward() {
-	if (canGoForward.value) questionIndex.value++;
+function visitQuestion(index: number) {
+	if (index <= reachableQuestion.value) questionIndex.value = index;
 }
 
 onMounted(async () => {
@@ -338,20 +333,16 @@ function transcriptFor(answer: QuestionAnswer): Array<Pick<ChatMessage, 'role' |
 	}
 }
 
-// While the user answers, the conversation follows the question on screen: stepping back hides the
-// later answers, and stepping forward shows them again. After the last answer it has all of them
-// and what the flow said next.
+// The chat opens after the questions. It starts with the answers, and goes on with what the flow
+// said next.
 const conversation = computed<ChatMessage[]>(() => {
-	const isAnswering = stage.value === 'questions';
-	const answeredQuestions = QUESTION_IDS.slice(0, isAnswering ? questionIndex.value : undefined);
-
 	const messages: Array<Pick<ChatMessage, 'role' | 'text'>> = [
 		{ role: 'assistant', text: i18n.baseText('experiments.forceFirstWorkflow.chat.intro') },
-		...answeredQuestions.flatMap((id) => {
+		...QUESTION_IDS.flatMap((id) => {
 			const answer = answers.value[id];
 			return answer ? transcriptFor(answer) : [];
 		}),
-		...(isAnswering ? [] : flowMessages.value),
+		...flowMessages.value,
 	];
 
 	return messages.map((message, id) => ({ id, ...message }));
@@ -382,12 +373,14 @@ async function onAnswer(answer: QuestionAnswer) {
 		digestOptions.value.mailboxCredential = undefined;
 	}
 
-	const isLastQuestion = questionIndex.value === QUESTION_IDS.length - 1;
-	// The next question shows right away. The canvas catches up as soon as the save is done.
-	if (!isLastQuestion) questionIndex.value++;
+	// The canvas is not on screen while the user answers. The last answer builds the whole workflow.
+	if (questionIndex.value < QUESTION_IDS.length - 1) {
+		questionIndex.value++;
+		return;
+	}
 
 	await syncCanvas();
-	if (isLastQuestion) askToConnectMailbox();
+	askToConnectMailbox();
 }
 
 const providerLabel = () => labelOf(PROVIDER_OPTIONS, digestOptions.value.provider);
@@ -661,6 +654,8 @@ async function goBackFromStep() {
 	// Every step of the first workflow goes back to the last question.
 	flowMessages.value = [];
 	questionIndex.value = QUESTION_IDS.length - 1;
+	// The canvas goes away with the chat. It loads again, and shows the latest nodes, on the way back.
+	isCanvasLoaded.value = false;
 	stage.value = 'questions';
 }
 
@@ -733,7 +728,27 @@ async function onPublished() {
 			@skip="skip"
 		/>
 
-		<div :class="$style.body">
+		<main v-if="stage === 'questions'" :class="$style.questions">
+			<header :class="$style.intro">
+				<N8nText color="text-light" bold>
+					{{ i18n.baseText('experiments.forceFirstWorkflow.welcome') }}
+				</N8nText>
+				<N8nText tag="h1" size="xlarge" bold>
+					{{ i18n.baseText('experiments.forceFirstWorkflow.headline') }}
+				</N8nText>
+			</header>
+
+			<FirstWorkflowQuestions
+				:key="currentQuestion"
+				:question-id="currentQuestion"
+				:answers="answers"
+				:reachable="reachableQuestion"
+				@answer="onAnswer"
+				@visit="visitQuestion"
+			/>
+		</main>
+
+		<div v-else :class="$style.body">
 			<section :class="$style.chat" data-test-id="first-workflow-chat">
 				<!-- Reversed, so the conversation sits at the bottom and stays scrolled to its end. -->
 				<div :class="$style.scroll">
@@ -754,19 +769,8 @@ async function onPublished() {
 							:text="message.text"
 						/>
 
-						<FirstWorkflowQuestionCard
-							v-if="stage === 'questions'"
-							:key="currentQuestion"
-							:question-id="currentQuestion"
-							:answer="answers[currentQuestion]"
-							:can-go-back="canGoBack"
-							:can-go-forward="canGoForward"
-							@answer="onAnswer"
-							@back="goBack"
-							@forward="goForward"
-						/>
 						<FirstWorkflowConnectCard
-							v-else-if="stage === 'connect'"
+							v-if="stage === 'connect'"
 							:service="connectService"
 							:is-connecting="isConnecting"
 							:has-failed="hasConnectFailed"
@@ -858,6 +862,26 @@ async function onPublished() {
 	display: flex;
 	flex: 1;
 	min-height: 0;
+}
+
+.questions {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--spacing--lg);
+	min-height: 0;
+	padding: var(--spacing--lg) var(--spacing--sm);
+	overflow-y: auto;
+}
+
+.intro {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--spacing--2xs);
+	text-align: center;
 }
 
 .chat {
