@@ -1,0 +1,25 @@
+packages/@n8n/instance-ai/src/skills/__tests__/context-cue-phases.test.ts
+  s_21ba2d9a9647a9::t_5058d0379a6adf 2,32-37,39-40,55-60,62-64,66-69,71,74,76,81,85,88,92-93,96-102,104-106,110,113-118,122-127,131,133-134,138,141-147,151,153-184
+packages/@n8n/agents/src/context-cues/__tests__/provider.test.ts
+  s_21ba2d9a9647a9::t_0d6072bba20cb3 114-115,120-125,130
+  s_21ba2d9a9647a9::t_ecae3805ce3445 1
+  s_21ba2d9a9647a9::t_61f2905c042b97 126,131-134
+packages/@n8n/instance-ai/src/skills/context-cues/index.ts
+  s_21ba2d9a9647a9::t_3687b6132405a4 113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f434a43643be392a6f14bd82a9e6ac2fbf403d54",
+  "prompts": {},
+  "sessions": {
+    "s_21ba2d9a9647a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "872b51f5-675f-4762-a878-dfecaca50eb9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
