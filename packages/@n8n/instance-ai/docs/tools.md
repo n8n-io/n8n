@@ -418,7 +418,7 @@ the adapter ignored it, so a build could report a project it had not written to.
 `nodeVersionChanges` has one entry for each node whose `typeVersion` changed in a successful save, when the save can compare the two versions (same node type, both versions installed).
 An entry lists the values that did not carry over, the defaults that changed and the values that the model mapped.
 Past the limits, `outcomesOmitted` counts the rows that are not listed.
-`nodeVersionChangesNote` comes with the list. It tells the model not to repeat the list, which the chat shows under the save step, and to name the values that did not carry over.
+`nodeVersionChangesNote` comes with the list. It tells the model not to repeat the list, which the chat shows under the save step, and to name the parameters whose values did not carry over, without their values. For a node with `outcomesOmitted`, the model tells the user to check that node.
 
 **Behavior**: Reads the source file from the runtime workspace, compiles
 TypeScript sources through the sandbox `tsx` runner or parses WorkflowJSON
