@@ -31,7 +31,7 @@ vi.mock('openid-client', async (importOriginal) => {
 	};
 });
 
-import { BadRequestError, ForbiddenError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError, OperationalError } from '@n8n/errors';
 import {
 	SsoTrustedSourceConflictError,
 	TrustedSourceDbStore,
@@ -473,7 +473,7 @@ describe('OidcService', () => {
 
 	describe('trusted source write', () => {
 		let store: Mocked<TrustedSourceDbStore>;
-		const write = { rows: [{ id: 'source-1', issuer: 'https://example.com' }] };
+		const holder = { id: 'source-1', issuer: 'https://example.com' };
 		const oidcSettings = (overrides: Partial<OidcConfigDto> = {}): OidcConfigDto => ({
 			clientId: mockOidcConfig.clientId,
 			clientSecret: mockOidcConfig.clientSecret,
@@ -490,7 +490,7 @@ describe('OidcService', () => {
 			mockInstance(Publisher, { publishCommand: vi.fn() });
 			vi.mocked(client.discovery).mockResolvedValue(configurationWithUserInfo);
 			store = mockInstance(TrustedSourceDbStore);
-			store.saveSsoLogin.mockResolvedValue(write);
+			store.saveSsoLogin.mockResolvedValue(holder);
 		});
 
 		it('writes the source with the discovered issuer', async () => {
@@ -512,30 +512,33 @@ describe('OidcService', () => {
 						}),
 					}),
 				}),
-				expect.anything(),
 			);
-			expect(store.invalidateAfterSsoWrite).toHaveBeenCalledWith(write);
 		});
 
-		it('writes the settings and the method in one transaction, and the source in another', async () => {
-			// Only a transaction callback receives these contexts, so a write that has one ran inside it.
+		it('writes the settings and the method in one transaction, and the source after it commits', async () => {
+			// Only a transaction callback receives this context, so a write that has it ran inside it.
 			const settingsCtx = { trx: {} } as OperationContext;
-			const sourceCtx = { trx: {} } as OperationContext;
-			const runWith =
-				(ctx: OperationContext) =>
-				async (_ctx: OperationContext, fn: (ctx: OperationContext) => Promise<unknown>) =>
-					await fn(ctx);
+			const steps: string[] = [];
 			const run = vi
 				.spyOn(transactionRunner, 'run')
-				.mockImplementationOnce(runWith(settingsCtx))
-				.mockImplementationOnce(runWith(sourceCtx));
+				.mockImplementationOnce(
+					async (_ctx: OperationContext, fn: (ctx: OperationContext) => Promise<unknown>) => {
+						const result = await fn(settingsCtx);
+						steps.push('settings committed');
+						return result;
+					},
+				);
+			store.saveSsoLogin.mockImplementation(async () => {
+				steps.push('source written');
+				return holder;
+			});
 
 			await oidcService.updateConfig(oidcSettings());
 
-			expect(run).toHaveBeenCalledTimes(2);
+			expect(run).toHaveBeenCalledTimes(1);
 			expect(vi.mocked(settingsRepository.upsertByKey).mock.lastCall?.[3]).toBe(settingsCtx);
 			expect(vi.mocked(ssoHelpers.saveAuthenticationMethod).mock.lastCall?.[1]).toBe(settingsCtx);
-			expect(store.saveSsoLogin.mock.lastCall?.[1]).toBe(sourceCtx);
+			expect(steps).toEqual(['settings committed', 'source written']);
 		});
 
 		it('does not write a source when the inbound-auth-core module is not active', async () => {
@@ -546,10 +549,16 @@ describe('OidcService', () => {
 			expect(store.saveSsoLogin).not.toHaveBeenCalled();
 		});
 
-		it('saves the settings and logs the error when the source write fails', async () => {
-			const error = new SsoTrustedSourceConflictError(
-				'the issuer belongs to a built-in n8n trusted source',
-			);
+		it.each([
+			[
+				'a conflict',
+				new SsoTrustedSourceConflictError('the issuer belongs to a built-in n8n trusted source'),
+			],
+			[
+				'a write lock timeout',
+				new OperationalError('Timed out waiting for DbLock 1013 after 10000ms'),
+			],
+		])('saves the settings and logs the source write failure on %s', async (_, error) => {
 			store.saveSsoLogin.mockRejectedValue(error);
 
 			await oidcService.updateConfig(oidcSettings({ clientId: 'another-client' }));
@@ -562,7 +571,6 @@ describe('OidcService', () => {
 			);
 			expect(oidcService.getRedactedConfig().clientId).toBe('another-client');
 			expect(ssoHelpers.applyAuthenticationMethod).toHaveBeenCalledWith('oidc');
-			expect(store.invalidateAfterSsoWrite).not.toHaveBeenCalled();
 			expect(logger.error).toHaveBeenCalledWith(
 				'Could not store the OIDC settings as a trusted source',
 				{ issuer: 'https://example.com', error },
@@ -578,9 +586,7 @@ describe('OidcService', () => {
 
 			expect(store.saveSsoLogin).toHaveBeenCalledWith(
 				expect.objectContaining({ issuer: 'https://example.com', protocol: 'oidc' }),
-				expect.anything(),
 			);
-			expect(store.invalidateAfterSsoWrite).toHaveBeenCalledWith(write);
 		});
 	});
 

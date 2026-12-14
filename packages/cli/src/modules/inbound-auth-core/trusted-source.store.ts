@@ -32,7 +32,7 @@ import {
 	TrustedSourceRepository,
 	type TrustedSourceRowChanges,
 } from './database/repositories/trusted-source.repository';
-import { isUniqueConstraintError, type OperationContext, TransactionRunner } from '@n8n/db';
+import { DbLock, DbLockService, isUniqueConstraintError, type OperationContext } from '@n8n/db';
 import { Time } from '@n8n/constants';
 import { CacheService } from '@n8n/backend-services';
 
@@ -52,8 +52,6 @@ export type SeedSystemSourceOutcome = 'inserted' | 'issuer-updated' | 'unchanged
  * the issuer takes only the `protocol` part of the `sso-login` block, and the surface.
  */
 export type SaveSsoLoginInput = CreateTrustedSourceInput & { protocol: SsoLoginProtocol };
-/** The rows an SSO save wrote: their cache keys are invalidated once the transaction commits. */
-export type SsoSourceWrite = { rows: Array<Pick<TrustedSourceEntity, 'id' | 'issuer'>> };
 
 export class SystemTrustedSourceModificationError extends UserError {
 	constructor(action: 'update' | 'delete') {
@@ -87,6 +85,8 @@ const ALL_KEY = '{trusted-source}:enc:all';
 // Reads are look-aside, so a read that started before a concurrent write can re-cache the old
 // row after the write invalidated it. We accept that; this TTL caps the stale window at 5 minutes.
 const CACHE_TTL = 5 * Time.minutes.toMilliseconds;
+// Admin writes take milliseconds. A write that waits longer for the lock fails instead of hanging.
+const WRITE_LOCK_TIMEOUT_MS = 10 * Time.seconds.toMilliseconds;
 // A run that dies mid-discovery leaves its lease behind; the next run takes it over after this.
 const DISCOVERY_LEASE_SECONDS = 60;
 /** A failed source is retried soon; a healthy one is refreshed on a slow cadence. */
@@ -115,7 +115,7 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		private readonly cipher: Cipher,
 		private readonly cacheService: CacheService,
 		private readonly trustedSourceIdentityRepository: TrustedSourceIdentityRepository,
-		private readonly transactionRunner: TransactionRunner,
+		private readonly dbLockService: DbLockService,
 	) {
 		super();
 	}
@@ -257,7 +257,10 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		const config = migrateToLatest(trustedSourceConfigSchemaFor('admin').parse(input.config), {
 			managedBy: 'admin',
 		});
-		const row = await this.insertAdminRow(input, config, {});
+		// Under the lock, so an SSO save for the same issuer sees this row and merges into it.
+		const row = await this.withWriteLock(
+			async (ctx) => await this.insertAdminRow(input, config, ctx),
+		);
 		await this.invalidateCache(row);
 		return this.toRuntime(row, config);
 	}
@@ -290,37 +293,38 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		input: UpdateTrustedSourceInput,
 		options?: { clearBindings: boolean },
 	): Promise<void> {
-		const row = await this.loadAdminRow(id, 'update');
-		const current = await this.readConfig(row);
-		const ssoLoginOwner = current && holdsSsoLogin(current) ? current : undefined;
-		// The SSO save finds its source by the provider's issuer, so the API cannot move it.
-		if (ssoLoginOwner && input.issuer !== undefined && input.issuer !== row.issuer) {
-			throw new SsoTrustedSourceModificationError('change the issuer of');
-		}
-		const changes: TrustedSourceRowChanges = {};
-		if (input.name !== undefined) changes.name = input.name;
-		if (input.issuer !== undefined) changes.issuer = input.issuer;
-		if (input.config !== undefined) {
-			let config = migrateToLatest(
-				trustedSourceConfigSchemaFor(row.managedBy).parse(input.config),
-				{ managedBy: row.managedBy },
-			);
-			// The SSO settings own these two fields: an API update replaces the rest and keeps them.
-			if (ssoLoginOwner) config = withSsoLoginOf(config, ssoLoginOwner);
-			changes.configVersion = config.version;
-			changes.config = await this.cipher.encryptV2(config);
-		}
-		// A new issuer or config starts from nothing: the old documents must not vouch for it, the
-		// source is due again, and a discovery run that started on the old configuration loses its
-		// lease, so it cannot record its result against the new one.
-		if (input.issuer !== undefined || input.config !== undefined) {
-			changes.metadata = null;
-			changes.status = 'unchecked';
-			changes.lastError = null;
-			changes.discoveryClaimToken = null;
-			changes.discoveryClaimedAt = null;
-		}
-		await this.transactionRunner.run({}, async (ctx) => {
+		// Reads under the lock: an SSO save in between would otherwise get its login part overwritten.
+		const { row, changes } = await this.withWriteLock(async (ctx) => {
+			const row = await this.loadAdminRow(id, 'update', ctx);
+			const current = await this.readConfig(row);
+			const ssoLoginOwner = current && holdsSsoLogin(current) ? current : undefined;
+			// The SSO save finds its source by the provider's issuer, so the API cannot move it.
+			if (ssoLoginOwner && input.issuer !== undefined && input.issuer !== row.issuer) {
+				throw new SsoTrustedSourceModificationError('change the issuer of');
+			}
+			const changes: TrustedSourceRowChanges = {};
+			if (input.name !== undefined) changes.name = input.name;
+			if (input.issuer !== undefined) changes.issuer = input.issuer;
+			if (input.config !== undefined) {
+				let config = migrateToLatest(
+					trustedSourceConfigSchemaFor(row.managedBy).parse(input.config),
+					{ managedBy: row.managedBy },
+				);
+				// The SSO settings own these two fields: an API update replaces the rest and keeps them.
+				if (ssoLoginOwner) config = withSsoLoginOf(config, ssoLoginOwner);
+				changes.configVersion = config.version;
+				changes.config = await this.cipher.encryptV2(config);
+			}
+			// A new issuer or config starts from nothing: the old documents must not vouch for it, the
+			// source is due again, and a discovery run that started on the old configuration loses its
+			// lease, so it cannot record its result against the new one.
+			if (input.issuer !== undefined || input.config !== undefined) {
+				changes.metadata = null;
+				changes.status = 'unchecked';
+				changes.lastError = null;
+				changes.discoveryClaimToken = null;
+				changes.discoveryClaimedAt = null;
+			}
 			if (Object.keys(changes).length > 0) {
 				await this.trustedSourceRepository.updateById(id, changes, ctx);
 			}
@@ -328,6 +332,7 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 			if (options?.clearBindings) {
 				await this.trustedSourceIdentityRepository.clearByTrustedSourceId(id, ctx);
 			}
+			return { row, changes };
 		});
 		await this.invalidateCache(row, changes.issuer);
 	}
@@ -337,10 +342,16 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	 * login cannot: users would lose their sign-in. Returns the id and issuer of the deleted row.
 	 */
 	async delete(id: string): Promise<Pick<TrustedSource, 'id' | 'issuer'>> {
-		const row = await this.loadAdminRow(id, 'delete');
-		const config = await this.readConfig(row);
-		if (config && isSsoLoginEnabled(config)) throw new SsoTrustedSourceModificationError('delete');
-		await this.trustedSourceRepository.deleteById(id, {}); // identities go with it via FK cascade
+		// Checks under the lock: an SSO save in between could turn the login on before the delete.
+		const row = await this.withWriteLock(async (ctx) => {
+			const row = await this.loadAdminRow(id, 'delete', ctx);
+			const config = await this.readConfig(row);
+			if (config && isSsoLoginEnabled(config)) {
+				throw new SsoTrustedSourceModificationError('delete');
+			}
+			await this.trustedSourceRepository.deleteById(id, ctx); // identities go with it via FK cascade
+			return row;
+		});
 		await this.invalidateCache(row);
 		return { id: row.id, issuer: row.issuer };
 	}
@@ -420,10 +431,10 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	 * for another issuer loses that part, and is deleted when it has no surface left. Discovery data
 	 * is kept: the login settings do not change which keys verify.
 	 *
-	 * Runs in the caller's transaction and does not touch the cache: call `invalidateAfterSsoWrite`
-	 * after the commit, or another reader can cache the old rows again.
+	 * Runs under the write lock in a transaction of its own, and clears the cache after the commit.
+	 * Returns the id and issuer of the source that holds the login now.
 	 */
-	async saveSsoLogin(input: SaveSsoLoginInput, ctx: OperationContext): Promise<SsoSourceWrite> {
+	async saveSsoLogin(input: SaveSsoLoginInput): Promise<Pick<TrustedSource, 'id' | 'issuer'>> {
 		const { protocol } = input;
 		const config = migrateToLatest(trustedSourceConfigSchemaFor('admin').parse(input.config), {
 			managedBy: 'admin',
@@ -431,7 +442,23 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		if (!holdsSsoLoginOf(config, protocol)) {
 			throw new UnexpectedError(`The SSO save has no '${protocol}' login settings`);
 		}
-		const written: SsoSourceWrite['rows'] = [];
+		// Under the lock, so a concurrent save or API write cannot work from the rows read here.
+		const written = await this.withWriteLock(
+			async (ctx) => await this.writeSsoLogin(input, config, ctx),
+		);
+		await this.invalidateAfterSsoWrite(written);
+		const holder = written[written.length - 1];
+		return { id: holder.id, issuer: holder.issuer };
+	}
+
+	/** The rows it wrote, the source that holds the login last. */
+	private async writeSsoLogin(
+		input: SaveSsoLoginInput,
+		config: TrustedSourceConfigLatest,
+		ctx: OperationContext,
+	): Promise<Array<Pick<TrustedSourceEntity, 'id' | 'issuer'>>> {
+		const { protocol } = input;
+		const written: Array<Pick<TrustedSourceEntity, 'id' | 'issuer'>> = [];
 
 		const target = await this.trustedSourceRepository.findByIssuer(input.issuer, ctx);
 		if (target?.managedBy === 'system') {
@@ -483,7 +510,7 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 			}
 			throw error;
 		}
-		return { rows: written };
+		return written;
 	}
 
 	/** The admin sources that hold the login of `protocol`. Unreadable rows hold none. */
@@ -509,8 +536,10 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	}
 
 	/** The write is committed: a cache failure leaves stale reads for at most `CACHE_TTL`. */
-	async invalidateAfterSsoWrite(write: SsoSourceWrite): Promise<void> {
-		for (const row of write.rows) {
+	private async invalidateAfterSsoWrite(
+		rows: Array<Pick<TrustedSourceEntity, 'id' | 'issuer'>>,
+	): Promise<void> {
+		for (const row of rows) {
 			try {
 				await this.invalidateCache(row);
 			} catch (error) {
@@ -588,8 +617,18 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		return upgraded;
 	}
 
-	private async loadAdminRow(id: string, action: 'update' | 'delete') {
-		const row = await this.trustedSourceRepository.findById(id, {});
+	/**
+	 * Runs an admin write in a transaction that holds the trusted source write lock, so each write
+	 * reads the rows that the write before it committed.
+	 */
+	private async withWriteLock<T>(fn: (ctx: OperationContext) => Promise<T>): Promise<T> {
+		return await this.dbLockService.withLockContext(DbLock.TRUSTED_SOURCE_WRITE, fn, {
+			timeoutMs: WRITE_LOCK_TIMEOUT_MS,
+		});
+	}
+
+	private async loadAdminRow(id: string, action: 'update' | 'delete', ctx: OperationContext) {
+		const row = await this.trustedSourceRepository.findById(id, ctx);
 		if (!row) throw new NotFoundError(`Trusted source "${id}" not found`);
 		if (row.managedBy === 'system') throw new SystemTrustedSourceModificationError(action);
 		return row;

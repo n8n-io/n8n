@@ -824,8 +824,9 @@ export class OidcService {
 	}
 
 	/**
-	 * Copies the saved settings to the trusted source for the provider, in a transaction of its own.
-	 * The login still reads the settings row, so a failure is logged and does not fail the save.
+	 * Copies the saved settings to the trusted source for the provider. The store runs the write in
+	 * a transaction of its own, after the settings commit. The login still reads the settings row,
+	 * so a failure, a write lock timeout included, is logged and does not fail the save.
 	 */
 	private async storeAsTrustedSource(
 		store: TrustedSourceDbStore,
@@ -833,21 +834,12 @@ export class OidcService {
 		settings: OidcConfigDto,
 	): Promise<void> {
 		try {
-			const write = await this.transactionRunner.run(
-				{},
-				async (ctx) =>
-					await store.saveSsoLogin(
-						{
-							name: OIDC_TRUSTED_SOURCE_NAME,
-							issuer,
-							protocol: 'oidc',
-							config: fromOidcSettings(settings),
-						},
-						ctx,
-					),
-			);
-			// After the commit, or another reader can cache the old rows again.
-			await store.invalidateAfterSsoWrite(write);
+			await store.saveSsoLogin({
+				name: OIDC_TRUSTED_SOURCE_NAME,
+				issuer,
+				protocol: 'oidc',
+				config: fromOidcSettings(settings),
+			});
 		} catch (error) {
 			this.logger.error('Could not store the OIDC settings as a trusted source', { issuer, error });
 		}
