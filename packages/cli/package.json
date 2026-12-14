@@ -247,8 +247,13 @@
     "formidable": "3.5.4",
     "handlebars": "4.7.10",
     "helmet": "8.1.0",
+<<<<<<< HEAD
     "http-proxy-middleware": "^3.0.7",
     "ioredis": "5.3.2",
+=======
+    "http-proxy-middleware": "^3.0.11",
+    "ioredis": "catalog:",
+>>>>>>> 8061918b (chore(core): Update http-proxy-middleware to 3.0.11 (#46956))
     "isbot": "3.6.13",
     "isolated-vm": "catalog:",
     "jose": "^6.2.9",
