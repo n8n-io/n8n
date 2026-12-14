@@ -1,7 +1,7 @@
 import type { AgentBackgroundJobDto, CloudBrowserLiveView, PushMessage } from '@n8n/api-types';
 import { effectScope, nextTick, ref } from 'vue';
 
-import { useAssistantBrowserLiveViews } from '../useAssistantBrowserLiveViews';
+import { useAssistantBrowserLiveViews } from '@/features/ai/instanceAi/assistantAgent/useAssistantBrowserLiveViews';
 
 const { getSystemAgentBackgroundJobLiveView } = vi.hoisted(() => ({
 	getSystemAgentBackgroundJobLiveView: vi.fn(),

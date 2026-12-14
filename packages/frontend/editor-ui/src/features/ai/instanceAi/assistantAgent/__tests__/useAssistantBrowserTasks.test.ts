@@ -1,7 +1,7 @@
 import type { AgentBackgroundJobDto } from '@n8n/api-types';
 import { effectScope, ref } from 'vue';
 
-import { useAssistantBrowserTasks } from '../useAssistantBrowserTasks';
+import { useAssistantBrowserTasks } from '@/features/ai/instanceAi/assistantAgent/useAssistantBrowserTasks';
 
 const { cancelSystemAgentBackgroundJob } = vi.hoisted(() => ({
 	cancelSystemAgentBackgroundJob: vi.fn(),
