@@ -129,6 +129,110 @@ describe('n8n-docs tool', () => {
 		expect(registry.byUrl.get(FIGMA_CREDENTIALS_URL)?.title).toBe('Figma credentials');
 	});
 
+	describe('nested indexes', () => {
+		const ROOT_INDEX = `# n8n Docs
+
+## Get started
+
+- [Build your first workflow](https://docs.n8n.io/build-your-first-workflow.md)
+  - [Create and edit credentials](https://docs.n8n.io/build/understand-workflows/create-and-edit-credentials.md)
+- [Nodes](https://docs.n8n.io/integrations/llms.txt)
+- [Elsewhere](https://example.com/llms.txt)
+`;
+		const NODES_INDEX_URL = 'https://docs.n8n.io/integrations/llms.txt';
+		const APP_NODES_INDEX_URL = 'https://docs.n8n.io/integrations/builtin/app-nodes/llms.txt';
+		const KAFKA_NODE_URL =
+			'https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.kafka.md';
+		const NODES_INDEX = `# Nodes
+
+## Pages
+
+- [Built-in nodes](https://docs.n8n.io/integrations/builtin.md)
+  - [Pages under App nodes](${APP_NODES_INDEX_URL})
+`;
+		const APP_NODES_INDEX = `# App nodes
+
+## Pages
+
+- [Kafka](${KAFKA_NODE_URL})
+`;
+
+		it('keeps indented entries and lists sub-indexes apart from pages', () => {
+			const registry = parseN8nDocsRegistry(ROOT_INDEX, '2026-12-14T08:00:00.000Z');
+
+			expect(registry.entries.map(({ title }) => title)).toEqual([
+				'Build your first workflow',
+				'Create and edit credentials',
+			]);
+			expect(registry.indexUrls).toEqual([NODES_INDEX_URL]);
+		});
+
+		it('lookup finds a node page listed in a nested index', async () => {
+			const fetchMock = stubFetchWithMap({
+				[N8N_DOCS_REGISTRY_URL]: ROOT_INDEX,
+				[NODES_INDEX_URL]: NODES_INDEX,
+				[APP_NODES_INDEX_URL]: APP_NODES_INDEX,
+				[KAFKA_NODE_URL]: '# Kafka\n\n## Kafka node version 2\n\nAcks waits for all replicas.',
+			});
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'lookup',
+				intent: 'node-help',
+				nodeType: 'n8n-nodes-base.kafka',
+				maxPages: 1,
+			});
+
+			expect(result.documents?.[0].url).toBe(
+				'https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.kafka/',
+			);
+			expect(result.documents?.[0].content).toContain('Kafka node version 2');
+			expect(fetchMock).not.toHaveBeenCalledWith('https://example.com/llms.txt', expect.anything());
+		});
+
+		it('keeps the pages it has when a nested index fails to load', async () => {
+			stubFetchWithMap({ [N8N_DOCS_REGISTRY_URL]: ROOT_INDEX });
+			const tool = createN8nDocsTool(createMockContext());
+
+			const result = await executeTool<N8nDocsToolResult>(tool, {
+				action: 'search',
+				query: 'create and edit credentials',
+			});
+
+			expect(result.error).toBeUndefined();
+			expect(result.matches?.[0].title).toBe('Create and edit credentials');
+		});
+	});
+
+	it.each([
+		['n8n-nodes-base.if', '/integrations/builtin/core-nodes/n8n-nodes-base.if.md'],
+		[
+			'n8n-nodes-base.httpRequest',
+			'/integrations/builtin/core-nodes/n8n-nodes-base.httprequest.md',
+		],
+		[
+			'@n8n/n8n-nodes-langchain.agent',
+			'/integrations/builtin/cluster-nodes/root-nodes/n8n-nodes-langchain.agent.md',
+		],
+	])('ranks the node page of %s first', (nodeType, expectedPath) => {
+		const registry = parseN8nDocsRegistry(
+			[
+				'- [AWS Certificate Manager](https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.awscertificatemanager.md)',
+				'- [Notification](https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.notification.md)',
+				'- [If](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.if.md)',
+				'- [HTTP Request](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.httprequest.md)',
+				'- [HTTP Request credentials](https://docs.n8n.io/integrations/builtin/credentials/httprequest.md)',
+				'- [AI Agent](https://docs.n8n.io/integrations/builtin/cluster-nodes/root-nodes/n8n-nodes-langchain.agent.md)',
+				'- [Tools Agent](https://docs.n8n.io/integrations/builtin/cluster-nodes/root-nodes/n8n-nodes-langchain.agent/tools-agent.md)',
+			].join('\n'),
+			'2026-12-14T08:00:00.000Z',
+		);
+
+		const [top] = rankN8nDocsEntries(registry.entries, { intent: 'node-help', nodeType });
+
+		expect(top.path).toBe(expectedPath);
+	});
+
 	it('normalizes docs URLs to markdown registry URLs', () => {
 		expect(
 			normalizeDocsUrl(
