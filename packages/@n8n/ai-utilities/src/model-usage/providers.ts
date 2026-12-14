@@ -47,6 +47,10 @@ const PROVIDER_BY_CREDENTIAL: ReadonlyMap<string, string> = new Map([
 	['vercelAiGatewayApi', 'vercel'],
 	['lemonadeApi', 'lemonade'],
 	['huggingFaceApi', 'huggingface'],
+	// Not catalog hosts, so their calls stay unpriced. Both use the OpenAI client, so without
+	// these entries the calls would show as `openai` and get OpenAI prices.
+	['databricksOAuth2Api', 'databricks'],
+	['customModelEndpointApi', 'custom-endpoint'],
 ]);
 
 /** One provider name for pricing and identity. AI SDK names carry a transport, as in `openai.chat`. */

@@ -43,7 +43,7 @@ export class LangChainUsageTracker {
 		this.runs.delete(runId);
 	}
 
-	/** Reports one record for each generation that carries usage. Never throws. */
+	/** Reports one record for each prompt of the run that carries usage. Never throws. */
 	end(output: LLMResult, runId: string, target: LangChainUsageTarget): void {
 		const run = this.runs.get(runId);
 		this.runs.delete(runId);
@@ -67,6 +67,8 @@ export class LangChainUsageTracker {
 		} satisfies Partial<ModelUsage>;
 		const usages: ModelUsage[] = [];
 
+		// One entry for each prompt. Read only the first choice: LangChain copies the usage of the
+		// whole call onto every choice, so reading all of them would count a call `n` times.
 		for (const [generation] of output.generations) {
 			const message = generation && 'message' in generation ? generation.message : undefined;
 			if (!AIMessage.isInstance(message) && !AIMessageChunk.isInstance(message)) continue;

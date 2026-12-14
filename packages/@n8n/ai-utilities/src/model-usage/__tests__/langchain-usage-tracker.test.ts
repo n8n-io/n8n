@@ -95,6 +95,20 @@ describe('LangChainUsageTracker', () => {
 		]);
 	});
 
+	it('reports a call with several choices once, because each choice carries the whole usage', () => {
+		tracker.start('run-1');
+		const usage = { input_tokens: 10, output_tokens: 8, total_tokens: 18 };
+		const choice = (text: string): ChatGeneration => ({
+			text,
+			message: new AIMessage({ content: text, usage_metadata: usage }),
+		});
+
+		endRun({ generations: [[choice('a'), choice('b')]] });
+
+		expect(records).toHaveLength(1);
+		expect(records[0].outputTokens).toBe(8);
+	});
+
 	it('takes the provider of the target over the one that LangChain reports', () => {
 		tracker.start('run-1', { ls_provider: 'openai' });
 

@@ -395,6 +395,9 @@ describe('model-usage', () => {
 			['azureOpenAiApi', 'azure-openai'],
 			['moonshotApi', 'moonshotai'],
 			['deepSeekApi', 'deepseek'],
+			// Both nodes use the OpenAI client, so LangChain would name `openai`.
+			['databricksOAuth2Api', 'databricks'],
+			['customModelEndpointApi', 'custom-endpoint'],
 			['httpHeaderAuth', undefined],
 			['toString', undefined],
 			[undefined, undefined],
