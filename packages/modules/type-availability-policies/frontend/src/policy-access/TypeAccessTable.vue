@@ -56,10 +56,11 @@ const props = withDefaults(
 	defineProps<{
 		rows: TypeAccessTableRow[];
 		loading: boolean;
-		/** The kind of type in the rows, so the select-all row names them. */
+		/**
+		 * The kind of type in the rows. It sets the search placeholder, the no-match message and the
+		 * noun of the select-all row.
+		 */
 		kind: RestrictedTypeKind;
-		searchPlaceholder: string;
-		noMatchText: string;
 		/** A bulk change of the selection is in progress. */
 		bulkBusy?: boolean;
 		/** Shows the checkboxes and the bulk bar. */
@@ -112,6 +113,22 @@ const USAGE_COLUMNS: Array<{ key: UsageColumnKey; title: BaseTextKey }> = [
 ];
 
 const ACCESS_ORDER: PolicyAction[] = ['allow', 'delegate', 'deny'];
+
+const KIND_TEXT_KEY: Record<
+	RestrictedTypeKind,
+	{ search: BaseTextKey; noMatch: BaseTextKey; itemNoun: BaseTextKey }
+> = {
+	node: {
+		search: 'typeAvailabilityPolicies.instancePolicy.table.search.node',
+		noMatch: 'typeAvailabilityPolicies.instancePolicy.table.noMatch.node',
+		itemNoun: 'typeAvailabilityPolicies.policyAccess.table.itemNoun.node',
+	},
+	credential: {
+		search: 'typeAvailabilityPolicies.instancePolicy.table.search.credential',
+		noMatch: 'typeAvailabilityPolicies.instancePolicy.table.noMatch.credential',
+		itemNoun: 'typeAvailabilityPolicies.policyAccess.table.itemNoun.credential',
+	},
+};
 
 const SET_BY_ORDER: TypeAccessSetBy[] = ['instance', 'project', 'lockedByInstance'];
 const SET_BY_FILTERS = SET_BY_ORDER.filter((setBy): setBy is SetByFilter => setBy !== 'instance');
@@ -460,13 +477,10 @@ function selectAll() {
 	];
 }
 
-const itemNoun = computed(() => {
-	const key = `typeAvailabilityPolicies.policyAccess.table.itemNoun.${props.kind}` as const;
-	return {
-		one: i18n.baseText(key, { adjustToNumber: 1 }),
-		other: i18n.baseText(key, { adjustToNumber: 2 }),
-	};
-});
+const itemNoun = computed(() => ({
+	one: i18n.baseText(KIND_TEXT_KEY[props.kind].itemNoun, { adjustToNumber: 1 }),
+	other: i18n.baseText(KIND_TEXT_KEY[props.kind].itemNoun, { adjustToNumber: 2 }),
+}));
 
 const rowLabel = (row: TypeAccessTableRow) => row.displayName;
 
@@ -558,7 +572,7 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 			<N8nInput
 				ref="searchInput"
 				v-model="search"
-				:placeholder="searchPlaceholder"
+				:placeholder="i18n.baseText(KIND_TEXT_KEY[kind].search)"
 				:class="$style.search"
 				size="large"
 				clearable
@@ -626,7 +640,7 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 			<template v-if="noMatch" #cover>
 				<N8nEmptyState
 					size="small"
-					:description="noMatchText"
+					:description="i18n.baseText(KIND_TEXT_KEY[kind].noMatch)"
 					:button-text="
 						i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.noMatch.clear')
 					"

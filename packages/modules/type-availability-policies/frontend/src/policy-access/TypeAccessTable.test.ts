@@ -62,8 +62,6 @@ const setup = (rows = ROWS, props: Partial<InstanceType<typeof TypeAccessTable>[
 			rows,
 			loading: false,
 			kind: 'credential',
-			searchPlaceholder: 'Search credentials',
-			noMatchText: 'No credentials match your search or filter',
 			...props,
 		},
 	});
@@ -810,6 +808,16 @@ describe('TypeAccessTable', () => {
 			);
 		});
 
+		it('names the node types in the search and in the message on the Nodes tab', async () => {
+			const { getByPlaceholderText, getByTestId } = setup(ROWS, { kind: 'node' });
+
+			await fireEvent.update(getByPlaceholderText('Search nodes'), 'zzz');
+
+			expect(getByTestId('instance-policy-no-match')).toHaveTextContent(
+				'No nodes match your search or filter',
+			);
+		});
+
 		it('shows the message when an access change takes the last row out of the filter', async () => {
 			const { getByRole, getByTestId, rerender } = setup();
 			await openFilter(getByRole);
@@ -1015,21 +1023,30 @@ describe('TypeAccessTable', () => {
 			});
 
 			it('selects only the rows that the search and the filter show, and keeps the others', async () => {
-				const { getByRole, getByTestId, emitted } = setup(TWO_PAGES);
+				const { getByRole, getByTestId, getByPlaceholderText, emitted } = setup([
+					...TWO_PAGES,
+					row('other', 'Other API'),
+				]);
 
+				// The search hides Other API, and the filter hides Restricted type.
+				await userEvent.click(rowCheckbox(getByRole, 'Other API'));
 				await userEvent.click(rowCheckbox(getByRole, 'Restricted type'));
+				await fireEvent.update(getByPlaceholderText('Search credentials'), 'type');
 				await openFilter(getByRole);
 				await userEvent.click(await findPopupItem(MENU_ITEM, 'Allowed (30)'));
 				await userEvent.click(pageCheckbox(getByRole));
 				await userEvent.click(getByRole('button', { name: 'Select all 30 credentials' }));
 
 				expect(
-					within(getByTestId('selected-items-info')).getByText('31 rows selected'),
+					within(getByTestId('selected-items-info')).getByText('32 rows selected'),
 				).toBeVisible();
 				await userEvent.click(getByTestId('policy-bulk-allow'));
 				const [[types]] = emitted<[Array<{ name: string }>]>('bulkChange');
-				expect(types).toHaveLength(31);
-				expect(types[0]).toEqual({ name: 'restricted', label: 'Restricted type' });
+				expect(types).toHaveLength(32);
+				expect(types.slice(0, 2)).toEqual([
+					{ name: 'other', label: 'Other API' },
+					{ name: 'restricted', label: 'Restricted type' },
+				]);
 			});
 
 			it('does not say that all rows are selected when a selected row is hidden', async () => {
