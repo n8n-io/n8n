@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { until } from '@vueuse/core';
 import WorkflowExecutionsList from '../components/workflow/WorkflowExecutionsList.vue';
 import { useExecutionsStore } from '../executions.store';
 import { useI18n } from '@n8n/i18n';
@@ -16,6 +17,7 @@ import { useDebounce } from '@n8n/composables/useDebounce';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { executionRetryMessage } from '../executions.utils';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import { provideExecutionNavigation } from '../composables/useExecutionNavigation';
 
 const executionsStore = useExecutionsStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
@@ -331,6 +333,30 @@ async function loadMore(): Promise<void> {
 
 	loadingMore.value = false;
 }
+
+// Lets the NDV step to the adjacent execution of the filtered list.
+provideExecutionNavigation({
+	executions,
+	currentExecutionId: executionId,
+	hasMore,
+	loadMore: async () => {
+		// The sidebar can already load the next page. Wait for it, do not load a second page.
+		if (loadingMore.value) {
+			await until(loadingMore).toBe(false);
+			return;
+		}
+		await loadMore();
+	},
+	openExecution: async (id, nodeId) => {
+		await router
+			.push({
+				name: VIEWS.EXECUTION_PREVIEW,
+				params: { workflowId: workflowId.value, executionId: id, ...(nodeId ? { nodeId } : {}) },
+				query: route.query,
+			})
+			.catch(() => {});
+	},
+});
 </script>
 <template>
 	<WorkflowExecutionsList

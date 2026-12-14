@@ -69,15 +69,25 @@ function openDeepLinkedNode() {
 
 async function loadExecution() {
 	// Parity with the iframe (which was recreated per execution): close any
-	// open NDV before swapping the displayed execution.
+	// open NDV before swapping the displayed execution. Keep it open when the
+	// route deep-links the node that it shows, so that the user can step
+	// between executions in the NDV. The NDV then shows the new run data.
 	const previousDocumentId = preview.documentStore.value?.documentId;
-	if (previousDocumentId) {
-		useNDVStore(previousDocumentId).unsetActiveNodeName();
+	const previousNdvStore = previousDocumentId ? useNDVStore(previousDocumentId) : undefined;
+	const keepNdvOpen = !!props.nodeId && previousNdvStore?.activeNode?.id === props.nodeId;
+	if (previousNdvStore && !keepNdvOpen) {
+		previousNdvStore.unsetActiveNodeName();
 	}
 
 	await preview.load();
 
 	const documentStore = preview.documentStore.value;
+	// The new execution can use a different document (other workflow version)
+	// or none (load error). Then close the NDV of the previous document.
+	if (previousNdvStore && previousDocumentId !== documentStore?.documentId) {
+		previousNdvStore.unsetActiveNodeName();
+	}
+
 	if (!documentStore) {
 		return;
 	}
