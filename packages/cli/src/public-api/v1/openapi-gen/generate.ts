@@ -15,7 +15,7 @@ import {
 } from './decorator-routes';
 import { componentNameOf, isDiscriminator } from './component-refs';
 import { applySchemaModifiers } from './schema-modifiers';
-import { findUnionDiscriminatorProblems } from './union-discriminators';
+import { findUnionDiscriminatorProblems, type GeneratedDocument } from './union-discriminators';
 
 const SHARED_SCHEMA_DIR = 'shared/spec/schemas';
 const YAML_OPTS = { aliasDuplicateObjects: false, singleQuote: true, lineWidth: 0 } as const;
@@ -94,7 +94,7 @@ interface OperationTarget {
 	method: RouteConfig['method'];
 }
 
-function assertUnionDiscriminators(document: unknown): void {
+function assertUnionDiscriminators(document: GeneratedDocument): void {
 	const problems = findUnionDiscriminatorProblems(document);
 	if (problems.length === 0) return;
 

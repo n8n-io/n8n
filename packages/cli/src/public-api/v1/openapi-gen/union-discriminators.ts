@@ -1,3 +1,4 @@
+import type { OpenApiGeneratorV3 } from '@asteasolutions/zod-to-openapi';
 import { isRecord } from '@n8n/utils/is-record';
 
 import { componentNameOf } from './component-refs';
@@ -30,13 +31,12 @@ function sharedSelectorKey(members: unknown[]): string | undefined {
 	});
 }
 
+export type GeneratedDocument = ReturnType<OpenApiGeneratorV3['generateDocument']>;
+
 type ResolveRef = (member: unknown) => unknown;
 
-function componentResolver(document: unknown): ResolveRef {
-	const schemas =
-		isRecord(document) && isRecord(document.components) && isRecord(document.components.schemas)
-			? document.components.schemas
-			: {};
+function componentResolver(document: GeneratedDocument): ResolveRef {
+	const schemas = document.components?.schemas ?? {};
 
 	return (member) => {
 		const name = isRecord(member) ? componentNameOf(member.$ref) : undefined;
@@ -44,9 +44,18 @@ function componentResolver(document: unknown): ResolveRef {
 	};
 }
 
-function collect(node: unknown, location: string, resolve: ResolveRef, found: string[]): void {
+interface CollectInput {
+	node: unknown;
+	location: string;
+	resolve: ResolveRef;
+	found: string[];
+}
+
+function collect({ node, location, resolve, found }: CollectInput): void {
 	if (Array.isArray(node)) {
-		node.forEach((item, index) => collect(item, `${location}/${index}`, resolve, found));
+		node.forEach((item, index) =>
+			collect({ node: item, location: `${location}/${index}`, resolve, found }),
+		);
 		return;
 	}
 
@@ -85,11 +94,11 @@ function collect(node: unknown, location: string, resolve: ResolveRef, found: st
 		if (DATA_VALUED_KEYS.has(key)) continue;
 		if (SCHEMA_MAP_KEYS.has(key) && isRecord(value)) {
 			for (const [name, schema] of Object.entries(value)) {
-				collect(schema, `${location}/${key}/${name}`, resolve, found);
+				collect({ node: schema, location: `${location}/${key}/${name}`, resolve, found });
 			}
 			continue;
 		}
-		collect(value, `${location}/${key}`, resolve, found);
+		collect({ node: value, location: `${location}/${key}`, resolve, found });
 	}
 }
 
@@ -98,8 +107,8 @@ function collect(node: unknown, location: string, resolve: ResolveRef, found: st
  * writes a `discriminator` only when every variant of a `z.discriminatedUnion` has a name. When two
  * variants have the same name, it keeps the first one and the `mapping` points at it.
  */
-export function findUnionDiscriminatorProblems(document: unknown): string[] {
+export function findUnionDiscriminatorProblems(document: GeneratedDocument): string[] {
 	const found: string[] = [];
-	collect(document, '#', componentResolver(document), found);
+	collect({ node: document, location: '#', resolve: componentResolver(document), found });
 	return found;
 }

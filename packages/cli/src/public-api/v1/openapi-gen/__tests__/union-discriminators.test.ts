@@ -1,4 +1,4 @@
-import { findUnionDiscriminatorProblems } from '../union-discriminators';
+import { findUnionDiscriminatorProblems, type GeneratedDocument } from '../union-discriminators';
 
 const webhook = {
 	type: 'object',
@@ -13,9 +13,11 @@ const sentry = {
 
 function documentWith(schema: unknown) {
 	return {
+		openapi: '3.0.0',
+		info: { title: 'test', version: '0.0.0' },
 		paths: {},
 		components: { schemas: { Webhook: webhook, Sentry: sentry, Body: schema } },
-	};
+	} as GeneratedDocument;
 }
 
 describe('findUnionDiscriminatorProblems', () => {
