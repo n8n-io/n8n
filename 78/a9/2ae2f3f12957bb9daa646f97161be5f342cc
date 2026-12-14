@@ -1,0 +1,16 @@
+packages/cli/scripts/ai-gym-ts-scale.mjs
+  h_8a472ace01776f 1-1027
+packages/cli/scripts/ai-gym-ts-scale.results.md
+  h_8a472ace01776f 1-264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "78a92ae2f3f12957bb9daa646f97161be5f342cc",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

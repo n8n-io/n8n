@@ -1,0 +1,68 @@
+packages/cli/src/modules/n8n-packages/entities/agent/agent-export.types.ts
+  s_49b08ab387b87a::t_da5f5f54acb56a 29
+packages/cli/src/modules/n8n-packages/entities/agent/agent-selection.exporter.ts
+  s_49b08ab387b87a::t_da5f5f54acb56a 111-122,125-127
+packages/@n8n/api-types/src/dto/packages/export-package-request.openapi.ts
+  s_49b08ab387b87a::t_91da2e3227f69c 53
+packages/@n8n/cli/docs/commands/package.md
+  s_49b08ab387b87a::t_56464dc99c3c39 268-270
+  s_49b08ab387b87a::t_91da2e3227f69c 40,68-76
+packages/cli/src/modules/n8n-packages/CLAUDE.md
+  s_49b08ab387b87a::t_91da2e3227f69c 135-138
+packages/cli/src/modules/n8n-packages/entities/agent/agent.exporter.ts
+  s_49b08ab387b87a::t_fd881afcd8088b 6,28,62-64
+packages/cli/src/modules/n8n-packages/__tests__/skill-selection.integration.test.ts
+  s_49b08ab387b87a::t_5274a6de8a6a7f 27-32
+  s_49b08ab387b87a::t_3d700c768d0d38 25,41-42,61
+  s_49b08ab387b87a::t_f3fdb415c7b073 208-225,231-238,242-247,254-264,271-276,278-286,290,294-299,301-302,309-311,333-336,341-343
+  s_49b08ab387b87a::t_845bb20517c7f9 226-230,239-241,248-253,267-270,287-289,291-293,303-308,312-332,338
+  s_49b08ab387b87a::t_190beb6a0c7285 191
+  s_49b08ab387b87a::t_bc3be2dc42108c 300
+  s_49b08ab387b87a::t_e0cbfd4d0a548f 337,340
+  s_49b08ab387b87a::t_71f6a23c7cb141 339
+  s_49b08ab387b87a::t_62d59202ad10de 265-266,277
+packages/cli/src/public-api/v1/controllers/openapi/n8n-packages.openapi.ts
+  s_49b08ab387b87a::t_5cd309ec5877aa 30,32,35-39
+packages/cli/src/modules/n8n-packages/entities/agent/__tests__/agent.exporter.test.ts
+  s_49b08ab387b87a::t_55df775c9815e7 271,273,279-280,288
+  s_49b08ab387b87a::t_845bb20517c7f9 274-278,283-287
+  s_49b08ab387b87a::t_fd881afcd8088b 7,71-72,78
+packages/cli/src/modules/agents/agent-skill-refs.service.ts
+  s_49b08ab387b87a::t_845bb20517c7f9 86-88
+  s_49b08ab387b87a::t_f921c2acb3e55b 80
+  s_49b08ab387b87a::t_fd881afcd8088b 81-85,89-90
+packages/cli/src/modules/n8n-packages/__tests__/export-agent-package.integration.test.ts
+  s_49b08ab387b87a::t_9d73f9bb74d98f 339,347
+  s_49b08ab387b87a::t_845bb20517c7f9 285-287,293-305
+  s_49b08ab387b87a::t_190beb6a0c7285 52,129,216,225,230,243,247-248,289,292,321,324
+packages/cli/src/modules/n8n-packages/entities/skill/__tests__/skill.exporter.test.ts
+  s_49b08ab387b87a::t_398ea840cb973a 1-28,43-44,52-59,64,74-75
+  s_49b08ab387b87a::t_845bb20517c7f9 29-42,45-51,60-63,65-73
+packages/cli/src/modules/skills/services/skill.service.ts
+  s_49b08ab387b87a::t_48df91f31e25a6 919-930,932-937
+  s_49b08ab387b87a::t_747aca8db8bc49 931
+packages/cli/src/modules/n8n-packages/entities/skill/skill.exporter.ts
+  s_49b08ab387b87a::t_2a3841516ba73c 15-18,25,38,46-49,52-58,68-69,72,84-100,126,130
+  s_49b08ab387b87a::t_f921c2acb3e55b 32-37,59-67,83
+  s_49b08ab387b87a::t_845bb20517c7f9 4-10,75-81,121-125
+  s_49b08ab387b87a::t_8968d11cbf31f4 70
+packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
+  s_49b08ab387b87a::t_845bb20517c7f9 79-82,272-281,461-471,481-483
+  s_49b08ab387b87a::t_92ef3fde03cf0f 245-270,479-480,599
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a5b401c553b6d3ae1a4c86aeb72f6b672121a82a",
+  "prompts": {},
+  "sessions": {
+    "s_49b08ab387b87a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b9c-536c-7932-8993-3224953becbe",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

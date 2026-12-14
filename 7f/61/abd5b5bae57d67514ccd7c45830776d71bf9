@@ -1,0 +1,24 @@
+packages/cli/scripts/ai-gym-demo/README.md
+  h_8a472ace01776f 66-96
+packages/cli/scripts/ai-gym-demo/lib.mjs
+  h_8a472ace01776f 40-48,55,57-58,93-94
+packages/cli/scripts/ai-gym-demo/overlay.mjs
+  h_8a472ace01776f 1-99
+packages/cli/scripts/ai-gym-demo/preload.cjs
+  h_8a472ace01776f 66-71,75-98
+packages/cli/scripts/ai-gym-demo/run-cross-main.mjs
+  h_8a472ace01776f 1-493
+packages/cli/scripts/ai-gym-demo/services.mjs
+  h_8a472ace01776f 1-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7f61abd5b5bae57d67514ccd7c45830776d71bf9",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
