@@ -29,7 +29,8 @@ export const EXPORT_DESCRIPTION =
 	'Project Preferences can belong to team or personal projects. Preference export also needs ' +
 	'`aiPreference:export`. Packages with Preferences and no Skills use format 2 and ' +
 	'require a destination that supports this format. Older readers reject them. ' +
-	'Packages without Preferences or Skills keep format 1.\n' +
+	'A Skill selection that finds no Skills also writes format 2. ' +
+	'Other packages without Preferences or Skills keep format 1.\n' +
 	'Use `skillIds` for selected project or instance Skills. Use `includeSkills` with ' +
 	'`projectIds` to include all project Skills. These options require `skill:export`. ' +
 	'Direct Skill selections and Agent followers include the current saved version. ' +
