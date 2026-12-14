@@ -17,11 +17,10 @@ import { Service } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type { INode, WorkflowActivateMode } from 'n8n-workflow';
-import { UserError } from '@n8n/errors';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
 import { NodeTypes } from '@/node-types';
-import { enforceWorkflowPublishPolicy } from '@/policy/enforce-workflow-publish';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { DurableJobProvisioner } from '@/scheduling/durable-job-provisioner';
@@ -89,6 +88,11 @@ function appliedOwnerProjectId(
 	return ownerProjectIds.find((id) => id === publishedProjectId) ?? ownerProjectIds[0] ?? null;
 }
 
+/** The project the old triggers were armed as: the column, or the owner if the column is empty. */
+function removalProjectId(publishedProjectId: string | null, ownerProjectId: string): string {
+	return publishedProjectId ?? ownerProjectId;
+}
+
 /** A mapping whose column equals no owner row keeps it, so the owner change stays visible. */
 function publishedProjectIdToWrite(
 	mapping: WorkflowPublishedVersion | null,
@@ -98,6 +102,25 @@ function publishedProjectIdToWrite(
 	return mapping === null || ownerEqualsColumn
 		? appliedOwnerProjectId(ownerProjectIds, mapping?.publishedProjectId ?? null)
 		: mapping.publishedProjectId;
+}
+
+/** The projects one record arms as, removes as, and writes to the mapping. */
+type RecordProjects = { owner: string; removal: string; publishedProjectId: string | null };
+
+/** Null if the workflow has no owner row. */
+function recordProjects(
+	mapping: WorkflowPublishedVersion | null,
+	ownerProjectIds: string[],
+): RecordProjects | null {
+	const column = mapping?.publishedProjectId ?? null;
+	const owner = appliedOwnerProjectId(ownerProjectIds, column);
+	return owner === null
+		? null
+		: {
+				owner,
+				removal: removalProjectId(column, owner),
+				publishedProjectId: publishedProjectIdToWrite(mapping, ownerProjectIds),
+			};
 }
 
 /**
@@ -158,21 +181,36 @@ export class WorkflowPublicationApplier {
 		record: WorkflowPublicationOutbox,
 		abort: TriggerOperationAbort,
 	): Promise<PublicationResult> {
-		const { workflow, oldVersion, newVersion, publishedProjectId } =
-			await this.resolveVersions(record);
+		const ownerCacheFailure = await this.deleteOwnerCacheEntry(record.workflowId);
+		const { workflow, oldVersion, newVersion, projects } = await this.resolveVersions(record);
 
 		if (!workflow) return { type: 'skipped', reason: 'workflow-not-found' };
+		if (!projects) throw new UnexpectedError('Workflow has no owner project');
 
 		// `activeVersionId` is the source of truth for activity; `active` is deprecated.
 		// A null `activeVersionId` means the workflow has been unpublished, so we
 		// reconcile its triggers down to nothing rather than to a target version.
 		if (workflow.activeVersionId === null) {
-			return await this.unpublish(workflow, oldVersion, record, abort);
+			return await this.unpublish(workflow, oldVersion, record, abort, projects, ownerCacheFailure);
 		}
+
+		if (ownerCacheFailure) return { type: 'failed', error: ownerCacheFailure };
 
 		if (!newVersion) return { type: 'version-missing' };
 
-		return await this.publish(workflow, oldVersion, newVersion, record, abort, publishedProjectId);
+		return await this.publish(workflow, oldVersion, newVersion, record, abort, projects);
+	}
+
+	/** Returns the error of a failed delete, so the record fails after the steps that must still run. */
+	private async deleteOwnerCacheEntry(workflowId: string): Promise<Error | null> {
+		try {
+			await this.ownershipService.invalidateWorkflowProjectCacheByIds([workflowId]);
+			return null;
+		} catch (error) {
+			return new OperationalError('Failed to delete the owner cache entry of the workflow', {
+				cause: ensureError(error),
+			});
+		}
 	}
 
 	/**
@@ -189,14 +227,20 @@ export class WorkflowPublicationApplier {
 		newVersion: WorkflowHistory,
 		record: WorkflowPublicationOutbox,
 		abort: TriggerOperationAbort,
-		publishedProjectId: string | null,
+		projects: RecordProjects,
 	): Promise<PublicationResult> {
 		const healSkip = await this.healBrokenNodeIds(workflow, newVersion);
 		if (healSkip !== null) return healSkip;
 
 		const oversized = this.rejectOversizedTriggerNodeIds(workflow, newVersion);
 		if (oversized !== null) {
-			return await this.preserveRunningTriggerStatuses(workflow, oldVersion, oversized, abort);
+			return await this.preserveRunningTriggerStatuses(
+				workflow,
+				projects.owner,
+				oldVersion,
+				oversized,
+				abort,
+			);
 		}
 
 		const unrunnable = await this.handleUnrunnableVersion(
@@ -205,18 +249,30 @@ export class WorkflowPublicationApplier {
 			newVersion,
 			record,
 			abort,
-			publishedProjectId,
+			projects,
 		);
 		if (unrunnable !== null) return unrunnable;
 
-		const blocked = await this.enforcePublishPolicy(workflow, newVersion);
+		const blocked = await this.enforcePublishPolicy(workflow, projects.owner, newVersion);
 		if (blocked !== null) {
-			return await this.preserveRunningTriggerStatuses(workflow, oldVersion, blocked, abort);
+			return await this.preserveRunningTriggerStatuses(
+				workflow,
+				projects.owner,
+				oldVersion,
+				blocked,
+				abort,
+			);
 		}
 
 		const refused = await this.refuseUnusableTriggerCredentials(workflow, newVersion);
 		if (refused !== null) {
-			return await this.preserveRunningTriggerStatuses(workflow, oldVersion, refused, abort);
+			return await this.preserveRunningTriggerStatuses(
+				workflow,
+				projects.owner,
+				oldVersion,
+				refused,
+				abort,
+			);
 		}
 
 		const { old, oldTriggerCandidates } = this.resolveOldTriggerCandidates(oldVersion);
@@ -249,7 +305,11 @@ export class WorkflowPublicationApplier {
 		// against that stored state the same way: re-add any desired webhook node
 		// whose webhooks aren't all registered locally.
 		const nodesWithUnregisteredWebhooks =
-			await this.workflowTriggerActivator.getNodesWithUnregisteredWebhooks(workflow, newVersion);
+			await this.workflowTriggerActivator.getNodesWithUnregisteredWebhooks(
+				workflow,
+				projects.owner,
+				newVersion,
+			);
 		nodesWithUnregisteredWebhooks.forEach((nodeId) => toAdd.add(nodeId));
 		const asyncTriggersToRegister =
 			await this.workflowTriggerActivator.getAsyncTriggerNodeIdsToRegister(
@@ -262,7 +322,7 @@ export class WorkflowPublicationApplier {
 		// No trigger changed: advance the published version and finish. Unchanged
 		// triggers keep running and re-read the new version on their next fire.
 		if (toAdd.size === 0 && toRemove.size === 0) {
-			await this.advancePublishedVersion(record, publishedProjectId);
+			await this.advancePublishedVersion(record, projects.publishedProjectId);
 			return {
 				type: 'completed',
 				triggerStatuses: this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
@@ -284,7 +344,13 @@ export class WorkflowPublicationApplier {
 		// result rather than blocking the new version behind a third party. Only
 		// a failure that leaves local trigger state possibly live (a non-webhook
 		// close failure, or an abort) bubbles up so the version is not advanced.
-		const teardownFailures = await this.teardownOldVersionNodes(workflow, old, toRemove, abort);
+		const teardownFailures = await this.teardownOldVersionNodes(
+			workflow,
+			projects.removal,
+			old,
+			toRemove,
+			abort,
+		);
 		// Whatever the activation outcome, the remove phase already ran (and the
 		// version advances below), so its abandoned external deregistrations must
 		// ride along for the reporter to surface.
@@ -295,7 +361,7 @@ export class WorkflowPublicationApplier {
 		// version included — must return a `failed` result (not throw) so the
 		// teardown failures collected above still reach the reporter.
 		try {
-			await this.advancePublishedVersion(record, publishedProjectId);
+			await this.advancePublishedVersion(record, projects.publishedProjectId);
 
 			abort.signal.throwIfAborted();
 			if (toAdd.size > 0) {
@@ -310,6 +376,7 @@ export class WorkflowPublicationApplier {
 				}
 				const outcome = await this.workflowTriggerActivator.activate(
 					workflow,
+					projects.owner,
 					newVersion,
 					toAdd,
 					activationMode,
@@ -327,7 +394,11 @@ export class WorkflowPublicationApplier {
 			}
 
 			if (toRemove.size > 0) {
-				await this.workflowTriggerActivator.updateTriggerCount(workflow, newVersion);
+				await this.workflowTriggerActivator.updateTriggerCount(
+					workflow,
+					projects.owner,
+					newVersion,
+				);
 			}
 		} catch (e) {
 			return withTeardownFailures({ type: 'failed', error: ensureError(e) });
@@ -407,7 +478,7 @@ export class WorkflowPublicationApplier {
 		newVersion: WorkflowHistory,
 		record: WorkflowPublicationOutbox,
 		abort: TriggerOperationAbort,
-		publishedProjectId: string | null,
+		projects: RecordProjects,
 	): Promise<PublicationResult | null> {
 		const { runnable, unresolvable } = this.partitionByResolvability(newVersion);
 		if (unresolvable.length === 0) return null;
@@ -423,13 +494,19 @@ export class WorkflowPublicationApplier {
 		const toRemove = new Set(oldTriggerCandidates.map((node) => node.id));
 
 		abort.signal.throwIfAborted();
-		const teardownFailures = await this.teardownOldVersionNodes(workflow, old, toRemove, abort);
+		const teardownFailures = await this.teardownOldVersionNodes(
+			workflow,
+			projects.removal,
+			old,
+			toRemove,
+			abort,
+		);
 
 		try {
-			await this.advancePublishedVersion(record, publishedProjectId);
+			await this.advancePublishedVersion(record, projects.publishedProjectId);
 			// The count describes the published version, not what runs; keep it on
 			// the version's known triggers, as a failed activation would.
-			await this.workflowTriggerActivator.updateTriggerCount(workflow, runnable);
+			await this.workflowTriggerActivator.updateTriggerCount(workflow, projects.owner, runnable);
 		} catch (e) {
 			return this.withTeardownFailures({ type: 'failed', error: ensureError(e) }, teardownFailures);
 		}
@@ -480,6 +557,7 @@ export class WorkflowPublicationApplier {
 	 */
 	private async teardownOldVersionNodes(
 		workflow: WorkflowEntity,
+		projectId: string,
 		old: PartitionedVersion | null,
 		nodeIds: Set<INode['id']>,
 		abort: TriggerOperationAbort,
@@ -494,7 +572,13 @@ export class WorkflowPublicationApplier {
 		let teardownFailures: TriggerTeardownFailure[] = [];
 		if (resolvable.size > 0) {
 			({ externalTeardownFailures: teardownFailures } =
-				await this.workflowTriggerActivator.deactivate(workflow, old.runnable, resolvable, abort));
+				await this.workflowTriggerActivator.deactivate(
+					workflow,
+					projectId,
+					old.runnable,
+					resolvable,
+					abort,
+				));
 		}
 		await this.workflowTriggerActivator.deregisterUnresolvableNodes(
 			workflow.id,
@@ -526,15 +610,19 @@ export class WorkflowPublicationApplier {
 	 */
 	private async enforcePublishPolicy(
 		workflow: WorkflowEntity,
+		projectId: string,
 		newVersion: WorkflowHistory,
 	): Promise<PublicationResult | null> {
 		try {
-			await enforceWorkflowPublishPolicy(
-				this.policyEnforcementService,
-				this.ownershipService,
-				{ id: workflow.id, name: workflow.name, nodes: newVersion.nodes },
-				{ kind: 'system', reason: 'publication' },
-			);
+			if (this.policyEnforcementService.hasChecksFor('workflowPublish')) {
+				await this.policyEnforcementService.enforceWorkflowPublish(
+					{
+						workflow: { id: workflow.id, name: workflow.name, nodes: newVersion.nodes },
+						projectId,
+					},
+					{ kind: 'system', reason: 'publication' },
+				);
+			}
 
 			return null;
 		} catch (e) {
@@ -590,6 +678,7 @@ export class WorkflowPublicationApplier {
 	/** Keep live trigger state separate from a request refused before trigger changes. */
 	private async preserveRunningTriggerStatuses(
 		workflow: WorkflowEntity,
+		projectId: string,
 		oldVersion: WorkflowHistory | null,
 		result: PublicationResult,
 		abort: TriggerOperationAbort,
@@ -602,6 +691,7 @@ export class WorkflowPublicationApplier {
 		const triggers = this.workflowTriggerActivator.getEnabledTriggerNodes(runnable);
 		const missingTriggers = await this.findUnregisteredTriggers(
 			workflow,
+			projectId,
 			runnable,
 			triggers,
 			abort,
@@ -636,6 +726,7 @@ export class WorkflowPublicationApplier {
 
 	private async findUnregisteredTriggers(
 		workflow: WorkflowEntity,
+		projectId: string,
 		runnable: WorkflowTriggerVersion,
 		triggers: INode[],
 		abort: TriggerOperationAbort,
@@ -648,6 +739,7 @@ export class WorkflowPublicationApplier {
 				);
 			const missingWebhooks = await this.workflowTriggerActivator.getNodesWithUnregisteredWebhooks(
 				workflow,
+				projectId,
 				runnable,
 			);
 			const missingAsyncTriggers =
@@ -735,6 +827,8 @@ export class WorkflowPublicationApplier {
 		oldVersion: WorkflowHistory | null,
 		record: WorkflowPublicationOutbox,
 		abort: TriggerOperationAbort,
+		projects: RecordProjects,
+		ownerCacheFailure: Error | null,
 	): Promise<PublicationResult> {
 		// If there is no oldVersion we may be retrying an unpublish that was
 		// interrupted after removing the mapping: nothing to tear down, but we
@@ -742,7 +836,20 @@ export class WorkflowPublicationApplier {
 		const { old, oldTriggerCandidates } = this.resolveOldTriggerCandidates(oldVersion);
 		const toRemove = new Set(oldTriggerCandidates.map((node) => node.id));
 
-		const teardownFailures = await this.teardownOldVersionNodes(workflow, old, toRemove, abort);
+		const teardownFailures = await this.teardownOldVersionNodes(
+			workflow,
+			projects.removal,
+			old,
+			toRemove,
+			abort,
+		);
+
+		if (ownerCacheFailure) {
+			return this.withTeardownFailures(
+				{ type: 'failed', error: ownerCacheFailure },
+				teardownFailures,
+			);
+		}
 
 		// Invalidate before the mapping is removed, so reads fall through to the
 		// database instead of the cache ever serving a version for an unpublished
@@ -856,7 +963,7 @@ export class WorkflowPublicationApplier {
 		workflow: WorkflowEntity | null;
 		oldVersion: WorkflowHistory | null;
 		newVersion: WorkflowHistory | null;
-		publishedProjectId: string | null;
+		projects: RecordProjects | null;
 	}> {
 		const [workflow, currentlyPublishedVersion, newVersion, ownerProjectIds] = await Promise.all([
 			this.workflowRepository.findOneBy({ id: record.workflowId }),
@@ -870,12 +977,9 @@ export class WorkflowPublicationApplier {
 		]);
 
 		const oldVersion = currentlyPublishedVersion?.publishedVersion ?? null;
-		const publishedProjectId = publishedProjectIdToWrite(
-			currentlyPublishedVersion,
-			ownerProjectIds,
-		);
+		const projects = recordProjects(currentlyPublishedVersion, ownerProjectIds);
 
-		return { workflow, oldVersion, newVersion, publishedProjectId };
+		return { workflow, oldVersion, newVersion, projects };
 	}
 
 	/**

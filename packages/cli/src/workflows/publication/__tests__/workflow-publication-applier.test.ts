@@ -166,7 +166,7 @@ describe('WorkflowPublicationApplier', () => {
 		workflowTriggerActivator.getTriggerKinds.mockImplementation(
 			(nodes) => new Map(nodes.map((node) => [node.id, 'in-memory'])),
 		);
-		ownershipService.getWorkflowProjectCached.mockResolvedValue(mock({ id: 'project-1' }));
+		ownershipService.invalidateWorkflowProjectCacheByIds.mockResolvedValue(undefined);
 		sharedWorkflowRepository.findOwnerProjectIds.mockResolvedValue(['project-1']);
 		// `clearAllMocks` keeps implementations, so restore the clearing default.
 		policyEnforcementService.hasChecksFor.mockReturnValue(true);
@@ -212,6 +212,7 @@ describe('WorkflowPublicationApplier', () => {
 			expect(workflowTriggerActivator.getEnabledTriggerNodes).toHaveBeenCalledWith(oldVersion);
 			expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
 				expect.objectContaining({ id: 'wf-1' }),
+				'project-1',
 				oldVersion,
 				new Set(['a', 'b']),
 				abort,
@@ -485,23 +486,20 @@ describe('WorkflowPublicationApplier', () => {
 			});
 		});
 
-		// An unevaluated project rule is not a passed one, so the lookup is unguarded.
-		test('propagates a failed ownership lookup instead of policing a null scope', async () => {
-			ownershipService.getWorkflowProjectCached.mockRejectedValue(new Error('no owner row'));
+		test('fails a workflow without an owner row instead of policing a null scope', async () => {
+			sharedWorkflowRepository.findOwnerProjectIds.mockResolvedValue([]);
 
-			await expect(applier.apply(makeRecord(), abort)).rejects.toThrow('no owner row');
-
-			expect(policyEnforcementService.enforceWorkflowPublish).not.toHaveBeenCalled();
+			await expect(applier.apply(makeRecord(), abort)).rejects.toThrow(
+				'Workflow has no owner project',
+			);
 		});
 
-		// A feature that is merely absent must not cost a lookup on every publication.
-		test('does not resolve ownership when no check is registered', async () => {
+		test('does not enforce when no check is registered', async () => {
 			policyEnforcementService.hasChecksFor.mockReturnValue(false);
 
 			const result = await applier.apply(makeRecord(), abort);
 
 			expect(result.type).toBe('completed');
-			expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
 			expect(policyEnforcementService.enforceWorkflowPublish).not.toHaveBeenCalled();
 		});
 
@@ -685,6 +683,7 @@ describe('WorkflowPublicationApplier', () => {
 		expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
 		expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'wf-1' }),
+			'project-1',
 			newVersion,
 			new Set(['b']),
 			'update',
@@ -711,6 +710,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
 				expect.objectContaining({ id: 'wf-1' }),
+				'project-1',
 				newVersion,
 				new Set(['a']),
 				expectedMode,
@@ -726,6 +726,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
 				expect.objectContaining({ id: 'wf-1' }),
+				'project-1',
 				newVersion,
 				new Set(['a']),
 				'update',
@@ -746,6 +747,7 @@ describe('WorkflowPublicationApplier', () => {
 
 				expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
 					expect.objectContaining({ id: 'wf-1' }),
+					'project-1',
 					newVersion,
 					new Set(['a']),
 					'activate',
@@ -761,6 +763,7 @@ describe('WorkflowPublicationApplier', () => {
 
 				expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
 					expect.objectContaining({ id: 'wf-1' }),
+					'project-1',
 					newVersion,
 					new Set(['a']),
 					'activate',
@@ -780,6 +783,7 @@ describe('WorkflowPublicationApplier', () => {
 
 				expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
 					expect.objectContaining({ id: 'wf-1' }),
+					'project-1',
 					newVersion,
 					new Set(['a']),
 					expectedMode,
@@ -803,6 +807,7 @@ describe('WorkflowPublicationApplier', () => {
 
 				expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
 					expect.objectContaining({ id: 'wf-1' }),
+					'project-1',
 					newVersion,
 					new Set(['a']),
 					expect.any(String),
@@ -817,6 +822,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
 				expect.objectContaining({ id: 'wf-1' }),
+				'project-1',
 				newVersion,
 				new Set(['a']),
 				expect.any(String),
@@ -850,6 +856,7 @@ describe('WorkflowPublicationApplier', () => {
 		expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
 		expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'wf-1' }),
+			'project-1',
 			newVersion,
 			new Set(['a']),
 			'update',
@@ -898,11 +905,13 @@ describe('WorkflowPublicationApplier', () => {
 		});
 		expect(workflowTriggerActivator.getNodesWithUnregisteredWebhooks).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'wf-1' }),
+			'project-1',
 			newVersion,
 		);
 		expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
 		expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'wf-1' }),
+			'project-1',
 			newVersion,
 			new Set(['a']),
 			'update',
@@ -927,6 +936,7 @@ describe('WorkflowPublicationApplier', () => {
 		});
 		expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'wf-1' }),
+			'project-1',
 			newVersion,
 			new Set(['b', 'c']),
 			'update',
@@ -948,6 +958,7 @@ describe('WorkflowPublicationApplier', () => {
 		});
 		expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'wf-1' }),
+			'project-1',
 			oldVersion,
 			new Set(['b']),
 			abort,
@@ -955,8 +966,24 @@ describe('WorkflowPublicationApplier', () => {
 		expect(workflowTriggerActivator.activate).not.toHaveBeenCalled();
 		expect(workflowTriggerActivator.updateTriggerCount).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'wf-1' }),
+			'project-1',
 			newVersion,
 		);
+	});
+
+	test('removes old triggers as the column project and arms new ones as the owner', async () => {
+		workflowPublishedVersionRepository.findOne.mockResolvedValue({
+			...makePublishedVersion(oldVersion),
+			publishedProjectId: 'project-old',
+		} as unknown as WorkflowPublishedVersionEntity);
+		setTriggerSets([triggerNode('a')], [triggerNode('b')]);
+
+		await applier.apply(makeRecord(), abort);
+
+		expect({
+			removedAs: workflowTriggerActivator.deactivate.mock.calls.map(([, projectId]) => projectId),
+			armedAs: workflowTriggerActivator.activate.mock.calls.map(([, projectId]) => projectId),
+		}).toEqual({ removedAs: ['project-old'], armedAs: ['project-1'] });
 	});
 
 	test('reapplies modified triggers as remove-then-add, advancing in between', async () => {
@@ -994,12 +1021,14 @@ describe('WorkflowPublicationApplier', () => {
 		});
 		expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'wf-1' }),
+			'project-1',
 			oldVersion,
 			new Set(['a']),
 			abort,
 		);
 		expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'wf-1' }),
+			'project-1',
 			newVersion,
 			new Set(['a']),
 			'update',
@@ -1029,12 +1058,14 @@ describe('WorkflowPublicationApplier', () => {
 			expect(result.type).toBe('completed');
 			expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
 				expect.objectContaining({ id: 'wf-1' }),
+				'project-1',
 				oldVersion,
 				new Set(['n8n']),
 				abort,
 			);
 			expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
 				expect.objectContaining({ id: 'wf-1' }),
+				'project-1',
 				newVersion,
 				new Set(['n8n']),
 				'update',
@@ -1358,6 +1389,7 @@ describe('WorkflowPublicationApplier', () => {
 		expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
 		expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'wf-1' }),
+			'project-1',
 			newVersion,
 			new Set(['a']),
 			'activate',
@@ -1483,6 +1515,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
 				expect.objectContaining({ id: 'wf-1' }),
+				'project-1',
 				expect.objectContaining({ nodes: [triggerNode('a')] }),
 				new Set(['a']),
 				abort,
@@ -1503,6 +1536,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
 				expect.anything(),
+				'project-1',
 				{ nodes: [triggerNode('a')], connections: {} },
 				new Set(['a']),
 				abort,
@@ -1538,6 +1572,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			expect(workflowTriggerActivator.updateTriggerCount).toHaveBeenCalledWith(
 				expect.objectContaining({ id: 'wf-1' }),
+				'project-1',
 				{ nodes: [triggerNode('a')], connections: {} },
 			);
 		});
@@ -1596,6 +1631,7 @@ describe('WorkflowPublicationApplier', () => {
 			expect(result).toEqual({ type: 'unpublished' });
 			expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
 				expect.anything(),
+				'project-1',
 				{ nodes: [triggerNode('a')], connections: {} },
 				new Set(['a']),
 				abort,
