@@ -1469,6 +1469,10 @@ export class AgentRuntime {
 		batch: ToolCallBatchResult,
 		toolMap: Map<string, BuiltTool>,
 		nextIteration: number,
+		// Live turns emit `tool-call` with the dispatcher name (`call_tool`) straight from the AI SDK
+		// stream, and hosts unwrap it from that `tool-call` chunk. A resumed stream emits only
+		// `tool-result` with no preceding `tool-call`, so `resumePendingTools` unwraps results and
+		// errors here (matching `suspensions` below) so consumers still see the real tool name.
 		unwrapReportedToolNames = false,
 	): Promise<ToolBatchSettlement<T>> {
 		const { list, options, abortScope } = ctx;

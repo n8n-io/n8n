@@ -206,6 +206,20 @@ describe('ToolCatalog', () => {
 		);
 	});
 
+	it('truncates long per-tool descriptions in the catalog', () => {
+		const longDescription = 'Send a notification to the on-call team. '.repeat(10).trim();
+		const section = new ToolCatalog([makeTool('notify_oncall', longDescription)], {
+			toolGroups: { notify_oncall: 'workflows' },
+			describedTools: ['notify_oncall'],
+		}).renderCatalog();
+
+		const line = section.split('\n')[1];
+		expect(line.startsWith('  - notify_oncall: ')).toBe(true);
+		const renderedDescription = line.slice('  - notify_oncall: '.length);
+		expect(renderedDescription.length).toBeLessThanOrEqual(200);
+		expect(renderedDescription.endsWith('…')).toBe(true);
+	});
+
 	it('ignores inherited prototype properties when looking up group descriptions', () => {
 		const section = new ToolCatalog([makeTool('run_it', 'Run it')], {
 			toolGroups: { run_it: 'constructor' },

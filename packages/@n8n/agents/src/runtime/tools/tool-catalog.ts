@@ -17,6 +17,8 @@ const DEFAULT_TOP_K = 5;
 /** A lookup that returns this many tools or fewer includes their full input schemas. */
 const FULL_SCHEMA_LIMIT = 5;
 const SUGGESTION_LIMIT = 3;
+/** Max characters for each inline tool description in the catalog. Full descriptions come from `find_tools`. */
+const MAX_CATALOG_DESCRIPTION_LENGTH = 200;
 
 /**
  * Fixed rules for the tool catalog. They go into the system prompt and do not name
@@ -219,9 +221,13 @@ export class ToolCatalog {
 					return `- ${label}: ${sorted.map((entry) => entry.name).join(', ')}`;
 				}
 				const toolLines = sorted.map((entry) => {
-					const toolDescription = this.describedTools.has(entry.name)
+					const rawToolDescription = this.describedTools.has(entry.name)
 						? entry.description.replace(/\s+/g, ' ').trim()
 						: '';
+					const toolDescription =
+						rawToolDescription.length > MAX_CATALOG_DESCRIPTION_LENGTH
+							? `${rawToolDescription.slice(0, MAX_CATALOG_DESCRIPTION_LENGTH - 1).trimEnd()}…`
+							: rawToolDescription;
 					return toolDescription ? `  - ${entry.name}: ${toolDescription}` : `  - ${entry.name}`;
 				});
 				return [`- ${label}:`, ...toolLines].join('\n');

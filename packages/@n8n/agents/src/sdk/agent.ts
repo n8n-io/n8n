@@ -187,10 +187,7 @@ export class BackgroundTasksTimeoutError extends Error {
 	}
 }
 
-/**
- * Lightweight read-only view of an agent's configured state.
- * Returned by `Agent.snapshot` for testing and debugging purposes.
- */
+/** Options for registering an MCP client on an agent. */
 export interface McpRegistrationOptions {
 	/**
 	 * Register this client's tools as deferred instead of loading them eagerly.
@@ -204,6 +201,10 @@ export interface McpRegistrationOptions {
 	groupDescription?: string;
 }
 
+/**
+ * Lightweight read-only view of an agent's configured state.
+ * Returned by `Agent.snapshot` for testing and debugging purposes.
+ */
 export interface AgentSnapshot {
 	/** Agent name. */
 	name: string;
