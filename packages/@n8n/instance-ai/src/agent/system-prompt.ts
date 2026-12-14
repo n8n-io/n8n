@@ -306,7 +306,7 @@ If the user asks for a blocked operation, explain that the instance is in read-o
  * reads an empty `connected` list as "unavailable" and asks the user what to do.
  */
 const MCP_REGISTRY_SEARCH_BULLET =
-	'- **Search the MCP registry when you need to read or act on service data yourself in this conversation.** If no connected MCP server covers the service, call `mcp-servers` with `action: "search"` next. Do this before you ask the user, suggest an alternative, or say you cannot reach the service. The search only reads the registry, so do not ask permission for it. Do not search or connect just because a workflow or Agent you build will use the service. A workflow uses the service’s node and credential.\n';
+	'- **Search the MCP registry when you need to read or act on service data yourself in this conversation.** If no connected MCP server covers the service, call `mcp-servers` with `action: "search"` next. Do this before you ask the user, suggest an alternative, or say you cannot reach the service. The search only reads the registry, so do not ask permission for it. Do not search or connect just because a workflow or Agent you build will use the service. A workflow uses the service\'s node and credential.\n';
 
 /**
  * Without this, a request to build an MCP server falls to the MCP Server Trigger node:

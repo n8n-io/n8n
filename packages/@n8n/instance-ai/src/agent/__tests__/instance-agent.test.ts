@@ -706,6 +706,28 @@ describe('createInstanceAgent', () => {
 		},
 	);
 
+	it.each([
+		{ disabledToolNames: new Set<string>(), mcpRegistryEnabled: true },
+		{ disabledToolNames: new Set(['mcp-servers']), mcpRegistryEnabled: false },
+	])(
+		'renders the MCP registry rule only when mcp-servers survives the tool filter (enabled: $mcpRegistryEnabled)',
+		async ({ disabledToolNames, mcpRegistryEnabled }) => {
+			createOrchestratorDomainTools.mockReturnValueOnce(
+				new Map([['mcp-servers', mockBuiltTool('mcp-servers')]]),
+			);
+
+			await createInstanceAgent({
+				modelId: 'test-model',
+				context: { runLabel: 'mcp-registry-prompt', mcpService: {} },
+				orchestrationContext: { runId: 'mcp-registry-prompt', disabledToolNames },
+				memoryConfig: {},
+				mcpManager: createMcpManagerStub(new Map()),
+			} as never);
+
+			expect(getSystemPrompt).toHaveBeenCalledWith(expect.objectContaining({ mcpRegistryEnabled }));
+		},
+	);
+
 	describe('connected MCP services', () => {
 		const lastDomainToolContext = () => {
 			const calls = createOrchestratorDomainTools.mock.calls as Array<
