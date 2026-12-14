@@ -8,6 +8,7 @@ import type {
 	WorkflowHistoryRepository,
 	WorkflowPublicationOutbox,
 	WorkflowPublicationOutboxRepository,
+	WorkflowPublicationRetryStateRepository,
 	WorkflowPublishHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
@@ -15,7 +16,11 @@ import { mock } from 'vitest-mock-extended';
 
 import type { ExternalHooks } from '@/external-hooks';
 import type { WorkflowHookContextService } from '@/workflow-hook-context.service';
-import { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
+import {
+	LIFECYCLE_HOOK_TIMEOUT_MS,
+	PublicationLifecycleHooks,
+	type LifecycleHookCall,
+} from '@/workflows/publication/publication-lifecycle-hooks';
 
 describe('PublicationLifecycleHooks', () => {
 	const logger = mock<Logger>();
@@ -27,6 +32,7 @@ describe('PublicationLifecycleHooks', () => {
 	const publishHistoryRepository = mock<WorkflowPublishHistoryRepository>();
 	const userRepository = mock<UserRepository>();
 	const outboxRepository = mock<WorkflowPublicationOutboxRepository>();
+	const retryStateRepository = mock<WorkflowPublicationRetryStateRepository>();
 
 	const hooks = new PublicationLifecycleHooks(
 		logger,
@@ -37,6 +43,7 @@ describe('PublicationLifecycleHooks', () => {
 		publishHistoryRepository,
 		userRepository,
 		outboxRepository,
+		retryStateRepository,
 	);
 
 	const user = Object.assign(new Person(), {
@@ -81,22 +88,31 @@ describe('PublicationLifecycleHooks', () => {
 		} as WorkflowEntity;
 	}
 
+	/** Prepares a call and runs it directly, without the dispatch queue. */
+	async function fire(prepared: Promise<LifecycleHookCall | undefined>) {
+		const call = await prepared;
+		await call?.run();
+		return call;
+	}
+
 	beforeEach(() => {
 		vi.clearAllMocks();
 		workflowRepository.create.mockImplementation((entity) => entity as WorkflowEntity);
 		userRepository.findOne.mockResolvedValue(user);
 		externalHooks.run.mockResolvedValue(undefined);
 		outboxRepository.isRetryOfFailedUserPublish.mockResolvedValue(false);
+		outboxRepository.hasLaterPublishRequest.mockResolvedValue(false);
+		retryStateRepository.hasFailedAttempt.mockResolvedValue(false);
 	});
 
-	describe('afterPublished', () => {
+	describe('prepareAfterActivate', () => {
 		beforeEach(() => {
 			publishHistoryRepository.findLatestEvent.mockResolvedValue({ id: 10, userId: 'user-1' });
 			workflowRepository.findOne.mockResolvedValue(makeWorkflow());
 		});
 
 		test('runs workflow.afterActivate with the running version and the publisher', async () => {
-			await hooks.afterPublished(makeRecord());
+			await fire(hooks.prepareAfterActivate(makeRecord()));
 
 			expect(publishHistoryRepository.findLatestEvent).toHaveBeenCalledWith(
 				'wf-1',
@@ -122,7 +138,7 @@ describe('PublicationLifecycleHooks', () => {
 		});
 
 		test('treats a record from before the reason column as a user publish', async () => {
-			await hooks.afterPublished(makeRecord({ reason: undefined }));
+			await fire(hooks.prepareAfterActivate(makeRecord({ reason: undefined })));
 
 			expect(externalHooks.run).toHaveBeenCalledWith('workflow.afterActivate', expect.anything());
 		});
@@ -130,18 +146,18 @@ describe('PublicationLifecycleHooks', () => {
 		test.each(['startup', 'leadership-takeover', 'reconcile', 'transfer'] as const)(
 			'skips a %s record, which workflow.activate never sees',
 			async (reason) => {
-				await hooks.afterPublished(makeRecord({ reason }));
-
-				expect(externalHooks.run).not.toHaveBeenCalled();
+				expect(await hooks.prepareAfterActivate(makeRecord({ reason }))).toBeUndefined();
 			},
 		);
 
 		test('runs workflow.afterActivate when a retry applies a failed user publish', async () => {
+			retryStateRepository.hasFailedAttempt.mockResolvedValue(true);
 			outboxRepository.isRetryOfFailedUserPublish.mockResolvedValue(true);
 			const retry = makeRecord({ reason: 'reconcile' });
 
-			await hooks.afterPublished(retry);
+			await fire(hooks.prepareAfterActivate(retry));
 
+			expect(retryStateRepository.hasFailedAttempt).toHaveBeenCalledWith('wf-1', 'v-2');
 			expect(outboxRepository.isRetryOfFailedUserPublish).toHaveBeenCalledWith(retry);
 			expect(externalHooks.run).toHaveBeenCalledWith('workflow.afterActivate', [
 				expect.objectContaining({ id: 'wf-1', activeVersionId: 'v-2' }),
@@ -150,35 +166,38 @@ describe('PublicationLifecycleHooks', () => {
 			]);
 		});
 
+		test('skips a pass after the failure was resolved, although the failed record remains', async () => {
+			// The cleanup deleted the completed retry; only the retry note tells it was resolved.
+			outboxRepository.isRetryOfFailedUserPublish.mockResolvedValue(true);
+
+			expect(await hooks.prepareAfterActivate(makeRecord({ reason: 'startup' }))).toBeUndefined();
+		});
+
 		test('skips a system-authored version', async () => {
 			publishHistoryRepository.findLatestEvent.mockResolvedValue({ id: 10, userId: null });
 
-			await hooks.afterPublished(makeRecord());
-
-			expect(externalHooks.run).not.toHaveBeenCalled();
+			expect(await hooks.prepareAfterActivate(makeRecord())).toBeUndefined();
 		});
 
 		test('skips a version that a later publish already replaced', async () => {
 			workflowRepository.findOne.mockResolvedValue(makeWorkflow({ activeVersionId: 'v-4' }));
 
-			await hooks.afterPublished(makeRecord());
-
-			expect(externalHooks.run).not.toHaveBeenCalled();
+			expect(await hooks.prepareAfterActivate(makeRecord())).toBeUndefined();
 		});
 
-		test('logs a hook failure instead of throwing', async () => {
-			externalHooks.run.mockRejectedValue(new Error('downstream unreachable'));
+		test('logs a failure to prepare instead of throwing', async () => {
+			workflowRepository.findOne.mockRejectedValue(new Error('connection lost'));
 
-			await expect(hooks.afterPublished(makeRecord())).resolves.toBeUndefined();
+			await expect(hooks.prepareAfterActivate(makeRecord())).resolves.toBeUndefined();
 
 			expect(logger.warn).toHaveBeenCalledWith(
 				'workflow.afterActivate hook failed, the publication status stays as it is',
-				{ workflowId: 'wf-1', outboxId: 1, error: 'downstream unreachable' },
+				{ workflowId: 'wf-1', outboxId: 1, error: 'connection lost' },
 			);
 		});
 	});
 
-	describe('afterUnpublished', () => {
+	describe('prepareAfterDeactivate', () => {
 		const unpublishedWorkflow = makeWorkflow({
 			active: false,
 			activeVersionId: null,
@@ -194,7 +213,7 @@ describe('PublicationLifecycleHooks', () => {
 		});
 
 		test('runs workflow.afterDeactivate with the deactivated version and the user', async () => {
-			await hooks.afterUnpublished(makeRecord());
+			await fire(hooks.prepareAfterDeactivate(makeRecord()));
 
 			expect(publishHistoryRepository.findLatestEvent).toHaveBeenCalledWith(
 				'wf-1',
@@ -206,6 +225,7 @@ describe('PublicationLifecycleHooks', () => {
 					id: 'wf-1',
 					active: false,
 					activeVersionId: null,
+					activeVersion: null,
 					versionId: 'v-2',
 					nodes: versionNodes,
 				}),
@@ -217,7 +237,7 @@ describe('PublicationLifecycleHooks', () => {
 		test('runs without an actor for a system unpublish', async () => {
 			publishHistoryRepository.findLatestEvent.mockResolvedValue({ id: 11, userId: null });
 
-			await hooks.afterUnpublished(makeRecord());
+			await fire(hooks.prepareAfterDeactivate(makeRecord()));
 
 			expect(userRepository.findOne).not.toHaveBeenCalled();
 			expect(externalHooks.run).toHaveBeenCalledWith('workflow.afterDeactivate', [
@@ -230,7 +250,7 @@ describe('PublicationLifecycleHooks', () => {
 		test('falls back to the draft nodes when the deactivated version was pruned', async () => {
 			workflowHistoryRepository.findOneBy.mockResolvedValue(null);
 
-			await hooks.afterUnpublished(makeRecord());
+			await fire(hooks.prepareAfterDeactivate(makeRecord()));
 
 			expect(externalHooks.run).toHaveBeenCalledWith('workflow.afterDeactivate', [
 				expect.objectContaining({ nodes: draftNodes }),
@@ -242,23 +262,95 @@ describe('PublicationLifecycleHooks', () => {
 		test('skips an unpublish caused by archiving', async () => {
 			workflowRepository.findOne.mockResolvedValue({ ...unpublishedWorkflow, isArchived: true });
 
-			await hooks.afterUnpublished(makeRecord());
-
-			expect(externalHooks.run).not.toHaveBeenCalled();
+			expect(await hooks.prepareAfterDeactivate(makeRecord())).toBeUndefined();
 		});
 
 		test('skips a workflow that was published again', async () => {
 			workflowRepository.findOne.mockResolvedValue(makeWorkflow());
 
-			await hooks.afterUnpublished(makeRecord());
+			expect(await hooks.prepareAfterDeactivate(makeRecord())).toBeUndefined();
+		});
 
-			expect(externalHooks.run).not.toHaveBeenCalled();
+		test('skips a record that a later publish request replaces', async () => {
+			outboxRepository.hasLaterPublishRequest.mockResolvedValue(true);
+			const record = makeRecord();
+
+			expect(await hooks.prepareAfterDeactivate(record)).toBeUndefined();
+			expect(outboxRepository.hasLaterPublishRequest).toHaveBeenCalledWith(record);
 		});
 
 		test('skips a reconcile record', async () => {
-			await hooks.afterUnpublished(makeRecord({ reason: 'reconcile' }));
+			expect(
+				await hooks.prepareAfterDeactivate(makeRecord({ reason: 'reconcile' })),
+			).toBeUndefined();
+		});
+	});
 
-			expect(externalHooks.run).not.toHaveBeenCalled();
+	describe('dispatch', () => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		function makeCall(id: number, run: () => Promise<void>): LifecycleHookCall {
+			return { hook: 'workflow.afterActivate', record: makeRecord({ id }), run };
+		}
+
+		test('runs the calls of one workflow in order, without blocking the caller', async () => {
+			const order: number[] = [];
+			let releaseFirst = () => {};
+			const first = new Promise<void>((resolve) => (releaseFirst = resolve));
+
+			hooks.dispatch(
+				makeCall(1, async () => {
+					await first;
+					order.push(1);
+				}),
+			);
+			const second = vi.fn(async () => {
+				order.push(2);
+			});
+			hooks.dispatch(makeCall(2, second));
+
+			await new Promise(setImmediate);
+			expect(second).not.toHaveBeenCalled();
+
+			releaseFirst();
+			await vi.waitFor(() => expect(order).toEqual([1, 2]));
+		});
+
+		test('runs the next call when a hook does not finish in time', async () => {
+			vi.useFakeTimers();
+			const second = vi.fn(async () => {});
+
+			hooks.dispatch(makeCall(1, async () => await new Promise<void>(() => {})));
+			hooks.dispatch(makeCall(2, second));
+
+			await vi.advanceTimersByTimeAsync(LIFECYCLE_HOOK_TIMEOUT_MS);
+
+			expect(second).toHaveBeenCalled();
+			expect(logger.warn).toHaveBeenCalledWith(
+				`workflow.afterActivate hook did not finish in ${LIFECYCLE_HOOK_TIMEOUT_MS}ms, the next hooks of this workflow run now`,
+				{ workflowId: 'wf-1', outboxId: 1 },
+			);
+		});
+
+		test('logs a hook failure instead of throwing', async () => {
+			hooks.dispatch(
+				makeCall(1, async () => {
+					throw new Error('downstream unreachable');
+				}),
+			);
+
+			await vi.waitFor(() =>
+				expect(logger.warn).toHaveBeenCalledWith(
+					'workflow.afterActivate hook failed, the publication status stays as it is',
+					{ workflowId: 'wf-1', outboxId: 1, error: 'downstream unreachable' },
+				),
+			);
+		});
+
+		test('ignores an undefined call', () => {
+			expect(() => hooks.dispatch(undefined)).not.toThrow();
 		});
 	});
 });

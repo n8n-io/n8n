@@ -14,7 +14,10 @@ import { mock } from 'vitest-mock-extended';
 
 import type { ActivationErrorsService } from '@/activation-errors.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
-import type { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
+import type {
+	LifecycleHookCall,
+	PublicationLifecycleHooks,
+} from '@/workflows/publication/publication-lifecycle-hooks';
 import type { Push } from '@/push';
 import type {
 	PublicationResult,
@@ -150,18 +153,40 @@ describe('PublicationStatusReporter', () => {
 			triggerKind: 'in-memory',
 		};
 
-		test('completed runs the after-publish hooks once the record is completed', async () => {
+		const call = mock<LifecycleHookCall>();
+
+		beforeEach(() => {
+			lifecycleHooks.prepareAfterActivate.mockResolvedValue(call);
+			lifecycleHooks.prepareAfterDeactivate.mockResolvedValue(call);
+		});
+
+		/** The hook reads the retry note, so it is prepared before completing; it runs after. */
+		function expectPreparedBeforeAndDispatchedAfter(
+			prepare: { mock: { invocationCallOrder: number[] } },
+			terminalWrite: { mock: { invocationCallOrder: number[] } },
+		) {
+			expect(lifecycleHooks.dispatch).toHaveBeenCalledWith(call);
+			expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(
+				terminalWrite.mock.invocationCallOrder[0],
+			);
+			expect(terminalWrite.mock.invocationCallOrder[0]).toBeLessThan(
+				lifecycleHooks.dispatch.mock.invocationCallOrder[0],
+			);
+		}
+
+		test('completed prepares workflow.afterActivate and dispatches it once the record is completed', async () => {
 			const record = makeRecord();
 			await reporter.report(record, { type: 'completed', triggerStatuses: [activated] });
 
-			expect(lifecycleHooks.afterPublished).toHaveBeenCalledWith(record);
-			expect(outboxRepository.markCompleted.mock.invocationCallOrder[0]).toBeLessThan(
-				lifecycleHooks.afterPublished.mock.invocationCallOrder[0],
+			expect(lifecycleHooks.prepareAfterActivate).toHaveBeenCalledWith(record);
+			expectPreparedBeforeAndDispatchedAfter(
+				lifecycleHooks.prepareAfterActivate,
+				outboxRepository.markCompleted,
 			);
-			expect(lifecycleHooks.afterUnpublished).not.toHaveBeenCalled();
+			expect(lifecycleHooks.prepareAfterDeactivate).not.toHaveBeenCalled();
 		});
 
-		test('partial runs the after-publish hooks, because the version stays published', async () => {
+		test('partial prepares workflow.afterActivate, because the version stays published', async () => {
 			const record = makeRecord();
 			await reporter.report(record, {
 				type: 'partial',
@@ -178,19 +203,23 @@ describe('PublicationStatusReporter', () => {
 				error: new Error('boom'),
 			});
 
-			expect(outboxRepository.markPartialSuccess).toHaveBeenCalled();
-			expect(lifecycleHooks.afterPublished).toHaveBeenCalledWith(record);
+			expect(lifecycleHooks.prepareAfterActivate).toHaveBeenCalledWith(record);
+			expectPreparedBeforeAndDispatchedAfter(
+				lifecycleHooks.prepareAfterActivate,
+				outboxRepository.markPartialSuccess,
+			);
 		});
 
-		test('unpublished runs the after-unpublish hooks once the record is completed', async () => {
+		test('unpublished prepares workflow.afterDeactivate and dispatches it once the record is completed', async () => {
 			const record = makeRecord();
 			await reporter.report(record, { type: 'unpublished' });
 
-			expect(lifecycleHooks.afterUnpublished).toHaveBeenCalledWith(record);
-			expect(outboxRepository.markCompleted.mock.invocationCallOrder[0]).toBeLessThan(
-				lifecycleHooks.afterUnpublished.mock.invocationCallOrder[0],
+			expect(lifecycleHooks.prepareAfterDeactivate).toHaveBeenCalledWith(record);
+			expectPreparedBeforeAndDispatchedAfter(
+				lifecycleHooks.prepareAfterDeactivate,
+				outboxRepository.markCompleted,
 			);
-			expect(lifecycleHooks.afterPublished).not.toHaveBeenCalled();
+			expect(lifecycleHooks.prepareAfterActivate).not.toHaveBeenCalled();
 		});
 
 		test.each<PublicationResult>([
@@ -200,8 +229,9 @@ describe('PublicationStatusReporter', () => {
 		])('$type runs no lifecycle hook', async (result) => {
 			await reporter.report(makeRecord(), result);
 
-			expect(lifecycleHooks.afterPublished).not.toHaveBeenCalled();
-			expect(lifecycleHooks.afterUnpublished).not.toHaveBeenCalled();
+			expect(lifecycleHooks.prepareAfterActivate).not.toHaveBeenCalled();
+			expect(lifecycleHooks.prepareAfterDeactivate).not.toHaveBeenCalled();
+			expect(lifecycleHooks.dispatch).not.toHaveBeenCalled();
 		});
 	});
 

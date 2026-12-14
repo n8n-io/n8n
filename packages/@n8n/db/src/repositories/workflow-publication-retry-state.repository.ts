@@ -45,6 +45,18 @@ export class WorkflowPublicationRetryStateRepository extends BaseRepository<Work
 		super(WorkflowPublicationRetryState, dataSource.manager, transactionRunner);
 	}
 
+	/** Whether the last attempt to apply `targetVersionId` failed. A successful apply deletes the note. */
+	async hasFailedAttempt(
+		workflowId: string,
+		targetVersionId: string,
+		ctx: OperationContext = {},
+	): Promise<boolean> {
+		return await this.managerFor(ctx).existsBy(WorkflowPublicationRetryState, {
+			workflowId,
+			targetVersionId,
+		});
+	}
+
 	async suppressRetry(
 		workflowId: string,
 		targetVersionId: string,

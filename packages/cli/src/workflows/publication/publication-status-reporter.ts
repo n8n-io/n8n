@@ -76,23 +76,26 @@ export class PublicationStatusReporter {
 		switch (result.type) {
 			case 'completed': {
 				const warningMessage = this.surfaceTeardownFailures(result.teardownFailures);
+				// Before `complete`, which deletes the retry note that the hook reads.
+				const afterActivate = await this.lifecycleHooks.prepareAfterActivate(record);
 				await this.complete(record, this.toRows(record, result.triggerStatuses), warningMessage);
 				await this.pushStatus({
 					type: 'workflowActivated',
 					data: { workflowId: record.workflowId, activeVersionId: record.publishedVersionId },
 				});
-				await this.lifecycleHooks.afterPublished(record);
+				this.lifecycleHooks.dispatch(afterActivate);
 				return;
 			}
 
 			case 'unpublished': {
 				const warningMessage = this.surfaceTeardownFailures(result.teardownFailures);
+				const afterDeactivate = await this.lifecycleHooks.prepareAfterDeactivate(record);
 				await this.complete(record, /*triggerStatuses=*/ [], warningMessage);
 				await this.pushStatus({
 					type: 'workflowDeactivated',
 					data: { workflowId: record.workflowId },
 				});
-				await this.lifecycleHooks.afterUnpublished(record);
+				this.lifecycleHooks.dispatch(afterDeactivate);
 				return;
 			}
 
@@ -157,9 +160,10 @@ export class PublicationStatusReporter {
 			case 'partial': {
 				// As on 'failed': the stored/pushed message stays about activation.
 				this.surfaceTeardownFailures(result.teardownFailures);
-				await this.reportPartial(record, result.triggerStatuses, result.error);
 				// The version stays published, so this is an activation like a full success.
-				await this.lifecycleHooks.afterPublished(record);
+				const afterActivate = await this.lifecycleHooks.prepareAfterActivate(record);
+				await this.reportPartial(record, result.triggerStatuses, result.error);
+				this.lifecycleHooks.dispatch(afterActivate);
 				return;
 			}
 		}

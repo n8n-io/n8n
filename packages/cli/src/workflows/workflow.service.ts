@@ -1888,11 +1888,18 @@ export class WorkflowService {
 		workflow: WorkflowEntity,
 		deactivatedVersionId: string,
 		userId: string | null,
+		options: { archive?: boolean } = {},
 	): Promise<void> {
 		const workflowId = workflow.id;
 
 		if (this.globalConfig.workflows.useWorkflowPublicationService) {
-			await this._unpublishViaOutbox(userId, workflowId, deactivatedVersionId, workflow.updatedAt);
+			await this._unpublishViaOutbox(
+				userId,
+				workflowId,
+				deactivatedVersionId,
+				workflow.updatedAt,
+				options,
+			);
 		} else {
 			await this.activeWorkflowManager.remove(workflowId);
 
@@ -2064,7 +2071,9 @@ export class WorkflowService {
 		}
 
 		if (workflow.activeVersionId !== null) {
-			await this._teardownActiveVersion(workflow, workflow.activeVersionId, user.id);
+			await this._teardownActiveVersion(workflow, workflow.activeVersionId, user.id, {
+				archive: true,
+			});
 		}
 
 		const versionId = uuid();
@@ -2544,12 +2553,15 @@ export class WorkflowService {
 	 * Nulls the active version and enqueues an unpublish outbox record in a single
 	 * transaction. They must commit together: otherwise the consumer could claim
 	 * the record while the workflow still looks active and handle it as a publish.
+	 * An archive also sets `isArchived` here, so the consumer never sees an
+	 * unarchived workflow and reports the archive as an unpublish.
 	 */
 	private async _unpublishViaOutbox(
 		userId: string | null,
 		workflowId: string,
 		deactivatedVersionId: string,
 		updatedAt: Date,
+		{ archive = false }: { archive?: boolean } = {},
 	): Promise<void> {
 		await this.workflowRepository.manager.transaction(async (trx) => {
 			await trx.update(
@@ -2559,6 +2571,7 @@ export class WorkflowService {
 					// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
 					active: false,
 					activeVersionId: null,
+					...(archive && { isArchived: true }),
 					// workflow content did not change, so we keep updatedAt as is
 					updatedAt,
 				},
