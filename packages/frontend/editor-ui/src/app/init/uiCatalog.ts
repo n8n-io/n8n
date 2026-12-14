@@ -11,7 +11,6 @@ import { isRecord } from '@n8n/utils/is-record';
  * other case no language has a catalog URL, and this function sends no request.
  */
 export async function loadUiCatalog(code: string): Promise<void> {
-	// The settings are empty if their request failed.
 	const availableLocales = useSettingsStore().settings.availableLocales ?? [];
 	const url = availableLocales.find((locale) => locale.code === code)?.uiCatalogUrl;
 	if (!url) return;

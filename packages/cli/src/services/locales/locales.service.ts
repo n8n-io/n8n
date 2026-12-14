@@ -149,7 +149,6 @@ export class LocalesService {
 		return this.toAvailableCode(defaultLocale) ?? 'en';
 	}
 
-	/** Returns the canonical code of an available language. */
 	private toAvailableCode(code: string): string | undefined {
 		const canonicalCode = toLocaleCode(code);
 		const isAvailable =
@@ -169,7 +168,6 @@ export class LocalesService {
 		return isSameOrInside(source, output) || isSameOrInside(output, source);
 	}
 
-	/** Returns `false` if the folder of the copies cannot be emptied. */
 	private async clearCatalogsDir(): Promise<boolean> {
 		try {
 			await rm(this.catalogsDir, { recursive: true, force: true });
@@ -191,7 +189,6 @@ export class LocalesService {
 			await writeFile(file, uiCatalog.content);
 			return `${LOCALE_CATALOGS_PATH}/${uiCatalog.fileName}`;
 		} catch (error) {
-			// The other languages still get their files.
 			this.logger.warn(
 				`Could not write the translation file "${file}". The locale "${code}" shows English text.`,
 				{ error },

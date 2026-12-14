@@ -119,7 +119,6 @@ export async function initializeCore() {
 		console.error('Failed to initialize the expression engine', error);
 	});
 
-	// English is in the bundle. Each other language is a file that the instance serves.
 	const { defaultLocale } = useRootStore();
 	if (defaultLocale !== 'en') {
 		// Awaited, so that the first page, also the sign-in page, does not show English text first.

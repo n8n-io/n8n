@@ -4,7 +4,6 @@ import { Service } from '@n8n/di';
 
 import { LocalesService } from './locales.service';
 
-/** Limits the locales folder to canvas-only mode. */
 @Service()
 export class CanvasOnlyLocalesService {
 	constructor(
