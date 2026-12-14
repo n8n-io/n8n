@@ -194,7 +194,12 @@ describe('POST /self-healing/workflows/status and POST /self-healing/executions/
 		await agent.post('/self-healing/executions/status').send({ executionIds: [] }).expect(400);
 		await agent.post('/self-healing/executions/status').send({ executionIds: tooMany }).expect(400);
 
-		const workflowStatus = { covered: true, configurationId: config.id, openFixCount: 1 };
+		const workflowStatus = {
+			covered: true,
+			configurationId: config.id,
+			openFixCount: 1,
+			latestOpenFix: { resultId: saved.id, projectId: project.id, workflowId: workflow.id },
+		};
 		expect(await fetchWorkflowStatuses(admin, fillTo(workflow.id))).toEqual({
 			[workflow.id]: workflowStatus,
 		});
@@ -244,36 +249,34 @@ describe('POST /self-healing/workflows/status and POST /self-healing/executions/
 		});
 
 		const allIds = [coveredAllWf.id, pausedSelectedWf.id, archivedWf.id, personalWf.id, 'missing'];
+		const noOpenFixes = { openFixCount: 0, latestOpenFix: null };
+		const expectedTeamAdminStatuses = {
+			[coveredAllWf.id]: { covered: true, configurationId: allConfig.id, ...noOpenFixes },
+			[pausedSelectedWf.id]: { covered: false, configurationId: pausedConfig.id, ...noOpenFixes },
+		};
 
 		// Team admin: sees configurationId for team workflows (including paused override), not archived/personal.
-		expect(await fetchWorkflowStatuses(admin, allIds)).toEqual({
-			[coveredAllWf.id]: { covered: true, configurationId: allConfig.id, openFixCount: 0 },
-			[pausedSelectedWf.id]: { covered: false, configurationId: pausedConfig.id, openFixCount: 0 },
-		});
+		expect(await fetchWorkflowStatuses(admin, allIds)).toEqual(expectedTeamAdminStatuses);
 
 		// Custom project role with project:update: also receives configurationId.
-		expect(await fetchWorkflowStatuses(customAdmin, allIds)).toEqual({
-			[coveredAllWf.id]: { covered: true, configurationId: allConfig.id, openFixCount: 0 },
-			[pausedSelectedWf.id]: { covered: false, configurationId: pausedConfig.id, openFixCount: 0 },
-		});
+		expect(await fetchWorkflowStatuses(customAdmin, allIds)).toEqual(expectedTeamAdminStatuses);
 
 		// Team editor: gets team coverage without configurationId (paused team wf omitted as empty),
 		// and gets configurationId for their own personal project.
 		expect(await fetchWorkflowStatuses(editor, allIds)).toEqual({
-			[coveredAllWf.id]: { covered: true, configurationId: null, openFixCount: 0 },
-			[personalWf.id]: { covered: true, configurationId: personalConfig.id, openFixCount: 0 },
+			[coveredAllWf.id]: { covered: true, configurationId: null, ...noOpenFixes },
+			[personalWf.id]: { covered: true, configurationId: personalConfig.id, ...noOpenFixes },
 		});
 
 		// Team viewer: sees coverage without 403 and without configurationId.
 		expect(await fetchWorkflowStatuses(viewer, allIds)).toEqual({
-			[coveredAllWf.id]: { covered: true, configurationId: null, openFixCount: 0 },
+			[coveredAllWf.id]: { covered: true, configurationId: null, ...noOpenFixes },
 		});
 
 		// Global admin: can configure team projects, cannot configure another user's personal project.
 		expect(await fetchWorkflowStatuses(globalAdmin, allIds)).toEqual({
-			[coveredAllWf.id]: { covered: true, configurationId: allConfig.id, openFixCount: 0 },
-			[pausedSelectedWf.id]: { covered: false, configurationId: pausedConfig.id, openFixCount: 0 },
-			[personalWf.id]: { covered: true, configurationId: null, openFixCount: 0 },
+			...expectedTeamAdminStatuses,
+			[personalWf.id]: { covered: true, configurationId: null, ...noOpenFixes },
 		});
 
 		// Outsider without read access: all workflows omitted.
@@ -313,6 +316,8 @@ describe('POST /self-healing/workflows/status and POST /self-healing/executions/
 
 		const openFix = await save('exec-fix-ready');
 		const openNeedsYou = await save('exec-needs-you', { outcome: 'needs_you' });
+		await results.update(openFix.id, { updatedAt: new Date('2026-01-01T10:00:00.000Z') });
+		await results.update(openNeedsYou.id, { updatedAt: new Date('2026-01-01T11:00:00.000Z') });
 		// Closed states: could_not_fix (auto-closed) and dismissed.
 		await save('exec-could-not-fix', { outcome: 'could_not_fix' });
 		const dismissed = await save('exec-dismissed');
@@ -348,9 +353,18 @@ describe('POST /self-healing/workflows/status and POST /self-healing/executions/
 			'exec-missing',
 		];
 
-		// Reviewer + editor: sees both open results (fix_ready + needs_you), no configurationId.
+		// Reviewer + editor: sees both open results (fix_ready + needs_you) and targets the newest one.
 		expect(await fetchWorkflowStatuses(editor, [workflow.id, transferredWf.id])).toEqual({
-			[workflow.id]: { covered: true, configurationId: null, openFixCount: 2 },
+			[workflow.id]: {
+				covered: true,
+				configurationId: null,
+				openFixCount: 2,
+				latestOpenFix: {
+					resultId: openNeedsYou.id,
+					projectId: project.id,
+					workflowId: workflow.id,
+				},
+			},
 		});
 		expect(await fetchExecutionStatuses(editor, execIds)).toEqual({
 			'exec-fix-ready': {
@@ -369,13 +383,13 @@ describe('POST /self-healing/workflows/status and POST /self-healing/executions/
 
 		// Non-reviewer editor: sees coverage, 0 open fixes, and no execution links.
 		expect(await fetchWorkflowStatuses(nonReviewerEditor, [workflow.id])).toEqual({
-			[workflow.id]: { covered: true, configurationId: null, openFixCount: 0 },
+			[workflow.id]: { covered: true, configurationId: null, openFixCount: 0, latestOpenFix: null },
 		});
 		expect(await fetchExecutionStatuses(nonReviewerEditor, execIds)).toEqual({});
 
 		// Viewer (even if listed as reviewer): lacks workflow:update, sees 0 open fixes and no execution links.
 		expect(await fetchWorkflowStatuses(viewer, [workflow.id])).toEqual({
-			[workflow.id]: { covered: true, configurationId: null, openFixCount: 0 },
+			[workflow.id]: { covered: true, configurationId: null, openFixCount: 0, latestOpenFix: null },
 		});
 		expect(await fetchExecutionStatuses(viewer, execIds)).toEqual({});
 	});
@@ -411,12 +425,13 @@ describe('POST /self-healing/workflows/status and POST /self-healing/executions/
 			resultId: result.id,
 		});
 
+		const latestOpenFix = { resultId: result.id, projectId: project.id, workflowId: parent.id };
 		expect(await fetchWorkflowStatuses(editor, [parent.id, sub.id])).toEqual({
-			[parent.id]: { covered: true, configurationId: null, openFixCount: 1 },
-			[sub.id]: { covered: false, configurationId: null, openFixCount: 1 },
+			[parent.id]: { covered: true, configurationId: null, openFixCount: 1, latestOpenFix },
+			[sub.id]: { covered: false, configurationId: null, openFixCount: 1, latestOpenFix },
 		});
 		expect(await fetchWorkflowStatuses(editor, [sub.id])).toEqual({
-			[sub.id]: { covered: false, configurationId: null, openFixCount: 1 },
+			[sub.id]: { covered: false, configurationId: null, openFixCount: 1, latestOpenFix },
 		});
 	});
 
@@ -441,7 +456,12 @@ describe('POST /self-healing/workflows/status and POST /self-healing/executions/
 
 		// The reviewer still sees the open fix on the workflow.
 		expect(await fetchWorkflowStatuses(reviewer, [workflow.id])).toEqual({
-			[workflow.id]: { covered: true, configurationId: null, openFixCount: 1 },
+			[workflow.id]: {
+				covered: true,
+				configurationId: null,
+				openFixCount: 1,
+				latestOpenFix: { resultId: saved.id, projectId: project.id, workflowId: workflow.id },
+			},
 		});
 		expect(await fetchExecutionStatuses(reviewer, ['exec-1'])).toEqual({});
 		expect(await fetchExecutionStatuses(admin, ['exec-1'])).toEqual({
@@ -463,7 +483,7 @@ describe('POST /self-healing/workflows/status and POST /self-healing/executions/
 			reviewerIds: [editor.id],
 			enabled: false,
 		});
-		await saveResult({
+		const saved = await saveResult({
 			configurationId: config.id,
 			workflowId: workflow.id,
 			projectId: project.id,
@@ -472,7 +492,12 @@ describe('POST /self-healing/workflows/status and POST /self-healing/executions/
 		});
 
 		expect(await fetchWorkflowStatuses(editor, [workflow.id])).toEqual({
-			[workflow.id]: { covered: false, configurationId: null, openFixCount: 1 },
+			[workflow.id]: {
+				covered: false,
+				configurationId: null,
+				openFixCount: 1,
+				latestOpenFix: { resultId: saved.id, projectId: project.id, workflowId: workflow.id },
+			},
 		});
 	});
 
@@ -488,7 +513,12 @@ describe('POST /self-healing/workflows/status and POST /self-healing/executions/
 		});
 
 		expect(await fetchWorkflowStatuses(editor, [sharedWf.id])).toEqual({
-			[sharedWf.id]: { covered: true, configurationId: null, openFixCount: 0 },
+			[sharedWf.id]: {
+				covered: true,
+				configurationId: null,
+				openFixCount: 0,
+				latestOpenFix: null,
+			},
 		});
 	});
 
@@ -503,6 +533,7 @@ describe('POST /self-healing/workflows/status and POST /self-healing/executions/
 			covered: true,
 			configurationId: config.id,
 			openFixCount: 0,
+			latestOpenFix: null,
 		});
 	});
 

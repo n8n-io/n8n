@@ -22,6 +22,7 @@ import { useThreadTitle } from '../utils/thread-title';
 import { resolveToolNameForDisplay } from '../utils/toolDisplayName';
 import type { SessionTreeRow } from '../utils/session-tree';
 import { formatDuration } from '../session-timeline.utils';
+import AgentGoldCaseToggle from './AgentGoldCaseToggle.vue';
 
 type OriginPresentation = { icon: IconName; label: string };
 const props = defineProps<{
@@ -30,9 +31,12 @@ const props = defineProps<{
 	agentId: string;
 	actions: Array<DropdownMenuItemProps<string>>;
 	reasoningLabel?: BaseTextKey;
+	/** Set to show the gold case toggle. Left out when the session cannot be a gold case. */
+	goldCaseState?: 'gold' | 'rejected' | 'empty';
 }>();
 const emit = defineEmits<{
 	action: [actionId: string];
+	'toggle-gold-case': [];
 }>();
 const i18n = useI18n();
 const threadTitleOf = useThreadTitle();
@@ -317,6 +321,12 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 			</div>
 		</div>
 		<div :class="$style.actionGroup">
+			<AgentGoldCaseToggle
+				v-if="goldCaseState"
+				variant="icon"
+				:state="goldCaseState"
+				@toggle="emit('toggle-gold-case')"
+			/>
 			<N8nDropdownMenu placement="bottom-end" :items="actions" @select="emit('action', $event)">
 				<template #trigger>
 					<N8nIconButton

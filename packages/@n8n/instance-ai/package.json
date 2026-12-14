@@ -62,6 +62,11 @@
       "import": "./dist/runtime/confirmation-payload.js",
       "types": "./dist/runtime/confirmation-payload.d.ts"
     },
+    "./simulated-user": {
+      "require": "./dist/simulated-user/index.js",
+      "import": "./dist/simulated-user/index.js",
+      "types": "./dist/simulated-user/index.d.ts"
+    },
     "./evaluations": "./evaluations/index.ts"
   },
   "typesVersions": {
@@ -74,6 +79,9 @@
       ],
       "confirmation-payload": [
         "dist/runtime/confirmation-payload.d.ts"
+      ],
+      "simulated-user": [
+        "dist/simulated-user/index.d.ts"
       ]
     }
   },

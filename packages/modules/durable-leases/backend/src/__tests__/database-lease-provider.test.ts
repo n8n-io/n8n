@@ -9,7 +9,7 @@ import type {
 } from '@n8n/db';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { InvalidLeaseKindOptionsError } from '@n8n/leases';
-import type { LeaseKindOptions, LeaseSource } from '@n8n/leases';
+import type { LeaseKindOptions, LeaseMetrics, LeaseSource } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
 import { DatabaseLeaseProvider } from '../database-lease-provider';
@@ -34,6 +34,7 @@ describe('DatabaseLeaseProvider', () => {
 		syncLockSeconds: 30,
 		fullPassSeconds: 300,
 		handoverSeconds: 30,
+		disarmGraceSeconds: 10,
 	});
 	const options: LeaseKindOptions = { startTimeoutSeconds: 60, maxFailedStarts: 5 };
 	const hold = async () => {};
@@ -43,6 +44,7 @@ describe('DatabaseLeaseProvider', () => {
 	let leases: ReturnType<typeof mock<LeaseRepository>>;
 	let txRunner: ReturnType<typeof mock<TransactionRunner>>;
 	let logger: ReturnType<typeof mock<Logger>>;
+	let metrics: ReturnType<typeof mock<LeaseMetrics>>;
 	let provider: DatabaseLeaseProvider;
 
 	const sourceWithWorkingSync = () => {
@@ -76,6 +78,7 @@ describe('DatabaseLeaseProvider', () => {
 		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
 		txRunner = mock<TransactionRunner>();
 		logger = mock<Logger>();
+		metrics = mock<LeaseMetrics>({ recording: false });
 		provider = new DatabaseLeaseProvider({
 			config,
 			kinds,
@@ -86,6 +89,7 @@ describe('DatabaseLeaseProvider', () => {
 			bootId: 'boot-1',
 			clock,
 			logger,
+			metrics,
 		});
 	});
 
@@ -108,6 +112,16 @@ describe('DatabaseLeaseProvider', () => {
 			expect(vi.getTimerCount()).toBe(0);
 		},
 	);
+
+	it('rejects a kind whose start timeout is above the timer limit, and starts no session', async () => {
+		await expect(
+			provider.registerHolder('test-kind', { ...options, startTimeoutSeconds: 2_147_484 }, hold),
+		).rejects.toThrow(InvalidLeaseKindOptionsError);
+		await vi.advanceTimersByTimeAsync(10_000);
+
+		expect(sessions.insertSession).not.toHaveBeenCalled();
+		expect(vi.getTimerCount()).toBe(0);
+	});
 
 	it('gives the timing rule a rejected lease length breaks as the cause', async () => {
 		await expect(
@@ -287,6 +301,113 @@ describe('DatabaseLeaseProvider', () => {
 		expect(second.id).not.toBe(first.id);
 	});
 
+	it('reads the database server version once for all kinds', async () => {
+		leases.readPostgresServerVersion.mockResolvedValue(170000);
+
+		await provider.registerHolder('kind-a', options, hold);
+		await provider.registerHolder('kind-b', options, hold);
+
+		expect(leases.readPostgresServerVersion).toHaveBeenCalledTimes(1);
+		expect(leases.readPostgresServerVersion).toHaveBeenCalledWith({});
+	});
+
+	it('gives the claimer a transaction bound from the lease length and margin on Postgres 17 and later', async () => {
+		leases.readPostgresServerVersion.mockResolvedValue(170000);
+
+		await provider.registerHolder('test-kind', { ...options, leaseSeconds: 30 }, hold);
+
+		const claimer = Reflect.get(provider, 'claimers').get('test-kind');
+		expect(Reflect.get(claimer, 'deps').fenceBound).toEqual({
+			type: 'transaction',
+			timeoutMs: (30 - 5) * 1000,
+		});
+	});
+
+	it('reads the server version again after a failed read', async () => {
+		leases.readPostgresServerVersion
+			.mockRejectedValueOnce(new Error('database unavailable'))
+			.mockResolvedValue(170000);
+
+		await expect(provider.registerHolder('test-kind', options, hold)).rejects.toThrow(
+			'database unavailable',
+		);
+		await expect(provider.registerHolder('test-kind', options, hold)).resolves.toBeUndefined();
+
+		expect(leases.readPostgresServerVersion).toHaveBeenCalledTimes(2);
+		expect(sessions.insertSession).toHaveBeenCalledTimes(1);
+	});
+
+	it('starts no session when stop runs while the server version read is pending', async () => {
+		let resolveVersion!: (version: number) => void;
+		leases.readPostgresServerVersion.mockReturnValue(
+			new Promise<number>((resolve) => (resolveVersion = resolve)),
+		);
+		const start = vi.spyOn(LeaseSessionManager.prototype, 'start');
+
+		const registering = provider.registerHolder('test-kind', options, hold);
+		await provider.stop();
+		resolveVersion(170000);
+
+		await expect(registering).resolves.toBeUndefined();
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(start).not.toHaveBeenCalled();
+		expect(sessions.insertSession).not.toHaveBeenCalled();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('rejects each registration after one lease length while one server version read stays pending', async () => {
+		leases.readPostgresServerVersion.mockReturnValue(new Promise<number>(() => {}));
+
+		const outcomes: unknown[] = [];
+		for (const kind of ['kind-a', 'kind-b']) {
+			let outcome: unknown = 'pending';
+			const registering = provider.registerHolder(kind, options, hold).then(
+				() => (outcome = 'resolved'),
+				(error: unknown) => (outcome = error),
+			);
+			await vi.advanceTimersByTimeAsync(config.leaseSeconds * 1000 - 1);
+			outcomes.push(outcome);
+			await vi.advanceTimersByTimeAsync(1);
+			await registering;
+			outcomes.push(outcome);
+		}
+
+		expect(outcomes).toEqual([
+			'pending',
+			expect.any(OperationalError),
+			'pending',
+			expect.any(OperationalError),
+		]);
+		expect(leases.readPostgresServerVersion).toHaveBeenCalledTimes(1);
+	});
+
+	it('reads the server version again when a read that a registration gave up on fails', async () => {
+		let failVersion!: (error: Error) => void;
+		leases.readPostgresServerVersion
+			.mockReturnValueOnce(new Promise<number>((_, reject) => (failVersion = reject)))
+			.mockResolvedValue(170000);
+
+		const registering = expect(provider.registerHolder('test-kind', options, hold)).rejects.toThrow(
+			OperationalError,
+		);
+		await vi.advanceTimersByTimeAsync(config.leaseSeconds * 1000);
+		await registering;
+		failVersion(new Error('database unavailable'));
+		await vi.advanceTimersByTimeAsync(0);
+
+		await expect(provider.registerHolder('test-kind', options, hold)).resolves.toBeUndefined();
+	});
+
+	it('ends a registration without a session when stop runs and the server version read stays pending', async () => {
+		leases.readPostgresServerVersion.mockReturnValue(new Promise<number>(() => {}));
+
+		const registering = provider.registerHolder('test-kind', options, hold);
+		await provider.stop();
+
+		await expect(registering).resolves.toBeUndefined();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
 	it('passes the session events of a kind with a source to the claimer', async () => {
 		const setListener = vi.spyOn(LeaseSessionManager.prototype, 'setListener');
 		const started = vi
@@ -333,6 +454,25 @@ describe('DatabaseLeaseProvider', () => {
 			expect.objectContaining({ leaseKind: 'test-kind', claimingSessionId: inserted.id }),
 			{},
 		);
+	});
+
+	it('reports the held leases of the kind through the lease metrics', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+
+		await provider.registerHolder('test-kind', options, hold);
+		await vi.advanceTimersByTimeAsync(2000 * 1.2);
+
+		expect(metrics.setLeasesHeld).toHaveBeenCalledWith('test-kind', 0);
+	});
+
+	it('reports a lost session of the kind through the lease metrics', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		sessions.renewLive.mockResolvedValue(false);
+
+		await provider.registerHolder('test-kind', options, hold);
+		await vi.advanceTimersByTimeAsync(5 * 1000 * 1.1);
+
+		expect(metrics.recordSessionLost).toHaveBeenCalledWith('test-kind');
 	});
 
 	it('stops the claimer and keeps no claimer for a kind whose first session fails to insert', async () => {

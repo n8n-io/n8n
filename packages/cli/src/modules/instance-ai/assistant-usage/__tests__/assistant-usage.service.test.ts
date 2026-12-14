@@ -242,6 +242,23 @@ describe('AssistantUsageService', () => {
 		});
 	});
 
+	describe('getProjects', () => {
+		it('sorts by tokens when no sort is given', async () => {
+			const { repository, service } = setup();
+			repository.countByProject.mockResolvedValue({ count: 0, data: [] });
+			const startDate = new Date('2026-11-01T00:00:00.000Z');
+			const endDate = new Date('2026-11-30T23:59:59.999Z');
+
+			await service.getProjects({ startDate, endDate, skip: 20, take: 10 });
+
+			expect(repository.countByProject).toHaveBeenCalledWith(
+				{ startDate, endDate },
+				{ skip: 20, take: 10, sortBy: 'tokens:desc' },
+				{},
+			);
+		});
+	});
+
 	describe('pruneOldEvents', () => {
 		it('deletes the events past the retention period', async () => {
 			const { repository, service } = setup({ usageMaxAgeDays: 30 });

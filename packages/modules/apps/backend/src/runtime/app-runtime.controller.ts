@@ -409,7 +409,7 @@ export class AppRuntimeController {
 	}
 
 	private async servedVersion(app: App, versionId: string | null): Promise<AppVersion> {
-		const version = versionId ? await this.versions.findVersionById(versionId) : null;
+		const version = versionId ? await this.versions.findVersionById(versionId, {}) : null;
 		if (!version || version.appId !== app.id) {
 			throw new AppRuntimeError(404, 'app_not_found', 'App not found.');
 		}

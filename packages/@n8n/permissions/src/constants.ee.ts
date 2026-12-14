@@ -132,7 +132,7 @@ export const RESOURCES = {
 	otel: ['manage'] as const,
 	workflowSettings: ['manage'] as const,
 	trustedSource: [...DEFAULT_OPERATIONS] as const,
-	serviceAccount: ['create', 'read', 'list'] as const,
+	serviceAccount: ['create', 'read', 'update', 'delete', 'list'] as const,
 } as const;
 
 export const API_KEY_RESOURCES = {

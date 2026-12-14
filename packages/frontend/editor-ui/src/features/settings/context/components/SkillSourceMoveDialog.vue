@@ -27,9 +27,10 @@ import {
 } from '@n8n/design-system';
 
 import type { AgentSkillModalScopeOption } from '@/features/agents/components/AgentSkillModal.vue';
-import { useSkillsStore } from '../skills.store';
+import { useSkillsStore } from '@/features/settings/context/skills.store';
+import { resolveBlockedDuplicate } from '@/features/settings/context/skillSourceReview.utils';
+import { parseScope, PROJECT_SCOPE_PREFIX } from '@/features/settings/context/skills.utils';
 import SkillScopeBadge from './SkillScopeBadge.vue';
-import { parseScope, PROJECT_SCOPE_PREFIX } from '../skills.utils';
 
 const props = defineProps<{
 	open: boolean;
@@ -87,6 +88,53 @@ const credentialItems = computed(() => [
 const canMove = computed(
 	() => !!scope.value && preview.value?.canMove && !checking.value && !moving.value,
 );
+const blockedDuplicate = computed(() => {
+	const dup = preview.value?.duplicate;
+	if (dup?.kind !== 'blocked') return null;
+	const { overlap, existingLine } = resolveBlockedDuplicate(dup, props.source, skillsStore.sources);
+	if (overlap) {
+		const message = existingLine
+			? dup.where === 'global'
+				? i18n.baseText('settings.context.skills.moveSource.overlapGlobal', {
+						interpolate: { source: props.source.label, existing: existingLine },
+					})
+				: i18n.baseText('settings.context.skills.moveSource.overlap', {
+						interpolate: {
+							source: props.source.label,
+							existing: existingLine,
+							scope: destinationLabel.value,
+						},
+					})
+			: dup.where === 'global'
+				? i18n.baseText('settings.context.skills.moveSource.overlapGlobalUnknown', {
+						interpolate: { source: props.source.label },
+					})
+				: i18n.baseText('settings.context.skills.moveSource.overlapUnknown', {
+						interpolate: { source: props.source.label, scope: destinationLabel.value },
+					});
+		return {
+			title: i18n.baseText('settings.context.skills.moveSource.overlapTitle'),
+			message,
+		};
+	}
+	return {
+		title: i18n.baseText('settings.context.skills.moveSource.duplicateTitle'),
+		message: i18n.baseText(
+			dup.where === 'global'
+				? 'settings.context.skills.moveSource.duplicateGlobal'
+				: 'settings.context.skills.moveSource.duplicate',
+			{
+				interpolate: {
+					source: props.source.label,
+					scope:
+						dup.where === 'global'
+							? i18n.baseText('settings.context.skills.scope.instance')
+							: destinationLabel.value,
+				},
+			},
+		),
+	};
+});
 
 function payload(): MoveSkillSourceDto {
 	return {
@@ -302,27 +350,10 @@ function close(open: boolean) {
 							}}</span>
 						</div>
 					</N8nCallout>
-					<N8nCallout v-if="preview.duplicate.kind === 'blocked'" theme="danger" icon="git-branch">
+					<N8nCallout v-if="blockedDuplicate" theme="danger" icon="git-branch">
 						<div :class="$style.message">
-							<strong>{{
-								i18n.baseText('settings.context.skills.moveSource.duplicateTitle')
-							}}</strong>
-							<span>{{
-								i18n.baseText(
-									preview.duplicate.where === 'global'
-										? 'settings.context.skills.moveSource.duplicateGlobal'
-										: 'settings.context.skills.moveSource.duplicate',
-									{
-										interpolate: {
-											source: source.label,
-											scope:
-												preview.duplicate.where === 'global'
-													? i18n.baseText('settings.context.skills.scope.instance')
-													: destinationLabel,
-										},
-									},
-								)
-							}}</span>
+							<strong>{{ blockedDuplicate.title }}</strong>
+							<span>{{ blockedDuplicate.message }}</span>
 						</div>
 					</N8nCallout>
 					<N8nCallout v-if="preview.duplicate.kind === 'warning'" theme="warning" icon="git-branch">
