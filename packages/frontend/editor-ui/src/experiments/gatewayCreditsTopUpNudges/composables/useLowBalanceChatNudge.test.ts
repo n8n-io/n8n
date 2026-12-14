@@ -75,8 +75,9 @@ describe('useLowBalanceChatNudge', () => {
 		});
 		const { nudge, checkAfterReply } = useLowBalanceChatNudge('n8n_chat');
 
-		await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1' });
+		const shown = await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1' });
 
+		expect(shown).toBe(true);
 		expect(nudge.value).toEqual({ level: 'low', balance: 0.35, runsLeft: 3 });
 		expect(trackMock).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_TOP_UP_NUDGE_EXPOSED,
@@ -98,10 +99,35 @@ describe('useLowBalanceChatNudge', () => {
 		setWorkflowNodes([ownCredentialNode]);
 		const { nudge, checkAfterReply } = useLowBalanceChatNudge('n8n_chat');
 
+		const shown = await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1' });
+
+		expect(shown).toBe(false);
+		expect(nudge.value).toBeUndefined();
+		expect(trackMock).not.toHaveBeenCalled();
+		expect(useAiGatewayStore().fetchWallet).not.toHaveBeenCalled();
+	});
+
+	it('reads each workflow once', async () => {
+		setBalance(0.35);
+		setWorkflowNodes([ownCredentialNode]);
+		const { checkAfterReply } = useLowBalanceChatNudge('n8n_chat');
+
+		await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1' });
+		await checkAfterReply({ chatKey: 'chat-2', workflowId: 'wf-1' });
+
+		expect(getWorkflow).toHaveBeenCalledTimes(1);
+	});
+
+	it('makes no requests for a user outside the experiment', async () => {
+		mockedStore(usePostHog).getVariant.mockReturnValue(undefined);
+		setBalance(0.35);
+		const { nudge, checkAfterReply } = useLowBalanceChatNudge('n8n_chat');
+
 		await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1' });
 
 		expect(nudge.value).toBeUndefined();
-		expect(trackMock).not.toHaveBeenCalled();
+		expect(getWorkflow).not.toHaveBeenCalled();
+		expect(useAiGatewayStore().fetchWallet).not.toHaveBeenCalled();
 	});
 
 	it('shows nothing when the workflow cannot be read', async () => {

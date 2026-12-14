@@ -172,36 +172,31 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 
 	let successToastAlreadyShown = false;
 
-	// A run from the canvas chat shows the low-balance card in the chat, not the toast.
-	// It also covers failed runs, because an empty balance stops the run.
-	const isCanvasChatRun = !!walletRefresh && isCanvasChatOpen() && isChatTriggerRun(documentId);
-	if (walletRefresh && isCanvasChatRun && !suppressExecutionSuccessToasts) {
-		const reply = {
-			chatKey: useLogsStore().chatSessionId,
-			usesGatewayCredits: true,
-			workflowId: data.workflowId,
-		};
-		const { checkAfterReply } = useLowBalanceChatNudge('canvas_chat');
-		void walletRefresh.then(async () => await checkAfterReply(reply, { refreshWallet: false }));
-	}
-
+	let successToast: NotificationHandle | undefined;
 	if (data.status === 'success') {
-		const successToast = handleExecutionFinishedWithSuccessOrOther(
+		successToast = handleExecutionFinishedWithSuccessOrOther(
 			documentId,
 			data.status,
 			successToastAlreadyShown,
 			suppressExecutionSuccessToasts,
 		);
 		successToastAlreadyShown = true;
+	}
 
-		// Not awaited, so a slow wallet request does not hold back the run data.
-		// The low-balance toast replaces the success toast.
-		if (walletRefresh && !isCanvasChatRun && !suppressExecutionSuccessToasts) {
-			const run = { executionId: data.executionId, workflowId: data.workflowId };
-			void walletRefresh.then(async () => {
-				if (await useLowBalanceRunToast().showIfLowBalance(run)) successToast?.close();
-			});
-		}
+	// Not awaited, so a slow wallet request does not hold back the run data.
+	if (walletRefresh && !suppressExecutionSuccessToasts) {
+		// Read the chat now: the user can close it while the wallet loads.
+		const canvasChatKey =
+			isCanvasChatOpen() && isChatTriggerRun(documentId) ? useLogsStore().chatSessionId : undefined;
+		const run = { executionId: data.executionId, workflowId: data.workflowId };
+		void walletRefresh.then(
+			async () =>
+				await showLowBalanceNudge(run, {
+					canvasChatKey,
+					isSuccess: data.status === 'success',
+					successToast,
+				}),
+		);
 	}
 
 	const execution = await fetchExecutionData(data.executionId, documentId);
@@ -241,6 +236,29 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 	setRunExecutionData(execution, runExecutionData, documentId);
 
 	continueEvaluationLoop(execution, options);
+}
+
+/**
+ * A run from the canvas chat shows the low-balance card in the chat, once for each chat.
+ * The card also covers failed runs, because an empty balance stops the run. Each other
+ * successful run on a low balance shows the low-balance toast in place of the success
+ * toast, so the user still gets a nudge after the card or after they dismiss it.
+ */
+async function showLowBalanceNudge(
+	run: { executionId: string; workflowId: string },
+	{
+		canvasChatKey,
+		isSuccess,
+		successToast,
+	}: { canvasChatKey?: string; isSuccess: boolean; successToast?: NotificationHandle },
+) {
+	if (canvasChatKey !== undefined) {
+		const reply = { chatKey: canvasChatKey, usesGatewayCredits: true, workflowId: run.workflowId };
+		const { checkAfterReply } = useLowBalanceChatNudge('canvas_chat');
+		if (await checkAfterReply(reply, { refreshWallet: false })) return;
+	}
+
+	if (isSuccess && (await useLowBalanceRunToast().showIfLowBalance(run))) successToast?.close();
 }
 
 /** Whether the chat of the logs panel is open. The floating chat window replaces it when open. */

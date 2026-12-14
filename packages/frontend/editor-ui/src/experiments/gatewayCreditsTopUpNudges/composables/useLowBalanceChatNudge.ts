@@ -52,33 +52,50 @@ export function useLowBalanceChatNudge(
 		return { level: stored.level, balance: stored.balance, runsLeft: stored.runsLeft };
 	});
 
+	// One read per workflow is enough while the chat is open.
+	const usesCreditsByWorkflow = new Map<string, boolean>();
+
 	async function workflowUsesGatewayCredits(workflowId: string) {
+		const known = usesCreditsByWorkflow.get(workflowId);
+		if (known !== undefined) return known;
 		try {
 			const workflow = await getWorkflow(rootStore.restApiContext, workflowId);
-			return runsOnGatewayCredits(workflow.nodes);
+			const usesCredits = runsOnGatewayCredits(workflow.nodes);
+			usesCreditsByWorkflow.set(workflowId, usesCredits);
+			return usesCredits;
 		} catch {
 			return false;
 		}
 	}
 
-	/** Call when a reply ends. Set `refreshWallet` to false when the caller already did. */
-	async function checkAfterReply(reply: ChatReply, { refreshWallet = true } = {}) {
-		if (!settingsStore.isAiGatewayEnabled || reply.usesGatewayCredits === false) return;
-		if (experimentStore.isChatNudgeClaimed(placement, reply.chatKey)) return;
+	/**
+	 * Call when a reply ends. Set `refreshWallet` to false when the caller already did.
+	 * Returns true when the card shows.
+	 */
+	async function checkAfterReply(
+		reply: ChatReply,
+		{ refreshWallet = true } = {},
+	): Promise<boolean> {
+		if (!settingsStore.isAiGatewayEnabled || !experimentStore.isInExperiment) return false;
+		if (reply.usesGatewayCredits === false) return false;
+		if (experimentStore.isChatNudgeClaimed(placement, reply.chatKey)) return false;
+
+		// The workflow check comes first, so a chat that spends no credits reads no wallet.
+		if (reply.usesGatewayCredits === undefined) {
+			if (!reply.workflowId || !(await workflowUsesGatewayCredits(reply.workflowId))) {
+				return false;
+			}
+		}
 
 		if (refreshWallet) await aiGatewayStore.fetchWallet({ force: true });
 		const { balance } = aiGatewayStore;
 		const level = getBalanceLevel(balance);
-		if (balance === undefined || level === undefined || level === 'ok') return;
-		if (level === 'empty' && !includeEmpty) return;
+		if (balance === undefined || level === undefined || level === 'ok') return false;
+		if (level === 'empty' && !includeEmpty) return false;
 
-		if (reply.usesGatewayCredits === undefined) {
-			if (!reply.workflowId || !(await workflowUsesGatewayCredits(reply.workflowId))) return;
-		}
-
-		if (!experimentStore.claimChatNudge(placement, reply.chatKey)) return;
+		if (!experimentStore.claimChatNudge(placement, reply.chatKey)) return false;
 		experimentStore.trackExposure(placement);
-		if (!experimentStore.shouldShowNudges) return;
+		if (!experimentStore.shouldShowNudges) return false;
 
 		// Not every Gateway backend returns usage. Without it the card shows the balance.
 		const averageRunCost =
@@ -86,7 +103,7 @@ export function useLowBalanceChatNudge(
 				? (await fetchRunCosts({ workflowId: reply.workflowId })).averageRunCost
 				: undefined;
 		// The user can open another chat during the reads. Keep that chat's nudge.
-		if (currentChatKey && currentChatKey() !== reply.chatKey) return;
+		if (currentChatKey && currentChatKey() !== reply.chatKey) return false;
 
 		experimentStore.setChatNudge(placement, {
 			chatKey: reply.chatKey,
@@ -94,6 +111,7 @@ export function useLowBalanceChatNudge(
 			balance,
 			runsLeft: estimateRunsLeft(balance, averageRunCost),
 		});
+		return true;
 	}
 
 	function dismiss() {

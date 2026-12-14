@@ -1,4 +1,4 @@
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { INode } from 'n8n-workflow';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -127,9 +127,15 @@ export function useProductionChecklistCreditsItem(workflow: {
 		{ immediate: true },
 	);
 
-	onMounted(() => {
-		if (settingsStore.isAiGatewayEnabled) void aiGatewayStore.fetchWallet();
-	});
+	// Only a workflow that spends credits needs the balance. The control group needs
+	// it too, to count the exposure.
+	watch(
+		() => runsOnCredits.value && experimentStore.isInExperiment,
+		(needsBalance) => {
+			if (needsBalance) void aiGatewayStore.fetchWallet();
+		},
+		{ immediate: true },
+	);
 
 	// The user turns on auto top-up in the Cloud Console, in another tab.
 	onDocumentVisible(() => {

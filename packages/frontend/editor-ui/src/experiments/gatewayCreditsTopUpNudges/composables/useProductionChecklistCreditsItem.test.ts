@@ -42,7 +42,7 @@ function usage(executionId: string, cost: number): AiGatewayUsageEntry {
 	};
 }
 
-/** Runs the composable inside a component, because it registers `onMounted`. */
+/** Runs the composable inside a component, because it registers lifecycle hooks. */
 async function setUp({
 	balance = 0.35,
 	autoTopUpEnabled = false,
@@ -55,10 +55,11 @@ async function setUp({
 	autoTopUpEnabled?: boolean;
 	isPublished?: boolean | Ref<boolean>;
 	nodes?: Array<ReturnType<typeof createTestNode>>;
-	variant?: string;
+	/** Null when the user is not in the experiment. */
+	variant?: string | null;
 	workflowId?: Ref<string>;
 } = {}) {
-	mockedStore(usePostHog).getVariant.mockReturnValue(variant);
+	mockedStore(usePostHog).getVariant.mockReturnValue(variant ?? undefined);
 	const aiGatewayStore = mockedStore(useAiGatewayStore);
 	aiGatewayStore.fetchWallet.mockResolvedValue();
 	aiGatewayStore.balance = balance;
@@ -175,6 +176,16 @@ describe('useProductionChecklistCreditsItem', () => {
 		await flushPromises();
 
 		expect(fetchWallet).not.toHaveBeenCalledWith({ force: true });
+	});
+
+	it.each([
+		{ case: 'no node uses Gateway credits', options: { nodes: [ownCredentialNode] } },
+		{ case: 'the workflow is not published', options: { isPublished: false } },
+		{ case: 'the user is not in the experiment', options: { variant: null } },
+	])('does not fetch the wallet when $case', async ({ options }) => {
+		await setUp(options);
+
+		expect(mockedStore(useAiGatewayStore).fetchWallet).not.toHaveBeenCalled();
 	});
 
 	it('does not fetch the wallet when Gateway credits are off', async () => {

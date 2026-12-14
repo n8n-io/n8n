@@ -1370,6 +1370,23 @@ describe('low Gateway credits balance toast', () => {
 		},
 	);
 
+	it('shows the toast after a canvas chat run when the chat already showed its card', async () => {
+		setUpBilledRun({ balanceAfterRun: 0.3 });
+		const experimentStore = startFromCanvasChat();
+		experimentStore.isChatNudgeClaimed.mockReturnValue(true);
+		const successToast = { close: vi.fn() };
+		mockShowMessage.mockReturnValueOnce(successToast).mockReturnValue({ close: vi.fn() });
+
+		await finish();
+		await flushPromises();
+
+		expect(experimentStore.setChatNudge).not.toHaveBeenCalled();
+		expect(mockShowMessage).toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Running low on Gateway credits' }),
+		);
+		expect(successToast.close).toHaveBeenCalled();
+	});
+
 	it('shows the toast for a run without a chat trigger while the canvas chat is open', async () => {
 		setUpBilledRun({ balanceAfterRun: 0.3 });
 		mockedStore(useLogsStore).isOpen = true;
