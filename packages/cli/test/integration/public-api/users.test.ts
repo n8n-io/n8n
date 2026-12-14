@@ -7,6 +7,7 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import { GLOBAL_MEMBER_ROLE, ServiceAccountRepository, type User } from '@n8n/db';
+import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -568,7 +569,12 @@ describe('Users in Public API', () => {
 			await Container.get(LocalesService).loadFromDir(localesDir);
 		});
 
+		beforeEach(() => {
+			Container.get(GlobalConfig).canvasOnly.enabled = true;
+		});
+
 		afterAll(() => {
+			Container.get(GlobalConfig).canvasOnly.enabled = false;
 			rmSync(localesDir, { recursive: true, force: true });
 		});
 
@@ -584,6 +590,17 @@ describe('Users in Public API', () => {
 				.send({ locale: 'de' });
 
 			expect(response.status).toBe(401);
+		});
+
+		it('if canvas-only mode is off, should return 404 and keep the language', async () => {
+			Container.get(GlobalConfig).canvasOnly.enabled = false;
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+			const member = await createMember();
+
+			const response = await changeLocale(owner, member.id, { locale: 'de' });
+
+			expect(response.status).toBe(404);
+			expect((await getUserById(member.id)).settings?.locale).toBeUndefined();
 		});
 
 		it('if the API key is missing the scope, should reject', async () => {

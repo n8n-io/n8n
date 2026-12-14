@@ -153,6 +153,8 @@ export class UserService {
 
 	/** Sets the UI language of a user. `null` removes it, so the user sees the default language. */
 	async changeLocale(userId: string, locale: string | null) {
+		if (!this.globalConfig.canvasOnly.enabled) throw new NotFoundError('Not Found');
+
 		const account = await this.userRepository.findOneBy({ id: userId });
 		if (!account) throw new NotFoundError('User not found');
 
