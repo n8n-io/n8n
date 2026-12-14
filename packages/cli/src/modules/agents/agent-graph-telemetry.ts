@@ -155,15 +155,6 @@ function settingsGraph(config: AgentJsonConfig | null): AgentGraph['settings'] {
 			enabled: budget.enabled,
 			session_cap_set: budget.sessionCostCapUsd !== undefined,
 			monthly_budget_set: budget.monthlyBudgetUsd !== undefined,
-			...(budget.monthlyBudgetUsd !== undefined
-				? { monthly_budget_usd: budget.monthlyBudgetUsd }
-				: {}),
-			...(budget.sessionCostCapUsd !== undefined
-				? { session_cost_cap_usd: budget.sessionCostCapUsd }
-				: {}),
-			...(budget.alertThresholdPercent !== undefined
-				? { alert_threshold_percent: budget.alertThresholdPercent }
-				: {}),
 		};
 	}
 	return settings;
@@ -268,11 +259,23 @@ function mcpServerGraph(
 	};
 	const nodeTypeName = server.metadata?.nodeTypeName;
 	if (nodeTypeName) graph.node_type_name = nodeTypeName;
-	if (server.url.length > 0 && !isExpression(server.url)) {
-		const domainBase = TelemetryHelpers.getDomainBase(server.url);
-		if (domainBase) graph.domain_base = domainBase;
-	}
+	const domainBase = mcpDomainBase(server.url);
+	if (domainBase) graph.domain_base = domainBase;
 	return graph;
+}
+
+/**
+ * The domain of an MCP URL that parses. `getDomainBase` keeps login data
+ * when parsing fails, so a URL that does not parse has no domain.
+ */
+function mcpDomainBase(raw: string): string {
+	if (raw.length === 0 || isExpression(raw)) return '';
+	try {
+		const url = new URL(raw);
+		return TelemetryHelpers.getDomainBase(`${url.protocol}//${url.host}/`);
+	} catch {
+		return '';
+	}
 }
 
 function integrationTypes(

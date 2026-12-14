@@ -213,9 +213,6 @@ describe('buildAgentGraph', () => {
 					enabled: true,
 					session_cap_set: true,
 					monthly_budget_set: true,
-					monthly_budget_usd: 42,
-					session_cost_cap_usd: 1.5,
-					alert_threshold_percent: 80,
 				},
 				tool_guardrails: [
 					{ kind: 'keywords', response: 'block' },
@@ -344,6 +341,9 @@ describe('buildAgentGraph', () => {
 			'SENTINEL_EXPRESSION',
 			'SENTINEL_GUARDRAIL_WORKFLOW',
 			'SENTINEL_TOOL_REF',
+			'monthly_budget_usd',
+			'session_cost_cap_usd',
+			'alert_threshold_percent',
 		]) {
 			expect(serialized).not.toContain(sentinel);
 		}
@@ -370,5 +370,45 @@ describe('buildAgentGraph', () => {
 				agent_graph: graph,
 			}),
 		).toBeNull();
+	});
+
+	it('keeps the MCP domain and drops login data from the URL', () => {
+		const withLogin = 'https://user:SENTINEL_USERINFO@mcp.example.com/sse';
+		const unparsed = 'https://user:SENTINEL_USERINFO@example.com:abc/sse';
+		const graph = buildAgentGraph(
+			{
+				name: 'agent',
+				model: 'anthropic/claude-sonnet-5-5',
+				instructions: '',
+				mcpServers: [
+					{ name: 'parsed', url: withLogin, transport: 'streamableHttp', authentication: 'none' },
+					{
+						name: 'unparsed',
+						url: unparsed,
+						transport: 'streamableHttp',
+						authentication: 'none',
+					},
+				],
+			},
+			[],
+			{ hmacSecret: secret },
+		);
+
+		expect(graph.mcp_servers).toEqual([
+			{
+				fingerprint: mcpFingerprint(withLogin, 'streamableHttp', 'none'),
+				transport: 'streamableHttp',
+				authentication: 'none',
+				is_configured: true,
+				domain_base: 'example.com',
+			},
+			{
+				fingerprint: mcpFingerprint(unparsed, 'streamableHttp', 'none'),
+				transport: 'streamableHttp',
+				authentication: 'none',
+				is_configured: true,
+			},
+		]);
+		expect(JSON.stringify(graph.mcp_servers)).not.toContain('SENTINEL_USERINFO');
 	});
 });

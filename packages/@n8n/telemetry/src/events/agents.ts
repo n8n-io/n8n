@@ -292,9 +292,6 @@ const agentGraph = z.object({
 				enabled: z.boolean(),
 				session_cap_set: z.boolean(),
 				monthly_budget_set: z.boolean(),
-				monthly_budget_usd: z.number().optional(),
-				session_cost_cap_usd: z.number().optional(),
-				alert_threshold_percent: z.number().optional(),
 			})
 			.optional(),
 		tool_guardrails: z.array(agentGraphGuardrail),
@@ -360,7 +357,7 @@ const agentGraphProperty = {
 	agent_graph: agentGraph
 		.optional()
 		.describe(
-			'Committed agent configuration as one JSON object. Types, ids, counts, flags and budget amounts. No instructions, names, descriptions or credential ids. Omitted when the event would exceed the 32 KB telemetry limit.',
+			'Committed agent configuration as one JSON object. Types, ids, counts and flags. No instructions, names, descriptions, credential ids or budget amounts. Omitted when the event would exceed the 32 KB telemetry limit.',
 		),
 };
 
