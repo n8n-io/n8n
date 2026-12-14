@@ -147,6 +147,8 @@ export class MicrosoftEntraAgentIdApi implements ICredentialType {
 			type: 'hidden',
 			typeOptions: {
 				expirable: true,
+				// The API must not return the cached token as text.
+				password: true,
 			},
 			default: '',
 		},

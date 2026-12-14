@@ -173,6 +173,12 @@ describe('MicrosoftEntraAgentIdApi Credential', () => {
 		expect(requestMock).not.toHaveBeenCalled();
 	});
 
+	it('marks the cached token as a password, so the API does not return it', () => {
+		const cachedToken = credential.properties.find(({ name }) => name === 'accessToken');
+
+		expect(cachedToken?.typeOptions).toEqual({ expirable: true, password: true });
+	});
+
 	describe('on-behalf-of flow', () => {
 		const onBehalfOf = {
 			...autonomous,
