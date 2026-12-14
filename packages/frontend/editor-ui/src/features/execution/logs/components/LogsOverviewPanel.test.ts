@@ -356,7 +356,7 @@ describe('LogsOverviewPanel', () => {
 			return element;
 		}
 
-		async function selectFirstRow() {
+		async function selectFirstRow(popOutDocument?: Document) {
 			const logs = createLogTree(createTestWorkflowObject(aiChatWorkflow), aiChatExecutionResponse);
 			const rendered = render({
 				isOpen: true,
@@ -365,6 +365,8 @@ describe('LogsOverviewPanel', () => {
 			});
 
 			await rendered.findAllByRole('treeitem');
+			// Like the pop-out logs window: the panel moves into the body of another document
+			popOutDocument?.body.appendChild(rendered.container);
 			// Like the end of a run: the panel selects a row on its own
 			await rendered.rerender({ selected: logs[0] });
 			await waitAllPromises();
@@ -389,6 +391,20 @@ describe('LogsOverviewPanel', () => {
 			const rendered = await selectFirstRow();
 
 			expect(document.activeElement).toBe(rendered.getAllByRole('treeitem')[0]);
+		});
+
+		it('moves focus to the selected row in the pop-out window when a text field has focus in the main window', async () => {
+			focusOutsideElement('<textarea></textarea>');
+			const popOut = document.createElement('iframe');
+			document.body.appendChild(popOut);
+			onTestFinished(() => popOut.remove());
+			const popOutDocument = popOut.contentDocument as Document;
+
+			await selectFirstRow(popOutDocument);
+
+			expect(popOutDocument.activeElement).toBe(
+				within(popOutDocument.body).getAllByRole('treeitem')[0],
+			);
 		});
 	});
 });

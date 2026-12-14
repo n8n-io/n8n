@@ -166,7 +166,8 @@ watch(
 			if (isSelected) {
 				// Do not take focus from an element that uses its own keys (a text field, a dialog,
 				// the canvas chat). If the row takes focus, the next Enter opens the NDV.
-				const activeElement = document.activeElement;
+				// Read the document of the row, because the pop-out logs window has a different document.
+				const activeElement = container.value?.ownerDocument.activeElement;
 
 				if (!activeElement || !shouldIgnoreCanvasShortcut(activeElement)) {
 					container.value?.focus();
