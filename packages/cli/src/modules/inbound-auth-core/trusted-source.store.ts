@@ -79,10 +79,11 @@ export class SsoTrustedSourceModificationError extends UserError {
 export class SsoTrustedSourceConflictError extends UserError {}
 
 // One hash tag keeps every key of this cache in one cluster slot, so the multi-key DEL in
-// invalidateCache is valid on cluster-mode Redis.
-const idKey = (id: string) => `{trusted-source}:id:${id}`;
-const issuerKey = (issuer: string) => `{trusted-source}:issuer:${issuer}`;
-const ALL_KEY = '{trusted-source}:all';
+// invalidateCache is valid on cluster-mode Redis. The `enc` segment keeps these entries apart from
+// the decrypted ones that older versions cache, so a rolling deploy never mixes the two shapes.
+const idKey = (id: string) => `{trusted-source}:enc:id:${id}`;
+const issuerKey = (issuer: string) => `{trusted-source}:enc:issuer:${issuer}`;
+const ALL_KEY = '{trusted-source}:enc:all';
 // Reads are look-aside, so a read that started before a concurrent write can re-cache the old
 // row after the write invalidated it. We accept that; this TTL caps the stale window at 5 minutes.
 const CACHE_TTL = 5 * Time.minutes.toMilliseconds;
@@ -92,6 +93,12 @@ const DISCOVERY_LEASE_SECONDS = 60;
 export const ERROR_RETRY_SECONDS = 5 * Time.minutes.toSeconds;
 // ponytail: 1 h staleness ceiling after key rotation.
 export const HEALTHY_REFRESH_SECONDS = 1 * Time.hours.toSeconds;
+
+/**
+ * A source as the shared cache holds it. The cache can be Redis, which stores plain JSON, and the
+ * config holds client secrets, so it stays encrypted there. Each read decrypts it.
+ */
+type CachedTrustedSource = Omit<TrustedSource, 'config'> & { encryptedConfig: string };
 
 /** What one discovery run leaves behind. `metadata` omitted keeps the previous documents. */
 export type DiscoveryResult = {
@@ -114,27 +121,35 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	}
 
 	async getById(id: string): Promise<TrustedSource | undefined> {
-		return await this.cacheService.get(idKey(id), {
+		const cached = await this.cacheService.get<CachedTrustedSource>(idKey(id), {
 			ttl: CACHE_TTL,
-			refreshFn: async () => await this.load(await this.trustedSourceRepository.findById(id, {})),
+			refreshFn: async () =>
+				await this.cacheable(await this.trustedSourceRepository.findById(id, {})),
 		});
+		return cached && (await this.fromCache(cached));
 	}
 
 	async getByIssuer(issuer: string): Promise<TrustedSource | undefined> {
-		return await this.cacheService.get(issuerKey(issuer), {
+		const cached = await this.cacheService.get<CachedTrustedSource>(issuerKey(issuer), {
 			ttl: CACHE_TTL,
 			refreshFn: async () =>
-				await this.load(await this.trustedSourceRepository.findByIssuer(issuer, {})),
+				await this.cacheable(await this.trustedSourceRepository.findByIssuer(issuer, {})),
 		});
+		return cached && (await this.fromCache(cached));
 	}
 
 	async listAll(): Promise<TrustedSource[]> {
-		return (
-			(await this.cacheService.get(ALL_KEY, {
+		const cached =
+			(await this.cacheService.get<CachedTrustedSource[]>(ALL_KEY, {
 				ttl: CACHE_TTL,
-				refreshFn: async () => await this.loadAll(),
-			})) ?? []
-		);
+				refreshFn: async () => {
+					const rows = await this.trustedSourceRepository.findAll({});
+					const entries = await Promise.all(rows.map(async (row) => await this.cacheable(row)));
+					return entries.filter((entry): entry is CachedTrustedSource => entry !== undefined);
+				},
+			})) ?? [];
+		const sources = await Promise.all(cached.map(async (entry) => await this.fromCache(entry)));
+		return sources.filter((source): source is TrustedSource => source !== undefined);
 	}
 
 	async listBySurface(surface: SurfaceId): Promise<TrustedSource[]> {
@@ -593,15 +608,24 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		]);
 	}
 
-	/** Any failure makes the row unusable: warn and skip it. Reads never write. */
 	private async load(row: TrustedSourceEntity | null): Promise<TrustedSource | undefined> {
-		if (!row) return undefined;
+		return row ? await this.fromCache(this.toCached(row)) : undefined;
+	}
+
+	/** Any failure makes the source unusable: warn and skip it. Reads never write. */
+	private async fromCache({
+		encryptedConfig,
+		...source
+	}: CachedTrustedSource): Promise<TrustedSource | undefined> {
 		try {
-			const config = migrateToLatest(await this.parseConfig(row), { managedBy: row.managedBy });
-			return this.toRuntime(row, config);
+			const stored = await this.parseConfig({
+				managedBy: source.managedBy,
+				config: encryptedConfig,
+			});
+			return { ...source, config: migrateToLatest(stored, { managedBy: source.managedBy }) };
 		} catch (error) {
 			this.logger.warn('Skipping unusable trusted source', {
-				id: row.id,
+				id: source.id,
 				reason: ensureError(error).message,
 			});
 			return undefined;
@@ -609,18 +633,28 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	}
 
 	/** The stored document, validated for the row but not migrated. Throws when it is unusable. */
-	private async parseConfig(row: TrustedSourceEntity) {
+	private async parseConfig(row: Pick<TrustedSourceEntity, 'managedBy' | 'config'>) {
 		const document = jsonParse<unknown>(await this.cipher.decryptV2(row.config));
 		return trustedSourceConfigSchemaFor(row.managedBy).parse(document);
 	}
 
-	private async loadAll(): Promise<TrustedSource[]> {
-		const rows = await this.trustedSourceRepository.findAll({});
-		const sources = await Promise.all(rows.map(async (row) => await this.load(row)));
-		return sources.filter((source): source is TrustedSource => source !== undefined);
+	/** `undefined` for an unusable row, so the cache never holds it and it warns once per refresh. */
+	private async cacheable(
+		row: TrustedSourceEntity | null,
+	): Promise<CachedTrustedSource | undefined> {
+		return row && (await this.load(row)) ? this.toCached(row) : undefined;
+	}
+
+	private toCached(row: TrustedSourceEntity): CachedTrustedSource {
+		return { ...this.describe(row), encryptedConfig: row.config };
 	}
 
 	private toRuntime(row: TrustedSourceEntity, config: TrustedSourceConfigLatest): TrustedSource {
+		return { ...this.describe(row), config };
+	}
+
+	/** Every field of the runtime shape except the config. */
+	private describe(row: TrustedSourceEntity): Omit<TrustedSource, 'config'> {
 		return {
 			id: row.id,
 			name: row.name,
@@ -633,7 +667,6 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 			firstAuthenticatedAt: row.firstAuthenticatedAt?.toISOString() ?? null,
 			createdAt: row.createdAt.toISOString(),
 			updatedAt: row.updatedAt.toISOString(),
-			config,
 			metadata: this.parseMetadata(row),
 		};
 	}

@@ -174,7 +174,8 @@ describe('TrustedSourceStore (integration)', () => {
 			expect(await rows.count()).toBe(0);
 		});
 
-		it('keeps the client secret inside the encrypted document', async () => {
+		it('keeps the client secret encrypted in the row and in the shared cache', async () => {
+			const set = vi.spyOn(cacheService, 'set');
 			const source = await store.create({
 				name: 'Acme',
 				issuer: 'https://acme.example.com',
@@ -190,12 +191,18 @@ describe('TrustedSourceStore (integration)', () => {
 			const row = await rows.findOneByOrFail({ id: source.id });
 			expect(row.config).not.toContain('s3cret');
 
-			const fetched = await store.getById(source.id);
-			expect(fetched?.config.authentication.client).toEqual({
-				kind: 'registered',
-				clientId: 'n8n',
-				clientSecret: 's3cret',
-			});
+			// The first read caches the source, the second reads it from the cache.
+			const client = { kind: 'registered', clientId: 'n8n', clientSecret: 's3cret' };
+			expect((await store.getById(source.id))?.config.authentication.client).toEqual(client);
+			expect((await store.getById(source.id))?.config.authentication.client).toEqual(client);
+			expect(
+				(await store.getByIssuer('https://acme.example.com'))?.config.authentication.client,
+			).toEqual(client);
+			expect((await store.listAll())[0]?.config.authentication.client).toEqual(client);
+
+			// The cache can be Redis, which holds plain JSON.
+			expect(set).toHaveBeenCalledTimes(3);
+			expect(JSON.stringify(set.mock.calls)).not.toContain('s3cret');
 		});
 	});
 
@@ -1022,9 +1029,9 @@ describe('TrustedSourceStore (integration)', () => {
 
 			expect(deleteMany).toHaveBeenCalledWith(
 				expect.arrayContaining([
-					`{trusted-source}:id:${row.id}`,
-					`{trusted-source}:issuer:${row.issuer}`,
-					'{trusted-source}:all',
+					`{trusted-source}:enc:id:${row.id}`,
+					`{trusted-source}:enc:issuer:${row.issuer}`,
+					'{trusted-source}:enc:all',
 				]),
 			);
 		});
