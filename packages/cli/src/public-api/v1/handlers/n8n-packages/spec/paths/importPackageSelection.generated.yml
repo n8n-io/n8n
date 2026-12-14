@@ -147,6 +147,8 @@ responses:
                   followingAgentCount:
                     type: integer
                     minimum: 0
+                  snapshots:
+                    $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
                 required:
                   - sourceSkillId
                   - localId
@@ -254,6 +256,8 @@ responses:
                   followingAgentCount:
                     type: integer
                     minimum: 0
+                  snapshots:
+                    $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
                 required:
                   - sourceSkillId
                   - localId
@@ -359,6 +363,8 @@ responses:
                   followingAgentCount:
                     type: integer
                     minimum: 0
+                  snapshots:
+                    $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
                 required:
                   - sourceSkillId
                   - localId

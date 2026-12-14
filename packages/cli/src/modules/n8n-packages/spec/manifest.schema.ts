@@ -122,6 +122,9 @@ export const packageManifestSchema = z
 		manifestFieldsSchema
 			.extend({ packageFormatVersion: z.literal(EXTENDED_FORMAT_VERSION) })
 			.strict(),
+		manifestFieldsSchema
+			.extend({ packageFormatVersion: z.literal(SKILL_SNAPSHOT_FORMAT_VERSION) })
+			.strict(),
 	])
 	.superRefine(validateManifest);
 
