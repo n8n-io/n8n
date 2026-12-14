@@ -165,9 +165,15 @@ async function onLinked(project: { name: string }) {
 	linking.value = undefined;
 	await reloadEnvironments();
 	toast.showMessage({
-		title: i18n.baseText('settings.promotions.projectEnvironments.addProject.toast.added', {
-			interpolate: { project: project.name, environment: environment?.name ?? '' },
-		}),
+		title: i18n.baseText('settings.promotions.projectEnvironments.addProject.toast.added'),
+		message: environment
+			? i18n.baseText(
+					environment.direction === 'promote'
+						? 'settings.promotions.projectEnvironments.addProject.toast.added.promote'
+						: 'settings.promotions.projectEnvironments.addProject.toast.added.apply',
+					{ interpolate: { project: project.name, environment: environment.name } },
+				)
+			: undefined,
 		type: 'success',
 	});
 	await focusRowMenu();
@@ -186,15 +192,20 @@ async function onUnlinked() {
 	unlinking.value = undefined;
 	await reloadEnvironments();
 	toast.showMessage({
-		title: i18n.baseText('settings.promotions.projectEnvironments.removeProject.toast.removed', {
-			interpolate: {
-				project: current?.project.name ?? '',
-				environment: current?.environment.name ?? '',
-			},
-		}),
+		title: i18n.baseText('settings.promotions.projectEnvironments.removeProject.toast.removed'),
+		message: current ? usesDefaultMessage(current.environment, current.project.name) : undefined,
 		type: 'success',
 	});
 	await focusRowMenu();
+}
+
+function usesDefaultMessage(environment: PromotionEnvironmentSummary, project: string) {
+	return i18n.baseText(
+		environment.direction === 'promote'
+			? 'settings.promotions.projectEnvironments.toast.usesDefault.promote'
+			: 'settings.promotions.projectEnvironments.toast.usesDefault.apply',
+		{ interpolate: { project } },
+	);
 }
 
 function openRemoveDialog(environment: PromotionEnvironmentSummary) {
@@ -222,9 +233,10 @@ async function onRemoved() {
 	await load();
 	removing.value = false;
 	toast.showMessage({
-		title: i18n.baseText('settings.promotions.environment.toast.removed', {
-			interpolate: { name: environment.name },
-		}),
+		title: i18n.baseText('settings.promotions.environment.toast.removed'),
+		message: environment.projects.length
+			? usesDefaultMessage(environment, environment.projects.map(({ name }) => name).join(', '))
+			: undefined,
 		type: 'success',
 	});
 	await focusAddButton();

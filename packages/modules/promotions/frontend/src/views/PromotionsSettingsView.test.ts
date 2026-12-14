@@ -225,6 +225,7 @@ describe('PromotionsSettingsView', () => {
 			'environment-apply',
 		);
 		expect(api.deleteProviderIfUnused).toHaveBeenCalledWith(expect.anything(), 'provider-ssh');
+		expect(showMessage).toHaveBeenCalledWith({ title: 'Environment removed', type: 'success' });
 		expect(api.deletePromotionEnvironment.mock.invocationCallOrder[0]).toBeLessThan(
 			api.deleteProviderIfUnused.mock.invocationCallOrder[0],
 		);

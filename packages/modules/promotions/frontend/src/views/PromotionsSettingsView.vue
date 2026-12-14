@@ -161,9 +161,7 @@ async function onRemoved() {
 	await load();
 	busy.delete(environment.id);
 	toast.showMessage({
-		title: i18n.baseText('settings.promotions.environment.toast.removed', {
-			interpolate: { name: environment.name },
-		}),
+		title: i18n.baseText('settings.promotions.environment.toast.removed'),
 		type: 'success',
 	});
 	await nextTick();

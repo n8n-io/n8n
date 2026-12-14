@@ -43,8 +43,9 @@ vi.mock('vue-router', async () => ({
 	useRouter: () => ({ push }),
 }));
 
+const showMessage = vi.hoisted(() => vi.fn());
 vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({ showError: vi.fn(), showMessage: vi.fn() }),
+	useToast: () => ({ showError: vi.fn(), showMessage }),
 }));
 
 const timestamps = {
@@ -471,6 +472,23 @@ describe('PromotionProjectEnvironmentsView', () => {
 		await waitFor(() => expect(screen.queryByText('Spare')).not.toBeInTheDocument());
 		expect(screen.queryByTestId('promotion-environment-remove-dialog')).not.toBeInTheDocument();
 		expect(api.deleteProviderIfUnused).toHaveBeenCalledWith(expect.anything(), 'provider-git');
+		expect(showMessage).toHaveBeenCalledWith({ title: 'Environment removed', type: 'success' });
+	});
+
+	it('says in the toast which projects use the default environment again after the removal', async () => {
+		renderView();
+
+		const dialog = await openRemoveDialog('Shared staging');
+		api.fetchPromotionEnvironments.mockResolvedValue([billing, spare, orders]);
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove environment' }));
+
+		await waitFor(() =>
+			expect(showMessage).toHaveBeenCalledWith({
+				title: 'Environment removed',
+				message: 'The next Promote of Finance, Marketing uses the default environment again.',
+				type: 'success',
+			}),
+		);
 	});
 
 	describe('Remove project', () => {
@@ -526,6 +544,11 @@ describe('PromotionProjectEnvironmentsView', () => {
 			);
 			const billingRow = () => screen.getByRole('row', { name: /Billing production/ });
 			await waitFor(() => expect(billingRow()).toHaveTextContent('Not linked'));
+			expect(showMessage).toHaveBeenCalledWith({
+				title: 'Project removed',
+				message: 'The next Apply of Billing uses the default environment again.',
+				type: 'success',
+			});
 			expect(screen.queryByTestId('promotion-project-unlink-dialog')).not.toBeInTheDocument();
 			await waitFor(() =>
 				expect(
@@ -672,6 +695,11 @@ describe('PromotionProjectEnvironmentsView', () => {
 			await waitFor(() =>
 				expect(screen.getByRole('button', { name: 'Actions for Orders production' })).toHaveFocus(),
 			);
+			expect(showMessage).toHaveBeenCalledWith({
+				title: 'Project added',
+				message: 'The next Promote of Orders uses Orders production.',
+				type: 'success',
+			});
 		});
 
 		it.each([
