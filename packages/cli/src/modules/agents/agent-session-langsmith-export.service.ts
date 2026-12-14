@@ -421,6 +421,7 @@ function sessionMetadata(thread: AgentExecutionThread): Record<string, unknown> 
 		sessionNumber: thread.sessionNumber,
 		taskId: thread.taskId,
 		taskVersionId: thread.taskVersionId,
+		isTestChat: Boolean(thread.testChat),
 		totalPromptTokens: thread.totalPromptTokens,
 		totalCompletionTokens: thread.totalCompletionTokens,
 		totalCost: thread.totalCost,

@@ -34,6 +34,7 @@ function makeThread(overrides: Partial<AgentExecutionThread> = {}): AgentExecuti
 		parentAgentId: null,
 		taskId: null,
 		taskVersionId: null,
+		testChat: false,
 		sessionNumber: 1,
 		totalPromptTokens: 12,
 		totalCompletionTokens: 8,
@@ -183,10 +184,10 @@ function setup(
 	return { service, agentExecutionService, threadRepository };
 }
 
-function setupSession(execution: AgentExecution) {
+function setupSession(execution: AgentExecution, thread = makeThread()) {
 	const result = setup();
 	result.agentExecutionService.getThreadDetail.mockResolvedValue({
-		thread: makeThread(),
+		thread,
 		executions: [execution],
 	});
 	result.threadRepository.findByParentThreadId.mockResolvedValue([]);
@@ -385,6 +386,14 @@ describe('AgentSessionLangSmithExportService', () => {
 		);
 		const changedResult = await service.exportSession(input);
 		expect(changedResult.traceId).not.toBe(firstResult.traceId);
+	});
+
+	it.each([true, false])('writes isTestChat=%s to the root metadata', async (testChat) => {
+		const { service } = setupSession(makeExecution({ timeline: [] }), makeThread({ testChat }));
+
+		await service.exportSession(input);
+
+		expect(submittedRuns()[0].extra.metadata.isTestChat).toBe(testChat);
 	});
 
 	it('sends 300 runs in three ordered batches', async () => {
@@ -805,6 +814,14 @@ describe('AgentSessionLangSmithExportService.exportTurn', () => {
 			tags: ['agent-trace-collection', 'agent:parent-agent'],
 			extra: { metadata: { source: 'chat', traceCollection: true, instanceId: 'instance-1' } },
 		});
+	});
+
+	it.each([true, false])('writes isTestChat=%s to the root metadata', async (testChat) => {
+		const { service } = setupTurns([secondTurn()], makeThread({ testChat }));
+
+		await service.exportTurn(turnInput);
+
+		expect(submittedRuns()[0].extra.metadata.isTestChat).toBe(testChat);
 	});
 
 	it('reads a private session through its owner', async () => {
