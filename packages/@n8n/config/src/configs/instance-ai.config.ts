@@ -468,7 +468,7 @@ export class InstanceAiConfig {
 
 	/**
 	 * Sets the prompt profile for n8n Assistant runs that don't specify a version.
-	 * When unset, n8n uses `default@1`. An unknown version causes the run to fail.
+	 * When unset, n8n uses `default@1`. If the version is unavailable, n8n logs a warning and uses `default@1`.
 	 */
 	@Env('N8N_INSTANCE_AI_PROMPT_VERSION')
 	promptVersion: string = '';

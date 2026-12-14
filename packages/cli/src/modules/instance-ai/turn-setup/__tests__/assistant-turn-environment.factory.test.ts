@@ -34,7 +34,7 @@ function createFactory(fields: FactoryFields): AssistantTurnEnvironmentFactory {
 	);
 }
 
-function createSetupFactory() {
+function createSetupFactory(promptVersion?: string) {
 	// A plain object, so the test can see which optional hooks the factory sets.
 	const createContext = vi.fn(
 		(): InstanceAiContext => ({
@@ -44,7 +44,7 @@ function createSetupFactory() {
 	);
 	const fields = {
 		logger: { warn: vi.fn(), debug: vi.fn() },
-		instanceAiConfig: {},
+		instanceAiConfig: { promptVersion },
 		aiConfig: {},
 		oauth2CallbackUrl: 'http://localhost/rest/oauth2-credential/callback',
 		defaultTimeZone: 'UTC',
@@ -161,6 +161,33 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			runId: 'run-1',
 			abortSignal: new AbortController().signal,
 		};
+
+		it.each(['', '   ', undefined, ' default@1\n'])(
+			'uses the default without fallback for %p',
+			async (pin) => {
+				const { factory } = createSetupFactory(pin);
+				const environment = await factory.create(params, createRuntime());
+				const configuration = environment.orchestrationContext.promptConfiguration;
+				expect(configuration?.version).toBe('default@1');
+				expect(configuration?.fallbackFrom).toBeUndefined();
+			},
+		);
+
+		it('falls back on every turn and warns once for an unavailable operator pin', async () => {
+			const { factory, fields } = createSetupFactory(' missing@1 ');
+
+			for (const runId of ['run-1', 'run-2']) {
+				const environment = await factory.create({ ...params, runId }, createRuntime());
+				expect(environment.orchestrationContext.promptConfiguration).toMatchObject({
+					version: 'default@1',
+					fallbackFrom: 'missing@1',
+				});
+			}
+			expect(fields.logger.warn).toHaveBeenCalledExactlyOnceWith(
+				expect.stringContaining('N8N_INSTANCE_AI_PROMPT_VERSION'),
+				{ requestedVersion: 'missing@1', fallbackVersion: 'default@1' },
+			);
+		});
 
 		it('reads and stores the turn settings through the runtime', async () => {
 			const { factory } = createSetupFactory();

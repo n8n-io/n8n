@@ -15,13 +15,13 @@ See the [self-healing contract](../../../cli/src/modules/instance-ai/self-healin
 
 A request's `promptVersion` replaces the thread's selected version. If neither
 specifies a version, the backend uses `N8N_INSTANCE_AI_PROMPT_VERSION`. If the
-setting is empty, it uses `default@1`. An unknown operator pin fails the run.
+setting is empty, it uses `default@1`. If the operator pin is unavailable,
+the backend logs a warning and uses `default@1`.
 
 Internal follow-ups retain the selected version. Checkpoints store the request
 pin in `persistence.hostMetadata.promptVersion`. They do not store the operator
-pin. Change
-or remove `N8N_INSTANCE_AI_PROMPT_VERSION` while a run is suspended, and the
-resumed run uses the new value. If a stored version is no longer registered
+pin. If you change or remove `N8N_INSTANCE_AI_PROMPT_VERSION` while a run is
+suspended, the resumed run uses the new value. If a stored version is no longer registered
 after deployment, recovery selects the default profile and records `fallbackFrom`.
 The backend rejects unknown versions in new requests.
 
@@ -104,4 +104,3 @@ To retire a version, remove its profile entry after deciding whether existing
 checkpoints may use the default fallback. Remove unreferenced variants and
 fragments. Run the selection, recovery, and behavior tests. Do not leave
 profile-specific conditions in the general system prompt.
-m prompt.
