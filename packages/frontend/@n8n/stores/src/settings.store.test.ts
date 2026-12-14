@@ -51,7 +51,7 @@ it.each([
 	},
 );
 
-it('requires both MCP access and the Skills setting when MCP is the only consumer', () => {
+it('keeps skills available when only the MCP extension is off', () => {
 	setActivePinia(createPinia());
 	const store = useSettingsStore();
 	store.settings.activeModules = ['agents'];
@@ -63,12 +63,12 @@ it('requires both MCP access and the Skills setting when MCP is the only consume
 		skillsEnabled: false,
 	};
 
-	expect(store.isSkillsEnabled).toBe(false);
-	expect(store.isCustomMcpSkillsEnabled).toBe(true);
-	store.moduleSettings.mcp.skillsEnabled = true;
 	expect(store.isSkillsEnabled).toBe(true);
+	expect(store.isMcpSkillsEnabled).toBe(false);
+	store.moduleSettings.mcp.skillsEnabled = true;
+	expect(store.isMcpSkillsEnabled).toBe(true);
 	store.moduleSettings.mcp.mcpAccessEnabled = false;
-	expect(store.isCustomMcpSkillsEnabled).toBe(false);
+	expect(store.isMcpSkillsEnabled).toBe(false);
 	expect(store.isSkillsEnabled).toBe(false);
 });
 

@@ -81,7 +81,7 @@ import { AgentSecureRuntime } from '@/modules/agents/runtime/agent-secure-runtim
 import { getAgentConfigHash, getAgentSkillHash } from '@/modules/agents/utils/agent-config-hash';
 import type { ChatIntegrationRegistry } from '@/modules/agents/integrations/agent-chat-integration';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
-import type { RegisterResourceFn, RegisterToolFn } from '@/modules/mcp/mcp.types';
+import type { RegisterToolFn } from '@/modules/mcp/mcp.types';
 import { OauthService } from '@/oauth/oauth.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
@@ -234,7 +234,7 @@ describe('McpAgentToolsService', () => {
 				handler: tool.handler as unknown as RegisteredTool['handler'],
 			});
 		};
-		service.registerTools(registerTool, registerResource, user, true);
+		service.registerTools(registerTool, registerResource, user);
 	});
 
 	const callTool = async (
@@ -380,37 +380,18 @@ describe('McpAgentToolsService', () => {
 			expect(guide).toContain('## Reuse existing skills');
 		});
 
-		const registerFiltered = (allowedToolNames?: Set<string>, skillsEnabled = true) => {
+		const registerFiltered = (allowedToolNames?: Set<string>) => {
 			const filteredTools = new Map<string, RegisteredTool>();
-			const resource = vi.fn<RegisterResourceFn>();
+			const resource = vi.fn();
 			const registerTool: RegisterToolFn = (tool) => {
 				filteredTools.set(tool.name, {
 					config: tool.config,
 					handler: tool.handler as unknown as RegisteredTool['handler'],
 				});
 			};
-			service.registerTools(registerTool, resource, user, skillsEnabled, allowedToolNames);
+			service.registerTools(registerTool, resource, user, allowedToolNames);
 			return { tools: filteredTools, resource };
 		};
-
-		it.each([
-			{ skillsEnabled: false, allowed: undefined },
-			{ skillsEnabled: true, allowed: new Set(['get_agent_builder_reference']) },
-		])(
-			'omits unavailable skill search from both references: %o',
-			async ({ skillsEnabled, allowed }) => {
-				const { tools: filtered, resource } = registerFiltered(allowed, skillsEnabled);
-				const reference = filtered.get('get_agent_builder_reference');
-				if (!reference) throw new Error('Missing Agent reference');
-				const result = await reference.handler({}, { signal: new AbortController().signal });
-				const { guide } = result.structuredContent as { guide: string };
-				const markdown = (await resource.mock.calls[0][0].read()).contents[0].text;
-
-				expect(guide).not.toContain('search_n8n_skills');
-				expect(markdown).toContain(guide);
-				expect(markdown).not.toContain('search_n8n_skills');
-			},
-		);
 
 		it('registers only the tools allowed by the granted scopes', () => {
 			const allowed = new Set<string>(TOOLS_BY_SCOPE['agent:read']);
@@ -3634,7 +3615,7 @@ describe('McpAgentToolsService', () => {
 					handler: tool.handler as unknown as RegisteredTool['handler'],
 				});
 			};
-			service.registerTools(registerTool, vi.fn(), user, true, undefined, ctx);
+			service.registerTools(registerTool, vi.fn(), user, undefined, ctx);
 
 			await contextTools
 				.get('archive_agent')

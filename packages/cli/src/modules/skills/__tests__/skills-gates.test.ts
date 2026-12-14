@@ -14,16 +14,11 @@ import { WorkflowsInSkillsFlagGate } from '../services/workflows-in-skills-flag-
 import { SkillsGate } from '../services/skills-gate';
 
 describe('skills gates', () => {
-	function consumerSettings({
-		agents = false,
-		assistant = false,
-		mcp = false,
-		skillsEnabled = true,
-	} = {}) {
+	function consumerSettings({ agents = false, assistant = false, mcp = false } = {}) {
 		return new Map<string, ModuleSettings>([
 			['agents', { enabled: agents }],
 			['instance-ai', { enabled: assistant }],
-			['mcp', { mcpAccessEnabled: mcp, skillsEnabled }],
+			['mcp', { mcpAccessEnabled: mcp }],
 		]);
 	}
 
@@ -54,25 +49,6 @@ describe('skills gates', () => {
 			proxy.register(mock<SkillUsage>());
 
 			expect(skillsGate.isEnabled).toBe(true);
-			expect(skillsGate.isMcpEnabled).toBe(consumer === 'mcp');
-		},
-	);
-
-	it.each([
-		{ agents: false, assistant: false, expected: false },
-		{ agents: true, assistant: false, expected: true },
-		{ agents: false, assistant: true, expected: true },
-	])(
-		'disables only direct MCP access with agents=$agents, assistant=$assistant',
-		({ agents, assistant, expected }) => {
-			const { proxy, skillsGate } = createGates(
-				consumerSettings({ agents, assistant, mcp: true, skillsEnabled: false }),
-			);
-			proxy.register(mock<SkillUsage>());
-
-			expect(skillsGate.isEnabled).toBe(expected);
-			expect(skillsGate.isEnabledForCustomMcp).toBe(true);
-			expect(skillsGate.isMcpEnabled).toBe(false);
 		},
 	);
 
@@ -89,8 +65,6 @@ describe('skills gates', () => {
 		);
 
 		expect(skillsGate.isEnabled).toBe(false);
-		expect(skillsGate.isMcpEnabled).toBe(false);
-		expect(skillsGate.isEnabledForCustomMcp).toBe(false);
 	});
 
 	it('treats a consumer module without settings as off', () => {

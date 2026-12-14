@@ -87,7 +87,7 @@ export class McpProtectedResource implements ProtectedResource {
 	get scopes(): string[] {
 		const agentsAvailable = areAgentToolsAvailable(this.globalConfig, this.moduleRegistry);
 		const customMcpServersModuleActive = this.moduleRegistry.isActive('mcp-servers');
-		const skillsAvailable = Container.get(SkillsGate).isMcpEnabled;
+		const skillsAvailable = Container.get(SkillsGate).isEnabled;
 		const preferencesAvailable = areMcpPreferencesAvailable(this.moduleRegistry);
 		const migrationReportAvailable = isMigrationReportAvailable(this.moduleRegistry);
 		return SUPPORTED_SCOPES.filter(

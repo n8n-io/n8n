@@ -249,7 +249,7 @@ describe('PATCH /mcp/settings', () => {
 		expect(stored?.value).toBe('false');
 	});
 
-	test('owner can disable direct Skills access without changing Preferences', async () => {
+	test('owner can disable the Skills extension without changing Preferences', async () => {
 		const response = await testServer
 			.authAgentFor(owner)
 			.patch('/mcp/settings')

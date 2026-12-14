@@ -969,27 +969,28 @@ export class McpService {
 			);
 		}
 
-		const skillsEnabled = Container.get(SkillsGate).isMcpEnabled;
 		if (agentsEnabled) {
 			const { McpAgentToolsService } = await import('./tools/agents/agent-tools.service.js');
 			Container.get(McpAgentToolsService).registerTools(
 				registerIfAllowed,
 				registerResource,
 				user,
-				skillsEnabled,
 				allowedToolNames,
 				ctx,
 			);
 		}
 
-		if (skillsEnabled) {
+		if (Container.get(SkillsGate).isEnabled) {
+			const extensionEnabled =
+				featureFlags.skillsExtensionEnabled === true &&
+				this.moduleRegistry.settings.get('mcp')?.skillsEnabled === true;
 			const { McpSkillToolsService } = await import('./tools/skills/skill-tools.service.js');
 			await Container.get(McpSkillToolsService).registerTools(
 				registerIfAllowed,
 				user,
-				featureFlags.skillsExtensionEnabled === true,
+				extensionEnabled,
 			);
-			if (featureFlags.skillsExtensionEnabled && (allowedToolNames?.has('get_skill') ?? true)) {
+			if (extensionEnabled && (allowedToolNames?.has('get_skill') ?? true)) {
 				const { McpSkillExtensionService } = await import(
 					'./tools/skills/skill-extension.service.js'
 				);

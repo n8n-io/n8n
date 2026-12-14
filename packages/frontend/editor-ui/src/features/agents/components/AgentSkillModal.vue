@@ -41,7 +41,6 @@ import {
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type { DropdownMenuItemProps, IconName, IconOrEmoji } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
@@ -294,9 +293,6 @@ const isEditing = computed(() => !!props.data.skillId);
 // An upload lands on the edit step like a saved skill does, so the step alone cannot tell.
 const createMethod = ref<SkillCreateMethod>(props.data.initialMethod ?? 'manual');
 const forMcpServer = props.data.pickerTarget === 'mcp_server';
-const settingsStore = useSettingsStore();
-// Custom servers can still attach existing skills when the general Skills API is off.
-const attachOnly = computed(() => forMcpServer && !settingsStore.isSkillsEnabled);
 // Server use must not count as agent use in telemetry.
 const pickerSource = forMcpServer ? 'mcp_server_picker' : 'agent_picker';
 const recommendedEntryPoint = forMcpServer ? 'mcp_server_skill_modal' : 'agent_skill_modal';
@@ -412,7 +408,6 @@ const pickerItems = computed<SkillConnectionItem[]>(() =>
 			id: `skill:${librarySkill.id}`,
 			kind: 'skill',
 			skillId: librarySkill.id,
-			previewDisabled: attachOnly.value,
 			title: librarySkill.name,
 			description: librarySkill.description,
 			category: getPickerCategory(librarySkill),
@@ -426,12 +421,11 @@ const pickerItems = computed<SkillConnectionItem[]>(() =>
 );
 
 const {
-	showRecommendedSkills: recommendationsEnabled,
+	showRecommendedSkills,
 	showDiscovery,
 	trackCardsShown: trackRecommendedSkillsShown,
 	trackSkillAdded: trackRecommendedSkillAdded,
 } = useRecommendedSkillsExperiment();
-const showRecommendedSkills = computed(() => !attachOnly.value && recommendationsEnabled.value);
 const skillSyncEnabled = useSkillSyncEnabled();
 const catalogEnabled = computed(
 	() => skillSyncEnabled.value && showDiscovery.value && getSkillCatalogTargets().length > 0,
@@ -657,8 +651,7 @@ const selectedScopeSkill = computed(() => {
 const mentionsAvailableToMcp = computed(() =>
 	showAvailableToMCP.value
 		? availableToMCP.value
-		: settingsStore.isMcpSkillsEnabled &&
-			posthog.isFeatureEnabled(MCP_SKILLS_EXTENSION_FLAG) &&
+		: posthog.isFeatureEnabled(MCP_SKILLS_EXTENSION_FLAG) &&
 			skillAccess.value?.availableToMCP === true,
 );
 const mentionProjectId = computed(() => selectedScopeSkill.value.projectId ?? undefined);
@@ -1788,24 +1781,18 @@ function onRemove() {
 				:empty-message="
 					libraryLoading
 						? i18n.baseText('agents.builder.skills.picker.loading')
-						: attachOnly
-							? i18n.baseText('settings.context.skills.empty.title')
-							: i18n.baseText('agents.builder.skills.picker.empty')
+						: i18n.baseText('agents.builder.skills.picker.empty')
 				"
 				:no-results-message="i18n.baseText('agents.builder.skills.picker.noResults')"
-				:create-action="
-					attachOnly
-						? undefined
-						: {
-								label: i18n.baseText('agents.builder.skills.picker.create'),
-								description: i18n.baseText(
-									forMcpServer
-										? 'agents.builder.skills.picker.create.description.mcpServer'
-										: 'agents.builder.skills.picker.create.description',
-								),
-								testId: 'agent-skill-picker-create',
-							}
-				"
+				:create-action="{
+					label: i18n.baseText('agents.builder.skills.picker.create'),
+					description: i18n.baseText(
+						forMcpServer
+							? 'agents.builder.skills.picker.create.description.mcpServer'
+							: 'agents.builder.skills.picker.create.description',
+					),
+					testId: 'agent-skill-picker-create',
+				}"
 				:connect-label="
 					(item) =>
 						i18n.baseText(
@@ -2103,7 +2090,7 @@ function onRemove() {
 				{{ removeLabel }}
 			</N8nButton>
 		</template>
-		<template v-else-if="step === 'select' && !attachOnly" #footerLeft>
+		<template v-else-if="step === 'select'" #footerLeft>
 			<N8nButton
 				v-if="catalogEnabled"
 				variant="ghost"

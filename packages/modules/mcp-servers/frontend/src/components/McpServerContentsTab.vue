@@ -160,7 +160,7 @@ const selectedSkill = computed(
 /** A skill row stores `skill:<id>` as its tool name, so a skill name never blocks a tool name. */
 const existingToolNames = computed(() => new Set(visibleTools.value.map((tool) => tool.toolName)));
 /** The backend serves no skill while skills are off, so the panel is hidden. */
-const skillsEnabled = computed(() => settingsStore.isCustomMcpSkillsEnabled);
+const skillsEnabled = computed(() => settingsStore.isSkillsEnabled);
 const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
 	orderCapabilityRows(CAPABILITY_ROW_ORDER, {
 		tools: nodeTools.value.length,
@@ -330,7 +330,7 @@ async function loadSkillDetail(toolId: string) {
 }
 
 function skillHref(skill: McpServerToolResponse | null): string | null {
-	if (!settingsStore.isSkillsEnabled || !skill?.targetId || skill.brokenReason) return null;
+	if (!skill?.targetId || skill.brokenReason) return null;
 	return router.resolve({
 		name: VIEWS.SETTINGS_CONTEXT_SKILLS,
 		query: { skillId: skill.targetId },

@@ -148,25 +148,21 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		() => isModuleActive('agents') && moduleSettings.value.agents?.enabled !== false,
 	);
 	const isAppsEnabled = computed(() => isModuleActive('apps'));
-	/**
-	 * Keep this in sync with the backend `SkillsGate`. MCP can opt out independently.
-	 */
 	const isMcpSkillsEnabled = computed(
 		() =>
 			moduleSettings.value.mcp?.mcpAccessEnabled === true && moduleSettings.value.mcp.skillsEnabled,
 	);
+
+	/**
+	 * Skills are on while agents, n8n Assistant or instance MCP access is on, and the agents
+	 * module is active. The backend `SkillsGate` uses the same rule.
+	 */
 	const isSkillsEnabled = computed(
 		() =>
 			isModuleActive('agents') &&
 			(moduleSettings.value.agents?.enabled === true ||
 				moduleSettings.value['instance-ai']?.enabled === true ||
-				isMcpSkillsEnabled.value),
-	);
-	// Custom servers use explicit bindings, not the instance MCP Skills switch.
-	const isCustomMcpSkillsEnabled = computed(
-		() =>
-			isSkillsEnabled.value ||
-			(isModuleActive('agents') && moduleSettings.value.mcp?.mcpAccessEnabled === true),
+				moduleSettings.value.mcp?.mcpAccessEnabled === true),
 	);
 
 	/**
@@ -634,7 +630,6 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		isAppsEnabled,
 		isSkillsEnabled,
 		isMcpSkillsEnabled,
-		isCustomMcpSkillsEnabled,
 		isAgentModuleActive,
 		isDataTableFeatureEnabled,
 		isEngineV2Enabled,

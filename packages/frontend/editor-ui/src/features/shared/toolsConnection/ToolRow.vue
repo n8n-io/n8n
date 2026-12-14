@@ -116,10 +116,7 @@ const addDisabledReason = computed(() =>
 const isIconless = computed(() => props.iconless || props.item.kind === 'skill');
 // A collection row has nothing to open in the picker. Its buttons do all the work.
 const isRowNavigable = computed(
-	() =>
-		props.item.kind !== 'service' &&
-		props.item.kind !== 'collection' &&
-		!(props.item.kind === 'skill' && props.item.previewDisabled),
+	() => props.item.kind !== 'service' && props.item.kind !== 'collection',
 );
 
 const restriction = computed(() =>
@@ -258,7 +255,6 @@ function handleConnect() {
 			<component
 				:is="isRowNavigable ? 'button' : 'div'"
 				ref="mainActionRef"
-				:tabindex="item.kind === 'skill' && item.previewDisabled ? -1 : undefined"
 				:type="isRowNavigable ? 'button' : undefined"
 				:class="[$style.mainAction, { [$style.mainActionStatic]: !isRowNavigable }]"
 				:disabled="isRowNavigable ? isDisabled || item.status === 'connecting' : undefined"

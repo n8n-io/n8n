@@ -1660,7 +1660,7 @@ describe('SettingsSkillsView', () => {
 			await new Promise(process.nextTick);
 		}
 
-		it('hides MCP availability when the admin turns off direct skill access', async () => {
+		it('hides MCP availability when the admin turns off the Skills extension', async () => {
 			mockedStore(useSettingsStore).isMcpSkillsEnabled = false;
 			mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(true);
 			await openSkill(detail({ availableToMCP: true }));

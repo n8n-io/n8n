@@ -152,8 +152,20 @@ export function getSkillCatalogTargets(): Array<string | null> {
 	return targets;
 }
 
+/**
+ * Skills are on while agents, n8n Assistant or instance MCP access is on, and the
+ * agents module is active. The backend `SkillsGate` uses the same rule. The skills
+ * routes answer 404 while skills are off.
+ */
 export function isContextSkillsEnabled(): boolean {
-	return useSettingsStore().isSkillsEnabled;
+	const settingsStore = useSettingsStore();
+	const { moduleSettings } = settingsStore;
+	return (
+		settingsStore.isModuleActive('agents') === true &&
+		(moduleSettings.agents?.enabled === true ||
+			moduleSettings['instance-ai']?.enabled === true ||
+			moduleSettings.mcp?.mcpAccessEnabled === true)
+	);
 }
 
 export function isContextPreferencesEnabled(): boolean {

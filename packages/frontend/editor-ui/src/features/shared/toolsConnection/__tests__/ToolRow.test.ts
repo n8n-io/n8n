@@ -219,13 +219,6 @@ describe('ToolRow', () => {
 			});
 		}
 
-		it('keeps Add available without a preview button', () => {
-			const { getAllByRole } = renderSkill({ ...skill, previewDisabled: true });
-
-			expect(getAllByRole('button')).toHaveLength(1);
-			expect(getAllByRole('button')[0]).toHaveAccessibleName('Add Support tone');
-		});
-
 		it('adds a skill that is not on the agent', async () => {
 			const { getByRole, emitted } = renderSkill(skill);
 
@@ -255,19 +248,15 @@ describe('ToolRow', () => {
 			expect(getAllByRole('button')).toEqual([getByTestId('tools-connection-row-main')]);
 		});
 
-		it.each([true, false])(
-			'moves focus to the skill row after Add (previewDisabled: %s)',
-			async (previewDisabled) => {
-				const item = { ...skill, previewDisabled };
-				const { getByTestId, rerender } = renderSkill(item);
+		it('moves focus to the row when a focused add button turns into added', async () => {
+			const { getByTestId, rerender } = renderSkill(skill);
 
-				getByTestId('tools-connection-row-attach').focus();
-				await userEvent.keyboard('{Enter}');
-				await rerender({ item: { ...item, attached: true } });
+			getByTestId('tools-connection-row-attach').focus();
+			await userEvent.keyboard('{Enter}');
+			await rerender({ item: { ...skill, attached: true } });
 
-				await waitFor(() => expect(getByTestId('tools-connection-row-main')).toHaveFocus());
-			},
-		);
+			await waitFor(() => expect(getByTestId('tools-connection-row-main')).toHaveFocus());
+		});
 
 		it('leaves focus alone when the add button did not have it', async () => {
 			const { getByTestId, rerender } = renderSkill(skill);
