@@ -743,9 +743,31 @@ describe('buildWorkflowViaMcp', () => {
 			expect(result.timeout).toEqual({ kind: 'conversation', turn: 2, elapsedMs: 50 });
 		});
 
+		it('does not credit a seeded workflow when the MCP server failed to connect', async () => {
+			spawnReturning(() =>
+				emitting([
+					{ ...initEvent('sess-1'), mcp_servers: [{ name: 'n8n-local', status: 'failed' }] },
+					resultEvent({ result: 'I cannot help.' }),
+				]),
+			);
+
+			const result = await buildWorkflowViaMcp({
+				...buildOpts(),
+				seededWorkflowIds: ['existing'],
+				createDriver: () => makeDriver([]),
+			});
+
+			expect(result.workflowId).toBeNull();
+			expect(result.finished).toBe(false);
+			expect(result.mcpConnectionFailed).toBe(true);
+		});
+
 		it('does not retry a conversation that ended without a workflow', async () => {
 			spawnReturning(() =>
-				emitting([initEvent('sess-1'), resultEvent({ result: 'I need more details.' })]),
+				emitting([
+					{ ...initEvent('sess-1'), mcp_servers: [{ name: 'other', status: 'failed' }] },
+					resultEvent({ result: 'I need more details.' }),
+				]),
 			);
 
 			const result = await buildWorkflowViaMcp({

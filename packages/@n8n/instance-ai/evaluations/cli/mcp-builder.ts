@@ -453,7 +453,7 @@ async function runClaude(context: ClaudeRunContext, turn: ClaudeTurnOptions): Pr
 			// summary is dropped, so the caller treats it as unfinished.
 			const capture = spawnError
 				? emptyCapture()
-				: parseClaudeStream(stdout, sanitizeServerName(settings.serverName));
+				: parseClaudeStream(stdout, sanitizeServerName(settings.serverName), settings.serverName);
 			if (timedOut) capture.session = undefined;
 			settle(capture);
 		});
@@ -563,6 +563,7 @@ export interface McpBuildResult {
 	logFile: string | null;
 	/** Short reason for the final failure (e.g. `no-stdout`, a claude subtype). */
 	failureReason?: string;
+	mcpConnectionFailed?: boolean;
 	/** The last attempt's conversation: user messages, narration and MCP tool calls. */
 	transcript: TranscriptTurn[];
 	/** Set when the build timeout ended the conversation. Anything saved before
@@ -591,6 +592,7 @@ interface ConversationAttempt {
 	durationMs: number;
 	/** The last turn's session; undefined when that turn never finished. */
 	lastSession: ClaudeSession | undefined;
+	mcpConnectionFailed?: boolean;
 	timedOut: boolean;
 	/** The user turn (1-based) in flight, or about to start, when time ran out. */
 	timeoutTurn?: number;
@@ -663,6 +665,10 @@ async function runConversationAttempt(opts: {
 		if (turn.timedOut) attempt.timeoutTurn = attempt.transcript.length;
 		attempt.spawnError = turn.spawnError;
 
+		if (capture.mcpConnectionFailed) {
+			attempt.mcpConnectionFailed = true;
+			break;
+		}
 		if (!driver || turn.timedOut || turn.spawnError) break;
 		if (capture.session?.subtype !== 'success' || !sessionId) break;
 
@@ -688,7 +694,7 @@ async function runConversationAttempt(opts: {
 	// The tool result is authoritative; the trailer covers a missed or unparsable result.
 	// A seeded case may edit an existing workflow, or only inspect one: a finished
 	// conversation then builds that workflow, as on the Instance AI arm.
-	const finished = attempt.lastSession?.subtype === 'success';
+	const finished = !attempt.mcpConnectionFailed && attempt.lastSession?.subtype === 'success';
 	const agentId = updatedAgentIds.at(-1) ?? (finished ? opts.seededAgentIds?.[0] : undefined);
 	attempt.agent ??= agentId === undefined ? undefined : { id: agentId };
 	attempt.workflowId =
@@ -784,6 +790,7 @@ export async function buildWorkflowViaMcp(opts: {
 	let agent: CreatedAgent | undefined;
 	let lastLogFile: string | null = null;
 	let failureReason: string | undefined;
+	let mcpConnectionFailed = false;
 	let transcript: TranscriptTurn[] = [];
 	let totalCostUsd = 0;
 	let totalTurns = 0;
@@ -854,6 +861,13 @@ export async function buildWorkflowViaMcp(opts: {
 			);
 			break;
 		}
+		if (result.mcpConnectionFailed) {
+			mcpConnectionFailed = true;
+			finished = false;
+			failureReason = 'MCP server failed to connect';
+			log(`  [${label}] ${failureReason} (log: ${logFile})`);
+			break;
+		}
 		// The session's own result text, not just its subtype: a provider outage
 		// inside `claude` (AI_APICallError / overloaded_error / HTTP 529) shows up
 		// ONLY there, and the orchestrator classifies off this string. Without it
@@ -903,6 +917,7 @@ export async function buildWorkflowViaMcp(opts: {
 		durationMs: totalDurationMs,
 		logFile: lastLogFile,
 		failureReason: built ? undefined : failureReason,
+		...(mcpConnectionFailed ? { mcpConnectionFailed } : {}),
 		transcript,
 		...(timeout ? { timeout } : {}),
 		finished,

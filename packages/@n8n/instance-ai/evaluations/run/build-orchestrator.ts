@@ -392,6 +392,7 @@ async function buildWorkflowViaMcpOnLane(config: {
 			),
 			...seedFields,
 			...timeoutField,
+			...(result.mcpConnectionFailed ? { mcpConnectionFailed: true } : {}),
 		};
 	}
 
@@ -481,6 +482,7 @@ export function createBuildOrchestrator(deps: BuildOrchestratorDeps): BuildOrche
 	// Nms") does not — that is the agent being slow on a healthy lane.
 	async function isTransportFailure(build: BuildResult, lane: LaneState): Promise<boolean> {
 		if (build.success) return false;
+		if (build.mcpConnectionFailed) return true;
 		if (
 			build.error !== undefined &&
 			(isTransientNetworkError(build.error) || isRequestAbort(build.error))
