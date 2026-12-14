@@ -71,6 +71,21 @@ describe('AuthorizationCodeRepository', () => {
 		});
 	});
 
+	describe('removeCode', () => {
+		it('removes the authorization code entity', async () => {
+			const { repository, entityManager } = createFixture();
+			const record = mock<AuthorizationCode>({
+				code: 'code-123',
+				clientId: 'client-456',
+			});
+
+			await repository.removeCode(record, ROOT);
+
+			expect(entityManager.remove).toHaveBeenCalledTimes(1);
+			expect(entityManager.remove).toHaveBeenCalledWith(AuthorizationCode, record);
+		});
+	});
+
 	describe('markAsUsed', () => {
 		it('marks an unused code as used and returns whether a row was updated', async () => {
 			const { repository, entityManager } = createFixture();
@@ -137,6 +152,21 @@ describe('AuthorizationCodeRepository', () => {
 				{ code: 'missing-code', used: false, expiresAt: MoreThan(now) },
 				{ used: true },
 			);
+		});
+	});
+
+	describe('deleteByClientAndUser', () => {
+		it('scopes deletion to client and user', async () => {
+			const { repository, entityManager } = createFixture();
+			entityManager.delete.mockResolvedValueOnce({ raw: [], affected: 1 });
+
+			await repository.deleteByClientAndUser('client-456', 'user-789', ROOT);
+
+			expect(entityManager.delete).toHaveBeenCalledTimes(1);
+			expect(entityManager.delete).toHaveBeenCalledWith(AuthorizationCode, {
+				clientId: 'client-456',
+				userId: 'user-789',
+			});
 		});
 	});
 });
