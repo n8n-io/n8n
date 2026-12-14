@@ -17,7 +17,8 @@ export class GenericConfig {
 
 	/**
 	 * Seconds to wait for graceful shutdown (for example, finishing executions) before the process exits.
-	 * On a queue mode worker, n8n cancels the sub-workflows that still run after 80% of this time.
+	 * On a queue mode worker, n8n cancels the sub-workflows that still run after 80% of this time, and the workflow that called them fails.
+	 * Set it longer than your longest sub-workflow if you want those to finish during shutdown.
 	 */
 	@Env('N8N_GRACEFUL_SHUTDOWN_TIMEOUT')
 	gracefulShutdownTimeout: number = 30;

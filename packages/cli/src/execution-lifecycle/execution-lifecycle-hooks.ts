@@ -47,6 +47,7 @@ import {
 import { type ExecutionSaveSettings, toSaveSettings } from './to-save-settings';
 import { UnsavedManualExecutionService } from './unsaved-manual-execution.service';
 
+import { ActiveExecutions } from '@/active-executions';
 import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 
@@ -257,6 +258,17 @@ function hookFunctionsMemoryGuard(hooks: ExecutionLifecycleHooks) {
 	});
 	hooks.addHandler('workflowExecuteAfter', function (fullRunData) {
 		memoryStoppedExecutions.onWorkflowExecuteAfter(this.executionId, fullRunData);
+	});
+}
+
+/**
+ * Must come before the save. A draining worker cancels the sub-workflows it still runs,
+ * and a cancel during the save would record a finished run as canceled.
+ */
+function hookFunctionsMarkFinishing(hooks: ExecutionLifecycleHooks) {
+	const activeExecutions = Container.get(ActiveExecutions);
+	hooks.addHandler('workflowExecuteAfter', function () {
+		activeExecutions.markAsFinishing(this.executionId);
 	});
 }
 
@@ -1014,6 +1026,7 @@ export function getLifecycleHooksForSubExecutions(
 	const hooks = new ExecutionLifecycleHooks(mode, executionId, workflowData);
 	const saveSettings = toSaveSettings(workflowData.settings);
 	hookFunctionsMemoryGuard(hooks);
+	hookFunctionsMarkFinishing(hooks);
 	// No `parentAgentRun`: only the execution that an agent's workflow tool starts names the agent.
 	hookFunctionsWorkflowEvents(hooks, userId, projectId, projectName, undefined, telemetryMetadata);
 	hookFunctionsNodeEvents(hooks);

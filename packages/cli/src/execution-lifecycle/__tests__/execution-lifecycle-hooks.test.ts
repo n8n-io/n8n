@@ -42,6 +42,7 @@ import {
 } from '../execution-lifecycle-hooks';
 import { UnsavedManualExecutionService } from '../unsaved-manual-execution.service';
 
+import { ActiveExecutions } from '@/active-executions';
 import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import {
 	ExecutionPersistence,
@@ -103,6 +104,7 @@ describe('Execution Lifecycle Hooks', () => {
 	const userRepository = mockInstance(UserRepository);
 	const redactionProxy = mockInstance(ExecutionRedactionServiceProxy);
 	const workflowHookContext = mockInstance(WorkflowHookContextService);
+	const activeExecutions = mockInstance(ActiveExecutions);
 
 	/**
 	 * The error-workflow dispatch is deliberately fire-and-forget: the hook does
@@ -2063,6 +2065,26 @@ describe('Execution Lifecycle Hooks', () => {
 		});
 	});
 
+	// A draining worker cancels in-process runs. It must not cancel one whose outcome is being saved.
+	describe('the outcome save of a sub-execution', () => {
+		it('marks the run as finishing before it saves the outcome', async () => {
+			workflowData.settings = { saveDataSuccessExecution: 'all' };
+			const hooks = getLifecycleHooksForSubExecutions('integrated', executionId, workflowData);
+			let wasMarkedBeforeSave = false;
+			executionPersistence.saveExecutionOutcome.mockImplementationOnce(async () => {
+				wasMarkedBeforeSave = activeExecutions.markAsFinishing.mock.calls.some(
+					([id]) => id === executionId,
+				);
+				return { updated: true, ended: true };
+			});
+
+			await hooks.runHook('workflowExecuteAfter', [successfulRun, {}]);
+
+			expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalled();
+			expect(wasMarkedBeforeSave).toBe(true);
+		});
+	});
+
 	describe('the recorded trigger on workflow events', () => {
 		it.each([
 			{ hooks: 'regular main', create: getLifecycleHooksForRegularMain },
@@ -2735,7 +2757,7 @@ describe('Execution Lifecycle Hooks', () => {
 			expect(handlers.nodeExecuteBefore).toHaveLength(1);
 			expect(handlers.nodeExecuteAfter).toHaveLength(1);
 			expect(handlers.workflowExecuteBefore).toHaveLength(2);
-			expect(handlers.workflowExecuteAfter).toHaveLength(5);
+			expect(handlers.workflowExecuteAfter).toHaveLength(6);
 			expect(handlers.workflowExecuteResume).toHaveLength(1);
 			expect(handlers.nodeFetchedData).toHaveLength(1);
 			expect(handlers.sendResponse).toHaveLength(0);

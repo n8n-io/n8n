@@ -195,6 +195,8 @@ export interface IExecutingWorkflowData {
 	workflowExecution?: PCancelable<IRun>;
 	status: ExecutionStatus;
 	isQueueJob?: boolean;
+	/** True once the engine has run its last node and saves the outcome, so a cancel can stop nothing. */
+	isFinishing?: boolean;
 }
 
 export interface IActiveDirectorySettings {

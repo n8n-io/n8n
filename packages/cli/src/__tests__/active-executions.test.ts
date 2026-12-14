@@ -134,25 +134,16 @@ describe('ActiveExecutions', () => {
 	});
 
 	test('should report execution and response mode counts until execution cleanup', async () => {
-		expect(activeExecutions.getDiagnosticCounts()).toEqual({
-			executions: 0,
-			responseModes: 0,
-		});
+		expect(activeExecutions.getDiagnosticCounts()).toEqual({ executions: 0, responseModes: 0 });
 
 		const executionId = await activeExecutions.addNewRun(executionData, admission);
 		activeExecutions.setResponseMode(executionId, 'lastNode');
-		expect(activeExecutions.getDiagnosticCounts()).toEqual({
-			executions: 1,
-			responseModes: 1,
-		});
+		expect(activeExecutions.getDiagnosticCounts()).toEqual({ executions: 1, responseModes: 1 });
 
 		const completed = activeExecutions.getPostExecutePromise(executionId);
 		activeExecutions.finalizeExecution(executionId);
 		await completed;
-		expect(activeExecutions.getDiagnosticCounts()).toEqual({
-			executions: 0,
-			responseModes: 0,
-		});
+		expect(activeExecutions.getDiagnosticCounts()).toEqual({ executions: 0, responseModes: 0 });
 	});
 
 	test('Should create the row of a failed start without a token', async () => {
@@ -1083,13 +1074,21 @@ describe('ActiveExecutions', () => {
 		test('Should stop the engine before it waits for the cancellation to be recorded', async () => {
 			const executionId = await addExecutionWithStatus('running');
 			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
-			executionCancelService.markAsCanceled.mockReturnValueOnce(new Promise(() => {}));
+			let finishRecording = () => {};
+			executionCancelService.markAsCanceled.mockReturnValueOnce(
+				new Promise((resolve) => {
+					finishRecording = () => resolve({ canceled: [], recorded: Promise.resolve() });
+				}),
+			);
 
-			void activeExecutions.cancelRunningExecutions(1_000);
+			const cancelling = activeExecutions.cancelRunningExecutions(1_000);
 			await new Promise((resolve) => setTimeout(resolve, 0));
 
 			// While the write is pending, the engine must not run its next node.
 			expect(workflowExecution.cancel).toHaveBeenCalled();
+
+			finishRecording();
+			await expect(cancelling).resolves.toEqual([executionId]);
 		});
 
 		test('Should still cancel an execution that starts to wait while its cancellation is recorded', async () => {
@@ -1126,6 +1125,24 @@ describe('ActiveExecutions', () => {
 			expect(executionCancelService.markAsCanceled).toHaveBeenCalledTimes(1);
 			expect(workflowExecution.cancel).toHaveBeenCalledTimes(1);
 			await expect(postExecute).rejects.toThrow(SystemShutdownExecutionCancelledError);
+		});
+
+		// Once the last node is done, a cancel stops nothing and only replaces the saved outcome.
+		test('Should not cancel an execution that is saving its outcome', async () => {
+			const executionId = await addExecutionWithStatus('running');
+			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
+			activeExecutions.markAsFinishing(executionId);
+
+			await expect(activeExecutions.cancelRunningExecutions()).resolves.toEqual([]);
+
+			expect(workflowExecution.cancel).not.toHaveBeenCalled();
+			expect(executionCancelService.markAsCanceled).not.toHaveBeenCalled();
+			// The drain still waits for the save to end.
+			expect(activeExecutions.getRunningExecutionIds()).toEqual([executionId]);
+		});
+
+		test('Should ignore a finishing mark for an execution it does not track', () => {
+			expect(() => activeExecutions.markAsFinishing('unknown')).not.toThrow();
 		});
 	});
 
