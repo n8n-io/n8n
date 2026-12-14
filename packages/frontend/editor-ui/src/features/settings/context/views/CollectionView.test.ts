@@ -1,11 +1,13 @@
 import { createComponentRenderer } from '@/__tests__/render';
-import { type MockedStore, mockedStore } from '@/__tests__/utils';
+import { getDropdownItems, type MockedStore, mockedStore } from '@/__tests__/utils';
 import type {
 	FrontendModuleSettings,
 	KnowledgeCollectionAgentDto,
 	KnowledgeCollectionDto,
 	KnowledgeCollectionFileDto,
 } from '@n8n/api-types';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { ResponseError } from '@n8n/rest-api-client';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
@@ -21,6 +23,11 @@ import { DEFAULT_KNOWLEDGE_UPLOAD_LIMITS } from '@/features/shared/knowledge/kno
 import { useSettingsStore } from '@n8n/stores/settings.store';
 
 import CollectionView from './CollectionView.vue';
+
+const track = vi.fn();
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
 
 const showErrorMock = vi.fn();
 const showMessageMock = vi.fn();
@@ -38,7 +45,12 @@ vi.mock('vue-router', () => ({
 		resolve: () => ({ href: '/somewhere' }),
 	}),
 	useRoute: () => ({ params: {}, query: {} }),
-	RouterLink: vi.fn(),
+	// Shows the route params of a link in its `href`. It has no name, so the base `RouterLink`
+	// stub of the renderer, which has no `href`, does not replace it.
+	RouterLink: {
+		props: ['to'],
+		template: `<a :href="to?.params ? '/' + Object.values(to.params).join('/') : to"><slot /></a>`,
+	},
 }));
 
 const { openAgentConfirmationModal } = vi.hoisted(() => ({
@@ -170,7 +182,7 @@ async function openMenu() {
 	await userEvent.click(moreActionsButton());
 }
 
-async function pickAction(name: 'Rename' | 'Edit description' | 'Delete') {
+async function pickAction(name: 'Rename' | 'Edit description' | 'Move' | 'Delete') {
 	await openMenu();
 	await userEvent.click(await screen.findByRole('menuitem', { name }));
 }
@@ -406,6 +418,93 @@ describe('CollectionView', () => {
 		});
 	});
 
+	describe('upload telemetry', () => {
+		const failed = (reason: string, fileCount: number) => [
+			TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD,
+			{
+				stage: 'client',
+				collection_id: 'c1',
+				file_count: fileCount,
+				reason,
+				push_ref: 'push-ref-1',
+			},
+		];
+
+		beforeEach(() => {
+			collectionsStore = mockedStore(useCollectionsStore);
+		});
+
+		it('tracks nothing for a selection that passes every check', async () => {
+			await setup();
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'a.pdf')]);
+
+			await selectFiles([selectedFile('a.pdf')]);
+
+			await waitFor(() => expect(pillNames()).toEqual(['a.pdf']));
+			expect(track).not.toHaveBeenCalled();
+		});
+
+		it('tracks one event for each reason with its file count, and still uploads the other file', async () => {
+			await setup();
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'ok.pdf')]);
+
+			await selectFiles([
+				selectedFile('setup.exe'),
+				selectedFile('run.exe'),
+				selectedFile('big.pdf', 25 * MB + 1),
+				selectedFile('ok.pdf'),
+			]);
+
+			await waitFor(() => expect(pillNames()).toEqual(['ok.pdf']));
+			expect(track).toHaveBeenCalledTimes(2);
+			expect(track).toHaveBeenCalledWith(...failed('file_type', 2));
+			expect(track).toHaveBeenCalledWith(...failed('file_size', 1));
+		});
+
+		it('tracks the reason and uploads nothing when no file is left', async () => {
+			await setup();
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+
+			await selectFiles([selectedFile('setup.exe')]);
+
+			await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+			expect(track).toHaveBeenCalledWith(...failed('file_type', 1));
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+		});
+
+		it('tracks only the reason of a selection over the total limit', async () => {
+			await setup({ files: [file('f1', 'a.pdf', 6 * MB)] });
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+			useSettingsStore().moduleSettings = {
+				knowledge: {
+					limits: { maxFileSizeBytes: 25 * MB, maxFilesPerUpload: 10, maxTotalSizeBytes: 10 * MB },
+				},
+			} as FrontendModuleSettings;
+
+			await selectFiles([selectedFile('b.pdf', 3 * MB), selectedFile('c.pdf', 1 * MB + 1)]);
+
+			await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+			expect(track).toHaveBeenCalledWith(...failed('total_limit', 2));
+		});
+
+		it('tracks only the reason of a selection over the file count limit', async () => {
+			await setup();
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+			useSettingsStore().moduleSettings = {
+				knowledge: {
+					limits: { maxFileSizeBytes: 100, maxFilesPerUpload: 1, maxTotalSizeBytes: 100 },
+				},
+			} as FrontendModuleSettings;
+
+			await selectFiles([selectedFile('a.pdf'), selectedFile('b.pdf')]);
+
+			await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+			expect(track).toHaveBeenCalledWith(...failed('too_many_files', 2));
+		});
+	});
+
 	it('uploads no file when the selection has more files than the upload limit', async () => {
 		await setup();
 		useSettingsStore().moduleSettings = {
@@ -422,12 +521,11 @@ describe('CollectionView', () => {
 		expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
 	});
 
-	it('deletes a file from the right-click menu of its pill after the confirmation', async () => {
+	it('deletes a file from the x on its pill after the confirmation', async () => {
 		await setup({ files: [file('f1', 'Refund policy.pdf'), file('f2', 'Price list.pdf')] });
 		collectionsStore.deleteCollectionFile.mockResolvedValue();
 
-		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+		await userEvent.click(screen.getByRole('button', { name: 'Delete Refund policy.pdf' }));
 
 		expect(openAgentConfirmationModal).toHaveBeenCalledWith({
 			title: 'Delete Refund policy.pdf?',
@@ -444,8 +542,7 @@ describe('CollectionView', () => {
 		await setup({ files: [file('f1', 'Refund policy.pdf')] });
 		openAgentConfirmationModal.mockResolvedValue(MODAL_CANCEL);
 
-		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+		await userEvent.click(screen.getByRole('button', { name: 'Delete Refund policy.pdf' }));
 		await flushPromises();
 
 		expect(collectionsStore.deleteCollectionFile).not.toHaveBeenCalled();
@@ -457,8 +554,7 @@ describe('CollectionView', () => {
 		const error = new Error('You do not have permission to change this knowledge collection.');
 		collectionsStore.deleteCollectionFile.mockRejectedValue(error);
 
-		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+		await userEvent.click(screen.getByRole('button', { name: 'Delete Refund policy.pdf' }));
 
 		await waitFor(() => expect(showErrorMock).toHaveBeenCalledWith(error, expect.any(String)));
 		expect(pillNames()).toEqual(['Refund policy.pdf']);
@@ -470,10 +566,7 @@ describe('CollectionView', () => {
 		expect(pillNames()).toEqual(['Refund policy.pdf']);
 		expect(screen.queryByRole('button', { name: 'Upload file' })).toBeNull();
 
-		await fireEvent.contextMenu(filePills()[0]);
-		await flushPromises();
-
-		expect(screen.queryByRole('menuitem', { name: 'Delete file' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Delete Refund policy.pdf' })).toBeNull();
 	});
 
 	describe('file viewer', () => {
@@ -532,7 +625,7 @@ describe('CollectionView', () => {
 		expect(screen.queryByRole('button', { name: 'Upload file' })).toBeNull();
 	});
 
-	it('shows each agent with the name of its project', async () => {
+	it('shows each agent with the name of its project, as a link to the agent', async () => {
 		await setup({
 			agents: [
 				{ id: 'a1', name: 'Support agent', projectId: 'p1' },
@@ -544,6 +637,8 @@ describe('CollectionView', () => {
 		expect(known).toHaveTextContent('Support agent');
 		expect(known).toHaveTextContent('Darwin');
 		expect(unknown.textContent?.trim()).toBe('Other agent');
+		expect(known).toHaveAttribute('href', '/p1/a1');
+		expect(unknown).toHaveAttribute('href', '/unknown/a2');
 		expect(screen.queryByTestId('collection-used-by-empty')).not.toBeInTheDocument();
 	});
 
@@ -559,13 +654,13 @@ describe('CollectionView', () => {
 	});
 
 	describe('actions menu', () => {
-		it('offers Rename, Edit description and Delete to a user who can change the collection', async () => {
+		it('offers Rename, Edit description, Move and Delete to a user who can change the collection', async () => {
 			await setup();
 
 			await openMenu();
 
 			await screen.findByRole('menuitem', { name: 'Rename' });
-			expect(menuLabels()).toEqual(['Rename', 'Edit description', 'Delete']);
+			expect(menuLabels()).toEqual(['Rename', 'Edit description', 'Move', 'Delete']);
 		});
 
 		it('starts the rename in the breadcrumb from Rename in the menu', async () => {
@@ -903,6 +998,40 @@ describe('CollectionView', () => {
 		});
 	});
 
+	describe('move', () => {
+		it('opens the page again under the new project after the move', async () => {
+			await setup();
+			mockedStore(useProjectsStore).myProjects = [
+				{ ...createProjectListItem('team'), id: 'p1', name: 'Darwin', scopes: ['agent:update'] },
+				{ ...createProjectListItem('team'), id: 'p2', name: 'Ops', scopes: ['agent:update'] },
+			];
+			collectionsStore.getMovePreview.mockResolvedValue({ agents: [], nameInUse: false });
+			collectionsStore.moveCollection.mockResolvedValue(
+				collectionDto({ homeProject: { id: 'p2', name: 'Ops', type: 'team' } }),
+			);
+
+			await pickAction('Move');
+			await screen.findByTestId('collection-move-dialog');
+			const options = await waitFor(async () => {
+				const items = await getDropdownItems(screen.getByTestId('project-sharing-select'));
+				expect(items).toHaveLength(1);
+				return items;
+			});
+			await userEvent.click(options[0]);
+			await waitFor(() => expect(screen.getByTestId('collection-move-confirm')).toBeEnabled());
+			await userEvent.click(screen.getByTestId('collection-move-confirm'));
+
+			expect(collectionsStore.moveCollection).toHaveBeenCalledWith('p1', 'c1', 'p2');
+			await waitFor(() =>
+				expect(replaceMock).toHaveBeenCalledWith({
+					name: VIEWS.KNOWLEDGE_COLLECTION,
+					params: { projectId: 'p2', collectionId: 'c1' },
+				}),
+			);
+			expect(screen.queryByTestId('collection-move-dialog')).toBeNull();
+		});
+	});
+
 	it('does not load the page data again after a rename or a description save', async () => {
 		await setup();
 		collectionsStore.updateCollection.mockResolvedValueOnce(
@@ -972,8 +1101,7 @@ describe('CollectionView', () => {
 			const confirmation = Promise.withResolvers<typeof MODAL_CONFIRM>();
 			openAgentConfirmationModal.mockReturnValue(confirmation.promise);
 			collectionsStore.deleteCollectionFile.mockResolvedValue();
-			await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-			await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+			await userEvent.click(screen.getByRole('button', { name: 'Delete Refund policy.pdf' }));
 
 			collectionsStore.listCollectionFiles.mockResolvedValue({
 				count: 1,

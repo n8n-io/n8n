@@ -487,4 +487,73 @@ describe('AssistantUsageRepository', () => {
 			activeUsers: 1,
 		});
 	});
+
+	it('pages and sorts the projects, with the usage without a project as one row', async () => {
+		const personal = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
+			alice.id,
+		);
+		const tokens = {
+			model: 'anthropic/claude-sonnet-4-5',
+			userId: alice.id,
+			outputTokens: 0,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
+		};
+		await repository.addTokenUsage(
+			[
+				{ ...tokens, threadId: 't-1', projectId: project.id, inputTokens: 1000 },
+				{ ...tokens, threadId: 't-2', projectId: personal.id, inputTokens: 5000 },
+			],
+			{},
+		);
+		const message = { type: 'message-sent' as const, userId: alice.id };
+		await repository.addEvent({ ...message, threadId: 't-1', projectId: project.id }, {});
+		await repository.addEvent({ ...message, threadId: 't-1', projectId: project.id }, {});
+		await repository.addEvent({ ...message, threadId: 't-2', projectId: personal.id }, {});
+		await repository.addEvent({ ...message, threadId: 't-3', projectId: null }, {});
+		// The database sets the time of each row. A fixed time keeps the test independent of the clock.
+		await events()
+			.createQueryBuilder()
+			.update()
+			.set({ createdAt: new Date('2026-11-10T10:00:00.000Z') })
+			.execute();
+
+		const byTokens = await repository.countByProject(
+			november,
+			{ skip: 0, take: 2, sortBy: 'tokens:desc' },
+			{},
+		);
+		const byMessages = await repository.countByProject(
+			november,
+			{ skip: 0, take: 10, sortBy: 'messages:desc' },
+			{},
+		);
+
+		expect(byTokens.count).toBe(3);
+		expect(byTokens.data).toEqual([
+			{
+				projectId: personal.id,
+				name: personal.name,
+				type: 'personal',
+				conversations: 1,
+				messages: 1,
+				workflowsCreated: 0,
+				agentsCreated: 0,
+				dataTablesCreated: 0,
+				inputTokens: 5000,
+				outputTokens: 0,
+			},
+			expect.objectContaining({
+				projectId: project.id,
+				name: project.name,
+				type: 'team',
+				conversations: 1,
+				messages: 2,
+				inputTokens: 1000,
+			}),
+		]);
+		// The personal project and the `null` group tie on messages. The `null` group comes last.
+		expect(byMessages.data.map((row) => row.projectId)).toEqual([project.id, personal.id, null]);
+		expect(byMessages.data[2]).toMatchObject({ name: null, type: null, messages: 1 });
+	});
 });

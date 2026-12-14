@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, watch } from 'vue';
+import { computed, onMounted, onUnmounted, provide, ref, useTemplateRef, watch } from 'vue';
 import { N8nSpinner } from '@n8n/design-system';
 import { ResponseError } from '@n8n/rest-api-client';
 import type { IWorkflowDb } from '@/Interface';
@@ -123,7 +123,8 @@ watch(
 	},
 );
 
-onBeforeUnmount(() => {
+/** Run after child teardown: children such as NodeView read the injected document store until they unmount. **/
+onUnmounted(() => {
 	cleanup();
 
 	// Reset global singletons that hold per-workflow state and don't otherwise

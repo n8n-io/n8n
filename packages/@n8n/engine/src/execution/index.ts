@@ -54,6 +54,8 @@ export type {
 	ExecutionView,
 	ExecutionWithStepsView,
 	ExecutionListFilter,
+	ExecutionProgressView,
+	StepProgressView,
 	StepView,
 } from './execution-view-store';
 export { StepNotFoundError } from './step-store';

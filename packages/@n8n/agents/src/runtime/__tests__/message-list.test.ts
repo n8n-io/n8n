@@ -7,6 +7,7 @@ import type {
 	ContentToolCall,
 	Message,
 } from '../../types/sdk/message';
+import { lastUserMessageText } from '../guardrails/model-call-content';
 import {
 	AgentMessageList,
 	buildSystemMessages,
@@ -36,6 +37,73 @@ function makeDbMsg(text: string, createdAt: Date): AgentDbMessage {
 // ---------------------------------------------------------------------------
 // Monotonic timestamp assignment
 // ---------------------------------------------------------------------------
+
+describe('AgentMessageList — last user message text', () => {
+	it('replaces the last user message text and keeps its id and file parts', () => {
+		const list = new AgentMessageList();
+		list.addInput([
+			makeUserMsg('earlier'),
+			{
+				role: 'user',
+				content: [
+					{ type: 'text', text: 'Call 555-0100' },
+					{ type: 'file', mediaType: 'text/plain', data: 'note' },
+				],
+			},
+		]);
+		const before = list.inputDelta().at(-1);
+		const id = before?.id;
+
+		list.replaceLastUserMessageText('Call [phone]');
+
+		const after = list.inputDelta().at(-1);
+		expect(after?.id).toBe(id);
+		expect(list.lastUserMessageId()).toBe(id);
+		expect(after && 'content' in after ? after.content : []).toEqual([
+			{ type: 'text', text: 'Call [phone]' },
+			{ type: 'file', mediaType: 'text/plain', data: 'note' },
+		]);
+		expect(JSON.stringify(list.inputDelta()[0])).toContain('earlier');
+	});
+
+	it('reads the stored user text without a file label or observation notes', () => {
+		const list = new AgentMessageList();
+		list.observationLogMemory = 'Remember 555-0199';
+		list.observationLogPlacement = 'message';
+		list.addInput([
+			{
+				role: 'user',
+				content: [
+					{ type: 'text', text: 'Call 555-0100' },
+					{
+						type: 'file',
+						mediaType: 'text/plain',
+						data: new Uint8Array([1]),
+						fileRef: { id: 'file-1', fileName: 'note.txt' },
+					},
+				],
+			},
+		]);
+
+		expect(list.lastUserTextParts()).toEqual(['Call 555-0100']);
+		const modelCopy = JSON.stringify(list.forLlm('base').messages);
+		expect(modelCopy).toContain('File attachment');
+		expect(modelCopy).toContain('fileId: file-1');
+		expect(modelCopy).toContain('Remember 555-0199');
+	});
+
+	it('reads the user text when a tool-continuation reminder follows it', () => {
+		const list = new AgentMessageList();
+		list.addInput([makeUserMsg('Call 555-0100')]);
+		list.setToolContinuation('call', 'Continue with the ledger result.');
+		list.completeToolContinuation('call');
+
+		const { messages } = list.forLlm('base');
+
+		expect(JSON.stringify(messages)).toContain('Continue with the ledger result.');
+		expect(lastUserMessageText(messages)).toBe('Call 555-0100');
+	});
+});
 
 describe('AgentMessageList — monotonic timestamps', () => {
 	it('assigns a Date createdAt to every message added via addInput', () => {
@@ -930,7 +998,7 @@ describe('AgentMessageList — observation masking', () => {
 
 		list.maskObservedMessages({ lastObservedAt: at(2), lastObservedMessageId: 'm2' });
 
-		expect(list.forLlm('base').messages).toEqual([
+		expect(list.forLlm('base').messages).toMatchObject([
 			{ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER },
 		]);
 	});
@@ -959,7 +1027,10 @@ describe('AgentMessageList — observation masking', () => {
 		list.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
 
 		const { messages } = list.forLlm('base');
-		expect(messages[0]).toEqual({ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER });
+		expect(messages[0]).toMatchObject({
+			role: 'user',
+			content: OBSERVATION_CONTINUATION_REMINDER,
+		});
 		// The host explodes into assistant tool-call + tool result — masking must
 		// never orphan one half of the pair.
 		expect(messages.map((m) => m.role)).toEqual(['user', 'assistant', 'tool']);
