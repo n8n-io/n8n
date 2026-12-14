@@ -43,20 +43,16 @@ export type FeatureReturnType = Partial<
 	} & { [K in NumericLicenseFeature]: number } & { [K in BooleanLicenseFeature]: boolean }
 >;
 
-export type LicenseRenewalHealth = {
-	expiresAt: string | null;
-	lastRenewalAttemptAt: string | null;
-	lastRenewalSuccessAt: string | null;
-	lastRenewalError: string | null;
-	renewalFailingSince: string | null;
-};
-
 type PersistedRenewalHealth = {
 	lastRenewalAttemptAt: string | null;
 	lastRenewalSuccessAt: string | null;
 	lastRenewalError: string | null;
 	renewalFailingSince: string | null;
 	lastErrorLoggedAt: string | null;
+};
+
+export type LicenseRenewalHealth = Omit<PersistedRenewalHealth, 'lastErrorLoggedAt'> & {
+	expiresAt: string | null;
 };
 
 const EMPTY_RENEWAL_HEALTH: PersistedRenewalHealth = {
@@ -459,12 +455,26 @@ export class License implements LicenseProvider {
 
 		// Success is recorded in `onLicenseRenewed`, which the SDK calls on every successful renewal.
 		const attemptAt = new Date();
+		const wasDue = this.manager.isRenewalDue();
 		try {
 			await this.manager.renewIfDue();
 		} catch (error: unknown) {
 			await this.recordRenewalFailure(attemptAt, ensureError(error));
 			throw error;
 		}
+
+		// A renewal that stops being due (an entitlement-end window closed) never reaches `onLicenseRenewed`.
+		if (!wasDue) await this.endFailureStreak();
+	}
+
+	private async endFailureStreak(): Promise<void> {
+		const current = await this.loadPersistedRenewalHealth();
+		if (!current.renewalFailingSince) return;
+		await this.savePersistedRenewalHealth({
+			...current,
+			renewalFailingSince: null,
+			lastErrorLoggedAt: null,
+		});
 	}
 
 	async renew() {
