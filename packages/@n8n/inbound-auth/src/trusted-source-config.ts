@@ -74,6 +74,8 @@ export const Oauth2AuthenticationSchema = z.object({
 		.discriminatedUnion('mode', [z.object({ mode: z.literal('jwt') })])
 		.default({ mode: 'jwt' }),
 	allowedTokenTypes: z.array(z.string().min(1)).min(1).default(['at+jwt', 'application/at+jwt']),
+	/** What n8n does with a token that has no `typ` header. A `typ` that is present must be in `allowedTokenTypes`. */
+	missingTokenType: z.enum(['reject', 'accept-unless-id-token']).default('reject'),
 	algorithms: z
 		.array(JwtAlgorithmSchema)
 		.min(1)
