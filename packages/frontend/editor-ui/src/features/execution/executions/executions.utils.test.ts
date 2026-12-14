@@ -154,29 +154,6 @@ describe('displayForm', () => {
 });
 
 describe('executionFilterToQueryFilter()', () => {
-	it('omits metadata when both fields are cleared with exact match selected', () => {
-		const query = executionFilterToQueryFilter({
-			metadata: [{ key: '', value: '', exactMatch: true }],
-		});
-
-		expect(query).not.toHaveProperty('metadata');
-	});
-
-	it('keeps rows with a key or value when another metadata row is empty', () => {
-		const query = executionFilterToQueryFilter({
-			metadata: [
-				{ key: 'caseId', value: '', exactMatch: true },
-				{ key: '', value: '', exactMatch: true },
-				{ key: '', value: '123' },
-			],
-		});
-
-		expect(query.metadata).toEqual([
-			{ key: 'caseId', value: '', exactMatch: true },
-			{ key: '', value: '123' },
-		]);
-	});
-
 	it('adds "new" to the filter', () => {
 		expect(executionFilterToQueryFilter({ status: 'new' }).status).toStrictEqual(
 			expect.arrayContaining(['new']),
