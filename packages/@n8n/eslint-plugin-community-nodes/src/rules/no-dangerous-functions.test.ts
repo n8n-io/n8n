@@ -27,6 +27,10 @@ ruleTester.run('no-dangerous-functions', NoDangerousFunctionsRule, {
 			name: 'spawn from unrelated module',
 			code: "import { spawn } from 'some-lib'; spawn('x');",
 		},
+		{
+			name: 'destructured default from unrelated module',
+			code: "const { exec = fallback } = require('some-lib'); exec('ls');",
+		},
 		// A local binding that shadows the module binding is a different value.
 		{
 			name: 'parameter shadows a required module',
@@ -164,6 +168,36 @@ ruleTester.run('no-dangerous-functions', NoDangerousFunctionsRule, {
 		{
 			name: 'SECURITY: destructured require with a string key',
 			code: "const { 'exec': run } = require('child_process'); run('ls');",
+			errors: [{ messageId: 'noChildProcess', data: { name: 'exec' } }],
+		},
+		{
+			name: 'SECURITY: destructured require with a default value',
+			code: "const { exec = fallback } = require('child_process'); exec('ls');",
+			errors: [{ messageId: 'noChildProcess', data: { name: 'exec' } }],
+		},
+		{
+			name: 'SECURITY: aliased destructured require with a default value',
+			code: "const { exec: run = fallback } = require('child_process'); run('ls');",
+			errors: [{ messageId: 'noChildProcess', data: { name: 'exec' } }],
+		},
+		{
+			name: 'SECURITY: destructured awaited dynamic import with a default value',
+			code: `
+				async function run() {
+					const { exec = fallback } = await import('child_process');
+					exec('ls');
+				}
+			`,
+			errors: [{ messageId: 'noChildProcess', data: { name: 'exec' } }],
+		},
+		{
+			name: 'SECURITY: aliased destructured awaited dynamic import with a default value',
+			code: `
+				async function run() {
+					const { exec: start = fallback } = await import('child_process');
+					start('ls');
+				}
+			`,
 			errors: [{ messageId: 'noChildProcess', data: { name: 'exec' } }],
 		},
 		{

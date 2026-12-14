@@ -130,9 +130,13 @@ export const NoDangerousFunctionsRule = createRule({
 				definition.node.id.type === AST_NODE_TYPES.ObjectPattern &&
 				isChildProcessModuleExpression(definition.node.init)
 			) {
+				// A default value, as in `{ exec: run = fallback }`, wraps the binding in an `AssignmentPattern`.
 				const property = definition.node.id.properties.find(
 					(candidate) =>
-						candidate.type === AST_NODE_TYPES.Property && candidate.value === definition.name,
+						candidate.type === AST_NODE_TYPES.Property &&
+						(candidate.value === definition.name ||
+							(candidate.value.type === AST_NODE_TYPES.AssignmentPattern &&
+								candidate.value.left === definition.name)),
 				);
 				name =
 					property?.type === AST_NODE_TYPES.Property ? ASTUtils.getPropertyName(property) : null;
