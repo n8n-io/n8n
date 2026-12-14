@@ -58,10 +58,15 @@ describe('EvalAssistantTurnOverrides', () => {
 
 	it('keeps the turn overrides for each thread', () => {
 		const { overrides } = setup();
-		overrides.setThreadOverrides('thread-1', { promptVersion: 'v2' });
+		overrides.setThreadOverrides('thread-1', {
+			promptVersion: 'v2',
+			observerThresholdTokens: 1000,
+		});
 
 		expect(overrides.getPromptVersion('thread-1')).toBe('v2');
+		expect(overrides.getObserverThresholdTokens('thread-1')).toBe(1000);
 		expect(overrides.getPromptVersion('thread-2')).toBeUndefined();
+		expect(overrides.getObserverThresholdTokens('thread-2')).toBeUndefined();
 	});
 
 	it('replaces all turn overrides, so an omitted field has no override', () => {
@@ -71,6 +76,7 @@ describe('EvalAssistantTurnOverrides', () => {
 		overrides.setThreadOverrides('thread-1', {});
 
 		expect(overrides.getPromptVersion('thread-1')).toBeUndefined();
+		expect(overrides.getObserverThresholdTokens('thread-1')).toBeUndefined();
 	});
 
 	it('clears the turn overrides and the credential settings of the thread', () => {

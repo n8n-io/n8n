@@ -1,7 +1,12 @@
 import type { AgentDbMessage } from '@n8n/agents';
+import type {
+	InstanceAiAssistantEvalDelegatedSession,
+	InstanceAiEvalThreadMemoryResponse,
+} from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
+import { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import { N8nMemory } from '../integrations/n8n-memory';
 import { SystemAgentExecutionService } from './system-agent-execution.service';
 
@@ -24,6 +29,7 @@ export class SystemAgentEvalService {
 	constructor(
 		private readonly systemAgents: SystemAgentExecutionService,
 		private readonly n8nMemory: N8nMemory,
+		private readonly orchestrator: AgentExecutionOrchestratorService,
 	) {}
 
 	/** Create a thread in the project, with an optional client-chosen id. */
@@ -50,6 +56,65 @@ export class SystemAgentEvalService {
 	): Promise<SystemAgentEvalThread> {
 		const thread = await this.systemAgents.getUsableThread(agentId, user, threadId);
 		return { id: thread.id, projectId: thread.projectId };
+	}
+
+	/**
+	 * The delegated runs under a thread that the user can use, each with the
+	 * history of its child thread. The harness rebuilds the sub-agent tool calls
+	 * from them, because the thread history shows only the delegation call.
+	 */
+	async getDelegatedSessions(
+		agentId: string,
+		user: User,
+		threadId: string,
+	): Promise<InstanceAiAssistantEvalDelegatedSession[]> {
+		const sessions: InstanceAiAssistantEvalDelegatedSession[] = [];
+		for (const child of await this.systemAgents.getDelegatedSessions(agentId, user, threadId)) {
+			const history = await this.orchestrator.getConversationHistory({
+				threadId: child.id,
+				projectId: child.projectId,
+				agentId: child.agentId,
+				userId: user.id,
+			});
+			if (!history) continue;
+			sessions.push({
+				threadId: child.id,
+				agentId: child.agentId,
+				parentThreadId: child.parentThreadId,
+				messages: history.messages,
+				activeExecutionId: history.activeExecutionId ?? null,
+			});
+		}
+		return sessions;
+	}
+
+	/**
+	 * The observational memory of a thread that the user can use: the active
+	 * observations, oldest first, and the compaction cursor. A thread is its own
+	 * observation scope.
+	 */
+	async getThreadMemory(
+		agentId: string,
+		user: User,
+		threadId: string,
+	): Promise<InstanceAiEvalThreadMemoryResponse> {
+		await this.systemAgents.getUsableThread(agentId, user, threadId);
+		const memory = this.n8nMemory.getImplementation(agentId);
+		const [observations, cursor] = await Promise.all([
+			memory.getActiveObservationLog({ observationScopeId: threadId }),
+			memory.getCursor(threadId),
+		]);
+		return {
+			observations: observations.map(({ marker, text, tokenCount }) => ({
+				marker,
+				text,
+				tokenCount,
+			})),
+			cursor: cursor && {
+				lastObservedMessageId: cursor.lastObservedMessageId,
+				lastObservedAt: cursor.lastObservedAt.toISOString(),
+			},
+		};
 	}
 
 	/**
