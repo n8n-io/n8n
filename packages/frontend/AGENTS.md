@@ -1,9 +1,17 @@
 # AGENTS.md
 
 Non-lintable frontend gotchas for `packages/frontend` and
-`packages/modules/*/frontend`. Element Plus / Reka bans, Vue/script rules, and
-new `../` imports are enforced by Oxlint, Vize, Stylelint, and `@n8n/code-health`.
+`packages/modules/*/frontend`. Element Plus / Reka bans and Vue/script rules are
+enforced by Oxlint, Vize, and Stylelint; `@n8n/code-health` enforces `@/` over
+`../` imports on newly added `editor-ui/src/` files.
 
+- **UI text & CSS tokens:** all UI text must use `useI18n()`
+  (`i18n.baseText('<key>')`, adding keys to
+  `packages/frontend/@n8n/i18n/src/locales/en.json` or
+  `design-system/src/locale/lang/en.ts`). Use CSS design tokens directly — never
+  hardcode spacing as `px` values or raw hex colors.
+- **Imports in `editor-ui`:** use the `@/` alias (`editor-ui/src/`) instead of
+  adding `../` imports in modified files as well as new files.
 - **Node & credential types startup race:** startup does not await node or
   credential types, so their stores can be empty on first render. When waiting
   for initial startup data outside the main editor, use `useNodeTypesLoad()`
