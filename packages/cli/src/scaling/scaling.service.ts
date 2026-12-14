@@ -47,8 +47,6 @@ import { WebhookResponseRelay } from './webhook-response-relay';
 
 const DRAIN_POLL_INTERVAL_MS = 500;
 
-const DRAIN_LOG_INTERVAL_MS = 2 * Time.seconds.toMilliseconds;
-
 /** Share of the time left at the drain deadline that the cancellation write may use. */
 const CANCEL_WRITE_BUDGET_SHARE = 0.5;
 
@@ -340,14 +338,11 @@ export class ScalingService {
 			}
 		};
 
-		let lastLoggedAt: number | undefined;
+		let count = 0;
 
 		while (hasQueuedJobsToDrain() || (hasInProcessExecutionsToDrain() && isWithinDrainBudget())) {
-			// Stryker disable next-line ConditionalExpression,EqualityOperator,ArithmeticOperator,LogicalOperator: log cadence only
-			if (lastLoggedAt === undefined || Date.now() - lastLoggedAt >= DRAIN_LOG_INTERVAL_MS) {
-				this.logExecutionsToDrain();
-				lastLoggedAt = Date.now();
-			}
+			// Stryker disable next-line ArithmeticOperator,UpdateOperator: log cadence only
+			if (count++ % 4 === 0) this.logExecutionsToDrain();
 
 			await cancelInProcessExecutions();
 

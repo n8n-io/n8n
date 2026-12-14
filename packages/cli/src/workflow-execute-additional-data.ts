@@ -960,6 +960,8 @@ async function startExecution(
 			fullExecutionData.workflowId = workflowData.id;
 		}
 
+		// Other failed starts keep the existing order, so a draining worker can still exit
+		// before a detached run's failure is saved.
 		if (!isRefusedForShutdown) activeExecutions.finalizeExecution(executionId, fullRunData);
 
 		// The engine's own save may have finished the run already. Only the write that did records `ended`.
