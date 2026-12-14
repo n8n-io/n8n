@@ -7,60 +7,57 @@ import type { ModelUsageCredential } from './types';
  * Provider names that client libraries report, mapped to the host IDs of the model catalog.
  * Each host has its own prices and model IDs, so hosts are never merged into one name.
  */
-const PROVIDER_ALIASES: Readonly<Record<string, string>> = {
-	google_genai: 'google',
-	google_vertexai: 'google-vertex',
-	vertexai: 'google-vertex',
-	azure: 'azure-openai',
-	azure_openai: 'azure-openai',
-	amazon_bedrock: 'aws-bedrock',
-	'amazon-bedrock': 'aws-bedrock',
-	bedrock: 'aws-bedrock',
-	mistralai: 'mistral',
-	moonshot: 'moonshotai',
-	dashscope: 'alibaba',
-};
+const PROVIDER_ALIASES: ReadonlyMap<string, string> = new Map([
+	['google_genai', 'google'],
+	['google_vertexai', 'google-vertex'],
+	['vertexai', 'google-vertex'],
+	['azure', 'azure-openai'],
+	['azure_openai', 'azure-openai'],
+	['amazon_bedrock', 'aws-bedrock'],
+	['amazon-bedrock', 'aws-bedrock'],
+	['bedrock', 'aws-bedrock'],
+	['mistralai', 'mistral'],
+	['moonshot', 'moonshotai'],
+	['dashscope', 'alibaba'],
+]);
 
 /**
  * The host of each model credential type. Many providers answer in the OpenAI format, so a
  * node's credential names the provider better than the response does.
  */
-const PROVIDER_BY_CREDENTIAL: Readonly<Record<string, string>> = {
-	openAiApi: 'openai',
-	azureOpenAiApi: 'azure-openai',
-	azureEntraCognitiveServicesOAuth2Api: 'azure-openai',
-	anthropicApi: 'anthropic',
-	googlePalmApi: 'google',
-	googleVertexAiApi: 'google-vertex',
-	moonshotApi: 'moonshotai',
-	minimaxApi: 'minimax',
-	alibabaCloudApi: 'alibaba',
-	mistralCloudApi: 'mistral',
-	deepSeekApi: 'deepseek',
-	xAiApi: 'xai',
-	groqApi: 'groq',
-	cohereApi: 'cohere',
-	nvidiaApi: 'nvidia',
-	openRouterApi: 'openrouter',
-	ollamaApi: 'ollama',
-	perplexityApi: 'perplexity',
-	vercelAiGatewayApi: 'vercel',
-	lemonadeApi: 'lemonade',
-	huggingFaceApi: 'huggingface',
-};
+const PROVIDER_BY_CREDENTIAL: ReadonlyMap<string, string> = new Map([
+	['openAiApi', 'openai'],
+	['azureOpenAiApi', 'azure-openai'],
+	['azureEntraCognitiveServicesOAuth2Api', 'azure-openai'],
+	['anthropicApi', 'anthropic'],
+	['googlePalmApi', 'google'],
+	['googleVertexAiApi', 'google-vertex'],
+	['moonshotApi', 'moonshotai'],
+	['minimaxApi', 'minimax'],
+	['alibabaCloudApi', 'alibaba'],
+	['mistralCloudApi', 'mistral'],
+	['deepSeekApi', 'deepseek'],
+	['xAiApi', 'xai'],
+	['groqApi', 'groq'],
+	['cohereApi', 'cohere'],
+	['nvidiaApi', 'nvidia'],
+	['openRouterApi', 'openrouter'],
+	['ollamaApi', 'ollama'],
+	['perplexityApi', 'perplexity'],
+	['vercelAiGatewayApi', 'vercel'],
+	['lemonadeApi', 'lemonade'],
+	['huggingFaceApi', 'huggingface'],
+]);
 
 /** One provider name for pricing and identity. AI SDK names carry a transport, as in `openai.chat`. */
 export function normalizeProvider(name: string): string {
 	const lower = name.toLowerCase().split('.')[0];
-	return Object.hasOwn(PROVIDER_ALIASES, lower) ? PROVIDER_ALIASES[lower] : lower;
+	return PROVIDER_ALIASES.get(lower) ?? lower;
 }
 
 /** The provider that a node credential type belongs to, when it is a model credential. */
 export function providerFromCredential(credentialType: string | undefined): string | undefined {
-	if (credentialType === undefined || !Object.hasOwn(PROVIDER_BY_CREDENTIAL, credentialType)) {
-		return undefined;
-	}
-	return PROVIDER_BY_CREDENTIAL[credentialType];
+	return credentialType === undefined ? undefined : PROVIDER_BY_CREDENTIAL.get(credentialType);
 }
 
 /** The provider of the first model credential among a node's credential types. */
