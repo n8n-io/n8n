@@ -14,7 +14,9 @@ import { WORKFLOW_PUBLISH_MODAL_KEY } from '@/app/constants';
 import { useUIStore } from '@/app/stores/ui.store';
 import { telemetry } from '@/app/plugins/telemetry';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
-import { useI18n } from '@n8n/i18n';
+// Experiment cleanup (169_clarify_publishing): restore `useI18n` from '@n8n/i18n' and `const i18n = useI18n();`
+import { useClarifyPublishingI18n } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingI18n';
+// EOF Experiment cleanup
 import {
 	N8nCallout,
 	N8nButton,
@@ -39,7 +41,9 @@ defineOptions({ inheritAttrs: false });
 
 const PUBLISH_FORM_ID = 'workflow-publish-form';
 
-const i18n = useI18n();
+// Experiment cleanup (169_clarify_publishing)
+const i18n = useClarifyPublishingI18n();
+// EOF Experiment cleanup
 const uiStore = useUIStore();
 const modalOpen = computed(() => uiStore.modalsById[WORKFLOW_PUBLISH_MODAL_KEY]?.open === true);
 

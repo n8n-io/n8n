@@ -6,7 +6,9 @@ import type {
 	WorkflowVersionId,
 	WorkflowHistoryActionTypes,
 } from '@n8n/rest-api-client/api/workflowHistory';
-import { useI18n } from '@n8n/i18n';
+// Experiment cleanup (169_clarify_publishing): restore `useI18n` from '@n8n/i18n' and `const i18n = useI18n();`
+import { useClarifyPublishingI18n } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingI18n';
+// EOF Experiment cleanup
 import type { IUser } from 'n8n-workflow';
 
 import { N8nActionDropdown, N8nIconButton, N8nTooltip, N8nText } from '@n8n/design-system';
@@ -52,7 +54,9 @@ const emit = defineEmits<{
 	compare: [value: { id: WorkflowVersionId }];
 }>();
 
-const i18n = useI18n();
+// Experiment cleanup (169_clarify_publishing)
+const i18n = useClarifyPublishingI18n();
+// EOF Experiment cleanup
 const usersStore = useUsersStore();
 
 const actionsVisible = ref(false);

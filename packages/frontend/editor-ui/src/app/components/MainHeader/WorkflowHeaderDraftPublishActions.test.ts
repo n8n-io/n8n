@@ -3058,6 +3058,20 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 				value === undefined ? {} : { [CLARIFY_PUBLISHING_EXPERIMENT.name]: { value } };
 		};
 
+		const regularNode = {
+			...triggerNode,
+			id: 'node-2',
+			name: 'Edit Fields',
+			type: 'n8n-nodes-base.set',
+		};
+		const stickyNote = {
+			...triggerNode,
+			id: 'note-1',
+			name: 'Sticky Note',
+			type: 'n8n-nodes-base.stickyNote',
+		};
+		const setNodes = (...nodes: Array<typeof triggerNode>) => workflowDocumentStore.setNodes(nodes);
+
 		const expectNudgeHidden = (utils: ReturnType<typeof renderComponent>) => {
 			expect(utils.queryByTestId('workflow-publish-nudge')).not.toBeInTheDocument();
 			expect(utils.queryByText(NUDGE_MESSAGE)).not.toBeInTheDocument();
@@ -3071,9 +3085,10 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			posthogStore = usePostHog();
 			clarifyPublishingStore.workflowsWithManualRun = {};
 			setFlag('variant-a');
-			// The state a run reaches once its delay has passed.
+			// The state a run reaches.
 			clarifyPublishingStore.workflowsWithManualRun = { '1': true };
 			setupEnabledPublishButton();
+			setNodes(triggerNode, regularNode);
 		});
 
 		afterEach(() => {
@@ -3116,6 +3131,38 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			expect(getByTestId('workflow-open-publish-modal-button').className).toMatch(/brand/);
 			expect(getByTestId('version-menu-button').className).toMatch(/brand/);
 			expect(document.querySelector('[data-publish-nudge="true"]')).toBeInTheDocument();
+		});
+
+		it.each([
+			['a single node', () => setNodes(triggerNode)],
+			['no nodes', () => setNodes()],
+			['one node and a sticky note', () => setNodes(triggerNode, stickyNote)],
+		])('hides every part of the state for %s', (_label, arrange) => {
+			arrange();
+
+			expectNudgeHidden(renderComponent());
+		});
+
+		it('does not report a workflow with a single node as publishable', () => {
+			setNodes(triggerNode);
+
+			renderComponent();
+
+			expect(clarifyPublishingStore.publishableWorkflowId).toBeUndefined();
+		});
+
+		it('shows the state once a second node is added, and not for sticky notes', async () => {
+			setNodes(triggerNode);
+			const utils = renderComponent();
+			expectNudgeHidden(utils);
+
+			setNodes(triggerNode, stickyNote);
+			await nextTick();
+			expectNudgeHidden(utils);
+
+			setNodes(triggerNode, stickyNote, regularNode);
+			await nextTick();
+			expect(utils.getByTestId('workflow-publish-nudge')).toBeInTheDocument();
 		});
 
 		it('hides every part of the state when the workflow is published without changes', () => {
@@ -3193,20 +3240,66 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			expectNudgeHidden(utils);
 		});
 
-		it('shows the state one second after the run, and hides it once it is published', async () => {
-			vi.useFakeTimers();
-			onTestFinished(() => {
-				vi.useRealTimers();
+		describe('variant-b', () => {
+			beforeEach(() => {
+				setFlag('variant-b');
 			});
+
+			it('styles the buttons like variant-a, without the message', () => {
+				const { getByTestId, queryByTestId, queryByText } = renderComponent();
+
+				expect(queryByTestId('workflow-publish-nudge')).not.toBeInTheDocument();
+				expect(queryByText(NUDGE_MESSAGE)).not.toBeInTheDocument();
+				expect(getByTestId('workflow-open-publish-modal-button').className).toMatch(/brand/);
+				expect(getByTestId('version-menu-button').className).toMatch(/brand/);
+			});
+
+			it('says Enable on the button', () => {
+				const { getByTestId } = renderComponent();
+
+				expect(getByTestId('workflow-open-publish-modal-button')).toHaveTextContent('Enable');
+				expect(getByTestId('workflow-open-publish-modal-button')).not.toHaveTextContent('Publish');
+			});
+
+			it('says Enabled once the workflow is published without changes', () => {
+				workflowDocumentStore.setActiveState({
+					activeVersionId: 'version-1',
+					activeVersion: createMockActiveVersion('version-1'),
+				});
+
+				const { getByTestId } = renderComponent();
+
+				expect(getByTestId('workflow-open-publish-modal-button')).toHaveTextContent('Enabled');
+			});
+
+			it('keeps the regular wording and no styling for the control arm', () => {
+				setFlag('control');
+
+				const { getByTestId } = renderComponent();
+
+				expect(getByTestId('workflow-open-publish-modal-button')).toHaveTextContent('Publish');
+				expect(getByTestId('workflow-open-publish-modal-button').className).not.toMatch(/brand/);
+			});
+
+			it('hides the styling when the workflow has a single node', () => {
+				setNodes(triggerNode);
+
+				const { getByTestId } = renderComponent();
+
+				expect(getByTestId('workflow-open-publish-modal-button').className).not.toMatch(/brand/);
+				// The wording changes for every variant-b user, whatever the styling does.
+				expect(getByTestId('workflow-open-publish-modal-button')).toHaveTextContent('Enable');
+			});
+		});
+
+		it('shows the state right after the run, and hides it once it is published', async () => {
 			clarifyPublishingStore.workflowsWithManualRun = {};
 			const utils = renderComponent();
 			expectNudgeHidden(utils);
 
 			clarifyPublishingStore.recordSuccessfulManualExecution('1');
-			await vi.advanceTimersByTimeAsync(999);
-			expectNudgeHidden(utils);
+			await nextTick();
 
-			await vi.advanceTimersByTimeAsync(1);
 			expect(utils.getByTestId('workflow-publish-nudge')).toBeInTheDocument();
 			expect(utils.getByTestId('workflow-open-publish-modal-button').className).toMatch(/brand/);
 
@@ -3214,7 +3307,19 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 				activeVersionId: 'version-1',
 				activeVersion: createMockActiveVersion('version-1'),
 			});
-			await vi.advanceTimersByTimeAsync(0);
+			await nextTick();
+			expectNudgeHidden(utils);
+		});
+
+		it('does not show the state for a run made while the workflow was not publishable', async () => {
+			setNodes(triggerNode);
+			clarifyPublishingStore.workflowsWithManualRun = {};
+			const utils = renderComponent();
+
+			clarifyPublishingStore.recordSuccessfulManualExecution('1');
+			setNodes(triggerNode, regularNode);
+			await nextTick();
+
 			expectNudgeHidden(utils);
 		});
 	});

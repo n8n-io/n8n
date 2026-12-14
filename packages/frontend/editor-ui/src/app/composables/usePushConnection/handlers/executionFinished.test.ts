@@ -1305,6 +1305,7 @@ describe('clarify publishing success toast', () => {
 
 	it.each([
 		['the control arm', 'control', true],
+		['the variant-b arm', 'variant-b', true],
 		['no flag', undefined, true],
 		['a run that the Assistant started', 'variant-a', false],
 		['a caller that does not say who started the run', 'variant-a', undefined],

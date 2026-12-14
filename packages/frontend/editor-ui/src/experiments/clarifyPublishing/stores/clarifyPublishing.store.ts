@@ -6,9 +6,6 @@ import { STORES } from '@n8n/stores';
 import { CLARIFY_PUBLISHING_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
 
-/** How long after a successful run the "publish your workflow" state appears. */
-export const CLARIFY_PUBLISHING_DELAY_MS = 1000;
-
 /** Marks the success toast that can carry the "Publish workflow" button. */
 export const CLARIFY_PUBLISHING_TOAST_CLASS = 'clarify-publishing-toast';
 export const CLARIFY_PUBLISHING_TOAST_CUSTOM_CLASS = `content-toast ${CLARIFY_PUBLISHING_TOAST_CLASS}`;
@@ -24,38 +21,16 @@ export const useClarifyPublishingStore = defineStore(STORES.EXPERIMENT_CLARIFY_P
 		),
 	);
 
-	/**
-	 * Workflows whose successful, user-started manual run is older than the delay.
-	 * Not persisted. A page reload resets it.
-	 */
-	const workflowsWithManualRun = ref<Record<string, true>>({});
+	/** The "Enable" wording arm. It styles the Publish button like variant A, without the message. */
+	const isVariantBEnabled = computed(() =>
+		posthogStore.isVariantEnabled(
+			CLARIFY_PUBLISHING_EXPERIMENT.name,
+			CLARIFY_PUBLISHING_EXPERIMENT.variantB,
+		),
+	);
 
-	/** Pending reveals. A repeated finish event of the same run must not restart the delay. */
-	const pendingReveals = new Map<string, ReturnType<typeof setTimeout>>();
-
-	function recordSuccessfulManualExecution(workflowId: string) {
-		if (workflowsWithManualRun.value[workflowId] || pendingReveals.has(workflowId)) return;
-
-		pendingReveals.set(
-			workflowId,
-			setTimeout(() => {
-				pendingReveals.delete(workflowId);
-				workflowsWithManualRun.value[workflowId] = true;
-			}, CLARIFY_PUBLISHING_DELAY_MS),
-		);
-	}
-
-	function hasSuccessfulManualExecution(workflowId: string) {
-		return workflowsWithManualRun.value[workflowId] === true;
-	}
-
-	/**
-	 * Whether the header shows the "publish your workflow" state.
-	 * `canPublishNow` comes from the header: it is the same state that enables the Publish button.
-	 */
-	function isNudgeActive(workflowId: string, canPublishNow: boolean) {
-		return isVariantAEnabled.value && canPublishNow && hasSuccessfulManualExecution(workflowId);
-	}
+	/** Both arms get the styled Publish button, under the same conditions. */
+	const isStylingEnabled = computed(() => isVariantAEnabled.value || isVariantBEnabled.value);
 
 	/**
 	 * The workflow that the header shows as ready to publish right now (the same state that
@@ -72,13 +47,48 @@ export const useClarifyPublishingStore = defineStore(STORES.EXPERIMENT_CLARIFY_P
 		}
 	}
 
-	/** Whether the "Publish workflow" button belongs on the success toast of this workflow. */
+	/**
+	 * Workflows with a successful, user-started manual run, made while the workflow was
+	 * publishable. Not persisted. A page reload resets it.
+	 */
+	const workflowsWithManualRun = ref<Record<string, true>>({});
+
+	/**
+	 * Records a successful manual run. It counts only if the header shows the workflow as
+	 * publishable at that moment. A run of a workflow that could not be published yet (for
+	 * example, with a single node) never counts, whatever the user changes afterwards:
+	 * the state needs a new run. The header is the only source of the eligibility rules.
+	 */
+	function recordSuccessfulManualExecution(workflowId: string) {
+		if (publishableWorkflowId.value !== workflowId) return;
+
+		workflowsWithManualRun.value[workflowId] = true;
+	}
+
+	function hasSuccessfulManualExecution(workflowId: string) {
+		return workflowsWithManualRun.value[workflowId] === true;
+	}
+
+	/**
+	 * Whether the header shows the styled Publish button (both arms). Variant A adds the message.
+	 * `canPublishNow` comes from the header: it is the same state that enables the Publish button.
+	 */
+	function isNudgeActive(workflowId: string, canPublishNow: boolean) {
+		return isStylingEnabled.value && canPublishNow && hasSuccessfulManualExecution(workflowId);
+	}
+
+	/** Whether the "Publish workflow" button belongs on the success toast of this workflow. Variant A only. */
 	function isToastNudgeActive(workflowId: string) {
-		return isNudgeActive(workflowId, publishableWorkflowId.value === workflowId);
+		return (
+			isVariantAEnabled.value &&
+			isNudgeActive(workflowId, publishableWorkflowId.value === workflowId)
+		);
 	}
 
 	return {
 		isVariantAEnabled,
+		isVariantBEnabled,
+		isStylingEnabled,
 		publishableWorkflowId,
 		setWorkflowPublishable,
 		isToastNudgeActive,

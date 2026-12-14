@@ -326,6 +326,7 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 export const CLARIFY_PUBLISHING_EXPERIMENT = createExperiment('169_clarify_publishing', {
 	control: 'control',
 	variantA: 'variant-a',
+	variantB: 'variant-b',
 });
 // EOF Experiment cleanup
 

@@ -2,7 +2,7 @@
 <!--
 	Injects a "Publish workflow" button inside the "Workflow executed successfully" toast.
 	It follows `WorkflowErrorNudge` (the "Fix with n8n Assistant" button on the error toast) and
-	shares its outline and toast stacking helpers. It only touches toasts that carry
+	shares its outline and toast stacking helpers. The button looks like the header Publish button. It only touches toasts that carry
 	`CLARIFY_PUBLISHING_TOAST_CLASS`, so the error nudge is not affected.
 -->
 <script setup lang="ts">
@@ -67,16 +67,19 @@ function updateOutline() {
 	}
 
 	if (strokePx <= 0 && actionRef.value) {
-		strokePx = readCssPx(actionRef.value, 'var(--spacing--5xs)');
+		strokePx = readCssPx(actionRef.value, 'var(--spacing--4xs)');
 	}
 
+	// The sweep follows the centre line of the ring around the button, so it runs over the ring.
+	// The ring is `strokePx` wide, and it starts at the edge of the button.
+	const half = strokePx / 2;
 	const box = element.getBoundingClientRect();
 	const style = getComputedStyle(element);
 	outline.value = buildNudgeOutline({
-		width: box.width,
-		height: box.height,
-		radius: Number.parseFloat(style.borderTopLeftRadius) || 0,
-		bottomRadius: Number.parseFloat(style.borderBottomLeftRadius) || 0,
+		width: box.width + strokePx,
+		height: box.height + strokePx,
+		radius: (Number.parseFloat(style.borderTopLeftRadius) || 0) + half,
+		bottomRadius: (Number.parseFloat(style.borderBottomLeftRadius) || 0) + half,
 		stroke: strokePx,
 	});
 }
@@ -201,7 +204,7 @@ onBeforeUnmount(stopTracking);
 					:viewBox="outline.viewBox"
 					:width="outline.svgWidth"
 					:height="outline.svgHeight"
-					:style="{ top: `${-outline.pad}px`, left: `${-outline.pad}px` }"
+					:style="{ top: `${-outline.stroke}px`, left: `${-outline.stroke}px` }"
 					preserveAspectRatio="xMinYMin meet"
 					aria-hidden="true"
 				>
@@ -212,9 +215,9 @@ onBeforeUnmount(stopTracking);
 						pathLength="200"
 					/>
 				</svg>
-				<!-- The regular secondary button of the design system: no colour overrides. -->
+				<!-- The same brand button as the Publish button in the header. -->
 				<N8nButton
-					variant="outline"
+					variant="brand"
 					size="small"
 					:class="$style.action"
 					:label="i18n.baseText('workflows.publish.clarifyPublishing.toastAction')"
@@ -237,15 +240,18 @@ onBeforeUnmount(stopTracking);
 	margin-top: var(--spacing--sm);
 }
 
-// Above the border animation.
+// The same persistent ring as the header Publish button.
 .embed .action.action {
 	position: relative;
 	z-index: 1;
+	box-shadow: 0 0 0 var(--spacing--4xs)
+		color-mix(in srgb, var(--background--brand) 30%, transparent);
 }
 
 .outline {
 	position: absolute;
-	z-index: 0;
+	// Above the ring of the button. The sweep never covers the button itself.
+	z-index: 2;
 	display: block;
 	overflow: visible;
 	pointer-events: none;
@@ -253,7 +259,8 @@ onBeforeUnmount(stopTracking);
 
 .stroke {
 	fill: none;
-	stroke: var(--color--neutral-white);
+	// Same colour as the background of the brand button.
+	stroke: var(--background--brand);
 	stroke-linejoin: round;
 	stroke-linecap: round;
 	opacity: 0;

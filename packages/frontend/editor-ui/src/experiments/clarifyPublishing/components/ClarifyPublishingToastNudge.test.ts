@@ -9,10 +9,7 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { CLARIFY_PUBLISHING_EXPERIMENT } from '@/app/constants/experiments';
 import { nodeViewEventBus } from '@/app/event-bus';
 import { usePostHog } from '@/app/stores/posthog.store';
-import {
-	CLARIFY_PUBLISHING_DELAY_MS,
-	useClarifyPublishingStore,
-} from '../stores/clarifyPublishing.store';
+import { useClarifyPublishingStore } from '../stores/clarifyPublishing.store';
 import ClarifyPublishingToastNudge from './ClarifyPublishingToastNudge.vue';
 
 const WORKFLOW_ID = 'wf-1';
@@ -57,12 +54,9 @@ async function setup({
 
 	unmount = renderComponent({ pinia }).unmount;
 
-	vi.useFakeTimers();
 	store.setWorkflowPublishable(workflowId, publishable);
 	if (ran) store.recordSuccessfulManualExecution(workflowId);
-	await vi.advanceTimersByTimeAsync(CLARIFY_PUBLISHING_DELAY_MS);
 	await nextTick();
-	vi.useRealTimers();
 
 	return { root: within(appRoot), store };
 }
@@ -86,13 +80,13 @@ describe('ClarifyPublishingToastNudge', () => {
 		expect(button.closest('.el-notification')).toBe(appRoot?.firstElementChild);
 	});
 
-	it('uses the regular secondary button, without colour overrides', async () => {
+	it('uses the brand button of the header Publish button, without colour overrides', async () => {
 		const { root } = await setup();
 
 		const button = root.getByTestId('clarify-publishing-toast-action');
 
-		expect(button.className).toMatch(/outline/);
-		expect(button.className).not.toMatch(/success|solid|destructive/);
+		expect(button.className).toMatch(/brand/);
+		expect(button.className).not.toMatch(/success|solid|destructive|outline/);
 		expect(button.getAttribute('style') ?? '').not.toMatch(/--button--/);
 	});
 
@@ -107,6 +101,7 @@ describe('ClarifyPublishingToastNudge', () => {
 
 	it.each<[string, Options]>([
 		['the control arm', { flag: 'control' }],
+		['the variant-b arm', { flag: 'variant-b' }],
 		['a workflow that is not ready to publish', { publishable: false }],
 		['a workflow that has not run successfully', { ran: false }],
 		['a toast of another workflow', { workflowId: 'other-workflow' }],

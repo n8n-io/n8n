@@ -3,6 +3,9 @@ import type { IWorkflowDb } from '@/Interface';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
+	// Experiment cleanup (169_clarify_publishing)
+	STICKY_NODE_TYPE,
+	// EOF Experiment cleanup
 	WORKFLOW_PUBLISH_MODAL_KEY,
 	WORKFLOW_HISTORY_NAME_VERSION_MODAL_KEY,
 	WORKFLOW_HISTORY_VERSION_UNPUBLISH,
@@ -21,7 +24,10 @@ import {
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { type BaseTextKey, useI18n } from '@n8n/i18n';
+import { type BaseTextKey } from '@n8n/i18n';
+// Experiment cleanup (169_clarify_publishing): restore `useI18n` from '@n8n/i18n' and `const i18n = useI18n();`
+import { useClarifyPublishingI18n } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingI18n';
+// EOF Experiment cleanup
 import { useUIStore } from '@/app/stores/ui.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { getActivatableTriggerNodes } from '@/app/utils/nodeTypesUtils';
@@ -105,7 +111,9 @@ const projectStore = useProjectsStore();
 const workflowHistoryStore = useWorkflowHistoryStore();
 const settingsStore = useSettingsStore();
 const nodeTypesStore = useNodeTypesStore();
-const i18n = useI18n();
+// Experiment cleanup (169_clarify_publishing)
+const i18n = useClarifyPublishingI18n();
+// EOF Experiment cleanup
 const router = useRouter();
 const toast = useToast();
 
@@ -668,12 +676,20 @@ const publishButtonText = computed(() =>
 );
 
 // Experiment cleanup (169_clarify_publishing)
+/** Sticky notes are nodes in the document, but they do nothing: a workflow needs two real nodes. */
+const hasEnoughNodesForPublishNudge = computed(
+	() =>
+		workflowDocumentStore.value.allNodes.filter((node) => node.type !== STICKY_NODE_TYPE).length >=
+		2,
+);
+
 /**
  * The workflow can be published for the first time right now. It reuses the state that
  * enables the Publish button, so the experiment and the button cannot disagree.
  */
 const canPublishNow = computed(
 	() =>
+		hasEnoughNodesForPublishNudge.value &&
 		workflowPublishState.value === 'not-published-eligible' &&
 		!activeVersion.value &&
 		!shouldHidePublishButton.value &&
@@ -681,8 +697,14 @@ const canPublishNow = computed(
 		!showSubmitForReview.value,
 );
 
+// Styling of the Publish button, for both arms.
 const showPublishNudge = computed(() =>
 	clarifyPublishingStore.isNudgeActive(props.id, canPublishNow.value),
+);
+
+// The message next to the button is part of variant A only.
+const showPublishMessage = computed(
+	() => showPublishNudge.value && clarifyPublishingStore.isVariantAEnabled,
 );
 // EOF Experiment cleanup
 
@@ -1026,7 +1048,7 @@ onBeforeUnmount(() => {
 				:leave-active-class="$style.publishNudgeActive"
 			>
 				<div
-					v-if="showPublishNudge"
+					v-if="showPublishMessage"
 					:class="$style.publishNudge"
 					data-test-id="workflow-publish-nudge"
 				>
@@ -1040,7 +1062,7 @@ onBeforeUnmount(() => {
 			<div
 				:class="[
 					$style.buttonGroup,
-					clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
+					clarifyPublishingStore.isStylingEnabled && $style.nudgeTransition,
 					showPublishNudge && $style.buttonGroupNudge,
 				]"
 				:data-publish-nudge="showPublishNudge || undefined"
@@ -1082,7 +1104,7 @@ onBeforeUnmount(() => {
 					<N8nButton
 						:class="[
 							$style.groupButtonLeft,
-							clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
+							clarifyPublishingStore.isStylingEnabled && $style.nudgeTransition,
 						]"
 						:loading="autoSaveForPublish || isCheckingReviewStatus"
 						:disabled="!publishButtonConfig.enabled || shouldDisablePublishButton"
@@ -1130,7 +1152,7 @@ onBeforeUnmount(() => {
 						<N8nIconButton
 							:class="[
 								$style.groupButtonRight,
-								clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
+								clarifyPublishingStore.isStylingEnabled && $style.nudgeTransition,
 							]"
 							:variant="showPublishNudge ? 'brand' : 'ghost'"
 							icon="chevron-down"
