@@ -494,7 +494,6 @@ describe('Instance AI skills', () => {
 		);
 		expect(builderCueText).toContain('calls never reach the builder');
 		expect(builderCueText).toContain('every node `version` exactly as `get_workflow_as_code`');
-		expect(builderCueText).toContain('Do not repeat the list in the reply');
 	});
 
 	it('loads the bundled one-off-operations skill', async () => {

@@ -208,14 +208,6 @@ export const WORKFLOW_BUILDER_CUES: ContextCueSet = {
 			appliesWhen: 'Editing, fixing or extending an existing saved workflow from its code.',
 		},
 		{
-			id: 'version-change-reply',
-			phase: 'after-build',
-			text: "When `workflow_builder_build_workflow` returns `nodeVersionChanges`, the chat shows that list under the save step. Do not repeat the list in the reply. Do not contradict it. Name only the parameters that need the user's action, for example a value that the save did not carry over. Do not quote their values.",
-			// Retrieval never sees tool results, so this matches the user's request, not the save result.
-			appliesWhen:
-				'The user asked to upgrade, update, migrate, downgrade or change the version of a node, or to use the latest, newest or an older version (v2).',
-		},
-		{
 			id: 'unique-webhook-path',
 			text: 'Give every Webhook and Form Trigger an explicit, readable `path` specific to this workflow (`acme-contact-form`): paths are shared across the instance.',
 			appliesWhen: 'The workflow starts with a Webhook trigger or a Form Trigger.',

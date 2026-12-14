@@ -21,6 +21,7 @@ import {
 	createBuildWorkflowTool,
 } from '../build-workflow.tool';
 import { collectHostSdkValidatorWarnings } from '../host-sdk-validation';
+import { NODE_VERSION_CHANGES_NOTE } from '../node-version-changes';
 import { prepareWorkflowSetup } from '../prepare-workflow-setup';
 import {
 	buildCredentialMap,
@@ -698,6 +699,10 @@ describe('createBuildWorkflowTool', () => {
 					],
 				},
 			]);
+			expect(tool.outputSchema.parse(result)).toHaveProperty(
+				'nodeVersionChangesNote',
+				NODE_VERSION_CHANGES_NOTE,
+			);
 		});
 
 		it('returns no change list when the gate of the list is closed', async () => {
@@ -705,6 +710,7 @@ describe('createBuildWorkflowTool', () => {
 
 			expect(result.success).toBe(true);
 			expect(result).not.toHaveProperty('nodeVersionChanges');
+			expect(result).not.toHaveProperty('nodeVersionChangesNote');
 		});
 
 		it('returns no change list when no node changed version', async () => {
@@ -712,6 +718,7 @@ describe('createBuildWorkflowTool', () => {
 
 			expect(result.success).toBe(true);
 			expect(result).not.toHaveProperty('nodeVersionChanges');
+			expect(result).not.toHaveProperty('nodeVersionChangesNote');
 		});
 
 		it('returns no change list when the save fails', async () => {
