@@ -71,7 +71,7 @@ describe('LeaseKindSync', () => {
 			}
 		});
 		logger = mock<Logger>();
-		metrics = mock<LeaseMetrics>();
+		metrics = mock<LeaseMetrics>({ recording: true });
 		sync = new LeaseKindSync({
 			kind: KIND,
 			source,
@@ -339,16 +339,23 @@ describe('LeaseKindSync', () => {
 				spec('free'),
 				spec('deleted'),
 			]);
-			leases.fetchStoredDigests.mockResolvedValue([
-				digest('held', true),
-				digest('again', true, true),
-				digest('free', false),
-				digest('deleted', true),
-				digest('gone-held', true),
-				digest('gone-free', false),
-				digest('gone-locked', false),
-				digest('already-deleted', false),
-			]);
+			leases.fetchStoredDigests
+				.mockResolvedValueOnce([
+					digest('held', true),
+					digest('again', true, true),
+					digest('free', false),
+					digest('deleted', true),
+					digest('gone-held', true),
+					digest('gone-free', false),
+					digest('gone-locked', false),
+					digest('already-deleted', false),
+				])
+				.mockResolvedValueOnce([
+					digest('held', true, true),
+					digest('again', true, true),
+					digest('free', false),
+					digest('gone-held', true, true),
+				]);
 			leases.replaceDataAndRevokeHeld.mockResolvedValue(['held', 'again', 'free']);
 			leases.removeOrMarkRemoved.mockResolvedValue({
 				deleted: ['gone-free'],
@@ -376,6 +383,45 @@ describe('LeaseKindSync', () => {
 				revoked: 2,
 				removed: 1,
 			});
+		});
+
+		it('counts no revoke for a row whose holder released it before the write', async () => {
+			source.listDesired.mockResolvedValue([spec('replaced')]);
+			leases.fetchStoredDigests
+				.mockResolvedValueOnce([digest('replaced', true), digest('marked', true)])
+				.mockResolvedValueOnce([digest('replaced', false), digest('marked', false, true)]);
+			leases.replaceDataAndRevokeHeld.mockResolvedValue(['replaced']);
+			leases.removeOrMarkRemoved.mockResolvedValue({
+				deleted: [],
+				marked: ['marked'],
+				skipped: [],
+			});
+
+			await sync.syncKeys(['replaced', 'marked']);
+
+			expect(metrics.recordSyncRows).toHaveBeenCalledWith(KIND, {
+				inserted: 0,
+				revoked: 0,
+				removed: 0,
+			});
+		});
+
+		it('reads the stored rows only once when metrics do not record', async () => {
+			(metrics as { recording: boolean }).recording = false;
+			source.listDesired.mockResolvedValue([spec('a')]);
+			leases.fetchStoredDigests.mockResolvedValue([digest('a', true)]);
+
+			await sync.syncKeys(['a']);
+
+			expect(leases.fetchStoredDigests).toHaveBeenCalledTimes(1);
+		});
+
+		it('counts a round whose lock take throws as failed', async () => {
+			kinds.takeSyncLock.mockRejectedValue(new Error('db down'));
+
+			await expect(sync.syncKeys(['a'])).rejects.toThrow('db down');
+
+			expect(metrics.recordSyncRound).toHaveBeenCalledExactlyOnceWith(KIND, 'failed');
 		});
 
 		it('counts a round whose lock is lost as failed and records no rows', async () => {

@@ -313,12 +313,8 @@ export class LeaseKindSync {
 				if (digest === undefined) missing.push(lease);
 				else if (digest.removed || digest.dataHash !== lease.dataHash) changed.push(lease);
 			}
-			const revocable = (key: string) => {
-				const digest = stored.get(key);
-				return digest !== undefined && digest.held && !digest.revoked;
-			};
 			let inserted = missing.length;
-			let revoked = 0;
+			const written: string[] = [];
 			if (missing.length > 0) await leases.insertMissing(kind, missing, ctx);
 			if (changed.length > 0) {
 				// A release can delete a removed-marked row after the digest read.
@@ -326,7 +322,7 @@ export class LeaseKindSync {
 				const deleted = changed.filter((lease) => !updated.has(lease.key));
 				if (deleted.length > 0) await leases.insertMissing(kind, deleted, ctx);
 				inserted += deleted.length;
-				revoked += [...updated].filter(revocable).length;
+				written.push(...updated);
 			}
 			const desiredKeys = new Set(desired.map((lease) => lease.key));
 			const gone = [...stored.keys()].filter((key) => !desiredKeys.has(key));
@@ -335,8 +331,16 @@ export class LeaseKindSync {
 			if (gone.length > 0) {
 				const { deleted, marked, skipped } = await leases.removeOrMarkRemoved(kind, gone, ctx);
 				retry.push(...marked, ...skipped);
-				revoked += marked.filter(revocable).length;
+				written.push(...marked);
 				removed = deleted.length;
+			}
+			let revoked = 0;
+			if (metrics.recording) {
+				// A release can commit between the digest read and the writes, and the written rows stay locked until commit.
+				const afterWrite = await leases.fetchStoredDigests(kind, written, ctx);
+				revoked = afterWrite.filter(
+					(digest) => digest.held && digest.revoked && !stored.get(digest.key)?.revoked,
+				).length;
 			}
 			await kinds.releaseSyncLock(kind, roundId, ctx);
 			return { retry, rows: { inserted, revoked, removed } };
