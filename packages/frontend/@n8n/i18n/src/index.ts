@@ -402,9 +402,12 @@ export class I18nClass {
 		});
 	}
 
-	autocompleteUIValues: Record<string, string | undefined> = {
-		docLinkLabel: this.baseText('expressionEdit.learnMore'),
-	};
+	// A getter, so that the text follows a change of the locale.
+	get autocompleteUIValues(): Record<string, string | undefined> {
+		return {
+			docLinkLabel: this.baseText('expressionEdit.learnMore'),
+		};
+	}
 }
 
 const loadedLanguages: string[] = [];
@@ -419,7 +422,11 @@ export function setLanguage(locale: string) {
 	return locale;
 }
 
-export function loadLanguage(locale: string, messages: LocaleMessages) {
+/**
+ * Adds the messages of a locale and switches to it. The catalog can hold a part of the keys. A
+ * key that it does not have shows the English text.
+ */
+export function loadLanguage(locale: string, messages: Record<string, unknown>) {
 	if (loadedLanguages.includes(locale)) {
 		return setLanguage(locale);
 	}

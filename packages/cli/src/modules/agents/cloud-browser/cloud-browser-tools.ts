@@ -1,17 +1,17 @@
 import { zodToJsonSchema, type BuiltTool, type InterruptibleToolContext } from '@n8n/agents';
-import type { CloudBrowserSessionClosedReason } from '@n8n/api-types';
+import { cloudBrowserApprovalSchema, type CloudBrowserSessionClosedReason } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import {
 	APPROVAL_RESUME_SCHEMA,
-	APPROVAL_SUSPEND_SCHEMA,
+	APPROVAL_SUSPEND_SCHEMA_V4,
 	type ApprovalResumePayload,
-	type ApprovalSuspendPayload,
 	Tool,
 } from '@n8n/agents/tool';
 import { OperationalError, UserError } from '@n8n/errors';
 import type { AffectedResource, CallToolResult } from '@n8n/mcp-browser';
 import type { JSONSchema7, JSONSchema7Definition } from 'json-schema';
 import { tmpdir } from 'node:os';
+import { z as z4 } from 'zod';
 import { z } from 'zod/v3';
 
 import {
@@ -124,9 +124,16 @@ const OTHER_WINDOW_MESSAGE =
 const CLOSE_FIRST_WINDOW_MESSAGE =
 	'This is the first window of the session, so it cannot be closed. Only a window that a site opened can be closed.';
 
-/** The run of a browser tool. A tool suspends only to ask the user about a hostname. */
+/**
+ * The card of a browser tool. A tool suspends only to ask the user about a hostname. The
+ * hostname is beside the approval fields, not in `args`: the chat shows `args` to the user as JSON.
+ */
+const HOSTNAME_APPROVAL_SCHEMA = APPROVAL_SUSPEND_SCHEMA_V4.extend(
+	cloudBrowserApprovalSchema.shape,
+);
+
 type BrowserToolRunContext = InterruptibleToolContext<
-	ApprovalSuspendPayload,
+	z4.infer<typeof HOSTNAME_APPROVAL_SCHEMA>,
 	ApprovalResumePayload
 >;
 
@@ -194,7 +201,8 @@ export async function createCloudBrowserTools({
 					displayName: description,
 					// Only a run with an approval context can keep an answer for the session.
 					...(ctx.approvalContext && { supportsSessionApproval: true }),
-					args: { hostname },
+					kind: 'cloud-browser-hostname',
+					hostname,
 				},
 				{ resumeSchema: APPROVAL_RESUME_SCHEMA },
 			);
@@ -346,7 +354,7 @@ export async function createCloudBrowserTools({
 		.description(START_SESSION_DESCRIPTION)
 		.systemInstruction(SYSTEM_INSTRUCTION)
 		.input(startSessionInputSchema)
-		.suspend(APPROVAL_SUSPEND_SCHEMA)
+		.suspend(HOSTNAME_APPROVAL_SCHEMA)
 		.resume(APPROVAL_RESUME_SCHEMA)
 		.untrustedOutput()
 		.handler(async (input, ctx: BrowserToolRunContext) =>
@@ -368,7 +376,7 @@ export async function createCloudBrowserTools({
 			return new Tool(definition.name)
 				.description(definition.description)
 				.input(inputSchema)
-				.suspend(APPROVAL_SUSPEND_SCHEMA)
+				.suspend(HOSTNAME_APPROVAL_SCHEMA)
 				.resume(APPROVAL_RESUME_SCHEMA)
 				.untrustedOutput()
 				.handler(async (args: unknown, ctx: BrowserToolRunContext) =>
@@ -387,9 +395,7 @@ export async function createCloudBrowserTools({
  * hostname comes from the card, not from the page now. An answer that cannot be read is a denial.
  */
 function readHostnameDecision(ctx: BrowserToolRunContext): HostnameDecision | undefined {
-	const payload = APPROVAL_SUSPEND_SCHEMA.safeParse(ctx.suspendPayload);
-	if (!payload.success) return undefined;
-	const card = z.object({ hostname: z.string() }).safeParse(payload.data.args);
+	const card = HOSTNAME_APPROVAL_SCHEMA.safeParse(ctx.suspendPayload);
 	if (!card.success) return undefined;
 	const decision = APPROVAL_RESUME_SCHEMA.safeParse(ctx.resumeData);
 	return decision.success

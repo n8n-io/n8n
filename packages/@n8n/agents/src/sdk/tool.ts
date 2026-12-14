@@ -36,7 +36,7 @@ export const APPROVAL_RESUME_SCHEMA = z.object({
 export type ApprovalResumePayload = z.infer<typeof APPROVAL_RESUME_SCHEMA>;
 
 // zod 4 copies of the approval schemas, for tools whose own interrupt schemas are zod 4.
-const APPROVAL_SUSPEND_SCHEMA_V4 = z4.object({
+export const APPROVAL_SUSPEND_SCHEMA_V4 = z4.object({
 	type: z4.literal('approval'),
 	toolName: z4.string(),
 	displayName: z4.string().optional(),

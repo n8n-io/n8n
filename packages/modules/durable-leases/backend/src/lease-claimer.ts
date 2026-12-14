@@ -22,6 +22,7 @@ import { track } from './promises';
 export interface LeaseClaimerDeps {
 	kind: string;
 	maxFailedStarts: number | null;
+	startTimeoutSeconds: number;
 	config: Pick<
 		LeasesConfig,
 		| 'claimPollMs'
@@ -34,6 +35,7 @@ export interface LeaseClaimerDeps {
 		| 'renewSeconds'
 		| 'renewJitterRatio'
 		| 'handoverSeconds'
+		| 'disarmGraceSeconds'
 		| 'marginSeconds'
 	>;
 	leases: LeaseRepository;
@@ -335,6 +337,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 		if (!lease.isReady) {
 			// A lost session or a shutdown aborts the holder before it had a fair start.
 			if (endReason === 'lost' || endReason === 'shutdown') return { type: 'start-given-back' };
+			if (endReason === 'start-timeout') {
+				return {
+					type: 'start-failed',
+					error: `Holder did not become ready within ${this.deps.startTimeoutSeconds} seconds`,
+				};
+			}
 			return { type: 'start-failed', error: threw ? message : 'Holder returned before ready' };
 		}
 		if (endReason === undefined && threw) {
@@ -351,9 +359,25 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private async runHolder(lease: HeldLease): Promise<void> {
-		const { kind, hold, leases, logger } = this.deps;
+		const { kind, hold, leases, logger, startTimeoutSeconds, config } = this.deps;
 		let threw = false;
 		let message = '';
+		const startTimer = setTimeout(() => {
+			if (!lease.isReady) lease.abort('start-timeout');
+		}, startTimeoutSeconds * 1000);
+		let graceTimer: NodeJS.Timeout | undefined;
+		const onAbort = () => {
+			graceTimer = setTimeout(() => {
+				logger.warn('Lease holder did not return after its lease ended', {
+					kind,
+					key: lease.key,
+					reason: lease.getEndReason(),
+					disarmGraceSeconds: config.disarmGraceSeconds,
+				});
+			}, config.disarmGraceSeconds * 1000);
+		};
+		// Attached before `hold` so an abort in the holder's first tick still arms the warning.
+		lease.signal.addEventListener('abort', onAbort, { once: true });
 		try {
 			await hold(lease);
 		} catch (error) {
@@ -361,6 +385,10 @@ export class LeaseClaimer implements LeaseSessionListener {
 			message = messageOf(error);
 			logger.warn('Lease holder failed', { kind, key: lease.key, error });
 		}
+		// The lease stays registered during the release write, so a later abort must not arm a warning.
+		lease.signal.removeEventListener('abort', onAbort);
+		clearTimeout(startTimer);
+		clearTimeout(graceTimer);
 		await lease.readyCallSettled();
 		try {
 			await leases.releaseIfStillHeld(lease.fence, this.endingOf(lease, threw, message), {});

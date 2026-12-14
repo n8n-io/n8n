@@ -1,3 +1,5 @@
+import '../../openapi-extend';
+
 import { z } from 'zod';
 
 import {
@@ -24,9 +26,15 @@ import { publicApiPaginationSchema } from '../pagination/pagination.dto';
  * return it. A policy document write never does, but this schema is shared with it.
  */
 const ruleWarningSchema = z.discriminatedUnion('kind', [
-	z.object({ kind: z.literal('shadowed'), ruleId: z.string(), shadowedByRuleId: z.string() }),
-	z.object({ kind: z.literal('notLoaded'), ruleId: z.string() }),
-	z.object({ kind: z.literal('blockedByInstance'), ruleId: z.string() }),
+	z
+		.object({ kind: z.literal('shadowed'), ruleId: z.string(), shadowedByRuleId: z.string() })
+		.openapi('PolicyRuleShadowedWarning'),
+	z
+		.object({ kind: z.literal('notLoaded'), ruleId: z.string() })
+		.openapi('PolicyRuleNotLoadedWarning'),
+	z
+		.object({ kind: z.literal('blockedByInstance'), ruleId: z.string() })
+		.openapi('PolicyRuleBlockedByInstanceWarning'),
 ]);
 
 /** Plain rule arrays on purpose: a response never re-runs the duplicate-id refinement. */

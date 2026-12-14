@@ -741,6 +741,20 @@ describe('KnowledgeCollectionCatalogService', () => {
 		});
 	});
 
+	describe('countAgentCollections', () => {
+		it('counts the collections that the agent can search', async () => {
+			const { service, collectionRepository } = makeService();
+			collectionRepository.countSearchableByAgent.mockResolvedValue(2);
+
+			await expect(service.countAgentCollections('agent-1', 'project-1')).resolves.toBe(2);
+			expect(collectionRepository.countSearchableByAgent).toHaveBeenCalledWith(
+				'agent-1',
+				'project-1',
+				{},
+			);
+		});
+	});
+
 	describe('previewTransfer', () => {
 		beforeEach(() => {
 			grantScopesIn({ [projectId]: ['agent:update'], [destinationProjectId]: ['agent:update'] });

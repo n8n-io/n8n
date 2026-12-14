@@ -91,14 +91,16 @@ const createPromotionEnvironmentSchema = z.discriminatedUnion('direction', [
 			direction: z.literal('apply'),
 			settings: promotionGitApplySettingsSchema,
 		})
-		.strict(),
+		.strict()
+		.openapi('CreatePromotionApplyEnvironment'),
 	z
 		.object({
 			...createPromotionEnvironmentFields,
 			direction: z.literal('promote'),
 			settings: promotionGitPromoteSettingsSchema,
 		})
-		.strict(),
+		.strict()
+		.openapi('CreatePromotionPromoteEnvironment'),
 ]);
 
 export type CreatePromotionEnvironmentDto = z.infer<typeof createPromotionEnvironmentSchema>;
@@ -206,27 +208,31 @@ const promotionEnvironmentFields = {
  * Lists contain stored environment data only. Checkout state is local to the
  * responding instance, so callers read it from the environment detail route.
  */
+const applyEnvironmentSummarySchema = z.object({
+	...promotionEnvironmentFields,
+	direction: z.literal('apply'),
+	settings: promotionGitApplySettingsSchema,
+});
+
+const promoteEnvironmentSummarySchema = z.object({
+	...promotionEnvironmentFields,
+	direction: z.literal('promote'),
+	settings: promotionGitPromoteSettingsSchema,
+});
+
 export const promotionEnvironmentSummarySchema = z.discriminatedUnion('direction', [
-	z.object({
-		...promotionEnvironmentFields,
-		direction: z.literal('apply'),
-		settings: promotionGitApplySettingsSchema,
-	}),
-	z.object({
-		...promotionEnvironmentFields,
-		direction: z.literal('promote'),
-		settings: promotionGitPromoteSettingsSchema,
-	}),
+	applyEnvironmentSummarySchema.openapi('PromotionApplyEnvironmentSummary'),
+	promoteEnvironmentSummarySchema.openapi('PromotionPromoteEnvironmentSummary'),
 ]);
 export type PromotionEnvironmentSummary = z.infer<typeof promotionEnvironmentSummarySchema>;
 
 export const promotionEnvironmentPublicSchema = z.discriminatedUnion('direction', [
-	promotionEnvironmentSummarySchema.options[0].extend({
-		checkout: promotionEnvironmentCheckoutSchema,
-	}),
-	promotionEnvironmentSummarySchema.options[1].extend({
-		checkout: promotionEnvironmentCheckoutSchema,
-	}),
+	applyEnvironmentSummarySchema
+		.extend({ checkout: promotionEnvironmentCheckoutSchema })
+		.openapi('PromotionApplyEnvironment'),
+	promoteEnvironmentSummarySchema
+		.extend({ checkout: promotionEnvironmentCheckoutSchema })
+		.openapi('PromotionPromoteEnvironment'),
 ]);
 
 export const PromotionEnvironmentPublicDto = {
