@@ -10,7 +10,6 @@ import {
 	PROVIDER_OPTIONS,
 	SCHEDULE_TIMES,
 	formatTime,
-	parseTimeInput,
 	type ChoiceOption,
 	type QuestionAnswer,
 	type QuestionId,
@@ -58,17 +57,6 @@ const previousSchedule = computed(() => {
 });
 
 const weekdaysOnly = ref(previousSchedule.value?.weekdaysOnly ?? false);
-
-const isPresetTime = (hour: number, minute: number) =>
-	SCHEDULE_TIMES.some((preset) => preset.hour === hour && preset.minute === minute);
-
-const customTime = ref(
-	previousSchedule.value &&
-		!isPresetTime(previousSchedule.value.hour, previousSchedule.value.minute)
-		? `${String(previousSchedule.value.hour).padStart(2, '0')}:${String(previousSchedule.value.minute).padStart(2, '0')}`
-		: '',
-);
-const parsedCustomTime = computed(() => parseTimeInput(customTime.value));
 
 const questionTitleKeys: Record<QuestionId, BaseTextKey> = {
 	schedule: 'experiments.forceFirstWorkflow.schedule.title',
@@ -141,11 +129,6 @@ function chooseRepeat(isWeekdaysOnly: boolean) {
 	if (previous) commit({ ...previous, weekdaysOnly: isWeekdaysOnly });
 }
 
-function commitCustomTime() {
-	const time = parsedCustomTime.value;
-	if (time) commit({ id: 'schedule', ...time, weekdaysOnly: weekdaysOnly.value });
-}
-
 useNumberKeyChoice(group, (position) => {
 	const choice = choices.value[position];
 	if (choice) commit(choice.answer);
@@ -185,7 +168,7 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 
 		<div
 			ref="group"
-			:class="$style.options"
+			:class="[$style.options, questionId === 'schedule' && $style.compact]"
 			role="group"
 			:aria-label="i18n.baseText(questionTitleKeys[questionId])"
 		>
@@ -217,31 +200,6 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 				</span>
 			</button>
 		</div>
-
-		<form v-if="questionId === 'schedule'" :class="$style.field" @submit.prevent="commitCustomTime">
-			<N8nText tag="label" size="small" for="first-workflow-custom-time">
-				{{ i18n.baseText('experiments.forceFirstWorkflow.question.customTime') }}
-			</N8nText>
-			<div :class="$style.fieldRow">
-				<input
-					id="first-workflow-custom-time"
-					v-model="customTime"
-					type="time"
-					:class="$style.timeInput"
-					data-test-id="first-workflow-custom-time-input"
-				/>
-				<N8nButton
-					v-if="parsedCustomTime"
-					type="submit"
-					icon="arrow-right"
-					icon-only
-					size="large"
-					:aria-label="i18n.baseText('experiments.forceFirstWorkflow.question.next')"
-					data-test-id="first-workflow-custom-time-next"
-					data-attr="first-workflow-custom-time-next"
-				/>
-			</div>
-		</form>
 
 		<N8nButton
 			v-if="canGoBack"
@@ -396,27 +354,17 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 	border-radius: var(--radius);
 }
 
-.field {
-	display: grid;
-	gap: var(--spacing--3xs);
-}
-
-.fieldRow {
+// The times are short, so they sit in a row and wrap, and do not fill the width of the card.
+.compact {
 	display: flex;
-	gap: var(--spacing--2xs);
-	align-items: center;
-}
+	flex-wrap: wrap;
 
-.timeInput {
-	flex: 1;
-	min-width: 0;
-	padding: var(--spacing--2xs) var(--spacing--xs);
-	font: inherit;
-	font-size: var(--font-size--sm);
-	color: var(--color--text--shade-1);
-	background: var(--background--surface);
-	border: var(--border);
-	border-radius: var(--radius--xs);
+	.option {
+		min-height: auto;
+		padding: var(--spacing--3xs) var(--spacing--xs);
+		font-size: var(--font-size--xs);
+		border-radius: var(--radius--full);
+	}
 }
 
 .back {

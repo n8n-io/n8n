@@ -119,26 +119,22 @@ describe('FirstWorkflowQuestions', () => {
 			]);
 		});
 
-		it('answers with a custom time, once the user has entered one', async () => {
-			const { getByTestId, queryByTestId, emitted } = renderCard({ questionId: 'schedule' });
-			expect(queryByTestId('first-workflow-custom-time-next')).not.toBeInTheDocument();
+		it('offers only the set times, and no field for another time', () => {
+			const { getByTestId, queryByTestId, queryByText } = renderCard({ questionId: 'schedule' });
 
-			await fireEvent.update(getByTestId('first-workflow-custom-time-input'), '07:45');
-			await fireEvent.click(getByTestId('first-workflow-custom-time-next'));
-
-			await waitFor(answered(emitted));
-			expect(emitted('answer')).toEqual([
-				[{ id: 'schedule', hour: 7, minute: 45, weekdaysOnly: false }],
-			]);
+			expect(getByTestId('first-workflow-time-6-0')).toBeInTheDocument();
+			expect(getByTestId('first-workflow-time-18-0')).toBeInTheDocument();
+			expect(queryByTestId('first-workflow-custom-time-input')).not.toBeInTheDocument();
+			expect(queryByText('Or pick another time')).not.toBeInTheDocument();
 		});
 
-		it('opens on an earlier custom time and cadence', () => {
+		it('opens on the earlier time and cadence', () => {
 			const { getByTestId } = renderCard({
 				questionId: 'schedule',
-				answers: { schedule: { id: 'schedule', hour: 7, minute: 45, weekdaysOnly: true } },
+				answers: { schedule: { id: 'schedule', hour: 10, minute: 0, weekdaysOnly: true } },
 			});
 
-			expect(getByTestId('first-workflow-custom-time-input')).toHaveValue('07:45');
+			expect(getByTestId('first-workflow-time-10-0')).toHaveAttribute('aria-pressed', 'true');
 			expect(getByTestId('first-workflow-repeat-weekdays')).toHaveAttribute('aria-checked', 'true');
 		});
 
@@ -156,20 +152,6 @@ describe('FirstWorkflowQuestions', () => {
 				await waitFor(answered(emitted));
 				expect(emitted('answer')).toEqual([
 					[{ id: 'schedule', hour: 18, minute: 0, weekdaysOnly: true }],
-				]);
-			});
-
-			it('keeps a custom time when the cadence changes', async () => {
-				const { getByTestId, emitted } = renderCard({
-					questionId: 'schedule',
-					answers: { schedule: { id: 'schedule', hour: 7, minute: 45, weekdaysOnly: false } },
-				});
-
-				await fireEvent.click(getByTestId('first-workflow-repeat-weekdays'));
-
-				await waitFor(answered(emitted));
-				expect(emitted('answer')).toEqual([
-					[{ id: 'schedule', hour: 7, minute: 45, weekdaysOnly: true }],
 				]);
 			});
 
