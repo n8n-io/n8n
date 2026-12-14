@@ -1,0 +1,164 @@
+packages/cli/src/modules/oauth-server/oauth-client-credentials.service.ts
+  s_2b4105044356ff::t_e7d05fa989a9b1 8-11,15-28,30-46,48-49,56,93-101,105-107,110-112,117,119,121,127,135-136,138,141
+  s_2b4105044356ff::t_167b6f01f9c32a 1-5,7,57-60,68,70-71,89-92,149-150,152-154,156-157,175-183
+  s_2b4105044356ff::t_c3b17c988cb040 14,118,120,122,128,142-148
+  s_2b4105044356ff::t_9596c065dab95d 86
+  s_2b4105044356ff::t_8e418e3b94fe79 50-55
+  s_2b4105044356ff::t_e2fe4bc975113b 6,12-13,29,47,61-67,72-85,102-104,108-109,113-116,123-126,129-134,137,139-140,151,155,163-170,172-174
+  s_2b4105044356ff::t_86dc271e88543f 69,87-88,158-161
+  s_2b4105044356ff::t_5f1390345904fc 162
+  s_b9752e010b965f::t_23fa1b8a36f6f2 171
+packages/cli/src/modules/oauth-server/oauth-token.service.ts
+  s_2b4105044356ff::t_021f323de5e656 137-140,142-149
+  s_2b4105044356ff::t_b40dabade93382 150,152-153
+  s_2b4105044356ff::t_283089d4c4bd60 85
+  s_2b4105044356ff::t_7db595e9c230ba 125-136,141,151
+packages/@n8n/db/src/migrations/common/1796810781930-AddCredentialToOAuthAccessTokens.ts
+  s_2b4105044356ff::t_b6f9711ee34a0a 1-2,18,40-41,49-50
+  s_2b4105044356ff::t_021f323de5e656 3-16,25-26,28-37,43-47
+  s_2b4105044356ff::t_c97dcffd853ac4 19-24,27,42,48
+  s_2b4105044356ff::t_1106358bf06967 38-39
+  s_2b4105044356ff::t_e508a3b58f6332 1-50
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credentials-grant.integration.test.ts
+  s_2b4105044356ff::t_a377c4ac6192e0 334
+  s_2b4105044356ff::t_65332c2ffa2b68 414,417-420
+  s_2b4105044356ff::t_6c78637a878b4a 177-183
+  s_2b4105044356ff::t_4129afc8345f8e 518-519,542-550
+  s_2b4105044356ff::t_004b180da2b79c 294-312,335-384,386-410,415,425-427,456-501,581-593,595-597,599-603
+  s_2b4105044356ff::t_3cf92b1428a5b8 1-36,38-49,52-129,131-152,155-159,165,166-176,184,213-245,247-293,313-333,385,411-413,416,421-424,428-455,502-517,520-541,551-572,574-577,579-580,604-612,614-621,753-764
+  s_2b4105044356ff::t_d5826e8086c920 50-51,130,573,578,594,598,613
+  s_2b4105044356ff::t_717142efea0dc0 246
+  s_2b4105044356ff::t_662e70c31d34a8 37,153-154,160-162
+  s_2b4105044356ff::t_9e495b7fd234bb 163-164
+  s_2b4105044356ff::t_f8e069adf051e4 185-210
+  s_2b4105044356ff::t_88b0cf251c16b6 183-184
+  s_2b4105044356ff::t_bd768b72462b72 622-654,656-696,704-752
+  s_2b4105044356ff::t_86dc271e88543f 697-703
+  s_b9752e010b965f::t_cbd805d1914414 655
+packages/cli/src/modules/oauth-server/__tests__/oauth.helpers.test.ts
+  s_2b4105044356ff::t_fdee66a47168ed 307-308
+  s_2b4105044356ff::t_004b180da2b79c 259-284,292-306,309-312
+  s_2b4105044356ff::t_717142efea0dc0 285-291
+  s_2b4105044356ff::t_1106358bf06967 241-244
+packages/cli/test/migration/1796810781930-add-credential-to-oauth-access-tokens.test.ts
+  s_2b4105044356ff::t_062ed21edccd9a 1-12,14-150,152-157,159-169,184-198,201-262
+  s_2b4105044356ff::t_9423f1c8e47814 158
+  s_2b4105044356ff::t_abb72bcaa47367 151
+  s_2b4105044356ff::t_5c6508d0c5829a 170-183,199-200
+  s_2b4105044356ff::t_e508a3b58f6332 1-262
+packages/cli/src/modules/oauth-server/oauth-local-authorization-server.ts
+  s_2b4105044356ff::t_021f323de5e656 11
+  s_2b4105044356ff::t_78aa16fdaadef3 12,52-56
+packages/cli/src/modules/oauth-server/__tests__/oauth.controller.test.ts
+  s_2b4105044356ff::t_749d44ecfa00b3 10,15-19,26
+packages/cli/src/modules/oauth-server/oauth.controller.ts
+  s_2b4105044356ff::t_021f323de5e656 5-6,29,37,50,240-263,265,267-277,279-300,302-312,314,323
+  s_2b4105044356ff::t_3756074cdd8630 1-4,313,315-322,324-325
+  s_2b4105044356ff::t_717142efea0dc0 264,266
+  s_2b4105044356ff::t_8e418e3b94fe79 11,26,202-239,278,301,368-369
+packages/cli/src/modules/oauth-server/database/repositories/oauth-client-credential.repository.ts
+  s_2b4105044356ff::t_021f323de5e656 99-105,109
+  s_2b4105044356ff::t_b7c3b6722db279 2,4,9-15,28-29,32-35,98,110,112-113,124-126
+  s_2b4105044356ff::t_1106358bf06967 106-108
+  s_2b4105044356ff::t_cf0dc9867e1e7d 3,111,114-123
+packages/cli/src/modules/oauth-server/database/repositories/oauth-grant.repository.ts
+  s_2b4105044356ff::t_021f323de5e656 45-49
+packages/cli/src/modules/oauth-server/oauth.helpers.ts
+  s_2b4105044356ff::t_021f323de5e656 91-96
+  s_2b4105044356ff::t_19ecea1b836432 90,97-112,115-123
+  s_2b4105044356ff::t_1106358bf06967 66-70,84,113-114
+packages/cli/src/modules/oauth-server/__tests__/oauth-local-authorization-server.test.ts
+  s_2b4105044356ff::t_fdee66a47168ed 58-59,61,63-65,71-89
+  s_2b4105044356ff::t_717142efea0dc0 60,62,66-68
+  s_2b4105044356ff::t_43d6650cb7404b 69-70
+docs/generated/postgres-schema/README.md
+  s_2b4105044356ff::t_6d2ebc14985538 454,1978
+docs/generated/postgres-schema/public.oauth_access_tokens.md
+  s_2b4105044356ff::t_ba91430b893cbb 8,19,39,44,62-75
+  s_2b4105044356ff::t_56b8de05f496e2 29
+docs/generated/postgres-schema/public.oauth_client_credential.md
+  s_2b4105044356ff::t_e334051d88db66 11,53,102-104,106-108
+docs/generated/postgres-schema/public.oauth_clients.md
+  s_2b4105044356ff::t_0f3153ccfda1b1 95
+docs/generated/postgres-schema/public.user.md
+  s_2b4105044356ff::t_2d67caeeba8dc6 524
+docs/generated/sqlite-schema/README.md
+  s_2b4105044356ff::t_dd9c180065b0d5 435,1959
+docs/generated/sqlite-schema/oauth_access_tokens.md
+  s_2b4105044356ff::t_421d686048695d 19,30,48,53,71-84
+  s_2b4105044356ff::t_93af336592c4f1 38
+docs/generated/sqlite-schema/oauth_client_credential.md
+  s_2b4105044356ff::t_8c892e5e443c48 22,58,107-109,111-113
+docs/generated/sqlite-schema/oauth_clients.md
+  s_2b4105044356ff::t_2cf4c584276926 99
+docs/generated/sqlite-schema/user.md
+  s_2b4105044356ff::t_8d041cca3c7938 527
+packages/cli/src/modules/oauth-server/database/entities/oauth-access-token.entity.ts
+  s_2b4105044356ff::t_e226be91e74c16 2,5,35,43-46,47-48
+  s_2b4105044356ff::t_0765dc762677ee 42
+  s_2b4105044356ff::t_1106358bf06967 11-13
+packages/cli/src/modules/oauth-server/database/repositories/oauth-access-token.repository.ts
+  s_2b4105044356ff::t_1bf90fb69a1ccd 12
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credential.integration.test.ts
+  s_2b4105044356ff::t_1106358bf06967 15,175-184,189-209
+  s_2b4105044356ff::t_5c6508d0c5829a 185-188
+  s_2b4105044356ff::t_d82885a085a1d5 210-211
+packages/cli/src/events/maps/relay.event-map.ts
+  s_2b4105044356ff::t_0c82f23e531df7 118-121,123-129
+  s_2b4105044356ff::t_6546783cdc54a3 1450-1461,1464-1477
+  s_2b4105044356ff::t_4591da217a4094 117
+  s_2b4105044356ff::t_86dc271e88543f 122
+  s_b9752e010b965f::t_3d0dde081993f6 1462-1463
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_2b4105044356ff::t_bd768b72462b72 1559-1565,1567-1594
+  s_2b4105044356ff::t_f9386bedc1de97 1558
+  s_2b4105044356ff::t_e43e7889f9be4d 1556-1557
+  s_b9752e010b965f::t_5a2439b7741919 1566
+packages/cli/src/eventbus/event-message-classes/index.ts
+  s_2b4105044356ff::t_adf417ba8f775c 163-164
+packages/cli/src/modules/oauth-server/__tests__/oauth-token-rate-limit.integration.test.ts
+  s_2b4105044356ff::t_bd768b72462b72 1-145
+packages/cli/src/events/relays/log-streaming.event-relay.ts
+  s_2b4105044356ff::t_f7afef57c2fc89 2090-2092,2096-2107
+  s_2b4105044356ff::t_683b7d1fc79bf6 271-272
+  s_2b4105044356ff::t_891012d7a9f986 2093-2095
+packages/cli/src/modules/oauth-server/__tests__/oauth.controller.integration.test.ts
+  s_2b4105044356ff::t_607ccd297d3a9b 1338-1343
+packages/@n8n/telemetry/src/index.ts
+  s_b9752e010b965f::t_b40c3b4c8442ce 15
+packages/@n8n/telemetry/src/events/service-accounts.ts
+  s_b9752e010b965f::t_829ed9f39b4e68 21
+  s_b9752e010b965f::t_b95687753dda68 1-19,23-28,30,32-45
+  s_b9752e010b965f::t_4c6815fe8123a4 20,22
+  s_b9752e010b965f::t_a634519019a504 29,31
+packages/@n8n/telemetry/src/telemetry-events.ts
+  s_b9752e010b965f::t_43a08586a2f2e0 22
+  s_b9752e010b965f::t_b8f1df087ba3d6 51
+packages/@n8n/telemetry/src/__tests__/service-account-usage.test.ts
+  s_b9752e010b965f::t_197535ed9bd025 1-45,50-96,105-121,125-127
+  s_b9752e010b965f::t_be08bc2cdcfa37 46-49,97-104,122-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0b12a0c2f0e64623a3f3edea1096b5d0029a8020",
+  "prompts": {},
+  "sessions": {
+    "s_2b4105044356ff": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "142dfba0-9e04-4eb8-9ce1-2ab3f61a966d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    },
+    "s_b9752e010b965f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d70bf6a4-b0f7-43ec-b45d-fcfabe865bba",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}
