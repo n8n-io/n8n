@@ -48,8 +48,12 @@ function discard() {
 
 async function save() {
 	isSaving.value = true;
-	await props.submit(draft.value).catch(() => {});
-	isSaving.value = false;
+	try {
+		await props.submit(draft.value);
+	} catch {
+	} finally {
+		isSaving.value = false;
+	}
 }
 </script>
 

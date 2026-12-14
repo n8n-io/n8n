@@ -69,6 +69,9 @@ describe('LimitPolicyForm', () => {
 		expect(getByRole('button', { name: 'Discard' })).toBeDisabled();
 
 		resolveSubmit();
+		await waitFor(() => expect(getByRole('button', { name: 'Save limits' })).toBeEnabled());
+		expect(queryByTestId('settings-save-bar')).toBeInTheDocument();
+
 		await rerender({ value: { periodUnit: 'week', maxExecutions: 70 } });
 
 		await waitFor(() => expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument());

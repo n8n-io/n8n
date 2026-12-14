@@ -15,9 +15,15 @@ describe('LimitFields', () => {
 	it.each([
 		[
 			'rounds a monthly limit to a weekly limit',
-			{ periodUnit: 'month', maxExecutions: 100 },
+			{ periodUnit: 'month', maxExecutions: 20000 },
 			'Weekly',
-			{ periodUnit: 'week', maxExecutions: 23 },
+			{ periodUnit: 'week', maxExecutions: 4667 },
+		],
+		[
+			'rounds a monthly limit to a daily limit',
+			{ periodUnit: 'month', maxExecutions: 20000 },
+			'Daily',
+			{ periodUnit: 'day', maxExecutions: 667 },
 		],
 		[
 			'scales a daily limit up to a monthly limit',
@@ -115,7 +121,9 @@ describe('LimitFields', () => {
 		const input = getByRole('spinbutton', { name: 'Hard limit' });
 		expect(input).toHaveAccessibleDescription('Too high');
 		expect(input).toHaveAttribute('aria-invalid', 'true');
-		expect(getByRole('radiogroup', { name: 'Period' })).toHaveAccessibleDescription('Bad period');
+		const period = getByRole('radiogroup', { name: 'Period' });
+		expect(period).toHaveAccessibleDescription('Bad period');
+		expect(period).toHaveAttribute('aria-invalid', 'true');
 	});
 
 	it('does not let the user change the fields when disabled', async () => {

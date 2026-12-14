@@ -95,6 +95,7 @@ function setMaxExecutions(value: number | undefined) {
 					:options="periodOptions"
 					:disabled="disabled"
 					:aria-label="i18n.baseText('executionLimits.limitFields.period.title')"
+					:aria-invalid="errors?.periodUnit ? true : undefined"
 					:aria-describedby="errors?.periodUnit ? periodErrorId : undefined"
 					@update:model-value="setPeriodUnit"
 				/>
