@@ -854,6 +854,8 @@ export type {
 	InstanceAiEvalAgentScenarioSeed,
 	InstanceAiEvalAgentSkippedFeature,
 	InstanceAiEvalAgentExecutionResult,
+	InstanceAiEvalAgentBackgroundWake,
+	InstanceAiEvalAgentBackgroundWakes,
 	InstanceAiEvalAgentThreadEcho,
 	InstanceAiEvalAgentThreadTurn,
 	InstanceAiEvalAgentRunOptions,
