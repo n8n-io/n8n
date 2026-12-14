@@ -27,6 +27,9 @@ import {
 } from '../utils';
 
 vi.mock('@modelcontextprotocol/sdk/client/index.js');
+vi.mock('n8n-nodes-base/dist/credentials/MicrosoftEntraAgentIdApi.credentials', () => ({
+	getAgentAccessToken: vi.fn(async () => 'agent-token'),
+}));
 vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js');
 vi.mock('@modelcontextprotocol/sdk/client/sse.js');
 vi.mock('@n8n/ai-utilities', async () => {
@@ -418,6 +421,17 @@ describe('utils', () => {
 
 			expect(ctx.getCredentials).toHaveBeenCalledWith('n8nConnectFirecrawlMcpAiGatewayApi');
 			expect(result).toEqual(headers ? { headers, credentials } : { credentials });
+		});
+
+		it('should get a token for a Microsoft Entra Agent ID credential, which stores none', async () => {
+			const ctx = mockDeep<IExecuteFunctions>();
+			const credentials = { clientId: 'blueprint-id', agentIdentityId: 'agent-id' };
+			ctx.getCredentials.mockResolvedValue(credentials);
+
+			const result = await getAuthHeaders(ctx, 'microsoftEntraAgentIdApi');
+
+			expect(ctx.getCredentials).toHaveBeenCalledWith('microsoftEntraAgentIdApi');
+			expect(result).toEqual({ headers: { Authorization: 'Bearer agent-token' }, credentials });
 		});
 
 		it('should return the headers and credentials for multipleHeadersAuth', async () => {

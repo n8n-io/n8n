@@ -72,3 +72,17 @@ export const credentials: INodeCredentialDescription[] = [
 		},
 	},
 ];
+
+// Only the MCP Client Tool has the Microsoft Entra Agent ID option.
+export const mcpClientToolCredentials: INodeCredentialDescription[] = [
+	...credentials,
+	{
+		name: 'microsoftEntraAgentIdApi',
+		required: true,
+		displayOptions: {
+			show: {
+				authentication: ['microsoftEntraAgentIdApi'],
+			},
+		},
+	},
+];
