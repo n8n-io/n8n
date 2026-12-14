@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import { N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
@@ -92,8 +92,11 @@ onMounted(() => {
 
 <template>
 	<div v-if="isVisible" :class="$style.notice" data-test-id="ai-gateway-low-balance-header-notice">
-		<N8nIcon icon="circles" size="small" :color="level === 'empty' ? 'danger' : 'warning'" />
-		<N8nText size="small" color="text-base">{{ label }}</N8nText>
+		<!-- The label hides on a narrow header, so the icon shows it on hover. -->
+		<N8nTooltip :content="label" placement="bottom">
+			<N8nIcon icon="circles" size="small" :color="level === 'empty' ? 'danger' : 'warning'" />
+		</N8nTooltip>
+		<N8nText :class="$style.label" size="small" color="text-base">{{ label }}</N8nText>
 		<TopUpButton
 			data-test-id="ai-gateway-low-balance-header-top-up"
 			data-attr="ai-gateway-low-balance-header-top-up"
@@ -103,10 +106,26 @@ onMounted(() => {
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/utils';
+
 .notice {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--3xs);
 	white-space: nowrap;
+}
+
+// `workflow-header` is the container of WorkflowDetails. The header actions do not
+// shrink, so the notice gives up its space before the workflow name does.
+@container workflow-header (max-width: 992px) {
+	.label {
+		@include utils.utils-sr-only;
+	}
+}
+
+@container workflow-header (max-width: 480px) {
+	.notice {
+		display: none;
+	}
 }
 </style>

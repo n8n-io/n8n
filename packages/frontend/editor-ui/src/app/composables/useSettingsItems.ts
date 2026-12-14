@@ -12,10 +12,8 @@ import { hasPermission } from '../utils/rbac/permissions';
 import { formatAiGatewayBalanceRemaining } from '../utils/formatters/aiGatewayBalanceFormatter';
 import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';
 import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
-import {
-	GATEWAY_CREDITS_SETTINGS_ITEM_ID,
-	useBalanceBadgeVariant,
-} from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
+import { useBalanceBadgeVariant } from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
+import { GATEWAY_CREDITS_SETTINGS_ITEM_ID } from '../constants/navigation';
 
 type ShellSettingsItem = IMenuSettingItem & { order: number };
 
