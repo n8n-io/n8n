@@ -1863,6 +1863,11 @@ export interface INodeCredentialsDetails {
 	 * Not intended to be set or modified manually.
 	 */
 	__aiGatewayManaged?: boolean;
+	/**
+	 * When the credential fails with an authentication, quota, or rate-limit error,
+	 * the node runs again with Gateway credits. Ignored when `__aiGatewayManaged` is set.
+	 */
+	__aiGatewayFallback?: boolean;
 }
 
 export interface INodeCredentials {

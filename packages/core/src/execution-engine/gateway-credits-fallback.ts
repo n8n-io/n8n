@@ -1,0 +1,155 @@
+import { isRecord } from '@n8n/utils/is-record';
+import type {
+	INode,
+	INodeCredentials,
+	INodeCredentialsDetails,
+	NodeExecutionHint,
+	Workflow,
+} from 'n8n-workflow';
+
+/**
+ * Gateway credits as a backup for a user's own credential.
+ *
+ * A credential slot with `__aiGatewayFallback: true` opts in. When the node (or a
+ * sub-node of it, such as a chat model connected to an Agent) fails with an
+ * authentication, quota, or rate-limit error, the engine runs the node again with
+ * the slot switched to the managed Gateway credits credential.
+ */
+
+const GATEWAY_CREDITS_CREDENTIAL: INodeCredentialsDetails = {
+	id: null,
+	name: 'Gateway credits',
+	__aiGatewayManaged: true,
+};
+
+/** Status codes that show that the credential itself cannot serve the request. */
+const CREDENTIAL_FAILURE_STATUS_CODES = new Set([401, 402, 403, 429]);
+
+const CREDENTIAL_FAILURE_MESSAGE =
+	/invalid[\s_-]*(api[\s_-]*)?key|incorrect api key|api key not valid|unauthori[sz]ed|authentication|insufficient[\s_-]*quota|exceeded your current quota|quota exceeded|credit balance is too low|insufficient credits|payment required|rate[\s_-]*limit|too many requests|permission denied|forbidden/i;
+
+/** How deep to follow `cause` links of wrapped errors. */
+const MAX_ERROR_DEPTH = 5;
+
+function hasFallbackSlot(node: INode): boolean {
+	return getFallbackCredentialTypes(node).length > 0;
+}
+
+function getFallbackCredentialTypes(node: INode): string[] {
+	if (node.disabled || !node.credentials) return [];
+	return Object.entries(node.credentials)
+		.filter(
+			([, details]) =>
+				details.__aiGatewayFallback === true && !details.__aiGatewayManaged && !!details.id,
+		)
+		.map(([credentialType]) => credentialType);
+}
+
+/**
+ * The node and the sub-nodes it uses (chat models, tools, memory, and their own
+ * sub-nodes) that have a credential slot with the Gateway credits backup turned on.
+ */
+export function getGatewayCreditsFallbackCandidates(workflow: Workflow, node: INode): INode[] {
+	const candidates = hasFallbackSlot(node) ? [node] : [];
+	for (const subNodeName of workflow.getParentNodes(node.name, 'ALL_NON_MAIN')) {
+		const subNode = workflow.getNode(subNodeName);
+		if (subNode && hasFallbackSlot(subNode)) candidates.push(subNode);
+	}
+	return candidates;
+}
+
+function toStatusCode(value: unknown): number | undefined {
+	const code = typeof value === 'string' ? Number.parseInt(value, 10) : value;
+	return typeof code === 'number' && Number.isInteger(code) ? code : undefined;
+}
+
+function getErrorChain(error: unknown): Array<Record<string, unknown>> {
+	const chain: Array<Record<string, unknown>> = [];
+	let current: unknown = error;
+	while (isRecord(current) && chain.length < MAX_ERROR_DEPTH && !chain.includes(current)) {
+		chain.push(current);
+		current = current.cause;
+	}
+	return chain;
+}
+
+/**
+ * Whether the error shows that the credential cannot serve the request: an invalid
+ * key, no quota or credit left, no permission, or a rate limit.
+ */
+export function isCredentialFailure(error: unknown): boolean {
+	return getErrorChain(error).some((entry) => {
+		const response = isRecord(entry.response) ? entry.response : undefined;
+		const statusCodes = [entry.httpCode, entry.status, entry.statusCode, response?.status].map(
+			toStatusCode,
+		);
+		if (statusCodes.some((code) => code !== undefined && CREDENTIAL_FAILURE_STATUS_CODES.has(code)))
+			return true;
+
+		const message = typeof entry.message === 'string' ? entry.message : '';
+		return CREDENTIAL_FAILURE_MESSAGE.test(message);
+	});
+}
+
+/**
+ * The candidates to switch after a failure. When the error names one of the
+ * candidates (sub-node errors carry the sub-node), only that one is switched, so
+ * that working credentials keep running on the user's own key.
+ */
+export function selectFailedCandidates(error: unknown, candidates: INode[]): INode[] {
+	for (const entry of getErrorChain(error)) {
+		const failedNode = isRecord(entry.node) ? entry.node : undefined;
+		const match = candidates.find((candidate) => candidate.name === failedNode?.name);
+		if (match) return [match];
+	}
+	return candidates;
+}
+
+/**
+ * Switches the opted-in credential slots of the given nodes to Gateway credits.
+ * The node objects get a new `credentials` object, so that the stored workflow data
+ * keeps the user's own credential. Returns a function that restores them.
+ */
+export function switchToGatewayCredits(workflow: Workflow, nodes: INode[]): () => void {
+	const restores: Array<() => void> = [];
+
+	for (const node of nodes) {
+		const credentialTypes = getFallbackCredentialTypes(node);
+		if (credentialTypes.length === 0) continue;
+
+		const switched: INodeCredentials = { ...node.credentials };
+		for (const credentialType of credentialTypes) {
+			switched[credentialType] = { ...GATEWAY_CREDITS_CREDENTIAL };
+		}
+
+		// The execution stack can hold a copy of the workflow node, so switch both.
+		const targets = new Set([node, workflow.getNode(node.name)].filter((n): n is INode => !!n));
+		for (const target of targets) {
+			const original = target.credentials;
+			target.credentials = switched;
+			restores.push(() => {
+				target.credentials = original;
+			});
+		}
+	}
+
+	return () => {
+		for (const restore of restores.reverse()) restore();
+	};
+}
+
+export function buildGatewayCreditsFallbackHint(
+	rootNode: INode,
+	switchedNodes: INode[],
+): NodeExecutionHint {
+	const names = switchedNodes.map((node) => `"${node.name}"`).join(', ');
+	const subject =
+		switchedNodes.length === 1 && switchedNodes[0].name === rootNode.name
+			? 'The credential of this node'
+			: `The credential of ${names}`;
+	return {
+		message: `${subject} failed, so this run used Gateway credits as a backup. Check the credential to run on your own key again.`,
+		type: 'warning',
+		location: 'outputPane',
+	};
+}

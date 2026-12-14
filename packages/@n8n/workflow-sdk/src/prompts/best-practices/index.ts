@@ -12,6 +12,7 @@ export { EnrichmentBestPractices } from './guides/enrichment';
 export { FormInputBestPractices } from './guides/form-input';
 export { HumanInTheLoopBestPractices } from './guides/human-in-the-loop';
 export { KnowledgeBaseBestPractices } from './guides/knowledge-base';
+export { ModelSelectionBestPractices } from './guides/model-selection';
 export { MonitoringBestPractices } from './guides/monitoring';
 export { NotificationBestPractices } from './guides/notification';
 export { SchedulingBestPractices } from './guides/scheduling';
@@ -26,6 +27,7 @@ import { DataPersistenceBestPractices } from './guides/data-persistence';
 import { DataTransformationBestPractices } from './guides/data-transformation';
 import { DocumentProcessingBestPractices } from './guides/document-processing';
 import { FormInputBestPractices } from './guides/form-input';
+import { ModelSelectionBestPractices } from './guides/model-selection';
 import { NotificationBestPractices } from './guides/notification';
 import { SchedulingBestPractices } from './guides/scheduling';
 import { ScrapingAndResearchBestPractices } from './guides/scraping-and-research';
@@ -55,4 +57,5 @@ export const bestPracticesRegistry: Record<
 	[WorkflowTechnique.KNOWLEDGE_BASE]: undefined,
 	[WorkflowTechnique.HUMAN_IN_THE_LOOP]: undefined,
 	[WorkflowTechnique.WEB_APP]: new WebAppBestPractices(),
+	[WorkflowTechnique.MODEL_SELECTION]: new ModelSelectionBestPractices(),
 };

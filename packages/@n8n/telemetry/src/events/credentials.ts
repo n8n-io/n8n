@@ -23,6 +23,8 @@ const managedAppVersion = z
 	);
 
 const topUpNudgesVariant = z.enum(['control', 'variant']);
+const byokFallbackVariant = z.enum(['control', 'variant']);
+const byokModelSuggestionVariant = z.enum(['control', 'variant']);
 
 export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 	GATEWAY_CREDITS_TOP_UP_NUDGE_EXPOSED: {
@@ -44,6 +46,52 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 				.describe('Where the nudge applies'),
 			variant: topUpNudgesVariant,
 			'$feature/168_gateway_credits_top_up_nudges': topUpNudgesVariant,
+		}),
+	},
+	GATEWAY_CREDITS_BACKUP_EXPOSED: {
+		name: 'Gateway credits backup exposed',
+		description:
+			'A user in the BYOK backup experiment opened a node that uses their own credential on a service that Gateway credits support. Fires for the control variant too, which sees no backup option.',
+		properties: z.object({
+			node_type: z.string(),
+			credential_type: z.string(),
+			variant: byokFallbackVariant,
+			'$feature/173_gateway_credits_byok_fallback': byokFallbackVariant,
+		}),
+	},
+	USER_TOGGLED_GATEWAY_CREDITS_BACKUP: {
+		name: 'User toggled Gateway credits backup',
+		description:
+			'A user turned the "Use Gateway credits as backup" option of a node credential on or off. When it is on, a node whose own credential fails runs again with Gateway credits.',
+		properties: z.object({
+			node_type: z.string(),
+			credential_type: z.string(),
+			enabled: z.boolean(),
+			variant: byokFallbackVariant,
+			'$feature/173_gateway_credits_byok_fallback': byokFallbackVariant,
+		}),
+	},
+	BYOK_MODEL_SUGGESTION_EXPOSED: {
+		name: 'BYOK model suggestion exposed',
+		description:
+			'A user in the BYOK model suggestion experiment opened a chat model node that uses their own credential. Fires for the control variant too, which sees no suggestion.',
+		properties: z.object({
+			node_type: z.string(),
+			credential_type: z.string(),
+			variant: byokModelSuggestionVariant,
+			'$feature/174_byok_model_suggestions': byokModelSuggestionVariant,
+		}),
+	},
+	USER_CLICKED_BYOK_MODEL_SUGGESTION: {
+		name: 'User clicked BYOK model suggestion',
+		description:
+			'A user clicked an action in the suggestion to try a cheaper model on Gateway credits: replace the chat model with a suggested one, or compare models with n8n Assistant.',
+		properties: z.object({
+			node_type: z.string(),
+			action: z.enum(['try_model', 'compare_models', 'dismiss']),
+			suggested_node_type: z.string().optional(),
+			variant: byokModelSuggestionVariant,
+			'$feature/174_byok_model_suggestions': byokModelSuggestionVariant,
 		}),
 	},
 	USER_VIEWED_GATEWAY_CREDITS_CREDENTIAL_ERROR_NUDGE: {

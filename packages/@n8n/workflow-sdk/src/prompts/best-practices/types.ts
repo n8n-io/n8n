@@ -19,6 +19,7 @@ export const WorkflowTechnique = {
 	KNOWLEDGE_BASE: 'knowledge_base',
 	HUMAN_IN_THE_LOOP: 'human_in_the_loop',
 	WEB_APP: 'web_app',
+	MODEL_SELECTION: 'model_selection',
 } as const;
 
 export type WorkflowTechniqueType = (typeof WorkflowTechnique)[keyof typeof WorkflowTechnique];
@@ -53,6 +54,8 @@ export const TechniqueDescription: Record<WorkflowTechniqueType, string> = {
 	[WorkflowTechnique.HUMAN_IN_THE_LOOP]: 'Pausing for human decision/input before resuming',
 	[WorkflowTechnique.WEB_APP]:
 		'Serving a single-page application (HTML + JS) from a webhook — dashboards, admin UIs, forms that need custom rendering',
+	[WorkflowTechnique.MODEL_SELECTION]:
+		'Choosing, comparing, or switching AI models to balance cost, speed, and quality (including lower-cost models on Gateway credits)',
 };
 
 /**
