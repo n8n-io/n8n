@@ -102,6 +102,18 @@ vi.mock('@/app/stores/workflowsList.store', () => ({
 	useWorkflowsListStore: () => ({ searchWorkflows: searchWorkflowsSpy }),
 }));
 
+const showAdoptionNudges = ref(false);
+vi.mock(
+	'@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store',
+	() => ({
+		useGatewayCreditsAdoptionNudgesStore: () => ({
+			get shouldShowNudges() {
+				return showAdoptionNudges.value;
+			},
+		}),
+	}),
+);
+
 vi.mock('@/app/stores/posthog.store', () => ({
 	usePostHog: () => ({
 		isVariantEnabled: (name: string, variant: string) =>
@@ -1608,6 +1620,45 @@ describe('AgentCapabilitiesSection', () => {
 			expect(wrapper.emitted('open-tool')).toEqual([
 				[{ kind: 'tool', toolType: 'workflow', id: 'Handle refund' }],
 			]);
+		});
+
+		describe('Gateway credits tools', () => {
+			const config = configWithMcpServers([
+				{
+					name: 'Search the web',
+					url: 'https://gateway.example/mcp/search-the-web',
+					transport: 'streamableHttp',
+					authentication: 'n8nConnectSearchTheWebMcpAiGatewayApi',
+					metadata: { nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb' },
+				},
+				{
+					name: 'github',
+					url: 'https://mcp.github.com',
+					transport: 'streamableHttp',
+					authentication: 'bearerAuth',
+				},
+			]);
+
+			function highlightedChips(wrapper: ReturnType<typeof mountSection>) {
+				return wrapper
+					.findAll('[data-testid="agent-capabilities-tool-row"]')
+					.filter((chip) => chip.classes().some((c) => c.includes('highlighted')))
+					.map((chip) => chip.text());
+			}
+
+			afterEach(() => {
+				showAdoptionNudges.value = false;
+			});
+
+			it('highlights only the Gateway credits tools in the adoption experiment', () => {
+				showAdoptionNudges.value = true;
+
+				expect(highlightedChips(mountSection([], {}, config))).toEqual(['Search the web']);
+			});
+
+			it('highlights no tool outside the adoption experiment', () => {
+				expect(highlightedChips(mountSection([], {}, config))).toEqual([]);
+			});
 		});
 
 		it('emits the picker mode from each add button', async () => {

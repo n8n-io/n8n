@@ -27,6 +27,8 @@ const props = withDefaults(
 		/** Set when a policy locks this chip. It outranks `invalid` and `warning`. */
 		restriction?: ChipRestriction | null;
 		clickable?: boolean;
+		/** Draws the Assistant gradient border with a light sweep, to make the chip stand out. */
+		highlighted?: boolean;
 	}>(),
 	{
 		disabled: false,
@@ -40,6 +42,7 @@ const props = withDefaults(
 		warningReasons: () => [],
 		restriction: null,
 		clickable: true,
+		highlighted: false,
 	},
 );
 
@@ -78,6 +81,7 @@ const emit = defineEmits<{
 				[$style.warning]:
 					props.warning && !props.invalid && !props.deactivated && !props.restriction,
 				[$style.nonClickable]: !props.clickable,
+				[$style.highlighted]: props.highlighted,
 			},
 		]"
 		:disabled="props.clickable ? props.disabled : undefined"
@@ -138,7 +142,11 @@ const emit = defineEmits<{
 
 <style module lang="scss">
 @use '@n8n/design-system/css/mixins/_focus.scss' as focus;
+@use '@n8n/design-system/css/mixins/motion';
+
 .chip {
+	--agent-chip--background: light-dark(var(--background--surface), var(--background--subtle));
+
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
@@ -146,7 +154,7 @@ const emit = defineEmits<{
 	padding: var(--spacing--xs);
 	border: var(--border);
 	border-radius: var(--radius--full);
-	background: light-dark(var(--background--surface), var(--background--subtle));
+	background: var(--agent-chip--background);
 	box-shadow: var(--shadow--xs);
 	font-family: inherit;
 	cursor: pointer;
@@ -157,7 +165,44 @@ const emit = defineEmits<{
 }
 
 .default:not(:disabled):not(.deactivated):hover {
-	background-color: var(--background--hover);
+	--agent-chip--background: var(--background--hover);
+}
+
+.highlighted {
+	position: relative;
+	overflow: hidden;
+	border-color: transparent;
+	background:
+		linear-gradient(var(--agent-chip--background), var(--agent-chip--background)) padding-box,
+		var(--assistant--color--highlight-gradient) border-box;
+
+	// A light tint of the border gradient.
+	&::before,
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+	}
+
+	&::before {
+		background: var(--assistant--color--highlight-gradient);
+		opacity: 0.12;
+	}
+
+	// A light band that moves across the chip.
+	&::after {
+		background: linear-gradient(
+			105deg,
+			transparent 40%,
+			var(--color--white-alpha-200) 50%,
+			transparent 60%
+		);
+		background-size: 200% 100%;
+		animation: shimmer calc(var(--duration--slowest) * 2) var(--easing--ease-in-out) infinite;
+
+		@include motion.reduced-motion;
+	}
 }
 
 .chip:disabled {

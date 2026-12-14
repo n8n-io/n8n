@@ -6,6 +6,7 @@ import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { WORKFLOWS_IN_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
+import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store';
 import type { AgentConfigValidationIssue, AgentJsonTaskConfig } from '@n8n/api-types';
 import {
 	N8nBadge,
@@ -19,6 +20,7 @@ import type { IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, onMounted, ref, watch } from 'vue';
+import { isMcpAiGatewayAuthentication } from 'n8n-workflow';
 import type { AgentJsonConfig, AgentJsonMcpServerConfig, AgentJsonToolRef } from '../types';
 import type { AgentSkill, CustomToolEntry } from '../types';
 import type { AgentListItem } from '../agent.types';
@@ -145,6 +147,22 @@ const {
 } = useProjectAgentsList(projectIdRef);
 
 const mcpServers = computed(() => props.config?.mcpServers ?? []);
+
+// Experiment cleanup (171_gateway_credits_adoption_nudges): the variant group sees
+// its Gateway credits tools highlighted, for example the ones that the Assistant added.
+const adoptionNudgesStore = useGatewayCreditsAdoptionNudgesStore();
+const gatewayCreditsServerNames = computed(() => {
+	if (!adoptionNudgesStore.shouldShowNudges) return new Set<string>();
+	return new Set(
+		mcpServers.value
+			.filter((server) => isMcpAiGatewayAuthentication(server.authentication))
+			.map((server) => server.name),
+	);
+});
+
+function isGatewayCreditsTool(target: ToolOpenTarget): boolean {
+	return target.kind === 'mcpServer' && gatewayCreditsServerNames.value.has(target.serverName);
+}
 const selectedSubAgentRefs = computed(() => props.config?.subAgents?.agents ?? []);
 const selectedSubAgentIds = computed(() =>
 	selectedSubAgentRefs.value.map(({ agentId }) => agentId),
@@ -818,6 +836,7 @@ function openExistingSubAgentModal(subAgent: {
 								:warning-reasons="tool.warningReasons"
 								:restriction="tool.restriction"
 								:disabled="props.disabled"
+								:highlighted="isGatewayCreditsTool(tool.tool.openTarget)"
 								:class="$style.capabilityChip"
 								data-testid="agent-capabilities-tool-row"
 								@click="emit('open-tool', tool.tool.openTarget)"
@@ -837,6 +856,7 @@ function openExistingSubAgentModal(subAgent: {
 								:warning-reasons="tool.warningReasons"
 								:restriction="tool.restriction"
 								:disabled="props.disabled"
+								:highlighted="isGatewayCreditsTool(tool.tool.openTarget)"
 								:class="$style.capabilityChip"
 								data-testid="agent-capabilities-tool-row"
 								@click="emit('open-tool', tool.tool.openTarget)"
