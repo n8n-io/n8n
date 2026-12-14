@@ -10,7 +10,7 @@ import {
 	evaluatePolicy,
 	parsePolicyConfig,
 	parseSimplePolicyYaml,
-} from '../actions/ci-filter/ci-filter.mjs';
+} from '@n8n/github-actions/ci-filter';
 
 /**
  * Validates the `.github/workflows` YAML that carries logic we cannot see in a
@@ -490,6 +490,27 @@ describe('PR CI policy contract (.github/ci-filters/pull-requests.yml)', () => {
 		assert.equal(res['engine-e2e'], false);
 		assert.equal(res['e2e-performance'], false);
 		assert.equal(res['prepare-docker'], false);
+	});
+
+	it('keeps the ci-filter action SHA pinned in sync with .github/scripts/package.json', () => {
+		const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+		const dep = pkg.devDependencies?.['@n8n/github-actions'] ?? '';
+		const depSha = dep.match(/#([0-9a-f]{40})$/)?.[1];
+		assert.ok(depSha, `@n8n/github-actions must be pinned to a 40-char SHA, got: ${dep}`);
+
+		for (const file of [
+			'ci-pull-requests.yml',
+			'ci-pr-quality.yml',
+			'ci-instance-ai-evals.yml',
+			'util-data-tooling.yml',
+		]) {
+			const raw = readFileSync(new URL(`../workflows/${file}`, import.meta.url), 'utf8');
+			const matches = [...raw.matchAll(/n8n-io\/github-actions\/ci-filter@([0-9a-f]{40})/g)];
+			assert.ok(matches.length > 0, `${file} has no pinned ci-filter action reference`);
+			for (const [, sha] of matches) {
+				assert.equal(sha, depSha, `${file} ci-filter SHA (${sha}) differs from package.json (${depSha})`);
+			}
+		}
 	});
 });
 
