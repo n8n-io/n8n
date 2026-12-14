@@ -11,17 +11,26 @@ const LIBRARY_GENERATED_ID = /^(run-|aitxt-)/;
 
 /**
  * The call identity. A provider response ID gives the same ID in every capture point that sees
- * the call. The model and token counts are part of it, because some local servers (Ollama)
- * reuse a small set of response IDs. Without a response ID, a time-ordered UUID.
+ * the call. The model, the token counts and the execution are part of it, because some local
+ * servers (Ollama) reuse a small set of response IDs, also for the same prompt in every run of a
+ * workflow. Without a response ID, a time-ordered UUID.
  */
 function callId(
 	provider: string,
 	providerResponseId: string | undefined,
 	usage: ModelUsage,
+	executionId: string | undefined,
 ): string {
 	if (!providerResponseId) return uuidv7();
 	// JSON, not a separator: model IDs and response IDs can hold any character.
-	const parts = [provider, providerResponseId, usage.model, usage.inputTokens, usage.outputTokens];
+	const parts = [
+		provider,
+		providerResponseId,
+		usage.model,
+		usage.inputTokens,
+		usage.outputTokens,
+		executionId ?? null,
+	];
 	return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
 
@@ -76,7 +85,7 @@ export function createModelUsageRecord(
 		// A copy, so a later change to the scope does not change a record already written.
 		return {
 			...counted,
-			id: callId(provider, providerResponseId, counted),
+			id: callId(provider, providerResponseId, counted, context.executionId),
 			context: { ...context },
 		};
 	} catch {

@@ -61,11 +61,26 @@ describe('model-usage', () => {
 			});
 
 			expect(records.map((record) => record.id)).toEqual([
-				'e3cfd87a647a6fdb73daa614de3f1f4ea0c32a141e367e60aaa9ff88f7e4d8b4',
-				'e3cfd87a647a6fdb73daa614de3f1f4ea0c32a141e367e60aaa9ff88f7e4d8b4',
-				'7cfa463e2245e5e70c6c68e8d1b92061c6f7589f179613fc82c98ec0aa7ccd98',
+				'fe1556deb04c754d9062249d52344176ccd93673c8f8275be3c9be76d450d319',
+				'fe1556deb04c754d9062249d52344176ccd93673c8f8275be3c9be76d450d319',
+				'f73c222b381e3ee18a1e12af99d3dda6ce15d6922887bdc04c4c2bc716559faf',
 			]);
 			expect(records[0].context).toEqual(nodeContext);
+		});
+
+		it('gives a reused response ID in another execution another ID', async () => {
+			useCollectingSink();
+			const call = usage({ providerResponseId: 'chatcmpl-1' });
+
+			for (const executionId of ['exec-1', 'exec-1', 'exec-2']) {
+				await runWithModelCallContext({ ...nodeContext, executionId }, async () => {
+					reportModelUsage(call);
+				});
+			}
+
+			const [first, sameExecution, otherExecution] = records.map((record) => record.id);
+			expect(sameExecution).toBe(first);
+			expect(otherExecution).not.toBe(first);
 		});
 
 		it('gives different IDs to calls whose fields only differ in where a colon falls', () => {
