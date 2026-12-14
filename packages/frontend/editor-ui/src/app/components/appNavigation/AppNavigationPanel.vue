@@ -14,6 +14,7 @@ import type { IMenuItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import KeyboardShortcutTooltip from '@/app/components/KeyboardShortcutTooltip.vue';
+import { useBalanceBadgeVariant } from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
 import type { AppNavLink, AppNavSection } from './useAppNavigation';
 
 const props = defineProps<{
@@ -40,6 +41,8 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const settingsStore = useSettingsStore();
+// Only the Gateway credits settings link counts as a low-balance exposure.
+const setMenuItemRef = useBalanceBadgeVariant().trackExposureWhenLow();
 
 const toMenuItem = (link: AppNavLink): IMenuItem => ({
 	id: link.id,
@@ -47,6 +50,7 @@ const toMenuItem = (link: AppNavLink): IMenuItem => ({
 	icon: link.icon,
 	preview: link.preview,
 	creditsTag: link.creditsTag,
+	creditsTagVariant: link.creditsTagVariant,
 	route: link.to ? { to: link.to } : undefined,
 });
 
@@ -231,6 +235,7 @@ function restoreFocus(pane: Element) {
 									@click="emit('navigate', link, $event)"
 								>
 									<N8nMenuItem
+										:ref="(el) => setMenuItemRef(link.id, el)"
 										:item="toMenuItem(link)"
 										:active="link.active"
 										active-state="manual"

@@ -14,6 +14,7 @@ import type { KnowledgeFileService } from '../../files/knowledge-file.service';
 import { KnowledgeUploadError } from '../../files/knowledge-upload.error';
 import type { KnowledgeConfig } from '../../knowledge.config';
 import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
+import type { KnowledgeCollectionRepository } from '../../repositories/knowledge-collection.repository';
 import type { KnowledgeProjectDeletionRepository } from '../../repositories/knowledge-project-deletion.repository';
 import { KnowledgeCollectionFileService } from '../knowledge-collection-file.service';
 import type { KnowledgeCollectionCatalogService } from '../knowledge-collection-catalog.service';
@@ -74,12 +75,14 @@ function makeService({
 	const knowledgeFileService = mock<KnowledgeFileService>();
 	const config = mock<KnowledgeConfig>({ maxTotalSizeBytes });
 	const projectDeletionRepository = mock<KnowledgeProjectDeletionRepository>();
+	const collectionRepository = mock<KnowledgeCollectionRepository>();
 	const logger = mock<Logger>();
 	logger.scoped.mockReturnValue(logger);
 
 	projectDeletionRepository.withWritableProject.mockImplementation(
 		async (_projectId, write, ctx) => await write(ctx),
 	);
+	collectionRepository.lockSharedInProject.mockResolvedValue(true);
 
 	fileRepository.findByCollectionId.mockResolvedValue([]);
 	fileRepository.saveUploadedFile.mockImplementation(async (file) => makeFile(file));
@@ -100,9 +103,11 @@ function makeService({
 			knowledgeFileService,
 			config,
 			projectDeletionRepository,
+			collectionRepository,
 			logger,
 		),
 		catalogService,
+		collectionRepository,
 		fileRepository,
 		fileStore,
 		knowledgeFileService,
@@ -321,6 +326,40 @@ describe('KnowledgeCollectionFileService', () => {
 				expect.objectContaining({ knowledgeCollectionId: collectionId }),
 				projectWriteCtx,
 			);
+		});
+
+		it('checks the project again under the collection lock, before it saves the row', async () => {
+			const { service, collectionRepository, fileRepository, projectDeletionRepository } =
+				makeService();
+			const projectWriteCtx: OperationContext = { trx: mock<Transaction>() };
+			projectDeletionRepository.withWritableProject.mockImplementationOnce(
+				async (_projectId, write) => await write(projectWriteCtx),
+			);
+
+			await service.uploadFiles({ user, projectId, collectionId, files: [makeMulterFile()] });
+
+			expect(collectionRepository.lockSharedInProject).toHaveBeenCalledWith(
+				collectionId,
+				projectId,
+				projectWriteCtx,
+			);
+			expect(collectionRepository.lockSharedInProject.mock.invocationCallOrder[0]).toBeLessThan(
+				fileRepository.saveUploadedFile.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('answers not found, saves no row and deletes the bytes when a move took the collection out of the project first', async () => {
+			const { service, collectionRepository, fileRepository, fileStore } = makeService();
+			collectionRepository.lockSharedInProject.mockResolvedValue(false);
+
+			await expect(
+				service.uploadFiles({ user, projectId, collectionId, files: [makeMulterFile()] }),
+			).rejects.toThrow(NotFoundError);
+			expect(fileRepository.saveUploadedFile).not.toHaveBeenCalled();
+			const { fileId } = fileStore.write.mock.calls[0][0];
+			expect(fileStore.delete).toHaveBeenCalledWith([
+				{ storedAt: 'fs', storageKey: `key-of-${fileId}` },
+			]);
 		});
 
 		it('deletes the bytes and refuses the upload when the database rejects the name', async () => {

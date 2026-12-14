@@ -95,6 +95,8 @@ export type AppNavLink = {
 	drillIn?: boolean;
 	/** Shows a credit balance after the label, such as on the Gateway credits settings link */
 	creditsTag?: string;
+	/** Badge color of `creditsTag`, such as a warning when the balance is low */
+	creditsTagVariant?: IMenuItem['creditsTagVariant'];
 };
 
 export type AppNavSection = {
@@ -573,6 +575,7 @@ export function useAppNavigation() {
 					to: item.route?.to,
 					active: isSettingsLinkActive(item.route?.to),
 					creditsTag: item.creditsTag,
+					creditsTagVariant: item.creditsTagVariant,
 				})),
 			})),
 		};

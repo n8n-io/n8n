@@ -21,6 +21,11 @@ import type { AgentSkillModalScopeOption } from '@/features/agents/components/Ag
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import type { Project, ProjectListItem } from '@/features/collaboration/projects/projects.types';
+import {
+	CHILD_CONFIG_SOURCE,
+	CHILD_LIFECYCLE_SOURCE,
+	OVERLAPPING_SOURCE_CASES,
+} from '@/features/settings/context/__tests__/skillSourceOverlap.fixtures';
 
 import SkillSourceConnectDialog from './SkillSourceConnectDialog.vue';
 import { useSkillsStore } from '../skills.store';
@@ -77,8 +82,8 @@ vi.mock('@n8n/design-system', async () => {
 			</template>
 		`,
 	};
-	const N8nCombobox2 = {
-		name: 'N8nCombobox2',
+	const N8nCombobox = {
+		name: 'N8nCombobox',
 		props: ['modelValue', 'items', 'placeholder', 'emptyText', 'loading'],
 		emits: ['update:modelValue', 'update:searchTerm'],
 		template: `
@@ -104,7 +109,7 @@ vi.mock('@n8n/design-system', async () => {
 		...actual,
 		N8nDialog,
 		N8nSelect2,
-		N8nCombobox2,
+		N8nCombobox,
 		N8nDialogTitle: { template: '<h2><slot /></h2>' },
 	};
 });
@@ -543,6 +548,244 @@ describe('SkillSourceConnectDialog', () => {
 				expect(view.getByTestId('skill-source-next')).toBeDisabled();
 			},
 		);
+
+		// CONTEXT-598: Overlapping parent-folder and repository-root imports must not report the
+		// unconnected parent or root as already connected when only child skill folders exist.
+		describe('overlapping child folder imports (CONTEXT-598)', () => {
+			const childLifecycleSource = CHILD_LIFECYCLE_SOURCE;
+			const childConfigSource = CHILD_CONFIG_SOURCE;
+
+			beforeEach(() => {
+				skillsStore.sources = [childLifecycleSource, childConfigSource];
+			});
+
+			it('names the connected child folder when the exact same folder is re-imported', async () => {
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({
+						source: {
+							type: 'github',
+							label: childLifecycleSource.label,
+							ref: childLifecycleSource.ref,
+							path: childLifecycleSource.path,
+							webUrl: childLifecycleSource.webUrl,
+						},
+						duplicate: { kind: 'blocked', where: 'global', sourceId: childLifecycleSource.id },
+						skills: [],
+					}),
+				);
+				const view = render();
+
+				await typeRepository(view, childLifecycleSource.webUrl);
+				await next(view);
+
+				const message = await view.findByTestId('skill-source-duplicate');
+				expect(message).toHaveTextContent(
+					'n8n-io/skills / skills/n8n-workflow-lifecycle-official · main is already connected in Global.',
+				);
+				expect(view.queryByTestId('skill-source-review')).not.toBeInTheDocument();
+				expect(view.getByTestId('skill-source-next')).toBeDisabled();
+
+				await userEvent.click(view.getByTestId('skill-source-view-existing'));
+				expect(view.emitted('openSource')).toEqual([[childLifecycleSource.id]]);
+			});
+
+			it.each(OVERLAPPING_SOURCE_CASES)(
+				'does not describe an unconnected $kind as connected and navigates to the overlapping child source',
+				async ({ url, label, path, unconnectedClaim }) => {
+					skillsStore.discoverSource.mockResolvedValue(
+						discovery({
+							source: {
+								type: 'github',
+								label,
+								ref: 'main',
+								path,
+								webUrl: url,
+							},
+							duplicate: { kind: 'blocked', where: 'global', sourceId: childLifecycleSource.id },
+							skills: [],
+						}),
+					);
+					const view = render();
+
+					await typeRepository(view, url);
+					await next(view);
+
+					const message = await view.findByTestId('skill-source-duplicate');
+					expect(view.queryByTestId('skill-source-review')).not.toBeInTheDocument();
+					expect(view.getByTestId('skill-source-next')).toBeDisabled();
+					expect(message).not.toHaveTextContent(unconnectedClaim);
+					expect(message).toHaveTextContent(
+						`${label} · main overlaps an existing source in Global: n8n-io/skills / skills/n8n-workflow-lifecycle-official · main. Every project can use its skills.`,
+					);
+
+					await userEvent.click(view.getByTestId('skill-source-view-existing'));
+					expect(view.emitted('openSource')).toEqual([[childLifecycleSource.id]]);
+				},
+			);
+
+			it('names the overlapping child source in a project scope and opens it from View source', async () => {
+				const projectChild = {
+					...childLifecycleSource,
+					id: '01950000-0000-7000-8000-000000000003',
+					projectId: 'team-1',
+					projectName: 'Marketing',
+					projectType: 'team' as const,
+				} satisfies SkillSourceListItem;
+				skillsStore.sources = [projectChild];
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({
+						source: {
+							type: 'github',
+							label: 'n8n-io/skills / skills',
+							ref: 'main',
+							path: 'skills',
+							webUrl: 'https://github.com/n8n-io/skills/tree/main/skills',
+						},
+						duplicate: {
+							kind: 'blocked',
+							where: 'scope',
+							sourceId: projectChild.id,
+							overlap: true,
+							existingSource: {
+								label: projectChild.label,
+								ref: projectChild.ref,
+								path: projectChild.path,
+							},
+						},
+						skills: [],
+					}),
+				);
+				const view = render();
+				await selectScope(view, 'project:team-1');
+
+				await typeRepository(view, 'https://github.com/n8n-io/skills/tree/main/skills');
+				await next(view);
+
+				const message = await view.findByTestId('skill-source-duplicate');
+				expect(message).toHaveTextContent(
+					'n8n-io/skills / skills · main overlaps an existing source in Marketing: n8n-io/skills / skills/n8n-workflow-lifecycle-official · main.',
+				);
+				await userEvent.click(view.getByTestId('skill-source-view-existing'));
+				expect(view.emitted('openSource')).toEqual([[projectChild.id]]);
+			});
+
+			it('uses existingSource from discovery when the store sources list is stale', async () => {
+				skillsStore.sources = [];
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({
+						source: {
+							type: 'github',
+							label: 'n8n-io/skills',
+							ref: 'main',
+							path: '',
+							webUrl: 'https://github.com/n8n-io/skills',
+						},
+						duplicate: {
+							kind: 'blocked',
+							where: 'global',
+							sourceId: childLifecycleSource.id,
+							overlap: true,
+							existingSource: {
+								label: childLifecycleSource.label,
+								ref: childLifecycleSource.ref,
+								path: childLifecycleSource.path,
+							},
+						},
+						skills: [],
+					}),
+				);
+				const view = render();
+
+				await typeRepository(view, 'https://github.com/n8n-io/skills');
+				await next(view);
+
+				const message = await view.findByTestId('skill-source-duplicate');
+				expect(message).toHaveTextContent(
+					'n8n-io/skills · main overlaps an existing source in Global: n8n-io/skills / skills/n8n-workflow-lifecycle-official · main. Every project can use its skills.',
+				);
+				await userEvent.click(view.getByTestId('skill-source-view-existing'));
+				expect(view.emitted('openSource')).toEqual([[childLifecycleSource.id]]);
+			});
+
+			it('explains an inaccessible Global overlap without naming the unconnected parent as connected or offering View source', async () => {
+				skillsStore.sources = [];
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({
+						source: {
+							type: 'github',
+							label: 'n8n-io/skills / skills',
+							ref: 'main',
+							path: 'skills',
+							webUrl: 'https://github.com/n8n-io/skills/tree/main/skills',
+						},
+						duplicate: {
+							kind: 'blocked',
+							where: 'global',
+							sourceId: null,
+							overlap: true,
+						},
+						skills: [],
+					}),
+				);
+				const view = render();
+				await selectScope(view, 'project:team-1');
+
+				await typeRepository(view, 'https://github.com/n8n-io/skills/tree/main/skills');
+				await next(view);
+
+				const message = await view.findByTestId('skill-source-duplicate');
+				expect(message).toHaveTextContent(
+					'n8n-io/skills / skills · main overlaps an existing source in Global. Every project can use its skills.',
+				);
+				expect(message).not.toHaveTextContent('is already connected');
+				expect(view.queryByTestId('skill-source-view-existing')).not.toBeInTheDocument();
+			});
+
+			it('identifies the connected parent source when a child folder overlaps it', async () => {
+				const parentSource = {
+					...childLifecycleSource,
+					id: '01950000-0000-7000-8000-000000000004',
+					label: 'n8n-io/skills / skills',
+					path: 'skills',
+					webUrl: 'https://github.com/n8n-io/skills/tree/main/skills',
+				} satisfies SkillSourceListItem;
+				skillsStore.sources = [parentSource];
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({
+						source: {
+							type: 'github',
+							label: childLifecycleSource.label,
+							ref: 'main',
+							path: childLifecycleSource.path,
+							webUrl: childLifecycleSource.webUrl,
+						},
+						duplicate: {
+							kind: 'blocked',
+							where: 'global',
+							sourceId: parentSource.id,
+							overlap: true,
+							existingSource: {
+								label: parentSource.label,
+								ref: parentSource.ref,
+								path: parentSource.path,
+							},
+						},
+						skills: [],
+					}),
+				);
+				const view = render();
+
+				await typeRepository(view, childLifecycleSource.webUrl);
+				await next(view);
+
+				const message = await view.findByTestId('skill-source-duplicate');
+				expect(message).toHaveTextContent(
+					'n8n-io/skills / skills/n8n-workflow-lifecycle-official · main overlaps an existing source in Global: n8n-io/skills / skills · main. Every project can use its skills.',
+				);
+				await userEvent.click(view.getByTestId('skill-source-view-existing'));
+				expect(view.emitted('openSource')).toEqual([[parentSource.id]]);
+			});
+		});
 
 		it('drops a discover answer when the link changes while n8n reads it', async () => {
 			const pending = createDeferredPromise<SkillSourceDiscovery>();

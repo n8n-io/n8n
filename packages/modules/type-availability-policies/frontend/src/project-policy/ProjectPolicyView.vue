@@ -344,10 +344,6 @@ onMounted(() => {
 	@include settings-subpage.full-width;
 }
 
-.layout {
-	@include settings-subpage.layout;
-}
-
 .pageMenu {
 	margin-left: auto;
 }

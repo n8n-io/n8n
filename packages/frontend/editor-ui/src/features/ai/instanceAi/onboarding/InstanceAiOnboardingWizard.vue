@@ -23,7 +23,7 @@ import {
 	N8nLink,
 	N8nRadioGroup,
 	N8nRadioGroupItem,
-	N8nCombobox2,
+	N8nCombobox,
 	N8nSelect2,
 	N8nText,
 	type SelectValue,
@@ -1117,7 +1117,7 @@ const stepLede = computed(() => {
 							:label="i18n.baseText('instanceAi.onboarding.model.model')"
 							input-name="assistant-model-name"
 						>
-							<N8nCombobox2
+							<N8nCombobox
 								v-if="modelOptions.length && !modelNameLocked"
 								id="assistant-model-name"
 								:model-value="modelName"

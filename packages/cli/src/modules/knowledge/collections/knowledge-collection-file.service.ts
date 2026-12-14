@@ -20,6 +20,7 @@ import { cleanupUploadedTempFiles } from '../files/knowledge-upload.middleware';
 import { toKnowledgeCollectionFileDto, toKnowledgeContentFileName } from '../files/storage-naming';
 import { KnowledgeConfig } from '../knowledge.config';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
+import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
 import { KnowledgeProjectDeletionRepository } from '../repositories/knowledge-project-deletion.repository';
 import {
 	KnowledgeCollectionCatalogService,
@@ -50,6 +51,7 @@ export class KnowledgeCollectionFileService {
 		private readonly knowledgeFileService: KnowledgeFileService,
 		private readonly config: KnowledgeConfig,
 		private readonly projectDeletionRepository: KnowledgeProjectDeletionRepository,
+		private readonly collectionRepository: KnowledgeCollectionRepository,
 		logger: Logger,
 	) {
 		this.logger = logger.scoped('knowledge');
@@ -226,8 +228,16 @@ export class KnowledgeCollectionFileService {
 		try {
 			return await this.projectDeletionRepository.withWritableProject(
 				projectId,
-				async (ctx) =>
-					await this.fileRepository.saveUploadedFile(
+				async (ctx) => {
+					// The fence covers only this project. A move that commits after the check
+					// in `uploadFiles` would put the file in a project that this upload did not fence.
+					if (
+						!(await this.collectionRepository.lockSharedInProject(collectionId, projectId, ctx))
+					) {
+						throw new NotFoundError('Knowledge collection not found');
+					}
+
+					return await this.fileRepository.saveUploadedFile(
 						{
 							id: fileId,
 							knowledgeCollectionId: collectionId,
@@ -239,7 +249,8 @@ export class KnowledgeCollectionFileService {
 							createdById: user.id,
 						},
 						ctx,
-					),
+					);
+				},
 				{},
 			);
 		} catch (error) {
