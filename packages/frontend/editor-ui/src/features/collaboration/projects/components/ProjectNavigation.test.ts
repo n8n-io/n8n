@@ -199,9 +199,10 @@ describe('ProjectsNavigation', () => {
 			expect(inbox).toHaveAccessibleName('Inbox');
 			expect(queryByText('4')).not.toBeInTheDocument();
 			expect(queryByText('0')).not.toBeInTheDocument();
+			expect(inboxStore.refreshListAndSummary).not.toHaveBeenCalled();
 		});
 
-		it('lets the Inbox page load the summary but refreshes it when the tab returns', async () => {
+		it('refreshes the Inbox list and counts on tab return without duplicating the initial load', async () => {
 			settingsStore.settings.inbox = { enabled: true, availableTypes: [], failedTypes: [] };
 			const inboxStore = mockedStore(useInboxStore);
 			const router = createRouter({
@@ -214,10 +215,11 @@ describe('ProjectsNavigation', () => {
 			});
 
 			renderInbox({ props: { collapsed: false } });
-			expect(inboxStore.fetchSummary).not.toHaveBeenCalled();
+			expect(inboxStore.refreshListAndSummary).not.toHaveBeenCalled();
 
 			document.dispatchEvent(new Event('visibilitychange'));
-			expect(inboxStore.fetchSummary).toHaveBeenCalledOnce();
+			expect(inboxStore.refreshListAndSummary).toHaveBeenCalledOnce();
+			expect(inboxStore.fetchSummary).not.toHaveBeenCalled();
 		});
 
 		it('does not show or refresh a disabled Inbox', () => {

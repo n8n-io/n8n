@@ -242,18 +242,18 @@ function onChatItemClick(item: RecentChatItem): void {
 
 const isInboxVisible = computed(() => inboxStore.enabled);
 
-function refreshInboxCount() {
-	if (isInboxVisible.value) void inboxStore.fetchSummary();
-}
-
 watch(
 	isInboxVisible,
-	() => {
-		if (!isInboxRoute(route)) refreshInboxCount();
+	(enabled) => {
+		if (enabled && !isInboxRoute(route)) void inboxStore.fetchSummary();
 	},
 	{ immediate: true },
 );
-onDocumentVisible(refreshInboxCount);
+onDocumentVisible(() => {
+	if (!isInboxVisible.value) return;
+	if (isInboxRoute(route)) void inboxStore.refreshListAndSummary();
+	else void inboxStore.fetchSummary();
+});
 
 const inbox = computed<IMenuItem>(() => ({
 	id: 'inbox',

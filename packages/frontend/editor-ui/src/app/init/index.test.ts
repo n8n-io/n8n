@@ -333,6 +333,7 @@ describe('Init', () => {
 		it('resets the Inbox on logout before another user can sign in', async () => {
 			const inboxStore = mockedStore(useInboxStore);
 			await initializeCore();
+			inboxStore.reset.mockClear();
 			const logout = usersStore.registerLogoutHook.mock.calls[0][0];
 
 			await logout();
