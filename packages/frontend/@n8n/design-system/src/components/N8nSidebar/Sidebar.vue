@@ -25,7 +25,7 @@ const emit = defineEmits<{
 defineSlots<{
 	/** Content above the scrolling body. This region stays in place. */
 	header?: () => unknown;
-	/** Sidebar body. The caller supplies the content. This region scrolls unless scrollable is false. */
+	/** Sidebar body. The caller supplies the content. This region scrolls unless scrollable is false. Set scrollable to false when the content in this slot scrolls itself. */
 	default?: () => unknown;
 	/** Content below the scrolling body. This region stays in place. */
 	footer?: () => unknown;

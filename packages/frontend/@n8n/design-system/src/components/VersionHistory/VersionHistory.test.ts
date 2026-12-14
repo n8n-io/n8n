@@ -308,40 +308,6 @@ describe('VersionHistory', () => {
 		expect(tooltip).toHaveTextContent('with v1');
 	});
 
-	it('shows a tooltip for the row', async () => {
-		const withTooltip = items.map((item) =>
-			item.id === 'v1'
-				? {
-						...item,
-						tooltip: { title: 'v1 (Published)', detail: 'Published by Alex, Oct 24 at 14:28' },
-					}
-				: item,
-		);
-		const { getByRole } = renderHistory({ items: withTooltip, selectedId: 'v2' });
-		const option = getByRole('option', { name: /v1/ });
-		const trigger = option.querySelector('[data-grace-area-trigger]') ?? option;
-
-		trigger.dispatchEvent(
-			new PointerEvent('pointermove', {
-				bubbles: true,
-				cancelable: true,
-				pointerType: 'mouse',
-			}),
-		);
-
-		const tooltip = await waitFor(() => {
-			const content = [...document.querySelectorAll('[data-dismissable-layer]')].find((node) =>
-				node.textContent?.includes('Published by Alex'),
-			);
-			if (!content) throw new Error('Tooltip not found');
-			return content;
-		});
-		expect(tooltip).toHaveTextContent('v1 (Published)');
-		expect(tooltip).toHaveTextContent('Published by Alex, Oct 24 at 14:28');
-		expect(getByRole('option', { name: /v1/ })).toHaveAttribute('data-state', 'unchecked');
-		expect(getByRole('option', { name: /v2/ })).toHaveAttribute('data-state', 'checked');
-	});
-
 	it('renders the footer after the rows', () => {
 		const { getByTestId, getByText } = renderHistory(
 			{},

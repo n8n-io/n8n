@@ -2,7 +2,7 @@
 
 A list of versions, groups, and headings. A group hides its versions behind a toggle. The list scrolls. The list fades the top and the bottom. The list is the scrollport. Turn off a parent scroll area. Set `scrollable` to false on `N8nSidebar`.
 
-The component writes every label, tooltip, and control name. The caller does not pass those strings.
+The component writes every label and control name. The caller does not pass those strings.
 
 - **Component Name:** N8nVersionHistory
 
@@ -16,7 +16,6 @@ N8nVersionHistory
     └── list
         ├── version row
         │   ├── label, detail, author, and time
-        │   ├── tooltip
         │   ├── compare
         │   └── actions menu
         ├── group row (versions stay hidden until the toggle opens)
@@ -69,13 +68,13 @@ type VersionHistoryStatus = 'published' | 'latest' | 'default';
 type VersionHistoryItem = {
 	/** Stable id. Unique across versions, groups, and headings. */
 	id: string;
-	/** Primary label, such as "v1" or a version name. The row shows it, and it is the tooltip title. */
+	/** Primary label, such as "v1" or a version name. The row shows it. */
 	label: string;
-	/** Text after the label, such as "Latest" or "In published agent". The row and the tooltip show it. */
+	/** Text after the label, such as "Latest" or "In published agent". The row shows it. */
 	detail?: string;
-	/** Person who saved the version. The row and the tooltip show it. */
+	/** Person who saved the version. The row shows it. */
 	author?: string;
-	/** Formatted time, such as "Oct 24 at 14:28". The row and the tooltip show it. */
+	/** Formatted time, such as "Oct 24 at 14:28". The row shows it. */
 	createdAt?: string;
 	/** ISO time for the time element. */
 	createdAtIso?: string;
@@ -163,14 +162,6 @@ type VersionHistoryTogglePayload = {
 A group starts collapsed. Activating the toggle shows or hides its versions and emits `toggle`.
 
 A heading is not a version and it has no controls.
-
-**Tooltip**
-
-Every version row has a tooltip. The component writes it.
-
-The title is `label`. When `status` is `published` or `latest`, the tooltip includes that status name.
-
-The second line uses this order: `detail`, `author`, `createdAt`. It skips a missing part. A comma separates the parts. The second line is absent when all three are missing.
 
 **Compare and the menu**
 

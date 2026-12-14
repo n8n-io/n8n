@@ -47,16 +47,6 @@ const compareButtonProps = {
 	size: 'medium' as const,
 };
 
-// The tooltip sits to the left of the row so it does not cover the menu.
-// The trigger is the inner row. The option keeps its own selected state.
-// The delay avoids a tooltip while the pointer moves down the list.
-const rowTooltipProps = {
-	asChild: true,
-	placement: 'left' as const,
-	showAfter: 300,
-	offset: 8,
-};
-
 const { t } = useI18n();
 
 const status = computed(() => props.item.status ?? 'default');
@@ -145,90 +135,69 @@ function onAction(action: string) {
 		:data-version-id="item.id"
 		@select="onListboxSelect"
 	>
-		<N8nTooltip
-			v-bind="rowTooltipProps"
-			:disabled="!item.tooltip"
-			:content-class="$style.rowTooltip"
-		>
-			<template v-if="item.tooltip" #content>
-				<span :class="$style.tooltipTitle">
-					<span aria-hidden="true">
-						<N8nStatusDot
-							v-bind="statusMark[status]"
-							data-test-id="version-history-status"
-							:data-status="status"
-						/>
-					</span>
-					<N8nText bold size="small">{{ item.tooltip.title }}</N8nText>
+		<div :class="$style.body">
+			<VersionHistoryRail mark="dot" :connect-above="connectAbove" :connect-below="connectBelow">
+				<N8nStatusDot
+					v-bind="statusMark[status]"
+					data-test-id="version-history-status"
+					:data-status="status"
+				/>
+			</VersionHistoryRail>
+			<div :class="$style.content">
+				<span :class="$style.mainRow">
+					<N8nText bold size="small" color="text-dark" :class="$style.label">
+						{{ item.label }}
+					</N8nText>
+					<template v-if="item.detail">
+						<span :class="$style.separator" aria-hidden="true">·</span>
+						<N8nText size="small" color="text-light" :class="$style.detail">
+							{{ item.detail }}
+						</N8nText>
+					</template>
 				</span>
-				<N8nText v-if="item.tooltip.detail" size="small" :class="$style.tooltipDetail">{{
-					item.tooltip.detail
-				}}</N8nText>
-			</template>
-			<div :class="$style.body">
-				<VersionHistoryRail mark="dot" :connect-above="connectAbove" :connect-below="connectBelow">
-					<N8nStatusDot
-						v-bind="statusMark[status]"
-						data-test-id="version-history-status"
-						:data-status="status"
-					/>
-				</VersionHistoryRail>
-				<div :class="$style.content">
-					<span :class="$style.mainRow">
-						<N8nText bold size="small" color="text-dark" :class="$style.label">
-							{{ item.label }}
-						</N8nText>
-						<template v-if="item.detail">
-							<span :class="$style.separator" aria-hidden="true">·</span>
-							<N8nText size="small" color="text-light" :class="$style.detail">
-								{{ item.detail }}
-							</N8nText>
-						</template>
-					</span>
-					<span v-if="item.author || item.createdAt" :class="$style.metaRow">
-						<N8nText v-if="item.author" size="small" color="text-base" :class="$style.author">
-							<bdi>{{ item.author }}</bdi
-							><template v-if="item.createdAt">, </template>
-						</N8nText>
-						<time v-if="item.createdAt" :datetime="item.createdAtIso" :class="$style.time">
-							<N8nText size="small" color="text-base">{{ item.createdAt }}</N8nText>
-						</time>
-					</span>
-				</div>
-				<!-- Actions stay outside selection. A click or keypress on them does not select the version. -->
-				<div
-					v-if="showActionControls"
-					:class="$style.actions"
-					data-version-history-actions
-					@click.stop
-					@keydown="onActionsKeydown"
-				>
-					<slot name="actions" :item="item">
-						<N8nTooltip v-if="showCompare" placement="top" :content-class="$style.compareTooltip">
-							<template #content>
-								<span :class="$style.compareTooltipText">{{ compareTooltip }}</span>
-							</template>
-							<N8nIconButton
-								v-bind="compareButtonProps"
-								:disabled="item.compareDisabled"
-								focusable-when-disabled
-								:aria-label="compareLabel"
-								data-test-id="version-history-compare"
-								@click.stop="onCompare"
-							/>
-						</N8nTooltip>
-						<N8nActionDropdown
-							v-if="showMenu"
-							v-bind="actionsMenuProps"
-							:items="actions"
-							:disabled="item.actionsDisabled"
-							data-test-id="version-history-actions"
-							@select="onAction"
-						/>
-					</slot>
-				</div>
+				<span v-if="item.author || item.createdAt" :class="$style.metaRow">
+					<N8nText v-if="item.author" size="small" color="text-base" :class="$style.author">
+						<bdi>{{ item.author }}</bdi
+						><template v-if="item.createdAt">, </template>
+					</N8nText>
+					<time v-if="item.createdAt" :datetime="item.createdAtIso" :class="$style.time">
+						<N8nText size="small" color="text-base">{{ item.createdAt }}</N8nText>
+					</time>
+				</span>
 			</div>
-		</N8nTooltip>
+			<!-- Actions stay outside selection. A click or keypress on them does not select the version. -->
+			<div
+				v-if="showActionControls"
+				:class="$style.actions"
+				data-version-history-actions
+				@click.stop
+				@keydown="onActionsKeydown"
+			>
+				<slot name="actions" :item="item">
+					<N8nTooltip v-if="showCompare" placement="top" :content-class="$style.compareTooltip">
+						<template #content>
+							<span :class="$style.compareTooltipText">{{ compareTooltip }}</span>
+						</template>
+						<N8nIconButton
+							v-bind="compareButtonProps"
+							:disabled="item.compareDisabled"
+							focusable-when-disabled
+							:aria-label="compareLabel"
+							data-test-id="version-history-compare"
+							@click.stop="onCompare"
+						/>
+					</N8nTooltip>
+					<N8nActionDropdown
+						v-if="showMenu"
+						v-bind="actionsMenuProps"
+						:items="actions"
+						:disabled="item.actionsDisabled"
+						data-test-id="version-history-actions"
+						@select="onAction"
+					/>
+				</slot>
+			</div>
+		</div>
 	</N8nListboxItem>
 </template>
 
@@ -307,23 +276,5 @@ function onAction(action: string) {
 
 .compareTooltipText {
 	white-space: pre-line;
-}
-
-.rowTooltip {
-	max-width: min(40ch, 80vw);
-	align-items: flex-start;
-	text-align: start;
-}
-
-.tooltipTitle {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
-}
-
-.tooltipDetail {
-	display: block;
-	margin-top: var(--spacing--5xs);
-	color: color-mix(in srgb, var(--color--neutral-100) 72%, transparent);
 }
 </style>

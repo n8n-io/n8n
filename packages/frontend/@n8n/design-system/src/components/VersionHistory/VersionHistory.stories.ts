@@ -421,18 +421,6 @@ function versionTitle(item: VersionHistoryItem): string {
 	return item.detail ? `${item.label} · ${item.detail}` : item.label;
 }
 
-/** Published rows show who published them. A caller-supplied tooltip stays. */
-function publishedTooltip(item: VersionHistoryItem): VersionHistoryItem['tooltip'] {
-	if (item.tooltip) return item.tooltip;
-	if (item.status !== 'published' || !item.author) return undefined;
-
-	const when = item.createdAt ? `, ${item.createdAt}` : '';
-	return {
-		title: `${item.label} (Published)`,
-		detail: `Published by ${item.author}${when}`,
-	};
-}
-
 /**
  * Compare text follows the open version, including versions inside a closed group.
  * The open row compares with the next version. Every other row compares with the open one.
@@ -442,21 +430,19 @@ function decorateItem(
 	flat: VersionHistoryItem[],
 	selected: VersionHistoryItem | undefined,
 ): VersionHistoryItem {
-	const tooltip = publishedTooltip(item);
-	if (!selected) return { ...item, tooltip };
+	if (!selected) return item;
 
 	const index = flat.findIndex((entry) => entry.id === item.id);
 	const isSelected = item.id === selected.id;
 	const partner = isSelected ? flat[index + 1] : selected;
 	if (!partner || partner.id === item.id) {
-		return { ...item, tooltip, compareDisabled: true };
+		return { ...item, compareDisabled: true };
 	}
 
 	const compareName = isSelected ? versionTitle(item) : versionTitle(selected);
 	const withName = isSelected ? versionTitle(partner) : versionTitle(item);
 	return {
 		...item,
-		tooltip,
 		compareTooltip: `Compare “${compareName}”\nwith “${withName}”`,
 		compareDisabled: item.compareDisabled === true,
 	};
@@ -614,7 +600,7 @@ export const Details: Story = {
 		docs: {
 			description: {
 				story:
-					'Open another version and the Compare tooltip names that pair. Hover a published version to read who published it. Command-click or Control-click keeps the open version.',
+					'Open another version and the Compare tooltip names that pair. Command-click or Control-click keeps the open version.',
 			},
 		},
 	},
@@ -1109,7 +1095,7 @@ export const Search: Story = {
 		docs: {
 			description: {
 				story:
-					'Search keeps the Compare tooltip and the published tooltip on the rows that remain. Command-click or Control-click keeps the open version.',
+					'Search keeps the Compare tooltip on the rows that remain. Command-click or Control-click keeps the open version.',
 			},
 		},
 	},

@@ -201,7 +201,6 @@ export type {
 	VersionHistoryProps,
 	VersionHistoryStatus,
 	VersionHistoryTogglePayload,
-	VersionHistoryTooltip,
 } from './VersionHistory';
 export { default as N8nSidebar } from './N8nSidebar';
 export type { SidebarProps, SidebarSide } from './N8nSidebar';

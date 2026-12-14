@@ -2,14 +2,6 @@ import type { ActionDropdownItem } from '../../types';
 
 export type VersionHistoryStatus = 'published' | 'latest' | 'default';
 
-/** Tooltip shown for a version row. The caller writes both lines. */
-export interface VersionHistoryTooltip {
-	/** First line. The status dot sits before this text. */
-	title: string;
-	/** Second line, such as who published the version and when. */
-	detail?: string;
-}
-
 export interface VersionHistoryItem {
 	/** Stable id for the version. Unique across versions and groups in the list. */
 	id: string;
@@ -53,11 +45,6 @@ export interface VersionHistoryItem {
 	 * @default 'Compare'
 	 */
 	compareTooltip?: string;
-	/**
-	 * Tooltip for the row.
-	 * The list shows it to the left of the row.
-	 */
-	tooltip?: VersionHistoryTooltip;
 	/**
 	 * Menu items for the row. Each item is an `ActionDropdownItem`.
 	 * Set `icon` to show an icon before the label.

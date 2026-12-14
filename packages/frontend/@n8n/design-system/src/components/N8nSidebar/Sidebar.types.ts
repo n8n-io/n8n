@@ -53,9 +53,10 @@ export interface SidebarProps {
 	 */
 	resizable?: boolean;
 	/**
-	 * Wrap the body in a scroll area.
-	 * The area fades the top and the bottom.
-	 * Set this to false when the body scrolls itself.
+	 * The body scrolls unless this is false.
+	 * Omit this prop and the body scrolls.
+	 * Set this to false when the content in the slot scrolls itself.
+	 * The scroll area fades the top and the bottom.
 	 * @default true
 	 */
 	scrollable?: boolean;
