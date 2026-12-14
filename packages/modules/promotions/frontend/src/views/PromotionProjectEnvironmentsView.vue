@@ -189,7 +189,10 @@ async function linkApply(
 }
 
 async function onApplyLinkFailed(error: unknown) {
-	toast.showError(error, i18n.baseText('settings.promotions.projectEnvironments.link.toast.error'));
+	toast.showError(
+		error,
+		i18n.baseText('settings.promotions.projectEnvironments.addProject.toast.error'),
+	);
 	applyLinkingId.value = undefined;
 	await focusLinkTrigger();
 }

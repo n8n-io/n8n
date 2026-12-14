@@ -108,7 +108,7 @@ const repositoryProject = (missing: boolean) => ({
 	project: returns,
 	missing,
 });
-const LINK_ERROR = "Couldn't link the project";
+const LINK_ERROR = "Couldn't add the project to the environment";
 
 const teamProject = (id: string, name: string) => ({ id, name }) as ProjectListItem;
 const teamProjects = [
