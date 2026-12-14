@@ -222,7 +222,7 @@ const sortedInstanceResults = computed(() => {
 </script>
 
 <template>
-	<N8nSettingsLayout :class="$style.layout">
+	<N8nSettingsLayout>
 		<N8nSettingsPageHeader
 			:title="i18n.baseText('settings.migrationReport')"
 			:description="
@@ -531,11 +531,6 @@ const sortedInstanceResults = computed(() => {
 </template>
 
 <style module>
-/* Collapse the layout's own top inset; the settings shell already pads the page top. */
-.layout {
-	padding-top: 0;
-}
-
 .CardTitleContainer {
 	display: flex;
 	align-items: center;
