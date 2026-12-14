@@ -195,6 +195,66 @@ describe('SelfHealingInvestigationService', () => {
 		expect(configurationService.hasAssistantSetup).not.toHaveBeenCalled();
 	});
 
+	describe('queued investigations', () => {
+		const scope = {
+			investigationId: 'investigation',
+			threadId: 'private-thread',
+			projectId: 'project',
+			userId: 'actor',
+		};
+		beforeEach(() => {
+			investigations.findInvestigation.mockResolvedValue(investigation);
+			suggestions.captureBaseline.mockResolvedValue({
+				...baseline,
+				projectId: input.projectId,
+				expectedBaseline: mock({ publishedVersionId: 'version' }),
+			});
+		});
+
+		it.each([{ threadId: 'other' }, { projectId: 'other' }, { userId: 'other' }])(
+			'rejects a mismatched scope %j',
+			async (change) => {
+				await expect(service.loadClaim({ ...scope, ...change })).rejects.toThrow(ForbiddenError);
+			},
+		);
+
+		it('rejects an already finished investigation', async () => {
+			investigation.finishedAt = new Date();
+			await expect(service.loadClaim(scope)).rejects.toThrow(ForbiddenError);
+		});
+
+		it('releases the claim if the configuration was paused before execution', async () => {
+			configurations.findForWorkflow.mockResolvedValueOnce(
+				mock<SelfHealingConfiguration>({ id: 1, enabled: false }),
+			);
+			await expect(service.loadClaim(scope)).rejects.toThrow(ForbiddenError);
+			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id);
+		});
+
+		it('closes the claim when the hosted turn cannot save its report', async () => {
+			const claim = await service.loadClaim(scope);
+			results.complete.mockRejectedValueOnce(new ConflictError('Stale baseline'));
+			await expect(claim.lifecycle.onComplete(run, controller.signal)).rejects.toThrow(
+				ConflictError,
+			);
+			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id);
+		});
+
+		it('does not investigate a different published version', async () => {
+			investigation.publishedVersionId = 'previous';
+			await expect(service.loadClaim(scope)).rejects.toThrow(ConflictError);
+		});
+
+		it('uses the stored workflow failure and saves the submitted result', async () => {
+			const claim = await service.loadClaim(scope);
+			expect(claim.input.executionId).toBe('123');
+			await claim.lifecycle.onComplete(run, controller.signal);
+			expect(results.complete).toHaveBeenCalledWith(
+				expect.objectContaining({ investigationId: 'investigation', output: run.output }),
+			);
+		});
+	});
+
 	it('uses server references and saves the result directly', async () => {
 		expect(await startAndFinish()).toEqual({
 			kind: 'investigation',

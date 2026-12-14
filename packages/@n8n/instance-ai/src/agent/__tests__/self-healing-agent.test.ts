@@ -1,7 +1,10 @@
 import {
 	Agent,
+	Memory,
 	Workspace,
 	type BuiltTool,
+	type CheckpointStore,
+	type ObservationLogObserverMemory,
 	type WorkspaceFilesystem,
 	type WorkspaceSandbox,
 } from '@n8n/agents';
@@ -209,6 +212,44 @@ describe('createSelfHealingAgent', () => {
 		expect(model.doStreamCalls).toHaveLength(5);
 		expect(JSON.stringify(model.doStreamCalls.at(-1)?.prompt)).not.toContain(
 			output.summary.slice(0, 80),
+		);
+	});
+
+	it('stores the investigation and its checkpoints in the supplied stores', async () => {
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
+		const memory = new Memory().storage('memory').build().memory as ObservationLogObserverMemory;
+		const checkpointStore = mock<CheckpointStore>();
+		const output = {
+			outcome: 'could_not_fix',
+			summary: 'No fix found',
+			report: 'No changes were made.',
+			candidateWorkflowIds: [],
+		};
+		const model = new MockLanguageModelV3({
+			doStream: [outputTurn(output), outputTurn(output, 'retry')],
+		});
+		const agent = await createSelfHealingAgent({
+			context: createContext(),
+			modelId: model,
+			verifyCandidate: vi.fn(),
+			submitInvestigation: vi
+				.fn()
+				.mockReturnValueOnce({ accepted: false, error: 'Try again.' })
+				.mockReturnValue({ accepted: true }),
+			persistence: { memory, checkpointStore },
+		});
+		const { stream } = await agent.stream('Investigate execution 42.', {
+			stepCheckpoints: true,
+			persistence: { threadId: 'internal-thread', resourceId: 'ia-self-healing:actor' },
+		});
+		await stream.pipeTo(new WritableStream());
+
+		expect(JSON.stringify(await memory.getMessages('internal-thread'))).toContain(
+			'Investigate execution 42.',
+		);
+		expect(checkpointStore.save).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({ status: 'running' }),
 		);
 	});
 
