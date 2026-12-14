@@ -201,6 +201,13 @@ export function filterFields(doc: Doc, ...path: string[]): string[] | undefined 
 	return isRecord(node.value) ? Object.keys(node.value) : undefined;
 }
 
+/** `true` when the value at `path` in the `filter` argument is `null`, or a variable not given. */
+export function filterIsNull(doc: Doc, ...path: string[]): boolean {
+	const node = filterNode(doc, path);
+	if (!node) return false;
+	return 'raw' in node ? node.raw === 'null' : node.value === null || node.value === undefined;
+}
+
 /**
  * The value at `path` in the `filter` argument: a literal, or a variable value. A literal can
  * hold a variable at any depth, so the walk goes on inside the value of that variable.
@@ -209,7 +216,7 @@ function filterNode(doc: Doc, path: string[]): { raw: string } | { value: unknow
 	let raw = filterRaw(doc);
 	if (raw === undefined) return undefined;
 	for (const [at, key] of path.entries()) {
-		if (raw.startsWith('$')) return { value: valueAt(doc.vars[raw.slice(1)], path.slice(at)) };
+		if (raw.startsWith('$')) return valueAt(doc.vars[raw.slice(1)], path.slice(at));
 		if (!raw.startsWith('{')) return undefined;
 		raw = findRawArg(raw.slice(1, -1), key);
 		if (raw === undefined) return undefined;
@@ -217,10 +224,14 @@ function filterNode(doc: Doc, path: string[]): { raw: string } | { value: unknow
 	return raw.startsWith('$') ? { value: doc.vars[raw.slice(1)] } : { raw };
 }
 
-function valueAt(value: unknown, path: string[]): unknown {
+/** The value at `path` in a variable value. `undefined` when a key on the path is missing. */
+function valueAt(value: unknown, path: string[]): { value: unknown } | undefined {
 	let current = value;
-	for (const key of path) current = isRecord(current) ? current[key] : undefined;
-	return current;
+	for (const key of path) {
+		if (!isRecord(current) || !(key in current)) return undefined;
+		current = current[key];
+	}
+	return { value: current };
 }
 
 function strValue(raw: string, vars: Record<string, unknown>, max: number): string | undefined {

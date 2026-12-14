@@ -1,5 +1,6 @@
 import type { ProviderDefinition } from '../core/provider';
 import { googleSheetsProvider } from './google-sheets';
+import { linearProvider } from './linear';
 import { slackProvider } from './slack';
 
 /**
@@ -8,6 +9,7 @@ import { slackProvider } from './slack';
  */
 export const BUILT_IN_PROVIDERS: readonly ProviderDefinition[] = [
 	googleSheetsProvider,
+	linearProvider,
 	slackProvider,
 ];
 
