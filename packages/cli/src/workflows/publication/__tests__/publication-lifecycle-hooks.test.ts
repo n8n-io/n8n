@@ -7,6 +7,7 @@ import type {
 	WorkflowHistory,
 	WorkflowHistoryRepository,
 	WorkflowPublicationOutbox,
+	WorkflowPublicationOutboxRepository,
 	WorkflowPublishHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
@@ -25,6 +26,7 @@ describe('PublicationLifecycleHooks', () => {
 	const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
 	const publishHistoryRepository = mock<WorkflowPublishHistoryRepository>();
 	const userRepository = mock<UserRepository>();
+	const outboxRepository = mock<WorkflowPublicationOutboxRepository>();
 
 	const hooks = new PublicationLifecycleHooks(
 		logger,
@@ -34,6 +36,7 @@ describe('PublicationLifecycleHooks', () => {
 		workflowHistoryRepository,
 		publishHistoryRepository,
 		userRepository,
+		outboxRepository,
 	);
 
 	const user = Object.assign(new Person(), {
@@ -83,6 +86,7 @@ describe('PublicationLifecycleHooks', () => {
 		workflowRepository.create.mockImplementation((entity) => entity as WorkflowEntity);
 		userRepository.findOne.mockResolvedValue(user);
 		externalHooks.run.mockResolvedValue(undefined);
+		outboxRepository.isRetryOfFailedUserPublish.mockResolvedValue(false);
 	});
 
 	describe('afterPublished', () => {
@@ -131,6 +135,20 @@ describe('PublicationLifecycleHooks', () => {
 				expect(externalHooks.run).not.toHaveBeenCalled();
 			},
 		);
+
+		test('runs workflow.afterActivate when a retry applies a failed user publish', async () => {
+			outboxRepository.isRetryOfFailedUserPublish.mockResolvedValue(true);
+			const retry = makeRecord({ reason: 'reconcile' });
+
+			await hooks.afterPublished(retry);
+
+			expect(outboxRepository.isRetryOfFailedUserPublish).toHaveBeenCalledWith(retry);
+			expect(externalHooks.run).toHaveBeenCalledWith('workflow.afterActivate', [
+				expect.objectContaining({ id: 'wf-1', activeVersionId: 'v-2' }),
+				workflowContext,
+				expect.objectContaining({ id: 'user-1' }),
+			]);
+		});
 
 		test('skips a system-authored version', async () => {
 			publishHistoryRepository.findLatestEvent.mockResolvedValue({ id: 10, userId: null });

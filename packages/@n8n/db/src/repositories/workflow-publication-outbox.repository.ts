@@ -1,6 +1,6 @@
 import { GlobalConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
-import { Brackets, DataSource, In } from '@n8n/typeorm';
+import { Brackets, DataSource, In, LessThan } from '@n8n/typeorm';
 import type { EntityManager } from '@n8n/typeorm';
 import { UnexpectedError } from '@n8n/errors';
 
@@ -80,6 +80,28 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 			records.push(...latest);
 		}
 		return records;
+	}
+
+	/**
+	 * Whether `record` is a retry that applied a version whose user publish
+	 * failed. Failed retries between the two are skipped. A user request or a
+	 * successful apply in between means that the failure was already resolved.
+	 */
+	async isRetryOfFailedUserPublish(record: WorkflowPublicationOutbox): Promise<boolean> {
+		const before = { workflowId: record.workflowId, id: LessThan(record.id) };
+		const previous = await this.findOne({
+			where: [
+				{ ...before, reason: WorkflowPublicationReason.Publish },
+				{ ...before, status: In([Status.Completed, Status.PartialSuccess]) },
+			],
+			order: { id: 'DESC' },
+		});
+
+		return (
+			previous?.reason === WorkflowPublicationReason.Publish &&
+			previous.status === Status.Failed &&
+			previous.publishedVersionId === record.publishedVersionId
+		);
 	}
 
 	/**

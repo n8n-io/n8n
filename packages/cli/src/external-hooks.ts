@@ -143,7 +143,8 @@ type ExternalHooksMap = {
 	 * Runs after the publication was applied, fully or partially, so the version
 	 * runs on the leader. Needs the workflow publication service, and runs on the
 	 * leader main. A failure is logged and does not change the publication status.
-	 * See `PublicationLifecycleHooks` for when it fires.
+	 * See `PublicationLifecycleHooks` for when it fires, including a retry that
+	 * applies a failed publish.
 	 */
 	'workflow.afterActivate': [
 		/** Published state: `activeVersionId`, the nodes and the connections belong to the running version. */

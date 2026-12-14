@@ -3,6 +3,7 @@ import {
 	UserRepository,
 	WorkflowHistoryRepository,
 	WorkflowPublicationOutbox,
+	WorkflowPublicationOutboxRepository,
 	WorkflowPublicationReason,
 	WorkflowPublishHistoryRepository,
 	WorkflowRepository,
@@ -19,8 +20,10 @@ import { WorkflowHookContextService } from '@/workflow-hook-context.service';
  * state instead of the requested one.
  *
  * The hooks fire for the same operations as `workflow.activate` and
- * `workflow.deactivate`: a user publish, and a user or system unpublish. They
- * do not fire for the passes that only restore a state (startup, leadership
+ * `workflow.deactivate`: a user publish, and a user or system unpublish. A
+ * user publish that failed and then went live through a retry also fires
+ * `workflow.afterActivate`, when the retry applies it. The hooks do not fire
+ * for the other passes that only restore a state (startup, leadership
  * takeover, reconcile, transfer), for system-authored versions, or for an
  * unpublish caused by archiving. A hook failure is logged; the publication
  * status stays as it is.
@@ -35,6 +38,7 @@ export class PublicationLifecycleHooks {
 		private readonly workflowHistoryRepository: WorkflowHistoryRepository,
 		private readonly publishHistoryRepository: WorkflowPublishHistoryRepository,
 		private readonly userRepository: UserRepository,
+		private readonly outboxRepository: WorkflowPublicationOutboxRepository,
 	) {
 		this.logger = this.logger.scoped('workflow-publication');
 	}
@@ -42,7 +46,12 @@ export class PublicationLifecycleHooks {
 	/** Runs `workflow.afterActivate` for a fully or partially published record. */
 	async afterPublished(record: WorkflowPublicationOutbox): Promise<void> {
 		await this.runSafely('workflow.afterActivate', record, async () => {
-			if (!isUserRequested(record)) return;
+			if (
+				!isUserRequested(record) &&
+				!(await this.outboxRepository.isRetryOfFailedUserPublish(record))
+			) {
+				return;
+			}
 
 			const publish = await this.publishHistoryRepository.findLatestEvent(
 				record.workflowId,
