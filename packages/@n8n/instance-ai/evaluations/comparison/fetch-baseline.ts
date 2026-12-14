@@ -205,8 +205,14 @@ export async function fetchBaselineBucket(
 		// add a pseudo-scenario per build-only case and skew the trial totals.
 		if (inputs.data.scenarioName === BUILD_ONLY_SCENARIO_NAME) continue;
 		// Verifier-incomplete rows carry no verdict — skip so they don't count as failed trials.
-		// A row graded by expectations counts through them only.
-		if (outputs.data.incomplete || outputs.data.expectationGraded) continue;
+		// A row graded by expectations counts through them, unless it ended
+		// before the judge: then it is a failed trial, as in the current run.
+		if (outputs.data.incomplete) continue;
+		if (
+			outputs.data.expectationGraded &&
+			(outputs.data.scenarioExpectationResults ?? []).length > 0
+		)
+			continue;
 
 		const key = scenarioUnitKey(inputs.data.testCaseFile, inputs.data.scenarioName);
 		const existing: EvaluationUnitCounts = evaluationUnits.get(key) ?? {

@@ -3,7 +3,13 @@ import { z } from 'zod';
 import type { BrowserConnection } from '../connection';
 import type { ToolDefinition } from '../types';
 import { formatCallToolResult } from '../utils';
-import { createConnectedTool, extractDomain, pageIdField, withSnapshotEnvelope } from './helpers';
+import {
+	createConnectedTool,
+	extractDomain,
+	pageIdField,
+	websiteUrlField,
+	withSnapshotEnvelope,
+} from './helpers';
 
 export const waitUntilField = z
 	.enum(['load', 'domcontentloaded', 'networkidle'])
@@ -20,7 +26,7 @@ export function createNavigationTools(connection: BrowserConnection): ToolDefini
 }
 
 const browserNavigateSchema = z.object({
-	url: z.string().describe('Full URL to navigate to'),
+	url: websiteUrlField.describe('Full http or https URL to navigate to'),
 	waitUntil: waitUntilField,
 	pageId: pageIdField,
 });

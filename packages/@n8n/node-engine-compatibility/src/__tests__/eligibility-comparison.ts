@@ -43,6 +43,8 @@ const PLAYWRIGHT_WORKFLOWS_DIR = join(
  */
 export const playwrightCorpus = [
 	'Check_manual_node_run_for_pinned_and_rundata.json',
+	'Execute_once.json',
+	'Execute_once_continue_on_fail.json',
 	'Manual_long_wait_set.json',
 	'Manual_wait_set.json',
 	'Multiple_trigger_node_rerun.json',

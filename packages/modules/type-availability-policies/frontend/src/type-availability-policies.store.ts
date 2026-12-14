@@ -1,5 +1,6 @@
 import type {
 	CredentialTypeAvailability,
+	N8nEnvFeatFlags,
 	NodeTypeAvailability,
 	SubWorkflowPolicyCheckResponse,
 } from '@n8n/api-types';
@@ -61,6 +62,17 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 		const isEnabled = computed(
 			() => settingsStore.isModuleActive(TYPE_AVAILABILITY_POLICIES_MODULE_ID) ?? false,
 		);
+
+		/**
+		 * Hides only the project policy pages. Project policies that exist still apply. Reads the flag
+		 * as `useEnvFeatureFlag` does, which a module cannot import from the editor.
+		 */
+		const isProjectPoliciesEnabled = computed(() => {
+			const flag =
+				settingsStore.settings.envFeatureFlags?.N8N_ENV_FEAT_PROJECT_POLICIES ??
+				(import.meta.env as N8nEnvFeatFlags).N8N_ENV_FEAT_PROJECT_POLICIES;
+			return isEnabled.value && flag !== 'false' && !!flag;
+		});
 
 		async function fetchForProject(projectId: string): Promise<void> {
 			if (!isEnabled.value) return;
@@ -216,6 +228,7 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 
 		return {
 			isEnabled,
+			isProjectPoliciesEnabled,
 			isLoading,
 			loadedProjectId,
 			requestedProjectId,

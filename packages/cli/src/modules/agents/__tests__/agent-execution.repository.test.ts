@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/unbound-method -- mock-based tests intentionally reference unbound methods */
 import { mockEntityManager } from '@test/mocking';
 import type { TransactionRunner } from '@n8n/db';
+import { Not } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentAttentionFlagRepository } from '../repositories/agent-attention-flag.repository';
@@ -20,6 +21,47 @@ describe('AgentExecutionRepository', () => {
 			mock<TransactionRunner>(),
 			mock<AgentAttentionFlagRepository>(),
 		);
+	});
+
+	describe('findLatestStatusesByThreadIds', () => {
+		it.each(['parsed', 'text'] as const)(
+			'reads a %s timeline and preserves null timelines',
+			async (format) => {
+				const timeline = [
+					{ type: 'reasoning', content: 'Working on the request', timestamp: 1 },
+				] satisfies NonNullable<AgentExecution['timeline']>;
+				const qb = {
+					select: vi.fn().mockReturnThis(),
+					addSelect: vi.fn().mockReturnThis(),
+					setParameter: vi.fn().mockReturnThis(),
+					where: vi.fn().mockReturnThis(),
+					andWhere: vi.fn().mockReturnThis(),
+					getRawMany: vi.fn().mockResolvedValue([
+						{
+							threadId: 'running-thread',
+							status: 'running',
+							timeline: format === 'text' ? JSON.stringify(timeline) : timeline,
+						},
+						{ threadId: 'completed-thread', status: 'success', timeline: null },
+					]),
+				};
+				vi.spyOn(repository, 'createQueryBuilder').mockReturnValue(qb as never);
+
+				const result = await repository.findLatestStatusesByThreadIds([
+					'running-thread',
+					'completed-thread',
+				]);
+
+				expect(result.get('running-thread')).toEqual({ status: 'running', timeline });
+				expect(result.get('completed-thread')).toEqual({ status: 'success', timeline: null });
+			},
+		);
+
+		it('returns no statuses without querying for an empty thread list', async () => {
+			const query = vi.spyOn(repository, 'createQueryBuilder');
+			expect(await repository.findLatestStatusesByThreadIds([])).toEqual(new Map());
+			expect(query).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('findLatestSuspendedByThreadId', () => {
@@ -42,6 +84,24 @@ describe('AgentExecutionRepository', () => {
 			const result = await repository.findLatestSuspendedByThreadId('thread-1');
 
 			expect(result).toBeNull();
+		});
+	});
+
+	describe('hasFinishedByThread', () => {
+		it('looks for an execution of the thread that is not running', async () => {
+			vi.spyOn(repository, 'exists').mockResolvedValue(true);
+
+			await expect(repository.hasFinishedByThread('thread-1')).resolves.toBe(true);
+
+			expect(repository.exists).toHaveBeenCalledWith({
+				where: { threadId: 'thread-1', status: Not('running') },
+			});
+		});
+
+		it('returns false when the thread has no finished execution', async () => {
+			vi.spyOn(repository, 'exists').mockResolvedValue(false);
+
+			await expect(repository.hasFinishedByThread('thread-1')).resolves.toBe(false);
 		});
 	});
 

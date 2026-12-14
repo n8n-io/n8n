@@ -1,18 +1,16 @@
 /**
  * Re-triggers the PR Size Limit check when a maintainer comments `/size-limit-override`.
  *
- * Finds the newest completed, non-skipped `PR Size Limit` check run on the PR's HEAD commit
- * and re-requests it so unrelated label runs cannot intercept the override.
+ * Finds the latest `PR Size Limit` check run on the PR's HEAD commit and re-requests it.
  * The re-run scans comments, finds the override, and passes — satisfying branch protection
  * without any label manipulation or status API calls.
  *
  * Exit codes:
  *   0 – Check run re-requested successfully
- *   1 – Commenter lacks permission, or no executed check run found to re-request
+ *   1 – Commenter lacks permission, or no check run found to re-request
  */
 
 import { initGithub, getEventFromGithubEventPath } from '../github-helpers.mjs';
-import { listCheckRuns, selectLatestExecutedRun } from './preserve-skipped-checks.mjs';
 
 const CHECK_NAME = 'PR Size Limit';
 
@@ -46,25 +44,26 @@ export async function run({ octokit, owner, repo, prNumber, commenter, commentId
 	});
 	const headSha = pr.head.sha;
 
-	const checkRuns = await listCheckRuns({
-		octokit,
+	const {
+		data: { check_runs },
+	} = await octokit.rest.checks.listForRef({
 		owner,
 		repo,
-		headSha,
-		checkName: CHECK_NAME,
+		ref: headSha,
+		check_name: CHECK_NAME,
+		per_page: 1,
 	});
-	const latestExecutedRun = selectLatestExecutedRun(checkRuns);
 
-	if (!latestExecutedRun) {
+	if (check_runs.length === 0) {
 		throw new Error(
-			`No executed '${CHECK_NAME}' check run found for ${headSha}. Push a new commit to trigger it.`,
+			`No '${CHECK_NAME}' check run found for ${headSha}. Push a new commit to trigger it.`,
 		);
 	}
 
 	await octokit.rest.checks.rerequestRun({
 		owner,
 		repo,
-		check_run_id: latestExecutedRun.id,
+		check_run_id: check_runs[0].id,
 	});
 
 	await octokit.rest.reactions.createForIssueComment({
@@ -74,7 +73,7 @@ export async function run({ octokit, owner, repo, prNumber, commenter, commentId
 		content: '+1',
 	});
 
-	console.log(`Re-requested '${CHECK_NAME}' check run (${latestExecutedRun.id}) for ${headSha}`);
+	console.log(`Re-requested '${CHECK_NAME}' check run (${check_runs[0].id}) for ${headSha}`);
 }
 
 export async function main() {

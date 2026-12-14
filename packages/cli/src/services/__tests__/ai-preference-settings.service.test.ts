@@ -97,6 +97,23 @@ describe('AiPreferenceSettingsService', () => {
 		});
 	});
 
+	describe('init', () => {
+		it('keeps the plan default and warns when the keep-on query fails', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			settingsRepository.findByKey.mockResolvedValue(null);
+			aiPreferenceRepository.hasAny.mockRejectedValue(new Error('db down'));
+			const service = createService();
+
+			await expect(service.init()).resolves.toBeUndefined();
+
+			expect(service.isSwitchOn).toBe(false);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to keep the preferences setting on at startup',
+				{ cause: 'db down' },
+			);
+		});
+	});
+
 	describe('reload', () => {
 		it('reads the value another main saved', async () => {
 			const service = createService();

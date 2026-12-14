@@ -5,7 +5,7 @@ import {
 	type InstanceAiSavedLogin,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { PostHogClient } from '@n8n/backend-services';
+import { EventService, PostHogClient } from '@n8n/backend-services';
 import { UserRepository } from '@n8n/db';
 import { OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -14,6 +14,7 @@ import { InstanceSettings } from 'n8n-core';
 import { tmpdir } from 'node:os';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { CredentialsOverwrites } from '@/credentials-overwrites';
 import {
 	AiGatewayBrowserUseService,
 	type AiGatewaySavedBrowserContext,
@@ -36,14 +37,6 @@ import type { SavedLoginPolicy } from './cloud-browser-saved-login-policy';
 
 const TASK_NOT_RUNNING_MESSAGE = 'This browser task is not running.';
 
-/** The country sites see a browser in for each Browserbase region, without a proxy. */
-const BROWSERBASE_REGION_COUNTRIES = new Map([
-	['us-west-2', 'US'],
-	['us-east-1', 'US'],
-	['eu-central-1', 'DE'],
-	['ap-southeast-1', 'SG'],
-]);
-
 const MAX_PAGE_EVENT_ENTRIES = 1000;
 
 /** Creates the cloud browser for a background task. Each task gets its own server. */
@@ -63,6 +56,8 @@ export class InstanceAiCloudBrowserService {
 		private readonly credentialsService: CredentialsService,
 		private readonly postHogClient: PostHogClient,
 		private readonly instanceSettings: InstanceSettings,
+		private readonly eventService: EventService,
+		private readonly credentialsOverwrites: CredentialsOverwrites,
 	) {
 		this.logger = logger.scoped('instance-ai');
 	}
@@ -135,8 +130,13 @@ export class InstanceAiCloudBrowserService {
 				secretsBuffer: createInMemorySecretsBuffer(),
 				createCredential: async (payload) =>
 					await createBrowserCredential(
-						this.userRepository,
-						this.credentialsService,
+						{
+							userRepository: this.userRepository,
+							credentialsService: this.credentialsService,
+							credentialsOverwrites: this.credentialsOverwrites,
+							eventService: this.eventService,
+							logger: this.logger,
+						},
 						userId,
 						payload,
 					),
@@ -259,15 +259,15 @@ export class InstanceAiCloudBrowserService {
 	private buildGatewaySessionProvider(): CloudBrowserSessionProvider {
 		return {
 			createSession: async ({ userId, threadId, taskId }, options) => {
-				const { id, connectUrl, region } = await this.aiGatewayBrowserUseService.createSession({
-					userId,
-					attribution: { instanceAiThreadId: threadId, instanceAiTaskId: taskId },
-					proxyCountry: options?.proxyCountry,
-					proxyCity: options?.proxyCity,
-					region: options?.regionId,
-					contextId: options?.loginProfileId,
-				});
-				const regionCountry = BROWSERBASE_REGION_COUNTRIES.get(region);
+				const { id, connectUrl, region, regionCountry } =
+					await this.aiGatewayBrowserUseService.createSession({
+						userId,
+						attribution: { instanceAiThreadId: threadId, instanceAiTaskId: taskId },
+						proxyCountry: options?.proxyCountry,
+						proxyCity: options?.proxyCity,
+						region: options?.regionId,
+						contextId: options?.loginProfileId,
+					});
 				return { id, connectUrl, regionId: region, ...(regionCountry ? { regionCountry } : {}) };
 			},
 			releaseSession: async ({ userId, threadId, taskId }, sessionId) =>

@@ -23,6 +23,7 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_execution_limit_scope | CREATE UNIQUE INDEX "IDX_execution_limit_scope" ON public.execution_limit_policy_scope_assignment USING btree (scope) |
 | PK_7fc8becc9e70569c0993e23b31a | CREATE UNIQUE INDEX "PK_7fc8becc9e70569c0993e23b31a" ON public.execution_limit_policy_scope_assignment USING btree ("policyId", scope) |
 
 ## Relations

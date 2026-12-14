@@ -38,8 +38,6 @@ export type PromoteDependencyFacts = {
 	readableWorkflowIds: ReadonlySet<string>;
 	/** Every variable of this instance. `projectId` is `null` for a global variable. */
 	variables: ReadonlyArray<{ name: string; projectId: string | null }>;
-	/** An instance Promote stops on a workflow reference that its export does not hold. */
-	stopsOnWorkflowOutsideExport: boolean;
 };
 
 export type PromoteDependencyCheck = {
@@ -58,7 +56,8 @@ type ConsumersOfRow = (
  * Lists what the promoted workflows use and the branch does not hold after the Promote, and the
  * references to something that this instance does not hold. It names the project of a dependency
  * only when that project is a team project that the user can read. References in expressions are
- * not checked.
+ * not checked. Nothing in the lists stops the Promote: the caller confirms the missing
+ * dependencies instead.
  */
 export function checkPromoteDependencies(facts: PromoteDependencyFacts): PromoteDependencyCheck {
 	const result: PromoteDependencyCheck = { missingDependencies: [], warnings: [] };
@@ -86,7 +85,7 @@ function addCredentialRows(
 	for (const row of facts.manifest.requirements?.credentials ?? []) {
 		const consumers = consumersOfRow(row.usedBy);
 		if (consumers.length === 0) continue;
-		const item = { id: row.id, name: row.name ?? row.id, blocking: false, consumers };
+		const item = { id: row.id, name: row.name ?? row.id, consumers };
 		if (!facts.existingCredentialIds.has(row.id)) {
 			result.warnings.push({ kind: 'credential', code: 'missing-on-source', ...item });
 			continue;
@@ -104,6 +103,7 @@ function addCredentialRows(
 			...item,
 			...(row.type !== undefined ? { credentialType: row.type } : {}),
 			...placement,
+			blocking: false,
 		});
 	}
 }
@@ -121,12 +121,7 @@ function addWorkflowRows(
 		if (exported.has(row.id)) continue;
 		const consumers = consumersOfRow(row.usedBy);
 		if (consumers.length === 0) continue;
-		const item = {
-			id: row.id,
-			name: row.name ?? row.id,
-			blocking: facts.stopsOnWorkflowOutsideExport,
-			consumers,
-		};
+		const item = { id: row.id, name: row.name ?? row.id, consumers };
 		const owner = facts.workflowOwners.get(row.id);
 		if (!owner) {
 			result.warnings.push({ kind: 'workflow', code: 'missing-on-source', ...item });
@@ -136,7 +131,9 @@ function addWorkflowRows(
 			onBranch: onBranch.has(row.id),
 			readable: facts.readableWorkflowIds.has(row.id),
 		});
-		if (placement) result.missingDependencies.push({ kind: 'workflow', ...item, ...placement });
+		if (placement) {
+			result.missingDependencies.push({ kind: 'workflow', ...item, ...placement, blocking: false });
+		}
 	}
 }
 
@@ -157,13 +154,7 @@ function addVariableRows(
 				!defined.has(variableKey(name, projectId)) && !defined.has(variableKey(name, null)),
 		);
 		if (consumers.length === 0) continue;
-		result.warnings.push({
-			kind: 'variable',
-			code: 'missing-on-source',
-			name,
-			blocking: false,
-			consumers,
-		});
+		result.warnings.push({ kind: 'variable', code: 'missing-on-source', name, consumers });
 	}
 }
 

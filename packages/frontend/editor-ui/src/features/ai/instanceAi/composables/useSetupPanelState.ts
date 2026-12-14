@@ -202,5 +202,7 @@ export function useSetupPanelState(options: {
 		refreshWorkflow: derivation.refreshWorkflow,
 		isItemDone: derivation.isItemDone,
 		isCredentialConfigured: derivation.isCredentialConfigured,
+		getUsableCredentialsByType: derivation.getUsableCredentialsByType,
+		getUsableCredential: derivation.getUsableCredential,
 	};
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useSSOStore } from '@/features/settings/sso/sso.store';
 import { useToast } from '@n8n/composables/useToast';

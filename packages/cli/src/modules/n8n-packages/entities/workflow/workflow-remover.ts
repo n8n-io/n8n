@@ -53,8 +53,8 @@ export class WorkflowRemover {
 			return nothingToRemove;
 		}
 
-		// Archived rows load too: reconciliation treats them as already removed, so they are never
-		// candidates — but a folder holding one is still occupied and must survive folder removal.
+		// Load archived rows too: `hard-delete` removes them, while `archive` keeps them and leaves
+		// their folders occupied for folder removal.
 		const placements = await this.workflowFinderService.findOwnedWorkflowPlacementsInProject(
 			context.projectId,
 			{ includeArchived: true },
@@ -238,12 +238,13 @@ function candidatesFor(
 	const retained = retainedWorkflowIds(request);
 	const packageFolderIds = new Set(request.packageFolderIds);
 	const isGitPull = request.importSource === 'git-pull';
+	const includeArchived = request.deletionPolicy === OverwriteDeletionPolicy.HardDelete;
 
 	return placements
 		.filter(
 			({ id, parentFolderId, isArchived }) =>
-				// Already archived means already removed.
-				!isArchived &&
+				// An archived workflow is already removed under `archive`, but not under `hard-delete`.
+				(includeArchived || !isArchived) &&
 				!retained.has(id) &&
 				(isGitPull || parentFolderId === null || packageFolderIds.has(parentFolderId)),
 		)

@@ -1,10 +1,12 @@
 import * as fs from 'fs';
+import type * as net from 'net';
 import * as path from 'path';
 import * as readline from 'readline';
 import * as tls from 'tls';
 
 export class TlsSyslogServer {
 	private server: tls.Server | null = null;
+	private sockets = new Set<net.Socket>();
 	private messages: string[] = [];
 	port: number = 0;
 
@@ -21,6 +23,13 @@ export class TlsSyslogServer {
 				});
 			});
 
+			this.server.on('connection', (socket) => {
+				this.sockets.add(socket);
+				socket.once('close', () => {
+					this.sockets.delete(socket);
+				});
+			});
+
 			this.server.listen(0, () => {
 				const address = this.server!.address();
 				this.port = address && typeof address === 'object' ? address.port : 0;
@@ -31,9 +40,20 @@ export class TlsSyslogServer {
 	}
 
 	async stop(): Promise<void> {
-		return await new Promise((resolve) => {
-			this.server?.close();
-			resolve();
+		const server = this.server;
+		if (!server) return;
+
+		this.server = null;
+
+		await new Promise<void>((resolve) => {
+			server.close(() => {
+				resolve();
+			});
+
+			for (const socket of this.sockets) {
+				socket.destroy();
+			}
+			this.sockets.clear();
 		});
 	}
 

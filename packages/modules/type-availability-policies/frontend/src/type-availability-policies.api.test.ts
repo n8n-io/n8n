@@ -10,9 +10,15 @@ import {
 	fetchInstancePolicy,
 	fetchNodeTypeSummaries,
 	fetchNodeTypeUsage,
+	fetchProjectAccess,
 	fetchProjectPolicies,
 	fetchProjectPolicyByKind,
+	fetchProjectTypeUsage,
+	fetchProjectPolicy,
+	fetchTypeProjectAccess,
+	fetchTypeProjectPolicies,
 	setInstanceTypeAccess,
+	setProjectTypeAccess,
 } from './type-availability-policies.api';
 
 const { makeRestApiRequest, get } = vi.hoisted(() => ({
@@ -59,6 +65,19 @@ describe('instance policy requests', () => {
 			expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'PATCH', endpoint, body);
 		},
 	);
+
+	it('asks a save for the uninstalled community nodes in the query', async () => {
+		const body = { changes: [{ type: 'a', access: 'deny' as const }], version: 3 };
+
+		await setInstanceTypeAccess(context, 'node', body, { includeUninstalledCommunityTypes: true });
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'PATCH',
+			'/node-type-policies/instance/access?includeUninstalledCommunityTypes=true',
+			body,
+		);
+	});
 });
 
 describe('project policy requests', () => {
@@ -118,6 +137,73 @@ describe('project policy requests', () => {
 	});
 });
 
+describe('project access requests', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it.each([
+		['node', 'node-type-policies'],
+		['credential', 'credential-type-policies'],
+	] as const)('reads the %s policy of one project', async (kind, route) => {
+		await fetchProjectPolicy(context, 'project-1', kind);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			`/projects/project-1/${route}/project`,
+		);
+	});
+
+	it.each([
+		['node', 'node-type-policies'],
+		['credential', 'credential-type-policies'],
+	] as const)(
+		'reads the %s access list of one project from the access route',
+		async (kind, route) => {
+			await fetchProjectAccess(context, kind, 'project-1');
+
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				context,
+				'GET',
+				`/projects/project-1/${route}/project/access`,
+			);
+		},
+	);
+
+	it.each([
+		['node', 'node-type-policies'],
+		['credential', 'credential-type-policies'],
+	] as const)('reads the %s usage of one project from the usage route', async (kind, route) => {
+		await fetchProjectTypeUsage(context, kind, 'project-1');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			`/projects/project-1/${route}/usage`,
+		);
+	});
+
+	it.each([
+		['node', 'node-type-policies'],
+		['credential', 'credential-type-policies'],
+	] as const)(
+		'sends the changes of a %s type to the access route of the project',
+		async (kind, route) => {
+			const body = { changes: [{ type: 'slackApi', access: 'inherit' as const }], version: 3 };
+
+			await setProjectTypeAccess(context, kind, 'project-1', body);
+
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				context,
+				'PATCH',
+				`/projects/project-1/${route}/project/access`,
+				body,
+			);
+		},
+	);
+});
+
 describe('instance access requests', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -145,6 +231,17 @@ describe('instance access requests', () => {
 		);
 	});
 
+	it.each([
+		['node', '/node-type-policies/project-access'],
+		['credential', '/credential-type-policies/project-access'],
+	] as const)('reads the project access of one %s type by name', async (kind, path) => {
+		await fetchTypeProjectAccess(context, kind, 'n8n-nodes-base.notionTrigger');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', path, {
+			name: 'n8n-nodes-base.notionTrigger',
+		});
+	});
+
 	it('reads the credential type usage from the usage route', async () => {
 		await fetchCredentialTypeUsage(context);
 
@@ -159,6 +256,24 @@ describe('instance access requests', () => {
 		await fetchNodeTypeUsage(context);
 
 		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', '/node-type-policies/usage');
+	});
+
+	it('reads the project lists of each kind from the projects route', async () => {
+		await fetchTypeProjectPolicies(context, 'node');
+		await fetchTypeProjectPolicies(context, 'credential');
+
+		expect(makeRestApiRequest).toHaveBeenNthCalledWith(
+			1,
+			context,
+			'GET',
+			'/node-type-policies/projects',
+		);
+		expect(makeRestApiRequest).toHaveBeenNthCalledWith(
+			2,
+			context,
+			'GET',
+			'/credential-type-policies/projects',
+		);
 	});
 
 	it('reads the name, icon and parents of each credential type and skips malformed entries', async () => {

@@ -288,22 +288,20 @@
 				visibility: visible;
 			}
 
-			{{#if hasAuthenticatedSubmitter}}
-				/* Form-level error above Submit. Unlike .error-hidden it must not reserve
-				   space while empty, or every form gets a permanent gap above Submit. */
-				#submit-error {
-					display: none;
-					color: var(--color-error);
-					text-align: left;
-					font-size: var(--font-size-error);
-					padding-top: 6px;
-					padding-bottom: 9px;
-				}
+			/* Form-level error above Submit. Unlike .error-hidden it must not reserve
+			   space while empty, or every form gets a permanent gap above Submit. */
+			#submit-error {
+				display: none;
+				color: var(--color-error);
+				text-align: left;
+				font-size: var(--font-size-error);
+				padding-top: 6px;
+				padding-bottom: 9px;
+			}
 
-				#submit-error.error-show {
-					display: block;
-				}
-			{{/if}}
+			#submit-error.error-show {
+				display: block;
+			}
 
 			/* multiselect ----------------------------------- */
 			.multiselect {
@@ -655,7 +653,7 @@
 						{{/each}}
 					</div>
 
-					{{#if hasAuthenticatedSubmitter}}<p id='submit-error'></p>{{/if}}
+					<p id='submit-error'></p>
 
 					<button id='submit-btn' type='submit' {{#if shellInner}}disabled title='Connect the required accounts first'{{/if}}>
 						<span><svg
@@ -705,6 +703,7 @@
 					<a id='redirectUrl' href='{{redirectUrl}}' style='display: none;'></a>
 				{{/if}}
 				<input id="useResponseData" style="display: none;" value={{useResponseData}} />
+				<input id="maxFormDataSize" style="display: none;" value="{{maxFormDataSize}}" />
 			</section>
 		</div>
 		<script>
@@ -864,6 +863,73 @@
 				});
 			});
 
+			function getMaxFormDataSizeMb() {
+				const raw = document.getElementById('maxFormDataSize')?.value;
+				const parsed = Number(raw);
+				return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+			}
+
+			function formatFileSizeMb(bytes) {
+				const mb = bytes / (1024 * 1024);
+				if (mb < 0.1) return '<0.1 MB';
+				return mb >= 10 ? Math.round(mb) + ' MB' : (Math.round(mb * 10) / 10) + ' MB';
+			}
+
+			function getTotalSelectedFileBytes() {
+				let totalBytes = 0;
+				form.querySelectorAll('input[type="file"]').forEach((field) => {
+					if (field.files) {
+						for (const file of field.files) {
+							totalBytes += file.size;
+						}
+					}
+				});
+				return totalBytes;
+			}
+
+			function getTooLargeMessage(maxMb, totalBytes) {
+				if (maxMb && totalBytes) {
+					if (totalBytes > maxMb * 1024 * 1024) {
+						return `The selected files are too large (${formatFileSizeMb(totalBytes)} total, maximum ${maxMb} MB). Remove or compress some files and try again.`;
+					}
+					return `The selected files (${formatFileSizeMb(totalBytes)} total) exceed the server's upload limit. Remove or compress some files and try again.`;
+				}
+				if (maxMb) {
+					return `The uploaded files exceed the ${maxMb} MB limit. Remove or compress some files and try again.`;
+				}
+				return 'The uploaded files are too large. Remove or compress some files and try again.';
+			}
+
+			function showSubmitError(message) {
+				const submitError = document.querySelector('#submit-error');
+				if (submitError) {
+					updateError(submitError, 'add', message);
+				}
+				const btn = document.querySelector('#submit-btn');
+				if (btn) {
+					btn.style.cursor = '';
+					const spinner = btn.querySelector('span');
+					if (spinner) spinner.style.display = '';
+					// Inside the hosting shell, keep the button disabled if the shell's connect
+					// panel has not marked the required accounts ready yet.
+					if (!btn.hasAttribute('title')) {
+						btn.disabled = false;
+					}
+				}
+			}
+
+			function validateTotalFileSize() {
+				const maxMb = getMaxFormDataSizeMb();
+				if (!maxMb) return true;
+
+				const totalBytes = getTotalSelectedFileBytes();
+				if (totalBytes > maxMb * 1024 * 1024) {
+					showSubmitError(getTooLargeMessage(maxMb, totalBytes));
+					return false;
+				}
+				return true;
+			}
+
 			document.querySelectorAll('input[type="file"]').forEach(fileInput => {
 				const clearButton = fileInput.nextElementSibling;
 				let previousFiles = [];
@@ -882,6 +948,10 @@
 							clearButton.style.display = 'inline-block';
 						}
 					}
+
+					if (validateTotalFileSize()) {
+						updateError(document.querySelector('#submit-error'), 'remove');
+					}
 				});
 
 				clearButton.addEventListener('click', (event) => {
@@ -889,6 +959,9 @@
 					fileInput.value = '';
 					previousFiles = [];
 					clearButton.style.display = 'none';
+					if (validateTotalFileSize()) {
+						updateError(document.querySelector('#submit-error'), 'remove');
+					}
 				});
 			});
 
@@ -989,21 +1062,19 @@
 					}
 
 					if (text === "null") {
-						form.style.display = 'none';
-						document.querySelector('#submitted-form').style.display = 'block';
-						document.querySelector('#submitted-header').textContent = 'Could not get execution status';
-						document.querySelector('#submitted-content').textContent =
-							'Make sure "Save successful production executions" is enabled in your workflow settings';
+						showFormError(
+							'Could not get execution status',
+							'Make sure "Save successful production executions" is enabled in your workflow settings',
+						);
 						clearTimeout(timeoutId);
 						return;
 					}
 
 					if(["canceled", "crashed", "error" ].includes(text)) {
-						form.style.display = 'none';
-						document.querySelector('#submitted-form').style.display = 'block';
-						document.querySelector('#submitted-header').textContent = 'Problem submitting response';
-						document.querySelector('#submitted-content').textContent =
-							'Please try again or contact support if the problem persists';
+						showFormError(
+							'Problem submitting response',
+							'Please try again or contact support if the problem persists',
+						);
 						clearTimeout(timeoutId);
 						return;
 					}
@@ -1014,6 +1085,19 @@
 					console.error("Error fetching data:", error);
 				}
 			};
+
+			function showFormError(header, message) {
+				form.style.display = 'none';
+				document.querySelector('#submitted-form').style.display = 'block';
+				document.querySelector('#submitted-header').textContent = header;
+				let content = document.querySelector('#submitted-content');
+				if (!content) {
+					content = document.createElement('p');
+					content.id = 'submitted-content';
+					document.querySelector('#submitted-form .form-header').appendChild(content);
+				}
+				content.textContent = message;
+			}
 
 			form.addEventListener('submit', (e) => {
 				const valid = [];
@@ -1041,6 +1125,12 @@
 				});
 
 				if (valid.every((v) => v)) {
+					updateError(document.querySelector('#submit-error'), 'remove');
+
+					if (!validateTotalFileSize()) {
+						return;
+					}
+
 					var formData = new FormData();
 
 					for (const filed of form.elements) {
@@ -1059,7 +1149,6 @@
  						const selectedValues = getSelectedValues(multiselect);
  						formData.append(multiselect.id, JSON.stringify(selectedValues));
  					});
-					{{#if hasAuthenticatedSubmitter}}updateError(document.querySelector('#submit-error'), 'remove');{{/if}}
 					document.querySelector('#submit-btn').disabled = true;
 					document.querySelector('#submit-btn').style.cursor = 'not-allowed';
 					document.querySelector('#submit-btn span').style.display = 'inline-block';
@@ -1078,6 +1167,8 @@
 						headers['x-auth-token'] = authToken;
 					}
 
+					let keepFormOpen = false;
+
 					fetch(postUrl, {
 						method: 'POST',
 						body: formData,
@@ -1095,10 +1186,33 @@
 									const gate = await response.clone().json().catch(() => null);
 									if (gate && gate.status === 'credential_connections_required') {
 										handleCredentialGate(gate.credentials);
+										keepFormOpen = true;
 										return;
 									}
 								}
 							{{/if}}
+
+							if (response.status === 403 || response.status === 429 || response.status === 503) {
+								const errorBody = await response.clone().json().catch(() => null);
+								if (
+									errorBody?.meta?.code === 'policy_refusal' &&
+									typeof errorBody.message === 'string' &&
+									errorBody.message
+								) {
+									showFormError('Problem submitting response', errorBody.message);
+									clearTimeout(timeoutId);
+									interval = 0;
+									return;
+								}
+							}
+
+							// Handle 413 before useResponseData paints the JSON error body over the page,
+							// and keep the submitter on the form so they can replace the files.
+							if (response.status === 413) {
+								showSubmitError(getTooLargeMessage(getMaxFormDataSizeMb(), getTotalSelectedFileBytes()));
+								keepFormOpen = true;
+								return;
+							}
 
 							const useResponseData = document.getElementById("useResponseData").value;
 
@@ -1163,27 +1277,36 @@
 									document.querySelector('#submitted-form').style.display = 'block';
 								}
 							} else {
-								form.style.display = 'none';
-								document.querySelector('#submitted-form').style.display = 'block';
-								document.querySelector('#submitted-header').textContent = 'Problem submitting response';
-								document.querySelector('#submitted-content').textContent =
-									response.status === 413
-										? 'The files you are trying to upload are too large. Please reduce the total size and try again.'
-										: 'Please try again or contact support if the problem persists';
+								showFormError(
+									'Problem submitting response',
+									'Please try again or contact support if the problem persists',
+								);
 							}
 
 							return;
 						})
 						.catch(function (error) {
 							console.error('Error:', error);
-							form.style.display = 'none';
-							document.querySelector('#submitted-form').style.display = 'block';
-							document.querySelector('#submitted-header').textContent = 'Problem submitting response';
-							document.querySelector('#submitted-content').textContent =
-								'The form could not be submitted. Please check your connection and try again, or contact support if the problem persists.';
+							const totalFileBytes = getTotalSelectedFileBytes();
+							if (totalFileBytes > 0) {
+								const maxMb = getMaxFormDataSizeMb();
+								const sizeHint =
+									maxMb && totalFileBytes > maxMb * 1024 * 1024
+										? ` Try removing or compressing files (maximum ${maxMb} MB) and check your connection.`
+										: ' Try removing or compressing files and check your connection.';
+								showSubmitError(
+									`The form couldn't be submitted. The uploaded files (${formatFileSizeMb(totalFileBytes)} total) may exceed the server's upload limit.${sizeHint}`,
+								);
+								keepFormOpen = true;
+								return;
+							}
+							showFormError(
+								'Problem submitting response',
+								'The form could not be submitted. Please check your connection and try again, or contact support if the problem persists.',
+							);
 						})
 						.finally(() => {
-							if (window.location.href.includes('form-waiting')) {
+							if (!keepFormOpen && window.location.href.includes('form-waiting')) {
 								clearTimeout(timeoutId);
 								timeoutId = setTimeout(checkExecutionStatus, interval);
 							}

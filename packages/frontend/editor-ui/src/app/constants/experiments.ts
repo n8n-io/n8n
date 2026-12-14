@@ -6,7 +6,10 @@ import {
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG,
 	INSTANCE_AI_SETUP_PANEL_FLAG,
+	RECOMMENDED_SKILLS_FLAG,
+	RECOMMENDED_SKILLS_VARIANTS,
 	WORKFLOWS_IN_SKILLS_FLAG,
+	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
 } from '@n8n/api-types';
 
 function createExperiment<
@@ -194,6 +197,7 @@ export const AGENTS_N8N_CHAT_EXPERIMENT = createExperiment(AGENTS_N8N_CHAT_FLAG,
 	control: 'control',
 	variantA: 'variant-a',
 	variantB: 'variant-b',
+	variantC: 'variant-c',
 });
 
 /**
@@ -210,7 +214,10 @@ export const PREFERENCES_EMPTY_STATE_EXPERIMENT = createExperiment('127_preferen
 	assistant: 'assistant',
 });
 
-export const RECOMMENDED_SKILLS_EXPERIMENT = createExperiment('143_recommended_skills');
+export const RECOMMENDED_SKILLS_EXPERIMENT = createExperiment(
+	RECOMMENDED_SKILLS_FLAG,
+	RECOMMENDED_SKILLS_VARIANTS,
+);
 
 /** Boolean flag. It gates the node version picker in the node settings. */
 export const NODE_VERSION_PICKER_EXPERIMENT = createExperiment('154_node_version_picker');
@@ -224,38 +231,14 @@ export const MCP_PREFERENCES_ENTRY_POINTS_EXPERIMENT = createExperiment(
 	},
 );
 
-export const TEST_BUTTON_PRIMARY_COLOR_EXPERIMENT = createExperiment(
-	'148_test_button_primary_color',
-);
-
 export const AGENTS_INVOCATION_STEP_EXPERIMENT = createExperiment('153_agents_invocation_step');
 
 export const AGENT_TEST_SCENARIOS_EXPERIMENT = createExperiment('156_agent_test_scenarios');
-export const AGENT_BUILDER_EXPERIMENT_COHORT = createExperiment(
-	'133_agent_builder_experiment_cohort',
-	{
-		outside: 'outside',
-		chatWidth: 'chat-width',
-		testToggle: 'test-toggle',
-	},
-);
-export const AGENT_BUILDER_CHAT_WIDTH_EXPERIMENT = createExperiment(
-	'134_agent_builder_chat_width',
-	{
-		control: 'control',
-		wide: 'wide',
-	},
-);
-export const AGENT_BUILDER_TEST_TOGGLE_EXPERIMENT = createExperiment(
-	'135_agent_builder_test_toggle',
-	{
-		control: 'control',
-		wide: 'toggle-wide',
-		current: 'toggle-current',
-	},
-);
 
 export const AGENT_SETUP_HEADER_EXPERIMENT = createExperiment('136_agent_setup_header');
+export const AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT = createExperiment(
+	'162_agent_builder_full_width_ai_panel',
+);
 /** A/B test. The `variant` arm shows agent triggers first and restyles the trigger section. */
 export const AGENT_TRIGGER_REDESIGN_EXPERIMENT = createExperiment('143_agent_trigger_redesign');
 /** A/B test. The `variant` arm groups tools, sub-agents, and skills as sub-sections of Capabilities. */
@@ -269,13 +252,58 @@ export const CUSTOM_MCP_SERVERS_EXPERIMENT = createExperiment(CUSTOM_MCP_SERVERS
 	test: CUSTOM_MCP_SERVERS_FLAG_VARIANT,
 });
 
+// Experiment cleanup (157_new_cloud_onboarding_tracks)
+/**
+ * Splits new Cloud traffic into two tracks, one per onboarding experiment, so
+ * their controls never mix. Each experiment flag depends on its own track.
+ * n8n Cloud evaluates it at signup and saves the track on the Cloud account.
+ * It assigns no treatment, so it is not in EXPERIMENTS_TO_TRACK.
+ */
+// The key and variants match the shared PostHog flag. The other track runs
+// 162_onboarding_builds_prompt.
+export const NEW_CLOUD_ONBOARDING_TRACKS = createExperiment('157_new_cloud_onboarding_tracks', {
+	buildManually: 'build-manually',
+	assistantPrompt: 'onboarding_builds_prompt',
+});
+// EOF Experiment cleanup
+
+// Experiment cleanup (158_build_manually_by_default)
+/**
+ * n8n Cloud assigns the arm at signup and saves it on the Cloud account. The
+ * experiment store reads it and tracks participation, so it is not in
+ * EXPERIMENTS_TO_TRACK.
+ */
+export const BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT = createExperiment(
+	'158_build_manually_by_default',
+	{
+		control: 'control',
+		canvas: 'canvas',
+		canvasComposer: 'canvas-composer',
+	},
+);
+// EOF Experiment cleanup
+
+// Experiment cleanup (162_onboarding_builds_prompt)
+// Cloud assigns participation at signup. The editor only reports the treatment handoff.
+export const ONBOARDING_BUILDS_PROMPT_EXPERIMENT = createExperiment('162_onboarding_builds_prompt');
+// EOF Experiment cleanup
+
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
+	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
+	{
+		control: 'control',
+		variant: 'variant',
+	},
+);
+// EOF Experiment cleanup
+
 export const EXPERIMENTS_TO_TRACK = [
 	AGENT_SETUP_HEADER_EXPERIMENT.name,
+	AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
 	AGENT_CAPABILITIES_SUBSECTIONS_EXPERIMENT.name,
 	CUSTOM_MCP_SERVERS_EXPERIMENT.name,
-	AGENT_BUILDER_CHAT_WIDTH_EXPERIMENT.name,
-	AGENT_BUILDER_TEST_TOGGLE_EXPERIMENT.name,
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	MCP_DISCOVERY_EXPERIMENT.name,
 	// EOF Experiment cleanup
@@ -326,7 +354,9 @@ export const EXPERIMENTS_TO_TRACK = [
 	AGENTS_LIST_EMPTY_STATE_TEMPLATES_EXPERIMENT.name,
 	AGENTS_N8N_CHAT_EXPERIMENT.name,
 	QUICKJS_EXPRESSION_SHADOW_EXPERIMENT.name,
-	TEST_BUTTON_PRIMARY_COLOR_EXPERIMENT.name,
 	AGENTS_INVOCATION_STEP_EXPERIMENT.name,
 	AGENT_TEST_SCENARIOS_EXPERIMENT.name,
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name,
+	// EOF Experiment cleanup
 ];

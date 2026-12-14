@@ -42,6 +42,11 @@ export class OAuthGrantRepository extends BaseRepository<User> {
 		}
 	}
 
+	/** Reads without a lock. A grant must rely on `lockUserForGrant` in its transaction. */
+	async isActiveUser(userId: string, ctx: OperationContext): Promise<boolean> {
+		return await this.managerFor(ctx).existsBy(User, { id: userId, disabled: false });
+	}
+
 	async lockUserForGrant(userId: string, ctx: OperationContext): Promise<User | null> {
 		return await this.findLockedUser(this.managerFor(ctx), userId);
 	}
