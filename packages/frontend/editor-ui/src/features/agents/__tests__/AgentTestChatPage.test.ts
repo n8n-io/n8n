@@ -9,6 +9,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AgentTestChatPage from '@/features/agents/components/AgentTestChatPage.vue';
 
+vi.mock('@/app/stores/posthog.store', () => ({
+	usePostHog: () => ({ isFeatureEnabled: () => false }),
+}));
+
 function makeLocalConfig(overrides: Partial<AgentJsonConfig> = {}): AgentJsonConfig {
 	return {
 		name: 'Support Triage',
@@ -135,10 +139,15 @@ describe('AgentTestChatPage', () => {
 	it('sends an explicit initialPrompt when provided', async () => {
 		mountPage({
 			showTestScenarios: true,
-			initialPrompt: 'Run scheduled check',
+			initialPrompt: { text: 'Run scheduled check' },
 		});
 		await flushPromises();
 
-		expect(sendMessageFromOutsideMock).toHaveBeenCalledWith('Run scheduled check');
+		expect(sendMessageFromOutsideMock).toHaveBeenCalledWith(
+			'Run scheduled check',
+			undefined,
+			undefined,
+			undefined,
+		);
 	});
 });

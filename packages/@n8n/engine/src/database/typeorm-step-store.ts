@@ -10,7 +10,7 @@ import {
 import { WorkflowStepExecution, WorkflowStepRound } from './entities';
 import { generateId } from './generate-id';
 import { KEEP_UPDATED_AT } from './keep-updated-at';
-import { UnexpectedError } from '../common';
+import { UnexpectedError, type JsonValue } from '../common';
 import {
 	ANNOUNCED_STEP_STATUSES,
 	SETTLED_STEP_STATUSES,
@@ -38,7 +38,9 @@ import {
 	StepNotFoundError,
 	type DueStep,
 	type GraphStepRecord,
+	type NewSpawnedSteps,
 	type NewStepRecord,
+	type RoundRecord,
 	type StaleQueuedStep,
 	type StaleRunningStep,
 	type StaleSettledStep,
@@ -187,6 +189,8 @@ export class TypeOrmStepStore implements StepStore {
 			await manager.query('SELECT id FROM workflow_execution WHERE id = $1 FOR SHARE', [
 				executionId,
 			]);
+			// TODO: CET-1428 removes this check, so that only the execution row
+			// decides whether the execution is live.
 			// A failed spawned step is an outcome of its declaring step,
 			// not a failure of the execution, so it does not stop planning.
 			const [failed] = await manager.query<Array<{ id: string }>>(
@@ -410,6 +414,85 @@ export class TypeOrmStepStore implements StepStore {
 
 	async hasRounds(id: string): Promise<boolean> {
 		return await this.repo.manager.exists(WorkflowStepRound, { where: { stepId: id } });
+	}
+
+	async loadRound(stepId: string, round: number): Promise<RoundRecord | null> {
+		// NOTE: no `select`: its type exceeds TypeScript's instantiation depth on the
+		// recursive JSON column types, as in `loadStep`.
+		const row = await this.repo.manager.findOne(WorkflowStepRound, { where: { stepId, round } });
+		return row ? { actions: row.actions, payload: row.payload } : null;
+	}
+
+	async loadAction(stepId: string, round: number, position: number): Promise<JsonValue | null> {
+		// `->` on a jsonb array reads one element, so a spawned step does not load
+		// the actions of the other spawned steps or the payload. A negative index
+		// counts from the end in Postgres, so it is refused first.
+		if (position < 0) return null;
+		const [row] = await this.repo.manager.query<Array<{ action: JsonValue | null }>>(
+			`SELECT actions -> $3::int AS action FROM workflow_step_round
+			 WHERE step_id = $1 AND round = $2`,
+			[stepId, round, position],
+		);
+		return row?.action ?? null;
+	}
+
+	async createSpawnedSteps({
+		executionId,
+		declaringStepId,
+		iteration,
+		round,
+		nodeIds,
+	}: NewSpawnedSteps): Promise<Array<{ id: string; position: number }>> {
+		if (nodeIds.length === 0) return [];
+
+		// The execution-row lock orders the insert with the write that ends the
+		// execution, as in `createGraphSteps`. Rows that land first are cancelled by
+		// `cancelPendingSteps`, which runs after the end.
+		return await this.repo.manager.transaction(async (manager) => {
+			const [execution] = await manager.query<Array<{ status: ExecutionStatus }>>(
+				'SELECT status FROM workflow_execution WHERE id = $1 FOR SHARE',
+				[executionId],
+			);
+			if (!execution || !isLiveExecutionStatus(execution.status)) return [];
+
+			// TODO: CET-1428 removes this check, so that only the execution row
+			// decides whether the execution is live.
+			const [failed] = await manager.query<Array<{ id: string }>>(
+				`SELECT id FROM workflow_step_execution
+				 WHERE execution_id = $1 AND status = 'failed' AND kind = 'graph'
+				 LIMIT 1`,
+				[executionId],
+			);
+			if (failed) return [];
+
+			const staleAfter = this.staleAfterFor('queued');
+			const rows = nodeIds.map((nodeId, position) => ({
+				id: generateId(),
+				executionId,
+				nodeId,
+				iteration,
+				kind: 'spawned' as const,
+				declaringStepId,
+				round,
+				position,
+				status: 'queued' as const,
+				staleAfter,
+			}));
+
+			// `orIgnore` skips a step that an earlier call already created.
+			const result = await manager
+				.createQueryBuilder()
+				.insert()
+				.into(WorkflowStepExecution)
+				.values(rows)
+				.orIgnore()
+				.returning(['id', 'position'])
+				.execute();
+
+			return (result.raw as Array<{ id: string; position: number }>)
+				.map(({ id, position }) => ({ id, position }))
+				.sort((a, b) => a.position - b.position);
+		});
 	}
 
 	async resumeStep(id: string, resumeCause: ResumeCause): Promise<boolean> {

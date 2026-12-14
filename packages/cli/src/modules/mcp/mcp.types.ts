@@ -111,6 +111,7 @@ export type SearchWorkflowsParams = {
 	sortBy?: SearchWorkflowsSortBy;
 	folderId?: string;
 	includeSubfolders?: boolean;
+	availableInMCP?: boolean;
 };
 
 export type SearchWorkflowsItem = {

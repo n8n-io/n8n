@@ -66,10 +66,15 @@ const promotionCredentialDataValueSchema: z.ZodType<PromotionCredentialDataValue
 			type: 'array',
 			items: promotionCredentialDataValueRef,
 		}),
-		z.record(z.lazy(() => promotionCredentialDataValueSchema)).openapi({
-			type: 'object',
-			additionalProperties: promotionCredentialDataValueRef,
-		}),
+		z
+			.record(
+				z.string(),
+				z.lazy(() => promotionCredentialDataValueSchema),
+			)
+			.openapi({
+				type: 'object',
+				additionalProperties: promotionCredentialDataValueRef,
+			}),
 	])
 	.openapi(dataValueComponentName, {
 		description:
@@ -78,7 +83,7 @@ const promotionCredentialDataValueSchema: z.ZodType<PromotionCredentialDataValue
 	});
 
 export const promotionCredentialExpressionDataSchema = z
-	.record(promotionCredentialDataValueSchema)
+	.record(z.string(), promotionCredentialDataValueSchema)
 	.openapi({
 		description: 'Credential expressions.',
 	});
@@ -377,12 +382,9 @@ export const promotionDependencyWarningSchema = z
 	})
 	.openapi('PromotionDependencyWarning');
 
-/** What an Apply reports without stopping. A `missing-on-source` warning needs no confirmation. */
+/** What an Apply reports without stopping. */
 export const promotionApplyWarningSchema = z
-	.discriminatedUnion('code', [
-		promotionVariableShadowedWarningSchema,
-		promotionDependencyWarningSchema,
-	])
+	.discriminatedUnion('code', [promotionVariableShadowedWarningSchema])
 	.openapi('PromotionApplyWarning');
 
 /**

@@ -45,7 +45,7 @@ describe('ExecutionLimitPolicyCheck with a database', () => {
 		const licenseState = mock<LicenseState>();
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
 		const check = new ExecutionLimitPolicyCheck(
-			Container.get(ExecutionLimitsService),
+			Container.get(ExecutionLimitsSnapshot),
 			Container.get(ExecutionUsageService),
 			licenseState,
 			Container.get(Logger),

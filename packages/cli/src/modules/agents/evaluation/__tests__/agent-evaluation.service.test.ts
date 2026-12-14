@@ -1,4 +1,4 @@
-import type { Agent as RuntimeAgent } from '@n8n/agents';
+import type { Agent as RuntimeAgent, ExecutionOptions, RunOptions } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
@@ -46,6 +46,17 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 	const reconstruction = mock<Dependencies[4]>();
 	const credentials = mock<Dependencies[5]>();
 	const memoryReader = mock<Dependencies[6]>();
+	const threads = mock<Dependencies[7]>();
+	const txRunner = mock<Dependencies[8]>();
+	const backgroundJobs = mock<Dependencies[9]>();
+	const backgroundJobRepository = mock<Dependencies[10]>();
+	const chatAttachments = mock<Dependencies[11]>();
+	const executionLogs = mock<Dependencies[12]>();
+	const txCtx = { transaction: mock() } as unknown as Parameters<
+		Parameters<Dependencies[8]['run']>[1]
+	>[0];
+	txRunner.run.mockImplementation(async (_ctx, fn) => await fn(txCtx));
+	threads.findByParentThreadId.mockResolvedValue([]);
 	const saved = Object.assign(new Agent(), {
 		id: 'agent-1',
 		projectId: 'proj-1',
@@ -65,6 +76,12 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 			reconstruction,
 			credentials,
 			memoryReader,
+			threads,
+			txRunner,
+			backgroundJobs,
+			backgroundJobRepository,
+			chatAttachments,
+			executionLogs,
 		),
 		settings,
 		executions,
@@ -73,6 +90,13 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 		reconstruction,
 		credentials,
 		memoryReader,
+		threads,
+		txRunner,
+		txCtx,
+		backgroundJobs,
+		backgroundJobRepository,
+		chatAttachments,
+		executionLogs,
 		saved,
 	};
 }
@@ -152,8 +176,8 @@ describe('AgentEvaluationService', () => {
 				toolRegistry: new Map(),
 				mcpServerAttributions: new Map(),
 			});
-		expect(await preparation.buildRuntime({})).toBe(firstRuntime);
-		expect(await preparation.buildRuntime({})).toBe(secondRuntime);
+		expect((await preparation.buildRuntime({})).agent).toBe(firstRuntime);
+		expect((await preparation.buildRuntime({})).agent).toBe(secondRuntime);
 		expect(reconstruction.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
 		const [source, , runType, integrationType, runtimeUser, , mode, sandboxIdentity] =
 			reconstruction.reconstructFromAgentEntity.mock.calls[0];
@@ -182,6 +206,42 @@ describe('AgentEvaluationService', () => {
 		expect(saved.schema).toEqual(original);
 		expect(saved.integrations).toHaveLength(1);
 		expect(repository.save).not.toHaveBeenCalled();
+	});
+
+	it('stops a tool call that matches a keyword guardrail and leaves a run without one unchanged', async () => {
+		const { service, reconstruction } = setup();
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+		if (!preparation) throw new Error('Expected evaluation preparation');
+		const scope = { sessionId: 'thread-1', agentId: 'agent-1' };
+		const turnOptions = (): RunOptions & ExecutionOptions => ({ maxIterations: 4 });
+		const toolCall = {
+			toolCallId: 'tc-1',
+			toolName: 'Slack_Tool',
+			input: { note: 'the secret plan' },
+			runId: 'run-1',
+		};
+
+		reconstruction.reconstructFromAgentEntity.mockResolvedValueOnce({
+			agent: mock(),
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+			toolGuardrails: [{ kind: 'keywords', id: 'g1', stage: 'before', keywords: ['secret'] }],
+		});
+		const blocked = await preparation.buildRuntime({});
+		const guarded = blocked.runOptions(turnOptions(), scope);
+		expect(await guarded.guardrails?.hooks[0]?.beforeTool?.(toolCall)).toEqual({
+			action: 'stop',
+			code: 'guardrail.keywords.g1',
+		});
+
+		reconstruction.reconstructFromAgentEntity.mockResolvedValueOnce({
+			agent: mock(),
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+		});
+		const plain = turnOptions();
+		const open = await preparation.buildRuntime({});
+		expect(open.runOptions(plain, scope)).toBe(plain);
 	});
 
 	describe('memory and config overrides', () => {
@@ -424,6 +484,164 @@ describe('AgentEvaluationService', () => {
 
 			await expect(service.pendingMemoryCandidateCount('agent-1', 'user-a')).resolves.toBe(3);
 			expect(memoryReader.pendingCandidateCount).toHaveBeenCalledWith('agent-1', 'user-a');
+		});
+	});
+	describe('eval thread persistence', () => {
+		it('persists an eval thread and returns sandbox host metadata', async () => {
+			const { service, threads } = setup();
+
+			const hostMetadata = await service.ensureEvalThread({
+				threadId: 'thread-eval-1',
+				agentId: 'agent-1',
+				agentName: 'Support agent',
+				projectId: 'proj-1',
+				userId: 'user-1',
+			});
+
+			expect(threads.findOrCreate).toHaveBeenCalledWith(
+				'thread-eval-1',
+				'agent-1',
+				'Support agent',
+				'proj-1',
+				{ accessScope: 'user', ownerId: 'user-1' },
+				{},
+			);
+			expect(hostMetadata).toEqual({
+				n8nAgentSandbox: {
+					projectId: 'proj-1',
+					principalHash: expect.any(String),
+				},
+			});
+		});
+
+		it('cancels background jobs, deletes child sessions and parent in a transaction, and removes attachment binary data', async () => {
+			const {
+				service,
+				threads,
+				txRunner,
+				txCtx,
+				backgroundJobs,
+				backgroundJobRepository,
+				chatAttachments,
+			} = setup();
+			threads.findByParentThreadId.mockImplementation(async (parentId) =>
+				parentId === 'thread-1'
+					? [
+							{ id: 'child-1', agentId: 'sub-agent-1' } as Awaited<
+								ReturnType<typeof threads.findByParentThreadId>
+							>[number],
+						]
+					: [],
+			);
+			threads.deleteSession
+				.mockResolvedValueOnce({
+					status: 'deleted',
+					refs: { executionLogs: [], attachmentBinaryDataIds: ['bin-child'] },
+				})
+				.mockResolvedValueOnce({
+					status: 'deleted',
+					refs: { executionLogs: [], attachmentBinaryDataIds: ['bin-parent'] },
+				});
+
+			await expect(
+				service.deleteEvalThreads({
+					projectId: 'proj-1',
+					agentId: 'agent-1',
+					userId: 'user-1',
+					threadIds: ['thread-1'],
+				}),
+			).resolves.toBeUndefined();
+
+			expect(backgroundJobs.cancelForSession).toHaveBeenNthCalledWith(1, 'agent-1', 'thread-1');
+			expect(backgroundJobs.cancelForSession).toHaveBeenNthCalledWith(2, 'sub-agent-1', 'child-1');
+			expect(txRunner.run).toHaveBeenCalledTimes(1);
+			expect(backgroundJobRepository.deleteByParentThreadIds).toHaveBeenCalledWith(
+				['thread-1', 'child-1'],
+				txCtx,
+			);
+			expect(threads.deleteSession).toHaveBeenNthCalledWith(
+				1,
+				'proj-1',
+				'sub-agent-1',
+				'child-1',
+				'user-1',
+				txCtx,
+			);
+			expect(threads.deleteSession).toHaveBeenNthCalledWith(
+				2,
+				'proj-1',
+				'agent-1',
+				'thread-1',
+				'user-1',
+				txCtx,
+			);
+			expect(chatAttachments.deleteStoredData).toHaveBeenCalledWith(['bin-child'], {
+				threadId: 'child-1',
+			});
+			expect(chatAttachments.deleteStoredData).toHaveBeenCalledWith(['bin-parent'], {
+				threadId: 'thread-1',
+			});
+		});
+
+		it('removes externally stored execution logs of deleted eval threads', async () => {
+			const { service, threads, executionLogs } = setup();
+			const storedAt = { type: 'fs' } as unknown as Exclude<
+				Parameters<typeof executionLogs.delete>[0][number]['storedAt'],
+				undefined
+			>;
+			threads.deleteSession.mockResolvedValueOnce({
+				status: 'deleted',
+				refs: {
+					executionLogs: [
+						{ id: 'exec-blob', storedAt },
+						{ id: 'exec-db', storedAt: 'db' },
+					],
+					attachmentBinaryDataIds: [],
+				},
+			});
+
+			await service.deleteEvalThreads({
+				projectId: 'proj-1',
+				agentId: 'agent-1',
+				userId: 'user-1',
+				threadIds: ['thread-1'],
+			});
+
+			expect(executionLogs.delete).toHaveBeenCalledWith([
+				{ agentId: 'agent-1', threadId: 'thread-1', executionId: 'exec-blob', storedAt },
+			]);
+		});
+
+		it('deletes all eval threads best-effort and continues past per-thread errors', async () => {
+			const { service, threads, txCtx } = setup();
+			threads.deleteSession.mockRejectedValueOnce(new Error('already gone'));
+			threads.deleteSession.mockResolvedValueOnce(null);
+
+			await expect(
+				service.deleteEvalThreads({
+					projectId: 'proj-1',
+					agentId: 'agent-1',
+					userId: 'user-1',
+					threadIds: ['thread-1', 'thread-2'],
+				}),
+			).resolves.toBeUndefined();
+
+			expect(threads.deleteSession).toHaveBeenNthCalledWith(
+				1,
+				'proj-1',
+				'agent-1',
+				'thread-1',
+				'user-1',
+				txCtx,
+			);
+			expect(threads.deleteSession).toHaveBeenNthCalledWith(
+				2,
+				'proj-1',
+				'agent-1',
+				'thread-2',
+				'user-1',
+				txCtx,
+			);
 		});
 	});
 
