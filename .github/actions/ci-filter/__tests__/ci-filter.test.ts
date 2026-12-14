@@ -350,6 +350,7 @@ describe('getChangedFiles', () => {
 
 		// Common ancestor commit
 		writeFileSync(join(repoDir, 'shared.ts'), 'shared\n');
+		writeFileSync(join(repoDir, 'legacy.ts'), 'export class LegacyRepo {}\n');
 		git(['add', '.']);
 		git(['commit', '-m', 'root']);
 		git(['push', 'origin', 'main']);
@@ -394,14 +395,21 @@ describe('getChangedFiles', () => {
 		assert.throws(() => getChangedFiles('main$evil'), /Unsafe/);
 	});
 
-	it('getAddedFiles returns only added files, not modified ones', () => {
-		// Modify shared.ts on the PR branch alongside the existing add, then
-		// confirm getAddedFiles excludes the modification (--diff-filter=A).
+	it('getAddedFiles returns only added files, not modified or moved ones', () => {
+		// Modify shared.ts and move legacy.ts on the PR branch alongside the
+		// existing add, then confirm getAddedFiles excludes both the modification
+		// and the rename target (--find-renames --diff-filter=A).
 		writeFileSync(join(repoDir, 'shared.ts'), 'shared\npr-edit\n');
-		git(['commit', '-am', 'PR modifies shared']);
+		git(['mv', 'legacy.ts', 'legacy-moved.ts']);
+		git(['commit', '-am', 'PR modifies shared and moves legacy']);
 		getChangedFiles('main'); // ensure FETCH_HEAD is populated
 		assert.deepEqual(getAddedFiles('main').sort(), ['pr-only.ts']);
-		assert.deepEqual(getChangedFiles('main').sort(), ['pr-only.ts', 'shared.ts']);
+		assert.deepEqual(getChangedFiles('main').sort(), [
+			'legacy-moved.ts',
+			'legacy.ts',
+			'pr-only.ts',
+			'shared.ts',
+		]);
 	});
 
 	it('getAddedFiles rejects unsafe base refs', () => {

@@ -37,6 +37,16 @@ import { createWorkflowGuardrailCheck } from './tools/workflow-guardrail-check';
 import type { WorkflowToolContext } from './tools/workflow-tool-factory';
 import type { ToolRegistry } from './tool-registry';
 
+/** Absent `stage` uses the kind scope. `both` runs the check before and after. */
+function selectedStages(
+	stage: 'before' | 'after' | 'both' | undefined,
+	scope: ReadonlyArray<'before' | 'after'>,
+): Set<'before' | 'after'> {
+	if (stage === undefined) return new Set(scope);
+	if (stage === 'both') return new Set(['before', 'after']);
+	return new Set([stage]);
+}
+
 /**
  * Pattern-, model-, and workflow-based tool guardrails for saved agents. Each
  * configured entry becomes one hook that runs at the stages its kind supports:
@@ -181,10 +191,7 @@ function buildHook(
 		| undefined,
 	notice: ((notice: GuardrailNotice) => void) | undefined,
 ): ModelGuardrail | undefined {
-	const stages =
-		guardrail.stage === undefined
-			? new Set(TOOL_GUARDRAIL_STAGE_SCOPE[guardrail.kind])
-			: new Set([guardrail.stage]);
+	const stages = selectedStages(guardrail.stage, TOOL_GUARDRAIL_STAGE_SCOPE[guardrail.kind]);
 	const toolNames =
 		guardrail.tools === undefined ? undefined : resolveToolNames(guardrail.tools, registry);
 	const covers = (toolName: string) => toolNames === undefined || toolNames.has(toolName);
@@ -198,29 +205,29 @@ function buildHook(
 		if (guardrailWorkflowContext === undefined) return undefined;
 		const check = createWorkflowGuardrailCheck(guardrail, guardrailWorkflowContext);
 		const hook: ModelGuardrail = {};
-		if (stages.has('before')) {
-			hook.beforeTool = async (ctx) => {
-				if (!covers(ctx.toolName)) return undefined;
-				const result = await check(ctx.toolName, ctx.input);
-				if (result.executionFailed) return { action: 'stop', code };
-				if (!result.tripwireTriggered) return undefined;
-				if (response === 'approval') {
-					if (approval) {
-						await routeApproval(
-							approval,
-							notice,
-							code,
-							guardrail,
-							ctx,
-							'before',
-							ctx.input,
-							result,
-						);
-					}
-					return undefined;
+		const decide = async (
+			stage: 'before' | 'after',
+			ctx: GuardrailToolCallContext,
+			value: unknown,
+		): Promise<GuardrailDecision | undefined> => {
+			if (!covers(ctx.toolName)) return stage === 'after' ? { action: 'allow' } : undefined;
+			const result = await check(ctx.toolName, value, stage);
+			if (result.executionFailed) return { action: 'stop', code };
+			if (!result.tripwireTriggered) return stage === 'after' ? { action: 'allow' } : undefined;
+			if (response === 'approval') {
+				if (approval) {
+					await routeApproval(approval, notice, code, guardrail, ctx, stage, value, result);
 				}
-				return { action: 'stop', code };
-			};
+				return stage === 'after' ? { action: 'allow' } : undefined;
+			}
+			return { action: 'stop', code };
+		};
+		if (stages.has('before')) {
+			hook.beforeTool = async (ctx) => await decide('before', ctx, ctx.input);
+		}
+		if (stages.has('after')) {
+			hook.afterTool = async (ctx, result) =>
+				(await decide('after', ctx, result)) ?? { action: 'allow' };
 		}
 		return hook;
 	}
@@ -289,10 +296,7 @@ function buildModelHook(
 		| undefined,
 	notice: ((notice: GuardrailNotice) => void) | undefined,
 ): ModelGuardrail | undefined {
-	const stages =
-		guardrail.stage === undefined
-			? new Set(MODEL_GUARDRAIL_STAGE_SCOPE[guardrail.kind])
-			: new Set([guardrail.stage]);
+	const stages = selectedStages(guardrail.stage, MODEL_GUARDRAIL_STAGE_SCOPE[guardrail.kind]);
 	const code = `guardrail.${guardrail.kind}.${guardrail.id}`;
 	const response = responseOf(guardrail);
 
@@ -303,7 +307,7 @@ function buildModelHook(
 		if (stages.has('before')) {
 			hook.checksInput = true;
 			hook.before = async (ctx): Promise<GuardrailModelCallDecision | undefined> => {
-				const result = await check('model', ctx.input);
+				const result = await check('model', ctx.input, 'before');
 				if (result.executionFailed) return { action: 'stop', code };
 				if (!result.tripwireTriggered) return undefined;
 				if (response === 'approval') {
@@ -319,7 +323,7 @@ function buildModelHook(
 		if (stages.has('after')) {
 			hook.checksOutput = true;
 			hook.after = async (ctx): Promise<GuardrailModelCallDecision | undefined> => {
-				const result = await check('model', ctx.input);
+				const result = await check('model', ctx.input, 'after');
 				if (result.executionFailed) return { action: 'stop', code };
 				if (!result.tripwireTriggered) return undefined;
 				if (response === 'approval') {

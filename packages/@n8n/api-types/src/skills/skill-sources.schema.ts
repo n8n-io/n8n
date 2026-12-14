@@ -495,12 +495,12 @@ const acceptSkillSourceUpdatesShape = {
 	newSkills: z
 		.array(z.object({ key: z.string().min(1).max(2048), contentHash: reviewedUpdate.contentHash }))
 		.max(SKILL_SOURCE_MAX_SKILLS)
-		.default([]),
+		.prefault([]),
 	skippedNewSkills: z
 		.array(z.object({ key: z.string().min(1).max(2048), contentHash: reviewedUpdate.contentHash }))
 		.max(SKILL_SOURCE_MAX_SKILLS)
-		.default([]),
-	reviewedWarnings: z.boolean().default(false),
+		.prefault([]),
+	reviewedWarnings: z.boolean().prefault(false),
 };
 const acceptSkillSourceUpdatesSchema = z.object(acceptSkillSourceUpdatesShape).refine((value) => {
 	const keys = [...value.newSkills, ...value.skippedNewSkills].map(({ key }) => key);
