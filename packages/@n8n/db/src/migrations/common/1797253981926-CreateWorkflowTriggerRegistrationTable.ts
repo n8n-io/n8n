@@ -20,7 +20,7 @@ export class CreateWorkflowTriggerRegistrationTable1797253981926 implements Reve
 			'workflow_trigger_registration',
 			['registrationId'],
 			true,
-			'IDX_wf_trigger_reg_registrationId',
+			`IDX_${tablePrefix}wf_trigger_reg_registrationId`,
 		);
 	}
 
