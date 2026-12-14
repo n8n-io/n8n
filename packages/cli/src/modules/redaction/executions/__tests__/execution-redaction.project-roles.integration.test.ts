@@ -23,7 +23,8 @@ describe('ExecutionRedactionService with project roles (integration)', () => {
 	mockInstance(InstanceRedactionEnforcementService);
 	// Without the data-redaction license no redaction policy applies, so only the
 	// credential check can redact.
-	mockInstance(LicenseState).isDataRedactionLicensed.mockReturnValue(false);
+	const licenseState = mockInstance(LicenseState);
+	licenseState.isDataRedactionLicensed.mockReturnValue(false);
 
 	const OUTPUT = { email: 'alice@example.com' };
 
@@ -43,7 +44,15 @@ describe('ExecutionRedactionService with project roles (integration)', () => {
 		credentials: { actionNetworkApi: { id: credentialId, name: 'Credential' } },
 	});
 
-	const executionUsing = (credentialId: string): RedactableExecution => ({
+	type ExecutionOptions = {
+		redactionPolicy?: 'all';
+		usesDynamicCredentials?: boolean;
+	};
+
+	const executionUsing = (
+		credentialId: string,
+		{ redactionPolicy, usesDynamicCredentials }: ExecutionOptions = {},
+	): RedactableExecution => ({
 		id: 'execution-1',
 		mode: 'manual',
 		workflowId: 'workflow-1',
@@ -61,12 +70,28 @@ describe('ExecutionRedactionService with project roles (integration)', () => {
 					],
 				},
 			},
+			...(usesDynamicCredentials && {
+				executionData: {
+					runtimeData: {
+						version: 1,
+						establishedAt: 1,
+						source: 'manual',
+						usesDynamicCredentials: true,
+					},
+				},
+			}),
 		}),
-		workflowData: { settings: {}, nodes: [nodeUsing(credentialId)] },
+		workflowData: { settings: { redactionPolicy }, nodes: [nodeUsing(credentialId)] },
 	});
 
-	const processAs = async (user: User, credentialId: string) =>
-		await redaction.processExecution(executionUsing(credentialId), { user });
+	const processAs = async (user: User, credentialId: string, options?: ExecutionOptions) =>
+		await redaction.processExecution(executionUsing(credentialId, options), { user });
+
+	const createProjectCredential = async () =>
+		await createCredentials(
+			{ name: 'Team Action Network', type: 'actionNetworkApi', data: '' },
+			project,
+		);
 
 	const createPersonalCredential = async () =>
 		await createCredentials(
@@ -86,6 +111,7 @@ describe('ExecutionRedactionService with project roles (integration)', () => {
 	});
 
 	afterEach(async () => {
+		licenseState.isDataRedactionLicensed.mockReturnValue(false);
 		await testDb.truncate(['SharedCredentials', 'CredentialsEntity']);
 	});
 
@@ -99,10 +125,7 @@ describe('ExecutionRedactionService with project roles (integration)', () => {
 	])(
 		'shows a project %s the data of an execution that uses a credential of the project',
 		async (_, getUser) => {
-			const credential = await createCredentials(
-				{ name: 'Team Action Network', type: 'actionNetworkApi', data: '' },
-				project,
-			);
+			const credential = await createProjectCredential();
 
 			const execution = await processAs(getUser(), credential.id);
 
@@ -127,6 +150,29 @@ describe('ExecutionRedactionService with project roles (integration)', () => {
 
 		expect(execution.data.redactionInfo).toMatchObject({
 			reason: 'credential_inaccessible',
+			canReveal: false,
+		});
+	});
+
+	it('redacts for a project viewer when the workflow redaction policy applies', async () => {
+		licenseState.isDataRedactionLicensed.mockReturnValue(true);
+		const credential = await createProjectCredential();
+
+		const execution = await processAs(viewer, credential.id, { redactionPolicy: 'all' });
+
+		expect(execution.data.redactionInfo).toMatchObject({
+			reason: 'workflow_redaction_policy',
+			canReveal: false,
+		});
+	});
+
+	it('redacts for a project viewer when the run uses a dynamic credential', async () => {
+		const credential = await createProjectCredential();
+
+		const execution = await processAs(viewer, credential.id, { usesDynamicCredentials: true });
+
+		expect(execution.data.redactionInfo).toMatchObject({
+			reason: 'dynamic_credentials',
 			canReveal: false,
 		});
 	});
