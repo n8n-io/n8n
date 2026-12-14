@@ -21,7 +21,6 @@ import { useInstanceAiStore, type ThreadRuntime } from '../instanceAi.store';
 import { useAssistantCreditsStore } from '../assistantCredits.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { usePostHog } from '@/app/stores/posthog.store';
-import { INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT } from '@/app/constants/experiments';
 import { INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_VIEW } from '../constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
@@ -576,9 +575,6 @@ function enableAssistantAgentThreads() {
 	useSettingsStore().moduleSettings = {
 		'instance-ai': { ...defaultModuleSettings, assistantAgentEnabled: true },
 	};
-	vi.mocked(usePostHog().isFeatureEnabled).mockImplementation(
-		(flag) => flag === INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT.name,
-	);
 }
 
 describe('InstanceAiEmptyView', () => {
@@ -1342,9 +1338,6 @@ describe('InstanceAiEmptyView', () => {
 		routeQuery.pendingAppId = appId;
 		routeQuery.projectId = 'project-1';
 		routeQuery.source = 'app_builder_page';
-		useSettingsStore().moduleSettings = {
-			'instance-ai': { ...defaultModuleSettings, assistantAgentEnabled: true },
-		};
 		store.syncThread.mockResolvedValue(undefined);
 		store.updateThreadMetadata.mockResolvedValue(undefined);
 
@@ -2059,8 +2052,8 @@ describe('InstanceAiEmptyView', () => {
 	describe('Assistant agent threads', () => {
 		beforeEach(enableAssistantAgentThreads);
 
-		it('starts a current Assistant thread for a user outside the rollout', async () => {
-			vi.mocked(usePostHog().isFeatureEnabled).mockReturnValue(false);
+		it('starts a legacy thread when the Assistant agent is disabled', async () => {
+			useSettingsStore().moduleSettings = { 'instance-ai': { ...defaultModuleSettings } };
 			const { getByTestId } = renderView();
 
 			expect(getByTestId('instance-ai-input-accepted-mime-types')).toHaveTextContent('unset');

@@ -427,9 +427,8 @@ export async function ensurePersonalProjectId(): Promise<string | null> {
 	return projectsStore.personalProject?.id ?? null;
 }
 
-/** For a user in the rollout, hand-offs start their threads on the Assistant agent. */
 function isAssistantAgentLaunch(): boolean {
-	return useInstanceAiSettingsStore().newThreadsUseAssistantAgent;
+	return useInstanceAiSettingsStore().isAssistantAgentEnabled;
 }
 
 /**
