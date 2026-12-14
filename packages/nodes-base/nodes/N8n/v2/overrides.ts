@@ -264,6 +264,7 @@ export const overrides = {
 	getTags: { exclude: 'Not reviewed yet' },
 	updateTag: { exclude: 'Not reviewed yet' },
 
+	changeLocale: { exclude: 'Preview for canvas-only mode' },
 	changeRole: { exclude: 'Not reviewed yet' },
 	createUser: { exclude: 'Not reviewed yet' },
 	deleteUser: { exclude: 'Not reviewed yet' },
