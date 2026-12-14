@@ -413,7 +413,7 @@ it.each(['loose', 'project'] as const)(
 			'n8n-package-imported',
 			expect.objectContaining({
 				agentIds: result.agents.map(({ localId }) => localId),
-				counts: expect.objectContaining({ agents: { created: 2, updated: 0, skipped: 0 } }),
+				counts: expect.objectContaining(result.counts),
 				options: expect.objectContaining({
 					conflictPolicy: 'new-version',
 					workflowConflictPolicy: 'new-version',

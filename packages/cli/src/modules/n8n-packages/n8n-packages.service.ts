@@ -625,7 +625,12 @@ export class N8nPackagesService {
 				isProjectPackage(manifest) ? 'project' : 'workflow',
 			),
 		};
-		emitPackageImportedEvent(this.eventService, { request: resolvedRequest, manifest, scopes });
+		emitPackageImportedEvent(this.eventService, {
+			request: resolvedRequest,
+			manifest,
+			scopes,
+			skills: result.counts.skills,
+		});
 
 		return result;
 	}
@@ -685,6 +690,7 @@ export class N8nPackagesService {
 			request: { ...resolvedRequest, packageBuffer: request.packageBuffer },
 			manifest,
 			scopes,
+			skills: result.counts.skills,
 		});
 
 		return result;
