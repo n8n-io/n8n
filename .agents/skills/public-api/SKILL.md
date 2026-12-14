@@ -146,6 +146,8 @@ model; reuse only what applies. Decorators, all from `@n8n/decorators`:
   different shapes.
 - Make input DTOs strict so unknown/partial fields aren't silently accepted:
   `Z.class(shape, { strict: true })`.
+- Name each variant of a `z.discriminatedUnion` with `.openapi('<Name>')`.
+  Without the names, the spec generation fails.
 - Secrets: never return a real secret; use the resource's sentinel/placeholder
   (or omit). See [Updates and write-only secrets](reference.md#updates-and-write-only-secrets).
 
