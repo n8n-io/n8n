@@ -205,6 +205,36 @@ describe('useLowBalanceRunToast', () => {
 		expect(showMessageMock).not.toHaveBeenCalled();
 	});
 
+	it('closes the earlier toast when a top-up lands while the next usage request runs', async () => {
+		const aiGatewayStore = mockedStore(useAiGatewayStore);
+		aiGatewayStore.balance = 0.2;
+		const { showIfLowBalance } = useLowBalanceRunToast();
+		await showIfLowBalance(run);
+		vi.mocked(getGatewayUsage).mockImplementationOnce(async () => {
+			aiGatewayStore.balance = 20;
+			return { entries: [], total: 0 };
+		});
+
+		expect(await showIfLowBalance(run)).toBe(false);
+		expect(handles[0].close).toHaveBeenCalledTimes(1);
+		expect(showMessageMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps the earlier toast when the balance runs out while the next usage request runs', async () => {
+		const aiGatewayStore = mockedStore(useAiGatewayStore);
+		aiGatewayStore.balance = 0.2;
+		const { showIfLowBalance } = useLowBalanceRunToast();
+		await showIfLowBalance(run);
+		vi.mocked(getGatewayUsage).mockImplementationOnce(async () => {
+			aiGatewayStore.balance = 0;
+			return { entries: [], total: 0 };
+		});
+
+		await showIfLowBalance(run);
+
+		expect(handles[0].close).not.toHaveBeenCalled();
+	});
+
 	it('closes the earlier toast when a later run leaves the balance fine', async () => {
 		const aiGatewayStore = mockedStore(useAiGatewayStore);
 		aiGatewayStore.balance = 0.2;

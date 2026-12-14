@@ -81,7 +81,12 @@ export function useLowBalanceRunToast() {
 
 		const { runCost, averageRunCost } = await fetchRunCosts(run);
 		// A wallet refresh during the usage request can make this warning out of date.
-		if (getBalanceLevel(aiGatewayStore.balance) !== level) return false;
+		const latestLevel = getBalanceLevel(aiGatewayStore.balance);
+		if (latestLevel !== level) {
+			// A top-up also makes the warning of an earlier run out of date.
+			if (latestLevel === 'ok') closeToast();
+			return false;
+		}
 
 		closeToast();
 		const handle = toast.showMessage({
