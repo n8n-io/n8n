@@ -687,7 +687,7 @@ const emptyStateTitleKey = computed<BaseTextKey>(() => {
 
 // The Assistant agent accepts only the files it can read. Check them on drop, not at send.
 const composerAcceptedMimeTypes = computed(() =>
-	settingsStore.newThreadsUseAssistantAgent ? ASSISTANT_AGENT_ACCEPTED_MIME_TYPES : undefined,
+	settingsStore.isAssistantAgentEnabled ? ASSISTANT_AGENT_ACCEPTED_MIME_TYPES : undefined,
 );
 
 const chatInputRef = ref<InstanceType<typeof InstanceAiInput> | null>(null);
@@ -897,7 +897,7 @@ async function handleSubmit(
 	// The composer becomes empty before navigation finishes. Ignore any outstanding Cloud claim.
 	hasSubmittedFromView = true;
 	// EOF Experiment cleanup
-	if (settingsStore.newThreadsUseAssistantAgent) {
+	if (settingsStore.isAssistantAgentEnabled) {
 		await startAssistantAgentThread(
 			selectedProject.value,
 			message,
@@ -1168,7 +1168,7 @@ async function handleWorkflowPreviewExampleUse(
 						:is-workflow-builder-available="settingsStore.isWorkflowBuilderAvailable"
 						mentions-enabled
 						:mention-project-id="selectedProject"
-						:inline-mentions="settingsStore.newThreadsUseAssistantAgent"
+						:inline-mentions="settingsStore.isAssistantAgentEnabled"
 						@submit="handleSubmit"
 						@content-change="composerHasContent = $event"
 					>
@@ -1248,7 +1248,7 @@ async function handleWorkflowPreviewExampleUse(
 						:is-workflow-builder-available="settingsStore.isWorkflowBuilderAvailable"
 						mentions-enabled
 						:mention-project-id="selectedProject"
-						:inline-mentions="settingsStore.newThreadsUseAssistantAgent"
+						:inline-mentions="settingsStore.isAssistantAgentEnabled"
 						:accepted-mime-types="composerAcceptedMimeTypes"
 						v-bind="
 							// Experiment cleanup (124_workflow_previews_above_assistant)

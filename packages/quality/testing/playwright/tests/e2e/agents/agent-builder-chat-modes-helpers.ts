@@ -10,7 +10,13 @@ export const AGENT_BUILDER_CHAT_MODES_STORAGE = {
 };
 
 export const INSTANCE_AI_CHAT_MODES_SETTINGS = {
-	'instance-ai': { enabled: true, setupCompleted: true, workflowBuilderAvailable: true },
+	'instance-ai': {
+		enabled: true,
+		setupCompleted: true,
+		workflowBuilderAvailable: true,
+		// These tests use the legacy composer and chat endpoint.
+		assistantAgentEnabled: false,
+	},
 };
 
 export async function createRunnableAgent(api: ApiHelpers) {
