@@ -38,7 +38,7 @@ export function createReadBinaryDataTool({
 	attachmentService,
 }: {
 	projectId: string;
-	/** The model provider. It decides which file types the model can see. */
+	/** Provider name or full `provider/model` ID. Decides which file types the model can see. */
 	provider: string;
 	attachmentService: AgentChatAttachmentService;
 }) {

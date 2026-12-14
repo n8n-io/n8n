@@ -10,7 +10,7 @@ import {
 	type ExperimentBucket,
 } from './compare';
 import type { WorkflowTestCaseWithFile } from '../data/workflows';
-import { isExpectationGraded } from '../harness/agent-run-schema';
+import { isExpectationGraded, isScoredScenarioRun } from '../harness/agent-run-schema';
 import type { MultiRunEvaluation } from '../types';
 import { caseDisplayPrompt } from '../utils/conversation-text';
 
@@ -43,12 +43,13 @@ export function bucketFromEvaluation(
 			);
 		}
 		for (const sa of tc.executionScenarios) {
-			// Graded by its expectations, which are units of their own.
-			if (isExpectationGraded(sa.scenario)) continue;
+			// Verifier-incomplete runs carry no verdict — not a trial. A scenario
+			// graded by expectations counts through them, and here only through
+			// runs that ended before the judge.
+			const scored = sa.runs.filter(isScoredScenarioRun);
+			if (isExpectationGraded(sa.scenario) && scored.length === 0) continue;
 			const failureCategories: Record<string, number> = {};
-			for (const sr of sa.runs) {
-				// Verifier-incomplete runs carry no verdict — not a trial.
-				if (sr.incomplete) continue;
+			for (const sr of scored) {
 				trialTotal++;
 				if (!sr.success && sr.failureCategory) {
 					failureCategories[sr.failureCategory] = (failureCategories[sr.failureCategory] ?? 0) + 1;

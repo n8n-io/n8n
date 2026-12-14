@@ -26,6 +26,14 @@ import {
 	TRIGGER_NODE_NAME_DESCRIPTION,
 } from './shared/trigger-input-descriptions';
 import { recordLiveRunVerification } from './orchestration/verification/record-live-run';
+import {
+	approvalFilesOf,
+	describeInputFiles,
+	inputItemFilesSchema,
+	readInputFiles,
+	readItemFiles,
+	workflowFilesOf,
+} from './shared/workflow-files';
 
 // ── Constants ──────────────────────────────────────────────────────────────
 
@@ -85,7 +93,30 @@ const runAction = z.object({
 		.max(MAX_TIMEOUT_MS)
 		.optional()
 		.describe('Max wait time in milliseconds (default 300000, max 600000)'),
+	// Only when the host can pass files to workflow runs. See `createExecutionTool`.
+	files: z
+		.record(z.string(), z.string())
+		.optional()
+		.describe(
+			'Files of this conversation to give the trigger as binary data. ' +
+				'Key = binary property name (usually "data"), value = fileId, such as the fileId of a user upload ' +
+				'or of a file from `share-files`. Files that the last node returns come back under `files`.',
+		),
 });
+
+const MOCK_INPUT_DESCRIPTION =
+	'Items to feed the target node, as `{ json }` items, skipping every node above it. Good for ' +
+	'studying one node on its own: probing an edge case, or holding the input ' +
+	'still while upstream data changes between runs. The result shows the node ' +
+	'handles THIS input; it shows nothing about what the workflow really ' +
+	'produces, so use reuseExecutionId or a chain run when that is the ' +
+	'question. This does not make a write node safe: the node still runs for ' +
+	'real, only its input is invented.';
+
+const mockInputItem = z.object({ json: z.record(z.unknown()) });
+
+// Only when the host can pass files to runs. See `actionSchemaFor`.
+const mockInputItemWithFiles = mockInputItem.extend({ files: inputItemFilesSchema });
 
 const runStepAction = z.object({
 	action: z
@@ -115,18 +146,7 @@ const runStepAction = z.object({
 				'it is the fastest option and the input is real. The execution must belong ' +
 				'to the same workflow.',
 		),
-	mockInput: z
-		.array(z.record(z.unknown()))
-		.optional()
-		.describe(
-			'Items to feed the target node, skipping every node above it. Good for ' +
-				'studying one node on its own: probing an edge case, or holding the input ' +
-				'still while upstream data changes between runs. The result shows the node ' +
-				'handles THIS input; it shows nothing about what the workflow really ' +
-				'produces, so use reuseExecutionId or a chain run when that is the ' +
-				'question. This does not make a write node safe: the node still runs for ' +
-				'real, only its input is invented.',
-		),
+	mockInput: z.array(mockInputItemWithFiles).optional().describe(MOCK_INPUT_DESCRIPTION),
 	toolArguments: z
 		.union([z.string(), z.record(z.unknown())])
 		.optional()
@@ -177,6 +197,14 @@ const getNodeOutputAction = z.object({
 		.max(50)
 		.optional()
 		.describe('Maximum number of items to return (default 10, max 50)'),
+	storeFiles: z
+		.boolean()
+		.optional()
+		.describe(
+			'Store the files (binary data) of the returned items as conversation files, at most 10 for each call. ' +
+				'The result lists them in `files` with a fileId. Use it when `binaryFileCount` shows files that you or the user need. ' +
+				'A file stored before keeps its fileId. To store the files of later items, page with startIndex and maxItems.',
+		),
 });
 
 const getResolvedNodeParametersAction = z.object({
@@ -314,27 +342,6 @@ async function handleRun(
 	// A per-workflow "always allow" grant skips HITL for the rest of the session.
 	const grantKey = buildRunWorkflowSessionGrantKey(workflowId);
 	const allowedBySessionGrant = context.sessionApprovedToolKeys?.has(grantKey) === true;
-	const needsApproval = !allowedByScope && !allowedBySessionGrant;
-
-	// If approval is required and this is the first call, suspend for confirmation
-	if (needsApproval && (resumeData === undefined || resumeData === null)) {
-		await context.assertInThreadProject?.({ kind: 'workflow', id: workflowId });
-		const workflowName = (await getWorkflowName()) ?? input.workflowId;
-		return await suspend({
-			requestId: nanoid(),
-			message: formatApprovalMessage(
-				`Run this workflow live${input.triggerNodeName ? ` from "${input.triggerNodeName}"` : ''}`,
-				input.approvalSummary,
-			),
-			resourceName: workflowName,
-			approvalDetails: {
-				action: 'run-workflow',
-				summary: input.approvalSummary,
-				trigger: input.triggerNodeName,
-			} satisfies InstanceAiApprovalDetails,
-			severity: 'warning' as const,
-		});
-	}
 
 	// If resumed with denial
 	if (resumeData !== undefined && resumeData !== null && !resumeData.approved) {
@@ -346,8 +353,42 @@ async function handleRun(
 		};
 	}
 
-	// "Always allow" — persist the grant so subsequent runs of this workflow skip HITL.
-	if (resumeData?.approved && resumeData.scope === 'session') {
+	// Read the files before the approval, so a missing file fails early and the card can name them.
+	const workflowFiles = workflowFilesOf(context);
+	const { binary, error: fileError } = workflowFiles
+		? await readInputFiles(workflowFiles, input.files)
+		: {};
+	if (fileError) return { executionId: '', status: 'error' as const, error: fileError };
+
+	// The run can send the files to an outside service, so the user confirms every run
+	// with files. Grants and the `always_allow` permission cover only runs without files.
+	const carriesFiles = binary !== undefined;
+	const needsApproval = carriesFiles || (!allowedByScope && !allowedBySessionGrant);
+
+	// If approval is required and this is the first call, suspend for confirmation
+	if (needsApproval && (resumeData === undefined || resumeData === null)) {
+		await context.assertInThreadProject?.({ kind: 'workflow', id: workflowId });
+		const workflowName = (await getWorkflowName()) ?? input.workflowId;
+		return await suspend({
+			requestId: nanoid(),
+			message: formatApprovalMessage(
+				`Run this workflow live${input.triggerNodeName ? ` from "${input.triggerNodeName}"` : ''}${describeInputFiles([binary])}`,
+				input.approvalSummary,
+			),
+			resourceName: workflowName,
+			approvalDetails: {
+				action: 'run-workflow',
+				summary: input.approvalSummary,
+				trigger: input.triggerNodeName,
+				...approvalFilesOf([binary]),
+			} satisfies InstanceAiApprovalDetails,
+			severity: 'warning' as const,
+		});
+	}
+
+	// "Always allow" — persist the grant so later runs of this workflow without files skip HITL.
+	// A run with files never stores a grant, because it must not approve the next one.
+	if (resumeData?.approved && resumeData.scope === 'session' && !carriesFiles) {
 		await context.grantSessionToolApproval?.(grantKey);
 	}
 
@@ -356,6 +397,8 @@ async function handleRun(
 		timeout: input.timeout,
 		triggerNodeName: input.triggerNodeName,
 		abortSignal,
+		binary,
+		storeOutputFile: workflowFiles?.storeWorkflowFile,
 	});
 	// A live test is the evidence verification cannot produce itself. Record it
 	// so the publish gate stops disclosing simulations that this run replaced.
@@ -415,7 +458,28 @@ async function handleRunStep(
 		context.sessionApprovedToolKeys?.has(buildRunWorkflowSessionGrantKey(input.workflowId)) ===
 			true;
 
-	const needsApproval = !allowedByScope && !allowedBySessionGrant;
+	if (resumeData !== undefined && resumeData !== null && !resumeData.approved) {
+		return {
+			executionId: '',
+			status: 'error' as const,
+			denied: true,
+			reason: 'User denied the action',
+		};
+	}
+
+	// Read the files before the approval, so a missing file fails early and the prompt can name them.
+	const read = input.mockInput
+		? await readItemFiles(workflowFilesOf(context), input.mockInput)
+		: undefined;
+	if (read?.error !== undefined) {
+		return { executionId: '', status: 'error' as const, error: read.error };
+	}
+	const mockInput = read?.items;
+
+	// The node can send the files to an outside service, so the user confirms every step run
+	// with files. Grants and the `always_allow` permission cover only step runs without files.
+	const carriesFiles = mockInput?.some((item) => item.binary !== undefined) ?? false;
+	const needsApproval = carriesFiles || (!allowedByScope && !allowedBySessionGrant);
 
 	if (needsApproval && (resumeData === undefined || resumeData === null)) {
 		await context.assertInThreadProject?.({ kind: 'workflow', id: input.workflowId });
@@ -426,27 +490,19 @@ async function handleRunStep(
 				.catch(() => undefined)) ?? input.workflowId;
 		return await suspend({
 			requestId: nanoid(),
-			message: `Run the node "${input.nodeName}" in ${workflowName}`,
+			message: `Run the node "${input.nodeName}" in ${workflowName}${describeInputFiles((mockInput ?? []).map((item) => item.binary))}`,
 			severity: 'warning' as const,
 		});
 	}
 
-	if (resumeData !== undefined && resumeData !== null && !resumeData.approved) {
-		return {
-			executionId: '',
-			status: 'error' as const,
-			denied: true,
-			reason: 'User denied the action',
-		};
-	}
-
-	if (resumeData?.approved && resumeData.scope === 'session') {
+	// A step run with files never stores a grant, because it must not approve the next one.
+	if (resumeData?.approved && resumeData.scope === 'session' && !carriesFiles) {
 		await context.grantSessionToolApproval?.(stepGrantKey);
 	}
 
 	return await context.executionService.runStep(input.workflowId, input.nodeName, {
 		reuseExecutionId: input.reuseExecutionId,
-		mockInput: input.mockInput,
+		mockInput,
 		toolArguments: input.toolArguments,
 		versionId: input.versionId,
 		timeout: input.timeout,
@@ -462,9 +518,11 @@ async function handleGetNodeOutput(
 	context: InstanceAiContext,
 	input: Extract<Input, { action: 'get-node-output' }>,
 ) {
+	const workflowFiles = input.storeFiles ? workflowFilesOf(context) : undefined;
 	return await context.executionService.getNodeOutput(input.executionId, input.nodeName, {
 		startIndex: input.startIndex,
 		maxItems: input.maxItems,
+		storeFile: workflowFiles?.storeWorkflowFile,
 	});
 }
 
@@ -575,10 +633,26 @@ const neverSuspend = async (): Promise<never> => {
 	throw new Error('This execution tool cannot ask for approval');
 };
 
+/** The input schema of an action, without the file fields when the host cannot store files. */
+function actionSchemaFor(
+	context: InstanceAiContext,
+	action: ExecutionToolAction,
+): z.ZodDiscriminatedUnionOption<'action'> {
+	if (workflowFilesOf(context)) return ACTION_SCHEMAS[action];
+	if (action === 'run') return runAction.omit({ files: true });
+	if (action === 'get-node-output') return getNodeOutputAction.omit({ storeFiles: true });
+	if (action === 'run-step') {
+		return runStepAction.extend({
+			mockInput: z.array(mockInputItem).optional().describe(MOCK_INPUT_DESCRIPTION),
+		});
+	}
+	return ACTION_SCHEMAS[action];
+}
+
 /** Builds the tool for one execution action. */
 export function createExecutionTool(context: InstanceAiContext, action: ExecutionToolAction) {
 	const name = EXECUTION_TOOL_NAME_BY_ACTION[action];
-	const schema: z.ZodDiscriminatedUnionOption<'action'> = ACTION_SCHEMAS[action];
+	const schema = actionSchemaFor(context, action);
 	const tool = new Tool(name)
 		.description(getActionDescription(action))
 		.input(sanitizeInputSchema(schema.omit({ action: true })));

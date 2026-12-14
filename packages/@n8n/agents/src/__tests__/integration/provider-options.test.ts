@@ -92,9 +92,8 @@ describe('prompt caching via Agent.promptCaching()', () => {
 
 describe('prompt caching via call-level providerOptions', () => {
 	it('second call with call-level cacheControl reports cacheRead tokens', async () => {
-		// Call-level cacheControl applies to the API request, not individual messages.
-		// For Anthropic, prompt caching at call level needs instruction-level cacheControl
-		// to mark which content to cache. This test verifies call-level options don't error.
+		// The runtime sends a call-level cacheControl as a marker on the last message.
+		// This test verifies call-level options don't error.
 		const agent = new Agent('cache-call-level-test')
 			.model('anthropic/claude-haiku-4-5')
 			.instructions(LONG_SYSTEM_PROMPT);

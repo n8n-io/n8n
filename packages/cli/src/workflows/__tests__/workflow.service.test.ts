@@ -3510,6 +3510,7 @@ describe('WorkflowService', () => {
 		let externalHooksMock: MockProxy<ExternalHooks>;
 		let workflowMutationHooksMock: MockProxy<WorkflowMutationHooksProxy>;
 		let eventServiceMock: MockProxy<EventService>;
+		let workflowHistoryServiceMock: MockProxy<WorkflowHistoryService>;
 
 		const WORKFLOW_ID = 'workflow-1';
 
@@ -3548,6 +3549,7 @@ describe('WorkflowService', () => {
 			externalHooksMock = mock<ExternalHooks>();
 			workflowMutationHooksMock = mock<WorkflowMutationHooksProxy>();
 			eventServiceMock = mock<EventService>();
+			workflowHistoryServiceMock = mock<WorkflowHistoryService>();
 
 			workflowService = new WorkflowService(
 				mock(), // logger
@@ -3556,7 +3558,7 @@ describe('WorkflowService', () => {
 				mock(), // workflowTagMappingRepository
 				mock(), // ownershipService
 				mock(), // tagService
-				mock(), // workflowHistoryService
+				workflowHistoryServiceMock, // workflowHistoryService
 				externalHooksMock, // externalHooks
 				mock(), // activeWorkflowManager
 				mock(), // roleService
@@ -3662,6 +3664,46 @@ describe('WorkflowService', () => {
 			expect(eventServiceMock.emit).toHaveBeenCalledWith(
 				'workflow-unarchived',
 				expect.objectContaining({ workflowId: WORKFLOW_ID, loginId: 'login-1' }),
+			);
+		});
+
+		test('passes the source to the workflow-archived event and the history version', async () => {
+			const workflow = makeWorkflowEntity({ isArchived: false, activeVersionId: null });
+			workflowFinderServiceMock.findWorkflowForUser.mockResolvedValue(workflow);
+			const user = makeActingUser();
+
+			await workflowService.archive(user, WORKFLOW_ID, { source: 'n8n-ai' });
+
+			expect(eventServiceMock.emit).toHaveBeenCalledWith(
+				'workflow-archived',
+				expect.objectContaining({ workflowId: WORKFLOW_ID, source: 'n8n-ai' }),
+			);
+			expect(workflowHistoryServiceMock.saveVersion).toHaveBeenCalledWith(
+				user,
+				workflow,
+				WORKFLOW_ID,
+				false,
+				'n8n-ai',
+			);
+		});
+
+		test('passes the source to the workflow-unarchived event and the history version', async () => {
+			const workflow = makeWorkflowEntity({ isArchived: true });
+			workflowFinderServiceMock.findWorkflowForUser.mockResolvedValue(workflow);
+			const user = makeActingUser();
+
+			await workflowService.unarchive(user, WORKFLOW_ID, { source: 'n8n-ai' });
+
+			expect(eventServiceMock.emit).toHaveBeenCalledWith(
+				'workflow-unarchived',
+				expect.objectContaining({ workflowId: WORKFLOW_ID, source: 'n8n-ai' }),
+			);
+			expect(workflowHistoryServiceMock.saveVersion).toHaveBeenCalledWith(
+				user,
+				workflow,
+				WORKFLOW_ID,
+				false,
+				'n8n-ai',
 			);
 		});
 

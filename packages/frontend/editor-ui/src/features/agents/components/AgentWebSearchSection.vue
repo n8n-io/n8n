@@ -5,7 +5,7 @@ import {
 	N8nDropdownMenu,
 	N8nInputNumber,
 	N8nSegmentControl,
-	N8nSwitch2,
+	N8nSwitch,
 	N8nText,
 	N8nIcon,
 	type DropdownMenuItemProps,
@@ -16,13 +16,14 @@ import { getResourcePermissions } from '@n8n/permissions';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 
 import { useAiGateway } from '@/app/composables/useAiGateway';
+import { getAiGatewayBalancePill } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import type { AgentJsonConfig } from '../types';
 import { AGENT_MODEL_PROVIDER_DEFINITIONS, isAgentModelProvider } from '../model-providers';
-import { PROVIDER_CAPABILITIES } from '../provider-capabilities';
-import { parseProvider } from '../utils/model-string';
+import { resolveModelCapabilities } from '../provider-capabilities';
+import { modelToString, parseProvider } from '../utils/model-string';
 import {
 	getNativeWebSearchArgs,
 	getWebSearchMethod,
@@ -60,7 +61,6 @@ onMounted(() => {
 	void aiGateway.fetchConfig();
 	if (aiGateway.isEnabled.value) void aiGateway.fetchWallet();
 });
-const DEFAULT_CAPABILITIES = { webSearch: false } as const;
 const ANTHROPIC_WEB_SEARCH_DEFAULT_MAX_USES = 5;
 const SEARCH_CONTEXT_SIZE_OPTIONS = ['low', 'medium', 'high'] as const;
 type SearchContextSize = (typeof SEARCH_CONTEXT_SIZE_OPTIONS)[number];
@@ -85,7 +85,9 @@ const searchContextSizeSegments = computed<Array<{ label: string; value: SearchC
 	},
 );
 const provider = computed(() => parseProvider(props.config?.model));
-const capabilities = computed(() => PROVIDER_CAPABILITIES[provider.value] ?? DEFAULT_CAPABILITIES);
+const capabilities = computed(() =>
+	resolveModelCapabilities(modelToString(props.config?.model) || provider.value),
+);
 const hasNativeWebSearch = computed(() => Boolean(capabilities.value.webSearch));
 const nativeWebSearchLabel = computed(() =>
 	isAgentModelProvider(provider.value)
@@ -177,19 +179,7 @@ const fallbackCredentialType = computed(() =>
 );
 
 // Balance pill for the managed row, matching NodeCredentials.
-const balancePill = computed<{ text: string; type: 'default' | 'danger' } | undefined>(() => {
-	const balance = aiGateway.balance.value;
-	if (balance === undefined) return undefined;
-	const depleted = balance <= 0;
-	return {
-		text: depleted
-			? i18n.baseText('aiGateway.wallet.noCredits')
-			: i18n.baseText('aiGateway.wallet.balanceRemaining', {
-					interpolate: { balance: `$${Number(balance).toFixed(2)}` },
-				}),
-		type: depleted ? 'danger' : 'default',
-	};
-});
+const balancePill = computed(() => getAiGatewayBalancePill(aiGateway.balance.value, i18n));
 
 // n8n Connect (Gateway credits) is offered as a credential option only when the
 // gateway can actually serve the selected provider's credential type. SearXNG is
@@ -423,7 +413,7 @@ function onCreateFallbackCredential() {
 							{{ i18n.baseText('agents.builder.advanced.webSearch.externalAccess.hint') }}
 						</N8nText>
 					</div>
-					<N8nSwitch2
+					<N8nSwitch
 						:model-value="webSearchExternalAccess"
 						:disabled="props.disabled"
 						:class="[$style.switchControl, shared.settingControl]"

@@ -30,7 +30,7 @@ export class ExecutionsPage extends BasePage {
 	}
 
 	getAutoRefreshButton() {
-		return this.page.getByTestId('auto-refresh-checkbox');
+		return this.page.getByTestId('auto-refresh-switch');
 	}
 
 	getDebugButton(): Locator {

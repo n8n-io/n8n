@@ -8,7 +8,7 @@ const DENY_EDIT_WORKFLOW_NAME = 'INS-171 Deny Edit Target';
 const APPROVE_EDIT_WORKFLOW_ID = 'hC397S83USUp9597';
 const DENY_EDIT_WORKFLOW_ID = 'cK6nyU9IZfas3ZKe';
 const RESTORE_ARCHIVED_WORKFLOW_NAME = 'INS-199 Archived Restore Target';
-const RESTORE_ARCHIVED_WORKFLOW_ID = 'ins-199-archived-restore-target';
+const RESTORE_ARCHIVED_WORKFLOW_ID = 'Ins199ArchivedRt';
 const INITIAL_STATUS_VALUE = 'before approval';
 const APPROVED_STATUS_VALUE = 'approved edit was applied';
 const DENIED_STATUS_VALUE = 'denied edit should not apply';
@@ -78,6 +78,12 @@ test.describe(
 				runWorkflow: 'require_approval',
 				updateWorkflow: 'require_approval',
 			});
+			// These tests check the approval card. In Auto, the automatic check can approve the action.
+			await api.setInstanceAiApprovalMode('manual');
+		});
+
+		test.afterEach(async ({ api }) => {
+			await api.setInstanceAiApprovalMode('auto');
 		});
 
 		test('should list archived workflows and restore one via Instance AI', async ({

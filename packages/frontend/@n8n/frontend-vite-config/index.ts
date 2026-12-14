@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import type { Alias } from 'vite';
+import type svgLoader from 'vite-svg-loader';
 
 // Edit the two tables that follow. Keep the tables at the top of this file.
 
@@ -50,6 +51,7 @@ export const modulePackages: Array<{ name: string; dir: string; entry?: boolean 
 	{ name: '@n8n/frontend-module-html-display-mode', dir: 'modules/html-display-mode/frontend' },
 	{ name: '@n8n/frontend-module-mcp-servers', dir: 'modules/mcp-servers/frontend' },
 	{ name: '@n8n/frontend-module-engine-v2', dir: 'modules/engine-v2/frontend' },
+	{ name: '@n8n/frontend-module-execution-limits', dir: 'modules/execution-limits/frontend' },
 	{ name: '@n8n/frontend-module-promotions', dir: 'modules/promotions/frontend' },
 	{ name: '@n8n/frontend-module-apps', dir: 'modules/apps/frontend' },
 	{ name: '@n8n/frontend-module-self-healing', dir: 'modules/self-healing/frontend' },
@@ -149,3 +151,27 @@ export const shellAliases = (packagesDir: string): Alias[] => [
 	...frontendModuleAliases(packagesDir),
 	...vendorAliases(),
 ];
+
+/**
+ * The SVGO options for `vite-svg-loader`. The editor, `@n8n/frontend-test-utils` and the module
+ * preset (`./module.ts`) use them, so the icons render the same in the bundle and in each test run.
+ *
+ * design-system keeps its own copy. A dependency on this package would invalidate the turbo cache
+ * of design-system each time `n8n-module-sdk create` adds a module to `modulePackages`.
+ */
+export const svgLoaderOptions: NonNullable<Parameters<typeof svgLoader>[0]> = {
+	svgoConfig: {
+		plugins: [
+			{
+				name: 'preset-default',
+				params: {
+					overrides: {
+						// The icons use their ids, and a viewBox to stay scalable.
+						cleanupIds: false,
+						removeViewBox: false,
+					},
+				},
+			},
+		],
+	},
+};

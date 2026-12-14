@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 import { BasePage } from './BasePage';
 import { ClipboardHelper } from '../helpers/ClipboardHelper';
 import { NodeParameterHelper } from '../helpers/NodeParameterHelper';
-import { ActionToggle } from './components/ActionToggle';
+import { ActionDropdown } from './components/action-dropdown';
 import { CodeNodeEditor } from './components/CodeNodeEditor';
 import { InlineExpressionEditor } from './components/InlineExpressionEditor';
 import { NodeCreator } from './components/NodeCreator';
@@ -27,7 +27,7 @@ export class NodeDetailsViewPage extends BasePage {
 	readonly resourceLocator = new ResourceLocator(this.container);
 	readonly codeNodeEditor = new CodeNodeEditor(this.container);
 	readonly nodeCreator = new NodeCreator(this.page);
-	readonly actionToggle = new ActionToggle(this.page);
+	readonly actionDropdown = new ActionDropdown(this.page);
 
 	constructor(page: Page) {
 		super(page);
@@ -443,15 +443,15 @@ export class NodeDetailsViewPage extends BasePage {
 	}
 
 	getResourceMapperRemoveAllFieldsOption() {
-		return this.actionToggle.getAction('removeAllFields');
+		return this.actionDropdown.getAction('removeAllFields');
 	}
 
 	async refreshResourceMapperColumns() {
 		const selectColumn = this.getResourceMapperSelectColumn();
 		await selectColumn.hover();
-		await this.actionToggle.open(selectColumn);
-		await expect(this.actionToggle.getAction('refreshFieldList')).toBeVisible();
-		await this.actionToggle.getAction('refreshFieldList').click();
+		await this.actionDropdown.open(selectColumn);
+		await expect(this.actionDropdown.getAction('refreshFieldList')).toBeVisible();
+		await this.actionDropdown.getAction('refreshFieldList').click();
 	}
 
 	getAddValueButton() {

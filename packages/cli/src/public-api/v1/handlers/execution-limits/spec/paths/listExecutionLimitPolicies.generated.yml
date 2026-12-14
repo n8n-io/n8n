@@ -1,0 +1,79 @@
+operationId: listExecutionLimitPolicies
+tags:
+  - ExecutionLimits
+summary: 'Preview: List the execution limit policies'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Returns the named execution limit policies, sorted by name, with the number of projects that have each policy.
+
+  Requires the `executionLimit:read` API key scope.
+x-required-scope: executionLimit:read
+parameters:
+  - $ref: ../../../../shared/spec/parameters/limit.yml
+  - $ref: ../../../../shared/spec/parameters/cursor.yml
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            data:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                    description: The ID of the policy.
+                  name:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                    description: The name of the policy. Each policy has a different name.
+                    example: Standard team
+                  periodUnit:
+                    type: string
+                    enum:
+                      - day
+                      - week
+                      - month
+                    description: The period over which each project counts its executions.
+                    example: month
+                  maxExecutions:
+                    type: integer
+                    nullable: true
+                    minimum: 1
+                    maximum: 2147483647
+                    description: Maximum executions for each project of the policy per period, or null for no limit. The projects do not share this number.
+                    example: 10000
+                  projectCount:
+                    type: integer
+                    minimum: 0
+                    description: The number of projects that have this policy.
+                    example: 3
+                required:
+                  - id
+                  - name
+                  - periodUnit
+                  - maxExecutions
+                  - projectCount
+            nextCursor:
+              type: string
+              nullable: true
+          required:
+            - data
+            - nextCursor
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

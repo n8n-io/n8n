@@ -8,7 +8,7 @@ const mockDeleteThreadsByResourceIdPrefix = vi.fn();
 const mockDeleteThreadsByResourceId = vi.fn();
 const mockListThreads = vi.fn();
 const mockListThreadHistory = vi.fn();
-const mockSaveThreadWithProject = vi.fn();
+const mockCreateThreadWithProject = vi.fn();
 const mockGetThreadProjectId = vi.fn();
 const mockSaveMessages = vi.fn();
 const mockAgentMemory = {
@@ -20,7 +20,7 @@ const mockAgentMemory = {
 	deleteThreadsByResourceId: mockDeleteThreadsByResourceId,
 	listThreads: mockListThreads,
 	listThreadHistory: mockListThreadHistory,
-	saveThreadWithProject: mockSaveThreadWithProject,
+	createThreadWithProject: mockCreateThreadWithProject,
 	getThreadProjectId: mockGetThreadProjectId,
 	saveMessages: mockSaveMessages,
 };
@@ -190,7 +190,7 @@ describe('InstanceAiMemoryService internal thread ownership', () => {
 				origin: 'internal',
 			}),
 		).rejects.toThrow('not owned');
-		expect(mockSaveThreadWithProject).not.toHaveBeenCalled();
+		expect(mockCreateThreadWithProject).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -1213,9 +1213,11 @@ describe('InstanceAiMemoryService.getRichMessages — durable-log fold-on-read',
 			const service = createService();
 			const result = await service.getRichMessages('user-1', 'thread-1');
 
-			expect(mockEventLogRepository.getForThreadRuns).toHaveBeenCalledWith('thread-1', [
-				'run_recent',
-			]);
+			expect(mockEventLogRepository.getForThreadRuns).toHaveBeenCalledWith(
+				'thread-1',
+				['run_recent'],
+				{},
+			);
 			expect(result.messages).toHaveLength(2);
 			expect(result.messages[1].runId).toBe('run_recent');
 			expect(result.messages[1].agentTree?.toolCalls.map((tc) => tc.toolName)).toEqual([
@@ -1233,13 +1235,18 @@ describe('InstanceAiMemoryService.getRichMessages — durable-log fold-on-read',
 			const service = createService();
 			const result = await service.getRichMessages('user-1', 'thread-1');
 
-			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith('thread-1', {
-				since: userMessage.createdAt,
-			});
-			expect(mockEventLogRepository.getForThreadRuns).toHaveBeenCalledWith('thread-1', [
-				'run_recent',
-				'run_live',
-			]);
+			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith(
+				'thread-1',
+				{
+					since: userMessage.createdAt,
+				},
+				{},
+			);
+			expect(mockEventLogRepository.getForThreadRuns).toHaveBeenCalledWith(
+				'thread-1',
+				['run_recent', 'run_live'],
+				{},
+			);
 			expect(result.messages.some((m) => m.runId === 'run_live')).toBe(true);
 		});
 
@@ -1260,10 +1267,14 @@ describe('InstanceAiMemoryService.getRichMessages — durable-log fold-on-read',
 			expect(mockListMessages).toHaveBeenCalledWith(
 				expect.objectContaining({ before: { createdAt: nextPageAt, id: 'msg-next' } }),
 			);
-			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith('thread-1', {
-				since: userMessage.createdAt,
-				before: nextPageAt,
-			});
+			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith(
+				'thread-1',
+				{
+					since: userMessage.createdAt,
+					before: nextPageAt,
+				},
+				{},
+			);
 		});
 
 		it('hydrates nothing for an empty older page', async () => {
@@ -1354,10 +1365,11 @@ describe('InstanceAiMemoryService.getRichMessages — durable-log fold-on-read',
 			});
 
 			// `run_bg` is outside the page bounds; it rides in on its group.
-			expect(mockEventLogRepository.getForThreadRuns).toHaveBeenCalledWith('thread-1', [
-				'run_parent',
-				'run_bg',
-			]);
+			expect(mockEventLogRepository.getForThreadRuns).toHaveBeenCalledWith(
+				'thread-1',
+				['run_parent', 'run_bg'],
+				{},
+			);
 			const toolNames = result.messages[1].agentTree?.toolCalls.map((tc) => tc.toolName) ?? [];
 			expect(toolNames).toContain('tool-run_parent');
 			expect(toolNames).toContain('tool-run_bg');
@@ -1372,7 +1384,7 @@ describe('InstanceAiMemoryService.getRichMessages — durable-log fold-on-read',
 			const service = createService();
 			const result = await service.getRichMessages('user-1', 'thread-1');
 
-			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith('thread-1', {});
+			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith('thread-1', {}, {});
 			expect(result.messages).toHaveLength(1);
 			expect(result.messages[0].runId).toBe('run_live');
 		});
@@ -1385,9 +1397,13 @@ describe('InstanceAiMemoryService.getRichMessages — durable-log fold-on-read',
 			const service = createService();
 			await service.getRichMessages('user-1', 'thread-1');
 
-			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith('thread-1', {
-				since: userMessage.createdAt,
-			});
+			expect(mockEventLogRepository.findRunIdsInWindow).toHaveBeenCalledWith(
+				'thread-1',
+				{
+					since: userMessage.createdAt,
+				},
+				{},
+			);
 		});
 	});
 });
@@ -1399,13 +1415,16 @@ describe('InstanceAiMemoryService.ensureThread', () => {
 
 	it('creates a thread bound to the project in a single atomic call', async () => {
 		mockGetThread.mockResolvedValueOnce(null);
-		mockSaveThreadWithProject.mockResolvedValueOnce({
-			id: 'thread-new',
-			title: '',
-			resourceId: 'user-1',
-			metadata: { source: 'assistant_page', origin: 'internal' },
-			createdAt: new Date('2026-01-01T00:00:00.000Z'),
-			updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+		mockCreateThreadWithProject.mockResolvedValueOnce({
+			thread: {
+				id: 'thread-new',
+				title: '',
+				resourceId: 'user-1',
+				metadata: { source: 'assistant_page', origin: 'internal' },
+				createdAt: new Date('2026-01-01T00:00:00.000Z'),
+				updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+			},
+			created: true,
 		});
 
 		const service = createService();
@@ -1416,7 +1435,7 @@ describe('InstanceAiMemoryService.ensureThread', () => {
 
 		// Thread + project binding are written together, so a partial failure can
 		// never persist a project-less thread.
-		expect(mockSaveThreadWithProject).toHaveBeenCalledWith(
+		expect(mockCreateThreadWithProject).toHaveBeenCalledWith(
 			{
 				id: 'thread-new',
 				resourceId: 'user-1',
@@ -1429,6 +1448,27 @@ describe('InstanceAiMemoryService.ensureThread', () => {
 		expect(result.created).toBe(true);
 		expect(result.thread.id).toBe('thread-new');
 		expect(result.thread.resourceId).toBe('user-1');
+	});
+
+	it('is not created when a concurrent request created the thread first', async () => {
+		mockGetThread.mockResolvedValueOnce(null);
+		mockCreateThreadWithProject.mockResolvedValueOnce({
+			thread: {
+				id: 'thread-new',
+				title: '',
+				resourceId: 'user-1',
+				createdAt: new Date('2026-01-01T00:00:00.000Z'),
+				updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+			},
+			created: false,
+		});
+
+		const result = await createService().ensureThread('user-1', 'thread-new', 'project-1', {
+			source: 'assistant_page',
+			origin: 'internal',
+		});
+
+		expect(result.created).toBe(false);
 	});
 
 	it('returns the existing thread without rewriting it', async () => {
@@ -1564,17 +1604,20 @@ describe('InstanceAiMemoryService.ensureThread launch metadata', () => {
 
 	it('writes source/origin/sourceContext into metadata when creating', async () => {
 		mockGetThread.mockResolvedValueOnce(null);
-		mockSaveThreadWithProject.mockResolvedValueOnce({
-			id: 'thread-1',
-			title: '',
-			resourceId: 'user-1',
-			metadata: {
-				source: 'template-view',
-				origin: 'internal',
-				sourceContext: { templateId: '42' },
+		mockCreateThreadWithProject.mockResolvedValueOnce({
+			thread: {
+				id: 'thread-1',
+				title: '',
+				resourceId: 'user-1',
+				metadata: {
+					source: 'template-view',
+					origin: 'internal',
+					sourceContext: { templateId: '42' },
+				},
+				createdAt: new Date('2026-01-01T00:00:00.000Z'),
+				updatedAt: new Date('2026-01-01T00:00:00.000Z'),
 			},
-			createdAt: new Date('2026-01-01T00:00:00.000Z'),
-			updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+			created: true,
 		});
 
 		const service = createService();
@@ -1584,7 +1627,7 @@ describe('InstanceAiMemoryService.ensureThread launch metadata', () => {
 			sourceContext: { templateId: '42' },
 		});
 
-		expect(mockSaveThreadWithProject).toHaveBeenCalledWith(
+		expect(mockCreateThreadWithProject).toHaveBeenCalledWith(
 			{
 				id: 'thread-1',
 				resourceId: 'user-1',
@@ -1602,13 +1645,16 @@ describe('InstanceAiMemoryService.ensureThread launch metadata', () => {
 
 	it('omits sourceContext from metadata when not provided', async () => {
 		mockGetThread.mockResolvedValueOnce(null);
-		mockSaveThreadWithProject.mockResolvedValueOnce({
-			id: 'thread-2',
-			title: '',
-			resourceId: 'user-1',
-			metadata: { source: 'website-template', origin: 'external' },
-			createdAt: new Date('2026-01-01T00:00:00.000Z'),
-			updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+		mockCreateThreadWithProject.mockResolvedValueOnce({
+			thread: {
+				id: 'thread-2',
+				title: '',
+				resourceId: 'user-1',
+				metadata: { source: 'website-template', origin: 'external' },
+				createdAt: new Date('2026-01-01T00:00:00.000Z'),
+				updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+			},
+			created: true,
 		});
 
 		const service = createService();
@@ -1617,7 +1663,7 @@ describe('InstanceAiMemoryService.ensureThread launch metadata', () => {
 			origin: 'external',
 		});
 
-		expect(mockSaveThreadWithProject).toHaveBeenCalledWith(
+		expect(mockCreateThreadWithProject).toHaveBeenCalledWith(
 			{
 				id: 'thread-2',
 				resourceId: 'user-1',
@@ -1649,7 +1695,7 @@ describe('InstanceAiMemoryService.ensureThread launch metadata', () => {
 		});
 
 		expect(result.created).toBe(false);
-		expect(mockSaveThreadWithProject).not.toHaveBeenCalled();
+		expect(mockCreateThreadWithProject).not.toHaveBeenCalled();
 	});
 });
 

@@ -14,6 +14,7 @@ export function useCanvasNode() {
 			({
 				id: '',
 				name: '',
+				label: '',
 				subtitle: '',
 				type: '',
 				typeVersion: 1,

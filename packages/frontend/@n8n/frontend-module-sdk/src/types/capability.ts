@@ -27,8 +27,7 @@ export interface CapabilityToken<T> {
 }
 
 /**
- * Structurally identical to `ModalOpeners` in `@n8n/stores`; declared here so a
- * module needs no `@n8n/stores` import.
+ * The modal-open actions the shell provides to modules.
  *
  * Method syntax keeps the parameters bivariant, so the shell can provide openers
  * typed with the narrower `ModalKey` union without a cast.
@@ -218,6 +217,7 @@ export interface TypeDescriptions {
 	load(): Promise<void>;
 	/** Every loaded version of every node type, with the generated tool variants. Reads reactive state. */
 	nodeTypes(): INodeTypeDescription[];
+	toolNodeTypes(): Promise<INodeTypeDescription[]>;
 	/** `undefined` when the type is unknown or not loaded. Reads reactive state. */
 	credentialTypeDisplayName(name: string): string | undefined;
 }
@@ -266,6 +266,36 @@ export interface CreatedSampleSubworkflow {
 export type CreateSampleSubworkflow = (
 	input: CreateSampleSubworkflowInput,
 ) => Promise<CreatedSampleSubworkflow>;
+
+/** A skill that the skill picker can add to a target. */
+export interface SkillPickerSkill {
+	id: string;
+	name: string;
+	description: string;
+	/** `instance`: the instance shares the skill with every project. */
+	scope: 'project' | 'instance';
+}
+
+export interface SkillPickerOptions {
+	/** What gets the skills. It sets the text of the modal and the telemetry source. */
+	target: 'mcp_server';
+	/** The project of the target. A new skill goes to this project or to the instance. */
+	projectId: string;
+	/** The skills that the target accepts. The modal calls it each time it opens. */
+	listSkills(): Promise<SkillPickerSkill[]>;
+	/** The skills of the target. Reads reactive state, so the modal marks them as added. */
+	getAttachedSkills(): Array<{ id: string; name: string }>;
+	/** Adds a skill to the target. Shows its own error and does not reject. */
+	onAttach(skillId: string): Promise<void>;
+}
+
+/**
+ * Opens the "Add skill" modal of the agent builder. The user adds a listed skill, or creates
+ * one, and the new skill goes to the target in the same flow.
+ */
+export interface SkillPicker {
+	open(options: SkillPickerOptions): Promise<void>;
+}
 
 /**
  * A narrow view of the workflow document of the shell, and of the active node of its node

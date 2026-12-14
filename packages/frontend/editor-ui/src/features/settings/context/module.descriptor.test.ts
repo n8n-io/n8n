@@ -2,7 +2,7 @@ import { createTestingPinia } from '@pinia/testing';
 import type { FrontendModuleSettings, FrontendSettings } from '@n8n/api-types';
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 
 import { ContextModule } from './module.descriptor';
