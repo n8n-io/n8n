@@ -29,7 +29,6 @@ import type { AiGatewayBalancePillValue } from '@/app/utils/formatters/aiGateway
 import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
 import AgentModalMultiStep from '@/features/agents/components/modals/AgentModalMultiStep.vue';
 import ModelSelectorTriggerIcon from '@/features/agents/components/model-selector/ModelSelectorTriggerIcon.vue';
-import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import {
 	AGENT_MODEL_PROVIDER_DEFINITIONS,
@@ -251,15 +250,11 @@ function selectCredential(credentialId: string) {
 	else emit('selectCredential', provider, credentialId);
 }
 
-// The name comes from the catalog. The icon comes from the credential types, and for some
-// providers from a node type. Each loads on its own, so the row shows a placeholder until all
-// are in, and then shows the icon and the name together.
+// The name comes from the catalog and the icon from the credential types. Each loads on its own,
+// so the row shows a placeholder until both are in, and then shows them together.
 const credentialTypes = useCredentialTypesLoad();
-const nodeTypes = useNodeTypesLoad();
 const triggerLoading = computed(
-	() =>
-		Boolean(props.selected) &&
-		(props.isLoading || credentialTypes.isLoading.value || nodeTypes.isLoading.value),
+	() => Boolean(props.selected) && (props.isLoading || credentialTypes.isLoading.value),
 );
 
 const featureItems = computed<DropdownMenuItemProps[]>(() =>
@@ -429,6 +424,8 @@ defineExpose({ open: openPicker });
 				type="button"
 				:class="[$style.open, triggerLoading && $style.openLoading]"
 				:disabled="props.disabled"
+				:aria-label="triggerLoading ? i18n.baseText('generic.loading') : undefined"
+				:aria-busy="triggerLoading"
 				data-testid="agent-model-picker-trigger"
 				@click="openPicker"
 			>
