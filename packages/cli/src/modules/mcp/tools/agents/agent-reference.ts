@@ -12,7 +12,19 @@ export const AGENT_CONFIG_JSON_SCHEMA = zodToJsonSchema(EditableAgentJsonConfigS
 	name: 'AgentJsonConfig',
 });
 
-export const AGENT_BUILDER_GUIDE = `# n8n Agent management
+const SEARCH_SKILLS_STEP = `   Call search_n8n_skills to find existing skills for the Agent's jobs (see Reuse existing skills).
+`;
+const REUSE_SKILLS = `## Reuse existing skills
+
+Check existing skills before you write a procedure into instructions or create a skill with
+skill.upsert. Call search_n8n_skills without query first, so you do not miss a matching skill with a
+different name. When an existing skill matches a job the Agent needs, attach it instead of creating
+a new one, and do not copy its procedure into instructions.
+
+`;
+
+export function getAgentBuilderGuide(skillSearchAvailable: boolean) {
+	return `# n8n Agent management
 
 Use the Agent MCP tools to create and edit persisted n8n Agents. The MCP client is the
 orchestrator: there is no nested conversational Agent Builder.
@@ -35,8 +47,7 @@ a Chat Trigger plus an AI Agent node for a requested n8n Agent.
    archive_agent, update_agent_integration) take an agentId alone and resolve the project from it.
 2. Use discover_agent_assets plus list_credentials, search_nodes, get_node_types, and
    explore_node_resources to ground model, tool, workflow, integration, and credential choices.
-   Call search_n8n_skills to find existing skills for the Agent's jobs (see Reuse existing skills).
-3. For a new Agent, call create_agent with the initial config after discovering its assets. The
+${skillSearchAvailable ? SEARCH_SKILLS_STEP : ''}3. For a new Agent, call create_agent with the initial config after discovering its assets. The
    top-level name is injected into config; omit config only when the Agent ID is needed first.
 4. Call mutate_agent once per logical sidecar or subsequent mutation, always passing the latest
    configHash. Skills, tasks, and custom tools are created after the Agent because they need
@@ -55,14 +66,7 @@ a Chat Trigger plus an AI Agent node for a requested n8n Agent.
 9. Use update_agent_integration to configure chat integrations. Configuration never publishes the
    Agent. A configured channel stays inactive until explicit publication unless the Agent already has an active version.
 
-## Reuse existing skills
-
-Check existing skills before you write a procedure into instructions or create a skill with
-skill.upsert. Call search_n8n_skills without query first, so you do not miss a matching skill with a
-different name. When an existing skill matches a job the Agent needs, attach it instead of creating
-a new one, and do not copy its procedure into instructions.
-
-## Draft test runs
+${skillSearchAvailable ? REUSE_SKILLS : ''}## Draft test runs
 
 call_agent verifies the draft Agent's behavior through built-in Preview chat, not configured channel
 triggers, platform context, message delivery, or replies. Real tools and credentials are used, so
@@ -236,8 +240,9 @@ guessing tool names. If verification fails, report the error and resolve it with
 persisting a broken server. Only when the user cannot supply the URL or credential yet, persist the
 known fields without inventing values and skip verification.
 `;
+}
 
-export const AGENT_BUILDER_REFERENCE = `${AGENT_BUILDER_GUIDE}
+export const AGENT_SCHEMA_REFERENCE = `
 
 ## Canonical Agent configuration schema
 

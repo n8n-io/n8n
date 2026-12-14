@@ -969,18 +969,20 @@ export class McpService {
 			);
 		}
 
+		const skillsEnabled = Container.get(SkillsGate).isMcpEnabled;
 		if (agentsEnabled) {
 			const { McpAgentToolsService } = await import('./tools/agents/agent-tools.service.js');
 			Container.get(McpAgentToolsService).registerTools(
 				registerIfAllowed,
 				registerResource,
 				user,
+				skillsEnabled,
 				allowedToolNames,
 				ctx,
 			);
 		}
 
-		if (Container.get(SkillsGate).isMcpEnabled) {
+		if (skillsEnabled) {
 			const { McpSkillToolsService } = await import('./tools/skills/skill-tools.service.js');
 			await Container.get(McpSkillToolsService).registerTools(
 				registerIfAllowed,

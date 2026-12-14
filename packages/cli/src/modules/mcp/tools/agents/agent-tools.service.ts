@@ -88,8 +88,8 @@ import { createAiMcpFetch, createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
 import { McpAgentSlackSetup, SLACK_INTEGRATION_TYPE } from './agent-slack-setup';
 import {
-	AGENT_BUILDER_GUIDE,
-	AGENT_BUILDER_REFERENCE,
+	getAgentBuilderGuide,
+	AGENT_SCHEMA_REFERENCE,
 	AGENT_BUILDER_REFERENCE_URI,
 	AGENT_CONFIG_JSON_SCHEMA,
 } from './agent-reference';
@@ -569,6 +569,7 @@ export class McpAgentToolsService {
 		registerTool: RegisterToolFn,
 		registerResource: RegisterResourceFn,
 		user: User,
+		skillsEnabled: boolean,
 		allowedToolNames?: Set<string>,
 		ctx: OperationContext = {},
 	): void {
@@ -595,11 +596,14 @@ export class McpAgentToolsService {
 		registerIfAllowed(this.discoverAssetsTool(user));
 		registerIfAllowed(this.verifyMcpServerTool(user));
 		registerIfAllowed(this.updateIntegrationTool(user));
-		registerIfAllowed(this.referenceTool(user));
 
 		// The reference resource complements get_agent_builder_reference, so it
 		// follows that tool's scope gate.
 		if (allowedToolNames && !allowedToolNames.has('get_agent_builder_reference')) return;
+		const guide = getAgentBuilderGuide(
+			skillsEnabled && (allowedToolNames?.has('search_n8n_skills') ?? true),
+		);
+		registerTool(this.referenceTool(user, guide));
 
 		registerResource({
 			name: 'agent-builder-reference',
@@ -610,7 +614,7 @@ export class McpAgentToolsService {
 					{
 						uri: AGENT_BUILDER_REFERENCE_URI,
 						mimeType: 'text/markdown',
-						text: AGENT_BUILDER_REFERENCE,
+						text: guide + AGENT_SCHEMA_REFERENCE,
 					},
 				],
 			}),
@@ -1342,7 +1346,7 @@ export class McpAgentToolsService {
 		};
 	}
 
-	private referenceTool(user: User): ToolDefinition<typeof emptyInput> {
+	private referenceTool(user: User, guide: string): ToolDefinition<typeof emptyInput> {
 		return {
 			name: 'get_agent_builder_reference',
 			config: {
@@ -1361,7 +1365,7 @@ export class McpAgentToolsService {
 				await this.run(user, 'get_agent_builder_reference', {}, () => ({
 					ok: true,
 					uri: AGENT_BUILDER_REFERENCE_URI,
-					guide: AGENT_BUILDER_GUIDE,
+					guide,
 					configSchema: AGENT_CONFIG_JSON_SCHEMA,
 				})),
 		};
