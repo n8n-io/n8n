@@ -432,7 +432,7 @@ async function replaceFile(
 ) {
 	const confirmation = await openAgentConfirmationModal({
 		title: i18n.baseText('settings.context.collections.files.replaceModal.title', {
-			interpolate: { name: file.name },
+			interpolate: { name: replacedFile.fileName },
 		}),
 		description: i18n.baseText('settings.context.collections.files.replaceModal.description', {
 			interpolate: { name: replacedFile.fileName },

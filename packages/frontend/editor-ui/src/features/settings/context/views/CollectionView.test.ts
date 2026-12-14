@@ -359,7 +359,7 @@ describe('CollectionView', () => {
 			await selectFiles([selected]);
 
 			expect(openAgentConfirmationModal).toHaveBeenCalledWith({
-				title: 'Replace "Refund policy.txt"?',
+				title: 'Replace "Refund policy.pdf"?',
 				description:
 					'This collection already has a file named "Refund policy.pdf". After replacing it, every agent that uses the collection will find the new file.',
 				confirmButtonText: 'Replace file',
