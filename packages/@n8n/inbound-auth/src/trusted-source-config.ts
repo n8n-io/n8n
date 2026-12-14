@@ -45,7 +45,6 @@ export type ManagedBy = z.infer<typeof ManagedBySchema>;
 
 // An admin-supplied endpoint is fetched server-side, so it must be https.
 export const HttpsUrl = z
-	.string()
 	.url()
 	.refine((url) => url.startsWith('https://'), { message: 'must be an https URL' });
 
@@ -62,17 +61,17 @@ export const Oauth2AuthenticationSchema = z.object({
 				tokenEndpoint: HttpsUrl.optional(),
 			}),
 		])
-		.default({ mode: 'auto' }),
+		.prefault({ mode: 'auto' }),
 	keys: z
 		.discriminatedUnion('kind', [
 			z.object({ kind: z.literal('jwks-uri') }),
 			z.object({ kind: z.literal('local-keystore') }),
 		])
-		.default({ kind: 'jwks-uri' }),
+		.prefault({ kind: 'jwks-uri' }),
 	// A union with one member, so introspection can be added later without a version bump.
 	verification: z
 		.discriminatedUnion('mode', [z.object({ mode: z.literal('jwt') })])
-		.default({ mode: 'jwt' }),
+		.prefault({ mode: 'jwt' }),
 	allowedTokenTypes: z.array(z.string().min(1)).min(1).default(['at+jwt', 'application/at+jwt']),
 	algorithms: z
 		.array(JwtAlgorithmSchema)
@@ -107,7 +106,7 @@ export const SurfaceSettingsSchema = z.object({
 	audiences: z.array(z.string().min(1)).min(1).optional(),
 });
 /** A key present means the source is accepted on that surface. Unregistered keys are rejected by zod. */
-export const SurfacesSchema = z.record(SurfaceIdSchema, SurfaceSettingsSchema);
+export const SurfacesSchema = z.partialRecord(SurfaceIdSchema, SurfaceSettingsSchema);
 export type TrustedSourceSurfaces = z.infer<typeof SurfacesSchema>;
 
 /**
@@ -140,13 +139,13 @@ export type RoleMapping = z.infer<typeof RoleMappingSchema>;
 
 const IdentityV1Schema = z.object({
 	subject: z.enum(['n8n-user-id', 'binding']).default('binding'),
-	claimMapping: ClaimMappingSchema.default({}),
+	claimMapping: ClaimMappingSchema.prefault({}),
 	linkByEmail: z.enum(['off', 'verified-only', 'any']).default('verified-only'),
-	provision: z.object({ human: z.enum(['off', 'jit']).default('off') }).default({}),
-	roleMapping: RoleMappingSchema.default({}),
+	provision: z.object({ human: z.enum(['off', 'jit']).default('off') }).prefault({}),
+	roleMapping: RoleMappingSchema.prefault({}),
 });
 export const IdentitySchema = IdentityV1Schema.extend({
-	provision: z.object({ person: z.enum(['off', 'jit']).default('off') }).default({}),
+	provision: z.object({ person: z.enum(['off', 'jit']).default('off') }).prefault({}),
 });
 export type TrustedSourceIdentity = z.infer<typeof IdentitySchema>;
 
@@ -155,13 +154,13 @@ export const TrustedSourceConfigV1Schema = z.object({
 	// No default: the authentication method is an explicit choice.
 	authentication: AuthenticationSchema,
 	surfaces: SurfacesSchema,
-	identity: IdentityV1Schema.default({}),
+	identity: IdentityV1Schema.prefault({}),
 });
 export type TrustedSourceConfigV1 = z.infer<typeof TrustedSourceConfigV1Schema>;
 export type TrustedSourceConfigV1Input = z.input<typeof TrustedSourceConfigV1Schema>;
 export const TrustedSourceConfigV2Schema = TrustedSourceConfigV1Schema.extend({
 	version: z.literal(2),
-	identity: IdentitySchema.default({}),
+	identity: IdentitySchema.prefault({}),
 });
 export type TrustedSourceConfigV2 = z.infer<typeof TrustedSourceConfigV2Schema>;
 export type TrustedSourceConfigV2Input = z.input<typeof TrustedSourceConfigV2Schema>;
@@ -173,8 +172,8 @@ export type TrustedSourceConfigV3 = z.infer<typeof TrustedSourceConfigV3Schema>;
 export type TrustedSourceConfigV3Input = z.input<typeof TrustedSourceConfigV3Schema>;
 export type TrustedSourceConfigInput = z.input<typeof TrustedSourceConfigSchema>;
 
-const ownerRoleIssue = (path: Array<string | number>): z.IssueData => ({
-	code: z.ZodIssueCode.custom,
+const ownerRoleIssue = (path: Array<string | number>) => ({
+	code: 'custom' as const,
 	message: 'provisioning never assigns the instance owner role',
 	path,
 });
@@ -205,7 +204,7 @@ export const TrustedSourceConfigSchema = z
 			!authentication.discovery.metadataUrl
 		) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'manual discovery with jwks-uri keys requires jwksUri or metadataUrl',
 				path: ['authentication', 'discovery'],
 			});
@@ -213,21 +212,21 @@ export const TrustedSourceConfigSchema = z
 		// Without a lookup, provisioning would create a second user for an email that exists.
 		if (provisionPerson === 'jit' && identity.linkByEmail === 'off') {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'jit provisioning requires email linking',
 				path: ['identity', 'linkByEmail'],
 			});
 		}
 		if (provisionPerson === 'jit' && identity.roleMapping.mode === 'off') {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'jit provisioning requires a role-mapping mode',
 				path: ['identity', 'roleMapping', 'mode'],
 			});
 		}
 		if (identity.roleMapping.mode !== 'off' && !identity.roleMapping.fallbackInstanceRole) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'a role-mapping mode requires a fallback role',
 				path: ['identity', 'roleMapping', 'fallbackInstanceRole'],
 			});
@@ -240,7 +239,7 @@ export const TrustedSourceConfigSchema = z
 			if (rule.role === GLOBAL_OWNER_ROLE_SLUG) ctx.addIssue(ownerRoleIssue([...path, 'role']));
 			if (rule.projectId !== undefined) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'an instance role rule must not set projectId',
 					path: [...path, 'projectId'],
 				});
@@ -249,7 +248,7 @@ export const TrustedSourceConfigSchema = z
 		identity.roleMapping.projectRoleRules.forEach((rule, index) => {
 			if (rule.projectId === undefined) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'a project role rule requires projectId',
 					path: ['identity', 'roleMapping', 'projectRoleRules', index, 'projectId'],
 				});
@@ -267,7 +266,7 @@ export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 		if (managedBy === 'system') return;
 		if (config.identity.subject === 'n8n-user-id') {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: "identity.subject 'n8n-user-id' is only allowed on system-managed sources",
 				path: ['identity', 'subject'],
 			});
@@ -276,7 +275,7 @@ export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 		if (config.authentication.type === 'oauth2') {
 			if (config.authentication.keys.kind === 'local-keystore') {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message:
 						"authentication.keys.kind 'local-keystore' is only allowed on system-managed sources",
 					path: ['authentication', 'keys', 'kind'],
@@ -284,7 +283,7 @@ export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 			}
 			if (config.authentication.client?.kind === 'virtual') {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: "authentication.client.kind 'virtual' is only allowed on system-managed sources",
 					path: ['authentication', 'client', 'kind'],
 				});

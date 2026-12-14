@@ -153,6 +153,8 @@ on:
         required: false
         default: ''
 
+permissions: {}
+
 jobs:
   run-evals:
     name: 'Run Evals'
@@ -518,6 +520,21 @@ jobs:
                 "members":[],
                 "chat":{"email":"chat@n8n.io","password":"PlaywrightTest123","firstName":"Chat","lastName":"User"}
               }'
+            # The reset sets all license features to false. Turn the project features
+            # back on, as the Playwright suite does (ApiHelpers.applyDefaultFeatures).
+            # Without team projects, the harness builds in a member's personal
+            # project, and the owner thread cannot use the seeded credentials there.
+            # The e2e controller keeps these settings in memory only. A lane that
+            # docker restarts comes back without them, and its later team-project
+            # builds fail.
+            for feature in sharing folders advancedPermissions projectRole:admin projectRole:editor; do
+              curl -sf -X PATCH "http://localhost:$port/rest/e2e/feature" \
+                -H "Content-Type: application/json" \
+                -d "{\"feature\":\"feat:$feature\",\"enabled\":true}"
+            done
+            curl -sf -X PATCH "http://localhost:$port/rest/e2e/quota" \
+              -H "Content-Type: application/json" \
+              -d '{"feature":"quota:maxTeamProjects","value":-1}'
           done
 
       # Belt-and-suspenders: env vars set sandbox config but persisted
@@ -580,7 +597,7 @@ jobs:
         working-directory: packages/@n8n/instance-ai
         env:
           # Host-side verifier/judges always use Anthropic — never the builder experiment model.
-          N8N_INSTANCE_AI_EVAL_MODEL: anthropic/claude-sonnet-4-6
+          N8N_INSTANCE_AI_EVAL_MODEL: anthropic/claude-sonnet-5-5
           N8N_INSTANCE_AI_MODEL_API_KEY: ${{ secrets.EVALS_ANTHROPIC_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.EVALS_ANTHROPIC_KEY }}
           LANGSMITH_TRACING: 'true'

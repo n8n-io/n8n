@@ -2,6 +2,7 @@ import {
 	AgentJsonConfigSchema,
 	RunnableAgentJsonConfigSchema,
 	findToolGuardrailRefIssues,
+	findReservedToolCatalogNameCollisions,
 	findVectorStoreToolNameCollisions,
 	formatAgentConfigZodError,
 	McpOAuth2CredentialTypeSchema,
@@ -682,6 +683,43 @@ describe('AgentJsonConfigSchema — vectorStores', () => {
 			).toEqual([]);
 		});
 	});
+
+	describe('findReservedToolCatalogNameCollisions', () => {
+		it('flags enabled custom, workflow, and node tools named find_tools or call_tool', () => {
+			const collisions = findReservedToolCatalogNameCollisions({
+				tools: [
+					{ type: 'custom', id: 'find_tools' },
+					{ type: 'workflow', workflow: 'call_tool' },
+					{
+						type: 'node',
+						name: 'call_tool',
+						node: {
+							nodeType: 'n8n-nodes-base.httpRequest',
+							nodeTypeVersion: 1,
+							nodeParameters: {},
+						},
+					},
+					{
+						type: 'node',
+						name: 'find tools',
+						node: {
+							nodeType: 'n8n-nodes-base.httpRequest',
+							nodeTypeVersion: 1,
+							nodeParameters: {},
+						},
+					},
+					{ type: 'custom', id: 'call_tool', enabled: false },
+					{ type: 'custom', id: 'safe_tool' },
+				],
+			});
+			expect(collisions).toEqual([
+				{ index: 0, toolType: 'custom', name: 'find_tools' },
+				{ index: 1, toolType: 'workflow', name: 'call_tool' },
+				{ index: 2, toolType: 'node', name: 'call_tool' },
+				{ index: 3, toolType: 'node', name: 'find_tools' },
+			]);
+		});
+	});
 });
 
 describe('AgentJsonConfigSchema — skills', () => {
@@ -1092,16 +1130,11 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 		expect(parseGuardrails([{ ...baseGuardrail, kind: 'workflow' }]).success).toBe(false);
 	});
 
-	it('rejects a workflow guardrail at the after stage', () => {
+	it.each(['after', 'both'] as const)('accepts a workflow guardrail at the %s stage', (stage) => {
 		const result = parseGuardrails([
-			{ ...baseGuardrail, kind: 'workflow', workflowId: 'wf-1', stage: 'after' },
+			{ ...baseGuardrail, kind: 'workflow', workflowId: 'wf-1', stage },
 		]);
-		expect(result.success).toBe(false);
-		if (!result.success) {
-			expect(result.error.issues[0].message).toBe(
-				'A workflow guardrail cannot run after a tool call',
-			);
-		}
+		expect(result.success).toBe(true);
 	});
 
 	it('accepts an explicit stage outside the kind preset: an older config keeps working', () => {
@@ -1421,7 +1454,7 @@ describe('AgentJsonConfigSchema — config.guardrails.main', () => {
 		});
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe(
+			expect(result.error.issues[0].message).toBe(
 				'Select a human-review configuration of this agent',
 			);
 		}
@@ -1457,7 +1490,7 @@ describe('AgentJsonConfigSchema — config.guardrails.main', () => {
 		});
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe(
+			expect(result.error.issues[0].message).toBe(
 				'Send to review requires a workflow review; a channel review cannot receive guardrail flags',
 			);
 		}

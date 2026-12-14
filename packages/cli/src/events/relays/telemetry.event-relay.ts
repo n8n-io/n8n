@@ -2943,7 +2943,7 @@ export class TelemetryEventRelay extends EventRelay {
 
 			// Location settings
 			timezone: this.globalConfig.generic.timezone,
-			default_locale: this.globalConfig.defaultLocale,
+			default_locale: this.globalConfig.localization.defaultLocale,
 
 			// Feature settings
 			personalization_enabled: this.globalConfig.personalization.enabled,
@@ -3261,8 +3261,11 @@ export class TelemetryEventRelay extends EventRelay {
 		targetUserOldStatus,
 		migrationStrategy,
 		targetUserId,
+		targetUserKind,
 		migrationUserId,
 	}: RelayEventMap['user-deleted']) {
+		// Telemetry of service accounts has its own ticket.
+		if (targetUserKind === 'service') return;
 		this.telemetry.track('User deleted user', {
 			// A system deletion, for example by SCIM, has no acting user.
 			// RudderStack then gets the event under the instance id, PostHog

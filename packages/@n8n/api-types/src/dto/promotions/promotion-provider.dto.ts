@@ -1,6 +1,7 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { promotionDisplayNameSchema } from './promotion-common.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
@@ -135,7 +136,7 @@ const promotionSecretSchema = z.string().min(1);
 export const promotionGitSshKeyAuthInputSchema = z
 	.object({
 		authType: z.literal('ssh-key'),
-		keyType: promotionSshKeyTypeSchema.default('ed25519'),
+		keyType: promotionSshKeyTypeSchema.prefault('ed25519'),
 	})
 	.strict();
 
@@ -163,15 +164,18 @@ export const promotionGitTokenAuthInputSchema = z
 	})
 	.strict();
 
+const promotionGitTokenAuthVariant =
+	promotionGitTokenAuthInputSchema.openapi('PromotionGitTokenAuth');
+
 export const promotionProviderAuthInputSchema = z.discriminatedUnion('authType', [
-	promotionGitSshKeyAuthInputSchema,
-	promotionGitTokenAuthInputSchema,
+	promotionGitSshKeyAuthInputSchema.openapi('PromotionGitSshKeyAuth'),
+	promotionGitTokenAuthVariant,
 ]);
 export type PromotionProviderAuthInput = z.infer<typeof promotionProviderAuthInputSchema>;
 
 export const promotionProviderAuthUpdateSchema = z.discriminatedUnion('authType', [
-	promotionGitSshKeyAuthUpdateSchema,
-	promotionGitTokenAuthInputSchema,
+	promotionGitSshKeyAuthUpdateSchema.openapi('PromotionGitSshKeyAuthUpdate'),
+	promotionGitTokenAuthVariant,
 ]);
 export type PromotionProviderAuthUpdate = z.infer<typeof promotionProviderAuthUpdateSchema>;
 
@@ -247,8 +251,8 @@ export const promotionProviderPublicSchema = z.object({
 	type: promotionProviderTypeSchema,
 	authType: promotionProviderAuthTypeSchema,
 	config: promotionProviderConfigSchema,
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 
 export class PromotionProviderPublicDto extends Z.class(promotionProviderPublicSchema.shape) {}
