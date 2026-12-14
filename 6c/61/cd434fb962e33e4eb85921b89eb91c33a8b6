@@ -1,0 +1,167 @@
+packages/frontend/@n8n/design-system/src/components/N8nIconButton/IconButton.stories.ts
+  s_9f089a44dd8b78::t_760664d34d6a1d 43-44,49-50
+  s_9f089a44dd8b78::t_52a92793661fda 7
+  s_9f089a44dd8b78::t_e9427d260209d7 45-48
+packages/frontend/@n8n/design-system/src/components/N8nIconPicker/IconPicker.stories.ts
+  s_9f089a44dd8b78::t_261fbf85dece6e 102-114
+  s_9f089a44dd8b78::t_eda53edd1cd6f1 3
+  s_9f089a44dd8b78::t_52a92793661fda 10
+packages/frontend/@n8n/design-system/src/v2/components/Form/FormFieldGroup.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 10
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.stories.ts
+  s_9f089a44dd8b78::t_b5368f537fd252 3,1292-1314
+  s_9f089a44dd8b78::t_52a92793661fda 22
+  s_9f089a44dd8b78::t_e9427d260209d7 38-41
+  s_9f089a44dd8b78::t_760664d34d6a1d 36-37,42-43
+packages/frontend/@n8n/design-system/src/components/N8nHoverCard/HoverCard.stories.ts
+  s_9f089a44dd8b78::t_244e1c24646dc8 2,371-390
+  s_9f089a44dd8b78::t_52a92793661fda 14
+packages/frontend/@n8n/design-system/src/components/N8nBreadcrumbs/Breadcrumbs.stories.ts
+  s_9f089a44dd8b78::t_261fbf85dece6e 375-387
+  s_9f089a44dd8b78::t_e9427d260209d7 66-69
+  s_9f089a44dd8b78::t_52a92793661fda 16
+  s_9f089a44dd8b78::t_eda53edd1cd6f1 3
+  s_9f089a44dd8b78::t_760664d34d6a1d 64-65,70-71
+packages/frontend/@n8n/design-system/src/components/N8nInlineTextEdit/InlineTextEdit.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 7
+  s_9f089a44dd8b78::t_2fbe76aab23bd7 36
+  s_9f089a44dd8b78::t_e9427d260209d7 34-35,37
+  s_9f089a44dd8b78::t_760664d34d6a1d 32-33,38-39
+packages/frontend/@n8n/design-system/src/charts/Charts.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 10
+packages/frontend/@n8n/design-system/src/components/N8nAnimatedHeight/AnimatedHeight.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 8
+packages/frontend/@n8n/design-system/src/components/N8nEmptyState/EmptyState.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 13
+packages/frontend/@n8n/design-system/src/components/N8nInputNumber/InputNumber.stories.ts
+  s_9f089a44dd8b78::t_3902c75f9e8e7e 76-83
+  s_9f089a44dd8b78::t_52a92793661fda 12
+packages/frontend/@n8n/design-system/src/components/N8nFormInputs/FormInputs.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 8
+packages/frontend/@n8n/design-system/src/components/N8nBadge/Badge.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 28
+  s_9f089a44dd8b78::t_760664d34d6a1d 155-156,161-162
+  s_9f089a44dd8b78::t_e9427d260209d7 157-160
+packages/frontend/@n8n/design-system/src/components/N8nExternalLink/ExternalLink.stories.ts
+  s_9f089a44dd8b78::t_e9427d260209d7 51-54
+  s_9f089a44dd8b78::t_52a92793661fda 8
+  s_9f089a44dd8b78::t_760664d34d6a1d 49-50,55-56
+packages/frontend/@n8n/design-system/src/v2/components/Form/FormField.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 17
+packages/frontend/@n8n/design-system/src/components/N8nDataTableServer/N8nDataTableServer.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 49
+packages/frontend/@n8n/design-system/src/components/N8nIcon/Icon.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 62
+packages/frontend/@n8n/design-system/src/components/EnterpriseReadinessBadge/EnterpriseReadinessBadge.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 9
+packages/frontend/@n8n/design-system/src/components/N8nAvatar/Avatar.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 7
+packages/frontend/@n8n/design-system/src/components/N8nButtonList/ButtonList.stories.ts
+  s_9f089a44dd8b78::t_760664d34d6a1d 39-40,45-46
+  s_9f089a44dd8b78::t_52a92793661fda 9
+  s_9f089a44dd8b78::t_e9427d260209d7 41-44
+packages/frontend/@n8n/design-system/src/components/N8nCount/Count.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 7
+packages/frontend/@n8n/design-system/src/components/N8nCodeBlock/CodeBlock.stories.ts
+  s_9f089a44dd8b78::t_0aea781b085f73 32-37,39,43,51,63
+  s_9f089a44dd8b78::t_52a92793661fda 8
+  s_9f089a44dd8b78::t_3902c75f9e8e7e 38,40
+packages/frontend/@n8n/design-system/src/components/N8nInfoTip/InfoTip.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 7
+packages/frontend/@n8n/design-system/src/components/N8nAlertDialog/AlertDialog.stories.ts
+  s_9f089a44dd8b78::t_7a8bef28d385d8 221
+  s_9f089a44dd8b78::t_e7ef8a71412aa8 2,209-220,222-228
+  s_9f089a44dd8b78::t_52a92793661fda 10
+packages/frontend/@n8n/design-system/src/components/N8nContextMenu/ContextMenu.stories.ts
+  s_9f089a44dd8b78::t_ad49c42a6e67cd 2,1024-1035,1037-1048
+  s_9f089a44dd8b78::t_52a92793661fda 447
+  s_9f089a44dd8b78::t_05a32e3083b6ae 1036
+packages/frontend/@n8n/design-system/src/components/N8nHeaderAction/HeaderAction.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 9
+  s_9f089a44dd8b78::t_2fbe76aab23bd7 3,105-106
+  s_9f089a44dd8b78::t_210001e94fba8c 114
+  s_9f089a44dd8b78::t_760664d34d6a1d 32-33,38-39,119
+  s_9f089a44dd8b78::t_e9427d260209d7 34-37
+  s_9f089a44dd8b78::t_261fbf85dece6e 103-104,109-113,115-118
+  s_9f089a44dd8b78::t_1f4fe4ad448f27 107-108
+  s_9f089a44dd8b78::t_56906c5fe8b0be 120
+packages/frontend/@n8n/design-system/src/components/N8nLogo/Logo.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 7
+packages/frontend/@n8n/design-system/src/components/N8nActionDropdown/ActionDropdown.stories.ts
+  s_9f089a44dd8b78::t_b5368f537fd252 3,171-189
+  s_9f089a44dd8b78::t_e9427d260209d7 62-65
+  s_9f089a44dd8b78::t_760664d34d6a1d 60-61,66-67
+  s_9f089a44dd8b78::t_52a92793661fda 14
+packages/frontend/@n8n/design-system/src/components/N8nDatatable/Datatable.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 9
+packages/frontend/@n8n/design-system/src/components/N8nColorPicker/ColorPicker.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 8
+packages/frontend/@n8n/design-system/src/components/N8nInputLabel/InputLabel.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 7
+packages/frontend/@n8n/design-system/src/components/N8nLoading/Loading.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 9
+packages/frontend/@n8n/design-system/src/v2/components/Form/Form.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 15
+packages/frontend/@n8n/design-system/src/components/N8nCommandBar/CommandBar.stories.ts
+  s_9f089a44dd8b78::t_777a71d65050a0 84-85
+  s_9f089a44dd8b78::t_52a92793661fda 81
+packages/frontend/@n8n/design-system/src/components/N8nInfoAccordion/InfoAccordion.stories.ts
+  s_9f089a44dd8b78::t_3902c75f9e8e7e 39-44
+  s_9f089a44dd8b78::t_52a92793661fda 8
+packages/frontend/@n8n/design-system/src/components/N8nCard/Card.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 10
+  s_9f089a44dd8b78::t_760664d34d6a1d 50-54
+packages/frontend/@n8n/design-system/src/components/N8nCollapsiblePanel/CollapsiblePanel.stories.ts
+  s_9f089a44dd8b78::t_e9427d260209d7 98-101
+  s_9f089a44dd8b78::t_760664d34d6a1d 96-97,102-103
+  s_9f089a44dd8b78::t_52a92793661fda 13
+packages/frontend/@n8n/design-system/src/components/N8nListbox/Listbox.stories.ts
+  s_9f089a44dd8b78::t_e9427d260209d7 32-35
+  s_9f089a44dd8b78::t_52a92793661fda 16
+  s_9f089a44dd8b78::t_760664d34d6a1d 31,36
+packages/frontend/@n8n/design-system/src/components/N8nKeyboardShortcut/KeyboardShortcut.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 7
+packages/frontend/@n8n/design-system/src/components/N8nAlert/Alert.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 8
+packages/frontend/@n8n/design-system/src/components/N8nCallout/Callout.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 10
+packages/frontend/@n8n/design-system/src/components/N8nLink/Link.stories.ts
+  s_9f089a44dd8b78::t_e9427d260209d7 46-49
+  s_9f089a44dd8b78::t_760664d34d6a1d 44-45,50-51
+  s_9f089a44dd8b78::t_52a92793661fda 8
+packages/frontend/@n8n/design-system/src/v2/components/Form/FormSection.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 11
+packages/frontend/@n8n/design-system/src/components/N8nBlockUi/BlockUi.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 7
+packages/frontend/@n8n/design-system/src/components/N8nFormInput/FormInput.stories.ts
+  s_9f089a44dd8b78::t_760664d34d6a1d 57-58,63-64
+  s_9f089a44dd8b78::t_52a92793661fda 8
+  s_9f089a44dd8b78::t_e9427d260209d7 59-62
+  s_9f089a44dd8b78::t_3902c75f9e8e7e 65-71
+packages/frontend/@n8n/design-system/src/components/N8nHtmlPreview/HtmlPreview.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 7
+packages/frontend/@n8n/design-system/src/components/N8nFloatingWindow/FloatingWindow.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 9
+packages/frontend/@n8n/design-system/src/components/N8nCopyInput/CopyInput.stories.ts
+  s_9f089a44dd8b78::t_760664d34d6a1d 60-61,66-67
+  s_9f089a44dd8b78::t_e9427d260209d7 62-65
+  s_9f089a44dd8b78::t_52a92793661fda 13
+packages/frontend/@n8n/design-system/src/components/N8nFormBox/FormBox.stories.ts
+  s_9f089a44dd8b78::t_52a92793661fda 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6c61cd434fb962e33e4eb85921b89eb91c33a8b6",
+  "prompts": {},
+  "sessions": {
+    "s_9f089a44dd8b78": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cad3adc4-9d16-47eb-94dc-41abefb76a3f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

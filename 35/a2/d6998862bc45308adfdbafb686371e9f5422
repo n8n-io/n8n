@@ -1,0 +1,18 @@
+packages/@n8n/ai-gym-ts/src/conformance/__tests__/conformance.test.ts
+  h_8a472ace01776f 1-263
+packages/@n8n/ai-gym-ts/src/conformance/conformance.ts
+  h_8a472ace01776f 1-341
+packages/@n8n/ai-gym-ts/src/conformance/providers.ts
+  h_8a472ace01776f 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "35a2d6998862bc45308adfdbafb686371e9f5422",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

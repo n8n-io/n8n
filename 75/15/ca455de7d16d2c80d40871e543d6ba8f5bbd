@@ -1,0 +1,21 @@
+packages/modules/code-sandbox/backend/src/code-sandbox-lifecycle-handler.ts
+  s_551401f73f6248::t_8254c10191ba3a 1-18
+packages/modules/code-sandbox/backend/src/__tests__/code-sandbox-lifecycle-handler.test.ts
+  s_551401f73f6248::t_e8def7704c256a 1-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "7515ca455de7d16d2c80d40871e543d6ba8f5bbd",
+  "prompts": {},
+  "sessions": {
+    "s_551401f73f6248": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52f165d0-bdca-4cf5-9b83-11ca6900374e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
