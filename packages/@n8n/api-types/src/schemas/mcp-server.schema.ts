@@ -2,6 +2,7 @@ import type { Scope } from '@n8n/permissions';
 import { isRecord } from '@n8n/utils/is-record';
 import { jsonSizeExceeds } from '@n8n/utils/json/json-size-exceeds';
 import { z } from 'zod';
+import { isoDateTime } from './iso-date-time.schema';
 
 import {
 	AgentPersonalisationConfigSchema,
@@ -296,8 +297,8 @@ export const mcpServerSchema = z.object({
 	name: mcpServerNameSchema,
 	slug: mcpServerSlugSchema,
 	description: z.string(),
-	createdAt: z.iso.datetime(),
-	updatedAt: z.iso.datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 export type McpServerResponse = z.infer<typeof mcpServerSchema>;
 
@@ -364,8 +365,8 @@ export const mcpServerToolSchema = z.object({
 	brokenReason: mcpServerToolBrokenReasonSchema.nullable(),
 	nodeName: z.string().optional(),
 	nodeType: z.string().optional(),
-	createdAt: z.iso.datetime(),
-	updatedAt: z.iso.datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 export type McpServerToolResponse = z.infer<typeof mcpServerToolSchema>;
 
@@ -581,14 +582,14 @@ export type McpServerPerson = z.infer<typeof mcpServerPersonSchema>;
 export const mcpServerConnectionSchema = mcpServerPersonSchema.extend({
 	oauthClientId: z.string(),
 	clientName: z.string(),
-	firstUsedAt: z.iso.datetime(),
-	lastUsedAt: z.iso.datetime(),
+	firstUsedAt: isoDateTime(),
+	lastUsedAt: isoDateTime(),
 });
 export type McpServerConnectionResponse = z.infer<typeof mcpServerConnectionSchema>;
 
 export const mcpServerBlockSchema = mcpServerPersonSchema.extend({
 	blockedById: z.guid().nullable(),
-	blockedAt: z.iso.datetime(),
+	blockedAt: isoDateTime(),
 });
 export type McpServerBlockResponse = z.infer<typeof mcpServerBlockSchema>;
 
@@ -629,7 +630,7 @@ export const mcpServerToolCallSchema = z.object({
 	executionId: z.string().nullable(),
 	/** Safe error summary returned to the client on failure. `null` on success. */
 	errorMessage: z.string().nullable(),
-	startedAt: z.iso.datetime(),
+	startedAt: isoDateTime(),
 });
 export type McpServerToolCallResponse = z.infer<typeof mcpServerToolCallSchema>;
 

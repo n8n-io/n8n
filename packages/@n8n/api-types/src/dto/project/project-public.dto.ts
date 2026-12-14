@@ -1,6 +1,7 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	createdProjectFieldDocs,
@@ -42,8 +43,8 @@ export const projectPublicSchema = z.object({
 	description: z.string().nullable().openapi(projectFieldDocs.description),
 	customTelemetryTags: z.array(projectCustomTelemetryTagPublicSchema),
 	creatorId: z.string().nullable().openapi(projectFieldDocs.creatorId),
-	createdAt: z.iso.datetime().openapi(projectFieldDocs.createdAt),
-	updatedAt: z.iso.datetime().openapi(projectFieldDocs.updatedAt),
+	createdAt: isoDateTime().openapi(projectFieldDocs.createdAt),
+	updatedAt: isoDateTime().openapi(projectFieldDocs.updatedAt),
 });
 
 export type ProjectPublic = z.infer<typeof projectPublicSchema>;

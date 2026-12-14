@@ -1,6 +1,7 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { promotionDisplayNameSchema } from './promotion-common.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
@@ -250,8 +251,8 @@ export const promotionProviderPublicSchema = z.object({
 	type: promotionProviderTypeSchema,
 	authType: promotionProviderAuthTypeSchema,
 	config: promotionProviderConfigSchema,
-	createdAt: z.iso.datetime(),
-	updatedAt: z.iso.datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 
 export class PromotionProviderPublicDto extends Z.class(promotionProviderPublicSchema.shape) {}

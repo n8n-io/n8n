@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { promotionMissingDependencySchema } from './promotion-apply-check.dto';
 import {
@@ -128,7 +129,7 @@ export type PromotionReviewWarning = z.infer<typeof promotionReviewWarningSchema
 /** How a review ended on the host. The actor is the host user, or the n8n approver. */
 export const promotionReviewOutcomeSchema = z.object({
 	state: z.enum(['merged', 'closed']),
-	at: z.iso.datetime().nullable(),
+	at: isoDateTime().nullable(),
 	by: z.string().nullable(),
 	webUrl: z.string(),
 });

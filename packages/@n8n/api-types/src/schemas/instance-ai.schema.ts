@@ -8,6 +8,7 @@ import {
 import type { InstanceAiAutoApprovalDecider } from './instance-ai-approval.schema';
 import { WorkflowExecuteModeList } from 'n8n-workflow';
 import { z } from 'zod';
+import { isoDateTime } from './iso-date-time.schema';
 
 import type { AiPreferenceDto, AiPreferenceScope } from './ai-preference.schema';
 import { aiPreferenceScopeSchema } from './ai-preference.schema';
@@ -985,7 +986,7 @@ export const testListenerCardSchema = z.object({
 		)
 		.min(1),
 	/** ISO timestamp at which the listener deregisters itself. */
-	deadlineAt: z.iso.datetime(),
+	deadlineAt: isoDateTime(),
 });
 
 /** One question of the ask-user card (`inputType=questions`). */
@@ -3688,7 +3689,7 @@ export const instanceAiEvalAgentRunOptionsSchema = z.object({
 	configOverrides: z.record(z.string(), z.unknown()).optional(),
 	/** The time the Agent sees as now, so a date-dependent case gives the same
 	 *  result on any day. Omitted: the real clock. */
-	now: z.iso.datetime({ offset: true }).optional(),
+	now: isoDateTime({ offset: true }).optional(),
 	/** The timezone the Agent sees with `now`. Omitted: the instance timezone. */
 	timezone: StrictTimeZoneSchema.optional(),
 	/** Runs the Agent as the builder preview chat: preview chat policy, preview
@@ -4336,9 +4337,9 @@ export const instanceAiEvalFailedExecutionEnvelopeSchema = z.object({
 		executionId: z.string().min(1),
 		workflowId: z.string().min(1),
 		workflowVersionId: z.string().nullable(),
-		createdAt: z.iso.datetime(),
-		startedAt: z.iso.datetime(),
-		stoppedAt: z.iso.datetime(),
+		createdAt: isoDateTime(),
+		startedAt: isoDateTime(),
+		stoppedAt: isoDateTime(),
 	}),
 	execution: z.object({
 		mode: z.enum(WorkflowExecuteModeList),

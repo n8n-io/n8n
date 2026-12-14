@@ -36,12 +36,6 @@ export function shapeToStandardSchema<Shape extends z.ZodRawShape>(
 				if (!(zodSchema instanceof z.ZodObject)) return;
 				// The parser drops unknown keys, so tell clients not to send them.
 				if (zodSchema.def.catchall === undefined) json.additionalProperties = false;
-				// zod 4 lists a key that accepts `undefined` (e.g. `z.custom()`) as required.
-				// The parser accepts the key when it is missing, so do not require it.
-				const shape: Record<string, z.ZodType> = zodSchema.shape;
-				const required = json.required?.filter((key) => !shape[key]?.safeParse(undefined).success);
-				if (required?.length) json.required = required;
-				else delete json.required;
 			},
 		});
 		jsonSchemaCache.set(shape, jsonSchema);

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { dataTableFilterSchema } from './data-table-filter.schema';
-import { dataTableColumnNameSchema, dataTableColumnValueSchema } from './data-table.schema';
+import { dataTableRowSchema } from './data-table.schema';
 
 /** The key is a JS identifier, so the SDK can expose it as `n8n.tables.<key>`. */
 export const appBindingKeySchema = z
@@ -194,7 +194,7 @@ export const APP_RUNTIME_REQUEST_HEADER = 'x-n8n-app-request';
 
 export const APP_RUNTIME_MAX_INSERT_ROWS = 100;
 
-const appRuntimeRowSchema = z.record(dataTableColumnNameSchema, dataTableColumnValueSchema);
+const appRuntimeRowSchema = dataTableRowSchema;
 export type AppRuntimeRowInput = z.infer<typeof appRuntimeRowSchema>;
 
 export const appRuntimeInsertRowsSchema = z.object({

@@ -1,5 +1,6 @@
 import '../../openapi-extend';
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { Z } from '../../zod-class';
 
@@ -14,8 +15,8 @@ export const userPublicSchema = z.object({
 		description:
 			'Whether the user finished setting up their account in response to the invitation (true) or not (false).',
 	}),
-	createdAt: z.iso.datetime().openapi({ readOnly: true }),
-	updatedAt: z.iso.datetime().openapi({ readOnly: true }),
+	createdAt: isoDateTime().openapi({ readOnly: true }),
+	updatedAt: isoDateTime().openapi({ readOnly: true }),
 	mfaEnabled: z.boolean().openapi({
 		readOnly: true,
 		description: 'Whether the user has multi-factor authentication (MFA/2FA) enabled.',

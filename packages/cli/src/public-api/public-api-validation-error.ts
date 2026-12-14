@@ -15,8 +15,13 @@ export function formatValidationError(
 
 	// A missing field is the one case where Zod and Ajv disagree on more than wording: Ajv blames
 	// the containing object and names the field in the message, Zod blames the field. Two public
-	// API tests already pin Ajv's form, so keep it.
-	if (issue.code === 'invalid_type' && issue.path.length > 0 && isUndefinedAt(input, issue.path)) {
+	// API tests already pin Ajv's form, so keep it. Zod 4 reports a missing enum or literal value as
+	// `invalid_value`, not `invalid_type`.
+	const isMissing =
+		(issue.code === 'invalid_type' || issue.code === 'invalid_value') &&
+		issue.path.length > 0 &&
+		isUndefinedAt(input, issue.path);
+	if (isMissing) {
 		const parent = issue.path.slice(0, -1);
 		const field = issue.path[issue.path.length - 1];
 		const prefix = parent.length > 0 ? `/${parent.join('/')}` : '';

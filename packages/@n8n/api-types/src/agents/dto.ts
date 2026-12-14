@@ -1,6 +1,7 @@
 import { AgentHitlOptionsQuerySchema } from './agent-hitl.schema';
 import { jsonParse } from 'n8n-workflow';
 import { z, type ZodRawShape } from 'zod';
+import { isoDateTime } from '../schemas/iso-date-time.schema';
 
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
@@ -285,7 +286,7 @@ export class ListAgentMemoryEntriesQueryDto extends Z.class({
 	sourceFacetId: z.string().min(1).max(255).optional(),
 }) {}
 
-const threadCursorTimestamp = z.iso.datetime();
+const threadCursorTimestamp = isoDateTime();
 
 /** Cross-agent n8n Chat thread list: no status, origin, or scope filters. */
 export class ListN8nChatThreadsQueryDto extends Z.class({

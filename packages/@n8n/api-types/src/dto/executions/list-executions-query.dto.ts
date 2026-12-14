@@ -2,6 +2,7 @@ import '../../openapi-extend';
 
 import { ExecutionStatusList } from 'n8n-workflow';
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { booleanFromString } from '../../schemas/boolean-from-string';
 import { Z } from '../../zod-class';
@@ -35,11 +36,11 @@ export class ListExecutionsQueryDto extends Z.class({
 	projectId: z.string().optional().openapi({ example: 'VmwOO9HeTEj20kxM' }),
 	// `{ offset: true }` matches the legacy `format: date-time` check exactly: it accepts `Z` and a
 	// numeric offset, and rejects a value with no timezone.
-	startedAfter: z.iso.datetime({ offset: true }).optional().openapi({
+	startedAfter: isoDateTime({ offset: true }).optional().openapi({
 		description: 'Only return executions that started after this time',
 		example: '2024-01-01T00:00:00.000Z',
 	}),
-	startedBefore: z.iso.datetime({ offset: true }).optional().openapi({
+	startedBefore: isoDateTime({ offset: true }).optional().openapi({
 		description: 'Only return executions that started before this time',
 		example: '2024-12-31T23:59:59.999Z',
 	}),

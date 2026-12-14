@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { booleanFromString } from '../../schemas/boolean-from-string';
 import { Z } from '../../zod-class';
@@ -10,8 +11,8 @@ export class RolePublicDto extends Z.class({
 	systemRole: z.boolean(),
 	roleType: z.enum(['project', 'global']),
 	scopes: z.array(z.string()),
-	createdAt: z.iso.datetime(),
-	updatedAt: z.iso.datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 }) {}
 
 const roleGroupSchema = <T extends 'global' | 'project'>(roleType: T) =>

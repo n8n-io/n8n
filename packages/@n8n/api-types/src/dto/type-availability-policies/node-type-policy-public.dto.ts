@@ -1,6 +1,7 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	credentialTypePolicyRuleSchemas,
@@ -57,8 +58,8 @@ function publicSchemasFor<Rule extends z.ZodType>(rule: Rule) {
 		version: z.number().int().positive(),
 		/** A user id, or the literal `environment` for env-bootstrap writes. */
 		updatedBy: z.string(),
-		createdAt: z.iso.datetime(),
-		updatedAt: z.iso.datetime(),
+		createdAt: isoDateTime(),
+		updatedAt: isoDateTime(),
 	});
 
 	const attachment = z.object({

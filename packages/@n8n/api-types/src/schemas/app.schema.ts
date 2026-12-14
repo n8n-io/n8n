@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from './iso-date-time.schema';
 
 export const appNameSchema = z.string().trim().min(1).max(128);
 
@@ -28,8 +29,8 @@ export const appSchema = z.object({
 	draftVersionId: z.guid().nullable(),
 	publishedVersionId: z.guid().nullable(),
 	publishedUrl: z.url().nullable(),
-	createdAt: z.iso.datetime(),
-	updatedAt: z.iso.datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 export type AppResponse = z.infer<typeof appSchema>;
 
@@ -41,8 +42,8 @@ export const appVersionSchema = z.object({
 	sourceArtifactId: z.number().int().positive(),
 	bundleArtifactId: z.number().int().positive().nullable(),
 	buildStatus: appBuildStatusSchema,
-	createdAt: z.iso.datetime(),
-	updatedAt: z.iso.datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 export type AppVersionResponse = z.infer<typeof appVersionSchema>;
 
@@ -82,7 +83,7 @@ export const appBuildResponseSchema = z.object({
 	versionId: z.guid(),
 	status: appBuildStatusSchema,
 	attempts: z.number().int().nonnegative(),
-	statusUpdatedAt: z.iso.datetime().nullable(),
+	statusUpdatedAt: isoDateTime().nullable(),
 	diagnostics: z
 		.object({
 			stage: z.enum(['source', 'sandbox', 'install', 'build', 'validate', 'store']),

@@ -1,6 +1,7 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	deleteFolderQueryFieldDocs,
@@ -56,8 +57,8 @@ export const folderPublicSchema = z.object({
 	id: z.string().openapi(folderFieldDocs.id),
 	name: z.string().optional().openapi(folderFieldDocs.name),
 	parentFolderId: z.string().nullable().optional().openapi(folderFieldDocs.parentFolderId),
-	createdAt: z.iso.datetime().optional().openapi(folderFieldDocs.createdAt),
-	updatedAt: z.iso.datetime().optional().openapi(folderFieldDocs.updatedAt),
+	createdAt: isoDateTime().optional().openapi(folderFieldDocs.createdAt),
+	updatedAt: isoDateTime().optional().openapi(folderFieldDocs.updatedAt),
 	homeProject: folderProjectPublicSchema.optional(),
 	parentFolder: folderParentPublicSchema.nullable().optional(),
 	tags: z.array(folderTagPublicSchema).optional(),
@@ -95,8 +96,8 @@ const folderCorePublicShape = {
 	id: z.string().openapi(folderFieldDocs.id),
 	name: z.string().openapi(folderFieldDocs.name),
 	parentFolderId: z.string().nullable().openapi(folderFieldDocs.parentFolderId),
-	createdAt: z.iso.datetime().openapi(folderFieldDocs.createdAt),
-	updatedAt: z.iso.datetime().openapi(folderFieldDocs.updatedAt),
+	createdAt: isoDateTime().openapi(folderFieldDocs.createdAt),
+	updatedAt: isoDateTime().openapi(folderFieldDocs.updatedAt),
 };
 
 export class UpdatedFolderPublicDto extends Z.class(folderCorePublicShape, { strict: true }) {}

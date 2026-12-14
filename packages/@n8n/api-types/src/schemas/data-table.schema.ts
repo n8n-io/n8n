@@ -1,6 +1,7 @@
 import '../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from './iso-date-time.schema';
 
 import type { ListDataTableQueryDto } from '../dto';
 
@@ -41,8 +42,8 @@ export const dataTableSchema = z.object({
 	id: dataTableIdSchema,
 	name: dataTableNameSchema,
 	columns: z.array(dataTableColumnSchema),
-	createdAt: z.iso.datetime(),
-	updatedAt: z.iso.datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 export type DataTable = z.infer<typeof dataTableSchema>;
 export type DataTableColumn = z.infer<typeof dataTableColumnSchema>;
@@ -71,3 +72,11 @@ export const dataTableColumnValueSchema = z.union([
 	z.null(),
 	z.date(),
 ]);
+
+/**
+ * A row keyed by column name. zod 4 reports a bad key as a generic `invalid_key` issue, so report
+ * the message of the column-name rule instead.
+ */
+export const dataTableRowSchema = z.record(dataTableColumnNameSchema, dataTableColumnValueSchema, {
+	error: (issue) => (issue.code === 'invalid_key' ? issue.issues?.[0]?.message : undefined),
+});

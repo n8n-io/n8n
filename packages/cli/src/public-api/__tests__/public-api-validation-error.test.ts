@@ -82,6 +82,18 @@ describe('formatValidationError', () => {
 			expect(message).toBe("request/body/nested must have required property 'label'");
 		});
 
+		it('names a missing enum field, which zod 4 reports as invalid_value', () => {
+			const message = format('body', z.object({ type: z.enum(['live', 'dry']) }), {});
+
+			expect(message).toBe("request/body must have required property 'type'");
+		});
+
+		it('does not apply to an enum field with a wrong value', () => {
+			const message = format('body', z.object({ type: z.enum(['live', 'dry']) }), { type: 'x' });
+
+			expect(message).toBe('request/body/type Invalid option: expected one of "live"|"dry"');
+		});
+
 		it('does not apply to a field that is present but the wrong type', () => {
 			const message = format('body', widget, { name: null });
 

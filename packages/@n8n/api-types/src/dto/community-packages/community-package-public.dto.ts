@@ -1,6 +1,7 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	installCommunityPackageFieldDocs,
@@ -26,8 +27,8 @@ export const communityPackagePublicSchema = z.object({
 	installedNodes: z
 		.array(installedNodePublicSchema)
 		.openapi({ description: 'Nodes included in this package' }),
-	createdAt: z.iso.datetime(),
-	updatedAt: z.iso.datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 	updateAvailable: z
 		.string()
 		.optional()

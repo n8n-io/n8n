@@ -1,5 +1,6 @@
 import '../../openapi-extend';
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	executionLimitMaxExecutionsSchema,
@@ -18,7 +19,7 @@ const executionUsageShape = {
 		description: 'The first UTC day of the current period.',
 		example: '2026-11-01',
 	}),
-	resetsAt: z.iso.datetime().openapi({
+	resetsAt: isoDateTime().openapi({
 		description: 'Start of the next period, at 00:00 UTC.',
 		example: '2026-12-01T00:00:00.000Z',
 	}),

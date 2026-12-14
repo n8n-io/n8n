@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	MCP_SERVER_TOOL_NAME_MAX_LENGTH,
@@ -17,8 +18,8 @@ export class ListMcpServerToolCallsDto extends Z.class({
 	toolName: z.string().trim().min(1).max(MCP_SERVER_TOOL_NAME_MAX_LENGTH).optional(),
 	userId: z.guid().optional(),
 	status: mcpServerToolCallStatusSchema.optional(),
-	startedAfter: z.iso.datetime({ offset: true }).optional(),
-	startedBefore: z.iso.datetime({ offset: true }).optional(),
+	startedAfter: isoDateTime({ offset: true }).optional(),
+	startedBefore: isoDateTime({ offset: true }).optional(),
 	sortBy: mcpServerToolCallSortBySchema.prefault('startedAt'),
 	sortDirection: mcpServerToolCallSortDirectionSchema.prefault('desc'),
 	limit: z.coerce
