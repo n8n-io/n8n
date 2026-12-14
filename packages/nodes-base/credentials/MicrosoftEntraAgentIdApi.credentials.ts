@@ -1,0 +1,290 @@
+import type {
+	ICredentialDataDecryptedObject,
+	ICredentialTestRequest,
+	ICredentialType,
+	IHttpRequestHelper,
+	IHttpRequestOptions,
+	INodeProperties,
+	Icon,
+} from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
+
+import {
+	assertValidTenantId,
+	assertionFields,
+	clientAuthenticationFields,
+	requestEntraToken,
+} from './common/microsoft-entra-token';
+
+// Global cloud only. The other clouds use another login host and another exchange audience.
+const LOGIN_HOST = 'https://login.microsoftonline.com';
+const TOKEN_EXCHANGE_SCOPE = 'api://AzureADTokenExchange/.default';
+const DEFAULT_SCOPE = 'https://graph.microsoft.com/.default';
+
+const GUID = /^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/;
+
+/**
+ * Gets an access token for one agent identity of an agent identity blueprint.
+ *
+ * The blueprint holds the credential. It gets a token that names the agent identity,
+ * and the agent identity uses that token as its client assertion. In the agent user
+ * flow, the agent identity then signs in as its own user account.
+ *
+ * Exported for unit testing and for consumers that cannot run `preAuthentication`.
+ */
+export async function getAgentAccessToken(
+	credentials: ICredentialDataDecryptedObject,
+): Promise<string> {
+	const read = (name: string) => {
+		const value = credentials[name];
+		return typeof value === 'string' ? value.trim() : '';
+	};
+	const authentication = read('authentication') || 'clientSecret';
+	const tenantId = read('tenantId');
+	const clientId = read('clientId');
+	const clientSecret = read('clientSecret');
+	const privateKey = read('privateKey');
+	const certificate = read('certificate');
+	const agentIdentityId = read('agentIdentityId');
+	const agentUser = read('agentUser');
+	const isAgentUserFlow = read('flow') === 'agentUser';
+	const scope = read('scope') || DEFAULT_SCOPE;
+
+	const hasAuthSecret =
+		authentication === 'certificate' ? Boolean(privateKey && certificate) : Boolean(clientSecret);
+	if (
+		!tenantId ||
+		!clientId ||
+		!agentIdentityId ||
+		!hasAuthSecret ||
+		(isAgentUserFlow && !agentUser)
+	) {
+		throw new OperationalError('Microsoft Entra Agent ID credentials are incomplete');
+	}
+	assertValidTenantId(tenantId);
+
+	const tokenUrl = `${LOGIN_HOST}/${tenantId}/oauth2/v2.0/token`;
+
+	// The only request that carries the blueprint credential.
+	const blueprintToken = await requestEntraToken(
+		tokenUrl,
+		{
+			grant_type: 'client_credentials',
+			client_id: clientId,
+			scope: TOKEN_EXCHANGE_SCOPE,
+			fmi_path: agentIdentityId,
+			...clientAuthenticationFields(
+				{ authentication, clientId, clientSecret, privateKey, certificate },
+				tokenUrl,
+			),
+		},
+		'blueprint token',
+	);
+
+	const asAgentIdentity = { client_id: agentIdentityId, ...assertionFields(blueprintToken) };
+
+	if (!isAgentUserFlow) {
+		return await requestEntraToken(
+			tokenUrl,
+			{ grant_type: 'client_credentials', scope, ...asAgentIdentity },
+			'agent identity token',
+		);
+	}
+
+	const agentIdentityToken = await requestEntraToken(
+		tokenUrl,
+		{ grant_type: 'client_credentials', scope: TOKEN_EXCHANGE_SCOPE, ...asAgentIdentity },
+		'agent identity token',
+	);
+
+	return await requestEntraToken(
+		tokenUrl,
+		{
+			grant_type: 'user_fic',
+			scope,
+			...asAgentIdentity,
+			[GUID.test(agentUser) ? 'user_id' : 'username']: agentUser,
+			user_federated_identity_credential: agentIdentityToken,
+		},
+		'agent user token',
+	);
+}
+
+export class MicrosoftEntraAgentIdApi implements ICredentialType {
+	name = 'microsoftEntraAgentIdApi';
+
+	displayName = 'Microsoft Entra Agent ID';
+
+	documentationUrl = 'microsoftentraagentid';
+
+	icon: Icon = 'file:icons/Microsoft.svg';
+
+	properties: INodeProperties[] = [
+		{
+			displayName: 'Access Token',
+			name: 'accessToken',
+			type: 'hidden',
+			typeOptions: {
+				expirable: true,
+			},
+			default: '',
+		},
+		{
+			displayName:
+				'One credential is one agent identity with one scope. An admin must grant the permissions to the agent identity, not to the blueprint. The connection test only checks that the agent can sign in to Microsoft Graph.',
+			name: 'setupNotice',
+			type: 'notice',
+			default: '',
+		},
+		{
+			displayName: 'Directory (Tenant) ID',
+			name: 'tenantId',
+			type: 'string',
+			default: '',
+			required: true,
+			description: 'The ID of the Microsoft Entra tenant that holds the agent identity',
+		},
+		{
+			displayName: 'Agent Identity Blueprint (Client) ID',
+			name: 'clientId',
+			type: 'string',
+			default: '',
+			required: true,
+			description: 'The application (client) ID of the agent identity blueprint',
+		},
+		{
+			displayName: 'Blueprint Authentication',
+			name: 'authentication',
+			type: 'options',
+			options: [
+				{ name: 'Client Secret', value: 'clientSecret' },
+				{ name: 'Certificate', value: 'certificate' },
+			],
+			default: 'clientSecret',
+		},
+		{
+			displayName: 'Client Secret',
+			name: 'clientSecret',
+			type: 'string',
+			typeOptions: {
+				password: true,
+			},
+			default: '',
+			required: true,
+			displayOptions: {
+				show: {
+					authentication: ['clientSecret'],
+				},
+			},
+			description: 'A client secret of the agent identity blueprint',
+		},
+		{
+			displayName: 'Private Key',
+			name: 'privateKey',
+			type: 'string',
+			typeOptions: {
+				password: true,
+			},
+			default: '',
+			required: true,
+			displayOptions: {
+				show: {
+					authentication: ['certificate'],
+				},
+			},
+			description:
+				'The PEM-encoded RSA private key matching the certificate uploaded to the blueprint. Line breaks may be flattened.',
+		},
+		{
+			displayName: 'Certificate',
+			name: 'certificate',
+			type: 'string',
+			typeOptions: {
+				rows: 4,
+			},
+			default: '',
+			required: true,
+			displayOptions: {
+				show: {
+					authentication: ['certificate'],
+				},
+			},
+			description: 'The PEM-encoded public certificate uploaded to the blueprint',
+		},
+		{
+			displayName: 'Agent Identity ID',
+			name: 'agentIdentityId',
+			type: 'string',
+			default: '',
+			required: true,
+			noDataExpression: true,
+			description: 'The ID of the agent identity that this credential signs in as',
+		},
+		{
+			displayName: 'Acts As',
+			name: 'flow',
+			type: 'options',
+			options: [
+				{
+					name: 'The Agent Identity',
+					value: 'autonomous',
+					description: 'App-only access with the application permissions of the agent identity',
+				},
+				{
+					name: "The Agent's User Account",
+					value: 'agentUser',
+					description: 'Access as the user account of the agent, with delegated permissions',
+				},
+			],
+			default: 'autonomous',
+		},
+		{
+			displayName: 'Agent User',
+			name: 'agentUser',
+			type: 'string',
+			default: '',
+			required: true,
+			noDataExpression: true,
+			displayOptions: {
+				show: {
+					flow: ['agentUser'],
+				},
+			},
+			description: "The object ID or the user principal name of the agent's user account",
+		},
+		{
+			displayName: 'Scope',
+			name: 'scope',
+			type: 'string',
+			default: DEFAULT_SCOPE,
+			required: true,
+			description: 'The scope of the access token. The token is valid for one resource only.',
+		},
+	];
+
+	// Only called when "accessToken" (the expirable property) is empty or on a 401 retry.
+	async preAuthentication(this: IHttpRequestHelper, credentials: ICredentialDataDecryptedObject) {
+		return { accessToken: await getAgentAccessToken(credentials) };
+	}
+
+	async authenticate(
+		credentials: ICredentialDataDecryptedObject,
+		requestOptions: IHttpRequestOptions,
+	): Promise<IHttpRequestOptions> {
+		requestOptions.headers = {
+			...requestOptions.headers,
+			Authorization: `Bearer ${credentials.accessToken as string}`,
+		};
+
+		return requestOptions;
+	}
+
+	// The service document needs no permission, so the test passes on the token alone.
+	test: ICredentialTestRequest = {
+		request: {
+			baseURL: 'https://graph.microsoft.com',
+			url: '/v1.0/',
+			method: 'GET',
+		},
+	};
+}

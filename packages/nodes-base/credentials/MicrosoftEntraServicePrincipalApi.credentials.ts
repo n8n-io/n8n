@@ -1,4 +1,3 @@
-import { buildClientAssertion, CLIENT_ASSERTION_TYPE } from '@n8n/utils/client-assertion';
 import type {
 	ICredentialDataDecryptedObject,
 	ICredentialTestRequest,
@@ -11,19 +10,13 @@ import type {
 import { OperationalError } from '@n8n/errors';
 
 import {
-	getTokenRequestClient,
-	hasAccessToken,
-	TOKEN_REQUEST_TIMEOUT,
-} from './common/token-request';
+	assertValidTenantId,
+	clientAuthenticationFields,
+	requestEntraToken,
+} from './common/microsoft-entra-token';
 
 const DEFAULT_GRAPH_API_BASE_URL = 'https://graph.microsoft.com';
 const DEFAULT_LOGIN_HOST = 'https://login.microsoftonline.com';
-
-// A `tenantId` is either a GUID or a verified domain (e.g. `contoso.onmicrosoft.com`).
-// Anything carrying `/ \ @ ? #` or whitespace is rejected so it cannot reshape the
-// token URL path or turn into a confusing Microsoft 400.
-const TENANT_ID_GUID = /^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/;
-const TENANT_ID_DOMAIN = /^[A-Za-z0-9.-]+$/;
 
 // The login/token host is derived from the selected cloud so a sovereign tenant
 // authenticates against the matching sovereign login host. All values are fixed
@@ -77,10 +70,7 @@ export async function getAccessToken(credentials: ICredentialDataDecryptedObject
 		throw new OperationalError('Microsoft Entra credentials are incomplete');
 	}
 
-	// Keep the rejection generic — never echo the value.
-	if (!TENANT_ID_GUID.test(tenantId) && !TENANT_ID_DOMAIN.test(tenantId)) {
-		throw new OperationalError('Microsoft Entra tenant ID is not a valid GUID or domain');
-	}
+	assertValidTenantId(tenantId);
 
 	// Normalize a trailing slash before the map lookup so a stored `.../` value does
 	// not silently fall back to the global login host while the test hits a sovereign base.
@@ -106,44 +96,15 @@ export async function getAccessToken(credentials: ICredentialDataDecryptedObject
 	const resource = normalizedBaseUrl || DEFAULT_GRAPH_API_BASE_URL;
 	const scope = `${resource}/.default`;
 
-	const body = new URLSearchParams({
+	return await requestEntraToken(tokenUrl, {
 		grant_type: 'client_credentials',
 		client_id: clientId,
 		scope,
+		...clientAuthenticationFields(
+			{ authentication, clientId, clientSecret, privateKey, certificate },
+			tokenUrl,
+		),
 	});
-
-	if (authentication === 'certificate') {
-		body.append('client_assertion_type', CLIENT_ASSERTION_TYPE);
-		body.append(
-			'client_assertion',
-			buildClientAssertion({ clientId, accessTokenUri: tokenUrl, privateKey, certificate }),
-		);
-	} else {
-		body.append('client_secret', clientSecret);
-	}
-
-	// `loginHost` is a fixed Microsoft host and `tenantId` is a validated path segment,
-	// so the origin is not user-controlled — `fixed-vendor` keeps the SSRF guard off.
-	const http = getTokenRequestClient('fixed-vendor');
-
-	const response = await http.request({
-		url: tokenUrl,
-		method: 'POST',
-		body: body.toString(),
-		headers: {
-			'Content-Type': 'application/x-www-form-urlencoded',
-		},
-		json: true,
-		timeout: TOKEN_REQUEST_TIMEOUT,
-	});
-
-	// Static message only — an AADSTS error body can carry correlation IDs / reflected
-	// material, so never interpolate or log the response, body, or credentials.
-	if (!hasAccessToken(response)) {
-		throw new OperationalError('Microsoft Entra authentication did not return an access token');
-	}
-
-	return response.access_token;
 }
 
 export class MicrosoftEntraServicePrincipalApi implements ICredentialType {
