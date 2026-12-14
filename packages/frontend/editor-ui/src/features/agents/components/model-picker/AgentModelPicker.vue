@@ -25,6 +25,7 @@ import { computed, nextTick, reactive, ref, useTemplateRef } from 'vue';
 import type { AiGatewayBalancePillValue } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import AgentModalMultiStep from '@/features/agents/components/modals/AgentModalMultiStep.vue';
 import ModelSelectorTriggerIcon from '@/features/agents/components/model-selector/ModelSelectorTriggerIcon.vue';
+import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import {
 	getProviderCredentialTypes,
@@ -206,11 +207,15 @@ function selectCredential(credentialId: string) {
 	if (provider) emit('selectCredential', provider, credentialId);
 }
 
-// The name comes from the catalog and the icon from the credential types. Each loads on its own,
-// so the row shows a placeholder until both are in, and then shows them together.
+// The name comes from the catalog. The icon comes from the credential types, and for some
+// providers from a node type. Each loads on its own, so the row shows a placeholder until all
+// are in, and then shows the icon and the name together.
 const credentialTypes = useCredentialTypesLoad();
+const nodeTypes = useNodeTypesLoad();
 const triggerLoading = computed(
-	() => Boolean(props.selected) && (props.isLoading || credentialTypes.isLoading.value),
+	() =>
+		Boolean(props.selected) &&
+		(props.isLoading || credentialTypes.isLoading.value || nodeTypes.isLoading.value),
 );
 
 const featureItems = computed<DropdownMenuItemProps[]>(() =>
