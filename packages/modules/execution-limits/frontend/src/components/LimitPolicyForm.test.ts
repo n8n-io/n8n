@@ -25,7 +25,7 @@ describe('LimitPolicyForm', () => {
 	it('shows the saved limit with no save bar on the first render', () => {
 		const { getByRole, queryByTestId } = render();
 
-		expect(getByRole('textbox', { name: 'Hard limit' })).toHaveValue('300');
+		expect(getByRole('spinbutton', { name: 'Hard limit' })).toHaveValue('300');
 		expect(getByRole('radio', { name: 'Monthly' })).toBeChecked();
 		expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument();
 	});
@@ -93,7 +93,7 @@ describe('LimitPolicyForm', () => {
 		await rerender({ value: { periodUnit: 'day', maxExecutions: 5 } });
 
 		expect(getByRole('radio', { name: 'Daily' })).toBeChecked();
-		expect(getByRole('textbox', { name: 'Hard limit' })).toHaveValue('5');
+		expect(getByRole('spinbutton', { name: 'Hard limit' })).toHaveValue('5');
 		expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument();
 	});
 
@@ -104,7 +104,7 @@ describe('LimitPolicyForm', () => {
 		await rerender({ value: { periodUnit: 'day', maxExecutions: 5 } });
 
 		expect(getByRole('radio', { name: 'Weekly' })).toBeChecked();
-		expect(getByRole('textbox', { name: 'Hard limit' })).toHaveValue('70');
+		expect(getByRole('spinbutton', { name: 'Hard limit' })).toHaveValue('70');
 		expect(getByText('Unsaved changes')).toBeInTheDocument();
 	});
 

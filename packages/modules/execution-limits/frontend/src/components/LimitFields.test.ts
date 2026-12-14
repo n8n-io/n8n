@@ -72,7 +72,7 @@ describe('LimitFields', () => {
 		['zero as the minimum', '0', 1],
 	])('emits %s with the same period', async (_case, typed, expected) => {
 		const { getByRole, emitted } = render();
-		const input = getByRole('textbox', { name: 'Hard limit' });
+		const input = getByRole('spinbutton', { name: 'Hard limit' });
 
 		await userEvent.clear(input);
 		if (typed) await userEvent.type(input, typed);
@@ -96,7 +96,7 @@ describe('LimitFields', () => {
 			modelValue: { periodUnit: 'month', maxExecutions: null },
 		});
 
-		const input = getByRole('textbox', { name: 'Hard limit' });
+		const input = getByRole('spinbutton', { name: 'Hard limit' });
 		expect(input).toHaveValue('');
 		expect(input).toHaveAttribute('placeholder', 'No limit');
 		expect(queryByRole('button', { name: 'Remove limit' })).not.toBeInTheDocument();
@@ -112,7 +112,7 @@ describe('LimitFields', () => {
 			errors: { periodUnit: 'Bad period', maxExecutions: 'Too high' },
 		});
 
-		const input = getByRole('textbox', { name: 'Hard limit' });
+		const input = getByRole('spinbutton', { name: 'Hard limit' });
 		expect(input).toHaveAccessibleDescription('Too high');
 		expect(input).toHaveAttribute('aria-invalid', 'true');
 		expect(getByRole('radiogroup', { name: 'Period' })).toHaveAccessibleDescription('Bad period');
@@ -121,7 +121,7 @@ describe('LimitFields', () => {
 	it('does not let the user change the fields when disabled', async () => {
 		const { getByRole, queryByRole, emitted } = render({ disabled: true });
 
-		expect(getByRole('textbox', { name: 'Hard limit' })).toBeDisabled();
+		expect(getByRole('spinbutton', { name: 'Hard limit' })).toBeDisabled();
 		expect(queryByRole('button', { name: 'Remove limit' })).not.toBeInTheDocument();
 
 		await userEvent.click(getByRole('radio', { name: 'Weekly' }));

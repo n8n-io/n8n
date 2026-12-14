@@ -7,12 +7,11 @@ import {
 	type ExecutionLimitPolicyDto,
 } from '@n8n/api-types';
 import {
-	N8nIcon,
-	N8nInput,
+	N8nInputNumber,
 	N8nSegmentControl,
 	N8nSettingsRow,
 	N8nText,
-	N8nTooltip,
+	N8nVisuallyHidden,
 } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import clamp from 'lodash/clamp';
@@ -49,6 +48,7 @@ const periodOptions = computed(() =>
 );
 
 const periodErrorId = useId();
+const hardLimitLabelId = useId();
 const hardLimitErrorId = useId();
 
 function convertMaxExecutions(
@@ -72,29 +72,10 @@ function setPeriodUnit(periodUnit: ExecutionLimitPeriodUnit) {
 	};
 }
 
-const maxExecutionsMaxLength = String(EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING).length;
-
-function setMaxExecutions(maxExecutions: number | null) {
-	model.value = { ...model.value, maxExecutions };
-}
-
-function blockNonDigits(event: InputEvent) {
-	const text = event.data ?? event.dataTransfer?.getData('text') ?? '';
-	if (/\D/.test(text)) event.preventDefault();
-}
-
-function onMaxExecutionsInput(value: string | number | null) {
-	setMaxExecutions(value === '' || value === null ? null : Number(value));
-}
-
 const isHardLimitFocused = ref(false);
 
-function onHardLimitBlur() {
-	isHardLimitFocused.value = false;
-	const { maxExecutions } = model.value;
-	if (maxExecutions === null) return;
-	const clamped = clamp(maxExecutions, 1, EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING);
-	if (clamped !== maxExecutions) setMaxExecutions(clamped);
+function setMaxExecutions(value: number | undefined) {
+	model.value = { ...model.value, maxExecutions: value ?? null };
 }
 </script>
 
@@ -127,46 +108,34 @@ function onHardLimitBlur() {
 	>
 		<template #action>
 			<div :class="$style.control">
-				<N8nInput
-					:model-value="model.maxExecutions"
-					:maxlength="maxExecutionsMaxLength"
-					:placeholder="i18n.baseText('executionLimits.noLimit')"
-					:disabled="disabled"
-					:class="$style.hardLimit"
-					:aria-label="i18n.baseText('executionLimits.limitFields.hardLimit.title')"
-					:aria-invalid="errors?.maxExecutions ? true : undefined"
-					:aria-describedby="errors?.maxExecutions ? hardLimitErrorId : undefined"
-					@beforeinput="blockNonDigits"
-					@update:model-value="onMaxExecutionsInput"
-					@focus="isHardLimitFocused = true"
-					@blur="onHardLimitBlur"
-				>
-					<template #suffix>
-						<span
-							v-if="isHardLimitFocused || model.maxExecutions !== null"
-							:class="$style.hardLimitUnit"
-						>
+				<div :class="$style.hardLimit">
+					<N8nVisuallyHidden :id="hardLimitLabelId">
+						{{ i18n.baseText('executionLimits.limitFields.hardLimit.title') }}
+					</N8nVisuallyHidden>
+					<N8nInputNumber
+						:model-value="model.maxExecutions ?? undefined"
+						:min="1"
+						:max="EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING"
+						:precision="0"
+						:controls="false"
+						use-grouping
+						align="end"
+						clearable
+						:clear-label="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
+						:placeholder="i18n.baseText('executionLimits.noLimit')"
+						:disabled="disabled"
+						:aria-labelledby="hardLimitLabelId"
+						:aria-invalid="errors?.maxExecutions ? true : undefined"
+						:aria-describedby="errors?.maxExecutions ? hardLimitErrorId : undefined"
+						@update:model-value="setMaxExecutions"
+						@focus="isHardLimitFocused = true"
+						@blur="isHardLimitFocused = false"
+					>
+						<template v-if="isHardLimitFocused || model.maxExecutions !== null" #suffix>
 							{{ i18n.baseText(hardLimitSuffixKeys[model.periodUnit]) }}
-						</span>
-						<N8nTooltip
-							v-if="model.maxExecutions !== null && !disabled"
-							:content="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
-							placement="top"
-							as-child
-						>
-							<button
-								type="button"
-								tabindex="-1"
-								:class="$style.removeButton"
-								:aria-label="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
-								@mousedown.prevent
-								@click="setMaxExecutions(null)"
-							>
-								<N8nIcon icon="x" size="small" />
-							</button>
-						</N8nTooltip>
-					</template>
-				</N8nInput>
+						</template>
+					</N8nInputNumber>
+				</div>
 				<N8nText v-if="errors?.maxExecutions" :id="hardLimitErrorId" size="small" color="danger">
 					{{ errors.maxExecutions }}
 				</N8nText>
@@ -184,49 +153,5 @@ function onHardLimitBlur() {
 
 .hardLimit {
 	width: 15rem;
-
-	:global(input) {
-		text-align: end;
-		font-variant-numeric: tabular-nums;
-	}
-
-	:global(input + span) {
-		gap: var(--input--padding, var(--spacing--xs));
-		opacity: 1;
-	}
-}
-
-.hardLimitUnit {
-	color: var(--color--text--tint-1);
-	font-size: var(--font-size--sm);
-	white-space: nowrap;
-	opacity: 0.7;
-}
-
-.removeButton {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	flex-shrink: 0;
-	padding: 0;
-	border: none;
-	border-radius: var(--radius--sm);
-	background: none;
-	color: var(--color--text--tint-1);
-	cursor: pointer;
-	transition: color 0.2s;
-
-	svg {
-		width: var(--spacing--xs);
-		height: var(--spacing--xs);
-	}
-
-	&:hover {
-		color: var(--color--text--shade-1);
-	}
-
-	&:focus {
-		outline: none;
-	}
 }
 </style>
