@@ -16,6 +16,7 @@ import {
 	type IPollFunctions,
 	type IRequestOptions,
 	type IDataObject,
+	type Failure,
 	type IWebhookFunctions,
 	type RequestPath,
 } from 'n8n-workflow';
@@ -47,11 +48,6 @@ export function webDavPath(path: string): RequestPath {
 export function outputPath(path: string): string {
 	return `/${path.split('/').filter(Boolean).join('/')}`;
 }
-
-export const RESOURCETYPE_PROPFIND_BODY = `<?xml version="1.0"?>
-<d:propfind xmlns:d="DAV:">
-  <d:prop><d:resourcetype/></d:prop>
-</d:propfind>`;
 
 export async function readMultistatus(xml: string): Promise<Array<Record<string, unknown>>> {
 	const data: unknown = await parseStringPromise(xml, {
@@ -220,15 +216,19 @@ export async function nextCloudApiRequest(
 	return response;
 }
 
+export type ErrorOptions = { itemIndex?: number; failure?: Failure };
+
+/** The server time from the Date header. A file at `folder` throws with `errorOptions`. */
 export async function readFolder(
 	this: NextCloudContext,
 	folder: string,
-): Promise<{ isFolder: boolean; serverTime: number }> {
+	errorOptions: ErrorOptions = {},
+): Promise<{ serverTime: number }> {
 	const response: unknown = await nextCloudApiRequest.call(
 		this,
 		'PROPFIND',
 		webDavPath(folder),
-		RESOURCETYPE_PROPFIND_BODY,
+		ITEM_PROPFIND_BODY,
 		{ 'Content-Type': 'application/xml', Depth: '0' },
 		undefined,
 		undefined,
@@ -238,10 +238,13 @@ export async function readFolder(
 	const body = isRecord(response) ? String(response.body) : '';
 	const headers = isRecord(response) && isRecord(response.headers) ? response.headers : {};
 	const [self] = await readMultistatus(body);
-	return {
-		isFolder: readProps(self)['d:resourcetype'] !== '',
-		serverTime: Math.floor(Date.parse(String(headers.date)) / 1000),
-	};
+	if (self && toWebDavItem(self).type === 'file') {
+		throw new NodeOperationError(this.getNode(), `"${folder}" is a file, not a folder`, {
+			...errorOptions,
+			description: 'Set "Folder" to the folder that holds the file.',
+		});
+	}
+	return { serverTime: Math.floor(Date.parse(String(headers.date)) / 1000) };
 }
 
 async function fetchUserId(this: NextCloudContext): Promise<string> {
@@ -291,6 +294,8 @@ export async function nextCloudUserId(this: NextCloudContext): Promise<string> {
 	}
 	return await pending;
 }
+
+export const FILES_ONLY = '<d:not><d:is-collection/></d:not>';
 
 export function searchCondition(
 	operator: 'eq' | 'like' | 'gt' | 'lt' | 'gte' | 'lte',

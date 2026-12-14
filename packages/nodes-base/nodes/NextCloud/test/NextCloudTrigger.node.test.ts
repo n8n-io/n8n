@@ -258,6 +258,21 @@ describe('Nextcloud Trigger', () => {
 			]);
 		});
 
+		it('remembers an upload with an old modified time by its upload time, so the next poll does not emit it again', async () => {
+			fakeFolder();
+			fakeSearch([[file('desk.txt', 301, 'e1', now - 900, now - 3)]]);
+			const state: IDataObject = { watch: 'folder:/Finance', since: now - 60, seen: [] };
+
+			const first = await poll(state);
+			expect(emittedPaths(first.result)).toEqual(['/Finance/desk.txt']);
+			expect(state.seen).toEqual([['301:e1', now - 3]]);
+
+			fakeFolder();
+			fakeSearch([[file('desk.txt', 301, 'e1', now - 900, now - 3)]]);
+			const second = await poll(state);
+			expect(second.result).toBeNull();
+		});
+
 		it('drops remembered changes that are older than the next window', async () => {
 			fakeFolder();
 			fakeSearch([[]]);

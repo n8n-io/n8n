@@ -9,7 +9,13 @@ import {
 	type IPollFunctions,
 } from 'n8n-workflow';
 
-import { outputPath, readFolder, searchCondition, searchFiles } from './GenericFunctions';
+import {
+	FILES_ONLY,
+	outputPath,
+	readFolder,
+	searchCondition,
+	searchFiles,
+} from './GenericFunctions';
 
 export const WINDOW_LIMIT = 1000;
 
@@ -18,8 +24,6 @@ export const LATE_WRITE_SECONDS = 10;
 
 const VERSION_FLOOR =
 	'This trigger needs Nextcloud 34 or later. On Nextcloud 33 it needs 33.0.1 or later, and on Nextcloud 32 it needs 32.0.7 or later.';
-
-const FILES_ONLY = '<d:not><d:is-collection/></d:not>';
 
 function changedBetween(since: number, until: number) {
 	const arms = ['nc:upload_time', 'd:getlastmodified'].map(
@@ -134,21 +138,17 @@ export class NextCloudTrigger implements INodeType {
 			this.getNodeParameter('path', '/', { ensureType: 'string' }) as string,
 		);
 
-		const { isFolder, serverTime } = await readFolder.call(this, folder).catch((error) => {
-			if (error instanceof NodeApiError && error.httpCode === '404') {
-				throw new NodeOperationError(this.getNode(), `The folder "${folder}" does not exist`, {
-					description: 'Check the "Folder" field. The folder may have been renamed or deleted.',
-					failure: { cause: 'configuration-invalid' },
-				});
-			}
-			throw error;
-		});
-		if (!isFolder) {
-			throw new NodeOperationError(this.getNode(), `"${folder}" is a file, not a folder`, {
-				description: 'Set "Folder" to the folder that holds the file.',
-				failure: { cause: 'configuration-invalid' },
+		const { serverTime } = await readFolder
+			.call(this, folder, { failure: { cause: 'configuration-invalid' } })
+			.catch((error) => {
+				if (error instanceof NodeApiError && error.httpCode === '404') {
+					throw new NodeOperationError(this.getNode(), `The folder "${folder}" does not exist`, {
+						description: 'Check the "Folder" field. The folder may have been renamed or deleted.',
+						failure: { cause: 'configuration-invalid' },
+					});
+				}
+				throw error;
 			});
-		}
 		if (!Number.isFinite(serverTime)) {
 			throw new NodeOperationError(this.getNode(), 'Nextcloud sent no valid Date header', {
 				description:

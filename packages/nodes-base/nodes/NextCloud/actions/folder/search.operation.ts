@@ -5,7 +5,13 @@ import { returnAllOrLimit } from '@utils/descriptions';
 import { escapeDavLikeValue } from '@utils/query-escaping';
 import { updateDisplayOptions } from '@utils/utilities';
 
-import { outputPath, readFolder, searchCondition, searchFiles } from '../../GenericFunctions';
+import {
+	FILES_ONLY,
+	outputPath,
+	readFolder,
+	searchCondition,
+	searchFiles,
+} from '../../GenericFunctions';
 
 const properties: INodeProperties[] = [
 	{
@@ -167,7 +173,7 @@ function whereClause(
 	const conditions = [searchCondition('like', 'd:displayname', name)];
 
 	if (filter.whatToSearch === 'folders') conditions.push('<d:is-collection/>');
-	if (filter.whatToSearch === 'files') conditions.push('<d:not><d:is-collection/></d:not>');
+	if (filter.whatToSearch === 'files') conditions.push(FILES_ONLY);
 
 	// Nextcloud takes a MIME pattern only as "type/%"
 	const mimeGroup = mimeType.endsWith('/*')
@@ -215,12 +221,7 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<IData
 	const where = whereClause.call(this, query, options.exactName === true, filter, i);
 
 	// Nextcloud answers a file scope with a bare HTTP 500, so check the scope first
-	if (folder !== '/' && !(await readFolder.call(this, folder)).isFolder) {
-		throw new NodeOperationError(this.getNode(), `"${folder}" is a file, not a folder`, {
-			itemIndex: i,
-			description: 'Search works only in a folder. Set "Folder" to the folder that holds the file.',
-		});
-	}
+	if (folder !== '/') await readFolder.call(this, folder, { itemIndex: i });
 
 	// The SQL limit also counts the searched folder, which Nextcloud then drops, so ask for one more
 	const items = await searchFiles.call(this, folder, where, limit + 1);
