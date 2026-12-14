@@ -99,7 +99,14 @@ const fixture: {
 	events: TriggerEvent[];
 	failure: Error | undefined;
 	failuresLeft: number;
-} = { getBase: undefined, events: [], failure: undefined, failuresLeft: 0 };
+	closeFailure: Error | undefined;
+} = {
+	getBase: undefined,
+	events: [],
+	failure: undefined,
+	failuresLeft: 0,
+	closeFailure: undefined,
+};
 
 /** The project of the latest `getBase` call, which the activator made for this start or stop. */
 function latestGetBaseProject(): string | undefined {
@@ -133,6 +140,7 @@ const recordingTrigger: INodeType = {
 		});
 		return {
 			closeFunction: async () => {
+				if (fixture.closeFailure) throw fixture.closeFailure;
 				fixture.events.push({ event: 'removed', nodeId: id, projectId: latestGetBaseProject() });
 			},
 		};
@@ -204,6 +212,7 @@ afterEach(async () => {
 	fixture.events = [];
 	fixture.failure = undefined;
 	fixture.failuresLeft = 0;
+	fixture.closeFailure = undefined;
 	await Container.get(ActiveWorkflowManager).removeAll();
 	await cacheService.delete(OWNER_CACHE);
 	await testDb.truncate([
@@ -807,6 +816,40 @@ describe('owner changes that queue no record, found by the reconciler (integrati
 		expect({ armed: armed(workflow.id), mapping: await mappingOf(workflow.id) }).toEqual({
 			armed: ARMED_AS(instanceOwnerProject, ['node-a']),
 			mapping: MAPPING_IN(instanceOwnerProject),
+		});
+	});
+
+	test('a failed removal of the old triggers waits for its retry delay', async () => {
+		const oldOwner = await createTeamProject();
+		const newOwner = await createTeamProject();
+		const workflow = await movedWorkflow(oldOwner, newOwner, [triggerNode('a')]);
+		fixture.closeFailure = UNREACHABLE;
+		await reconciler.reconcile('reconcile');
+		const recordsAfterFailure = await recordsOf(workflow.id);
+
+		await reconciler.reconcile('reconcile');
+
+		expect(await recordsOf(workflow.id)).toBe(recordsAfterFailure);
+	});
+
+	test('the due retry finishes the move after a failed removal', async () => {
+		const oldOwner = await createTeamProject();
+		const newOwner = await createTeamProject();
+		const workflow = await movedWorkflow(oldOwner, newOwner, [triggerNode('a')]);
+		fixture.closeFailure = UNREACHABLE;
+		await reconciler.reconcile('reconcile');
+		fixture.closeFailure = undefined;
+
+		await retryDue(workflow.id);
+
+		expect({
+			removedAs: removedAs(),
+			armed: armed(workflow.id),
+			mapping: await mappingOf(workflow.id),
+		}).toEqual({
+			removedAs: [oldOwner.id],
+			armed: ARMED_AS(newOwner, ['node-a']),
+			mapping: MAPPING_IN(newOwner),
 		});
 	});
 });
