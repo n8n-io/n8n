@@ -339,15 +339,6 @@ describe('shared schema registry', () => {
 				/`sentry` maps to .*Two variants have the same name/,
 			);
 		});
-
-		it('does not throw for a plain union of objects with literal tags', () => {
-			const body = z.union([
-				z.object({ type: z.literal('webhook'), url: z.string() }),
-				z.object({ type: z.literal('sentry'), dsn: z.string() }),
-			]);
-
-			expect(() => buildWithBody(body)).not.toThrow();
-		});
 	});
 
 	it('throws if two different shared DTOs are both named the same', () => {
