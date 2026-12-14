@@ -205,7 +205,7 @@ export class ClientOAuth2 {
 		const body = this.parseResponseBody<ClientOAuth2TokenData>(response);
 		const authErr = getAuthError(body);
 
-		if (authErr) throw authErr;
+		if (authErr && !body.access_token) throw authErr;
 
 		return body;
 	}

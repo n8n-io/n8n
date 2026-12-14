@@ -357,6 +357,11 @@ describe('ClientOAuth2', () => {
 		it.each([
 			['null error', { access_token: config.accessToken, error: null }],
 			['empty string error', { access_token: config.accessToken, error: '' }],
+			[
+				'access_token and non-empty error_description',
+				{ access_token: config.accessToken, error_description: 'note' },
+			],
+			['access_token and empty error object', { access_token: config.accessToken, error: {} }],
 		])('should return token data for HTTP 200 responses with %s', async (_, payload) => {
 			mockTokenResponse({
 				status: 200,

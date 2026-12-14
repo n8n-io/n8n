@@ -6,6 +6,7 @@ import { Logger } from '@n8n/backend-common';
 import { SsrfProtectionService } from '@n8n/backend-network';
 import { CacheService } from '@n8n/backend-services';
 import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-utils';
+import { ERROR_RESPONSES } from '@n8n/client-oauth2';
 import { GlobalConfig, InstanceSettingsConfig, SsrfProtectionConfig } from '@n8n/config';
 import type { CredentialsEntity, User } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -849,9 +850,9 @@ describe('OAuth2 API', () => {
 			expect(JSON.stringify(openerMessages[0].data)).toContain('invalid_client');
 		});
 
-		// Regression test for IAM-2104: some OAuth2 token endpoints (such as Zoho) return
-		// HTTP 200 with an `{ error }` body. The callback must fail instead of saving that
-		// body as oauthTokenData without an access token.
+		// Some OAuth2 token endpoints (such as Zoho) return HTTP 200 with an `{ error }`
+		// body. The callback must fail instead of saving that body as oauthTokenData
+		// without an access token.
 		it('should fail the callback and not store oauthTokenData when the token endpoint returns HTTP 200 with an OAuth2 error', async () => {
 			const oauthCredential = await saveCredential(
 				{
@@ -879,12 +880,13 @@ describe('OAuth2 API', () => {
 				.expect(200);
 
 			expect(tokenScope.isDone()).toBe(true);
-			expect(renderSpy).toHaveBeenCalledWith(
-				'oauth-error-callback',
-				expect.objectContaining({
-					error: expect.objectContaining({ message: expect.any(String) }),
-				}),
-			);
+			expect(renderSpy).toHaveBeenCalledWith('oauth-error-callback', {
+				error: {
+					message: ERROR_RESPONSES.invalid_client,
+					reason: 'invalid_client',
+					code: 'invalid_client',
+				},
+			});
 			expect(renderSpy).not.toHaveBeenCalledWith('oauth-callback');
 
 			const stored = await getCredentialById(oauthCredential.id);
