@@ -1216,6 +1216,11 @@ describe('TrustedSourceStore (integration)', () => {
 		it.each([
 			{ taken: [], expected: 'SSO (SAML) 2' },
 			{ taken: ['SSO (SAML) 2'], expected: 'SSO (SAML) 3' },
+			{
+				// The numbers 2 to 20 are taken.
+				taken: Array.from({ length: 19 }, (_, index) => `SSO (SAML) ${index + 2}`),
+				expected: 'SSO (SAML) 21',
+			},
 		])(
 			'names the new source "$expected" when the old source keeps the name',
 			async ({ taken, expected }) => {

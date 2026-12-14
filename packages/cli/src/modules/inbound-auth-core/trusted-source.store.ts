@@ -99,8 +99,6 @@ const CACHE_TTL = 5 * Time.minutes.toMilliseconds;
 const WRITE_LOCK_TIMEOUT_MS = 10 * Time.seconds.toMilliseconds;
 // A run that dies mid-discovery leaves its lease behind; the next run takes it over after this.
 const DISCOVERY_LEASE_SECONDS = 60;
-// The numbers a source name can take when another source has the name the SSO save gives.
-const LAST_NAME_NUMBER = 20;
 /** A failed source is retried soon; a healthy one is refreshed on a slow cadence. */
 export const ERROR_RETRY_SECONDS = 5 * Time.minutes.toSeconds;
 // ponytail: 1 h staleness ceiling after key rotation.
@@ -536,12 +534,11 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	 */
 	private async freeNameFor(name: string, ctx: OperationContext): Promise<string> {
 		if (!(await this.trustedSourceRepository.existsByName(name, ctx))) return name;
-		for (let suffix = 2; suffix <= LAST_NAME_NUMBER; suffix++) {
+		// Each number that is not free is one source row, so the search ends.
+		for (let suffix = 2; ; suffix++) {
 			const numbered = `${name} ${suffix}`;
 			if (!(await this.trustedSourceRepository.existsByName(numbered, ctx))) return numbered;
 		}
-		// No free number: the insert fails on the name, and the caller reports the clash.
-		return name;
 	}
 
 	/**
