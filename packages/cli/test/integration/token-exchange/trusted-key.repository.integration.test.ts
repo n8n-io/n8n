@@ -186,6 +186,16 @@ describe('TrustedKeySourceRepository & TrustedKeyRepository', () => {
 		});
 
 		it('should return null for unknown kid', async () => {
+			await sourceTable.save(sourceTable.create(makeSource()));
+			await keyTable.save(
+				keyTable.create({
+					kid: 'key-1',
+					sourceId: 'source-1',
+					data: serializeKeyData(),
+					createdAt: new Date(),
+				}),
+			);
+
 			const found = await keyRepo.findBySourceAndKid('source-1', 'nonexistent', {});
 			expect(found).toBeNull();
 		});
@@ -296,6 +306,37 @@ describe('TrustedKeySourceRepository & TrustedKeyRepository', () => {
 
 			const matches = await keyRepo.findAllByKid('shared-kid', {});
 			expect(matches).toHaveLength(2);
+		});
+
+		it('should return all keys across sources via findAll', async () => {
+			await sourceTable.save([
+				sourceTable.create(makeSource({ id: 'src-a' })),
+				sourceTable.create(makeSource({ id: 'src-b' })),
+			]);
+
+			await keyTable.save([
+				keyTable.create({
+					kid: 'key-a',
+					sourceId: 'src-a',
+					data: serializeKeyData({ issuer: 'https://provider-a.example.com' }),
+					createdAt: new Date(),
+				}),
+				keyTable.create({
+					kid: 'key-b',
+					sourceId: 'src-b',
+					data: serializeKeyData({ issuer: 'https://provider-b.example.com' }),
+					createdAt: new Date(),
+				}),
+			]);
+
+			const all = await keyRepo.findAll({});
+			expect(all).toHaveLength(2);
+			expect(all.map(({ sourceId, kid }) => ({ sourceId, kid }))).toEqual(
+				expect.arrayContaining([
+					{ sourceId: 'src-a', kid: 'key-a' },
+					{ sourceId: 'src-b', kid: 'key-b' },
+				]),
+			);
 		});
 
 		it('should reject key with non-existent sourceId', async () => {
