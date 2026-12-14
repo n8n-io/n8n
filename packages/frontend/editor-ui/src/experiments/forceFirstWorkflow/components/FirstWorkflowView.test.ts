@@ -5,8 +5,11 @@ import { defineComponent, h } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { nodeViewEventBus } from '@/app/event-bus';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useUsersStore } from '@n8n/stores/users.store';
 
 import { useForceFirstWorkflowStore } from '../stores/forceFirstWorkflow.store';
+import { readDraftId, rememberDraftId } from '../workflows/draftWorkflow';
 import { SAMPLE_MODE_STORAGE_KEY } from '../workflows/sampleMode';
 import FirstWorkflowView from './FirstWorkflowView.vue';
 
@@ -47,8 +50,22 @@ const renderComponent = createComponentRenderer(FirstWorkflowView, {
 	},
 });
 
-function renderView() {
+interface RenderViewOptions {
+	userId?: string;
+	/** What the workflow list has for the id that the flow remembers. */
+	storedDraft?: Record<string, unknown>;
+}
+
+function renderView({ userId, storedDraft }: RenderViewOptions = {}) {
 	const pinia = createTestingPinia();
+	if (userId) useUsersStore(pinia).currentUserId = userId;
+	if (storedDraft) {
+		vi.mocked(useWorkflowsListStore(pinia).fetchWorkflow).mockResolvedValue(
+			storedDraft as unknown as Awaited<
+				ReturnType<ReturnType<typeof useWorkflowsListStore>['fetchWorkflow']>
+			>,
+		);
+	}
 	const workflowsStore = useWorkflowsStore(pinia);
 	vi.mocked(workflowsStore.createNewWorkflow).mockResolvedValue({
 		id: 'wf-1',
@@ -109,6 +126,58 @@ const lastSavedNodeTypes = ({ workflowsStore }: View) =>
 		.nodes?.map((node) => node.type);
 
 describe('FirstWorkflowView', () => {
+	describe('the workflow of the flow', () => {
+		const readyDraft = {
+			id: 'wf-old',
+			versionId: 'v-old',
+			isArchived: false,
+			active: false,
+			activeVersionId: null,
+		};
+
+		beforeEach(() => localStorage.clear());
+
+		it('creates one workflow and remembers it for the user', async () => {
+			const view = renderView({ userId: 'user-1' });
+
+			await waitFor(() => expect(readDraftId('user-1')).toBe('wf-1'));
+			expect(view.workflowsStore.createNewWorkflow).toHaveBeenCalledTimes(1);
+		});
+
+		it('opens the same workflow on the next visit, with the starting content, and makes no other', async () => {
+			rememberDraftId('user-1', 'wf-old');
+			const view = renderView({ userId: 'user-1', storedDraft: readyDraft });
+
+			await waitFor(() =>
+				expect(view.workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					'wf-old',
+					expect.objectContaining({ nodes: [], versionId: 'v-old' }),
+				),
+			);
+			expect(view.workflowsStore.createNewWorkflow).not.toHaveBeenCalled();
+		});
+
+		it('makes a new workflow when the remembered one is published', async () => {
+			rememberDraftId('user-1', 'wf-old');
+			const view = renderView({
+				userId: 'user-1',
+				storedDraft: { ...readyDraft, activeVersionId: 'v9' },
+			});
+
+			await waitFor(() => expect(view.workflowsStore.createNewWorkflow).toHaveBeenCalledTimes(1));
+			expect(readDraftId('user-1')).toBe('wf-1');
+		});
+
+		it('forgets the workflow once the user has published it', async () => {
+			const view = renderView({ userId: 'user-1' });
+			await waitFor(() => expect(readDraftId('user-1')).toBe('wf-1'));
+
+			await reachTheLivePage(view);
+
+			expect(readDraftId('user-1')).toBeUndefined();
+		});
+	});
+
 	describe('the questions', () => {
 		it('start with the format, and the mailbox connects after the email, the last one', async () => {
 			const view = renderView();
