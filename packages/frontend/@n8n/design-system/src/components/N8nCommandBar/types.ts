@@ -1,7 +1,7 @@
 import type { Component } from 'vue';
 
 import type { KeyboardShortcut } from '../../types/keyboardshortcut';
-import type { IconOrEmoji } from '../N8nIconPicker/types';
+import type { IconOrEmoji } from '../../utils/iconOrEmoji';
 
 export interface CommandBarItemComponent {
 	component: Component;

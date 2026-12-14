@@ -641,11 +641,7 @@ function onOptionMouseEnter(idx: number) {
 }
 
 .card {
-	padding: 0;
-	border: 0;
-	border-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
-	box-shadow: var(--shadow--sm), var(--shadow--outline);
+	@include questionOptions.card;
 }
 
 .container {
@@ -682,17 +678,7 @@ function onOptionMouseEnter(idx: number) {
 }
 
 .arrowIndicator {
-	margin-left: auto;
-	visibility: hidden;
-	width: var(--spacing--lg);
-	height: var(--spacing--lg);
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	border-radius: var(--radius--full);
-	background-color: var(--color--primary);
-	color: var(--text-color--inverse);
-	flex-shrink: 0;
+	@include questionOptions.arrow-indicator;
 }
 
 .arrowIcon {
@@ -711,10 +697,7 @@ function onOptionMouseEnter(idx: number) {
 }
 
 .optionDescription {
-	color: var(--color--text--tint-1);
-	font-size: var(--font-size--sm);
-	font-weight: var(--font-weight--regular);
-	line-height: var(--line-height--lg);
+	@include questionOptions.option-description;
 }
 
 .checkboxRow {

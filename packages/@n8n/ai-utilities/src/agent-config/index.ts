@@ -1,11 +1,19 @@
+export {
+	parseGoogleVertexServiceAccount,
+	type GoogleVertexServiceAccount,
+} from './google-vertex-service-account';
 export { getProviderPrefix, splitModelId } from './model-id';
 export {
 	AZURE_FOUNDRY_ANTHROPIC_PREFIX,
+	getGoogleVertexUnderlyingProvider,
 	getModelPromptCachingCapability,
 	isAzureFoundryAnthropicModel,
 	isGoogleVertexAnthropicModel,
 	isOpenRouterAnthropicModel,
 	isRoutedAnthropicModel,
+	resolveGoogleVertexSdk,
+	resolveModelCapabilities,
+	type ProviderCapabilities,
 } from '@n8n/api-types';
 export {
 	getNativeWebSearchProviderTools,

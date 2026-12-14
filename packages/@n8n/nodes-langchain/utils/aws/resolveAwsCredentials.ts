@@ -4,8 +4,6 @@ import type { AwsCredentialIdentity, AwsCredentialIdentityProvider } from '@smit
 import {
 	type AWSRegion,
 	getAwsDomain,
-	type AwsAssumeRoleCredentialsType,
-	type AwsIamCredentialsType,
 	getSystemCredentials,
 	assertSupportedAwsRegion,
 } from 'n8n-nodes-base/aws-credentials';
@@ -19,6 +17,136 @@ export type ResolvedAwsCredentials = {
 	bedrockRuntimeEndpoint?: string;
 };
 
+/** An AWS (Assume Role) credential that passed its checks. */
+export type AwsRoleSignIn = {
+	region: AWSRegion;
+	roleArn: string;
+	externalId: string;
+	roleSessionName: string;
+	/** Keys for the STS call. Without them, the STS call uses the identity of the host. */
+	stsCredentials?: AwsCredentialIdentity;
+	bedrockRuntimeEndpoint?: string;
+};
+
+function stringField(data: Record<string, unknown>, name: string): string | undefined {
+	const value = data[name];
+	return typeof value === 'string' ? value : undefined;
+}
+
+/** Reads an AWS (IAM) credential. Needs no node, so a host other than a node can call it. */
+export function readAwsKeys(data: Record<string, unknown>): ResolvedAwsCredentials & {
+	credentials: AwsCredentialIdentity;
+} {
+	const region = data.region;
+	// Validate before the region is interpolated into service endpoint URLs downstream.
+	assertSupportedAwsRegion(region);
+
+	const sessionToken = stringField(data, 'sessionToken');
+	return {
+		region,
+		credentials: {
+			accessKeyId: stringField(data, 'accessKeyId') ?? '',
+			secretAccessKey: stringField(data, 'secretAccessKey') ?? '',
+			...(data.temporaryCredentials === true && sessionToken ? { sessionToken } : {}),
+		},
+		bedrockRuntimeEndpoint: stringField(data, 'bedrockRuntimeEndpoint'),
+	};
+}
+
+/** Reads and checks an AWS (Assume Role) credential. Needs no node and sends no request. */
+export function readAwsRoleSignIn(data: Record<string, unknown>): AwsRoleSignIn {
+	const region = data.region;
+	// Validate before the region is interpolated into the STS endpoint URL.
+	assertSupportedAwsRegion(region);
+
+	const roleArn = stringField(data, 'roleArn')?.trim();
+	if (!roleArn) {
+		throw new UserError('Role ARN is required when assuming a role.');
+	}
+	const externalId = stringField(data, 'externalId')?.trim();
+	if (!externalId) {
+		throw new UserError('External ID is required when assuming a role.');
+	}
+	const roleSessionName = stringField(data, 'roleSessionName')?.trim();
+	if (!roleSessionName) {
+		throw new UserError('Role Session Name is required when assuming a role.');
+	}
+
+	const signIn = {
+		region,
+		roleArn,
+		externalId,
+		roleSessionName,
+		bedrockRuntimeEndpoint: stringField(data, 'bedrockRuntimeEndpoint'),
+	};
+	if (data.useSystemCredentialsForRole === true) return signIn;
+
+	const stsAccessKeyId = stringField(data, 'stsAccessKeyId')?.trim();
+	if (!stsAccessKeyId) {
+		throw new UserError('STS Access Key ID is required when not using system credentials.');
+	}
+	const stsSecretAccessKey = stringField(data, 'stsSecretAccessKey')?.trim();
+	if (!stsSecretAccessKey) {
+		throw new UserError('STS Secret Access Key is required when not using system credentials.');
+	}
+	const stsSessionToken = stringField(data, 'stsSessionToken')?.trim();
+	return {
+		...signIn,
+		stsCredentials: {
+			accessKeyId: stsAccessKeyId,
+			secretAccessKey: stsSecretAccessKey,
+			...(stsSessionToken ? { sessionToken: stsSessionToken } : {}),
+		},
+	};
+}
+
+/**
+ * Reads the identity of the host on each call. `getSystemCredentials` refuses unless an
+ * admin turned on access to AWS system credentials.
+ */
+export function hostCredentialProvider(region: AWSRegion): AwsCredentialIdentityProvider {
+	return async () => {
+		const sys = await getSystemCredentials(region);
+		if (!sys) {
+			throw new UserError(
+				'System AWS credentials are required. Please ensure AWS credentials are available via environment variables, instance metadata, or container role.',
+			);
+		}
+		return {
+			accessKeyId: sys.accessKeyId,
+			secretAccessKey: sys.secretAccessKey,
+			...(sys.sessionToken ? { sessionToken: sys.sessionToken } : {}),
+		};
+	};
+}
+
+/** Assumes the role through STS, behind the proxy of the environment. */
+export async function createRoleCredentialProvider(
+	signIn: AwsRoleSignIn,
+): Promise<AwsCredentialIdentityProvider> {
+	const stsTarget = `https://sts.${signIn.region}.${getAwsDomain(signIn.region)}`;
+	const proxyAgent = getNodeProxyAgent(stsTarget);
+	const requestHandler = proxyAgent
+		? new NodeHttpHandler({ httpAgent: proxyAgent, httpsAgent: proxyAgent })
+		: undefined;
+
+	// Lazy-load the AWS SDK so the ~1.5 MB umbrella (Cognito/SSO clients) isn't
+	// pulled in at startup for workflows that never assume an AWS role.
+	const { fromTemporaryCredentials } = await import('@aws-sdk/credential-providers');
+	return fromTemporaryCredentials({
+		params: {
+			RoleArn: signIn.roleArn,
+			RoleSessionName: signIn.roleSessionName,
+			ExternalId: signIn.externalId,
+		},
+		masterCredentials: signIn.stsCredentials ?? hostCredentialProvider(signIn.region),
+		clientConfig: {
+			region: signIn.region,
+			...(requestHandler ? { requestHandler } : {}),
+		},
+	});
+}
+
 export async function resolveAwsCredentials(
 	context: ISupplyDataFunctions,
 	itemIndex = 0,
@@ -28,94 +156,13 @@ export async function resolveAwsCredentials(
 		| 'assumeRole';
 
 	if (authentication !== 'assumeRole') {
-		const creds = (await context.getCredentials('aws')) as AwsIamCredentialsType;
-
-		// Validate before the region is interpolated into service endpoint URLs downstream.
-		assertSupportedAwsRegion(creds.region);
-
-		const identity: AwsCredentialIdentity = {
-			accessKeyId: creds.accessKeyId,
-			secretAccessKey: creds.secretAccessKey,
-			...(creds.temporaryCredentials && creds.sessionToken
-				? { sessionToken: creds.sessionToken }
-				: {}),
-		};
-		return {
-			region: creds.region,
-			credentials: identity,
-			bedrockRuntimeEndpoint: creds.bedrockRuntimeEndpoint,
-		};
+		return readAwsKeys(await context.getCredentials('aws'));
 	}
 
-	const creds = (await context.getCredentials('awsAssumeRole')) as AwsAssumeRoleCredentialsType;
-
-	// Validate before the region is interpolated into the STS endpoint URL below.
-	assertSupportedAwsRegion(creds.region);
-
-	if (!creds.roleArn || creds.roleArn.trim() === '') {
-		throw new UserError('Role ARN is required when assuming a role.');
-	}
-	if (!creds.externalId || creds.externalId.trim() === '') {
-		throw new UserError('External ID is required when assuming a role.');
-	}
-	if (!creds.roleSessionName || creds.roleSessionName.trim() === '') {
-		throw new UserError('Role Session Name is required when assuming a role.');
-	}
-
-	let masterCredentials: AwsCredentialIdentity | AwsCredentialIdentityProvider;
-	if (creds.useSystemCredentialsForRole) {
-		masterCredentials = async () => {
-			const sys = await getSystemCredentials(creds.region);
-			if (!sys) {
-				throw new UserError(
-					'System AWS credentials are required for role assumption. Please ensure AWS credentials are available via environment variables, instance metadata, or container role.',
-				);
-			}
-			return {
-				accessKeyId: sys.accessKeyId,
-				secretAccessKey: sys.secretAccessKey,
-				...(sys.sessionToken ? { sessionToken: sys.sessionToken } : {}),
-			};
-		};
-	} else {
-		if (!creds.stsAccessKeyId || creds.stsAccessKeyId.trim() === '') {
-			throw new UserError('STS Access Key ID is required when not using system credentials.');
-		}
-		if (!creds.stsSecretAccessKey || creds.stsSecretAccessKey.trim() === '') {
-			throw new UserError('STS Secret Access Key is required when not using system credentials.');
-		}
-		masterCredentials = {
-			accessKeyId: creds.stsAccessKeyId.trim(),
-			secretAccessKey: creds.stsSecretAccessKey.trim(),
-			...(creds.stsSessionToken?.trim() ? { sessionToken: creds.stsSessionToken.trim() } : {}),
-		};
-	}
-
-	const stsTarget = `https://sts.${creds.region}.${getAwsDomain(creds.region)}`;
-	const proxyAgent = getNodeProxyAgent(stsTarget);
-	const requestHandler = proxyAgent
-		? new NodeHttpHandler({ httpAgent: proxyAgent, httpsAgent: proxyAgent })
-		: undefined;
-
-	// Lazy-load the AWS SDK so the ~1.5 MB umbrella (Cognito/SSO clients) isn't
-	// pulled in at startup for workflows that never assume an AWS role.
-	const { fromTemporaryCredentials } = await import('@aws-sdk/credential-providers');
-	const provider = fromTemporaryCredentials({
-		params: {
-			RoleArn: creds.roleArn.trim(),
-			RoleSessionName: creds.roleSessionName.trim(),
-			ExternalId: creds.externalId.trim(),
-		},
-		masterCredentials,
-		clientConfig: {
-			region: creds.region,
-			...(requestHandler ? { requestHandler } : {}),
-		},
-	});
-
+	const signIn = readAwsRoleSignIn(await context.getCredentials('awsAssumeRole'));
 	return {
-		region: creds.region,
-		credentials: provider,
-		bedrockRuntimeEndpoint: creds.bedrockRuntimeEndpoint,
+		region: signIn.region,
+		credentials: await createRoleCredentialProvider(signIn),
+		bedrockRuntimeEndpoint: signIn.bedrockRuntimeEndpoint,
 	};
 }

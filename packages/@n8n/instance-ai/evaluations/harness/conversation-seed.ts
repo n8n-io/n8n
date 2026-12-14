@@ -5,6 +5,7 @@
 
 import {
 	instanceAiEvalSeedAgentSchema,
+	findSeedKnowledgeFileIssues,
 	instanceAiEvalSeedArtifactIdSchema,
 	instanceAiEvalSeedDataTableSchema,
 	instanceAiEvalSeedFolderSchema,
@@ -187,7 +188,15 @@ export const ConversationSeedSchema = z.object({
 	folders: z.array(instanceAiEvalSeedFolderSchema).max(20).default([]),
 	/** Agents the history built, recreated (and bound to the thread) on restore, so
 	 *  the live turn edits one that already exists. */
-	agents: z.array(instanceAiEvalSeedAgentSchema).default([]),
+	agents: z
+		.array(instanceAiEvalSeedAgentSchema)
+		.default([])
+		.superRefine((agents, ctx) => {
+			// Refused here, at case load, rather than by the restore mid-run.
+			for (const message of findSeedKnowledgeFileIssues(agents)) {
+				ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+			}
+		}),
 	/** Team projects created before the live turn, so a project-scope case has a
 	 *  second project the user can SEE but must not be able to write to. Unlike
 	 *  every other artifact here these are instance-level, not thread-scoped, so

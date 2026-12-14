@@ -43,6 +43,7 @@ import type {
 	AgentN8nChatThreadsResponse,
 	AgentSkill,
 	AgentSkillAvailability,
+	SkillTelemetryContext,
 	AgentsSettingsDto,
 	AgentSkillMutationResponse,
 	AgentSkillWorkflowAccessResponse,
@@ -915,12 +916,18 @@ export const createAgentSkill = async (
 	skill: AgentSkill,
 	availableTo?: AgentSkillAvailability,
 	method?: SkillCreateMethod,
+	telemetry?: SkillTelemetryContext,
 ): Promise<AgentSkillMutationResponse> => {
 	return await makeRestApiRequest<AgentSkillMutationResponse>(
 		context,
 		'POST',
 		`/projects/${projectId}/agents/v2/${agentId}/skills`,
-		{ ...skill, ...(availableTo ? { availableTo } : {}), ...(method ? { method } : {}) },
+		{
+			...skill,
+			...(availableTo ? { availableTo } : {}),
+			...(method ? { method } : {}),
+			...(telemetry ? { telemetry } : {}),
+		},
 	);
 };
 
@@ -1317,7 +1324,7 @@ export const cancelAgentChatRun = async (
 		context,
 		'DELETE',
 		`${agentChatPath(projectId, agentId, channel)}/runs/${encodeURIComponent(runId)}`,
-		...(channel !== 'system' ? [{ scope: 'foreground' }] : []),
+		{ scope: 'foreground' },
 	);
 };
 
@@ -1333,7 +1340,7 @@ export const cancelAgentChatExecution = async (
 		context,
 		'DELETE',
 		`${agentChatPath(projectId, agentId, channel)}/${encodeURIComponent(threadId)}/executions/${encodeURIComponent(executionId)}`,
-		...(channel !== 'system' ? [{ scope: 'foreground' }] : []),
+		{ scope: 'foreground' },
 	);
 };
 
@@ -1407,6 +1414,20 @@ export async function getAgentHitlChannelOptions(
 		context,
 		'GET',
 		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/hitl/channel-options`,
+		query,
+	);
+}
+
+export async function getAgentSlackAccessOptions(
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	query: Pick<AgentHitlOptionsQuery, 'credentialId' | 'query' | 'cursor'>,
+): Promise<AgentHitlOptionsPage> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/integrations/slack/access-options`,
 		query,
 	);
 }

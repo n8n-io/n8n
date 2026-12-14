@@ -8,7 +8,7 @@ import {
 } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
 import type { BaseTextKey } from '@n8n/i18n';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import groupBy from 'lodash/groupBy';
 import dateformat from 'dateformat';
 import type { useToast } from '@n8n/composables/useToast';

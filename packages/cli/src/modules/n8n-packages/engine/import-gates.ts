@@ -177,13 +177,15 @@ export function requiredSharedSkillScopes(
 }
 
 /**
- * Plan-derived: requires the scope only when the import writes a matched credential. `fail`
- * never writes, so it needs no scope.
+ * Plan-derived: requires the scope only when the import writes a credential. A selected
+ * credential update writes under every policy.
  */
 export function assertCredentialUpdatesAllowed(
 	apiKeyScopes: string[] | undefined,
 	policy: CredentialConflictPolicy,
-	credentialPlans: Array<Pick<CredentialImportPlan, 'updates'>>,
+	credentialPlans: Array<
+		Pick<CredentialImportPlan, 'updates'> & Partial<Pick<CredentialImportPlan, 'selected'>>
+	>,
 ): void {
 	if (plannedCredentialUpdates(policy, credentialPlans).size > 0) {
 		assertPackageImportApiKeyScopes(apiKeyScopes, ['credential:update']);

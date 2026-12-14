@@ -16,7 +16,7 @@ import { databaseNow, retryDueAt } from './workflow-publication-retry-state.repo
 import type { OperationContext } from '../services/transaction';
 import { TransactionRunner } from '../services/transaction';
 import { chunkIds } from '../utils/chunk-ids';
-import { dbNowLiteral } from '../utils/dialect-time';
+import { dbTxNowLiteral } from '../utils/dialect-time';
 import { isUniqueConstraintError } from '../utils/is-unique-constraint-error';
 
 /** Sqlite bound-variable budget per statement (ids + the reason); safely under every build's cap. */
@@ -619,7 +619,7 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 			{
 				status: Status.Completed,
 				errorMessage: warningMessage ?? null,
-				updatedAt: () => dbNowLiteral(this.globalConfig.database.type === 'postgresdb'),
+				updatedAt: () => dbTxNowLiteral(this.globalConfig.database.type === 'postgresdb'),
 			},
 		);
 		this.assertSingleRowAffected(result.affected, id, Status.Completed);
@@ -634,7 +634,7 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 			{
 				status: Status.Failed,
 				errorMessage,
-				updatedAt: () => dbNowLiteral(this.globalConfig.database.type === 'postgresdb'),
+				updatedAt: () => dbTxNowLiteral(this.globalConfig.database.type === 'postgresdb'),
 			},
 		);
 		this.assertSingleRowAffected(result.affected, id, Status.Failed);
@@ -658,7 +658,7 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 			{
 				status: Status.PartialSuccess,
 				errorMessage,
-				updatedAt: () => dbNowLiteral(this.globalConfig.database.type === 'postgresdb'),
+				updatedAt: () => dbTxNowLiteral(this.globalConfig.database.type === 'postgresdb'),
 			},
 		);
 		this.assertSingleRowAffected(result.affected, id, Status.PartialSuccess);

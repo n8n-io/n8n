@@ -2,7 +2,7 @@ import { useEngineV2FindingsDialog } from '@n8n/frontend-module-engine-v2';
 import { reactive, shallowRef } from 'vue';
 import type { NavigationFailure, RouteLocationNormalizedLoaded } from 'vue-router';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 import { useOpenEngineV2Findings } from './useOpenEngineV2Findings';
 

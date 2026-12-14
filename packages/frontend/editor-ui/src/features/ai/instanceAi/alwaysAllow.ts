@@ -1,5 +1,7 @@
 import {
 	AGENT_BUILDER_TOOL_NAMES,
+	appBindingSchema,
+	buildAppBindSessionGrantKey,
 	buildDataTablesSessionGrantKey,
 	buildExecuteNodeSessionGrantKey,
 	buildRunStepSessionGrantKey,
@@ -8,6 +10,7 @@ import {
 	buildWorkflowActionSessionGrantKey,
 	buildCleanupTestExecutionsSessionGrantKey,
 	buildWorkspaceSessionGrantKey,
+	callCarriesInputFiles,
 	CHANGE_DATA_TABLES_TOOL_NAME,
 	DATA_TABLE_WRITE_TOOL_ACTIONS,
 	getDataTableCallAction,
@@ -90,6 +93,8 @@ export function buildAlwaysAllowKeys(
 	if (rawToolName === CHANGE_DATA_TABLES_TOOL_NAME) {
 		return grantableBatchActions(args).map(buildDataTablesSessionGrantKey);
 	}
+	// The backend asks again for every run with conversation files, so a grant would do nothing.
+	if (callCarriesInputFiles(rawToolName, args)) return [];
 	const key = buildSingleAlwaysAllowKey(rawToolName, args, confirmationWorkflowId);
 	return key === null ? [] : [key];
 }
@@ -103,14 +108,25 @@ function buildSingleAlwaysAllowKey(
 	// Going live is always the user's decision, so publishing an agent asks every time and
 	// never offers a grant that would approve the next card on its own (TRUST-1197).
 	if (toolName === AGENT_BUILDER_TOOL_NAMES.PUBLISH_AGENT) return null;
+	// Binding a resource to an app grants "always allow" per app, resource and permissions.
+	if (toolName === SHARED_BUILDER_TOOL_NAMES.BIND_APP_RESOURCE) {
+		const binding = appBindingSchema.safeParse(args.binding);
+		if (typeof args.appId !== 'string' || !binding.success) return null;
+		return buildAppBindSessionGrantKey(args.appId, binding.data);
+	}
 	if (toolName === REMOVED_BUILDER_TOOL_NAMES.SUBMIT_WORKFLOW) {
 		const isUpdate = typeof args.workflowId === 'string' && args.workflowId.length > 0;
 		return `${REMOVED_BUILDER_TOOL_NAMES.SUBMIT_WORKFLOW}:${isUpdate ? 'update' : 'create'}`;
 	}
 	const action = typeof args.action === 'string' ? args.action : '';
 	if (toolName === 'skills' && action === 'import-from-source') return null;
-	// The backend asks before each removal of a server tool, so the UI stores no grant for it.
-	if (toolName === 'custom-mcp-servers' && action === 'remove-tool') return null;
+	// The backend asks before each removal of a server tool and before each node tool, so the UI
+	// stores no grant for them.
+	if (
+		toolName === 'custom-mcp-servers' &&
+		['remove-tool', 'add-node-tool', 'update-node-tool'].includes(action)
+	)
+		return null;
 	const workflowId = resolveAlwaysAllowWorkflowId(args, confirmationWorkflowId);
 	// Running a workflow grants "always allow" per workflow, so the grant applies only to the
 	// workflow the user approved. Without a workflow ID, refuse to store a key (fail closed).

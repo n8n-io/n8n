@@ -503,6 +503,33 @@ describe('AgentChatAttachmentService', () => {
 		});
 	});
 
+	describe('findSystemAgentThreadFileByBinary', () => {
+		const scope = { agentId: 'assistant', resourceId: 'user-1', sources: ['system_chat'] };
+
+		it('gives the file of the thread that has the stored bytes', async () => {
+			const file = { id: 'upload-1', fileName: 'photo.png' } as AgentChatAttachment;
+			repository.findInSystemThreadByBinaryDataId.mockResolvedValue(file);
+
+			await expect(
+				service.findSystemAgentThreadFileByBinary('thread-1', 'filesystem-v2:a', scope),
+			).resolves.toBe(file);
+			expect(repository.findInSystemThreadByBinaryDataId).toHaveBeenCalledWith(
+				'thread-1',
+				'filesystem-v2:a',
+				scope,
+				{},
+			);
+		});
+
+		it('gives nothing when the thread has no file with the bytes', async () => {
+			repository.findInSystemThreadByBinaryDataId.mockResolvedValue(null);
+
+			await expect(
+				service.findSystemAgentThreadFileByBinary('thread-1', 'filesystem-v2:a', scope),
+			).resolves.toBeNull();
+		});
+	});
+
 	describe('findReadableByHashes', () => {
 		const file = (id: string, contentHash: string, createdByThreadId: string) =>
 			({ id, contentHash, createdByThreadId, threadId: 'root' }) as AgentChatAttachment;
@@ -811,6 +838,14 @@ describe('AgentChatAttachmentService', () => {
 
 			const unknown = service.getFileStore({ agentId: 'agent-1', projectId: 'project-1' }, 'nope');
 			expect(unknown.isMediaTypeSupported?.('image/png')).toBe(false);
+
+			const resolved = service.getFileStore(
+				{ agentId: 'agent-1', projectId: 'project-1' },
+				{ image: true, pdf: false, audio: true },
+			);
+			expect(resolved.isMediaTypeSupported?.('image/png')).toBe(true);
+			expect(resolved.isMediaTypeSupported?.('application/pdf')).toBe(false);
+			expect(resolved.isMediaTypeSupported?.('audio/ogg')).toBe(true);
 		});
 	});
 

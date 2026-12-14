@@ -207,6 +207,8 @@ export const MCP_BUILD_KEY_SUPPORT: Record<
 	// declaring them needs no build-side setup.
 	processExpectations: 'supported',
 	outcomeExpectations: 'supported',
+	// Read by a `--mocking sim` run after the build; the build needs nothing from it.
+	simSetup: 'supported',
 	// Forbidden legacy key — the schema rejects it at load, so it can never
 	// reach this check; classified only to keep the map schema-complete.
 	buildExpectations: 'supported',
@@ -396,12 +398,12 @@ async function runClaude(context: ClaudeRunContext, turn: ClaudeTurnOptions): Pr
 			env: {
 				...process.env,
 				MCP_TIMEOUT: String(settings.mcpTimeoutMs),
+				// Disable auto-memory for all builds so cases and iterations do not share memory files.
+				CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
 				...(isolation
 					? {
 							CLAUDE_CONFIG_DIR: isolation.configDir,
 							CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-							// An empty home has no memory: without this, `claude` spends a call reading it.
-							CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
 						}
 					: {}),
 			},

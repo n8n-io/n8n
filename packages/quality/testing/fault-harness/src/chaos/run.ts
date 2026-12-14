@@ -243,7 +243,8 @@ function harnessExecutor(harness: HarnessStack) {
 		);
 	const restart = async (container: Container, how: Signal) => {
 		await signal(container, how);
-		await waitForExit(container, 120_000);
+		if (!(await waitForExit(container, 120_000)))
+			throw new Error(`${container.getName()} did not exit within 120 s`);
 		await startAgain(container);
 	};
 

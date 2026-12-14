@@ -1,6 +1,7 @@
 import { Container } from '@n8n/di';
 import fs from 'fs';
-import { z } from 'zod';
+import { z as z3 } from 'zod';
+import { z } from 'zod/v4';
 
 import { Config, Env, readEnvValue } from '../src/decorators';
 
@@ -31,6 +32,22 @@ describe('decorators', () => {
 		}).toThrow(
 			'Invalid decorator metadata on key "value" on InvalidConfig\n Please use explicit typing on all config fields',
 		);
+	});
+
+	// Packages move to zod 4 one at a time, so config classes can pass schemas from either version.
+	it.each([
+		['zod 3', z3.union([z3.literal('auto'), z3.coerce.number()])],
+		['zod 4', z.union([z.literal('auto'), z.coerce.number()])],
+	])('should parse a %s schema on a field without a primitive type', (_version, schema) => {
+		process.env = { LIMIT: '5' };
+
+		@Config
+		class SchemaConfig {
+			@Env('LIMIT', schema)
+			limit: 'auto' | number = 'auto';
+		}
+
+		expect(Container.get(SchemaConfig).limit).toBe(5);
 	});
 
 	it('should treat a set-but-blank number env value as unset', () => {

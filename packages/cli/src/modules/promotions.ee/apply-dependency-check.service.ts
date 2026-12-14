@@ -3,6 +3,7 @@ import { SharedWorkflowRepository, WorkflowRepository, type User } from '@n8n/db
 import { Service } from '@n8n/di';
 import { hasGlobalScope } from '@n8n/permissions';
 
+import { CredentialsService } from '@/credentials/credentials.service';
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import type {
 	InventoryWorkflow,
@@ -20,6 +21,7 @@ export class ApplyDependencyCheckService {
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 		private readonly projectService: ProjectService,
+		private readonly credentialsService: CredentialsService,
 		private readonly globalConfig: GlobalConfig,
 	) {}
 
@@ -50,19 +52,29 @@ export class ApplyDependencyCheckService {
 		const { instanceWorkflows, removedWorkflowIds } = await this.instanceWorkflows(
 			[...referencedIds].filter((id) => selectionOpen || !appliedWorkflowIds.has(id)),
 			plan,
-			wholeInstance ? new Set(inventory.projects.map(({ id }) => id)) : null,
+			wholeInstance
+				? new Set([
+						...inventory.projects.map(({ id }) => id),
+						// The Apply never deletes a project with its own Apply environment.
+						...(plan.request.excludedProjectIds ?? []),
+					])
+				: null,
 		);
 		const holders = [
 			...inventory.workflows.filter(({ id }) => referencedIds.has(id)),
 			...instanceWorkflows.values(),
 		];
-		const [credentialProjectIds, readableProjectIds] = await Promise.all([
-			this.credentialProjectIds(user, missingCredentialProjectIds(plan, inventory)),
+		const [credentialProjectIds, readableProjectIds, unusableCredentials] = await Promise.all([
+			this.credentialProjectIds(user, missingCredentialProjectIds(plan, inventory), plan),
 			this.readableProjectIds(user, projectIdsOf(holders)),
+			// Apply continues only without a credential that this instance does not hold, so the
+			// lookup does not depend on what the user can read.
+			this.credentialsService.findUsageScopes(notFoundCredentialIds(plan)),
 		]);
 
 		return {
 			credentialProjectIds,
+			unusableCredentials,
 			appliedWorkflowIds,
 			removedWorkflowIds,
 			selectableWorkflowIds: new Set(
@@ -108,21 +120,26 @@ export class ApplyDependencyCheckService {
 	}
 
 	/**
-	 * The package projects in which the user can create a credential. A user who can create
-	 * projects can first create a project that this instance lacks.
+	 * The package projects in which the user can create a credential. The Apply creates its new
+	 * projects first, and their creator becomes project admin.
 	 */
-	private async credentialProjectIds(user: User, projectIds: string[]): Promise<Set<string>> {
+	private async credentialProjectIds(
+		user: User,
+		projectIds: string[],
+		plan: PackageImportPlan,
+	): Promise<Set<string>> {
 		if (projectIds.length === 0) return new Set();
-		const [creatable, existing] = await Promise.all([
-			this.projectService.getProjectIdsWithScope(user, ['credential:create'], projectIds),
-			hasGlobalScope(user, 'project:create')
-				? this.projectService.findExistingProjectIds(projectIds)
-				: null,
-		]);
-		return new Set([
-			...creatable,
-			...(existing ? projectIds.filter((id) => !existing.has(id)) : []),
-		]);
+		const createdIds = new Set(
+			plan.projectPlan.items
+				.filter(({ action }) => action === 'create')
+				.map(({ sourceProjectId }) => sourceProjectId),
+		);
+		const creatable = await this.projectService.getProjectIdsWithScope(
+			user,
+			['credential:create'],
+			projectIds,
+		);
+		return new Set([...creatable, ...projectIds.filter((id) => createdIds.has(id))]);
 	}
 
 	private async readableProjectIds(user: User, projectIds: string[]): Promise<Set<string>> {
@@ -146,6 +163,17 @@ function missingCredentialProjectIds(
 	return projectIdsOf(
 		inventory.credentials.filter(({ credential }) => unresolvedIds.has(credential.id)),
 	);
+}
+
+/** The credentials that the import looked for by their id, and did not find for the project. */
+function notFoundCredentialIds(plan: PackageImportPlan): string[] {
+	return [
+		...new Set(
+			plan.issues.flatMap((issue) =>
+				issue.type === 'credential-unresolved' && issue.kind === 'not_found' ? issue.sourceId : [],
+			),
+		),
+	];
 }
 
 function projectIdsOf(entries: ReadonlyArray<{ projectId: string | null }>): string[] {

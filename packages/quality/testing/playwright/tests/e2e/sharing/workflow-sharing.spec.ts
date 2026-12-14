@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid';
 
+import { CODE_NODE_DISPLAY_NAME, CODE_NODE_NAME } from '../../../config/constants';
 import { test, expect } from '../../../fixtures/base';
 
 test.describe(
@@ -107,8 +108,20 @@ test.describe(
 			await memberN8n.navigate.toWorkflow(workflow.id);
 			await expect(memberN8n.canvas.getCanvasNodes()).toHaveCount(1);
 
-			await memberN8n.canvas.addNode('Code', { action: 'Code in JavaScript', closeNDV: true });
-			await expect(memberN8n.canvas.getCanvasNodes()).toHaveCount(2);
+			// addNode opens and closes the NDV, so the autosave can fire before it returns
+			const saved = memberN8n.canvas.waitForSaveWorkflowCompleted({ timeout: 20_000 });
+			await memberN8n.canvas.addNode(CODE_NODE_NAME, {
+				action: CODE_NODE_DISPLAY_NAME,
+				closeNDV: true,
+			});
+			await expect(memberN8n.canvas.nodeByName(CODE_NODE_DISPLAY_NAME)).toBeVisible();
+
+			const saveResponse = await saved;
+			expect(saveResponse.request().method()).toBe('PATCH');
+			expect(saveResponse.ok()).toBe(true);
+
+			await memberN8n.page.reload();
+			await expect(memberN8n.canvas.nodeByName(CODE_NODE_DISPLAY_NAME)).toBeVisible();
 		});
 
 		test('should prevent access to workflow when user is not shared', async ({ api }) => {
