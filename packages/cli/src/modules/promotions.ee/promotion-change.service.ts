@@ -216,7 +216,8 @@ export class PromotionChangeService {
 	 * The file content of resources of the whole-instance Apply preview, like {@link getDetails}.
 	 * A deleted project also deletes what it owns that no workflow uses. That is not in the
 	 * export. Such a data table has its current content as the before side. Such a credential or
-	 * variable has nothing to show, so it counts as missing.
+	 * variable has nothing to show, so it counts as missing. A credential that the user cannot read
+	 * also counts as missing, as in {@link getDetails}.
 	 */
 	async getInstanceApplyDetails(
 		user: User,
@@ -252,13 +253,14 @@ export class PromotionChangeService {
 			{ manifest: instance.manifest, blobByPath: blobsByPath(instance.files) },
 			projectIds,
 		);
+		const hiddenKeys = await unreadableCredentialKeys(user, keys, branchIndex, instanceIndex);
 		const unindexed = keys.filter((key) => !branchIndex.has(key) && !instanceIndex.has(key));
 		// A deleted project also deletes its data tables that no workflow uses. The preview shows
 		// their schema, so the detail holds their current content.
 		const tablePrefix = resourceKey('dataTable', '');
 		const [details, localTables] = await Promise.all([
 			this.assembleDetails({
-				keys,
+				keys: keys.filter((key) => !hiddenKeys.has(key)),
 				direction: 'apply',
 				branchIndex,
 				instanceIndex,
@@ -288,7 +290,10 @@ export class PromotionChangeService {
 				}),
 			);
 		}
-		return { details, missingKeys: unindexed.filter((key) => !found.has(key)) };
+		const missingKeys = keys.filter(
+			(key) => hiddenKeys.has(key) || (unindexed.includes(key) && !found.has(key)),
+		);
+		return { details, missingKeys };
 	}
 
 	/** Reads both sides of each requested resource that an index holds. */

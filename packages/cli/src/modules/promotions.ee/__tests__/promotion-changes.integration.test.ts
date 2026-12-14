@@ -25,7 +25,7 @@ import {
 	WorkflowRepository,
 	WorkflowTagMappingRepository,
 } from '@n8n/db';
-import { GLOBAL_MEMBER_SCOPES } from '@n8n/permissions';
+import { GLOBAL_MEMBER_SCOPES, GLOBAL_OWNER_SCOPES } from '@n8n/permissions';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import type { InstanceSettings } from 'n8n-core';
@@ -1592,6 +1592,48 @@ describe('resources in the preview', () => {
 		]);
 		expect(body.missingKeys).toEqual([]);
 	}, 30_000);
+
+	it("leaves out a credential on the branch that the user can't read, on the whole-instance Apply", async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Billing', owner);
+		const payments = await createTeamProject('Payments', owner);
+		const credential = await saveCredential(
+			{
+				name: 'Payments API',
+				type: 'httpHeaderAuth',
+				data: { name: 'Authorization', value: '={{ $json.token }}' },
+			},
+			{ project: payments, role: 'credential:owner' },
+		);
+		const charge = await buildWorkflowReferencingCredential({
+			name: 'Charge customers',
+			project,
+			credential,
+		});
+		const environments = await createInstanceEnvironments(['promote', 'apply']);
+		await exportPreviewBaseline(environments.promote, owner);
+		// Only a custom instance role can apply the whole instance without reading every credential.
+		const instanceRole = await createCustomRoleWithScopeSlugs(
+			GLOBAL_OWNER_SCOPES.filter((scope) => scope !== 'credential:read'),
+			{ roleType: 'global' },
+		);
+		const applier = await createUser({ role: instanceRole });
+		const agent = server.publicApiAgentWithCookie(applier);
+		const endpoint = `/promotions/environments/${environments.apply.id}/changes`;
+		const credentialKey = `credential:${credential.id}`;
+		const workflowKey = `workflow:${charge.id}`;
+
+		const { commitSha } = (await agent.get(endpoint).expect(200)).body;
+		const { body } = await agent
+			.post(`${endpoint}/details`)
+			.send({ commitSha, keys: [credentialKey, workflowKey] })
+			.expect(200);
+
+		expect(body).toEqual({
+			missingKeys: [credentialKey],
+			details: [expect.objectContaining({ key: workflowKey })],
+		});
+	});
 
 	it('loads details before the first promotion when the repository holds only a README', async () => {
 		const owner = await createOwner();
