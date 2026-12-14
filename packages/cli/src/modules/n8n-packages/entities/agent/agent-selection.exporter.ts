@@ -2,6 +2,7 @@ import { ModuleRegistry } from '@n8n/backend-common';
 import { FolderFinderService, ProjectScopeService } from '@n8n/backend-services';
 import type { Project } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
+import { UnexpectedError } from '@n8n/errors';
 
 import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { ProjectService } from '@/services/project.service.ee';
@@ -33,6 +34,30 @@ import { packageDirectory, writeManifestEntry } from '../../io/manifest-entry';
 interface PreparedSelection {
 	snapshot: PreparedAgentExport;
 	requirements: AgentExportRequirements;
+}
+
+/**
+ * A copy of the Agent whose Skill pins name the exported snapshot IDs. The prepared Agent stays
+ * unchanged. `SkillExporter` maps every pin or blocks the export, so a pin without a snapshot ID
+ * is a bug: exporting it as a follower would change which Skill content the Agent runs.
+ */
+function withSnapshotPins<T extends PreparedAgentExport>(
+	snapshot: T,
+	snapshotIds: ReadonlyMap<string, string>,
+): T {
+	const config = snapshot.content.config;
+	if (!config?.skills?.some((ref) => ref.versionId)) return snapshot;
+	const skills = config.skills.map((ref) => {
+		if (!ref.versionId) return ref;
+		const versionId = snapshotIds.get(ref.versionId);
+		if (!versionId) {
+			throw new UnexpectedError('An Agent Skill pin has no exported Skill snapshot', {
+				extra: { skillId: ref.id, versionId: ref.versionId },
+			});
+		}
+		return { ...ref, versionId };
+	});
+	return { ...snapshot, content: { ...snapshot.content, config: { ...config, skills } } };
 }
 
 @Service()
@@ -173,10 +198,9 @@ export class AgentSelectionExporter {
 		const exporter = Container.get(AgentExporter);
 		const entries: ManifestEntry[] = [];
 		for (const snapshot of selection.agents) {
-			for (const ref of snapshot.content.config?.skills ?? []) {
-				if (ref.versionId) ref.versionId = snapshotIds.get(ref.versionId)!;
-			}
-			entries.push(await exporter.write(snapshot, writer, snapshot.basePrefix));
+			entries.push(
+				await exporter.write(withSnapshotPins(snapshot, snapshotIds), writer, snapshot.basePrefix),
+			);
 		}
 		return entries;
 	}
