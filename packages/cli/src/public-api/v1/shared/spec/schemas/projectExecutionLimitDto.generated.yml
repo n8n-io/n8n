@@ -25,6 +25,7 @@ properties:
       - day
       - week
       - month
+      - null
     description: The period over which the project counts its executions. Null when `source` is `none`.
     example: month
   maxExecutions:

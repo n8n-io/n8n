@@ -79,7 +79,7 @@ export class AppPublicationService {
 		}
 	}
 
-	private async assertPublishable(app: App, versionId: string, ctx?: OperationContext) {
+	private async assertPublishable(app: App, versionId: string, ctx: OperationContext = {}) {
 		if (!this.hosts.origin(app.namespace)) {
 			throw new BadRequestError('Use a valid app namespace before publishing this app.');
 		}

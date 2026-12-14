@@ -1,5 +1,4 @@
 import type { Request } from 'express';
-import type { ZodTypeAny } from 'zod';
 import { z } from 'zod';
 
 import { BadRequestError } from '@n8n/errors';
@@ -7,15 +6,11 @@ import { formatValidationError } from '@/public-api/public-api-validation-error'
 import { toOpenApiPathTemplate } from '@/public-api/public-api-route-resolver';
 import type { PublicApiResult } from '@/public-api/types';
 
-export function parsePathParam(
-	key: string,
-	schema: ZodTypeAny,
-	params: Request['params'],
-): unknown {
+export function parsePathParam(key: string, schema: z.ZodType, params: Request['params']): unknown {
 	const output = z.object({ [key]: schema }).safeParse(params);
 
 	if (!output.success) {
-		throw new BadRequestError(formatValidationError('params', output.error));
+		throw new BadRequestError(formatValidationError('params', output.error, params));
 	}
 
 	return output.data[key];

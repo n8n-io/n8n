@@ -77,7 +77,7 @@ function openEditModal(collection: KnowledgeCollectionDto) {
 async function openCollection(collection: KnowledgeCollectionDto) {
 	await router.push({
 		name: VIEWS.KNOWLEDGE_COLLECTION,
-		params: { projectId: collection.homeProject.id, collectionId: collection.id },
+		params: { collectionProjectId: collection.homeProject.id, collectionId: collection.id },
 	});
 }
 

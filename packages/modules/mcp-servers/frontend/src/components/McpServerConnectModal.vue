@@ -59,12 +59,16 @@ const setupServer = computed(() => ({
 					{{ i18n.baseText('mcpServers.share.who.personalUnnamed') }}
 				</template>
 			</N8nText>
-			<McpServerClientSetup :server="setupServer" surface="connect_modal" />
+			<McpServerClientSetup :class="$style.setup" :server="setupServer" surface="connect_modal" />
 		</N8nDialogBody>
 	</N8nDialog>
 </template>
 
 <style lang="scss" module>
+.setup {
+	--n8n-item-group--shadow: none;
+}
+
 .headerText {
 	display: flex;
 	flex-direction: column;
