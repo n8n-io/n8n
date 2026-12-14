@@ -34,6 +34,27 @@ describe('AccessTokenRepository', () => {
 		});
 	});
 
+	describe('deleteByResource', () => {
+		it('scopes deletion to the resource and returns the affected row count', async () => {
+			const { repository, entityManager } = createFixture();
+			entityManager.delete
+				.mockResolvedValueOnce({ raw: [], affected: 2 })
+				.mockResolvedValueOnce({ raw: [], affected: undefined });
+
+			await expect(repository.deleteByResource('https://n8n.example/mcp', ROOT)).resolves.toBe(2);
+			await expect(repository.deleteByResource('https://n8n.example/missing', ROOT)).resolves.toBe(
+				0,
+			);
+
+			expect(entityManager.delete).toHaveBeenNthCalledWith(1, AccessToken, {
+				resource: 'https://n8n.example/mcp',
+			});
+			expect(entityManager.delete).toHaveBeenNthCalledWith(2, AccessToken, {
+				resource: 'https://n8n.example/missing',
+			});
+		});
+	});
+
 	describe('deleteByClientAndUser', () => {
 		it('scopes deletion to client and user', async () => {
 			const { repository, entityManager } = createFixture();
@@ -78,6 +99,23 @@ describe('AccessTokenRepository', () => {
 			expect(entityManager.delete).toHaveBeenNthCalledWith(3, AccessToken, {
 				token: 'unknown-token',
 				clientId: 'client-456',
+			});
+		});
+	});
+
+	describe('isActive', () => {
+		it('checks whether an access token row exists for the given token', async () => {
+			const { repository, entityManager } = createFixture();
+			entityManager.existsBy.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+			await expect(repository.isActive('access-token-1', ROOT)).resolves.toBe(true);
+			await expect(repository.isActive('revoked-token', ROOT)).resolves.toBe(false);
+
+			expect(entityManager.existsBy).toHaveBeenNthCalledWith(1, AccessToken, {
+				token: 'access-token-1',
+			});
+			expect(entityManager.existsBy).toHaveBeenNthCalledWith(2, AccessToken, {
+				token: 'revoked-token',
 			});
 		});
 	});

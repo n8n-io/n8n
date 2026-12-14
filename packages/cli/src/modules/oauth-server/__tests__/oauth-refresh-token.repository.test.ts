@@ -41,6 +41,21 @@ describe('RefreshTokenRepository', () => {
 		});
 	});
 
+	describe('deleteByClientAndUser', () => {
+		it('scopes deletion to client and user', async () => {
+			const { repository, entityManager } = createFixture();
+			entityManager.delete.mockResolvedValueOnce({ raw: [], affected: 1 });
+
+			await repository.deleteByClientAndUser('client-456', 'user-789', ROOT);
+
+			expect(entityManager.delete).toHaveBeenCalledTimes(1);
+			expect(entityManager.delete).toHaveBeenCalledWith(RefreshToken, {
+				clientId: 'client-456',
+				userId: 'user-789',
+			});
+		});
+	});
+
 	describe('deleteByTokenAndClient', () => {
 		it('scopes deletion to token and client and returns whether a row was deleted', async () => {
 			const { repository, entityManager } = createFixture();
@@ -70,6 +85,52 @@ describe('RefreshTokenRepository', () => {
 			expect(entityManager.delete).toHaveBeenNthCalledWith(3, RefreshToken, {
 				token: 'unknown-token',
 				clientId: 'client-456',
+			});
+		});
+	});
+
+	describe('deleteByUserAndResource', () => {
+		it('scopes deletion to user and resource and returns the affected row count', async () => {
+			const { repository, entityManager } = createFixture();
+			entityManager.delete
+				.mockResolvedValueOnce({ raw: [], affected: 3 })
+				.mockResolvedValueOnce({ raw: [], affected: undefined });
+
+			await expect(
+				repository.deleteByUserAndResource('user-789', 'https://n8n.example/mcp', ROOT),
+			).resolves.toBe(3);
+			await expect(
+				repository.deleteByUserAndResource('user-789', 'https://n8n.example/missing', ROOT),
+			).resolves.toBe(0);
+
+			expect(entityManager.delete).toHaveBeenNthCalledWith(1, RefreshToken, {
+				userId: 'user-789',
+				resource: 'https://n8n.example/mcp',
+			});
+			expect(entityManager.delete).toHaveBeenNthCalledWith(2, RefreshToken, {
+				userId: 'user-789',
+				resource: 'https://n8n.example/missing',
+			});
+		});
+	});
+
+	describe('deleteByResource', () => {
+		it('scopes deletion to the resource and returns the affected row count', async () => {
+			const { repository, entityManager } = createFixture();
+			entityManager.delete
+				.mockResolvedValueOnce({ raw: [], affected: 2 })
+				.mockResolvedValueOnce({ raw: [], affected: undefined });
+
+			await expect(repository.deleteByResource('https://n8n.example/mcp', ROOT)).resolves.toBe(2);
+			await expect(repository.deleteByResource('https://n8n.example/missing', ROOT)).resolves.toBe(
+				0,
+			);
+
+			expect(entityManager.delete).toHaveBeenNthCalledWith(1, RefreshToken, {
+				resource: 'https://n8n.example/mcp',
+			});
+			expect(entityManager.delete).toHaveBeenNthCalledWith(2, RefreshToken, {
+				resource: 'https://n8n.example/missing',
 			});
 		});
 	});
