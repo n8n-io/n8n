@@ -170,7 +170,7 @@ export class SystemTaskRunner {
 				schedule,
 			});
 			this.instanceTaskRunner.add(task, schedule);
-		} else if (runOptions !== undefined && this.schedulerEnabled()) {
+		} else if (runOptions !== undefined && this.durableScheduler.isActive()) {
 			this.handOverToDurableScheduler({ task, schedule, runOptions });
 		} else {
 			this.logger.debug('System task will run on an in-memory timer', {
@@ -227,10 +227,6 @@ export class SystemTaskRunner {
 			});
 		}
 		return provisioned;
-	}
-
-	private schedulerEnabled(): boolean {
-		return this.globalConfig.scheduler.enabledForSystemTasks && this.durableScheduler.isActive();
 	}
 
 	private reportFailure(message: string, task: Pick<SystemTask, 'name'>, error: unknown): void {

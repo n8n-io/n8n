@@ -64,7 +64,7 @@ for how the scheduler gets there.
 | touches the memory or disk of each process | `scope: 'instance'` with `instanceTypes` |
 
 A cluster task runs on the durable scheduler. While the scheduler is disabled
-(`N8N_SCHEDULER_SYSTEM_TASKS_ENABLED=false`), it runs on the leader's timer.
+(`N8N_SCHEDULER_ENABLED=false`), it runs on the leader's timer.
 `leaderTimer` only tunes that fallback. It is deprecated and goes away when the
 scheduler is the only runner.
 

@@ -33,7 +33,6 @@ describe('SystemTaskRunner', () => {
 	function setup({
 		isLeader = true,
 		schedulerActive = false,
-		enabledForSystemTasks = false,
 		instanceRole = 'leader' as InstanceSettings['instanceRole'],
 		instanceType = 'main' as InstanceSettings['instanceType'],
 		timezone = 'UTC',
@@ -56,10 +55,7 @@ describe('SystemTaskRunner', () => {
 			durableScheduler,
 			jobRegistrar,
 			systemTaskOwner,
-			mock<GlobalConfig>({
-				generic: { timezone },
-				scheduler: { enabledForSystemTasks },
-			}),
+			mock<GlobalConfig>({ generic: { timezone } }),
 			instanceSettings,
 			errorReporter,
 			eventService,
@@ -532,7 +528,6 @@ describe('SystemTaskRunner', () => {
 				instanceRole: 'unset',
 				instanceType: 'worker',
 				schedulerActive: true,
-				enabledForSystemTasks: true,
 			});
 			metadata.register(DummySystemTask);
 
@@ -671,7 +666,7 @@ describe('SystemTaskRunner', () => {
 	});
 
 	describe('provisioning durable jobs', () => {
-		const durably = { schedulerActive: true, enabledForSystemTasks: true };
+		const durably = { schedulerActive: true };
 
 		it('hands each durable task to the job registrar', async () => {
 			dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
@@ -699,32 +694,19 @@ describe('SystemTaskRunner', () => {
 			expect(jobRegistrar.provision).not.toHaveBeenCalled();
 		});
 
-		it.each([
-			{
-				case: 'the durable scheduler is inactive',
-				schedulerActive: false,
-				enabledForSystemTasks: true,
-			},
-			{ case: 'the system-task flag is off', schedulerActive: true, enabledForSystemTasks: false },
-		])(
-			'leaves a durable task unprovisioned while $case',
-			async ({ schedulerActive, enabledForSystemTasks }) => {
-				dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
-				const { runner, metadata, jobRegistrar } = setup({
-					schedulerActive,
-					enabledForSystemTasks,
-				});
-				metadata.register(DummySystemTask);
+		it('leaves a durable task unprovisioned while the durable scheduler is inactive', async () => {
+			dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
+			const { runner, metadata, jobRegistrar } = setup({ schedulerActive: false });
+			metadata.register(DummySystemTask);
 
-				await initRunner(runner);
+			await initRunner(runner);
 
-				expect(jobRegistrar.provision).not.toHaveBeenCalled();
-			},
-		);
+			expect(jobRegistrar.provision).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('removing stale durable jobs', () => {
-		const durably = { schedulerActive: true, enabledForSystemTasks: true };
+		const durably = { schedulerActive: true };
 
 		it('removes stale jobs once, after provisioning the wanted ones', async () => {
 			dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
@@ -739,15 +721,8 @@ describe('SystemTaskRunner', () => {
 			expect(provisioned).toBeLessThan(removed);
 		});
 
-		it.each([
-			{
-				case: 'the durable scheduler is inactive',
-				schedulerActive: false,
-				enabledForSystemTasks: true,
-			},
-			{ case: 'the system-task flag is off', schedulerActive: true, enabledForSystemTasks: false },
-		])('removes stale jobs while $case', async ({ schedulerActive, enabledForSystemTasks }) => {
-			const { runner, jobRegistrar } = setup({ schedulerActive, enabledForSystemTasks });
+		it('removes stale jobs while the durable scheduler is inactive', async () => {
+			const { runner, jobRegistrar } = setup({ schedulerActive: false });
 
 			await initRunner(runner);
 
@@ -756,7 +731,7 @@ describe('SystemTaskRunner', () => {
 	});
 
 	describe('routing', () => {
-		const durably = { schedulerActive: true, enabledForSystemTasks: true };
+		const durably = { schedulerActive: true };
 
 		it('hands a durable task to the durable scheduler', async () => {
 			dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
@@ -843,30 +818,17 @@ describe('SystemTaskRunner', () => {
 			await executing;
 		});
 
-		it.each([
-			{
-				case: 'the durable scheduler is inactive',
-				schedulerActive: false,
-				enabledForSystemTasks: true,
-			},
-			{ case: 'the system-task flag is off', schedulerActive: true, enabledForSystemTasks: false },
-		])(
-			'keeps a durable task on its timer while $case',
-			async ({ schedulerActive, enabledForSystemTasks }) => {
-				dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
-				const { runner, metadata, durableScheduler } = setup({
-					schedulerActive,
-					enabledForSystemTasks,
-				});
-				metadata.register(DummySystemTask);
+		it('keeps a durable task on its timer while the durable scheduler is inactive', async () => {
+			dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
+			const { runner, metadata, durableScheduler } = setup({ schedulerActive: false });
+			metadata.register(DummySystemTask);
 
-				await initRunner(runner);
-				await vi.advanceTimersByTimeAsync(ONE_INTERVAL_MS);
+			await initRunner(runner);
+			await vi.advanceTimersByTimeAsync(ONE_INTERVAL_MS);
 
-				expect(durableScheduler.registerTaskHandler).not.toHaveBeenCalled();
-				expect(dummy.runCount).toBe(1);
-			},
-		);
+			expect(durableScheduler.registerTaskHandler).not.toHaveBeenCalled();
+			expect(dummy.runCount).toBe(1);
+		});
 
 		it('keeps a task that has not migrated on its timer', async () => {
 			const { runner, metadata, durableScheduler } = setup(durably);
@@ -907,7 +869,7 @@ describe('SystemTaskRunner', () => {
 
 		it('does not declare a task it keeps on a timer to the job owner', async () => {
 			dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
-			const { runner, metadata, systemTaskOwner } = setup({ enabledForSystemTasks: false });
+			const { runner, metadata, systemTaskOwner } = setup({ schedulerActive: false });
 			metadata.register(DummySystemTask);
 
 			await initRunner(runner);
@@ -1014,7 +976,7 @@ describe('SystemTaskRunner', () => {
 	});
 
 	describe('metrics events', () => {
-		const durably = { schedulerActive: true, enabledForSystemTasks: true };
+		const durably = { schedulerActive: true };
 
 		type Emitted = [string, Record<string, unknown>];
 		const emittedCalls = (eventService: EventService) =>

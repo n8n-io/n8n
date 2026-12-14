@@ -4,6 +4,14 @@ This list shows all the versions which include breaking changes and how to upgra
 
 # Unreleased
 
+## System tasks
+
+n8n no longer reads `N8N_SCHEDULER_SYSTEM_TASKS_ENABLED`.
+While the durable scheduler is enabled, internal maintenance jobs always run on it.
+If you set this variable to `false` to keep these jobs on the in-process timers, they now run on the durable scheduler.
+To keep the in-process timers, set `N8N_SCHEDULER_ENABLED=false`. This setting also moves schedules and poll triggers to the in-memory scheduler.
+Remove `N8N_SCHEDULER_SYSTEM_TASKS_ENABLED` from your configuration.
+
 ## MongoDB nodes
 
 The MongoDB, MongoDB Chat Memory, and MongoDB Atlas Vector Store nodes now use version 7.9.1 of the MongoDB Node.js driver.

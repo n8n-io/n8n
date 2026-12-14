@@ -44,7 +44,6 @@ describe('SchedulerConfig', () => {
 			expect(scheduler.enabledForPollTriggers).toBe(true);
 			expect(scheduler.durableCursorsEnabled).toBe(true);
 			expect(scheduler.pollTimeoutSeconds).toBe(45);
-			expect(scheduler.enabledForSystemTasks).toBe(true);
 		});
 	});
 
@@ -63,14 +62,6 @@ describe('SchedulerConfig', () => {
 			const { scheduler } = Container.get(GlobalConfig);
 
 			expect(scheduler.enabledForPollTriggers).toBe(false);
-		});
-
-		it('should disable system tasks via env', () => {
-			vi.stubEnv('N8N_SCHEDULER_SYSTEM_TASKS_ENABLED', 'false');
-
-			const { scheduler } = Container.get(GlobalConfig);
-
-			expect(scheduler.enabledForSystemTasks).toBe(false);
 		});
 
 		it('should disable durable cursors via env', () => {
@@ -108,7 +99,6 @@ describe('SchedulerConfig', () => {
 			vi.stubEnv('N8N_SCHEDULER_TASK_TIMEOUT_SECONDS', '600');
 			vi.stubEnv('N8N_SCHEDULER_POLL_TRIGGERS_ENABLED', 'true');
 			vi.stubEnv('N8N_SCHEDULER_POLL_TIMEOUT', '30');
-			vi.stubEnv('N8N_SCHEDULER_SYSTEM_TASKS_ENABLED', 'true');
 
 			const { scheduler } = Container.get(GlobalConfig);
 
@@ -130,7 +120,6 @@ describe('SchedulerConfig', () => {
 			expect(scheduler.taskTimeoutSeconds).toBe(600);
 			expect(scheduler.enabledForPollTriggers).toBe(true);
 			expect(scheduler.pollTimeoutSeconds).toBe(30);
-			expect(scheduler.enabledForSystemTasks).toBe(true);
 		});
 
 		it('should fall back to the default poll timeout when the value exceeds one day', () => {

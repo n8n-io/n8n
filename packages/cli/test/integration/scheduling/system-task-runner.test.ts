@@ -66,7 +66,7 @@ type Main = { runner: SystemTaskRunner; scheduler: DurableScheduler };
 
 type MainOptions = {
 	hostId: string;
-	/** `N8N_SCHEDULER_SYSTEM_TASKS_ENABLED` on this main. */
+	/** `N8N_SCHEDULER_ENABLED` on this main. */
 	durable: boolean;
 	leader?: boolean;
 };
@@ -91,8 +91,7 @@ describe('system task runner across mains over one database', () => {
 			...base,
 			scheduler: {
 				...base.scheduler,
-				enabled: true,
-				enabledForSystemTasks: durable,
+				enabled: durable,
 				materializationIntervalSeconds: 1,
 				executorIntervalSeconds: 1,
 				reaperIntervalSeconds: 1,
@@ -318,7 +317,8 @@ describe('system task runner across mains over one database', () => {
 		await durable.runner.shutdown();
 		await durable.scheduler.stop();
 
-		legacy.scheduler.start();
+		// Another flag-on main runs the sweep. It never routed the task, so it does not own the job.
+		buildMain({ hostId: 'main-sweeper', durable: true, leader: false }).scheduler.start();
 		await retryUntil(
 			async () =>
 				expect(await jobRepo.findManyByOwner(jobRepo.manager, OWNER)).toMatchObject([
