@@ -25,6 +25,15 @@ export class SkillsGate {
 		return this.skillUsage.isRegistered && this.mcpAllowsSkills;
 	}
 
+	/** Custom servers have explicit bindings. Keep their previous consumer rule. */
+	get isEnabledForCustomMcp(): boolean {
+		return (
+			this.isEnabled ||
+			(this.skillUsage.isRegistered &&
+				this.moduleRegistry.settings.get('mcp')?.mcpAccessEnabled === true)
+		);
+	}
+
 	get isEnabled(): boolean {
 		const { settings } = this.moduleRegistry;
 		return (

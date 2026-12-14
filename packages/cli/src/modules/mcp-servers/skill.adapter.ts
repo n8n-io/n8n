@@ -36,12 +36,8 @@ export class SkillAdapter extends SkillPort {
 		super();
 	}
 
-	/**
-	 * Without the skills module, the skill tables have no entities, and no skill exists. While
-	 * `SkillsGate` is off, a server serves no skill, as every other entry point of skills.
-	 */
 	private get skillsActive(): boolean {
-		return this.moduleRegistry.isActive('skills') && this.skillsGate.isEnabled;
+		return this.moduleRegistry.isActive('skills') && this.skillsGate.isEnabledForCustomMcp;
 	}
 
 	async check(

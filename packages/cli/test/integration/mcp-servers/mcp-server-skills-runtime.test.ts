@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { CUSTOM_MCP_SERVERS_FLAG, CUSTOM_MCP_SERVERS_FLAG_VARIANT } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import {
 	clearMcpServerTables,
 	createMcpServer,
@@ -30,7 +30,7 @@ import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
 import { createSkill, deleteAllSkills, deleteSkill } from '@/modules/skills/testing';
-import { SkillsGate } from '@/modules/skills';
+import { SkillsGate, SkillUsageProxy } from '@/modules/skills';
 import { createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
@@ -265,7 +265,16 @@ describe('Skills of a custom MCP server with a real MCP client', () => {
 
 	// Claude Code opens with server/discover and sends skills/list only when that answer declares
 	// the extension. It does not declare the extension itself.
-	it('declares the skills extension to a 2026 client and lists the skills', async () => {
+	it('lists bound skills for a 2026 client even when instance MCP Skills is off', async () => {
+		vi.spyOn(Container.get(SkillsGate), 'isEnabled', 'get').mockRestore();
+		vi.spyOn(Container.get(SkillUsageProxy), 'isRegistered', 'get').mockReturnValue(true);
+		const settings = Container.get(ModuleRegistry).settings;
+		const previous = settings.get('mcp');
+		settings.set('mcp', { mcpAccessEnabled: true, skillsEnabled: false });
+		onTestFinished(() => {
+			if (previous) settings.set('mcp', previous);
+			else settings.delete('mcp');
+		});
 		const skill = await createSkill({ projectId: project.id, content: { name: 'Brand voice' } });
 		await addSkillRow(skill.id, 0);
 

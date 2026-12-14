@@ -71,6 +71,7 @@ describe('skills gates', () => {
 			proxy.register(mock<SkillUsage>());
 
 			expect(skillsGate.isEnabled).toBe(expected);
+			expect(skillsGate.isEnabledForCustomMcp).toBe(true);
 			expect(skillsGate.isMcpEnabled).toBe(false);
 		},
 	);
@@ -89,6 +90,7 @@ describe('skills gates', () => {
 
 		expect(skillsGate.isEnabled).toBe(false);
 		expect(skillsGate.isMcpEnabled).toBe(false);
+		expect(skillsGate.isEnabledForCustomMcp).toBe(false);
 	});
 
 	it('treats a consumer module without settings as off', () => {

@@ -151,13 +151,22 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 	/**
 	 * Keep this in sync with the backend `SkillsGate`. MCP can opt out independently.
 	 */
+	const isMcpSkillsEnabled = computed(
+		() =>
+			moduleSettings.value.mcp?.mcpAccessEnabled === true && moduleSettings.value.mcp.skillsEnabled,
+	);
 	const isSkillsEnabled = computed(
 		() =>
 			isModuleActive('agents') &&
 			(moduleSettings.value.agents?.enabled === true ||
 				moduleSettings.value['instance-ai']?.enabled === true ||
-				(moduleSettings.value.mcp?.mcpAccessEnabled === true &&
-					moduleSettings.value.mcp.skillsEnabled)),
+				isMcpSkillsEnabled.value),
+	);
+	// Custom servers use explicit bindings, not the instance MCP Skills switch.
+	const isCustomMcpSkillsEnabled = computed(
+		() =>
+			isSkillsEnabled.value ||
+			(isModuleActive('agents') && moduleSettings.value.mcp?.mcpAccessEnabled === true),
 	);
 
 	/**
@@ -624,6 +633,8 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		isAgentsEnabled,
 		isAppsEnabled,
 		isSkillsEnabled,
+		isMcpSkillsEnabled,
+		isCustomMcpSkillsEnabled,
 		isAgentModuleActive,
 		isDataTableFeatureEnabled,
 		isEngineV2Enabled,

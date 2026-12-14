@@ -53,7 +53,11 @@ vi.mock('../mcp-servers.permissions', () => ({
 	getMcpServerPermissions: () => ({ canList: true, canRead: true, ...permissions }),
 }));
 
-const settings = vi.hoisted(() => ({ isAgentsEnabled: true, isSkillsEnabled: true }));
+const settings = vi.hoisted(() => ({
+	isAgentsEnabled: true,
+	isSkillsEnabled: true,
+	isCustomMcpSkillsEnabled: true,
+}));
 vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settings }));
 
 const toast = vi.hoisted(() => ({ showError: vi.fn(), showMessage: vi.fn() }));
@@ -362,6 +366,7 @@ beforeEach(() => {
 	permissions.canAddAgents = true;
 	settings.isAgentsEnabled = true;
 	settings.isSkillsEnabled = true;
+	settings.isCustomMcpSkillsEnabled = true;
 	componentRegistry.register('agent-modal-multi-step', AgentModalMultiStepStub);
 	componentRegistry.register('tools-connection-modal', ToolsConnectionModalStub);
 	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
@@ -2440,8 +2445,21 @@ describe('McpServerContentsTab', () => {
 			expect(link).toHaveAttribute('target', '_blank');
 		});
 
-		it('hides the Skills panel while skills are off', async () => {
+		it('shows bound skills without a link when the Skills page is unavailable', async () => {
 			settings.isSkillsEnabled = false;
+			api.getMcpServer.mockResolvedValue(server([brandVoice]));
+			api.getToolDetail.mockResolvedValue(skillDetail());
+			const { findByTestId } = await render();
+
+			const row = await findByTestId('mcp-server-row-skills');
+			await userEvent.click(within(row).getByText('Brand voice'));
+
+			const dialog = await findByTestId('mcp-skill-dialog');
+			expect(within(dialog).queryByTestId('mcp-skill-dialog-open')).not.toBeInTheDocument();
+		});
+
+		it('hides the Skills panel while skills are off', async () => {
+			settings.isCustomMcpSkillsEnabled = false;
 			api.getMcpServer.mockResolvedValue(server([tool(), brandVoice]));
 			const { findByTestId, queryByTestId } = await render();
 

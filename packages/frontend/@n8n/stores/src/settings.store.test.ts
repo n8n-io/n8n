@@ -64,9 +64,11 @@ it('requires both MCP access and the Skills setting when MCP is the only consume
 	};
 
 	expect(store.isSkillsEnabled).toBe(false);
+	expect(store.isCustomMcpSkillsEnabled).toBe(true);
 	store.moduleSettings.mcp.skillsEnabled = true;
 	expect(store.isSkillsEnabled).toBe(true);
 	store.moduleSettings.mcp.mcpAccessEnabled = false;
+	expect(store.isCustomMcpSkillsEnabled).toBe(false);
 	expect(store.isSkillsEnabled).toBe(false);
 });
 

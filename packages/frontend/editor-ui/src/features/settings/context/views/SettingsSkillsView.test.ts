@@ -181,6 +181,7 @@ function setPermissions({
 describe('SettingsSkillsView', () => {
 	beforeEach(() => {
 		createTestingPinia();
+		mockedStore(useSettingsStore).isMcpSkillsEnabled = true;
 		localStorage.clear();
 		skillsStore = mockedStore(useSkillsStore);
 		skillsStore.loading = false;
@@ -1658,6 +1659,14 @@ describe('SettingsSkillsView', () => {
 			await userEvent.click(getByText('research-search'));
 			await new Promise(process.nextTick);
 		}
+
+		it('hides MCP availability when the admin turns off direct skill access', async () => {
+			mockedStore(useSettingsStore).isMcpSkillsEnabled = false;
+			mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(true);
+			await openSkill(detail({ availableToMCP: true }));
+
+			expect(lastModalData().availableToMCP).toBeUndefined();
+		});
 
 		it('hides the toggle while the MCP skills extension is off', async () => {
 			await openSkill(detail({ availableToMCP: true }));
