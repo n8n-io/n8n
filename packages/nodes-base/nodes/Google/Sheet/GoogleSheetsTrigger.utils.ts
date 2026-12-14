@@ -146,7 +146,6 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 	range: string | undefined,
 	budgetMs: number = DEFAULT_REVISION_PARSE_TIMEOUT_MS,
 	maxFileSizeBytes: number = MAX_REVISION_FILE_SIZE_BYTES,
-	resourceLimits: ResourceLimits = REVISION_WORKER_RESOURCE_LIMITS,
 ): Promise<string[][] | undefined> {
 	const revisionByteLength = data.byteLength;
 	if (revisionByteLength > maxFileSizeBytes) {
@@ -166,7 +165,7 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 			range,
 		} satisfies RevisionWorkerData,
 		transferList: [revisionBuffer],
-		resourceLimits,
+		resourceLimits: REVISION_WORKER_RESOURCE_LIMITS,
 	});
 	let timer: NodeJS.Timeout | undefined;
 	let settled = false;
