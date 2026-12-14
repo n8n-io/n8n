@@ -97,6 +97,28 @@ describe('LimitFields', () => {
 		expect(emitted('update:modelValue')).toEqual([[{ periodUnit: 'month', maxExecutions: null }]]);
 	});
 
+	it('shows the remove button while the user types, and empties the field on click', async () => {
+		const { getByRole, queryByRole, emitted } = render({
+			modelValue: { periodUnit: 'month', maxExecutions: null },
+		});
+		const input = getByRole('spinbutton', { name: 'Hard limit' });
+
+		await userEvent.type(input, '250');
+		expect(emitted('update:modelValue')).toBeUndefined();
+
+		await userEvent.click(getByRole('button', { name: 'Remove limit' }));
+
+		expect(input).toHaveValue('');
+		expect(input).toHaveFocus();
+		expect(queryByRole('button', { name: 'Remove limit' })).not.toBeInTheDocument();
+
+		await userEvent.tab();
+
+		expect(emitted('update:modelValue')?.at(-1)).toEqual([
+			{ periodUnit: 'month', maxExecutions: null },
+		]);
+	});
+
 	it('shows an empty input with the no limit placeholder, and the suffix only on focus, for no limit', async () => {
 		const { getByRole, queryByRole, queryByText } = render({
 			modelValue: { periodUnit: 'month', maxExecutions: null },

@@ -23,7 +23,7 @@ export type LimitDraft = Pick<ExecutionLimitPolicyDto, 'periodUnit' | 'maxExecut
 
 const model = defineModel<LimitDraft>({ required: true });
 
-defineProps<{
+const { errors, disabled } = defineProps<{
 	errors?: Partial<Record<keyof LimitDraft, string>>;
 	disabled?: boolean;
 }>();
@@ -75,10 +75,29 @@ function setPeriodUnit(periodUnit: ExecutionLimitPeriodUnit) {
 }
 
 const isHardLimitFocused = ref(false);
+const hasTypedHardLimit = ref(false);
 const hasLimit = computed(() => model.value.maxExecutions !== null);
+let hardLimitInput: HTMLInputElement | undefined;
 
 function setMaxExecutions(value: number | undefined) {
 	model.value = { ...model.value, maxExecutions: value ?? null };
+}
+
+function onHardLimitInput(event: Event) {
+	if (!(event.target instanceof HTMLInputElement)) return;
+	hardLimitInput = event.target;
+	hasTypedHardLimit.value = event.target.value !== '';
+}
+
+function onHardLimitBlur() {
+	isHardLimitFocused.value = false;
+	hasTypedHardLimit.value = false;
+}
+
+function removeHardLimit() {
+	if (hardLimitInput) hardLimitInput.value = '';
+	hasTypedHardLimit.value = false;
+	setMaxExecutions(undefined);
 }
 </script>
 
@@ -131,23 +150,28 @@ function setMaxExecutions(value: number | undefined) {
 						:aria-describedby="errors?.maxExecutions ? hardLimitErrorId : undefined"
 						@update:model-value="setMaxExecutions"
 						@focus="isHardLimitFocused = true"
-						@blur="isHardLimitFocused = false"
+						@blur="onHardLimitBlur"
+						@input="onHardLimitInput"
 					>
 						<template v-if="isHardLimitFocused || hasLimit" #suffix>
-							{{ i18n.baseText(hardLimitSuffixKeys[model.periodUnit]) }}
+							<span :class="$style.unit">
+								{{ i18n.baseText(hardLimitSuffixKeys[model.periodUnit]) }}
+							</span>
 							<N8nTooltip
-								v-if="hasLimit && !disabled"
+								v-if="!disabled && (hasLimit || hasTypedHardLimit)"
 								:content="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
 								placement="top"
 							>
 								<N8nIconButton
 									icon="x"
 									variant="ghost"
-									size="mini"
+									size="xsmall"
+									icon-size="small"
 									tabindex="-1"
+									:class="$style.removeButton"
 									:aria-label="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
 									@mousedown.prevent
-									@click="setMaxExecutions(undefined)"
+									@click="removeHardLimit"
 								/>
 							</N8nTooltip>
 						</template>
@@ -170,5 +194,15 @@ function setMaxExecutions(value: number | undefined) {
 
 .hardLimit {
 	width: 15rem;
+}
+
+.unit {
+	white-space: nowrap;
+	color: var(--input--placeholder--color);
+	opacity: 0.7;
+}
+
+.removeButton {
+	margin-inline-start: var(--spacing--3xs);
 }
 </style>
