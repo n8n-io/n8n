@@ -603,7 +603,7 @@ patchedDependencies:
   '@mapbox/node-pre-gyp@2.0.3': patches/@mapbox__node-pre-gyp@2.0.3.patch
   '@google/generative-ai@0.24.0': patches/@google__generative-ai@0.24.0.patch
   '@langchain/google-genai@2.1.24': patches/@langchain__google-genai@2.1.24.patch
-  weaviate-client@3.9.0: patches/weaviate-client@3.9.0.patch
+  weaviate-client@3.15.4: patches/weaviate-client@3.15.4.patch
 
 allowBuilds:
   '@biomejs/biome': false
