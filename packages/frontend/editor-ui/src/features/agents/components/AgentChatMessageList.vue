@@ -680,15 +680,31 @@ function isStreamingStepEmpty(group: Extract<DisplayGroup, { kind: 'toolRun' }>)
 			!group.finalMessage?.content && !group.toolCalls.length && !group.thinkingSegments.length
 		);
 	}
-	const step = group.messages.at(-1);
-	if (!step) return true;
-	const visibleIds = new Set(group.toolCalls.map(({ toolCallId }) => toolCallId));
+	/** Between steps nothing else moves, so the indicator shows until the next model output. **/
 	return (
-		!step.content.trim() &&
-		getMessageThinkingSegments(step).length === 0 &&
-		!(step.toolCalls ?? []).some(({ toolCallId }) => visibleIds.has(toolCallId))
+		!getGroupResponseText(group) &&
+		!group.toolCalls.some((toolCall) => UNSETTLED_TOOL_CALL_STATES.has(toolCall.state)) &&
+		!group.messages.some(hasOpenReasoning)
 	);
 }
+
+function hasOpenReasoning(message: ChatMessage): boolean {
+	return getMessageThinkingSegments(message).some((segment) => segment.endTime === undefined);
+}
+
+/** In v2 a step can settle before the next step starts, while the run still receives. **/
+const typingGroupId = computed(() => {
+	if (!activityTraceV2.value || streamingGroupId.value) return streamingGroupId.value;
+	const status = props.messages.at(-1)?.status;
+	if (
+		props.messagingState === 'receiving' &&
+		status !== CHAT_MESSAGE_STATUS.ERROR &&
+		status !== CHAT_MESSAGE_STATUS.AWAITING_USER
+	) {
+		return displayGroups.value.at(-1)?.id;
+	}
+	return undefined;
+});
 
 function getAssistantGroupContent(group: DisplayGroup): string {
 	if (group.kind === DISPLAY_GROUP_KIND.BACKGROUND_JOB_SIGNAL) return '';
@@ -1042,7 +1058,8 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 					</template>
 					<AiTypingIndicator
 						v-if="
-							group.id === streamingGroupId &&
+							group.id === typingGroupId &&
+							!group.awaitingInput &&
 							!taskSummaryGroupIds.has(group.id) &&
 							isStreamingStepEmpty(group)
 						"
@@ -1319,7 +1336,9 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 							group.message.status === CHAT_MESSAGE_STATUS.STREAMING &&
 							!group.message.content &&
 							!group.message.toolCalls?.length &&
-							!getMessageThinkingSegments(group.message).length
+							(activityTraceV2
+								? !hasOpenReasoning(group.message)
+								: !getMessageThinkingSegments(group.message).length)
 						"
 						:class="$style.typingIndicator"
 					/>
