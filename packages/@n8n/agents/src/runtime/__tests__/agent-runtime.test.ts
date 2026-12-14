@@ -5,7 +5,7 @@ import * as aiModule from 'ai';
 import { APICallError } from 'ai';
 import type { JSONSchema7 } from 'json-schema';
 import type { Mock, MockedFunction } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { InMemoryFilesystem } from '../../__tests__/workspace/test-utils';
 import { Agent } from '../../sdk/agent';
@@ -44,7 +44,7 @@ import { StreamSink } from '../loop/stream-sink';
 import { DEFAULT_EPISODIC_MEMORY_CAPTURE_TOOL_INSTRUCTION } from '../memory/episodic-memory-defaults';
 import { InMemoryMemory } from '../memory/memory-store';
 import { AgentEventBus } from '../state/event-bus';
-import { StaleResumeError } from '../state/run-state';
+import { RunStateManager, StaleResumeError } from '../state/run-state';
 import {
 	DELEGATE_SUB_AGENT_TOOL_NAME,
 	INLINE_DELEGATE_SUB_AGENT_TOOL_METADATA_KEY,
@@ -1635,8 +1635,112 @@ describe('AgentRuntime — execution counters', () => {
 		expect(resumed.error).toBeUndefined();
 		expect(resumed.pendingSuspend).toBeUndefined();
 		expect(resumed.toolCalls).toEqual(
-			expect.arrayContaining([expect.objectContaining({ output: { approved: true } })]),
+			expect.arrayContaining([
+				expect.objectContaining({
+					tool: 'call_tool',
+					dispatchedTool: 'approve',
+					output: { approved: true },
+				}),
+			]),
 		);
+	});
+
+	it('lets a resumed run use a deferred tool that was added while the run was suspended', async () => {
+		const runState = new RunStateManager();
+		const makeDeferredTool = (name: string): BuiltTool => ({
+			name,
+			description: `Run ${name}`,
+			inputSchema: z.object({ id: z.string() }),
+			handler: async (input) => await Promise.resolve({ tool: name, input }),
+		});
+		const makeRuntime = (deferredNames: string[]) =>
+			new AgentRuntime({
+				name: 'test',
+				model: 'openai/gpt-4o-mini',
+				instructions: 'You are a test assistant.',
+				tools: [makeInterruptibleTool()],
+				deferredTools: deferredNames.map(makeDeferredTool),
+				toolDeferral: { mode: 'tool-catalog' },
+				runState,
+			});
+
+		generateText.mockResolvedValueOnce(
+			makeGenerateWithToolCalls([
+				{ toolCallId: 'tc-1', toolName: 'approve', args: { question: 'connect?' } },
+			]),
+		);
+		const first = await makeRuntime(['get_cell']).generate('read my page');
+		const { runId, toolCallId } = first.pendingSuspend![0];
+
+		// The host builds the agent again on resume, with the tools of the new connection.
+		generateText
+			.mockResolvedValueOnce(
+				makeGenerateWithToolCalls([
+					{
+						toolCallId: 'tc-2',
+						toolName: 'call_tool',
+						args: { tool: 'notion_search', arguments: { id: 'page-1' } },
+					},
+				]),
+			)
+			.mockResolvedValueOnce(makeGenerateSuccess('done'));
+		const resumed = await makeRuntime(['get_cell', 'notion_search']).resume(
+			'generate',
+			{ approved: true },
+			{ runId, toolCallId },
+		);
+
+		const firstResumedCall = JSON.stringify(
+			(generateText.mock.calls[1][0] as { messages: unknown }).messages,
+		);
+		expect(firstResumedCall).toContain('The tool catalog changed');
+		expect(firstResumedCall).toContain('notion_search');
+		expect(resumed.error).toBeUndefined();
+		expect(resumed.toolCalls).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ output: { tool: 'notion_search', input: { id: 'page-1' } } }),
+			]),
+		);
+	});
+
+	it('emits resumed tool-result chunks under the real dispatched tool name for call_tool streams', async () => {
+		const runtime = new AgentRuntime({
+			name: 'test',
+			model: 'openai/gpt-4o-mini',
+			instructions: 'You are a test assistant.',
+			deferredTools: [makeInterruptibleTool()],
+			toolDeferral: { mode: 'tool-catalog' },
+			checkpointStorage: 'memory',
+		});
+
+		streamText.mockReturnValueOnce(
+			makeStreamWithToolCalls([
+				{
+					toolCallId: 'tc-stream-1',
+					toolName: 'call_tool',
+					args: { tool: 'approve', arguments: { question: 'continue?' } },
+				},
+			]),
+		);
+
+		const firstStream = await runtime.stream('needs approval');
+		const firstChunks = await collectChunks(firstStream.stream);
+		const suspended = firstChunks.find((chunk) => chunk.type === 'tool-call-suspended');
+		expect(suspended).toMatchObject({ toolName: 'approve', input: { question: 'continue?' } });
+
+		streamText.mockReturnValueOnce(makeStreamSuccess('approved'));
+		const resumedStream = await runtime.resume(
+			'stream',
+			{ approved: true },
+			{ runId: firstStream.runId, toolCallId: 'tc-stream-1' },
+		);
+		const resumedChunks = await collectChunks(resumedStream.stream);
+		const toolResult = resumedChunks.find((chunk) => chunk.type === 'tool-result');
+		expect(toolResult).toMatchObject({
+			toolCallId: 'tc-stream-1',
+			toolName: 'approve',
+			output: { approved: true },
+		});
 	});
 
 	it('persists dynamic suspension state privately and validates resume before claiming', async () => {
@@ -5123,6 +5227,7 @@ describe('AgentRuntime — deferred tool loading', () => {
 			],
 		});
 		const callCall = result.toolCalls?.find((toolCall) => toolCall.tool === 'call_tool');
+		expect(callCall?.dispatchedTool).toBe('deferred_capability');
 		expect(callCall?.output).toEqual({ ran: true });
 
 		const generateTextCalls = generateText.mock.calls as Array<

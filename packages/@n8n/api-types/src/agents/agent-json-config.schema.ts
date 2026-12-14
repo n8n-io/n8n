@@ -1,3 +1,6 @@
+import '../openapi-extend';
+
+import { nodeNameToToolName } from 'n8n-workflow';
 import { z, type ZodError } from 'zod';
 
 import { isDraftAgentConfig } from './agent-config-lifecycle';
@@ -5,6 +8,7 @@ import { AgentIntegrationConfigSchema } from './agent-integration.schema';
 import { AgentApprovalRouteSchema, AgentHitlConfigurationSchema } from './agent-hitl.schema';
 import { AGENT_MODEL_STRING_REGEX } from './model-providers';
 import { AGENT_REASONING_LEVELS } from './reasoning';
+import { sanitizeAgentToolName } from './sanitize-agent-tool-name';
 /**
  * Regex for valid custom tool ids. Shared with the backend service layer
  * so validation stays in sync with the JSON config schema.
@@ -124,26 +128,26 @@ export const AgentPersonalisationGradientSchema = z
 	.object({
 		from: HexColorSchema,
 		to: HexColorSchema,
-		angle: z.number().int().min(0).max(359).default(DEFAULT_AGENT_PERSONALISATION.gradient.angle),
+		angle: z.number().int().min(0).max(359).prefault(DEFAULT_AGENT_PERSONALISATION.gradient.angle),
 		fromStop: z
 			.number()
 			.int()
 			.min(0)
 			.max(45)
-			.default(DEFAULT_AGENT_PERSONALISATION.gradient.fromStop),
+			.prefault(DEFAULT_AGENT_PERSONALISATION.gradient.fromStop),
 		toStop: z
 			.number()
 			.int()
 			.min(55)
 			.max(100)
-			.default(DEFAULT_AGENT_PERSONALISATION.gradient.toStop),
+			.prefault(DEFAULT_AGENT_PERSONALISATION.gradient.toStop),
 	})
 	.strict();
 
 export const AgentPersonalisationConfigSchema = z
 	.object({
 		icon: z.string().trim().min(1).max(64),
-		gradient: AgentPersonalisationGradientSchema.default(() => ({
+		gradient: AgentPersonalisationGradientSchema.prefault(() => ({
 			...DEFAULT_AGENT_PERSONALISATION.gradient,
 		})),
 	})
@@ -205,7 +209,7 @@ export const DraftAgentModelSchema = z.union([z.literal(''), AgentModelSchema]);
 export const NodeConfigSchema = z.object({
 	nodeType: z.string().min(1),
 	nodeTypeVersion: z.number(),
-	nodeParameters: z.record(z.string(), z.unknown()).optional().default({}),
+	nodeParameters: z.record(z.string(), z.unknown()).prefault({}),
 	credentials: z.record(z.string(), NodeToolCredentialSchema).optional(),
 });
 
@@ -216,7 +220,7 @@ export const NodeConfigSchema = z.object({
  */
 const AgentJsonSkillConfigSchema = z.object({
 	type: z.literal('skill'),
-	versionId: z.string().uuid().optional(),
+	versionId: z.guid().optional(),
 	id: z
 		.string()
 		.min(1)
@@ -266,12 +270,12 @@ export const McpServerConfigSchema = z
 		url: z.string().describe('MCP server endpoint URL. Empty string means setup is incomplete'),
 		transport: z
 			.enum(['sse', 'streamableHttp'])
-			.default('streamableHttp')
+			.prefault('streamableHttp')
 			.describe('Transport protocol'),
 		// todo: make McpOAuth2CredentialTypeSchema an object?
 		authentication: z
 			.union([McpAuthenticationSchemaTypes, McpOAuth2CredentialTypeSchema])
-			.default('none')
+			.prefault('none')
 			.describe(
 				'Auth method. Named variants or an OAuth2 credential type returned by the registry',
 			),
@@ -1150,6 +1154,44 @@ export function tryParseConfigJson(
 		const msg = e instanceof SyntaxError ? e.message : String(e);
 		return { ok: false, errors: [{ path: '(root)', message: `JSON parse error: ${msg}` }] };
 	}
+}
+
+/** Tool names reserved by the runtime tool catalog (`find_tools`, `call_tool`). */
+export const RESERVED_TOOL_CATALOG_NAMES: ReadonlySet<string> = new Set([
+	'find_tools',
+	'call_tool',
+]);
+
+export interface ReservedToolNameCollision {
+	index: number;
+	toolType: AgentJsonToolConfig['type'];
+	name: string;
+}
+
+/**
+ * Flags enabled user tools whose runtime name collides with a reserved tool
+ * catalog name (`find_tools`, `call_tool`). Every user tool is deferred into
+ * the tool catalog, so a tool with one of those names fails when the agent builds.
+ */
+export function findReservedToolCatalogNameCollisions(
+	config: Pick<AgentJsonConfig, 'tools'>,
+): ReservedToolNameCollision[] {
+	const collisions: ReservedToolNameCollision[] = [];
+	const tools = config.tools ?? [];
+	for (let index = 0; index < tools.length; index++) {
+		const tool = tools[index];
+		if (tool.enabled === false) continue;
+		const name =
+			tool.type === 'custom'
+				? tool.id
+				: tool.type === 'workflow'
+					? sanitizeAgentToolName(tool.name ?? tool.workflow)
+					: nodeNameToToolName(tool.name);
+		if (RESERVED_TOOL_CATALOG_NAMES.has(name)) {
+			collisions.push({ index, toolType: tool.type, name });
+		}
+	}
+	return collisions;
 }
 
 /**

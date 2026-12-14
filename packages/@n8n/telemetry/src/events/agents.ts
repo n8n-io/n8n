@@ -228,6 +228,143 @@ const agentDraftSkillPinState = {
 		),
 };
 
+const agentGraphGuardrail = z.object({
+	kind: z.enum([
+		'keywords',
+		'pii',
+		'secretKeys',
+		'urls',
+		'jailbreak',
+		'nsfw',
+		'topicalAlignment',
+		'workflow',
+	]),
+	response: z.enum(['block', 'redact', 'approval']),
+	type: z.enum(['all', 'selected']).optional(),
+	permissiveness: z.enum(['strict', 'balanced', 'permissive']).optional(),
+	stage: z.enum(['before', 'after', 'both']).optional(),
+	block_userinfo: z.boolean().optional(),
+	allow_subdomains: z.boolean().optional(),
+});
+
+const agentGraphTool = z.object({
+	type: z.enum(['node', 'workflow', 'custom']),
+	enabled: z.boolean(),
+	require_approval: z.boolean(),
+	node_type: z.string().optional(),
+	node_type_version: z.number().optional(),
+	resource: z.string().optional(),
+	operation: z.string().optional(),
+	credential_type: z.string().optional(),
+	ai_gateway_managed: z.boolean().optional(),
+	workflow_id: z.string().optional(),
+	all_outputs: z.boolean().optional(),
+});
+
+/**
+ * Committed agent configuration. One JSON object, never a string. Omitted when
+ * adding it would push the event over the 32 KB telemetry limit.
+ */
+const agentGraph = z.object({
+	graph_version: z.literal('1'),
+	model: z.string().nullable(),
+	model_credential: z.object({
+		type: z.string().optional(),
+		is_set: z.boolean(),
+		ai_gateway_managed: z.boolean(),
+	}),
+	settings: z.object({
+		reasoning: z.enum(['low', 'medium', 'high']).optional(),
+		prompt_caching: z
+			.object({
+				enabled: z.boolean(),
+				ttl: z.enum(['5m', '1h']).optional(),
+			})
+			.optional(),
+		web_search: z
+			.object({
+				enabled: z.boolean(),
+				provider: z.enum(['auto', 'native', 'brave', 'searxng']).optional(),
+			})
+			.optional(),
+		max_iterations: z.number().optional(),
+		tool_call_concurrency: z.number().optional(),
+		responses_api_enabled: z.boolean().optional(),
+		sandbox_egress: z.boolean().optional(),
+		budget: z
+			.object({
+				enabled: z.boolean(),
+				session_cap_set: z.boolean(),
+				monthly_budget_set: z.boolean(),
+			})
+			.optional(),
+		tool_guardrails: z.array(agentGraphGuardrail),
+		model_guardrails: z.array(agentGraphGuardrail),
+	}),
+	memory: z.object({
+		enabled: z.boolean(),
+		storage: z.enum(['n8n']).nullable(),
+		observational: z.boolean(),
+		episodic: z.boolean(),
+		observer_model: z.string().nullable(),
+		reflector_model: z.string().nullable(),
+	}),
+	tools: z.array(agentGraphTool),
+	provider_tools: z.array(z.string()),
+	mcp_servers: z.array(
+		z.object({
+			fingerprint: z.string(),
+			transport: z.enum(['sse', 'streamableHttp']),
+			authentication: z.string(),
+			node_type_name: z.string().optional(),
+			domain_base: z.string().optional(),
+			is_configured: z.boolean(),
+		}),
+	),
+	integrations: z.array(z.object({ type: z.string() })),
+	skills: z.array(
+		z.object({
+			id: z.string(),
+			version_id: z.string().optional(),
+		}),
+	),
+	tasks: z.array(
+		z.object({
+			id: z.string(),
+			enabled: z.boolean(),
+		}),
+	),
+	sub_agents: z.object({
+		max_children: z.number(),
+		agents: z.array(
+			z.object({
+				agent_id: z.string(),
+				enabled: z.boolean(),
+			}),
+		),
+		models_by_difficulty: z.object({
+			low: z.string().nullable(),
+			medium: z.string().nullable(),
+			high: z.string().nullable(),
+		}),
+	}),
+	vector_stores: z.array(
+		z.object({
+			fingerprint: z.string(),
+			provider: z.enum(['pinecone', 'supabase', 'qdrant', 'postgres']),
+			embedding_model: z.string(),
+		}),
+	),
+});
+
+const agentGraphProperty = {
+	agent_graph: agentGraph
+		.optional()
+		.describe(
+			'Committed agent configuration as one JSON object. Types, ids, counts and flags. No instructions, names, descriptions, credential ids or budget amounts. Omitted when the event would exceed the 32 KB telemetry limit.',
+		),
+};
+
 /**
  * Shared by the six creation and modification events, which differ only in
  * which surface wrote and whether the write was the agent's first — so they
@@ -247,6 +384,7 @@ const agentWrite = {
 		.describe(
 			'Whether a live published version exists; stable across an editing session. Always false on the creation events, which is what makes the six safe to union.',
 		),
+	...agentGraphProperty,
 };
 
 /**
@@ -300,6 +438,7 @@ const agentPublish = {
 		.describe(
 			'Sum of the original sizes of the knowledge files at publish time. Absent when the server could not read the files.',
 		),
+	...agentGraphProperty,
 };
 
 /** Upload checks that the editor makes before it sends the files. */
@@ -308,6 +447,12 @@ const knowledgeUploadClientFailureReason = z.enum([
 	'file_size',
 	'too_many_files',
 	'total_limit',
+]);
+
+/** A collection also checks names before it sends the files. */
+const knowledgeCollectionUploadClientFailureReason = z.enum([
+	...knowledgeUploadClientFailureReason.options,
+	'duplicate_name',
 ]);
 
 /** Upload checks that the server makes. `unknown` covers every other error. */
@@ -743,7 +888,9 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		name: 'Agent knowledge snapshot',
 		description:
 			'Daily count of the published agents of the instance and the knowledge they use. One event per instance, sent by one main instance only. An instance without published agents sends no event. A vector store counts only when it is in the published version of the agent. Knowledge files have no versions, so the file counts are the current files of each published agent. Includes agents published before this event existed. Each event carries totals, not increments: do not sum snapshots over time; take the latest one for each instance in a window.',
+		userIdOptional: true,
 		properties: z.object({
+			collections_enabled: z.boolean().describe('The collections feature is on for this instance'),
 			published_agent_count: z.number(),
 			published_with_files_count: z
 				.number()
@@ -764,38 +911,142 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.describe('Vector stores for each provider, for example { pinecone: 3, qdrant: 1 }'),
 		}),
 	},
+	KNOWLEDGE_COLLECTIONS_SNAPSHOT: {
+		name: 'Knowledge collections snapshot',
+		description:
+			'Daily counts of the knowledge collections of the instance and of the knowledge of its agents. One event per instance. Sent when collections are on or the instance has a collection, also without published agents. Archived agents do not count. A statistic over an empty set is 0. Each event carries totals, not increments: take the latest one for each instance in a window.',
+		userIdOptional: true,
+		properties: z.object({
+			collections_enabled: z.boolean().describe('The collections feature is on for this instance'),
+			agent_count: z.number().describe('Agents that are not archived, published or not'),
+			published_agent_count: z.number().describe('Published agents'),
+			collection_count: z.number().describe('Shared collections on the instance'),
+			files_in_collections_count: z.number().describe('Files across all collections'),
+			files_per_collection_count_max: z.number().describe('The most files in one collection'),
+			files_per_collection_count_median: z
+				.number()
+				.describe('Median number of files in a collection'),
+			empty_collection_count: z.number().describe('Collections with no files'),
+			collections_with_1_file_count: z.number().describe('Collections with exactly 1 file'),
+			collections_with_2_to_5_files_count: z.number().describe('Collections with 2 to 5 files'),
+			collections_with_6_to_20_files_count: z.number().describe('Collections with 6 to 20 files'),
+			collections_with_21_to_100_files_count: z
+				.number()
+				.describe('Collections with 21 to 100 files'),
+			collections_with_101_to_500_files_count: z
+				.number()
+				.describe('Collections with 101 to 500 files'),
+			collections_with_over_500_files_count: z
+				.number()
+				.describe('Collections with more than 500 files'),
+			total_bytes_in_collections: z.number().describe('Original file sizes across all collections'),
+			bytes_per_collection_max: z.number().describe('The largest collection, in bytes'),
+			bytes_per_collection_median: z.number().describe('Median size of a collection, in bytes'),
+			agents_per_collection_count_sum: z
+				.number()
+				.describe(
+					'Agents per collection, summed over all collections. For example, collection A on 2 agents and collection B on 3 agents give 5. An agent that uses both collections counts once for each.',
+				),
+			agents_per_collection_count_max: z
+				.number()
+				.describe('The most agents that use one collection'),
+			agents_per_collection_count_median: z
+				.number()
+				.describe('Median number of agents that use a collection'),
+			collections_on_no_agent_count: z.number().describe('Collections that no agent uses'),
+			collections_on_multiple_agents_count: z
+				.number()
+				.describe('Collections that two or more agents use'),
+			collections_on_published_agent_count: z
+				.number()
+				.describe('Collections that at least one published agent uses'),
+			collections_on_multiple_published_agents_count: z
+				.number()
+				.describe('Collections that two or more published agents use'),
+			published_agents_per_collection_count_max: z
+				.number()
+				.describe('The most published agents that use one collection'),
+			published_agents_per_collection_count_median: z
+				.number()
+				.describe('Median number of published agents that use a collection'),
+			agents_with_collections_count: z
+				.number()
+				.describe('Agents that use at least one collection, published or not'),
+			agents_with_multiple_collections_count: z
+				.number()
+				.describe('Agents that use two or more collections, published or not'),
+			published_agents_with_collections_count: z
+				.number()
+				.describe('Published agents that use at least one collection'),
+			collections_per_agent_count_max: z
+				.number()
+				.describe('The most collections that one agent uses'),
+			collections_per_agent_count_median: z
+				.number()
+				.describe('Median number of collections that an agent uses, only agents with at least one'),
+			published_agents_with_knowledge_count: z
+				.number()
+				.describe(
+					'Published agents with own files, a vector store in the published version, or a collection',
+				),
+			published_agents_with_over_50_knowledge_items_count: z
+				.number()
+				.describe(
+					'Published agents with more than 50 files, own files and files in their collections together. A file in two collections counts twice',
+				),
+			agents_with_own_files_count: z
+				.number()
+				.describe('Agents with knowledge files of their own, outside collections'),
+			own_files_in_agents_count: z
+				.number()
+				.describe('Knowledge files of all agents, outside collections'),
+			total_bytes_in_own_files: z
+				.number()
+				.describe('Original sizes of the knowledge files of all agents, outside collections'),
+			own_files_per_agent_count_max: z.number().describe('The most own files of one agent'),
+			own_files_per_agent_count_median: z
+				.number()
+				.describe('Median number of own files of an agent, only agents with own files'),
+			agents_with_own_vector_stores_count: z
+				.number()
+				.describe('Agents with at least one vector store'),
+			own_vector_stores_per_agent_count_max: z
+				.number()
+				.describe('The most vector stores of one agent'),
+		}),
+	},
 	BUILDER_CREATED_AGENT: {
 		name: 'Builder created agent',
 		description:
-			'The Instance AI builder persisted a new Agent. Emitted after the Agent and its initial configuration commit, including incomplete drafts. A later build failure does not undo creation. Union the user, builder, and MCP creation events to count all new Agents. Adoption of an existing Agent emits no creation event. Version 3 reports the committed insert instead of the first configuring update.',
+			'The Instance AI builder persisted a new Agent. Emitted after the Agent and its initial configuration commit, including incomplete drafts. A later build failure does not undo creation. Union the user, builder, and MCP creation events to count all new Agents. Adoption of an existing Agent emits no creation event. Version 3 reports the committed insert instead of the first configuring update. Version 4 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentWrite,
 			...builderWriteSession,
-			event_version: z.literal('3'),
+			event_version: z.literal('4'),
 		}),
 	},
 	USER_CREATED_AGENT: {
 		name: 'User created agent',
 		description:
-			'A user persisted a new Agent from the editor, a template, duplication, or a package import. Emitted after the Agent and its initial configuration commit, regardless of its default model or setup readiness. Package imports have no matching click event. Union the user, builder, and MCP creation events to count all new Agents. User clicked new agent joins through agent_id. User duplicated agent retains the source Agent context. Version 3 reports the committed insert instead of the first configuring update.',
+			'A user persisted a new Agent from the editor, a template, duplication, or a package import. Emitted after the Agent and its initial configuration commit, regardless of its default model or setup readiness. Package imports have no matching click event. Union the user, builder, and MCP creation events to count all new Agents. User clicked new agent joins through agent_id. User duplicated agent retains the source Agent context. Version 3 reports the committed insert instead of the first configuring update. Version 4 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentWrite,
-			event_version: z.literal('3'),
+			event_version: z.literal('4'),
 		}),
 	},
 	MCP_CREATED_AGENT: {
 		name: 'MCP created agent',
 		description:
-			'An MCP client persisted a new Agent through create_agent, with or without initial configuration. Emitted after the Agent and its configuration commit. Union the user, builder, and MCP creation events to count all new Agents. User called mcp tool also reports the tool call. Version 2 reports the committed insert instead of the first configuring update.',
+			'An MCP client persisted a new Agent through create_agent, with or without initial configuration. Emitted after the Agent and its configuration commit. Union the user, builder, and MCP creation events to count all new Agents. User called mcp tool also reports the tool call. Version 2 reports the committed insert instead of the first configuring update. Version 3 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentWrite,
-			event_version: z.literal('2'),
+			event_version: z.literal('3'),
 		}),
 	},
 	USER_MODIFIED_AGENT: {
 		name: 'User modified agent',
 		description:
-			'A user saved a tracked configuration or resource change to an existing Agent through the editor or a package import. Emitted after the change commits. Incomplete Agents also count. No-op and cosmetic-only saves emit nothing. Creation emits User created agent instead. The profile describes the saved configuration. Version 2 removes the configured-state gate and creation inference.',
+			'A user saved a tracked configuration or resource change to an existing Agent through the editor or a package import. Emitted after the change commits. Incomplete Agents also count. No-op and cosmetic-only saves emit nothing. Creation emits User created agent instead. The profile describes the saved configuration. Version 2 removes the configured-state gate and creation inference. Version 3 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentWrite,
 			...agentKnowledgeModification,
@@ -816,56 +1067,56 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.describe(
 					'Names of tracked settings changed by the committed user write, in the listed order. New emissions include an empty array when none changed. Compares stored fields, including added or removed overrides. Model settings compare model IDs, not credentials. Budget settings compare amounts and the alert threshold, not the shared enabled flag. Never includes setting values.',
 				),
-			event_version: z.literal('2'),
+			event_version: z.literal('3'),
 		}),
 	},
 	BUILDER_MODIFIED_AGENT: {
 		name: 'Builder modified agent',
 		description:
-			'The Instance AI builder saved a tracked configuration or resource change to an existing Agent. Emitted after the change commits, including the first generated configuration of a saved draft. No-op and cosmetic-only saves emit nothing. Creation emits Builder created agent instead. The profile describes the saved configuration. Version 2 removes the configured-state gate and creation inference.',
+			'The Instance AI builder saved a tracked configuration or resource change to an existing Agent. Emitted after the change commits, including the first generated configuration of a saved draft. No-op and cosmetic-only saves emit nothing. Creation emits Builder created agent instead. The profile describes the saved configuration. Version 2 removes the configured-state gate and creation inference. Version 3 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentWrite,
 			...builderWriteSession,
 			...agentKnowledgeModification,
-			event_version: z.literal('2'),
+			event_version: z.literal('3'),
 		}),
 	},
 	MCP_MODIFIED_AGENT: {
 		name: 'MCP modified agent',
 		description:
-			'An MCP client saved a tracked configuration or resource change to an existing Agent through mutate_agent. Emitted after the change commits. Incomplete Agents also count. No-op and cosmetic-only saves emit nothing. Creation emits MCP created agent instead. User called mcp tool also reports the tool call. Version 2 removes the configured-state gate and creation inference.',
+			'An MCP client saved a tracked configuration or resource change to an existing Agent through mutate_agent. Emitted after the change commits. Incomplete Agents also count. No-op and cosmetic-only saves emit nothing. Creation emits MCP created agent instead. User called mcp tool also reports the tool call. Version 2 removes the configured-state gate and creation inference. Version 3 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentWrite,
 			...agentKnowledgeModification,
-			event_version: z.literal('2'),
+			event_version: z.literal('3'),
 		}),
 	},
 	USER_PUBLISHED_AGENT: {
 		name: 'User published agent',
 		description:
-			'A user explicitly published an agent version, making it the active one. One of three same-shaped publish events ("Builder published agent", "MCP published agent") — union them for total agent publishing, or read one for that surface alone. Emitted from `AgentPublishService.publishAgent`; an idempotent no-op publish emits nothing. `republish` identifies a rollback to an older snapshot; `channel_connect` and `slack_setup` are retained only as historical trigger values. event_version 2 moved the emit from the frontend to the backend, which replaced the editor-only scope (version-history publishes were missing) with every user surface, dropped config_version, status and session_id, and added project_id, user_id, trigger, version_id and the capability profile.',
+			'A user explicitly published an agent version, making it the active one. One of three same-shaped publish events ("Builder published agent", "MCP published agent") — union them for total agent publishing, or read one for that surface alone. Emitted from `AgentPublishService.publishAgent`; an idempotent no-op publish emits nothing. `republish` identifies a rollback to an older snapshot; `channel_connect` and `slack_setup` are retained only as historical trigger values. event_version 2 moved the emit from the frontend to the backend, which replaced the editor-only scope (version-history publishes were missing) with every user surface, dropped config_version, status and session_id, and added project_id, user_id, trigger, version_id and the capability profile. Version 3 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentPublish,
-			event_version: z.literal('2'),
+			event_version: z.literal('3'),
 		}),
 	},
 	BUILDER_PUBLISHED_AGENT: {
 		name: 'Builder published agent',
 		description:
-			'The Instance AI builder published an agent version through its agent_builder_publish_agent tool. One of three same-shaped publish events ("User published agent", "MCP published agent") — union them for total agent publishing, or read one for that surface alone. Emitted from `AgentPublishService.publishAgent`; an idempotent no-op publish emits nothing.',
+			'The Instance AI builder published an agent version through its agent_builder_publish_agent tool. One of three same-shaped publish events ("User published agent", "MCP published agent") — union them for total agent publishing, or read one for that surface alone. Emitted from `AgentPublishService.publishAgent`; an idempotent no-op publish emits nothing. Version 2 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentPublish,
 			...builderWriteSession,
-			event_version: z.literal('1'),
+			event_version: z.literal('2'),
 		}),
 	},
 	MCP_PUBLISHED_AGENT: {
 		name: 'MCP published agent',
 		description:
-			'An MCP client explicitly published an agent version through the `publish_agent` tool. One of three same-shaped publish events ("User published agent", "Builder published agent") — union them for total agent publishing, or read one for that surface alone. Emitted from `AgentPublishService.publishAgent`; an idempotent no-op publish emits nothing. Before this event existed these publishes were reported as "Agent published" with source "builder", so they were indistinguishable from Instance AI builder publishes.',
+			'An MCP client explicitly published an agent version through the `publish_agent` tool. One of three same-shaped publish events ("User published agent", "Builder published agent") — union them for total agent publishing, or read one for that surface alone. Emitted from `AgentPublishService.publishAgent`; an idempotent no-op publish emits nothing. Before this event existed these publishes were reported as "Agent published" with source "builder", so they were indistinguishable from Instance AI builder publishes. Version 2 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentPublish,
-			event_version: z.literal('1'),
+			event_version: z.literal('2'),
 		}),
 	},
 	USER_UNPUBLISHED_AGENT: {
@@ -1325,6 +1576,34 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			push_ref: pushRef,
 		}),
 	},
+	USER_GENERATED_TEST_SCENARIOS: {
+		name: 'User generated test scenarios',
+		description:
+			'The user clicked Write test scenarios or Write different scenarios in the Agent test chat empty state. Fires on click before the request completes, including when generation fails. Ignores clicks while generation is already in progress.',
+		properties: z.object({
+			agent_id: z.string(),
+			is_regenerate: z
+				.boolean()
+				.describe(
+					'False when the user clicked Write test scenarios; true when the user clicked Write different scenarios',
+				),
+			push_ref: pushRef,
+		}),
+	},
+	USER_SELECTED_TEST_SCENARIO: {
+		name: 'User selected test scenario',
+		description:
+			'The user clicked a generated test scenario in the Agent test chat empty state to send its prompt as a test message. Distinguishes scenario-triggered messages from typed messages in "User submitted message to agent".',
+		properties: z.object({
+			agent_id: z.string(),
+			scenario_index: z
+				.number()
+				.int()
+				.nonnegative()
+				.describe('Zero-based index of the selected scenario in the displayed list'),
+			push_ref: pushRef,
+		}),
+	},
 	USER_CLICKED_FINISH_SETUP: {
 		name: 'User clicked finish setup',
 		description:
@@ -1477,6 +1756,10 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			collection_id: z.string(),
 			project_id: z.string(),
 			user_id: z.string(),
+			replaced: z
+				.boolean()
+				.optional()
+				.describe('The file replaced a file of the collection with the same name'),
 			file_count: z.number(),
 			total_bytes: z.number().describe('Sum of size_bytes for all files in the upload'),
 			files: z.array(knowledgeUploadedFile),
@@ -1485,13 +1768,13 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD: {
 		name: 'User failed knowledge collection upload',
 		description:
-			'A file upload to a knowledge collection was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and stored no files. When only some chosen files have a type that is not allowed or are too large, the editor reports a client file_type or file_size failure, one event for each reason, and still uploads the other files, so the same upload can also send "User uploaded knowledge collection files".',
+			'A file upload to a knowledge collection was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and stored no files. When only some chosen files have a type that is not allowed, are too large, or have the name of a file in the collection, the editor reports a client file_type, file_size or duplicate_name failure, one event for each reason, and still uploads the other files, so the same upload can also send "User uploaded knowledge collection files". A single chosen file with an existing name sends no failure: the editor asks the user to replace the file.',
 		properties: z.discriminatedUnion('stage', [
 			z.object({
 				stage: z.literal('client'),
 				collection_id: z.string(),
 				file_count: z.number().describe('Files rejected by the check'),
-				reason: knowledgeUploadClientFailureReason,
+				reason: knowledgeCollectionUploadClientFailureReason,
 				push_ref: pushRef,
 			}),
 			z.object({

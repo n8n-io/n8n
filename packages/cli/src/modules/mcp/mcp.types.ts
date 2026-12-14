@@ -10,7 +10,7 @@ import type { SUPPORTED_PRODUCTION_MCP_TRIGGERS } from './mcp.constants';
 import type { WorkflowDetailsOutputSchema } from './tools/get-workflow-details.tool';
 
 /**
- * Handler signature for MCP tools defined with classic-zod raw shapes. Tools
+ * Handler signature for MCP tools defined with zod raw shapes. Tools
  * declare schemas as raw shapes; the registration layer bridges them to the
  * Standard Schema interface the v2 SDK expects (see tool-schema.util.ts), so
  * handlers keep receiving the zod-parsed args object.
@@ -22,23 +22,23 @@ import type { WorkflowDetailsOutputSchema } from './tools/get-workflow-details.t
  */
 export type ToolHandlerResult = CallToolResult | InputRequiredResult;
 
+/** A tool's input or output schema as a zod raw shape. */
+export type ToolShape = Record<string, z.ZodType>;
+
 export type ToolHandler<
-	InputArgs extends z.ZodRawShape = z.ZodRawShape,
+	InputArgs extends ToolShape = ToolShape,
 	Result extends ToolHandlerResult = CallToolResult,
-> = (
-	args: z.objectOutputType<InputArgs, z.ZodTypeAny>,
-	extra?: unknown,
-) => Result | Promise<Result>;
+> = (args: z.output<z.ZodObject<InputArgs>>, extra?: unknown) => Result | Promise<Result>;
 
 export type ToolDefinition<
-	InputArgs extends z.ZodRawShape = z.ZodRawShape,
+	InputArgs extends ToolShape = ToolShape,
 	Result extends ToolHandlerResult = CallToolResult,
 > = {
 	name: string;
 	config: {
 		description?: string;
 		inputSchema?: InputArgs;
-		outputSchema?: z.ZodRawShape;
+		outputSchema?: ToolShape;
 		annotations?: {
 			title?: string;
 			readOnlyHint?: boolean;
@@ -54,7 +54,7 @@ export type ToolDefinition<
 
 /** Registers a tool on the per-request server if the granted scopes cover it. */
 export type RegisterToolFn = <
-	InputArgs extends z.ZodRawShape,
+	InputArgs extends ToolShape,
 	Result extends ToolHandlerResult = CallToolResult,
 >(
 	tool: ToolDefinition<InputArgs, Result>,
