@@ -1,8 +1,8 @@
-import { isFocusHandoffAction } from './useContextMenuItems';
+import { isFocusHandoffAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 
 describe('isFocusHandoffAction', () => {
 	it('returns true for actions that open another focus-taking layer', () => {
-		// `change_color` opens the sticky color popover; the context menu must not
+		// `change_color` opens the sticky color popover; the menu must not
 		// restore focus on close or it would dismiss the just-opened popover.
 		expect(isFocusHandoffAction('change_color')).toBe(true);
 		// `rename_group` and `group_nodes` focus the group title inline editor
