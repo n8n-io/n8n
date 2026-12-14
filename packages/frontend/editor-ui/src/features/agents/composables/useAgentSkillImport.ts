@@ -13,11 +13,16 @@ const SKILL_FILE_NAME = 'SKILL.md';
 const FRONTMATTER_DELIMITER = '---';
 /** Largest UTF-8 encoding of a reference at the character limit: 4 bytes per character. */
 const MAX_REFERENCE_FILE_BYTES = AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH * 4;
+const MAX_ZIP_BYTES = 100 * 1024 * 1024;
+/** Limit for the SKILL.md and reference files that a ZIP unpacks into memory. */
+const MAX_ZIP_EXTRACTED_BYTES = 64 * 1024 * 1024;
 
 export class AgentSkillImportError extends Error {
 	constructor(
 		readonly i18nKey: BaseTextKey,
 		readonly interpolate?: Record<string, string | number>,
+		/** Set for a ZIP upload: the SKILL.md of the skill that failed. */
+		readonly skillPath?: string,
 	) {
 		super(i18nKey);
 	}
@@ -60,7 +65,29 @@ export function useAgentSkillImport() {
 		if (!skillFile) {
 			throw new AgentSkillImportError('agents.builder.skills.import.missingSkillFile');
 		}
+		return await importSkill(fileEntries, skillFile);
+	}
 
+	/** Reads each skill in a ZIP. A skill is a SKILL.md with its `references/` folder. */
+	async function importSkillZip(zip: File): Promise<AgentSkill[]> {
+		const fileEntries = await readZip(zip);
+		const skillFiles = findSkillFiles(fileEntries);
+		if (skillFiles.length === 0) {
+			throw new AgentSkillImportError('agents.builder.skills.import.zipMissingSkillFile');
+		}
+		const skills: AgentSkill[] = [];
+		for (const skillFile of skillFiles) {
+			try {
+				skills.push(await importSkill(fileEntries, skillFile));
+			} catch (error) {
+				if (!(error instanceof AgentSkillImportError)) throw error;
+				throw new AgentSkillImportError(error.i18nKey, error.interpolate, skillFile.path);
+			}
+		}
+		return skills;
+	}
+
+	async function importSkill(fileEntries: SkillFile[], skillFile: SkillFile): Promise<AgentSkill> {
 		const skillDir = skillFile.path.slice(0, -SKILL_FILE_NAME.length).replace(/\/$/, '');
 		const skillContent = await readFileText(skillFile.file);
 		const parsed = parseSkillMarkdown(skillContent);
@@ -113,7 +140,64 @@ export function useAgentSkillImport() {
 		};
 	}
 
-	return { importSkillFiles, importSkillEntries };
+	return { importSkillFiles, importSkillEntries, importSkillZip };
+}
+
+function isIgnoredZipPath(path: string): boolean {
+	return !path || path.endsWith('/') || path.startsWith('__MACOSX/');
+}
+
+function isZipPathToExtract(path: string): boolean {
+	return (
+		path === SKILL_FILE_NAME ||
+		path.endsWith(`/${SKILL_FILE_NAME}`) ||
+		(isMarkdownPath(path) && /(^|\/)references\//.test(path))
+	);
+}
+
+/**
+ * Unpacks only the SKILL.md and markdown reference files. Other files keep their path with
+ * no content, so the import still refuses scripts and non-markdown references by path.
+ */
+async function readZip(zip: File): Promise<SkillFile[]> {
+	if (zip.size > MAX_ZIP_BYTES) {
+		throw new AgentSkillImportError('agents.builder.skills.import.zipTooLarge');
+	}
+	const { unzipSync } = await import('fflate');
+	const data = new Uint8Array(await readFileBytes(zip));
+	const skipped: string[] = [];
+	let extractedBytes = 0;
+	let unpacked: Record<string, Uint8Array>;
+	try {
+		unpacked = unzipSync(data, {
+			filter: ({ name, originalSize }) => {
+				const path = normalizePath(name);
+				if (isIgnoredZipPath(path)) return false;
+				if (!isZipPathToExtract(path)) {
+					skipped.push(path);
+					return false;
+				}
+				if (originalSize > MAX_REFERENCE_FILE_BYTES) {
+					throw new AgentSkillImportError('agents.builder.skills.import.referenceTooLarge');
+				}
+				extractedBytes += originalSize;
+				if (extractedBytes > MAX_ZIP_EXTRACTED_BYTES) {
+					throw new AgentSkillImportError('agents.builder.skills.import.zipTooLarge');
+				}
+				return true;
+			},
+		});
+	} catch (error) {
+		if (error instanceof AgentSkillImportError) throw error;
+		throw new AgentSkillImportError('agents.builder.skills.import.invalidZip');
+	}
+	return [
+		...Object.entries(unpacked).map(([name, bytes]) => {
+			const path = normalizePath(name);
+			return { file: new File([bytes], path), path };
+		}),
+		...skipped.map((path) => ({ file: new File([], path), path })),
+	];
 }
 
 function isFileEntry(entry: FileSystemEntry): entry is FileSystemFileEntry {
@@ -218,5 +302,18 @@ async function readFileText(file: File): Promise<string> {
 		reader.onload = () => resolve(String(reader.result ?? ''));
 		reader.onerror = () => reject(reader.error ?? new Error('Could not read file'));
 		reader.readAsText(file);
+	});
+}
+
+async function readFileBytes(file: File): Promise<ArrayBuffer> {
+	if (typeof file.arrayBuffer === 'function') return await file.arrayBuffer();
+	return await new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => {
+			if (reader.result instanceof ArrayBuffer) resolve(reader.result);
+			else reject(new Error('Could not read file'));
+		};
+		reader.onerror = () => reject(reader.error ?? new Error('Could not read file'));
+		reader.readAsArrayBuffer(file);
 	});
 }
