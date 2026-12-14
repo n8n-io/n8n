@@ -1,0 +1,18 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_23d60aac2fe72e 12307
+packages/frontend/editor-ui/src/features/agents/agents-design-language.md
+  h_23d60aac2fe72e 14-26
+packages/frontend/editor-ui/src/features/agents/channels/slack/AgentChannelSlackEditView.test.ts
+  h_23d60aac2fe72e 78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "34cd473194b86d550352bfbd5f693d377e08e500",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
