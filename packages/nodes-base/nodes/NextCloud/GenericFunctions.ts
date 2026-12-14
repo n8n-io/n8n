@@ -19,7 +19,6 @@ import {
 	type IPollFunctions,
 	type IRequestOptions,
 	type IDataObject,
-	type Failure,
 	type IWebhookFunctions,
 	type RequestPath,
 } from 'n8n-workflow';
@@ -373,7 +372,7 @@ export async function readItem(this: NextCloudContext, path: string): Promise<ID
 export async function findFile(
 	this: NextCloudContext,
 	file: INodeParameterResourceLocator,
-	errorOptions: { itemIndex?: number; failure?: Failure } = {},
+	errorOptions: ErrorOptions = {},
 ): Promise<IDataObject | undefined> {
 	const value = String(file.value ?? '');
 	let item: IDataObject | undefined;
