@@ -1826,7 +1826,7 @@ describe('sub-nodes', () => {
 
 			const result = await runStep(graph, { appendToJournal });
 
-			expect(result).toHaveProperty('outputs');
+			expect(result.outputs).toEqual([[{ json: { response: { message: 'Model' } } }]]);
 			expect(appendToJournal).toHaveBeenCalledOnce();
 			expect(warn).toHaveBeenCalledExactlyOnceWith(
 				'Failed to write the sub-node runs of a step to the journal',
