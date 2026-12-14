@@ -216,12 +216,18 @@ const admissionContext: ExecutionAdmissionContext = {
 	engine: 'v1',
 };
 
+const executionLimitReached = {
+	kind: 'execution-limit',
+	checkId: 'execution-limit',
+	message: 'Execution limit reached',
+};
+
 @Service()
 class AdmissionCheck implements RegisteredPolicyCheck {
 	readonly id = 'admission';
 
 	async onExecutionAdmission(): Promise<PolicyCheckResult> {
-		return { violations: [slackBlocked] };
+		return { violations: [executionLimitReached] };
 	}
 }
 
@@ -420,17 +426,20 @@ describe('PolicyDecisionService', () => {
 			await service.enforce('workflowSave', updateContext, unattended);
 
 			expect(audit).toHaveBeenCalledTimes(1);
-			expect(audit).toHaveBeenCalledWith('Policy blocked workflowSave', {
-				point: 'workflowSave',
-				outcome: 'violation',
-				durationMs: expect.any(Number),
-				checkIds: ['node-types'],
-				violations: [slackAudited],
-				policyVersions: [{ scope: 'instance', version: 4 }],
-				workflowId: 'wf-1',
-				workflowName: 'My workflow',
-				projectId: 'proj-1',
-			});
+			expect(audit).toHaveBeenCalledWith(
+				'Policy blocked workflowSave (workflowId=wf-1, projectId=proj-1, violations=node-type-unavailable)',
+				{
+					point: 'workflowSave',
+					outcome: 'violation',
+					durationMs: expect.any(Number),
+					checkIds: ['node-types'],
+					violations: [slackAudited],
+					policyVersions: [{ scope: 'instance', version: 4 }],
+					workflowId: 'wf-1',
+					workflowName: 'My workflow',
+					projectId: 'proj-1',
+				},
+			);
 		});
 
 		it('keeps the violation message out of the line', async () => {
@@ -447,6 +456,9 @@ describe('PolicyDecisionService', () => {
 			await service.enforce('workflowSave', saveContext, unattended);
 
 			expect(audit).toHaveBeenCalledTimes(1);
+			expect(audit.mock.calls[0][0]).toBe(
+				'Policy blocked workflowSave (projectId=proj-1, violations=node-type-unavailable)',
+			);
 			expect(audit.mock.calls[0][1]).toMatchObject({
 				checkIds: ['silent', 'node-types', 'other'],
 				violations: [slackAudited, { checkId: 'other' }],
@@ -633,7 +645,7 @@ describe('PolicyDecisionService', () => {
 			);
 			expect(audit).toHaveBeenCalledTimes(1);
 			expect(audit).toHaveBeenCalledWith(
-				'Policy blocked workflowSave',
+				'Policy blocked workflowSave (projectId=proj-1, violations=node-type-unavailable)',
 				expect.objectContaining({ violations: [slackAudited] }),
 			);
 		});
@@ -744,7 +756,7 @@ describe('PolicyDecisionService', () => {
 				unattended,
 			);
 
-			expect(decision.violations).toEqual([slackBlocked]);
+			expect(decision.violations).toEqual([executionLimitReached]);
 		});
 
 		it('allows when no checks are registered', async () => {
@@ -812,6 +824,10 @@ describe('PolicyDecisionService', () => {
 
 			await service.enforce('executionAdmission', admissionContext, unattended);
 
+			expect(audit).toHaveBeenCalledTimes(1);
+			expect(audit.mock.calls[0][0]).toBe(
+				'Policy blocked executionAdmission (workflowId=wf-1, projectId=proj-1, violations=execution-limit)',
+			);
 			expect(audit.mock.calls[0][1]).toMatchObject({
 				workflowId: 'wf-1',
 				workflowName: 'Billing sync',
@@ -830,6 +846,9 @@ describe('PolicyDecisionService', () => {
 
 			await service.enforce('executionAdmission', agentContext, unattended);
 
+			expect(audit.mock.calls[0][0]).toBe(
+				'Policy blocked executionAdmission (agentId=agent-1, projectId=proj-1, violations=execution-limit)',
+			);
 			expect(audit.mock.calls[0][1]).toMatchObject({
 				agentId: 'agent-1',
 				agentName: 'Support agent',

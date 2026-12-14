@@ -1398,7 +1398,6 @@ describe('ActiveWorkflowManager', () => {
 				pollCursorService,
 				mock(), // engineV2ActiveTriggers,
 				mock(), // workflowPublisherService
-				mock(), // executionLimitRefusalLogger
 			);
 
 			activeWorkflowManager = new ActiveWorkflowManager(

@@ -15,7 +15,7 @@ import type {
 	IGetExecutePollFunctions,
 	StorageConfig,
 } from 'n8n-core';
-import { CRON_NODE_TYPE, SCHEDULE_TRIGGER_NODE_TYPE, Workflow } from 'n8n-workflow';
+import { Workflow } from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
 import type {
 	Cron,
@@ -39,7 +39,6 @@ import type { ActiveExecutions } from '@/active-executions';
 import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
 import { executeErrorWorkflow } from '@/execution-lifecycle/execute-error-workflow';
 import type { ExecutionService } from '@/executions/execution.service';
-import { ExecutionLimitRefusalLogger } from '@/policy/execution-limit-refusal-logger';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import type {
 	ScheduleTriggerCollectionSession,
@@ -87,7 +86,6 @@ describe('TriggerExecutionContextFactory', () => {
 	);
 
 	let factory: TriggerExecutionContextFactory;
-	let executionLimitRefusalLogger: ExecutionLimitRefusalLogger;
 	let errorReporter: ErrorReporter;
 	let pollCursorService: MockProxy<PollCursorService>;
 	let scopedLogger: MockProxy<Logger>;
@@ -108,7 +106,6 @@ describe('TriggerExecutionContextFactory', () => {
 		scopedLogger = mock<Logger>();
 		const rootLogger = mock<Logger>({ scoped: vi.fn().mockReturnValue(scopedLogger) });
 		errorReporter = mock<ErrorReporter>();
-		executionLimitRefusalLogger = new ExecutionLimitRefusalLogger(rootLogger);
 
 		factory = new TriggerExecutionContextFactory(
 			rootLogger,
@@ -126,12 +123,7 @@ describe('TriggerExecutionContextFactory', () => {
 			pollCursorService,
 			engineV2ActiveTriggers,
 			workflowPublisherService,
-			executionLimitRefusalLogger,
 		);
-	});
-
-	afterEach(() => {
-		executionLimitRefusalLogger.flush();
 	});
 
 	describe('getExecuteTriggerFunctions', () => {
@@ -472,14 +464,13 @@ describe('TriggerExecutionContextFactory', () => {
 				const emitWith = (
 					donePromise?: IDeferredPromise<IRun>,
 					responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
-					nodeType = 'n8n-nodes-base.mqttTrigger',
 				) => {
 					const workflowData = mock<WorkflowEntity>({ id: 'wf-1', name: 'Test Workflow' });
 					const additionalData = mock<IWorkflowExecuteAdditionalData>();
 					const mode: WorkflowExecuteMode = 'trigger';
 					const activation: WorkflowActivateMode = 'activate';
 					const workflow = mock<Workflow>({ name: 'Test Workflow' });
-					const node = mock<INode>({ name: 'Trigger Node', id: 'node-1', type: nodeType });
+					const node = mock<INode>({ name: 'Trigger Node', id: 'node-1' });
 
 					const getTriggerFunctions = factory.getExecuteTriggerFunctions(
 						workflowData,
@@ -518,8 +509,10 @@ describe('TriggerExecutionContextFactory', () => {
 					expect(unhandled).toEqual([]);
 				});
 
-				test('rejects the response promise when the run is refused', async () => {
-					const refusal = new UserError('Execution limit reached');
+				test('rejects the response promise without logging a policy refusal twice', async () => {
+					const refusal = new PolicyViolationError([
+						{ kind: 'node-type-unavailable', checkId: 'node-types', message: 'Node blocked' },
+					]);
 					workflowExecutionService.runWorkflow.mockRejectedValueOnce(refusal);
 					const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
 
@@ -527,6 +520,8 @@ describe('TriggerExecutionContextFactory', () => {
 
 					await expect(responsePromise.promise).rejects.toBe(refusal);
 					await flush();
+					expect(scopedLogger.error).not.toHaveBeenCalled();
+					expect(scopedLogger.warn).not.toHaveBeenCalled();
 					expect(unhandled).toEqual([]);
 				});
 
@@ -547,45 +542,6 @@ describe('TriggerExecutionContextFactory', () => {
 					);
 					expect(unhandled).toEqual([]);
 				});
-
-				test.each([SCHEDULE_TRIGGER_NODE_TYPE, CRON_NODE_TYPE])(
-					'logs a throttled warning when the execution limit refuses a %s emit',
-					async (nodeType) => {
-						const refusal = new PolicyViolationError([
-							{
-								kind: 'execution-limit',
-								checkId: 'execution-limit',
-								message: 'The execution limit of this project is reached',
-								projectId: 'project-1',
-								scope: 'project',
-								resetsAt: '2026-12-01T00:00:00.000Z',
-							},
-						]);
-						workflowExecutionService.runWorkflow.mockRejectedValue(refusal);
-
-						const context = emitWith(undefined, undefined, nodeType);
-						await flush();
-						context.emit([[]]);
-						await flush();
-
-						expect(unhandled).toEqual([]);
-						expect(scopedLogger.error).not.toHaveBeenCalled();
-						expect(scopedLogger.warn).toHaveBeenCalledTimes(1);
-						expect(scopedLogger.warn).toHaveBeenCalledWith(
-							'Execution limit skipped a schedule run (workflowId=wf-1, projectId=project-1, scope=project, resetsAt=2026-12-01T00:00:00.000Z)',
-							expect.objectContaining({
-								triggerKind: 'schedule',
-								workflowId: 'wf-1',
-								projectId: 'project-1',
-								scope: 'project',
-								resetsAt: '2026-12-01T00:00:00.000Z',
-								skippedCount: 1,
-								nodeId: 'node-1',
-								nodeName: 'Trigger Node',
-							}),
-						);
-					},
-				);
 
 				test('rejects donePromise when the workflow data cannot be resolved', async () => {
 					const workflowData = mock<WorkflowEntity>({ id: 'wf-1', name: 'Test Workflow' });
@@ -1051,14 +1007,13 @@ describe('TriggerExecutionContextFactory', () => {
 					);
 					const context = getPollFunctions(
 						mock<Workflow>({ id: 'wf-1', name: 'Test Workflow' }),
-						mock<INode>({ id: 'node-1', name: 'Poll Node' }),
+						mock<INode>({ name: 'Poll Node' }),
 						additionalData,
 						'trigger',
 						'activate',
 					);
 
 					context.__emit([[]], responsePromise, donePromise);
-					return context;
 				};
 
 				test('logs the error without a donePromise', async () => {
@@ -1092,43 +1047,6 @@ describe('TriggerExecutionContextFactory', () => {
 					await expect(responsePromise.promise).rejects.toBe(refusal);
 					await flush();
 					expect(unhandled).toEqual([]);
-				});
-
-				test('logs a throttled warning when the execution limit refuses a poll emit', async () => {
-					const refusal = new PolicyViolationError([
-						{
-							kind: 'execution-limit',
-							checkId: 'execution-limit',
-							message: 'The execution limit of this instance is reached',
-							projectId: 'project-1',
-							scope: 'instance',
-							resetsAt: '2026-12-01T00:00:00.000Z',
-						},
-					]);
-					workflowExecutionService.runWorkflow.mockRejectedValue(refusal);
-
-					const context = pollEmitWith();
-					await flush();
-					context.__emit([[]]);
-					await flush();
-
-					expect(unhandled).toEqual([]);
-					expect(scopedLogger.error).not.toHaveBeenCalled();
-					expect(scopedLogger.warn).toHaveBeenCalledTimes(1);
-					expect(scopedLogger.warn).toHaveBeenCalledWith(
-						'Execution limit refused a poll (workflowId=wf-1, projectId=project-1, scope=instance, resetsAt=2026-12-01T00:00:00.000Z)',
-						expect.objectContaining({
-							triggerKind: 'poll',
-							workflowId: 'wf-1',
-							projectId: 'project-1',
-							scope: 'instance',
-							resetsAt: '2026-12-01T00:00:00.000Z',
-							skippedCount: 1,
-							nodeId: 'node-1',
-							nodeName: 'Poll Node',
-							pollIsBounded: false,
-						}),
-					);
 				});
 
 				test('logs when the failed execution cannot be recorded', async () => {
@@ -1459,45 +1377,6 @@ describe('TriggerExecutionContextFactory', () => {
 			expect(workflowExecutionService.runWorkflow).not.toHaveBeenCalled();
 		});
 
-		test('logs pollIsBounded when the execution limit refuses a bounded poll on engine v2', async () => {
-			engineV2Dispatcher.handlesWorkflow.mockReturnValue(true);
-			const refusal = new PolicyViolationError([
-				{
-					kind: 'execution-limit',
-					checkId: 'execution-limit',
-					message: 'The execution limit of this project is reached',
-					projectId: 'project-1',
-					scope: 'project',
-					resetsAt: '2026-12-01T00:00:00.000Z',
-				},
-			]);
-			workflowExecutionService.runPolledWorkflowV2.mockRejectedValueOnce(refusal);
-
-			await context.__runPoll(async () => {
-				context.declareBoundedPoll?.();
-				Object.assign(context.getWorkflowStaticData('node'), { lastItemId: 'a' });
-				context.__emit(pollData);
-			});
-			await sleep(0);
-
-			expect(scopedLogger.error).not.toHaveBeenCalled();
-			expect(scopedLogger.warn).toHaveBeenCalledTimes(1);
-			expect(scopedLogger.warn).toHaveBeenCalledWith(
-				'Execution limit refused a poll (workflowId=wf-1, projectId=project-1, scope=project, resetsAt=2026-12-01T00:00:00.000Z)',
-				expect.objectContaining({
-					triggerKind: 'poll',
-					workflowId: 'wf-1',
-					projectId: 'project-1',
-					scope: 'project',
-					resetsAt: '2026-12-01T00:00:00.000Z',
-					skippedCount: 1,
-					nodeId: 'node-1',
-					nodeName: 'Poll Node',
-					pollIsBounded: true,
-				}),
-			);
-		});
-
 		test('runs a migrated poll that carries a file on engine v2, and keeps the file', async () => {
 			engineV2Dispatcher.handlesWorkflow.mockReturnValue(true);
 			workflowExecutionService.runPolledWorkflowV2.mockResolvedValue('exec-v2');
@@ -1614,7 +1493,6 @@ describe('TriggerExecutionContextFactory', () => {
 					nodeTypes,
 					pollCursorService,
 					engineV2ActiveTriggers,
-					mock(),
 					mock(),
 				);
 				const getPollFunctions = budgetFactory.getExecutePollFunctions(

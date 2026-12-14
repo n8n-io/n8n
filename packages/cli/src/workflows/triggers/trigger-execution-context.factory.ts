@@ -30,12 +30,7 @@ import type {
 	WorkflowActivateMode,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
-import {
-	CRON_NODE_TYPE,
-	SCHEDULE_TRIGGER_NODE_TYPE,
-	Workflow,
-	createRunExecutionData,
-} from 'n8n-workflow';
+import { Workflow, createRunExecutionData } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -44,7 +39,7 @@ import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
 import { executeErrorWorkflow } from '@/execution-lifecycle/execute-error-workflow';
 import { ExecutionService } from '@/executions/execution.service';
 import { NodeTypes } from '@/node-types';
-import { ExecutionLimitRefusalLogger } from '@/policy/execution-limit-refusal-logger';
+import { isPolicyRefusal } from '@/policy/policy-violation.error';
 import type { ScheduleTriggerCollectionSession } from '@/scheduling/schedule-trigger-node/schedule-trigger-job-registrar';
 import { ScheduleTriggerJobRegistrar } from '@/scheduling/schedule-trigger-node/schedule-trigger-job-registrar';
 import { OwnershipService } from '@/services/ownership.service';
@@ -113,7 +108,6 @@ export class TriggerExecutionContextFactory {
 		private readonly pollCursorService: PollCursorService,
 		private readonly engineV2ActiveTriggers: EngineV2ActiveTriggers,
 		private readonly workflowPublisherService: WorkflowPublisherService,
-		private readonly executionLimitRefusalLogger: ExecutionLimitRefusalLogger,
 	) {
 		this.logger = this.logger.scoped(['workflow-activation']);
 	}
@@ -143,6 +137,9 @@ export class TriggerExecutionContextFactory {
 	 * surfaces as an unhandled rejection instead of a logged error.
 	 */
 	private logTriggerExecutionFailure(error: unknown, workflowData: IWorkflowBase, node: INode) {
+		// The policy audit already warns about the refusal.
+		if (isPolicyRefusal(error)) return;
+
 		const failure = ensureError(error);
 		this.logger.error(failure.message, {
 			error: failure,
@@ -275,20 +272,7 @@ export class TriggerExecutionContextFactory {
 							source: 'trigger',
 						});
 					})
-					.catch((error: unknown) => {
-						if (
-							(node.type === SCHEDULE_TRIGGER_NODE_TYPE || node.type === CRON_NODE_TYPE) &&
-							this.executionLimitRefusalLogger.logIfExecutionLimitRefusal(error, {
-								triggerKind: 'schedule',
-								workflowId: workflowData.id,
-								nodeId: node.id,
-								nodeName: node.name,
-							})
-						) {
-							return;
-						}
-						this.logTriggerExecutionFailure(error, workflowData, node);
-					});
+					.catch((error: unknown) => this.logTriggerExecutionFailure(error, workflowData, node));
 			};
 
 			const emitError = (error: Error): void => {
@@ -469,17 +453,6 @@ export class TriggerExecutionContextFactory {
 				void executePromise.catch((error: unknown) => {
 					// A run that did not start cannot settle the promise.
 					responsePromise?.reject(ensureError(error));
-					if (
-						this.executionLimitRefusalLogger.logIfExecutionLimitRefusal(error, {
-							triggerKind: 'poll',
-							workflowId: workflowData.id,
-							nodeId: node.id,
-							nodeName: node.name,
-							pollIsBounded,
-						})
-					) {
-						return;
-					}
 					this.logTriggerExecutionFailure(error, workflowData, node);
 				});
 			};
