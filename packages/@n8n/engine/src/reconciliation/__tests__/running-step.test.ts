@@ -16,6 +16,7 @@ const step: StepRecord = {
 	executionId: 'exec-1',
 	nodeId: 'node-a',
 	iteration: 0,
+	kind: 'graph',
 	status: 'running',
 	outputs: null,
 	outputSources: null,

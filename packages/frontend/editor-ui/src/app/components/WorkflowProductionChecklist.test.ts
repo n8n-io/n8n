@@ -22,13 +22,13 @@ import type { SourceControlPreferences } from '@/features/integrations/sourceCon
 import {
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	WORKFLOW_ACTIVE_MODAL_KEY,
-	VIEWS,
 	MODAL_CONFIRM,
 	ERROR_WORKFLOW_DOCS_URL,
 	TIME_SAVED_DOCS_URL,
 	EVALUATIONS_DOCS_URL,
 	ERROR_TRIGGER_NODE_TYPE,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import { createTestNode } from '@/__tests__/mocks';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -1131,6 +1131,196 @@ describe('WorkflowProductionChecklist', () => {
 						completed: true,
 					},
 				]);
+			});
+		});
+
+		it('should reactively update error workflow completion when workflow settings are saved', async () => {
+			renderComponent({ pinia: createTestingPinia() });
+			await flushPromises();
+
+			expect(mockN8nSuggestedActionsProps.actions).toEqual([
+				{
+					id: 'errorWorkflow',
+					title: 'workflowProductionChecklist.errorWorkflow.title',
+					description: 'workflowProductionChecklist.errorWorkflow.description',
+					moreInfoLink: ERROR_WORKFLOW_DOCS_URL,
+					completed: false,
+				},
+				{
+					id: 'timeSaved',
+					title: 'workflowProductionChecklist.timeSaved.title',
+					description: 'workflowProductionChecklist.timeSaved.description',
+					moreInfoLink: TIME_SAVED_DOCS_URL,
+					completed: false,
+				},
+			]);
+
+			workflowDocumentStoreRef.value?.setSettings({
+				executionOrder: 'v1',
+				errorWorkflow: 'error-workflow-id',
+			});
+			await nextTick();
+
+			expect(mockN8nSuggestedActionsProps.actions).toEqual([
+				{
+					id: 'errorWorkflow',
+					title: 'workflowProductionChecklist.errorWorkflow.title',
+					description: 'workflowProductionChecklist.errorWorkflow.description',
+					moreInfoLink: ERROR_WORKFLOW_DOCS_URL,
+					completed: true,
+				},
+				{
+					id: 'timeSaved',
+					title: 'workflowProductionChecklist.timeSaved.title',
+					description: 'workflowProductionChecklist.timeSaved.description',
+					moreInfoLink: TIME_SAVED_DOCS_URL,
+					completed: false,
+				},
+			]);
+
+			// Clearing the error workflow in settings strips DEFAULT before calling setSettings
+			workflowDocumentStoreRef.value?.setSettings({
+				executionOrder: 'v1',
+			});
+			await nextTick();
+
+			expect(mockN8nSuggestedActionsProps.actions).toEqual([
+				{
+					id: 'errorWorkflow',
+					title: 'workflowProductionChecklist.errorWorkflow.title',
+					description: 'workflowProductionChecklist.errorWorkflow.description',
+					moreInfoLink: ERROR_WORKFLOW_DOCS_URL,
+					completed: false,
+				},
+				{
+					id: 'timeSaved',
+					title: 'workflowProductionChecklist.timeSaved.title',
+					description: 'workflowProductionChecklist.timeSaved.description',
+					moreInfoLink: TIME_SAVED_DOCS_URL,
+					completed: false,
+				},
+			]);
+		});
+
+		it('should reactively update time saved completion when workflow settings are saved', async () => {
+			renderComponent({ pinia: createTestingPinia() });
+			await flushPromises();
+
+			expect(mockN8nSuggestedActionsProps.actions).toEqual([
+				{
+					id: 'errorWorkflow',
+					title: 'workflowProductionChecklist.errorWorkflow.title',
+					description: 'workflowProductionChecklist.errorWorkflow.description',
+					moreInfoLink: ERROR_WORKFLOW_DOCS_URL,
+					completed: false,
+				},
+				{
+					id: 'timeSaved',
+					title: 'workflowProductionChecklist.timeSaved.title',
+					description: 'workflowProductionChecklist.timeSaved.description',
+					moreInfoLink: TIME_SAVED_DOCS_URL,
+					completed: false,
+				},
+			]);
+
+			workflowDocumentStoreRef.value?.setSettings({
+				executionOrder: 'v1',
+				timeSavedPerExecution: 10,
+				timeSavedMode: 'fixed',
+			});
+			await nextTick();
+
+			expect(mockN8nSuggestedActionsProps.actions).toEqual([
+				{
+					id: 'errorWorkflow',
+					title: 'workflowProductionChecklist.errorWorkflow.title',
+					description: 'workflowProductionChecklist.errorWorkflow.description',
+					moreInfoLink: ERROR_WORKFLOW_DOCS_URL,
+					completed: false,
+				},
+				{
+					id: 'timeSaved',
+					title: 'workflowProductionChecklist.timeSaved.title',
+					description: 'workflowProductionChecklist.timeSaved.description',
+					moreInfoLink: TIME_SAVED_DOCS_URL,
+					completed: true,
+				},
+			]);
+
+			workflowDocumentStoreRef.value?.setSettings({
+				executionOrder: 'v1',
+			});
+			await nextTick();
+
+			expect(mockN8nSuggestedActionsProps.actions).toEqual([
+				{
+					id: 'errorWorkflow',
+					title: 'workflowProductionChecklist.errorWorkflow.title',
+					description: 'workflowProductionChecklist.errorWorkflow.description',
+					moreInfoLink: ERROR_WORKFLOW_DOCS_URL,
+					completed: false,
+				},
+				{
+					id: 'timeSaved',
+					title: 'workflowProductionChecklist.timeSaved.title',
+					description: 'workflowProductionChecklist.timeSaved.description',
+					moreInfoLink: TIME_SAVED_DOCS_URL,
+					completed: false,
+				},
+			]);
+		});
+
+		it('should reactively update workflow MCP access completion when workflow settings are saved', async () => {
+			const pinia = createTestingPinia();
+			settingsStore = useSettingsStore(pinia);
+
+			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(true);
+			vi.spyOn(settingsStore, 'moduleSettings', 'get').mockReturnValue({
+				mcp: {
+					mcpAccessEnabled: true,
+					mcpManagedByEnv: false,
+					autoExposeNewWorkflows: false,
+					preferencesEnabled: true,
+				},
+			});
+
+			renderComponent({ pinia });
+			await flushPromises();
+
+			expect(mockN8nSuggestedActionsProps.actions).toContainEqual({
+				id: 'workflow-mcp-access',
+				title: 'mcp.productionChecklist.title',
+				description: 'mcp.productionChecklist.workflow.description',
+				moreInfoLink: MCP_DOCS_PAGE_URL,
+				completed: false,
+			});
+
+			workflowDocumentStoreRef.value?.setSettings({
+				executionOrder: 'v1',
+				availableInMCP: true,
+			});
+			await nextTick();
+
+			expect(mockN8nSuggestedActionsProps.actions).toContainEqual({
+				id: 'workflow-mcp-access',
+				title: 'mcp.productionChecklist.title',
+				description: 'mcp.productionChecklist.workflow.description',
+				moreInfoLink: MCP_DOCS_PAGE_URL,
+				completed: true,
+			});
+
+			workflowDocumentStoreRef.value?.setSettings({
+				executionOrder: 'v1',
+				availableInMCP: false,
+			});
+			await nextTick();
+
+			expect(mockN8nSuggestedActionsProps.actions).toContainEqual({
+				id: 'workflow-mcp-access',
+				title: 'mcp.productionChecklist.title',
+				description: 'mcp.productionChecklist.workflow.description',
+				moreInfoLink: MCP_DOCS_PAGE_URL,
+				completed: false,
 			});
 		});
 	});

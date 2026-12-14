@@ -2,20 +2,23 @@ import type { Scope } from '@n8n/permissions';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { usePolicyAdminAccess } from './usePolicyAdminAccess';
 import {
 	INSTANCE_POLICY_VIEW,
 	POLICIES_LANDING_VIEW,
 } from '../type-availability-policies.constants';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const setup = ({
 	moduleActive = true,
+	projectPoliciesEnabled,
 	globalScopes = [],
 	projectScopes = [],
 }: {
 	moduleActive?: boolean;
+	projectPoliciesEnabled?: boolean;
 	globalScopes?: Scope[];
 	projectScopes?: Scope[];
 }) => {
@@ -23,6 +26,9 @@ const setup = ({
 	useSettingsStore().isModuleActive = vi.fn(
 		(moduleName: string) => moduleActive && moduleName === 'type-availability-policies',
 	);
+	if (projectPoliciesEnabled !== undefined) {
+		setProjectPoliciesFlag(projectPoliciesEnabled);
+	}
 	const rbacStore = useRBACStore();
 	rbacStore.setGlobalScopes(globalScopes);
 	for (const scope of projectScopes) {
@@ -71,6 +77,27 @@ describe('usePolicyAdminAccess', () => {
 		expect(canManagePolicies.value).toBe(false);
 	});
 
+	it('lets a user with both global scopes manage project policies', () => {
+		const { canManageProjectPolicies } = setup({
+			projectPoliciesEnabled: true,
+			globalScopes: ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'],
+		});
+
+		expect(canManageProjectPolicies.value).toBe(true);
+	});
+
+	it.each<Scope>(['nodeTypePolicy:manage', 'credentialTypePolicy:manage'])(
+		'does not let a user with only %s manage project policies',
+		(scope) => {
+			const { canManageProjectPolicies } = setup({
+				projectPoliciesEnabled: true,
+				globalScopes: [scope],
+			});
+
+			expect(canManageProjectPolicies.value).toBe(false);
+		},
+	);
+
 	it('enters through the landing page with both scopes', () => {
 		const { entryRouteName } = setup({
 			globalScopes: ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'],
@@ -83,5 +110,53 @@ describe('usePolicyAdminAccess', () => {
 		const { entryRouteName } = setup({ globalScopes: ['credentialTypePolicy:manage'] });
 
 		expect(entryRouteName.value).toBe(INSTANCE_POLICY_VIEW);
+	});
+
+	describe('project policies', () => {
+		const bothScopes: Scope[] = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'];
+
+		it('hides project policies when the instance turns them off', () => {
+			const { canManageProjectPolicies } = setup({
+				projectPoliciesEnabled: false,
+				globalScopes: bothScopes,
+			});
+
+			expect(canManageProjectPolicies.value).toBe(false);
+		});
+
+		it('hides project policies when the instance sends no setting', () => {
+			const { canManageProjectPolicies } = setup({ globalScopes: bothScopes });
+
+			expect(canManageProjectPolicies.value).toBe(false);
+		});
+
+		describe('build-time flag', () => {
+			afterEach(() => {
+				vi.unstubAllEnvs();
+			});
+
+			it('shows project policies when only the build turns them on', () => {
+				vi.stubEnv('N8N_ENV_FEAT_PROJECT_POLICIES', 'true');
+				const { canManageProjectPolicies } = setup({ globalScopes: bothScopes });
+
+				expect(canManageProjectPolicies.value).toBe(true);
+			});
+
+			it('lets the instance setting override the build-time flag', () => {
+				vi.stubEnv('N8N_ENV_FEAT_PROJECT_POLICIES', 'true');
+				const { canManageProjectPolicies } = setup({
+					projectPoliciesEnabled: false,
+					globalScopes: bothScopes,
+				});
+
+				expect(canManageProjectPolicies.value).toBe(false);
+			});
+		});
+
+		it('hides project policies from a user who cannot manage policies', () => {
+			const { canManageProjectPolicies } = setup({ projectPoliciesEnabled: true });
+
+			expect(canManageProjectPolicies.value).toBe(false);
+		});
 	});
 });

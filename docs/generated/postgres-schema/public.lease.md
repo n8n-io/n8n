@@ -17,6 +17,7 @@
 | leaseSessionId | uuid |  | true |  |  | The holder session, or null when the lease is free, with no foreign key or unique index so that updates stay no-key updates |
 | nextStartAttemptAt | timestamp(3) with time zone |  | true |  |  | Earliest time the lease may be claimed again after a failed start |
 | readyAt | timestamp(3) with time zone |  | true |  |  | The time at which the holder reported the lease as ready |
+| removedAt | timestamp(3) with time zone |  | true |  |  | Time sync removed a lease that was still held; the holder's release deletes the row |
 | revokedAt | timestamp(3) with time zone |  | true |  |  | The time at which sync revoked the lease because it changed or went, or null when not revoked; the hand-over deadline counts from it |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 
@@ -64,6 +65,7 @@ erDiagram
   uuid leaseSessionId
   timestamp_3__with_time_zone nextStartAttemptAt
   timestamp_3__with_time_zone readyAt
+  timestamp_3__with_time_zone removedAt
   timestamp_3__with_time_zone revokedAt
   timestamp_3__with_time_zone updatedAt
 }

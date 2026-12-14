@@ -385,7 +385,8 @@ export class InstanceAiMemoryService {
 			};
 		}
 
-		const created = await this.agentMemory.saveThreadWithProject(
+		// A concurrent request can create the thread after the check above, so the save says which one did.
+		const { thread, created } = await this.agentMemory.createThreadWithProject(
 			{
 				id: threadId,
 				resourceId: userId,
@@ -400,8 +401,8 @@ export class InstanceAiMemoryService {
 		);
 
 		return {
-			thread: this.toThreadInfo(created),
-			created: true,
+			thread: this.toThreadInfo(thread),
+			created,
 		};
 	}
 
@@ -563,13 +564,18 @@ export class InstanceAiMemoryService {
 		const start = Date.now();
 		let rows;
 		try {
-			const runStarts = await this.eventLogRepository.getRunStarts(threadId);
+			const runStarts = await this.eventLogRepository.getRunStarts(threadId, {});
 			if (runStarts.length === 0) return [];
 
-			const windowedRunIds = await this.eventLogRepository.findRunIdsInWindow(threadId, pageWindow);
+			const windowedRunIds = await this.eventLogRepository.findRunIdsInWindow(
+				threadId,
+				pageWindow,
+				{},
+			);
 			rows = await this.eventLogRepository.getForThreadRuns(
 				threadId,
 				expandRunIdsToGroups(windowedRunIds, runStarts),
+				{},
 			);
 		} catch (error) {
 			// Degrade to messages-without-trees rather than failing the page read.

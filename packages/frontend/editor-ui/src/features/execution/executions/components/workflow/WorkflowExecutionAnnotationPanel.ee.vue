@@ -10,7 +10,6 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nDropdownMenu,
-	N8nHeading,
 	N8nText,
 	type DropdownMenuExposed,
 } from '@n8n/design-system';
@@ -81,9 +80,9 @@ function onEllipsisButtonBlur(event: FocusEvent) {
 			>
 				<div :class="$style.section">
 					<div :class="$style.heading">
-						<N8nHeading tag="h3" size="small" color="text-dark">
+						<N8nText tag="h3" step="sm" color="text-dark">
 							{{ i18n.baseText('generic.annotationData') }}
-						</N8nHeading>
+						</N8nText>
 					</div>
 					<div
 						v-if="execution?.customData && Object.keys(execution?.customData).length > 0"

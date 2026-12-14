@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, defineAsyncComponent, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAsyncState } from '@vueuse/core';
 import { I18nT } from 'vue-i18n';
@@ -33,14 +33,8 @@ import WorkflowReviewsSection from './WorkflowReviewsSection.vue';
 import ApiKeyRateLimitsSection from './rateLimits/ApiKeyRateLimitsSection.vue';
 import { PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG } from './rateLimits/rateLimits';
 import { usePostHog } from '@/app/stores/posthog.store';
+import { useExecutionLimitsAccess } from '@n8n/frontend-module-execution-limits';
 import { usePolicyAdminAccess } from '@n8n/frontend-module-type-availability-policies';
-import {
-	loadPromotionSettingsRows,
-	PROMOTION_REVIEW_SETTINGS_ON_POLICIES_PAGE,
-} from '@n8n/frontend-module-promotions';
-import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
-
-const PromotionSettingsRows = defineAsyncComponent(loadPromotionSettingsRows);
 
 const router = useRouter();
 const rootStore = useRootStore();
@@ -49,13 +43,18 @@ const usersStore = useUsersStore();
 const i18n = useI18n();
 const { showToast, showError } = useToast();
 const pageRedirectionHelper = usePageRedirectionHelper();
-const { isEnabled: isPromotionsEnabled } = usePromotionsEnabled();
 const posthogStore = usePostHog();
 const { canManagePolicies: canManageTypePolicies, entryRouteName: typePoliciesRouteName } =
 	usePolicyAdminAccess();
+const { canReadExecutionLimits, entryRouteName: executionLimitsRouteName } =
+	useExecutionLimitsAccess();
 
 function openTypePolicies() {
 	void router.push({ name: typePoliciesRouteName.value });
+}
+
+function openExecutionLimits() {
+	void router.push({ name: executionLimitsRouteName });
 }
 
 const isRateLimitSettingsEnabled = computed(() =>
@@ -452,12 +451,35 @@ const sharingCountText = computed(() => {
 		</N8nSettingsSection>
 
 		<N8nSettingsSection
-			v-if="isPromotionsEnabled"
-			:title="i18n.baseText('settings.promotions.reviews.title')"
-			:description="i18n.baseText('settings.promotions.reviews.description')"
-			data-test-id="security-promotion-reviews-section"
+			v-if="canReadExecutionLimits"
+			:title="i18n.baseText('settings.security.executionLimits.section')"
+			data-test-id="security-execution-limits-section"
 		>
-			<PromotionSettingsRows :settings="PROMOTION_REVIEW_SETTINGS_ON_POLICIES_PAGE" />
+			<N8nSettingsRowGroup>
+				<N8nSettingsRow
+					clickable
+					:title="i18n.baseText('settings.security.executionLimits.title')"
+					data-test-id="security-execution-limits-row"
+					data-attr="security-execution-limits-row"
+					@click="openExecutionLimits"
+				>
+					<template #info>
+						<N8nText bold>
+							{{ i18n.baseText('settings.security.executionLimits.title') }}
+							<N8nPreviewBadge
+								class="ml-4xs"
+								data-test-id="security-execution-limits-preview-badge"
+							/>
+						</N8nText>
+						<N8nText size="small" color="text-light">
+							{{ i18n.baseText('settings.security.executionLimits.description') }}
+						</N8nText>
+					</template>
+					<template #action>
+						<N8nSettingsRowConfigure :value="i18n.baseText('generic.configure')" />
+					</template>
+				</N8nSettingsRow>
+			</N8nSettingsRowGroup>
 		</N8nSettingsSection>
 
 		<ApiKeyRateLimitsSection v-if="isRateLimitSettingsEnabled" />

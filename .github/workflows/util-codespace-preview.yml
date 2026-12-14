@@ -47,6 +47,13 @@ on:
 
 permissions: {}
 
+concurrency:
+  # Never cancel a run in progress. Cancelling during `gh codespace create` leaves
+  # a box that nothing tracks and the org still pays for. Keyed on the PR, so the
+  # up, refresh and down runs for one PR happen one after another.
+  group: codespace-preview-${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+  cancel-in-progress: false
+
 jobs:
   preview:
     name: Preview instance
@@ -76,11 +83,6 @@ jobs:
           )
         )
       )
-    concurrency:
-      # Keep this at job level so unrelated labels cannot replace a pending preview.
-      # Do not cancel an active run: creation can leave a Codespace without a report.
-      group: codespace-preview-${{ github.event.pull_request.number || github.event.inputs.pr_number }}
-      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: codespaces
     timeout-minutes: 45
@@ -92,7 +94,7 @@ jobs:
         # A manual run has no base ref. It takes the branch picked in the
         # Run-workflow dropdown, which is where this file came from, so the
         # workflow and the scripts it runs stay from one commit.
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ github.event.pull_request.base.ref || github.ref_name }}
           persist-credentials: false

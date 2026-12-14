@@ -111,6 +111,7 @@ export type SearchWorkflowsParams = {
 	sortBy?: SearchWorkflowsSortBy;
 	folderId?: string;
 	includeSubfolders?: boolean;
+	availableInMCP?: boolean;
 };
 
 export type SearchWorkflowsItem = {
@@ -194,11 +195,12 @@ export type UserConnectedToMCPEventPayload = {
 	/** Status the server answered a failed handshake with; unset on success. */
 	http_status?: number;
 	'$feature/140_mcp_empty_preferences_note'?: string;
+	'$feature/166_minified_mcp_server_instructions'?: string;
 	error?: string;
 };
 
 export type ExecuteWorkflowsInputMeta = {
-	type?: 'webhook' | 'chat' | 'form';
+	type?: 'webhook' | 'chat' | 'form' | 'workflowInputs';
 	parameter_count?: number;
 	triggerNodeName?: string;
 };

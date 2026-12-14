@@ -73,6 +73,10 @@ const agentConfigurationTelemetry = {
 		'n8n_episodic',
 		'n8n_observational_episodic',
 	]),
+	collection_count: z
+		.number()
+		.optional()
+		.describe('Knowledge collections that the agent uses. Absent when collections are off.'),
 };
 
 // Captured before the write, so a change to a live agent reports 'production'.
@@ -197,6 +201,34 @@ const agentKnowledgeModification = {
 };
 
 /**
+ * Aggregate Skill version-pin state of the Agent draft at event time. Counts
+ * draft references in `agent_skill_dependency` only — never automatic pins in
+ * saved Agent versions (`agent_version_skill_dependency`). Always reports zero
+ * counts after CONTEXT-645; absent on rows before CONTEXT-645 or when metadata
+ * lookup failed.
+ */
+const agentDraftSkillPinState = {
+	draft_skill_count: z
+		.number()
+		.optional()
+		.describe(
+			'Total Skills attached to the Agent draft, including 0. Absent on rows before CONTEXT-645.',
+		),
+	draft_pinned_skill_count: z
+		.number()
+		.optional()
+		.describe(
+			'Attached draft Skills pinned to a specific saved Skill version, including 0. Excludes automatic pins in saved Agent versions. Absent on rows before CONTEXT-645.',
+		),
+	draft_outdated_pinned_skill_count: z
+		.number()
+		.optional()
+		.describe(
+			'Attached draft Skills pinned to a version older than the Skill latest saved version at event time, including 0. Absent on rows before CONTEXT-645.',
+		),
+};
+
+/**
  * Shared by the six creation and modification events, which differ only in
  * which surface wrote and whether the write was the agent's first — so they
  * union into one picture of every agent write. `event_version` is per-event.
@@ -204,6 +236,7 @@ const agentKnowledgeModification = {
 const agentWrite = {
 	...agentActorIdentity,
 	...agentCapabilityProfile,
+	...agentDraftSkillPinState,
 	changed_parts: z
 		.array(agentConfigPart)
 		.describe(
@@ -252,6 +285,7 @@ const goalBasedFlagProperties = {
 const agentPublish = {
 	...agentActorIdentity,
 	...agentCapabilityProfile,
+	...agentDraftSkillPinState,
 	trigger: agentPublishTrigger,
 	version_id: z.string().describe('AgentHistory versionId that became active'),
 	knowledge_file_count: z
@@ -269,7 +303,12 @@ const agentPublish = {
 };
 
 /** Upload checks that the editor makes before it sends the files. */
-const knowledgeUploadClientFailureReason = z.enum(['file_size', 'too_many_files', 'total_limit']);
+const knowledgeUploadClientFailureReason = z.enum([
+	'file_type',
+	'file_size',
+	'too_many_files',
+	'total_limit',
+]);
 
 /** Upload checks that the server makes. `unknown` covers every other error. */
 const knowledgeUploadServerFailureReason = z.enum([
@@ -282,6 +321,36 @@ const knowledgeUploadServerFailureReason = z.enum([
 	'invalid_file_name',
 	'unknown',
 ]);
+
+const knowledgeCollectionSource = z
+	.enum(['settings', 'agent'])
+	.describe('settings: the collections page. agent: the knowledge tab of an agent.');
+
+const knowledgeCollectionLinkProperties = z.object({
+	agent_id: z.string(),
+	collection_id: z.string(),
+	project_id: z.string(),
+	user_id: z.string(),
+	agent_published: z.boolean().describe('The agent has a published version'),
+	collection_agent_count: z
+		.number()
+		.describe('Agents that use the collection after the change, without archived agents'),
+	agent_collection_count: z.number().describe('Collections that the agent uses after the change'),
+	collection_file_count: z.number().describe('Files in the collection'),
+});
+
+const knowledgeUploadedFile = z.object({
+	mime_type: z.string().describe('MIME type that the browser sent with the file'),
+	content_hash: z
+		.string()
+		.optional()
+		.describe(
+			'Keyed hash of the original uploaded bytes, independent of the file name. The key is different for each instance, so the same file produces the same code only in one instance. Omitted if the telemetry hash could not be computed.',
+		),
+	size_bytes: z
+		.number()
+		.describe('Size of the original file, not of the stored text extracted from a PDF'),
+});
 
 export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	AGENT_TEAMS_SETUP_STEP: {
@@ -398,6 +467,53 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			tool_name: z.string().optional().describe('The tool that the feedback is about'),
 		}),
 	},
+	AGENT_SKILL_VERSION_CHANGED: {
+		name: 'Agent skill version changed',
+		description:
+			"An Agent draft changed how one attached Skill selects its version: pinned a version, changed a pin to another version, or returned to following the latest version. Fires once per affected Skill after the database transaction commits. Failed and unchanged requests emit nothing. Automatic pins in saved Agent versions emit nothing. Filter `origin = 'explicit'` to count deliberate version selection separately from `agent_restore` (restoring an Agent version) and `skill_edit_unpin` (automatic unpin when editing a Skill pinned to latest). Payloads contain IDs, enums, booleans, and version numbers only — never Skill names, instructions, or file contents.",
+		properties: z.object({
+			...agentActorIdentity,
+			skill_id: z.string().describe('Attached Skill ID. Never a Skill name or content.'),
+			action: z
+				.enum(['pin', 'change_pin', 'use_latest'])
+				.describe(
+					'`pin`: set a version pin on a Skill that followed latest or was attached with a pin. `change_pin`: switched from one pinned version to another. `use_latest`: removed a pin to follow the latest version.',
+				),
+			origin: z
+				.enum(['explicit', 'agent_restore', 'skill_edit_unpin'])
+				.describe(
+					'`explicit`: deliberate draft config update. `agent_restore`: pin created or changed by restoring an Agent version. `skill_edit_unpin`: automatic unpin when editing a Skill that was pinned to its latest version.',
+				),
+			surface: z
+				.enum(['user', 'builder', 'mcp'])
+				.describe(
+					'Actor surface that persisted the change: editor/API user, Instance AI builder, or MCP client.',
+				),
+			previous_selection: z
+				.enum(['latest', 'pinned', 'unattached'])
+				.describe(
+					'Selection state before the change. `unattached` means the Skill was attached directly with a pin.',
+				),
+			selection: z.enum(['latest', 'pinned']).describe('Selection state after the change.'),
+			previous_version: z
+				.number()
+				.optional()
+				.describe(
+					'Skill version number the draft ran before the change. Absent when `previous_selection` is `unattached`.',
+				),
+			selected_version: z
+				.number()
+				.describe('Skill version number the draft runs after the change.'),
+			latest_version: z
+				.number()
+				.describe('Latest saved version number of the Skill when the change committed.'),
+			is_older_than_latest: z
+				.boolean()
+				.describe(
+					'True when the draft is now pinned to a version older than `latest_version`. Always false for `use_latest`.',
+				),
+		}),
+	},
 	AGENT_RAN_SKILL_WORKFLOW: {
 		name: 'Agent ran skill workflow',
 		description:
@@ -468,6 +584,20 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.number()
 				.describe(
 					'Vector store searches that failed. Each one also counts in vector_store_search_count',
+				),
+			collection_file_find_count: z
+				.number()
+				.describe('find_file calls that returned at least one collection file'),
+			collection_file_search_count: z
+				.number()
+				.describe('search_text calls that returned at least one match in a collection file'),
+			collection_file_read_count: z
+				.number()
+				.describe('Successful read_file calls that read a collection file'),
+			collection_file_failed_count: z
+				.number()
+				.describe(
+					'Failed knowledge file tool calls that targeted only collection files. A search limited to a collection by its bare name does not count. Each one also counts in file_failed_count',
 				),
 			file_age_days_min: z
 				.number()
@@ -1059,6 +1189,15 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			agent_id: optionalAgentId,
 		}),
 	},
+	USER_CREATED_GUARDRAIL_CHECK_WORKFLOW: {
+		name: 'User created guardrail check workflow',
+		description:
+			'The user created a new workflow from the Check workflow dropdown of a workflow guardrail. Fires after the workflow is created and selected. Failed creations send nothing.',
+		properties: z.object({
+			agent_id: optionalAgentId,
+			workflow_id: z.string().describe('The new workflow'),
+		}),
+	},
 	USER_CLICKED_AGENTS_TAB: {
 		name: 'User clicked agents tab',
 		description:
@@ -1161,9 +1300,11 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			agent_id: z.string(),
 			source: z
-				.enum(['icon', 'primary'])
+				.enum(['icon', 'primary', 'schedule', 'schedule_modal', 'schedule_rerun'])
 				.optional()
-				.describe('The button that opened the preview. Omit this for non-button openings.'),
+				.describe(
+					'The button that opened the preview. schedule: the Test action of a schedule in the agent config. schedule_modal: Preview in the schedule modal. schedule_rerun: Run again in a schedule test session. Omit this for non-button openings.',
+				),
 		}),
 	},
 	USER_REVERTED_CHANGES_ON_AGENT: {
@@ -1230,20 +1371,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			user_id: z.string(),
 			file_count: z.number(),
 			total_bytes: z.number().describe('Sum of size_bytes for all files in the upload'),
-			files: z.array(
-				z.object({
-					mime_type: z.string().describe('MIME type that the browser sent with the file'),
-					content_hash: z
-						.string()
-						.optional()
-						.describe(
-							'Keyed hash of the original uploaded bytes, independent of the file name. The key is different for each instance, so the same file produces the same code only in one instance. Omitted if the telemetry hash could not be computed.',
-						),
-					size_bytes: z
-						.number()
-						.describe('Size of the original file, not of the stored text extracted from a PDF'),
-				}),
-			),
+			files: z.array(knowledgeUploadedFile),
 		}),
 	},
 	USER_OPENED_AGENT_KNOWLEDGE_TAB: {
@@ -1269,7 +1397,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_FAILED_AGENT_KNOWLEDGE_UPLOAD: {
 		name: 'User failed agent knowledge upload',
 		description:
-			'A file upload to the knowledge of an agent was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and sent no files. When only some chosen files are too large, the editor reports a client file_size failure and still uploads the other files, so the same upload can also send "User uploaded agent knowledge files".',
+			'A file upload to the knowledge of an agent was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and sent no files. When only some chosen files have a type that is not allowed or are too large, the editor reports a client file_type or file_size failure, one event for each reason, and still uploads the other files, so the same upload can also send "User uploaded agent knowledge files".',
 		properties: z.discriminatedUnion('stage', [
 			z.object({
 				stage: z.literal('client'),
@@ -1300,6 +1428,110 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			agent_id: z.string(),
 			project_id: z.string(),
 			user_id: z.string(),
+		}),
+	},
+	USER_VIEWED_KNOWLEDGE_COLLECTIONS: {
+		name: 'User viewed knowledge collections',
+		description: 'The user opened the list of knowledge collections and it loaded.',
+		properties: z.object({
+			collection_count: z.number().describe('Collections in the loaded list'),
+			push_ref: pushRef,
+		}),
+	},
+	USER_STARTED_CREATING_KNOWLEDGE_COLLECTION: {
+		name: 'User started creating knowledge collection',
+		description: 'The user opened the form to create a knowledge collection.',
+		properties: z.object({
+			source: knowledgeCollectionSource,
+			agent_id: z.string().optional().describe('Only for source agent'),
+			push_ref: pushRef,
+		}),
+	},
+	USER_CREATED_KNOWLEDGE_COLLECTION: {
+		name: 'User created knowledge collection',
+		description:
+			'The user created a knowledge collection. Sent after the server saves it. Adding it to an agent is a separate event.',
+		properties: z.object({
+			collection_id: z.string(),
+			project_id: z.string(),
+			source: knowledgeCollectionSource,
+			agent_id: z.string().optional().describe('Only for source agent'),
+			push_ref: pushRef,
+		}),
+	},
+	USER_ADDED_KNOWLEDGE_COLLECTION_TO_AGENT: {
+		name: 'User added knowledge collection to agent',
+		description: 'The user added a knowledge collection to an agent.',
+		properties: knowledgeCollectionLinkProperties,
+	},
+	USER_REMOVED_KNOWLEDGE_COLLECTION_FROM_AGENT: {
+		name: 'User removed knowledge collection from agent',
+		description: 'The user removed a knowledge collection from an agent.',
+		properties: knowledgeCollectionLinkProperties,
+	},
+	USER_UPLOADED_KNOWLEDGE_COLLECTION_FILES: {
+		name: 'User uploaded knowledge collection files',
+		description:
+			'The user stored one or more files in a knowledge collection. Fires once for each upload request that stored all of its files. The editor sends one request for each file. A failed upload sends "User failed knowledge collection upload" instead.',
+		properties: z.object({
+			collection_id: z.string(),
+			project_id: z.string(),
+			user_id: z.string(),
+			file_count: z.number(),
+			total_bytes: z.number().describe('Sum of size_bytes for all files in the upload'),
+			files: z.array(knowledgeUploadedFile),
+		}),
+	},
+	USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD: {
+		name: 'User failed knowledge collection upload',
+		description:
+			'A file upload to a knowledge collection was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and stored no files. When only some chosen files have a type that is not allowed or are too large, the editor reports a client file_type or file_size failure, one event for each reason, and still uploads the other files, so the same upload can also send "User uploaded knowledge collection files".',
+		properties: z.discriminatedUnion('stage', [
+			z.object({
+				stage: z.literal('client'),
+				collection_id: z.string(),
+				file_count: z.number().describe('Files rejected by the check'),
+				reason: knowledgeUploadClientFailureReason,
+				push_ref: pushRef,
+			}),
+			z.object({
+				stage: z.literal('server'),
+				collection_id: z.string(),
+				project_id: z.string(),
+				user_id: z.string(),
+				file_count: z
+					.number()
+					.describe(
+						'Files that the server received in the rejected request. The server stores none of them. When the server rejects a file while it reads the request, the count does not include that file or any file after it.',
+					),
+				reason: knowledgeUploadServerFailureReason,
+			}),
+		]),
+	},
+	USER_FAILED_SAVING_KNOWLEDGE_COLLECTION: {
+		name: 'User failed saving knowledge collection',
+		description:
+			'The server rejected a create or an update of a knowledge collection. name_exists: another collection in the project has the name. Not sent for a missing collection, a disabled feature or a missing permission.',
+		properties: z.object({
+			action: z.enum(['create', 'update']),
+			reason: z.enum(['name_exists', 'unknown']),
+			project_id: z.string(),
+			user_id: z.string(),
+		}),
+	},
+	USER_OPENED_KNOWLEDGE_FILE: {
+		name: 'User opened knowledge file',
+		description:
+			'The text of a knowledge file showed in the file viewer, from the knowledge tab of an agent or from the page of a collection. Sent once each time the viewer opens, when the text first loads. Not sent when the text does not load.',
+		properties: z.object({
+			source: z
+				.enum(['agent', 'collection'])
+				.describe('agent: a file of one agent. collection: a file of a collection.'),
+			file_type: z.enum(['csv', 'markdown', 'pdf', 'txt', 'other']),
+			truncated: z
+				.boolean()
+				.describe('The file has more text than the viewer shows, so it shows only the first part'),
+			push_ref: pushRef,
 		}),
 	},
 	USER_STARTED_AGENT_CHANNEL_SETUP: {

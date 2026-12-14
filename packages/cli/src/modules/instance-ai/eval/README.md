@@ -110,6 +110,56 @@ The lookup still checks that the user can use the stored credential in the proje
 It does not decrypt the placeholder credential or contact the model provider.
 Production sessions continue to use live model catalogs.
 
+## Simulated services — the `sim` option
+
+`POST /eval/execute-with-llm-mock/:workflowId` takes an optional `sim` object
+(the eval CLI's `--mocking sim`). With it, the AI Gym answers the run's
+requests to the services it has data for. Everything else is a plain mock run:
+the same hints, pin data, Data Tables, wire server and LLM mock.
+
+The AI Gym is the `@n8n/ai-gym` package. It runs in this process
+(`sim-gym.ts`) and loads on the first sim call. n8n does not depend on the
+package yet: the eval deployment installs it next to n8n's other packages. The
+eval CLI creates, seeds and reads a run's gym tenant through
+`POST /eval/sim-admin`, which passes one request to the gym's admin API.
+
+What `sim` changes in the run:
+
+- The run uses the caller's node parameters, and the credentials that the
+  run's tenant issued. The run stores those credentials in the workflow's
+  project and deletes them afterwards, so credential ids, OAuth2 refresh and
+  permission checks work as in production.
+- The LLM mock (`evalLlmMockHandler`, asked before credential auth) answers
+  every request except one for a host in `simHosts`. That request goes on to
+  credential auth.
+- The run has a request guard (`sim-request-guard.ts`, set as
+  `nodeRequestGuard`). Core asks it just before it sends a node request, after
+  auth and signing. The guard sends the request with n8n's own HTTP client and
+  the options the node used, inside the run's tenant (`tenant.run`). The tenant
+  answers it in this process, before a connection opens, so the request is the
+  one that production sends. The guard refuses any other host, and the result
+  reports that host as `SIM NOT COVERED`. A sub-workflow of the run keeps the
+  guard.
+- The caller can give the start node and its items (`startNodeName`,
+  `triggerItems`), so the trigger carries the ids of the seeded records.
+- A polling trigger polls as a published workflow does (`trigger` mode).
+  `POST /eval/poll-with-sim/:workflowId` runs its first poll and returns the
+  workflow's static data. The caller adds the records that arrive, then passes
+  that state as `sim.pollState`: the trigger polls again before the run, its
+  output starts the run, and its poll time is the trigger's first entry in
+  `runTimes`. An error the poll itself throws comes back without the
+  `FRAMEWORK ISSUE:` prefix: it is the poll's result. It can be the built
+  workflow's error or a refusal of the simulated service, and the poll adds
+  no separate `SIM NOT COVERED` warning.
+
+A node that sends no HTTP request (a database node, an MCP node, a chain whose
+model the wire server cannot stand in for) gets the same treatment as in a
+mock run.
+
+If the instance stops while a run lasts, the run's credentials stay behind. Their
+names start with `[eval-sim]` and they hold simulator secrets only. Delete them,
+or recreate the eval instance.
+
 ## The rule
 
 `__schema__` describes a node's **output**, not the service's wire format —

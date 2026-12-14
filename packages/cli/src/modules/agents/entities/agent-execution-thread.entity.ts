@@ -25,7 +25,12 @@ export class AgentExecutionThread extends WithTimestampsAndStringId {
 	taskStop: StoredAgentTaskStop | null;
 
 	/** A test chat: every turn and resume is a test run, also after a restart. */
-	@Column({ name: 'isTestChat', type: 'boolean', default: false })
+	@Column({
+		name: 'isTestChat',
+		type: 'boolean',
+		default: false,
+		comment: 'True for a test chat: its tool calls go to a simulation, not to real services.',
+	})
 	testChat: boolean;
 
 	@ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
@@ -112,6 +117,20 @@ export class AgentExecutionThread extends WithTimestampsAndStringId {
 		comment: 'Published agent_history version that supplied the task snapshot',
 	})
 	taskVersionId: string | null;
+
+	/**
+	 * Draft task that this Preview session tests. A schedule test runs once, so
+	 * the session takes no further messages. Not an FK: the test stays read-only
+	 * after the task is deleted.
+	 */
+	@Column({
+		type: 'varchar',
+		length: AGENT_TASK_ID_MAX_LENGTH,
+		nullable: true,
+		comment:
+			'Task that this Preview session tests. The session takes no further messages. Not an FK: the test stays read-only after the task is deleted',
+	})
+	testTaskId: string | null;
 
 	/** Stable, project-scoped incrementing counter assigned at creation. */
 	@Column({ type: 'int', default: 0 })

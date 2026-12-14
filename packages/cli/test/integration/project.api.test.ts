@@ -16,6 +16,7 @@ import type { Project } from '@n8n/db';
 import {
 	FolderRepository,
 	GLOBAL_ADMIN_ROLE,
+	GLOBAL_AGENT_ROLE,
 	ProjectRelationRepository,
 	ProjectRepository,
 	RoleMappingRuleRepository,
@@ -323,7 +324,7 @@ describe('GET /projects/sharing-candidates', () => {
 			agentsConfig.serviceAccountsEnabled = true;
 			const [owner, serviceAccount] = await Promise.all([
 				createOwner(),
-				createServiceAccountWithProject(),
+				createServiceAccountWithProject(GLOBAL_AGENT_ROLE),
 			]);
 			const team = await createTeamProject(undefined, owner);
 			const [ownerPersonal, serviceAccountPersonal] = await Promise.all([
@@ -411,7 +412,7 @@ describe('GET /projects account kind', () => {
 		agentsConfig.serviceAccountsEnabled = true;
 		const [owner, serviceAccount] = await Promise.all([
 			createOwner(),
-			createServiceAccountWithProject(),
+			createServiceAccountWithProject(GLOBAL_AGENT_ROLE),
 		]);
 		const team = await createTeamProject();
 		const [ownerPersonal, serviceAccountPersonal] = await Promise.all([
@@ -2047,6 +2048,120 @@ describe('DELETE /project/:projectId', () => {
 			// ASSERT
 			//
 			.expect(404);
+	});
+
+	describe('move permissions on a transfer', () => {
+		const projectAdminScopesWithout = (scope: Scope) =>
+			getRoleScopes('project:admin').filter((s) => s !== scope);
+
+		const setUpTransfer = async ({
+			sourceScopes = getRoleScopes('project:admin'),
+			targetScopes = getRoleScopes('project:admin'),
+		}: { sourceScopes?: Scope[]; targetScopes?: Scope[] } = {}) => {
+			const member = await createMember();
+			const projectToBeDeleted = await createTeamProject();
+			const targetProject = await createTeamProject();
+			await linkWithCustomProjectScopes(member, projectToBeDeleted, sourceScopes);
+			await linkWithCustomProjectScopes(member, targetProject, targetScopes);
+
+			const ownedWorkflow = await createWorkflow({}, projectToBeDeleted);
+			const ownedCredential = await saveCredential(randomCredentialPayload(), {
+				project: projectToBeDeleted,
+				role: 'credential:owner',
+			});
+			const folder = await createFolder(projectToBeDeleted, { name: 'folder1' });
+
+			return { member, projectToBeDeleted, targetProject, ownedWorkflow, ownedCredential, folder };
+		};
+
+		const expectNothingMoved = async ({
+			projectToBeDeleted,
+			ownedWorkflow,
+			ownedCredential,
+			folder,
+		}: Awaited<ReturnType<typeof setUpTransfer>>) => {
+			await expect(findProject(projectToBeDeleted.id)).resolves.toBeDefined();
+			await expect(
+				Container.get(SharedWorkflowRepository).findOneByOrFail({
+					workflowId: ownedWorkflow.id,
+					projectId: projectToBeDeleted.id,
+					role: 'workflow:owner',
+				}),
+			).resolves.toBeDefined();
+			await expect(
+				Container.get(SharedCredentialsRepository).findOneByOrFail({
+					credentialsId: ownedCredential.id,
+					projectId: projectToBeDeleted.id,
+					role: 'credential:owner',
+				}),
+			).resolves.toBeDefined();
+			await expect(
+				Container.get(FolderRepository).findOneByOrFail({
+					id: folder.id,
+					homeProject: { id: projectToBeDeleted.id },
+				}),
+			).resolves.toBeDefined();
+		};
+
+		test('moves everything when the user can move every workflow and credential', async () => {
+			const setup = await setUpTransfer();
+
+			await testServer
+				.authAgentFor(setup.member)
+				.delete(`/projects/${setup.projectToBeDeleted.id}`)
+				.query({ transferId: setup.targetProject.id })
+				.expect(200);
+
+			await expect(
+				Container.get(SharedWorkflowRepository).findOneByOrFail({
+					workflowId: setup.ownedWorkflow.id,
+					projectId: setup.targetProject.id,
+					role: 'workflow:owner',
+				}),
+			).resolves.toBeDefined();
+		});
+
+		test('refuses the transfer when the user cannot move workflows', async () => {
+			const setup = await setUpTransfer({
+				sourceScopes: projectAdminScopesWithout('workflow:move'),
+			});
+
+			await testServer
+				.authAgentFor(setup.member)
+				.delete(`/projects/${setup.projectToBeDeleted.id}`)
+				.query({ transferId: setup.targetProject.id })
+				.expect(403);
+
+			await expectNothingMoved(setup);
+		});
+
+		test('refuses the transfer when the user cannot move credentials', async () => {
+			const setup = await setUpTransfer({
+				sourceScopes: projectAdminScopesWithout('credential:move'),
+			});
+
+			await testServer
+				.authAgentFor(setup.member)
+				.delete(`/projects/${setup.projectToBeDeleted.id}`)
+				.query({ transferId: setup.targetProject.id })
+				.expect(403);
+
+			await expectNothingMoved(setup);
+		});
+
+		test('refuses the transfer when the user cannot create folders in the target project', async () => {
+			const setup = await setUpTransfer({
+				targetScopes: projectAdminScopesWithout('folder:create'),
+			});
+
+			await testServer
+				.authAgentFor(setup.member)
+				.delete(`/projects/${setup.projectToBeDeleted.id}`)
+				.query({ transferId: setup.targetProject.id })
+				.expect(404);
+
+			await expectNothingMoved(setup);
+		});
 	});
 
 	test('migrates folders, workflows and credentials to another project if `migrateToProject` is passed', async () => {

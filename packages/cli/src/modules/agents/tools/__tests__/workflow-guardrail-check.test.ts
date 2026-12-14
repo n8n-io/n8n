@@ -105,10 +105,27 @@ describe('createWorkflowGuardrailCheck', () => {
 			toolName: 'read_file',
 			input: { note: 'check me' },
 			guardrailName: 'My check',
+			stage: 'before',
 		});
 		expect(runContext.timeoutMs).toBe(30_000);
 		expect(result.tripwireTriggered).toBe(false);
 		expect(result.executionFailed).toBeUndefined();
+	});
+
+	it('sends the tool result and the after stage when the check runs after the call', async () => {
+		const loader = loaderWith(workflow);
+		executeResult({ data: { 'Decision Node': [{ tripwireTriggered: false }] } });
+
+		const check = createWorkflowGuardrailCheck(guardrail, contextWith(loader));
+		await check(toolCall.toolName, { text: 'tool result' }, 'after');
+
+		const inputArg = vi.mocked(executeWorkflow).mock.calls[0][2];
+		expect(inputArg).toEqual({
+			toolName: 'read_file',
+			input: { text: 'tool result' },
+			guardrailName: 'My check',
+			stage: 'after',
+		});
 	});
 
 	it('marks the check execution with the guarded agent, for the re-entry guard', async () => {
@@ -171,6 +188,40 @@ describe('createWorkflowGuardrailCheck', () => {
 			{ workflowId: 'wf-check', workflowName: 'wf-check' },
 			{ usePublishedVersion: true },
 		);
+	});
+
+	it.each(['allowToolCall', 'allowtoolcall'])(
+		'stops the call when any output item sets %s to false',
+		async (field) => {
+			const loader = loaderWith(workflow);
+			executeResult({ data: { 'Decision Node': [{ ok: true }, { [field]: false }] } });
+
+			const check = createWorkflowGuardrailCheck(guardrail, contextWith(loader));
+			const result = await check(toolCall.toolName, toolCall.input);
+
+			expect(result.tripwireTriggered).toBe(true);
+			expect(result.executionFailed).toBeUndefined();
+		},
+	);
+
+	it('lets the call through when allowToolCall is not false', async () => {
+		const loader = loaderWith(workflow);
+		executeResult({
+			data: {
+				'Decision Node': [
+					{ allowToolCall: true },
+					{ allowToolCall: 'false' },
+					{ blockToolCall: true },
+					{ reason: 'ok' },
+				],
+			},
+		});
+
+		const check = createWorkflowGuardrailCheck(guardrail, contextWith(loader));
+		const result = await check(toolCall.toolName, toolCall.input);
+
+		expect(result.tripwireTriggered).toBe(false);
+		expect(result.executionFailed).toBeUndefined();
 	});
 
 	it('reports a tripwire when any output item sets tripwireTriggered', async () => {
@@ -242,6 +293,7 @@ describe('createWorkflowGuardrailCheck', () => {
 			toolName: 'read_file',
 			description: 'My check',
 			toolInput: { note: 'check me' },
+			stage: 'before',
 			requestedAt: expect.any(String),
 		});
 		expect(result.tripwireTriggered).toBe(false);

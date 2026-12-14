@@ -5,6 +5,8 @@ import type { TabOptions } from '@n8n/design-system';
  * the current project id at render time by the shell's `processDynamicTab`.
  */
 export type DynamicTabOptions = TabOptions<string> & {
+	/** Show a Preview badge after the tab label. */
+	hasPreviewBadge?: boolean;
 	dynamicRoute?: {
 		name: string;
 		includeProjectId?: boolean;

@@ -40,7 +40,7 @@ describe('SelfHealingConfigurationSnapshotTask', () => {
 		expect(event.getValidationError(properties)).toBeNull();
 	});
 
-	it('sends zero counts for an instance without configurations', async () => {
+	it('sends nothing for an instance without configurations', async () => {
 		configurations.getAdoptionCounts.mockResolvedValue({
 			configurationCount: 0,
 			enabledProjectCount: 0,
@@ -52,14 +52,31 @@ describe('SelfHealingConfigurationSnapshotTask', () => {
 
 		await task.run(new AbortController().signal);
 
-		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(event, {
-			configuration_count: 0,
+		expect(telemetry.track).not.toHaveBeenCalled();
+	});
+
+	it('sends counts when configurations exist even if none are enabled', async () => {
+		configurations.getAdoptionCounts.mockResolvedValue({
+			configurationCount: 2,
+			enabledProjectCount: 0,
+			allScopeCount: 0,
+			selectedScopeCount: 0,
+			watchedWorkflowCount: 0,
+			includeSubWorkflowsCount: 0,
+		});
+
+		await task.run(new AbortController().signal);
+
+		const properties = {
+			configuration_count: 2,
 			enabled_project_count: 0,
 			all_scope_count: 0,
 			selected_scope_count: 0,
 			watched_workflow_count: 0,
 			include_sub_workflows_count: 0,
-		});
+		};
+		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(event, properties);
+		expect(event.getValidationError(properties)).toBeNull();
 	});
 
 	it('sends nothing when the run is aborted while it reads the counts', async () => {

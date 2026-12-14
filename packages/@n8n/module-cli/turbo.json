@@ -1,0 +1,37 @@
+{
+	"extends": ["//"],
+	// The tests read the files that the scaffolder edits in other packages, and the frontend module
+	// preset. Turbo hashes only this package by default, so a change to one of these files alone would
+	// replay a cached result. Keep this list in step with `registrationFiles`,
+	// `backendRegistrationFiles` and `PRESET_DIR` in `src/`.
+	"tasks": {
+		"test": {
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/packages/frontend/@n8n/frontend-vite-config/index.ts",
+				"$TURBO_ROOT$/packages/frontend/@n8n/frontend-vite-config/module.ts",
+				"$TURBO_ROOT$/packages/frontend/@n8n/frontend-vite-config/package.json",
+				"$TURBO_ROOT$/packages/frontend/editor-ui/package.json",
+				"$TURBO_ROOT$/packages/frontend/editor-ui/tsconfig.json",
+				"$TURBO_ROOT$/packages/frontend/editor-ui/src/app/modules.manifest.ts",
+				"$TURBO_ROOT$/packages/cli/package.json",
+				"$TURBO_ROOT$/packages/cli/src/modules/modules.manifest.ts",
+				"$TURBO_ROOT$/packages/@n8n/backend-common/src/modules/modules.config.ts"
+			]
+		},
+		"test:unit": {
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/packages/frontend/@n8n/frontend-vite-config/index.ts",
+				"$TURBO_ROOT$/packages/frontend/@n8n/frontend-vite-config/module.ts",
+				"$TURBO_ROOT$/packages/frontend/@n8n/frontend-vite-config/package.json",
+				"$TURBO_ROOT$/packages/frontend/editor-ui/package.json",
+				"$TURBO_ROOT$/packages/frontend/editor-ui/tsconfig.json",
+				"$TURBO_ROOT$/packages/frontend/editor-ui/src/app/modules.manifest.ts",
+				"$TURBO_ROOT$/packages/cli/package.json",
+				"$TURBO_ROOT$/packages/cli/src/modules/modules.manifest.ts",
+				"$TURBO_ROOT$/packages/@n8n/backend-common/src/modules/modules.config.ts"
+			]
+		}
+	}
+}

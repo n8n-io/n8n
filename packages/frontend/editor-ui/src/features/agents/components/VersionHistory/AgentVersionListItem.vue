@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { AgentVersionListItemDto } from '@n8n/api-types';
-import type { UserAction } from '@n8n/design-system';
-import { N8nActionToggle, N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
+import type { ActionDropdownItem, UserAction } from '@n8n/design-system';
+import { N8nActionDropdown, N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
 import type { IUser } from 'n8n-workflow';
 import { useI18n } from '@n8n/i18n';
 import AgentVersionStatusIndicator from './AgentVersionStatusIndicator.vue';
@@ -61,6 +61,17 @@ const statusTooltip = computed(() => {
 	})}`;
 });
 
+const dropdownItems = computed<Array<ActionDropdownItem<string>>>(() =>
+	props.actions.map((action) => ({
+		id: action.value,
+		label: action.label,
+		disabled: action.disabled,
+		divided: action.divided,
+		tooltip: action.tooltip,
+		trailingIcon: action.type === 'external-link' ? 'external-link' : undefined,
+	})),
+);
+
 function onAction(value: string) {
 	emit('action', {
 		action: value as AgentVersionAction,
@@ -111,26 +122,27 @@ function onAction(value: string) {
 			</div>
 		</div>
 
-		<N8nActionToggle
-			v-if="actions.length > 0"
+		<span
+			v-if="dropdownItems.length > 0"
 			:class="$style.actions"
-			:actions="actions"
-			placement="bottom-end"
 			data-test-id="agent-version-history-item-actions"
-			@action="onAction"
 			@click.stop
 		>
-			<N8nIconButton
-				icon="ellipsis-12"
-				variant="ghost"
-				size="small"
-				:aria-label="
-					i18n.baseText('agents.versionHistory.item.actions.label', {
-						interpolate: { version: versionLabel },
-					})
-				"
-			/>
-		</N8nActionToggle>
+			<N8nActionDropdown :items="dropdownItems" placement="bottom-end" @select="onAction">
+				<template #activator>
+					<N8nIconButton
+						icon="ellipsis-12"
+						variant="ghost"
+						size="small"
+						:aria-label="
+							i18n.baseText('agents.versionHistory.item.actions.label', {
+								interpolate: { version: versionLabel },
+							})
+						"
+					/>
+				</template>
+			</N8nActionDropdown>
+		</span>
 	</li>
 </template>
 

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { McpServerToolKind, McpServerToolResponse } from '@n8n/api-types';
 import { N8nIcon, N8nSpinner, N8nText, N8nTooltip, type IconName } from '@n8n/design-system';
-import { computed } from 'vue';
+import { capabilities, capabilityRegistry, componentRegistry } from '@n8n/frontend-module-sdk';
+import { computed, onMounted } from 'vue';
 
 // One tool chip inside a Capabilities chip row, matching AgentChipButton in the agent builder.
 const props = withDefaults(
@@ -33,6 +34,21 @@ const KIND_ICONS: Record<McpServerToolKind, IconName> = {
 };
 
 const icon = computed<IconName>(() => KIND_ICONS[props.tool.kind]);
+const NodeTypeIcon = computed(() => componentRegistry.get('node-type-icon'));
+const nodeTypeDescription = computed(() => {
+	const name = props.tool.nodeType;
+	if (!name) return null;
+	const types = capabilityRegistry.tryUse(capabilities.typeDescriptions);
+	return types?.nodeTypes().find((nodeType) => nodeType.name === name) ?? null;
+});
+
+onMounted(() => {
+	if (!props.tool.nodeType) return;
+	void capabilityRegistry
+		.tryUse(capabilities.typeDescriptions)
+		?.load()
+		.catch(() => undefined);
+});
 const hasWarning = computed(() => !props.drafting && props.warningReasons.length > 0);
 </script>
 
@@ -58,6 +74,12 @@ const hasWarning = computed(() => !props.drafting && props.warningReasons.length
 			>
 				<span :class="$style.iconWrapper">
 					<N8nSpinner v-if="drafting" size="small" data-test-id="mcp-tool-chip-drafting" />
+					<component
+						:is="NodeTypeIcon"
+						v-else-if="NodeTypeIcon && nodeTypeDescription"
+						:node-type="nodeTypeDescription"
+						:size="16"
+					/>
 					<N8nIcon v-else :icon="icon" :size="16" :class="$style.icon" />
 				</span>
 				<N8nText size="small" color="text-dark" :class="$style.text">
