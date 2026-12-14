@@ -3,12 +3,14 @@ import { computed, nextTick, ref, watch } from 'vue';
 import type {
 	InstanceAiConnectionUpdate,
 	InstanceAiModelApiFormat,
+	InstanceAiModelConnectionUpdate,
 	InstanceAiProviderConnection,
 	InstanceAiVerificationFailure,
 	InstanceAiVerificationResponse,
 } from '@n8n/api-types';
 import { hasCustomModelDefaults } from '@n8n/api-types';
 import {
+	N8nAlertDialog,
 	N8nBadge,
 	N8nButton,
 	N8nCallout,
@@ -42,6 +44,7 @@ import { useCredentialTypesLoad } from '@/features/credentials/composables/useCr
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { SANDBOX_PROVIDER_LABELS } from '../constants';
 import { useInstanceCredentialTest } from '../composables/useInstanceCredentialTest';
+import { useModelConnectionLabels } from '@/features/ai/instanceAi/composables/useModelConnectionLabels';
 import {
 	INSTANCE_AI_MODEL_PROVIDERS,
 	MODEL_CREDENTIAL_FORMS,
@@ -69,7 +72,18 @@ const ENV_DOCS_URL = 'https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n
 const SUCCESS_PAUSE_MS = TIME.SECOND * 1.5;
 const DEFAULT_MODEL_PROVIDER = INSTANCE_AI_MODEL_PROVIDERS[0]!;
 const DEFAULT_MODEL_NAME = INSTANCE_AI_CURATED_MODELS[DEFAULT_MODEL_PROVIDER.id][0] ?? '';
+const CONNECTION_NAME_MIN_LENGTH = 3;
+const CONNECTION_NAME_MAX_LENGTH = 128;
 type VerificationSuccess = Extract<InstanceAiVerificationResponse, { ok: true }>;
+/**
+ * What the model step does:
+ * - `first`: the form for the first connection.
+ * - `new`: the form for one more connection.
+ * - `edit`: the form of a saved connection.
+ * - `use`: one saved connection and its model, with no connection data.
+ * - `locked`: the connection comes from the environment.
+ */
+type ModelMode = 'first' | 'new' | 'edit' | 'model' | 'locked';
 const VERIFICATION_FAILURE_COPY: Record<InstanceAiVerificationFailure, BaseTextKey> = {
 	unauthorized: 'instanceAi.onboarding.verification.unauthorized',
 	forbidden: 'instanceAi.onboarding.verification.forbidden',
@@ -93,8 +107,17 @@ const props = withDefaults(
 		composeFastPath: boolean;
 		surface?: 'onboarding' | 'settings';
 		allowUnchanged?: boolean;
+		/** What the model step does. Without it, the step picks the mode from the saved state. */
+		modelMode?: 'new' | 'edit' | 'model';
+		/** The connection that the model step edits or sets as active. The default is the active connection. */
+		modelConnectionId?: string;
 	}>(),
-	{ surface: 'onboarding', allowUnchanged: false },
+	{
+		surface: 'onboarding',
+		allowUnchanged: false,
+		modelMode: undefined,
+		modelConnectionId: undefined,
+	},
 );
 
 const emit = defineEmits<{
@@ -112,6 +135,8 @@ const credentialTypesLoad = useCredentialTypesLoad();
 // The fields of a credential are node parameter inputs, which read a workflow document
 provideWorkflowDocumentStore();
 const { credentialTestError, testSavedCredential } = useInstanceCredentialTest();
+const { connectionLabel, connectionDescription, newConnectionName, isSupportedConnection } =
+	useModelConnectionLabels();
 
 const busy = ref(false);
 const failure = ref<InstanceAiVerificationFailure | null>(null);
@@ -130,7 +155,13 @@ const daytonaApiKey = ref('');
 const searchProvider = ref<InstanceAiSearchProvider | null>(null);
 const searchInput = ref('');
 const selectedExistingCredentialId = ref('');
-const hydratedModelProvider = ref<InstanceAiModelProvider | null>(null);
+const connectionName = ref('');
+/** The name that the form started with. A default name follows the provider until the user edits it. */
+const initialConnectionName = ref('');
+const connectionNameEdited = ref(false);
+/** The wizard has no list, so "Add another connection" changes the mode of the step. */
+const addsAnotherConnection = ref(false);
+const discardDialogOpen = ref(false);
 const baseline = ref('');
 let hydrationGeneration = 0;
 
@@ -152,6 +183,48 @@ const inlineCredentialForm = computed(() =>
 );
 
 const modelConnectionLocked = computed(() => store.settings?.envManaged?.model?.provider === true);
+const readOnly = computed(() => !store.canManageInstanceCredentials);
+const savedModelConnections = computed(() =>
+	store.instanceModelCredentials.filter(isSupportedConnection),
+);
+// The mode and its connection are set when the step opens. A save changes the saved state,
+// and the step must not change its mode while it closes.
+const activeModelMode = ref<ModelMode>('first');
+/** The saved connection that the step edits or sets as active. */
+const targetModelConnection = ref<InstanceAiProviderConnection>();
+const targetIsActive = ref(false);
+/** A connection was active when the step opened. */
+const hadActiveModelConnection = ref(false);
+
+function resolveModelMode(): void {
+	const active = savedModelConnections.value.find(
+		({ id }) => id === store.settings?.modelCredentialId,
+	);
+	const target = props.modelConnectionId
+		? savedModelConnections.value.find(({ id }) => id === props.modelConnectionId)
+		: active;
+	let mode: ModelMode;
+	if (modelConnectionLocked.value) mode = 'locked';
+	else if (props.modelMode === 'new') mode = 'new';
+	else if (!target) mode = 'first';
+	else if (props.modelMode) mode = props.modelMode;
+	else if (addsAnotherConnection.value) mode = 'new';
+	// A user without credential rights cannot read the connection data
+	else mode = readOnly.value ? 'model' : 'edit';
+	activeModelMode.value = mode;
+	// In the wizard, "Back to {name}" needs the active connection while the form is for a new one
+	targetModelConnection.value = mode === 'locked' || mode === 'first' ? undefined : target;
+	targetIsActive.value = target !== undefined && target.id === active?.id;
+	hadActiveModelConnection.value = active !== undefined;
+}
+const showConnectionName = computed(
+	() =>
+		props.step === 'model' && (activeModelMode.value === 'new' || activeModelMode.value === 'edit'),
+);
+const connectionNameValid = computed(() => {
+	const { length } = connectionName.value.trim();
+	return length >= CONNECTION_NAME_MIN_LENGTH && length <= CONNECTION_NAME_MAX_LENGTH;
+});
 const inlineCredentialFields = computed(() => {
 	const { fields, requiredFields = [] } = inlineCredentialForm.value ?? {};
 	return inlineCredential.credentialProperties.value.flatMap((field) => {
@@ -192,7 +265,6 @@ const showModelApiFormat = computed(
 	() =>
 		modelConfig.value.apiFormatHint !== undefined &&
 		!modelConnectionLocked.value &&
-		!selectedExistingCredentialId.value &&
 		!hasCustomModelDefaults(modelName.value),
 );
 // A hidden or environment-managed control leaves the choice out of the requests.
@@ -220,7 +292,6 @@ const modelOptions = computed(() =>
 );
 const sandboxEnvManaged = computed(() => store.settings?.sandboxEnvConfigured === true);
 const searchEnvManaged = computed(() => store.settings?.searchEnvConfigured === true);
-const readOnly = computed(() => !store.canManageInstanceCredentials);
 const isProxyDaytonaSelection = computed(
 	() =>
 		props.step === 'sandbox' &&
@@ -267,8 +338,11 @@ const compatibleCredentials = computed(() => {
 	);
 });
 
+// The model step has no select, so its connection can be the active connection
 const selectedExistingCredential = computed(() =>
-	compatibleCredentials.value.find(({ id }) => id === selectedExistingCredentialId.value),
+	(props.step === 'model' ? allCompatibleCredentials.value : compatibleCredentials.value).find(
+		({ id }) => id === selectedExistingCredentialId.value,
+	),
 );
 const editableConnectionLabel = computed(() =>
 	assignedCredentialId()
@@ -281,16 +355,18 @@ const environmentManaged = computed(() => {
 	if (props.step === 'search') return searchEnvManaged.value;
 	return false;
 });
+// Only the sandbox and web search steps have this select. The model step starts from the Settings page.
 const showExistingCredentialSelect = computed(
 	() =>
 		props.surface === 'settings' &&
-		!modelConnectionLocked.value &&
+		props.step !== 'model' &&
 		!environmentManaged.value &&
 		allCompatibleCredentials.value.length > 1,
 );
 
 function formSnapshot(): string {
 	return JSON.stringify({
+		connectionName: connectionName.value.trim(),
 		modelProvider: modelProvider.value,
 		inlineCredentialType: inlineCredentialType.value,
 		modelApiKey: modelApiKey.value,
@@ -308,12 +384,17 @@ function formSnapshot(): string {
 }
 
 const changed = computed(() => formSnapshot() !== baseline.value);
+/** A switch to a saved connection needs no change in the form. */
+const switchesConnection = computed(
+	() => props.step === 'model' && activeModelMode.value === 'model' && !targetIsActive.value,
+);
 const stepReady = computed(() => {
 	if (props.step === 'done') return true;
 	if (props.step === 'model') {
 		if (modelConnectionLocked.value)
 			return modelNameLocked.value || modelName.value.trim().length > 0;
 		if (selectedExistingCredentialId.value) return modelName.value.trim().length > 0;
+		if (showConnectionName.value && !connectionNameValid.value) return false;
 		return Boolean(
 			modelName.value.trim() &&
 				(inlineCredentialType.value ? inlineCredentialFilled.value : modelApiKey.value.trim()),
@@ -345,7 +426,7 @@ const primaryDisabled = computed(
 		(props.editMode &&
 			environmentManaged.value &&
 			(props.step !== 'model' || modelNameLocked.value)) ||
-		(props.editMode && !props.allowUnchanged && !changed.value),
+		(props.editMode && !props.allowUnchanged && !changed.value && !switchesConnection.value),
 );
 const canGoBack = computed(() => {
 	if (props.editMode) return false;
@@ -355,8 +436,13 @@ const visibleSetupSteps = computed(() => props.sequence.filter((step) => step !=
 const primaryLabel = computed(() => {
 	if (busy.value) return i18n.baseText('instanceAi.onboarding.wizard.testing');
 	if (props.step === 'done') return i18n.baseText('instanceAi.onboarding.wizard.startUsing');
-	if (props.editMode) return i18n.baseText('generic.save');
-	return i18n.baseText('instanceAi.onboarding.wizard.continue');
+	if (!props.editMode) return i18n.baseText('instanceAi.onboarding.wizard.continue');
+	if (props.step === 'model' && activeModelMode.value === 'new') {
+		return i18n.baseText('instanceAi.modelConnections.action.add');
+	}
+	if (switchesConnection.value)
+		return i18n.baseText('instanceAi.modelConnections.action.setActive');
+	return i18n.baseText('generic.save');
 });
 const settingsTestPrefix = computed(() =>
 	props.step === 'done' ? 'n8n-agent' : `n8n-agent-${props.step}`,
@@ -405,10 +491,16 @@ function applyExistingCredential(credential: InstanceAiProviderConnection): void
 	selectedExistingCredentialId.value = credential.id;
 	if (props.step === 'model') {
 		modelProvider.value = modelProviderForCredentialType(credential.type) ?? 'openai';
+		// The model that this connection ran last, when n8n has a record of it
 		modelName.value =
+			credential.modelName ||
 			(credential.id === assignedCredentialId() ? store.settings?.modelName : null) ||
 			INSTANCE_AI_CURATED_MODELS[modelProvider.value][0] ||
 			'';
+		modelApiFormat.value =
+			credential.modelApiFormat ??
+			(credential.id === assignedCredentialId() ? store.settings?.modelApiFormat : undefined) ??
+			'auto';
 	} else if (props.step === 'sandbox') {
 		sandboxProvider.value = credential.type === 'daytonaApi' ? 'daytona' : 'n8n-sandbox';
 	} else if (props.step === 'search') {
@@ -450,40 +542,28 @@ function setInlineCredential(saved: ICredentialDataDecryptedObject = {}): void {
 // The credential types can load after the wizard opens. The fields take their defaults then.
 watch(inlineCredential.credentialType, () => inlineCredential.setCredentialPropertyDefaults());
 
-async function hydrateModel(generation: number, rememberProvider = true): Promise<void> {
-	if (rememberProvider) hydratedModelProvider.value = null;
-	selectedExistingCredentialId.value = '';
-	modelProvider.value = 'anthropic';
-	chosenCredentialType.value = '';
-	modelApiKey.value = '';
-	setInlineCredential();
-	modelName.value = store.settings?.modelName || DEFAULT_MODEL_NAME;
-	modelApiFormat.value = store.settings?.modelApiFormat ?? 'auto';
-	if (modelConnectionLocked.value) {
-		if (modelNameLocked.value) modelName.value = '';
-		return;
-	}
-	const assigned = store.instanceModelCredentials.find(
-		({ id }) => id === store.settings?.modelCredentialId,
-	);
-	if (!assigned) return;
-	if (readOnly.value) {
-		applyExistingCredential(assigned);
-		if (rememberProvider) hydratedModelProvider.value = modelProvider.value;
-		return;
-	}
-	// The options without an API key take the names of their fields from the credential type
-	const [data] = await Promise.all([
-		credentialData(assigned.id),
-		credentialTypesLoad.whenSettled(),
-	]);
-	if (generation !== hydrationGeneration) return;
+function setConnectionName(name: string): void {
+	connectionName.value = name;
+	initialConnectionName.value = name;
+	connectionNameEdited.value = false;
+}
+
+function onConnectionNameInput(value: string): void {
+	connectionName.value = value;
+	connectionNameEdited.value = true;
+}
+
+/** Fills the form with a saved connection. The server sends its secrets as masked values. */
+function fillConnection(
+	connection: InstanceAiProviderConnection,
+	data: ICredentialDataDecryptedObject | undefined,
+): void {
 	const url = readString(data, 'url');
-	modelProvider.value = modelProviderForCredentialType(assigned.type) ?? 'openai';
+	modelProvider.value = modelProviderForCredentialType(connection.type) ?? 'openai';
 	if (inlineCredentialType.value) {
-		chosenCredentialType.value = assigned.type;
+		chosenCredentialType.value = connection.type;
 		setInlineCredential(data);
-	} else if (assigned.type === 'openAiApi' && url) {
+	} else if (connection.type === 'openAiApi' && url) {
 		// Before the custom option had its own credential type, it saved an OpenAI credential with a URL.
 		// The server keeps a redacted key only within one credential type, so the key field starts empty.
 		const apiKey = readString(data, 'apiKey');
@@ -493,7 +573,47 @@ async function hydrateModel(generation: number, rememberProvider = true): Promis
 	} else {
 		modelApiKey.value = readString(data, 'apiKey');
 	}
-	if (rememberProvider) hydratedModelProvider.value = modelProvider.value;
+	setConnectionName(connectionLabel(connection));
+	const active = connection.id === store.settings?.modelCredentialId;
+	modelName.value = connection.modelName || (active ? store.settings?.modelName : null) || '';
+	modelApiFormat.value =
+		connection.modelApiFormat ?? (active ? store.settings?.modelApiFormat : undefined) ?? 'auto';
+}
+
+async function hydrateModel(generation: number): Promise<void> {
+	resolveModelMode();
+	selectedExistingCredentialId.value = '';
+	modelProvider.value = 'anthropic';
+	chosenCredentialType.value = '';
+	modelApiKey.value = '';
+	setInlineCredential();
+	setConnectionName('');
+	modelName.value = store.settings?.modelName || DEFAULT_MODEL_NAME;
+	modelApiFormat.value = store.settings?.modelApiFormat ?? 'auto';
+	const mode = activeModelMode.value;
+	if (mode === 'locked') {
+		if (modelNameLocked.value) modelName.value = '';
+		return;
+	}
+	const connection = targetModelConnection.value;
+	if (mode === 'model' && connection) {
+		applyExistingCredential(connection);
+		return;
+	}
+	if (mode === 'edit' && connection) {
+		// The options without an API key take the names of their fields from the credential type
+		const [data] = await Promise.all([
+			credentialData(connection.id),
+			credentialTypesLoad.whenSettled(),
+		]);
+		if (generation === hydrationGeneration) fillConnection(connection, data);
+		return;
+	}
+	if (mode === 'new') {
+		modelName.value = DEFAULT_MODEL_NAME;
+		modelApiFormat.value = 'auto';
+	}
+	setConnectionName(newConnectionName(modelProvider.value, savedModelConnections.value));
 }
 
 async function hydrateSandbox(generation: number): Promise<void> {
@@ -556,6 +676,8 @@ watch(
 	() => [props.open, props.step] as const,
 	async ([open]) => {
 		if (!open) return;
+		addsAnotherConnection.value = false;
+		discardDialogOpen.value = false;
 		await hydrate();
 		if (props.step === 'model' && !inlineCredentialType.value) {
 			void store.loadModelCatalog();
@@ -588,16 +710,9 @@ watch(
 	},
 );
 
-async function selectModelProvider(provider: unknown): Promise<void> {
+function selectModelProvider(provider: unknown): void {
 	const next = INSTANCE_AI_MODEL_PROVIDERS.find(({ id }) => id === provider);
 	if (!next) return;
-	const assigned = store.instanceModelCredentials.find(
-		({ id }) => id === store.settings?.modelCredentialId,
-	);
-	if (assigned && hydratedModelProvider.value === next.id) {
-		await hydrateModel(++hydrationGeneration, false);
-		return;
-	}
 	selectedExistingCredentialId.value = '';
 	modelProvider.value = next.id;
 	chosenCredentialType.value = '';
@@ -605,6 +720,17 @@ async function selectModelProvider(provider: unknown): Promise<void> {
 	setInlineCredential();
 	modelName.value = INSTANCE_AI_CURATED_MODELS[next.id][0] ?? '';
 	modelApiFormat.value = 'auto';
+	// A default name follows the provider. A name that the user typed stays.
+	if (!connectionNameEdited.value) {
+		connectionName.value = newConnectionName(next.id, savedModelConnections.value);
+	}
+	if (!inlineCredentialType.value) void store.loadModelCatalog();
+}
+
+/** The wizard has no list of connections, so it changes between the active connection and a new one. */
+async function setAddsAnotherConnection(value: boolean): Promise<void> {
+	addsAnotherConnection.value = value;
+	await hydrate();
 	if (!inlineCredentialType.value) void store.loadModelCatalog();
 }
 
@@ -622,17 +748,13 @@ function selectModelApiFormat(format: unknown): void {
 	if (next) modelApiFormat.value = next.value;
 }
 
-/**
- * Stages the API format when it changed. Another credential or provider starts
- * on automatic. The assigned credential keeps its format, and the control shows
- * again when the dialog opens for it.
- */
+/** Stages the API format of the connection. The server saves it with the model of that connection. */
 function stageModelApiFormat(): void {
 	if (modelApiFormatLocked.value) return;
-	if (selectedExistingCredentialId.value === store.settings?.modelCredentialId) return;
-	if (chosenModelApiFormat.value !== (store.settings?.modelApiFormat ?? 'auto')) {
-		store.setField('modelApiFormat', chosenModelApiFormat.value);
-	}
+	// A hidden control gives no choice, so a model change keeps the saved format of the active connection
+	if (!showModelApiFormat.value && activeModelMode.value === 'model' && targetIsActive.value)
+		return;
+	store.setField('modelApiFormat', chosenModelApiFormat.value);
 }
 
 function selectSandboxProvider(provider: unknown): void {
@@ -653,7 +775,35 @@ function selectSearchProvider(provider: unknown): void {
 	if (next) searchProvider.value = next.id;
 }
 
-function modelConnection(): InstanceAiConnectionUpdate {
+/**
+ * The connection with its target. `id: null` creates a connection, and an ID updates that
+ * connection. `use: false` saves without a switch of the Assistant.
+ */
+function modelConnection(): InstanceAiModelConnectionUpdate {
+	const connection = modelCredentialPayload();
+	const target = targetModelConnection.value;
+	const name = connectionName.value.trim();
+	if (activeModelMode.value === 'edit' && target) {
+		// An old OpenAI connection with a URL is saved again as a custom endpoint, which is another type
+		if (connection.type !== target.type) {
+			return { ...connection, id: null, name, ...(targetIsActive.value ? {} : { use: false }) };
+		}
+		return {
+			...connection,
+			id: target.id,
+			// An unchanged name stays as it is saved, so an old connection keeps its old name
+			...(name !== initialConnectionName.value ? { name } : {}),
+			use: false,
+		};
+	}
+	const keepsActiveConnection =
+		activeModelMode.value === 'new' &&
+		props.surface === 'settings' &&
+		hadActiveModelConnection.value;
+	return { ...connection, id: null, name, ...(keepsActiveConnection ? { use: false } : {}) };
+}
+
+function modelCredentialPayload(): InstanceAiConnectionUpdate {
 	const type = inlineCredentialType.value;
 	if (type) {
 		const values = inlineCredential.credentialData.value;
@@ -785,6 +935,9 @@ async function runVerification(): Promise<InstanceAiVerificationResponse | null>
 		return await store.verifyModel({
 			credentialId: selectedExistingCredentialId.value,
 			modelName: modelName.value.trim(),
+			...(chosenModelApiFormat.value !== 'auto'
+				? { modelApiFormat: chosenModelApiFormat.value }
+				: {}),
 		});
 	}
 	if (selectedExistingCredentialId.value) return await verifyExistingCredential();
@@ -872,9 +1025,41 @@ async function handlePrimary(): Promise<void> {
 	}
 }
 
+// The wizard shows these controls when the form is for the active connection, or for a new one beside it
+const showOnboardingConnectionSwitch = computed(
+	() =>
+		props.surface === 'onboarding' &&
+		props.modelMode === undefined &&
+		targetIsActive.value &&
+		(activeModelMode.value === 'edit' || activeModelMode.value === 'new'),
+);
+// A switch or a model change needs no credential rights, so its model field stays editable
+const modelFieldReadOnly = computed(() => readOnly.value && activeModelMode.value !== 'model');
+const showMissingModelHint = computed(
+	() =>
+		activeModelMode.value === 'model' &&
+		!modelNameLocked.value &&
+		!selectedExistingCredential.value?.modelName &&
+		!targetIsActive.value,
+);
+
+const hasUnsavedConnectionInput = computed(
+	() => showConnectionName.value && changed.value && !success.value,
+);
+
 function handleOpenChange(value: boolean): void {
 	if (!value && busy.value) return;
+	// A new or edited connection can hold typed secrets, so a close asks first
+	if (!value && hasUnsavedConnectionInput.value) {
+		discardDialogOpen.value = true;
+		return;
+	}
 	emit('update:open', value);
+}
+
+function discardChanges(): void {
+	discardDialogOpen.value = false;
+	emit('update:open', false);
 }
 
 // Reka's focus trap otherwise focuses the first tabbable field, which makes a
@@ -942,7 +1127,7 @@ const modelProviderItems = computed(() =>
 
 function onModelProviderSelect(value: SelectValue | undefined) {
 	if (typeof value !== 'string') return;
-	void selectModelProvider(value);
+	selectModelProvider(value);
 }
 
 const modelNameItems = computed(() =>
@@ -959,15 +1144,48 @@ function onModelNameSelect(value: string | string[] | undefined) {
 	modelName.value = value;
 }
 
+const MODEL_MODE_TITLE: Partial<Record<ModelMode, BaseTextKey>> = {
+	new: 'instanceAi.modelConnections.title.new',
+	edit: 'instanceAi.modelConnections.title.edit',
+};
+
 const stepTitle = computed(() => {
-	if (props.step === 'model') return i18n.baseText('instanceAi.onboarding.model.title');
+	if (props.step === 'model') {
+		if (activeModelMode.value === 'model') {
+			return i18n.baseText(
+				targetIsActive.value
+					? 'instanceAi.modelConnections.title.changeModel'
+					: 'instanceAi.modelConnections.title.setActive',
+			);
+		}
+		return i18n.baseText(
+			MODEL_MODE_TITLE[activeModelMode.value] ?? 'instanceAi.onboarding.model.title',
+		);
+	}
 	if (props.step === 'sandbox') return i18n.baseText('instanceAi.onboarding.sandbox.title');
 	if (props.step === 'search') return i18n.baseText('instanceAi.onboarding.search.title');
 	return '';
 });
 
 const stepLede = computed(() => {
-	if (props.step === 'model') return i18n.baseText('instanceAi.onboarding.model.lede');
+	if (props.step === 'model') {
+		if (activeModelMode.value === 'new') {
+			// In Settings a new connection waits for "Use". The wizard has no list, so it switches.
+			return i18n.baseText(
+				props.surface === 'settings' && hadActiveModelConnection.value
+					? 'instanceAi.modelConnections.new.lede'
+					: 'instanceAi.modelConnections.new.ledeActive',
+			);
+		}
+		if (activeModelMode.value === 'edit') {
+			return i18n.baseText(
+				targetIsActive.value
+					? 'instanceAi.modelConnections.edit.ledeActive'
+					: 'instanceAi.modelConnections.edit.lede',
+			);
+		}
+		return i18n.baseText('instanceAi.onboarding.model.lede');
+	}
 	if (props.step === 'sandbox') return i18n.baseText('instanceAi.onboarding.sandbox.lede');
 	if (props.step === 'search') return i18n.baseText('instanceAi.onboarding.search.lede');
 	return '';
@@ -1004,72 +1222,141 @@ const stepLede = computed(() => {
 						</N8nLink>
 					</N8nCallout>
 
-					<N8nInputLabel
-						v-if="showExistingCredentialSelect"
-						:class="$style.compactLabel"
-						:label="i18n.baseText('instanceAi.onboarding.existingConnection.label')"
-						input-name="assistant-existing-model-credential"
-					>
-						<N8nSelect2
-							id="assistant-existing-model-credential"
-							:model-value="existingCredentialValue"
-							:items="existingCredentialItems"
-							size="large"
-							:data-test-id="existingCredentialTestId"
-							@update:model-value="onExistingCredentialSelect"
+					<!-- The wizard has no list of connections. These controls change between the active connection and a new one. -->
+					<div v-if="showOnboardingConnectionSwitch" :class="$style.connectionSwitch">
+						<N8nText step="xs" color="text-light">
+							{{ i18n.baseText('instanceAi.modelConnections.onboarding.settingsHint') }}
+						</N8nText>
+						<N8nButton
+							v-if="activeModelMode === 'edit'"
+							variant="ghost"
+							size="small"
+							icon="plus"
+							:label="i18n.baseText('instanceAi.modelConnections.onboarding.addAnother')"
+							:disabled="busy"
+							data-test-id="assistant-model-add-another"
+							@click="setAddsAnotherConnection(true)"
 						/>
-					</N8nInputLabel>
+						<N8nButton
+							v-else-if="targetModelConnection"
+							variant="ghost"
+							size="small"
+							icon="arrow-left"
+							:label="
+								i18n.baseText('instanceAi.modelConnections.onboarding.back', {
+									interpolate: { name: connectionLabel(targetModelConnection) },
+								})
+							"
+							:disabled="busy"
+							data-test-id="assistant-model-back-to-connection"
+							@click="setAddsAnotherConnection(false)"
+						/>
+					</div>
 
 					<div :class="$style.fields">
-						<N8nInputLabel
-							:class="$style.compactLabel"
-							:label="i18n.baseText('instanceAi.onboarding.model.provider')"
-							input-name="assistant-model-provider"
-						>
-							<N8nInput
-								v-if="modelConnectionLocked || readOnly || selectedExistingCredentialId"
-								id="assistant-model-provider"
-								:model-value="
-									selectedExistingCredential
-										? credentialProviderLabel(selectedExistingCredential)
-										: STATIC_SECRET_MASK
-								"
-								disabled
-								:data-test-id="
-									surface === 'settings' ? 'n8n-agent-model-provider-input' : undefined
-								"
-							/>
-							<N8nSelect2
-								v-else
-								id="assistant-model-provider"
-								:model-value="modelProvider"
-								:items="modelProviderItems"
-								size="large"
-								:data-test-id="
-									surface === 'settings'
-										? 'n8n-agent-model-provider-select'
-										: 'assistant-model-provider'
-								"
-								@update:model-value="onModelProviderSelect"
-							/>
-						</N8nInputLabel>
+						<!-- A switch or a model change shows the connection and sends no connection data -->
+						<template v-if="activeModelMode === 'model' && selectedExistingCredential">
+							<N8nInputLabel
+								:class="$style.compactLabel"
+								:label="i18n.baseText('instanceAi.onboarding.existingConnection.label')"
+								input-name="assistant-model-connection-summary"
+							>
+								<N8nInput
+									id="assistant-model-connection-summary"
+									:model-value="connectionLabel(selectedExistingCredential)"
+									disabled
+									data-test-id="assistant-model-connection-summary"
+								/>
+							</N8nInputLabel>
+							<N8nText step="xs" color="text-light" :class="$style.fieldHint">
+								{{ connectionDescription(selectedExistingCredential) }}
+							</N8nText>
+						</template>
 
-						<N8nInputLabel
-							v-if="inlineCredentialEditable && signInItems.length > 1"
-							:class="$style.compactLabel"
-							:label="i18n.baseText('instanceAi.onboarding.model.signIn.label')"
-							input-name="assistant-model-sign-in"
-						>
-							<N8nSelect2
-								id="assistant-model-sign-in"
-								:model-value="inlineCredentialType"
-								:items="signInItems"
-								size="large"
-								:aria-label="i18n.baseText('instanceAi.onboarding.model.signIn.label')"
-								data-test-id="assistant-model-sign-in"
-								@update:model-value="selectSignIn"
-							/>
-						</N8nInputLabel>
+						<template v-else>
+							<N8nInputLabel
+								v-if="showConnectionName"
+								:class="$style.compactLabel"
+								:label="i18n.baseText('instanceAi.modelConnections.name.label')"
+								input-name="assistant-model-connection-name"
+							>
+								<N8nInput
+									id="assistant-model-connection-name"
+									:model-value="connectionName"
+									:placeholder="i18n.baseText('instanceAi.modelConnections.name.placeholder')"
+									:maxlength="CONNECTION_NAME_MAX_LENGTH"
+									autocomplete="off"
+									data-test-id="assistant-model-connection-name"
+									@update:model-value="onConnectionNameInput"
+								/>
+							</N8nInputLabel>
+							<N8nText
+								v-if="showConnectionName && !connectionNameValid"
+								step="xs"
+								color="danger"
+								:class="$style.fieldHint"
+								data-test-id="assistant-model-connection-name-error"
+							>
+								{{ i18n.baseText('instanceAi.modelConnections.name.invalid') }}
+							</N8nText>
+
+							<N8nInputLabel
+								:class="$style.compactLabel"
+								:label="i18n.baseText('instanceAi.onboarding.model.provider')"
+								input-name="assistant-model-provider"
+							>
+								<N8nInput
+									v-if="modelConnectionLocked || readOnly"
+									id="assistant-model-provider"
+									:model-value="STATIC_SECRET_MASK"
+									disabled
+									:data-test-id="
+										surface === 'settings' ? 'n8n-agent-model-provider-input' : undefined
+									"
+								/>
+								<N8nSelect2
+									v-else
+									id="assistant-model-provider"
+									:model-value="modelProvider"
+									:items="modelProviderItems"
+									size="large"
+									:disabled="activeModelMode === 'edit'"
+									:data-test-id="
+										surface === 'settings'
+											? 'n8n-agent-model-provider-select'
+											: 'assistant-model-provider'
+									"
+									@update:model-value="onModelProviderSelect"
+								/>
+							</N8nInputLabel>
+
+							<N8nInputLabel
+								v-if="inlineCredentialEditable && signInItems.length > 1"
+								:class="$style.compactLabel"
+								:label="i18n.baseText('instanceAi.onboarding.model.signIn.label')"
+								input-name="assistant-model-sign-in"
+							>
+								<N8nSelect2
+									id="assistant-model-sign-in"
+									:model-value="inlineCredentialType"
+									:items="signInItems"
+									size="large"
+									:disabled="activeModelMode === 'edit'"
+									:aria-label="i18n.baseText('instanceAi.onboarding.model.signIn.label')"
+									data-test-id="assistant-model-sign-in"
+									@update:model-value="selectSignIn"
+								/>
+							</N8nInputLabel>
+							<N8nText
+								v-if="activeModelMode === 'edit'"
+								step="xs"
+								color="text-light"
+								:class="$style.fieldHint"
+								data-test-id="assistant-model-locked-hint"
+							>
+								{{ i18n.baseText('instanceAi.modelConnections.edit.lockedHint') }}
+							</N8nText>
+						</template>
 
 						<CredentialInputs
 							v-if="inlineCredentialEditable && inlineCredentialType"
@@ -1082,9 +1369,12 @@ const stepLede = computed(() => {
 							@update="inlineCredential.onDataChange"
 						/>
 
-						<!-- An option without an API key shows no key field. A saved custom endpoint can hold a key, so it shows the masked key. -->
+						<!-- An option without an API key shows no key field. A switch or a model change sends no key, so it shows none. -->
 						<N8nInputLabel
-							v-else-if="modelConfig.placeholder !== undefined || modelProvider === 'custom'"
+							v-else-if="
+								activeModelMode !== 'model' &&
+								(modelConfig.placeholder !== undefined || modelProvider === 'custom')
+							"
 							:class="$style.compactLabel"
 							:label="i18n.baseText('instanceAi.onboarding.model.apiKey')"
 							input-name="assistant-model-api-key"
@@ -1096,13 +1386,9 @@ const stepLede = computed(() => {
 								type="password"
 								autocomplete="off"
 								:spellcheck="false"
-								:disabled="
-									modelConnectionLocked || readOnly || Boolean(selectedExistingCredentialId)
-								"
+								:disabled="modelConnectionLocked || readOnly"
 								:placeholder="
-									modelConnectionLocked || readOnly || selectedExistingCredentialId
-										? STATIC_SECRET_MASK
-										: modelConfig.placeholder
+									modelConnectionLocked || readOnly ? STATIC_SECRET_MASK : modelConfig.placeholder
 								"
 								:data-test-id="
 									surface === 'settings'
@@ -1123,7 +1409,7 @@ const stepLede = computed(() => {
 								:model-value="modelName"
 								:items="modelNameItems"
 								size="large"
-								:disabled="readOnly"
+								:disabled="modelFieldReadOnly"
 								:data-test-id="
 									surface === 'settings' ? 'n8n-agent-model-name-input' : 'assistant-model-name'
 								"
@@ -1134,7 +1420,7 @@ const stepLede = computed(() => {
 								id="assistant-model-name"
 								v-model="modelName"
 								class="ph-no-capture"
-								:disabled="modelNameLocked || readOnly"
+								:disabled="modelNameLocked || modelFieldReadOnly"
 								:placeholder="modelNameLocked ? STATIC_SECRET_MASK : modelConfig.modelPlaceholder"
 								:spellcheck="false"
 								:data-test-id="
@@ -1142,6 +1428,15 @@ const stepLede = computed(() => {
 								"
 							/>
 						</N8nInputLabel>
+						<N8nText
+							v-if="showMissingModelHint"
+							step="xs"
+							color="text-light"
+							:class="$style.fieldHint"
+							data-test-id="assistant-model-missing-hint"
+						>
+							{{ i18n.baseText('instanceAi.modelConnections.model.missingHint') }}
+						</N8nText>
 						<N8nText
 							v-if="modelHint && !modelNameLocked"
 							step="xs"
@@ -1611,6 +1906,17 @@ const stepLede = computed(() => {
 			/>
 		</N8nDialogFooter>
 	</N8nDialog>
+	<N8nAlertDialog
+		v-model:open="discardDialogOpen"
+		stacked
+		:title="i18n.baseText('instanceAi.modelConnections.discard.title')"
+		:description="i18n.baseText('instanceAi.modelConnections.discard.description')"
+		:action-label="i18n.baseText('instanceAi.modelConnections.discard.confirm')"
+		action-variant="destructive"
+		:cancel-label="i18n.baseText('instanceAi.modelConnections.discard.cancel')"
+		data-test-id="assistant-model-discard-dialog"
+		@action="discardChanges"
+	/>
 </template>
 
 <style lang="scss" module>
@@ -1659,6 +1965,13 @@ const stepLede = computed(() => {
 
 .fieldHint {
 	margin-top: calc(var(--spacing--2xs) * -1);
+}
+
+.connectionSwitch {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--spacing--2xs);
 }
 
 .joinedCards {

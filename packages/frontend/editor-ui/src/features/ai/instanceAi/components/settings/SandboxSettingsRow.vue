@@ -32,13 +32,28 @@ const isEnvironmentManaged = computed(
 		!store.isCloudManaged &&
 		(store.settings?.sandboxEnvConfigured ?? false),
 );
+const providerLabel = computed(() =>
+	store.settings?.sandboxProvider === 'daytona'
+		? SANDBOX_PROVIDER_LABELS.daytona
+		: SANDBOX_PROVIDER_LABELS['n8n-sandbox'],
+);
+// The section has the title "Code sandbox", so the row names what is set
+const sandboxTitle = computed(() => {
+	if (!sandboxConfigured.value) {
+		// A saved or environment sandbox that is not on needs no new connection
+		const turnedOff = isLockedOff.value || isEnvironmentManaged.value || sandboxCredentialId.value;
+		return i18n.baseText(
+			turnedOff ? 'settings.n8nAgent.sandbox.off.title' : 'settings.n8nAgent.sandbox.missing.title',
+		);
+	}
+	if (isEnvironmentManaged.value) return i18n.baseText('settings.n8nAgent.sandbox.env.title');
+	if (sandboxCredentialId.value) return providerLabel.value;
+	return i18n.baseText('settings.n8nAgent.sandbox.label');
+});
 const sandboxValue = computed(() => {
 	if (isEnvironmentManaged.value) return i18n.baseText('instanceAi.onboarding.foundOnServer');
-	if (sandboxCredentialId.value) {
-		return store.settings?.sandboxProvider === 'daytona'
-			? SANDBOX_PROVIDER_LABELS.daytona
-			: SANDBOX_PROVIDER_LABELS['n8n-sandbox'];
-	}
+	// The title has the provider, so the row only offers the dialog
+	if (sandboxCredentialId.value) return i18n.baseText('generic.configure');
 	return i18n.baseText('settings.n8nAgent.sandbox.env.value');
 });
 const sandboxDescription = computed<{ key: BaseTextKey; warning: boolean }>(() => {
@@ -52,14 +67,14 @@ const sandboxDescription = computed<{ key: BaseTextKey; warning: boolean }>(() =
 
 <template>
 	<N8nSettingsRow
-		:title="i18n.baseText('settings.n8nAgent.sandbox.label')"
+		:title="sandboxTitle"
 		:clickable="!disabled && sandboxConfigured && !isEnvironmentManaged"
 		data-test-id="n8n-agent-sandbox-row"
 		@click="emit('configure')"
 	>
 		<template #info>
-			<N8nText bold size="medium" color="text-dark">
-				{{ i18n.baseText('settings.n8nAgent.sandbox.label') }}
+			<N8nText bold size="medium" color="text-dark" data-test-id="n8n-agent-sandbox-title">
+				{{ sandboxTitle }}
 			</N8nText>
 			<N8nText
 				v-if="lockedReason"

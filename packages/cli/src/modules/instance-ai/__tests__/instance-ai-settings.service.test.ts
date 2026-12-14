@@ -1162,6 +1162,247 @@ describe('InstanceAiSettingsService', () => {
 				).rejects.toThrow(/not supported/);
 			});
 
+			describe('with a target connection', () => {
+				const savedConnection = {
+					id: 'cred-2',
+					name: 'EU production',
+					type: 'openAiApi',
+					data: { apiKey: 'saved-key' },
+				};
+				const savedSettings = () => JSON.parse(persistedSettingsValue ?? '{}');
+
+				beforeEach(() => {
+					persistedSettingsValue = JSON.stringify({ modelName: 'gpt-5' });
+					instanceCredentialBroker.getAssignedCredentialId.mockResolvedValue('cred-1');
+					instanceCredentialBroker.resolveForUse.mockResolvedValue({
+						id: 'cred-1',
+						name: 'n8n Assistant model',
+						type: 'openAiApi',
+						data: { apiKey: 'first-key' },
+					});
+					instanceCredentialBroker.resolveAvailableForUse.mockResolvedValue(savedConnection);
+					credentialsService.createInstanceCredential.mockResolvedValue({ id: 'cred-3' } as never);
+				});
+
+				it('creates a second connection of the type in use and puts it in use', async () => {
+					await service.updateAdminSettings(
+						{
+							modelConnection: { id: null, type: 'openAiApi', data: { apiKey: '__redacted__' } },
+							modelName: 'gpt-6',
+						},
+						adminUser,
+					);
+
+					expect(credentialsService.updateInstanceCredential).not.toHaveBeenCalled();
+					// A new connection takes no value from the connection in use
+					expect(credentialsService.unredact).not.toHaveBeenCalled();
+					expect(credentialsService.createInstanceCredential).toHaveBeenCalledWith(
+						expect.objectContaining({
+							name: 'n8n Assistant model',
+							type: 'openAiApi',
+							data: { apiKey: '__redacted__' },
+						}),
+						adminUser,
+						operationContext,
+						expect.anything(),
+					);
+					expect(instanceCredentialBroker.assignForUse).toHaveBeenCalledWith(
+						expect.objectContaining({ id: 'instance-ai:model' }),
+						'cred-3',
+						operationContext,
+					);
+					expect(savedSettings()).toMatchObject({
+						modelName: 'gpt-6',
+						modelByCredentialId: { 'cred-3': { modelName: 'gpt-6', modelApiFormat: 'auto' } },
+					});
+				});
+
+				it('creates a named connection and keeps the connection in use', async () => {
+					const response = await service.updateAdminSettings(
+						{
+							modelConnection: {
+								id: null,
+								name: 'US production',
+								use: false,
+								type: 'openAiApi',
+								data: { apiKey: 'k' },
+							},
+							modelName: 'gpt-6',
+							modelApiFormat: 'responses',
+						},
+						adminUser,
+					);
+
+					expect(credentialsService.createInstanceCredential).toHaveBeenCalledWith(
+						expect.objectContaining({ name: 'US production', type: 'openAiApi' }),
+						adminUser,
+						operationContext,
+						expect.anything(),
+					);
+					expect(instanceCredentialBroker.assignForUse).not.toHaveBeenCalled();
+					expect(response).toMatchObject({ modelCredentialId: 'cred-1', modelName: 'gpt-5' });
+					expect(savedSettings()).toMatchObject({
+						modelName: 'gpt-5',
+						modelByCredentialId: {
+							'cred-3': { modelName: 'gpt-6', modelApiFormat: 'responses' },
+						},
+					});
+					expect(savedSettings().modelApiFormat).toBeUndefined();
+				});
+
+				it('updates a connection that is not in use and keeps the connection in use', async () => {
+					credentialsService.unredact.mockReturnValue({ apiKey: 'saved-key' });
+
+					const response = await service.updateAdminSettings(
+						{
+							modelConnection: {
+								id: 'cred-2',
+								use: false,
+								type: 'openAiApi',
+								data: { apiKey: '__redacted__' },
+							},
+							modelName: 'gpt-6',
+						},
+						adminUser,
+					);
+
+					expect(credentialsService.unredact).toHaveBeenCalledWith(
+						{ apiKey: '__redacted__' },
+						{ apiKey: 'saved-key' },
+						expect.any(Array),
+					);
+					expect(credentialsService.updateInstanceCredential).toHaveBeenCalledWith(
+						adminUser,
+						'cred-2',
+						expect.objectContaining({ name: 'EU production', type: 'openAiApi' }),
+						operationContext,
+						expect.anything(),
+					);
+					expect(credentialsService.createInstanceCredential).not.toHaveBeenCalled();
+					expect(instanceCredentialBroker.assignForUse).not.toHaveBeenCalled();
+					expect(response).toMatchObject({ modelCredentialId: 'cred-1', modelName: 'gpt-5' });
+					expect(savedSettings()).toMatchObject({
+						modelName: 'gpt-5',
+						modelByCredentialId: { 'cred-2': { modelName: 'gpt-6', modelApiFormat: 'auto' } },
+					});
+				});
+
+				it('renames a connection on an update', async () => {
+					await service.updateAdminSettings(
+						{
+							modelConnection: {
+								id: 'cred-2',
+								name: 'EU staging',
+								use: false,
+								type: 'openAiApi',
+								data: { apiKey: 'k' },
+							},
+						},
+						adminUser,
+					);
+
+					expect(credentialsService.updateInstanceCredential).toHaveBeenCalledWith(
+						adminUser,
+						'cred-2',
+						expect.objectContaining({ name: 'EU staging' }),
+						operationContext,
+						expect.anything(),
+					);
+					// An update without a model keeps the model record of the connection
+					expect(savedSettings().modelByCredentialId?.['cred-2']).toBeUndefined();
+				});
+
+				it('changes the model of the instance when the saved connection is the one in use', async () => {
+					instanceCredentialBroker.getAssignedCredentialId.mockResolvedValue('cred-2');
+					instanceCredentialBroker.resolveForUse.mockResolvedValue(savedConnection);
+
+					const response = await service.updateAdminSettings(
+						{
+							modelConnection: {
+								id: 'cred-2',
+								use: false,
+								type: 'openAiApi',
+								data: { apiKey: 'k' },
+							},
+							modelName: 'gpt-6',
+						},
+						adminUser,
+					);
+
+					expect(response).toMatchObject({ modelCredentialId: 'cred-2', modelName: 'gpt-6' });
+					expect(savedSettings()).toMatchObject({
+						modelName: 'gpt-6',
+						modelByCredentialId: { 'cred-2': { modelName: 'gpt-6', modelApiFormat: 'auto' } },
+					});
+				});
+
+				it('records the model of the connection in use before a switch to another connection', async () => {
+					await service.updateAdminSettings(
+						{ modelCredentialId: 'cred-2', modelName: 'gpt-6', modelApiFormat: 'chat' },
+						adminUser,
+					);
+
+					expect(savedSettings()).toMatchObject({
+						modelName: 'gpt-6',
+						modelApiFormat: 'chat',
+						modelByCredentialId: {
+							// The first connection is from before the records existed
+							'cred-1': { modelName: 'gpt-5', modelApiFormat: 'auto' },
+							'cred-2': { modelName: 'gpt-6', modelApiFormat: 'chat' },
+						},
+					});
+				});
+
+				it('rejects a save without a switch that names no target', async () => {
+					await expect(
+						service.updateAdminSettings(
+							{
+								modelConnection: { use: false, type: 'openAiApi', data: { apiKey: 'k' } },
+								modelName: 'gpt-6',
+							},
+							adminUser,
+						),
+					).rejects.toThrow(UnprocessableRequestError);
+					expect(credentialsService.createInstanceCredential).not.toHaveBeenCalled();
+					expect(credentialsService.updateInstanceCredential).not.toHaveBeenCalled();
+				});
+
+				it('rejects a target of another connection type', async () => {
+					await expect(
+						service.updateAdminSettings(
+							{
+								modelConnection: { id: 'cred-2', type: 'anthropicApi', data: { apiKey: 'k' } },
+								modelName: 'claude-x',
+							},
+							adminUser,
+						),
+					).rejects.toThrow('Provider connection type cannot be changed');
+					expect(credentialsService.updateInstanceCredential).not.toHaveBeenCalled();
+				});
+
+				it('rejects when the target connection changes while its hook runs', async () => {
+					instanceCredentialBroker.resolveAvailableForUse
+						.mockResolvedValueOnce(savedConnection)
+						.mockResolvedValueOnce({ ...savedConnection, data: { apiKey: 'other-key' } });
+
+					await expect(
+						service.updateAdminSettings(
+							{
+								modelConnection: {
+									id: 'cred-2',
+									use: false,
+									type: 'openAiApi',
+									data: { apiKey: 'k' },
+								},
+								modelName: 'gpt-6',
+							},
+							adminUser,
+						),
+					).rejects.toThrow('Provider connection changed; retry');
+					expect(credentialsService.updateInstanceCredential).not.toHaveBeenCalled();
+				});
+			});
+
 			it('should stop when the current connection cannot be resolved', async () => {
 				instanceCredentialBroker.resolveForUse.mockRejectedValue(new Error('database unavailable'));
 
@@ -2713,6 +2954,77 @@ describe('InstanceAiSettingsService', () => {
 		});
 	});
 
+	describe('listInstanceModelCredentials', () => {
+		const member = mock<User>({ role: { scopes: [] } });
+
+		beforeEach(() => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			instanceCredentialBroker.listForUse.mockResolvedValue([
+				{ id: 'cred-1', name: 'n8n Assistant model', type: 'azureOpenAiApi' },
+				{ id: 'cred-2', name: 'EU production', type: 'azureOpenAiApi' },
+				{ id: 'cred-3', name: 'n8n Assistant model', type: 'anthropicApi' },
+			]);
+			instanceCredentialBroker.getAssignedCredentialId.mockResolvedValue('cred-1');
+			instanceCredentialBroker.resolveAvailableForUse.mockImplementation(async (_use, id) => {
+				if (id === 'cred-3') throw new Error('cannot read');
+				return {
+					id,
+					name: 'n8n Assistant model',
+					type: 'azureOpenAiApi',
+					data: {
+						endpointType: 'foundry',
+						foundryEndpoint: `https://${id}.services.ai.azure.com/api/projects/p`,
+						apiKey: 'secret',
+					},
+				};
+			});
+			persistedSettingsValue = JSON.stringify({
+				modelName: 'gpt-5',
+				modelApiFormat: 'responses',
+				modelByCredentialId: { 'cred-2': { modelName: 'claude-x', modelApiFormat: 'chat' } },
+			});
+		});
+
+		it('returns the model and the detail of each connection', async () => {
+			await expect(service.listInstanceModelCredentials(connectionManager)).resolves.toEqual([
+				{
+					id: 'cred-1',
+					name: 'n8n Assistant model',
+					type: 'azureOpenAiApi',
+					// The connection in use has no record yet, so it takes the model of the instance
+					modelName: 'gpt-5',
+					modelApiFormat: 'responses',
+					detail: 'cred-1.services.ai.azure.com',
+				},
+				{
+					id: 'cred-2',
+					name: 'EU production',
+					type: 'azureOpenAiApi',
+					modelName: 'claude-x',
+					modelApiFormat: 'chat',
+					detail: 'cred-2.services.ai.azure.com',
+				},
+				{
+					id: 'cred-3',
+					name: 'n8n Assistant model',
+					type: 'anthropicApi',
+					modelName: null,
+					modelApiFormat: 'auto',
+					detail: null,
+				},
+			]);
+		});
+
+		it('leaves out the detail for a user who cannot manage connections', async () => {
+			const connections = await service.listInstanceModelCredentials(member);
+
+			expect(connections).toHaveLength(3);
+			expect(connections.every((connection) => !('detail' in connection))).toBe(true);
+			expect(connections[1]).toMatchObject({ id: 'cred-2', modelName: 'claude-x' });
+			expect(instanceCredentialBroker.resolveAvailableForUse).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('search credential', () => {
 		it('uses environment search settings without resolving the stored credential', async () => {
 			globalConfig.instanceAi.braveSearchApiKey = 'env-key';
@@ -3210,6 +3522,39 @@ describe('InstanceAiSettingsService', () => {
 					data: { apiKey: '__redacted__' },
 				}),
 			).resolves.toEqual({ type: 'braveSearchApi', data: { apiKey: 'saved-search-key' } });
+		});
+
+		it('restores redacted model fields from the connection that the draft names', async () => {
+			instanceCredentialBroker.resolveAvailableForUse.mockResolvedValue({
+				id: 'other-credential',
+				name: 'Other',
+				type: 'openAiApi',
+				data: { apiKey: 'other-model-key' },
+			});
+
+			await expect(
+				service.resolveModelConnectionForVerification(
+					{ id: 'other-credential', type: 'openAiApi', data: { apiKey: '__redacted__' } },
+					connectionManager,
+				),
+			).resolves.toEqual({ type: 'openAiApi', data: { apiKey: 'other-model-key' } });
+			expect(instanceCredentialBroker.resolveAvailableForUse).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'instance-ai:model' }),
+				'other-credential',
+				connectionManager,
+			);
+		});
+
+		it('restores no model field for a draft of a new connection', async () => {
+			credentialsService.unredact.mockClear();
+
+			await expect(
+				service.resolveModelConnectionForVerification(
+					{ id: null, type: 'openAiApi', data: { apiKey: 'typed-key' } },
+					connectionManager,
+				),
+			).resolves.toEqual({ type: 'openAiApi', data: { apiKey: 'typed-key' } });
+			expect(credentialsService.unredact).not.toHaveBeenCalled();
 		});
 
 		it('rejects a missing prepared connection', async () => {

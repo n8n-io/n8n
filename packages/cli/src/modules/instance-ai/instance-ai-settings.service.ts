@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
 	DEFAULT_INSTANCE_AI_PERMISSIONS,
 	deriveInstanceAiSetupState,
+	INSTANCE_AI_LEGACY_MODEL_CONNECTION_NAME,
 	INSTANCE_AI_MODEL_CREDENTIAL_TYPES,
 	INSTANCE_AI_SEARCH_CREDENTIAL_TYPES,
 	resolveInstanceAiPermissions,
@@ -18,6 +19,7 @@ import type {
 	InstanceAiAdminSettingsUpdateRequest,
 	InstanceAiConnectionUpdate,
 	InstanceAiModelApiFormat,
+	InstanceAiModelConnectionUpdate,
 	InstanceAiProviderConnection,
 	InstanceAiPermissions,
 	McpToolPermissions,
@@ -97,6 +99,7 @@ import {
 } from './browser/cloud-browser-saved-login-policy';
 import { parseEnvironmentPermissions, permissionKeys } from './environment-permissions';
 import { withModelName } from './model-config-name';
+import { modelConnectionDetail } from './model-connection-detail';
 import { InstanceAiThreadRepository } from './repositories/instance-ai-thread.repository';
 import {
 	N8N_SANDBOX_SERVICE_URL_REQUIRED_MESSAGE,
@@ -355,6 +358,30 @@ interface PersistedAdminSettings {
 	cloudBrowserEnabled?: boolean;
 	cloudBrowserSavedLoginsMode?: InstanceAiSavedLoginsMode;
 	cloudBrowserSavedLoginSites?: string[];
+	/** The model that each model connection ran last, by credential ID. */
+	modelByCredentialId?: Record<string, ConnectionModel>;
+}
+
+// A type alias, so the settings stay a JSON value for the audit record
+type ConnectionModel = {
+	modelName: string;
+	modelApiFormat: InstanceAiModelApiFormat;
+};
+
+type ConnectionModelUpdate = { id: string } & Partial<ConnectionModel>;
+
+/** Writes the model records of the connections. An update without a model name keeps the record. */
+function withConnectionModels(
+	current: Record<string, ConnectionModel> | undefined,
+	...updates: Array<ConnectionModelUpdate | undefined>
+): Record<string, ConnectionModel> | undefined {
+	let next = current;
+	for (const update of updates) {
+		if (!update?.modelName) continue;
+		const { id, modelName, modelApiFormat = 'auto' } = update;
+		next = { ...next, [id]: { modelName, modelApiFormat } };
+	}
+	return next;
 }
 
 /** A provider connection that an update created, kept until the update commits. */
@@ -365,6 +392,11 @@ interface CreatedConnection {
 
 interface PreparedConnection {
 	event: 'create' | 'update';
+	/**
+	 * The connection that the payload names. A string updates that connection, and
+	 * `null` creates one. When it is missing, the assigned connection is the target.
+	 */
+	targetId?: string | null;
 	expectedCredentialId: string | null;
 	expectedCredentialName?: string;
 	expectedCredentialType?: string;
@@ -734,11 +766,21 @@ export class InstanceAiSettingsService {
 			daytonaCredentialId: initialDaytonaCredentialId,
 			n8nSandboxCredentialId: initialN8nSandboxCredentialId,
 			searchCredentialId: initialSearchCredentialId,
-			modelConnection,
+			modelConnection: modelConnectionUpdate,
 			sandboxConnection,
 			searchConnection,
 			...settingsUpdate
 		} = update;
+		// The target, the name and the switch are not credential data
+		const modelConnection = modelConnectionUpdate
+			? { type: modelConnectionUpdate.type, data: modelConnectionUpdate.data }
+			: modelConnectionUpdate;
+		const savesWithoutSwitch = modelConnectionUpdate?.use === false;
+		if (savesWithoutSwitch && modelConnectionUpdate?.id === undefined) {
+			throw new UnprocessableRequestError('modelConnection.use requires modelConnection.id');
+		}
+		/** The model of a connection that is saved and not put in use. */
+		let unusedConnectionModel: ConnectionModelUpdate | undefined;
 		let modelCredentialId = initialModelCredentialId;
 		let daytonaCredentialId = initialDaytonaCredentialId;
 		let n8nSandboxCredentialId = initialN8nSandboxCredentialId;
@@ -769,7 +811,7 @@ export class InstanceAiSettingsService {
 				throw new ForbiddenError('You do not have permission to manage provider connections');
 			}
 		}
-		if (modelConnection) {
+		if (modelConnection && !savesWithoutSwitch) {
 			const modelName =
 				settingsUpdate.modelName === undefined
 					? (await this.readAdminModelSelection()).modelName
@@ -784,8 +826,9 @@ export class InstanceAiSettingsService {
 			? await Promise.all([
 					this.prepareConnection(
 						INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
-						'n8n Assistant model',
+						INSTANCE_AI_LEGACY_MODEL_CONNECTION_NAME,
 						modelConnection,
+						{ targetId: modelConnectionUpdate?.id, name: modelConnectionUpdate?.name, user },
 					),
 					this.prepareConnection(
 						INSTANCE_AI_SEARCH_CREDENTIAL_POLICY,
@@ -811,21 +854,39 @@ export class InstanceAiSettingsService {
 		const { previous, stored, next, credentialSelection, previousSelection } =
 			await this.dbLockService.withLockContext(DbLock.INSTANCE_AI_SETTINGS, async (ctx) => {
 				if (user && modelConnection !== undefined) {
-					modelCredentialId = await this.upsertConnection(
+					const assignedId = savesWithoutSwitch
+						? await this.instanceCredentialBroker.getAssignedCredentialId(
+								INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
+								ctx,
+							)
+						: null;
+					const writtenId = await this.upsertConnection(
 						user,
 						INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
-						'n8n Assistant model',
 						modelConnection,
 						ctx,
 						createdConnections,
 						modelPrepared,
 					);
+					if (savesWithoutSwitch && writtenId !== null && writtenId !== assignedId) {
+						// The assignment and the instance model stay. The model goes to the record of this connection.
+						unusedConnectionModel = {
+							id: writtenId,
+							...(settingsUpdate.modelName ? { modelName: settingsUpdate.modelName } : {}),
+							...(settingsUpdate.modelApiFormat
+								? { modelApiFormat: settingsUpdate.modelApiFormat }
+								: {}),
+						};
+						delete settingsUpdate.modelName;
+						delete settingsUpdate.modelApiFormat;
+					} else {
+						modelCredentialId = writtenId;
+					}
 				}
 				if (user && searchConnection !== undefined) {
 					searchCredentialId = await this.upsertConnection(
 						user,
 						INSTANCE_AI_SEARCH_CREDENTIAL_POLICY,
-						'n8n Assistant web search',
 						searchConnection,
 						ctx,
 						createdConnections,
@@ -939,6 +1000,27 @@ export class InstanceAiSettingsService {
 					}
 				}
 				next.modelName = nextModelName ?? null;
+				next.modelByCredentialId = withConnectionModels(
+					persisted.modelByCredentialId,
+					// A connection from before the records existed gets its record before a switch away from it
+					currentModelCredentialId &&
+						current.modelName &&
+						!persisted.modelByCredentialId?.[currentModelCredentialId]
+						? {
+								id: currentModelCredentialId,
+								modelName: current.modelName,
+								modelApiFormat: current.modelApiFormat ?? 'auto',
+							}
+						: undefined,
+					nextModelCredentialId && next.modelName
+						? {
+								id: nextModelCredentialId,
+								modelName: next.modelName,
+								modelApiFormat: next.modelApiFormat ?? 'auto',
+							}
+						: undefined,
+					unusedConnectionModel,
+				);
 
 				await updateCredentialAssignment(INSTANCE_AI_MODEL_CREDENTIAL_POLICY, modelCredentialId);
 				await updateCredentialAssignment(
@@ -1080,7 +1162,6 @@ export class InstanceAiSettingsService {
 	private async upsertConnection(
 		user: User,
 		policy: InstanceCredentialUse,
-		name: string,
 		connection: InstanceAiConnectionUpdate | null,
 		ctx: OperationContext,
 		created: CreatedConnection[],
@@ -1091,13 +1172,28 @@ export class InstanceAiSettingsService {
 			throw new UnexpectedError('Prepared provider connection is missing encrypted data');
 		}
 
-		// A current assignment outside the allowed types (legacy data) is replaced, not fatal.
+		const data = connection.data as ICredentialDataDecryptedObject;
+		const { targetId } = prepared;
+		if (targetId === null) {
+			return await this.createConnection(user, connection, ctx, created, prepared);
+		}
+
 		let current: ResolvedInstanceCredential | null;
-		try {
-			current = await this.instanceCredentialBroker.resolveForUse(policy, ctx);
-		} catch (error) {
-			if (!(error instanceof UnprocessableRequestError)) throw error;
-			current = null;
+		if (targetId !== undefined) {
+			current = await this.instanceCredentialBroker.resolveAvailableForUse(
+				policy,
+				targetId,
+				user,
+				ctx,
+			);
+		} else {
+			// A current assignment outside the allowed types (legacy data) is replaced, not fatal.
+			try {
+				current = await this.instanceCredentialBroker.resolveForUse(policy, ctx);
+			} catch (error) {
+				if (!(error instanceof UnprocessableRequestError)) throw error;
+				current = null;
+			}
 		}
 
 		if (
@@ -1111,20 +1207,29 @@ export class InstanceAiSettingsService {
 			throw new ConflictError('Provider connection changed; retry');
 		}
 
-		const data = connection.data as ICredentialDataDecryptedObject;
 		if (current && current.type === connection.type) {
 			await this.credentialsService.updateInstanceCredential(
 				user,
 				current.id,
-				{ name: current.name, type: current.type, data },
+				{ name: prepared.credential.name, type: current.type, data },
 				ctx,
 				{ skipExternalHooks: true, encryptedData: prepared.encryptedData },
 			);
 			return current.id;
 		}
 
+		return await this.createConnection(user, connection, ctx, created, prepared);
+	}
+
+	private async createConnection(
+		user: User,
+		connection: InstanceAiConnectionUpdate,
+		ctx: OperationContext,
+		created: CreatedConnection[],
+		prepared: PreparedConnection,
+	): Promise<string> {
 		const dto: CreateCredentialDto = {
-			name,
+			name: prepared.credential.name,
 			type: connection.type,
 			data: connection.data,
 			usageScope: 'instance',
@@ -1141,6 +1246,7 @@ export class InstanceAiSettingsService {
 		policy: InstanceCredentialUse,
 		name: string,
 		connection: InstanceAiConnectionUpdate | null | undefined,
+		target: { targetId?: string | null; name?: string; user?: User } = {},
 	): Promise<PreparedConnection | undefined> {
 		if (!connection) return undefined;
 		if (!policy.credentialTypes.includes(connection.type)) {
@@ -1149,12 +1255,29 @@ export class InstanceAiSettingsService {
 			);
 		}
 
+		// The connection that gives the redacted values, and that an update writes to
 		let current: ResolvedInstanceCredential | null;
-		try {
-			current = await this.instanceCredentialBroker.resolveForUse(policy);
-		} catch (error) {
-			if (!(error instanceof UnprocessableRequestError)) throw error;
+		if (target.targetId === null) {
 			current = null;
+		} else if (target.targetId !== undefined) {
+			if (!target.user) throw new UnexpectedError('A target connection needs a user');
+			current = await this.instanceCredentialBroker.resolveAvailableForUse(
+				policy,
+				target.targetId,
+				target.user,
+			);
+			if (current.type !== connection.type) {
+				throw new UnprocessableRequestError(
+					'Provider connection type cannot be changed. Create a new connection instead.',
+				);
+			}
+		} else {
+			try {
+				current = await this.instanceCredentialBroker.resolveForUse(policy);
+			} catch (error) {
+				if (!(error instanceof UnprocessableRequestError)) throw error;
+				current = null;
+			}
 		}
 
 		const data =
@@ -1170,13 +1293,14 @@ export class InstanceAiSettingsService {
 			current?.type === connection.type ? { id: current.id, name: current.name } : null;
 		return {
 			event: existing ? 'update' : 'create',
+			...(target.targetId !== undefined ? { targetId: target.targetId } : {}),
 			expectedCredentialId: current?.id ?? null,
 			expectedCredentialName: current?.name,
 			expectedCredentialType: current?.type,
 			expectedCredentialData: current?.data,
 			credential: {
 				id: existing?.id ?? null,
-				name: existing?.name ?? name,
+				name: target.name ?? existing?.name ?? name,
 				type: connection.type,
 				data,
 			},
@@ -1226,13 +1350,11 @@ export class InstanceAiSettingsService {
 		n8nSandboxCredentialId: string | null;
 		sandboxProvider?: InstanceAiSandboxProvider;
 	}> {
-		const name = 'n8n Assistant sandbox';
 		if (connection === null) {
 			return {
 				daytonaCredentialId: await this.upsertConnection(
 					user,
 					INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY,
-					name,
 					null,
 					ctx,
 					created,
@@ -1240,7 +1362,6 @@ export class InstanceAiSettingsService {
 				n8nSandboxCredentialId: await this.upsertConnection(
 					user,
 					INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY,
-					name,
 					null,
 					ctx,
 					created,
@@ -1252,7 +1373,6 @@ export class InstanceAiSettingsService {
 				daytonaCredentialId: await this.upsertConnection(
 					user,
 					INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY,
-					name,
 					connection,
 					ctx,
 					created,
@@ -1261,7 +1381,6 @@ export class InstanceAiSettingsService {
 				n8nSandboxCredentialId: await this.upsertConnection(
 					user,
 					INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY,
-					name,
 					null,
 					ctx,
 					created,
@@ -1274,7 +1393,6 @@ export class InstanceAiSettingsService {
 				n8nSandboxCredentialId: await this.upsertConnection(
 					user,
 					INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY,
-					name,
 					connection,
 					ctx,
 					created,
@@ -1283,7 +1401,6 @@ export class InstanceAiSettingsService {
 				daytonaCredentialId: await this.upsertConnection(
 					user,
 					INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY,
-					name,
 					null,
 					ctx,
 					created,
@@ -1307,12 +1424,15 @@ export class InstanceAiSettingsService {
 
 	/** Restores redacted fields from the assigned credential without sending them to the client. */
 	async resolveModelConnectionForVerification(
-		connection: InstanceAiConnectionUpdate,
+		connection: InstanceAiModelConnectionUpdate,
+		user?: User,
 	): Promise<InstanceAiConnectionUpdate> {
+		// With an ID, the redacted fields come from that connection, not from the assigned one
 		const prepared = await this.prepareConnection(
 			INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
-			'n8n Assistant model',
+			INSTANCE_AI_LEGACY_MODEL_CONNECTION_NAME,
 			connection,
+			{ targetId: connection?.id, user },
 		);
 		return this.connectionForVerification(prepared);
 	}
@@ -1345,16 +1465,53 @@ export class InstanceAiSettingsService {
 		};
 	}
 
-	async listInstanceModelCredentials(): Promise<InstanceAiProviderConnection[]> {
+	/** The saved model connections, each with the model that it ran last. */
+	async listInstanceModelCredentials(user?: User): Promise<InstanceAiProviderConnection[]> {
 		if (this.isCloud || this.aiService.isProxyEnabled()) return [];
 		const instanceCredentials = await this.instanceCredentialBroker.listForUse(
 			INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
 		);
-		return instanceCredentials.map((c) => ({
-			id: c.id,
-			name: c.name,
-			type: c.type,
-		}));
+		const { assignedId, persisted } = await this.withPersistedAdminSettings(
+			async (ctx, settings) => ({
+				assignedId: await this.instanceCredentialBroker.getAssignedCredentialId(
+					INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
+					ctx,
+				),
+				persisted: settings,
+			}),
+		);
+		// The detail comes from the connection data, which only this scope can read
+		const detailUser = user && hasGlobalScope(user, 'credential:manageInstance') ? user : undefined;
+		return await Promise.all(
+			instanceCredentials.map(async ({ id, name, type }) => {
+				const record =
+					persisted.modelByCredentialId?.[id] ??
+					(id === assignedId && persisted.modelName
+						? { modelName: persisted.modelName, modelApiFormat: persisted.modelApiFormat }
+						: undefined);
+				return {
+					id,
+					name,
+					type,
+					modelName: record?.modelName ?? null,
+					modelApiFormat: record?.modelApiFormat ?? 'auto',
+					...(detailUser ? { detail: await this.readConnectionDetail(id, detailUser) } : {}),
+				};
+			}),
+		);
+	}
+
+	private async readConnectionDetail(id: string, user: User): Promise<string | null> {
+		try {
+			const { type, data } = await this.instanceCredentialBroker.resolveAvailableForUse(
+				INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
+				id,
+				user,
+			);
+			return modelConnectionDetail(type, readSavedCredentialData(type, data));
+		} catch {
+			return null;
+		}
 	}
 
 	async listInstanceServiceCredentials(): Promise<InstanceAiProviderConnection[]> {
