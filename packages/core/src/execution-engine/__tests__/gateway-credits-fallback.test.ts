@@ -163,6 +163,7 @@ describe('WorkflowExecute with the gateway credits fallback', () => {
 		expect(taskData.hints).toEqual([
 			expect.objectContaining({ type: 'warning', location: 'outputPane' }),
 		]);
+		expect(taskData.metadata?.gatewayCreditsFallback).toEqual({ nodes: ['node'] });
 		expect(node.credentials).toEqual(ownCredential());
 	});
 
@@ -174,6 +175,9 @@ describe('WorkflowExecute with the gateway credits fallback', () => {
 
 		expect(runNode).toHaveBeenCalledTimes(1);
 		expect(result.data.resultData.error?.message).toBe('Request failed');
+		expect(
+			result.data.resultData.runData.node?.[0]?.metadata?.gatewayCreditsFallback,
+		).toBeUndefined();
 	});
 
 	test('does not run again when the backup is off', async () => {

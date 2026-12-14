@@ -1,7 +1,7 @@
 import { createTestingPinia } from '@pinia/testing';
-import { screen } from '@testing-library/vue';
+import { render, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { computed } from 'vue';
+import { computed, defineComponent, type VNode } from 'vue';
 import { setActivePinia } from 'pinia';
 
 import ByokModelSuggestion from './ByokModelSuggestion.vue';
@@ -15,6 +15,18 @@ import { GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT } from '@/app/constants/expe
 const addNodesAndConnections = vi.hoisted(() => vi.fn());
 const openWorkflow = vi.hoisted(() => vi.fn());
 const aiGatewayEnabled = vi.hoisted(() => ({ value: true }));
+const showMessage = vi.hoisted(() => vi.fn(() => ({ close: vi.fn() })));
+const getNodeById = vi.hoisted(() => vi.fn());
+
+vi.mock('@n8n/composables/useToast', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	useToast: () => ({ showMessage }),
+}));
+
+vi.mock('@/app/stores/workflowDocument.store', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	injectWorkflowDocumentStore: () => ({ value: { documentId: 'doc-1', getNodeById } }),
+}));
 
 vi.mock('@/app/composables/useCanvasOperations', () => ({
 	useCanvasOperations: () => ({ addNodesAndConnections }),
@@ -56,7 +68,13 @@ describe('ByokModelSuggestion', () => {
 		setActivePinia(createTestingPinia({ stubActions: false }));
 		mockedStore(useNodeTypesStore).getNodeType = vi.fn(() => ({ version: [1, 1.1] })) as never;
 		addNodesAndConnections.mockResolvedValue({ addedNodes: [{ id: 'new' }] });
+		getNodeById.mockReturnValue({ id: 'new' });
 	});
+
+	function renderToastMessage() {
+		const [[options]] = showMessage.mock.calls as unknown as Array<[{ message: VNode }]>;
+		render(defineComponent({ render: () => options.message }));
+	}
 
 	function setVariant(variant: string | undefined) {
 		mockedStore(usePostHog).getVariant.mockImplementation((name: string) =>
@@ -90,6 +108,48 @@ describe('ByokModelSuggestion', () => {
 			[],
 			{ replaceNodeId: 'model-1', trackHistory: true },
 		);
+	});
+
+	it('switches back to the original node from the toast', async () => {
+		setVariant('variant');
+		mockedStore(useNodeTypesStore).getNodeType = vi.fn(() => ({
+			version: [1, 1.1],
+			displayName: 'OpenAI Chat Model',
+		})) as never;
+		renderComponent({ props: { node: openAiChatModel } });
+
+		await userEvent.click(screen.getByTestId('byok-model-suggestion-try-kimi'));
+		renderToastMessage();
+		const switchBack = screen.getByTestId('byok-model-suggestion-switch-back');
+		expect(switchBack).toHaveTextContent('Switch back to OpenAI');
+
+		await userEvent.click(switchBack);
+
+		expect(addNodesAndConnections).toHaveBeenLastCalledWith(
+			[
+				{
+					type: openAiChatModel.type,
+					typeVersion: openAiChatModel.typeVersion,
+					name: openAiChatModel.name,
+					parameters: {},
+					credentials: openAiChatModel.credentials,
+				},
+			],
+			[],
+			{ replaceNodeId: 'new', trackHistory: true },
+		);
+	});
+
+	it('does not switch back when the suggested node is gone', async () => {
+		setVariant('variant');
+		renderComponent({ props: { node: openAiChatModel } });
+
+		await userEvent.click(screen.getByTestId('byok-model-suggestion-try-kimi'));
+		getNodeById.mockReturnValue(undefined);
+		renderToastMessage();
+		await userEvent.click(screen.getByTestId('byok-model-suggestion-switch-back'));
+
+		expect(addNodesAndConnections).toHaveBeenCalledTimes(1);
 	});
 
 	it('opens n8n Assistant with the comparison message', async () => {

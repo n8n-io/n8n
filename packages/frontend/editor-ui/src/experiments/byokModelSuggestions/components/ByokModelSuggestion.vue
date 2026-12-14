@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { N8nButton, N8nCallout, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nIcon, N8nLink, N8nText } from '@n8n/design-system';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
-import { computed, nextTick, watch } from 'vue';
+import { computed, h, nextTick, watch } from 'vue';
+import { deepCopy } from 'n8n-workflow';
 
-import type { INodeUi } from '@/Interface';
+import type { AddedNode, INodeUi } from '@/Interface';
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
@@ -67,15 +68,44 @@ watch(
 	{ immediate: true },
 );
 
+/** The provider part of a chat model node name, such as "OpenAI" for "OpenAI Chat Model". */
+function getProviderName(node: Pick<INodeUi, 'type' | 'typeVersion' | 'name'>): string {
+	const displayName = nodeTypesStore.getNodeType(node.type, node.typeVersion)?.displayName;
+	return displayName?.replace(/\s+Chat Model$/i, '') || displayName || node.name;
+}
+
+/** Close the panel, so a node that opens next mounts with its node type ready. */
+async function closePanel() {
+	const ndvStore = useNDVStore(workflowDocumentStore.value.documentId);
+	if (!ndvStore.activeNode) return;
+	ndvStore.unsetActiveNodeName();
+	await nextTick();
+}
+
+async function switchBack(original: AddedNode, replacementId: string, suggestedNodeType: string) {
+	if (!workflowDocumentStore.value.getNodeById(replacementId)) return;
+	store.trackClicked(original.type, 'switch_back', suggestedNodeType);
+	await closePanel();
+	await canvasOperations.addNodesAndConnections([original], [], {
+		replaceNodeId: replacementId,
+		trackHistory: true,
+	});
+}
+
 async function tryModel(model: SuggestedModel) {
 	store.trackClicked(props.node.type, 'try_model', model.nodeType);
-	// Close the panel first. When the panel switches directly to the new node, its
-	// parameter inputs mount before the node is ready and do not load the model list.
-	const ndvStore = useNDVStore(workflowDocumentStore.value.documentId);
-	if (ndvStore.activeNode) {
-		ndvStore.unsetActiveNodeName();
-		await nextTick();
-	}
+	// Keep a copy, so the user can switch back to this node from the toast.
+	const original: AddedNode = {
+		type: props.node.type,
+		typeVersion: props.node.typeVersion,
+		name: props.node.name,
+		parameters: deepCopy(props.node.parameters),
+		...(props.node.credentials && { credentials: deepCopy(props.node.credentials) }),
+	};
+	const provider = getProviderName(props.node);
+	// When the panel switches directly to the new node, its parameter inputs mount
+	// before the node is ready and do not load the model list.
+	await closePanel();
 	const { addedNodes } = await canvasOperations.addNodesAndConnections(
 		[
 			{
@@ -87,14 +117,35 @@ async function tryModel(model: SuggestedModel) {
 		[],
 		{ replaceNodeId: props.node.id, trackHistory: true },
 	);
-	if (addedNodes.length === 0) return;
+	const replacement = addedNodes[0];
+	if (!replacement) return;
 
-	toast.showMessage({
+	const notification = toast.showMessage({
 		type: 'success',
+		duration: 10000,
 		title: i18n.baseText('experiments.byokModelSuggestions.replaced.title'),
-		message: i18n.baseText('experiments.byokModelSuggestions.replaced.message', {
-			interpolate: { model: model.label },
-		}),
+		message: h('span', [
+			i18n.baseText('experiments.byokModelSuggestions.replaced.message', {
+				interpolate: { model: model.label },
+			}),
+			' ',
+			h(
+				N8nLink,
+				{
+					size: 'small',
+					'data-test-id': 'byok-model-suggestion-switch-back',
+					onClick: (event: MouseEvent) => {
+						event.preventDefault();
+						notification.close();
+						void switchBack(original, replacement.id, model.nodeType);
+					},
+				},
+				() =>
+					i18n.baseText('experiments.byokModelSuggestions.replaced.switchBack', {
+						interpolate: { provider },
+					}),
+			),
+		]),
 	});
 }
 

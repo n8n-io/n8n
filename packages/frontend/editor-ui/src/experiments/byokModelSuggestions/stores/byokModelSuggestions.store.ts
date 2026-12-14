@@ -11,7 +11,7 @@ import { getExperimentTelemetryPayload } from '@/experiments/utils';
 
 const DISMISSED_STORAGE_KEY = 'N8N_BYOK_MODEL_SUGGESTIONS_DISMISSED';
 
-export type ModelSuggestionAction = 'try_model' | 'compare_models' | 'dismiss';
+export type ModelSuggestionAction = 'try_model' | 'compare_models' | 'dismiss' | 'switch_back';
 
 /**
  * BYOK model suggestion, part of the Gateway credits adoption experiment: a chat

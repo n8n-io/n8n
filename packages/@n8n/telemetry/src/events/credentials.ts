@@ -83,7 +83,7 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 			'A user in the Gateway credits adoption experiment clicked an action in the suggestion to try a lower-cost model on Gateway credits: replace the chat model with a suggested one, compare models with n8n Assistant, or dismiss.',
 		properties: z.object({
 			node_type: z.string(),
-			action: z.enum(['try_model', 'compare_models', 'dismiss']),
+			action: z.enum(['try_model', 'compare_models', 'dismiss', 'switch_back']),
 			suggested_node_type: z.string().optional(),
 			variant: adoptionNudgesVariant,
 			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,

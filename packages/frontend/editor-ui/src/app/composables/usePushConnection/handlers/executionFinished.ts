@@ -27,6 +27,10 @@ import { useBuilderStore } from '@/features/ai/assistant/builder.store';
 import { useLowBalanceRunToast } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceRunToast';
 import { useRunsOnGatewayCredits } from '@/experiments/gatewayCreditsTopUpNudges/composables/useRunsOnGatewayCredits';
 import {
+	getGatewayCreditsBackupNodes,
+	useGatewayCreditsBackupRunToast,
+} from '@/experiments/gatewayCreditsByokFallback/composables/useGatewayCreditsBackupRunToast';
+import {
 	WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS,
 	dismissWorkflowErrorNudge,
 	releaseWorkflowErrorNudge,
@@ -220,6 +224,17 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 			successToastAlreadyShown,
 			suppressExecutionSuccessToasts,
 		);
+
+		// Experiment cleanup (171_gateway_credits_adoption_nudges)
+		const runData = runExecutionData.resultData.runData;
+		if (getGatewayCreditsBackupNodes(runData).length > 0) {
+			if (!suppressExecutionSuccessToasts) {
+				useGatewayCreditsBackupRunToast().showIfBackupUsed(runData, documentId);
+			}
+			// The saved nodes keep the user's own credential, so the refresh above skips this run.
+			if (!walletRefresh) void useAiGatewayStore().fetchWallet({ force: true });
+		}
+		// EOF Experiment cleanup
 	}
 
 	setRunExecutionData(execution, runExecutionData, documentId);

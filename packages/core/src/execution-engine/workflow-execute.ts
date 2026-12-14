@@ -1965,6 +1965,10 @@ export class WorkflowExecute {
 			try {
 				const result = await run();
 				for (const node of toSwitch) this.gatewayCreditsFallbackNodes.add(node.name);
+				executionData.metadata = {
+					...executionData.metadata,
+					gatewayCreditsFallback: { nodes: toSwitch.map((node) => node.name) },
+				};
 				taskStartedData.hints ??= [];
 				taskStartedData.hints.push(buildGatewayCreditsFallbackHint(executionData.node, toSwitch));
 				return result;
