@@ -29,7 +29,12 @@ export type PromotionRequireApproval = z.infer<typeof promotionRequireApprovalSc
 
 const requireApproval = promotionRequireApprovalSchema.openapi({
 	description:
-		'Whether a promote needs a review. `whenConfigured`: each Promote environment uses its own review setting. `alwaysRequired`: every promote pushes a new branch. With a `gitlab` provider, it also opens a merge request. With a `git` provider, n8n cannot see the review and cannot stop direct pushes.',
+		'Whether a promote needs a review. `whenConfigured`: each Promote environment uses its own review setting. `alwaysRequired`: every promote with a `gitlab` provider pushes a new branch and opens a merge request. A `git` provider has no reviews, so each Promote environment keeps its own setting.',
+});
+
+const reviewsEnabled = z.boolean().openapi({
+	description:
+		'Whether promotion reviews are on. `false`: every promote pushes to the base branch, whatever the Promote environment and `requireApproval` say. The default is `true`.',
 });
 
 const projectEnvironments = z.boolean().openapi({
@@ -40,6 +45,7 @@ export class PromotionSettingsPublicDto extends Z.class({
 	whoCanPromote,
 	whoCanApprove,
 	whoCanApply,
+	reviewsEnabled,
 	requireApproval,
 	projectEnvironments,
 }) {}
@@ -50,6 +56,7 @@ export class UpdatePromotionSettingsDto extends Z.class(
 		whoCanPromote: whoCanPromote.optional(),
 		whoCanApprove: whoCanApprove.optional(),
 		whoCanApply: whoCanApply.optional(),
+		reviewsEnabled: reviewsEnabled.optional(),
 		requireApproval: requireApproval.optional(),
 		projectEnvironments: projectEnvironments.optional(),
 	},
@@ -57,6 +64,18 @@ export class UpdatePromotionSettingsDto extends Z.class(
 ) {}
 
 export type PromotionSettings = PromotionProjectAccessSettings & {
+	reviewsEnabled: boolean;
 	requireApproval: PromotionRequireApproval;
 	projectEnvironments: boolean;
+};
+
+/** The review rule that the server applies to every promote. */
+export type PromotionReviewPolicy = 'off' | 'perEnvironment' | 'alwaysRequired';
+
+export const toPromotionReviewPolicy = ({
+	reviewsEnabled,
+	requireApproval,
+}: Pick<PromotionSettings, 'reviewsEnabled' | 'requireApproval'>): PromotionReviewPolicy => {
+	if (!reviewsEnabled) return 'off';
+	return requireApproval === 'alwaysRequired' ? 'alwaysRequired' : 'perEnvironment';
 };

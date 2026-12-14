@@ -1,0 +1,30 @@
+type: object
+properties:
+  kind:
+    type: string
+    enum:
+      - project
+  code:
+    type: string
+    enum:
+      - project-conflict
+      - check-not-run
+      - import-blocked
+      - project-not-on-branch
+  project:
+    type: object
+    properties:
+      id:
+        type: string
+        minLength: 1
+      name:
+        type: string
+    required:
+      - id
+      - name
+  reason:
+    type: string
+required:
+  - kind
+  - code
+  - project

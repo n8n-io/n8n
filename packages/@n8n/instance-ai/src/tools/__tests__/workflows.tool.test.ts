@@ -465,7 +465,11 @@ describe('workflows tool', () => {
 			const input = { action: 'restore-version', workflowId: 'wf1', versionId: 'v1' } as never;
 
 			await executeTool(tool, input, {} as never);
-			expect(onArtifactChanged).toHaveBeenCalledWith({ type: 'workflow', id: 'wf1' });
+			expect(onArtifactChanged).toHaveBeenCalledWith({
+				type: 'workflow',
+				id: 'wf1',
+				change: 'modified',
+			});
 
 			onArtifactChanged.mockClear();
 			await expect(executeTool(tool, input, {} as never)).resolves.toMatchObject({

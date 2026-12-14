@@ -23,6 +23,7 @@ import Lovable from './custom/lovable.svg';
 import Mcp from './custom/mcp.svg';
 import Meta from './custom/meta.svg';
 import Microsoft from './custom/microsoft.svg';
+import N8n from './custom/n8n.svg';
 import NodeDirty from './custom/node-dirty.svg';
 import NodeEllipsis from './custom/brand/dots-horizontal--solid-16.svg';
 import NodeExecutionError from './custom/node-execution-error.svg';
@@ -66,6 +67,7 @@ import WorkflowFilled12 from './custom/brand/workflow--solid-12.svg';
 import XCircleFilled from './custom/brand/x-circle--solid-16.svg';
 import { nodeIconNames, type NodeIconName } from './node-icon-names';
 import {
+	AppWindow as BrandAppWindow,
 	Archive as BrandArchive,
 	ArchiveArrowDown as BrandArchiveArrowDown,
 	ArchiveArrowUp as BrandArchiveArrowUp,
@@ -167,6 +169,8 @@ import {
 	CurrencyDollar as BrandCurrencyDollar,
 	CursorText as BrandCursorText,
 	Database as BrandDatabase,
+	DeviceMobile as BrandDeviceMobile,
+	DeviceTablet as BrandDeviceTablet,
 	DotsVerticalCircle as BrandDotsVerticalCircle,
 	Ellipsis as BrandEllipsis,
 	Ellipsis12 as BrandEllipsis12,
@@ -254,6 +258,8 @@ import {
 	Mic as BrandMic,
 	Minimize2 as BrandMinimize2,
 	Minus as BrandMinus,
+	Monitor as BrandMonitor,
+	Moon as BrandMoon,
 	MousePointer as BrandMousePointer,
 	N8nAssistant as BrandN8nAssistant,
 	N8nAssistantCircle as BrandN8nAssistantCircle,
@@ -381,8 +387,6 @@ import IconLucideLoaderCircle from '~icons/lucide/loader-circle';
 import IconLucideLoader2 from '~icons/lucide/loader2';
 import IconLucideMessageCircleOff from '~icons/lucide/message-circle-off';
 import IconLucideMilestone from '~icons/lucide/milestone';
-import IconLucideMonitor from '~icons/lucide/monitor';
-import IconLucideMoon from '~icons/lucide/moon';
 import IconLucideNetwork from '~icons/lucide/network';
 import IconLucideNotebookPen from '~icons/lucide/notebook-pen';
 import IconLucidePanelLeftClose from '~icons/lucide/panel-left-close';
@@ -691,6 +695,7 @@ export const updatedIconSet = {
 	entra: Entra,
 	meta: Meta,
 	microsoft: Microsoft,
+	n8n: N8n,
 	spinner: Spinner,
 	'node-dirty': NodeDirty,
 	'node-ellipsis': NodeEllipsis,
@@ -728,6 +733,7 @@ export const updatedIconSet = {
 	squares: BrandSquares,
 
 	// brand icons from n8n-icons.vercel.app, registered under their site names
+	'app-window': BrandAppWindow,
 	'archive-arrow-down': BrandArchiveArrowDown,
 	'archive-arrow-up': BrandArchiveArrowUp,
 	'arrow-block-left': BrandArrowBlockLeft,
@@ -767,6 +773,8 @@ export const updatedIconSet = {
 	'cloud-arrow-down': BrandCloudArrowDown,
 	'currency-dollar': BrandCurrencyDollar,
 	'cursor-text': BrandCursorText,
+	'device-mobile': BrandDeviceMobile,
+	'device-tablet': BrandDeviceTablet,
 	'dots-vertical-circle': BrandDotsVerticalCircle,
 	flag: BrandFlag,
 	'flag-hole': BrandFlagHole,
@@ -958,8 +966,8 @@ export const updatedIconSet = {
 	mic: BrandMic,
 	milestone: IconLucideMilestone,
 	minus: BrandMinus,
-	monitor: IconLucideMonitor,
-	moon: IconLucideMoon,
+	monitor: BrandMonitor,
+	moon: BrandMoon,
 	'mouse-pointer': BrandMousePointer,
 	network: IconLucideNetwork,
 	'notebook-pen': IconLucideNotebookPen,

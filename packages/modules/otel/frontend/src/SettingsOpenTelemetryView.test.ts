@@ -64,6 +64,7 @@ const makeSettings = (overrides: Partial<OtelSettingsResponse> = {}): OtelSettin
 	injectOutbound: true,
 	productionExecutionsOnly: true,
 	envManagedFields: [],
+	samplerUsesSampleRate: true,
 	...overrides,
 });
 
@@ -674,6 +675,24 @@ describe('SettingsOpenTelemetryView', () => {
 		await waitFor(() => expect(getByTestId('otel-exporter-protocol')).toBeInTheDocument());
 
 		expect(getByTestId('otel-exporter-protocol').querySelector('input')).toBeDisabled();
+	});
+
+	it('disables the sample rate when the sampler from OTEL_TRACES_SAMPLER does not use it', async () => {
+		getOtelSettingsMock.mockResolvedValue(makeSettings({ samplerUsesSampleRate: false }));
+
+		const { getByTestId, getByLabelText } = render();
+		await waitFor(() => expect(getByTestId('otel-sample-rate')).toBeInTheDocument());
+
+		expect(getByTestId('otel-sample-rate')).toBeDisabled();
+		expect(getByLabelText(/OTEL_TRACES_SAMPLER/)).toBeInTheDocument();
+	});
+
+	it('keeps the sample rate editable when the sampler uses it', async () => {
+		const { getByTestId, getByLabelText } = render();
+		await waitFor(() => expect(getByTestId('otel-sample-rate')).toBeInTheDocument());
+
+		expect(getByTestId('otel-sample-rate')).toBeEnabled();
+		expect(getByLabelText(/N8N_OTEL_TRACES_SAMPLE_RATE/)).toBeInTheDocument();
 	});
 
 	it('invalidates a previous test result when the protocol changes', async () => {

@@ -221,6 +221,20 @@ describe('fetchBaselineBucket', () => {
 		expect(bucket.trialTotal).toBe(3);
 	});
 
+	it('counts an expectation-graded row only when it has no expectation verdicts', async () => {
+		const client = bucketClient([
+			scenarioRun('s1', false, {
+				expectationGraded: true,
+				scenarioExpectationResults: [{ expectation: 's1 › Asks first', pass: true, reason: 'ok' }],
+			}),
+			scenarioRun('s1', false, { expectationGraded: true, failureCategory: 'framework_issue' }),
+		]);
+		const bucket = await fetchBaselineBucket(client, 'instance-ai-baseline-x');
+
+		expect(bucket.evaluationUnits.get('my-case/s1')).toMatchObject({ passed: 0, total: 1 });
+		expect(bucket.trialTotal).toBe(1);
+	});
+
 	it('ingests the agent scenario expectation verdicts, skipping ungraded ones', async () => {
 		const client = bucketClient([
 			scenarioRun('s1', true, {

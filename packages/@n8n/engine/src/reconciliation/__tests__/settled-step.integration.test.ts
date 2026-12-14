@@ -97,7 +97,7 @@ describe('settled step with no message (integration)', () => {
 			errorSource: null,
 			resolveErrorWorkflowOnFailure: false,
 		});
-		const created = await stepStore.createSteps(executionId, records);
+		const created = await stepStore.createGraphSteps(executionId, records);
 		const stepIds = Object.fromEntries(created.map(({ id, nodeId }) => [nodeId, id]));
 		return { executionId, stepIds, stepStore };
 	}
@@ -125,7 +125,7 @@ describe('settled step with no message (integration)', () => {
 
 	async function statusOf(executionId: string, nodeId: string) {
 		const { stepStore } = createStores(dataSource, staleness);
-		const [step] = await stepStore.loadStepsByNodeIds(executionId, [nodeId]);
+		const [step] = await stepStore.loadGraphStepsByNodeIds(executionId, [nodeId]);
 		return step?.status;
 	}
 

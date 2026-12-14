@@ -1,0 +1,13 @@
+type: object
+properties:
+  kind:
+    type: string
+    enum:
+      - reorder-columns
+  destructive:
+    type: boolean
+    enum:
+      - false
+required:
+  - kind
+  - destructive

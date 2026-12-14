@@ -12,11 +12,15 @@ import {
 	findNodePatch,
 	holdNodePatch,
 	movingTagOf,
-	newerPatches,
+	newerVersions,
+	compareVersions,
+	updateKindOf,
 	nodeCheckFailed,
+	nodeWaiting,
 	pickFallback,
 	readEarlierResults,
 	retag,
+	reviewReasons,
 	compareScans,
 	evaluateSource,
 	readPin,
@@ -26,6 +30,8 @@ import {
 	FALLBACK_STATUSES,
 	notPinnedReason,
 	withNotPinned,
+	distroOf,
+	scanProblem,
 } from './base-image-candidates.mjs';
 
 const digest = (char) => `sha256:${char.repeat(64)}`;
@@ -79,6 +85,54 @@ describe('readPin', () => {
 	it('reads every source from the bake file', () => {
 		const hcl = readFileSync(new URL('../../../docker/docker-bake.hcl', import.meta.url), 'utf8');
 		for (const name of SOURCES) assert.equal(readPin(hcl, name).name, name);
+	});
+});
+
+describe('distroOf', () => {
+	const at = `@sha256:${'a'.repeat(64)}`;
+
+	it('reads the Alpine version', () => {
+		assert.equal(distroOf(`dhi.io/node:26.13.1-alpine3.24-dev${at}`), 'alpine/3.24');
+		assert.equal(distroOf(`python:3.13.18-alpine3.24${at}`), 'alpine/3.24');
+		assert.equal(distroOf('node:26.13.1-alpine3.24'), 'alpine/3.24');
+	});
+
+	it('reads the Debian version from the number or the code name', () => {
+		assert.equal(distroOf(`dhi.io/node:26.13.1-debian13-dev${at}`), 'debian/13');
+		assert.equal(distroOf(`gcr.io/distroless/cc-debian13:latest${at}`), 'debian/13');
+		assert.equal(distroOf(`python:3.13.18-slim-trixie${at}`), 'debian/13');
+		assert.equal(distroOf(`node:26.13.1-trixie-slim${at}`), 'debian/13');
+		assert.equal(distroOf('python:3.12-slim-bookworm'), 'debian/12');
+	});
+
+	it('gives no distro when the name does not tell the OS', () => {
+		const sha = '5a2083cbed85fb0715f7adbf1b8f855848057f29';
+		assert.equal(distroOf(`n8nio/base:26.13.1-${sha}${at}`), null);
+		assert.equal(distroOf(`n8nio/base:26.13.1-debian-${sha}${at}`), null);
+		assert.equal(distroOf('n8nio/n8n:3.5.4'), null);
+	});
+});
+
+describe('scanProblem', () => {
+	const report = (family, packages) => ({
+		Metadata: family === undefined ? {} : { OS: { Family: family, Name: '3.24' } },
+		Results:
+			packages === undefined
+				? []
+				: [{ Packages: Array.from({ length: packages }, (_, i) => ({ Name: `p${i}` })) }],
+	});
+
+	it('accepts a scan that read the OS packages, also without a finding', () => {
+		assert.equal(scanProblem(report('alpine', 48)), null);
+	});
+
+	it('rejects a scan without an OS, as Trivy gives for the DHI Alpine os-release', () => {
+		assert.equal(scanProblem(report('none')), 'Trivy detected no OS');
+		assert.equal(scanProblem(report(undefined)), 'Trivy detected no OS');
+	});
+
+	it('rejects a scan that read no OS package', () => {
+		assert.equal(scanProblem(report('alpine', 0)), 'Trivy read no alpine package');
 	});
 });
 
@@ -210,27 +264,49 @@ describe('classifyNoFix', () => {
 	});
 });
 
-describe('newerPatches', () => {
+describe('compareVersions', () => {
+	it('compares the major, then the minor, then the patch as numbers', () => {
+		assert.ok(compareVersions('26.13.10', '26.13.2') > 0);
+		assert.ok(compareVersions('26.14.0', '26.13.10') > 0);
+		assert.ok(compareVersions('27.0.0', '26.99.99') > 0);
+		assert.equal(compareVersions('26.13.1', '26.13.1'), 0);
+		assert.ok(compareVersions('26.13.1', '26.14.0') < 0);
+	});
+});
+
+describe('updateKindOf', () => {
+	it('tells a minor update from a patch update', () => {
+		assert.equal(updateKindOf('26.13.1', '26.14.2'), 'minor');
+		assert.equal(updateKindOf('26.13.1', '26.13.2'), 'patch');
+	});
+});
+
+describe('newerVersions', () => {
 	const releases = [
+		{ version: 'v27.0.0', security: false },
 		{ version: 'v26.14.0', security: false },
+		{ version: 'v26.14.2', security: false },
 		{ version: 'v26.13.2', security: false },
 		{ version: 'v26.13.1', security: true },
 		{ version: 'v26.13.0', security: false },
 		{ version: 'v24.22.3', security: true },
 		{ version: 'v26.13.10', security: false },
+		{ version: 'v26.15.0-rc.1', security: false },
 	];
 
-	it('lists the newer patches of the same minor, newest first', () => {
-		assert.deepEqual(newerPatches(releases, '26.13.0'), [
+	it('lists the newer versions of the same major, newest minor and patch first', () => {
+		assert.deepEqual(newerVersions(releases, '26.13.0'), [
+			{ version: '26.14.2', security: false },
+			{ version: '26.14.0', security: false },
 			{ version: '26.13.10', security: false },
 			{ version: '26.13.2', security: false },
 			{ version: '26.13.1', security: true },
 		]);
 	});
 
-	it('lists nothing when the pin is on the newest patch', () => {
-		assert.deepEqual(newerPatches(releases, '26.13.10'), []);
-		assert.deepEqual(newerPatches(releases, '26.14.0'), []);
+	it('lists nothing when the pin is on the newest version of its major', () => {
+		assert.deepEqual(newerVersions(releases, '26.14.2'), []);
+		assert.deepEqual(newerVersions(releases, '27.0.0'), []);
 	});
 });
 
@@ -277,6 +353,7 @@ describe('findNodePatch', () => {
 		const patch = findNodePatch(bake(), releases, resolve);
 		assert.equal(patch.from, '26.13.0');
 		assert.equal(patch.to, '26.13.1');
+		assert.equal(patch.kind, 'patch');
 		assert.equal(patch.security, true);
 		assert.deepEqual(
 			patch.pins.map(({ pin, tag }) => [pin.name, tag]),
@@ -290,6 +367,7 @@ describe('findNodePatch', () => {
 		assert.deepEqual(patch.waiting, {
 			version: '26.13.2',
 			tags: ['dhi.io/node:26.13.2-debian13-dev'],
+			security: true,
 		});
 	});
 
@@ -322,10 +400,47 @@ describe('findNodePatch', () => {
 		assert.equal(findNodePatch(bake('26.13.2'), releases, resolve), null);
 	});
 
+	it('takes the newest patch of a newer minor before a newer patch', () => {
+		const withMinor = [
+			{ version: 'v27.0.0', security: false },
+			{ version: 'v26.14.2', security: false },
+			{ version: 'v26.14.1', security: true },
+			...releases,
+		];
+		const all = (repository, tag) => digest(tag.includes('slim') ? 'f' : 'e');
+		const patch = findNodePatch(bake(), withMinor, all);
+		assert.equal(patch.to, '26.14.2');
+		assert.equal(patch.kind, 'minor');
+		assert.equal(patch.security, true);
+		assert.equal(patch.pins[0].tag, '26.14.2-alpine3.24-dev');
+	});
+
+	it('takes a newer patch while the newer minor waits for a Node pin', () => {
+		const withMinor = [{ version: 'v26.14.2', security: false }, ...releases];
+		const patch = findNodePatch(bake(), withMinor, resolve);
+		assert.equal(patch.to, '26.13.1');
+		assert.equal(patch.kind, 'patch');
+		assert.equal(patch.waiting.version, '26.14.2');
+		assert.equal(patch.waiting.tags.length, 4);
+	});
+
 	it('changes nothing when a Node pin is on another version', () => {
 		const patch = findNodePatch(bake('26.13.0', '26.13.1-debian13-dev'), releases, resolve);
 		assert.deepEqual(patch.misaligned, ['DEBIAN_DHI_REF']);
 		assert.deepEqual(patch.pins, []);
+	});
+});
+
+describe('nodeWaiting', () => {
+	it('reports the Node version that waits, without platforms', () => {
+		const waiting = { version: '26.14.2', tags: ['node:26.14.2-trixie-slim'], security: false };
+		const result = nodeWaiting('variable "NODE_VERSION" { default = "26.13.1" }\n', waiting);
+		assert.equal(result.source, 'NODE_VERSION');
+		assert.equal(result.status, 'node-waiting');
+		assert.equal(result.pinned, '26.13.1');
+		assert.equal(result.newest, '26.14.2');
+		assert.deepEqual(result.platforms, []);
+		assert.equal(result.waiting, waiting);
 	});
 });
 
@@ -365,6 +480,33 @@ describe('holdNodePatch', () => {
 		assert.equal(builder.status, 'in-24h-gate');
 		assert.equal(builder.heldBy, undefined);
 		assert.equal(python, other);
+	});
+});
+
+describe('reviewReasons', () => {
+	const platforms = (addedPackages) => [{ platform: 'linux/amd64', addedPackages }];
+
+	it('gives no reason for a digest that can auto-merge', () => {
+		assert.deepEqual(reviewReasons({ platforms: platforms([]), publisher: {} }), []);
+	});
+
+	it('gives each reason for a review, and none for a DHI log time', () => {
+		assert.deepEqual(
+			reviewReasons({
+				platforms: platforms(['curl']),
+				gateSkipped: true,
+				publisher: { timeSource: 'dhi-log' },
+			}),
+			['a pin adds packages to the image', 'a manual run skipped the 24-hour gate'],
+		);
+		assert.deepEqual(
+			reviewReasons({ platforms: platforms([]), publisher: { timeSource: 'dhi-log' } }),
+			[],
+		);
+	});
+
+	it('accepts a pin without platforms or publisher', () => {
+		assert.deepEqual(reviewReasons({ gateSkipped: false }), []);
 	});
 });
 
@@ -423,24 +565,31 @@ describe('applyGate', () => {
 		assert.equal(review.group, 'review');
 	});
 
-	it('puts a Node patch in the node group without auto-merge, also after 24 hours', () => {
+	it('puts a Node patch in the node group with auto-merge after 24 hours', () => {
 		const patch = { ...candidate(), nodePatch: { from: '26.13.0', to: '26.13.1' } };
 		const result = applyGate(patch, publisher(hoursAgo(48)), { now, skipGate: false });
 		assert.equal(result.status, 'ready');
-		assert.equal(result.autoMerge, false);
+		assert.equal(result.autoMerge, true);
 		assert.equal(result.group, 'node');
 		assert.equal(result.gateSkipped, false);
 	});
 
-	it('turns auto-merge off for a publish time from the DHI log', () => {
+	it('keeps a Node patch in the node group without auto-merge when it skipped the gate', () => {
+		const patch = { ...candidate(), nodePatch: { from: '26.13.0', to: '26.13.1' } };
+		const result = applyGate(patch, publisher(hoursAgo(1)), { now, skipGate: true });
+		assert.equal(result.autoMerge, false);
+		assert.equal(result.group, 'node');
+	});
+
+	it('keeps auto-merge on for a publish time from the DHI log', () => {
 		const result = applyGate(
 			candidate(),
 			{ ...publisher(hoursAgo(48)), timeSource: 'dhi-log' },
 			{ now, skipGate: false },
 		);
 		assert.equal(result.status, 'ready');
-		assert.equal(result.autoMerge, false);
-		assert.equal(result.group, 'review');
+		assert.equal(result.autoMerge, true);
+		assert.equal(result.group, 'daily');
 	});
 
 	it('keeps a digest with a DHI log time younger than 24 hours in the gate', () => {
@@ -450,6 +599,17 @@ describe('applyGate', () => {
 			{ now, skipGate: false },
 		);
 		assert.equal(result.status, 'in-24h-gate');
+	});
+
+	it('keeps auto-merge on for a Node patch with a publish time from the DHI log', () => {
+		const patch = { ...candidate(), nodePatch: { from: '26.13.0', to: '26.13.1' } };
+		const result = applyGate(
+			patch,
+			{ ...publisher(hoursAgo(48)), timeSource: 'dhi-log' },
+			{ now, skipGate: false },
+		);
+		assert.equal(result.autoMerge, true);
+		assert.equal(result.group, 'node');
 	});
 
 	it('turns auto-merge off for a digest that adds a package', () => {
@@ -585,7 +745,10 @@ describe('notPinnedReason', () => {
 			notPinnedReason({ status: 'unverified', error: 'no signatures found' }),
 			'failed the publisher check (no signatures found)',
 		);
-		assert.equal(notPinnedReason({ status: 'unverified', error: null }), 'failed the publisher check');
+		assert.equal(
+			notPinnedReason({ status: 'unverified', error: null }),
+			'failed the publisher check',
+		);
 		assert.equal(notPinnedReason({ status: 'no-publish-time' }), 'has no publish time');
 	});
 
@@ -662,7 +825,7 @@ describe('renderSummary', () => {
 	});
 
 	it('lists the Node patch with its status and the patch that waits', () => {
-		const nodePatch = { from: '26.13.0', to: '26.13.1', security: true };
+		const nodePatch = { from: '26.13.0', to: '26.13.1', kind: 'patch', security: true };
 		const results = [
 			{ source: 'DHI_REF', status: 'ready', platforms: [], nodePatch },
 			{ source: 'BUILDER_IMAGE', status: 'in-24h-gate', platforms: [], nodePatch },
@@ -671,10 +834,10 @@ describe('renderSummary', () => {
 			...nodePatch,
 			waiting: { version: '26.13.2', tags: ['dhi.io/node:26.13.2-debian13-dev'] },
 		});
-		assert.match(summary, /### Node patch/);
+		assert.match(summary, /### Node update/);
 		assert.match(
 			summary,
-			/- Node `26\.13\.0` → `26\.13\.1` \(security release\): `DHI_REF` ready, `BUILDER_IMAGE` in-24h-gate\./,
+			/- Node `26\.13\.0` → `26\.13\.1` \(patch update, security release\): `DHI_REF` ready, `BUILDER_IMAGE` in-24h-gate\./,
 		);
 		assert.match(summary, /- Node `26\.13\.2` waits for: `dhi\.io\/node:26\.13\.2-debian13-dev`\./);
 		assert.doesNotMatch(summary, /Needs a person/);

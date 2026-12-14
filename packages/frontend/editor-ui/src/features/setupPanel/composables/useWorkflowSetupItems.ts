@@ -23,6 +23,7 @@ import {
 } from '@/features/credentials/credentials.store';
 import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
 import { hasOAuthTokenData } from '@/features/credentials/composables/oauthCallback';
+import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
 import {
 	createWorkflowDocumentId,
 	deriveHomeProject,
@@ -35,8 +36,9 @@ import {
 
 type OAuthConnectionStatus = 'loading' | 'connected' | 'disconnected' | 'unknown' | 'error';
 
-// The store holds one usable-credentials scope. The Assistant's credential pickers
-// fetch this scope, so a different one here would mark the rows as not loaded.
+// The Assistant offers only the credentials of this scope. Rows read it from the
+// store's per-scope cache, so a fetch of another scope (the canvas, a chat card)
+// does not change them.
 const usableCredentialsScope = (workflowId: string): CredentialFetchScope => ({
 	workflowId,
 	forAssistant: true,
@@ -82,14 +84,32 @@ export function useWorkflowSetupItems(
 	const workflowsListStore = useWorkflowsListStore();
 	const workflowsStore = useWorkflowsStore();
 	const credentialsLoadedForWorkflow = ref<string>();
+	const usableCredentialsForWorkflow = computed(() => {
+		const id = toValue(workflowId);
+		return id
+			? credentialsStore.getUsableCredentialsForScope(usableCredentialsScope(id))
+			: undefined;
+	});
 	const credentialsAvailable = computed(() => {
 		const id = toValue(workflowId);
 		return (
 			id !== undefined &&
 			credentialsLoadedForWorkflow.value === id &&
-			credentialsStore.hasUsableCredentialsForScope(usableCredentialsScope(id))
+			usableCredentialsForWorkflow.value !== undefined
 		);
 	});
+
+	/** The credentials of a type that the Assistant can use in this workflow, by name. */
+	function getUsableCredentialsByType(credentialType: string): ICredentialsResponse[] {
+		return Object.values(usableCredentialsForWorkflow.value ?? {})
+			.filter((credential) => credential.type === credentialType)
+			.sort((a, b) => a.name.localeCompare(b.name));
+	}
+
+	/** A credential that the Assistant can use in this workflow. */
+	function getUsableCredential(credentialId: string): ICredentialsResponse | undefined {
+		return usableCredentialsForWorkflow.value?.[credentialId];
+	}
 
 	/**
 	 * The canvas host's live document store, if any. Resolved fresh so a host
@@ -426,17 +446,19 @@ export function useWorkflowSetupItems(
 	});
 
 	function getBoundCredential(credentialId: string | null | undefined) {
-		const id = toValue(workflowId);
 		return credentialId
-			? ((id && credentialsStore.hasUsableCredentialsForScope(usableCredentialsScope(id))
-					? credentialsStore.getUsableCredentialById(credentialId)
-					: undefined) ?? credentialsStore.getCredentialById(credentialId))
+			? (usableCredentialsForWorkflow.value?.[credentialId] ??
+					credentialsStore.getCredentialById(credentialId))
 			: undefined;
 	}
 
 	function isCredentialConfigured(assigned: INodeCredentialsDetails | string | undefined): boolean {
 		if (!isBoundCredential(assigned)) return false;
-		const credential = getBoundCredential(typeof assigned !== 'string' ? assigned?.id : undefined);
+		const credentialId = typeof assigned !== 'string' ? assigned?.id : undefined;
+		const usable = usableCredentialsForWorkflow.value;
+		// The Assistant cannot use a bound credential that its scope does not list.
+		if (credentialId && usable && !usable[credentialId]) return false;
+		const credential = getBoundCredential(credentialId);
 		if (credential && !credential.isResolvable && oauth.isOAuthCredentialType(credential.type)) {
 			if (!boundCredentialIds.value.has(credential.id)) checkedCredentialIds.add(credential.id);
 			// Wait for the redacted token flag. Missing data remains unknown for shared credentials.
@@ -487,6 +509,8 @@ export function useWorkflowSetupItems(
 		derivedCredentialItems,
 		isItemDone,
 		isCredentialConfigured,
+		getUsableCredentialsByType,
+		getUsableCredential,
 		isRefreshingWorkflow,
 		getNodeByName,
 		refreshWorkflow,

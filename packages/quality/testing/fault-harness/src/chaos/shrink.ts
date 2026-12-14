@@ -35,9 +35,15 @@ export async function shrink(
 	let runs = 0;
 	const outOfBudget = () => runs >= options.maxRuns || now() >= deadline;
 
+	let cutShort = false;
+
 	const stillFails = async (candidate: ScheduledFault[]) => {
 		let failures = 0;
-		for (let i = 0; i < options.repeats && !outOfBudget(); i++) {
+		for (let i = 0; i < options.repeats; i++) {
+			if (outOfBudget()) {
+				cutShort = true;
+				return false;
+			}
 			runs += 1;
 			if (await fails(candidate)) failures += 1;
 			if (failures >= options.minFailures) return true;
@@ -60,5 +66,5 @@ export async function shrink(
 			}
 		}
 	}
-	return { schedule: current, runs, exhausted: current.length > 0 && outOfBudget() };
+	return { schedule: current, runs, exhausted: cutShort };
 }

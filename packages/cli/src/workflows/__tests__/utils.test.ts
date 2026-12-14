@@ -38,15 +38,19 @@ describe('dropRedactionPolicy', () => {
 describe('getWorkflowProjectDetailsSafe', () => {
 	const logger = mockInstance(Logger);
 
-	it('returns the project id and name when the lookup succeeds', async () => {
+	it('returns the project id, name and type when the lookup succeeds', async () => {
 		const ownershipService = mock<OwnershipService>();
 		ownershipService.getWorkflowProjectCached.mockResolvedValue(
-			mock<Project>({ id: 'project-id', name: 'Project Name' }),
+			mock<Project>({ id: 'project-id', name: 'Project Name', type: 'team' }),
 		);
 
 		const result = await getWorkflowProjectDetailsSafe(ownershipService, 'workflow-id');
 
-		expect(result).toEqual({ projectId: 'project-id', projectName: 'Project Name' });
+		expect(result).toEqual({
+			projectId: 'project-id',
+			projectName: 'Project Name',
+			projectType: 'team',
+		});
 		expect(ownershipService.getWorkflowProjectCached).toHaveBeenCalledWith('workflow-id');
 	});
 
@@ -57,6 +61,7 @@ describe('getWorkflowProjectDetailsSafe', () => {
 		const result = await getWorkflowProjectDetailsSafe(ownershipService, 'workflow-id');
 
 		expect(result).toEqual({ projectId: '', projectName: '' });
+		expect(result.projectType).toBeUndefined();
 		expect(logger.warn).toHaveBeenCalled();
 	});
 });

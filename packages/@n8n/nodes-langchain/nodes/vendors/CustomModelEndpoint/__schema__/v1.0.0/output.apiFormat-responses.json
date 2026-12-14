@@ -1,0 +1,36 @@
+{
+	"type": "object",
+	"required": ["text"],
+	"properties": {
+		"text": {
+			"type": "string",
+			"description": "The output text of the response"
+		},
+		"status": {
+			"type": ["string", "null"],
+			"description": "The status of the response, for example completed or incomplete"
+		},
+		"refusal": {
+			"type": "string",
+			"description": "The refusal text, when the model refused"
+		},
+		"toolCalls": {
+			"type": "array",
+			"description": "The function calls in the output, when the model made one",
+			"items": { "type": "object" }
+		},
+		"response": {
+			"type": "object",
+			"description": "The Responses API response of the gateway",
+			"additionalProperties": true,
+			"properties": {
+				"id": { "type": "string" },
+				"model": { "type": "string" },
+				"status": { "type": ["string", "null"] },
+				"output": { "type": "array", "items": { "type": "object" } },
+				"usage": { "type": ["object", "null"] }
+			}
+		}
+	},
+	"version": 1
+}

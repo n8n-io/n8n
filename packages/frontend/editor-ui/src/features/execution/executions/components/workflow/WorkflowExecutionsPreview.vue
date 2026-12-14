@@ -9,7 +9,8 @@ import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
-import { EnterpriseEditionFeature, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { formatBytes } from '@n8n/utils/number/bytes';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
@@ -26,6 +27,11 @@ import { useExecutionsStore } from '../../executions.store';
 import { useEvaluationsWizardSidepanelStore } from '@/features/ai/evaluation.ee/wizardSidepanel.store';
 import { useWorkflowHistoryStore } from '@/features/workflows/workflowHistory/workflowHistory.store';
 import { useAddExecutionToDataset } from '@/features/ai/evaluation.ee/composables/useAddExecutionToDataset';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
+import { useFixExecutionWithAssistant } from '@/features/execution/executions/composables/useFixExecutionWithAssistant';
+import { isFailedExecutionStatus } from '@/features/execution/executions/executions.utils';
+import { useSelfHealingEntry } from '@/features/shared/selfHealing/useSelfHealingEntry';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 
 import {
 	N8nButton,
@@ -131,6 +137,28 @@ const debugDisabledReason = computed(() => {
 });
 
 const { isFeatureEnabled: isAddToDatasetFeatureEnabled } = useAddExecutionToDataset(workflowId);
+
+const assistantReady = useInstanceAiReady();
+const { fixWithAssistant } = useFixExecutionWithAssistant('execution_preview');
+const { openInboxFix } = useSelfHealingEntry();
+const { getExecutionStatus } = useSelfHealingStatus();
+const isFailed = computed(
+	() => !!props.execution && isFailedExecutionStatus(props.execution.status),
+);
+// The sidebar fetches the statuses of the failed executions that it lists.
+const fixStatus = computed(() =>
+	props.execution ? getExecutionStatus(props.execution.id) : undefined,
+);
+
+async function onViewFix() {
+	if (!props.execution) return;
+	await openInboxFix({
+		source: 'execution_preview_header',
+		target: fixStatus.value,
+		workflowId: props.execution.workflowId,
+		executionId: props.execution.id,
+	});
+}
 
 const router = useRouter();
 const evaluationsWizardStore = useEvaluationsWizardSidepanelStore();
@@ -441,6 +469,29 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 			</div>
 
 			<div :class="$style.actions">
+				<!-- A ready fix replaces "Fix with Assistant", so the two never show together. -->
+				<N8nButton
+					v-if="isFailed && fixStatus"
+					variant="outline"
+					size="medium"
+					icon="inbox"
+					data-test-id="execution-preview-view-fix-button"
+					data-attr="execution-preview-view-fix-button"
+					@click="onViewFix"
+				>
+					{{ locale.baseText('executionsList.selfHealing.viewFix') }}
+				</N8nButton>
+				<N8nButton
+					v-else-if="isFailed && assistantReady"
+					variant="outline"
+					size="medium"
+					icon="n8n-assistant"
+					data-test-id="execution-preview-fix-with-assistant-button"
+					data-attr="execution-preview-fix-with-assistant-button"
+					@click="fixWithAssistant(execution)"
+				>
+					{{ locale.baseText('executionsList.fixWithAssistant') }}
+				</N8nButton>
 				<RouterLink
 					v-slot="{ href, navigate }"
 					custom

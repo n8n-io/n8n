@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalSkillTelemetry } from '../skills/skill-telemetry.schema';
 
 export const AGENT_SKILL_INSTRUCTIONS_MAX_LENGTH = 65_536;
 // The Agent Skills format sets no file limits, so these three are n8n limits. They bound what
@@ -303,7 +304,7 @@ const agentSkillReferencesSchema = z
 			totalLength += reference.content.length;
 			if (paths.has(reference.path)) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: `Duplicate reference path "${reference.path}"`,
 					path: [index, 'path'],
 				});
@@ -312,7 +313,7 @@ const agentSkillReferencesSchema = z
 		}
 		if (totalLength > AGENT_SKILL_REFERENCES_TOTAL_MAX_LENGTH) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `Reference content must total ${AGENT_SKILL_REFERENCES_TOTAL_MAX_LENGTH} characters or fewer`,
 			});
 		}
@@ -378,6 +379,7 @@ export const skillCreateMethodSchema = z.enum(['manual', 'upload']);
 export type SkillCreateMethod = z.infer<typeof skillCreateMethodSchema>;
 
 export const createAgentSkillSchema = agentSkillSchema.extend({
+	telemetry: optionalSkillTelemetry,
 	availableTo: agentSkillAvailabilitySchema.optional(),
 	method: skillCreateMethodSchema.optional(),
 });

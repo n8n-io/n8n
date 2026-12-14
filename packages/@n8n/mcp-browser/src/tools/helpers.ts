@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 
 import type { BrowserConnection } from '../connection';
 import { createLogger } from '../logger';
@@ -60,6 +60,21 @@ export function extractDomain(url: string): string {
 		return 'browser';
 	}
 }
+
+/** Whether the URL is an http or https address. Tools open only websites. */
+export function isWebsiteUrl(url: string): boolean {
+	try {
+		const { protocol } = new URL(url);
+		return protocol === 'http:' || protocol === 'https:';
+	} catch {
+		return false;
+	}
+}
+
+/** A URL argument that a tool opens in the browser. Only http and https URLs are accepted. */
+export const websiteUrlField = z
+	.string()
+	.refine(isWebsiteUrl, { message: 'Use an http or https URL.' });
 
 // ---------------------------------------------------------------------------
 // Tool factory: connection-scoped tool with automatic page resolution

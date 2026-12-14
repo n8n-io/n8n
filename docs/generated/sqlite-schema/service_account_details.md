@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "service_account_details" ("userId" varchar PRIMARY KEY NOT NULL, "name" varchar(128) NOT NULL, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "FK_service_account_details_userId" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE CASCADE)
+CREATE TABLE "service_account_details" ("userId" varchar PRIMARY KEY NOT NULL, "name" varchar(128) NOT NULL, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "description" TEXT, "createdById" VARCHAR CONSTRAINT "FK_service_account_details_createdById" REFERENCES "user" ("id") ON DELETE SET NULL, CONSTRAINT "FK_service_account_details_userId" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE CASCADE)
 ```
 
 </details>
@@ -16,15 +16,18 @@ CREATE TABLE "service_account_details" ("userId" varchar PRIMARY KEY NOT NULL, "
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
+| createdById | VARCHAR |  | true |  | [user](user.md) |  |
+| description | TEXT |  | true |  |  |  |
 | name | varchar(128) |  | false |  |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
-| userId | varchar |  | false |  | [user](user.md) |  |
+| userId | varchar |  | false | [oauth_clients](oauth_clients.md) [service_account_client_credential](service_account_client_credential.md) | [user](user.md) |  |
 
 ## Constraints
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
 | - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
+| - (Foreign key ID: 1) | FOREIGN KEY | FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE |
 | sqlite_autoindex_service_account_details_1 | PRIMARY KEY | PRIMARY KEY (userId) |
 | userId | PRIMARY KEY | PRIMARY KEY (userId) |
 
@@ -32,6 +35,7 @@ CREATE TABLE "service_account_details" ("userId" varchar PRIMARY KEY NOT NULL, "
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_service_account_details_createdById | CREATE INDEX "IDX_service_account_details_createdById" ON "service_account_details" ("createdById")  |
 | sqlite_autoindex_service_account_details_1 | PRIMARY KEY (userId) |
 
 ## Relations
@@ -39,10 +43,15 @@ CREATE TABLE "service_account_details" ("userId" varchar PRIMARY KEY NOT NULL, "
 ```mermaid
 erDiagram
 
+"service_account_details" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "service_account_details" |o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"oauth_clients" }o--o| "service_account_details" : "FOREIGN KEY (serviceAccountId) REFERENCES service_account_details (userId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"service_account_client_credential" |o--|| "service_account_details" : "FOREIGN KEY (serviceAccountId) REFERENCES service_account_details (userId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "service_account_details" {
   datetime_3_ createdAt
+  VARCHAR createdById FK
+  TEXT description
   varchar_128_ name
   datetime_3_ updatedAt
   varchar userId PK
@@ -62,7 +71,30 @@ erDiagram
   varchar password
   TEXT personalizationAnswers
   varchar_128_ roleSlug FK
+  INTEGER sessionGeneration
   TEXT settings
+  datetime_3_ updatedAt
+}
+"oauth_clients" {
+  varchar_255_ clientSecret
+  bigint clientSecretExpiresAt
+  datetime_3_ createdAt
+  TEXT grantTypes
+  varchar id PK
+  boolean isFirstParty
+  varchar_255_ name
+  TEXT redirectUris
+  VARCHAR serviceAccountId FK
+  varchar_255_ tokenEndpointAuthMethod
+  datetime_3_ updatedAt
+}
+"service_account_client_credential" {
+  varchar clientId
+  datetime_3_ createdAt
+  TEXT secret
+  varchar serviceAccountId PK
+  varchar_36_ trustedSourceId PK
+  varchar_32_ type
   datetime_3_ updatedAt
 }
 ```

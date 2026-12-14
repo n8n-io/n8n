@@ -63,7 +63,7 @@ function assertAbsoluteHttpUrl(url: string, field: 'Base URL' | 'Token URL'): vo
 }
 
 /** The login server is a second host the credential names, so it takes the same check. */
-function assertEndpointUrls(endpoint: EndpointCredential): void {
+export function assertEndpointUrls(endpoint: EndpointCredential): void {
 	assertAbsoluteHttpUrl(endpoint.baseUrl, 'Base URL');
 	if (endpoint.login.type === 'oauth2') {
 		assertAbsoluteHttpUrl(endpoint.login.tokenUrl, 'Token URL');

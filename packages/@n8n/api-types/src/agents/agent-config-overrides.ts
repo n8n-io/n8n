@@ -25,6 +25,18 @@ function deepMerge(base: unknown, override: unknown): unknown {
 	return merged;
 }
 
+/**
+ * Deep-merge `overrides` onto an Agent config the way a run applies them,
+ * without validating: for showing the config a run used (the run itself
+ * validates with `applyAgentConfigOverrides`).
+ */
+export function mergeAgentConfigOverrides(
+	config: unknown,
+	overrides: AgentConfigOverrides,
+): unknown {
+	return deepMerge(config, overrides);
+}
+
 /** Paths (`a.b`, `tools[0].c`) of override keys the parsed config dropped: not
  *  Agent config fields. An override array replaces the config's, so its items
  *  line up with the parsed ones by index. */
@@ -79,7 +91,7 @@ function restoreBoundOverridePaths(override: unknown, prefix = ''): string[] {
 function restoreBoundOverrideError(overrides: AgentConfigOverrides): string | undefined {
 	const paths = restoreBoundOverridePaths(overrides);
 	if (paths.length === 0) return undefined;
-	return `Overrides cannot set credentials or models (${paths.join(', ')}): set them on the seeded Agent config and keep its memory with keepMemory`;
+	return `Overrides cannot set credentials or models (${paths.join(', ')}): set them on the seeded Agent config`;
 }
 
 function mergeAndValidate(

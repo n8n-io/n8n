@@ -262,6 +262,13 @@ const evalTestCaseObjectSchema = z
 		 *  See `harness/agent-run-schema.ts`. */
 		agentRun: AgentRunSchema.optional(),
 		/**
+		 * The setup of the simulated services for this case: the user's accounts and, for each
+		 * scenario, what changes in them, what arrives and what fails. `pnpm eval:sim-setup`
+		 * writes it and a `--mocking sim` run reads it. Other runs ignore it.
+		 * See evaluations/sim/README.md.
+		 */
+		simSetup: z.record(z.string(), z.unknown()).optional(),
+		/**
 		 * Logical groupings this case belongs to (e.g. `['pr', 'full']`). Used by
 		 * the eval CLI's `--tier` flag and propagated to LangSmith as example
 		 * splits, so subsets can be evaluated and compared independently. Defaults

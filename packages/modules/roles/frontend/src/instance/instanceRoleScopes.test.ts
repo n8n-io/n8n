@@ -26,6 +26,7 @@ import {
 	resolveOptionState,
 	toggleOptionInGroup,
 	supersedingKey,
+	visibleInstanceScopeGroups,
 	withMandatoryInstanceScopes,
 } from './instanceRoleScopes';
 
@@ -108,6 +109,7 @@ describe('instanceRoleScopes config', () => {
 				'Mcp manage',
 				'AiAssistant use',
 				'AiAssistant manage',
+				'Limits manage',
 			]);
 		});
 	});
@@ -414,6 +416,28 @@ describe('toggleOptionInGroup', () => {
 			expect(getOptionState(afterUncheck, aiAssistantUse.scopes)).toBe('checked');
 		});
 	});
+	it('removes hidden scopes when unchecking a filtered settings bundle while omitting them on check', () => {
+		expect(visibleInstanceScopeGroups()).toBe(INSTANCE_SCOPE_GROUP_LIST);
+
+		const hidden = new Set(['mcpServer']);
+		const settingsGroup = visibleInstanceScopeGroups(hidden).find(
+			(g) => g.resource === 'settings',
+		)!;
+		const manageAllSettings = settingsGroup.options.find((o) => o.key === 'Manage')!;
+
+		const afterCheck = toggleOptionInGroup([], manageAllSettings, settingsGroup.options);
+		expect(afterCheck).not.toContain('mcpServer:manage');
+
+		const roleWithHiddenScope = [...INSTANCE_SCOPE_GROUPS.settings.Manage, 'user:list'];
+		expect(roleWithHiddenScope).toContain('mcpServer:manage');
+
+		const afterUncheck = toggleOptionInGroup(
+			roleWithHiddenScope,
+			manageAllSettings,
+			settingsGroup.options,
+		);
+		expect(afterUncheck).toEqual(['user:list']);
+	});
 });
 
 describe('mandatory instance options', () => {
@@ -546,12 +570,12 @@ describe('MCP and n8n Assistant use/manage tiering', () => {
 		).toEqual(new Set(aiAssistantUse.scopes));
 	});
 
-	it('lets "Manage all settings" cover the four MCP/n8n Assistant options without implying them', () => {
+	it('lets "Manage all settings" cover the MCP, n8n Assistant, and limits options without implying them', () => {
 		expect(
 			getCoveredOptions(manageAllSettings, settingsGroup.options)
 				.map((o) => o.key)
 				.sort(),
-		).toEqual(['AiAssistant manage', 'AiAssistant use', 'Mcp manage', 'Mcp use']);
+		).toEqual(['AiAssistant manage', 'AiAssistant use', 'Limits manage', 'Mcp manage', 'Mcp use']);
 		expect(isOptionImplied(mcpManage, settingsGroup.options, manageAllSettings.scopes)).toBe(false);
 		expect(
 			isOptionImplied(aiAssistantManage, settingsGroup.options, manageAllSettings.scopes),
@@ -586,13 +610,19 @@ describe('system roles', () => {
 		expect(countGrantedInstancePermissions(GLOBAL_ADMIN_SCOPES)).toBe(TOTAL_INSTANCE_PERMISSIONS);
 	});
 
-	it('leaves the options of hidden resources out of both counts', () => {
+	it('leaves the options of hidden resources out of both counts and ignores hidden scopes inside remaining options', () => {
 		const hidden = new Set(['mcpServer']);
 		const mcpServerOptions = Object.keys(INSTANCE_SCOPE_GROUPS.mcpServer).length;
+		const adminWithoutHidden = GLOBAL_ADMIN_SCOPES.filter(
+			(scope) => !scope.startsWith('mcpServer:'),
+		);
 
 		expect(countInstancePermissions()).toBe(TOTAL_INSTANCE_PERMISSIONS);
 		expect(countInstancePermissions(hidden)).toBe(TOTAL_INSTANCE_PERMISSIONS - mcpServerOptions);
 		expect(countGrantedInstancePermissions(GLOBAL_ADMIN_SCOPES, hidden)).toBe(
+			TOTAL_INSTANCE_PERMISSIONS - mcpServerOptions,
+		);
+		expect(countGrantedInstancePermissions(adminWithoutHidden, hidden)).toBe(
 			TOTAL_INSTANCE_PERMISSIONS - mcpServerOptions,
 		);
 	});

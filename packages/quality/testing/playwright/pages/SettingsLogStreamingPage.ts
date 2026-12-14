@@ -1,11 +1,11 @@
 import type { Locator } from '@playwright/test';
 
 import { BasePage } from './BasePage';
-import { ActionToggle } from './components/ActionToggle';
+import { ActionDropdown } from './components/action-dropdown';
 import { MessageBox } from './components/messageBoxLocators';
 
 export class SettingsLogStreamingPage extends BasePage {
-	readonly actionToggle = new ActionToggle(this.page);
+	readonly actionDropdown = new ActionDropdown(this.page);
 
 	async goto(): Promise<void> {
 		await this.page.goto('/settings/log-streaming');
@@ -64,7 +64,7 @@ export class SettingsLogStreamingPage extends BasePage {
 	}
 
 	getDropdownMenuItem(index: number): Locator {
-		return this.actionToggle.getMenuItem(index);
+		return this.actionDropdown.getMenuItem(index);
 	}
 
 	getConfirmationDialog(): Locator {
@@ -136,7 +136,7 @@ export class SettingsLogStreamingPage extends BasePage {
 	}
 
 	async clickDestinationCardDropdown(index: number): Promise<void> {
-		await this.actionToggle.open(this.getDestinationCards().nth(index));
+		await this.actionDropdown.open(this.getDestinationCards().nth(index));
 	}
 
 	async clickDropdownMenuItem(index: number): Promise<void> {
