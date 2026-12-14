@@ -92,8 +92,9 @@ export const executionFilterToQueryFilter = (
 		queryFilter.engine = filter.engine;
 	}
 
-	if (!isEmpty(filter.metadata)) {
-		queryFilter.metadata = filter.metadata;
+	const metadata = filter.metadata?.filter(({ key, value }) => key || value);
+	if (metadata?.length) {
+		queryFilter.metadata = metadata;
 	}
 
 	if (filter.startDate) {
