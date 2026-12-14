@@ -44,6 +44,7 @@ import {
 	type DigestNodeNames,
 	type DigestStep,
 } from '../workflows/dailyInboxDigest';
+import { isSampleMode, SAMPLE_CREDENTIAL } from '../workflows/sampleMode';
 import FirstWorkflowCanvas from './FirstWorkflowCanvas.vue';
 import FirstWorkflowChannelCard from './FirstWorkflowChannelCard.vue';
 import FirstWorkflowConnectCard from './FirstWorkflowConnectCard.vue';
@@ -128,9 +129,12 @@ const shownSteps = computed(() => {
 	return steps;
 });
 
+// Local development only: the accounts are sample ones, so the flow runs without a sign-in.
+const useSampleNodes = isSampleMode();
+
 const buildWorkflow = () =>
 	buildDailyInboxDigestWorkflow(
-		{ ...digestOptions.value, shownSteps: shownSteps.value },
+		{ ...digestOptions.value, shownSteps: shownSteps.value, useSampleNodes },
 		nodeNames.value,
 	);
 
@@ -515,7 +519,8 @@ async function onConnected(credential: Pick<ICredentialsResponse, 'id' | 'name'>
 	);
 	await syncCanvas();
 
-	if (isSlack) askSlackKind();
+	// A sample Slack account has no channels or people to list.
+	if (isSlack && !useSampleNodes) askSlackKind();
 	else finishConnecting();
 }
 
@@ -543,6 +548,11 @@ function skipSlackTarget() {
 
 /** The sign-in popup has to open from the click, so nothing awaits before the OAuth flow starts. */
 async function connectSelected() {
+	if (useSampleNodes) {
+		await onConnected(SAMPLE_CREDENTIAL);
+		return;
+	}
+
 	const credentialType = connectCredentialType();
 	hasConnectFailed.value = false;
 	stopWatchingCredentials?.();

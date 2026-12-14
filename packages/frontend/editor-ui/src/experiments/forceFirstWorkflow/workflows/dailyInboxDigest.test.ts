@@ -297,4 +297,43 @@ describe('buildDailyInboxDigestWorkflow', () => {
 
 		expect(new Set(ids).size).toBe(ids.length);
 	});
+	describe('with sample nodes, for local development', () => {
+		const sample = (overrides: Partial<typeof DEFAULT_DIGEST_OPTIONS> = {}) =>
+			build({
+				useSampleNodes: true,
+				shownSteps: ['trigger', 'read', 'build', 'send', 'slack'],
+				...overrides,
+			});
+
+		it('needs no account: the inbox gives sample emails and the delivery steps pass the digest on', () => {
+			expect(nodeTypes(sample())).toEqual([
+				'n8n-nodes-base.scheduleTrigger',
+				'n8n-nodes-base.code',
+				'n8n-nodes-base.set',
+				'n8n-nodes-base.noOp',
+				'n8n-nodes-base.noOp',
+			]);
+			expect(sample().nodes?.some((node) => node.credentials)).toBe(false);
+		});
+
+		it('gives the emails the fields of the provider, so the digest reads them', () => {
+			const emails = (provider: 'gmail' | 'outlook') => {
+				const read = sample({ provider }).nodes?.find((node) => node.name === NAMES.read);
+				return String(read?.parameters?.jsCode);
+			};
+
+			expect(emails('gmail')).toContain('"Subject"');
+			expect(emails('outlook')).toContain('"bodyPreview"');
+		});
+
+		it('keeps the same connections as the real workflow', () => {
+			expect(sample().connections).toEqual(
+				build({ shownSteps: ['trigger', 'read', 'build', 'send', 'slack'] }).connections,
+			);
+		});
+
+		it('does not touch the real workflow', () => {
+			expect(nodeTypes(build())).not.toContain('n8n-nodes-base.noOp');
+		});
+	});
 });

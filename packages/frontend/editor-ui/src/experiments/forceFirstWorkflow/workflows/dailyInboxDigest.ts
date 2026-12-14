@@ -46,6 +46,11 @@ export interface DailyInboxDigestOptions {
 	/** The channel or person the user chose. Without one, the Slack node has no target. */
 	slackTarget?: SlackTarget;
 	/**
+	 * Local development only. The nodes that need an account (the mailbox and Slack) become nodes
+	 * that need none: the inbox gives sample emails, and the delivery steps pass the digest on.
+	 */
+	useSampleNodes?: boolean;
+	/**
 	 * The steps to put in the workflow. The flow adds them as the user answers, so the canvas grows
 	 * with the conversation. Without it, the workflow has the email steps, and no Slack step.
 	 */
@@ -154,6 +159,67 @@ function buildReadNode(provider: DigestProvider, name: string): WorkflowNode {
 		},
 		alwaysOutputData: true,
 	};
+}
+
+/** Emails that stand in for the inbox, with the fields of the provider. */
+const SAMPLE_EMAILS: Record<DigestProvider, Array<Record<string, unknown>>> = {
+	gmail: [
+		{
+			From: 'Maya Chen <maya@example.com>',
+			Subject: 'Contract needs your signature by Friday',
+			snippet: 'Hi, the final version is attached. Can you sign it before the end of the week?',
+		},
+		{
+			From: 'Billing <billing@example.com>',
+			Subject: 'Your invoice for November',
+			snippet: 'The invoice is ready. It is due in 14 days.',
+		},
+		{
+			From: 'Sam Rivera <sam@example.com>',
+			Subject: 'Lunch next week?',
+			snippet: 'Are you free on Tuesday? I know a good place.',
+		},
+	],
+	outlook: [
+		{
+			from: { emailAddress: { address: 'maya@example.com' } },
+			subject: 'Contract needs your signature by Friday',
+			bodyPreview: 'Hi, the final version is attached. Can you sign it before the end of the week?',
+		},
+		{
+			from: { emailAddress: { address: 'billing@example.com' } },
+			subject: 'Your invoice for November',
+			bodyPreview: 'The invoice is ready. It is due in 14 days.',
+		},
+		{
+			from: { emailAddress: { address: 'sam@example.com' } },
+			subject: 'Lunch next week?',
+			bodyPreview: 'Are you free on Tuesday? I know a good place.',
+		},
+	],
+};
+
+/** Stands in for the node that reads the inbox, so a test needs no mailbox. */
+function buildSampleReadNode(provider: DigestProvider, name: string): WorkflowNode {
+	const emails = SAMPLE_EMAILS[provider].map((json) => ({ json }));
+
+	return {
+		id: NODE_IDS.read,
+		name,
+		type: 'n8n-nodes-base.code',
+		typeVersion: 2,
+		position: [240, 0],
+		parameters: { jsCode: `return ${JSON.stringify(emails)};` },
+	};
+}
+
+/** Stands in for a delivery node. It passes the digest on, and the run shows it. */
+function buildSampleDeliveryNode(
+	id: string,
+	name: string,
+	position: [number, number],
+): WorkflowNode {
+	return { id, name, type: 'n8n-nodes-base.noOp', typeVersion: 1, position, parameters: {} };
 }
 
 /** Gives a mailbox node the connected credential, when there is one. */
@@ -269,7 +335,9 @@ function buildNodes(
 				},
 			},
 		},
-		withMailboxCredential(buildReadNode(provider, names.read), options),
+		options.useSampleNodes
+			? buildSampleReadNode(provider, names.read)
+			: withMailboxCredential(buildReadNode(provider, names.read), options),
 		{
 			id: NODE_IDS.build,
 			name: names.build,
@@ -293,8 +361,12 @@ function buildNodes(
 				options: {},
 			},
 		},
-		withMailboxCredential(buildSendNode(options, names.send), options),
-		buildSlackNode(options, names.slack),
+		options.useSampleNodes
+			? buildSampleDeliveryNode(NODE_IDS.send, names.send, [720, 0])
+			: withMailboxCredential(buildSendNode(options, names.send), options),
+		options.useSampleNodes
+			? buildSampleDeliveryNode(NODE_IDS.slack, names.slack, [720, 200])
+			: buildSlackNode(options, names.slack),
 	];
 }
 

@@ -7,6 +7,7 @@ import { nodeViewEventBus } from '@/app/event-bus';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 
 import { useForceFirstWorkflowStore } from '../stores/forceFirstWorkflow.store';
+import { SAMPLE_MODE_STORAGE_KEY } from '../workflows/sampleMode';
 import FirstWorkflowView from './FirstWorkflowView.vue';
 
 vi.mock('vue-router', async (importOriginal) => ({
@@ -209,6 +210,31 @@ describe('FirstWorkflowView', () => {
 
 			await runTestWith(view, 'canvas-test-passed');
 			await waitFor(() => stepLabel(view, 'Step 4 of 4: Publish'));
+		});
+	});
+
+	describe('in the sample mode of local development', () => {
+		afterEach(() => localStorage.removeItem(SAMPLE_MODE_STORAGE_KEY));
+
+		it('connects a sample account without a sign-in, and builds the workflow with sample nodes', async () => {
+			localStorage.setItem(SAMPLE_MODE_STORAGE_KEY, 'true');
+			const view = renderView();
+			await answerTheQuestions(view);
+
+			await fireEvent.click(view.getByTestId('first-workflow-connect-button'));
+
+			await waitFor(() =>
+				expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument(),
+			);
+			expect(lastSavedNodeTypes(view)).toContain('n8n-nodes-base.code');
+			expect(lastSavedNodeTypes(view)).not.toContain('n8n-nodes-base.gmail');
+		});
+
+		it('is off unless the key is set', async () => {
+			const view = renderView();
+			await answerTheQuestions(view);
+
+			expect(lastSavedNodeTypes(view)).toContain('n8n-nodes-base.gmail');
 		});
 	});
 
