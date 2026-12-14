@@ -191,7 +191,7 @@ async function readZip(zip: File) {
 			if (owningDirectory(dir, skills) !== undefined) skills.delete(dir);
 		}
 		unpacked = unzipSync(data, {
-			filter: ({ name, originalSize }) => {
+			filter: ({ name, size, originalSize, compression }) => {
 				const path = normalizePath(name);
 				if (path.endsWith('/') || path.startsWith('__MACOSX/')) return false;
 				const owner = owningDirectory(path, skills);
@@ -200,14 +200,16 @@ async function readZip(zip: File) {
 				if (owner !== undefined && isReferencePath(path.slice(owner.length), skillPath)) {
 					skills.get(owner)?.references.push(name);
 				}
-				if (originalSize > MAX_REFERENCE_FILE_BYTES) {
+				// fflate copies stored entries by size, even if the declared original size differs.
+				const entryBytes = compression === 0 ? Math.max(size, originalSize) : originalSize;
+				if (entryBytes > MAX_REFERENCE_FILE_BYTES) {
 					throw new AgentSkillImportError(
 						'agents.builder.skills.import.referenceTooLarge',
 						undefined,
 						skillPath,
 					);
 				}
-				extractedBytes += originalSize;
+				extractedBytes += entryBytes;
 				if (extractedBytes > MAX_ZIP_EXTRACTED_BYTES) {
 					throw new AgentSkillImportError('agents.builder.skills.import.zipTooLarge');
 				}

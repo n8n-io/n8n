@@ -94,6 +94,18 @@ describe('useAgentSkillImport', () => {
 			expect(error.skillPath).toBe('skills/broken/SKILL.md');
 		});
 
+		it('rejects a stored SKILL.md that understates its size before parsing it', async () => {
+			const bytes = zipSync({ 'SKILL.md': new Uint8Array(oversizedReferenceLength) }, { level: 0 });
+			// The final 22 bytes contain the directory offset. Understate the uncompressed size.
+			const view = new DataView(bytes.buffer);
+			const directory = view.getUint32(bytes.length - 6, true);
+			view.setUint32(directory + 24, 1, true);
+
+			const error = await importError(new File([bytes], 'plugin.zip'));
+			expect(error.i18nKey).toBe('agents.builder.skills.import.referenceTooLarge');
+			expect(error.skillPath).toBe('SKILL.md');
+		});
+
 		it('ignores a large reference file outside the skill folders', async () => {
 			const skills = await useAgentSkillImport().importSkillZip(
 				zipFile({

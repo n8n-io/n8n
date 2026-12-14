@@ -141,6 +141,8 @@ function close() {
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/mixins' as mixins;
+
 .body {
 	display: flex;
 	flex-direction: column;
@@ -148,10 +150,13 @@ function close() {
 }
 
 .skills {
+	@include mixins.scroll-bar;
+
 	display: flex;
 	flex-direction: column;
 	max-height: calc(var(--spacing--5xl) * 2);
 	overflow-y: auto;
+	scrollbar-gutter: stable;
 	margin: 0;
 	padding: 0;
 	list-style: none;
