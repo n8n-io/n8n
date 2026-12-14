@@ -102,7 +102,7 @@ describe('AgentTimeline settled work (activity trace v2)', () => {
 			const thread = makeThread();
 			Object.assign(thread, {
 				isAwaitingConfirmation: true,
-				pendingConfirmations: [{ messageId: confirmationMessageId } as PendingConfirmationItem],
+				actionableConfirmations: [{ messageId: confirmationMessageId } as PendingConfirmationItem],
 			});
 			const render = createThreadComponentRenderer(AgentTimeline, renderOptions, () => thread);
 			const { queryByTestId } = render({

@@ -138,6 +138,36 @@ describe('shared agents chat display groups', () => {
 		}
 	});
 
+	it('merges attachments across folded messages and dedupes by fileId', () => {
+		const report = { fileName: 'report.csv', mimeType: 'text/csv', fileId: 'f1' };
+		const chart = { fileName: 'chart.png', mimeType: 'image/png', fileId: 'f2' };
+		const messages: AgentsChatMessage[] = [
+			{
+				id: 'a1',
+				role: 'assistant',
+				content: '',
+				toolCalls: [{ tool: 'search', toolCallId: 'tc1', state: 'done' }],
+				attachments: [report],
+			},
+			{
+				id: 'a2',
+				role: 'assistant',
+				content: '',
+				toolCalls: [{ tool: 'write', toolCallId: 'tc2', state: 'done' }],
+				attachments: [{ ...report }, chart],
+			},
+			{ id: 'a3', role: 'assistant', content: 'final text' },
+		];
+
+		const groups = buildDisplayGroups(messages);
+
+		expect(groups).toHaveLength(1);
+		expect(groups[0].kind).toBe('toolRun');
+		if (groups[0].kind === 'toolRun') {
+			expect(groups[0].attachments).toEqual([report, chart]);
+		}
+	});
+
 	it('folds consecutive assistant tool-only messages into one tool run', () => {
 		const messages: AgentsChatMessage[] = [
 			{ id: 'u1', role: 'user', content: 'start' },

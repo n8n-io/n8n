@@ -255,10 +255,11 @@ function turnPartRole(part: TurnPart): AiTurnPartRole {
 /**
  * Only a confirmation of this message pauses the turn. A confirmation of an
  * other message, such as a background task, must not hide live progress.
+ * Inline cards, such as MCP connect and app blueprint, also pause the turn.
  */
 const isAwaitingConfirmation = computed(() => {
 	if (props.messageId === undefined) return thread.isAwaitingConfirmation;
-	return thread.pendingConfirmations.some(({ messageId }) => messageId === props.messageId);
+	return thread.actionableConfirmations.some(({ messageId }) => messageId === props.messageId);
 });
 
 /**
