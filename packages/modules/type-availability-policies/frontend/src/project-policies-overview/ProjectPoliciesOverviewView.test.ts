@@ -26,7 +26,6 @@ import {
 	POLICIES_LANDING_VIEW,
 	PROJECT_POLICY_VIEW,
 } from '../type-availability-policies.constants';
-import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const { push, replace, showMessage, track, api } = vi.hoisted(() => ({
 	push: vi.fn(),
@@ -134,13 +133,9 @@ const renderView = createComponentRenderer(ProjectPoliciesOverviewView, {
 	},
 });
 
-function render(
-	scopes = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'],
-	{ projectPoliciesEnabled = true } = {},
-) {
+function render(scopes = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage']) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
-	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(scopes as never);
 	return renderView({ pinia });
 }
@@ -685,15 +680,6 @@ describe('ProjectPoliciesOverviewView', () => {
 		await fireEvent.click(getByRole('button', { name: 'Retry' }));
 
 		expect(await findByTestId('project-policies-table')).toBeInTheDocument();
-	});
-
-	it('sends the admin to the landing page when project policies are off', async () => {
-		const { queryByTestId } = render(undefined, { projectPoliciesEnabled: false });
-		await flushPromises();
-
-		expect(replace).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW });
-		expect(api.fetchProjectPolicies).not.toHaveBeenCalled();
-		expect(queryByTestId('project-policies-overview-view')).not.toBeInTheDocument();
 	});
 
 	it('sends a user with one policy scope to the instance page', async () => {

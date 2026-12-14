@@ -39,7 +39,6 @@ import {
 } from '../type-availability-policies.constants';
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
-import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const mocks = vi.hoisted(() => ({
 	push: vi.fn(),
@@ -203,11 +202,9 @@ function renderWithScopes(
 		'nodeTypePolicy:manage',
 		'credentialTypePolicy:manage',
 	],
-	{ projectPoliciesEnabled = true } = {},
 ) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
-	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(scopes);
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	return renderView({ pinia });
@@ -344,15 +341,6 @@ describe('ProjectPolicyView', () => {
 			expect(queryByTestId('project-policy-view')).not.toBeInTheDocument();
 		},
 	);
-
-	it('redirects the admin to the landing page when project policies are off', () => {
-		const { queryByTestId } = renderWithScopes(undefined, { projectPoliciesEnabled: false });
-
-		expect(mocks.replace).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW });
-		expect(mocks.fetchProjectPolicies).not.toHaveBeenCalled();
-		expect(mocks.fetchProjectPolicyByKind).not.toHaveBeenCalled();
-		expect(queryByTestId('project-policy-view')).not.toBeInTheDocument();
-	});
 
 	describe('delete policy', () => {
 		it('turns the action off with a reason when the project has no policy', async () => {
@@ -1247,7 +1235,6 @@ describe('ProjectPolicyView', () => {
 			route.query = query;
 			const pinia = createTestingPinia({ stubActions: false });
 			useSettingsStore().isModuleActive = vi.fn(() => true);
-			setProjectPoliciesFlag(true);
 			useRBACStore().setGlobalScopes(['nodeTypePolicy:manage', 'credentialTypePolicy:manage']);
 			vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 			return renderWithDialog({ pinia });
