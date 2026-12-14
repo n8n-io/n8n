@@ -159,6 +159,63 @@ describe('publish check for the Owner in a team project', () => {
 	});
 });
 
+describe('check() when the owner cache does not show the project yet', () => {
+	const setUp = async () => {
+		const [sourceProject, destinationProject] = await Promise.all([
+			createTeamProject('Source', member),
+			createTeamProject('Destination', member),
+		]);
+		const credential = await saveCredential(randomCred(), { project: sourceProject });
+		const nodes: INode[] = [
+			{
+				id: uuid(),
+				name: 'Action Network',
+				type: 'n8n-nodes-base.actionNetwork',
+				parameters: {},
+				typeVersion: 1,
+				position: [0, 0],
+				credentials: { actionNetworkApi: { id: credential.id, name: credential.name } },
+			},
+		];
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(sourceProject);
+		return { workflow: { id: uuid() }, nodes, destinationProject };
+	};
+
+	beforeEach(async () => {
+		await testDb.truncate(['CredentialsEntity']);
+	});
+
+	afterEach(() => {
+		ownershipService.getWorkflowProjectCached.mockReset();
+	});
+
+	test('without a project the check uses the cached owner', async () => {
+		const { workflow, nodes } = await setUp();
+
+		await expect(permissionChecker.check(workflow.id, nodes)).resolves.toEqual({
+			personalCredentialsCount: 0,
+		});
+	});
+
+	test('with a project that no longer exists the check uses the cached owner', async () => {
+		const { workflow, nodes } = await setUp();
+
+		await expect(permissionChecker.check(workflow.id, nodes, undefined, uuid())).resolves.toEqual({
+			personalCredentialsCount: 0,
+		});
+	});
+
+	test('with a project the check uses that project when the cache holds another', async () => {
+		const { workflow, nodes, destinationProject } = await setUp();
+
+		await expect(
+			permissionChecker.check(workflow.id, nodes, undefined, destinationProject.id),
+		).rejects.toMatchObject({
+			description: `Please make sure that the credential is shared with the project "${destinationProject.name}"`,
+		});
+	});
+});
+
 describe('check()', () => {
 	beforeEach(async () => {
 		await testDb.truncate(['WorkflowEntity', 'CredentialsEntity']);

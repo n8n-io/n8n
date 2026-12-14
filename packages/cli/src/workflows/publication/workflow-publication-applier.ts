@@ -390,7 +390,11 @@ export class WorkflowPublicationApplier {
 			return await this.settleRefusal(workflow, oldVersion, projects, blocked, abort);
 		}
 
-		const refused = await this.refuseUnusableTriggerCredentials(workflow, newVersion);
+		const refused = await this.refuseUnusableTriggerCredentials(
+			workflow,
+			newVersion,
+			projects.owner,
+		);
 		if (refused !== null) {
 			return await this.settleRefusal(workflow, oldVersion, projects, refused, abort);
 		}
@@ -792,6 +796,7 @@ export class WorkflowPublicationApplier {
 	private async refuseUnusableTriggerCredentials(
 		workflow: WorkflowEntity,
 		newVersion: WorkflowHistory,
+		ownerProjectId: string,
 	): Promise<FailedPublicationResult | null> {
 		// A failed lookup throws, so the record is retried rather than refused.
 		const publisherUserId = await this.workflowPublisherService.findPublisherUserIdForAccessCheck(
@@ -800,7 +805,12 @@ export class WorkflowPublicationApplier {
 		);
 
 		try {
-			await this.credentialsPermissionChecker.check(workflow.id, newVersion.nodes, publisherUserId);
+			await this.credentialsPermissionChecker.check(
+				workflow.id,
+				newVersion.nodes,
+				publisherUserId,
+				ownerProjectId,
+			);
 
 			return null;
 		} catch (e) {

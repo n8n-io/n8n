@@ -109,7 +109,7 @@ export class WorkflowTransferService {
 		const refusedIds = new Set(refused.map(({ workflow }) => workflow.id));
 		const allowed = published.filter(({ id }) => transferred.has(id) && !refusedIds.has(id));
 		for (const workflow of allowed) {
-			const checkFailure = await this.triggerCredentialCheckFailure(workflow);
+			const checkFailure = await this.triggerCredentialCheckFailure(workflow, destinationProjectId);
 			if (checkFailure) {
 				const unpublished = await this.unpublishAfterCommit(user, workflow, destinationProjectId);
 				if (unpublished) {
@@ -190,13 +190,17 @@ export class WorkflowTransferService {
 		}
 	}
 
-	private async triggerCredentialCheckFailure(workflow: PublishedWorkflow): Promise<Error | null> {
+	private async triggerCredentialCheckFailure(
+		workflow: PublishedWorkflow,
+		destinationProjectId: string,
+	): Promise<Error | null> {
 		let checkFailure: Error | null = null;
 		try {
 			await this.activeWorkflowManager.checkTriggerCredentialAccess(
 				workflow.id,
 				workflow.activeVersion,
 				undefined,
+				destinationProjectId,
 			);
 		} catch (error) {
 			checkFailure = ensureError(error);
