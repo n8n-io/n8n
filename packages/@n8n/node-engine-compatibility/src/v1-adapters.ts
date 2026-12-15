@@ -291,9 +291,6 @@ export function toV1Node(
 	return node;
 }
 
-// v1 orders the sub-nodes on one parent input by the key order of their sources in
-// `connections`. A sub-node of two parents has one key, so one key order must fit every
-// parent's list.
 export function toStepExecution(
 	stepData: StepData,
 	node: Pick<GraphNode, 'id' | 'name'>,
@@ -308,6 +305,9 @@ export function toStepExecution(
 	);
 }
 
+// v1 orders the sub-nodes on one parent input by the key order of their sources in
+// `connections`. A sub-node of two parents has one key, so one key order must fit every
+// parent's list.
 export function withSubNodes(
 	execution: V1Execution,
 	parentName: string,

@@ -9,14 +9,13 @@ import type {
 import type { EngineRequest, EngineResponse, INodeExecutionData, ITaskData } from 'n8n-workflow';
 import { jsonParse, jsonStringify, NodeConnectionTypes } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
-import { isRecord } from '@n8n/utils/is-record';
 
 import {
 	MalformedStepConfigError,
 	UnknownActionItemError,
 	UnknownActionTargetError,
 } from './errors';
-import { isV1Action, isV1NodeStepConfig } from './guards';
+import { actionItemIndex, isV1Action, isV1NodeStepConfig } from './guards';
 import { fromStepInputs } from './io';
 import type { ExpressionContext, StepData, SubNode, V1Action } from './types';
 import { toStepExecution } from './v1-adapters';
@@ -33,15 +32,14 @@ export function toActionsDeclaration(
 		const target = findTool(subNodes, action.nodeName);
 		if (!target) throw new UnknownActionTargetError(nodeName, action.nodeName);
 
-		const itemIndex = isRecord(action.metadata) ? action.metadata.itemIndex : undefined;
-		const index = typeof itemIndex === 'number' ? itemIndex : 0;
+		const index = actionItemIndex(action) ?? 0;
 		if (index >= itemCount) {
 			throw new UnknownActionItemError(nodeName, action.nodeName, index, itemCount);
 		}
 
 		return {
 			nodeId: target.id,
-			inputs: { kind: 'inputItem', slot: 0, itemIndex: index },
+			inputs: { kind: 'inputItem', itemIndex: index },
 			context: toJsonValue(action),
 		};
 	});

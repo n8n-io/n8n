@@ -12,34 +12,29 @@ import type { ActionDeclaration, ActionInput, ItemSource, StepSlots } from './ex
 export function actionDeclaration(action: JsonValue): ActionDeclaration | undefined {
 	if (!isRecord(action) || typeof action.nodeId !== 'string') return undefined;
 	const { inputs } = action;
-	if (
-		!isRecord(inputs) ||
-		inputs.kind !== 'inputItem' ||
-		!isIndex(inputs.slot) ||
-		!isIndex(inputs.itemIndex)
-	) {
+	if (!isRecord(inputs) || inputs.kind !== 'inputItem' || !isIndex(inputs.itemIndex)) {
 		return undefined;
 	}
 	return {
 		nodeId: action.nodeId,
-		inputs: { kind: 'inputItem', slot: inputs.slot, itemIndex: inputs.itemIndex },
+		inputs: { kind: 'inputItem', itemIndex: inputs.itemIndex },
 		context: action.context ?? null,
 	};
 }
 
 /**
- * The inputs of a spawned step: the one item that `input` names in the inputs
- * of the declaring step, in slot 0, with the source of that item. `undefined`
- * when the slot holds no list or the list has no such item.
+ * The inputs of a spawned step: the one item that `input` names in input slot 0
+ * of the declaring step, with the source of that item. `undefined` when that
+ * slot holds no list or the list has no such item.
  */
 export function pickActionInput(
 	declaring: { inputs: StepSlots; inputSources: StepInputSources },
 	input: ActionInput,
 ): { inputs: StepSlots; inputSources: StepInputSources } | undefined {
-	const items = declaring.inputs[input.slot];
+	const items = declaring.inputs[0];
 	if (!Array.isArray(items) || input.itemIndex >= items.length) return undefined;
 
-	const source = sourceOfItem(declaring.inputSources[input.slot] ?? [], input.itemIndex);
+	const source = sourceOfItem(declaring.inputSources[0] ?? [], input.itemIndex);
 	return {
 		inputs: [[items[input.itemIndex]]],
 		inputSources: [source ? [source] : []],

@@ -33,10 +33,10 @@ const graph: WorkflowGraph = {
 
 const round: RoundRecord = {
 	actions: [
-		{ nodeId: 'tool', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 }, context: null },
+		{ nodeId: 'tool', inputs: { kind: 'inputItem', itemIndex: 0 }, context: null },
 		{
 			nodeId: 'search',
-			inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 },
+			inputs: { kind: 'inputItem', itemIndex: 1 },
 			context: { id: 'b' },
 		},
 	],
@@ -364,11 +364,8 @@ describe('RoundRecordedHandler', () => {
 	});
 
 	it.each([
-		['names no target node', { inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 } }],
-		[
-			'names an empty target node',
-			{ nodeId: '', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 } },
-		],
+		['names no target node', { inputs: { kind: 'inputItem', itemIndex: 0 } }],
+		['names an empty target node', { nodeId: '', inputs: { kind: 'inputItem', itemIndex: 0 } }],
 	])('throws, creating nothing, when an action %s', async (_, action) => {
 		const stepStore = makeStepStore(
 			{},
@@ -396,7 +393,7 @@ describe('RoundRecordedHandler', () => {
 					...round,
 					actions: [
 						round.actions[0],
-						{ nodeId: 'ghost', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 } },
+						{ nodeId: 'ghost', inputs: { kind: 'inputItem', itemIndex: 0 } },
 					],
 				}),
 			},

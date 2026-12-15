@@ -1155,7 +1155,7 @@ describe('step execution (integration)', () => {
 			const contextOf = (q: number) => ({ call: { id: `call-${q}`, args: [q] } });
 			const action = (nodeId: string, q: number) => ({
 				nodeId,
-				inputs: { kind: 'inputItem' as const, slot: 0, itemIndex: q },
+				inputs: { kind: 'inputItem' as const, itemIndex: q },
 				context: contextOf(q),
 			});
 			const rounds: ActionsDeclaration[] = [
@@ -1336,7 +1336,7 @@ describe('step execution (integration)', () => {
 				actions: [
 					{
 						nodeId,
-						inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
+						inputs: { kind: 'inputItem', itemIndex: 0 },
 						context: contextOf(nodeId),
 					},
 				],
@@ -1388,7 +1388,7 @@ describe('step execution (integration)', () => {
 						actions: [
 							{
 								nodeId: 'tool',
-								inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
+								inputs: { kind: 'inputItem', itemIndex: 0 },
 								context: contextOf('tool'),
 								outcome: { status: 'completed', outputs: [[{ json: { from: 'tool' } }]] },
 							},
@@ -1404,7 +1404,7 @@ describe('step execution (integration)', () => {
 						actions: [
 							{
 								nodeId: 'agent-b',
-								inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
+								inputs: { kind: 'inputItem', itemIndex: 0 },
 								context: contextOf('agent-b'),
 								outcome: { status: 'completed', outputs: [[{ json: { from: 'agent-b' } }]] },
 							},
@@ -1548,10 +1548,10 @@ describe('step execution (integration)', () => {
 			'two actions',
 			{
 				actions: [
-					{ nodeId: 'tool-a', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 }, context: 1 },
+					{ nodeId: 'tool-a', inputs: { kind: 'inputItem', itemIndex: 0 }, context: 1 },
 					{
 						nodeId: 'tool-b',
-						inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 },
+						inputs: { kind: 'inputItem', itemIndex: 1 },
 						context: { id: 'b' },
 					},
 				],
@@ -1590,10 +1590,10 @@ describe('step execution (integration)', () => {
 	describe('the orchestrator handler of a recorded round', () => {
 		const twoActions: ActionsDeclaration = {
 			actions: [
-				{ nodeId: 'tool-a', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 }, context: 1 },
+				{ nodeId: 'tool-a', inputs: { kind: 'inputItem', itemIndex: 0 }, context: 1 },
 				{
 					nodeId: 'tool-b',
-					inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 },
+					inputs: { kind: 'inputItem', itemIndex: 1 },
 					context: { id: 'b' },
 				},
 			],

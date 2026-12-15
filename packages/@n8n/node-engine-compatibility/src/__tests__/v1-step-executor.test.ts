@@ -1699,7 +1699,7 @@ describe('actions of a node with tools', () => {
 
 	const completed = (action: JsonObject, json: JsonObject) => ({
 		nodeId: 'tool',
-		inputs: { kind: 'inputItem' as const, slot: 0, itemIndex: 0 },
+		inputs: { kind: 'inputItem' as const, itemIndex: 0 },
 		context: action,
 		outcome: { status: 'completed' as const, outputs: [[{ json }]] },
 	});
@@ -1724,12 +1724,12 @@ describe('actions of a node with tools', () => {
 				actions: [
 					{
 						nodeId: 'tool',
-						inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 },
+						inputs: { kind: 'inputItem', itemIndex: 1 },
 						context: toolCallOfItem1,
 					},
 					{
 						nodeId: 'approval',
-						inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
+						inputs: { kind: 'inputItem', itemIndex: 0 },
 						context: callWithoutIndex,
 					},
 				],
@@ -1901,7 +1901,7 @@ describe('actions of a node with tools', () => {
 				actions: [
 					{
 						nodeId: 'tool',
-						inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
+						inputs: { kind: 'inputItem', itemIndex: 0 },
 						context: call,
 						outcome: {
 							status: 'failed',
@@ -2079,12 +2079,12 @@ describe('actions of a node with tools', () => {
 		// What the engine gives the tool step: the referenced item and its source.
 		const referencedItem = (
 			{ inputs, inputSources }: StepExecutionRequest,
-			{ slot, itemIndex }: ActionInput,
+			{ itemIndex }: ActionInput,
 		): [StepSlots, StepInputSources] => {
-			const slotItems = inputs[slot];
-			if (!Array.isArray(slotItems)) throw new Error(`the agent has no items in slot ${slot}`);
+			const slotItems = inputs[0];
+			if (!Array.isArray(slotItems)) throw new Error('the agent has no items in slot 0');
 			let start = 0;
-			for (const source of inputSources[slot] ?? []) {
+			for (const source of inputSources[0] ?? []) {
 				if (itemIndex < start + source.itemCount) {
 					const offset = source.offset + itemIndex - start;
 					return [[[slotItems[itemIndex]]], [[{ ...source, offset, itemCount: 1 }]]];
@@ -2386,7 +2386,7 @@ describe('actions of a node with tools', () => {
 
 			expect(nested).toMatchObject({
 				nodeId: 'inner',
-				inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
+				inputs: { kind: 'inputItem', itemIndex: 0 },
 			});
 			expect(second.actions).toBeUndefined();
 			expect(ReturnsEngineRequest.received[2]?.argument?.actionResponses).toHaveLength(1);

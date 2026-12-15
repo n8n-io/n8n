@@ -599,11 +599,10 @@ export class StepReadyHandler {
 		const declaringInputs = await this.gatherInputs(execution, declaringStep);
 		const input = pickActionInput(declaringInputs, declaration.inputs);
 		if (!input) {
-			const { slot, itemIndex } = declaration.inputs;
 			throw new StepInvariantError(
 				execution,
 				step,
-				`reads input item ${itemIndex} of slot ${slot}, which the declaring step does not have`,
+				`reads input item ${declaration.inputs.itemIndex}, which the declaring step does not have`,
 			);
 		}
 

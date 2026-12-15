@@ -283,11 +283,11 @@ export type ActionDeclaration = {
 };
 
 /**
- * The input of a spawned step. `inputItem`: item `itemIndex` of input slot
- * `slot` of the declaring step. The engine reads that item and its source when
+ * The input of a spawned step. `inputItem`: item `itemIndex` of input slot 0
+ * of the declaring step. The engine reads that item and its source when
  * the spawned step runs, so the round stores no copy of it.
  */
-export type ActionInput = { kind: 'inputItem'; slot: number; itemIndex: number };
+export type ActionInput = { kind: 'inputItem'; itemIndex: number };
 
 /**
  * A step's declaration that it needs actions to run before it continues. The

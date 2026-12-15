@@ -71,10 +71,14 @@ export function isV1Action(value: unknown): value is V1Action {
 		typeof value.nodeName === 'string' &&
 		isNodeConnectionType(value.type) &&
 		isRecord(value.input) &&
-		(!isRecord(value.metadata) ||
-			value.metadata.itemIndex === undefined ||
-			isIndex(value.metadata.itemIndex))
+		actionItemIndex(value) !== undefined
 	);
+}
+
+/** `metadata.itemIndex` of a v1 action, 0 when unset, `undefined` when it is not an index. */
+export function actionItemIndex(action: { metadata?: unknown }): number | undefined {
+	if (!isRecord(action.metadata) || action.metadata.itemIndex === undefined) return 0;
+	return isIndex(action.metadata.itemIndex) ? action.metadata.itemIndex : undefined;
 }
 
 const isIndex = (value: unknown): value is number =>

@@ -1842,8 +1842,8 @@ describe('StepReadyHandler sub-executions', () => {
 describe('StepReadyHandler actions', () => {
 	const actions: ActionsDeclaration = {
 		actions: [
-			{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 }, context: { id: 1 } },
-			{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 }, context: null },
+			{ nodeId: 'b', inputs: { kind: 'inputItem', itemIndex: 0 }, context: { id: 1 } },
+			{ nodeId: 'b', inputs: { kind: 'inputItem', itemIndex: 1 }, context: null },
 		],
 		payload: { messages: ['hi'] },
 	};
@@ -2005,12 +2005,12 @@ describe('StepReadyHandler continuations', () => {
 	} as const;
 	const toolA: ActionDeclaration = {
 		nodeId: 'tool-a',
-		inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
+		inputs: { kind: 'inputItem', itemIndex: 0 },
 		context: { id: 1 },
 	};
 	const toolB: ActionDeclaration = {
 		nodeId: 'tool-b',
-		inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 },
+		inputs: { kind: 'inputItem', itemIndex: 1 },
 		context: null,
 	};
 	const rounds: NumberedRoundRecord[] = [
@@ -2141,8 +2141,8 @@ describe('StepReadyHandler spawned steps', () => {
 	const actionContext = { call: { id: 'call-2', args: { q: [2] } }, itemIndex: 1 };
 	const round: RoundRecord = {
 		actions: [
-			{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 }, context: null },
-			{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 }, context: actionContext },
+			{ nodeId: 'b', inputs: { kind: 'inputItem', itemIndex: 0 }, context: null },
+			{ nodeId: 'b', inputs: { kind: 'inputItem', itemIndex: 1 }, context: actionContext },
 		],
 		payload: { messages: ['hi'] },
 	};
@@ -2249,7 +2249,7 @@ describe('StepReadyHandler spawned steps', () => {
 				round.actions[0],
 				{
 					nodeId: 'b',
-					inputs: { kind: 'inputItem', slot: 0, itemIndex: 2 },
+					inputs: { kind: 'inputItem', itemIndex: 2 },
 					context: actionContext,
 				},
 			],
@@ -2301,10 +2301,7 @@ describe('StepReadyHandler spawned steps', () => {
 
 	it('runs the target node with a null action context when its action has no context key', async () => {
 		const { handler, executor } = setup({
-			actions: [
-				round.actions[0],
-				{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 } },
-			],
+			actions: [round.actions[0], { nodeId: 'b', inputs: { kind: 'inputItem', itemIndex: 0 } }],
 		});
 
 		await handler.handle(spawnedEvent);
@@ -2386,61 +2383,31 @@ describe('StepReadyHandler spawned steps', () => {
 		[
 			'the inputs of its action are of an unknown kind',
 			{
-				actions: [
-					round.actions[0],
-					{ nodeId: 'b', inputs: { kind: 'unknown', slot: 0, itemIndex: 1 } },
-				],
+				actions: [round.actions[0], { nodeId: 'b', inputs: { kind: 'unknown', itemIndex: 1 } }],
 			},
 			'reads an action of an unknown shape',
 		],
-		...[-1, 1.5, '0'].map((slot): [string, Parameters<typeof setup>[0], string] => [
-			`the slot of its input is ${JSON.stringify(slot)}`,
-			{
-				actions: [
-					round.actions[0],
-					{ nodeId: 'b', inputs: { kind: 'inputItem', slot, itemIndex: 0 } },
-				],
-			},
-			'reads an action of an unknown shape',
-		]),
 		...[-1, 1.5, null].map((itemIndex): [string, Parameters<typeof setup>[0], string] => [
 			`the item index of its input is ${JSON.stringify(itemIndex)}`,
 			{
-				actions: [
-					round.actions[0],
-					{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex } },
-				],
+				actions: [round.actions[0], { nodeId: 'b', inputs: { kind: 'inputItem', itemIndex } }],
 			},
 			'reads an action of an unknown shape',
 		]),
 		[
 			'its action names no node',
-			{ actions: [round.actions[0], { inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 } }] },
+			{ actions: [round.actions[0], { inputs: { kind: 'inputItem', itemIndex: 1 } }] },
 			'reads an action of an unknown shape',
-		],
-		[
-			'the declaring step has no such input slot',
-			{
-				actions: [
-					round.actions[0],
-					{
-						nodeId: 'b',
-						inputs: { kind: 'inputItem', slot: 1, itemIndex: 0 },
-						context: actionContext,
-					},
-				],
-			},
-			'reads input item 0 of slot 1, which the declaring step does not have',
 		],
 		[
 			'the input slot of the declaring step is not a list',
 			{ predecessors: [{ ...triggerRow, outputs: [{ json: { n: 0 } }] }] },
-			'reads input item 1 of slot 0, which the declaring step does not have',
+			'reads input item 1, which the declaring step does not have',
 		],
 		[
 			'the input slot of the declaring step has no such item',
 			{ predecessors: [{ ...triggerRow, outputs: [[{ json: { n: 0 } }]] }] },
-			'reads input item 1 of slot 0, which the declaring step does not have',
+			'reads input item 1, which the declaring step does not have',
 		],
 		[
 			'its target node is not in the graph',

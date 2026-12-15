@@ -17,10 +17,10 @@ const round: ActionsDeclaration = {
 	actions: [
 		{
 			nodeId: 'tool-a',
-			inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
+			inputs: { kind: 'inputItem', itemIndex: 0 },
 			context: { id: 1 },
 		},
-		{ nodeId: 'tool-b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 }, context: null },
+		{ nodeId: 'tool-b', inputs: { kind: 'inputItem', itemIndex: 1 }, context: null },
 	],
 	payload: { messages: ['hi'] },
 };
