@@ -72,6 +72,7 @@ import {
 	formatAgentPreviewContextLabel,
 } from '../instanceAi.handoffContext';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
+import { useAssistantSandboxFilesFlag } from '../composables/useAssistantSandboxFilesFlag';
 import { resolveAuthorship } from '../prefills';
 import { useBuiltWorkflowViewedTelemetry } from '@/features/ai/instanceAi/useBuiltWorkflowViewedTelemetry';
 
@@ -110,6 +111,7 @@ provide(ASSISTANT_AGENT_THREAD_ID, props.threadId);
 provide(ASSISTANT_AGENT_PROJECT_ID, props.subject.projectId);
 
 const i18n = useI18n();
+const sessionFilesEnabled = useAssistantSandboxFilesFlag();
 const rootStore = useRootStore();
 const settingsStore = useInstanceAiSettingsStore();
 const threadsStore = useAssistantAgentThreadsStore();
@@ -334,6 +336,7 @@ defineExpose({
 		agent-status="production"
 		:connected-triggers="[]"
 		channel="system"
+		:session-files-enabled="sessionFilesEnabled"
 		:client-context="clientContext"
 		:interaction-extensions="interactionExtensions"
 		:steer-open-cards="false"

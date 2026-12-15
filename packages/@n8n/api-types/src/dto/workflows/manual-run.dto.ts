@@ -91,7 +91,7 @@ function schemaFor(data: unknown) {
 // call `safeParse` manually instead of using `@Body` (TypeScript reflection
 // doesn't work without a class anyway).
 export const ManualRunDto = {
-	safeParse(data: unknown): z.SafeParseReturnType<unknown, ManualRunPayload> {
+	safeParse(data: unknown): z.ZodSafeParseResult<ManualRunPayload> {
 		return schemaFor(data).safeParse(data);
 	},
 };

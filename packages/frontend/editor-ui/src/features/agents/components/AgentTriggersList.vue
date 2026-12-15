@@ -14,6 +14,7 @@ import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggest
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
 import { describeSchedule, summarizeSchedule } from '../utils/scheduleBuilder';
 import type { AgentTriggerChannelItem } from './AgentTriggersList.types';
+import type { AgentScheduleTestTargets, AgentTaskTestRequest } from '../types';
 
 const props = withDefaults(
 	defineProps<{
@@ -59,7 +60,8 @@ const emit = defineEmits<{
 	'toggle-channel': [payload: { type: string; enabled: boolean }];
 	'toggle-task': [payload: { id: string; enabled: boolean }];
 	'tasks-changed': [];
-	'preview-task': [instructions: string];
+	'preview-task': [request: AgentTaskTestRequest];
+	'update:test-targets': [targets: AgentScheduleTestTargets];
 	'open-task': [task: AgentTaskRow];
 }>();
 
@@ -81,7 +83,8 @@ const { taskRows, taskErrorMessage, removingTaskId, toggleTask, reloadTasks } = 
 	getEnsureAgentPersisted: () => props.ensureAgentPersisted,
 	onToggle: (payload) => emit('toggle-task', payload),
 	onChanged: () => emit('tasks-changed'),
-	onPreview: (instructions) => emit('preview-task', instructions),
+	onPreview: (request) => emit('preview-task', request),
+	onTestTargetsChange: (targets) => emit('update:test-targets', targets),
 });
 
 /**
@@ -183,6 +186,7 @@ defineExpose({ reloadTasks });
 								$style.item,
 								$style.button,
 								{
+									[$style.hasActions]: isN8nChat(channel),
 									[$style.deactivated]: !channel.connected,
 									[$style.invalid]: channel.invalidReasons.length > 0,
 								},
@@ -265,6 +269,7 @@ defineExpose({ reloadTasks });
 					:class="[
 						$style.item,
 						$style.button,
+						$style.hasActions,
 						{ [$style.deactivated]: !task.enabled, [$style.invalid]: task.invalid },
 					]"
 					:disabled="props.disabled || removingTaskId === task.id"
@@ -367,6 +372,11 @@ defineExpose({ reloadTasks });
 	user-select: none;
 }
 
+.hasActions {
+	/** Reserves space for the right-aligned switch (32px) plus breathing room so text never collides with it. */
+	padding-inline-end: calc(var(--spacing--xs) + 2rem + var(--spacing--sm));
+}
+
 .row {
 	position: relative;
 }
@@ -430,14 +440,15 @@ defineExpose({ reloadTasks });
 .title,
 .source {
 	@include utils.utils-ellipsis;
-}
-
-.title {
 	min-width: 0;
 }
 
+.title {
+	flex-shrink: 1;
+}
+
 .source {
-	flex-shrink: 0;
+	flex-shrink: 2;
 }
 
 .deactivated {

@@ -12,6 +12,7 @@ import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-avai
 import { useCredentialsStore } from '../../credentials.store';
 import { useExternalSecretsStore } from '@/features/integrations/externalSecrets.ee/externalSecrets.ee.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import type { Project } from '@/features/collaboration/projects/projects.types';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import {
@@ -2207,6 +2208,37 @@ describe('CredentialEdit', () => {
 			);
 		});
 
+		test('omits the destination paragraph when the destination project has no name', async () => {
+			const credentialType: ICredentialType = {
+				name: 'testApi',
+				displayName: 'Test API',
+				properties: [],
+			};
+			const destinationProject: Project = {
+				id: 'project-without-name',
+				name: null,
+				type: 'team',
+				icon: null,
+				createdAt: '2026-01-01T00:00:00.000Z',
+				updatedAt: '2026-01-01T00:00:00.000Z',
+				relations: [],
+				scopes: ['credential:create'],
+				rolesManaged: false,
+			};
+			const { pinia } = setupNewCredential(credentialType, {
+				destination: { kind: 'resolved', project: destinationProject },
+			});
+			const { findByTestId } = renderComponent({
+				props: { activeId: 'testApi', modalName: CREDENTIAL_EDIT_MODAL_KEY, mode: 'new' },
+				pinia,
+			});
+			const config = await findByTestId('node-credentials-config-container');
+			const mainContent = config.closest('[class*="mainContent"]');
+			if (!mainContent) throw new Error('Main content container not found');
+
+			expect(mainContent.querySelector(':scope > p')).toBeNull();
+		});
+
 		describe('descriptions', () => {
 			const credentialType: ICredentialType = {
 				name: 'testApi',
@@ -3497,11 +3529,12 @@ describe('CredentialEdit - restricted credential types', () => {
 		await waitFor(() => expect(fetchForProject).toHaveBeenCalledWith('personal-project'));
 	});
 
-	it('puts the policy back to the open project when the modal closes', async () => {
+	it('puts the policy back to the open workflow when the modal closes', async () => {
 		const { pinia, credentialsStore } = setup();
 		const policiesStore = useTypeAvailabilityPoliciesStore();
-		policiesStore.requestedProjectId = 'canvas-project';
+		policiesStore.requestedSource = { projectId: 'canvas-project', workflowId: 'workflow-1' };
 		const fetchForProject = vi.spyOn(policiesStore, 'fetchForProject').mockResolvedValue();
+		const fetchForSource = vi.spyOn(policiesStore, 'fetchForSource').mockResolvedValue();
 		credentialsStore.getCredentialData.mockResolvedValue({
 			id: 'cred-1',
 			name: 'OpenAI account',
@@ -3529,7 +3562,10 @@ describe('CredentialEdit - restricted credential types', () => {
 		await waitFor(() => expect(fetchForProject).toHaveBeenCalledWith('team-project'));
 		unmount();
 
-		expect(fetchForProject).toHaveBeenLastCalledWith('canvas-project');
+		expect(fetchForSource).toHaveBeenCalledWith({
+			projectId: 'canvas-project',
+			workflowId: 'workflow-1',
+		});
 	});
 
 	it('shows no callout for an unrestricted type', async () => {

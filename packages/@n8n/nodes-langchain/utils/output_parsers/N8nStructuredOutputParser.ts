@@ -3,7 +3,7 @@ import { StructuredOutputParser } from '@langchain/classic/output_parsers';
 import get from 'lodash/get';
 import type { ISupplyDataFunctions } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { logAiEvent } from '@n8n/ai-utilities';
 import { unwrapNestedOutput } from '../helpers';

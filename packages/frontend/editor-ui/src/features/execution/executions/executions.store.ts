@@ -53,6 +53,12 @@ export const useExecutionsStore = defineStore('executions', () => {
 
 		return filter;
 	});
+	const filtersExcludeEngineV2 = computed(() => {
+		const filter = executionsFilters.value;
+		if (!settingsStore.isEngineV2Enabled || filter.engine === 'v1') return false;
+
+		return Boolean(filter.metadata?.length || filter.workflowVersionId !== undefined);
+	});
 	const currentExecutionsFilters = computed<Partial<ExecutionFilterType>>(() => ({
 		...(filters.value.workflowId !== 'all' ? { workflowId: filters.value.workflowId } : {}),
 	}));
@@ -445,6 +451,7 @@ export const useExecutionsStore = defineStore('executions', () => {
 		saveFilters,
 		restoreFilters,
 		executionsFilters,
+		filtersExcludeEngineV2,
 		currentExecutionsFilters,
 		allExecutions,
 		stopCurrentExecution,

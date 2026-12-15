@@ -5,7 +5,6 @@ import { createTestingPinia } from '@pinia/testing';
 import {
 	SKILL_CATALOG,
 	SKILL_NAME_TAKEN_MESSAGE,
-	SKILL_SYNC_FLAG,
 	type SkillDetail,
 	type SkillListItem,
 	type SkillNewUpdate,
@@ -20,6 +19,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import userEvent from '@testing-library/user-event';
+import { strToU8, zipSync } from 'fflate';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
 import type { VNode } from 'vue';
 import { mock } from 'vitest-mock-extended';
@@ -32,6 +32,11 @@ import type { AgentSkillModalData } from '@/features/agents/components/AgentSkil
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
+import {
+	CHILD_CONFIG_SOURCE,
+	CHILD_LIFECYCLE_SOURCE,
+	OVERLAPPING_SOURCE_CASES,
+} from '@/features/settings/context/__tests__/skillSourceOverlap.fixtures';
 
 import SettingsSkillsView from './SettingsSkillsView.vue';
 import * as skillsApi from '../skills.api';
@@ -144,6 +149,17 @@ function createMenuLabels(): string[] {
 /** A SKILL.md the import reads as a skill. */
 function skillFile(content = '---\nname: brand-voice\ndescription: Write copy.\n---\nBe brief.') {
 	return new File([content], 'SKILL.md', { type: 'text/markdown' });
+}
+
+function skillMarkdown(name: string) {
+	return `---\nname: ${name}\ndescription: Write copy.\n---\nBe brief.`;
+}
+
+function zipFile(entries: Record<string, string>) {
+	const files = Object.fromEntries(
+		Object.entries(entries).map(([path, content]) => [path, strToU8(content)]),
+	);
+	return new File([zipSync(files)], 'skills.zip', { type: 'application/zip' });
 }
 
 function setPermissions({
@@ -302,9 +318,10 @@ describe('SettingsSkillsView', () => {
 
 		it.each([false, true])('clamps and saves an invalid page with grouping=%s', async (grouped) => {
 			localStorage.setItem(key, JSON.stringify({ page: 99, itemsPerPage: 10 }));
-			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
-				(flag) => grouped && String(flag) === SKILL_SYNC_FLAG,
-			);
+			mockedStore(useSettingsStore).moduleSettings.skills = {
+				skillSyncEnabled: grouped,
+				skillSyncManagedByEnv: false,
+			};
 			skillsStore.fetchSources.mockResolvedValue([]);
 			skillsStore.fetchSkills.mockImplementation(async () => {
 				skillsStore.count = 23;
@@ -734,7 +751,12 @@ describe('SettingsSkillsView', () => {
 			await userEvent.click(view.getByTestId('skills-create-menu-button'));
 
 			await view.findByTestId('skills-create-manual');
-			expect(createMenuLabels()).toEqual(['Upload folder', 'Upload SKILL.md', 'Create manually']);
+			expect(createMenuLabels()).toEqual([
+				'Upload folder',
+				'Upload SKILL.md',
+				'Upload ZIP',
+				'Create manually',
+			]);
 			expect(view.queryByTestId('skills-create-github')).not.toBeInTheDocument();
 		});
 
@@ -919,6 +941,195 @@ describe('SettingsSkillsView', () => {
 
 			expect(showErrorMock).not.toHaveBeenCalled();
 			expect(uiStore.openModalWithData).not.toHaveBeenCalled();
+		});
+
+		it('opens the zip picker from "Upload ZIP" and fills the modal with its only skill', async () => {
+			const view = renderView();
+			await new Promise(process.nextTick);
+			const input = view.getByTestId<HTMLInputElement>('skills-upload-zip-input');
+			const pick = vi.spyOn(input, 'click');
+			expect(input).toHaveAttribute('accept', '.zip,application/zip');
+
+			await pickCreateItem(view, 'skills-create-upload-zip');
+			expect(pick).toHaveBeenCalled();
+			await fireEvent.change(input, {
+				target: { files: [zipFile({ 'brand-voice/SKILL.md': skillMarkdown('brand-voice') })] },
+			});
+
+			await waitFor(() => expect(uiStore.openModalWithData).toHaveBeenCalled());
+			expect(lastModalData().skill).toEqual({
+				name: 'brand-voice',
+				description: 'Write copy.',
+				instructions: 'Be brief.',
+				references: undefined,
+			});
+			expect(lastModalData().initialMethod).toBe('upload');
+			expect(view.queryByTestId('skill-zip-import-dialog')).not.toBeInTheDocument();
+		});
+
+		it('reviews ZIP files without scan results and imports only selected skills', async () => {
+			const view = renderView();
+			await new Promise(process.nextTick);
+			await fireEvent.change(view.getByTestId('skills-upload-zip-input'), {
+				target: {
+					files: [
+						zipFile({
+							'writing/brand/SKILL.md': skillMarkdown('brand-voice'),
+							'writing/brand/references/tone.md': 'Be warm.',
+							'writing/brand/scripts/check.py': 'print(42)',
+							'writing/research/SKILL.md': skillMarkdown('research'),
+						}),
+					],
+				},
+			});
+			const dialog = within(await screen.findByTestId('skill-zip-import-dialog'));
+			expect(dialog.getByRole('checkbox', { name: 'writing' })).toBeChecked();
+			expect(dialog.getByText('Be brief.')).toBeInTheDocument();
+			expect(dialog.getByText(/tone.md/)).toBeInTheDocument();
+			expect(dialog.getByText(/check.py/)).toBeInTheDocument();
+			expect(dialog.queryByTestId('skill-source-tabs')).not.toBeInTheDocument();
+			expect(dialog.queryByTestId('skill-source-file-link')).not.toBeInTheDocument();
+			await userEvent.click(dialog.getByRole('checkbox', { name: 'Select all' }));
+			const submit = dialog.getByTestId('skill-zip-import-submit');
+			await userEvent.click(submit);
+			const selection = dialog.getByRole('group', { name: 'Skills' });
+			expect(selection).toHaveAccessibleDescription('Select at least one skill to import');
+			expect(selection).toHaveFocus();
+			expect(selection).toHaveAttribute('aria-invalid', 'true');
+			expect(skillsStore.createSkill).not.toHaveBeenCalled();
+
+			await userEvent.click(dialog.getByRole('checkbox', { name: 'brand-voice' }));
+			expect(dialog.queryByText('Select at least one skill to import')).not.toBeInTheDocument();
+			expect(selection).not.toHaveAttribute('aria-invalid');
+			await userEvent.click(submit);
+			expect(skillsStore.createSkill.mock.calls.map(([payload]) => payload.skill.name)).toEqual([
+				'brand-voice',
+			]);
+			expect(skillsStore.createSkill.mock.calls[0][0].skill.references).toContainEqual({
+				path: 'scripts/check.py',
+				content: 'print(42)',
+			});
+		});
+
+		it('imports every skill of a ZIP into the chosen scope', async () => {
+			const view = renderView();
+			await new Promise(process.nextTick);
+			skillsStore.fetchSkills.mockClear();
+
+			await fireEvent.change(view.getByTestId('skills-upload-zip-input'), {
+				target: {
+					files: [
+						zipFile({
+							'plugin/skills/brand-voice/SKILL.md': skillMarkdown('brand-voice'),
+							'plugin/skills/research/SKILL.md': skillMarkdown('research'),
+						}),
+					],
+				},
+			});
+			const dialog = await screen.findByTestId('skill-zip-import-dialog');
+			expect(within(dialog).getByText('brand-voice')).toBeInTheDocument();
+			expect(within(dialog).getByText('research')).toBeInTheDocument();
+			expect(uiStore.openModalWithData).not.toHaveBeenCalled();
+
+			await userEvent.click(within(dialog).getByTestId('skill-zip-import-submit'));
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('skill-zip-import-dialog')).not.toBeInTheDocument(),
+			);
+			expect(skillsStore.createSkill.mock.calls.map(([payload]) => payload)).toEqual(
+				['brand-voice', 'research'].map((name) => ({
+					scope: 'project',
+					projectId: 'personal-1',
+					skill: expect.objectContaining({ name }),
+					method: 'upload',
+					telemetry: undefined,
+				})),
+			);
+			expect(showMessageMock).toHaveBeenCalledWith({
+				title: 'Imported 2 skills',
+				type: 'success',
+			});
+			expect(skillsStore.fetchSkills).toHaveBeenCalled();
+		});
+
+		it('shows the reason and retries only failed skills in the new project', async () => {
+			setPermissions({
+				projects: [
+					{ id: 'team-1', name: 'Marketing', type: 'team', scopes: ['projectSkill:create'] },
+				],
+			});
+			skillsStore.createSkill
+				.mockResolvedValueOnce(detail({ id: 's-new' }))
+				.mockRejectedValueOnce(
+					new ResponseError(SKILL_NAME_TAKEN_MESSAGE, { httpStatusCode: 409 }),
+				);
+			skillsStore.createSkill.mockResolvedValueOnce(detail({ id: 's-retry' }));
+			const view = renderView();
+			await new Promise(process.nextTick);
+
+			await fireEvent.change(view.getByTestId('skills-upload-zip-input'), {
+				target: {
+					files: [
+						zipFile({
+							'brand-voice/SKILL.md': skillMarkdown('brand-voice'),
+							'research/SKILL.md': skillMarkdown('research'),
+						}),
+					],
+				},
+			});
+			const dialog = await screen.findByTestId('skill-zip-import-dialog');
+			await userEvent.click(within(dialog).getByTestId('skill-zip-import-submit'));
+
+			expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+				'Could not import research (That name is taken, choose another).',
+			);
+			expect(within(dialog).queryByText('brand-voice')).not.toBeInTheDocument();
+			expect(within(dialog).getByText('research')).toBeInTheDocument();
+			expect(showMessageMock).toHaveBeenCalledWith({
+				title: 'Imported 1 skill',
+				type: 'success',
+			});
+			await userEvent.click(within(dialog).getByTestId('skill-zip-import-scope'));
+			await userEvent.click(await screen.findByRole('option', { name: 'Marketing' }));
+			await userEvent.click(within(dialog).getByTestId('skill-zip-import-submit'));
+			await waitFor(() =>
+				expect(screen.queryByTestId('skill-zip-import-dialog')).not.toBeInTheDocument(),
+			);
+			expect(
+				skillsStore.createSkill.mock.calls.map(([{ projectId, skill }]) => [projectId, skill.name]),
+			).toEqual([
+				['personal-1', 'brand-voice'],
+				['personal-1', 'research'],
+				['team-1', 'research'],
+			]);
+		});
+
+		it.each([
+			[
+				'names the SKILL.md of a skill in the ZIP that cannot be read',
+				zipFile({
+					'skills/ok/SKILL.md': skillMarkdown('ok'),
+					'skills/broken/SKILL.md': '---\ndescription: d\n---\nBe brief.',
+				}),
+				'skills/broken/SKILL.md: SKILL.md is missing a name.',
+			],
+			[
+				'explains how to fix a ZIP without skills',
+				zipFile({ 'readme.md': 'No skills.' }),
+				'The ZIP file has no SKILL.md. Put a SKILL.md file in each skill folder, then upload the ZIP again.',
+			],
+		])('%s', async (_, zip, message) => {
+			const view = renderView();
+			await new Promise(process.nextTick);
+
+			await fireEvent.change(view.getByTestId('skills-upload-zip-input'), {
+				target: { files: [zip] },
+			});
+
+			await waitFor(() => expect(showErrorMock).toHaveBeenCalled());
+			expect(showErrorMock).toHaveBeenCalledWith(new Error(message), 'Could not upload the skill');
+			expect(uiStore.openModalWithData).not.toHaveBeenCalled();
+			expect(view.queryByTestId('skill-zip-import-dialog')).not.toBeInTheDocument();
 		});
 
 		it('offers the personal project and the team projects the user can write to', async () => {
@@ -1126,7 +1337,12 @@ describe('SettingsSkillsView', () => {
 
 			await userEvent.click(view.getByTestId('skills-create-menu-button'));
 			await view.findByTestId('skills-create-manual');
-			expect(createMenuLabels()).toEqual(['Upload folder', 'Upload SKILL.md', 'Create manually']);
+			expect(createMenuLabels()).toEqual([
+				'Upload folder',
+				'Upload SKILL.md',
+				'Upload ZIP',
+				'Create manually',
+			]);
 		});
 
 		it('shows the recommended skills instead of the table in the empty state of the treatment', async () => {
@@ -1149,7 +1365,12 @@ describe('SettingsSkillsView', () => {
 
 			await userEvent.click(within(emptyState).getByTestId('skills-empty-create-button'));
 			await view.findByTestId('skills-create-manual');
-			expect(createMenuLabels()).toEqual(['Upload folder', 'Upload SKILL.md', 'Create manually']);
+			expect(createMenuLabels()).toEqual([
+				'Upload folder',
+				'Upload SKILL.md',
+				'Upload ZIP',
+				'Create manually',
+			]);
 		});
 
 		it.each([
@@ -1165,9 +1386,6 @@ describe('SettingsSkillsView', () => {
 					skillSyncEnabled: true,
 					skillSyncManagedByEnv: false,
 				};
-				mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
-					(flag) => String(flag) === SKILL_SYNC_FLAG,
-				);
 				const view = renderView();
 				const emptyState = await view.findByTestId(
 					recommendations ? 'skills-recommended-empty-state' : 'skills-empty-state',
@@ -1328,9 +1546,6 @@ describe('SettingsSkillsView', () => {
 
 		it('offers "Recommended skills" in the menu with Skill Sync enabled and shows the cards in a dialog', async () => {
 			assignVariant('variant');
-			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
-				(flag) => String(flag) === SKILL_SYNC_FLAG,
-			);
 			skillsStore.skills = [skill()];
 			skillsStore.count = 1;
 			skillsStore.createSkill.mockResolvedValue(detail({ id: 's-new' }));
@@ -1347,6 +1562,7 @@ describe('SettingsSkillsView', () => {
 				'Connect to GitHub',
 				'Upload folder',
 				'Upload SKILL.md',
+				'Upload ZIP',
 				'Create manually',
 				'Recommended skills',
 			]);
@@ -1872,9 +2088,6 @@ describe('SettingsSkillsView', () => {
 		};
 
 		function enableSkillSync({ switchOn = true, managedByEnv = false } = {}) {
-			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
-				(flag) => String(flag) === SKILL_SYNC_FLAG,
-			);
 			mockedStore(useSettingsStore).moduleSettings = {
 				skills: { skillSyncEnabled: switchOn, skillSyncManagedByEnv: managedByEnv },
 			};
@@ -2075,6 +2288,7 @@ describe('SettingsSkillsView', () => {
 				'Connect to GitHub',
 				'Upload folder',
 				'Upload SKILL.md',
+				'Upload ZIP',
 				'Create manually',
 			]);
 			await userEvent.click(await view.findByTestId('skills-create-github'));
@@ -2082,7 +2296,7 @@ describe('SettingsSkillsView', () => {
 		});
 
 		describe('switch', () => {
-			it('shows the switch to an admin while the flag is on', async () => {
+			it('shows the switch to an admin', async () => {
 				enableSkillSync();
 				allowSkillSyncManage();
 				const view = renderWithDialogStub();
@@ -2103,17 +2317,6 @@ describe('SettingsSkillsView', () => {
 			it('hides the switch from a user without the manage scope', async () => {
 				enableSkillSync();
 				allowSkillSyncManage(false);
-				const view = renderWithDialogStub();
-				await new Promise(process.nextTick);
-
-				expect(view.queryByTestId('skill-sync-settings-button')).not.toBeInTheDocument();
-			});
-
-			it('hides the switch while the flag is off', async () => {
-				mockedStore(useSettingsStore).moduleSettings = {
-					skills: { skillSyncEnabled: true, skillSyncManagedByEnv: false },
-				};
-				allowSkillSyncManage();
 				const view = renderWithDialogStub();
 				await new Promise(process.nextTick);
 
@@ -2671,8 +2874,100 @@ describe('SettingsSkillsView', () => {
 				expect(
 					JSON.parse(localStorage.getItem('n8n-skills-collapsed-sources:anonymous') ?? '[]'),
 				).toEqual([]);
-				await waitFor(() => expect(view.getByTestId('skill-group-header')).toHaveFocus());
+				const header = view.getByTestId('skill-group-header');
+				await waitFor(() => expect(header).toHaveFocus());
+				expect(header.className).toMatch(/groupFocused/);
 			});
+
+			// CONTEXT-598: Overlapping parent-folder and repository-root imports must identify an
+			// actual connected child source instead of the entered parent/root, and View source
+			// must close the dialog and focus that connected source.
+			it.each(OVERLAPPING_SOURCE_CASES)(
+				'identifies the connected child source and focuses it from View source for an overlapping $kind (CONTEXT-598)',
+				async ({ url, label, path, unconnectedClaim }) => {
+					enableSkillSync();
+					setPermissions({ instance: true });
+					skillsStore.sources = [CHILD_LIFECYCLE_SOURCE, CHILD_CONFIG_SOURCE];
+					skillsStore.fetchSources.mockResolvedValue([CHILD_LIFECYCLE_SOURCE, CHILD_CONFIG_SOURCE]);
+					skillsStore.fetchSourceCredentials.mockResolvedValue([]);
+					skillsStore.skills = [
+						skill({
+							id: 's1',
+							name: 'n8n-workflow-lifecycle-official',
+							sourceId: CHILD_LIFECYCLE_SOURCE.id,
+						}),
+						skill({
+							id: 's2',
+							name: 'n8n-node-configuration-official',
+							sourceId: CHILD_CONFIG_SOURCE.id,
+						}),
+					];
+					skillsStore.count = 2;
+					skillsStore.fetchSkills.mockResolvedValue({
+						data: skillsStore.skills,
+						count: 2,
+						page: 0,
+						pageCount: 1,
+					});
+					skillsStore.discoverSource.mockResolvedValue({
+						source: {
+							type: 'github',
+							label,
+							ref: 'main',
+							path,
+							webUrl: url,
+						},
+						duplicate: {
+							kind: 'blocked',
+							where: 'global',
+							sourceId: CHILD_LIFECYCLE_SOURCE.id,
+							overlap: true,
+							existingSource: {
+								label: CHILD_LIFECYCLE_SOURCE.label,
+								ref: CHILD_LIFECYCLE_SOURCE.ref,
+								path: CHILD_LIFECYCLE_SOURCE.path,
+							},
+						},
+						skills: [],
+						truncated: false,
+					});
+
+					const view = renderView();
+					await waitFor(() => expect(view.getAllByTestId('skill-group-header')).toHaveLength(2));
+
+					await pickCreateItem(view, 'skills-create-github');
+					const repoInput = await screen.findByPlaceholderText(
+						'Paste a link to a public repository',
+					);
+					await userEvent.type(repoInput, url);
+					await userEvent.click(screen.getByTestId('skill-source-next'));
+
+					const message = await screen.findByTestId('skill-source-duplicate');
+					expect(screen.getByTestId('skill-source-next')).toBeDisabled();
+					expect(message).not.toHaveTextContent(unconnectedClaim);
+					expect(message).toHaveTextContent('skills/n8n-workflow-lifecycle-official');
+
+					skillsStore.fetchSkills.mockClear();
+					await userEvent.click(screen.getByTestId('skill-source-view-existing'));
+
+					await waitFor(() =>
+						expect(screen.queryByTestId('skill-source-connect-dialog')).not.toBeInTheDocument(),
+					);
+					await waitFor(() =>
+						expect(skillsStore.fetchSkills).toHaveBeenCalledWith(
+							expect.objectContaining({ focusSourceId: CHILD_LIFECYCLE_SOURCE.id }),
+						),
+					);
+					const targetHeader = document.getElementById(`skill-source-${CHILD_LIFECYCLE_SOURCE.id}`);
+					const siblingHeader = document.getElementById(`skill-source-${CHILD_CONFIG_SOURCE.id}`);
+					await waitFor(() => expect(targetHeader).toHaveFocus());
+					expect(targetHeader?.className).toMatch(/groupFocused/);
+					expect(siblingHeader?.className).not.toMatch(/groupFocused/);
+
+					targetHeader?.blur();
+					await waitFor(() => expect(targetHeader?.className).not.toMatch(/groupFocused/));
+				},
+			);
 
 			it('opens the page of the source named by ?sourceId', async () => {
 				const sourceId = '01a1c9d1-fddc-739b-843c-6b8061befdbb';
