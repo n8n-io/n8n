@@ -17,7 +17,10 @@ function isMethodCall(
 	);
 }
 
-/** Walks up `<call>.a().b().c()` and reports whether any link is `.max()` or `.length()`. */
+/**
+ * Walks up `<call>.a().b().c()` and reports whether a link is `.max()` or `.length()`. The walk stops
+ * at an outer `.array()`, because a bound after it applies to the outer array only.
+ */
 function chainHasBound(call: TSESTree.CallExpression): boolean {
 	let current: TSESTree.Node = call;
 	while (
@@ -27,8 +30,9 @@ function chainHasBound(call: TSESTree.CallExpression): boolean {
 		current.parent.parent.callee === current.parent
 	) {
 		const { property } = current.parent;
-		if (property.type === AST_NODE_TYPES.Identifier && BOUNDING_METHODS.has(property.name)) {
-			return true;
+		if (property.type === AST_NODE_TYPES.Identifier) {
+			if (property.name === 'array') return false;
+			if (BOUNDING_METHODS.has(property.name)) return true;
 		}
 		current = current.parent.parent;
 	}
