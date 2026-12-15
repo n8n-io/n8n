@@ -281,11 +281,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			throw new JWTVerificationError();
 		}
 
-		const accessTokenRecord = await this.accessTokenRepository.findOne({
-			where: { token },
-		});
-
-		if (!accessTokenRecord) {
+		if (!(await this.accessTokenRepository.isActive(token, {}))) {
 			throw new AccessTokenNotFoundError();
 		}
 
@@ -401,8 +397,8 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 	/** Deletes every access and refresh token a user holds for a client. */
 	async revokeAllTokensForGrant(clientId: string, userId: string): Promise<void> {
 		await Promise.all([
-			this.accessTokenRepository.delete({ clientId, userId }),
-			this.refreshTokenRepository.delete({ clientId, userId }),
+			this.accessTokenRepository.deleteByClientAndUser(clientId, userId, {}),
+			this.refreshTokenRepository.deleteByClientAndUser(clientId, userId, {}),
 		]);
 	}
 
@@ -437,12 +433,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 	}
 
 	async revokeAccessToken(token: string, clientId: string): Promise<boolean> {
-		const result = await this.accessTokenRepository.delete({
-			token,
-			clientId,
-		});
-
-		const revoked = (result.affected ?? 0) > 0;
+		const revoked = await this.accessTokenRepository.deleteByTokenAndClient(token, clientId, {});
 
 		if (revoked) {
 			this.logger.info('Access token revoked', { clientId });
@@ -452,12 +443,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 	}
 
 	async revokeRefreshToken(token: string, clientId: string): Promise<boolean> {
-		const result = await this.refreshTokenRepository.delete({
-			token,
-			clientId,
-		});
-
-		const revoked = (result.affected ?? 0) > 0;
+		const revoked = await this.refreshTokenRepository.deleteByTokenAndClient(token, clientId, {});
 
 		if (revoked) {
 			this.logger.info('Refresh token revoked', { clientId });

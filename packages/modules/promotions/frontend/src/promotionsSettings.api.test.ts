@@ -5,6 +5,7 @@ import {
 	fetchPromoteCheck,
 	fetchPromotionRepositories,
 	fetchPromotionBranches,
+	fetchPromotionApplyPackageProjects,
 	linkProjectToPromotionEnvironment,
 	unlinkProjectFromPromotionEnvironment,
 } from './promotionsSettings.api';
@@ -98,6 +99,19 @@ it('unlinks a project through the public API with encoded IDs', async () => {
 		context,
 		'DELETE',
 		'/promotions/environments/environment%2Fone/projects/project%2Fone',
+	);
+});
+
+it('lists the package projects through the public API with an encoded ID', async () => {
+	const result = { environmentId: 'environment/one', git: null, data: [] };
+	const context = { baseUrl: '/custom/api/v2' };
+	vi.mocked(makePublicApiRequest).mockResolvedValue(result);
+
+	expect(await fetchPromotionApplyPackageProjects(context, 'environment/one')).toBe(result);
+	expect(makePublicApiRequest).toHaveBeenLastCalledWith(
+		context,
+		'GET',
+		'/promotions/environments/environment%2Fone/apply/package-projects',
 	);
 });
 

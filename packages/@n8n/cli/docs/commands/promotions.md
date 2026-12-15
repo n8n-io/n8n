@@ -1210,8 +1210,9 @@ n8n-cli promotion-environment create-missing-projects env-2 --admin proj-abc=use
 Projects are matched by ID, not by name. Each project is created empty, with the
 ID, name, icon, description, and telemetry tags from the package. You become its
 project admin. Use `--admin <projectId>=<userId>` to add another user as project
-admin of a new project. Nothing else is imported. Then apply changes to each project with
-`apply-selection`.
+admin of a new project. Nothing else is imported. For a project Apply
+environment, link the new project with `add-project`. Then apply changes to each
+project with `apply-selection`.
 
 Without `-p`, the command creates every missing project. Each result has the
 status `created`, `already-exists`, `failed`, or `admin-failed`. For
@@ -1229,8 +1230,13 @@ n8n-cli promotion-environment add-project env-3 proj-abc
 n8n-cli promotion-environment remove-project env-3 proj-abc
 ```
 
-A project can have one environment for each direction. A direction without a
-project environment uses the default environment.
+A project can have one environment for each direction. A new link needs an
+environment without a linked project. A direction without a project environment
+uses the default environment.
+
+`add-project` with an Apply environment reads the repository of the environment.
+The repository must hold this project and no other project, else the link fails
+and nothing is saved.
 
 `add-project` with a Promote environment first removes the project from the
 repository of the default Promote environment, when that repository holds the

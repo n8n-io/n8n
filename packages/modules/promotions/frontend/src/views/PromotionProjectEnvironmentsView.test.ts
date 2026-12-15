@@ -1,5 +1,6 @@
 import { PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE } from '@n8n/api-types';
 import { INBOX_VIEW } from '@n8n/frontend-constants/inbox';
+import { capabilities, capabilityRegistry, type ProjectContext } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer, mockedStore } from '@n8n/frontend-test-utils';
 import type * as RestApiClient from '@n8n/rest-api-client';
 import { ResponseError, type ProjectListItem } from '@n8n/rest-api-client';
@@ -8,6 +9,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { flushPromises } from '@vue/test-utils';
 import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
+import { mock } from 'vitest-mock-extended';
 
 import {
 	PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
@@ -26,11 +28,14 @@ const api = vi.hoisted(() => ({
 		vi.fn<typeof PromotionsApi.linkProjectToPromotionEnvironment>(),
 	unlinkProjectFromPromotionEnvironment:
 		vi.fn<typeof PromotionsApi.unlinkProjectFromPromotionEnvironment>(),
+	fetchPromotionApplyPackageProjects:
+		vi.fn<typeof PromotionsApi.fetchPromotionApplyPackageProjects>(),
 }));
 vi.mock('../promotionsSettings.api', () => api);
 
 const projectsApi = vi.hoisted(() => ({
 	searchProjects: vi.fn<typeof RestApiClient.searchProjects>(),
+	createPublicProject: vi.fn<typeof RestApiClient.createPublicProject>(),
 }));
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 	...(await importOriginal<object>()),
@@ -43,9 +48,10 @@ vi.mock('vue-router', async () => ({
 	useRouter: () => ({ push }),
 }));
 
+const showError = vi.hoisted(() => vi.fn());
 const showMessage = vi.hoisted(() => vi.fn());
 vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({ showError: vi.fn(), showMessage }),
+	useToast: () => ({ showError, showMessage }),
 }));
 
 const timestamps = {
@@ -94,6 +100,15 @@ const orders = environment({
 });
 const environments = [billing, shared, spare, orders];
 const ordersLinked = { ...orders, projects: [{ id: 'project-orders', name: 'Orders' }] };
+const returns = { id: 'project-returns', name: 'Returns' };
+const spareLinked = { ...spare, projects: [returns] };
+const packageProjects = (...data: Array<typeof returns & { missing: boolean }>) => ({
+	environmentId: spare.id,
+	git: { branchName: 'main', commitSha: 'a'.repeat(40) },
+	data,
+});
+const repositoryProject = (missing: boolean) => packageProjects({ ...returns, missing });
+const LINK_ERROR = "Couldn't add the project";
 
 const teamProject = (id: string, name: string) => ({ id, name }) as ProjectListItem;
 const teamProjects = [
@@ -141,6 +156,9 @@ const selectProject = async (name: string) => {
 };
 
 const ordersRow = () => screen.getByRole('row', { name: /Orders production/ });
+const spareRow = () => screen.getByRole('row', { name: /Spare/ });
+const spareLinkButton = async () =>
+	await screen.findByRole('button', { name: 'Add project to Spare' });
 
 const openRemoveProjectDialog = async (project: string, environmentName: string) => {
 	await openMenu(environmentName);
@@ -173,6 +191,11 @@ describe('PromotionProjectEnvironmentsView', () => {
 		};
 		api.fetchPromotionEnvironments.mockResolvedValue(environments);
 		projectsApi.searchProjects.mockResolvedValue({ count: 4, data: teamProjects });
+		capabilityRegistry.provide(capabilities.projectContext, mock<ProjectContext>());
+	});
+
+	afterEach(() => {
+		capabilityRegistry.clear();
 	});
 
 	it('shows one row for each project environment with its linked projects', async () => {
@@ -180,6 +203,9 @@ describe('PromotionProjectEnvironmentsView', () => {
 
 		const billingRow = await screen.findByRole('row', { name: /Billing production/ });
 		expect(billingRow).toHaveTextContent('Billing');
+		expect(
+			within(billingRow).queryByRole('button', { name: /Add project/ }),
+		).not.toBeInTheDocument();
 		expect(within(billingRow).getByTitle(billing.remote.remoteUrl)).toHaveTextContent(
 			'acme/billing',
 		);
@@ -189,9 +215,9 @@ describe('PromotionProjectEnvironmentsView', () => {
 		expect(
 			within(sharedRow).queryByRole('button', { name: /Add project/ }),
 		).not.toBeInTheDocument();
-		const spareRow = screen.getByRole('row', { name: /Spare/ });
-		expect(spareRow).toHaveTextContent('Not linked');
-		expect(within(spareRow).queryByRole('button', { name: /Add project/ })).toBeNull();
+		expect(
+			within(spareRow()).getByRole('button', { name: 'Add project to Spare' }),
+		).toHaveTextContent('Add project');
 		expect(
 			within(ordersRow()).getByRole('button', { name: 'Add project to Orders production' }),
 		).toHaveTextContent('Add project');
@@ -543,7 +569,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 				'project-billing',
 			);
 			const billingRow = () => screen.getByRole('row', { name: /Billing production/ });
-			await waitFor(() => expect(billingRow()).toHaveTextContent('Not linked'));
+			await waitFor(() => expect(billingRow()).toHaveTextContent('Add project'));
 			expect(showMessage).toHaveBeenCalledWith({
 				title: 'Project removed',
 				message: 'The next Apply of Billing uses the default environment again.',
@@ -759,6 +785,196 @@ describe('PromotionProjectEnvironmentsView', () => {
 			expect(confirm).toHaveAttribute('aria-disabled', 'true');
 			await userEvent.click(confirm);
 			expect(api.linkProjectToPromotionEnvironment).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('Link project on an Apply row', () => {
+		const refused = (message: string, httpStatusCode = 400) =>
+			new ResponseError(message, { httpStatusCode });
+
+		it('reads the repository on each click, and not when the table loads', async () => {
+			api.fetchPromotionApplyPackageProjects.mockRejectedValue(refused('Read failed'));
+			renderView();
+			await screen.findByText('Spare');
+			expect(api.fetchPromotionApplyPackageProjects).not.toHaveBeenCalled();
+
+			await userEvent.click(await spareLinkButton());
+			await waitFor(() => expect(showError).toHaveBeenCalledTimes(1));
+			await waitFor(async () => expect(await spareLinkButton()).toBeEnabled());
+			await userEvent.click(await spareLinkButton());
+
+			await waitFor(() => expect(api.fetchPromotionApplyPackageProjects).toHaveBeenCalledTimes(2));
+			expect(api.fetchPromotionApplyPackageProjects).toHaveBeenCalledWith(
+				expect.anything(),
+				spare.id,
+			);
+		});
+
+		it('shows the Link button of the row as loading while it reads the repository', async () => {
+			const read = Promise.withResolvers<ReturnType<typeof repositoryProject>>();
+			api.fetchPromotionApplyPackageProjects.mockReturnValue(read.promise);
+			renderView();
+			await screen.findByText('Spare');
+
+			await userEvent.click(await spareLinkButton());
+
+			await waitFor(async () =>
+				expect(await spareLinkButton()).toHaveAttribute('aria-busy', 'true'),
+			);
+			const ordersLink = screen.getByRole('button', { name: 'Add project to Orders production' });
+			expect(ordersLink).toBeDisabled();
+			expect(ordersLink).not.toHaveAttribute('aria-busy');
+			read.reject(refused('Read failed'));
+			await waitFor(async () => expect(await spareLinkButton()).not.toHaveAttribute('aria-busy'));
+		});
+
+		it('links the project of the repository at once when it exists here', async () => {
+			api.fetchPromotionApplyPackageProjects.mockResolvedValue(repositoryProject(false));
+			renderView();
+			await screen.findByText('Spare');
+			api.fetchPromotionEnvironments.mockResolvedValue([
+				billing,
+				shared,
+				{ ...spare, projects: [{ id: returns.id, name: 'Returns EU' }] },
+				orders,
+			]);
+
+			await userEvent.click(await spareLinkButton());
+
+			expect(await within(spareRow()).findByText('Returns EU')).toBeInTheDocument();
+			expect(api.linkProjectToPromotionEnvironment).toHaveBeenCalledWith(
+				expect.anything(),
+				spare.id,
+				returns.id,
+			);
+			expect(showMessage).toHaveBeenCalledWith({
+				title: 'Project added',
+				message: 'The next Apply of Returns EU uses Spare.',
+				type: 'success',
+			});
+			expect(screen.queryByTestId('promotion-missing-projects-dialog')).not.toBeInTheDocument();
+			await waitFor(() =>
+				expect(screen.getByRole('button', { name: 'Actions for Spare' })).toHaveFocus(),
+			);
+		});
+
+		it('creates the missing project in the dialog, then links it', async () => {
+			api.fetchPromotionApplyPackageProjects.mockResolvedValue(repositoryProject(true));
+			projectsApi.createPublicProject.mockResolvedValue(mock());
+			renderView();
+			await screen.findByText('Spare');
+
+			await userEvent.click(await spareLinkButton());
+			const dialog = await screen.findByTestId('promotion-missing-projects-dialog');
+			api.fetchPromotionEnvironments.mockResolvedValue([billing, shared, spareLinked, orders]);
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Add 1 missing project' }));
+
+			expect(await within(spareRow()).findByText('Returns')).toBeInTheDocument();
+			expect(projectsApi.createPublicProject).toHaveBeenCalledWith(expect.anything(), returns);
+			expect(api.linkProjectToPromotionEnvironment).toHaveBeenCalledWith(
+				expect.anything(),
+				spare.id,
+				returns.id,
+			);
+		});
+
+		it('creates and links nothing when the admin closes the dialog', async () => {
+			api.fetchPromotionApplyPackageProjects.mockResolvedValue(repositoryProject(true));
+			renderView();
+			await screen.findByText('Spare');
+
+			await userEvent.click(await spareLinkButton());
+			await userEvent.click(await screen.findByTestId('promotion-missing-projects-cancel'));
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('promotion-missing-projects-dialog')).not.toBeInTheDocument(),
+			);
+			expect(projectsApi.createPublicProject).not.toHaveBeenCalled();
+			expect(api.linkProjectToPromotionEnvironment).not.toHaveBeenCalled();
+			await waitFor(async () => expect(await spareLinkButton()).toHaveFocus());
+		});
+
+		it('keeps the created project when the link fails, and links it on the next click', async () => {
+			api.fetchPromotionApplyPackageProjects
+				.mockResolvedValueOnce(repositoryProject(true))
+				.mockResolvedValueOnce(repositoryProject(false));
+			projectsApi.createPublicProject.mockResolvedValue(mock());
+			const locked = refused('Another promotion operation is running', 423);
+			api.linkProjectToPromotionEnvironment.mockRejectedValueOnce(locked);
+			renderView();
+			await screen.findByText('Spare');
+
+			await userEvent.click(await spareLinkButton());
+			const dialog = await screen.findByTestId('promotion-missing-projects-dialog');
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Add 1 missing project' }));
+
+			await waitFor(() => expect(showError).toHaveBeenCalledWith(locked, LINK_ERROR));
+			expect(projectsApi.createPublicProject).toHaveBeenCalledTimes(1);
+			await waitFor(async () => expect(await spareLinkButton()).toBeEnabled());
+
+			api.fetchPromotionEnvironments.mockResolvedValue([billing, shared, spareLinked, orders]);
+			await userEvent.click(await spareLinkButton());
+
+			expect(await within(spareRow()).findByText('Returns')).toBeInTheDocument();
+			expect(projectsApi.createPublicProject).toHaveBeenCalledTimes(1);
+			expect(api.linkProjectToPromotionEnvironment).toHaveBeenCalledTimes(2);
+		});
+
+		const busy = refused('Another promotion operation is running', 423);
+		it.each([
+			{
+				case: 'holds several projects',
+				read: async () =>
+					packageProjects(
+						{ ...returns, missing: false },
+						{ id: 'project-other', name: 'Other', missing: true },
+					),
+				error: expect.objectContaining({
+					message:
+						'This repository holds several projects. A project Apply environment needs a repository with one project.',
+				}),
+			},
+			{
+				case: 'holds no project',
+				read: async () => packageProjects(),
+				error: expect.objectContaining({
+					message:
+						'This repository holds no project yet. Promote the project from the source instance first.',
+				}),
+			},
+			{
+				case: 'is busy',
+				read: async () => await Promise.reject(busy),
+				error: busy,
+			},
+		])('shows the reason and links nothing when the repository $case', async ({ read, error }) => {
+			api.fetchPromotionApplyPackageProjects.mockImplementation(read);
+			renderView();
+			await screen.findByText('Spare');
+
+			await userEvent.click(await spareLinkButton());
+
+			await waitFor(() => expect(showError).toHaveBeenCalledWith(error, LINK_ERROR));
+			expect(screen.queryByTestId('promotion-missing-projects-dialog')).not.toBeInTheDocument();
+			expect(api.linkProjectToPromotionEnvironment).not.toHaveBeenCalled();
+			await waitFor(async () => expect(await spareLinkButton()).toHaveFocus());
+		});
+
+		it('shows the server text and keeps the row unlinked when the server refuses the link', async () => {
+			api.fetchPromotionApplyPackageProjects.mockResolvedValue(repositoryProject(false));
+			const conflict = refused('This project already has a apply promotion environment', 409);
+			api.linkProjectToPromotionEnvironment.mockRejectedValue(conflict);
+			renderView();
+			await screen.findByText('Spare');
+			api.fetchPromotionEnvironments.mockResolvedValue([billing, shared, spare, ordersLinked]);
+
+			await userEvent.click(await spareLinkButton());
+
+			await waitFor(() => expect(showError).toHaveBeenCalledWith(conflict, LINK_ERROR));
+			expect(await within(ordersRow()).findByText('Orders')).toBeInTheDocument();
+			expect(showMessage).not.toHaveBeenCalled();
+			await waitFor(async () => expect(await spareLinkButton()).toBeEnabled());
+			expect(within(spareRow()).queryByText('Returns')).not.toBeInTheDocument();
 		});
 	});
 });

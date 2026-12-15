@@ -47,6 +47,7 @@ export class InboundAuthPipeline extends AuthenticationPipeline {
 			sourceId: verified.value.source.id,
 			authMethod: context.value.authMethod,
 			userId: context.value.subject.id,
+			loginId: context.value.subIdentityId,
 		});
 		return context;
 	}

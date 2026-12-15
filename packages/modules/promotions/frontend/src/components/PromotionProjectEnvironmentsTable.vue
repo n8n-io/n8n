@@ -26,6 +26,7 @@ const props = defineProps<{
 	loading: boolean;
 	/** A removal or a link reloads the whole table, so every row waits for it. */
 	busy?: boolean;
+	linkingId?: string;
 }>();
 
 defineSlots<{ empty?: () => unknown }>();
@@ -186,10 +187,11 @@ function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
 				</N8nText>
 			</div>
 			<N8nButton
-				v-else-if="item.direction === 'promote'"
+				v-else
 				variant="outline"
 				size="small"
 				:disabled="busy"
+				:loading="item.id === linkingId"
 				:aria-label="
 					i18n.baseText('settings.promotions.projectEnvironments.addProject.button.label', {
 						interpolate: { environment: item.name },
@@ -200,9 +202,6 @@ function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
 			>
 				{{ i18n.baseText('settings.promotions.projectEnvironments.addProject.button') }}
 			</N8nButton>
-			<N8nText v-else color="text-light">
-				{{ i18n.baseText('settings.promotions.projectEnvironments.notLinked') }}
-			</N8nText>
 		</template>
 		<template #[`item.actions`]="{ item }">
 			<span
