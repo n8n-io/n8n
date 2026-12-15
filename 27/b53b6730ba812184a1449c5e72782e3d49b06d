@@ -2,6 +2,7 @@ packages/@n8n/db/src/entities/deleted-credential-sharing.ts
   s_e6bf957dae2e40::t_23c18dfd185e1b 1-27
 packages/cli/src/modules/redaction/executions/execution-redaction.service.ts
   s_e6bf957dae2e40::t_07e9eabefc7765 147,187,192,254-255,261,268-269,392-395,403,407,427,462-467,469,474-477,484,503-507,550-553,560-577
+  s_e6bf957dae2e40::t_398cab9de2e400 256-257,262,478-479
 packages/cli/test/migration/1797019018909-create-deleted-credential-access-tables.test.ts
   s_e6bf957dae2e40::t_e1d97c9be359fe 1-133,137-146
   s_e6bf957dae2e40::t_e20667780cd932 134-136
@@ -32,12 +33,14 @@ packages/cli/src/credentials/__tests__/credentials.service.test.ts
 packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.service.test.ts
   s_e6bf957dae2e40::t_df20c822e2b8bc 64-68,1951-2008,2010-2013,2029,2031-2071
   s_e6bf957dae2e40::t_613c8a5e8aeeff 2072
+  s_e6bf957dae2e40::t_4e5e7b2e505109 2014-2028,2030
 packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.deleted-credentials.integration.test.ts
   s_e6bf957dae2e40::t_5573476d728b10 329-330
   s_e6bf957dae2e40::t_fa5f52d8437adf 253-255,266-268,310
   s_e6bf957dae2e40::t_b54b97503eb3b8 23,341-360
   s_e6bf957dae2e40::t_fa978ddd6a7add 11-16,22,25,32-34,132-133,240-252,256-265,269-309,311-328,331-340,361-377
   s_e6bf957dae2e40::t_8053a090d4447f 378-379
+  s_e6bf957dae2e40::t_d447b367946c87 35-38
 packages/@n8n/backend-services/src/credentials/__tests__/credentials-finder.service.test.ts
   s_e6bf957dae2e40::t_df20c822e2b8bc 38-42,871-873
   s_e6bf957dae2e40::t_4e939b97633425 6,823-870,874-876
