@@ -32,6 +32,7 @@ import {
 	type ChatScrollAreaExposed,
 	type N8nChatInputTokenOptions,
 } from '@n8n/design-system';
+import { useScrollEdges } from '@n8n/design-system/composables/useScrollEdges';
 import { createReusableTemplate, useDocumentVisibility, useIntervalFn } from '@vueuse/core';
 import { useI18n } from '@n8n/i18n';
 import {
@@ -910,6 +911,9 @@ const backgroundJobCard = useTemplateRef<HTMLDivElement>('backgroundJobCard');
 const backgroundJobStopButton =
 	useTemplateRef<InstanceType<typeof N8nButton>>('backgroundJobStopButton');
 const approvalCards = useTemplateRef<HTMLDivElement>('approvalCards');
+const { scrollMaskAttrs: approvalCardsMaskAttrs } = useScrollEdges(approvalCards, {
+	axis: 'vertical',
+});
 
 function focusInput(options?: FocusOptions) {
 	if (props.visible) chatInput.value?.focus(options);
@@ -2264,7 +2268,12 @@ onBeforeUnmount(() => {
 						@stop="stopTasks"
 					/>
 					<!-- Approvals in Test Run follow the same card flow: resume keeps the thread's SimulationSession so approved calls stay simulated. -->
-					<div ref="approvalCards" :class="$style.approvalCards" data-testid="agent-chat-approvals">
+					<div
+						ref="approvalCards"
+						:class="$style.approvalCards"
+						data-testid="agent-chat-approvals"
+						v-bind="approvalCardsMaskAttrs"
+					>
 						<ToolApprovalCard
 							v-if="pendingApproval"
 							:key="pendingApproval.toolCallId"
@@ -2627,6 +2636,7 @@ onBeforeUnmount(() => {
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/motion';
+@use '@n8n/design-system/css/mixins/mixins';
 
 .panel {
 	position: relative;
@@ -2731,6 +2741,13 @@ onBeforeUnmount(() => {
 
 .approvalCards {
 	position: relative;
+	max-height: 60vh;
+	overflow-y: auto;
+	@include mixins.scroll-bar;
+	@include mixins.scroll-mask-when-y;
+	/* The padding keeps the card shadow visible in the scroll box. */
+	padding: var(--spacing--4xs);
+	margin: calc(-1 * var(--spacing--4xs));
 }
 
 .backgroundJobList {
