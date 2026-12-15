@@ -52,7 +52,11 @@ class TestLeasedTriggerNode implements INodeType {
 
 	async trigger(this: ITriggerFunctions): Promise<ITriggerResponse> {
 		emitters.set(this.getNode().id, (items) => this.emit(items));
-		return { closeFunction: async () => emitters.delete(this.getNode().id) };
+		return {
+			closeFunction: async () => {
+				emitters.delete(this.getNode().id);
+			},
+		};
 	}
 }
 
