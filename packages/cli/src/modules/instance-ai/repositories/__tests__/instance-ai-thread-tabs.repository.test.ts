@@ -20,7 +20,10 @@ describe('InstanceAiThreadTabsRepository', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		repo = new InstanceAiThreadTabsRepository(entityManager.connection, mock<TransactionRunner>());
+		Object.assign(entityManager.connection, { options: { type: 'sqlite' } });
+		const transactionRunner = mock<TransactionRunner>();
+		transactionRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
+		repo = new InstanceAiThreadTabsRepository(entityManager.connection, transactionRunner);
 	});
 
 	describe('findState', () => {
@@ -56,6 +59,37 @@ describe('InstanceAiThreadTabsRepository', () => {
 					threadId: 'thread-1',
 					userId: 'user-1',
 					state,
+					updatedAt: expect.any(Date),
+				},
+				['threadId', 'userId'],
+			);
+		});
+	});
+
+	describe('updateState', () => {
+		it('upserts the updated tabs keyed by threadId and userId', async () => {
+			const nextState: AssistantThreadTabsState = {
+				...state,
+				tabs: [...state.tabs, { type: 'agent', id: 'agent-1', name: 'Helper' }],
+				activeTab: { type: 'agent', id: 'agent-1' },
+			};
+			entityManager.findOne.mockResolvedValueOnce({ state } as InstanceAiThreadTabs);
+			entityManager.upsert.mockResolvedValueOnce({
+				identifiers: [],
+				generatedMaps: [],
+				raw: [],
+			});
+			const update = vi.fn().mockReturnValue(nextState);
+
+			await expect(repo.updateState('thread-1', 'user-1', update, {})).resolves.toBeUndefined();
+
+			expect(update).toHaveBeenCalledWith(state);
+			expect(entityManager.upsert).toHaveBeenCalledWith(
+				InstanceAiThreadTabs,
+				{
+					threadId: 'thread-1',
+					userId: 'user-1',
+					state: nextState,
 					updatedAt: expect.any(Date),
 				},
 				['threadId', 'userId'],
