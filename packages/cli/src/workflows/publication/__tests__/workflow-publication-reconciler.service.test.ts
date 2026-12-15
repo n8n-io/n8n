@@ -329,6 +329,7 @@ describe('WorkflowPublicationReconciler', () => {
 
 			await service.reconcile('reconcile');
 
+			expect(outboxRepository.enqueueByWorkflowIds).toHaveBeenCalledWith(['wf-moved'], 'reconcile');
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'workflow-publication-reconciliation',
 				expect.objectContaining({ result: 'success', ownerMismatchCount: 1 }),
