@@ -5,6 +5,7 @@ import {
 	isTrimmedNodeExecutionData,
 } from 'n8n-workflow';
 import { CANCELLABLE_EXECUTION_STATUSES } from './executions.constants';
+import { isEngineV2ExecutionId } from './executionEngine';
 import type {
 	ITaskData,
 	ExecutionStatus,
@@ -245,6 +246,10 @@ export { isEngineV2ExecutionId, getExecutionEngine } from './executionEngine';
 /** Self-healing and the Assistant offer fixes only for executions with these statuses. */
 export function isFailedExecutionStatus(status: ExecutionStatus): boolean {
 	return status === 'error' || status === 'crashed';
+}
+
+export function canRetryExecution({ id, status }: ExecutionSummary): boolean {
+	return !isEngineV2ExecutionId(id) && (isFailedExecutionStatus(status) || status === 'canceled');
 }
 
 /** Labels an open self-healing result with the same words as the Inbox. */
