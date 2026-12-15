@@ -1,13 +1,17 @@
-packages/cli/src/workflows/publication/__tests__/workflow-publication-applier.test.ts
-  s_2859fd5028b702::t_14b7f72ad89e00 1243-1263
-packages/cli/src/workflows/publication/workflow-publication-applier.ts
-  s_2859fd5028b702::t_d3fb5b3e221eb3 251-254,257-259
+packages/cli/test/integration/workflows/workflow-publication-owner-mismatch.test.ts
+  s_2859fd5028b702::t_7aac9edad6858e 21,36,256,656-657
+  h_b37747d1ad3fc1 627,639-643
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.7.5",
-  "base_commit_sha": "8c82f2522b35eccccb3dc5d33c3f84281d560cf9",
+  "base_commit_sha": "af3ff11d258aeeb9e9b845f1212035227378c863",
   "prompts": {},
+  "humans": {
+    "h_b37747d1ad3fc1": {
+      "author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  },
   "sessions": {
     "s_2859fd5028b702": {
       "agent_id": {
