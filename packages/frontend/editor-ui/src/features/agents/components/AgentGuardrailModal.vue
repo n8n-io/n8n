@@ -60,7 +60,7 @@ const props = withDefaults(
 		open: boolean;
 		/**
 		 * The side of the entry being edited. Create mode ignores this and starts
-		 * with every event checked.
+		 * on both model events and the kind's default tool events.
 		 */
 		target?: GuardrailTarget;
 		/** The saved entry in edit mode. Absent in create mode. */
@@ -143,13 +143,13 @@ function resetKindFields() {
 	allowSubdomains.value = false;
 	prompt.value = '';
 	threshold.value = undefined;
-	// The new kind presets its own default response. A new guardrail keeps every
-	// event checked. An edit keeps the kind's default tool events.
+	// The new kind presets its own default response and its create-mode events.
+	// An edit keeps the kind's default tool events.
 	response.value = guardrailDefaultResponse(selectedKind.value);
 	responseStored.value = false;
 	events.value = props.guardrail
 		? guardrailDefaultToolEvents(selectedKind.value)
-		: guardrailCreateEvents();
+		: guardrailCreateEvents(selectedKind.value);
 	approvalConfigurationId.value = '';
 	checkWorkflowId.value = '';
 }
@@ -198,10 +198,10 @@ watch(
 		response.value = guardrail?.response ?? guardrailDefaultResponse(selectedKind.value);
 		responseStored.value = guardrail?.response !== undefined;
 		// An edit checks the opened entry's events. The other side starts clear.
-		// Create mode checks every event.
+		// Create mode checks both model events and the kind's default tool events.
 		events.value = guardrail
 			? guardrailEventsForEntry(selectedKind.value, props.target, guardrail.stage)
-			: guardrailCreateEvents();
+			: guardrailCreateEvents(selectedKind.value);
 		approvalConfigurationId.value = guardrail?.approvalConfigurationId ?? '';
 		toolScope.value = guardrail?.tools ? 'selected' : 'all';
 		selectedToolKeys.value = (guardrail?.tools ?? []).map(toolRefKey);

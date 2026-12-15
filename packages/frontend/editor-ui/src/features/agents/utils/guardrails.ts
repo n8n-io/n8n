@@ -116,9 +116,15 @@ export function guardrailDefaultToolEvents(kind: AgentToolGuardrailKind): Guardr
 	return guardrailEventsForEntry(kind, 'tool', undefined);
 }
 
-/** A new guardrail starts with every event checked. */
-export function guardrailCreateEvents(): GuardrailRunEvent[] {
-	return GUARDRAIL_RUN_EVENTS.map((event) => event.id);
+/**
+ * A new guardrail checks both model events and the kind's default tool events.
+ * A single-stage tool kind stays on that one stage, so the save omits `stage`.
+ */
+export function guardrailCreateEvents(kind: AgentToolGuardrailKind): GuardrailRunEvent[] {
+	return [
+		...guardrailEventsForEntry(kind, 'model', undefined),
+		...guardrailEventsForEntry(kind, 'tool', undefined),
+	];
 }
 
 /**
