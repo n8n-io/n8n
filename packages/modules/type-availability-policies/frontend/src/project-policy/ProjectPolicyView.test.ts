@@ -6,6 +6,7 @@ import type {
 import { capabilities, capabilityRegistry, componentRegistry } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { ResponseError } from '@n8n/rest-api-client';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -21,6 +22,7 @@ import { blockedByInstance, mockProjectPolicy, typeAccessSelectStub } from '../_
 import { findPopupItem, MENU_ITEM, popupLabels } from '../__tests__/popups';
 import {
 	accessFilter,
+	allRowsCheckbox,
 	hoverTooltipTrigger,
 	policyTableCells,
 	rowCheckbox,
@@ -55,6 +57,12 @@ const mocks = vi.hoisted(() => ({
 	fetchCredentialTypeSummaries: vi.fn(),
 	showError: vi.fn(),
 	showMessage: vi.fn(),
+}));
+
+const { track } = vi.hoisted(() => ({ track: vi.fn() }));
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
 }));
 
 const route = reactive({
@@ -119,6 +127,7 @@ const type = (
 	matchedRuleId: scope === 'project' && access === 'deny' ? 'deny-slack' : null,
 	optInAvailable: false,
 	blockedAllow,
+	instanceAccess: access === 'deny' && scope === 'instance' ? 'deny' : 'allow',
 });
 
 const access = (projectVersion: number, types: ProjectTypeAccess[]): ProjectTypeAccessResponse => ({
@@ -299,7 +308,7 @@ describe('ProjectPolicyView', () => {
 		expect(await findByText('Security Engineering policy')).toBeInTheDocument();
 		expect(
 			await findByText(
-				'Starts from the instance policy. Restrict nodes and credentials for this project.',
+				'Starts from the instance policy. Restrict nodes and credentials for this project, or allow the ones left for projects to decide.',
 			),
 		).toBeInTheDocument();
 	});
@@ -324,12 +333,13 @@ describe('ProjectPolicyView', () => {
 	it.each(['nodeTypePolicy:manage', 'credentialTypePolicy:manage'] as const)(
 		'redirects a user with only %s to the instance policy page',
 		(scope) => {
-			const { queryByRole } = renderWithScopes([scope]);
+			const { queryByRole, queryByTestId } = renderWithScopes([scope]);
 
 			expect(mocks.replace).toHaveBeenCalledWith({ name: INSTANCE_POLICY_VIEW });
 			expect(mocks.fetchProjectPolicies).not.toHaveBeenCalled();
 			expect(mocks.fetchProjectPolicyByKind).not.toHaveBeenCalled();
 			expect(queryByRole('button', { name: 'Policy actions' })).not.toBeInTheDocument();
+			expect(queryByTestId('project-policy-view')).not.toBeInTheDocument();
 		},
 	);
 
@@ -349,9 +359,7 @@ describe('ProjectPolicyView', () => {
 			const item = await openDeleteItem(view);
 
 			expect(item).toHaveAttribute('data-disabled');
-			const reason = item.querySelector('svg');
-			expect(reason).not.toBeNull();
-			await userEvent.hover(reason!);
+			await userEvent.hover(item);
 			expect(
 				await view.findByText(
 					'This project follows the instance policy. It has no policy to delete.',
@@ -412,7 +420,7 @@ describe('ProjectPolicyView', () => {
 			expect(mocks.showMessage).toHaveBeenCalledWith({
 				type: 'success',
 				title: 'Security Engineering policy deleted',
-				message: 'The projects follow the instance policy again.',
+				message: 'The project follows the instance policy again.',
 			});
 		});
 
@@ -796,7 +804,7 @@ describe('ProjectPolicyView', () => {
 			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
 		});
 
-		it('allows a type again by removing the rule of the project', async () => {
+		it('allows a type again that the project restricts', async () => {
 			mocks.fetchProjectAccess.mockImplementation(
 				async (_context: unknown, kind: RestrictedTypeKind) =>
 					access(
@@ -819,7 +827,7 @@ describe('ProjectPolicyView', () => {
 					expect.anything(),
 					'node',
 					'security',
-					{ changes: [{ type: SLACK, access: 'inherit' }], version: 3 },
+					{ changes: [{ type: SLACK, access: 'allow' }], version: 3 },
 				),
 			);
 		});
@@ -926,8 +934,11 @@ describe('ProjectPolicyView', () => {
 			const { findByText, getByRole, getByTestId, queryByTestId } = renderPage();
 			await findByText('Slack');
 
-			expect(getByTestId('instance-policy-select-all')).toHaveTextContent('Select all 2 rows');
 			expect(rowCheckbox(getByRole, 'Telegram')).toBeDisabled();
+			// The header checkbox leaves out the locked row.
+			await userEvent.click(allRowsCheckbox(getByRole));
+			expect(within(getByTestId('selected-items-info')).getByText('2 rows selected')).toBeVisible();
+			await userEvent.click(allRowsCheckbox(getByRole));
 
 			await restrictSelected(['Slack', 'Slack Trigger']);
 			// Only Slack is in use, so the review counts it, and it restricts both rows.
@@ -1050,6 +1061,7 @@ describe('ProjectPolicyView', () => {
 					'All (3)',
 					'Allowed (2)',
 					'Restricted (1)',
+					'Restricted by default (0)',
 					'Set by this project (0)',
 					'Locked by instance (1)',
 				]),
@@ -1178,6 +1190,7 @@ describe('ProjectPolicyView', () => {
 					'All (2)',
 					'Allowed (1)',
 					'Restricted (1)',
+					'Restricted by default (0)',
 					'Set by this project (0)',
 					'Locked by instance (1)',
 				]),
@@ -1272,6 +1285,30 @@ describe('ProjectPolicyView', () => {
 			await userEvent.click(await findByTestId(`instance-policy-open-${SLACK}`));
 
 			expect(mocks.replace).toHaveBeenCalledWith({ query: { tab: 'node', details: SLACK } });
+		});
+
+		it('reports the opening with the project scope and the access that the project sets', async () => {
+			// The instance allows Slack, so a report of the instance access fails this test.
+			mocks.fetchProjectAccess.mockImplementation(
+				async (_context: unknown, kind: RestrictedTypeKind) =>
+					access(3, kind === 'node' ? [type(SLACK, 'deny', 'project')] : CREDENTIAL_TYPES),
+			);
+			mocks.fetchProjectPolicy.mockResolvedValue(policy(3, [DENY_SLACK]));
+			openDialog({ tab: 'node', details: SLACK });
+
+			await waitFor(() =>
+				expect(track).toHaveBeenCalledExactlyOnceWith(
+					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_TYPE_ACCESS_DIALOG,
+					{
+						kind: 'node-types',
+						type_name: SLACK,
+						source: 'link',
+						current_access: 'deny',
+						scope: 'project',
+						project_id: 'security',
+					},
+				),
+			);
 		});
 
 		it('shows the project access and usage of the node type', async () => {
@@ -1427,7 +1464,7 @@ describe('ProjectPolicyView', () => {
 			expect((await dialogItem('Slack API')).select).not.toHaveAttribute('data-value');
 		});
 
-		it('allows a type again from the dialog by removing the rule of the project', async () => {
+		it('allows a type again from the dialog that the project restricts', async () => {
 			mocks.fetchProjectAccess.mockImplementation(
 				async (_context: unknown, kind: RestrictedTypeKind) =>
 					access(3, kind === 'node' ? [type(SLACK, 'deny', 'project')] : CREDENTIAL_TYPES),
@@ -1445,7 +1482,7 @@ describe('ProjectPolicyView', () => {
 					expect.anything(),
 					'node',
 					'security',
-					{ changes: [{ type: SLACK, access: 'inherit' }], version: 3 },
+					{ changes: [{ type: SLACK, access: 'allow' }], version: 3 },
 				),
 			);
 		});

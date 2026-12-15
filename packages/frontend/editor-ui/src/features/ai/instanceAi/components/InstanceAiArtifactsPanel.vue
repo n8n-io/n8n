@@ -1,7 +1,14 @@
 <script lang="ts" setup>
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import type { InstanceAiHandoffContext, TaskItem } from '@n8n/api-types';
-import { isIconOrEmoji, N8nText, N8nIcon, N8nIconButton, type IconName } from '@n8n/design-system';
+import {
+	isIconOrEmoji,
+	N8nText,
+	N8nIcon,
+	N8nIconButton,
+	N8nSpinner,
+	type IconName,
+} from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, inject, type Ref } from 'vue';
@@ -113,15 +120,12 @@ const tasks = computed(() => thread.currentTasks);
 const visibleTasks = computed(() => tasks.value?.tasks ?? []);
 const hasTasks = computed(() => visibleTasks.value.length > 0);
 
-const statusIconMap: Record<
-	TaskItem['status'],
-	{ icon: IconName; spin: boolean; className: string }
-> = {
-	todo: { icon: 'circle', spin: false, className: 'todoIcon' },
-	in_progress: { icon: 'spinner', spin: true, className: 'inProgressIcon' },
-	done: { icon: 'check', spin: false, className: 'doneIcon' },
-	failed: { icon: 'circle-x', spin: false, className: 'failedIcon' },
-	cancelled: { icon: 'ban', spin: false, className: 'cancelledIcon' },
+const statusIconMap: Record<TaskItem['status'], { icon: IconName; className: string }> = {
+	todo: { icon: 'circle', className: 'todoIcon' },
+	in_progress: { icon: 'spinner', className: 'inProgressIcon' },
+	done: { icon: 'check', className: 'doneIcon' },
+	failed: { icon: 'circle-x', className: 'failedIcon' },
+	cancelled: { icon: 'ban', className: 'cancelledIcon' },
 };
 
 // --- Artifacts ---
@@ -149,7 +153,7 @@ const artifactIconMap: Record<string, IconName> = {
 	'data-table': 'table',
 	agent: 'robot',
 	skill: 'book-open',
-	app: 'layout-template',
+	app: 'app-window',
 	'mcp-server': 'mcp',
 };
 
@@ -330,10 +334,9 @@ async function dismissContext(key: string) {
 						@click="handleArtifactClick(artifact, $event)"
 					>
 						<span :class="$style.artifactIconWrap">
-							<N8nIcon
+							<N8nSpinner
 								v-if="buildingArtifactIds.has(artifact.id)"
-								icon="spinner"
-								spin
+								type="dots"
 								size="large"
 								:class="$style.artifactIcon"
 								data-test-id="instance-ai-artifact-building-spinner"
@@ -391,10 +394,16 @@ async function dismissContext(key: string) {
 							task.status === 'cancelled' ? $style.cancelledTask : '',
 						]"
 					>
+						<N8nSpinner
+							v-if="task.status === 'in_progress'"
+							type="dots"
+							:class="$style[statusIconMap[task.status].className]"
+							size="medium"
+						/>
 						<N8nIcon
+							v-else
 							:icon="statusIconMap[task.status].icon"
 							:class="$style[statusIconMap[task.status].className]"
-							:spin="statusIconMap[task.status].spin"
 							size="medium"
 						/>
 						<span :class="$style.taskDescription" :title="task.description">{{

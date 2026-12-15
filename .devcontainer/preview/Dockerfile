@@ -1,4 +1,4 @@
-ARG NODE_VERSION=24
+ARG NODE_VERSION=26
 
 # Debian to match the agent image's toolchain. No Playwright, no agent CLIs and no
 # Docker here: a preview only builds the repo and serves it.

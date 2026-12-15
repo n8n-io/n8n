@@ -7,6 +7,7 @@ import {
 	ExecutionLimitPolicyPageQueryDto,
 	UnassignExecutionLimitPolicyProjectsQueryDto,
 	UpdateExecutionLimitPolicyDto,
+	toExecutionLimitScopePolicy,
 } from '../execution-limit-policy.dto';
 
 const TOO_MANY_PROJECTS = 'A request can change at most 100 projects';
@@ -228,5 +229,18 @@ describe('ExecutionLimitPolicyDto', () => {
 			maxExecutions: null,
 			projectCount: 3,
 		});
+	});
+});
+
+describe('toExecutionLimitScopePolicy', () => {
+	test('maps the policy of a scope to its id and name', () => {
+		expect(toExecutionLimitScopePolicy({ id: 'policy-1', name: 'Standard team' })).toEqual({
+			policyId: 'policy-1',
+			policyName: 'Standard team',
+		});
+	});
+
+	test('maps a scope with no policy to null values', () => {
+		expect(toExecutionLimitScopePolicy(null)).toEqual({ policyId: null, policyName: null });
 	});
 });

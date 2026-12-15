@@ -46,6 +46,7 @@ export const MODULE_NAMES = [
 	'type-availability-policies',
 	'instance-reporting',
 	'inbound-auth-core',
+	'service-accounts',
 	'scim',
 	'skills',
 	'apps',
@@ -54,6 +55,7 @@ export const MODULE_NAMES = [
 	'execution-ledger',
 	'mcp-servers',
 	'durable-leases',
+	'model-usage',
 ] as const;
 
 export type ModuleName = (typeof MODULE_NAMES)[number];

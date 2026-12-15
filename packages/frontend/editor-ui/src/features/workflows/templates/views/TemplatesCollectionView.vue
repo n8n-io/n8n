@@ -4,7 +4,7 @@ import TemplateDetails from '../components/TemplateDetails.vue';
 import TemplateList from '../components/TemplateList.vue';
 import TemplatesView from './TemplatesView.vue';
 import type { ITemplatesWorkflow } from '@n8n/rest-api-client/api/templates';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
 import { useTemplateWorkflow } from '@/features/workflows/templates/utils/templateActions';
 import { useExternalHooks } from '@/app/composables/useExternalHooks';

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /**
  * Body of `POST /internal/data-tables/call`: the data plane asks the control

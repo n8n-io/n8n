@@ -1,6 +1,6 @@
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type * as AiImport from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { BuiltTool, InterruptibleToolContext, TitleGenerationConfig } from '../../types';
 import { AgentRuntime } from '../loop/agent-runtime';

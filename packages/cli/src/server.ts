@@ -31,6 +31,7 @@ import { Push } from '@/push';
 import * as ResponseHelper from '@/response-helper';
 import { resolveContentSecurityPolicies } from '@/security/content-security-policy';
 import type { FrontendService } from '@/services/frontend.service';
+import { LOCALE_CATALOGS_PATH } from '@/services/locales/locales.service';
 import { Telemetry } from '@/telemetry';
 import * as requestPath from '@/utils/request-path';
 import { setImmutableAssetHeaders } from '@/utils/static-asset-cache';
@@ -290,7 +291,7 @@ export class Server extends AbstractServer {
 		Container.get(PubSubRegistry).init();
 
 		// register all known controllers
-		Container.get(ControllerRegistry).activate(app);
+		this.warnAboutHiddenRootPaths(Container.get(ControllerRegistry).activate(app));
 
 		// The agent webhook keeps the OpenAI error shape for unknown routes and unparsable bodies.
 		app.use(`/${this.globalConfig.endpoints.agentWebhook}`, ...responsesApiFallback);
@@ -381,6 +382,7 @@ export class Server extends AbstractServer {
 		const { staticCacheDir } = Container.get(InstanceSettings);
 
 		this.protectTypeFiles(staticCacheDir);
+		this.serveLocaleCatalogs(staticCacheDir);
 
 		if (frontendService) {
 			const assetAuthMiddleware = Container.get(AuthService).createAssetAuthMiddleware();
@@ -566,6 +568,30 @@ export class Server extends AbstractServer {
 			await this.mountExtensionRoutes();
 			this.app.use('/', express.static(staticCacheDir, cacheOptions));
 		}
+	}
+
+	/**
+	 * Serves the translation files of the operator without authentication, because the sign-in
+	 * page shows their text.
+	 *
+	 * Each file name has a hash of its content, so the content behind a URL never changes. This
+	 * lets a browser cache a file for one year: `immutable` and `maxAge` below make `express.static`
+	 * send `Cache-Control: public, max-age=31536000, immutable`. Changed content gets a new URL.
+	 */
+	private serveLocaleCatalogs(staticCacheDir: string) {
+		this.app.use(
+			`/${LOCALE_CATALOGS_PATH}`,
+			express.static(resolve(staticCacheDir, LOCALE_CATALOGS_PATH), {
+				immutable: true,
+				maxAge: 365 * Time.days.toMilliseconds,
+				index: false,
+				redirect: false,
+			}),
+			// Answer a missing file with 404 and not with the editor page.
+			(_req: express.Request, res: express.Response) => {
+				res.status(404).end();
+			},
+		);
 	}
 
 	/** Authenticates every request that can reach a type file, whether or not the editor is served. */

@@ -187,7 +187,7 @@ describe('AgentSkillFileNav', () => {
 		searchWorkflows.mockResolvedValue([
 			{
 				id: 'wf1',
-				nodes: [{ type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE, name: 'Start' }],
+				nodes: [{ type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE, name: 'Start', disabled: true }],
 				activeVersionId: 'v1',
 				settings: { availableInMCP: false },
 			},
@@ -203,7 +203,7 @@ describe('AgentSkillFileNav', () => {
 		await waitFor(() =>
 			expect(byTestId(container, 'agent-skill-workflow-notes')).toHaveAttribute(
 				'aria-label',
-				"To run this workflow from MCP, add a Schedule, Webhook, Form, or Chat trigger. To run this workflow from MCP, turn on 'Available in MCP' in the workflow settings.",
+				'To run this workflow from MCP, add a Schedule, Webhook, Form, Chat, or "When Executed by Another Workflow" trigger. To run this workflow from MCP, turn on \'Available in MCP\' in the workflow settings.',
 			),
 		);
 	});

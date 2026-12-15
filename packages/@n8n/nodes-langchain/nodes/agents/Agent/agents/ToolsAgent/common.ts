@@ -16,8 +16,8 @@ import type {
 	ISupplyDataFunctions,
 	IWebhookFunctions,
 } from 'n8n-workflow';
-import type { ZodObject } from 'zod';
-import { z } from 'zod';
+import type { ZodObject } from 'zod/v3';
+import { z } from 'zod/v3';
 
 import { getConnectedTools } from '@utils/helpers';
 import { getImageMimeType } from '@utils/image-mime-type';

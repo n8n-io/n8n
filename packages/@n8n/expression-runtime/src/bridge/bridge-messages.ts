@@ -17,7 +17,7 @@
  * in the bridge's dispatcher switch.
  */
 
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 /**
  * `$('NodeName').first(branchIndex?, runIndex?)` — fetch the first item of
@@ -119,7 +119,7 @@ export const fromAiMessage = z
 		description: z.string().optional(),
 		valueType: z.string().optional(),
 		// `z.unknown()` already accepts `undefined`, so no `.optional()` needed.
-		defaultValue: z.unknown(),
+		defaultValue: z.unknown().optional(),
 	})
 	.strict();
 

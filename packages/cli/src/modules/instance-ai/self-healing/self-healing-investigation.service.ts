@@ -424,7 +424,7 @@ export class SelfHealingInvestigationService {
 			throw new BadRequestError('The suggestion has no workflow changes.');
 		}
 
-		const outputFields = selfHealingOutputSchema.innerType().shape;
+		const outputFields = selfHealingOutputSchema.shape;
 		result.output = {
 			...result.output,
 			summary: outputFields.summary.parse(scrubSecretsInText(result.output.summary)),
@@ -467,13 +467,13 @@ export class SelfHealingInvestigationService {
 		if (Date.now() - investigation.createdAt.getTime() < InterruptedRunSweeper.LIVENESS_GRACE_MS) {
 			return;
 		}
-		if (!(await this.events.lastFactAt(threadId, runId))) {
+		if (!(await this.events.lastFactAt(threadId, runId, {}))) {
 			await this.finishWithoutResult(investigation, 'crash_interrupted');
 			return;
 		}
 		await this.sweeper.sweepRun(threadId, runId);
 		await this.eventLog.flush(threadId);
-		if (await this.events.getRunFinish(threadId, runId)) {
+		if (await this.events.getRunFinish(threadId, runId, {})) {
 			await this.finishWithoutResult(investigation, 'crash_interrupted');
 		}
 	}

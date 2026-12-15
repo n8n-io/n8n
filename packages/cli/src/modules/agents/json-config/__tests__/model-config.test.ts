@@ -1,4 +1,5 @@
-import type { CredentialProvider, ResolvedCredential } from '@n8n/agents';
+import { createModel, type CredentialProvider, type ResolvedCredential } from '@n8n/agents';
+import { generateText } from 'ai';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import { SsrfProtectionService } from '@n8n/backend-network';
 import { SsrfProtectionConfig } from '@n8n/config';
@@ -6,13 +7,91 @@ import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
 import { resolveCredentialAwareModelConfig } from '../model-config';
-import type { AiGatewayModelCredentialResolver } from '../../agent-credential-provider.contracts';
+import type {
+	AiGatewayModelCredentialResolver,
+	ChatModelNodeResolver,
+} from '../../agent-credential-provider.contracts';
 import { AzureFoundryDeploymentsService } from '../../azure-foundry-deployments.service';
 
 const { getCachedCatalog } = vi.hoisted(() => ({ getCachedCatalog: vi.fn() }));
 vi.mock('@n8n/agents/catalog', () => ({ getCachedCatalog }));
 
 describe('resolveCredentialAwareModelConfig', () => {
+	describe('a model from a chat model node', () => {
+		it('builds a community model from the node that reads the credential', async () => {
+			const credentialProvider = mock<CredentialProvider & ChatModelNodeResolver>();
+			const built = createModel('openai/gpt-4o-mini');
+			credentialProvider.resolveChatModelNode.mockResolvedValue(built);
+
+			const config = await resolveCredentialAwareModelConfig(
+				'community/mistral-small-4',
+				'cred-1',
+				credentialProvider,
+			);
+
+			expect(config).toBe(built);
+			expect(credentialProvider.resolveChatModelNode).toHaveBeenCalledWith(
+				'community/mistral-small-4',
+				'cred-1',
+			);
+			expect(credentialProvider.resolve).not.toHaveBeenCalled();
+		});
+
+		it('refuses a community model when the provider cannot build it', async () => {
+			await expect(
+				resolveCredentialAwareModelConfig('community/mistral-small-4', 'cred-1', {
+					resolve: vi.fn(),
+					list: vi.fn(),
+				} satisfies CredentialProvider),
+			).rejects.toThrow('This agent cannot run a model from a chat model node here.');
+		});
+	});
+
+	it.each([
+		{ mode: 'none', allowedDomains: '', calls: 0 },
+		{ mode: 'domains', allowedDomains: ' ', calls: 0 },
+		{ mode: 'domains', allowedDomains: 'models.example.com', calls: 1 },
+		{ mode: 'domains', allowedDomains: 'models.example.com,other.example.com', calls: 2 },
+	])(
+		'checks Ollama chat destinations with $mode / $allowedDomains',
+		async ({ mode, allowedDomains, calls }) => {
+			const credentialProvider = mock<CredentialProvider>();
+			credentialProvider.resolve.mockResolvedValue({
+				baseUrl: 'https://models.example.com',
+				allowedHttpRequestDomains: mode,
+				allowedDomains,
+			});
+			const config = await resolveCredentialAwareModelConfig(
+				'ollama/gemma4:latest',
+				'ollama-1',
+				credentialProvider,
+			);
+			const fetch = vi
+				.fn<typeof globalThis.fetch>()
+				.mockResolvedValueOnce(
+					new Response(null, {
+						status: 307,
+						headers: { location: 'https://other.example.com/v1/chat/completions' },
+					}),
+				)
+				.mockResolvedValueOnce(
+					Response.json({
+						choices: [{ message: { role: 'assistant', content: 'Hello' }, finish_reason: 'stop' }],
+					}),
+				);
+			const result = generateText({
+				model: createModel(config, fetch),
+				prompt: 'Say hello',
+				maxRetries: 0,
+			});
+			if (calls === 2) {
+				await expect(result).resolves.toMatchObject({ text: 'Hello' });
+			} else {
+				await expect(result).rejects.toThrow();
+			}
+			expect(fetch).toHaveBeenCalledTimes(calls);
+		},
+	);
 	it.each([
 		{
 			model: 'google-vertex/gemini-2.5-pro',
@@ -347,6 +426,13 @@ describe('resolveCredentialAwareModelConfig', () => {
 
 		it('adds the SSRF bridge to an Entra ID credential when protection is enabled', async () => {
 			const result = await resolveAzure(entraCredential, true);
+
+			expect(result).toMatchObject({ ssrfBridge: ssrfProtectionService });
+		});
+
+		it('adds the SSRF bridge to an Entra ID credential that has no stored token', async () => {
+			const { oauthTokenData: _omit, ...withoutToken } = entraCredential;
+			const result = await resolveAzure(withoutToken, true);
 
 			expect(result).toMatchObject({ ssrfBridge: ssrfProtectionService });
 		});

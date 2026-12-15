@@ -17,7 +17,17 @@ describe('snapshot', () => {
 		let spawned: ChildProcess | undefined;
 
 		try {
-			execFileSync(process.execPath, [join(__dirname, '../../esbuild.config.mts'), bundle]);
+			execFileSync(process.execPath, [join(__dirname, '../../esbuild.config.mts'), 'bundle.js'], {
+				cwd: dir,
+			});
+			const notices = readFileSync(join(dir, 'third-party-licenses.txt'), 'utf8');
+			expect(notices).toMatch(
+				/^luxon@.+\nLicense: MIT\n\nCopyright 2019 JS Foundation and other contributors\n\nPermission is hereby granted/m,
+			);
+			// This package has no license file
+			expect(notices).toMatch(
+				/^type-of-is@.+\nLicense: MIT\n\nThe package has no license file\.\nAuthor: Stephen Handley\nSource: https:\/\/github\.com\/stephenhandley\/type-of-is$/m,
+			);
 			execFileSync(process.execPath, ['--snapshot-blob', blob, '--build-snapshot', bundle], {
 				stdio: ['ignore', 'ignore', 'pipe'],
 			});

@@ -8,6 +8,37 @@ describe('buildAlwaysAllowKeys', () => {
 		expect(buildAlwaysAllowKeys('agent_builder_publish_agent', { versionId: 'v-1' })).toEqual([]);
 	});
 
+	describe('app bindings', () => {
+		it('scopes a binding to its app, resource and sorted permissions', () => {
+			expect(
+				buildAlwaysAllowKeys('bind_app_resource', {
+					appId: 'app-1',
+					binding: {
+						key: 'tasks',
+						kind: 'dataTable',
+						dataTableId: 'dt-1',
+						permissions: ['read', 'insert'],
+					},
+				}),
+			).toEqual(['apps:bind:app-1:dataTable:dt-1:insert%2Cread']);
+			expect(
+				buildAlwaysAllowKeys('bind_app_resource', {
+					appId: 'app-1',
+					binding: { key: 'submit', kind: 'workflow', workflowId: 'wf-1' },
+				}),
+			).toEqual(['apps:bind:app-1:workflow:wf-1:']);
+		});
+
+		it('offers no grant for a binding it cannot read', () => {
+			expect(buildAlwaysAllowKeys('bind_app_resource', { appId: 'app-1' })).toEqual([]);
+			expect(
+				buildAlwaysAllowKeys('bind_app_resource', {
+					binding: { key: 'submit', kind: 'workflow', workflowId: 'wf-1' },
+				}),
+			).toEqual([]);
+		});
+	});
+
 	describe('workflow runs', () => {
 		it('scopes a run to its workflow', () => {
 			expect(
@@ -76,6 +107,13 @@ describe('buildAlwaysAllowKeys', () => {
 			expect(buildAlwaysAllowKeys('run_workflow', { workflowId: 'wf-1', files: {} })).toEqual([
 				'executions:run:wf-1',
 			]);
+			expect(
+				buildAlwaysAllowKeys('run_workflow_step', {
+					workflowId: 'wf-1',
+					nodeName: 'Edit Image',
+					mockInput: [{ json: {}, files: { data: 'file-1' } }],
+				}),
+			).toEqual([]);
 			expect(
 				buildAlwaysAllowKeys('execute_node', {
 					type: 'n8n-nodes-base.set',

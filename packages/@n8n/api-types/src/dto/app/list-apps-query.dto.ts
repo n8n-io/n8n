@@ -15,5 +15,5 @@ export class ListAppsQueryDto extends Z.class({
 			'name:asc',
 			'name:desc',
 		])
-		.default('updatedAt:desc'),
+		.prefault('updatedAt:desc'),
 }) {}

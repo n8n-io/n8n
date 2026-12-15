@@ -152,6 +152,8 @@ describe('WorkflowPublicationApplier', () => {
 		workflowTriggerActivator.getEnabledTriggerNodes.mockReturnValue([]);
 		workflowTriggerActivator.getUnregisteredNonWebhookTriggerNodeIds.mockReturnValue(new Set());
 		workflowTriggerActivator.getNodesWithUnregisteredWebhooks.mockResolvedValue(new Set());
+		workflowTriggerActivator.getAsyncTriggerNodeIdsToRegister.mockResolvedValue(new Set());
+		workflowTriggerActivator.getUnregisteredAsyncTriggerNodeIds.mockResolvedValue(new Set());
 		workflowTriggerActivator.activate.mockResolvedValue({ activated: [], failures: [] });
 		workflowTriggerActivator.deactivate.mockResolvedValue({ externalTeardownFailures: [] });
 		triggerStatusRepository.findRetriedTriggerNodeIds.mockResolvedValue(new Set());

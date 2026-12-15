@@ -2,8 +2,15 @@
 import { useBasePageRedirectionHelper } from '@n8n/stores/composables/useBasePageRedirectionHelper';
 import { CUSTOM_ROLES_DOCS_URL } from '../roles.constants';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { N8nActionToggle, N8nButton, N8nDatatable, N8nIcon, N8nText } from '@n8n/design-system';
-import type { DatatableColumn } from '@n8n/design-system';
+import {
+	N8nActionDropdown,
+	N8nButton,
+	N8nDatatable,
+	N8nIcon,
+	N8nText,
+	type ActionDropdownItem,
+	type DatatableColumn,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { Role } from '@n8n/permissions';
 import dateformat from 'dateformat';
@@ -11,7 +18,7 @@ import { computed, useCssModule } from 'vue';
 import { RouterLink } from 'vue-router';
 import type { RouteLocationRaw } from 'vue-router';
 
-type RoleAction = { label: string; value: string; disabled?: boolean; tooltip?: string };
+type RoleAction = ActionDropdownItem<string>;
 type RoleRow = Role & { id: string };
 
 const props = defineProps<{
@@ -149,11 +156,13 @@ function resolveCountRoute(row: RoleRow): RouteLocationRaw {
 							}}
 						</td>
 						<td :class="$style.actionsCell">
-							<N8nActionToggle
-								v-if="!row.systemRole"
-								:actions="rowActions(row)"
-								@action="($event) => emit('action', $event, row)"
-							/>
+							<span v-if="!row.systemRole" data-test-id="role-actions" @click.stop>
+								<N8nActionDropdown
+									:items="rowActions(row)"
+									placement="bottom-end"
+									@select="($event) => emit('action', $event, row)"
+								/>
+							</span>
 						</td>
 					</tr>
 				</template>

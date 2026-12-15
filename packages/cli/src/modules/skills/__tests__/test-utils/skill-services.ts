@@ -6,6 +6,7 @@ import {
 } from '@n8n/backend-services';
 import type {
 	OperationContext,
+	SharedWorkflowRepository,
 	WorkflowRepository,
 	TransactionRunner,
 	UserRepository,
@@ -22,7 +23,7 @@ import { SkillUsageProxy } from '../../services/skill-usage-proxy.service';
 import { SkillService } from '../../services/skill.service';
 import type { SkillsTelemetry } from '../../services/skills-telemetry.service';
 import type { SkillSyncedFromService } from '../../services/skill-synced-from.service';
-import type { SkillSyncFlagGate } from '../../services/skill-sync-flag-gate';
+import type { SkillSyncGate } from '../../services/skill-sync-gate';
 import type { WorkflowsInSkillsFlagGate } from '../../services/workflows-in-skills-flag-gate';
 import type { SkillSourceRepository } from '../../database/repositories/skill-source.repository';
 import type { SkillSourceClientRegistry } from '../../sources/skill-source-client-registry.service';
@@ -102,12 +103,13 @@ export function createSkillServices() {
 	const users = mock<UserRepository>();
 	const syncedFrom = mock<SkillSyncedFromService>();
 	const links = mock<SkillSourceRepository>();
-	const skillSyncGate = mock<SkillSyncFlagGate>();
+	const skillSyncGate = mock<SkillSyncGate>({ isEnabled: false });
 	const sourceClients = mock<SkillSourceClientRegistry>();
 	const instanceWriteAccess = new InstanceWriteAccessService();
 	const workflowSharing = mock<WorkflowSharingService>();
 	const workflows = mock<WorkflowRepository>();
 	const workflowsInSkillsGate = mock<WorkflowsInSkillsFlagGate>();
+	const sharedWorkflows = mock<SharedWorkflowRepository>();
 	const access = new SkillAccessService(
 		skills,
 		projectScope,
@@ -132,6 +134,7 @@ export function createSkillServices() {
 		sourceClients,
 		workflowsInSkillsGate,
 		instanceWriteAccess,
+		sharedWorkflows,
 	);
 	return {
 		instanceWriteAccess,
@@ -148,6 +151,7 @@ export function createSkillServices() {
 		skillSyncGate,
 		workflowSharing,
 		workflows,
+		sharedWorkflows,
 		workflowsInSkillsGate,
 		access,
 		runtime,
@@ -178,5 +182,5 @@ export async function resetSkillMocks({
 	links?.findSyncStates.mockResolvedValue(new Map());
 	links?.findSyncedFrom.mockResolvedValue(null);
 	// Skill Sync is off unless a test turns it on.
-	skillSyncGate?.isEnabled.mockResolvedValue(false);
+	if (skillSyncGate) Object.assign(skillSyncGate, { isEnabled: false });
 }

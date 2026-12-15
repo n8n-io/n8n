@@ -778,6 +778,46 @@ describe('AgentSkillViewer relative links', () => {
 		},
 	);
 
+	async function mountEditor(selectedPath: string) {
+		const wrapper = mountViewer({ skill, selectedPath }, { MarkdownEditor: false });
+		await vi.waitFor(() => expect(wrapper.find('a').exists()).toBe(true));
+		return wrapper;
+	}
+
+	it.each([
+		['a bare link', 'SKILL.md', 'Bare', 'reference/guide.md'],
+		['a ../ link from a nested file', 'reference/degraded/fallback.md', 'Up', 'reference/guide.md'],
+		['a link back to SKILL.md', 'reference/degraded/fallback.md', 'Main', 'SKILL.md'],
+	])('selects the linked file for %s in the editor', async (_case, from, text, path) => {
+		const wrapper = await mountEditor(from);
+		await clickLink(wrapper, text);
+
+		expect(wrapper.emitted('select:path')).toEqual([[path]]);
+	});
+
+	it.each([
+		['a file that the skill does not have', 'Missing'],
+		['a web page', 'Web'],
+	])('selects nothing in the editor for a link to %s', async (_case, text) => {
+		const wrapper = await mountEditor('SKILL.md');
+		await clickLink(wrapper, text);
+
+		expect(wrapper.emitted('select:path')).toBeUndefined();
+	});
+
+	it('selects nothing in the editor when the user selects the text of a link', async () => {
+		const wrapper = await mountEditor('SKILL.md');
+		document.body.appendChild(wrapper.element);
+		const link = wrapper.findAll('a').find((anchor) => anchor.text() === 'Bare');
+		window.getSelection()?.selectAllChildren(link!.element);
+
+		await clickLink(wrapper, 'Bare');
+
+		expect(wrapper.emitted('select:path')).toBeUndefined();
+		window.getSelection()?.removeAllRanges();
+		wrapper.element.remove();
+	});
+
 	it('resolves relative links again when two selected files have the same Markdown', async () => {
 		const content = '[Guide](guide.md)';
 		const wrapper = mountViewer({
@@ -824,7 +864,10 @@ function deferredRender() {
 	return { promise, resolve };
 }
 
-function mountViewer(props: Partial<InstanceType<typeof AgentSkillViewer>['$props']> = {}) {
+function mountViewer(
+	props: Partial<InstanceType<typeof AgentSkillViewer>['$props']> = {},
+	stubOverrides: Record<string, boolean> = {},
+) {
 	return mount(AgentSkillViewer, {
 		props: {
 			skill: {
@@ -849,6 +892,7 @@ function mountViewer(props: Partial<InstanceType<typeof AgentSkillViewer>['$prop
 				N8nText: { template: '<span><slot /></span>' },
 				N8nTooltip: { template: '<span><slot /></span>' },
 				MarkdownEditor: { props: ['modelValue'], template: '<textarea :value="modelValue" />' },
+				...stubOverrides,
 			},
 		},
 	});
