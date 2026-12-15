@@ -31,6 +31,7 @@ import { workflowTriggerLeaseSpec } from '@/workflows/triggers/workflow-trigger-
 import { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
 
 import { createWorkflowHistoryItem } from '../shared/db/workflow-history';
+import { createOwner } from '../shared/db/users';
 import { initNodeTypes } from '../shared/utils';
 
 const NODE_TYPE = 'n8n-nodes-base.testLeasedTrigger';
@@ -73,13 +74,14 @@ describe('WorkflowTriggerLeaseHolder', () => {
 	const startExecution = vi.fn();
 	const held: Array<{ abort: AbortController; done: Promise<void> }> = [];
 
+	let owner: Awaited<ReturnType<typeof createOwner>>;
 	let holder: WorkflowTriggerLeaseHolder;
 	let registrar: LeaseTriggerRegistrar;
 	let registry: LeasedTriggerRegistry;
 	let repository: WorkflowTriggerRegistrationRepository;
 
 	const publishedWorkflow = async (nodes: INode[], settings: WorkflowEntity['settings'] = {}) => {
-		const workflow = await createWorkflowWithHistory({ nodes, connections: {}, settings });
+		const workflow = await createWorkflowWithHistory({ nodes, connections: {}, settings }, owner);
 		await setActiveVersion(workflow.id, workflow.versionId);
 		await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
 			workflow.id,
@@ -125,6 +127,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 
 	beforeAll(async () => {
 		await testDb.init();
+		owner = await createOwner();
 		mockInstance(Telemetry);
 		await initNodeTypes({ [NODE_TYPE]: { type: new TestLeasedTriggerNode(), sourcePath: '' } });
 		Container.set(DurableLeaseService, mock<DurableLeaseService>());
