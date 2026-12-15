@@ -1,0 +1,21 @@
+packages/frontend/editor-ui/src/app/css/plugins/_vueflow.scss
+  s_d9e592db67e1bf::t_57e04120745012 122-123
+  s_d9e592db67e1bf::t_d0cf03355242c0 73-75,124-128,154-158,165-166,175-179
+  s_d9e592db67e1bf::t_c11ffc425e1d8f 180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e8bc5b1f947e35b63537a6fac589a532f5e551f2",
+  "prompts": {},
+  "sessions": {
+    "s_d9e592db67e1bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c539e14-95a1-417b-9d46-4bb591154f9d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
