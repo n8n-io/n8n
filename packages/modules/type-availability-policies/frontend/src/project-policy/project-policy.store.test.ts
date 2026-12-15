@@ -432,7 +432,7 @@ describe('useProjectPolicyStore', () => {
 			expect(store.isCurrent('node')).toBe(true);
 		});
 
-		it('tries to save again and reloads the availability when the policy of a new scope arrives at a lower version', async () => {
+		it('makes the policy editable and reloads the availability when the policy of a new scope arrives at a lower version', async () => {
 			mocks.fetchProjectPolicy
 				.mockResolvedValueOnce(policy(3))
 				.mockResolvedValueOnce(policy(3))
