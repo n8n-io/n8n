@@ -23,7 +23,7 @@ export function node(id: string, type: string, overrides: Partial<INode> = {}): 
 	};
 }
 
-export function row(
+export function createRegistrationRow(
 	workflowId: string,
 	nodeId: string,
 	registrationId = `reg-${workflowId}-${nodeId}`,

@@ -3,7 +3,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { WorkflowTriggerLeaseSource } from '@/workflows/triggers/workflow-trigger-lease-source';
 
-import { row } from './trigger-test-utils';
+import { createRegistrationRow } from './trigger-test-utils';
 
 const encode = (position: [string, string]) => JSON.stringify(position);
 
@@ -23,7 +23,7 @@ describe('WorkflowTriggerLeaseSource', () => {
 		});
 
 		it('looks up exactly the positions in the keys', async () => {
-			repository.findByPositions.mockResolvedValue([row('1:2', '3:4')]);
+			repository.findByPositions.mockResolvedValue([createRegistrationRow('1:2', '3:4')]);
 
 			const specs = await source.listDesired(['3:1:2:3:4', '2:wf:gone']);
 
@@ -35,7 +35,7 @@ describe('WorkflowTriggerLeaseSource', () => {
 		});
 
 		it('leaves out keys that do not parse', async () => {
-			repository.findByPositions.mockResolvedValue([row('wf', 'a')]);
+			repository.findByPositions.mockResolvedValue([createRegistrationRow('wf', 'a')]);
 
 			const specs = await source.listDesired(['wf:a', '2:wf:a']);
 
@@ -53,11 +53,19 @@ describe('WorkflowTriggerLeaseSource', () => {
 		it.each([
 			[
 				'more rows than the limit',
-				[row('a', '1'), row('a', '2'), row('b', '1')],
+				[
+					createRegistrationRow('a', '1'),
+					createRegistrationRow('a', '2'),
+					createRegistrationRow('b', '1'),
+				],
 				encode(['a', '2']),
 			],
-			['exactly the limit', [row('a', '1'), row('a', '2')], undefined],
-			['fewer rows than the limit', [row('a', '1')], undefined],
+			[
+				'exactly the limit',
+				[createRegistrationRow('a', '1'), createRegistrationRow('a', '2')],
+				undefined,
+			],
+			['fewer rows than the limit', [createRegistrationRow('a', '1')], undefined],
 		])('reports the next cursor for %s', async (_, rows, nextCursor) => {
 			repository.pageAfter.mockResolvedValue(rows);
 
@@ -71,7 +79,7 @@ describe('WorkflowTriggerLeaseSource', () => {
 		});
 
 		it('continues after the position in the cursor', async () => {
-			repository.pageAfter.mockResolvedValue([row('b', '1')]);
+			repository.pageAfter.mockResolvedValue([createRegistrationRow('b', '1')]);
 
 			await source.pageDesired(encode(['a', '2']), 2);
 
