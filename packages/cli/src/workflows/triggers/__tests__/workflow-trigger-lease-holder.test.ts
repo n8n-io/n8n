@@ -14,6 +14,7 @@ import type { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-po
 import type { NonWebhookTriggerRegistrar } from '@/workflows/triggers/non-webhook-trigger-registrar';
 import type { TriggerExecutionContextFactory } from '@/workflows/triggers/trigger-execution-context.factory';
 import { WorkflowTriggerLeaseHolder } from '@/workflows/triggers/workflow-trigger-lease-holder';
+import { workflowTriggerLeaseKey } from '@/workflows/triggers/workflow-trigger-lease-kind';
 
 import { createNodeTypes, logger, node } from './trigger-test-utils';
 
@@ -66,7 +67,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		abort = new AbortController();
 		lease = {
 			kind: 'workflow-trigger',
-			key: `${workflowId}:${nodeId}`,
+			key: workflowTriggerLeaseKey(row),
 			data: { registrationId: row.registrationId },
 			group: undefined,
 			fencingToken: 1,
@@ -74,7 +75,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 			ready: vi.fn().mockResolvedValue(undefined),
 			isHeld: vi.fn(),
 		};
-		repository.findByRegistrationId.mockResolvedValue(row);
+		repository.findByPositions.mockResolvedValue([row]);
 		policy.isLeased.mockReturnValue(true);
 		publish([node(nodeId, 'trigger')]);
 		vi.mocked(WorkflowExecuteAdditionalData.getBase).mockResolvedValue(additionalData);
@@ -178,7 +179,12 @@ describe('WorkflowTriggerLeaseHolder', () => {
 	});
 
 	it.each([
-		['the registration row is gone', () => repository.findByRegistrationId.mockResolvedValue(null)],
+		['the registration row is gone', () => repository.findByPositions.mockResolvedValue([])],
+		[
+			'the registration was replaced',
+			() => repository.findByPositions.mockResolvedValue([{ ...row, registrationId: 'reg-2' }]),
+		],
+		['the lease key cannot be parsed', () => Object.assign(lease, { key: 'not-a-key' })],
 		[
 			'the workflow has no published version',
 			() => publishedDataService.getPublishedWorkflowData.mockResolvedValue(null),

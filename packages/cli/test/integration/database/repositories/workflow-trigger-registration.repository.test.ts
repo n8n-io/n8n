@@ -198,32 +198,4 @@ describe('WorkflowTriggerRegistrationRepository', () => {
 			]);
 		});
 	});
-
-	describe('findByRegistrationId', () => {
-		it('returns the row of a registration id and null for an unknown one', async () => {
-			const a = entry('node-a');
-			await upsert(workflowId, 'v1', [a, entry('node-b')]);
-
-			expect(await repository.findByRegistrationId(a.registrationId)).toEqual({
-				workflowId,
-				nodeId: 'node-a',
-				registrationId: a.registrationId,
-				versionId: 'v1',
-				replicaCount: 1,
-			});
-			expect(await repository.findByRegistrationId(randomUUID())).toBeNull();
-		});
-
-		it('returns null for the old registration id after the node registers again', async () => {
-			const first = entry('node-a');
-			const second = entry('node-a');
-			await upsert(workflowId, 'v1', [first]);
-			await upsert(workflowId, 'v2', [second]);
-
-			expect(await repository.findByRegistrationId(first.registrationId)).toBeNull();
-			expect(await repository.findByRegistrationId(second.registrationId)).toEqual(
-				expect.objectContaining({ nodeId: 'node-a', versionId: 'v2' }),
-			);
-		});
-	});
 });

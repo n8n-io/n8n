@@ -131,17 +131,6 @@ export class WorkflowTriggerRegistrationRepository {
 		return rows;
 	}
 
-	/** Returns the registration with the id, or `null` when there is none. */
-	async findByRegistrationId(
-		registrationId: string,
-		ctx: OperationContext = {},
-	): Promise<WorkflowTriggerRegistrationRow | null> {
-		const found = await this.table
-			.managerFor(ctx)
-			.findOneBy(WorkflowTriggerRegistration, { registrationId });
-		return found === null ? null : toRow(found);
-	}
-
 	/** Returns up to `limit` registrations ordered by workflow and node, starting after the position. */
 	async pageAfter(
 		after: WorkflowTriggerRegistrationPosition | undefined,
