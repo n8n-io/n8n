@@ -27,12 +27,51 @@ describe('LimitPolicyCard', () => {
 		expect(
 			getByText('One limit on total executions across the whole instance.'),
 		).toBeInTheDocument();
-		expect(getByText('Applies to all')).toBeInTheDocument();
+		expect(getByTestId('limit-policy-card-badge')).toHaveTextContent('Applies to all');
 		expect(getByText('4 projects')).toBeInTheDocument();
 		expect(getByText('20k/mo')).toBeInTheDocument();
 		expect(getByTestId('limit-policy-icon')).toHaveAttribute('aria-hidden', 'true');
 		expect(getByTestId('limit-policy-icon').querySelector('[data-icon="globe"]')).not.toBeNull();
 		expect(getByRole('button', { name: 'Instance policy' })).toBeInTheDocument();
+	});
+
+	it('describes the row with the description, the details and the full limit', () => {
+		const { getByRole } = renderComponent({
+			props: baseProps,
+			slots: { details: '<span>4 projects</span>' },
+		});
+
+		expect(getByRole('button', { name: 'Instance policy' })).toHaveAccessibleDescription(
+			'One limit on total executions across the whole instance. 4 projects 20,000 executions per month',
+		);
+	});
+
+	it('describes a row with no limit and no description by its limit text', () => {
+		const { getByRole } = renderComponent({
+			props: { ...baseProps, description: undefined, maxExecutions: null },
+		});
+
+		expect(getByRole('button', { name: 'Instance policy' })).toHaveAccessibleDescription(
+			'No limits yet',
+		);
+	});
+
+	it('fills the icon tile with the subtle background by default', () => {
+		const { getByTestId } = renderComponent({ props: baseProps });
+
+		expect(
+			getByTestId('limit-policy-icon').style.getPropertyValue('--limit-policy-icon--background'),
+		).toBe('var(--background--subtle)');
+	});
+
+	it('fills the icon tile with the background of the caller', () => {
+		const { getByTestId } = renderComponent({
+			props: { ...baseProps, iconBackground: 'var(--background--brand)' },
+		});
+
+		expect(
+			getByTestId('limit-policy-icon').style.getPropertyValue('--limit-policy-icon--background'),
+		).toBe('var(--background--brand)');
 	});
 
 	it.each([undefined, ''])('shows no description line for %j', (description) => {
@@ -42,10 +81,10 @@ describe('LimitPolicyCard', () => {
 	});
 
 	it('shows no badge and no details without slots', () => {
-		const { queryByTestId, queryByText } = renderComponent({ props: baseProps });
+		const { queryByTestId } = renderComponent({ props: baseProps });
 
 		expect(queryByTestId('limit-policy-card-details')).not.toBeInTheDocument();
-		expect(queryByText('Applies to all')).not.toBeInTheDocument();
+		expect(queryByTestId('limit-policy-card-badge')).not.toBeInTheDocument();
 	});
 
 	it('emits select on a click', async () => {

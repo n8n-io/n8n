@@ -1,17 +1,22 @@
 <script setup lang="ts">
 import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 import { N8nIcon, N8nSettingsRow, N8nText, type IconName } from '@n8n/design-system';
+import { computed, useId } from 'vue';
 
 import LimitPolicyIcon from './LimitPolicyIcon.vue';
 import LimitSummary from './LimitSummary.vue';
 
-defineProps<{
-	title: string;
-	description?: string;
-	icon: IconName;
-	periodUnit: ExecutionLimitPeriodUnit;
-	maxExecutions: number | null;
-}>();
+const props = withDefaults(
+	defineProps<{
+		title: string;
+		description?: string;
+		icon: IconName;
+		iconBackground?: string;
+		periodUnit: ExecutionLimitPeriodUnit;
+		maxExecutions: number | null;
+	}>(),
+	{ description: undefined, iconBackground: 'var(--background--subtle)' },
+);
 
 const emit = defineEmits<{ select: [] }>();
 
@@ -19,45 +24,75 @@ const slots = defineSlots<{
 	badge?: () => unknown;
 	details?: () => unknown;
 }>();
+
+const descriptionId = useId();
+const detailsId = useId();
+const summaryId = useId();
+
+const describedBy = computed(() =>
+	[props.description && descriptionId, slots.details && detailsId, summaryId]
+		.filter(Boolean)
+		.join(' '),
+);
 </script>
 
 <template>
-	<N8nSettingsRow clickable :title="title" data-test-id="limit-policy-card" @click="emit('select')">
+	<N8nSettingsRow
+		clickable
+		:title="title"
+		:aria-describedby="describedBy"
+		data-test-id="limit-policy-card"
+		@click="emit('select')"
+	>
 		<template #visual>
-			<LimitPolicyIcon :icon="icon" />
+			<LimitPolicyIcon :icon="icon" :background="iconBackground" />
 		</template>
 		<template #info>
-			<div :class="$style.titleLine">
-				<N8nText
-					bold
-					size="medium"
-					color="text-dark"
-					:class="$style.title"
-					data-test-id="limit-policy-card-title"
-				>
-					{{ title }}
-				</N8nText>
-				<span v-if="slots.badge" :class="$style.badge">
-					<slot name="badge" />
-				</span>
-			</div>
-			<N8nText
-				v-if="description"
-				step="sm"
-				color="text-light"
-				:class="$style.description"
-				data-test-id="limit-policy-card-description"
-			>
-				{{ description }}
-			</N8nText>
-			<div v-if="slots.details" data-test-id="limit-policy-card-details">
-				<slot name="details" />
+			<div :class="$style.info">
+				<div :class="$style.titleLine">
+					<N8nText
+						bold
+						size="medium"
+						color="text-dark"
+						:class="$style.line"
+						data-test-id="limit-policy-card-title"
+					>
+						{{ title }}
+					</N8nText>
+					<span v-if="slots.badge" :class="$style.badge" data-test-id="limit-policy-card-badge">
+						<slot name="badge" />
+					</span>
+				</div>
+				<div v-if="description || slots.details" :class="$style.meta">
+					<N8nText
+						v-if="description"
+						:id="descriptionId"
+						size="small"
+						color="text-light"
+						:class="$style.line"
+						:title="description"
+						data-test-id="limit-policy-card-description"
+					>
+						{{ description }}
+					</N8nText>
+					<N8nText
+						v-if="slots.details"
+						:id="detailsId"
+						tag="div"
+						size="small"
+						color="text-light"
+						:class="$style.details"
+						data-test-id="limit-policy-card-details"
+					>
+						<slot name="details" />
+					</N8nText>
+				</div>
 			</div>
 		</template>
 		<template #action>
 			<span :class="$style.action">
-				<LimitSummary :period-unit="periodUnit" :max-executions="maxExecutions" />
-				<N8nIcon :class="$style.chevron" icon="chevron-right" size="small" />
+				<LimitSummary :id="summaryId" :period-unit="periodUnit" :max-executions="maxExecutions" />
+				<N8nIcon icon="chevron-right" size="small" color="text-light" :class="$style.chevron" />
 			</span>
 		</template>
 	</N8nSettingsRow>
@@ -66,6 +101,13 @@ const slots = defineSlots<{
 <style module lang="scss">
 @use '@n8n/design-system/css/mixins/utils';
 
+.info {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--5xs);
+	min-width: 0;
+}
+
 .titleLine {
 	display: flex;
 	align-items: center;
@@ -73,9 +115,8 @@ const slots = defineSlots<{
 	min-width: 0;
 }
 
-.title {
+.line {
 	display: block;
-	flex: 0 1 auto;
 	min-width: 0;
 	@include utils.utils-ellipsis;
 }
@@ -84,20 +125,29 @@ const slots = defineSlots<{
 	flex: 0 0 auto;
 }
 
-.description {
-	display: block;
+.meta {
+	display: flex;
+	flex-direction: column;
 	min-width: 0;
-	@include utils.utils-ellipsis;
+}
+
+.details {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+
+	> * {
+		@include utils.utils-ellipsis;
+	}
 }
 
 .action {
 	display: inline-flex;
 	align-items: center;
-	gap: var(--spacing--3xs);
+	gap: var(--spacing--2xs);
 }
 
 .chevron {
 	flex: 0 0 auto;
-	color: var(--icon-color);
 }
 </style>
