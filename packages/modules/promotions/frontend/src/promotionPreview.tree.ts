@@ -13,6 +13,12 @@ import type { ResourceKey } from './promotionPreview.selection';
 
 type DependencyType = 'credential' | 'dataTable' | 'variable' | 'tag' | 'subWorkflow';
 
+/**
+ * The type run of a row inside its section, for the optional type labels. Folders run with the
+ * workflows, because they sort between them by path.
+ */
+export type PreviewTreeRun = 'workflow' | DependencyType;
+
 export type PreviewTreeItem = {
 	/** The resource key, or a section or group id. */
 	id: string;
@@ -27,6 +33,8 @@ export type PreviewTreeItem = {
 	path?: string[];
 	/** The name of the project that holds the resource, for its full path. */
 	project?: string;
+	/** The type run of the row. The project's own change has none: it heads the section. */
+	run?: PreviewTreeRun;
 };
 
 export type PreviewTreeLabels = {
@@ -97,6 +105,7 @@ function toItem(
 	path: string[] = [],
 	project?: string,
 ): PreviewTreeItem {
+	const run = resource.type === 'project' ? undefined : (dependencyTypeOf(resource) ?? 'workflow');
 	return {
 		id: resource.key,
 		label: resource.name,
@@ -104,6 +113,7 @@ function toItem(
 		kind: 'resource',
 		path,
 		...(project === undefined ? {} : { project }),
+		...(run === undefined ? {} : { run }),
 	};
 }
 

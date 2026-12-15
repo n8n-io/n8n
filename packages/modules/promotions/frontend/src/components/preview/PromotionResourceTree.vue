@@ -5,11 +5,11 @@ import type {
 	PromotionResource,
 } from '@n8n/api-types';
 import {
-	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
 	N8nIcon,
 	N8nInput,
+	N8nSwitch,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
@@ -29,7 +29,11 @@ import {
 	type ResourceKey,
 	type SelectionGraph,
 } from '../../promotionPreview.selection';
-import { flattenPreviewTree, type PreviewTreeItem } from '../../promotionPreview.tree';
+import {
+	flattenPreviewTree,
+	type PreviewTreeItem,
+	type PreviewTreeRun,
+} from '../../promotionPreview.tree';
 
 const props = withDefaults(
 	defineProps<{
@@ -77,6 +81,23 @@ const CHANGE_COLOR = {
 	unchanged: 'text-light',
 } as const satisfies Record<PromotionResource['change'], string>;
 
+/** The letter at the end of a row, as in the workflow diff. The tooltip spells out the change. */
+const CHANGE_LETTER = {
+	added: 'promotions.preview.change.letter.added',
+	modified: 'promotions.preview.change.letter.modified',
+	archived: 'promotions.preview.change.letter.archived',
+	deleted: 'promotions.preview.change.letter.deleted',
+} as const;
+
+const RUN_LABEL = {
+	workflow: 'promotions.preview.tree.run.workflow',
+	subWorkflow: 'promotions.preview.tree.run.subWorkflow',
+	credential: 'promotions.preview.tree.run.credential',
+	variable: 'promotions.preview.tree.run.variable',
+	dataTable: 'promotions.preview.tree.run.dataTable',
+	tag: 'promotions.preview.tree.run.tag',
+} as const satisfies Record<PreviewTreeRun, string>;
+
 function markers(resource: PromotionResource) {
 	const blockers = blockersOf(props.blockers, resource);
 	const missing = props.missingDependencies?.get(resource.key);
@@ -104,12 +125,33 @@ function requiredBy(resource: PromotionResource): string | undefined {
 }
 
 /**
- * The parent in front of the name: the folder that holds the resource, and `…/` when more folders
- * hold that one. Undefined at the top of a project.
+ * Why users cannot change a disabled checkbox, for its tooltip. A locked row names the selected
+ * resources that need it. A row that users can never select on its own goes along with the
+ * workflows that use it. Undefined for a checkbox that users can change, and while an operation
+ * runs.
  */
-function parentLabel(path: readonly string[] = []): string | undefined {
-	if (path.length === 0) return undefined;
-	return `${path.length > 1 ? '…/' : ''}${path[path.length - 1]}/`;
+function disabledReason(
+	resource: PromotionResource,
+	disabled: boolean,
+	reasons: { required?: string; unavailable?: string; blocked?: string },
+): string | undefined {
+	if (!disabled || props.locked) return undefined;
+	return (
+		reasons.required ??
+		reasons.unavailable ??
+		reasons.blocked ??
+		(resource.selectable ? undefined : i18n.baseText('promotions.preview.tree.goesAlong'))
+	);
+}
+
+/**
+ * Why users cannot select a sub-workflow that another project holds: this promotion only takes the
+ * resources of its own project. Undefined for every other row.
+ */
+function unavailableReason(resource: PromotionResource): string | undefined {
+	if (resource.selectable || resource.type !== 'workflow' || resource.parentKey !== null) return;
+	if (props.inclusion.included.has(resource.key)) return;
+	return i18n.baseText('promotions.preview.tree.otherProject');
 }
 
 /** Where the resource sits, from its project to its own name. */
@@ -118,8 +160,8 @@ function fullPath(item: PreviewTreeItem): string | undefined {
 	return [item.project, ...(item.path ?? []), item.label].filter(Boolean).join(' / ');
 }
 
-/** The tooltip delay of a cut-off path or name, so a pointer that moves past opens nothing. */
-const TRUNCATED_TOOLTIP_DELAY = 250;
+/** The delay of every tooltip on a row, so a pointer that moves past opens nothing. */
+const ROW_TOOLTIP_DELAY = 250;
 
 /** The row whose name is cut off under the pointer. Only that name gets a tooltip. */
 const cutOffName = ref<ResourceKey>();
@@ -144,6 +186,17 @@ const rows = computed(() => {
 	return flattenPreviewTree(props.tree).map(({ item, indent }) => {
 		if (item.kind === 'section') section = item.id;
 		const resource = props.graph.resources.get(item.id);
+		const check = resource
+			? selectionCheck(resource, {
+					selected: props.selected,
+					inclusion: props.inclusion,
+					disabled: props.disabled,
+					locked: props.locked,
+				})
+			: undefined;
+		const marker = resource ? markers(resource) : undefined;
+		const required = resource && props.selectable ? requiredBy(resource) : undefined;
+		const unavailable = resource && props.selectable ? unavailableReason(resource) : undefined;
 		return {
 			item,
 			indent,
@@ -152,17 +205,19 @@ const rows = computed(() => {
 				? groupCheck(props.graph, props.inclusion, item.memberKeys, props.disabled)
 				: undefined,
 			resource,
-			check: resource
-				? selectionCheck(resource, {
-						selected: props.selected,
-						inclusion: props.inclusion,
-						disabled: props.disabled,
-						locked: props.locked,
-					})
-				: undefined,
-			marker: resource ? markers(resource) : undefined,
-			required: resource && props.selectable ? requiredBy(resource) : undefined,
-			parent: parentLabel(item.path),
+			check,
+			marker,
+			required,
+			unavailable,
+			disabledReason:
+				resource && check
+					? disabledReason(resource, check.disabled, {
+							required,
+							unavailable,
+							blocked: marker?.blocked,
+						})
+					: undefined,
+			nested: (item.path?.length ?? 0) > 0,
 			location: fullPath(item),
 			change: resource ? changeLabel(resource, props.direction) : undefined,
 		};
@@ -185,6 +240,38 @@ const visibleRows = computed(() => {
 	);
 	const sections = new Set(matches.map(({ section }) => section));
 	return rows.value.filter((row) => matches.includes(row) || sections.has(row.item.id));
+});
+
+/** Shows a quiet label above each run of one type in a section, such as "Credentials (2)". */
+const typeLabels = ref(false);
+
+type Row = (typeof rows.value)[number];
+/** A type label row. It has the fields of a tree row, so the template reads both the same way. */
+type RunLabelRow = Partial<Omit<Row, 'item'>> & {
+	item: { id: string; label: string; kind: 'run' };
+};
+
+/** The visible rows, with a type label in front of each run when users turn the labels on. */
+const displayRows = computed<Array<Row | RunLabelRow>>(() => {
+	if (!typeLabels.value) return visibleRows.value;
+	const result: Array<Row | RunLabelRow> = [];
+	let previous: string | undefined;
+	visibleRows.value.forEach((row, index) => {
+		const run = row.item.kind === 'resource' ? row.item.run : undefined;
+		const key = run === undefined ? undefined : `${row.section}:${run}`;
+		if (run !== undefined && key !== previous) {
+			let count = 0;
+			for (const next of visibleRows.value.slice(index)) {
+				if (next.section !== row.section || next.item.run !== run) break;
+				count++;
+			}
+			const label = `${i18n.baseText(RUN_LABEL[run])} (${count})`;
+			result.push({ item: { id: `run:${key}`, label, kind: 'run' } });
+		}
+		previous = key;
+		result.push(row);
+	});
+	return result;
 });
 
 /** A closed section with part of it selected shows how much, because its rows are hidden. */
@@ -230,8 +317,15 @@ const allState = computed(() => {
 					{{ i18n.baseText('promotions.preview.tree.selectAll') }}
 					<span data-test-id="promotion-preview-select-all-total">({{ selectableTotal }})</span>
 				</N8nText>
+				<N8nSwitch
+					v-model="typeLabels"
+					size="small"
+					:label="i18n.baseText('promotions.preview.tree.typeLabels')"
+					:class="$style.typeLabels"
+					data-test-id="promotion-preview-tree-type-labels"
+				/>
 			</div>
-			<span :class="$style.separator" aria-hidden="true" />
+			<span :class="$style.divider" aria-hidden="true" />
 		</template>
 
 		<ul :class="$style.list" role="list">
@@ -239,20 +333,28 @@ const allState = computed(() => {
 				v-for="{
 					item,
 					indent,
-					section,
 					resource,
 					check,
 					marker,
 					group,
 					required,
+					unavailable,
+					disabledReason: checkReason,
 					change,
-					parent,
+					nested,
 					location,
-				} in visibleRows"
+				} in displayRows"
 				:key="item.id"
 			>
 				<li
-					v-if="item.kind === 'section'"
+					v-if="item.kind === 'run'"
+					:class="$style.runLabel"
+					data-test-id="promotion-preview-tree-type-label"
+				>
+					<N8nText step="2xs" :class="$style.runText">{{ item.label }}</N8nText>
+				</li>
+				<li
+					v-else-if="item.kind === 'section'"
 					:class="$style.heading"
 					data-test-id="promotion-preview-tree-group"
 					:data-group-id="item.id"
@@ -278,10 +380,10 @@ const allState = computed(() => {
 							>({{ groupTotal(item.id, group) }})</span
 						>
 					</N8nText>
-					<N8nButton
-						variant="ghost"
-						size="xsmall"
-						icon-only
+					<!-- A bare chevron, as in the wireframe: a button background competes with the checkbox. -->
+					<button
+						type="button"
+						:class="$style.collapse"
 						:aria-expanded="!collapsed.has(item.id)"
 						:aria-label="
 							i18n.baseText(
@@ -294,67 +396,68 @@ const allState = computed(() => {
 						data-test-id="promotion-preview-group-collapse"
 						@click="toggleCollapsed(item.id)"
 					>
-						<template #icon>
-							<N8nIcon
-								:icon="collapsed.has(item.id) ? 'chevron-right' : 'chevron-down'"
-								size="small"
-							/>
-						</template>
-					</N8nButton>
+						<N8nIcon
+							:icon="collapsed.has(item.id) ? 'chevron-right' : 'chevron-down'"
+							size="small"
+						/>
+					</button>
 				</li>
 				<li
 					v-else-if="resource && check && marker"
-					:class="[
-						$style.row,
-						$style.resource,
-						{ [$style.inSection]: section, [$style.inspected]: inspectedKey === item.id },
-					]"
+					:class="[$style.row, $style.resource, { [$style.inspected]: inspectedKey === item.id }]"
 					data-test-id="promotion-preview-tree-row"
 					:data-resource-key="item.id"
 				>
-					<N8nCheckbox
+					<!-- A disabled checkbox gets no pointer events, so the tooltip sits on a wrapper. -->
+					<N8nTooltip
 						v-if="selectable"
-						:model-value="check.checked"
-						:indeterminate="check.indeterminate"
-						:disabled="check.disabled"
-						:aria-label="selectLabel(resource)"
-						data-test-id="promotion-preview-tree-checkbox"
-						@update:model-value="emit('toggle', resource.key)"
-					/>
+						placement="top"
+						:show-after="ROW_TOOLTIP_DELAY"
+						:disabled="!checkReason"
+					>
+						<template #content>{{ checkReason }}</template>
+						<span :class="$style.checkbox" data-test-id="promotion-preview-tree-checkbox-wrapper">
+							<N8nCheckbox
+								:model-value="check.checked"
+								:indeterminate="check.indeterminate"
+								:disabled="check.disabled"
+								:aria-label="selectLabel(resource)"
+								data-test-id="promotion-preview-tree-checkbox"
+								@update:model-value="emit('toggle', resource.key)"
+							/>
+						</span>
+					</N8nTooltip>
 					<button
 						type="button"
 						:class="[$style.name, { [$style.muted]: selectable && check.disabled }]"
 						:style="{ '--preview-tree--indent': indent }"
 						:aria-current="inspectedKey === item.id ? 'true' : undefined"
-						:aria-description="location"
+						:aria-description="
+							[location, required, unavailable].filter(Boolean).join('. ') || undefined
+						"
 						@click="emit('inspect', item.id)"
 					>
 						<N8nIcon v-if="item.icon" :icon="item.icon" size="small" :class="$style.icon" />
 						<span :class="$style.text">
-							<!-- The path shows one folder. The tooltip shows the full path, project included. -->
-							<N8nTooltip
-								v-if="parent"
-								placement="top"
-								:show-after="TRUNCATED_TOOLTIP_DELAY"
-								as-child
-							>
+							<!-- A nested row shows only "…/" before its name. The tooltip shows the full path. -->
+							<N8nTooltip v-if="nested" placement="top" :show-after="ROW_TOOLTIP_DELAY" as-child>
 								<template #content>{{ location }}</template>
 								<N8nText
 									step="xs"
 									color="text-light"
 									:class="$style.path"
 									data-test-id="promotion-preview-tree-path"
+									>…/</N8nText
 								>
-									{{ parent }}
-								</N8nText>
 							</N8nTooltip>
 							<N8nTooltip
 								placement="top"
-								:show-after="TRUNCATED_TOOLTIP_DELAY"
-								:disabled="cutOffName !== item.id"
+								:show-after="ROW_TOOLTIP_DELAY"
+								:disabled="!unavailable && cutOffName !== item.id"
 								as-child
 							>
-								<template #content>{{ item.label }}</template>
+								<!-- A row that users cannot select says why. Otherwise a cut-off name shows in full. -->
+								<template #content>{{ unavailable ?? item.label }}</template>
 								<N8nText
 									step="xs"
 									color="text-dark"
@@ -364,26 +467,32 @@ const allState = computed(() => {
 									{{ item.label }}
 								</N8nText>
 							</N8nTooltip>
+							<!-- Right after the name: a locked row names the selected resources that need it,
+							so users know why they cannot clear it. The name button reads the reason out. -->
+							<N8nTooltip v-if="required" placement="top" :show-after="ROW_TOOLTIP_DELAY" as-child>
+								<template #content>{{ required }}</template>
+								<N8nText
+									step="3xs"
+									:class="$style.required"
+									data-test-id="promotion-preview-tree-required"
+								>
+									{{ i18n.baseText('promotions.preview.tree.required') }}
+								</N8nText>
+							</N8nTooltip>
 							<N8nText v-if="marker.meta" step="2xs" color="text-light" :class="$style.meta">
 								{{ marker.meta }}
 							</N8nText>
 						</span>
 					</button>
-					<!-- A locked row names the selected resources that need it, so users know why they cannot clear it. -->
-					<N8nTooltip v-if="required" placement="right" as-child>
-						<template #content>{{ required }}</template>
-						<N8nBadge
-							tabindex="0"
-							:aria-label="required"
-							:class="$style.required"
-							data-test-id="promotion-preview-tree-required"
-						>
-							{{ i18n.baseText('promotions.preview.tree.required') }}
-						</N8nBadge>
-					</N8nTooltip>
+
 					<!-- Only the Issues tab of Apply lists these blockers, so Promote shows a plain marker. As
 					the trigger itself, each one opens the tooltip on keyboard focus. -->
-					<N8nTooltip v-if="marker.blocked" placement="right" as-child>
+					<N8nTooltip
+						v-if="marker.blocked"
+						placement="right"
+						:show-after="ROW_TOOLTIP_DELAY"
+						as-child
+					>
 						<!-- Plain text: a personal project name such as `Name <email>` is not HTML. -->
 						<template #content>{{ marker.blocked }}</template>
 						<N8nButton
@@ -411,7 +520,12 @@ const allState = computed(() => {
 						</span>
 					</N8nTooltip>
 					<!-- A missing dependency does not stop the workflow, so the marker is muted, not amber. -->
-					<N8nTooltip v-else-if="marker.missing" placement="right" as-child>
+					<N8nTooltip
+						v-else-if="marker.missing"
+						placement="right"
+						:show-after="ROW_TOOLTIP_DELAY"
+						as-child
+					>
 						<template #content>{{ marker.missing }}</template>
 						<N8nButton
 							variant="ghost"
@@ -426,15 +540,26 @@ const allState = computed(() => {
 							</template>
 						</N8nButton>
 					</N8nTooltip>
-					<N8nText
-						v-if="change"
-						step="2xs"
-						:color="CHANGE_COLOR[resource.change]"
-						:class="$style.change"
-						data-test-id="promotion-preview-tree-change"
+					<N8nTooltip
+						v-if="change && resource.change !== 'unchanged'"
+						placement="top"
+						:show-after="ROW_TOOLTIP_DELAY"
+						as-child
 					>
-						{{ change }}
-					</N8nText>
+						<template #content>{{ change }}</template>
+						<N8nText
+							step="xs"
+							bold
+							role="img"
+							tabindex="0"
+							:color="CHANGE_COLOR[resource.change]"
+							:aria-label="change"
+							:class="$style.change"
+							data-test-id="promotion-preview-tree-change"
+						>
+							{{ i18n.baseText(CHANGE_LETTER[resource.change]) }}
+						</N8nText>
+					</N8nTooltip>
 				</li>
 			</template>
 		</ul>
@@ -452,6 +577,9 @@ const allState = computed(() => {
 
 <style module lang="scss">
 .tree {
+	/* The width of a checkbox. */
+	--preview-tree--box: var(--spacing--sm);
+
 	display: flex;
 	flex-direction: column;
 	height: 100%;
@@ -479,33 +607,22 @@ const allState = computed(() => {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	min-height: var(--height--md);
+	min-height: var(--height--sm);
 	padding: 0 var(--spacing--2xs);
 	border-radius: var(--radius--3xs);
 }
 
 /* The same hover and selection as the inbox list. Both colors are transparent, so they show on
    any page background. */
-.resource {
-	padding-left: calc(var(--spacing--2xs) + var(--spacing--xs));
+/* A row of a section indents by one checkbox and gap, so its checkbox sits right under the icon of
+   the section heading. */
+.resource,
+.runLabel {
+	padding-left: calc(2 * var(--spacing--2xs) + var(--preview-tree--box));
 }
 
 .resource:hover {
 	background-color: var(--background--hover);
-}
-
-/* A line along the rows of a section, under the checkbox of its heading. */
-.inSection {
-	position: relative;
-
-	&::before {
-		content: '';
-		position: absolute;
-		top: 0;
-		bottom: 0;
-		left: calc(2 * var(--spacing--2xs));
-		border-left: var(--border-width) solid var(--border-color);
-	}
 }
 
 .inspected,
@@ -521,6 +638,20 @@ const allState = computed(() => {
 	padding: 0 var(--spacing--2xs);
 }
 
+/* A quiet divider between projects, in the color of the divider between the sidebar and the page. */
+.heading ~ .heading {
+	padding-top: var(--spacing--2xs);
+	border-top: var(--border-width) solid var(--border-color--subtle);
+}
+
+/* Splits "Select all", which acts on every project, from the first project. */
+.divider {
+	display: block;
+	height: var(--border-width);
+	margin: var(--spacing--2xs) 0;
+	background-color: var(--border-color--subtle);
+}
+
 .groupLabel {
 	flex: 1;
 	font-weight: var(--font-weight--bold);
@@ -530,11 +661,54 @@ const allState = computed(() => {
 	flex: 1;
 }
 
-.separator {
-	display: block;
-	height: var(--border-width);
-	margin: var(--spacing--2xs) 0;
-	background-color: var(--border-color);
+/* A quiet label above each run of one type, such as "Credentials (2)". */
+.checkbox {
+	display: inline-flex;
+	flex-shrink: 0;
+}
+
+.runLabel {
+	display: flex;
+	/* At the bottom of its row, so the label sits close to the rows that it names. */
+	align-items: flex-end;
+	gap: var(--spacing--2xs);
+	min-height: var(--height--lg);
+	padding-right: var(--spacing--2xs);
+	/* Close to the rows that it names. */
+	padding-bottom: var(--spacing--4xs);
+	cursor: default;
+}
+
+/* The tertiary text color: quieter than a name, but not as dim as a locked row. */
+.runText {
+	flex-shrink: 0;
+	color: var(--text-color--subtler);
+	font-weight: var(--font-weight--medium);
+}
+
+.collapse {
+	display: inline-flex;
+	align-items: center;
+	padding: var(--spacing--5xs);
+	border: none;
+	border-radius: var(--radius--3xs);
+	background: none;
+	color: var(--text-color--subtle);
+	cursor: pointer;
+
+	&:hover {
+		color: var(--text-color);
+	}
+
+	&:focus-visible {
+		outline: var(--focus--border-width) solid var(--focus--outline-color);
+	}
+}
+
+/* The label comes first, so it reads "Show types" and then the switch. */
+.typeLabels {
+	flex-direction: row-reverse;
+	white-space: nowrap;
 }
 
 .name {
@@ -563,42 +737,30 @@ const allState = computed(() => {
 }
 
 .text {
-	/* About the width of "…": too narrow for a letter before it. */
-	--preview-tree--path-min: 1.2em;
-
 	display: flex;
 	align-items: baseline;
-	gap: var(--spacing--3xs);
 	min-width: 0;
 }
 
-.label,
+/* "…/" before the name of a nested row. It never shrinks, so every nested name starts at the same place. */
 .path {
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+
+.label {
+	flex: 0 1 auto;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-/* The path gives way first, down to a lone "…". Only then does the name shrink: it keeps its full
-   width, but leaves room for that "…". */
-.path {
-	flex: 0 1 auto;
-	min-width: 0;
-}
-
-.label {
-	flex: 0 0 auto;
-	max-width: 100%;
-}
-
-.path + .label {
-	max-width: calc(100% - var(--preview-tree--path-min) - var(--spacing--3xs));
-}
-
 /* The checkbox mutes its own label when disabled. The name and its icon are a separate button, so they need the same token. */
 .muted .icon,
 .muted .path,
-.muted .label {
+.muted .label,
+.muted .required {
 	color: var(--checkbox--label--color--disabled);
 }
 
@@ -614,19 +776,26 @@ const allState = computed(() => {
 
 .meta {
 	flex-shrink: 0;
+	margin-left: var(--spacing--3xs);
 	white-space: nowrap;
 }
 
+/* One letter, centred in a fixed width, so the letters line up in a column. */
 .change {
 	flex-shrink: 0;
-	white-space: nowrap;
-}
-
-.required {
-	flex-shrink: 0;
+	width: var(--spacing--sm);
+	text-align: center;
+	/* A marker, not text to select: keep the arrow, not the text cursor. */
+	cursor: default;
 
 	&:focus-visible {
 		outline: var(--focus--border-width) solid var(--focus--outline-color);
 	}
+}
+
+.required {
+	flex-shrink: 0;
+	margin-left: var(--spacing--4xs);
+	white-space: nowrap;
 }
 </style>

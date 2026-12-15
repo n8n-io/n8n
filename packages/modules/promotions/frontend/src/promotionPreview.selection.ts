@@ -270,8 +270,7 @@ export function groupCheck(
 
 /**
  * Selects every resource of the group that users can add, or clears the group when all of them
- * are included. A resource that a selected resource needs is locked, so the header leaves it alone
- * and it keeps its own selection.
+ * are included. A resource that a selected resource needs is locked, so selecting leaves it alone.
  */
 export function toggleGroup(
 	state: SelectionState,
@@ -284,7 +283,10 @@ export function toggleGroup(
 	if (available.length === 0) return state;
 	const selected = new Set(state.selected);
 	if (available.every((key) => inclusion.included.has(key))) {
-		for (const key of available) selected.delete(key);
+		// Clear every member that users selected, the locked ones too. The first click may have
+		// selected a resource that the group's own workflows locked later. A resource that a
+		// selection outside the group still needs stays included as required.
+		for (const key of members) if (canSelect(graph, key)) selected.delete(key);
 	} else {
 		for (const key of available) selected.add(key);
 	}

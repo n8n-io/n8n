@@ -89,6 +89,23 @@ describe('promotion preview groups', () => {
 			expect(toggle(selected).selected.size).toBe(0);
 		});
 
+		it('should clear a whole project, including the resources that its own workflows locked after the first click', () => {
+			const { graph, members } = graphOf({ selectableCredentials: true });
+			const project = members('section:project:p1');
+			const toggle = (current: SelectionState) =>
+				toggleGroup(current, graph, resolveInclusion(graph, current.selected), project);
+			const check = (current: SelectionState) =>
+				groupCheck(graph, resolveInclusion(graph, current.selected), project).state;
+
+			const selected = toggle(state());
+			// The first click selects the credentials too, then the selected workflows lock them.
+			expect(selected.selected.has('credential:c1')).toBe(true);
+
+			const cleared = toggle(selected);
+			expect(cleared.selected.size).toBe(0);
+			expect(check(cleared)).toBe('unchecked');
+		});
+
 		it('should select the rest of a partly selected group', () => {
 			const { graph, workflows: projectWorkflows } = graphOf();
 			const workflows = projectWorkflows();

@@ -12,7 +12,7 @@ import {
 	unreachableWorkflow,
 	unsharedCredential,
 } from '../../__tests__/missingDependencies.fixtures';
-import { billingPreview, resource } from '../../__tests__/preview.fixtures';
+import { billingPreview } from '../../__tests__/preview.fixtures';
 import {
 	crossProjectMoveBlockers,
 	indexBlockers,
@@ -70,7 +70,7 @@ describe('PromotionResourceTree', () => {
 		const requiredTag = row(getAllByTestId, 'dataTable:t1').getByTestId(
 			'promotion-preview-tree-required',
 		);
-		expect(requiredTag).toHaveTextContent('Required');
+		expect(requiredTag).toHaveTextContent('(required)');
 		// The workflows themselves are selected, not required, so they get no tag.
 		expect(
 			row(getAllByTestId, 'workflow:w1').queryByTestId('promotion-preview-tree-required'),
@@ -86,25 +86,90 @@ describe('PromotionResourceTree', () => {
 		);
 	});
 
-	it('should show how each changed resource changes, and nothing on unchanged ones', () => {
-		const { getAllByTestId } = render([]);
-		const change = (key: string) =>
-			row(getAllByTestId, key).queryByTestId('promotion-preview-tree-change')?.textContent?.trim();
+	it('should say on hover of a disabled checkbox why users cannot change it', async () => {
+		const { getAllByTestId, findByTestId, queryByTestId } = render(['workflow:w1', 'workflow:w2']);
+		const wrapper = (key: string) =>
+			row(getAllByTestId, key).getByTestId('promotion-preview-tree-checkbox-wrapper');
 
-		expect(change('workflow:w1')).toBe('Modified');
-		expect(change('workflow:w3')).toBe('New');
-		expect(change('folder:f1')).toBe('Renamed');
+		// A row that users can change has no tooltip.
+		await userEvent.hover(wrapper('workflow:w1'));
+		expect(queryByTestId('tooltip-content')).toBeNull();
+
+		// A locked row names the selected workflows that need it.
+		await userEvent.hover(wrapper('dataTable:t1'));
+		expect(await findByTestId('tooltip-content')).toHaveTextContent(
+			'Required by Invoice reconciliation, Payment reminders',
+		);
+	});
+
+	it('should say on hover that a dependency nothing selected needs goes along with its workflows', async () => {
+		const { getAllByTestId, findByTestId } = render([]);
+
+		await userEvent.hover(
+			row(getAllByTestId, 'tag:g1').getByTestId('promotion-preview-tree-checkbox-wrapper'),
+		);
+		expect(await findByTestId('tooltip-content')).toHaveTextContent(
+			'Goes along with the workflows that use it',
+		);
+	});
+
+	it('should say on hover why users cannot select a sub-workflow of another project', async () => {
+		const { getAllByTestId, findByTestId } = render([]);
+
+		const logger = row(getAllByTestId, 'workflow:w9');
+		expect(logger.getByRole('checkbox')).toBeDisabled();
+
+		await userEvent.hover(logger.getByText('Shared logger'));
+		expect(await findByTestId('tooltip-content')).toHaveTextContent(
+			'This sub-workflow is in another project. Promote it from that project.',
+		);
+	});
+
+	it('should mark each changed resource with a letter that names the change, and nothing on unchanged ones', () => {
+		const { getAllByTestId } = render([]);
+		const change = (key: string) => {
+			const marker = row(getAllByTestId, key).queryByTestId('promotion-preview-tree-change');
+			return marker ? [marker.textContent?.trim(), marker.getAttribute('aria-label')] : undefined;
+		};
+
+		expect(change('workflow:w1')).toEqual(['M', 'Modified']);
+		expect(change('workflow:w3')).toEqual(['N', 'New']);
+		expect(change('folder:f1')).toEqual(['M', 'Renamed']);
 		expect(change('workflow:w2')).toBeUndefined();
 	});
 
-	it('should show the folder of a row in front of its name, and the full path on hover', async () => {
+	it('should show a label with a count above each run of one type when users turn on type labels', async () => {
+		const { getByRole, queryAllByTestId } = render([]);
+		const labels = () =>
+			queryAllByTestId('promotion-preview-tree-type-label').map((label) =>
+				label.textContent?.trim(),
+			);
+
+		const toggle = getByRole('switch', { name: 'Show types' });
+
+		expect(labels()).toEqual([]);
+		expect(toggle).not.toBeChecked();
+		await userEvent.click(toggle);
+
+		expect(toggle).toBeChecked();
+		expect(labels()).toEqual([
+			'Workflows (5)',
+			'Credentials (2)',
+			'Data tables (1)',
+			'Sub-workflows (1)',
+			'Variables (1)',
+			'Tags (1)',
+		]);
+	});
+
+	it('should show "…/" in front of the name of a row in a folder, and the full path on hover', async () => {
 		const { getAllByTestId, findByTestId } = render([]);
 		const path = (key: string) =>
 			row(getAllByTestId, key).queryByTestId('promotion-preview-tree-path')?.textContent?.trim();
 
-		expect(path('workflow:w1')).toBe('Payments/');
-		// "Reports" has no change of its own, but it still names where the workflow is.
-		expect(path('workflow:w3')).toBe('Reports/');
+		expect(path('workflow:w1')).toBe('…/');
+		// "Reports" has no change of its own, but the row still shows that it sits in a folder.
+		expect(path('workflow:w3')).toBe('…/');
 		expect(path('workflow:w4')).toBeUndefined();
 		expect(row(getAllByTestId, 'workflow:w1').getByRole('button')).toHaveAttribute(
 			'aria-description',
@@ -117,37 +182,6 @@ describe('PromotionResourceTree', () => {
 		expect(await findByTestId('tooltip-content')).toHaveTextContent(
 			'Billing / Payments / Invoice reconciliation',
 		);
-	});
-
-	it('should show only the nearest folder, after "…/" when more folders hold it', () => {
-		const resources = [
-			resource({ key: 'project:p1', name: 'Ops' }),
-			resource({ key: 'folder:a', name: 'Alerts', parentKey: 'project:p1' }),
-			resource({ key: 'folder:d', name: 'Daily', parentKey: 'folder:a' }),
-			resource({ key: 'workflow:w1', name: 'Digest', parentKey: 'folder:d', change: 'added' }),
-		];
-		const deepGraph = buildSelectionGraph(
-			{ ...billingPreview(), resources, dependencies: [] },
-			'promote',
-		);
-		const selected = new Set<string>();
-		const { getAllByTestId } = renderComponent({
-			pinia: createTestingPinia(),
-			props: {
-				tree: buildPreviewTree({ resources }, { shared: 'shared' }),
-				graph: deepGraph,
-				selected,
-				inclusion: resolveInclusion(deepGraph, selected),
-				disabled: new Set(),
-				locked: false,
-				direction: 'promote',
-				blockers: indexBlockers([]),
-			},
-		});
-
-		expect(
-			row(getAllByTestId, 'workflow:w1').getByTestId('promotion-preview-tree-path'),
-		).toHaveTextContent('…/Daily/');
 	});
 
 	it('should filter the rows by name and keep the heading of each section with a match', async () => {
