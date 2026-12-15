@@ -239,6 +239,8 @@ const headers = computed<Array<TableHeader<KnowledgeCollectionDto>>>(() => [
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/utils';
+
 .collection {
 	display: flex;
 	flex-direction: column;
@@ -251,9 +253,7 @@ const headers = computed<Array<TableHeader<KnowledgeCollectionDto>>>(() => [
 .open {
 	align-self: flex-start;
 	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	@include utils.utils-ellipsis;
 	padding: 0;
 	border: none;
 	background: none;

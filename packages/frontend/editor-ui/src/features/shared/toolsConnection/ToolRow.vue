@@ -131,7 +131,8 @@ const rowRef = ref<HTMLElement | null>(null);
 /**
  * Skill and collection descriptions can be long, so these rows cut the description to two lines.
  * A collection row also cuts its name to one line. The full text shows in a tooltip, but only
- * when the text is cut.
+ * when the text is cut. A cut text in a row that is not a button takes focus, so keyboard users
+ * can open the tooltip too.
  */
 const clampsDescription = computed(
 	() => props.item.kind === 'skill' || props.item.kind === 'collection',
@@ -318,6 +319,7 @@ function handleConnect() {
 									tag="span"
 									bold
 									:data-cut="isTitleTruncated || undefined"
+									:tabindex="isTitleTruncated && !isRowNavigable ? 0 : undefined"
 									data-test-id="tools-connection-row-title"
 									>{{ item.title }}</N8nText
 								>
@@ -359,6 +361,7 @@ function handleConnect() {
 								size="small"
 								color="text-light"
 								:data-cut="isDescriptionTruncated || undefined"
+								:tabindex="isDescriptionTruncated && !isRowNavigable ? 0 : undefined"
 								data-test-id="tools-connection-row-description"
 							>
 								{{ item.description }}
@@ -540,6 +543,8 @@ function handleConnect() {
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/utils';
+
 .row {
 	display: flex;
 	align-items: center;
@@ -667,9 +672,7 @@ function handleConnect() {
 
 .titleClamped {
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	@include utils.utils-ellipsis;
 }
 
 .verifiedIcon {

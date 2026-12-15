@@ -191,7 +191,9 @@ describe('ToolRow', () => {
 
 				const text = getByTestId('tools-connection-row-description');
 				await waitFor(() => expect(text).toHaveAttribute('data-cut', 'true'));
-				expect(text.parentElement).toHaveTextContent(description);
+				expect(
+					text.parentElement?.querySelector('[data-test-id="stub-tooltip-content"]'),
+				).toHaveTextContent(description);
 				expect(text.className).toMatch(/descriptionClamped/);
 			});
 
@@ -213,6 +215,24 @@ describe('ToolRow', () => {
 
 				expect(getByTestId('tools-connection-row-title')).not.toHaveAttribute('data-cut');
 				expect(queryByTestId('stub-tooltip-content')).toBeNull();
+			});
+
+			it('lets keyboard users focus a cut name and a cut description', async () => {
+				vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900);
+				vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+				const { getByTestId } = renderLong({ scroll: 80, client: 32 });
+
+				await waitFor(() =>
+					expect(getByTestId('tools-connection-row-title')).toHaveAttribute('tabindex', '0'),
+				);
+				expect(getByTestId('tools-connection-row-description')).toHaveAttribute('tabindex', '0');
+			});
+
+			it('keeps a name and a description that fit out of the tab order', () => {
+				const { getByTestId } = renderLong({ scroll: 20, client: 20 });
+
+				expect(getByTestId('tools-connection-row-title')).not.toHaveAttribute('tabindex');
+				expect(getByTestId('tools-connection-row-description')).not.toHaveAttribute('tabindex');
 			});
 		});
 
@@ -365,6 +385,14 @@ describe('ToolRow', () => {
 				await userEvent.hover(text);
 
 				expect(await findByTestId('stub-tooltip-content')).toHaveTextContent(description);
+			});
+
+			it('keeps a cut description out of the tab order, because the row is a button', async () => {
+				const { getByTestId } = renderLong({ scrollHeight: 80, clientHeight: 32 });
+
+				const text = getByTestId('tools-connection-row-description');
+				await waitFor(() => expect(text).toHaveAttribute('data-cut', 'true'));
+				expect(text).not.toHaveAttribute('tabindex');
 			});
 
 			it('shows no tooltip for a description that fits', async () => {
