@@ -229,6 +229,7 @@ export function sanitizeAgentJsonConfig(raw: unknown): unknown {
 	}
 
 	healApprovalGuardrailReferences(sanitized);
+	healBudgetAlertReference(sanitized);
 
 	return sanitized;
 }
@@ -274,6 +275,36 @@ function healApprovalGuardrailReferences(sanitized: Record<string, unknown>): vo
 		return { ...rest, response: 'block' };
 	});
 	if (healed) guardrails.tools = healedTools;
+}
+
+/**
+ * Heal the monthly budget alert's review reference when its human-review
+ * configuration is gone or is a channel destination: deleting a configuration
+ * must not wedge every later save, and a channel destination cannot receive a
+ * notify-only alert. Drops the unusable reference so the alert keeps firing
+ * the Cloud email — no `block` fallback, the alert only informs.
+ */
+function healBudgetAlertReference(sanitized: Record<string, unknown>): void {
+	const config = sanitized.config;
+	if (!isRecord(config)) return;
+	const guardrails = config.guardrails;
+	if (!isRecord(guardrails)) return;
+	const budget = guardrails.budget;
+	if (!isRecord(budget) || typeof budget.alertConfigurationId !== 'string') return;
+
+	const configurations = new Map(
+		(Array.isArray(sanitized.hitlConfigurations) ? sanitized.hitlConfigurations : [])
+			.filter((entry) => isRecord(entry) && typeof entry.id === 'string')
+			.map((entry) => [
+				(entry as Record<string, unknown>).id as string,
+				(entry as Record<string, unknown>).method,
+			]),
+	);
+
+	const id = budget.alertConfigurationId;
+	if (configurations.has(id) && configurations.get(id) !== 'channel') return;
+	const { alertConfigurationId, ...rest } = budget;
+	guardrails.budget = rest;
 }
 
 /**

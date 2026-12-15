@@ -1883,6 +1883,10 @@ export class AgentExecutionOrchestratorService {
 			sessionId: memoryScope.threadId,
 			agentId: config.agentId,
 			...(runtime.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			...(runtime.budget?.alertConfigurationId
+				? { alertConfigurationId: runtime.budget.alertConfigurationId }
+				: {}),
+			...(runtime.guardrailApproval ? { approvalContext: runtime.guardrailApproval } : {}),
 			...(config.chatSurface === 'preview' && config.onBudgetNotice
 				? { onNotice: config.onBudgetNotice }
 				: {}),
@@ -2405,6 +2409,10 @@ export class AgentExecutionOrchestratorService {
 			sessionId: threadId,
 			agentId,
 			...(config.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			...(config.budget?.alertConfigurationId
+				? { alertConfigurationId: config.budget.alertConfigurationId }
+				: {}),
+			...(config.guardrailApproval ? { approvalContext: config.guardrailApproval } : {}),
 			...(config.chatSurface === 'preview' && config.onBudgetNotice
 				? { onNotice: config.onBudgetNotice }
 				: {}),

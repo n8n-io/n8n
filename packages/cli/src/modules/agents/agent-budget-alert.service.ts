@@ -6,18 +6,29 @@ import { Service } from '@n8n/di';
 
 import { UserManagementMailer } from '@/user-management/email';
 
+import type { ToolGuardrailApprovalContext } from './guardrail-approval';
+import { ToolGuardrailApprovalService } from './guardrail-approval';
 import { AgentRepository } from './repositories/agent.repository';
 
 export interface MonthlyBudgetAlertNotice {
 	agentId: string;
 	alertThresholdPercent: number;
+	/** Review destination for the alert, in addition to the email. */
+	alertConfigurationId?: string;
+	/** Routing identity for the review; required when `alertConfigurationId` is set. */
+	approvalContext?: ToolGuardrailApprovalContext;
+	/** Monthly budget, for the review payload. Required when `alertConfigurationId` is set. */
+	monthlyBudgetUsd?: number;
+	/** Month spend at the crossing, for the review payload. */
+	monthSpendUsd?: number;
 }
 
 /**
- * Emails the project creator when an agent crosses its monthly budget alert.
- * Cloud only. The guardrail calls this once for that crossing.
+ * Delivers the monthly budget threshold alert. Cloud sends an email to the
+ * project creator; any deployment can route a review request when the builder
+ * configured one. The guardrail calls this once for that crossing.
  * A later request in the same month does not cross the line again.
- * A mail error does not stop the run.
+ * A delivery error does not stop the run.
  */
 @Service()
 export class AgentBudgetAlertService {
@@ -27,40 +38,70 @@ export class AgentBudgetAlertService {
 		private readonly projectRepository: ProjectRepository,
 		private readonly mailer: UserManagementMailer,
 		private readonly urlService: UrlService,
+		private readonly reviewService: ToolGuardrailApprovalService,
 		private readonly logger: Logger,
 	) {}
 
 	notifyMonthlyThreshold(notice: MonthlyBudgetAlertNotice): void {
-		if (this.globalConfig.deployment.type !== 'cloud') return;
-		void this.sendMonthlyThresholdEmail(notice).catch((error: unknown) => {
-			this.logger.error('Failed to send the agent budget alert email', {
+		void this.deliverMonthlyThreshold(notice).catch((error: unknown) => {
+			this.logger.error('Failed to deliver the agent budget alert', {
 				agentId: notice.agentId,
 				error: error instanceof Error ? error.message : String(error),
 			});
 		});
 	}
 
-	private async sendMonthlyThresholdEmail(notice: MonthlyBudgetAlertNotice): Promise<void> {
-		if (!this.mailer.isEmailSetUp) {
-			this.logger.debug('Skipped the agent budget alert email because SMTP is not configured', {
-				agentId: notice.agentId,
-			});
-			return;
-		}
+	private async deliverMonthlyThreshold(notice: MonthlyBudgetAlertNotice): Promise<void> {
+		const wantsEmail = this.globalConfig.deployment.type === 'cloud' && this.mailer.isEmailSetUp;
+		const wantsReview =
+			notice.alertConfigurationId !== undefined &&
+			notice.approvalContext !== undefined &&
+			notice.monthlyBudgetUsd !== undefined;
+		if (!wantsEmail && !wantsReview) return;
 
 		const agent = await this.agentRepository.findBudgetAlertTarget(notice.agentId);
 		if (!agent) {
-			this.logger.debug('Skipped the agent budget alert email because the agent is gone', {
+			this.logger.debug('Skipped the agent budget alert because the agent is gone', {
 				agentId: notice.agentId,
 			});
 			return;
 		}
 
-		const owner = await this.projectRepository.findCreatorContact(agent.projectId);
+		if (wantsReview) {
+			const result = await this.reviewService.routeBudgetAlert(
+				notice.approvalContext,
+				notice.alertConfigurationId,
+				{
+					agentId: notice.agentId,
+					agentName: agent.name,
+					monthlyBudgetUsd: notice.monthlyBudgetUsd as number,
+					monthSpendUsd: notice.monthSpendUsd ?? 0,
+					alertThresholdPercent: notice.alertThresholdPercent,
+				},
+			);
+			if (!result.routed) {
+				this.logger.warn('A budget alert review request did not route', {
+					agentId: notice.agentId,
+					reason: result.reason,
+				});
+			}
+		}
+
+		if (wantsEmail) {
+			await this.sendMonthlyThresholdEmail(notice, agent.name, agent.projectId);
+		}
+	}
+
+	private async sendMonthlyThresholdEmail(
+		notice: MonthlyBudgetAlertNotice,
+		agentName: string,
+		projectId: string,
+	): Promise<void> {
+		const owner = await this.projectRepository.findCreatorContact(projectId);
 		if (!owner) {
 			this.logger.warn('Skipped the agent budget alert email because the project has no owner', {
 				agentId: notice.agentId,
-				projectId: agent.projectId,
+				projectId,
 			});
 			return;
 		}
@@ -69,15 +110,15 @@ export class AgentBudgetAlertService {
 		const result = await this.mailer.agentBudgetAlert({
 			email: owner.email,
 			firstName: owner.firstName,
-			agentName: agent.name,
-			agentUrl: `${baseUrl}/projects/${agent.projectId}/agents/${notice.agentId}`,
+			agentName,
+			agentUrl: `${baseUrl}/projects/${projectId}/agents/${notice.agentId}`,
 			alertThresholdPercent: notice.alertThresholdPercent,
 		});
 
 		if (result.emailSent) {
 			this.logger.info('Sent the agent budget alert email', {
 				agentId: notice.agentId,
-				projectId: agent.projectId,
+				projectId,
 			});
 		}
 	}

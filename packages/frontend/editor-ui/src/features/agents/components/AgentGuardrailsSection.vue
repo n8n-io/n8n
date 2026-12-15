@@ -325,6 +325,8 @@ function onModalRemove() {
 			:project-id="projectId"
 			:agent-id="agentId"
 			:disabled="disabled"
+			:approval-configurations="config?.hitlConfigurations ?? []"
+			:approval-context="approvalContext"
 			@update:config="emit('update:budget-config', $event)"
 		/>
 

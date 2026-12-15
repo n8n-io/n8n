@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AgentHitlConfiguration } from '@n8n/api-types';
 import { computed, ref, watch } from 'vue';
 import { I18nT } from 'vue-i18n';
 import { N8nCallout, N8nIcon, N8nIconButton, N8nText } from '@n8n/design-system';
@@ -12,6 +13,7 @@ import type { AgentJsonConfig } from '../types';
 import { formatBudgetUsd, parseBudgetAmount } from '../utils/budget-config';
 import AgentBudgetMonthlyModal from './AgentBudgetMonthlyModal.vue';
 import AgentBudgetSessionModal from './AgentBudgetSessionModal.vue';
+import type { AgentHitlContext } from './agent-hitl.types';
 import AgentPanel from './AgentPanel.vue';
 import AgentPanelDisclosure from './AgentPanelDisclosure.vue';
 import shared from '../styles/agent-panel.module.scss';
@@ -24,8 +26,17 @@ const props = withDefaults(
 		disabled?: boolean;
 		/** Render the body and modals only, without the panel wrapper. */
 		embedded?: boolean;
+		/** The agent's human-review configurations, for the monthly alert destination picker. */
+		approvalConfigurations?: AgentHitlConfiguration[];
+		/** Write access to the agent's configurations, so the picker can add a reviewer. */
+		approvalContext?: AgentHitlContext;
 	}>(),
-	{ disabled: false, embedded: false },
+	{
+		disabled: false,
+		embedded: false,
+		approvalConfigurations: () => [],
+		approvalContext: undefined,
+	},
 );
 
 const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] }>();
@@ -281,6 +292,9 @@ const sessionValue = computed(() => {
 			:open="monthlyOpen"
 			:config="config"
 			:disabled="disabled"
+			:approval-configurations="approvalConfigurations"
+			:approval-context="approvalContext"
+			:project-id="projectId"
 			@update:open="monthlyOpen = $event"
 			@save="emit('update:config', $event)"
 		/>

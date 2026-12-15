@@ -135,6 +135,87 @@ describe('AgentBudgetMonthlyModal', () => {
 			wrapper.get('[data-testid="agent-budget-monthly-save"]').attributes('disabled'),
 		).toBeDefined();
 	});
+
+	const N8nSelectStub = defineComponent({
+		name: 'N8nSelect',
+		props: { modelValue: { type: String, default: '' }, disabled: Boolean, placeholder: String },
+		emits: ['update:modelValue'],
+		template: '<select data-testid="agent-budget-alert-configuration" />',
+	});
+
+	function mountWithReview(props: Record<string, unknown> = {}) {
+		return mount(AgentBudgetMonthlyModal, {
+			props: { open: true, config: config(), ...props },
+			global: {
+				stubs: {
+					AgentModal: AgentModalStub,
+					N8nSelect: N8nSelectStub,
+					N8nOption: true,
+					AgentApprovalDestinationMenu: true,
+				},
+			},
+		});
+	}
+
+	it('writes the selected review id into the budget config on save', async () => {
+		const wrapper = mountWithReview({
+			approvalConfigurations: [
+				{ id: 'rev-1', name: 'Review', method: 'workflow', workflowId: 'wf-1' },
+			],
+		});
+		wrapper.getComponent(N8nSelectStub).vm.$emit('update:modelValue', 'rev-1');
+		await wrapper.get('[data-testid="agent-budget-monthly-save"]').trigger('click');
+
+		const saved = wrapper.emitted('save')?.[0]?.[0] as Partial<AgentJsonConfig>;
+		expect(saved.config?.guardrails?.budget?.alertConfigurationId).toBe('rev-1');
+	});
+
+	it('drops the review ref when the alert switch is turned off', async () => {
+		const withReview = config();
+		withReview.config!.guardrails!.budget!.alertConfigurationId = 'rev-1';
+		const wrapper = mountWithReview({ config: withReview });
+		wrapper.getComponent(N8nSwitch).vm.$emit('update:modelValue', false);
+		await wrapper.get('[data-testid="agent-budget-monthly-save"]').trigger('click');
+
+		const saved = wrapper.emitted('save')?.[0]?.[0] as Partial<AgentJsonConfig>;
+		expect(saved.config?.guardrails?.budget?.alertThresholdPercent).toBeUndefined();
+		expect(saved.config?.guardrails?.budget?.alertConfigurationId).toBeUndefined();
+	});
+
+	it('offers workflow configurations only, filtering out channel destinations', () => {
+		const wrapper = mountWithReview({
+			approvalConfigurations: [
+				{ id: 'wf-1', name: 'Workflow review', method: 'workflow', workflowId: 'wf-1' },
+				{
+					id: 'ch-1',
+					name: 'Slack',
+					method: 'channel',
+					channel: 'slack',
+					credentialId: 'c',
+					recipient: { kind: 'channel', id: 'C1' },
+				},
+			],
+		});
+		const options = wrapper.findAllComponents({ name: 'N8nOption' });
+		// Stubbed options render as <n8n-option-stub> with no props introspection;
+		// assert the select is present and the "none" hint is not shown.
+		expect(wrapper.find('[data-testid="agent-budget-alert-configuration"]').exists()).toBe(true);
+		// The "none" hint only renders when there are no workflow options.
+		expect(wrapper.text()).not.toContain('agents.builder.budget.alert.review.none');
+		expect(options.length).toBe(1);
+	});
+
+	it('loads the saved alertConfigurationId into the select', () => {
+		const withReview = config();
+		withReview.config!.guardrails!.budget!.alertConfigurationId = 'rev-1';
+		const wrapper = mountWithReview({
+			config: withReview,
+			approvalConfigurations: [
+				{ id: 'rev-1', name: 'Review', method: 'workflow', workflowId: 'wf-1' },
+			],
+		});
+		expect(wrapper.getComponent(N8nSelectStub).props('modelValue')).toBe('rev-1');
+	});
 });
 
 describe('AgentBudgetSessionModal', () => {

@@ -474,17 +474,23 @@ export class SubAgentRunner {
 									{ ...notice, agentId: notice.agentId ?? runtimeSource.source.sourceId },
 						)
 				: undefined;
-			const budgetInput = {
-				useRootSessionCap: true,
-				budget: childConfig.config?.guardrails?.budget,
-				sessionId: context.rootSessionId,
-				agentId: runtimeSource.source.sourceId,
-				rootSessionCapUsd: context.rootSessionCapUsd,
-				...(reconstructed.modelCredentialGatewayManaged
-					? { modelCredentialGatewayManaged: true }
-					: {}),
-				...(forwardBudgetNotice !== undefined ? { onNotice: forwardBudgetNotice } : {}),
-			};
+		const budgetInput = {
+			useRootSessionCap: true,
+			budget: childConfig.config?.guardrails?.budget,
+			sessionId: context.rootSessionId,
+			agentId: runtimeSource.source.sourceId,
+			rootSessionCapUsd: context.rootSessionCapUsd,
+			...(reconstructed.modelCredentialGatewayManaged
+				? { modelCredentialGatewayManaged: true }
+				: {}),
+			...(childConfig.config?.guardrails?.budget?.alertConfigurationId
+				? { alertConfigurationId: childConfig.config.guardrails.budget.alertConfigurationId }
+				: {}),
+			...(reconstructed.guardrailApproval
+				? { approvalContext: reconstructed.guardrailApproval }
+				: {}),
+			...(forwardBudgetNotice !== undefined ? { onNotice: forwardBudgetNotice } : {}),
+		};
 			const executionOptions = withToolGuardrails(
 				withBudgetGuardrail(
 					{

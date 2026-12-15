@@ -576,6 +576,8 @@ export class AgentWorkflowExecutionService {
 			agentId: telemetryAgentId,
 			...(savedAgentId ? { alertAgentId: savedAgentId } : {}),
 			...(params.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			...(budget?.alertConfigurationId ? { alertConfigurationId: budget.alertConfigurationId } : {}),
+			...(guardrailApproval ? { approvalContext: guardrailApproval } : {}),
 		};
 		const options = withBudgetGuardrail(
 			{
