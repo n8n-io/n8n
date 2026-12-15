@@ -1,3 +1,5 @@
+import type { AiGatewayConfigDto } from '@n8n/api-types';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createPinia, setActivePinia } from 'pinia';
 import {
 	NodeConnectionTypes,
@@ -17,6 +19,7 @@ import {
 } from '@/app/constants';
 import { mockNodeTypeDescription } from '@/__tests__/mocks';
 import type { INodeUi } from '@/Interface';
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { flattenCreateElements } from '@/features/shared/nodeCreator/nodeCreator.utils';
 import {
@@ -236,6 +239,37 @@ describe('useViewStacks', () => {
 			]);
 		});
 
+		it('keeps a subcategory tile whose only node is restricted', async () => {
+			addNodes([
+				{
+					name: AI_MCP_TOOL_NODE_TYPE,
+					displayName: 'MCP Client Tool',
+					connectionType: NodeConnectionTypes.AiTool,
+					codex: {
+						categories: [AI_SUBCATEGORY],
+						subcategories: { [AI_SUBCATEGORY]: [AI_CATEGORY_MCP_NODES] },
+					},
+				},
+			]);
+			mockRestrictedNodeTypes({ [AI_MCP_TOOL_NODE_TYPE]: 'instance' });
+			const viewStacks = useViewStacks();
+
+			await viewStacks.gotoCompatibleConnectionView(NodeConnectionTypes.AiTool);
+
+			const mcpServers = viewStacks.activeViewStack.items?.find(
+				(item) => item.key === AI_CATEGORY_MCP_NODES,
+			);
+			if (mcpServers?.type !== 'subcategory') throw new Error('MCP servers tile is missing');
+			viewStacks.pushViewStack({
+				...viewStacks.subcategoryStack(mcpServers, viewStacks.activeViewStack.rootView),
+				showRestrictedNodes: viewStacks.activeViewStack.showRestrictedNodes,
+			});
+
+			expect(viewStacks.activeViewStack.items?.map((item) => item.key)).toEqual([
+				AI_MCP_TOOL_NODE_TYPE,
+			]);
+		});
+
 		it('lists a restricted chat model last in the model slot', async () => {
 			const modelCodex = {
 				categories: [AI_SUBCATEGORY],
@@ -264,6 +298,49 @@ describe('useViewStacks', () => {
 				(item) => item.key,
 			);
 			expect(nodeKeys).toEqual([
+				'@n8n/n8n-nodes-langchain.lmChatZeta',
+				'@n8n/n8n-nodes-langchain.lmChatAcme',
+			]);
+		});
+
+		it('lists a restricted chat model last in the "Included in n8n" section', async () => {
+			const modelCodex = {
+				categories: [AI_SUBCATEGORY],
+				subcategories: { [AI_SUBCATEGORY]: [AI_CATEGORY_LANGUAGE_MODELS] },
+			};
+			addNodes([
+				{
+					name: '@n8n/n8n-nodes-langchain.lmChatAcme',
+					displayName: 'Acme Chat Model',
+					connectionType: NodeConnectionTypes.AiLanguageModel,
+					codex: modelCodex,
+				},
+				{
+					name: '@n8n/n8n-nodes-langchain.lmChatZeta',
+					displayName: 'Zeta Chat Model',
+					connectionType: NodeConnectionTypes.AiLanguageModel,
+					codex: modelCodex,
+				},
+			]);
+			const settingsStore = useSettingsStore();
+			settingsStore.setSettings({
+				...settingsStore.settings,
+				aiGateway: { enabled: true, budget: 0, cloudUbbEnabled: false },
+			});
+			useAiGatewayStore().config = {
+				nodes: ['@n8n/n8n-nodes-langchain.lmChatAcme', '@n8n/n8n-nodes-langchain.lmChatZeta'],
+				credentialTypes: [],
+				providerConfig: {},
+			} as unknown as AiGatewayConfigDto;
+			mockRestrictedNodeTypes({ '@n8n/n8n-nodes-langchain.lmChatAcme': 'instance' });
+			const viewStacks = useViewStacks();
+
+			await viewStacks.gotoCompatibleConnectionView(NodeConnectionTypes.AiLanguageModel);
+
+			const [section] = viewStacks.activeViewStack.items ?? [];
+			if (section?.type !== 'section') throw new Error('"Included in n8n" section is missing');
+			expect(section.key).toBe('n8nConnect');
+			expect(section.children.map((item) => item.key)).toEqual([
 				'@n8n/n8n-nodes-langchain.lmChatZeta',
 				'@n8n/n8n-nodes-langchain.lmChatAcme',
 			]);
