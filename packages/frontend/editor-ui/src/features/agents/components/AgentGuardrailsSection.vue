@@ -30,7 +30,7 @@ import {
 import AgentBudgetPanel from './AgentBudgetPanel.vue';
 import AgentChipButton from './AgentChipButton.vue';
 import AgentGuardrailAddMenu from './AgentGuardrailAddMenu.vue';
-import AgentGuardrailModal from './AgentGuardrailModal.vue';
+import AgentGuardrailModal, { type GuardrailSave } from './AgentGuardrailModal.vue';
 import AgentItemContextMenu from './AgentItemContextMenu.vue';
 import AgentPanelDisclosure from './AgentPanelDisclosure.vue';
 
@@ -179,19 +179,30 @@ function onOpenGuardrail(guardrail: AgentToolGuardrailConfig, target: GuardrailT
 	modalOpen.value = true;
 }
 
-function onModalSave(guardrail: AgentToolGuardrailConfig, target: GuardrailTarget) {
-	if (target === 'model') {
-		const current = modelGuardrails.value;
-		const next = editingGuardrail.value
-			? current.map((entry) => (entry.id === guardrail.id ? guardrail : entry))
-			: [...current, guardrail];
-		emit('update:config', withModelGuardrails(props.config, next));
-		return;
+function onModalSave(entries: GuardrailSave[]) {
+	let tools = [...guardrails.value];
+	let main = [...modelGuardrails.value];
+	for (const { guardrail, target } of entries) {
+		if (target === 'model') {
+			main = editingGuardrail.value
+				? main.map((entry) => (entry.id === guardrail.id ? guardrail : entry))
+				: [...main, guardrail];
+		} else {
+			tools = editingGuardrail.value
+				? tools.map((entry) => (entry.id === guardrail.id ? guardrail : entry))
+				: [...tools, guardrail];
+		}
 	}
-	const next = editingGuardrail.value
-		? guardrails.value.map((entry) => (entry.id === guardrail.id ? guardrail : entry))
-		: [...guardrails.value, guardrail];
-	emit('update:config', withToolGuardrails(props.config, next));
+	emit('update:config', {
+		config: {
+			...props.config?.config,
+			guardrails: {
+				...props.config?.config?.guardrails,
+				tools,
+				main,
+			},
+		},
+	});
 }
 
 function removeGuardrail(id: string, target: GuardrailTarget = 'tool') {

@@ -11665,6 +11665,7 @@
 	"agents.builder.guardrails.validation.tools": "Select at least one tool.",
 	"agents.builder.guardrails.validation.threshold": "Enter a value from 0 to 1.",
 	"agents.builder.guardrails.validation.stage": "This guardrail type cannot run at this stage. Select another stage.",
+	"agents.builder.guardrails.validation.events": "Select when this guardrail runs.",
 	"agents.builder.guardrails.validation.response": "This guardrail type does not allow this response. Select another response.",
 	"agents.builder.sections.skills": "Skills",
 	"agents.builder.sections.tools": "Tools",

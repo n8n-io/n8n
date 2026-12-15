@@ -8,7 +8,7 @@ import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { AgentJsonToolRef } from '../types';
 import type { AgentHitlContext } from './agent-hitl.types';
-import AgentGuardrailModal from './AgentGuardrailModal.vue';
+import AgentGuardrailModal, { type GuardrailSave } from './AgentGuardrailModal.vue';
 
 defineOptions({ inheritAttrs: false });
 
@@ -50,12 +50,17 @@ function close() {
 	props.data.onExit();
 }
 
-function onSave(guardrail: AgentToolGuardrailConfig) {
+function onSave(entries: GuardrailSave[]) {
 	if (toValue(props.data.disabled)) return;
-	const current = props.data.getGuardrails();
-	const next = props.data.guardrail
-		? current.map((entry) => (entry.id === guardrail.id ? guardrail : entry))
-		: [...current, guardrail];
+	// This host only owns the tool list. A model entry from the same save stays out.
+	const toolEntries = entries.filter((entry) => entry.target === 'tool');
+	if (toolEntries.length === 0) return;
+	let next = props.data.getGuardrails();
+	for (const { guardrail } of toolEntries) {
+		next = props.data.guardrail
+			? next.map((entry) => (entry.id === guardrail.id ? guardrail : entry))
+			: [...next, guardrail];
+	}
 	props.data.onUpdateGuardrails(next);
 }
 
