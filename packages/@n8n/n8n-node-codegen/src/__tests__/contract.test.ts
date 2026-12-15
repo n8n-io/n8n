@@ -1,7 +1,7 @@
 import { buildProperties } from '../build-properties';
 import { compareOperations, findBreakingChanges, loadProperties } from '../contract';
 import { N8N_NODE_CONFIG } from '../n8n-node.config';
-import type { OperationRow } from '../types';
+import type { ApiParameter, OperationRow } from '../types';
 import {
 	asDefault,
 	getTag,
@@ -10,6 +10,7 @@ import {
 	locator,
 	nodes,
 	optional,
+	parameter,
 	required,
 	row,
 	workflowId,
@@ -17,6 +18,25 @@ import {
 
 const node = (rows: OperationRow[], defaultResource = 'workflow') =>
 	buildProperties(rows, N8N_NODE_CONFIG.spec, defaultResource);
+
+const variantField = (name: string, values: string[]) =>
+	parameter(name, { location: 'body', required: true, variantOf: { property: 'type', values } });
+
+const createDestination = (types: string[], parameters: ApiParameter[]) =>
+	row('createDestination', {
+		method: 'POST',
+		parameters: [
+			parameter('type', {
+				location: 'body',
+				required: true,
+				schema: { type: 'string', enum: types, default: types[0] },
+			}),
+			...parameters,
+		],
+	});
+
+const url = variantField('url', ['webhook']);
+const dsn = variantField('dsn', ['sentry']);
 
 interface Case {
 	when: string;
@@ -141,6 +161,25 @@ describe('findBreakingChanges', () => {
 			],
 		},
 		{
+			when: 'an existing variant gets a required field',
+			base: [createDestination(['webhook', 'sentry'], [url, dsn])],
+			current: [
+				createDestination(['webhook', 'sentry'], [url, variantField('token', ['webhook']), dsn]),
+			],
+			expected: ['workflow / createDestination: the field "token" is new at the top level.'],
+		},
+		{
+			when: 'a new variant shares a new required field with an existing variant',
+			base: [createDestination(['webhook', 'sentry'], [url, dsn])],
+			current: [
+				createDestination(
+					['webhook', 'sentry', 'datadog'],
+					[url, dsn, variantField('apiKey', ['sentry', 'datadog'])],
+				),
+			],
+			expected: ['workflow / createDestination: the field "apiKey" is new at the top level.'],
+		},
+		{
 			when: 'default: true moves to another operation',
 			base: [asDefault(getWorkflow()), row('getWorkflows')],
 			current: [getWorkflow(), asDefault(row('getWorkflows'))],
@@ -210,6 +249,16 @@ describe('findBreakingChanges', () => {
 			when: 'the default of an optional parameter changes',
 			base: [getWorkflow([optional('status', { default: 'active' })])],
 			current: [getWorkflow([optional('status', { default: 'all' })])],
+		},
+		{
+			when: 'a new last variant has a required field',
+			base: [createDestination(['webhook', 'sentry'], [url, dsn])],
+			current: [
+				createDestination(
+					['webhook', 'sentry', 'datadog'],
+					[url, dsn, variantField('apiKey', ['datadog'])],
+				),
+			],
 		},
 		{
 			when: 'a fields override keeps the old default',

@@ -12,6 +12,7 @@ interface Field {
 	type: string;
 	default: unknown;
 	values: unknown[];
+	shownWhen: Record<string, unknown[] | undefined>;
 }
 
 interface Operation {
@@ -56,12 +57,26 @@ const valuesOf = ({ type, options = [], modes = [] }: INodeProperties): unknown[
 		? modes.map((mode) => mode.name)
 		: options.filter(isOption).map((option) => option.value);
 
+const shownWhenOf = ({ displayOptions }: INodeProperties): Field['shownWhen'] => {
+	const { resource, operation, ...conditions } = displayOptions?.show ?? {};
+	return conditions;
+};
+
 const fieldOf = (property: INodeProperties, place: Place): Field => ({
 	place,
 	type: typeOf(property),
 	default: property.default,
 	values: valuesOf(property),
+	shownWhen: shownWhenOf(property),
 });
+
+const isHiddenBefore = ({ shownWhen }: Field, before: Operation) =>
+	Object.entries(shownWhen).some(([name, values]) => {
+		const known = before.fields.get(name)?.values ?? [];
+		return (
+			values !== undefined && known.length > 0 && values.every((value) => !known.includes(value))
+		);
+	});
 
 const shownFor = ({ displayOptions }: INodeProperties) => ({
 	resource: asString(displayOptions?.show?.resource?.[0]),
@@ -147,7 +162,11 @@ function operationBreaks(before: Operation, after?: Operation): string[] {
 		breaks.push(...fieldBreaks(before.operationId, name, field, after.fields.get(name)));
 	}
 	for (const [name, field] of after.fields) {
-		if (!before.fields.has(name) && field.place === 'the top level') {
+		if (
+			!before.fields.has(name) &&
+			field.place === 'the top level' &&
+			!isHiddenBefore(field, before)
+		) {
 			breaks.push(`the field "${name}" is new at the top level.`);
 		}
 	}
