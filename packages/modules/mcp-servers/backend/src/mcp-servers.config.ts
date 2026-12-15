@@ -10,7 +10,7 @@ export class McpServersConfig {
 	@Env('N8N_MCP_SERVERS_RATE_LIMIT', nonnegativeIntSchema)
 	rateLimit: number = 100;
 
-	/** Whether a builder edits a draft of a custom MCP server and publishes it, with a preview URL to test the draft. When this is off, each save also publishes, so the server URL serves every change at once. This flow is in development: keep it off in production. */
+	/** Set to true to edit a draft of a custom MCP server, test it at a preview URL, and then publish it. When this is false, each save also publishes, and the server URL serves each change at once. This flow is in development. Do not turn it on in production. */
 	@Env('N8N_MCP_SERVERS_PREVIEW_AND_PUBLISH')
 	previewAndPublish: boolean = false;
 }
