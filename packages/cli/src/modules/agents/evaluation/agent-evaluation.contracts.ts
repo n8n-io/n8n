@@ -3,12 +3,14 @@ import type {
 	ExecutionOptions,
 	FetchFn,
 	McpToolCallSettledEvent,
+	MemoryClock,
 	RunOptions,
 	ToolCallInterceptor,
 } from '@n8n/agents';
 import type { IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 import type { AgentJsonConfig, InstanceAiEvalAgentPinnedClock } from '@n8n/api-types';
 
+import type { AgentBackgroundJobStatus } from '../entities/agent-background-job.entity';
 import type { ReferencedToolKind } from '../tool-registry';
 
 export interface AgentEvaluationSkippedFeature {
@@ -116,6 +118,11 @@ export interface AgentRuntimeInstrumentation {
 	 */
 	pinnedClock?: InstanceAiEvalAgentPinnedClock;
 	/**
+	 * Dates the Agent's memory instead of the real clock. Set by eval runs of a
+	 * case that pins its date. One clock serves every turn of the run.
+	 */
+	memoryClock?: MemoryClock;
+	/**
 	 * Transforms a configured sub-agent's config before its delegated runtime
 	 * is reconstructed (the child inherits this instrumentation, so its seams
 	 * are already covered). May only REMOVE features — the child's tool
@@ -140,3 +147,15 @@ export type PrepareWorkflowAgentForEval = (
 	config: AgentJsonConfig,
 	context?: { hasChatIntegrations?: boolean },
 ) => Promise<{ config: AgentJsonConfig; instrumentation: AgentRuntimeInstrumentation }>;
+
+/** The background jobs of an eval thread, as the eval harness waits on them. */
+export interface AgentEvaluationBackgroundJobs {
+	/** Jobs that still run. */
+	running: number;
+	/** Jobs that wait for an approval. The eval harness does not resume them. */
+	awaitingApproval: number;
+	/** Settled jobs whose results the parent did not receive yet, oldest first. */
+	unreceived: Array<{ id: string; title: string; status: AgentBackgroundJobStatus }>;
+	/** The message that delivers `unreceived`, as a production wake sends it. */
+	wakeMessage?: string;
+}

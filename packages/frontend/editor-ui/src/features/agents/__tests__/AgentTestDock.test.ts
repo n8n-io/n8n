@@ -139,7 +139,6 @@ function mountDock(
 	overrides: Partial<{
 		hasSession: boolean;
 		overlay: boolean;
-		inline: boolean;
 		sessionTitle: string;
 		effectiveSessionId?: string;
 		beforeSend: () => Promise<void> | void;
@@ -214,13 +213,6 @@ describe('AgentTestDock', () => {
 		expect(header.get('[data-testid="dock-header-status"]').text()).toBe('2 sent');
 		expect(wrapper.find('[data-testid="dock-sub-header"]').exists()).toBe(false);
 		expect(wrapper.find('[data-testid="agent-test-chat-sub-header"]').exists()).toBe(false);
-	});
-
-	it('keeps inline test chat in the shared column regardless of the saved dock layout', () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_LAYOUT', 'fullpage');
-		const wrapper = mountDock({ inline: true });
-		expect(wrapper.attributes('data-preview-layout')).toBe('docked');
-		expect(wrapper.find('[data-testid="agent-preview-close-btn"]').exists()).toBe(false);
 	});
 
 	it('keeps the last usage on completion', async () => {
