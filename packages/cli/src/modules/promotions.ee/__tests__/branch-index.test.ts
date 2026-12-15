@@ -1,5 +1,5 @@
 import { isInProjectSlice, parseBaseBranchFiles, repositoryPathsOf } from '../base-branch-files';
-import { readBranchIndex } from '../branch-index';
+import { dataTablesOfOtherProjects, readBranchIndex } from '../branch-index';
 
 describe('readBranchIndex', () => {
 	it('places workflows, credentials and data tables of every project, and names each project from its file', async () => {
@@ -140,5 +140,22 @@ describe('isInProjectSlice', () => {
 		['tags/urgent-t1/tag.json', true],
 	])('%s is in the slice of p1: %s', (packagePath, inSlice) => {
 		expect(isInProjectSlice(packagePath, 'p1')).toBe(inSlice);
+	});
+});
+
+describe('dataTablesOfOtherProjects', () => {
+	it('lists only the tables in the folder of another project', async () => {
+		const index = await readBranchIndex([
+			'n8n/projects/alpha-p1/project.json',
+			'n8n/projects/alpha-p1/data-tables/orders-t1/data-table.json',
+			'n8n/projects/alpha-p10/project.json',
+			'n8n/projects/alpha-p10/data-tables/leads-t2/data-table.json',
+			'n8n/data-tables/shared-t3/data-table.json',
+		]);
+
+		expect(dataTablesOfOtherProjects(index, 'p1')).toEqual(['t2']);
+		expect(dataTablesOfOtherProjects(index, 'p10')).toEqual(['t1']);
+		// The top-level table t3 is in no project folder, so the push of any project can write it.
+		expect(dataTablesOfOtherProjects(index, 'p2')).toEqual(['t1', 't2']);
 	});
 });

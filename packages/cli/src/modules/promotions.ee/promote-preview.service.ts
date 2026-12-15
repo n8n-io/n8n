@@ -5,7 +5,7 @@ import { Service } from '@n8n/di';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
-import type { BranchIndex, BranchPlacements } from './branch-index';
+import { dataTablesOfOtherProjects, type BranchPlacements } from './branch-index';
 import { projectHolding } from './branch-placement';
 import { toInstanceProject, type InstanceProject } from './cross-project-moves';
 import { exportInstancePackage } from './instance-package';
@@ -91,7 +91,15 @@ export class PromotePreviewService {
 			operation: {
 				direction: 'promote',
 				planned: null,
-				keptElsewhere: branchIndex ? tablesOfOtherProjects(branchIndex, projectId) : undefined,
+				// A project Promote exports only its own project, so the export puts such a table at a
+				// top-level path. The push keeps the copy of the other project and writes nothing for it.
+				keptElsewhere: branchIndex
+					? new Set(
+							dataTablesOfOtherProjects(branchIndex, projectId).map((id) =>
+								resourceKey('dataTable', id),
+							),
+						)
+					: undefined,
 			},
 			projectIds: [projectId],
 			base: {
@@ -203,20 +211,4 @@ export class PromotePreviewService {
 				: resource;
 		});
 	}
-}
-
-/**
- * The data tables that the branch holds in the folder of another project. A project Promote
- * exports only its own project, so such a table goes to a top-level path. The push sees that the
- * branch copy is in another project, keeps it, and writes nothing for the table.
- */
-function tablesOfOtherProjects(branchIndex: BranchIndex, projectId: string): Set<string> {
-	return new Set(
-		branchIndex.dataTables
-			.filter(({ target }) => {
-				const holder = projectHolding(branchIndex.projects, target);
-				return holder !== undefined && holder.id !== projectId;
-			})
-			.map(({ id }) => resourceKey('dataTable', id)),
-	);
 }

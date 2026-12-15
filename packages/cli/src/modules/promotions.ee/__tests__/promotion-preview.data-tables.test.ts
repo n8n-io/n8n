@@ -7,7 +7,9 @@ import { buildPreview, type PreviewSide } from '../promotion-preview';
 
 const PROJECT = { id: 'P', name: 'Platform', target: 'projects/platform-P' };
 const WORKFLOW_TARGET = `${PROJECT.target}/workflows/sync-wf`;
-// A project Promote exports only its own project, so a table of another project goes to the top level.
+// The path of the table in the export. A project Promote exports only its own project, so the
+// export puts a table of another project at the top level. The base side, like the slice, has no
+// file for the table: the branch holds it in the folder of the other project.
 const TABLE_TARGET = 'data-tables/invoices-T';
 
 /** The project with workflow `wf`, which uses table `T`. The base side has no file for the table. */

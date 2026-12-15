@@ -3,6 +3,7 @@ import { jsonParse } from 'n8n-workflow';
 import path from 'node:path';
 
 import { parsePackageFiles } from './base-branch-files';
+import { projectHolding } from './branch-placement';
 import { PACKAGE_SUBFOLDER } from './constants';
 
 type BranchEntry = Readonly<{ id: string; target: string }>;
@@ -70,4 +71,14 @@ function projectNameOf(raw: string | undefined): string | undefined {
 	return isRecord(parsed) && typeof parsed.name === 'string' && parsed.name !== ''
 		? parsed.name
 		: undefined;
+}
+
+/** The ids of the data tables that the branch holds in the folder of a project other than `projectId`. */
+export function dataTablesOfOtherProjects(index: BranchIndex, projectId: string): string[] {
+	return index.dataTables
+		.filter(({ target }) => {
+			const holder = projectHolding(index.projects, target);
+			return holder !== undefined && holder.id !== projectId;
+		})
+		.map(({ id }) => id);
 }
