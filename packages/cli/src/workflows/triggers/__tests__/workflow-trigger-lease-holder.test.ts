@@ -130,6 +130,19 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		await held;
 	});
 
+	it('shares the static data of triggers already armed for the workflow before arming', async () => {
+		const held = holder.hold(lease);
+		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
+
+		const armed = registry.addTriggers.mock.calls[0][1];
+		expect(registry.shareStaticData).toHaveBeenCalledWith(armed, new Set([nodeId]));
+		expect(registry.shareStaticData.mock.invocationCallOrder[0]).toBeLessThan(
+			registry.addTriggers.mock.invocationCallOrder[0],
+		);
+		abort.abort();
+		await held;
+	});
+
 	it('disarms only its node and returns when the lease signal aborts', async () => {
 		const held = holder.hold(lease);
 		await vi.waitFor(() => expect(lease.ready).toHaveBeenCalled());
