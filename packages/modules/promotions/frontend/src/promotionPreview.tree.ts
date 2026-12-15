@@ -4,9 +4,10 @@ import type { IconName } from '@n8n/design-system';
 import type { ResourceKey } from './promotionPreview.selection';
 
 /**
- * The resource tree of the promotion preview pages. Each project is a section: its own change,
- * its folders and workflows, then its dependencies in type order. Resources outside every project,
- * such as global variables, tags and sub-workflows of other projects, share one last section.
+ * The resource tree of the promotion preview pages. Each project is a section with one flat list:
+ * its own change, its changed folders and its workflows sorted by path, then its dependencies in
+ * type order. Resources outside every project, such as global variables, tags and sub-workflows of
+ * other projects, share one last section.
  * Each resource appears once, however many workflows use it.
  */
 
@@ -22,6 +23,10 @@ export type PreviewTreeItem = {
 	children?: PreviewTreeItem[];
 	/** A section counts and toggles these resources. Projects and folders are left out. */
 	memberKeys?: ResourceKey[];
+	/** The folders that hold the resource, outermost first. Empty at the top of a project. */
+	path?: string[];
+	/** The name of the project that holds the resource, for its full path. */
+	project?: string;
 	/** The rows of a project section indent below its heading. */
 	indentChildren?: boolean;
 };
@@ -80,55 +85,44 @@ function dependencyTypeOf(resource: PromotionResource): DependencyType | null {
 	}
 }
 
-function byFolderThenName(a: PromotionResource, b: PromotionResource) {
-	return (
-		Number(b.type === 'folder') - Number(a.type === 'folder') ||
-		a.name.localeCompare(b.name) ||
-		a.key.localeCompare(b.key)
-	);
+/** Compares two lists of names one name at a time, so a folder sorts right above its contents. */
+function byPath(a: readonly string[], b: readonly string[]): number {
+	for (let index = 0; index < Math.min(a.length, b.length); index++) {
+		const order = a[index].localeCompare(b[index], undefined, { sensitivity: 'base' });
+		if (order !== 0) return order;
+	}
+	return a.length - b.length;
 }
 
-function toItem(resource: PromotionResource, children?: PreviewTreeItem[]): PreviewTreeItem {
+function toItem(
+	resource: PromotionResource,
+	path: string[] = [],
+	project?: string,
+): PreviewTreeItem {
 	return {
 		id: resource.key,
 		label: resource.name,
 		icon: resourceIcon(resource.type),
 		kind: 'resource',
-		...(children && children.length > 0 ? { children } : {}),
+		path,
+		...(project === undefined ? {} : { project }),
 	};
 }
 
-function hierarchyItems(resources: PromotionResource[]): PreviewTreeItem[] {
-	const keys = new Set(resources.map((resource) => resource.key));
-	const childrenOf = new Map<ResourceKey | null, PromotionResource[]>();
-	for (const resource of resources) {
-		// A parent outside the listed resources would hide the item, so it moves to the top level.
-		const parentKey =
-			resource.parentKey !== null && keys.has(resource.parentKey) ? resource.parentKey : null;
-		const siblings = childrenOf.get(parentKey) ?? [];
-		siblings.push(resource);
-		childrenOf.set(parentKey, siblings);
+/** The names of the folders that hold the resource, outermost first. */
+function folderPath(
+	resource: PromotionResource,
+	byKey: ReadonlyMap<ResourceKey, PromotionResource>,
+): string[] {
+	const names: string[] = [];
+	const seen = new Set<ResourceKey>([resource.key]);
+	let parent = resource.parentKey === null ? undefined : byKey.get(resource.parentKey);
+	while (parent?.type === 'folder' && !seen.has(parent.key)) {
+		names.unshift(parent.name);
+		seen.add(parent.key);
+		parent = parent.parentKey === null ? undefined : byKey.get(parent.parentKey);
 	}
-
-	const build = (parentKey: ResourceKey | null): PreviewTreeItem[] =>
-		(childrenOf.get(parentKey) ?? [])
-			.sort(byFolderThenName)
-			.map((resource) => toItem(resource, build(resource.key)));
-	return build(null);
-}
-
-function changedWithParents(resources: PromotionResource[]): PromotionResource[] {
-	const byKey = new Map(resources.map((resource) => [resource.key, resource]));
-	const kept = new Set<ResourceKey>();
-	for (const resource of resources) {
-		if (resource.change === 'unchanged') continue;
-		let current: PromotionResource | undefined = resource;
-		while (current && !kept.has(current.key)) {
-			kept.add(current.key);
-			current = current.parentKey === null ? undefined : byKey.get(current.parentKey);
-		}
-	}
-	return resources.filter(({ key }) => kept.has(key));
+	return names;
 }
 
 /** The project that holds the resource, or `null` when it belongs to none. */
@@ -154,34 +148,52 @@ const memberKeysOf = (members: PromotionResource[]) =>
 	members.filter((resource) => !isContainer(resource)).map(({ key }) => key);
 
 /** The dependencies of a section, in type order and then by name. */
-function dependencyItems(members: PromotionResource[]): PreviewTreeItem[] {
+function dependencyItems(members: PromotionResource[], project?: string): PreviewTreeItem[] {
 	const rank = (resource: PromotionResource) => {
 		const type = dependencyTypeOf(resource);
 		return type === null ? -1 : DEPENDENCY_ORDER.indexOf(type);
 	};
 	return members
 		.filter((resource) => rank(resource) >= 0)
-		.sort((a, b) => rank(a) - rank(b) || byFolderThenName(a, b))
-		.map((resource) => toItem(resource));
+		.sort((a, b) => rank(a) - rank(b) || byPath([a.name], [b.name]) || a.key.localeCompare(b.key))
+		.map((resource) => toItem(resource, [], project));
 }
 
-/** The folders and workflows of a section, nested as in the project. */
-function hierarchyOf(members: PromotionResource[]): PreviewTreeItem[] {
-	const hierarchy = members.filter((resource) => dependencyTypeOf(resource) === null);
-	// Without a workflow, an unchanged folder holds nothing to show, so only changed ones and their
-	// parents stay.
-	return hierarchyItems(
-		hierarchy.some(({ type }) => type === 'workflow') ? hierarchy : changedWithParents(hierarchy),
-	);
+/**
+ * The changed folders and the workflows of a section, as one list sorted by path. A folder without
+ * a change only gives structure, so it shows in the path of its contents and not as a row.
+ */
+function pathItems(
+	members: PromotionResource[],
+	byKey: ReadonlyMap<ResourceKey, PromotionResource>,
+	project?: string,
+): PreviewTreeItem[] {
+	return members
+		.filter((resource) => dependencyTypeOf(resource) === null && !isUnchangedFolder(resource))
+		.map((resource) => ({ resource, path: folderPath(resource, byKey) }))
+		.sort(
+			(a, b) =>
+				byPath([...a.path, a.resource.name], [...b.path, b.resource.name]) ||
+				a.resource.key.localeCompare(b.resource.key),
+		)
+		.map(({ resource, path }) => toItem(resource, path, project));
 }
+
+const isUnchangedFolder = (resource: PromotionResource) =>
+	resource.type === 'folder' && resource.change === 'unchanged';
 
 function projectSection(
 	project: PromotionResource,
 	members: PromotionResource[],
+	byKey: ReadonlyMap<ResourceKey, PromotionResource>,
 ): PreviewTreeItem | undefined {
 	// The project's own change is the first row, so it gets a card and its own checkbox.
 	const own = project.change === 'unchanged' ? [] : [toItem(project)];
-	const children = [...own, ...hierarchyOf(members), ...dependencyItems(members)];
+	const children = [
+		...own,
+		...pathItems(members, byKey, project.name),
+		...dependencyItems(members, project.name),
+	];
 	if (children.length === 0) return undefined;
 	return {
 		id: `section:${project.key}`,
@@ -213,12 +225,12 @@ export function buildPreviewTree(
 	}
 
 	const sections = projects.flatMap((project) => {
-		const section = projectSection(project, members.get(project.key) ?? []);
+		const section = projectSection(project, members.get(project.key) ?? [], byKey);
 		return section ? [section] : [];
 	});
 
 	const shared = members.get(null) ?? [];
-	const sharedChildren = [...hierarchyOf(shared), ...dependencyItems(shared)];
+	const sharedChildren = [...pathItems(shared, byKey), ...dependencyItems(shared)];
 	if (sharedChildren.length > 0) {
 		sections.push({
 			id: 'section:shared',

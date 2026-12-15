@@ -12,7 +12,7 @@ import {
 	unreachableWorkflow,
 	unsharedCredential,
 } from '../../__tests__/missingDependencies.fixtures';
-import { billingPreview } from '../../__tests__/preview.fixtures';
+import { billingPreview, resource } from '../../__tests__/preview.fixtures';
 import {
 	crossProjectMoveBlockers,
 	indexBlockers,
@@ -95,6 +95,59 @@ describe('PromotionResourceTree', () => {
 		expect(change('workflow:w3')).toBe('New');
 		expect(change('folder:f1')).toBe('Renamed');
 		expect(change('workflow:w2')).toBeUndefined();
+	});
+
+	it('should show the folder of a row in front of its name, and the full path on hover', async () => {
+		const { getAllByTestId, findByTestId } = render([]);
+		const path = (key: string) =>
+			row(getAllByTestId, key).queryByTestId('promotion-preview-tree-path')?.textContent?.trim();
+
+		expect(path('workflow:w1')).toBe('Payments/');
+		// "Reports" has no change of its own, but it still names where the workflow is.
+		expect(path('workflow:w3')).toBe('Reports/');
+		expect(path('workflow:w4')).toBeUndefined();
+		expect(row(getAllByTestId, 'workflow:w1').getByRole('button')).toHaveAttribute(
+			'aria-description',
+			'Billing / Payments / Invoice reconciliation',
+		);
+
+		await userEvent.hover(
+			row(getAllByTestId, 'workflow:w1').getByTestId('promotion-preview-tree-path'),
+		);
+		expect(await findByTestId('tooltip-content')).toHaveTextContent(
+			'Billing / Payments / Invoice reconciliation',
+		);
+	});
+
+	it('should show only the nearest folder, after "…/" when more folders hold it', () => {
+		const resources = [
+			resource({ key: 'project:p1', name: 'Ops' }),
+			resource({ key: 'folder:a', name: 'Alerts', parentKey: 'project:p1' }),
+			resource({ key: 'folder:d', name: 'Daily', parentKey: 'folder:a' }),
+			resource({ key: 'workflow:w1', name: 'Digest', parentKey: 'folder:d', change: 'added' }),
+		];
+		const deepGraph = buildSelectionGraph(
+			{ ...billingPreview(), resources, dependencies: [] },
+			'promote',
+		);
+		const selected = new Set<string>();
+		const { getAllByTestId } = renderComponent({
+			pinia: createTestingPinia(),
+			props: {
+				tree: buildPreviewTree({ resources }, { shared: 'shared' }),
+				graph: deepGraph,
+				selected,
+				inclusion: resolveInclusion(deepGraph, selected),
+				disabled: new Set(),
+				locked: false,
+				direction: 'promote',
+				blockers: indexBlockers([]),
+			},
+		});
+
+		expect(
+			row(getAllByTestId, 'workflow:w1').getByTestId('promotion-preview-tree-path'),
+		).toHaveTextContent('…/Daily/');
 	});
 
 	it('should count the resources that "Select all" can select', () => {

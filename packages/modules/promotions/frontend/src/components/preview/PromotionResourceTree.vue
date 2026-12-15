@@ -6,7 +6,7 @@ import type {
 } from '@n8n/api-types';
 import { N8nBadge, N8nButton, N8nCheckbox, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 import { usePromotionPreviewLabels } from '../../composables/usePromotionPreviewLabels';
 import { blockersOf, type BlockerIndex } from '../../promotionOperation';
@@ -95,6 +95,33 @@ function requiredBy(resource: PromotionResource): string | undefined {
 	return i18n.baseText('promotions.preview.tree.requiredBy', { interpolate: { names } });
 }
 
+/**
+ * The parent in front of the name: the folder that holds the resource, and `…/` when more folders
+ * hold that one. Undefined at the top of a project.
+ */
+function parentLabel(path: readonly string[] = []): string | undefined {
+	if (path.length === 0) return undefined;
+	return `${path.length > 1 ? '…/' : ''}${path[path.length - 1]}/`;
+}
+
+/** Where the resource sits, from its project to its own name. */
+function fullPath(item: PreviewTreeItem): string | undefined {
+	if (!item.project && !item.path?.length) return undefined;
+	return [item.project, ...(item.path ?? []), item.label].filter(Boolean).join(' / ');
+}
+
+/** The tooltip delay of a cut-off path or name, so a pointer that moves past opens nothing. */
+const TRUNCATED_TOOLTIP_DELAY = 250;
+
+/** The row whose name is cut off under the pointer. Only that name gets a tooltip. */
+const cutOffName = ref<ResourceKey>();
+
+function onNameEnter(event: MouseEvent, key: ResourceKey) {
+	const label = event.currentTarget;
+	cutOffName.value =
+		label instanceof HTMLElement && label.scrollWidth > label.clientWidth ? key : undefined;
+}
+
 const rows = computed(() =>
 	flattenPreviewTree(props.tree).map(({ item, indent }) => {
 		const resource = props.graph.resources.get(item.id);
@@ -115,6 +142,8 @@ const rows = computed(() =>
 				: undefined,
 			marker: resource ? markers(resource) : undefined,
 			required: resource && props.selectable ? requiredBy(resource) : undefined,
+			parent: parentLabel(item.path),
+			location: fullPath(item),
 			change: resource ? changeLabel(resource, props.direction) : undefined,
 		};
 	}),
@@ -158,7 +187,10 @@ function onToggle(resource: PromotionResource) {
 
 		<ul :class="$style.list" role="list">
 			<template
-				v-for="({ item, indent, resource, check, marker, group, required, change }, index) in rows"
+				v-for="(
+					{ item, indent, resource, check, marker, group, required, change, parent, location },
+					index
+				) in rows"
 				:key="item.id"
 			>
 				<li
@@ -216,11 +248,44 @@ function onToggle(resource: PromotionResource) {
 						:class="[$style.name, { [$style.muted]: selectable && check.disabled }]"
 						:style="{ '--preview-tree--indent': indent }"
 						:aria-current="inspectedKey === item.id ? 'true' : undefined"
+						:aria-description="location"
 						@click="emit('inspect', item.id)"
 					>
 						<N8nIcon v-if="item.icon" :icon="item.icon" size="small" :class="$style.icon" />
 						<span :class="$style.text">
-							<N8nText step="xs" color="text-dark" :class="$style.label">{{ item.label }}</N8nText>
+							<!-- The path shows one folder. The tooltip shows the full path, project included. -->
+							<N8nTooltip
+								v-if="parent"
+								placement="top"
+								:show-after="TRUNCATED_TOOLTIP_DELAY"
+								as-child
+							>
+								<template #content>{{ location }}</template>
+								<N8nText
+									step="xs"
+									color="text-light"
+									:class="$style.path"
+									data-test-id="promotion-preview-tree-path"
+								>
+									{{ parent }}
+								</N8nText>
+							</N8nTooltip>
+							<N8nTooltip
+								placement="top"
+								:show-after="TRUNCATED_TOOLTIP_DELAY"
+								:disabled="cutOffName !== item.id"
+								as-child
+							>
+								<template #content>{{ item.label }}</template>
+								<N8nText
+									step="xs"
+									color="text-dark"
+									:class="$style.label"
+									@mouseenter="onNameEnter($event, item.id)"
+								>
+									{{ item.label }}
+								</N8nText>
+							</N8nTooltip>
 							<N8nText v-if="marker.meta" step="2xs" color="text-light" :class="$style.meta">
 								{{ marker.meta }}
 							</N8nText>
@@ -398,14 +463,20 @@ function onToggle(resource: PromotionResource) {
 	min-width: 0;
 }
 
-.label {
+.label,
+.path {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
+.path {
+	flex-shrink: 1;
+}
+
 /* The checkbox mutes its own label when disabled. The name and its icon are a separate button, so they need the same token. */
 .muted .icon,
+.muted .path,
 .muted .label {
 	color: var(--checkbox--label--color--disabled);
 }
