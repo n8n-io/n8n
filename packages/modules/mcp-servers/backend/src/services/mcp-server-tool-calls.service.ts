@@ -86,7 +86,7 @@ export class McpServerToolCallsService {
 				offset: query.offset,
 			}),
 			this.toolCalls.listFilterOptions(server.id),
-			this.tools.listByServer(server.id),
+			this.tools.listByVersion(server.versionId),
 			this.connections.listUserIdsByServer(server.id),
 		]);
 

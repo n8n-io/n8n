@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { mcpServerToolDraftFieldSchema } from '../../schemas/mcp-server.schema';
+import {
+	mcpServerDraftVersionIdSchema,
+	mcpServerToolDraftFieldSchema,
+} from '../../schemas/mcp-server.schema';
 import { mcpServerToolInputNameSchema } from './update-mcp-server-tool.dto';
 
 /**
@@ -13,6 +16,8 @@ const draftMcpServerToolSchema = z
 		field: mcpServerToolDraftFieldSchema.optional(),
 		inputName: mcpServerToolInputNameSchema.optional(),
 		persist: z.boolean().optional(),
+		/** The draft version id that the client last saw. If the draft moved since, n8n answers 409. */
+		draftVersionId: mcpServerDraftVersionIdSchema.optional(),
 	})
 	.strict()
 	.refine(({ field, inputName }) => (field === 'inputDescription') === (inputName !== undefined), {
@@ -28,6 +33,8 @@ export class DraftMcpServerToolDto implements DraftMcpServerTool {
 	inputName?: string;
 
 	persist?: boolean;
+
+	draftVersionId?: string;
 
 	static schema = draftMcpServerToolSchema;
 

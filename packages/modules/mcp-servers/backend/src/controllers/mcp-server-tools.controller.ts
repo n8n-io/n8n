@@ -7,6 +7,7 @@ import {
 	DraftMcpServerToolDto,
 	DraftMcpServerWorkflowToolDto,
 	MCP_SERVER_ACTION_SCOPES,
+	McpServerDraftVersionQueryDto,
 	McpServerSkillCandidatesQueryDto,
 	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
@@ -76,6 +77,7 @@ export class McpServerToolsController {
 			req.params.serverId,
 			dto.skillIds,
 			{ userId: req.user.id, source: 'ui' },
+			dto.draftVersionId,
 		);
 	}
 
@@ -128,6 +130,7 @@ export class McpServerToolsController {
 			req.params.serverId,
 			dto.node,
 			{ userId: req.user.id, source: 'ui' },
+			dto.draftVersionId,
 		);
 	}
 
@@ -142,6 +145,7 @@ export class McpServerToolsController {
 			req.params.toolId,
 			dto.node,
 			{ userId: req.user.id, source: 'ui' },
+			dto.draftVersionId,
 		);
 	}
 
@@ -168,6 +172,7 @@ export class McpServerToolsController {
 			{ userId: req.user.id, source: 'ui' },
 			{
 				allowDraft: true,
+				draftVersionId: dto.draftVersionId,
 				...(dto.toolName !== undefined ? { toolName: dto.toolName } : {}),
 				...(dto.description !== undefined ? { description: dto.description } : {}),
 				...(dto.draftSource !== undefined ? { draftSource: dto.draftSource } : {}),
@@ -220,19 +225,20 @@ export class McpServerToolsController {
 			req.params.toolId,
 			{ userId: req.user.id, source: 'ui' },
 			dto.field,
-			{ persist: dto.persist, inputName: dto.inputName },
+			{ persist: dto.persist, inputName: dto.inputName, draftVersionId: dto.draftVersionId },
 		);
 	}
 
 	@Delete('/tools/:toolId')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.removeTool)
-	async remove(req: ToolRequest) {
+	async remove(req: ToolRequest, _res: unknown, @Query query: McpServerDraftVersionQueryDto) {
 		await this.gate.assertEnabled();
 		await this.toolsService.removeTool(
 			req.params.projectId,
 			req.params.serverId,
 			req.params.toolId,
 			{ userId: req.user.id, source: 'ui' },
+			query.draftVersionId,
 		);
 	}
 }

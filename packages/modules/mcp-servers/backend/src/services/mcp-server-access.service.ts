@@ -11,7 +11,7 @@ import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
 
 import type { McpServerBlock } from '../database/entities/mcp-server-block.entity';
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
 import { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
@@ -153,7 +153,7 @@ export class McpServerAccessService {
 		await this.refreshTokens.deleteForPerson(this.resources.serverUrl(server), userId);
 	}
 
-	private async findServer(projectId: string, serverId: string): Promise<McpServer> {
+	private async findServer(projectId: string, serverId: string): Promise<McpServerRecord> {
 		const server = isServerId(serverId)
 			? await this.servers.findInProject(projectId, serverId)
 			: null;

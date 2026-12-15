@@ -4,11 +4,13 @@ import { mock } from 'vitest-mock-extended';
 
 import type { McpServerToolCall } from '../database/entities/mcp-server-tool-call.entity';
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type {
+	McpServerRecord,
+	McpServerRepository,
+} from '../database/repositories/mcp-server.repository';
 import type { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import type { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
-import type { McpServerRepository } from '../database/repositories/mcp-server.repository';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { McpServerToolCallsService } from '../services/mcp-server-tool-calls.service';
 
@@ -54,8 +56,11 @@ describe('McpServerToolCallsService', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		servers.findInProject.mockResolvedValue({ id: SERVER_ID, projectId: PROJECT_ID } as McpServer);
-		tools.listByServer.mockResolvedValue([
+		servers.findInProject.mockResolvedValue({
+			id: SERVER_ID,
+			projectId: PROJECT_ID,
+		} as McpServerRecord);
+		tools.listByVersion.mockResolvedValue([
 			{ toolName: 'create_deal' } as McpServerTool,
 			{ toolName: 'get_pipeline' } as McpServerTool,
 		]);

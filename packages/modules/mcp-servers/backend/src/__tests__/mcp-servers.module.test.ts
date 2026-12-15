@@ -68,7 +68,7 @@ describe('McpServersModule', () => {
 		expect(registry.registerResolver).toHaveBeenCalledWith(
 			Container.get(McpServerProtectedResource),
 		);
-		expect(await module.settings()).toEqual({ enabled: true });
+		expect(await module.settings()).toEqual({ enabled: true, previewAndPublish: false });
 
 		const [onCertRefresh] = licenseState.onCertRefresh.mock.calls[0];
 		onCertRefresh('cert');

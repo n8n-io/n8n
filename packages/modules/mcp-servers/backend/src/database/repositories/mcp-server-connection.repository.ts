@@ -9,6 +9,7 @@ import { DataSource, LessThan } from '@n8n/typeorm';
 
 import { McpServerBlock } from '../entities/mcp-server-block.entity';
 import { McpServerConnection } from '../entities/mcp-server-connection.entity';
+import { McpServerVersion } from '../entities/mcp-server-version.entity';
 import { McpServer } from '../entities/mcp-server.entity';
 
 class McpServerConnectionTable extends BaseRepository<McpServerConnection> {
@@ -43,8 +44,9 @@ export class McpServerConnectionRepository {
 	}
 
 	/**
-	 * Writes the row of a first use, only while the server still has `expectedSlug` and is not
-	 * deleted. Returns `false` when the row already exists or the server moved to another URL.
+	 * Writes the row of a first use, only while the published version of the server still has
+	 * `expectedSlug` and the server is not deleted. Returns `false` when the row already exists or
+	 * the server moved to another URL.
 	 */
 	async insertFirstUse(
 		key: McpServerConnectionKey,
@@ -60,8 +62,9 @@ export class McpServerConnectionRepository {
 				// (and counts and deletes it). SQLite serialises writes.
 				const query = manager
 					.createQueryBuilder(McpServer, 'server')
+					.innerJoin(McpServerVersion, 'version', 'version.id = server.publishedVersionId')
 					.select('server.id')
-					.where('server.id = :serverId AND server.slug = :slug AND server.deletedAt IS NULL', {
+					.where('server.id = :serverId AND version.slug = :slug AND server.deletedAt IS NULL', {
 						serverId: key.serverId,
 						slug: expectedSlug,
 					});
@@ -72,6 +75,7 @@ export class McpServerConnectionRepository {
 
 				await manager.insert(McpServerConnection, {
 					...key,
+					target: 'published',
 					clientName,
 					firstUsedAt: usedAt,
 					lastUsedAt: usedAt,
@@ -180,7 +184,7 @@ export class McpServerConnectionRepository {
 
 	/** Inserts a connection row with only the given columns, so database defaults apply. For test fixtures. */
 	async insertFixture(row: McpServerConnectionFixtureRow): Promise<McpServerConnection> {
-		await this.table.manager.insert(McpServerConnection, row);
+		await this.table.manager.insert(McpServerConnection, { target: 'published', ...row });
 		return await this.table.manager.findOneByOrFail(McpServerConnection, {
 			serverId: row.serverId,
 			userId: row.userId,

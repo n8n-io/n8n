@@ -2,8 +2,10 @@ import type { EventService } from '@n8n/backend-services';
 import type { UserRepository } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
-import type { McpServer } from '../database/entities/mcp-server.entity';
-import type { McpServerRepository } from '../database/repositories/mcp-server.repository';
+import type {
+	McpServerRecord,
+	McpServerRepository,
+} from '../database/repositories/mcp-server.repository';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
 import { McpServerShareService } from '../services/mcp-server-share.service';
 import type { McpServerToolsService } from '../services/mcp-server-tools.service';
@@ -21,7 +23,7 @@ describe('McpServerShareService.trackPublicClick', () => {
 
 	it('emits mcp-server-share-clicked when the server exists and returns true', async () => {
 		const { service, resources, events } = setup();
-		resources.findServer.mockResolvedValue(mock<McpServer>({ id: 'server-1' }));
+		resources.findServer.mockResolvedValue(mock<McpServerRecord>({ id: 'server-1' }));
 
 		const result = await service.trackPublicClick('sales-tools', {
 			client: 'cursor',

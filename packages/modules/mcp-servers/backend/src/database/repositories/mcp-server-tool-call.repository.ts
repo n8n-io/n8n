@@ -26,6 +26,8 @@ class McpServerToolCallTable extends BaseRepository<McpServerToolCall> {
 export type NewMcpServerToolCall = Pick<
 	McpServerToolCall,
 	| 'serverId'
+	| 'versionId'
+	| 'isPreview'
 	| 'toolId'
 	| 'toolName'
 	| 'toolKind'
@@ -47,6 +49,8 @@ export type McpServerToolCallFixtureRow = Pick<
 	Partial<
 		Pick<
 			McpServerToolCall,
+			| 'versionId'
+			| 'isPreview'
 			| 'toolId'
 			| 'toolKind'
 			| 'targetId'

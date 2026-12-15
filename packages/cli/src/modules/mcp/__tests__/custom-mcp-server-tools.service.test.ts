@@ -44,6 +44,7 @@ const serverResponse: McpServerResponse = {
 	name: 'Sales tools',
 	slug: 'sales-tools',
 	description: 'Pipeline helpers for sales.',
+	draftVersionId: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a03',
 	createdAt: '2026-11-24T10:00:00.000Z',
 	updatedAt: '2026-11-24T11:00:00.000Z',
 };

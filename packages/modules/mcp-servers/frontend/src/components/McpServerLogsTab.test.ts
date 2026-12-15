@@ -33,6 +33,7 @@ const server: McpServerResponse = {
 	name: 'Support desk',
 	slug: 'support-desk',
 	description: '',
+	draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
 	createdAt: '2026-11-24T10:00:00.000Z',
 	updatedAt: '2026-11-24T10:00:00.000Z',
 };

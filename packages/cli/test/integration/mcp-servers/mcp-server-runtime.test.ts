@@ -508,7 +508,7 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 		await client.close();
 	});
 
-	it('still logs the call with toolId cleared when the tool is removed mid-run', async () => {
+	it('logs the call on the tool row of the version that ran when the tool is removed mid-run', async () => {
 		const [tool] = await findMcpServerTools(serverId);
 		vi.spyOn(Container.get(WorkflowToolPort), 'run').mockImplementation(async () => {
 			await testServer
@@ -529,7 +529,9 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 		expect(await findMcpServerToolCalls(serverId)).toEqual([
 			expect.objectContaining({
 				serverId,
-				toolId: null,
+				// The removal writes a new version. The version that ran keeps its tool row.
+				toolId: tool.id,
+				versionId: tool.versionId,
 				toolName: 'get_pipeline_summary',
 				userId: member.id,
 				oauthClientId: CLIENT_ID,
@@ -579,7 +581,7 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 		await client.close();
 	});
 
-	it('preserves userId when both the tool and OAuth client are removed mid-run', async () => {
+	it('preserves toolId and userId when both the tool and OAuth client are removed mid-run', async () => {
 		const [tool] = await findMcpServerTools(serverId);
 		const tempClientId = `temp-client-${uuidv7().slice(-8)}`;
 		const oauthClientRepo = Container.get(DataSource).getRepository(OAuthClient);
@@ -610,7 +612,8 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 		expect(await findMcpServerToolCalls(serverId)).toEqual([
 			expect.objectContaining({
 				serverId,
-				toolId: null,
+				toolId: tool.id,
+				versionId: tool.versionId,
 				toolName: 'get_pipeline_summary',
 				userId: member.id,
 				oauthClientId: null,

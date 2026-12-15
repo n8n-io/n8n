@@ -2,15 +2,28 @@ import type { McpServerToolDraftSource, McpServerToolKind } from '@n8n/api-types
 import { JsonColumn, WithTimestamps } from '@n8n/db';
 import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
-/** One tool of a server. `targetId` has no foreign key, because its table depends on `kind`. */
+/**
+ * One tool of a server version. Each version has its own rows. A save copies the rows of the old
+ * draft with new ids and the same `key`. `targetId` has no foreign key, because its table depends
+ * on `kind`.
+ */
 @Entity({ name: 'mcp_server_tool' })
-@Index(['serverId', 'toolName'], { unique: true })
+@Index(['versionId', 'toolName'], { unique: true })
 export class McpServerTool extends WithTimestamps {
+	/** The id of this row. Only the call log uses it. The API calls the `key` the tool id. */
 	@PrimaryColumn('uuid')
 	id: string;
 
+	@Index()
 	@Column({ type: 'uuid' })
 	serverId: string;
+
+	@Column({ type: 'uuid' })
+	versionId: string;
+
+	/** The same in every version of the server, so a changed tool is not a removed and an added one. */
+	@Column({ type: 'uuid' })
+	key: string;
 
 	@Column({ type: 'varchar', length: 16 })
 	kind: McpServerToolKind;

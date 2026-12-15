@@ -15,6 +15,7 @@ import {
 import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
+import { McpServerVersionRepository } from '../database/repositories/mcp-server-version.repository';
 import { McpServerRequestMetricsService } from '../services/mcp-server-request-metrics.service';
 import { McpServersSettingsService } from '../services/mcp-servers-settings.service';
 
@@ -26,6 +27,8 @@ export type McpServerFixture = {
 	description?: string;
 	createdById?: string | null;
 	deletedAt?: Date | null;
+	/** Defaults to `true`: the server gets published version 1, as after the migration. */
+	published?: boolean;
 };
 
 export type McpServerToolFixture = {
@@ -58,6 +61,8 @@ export type McpServerBlockFixture = {
 
 export type McpServerToolCallFixture = {
 	serverId: string;
+	versionId?: string | null;
+	isPreview?: boolean;
 	toolId?: string | null;
 	toolName: string;
 	toolKind?: McpServerToolKind;
@@ -74,29 +79,79 @@ export type McpServerToolCallFixture = {
 
 export type { McpServerConnectionKey };
 
-/** Inserts a server row and reads it back. Omitted optional columns keep their database defaults. */
-export async function createMcpServer(fixture: McpServerFixture) {
-	return await Container.get(McpServerRepository).insertFixture(fixture);
+/**
+ * Inserts a server with its first version and reserves its slug. The version is published unless
+ * `published` is `false`. Returns the server with the fields of its draft.
+ */
+export async function createMcpServer({ published = true, ...fixture }: McpServerFixture) {
+	const servers = Container.get(McpServerRepository);
+	const versions = Container.get(McpServerVersionRepository);
+	// The pointers move only on a server that is not deleted, so the delete comes last.
+	const row = await servers.insertFixture({ ...fixture, deletedAt: null });
+	await servers.reserveSlug(row.id, fixture.slug);
+	const version = await versions.insert({
+		serverId: row.id,
+		name: fixture.name,
+		slug: fixture.slug,
+		description: fixture.description ?? '',
+		createdById: fixture.createdById ?? null,
+	});
+	await servers.moveDraft(row.id, null, version.id);
+	if (published) {
+		await versions.assignNextNumber(row.id, version.id);
+		await servers.setPublished(row.id, version);
+		await versions.insertPublishEvent({
+			serverId: row.id,
+			versionId: version.id,
+			event: 'published',
+			userId: fixture.createdById ?? null,
+		});
+	}
+	if (fixture.deletedAt) await servers.markDeleted(row.id);
+	return await findMcpServerOrFail(row.id);
 }
 
-/** Reads a server row by ID, including soft-deleted servers. */
+/** Reads a server by ID with the fields of its draft, including soft-deleted servers. */
 export async function findMcpServer(serverId: string) {
-	return await Container.get(McpServerRepository).findById(serverId);
+	return await Container.get(McpServerRepository).findRecordById(serverId);
 }
 
-/** Soft-deletes a server row by ID or slug. */
+async function findMcpServerOrFail(serverId: string) {
+	const server = await findMcpServer(serverId);
+	if (!server) throw new Error(`MCP server ${serverId} not found`);
+	return server;
+}
+
+/** Soft-deletes a server by ID, or by a slug that it reserved. */
 export async function softDeleteMcpServer(where: { id: string } | { slug: string }): Promise<void> {
-	await Container.get(McpServerRepository).markDeleted(where);
+	const servers = Container.get(McpServerRepository);
+	const serverId = 'id' in where ? where.id : await servers.findIdByReservedSlug(where.slug);
+	if (serverId) await servers.markDeleted(serverId);
 }
 
-/** Inserts a tool row and reads it back. Omitted optional columns keep their database defaults. */
+/** The versions of a server, oldest first. */
+export async function findMcpServerVersions(serverId: string) {
+	return await Container.get(McpServerVersionRepository).listByServer(serverId);
+}
+
+/** The publish events of a server, oldest first. */
+export async function findMcpServerPublishEvents(serverId: string) {
+	return await Container.get(McpServerVersionRepository).listPublishEvents(serverId);
+}
+
+/** Inserts a tool row in the draft of its server and reads it back. Omitted optional columns keep their database defaults. */
 export async function createMcpServerTool(fixture: McpServerToolFixture) {
-	return await Container.get(McpServerToolRepository).insertFixture(fixture);
+	const server = await findMcpServerOrFail(fixture.serverId);
+	return await Container.get(McpServerToolRepository).insertFixture({
+		...fixture,
+		versionId: server.draftVersionId,
+	});
 }
 
-/** Lists all tools of a server in position order. */
+/** Lists the tools of the draft of a server in position order. */
 export async function findMcpServerTools(serverId: string) {
-	return await Container.get(McpServerToolRepository).listByServer(serverId);
+	const server = await findMcpServerOrFail(serverId);
+	return await Container.get(McpServerToolRepository).listByVersion(server.draftVersionId);
 }
 
 /** Inserts a connection row and reads it back. Omitted dates keep their database defaults. */
@@ -149,7 +204,7 @@ export async function findMcpServerToolCalls(serverId?: string) {
 	return await Container.get(McpServerToolCallRepository).findAll(serverId);
 }
 
-/** Deletes every row from the five MCP server tables. */
+/** Deletes every row from the MCP server tables. */
 export async function clearMcpServerTables(): Promise<void> {
 	await Container.get(McpServerToolCallRepository).deleteAll();
 	await Container.get(McpServerConnectionRepository).deleteAll();

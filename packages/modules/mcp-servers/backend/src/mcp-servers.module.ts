@@ -98,14 +98,16 @@ export class McpServersModule implements ModuleInterface {
 
 	/**
 	 * Settings exposed to the frontend under `/rest/module-settings`.
-	 * Shape: `{ 'mcp-servers': { enabled: boolean } }`.
+	 * Shape: `{ 'mcp-servers': { enabled: boolean; previewAndPublish: boolean } }`.
 	 */
 	async settings() {
 		const { McpServersSettingsService } = await import(
 			'./services/mcp-servers-settings.service.js'
 		);
+		const { McpServersConfig } = await import('./mcp-servers.config.js');
 		return {
 			enabled: Container.get(McpServersSettingsService).isEnabled(),
+			previewAndPublish: Container.get(McpServersConfig).previewAndPublish,
 		};
 	}
 
@@ -115,6 +117,10 @@ export class McpServersModule implements ModuleInterface {
 			'./database/entities/mcp-server-reserved-slug.entity.js'
 		);
 		const { McpServerTool } = await import('./database/entities/mcp-server-tool.entity.js');
+		const { McpServerVersion } = await import('./database/entities/mcp-server-version.entity.js');
+		const { McpServerPublishEvent } = await import(
+			'./database/entities/mcp-server-publish-event.entity.js'
+		);
 		const { McpServerToolCall } = await import(
 			'./database/entities/mcp-server-tool-call.entity.js'
 		);
@@ -125,6 +131,8 @@ export class McpServersModule implements ModuleInterface {
 		return [
 			McpServer,
 			McpServerReservedSlug,
+			McpServerVersion,
+			McpServerPublishEvent,
 			McpServerTool,
 			McpServerToolCall,
 			McpServerConnection,

@@ -12,12 +12,22 @@ const DB_NOW = dbTxNowLiteral(dbType === 'postgresdb');
 @Index(['serverId', 'durationMs', 'id'])
 @Index(['serverId', 'toolName', 'id'])
 @Index(['serverId', 'status', 'id'])
+@Index(['serverId', 'isPreview', 'id'])
 export class McpServerToolCall extends BaseEntity {
 	@PrimaryGeneratedColumn()
 	id: number;
 
 	@Column({ type: 'uuid' })
 	serverId: string;
+
+	/** The version that answered. `null` for calls before versions existed. */
+	@Index()
+	@Column({ type: 'uuid', nullable: true })
+	versionId: string | null;
+
+	/** Whether the call came through the preview URL. */
+	@Column({ type: 'boolean', default: false })
+	isPreview: boolean;
 
 	@Index()
 	@Column({ type: 'uuid', nullable: true })
