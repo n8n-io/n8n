@@ -49,6 +49,7 @@ import type {
 	PackageFailureReason,
 } from '@/modules/n8n-packages/n8n-packages.types';
 import type { ScimOperation, ScimRejectReason } from '@/modules/scim/scim-request.types';
+import type { OidcTrustedSourceSyncFailureReason } from '@/modules/sso-oidc/oidc-trusted-source-sync.service';
 import type { TokenExchangeFailureReason } from '@/modules/token-exchange/token-exchange.types';
 import type { TimeSavedSummary } from '@/workflows/time-saved-summary';
 import type {
@@ -1371,6 +1372,15 @@ export type RelayEventMap = ModuleEventMap & {
 	};
 
 	'trusted-source-first-authenticated': { sourceId: string; surface: SurfaceId };
+
+	/** The startup check could not bring the OIDC trusted source in line with the OIDC settings. */
+	'oidc-trusted-source-sync-failed': {
+		reason: OidcTrustedSourceSyncFailureReason;
+		/** A trusted source held the OIDC login before the check. `null` when it failed before the lookup. */
+		hadSource: boolean | null;
+		/** OIDC login is on in the saved settings. `null` when they cannot be read. */
+		loginEnabled: boolean | null;
+	};
 
 	// #endregion
 

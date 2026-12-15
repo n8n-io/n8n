@@ -79,6 +79,36 @@ export const TRUSTED_SOURCES_TELEMETRY = defineTelemetryEvents({
 				.describe('The surface the first authenticated request arrived on'),
 		}),
 	},
+	OIDC_TRUSTED_SOURCE_SYNC_FAILED: {
+		name: 'OIDC trusted source sync failed',
+		description:
+			'At startup, the instance could not bring the trusted source of the OIDC login in line with the saved OIDC settings. The check runs on each start of a main instance with OIDC configured, so a failure that persists reports again on each start. The login still reads the saved OIDC settings, so users can still sign in.',
+		properties: z.object({
+			reason: z
+				.enum([
+					'not_json_object',
+					'invalid_settings',
+					'secret_not_decryptable',
+					'not_valid_trusted_source',
+					'discovery_failed',
+					'write_failed',
+					'unexpected_error',
+				])
+				.describe(
+					'`not_json_object`, `invalid_settings`, `secret_not_decryptable`: the saved OIDC settings are corrupt. `not_valid_trusted_source`: the saved settings cannot be expressed as a trusted source. `discovery_failed`: the identity provider could not be reached to read its issuer. `write_failed`: the trusted source could not be written, for example because the issuer belongs to another source. `unexpected_error`: any other failure',
+				),
+			had_source: z
+				.boolean()
+				.nullable()
+				.describe(
+					'Whether a trusted source held the OIDC login before the check. When true and the settings are corrupt, that source is set to the error status. Null when the check failed before it looked for the source',
+				),
+			login_enabled: z
+				.boolean()
+				.nullable()
+				.describe('Whether OIDC login is on in the saved settings. Null when they cannot be read'),
+		}),
+	},
 	TRUSTED_SOURCE_BECAME_HEALTHY: {
 		name: 'Trusted source became healthy',
 		description:

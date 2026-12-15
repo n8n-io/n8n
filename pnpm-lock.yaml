@@ -5965,6 +5965,9 @@ importers:
       esbuild:
         specifier: ^0.28.1
         version: 0.28.1
+      fast-check:
+        specifier: 'catalog:'
+        version: 3.23.2
       form-data:
         specifier: 4.0.6
         version: 4.0.6
