@@ -14,6 +14,7 @@ import { STATUS_CODES } from 'node:http';
 import { Readable } from 'node:stream';
 
 import type { EvalLlmMockHandler, EvalMockHttpResponse } from './index';
+import { markSimulatedResponse } from './model-usage-context';
 
 // ---------------------------------------------------------------------------
 // Mock credentials
@@ -66,10 +67,16 @@ export function isSecretCredentialProperty(prop: INodeProperties): boolean {
 	return true;
 }
 
+// Config fields that hold a full address, where an empty value means "use the node's default".
+const URL_LIKE_NAME_PATTERNS = /url|host|endpoint|server/i;
+
+function toKebab(name: string): string {
+	return name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+}
+
 /** Format a property name into a descriptive placeholder, e.g. `secretAccessKey` → `<secret-access-key>`. */
 function toPlaceholder(name: string): string {
-	const kebab = name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
-	return `<${kebab}>`;
+	return `<${toKebab(name)}>`;
 }
 
 /**
@@ -94,6 +101,14 @@ export function buildEvalMockCredentials(properties: INodeProperties[]): Record<
 				typeof prop.default === 'string' && prop.default.trim() ? prop.default : '{}';
 		} else if (isSecretCredentialProperty(prop)) {
 			mockCredentials[prop.name] = toPlaceholder(prop.name);
+		} else if (
+			prop.type === 'string' &&
+			prop.default === '' &&
+			!URL_LIKE_NAME_PATTERNS.test(prop.name)
+		) {
+			// An empty identifier (an account SID, a subdomain) can go into a URL path or host, where n8n refuses
+			// an empty value before the request reaches the mock. Letters and hyphens only, so it is valid in both.
+			mockCredentials[prop.name] = `mock-${toKebab(prop.name)}`;
 		} else {
 			mockCredentials[prop.name] = prop.default ?? toPlaceholder(prop.name);
 		}
@@ -273,6 +288,8 @@ export async function callEvalMockHandler(
 ): Promise<unknown> {
 	const response = await handler(requestOptions, node);
 	if (!response) return undefined;
+	// Eval mocks and request guards both answer here. Their answer is not a model call.
+	markSimulatedResponse();
 
 	if (
 		response.statusCode >= 400 &&

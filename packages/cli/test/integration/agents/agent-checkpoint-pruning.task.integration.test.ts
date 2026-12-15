@@ -15,6 +15,7 @@ import { createAgent } from '@test-integration/db/agents';
 
 import { AgentCheckpointPruningTask } from '@/modules/agents/agent-checkpoint-pruning.task';
 import { AgentAttentionFlagEntity } from '@/modules/agents/entities/agent-attention-flag.entity';
+import { AgentBackgroundJob } from '@/modules/agents/entities/agent-background-job.entity';
 import { AgentCheckpoint } from '@/modules/agents/entities/agent-checkpoint.entity';
 import { AgentBackgroundJobService } from '@/modules/agents/background/agent-background-job.service';
 import { AgentBackgroundJobRepository } from '@/modules/agents/repositories/agent-background-job.repository';
@@ -136,7 +137,7 @@ describe('AgentCheckpointPruningTask', () => {
 			createdAt: stale,
 			updatedAt: stale,
 		});
-		await jobs.insert({
+		await Container.get(DataSource).getRepository(AgentBackgroundJob).insert({
 			id: uuid(),
 			kind: 'approval',
 			parentRunId: 'approval-run',
@@ -170,9 +171,9 @@ describe('AgentCheckpointPruningTask', () => {
 			expired: false,
 		});
 		expect(await checkpointRepository.findByRunId('other-run')).toMatchObject(PRUNED);
-		expect(await jobs.findWakeableUnconsumed('approval-thread')).toEqual([]);
-		expect(await jobs.findThreadsWithUnconsumedMail()).not.toContain('approval-thread');
-		await jobs.consumeApprovalJob('approval-execution');
+		expect(await jobs.findWakeableUnconsumed('approval-thread', {})).toEqual([]);
+		expect(await jobs.findThreadsWithUnconsumedMail({})).not.toContain('approval-thread');
+		await jobs.consumeApprovalJob('approval-execution', {});
 		await task.run(signal);
 		expect(await executions.findOneByOrFail({ id: execution.id })).toMatchObject({
 			status: 'error',
@@ -223,7 +224,7 @@ describe('AgentCheckpointPruningTask', () => {
 		const jobId = uuid();
 		const notifiedAt = new Date();
 		const jobs = Container.get(AgentBackgroundJobRepository);
-		await jobs.insert({
+		await Container.get(DataSource).getRepository(AgentBackgroundJob).insert({
 			id: jobId,
 			kind: 'subagent',
 			status: 'paused',
@@ -249,8 +250,8 @@ describe('AgentCheckpointPruningTask', () => {
 		// logged counts sum to the stale rows, so no run expired a row twice.
 		expect(await counts()).toEqual({ expired: 3000, open: 200 });
 		expect(expiredTotal()).toBe(3000);
-		expect(await jobs.findById(jobId)).toMatchObject({ status: 'failed', notifiedAt });
-		expect(await jobs.findRequestedPauses('paused-parent')).toEqual([]);
+		expect(await jobs.findById(jobId, {})).toMatchObject({ status: 'failed', notifiedAt });
+		expect(await jobs.findRequestedPauses('paused-parent', {})).toEqual([]);
 	});
 
 	// A second connection holds one side of the race open in a transaction, so the

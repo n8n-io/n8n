@@ -137,6 +137,9 @@ describe('collectStatus', () => {
 				health: 'healthy',
 				ports: [5441],
 				address: '127.0.0.1:5441',
+				shared: false,
+				database: null,
+				keyPrefixes: null,
 			},
 			{
 				name: 'redis',
@@ -144,6 +147,39 @@ describe('collectStatus', () => {
 				health: null,
 				ports: [6388],
 				address: '127.0.0.1:6388',
+				shared: false,
+				database: null,
+				keyPrefixes: null,
+			},
+		]);
+	});
+
+	it('should report the shared services with the database and key prefixes of the instance', async () => {
+		servicesStatusMock.mockReturnValue([{ name: 'redis', state: 'running', health: 'healthy' }]);
+		const env = makeEnv('sh', { db: 'postgres', queue: true, workers: 1, services: 'shared' });
+		const status = await collectStatus(env, newSupervisor(env));
+
+		expect(status.topology).toContain('services: shared');
+		expect(status.services).toEqual([
+			{
+				name: 'postgres',
+				state: 'stopped',
+				health: null,
+				ports: [5431],
+				address: '127.0.0.1:5431 · shared, database n8n_sh',
+				shared: true,
+				database: 'n8n_sh',
+				keyPrefixes: null,
+			},
+			{
+				name: 'redis',
+				state: 'running',
+				health: 'healthy',
+				ports: [6378],
+				address: '127.0.0.1:6378 · shared, key prefixes bull_sh, n8n_sh',
+				shared: true,
+				database: null,
+				keyPrefixes: ['bull_sh', 'n8n_sh'],
 			},
 		]);
 	});

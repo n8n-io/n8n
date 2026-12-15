@@ -1,6 +1,7 @@
 import type {
 	ActionsDeclaration,
 	CallerContext,
+	Continuation,
 	ItemSource,
 	SubExecutionResumeCause,
 	ExecutionMode,
@@ -77,6 +78,8 @@ export interface StepExecutionRequest {
 	 * answers the node's sub-execution call from it instead of asking for a sub-execution again.
 	 */
 	resume?: SubExecutionResumeCause;
+	/** Set when the step continues after a round of actions. */
+	continuation?: Continuation;
 }
 
 /**

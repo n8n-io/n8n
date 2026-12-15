@@ -95,6 +95,7 @@ import type {
 	McpClientInfo,
 	ToolDefinition,
 	ToolHandlerResult,
+	ToolShape,
 } from '../mcp.types';
 import { McpPreferencesNoteService } from '../mcp-preferences-note.service';
 import { createWorkflow } from './mock.utils';
@@ -1538,7 +1539,7 @@ describe('McpService', () => {
 			});
 
 			it('should pass the operation context to the tools the server registers', async () => {
-				const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+				const tools = new Map<string, ToolDefinition<ToolShape, ToolHandlerResult>>();
 				const createRegistrar = mcpService.createToolRegistrar.bind(mcpService);
 				vi.spyOn(mcpService, 'createToolRegistrar').mockImplementation((...args) => {
 					const register = createRegistrar(...args);
@@ -1596,7 +1597,7 @@ describe('McpService', () => {
 
 		describe('get_workflow_execution data size limit', () => {
 			const captureTools = () => {
-				const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+				const tools = new Map<string, ToolDefinition<ToolShape, ToolHandlerResult>>();
 				const createRegistrar = mcpService.createToolRegistrar.bind(mcpService);
 				vi.spyOn(mcpService, 'createToolRegistrar').mockImplementation((...args) => {
 					const register = createRegistrar(...args);
@@ -1838,7 +1839,7 @@ describe('McpService', () => {
 				mockInstance(WorkflowPublicationStatusService),
 			);
 
-			const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+			const tools = new Map<string, ToolDefinition<ToolShape, ToolHandlerResult>>();
 			const createRegistrar = service.createToolRegistrar.bind(service);
 			vi.spyOn(service, 'createToolRegistrar').mockImplementation((...args) => {
 				const register = createRegistrar(...args);
@@ -1913,7 +1914,7 @@ describe('McpService', () => {
 				mockInstance(WorkflowPublicationStatusService),
 			);
 
-			const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+			const tools = new Map<string, ToolDefinition<ToolShape, ToolHandlerResult>>();
 			const createRegistrar = service.createToolRegistrar.bind(service);
 			vi.spyOn(service, 'createToolRegistrar').mockImplementation((...args) => {
 				const register = createRegistrar(...args);

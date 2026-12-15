@@ -109,7 +109,7 @@ describe('Community packages (Public API)', () => {
 
 			expect(response.status).toBe(400);
 			expect(response.body).toStrictEqual({
-				message: "request/query Unrecognized key(s) in object: 'unknown'",
+				message: 'request/query Unrecognized key: "unknown"',
 			});
 		});
 

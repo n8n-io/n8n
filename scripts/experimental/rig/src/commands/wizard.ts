@@ -7,14 +7,23 @@ import {
 	type EngineMode,
 	type Language,
 	MAX_SLOT,
+	MAX_WEBHOOKS,
 	parseTopology,
+	requiredServices,
+	SHARED_SERVICES_NAME,
 	type TopologyInput,
 } from '../config/env-yaml';
 import { isPresetName, PRESETS, type PresetName } from '../config/presets';
 import { envPaths } from '../environment';
 import { defaultLicense, describeLicense, listLicenses } from '../licenses';
 import { addLicenseInteractively } from './license';
-import { launcherComponents, processComponents, runnerComponents } from '../topology/components';
+import {
+	launcherComponents,
+	MAIN_PORT_BASE,
+	processComponents,
+	runnerComponents,
+	slotPortOffset,
+} from '../topology/components';
 import { validateTopology } from '../topology/validate';
 import { ask, type Choice, confirm, intro, multiselect, note, outro, select } from '../ui/prompt';
 import { slotsInUse } from '../topology/slots';
@@ -55,8 +64,12 @@ async function customTopology(): Promise<Omit<TopologyInput, 'name'>> {
 					1,
 				),
 				workers: await select('Workers', counts(0, 4), 1),
+				webhooks: await select('Webhook processes', counts(0, MAX_WEBHOOKS), 0),
 			}
 		: {};
+
+	// Engine v2 does not support webhook processes.
+	if (scale.webhooks) return { db, queue, ...scale, ...(await runnerSetup()) };
 
 	// The in-process engine cannot share queue mode.
 	const engine = await select<EngineMode>('Engine v2', [
@@ -123,7 +136,7 @@ export function slotChoices(used: Map<number, string[]>): Array<Choice<number>> 
 		choices.push({
 			value: slot,
 			label: `Own ports (slot ${slot})`,
-			hint: `runs next to other environments, editor on port ${5678 + 1000 * slot}`,
+			hint: `runs next to other environments, editor on port ${MAIN_PORT_BASE + slotPortOffset(slot)}`,
 		});
 	}
 	return choices;
@@ -150,6 +163,8 @@ function freeName(base: string): string {
 
 function validateName(name: string): string | undefined {
 	if (!ENV_NAME_PATTERN.test(name)) return 'Use lowercase letters, digits, and dashes.';
+	if (name === SHARED_SERVICES_NAME)
+		return 'The shared services use this name. Choose another name.';
 	if (existsSync(envPaths(name).envYaml)) return `"${name}" exists. Choose another name.`;
 	return undefined;
 }
@@ -242,6 +257,22 @@ export async function wizard(
 		},
 	]);
 	if (mail) topology.mail = { provider: 'mailpit' };
+	topology.services = 'shared';
+	const containers = requiredServices(parseTopology({ name: 'wizard', ...topology }));
+	if (containers.includes('postgres') || containers.includes('redis')) {
+		topology.services = await select(
+			'Postgres and Redis',
+			[
+				{
+					value: 'shared',
+					label: 'Shared',
+					hint: 'one container each for all shared environments, a database per instance',
+				},
+				{ value: 'dedicated', label: 'Dedicated', hint: 'own containers for this environment' },
+			],
+			'shared',
+		);
+	}
 	const license =
 		options.license === undefined ? await licenseStep(topology.mains ?? 1) : options.license;
 	if (license) topology.license = license;

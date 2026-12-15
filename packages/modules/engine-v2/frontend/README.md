@@ -37,16 +37,13 @@ The module tells the editor if the open workflow can run on engine v2. Every ans
   canvas. Each finding's icon depends on its severity only, so a new reason code needs no icon.
 - `src/engineV2ReasonText.ts` gives the text of each reason:
   - `REASON_TEXT_KEYS` has an entry for every code of the package, so the typecheck fails when
-    the package adds a code. An entry is a `reason` key and a `fix` key in `en.json`, one pair
-    for each `kind` when a code has two meanings, or `null`. Codes with the same text share a
+    the package adds a code. An entry has a `reason` key and an optional `fix` key in `en.json`,
+    with separate keys for each `kind` when a code has two meanings. Codes with the same text share a
     key. A code about one node setting uses `unsupportedNodeSetting`, which puts the setting's
     name from `nodeSettings.<setting>.displayName` in the shared `nodeSetting` keys.
-  - A `null` code shows the English `message` of the package. Use `null` when the `message` holds
-    details that a fixed string can't, such as a second node or a count. The dialog then shows no
-    node name before the `message` when the `message` already names the node.
-  - When the package adds a code, add its entry, and its keys to `en.json` unless the entry is
-    `null`. When a package rule changes what its `message` says, change the string in the same
-    PR, or set the entry to `null`.
+  - Use static translations for known codes. The checker embeds counts and other node names in
+    English messages. The editor only shows these messages for unknown codes or kinds.
+  - The dialog shows identical findings once per node. It keeps different fixes and severities.
 - Tests replace the check with `mockEngineV2Compatibility` from
   `@n8n/frontend-module-engine-v2/__tests__/mocks`.
 
