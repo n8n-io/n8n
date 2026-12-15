@@ -1,6 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type { OperationContext, Transaction, TransactionRunner, WorkflowRepository } from '@n8n/db';
 import { WorkflowTriggerRegistrationRepository } from '@n8n/db';
+import { UserError } from '@n8n/errors';
 import type { DurableLeaseService } from '@n8n/backend-module-durable-leases';
 import { mock } from 'vitest-mock-extended';
 
@@ -70,6 +71,19 @@ describe('LeaseTriggerRegistrar', () => {
 			},
 		);
 
+		it('logs and resolves when the announcement rejects', async () => {
+			workflowRepository.findActiveVersionIds.mockResolvedValue(new Map([['wf', 'v1']]));
+			repository.upsertRegistrations.mockResolvedValue([row('wf', 'a')]);
+			leaseService.changed.mockRejectedValue(new Error('lease down'));
+
+			await expect(registrar.register('wf', [node('a', 't')])).resolves.toBeUndefined();
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.objectContaining({ error: expect.objectContaining({ message: 'lease down' }) }),
+			);
+		});
+
 		it('rejects and does not announce when the transaction rejects', async () => {
 			txRunner.run.mockRejectedValue(new Error('db down'));
 
@@ -80,13 +94,24 @@ describe('LeaseTriggerRegistrar', () => {
 	});
 
 	describe('deregister', () => {
-		it('resolves without announcing when no row was deleted', async () => {
+		it('announces every requested node once, even when its row is already gone', async () => {
 			repository.deleteRegistrations.mockResolvedValue([]);
 
-			await expect(registrar.deregister('wf', ['unknown'])).resolves.toBeUndefined();
+			await expect(registrar.deregister('wf', ['a', 'b', 'a'])).resolves.toBeUndefined();
 
-			expect(repository.deleteRegistrations).toHaveBeenCalledWith('wf', ['unknown'], ctx);
-			expect(leaseService.changed).not.toHaveBeenCalled();
+			expect(repository.deleteRegistrations).toHaveBeenCalledWith('wf', ['a', 'b', 'a'], ctx);
+			expect(leaseService.changed).toHaveBeenCalledWith('workflow-trigger', ['2:wf:a', '2:wf:b']);
+		});
+
+		it('rejects with an error that is not a user error when the announcement rejects', async () => {
+			repository.deleteRegistrations.mockResolvedValue([row('wf', 'a')]);
+			leaseService.changed.mockRejectedValue(new Error('lease down'));
+
+			const error = await registrar.deregister('wf', ['a']).catch((e: unknown) => e);
+
+			expect(error).toBeInstanceOf(Error);
+			expect(error).not.toBeInstanceOf(UserError);
+			expect((error as Error).cause).toEqual(new Error('lease down'));
 		});
 	});
 
@@ -125,17 +150,6 @@ describe('LeaseTriggerRegistrar', () => {
 
 			expect(leaseService.changed).toHaveBeenCalledWith('workflow-trigger', keys);
 			expect(committedAtAnnounce).toBe(true);
-		});
-
-		it('logs and resolves when the announcement rejects', async () => {
-			leaseService.changed.mockRejectedValue(new Error('lease down'));
-
-			await expect(run()).resolves.toBeUndefined();
-
-			expect(logger.warn).toHaveBeenCalledWith(
-				expect.any(String),
-				expect.objectContaining({ error: expect.objectContaining({ message: 'lease down' }) }),
-			);
 		});
 	});
 });
