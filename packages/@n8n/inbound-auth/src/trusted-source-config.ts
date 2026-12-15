@@ -122,9 +122,12 @@ export type TrustedSourceSurfaces = z.infer<typeof SurfacesSchema>;
  * node parameters use. `={{ $claims.email ?? $claims.upn }}` covers IdPs whose claims differ.
  */
 const claimSource = z.string().min(1);
-/** The binding key stays a plain claim name, so re-keying a source is a one-token, auditable change. */
+/**
+ * A plain claim name. The binding key uses one, so re-keying a source is a one-token, auditable
+ * change. The sub-identity uses one, so audit shows a value that the token holds.
+ */
 const claimName = claimSource.refine((value) => !value.startsWith('='), {
-	message: 'subject must be a claim name, not an expression',
+	message: 'must be a claim name, not an expression',
 });
 
 export const ClaimMappingSchema = z.object({
@@ -134,6 +137,8 @@ export const ClaimMappingSchema = z.object({
 	displayName: claimSource.default('name'),
 	clientId: claimSource.default('client_id'),
 	scopes: claimSource.default('scope'),
+	/** Tells the logins of one service account apart. The default is the token id. */
+	subIdentity: claimName.default('jti'),
 });
 export type ClaimMapping = z.infer<typeof ClaimMappingSchema>;
 
@@ -151,6 +156,8 @@ const IdentityV1Schema = z.object({
 	linkByEmail: z.enum(['off', 'verified-only', 'any']).default('verified-only'),
 	provision: z.object({ human: z.enum(['off', 'jit']).default('off') }).prefault({}),
 	roleMapping: RoleMappingSchema.prefault({}),
+	/** What to do with a service account token that has no usable sub-identity. */
+	missingSubIdentity: z.enum(['accept', 'refuse']).default('accept'),
 });
 export const IdentitySchema = IdentityV1Schema.extend({
 	provision: z.object({ person: z.enum(['off', 'jit']).default('off') }).prefault({}),

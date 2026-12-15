@@ -23,7 +23,7 @@ import AgentChatChip from './AgentChatChip.vue';
 import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggestedIcons.vue';
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
 import { useAgentWorkflowCallers } from '../composables/useAgentWorkflowCallers';
-import { describeSchedule, summarizeSchedule } from '../utils/scheduleBuilder';
+import { formatScheduleInterval } from '@/features/agents/utils/scheduleBuilder';
 import AgentTriggerListItem from './AgentTriggerListItem.vue';
 import type { AgentTriggerListItemAlert } from './AgentTriggerListItem.types';
 import type { AgentTriggerChannelItem } from './AgentTriggersList.types';
@@ -265,14 +265,15 @@ function workflowCallerDescription(workflowCaller: AgentCallerWorkflow) {
 		: i18n.baseText('agents.builder.triggers.workflow.unpublished');
 }
 
+const DEFAULT_SCHEDULE_NAME = 'New schedule';
+
 function scheduleTitle(task: AgentTaskRow) {
-	const summary = summarizeSchedule(task.cronExpression);
-	if (summary) {
-		return i18n.baseText(summary.key, {
-			interpolate: 'values' in summary ? summary.values : undefined,
-		});
+	const trimmedName = task.name.trim();
+	const defaultName = i18n.baseText('agents.builder.tasks.defaultName');
+	if (trimmedName && trimmedName !== defaultName && trimmedName !== DEFAULT_SCHEDULE_NAME) {
+		return trimmedName;
 	}
-	return describeSchedule(task.cronExpression) ?? task.name;
+	return formatScheduleInterval(task.cronExpression, i18n) ?? task.name;
 }
 
 /**

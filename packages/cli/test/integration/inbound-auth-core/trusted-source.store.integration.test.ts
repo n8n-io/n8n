@@ -226,6 +226,32 @@ describe('TrustedSourceStore (integration)', () => {
 			expect((await store.getById(row.id))?.name).toBe('Renamed');
 		});
 
+		it('reads a row that was stored before the sub-identity settings existed with their defaults', async () => {
+			// A setting that differs from its default, so that a reset of the block would show.
+			const { identity, ...document } = trustedSourceConfigSchemaFor('admin').parse({
+				...minimalConfig(),
+				version: 3,
+				identity: { linkByEmail: 'any' },
+			});
+			const {
+				missingSubIdentity: _missingSubIdentity,
+				claimMapping: { subIdentity: _subIdentity, ...claimMapping },
+				...settings
+			} = identity;
+			const row = await seedRow({
+				configVersion: 3,
+				config: await cipher.encryptV2({ ...document, identity: { ...settings, claimMapping } }),
+			});
+
+			const source = await loadSource(row.id);
+
+			expect(source.config.identity).toMatchObject({
+				linkByEmail: 'any',
+				missingSubIdentity: 'accept',
+				claimMapping: { subIdentity: 'jti' },
+			});
+		});
+
 		it('does not cache an issuer miss', async () => {
 			expect(await store.getByIssuer('https://late.example.com')).toBeUndefined();
 
@@ -656,6 +682,27 @@ describe('TrustedSourceStore (integration)', () => {
 				status: 'error',
 				lastError: 'x',
 			});
+		});
+
+		it('markError keeps the error over a run that was in flight and waits for the error retry', async () => {
+			const row = await seedRow({ status: 'healthy', lastCheckedAt: secondsAgo(2 * 3600) });
+			const source = await loadSource(row.id);
+			const token = await claim(source);
+
+			await store.markError(source, 'The stored settings are not valid');
+
+			expect(
+				await store.recordDiscovery(source, token, {
+					metadata,
+					status: 'healthy',
+					lastError: null,
+				}),
+			).toBe(false);
+			expect(await loadSource(row.id)).toMatchObject({
+				status: 'error',
+				lastError: 'The stored settings are not valid',
+			});
+			expect(await store.listDue(10)).toEqual([]);
 		});
 
 		it('reads unparseable metadata as null and still returns the source', async () => {

@@ -37,6 +37,9 @@ export class PromotionEnvironmentProjectRepository extends BaseRepository<Promot
 	 * the (projectId, direction) primary key, and the losers read the link that won.
 	 * A link held by another environment is a conflict; the same link again reports
 	 * `created: false`. Returns null when the environment or the project is gone.
+	 *
+	 * An environment links one project, and no index enforces it. Callers must hold the lock of
+	 * the environment and check that it links no other project before they call this.
 	 */
 	async linkProject(
 		projectId: string,

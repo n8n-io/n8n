@@ -37,7 +37,9 @@ const {
 	createSelfHealingChatHandoff,
 	createAppAssistantHandoff,
 	createMcpServerAssistantHandoff,
+	openSkill,
 } = vi.hoisted(() => ({
+	openSkill: vi.fn(),
 	openDocumentStores: new Map<string, { mergeSettings: ReturnType<typeof vi.fn> }>(),
 	offerToExposeAllWorkflows: vi.fn(),
 	createSelfHealingChatHandoff: vi.fn(),
@@ -45,6 +47,7 @@ const {
 	createMcpServerAssistantHandoff: vi.fn(),
 }));
 
+vi.mock('@/features/shared/skills/openSkill', () => ({ openSkill }));
 vi.mock('@/features/ai/instanceAi/composables/useSelfHealingChatHandoff', () => ({
 	useSelfHealingChatHandoff: createSelfHealingChatHandoff,
 }));
@@ -561,6 +564,31 @@ describe('registerShellCapabilities', () => {
 				name: AGENT_SKILL_MODAL_KEY,
 				data: expect.objectContaining({ projectId: 'project-1', pickerTarget: 'mcp_server' }),
 			});
+		});
+	});
+
+	describe('skillViewer', () => {
+		it('opens the skill and gives the result of the editor', async () => {
+			registerShellCapabilities();
+			openSkill.mockResolvedValue(true);
+
+			const opened = await capabilityRegistry
+				.use(capabilities.skillViewer)
+				.open({ skillId: 'skill-1' });
+
+			expect(opened).toBe(true);
+			expect(openSkill).toHaveBeenCalledWith({ skillId: 'skill-1' });
+		});
+
+		it('resolves false when the editor fails, so the caller can show its fallback', async () => {
+			registerShellCapabilities();
+			openSkill.mockRejectedValue(new Error('The editor did not load'));
+
+			const opened = await capabilityRegistry
+				.use(capabilities.skillViewer)
+				.open({ skillId: 'skill-1' });
+
+			expect(opened).toBe(false);
 		});
 	});
 

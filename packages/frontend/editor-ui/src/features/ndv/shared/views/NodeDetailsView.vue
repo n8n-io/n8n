@@ -55,7 +55,10 @@ import OutputPanel from '../../panel/components/OutputPanel.vue';
 import PanelDragButton from '../../panel/components/PanelDragButton.vue';
 import TriggerPanel from '../../panel/components/TriggerPanel.vue';
 import { useCanvasOnlyExternalLinks } from '@/app/composables/useCanvasOnlyExternalLinks';
-import { useNodeTypeRestriction } from '@n8n/frontend-module-type-availability-policies';
+import {
+	useNodeTypeRestriction,
+	useTypeAvailabilityPoliciesStore,
+} from '@n8n/frontend-module-type-availability-policies';
 import { useTelemetryContext } from '@/app/composables/useTelemetryContext';
 import { nodeViewEventBus } from '@/app/event-bus';
 import { N8nResizeWrapper } from '@n8n/design-system';
@@ -86,6 +89,7 @@ const externalHooks = useExternalHooks();
 const nodeHelpers = useNodeHelpers();
 const activeNode = computed(() => ndvStore.value.activeNode);
 const { isRestricted } = useNodeTypeRestriction(() => activeNode.value?.type);
+const typeAvailabilityPoliciesStore = useTypeAvailabilityPoliciesStore();
 const pinnedData = usePinnedData(activeNode);
 
 // The AI Agent node's NDV data facade (referenced summary + inline editing).
@@ -642,6 +646,16 @@ const handleChangeDisplayMode = (pane: NodePanelType, mode: IRunDataDisplayMode)
 };
 
 //watchers
+watch(
+	() => activeNode.value?.type,
+	(type) => {
+		if (type && !typeAvailabilityPoliciesStore.isLoading) {
+			void typeAvailabilityPoliciesStore.reload();
+		}
+	},
+	{ immediate: true },
+);
+
 watch(
 	activeNode,
 	(node, oldNode) => {

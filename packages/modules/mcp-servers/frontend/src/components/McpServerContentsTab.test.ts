@@ -13,6 +13,7 @@ import {
 	capabilityRegistry,
 	componentRegistry,
 	type SkillPicker,
+	type SkillViewer,
 	type SlotToolConnectionItem,
 	type TypeDescriptions,
 } from '@n8n/frontend-module-sdk';
@@ -2433,6 +2434,101 @@ describe('McpServerContentsTab', () => {
 			const workflowsRow = await findByTestId('mcp-server-row-workflows');
 			expect(workflowsRow).toHaveTextContent('get_campaign_numbers');
 			expect(workflowsRow).not.toHaveTextContent('Brand voice');
+		});
+
+		describe('with the skill editor of the shell', () => {
+			const skillViewer = { open: vi.fn<SkillViewer['open']>() };
+
+			beforeEach(() => {
+				skillViewer.open.mockReset();
+				capabilityRegistry.provide(capabilities.skillViewer, skillViewer);
+			});
+
+			it('opens a skill in the shared skill editor and not in the dialog', async () => {
+				skillViewer.open.mockResolvedValue(true);
+				api.getMcpServer.mockResolvedValue(server([brandVoice]));
+				const { findByTestId, queryByTestId } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Brand voice'));
+
+				await waitFor(() => expect(skillViewer.open).toHaveBeenCalledTimes(1));
+				const [options] = skillViewer.open.mock.calls[0];
+				expect(options.skillId).toBe('skill-1');
+				expect(options.removeLabel).toBe('Remove');
+				expect(queryByTestId('mcp-skill-dialog')).not.toBeInTheDocument();
+				expect(api.getToolDetail).not.toHaveBeenCalled();
+			});
+
+			it('removes the skill from the server when the editor asks for it', async () => {
+				skillViewer.open.mockResolvedValue(true);
+				api.getMcpServer.mockResolvedValue(server([brandVoice]));
+				const { findByTestId } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Brand voice'));
+				await waitFor(() => expect(skillViewer.open).toHaveBeenCalledTimes(1));
+				await skillViewer.open.mock.calls[0][0].onRemove?.();
+
+				expect(api.removeTool).toHaveBeenCalledWith(
+					expect.anything(),
+					PROJECT_ID,
+					SERVER_ID,
+					brandVoice.id,
+				);
+			});
+
+			it('gives no remove action to a user who cannot change the server', async () => {
+				permissions.canUpdate = false;
+				skillViewer.open.mockResolvedValue(true);
+				api.getMcpServer.mockResolvedValue(server([brandVoice]));
+				const { findByTestId } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Brand voice'));
+
+				await waitFor(() => expect(skillViewer.open).toHaveBeenCalledTimes(1));
+				expect(skillViewer.open.mock.calls[0][0].onRemove).toBeUndefined();
+			});
+
+			it('cancels the open when the user leaves the tab before the skill loads', async () => {
+				skillViewer.open.mockResolvedValue(true);
+				api.getMcpServer.mockResolvedValue(server([brandVoice]));
+				const { findByTestId, unmount } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Brand voice'));
+				await waitFor(() => expect(skillViewer.open).toHaveBeenCalledTimes(1));
+				const { signal } = skillViewer.open.mock.calls[0][0];
+				expect(signal?.aborted).toBe(false);
+
+				unmount();
+
+				expect(signal?.aborted).toBe(true);
+			});
+
+			it('opens the dialog when the editor cannot load the skill', async () => {
+				skillViewer.open.mockResolvedValue(false);
+				api.getMcpServer.mockResolvedValue(server([brandVoice]));
+				api.getToolDetail.mockResolvedValue(skillDetail());
+				const { findByTestId } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Brand voice'));
+
+				expect(await findByTestId('mcp-skill-dialog')).toBeInTheDocument();
+			});
+
+			it('opens a broken skill in the dialog, so the user can remove it', async () => {
+				api.getMcpServer.mockResolvedValue(server([gone]));
+				const { findByTestId } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Old rules'));
+
+				expect(await findByTestId('mcp-skill-dialog')).toBeInTheDocument();
+				expect(skillViewer.open).not.toHaveBeenCalled();
+			});
 		});
 
 		it('opens the read-only dialog of a skill with its text, files, and a link to the skill', async () => {

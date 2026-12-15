@@ -172,6 +172,36 @@ export function findIssue(context: ServiceContext, ref: string): StoredRecord | 
 	return id === undefined ? undefined : context.store.get(KIND.issue, id);
 }
 
+/**
+ * A label by ID, or by name: a label of the team wins over a label of the workspace, as in the
+ * reference Gym. `assignable` leaves out a label group, which an issue cannot carry.
+ */
+export function findLabelId(
+	context: ServiceContext,
+	teamId: unknown,
+	ref: string,
+	assignable: boolean,
+): string | undefined {
+	if (!ref) return undefined;
+	let found: StoredRecord | undefined;
+	const labels = context.store.list(KIND.label);
+	for (let at = labels.length - 1; at >= 0; at--) {
+		const label = labels[at];
+		if (str(label.archivedAt)) continue;
+		if (label.id === ref) {
+			found = label;
+			break;
+		}
+		if (str(label.name).toLowerCase() !== ref.toLowerCase()) continue;
+		const ownTeam = str(label.teamId) !== '' && label.teamId === teamId;
+		if (!ownTeam && (str(label.teamId) !== '' || found)) continue;
+		found = label;
+		if (ownTeam) break;
+	}
+	if (!found || (assignable && found.isGroup === true)) return undefined;
+	return str(found.id);
+}
+
 export function viewer(context: ServiceContext): StoredRecord | undefined {
 	return context.store.get(KIND.user, VIEWER_ID);
 }
