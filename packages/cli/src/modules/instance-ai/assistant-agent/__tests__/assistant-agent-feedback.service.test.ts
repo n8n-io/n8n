@@ -7,6 +7,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 
+import type { AssistantUsageService } from '../../assistant-usage/assistant-usage.service';
 import type { AssistantTurnEnvironmentFactory } from '../../turn-setup/assistant-turn-environment.factory';
 import { AssistantAgentFeedbackService } from '../assistant-agent-feedback.service';
 import { ASSISTANT_AGENT_ID } from '../assistant-turn-options';
@@ -25,7 +26,8 @@ describe('AssistantAgentFeedbackService', () => {
 	const proxyConfig = mock<ServiceProxyConfig>();
 	const log = mock<Logger>();
 	log.scoped.mockReturnValue(log);
-	const service = new AssistantAgentFeedbackService(log, turnEvents, turnEnvironment);
+	const usageService = mock<AssistantUsageService>();
+	const service = new AssistantAgentFeedbackService(log, turnEvents, turnEnvironment, usageService);
 
 	const request = (rating: 'up' | 'down') =>
 		new AssistantAgentFeedbackRequestDto({ executionId: 'exec-1', rating });
@@ -103,12 +105,21 @@ describe('AssistantAgentFeedbackService', () => {
 		expect(first[0].feedbackId).toBe(second[0].feedbackId);
 	});
 
-	it('skips a turn without a trace', async () => {
+	it('skips the send for a turn without a trace, but records the rating', async () => {
 		turnEvents.readHostEvent.mockResolvedValue(undefined);
 
 		await expect(service.submit(user, THREAD_ID, request('up'))).resolves.toBeUndefined();
 
 		expect(submitLangsmithUserFeedback).not.toHaveBeenCalled();
+		expect(usageService.recordThreadAction).toHaveBeenCalledWith(
+			{ userId: 'user-1', threadId: THREAD_ID },
+			{
+				type: 'response-rated',
+				resourceType: 'agent-execution',
+				resourceId: 'exec-1',
+				data: { rating: 'up' },
+			},
+		);
 	});
 
 	it('rejects a thread that the user cannot use', async () => {
@@ -116,6 +127,7 @@ describe('AssistantAgentFeedbackService', () => {
 
 		await expect(service.submit(user, THREAD_ID, request('up'))).rejects.toThrow(NotFoundError);
 		expect(submitLangsmithUserFeedback).not.toHaveBeenCalled();
+		expect(usageService.recordThreadAction).not.toHaveBeenCalled();
 	});
 
 	it('logs a failed send and does not throw', async () => {

@@ -1,4 +1,4 @@
-import type { AgentFileDto } from '@n8n/api-types';
+import type { AgentFileDto, KnowledgeFileContentDto } from '@n8n/api-types';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 
@@ -30,6 +30,19 @@ export const uploadAgentFiles = async (
 		'POST',
 		`/projects/${projectId}/agents/v2/${agentId}/files`,
 		formData,
+	);
+};
+
+export const getAgentFileContent = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	fileId: string,
+): Promise<KnowledgeFileContentDto> => {
+	return await makeRestApiRequest<KnowledgeFileContentDto>(
+		context,
+		'GET',
+		`/projects/${projectId}/agents/v2/${agentId}/files/${fileId}/content`,
 	);
 };
 

@@ -35,7 +35,7 @@ const questionsConfirmSchema = z.object({
 });
 
 /** Map of credential type → credential ID (e.g. `{ slackApi: 'cred-1', githubApi: 'cred-2' }`). */
-const credentialIdByTypeSchema = z.record(z.string());
+const credentialIdByTypeSchema = z.record(z.string(), z.string());
 
 const credentialSelectionConfirmSchema = z.object({
 	kind: z.literal('credentialSelection'),
@@ -73,9 +73,9 @@ const resourceDecisionConfirmSchema = z.object({
 });
 
 /** Per-node credential map: `Record<nodeName, Record<credentialType, credentialId>>`. */
-const nodeCredentialsRecord = z.record(credentialIdByTypeSchema).optional();
+const nodeCredentialsRecord = z.record(z.string(), credentialIdByTypeSchema).optional();
 /** Per-node parameter map: `Record<nodeName, Record<paramName, value>>`. */
-const nodeParametersRecord = z.record(z.record(z.unknown())).optional();
+const nodeParametersRecord = z.record(z.string(), z.record(z.string(), z.unknown())).optional();
 
 /** Workflow-setup wizard: apply the chosen credentials/parameters. Approval is implied;
  *  the service maps this to `action: 'apply'` for the setup resume schema. */
@@ -86,15 +86,6 @@ const setupWorkflowApplyConfirmSchema = z.object({
 	/** Nodes whose cards the user actively skipped in this panel. Without this the backend
 	 *  can only see that they're still unconfigured, which reads as "ask again". */
 	skippedNodes: z.array(z.string()).optional(),
-});
-
-/** Workflow-setup wizard: run a test-trigger against a specific node. Approval is implied;
- *  the service maps this to `action: 'test-trigger'` for the setup resume schema. */
-const setupWorkflowTestTriggerConfirmSchema = z.object({
-	kind: z.literal('setupWorkflowTestTrigger'),
-	testTriggerNode: z.string(),
-	nodeCredentials: nodeCredentialsRecord,
-	nodeParameters: nodeParametersRecord,
 });
 
 const mcpConnectConfirmSchema = mcpConnectResumeSchema.extend({
@@ -115,7 +106,6 @@ export const InstanceAiConfirmRequestDto = z.discriminatedUnion('kind', [
 	domainAccessDenySchema,
 	resourceDecisionConfirmSchema,
 	setupWorkflowApplyConfirmSchema,
-	setupWorkflowTestTriggerConfirmSchema,
 	mcpConnectConfirmSchema,
 	appBlueprintConfirmSchema,
 ]);

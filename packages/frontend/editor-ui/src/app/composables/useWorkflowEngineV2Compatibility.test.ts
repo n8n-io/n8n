@@ -17,10 +17,10 @@ import { useWorkflowEngineV2Compatibility } from './useWorkflowEngineV2Compatibi
 const INCOMPATIBLE_TYPE = 'n8n-nodes-base.incompatible';
 
 const reason: EngineCompatibilityReason = {
-	code: 'ERROR_WORKFLOW',
+	code: 'END_USER_CREDENTIALS',
 	kind: 'temporary',
 	severity: 'blocking',
-	message: 'Engine v2 does not run an error workflow yet.',
+	message: 'Engine v2 does not support end-user credentials yet.',
 };
 
 function createDocument(id: string, engineType: 'v1' | 'v2' = 'v2') {

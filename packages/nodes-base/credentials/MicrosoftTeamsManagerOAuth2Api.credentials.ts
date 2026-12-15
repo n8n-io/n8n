@@ -3,36 +3,16 @@ import type { Icon, ICredentialType, INodeProperties } from 'n8n-workflow';
 const GRAPH = 'https://graph.microsoft.com';
 
 /**
- * `Application.ReadWrite.All` registers the customer's Entra app, and
- * `AppCatalog.ReadWrite.All` publishes the Teams app straight to the
- * organisation's catalogue. Both are admin-consent-only, so one tenant admin
- * approves n8n once and every later sign-in is prompt-free. `AppCatalog.Submit`
- * is what a user without the Teams administrator role falls back to, for the
- * submission itself.
+ * `.default` asks for every permission on the app registration, so a first
+ * consent covers Azure as well as Graph. Azure is not named here: n8n redeems
+ * the code without a scope, which fails for a grant that spans two resources.
+ * `TeamsManagerTokenService` mints the Azure token from the refresh token.
  *
- * Nothing here reads or writes anyone's installed apps: the package is
- * uploaded in the Teams client and n8n never looks for it afterwards.
- *
- * **Graph only, deliberately.** Entra accepts several resources in the
- * `/authorize` scope, but a code is redeemed for one resource at a time and n8n
- * sends no scope on the redemption, so a grant spanning Graph and Azure leaves
- * the redemption ambiguous and Entra answers `invalid_request`.
- *
- * Azure access does not need to be named here. It is listed on the app
- * registration and covered by the same admin consent, and a refresh token is
- * bound to the user and the client rather than to a resource — so
- * `TeamsManagerTokenService` mints the Azure token from it, naming that one
- * resource explicitly. The user still signs in once.
+ * Entra grants only what the registration lists, so an operator's own app must
+ * list every scope in `RESOURCE_SCOPES` plus Azure Service Management
+ * `user_impersonation`.
  */
-const scopes = [
-	'openid',
-	'profile',
-	'offline_access',
-	`${GRAPH}/User.Read`,
-	`${GRAPH}/Application.ReadWrite.All`,
-	`${GRAPH}/AppCatalog.ReadWrite.All`,
-	`${GRAPH}/AppCatalog.Submit`,
-];
+const scopes = ['openid', 'profile', 'offline_access', `${GRAPH}/.default`];
 
 export class MicrosoftTeamsManagerOAuth2Api implements ICredentialType {
 	name = 'microsoftTeamsManagerOAuth2Api';

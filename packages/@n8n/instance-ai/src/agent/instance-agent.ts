@@ -7,6 +7,7 @@ import {
 } from '@n8n/agents';
 import { SPLIT_BUILDER_TOOLS } from '@n8n/api-types';
 
+import { applyAgentOutputLimit } from './apply-agent-output-limit';
 import { applyAgentThinking } from './apply-agent-thinking';
 import {
 	addSafeMcpTools,
@@ -222,6 +223,13 @@ export async function createInstanceAgent(
 			conversationHistoryEnabled: Boolean(context.conversationHistoryService),
 			preferenceSavingEnabled: Boolean(context.aiPreferenceService),
 			skillManagementEnabled: Boolean(context.skillService),
+			customMcpServersEnabled: Boolean(context.customMcpServerService),
+			mcpRegistryEnabled:
+				orchestratorDomainTools.has(DOMAIN_TOOL_IDS.MCP_SERVERS) &&
+				allOrchestratorTools.has(DOMAIN_TOOL_IDS.MCP_SERVERS),
+			agentArchiveEnabled:
+				orchestratorDomainTools.has(DOMAIN_TOOL_IDS.ARCHIVE_AGENT) &&
+				allOrchestratorTools.has(DOMAIN_TOOL_IDS.ARCHIVE_AGENT),
 			// The host only sets `startCloudBrowserTask` when the cloud browser is enabled for the instance.
 			cloudBrowserEnabled: Boolean(orchestrationContext?.startCloudBrowserTask),
 			setupPanelEnabled: isSetupPanelEnabled(context),
@@ -236,6 +244,7 @@ export async function createInstanceAgent(
 				orchestrationContext?.workspace && orchestrationContext.workspaceRoot
 					? orchestrationContext.workspaceRoot
 					: undefined,
+			sandboxNetworkAccessDisabled: orchestrationContext?.sandboxNetworkAccessDisabled,
 		},
 	);
 
@@ -269,6 +278,7 @@ export async function createInstanceAgent(
 	if (options.thinkingEnabled !== false) {
 		applyAgentThinking(agent, modelId);
 	}
+	applyAgentOutputLimit(agent, modelId, options.maxOutputTokens);
 	if (hasDeferrableTools) {
 		// Tool catalog mode keeps the toolset fixed for the whole run, so the prompt cache
 		// survives, and a deferred tool costs one call_tool call instead of a load step.

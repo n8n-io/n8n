@@ -21,6 +21,7 @@ import {
 type FolderBreadcrumbAction = UserAction<IUser> & {
 	children?: FolderBreadcrumbAction[];
 	tooltip?: string;
+	suppressCloseAutoFocus?: boolean;
 };
 
 type MenuItemData = {
@@ -101,6 +102,7 @@ function toMenuItem(action: FolderBreadcrumbAction): DropdownMenuItemProps<strin
 		disabled: action.disabled,
 		children: action.children?.map(toMenuItem),
 		data: action.tooltip ? { tooltip: action.tooltip } : undefined,
+		suppressCloseAutoFocus: action.suppressCloseAutoFocus,
 	};
 }
 
@@ -267,14 +269,13 @@ onBeforeUnmount(() => {
 		<N8nDropdownMenu
 			v-if="menuItems.length"
 			:items="menuItems"
-			content-test-id="action-toggle-dropdown"
 			placement="bottom-end"
 			:extra-popper-class="$style['actions-menu-dropdown']"
 			@select="onAction"
 		>
 			<template #trigger>
 				<N8nIconButton
-					:class="['action-toggle', $style['actions-menu']]"
+					:class="$style['actions-menu']"
 					variant="ghost"
 					icon="ellipsis-12"
 					size="small"

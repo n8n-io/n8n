@@ -2,22 +2,33 @@ import {
 	MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
 	type KnowledgeCollectionFileDto,
 	type KnowledgeCollectionFileListResponse,
+	type KnowledgeFileContentDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { isUniqueConstraintError, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { formatMbOrGb } from '@n8n/utils/number/bytes';
 
 import type { KnowledgeFile } from '../entities';
-import { KnowledgeFileStore } from '../files/knowledge-file-store';
+import {
+	KnowledgeFileStore,
+	type KnowledgeFileStorageReference,
+} from '../files/knowledge-file-store';
 import { KnowledgeFileService } from '../files/knowledge-file.service';
 import { KnowledgeUploadError } from '../files/knowledge-upload.error';
 import { cleanupUploadedTempFiles } from '../files/knowledge-upload.middleware';
-import { toKnowledgeCollectionFileDto, toKnowledgeContentFileName } from '../files/storage-naming';
+import {
+	toKnowledgeCollectionFileDto,
+	toKnowledgeContentFileName,
+	tryKnowledgeContentFileName,
+} from '../files/storage-naming';
 import { KnowledgeConfig } from '../knowledge.config';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
+import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
+import { KnowledgeProjectDeletionRepository } from '../repositories/knowledge-project-deletion.repository';
 import {
 	KnowledgeCollectionCatalogService,
 	type KnowledgeCollectionRef,
@@ -29,7 +40,13 @@ import {
  */
 const MAX_FILE_SIZE_BYTES = MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES;
 
-/** Upload, listing and deletion of the files of a knowledge collection. */
+/** A stored collection file with the telemetry hash of its original bytes. */
+export interface KnowledgeCollectionFileUploadResult {
+	file: KnowledgeCollectionFileDto;
+	contentHash?: string;
+}
+
+/** Upload, listing, reading and deletion of the files of a knowledge collection. */
 @Service()
 export class KnowledgeCollectionFileService {
 	private readonly logger: Logger;
@@ -40,6 +57,8 @@ export class KnowledgeCollectionFileService {
 		private readonly fileStore: KnowledgeFileStore,
 		private readonly knowledgeFileService: KnowledgeFileService,
 		private readonly config: KnowledgeConfig,
+		private readonly projectDeletionRepository: KnowledgeProjectDeletionRepository,
+		private readonly collectionRepository: KnowledgeCollectionRepository,
 		logger: Logger,
 	) {
 		this.logger = logger.scoped('knowledge');
@@ -68,27 +87,100 @@ export class KnowledgeCollectionFileService {
 	}: KnowledgeCollectionRef & {
 		user: User;
 		files: Express.Multer.File[];
-	}): Promise<KnowledgeCollectionFileDto[]> {
+	}): Promise<KnowledgeCollectionFileUploadResult[]> {
 		try {
 			await this.catalogService.getInProject(user, { projectId, collectionId }, 'agent:update');
 			this.knowledgeFileService.validateUploadMetadata(files);
 			this.validateFileSizes(files);
-			await this.validateUploadBatch({ collectionId, files });
+			const existingFiles = await this.fileRepository.findByCollectionId(collectionId, {});
+			this.validateUploadBatch({ existingFiles, files });
 
 			const uploadedFiles: KnowledgeFile[] = [];
+			const results: KnowledgeCollectionFileUploadResult[] = [];
 			try {
 				for (const file of files) {
-					uploadedFiles.push(await this.storeFile({ user, collectionId, file }));
+					const contentHash = await this.knowledgeFileService.hashUploadedFileForTelemetry(file);
+					const stored = await this.storeFile({ user, projectId, collectionId, file });
+					uploadedFiles.push(stored);
+					results.push({ file: toKnowledgeCollectionFileDto(stored), contentHash });
 				}
 			} catch (error) {
 				await this.cleanupFailedUploadBatch(uploadedFiles);
 				throw error;
 			}
 
-			return uploadedFiles.map(toKnowledgeCollectionFileDto);
+			return results;
 		} finally {
 			await cleanupUploadedTempFiles(files);
 		}
+	}
+
+	/**
+	 * Swaps a file of the collection for the uploaded file. The new file gets a
+	 * new id, so the sandbox mirrors copy it on the next search.
+	 * Removes the multer temp file it was given, also when the upload is rejected.
+	 */
+	async replaceFile({
+		user,
+		projectId,
+		collectionId,
+		fileId,
+		file,
+	}: KnowledgeCollectionRef & {
+		user: User;
+		fileId: string;
+		file: Express.Multer.File;
+	}): Promise<KnowledgeCollectionFileUploadResult> {
+		try {
+			await this.catalogService.getInProject(user, { projectId, collectionId }, 'agent:update');
+			this.knowledgeFileService.validateUploadMetadata([file]);
+			this.validateFileSizes([file]);
+
+			const replacedFile = await this.fileRepository.findByIdAndCollectionId(
+				{ fileId, collectionId },
+				{},
+			);
+			if (!replacedFile) {
+				throw new NotFoundError('Knowledge file not found');
+			}
+			// Agents find a file by its stored name, so a replace must keep it.
+			if (
+				toKnowledgeContentFileName(file.originalname) !==
+				toKnowledgeContentFileName(replacedFile.name)
+			) {
+				throw new BadRequestError(
+					`"${file.originalname}" can't replace "${replacedFile.name}". A file can replace only a file with the same name.`,
+				);
+			}
+			// The replaced file counts for neither the size nor the name check.
+			const existingFiles = (await this.fileRepository.findByCollectionId(collectionId, {})).filter(
+				({ id }) => id !== fileId,
+			);
+			this.validateUploadBatch({ existingFiles, files: [file] });
+
+			const contentHash = await this.knowledgeFileService.hashUploadedFileForTelemetry(file);
+			const stored = await this.storeFile({ user, projectId, collectionId, file, replacedFile });
+
+			return { file: toKnowledgeCollectionFileDto(stored), contentHash };
+		} finally {
+			await cleanupUploadedTempFiles([file]);
+		}
+	}
+
+	async readFileContent({
+		user,
+		projectId,
+		collectionId,
+		fileId,
+	}: KnowledgeCollectionRef & { user: User; fileId: string }): Promise<KnowledgeFileContentDto> {
+		await this.catalogService.getInProject(user, { projectId, collectionId }, 'agent:read');
+
+		const file = await this.fileRepository.findByIdAndCollectionId({ fileId, collectionId }, {});
+		if (!file) {
+			throw new NotFoundError('Knowledge file not found');
+		}
+
+		return await this.knowledgeFileService.readStoredContent(file);
 	}
 
 	/** Does nothing when the collection has no file with this id. */
@@ -106,15 +198,7 @@ export class KnowledgeCollectionFileService {
 		}
 
 		await this.fileRepository.deleteByIdAndCollectionId({ fileId, collectionId }, {});
-		await this.fileStore
-			.delete([{ storedAt: file.storedAt, storageKey: file.storageKey }])
-			.catch((error) => {
-				this.logger.warn('Failed to delete knowledge collection file blob', {
-					collectionId,
-					fileId: file.id,
-					error: getErrorMessage(error),
-				});
-			});
+		await this.deleteBlob(file, { collectionId, fileId: file.id });
 	}
 
 	/** Rejects a file above the fixed limit. The configured file size limit has no upper bound. */
@@ -136,15 +220,13 @@ export class KnowledgeCollectionFileService {
 	 * names: a PDF is stored as text, so `a.pdf` and `a.txt` cannot both be in one
 	 * collection.
 	 */
-	private async validateUploadBatch({
-		collectionId,
+	private validateUploadBatch({
+		existingFiles,
 		files,
 	}: {
-		collectionId: string;
+		existingFiles: KnowledgeFile[];
 		files: Express.Multer.File[];
 	}) {
-		const existingFiles = await this.fileRepository.findByCollectionId(collectionId, {});
-
 		const existingTotalSizeBytes = existingFiles.reduce(
 			(total, file) => total + file.fileSizeBytes,
 			0,
@@ -170,15 +252,25 @@ export class KnowledgeCollectionFileService {
 		}
 	}
 
-	/** Stores the bytes of the file, then its row. */
+	/**
+	 * Stores the bytes of the file, then its row. The row goes in only while the
+	 * project is not being deleted, so a project delete never misses a file.
+	 * The row of the replaced file goes in the same transaction, because the unique
+	 * index refuses the new row while the old one has the same name. Its bytes go
+	 * after the commit, so a failed replace keeps the old file readable.
+	 */
 	private async storeFile({
 		user,
+		projectId,
 		collectionId,
 		file,
+		replacedFile,
 	}: {
 		user: User;
+		projectId: string;
 		collectionId: string;
 		file: Express.Multer.File;
+		replacedFile?: KnowledgeFile;
 	}): Promise<KnowledgeFile> {
 		const fileId = generateNanoId();
 		const content = await this.knowledgeFileService.prepareUploadContent(file);
@@ -188,47 +280,88 @@ export class KnowledgeCollectionFileService {
 			mimeType: file.mimetype,
 		});
 
+		let stored: KnowledgeFile;
 		try {
-			return await this.fileRepository.saveUploadedFile(
-				{
-					id: fileId,
-					knowledgeCollectionId: collectionId,
-					name: file.originalname,
-					storedAt: storageReference.storedAt,
-					storageKey: storageReference.storageKey,
-					mimeType: file.mimetype,
-					fileSizeBytes: file.size,
-					createdById: user.id,
+			stored = await this.projectDeletionRepository.withWritableProject(
+				projectId,
+				async (ctx) => {
+					// The fence covers only this project. A move that commits after the check
+					// in `uploadFiles` would put the file in a project that this upload did not fence.
+					if (
+						!(await this.collectionRepository.lockSharedInProject(collectionId, projectId, ctx))
+					) {
+						throw new NotFoundError('Knowledge collection not found');
+					}
+
+					// A row that a concurrent delete removed is not an error: the upload then adds
+					// the file, as the editor does when a replace answers not found.
+					if (replacedFile) {
+						await this.fileRepository.deleteByIdAndCollectionId(
+							{ fileId: replacedFile.id, collectionId },
+							ctx,
+						);
+					}
+
+					// The unique index compares the raw names, so `a.pdf` and `a.txt` from two
+					// requests that passed the first check both get in. The lock makes this check final.
+					const contentFileName = toKnowledgeContentFileName(file.originalname);
+					const collectionFiles = await this.fileRepository.findByCollectionId(collectionId, ctx);
+					if (
+						collectionFiles.some(
+							({ name }) => tryKnowledgeContentFileName(name) === contentFileName,
+						)
+					) {
+						throw this.duplicateFileNameError(file.originalname);
+					}
+
+					return await this.fileRepository.saveUploadedFile(
+						{
+							id: fileId,
+							knowledgeCollectionId: collectionId,
+							name: file.originalname,
+							storedAt: storageReference.storedAt,
+							storageKey: storageReference.storageKey,
+							mimeType: file.mimetype,
+							fileSizeBytes: file.size,
+							createdById: user.id,
+						},
+						ctx,
+					);
 				},
 				{},
 			);
 		} catch (error) {
-			await this.fileStore.delete([storageReference]).catch((deleteError) => {
-				this.logger.warn('Failed to delete knowledge collection file blob', {
-					collectionId,
-					fileId,
-					error: getErrorMessage(deleteError),
-				});
-			});
+			await this.deleteBlob(storageReference, { collectionId, fileId });
 			// The unique index decides when two uploads with the same name run together.
 			if (isUniqueConstraintError(error)) {
 				throw this.duplicateFileNameError(file.originalname);
 			}
 			throw error;
 		}
+
+		if (replacedFile) {
+			await this.deleteBlob(replacedFile, { collectionId, fileId: replacedFile.id });
+		}
+		return stored;
+	}
+
+	/** No row points to these bytes, so a failed delete leaves only unused bytes: it logs and continues. */
+	private async deleteBlob(
+		{ storedAt, storageKey }: KnowledgeFileStorageReference,
+		context: { collectionId: string; fileId: string },
+	): Promise<void> {
+		await this.fileStore.delete([{ storedAt, storageKey }]).catch((error) => {
+			this.logger.warn('Failed to delete knowledge collection file blob', {
+				...context,
+				error: getErrorMessage(error),
+			});
+		});
 	}
 
 	private async cleanupFailedUploadBatch(files: KnowledgeFile[]): Promise<void> {
 		for (const file of files) {
 			const context = { collectionId: file.knowledgeCollectionId, fileId: file.id };
-			await this.fileStore
-				.delete([{ storedAt: file.storedAt, storageKey: file.storageKey }])
-				.catch((error) => {
-					this.logger.warn('Failed to delete knowledge collection file blob', {
-						...context,
-						error: getErrorMessage(error),
-					});
-				});
+			await this.deleteBlob(file, context);
 			await this.fileRepository.deleteByIdAndCollectionId(context, {}).catch((error) => {
 				this.logger.warn('Failed to delete knowledge collection file row', {
 					...context,

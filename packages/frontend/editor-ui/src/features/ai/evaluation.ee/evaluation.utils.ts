@@ -429,8 +429,10 @@ export function formatMetricDelta(
 ): string {
 	if (delta === undefined || Number.isNaN(delta)) return '';
 	if (isUnscaledCustomMetric(options)) {
-		const sign = delta > 0 ? '+' : delta < 0 ? '-' : '';
-		return `${sign}${formatMetricNumber(Math.abs(delta))}`;
+		const magnitude = formatMetricNumber(Math.abs(delta));
+		if (magnitude === formatMetricNumber(0)) return magnitude;
+		const sign = delta > 0 ? '+' : '-';
+		return `${sign}${magnitude}`;
 	}
 	return formatDeltaPercent(delta, options);
 }

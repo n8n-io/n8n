@@ -17,6 +17,7 @@ import { DbConnection, DeploymentKeyRepository } from '@n8n/db';
 import { SystemTaskMetadata } from '@n8n/decorators';
 import type { SystemTaskClass } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { Tournament } from '@n8n/tournament';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	BinaryDataBlobManager,
@@ -212,6 +213,10 @@ export abstract class BaseCommand<F = never> {
 		await Container.get(TelemetryEventRelay).init();
 		Container.get(ActivityEventRelay).init();
 		Container.get(WorkflowFailureNotificationEventRelay).init();
+
+		// On every engine: `Expression.resolveWithoutWorkflow` always uses the
+		// legacy evaluator.
+		Expression.registerLegacyEvaluator(Tournament);
 
 		if (this.needsExpressionEngine) {
 			const {
@@ -416,6 +421,12 @@ export abstract class BaseCommand<F = never> {
 				);
 				process.exit(1);
 			}
+			if (Container.get(ObjectStoreConfig).bucket.name === '') {
+				this.logger.error(
+					'S3 binary data storage requires `N8N_EXTERNAL_STORAGE_S3_BUCKET_NAME` to be set.',
+				);
+				process.exit(1);
+			}
 		}
 
 		if (isAzureWriteMode) {
@@ -607,6 +618,20 @@ export abstract class BaseCommand<F = never> {
 	/** One-off commands that run workflows init only the modules they need. */
 	async initExecutionLedger() {
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, ['execution-ledger']);
+	}
+
+	async initExecutionLimits() {
+		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, ['execution-limits']);
+	}
+
+	/** Registers core and module fold steps, so server startup and replay see the same set. */
+	protected async registerFoldSteps(): Promise<void> {
+		const { FoldStepRegistry } = await import('@n8n/db');
+		const { WorkflowStatisticsFoldStep } = await import(
+			'@/services/workflow-statistics.fold-step.js'
+		);
+		Container.get(FoldStepRegistry).register(Container.get(WorkflowStatisticsFoldStep));
+		await this.moduleRegistry.registerFoldSteps?.();
 	}
 
 	/** Starts one code execution backend. An instance never loads both. */

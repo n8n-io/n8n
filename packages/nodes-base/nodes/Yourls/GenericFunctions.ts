@@ -23,11 +23,13 @@ export async function yourlsApiRequest(
 
 	const options: WithRequestTarget<IRequestOptions, 'uri'> = {
 		method,
-		body,
 		qs,
 		uri: requestUrl`${credentials.url}/yourls-api.php`,
 		json: true,
 	};
+	if (body && Object.keys(body as IDataObject).length > 0) {
+		options.body = body;
+	}
 	try {
 		const response = await this.helpers.request.call(this, options);
 

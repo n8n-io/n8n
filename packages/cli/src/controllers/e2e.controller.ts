@@ -126,7 +126,6 @@ export class E2EController {
 		[LICENSE_FEATURES.PROJECT_ROLE_VIEWER]: false,
 		[LICENSE_FEATURES.AI_ASSISTANT]: false,
 		[LICENSE_FEATURES.COMMUNITY_NODES_CUSTOM_REGISTRY]: false,
-		[LICENSE_FEATURES.ASK_AI]: false,
 		[LICENSE_FEATURES.AI_CREDITS]: false,
 		[LICENSE_FEATURES.AI_GATEWAY]: false,
 		[LICENSE_FEATURES.AI_GATEWAY_CLOUD_UBB]: false,
@@ -150,6 +149,7 @@ export class E2EController {
 		[LICENSE_FEATURES.WORKER_POOLS]: false,
 		[LICENSE_FEATURES.SCIM]: false,
 		[LICENSE_FEATURES.TRUSTED_SOURCE_MANAGE]: false,
+		[LICENSE_FEATURES.PUBLIC_API_WORKFLOW_RUN]: false,
 	};
 
 	private static readonly numericFeaturesDefaults: Record<NumericLicenseFeature, number> = {

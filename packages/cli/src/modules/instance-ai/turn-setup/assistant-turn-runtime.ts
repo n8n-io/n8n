@@ -1,11 +1,16 @@
 import type { ObservationLogObserverMemory, Workspace } from '@n8n/agents';
-import type { InstanceAiPromptConfiguration, InstanceAiSetupItem } from '@n8n/api-types';
 import type {
+	InstanceAiAutoApprovalDecider,
+	InstanceAiPromptConfiguration,
+	InstanceAiSetupItem,
+} from '@n8n/api-types';
+import type {
+	BuilderUsageItem,
 	CreateInstanceAgentOptions,
 	DomainAccessTracker,
 	InstanceAiContext,
 	InstanceAiEventBus,
-	ManagedBackgroundTask,
+	RunningTaskSummary,
 	OrchestrationContext,
 	SandboxConfig,
 } from '@n8n/instance-ai';
@@ -79,7 +84,14 @@ export interface AssistantTurnRuntime
 	 */
 	temporaryWorkflowMarkers?: TemporaryWorkflowMarkers;
 	/** Detached background tasks of the thread that still run. */
-	getRunningBackgroundTasks?(): ManagedBackgroundTask[];
+	getRunningBackgroundTasks?(): Promise<RunningTaskSummary[]>;
+	/** Records the tokens of the helper and approval judge calls of the run as Assistant usage. */
+	recordModelUsage?: (usage: BuilderUsageItem[]) => void;
+	/** Records an action that Auto mode approved, so the user saw no card, as Assistant usage. */
+	recordAutoApproval?: (approval: {
+		toolName: string;
+		decidedBy: InstanceAiAutoApprovalDecider;
+	}) => void;
 	/** Starts browser tasks on the cloud browser, when the instance has it. */
 	cloudBrowser?: {
 		isAvailable(): Promise<boolean>;

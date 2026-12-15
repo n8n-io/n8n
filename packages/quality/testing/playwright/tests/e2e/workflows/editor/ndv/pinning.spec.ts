@@ -228,14 +228,16 @@ test.describe(
 				setupRequirements,
 			}) => {
 				await setupRequirements(webhookTestRequirements);
+				await n8n.canvas.openNode(NODES.WEBHOOK);
+				const path = await n8n.ndv.getParameterInputField('path').inputValue();
+				await n8n.ndv.close();
 				await n8n.canvas.clickExecuteWorkflowButton();
 				await expect(n8n.canvas.getExecuteWorkflowButton()).toHaveText('Waiting for trigger event');
 				await expect(n8n.canvas.getExecuteWorkflowButton()).toHaveAccessibleName(
 					'Execute workflow from Webhook',
 				);
 
-				const webhookPath = '/webhook-test/b0d79ddb-df2d-49b1-8555-9fa2b482608f';
-				const response = await n8n.ndv.makeWebhookRequest(webhookPath);
+				const response = await n8n.ndv.makeWebhookRequest(`/webhook-test/${path}`);
 				expect(response.status()).toBe(200);
 
 				await n8n.canvas.openNode(NODES.END);
@@ -243,21 +245,6 @@ test.describe(
 				await expect(n8n.ndv.outputPanel.getTableRow(1)).toBeVisible();
 				await expect(n8n.ndv.outputPanel.getTableRow(1)).toContainText('pin-overwritten');
 			});
-
-			// Flaky in multi-main mode due to webhook registration timing issues
-			test.fixme(
-				'should not use pin data in production webhook executions',
-				async ({ n8n, setupRequirements }) => {
-					await setupRequirements(webhookTestRequirements);
-					await n8n.canvas.publishWorkflow();
-					const webhookUrl = '/webhook/b0d79ddb-df2d-49b1-8555-9fa2b482608f';
-					const response = await n8n.ndv.makeWebhookRequest(webhookUrl);
-					expect(response.status(), 'Webhook response is: ' + (await response.text())).toBe(200);
-
-					const responseBody = await response.json();
-					expect(responseBody).toEqual({ nodeData: 'pin' });
-				},
-			);
 
 			test('should not show pinned data tooltip', async ({ n8n, setupRequirements }) => {
 				await setupRequirements(pinnedWebhookRequirements);

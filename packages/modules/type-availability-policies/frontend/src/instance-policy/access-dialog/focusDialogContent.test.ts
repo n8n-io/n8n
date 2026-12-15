@@ -9,13 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CredentialTypeAccessDialog from './CredentialTypeAccessDialog.vue';
 import { useInstancePolicyStore } from '../instance-policy.store';
+import { useInstanceTypeAccessScope } from '../useInstanceTypeAccessScope';
 
 // The real dialog, unlike the dialog tests, so that its focus on open runs.
 
 const mocks = vi.hoisted(() => ({
 	fetchInstancePolicy: vi.fn(),
 	fetchInstanceAccess: vi.fn(),
-	saveInstancePolicy: vi.fn(),
+	setInstanceTypeAccess: vi.fn(),
 }));
 
 vi.mock('../../type-availability-policies.api', () => mocks);
@@ -74,6 +75,7 @@ describe('access dialog focus', () => {
 		capabilityRegistry.provide(capabilities.typeDescriptions, {
 			load: vi.fn(async () => {}),
 			nodeTypes: () => NODE_TYPES,
+			toolNodeTypes: async () => [],
 			credentialTypeDisplayName: () => 'Airtable API',
 		});
 	});
@@ -87,7 +89,7 @@ describe('access dialog focus', () => {
 		const pinia = await setupStore();
 		const { getByRole } = renderCredentialDialog({
 			pinia,
-			props: { credentialType: 'airtableApi', open: true },
+			props: { credentialType: 'airtableApi', scope: useInstanceTypeAccessScope(), open: true },
 		});
 
 		await waitFor(() => expect(document.activeElement).toBe(getByRole('dialog')));

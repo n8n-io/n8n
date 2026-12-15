@@ -47,19 +47,22 @@ export async function preflight(
 		}
 	}
 
+	env.registerInstance();
 	if (env.topology.engineTls) ensureEngineTls(env.paths, (message) => ui.info(message));
 
 	const main = env.processes().find((c) => c.name === 'main-1');
-	for (const warning of topologyWarnings(env.topology, main ? env.resolve(main).env : undefined)) {
+	for (const warning of topologyWarnings(env.topology, main ? env.resolve(main) : undefined)) {
 		ui.warn(warning);
 	}
 
 	const services = requiredServices(env.topology);
 	if (services.length > 0 && options.services !== false) {
 		ui.info(`Starting services: ${services.join(', ')}`);
-		await servicesUp(env.name, env.topology, env.paths);
+		await servicesUp(env.instanceKey, env.topology, env.paths);
 		for (const service of services) {
-			ui.success(`${service} is ready: ${serviceAddress(env.topology, env.paths, service)}`);
+			ui.success(
+				`${service} is ready: ${serviceAddress(env.topology, env.paths, service, env.instanceKey)}`,
+			);
 		}
 	}
 }

@@ -81,18 +81,82 @@ describe('shouldIncludeGoogleModel', () => {
 			include: false,
 		},
 
-		// Excluded: missing or malformed methods field
+		// Included: proxies such as Bifrost send no methods, or null
 		{
 			label: 'no methods',
 			name: 'models/gemini-x',
 			supportedGenerationMethods: undefined,
-			include: false,
+			include: true,
+		},
+		{
+			label: 'null methods',
+			name: 'models/gemini-3-flash-preview',
+			supportedGenerationMethods: null,
+			include: true,
 		},
 		{
 			label: 'non-array methods',
 			name: 'models/gemini-y',
 			supportedGenerationMethods: 'generateContent',
+			include: true,
+		},
+
+		// Excluded: no methods, but the name shows non-text output
+		{
+			label: 'embedding without methods',
+			name: 'models/google/gemini-embedding-001',
+			supportedGenerationMethods: null,
 			include: false,
+		},
+		{
+			label: 'image model without methods',
+			name: 'models/google/gemini-3-pro-image-preview',
+			supportedGenerationMethods: null,
+			include: false,
+		},
+		{
+			label: 'veo without methods',
+			name: 'models/veo-3.0-generate-preview',
+			supportedGenerationMethods: null,
+			include: false,
+		},
+		{
+			label: 'aqa without methods',
+			name: 'models/aqa',
+			supportedGenerationMethods: null,
+			include: false,
+		},
+		{
+			label: 'lyria without methods',
+			name: 'models/google/lyria-3-pro-preview',
+			supportedGenerationMethods: null,
+			include: false,
+		},
+		{
+			label: 'live model without methods',
+			name: 'models/gemini-3.5-transcribe-live',
+			supportedGenerationMethods: null,
+			include: false,
+		},
+		{
+			label: 'live translate model without methods',
+			name: 'models/gemini-3.5-live-translate-preview',
+			supportedGenerationMethods: null,
+			include: false,
+		},
+		{
+			label: 'native audio model without methods',
+			name: 'models/gemini-2.5-flash-native-audio-preview',
+			supportedGenerationMethods: null,
+			include: false,
+		},
+
+		// Included: "live" only as part of a longer word
+		{
+			label: 'name with "live" inside a word',
+			name: 'models/gemini-deliverance-pro',
+			supportedGenerationMethods: null,
+			include: true,
 		},
 	];
 

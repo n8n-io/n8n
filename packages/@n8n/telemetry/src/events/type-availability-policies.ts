@@ -1,3 +1,4 @@
+import { WORKFLOW_EXECUTION_BLOCK_CAUSES } from '@n8n/api-types';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
@@ -32,6 +33,47 @@ const kind = z
 
 const projectId = z.string().optional().describe('Absent at instance scope');
 
+/**
+ * Where the editor showed a type restriction. The components that pass it type their prop with
+ * `RestrictedTypeSurface`, so the prop and this schema share one list.
+ */
+const RESTRICTED_TYPE_SURFACES = [
+	'node_creator',
+	'command_bar',
+	'ndv',
+	'setup_panel',
+	'template',
+	'tools_connection',
+	'chat_hub_tools',
+	'chat_hub_tool_settings',
+	'chat_hub_tools_manager',
+	'chat_hub_agent_editor',
+	'agent_model_selector',
+	'agent_tool_config',
+	'mcp_server_tool_config',
+	'agent_chat',
+	'credential_select',
+	'credential_select_modal',
+	'node_credentials',
+	'credential_card',
+	'credential_edit',
+	'transfer_dialog',
+] as const;
+export type RestrictedTypeSurface = (typeof RESTRICTED_TYPE_SURFACES)[number];
+
+const surface = z
+	.enum(RESTRICTED_TYPE_SURFACES)
+	.describe('Where in the editor the user met the restriction');
+
+const restrictionScope = z
+	.enum(['instance', 'project'])
+	.nullable()
+	.describe('Which scope restricts the type. Null when the editor does not know it');
+
+const contactAudience = z
+	.enum(['instance', 'project'])
+	.describe('Whose admins the dialog asks the user to contact');
+
 const ruleCounts = {
 	rule_count: z.number(),
 	allow_rule_count: z.number(),
@@ -45,7 +87,7 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 	USER_SAVED_TYPE_AVAILABILITY_POLICY: {
 		name: 'User saved type availability policy',
 		description:
-			'A type availability policy (node types or credential types, per `kind`) was saved for one scope through the composed write that the policy UI uses. One event per save, covering both the scope default action and its rules. Rule-level edits through the advanced document and attachment APIs report separately. The type counts and list report what this scope decides on its own, so at project scope they are the project layer before it composes with the instance policy.',
+			'A type availability policy (node types or credential types, per `kind`) was saved for one scope through the composed write that the policy UI uses. One event per save, covering both the scope default action and its rules. Rule-level edits through the advanced document and attachment APIs report separately. The type counts and list report what this scope decides on its own, so at project scope they are the project layer before it composes with the instance policy. Adding a project policy through `POST /project-policies` also reports here, with `origin: add-project-policy`.',
 		properties: z.object({
 			user_id: userId,
 			source,
@@ -93,7 +135,33 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 			not_loaded_warning_count: z
 				.number()
 				.describe('Saved rules that name a package or type this instance has not loaded'),
+			blocked_by_instance_warning_count: z
+				.number()
+				.describe(
+					'Saved project allow rules that change nothing, because the instance policy denies every type they match. Always 0 at instance scope',
+				),
 			version: z.number().describe('The scope version after the write'),
+			origin: z
+				.enum(['save', 'add-project-policy'])
+				.optional()
+				.describe(
+					"'add-project-policy' is the one-call create from the Add project policy dialog. It reports one event for each kind that had no project policy, with no rules and the allow default action",
+				),
+		}),
+	},
+	USER_DELETED_TYPE_AVAILABILITY_POLICY: {
+		name: 'User deleted type availability policy',
+		description:
+			'A project policy of one kind (node types or credential types) was deleted. The project policy page and the bulk delete on the all projects list both report here. One event for each kind deleted, so a delete of both kinds reports two rows. The rule counts describe the deleted policy. Fires only after the delete commits.',
+		properties: z.object({
+			user_id: userId,
+			source,
+			kind,
+			project_id: z.string().describe('The project whose policy was deleted'),
+			default_action: z
+				.enum(['allow', 'deny', 'delegate'])
+				.describe('What the deleted policy decided for a type that no rule matched'),
+			...ruleCounts,
 		}),
 	},
 	USER_UPDATED_TYPE_AVAILABILITY_POLICY_DOCUMENT: {
@@ -126,6 +194,130 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 				.number()
 				.describe('Attachments that a narrower scope cannot override'),
 			previous_attachment_count: z.number(),
+		}),
+	},
+	USER_OPENED_TYPE_ACCESS_DIALOG: {
+		name: 'User opened type access dialog',
+		description:
+			'An admin opened the access dialog of one node or credential type on the instance or a project policy page. Fires once the page knows the type, so a link to a type that the instance does not have does not fire it.',
+		properties: z.object({
+			kind,
+			scope: scope.describe('Which policy page opened the dialog'),
+			project_id: projectId,
+			type_name: z.string().describe('The node or credential type name, not user data'),
+			source: z
+				.enum(['table', 'link'])
+				.describe("'table' for a click in the policy table, 'link' for a URL that names the type"),
+			current_access: z
+				.enum(['allow', 'deny', 'delegate'])
+				.describe(
+					'The access of the type on the page that opened the dialog: the instance access on the instance page, the project access on a project page',
+				),
+		}),
+	},
+	USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY: {
+		name: 'User opened project type availability policy',
+		description:
+			'An admin opened the policy page of one project: from a project card on the policies landing page, from the all projects list, or from the access by project dialog of a type on the instance policy page. Fires only for a project that has a policy. The add project policy dialog also opens the page, but the save event with `origin: add-project-policy` reports that way in.',
+		properties: z.object({
+			project_id: z.string(),
+			source: z
+				.enum(['card', 'all_projects', 'type_projects'])
+				.describe(
+					"'card' for a project card on the policies landing page, 'all_projects' for a row of the all projects list, 'type_projects' for a project in the access by project dialog of a type on the instance policy page",
+				),
+		}),
+	},
+	USER_REVIEWED_TYPE_RESTRICTION: {
+		name: 'User reviewed type restriction',
+		description:
+			'An admin answered the review that opens before a type that workflows use becomes restricted, or before the instance leaves it to projects. A cancel does not reach the backend, so only this event reports it. A type that no workflow uses skips the review and does not fire it. At project scope the counts are of the workflows of that project only.',
+		properties: z.object({
+			kind,
+			scope: scope.describe(
+				'Whose workflow counts the review showed: of the instance, or of the open project only',
+			),
+			type_name: z.string().describe('The node or credential type name, not user data'),
+			access: z
+				.enum(['deny', 'delegate'])
+				.describe(
+					"The access that the review asks for: 'deny' restricts the type, 'delegate' leaves it to each project",
+				),
+			decision: z
+				.enum(['confirm', 'cancel'])
+				.describe("'cancel' also covers Escape and a click outside the review"),
+			use_count: z
+				.number()
+				.nullable()
+				.describe('Nodes that use the type. Null when the review could not load the counts'),
+			workflow_count: z
+				.number()
+				.nullable()
+				.describe('Workflows that use the type. Null when the review could not load the counts'),
+			active_workflow_count: z
+				.number()
+				.nullable()
+				.describe(
+					'Active workflows that use the type. Null when the review could not load the counts',
+				),
+		}),
+	},
+	USER_OPENED_RESTRICTED_TYPE_DETAILS: {
+		name: 'User opened restricted type details',
+		description:
+			'The card that explains why a node or credential type is restricted opened in the editor. The card opens on hover or focus of the restricted item, so this measures attention, not only clicks. Fires at most once for each mounted card. A card that opens only because a list selected its row, for example the first search result, does not fire it.',
+		properties: z.object({
+			kind,
+			scope: restrictionScope,
+			source: surface,
+		}),
+	},
+	USER_OPENED_CONTACT_ADMIN_DIALOG: {
+		name: 'User opened contact admin dialog',
+		description:
+			'The dialog that lists the admins who can change a type availability policy opened. Fires once each time the dialog opens, from any surface.',
+		properties: z.object({
+			kind,
+			audience: contactAudience,
+			source: surface,
+			restricted_type_count: z
+				.number()
+				.describe('How many restricted types the request names. More than 1 for a bulk request'),
+		}),
+	},
+	USER_CLICKED_ADMIN_EMAIL: {
+		name: 'User clicked admin email',
+		description:
+			'The user clicked the email link of an admin in the contact admin dialog. This is the point where a user asks an admin to change a type availability policy.',
+		properties: z.object({
+			kind,
+			audience: contactAudience,
+			source: surface,
+			admin_count: z.number().describe('How many admins the dialog listed'),
+		}),
+	},
+	USER_CLICKED_REPLACE_RESTRICTED_NODE: {
+		name: 'User clicked replace restricted node',
+		description:
+			'The user chose to replace a restricted node instead of asking an admin for access.',
+		properties: z.object({
+			scope: restrictionScope,
+			source: z
+				.enum(RESTRICTED_TYPE_SURFACES)
+				.extract(['ndv', 'setup_panel'])
+				.describe('Where the user clicked "Replace node"'),
+		}),
+	},
+	USER_CHANGED_WILL_NOT_EXECUTE_FILTER: {
+		name: 'User changed will not execute filter',
+		description:
+			'The user changed the "Won\'t execute" filter of the workflows list. The filter shows the workflows that a type availability policy stops from running. A filter that a URL or a saved state restores does not fire it.',
+		properties: z.object({
+			selected_causes: z
+				.array(z.enum(WORKFLOW_EXECUTION_BLOCK_CAUSES))
+				.describe(
+					'The causes the filter selects after the change. Empty when the user cleared it, from the filter or from the callout above the list',
+				),
 		}),
 	},
 });

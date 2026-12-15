@@ -1,6 +1,7 @@
 import '../../openapi-extend';
 
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	deleteFolderQueryFieldDocs,
@@ -27,7 +28,7 @@ import {
 } from '../../schemas/folder.schema';
 import { nullableObjectGuardSchema } from '../../schemas/object-guard.schema';
 import { projectTypeSchema, type ProjectIcon } from '../../schemas/project.schema';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 
 /** `personal` is accepted next to a real id, so this cannot reuse `projectIdParamSchema`. */
 export const folderProjectIdParamSchema = z.string().openapi(folderProjectIdParamDocs);
@@ -56,8 +57,8 @@ export const folderPublicSchema = z.object({
 	id: z.string().openapi(folderFieldDocs.id),
 	name: z.string().optional().openapi(folderFieldDocs.name),
 	parentFolderId: z.string().nullable().optional().openapi(folderFieldDocs.parentFolderId),
-	createdAt: z.string().datetime().optional().openapi(folderFieldDocs.createdAt),
-	updatedAt: z.string().datetime().optional().openapi(folderFieldDocs.updatedAt),
+	createdAt: isoDateTime().optional().openapi(folderFieldDocs.createdAt),
+	updatedAt: isoDateTime().optional().openapi(folderFieldDocs.updatedAt),
 	homeProject: folderProjectPublicSchema.optional(),
 	parentFolder: folderParentPublicSchema.nullable().optional(),
 	tags: z.array(folderTagPublicSchema).optional(),
@@ -95,8 +96,8 @@ const folderCorePublicShape = {
 	id: z.string().openapi(folderFieldDocs.id),
 	name: z.string().openapi(folderFieldDocs.name),
 	parentFolderId: z.string().nullable().openapi(folderFieldDocs.parentFolderId),
-	createdAt: z.string().datetime().openapi(folderFieldDocs.createdAt),
-	updatedAt: z.string().datetime().openapi(folderFieldDocs.updatedAt),
+	createdAt: isoDateTime().openapi(folderFieldDocs.createdAt),
+	updatedAt: isoDateTime().openapi(folderFieldDocs.updatedAt),
 };
 
 export class UpdatedFolderPublicDto extends Z.class(folderCorePublicShape, { strict: true }) {}
@@ -134,8 +135,8 @@ export class UpdateFolderPublicDto implements UpdateFolderPublic {
 		Object.assign(this, updateFolderPublicSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updateFolderPublicSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updateFolderPublicSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {

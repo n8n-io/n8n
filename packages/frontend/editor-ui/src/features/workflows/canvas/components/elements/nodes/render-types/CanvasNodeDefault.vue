@@ -17,7 +17,7 @@ import CanvasNodeDisabledStrikeThrough from './parts/CanvasNodeDisabledStrikeThr
 import CanvasNodeStatusIcons from './parts/CanvasNodeStatusIcons.vue';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useRoute } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { getNodeIconSize, type NodeIconSource } from '@/app/utils/nodeIcon';
 
 const $style = useCssModule();
@@ -251,7 +251,11 @@ function onActivate(event: MouseEvent) {
 		/>
 		<CanvasNodeDisabledStrikeThrough v-if="isStrikethroughVisible" />
 		<div :class="$style.description">
-			<div v-if="label" :class="$style.label">
+			<div
+				v-if="label"
+				:class="$style.label"
+				:title="typeof label === 'string' ? label : undefined"
+			>
 				{{ label }}
 			</div>
 			<div v-if="isDisabled" :class="$style.disabledLabel">
@@ -320,6 +324,20 @@ function onActivate(event: MouseEvent) {
 
 		.statusIcons {
 			right: unset;
+		}
+
+		// Sibling sub-nodes sit closer together than the default name width.
+		// Show one cut line, and let the label take the pointer so its title shows the full name.
+		&:not(.configurable) {
+			.description {
+				min-width: calc(var(--canvas-node--width) * 1.5);
+			}
+
+			.label {
+				display: block;
+				white-space: nowrap;
+				pointer-events: auto;
+			}
 		}
 	}
 

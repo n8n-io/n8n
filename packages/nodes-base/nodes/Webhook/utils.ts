@@ -2,7 +2,13 @@ import { formatPemBlock } from '@n8n/utils/format-pem-block';
 import basicAuth from 'basic-auth';
 import { rm } from 'fs/promises';
 import jwt from 'jsonwebtoken';
-import { recordConsumedAuth, WorkflowConfigurationError } from 'n8n-workflow';
+import {
+	recordConsumedAuth,
+	redactedHeaders,
+	WAIT_NODE_TYPE,
+	WEBHOOK_NODE_TYPE,
+	WorkflowConfigurationError,
+} from 'n8n-workflow';
 import type {
 	IWebhookFunctions,
 	INodeExecutionData,
@@ -34,6 +40,34 @@ export type WebhookParameters = {
 		noResponseBody?: boolean;
 	};
 };
+
+/** First Webhook version that hides the headers used by its built-in authentication. */
+export const HIDE_CONSUMED_AUTH_HEADERS_VERSION = 2.3;
+
+/** First Wait version that hides the headers used by its built-in authentication on resume. */
+export const WAIT_HIDE_CONSUMED_AUTH_HEADERS_VERSION = 1.3;
+
+const hideConsumedAuthHeadersFromVersion: Record<string, number> = {
+	[WEBHOOK_NODE_TYPE]: HIDE_CONSUMED_AUTH_HEADERS_VERSION,
+	[WAIT_NODE_TYPE]: WAIT_HIDE_CONSUMED_AUTH_HEADERS_VERSION,
+};
+
+/**
+ * Request headers for the node output. From Webhook version 2.3 and Wait version 1.3, the
+ * node shows the headers that its built-in authentication used as hidden, so their values
+ * are not stored. Earlier versions keep the raw headers.
+ */
+export function getOutputHeaders(context: IWebhookFunctions) {
+	const req = context.getRequestObject();
+	const { type, typeVersion } = context.getNode();
+	const firstVersion = hideConsumedAuthHeadersFromVersion[type];
+
+	if (firstVersion !== undefined && typeVersion >= firstVersion) {
+		return redactedHeaders(req);
+	}
+
+	return req.headers;
+}
 
 export const getResponseCode = (parameters: WebhookParameters) => {
 	if (parameters.responseCode) {
@@ -387,6 +421,8 @@ export async function validateWebhookAuthentication(
 		} catch (error) {
 			throw new WebhookAuthorizationError(403, error.message);
 		}
+	} else {
+		throw new WebhookAuthorizationError(500, 'Unsupported authentication method!');
 	}
 }
 
@@ -401,7 +437,7 @@ export async function handleFormData(
 
 	const returnItem: INodeExecutionData = {
 		json: {
-			headers: req.headers,
+			headers: getOutputHeaders(context),
 			params: req.params,
 			query: req.query,
 			body: data,

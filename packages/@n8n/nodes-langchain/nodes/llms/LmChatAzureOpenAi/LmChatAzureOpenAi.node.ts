@@ -17,6 +17,12 @@ import {
 	type SupplyData,
 } from 'n8n-workflow';
 
+import {
+	azureAuthHeaders,
+	getAnthropicClientIdentity,
+	getOpenAiClientIdentity,
+	withoutHostEnvHeaders,
+} from '../../../utils/host-env-guard';
 import { parseExtraBody } from '../shared/extra-body';
 import { setupApiKeyAuthentication } from './credentials/api-key';
 import { makeAzureFoundryFailedAttemptHandler } from './error-handling';
@@ -182,8 +188,14 @@ export class LmChatAzureOpenAi implements INodeType {
 
 				// Claude in Foundry answers on <resource>/anthropic; the SDK appends /v1/messages.
 				const anthropicURL = new URL(modelConfig.azureFoundryBaseURL).origin + '/anthropic';
+				// With a key the SDK sends it as x-api-key; with Entra ID the wrapper below sets the bearer
+				// token itself, after the SDK has merged any environment header.
+				const guardedFetch = withoutHostEnvHeaders(
+					aiClientFetch,
+					modelConfig.azureOpenAIApiKey ? { 'x-api-key': modelConfig.azureOpenAIApiKey } : {},
+				);
 				const clientOptions: NonNullable<ChatAnthropicInput['clientOptions']> = {
-					fetch: aiClientFetch,
+					fetch: guardedFetch,
 					// undici v7 and the SDK's bundled fetch types disagree structurally
 					// (FormData iterators), so the dispatcher cannot carry its own type here.
 					fetchOptions: {
@@ -194,8 +206,8 @@ export class LmChatAzureOpenAi implements INodeType {
 						),
 					} as NonNullable<ChatAnthropicInput['clientOptions']>['fetchOptions'],
 					timeout,
-					// Keep the SDK from reading ANTHROPIC_AUTH_TOKEN off the host and sending it to Azure.
-					authToken: null,
+					// Explicit values for every option the SDK would otherwise read from the host environment.
+					...getAnthropicClientIdentity(),
 				};
 				if (modelConfig.azureADTokenProvider) {
 					const getToken = modelConfig.azureADTokenProvider;
@@ -204,7 +216,7 @@ export class LmChatAzureOpenAi implements INodeType {
 						const headers = new Headers(init?.headers);
 						headers.set('Authorization', `Bearer ${await getToken()}`);
 						headers.delete('x-api-key');
-						return await aiClientFetch(input, { ...init, headers });
+						return await guardedFetch(input, { ...init, headers });
 					};
 					clientOptions.fetch = fetchWithEntraToken;
 				}
@@ -332,7 +344,14 @@ export class LmChatAzureOpenAi implements INodeType {
 				maxRetries: options.maxRetries ?? 2,
 				callbacks: [new N8nLlmTracing(this, { tokensUsageParser: openAiTokensUsageParser })],
 				configuration: {
-					fetch: aiClientFetch,
+					fetch: withoutHostEnvHeaders(
+						aiClientFetch,
+						azureAuthHeaders({
+							apiKey: modelConfig.azureOpenAIApiKey,
+							tokenProvider: modelConfig.azureADTokenProvider,
+						}),
+					),
+					...getOpenAiClientIdentity(),
 					fetchOptions: {
 						// Same host the client dials, so NO_PROXY and the egress filter apply to it.
 						dispatcher: getProxyAgent(

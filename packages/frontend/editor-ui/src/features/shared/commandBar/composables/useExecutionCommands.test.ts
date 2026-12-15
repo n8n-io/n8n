@@ -2,12 +2,18 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useExecutionCommands } from './useExecutionCommands';
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
+import type { IWorkflowDb } from '@/Interface';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
+import { mockedStore } from '@/__tests__/utils';
 import { getResourcePermissions } from '@n8n/permissions';
 import { setActivePinia } from 'pinia';
 import type { ExecutionSummary } from 'n8n-workflow';
-import { EnterpriseEditionFeature, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 const routerPushMock = vi.fn();
 const routerReplaceMock = vi.fn();
@@ -233,40 +239,71 @@ describe('useExecutionCommands', () => {
 			const debugCommand = commands.value.find((cmd) => cmd.id === 'debug-execution');
 			expect(debugCommand).toBeUndefined();
 		});
+
+		it('should not include debug command when the workflow is archived', () => {
+			vi.mocked(useWorkflowsListStore().getWorkflowById).mockReturnValue({
+				id: 'workflow-1',
+				isArchived: true,
+			} as IWorkflowDb);
+			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'success');
+
+			const { commands } = useExecutionCommands();
+
+			expect(commands.value.find((cmd) => cmd.id === 'debug-execution')).toBeUndefined();
+		});
+
+		it('should not include debug command when the execution belongs to another workflow', () => {
+			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'success', 'workflow-2');
+
+			const { commands } = useExecutionCommands();
+
+			expect(commands.value.find((cmd) => cmd.id === 'debug-execution')).toBeUndefined();
+		});
+
+		it('should not include debug command when the workflow is open for editing elsewhere', () => {
+			mockedStore(useCollaborationStore).shouldBeReadOnly = true;
+			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'success');
+
+			const { commands } = useExecutionCommands();
+
+			expect(commands.value.find((cmd) => cmd.id === 'debug-execution')).toBeUndefined();
+		});
+
+		it('should not include debug command on a protected instance', () => {
+			useSourceControlStore().preferences.branchReadOnly = true;
+			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'success');
+
+			const { commands } = useExecutionCommands();
+
+			expect(commands.value.find((cmd) => cmd.id === 'debug-execution')).toBeUndefined();
+		});
 	});
 
 	describe('retry execution commands', () => {
-		it('should include retry commands for failed execution', () => {
-			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'error');
+		it.each(['error', 'crashed', 'canceled'] as const)(
+			'offers both retry commands for a v1 execution with status %s',
+			(status) => {
+				mockExecutionsStore.activeExecution = createMockExecution('123', status);
+				const { commands } = useExecutionCommands();
 
-			const { commands } = useExecutionCommands();
+				expect(commands.value.map((cmd) => cmd.id)).toEqual(
+					expect.arrayContaining(['retry-current-workflow', 'retry-original-workflow']),
+				);
+			},
+		);
 
-			const retryCurrentCommand = commands.value.find((cmd) => cmd.id === 'retry-current-workflow');
-			const retryOriginalCommand = commands.value.find(
-				(cmd) => cmd.id === 'retry-original-workflow',
-			);
+		it.each(['error', 'crashed', 'canceled'] as const)(
+			'hides both retry commands for a v2 execution with status %s',
+			(status) => {
+				mockExecutionsStore.activeExecution = createMockExecution(
+					'019a3b2c-4d5e-7f60-8a1b-2c3d4e5f6a7b',
+					status,
+				);
+				const { commands } = useExecutionCommands();
 
-			expect(retryCurrentCommand).toBeDefined();
-			expect(retryOriginalCommand).toBeDefined();
-		});
-
-		it('should include retry commands for crashed execution', () => {
-			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'crashed');
-
-			const { commands } = useExecutionCommands();
-
-			const retryCommands = commands.value.filter((cmd) => cmd.id.startsWith('retry-'));
-			expect(retryCommands).toHaveLength(2);
-		});
-
-		it('should include retry commands for canceled execution', () => {
-			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'canceled');
-
-			const { commands } = useExecutionCommands();
-
-			const retryCommands = commands.value.filter((cmd) => cmd.id.startsWith('retry-'));
-			expect(retryCommands).toHaveLength(2);
-		});
+				expect(commands.value.filter((cmd) => cmd.id.startsWith('retry-'))).toHaveLength(0);
+			},
+		);
 
 		it('should not include retry commands for successful execution', () => {
 			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'success');

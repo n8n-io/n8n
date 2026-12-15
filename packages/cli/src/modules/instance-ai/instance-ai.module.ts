@@ -64,14 +64,19 @@ export class InstanceAiModule implements ModuleInterface {
 		await Container.get(InstanceAiSetupTelemetryService).recordSetupCompletedIfNeeded();
 		await import('./instance-ai.controller.js');
 		await import('./assistant.controller.js');
+		await import('./assistant-usage/assistant-usage.controller.js');
 		await import('./mcp/instance-ai-mcp-connection.controller.js');
+		// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+		await import('./unpublished-workflows-reminder/unpublished-workflows-reminder.controller.js');
+		// EOF Experiment cleanup
 		if (Container.get(InstanceAiConfig).evalInstance) {
 			await import('./eval/eval.controller.js');
 		}
+		// Status routes stay registered when suggestions are off, so their callers get an empty answer.
+		await import('./self-healing/self-healing-status.controller.js');
 		if (Container.get(InstanceAiConfig).workflowSuggestionsEnabled) {
 			await import('./self-healing/self-healing-results.controller.js');
 			await import('./self-healing/self-healing-configurations.controller.js');
-			await import('./self-healing/self-healing-status.controller.js');
 			const { InboxSourceRegistry } = await import('../inbox/inbox-source.registry.js');
 			const { SelfHealingResultService } = await import(
 				'./self-healing/self-healing-result.service.js'
@@ -79,7 +84,7 @@ export class InstanceAiModule implements ModuleInterface {
 			const results = Container.get(SelfHealingResultService);
 			Container.get(InboxSourceRegistry).register({
 				type: 'self_healing_result',
-				isEnabled: async () => Container.get(InstanceAiConfig).workflowSuggestionsEnabled,
+				isEnabled: async () => await results.isInboxAvailable(),
 				list: async (user, query) => await results.listForInbox(user, query),
 				count: async (user) => await results.countForInbox(user),
 			});
@@ -99,6 +104,8 @@ export class InstanceAiModule implements ModuleInterface {
 			await this.registerAssistantAgent();
 		}
 
+		await this.registerSimulationBackend();
+
 		// Instantiating the relay registers its `user-deleted` listener, which
 		// cleans up Instance AI data owned by the deleted user.
 		const { InstanceAiEventRelay } = await import('./instance-ai-event-relay.service.js');
@@ -113,6 +120,19 @@ export class InstanceAiModule implements ModuleInterface {
 		if (process.env.E2E_TESTS === 'true' && process.env.NODE_ENV !== 'production') {
 			await import('./instance-ai-test.controller.js');
 		}
+	}
+
+	/** Serve agent test runs with the LLM mock, unless another simulation backend is selected. */
+	private async registerSimulationBackend(): Promise<void> {
+		const { ModuleRegistry } = await import('@n8n/backend-common');
+		if (!Container.get(ModuleRegistry).eligibleModules.includes('agents')) return;
+		const { AgentsConfig } = await import('@n8n/config');
+		if (Container.get(AgentsConfig).simulationBackend !== 'llm-mock') return;
+		const { SimulationBackendRegistry } = await import(
+			'@/modules/agents/simulation/simulation-backend-registry.js'
+		);
+		const { LlmMockSimulationBackend } = await import('./eval/llm-mock-simulation-backend.js');
+		Container.get(SimulationBackendRegistry).register(Container.get(LlmMockSimulationBackend));
 	}
 
 	/** Run the n8n Assistant as a system agent on the Agents runtime, next to its own runtime. */
@@ -188,6 +208,26 @@ export class InstanceAiModule implements ModuleInterface {
 			);
 			tasks.push(InstanceAiCheckpointPruningTask);
 		}
+
+		// Also without the Assistant agent, so records from when it ran still expire.
+		if (config.usageMaxAgeDays > 0) {
+			const { AssistantUsagePruningTask } = await import(
+				'./assistant-usage/assistant-usage-pruning.task.js'
+			);
+			tasks.push(AssistantUsagePruningTask);
+		}
+
+		// Loaded only with auto-provisioning on, so the Sigstore verifier loads only then.
+		if (
+			config.sandboxEnabled &&
+			config.sandboxSharedVolumeEnabled &&
+			config.sandboxSharedVolumeAutoProvisioning
+		) {
+			const { AssistantBundleProvisioningTask } = await import(
+				'./sandbox/assistant-bundle-provisioning.task.js'
+			);
+			tasks.push(AssistantBundleProvisioningTask);
+		}
 		return tasks;
 	}
 
@@ -209,6 +249,8 @@ export class InstanceAiModule implements ModuleInterface {
 			enabled,
 			mcpConnectionsAvailable,
 			browserUseEnabled,
+			cloudBrowserEnabled: settingsService.isCloudBrowserEnabled(),
+			cloudBrowserSavedLoginsEnabled: settingsService.isCloudBrowserSavedLoginsEnabled(),
 			proxyEnabled: service.isProxyEnabled(),
 			cloudManaged: globalConfig.deployment.type === 'cloud',
 			setupCompleted,
@@ -268,6 +310,9 @@ export class InstanceAiModule implements ModuleInterface {
 		const { SelfHealingConfigurationReviewer } = await import(
 			'./self-healing/database/self-healing-configuration-reviewer.entity.js'
 		);
+		const { AssistantUsageEvent } = await import(
+			'./assistant-usage/database/assistant-usage-event.entity.js'
+		);
 
 		return [
 			InstanceAiThread,
@@ -289,6 +334,7 @@ export class InstanceAiModule implements ModuleInterface {
 			SelfHealingConfigurationReviewer,
 			SelfHealingConfigurationWorkflow,
 			SelfHealingConfiguration,
+			AssistantUsageEvent,
 		];
 	}
 

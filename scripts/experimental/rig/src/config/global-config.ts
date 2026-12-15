@@ -1,15 +1,20 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parse, stringify } from 'yaml';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { RigError } from '../errors';
+import { LICENSE_NAME_PATTERN, SHARED_POSTGRES_PORT, SHARED_REDIS_PORT } from './env-yaml';
 import { expandHome, globalConfigFile } from './paths';
 
 export const LAUNCHER_VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 
 export const CONTAINER_RUNTIMES = ['docker', 'podman'] as const;
 export type ContainerRuntime = (typeof CONTAINER_RUNTIMES)[number];
+
+/** Where rig keeps the key that encrypts secrets.env, or `off` for plaintext. */
+export const SECRETS_BACKENDS = ['keychain', 'secret-service', 'file', 'off'] as const;
+export type SecretsBackend = (typeof SECRETS_BACKENDS)[number];
 
 const globalConfigSchema = z
 	.object({
@@ -36,6 +41,36 @@ const globalConfigSchema = z
 			})
 			.strict()
 			.default({}),
+		secrets: z
+			.object({
+				/** rig sets it on the first use. Change it with `rig secrets use`, which moves the key. */
+				backend: z.enum(SECRETS_BACKENDS).optional(),
+			})
+			.strict()
+			.default({}),
+		license: z
+			.object({
+				/** The stored license that `rig create` uses when you give none. */
+				default: z
+					.string()
+					.regex(LICENSE_NAME_PATTERN, 'use lowercase letters, digits, - and _')
+					.optional(),
+			})
+			.strict()
+			.default({}),
+		shared: z
+			.object({
+				/** The host ports of the shared Postgres and Redis. Unset: 5431 and 6378. */
+				postgresPort: z.number().int().min(1).max(65535).optional(),
+				redisPort: z.number().int().min(1).max(65535).optional(),
+			})
+			.strict()
+			.refine(
+				(shared) =>
+					(shared.postgresPort ?? SHARED_POSTGRES_PORT) !== (shared.redisPort ?? SHARED_REDIS_PORT),
+				'the shared Postgres and Redis need different ports',
+			)
+			.default({}),
 	})
 	.strict();
 
@@ -48,6 +83,9 @@ export const GLOBAL_CONFIG_KEYS = [
 	'container.runtime',
 	'browser',
 	'editor',
+	'license.default',
+	'shared.postgresPort',
+	'shared.redisPort',
 ] as const;
 
 /** Keys whose values are paths. `rig config set` expands `~` and makes them absolute. */
@@ -88,7 +126,10 @@ export function saveGlobalConfig(config: GlobalConfig): void {
 	}
 	const file = globalConfigFile();
 	mkdirSync(dirname(file), { recursive: true });
-	writeFileSync(file, stringify(config));
+	// Older rig checkouts reject unknown keys. Omit `shared` while it holds no value.
+	const { shared, ...rest } = config;
+	const unset = shared.postgresPort === undefined && shared.redisPort === undefined;
+	writeFileSync(file, stringify(unset ? rest : config));
 }
 
 export function getGlobalConfigValue(
@@ -106,6 +147,12 @@ export function getGlobalConfigValue(
 			return config.browser;
 		case 'editor':
 			return config.editor;
+		case 'license.default':
+			return config.license.default;
+		case 'shared.postgresPort':
+			return config.shared.postgresPort?.toString();
+		case 'shared.redisPort':
+			return config.shared.redisPort?.toString();
 	}
 }
 
@@ -131,7 +178,30 @@ export function setGlobalConfigValue(
 			return { ...config, browser: value };
 		case 'editor':
 			return { ...config, editor: value };
+		case 'license.default':
+			return { ...config, license: { ...config.license, default: value } };
+		case 'shared.postgresPort':
+			return { ...config, shared: { ...config.shared, postgresPort: portValue(key, value) } };
+		case 'shared.redisPort':
+			return { ...config, shared: { ...config.shared, redisPort: portValue(key, value) } };
 	}
+}
+
+function portValue(key: GlobalConfigKey, value: string | undefined): number | undefined {
+	if (value === undefined) return undefined;
+	const port = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+	if (!Number.isInteger(port) || port < 1 || port > 65535) {
+		throw new RigError(`Invalid ${key} "${value}". Use a port from 1 to 65535.`);
+	}
+	return port;
+}
+
+/** The host ports of the shared Postgres and Redis. */
+export function sharedServicePorts(config: GlobalConfig): { postgres: number; redis: number } {
+	return {
+		postgres: config.shared.postgresPort ?? SHARED_POSTGRES_PORT,
+		redis: config.shared.redisPort ?? SHARED_REDIS_PORT,
+	};
 }
 
 /** The launcher checkout. `RIG_LAUNCHER_PATH` wins over the global config. */

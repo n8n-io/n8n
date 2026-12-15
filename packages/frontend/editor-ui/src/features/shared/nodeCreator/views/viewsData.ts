@@ -16,7 +16,6 @@ import {
 	AI_NODE_CREATOR_VIEW,
 	AI_OTHERS_NODE_CREATOR_VIEW,
 	AI_SUBCATEGORY,
-	AI_TRANSFORM_NODE_TYPE,
 	AI_UNCATEGORIZED_CATEGORY,
 	ADD_EMPTY_GROUP_NODE_CREATOR_ITEM,
 	AI_WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
@@ -180,9 +179,9 @@ function getEvaluationNode(
 			...evaluationNode,
 			properties: {
 				...evaluationNode.properties,
+				iconColor: 'neutral',
 				defaults: {
 					name: 'Evaluation',
-					color: '#c3c9d5',
 				},
 			},
 		},
@@ -411,9 +410,9 @@ export function TriggerView(_nodes: SimplifiedNodeType[] = []) {
 					displayName: 'When running evaluation',
 					description: 'Run a dataset through your workflow to test performance',
 					icon: 'fa:check-double',
+					iconColor: 'neutral',
 					defaults: {
 						name: 'Evaluation',
-						color: '#c3c9d5',
 					},
 				},
 			}
@@ -433,7 +432,7 @@ export function TriggerView(_nodes: SimplifiedNodeType[] = []) {
 					name: MANUAL_TRIGGER_NODE_TYPE,
 					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.manualTriggerDisplayName'),
 					description: i18n.baseText('nodeCreator.triggerHelperPanel.manualTriggerDescription'),
-					icon: 'fa:mouse-pointer',
+					icon: 'node:manual-trigger',
 				},
 			},
 			{
@@ -454,7 +453,7 @@ export function TriggerView(_nodes: SimplifiedNodeType[] = []) {
 					name: SCHEDULE_TRIGGER_NODE_TYPE,
 					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.scheduleTriggerDisplayName'),
 					description: i18n.baseText('nodeCreator.triggerHelperPanel.scheduleTriggerDescription'),
-					icon: 'fa:clock',
+					icon: 'node:schedule-trigger',
 				},
 			},
 			{
@@ -490,7 +489,7 @@ export function TriggerView(_nodes: SimplifiedNodeType[] = []) {
 					name: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.workflowTriggerDisplayName'),
 					description: i18n.baseText('nodeCreator.triggerHelperPanel.workflowTriggerDescription'),
-					icon: 'fa:sign-out-alt',
+					icon: 'node:sub-workflow-trigger',
 				},
 			},
 			{
@@ -502,7 +501,7 @@ export function TriggerView(_nodes: SimplifiedNodeType[] = []) {
 					name: CHAT_TRIGGER_NODE_TYPE,
 					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.chatTriggerDisplayName'),
 					description: i18n.baseText('nodeCreator.triggerHelperPanel.chatTriggerDescription'),
-					icon: 'fa:comments',
+					icon: 'node:chat-trigger',
 				},
 			},
 			...(evaluationTriggerNode ? [evaluationTriggerNode] : []),
@@ -530,7 +529,6 @@ export function RegularView(nodes: SimplifiedNodeType[]) {
 		CODE_NODE_TYPE,
 		DATA_TABLE_NODE_TYPE,
 		DATETIME_NODE_TYPE,
-		AI_TRANSFORM_NODE_TYPE,
 	];
 
 	const view: NodeView = {

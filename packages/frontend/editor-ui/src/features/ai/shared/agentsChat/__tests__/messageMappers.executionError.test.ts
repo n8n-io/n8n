@@ -19,12 +19,38 @@ describe('convertDbMessages — execution errors', () => {
 
 		expect(messages).toHaveLength(2);
 		expect(messages[0]).toMatchObject({ content: 'partial output', status: 'error' });
+		expect(messages[0].errorNotice).toBeUndefined();
 		expect(messages[1]).toMatchObject({
 			role: 'assistant',
 			content: 'The model stream stalled: no data received for 90 seconds.',
 			status: 'error',
+			errorNotice: true,
 			executionId: 'exec-1',
 		});
+	});
+
+	it('keeps a model guardrail stop code on the assistant message', () => {
+		const dbMessages: AgentPersistedMessageDto[] = [
+			{
+				id: 'exec-1:assistant',
+				role: 'assistant',
+				content: [],
+				executionId: 'exec-1',
+				executionStatus: 'success',
+				guardrailStopCode: 'guardrail.pii.pii_1',
+			},
+		];
+
+		const messages = convertDbMessages(dbMessages);
+
+		expect(messages).toHaveLength(1);
+		expect(messages[0]).toMatchObject({
+			role: 'assistant',
+			content: '',
+			guardrailStopCode: 'guardrail.pii.pii_1',
+			executionId: 'exec-1',
+		});
+		expect(messages[0]?.errorNotice).toBeUndefined();
 	});
 
 	it('renders an error bubble even when the errored turn produced no content', () => {
@@ -42,7 +68,7 @@ describe('convertDbMessages — execution errors', () => {
 		const messages = convertDbMessages(dbMessages);
 
 		const errorBubble = messages.find((m) => m.content === 'fetch failed');
-		expect(errorBubble).toMatchObject({ role: 'assistant', status: 'error' });
+		expect(errorBubble).toMatchObject({ role: 'assistant', status: 'error', errorNotice: true });
 	});
 
 	it('adds no error bubble to successful turns', () => {
@@ -88,12 +114,7 @@ describe('convertDbMessages — stopped executions', () => {
 
 		const messages = convertDbMessages(dbMessages);
 
-		expect(messages.map(({ content }) => content)).toEqual([
-			'Start',
-			'Working',
-			'More work',
-			'Session stopped',
-		]);
+		expect(messages.map(({ content }) => content)).toEqual(['Start', 'Working', 'More work', '']);
 		expect(messages.at(-1)).toMatchObject({
 			id: 'exec-1:stopped',
 			role: 'assistant',
@@ -118,7 +139,11 @@ describe('convertDbMessages — stopped executions', () => {
 			},
 		]);
 
-		expect(messages.at(-1)).toMatchObject({ content: 'Session stopped', executionId: 'exec-1' });
+		expect(messages.at(-1)).toMatchObject({
+			id: 'exec-1:stopped',
+			content: '',
+			executionId: 'exec-1',
+		});
 	});
 
 	it('settles unfinished tool steps while preserving completed work', () => {
@@ -165,6 +190,6 @@ describe('convertDbMessages — stopped executions', () => {
 			},
 		]);
 
-		expect(messages.map(({ content }) => content)).toEqual(['', 'Session stopped', 'Done']);
+		expect(messages.map(({ id }) => id)).toEqual(['partial', 'exec-1:stopped', 'later']);
 	});
 });

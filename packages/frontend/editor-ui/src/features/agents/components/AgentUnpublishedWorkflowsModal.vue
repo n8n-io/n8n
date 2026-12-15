@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { UnpublishedWorkflowTool } from '../utils/validationIssues';
 import AgentModal from './modals/AgentModal.vue';

@@ -7,7 +7,7 @@
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import userEvent from '@testing-library/user-event';
-import { waitFor } from '@testing-library/vue';
+import { fireEvent, waitFor } from '@testing-library/vue';
 import { createTestWorkflow } from '@/__tests__/mocks';
 import WorkflowSelectorParameterInput, { type Props } from './WorkflowSelectorParameterInput.vue';
 import { createComponentRenderer } from '@/__tests__/render';
@@ -151,6 +151,181 @@ describe('WorkflowSelectorParameterInput', () => {
 		await waitFor(() => expect(view.queryByText('Workflow option')).toBeNull());
 		await userEvent.click(view.getByTestId('rlc-input'));
 		expect(await view.findByText('Workflow option')).toBeVisible();
+	});
+
+	it('toggles the list from the chevron and leaves outside dismissal available', async () => {
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+			{
+				...createTestWorkflow({ id: 'wf-chevron', name: 'Chevron workflow' }),
+				description: undefined,
+			},
+		]);
+		const view = renderComponent({
+			props: {
+				modelValue: { __rl: true, mode: 'list', value: '' },
+				path: '',
+				parameter: {
+					displayName: 'Workflow',
+					name: 'workflowId',
+					type: 'workflowSelector',
+					default: '',
+				},
+			},
+		});
+		await flushPromises();
+
+		const trigger = view.getByRole('button', { name: 'Show options' });
+		const icon = trigger.querySelector('svg');
+		if (!icon) throw new Error('Chevron icon was not rendered');
+
+		// Click the nested SVG to exercise the click-outside exclusion.
+		await userEvent.click(icon);
+
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		expect(await view.findByText('Chevron workflow')).toBeVisible();
+
+		// A second chevron click closes the list.
+		const expandedIcon = trigger.querySelector('svg');
+		if (!expandedIcon) throw new Error('Chevron icon was not rendered');
+		await userEvent.click(expandedIcon);
+
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+
+		// Reopen before checking dismissal from outside the control.
+		const closedIcon = trigger.querySelector('svg');
+		if (!closedIcon) throw new Error('Chevron icon was not rendered');
+		await userEvent.click(closedIcon);
+
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		expect(await view.findByText('Chevron workflow')).toBeVisible();
+
+		await userEvent.click(document.body);
+
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+	});
+
+	it.each(['{Enter}', ' '])('opens from the chevron with keyboard input %s', async (key) => {
+		const view = renderComponent({
+			props: {
+				modelValue: { __rl: true, mode: 'list', value: '' },
+				path: '',
+				parameter: {
+					displayName: 'Workflow',
+					name: 'workflowId',
+					type: 'workflowSelector',
+					default: '',
+				},
+			},
+		});
+		await flushPromises();
+
+		const trigger = view.getByRole('button', { name: 'Show options' });
+
+		trigger.focus();
+		await userEvent.keyboard(key);
+
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+		// Searchable lists move focus to the search field when they open.
+		trigger.focus();
+		await userEvent.keyboard(' ');
+
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+	});
+
+	describe('keyboard and focus handling', () => {
+		const renderOpenable = async (props: Partial<Props> = {}) => {
+			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+				{
+					...createTestWorkflow({ id: 'wf-key', name: 'Keyboard workflow' }),
+					description: undefined,
+				},
+			]);
+			const view = renderComponent({
+				props: {
+					modelValue: { __rl: true, mode: 'list', value: '' },
+					path: '',
+					parameter: {
+						displayName: 'Workflow',
+						name: 'workflowId',
+						type: 'workflowSelector',
+						default: '',
+					},
+					...props,
+				},
+			});
+			await flushPromises();
+			return view;
+		};
+
+		it.each([
+			['Enter', '{Enter}'],
+			['ArrowDown', '{ArrowDown}'],
+			['Space', ' '],
+		])('opens the list with %s on the focused input', async (_name, key) => {
+			const view = await renderOpenable();
+			const trigger = view.getByRole('button', { name: 'Show options' });
+
+			view.getByTestId('rlc-input').focus();
+			expect(trigger).toHaveAttribute('aria-expanded', 'false');
+			await userEvent.keyboard(key);
+
+			await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'true'));
+			expect(await view.findByText('Keyboard workflow')).toBeVisible();
+		});
+
+		it('keeps the list open after Enter on the focused chevron', async () => {
+			const view = await renderOpenable();
+			const trigger = view.getByRole('button', { name: 'Show options' });
+
+			trigger.focus();
+			await userEvent.keyboard('{Enter}');
+
+			expect(await view.findByText('Keyboard workflow')).toBeVisible();
+			await waitFor(() => expect(view.getByTestId('rlc-search')).toHaveFocus());
+			await flushPromises();
+			expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		});
+
+		it('does not open the list with Enter on a read-only input', async () => {
+			const view = await renderOpenable({ isReadOnly: true });
+			const trigger = view.getByRole('button', { name: 'Show options' });
+
+			await fireEvent.keyDown(view.getByTestId('rlc-input'), { key: 'Enter' });
+			await flushPromises();
+
+			expect(trigger).toHaveAttribute('aria-expanded', 'false');
+			expect(view.queryByText('Keyboard workflow')).toBeNull();
+		});
+
+		it('keeps the default action of Space in ID mode', async () => {
+			const view = await renderOpenable({
+				modelValue: { __rl: true, mode: 'id', value: '' },
+			});
+
+			const event = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+			view.getByTestId('rlc-input').dispatchEvent(event);
+
+			expect(event.defaultPrevented).toBe(false);
+		});
+	});
+
+	it('disables the chevron on read-only selectors', async () => {
+		const view = renderComponent({
+			props: {
+				modelValue: { __rl: true, mode: 'list', value: '' },
+				path: '',
+				isReadOnly: true,
+				parameter: {
+					displayName: 'Workflow',
+					name: 'workflowId',
+					type: 'workflowSelector',
+					default: '',
+				},
+			},
+		});
+		await flushPromises();
+		expect(view.getByRole('button', { name: 'Show options' })).toBeDisabled();
 	});
 
 	it('should update cached workflow when page is visible', async () => {

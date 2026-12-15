@@ -9,3 +9,5 @@ export const WORKFLOW_PREVIEW_ORIGIN = 'https://n8n-preview-service.internal.n8n
 // instance origin framed. Keep this narrow — MCP hosts reject broad/wildcard
 // frame domains.
 export const WORKFLOW_PREVIEW_FRAME_DOMAINS = [WORKFLOW_PREVIEW_ORIGIN] as const;
+
+export const WORKFLOW_FORM_APP_URI = 'ui://workflow-form/workflow-form.html';

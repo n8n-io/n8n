@@ -16,7 +16,7 @@ import { createDataSource, createStores } from '../../database';
 import { generateId } from '../../database/generate-id';
 import { ExecutionNotFoundError, type WaitDeclaration } from '../../execution';
 import { MAX_SLOT_INDEX, type WorkflowGraph } from '../../graph';
-import { createInMemoryWorkQueues } from '../../queue';
+import { createInMemoryWorkQueueFactory } from '../../queue';
 import { noopExecutionResponseSender } from '../../response-channel';
 import { createEngineRuntime } from '../../runtime';
 import type { ResumeTargetResponse } from '../api.types';
@@ -71,7 +71,7 @@ beforeAll(async () => {
 		admittance: new AllowAllAdmittance(),
 		identityVerifier: new SharedSecretIdentityVerifier(identitySecret),
 		responseSender: noopExecutionResponseSender,
-		queues: createInMemoryWorkQueues(),
+		workQueueFactory: createInMemoryWorkQueueFactory(),
 		resumeSecret,
 	}));
 }, 120_000);
@@ -94,11 +94,13 @@ async function seed(waits: Partial<Record<'wait-a' | 'wait-b', WaitDeclaration>>
 		workflow: { nodes: [] },
 		triggerOutputs: null,
 		parent: null,
+		errorSource: null,
+		resolveErrorWorkflowOnFailure: false,
 		callerContext: { hostMode: 'webhook' },
 		responseExpectation: { kind: 'none' },
 	});
 	const nodeIds = Object.keys(waits) as Array<'wait-a' | 'wait-b'>;
-	const created = await stepStore.createSteps(executionId, [
+	const created = await stepStore.createGraphSteps(executionId, [
 		{ nodeId: 'trigger', iteration: 0, status: 'completed', outputs: [[{ json: {} }]] },
 		...nodeIds.map((nodeId) => ({ nodeId, iteration: 0, status: 'queued' as const })),
 	]);
@@ -106,7 +108,12 @@ async function seed(waits: Partial<Record<'wait-a' | 'wait-b', WaitDeclaration>>
 	for (const nodeId of nodeIds) {
 		const { id } = created.find((step) => step.nodeId === nodeId)!;
 		await stepStore.claimStep(id);
-		await stepStore.suspendStep(id, waits[nodeId]!);
+		const wait = waits[nodeId]!;
+		if ('round' in wait) {
+			await stepStore.recordRound(id, 1, { actions: [], payload: {} });
+		} else {
+			await stepStore.suspendStep(id, 1, wait);
+		}
 		stepIds[nodeId] = id;
 	}
 	return { executionId, stepIds, token: mintResumeToken(resumeSecret, executionId), stepStore };
@@ -367,6 +374,23 @@ describe('POST /api/step-executions/:id/resolve (integration)', () => {
 		});
 	});
 
+	it.each([
+		[
+			'an execution-bound token',
+			(executionId: string) => mintResumeToken(resumeSecret, executionId),
+		],
+		['a step-bound token', (_: string, stepId: string) => stepTokens[0][1](stepId)],
+	])('refuses %s at a round wait with 409 and leaves the step waiting', async (_, mint) => {
+		const { executionId, stepIds, stepStore } = await seed({ 'wait-a': { round: 0 } });
+		const stepId = stepIds['wait-a'];
+
+		await resolve(stepId, { token: mint(executionId, stepId), outputs }).expect(409, {
+			error: 'not_waiting',
+		});
+
+		expect((await stepStore.loadStep(stepId)).status).toBe('waiting');
+	});
+
 	it('refuses an execution-bound token at a step-bound wait with 409', async () => {
 		const { stepIds, token } = await seed({ 'wait-a': stepBound });
 
@@ -413,7 +437,7 @@ describe('resume secret', () => {
 				admittance: new AllowAllAdmittance(),
 				identityVerifier: new SharedSecretIdentityVerifier(identitySecret),
 				responseSender: noopExecutionResponseSender,
-				queues: createInMemoryWorkQueues(),
+				workQueueFactory: createInMemoryWorkQueueFactory(),
 				resumeSecret,
 			});
 			const id = generateId();
@@ -438,7 +462,7 @@ describe('resume secret', () => {
 				admittance: new AllowAllAdmittance(),
 				identityVerifier: new SharedSecretIdentityVerifier(identitySecret),
 				responseSender: noopExecutionResponseSender,
-				queues: createInMemoryWorkQueues(),
+				workQueueFactory: createInMemoryWorkQueueFactory(),
 				resumeSecret: 'r'.repeat(31),
 			}),
 		).toThrow(/at least 32 characters/);

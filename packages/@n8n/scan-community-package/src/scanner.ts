@@ -28,7 +28,8 @@ type Attestation = {
 	readonly bundle?: { readonly dsseEnvelope?: { readonly payload?: string } };
 };
 
-type SourceRepo = {
+/** The GitHub repository and commit that the npm provenance attestation says a package was built from. */
+export type SourceRepo = {
 	readonly owner: string;
 	readonly repo: string;
 	readonly gitCommit: string;
@@ -70,12 +71,16 @@ export type AnalysisResult =
 			readonly details?: never;
 			readonly findings?: never;
 			readonly check?: never;
+			/** ESLint warnings. They never fail a scan. */
+			readonly warnings?: readonly Finding[];
 	  }
 	| {
 			readonly passed: false;
 			readonly message: string;
 			readonly details?: string;
 			readonly findings?: readonly Finding[];
+			/** ESLint warnings. They never fail a scan. */
+			readonly warnings?: readonly Finding[];
 			/** The check that did not pass. Not set when the scan failed before the first check. */
 			readonly check?: Check;
 			/** The scan could not finish, so the package was not fully checked. */
@@ -88,6 +93,8 @@ export type PackageScan = AnalysisResult & {
 	readonly version: string | null;
 	/** Checks that did not run, so a pass does not cover them. */
 	readonly skippedChecks?: readonly Check[];
+	/** The attested source that was linted. Only set once the scan has fetched it. */
+	readonly source?: SourceRepo;
 };
 
 /**
@@ -101,7 +108,9 @@ export type JsonReport = {
 	readonly check: Check | null;
 	readonly message: string | null;
 	readonly findings: readonly Finding[];
+	readonly warnings: readonly Finding[];
 	readonly skippedChecks: readonly Check[];
+	readonly source: SourceRepo | null;
 };
 
 export const errorMessage = (error: unknown) =>
@@ -136,7 +145,9 @@ export const toJsonReport = (scan: PackageScan): JsonReport => ({
 	check: scan.check ?? null,
 	message: scan.message ?? null,
 	findings: scan.findings ?? [],
+	warnings: scan.warnings ?? [],
 	skippedChecks: scan.skippedChecks ?? [],
+	source: scan.source ?? null,
 });
 
 /**
@@ -460,6 +471,23 @@ export const buildScanConfig = async (): Promise<Linter.Config[]> => {
 	);
 };
 
+const findingsWithSeverity = (
+	packageDir: string,
+	results: readonly ESLint.LintResult[],
+	severity: Linter.Severity,
+): Finding[] =>
+	results.flatMap((result) =>
+		result.messages
+			.filter((message) => message.severity === severity)
+			.map((message) => ({
+				file: path.relative(packageDir, result.filePath),
+				line: message.line,
+				column: message.column,
+				rule: message.ruleId,
+				message: message.message,
+			})),
+	);
+
 export const lintDirectory = async (
 	packageDir: string,
 	filePatterns = ['**/*.js', '**/*.ts', '**/*.json'],
@@ -487,31 +515,24 @@ export const lintDirectory = async (
 		}
 
 		const results = await eslint.lintFiles(filesToLint);
-		const violations = results.filter((result) => result.errorCount > 0);
+		const findings = findingsWithSeverity(packageDir, results, ESLINT_SEVERITY.ERROR);
+		const warnings = findingsWithSeverity(packageDir, results, ESLINT_SEVERITY.WARNING);
 
-		if (violations.length > 0) {
+		if (findings.length > 0) {
 			const formatter = await eslint.loadFormatter('stylish');
-			const formattedResults = await formatter.format(results);
+			// Only the errors, since the warnings are reported on their own
+			const formattedResults = await formatter.format(ESLint.getErrorResults(results));
 			return {
 				passed: false,
 				check: CHECKS.ESLINT,
 				message: 'ESLint violations found',
 				details: formattedResults,
-				findings: violations.flatMap((result) =>
-					result.messages
-						.filter((message) => message.severity === ESLINT_SEVERITY.ERROR)
-						.map((message) => ({
-							file: path.relative(packageDir, result.filePath),
-							line: message.line,
-							column: message.column,
-							rule: message.ruleId,
-							message: message.message,
-						})),
-				),
+				findings,
+				warnings,
 			};
 		}
 
-		return { passed: true };
+		return { passed: true, warnings };
 	} catch (error: unknown) {
 		console.error(error);
 		return {
@@ -523,8 +544,11 @@ export const lintDirectory = async (
 	}
 };
 
+const withOrigin = (findings: readonly Finding[] | undefined, origin: Finding['origin']) =>
+	(findings ?? []).map((finding) => ({ ...finding, origin }));
+
 const findingsFrom = (result: AnalysisResult, origin: Finding['origin']): Finding[] =>
-	(result.findings ?? []).map((finding) => ({ ...finding, origin }));
+	withOrigin(result.findings, origin);
 
 const summarizeFindings = (sourceCount: number, packageCount: number): string | null => {
 	const counts = [
@@ -538,8 +562,12 @@ const mergeResults = (
 	sourceResult: AnalysisResult,
 	packageResult: AnalysisResult,
 ): AnalysisResult => {
+	const warnings = [
+		...withOrigin(sourceResult.warnings, 'source'),
+		...withOrigin(packageResult.warnings, 'package'),
+	];
 	const failures = [sourceResult, packageResult].filter((result) => !result.passed);
-	if (failures.length === 0) return { passed: true };
+	if (failures.length === 0) return { passed: true, warnings };
 
 	const sourceFindings = findingsFrom(sourceResult, 'source');
 	const packageFindings = findingsFrom(packageResult, 'package');
@@ -558,6 +586,7 @@ const mergeResults = (
 		message,
 		details: details || undefined,
 		findings: [...sourceFindings, ...packageFindings],
+		warnings,
 		check: CHECKS.ESLINT,
 		incomplete: incompleteRuns.length > 0,
 	};
@@ -665,6 +694,7 @@ export const analyzePackageByName = async (
 	packageName: string,
 	version: string | null,
 ): Promise<PackageScan> => {
+	let sourceInfo: SourceRepo | null = null;
 	try {
 		const { data: packageMetadata } = await axios.get<PackageMetadata>(
 			`${registry}/${packageName}`,
@@ -700,7 +730,6 @@ export const analyzePackageByName = async (
 		// spot.
 		stdout.write(`Fetching source for "${label}"...`);
 		let sourceDir: string | null = null;
-		let sourceInfo: SourceRepo | null = null;
 		let sourceError: unknown = null;
 		try {
 			sourceInfo = await fetchSourceInfo(packageName, exactVersion);
@@ -771,6 +800,7 @@ export const analyzePackageByName = async (
 			packageName,
 			version: exactVersion,
 			...analysisResult,
+			source: sourceInfo,
 		};
 	} catch (error: unknown) {
 		console.error(`Failed to analyze "${formatPackageSpec(packageName, version)}":`, error);
@@ -780,6 +810,7 @@ export const analyzePackageByName = async (
 			passed: false,
 			message: `Analysis failed: ${errorMessage(error)}`,
 			incomplete: true,
+			...(sourceInfo ? { source: sourceInfo } : {}),
 		};
 	}
 };

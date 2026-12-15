@@ -11,6 +11,9 @@ import {
 	PROMOTION_PREVIEW_VIEWS,
 	PROMOTIONS_ENVIRONMENT_ADD_VIEW,
 	PROMOTIONS_ENVIRONMENT_EDIT_VIEW,
+	PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
+	PROMOTIONS_PROJECT_ENVIRONMENT_EDIT_VIEW,
+	PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
 	PROMOTIONS_SETTINGS_SCOPES,
 	PROMOTIONS_SETTINGS_VIEW,
 } from './promotions.constants';
@@ -18,6 +21,8 @@ import {
 const SettingsView = async () => await import('./views/PromotionsSettingsView.vue');
 const EnvironmentView = async () => await import('./views/PromotionEnvironmentView.vue');
 const PreviewView = async () => await import('./views/PromotionPreviewView.vue');
+const ProjectEnvironmentsView = async () =>
+	await import('./views/PromotionProjectEnvironmentsView.vue');
 
 const isPromotionsEnabled = () =>
 	capabilityRegistry.use(capabilities.environmentsSettings).isPromotionsEnabled();
@@ -25,16 +30,35 @@ const isPromotionsEnabled = () =>
 // Module routes skip custom middleware, so the gate runs here.
 const requirePromotionsEnabled = () => isPromotionsEnabled() || { name: VIEWS.SOURCE_CONTROL };
 
+// Lazy, so the module descriptor stays import-light: the helper pulls in stores and the API client.
+const requireProjectEnvironments = async () => {
+	const { isProjectEnvironmentsEnabled } = await import('./promotionProjectEnvironments');
+	return (await isProjectEnvironmentsEnabled()) || { name: PROMOTIONS_SETTINGS_VIEW };
+};
+
+// The scopes of the role in the project, which also hold the scopes of the instance role. The open
+// project loads its scopes again, as for the badges. The project list loads once per session.
+const projectScopes = (projectId: string) => {
+	const openProject = capabilityRegistry.use(capabilities.projectContext).currentProject();
+	return openProject?.id === projectId
+		? openProject.scopes
+		: capabilityRegistry.use(capabilities.projectPermissions).scopesFor(projectId);
+};
+
 // Users who cannot promote or apply see no promotions UI, so a direct link leads home.
-// The rbac middleware needs project scopes, which these routes do not load.
+// The whole-instance Apply has no project, so only the instance role counts there.
 const requireOperationScope =
 	(direction: PromotionDirection, otherScopes: Scope[] = []) =>
-	() => {
-		const scope = direction === 'promote' ? 'promotions:promote' : 'promotions:apply';
-		const allowed =
-			isPromotionsEnabled() &&
-			useRBACStore().hasScope([scope, ...otherScopes], {}, { mode: 'allOf' });
-		return allowed || { name: VIEWS.HOMEPAGE };
+	(to: RouteLocationNormalized) => {
+		const required: Scope[] = [`promotions:${direction}`, ...otherScopes];
+		let canOperate: boolean;
+		if (to.params.projectId === undefined) {
+			canOperate = useRBACStore().hasScope(required, {}, { mode: 'allOf' });
+		} else {
+			const scopes = projectScopes(String(to.params.projectId));
+			canOperate = required.every((scope) => scopes.includes(scope));
+		}
+		return (isPromotionsEnabled() && canOperate) || { name: VIEWS.HOMEPAGE };
 	};
 
 /** A project page that shows the changes before the user promotes or applies them. */
@@ -119,6 +143,36 @@ export const PromotionsModule = defineFrontendModule({
 					name: PROMOTIONS_ENVIRONMENT_EDIT_VIEW,
 					component: EnvironmentView,
 					props: true,
+				},
+				{
+					path: 'project-environments',
+					name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
+					component: ProjectEnvironmentsView,
+					beforeEnter: requireProjectEnvironments,
+				},
+				{
+					path: 'project-environments/add/:direction(apply|promote)',
+					name: PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
+					component: EnvironmentView,
+					props: ({ params }: RouteLocationNormalized) => ({
+						// the path regex limits the value; compare to narrow without a runtime import
+						direction:
+							params.direction === 'apply' || params.direction === 'promote'
+								? params.direction
+								: undefined,
+						scope: 'projects',
+					}),
+					beforeEnter: requireProjectEnvironments,
+				},
+				{
+					path: 'project-environments/edit/:environmentId',
+					name: PROMOTIONS_PROJECT_ENVIRONMENT_EDIT_VIEW,
+					component: EnvironmentView,
+					props: ({ params }: RouteLocationNormalized) => ({
+						environmentId: String(params.environmentId),
+						scope: 'projects',
+					}),
+					beforeEnter: requireProjectEnvironments,
 				},
 			],
 		},

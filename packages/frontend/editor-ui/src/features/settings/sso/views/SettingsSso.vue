@@ -14,13 +14,12 @@ import {
 	N8nDialogFooter,
 	N8nEmptyState,
 	N8nCallout,
-	N8nOption,
-	N8nSelect,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nText,
 } from '@n8n/design-system';
-import { VIEWS } from '@/app/constants';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import SamlSettingsForm from '../components/SamlSettingsForm.vue';
 import OidcSettingsForm from '../components/OidcSettingsForm.vue';
 import ScimProvisioningSection from '../components/ScimProvisioningSection.vue';
@@ -337,11 +336,6 @@ onMounted(() => {
 <style lang="scss" module="shared" src="../styles/sso-form.module.scss" />
 
 <style lang="scss" module>
-/* Collapse the layout's own top inset; the settings shell already pads the page top. */
-.layout {
-	padding-top: 0;
-}
-
 /* On a full-width page the header lines up with the cards instead of a centered column. */
 .layout .header {
 	max-width: none;

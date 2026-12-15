@@ -99,13 +99,47 @@ describe('SsrfProtectionService', () => {
 		});
 
 		describe('blocked metadata/special addresses', () => {
-			it.each(['0.0.0.0', '192.0.0.1', '192.0.2.1', '198.18.0.1', '198.51.100.1', '203.0.113.1'])(
-				'should block special address %s',
+			it.each([
+				'0.0.0.0',
+				'::',
+				'192.0.0.1',
+				'192.0.2.1',
+				'198.18.0.1',
+				'198.51.100.1',
+				'203.0.113.1',
+			])('should block special address %s', (ip) => {
+				const { service } = createService();
+				expectBlocked(service.validateIp(ip));
+			});
+		});
+
+		describe('blocked shared address space', () => {
+			it.each([
+				['100.64.0.1', '100.64.0.0/10'],
+				['100.127.255.255', '100.64.0.0/10'],
+			])('should block %s (in %s)', (ip) => {
+				const { service } = createService();
+				expectBlocked(service.validateIp(ip));
+			});
+
+			it.each(['100.63.255.255', '100.128.0.0'])(
+				'should allow the neighbouring address %s',
 				(ip) => {
 					const { service } = createService();
-					expectBlocked(service.validateIp(ip));
+					expectAllowed(service.validateIp(ip));
 				},
 			);
+		});
+
+		describe('blocked IPv6 special-purpose addresses', () => {
+			it.each([
+				['::', '::/128'],
+				['2002:7f00:1::', '2002::/16'],
+				['64:ff9b::7f00:1', '64:ff9b::/96'],
+			])('should block %s (in %s)', (ip) => {
+				const { service } = createService();
+				expectBlocked(service.validateIp(ip));
+			});
 		});
 
 		describe('allowed public addresses', () => {
@@ -135,6 +169,14 @@ describe('SsrfProtectionService', () => {
 				expectAllowed(service.validateIp('127.0.0.1'));
 				// Other loopback IPs should still be blocked
 				expectBlocked(service.validateIp('127.0.0.2'));
+			});
+
+			it('should allow an address in shared address space when it is explicitly allowed', () => {
+				const { service } = createService({
+					allowedIpRanges: ['100.64.0.0/10'] as unknown as SsrfProtectionConfig['allowedIpRanges'],
+				});
+
+				expectAllowed(service.validateIp('100.64.0.1'));
 			});
 		});
 

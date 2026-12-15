@@ -22,7 +22,18 @@ vi.mock('@n8n/i18n', () => {
 	return { useI18n: () => i18n, i18n, i18nInstance: { install: vi.fn() } };
 });
 
-vi.mock('@n8n/design-system', async () => {
+vi.mock('@n8n/design-system', () => ({
+	N8nButton: {
+		emits: ['click'],
+		template:
+			'<button type="button" @click="$emit(\'click\')"><slot /><slot name="icon" /></button>',
+	},
+	N8nIcon: { template: '<i />' },
+	N8nText: { template: '<span><slot /></span>' },
+	N8nTooltip: { template: '<span><slot /></span>' },
+}));
+
+vi.mock('@n8n/design-system/legacy', async () => {
 	const { defineComponent, inject, provide } = await import('vue');
 
 	const N8nSelect = defineComponent({
@@ -57,14 +68,6 @@ vi.mock('@n8n/design-system', async () => {
 	});
 
 	return {
-		N8nButton: {
-			emits: ['click'],
-			template:
-				'<button type="button" @click="$emit(\'click\')"><slot /><slot name="icon" /></button>',
-		},
-		N8nIcon: { template: '<i />' },
-		N8nText: { template: '<span><slot /></span>' },
-		N8nTooltip: { template: '<span><slot /></span>' },
 		N8nSelect,
 		N8nOption: defineComponent({
 			props: {

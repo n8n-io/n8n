@@ -13,7 +13,7 @@ import {
 	NodeHelpers,
 	nodeNameToToolName,
 } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export type CreateNodeAsToolOptions = {
 	node: INode;
@@ -100,7 +100,7 @@ export function getSchema(node: INode) {
 		return acc;
 	}, {});
 
-	return z.object(schemaObj).required();
+	return z.object(schemaObj);
 }
 
 /**

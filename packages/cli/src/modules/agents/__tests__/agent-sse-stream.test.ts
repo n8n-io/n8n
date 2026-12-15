@@ -300,6 +300,22 @@ describe('agent-sse-stream — stringifyError (via error chunk)', () => {
 });
 
 describe('agent-sse-stream — stream completion', () => {
+	it('forwards model check lifecycle events', async () => {
+		const events = await collectEvents([
+			{ type: 'model-input-check-start' },
+			{ type: 'model-input-check-end' },
+			{ type: 'model-output-check-start' },
+			{ type: 'model-output-check-end' },
+		]);
+
+		expect(events).toEqual([
+			{ type: 'model-input-check-start' },
+			{ type: 'model-input-check-end' },
+			{ type: 'model-output-check-start' },
+			{ type: 'model-output-check-end' },
+		]);
+	});
+
 	it('forwards the reasoning lifecycle with block ids and deltas', async () => {
 		const events = await collectEvents([
 			{ type: 'reasoning-start', id: 'reasoning-1' },
@@ -628,5 +644,31 @@ describe('agent-sse-stream — subagent-chunk', () => {
 		]);
 
 		expect(events).toEqual([]);
+	});
+});
+
+describe('emitChunkEvents — test runs', () => {
+	it('sends the route of a simulated tool call with its result', () => {
+		const events: AgentSseEvent[] = [];
+
+		emitChunkEvents(
+			{
+				type: 'tool-result',
+				toolCallId: 'tc-1',
+				toolName: 'Send_Slack',
+				output: { ok: true },
+				simulation: { route: 'blocked', reason: 'unsupported_by_simulator', detail: 'No Slack' },
+			},
+			(event) => events.push(event),
+		);
+
+		expect(events).toEqual([
+			expect.objectContaining({
+				type: 'tool-result',
+				toolCallId: 'tc-1',
+				output: { ok: true },
+				simulation: { route: 'blocked', reason: 'unsupported_by_simulator', detail: 'No Slack' },
+			}),
+		]);
 	});
 });

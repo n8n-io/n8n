@@ -130,4 +130,38 @@ describe('findForeignWorkflowReads', () => {
 
 		expect(reads).toEqual(['other']);
 	});
+
+	it('treats empty or nullish workflowId on workflow creation as creating a new workflow', () => {
+		const reads = findForeignWorkflowReads(
+			[
+				call(
+					'build-workflow',
+					{ filePath: 'src/workflows/digest.workflow.ts', workflowId: '' },
+					{ result: { success: true, workflowId: 'created-from-empty' } },
+				),
+				call(
+					'build-workflow',
+					{ filePath: 'src/workflows/report.workflow.ts', workflowId: null },
+					{ result: { success: true, workflowId: 'created-from-null' } },
+				),
+				call('workflows', { action: 'get', workflowId: 'created-from-empty' }),
+				call('workflows', { action: 'get', workflowId: 'created-from-null' }),
+			],
+			[],
+		);
+
+		expect(reads).toEqual([]);
+	});
+
+	it('ignores blank workflowId arguments on non-creation tool calls', () => {
+		const reads = findForeignWorkflowReads(
+			[
+				call('executions', { action: 'list', workflowId: '' }, { result: { executions: [] } }),
+				call('executions', { action: 'list', workflowId: '   ' }, { result: { executions: [] } }),
+			],
+			[],
+		);
+
+		expect(reads).toEqual([]);
+	});
 });

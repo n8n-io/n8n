@@ -1,8 +1,9 @@
 import { render } from '@testing-library/vue';
 
+import type { NodeCreatorTag } from '../../types/node-creator-node';
 import NodeCreatorNode from './NodeCreatorNode.vue';
 
-function renderNode(tag: { text: string; pill?: boolean; type?: string }) {
+function renderNode(tag: NodeCreatorTag) {
 	return render(NodeCreatorNode, {
 		props: { title: 'OpenAI', tag },
 		global: { stubs: ['N8nIcon'] },

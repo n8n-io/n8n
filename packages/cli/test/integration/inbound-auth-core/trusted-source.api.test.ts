@@ -71,6 +71,28 @@ async function createSource(overrides: Record<string, unknown> = {}): Promise<{ 
 	return response.body.data;
 }
 
+/** A source written by the SSO settings save, which the API cannot create. */
+async function createSsoSource(): Promise<{ id: string }> {
+	return await store.saveSsoLogin({
+		name: 'SSO (OIDC)',
+		issuer: 'https://sso.example.com',
+		protocol: 'oidc',
+		config: {
+			version: 3,
+			authentication: { type: 'oauth2' },
+			surfaces: { 'sso-login': { audiences: ['sso-client'] } },
+			'sso-login': {
+				oidc: {
+					enabled: true,
+					discoveryEndpoint: 'https://sso.example.com/.well-known/openid-configuration',
+					clientId: 'sso-client',
+					clientSecret: 'sso-s3cret',
+				},
+			},
+		},
+	});
+}
+
 async function bind(sourceId: string, subject: string) {
 	await bindings.save(
 		bindings.create({
@@ -131,11 +153,11 @@ describe('POST /trusted-sources', () => {
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body.data.config).toMatchObject({
-			version: 2,
+			version: 3,
 			identity: { provision: { person: 'jit' } },
 		});
 		const row = await rows.findOneByOrFail({ id: response.body.data.id });
-		expect(row.configVersion).toBe(2);
+		expect(row.configVersion).toBe(3);
 		expect(
 			JSON.parse(await Container.get(Cipher).decryptV2(row.config)).identity.provision,
 		).toEqual({ person: 'jit' });
@@ -171,7 +193,7 @@ describe('POST /trusted-sources', () => {
 		expect(response.body).toMatchObject({ path: ['config', 'identity', 'provision'] });
 	});
 
-	it('stores a v1 write as v2 with person provisioning', async () => {
+	it('stores a v1 write as v3 with person provisioning', async () => {
 		const response = await adminAgent.post('/trusted-sources').send(
 			body({
 				config: {
@@ -184,11 +206,11 @@ describe('POST /trusted-sources', () => {
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body.data.config).toMatchObject({
-			version: 2,
+			version: 3,
 			identity: { provision: { person: 'jit' } },
 		});
 		const row = await rows.findOneByOrFail({ id: response.body.data.id });
-		expect(row.configVersion).toBe(2);
+		expect(row.configVersion).toBe(3);
 		expect(
 			JSON.parse(await Container.get(Cipher).decryptV2(row.config)).identity.provision,
 		).toEqual({ person: 'jit' });
@@ -209,7 +231,7 @@ describe('POST /trusted-sources', () => {
 			lastError: null,
 			lastCheckedAt: null,
 			config: {
-				version: 2,
+				version: 3,
 				authentication: {
 					type: 'oauth2',
 					clockSkewSeconds: 60,
@@ -221,7 +243,7 @@ describe('POST /trusted-sources', () => {
 		expect(JSON.stringify(response.body)).not.toContain('s3cret');
 
 		const row = await rows.findOneByOrFail({ id: response.body.data.id });
-		expect(row).toMatchObject({ managedBy: 'admin', status: 'unchecked', configVersion: 2 });
+		expect(row).toMatchObject({ managedBy: 'admin', status: 'unchecked', configVersion: 3 });
 		expect(await storedClient(row.id)).toEqual({
 			kind: 'registered',
 			clientId: 'n8n',
@@ -379,7 +401,7 @@ describe('GET /trusted-sources', () => {
 });
 
 describe('GET /trusted-sources/:id', () => {
-	it('returns a stored v1 source as v2 with person provisioning', async () => {
+	it('returns a stored v1 source as v3 with person provisioning', async () => {
 		const { id } = await createSource();
 		await rows.update(id, {
 			configVersion: 1,
@@ -395,7 +417,7 @@ describe('GET /trusted-sources/:id', () => {
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body.data.config).toMatchObject({
-			version: 2,
+			version: 3,
 			identity: { provision: { person: 'jit' } },
 		});
 		expect(response.body.data.config.identity.provision).not.toHaveProperty('human');
@@ -428,6 +450,20 @@ describe('GET /trusted-sources/:id', () => {
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body.data).toMatchObject({ id: SYSTEM_ID, managedBy: 'system' });
+	});
+
+	it('blanks the client secret of the SSO login block', async () => {
+		const { id } = await createSsoSource();
+
+		const response = await ownerAgent.get(`/trusted-sources/${id}`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.managedBy).toBe('admin');
+		expect(response.body.data.config['sso-login'].oidc).toMatchObject({
+			clientId: 'sso-client',
+			clientSecret: CREDENTIAL_BLANKING_VALUE,
+		});
+		expect(JSON.stringify(response.body)).not.toContain('sso-s3cret');
 	});
 
 	it('answers 403 for a member', async () => {
@@ -470,6 +506,23 @@ describe('PATCH /trusted-sources/:id', () => {
 				roleMappingMode: 'off',
 			},
 		});
+	});
+
+	it('changes the rest of a source that holds the SSO login and keeps the login', async () => {
+		const { id } = await createSsoSource();
+
+		const response = await ownerAgent.patch(`/trusted-sources/${id}`).send({
+			name: 'Okta',
+			config: { version: 3, authentication: { type: 'oauth2' }, surfaces: { trigger: {} } },
+		});
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.name).toBe('Okta');
+		expect(Object.keys(response.body.data.config.surfaces).sort()).toEqual([
+			'sso-login',
+			'trigger',
+		]);
+		expect(response.body.data.config['sso-login'].oidc.clientId).toBe('sso-client');
 	});
 
 	it('emits trusted-source-updated with the facets of the config after the change', async () => {
@@ -682,6 +735,17 @@ describe('DELETE /trusted-sources/:id', () => {
 		expect(response.statusCode).toBe(400);
 		expect(response.body.message).toMatch(/system-managed/);
 		expect(await rows.findOneBy({ id: SYSTEM_ID })).not.toBeNull();
+		expect(emit).not.toHaveBeenCalledWith('trusted-source-deleted', expect.anything());
+	});
+
+	it('refuses a source that holds an enabled SSO login', async () => {
+		const { id } = await createSsoSource();
+
+		const response = await ownerAgent.delete(`/trusted-sources/${id}`);
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.message).toMatch(/Turn off the SSO login first/);
+		expect(await rows.findOneBy({ id })).not.toBeNull();
 		expect(emit).not.toHaveBeenCalledWith('trusted-source-deleted', expect.anything());
 	});
 

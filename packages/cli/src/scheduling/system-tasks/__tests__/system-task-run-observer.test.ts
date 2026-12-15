@@ -104,7 +104,7 @@ describe('observeSystemTaskRun', () => {
 		expect(span.setAttribute).toHaveBeenCalledWith('n8n.system_task.result', 'success');
 	});
 
-	it('opens a root span for a run from a timer and a child span for a durable run', async () => {
+	it('opens a root span for a run in every mode', async () => {
 		const leaderTimer = setupTracing();
 		const perInstance = setupTracing();
 		const durable = setupTracing();
@@ -133,7 +133,7 @@ describe('observeSystemTaskRun', () => {
 
 		expect(leaderTimer.opened[0].root).toBe(true);
 		expect(perInstance.opened[0].root).toBe(true);
-		expect(durable.opened[0].root).toBe(false);
+		expect(durable.opened[0].root).toBe(true);
 	});
 
 	it('closes the span as ok on a successful run', async () => {

@@ -2,32 +2,59 @@ import { createTestingPinia } from '@pinia/testing';
 import { ResponseError } from '@n8n/rest-api-client';
 import { flushPromises } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
+import { shallowRef } from 'vue';
+import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
 import { createComponentRenderer } from '@/__tests__/render';
+import { createTestWorkflow } from '@/__tests__/mocks';
+import type { WorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import WorkflowCanvasHostBody from './WorkflowCanvasHostBody.vue';
 
 type LoadFailure = { error: unknown; workflowId: string };
 
 const loadFailure = vi.hoisted(() => ({ value: undefined as LoadFailure | undefined }));
+const documentStoreRef = vi.hoisted(() => ({
+	value: undefined as { value: unknown } | undefined,
+}));
+const documentStoreOnChildUnmount = vi.hoisted(() => ({ value: undefined as unknown }));
 
-vi.mock('@/app/composables/useWorkflowInitialization', async () => {
+vi.mock('@/app/composables/useWorkflowInitialization', async (importOriginal) => {
+	const { useWorkflowInitialization } =
+		await importOriginal<typeof import('@/app/composables/useWorkflowInitialization')>();
 	const { ref } = await import('vue');
 	return {
 		useWorkflowInitialization: (options: {
 			onLoadError?: (error: unknown, workflowId: string) => void;
 		}) => ({
+			...useWorkflowInitialization(options),
 			isLoading: ref(false),
 			initializeData: vi.fn(),
 			initializeWorkflow: vi.fn(async () => {
 				const failure = loadFailure.value;
 				if (failure) options.onLoadError?.(failure.error, failure.workflowId);
 			}),
-			openWorkflow: vi.fn(),
-			cleanup: vi.fn(),
+			cleanup: vi.fn(() => {
+				if (documentStoreRef.value) documentStoreRef.value.value = null;
+			}),
 		}),
 	};
 });
 vi.mock('@/app/components/MainHeader/MainHeader.vue', () => ({ default: { render: () => null } }));
-vi.mock('@/app/views/NodeView.vue', () => ({ default: { render: () => null } }));
+vi.mock('@/app/views/NodeView.vue', async () => {
+	const { defineComponent, h, inject, onBeforeUnmount } = await import('vue');
+	const { WorkflowDocumentStoreKey } = await import('@/app/constants/injectionKeys');
+	return {
+		default: defineComponent({
+			setup() {
+				const store = inject(WorkflowDocumentStoreKey);
+				onBeforeUnmount(() => {
+					documentStoreOnChildUnmount.value = store?.value;
+				});
+				return () => h('div', { 'data-test-id': 'node-view-stub' });
+			},
+		}),
+	};
+});
 vi.mock('@/features/execution/logs/components/LogsPanel.vue', () => ({
 	default: { render: () => null },
 }));
@@ -65,6 +92,29 @@ describe('WorkflowCanvasHostBody', () => {
 		expect(queryByText('Go to overview')).not.toBeInTheDocument();
 	});
 
+	it.each([
+		{ initialWorkflowSaved: true, expected: true },
+		{ initialWorkflowSaved: false, expected: undefined },
+	])(
+		'marks a hand-off workflow as saved only when the server has it (saved: $initialWorkflowSaved)',
+		async ({ initialWorkflowSaved, expected }) => {
+			loadFailure.value = undefined;
+			const store = shallowRef<WorkflowDocumentStore | null>(null);
+			renderComponent({
+				pinia: createTestingPinia({ stubActions: false }),
+				global: { provide: { [WorkflowDocumentStoreKey as symbol]: store } },
+				props: {
+					initialWorkflow: createTestWorkflow({ id: 'wf-1', name: 'Hand-off', versionId: '' }),
+					initialWorkflowSaved,
+				},
+			});
+			await flushPromises();
+
+			expect(store.value).toMatchObject({ name: 'Hand-off', hydrated: true });
+			expect(useWorkflowsStore().isWorkflowSaved['wf-1']).toBe(expected);
+		},
+	);
+
 	it('ignores a failed load of a workflow that is no longer open', async () => {
 		const { queryByTestId, emitted } = await renderHost({
 			error: new ResponseError('Forbidden', { httpStatusCode: 403 }),
@@ -73,5 +123,26 @@ describe('WorkflowCanvasHostBody', () => {
 
 		expect(queryByTestId('workflow-canvas-host-error')).not.toBeInTheDocument();
 		expect(emitted('workflow-loaded')).toEqual([['wf-1']]);
+	});
+
+	it('keeps the workflow document injected until child teardown completes', async () => {
+		const documentStore = { documentId: 'wf-1' };
+		const store = shallowRef<unknown>(documentStore);
+		documentStoreRef.value = store;
+		documentStoreOnChildUnmount.value = undefined;
+		loadFailure.value = undefined;
+
+		const { getByTestId, unmount } = renderComponent({
+			pinia: createTestingPinia(),
+			global: { provide: { [WorkflowDocumentStoreKey as symbol]: store } },
+		});
+		await flushPromises();
+		expect(getByTestId('node-view-stub')).toBeInTheDocument();
+
+		unmount();
+
+		expect(documentStoreOnChildUnmount.value).toBe(documentStore);
+		expect(store.value).toBeNull();
+		documentStoreRef.value = undefined;
 	});
 });
