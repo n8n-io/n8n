@@ -148,7 +148,7 @@ describe('AgentSkillFileNav', () => {
 			byTestId(container, 'agent-skill-workflows-project-only')?.id,
 		);
 		expect(byTestId(container, 'agent-skill-workflows-project-only')).toHaveTextContent(
-			'Workflows can be added only to project scoped skills.',
+			'Workflows can be added only to skills in a project.',
 		);
 		expect(byTestId(container, 'picker-stub')).toBeNull();
 		expect(container.querySelectorAll('[data-testid="agent-skill-workflow-item"]')).toHaveLength(2);
