@@ -1,7 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
 import { ScheduledJobMisfirePolicy } from '@n8n/constants';
-import type { ScheduledJobRepository } from '@n8n/db';
+import type { ScheduledJob, ScheduledJobRepository } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentScheduledJobOwner } from '@/scheduling/agent-scheduled-job-owner';
@@ -39,6 +39,7 @@ describe('AgentTaskJobRegistrar', () => {
 					enabled: true,
 					enabledForAgentTasks: true,
 					ownerReconciliationBatchSize: 500,
+					misfireGraceSeconds: 60,
 					...scheduler,
 				},
 				generic: { timezone: 'UTC' },
@@ -69,6 +70,7 @@ describe('AgentTaskJobRegistrar', () => {
 		taskSnapshotRepository.findEnabledByVersionId.mockResolvedValue([snapshot()]);
 		scheduledJobRepository.findOwnerMemberIds.mockResolvedValue([]);
 		scheduledJobRepository.findOwnerIds.mockResolvedValue([]);
+		scheduledJobRepository.findManyByOwner.mockResolvedValue([]);
 		provisioner.provision.mockResolvedValue({
 			inserted: [],
 			redefined: [],
@@ -92,7 +94,7 @@ describe('AgentTaskJobRegistrar', () => {
 		it('schedules a future instant once and includes its identity in the payload', async () => {
 			const runAt = '2026-08-04T09:00:01.000Z';
 			taskSnapshotRepository.findEnabledByVersionId.mockResolvedValue([
-				snapshot({ cronExpression: null, runAt }),
+				snapshot({ cronExpression: null, runAt: new Date(runAt) }),
 			]);
 
 			await makeRegistrar().reconcile(AGENT_ID);
@@ -112,21 +114,54 @@ describe('AgentTaskJobRegistrar', () => {
 			});
 		});
 
-		it.each(['2026-08-04T08:59:59.000Z', '2026-08-04T09:00:00.000Z', 'invalid'])(
-			'removes a job at startup if its instant is not in the future: %s',
-			async (runAt) => {
-				taskSnapshotRepository.findEnabledByVersionId.mockResolvedValue([
-					snapshot({ cronExpression: null, runAt }),
-				]);
+		it('preserves an already-provisioned one-time job within the misfire grace window', async () => {
+			const runAt = new Date('2026-08-04T08:59:30.000Z');
+			const nextRunAt = new Date('2026-08-04T08:59:30.000Z');
+			taskSnapshotRepository.findEnabledByVersionId.mockResolvedValue([
+				snapshot({ cronExpression: null, runAt }),
+			]);
+			scheduledJobRepository.findManyByOwner.mockResolvedValue([
+				mock<ScheduledJob>({
+					name: `agent-task:${AGENT_ID}:task-1`,
+					kind: 'one_off',
+					fireAt: runAt,
+					nextRunAt,
+				}),
+			]);
 
-				await makeRegistrar().reconcileAll();
+			await makeRegistrar().reconcile(AGENT_ID);
 
-				expect(provisioner.provision.mock.calls[0][0]).toMatchObject({
-					owner: owner('task-1'),
-					desired: [],
-				});
-			},
-		);
+			expect(provisioner.provision).toHaveBeenCalledWith({
+				owner: owner('task-1'),
+				taskType: AGENT_TASK_TASK_TYPE,
+				payload: { agentId: AGENT_ID, taskId: 'task-1', runAt: runAt.toISOString() },
+				misfirePolicy: ScheduledJobMisfirePolicy.Skip,
+				desired: [
+					{
+						name: `agent-task:${AGENT_ID}:task-1`,
+						schedule: { kind: 'one_off', fireAt: runAt },
+						firstRunAt: nextRunAt,
+					},
+				],
+			});
+		});
+
+		it.each([
+			new Date('2026-08-04T08:59:59.000Z'),
+			new Date('2026-08-04T09:00:00.000Z'),
+			new Date('invalid'),
+		])('removes a job at startup if its instant is not in the future: %s', async (runAt) => {
+			taskSnapshotRepository.findEnabledByVersionId.mockResolvedValue([
+				snapshot({ cronExpression: null, runAt }),
+			]);
+
+			await makeRegistrar().reconcileAll();
+
+			expect(provisioner.provision.mock.calls[0][0]).toMatchObject({
+				owner: owner('task-1'),
+				desired: [],
+			});
+		});
 	});
 
 	describe('reconcile', () => {

@@ -34,13 +34,22 @@ export class AgentTaskRepository extends BaseRepository<AgentTask> {
 		const claims = table(AgentTaskClaim);
 		const tasks = table(AgentTask);
 		const agents = table(Agent);
+		const claimMetadata = connection.getMetadata(AgentTaskClaim);
+		const runAtColumn = claimMetadata.findColumnWithPropertyName('runAt')!;
+		const lastRunAtColumn = claimMetadata.findColumnWithPropertyName('lastRunAt')!;
 		const [query, parameters] = driver.escapeQueryWithParameters(
 			`INSERT INTO ${claims} ("agentId", "taskId", "runAt", "lastRunAt")
 			 SELECT t."agentId", t."id", :runAt, :lastRunAt
 			 FROM ${tasks} t JOIN ${agents} a ON a."id" = t."agentId"
 			 WHERE t."agentId" = :agentId AND t."id" = :taskId AND a."activeVersionId" = :versionId
 			 ON CONFLICT ("agentId", "taskId", "runAt") DO NOTHING`,
-			{ agentId, taskId, runAt, versionId, lastRunAt: new Date().toISOString() },
+			{
+				agentId,
+				taskId,
+				versionId,
+				runAt: driver.preparePersistentValue(new Date(runAt), runAtColumn),
+				lastRunAt: driver.preparePersistentValue(new Date(), lastRunAtColumn),
+			},
 			{},
 		);
 		// Both drivers report affected rows, but SQLite discards INSERT RETURNING rows.
@@ -54,14 +63,23 @@ export class AgentTaskRepository extends BaseRepository<AgentTask> {
 	}
 
 	async findLastRuns(agentId: string): Promise<Map<string, string>> {
+		const { driver } = this.manager.connection;
+		const lastRunAtColumn = this.manager.connection
+			.getMetadata(AgentTaskClaim)
+			.findColumnWithPropertyName('lastRunAt')!;
 		const rows = await this.manager
 			.createQueryBuilder(AgentTaskClaim, 'claim')
 			.select('claim.taskId', 'taskId')
 			.addSelect('MAX(claim.lastRunAt)', 'lastRunAt')
 			.where('claim.agentId = :agentId', { agentId })
 			.groupBy('claim.taskId')
-			.getRawMany<Pick<AgentTaskClaim, 'taskId' | 'lastRunAt'>>();
-		return new Map(rows.map(({ taskId, lastRunAt }) => [taskId, lastRunAt]));
+			.getRawMany<{ taskId: string; lastRunAt: Date | string }>();
+		return new Map(
+			rows.map(({ taskId, lastRunAt }) => {
+				const hydrated = driver.prepareHydratedValue(lastRunAt, lastRunAtColumn) as Date;
+				return [taskId, hydrated.toISOString()];
+			}),
+		);
 	}
 
 	async findByAgentId(agentId: string, ctx: OperationContext = {}): Promise<AgentTask[]> {
@@ -110,11 +128,15 @@ export class AgentTaskRepository extends BaseRepository<AgentTask> {
 			ctx,
 		);
 		for (const [id, body] of nextBodies) {
+			const entityBody = {
+				...body,
+				runAt: body.runAt !== undefined ? new Date(body.runAt) : null,
+			};
 			if (existingBodies.has(id)) {
-				await repo.update({ id, agentId }, { runAt: null, ...body });
+				await repo.update({ id, agentId }, entityBody);
 			} else {
 				// A task ID owned by another agent must fail, not move to this agent.
-				await repo.insert({ id, agentId, ...body });
+				await repo.insert({ id, agentId, ...entityBody });
 			}
 		}
 		return changed;

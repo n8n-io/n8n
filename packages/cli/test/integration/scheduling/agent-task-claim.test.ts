@@ -44,7 +44,7 @@ describe('one-time agent task claims', () => {
 			name: 'Report',
 			objective: 'Send report',
 			cronExpression: null,
-			runAt: draftRunAt,
+			runAt: new Date(draftRunAt),
 		});
 	});
 

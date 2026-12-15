@@ -131,6 +131,7 @@ describe('AgentTaskService', () => {
 	const globalConfig = {
 		generic: { timezone: 'UTC' },
 		multiMainSetup: { enabled: false },
+		scheduler: { misfireGraceSeconds: 60 },
 	} as unknown as GlobalConfig;
 	let taskRepository: ReturnType<typeof mock<AgentTaskRepository>>;
 	let taskSnapshotRepository: ReturnType<typeof mock<AgentTaskSnapshotRepository>>;
@@ -516,7 +517,10 @@ describe('AgentTaskService', () => {
 		}
 
 		it('switches schedule types and preserves an expired date on a name change', async () => {
-			const task = arrangeUpdate({ runAt: '2001-01-01T12:00:00.000Z', cronExpression: null });
+			const task = arrangeUpdate({
+				runAt: new Date('2001-01-01T12:00:00.000Z'),
+				cronExpression: null,
+			});
 			const patch = async (dto: Parameters<AgentTaskService['update']>[3]) =>
 				await service.update(AGENT_ID, PROJECT_ID, task.id, dto, telemetryContext);
 			expect(await patch({ name: 'New' })).toMatchObject({
@@ -748,7 +752,7 @@ describe('AgentTaskService', () => {
 			agentRepository.findOne.mockResolvedValue(publishedAgentWithTask());
 			const runAt = '2099-01-01T00:00:00.000Z';
 			taskSnapshotRepository.findEnabledByVersionId
-				.mockResolvedValueOnce([makeSnapshot({ cronExpression: null, runAt })])
+				.mockResolvedValueOnce([makeSnapshot({ cronExpression: null, runAt: new Date(runAt) })])
 				.mockResolvedValueOnce([]);
 			agentTaskScheduler.hasTarget.mockReturnValue(true);
 			agentTaskScheduler.getTargetIds.mockReturnValue(['task-1']);
@@ -1058,7 +1062,7 @@ describe('AgentTaskService', () => {
 
 		it('rejects stale occurrences and starts only the winning one-time claim', async () => {
 			const runAt = new Date(Date.now() - 1000).toISOString();
-			arrangePublishedTask(makeSnapshot({ runAt, cronExpression: null }));
+			arrangePublishedTask(makeSnapshot({ runAt: new Date(runAt), cronExpression: null }));
 			taskRepository.claimOneTime.mockResolvedValueOnce(true).mockResolvedValue(false);
 			(agentExecutionOrchestratorService.executeForTaskPublished as Mock).mockReturnValue(
 				emptyStream(),

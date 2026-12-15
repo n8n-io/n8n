@@ -1900,12 +1900,12 @@ describe('AgentValidationService — structured issues', () => {
 
 	it('accepts a past one-time task but rejects invalid or ambiguous schedules', async () => {
 		const { service, agentRepository, agentTaskRepository } = makeService();
-		const runAt = '2024-02-29T09:00:00Z';
+		const runAt = new Date('2024-02-29T09:00:00Z');
 		const tasks = [
 			{ id: 'past', runAt, cronExpression: null },
 			{ id: 'both', runAt, cronExpression: '0 9 * * *' },
 			{ id: 'neither', runAt: null, cronExpression: null },
-			{ id: 'invalid', runAt: '2025-02-29T09:00:00Z', cronExpression: null },
+			{ id: 'invalid', runAt: new Date('invalid'), cronExpression: null },
 		];
 		agentTaskRepository.findByAgentId.mockResolvedValue(
 			tasks.map((task) =>

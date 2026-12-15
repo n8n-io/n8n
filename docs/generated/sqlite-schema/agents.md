@@ -338,8 +338,8 @@ erDiagram
 }
 "agent_task_claim" {
   varchar_36_ agentId PK
-  varchar_24_ lastRunAt
-  varchar_24_ runAt PK
+  datetime_3_ lastRunAt
+  datetime_3_ runAt PK
   varchar_32_ taskId PK
 }
 "agent_task_definition" {
@@ -349,7 +349,7 @@ erDiagram
   varchar_32_ id PK
   varchar_128_ name
   TEXT objective
-  varchar_24_ runAt
+  datetime_3_ runAt
   varchar_64_ timezone
   datetime_3_ updatedAt
 }

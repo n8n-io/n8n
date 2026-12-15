@@ -50,7 +50,6 @@ import { markAgentDraftDirty, saveAgentDraftFenced } from './utils/agent-draft.u
 import { taskRunMemoryResourceId } from './utils/agent-memory-scope';
 import { generateAgentResourceId } from './utils/agent-resource-id';
 
-const ONE_TIME_MAX_DELAY_MS = 60_000;
 const TASK_RUN_LOCK_TTL_MS = 5 * 60 * 1000;
 const TASK_RUN_LOCK_RENEW_MS = 60 * 1000;
 const AGENT_TASK_SCHEDULE_GROUP_TYPE = 'agent-task';
@@ -168,10 +167,12 @@ export class AgentTaskService {
 				(agent.schema?.tasks ?? []).map((ref) => ref.id),
 			);
 			this.attachTaskRef(agent, taskId, dto.enabled ?? true);
+			const body = getAgentTaskBody(dto);
 			return this.taskRepository.create({
 				id: taskId,
 				agentId,
-				...getAgentTaskBody(dto),
+				...body,
+				runAt: body.runAt !== undefined ? new Date(body.runAt) : null,
 			});
 		});
 
@@ -437,9 +438,10 @@ export class AgentTaskService {
 
 	private registerOrRefresh(agentId: string, snapshot: AgentTaskSnapshot): void {
 		const { taskId, cronExpression, runAt } = snapshot;
+		const runAtIso = runAt ? runAt.toISOString() : undefined;
 		this.deregister(agentId, taskId);
 		const onTick = () => {
-			void this.startScheduledRun(agentId, taskId, runAt ?? undefined).catch((error: unknown) => {
+			void this.startScheduledRun(agentId, taskId, runAtIso).catch((error: unknown) => {
 				this.logger.error('[AgentTaskService] Scheduled task claim failed', {
 					taskId,
 					agentId,
@@ -451,7 +453,7 @@ export class AgentTaskService {
 			this.scheduledTaskManager.registerOnce(
 				agentTaskScheduleGroup(agentId),
 				taskId,
-				new Date(runAt),
+				runAt,
 				onTick,
 			);
 			return;
@@ -526,10 +528,20 @@ export class AgentTaskService {
 		}
 
 		// A queued occurrence can outlive a switch between schedule types.
-		if ((snapshot.runAt ?? undefined) !== runAt) return 'stale';
+		if (snapshot.runAt?.toISOString() !== runAt) return 'stale';
 		if (runAt !== undefined) {
+			const maxDelayMs = this.globalConfig.scheduler.misfireGraceSeconds * 1000;
 			const delay = Date.now() - Date.parse(runAt);
-			if (!(delay >= 0 && delay <= ONE_TIME_MAX_DELAY_MS)) return 'stale';
+			if (!(delay >= 0 && delay <= maxDelayMs)) {
+				this.logger.warn('[AgentTaskService] Skipping one-time task outside misfire grace window', {
+					taskId,
+					agentId,
+					runAt,
+					delayMs: delay,
+					maxDelayMs,
+				});
+				return 'stale';
+			}
 			// Commit before dispatch. Unlike a cron lock, this claim never expires.
 			const claimed = await this.taskRepository.claimOneTime(
 				agentId,
@@ -787,7 +799,7 @@ export class AgentTaskService {
 			name: task.name,
 			objective: task.objective,
 			cronExpression: task.cronExpression,
-			runAt: task.runAt ?? null,
+			runAt: task.runAt ? task.runAt.toISOString() : null,
 			timezone: task.timezone,
 			createdAt: task.createdAt.toISOString(),
 			updatedAt: task.updatedAt.toISOString(),
@@ -799,11 +811,13 @@ export class AgentTaskService {
 		// clears that field. Validate the result, not the partial request.
 		const {
 			cronExpression = dto.runAt ? null : task.cronExpression,
-			runAt = dto.cronExpression ? null : task.runAt,
+			runAt = dto.cronExpression ? null : (task.runAt?.toISOString() ?? null),
 		} = dto;
 		this.validateTask({ cronExpression, runAt, timezone: dto.timezone }, Boolean(dto.runAt));
-		const instant = runAt ? new Date(runAt).toISOString() : null;
-		let changed = cronExpression !== task.cronExpression || instant !== (task.runAt ?? null);
+		const instant = runAt ? new Date(runAt) : null;
+		let changed =
+			cronExpression !== task.cronExpression ||
+			(instant?.getTime() ?? null) !== (task.runAt?.getTime() ?? null);
 		task.cronExpression = cronExpression;
 		task.runAt = instant;
 		// `null` resets to the instance timezone; omitting the field keeps the

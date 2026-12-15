@@ -67,7 +67,7 @@ describe('Agent definition snapshots', () => {
 				name: 'Annual report',
 				objective: 'Review unresolved requests',
 				cronExpression: null,
-				runAt: '2024-01-01T12:00:00+02:00',
+				runAt: new Date('2024-01-01T10:00:00.000Z'),
 				timezone: null,
 			}),
 		]);
@@ -98,7 +98,7 @@ describe('Agent definition snapshots', () => {
 					name: 'Annual report',
 					objective: 'Review unresolved requests',
 					cronExpression: null,
-					runAt: '2024-01-01T10:00:00.000Z',
+					runAt: new Date('2024-01-01T10:00:00.000Z'),
 					timezone: null,
 				},
 			],

@@ -90,7 +90,7 @@ describe('agent tasks across two mains over one database', () => {
 			name: 'Scheduled report',
 			objective: 'Report',
 			cronExpression: runAt === null ? '* * * * *' : null,
-			runAt,
+			runAt: runAt === null ? null : new Date(runAt),
 			timezone: null,
 		};
 		await Container.get(AgentTaskRepository).insert({

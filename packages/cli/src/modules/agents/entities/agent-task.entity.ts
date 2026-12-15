@@ -1,5 +1,5 @@
 import { AGENT_TASK_CRON_EXPRESSION_MAX_LENGTH, AGENT_TASK_ID_MAX_LENGTH } from '@n8n/api-types';
-import { WithTimestamps } from '@n8n/db';
+import { DateTimeColumn, WithTimestamps } from '@n8n/db';
 import {
 	Column,
 	Entity,
@@ -51,13 +51,12 @@ export class AgentTask extends WithTimestamps {
 	})
 	cronExpression: string | null;
 
-	@Column({
-		type: 'varchar',
-		length: 24,
+	@DateTimeColumn({
+		precision: 3,
 		nullable: true,
-		comment: 'One-time schedule in UTC ISO 8601 format',
+		comment: 'One-time schedule instant in UTC',
 	})
-	runAt: string | null;
+	runAt: Date | null;
 
 	// Same shape as `scheduled_job.timezone`.
 	@Column({

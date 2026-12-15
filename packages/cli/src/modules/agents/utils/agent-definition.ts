@@ -80,7 +80,17 @@ export function getAgentDefinitionContent(
 	};
 }
 
-export function getAgentTaskBody(task: AgentTaskConfig) {
+export interface AgentTaskBody {
+	name: string;
+	objective: string;
+	cronExpression: string | null;
+	timezone: string | null;
+	runAt?: string;
+}
+
+export function getAgentTaskBody(
+	task: Omit<AgentTaskConfig, 'runAt'> & { runAt?: string | Date | null },
+): AgentTaskBody {
 	const { name, objective, cronExpression, runAt, timezone } = task;
 	// Preserve the serialized shape of existing recurring definitions.
 	const body = {
@@ -90,6 +100,12 @@ export function getAgentTaskBody(task: AgentTaskConfig) {
 		timezone: timezone ?? null,
 	};
 	if (runAt === null || runAt === undefined) return body;
+	if (runAt instanceof Date) {
+		return {
+			...body,
+			runAt: Number.isFinite(runAt.getTime()) ? runAt.toISOString() : 'invalid',
+		};
+	}
 	return {
 		...body,
 		runAt: agentTaskSchema.shape.runAt.safeParse(runAt).success

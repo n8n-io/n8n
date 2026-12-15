@@ -966,8 +966,8 @@ erDiagram
 }
 "public.agent_task_claim" {
   varchar_36_ agentId FK
-  varchar_24_ lastRunAt
-  varchar_24_ runAt
+  timestamp_3__with_time_zone lastRunAt
+  timestamp_3__with_time_zone runAt
   varchar_32_ taskId
 }
 "public.agent_task_definition" {
@@ -977,7 +977,7 @@ erDiagram
   varchar_32_ id
   varchar_128_ name
   text objective
-  varchar_24_ runAt
+  timestamp_3__with_time_zone runAt
   varchar_64_ timezone
   timestamp_3__with_time_zone updatedAt
 }
@@ -995,7 +995,7 @@ erDiagram
   boolean enabled
   varchar_128_ name
   text objective
-  varchar_24_ runAt
+  timestamp_3__with_time_zone runAt
   varchar_32_ taskId
   varchar_64_ timezone
   timestamp_3__with_time_zone updatedAt

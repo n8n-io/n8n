@@ -9,7 +9,7 @@
 | enabled | boolean |  | false |  |  | Published enabled state for this task at publish time |
 | name | varchar(128) |  | false |  |  |  |
 | objective | text |  | false |  |  | User-authored instruction sent to the agent when this task runs |
-| runAt | varchar(24) |  | true |  |  | One-time schedule in UTC ISO 8601 format |
+| runAt | timestamp(3) with time zone |  | true |  |  | One-time schedule instant in UTC |
 | taskId | varchar(32) |  | false |  |  | Stable task ID referenced from the published agent JSON config |
 | timezone | varchar(64) |  | true |  |  | IANA timezone the cron is evaluated in; null falls back to the instance timezone |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
@@ -48,7 +48,7 @@ erDiagram
   boolean enabled
   varchar_128_ name
   text objective
-  varchar_24_ runAt
+  timestamp_3__with_time_zone runAt
   varchar_32_ taskId
   varchar_64_ timezone
   timestamp_3__with_time_zone updatedAt

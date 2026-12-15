@@ -55,7 +55,7 @@ When you create a task at `POST /projects/:projectId/agents/v2/:agentId/tasks`, 
 
 Publish the agent to apply a new time or a change to the task's `enabled` flag. Deleting a one-time task or unpublishing the agent cancels the pending run. **Run now** uses the draft and does not consume the scheduled run.
 
-On startup and publication, n8n schedules only future instants. It does not catch up after downtime. A running scheduler can dispatch up to 60 seconds late. Before dispatch, the main records a unique claim for the agent, task and instant. A crash after this write can prevent execution, but no main retries the same instant. `GET .../tasks` returns `lastRunAt` for the latest one-time dispatch, not successful completion or manual runs. An expired time without a corresponding dispatch was missed. The task and its threads remain available.
+On startup and publication, n8n schedules only future instants. It does not catch up after downtime. A running scheduler can dispatch within the scheduler's misfire grace window (60 seconds by default). Before dispatch, the main records a unique claim for the agent, task and instant. A crash after this write can prevent execution, but no main retries the same instant. `GET .../tasks` returns `lastRunAt` for the latest one-time dispatch, not successful completion or manual runs. An expired time without a corresponding dispatch was missed. The task and its threads remain available.
 
 | Trigger | Where it runs |
 |---|---|

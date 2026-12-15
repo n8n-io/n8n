@@ -151,7 +151,7 @@ erDiagram
   boolean enabled
   varchar_128_ name
   TEXT objective
-  varchar_24_ runAt
+  datetime_3_ runAt
   varchar_32_ taskId PK
   varchar_64_ timezone
   datetime_3_ updatedAt

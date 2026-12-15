@@ -5,8 +5,8 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | agentId | varchar(36) |  | false |  | [public.agents](public.agents.md) |  |
-| lastRunAt | varchar(24) |  | false |  |  | Dispatch time in UTC ISO 8601 format |
-| runAt | varchar(24) |  | false |  |  | One-time schedule in UTC ISO 8601 format |
+| lastRunAt | timestamp(3) with time zone |  | false |  |  | Dispatch time in UTC |
+| runAt | timestamp(3) with time zone |  | false |  |  | One-time schedule instant in UTC |
 | taskId | varchar(32) |  | false |  |  |  |
 
 ## Constraints
@@ -35,8 +35,8 @@ erDiagram
 
 "public.agent_task_claim" {
   varchar_36_ agentId FK
-  varchar_24_ lastRunAt
-  varchar_24_ runAt
+  timestamp_3__with_time_zone lastRunAt
+  timestamp_3__with_time_zone runAt
   varchar_32_ taskId
 }
 "public.agents" {

@@ -81,12 +81,16 @@ export class AgentDefinitionService {
 		// Snapshot tasks
 		const tasks = await this.taskRepository.findByAgentId(agent.id, ctx);
 		await this.taskSnapshotRepository.saveForVersion(
-			tasks.map((task) => ({
-				...getAgentTaskBody(task),
-				versionId: history.versionId,
-				taskId: task.id,
-				enabled: agent.schema?.tasks?.some((ref) => ref.id === task.id && ref.enabled) ?? false,
-			})),
+			tasks.map((task) => {
+				const { runAt, ...body } = getAgentTaskBody(task);
+				return {
+					...body,
+					...(runAt !== undefined ? { runAt: new Date(runAt) } : {}),
+					versionId: history.versionId,
+					taskId: task.id,
+					enabled: agent.schema?.tasks?.some((ref) => ref.id === task.id && ref.enabled) ?? false,
+				};
+			}),
 			ctx,
 		);
 

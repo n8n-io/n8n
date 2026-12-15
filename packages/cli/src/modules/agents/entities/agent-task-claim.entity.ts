@@ -1,7 +1,7 @@
 import { AGENT_TASK_ID_MAX_LENGTH } from '@n8n/api-types';
+import { DateTimeColumn } from '@n8n/db';
 import {
 	BaseEntity,
-	Column,
 	Entity,
 	JoinColumn,
 	ManyToOne,
@@ -24,13 +24,13 @@ export class AgentTaskClaim extends BaseEntity {
 	@PrimaryColumn({ type: 'varchar', length: AGENT_TASK_ID_MAX_LENGTH })
 	taskId: string;
 
-	@PrimaryColumn({
-		type: 'varchar',
-		length: 24,
-		comment: 'One-time schedule in UTC ISO 8601 format',
+	@DateTimeColumn({
+		primary: true,
+		precision: 3,
+		comment: 'One-time schedule instant in UTC',
 	})
-	runAt: string;
+	runAt: Date;
 
-	@Column({ type: 'varchar', length: 24, comment: 'Dispatch time in UTC ISO 8601 format' })
-	lastRunAt: string;
+	@DateTimeColumn({ precision: 3, comment: 'Dispatch time in UTC' })
+	lastRunAt: Date;
 }

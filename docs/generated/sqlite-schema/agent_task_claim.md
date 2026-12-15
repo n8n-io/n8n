@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "agent_task_claim" ("agentId" varchar(36) NOT NULL, "taskId" varchar(32) NOT NULL, "runAt" varchar(24) NOT NULL, "lastRunAt" varchar(24) NOT NULL, CONSTRAINT "FK_9db93f9c6f01a3ac5dc36241b2b" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, PRIMARY KEY ("agentId", "taskId", "runAt"))
+CREATE TABLE "agent_task_claim" ("agentId" varchar(36) NOT NULL, "taskId" varchar(32) NOT NULL, "runAt" datetime(3) NOT NULL, "lastRunAt" datetime(3) NOT NULL, CONSTRAINT "FK_9db93f9c6f01a3ac5dc36241b2b" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, PRIMARY KEY ("agentId", "taskId", "runAt"))
 ```
 
 </details>
@@ -16,8 +16,8 @@ CREATE TABLE "agent_task_claim" ("agentId" varchar(36) NOT NULL, "taskId" varcha
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | agentId | varchar(36) |  | false |  | [agents](agents.md) |  |
-| lastRunAt | varchar(24) |  | false |  |  |  |
-| runAt | varchar(24) |  | false |  |  |  |
+| lastRunAt | datetime(3) |  | false |  |  |  |
+| runAt | datetime(3) |  | false |  |  |  |
 | taskId | varchar(32) |  | false |  |  |  |
 
 ## Constraints
@@ -45,8 +45,8 @@ erDiagram
 
 "agent_task_claim" {
   varchar_36_ agentId PK
-  varchar_24_ lastRunAt
-  varchar_24_ runAt PK
+  datetime_3_ lastRunAt
+  datetime_3_ runAt PK
   varchar_32_ taskId PK
 }
 "agents" {
