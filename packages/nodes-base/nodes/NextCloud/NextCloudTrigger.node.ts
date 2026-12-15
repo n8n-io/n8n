@@ -72,7 +72,8 @@ async function pollFile(this: IPollFunctions): Promise<INodeExecutionData[][] | 
 
 	this.declareBoundedPoll?.();
 	const state = this.getWorkflowStaticData('node');
-	const watch = `file:${file.mode}:${String(file.value ?? '')}`;
+	const value = String(file.value ?? '');
+	const watch = `file:${file.mode}:${file.mode === 'id' ? value.trim() : outputPath(value)}`;
 	if (state.watch !== watch || typeof state.key !== 'string') {
 		// A wrong path or ID fails the publish
 		if (!item) throw missing();
@@ -94,7 +95,7 @@ export class NextCloudTrigger implements INodeType {
 		group: ['trigger'],
 		version: 1,
 		description: 'Starts the workflow when a file is created or updated in Nextcloud',
-		subtitle: '={{$parameter["watch"] === "file" ? $parameter["file"].value : $parameter["path"]}}',
+		subtitle: '={{$parameter["watch"] === "file" ? $parameter["file"] : $parameter["path"]}}',
 		defaults: {
 			name: 'Nextcloud Trigger',
 		},

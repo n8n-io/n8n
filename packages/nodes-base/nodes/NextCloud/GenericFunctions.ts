@@ -365,6 +365,12 @@ export async function readItem(this: NextCloudContext, path: string): Promise<ID
 			Depth: '0',
 		}),
 	);
+	if (!response) {
+		throw new NodeOperationError(
+			this.getNode(),
+			`Nextcloud returned no item for "${outputPath(path)}"`,
+		);
+	}
 	return toWebDavItem(response);
 }
 

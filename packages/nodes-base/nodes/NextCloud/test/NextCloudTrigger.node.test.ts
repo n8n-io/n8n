@@ -1,7 +1,7 @@
 import { testPollingTriggerNode } from '@test/nodes/TriggerHelpers';
 import { PollContext } from 'n8n-core';
-import type { IDataObject, INode } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError, getNodeParameters } from 'n8n-workflow';
+import type { IDataObject, INode, INodeType, INodeTypes } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError, Workflow, getNodeParameters } from 'n8n-workflow';
 import nock from 'nock';
 
 import { findFile, readFolder, searchFiles } from '../GenericFunctions';
@@ -158,6 +158,48 @@ describe('Nextcloud Trigger', () => {
 				'nextCloudApi',
 				'nextCloudOAuth2Api',
 			]);
+		});
+
+		it.each([
+			{ parameters: { watch: 'folder', path: '/Finance' }, subtitle: '/Finance' },
+			{
+				parameters: { watch: 'file', file: { __rl: true, mode: 'path', value: '/Finance/a.txt' } },
+				subtitle: '/Finance/a.txt',
+			},
+			{
+				parameters: { watch: 'file', file: { __rl: true, mode: 'id', value: '301' } },
+				subtitle: '301',
+			},
+		])('shows "$subtitle" as the subtitle', ({ parameters, subtitle }) => {
+			const nodeTypes: INodeTypes = {
+				getByName: () => new NextCloudTrigger() as INodeType,
+				getByNameAndVersion: () => new NextCloudTrigger() as INodeType,
+				getKnownTypes: () => ({}),
+			};
+			const workflow = new Workflow({
+				nodes: [
+					{
+						id: '1',
+						name: 'Nextcloud Trigger',
+						type: 'n8n-nodes-base.nextCloudTrigger',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters,
+					},
+				],
+				connections: {},
+				active: false,
+				nodeTypes,
+			});
+
+			expect(
+				workflow.expression.getSimpleParameterValue(
+					workflow.getNode('Nextcloud Trigger')!,
+					description.subtitle,
+					'internal',
+					{},
+				),
+			).toBe(subtitle);
 		});
 
 		it('shows the folder fields only for a folder and the file fields only for a file', () => {
@@ -542,6 +584,31 @@ describe('Nextcloud Trigger', () => {
 				],
 			]);
 			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '301:e2' });
+		});
+
+		it.each([
+			{ file: { mode: 'path', value: 'Finance/a.txt' }, state: watched() },
+			{ file: { mode: 'id', value: ' 301 ' }, state: { watch: 'file:id:301', key: '301:e1' } },
+		] as const)(
+			'keeps the watch when the File value is written differently: $file.value',
+			async ({ file: locator, state: stored }) => {
+				if (locator.mode === 'path') fakeFile(file('a.txt', 301, 'e2', now - 5));
+				else fakeSearch([[file('a.txt', 301, 'e2', now - 5)]]);
+				const state: IDataObject = { ...stored };
+
+				const { result } = await poll(state, { file: locator });
+
+				expect(emittedPaths(result)).toEqual(['/Finance/a.txt']);
+				expect(state).toEqual({ ...stored, key: '301:e2' });
+			},
+		);
+
+		it('fails with a clear error when Nextcloud returns no item for the path', async () => {
+			fakeFile('');
+
+			await expect(poll(watched(), { file: byPath })).rejects.toThrow(
+				'Nextcloud returned no item for "/Finance/a.txt"',
+			);
 		});
 
 		it('emits a new file that takes the watched path, even with the same ETag', async () => {
