@@ -1572,7 +1572,6 @@ describe('step execution (integration)', () => {
 				{ cancelSubExecutions: vi.fn() } as unknown as CancelExecutionService,
 				{ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 				{ startAfterFailure: vi.fn() } as unknown as ErrorWorkflowStarter,
-				handler,
 			);
 			return { handler, settledHandler, ready };
 		}

@@ -70,6 +70,7 @@ describe('TypeAvailabilityPoliciesModule', () => {
 			'CredentialTypePolicyProjectController',
 			'AvailableTypesController',
 			'AvailableCredentialTypesController',
+			'WorkflowAvailableTypesController',
 			'SubWorkflowPolicyCheckController',
 		]) {
 			expect(routeCountByName.get(name)).toBeGreaterThan(0);
