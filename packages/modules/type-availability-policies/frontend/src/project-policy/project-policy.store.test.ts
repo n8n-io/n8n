@@ -341,7 +341,7 @@ describe('useProjectPolicyStore', () => {
 		])('%s', async (_name, availabilityProject, reloads) => {
 			mocks.setProjectTypeAccess.mockResolvedValue(written(2, [DENY_SLACK]));
 			const availability = useTypeAvailabilityPoliciesStore();
-			availability.requestedProjectId = availabilityProject;
+			availability.requestedSource = { projectId: availabilityProject };
 			const store = openStore();
 			await store.load(['node']);
 
