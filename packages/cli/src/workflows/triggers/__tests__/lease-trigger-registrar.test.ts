@@ -1,11 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
-import type {
-	OperationContext,
-	Transaction,
-	TransactionRunner,
-	WorkflowRepository,
-	WorkflowTriggerRegistrationRow,
-} from '@n8n/db';
+import type { OperationContext, Transaction, TransactionRunner, WorkflowRepository } from '@n8n/db';
 import { WorkflowTriggerRegistrationRepository } from '@n8n/db';
 import type { DurableLeaseService } from '@n8n/backend-module-durable-leases';
 import { mock } from 'vitest-mock-extended';
@@ -13,19 +7,7 @@ import { mock } from 'vitest-mock-extended';
 import { LeaseTriggerRegistrar } from '@/workflows/triggers/lease-trigger-registrar';
 import type { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-policy';
 
-import { node } from './trigger-test-utils';
-
-const row = (
-	workflowId: string,
-	nodeId: string,
-	registrationId = 'reg',
-): WorkflowTriggerRegistrationRow => ({
-	workflowId,
-	nodeId,
-	registrationId,
-	versionId: 'v1',
-	replicaCount: 1,
-});
+import { node, row } from './trigger-test-utils';
 
 describe('LeaseTriggerRegistrar', () => {
 	const ctx: OperationContext = { trx: mock<Transaction>() };

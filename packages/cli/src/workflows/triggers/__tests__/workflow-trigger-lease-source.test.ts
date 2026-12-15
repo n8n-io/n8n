@@ -1,16 +1,9 @@
-import type { WorkflowTriggerRegistrationRow } from '@n8n/db';
 import { WorkflowTriggerRegistrationRepository } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import { WorkflowTriggerLeaseSource } from '@/workflows/triggers/workflow-trigger-lease-source';
 
-const row = (workflowId: string, nodeId: string): WorkflowTriggerRegistrationRow => ({
-	workflowId,
-	nodeId,
-	registrationId: `reg-${workflowId}-${nodeId}`,
-	versionId: 'v1',
-	replicaCount: 1,
-});
+import { row } from './trigger-test-utils';
 
 const encode = (position: [string, string]) => JSON.stringify(position);
 
