@@ -1888,18 +1888,11 @@ export class WorkflowService {
 		workflow: WorkflowEntity,
 		deactivatedVersionId: string,
 		userId: string | null,
-		options: { archive?: { versionId: string } } = {},
 	): Promise<void> {
 		const workflowId = workflow.id;
 
 		if (this.globalConfig.workflows.useWorkflowPublicationService) {
-			await this._unpublishViaOutbox(
-				userId,
-				workflowId,
-				deactivatedVersionId,
-				workflow.updatedAt,
-				options,
-			);
+			await this._unpublishViaOutbox(userId, workflowId, deactivatedVersionId, workflow.updatedAt);
 		} else {
 			await this.activeWorkflowManager.remove(workflowId);
 
@@ -2070,17 +2063,11 @@ export class WorkflowService {
 			await this._detectConflicts(workflow, options.expectedChecksum);
 		}
 
-		const versionId = uuid();
-		const unpublishesViaOutbox =
-			workflow.activeVersionId !== null &&
-			this.globalConfig.workflows.useWorkflowPublicationService;
-
 		if (workflow.activeVersionId !== null) {
-			await this._teardownActiveVersion(workflow, workflow.activeVersionId, user.id, {
-				archive: { versionId },
-			});
+			await this._teardownActiveVersion(workflow, workflow.activeVersionId, user.id);
 		}
 
+		const versionId = uuid();
 		workflow.versionId = versionId;
 		workflow.isArchived = true;
 		// oxlint-disable-next-line typescript/no-deprecated
@@ -2088,17 +2075,13 @@ export class WorkflowService {
 		workflow.activeVersionId = null;
 		workflow.activeVersion = null;
 
-		// The outbox unpublish already committed these. Writing them again could
-		// fail after that commit, and a retry would then hit "already archived".
-		if (!unpublishesViaOutbox) {
-			await this.workflowRepository.update(workflowId, {
-				isArchived: true,
-				// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
-				active: false,
-				activeVersion: null,
-				versionId,
-			});
-		}
+		await this.workflowRepository.update(workflowId, {
+			isArchived: true,
+			// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
+			active: false,
+			activeVersion: null,
+			versionId,
+		});
 
 		await this.workflowHistoryService.saveVersion(
 			user,
@@ -2561,16 +2544,12 @@ export class WorkflowService {
 	 * Nulls the active version and enqueues an unpublish outbox record in a single
 	 * transaction. They must commit together: otherwise the consumer could claim
 	 * the record while the workflow still looks active and handle it as a publish.
-	 * An archive also sets `isArchived` and the new `versionId` here, so the
-	 * archive state commits as one unit. Its record has the `archive` reason, so
-	 * the lifecycle hooks do not report it as an unpublish.
 	 */
 	private async _unpublishViaOutbox(
 		userId: string | null,
 		workflowId: string,
 		deactivatedVersionId: string,
 		updatedAt: Date,
-		{ archive }: { archive?: { versionId: string } } = {},
 	): Promise<void> {
 		await this.workflowRepository.manager.transaction(async (trx) => {
 			await trx.update(
@@ -2580,7 +2559,6 @@ export class WorkflowService {
 					// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
 					active: false,
 					activeVersionId: null,
-					...(archive && { isArchived: true, versionId: archive.versionId }),
 					// workflow content did not change, so we keep updatedAt as is
 					updatedAt,
 				},
@@ -2599,7 +2577,7 @@ export class WorkflowService {
 			await this.outboxRepository.enqueue(
 				workflowId,
 				deactivatedVersionId,
-				archive ? WorkflowPublicationReason.Archive : WorkflowPublicationReason.Publish,
+				WorkflowPublicationReason.Publish,
 				trx,
 			);
 		});

@@ -344,16 +344,6 @@ describe('WorkflowPublicationOutboxRepository', () => {
 	});
 
 	describe('hasLaterPublishRequest', () => {
-		it('counts a later archive as a request', async () => {
-			await repository.enqueue('wf-1', 'v-1', 'publish');
-			const record = await repository.claimNextPendingRecord();
-			assert(record);
-
-			await repository.enqueue('wf-1', 'v-1', 'archive');
-
-			expect(await repository.hasLaterPublishRequest(record)).toBe(true);
-		});
-
 		it('is true only when a publish or unpublish was requested after the record', async () => {
 			await repository.enqueue('wf-1', 'v-1', 'publish');
 			const record = await repository.claimNextPendingRecord();

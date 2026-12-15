@@ -126,7 +126,6 @@ describe('PublicationLifecycleHooks', () => {
 	test.each([
 		['publish', true],
 		[undefined, true],
-		['archive', false],
 		['transfer', false],
 		['reconcile', false],
 	] as const)('isUserRequested is %s for a %s record', (reason, expected) => {
@@ -283,12 +282,8 @@ describe('PublicationLifecycleHooks', () => {
 			]);
 		});
 
-		test('skips an archive record, even after a quick unarchive', async () => {
-			expect(await hooks.prepareAfterDeactivate(makeRecord({ reason: 'archive' }))).toBeUndefined();
-		});
-
-		test('runs for a user unpublish of a workflow that is archived by now', async () => {
-			// A source control pull unpublishes first and archives afterwards.
+		// An archive unpublishes the workflow, and this hook is the signal that its triggers stopped.
+		test('runs for an archive of a published workflow', async () => {
 			workflowRepository.findOne.mockResolvedValue({ ...unpublishedWorkflow, isArchived: true });
 
 			expect(await hooks.prepareAfterDeactivate(makeRecord())).toBeDefined();

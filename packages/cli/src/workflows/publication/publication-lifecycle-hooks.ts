@@ -42,12 +42,13 @@ export const LIFECYCLE_HOOK_SHUTDOWN_BUDGET_RATIO = 0.2;
  * state instead of the requested one.
  *
  * The hooks fire for the same operations as `workflow.activate` and
- * `workflow.deactivate`: a user publish, and a user or system unpublish. When
- * such a request fails, the retry note remembers it, and the retry that
- * applies the request fires the hook. The hooks do not fire for the other
- * passes that only restore a state (startup, leadership takeover, reconcile,
- * transfer), for system-authored versions, for an archive, or for a record
- * that a later request of the workflow replaces.
+ * `workflow.deactivate`: a user publish, and a user or system unpublish. An
+ * archive of a published workflow also unpublishes it, so it fires
+ * `workflow.afterDeactivate` too. When such a request fails, the retry note
+ * remembers it, and the retry that applies the request fires the hook. The
+ * hooks do not fire for the other passes that only restore a state (startup,
+ * leadership takeover, reconcile, transfer), for system-authored versions, or
+ * for a record that a later request of the workflow replaces.
  *
  * The reporter prepares a call under the publication lock, so the decision
  * and the payload match the applied state. {@link dispatch} then runs the hook
@@ -287,9 +288,9 @@ export class PublicationLifecycleHooks {
 }
 
 /**
- * Whether a user (or the system for a user) published or unpublished the
- * workflow. Archive and transfer records are not. Records from before the
- * `reason` column count as `publish`.
+ * Whether a user (or the system for a user) published, unpublished or archived
+ * the workflow. Transfer records are not. Records from before the `reason`
+ * column count as `publish`.
  */
 export function isUserRequested(record: WorkflowPublicationOutbox): boolean {
 	return (record.reason ?? WorkflowPublicationReason.Publish) === WorkflowPublicationReason.Publish;

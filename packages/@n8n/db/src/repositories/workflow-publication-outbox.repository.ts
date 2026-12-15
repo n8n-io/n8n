@@ -82,12 +82,12 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 		return records;
 	}
 
-	/** Whether a publish, unpublish or archive was requested for the workflow after `record`. */
+	/** Whether a user publish, unpublish or archive was requested for the workflow after `record`. */
 	async hasLaterPublishRequest(record: WorkflowPublicationOutbox): Promise<boolean> {
 		return await this.existsBy({
 			workflowId: record.workflowId,
 			id: MoreThan(record.id),
-			reason: In([WorkflowPublicationReason.Publish, WorkflowPublicationReason.Archive]),
+			reason: WorkflowPublicationReason.Publish,
 		});
 	}
 
@@ -126,10 +126,7 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 			await this.enqueueWithSqliteUpsert(workflowId, publishedVersionId, reason, manager);
 		};
 
-		if (
-			reason === WorkflowPublicationReason.Publish ||
-			reason === WorkflowPublicationReason.Archive
-		) {
+		if (reason === WorkflowPublicationReason.Publish) {
 			const enqueuePublish = async (manager: EntityManager) => {
 				await manager.delete(WorkflowPublicationRetryState, { workflowId });
 				await enqueueWithManager(manager);

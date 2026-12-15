@@ -473,7 +473,7 @@ describe('PublicationStatusReporter', () => {
 	test.each([
 		['publish', true],
 		['reconcile', false],
-		['archive', false],
+		['transfer', false],
 	] as const)(
 		'failed %s record marks the retry note as from a user request: %s',
 		async (reason, marked) => {

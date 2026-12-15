@@ -698,7 +698,6 @@ describe('WorkflowPublicationApplier', () => {
 			['leadership-takeover', 'leadershipChange'],
 			['reconcile', 'update'],
 			['transfer', 'update'],
-			['archive', 'update'],
 		] as const)('reason %s activates with mode %s', async (reason, expectedMode) => {
 			setTriggerSets([], [triggerNode('a')]);
 
@@ -734,7 +733,7 @@ describe('WorkflowPublicationApplier', () => {
 				workflowPublishedVersionRepository.findOne.mockResolvedValue(null);
 			});
 
-			test.each(['publish', 'transfer', 'archive'] as const)(
+			test.each(['publish', 'transfer'] as const)(
 				'reason %s activates with mode activate',
 				async (reason) => {
 					setTriggerSets([], [triggerNode('a')]);
@@ -810,7 +809,7 @@ describe('WorkflowPublicationApplier', () => {
 			},
 		);
 
-		test.each(['publish', 'transfer', 'archive'] as const)(
+		test.each(['publish', 'transfer'] as const)(
 			'reason %s passes no retried trigger nodes to the activator',
 			async (reason) => {
 				await applier.apply(makeRecord({ reason }), abort);
