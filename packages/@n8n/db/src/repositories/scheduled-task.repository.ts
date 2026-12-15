@@ -239,6 +239,25 @@ export class ScheduledTaskRepository extends Repository<ScheduledTask> {
 	}
 
 	/**
+	 * Whether this job already has a claimable `pending` occurrence due at or before
+	 * DB-now. Used to avoid queueing duplicate immediate runs while an unstarted one
+	 * is already waiting to be claimed.
+	 */
+	async hasDuePendingForJob(manager: EntityManager, jobId: number): Promise<boolean> {
+		if (manager.queryRunner === undefined) {
+			throw new UnexpectedError('hasDuePendingForJob must run within a transaction');
+		}
+		const now = dbTxNowLiteral(this.isPostgres);
+		return await manager
+			.createQueryBuilder(ScheduledTask, 't')
+			.where('t.jobId = :jobId', { jobId })
+			.andWhere('t.status = :status', { status: ScheduledTaskStatus.Pending })
+			.andWhere(`t.runAt <= ${now}`)
+			.andWhere(this.claimableSql('t.'))
+			.getExists();
+	}
+
+	/**
 	 * Updates to `missed` the pending occurrences of each job older than that job's
 	 * given instant, in one statement: an `OR` of per-job brackets, each on
 	 * `(jobId, scheduledFor)`, so Postgres and SQLite both resolve it as one index

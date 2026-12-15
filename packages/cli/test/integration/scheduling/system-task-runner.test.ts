@@ -297,4 +297,99 @@ describe('system task runner across mains over one database', () => {
 			attempts: 1,
 		});
 	}, 30_000);
+
+	it('enqueues a one-off run from a follower without changing the recurring schedule and runs it once across the cluster', async () => {
+		const leader = await boot({ hostId: 'main-a', durable: true, leader: true });
+		const follower = await boot({ hostId: 'main-b', durable: true, leader: false });
+		leader.scheduler.start();
+		follower.scheduler.start();
+
+		// Wait for the initial seeded occurrence to complete.
+		await retryUntil(
+			async () => expect(await occurrence()).toMatchObject({ status: 'succeeded' }),
+			LOOPS,
+		);
+		expect(runs).toEqual([DURABLE_RUN]);
+
+		const jobBefore = await jobRepo.findOneByOrFail({ name: TASK_TYPE });
+		expect(jobBefore.nextRunAt).not.toBeNull();
+
+		// Any main (here the follower) can enqueue an on-demand one-off run.
+		expect(await follower.runner.enqueueOneOff(TASK_NAME)).toBe('enqueued');
+
+		await retryUntil(async () => {
+			const tasks = await taskRepo.findBy({ taskType: TASK_TYPE });
+			expect(tasks).toHaveLength(2);
+			expect(tasks.every((t) => t.status === 'succeeded')).toBe(true);
+		}, LOOPS);
+		expect(runs).toEqual([DURABLE_RUN, DURABLE_RUN]);
+
+		// The recurring schedule's nextRunAt was not changed.
+		const jobAfter = await jobRepo.findOneByOrFail({ name: TASK_TYPE });
+		expect(jobAfter.nextRunAt?.getTime()).toBe(jobBefore.nextRunAt?.getTime());
+	}, 30_000);
+
+	it('coalesces duplicate one-off requests while pending, and queues a follow-up while a run is in flight', async () => {
+		firstRunGate = new Promise((resolve) => {
+			releaseFirstRun = resolve;
+		});
+		const main = await boot({ hostId: 'main-a', durable: true });
+		// Initial occurrence is already pending and due before the scheduler starts.
+		expect(await main.runner.enqueueOneOff(TASK_NAME)).toBe('already_queued');
+		expect(await storedOccurrences()).toBe(1);
+
+		// Start the scheduler so the first occurrence begins running and blocks on the gate.
+		main.scheduler.start();
+		await retryUntil(
+			async () => expect(await occurrence()).toMatchObject({ status: 'running' }),
+			LOOPS,
+		);
+
+		// While the first run is in flight, a one-off request queues one follow-up, and a second coalesces.
+		expect(await main.runner.enqueueOneOff(TASK_NAME)).toBe('enqueued');
+		expect(await main.runner.enqueueOneOff(TASK_NAME)).toBe('already_queued');
+		expect(await storedOccurrences()).toBe(2);
+
+		// Release the first run; the queued follow-up runs next without overlapping.
+		releaseFirstRun();
+		await retryUntil(async () => {
+			const tasks = await taskRepo.findBy({ taskType: TASK_TYPE });
+			expect(tasks).toHaveLength(2);
+			expect(tasks.every((t) => t.status === 'succeeded')).toBe(true);
+		}, LOOPS);
+		expect(runs).toEqual([DURABLE_RUN, DURABLE_RUN]);
+	}, 30_000);
+
+	it('does not coalesce against a future pending occurrence or an expired pending occurrence', async () => {
+		const main = await boot({ hostId: 'main-a', durable: true });
+		const job = await jobRepo.findOneByOrFail({ name: TASK_TYPE });
+		// Replace the initial due occurrence with one in the future and one past its deadline.
+		await taskRepo.delete({ jobId: job.id });
+		const now = await taskRepo.readDbTime();
+		await taskRepo.save([
+			taskRepo.create({
+				jobId: job.id,
+				taskType: TASK_TYPE,
+				payload: job.payload,
+				scheduledFor: new Date(now.getTime() + 60_000),
+				runAt: new Date(now.getTime() + 60_000),
+				maxAttempts: job.maxAttempts,
+				timeoutSeconds: job.timeoutSeconds,
+				missedAfter: new Date(now.getTime() + 120_000),
+			}),
+			taskRepo.create({
+				jobId: job.id,
+				taskType: TASK_TYPE,
+				payload: job.payload,
+				scheduledFor: new Date(now.getTime() - 120_000),
+				runAt: new Date(now.getTime() - 120_000),
+				maxAttempts: job.maxAttempts,
+				timeoutSeconds: job.timeoutSeconds,
+				missedAfter: new Date(now.getTime() - 60_000),
+			}),
+		]);
+
+		expect(await main.runner.enqueueOneOff(TASK_NAME)).toBe('enqueued');
+		expect(await storedOccurrences()).toBe(3);
+	}, 30_000);
 });

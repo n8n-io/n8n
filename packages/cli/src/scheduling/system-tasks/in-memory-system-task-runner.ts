@@ -16,6 +16,8 @@ import { SystemTaskTimer } from './system-task-timer';
 
 export type InMemorySystemTaskMode = Exclude<SystemTaskMode, 'durable'>;
 
+export type InMemoryTriggerResult = 'triggered' | 'already_running' | 'not_started' | 'not_found';
+
 /** Calls back into the owner of the runner. */
 export type InMemorySystemTaskHooks = {
 	reportFailure: (message: string, taskName: Pick<SystemTask, 'name'>, error: unknown) => void;
@@ -125,6 +127,26 @@ export class InMemorySystemTaskRunner {
 		if (generation === this.generation) {
 			this.hooks.onStop?.();
 		}
+	}
+
+	/**
+	 * Start one immediate run of `taskName` without changing its timer cadence.
+	 * Returns `'already_running'` if a run is already in flight, `'not_started'`
+	 * if this runner is stopped, or `'not_found'` if this runner does not own the task.
+	 */
+	trigger(taskName: string): InMemoryTriggerResult {
+		const entry = this.entries.find(({ task }) => task.name === taskName);
+		if (entry === undefined) {
+			return 'not_found';
+		}
+		if (!this.started) {
+			return 'not_started';
+		}
+		if (entry.inFlightRun) {
+			return 'already_running';
+		}
+		void this.run(entry);
+		return 'triggered';
 	}
 
 	private startTimer(entry: Entry, from: Date): void {

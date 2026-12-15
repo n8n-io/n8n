@@ -1,5 +1,7 @@
 import { Container } from '@n8n/di';
-import { In } from '@n8n/typeorm';
+import { UnexpectedError } from '@n8n/errors';
+import { In, type EntityManager } from '@n8n/typeorm';
+import { mock } from 'vitest-mock-extended';
 
 import { ScheduledTask, ScheduledTaskStatus } from '../../entities';
 import { mockEntityManager } from '../../utils/test-utils/mock-entity-manager';
@@ -31,6 +33,14 @@ describe('ScheduledTaskRepository', () => {
 			await repository.deletePendingByJobIds(entityManager, []);
 
 			expect(entityManager.delete).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('hasDuePendingForJob', () => {
+		it('throws when not run inside a transaction', async () => {
+			const noTx = mock<EntityManager>({ queryRunner: undefined });
+
+			await expect(repository.hasDuePendingForJob(noTx, 1)).rejects.toThrow(UnexpectedError);
 		});
 	});
 });

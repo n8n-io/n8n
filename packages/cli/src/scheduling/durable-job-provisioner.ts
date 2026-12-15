@@ -27,7 +27,7 @@ import type {
 	RunInDeprovisionTransaction,
 	RunInProvisionTransaction,
 } from '@n8n/scheduler';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
 
 import { AgentScheduledJobOwner } from './agent-scheduled-job-owner';
 import { rowSchedule, scheduleColumns } from './schedule-columns';
@@ -67,6 +67,9 @@ export interface ProvisionRequest {
 
 /** What provisioning stamps on the rows it writes, plus the owner it diffs against. */
 type ProvisionScope = Omit<ProvisionRequest, 'desired'>;
+
+/** Outcome of {@link DurableJobProvisioner.enqueueOneOff}. */
+export type EnqueueOneOffResult = 'enqueued' | 'already_queued' | 'not_found';
 
 /** One job as a caller read it, identified by id and pinned to the payload it saw. */
 export interface ObservedJob {
@@ -227,6 +230,55 @@ export class DurableJobProvisioner {
 		owner: ScheduledJobOwnerRef,
 	): Promise<void> {
 		await this.jobs.deleteByOwnerRef(manager, owner);
+	}
+
+	/**
+	 * Enqueue one immediate occurrence of an existing durable job without changing
+	 * its recurring schedule. Coalesces when a claimable pending occurrence is
+	 * already due for the job, so repeated calls before the executor claims it do
+	 * not pile up duplicate runs.
+	 *
+	 * Returns `'not_found'` when no runnable (enabled, non-quarantined) job exists
+	 * for `owner` and `jobName`.
+	 */
+	async enqueueOneOff(owner: ScheduledJobOwner, jobName: string): Promise<EnqueueOneOffResult> {
+		return await this.dataSource.transaction(async (manager) => {
+			const job = await this.jobs.findByOwnerAndNameForUpdate(manager, owner, jobName);
+			if (job === null || !job.enabled || job.orphanedAt !== null) {
+				return 'not_found';
+			}
+
+			if (await this.tasks.hasDuePendingForJob(manager, job.id)) {
+				return 'already_queued';
+			}
+
+			const now = await this.tasks.readDbTime(manager);
+			// The unique key is `(jobId, scheduledFor)`. If a completed or running row
+			// already occupies `now` (possible within the same millisecond on SQLite),
+			// step `scheduledFor` forward by 1ms while keeping `runAt` at `now`.
+			for (let offsetMs = 0; offsetMs < 10; offsetMs++) {
+				const scheduledFor = offsetMs === 0 ? now : new Date(now.getTime() + offsetMs);
+				const { recorded } = await this.tasks.insertIgnoringDuplicates(manager, [
+					{
+						jobId: job.id,
+						taskType: job.taskType,
+						payload: job.payload,
+						scheduledFor,
+						runAt: now,
+						maxAttempts: job.maxAttempts,
+						timeoutSeconds: job.timeoutSeconds,
+						missedAfter: null,
+					},
+				]);
+				if (recorded > 0) {
+					return 'enqueued';
+				}
+			}
+
+			throw new UnexpectedError('Could not enqueue a one-off occurrence for a scheduled job', {
+				extra: { ...owner, jobName },
+			});
+		});
 	}
 
 	private provisionTransaction({

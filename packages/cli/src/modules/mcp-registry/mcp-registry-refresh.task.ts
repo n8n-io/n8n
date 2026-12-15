@@ -6,13 +6,15 @@ import { McpRegistryService } from './registry/mcp-registry.service';
 
 const REFRESH_INTERVAL_HOURS = 8;
 
+export const MCP_REGISTRY_REFRESH_TASK_NAME = 'mcp-registry-refresh';
+
 /**
  * Refreshes the MCP server registry from the remote API, so newly published
  * or deprecated servers reach this instance without a restart.
  */
 @SystemTask()
 export class McpRegistryRefreshTask implements SystemTask {
-	readonly name = 'mcp-registry-refresh';
+	readonly name = MCP_REGISTRY_REFRESH_TASK_NAME;
 
 	readonly schedule: SystemTaskSchedule = intervalFromSeconds(
 		REFRESH_INTERVAL_HOURS * Time.hours.toSeconds,
