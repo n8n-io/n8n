@@ -2799,7 +2799,7 @@
 	"mcpServers.server.capabilities.title": "Capabilities",
 	"mcpServers.server.capabilities.hint": "Each item is a tool that AI clients can call.",
 	"mcpServers.server.header.projectFallback": "Project",
-	"mcpServers.server.header.switcher.ariaLabel": "Switch MCP server",
+	"mcpServers.server.header.switcher.ariaLabel": "{name}, switch MCP server",
 	"mcpServers.server.header.switcher.empty": "No other MCP servers",
 	"mcpServers.server.header.switcher.newServer": "New MCP server",
 	"mcpServers.server.header.documentation": "MCP server documentation",

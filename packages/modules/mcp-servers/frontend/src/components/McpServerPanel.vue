@@ -8,10 +8,13 @@ const props = withDefaults(
 		header: string;
 		description?: string;
 		headerVisibility?: 'visible' | 'visually-hidden';
+		/** Adds inner padding for non-`N8nItem` content. Turn off when direct children are `N8nItem` rows. */
+		padded?: boolean;
 	}>(),
 	{
 		description: undefined,
 		headerVisibility: 'visible',
+		padded: true,
 	},
 );
 
@@ -25,14 +28,14 @@ const headerId = useId();
 
 <template>
 	<section :class="$style.panel" :aria-labelledby="headerId">
-		<N8nItemGroup :class="$style.panelContainer">
-			<div
-				:class="
-					props.headerVisibility === 'visually-hidden' && !$slots['header-actions']
-						? $style.headingOnly
-						: $style.headerRow
-				"
+		<N8nItemGroup :class="[$style.panelContainer, { [$style.padded]: props.padded }]">
+			<N8nVisuallyHidden
+				v-if="props.headerVisibility === 'visually-hidden' && !$slots['header-actions']"
+				as-child
 			>
+				<h3 :id="headerId">{{ props.header }}</h3>
+			</N8nVisuallyHidden>
+			<div v-else :class="$style.headerRow">
 				<N8nVisuallyHidden v-if="props.headerVisibility === 'visually-hidden'" as-child>
 					<h3 :id="headerId">{{ props.header }}</h3>
 				</N8nVisuallyHidden>
@@ -55,30 +58,13 @@ const headerId = useId();
 }
 
 .panelContainer {
-	--mcp-server-panel-padding-inline: var(--spacing--sm);
-	--mcp-server-panel-gap: var(--spacing--sm);
-	--n8n-item--spacing-block: var(--mcp-server-panel-gap);
+	--n8n-item--spacing-block: var(--spacing--sm);
 
-	&[data-divider] {
-		gap: var(--mcp-server-panel-gap);
-		padding-inline: var(--mcp-server-panel-padding-inline);
+	&.padded {
+		gap: var(--spacing--sm);
+		padding-inline: var(--spacing--sm);
 		padding-block: var(--spacing--md);
-		border-radius: var(--radius);
 	}
-
-	> [data-item] {
-		width: auto;
-		margin-inline: calc(-1 * var(--mcp-server-panel-padding-inline));
-		margin-block-start: calc(-1 * var(--mcp-server-panel-gap));
-	}
-
-	> [data-item]:is(:last-child, :has(+ :not([data-item]))) {
-		margin-block-end: calc(-1 * var(--mcp-server-panel-gap));
-	}
-}
-
-.headingOnly {
-	display: contents;
 }
 
 .headerRow {

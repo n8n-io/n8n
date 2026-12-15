@@ -441,6 +441,9 @@ defineExpose({ refresh });
 							</div>
 							<N8nText
 								tag="h1"
+								step="2xl"
+								bold
+								color="text-dark"
 								:class="$style.name"
 								data-test-id="mcp-server-name"
 								@dblclick="onTitleDoubleClick"
@@ -653,10 +656,6 @@ defineExpose({ refresh });
 }
 
 .name {
-	font-size: var(--font-size--2xl);
-	font-weight: var(--font-weight--medium);
-	line-height: var(--line-height--lg);
-	color: var(--text-color);
 	user-select: none;
 	overflow-wrap: anywhere;
 }

@@ -763,6 +763,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 			<McpServerPanel
 				:header="i18n.baseText('mcpServers.server.capabilities.title')"
 				header-visibility="visually-hidden"
+				:padded="false"
 				data-test-id="mcp-server-capabilities-panel"
 			>
 				<McpServerCapabilitySubSection

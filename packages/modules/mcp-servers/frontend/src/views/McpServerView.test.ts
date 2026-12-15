@@ -1,6 +1,6 @@
 import type { McpServerDetailResponse, McpServerListItem } from '@n8n/api-types';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
+import { capabilities, capabilityRegistry, type ProjectContext } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import type { Scope } from '@n8n/permissions';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -517,9 +517,9 @@ describe('McpServerView', () => {
 			const breadcrumbs = within(topBar).getByTestId('mcp-server-breadcrumbs');
 			expect(breadcrumbs).toHaveTextContent('Marketing');
 			expect(breadcrumbs).toHaveTextContent('MCP');
-			expect(within(topBar).getByTestId('mcp-server-switcher-trigger')).toHaveTextContent(
-				'Sales tools',
-			);
+			const switcher = within(topBar).getByTestId('mcp-server-switcher-trigger');
+			expect(switcher).toHaveTextContent('Sales tools');
+			expect(switcher).toHaveAccessibleName('Sales tools, switch MCP server');
 			expect(within(topBar).getByTestId('mcp-server-menu')).toBeInTheDocument();
 			const helpLink = within(topBar).getByTestId('mcp-server-documentation-help');
 			expect(helpLink).toHaveAttribute('href', MCP_SERVERS_DOCS_URL);
@@ -538,7 +538,7 @@ describe('McpServerView', () => {
 			expect(screen.queryByTestId('mcp-server-copy-url')).not.toBeInTheDocument();
 		});
 
-		it('navigates when clicking the project and MCP breadcrumbs, and shows "Personal" for a personal project', async () => {
+		it('navigates when clicking the project and MCP breadcrumbs, and shows "Personal" only for the current user personal project', async () => {
 			const first = await renderPage();
 
 			const breadcrumbs = screen.getByTestId('mcp-server-breadcrumbs');
@@ -555,14 +555,48 @@ describe('McpServerView', () => {
 			});
 
 			first.unmount();
+			const baseProjectContext: ProjectContext = {
+				currentProject: () => null,
+				currentProjectId: () => undefined,
+				setCurrentProject: vi.fn(),
+				hasTeamProjectQuota: () => false,
+				getMyProjects: vi.fn(),
+				getProjectsCount: vi.fn(),
+				getAllProjects: vi.fn(),
+			};
+
+			capabilityRegistry.provide(capabilities.projectContext, {
+				...baseProjectContext,
+				personalProject: () =>
+					({ id: 'project-1' }) as ReturnType<ProjectContext['currentProject']>,
+			});
 			api.getMcpServer.mockResolvedValueOnce({
 				...server,
 				project: { name: 'Maya Lind <maya@example.com>', type: 'personal' },
 			});
-			const personal = await renderPage();
+			const ownPersonal = await renderPage();
+			const ownBreadcrumbs = ownPersonal.getByTestId('mcp-server-breadcrumbs');
+			expect(within(ownBreadcrumbs).getByText('Personal')).toBeInTheDocument();
+			expect(ownBreadcrumbs.querySelector('[data-icon="user"]')).toBeInTheDocument();
+
+			ownPersonal.unmount();
+			capabilityRegistry.unprovide(capabilities.projectContext);
+			capabilityRegistry.provide(capabilities.projectContext, {
+				...baseProjectContext,
+				personalProject: () =>
+					({ id: 'other-personal' }) as ReturnType<ProjectContext['currentProject']>,
+			});
+			api.getMcpServer.mockResolvedValueOnce({
+				...server,
+				project: { name: 'Maya Lind <maya@example.com>', type: 'personal' },
+			});
+			const otherPersonal = await renderPage();
+			const otherBreadcrumbs = otherPersonal.getByTestId('mcp-server-breadcrumbs');
 			expect(
-				within(personal.getByTestId('mcp-server-breadcrumbs')).getByText('Personal'),
+				within(otherBreadcrumbs).getByText('Maya Lind <maya@example.com>'),
 			).toBeInTheDocument();
+			expect(within(otherBreadcrumbs).queryByText('Personal')).not.toBeInTheDocument();
+			expect(otherBreadcrumbs.querySelector('[data-icon="user"]')).not.toBeInTheDocument();
 		});
 
 		it('switches to another server from the searchable switcher and opens the create dialog from "New MCP server"', async () => {

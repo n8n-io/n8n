@@ -10,6 +10,7 @@ import {
 	N8nDropdownMenuItem,
 	N8nHoverCard,
 	N8nIcon,
+	N8nScrollArea,
 	N8nText,
 	useDropdownSearch,
 	type ActionDropdownItem,
@@ -88,8 +89,14 @@ watch(
 	{ immediate: true },
 );
 
+const isOwnPersonalProject = computed(() => {
+	if (props.server.project.type !== 'personal') return false;
+	const personal = capabilityRegistry.tryUse(capabilities.projectContext)?.personalProject?.();
+	return personal?.id === props.projectId;
+});
+
 const projectIcon = computed<IconOrEmoji>(() => {
-	if (props.server.project.type === 'personal') {
+	if (isOwnPersonalProject.value) {
 		return { type: 'icon', value: 'user' };
 	}
 	const current = capabilityRegistry.tryUse(capabilities.projectContext)?.currentProject();
@@ -100,7 +107,7 @@ const projectIcon = computed<IconOrEmoji>(() => {
 });
 
 const projectLabel = computed(() =>
-	props.server.project.type === 'personal'
+	isOwnPersonalProject.value
 		? i18n.baseText('projects.menu.personal')
 		: props.server.project.name || i18n.baseText('mcpServers.server.header.projectFallback'),
 );
@@ -171,67 +178,79 @@ function onBreadcrumbSelect(item: PathItem) {
 
 <template>
 	<header :class="$style.header" data-test-id="mcp-server-header">
-		<div :class="$style.left">
-			<N8nBreadcrumbs
-				v-if="!props.artifactMode"
-				:items="breadcrumbItems"
-				theme="medium"
-				:highlight-last-item="false"
-				data-test-id="mcp-server-breadcrumbs"
-				@item-selected="onBreadcrumbSelect"
-			>
-				<template #append>
-					<span :class="$style.crumbSeparator" aria-hidden="true">/</span>
-					<N8nDropdownMenu
-						:items="filteredSwitcherOptions"
+		<N8nScrollArea
+			:class="$style.leftScroll"
+			:enable-vertical-scroll="false"
+			enable-horizontal-scroll
+			edge-fade="x"
+		>
+			<div :class="$style.left">
+				<N8nBreadcrumbs
+					v-if="!props.artifactMode"
+					:items="breadcrumbItems"
+					theme="medium"
+					:highlight-last-item="false"
+					:class="$style.breadcrumbs"
+					data-test-id="mcp-server-breadcrumbs"
+					@item-selected="onBreadcrumbSelect"
+				>
+					<template #append>
+						<span :class="$style.crumbSeparator" aria-hidden="true">/</span>
+						<N8nDropdownMenu
+							:items="filteredSwitcherOptions"
+							placement="bottom-start"
+							searchable
+							:search-placeholder="i18n.baseText('generic.search')"
+							:empty-text="i18n.baseText('mcpServers.list.noResults')"
+							data-test-id="mcp-server-header-switcher"
+							@search="onSwitcherSearch"
+							@select="onSwitcherSelect"
+							@update:model-value="onSwitcherOpenChange"
+						>
+							<template #trigger>
+								<N8nButton
+									variant="ghost"
+									size="small"
+									:class="$style.switcherButton"
+									:aria-label="
+										i18n.baseText('mcpServers.server.header.switcher.ariaLabel', {
+											interpolate: { name: props.server.name },
+										})
+									"
+									data-test-id="mcp-server-switcher-trigger"
+								>
+									<span :class="$style.switcherLabel">{{ props.server.name }}</span>
+									<N8nIcon icon="chevron-down" :size="12" />
+								</N8nButton>
+							</template>
+							<template v-if="props.canCreate" #footer>
+								<div :class="$style.switcherFooter">
+									<N8nDropdownMenuItem
+										id="__new_mcp_server__"
+										:label="i18n.baseText('mcpServers.server.header.switcher.newServer')"
+										:icon="{ type: 'icon', value: 'plus' }"
+										test-id="mcp-server-header-new-server"
+										@select="emit('create-server')"
+									/>
+								</div>
+							</template>
+						</N8nDropdownMenu>
+					</template>
+				</N8nBreadcrumbs>
+				<span v-if="props.menuActions.length > 0" data-test-id="mcp-server-menu">
+					<N8nActionDropdown
+						:items="props.menuActions"
+						activator-icon="ellipsis"
+						activator-size="medium"
+						icon-size="medium"
+						:aria-label="i18n.baseText('mcpServers.server.menu')"
+						:extra-popper-class="$style.headerActionsMenu"
 						placement="bottom-start"
-						searchable
-						:search-placeholder="i18n.baseText('generic.search')"
-						:empty-text="i18n.baseText('mcpServers.list.noResults')"
-						data-test-id="mcp-server-header-switcher"
-						@search="onSwitcherSearch"
-						@select="onSwitcherSelect"
-						@update:model-value="onSwitcherOpenChange"
-					>
-						<template #trigger>
-							<N8nButton
-								variant="ghost"
-								size="small"
-								:class="$style.switcherButton"
-								:aria-label="i18n.baseText('mcpServers.server.header.switcher.ariaLabel')"
-								data-test-id="mcp-server-switcher-trigger"
-							>
-								<span :class="$style.switcherLabel">{{ props.server.name }}</span>
-								<N8nIcon icon="chevron-down" :size="12" />
-							</N8nButton>
-						</template>
-						<template v-if="props.canCreate" #footer>
-							<div :class="$style.switcherFooter">
-								<N8nDropdownMenuItem
-									id="__new_mcp_server__"
-									:label="i18n.baseText('mcpServers.server.header.switcher.newServer')"
-									:icon="{ type: 'icon', value: 'plus' }"
-									test-id="mcp-server-header-new-server"
-									@select="emit('create-server')"
-								/>
-							</div>
-						</template>
-					</N8nDropdownMenu>
-				</template>
-			</N8nBreadcrumbs>
-			<span v-if="props.menuActions.length > 0" data-test-id="mcp-server-menu">
-				<N8nActionDropdown
-					:items="props.menuActions"
-					activator-icon="ellipsis"
-					activator-size="medium"
-					icon-size="medium"
-					:aria-label="i18n.baseText('mcpServers.server.menu')"
-					:extra-popper-class="$style.headerActionsMenu"
-					placement="bottom-start"
-					@select="emit('menu-select', $event)"
-				/>
-			</span>
-		</div>
+						@select="emit('menu-select', $event)"
+					/>
+				</span>
+			</div>
+		</N8nScrollArea>
 		<div :class="$style.right">
 			<N8nHoverCard side="bottom" align="end">
 				<template #trigger>
@@ -278,32 +297,23 @@ function onBreadcrumbSelect(item: PathItem) {
 	border-bottom: var(--border);
 	flex-shrink: 0;
 	height: var(--height--4xl);
-	overflow-x: auto;
-	overflow-y: hidden;
-	scrollbar-width: thin;
-	scrollbar-color: var(--border-color) transparent;
+}
+
+.header .leftScroll {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: auto;
 }
 
 .left {
 	display: flex;
 	align-items: center;
-	flex: 0 0 auto;
 	min-width: max-content;
+	padding: var(--spacing--5xs);
 }
 
-.left :global(.n8n-breadcrumbs) {
+.breadcrumbs {
 	min-width: max-content;
-}
-
-.left :global(.n8n-breadcrumbs [data-test-id='breadcrumbs-item']) {
-	display: flex;
-	align-items: center;
-	min-height: var(--height--md);
-	padding: var(--spacing--2xs) var(--spacing--xs);
-}
-
-.left :global(.n8n-breadcrumbs [data-test-id='breadcrumbs-item'] *) {
-	line-height: var(--line-height--sm);
 }
 
 .crumbSeparator {
@@ -334,7 +344,7 @@ function onBreadcrumbSelect(item: PathItem) {
 }
 
 .right {
-	margin-left: auto;
+	margin-inline-start: auto;
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
