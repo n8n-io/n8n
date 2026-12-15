@@ -17,7 +17,6 @@ import {
 	type ExecutionWaitSummary,
 } from '../execution-store';
 import { stepKeyId, type StepKey, type StepSlots, type StepStatus } from '../execution.types';
-import { RoundRecordedHandler } from '../round-recorded-handler';
 import { StepSettledHandler } from '../step-settled-handler';
 import {
 	StepNotFoundError,
@@ -243,12 +242,6 @@ function makeHandler(
 			subExecutionCanceller as CancelExecutionService,
 			logger,
 			errorWorkflowStarter as ErrorWorkflowStarter,
-			new RoundRecordedHandler(
-				executionStore,
-				stepStore,
-				stepQueue,
-				lifecycleEventPublisherFactory,
-			),
 		),
 		executionStore,
 		stepQueue,
@@ -1034,6 +1027,22 @@ describe('StepSettledHandler spawned steps', () => {
 			);
 		},
 	);
+
+	it('leaves the declaring step waiting and creates no spawned step when its round has an unsettled action', async () => {
+		const stepStore = await withDeclaringStep(0, {
+			loadRoundProgress: vi
+				.fn()
+				.mockResolvedValue({ actionCount: 2, spawnedCount: 1, settledCount: 1 }),
+		});
+		const { handler, stepQueue } = makeHandler(stepStore);
+
+		await handler.handle(spawnedEvent);
+
+		expect(stepStore.loadRoundProgress).toHaveBeenCalledExactlyOnceWith('step-a', 0);
+		expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
+		expect(stepStore.resumeAfterRound).not.toHaveBeenCalled();
+		expect(stepQueue.publish).not.toHaveBeenCalled();
+	});
 
 	it('leaves the round alone and acknowledges the step when the declaring step waits on a later round', async () => {
 		const stepStore = await withDeclaringStep(1);
