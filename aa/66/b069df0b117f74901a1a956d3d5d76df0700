@@ -1,0 +1,23 @@
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/CanvasNode.vue
+  s_d9e592db67e1bf::t_5bad470ccfbb67 257,528-532,534,537
+packages/quality/testing/playwright/tests/e2e/workflows/editor/canvas/canvas-pointer-interactions.spec.ts
+  s_d9e592db67e1bf::t_26cf53c6229481 9,26-27,133-149
+packages/quality/testing/playwright/workflows/Canvas-missing-input-port-fixture.json
+  s_d9e592db67e1bf::t_3b14f12117cf8f 1-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aa66b069df0b117f74901a1a956d3d5d76df0700",
+  "prompts": {},
+  "sessions": {
+    "s_d9e592db67e1bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c539e14-95a1-417b-9d46-4bb591154f9d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
