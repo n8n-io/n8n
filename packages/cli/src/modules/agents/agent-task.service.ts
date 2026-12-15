@@ -315,8 +315,7 @@ export class AgentTaskService {
 	async registerEnabledForAgent(agentId: string): Promise<void> {
 		// With durable scheduling on, no main can hold in-memory crons. If the
 		// leader registers them next to the durable jobs, every task runs twice
-		// per tick. The guard is here so that it also covers the pubsub reconcile
-		// path, for example a broadcast from a peer on the legacy path.
+		// per tick.
 		if (this.durableJobRegistrar.isEnabled()) return;
 
 		const agent = await this.agentRepository.findOne({
@@ -331,11 +330,19 @@ export class AgentTaskService {
 	}
 
 	/**
-	 * Apply a peer main's task reconcile. Registration is leader-only, so
-	 * followers receive the event but do not own live task cron jobs.
+	 * Apply a peer main's task reconcile. In durable mode, a broadcast only comes
+	 * from a peer on the legacy path (for example during a rolling upgrade), so
+	 * reconcile the durable jobs of the agent instead of dropping the update. In
+	 * legacy mode, registration is leader-only, so followers receive the event
+	 * but do not own live task cron jobs.
 	 */
 	@OnPubSubEvent('agent-tasks-changed', { instanceType: 'main' })
 	async handleTasksChanged(payload: PubSubCommandMap['agent-tasks-changed']): Promise<void> {
+		if (this.durableJobRegistrar.isEnabled()) {
+			await this.durableJobRegistrar.reconcile(payload.agentId);
+			return;
+		}
+
 		await this.registerEnabledForAgent(payload.agentId);
 	}
 

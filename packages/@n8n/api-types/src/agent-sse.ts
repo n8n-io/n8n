@@ -99,6 +99,10 @@ export type AgentSseEvent =
 	  }
 	| { type: 'start-step' }
 	| { type: 'finish-step' }
+	| { type: 'model-input-check-start' }
+	| { type: 'model-input-check-end' }
+	| { type: 'model-output-check-start' }
+	| { type: 'model-output-check-end' }
 	| { type: 'usage'; usage: AgentTokenUsage }
 	| { type: 'text-start'; id: string }
 	| { type: 'text-delta'; id: string; delta: string }

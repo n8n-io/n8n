@@ -8,6 +8,7 @@ import { AGENT_SESSION_DETAIL_VIEW } from '../constants';
 import { AGENT_SUMMARY_WAIT_TIMEOUT } from '@/app/constants/durations';
 import {
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
+	AI_GATEWAY_MANAGED_TAG,
 	APPROVAL_TOOL_NAME,
 	N8N_CHAT_ACTION_TOOL_NAME,
 	WAIT_TOOL_NAME,
@@ -75,6 +76,31 @@ const clearBudgetNoticesMock = vi.fn((codes: ReadonlySet<string>) => {
 	});
 });
 const isStreamingMock = ref(false);
+const lowBalanceNudgeMock = ref<{ level: 'low'; balance: number; runsLeft: number }>();
+const checkLowBalanceAfterReplyMock = vi.fn();
+let lowBalanceChatKeyMock: (() => string | undefined) | undefined;
+vi.mock('@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge', () => ({
+	useLowBalanceChatNudge: (
+		_placement: string,
+		options: { currentChatKey?: () => string | undefined },
+	) => {
+		lowBalanceChatKeyMock = options.currentChatKey;
+		return {
+			nudge: computed(() => lowBalanceNudgeMock.value),
+			checkAfterReply: checkLowBalanceAfterReplyMock,
+			dismiss: () => {
+				lowBalanceNudgeMock.value = undefined;
+			},
+		};
+	},
+}));
+vi.mock('@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue', () => ({
+	default: {
+		name: 'LowBalanceChatCard',
+		props: ['nudge', 'subject', 'source'],
+		template: '<div data-testid="low-balance-chat-card" />',
+	},
+}));
 const sessionTestTaskIdMock = ref<string>();
 const isSubmittingMock = ref(false);
 const isLoadingHistoryMock = ref(false);
@@ -228,7 +254,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 		emits: ['click'],
 		template: '<button v-bind="$attrs" @click="$emit(\'click\')" />',
 	},
-	N8nScrollArea: { template: '<div><slot /></div>' },
+	N8nScrollArea: (await importOriginal<typeof import('@n8n/design-system')>()).N8nScrollArea,
 	N8nChatScrollArea: {
 		name: 'N8nChatScrollArea',
 		template: '<div data-test-id="chat-scroll-area"><slot /><slot name="input" /></div>',
@@ -335,7 +361,7 @@ vi.mock('../components/AgentChatMessageList.vue', async () => {
 			name: 'AgentChatMessageList',
 			// Renders the message-actions slot once, as the real list does for a finished reply.
 			template:
-				'<div data-testid="message-list-stub" :data-extension-keys="extensionKeys"><slot name="message-actions" :message="{ id: \'reply-1\' }" execution-id="exec-1" /><slot name="status" /></div>',
+				'<div data-testid="message-list-stub" :data-extension-keys="extensionKeys"><slot name="message-actions" :message="{ id: \'reply-1\' }" execution-id="exec-1" /><slot name="reply-end" /><slot name="status" /></div>',
 			props: [
 				'messages',
 				'messagingState',
@@ -443,6 +469,7 @@ describe('AgentChatPanel', () => {
 		isReorderingQueueMock.value = false;
 		messagesMock.value = [];
 		isStreamingMock.value = false;
+		lowBalanceNudgeMock.value = undefined;
 		sessionTestTaskIdMock.value = undefined;
 		isSubmittingMock.value = false;
 		isLoadingHistoryMock.value = false;
@@ -4292,6 +4319,33 @@ describe('AgentChatPanel', () => {
 		}
 	});
 
+	it('keeps the open approval card and its options in one scroll viewport', async () => {
+		messagesMock.value = [
+			{
+				...openInteractiveMessage(),
+				interactive: {
+					toolName: APPROVAL_TOOL_NAME,
+					toolCallId: 'tc-1',
+					runId: 'run-1',
+					input: { type: 'approval', toolName: 'send_message', args: {} },
+				},
+			},
+		];
+		const wrapper = mountPanel();
+		try {
+			await flushPromises();
+			// jsdom has no layout. The 60vh limit is the guard against a card taller than the panel.
+			const viewport = wrapper.get('[data-reka-scroll-area-viewport]');
+			expect(viewport.attributes('style')).toContain('max-height: 60vh');
+			const approvals = viewport.get('[data-testid="agent-chat-approvals"]');
+			expect(approvals.find('article').exists()).toBe(true);
+			expect(approvals.find('[data-test-id="approval-card-allow-once"]').exists()).toBe(true);
+			expect(approvals.find('[data-test-id="approval-card-deny"]').exists()).toBe(true);
+		} finally {
+			wrapper.unmount();
+		}
+	});
+
 	it('focuses the open question card on request', async () => {
 		const wrapper = mountPanel({}, document.body);
 		try {
@@ -5886,6 +5940,174 @@ describe('AgentChatPanel', () => {
 			expect(composerVm(wrapper).isDirty()).toBe(false);
 		});
 	});
+
+	describe('low Gateway credits card', () => {
+		const managedAgentConfig: AgentJsonConfig = {
+			...defaultAgentConfig,
+			credential: AI_GATEWAY_MANAGED_TAG,
+		};
+
+		async function toggleStreaming() {
+			isStreamingMock.value = true;
+			await nextTick();
+			isStreamingMock.value = false;
+			await nextTick();
+		}
+
+		/** Sends a message that the server accepts. */
+		async function sendAccepted(wrapper: ReturnType<typeof mountPanel>) {
+			sendMessageMock.mockImplementationOnce(
+				async (_text: string, _files: unknown, onAccepted?: () => void) => {
+					onAccepted?.();
+					return 'sent';
+				},
+			);
+			(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('Hi');
+			await flushPromises();
+		}
+
+		async function finishReply(wrapper: ReturnType<typeof mountPanel>) {
+			await sendAccepted(wrapper);
+			await toggleStreaming();
+		}
+
+		it('checks the balance after a reply in the builder chat for the open session', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+
+			await finishReply(wrapper);
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledExactlyOnceWith({
+				chatKey: 'session-1',
+				usesGatewayCredits: true,
+			});
+			expect(lowBalanceChatKeyMock?.()).toBe('session-1');
+		});
+
+		it('does not check the balance when loading the history of a chat ends', async () => {
+			mountPanel({ agentConfig: managedAgentConfig, continueSessionId: 'session-1' });
+
+			// Loading the history turns streaming on and off without a reply.
+			await toggleStreaming();
+
+			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+		});
+
+		it('does not check the balance after a send that the server did not accept', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+			sendMessageMock.mockResolvedValueOnce('busy');
+			(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('Hi');
+			await flushPromises();
+
+			await toggleStreaming();
+
+			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+		});
+
+		it('does not check the balance when the user opens another chat during the reply', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+			isStreamingMock.value = true;
+			await sendAccepted(wrapper);
+
+			await wrapper.setProps({ continueSessionId: 'session-2' });
+			isStreamingMock.value = false;
+			await nextTick();
+
+			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+		});
+
+		it('checks the balance again after the reply of a queued message', async () => {
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+			isStreamingMock.value = true;
+			await sendAccepted(wrapper);
+			// The server queues the message behind the reply that is streaming.
+			queuedMessagesMock.value = [
+				{
+					id: 'queue-1',
+					message: 'Hi',
+					attachments: [],
+					steeringExecutionId: null,
+					createdAt: new Date().toISOString(),
+				},
+			];
+			isStreamingMock.value = false;
+			await nextTick();
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledTimes(1);
+
+			// The queued message runs.
+			queuedMessagesMock.value = [];
+			await toggleStreaming();
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledTimes(2);
+		});
+
+		it('checks the balance after the first reply of a new chat', async () => {
+			const wrapper = mountPanel({ agentConfig: managedAgentConfig });
+			isStreamingMock.value = true;
+			await sendAccepted(wrapper);
+
+			// The first message creates the session.
+			await wrapper.setProps({ continueSessionId: 'session-new' });
+			isStreamingMock.value = false;
+			await nextTick();
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ chatKey: 'session-new' }),
+			);
+		});
+
+		it('tells the check that a model with its own credential does not use Gateway credits', async () => {
+			const wrapper = mountPanel({ agentConfig: { ...defaultAgentConfig, credential: 'cred-1' } });
+
+			await finishReply(wrapper);
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledWith(
+				expect.objectContaining({ usesGatewayCredits: false }),
+			);
+		});
+
+		it.each(['system', 'n8n-chat'] as const)(
+			'does not check the balance or show the card in the %s channel',
+			async (channel) => {
+				lowBalanceNudgeMock.value = { level: 'low', balance: 0.2, runsLeft: 0 };
+				messagesMock.value = [
+					{ id: 'assistant-1', role: 'assistant', content: 'Done', status: 'success' },
+				];
+				const wrapper = mountPanel({ agentConfig: managedAgentConfig, channel });
+
+				await finishReply(wrapper);
+
+				expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+				expect(wrapper.find('[data-testid="low-balance-chat-card"]').exists()).toBe(false);
+			},
+		);
+
+		it('shows the card at the end of the last reply and keeps it while the next reply streams', async () => {
+			messagesMock.value = [
+				{ id: 'assistant-1', role: 'assistant', content: 'Done', status: 'success' },
+			];
+			lowBalanceNudgeMock.value = { level: 'low', balance: 0.2, runsLeft: 0 };
+			const wrapper = mountPanel({ agentConfig: managedAgentConfig });
+			await nextTick();
+			expect(wrapper.find('[data-testid="low-balance-chat-card"]').exists()).toBe(true);
+
+			isStreamingMock.value = true;
+			await nextTick();
+
+			expect(wrapper.find('[data-testid="low-balance-chat-card"]').exists()).toBe(true);
+		});
+	});
 });
 
 describe('AgentTestDock stream lifecycle', () => {
@@ -5895,6 +6117,7 @@ describe('AgentTestDock stream lifecycle', () => {
 		isStreamingMock.value = true;
 		isCancellingMock.value = false;
 		fatalErrorMock.value = null;
+		lowBalanceNudgeMock.value = undefined;
 	});
 
 	function mountPreviewDock() {

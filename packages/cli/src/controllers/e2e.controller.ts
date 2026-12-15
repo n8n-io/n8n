@@ -149,6 +149,7 @@ export class E2EController {
 		[LICENSE_FEATURES.WORKER_POOLS]: false,
 		[LICENSE_FEATURES.SCIM]: false,
 		[LICENSE_FEATURES.TRUSTED_SOURCE_MANAGE]: false,
+		[LICENSE_FEATURES.PUBLIC_API_WORKFLOW_RUN]: false,
 	};
 
 	private static readonly numericFeaturesDefaults: Record<NumericLicenseFeature, number> = {

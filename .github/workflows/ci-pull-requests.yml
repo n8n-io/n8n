@@ -63,6 +63,7 @@ jobs:
       engine_e2e: ${{ fromJSON(steps.ci-filter.outputs.results)['engine-e2e'] == true }}
       engine_parity: ${{ fromJSON(steps.ci-filter.outputs.results)['engine-parity'] == true }}
       instance_ai_workflow_eval: ${{ fromJSON(steps.ci-filter.outputs.results)['instance-ai-workflow-eval'] == true }}
+      visual: ${{ fromJSON(steps.ci-filter.outputs.results).visual == true }}
       commit_sha: ${{ steps.commit-sha.outputs.sha }}
       affected_base: ${{ steps.affected-base.outputs.sha }}
       affected_head: ${{ steps.affected-base.outputs.head }}
@@ -97,7 +98,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Check for relevant changes
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         id: ci-filter
         with:
           mode: filter
@@ -417,6 +418,24 @@ jobs:
     with:
       ref: ${{ needs.install-and-build.outputs.commit_sha }}
 
+  # Design-system screenshots, compared with the base branch tip. `base-ref` is
+  # `lockfile_base`, because `affected_base` is an earlier PR commit on an
+  # incremental run. Not required yet: Part B3 (CAP-746) adds it to
+  # `required-checks` once the check has proved itself.
+  visual-tests:
+    name: Visual tests
+    needs: [install-and-build, format-check]
+    if: needs.install-and-build.outputs.visual == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      issues: read
+    uses: ./.github/workflows/test-visual-reusable.yml
+    with:
+      ref: ${{ needs.install-and-build.outputs.commit_sha }}
+      base-ref: ${{ needs.install-and-build.outputs.lockfile_base }}
+
   # Boots the editor-ui against the Vite dev server and fails on any console
   # or page error during load. Catches regressions in dev-mode module
   # resolution (missing Vite alias, broken workspace package interop) that
@@ -543,15 +562,9 @@ jobs:
     if: always() && needs.pr-policy.result != 'skipped'
     runs-on: ubuntu-slim
     steps:
-      - name: Checkout CI filter
-        if: needs.pr-policy.outputs.skip-ci != 'true'
-        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
-        with:
-          sparse-checkout: .github/actions/ci-filter
-          sparse-checkout-cone-mode: false
       - name: Validate required checks
         if: needs.pr-policy.outputs.skip-ci != 'true'
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         with:
           mode: validate
           job-results: ${{ toJSON(needs) }}

@@ -5,9 +5,17 @@ import type { KnowledgeFileViewerOptions } from '@n8n/frontend-module-sdk';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
+import { MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
 import { useUIStore } from '@/app/stores/ui.store';
 import AgentKnowledgeFileViewerModal from '@/features/agents/components/AgentKnowledgeFileViewerModal.vue';
 import { AGENT_KNOWLEDGE_FILE_VIEWER_MODAL_KEY } from '@/features/agents/constants';
+
+const { openAgentConfirmationModal } = vi.hoisted(() => ({
+	openAgentConfirmationModal: vi.fn(),
+}));
+vi.mock('@/features/agents/composables/useAgentConfirmationModal', () => ({
+	useAgentConfirmationModal: () => ({ openAgentConfirmationModal }),
+}));
 
 /** The viewer, reduced to the props it gets and the delete it sends. */
 let viewerProps: Record<string, unknown> = {};
@@ -43,6 +51,7 @@ function render(data: KnowledgeFileViewerOptions) {
 describe('AgentKnowledgeFileViewerModal', () => {
 	beforeEach(() => {
 		viewerProps = {};
+		openAgentConfirmationModal.mockReset().mockResolvedValue(MODAL_CONFIRM);
 	});
 
 	it('shows the file of the module in the viewer, and loads its text through the module', async () => {
@@ -68,6 +77,26 @@ describe('AgentKnowledgeFileViewerModal', () => {
 			expect(uiStore.closeModal).toHaveBeenCalledWith(AGENT_KNOWLEDGE_FILE_VIEWER_MODAL_KEY),
 		);
 		expect(onDelete).toHaveBeenCalledOnce();
+		expect(openAgentConfirmationModal).toHaveBeenCalledWith(
+			expect.objectContaining({
+				title: 'Delete policy.md?',
+				description:
+					'AI clients connected to this server stop getting policy.md. This can’t be undone.',
+			}),
+		);
+	});
+
+	it('deletes nothing when the user cancels the confirmation', async () => {
+		openAgentConfirmationModal.mockResolvedValue(MODAL_CANCEL);
+		const onDelete = vi.fn().mockResolvedValue(true);
+		const uiStore = render({ source: 'mcp_server', file, loadContent: vi.fn(), onDelete });
+		await waitFor(() => expect(viewerProps.canDelete).toBe(true));
+
+		emitDelete();
+
+		await waitFor(() => expect(openAgentConfirmationModal).toHaveBeenCalledOnce());
+		expect(onDelete).not.toHaveBeenCalled();
+		expect(uiStore.closeModal).not.toHaveBeenCalled();
 	});
 
 	it('stays open when the delete fails', async () => {

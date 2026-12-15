@@ -7447,6 +7447,19 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
+		it('should track on `oidc-trusted-source-sync-failed` event', () => {
+			eventService.emit('oidc-trusted-source-sync-failed', {
+				reason: 'discovery_failed',
+				hadSource: true,
+				loginEnabled: null,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TRUSTED_SOURCES.OIDC_TRUSTED_SOURCE_SYNC_FAILED,
+				{ reason: 'discovery_failed', had_source: true, login_enabled: null },
+			);
+		});
+
 		it('never sends the issuer of a trusted source', () => {
 			eventService.emit('trusted-source-created', { user, sourceId: 'source-1', issuer, facets });
 			eventService.emit('trusted-source-updated', { user, sourceId: 'source-1', issuer, facets });

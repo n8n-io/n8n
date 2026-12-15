@@ -75,7 +75,7 @@ catalog:
   '@ai-sdk/provider': ^4.0.39
   '@ai-sdk/provider-utils': ^5.0.86
   '@ai-sdk/xai': ^4.0.59
-  '@asteasolutions/zod-to-openapi': 7.3.4
+  '@asteasolutions/zod-to-openapi': 9.1.0
   '@astrojs/starlight': ^0.41.2
   '@azure/identity': 4.14.1
   '@azure/storage-blob': ^12.32.0
@@ -295,7 +295,7 @@ catalog:
   tmp-promise: 3.0.3
   ts-morph: ^27.0.2
   tsdown: ^0.16.5
-  tsx: ^4.19.3
+  tsx: ^4.23.15
   turndown: ^7.2.4
   typescript: 6.0.2
   typescript-eslint: 8.70.0
@@ -311,8 +311,8 @@ catalog:
   xml2js: 0.6.2
   xss: 1.0.15
   yaml: 2.8.3
-  zod: 3.25.76
-  zod-to-json-schema: 3.23.3
+  zod: ^4.6.7
+  zod-to-json-schema: 3.25.2
   knip: ^6.35.1
   openapi-types: 12.1.3
   google-auth-library: 11.3.4
@@ -328,6 +328,8 @@ catalog:
   '@sigstore/bundle': 5.0.1
   '@sigstore/protobuf-specs': 0.5.2
   '@sigstore/verify': 4.1.4
+  bcryptjs: 2.4.3
+  '@types/bcryptjs': ^2.4.2
 
 catalogMode: strict
 
@@ -349,7 +351,7 @@ catalogs:
     '@testing-library/vue': ^8.1.0
     '@types/dateformat': ^3.0.0
     '@vitejs/plugin-vue': ^6.1.1
-    '@vue/compiler-dom': ^3.5.13
+    '@vue/compiler-dom': ^3.5.47
     '@vue/language-core': ^3.3.11
     '@vue/test-utils': ^2.4.6
     '@vue/tsconfig': ^0.7.0
@@ -404,9 +406,6 @@ catalogs:
     undici: ^6.29.2
   undici-v7:
     undici: ^7.30.5
-  # knip needs zod 4 while the default catalog pins zod 3.
-  zod-v4:
-    zod: ^4.6.7
 
 overrides:
   libphonenumber-js: npm:empty-npm-package@1.0.0
@@ -449,12 +448,7 @@ overrides:
   tmp: 0.2.7
   nodemailer: 10.1.4
   validator: 'catalog:'
-  zod: 3.25.76
-  # Scoped to knip so the repo-wide zod 3 pin stays for everything else.
-  'knip>zod': catalog:zod-v4
-  # Astro 7 needs Zod 4. The scoped overrides keep the backend docs site working under the pin above.
-  'astro>zod': catalog:zod-v4
-  '@astrojs/sitemap>zod': catalog:zod-v4
+  zod: 4.6.7
   js-yaml: 4.3.3
   katex: 0.18.2
   body-parser: 2.4.0
@@ -556,6 +550,8 @@ overrides:
   # The editor schema and DOM parser must use the same model classes.
   prosemirror-model: 1.25.12
   'prosemirror-view@<1.42.3': 1.42.3
+  '@vue/compiler-dom@<3.5.46': catalog:frontend
+  '@vue/shared@<3.5.46': 3.5.47
   # Only the pdf-parse CommonJS build loads this copy. Match pdfjs-dist so the image ships one binary.
   'pdf-parse>@napi-rs/canvas': 'catalog:'
   # The @icetee/ftp patch replaces xregexp with native RegExp.

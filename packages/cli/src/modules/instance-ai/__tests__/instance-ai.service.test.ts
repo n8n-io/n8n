@@ -17,8 +17,6 @@ vi.mock('@n8n/instance-ai', async () => {
 		resolvePromptProfile: profiles.resolvePromptProfile,
 		MAX_STEPS: profiles.MAX_STEPS,
 		createThreadApprovalContext: profiles.createThreadApprovalContext,
-		assertInstanceAiPromptVersion: profiles.assertInstanceAiPromptVersion,
-		CONCISE_PROMPT_VERSION: profiles.CONCISE_PROMPT_VERSION,
 		SELF_HEALING_PROFILE_VERSION: profiles.SELF_HEALING_PROFILE_VERSION,
 		RunStateRegistry: profiles.RunStateRegistry,
 		describePromptProfile: profiles.describePromptProfile,
@@ -1259,16 +1257,13 @@ describe('InstanceAiService — runtime workspace setup', () => {
 		expect(setupSandboxWorkspace).not.toHaveBeenCalled();
 	});
 
-	// [assistant skills flag, pinned version, concise flag, expected profile]
+	// [assistant skills flag, pinned version, expected profile]
 	it.each([
-		[false, undefined, false, 'default@1'],
-		[true, 'concise@1', false, 'concise@1'],
-		[true, 'retired@1', false, 'default@1'],
-		// Any pin beats the concise flag.
-		[false, undefined, true, 'concise@1'],
-		[false, 'default@1', true, 'default@1'],
-	] as const)('selects profile (%s, %s, %s) as %s', async (...row) => {
-		const [enabled, version, concise, profile] = row;
+		[false, undefined, 'default@1'],
+		[true, 'default@1', 'default@1'],
+		[true, 'retired@1', 'default@1'],
+	] as const)('selects profile (%s, %s) as %s', async (...row) => {
+		const [enabled, version, profile] = row;
 		const service = Object.create(InstanceAiService.prototype) as unknown as {
 			createExecutionEnvironment: (
 				user: User,
@@ -1370,7 +1365,6 @@ describe('InstanceAiService — runtime workspace setup', () => {
 				configEvalsEnabled: true,
 				conversationHistoryEnabled: false,
 				draftWorkflowPreviewEnabled: false,
-				conciseStyleEnabled: concise,
 				nodeUsageEnabled: false,
 				folderExplorationEnabled: true,
 				assistantSkillsEnabled: enabled,
@@ -2155,9 +2149,9 @@ describe('InstanceAiService — run start', () => {
 			undefined,
 			'UTC',
 			undefined,
-			'concise@1',
+			'default@1',
 		);
-		expect(service.runState.setPromptVersion).toHaveBeenLastCalledWith('thread-a', 'concise@1');
+		expect(service.runState.setPromptVersion).toHaveBeenLastCalledWith('thread-a', 'default@1');
 		service.startRun(fakeUser, 'thread-a', 'continue');
 		expect(service.runState.setPromptVersion).toHaveBeenLastCalledWith('thread-a', undefined);
 	});
@@ -3516,7 +3510,7 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 
 	it('persists the resumed-run fallback error before cleanup', async () => {
 		const service = createTerminalGuardOrderService();
-		service.runState.getPromptConfiguration.mockReturnValue({ version: 'concise@1' });
+		service.runState.getPromptConfiguration.mockReturnValue({ version: 'fixture@1' });
 		const abortController = new AbortController();
 		vi.mocked(resumeAgentRun).mockImplementationOnce(async (_agent, _data, resumeOptions) => {
 			const onResumeClaimed = resumeOptions.onResumeClaimed;
@@ -3545,20 +3539,20 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 			run_id: 'run-1',
 			status: 'error',
 			user_id: 'user-1',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 		});
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder generation errored', {
 			thread_id: 'thread-a',
 			run_id: 'run-1',
 			error_source: 'exception',
 			user_id: 'user-1',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 		});
 	});
 
 	it('includes the resolved model id on resumed-run telemetry', async () => {
 		const service = createTerminalGuardOrderService();
-		service.runState.getPromptConfiguration.mockReturnValue({ version: 'concise@1' });
+		service.runState.getPromptConfiguration.mockReturnValue({ version: 'fixture@1' });
 		const abortController = new AbortController();
 		mockClaimedResumeResult({
 			status: 'completed',
@@ -3584,7 +3578,7 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 
 		expect(service.telemetry.track).toHaveBeenCalledWith('instance_ai_run_finished', {
 			thread_id: 'thread-a',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 			run_id: 'run-1',
 			status: 'completed',
 			user_id: 'user-1',
@@ -3865,7 +3859,7 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 
 	it('claims credits when a resumed run completes', async () => {
 		const service = createTerminalGuardOrderService();
-		service.runState.getPromptConfiguration.mockReturnValue({ version: 'concise@1' });
+		service.runState.getPromptConfiguration.mockReturnValue({ version: 'fixture@1' });
 		const abortController = new AbortController();
 		service.creditService.claimRunUsage.mockImplementationOnce(async () => {
 			service.runState.getPromptConfiguration.mockReturnValue({ version: 'default@1' });
@@ -3900,16 +3894,16 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 		);
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder sent message', {
 			thread_id: 'thread-a',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 		});
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder satisfied user intent', {
 			thread_id: 'thread-a',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 		});
 		// user_id must be present so the heartbeat event reaches PostHog
 		expect(service.telemetry.track).toHaveBeenCalledWith('instance_ai_run_finished', {
 			thread_id: 'thread-a',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 			run_id: 'run-1',
 			status: 'completed',
 			user_id: 'user-1',
@@ -5008,7 +5002,7 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 
 	it('does not acquire local ownership when checkpoint claiming returns an error stream', async () => {
 		const service = createTerminalGuardOrderService();
-		service.runState.getPromptConfiguration.mockReturnValue({ version: 'concise@1' });
+		service.runState.getPromptConfiguration.mockReturnValue({ version: 'fixture@1' });
 		const abortController = new AbortController();
 		const suspendedTracing = { id: 'suspended-trace' };
 		const resumeTracing = {
@@ -5069,14 +5063,14 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 			run_id: 'run-1',
 			status: 'error',
 			user_id: 'user-1',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 		});
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder generation errored', {
 			thread_id: 'thread-a',
 			run_id: 'run-1',
 			error_source: 'stream',
 			user_id: 'user-1',
-			prompt_version: 'concise@1',
+			prompt_version: 'fixture@1',
 		});
 		expect(service.tracing.finalizeRunTracing).not.toHaveBeenCalled();
 		expect(service.tracing.finalizeMessageTraceRoot).not.toHaveBeenCalled();
@@ -7954,7 +7948,7 @@ describe('InstanceAiService — instance-context turn event', () => {
 			persistence: {
 				threadId: 'thread-1',
 				resourceId: fakeUser.id,
-				hostMetadata: { promptVersion: 'concise@1' },
+				hostMetadata: { promptVersion: 'fixture@1' },
 			},
 		};
 		function createRecoveryService() {
@@ -8054,7 +8048,7 @@ describe('InstanceAiService — instance-context turn event', () => {
 					undefined,
 					saved.instanceContext,
 				);
-				expect(checkpoint.persistence?.hostMetadata?.promptVersion).toBe('concise@1');
+				expect(checkpoint.persistence?.hostMetadata?.promptVersion).toBe('fixture@1');
 				instanceContext = restored.state.instanceContext!;
 			}
 		}
