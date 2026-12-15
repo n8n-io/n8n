@@ -3529,11 +3529,12 @@ describe('CredentialEdit - restricted credential types', () => {
 		await waitFor(() => expect(fetchForProject).toHaveBeenCalledWith('personal-project'));
 	});
 
-	it('puts the policy back to the open project when the modal closes', async () => {
+	it('puts the policy back to the open workflow when the modal closes', async () => {
 		const { pinia, credentialsStore } = setup();
 		const policiesStore = useTypeAvailabilityPoliciesStore();
-		policiesStore.requestedProjectId = 'canvas-project';
+		policiesStore.requestedSource = { projectId: 'canvas-project', workflowId: 'workflow-1' };
 		const fetchForProject = vi.spyOn(policiesStore, 'fetchForProject').mockResolvedValue();
+		const fetchForSource = vi.spyOn(policiesStore, 'fetchForSource').mockResolvedValue();
 		credentialsStore.getCredentialData.mockResolvedValue({
 			id: 'cred-1',
 			name: 'OpenAI account',
@@ -3561,7 +3562,10 @@ describe('CredentialEdit - restricted credential types', () => {
 		await waitFor(() => expect(fetchForProject).toHaveBeenCalledWith('team-project'));
 		unmount();
 
-		expect(fetchForProject).toHaveBeenLastCalledWith('canvas-project');
+		expect(fetchForSource).toHaveBeenCalledWith({
+			projectId: 'canvas-project',
+			workflowId: 'workflow-1',
+		});
 	});
 
 	it('shows no callout for an unrestricted type', async () => {

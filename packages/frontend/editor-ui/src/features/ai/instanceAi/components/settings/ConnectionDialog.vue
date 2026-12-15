@@ -5,9 +5,17 @@ import type { InstanceAiOnboardingStep } from '../../onboarding/useInstanceAiOnb
 
 const open = defineModel<boolean>('open', { required: true });
 
-const props = withDefaults(defineProps<{ kind: InstanceAiConnectionKind; setup?: boolean }>(), {
-	setup: false,
-});
+const props = withDefaults(
+	defineProps<{
+		kind: InstanceAiConnectionKind;
+		setup?: boolean;
+		/** What the model dialog does. Without it, the dialog picks the mode from the saved state. */
+		modelMode?: 'new' | 'edit' | 'model';
+		/** The connection that the model dialog edits or sets as active. */
+		modelConnectionId?: string;
+	}>(),
+	{ setup: false, modelMode: undefined, modelConnectionId: undefined },
+);
 
 const emit = defineEmits<{ saved: [] }>();
 
@@ -31,6 +39,8 @@ function handleAdvance(): void {
 		search-value=""
 		:compose-fast-path="false"
 		surface="settings"
+		:model-mode="modelMode"
+		:model-connection-id="modelConnectionId"
 		@update:open="open = $event"
 		@advance="handleAdvance"
 	/>

@@ -44,7 +44,7 @@ async function run(
 		client,
 		logger,
 		threadId: 'thread',
-		promptVersion: 'concise@1',
+		promptVersion: 'default@1',
 		allowUserExecution: true,
 		beforeUserExecution,
 		events: [
@@ -89,7 +89,7 @@ describe('user execution during a conversation', () => {
 			'thread',
 			'I ran it',
 			undefined,
-			'concise@1',
+			'default@1',
 			undefined,
 			undefined,
 		);

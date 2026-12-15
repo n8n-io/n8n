@@ -1,5 +1,5 @@
 import type { OperationContext, TransactionRunner } from '@n8n/db';
-import type { DataSource, EntityManager } from '@n8n/typeorm';
+import type { DataSource, EntityManager, SelectQueryBuilder } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
 
 import { AccessToken } from '../database/entities/oauth-access-token.entity';
@@ -16,28 +16,6 @@ describe('AccessTokenRepository', () => {
 		entityManager = mock<EntityManager>();
 		const dataSource = mock<DataSource>({ manager: entityManager });
 		repository = new AccessTokenRepository(dataSource, mock<TransactionRunner>());
-	});
-
-	describe('findByToken', () => {
-		it('queries AccessToken scoped to token', async () => {
-			const accessToken = mock<AccessToken>({ token: 'access-token-123' });
-			entityManager.findOne.mockResolvedValueOnce(accessToken);
-
-			const result = await repository.findByToken('access-token-123', ROOT);
-
-			expect(result).toBe(accessToken);
-			expect(entityManager.findOne).toHaveBeenCalledWith(AccessToken, {
-				where: { token: 'access-token-123' },
-			});
-		});
-
-		it('returns null when no access token matches', async () => {
-			entityManager.findOne.mockResolvedValueOnce(null);
-
-			const result = await repository.findByToken('access-token-123', ROOT);
-
-			expect(result).toBeNull();
-		});
 	});
 
 	describe('deleteByResource', () => {
@@ -105,19 +83,33 @@ describe('AccessTokenRepository', () => {
 	});
 
 	describe('isActive', () => {
-		it('checks whether an access token row exists scoped to token', async () => {
-			entityManager.existsBy.mockResolvedValueOnce(true);
+		const mockQueryBuilder = (exists: boolean) => {
+			const queryBuilder = mock<SelectQueryBuilder<AccessToken>>();
+			queryBuilder.leftJoin.mockReturnValue(queryBuilder);
+			queryBuilder.where.mockReturnValue(queryBuilder);
+			queryBuilder.andWhere.mockReturnValue(queryBuilder);
+			queryBuilder.getExists.mockResolvedValueOnce(exists);
+			entityManager.createQueryBuilder.mockReturnValueOnce(queryBuilder);
+			return queryBuilder;
+		};
+
+		it('checks whether an access token row exists with a non-revoked credential', async () => {
+			const queryBuilder = mockQueryBuilder(true);
 
 			const result = await repository.isActive('access-token-123', ROOT);
 
 			expect(result).toBe(true);
-			expect(entityManager.existsBy).toHaveBeenCalledWith(AccessToken, {
+			expect(entityManager.createQueryBuilder).toHaveBeenCalledWith(AccessToken, 't');
+			expect(queryBuilder.leftJoin).toHaveBeenCalledWith('t.credential', 'c');
+			expect(queryBuilder.where).toHaveBeenCalledWith('t.token = :token', {
 				token: 'access-token-123',
 			});
+			expect(queryBuilder.andWhere).toHaveBeenCalledWith('c.revokedAt IS NULL');
+			expect(queryBuilder.getExists).toHaveBeenCalledTimes(1);
 		});
 
 		it('returns false when no active access token exists', async () => {
-			entityManager.existsBy.mockResolvedValueOnce(false);
+			mockQueryBuilder(false);
 
 			const result = await repository.isActive('access-token-123', ROOT);
 

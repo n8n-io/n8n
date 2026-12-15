@@ -13,7 +13,6 @@ import { createHmac, createPublicKey, generateKeyPairSync } from 'node:crypto';
 
 import { JwtService, type UrlService } from '@n8n/backend-services';
 
-import type { AccessToken } from '../database/entities/oauth-access-token.entity';
 import type { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
 import { AccessTokenRepository } from '../database/repositories/oauth-access-token.repository';
 import { RefreshTokenRepository } from '../database/repositories/oauth-refresh-token.repository';
@@ -541,13 +540,7 @@ describe('OAuthTokenService', () => {
 			const clientId = 'client-456';
 			const { accessToken } = service.generateTokenPair(userId, clientId, undefined, []);
 
-			const accessTokenRecord = mock<AccessToken>({
-				token: accessToken,
-				clientId,
-				userId,
-			});
-
-			accessTokenRepository.findByToken.mockResolvedValue(accessTokenRecord);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			const result = await service.verifyAccessToken(accessToken);
 
@@ -587,13 +580,7 @@ describe('OAuthTokenService', () => {
 				audience,
 			);
 
-			accessTokenRepository.findByToken.mockResolvedValue(
-				mock<AccessToken>({
-					token: canonicalAudienceToken,
-					clientId: 'client-456',
-					userId: 'user-123',
-				}),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			await expect(service.verifyAccessToken(canonicalAudienceToken, audience)).resolves.toEqual({
 				token: canonicalAudienceToken,
@@ -612,13 +599,7 @@ describe('OAuthTokenService', () => {
 				'mcp-server-api',
 			);
 
-			accessTokenRepository.findByToken.mockResolvedValue(
-				mock<AccessToken>({
-					token: legacyAudienceToken,
-					clientId: 'client-456',
-					userId: 'user-123',
-				}),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			await expect(service.verifyAccessToken(legacyAudienceToken, audience)).resolves.toMatchObject(
 				{
@@ -632,9 +613,7 @@ describe('OAuthTokenService', () => {
 			const userId = 'user-123';
 			const clientId = 'client-456';
 			const legacyToken = signLegacyHmac({ sub: userId, client_id: clientId }, 'mcp-server-api');
-			accessTokenRepository.findByToken.mockResolvedValue(
-				mock<AccessToken>({ token: legacyToken, clientId, userId }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			const result = await service.verifyAccessToken(legacyToken);
 
@@ -646,9 +625,7 @@ describe('OAuthTokenService', () => {
 			const userId = 'user-123';
 			const clientId = 'client-456';
 			const urlToken = signLegacyHmac({ sub: userId, client_id: clientId }, TEST_RESOURCE_URL);
-			accessTokenRepository.findByToken.mockResolvedValue(
-				mock<AccessToken>({ token: urlToken, clientId, userId }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			const result = await service.verifyAccessToken(urlToken);
 
@@ -661,7 +638,7 @@ describe('OAuthTokenService', () => {
 			const clientId = 'client-456';
 			const { accessToken } = service.generateTokenPair(userId, clientId, undefined, []);
 
-			accessTokenRepository.findByToken.mockResolvedValue(null);
+			accessTokenRepository.isActive.mockResolvedValue(false);
 
 			await expect(service.verifyAccessToken(accessToken)).rejects.toThrow(
 				'Access Token Not Found in Database',
@@ -672,9 +649,7 @@ describe('OAuthTokenService', () => {
 	describe('verifyOAuthAccessToken', () => {
 		it('requires an active user for a stored access token', async () => {
 			const { accessToken } = service.generateTokenPair('user-123', 'client-123', undefined, []);
-			accessTokenRepository.findByToken.mockResolvedValue(
-				mock<AccessToken>({ token: accessToken }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 			userRepository.findOne.mockResolvedValueOnce(mock<User>({ id: 'user-123', disabled: true }));
 			await expect(service.verifyOAuthAccessToken(accessToken)).resolves.toEqual({
 				user: null,
@@ -687,15 +662,9 @@ describe('OAuthTokenService', () => {
 			const clientId = 'client-456';
 			const { accessToken } = service.generateTokenPair(userId, clientId, undefined, []);
 
-			const accessTokenRecord = mock<AccessToken>({
-				token: accessToken,
-				clientId,
-				userId,
-			});
-
 			const user = mock<User>({ id: userId, disabled: false });
 
-			accessTokenRepository.findByToken.mockResolvedValue(accessTokenRecord);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 			userRepository.findOne.mockResolvedValue(user);
 
 			const result = await service.verifyOAuthAccessToken(accessToken);
@@ -722,13 +691,7 @@ describe('OAuthTokenService', () => {
 			const clientId = 'client-456';
 			const { accessToken } = service.generateTokenPair(userId, clientId, undefined, []);
 
-			const accessTokenRecord = mock<AccessToken>({
-				token: accessToken,
-				clientId,
-				userId,
-			});
-
-			accessTokenRepository.findByToken.mockResolvedValue(accessTokenRecord);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 			userRepository.findOne.mockResolvedValue(null);
 
 			const result = await service.verifyOAuthAccessToken(accessToken);
@@ -977,9 +940,7 @@ describe('OAuthTokenService', () => {
 				{ sub: 'user-123', client_id: 'client-456' },
 				RESOURCE_B_URL,
 			);
-			accessTokenRepository.findByToken.mockResolvedValue(
-				mock<AccessToken>({ token: tokenForResourceB, clientId: 'client-456', userId: 'user-123' }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			await expect(
 				multiResourceService.verifyAccessToken(tokenForResourceB, RESOURCE_B_URL),
@@ -991,9 +952,7 @@ describe('OAuthTokenService', () => {
 				{ sub: 'user-123', client_id: 'client-456' },
 				LEGACY_AUDIENCE,
 			);
-			accessTokenRepository.findByToken.mockResolvedValue(
-				mock<AccessToken>({ token: legacyToken, clientId: 'client-456', userId: 'user-123' }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			await expect(
 				multiResourceService.verifyAccessToken(legacyToken, RESOURCE_A_URL),
@@ -1060,9 +1019,7 @@ describe('OAuthTokenService', () => {
 				{ sub: 'user-123', client_id: 'client-456' },
 				TEST_RESOURCE_URL,
 			);
-			accessTokenRepository.findByToken.mockResolvedValue(
-				mock<AccessToken>({ token: legacyToken, clientId: 'client-456', userId: 'user-123' }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			const result = await scopedService.verifyAccessToken(legacyToken);
 
@@ -1073,9 +1030,7 @@ describe('OAuthTokenService', () => {
 			const { accessToken } = scopedService.generateTokenPair('user-123', 'client-456', undefined, [
 				'workflow:read',
 			]);
-			accessTokenRepository.findByToken.mockResolvedValue(
-				mock<AccessToken>({ token: accessToken, clientId: 'client-456', userId: 'user-123' }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			const result = await scopedService.verifyAccessToken(accessToken);
 
@@ -1089,9 +1044,7 @@ describe('OAuthTokenService', () => {
 				undefined,
 				[],
 			);
-			accessTokenRepository.findByToken.mockResolvedValue(
-				mock<AccessToken>({ token: accessToken, clientId: 'client-456', userId: 'user-123' }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			const result = await scopedService.verifyAccessToken(accessToken);
 
@@ -1102,9 +1055,7 @@ describe('OAuthTokenService', () => {
 			const { accessToken } = scopedService.generateTokenPair('user-123', 'client-456', undefined, [
 				'workflow:read',
 			]);
-			accessTokenRepository.findByToken.mockResolvedValue(
-				mock<AccessToken>({ token: accessToken, clientId: 'client-456', userId: 'user-123' }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 			userRepository.findOne.mockResolvedValue(mock<User>({ id: 'user-123', disabled: false }));
 
 			const result = await scopedService.verifyOAuthAccessToken(accessToken);
@@ -1158,9 +1109,7 @@ describe('OAuthTokenService', () => {
 			['the legacy audience', LEGACY_AUDIENCE],
 		])('should accept a token whose aud is %s', async (_, audience) => {
 			const token = signLegacyHmac({ sub: 'user-123', client_id: 'client-456' }, audience);
-			accessTokenRepository.findByToken.mockResolvedValue(
-				mock<AccessToken>({ token, clientId: 'client-456', userId: 'user-123' }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			await expect(
 				configuredService.verifyAccessToken(token, CONFIGURED_RESOURCE_URL),
@@ -1212,15 +1161,13 @@ describe('OAuthTokenService', () => {
 			return signLegacyHmac(claims, aud, options);
 		};
 
-		const storeToken = (token: string) => {
-			accessTokenRepository.findByToken.mockResolvedValue(
-				mock<AccessToken>({ token, clientId: CLIENT_ID, userId: USER_ID }),
-			);
+		const storeToken = () => {
+			accessTokenRepository.isActive.mockResolvedValue(true);
 		};
 
 		/** The token is in the database, so only its signature and claims can fail it. */
 		const expectRejected = async (token: string) => {
-			storeToken(token);
+			storeToken();
 			await expect(service.verifyAccessToken(token, TEST_RESOURCE_URL)).rejects.toThrow(
 				JWTVerificationError,
 			);
@@ -1235,7 +1182,7 @@ describe('OAuthTokenService', () => {
 		describe('with a kid', () => {
 			it('verifies against the key the kid names and never against the HMAC secret', async () => {
 				const { accessToken } = service.generateTokenPair(USER_ID, CLIENT_ID, undefined, []);
-				storeToken(accessToken);
+				storeToken();
 				const signingVerify = vi.spyOn(signingKeyService, 'verifyAccessToken');
 				const hmacVerify = vi.spyOn(jwtService, 'verifyLegacyHmacAccessToken');
 
@@ -1382,7 +1329,7 @@ describe('OAuthTokenService', () => {
 					const accessToken = signHmac({
 						header: { typ: 'at+jwt', alg: 'HS256' },
 					});
-					storeToken(accessToken);
+					storeToken();
 
 					await expect(
 						service.verifyAccessToken(accessToken, TEST_RESOURCE_URL),

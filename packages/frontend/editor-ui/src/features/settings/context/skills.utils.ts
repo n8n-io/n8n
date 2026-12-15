@@ -7,13 +7,21 @@ import {
 	type SkillScope,
 	type SkillSourceReason,
 } from '@n8n/api-types';
-import type { IconName } from '@n8n/design-system';
+import type { IconName, SelectOptionBase } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { splitName } from '@/features/collaboration/projects/projects.utils';
 
 export const PROJECT_SCOPE_PREFIX = 'project:';
+
+export function toScopeItem({
+	value,
+	label,
+	icon,
+}: SkillScopeDisplay & { value: string }): SelectOptionBase {
+	return { value, label, icon: { type: 'icon', value: icon } };
+}
 
 /** The scope and project of a scope picker value. */
 export function parseScope(value: string): { scope: SkillScope; projectId?: string } {

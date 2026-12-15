@@ -30,10 +30,6 @@ export class AccessTokenRepository {
 		await this.table.managerFor(ctx).insert(AccessToken, token);
 	}
 
-	async findByToken(token: string, ctx: OperationContext): Promise<AccessToken | null> {
-		return await this.table.managerFor(ctx).findOne(AccessToken, { where: { token } });
-	}
-
 	/** Deletes the access tokens of all users for one resource. Returns the rows affected. */
 	async deleteByResource(resource: string, ctx: OperationContext): Promise<number> {
 		const result = await this.table.managerFor(ctx).delete(AccessToken, { resource });
@@ -57,8 +53,19 @@ export class AccessTokenRepository {
 		return (result.affected ?? 0) > 0;
 	}
 
-	/** A token is active while its row exists; revocation deletes the row. */
+	/**
+	 * A token is active while its row exists and its credential is not revoked.
+	 * A token of a person has no credential. The client-credentials grant always
+	 * records the credential of the login. An expired credential does not stop a
+	 * token that is already issued.
+	 */
 	async isActive(token: string, ctx: OperationContext): Promise<boolean> {
-		return await this.table.managerFor(ctx).existsBy(AccessToken, { token });
+		return await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(AccessToken, 't')
+			.leftJoin('t.credential', 'c')
+			.where('t.token = :token', { token })
+			.andWhere('c.revokedAt IS NULL')
+			.getExists();
 	}
 }

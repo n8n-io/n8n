@@ -131,6 +131,17 @@ export class ExecutionsPage extends BasePage {
 		return this.page.getByTestId('execution-filter-form');
 	}
 
+	async filterByHighlightedData(key: string, value: string): Promise<void> {
+		await this.getFilterForm().getByRole('textbox', { name: 'Key', exact: true }).fill(key);
+		await this.getFilterForm().getByRole('textbox', { name: 'Value', exact: true }).fill(value);
+	}
+
+	getEngineExclusionNote(): Locator {
+		return this.page.getByText('Engine v2 executions aren’t included in these results.', {
+			exact: true,
+		});
+	}
+
 	getStatusSelect(): Locator {
 		return this.page.getByTestId('executions-filter-status-select');
 	}
