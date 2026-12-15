@@ -24,9 +24,12 @@ vi.mock('@/workflow-execute-additional-data', () => ({
 	getBase: async (...args: unknown[]) => await getBaseMock(...args),
 }));
 
-const listChatModelNodeModels = vi.fn();
+const listChatModelNodeModels =
+	vi.fn<typeof import('../../json-config/chat-model-node')['listChatModelNodeModels']>();
 vi.mock('../../json-config/chat-model-node', () => ({
-	listChatModelNodeModels: (...args: unknown[]) => listChatModelNodeModels(...args) as unknown,
+	listChatModelNodeModels: async (
+		...args: Parameters<typeof listChatModelNodeModels>
+	): ReturnType<typeof listChatModelNodeModels> => await listChatModelNodeModels(...args),
 }));
 
 const user = mock<User>({ id: 'user-1' });

@@ -2,7 +2,7 @@ import type { ModelConfig } from '@n8n/agents';
 import type { AgentChatModelNode } from '@n8n/api-types';
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
 import { Container } from '@n8n/di';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import { CUSTOM_NODES_PACKAGE_NAME } from 'n8n-core';
 import {
 	NodeHelpers,
@@ -129,6 +129,39 @@ function toModelChoices(options: INodePropertyOptions[]): ModelChoice[] {
 	return options.map(({ name, value }) => ({ name, value: String(value) }));
 }
 
+type ModelListSource =
+	| { kind: 'none' }
+	| { kind: 'fixed'; options: INodePropertyOptions[] }
+	| { kind: 'searchList'; method: string; path: string }
+	| { kind: 'loadOptionsMethod'; method: string; path: string }
+	// A declarative node describes the request that fills its dropdown.
+	| { kind: 'loadOptionsRouting'; path: string };
+
+/** How the node editor fills the dropdown of the model field. */
+function modelListSource(property: INodeProperties | undefined): ModelListSource {
+	if (!property) return { kind: 'none' };
+	const path = `parameters.${property.name}`;
+	const searchListMethod =
+		property.type === 'resourceLocator'
+			? property.modes?.find((mode) => mode.type === 'list')?.typeOptions?.searchListMethod
+			: undefined;
+	const optionsTypeOptions = property.type === 'options' ? property.typeOptions : undefined;
+	const loadOptionsMethod = optionsTypeOptions?.loadOptionsMethod;
+	const hasLoadOptionsRouting = optionsTypeOptions?.loadOptions?.routing !== undefined;
+	switch (true) {
+		case searchListMethod !== undefined:
+			return { kind: 'searchList', method: searchListMethod, path };
+		case loadOptionsMethod !== undefined:
+			return { kind: 'loadOptionsMethod', method: loadOptionsMethod, path };
+		case hasLoadOptionsRouting:
+			return { kind: 'loadOptionsRouting', path };
+		case property.type === 'options':
+			return { kind: 'fixed', options: (property.options ?? []).filter(isPropertyOption) };
+		default:
+			return { kind: 'none' };
+	}
+}
+
 /**
  * Lists the models that the model field of the node offers, the same way the node editor
  * fills its dropdown. Only the first page of a searchable list is read.
@@ -148,64 +181,56 @@ export async function listChatModelNodeModels({
 			`No installed chat model node runs with the credential type "${credential.type}"`,
 		);
 	}
-	const property = modelProperty(found);
-	if (!property) return [];
-
-	const searchListMethod =
-		property.type === 'resourceLocator'
-			? property.modes?.find((mode) => mode.type === 'list')?.typeOptions?.searchListMethod
-			: undefined;
-	const optionsTypeOptions = property.type === 'options' ? property.typeOptions : undefined;
-	const loadOptionsMethod = optionsTypeOptions?.loadOptionsMethod;
-	const hasLoadOptionsRouting = optionsTypeOptions?.loadOptions?.routing !== undefined;
-	if (searchListMethod === undefined && loadOptionsMethod === undefined && !hasLoadOptionsRouting) {
-		return property.type === 'options'
-			? toModelChoices((property.options ?? []).filter(isPropertyOption))
-			: [];
-	}
+	const source = modelListSource(modelProperty(found));
+	if (source.kind === 'none') return [];
+	if (source.kind === 'fixed') return toModelChoices(source.options);
 
 	const [{ DynamicNodeParametersService }, { getBase }] = await Promise.all([
 		import('@/services/dynamic-node-parameters.service.js'),
 		import('@/workflow-execute-additional-data.js'),
 	]);
 	const service = Container.get(DynamicNodeParametersService);
-	const path = `parameters.${property.name}`;
 	const additionalData = await getBase({ userId, projectId });
 	const node = { name: found.name, version: found.version };
 	const credentials = { [credential.type]: { id: credential.id, name: credential.name } };
-	if (searchListMethod !== undefined) {
-		const { results } = await service.getResourceLocatorResults(
-			searchListMethod,
-			path,
-			additionalData,
-			node,
-			found.defaults,
-			credentials,
-		);
-		return toModelChoices(results);
-	}
-	if (loadOptionsMethod !== undefined) {
-		return toModelChoices(
-			await service.getOptionsViaMethodName(
-				loadOptionsMethod,
-				path,
+	switch (source.kind) {
+		case 'searchList': {
+			const { results } = await service.getResourceLocatorResults(
+				source.method,
+				source.path,
 				additionalData,
 				node,
 				found.defaults,
 				credentials,
-			),
-		);
+			);
+			return toModelChoices(results);
+		}
+		case 'loadOptionsMethod':
+			return toModelChoices(
+				await service.getOptionsViaMethodName(
+					source.method,
+					source.path,
+					additionalData,
+					node,
+					found.defaults,
+					credentials,
+				),
+			);
+		case 'loadOptionsRouting':
+			return toModelChoices(
+				await service.getOptionsViaLoadOptionsByPath(
+					source.path,
+					additionalData,
+					node,
+					found.defaults,
+					credentials,
+				),
+			);
+		default: {
+			const unhandled: never = source;
+			throw new UnexpectedError(`Unhandled model list source: ${JSON.stringify(unhandled)}`);
+		}
 	}
-	// A declarative node describes the request that fills its dropdown.
-	return toModelChoices(
-		await service.getOptionsViaLoadOptionsByPath(
-			path,
-			additionalData,
-			node,
-			found.defaults,
-			credentials,
-		),
-	);
 }
 
 export async function buildChatModelNodeModel({
