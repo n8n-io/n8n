@@ -65,6 +65,18 @@ const emitAndFinish = async (options: DataEmitterOptions, status: string) => {
 	return await pending;
 };
 
+const emitAndFinishWithoutRun = async (
+	options: DataEmitterOptions,
+	coordinates?: KafkaMessageCoordinates,
+) => {
+	const emitter = build(options);
+	const pending = emitter(ITEMS, coordinates);
+	await vi.waitFor(() => expect(emitSpy).toHaveBeenCalled());
+	const deferred = emitSpy.mock.calls[0][2] as { resolve: (value: undefined) => void };
+	deferred.resolve(undefined);
+	return await pending;
+};
+
 describe('createDataEmitter', () => {
 	describe('immediately', () => {
 		it('emits without waiting for the execution', async () => {
@@ -93,6 +105,19 @@ describe('createDataEmitter', () => {
 				mayAdvance: true,
 			});
 		});
+
+		it.each([
+			['without a deduplication scope', undefined],
+			['with a deduplication scope and coordinates', SCOPE],
+		])('allows the offset after a run without data %s', async (_label, deduplication) => {
+			const result = await emitAndFinishWithoutRun(
+				{ resolveOffsetMode: 'onCompletion', deduplication },
+				deduplication ? COORDINATES : undefined,
+			);
+
+			expect(result).toStrictEqual({ mayAdvance: true });
+			expect(logger.error).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('onSuccess', () => {
@@ -104,6 +129,12 @@ describe('createDataEmitter', () => {
 
 		it.each(['error', 'crashed', 'canceled'])('refuses after a %s run', async (status) => {
 			expect(await emitAndFinish({ resolveOffsetMode: 'onSuccess' }, status)).toStrictEqual({
+				mayAdvance: false,
+			});
+		});
+
+		it('refuses after a run without data', async () => {
+			expect(await emitAndFinishWithoutRun({ resolveOffsetMode: 'onSuccess' })).toStrictEqual({
 				mayAdvance: false,
 			});
 		});

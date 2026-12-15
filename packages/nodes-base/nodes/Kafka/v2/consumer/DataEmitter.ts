@@ -160,10 +160,10 @@ function createAwaitingEmitter(
 				return HOLD_BACK;
 			}
 
-			if (allowedStatuses && !allowedStatuses.includes(run.status)) {
+			if (allowedStatuses && (!run || !allowedStatuses.includes(run.status))) {
 				throw new NodeOperationError(
 					ctx.getNode(),
-					`Execution status is not allowed for resolving offsets, current status: ${run.status}`,
+					`Execution status is not allowed for resolving offsets, current status: ${run?.status}`,
 				);
 			}
 
@@ -204,9 +204,9 @@ function resolveAllowedStatuses(
 }
 
 function isTriggerEventDuplicate(
-	value: IRun | TriggerEventDuplicate,
+	value: IRun | TriggerEventDuplicate | undefined,
 ): value is TriggerEventDuplicate {
-	return 'kind' in value && value.kind === 'duplicate';
+	return value !== undefined && 'kind' in value && value.kind === 'duplicate';
 }
 
 /** The deduplication argument for one emit, or undefined when it has no scope or coordinates. */
@@ -260,8 +260,8 @@ async function awaitExecution(
 	closeSignal: AbortSignal,
 	closedError: () => Error,
 	deduplication?: EmitDeduplication,
-): Promise<IRun | TriggerEventDuplicate> {
-	const response = ctx.helpers.createDeferredPromise<IRun | TriggerEventDuplicate>();
+): Promise<IRun | TriggerEventDuplicate | undefined> {
+	const response = ctx.helpers.createDeferredPromise<IRun | TriggerEventDuplicate | undefined>();
 	if (deduplication) ctx.emit([items], undefined, response, deduplication);
 	else ctx.emit([items], undefined, response);
 
