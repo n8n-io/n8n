@@ -172,6 +172,46 @@ describe('TriggerExecutionContextFactory', () => {
 				});
 			});
 
+			test('runs the workflow through the injected run function instead of the service', async () => {
+				const workflowData = mock<WorkflowEntity>({ id: 'wf-1', name: 'Test Workflow' });
+				const additionalData = mock<IWorkflowExecuteAdditionalData>();
+				const workflow = mock<Workflow>({ name: 'Test Workflow' });
+				const node = mock<INode>({ name: 'Trigger Node' });
+				const triggerData: INodeExecutionData[][] = [[]];
+				const runWorkflow = vi.fn().mockResolvedValue('injected-exec');
+
+				const getTriggerFunctions = factory.getExecuteTriggerFunctions(
+					workflowData,
+					additionalData,
+					'trigger',
+					'activate',
+					async () => workflowData,
+					vi.fn(),
+					scheduleCollectionSession,
+					runWorkflow,
+				);
+				getTriggerFunctions(workflow, node, additionalData, 'trigger', 'activate').emit(
+					triggerData,
+				);
+				await sleep(0);
+
+				expect(runWorkflow).toHaveBeenCalledWith(
+					workflowData,
+					node,
+					triggerData,
+					expect.objectContaining({ userId: undefined }),
+					'trigger',
+					undefined,
+					undefined,
+					'none',
+				);
+				expect(workflowExecutionService.runWorkflow).not.toHaveBeenCalled();
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'workflow-executed',
+					expect.objectContaining({ executionId: 'injected-exec' }),
+				);
+			});
+
 			// A registration outlives republishes: `resolveWorkflowData` re-reads the
 			// published version at every emit, so the publisher has to be read on the
 			// same beat or the run is attributed to whoever published at registration.
