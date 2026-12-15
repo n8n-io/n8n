@@ -67,12 +67,17 @@ const branchManifestVersionSchema = z.object({
 /**
  * The names that the exporting instance wrote into the requirement rows of `manifest.json`.
  * They only label a dependency that the branch holds no file for: a damaged or missing name
- * leaves the id, and nothing else in the committed manifest is read.
+ * leaves the id. Only the read of a project slice also reads the credential types.
  */
 export interface CommittedNames {
 	credentials: ReadonlyMap<string, string>;
 	workflows: ReadonlyMap<string, string>;
 	dataTables: ReadonlyMap<string, string>;
+	/**
+	 * A slice leaves out the credential files of other projects. The type of such a credential
+	 * comes from its committed row, as the type in its file would.
+	 */
+	credentialTypes?: ReadonlyMap<string, string>;
 }
 
 const NO_COMMITTED_NAMES: CommittedNames = {
@@ -82,8 +87,9 @@ const NO_COMMITTED_NAMES: CommittedNames = {
 };
 
 const committedNameRowSchema = z.object({ id: z.string(), name: z.string().min(1) });
+const committedTypeRowSchema = z.object({ id: z.string(), type: z.string().min(1) });
 
-function committedNames(wire: unknown): CommittedNames {
+function committedNames(wire: unknown, { slice }: { slice: boolean }): CommittedNames {
 	const requirements = z
 		.object({ requirements: z.record(z.string(), z.unknown()) })
 		.safeParse(wire);
@@ -97,10 +103,17 @@ function committedNames(wire: unknown): CommittedNames {
 		}
 		return names;
 	};
+	const credentialTypes = new Map<string, string>();
+	const credentialRows = requirements.data.requirements.credentials;
+	for (const row of slice && Array.isArray(credentialRows) ? credentialRows : []) {
+		const parsed = committedTypeRowSchema.safeParse(row);
+		if (parsed.success) credentialTypes.set(parsed.data.id, parsed.data.type);
+	}
 	return {
 		credentials: namesOf('credentials'),
 		workflows: namesOf('workflows'),
 		dataTables: namesOf('dataTables'),
+		...(slice ? { credentialTypes } : {}),
 	};
 }
 
@@ -281,7 +294,7 @@ function deriveRequirements(
 		const row = {
 			id,
 			name: file?.name ?? names.credentials.get(id) ?? id,
-			type: file?.type ?? credentialTypeById.get(id),
+			type: file?.type ?? names.credentialTypes?.get(id) ?? credentialTypeById.get(id),
 			usedBy,
 		};
 		assertValidCredentialRequirement(row, workflowsById);
@@ -463,8 +476,12 @@ export type DerivedPackage = Readonly<{
 	manifest: PackageManifest;
 }>;
 
-/** Enough for the baseline and head of a few open reviews and the current Apply. */
-const CACHE_ENTRIES = 16;
+/**
+ * Enough for the baseline and head of a few open reviews, the current Apply, and the project
+ * slices of many Promote previews. Each slice is its own entry. The byte bound below limits the
+ * memory.
+ */
+const CACHE_ENTRIES = 64;
 
 /** Frees the memory of a package that no call reads for a while, also on an idle main. */
 const CACHE_TTL_MS = 15 * 60 * 1000;
@@ -551,16 +568,18 @@ export class DerivedPackageReader {
 
 	/**
 	 * Derives the package of any file source, without the cache. `sourceId` is the instance that
-	 * reads the branch, not the one that exported it.
+	 * reads the branch, not the one that exported it. Set `slice` when the source holds the slice
+	 * of one project.
 	 */
-	async read(source: PackageFileSource): Promise<DerivedPackage | null> {
-		return await this.readUncached(source);
+	async read(source: PackageFileSource, { slice = false } = {}): Promise<DerivedPackage | null> {
+		return await this.readUncached(source, slice);
 	}
 
 	/** Serves `cacheKey` from the cache, or from a read in flight, before it calls `loadSource`. */
 	private async readShared(
 		cacheKey: string,
 		loadSource: () => Promise<PackageFileSource>,
+		slice: boolean,
 	): Promise<DerivedPackage | null> {
 		const cached = this.cache.get(cacheKey);
 		if (cached) return cached.value;
@@ -568,7 +587,7 @@ export class DerivedPackageReader {
 		const pending = this.pending.get(cacheKey);
 		if (pending) return await pending;
 
-		const read = this.readAndCache(cacheKey, loadSource).finally(() => {
+		const read = this.readAndCache(cacheKey, loadSource, slice).finally(() => {
 			this.pending.delete(cacheKey);
 		});
 		this.pending.set(cacheKey, read);
@@ -578,9 +597,10 @@ export class DerivedPackageReader {
 	private async readAndCache(
 		cacheKey: string,
 		loadSource: () => Promise<PackageFileSource>,
+		slice: boolean,
 	): Promise<DerivedPackage | null> {
 		const counted = countingSource(await loadSource());
-		const value = freezeDerivedPackage(await this.readUncached(counted.source));
+		const value = freezeDerivedPackage(await this.readUncached(counted.source, slice));
 		// A result above `maxSize` is not stored.
 		this.cache.set(cacheKey, { value, bytes: counted.bytes() });
 		return value;
@@ -595,8 +615,10 @@ export class DerivedPackageReader {
 		{ commitSha, projectId }: Omit<CommitPackageFiles, 'files'>,
 		readFiles: () => Promise<ReadonlyMap<string, Buffer>>,
 	): Promise<DerivedPackage | null> {
-		return await this.readShared(commitPackageCacheKey(commitSha, projectId), async () =>
-			commitFileSource(await readFiles()),
+		return await this.readShared(
+			commitPackageCacheKey(commitSha, projectId),
+			async () => commitFileSource(await readFiles()),
+			projectId !== undefined,
 		);
 	}
 
@@ -613,7 +635,10 @@ export class DerivedPackageReader {
 		return { ...derived, reader: new GitCommitPackageReader(commit.files, derived.manifest) };
 	}
 
-	private async readUncached(source: PackageFileSource): Promise<DerivedPackage | null> {
+	private async readUncached(
+		source: PackageFileSource,
+		slice: boolean,
+	): Promise<DerivedPackage | null> {
 		const entries = await source.listEntries();
 
 		if (!entries.includes(MANIFEST_FILE)) {
@@ -667,7 +692,7 @@ export class DerivedPackageReader {
 					variable: this.variableExtractor,
 					tag: this.tagExtractor,
 				},
-				committedNames(wire),
+				committedNames(wire, { slice }),
 			);
 		} catch (cause) {
 			// The entity schemas are looser than the manifest schema, for example a node

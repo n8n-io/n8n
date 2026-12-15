@@ -33,6 +33,7 @@ const { mockGit, simpleGitMock, GitError, GitPluginError } = vi.hoisted(() => {
 		addRemote: vi.fn(),
 		show: vi.fn(),
 		branch: vi.fn(),
+		binaryCatFile: vi.fn(),
 	};
 	instance.env.mockReturnValue(instance);
 	// Match simple-git's error classes. Every error from Git extends GitError.
@@ -1289,14 +1290,17 @@ describe('PromotionsGitService (git operations)', () => {
 			);
 		});
 
-		it('with a size limit, reads only the files of the commit within the limit', async () => {
+		it('with a size limit, reads the regular files within the limit in one batch', async () => {
 			mockGit.raw.mockResolvedValue(
-				[`100644 blob a1 10\t${filePaths[0]}`, `100644 blob b1 5000\t${filePaths[1]}`].join('\0') +
-					'\0',
+				[
+					`100644 blob a1 10\t${filePaths[0]}`,
+					`100644 blob b1 5000\t${filePaths[1]}`,
+					'120000 blob c1 9\tn8n/link.json',
+				].join('\0') + '\0',
 			);
-			mockGit.show.mockImplementation(async ([spec]: string[]) => `content of ${spec}`);
+			mockGit.binaryCatFile.mockResolvedValue(Buffer.from('a1 blob 10\n0123456789\n'));
 
-			const files = await read({ maxFileBytes: 100 });
+			const files = await read({ maxFileBytes: 100, filePaths: [...filePaths, 'n8n/link.json'] });
 
 			expect(mockGit.raw).toHaveBeenCalledWith([
 				'ls-tree',
@@ -1305,9 +1309,21 @@ describe('PromotionsGitService (git operations)', () => {
 				commitSha,
 				'--',
 				...filePaths,
+				'n8n/link.json',
 			]);
-			expect([...files]).toEqual([[filePaths[0], `content of ${commitSha}:${filePaths[0]}`]]);
-			expect(mockGit.show).toHaveBeenCalledExactlyOnceWith([`${commitSha}:${filePaths[0]}`]);
+			expect(simpleGitMock).toHaveBeenCalledWith(
+				expect.objectContaining({ input: expect.any(Function) }),
+			);
+			expect(mockGit.binaryCatFile).toHaveBeenCalledExactlyOnceWith(['--batch']);
+			expect([...files]).toEqual([[filePaths[0], '0123456789']]);
+			expect(mockGit.show).not.toHaveBeenCalled();
+		});
+
+		it('with a size limit, reads nothing when no file is within the limit', async () => {
+			mockGit.raw.mockResolvedValue(`100644 blob b1 5000\t${filePaths[1]}\0`);
+
+			await expect(read({ maxFileBytes: 100 })).resolves.toEqual(new Map());
+			expect(mockGit.binaryCatFile).not.toHaveBeenCalled();
 		});
 
 		it('waits for the checkout lock, so a fetch in progress finishes first', async () => {
@@ -1576,6 +1592,28 @@ describe('PromotionsGitService (git operations)', () => {
 
 			expect(mockGit.listRemote).not.toHaveBeenCalled();
 			expect(mockGit.fetch).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('findLocalBranchHead', () => {
+		const call = async () =>
+			await gitService.findLocalBranchHead({ paths, branchName: 'main', environmentId });
+
+		it('returns the commit of the local branch', async () => {
+			mockGit.raw.mockResolvedValueOnce('d'.repeat(40) + '\n');
+
+			await expect(call()).resolves.toBe('d'.repeat(40));
+			expect(mockGit.raw).toHaveBeenCalledExactlyOnceWith([
+				'for-each-ref',
+				'--format=%(objectname)',
+				'refs/heads/main',
+			]);
+		});
+
+		it('returns undefined when the checkout has no local branch', async () => {
+			mockGit.raw.mockResolvedValueOnce('');
+
+			await expect(call()).resolves.toBeUndefined();
 		});
 	});
 

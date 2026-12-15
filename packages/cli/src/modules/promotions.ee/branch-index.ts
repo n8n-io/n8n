@@ -29,11 +29,11 @@ export type BranchIndex = Readonly<{
  * Builds the index from the repository paths of the package files. It reads only the project
  * files, for their names, so a damaged file of another project cannot stop a project read. A
  * project whose file gives no name takes its id. `readFiles` leaves out a file above the size
- * limit without reading it, and that project also takes its id.
+ * limit, and that project also takes its id. Without `readFiles`, every project takes its id.
  */
 export async function readBranchIndex(
 	repositoryPaths: Iterable<string>,
-	readFiles: (paths: readonly string[]) => Promise<Map<string, string>>,
+	readFiles?: (paths: readonly string[]) => Promise<Map<string, string>>,
 ): Promise<BranchIndex> {
 	const files = parsePackageFiles(
 		[...repositoryPaths].map((filePath) => ({ path: filePath, blobSha: '' })),
@@ -48,7 +48,7 @@ export async function readBranchIndex(
 
 	const projectFiles = files.filter(({ type }) => type === 'project');
 	const contents =
-		projectFiles.length > 0
+		readFiles && projectFiles.length > 0
 			? await readFiles(projectFiles.map(({ path: filePath }) => filePath))
 			: new Map<string, string>();
 	return {

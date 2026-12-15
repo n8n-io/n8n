@@ -72,7 +72,7 @@ export type GitOperation = {
 	environmentId: string;
 };
 
-type TreeReadLimits = {
+export type TreeReadLimits = {
 	maxEntries: number;
 	maxEntryBytes: number;
 	maxUncompressedBytes: number;
@@ -516,6 +516,25 @@ export class PromotionsGitService {
 		}
 	}
 
+	/** The commit of the local branch, or `undefined` when the checkout has no such branch. */
+	async findLocalBranchHead({
+		paths,
+		branchName,
+		environmentId,
+	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'>): Promise<string | undefined> {
+		try {
+			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
+				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
+				const head = (
+					await git.raw(['for-each-ref', '--format=%(objectname)', `refs/heads/${branchName}`])
+				).trim();
+				return head === '' ? undefined : head;
+			});
+		} catch (error) {
+			throw this.mapGitError(error, { environmentId, branchName });
+		}
+	}
+
 	/** Stages the package, including removed files, and commits it. */
 	private async commitPackage(git: SimpleGit, stagePathspec: string, commitMessage: string) {
 		await git.add(['--all', '--', stagePathspec]);
@@ -726,8 +745,9 @@ export class PromotionsGitService {
 	}
 
 	/**
-	 * Reads files of one commit. With `maxFileBytes`, it lists the sizes first and leaves out a
-	 * file above the limit, or a path that the commit does not hold, without reading it.
+	 * Reads files of one commit. With `maxFileBytes`, it lists the sizes first and reads all files
+	 * in one `cat-file --batch`. It leaves out a file above the limit and a path that the commit
+	 * does not hold.
 	 */
 	async readFilesAtCommit({
 		paths,
@@ -747,20 +767,27 @@ export class PromotionsGitService {
 		if (filePaths.length === 0) return new Map();
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
-				const git = simpleGit({
-					...BASE_GIT_OPTIONS,
-					baseDir: paths.repositoryFolder,
-					maxConcurrentProcesses: GIT_READ_CONCURRENCY,
-				});
-				const readable =
-					maxFileBytes === undefined
-						? filePaths
-						: blobsWithinSize(
-								await git.raw(['ls-tree', '-l', '-z', commitSha, '--', ...filePaths]),
-								maxFileBytes,
-							);
+				const options = { ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder };
+				if (maxFileBytes !== undefined) {
+					const entries = blobsWithinSize(
+						await simpleGit(options).raw(['ls-tree', '-l', '-z', commitSha, '--', ...filePaths]),
+						maxFileBytes,
+					);
+					if (entries.length === 0) return new Map();
+					const objectNames = entries.map(({ objectName }) => objectName).join('\n') + '\n';
+					const output: Buffer = await simpleGit({
+						...options,
+						input: () => objectNames,
+					}).binaryCatFile(['--batch']);
+					return new Map(
+						[...splitBatchOutput(output, entries)].map(
+							([filePath, content]) => [filePath, content.toString('utf8')] as const,
+						),
+					);
+				}
+				const git = simpleGit({ ...options, maxConcurrentProcesses: GIT_READ_CONCURRENCY });
 				const files = await Promise.all(
-					readable.map(
+					filePaths.map(
 						async (filePath) => [filePath, await git.show([`${commitSha}:${filePath}`])] as const,
 					),
 				);
@@ -1344,15 +1371,20 @@ async function hasCommit(git: SimpleGit, commitSha: string): Promise<boolean> {
 	}
 }
 
-/** The paths of the blobs in `ls-tree -l -z` output whose size is at most `maxBytes`. */
-function blobsWithinSize(output: string, maxBytes: number): string[] {
+/**
+ * The regular files in `ls-tree -l -z` output whose size is at most `maxBytes`. A symlink has
+ * mode 120000, and its content is the target path, not a file.
+ */
+function blobsWithinSize(output: string, maxBytes: number): TreeEntry[] {
 	return output
 		.split('\0')
 		.filter(Boolean)
 		.flatMap((line) => {
 			const tab = line.indexOf('\t');
-			const [, type, , size] = line.slice(0, tab).split(/\s+/);
-			return type === 'blob' && Number(size) <= maxBytes ? [line.slice(tab + 1)] : [];
+			const [mode, type, objectName, size] = line.slice(0, tab).split(/\s+/);
+			return type === 'blob' && mode !== '120000' && Number(size) <= maxBytes
+				? [{ path: line.slice(tab + 1), objectName, size: Number(size) }]
+				: [];
 		});
 }
 
@@ -1384,7 +1416,10 @@ function parseTreeEntries(
  * The package import limits, with the messages of `DirectoryPackageReader`. A message here also
  * names the path, so a person can find the file to repair on the branch.
  */
-function assertWithinLimits(entries: TreeEntry[], limits: TreeReadLimits) {
+export function assertWithinLimits(
+	entries: ReadonlyArray<{ path: string; size: number }>,
+	limits: TreeReadLimits,
+) {
 	if (entries.length > limits.maxEntries) {
 		throw new BadRequestError('Package contains too many entries');
 	}

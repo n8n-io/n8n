@@ -1,4 +1,4 @@
-import { isInProjectSlice, repositoryPathsOf } from '../base-branch-files';
+import { isInProjectSlice, parseBaseBranchFiles, repositoryPathsOf } from '../base-branch-files';
 import { readBranchIndex } from '../branch-index';
 
 describe('readBranchIndex', () => {
@@ -35,7 +35,7 @@ describe('readBranchIndex', () => {
 		expect(index).toEqual({
 			projects: [
 				{ id: 'p1', name: 'Alpha', target: 'projects/alpha-p1' },
-				// The file of beta gives no name, so beta takes its id.
+				// The file of beta is not read (for example, it is above the size limit), so beta takes its id.
 				{ id: 'p2', name: 'p2', target: 'projects/beta-p2' },
 			],
 			workflows: [
@@ -56,6 +56,32 @@ describe('readBranchIndex', () => {
 		);
 
 		expect(index.projects).toEqual([{ id: 'p1', name: 'p1', target: 'projects/alpha-p1' }]);
+	});
+
+	it.each([
+		['has no name', '{"id":"p1"}'],
+		['has an empty name', '{"id":"p1","name":""}'],
+		['has a name that is not a string', '{"id":"p1","name":42}'],
+	])('names a project whose file %s by its id', async (_, content) => {
+		const index = await readBranchIndex(
+			['n8n/projects/alpha-p1/project.json'],
+			async (paths) => new Map(paths.map((path) => [path, content])),
+		);
+
+		expect(index.projects).toEqual([{ id: 'p1', name: 'p1', target: 'projects/alpha-p1' }]);
+	});
+
+	it('reads no project file without a reader, and names each project by its id', async () => {
+		const index = await readBranchIndex([
+			'n8n/projects/alpha-p1/project.json',
+			'n8n/projects/alpha-p1/workflows/sync-w1/workflow.json',
+		]);
+
+		expect(index).toEqual({
+			projects: [{ id: 'p1', name: 'p1', target: 'projects/alpha-p1' }],
+			workflows: [{ id: 'w1', target: 'projects/alpha-p1/workflows/sync-w1' }],
+			credentials: [],
+		});
 	});
 
 	it('reads no file when the branch holds no project', async () => {
@@ -79,6 +105,19 @@ describe('repositoryPathsOf', () => {
 
 		expect(repositoryPathsOf(lsTreeOutput)).toEqual([
 			'n8n/projects/alpha-p1/workflows/sync-w1/workflow.json',
+		]);
+	});
+});
+
+describe('parseBaseBranchFiles', () => {
+	it('keeps a symlink of the project, so the slice read can refuse it', () => {
+		const lsTreeOutput =
+			['120000 blob b1\tn8n/projects/beta-p2/workflows/link-w2/workflow.json'].join('\0') + '\0';
+
+		const files = parseBaseBranchFiles(lsTreeOutput, { exportRoot: 'n8n', projectId: 'p2' });
+
+		expect(files.map(({ entityId, type }) => ({ entityId, type }))).toEqual([
+			{ entityId: 'w2', type: 'workflow' },
 		]);
 	});
 });

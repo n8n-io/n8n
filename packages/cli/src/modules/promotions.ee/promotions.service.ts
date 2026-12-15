@@ -95,6 +95,8 @@ import {
 	type CommitPackageFiles,
 	type DerivedPackage,
 } from './derived-package';
+import { commitFileSource } from './git-commit-package-reader';
+import { readProjectSliceFolder } from './project-slice-folder';
 import {
 	exportInstancePackage,
 	instancePromotionExportRequest,
@@ -734,13 +736,21 @@ export class PromotionsService {
 			);
 
 			// The export holds only the selection, so the lists are the lists of the selection. The
-			// check reads the base commit that the checkout was reset to. A first push has none.
+			// check reads the commit that the push builds on. Without a remote branch, that is the
+			// local branch that the checkout kept, if any.
+			const baseCommitSha =
+				target?.baseCommitSha ??
+				(await this.gitService.findLocalBranchHead({
+					paths: this.workingDirectory.paths(input.environmentId),
+					branchName,
+					environmentId: input.environmentId,
+				}));
 			const check = await this.promotePreviewService.checkExport({
 				user: actor,
 				manifest: exported,
 				projectIds: [selection.projectId],
-				branchManifest: target
-					? await this.readBranchIndexAtCommit(input, branchName, target.baseCommitSha)
+				branchManifest: baseCommitSha
+					? await this.readBranchIndexAtCommit(input, branchName, baseCommitSha)
 					: null,
 			});
 			const refusal = this.refuseUnconfirmed(input, check, request.confirmMissingDependencies);
@@ -757,6 +767,18 @@ export class PromotionsService {
 				staging,
 				selection,
 				branch,
+			);
+			// The next Promote preview derives this slice with the import limits. Derive it the same
+			// way before the commit, so a Promote never pushes a slice that its preview refuses.
+			await this.derivedPackageReader.read(
+				commitFileSource(
+					await readProjectSliceFolder(
+						packageFolder,
+						selection.projectId,
+						this.packageImportConfig,
+					),
+				),
+				{ slice: true },
 			);
 
 			// The lease can also expire during the write.
@@ -1637,41 +1659,32 @@ export class PromotionsService {
 	}
 
 	/**
-	 * Where a commit of the branch holds the projects, workflows and credentials. The file list
-	 * refuses a symlink or a submodule anywhere in the package, which a promotion never writes.
+	 * Where a commit of the branch holds the workflows and credentials. The push check uses no
+	 * project names, so the index does not read the project files. The file list refuses a symlink
+	 * or a submodule anywhere in the package, which a promotion never writes.
 	 */
 	private async readBranchIndexAtCommit(
 		input: PromotionOperationInput,
 		branchName: string,
 		commitSha: string,
 	): Promise<BranchIndex> {
-		const operation = {
+		const files = await this.gitService.listFilesAtCommit({
 			paths: this.workingDirectory.paths(input.environmentId),
 			branchName,
 			environmentId: input.environmentId,
 			commitSha,
-		};
-		const files = await this.gitService.listFilesAtCommit({
-			...operation,
 			directory: PACKAGE_SUBFOLDER,
 		});
-		return await readBranchIndex(
-			files.keys(),
-			async (filePaths) =>
-				await this.gitService.readFilesAtCommit({
-					...operation,
-					filePaths,
-					maxFileBytes: this.packageImportConfig.maxEntryBytes,
-				}),
-		);
+		return await readBranchIndex(files.keys());
 	}
 
 	/**
 	 * The package derived from the files of a commit, with the import limits. Every promotion read
 	 * of a branch uses it, so the previews, a review and Apply see the same package. With
-	 * `projectId`, it reads the slice of the project, and the limits count only the slice, so the
-	 * other projects of a shared repository cannot stop the read. `null` when the commit holds no
-	 * package.
+	 * `projectId`, it reads only the slice of that project. The limits count only the slice, so the
+	 * files of other projects cannot stop the read. The slice keeps the shared files outside
+	 * `projects/`, so a damaged shared file still stops the read of every project. `null` when the
+	 * commit holds no package.
 	 */
 	private async readPackageAtCommit(
 		operation: GitOperation,
@@ -1800,7 +1813,8 @@ export class PromotionsService {
 			hasManifest: lsTreeOutput
 				.split('\0')
 				.some((record) => record.endsWith(`\t${PACKAGE_MANIFEST_PATH}`)),
-			readFiles,
+			// Not `readFiles` itself, so a caller cannot set the size limit by accident.
+			readFiles: async (filePaths) => await readFiles(filePaths),
 			readPackage: async () =>
 				commitSha === null ? null : await this.readPackageAtCommit(operation, commitSha, projectId),
 			readIndex: async () =>

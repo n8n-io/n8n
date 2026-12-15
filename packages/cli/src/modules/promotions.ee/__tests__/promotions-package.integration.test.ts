@@ -5503,6 +5503,16 @@ describe('Promote a project selection — branch effects', () => {
 		const preview = await changeService().getPreview(owner, platform.project.id, 'promote');
 
 		expect(preview.commitSha).toEqual(expect.any(String));
+		// The details read the same slice as the preview, so they load too.
+		const sync = `workflow:${platform.workflows[0].id}`;
+		const details = await changeService().getDetails(owner, platform.project.id, 'promote', {
+			commitSha: preview.commitSha,
+			keys: [sync],
+		});
+		expect(details.missingKeys).toEqual([]);
+		expect(details.details).toEqual([
+			expect.objectContaining({ key: sync, before: expect.objectContaining({ name: 'Sync' }) }),
+		]);
 		await expect(changeService().getPreview(owner, billing.project.id, 'promote')).rejects.toThrow(
 			`${billingDir}/workflows/${reportDir}/workflow.json`,
 		);

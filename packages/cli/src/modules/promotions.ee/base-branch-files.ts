@@ -39,24 +39,22 @@ const ENTITIES_BY_DIRECTORY = new Map<string, BaseBranchEntity>(
 
 const SYMLINK_MODE = '120000';
 
-/**
- * The regular files of `git ls-tree -z` output, with their repository paths. A symlink is a blob
- * with mode 120000. A promotion never writes one, so it is not a package file.
- */
-function treeBlobs(lsTreeOutput: string): Array<{ path: string; blobSha: string }> {
+/** The blobs of `git ls-tree -z` output, with their modes and repository paths. */
+function treeBlobs(lsTreeOutput: string): Array<{ path: string; blobSha: string; mode: string }> {
 	return lsTreeOutput.split('\0').flatMap((record) => {
 		const tabIndex = record.indexOf('\t');
 		if (tabIndex === -1) return [];
 		const [mode, objectType, blobSha] = record.slice(0, tabIndex).split(' ');
-		return objectType === 'blob' && mode !== SYMLINK_MODE
-			? [{ path: record.slice(tabIndex + 1), blobSha }]
-			: [];
+		return objectType === 'blob' ? [{ path: record.slice(tabIndex + 1), blobSha, mode }] : [];
 	});
 }
 
-/** The repository paths of the files in `git ls-tree -z` output. */
+/**
+ * The repository paths of the regular files in `git ls-tree -z` output. A symlink is a blob with
+ * mode 120000. A promotion never writes one, so the index leaves it out. The slice read refuses it.
+ */
 export function repositoryPathsOf(lsTreeOutput: string): string[] {
-	return treeBlobs(lsTreeOutput).map(({ path }) => path);
+	return treeBlobs(lsTreeOutput).flatMap(({ path, mode }) => (mode === SYMLINK_MODE ? [] : [path]));
 }
 
 export function parseBaseBranchFiles(

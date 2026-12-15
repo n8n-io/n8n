@@ -80,12 +80,12 @@ export class PromotePreviewService {
 			credentialIds: selectableCredentialIds,
 		});
 		// Promote compares with the package of the project on the branch to see renames. Only the
-		// slice of the project is read, so another project of a shared repository cannot stop it.
+		// slice of the project is read, so the files of other projects cannot stop it. A damaged
+		// shared file outside `projects/` still stops the preview of every project.
 		const slice = branch.files.length > 0 ? await branch.readPackage() : null;
 		// The moves and the owners of dependencies can be in other projects. The index holds every
-		// project, also while this project has no files on the branch yet.
-		const branchIndex =
-			branch.hasManifest || branch.files.length > 0 ? await branch.readIndex() : null;
+		// project. Like the push, the preview reads it for every commit of the branch.
+		const branchIndex = branch.commitSha !== null ? await branch.readIndex() : null;
 		const { resources: compared, dependencies } = buildPreview({
 			operation: { direction: 'promote', planned: null },
 			projectIds: [projectId],

@@ -541,6 +541,32 @@ describe('DerivedPackageReader', () => {
 		);
 	});
 
+	it('takes the type of a credential outside a slice from its committed row', async () => {
+		// The file of c1 is in another project, so a slice of p1 does not hold it.
+		const files = filesOf({
+			'manifest.json': {
+				packageFormatVersion: '1',
+				requirements: {
+					credentials: [{ id: 'c1', name: 'Key', type: 'httpBasicAuth', usedBy: [] }],
+				},
+			},
+			'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+			'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A', {
+				nodes: [{ ...credentialNode('c1'), credentials: { '': { id: 'c1' } } }],
+			}),
+			'projects/alpha-p1/workflows/a-w1/workflow-metadata.json': metadata,
+		});
+
+		// A whole package holds every credential file, so it does not read the committed type.
+		await expect(reader.read(commitFileSource(files))).rejects.toThrow(
+			'invalid reference to credential "c1"',
+		);
+		const slice = await reader.read(commitFileSource(files), { slice: true });
+		expect(slice?.manifest.requirements?.credentials).toEqual([
+			expect.objectContaining({ id: 'c1', name: 'Key', type: 'httpBasicAuth' }),
+		]);
+	});
+
 	it('throws a UserError that names the metadata path when a workflow has no metadata file', async () => {
 		const files = filesOf({
 			'manifest.json': { packageFormatVersion: '1' },
@@ -804,10 +830,10 @@ describe('DerivedPackageReader', () => {
 			).not.toBeNull();
 		});
 
-		it('keeps at most 16 packages', async () => {
+		it('keeps at most 64 packages', async () => {
 			const first = vi.fn(async () => files());
 			await reader.readAtCommit({ commitSha: 'sha-lru-0' }, first);
-			for (let i = 1; i <= 16; i++) {
+			for (let i = 1; i <= 64; i++) {
 				await reader.readAtCommit({ commitSha: `sha-lru-${i}` }, async () => files());
 			}
 
