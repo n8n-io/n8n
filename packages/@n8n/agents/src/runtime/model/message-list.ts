@@ -126,6 +126,8 @@ export class AgentMessageList {
 	private inputSet = new Set<AgentDbMessage>();
 
 	private responseSet = new Set<AgentDbMessage>();
+	// Observation can cover a tool batch before the model gets its first look at it.
+	private readonly unseenToolHosts = new Set<AgentDbMessage>();
 
 	private lastCreatedAt: number = 0;
 
@@ -320,6 +322,7 @@ export class AgentMessageList {
 		}
 
 		this.responseSet.add(host);
+		this.unseenToolHosts.add(host);
 		return host;
 	}
 
@@ -343,6 +346,7 @@ export class AgentMessageList {
 		}
 
 		this.responseSet.add(host);
+		this.unseenToolHosts.add(host);
 		return host;
 	}
 
@@ -452,20 +456,25 @@ export class AgentMessageList {
 		};
 	}
 
+	clearUnseenToolHosts(): void {
+		this.unseenToolHosts.clear();
+	}
+
 	/**
 	 * Messages visible to the LLM: everything after the observation mask
 	 * boundary. Every user input of the current turn stays visible after a
 	 * mid-turn swap, so the model sees the notes, then the request (and any
 	 * follow-ups added during the run), then its own steps.
 	 */
-	llmVisibleMessages(): AgentDbMessage[] {
+	llmVisibleMessages({ includeUnseenTools = true } = {}): AgentDbMessage[] {
 		const boundary = this.observationMaskBoundary;
 		if (!boundary) return this.all;
 		const resumedToolCallHost = this.toolContinuation?.ready
 			? this.findToolCallHost(this.toolContinuation.toolCallId)
 			: undefined;
 		return this.all.filter((m) => {
-			if (m === resumedToolCallHost) return true;
+			if (m === resumedToolCallHost || (includeUnseenTools && this.unseenToolHosts.has(m)))
+				return true;
 			if (this.inputSet.has(m) && 'role' in m && m.role === 'user') return true;
 			// createdAt can be an ISO string after a checkpoint JSON round-trip. An
 			// unparseable date cannot be compared — keep the message visible rather
@@ -531,6 +540,7 @@ export class AgentMessageList {
 			historyIds: toIds(this.historySet),
 			inputIds: toIds(this.inputSet),
 			responseIds: toIds(this.responseSet),
+			...(this.unseenToolHosts.size > 0 && { unseenToolHostIds: toIds(this.unseenToolHosts) }),
 			...(this.toolContinuation && { toolContinuation: { ...this.toolContinuation } }),
 			...(this.earlierLoadedSkillIds.size > 0 && {
 				earlierLoadedSkillIds: [...this.earlierLoadedSkillIds],
@@ -546,6 +556,7 @@ export class AgentMessageList {
 		const historyIdSet = new Set(data.historyIds);
 		const inputIdSet = new Set(data.inputIds);
 		const responseIdSet = new Set(data.responseIds);
+		const unseenToolHostIds = new Set(data.unseenToolHostIds);
 		for (const m of data.messages) {
 			// createdAt is an ISO string after the checkpoint JSON round-trip —
 			// rehydrate so downstream consumers can rely on the declared Date type.
@@ -555,6 +566,7 @@ export class AgentMessageList {
 			if (historyIdSet.has(msg.id)) list.historySet.add(msg);
 			if (inputIdSet.has(msg.id)) list.inputSet.add(msg);
 			if (responseIdSet.has(msg.id)) list.responseSet.add(msg);
+			if (unseenToolHostIds.has(msg.id)) list.unseenToolHosts.add(msg);
 		}
 		list.toolContinuation = data.toolContinuation && { ...data.toolContinuation };
 		list.addEarlierLoadedSkills(data.earlierLoadedSkillIds ?? []);
