@@ -1,0 +1,24 @@
+packages/@n8n/ai-gym-ts/src/__tests__/linear-mcp.test.ts
+  h_8a472ace01776f 98,136-145,150-165,216-219
+packages/@n8n/ai-gym-ts/src/services/linear-mcp.ts
+  h_8a472ace01776f 1,37-44,256,260-268,272-273,393-419,457,638-639
+packages/@n8n/ai-gym-ts/src/services/slack.ts
+  h_8a472ace01776f 33
+packages/cli/scripts/ai-gym-compare.before-fixes.md
+  h_8a472ace01776f 1-484
+packages/cli/scripts/ai-gym-compare.mjs
+  h_8a472ace01776f 4-5,8-11,14-15,17-18,22-25,28-29,40,43,49,51,54-61,63,65,69,73,91-107,113,126,135,140,144,218-220,225-232,238-275,278-279,290,320,323-332,334,336,338,346,350,362-390,393,396-399,406-407,411,427-444,446-448,451-462,465-467,469,471-476,483,486-540,542,549-648,650-658,662,669-681,685-708,710-782,784-948,950-989,993-1023,1025-1028,1030-1051,1053,1061-1062,1070-1109,1111-1113,1115-1135,1137-1166,1168-1197,1200-1201,1204-1216,1219-1226,1230-1250,1254-1258,1260,1262-1335,1340-1390,1392-1395,1397-1405,1407-1416,1418-1419,1422-1459
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym-test-chat.test.ts
+  h_8a472ace01776f 183-186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ec991b6885fa3a0c576522a5d0f788030d1b9409",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

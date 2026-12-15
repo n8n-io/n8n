@@ -1,0 +1,50 @@
+packages/modules/code-sandbox/backend/src/__tests__/code-sandbox.module.test.ts
+  ai_agent 4,13-17,19-22
+pnpm-lock.yaml
+  ai_agent 7989-7991
+packages/modules/code-sandbox/backend/package.json
+  ai_agent 38
+packages/modules/code-sandbox/backend/src/code-sandbox.module.ts
+  ai_agent 7-8
+packages/modules/code-sandbox/backend/src/scope-lifecycle.ts
+  s_0f471c5cbc0f1e::t_49eee37d87dcee 9-10,17-19,68-84,108-109,153-156,158,164-166,170
+  s_0f471c5cbc0f1e::t_7c26e28c90f63b 15,46-50,104
+  s_0f471c5cbc0f1e::t_23d5f8d3abeeae 55,113-119,131-132,134-135
+  s_0f471c5cbc0f1e::t_afc2219bad1979 57-59,133,136-139,141,180-182
+  s_0f471c5cbc0f1e::t_1a89ada90b904e 60-65,150,171,184-192
+  s_0f471c5cbc0f1e::t_5cb10a013206ec 85-86,100-102,123,161-163,167-168
+  s_0f471c5cbc0f1e::t_6c3d53a2f0e479 87-99,103,105-107,146-149,157,159
+  s_0f471c5cbc0f1e::t_8ebf3e3e30cca7 120-121,183,193
+  s_0f471c5cbc0f1e::t_00c651dd11ad6b 122,126-129,140,142-145,169
+packages/modules/code-sandbox/backend/src/__tests__/scope-lifecycle.test.ts
+  s_0f471c5cbc0f1e::t_7c26e28c90f63b 10,37,113-116,118
+  s_0f471c5cbc0f1e::t_29603b40255656 13-33,40,50-77,97-100,105,108,112,117,120-128,133,137-139,142-143,259,262,266,296
+  s_0f471c5cbc0f1e::t_03b8db86435e52 34-36,38,107,109,144-146,148-152,156,219-222,226,263-264,277
+  s_0f471c5cbc0f1e::t_2999757bbcea0c 41
+  s_0f471c5cbc0f1e::t_05f5b2804c67e5 81-90,201-218,269-276,335
+  s_0f471c5cbc0f1e::t_6c3d53a2f0e479 101-104,110,119,129-131,134-136,140,147,154,159-170,175-181,183-197
+  s_0f471c5cbc0f1e::t_13243683daf75b 171-174,182
+  s_0f471c5cbc0f1e::t_00c651dd11ad6b 223-225,228-232,260,265
+  s_0f471c5cbc0f1e::t_afc2219bad1979 233-258
+  s_0f471c5cbc0f1e::t_605671dd705a9d 261
+  s_0f471c5cbc0f1e::t_5603980f1bec6f 278
+  s_0f471c5cbc0f1e::t_85f41648cc9490 279
+  s_0f471c5cbc0f1e::t_56c4a151d5ea98 282-295,297-306,332,336
+  s_0f471c5cbc0f1e::t_1a89ada90b904e 307-331
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "c1ce83b89e33109b96dd72e2a8e0b95a264edb58",
+  "prompts": {},
+  "sessions": {
+    "s_0f471c5cbc0f1e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1796a934-03c3-4240-b6a2-8d57242d22a6",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

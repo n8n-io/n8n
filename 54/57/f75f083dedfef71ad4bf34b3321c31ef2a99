@@ -1,0 +1,59 @@
+packages/frontend/editor-ui/src/__tests__/setup.ts
+  s_f87b06968b413e::t_35183a345f4e1f 5,161
+packages/frontend/@n8n/frontend-test-utils/src/setup.ts
+  s_f87b06968b413e::t_35183a345f4e1f 4,23
+packages/nodes-base/nodes/Pokemon/Pokemon.node.json
+  s_f87b06968b413e::t_a3c5e502d7b66d 1-14
+packages/nodes-base/nodes/Pokemon/Pokemon.node.ts
+  s_f87b06968b413e::t_b811bf4a914a29 1-53
+packages/nodes-base/nodes/Pokemon/PokemonDescription.ts
+  s_f87b06968b413e::t_fedc31f2d92979 1-181
+packages/nodes-base/nodes/Pokemon/PokemonFunctions.ts
+  s_f87b06968b413e::t_90f5713d3ed197 1-169
+packages/nodes-base/nodes/Pokemon/__schema__/v1.0.0/pokemon/get.json
+  s_f87b06968b413e::t_68bd41122bc25d 1-61
+packages/nodes-base/nodes/Pokemon/__schema__/v1.0.0/pokemon/get.simplify-false.json
+  s_f87b06968b413e::t_1a943145fe5d9a 1-1428
+packages/nodes-base/nodes/Pokemon/__schema__/v1.0.0/pokemon/getAll.json
+  s_f87b06968b413e::t_d8e2d93afb904b 1-11
+packages/nodes-base/nodes/Pokemon/constants.ts
+  s_f87b06968b413e::t_ca5ae5e78ce45a 1-4
+packages/nodes-base/nodes/Pokemon/test/Pokemon.node.test.ts
+  s_f87b06968b413e::t_a0c5fb232aad0d 1-146
+packages/nodes-base/nodes/Pokemon/test/PokemonFunctions.test.ts
+  s_f87b06968b413e::t_f93c4d0aa3263f 1-193
+packages/nodes-base/nodes/Pokemon/test/get.byId.raw.workflow.json
+  s_f87b06968b413e::t_8daeea560a41c8 1-58
+packages/nodes-base/nodes/Pokemon/test/get.byName.workflow.json
+  s_f87b06968b413e::t_4959a82b537d91 1-66
+packages/nodes-base/nodes/Pokemon/test/get.fromList.workflow.json
+  s_f87b06968b413e::t_f56af63986eb0b 1-56
+packages/nodes-base/nodes/Pokemon/test/get.notFound.workflow.json
+  s_f87b06968b413e::t_f740a444441c7d 1-38
+packages/nodes-base/nodes/Pokemon/test/getMany.error.workflow.json
+  s_f87b06968b413e::t_0c77fa4ad7bc23 1-34
+packages/nodes-base/nodes/Pokemon/test/getMany.limit.workflow.json
+  s_f87b06968b413e::t_dd7b185d346bb6 1-50
+packages/nodes-base/nodes/Pokemon/test/getMany.returnAll.workflow.json
+  s_f87b06968b413e::t_ea3f92439b9e3b 1-64
+packages/nodes-base/nodes/Pokemon/pokemon.svg
+  s_f87b06968b413e::t_1bfe09a36dee88 1
+packages/nodes-base/package.json
+  s_f87b06968b413e::t_76168acd540b7b 760
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5457f75f083dedfef71ad4bf34b3321c31ef2a99",
+  "prompts": {},
+  "sessions": {
+    "s_f87b06968b413e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75f84039-8064-4332-93b3-ade57989482d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

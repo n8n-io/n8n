@@ -1,0 +1,32 @@
+packages/@n8n/db/src/entities/service-account-details.ts
+  s_bc8c702bc683f3::t_034415a5ba6240 1-10,14,29-41
+packages/@n8n/db/src/migrations/common/1796224188545-AddDescriptionAndCreatorToServiceAccountDetails.ts
+  s_bc8c702bc683f3::t_192d8581002ecf 3-43,45-47,49-52
+  s_bc8c702bc683f3::t_768c1054521de7 1-2,44,48,53-54
+packages/cli/test/migration/1796224188545-add-description-and-creator-to-service-account-details.test.ts
+  s_bc8c702bc683f3::t_38fb30be668ba9 1-219
+packages/@n8n/db/src/repositories/service-account.repository.ts
+  s_bc8c702bc683f3::t_30d5f71ec6c0a0 2,29-31,34-36,60-63,71-76,82-111,124-125,127-128
+  s_bc8c702bc683f3::t_9ee35fee3a40dd 3,112-123,126,129
+  s_bc8c702bc683f3::t_f35366d388aa7b 130
+docs/generated/postgres-schema/public.service_account_details.md
+  s_bc8c702bc683f3::t_68759af90f77ad 8-9,18,30,38,44-45
+docs/generated/postgres-schema/public.user.md
+  s_bc8c702bc683f3::t_08d90281826dad 97,591-592
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7176a6be6a60dfc3a00884b6f84d6e553a4e5805",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

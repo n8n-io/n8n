@@ -1,0 +1,24 @@
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/node-version-changes.test.ts
+  s_4c22e36aea821c::t_848fbd4d5f8cb5 431-447,800-805
+  s_4c22e36aea821c::t_55e89d1638fc08 806
+packages/@n8n/instance-ai/src/tools/workflows/node-version-changes.ts
+  s_4c22e36aea821c::t_a21e7837ef13e0 108-111
+packages/@n8n/instance-ai/src/tools/workflows/workflow-node-diff.ts
+  s_4c22e36aea821c::t_a21e7837ef13e0 31-34,41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a9c47a970775242ccebedae1974822ce32339a39",
+  "prompts": {},
+  "sessions": {
+    "s_4c22e36aea821c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a48676df-db52-4f5f-9468-9f1f78fa9546",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

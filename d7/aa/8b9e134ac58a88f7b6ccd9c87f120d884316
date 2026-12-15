@@ -1,0 +1,27 @@
+packages/nodes-base/nodes/N8n/v2/generated/project.generated.ts
+  ai_agent 133
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_56d4ad2341ce4a::t_ab737456111b42 30
+packages/nodes-base/nodes/N8n/v2/generated/audit.generated.ts
+  ai_agent 101
+packages/nodes-base/nodes/N8n/v2/generated/credential.generated.ts
+  ai_agent 175
+packages/nodes-base/nodes/N8n/v2/generated/workflow.generated.ts
+  ai_agent 245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "d7aa8b9e134ac58a88f7b6ccd9c87f120d884316",
+  "prompts": {},
+  "sessions": {
+    "s_56d4ad2341ce4a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5732e328-dbe1-4d69-b252-01e3842d8589",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+packages/cli/src/modules/promotions.ee/promotion-review-changes.service.ts
+  s_57cf66447e08a7::t_91baaef94a6c85 113-114
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review-changes.integration.test.ts
+  s_57cf66447e08a7::t_a6045ca56c70bd 619-635
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "14604dd3e165e0010b1f3b9e9c63767ef8b412a3",
+  "prompts": {},
+  "sessions": {
+    "s_57cf66447e08a7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c03-dfad-72a0-9457-270fca3bc1a6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "James Gee <1285296+geemanjs@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+packages/cli/src/workflows/workflow.service.ts
+  s_2832b2a6f3e91c::t_b75b702b8f9028 2505-2520
+packages/cli/src/workflows/__tests__/workflow.service.test.ts
+  s_2832b2a6f3e91c::t_a85e6cb588290a 2287-2288
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5a3ca699cbedf90cccb45eb82a2e10ddedab5fe5",
+  "prompts": {},
+  "sessions": {
+    "s_2832b2a6f3e91c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9003072b-9168-4b2e-8656-0ed25fa526a5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

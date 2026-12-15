@@ -1,0 +1,18 @@
+packages/cli/src/__tests__/workflow-runner.test.ts
+  h_8a472ace01776f 1593-1625
+packages/cli/src/scaling/__tests__/in-process-run-leases.test.ts
+  h_8a472ace01776f 63-78,82-84
+packages/cli/test/integration/scaling/in-process-run-in-queue-mode.test.ts
+  h_8a472ace01776f 67-68,71-74,124,304-322
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d626c2862fc34bc982fe2cc160357c59bf66628c",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

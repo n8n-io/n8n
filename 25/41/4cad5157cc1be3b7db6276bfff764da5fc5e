@@ -1,0 +1,35 @@
+packages/cli/src/active-workflow-manager.ts
+  s_2832b2a6f3e91c::t_b7f324c976c9ba 269-271,273-276,286-287,293,309
+packages/cli/src/workflows/workflow.service.ts
+  s_2832b2a6f3e91c::t_ca6bf50d767c89 1829-1830
+  s_2832b2a6f3e91c::t_8068e1a4c1d272 1864-1897
+  s_2832b2a6f3e91c::t_7c3beb22c5774d 1735-1736,1740-1741,1745-1750,1753-1758,1767,1777,1781-1819,1823
+  s_2832b2a6f3e91c::t_995714ed9503e5 117,146-156
+packages/cli/src/workflows/workflow.service.ee.ts
+  s_2832b2a6f3e91c::t_f40b5d186518a0 893,910-916,1194,1217-1223
+packages/cli/test/integration/workflows/workflow-transfer-publication.test.ts
+  s_2832b2a6f3e91c::t_af391b2e3223eb 35
+  s_2832b2a6f3e91c::t_5b7c947e196659 68-105,108-109
+  s_2832b2a6f3e91c::t_2a62e2ddea1235 436-455,457,461
+  s_2832b2a6f3e91c::t_e09e137187452f 125
+  s_2832b2a6f3e91c::t_63991d2410eeeb 1,9,21-26,106-107,110-124,128-130,148-149,418-435,456,458-460,462-484
+  s_2832b2a6f3e91c::t_05d336edc3572f 132-147
+  s_2832b2a6f3e91c::t_23e1eb127f2d95 27,37,39,49,150,214,216-217,221-224,240-243,254
+  s_2832b2a6f3e91c::t_82d9364e7f1c62 29-34,126-127,131,485-488
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "25414cad5157cc1be3b7db6276bfff764da5fc5e",
+  "prompts": {},
+  "sessions": {
+    "s_2832b2a6f3e91c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9003072b-9168-4b2e-8656-0ed25fa526a5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}

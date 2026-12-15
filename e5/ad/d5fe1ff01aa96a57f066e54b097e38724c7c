@@ -1,0 +1,26 @@
+packages/frontend/@n8n/design-system/src/components/N8nSwitch/Switch.vue
+  s_0eaf61c009b0ac::t_0ef4afcc0a572b 22,46
+packages/frontend/@n8n/design-system/src/v2/components/Form/FormField.vue
+  s_0eaf61c009b0ac::t_97a3f906f58a85 28
+packages/frontend/@n8n/design-system/src/v2/components/Form/Form.types.ts
+  s_0eaf61c009b0ac::t_43b92b3b75514a 64-65
+packages/frontend/@n8n/design-system/src/v2/components/Form/FormField.test.ts
+  s_0eaf61c009b0ac::t_76ab9e3e330ea6 7,24-31
+  s_0eaf61c009b0ac::t_5f59dff705bcde 32-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e5add5fe1ff01aa96a57f066e54b097e38724c7c",
+  "prompts": {},
+  "sessions": {
+    "s_0eaf61c009b0ac": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2316e-6173-7089-872d-2698ef663fe0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

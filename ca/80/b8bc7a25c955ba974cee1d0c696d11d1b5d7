@@ -1,0 +1,14 @@
+.github/workflows/util-ensure-release-candidate-branches.yml
+  h_52a137d26d774c 12,20-21,26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ca80b8bc7a25c955ba974cee1d0c696d11d1b5d7",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

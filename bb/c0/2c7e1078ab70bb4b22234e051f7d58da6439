@@ -1,0 +1,137 @@
+packages/cli/src/modules/promotions.ee/apply-preview.ts
+  ai_agent 388,390-398
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/continueApplyPackage.generated.yml
+  ai_agent 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/promoteProjectSelection.generated.yml
+  ai_agent 8
+packages/cli/src/public-api/v1/shared/spec/schemas/importBlockingIssue.generated.yml
+  ai_agent 308-331,555-586
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  ai_agent 3206,3872
+packages/@n8n/cli/src/commands/package/package-error.ts
+  ai_agent 84-90
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  ai_agent 79,1251-1257
+packages/cli/src/modules/n8n-packages/CLAUDE.md
+  ai_agent 67-72
+packages/cli/src/modules/n8n-packages/__tests__/blocking-issue-schema-contract.test.ts
+  ai_agent 30-32,63-65
+packages/modules/roles/frontend/src/project/ProjectRoleView.test.ts
+  ai_agent 2-6,813-845
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionApplyCheck.generated.yml
+  ai_agent 1006-1060
+packages/@n8n/permissions/src/roles/custom-role-scopes.ee.ts
+  ai_agent 68-69
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionChanges.generated.yml
+  ai_agent 8
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-import.types.ts
+  ai_agent 99-108,120
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  ai_agent 108-113,548,2402,2425-2493,4372,4375-4391,4393-4395,4404-4408,4410-4416,4422-4425,4439-4441,4580,4585,4662
+packages/modules/promotions/frontend/src/promotionOperation.test.ts
+  ai_agent 1-2,44-52,104,110-113,139-143,273-276,282-283
+packages/modules/promotions/frontend/src/promotions.constants.ts
+  ai_agent 23,25
+packages/frontend/@n8n/i18n/src/locales/en.json
+  ai_agent 4460-4467,4503,5884,12584-12586,12823-12824
+packages/@n8n/api-types/src/dto/promotions/promotion-apply-check.dto.ts
+  ai_agent 234-245
+packages/cli/src/modules/n8n-packages/entities/folder/folder-import.types.ts
+  ai_agent 6,21-22,44
+packages/modules/promotions/frontend/src/composables/usePromotionBindingCreation.ts
+  ai_agent 103-114,301
+packages/cli/src/modules/n8n-packages/engine/__tests__/import-gates.test.ts
+  ai_agent 113
+packages/cli/src/modules/n8n-packages/entities/folder/__tests__/folder-importer.test.ts
+  ai_agent 6,25-28,49,64,84,111,139,155,179,189-218
+packages/cli/src/public-api/v1/controllers/openapi/n8n-packages.openapi.ts
+  ai_agent 87-91,133-134,190-192
+packages/modules/promotions/frontend/src/components/PromotionPreviewBadges.vue
+  ai_agent 37
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionChangeDetails.generated.yml
+  ai_agent 8
+packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
+  ai_agent 827-829
+packages/modules/roles/frontend/src/project/projectRoleScopes.ts
+  ai_agent 36,46-68
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/workflow-importer.test.ts
+  ai_agent 1,11,49-56,72,121,168,190,302,354,386,413,450,474,498,520,532,538,569-573,584,625-684,703-704
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackageSelection.generated.yml
+  ai_agent 244
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  ai_agent 662,695,729,785,811,845,872,876,904,951
+packages/cli/src/modules/n8n-packages/entities/project/project-importer.ts
+  ai_agent 34,52
+packages/cli/src/modules/n8n-packages/entities/folder/folder-importer.ts
+  ai_agent 7,17-21,32-35,151-178
+packages/@n8n/api-types/src/dto/packages/import-blocking-issue.openapi.ts
+  ai_agent 66-81,220-235
+packages/@n8n/cli/docs/commands/promotions.md
+  ai_agent 33-43,53-56,857-859
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getInstanceApplyChanges.generated.yml
+  ai_agent 8
+packages/cli/src/modules/promotions.ee/local-package-entities.service.ts
+  ai_agent 106-107,111-116
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-importer.ts
+  ai_agent 6-7,35,67,77-83,159-160,163-168,178,182-225
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  ai_agent 26-27,55-61,70,98-103,211-230,954,957-958,964-968,970,978-991,994-1002,1010-1013,1017-1076,1089-1091,1121-1122,1124-1152,1154,1471,1476-1480,1489-1490,1492-1495,1500-1503,1509,1515-1518,1521-1559
+packages/modules/promotions/frontend/src/promotionOperation.ts
+  ai_agent 208-213,278-282
+packages/@n8n/permissions/src/public-api-permissions.ee.ts
+  ai_agent 204,298-299,301
+packages/modules/promotions/frontend/src/promotions.module.test.ts
+  ai_agent 250-259,261-262,264-265,267-271,273-274,277
+packages/modules/roles/frontend/src/project/ProjectRoleView.vue
+  ai_agent 13-18,23,36-39,97-99,114-122
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  ai_agent 87-91
+packages/@n8n/permissions/src/roles/__tests__/custom-role-scopes.test.ts
+  ai_agent 137-143
+packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
+  ai_agent 35,471-475,761,782-785,862-867
+packages/cli/src/modules/n8n-packages/__tests__/import-projects.integration.test.ts
+  ai_agent 32,919,945-1010
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionReviews.generated.yml
+  ai_agent 8
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackage.generated.yml
+  ai_agent 14,372
+packages/cli/test/integration/promotion-review-inbox.test.ts
+  ai_agent 22,550,589-600,602-606
+packages/cli/test/integration/public-api/n8n-packages-import-selection.test.ts
+  ai_agent 22,37,698-703
+packages/modules/promotions/frontend/src/components/preview/PromotionBlockers.vue
+  ai_agent 157-167,239-249,252-257
+packages/cli/src/modules/promotions.ee/promotion-change.service.ts
+  ai_agent 137-139,148,207,266,272,301,310-311,324,375
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  ai_agent 20,94-95,101-120,154-155,226-231,285,323-327,332,334,343-346,351-354
+packages/cli/src/modules/n8n-packages/engine/project-package-importer.ts
+  ai_agent 147
+packages/modules/promotions/frontend/src/promotions.module.ts
+  ai_agent 49,53,55-57
+packages/cli/test/integration/public-api/promotions.test.ts
+  ai_agent 2870,2876-2880,2885-2891,2894,2897-2902,2904-2905,2907,2909-2910,2915-2922,2924-2925,2927,3070-3073,3101
+packages/cli/src/modules/n8n-packages/engine/import-orchestrator.ts
+  ai_agent 494,503,714,746-748,752,995-1029
+packages/modules/promotions/frontend/src/components/PromotionPreviewBadges.test.ts
+  ai_agent 8-9,219-233,235-241,379
+packages/modules/promotions/frontend/src/composables/usePromotionBindingCreation.test.ts
+  ai_agent 12,45-48,111-138
+packages/cli/src/modules/n8n-packages/entities/project/__tests__/project-importer.test.ts
+  ai_agent 109,120,131,144
+packages/@n8n/api-types/src/dto/packages/import-blocking-issue.schema.ts
+  ai_agent 22-23,51-52,135-148,250-260,495,504
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.test.ts
+  ai_agent 139,156
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/applyPackage.generated.yml
+  ai_agent 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/applyProjectSelection.generated.yml
+  ai_agent 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "bbc02c7e1078ab70bb4b22234e051f7d58da6439",
+  "prompts": {}
+}

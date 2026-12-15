@@ -1,0 +1,14 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentTriggersList.vue
+  h_f8b427917eda26 335
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c17a04b205a254aa463d8da1a8e8a777cc34761c",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

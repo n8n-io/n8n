@@ -1,0 +1,33 @@
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_70c5fb01dfe0fe::t_c6ced6843654fc 3235-3237
+packages/cli/src/modules/n8n-packages/entities/credential/credential-importer.ts
+  s_70c5fb01dfe0fe::t_9e5b912f961054 148
+packages/cli/src/modules/promotions.ee/promotion-credential-selection.service.ts
+  s_70c5fb01dfe0fe::t_2963d8cc9880c3 65-74
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_70c5fb01dfe0fe::t_e6949540865bf2 3869-3939
+packages/cli/src/modules/promotions.ee/__tests__/promotion-credential-selection.service.test.ts
+  s_70c5fb01dfe0fe::t_a9d0cd009b25d4 44-64
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-importer.test.ts
+  s_70c5fb01dfe0fe::t_313bfa5c8bb0a7 1270-1272
+  s_70c5fb01dfe0fe::t_2f3e72971e88ba 1393-1409
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_70c5fb01dfe0fe::t_f344a0b5b547bf 980-984
+  s_70c5fb01dfe0fe::t_f11e92e4c0cc7e 1157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "bbce94687f6004378af828fb7ccdc32debb6ebec",
+  "prompts": {},
+  "sessions": {
+    "s_70c5fb01dfe0fe": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "14d65c32-6c79-40b4-9ec9-86cb1a251dd3",
+        "model": "gemini-4-neon"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

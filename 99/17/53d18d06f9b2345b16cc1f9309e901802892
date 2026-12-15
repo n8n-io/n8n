@@ -1,0 +1,613 @@
+packages/cli/src/modules/mcp-guard/__tests__/google-sheets-profile.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-488
+packages/cli/test/integration/database/repositories/lease-session.repository.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 140-162
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderView.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 284-285,297,8263,8266,8277,8319-8483
+packages/@n8n/api-types/src/schemas/__tests__/instance-ai.schema.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 553-555
+packages/cli/src/modules/n8n-packages/__tests__/package-failure-classifier.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 10,44-58
+packages/cli/src/workflows/workflow-creation.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 51-55,121-125,166-177,183,263-266,271,274-278,491-526
+packages/@n8n/api-types/src/dto/packages/skill-import.schema.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-30
+packages/@n8n/instance-ai/evaluations/run/aggregator.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 65,67-70,78,173
+packages/cli/src/modules/agents/agent-message-queue-consumer.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 3,27,189-190,204,206,269,287,308,337,342
+packages/cli/src/modules/mcp/__tests__/credentials-auto-assign.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 493-499,501,506,569-625
+packages/cli/src/modules/n8n-packages/engine/import-blocked.error.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-3,5,8-37,49
+packages/cli/src/modules/agents/integrations/platforms/slack/slack-integration.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 76-77,99-105
+packages/cli/src/modules/skills/testing/skill-usage.contract.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 262-288
+packages/cli/src/modules/n8n-packages/__tests__/agent-import-planning.integration.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1,24,33,47,62,84,94,106-109,699-745,953,957
+packages/@n8n/api-types/src/dto/packages/__tests__/import-package-request.dto.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 138-155,842-861
+packages/@n8n/instance-ai/src/agent/system-prompt.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 69,286,295
+packages/cli/src/__tests__/workflow-helpers.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 305-339
+packages/cli/src/modules/agents/agent-integration-persistence.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 9,33,118-129,144,160-162,165-187
+packages/cli/src/modules/agents/integrations/platforms/whatsapp/whatsapp-integration.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 237-238,259-265
+packages/cli/src/public-api/v1/__tests__/scope-parity.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 9-13,46-48
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/Combobox.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 45-50,1027-1106
+packages/@n8n/instance-ai/evaluations/run/persist.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 42,109-116,496-498,544
+packages/@n8n/instance-ai/evaluations/__tests__/bucket-from-evaluation.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 51
+packages/@n8n/cli/src/__tests__/package-error.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 34-65
+packages/@n8n/cli/src/commands/package/import.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 6,10,36-45,190-191,217-218
+packages/@n8n/api-types/src/dto/packages/import-package-request.dto.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 18-19,127-132,206-207,252-253,260,274-279
+packages/cli/src/modules/n8n-packages/spec/__tests__/manifest.schema.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 275,285,289-314,339-345
+packages/cli/src/workflow-helpers.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 279-283,376-377
+packages/cli/src/modules/instance-ai/instance-ai-execution-wait.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 97-99,109-111
+packages/frontend/editor-ui/src/features/settings/context/components/SkillSourceUpdatesDialog.vue
+  s_1103d5499e4586::t_d14627f8ea07ae 25,43-44,66,435-437,457
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 30,215-238,1781-1790
+packages/cli/src/public-api/v1/controllers/openapi/n8n-packages.openapi.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 4,32-37,53,78,93-101,122,131,136,139,144-149
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  s_1103d5499e4586::t_d14627f8ea07ae 172-173,175-176,1131-1135,3807-3815,3986-3994,4014-4022
+packages/modules/durable-leases/backend/src/durable-lease.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 4-9,35-36,44-45
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackageSelection.generated.yml
+  ai_agent 4,8,14-15,42-47,162-193,213-236,306-337,357-380,448-479,499-522
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-importer.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 246,289,306-307,325,390,398,403-413,417,423-429
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunDataPinButton.vue
+  s_1103d5499e4586::t_d14627f8ea07ae 30-32,66,69,84-90
+packages/cli/src/modules/n8n-packages/__tests__/preferences.integration.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 449,452
+packages/modules/durable-leases/backend/src/__tests__/held-lease.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-116
+packages/cli/src/modules/mcp-guard/youtube-profile.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-84
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatMessageList.afterReply.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-96
+packages/cli/src/modules/mcp-guard/__tests__/googledocs-guard.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-418
+packages/cli/src/modules/agents/tools/__tests__/node-tool-factory.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 122-141
+packages/@n8n/backend-services/src/errors/__tests__/rest-error-response.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 10,16-27,31,38,114-136
+packages/@n8n/api-types/src/dto/packages/__tests__/export-package-request.dto.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 4
+packages/frontend/editor-ui/src/features/agents/components/chatMode/heldActions.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-262
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  s_1103d5499e4586::t_d14627f8ea07ae 75-79,312-313,2415-2416
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/Combobox.vue
+  s_1103d5499e4586::t_d14627f8ea07ae 61,357-398,489-492
+packages/frontend/@n8n/design-system/src/components/N8nMarkdown/Markdown.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 475-641
+packages/@n8n/cli/src/commands/package/import-selection.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 6,11,41-52,111-112,122-123
+packages/@n8n/instance-ai/src/tools/skills.tool.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 440-447,452-458,462-465
+packages/cli/src/modules/instance-ai/__tests__/instance-ai-execution-wait.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1,9-11,20,23,26,32-33,36-37,39,41,43,49,52,55-58,61-62,70,73-74,77-79,82-83,85,88,92,101,103,113
+packages/cli/test/integration/public-api/n8n-packages-import-selection.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 352-376
+packages/cli/src/modules/mcp-guard/__tests__/google-calendar-profile.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-488
+packages/cli/src/public-api/v1/controllers/n8n-packages.public.controller.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 78-79,87,116-118,165,193-194,214-215,233-239,256-263,275-282,284,296-297,304-305
+packages/modules/durable-leases/backend/src/__tests__/claim-backoff.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-24
+packages/@n8n/backend-network/src/http/legacy-request.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 108
+packages/@n8n/instance-ai/evaluations/__tests__/fixtures/eval-results.partial-abort.json
+  s_1103d5499e4586::t_d14627f8ea07ae 7
+packages/cli/src/modules/agents/__tests__/agents-credential-provider.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 284-328
+packages/@n8n/instance-ai/evaluations/__tests__/write-eval-results.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 122-170
+packages/cli/src/modules/n8n-packages/engine/project-package-importer.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-5,36,76-82,87,177,223-225,231,240,248,258-265,267-277,298,300-301,464-466,508-509,534-539,543
+packages/cli/src/modules/n8n-packages/engine/__tests__/import-blocked.error.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 4,81-109
+packages/@n8n/permissions/src/public-api-permissions.ee.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 30-31,162-163,259-260
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 20-25,140-141,229-230,1022,1056,1142,1163,1239,1263,1311,1329,1379,1396,1591,1752,1785,2200,2241,2464,2534
+packages/@n8n/backend-network/src/http/axios/utils.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 3,198-200,205,443-445,457-464,470-482,492-495,552
+packages/@n8n/instance-ai/evaluations/comparison/format.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1296-1302,1310,1315-1334
+packages/cli/src/commands/__tests__/execute.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 16,32-33,142,146-203
+packages/cli/src/events/relays/telemetry.event-relay.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 2052
+packages/cli/src/modules/agents/integrations/platforms/webhook/webhook-integration.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 51-54
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/resolve-credentials.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1,300-391,760-761,832-937
+packages/cli/src/modules/mcp/tools/workflow-builder/credentials-auto-assign.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 351,367-370
+packages/cli/src/modules/instance-ai/__tests__/instance-ai-verification.service.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 115
+packages/cli/src/modules/agents/agent-public-run.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 7,20,35-41,62
+packages/cli/src/modules/n8n-packages/spec/manifest.schema.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 58,87-107
+packages/cli/src/modules/skills/services/skill-usage-proxy.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 72,74
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentApi.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 8,810-829
+packages/cli/src/modules/skills/__tests__/skill.service.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 8,56-87,810-820
+packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 3,87,138-149,195,377,424-463,465-466,471-472,492,494,598-599,656,659,824-826,916
+packages/@n8n/agents/src/context-cues/__tests__/provider.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 310-325
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentHoldReplay.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-5,8,10-11,13-21,25-156,192-593
+packages/cli/src/workflows/__tests__/workflow.service.ee.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1272-1339
+packages/cli/src/modules/mcp-guard/__tests__/google-drive-profile.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-630
+packages/frontend/@n8n/design-system/src/components/N8nIcon/icons.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 390,978
+packages/@n8n/cli/src/commands/package/package-error.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 38-40,207-213,221-239
+packages/cli/src/modules/skills/testing/skill-usage.fake.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 4,114-120,124-128
+packages/@n8n/instance-ai/evaluations/__tests__/comparison-format.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 57,103,112,812-831
+packages/cli/src/modules/mcp-guard/vendors/googledocs.md
+  s_1103d5499e4586::t_d14627f8ea07ae 1-30
+packages/modules/durable-leases/backend/src/__tests__/database-lease-provider.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 3-9,16-17,27-31,38,53-54,59-60,205-256
+packages/cli/src/modules/agents/agent-skill-usage.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 95,109-111
+packages/@n8n/instance-ai/skills/workflow-builder/references/credential-choices.md
+  s_1103d5499e4586::t_d14627f8ea07ae 80-88
+packages/@n8n/instance-ai/src/tools/__tests__/credentials.tool.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 744-848
+packages/cli/src/modules/agents/agent-runtime-cache.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 4,50-56,342,370,381
+packages/@n8n/instance-ai/docs/tools.md
+  s_1103d5499e4586::t_d14627f8ea07ae 1720-1721,1736-1737
+packages/cli/src/modules/skills/database/repositories/skill.repository.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 10,77-86,182-185,190,197-198,200-211,665-673
+packages/cli/src/modules/agents/integrations/__tests__/public-webhook-url.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-55
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentHeldActionsTray.vue
+  s_1103d5499e4586::t_d14627f8ea07ae 1-452
+packages/frontend/editor-ui/src/features/agents/components/chatMode/useAgentHeldActions.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-138
+packages/cli/test/integration/database/repositories/lease-kind.repository.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1,3,5,7-12,16-17,22-28,36,58-143
+packages/@n8n/agents/src/sdk/catalog.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 83-84,226-228,232
+packages/@n8n/instance-ai/evaluations/report/workflow-report.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1250-1252,1254-1255,1258-1259,1263-1267,1272-1279,1282,1447-1449,1598,1634
+packages/cli/src/modules/mcp-guard/vendors/googlecalendar.md
+  s_1103d5499e4586::t_d14627f8ea07ae 1-34
+packages/@n8n/instance-ai/evaluations/__tests__/assertion-judge.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 93,98,105,110,112,114,120-128
+packages/cli/src/modules/agents/tools/node-tool-factory.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 25,216
+packages/cli/src/modules/mcp-guard/google-calendar-profile.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-186
+packages/cli/src/modules/n8n-packages/__tests__/agent-import-application.integration.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1,143
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/component-combobox.md
+  s_1103d5499e4586::t_d14627f8ea07ae 5-6
+packages/cli/src/modules/agents/integrations/platforms/discord/discord-integration.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 107-115
+packages/cli/src/modules/agents/utils/run-operation-context.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-20
+packages/frontend/editor-ui/src/features/agents/composables/useAgentApi.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 2-5,1424-1439
+packages/cli/src/modules/agents/adapters/agents-credential-provider.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 8,60-61,64-77
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_1103d5499e4586::t_d14627f8ea07ae 4774,10545-10561,11762-11763,11765-11766,11768,11771-11772,11774
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/chat-model-validation.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 169-244
+packages/cli/src/modules/agents/utils/__tests__/run-operation-context.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-36
+packages/cli/src/modules/n8n-packages/__tests__/n8n-packages.service.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-134
+packages/@n8n/instance-ai/src/utils/custom-model-defaults.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 52-62,95
+pnpm-workspace.yaml
+  s_1103d5499e4586::t_d14627f8ea07ae 405
+packages/cli/src/modules/agents/agent-test-run.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 13,155-156,338,358
+packages/cli/src/modules/skills/services/skill-usage.contracts.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 56
+packages/workflow/src/interfaces.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 3683-3686
+packages/frontend/editor-ui/src/app/components/WhatsNewModal.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 301-325
+packages/cli/src/modules/n8n-packages/spec/serialized/skill.schema.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1,15
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 58,209-213,526,539,594,1247-1254,1264
+packages/@n8n/db/src/services/transaction.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 2,53-57
+packages/@n8n/instance-ai/skills/agent-builder/SKILL.md
+  ai_agent 155-182,222-224,329-330,477-480,741-743
+packages/cli/src/modules/n8n-packages/engine/import-gates.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 21,46-49
+packages/cli/src/modules/agents/builder/skills/external-services.skill.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 129-143
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/build-workflow.tool.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 4209-4230
+packages/@n8n/agents/src/sdk/__tests__/catalog.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 213,226,240
+packages/cli/src/modules/agents/__tests__/agent-message-queue-consumer.service.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 14,187-219
+packages/cli/src/modules/agents/agent-chat.controller.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 276
+packages/@n8n/instance-ai/src/skills/__tests__/skills.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 549-550
+packages/cli/src/public-api/v1/controllers/__tests__/agents.public.controller.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 795
+packages/cli/src/modules/skills/__tests__/integration/skill-source-credentials.integration.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 9,805-818
+packages/cli/src/modules/agents/sub-agents/__tests__/sub-agent-runner.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 225-241
+packages/cli/src/modules/n8n-packages/entities/skill/skill-import.types.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-7,9,36-49,102-112
+packages/cli/src/public-api/v1/shared/spec/schemas/importBlockingIssue.generated.yml
+  ai_agent 7-15
+packages/@n8n/agents/src/context-cues/types.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 26
+packages/cli/src/modules/skills/__tests__/integration/skill-source-delete.integration.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 2,93,170-178
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeDefault.vue
+  s_1103d5499e4586::t_d14627f8ea07ae 254-258,328-340
+packages/modules/durable-leases/backend/src/lease-session-manager.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 32-35,75-76,79-86,184-192
+packages/cli/src/modules/policy-infrastructure/policy-check-failed.error.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 19-20,27-37
+packages/modules/durable-leases/backend/src/database-lease-provider.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 3-8,14,23-24,38-39,44-45,48,79-91,93-94,101-102,121-125,127-130
+packages/@n8n/api-types/src/dto/packages/import-package-request.openapi.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 12-19,83,91,282-288
+packages/cli/src/modules/mcp-guard/google-drive-profile.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-225
+.agents/skills/create-instance-ai-eval/SKILL.md
+  ai_agent 331-341
+packages/cli/src/modules/mcp-guard/vendors/googledrive.md
+  s_1103d5499e4586::t_d14627f8ea07ae 1-35
+packages/cli/src/public-api/v1/controllers/agents.public.controller.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 266-272
+packages/cli/src/modules/n8n-packages/engine/package-layout.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 14,20-35
+packages/cli/src/workflows/__tests__/workflow-creation.service.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 181-214,650-808
+packages/@n8n/instance-ai/evaluations/README.md
+  s_1103d5499e4586::t_d14627f8ea07ae 332-339,353
+packages/cli/test/integration/public-api/n8n-packages-import-agents.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1,6,64-66,68-74,80,115,181,971-1191
+packages/cli/src/modules/agents/__tests__/agents-builder-tools.service.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 83-86,175,3582-3624
+packages/cli/src/modules/n8n-packages/engine/import-orchestrator.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 35-40,128,207,223-227,291-318,320-324,476,613-617,843-850
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.vue
+  s_1103d5499e4586::t_d14627f8ea07ae 75,145-146,323
+packages/cli/src/public-api/v1/controllers/__tests__/n8n-packages.public.controller.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 37-38,132,137-166
+packages/cli/src/modules/n8n-packages/engine/workflow-package-importer.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 41,45-50,77-78,82-110,195-197,211-223,225-228,230-245,247-256,258-281,283-286,318-321
+packages/frontend/editor-ui/src/features/settings/context/components/SkillSourceUpdatesDialog.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 9,127-140
+packages/@n8n/api-types/src/agents/types.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 169-175
+packages/modules/durable-leases/backend/src/lease-claimer.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-170
+packages/cli/src/modules/instance-ai/instance-ai.adapter.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 140,216,252,279-280,2460-2513,2519,2522-2526,2530-2531,2794-2798,3168
+packages/cli/src/modules/agents/integrations/agent-chat-integration.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 135-140,464-468
+packages/@n8n/instance-ai/evaluations/__tests__/workflow-report.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 134-158
+packages/cli/src/modules/mcp-guard/vendor-knowledge.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 109-118
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/workflow-importer.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 3,124-125,186-274
+packages/frontend/@n8n/design-system/src/components/N8nMarkdown/Markdown.vue
+  s_1103d5499e4586::t_d14627f8ea07ae 210-273,399-402
+packages/cli/src/modules/agents/json-config/mcp-client-factory.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 7,104-105
+packages/cli/src/events/__tests__/telemetry-event-relay.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 4086,4094,4111
+packages/cli/src/modules/n8n-packages/entities/skill/skill-importer.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1,4,14,18,23-28,37-40,66,69-285,335-342,415-418,460,463,466,478,520-538
+packages/cli/src/modules/agents/agent-turn-execution.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 13,66-67,278
+packages/cli/src/modules/n8n-packages/CLAUDE.md
+  s_1103d5499e4586::t_d14627f8ea07ae 39-40,46-48
+packages/frontend/editor-ui/src/features/agents/components/AgentChatMessageList.vue
+  s_1103d5499e4586::t_d14627f8ea07ae 129-132,440-460,881-887,1135-1147
+packages/@n8n/instance-ai/evaluations/__tests__/comparison-gate.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 83
+packages/cli/src/modules/agents/utils/agent-credential-provider.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1,12,14
+packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 2-8,280-282,303-308,327-330,348-353,356-360,375-376,416-419,458-467,472,603,746,964,969
+packages/@n8n/cli/README.md
+  s_1103d5499e4586::t_d14627f8ea07ae 80-85
+packages/@n8n/instance-ai/src/tools/workflows/workflow-file-bindings.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 36-37
+packages/frontend/editor-ui/src/features/agents/components/AgentTestDock.vue
+  s_1103d5499e4586::t_d14627f8ea07ae 372-374
+packages/cli/src/modules/n8n-packages/entities/credential/credential.types.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 163-164
+packages/cli/src/modules/agents/sub-agents/__tests__/delegate-sub-agent-tool.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 307-338
+packages/cli/src/modules/skills/services/skill-source.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 36,174,398,447-449,761
+packages/cli/src/modules/n8n-packages/engine/package-import-preflight.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 7,22,25,38,41-45
+packages/@n8n/agents/src/context-cues/provider.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 124,140-141,375
+packages/cli/src/commands/base-command.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 618-621
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentHeldActionIcon.vue
+  s_1103d5499e4586::t_d14627f8ea07ae 1-47
+packages/@n8n/instance-ai/src/tools/workflows/resolve-credentials.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 112-117,120-121,224-228,239,315-318,323,326-328,330-353,355-385,395-397,404,599,607,740,746,777
+packages/@n8n/backend-network/src/http/axios/request.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 16,217-219
+packages/@n8n/cli/src/__tests__/package-import-selection.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 5,14-16,53-76,99-100,123-124,196-197,205-206,217-220,230-231
+packages/@n8n/instance-ai/evaluations/__tests__/aggregator.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 196-201,212,217-244
+packages/cli/src/modules/instance-ai/instance-ai-verification.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 135
+packages/cli/src/modules/mcp-guard/__tests__/http-router.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 4,420-429
+packages/@n8n/backend-network/src/http/__tests__/legacy-request.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 336-383
+packages/@n8n/backend-services/src/errors/rest-error-response.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 10-14,38-39
+packages/cli/src/modules/mcp-guard/vendors/googlesheets.md
+  s_1103d5499e4586::t_d14627f8ea07ae 1-25
+packages/cli/src/modules/n8n-packages/__tests__/skill-selection.integration.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-1241
+packages/cli/src/modules/agents/integrations/platforms/linear/linear-integration.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 52-53,71-76
+packages/cli/src/modules/skills/__tests__/skill.service.user-actions.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 82-83,97-98,147-188,1029-1037
+packages/frontend/editor-ui/src/features/agents/components/AgentTestChatPage.vue
+  s_1103d5499e4586::t_d14627f8ea07ae 169-171
+packages/@n8n/instance-ai/src/index.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 285-288
+packages/@n8n/instance-ai/src/tools/workflows/build-workflow.tool.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1294,1594
+packages/cli/src/modules/agents/__tests__/agent-public-run.service.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1,75,79-94
+packages/@n8n/api-types/src/dto/packages/export-package-request.dto.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 19-25
+packages/cli/src/modules/mcp-guard/__tests__/plan-hydrator.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 122,168,848-878
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackage.generated.yml
+  ai_agent 8,14,18-19,26-27,51-56,97,228,290-321,341-364,372,434-465,485-508,576-607,627-650
+packages/cli/src/commands/execute.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 11-12,28-29,45-52,55,137-144,148,160-166
+packages/cli/src/modules/n8n-packages/entities/credential/credential-missing-mode.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 16-29
+packages/@n8n/api-types/src/dto/packages/export-package-request.openapi.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 12-19
+packages/cli/src/modules/agents/__tests__/agent-runtime-cache.service.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 6,128-139
+packages/@n8n/permissions/src/constants.ee.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 149
+packages/cli/src/modules/agents/integrations/platforms/teams/teams-integration.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 157-158,182-188
+packages/cli/src/modules/agents/integrations/platforms/telegram/telegram-integration.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 94-99
+packages/@n8n/db/src/repositories/lease-kind.repository.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1,3,20-26,28,42-65
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.adapter.service.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 90,94,97-100,111,2000,6022,6049-6053,6122-6125,6134-6135,6582,6972,6999,7024,7033,7305,7388,8197-8198,8203,8208-8210,8214-8215,8227,8239-8247,8253-8254,8258,8275-8282,8285,8290-8295,8302-8306,8310-8408,8410,8416-8418,8425-8428,8431-8508,8512-8513,8518-8519,8523-8585
+packages/@n8n/cli/src/client.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 51,848-849,895-896,928-931
+packages/cli/src/modules/instance-ai/instance-ai-model.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 14,226-230,232
+packages/modules/durable-leases/backend/src/__tests__/lease-session-manager.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 740-779
+packages/@n8n/cli/src/__tests__/package-export.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 13-14,168,187,207,227,247,267,286,306,326,344,363,381,400,418,437,455,481,559-584
+packages/cli/src/modules/mcp-guard/__tests__/node-request-guard.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 206
+packages/@n8n/backend-network/src/http/axios/__tests__/request.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 674-727
+packages/cli/src/modules/skills/__tests__/integration/skill-source-rows.integration.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 8,23,101,130-155,332-358,440-441,443
+packages/cli/src/modules/skills/services/skill-sync.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 514
+packages/cli/src/modules/agents/integrations/public-webhook-url.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-56
+pnpm-lock.yaml
+  ai_agent 234,1045,1499,23397-23398,43053,49387,49457
+packages/@n8n/api-types/src/dto/packages/import-result.dto.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 6,327,355,390,395-396
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-importer.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 76,86,270-378
+packages/cli/src/modules/n8n-packages/entities/credential/credential-importer.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 24,62-72,91-113
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeDefault.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 561-582
+packages/cli/src/modules/n8n-packages/entities/credential/credential.exporter.ts
+  ai_agent 50-54,90,226-230
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-missing-mode.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-5,174-196
+packages/modules/mcp/frontend/src/components/McpConnectClientDialog.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 28-53
+packages/cli/src/modules/mcp-guard/google-docs-profile.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-97
+packages/cli/src/modules/skills/__tests__/test-utils/skill-services.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 2-6,107,134,137
+packages/@n8n/api-types/src/agents/skills.schema.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 228-231
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunData.vue
+  s_1103d5499e4586::t_d14627f8ea07ae 1696-1697
+packages/cli/src/modules/mcp-guard/vendors/youtube.md
+  s_1103d5499e4586::t_d14627f8ea07ae 1-30
+packages/@n8n/cli/src/commands/package/export.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 17,31,57-65,139,154-161,163,177-178,188,215,224,229
+packages/cli/src/modules/agents/sub-agents/delegate-sub-agent-tool.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 19,113,148
+packages/cli/src/modules/n8n-packages/engine/package-skill-plan.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-155
+packages/cli/src/modules/skills/services/skill.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 26,35,44,112-128,207,210-253,345,348,354,367,372-373,553,606,740,769,823,913,961,974,1062,1064,1080,1085-1086,1098,1105-1109,1205-1208,1240,1274-1275,1278
+packages/@n8n/instance-ai/src/tools/workflows/chat-model-validation.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 249-268,275-287,290,292
+packages/@n8n/instance-ai/evaluations/__tests__/reshape.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 583-594
+packages/cli/src/workflows/workflow.service.ee.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 104-109,316-322,330-335,374-382
+packages/@n8n/api-types/src/dto/index.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 20-25
+packages/@n8n/instance-ai/evaluations/run/reshape.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 55
+packages/modules/durable-leases/backend/src/claim-backoff.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-14
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/exportPackage.generated.yml
+  ai_agent 4,31-32,34-35,56-66
+packages/@n8n/instance-ai/src/tools/credentials.tool.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 724-756
+packages/cli/src/modules/agents/sub-agents/sub-agent-runner.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 37,96-97,367,429
+packages/@n8n/instance-ai/src/agent/__tests__/system-prompt.read-only.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 10,13-15,17,19
+packages/cli/src/workflows/workflow.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 172-176,639,679-684,721
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunDataPinButton.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 190-209
+packages/modules/durable-leases/backend/src/held-lease.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-93
+packages/cli/src/modules/mcp-guard/plan-hydrator.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 55-57,328-329
+packages/cli/src/modules/mcp/__tests__/get-execution.tool.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 3-11,270,991-1177,1272
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunData.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 313-324
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/__snapshots__/CanvasNodeDefault.test.ts.snap
+  ai_agent 31,67,103,146,189
+packages/cli/src/modules/n8n-packages/entities/skill/skill.exporter.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 17-18,23,32-37,44,46,50-55,57
+packages/cli/src/public-api/v1/shared/spec/schemas/importResultDto.generated.yml
+  ai_agent 13-44,225-248
+packages/cli/src/modules/n8n-packages/__tests__/import-agent-package.integration.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 194
+packages/cli/src/modules/n8n-packages/spec/requirements.schema.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 8-15,21,49,152
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential.exporter.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 170-223
+docker/docker-bake.hcl
+  s_1103d5499e4586::t_d14627f8ea07ae 34,37,43,46
+packages/@n8n/instance-ai/evaluations/system-prompts/build-expectations-verify.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 31-38,51,56
+packages/cli/src/modules/mcp-guard/http-profiles.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-5,54-56,59-61,211-215
+packages/cli/src/modules/skills/__tests__/skills-gates.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 242-248,252-268
+packages/cli/src/node-execution/ephemeral-node-executor.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 2,53-54,74-75,520
+packages/@n8n/api-types/src/dto/packages/import-blocking-issue.schema.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 4,425
+packages/@n8n/cli/docs/commands/package.md
+  s_1103d5499e4586::t_d14627f8ea07ae 3,9,16-17,29-30,43,47-49,69,81,98-99,132-136,215-256,279,290-292
+packages/@n8n/api-types/src/dto/packages/__tests__/import-package-selection-request.dto.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 79-96,209-210
+packages/cli/src/modules/n8n-packages/package-failure-classifier.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 10,26
+packages/cli/src/modules/agents/__tests__/agent-execution-orchestrator.service.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 2790-2812
+packages/@n8n/cli/src/__tests__/client.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 481-490,589,704-709,715-716,749-750,768-769
+packages/cli/src/modules/agents/__tests__/agent-integration-persistence.service.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 4-9,75-76,130,142,270-334
+packages/@n8n/cli/src/__tests__/package-import.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 5,15-17,69-92,354-365
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentRunHeldActionsModal.vue
+  s_1103d5499e4586::t_d14627f8ea07ae 1-165
+packages/cli/src/modules/agents/builder/agents-builder-tools.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1172-1176,1182
+packages/@n8n/instance-ai/src/skills/context-cues/workflow-builder.cues.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 90-95
+packages/cli/src/modules/mcp/tools/get-execution.tool.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 3-4,159-161,164,167,182-183,229-249,252-254,256-269,271-279,281-294,296-297
+packages/cli/src/modules/agents/builder/interactive/configure-channel.tool.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 38-40
+packages/cli/src/modules/mcp-guard/http-runs.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 174
+packages/cli/src/modules/agents/tools/__tests__/workflow-tool-factory.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1105-1115
+packages/cli/src/modules/instance-ai/__tests__/openai-compatible-endpoint.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-300
+packages/cli/src/modules/mcp-guard/http-router.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 49,62-64,121-125
+packages/@n8n/instance-ai/evaluations/build-expectations/assertion-judge.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 35-36,41,43
+packages/cli/src/modules/instance-ai/instance-ai-settings.service.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 31,1378-1379,1381-1389,1391-1392,1394-1395,1397,1401-1404,1408-1412,1434-1435,1444,1453-1457,1492,1508-1523
+packages/cli/src/modules/agents/__tests__/agent-runtime-reconstruction-integration-tools.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 14,374
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-import.types.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 16-21
+packages/@n8n/instance-ai/evaluations/types.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 387-388,390-393,563-564
+packages/@n8n/backend-network/src/http/axios/__tests__/utils.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 4,6,199-237,634-656,666-692
+packages/modules/durable-leases/backend/src/__tests__/durable-lease.service.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 5-10,16,42,59-61,161-174
+packages/cli/src/modules/mcp-guard/google-sheets-profile.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-189
+packages/cli/src/modules/agents/tools/workflow-tool-factory.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 89,670,684
+packages/@n8n/api-types/src/schemas/instance-ai.schema.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 2742-2744
+packages/cli/src/modules/instance-ai/__tests__/instance-ai-settings.service.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 4,25,119-120,1536,1572-1661
+packages/modules/durable-leases/backend/src/__tests__/lease-claimer.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-541
+packages/cli/src/modules/mcp-guard/__tests__/youtube-guard.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1-443
+packages/cli/src/modules/n8n-packages/__tests__/export-agent-package.integration.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 1,95
+packages/@n8n/db/src/repositories/lease-session.repository.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 6,71-78
+packages/@n8n/instance-ai/src/tools/__tests__/skills.tool.test.ts
+  s_1103d5499e4586::t_d14627f8ea07ae 5,126-136,334-356
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "991753d18d06f9b2345b16cc1f9309e901802892",
+  "prompts": {},
+  "sessions": {
+    "s_1103d5499e4586": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f01f0faf-c5f1-4305-8112-b06320b89001",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

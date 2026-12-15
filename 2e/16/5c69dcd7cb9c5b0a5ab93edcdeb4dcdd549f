@@ -1,0 +1,19 @@
+.claude/plugins/n8n/skills/autodev-review-contract/SKILL.md
+  s_3ecb3921a06aae::t_4a22c32653c4ce 15-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2e165c69dcd7cb9c5b0a5ab93edcdeb4dcdd549f",
+  "prompts": {},
+  "sessions": {
+    "s_3ecb3921a06aae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f95c761d-3681-4aeb-9b08-974367fe3730",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

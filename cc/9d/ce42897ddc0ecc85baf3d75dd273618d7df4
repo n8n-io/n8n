@@ -1,0 +1,65 @@
+packages/cli/src/workflows/__tests__/workflow-finder.service.test.ts
+  s_4fb66617078c08::t_54bb65730a5605 452-461
+packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts
+  s_4fb66617078c08::t_c2d1b2add4596a 12-15,17-18
+  s_4fb66617078c08::t_bfc56d1c2abf8b 282-283,288-290,295-310,315-317,331
+  s_4fb66617078c08::t_0ebd010f1ffbad 372-377
+  s_4fb66617078c08::t_d6d5598284a67f 129-151
+packages/cli/src/public-api/v1/shared/services/pagination.service.ts
+  s_4fb66617078c08::t_a0f9426c2b27a8 70
+packages/@n8n/db/src/repositories/workflow.repository.ts
+  s_4fb66617078c08::t_6939b353f55837 2174-2175,2178-2181
+packages/@n8n/api-types/src/dto/workflows/list-workflows-query.dto.ts
+  s_4fb66617078c08::t_a316a5fdfd55a4 5-10,15-65,79-80
+packages/@n8n/api-types/src/dto/workflows/workflow-public.openapi.ts
+  s_4fb66617078c08::t_253317a41e5954 343,348
+  s_4fb66617078c08::t_fb2d15e5eea158 341-342,344-347,349-351
+packages/cli/src/public-api/types.ts
+  s_4fb66617078c08::t_b4424f1dac6cf6 9-13
+packages/cli/src/workflows/workflow-finder.service.ts
+  s_4fb66617078c08::t_6ea1f91d86b7be 1-3,6
+  s_4fb66617078c08::t_97aa27e58cb58a 4-5
+  s_4fb66617078c08::t_9812158b58f135 454
+  s_4fb66617078c08::t_404c036e895f76 495-496,498-500
+  s_4fb66617078c08::t_59c5d4682ee074 514
+  s_4fb66617078c08::t_6dd618a484927c 497
+  s_4fb66617078c08::t_07a03981a3aea4 41
+packages/@n8n/api-types/src/dto/workflows/__tests__/list-workflows-query.dto.test.ts
+  s_4fb66617078c08::t_e0f41e419ed96b 47-79
+  s_4fb66617078c08::t_3f6e9b5b638d55 1-5
+  s_4fb66617078c08::t_4d4f319f7cd140 18-19
+packages/cli/src/public-api/v1/shared/services/__tests__/pagination.service.test.ts
+  s_4fb66617078c08::t_0e542515470f24 93-128
+  s_4fb66617078c08::t_bdbf8b4013565e 3
+packages/cli/test/integration/public-api/workflows.test.ts
+  s_4fb66617078c08::t_b71fd5a6296d8e 891,893,901,903,913,918,924,929
+  s_4fb66617078c08::t_3371041e2a21da 951
+  s_4fb66617078c08::t_0562e50e07c18c 827-828,830-832,834-836,838-840,844-890,892,894-900,902,904-912,914-917,919-923,925-928,930-950,959-960,962-965,970-986
+  s_4fb66617078c08::t_887e655d18b890 954
+  s_4fb66617078c08::t_1b07445a809c62 841-843
+  s_4fb66617078c08::t_d93aa60a77a848 952-953,955-958
+  s_4fb66617078c08::t_bee4097e8e7e35 961,966-969
+  s_4fb66617078c08::t_6700937bb9e9b9 829,833,837
+packages/@n8n/api-types/src/dto/index.ts
+  s_4fb66617078c08::t_3b4c49ec71beb7 329-339
+packages/cli/src/public-api/v1/handlers/workflows/spec/paths/getWorkflows.generated.yml
+  s_4fb66617078c08::t_22b2ba5514c1bd 65-94
+packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts
+  s_4fb66617078c08::t_6e48e5e0104c5b 461-462,606-691
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cc9dce42897ddc0ecc85baf3d75dd273618d7df4",
+  "prompts": {},
+  "sessions": {
+    "s_4fb66617078c08": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "24e2a32d-270a-4e87-a61f-66f7a7e45627",
+        "model": "grok-4.7"
+      },
+      "human_author": "Ali Elkhateeb <ali.elkhateeb@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,40 @@
+packages/cli/src/modules/agents/background/agent-background-job.service.ts
+  s_8b5453730016b2::t_1a3fba94bcd1fe 1497
+packages/cli/src/modules/agents/background/__tests__/agent-background-job.service.test.ts
+  s_8b5453730016b2::t_17f88af60090e7 890-893
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionListItem.vue
+  s_8b5453730016b2::t_c15d7d34d9d5cc 87-91
+  s_8b5453730016b2::t_ea0dfa09d79841 235,237-248,276,278-280,282-291
+  s_befb5828ab3e21::t_d579be6063360f 23,44-45
+  s_befb5828ab3e21::t_535dd99d17dc9e 154,156,158,160,162
+  s_8b5453730016b2::t_ae9a923af1c898 164,167-168
+packages/cli/src/modules/agents/repositories/agent-execution.repository.ts
+  s_8b5453730016b2::t_0df4345d0c833b 450-453,456,461-470,480,489
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionsListView.spec.ts
+  s_befb5828ab3e21::t_be44addefb4648 975-979,983-985,994,996
+  s_8b5453730016b2::t_c0831042318e01 5,317,326-336,354
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "580cc5f5f03d9c7c2387377f72100cbf15b713c3",
+  "prompts": {},
+  "sessions": {
+    "s_8b5453730016b2": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a23120-84e3-754a-84e6-83ffdc4e6be7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    },
+    "s_befb5828ab3e21": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2311a-fa8b-754a-84e6-83fcf461b75c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

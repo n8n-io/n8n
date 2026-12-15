@@ -1,0 +1,22 @@
+packages/modules/promotions/frontend/src/components/PromotionSettingsRows.vue
+  s_8de661805d135f::t_fe50228fe373ff 16
+packages/modules/promotions/frontend/src/promotions.constants.ts
+  s_8de661805d135f::t_fe50228fe373ff 30
+  s_8de661805d135f::t_31fd151ed0463a 17-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "68da6dfb9171f3c3af2b1d42c37941e376b88fcc",
+  "prompts": {},
+  "sessions": {
+    "s_8de661805d135f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7e5886b4-330a-41b8-929a-b192df9696d4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

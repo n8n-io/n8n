@@ -1,0 +1,21 @@
+.agents/skills/promotions-domain-expert/SKILL.md
+  ai_agent 10-11,50-66,73,76-79,111,115-117
+.agents/skills/promotions-domain-expert/references/known-decisions.md
+  s_c3322936e5c61b::t_fe1c27fca04a23 78,303,339,372,459,468,738,897,915,918,921,945,1002,1074,1095,1107,1164,1266,1395,1437,1521,1545,1575,1635,1707,1884,1893
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "98bdb08de9190021d7cac205eef816f4e25b9b28",
+  "prompts": {},
+  "sessions": {
+    "s_c3322936e5c61b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "42cc4b5e-41a2-46a4-a775-14a4fd7cf965",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

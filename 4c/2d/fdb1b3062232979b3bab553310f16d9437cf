@@ -1,0 +1,16 @@
+packages/@n8n/engine/src/database/__tests__/workflow-step-execution.integration.test.ts
+  h_52a137d26d774c 1444-1446,1450
+packages/cli/src/modules/agents/integrations/__tests__/agent-chat-bridge.test.ts
+  h_52a137d26d774c 7,2966-2967,2971,2983-2984,2990-2991,2994-2995,2999,3027
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4c2dfdb1b3062232979b3bab553310f16d9437cf",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

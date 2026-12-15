@@ -1,0 +1,24 @@
+packages/@n8n/constants/src/nodes.ts
+  s_dfe3f914c8bb46::t_ab39ec9e9e9b41 47-49
+packages/cli/src/modules/agents/approval/decision-continuation.ts
+  s_dfe3f914c8bb46::t_16d31fdc381882 39-42
+  s_dfe3f914c8bb46::t_a747fb73f9a88a 38
+packages/cli/src/modules/agents/integrations/__tests__/n8n-checkpoint-storage.test.ts
+  s_dfe3f914c8bb46::t_9cb9707c7c648b 77-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7148fcea343cc29d73290696e89b962f0c3cbf57",
+  "prompts": {},
+  "sessions": {
+    "s_dfe3f914c8bb46": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a177de-1655-75e1-b502-74f6cb945148",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+.github/WORKFLOWS.md
+  h_52a137d26d774c 644-646,700,1417-1418
+.github/workflows/release-schedule-patch-prs.yml
+  h_52a137d26d774c 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "fda25a869edfce6dda16f680229433591e982d8f",
+  "prompts": {}
+}

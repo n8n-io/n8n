@@ -1,0 +1,24 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderEditorColumn.vue
+  h_23d60aac2fe72e 2-3,110-113,334,431,434,609,729,732-733,735,744-746,748,758,799-804
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderTabPanel.vue
+  h_23d60aac2fe72e 1-8,10,21-24
+packages/frontend/editor-ui/src/features/agents/components/AgentMemoryPanel.vue
+  h_23d60aac2fe72e 26-31,35,129
+packages/frontend/editor-ui/src/features/agents/components/AgentPanel.vue
+  h_23d60aac2fe72e 2,4,11,18,22-23,27-44,63-71
+packages/frontend/editor-ui/src/features/agents/components/AgentSubAgentsPanel.vue
+  h_23d60aac2fe72e 49,322
+packages/frontend/editor-ui/src/features/agents/components/agentBuilderInjectionKeys.ts
+  h_23d60aac2fe72e 30-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a6b816e4ad508e2aff5fbab5ef22dbd94db365a4",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,48 @@
+packages/frontend/editor-ui/src/app/composables/useWorkflowDocument.ts
+  s_47fabe3275beb4::t_2b6fc6ef3220c4 1-13,15-37,39-69
+  s_47fabe3275beb4::t_a80d4e50d6d1ec 14,38
+packages/frontend/@n8n/frontend-module-sdk/src/capabilities/index.ts
+  s_47fabe3275beb4::t_2799d62f4b426d 21
+packages/modules/log-streaming.ee/frontend/src/components/EventDestinationSettingsModal.test.ts
+  s_47fabe3275beb4::t_2b6fc6ef3220c4 47,54,264,267
+  s_47fabe3275beb4::t_b6c62ba66e4840 329-332,334,336-342
+  s_47fabe3275beb4::t_a80d4e50d6d1ec 38,268
+  s_47fabe3275beb4::t_efaa6f12cb1448 273,287
+packages/modules/log-streaming.ee/frontend/src/components/EventDestinationSettingsModal.vue
+  s_47fabe3275beb4::t_a80d4e50d6d1ec 238
+  s_47fabe3275beb4::t_b14c5ed4b8aa61 94
+  s_47fabe3275beb4::t_2b6fc6ef3220c4 96,200,303,334,341,347,349,382
+packages/frontend/@n8n/frontend-module-sdk/src/capabilities/workflowDocument.ts
+  s_47fabe3275beb4::t_a80d4e50d6d1ec 5-7
+  s_47fabe3275beb4::t_2b6fc6ef3220c4 1-4,8-11
+packages/frontend/editor-ui/src/app/composables/useWorkflowDocument.test.ts
+  s_47fabe3275beb4::t_a80d4e50d6d1ec 78,89-90,99,110,125,137-138,147,175
+  s_47fabe3275beb4::t_2b6fc6ef3220c4 1-77,79-88,91-98,100-109,111-124,126-136,139-146,148-174,176-182
+packages/modules/log-streaming.ee/frontend/src/views/SettingsLogStreamingView.vue
+  s_47fabe3275beb4::t_2b6fc6ef3220c4 31,68,105-106,152
+packages/frontend/@n8n/frontend-module-sdk/src/types/capability.ts
+  s_47fabe3275beb4::t_2b6fc6ef3220c4 278,302
+  s_47fabe3275beb4::t_a80d4e50d6d1ec 271-276,280
+packages/frontend/editor-ui/src/app/capabilities.manifest.test.ts
+  s_47fabe3275beb4::t_2b6fc6ef3220c4 15,136
+packages/frontend/editor-ui/src/app/capabilities.manifest.ts
+  s_47fabe3275beb4::t_2b6fc6ef3220c4 14,224
+packages/frontend/@n8n/frontend-module-sdk/src/types/component.ts
+  s_47fabe3275beb4::t_2b6fc6ef3220c4 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6c46271c4dccc3ecfb15dde6d4a264bbc9cae37e",
+  "prompts": {},
+  "sessions": {
+    "s_47fabe3275beb4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d17ddcbc-e92b-4d7f-9946-89b7aa8d08e7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

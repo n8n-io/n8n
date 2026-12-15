@@ -1,0 +1,30 @@
+packages/@n8n/errors/src/__tests__/wrapped-execution.error.test.ts
+  s_3aa4d19a0f1cc6::t_8b8d56b36668d2 1,29-39
+packages/modules/code-sandbox/backend/src/task-error.ts
+  s_3aa4d19a0f1cc6::t_942105996a1e25 1,32,39
+packages/@n8n/errors/src/wrapped-execution.error.ts
+  s_3aa4d19a0f1cc6::t_8b8d56b36668d2 1
+  s_3aa4d19a0f1cc6::t_942105996a1e25 9-16
+packages/modules/code-sandbox/backend/src/__tests__/task-error.test.ts
+  s_3aa4d19a0f1cc6::t_942105996a1e25 1,26,33,42
+packages/nodes-base/nodes/Code/throw-execution-error.ts
+  s_3aa4d19a0f1cc6::t_942105996a1e25 1
+packages/@n8n/errors/src/index.ts
+  s_3aa4d19a0f1cc6::t_8b8d56b36668d2 25-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "290fb42eb42ca2ddc772a41309c7daa9623eb7df",
+  "prompts": {},
+  "sessions": {
+    "s_3aa4d19a0f1cc6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "38ff92f1-7439-47cb-b6ac-6c3556d265c2",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

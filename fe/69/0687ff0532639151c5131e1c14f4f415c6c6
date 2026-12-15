@@ -1,0 +1,36 @@
+packages/cli/src/modules/promotions.ee/project-environments-flag.ts
+  s_1abbadc4527fb0::t_ca1de82e4b1708 1-12
+packages/@n8n/api-types/src/frontend-settings.ts
+  s_1abbadc4527fb0::t_c8fed5bc8cf4b7 518-525
+packages/cli/src/modules/promotions.ee/promotions.module.ts
+  s_1abbadc4527fb0::t_c8fed5bc8cf4b7 1,13-19
+packages/cli/src/modules/promotions.ee/promotion-settings.service.ts
+  s_1abbadc4527fb0::t_783f93886e6fa4 21-25,108,118
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_1abbadc4527fb0::t_ce5da0b4dbc750 139,465-473,2581-2607
+packages/cli/src/modules/promotions.ee/__tests__/project-promotion-environments.integration.test.ts
+  s_1abbadc4527fb0::t_3d1eeca878c200 72,176-185
+packages/cli/src/modules/promotions.ee/__tests__/promotions.module.test.ts
+  s_1abbadc4527fb0::t_e53234f3ac1d93 1-18
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  s_1abbadc4527fb0::t_cb829a26558a96 43
+  s_1abbadc4527fb0::t_783f93886e6fa4 108,308,322
+packages/cli/src/modules/promotions.ee/__tests__/promotion-environments.service.test.ts
+  s_1abbadc4527fb0::t_cb829a26558a96 103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "fe690687ff0532639151c5131e1c14f4f415c6c6",
+  "prompts": {},
+  "sessions": {
+    "s_1abbadc4527fb0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "538eacab-7d8c-4f48-aaa5-68f2ed1579d9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
