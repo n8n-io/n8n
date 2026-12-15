@@ -1,0 +1,53 @@
+.github/scripts/visual/render-visual-baseline.test.mjs
+  s_c1668760015b4e::t_acf2ad1a8dfd2f 9-10,20,45-48
+  s_c1668760015b4e::t_779eb90e1d353d 1-8,11-19,21-44,49-88
+.github/ci-filters/pull-requests.yml
+  s_c1668760015b4e::t_c29fe63b51a144 298
+.github/scripts/visual/visual-inputs-hash.test.mjs
+  s_c1668760015b4e::t_050a3938a346d5 1-10,12-33,35-45,47-52,54-59,61,69-84,86-87,92,95-96
+  s_c1668760015b4e::t_50711001817c62 11,34,46,53,60,62-68,85,88-91,93-94
+.github/scripts/visual/find-visual-baseline.test.mjs
+  s_c1668760015b4e::t_050a3938a346d5 1,3,6-94,143-144
+  s_c1668760015b4e::t_b1aab8846c9165 103-106
+  s_c1668760015b4e::t_d4111894ff1e02 2,4-5,95-102,107-142
+.github/scripts/visual/compare-visual.test.mjs
+  s_c1668760015b4e::t_60aaa9039d66cc 10,14,32,210-248,253-257,272-282
+  s_c1668760015b4e::t_b1aab8846c9165 249-252
+  s_c1668760015b4e::t_79817e0ceccf50 283
+.github/scripts/visual/visual-inputs-hash.mjs
+  s_c1668760015b4e::t_050a3938a346d5 1-13,17-46
+  s_c1668760015b4e::t_67889ecc28a34f 14-16
+.github/scripts/visual/compare-visual.mjs
+  s_c1668760015b4e::t_7b56ff27489249 5-7,15-16,34,139,141,143,145-150,319-371,385,387-388,414
+.github/workflows/test-visual-baseline.yml
+  s_c1668760015b4e::t_050a3938a346d5 1-32,35,37-45,47-62,64-65,68,71,73-78
+  s_c1668760015b4e::t_4d8fa6bca66daa 33-34,36,46,63,66-67,69-70,72
+.github/scripts/visual/render-visual-baseline.mjs
+  s_c1668760015b4e::t_acf2ad1a8dfd2f 1-22,26-37
+  s_c1668760015b4e::t_b1aab8846c9165 23-25
+.github/scripts/visual/find-visual-baseline.mjs
+  s_c1668760015b4e::t_050a3938a346d5 1-8,12-55,79-81,83,93-95,97
+  s_c1668760015b4e::t_d4111894ff1e02 9-11,56-78,82,84-92,96
+.github/workflows/test-visual-reusable.yml
+  s_c1668760015b4e::t_c29fe63b51a144 23-24,31,45-67,83-84
+.github/WORKFLOWS.md
+  s_c1668760015b4e::t_25f3af2ed7686b 561-566,621-642,916,1120-1123
+packages/frontend/@n8n/design-system/README.md
+  s_c1668760015b4e::t_25f3af2ed7686b 220-229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f9da666f8c6bc34e064ea6223a8980786292db9c",
+  "prompts": {},
+  "sessions": {
+    "s_c1668760015b4e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c42b4d5c-9277-48e9-a3bf-a30bb1808f9b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
