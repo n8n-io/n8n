@@ -1217,7 +1217,15 @@ export class EvalAgentExecutionService {
 				skippedFeatures,
 				{ modelTurns: recorder.turns, toolLedger, credentialHelpers },
 			);
-			return { output: { ...failed, turnTimings: [timing ?? clock.finish()] } };
+			// The reply can succeed before a later step throws: keep its usage in the total.
+			const failedTiming = timing ?? clock.finish();
+			return {
+				output: {
+					...failed,
+					...(failedTiming.usage ? { usage: failedTiming.usage } : {}),
+					turnTimings: [failedTiming],
+				},
+			};
 		} finally {
 			await recorder.flush();
 			if (budgetSignal.aborted) void this.closeRuntime(agent);

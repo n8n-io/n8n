@@ -40,14 +40,28 @@ describe('instanceAiEvalAgentTurnTimingSchema', () => {
 describe('addInstanceAiEvalAgentUsage', () => {
 	it('adds every count and the cost', () => {
 		const total = addInstanceAiEvalAgentUsage(
-			{ inputTokens: 100, outputTokens: 40, cacheReadTokens: 60, costUsd: 0.25 },
-			{ inputTokens: 10, outputTokens: 4, cacheReadTokens: 6, reasoningTokens: 2, costUsd: 0.5 },
+			{
+				inputTokens: 100,
+				outputTokens: 40,
+				cacheReadTokens: 60,
+				cacheWriteTokens: 8,
+				costUsd: 0.25,
+			},
+			{
+				inputTokens: 10,
+				outputTokens: 4,
+				cacheReadTokens: 6,
+				cacheWriteTokens: 3,
+				reasoningTokens: 2,
+				costUsd: 0.5,
+			},
 		);
 
 		expect(total).toEqual({
 			inputTokens: 110,
 			outputTokens: 44,
 			cacheReadTokens: 66,
+			cacheWriteTokens: 11,
 			reasoningTokens: 2,
 			costUsd: 0.75,
 		});

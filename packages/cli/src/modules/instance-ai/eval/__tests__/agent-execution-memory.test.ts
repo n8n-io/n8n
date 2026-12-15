@@ -258,6 +258,25 @@ describe('EvalAgentExecutionService with memory', () => {
 		}
 	});
 
+	it('keeps the usage of a turn whose memory check fails after the reply', async () => {
+		generate.mockResolvedValueOnce(
+			reply('Noted.', {
+				usage: { promptTokens: 120, completionTokens: 12, totalTokens: 132, cost: 0.4 },
+			}),
+		);
+		agentEvaluation.pendingMemoryCandidateCount.mockRejectedValueOnce(new Error('db down'));
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, {
+			...turn(THREAD_A, 'user-a', 'Hi'),
+			awaitMemory: true,
+		});
+
+		const usage = { inputTokens: 120, outputTokens: 12, costUsd: 0.4 };
+		expect(result.success).toBe(false);
+		expect(result.usage).toEqual(usage);
+		expect(result.turnTimings).toEqual([expect.objectContaining({ usage })]);
+	});
+
 	it('responds only after the background memory tasks of the turn settle with awaitMemory', async () => {
 		let settle!: () => void;
 		waitForBackgroundTasks.mockReturnValue(new Promise<void>((resolve) => (settle = resolve)));
