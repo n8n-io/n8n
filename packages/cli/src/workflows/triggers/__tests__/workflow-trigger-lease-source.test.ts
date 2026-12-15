@@ -19,27 +19,33 @@ describe('WorkflowTriggerLeaseSource', () => {
 	describe('listDesired', () => {
 		it('returns nothing for no keys without querying', async () => {
 			expect(await source.listDesired([])).toEqual([]);
-			expect(repository.findByWorkflowIds).not.toHaveBeenCalled();
+			expect(repository.findByPositions).not.toHaveBeenCalled();
 		});
 
-		it('returns only the requested keys with the registration id as data', async () => {
-			repository.findByWorkflowIds.mockResolvedValue([row('wf', 'a'), row('wf', 'b')]);
+		it('looks up exactly the positions in the keys', async () => {
+			repository.findByPositions.mockResolvedValue([row('1:2', '3:4')]);
 
-			const specs = await source.listDesired(['wf:a', 'wf:gone']);
+			const specs = await source.listDesired(['3:1:2:3:4', '2:wf:gone']);
 
-			expect(specs).toEqual([{ key: 'wf:a', data: { registrationId: 'reg-wf-a' } }]);
-			expect(repository.findByWorkflowIds).toHaveBeenCalledWith(['wf']);
+			expect(repository.findByPositions).toHaveBeenCalledWith([
+				{ workflowId: '1:2', nodeId: '3:4' },
+				{ workflowId: 'wf', nodeId: 'gone' },
+			]);
+			expect(specs).toEqual([{ key: '3:1:2:3:4', data: { registrationId: 'reg-1:2-3:4' } }]);
 		});
 
-		it('resolves a workflow id that contains a colon', async () => {
-			repository.findByWorkflowIds.mockResolvedValue([row('w:f', 'a')]);
+		it('leaves out keys that do not parse', async () => {
+			repository.findByPositions.mockResolvedValue([row('wf', 'a')]);
 
-			const specs = await source.listDesired(['w:f:a']);
+			const specs = await source.listDesired(['wf:a', '2:wf:a']);
 
-			expect(specs.map((spec) => spec.key)).toEqual(['w:f:a']);
-			expect(repository.findByWorkflowIds).toHaveBeenCalledWith(
-				expect.arrayContaining(['w', 'w:f']),
-			);
+			expect(repository.findByPositions).toHaveBeenCalledWith([{ workflowId: 'wf', nodeId: 'a' }]);
+			expect(specs.map((spec) => spec.key)).toEqual(['2:wf:a']);
+		});
+
+		it('does not query when no key parses', async () => {
+			expect(await source.listDesired(['wf:a', 'other'])).toEqual([]);
+			expect(repository.findByPositions).not.toHaveBeenCalled();
 		});
 	});
 
@@ -59,7 +65,7 @@ describe('WorkflowTriggerLeaseSource', () => {
 
 			expect(repository.pageAfter).toHaveBeenCalledWith(undefined, 3);
 			expect(page.specs.map((spec) => spec.key)).toEqual(
-				rows.slice(0, 2).map((r) => `${r.workflowId}:${r.nodeId}`),
+				rows.slice(0, 2).map((r) => `${r.workflowId.length}:${r.workflowId}:${r.nodeId}`),
 			);
 			expect(page.nextCursor).toBe(nextCursor);
 		});

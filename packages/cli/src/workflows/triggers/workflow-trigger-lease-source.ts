@@ -3,7 +3,10 @@ import type { WorkflowTriggerRegistrationPosition } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { LeaseSource, LeaseSpec, LeaseSpecPage } from '@n8n/leases';
 
-import { workflowTriggerLeaseSpec } from './workflow-trigger-lease-kind';
+import {
+	parseWorkflowTriggerLeaseKey,
+	workflowTriggerLeaseSpec,
+} from './workflow-trigger-lease-kind';
 
 const encodeCursor = (position: WorkflowTriggerRegistrationPosition) =>
 	JSON.stringify([position.workflowId, position.nodeId]);
@@ -18,17 +21,12 @@ export class WorkflowTriggerLeaseSource implements LeaseSource {
 	constructor(private readonly repository: WorkflowTriggerRegistrationRepository) {}
 
 	async listDesired(keys: readonly string[]): Promise<LeaseSpec[]> {
-		if (keys.length === 0) return [];
-		const requested = new Set(keys);
-		const candidates = new Set<string>();
-		// A key does not show where the workflow id ends, so every prefix before a `:` is a candidate.
-		for (const key of keys) {
-			for (let i = key.indexOf(':'); i !== -1; i = key.indexOf(':', i + 1)) {
-				candidates.add(key.slice(0, i));
-			}
-		}
-		const rows = await this.repository.findByWorkflowIds([...candidates]);
-		return rows.map(workflowTriggerLeaseSpec).filter((spec) => requested.has(spec.key));
+		const positions = keys
+			.map(parseWorkflowTriggerLeaseKey)
+			.filter((position) => position !== undefined);
+		if (positions.length === 0) return [];
+		const rows = await this.repository.findByPositions(positions);
+		return rows.map(workflowTriggerLeaseSpec);
 	}
 
 	async pageDesired(cursor: string | undefined, limit: number): Promise<LeaseSpecPage> {
