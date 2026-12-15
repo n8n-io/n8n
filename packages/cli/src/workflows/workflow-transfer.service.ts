@@ -51,7 +51,7 @@ export class WorkflowTransferService {
 
 	/**
 	 * Commits `writeTransfer`, an unpublish for each workflow the destination refuses, and a
-	 * publish record for the rest in one transaction. Returns each workflow the move unpublished.
+	 * `transfer` record for the rest in one transaction. Returns each workflow the move unpublished.
 	 */
 	async transfer(
 		user: User,
@@ -87,7 +87,10 @@ export class WorkflowTransferService {
 				);
 				await this.outboxRepository.enqueueMovedWorkflows(
 					transferred,
-					unpublished.map(({ workflow }) => workflow.id),
+					unpublished.map(({ workflow }) => ({
+						workflowId: workflow.id,
+						versionId: workflow.activeVersion.versionId,
+					})),
 					ctx,
 				);
 				return { transferredIds: transferred, unpublishedRefusals: unpublished };
@@ -109,12 +112,12 @@ export class WorkflowTransferService {
 		const refusedIds = new Set(refused.map(({ workflow }) => workflow.id));
 		const allowed = published.filter(({ id }) => transferred.has(id) && !refusedIds.has(id));
 		for (const workflow of allowed) {
-			const checkFailure = await this.triggerCredentialCheckFailure(workflow);
-			if (checkFailure) {
+			const refusal = await this.triggerCredentialRefusal(workflow);
+			if (refusal) {
 				const unpublished = await this.unpublishAfterCommit(user, workflow, destinationProjectId);
 				if (unpublished) {
 					await this.announceUnpublish(user, workflow, publicApi);
-					results.set(workflow.id, toTransferResult(checkFailure));
+					results.set(workflow.id, toTransferResult(refusal));
 				}
 			}
 		}
@@ -190,8 +193,11 @@ export class WorkflowTransferService {
 		}
 	}
 
-	private async triggerCredentialCheckFailure(workflow: PublishedWorkflow): Promise<Error | null> {
-		let checkFailure: Error | null = null;
+	/** Any other error is only logged, because the leader checks again and retries it. */
+	private async triggerCredentialRefusal(
+		workflow: PublishedWorkflow,
+	): Promise<TriggerCredentialAccessError | null> {
+		let refusal: TriggerCredentialAccessError | null = null;
 		try {
 			await this.activeWorkflowManager.checkTriggerCredentialAccess(
 				workflow.id,
@@ -199,8 +205,9 @@ export class WorkflowTransferService {
 				undefined,
 			);
 		} catch (error) {
-			checkFailure = ensureError(error);
-			if (!(error instanceof TriggerCredentialAccessError)) {
+			if (error instanceof TriggerCredentialAccessError) {
+				refusal = error;
+			} else {
 				this.logger.error(
 					`Failed to check the credentials of workflow "${workflow.id}" after a move`,
 					{
@@ -210,7 +217,7 @@ export class WorkflowTransferService {
 				);
 			}
 		}
-		return checkFailure;
+		return refusal;
 	}
 
 	/** Returns false when the unpublish failed, another version is active now, or another project owns the workflow now. */
@@ -231,7 +238,11 @@ export class WorkflowTransferService {
 					ctx,
 				);
 				if (deactivated) {
-					await this.outboxRepository.enqueueMovedWorkflows([], [workflow.id], ctx);
+					await this.outboxRepository.enqueueMovedWorkflows(
+						[],
+						[{ workflowId: workflow.id, versionId: workflow.activeVersion.versionId }],
+						ctx,
+					);
 				}
 				return deactivated;
 			});

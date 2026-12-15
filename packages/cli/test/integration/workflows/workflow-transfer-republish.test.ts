@@ -2,6 +2,7 @@ import {
 	createTeamProject,
 	createWorkflowHistory,
 	createWorkflowWithHistory,
+	linkUserToProject,
 	mockInstance,
 	randomCredentialPayload,
 	setActiveVersion,
@@ -13,7 +14,6 @@ import { WorkflowsConfig } from '@n8n/config';
 import type { Project, User, WorkflowEntity } from '@n8n/db';
 import {
 	DbConnectionOptions,
-	UNPUBLISH_VERSION_SENTINEL,
 	SharedCredentialsRepository,
 	SharedWorkflowRepository,
 	WebhookRepository,
@@ -27,6 +27,7 @@ import {
 } from '@n8n/db';
 import type { PolicyCleared } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { UserError } from '@n8n/errors';
 import { DataSource } from '@n8n/typeorm';
 import { ActiveWorkflowTriggers, ExternalSecretsProxy, InstanceSettings } from 'n8n-core';
 import type {
@@ -46,11 +47,13 @@ import { mock } from 'vitest-mock-extended';
 import { ActiveExecutions } from '@/active-executions';
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { TRIGGER_ACTIVATION_MAX_ATTEMPTS } from '@/constants';
+import { TriggerCredentialAccessError } from '@/errors/trigger-credential-access.error';
 import { ExecutionService } from '@/executions/execution.service';
 import { ExternalHooks } from '@/external-hooks';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
+import { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
 import { WorkflowPublicationNotifier } from '@/workflows/publication/workflow-publication-notifier';
 import { WorkflowPublicationOutboxConsumer } from '@/workflows/publication/workflow-publication-outbox-consumer';
 import { WorkflowPublicationReconciler } from '@/workflows/publication/workflow-publication-reconciler.service';
@@ -59,6 +62,7 @@ import { WorkflowPublisherService } from '@/workflows/workflow-publisher.service
 import { saveCredential } from '../shared/db/credentials';
 import { createFolder } from '../shared/db/folders';
 import { createMember } from '../shared/db/users';
+import { createWorkflowHistoryItem } from '../shared/db/workflow-history';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 
@@ -208,13 +212,35 @@ const PENDING_PUBLISH = (versionId: string) => ({
 	publishedVersionId: versionId,
 });
 
+const PENDING_TRANSFER = (versionId: string) => ({
+	status: 'pending',
+	reason: 'transfer',
+	publishedVersionId: versionId,
+});
+
+type LifecycleHookCall = { hook: string; versionId: string | null; actorId: string | null };
+
+const AFTER_ACTIVATE = (versionId: string, actor: User): LifecycleHookCall => ({
+	hook: 'workflow.afterActivate',
+	versionId,
+	actorId: actor.id,
+});
+
+const AFTER_DEACTIVATE = (versionId: string, actor: User): LifecycleHookCall => ({
+	hook: 'workflow.afterDeactivate',
+	versionId,
+	actorId: actor.id,
+});
+
 const POLICY_REFUSAL = new PolicyViolationError([
 	{ kind: 'node-type-unavailable', checkId: 'check-1', message: 'Refused in the new project' },
 ]);
 
+const NO_CREDENTIAL_ACCESS = new TriggerCredentialAccessError(new UserError('No access'));
+
 const abortSignal = new AbortController().signal;
 
-mockInstance(ExternalHooks);
+mockInstance(ExternalHooks, { hasHook: () => false });
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['workflows', 'folder', 'publicApi'],
@@ -223,6 +249,8 @@ const testServer = utils.setupTestServer({
 
 let member: User;
 let authMemberAgent: SuperAgentTest;
+let publisher: User;
+let publisherAgent: SuperAgentTest;
 let source: Project;
 let target: Project;
 let consumer: WorkflowPublicationOutboxConsumer;
@@ -234,6 +262,8 @@ let originalUseWorkflowPublicationService: boolean;
 beforeAll(async () => {
 	member = await createMember();
 	authMemberAgent = testServer.authAgentFor(member);
+	publisher = await createMember();
+	publisherAgent = testServer.authAgentFor(publisher);
 
 	const nodes: INodeTypeData = {
 		[RECORDING_TRIGGER_TYPE]: { type: recordingTrigger, sourcePath: '' },
@@ -432,8 +462,52 @@ function errorLogMessages(): string[] {
 	return vi.mocked(Container.get(Logger).error).mock.calls.map(([message]) => message);
 }
 
+function observeLifecycleHooks(): void {
+	vi.spyOn(Container.get(ExternalHooks), 'hasHook').mockReturnValue(true);
+}
+
+/** `publisher` publishes `versionId` through the API; the leader has not applied it yet. */
+async function requestPublishByPublisher(workflowId: string, versionId: string): Promise<void> {
+	await publisherAgent.post(`/workflows/${workflowId}/activate`).send({ versionId }).expect(200);
+}
+
+/** A workflow of the source project that `publisher` published through the API, applied by the leader. */
+async function publishedByPublisher(nodes: INode[]): Promise<WorkflowEntity> {
+	await linkUserToProject(publisher, source, 'project:admin');
+	const workflow = await createWorkflowWithHistory({ nodes }, source);
+	await requestPublishByPublisher(workflow.id, workflow.versionId);
+	await drain();
+	return workflow;
+}
+
+/** The `afterActivate` and `afterDeactivate` calls of the workflow, once every queued call ran. */
+async function lifecycleHookCalls(workflowId: string): Promise<LifecycleHookCall[]> {
+	await Container.get(PublicationLifecycleHooks).shutdown();
+	return vi.mocked(Container.get(ExternalHooks).run).mock.calls.flatMap(([hook, hookArgs]) => {
+		if (hook !== 'workflow.afterActivate' && hook !== 'workflow.afterDeactivate') return [];
+		const [workflow, , actor] = hookArgs as unknown as [
+			WorkflowEntity,
+			unknown,
+			{ id: string } | undefined,
+		];
+		if (workflow.id !== workflowId) return [];
+		const versionId =
+			hook === 'workflow.afterActivate' ? workflow.activeVersionId : workflow.versionId;
+		return [{ hook, versionId, actorId: actor?.id ?? null }];
+	});
+}
+
+async function makeRetryDue(workflowId: string): Promise<void> {
+	await retryStateRepository
+		.createQueryBuilder()
+		.update()
+		.set({ updatedAt: LONG_AGO })
+		.where({ workflowId })
+		.execute();
+}
+
 describe('PUT /workflows/:workflowId/transfer with the publication service', () => {
-	test('an allowed move writes one publish record and the main registers no trigger', async () => {
+	test('an allowed move writes one transfer record and the main registers no trigger', async () => {
 		const workflow = await armedWorkflowIn(source, [triggerNode('a')]);
 
 		await move(workflow.id).expect(200);
@@ -444,7 +518,7 @@ describe('PUT /workflows/:workflowId/transfer with the publication service', () 
 			drainRequests: vi.mocked(Container.get(WorkflowPublicationNotifier).requestDrain).mock.calls
 				.length,
 		}).toEqual({
-			records: [PENDING_PUBLISH(workflow.versionId)],
+			records: [PENDING_TRANSFER(workflow.versionId)],
 			events: [],
 			drainRequests: 1,
 		});
@@ -498,7 +572,7 @@ describe('PUT /workflows/:workflowId/transfer with the publication service', () 
 		}).toEqual({
 			atResponse: {
 				body: { unpublishReasons: [expect.objectContaining({ checkId: 'check-1' })] },
-				records: [PENDING_PUBLISH(UNPUBLISH_VERSION_SENTINEL)],
+				records: [PENDING_PUBLISH(workflow.versionId)],
 				webhookRows: 1,
 				removed: [],
 				deactivatedEvents: [
@@ -582,44 +656,45 @@ describe('PUT /workflows/:workflowId/transfer with the publication service', () 
 		}).toEqual({ status: 200, cacheDeleteLogged: true });
 	});
 
-	test.each([
-		[
-			'TriggerCredentialAccessError',
-			async (workflow: WorkflowEntity) => await addCredentialOnlyHeldBy(workflow.versionId, source),
-		],
-		[
-			'PublisherLookupError',
-			async () => {
-				vi.spyOn(
-					Container.get(WorkflowPublisherService),
-					'findPublisherUserIdForAccessCheck',
-				).mockRejectedValue(new Error('publishers are down'));
+	test('a trigger credential that the destination cannot use unpublishes the workflow after the commit', async () => {
+		const workflow = await armedWorkflowIn(source, [triggerNode('a')]);
+		await addCredentialOnlyHeldBy(workflow.versionId, source);
+
+		const response = await move(workflow.id).expect(200);
+		const atResponse = {
+			error: response.body.data?.error?.name,
+			deactivateHook: deactivateHookWorkflowIds(),
+			deactivatedBy: await deactivatedHistoryUserIds(workflow.id),
+		};
+		await drain();
+
+		expect({ atResponse, mapping: await mappingOf(workflow.id) }).toEqual({
+			atResponse: {
+				error: 'TriggerCredentialAccessError',
+				deactivateHook: [workflow.id],
+				deactivatedBy: [member.id],
 			},
-		],
-	])(
-		'a trigger credential check that fails with %s after the commit unpublishes the workflow',
-		async (errorName, failCheck) => {
-			const workflow = await armedWorkflowIn(source, [triggerNode('a')]);
-			await failCheck(workflow);
+			mapping: NO_MAPPING,
+		});
+	});
 
-			const response = await move(workflow.id).expect(200);
-			const atResponse = {
-				error: response.body.data?.error?.name,
-				deactivateHook: deactivateHookWorkflowIds(),
-				deactivatedBy: await deactivatedHistoryUserIds(workflow.id),
-			};
-			await drain();
+	test('a failed publisher lookup in the credential check after the commit is logged, and the workflow stays published', async () => {
+		const workflow = await armedWorkflowIn(source, [triggerNode('a')]);
+		vi.spyOn(
+			Container.get(WorkflowPublisherService),
+			'findPublisherUserIdForAccessCheck',
+		).mockRejectedValueOnce(new Error('publishers are down'));
 
-			expect({ atResponse, mapping: await mappingOf(workflow.id) }).toEqual({
-				atResponse: {
-					error: errorName,
-					deactivateHook: [workflow.id],
-					deactivatedBy: [member.id],
-				},
-				mapping: NO_MAPPING,
-			});
-		},
-	);
+		const response = await move(workflow.id).expect(200);
+
+		expect({
+			body: response.body,
+			activeVersionId: await activeVersionIdOf(workflow.id),
+			checkLogged: errorLogMessages().some((message) =>
+				message.includes(`Failed to check the credentials of workflow "${workflow.id}"`),
+			),
+		}).toEqual({ body: {}, activeVersionId: workflow.versionId, checkLogged: true });
+	});
 
 	test('a credential check that fails after another version is published leaves that version published', async () => {
 		const workflow = await armedWorkflowIn(source, [triggerNode('a')]);
@@ -630,7 +705,7 @@ describe('PUT /workflows/:workflowId/transfer with the publication service', () 
 			'checkTriggerCredentialAccess',
 		).mockImplementation(async () => {
 			await setActiveVersion(workflow.id, newVersionId);
-			throw new Error('check failed');
+			throw NO_CREDENTIAL_ACCESS;
 		});
 
 		const response = await move(workflow.id).expect(200);
@@ -652,7 +727,7 @@ describe('PUT /workflows/:workflowId/transfer with the publication service', () 
 				{ workflowId: workflow.id, role: 'workflow:owner' },
 				{ projectId: source.id },
 			);
-			throw new Error('check failed');
+			throw NO_CREDENTIAL_ACCESS;
 		});
 
 		await move(workflow.id).expect(200);
@@ -727,7 +802,10 @@ describe('PUT /workflows/:workflowId/transfer with the publication service', () 
 		await Container.get(WorkflowPublicationReconciler).reconcile('reconcile');
 
 		expect({ retryNoteAfterMove, delayAfterFailure, armed: armed(workflow.id) }).toEqual({
-			retryNoteAfterMove: null,
+			retryNoteAfterMove: expect.objectContaining({
+				retryDelaySeconds: FIRST_RETRY_DELAY_SECONDS,
+				fromUserRequest: true,
+			}),
 			delayAfterFailure: FIRST_RETRY_DELAY_SECONDS,
 			armed: ARMED_AS(target, ['node-a']),
 		});
@@ -807,13 +885,128 @@ describe('PUT /workflows/:workflowId/transfer with the publication service', () 
 		});
 	});
 
-	test('a move over a pending startup record sets the reason to publish and keeps its version', async () => {
+	test.each(['startup', 'reconcile'] as const)(
+		'a move over a pending %s record sets the reason to transfer and keeps its version',
+		async (reason) => {
+			const workflow = await armedWorkflowIn(source, [triggerNode('a')]);
+			await outboxRepository.enqueue(workflow.id, `${reason}-version`, reason);
+
+			await move(workflow.id).expect(200);
+
+			expect(await recordsOf(workflow.id)).toEqual([PENDING_TRANSFER(`${reason}-version`)]);
+		},
+	);
+
+	test('a move over a pending publish record keeps the reason publish and its version', async () => {
 		const workflow = await armedWorkflowIn(source, [triggerNode('a')]);
-		await outboxRepository.enqueue(workflow.id, 'startup-version', 'startup');
+		await outboxRepository.enqueue(workflow.id, 'pending-version', 'publish');
 
 		await move(workflow.id).expect(200);
 
-		expect(await recordsOf(workflow.id)).toEqual([PENDING_PUBLISH('startup-version')]);
+		expect(await recordsOf(workflow.id)).toEqual([PENDING_PUBLISH('pending-version')]);
+	});
+
+	test('an allowed move fires afterActivate only for the publish of the user', async () => {
+		observeLifecycleHooks();
+		const workflow = await publishedByPublisher([triggerNode('a')]);
+
+		await move(workflow.id).expect(200);
+		await drain();
+
+		expect(await lifecycleHookCalls(workflow.id)).toEqual([
+			AFTER_ACTIVATE(workflow.versionId, publisher),
+		]);
+	});
+
+	test('a refused move fires afterDeactivate once with the unpublished version and the mover', async () => {
+		observeLifecycleHooks();
+		const workflow = await publishedByPublisher([triggerNode('a')]);
+		refusePublishIn(target);
+
+		await move(workflow.id).expect(200);
+		await drain();
+
+		expect(await lifecycleHookCalls(workflow.id)).toEqual([
+			AFTER_ACTIVATE(workflow.versionId, publisher),
+			AFTER_DEACTIVATE(workflow.versionId, member),
+		]);
+	});
+
+	test('a move whose arm works on the retry fires afterActivate only for the publish of the user', async () => {
+		observeLifecycleHooks();
+		const workflow = await publishedByPublisher([triggerNode('a')]);
+		fixture.failuresLeft = TRIGGER_ACTIVATION_MAX_ATTEMPTS;
+
+		await move(workflow.id).expect(200);
+		await drain();
+		await makeRetryDue(workflow.id);
+		await Container.get(WorkflowPublicationReconciler).reconcile('reconcile');
+
+		expect({ armed: armed(workflow.id), hooks: await lifecycleHookCalls(workflow.id) }).toEqual({
+			armed: ARMED_AS(target, ['node-a']),
+			hooks: [AFTER_ACTIVATE(workflow.versionId, publisher)],
+		});
+	});
+
+	test('a move while a publish of the user is in progress fires afterActivate for each publish of the user', async () => {
+		observeLifecycleHooks();
+		const workflow = await publishedByPublisher([triggerNode('a')]);
+		const { versionId: secondVersionId } = await createWorkflowHistoryItem(workflow.id, {
+			nodes: [triggerNode('b')],
+		});
+		await requestPublishByPublisher(workflow.id, secondVersionId);
+		const inProgress = await outboxRepository.claimNextPendingRecord();
+
+		await move(workflow.id).expect(200);
+		await consumer.processRecord(inProgress!, abortSignal);
+		await drain();
+
+		expect(await lifecycleHookCalls(workflow.id)).toEqual([
+			AFTER_ACTIVATE(workflow.versionId, publisher),
+			AFTER_ACTIVATE(secondVersionId, publisher),
+		]);
+	});
+
+	test('a move after a failed publish of the user fires afterActivate once when the destination arms that version', async () => {
+		observeLifecycleHooks();
+		const workflow = await publishedByPublisher([triggerNode('a')]);
+		const { versionId: secondVersionId } = await createWorkflowHistoryItem(workflow.id, {
+			nodes: [triggerNode('b')],
+		});
+		fixture.failuresLeft = TRIGGER_ACTIVATION_MAX_ATTEMPTS;
+		await requestPublishByPublisher(workflow.id, secondVersionId);
+		await drain();
+
+		await move(workflow.id).expect(200);
+		await drain();
+
+		expect(await lifecycleHookCalls(workflow.id)).toEqual([
+			AFTER_ACTIVATE(workflow.versionId, publisher),
+			AFTER_ACTIVATE(secondVersionId, publisher),
+		]);
+	});
+
+	test('an owner change without a record after a failed publish of the user fires afterActivate once when the retry arms that version', async () => {
+		observeLifecycleHooks();
+		const workflow = await publishedByPublisher([triggerNode('a')]);
+		const { versionId: secondVersionId } = await createWorkflowHistoryItem(workflow.id, {
+			nodes: [triggerNode('b')],
+		});
+		fixture.failuresLeft = TRIGGER_ACTIVATION_MAX_ATTEMPTS;
+		await requestPublishByPublisher(workflow.id, secondVersionId);
+		await drain();
+
+		await Container.get(SharedWorkflowRepository).update(
+			{ workflowId: workflow.id, role: 'workflow:owner' },
+			{ projectId: target.id },
+		);
+		await makeRetryDue(workflow.id);
+		await Container.get(WorkflowPublicationReconciler).reconcile('reconcile');
+
+		expect(await lifecycleHookCalls(workflow.id)).toEqual([
+			AFTER_ACTIVATE(workflow.versionId, publisher),
+			AFTER_ACTIVATE(secondVersionId, publisher),
+		]);
 	});
 
 	test('a move to another folder in the same project writes no outbox record', async () => {
@@ -846,7 +1039,7 @@ describe('PUT /projects/:projectId/folders/:folderId/transfer with the publicati
 		expect({
 			published: await recordsOf(published.id),
 			unpublished: await recordsOf(unpublished.id),
-		}).toEqual({ published: [PENDING_PUBLISH(published.versionId)], unpublished: [] });
+		}).toEqual({ published: [PENDING_TRANSFER(published.versionId)], unpublished: [] });
 	});
 
 	test('a folder move with a refused workflow whose version is replaced before the move fails with a conflict and moves no workflow', async () => {
