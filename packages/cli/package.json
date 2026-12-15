@@ -1,6 +1,6 @@
 {
   "name": "n8n",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "private": true,
   "description": "n8n Workflow Automation Tool",
   "main": "dist/index",
@@ -139,7 +139,6 @@
     "@1password/connect": "1.4.2",
     "@ai-sdk/anthropic": "catalog:",
     "@ai-sdk/openai-compatible": "catalog:",
-    "@asteasolutions/zod-to-openapi": "catalog:",
     "@aws-sdk/client-secrets-manager": "3.808.0",
     "@azure/identity": "catalog:",
     "@azure/keyvault-secrets": "4.8.0",
@@ -316,7 +315,8 @@
     "yaml": "catalog:",
     "yargs-parser": "21.1.1",
     "zod": "catalog:",
-    "zod-to-json-schema": "catalog:"
+    "zod-to-json-schema": "catalog:",
+    "@asteasolutions/zod-to-openapi": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

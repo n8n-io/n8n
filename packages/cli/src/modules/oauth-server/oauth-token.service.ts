@@ -281,11 +281,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			throw new JWTVerificationError();
 		}
 
-		const accessTokenRecord = await this.accessTokenRepository.findOne({
-			where: { token },
-		});
-
-		if (!accessTokenRecord) {
+		if (!(await this.accessTokenRepository.isActive(token))) {
 			throw new AccessTokenNotFoundError();
 		}
 

@@ -2,6 +2,7 @@ import '../../openapi-extend';
 
 import { ExecutionStatusList } from 'n8n-workflow';
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { booleanFromString } from '../../schemas/boolean-from-string';
 import { Z } from '../../zod-class';
@@ -9,18 +10,15 @@ import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 
 export class ListExecutionsQueryDto extends Z.class({
 	includeData: booleanFromString
-		.optional()
-		.default('false')
+
+		.prefault('false')
 		.openapi({ description: "Whether or not to include the execution's detailed data" }),
-	ignoreDataSizeLimit: booleanFromString
-		.optional()
-		.default('false')
-		.openapi({
-			description:
-				'Whether to return the full execution data even if it exceeds the configured size limit ' +
-				'(EXECUTIONS_DATA_MAX_DISPLAY_SIZE). Oversized executions are otherwise returned without ' +
-				'their data.',
-		}),
+	ignoreDataSizeLimit: booleanFromString.prefault('false').openapi({
+		description:
+			'Whether to return the full execution data even if it exceeds the configured size limit ' +
+			'(EXECUTIONS_DATA_MAX_DISPLAY_SIZE). Oversized executions are otherwise returned without ' +
+			'their data.',
+	}),
 	redactExecutionData: booleanFromString.optional().openapi({
 		description:
 			'Whether to redact execution data. When `true`, execution output data is always redacted. ' +
@@ -38,11 +36,11 @@ export class ListExecutionsQueryDto extends Z.class({
 	projectId: z.string().optional().openapi({ example: 'VmwOO9HeTEj20kxM' }),
 	// `{ offset: true }` matches the legacy `format: date-time` check exactly: it accepts `Z` and a
 	// numeric offset, and rejects a value with no timezone.
-	startedAfter: z.string().datetime({ offset: true }).optional().openapi({
+	startedAfter: isoDateTime({ offset: true }).optional().openapi({
 		description: 'Only return executions that started after this time',
 		example: '2024-01-01T00:00:00.000Z',
 	}),
-	startedBefore: z.string().datetime({ offset: true }).optional().openapi({
+	startedBefore: isoDateTime({ offset: true }).optional().openapi({
 		description: 'Only return executions that started before this time',
 		example: '2024-12-31T23:59:59.999Z',
 	}),

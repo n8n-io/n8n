@@ -61,7 +61,8 @@ type PromotionGitPaths = {
 	trashFolder: string;
 };
 
-type GitOperation = {
+/** The repository, checkout and branch that one Git call works on. */
+export type GitOperation = {
 	remoteUrl: string;
 	credentials: PromotionGitCredentials;
 	paths: PromotionGitPaths;
@@ -1336,7 +1337,10 @@ function parseTreeEntries(output: string, directory: string): TreeEntry[] {
 		});
 }
 
-/** The package import limits, with the same messages as `DirectoryPackageReader`. */
+/**
+ * The package import limits, with the messages of `DirectoryPackageReader`. A message here also
+ * names the path, so a person can find the file to repair on the branch.
+ */
 function assertWithinLimits(entries: TreeEntry[], limits: TreeReadLimits) {
 	if (entries.length > limits.maxEntries) {
 		throw new BadRequestError('Package contains too many entries');
@@ -1344,7 +1348,9 @@ function assertWithinLimits(entries: TreeEntry[], limits: TreeReadLimits) {
 	let totalBytes = 0;
 	for (const { path: entryPath, size } of entries) {
 		if (entryPath.length > limits.maxPathLength) {
-			throw new BadRequestError('Package entry path exceeds the maximum allowed length');
+			throw new BadRequestError(
+				`Package entry path "${entryPath}" exceeds the maximum allowed length`,
+			);
 		}
 		if (size > limits.maxEntryBytes) {
 			throw new BadRequestError(
