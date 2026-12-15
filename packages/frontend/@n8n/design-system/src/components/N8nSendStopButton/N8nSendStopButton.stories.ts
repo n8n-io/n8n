@@ -29,6 +29,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: 'button' },
+				{ name: 'focus', action: 'focus', selector: 'button' },
+			],
+		},
+	},
 	render: (args) => ({
 		components: { N8nSendStopButton },
 		setup() {

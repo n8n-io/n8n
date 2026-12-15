@@ -97,6 +97,18 @@ const Template: NonNullable<Story['render']> = (args) => ({
 });
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{
+					name: 'hover',
+					action: 'hover',
+					selector: '[data-test-id="pagination-item"]:not([data-selected])',
+				},
+				{ name: 'focus', action: 'focus', selector: 'button:not(:disabled)' },
+			],
+		},
+	},
 	args: {
 		total: 100,
 		itemsPerPage: 10,

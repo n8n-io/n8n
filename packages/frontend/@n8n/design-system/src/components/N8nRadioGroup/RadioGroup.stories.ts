@@ -367,6 +367,14 @@ const RadioGroupLongLabelsDemo = defineComponent({
 });
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: '[role="radio"][data-state="unchecked"]' },
+				{ name: 'focus', action: 'focus', selector: '[role="radio"][data-state="checked"]' },
+			],
+		},
+	},
 	render: (args) => ({
 		components: { RadioGroupDefaultDemo },
 		setup() {

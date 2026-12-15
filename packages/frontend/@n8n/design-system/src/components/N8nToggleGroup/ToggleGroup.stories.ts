@@ -47,6 +47,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: 'button[data-state="off"]' },
+				{ name: 'focus', action: 'focus', selector: 'button[data-state="on"]' },
+			],
+		},
+	},
 	render: (args) => ({
 		components: { N8nToggleGroup, N8nToggle },
 		setup() {

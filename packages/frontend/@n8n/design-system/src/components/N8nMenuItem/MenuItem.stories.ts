@@ -38,6 +38,11 @@ const baseItem: IMenuItem = {
 };
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [{ name: 'hover', action: 'hover', selector: '[role="menuitem"]' }],
+		},
+	},
 	render: (args) => ({
 		components: { N8nMenuItem },
 		setup() {

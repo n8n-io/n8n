@@ -114,6 +114,8 @@ InitiallyOpen.args = {
 	...Default.args,
 	open: true,
 };
+// The popover teleports to `body`, so the screenshot is of the full viewport.
+InitiallyOpen.parameters = { visual: { target: 'viewport' } };
 
 export const WithoutMoreInfoLinks = Template.bind({});
 WithoutMoreInfoLinks.args = {

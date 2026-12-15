@@ -28,6 +28,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: '[role="switch"]' },
+				{ name: 'focus', action: 'focus', selector: '[role="switch"]' },
+			],
+		},
+	},
 	render: (args) => ({
 		components: { Switch },
 		setup() {

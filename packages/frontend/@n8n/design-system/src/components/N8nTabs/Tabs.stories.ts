@@ -93,6 +93,11 @@ Default.args = {
 	justified: false,
 	showBorder: false,
 };
+Default.parameters = {
+	visual: {
+		states: [{ name: 'hover', action: 'hover', selector: '[role="tab"][data-state="inactive"]' }],
+	},
+};
 
 export const WithTrailingCounters: StoryFn = () => ({
 	components: { N8nCount, N8nTabs },

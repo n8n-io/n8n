@@ -118,6 +118,11 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [{ name: 'focus', action: 'focus', selector: '[contenteditable="true"]' }],
+		},
+	},
 	args: {
 		modelValue: agentInstructionsMarkdown,
 		variant: 'contained',
