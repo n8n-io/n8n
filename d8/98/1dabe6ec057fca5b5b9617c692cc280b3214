@@ -1,0 +1,21 @@
+packages/frontend/editor-ui/src/app/views/WorkflowsView.test.ts
+  s_2e7d27beca00a5::t_64d88f3c0fc958 171,613
+packages/frontend/editor-ui/src/app/views/WorkflowsView.vue
+  s_2e7d27beca00a5::t_754b311370e612 625
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d8981dabe6ec057fca5b5b9617c692cc280b3214",
+  "prompts": {},
+  "sessions": {
+    "s_2e7d27beca00a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6981808f-8497-472d-87c1-489c34c37ab4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
