@@ -143,6 +143,9 @@ type ExternalHooksMap = {
 	 * Runs after the publication was applied, fully or partially, so the version
 	 * runs on the leader. Needs the workflow publication service, and runs on the
 	 * leader main. A failure is logged and does not change the publication status.
+	 * A partial publication gives the same payload as a full one: the hook does
+	 * not tell which triggers failed. The workflow stays published, and n8n
+	 * retries the failed triggers without firing the hook again.
 	 * See `PublicationLifecycleHooks` for when it fires, including a retry that
 	 * applies a failed publish.
 	 */
