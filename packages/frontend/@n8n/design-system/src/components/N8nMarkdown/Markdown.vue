@@ -8,7 +8,7 @@ import { computed, ref } from 'vue';
 import xss, { whiteList } from 'xss';
 
 import { markdownYoutubeEmbed, YOUTUBE_EMBED_SRC_REGEX, type YoutubeEmbedConfig } from './youtube';
-import { toggleCheckbox, serializeAttr } from '../../utils/markdown';
+import { toggleCheckbox, serializeAttr, addMultiBreakSpacers } from '../../utils/markdown';
 import N8nLoading from '../N8nLoading';
 
 interface IImage {
@@ -99,10 +99,7 @@ const htmlContent = computed(() => {
 	const fileIdRegex = new RegExp('fileId:([0-9]+)');
 	let contentToRender = props.content;
 	if (props.withMultiBreaks) {
-		contentToRender = contentToRender.replace(/\n{3,}/g, (match) => {
-			// Keep \n\n for the paragraph break, add &nbsp;\n for each extra blank line
-			return '\n\n' + '&nbsp;\n'.repeat(match.length - 2);
-		});
+		contentToRender = addMultiBreakSpacers(contentToRender);
 	}
 	const html = md.render(contentToRender);
 
