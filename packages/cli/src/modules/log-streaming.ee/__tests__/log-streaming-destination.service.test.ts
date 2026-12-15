@@ -377,7 +377,7 @@ describe('LogStreamingDestinationService', () => {
 			eventDestinationsRepository.deleteById.mockResolvedValue();
 			publisher.publishCommand.mockResolvedValue();
 
-			await service.addDestination(destination);
+			await service.addDestination(destination, false);
 			await service.removeDestination('webhook-1');
 
 			expect(destination.close).toHaveBeenCalled();
