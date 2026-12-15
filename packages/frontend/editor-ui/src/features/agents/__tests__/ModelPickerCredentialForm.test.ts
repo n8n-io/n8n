@@ -6,7 +6,7 @@ import { ref } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
-import ModelPickerCredentialForm from '../components/model-picker/ModelPickerCredentialForm.vue';
+import ModelPickerCredentialForm from '@/features/agents/components/model-picker/ModelPickerCredentialForm.vue';
 
 const mockForm = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 

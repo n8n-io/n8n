@@ -17,7 +17,7 @@ import { AI_GATEWAY_MANAGED_TAG, type AgentCatalogModel } from '@n8n/api-types';
 configure({ testIdAttribute: 'data-testid' });
 
 // The real form brings the credential editor. This one saves at once.
-vi.mock('../components/model-picker/ModelPickerCredentialForm.vue', async () => {
+vi.mock('@/features/agents/components/model-picker/ModelPickerCredentialForm.vue', async () => {
 	const { defineComponent, h } = await import('vue');
 	return {
 		// The picker loads the form with defineAsyncComponent, which reads `default` of an ES module.
