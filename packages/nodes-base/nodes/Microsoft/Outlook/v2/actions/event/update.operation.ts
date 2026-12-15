@@ -260,12 +260,11 @@ export async function execute(this: IExecuteFunctions, index: number) {
 				{ itemIndex: index },
 			);
 		}
-		// Before version 2.2, the node ignored the End of an all-day event. Start as End gives Start + 1 day.
 		({ start: startDateTime, end: endDateTime } = prepareAllDayRange(
 			this.getNode(),
 			index,
 			startDateTime,
-			this.getNode().typeVersion >= 2.2 ? endDateTime : startDateTime,
+			endDateTime,
 			timeZone,
 		));
 	}

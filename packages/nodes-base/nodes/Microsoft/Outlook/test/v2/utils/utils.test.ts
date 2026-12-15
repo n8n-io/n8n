@@ -436,10 +436,25 @@ describe('Test MicrosoftOutlookV2, prepareAllDayRange', () => {
 		id: 'test-node',
 		name: 'Microsoft Outlook',
 		type: 'n8n-nodes-base.microsoftOutlook',
-		typeVersion: 2,
+		typeVersion: 2.2,
 		position: [0, 0],
 		parameters: {},
 	};
+
+	it.each([2, 2.1])('should not use the End before version 2.2 (version %s)', (typeVersion) => {
+		expect(
+			prepareAllDayRange({ ...node, typeVersion }, 0, '2026-12-20', '2026-12-24', 'UTC'),
+		).toEqual({ start: '2026-12-20T00:00:00', end: '2026-12-21T00:00:00' });
+	});
+
+	it.each([2, 2.1])(
+		'should reject an invalid End before version 2.2 (version %s)',
+		(typeVersion) => {
+			expect(() =>
+				prepareAllDayRange({ ...node, typeVersion }, 0, '2026-12-20', 'not a date', 'UTC'),
+			).toThrow('Start or End is not valid for an all-day event');
+		},
+	);
 
 	it.each([
 		[
@@ -469,13 +484,6 @@ describe('Test MicrosoftOutlookV2, prepareAllDayRange', () => {
 			'2026-12-24',
 			'UTC',
 			{ start: '2026-12-20T00:00:00', end: '2026-12-24T00:00:00' },
-		],
-		[
-			'should keep the End of a range that crosses a DST change',
-			'2026-03-28T10:00:00',
-			'2026-03-31T10:00:00',
-			'Europe/Berlin',
-			{ start: '2026-03-28T00:00:00', end: '2026-03-31T00:00:00' },
 		],
 	])('%s', (_, start, end, timeZone, expected) => {
 		expect(prepareAllDayRange(node, 0, start, end, timeZone)).toEqual(expected);

@@ -1,9 +1,16 @@
 import { mockDeep } from 'vitest-mock-extended';
-import type { IDataObject, IExecuteFunctions, INode } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import type { IDataObject, IExecuteFunctions, INode, INodeProperties } from 'n8n-workflow';
+import { NodeHelpers, NodeOperationError } from 'n8n-workflow';
 
-import { execute as create } from '../../../../v2/actions/event/create.operation';
-import { execute as update } from '../../../../v2/actions/event/update.operation';
+import {
+	description as createDescription,
+	execute as create,
+} from '../../../../v2/actions/event/create.operation';
+import {
+	description as updateDescription,
+	execute as update,
+} from '../../../../v2/actions/event/update.operation';
+import { allDayEndDescription } from '../../../../v2/descriptions';
 
 const node: INode = {
 	id: 'test-node',
@@ -247,4 +254,41 @@ describe('Microsoft Outlook V2 - event:update', () => {
 			expectRequest(mockExecuteFunctions, 'PATCH', { subject: 'Sync', ...sent });
 		},
 	);
+});
+
+describe('Microsoft Outlook V2 - event End field', () => {
+	const shown = (properties: INodeProperties[], name: string, typeVersion: number) =>
+		properties
+			.filter(
+				(property) =>
+					property.name === name &&
+					NodeHelpers.displayParameter(
+						{ resource: 'event', operation: 'create' },
+						property,
+						{ typeVersion },
+						null,
+					),
+			)
+			.map((property) => property.description);
+
+	it.each([
+		[2, undefined],
+		[2.1, undefined],
+		[2.2, allDayEndDescription],
+	])('should show one End field in version %s', (typeVersion, description) => {
+		const updateFields = updateDescription.find((property) => property.name === 'additionalFields')
+			?.options as INodeProperties[];
+
+		expect(shown(createDescription, 'endDateTime', typeVersion)).toEqual([description]);
+		expect(shown(updateFields, 'end', typeVersion)).toEqual([description]);
+	});
+
+	it('should have no End default in version 2.2', () => {
+		const end = createDescription.find(
+			(property) =>
+				property.name === 'endDateTime' && property.description === allDayEndDescription,
+		);
+
+		expect(end?.default).toBe('');
+	});
 });

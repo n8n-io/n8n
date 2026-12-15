@@ -44,6 +44,9 @@ export const properties: INodeProperties[] = [
 	},
 	{
 		...endDateTimeProperty,
+		// No default. A default is fixed when the server starts, so an End that the user does not
+		// set changes after each restart.
+		default: '',
 		description: allDayEndDescription,
 		displayOptions: { show: { '@version': [{ _cnd: { gte: 2.2 } }] } },
 	},
@@ -271,12 +274,11 @@ export async function execute(this: IExecuteFunctions, index: number) {
 	let endDateTime = this.getNodeParameter('endDateTime', index) as string;
 
 	if (additionalFields.isAllDay) {
-		// Before version 2.2, the node ignored the End of an all-day event. Start as End gives Start + 1 day.
 		({ start: startDateTime, end: endDateTime } = prepareAllDayRange(
 			this.getNode(),
 			index,
 			startDateTime,
-			this.getNode().typeVersion >= 2.2 ? endDateTime : startDateTime,
+			endDateTime,
 			timeZone,
 		));
 	}
