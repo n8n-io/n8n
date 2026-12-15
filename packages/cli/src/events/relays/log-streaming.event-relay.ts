@@ -299,6 +299,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'assistant-thread-created': (event) => this.assistantThreadCreated(event),
 			'assistant-thread-deleted': (event) => this.assistantThreadDeleted(event),
 			'assistant-message-sent': (event) => this.assistantMessageSent(event),
+			'assistant-tokens-used': (event) => this.assistantTokensUsed(event),
 			'assistant-mcp-connection-created': (event) => this.assistantMcpConnectionCreated(event),
 			'assistant-mcp-connection-deleted': (event) => this.assistantMcpConnectionDeleted(event),
 			'assistant-mcp-connection-updated': (event) => this.assistantMcpConnectionUpdated(event),
@@ -2599,6 +2600,31 @@ export class LogStreamingEventRelay extends EventRelay {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.assistant.message.sent',
 			payload: { ...user, threadId, runId, projectId },
+		});
+	}
+
+	private assistantTokensUsed({
+		userId,
+		threadId,
+		projectId,
+		model,
+		inputTokens,
+		outputTokens,
+		cacheReadTokens,
+		cacheWriteTokens,
+	}: RelayEventMap['assistant-tokens-used']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.assistant.tokens.used',
+			payload: {
+				userId,
+				threadId,
+				projectId,
+				model,
+				inputTokens,
+				outputTokens,
+				cacheReadTokens,
+				cacheWriteTokens,
+			},
 		});
 	}
 

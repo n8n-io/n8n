@@ -4926,6 +4926,26 @@ describe('LogStreamingEventRelay', () => {
 			});
 		});
 
+		it('logs only the Assistant usage counts, model and IDs for a thread without a project', () => {
+			const usage = {
+				userId: 'user-1',
+				threadId: 'thread-1',
+				projectId: null,
+				model: 'model-a',
+				inputTokens: 17,
+				outputTokens: 2,
+				cacheReadTokens: 4,
+				cacheWriteTokens: 3,
+			};
+			const event = { ...usage, message: 'secret prompt text' };
+			eventService.emit('assistant-tokens-used', event);
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.assistant.tokens.used',
+				payload: usage,
+			});
+		});
+
 		it('should log a message without its text', () => {
 			const event = {
 				user,

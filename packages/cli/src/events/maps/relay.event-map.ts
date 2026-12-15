@@ -2192,6 +2192,18 @@ export type RelayEventMap = ModuleEventMap & {
 		projectId: string | null;
 	};
 
+	/** One usage item per model and price bucket. Input includes cache reads and writes. */
+	'assistant-tokens-used': {
+		userId: string;
+		threadId: string;
+		projectId: string | null;
+		model: string;
+		inputTokens: number;
+		outputTokens: number;
+		cacheReadTokens: number;
+		cacheWriteTokens: number;
+	};
+
 	'assistant-mcp-connection-created': {
 		user: UserLike;
 		connectionId: string;

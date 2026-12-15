@@ -233,6 +233,7 @@ export const eventNamesAudit = [
 	'n8n.audit.assistant.thread.created',
 	'n8n.audit.assistant.thread.deleted',
 	'n8n.audit.assistant.message.sent',
+	'n8n.audit.assistant.tokens.used',
 	'n8n.audit.assistant.mcp-connection.created',
 	'n8n.audit.assistant.mcp-connection.deleted',
 	'n8n.audit.assistant.mcp-connection.updated',

@@ -8,6 +8,7 @@ import type {
 	InstanceAiAutoApprovalDecider,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { InstanceAiConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
@@ -16,10 +17,7 @@ import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { DateTime } from 'luxon';
 
 import type { AssistantUsageEventType } from './database/assistant-usage-event.entity';
-import {
-	AssistantUsageRepository,
-	type NewAssistantTokenUsage,
-} from './database/assistant-usage.repository';
+import { AssistantUsageRepository } from './database/assistant-usage.repository';
 
 /** The user, the thread and the working project of the thread that a record belongs to. */
 export type AssistantUsageScope = { userId: string; threadId: string; projectId: string | null };
@@ -42,10 +40,7 @@ const MAX_MODEL_LENGTH = 128;
  * One row for each usage item. A report has one item for each model and price
  * bucket, so a model can have two rows. Items without tokens are dropped.
  */
-function toTokenRows(
-	scope: AssistantUsageScope,
-	usage: BuilderUsageItem[],
-): NewAssistantTokenUsage[] {
+function toTokenRows(scope: AssistantUsageScope, usage: BuilderUsageItem[]) {
 	return usage
 		.map((item) => ({
 			...scope,
@@ -72,6 +67,7 @@ export class AssistantUsageService {
 		private readonly logger: Logger,
 		private readonly repository: AssistantUsageRepository,
 		private readonly config: InstanceAiConfig,
+		private readonly eventService: EventService,
 	) {
 		this.logger = this.logger.scoped('instance-ai');
 	}
@@ -96,7 +92,14 @@ export class AssistantUsageService {
 	/** Records the tokens of model calls of the Assistant: turns, background calls and helper calls. */
 	async recordTokens(scope: AssistantUsageScope, usage: BuilderUsageItem[]): Promise<void> {
 		await this.bestEffort(scope.threadId, 'tokens-used', async () => {
-			await this.repository.addTokenUsage(toTokenRows(scope, usage), {});
+			const rows = toTokenRows(scope, usage);
+			try {
+				for (const row of rows) {
+					this.eventService.emit('assistant-tokens-used', row);
+				}
+			} finally {
+				await this.repository.addTokenUsage(rows, {});
+			}
 		});
 	}
 

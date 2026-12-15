@@ -1,4 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
+import type { EventService } from '@n8n/backend-services';
 import type { InstanceAiConfig } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 
@@ -11,12 +12,14 @@ function setup(config: Partial<InstanceAiConfig> = {}) {
 	const logger = mock<Logger>();
 	logger.scoped.mockReturnValue(logger);
 	const repository = mock<AssistantUsageRepository>();
+	const eventService = mock<EventService>();
 	const service = new AssistantUsageService(
 		logger,
 		repository,
 		mock<InstanceAiConfig>({ usageMaxAgeDays: 365, ...config }),
+		eventService,
 	);
-	return { logger, repository, service };
+	return { logger, repository, service, eventService };
 }
 
 describe('AssistantUsageService', () => {
@@ -171,6 +174,35 @@ describe('AssistantUsageService', () => {
 				],
 				{},
 			);
+		});
+
+		it('reports each nonempty usage item even when storage fails', async () => {
+			const { repository, service, eventService } = setup();
+			repository.addTokenUsage.mockRejectedValue(new Error('db down'));
+
+			await service.recordTokens(scope, [
+				{ ...tokens('model-a', 10, 2, 4), cacheWrite: 3 },
+				tokens('model-b', 0, 0),
+				tokens('model-a', 5, 1),
+			]);
+
+			expect(eventService.emit).toHaveBeenCalledTimes(2);
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-tokens-used', {
+				...scope,
+				model: 'model-a',
+				inputTokens: 17,
+				outputTokens: 2,
+				cacheReadTokens: 4,
+				cacheWriteTokens: 3,
+			});
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-tokens-used', {
+				...scope,
+				model: 'model-a',
+				inputTokens: 5,
+				outputTokens: 1,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+			});
 		});
 
 		it('drops an item without tokens', async () => {
