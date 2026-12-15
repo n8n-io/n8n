@@ -141,9 +141,6 @@ watch(
 	{ immediate: true },
 );
 
-// The audience can change while the dialog is open, for example when a policy reload ends. So the
-// lookup also starts when the audience changes to instance, and a lookup in flight stops counting
-// when the audience changes back to project or the dialog closes.
 watch(
 	() => open.value && audience !== 'project',
 	async (needsInstanceAdmins) => {

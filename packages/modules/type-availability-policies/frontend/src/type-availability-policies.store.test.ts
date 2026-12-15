@@ -327,11 +327,27 @@ describe('useTypeAvailabilityPoliciesStore', () => {
 			await store.fetchForProject('project-a');
 			await store.reload();
 
+			expect(mocks.fetchAvailableTypes).toHaveBeenCalledTimes(2);
+			expect(errorSpy).toHaveBeenCalledTimes(1);
 			expect(store.policyProject).toEqual(TEAM_PROJECT);
 			expect(store.getNodeTypeAvailability(RESTRICTED)).toMatchObject({
 				available: false,
 				scope: 'project',
 			});
+		});
+
+		it('keeps the loaded project when a reload cannot read it', async () => {
+			mocks.fetchAvailableTypes.mockResolvedValue(PROJECT_A_RESPONSE);
+			mocks.getProject
+				.mockResolvedValueOnce(TEAM_PROJECT)
+				.mockRejectedValueOnce(new Error('endpoint failure'));
+			const store = useTypeAvailabilityPoliciesStore();
+
+			await store.fetchForProject('project-a');
+			await store.reload();
+
+			expect(mocks.getProject).toHaveBeenCalledTimes(2);
+			expect(store.policyProject).toEqual(TEAM_PROJECT);
 		});
 
 		it('retries after a failed request', async () => {

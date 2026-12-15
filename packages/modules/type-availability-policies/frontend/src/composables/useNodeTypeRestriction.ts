@@ -11,7 +11,7 @@ import {
 	HTTP_REQUEST_NODE_TYPE,
 	isCredentialOnlyNodeType,
 } from 'n8n-workflow';
-import { computed, toValue, watch, type MaybeRefOrGetter } from 'vue';
+import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 
 import {
 	isRestrictionScope,
@@ -312,27 +312,8 @@ function useTypeRestriction<T extends TypeRestriction>(
 	return { restriction, isRestricted: computed(() => restriction.value !== null) };
 }
 
-/**
- * Pass `refresh` from a surface that must not show a cached answer: the policies of the loaded
- * project are fetched again each time a node type appears after none, for example when the NDV
- * opens. A load that is still in flight is already current, so it is not replaced.
- */
-export function useNodeTypeRestriction(
-	nodeType: MaybeRefOrGetter<string | null | undefined>,
-	{ refresh = false }: { refresh?: boolean } = {},
-) {
+export function useNodeTypeRestriction(nodeType: MaybeRefOrGetter<string | null | undefined>) {
 	const { restriction, isRestricted } = useTypeRestriction(nodeType, getNodeTypeRestriction);
-
-	if (refresh) {
-		const store = useTypeAvailabilityPoliciesStore();
-		watch(
-			() => !!toValue(nodeType),
-			(hasType) => {
-				if (hasType && !store.isLoading) void store.reload();
-			},
-			{ immediate: true },
-		);
-	}
 
 	return { restriction, isRestricted, restrictionScope: computed(() => restriction.value?.scope) };
 }

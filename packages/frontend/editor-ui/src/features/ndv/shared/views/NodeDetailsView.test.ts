@@ -384,6 +384,32 @@ describe('NodeDetailsView', () => {
 			expect(reload).toHaveBeenCalledTimes(1);
 		});
 
+		test('reloads the policies when it switches to a node of another type', async () => {
+			const reload = vi
+				.spyOn(useTypeAvailabilityPoliciesStore(), 'reload')
+				.mockResolvedValue(undefined);
+			const { getByTestId } = renderComponent({ activeNodeName: 'Set', stubs });
+			await waitFor(() => expect(getByTestId('ndv')).toBeInTheDocument());
+
+			useNDVStore(createWorkflowDocumentId(workflowId)).setActiveNodeName(
+				manualTriggerNode.name,
+				'other',
+			);
+
+			await waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+		});
+
+		test('does not replace a policy load that is still in flight', async () => {
+			const policiesStore = useTypeAvailabilityPoliciesStore();
+			policiesStore.isLoading = true;
+			const reload = vi.spyOn(policiesStore, 'reload').mockResolvedValue(undefined);
+
+			const { getByTestId } = renderComponent({ activeNodeName: 'Set', stubs });
+
+			await waitFor(() => expect(getByTestId('ndv')).toBeInTheDocument());
+			expect(reload).not.toHaveBeenCalled();
+		});
+
 		test('makes the output panel read-only', async () => {
 			const { getByTestId } = renderComponent({ activeNodeName: 'Set', stubs });
 
