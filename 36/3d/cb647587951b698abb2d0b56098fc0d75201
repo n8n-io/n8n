@@ -1,0 +1,14 @@
+packages/cli/src/modules/agents/__tests__/agents.controller.test.ts
+  h_f8b427917eda26 8,74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "363dcb647587951b698abb2d0b56098fc0d75201",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
