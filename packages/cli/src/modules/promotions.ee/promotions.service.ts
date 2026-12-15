@@ -16,7 +16,7 @@ import {
 	type PromotionDirection,
 	type PromotionMissingDependency,
 	type PromotionMissingProjectListPublicDto,
-	type PromotionPackageProjectListPublicDto,
+	type PromotionApplyPackageProjectListPublicDto,
 	type PromotionPreviewCheck,
 	type PromotionPreview,
 	type PromotionPromoteCheck,
@@ -1589,7 +1589,9 @@ export class PromotionsService {
 		return { environmentId, git: read.git, data };
 	}
 
-	async listPackageProjects(environmentId: string): Promise<PromotionPackageProjectListPublicDto> {
+	async listPackageProjects(
+		environmentId: string,
+	): Promise<PromotionApplyPackageProjectListPublicDto> {
 		const resolve = async () => await this.resolver.resolveForEnvironment(environmentId, 'apply');
 		const resolved = await resolve();
 		const read = await this.readRepositoryProjects(

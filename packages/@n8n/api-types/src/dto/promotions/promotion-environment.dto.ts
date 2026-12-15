@@ -269,7 +269,7 @@ export class PromotionMissingProjectListPublicDto extends Z.class({
 	data: z.array(promotionMissingProjectSchema),
 }) {}
 
-export class PromotionPackageProjectListPublicDto extends Z.class({
+export class PromotionApplyPackageProjectListPublicDto extends Z.class({
 	environmentId: n8nIdSchema,
 	git: promotionGitResultSchema.nullable(),
 	data: z.array(promotionMissingProjectSchema.extend({ missing: z.boolean() })),

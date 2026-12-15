@@ -5,7 +5,7 @@ import {
 	fetchPromoteCheck,
 	fetchPromotionRepositories,
 	fetchPromotionBranches,
-	fetchPromotionPackageProjects,
+	fetchPromotionApplyPackageProjects,
 	linkProjectToPromotionEnvironment,
 } from './promotionsSettings.api';
 import { blocked } from './__tests__/bindings.fixtures';
@@ -93,11 +93,11 @@ it('lists the package projects through the public API with an encoded ID', async
 	const context = { baseUrl: '/custom/api/v2' };
 	vi.mocked(makePublicApiRequest).mockResolvedValue(result);
 
-	expect(await fetchPromotionPackageProjects(context, 'environment/one')).toBe(result);
+	expect(await fetchPromotionApplyPackageProjects(context, 'environment/one')).toBe(result);
 	expect(makePublicApiRequest).toHaveBeenLastCalledWith(
 		context,
 		'GET',
-		'/promotions/environments/environment%2Fone/package-projects',
+		'/promotions/environments/environment%2Fone/apply/package-projects',
 	);
 });
 

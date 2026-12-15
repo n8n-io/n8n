@@ -200,7 +200,7 @@ export const overrides = {
 	getPromotionEnvironment: { exclude: 'Not reviewed yet' },
 	getPromotionEnvironmentMissingProjects: { exclude: 'Not reviewed yet' },
 	getPromotionEnvironmentProjects: { exclude: 'Not reviewed yet' },
-	getPromotionEnvironmentPackageProjects: { exclude: 'Not reviewed yet' },
+	getPromotionEnvironmentApplyPackageProjects: { exclude: 'Not reviewed yet' },
 	getPromotionEnvironments: { exclude: 'Not reviewed yet' },
 	getPromotionProvider: { exclude: 'Not reviewed yet' },
 	getPromotionProviderRepositories: { exclude: 'Not reviewed yet' },

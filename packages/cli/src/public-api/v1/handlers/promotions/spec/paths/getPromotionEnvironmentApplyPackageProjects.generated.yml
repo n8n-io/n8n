@@ -1,4 +1,4 @@
-operationId: getPromotionEnvironmentPackageProjects
+operationId: getPromotionEnvironmentApplyPackageProjects
 tags:
   - Promotions
 summary: 'Beta: List the team projects in the package of an Apply environment'

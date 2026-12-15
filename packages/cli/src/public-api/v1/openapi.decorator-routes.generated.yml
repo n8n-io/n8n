@@ -401,9 +401,9 @@ paths:
   /promotions/environments/{promotionEnvironmentId}/missing-projects:
     get:
       $ref: ./handlers/promotions/spec/paths/getPromotionEnvironmentMissingProjects.generated.yml
-  /promotions/environments/{promotionEnvironmentId}/package-projects:
+  /promotions/environments/{promotionEnvironmentId}/apply/package-projects:
     get:
-      $ref: ./handlers/promotions/spec/paths/getPromotionEnvironmentPackageProjects.generated.yml
+      $ref: ./handlers/promotions/spec/paths/getPromotionEnvironmentApplyPackageProjects.generated.yml
   /promotions/environments/{promotionEnvironmentId}/projects/{projectId}:
     post:
       $ref: ./handlers/promotions/spec/paths/addProjectToPromotionEnvironment.generated.yml

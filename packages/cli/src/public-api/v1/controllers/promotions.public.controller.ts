@@ -22,7 +22,7 @@ import {
 	PromotionEnvironmentProjectPublicDto,
 	PromotionEnvironmentPublicDto,
 	PromotionMissingProjectListPublicDto,
-	PromotionPackageProjectListPublicDto,
+	PromotionApplyPackageProjectListPublicDto,
 	PromotionInstanceApplyPreviewDto,
 	PromotionPreviewDto,
 	PromotionPromoteCheckDto,
@@ -547,7 +547,7 @@ export class PromotionsPublicController {
 		return await (await this.promotionsService()).listMissingProjects(promotionEnvironmentId);
 	}
 
-	@Get('/environments/:promotionEnvironmentId/package-projects')
+	@Get('/environments/:promotionEnvironmentId/apply/package-projects')
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:readEnvironments')
 	@GlobalScope('promotions:readEnvironments')
@@ -557,17 +557,17 @@ export class PromotionsPublicController {
 			'Reads the package at the Apply branch tip and returns its team projects. `missing` is true when no project on this instance has the ID of the project. A project Apply environment can link a project only when its package holds exactly one project. Link it with `POST /promotions/environments/{promotionEnvironmentId}/projects/{projectId}`. When `missing` is true, create the project with `POST /projects` first. `git` is null when the branch has no package yet. Requires an Apply environment.',
 	)
 	@ApiTags(tags)
-	@ApiResponse(200, PromotionPackageProjectListPublicDto)
+	@ApiResponse(200, PromotionApplyPackageProjectListPublicDto)
 	@ApiErrorResponse(400)
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(423)
 	@ApiErrorResponse(503)
-	async getPromotionEnvironmentPackageProjects(
+	async getPromotionEnvironmentApplyPackageProjects(
 		_req: AuthenticatedRequest,
 		_res: Response,
 		@Param('promotionEnvironmentId', promotionEnvironmentIdParamSchema)
 		promotionEnvironmentId: string,
-	): Promise<PromotionPackageProjectListPublicDto> {
+	): Promise<PromotionApplyPackageProjectListPublicDto> {
 		return await (await this.promotionsService()).listPackageProjects(promotionEnvironmentId);
 	}
 

@@ -3,7 +3,7 @@ import {
 	promotionDirectionSchema,
 	type PromotionDirection,
 	type PromotionMissingProject,
-	type PromotionPackageProjectListPublicDto,
+	type PromotionApplyPackageProjectListPublicDto,
 } from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useToast } from '@n8n/composables/useToast';
@@ -40,7 +40,7 @@ import {
 } from '../promotions.constants';
 import {
 	fetchPromotionEnvironments,
-	fetchPromotionPackageProjects,
+	fetchPromotionApplyPackageProjects,
 	linkProjectToPromotionEnvironment,
 	type PromotionEnvironmentSummary,
 } from '../promotionsSettings.api';
@@ -156,9 +156,9 @@ async function openLinkDialog(environment: PromotionEnvironmentSummary) {
 	if (applyLinkingId.value !== undefined) return;
 	linkTrigger = document.activeElement;
 	applyLinkingId.value = environment.id;
-	let projects: PromotionPackageProjectListPublicDto['data'];
+	let projects: PromotionApplyPackageProjectListPublicDto['data'];
 	try {
-		({ data: projects } = await fetchPromotionPackageProjects(
+		({ data: projects } = await fetchPromotionApplyPackageProjects(
 			rootStore.publicApiContext,
 			environment.id,
 		));

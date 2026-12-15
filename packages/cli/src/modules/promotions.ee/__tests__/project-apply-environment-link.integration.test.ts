@@ -93,7 +93,7 @@ const agent = () => server.publicApiAgentFor(owner);
 const link = async (environmentId: string, projectId: string) =>
 	await agent().post(`/promotions/environments/${environmentId}/projects/${projectId}`);
 const packageProjects = async (environmentId: string) =>
-	await agent().get(`/promotions/environments/${environmentId}/package-projects`);
+	await agent().get(`/promotions/environments/${environmentId}/apply/package-projects`);
 
 async function newRemote(name: string) {
 	return await copyGitRemote(seedRoot, path.join(remoteRoot, name));
