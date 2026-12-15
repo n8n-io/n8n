@@ -1739,6 +1739,8 @@ export type RelayEventMap = ModuleEventMap & {
 	'service-account-credential-created': ServiceAccountLifecycleEvent & {
 		credentialId: string;
 		credentialName: string;
+		/** True when the admin gave the credential an expiry date. */
+		hasExpiry: boolean;
 	};
 
 	/** An admin revoked a credential of a service account. */
