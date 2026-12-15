@@ -21,7 +21,7 @@ function graphOf({ selectableCredentials = false } = {}) {
 		),
 	};
 	const graph = buildSelectionGraph(withCredentials, 'promote');
-	const tree = buildPreviewTree(withCredentials, { shared: 'Shared', group: (id) => id });
+	const tree = buildPreviewTree(withCredentials, { shared: 'Shared' });
 	const members = (id: string) =>
 		flattenPreviewTree(tree).find(({ item }) => item.id === id)?.item.memberKeys ?? [];
 	// The workflows of the project, as the project heading toggles them with its dependencies.
@@ -50,10 +50,10 @@ describe('promotion preview groups', () => {
 		});
 
 		it('should count a dependency that a selected workflow needs, although the group is read-only', () => {
-			const { graph, members } = graphOf();
+			const { graph } = graphOf();
 			const inclusion = resolveInclusion(graph, new Set(['workflow:w1']));
 
-			expect(groupCheck(graph, inclusion, members('group:credential:project:p1'))).toEqual({
+			expect(groupCheck(graph, inclusion, ['credential:c1', 'credential:c2'])).toEqual({
 				state: 'indeterminate',
 				included: 1,
 				total: 2,
@@ -122,8 +122,8 @@ describe('promotion preview groups', () => {
 		});
 
 		it('should keep a credential included while a selected workflow needs it, after the group is cleared', () => {
-			const { graph, members } = graphOf({ selectableCredentials: true });
-			const credentials = members('group:credential:project:p1');
+			const { graph } = graphOf({ selectableCredentials: true });
+			const credentials = ['credential:c1', 'credential:c2'];
 			const toggle = (current: SelectionState) =>
 				toggleGroup(current, graph, resolveInclusion(graph, current.selected), credentials);
 

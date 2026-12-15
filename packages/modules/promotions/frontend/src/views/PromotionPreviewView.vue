@@ -214,7 +214,6 @@ const tree = computed(() =>
 	preview.value
 		? buildPreviewTree(preview.value, {
 				shared: i18n.baseText('promotions.preview.tree.section.shared'),
-				group: (group) => i18n.baseText(`promotions.preview.tree.group.${group}`),
 			})
 		: [],
 );

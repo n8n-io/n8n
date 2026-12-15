@@ -5,19 +5,19 @@ import type { ResourceKey } from './promotionPreview.selection';
 
 /**
  * The resource tree of the promotion preview pages. Each project is a section: its own change,
- * its folders and workflows, then its dependencies by type. Resources outside every project, such
- * as global variables, tags and sub-workflows of other projects, share one last section.
+ * its folders and workflows, then its dependencies in type order. Resources outside every project,
+ * such as global variables, tags and sub-workflows of other projects, share one last section.
  * Each resource appears once, however many workflows use it.
  */
 
-export type PreviewTreeGroup = 'credential' | 'dataTable' | 'variable' | 'tag' | 'subWorkflow';
+type DependencyType = 'credential' | 'dataTable' | 'variable' | 'tag' | 'subWorkflow';
 
 export type PreviewTreeItem = {
 	/** The resource key, or a section or group id. */
 	id: string;
 	label: string;
 	icon?: IconName;
-	/** A section heading groups resources: by project, and inside a project by type. */
+	/** A section heading groups the resources of one project. */
 	kind: 'section' | 'resource';
 	children?: PreviewTreeItem[];
 	/** A section counts and toggles these resources. Projects and folders are left out. */
@@ -29,14 +29,13 @@ export type PreviewTreeItem = {
 export type PreviewTreeLabels = {
 	/** The last section, for resources outside every project. */
 	shared: string;
-	group: (group: PreviewTreeGroup) => string;
 };
 
 /**
  * Sub-workflows come first, next to the workflows. The others follow the project tabs:
  * credentials, variables, data tables. Tags come last.
  */
-const GROUP_ORDER: readonly PreviewTreeGroup[] = [
+const DEPENDENCY_ORDER: readonly DependencyType[] = [
 	'subWorkflow',
 	'credential',
 	'variable',
@@ -67,8 +66,8 @@ function hasCard(resource: PromotionResource): boolean {
 	return !isContainer(resource) || resource.change !== 'unchanged';
 }
 
-/** The dependency group of a resource, or `null` when it belongs to the project hierarchy. */
-function groupOf(resource: PromotionResource): PreviewTreeGroup | null {
+/** The dependency type of a resource, or `null` when it belongs to the project hierarchy. */
+function dependencyTypeOf(resource: PromotionResource): DependencyType | null {
 	switch (resource.type) {
 		case 'project':
 		case 'folder':
@@ -154,36 +153,21 @@ function projectKeyOf(
 const memberKeysOf = (members: PromotionResource[]) =>
 	members.filter((resource) => !isContainer(resource)).map(({ key }) => key);
 
-/** The dependencies of a section, one group for each type. */
-function typeGroups(
-	members: PromotionResource[],
-	idSuffix: string,
-	labels: PreviewTreeLabels,
-): PreviewTreeItem[] {
-	const groups = new Map<PreviewTreeGroup, PromotionResource[]>();
-	for (const resource of members) {
-		const group = groupOf(resource);
-		if (group === null) continue;
-		groups.set(group, [...(groups.get(group) ?? []), resource]);
-	}
-	return GROUP_ORDER.flatMap((group) => {
-		const resources = groups.get(group);
-		if (!resources) return [];
-		return [
-			{
-				id: `group:${group}${idSuffix}`,
-				label: labels.group(group),
-				kind: 'section' as const,
-				children: [...resources].sort(byFolderThenName).map((resource) => toItem(resource)),
-				memberKeys: resources.map(({ key }) => key),
-			},
-		];
-	});
+/** The dependencies of a section, in type order and then by name. */
+function dependencyItems(members: PromotionResource[]): PreviewTreeItem[] {
+	const rank = (resource: PromotionResource) => {
+		const type = dependencyTypeOf(resource);
+		return type === null ? -1 : DEPENDENCY_ORDER.indexOf(type);
+	};
+	return members
+		.filter((resource) => rank(resource) >= 0)
+		.sort((a, b) => rank(a) - rank(b) || byFolderThenName(a, b))
+		.map((resource) => toItem(resource));
 }
 
 /** The folders and workflows of a section, nested as in the project. */
 function hierarchyOf(members: PromotionResource[]): PreviewTreeItem[] {
-	const hierarchy = members.filter((resource) => groupOf(resource) === null);
+	const hierarchy = members.filter((resource) => dependencyTypeOf(resource) === null);
 	// Without a workflow, an unchanged folder holds nothing to show, so only changed ones and their
 	// parents stay.
 	return hierarchyItems(
@@ -194,15 +178,10 @@ function hierarchyOf(members: PromotionResource[]): PreviewTreeItem[] {
 function projectSection(
 	project: PromotionResource,
 	members: PromotionResource[],
-	labels: PreviewTreeLabels,
 ): PreviewTreeItem | undefined {
 	// The project's own change is the first row, so it gets a card and its own checkbox.
 	const own = project.change === 'unchanged' ? [] : [toItem(project)];
-	const children = [
-		...own,
-		...hierarchyOf(members),
-		...typeGroups(members, `:${project.key}`, labels),
-	];
+	const children = [...own, ...hierarchyOf(members), ...dependencyItems(members)];
 	if (children.length === 0) return undefined;
 	return {
 		id: `section:${project.key}`,
@@ -228,17 +207,18 @@ export function buildPreviewTree(
 	for (const resource of preview.resources) {
 		if (resource.type === 'project') continue;
 		// A sub-workflow of another project is listed only as a reference, so it is shared.
-		const projectKey = groupOf(resource) === 'subWorkflow' ? null : projectKeyOf(resource, byKey);
+		const projectKey =
+			dependencyTypeOf(resource) === 'subWorkflow' ? null : projectKeyOf(resource, byKey);
 		members.set(projectKey, [...(members.get(projectKey) ?? []), resource]);
 	}
 
 	const sections = projects.flatMap((project) => {
-		const section = projectSection(project, members.get(project.key) ?? [], labels);
+		const section = projectSection(project, members.get(project.key) ?? []);
 		return section ? [section] : [];
 	});
 
 	const shared = members.get(null) ?? [];
-	const sharedChildren = [...hierarchyOf(shared), ...typeGroups(shared, '', labels)];
+	const sharedChildren = [...hierarchyOf(shared), ...dependencyItems(shared)];
 	if (sharedChildren.length > 0) {
 		sections.push({
 			id: 'section:shared',
@@ -269,7 +249,7 @@ export function cardOrder(
 
 type PreviewTreeRow = {
 	item: PreviewTreeItem;
-	/** Nesting below projects and folders. Section and group headings do not indent. */
+	/** Nesting below sections and folders. Section headings do not indent. */
 	indent: number;
 };
 

@@ -171,7 +171,6 @@ function onToggle(resource: PromotionResource) {
 				<li
 					v-if="item.kind === 'section'"
 					:class="$style.heading"
-					:style="{ '--preview-tree--indent': indent }"
 					data-test-id="promotion-preview-tree-group"
 					:data-group-id="item.id"
 				>
@@ -345,8 +344,6 @@ function onToggle(resource: PromotionResource) {
 	gap: var(--spacing--2xs);
 	min-height: var(--height--sm);
 	padding: 0 var(--spacing--2xs);
-	/* A type group inside a project section lines up with the project's rows. */
-	padding-left: calc(var(--spacing--2xs) + var(--preview-tree--indent, 0) * var(--spacing--xs));
 }
 
 .groupLabel {

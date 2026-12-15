@@ -25,7 +25,7 @@ import { buildPreviewTree } from '../../promotionPreview.tree';
 import PromotionResourceTree from './PromotionResourceTree.vue';
 
 const graph = buildSelectionGraph(billingPreview(), 'promote');
-const tree = buildPreviewTree(billingPreview(), { shared: 'shared', group: (id) => id });
+const tree = buildPreviewTree(billingPreview(), { shared: 'shared' });
 const renderComponent = createComponentRenderer(PromotionResourceTree);
 
 function render(selectedKeys: string[]) {
@@ -161,7 +161,7 @@ describe('PromotionResourceTree', () => {
 		const { getByTestId, findByTestId } = renderComponent({
 			pinia: createTestingPinia(),
 			props: {
-				tree: buildPreviewTree(preview, { shared: 'shared', group: (id) => id }),
+				tree: buildPreviewTree(preview, { shared: 'shared' }),
 				graph: movedGraph,
 				selected: new Set<string>(),
 				inclusion: resolveInclusion(movedGraph, new Set()),
@@ -197,7 +197,7 @@ describe('PromotionResourceTree', () => {
 		const { getByTestId, findByTestId } = renderComponent({
 			pinia: createTestingPinia(),
 			props: {
-				tree: buildPreviewTree(preview, { shared: 'shared', group: (id) => id }),
+				tree: buildPreviewTree(preview, { shared: 'shared' }),
 				graph: movedGraph,
 				selected: new Set<string>(),
 				inclusion: resolveInclusion(movedGraph, new Set()),
@@ -418,7 +418,7 @@ describe('PromotionResourceTree', () => {
 					},
 				},
 				props: {
-					tree: buildPreviewTree(preview, { shared: 'shared', group: (id) => id }),
+					tree: buildPreviewTree(preview, { shared: 'shared' }),
 					graph: movedGraph,
 					selected,
 					inclusion: resolveInclusion(movedGraph, selected),
@@ -548,17 +548,15 @@ describe('PromotionResourceTree', () => {
 			expect(queryByTestId('promotion-preview-counts')).not.toBeInTheDocument();
 		});
 
-		it('should show the total of each group after its name, whatever the selection', () => {
+		it('should show the total of each section after its name, whatever the selection', () => {
 			const { getAllByTestId } = render(['workflow:w1']);
 
 			expect(
 				group(getAllByTestId, 'section:project:p1').getByTestId('promotion-preview-group-total'),
 			).toHaveTextContent('(7)');
 			expect(
-				group(getAllByTestId, 'group:credential:project:p1').getByTestId(
-					'promotion-preview-group-total',
-				),
-			).toHaveTextContent('(2)');
+				group(getAllByTestId, 'section:shared').getByTestId('promotion-preview-group-total'),
+			).toHaveTextContent('(3)');
 			expect(
 				group(getAllByTestId, 'section:project:p1').queryByText(/of \d+ selected/),
 			).not.toBeInTheDocument();

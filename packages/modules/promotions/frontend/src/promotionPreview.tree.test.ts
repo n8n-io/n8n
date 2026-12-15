@@ -7,7 +7,7 @@ import {
 	type PreviewTreeItem,
 } from './promotionPreview.tree';
 
-const labels = { shared: 'shared', group: (id: string) => id };
+const labels = { shared: 'shared' };
 const tree = buildPreviewTree(billingPreview(), labels);
 
 type Outline = string | { [id: string]: Outline[] };
@@ -15,23 +15,20 @@ const outline = (items: PreviewTreeItem[]): Outline[] =>
 	items.map((item) => (item.children ? { [item.id]: outline(item.children) } : item.id));
 
 describe('promotion preview tree', () => {
-	it('should group each project with its folders, workflows and dependencies, and put the rest last', () => {
+	it('should list each project with its folders, workflows and then its dependencies by type, and put the rest last', () => {
 		expect(outline(tree)).toEqual([
 			{
 				'section:project:p1': [
 					{ 'folder:f1': ['workflow:w1', 'workflow:w2'] },
 					{ 'folder:f2': ['workflow:w3'] },
 					'workflow:w4',
-					{ 'group:credential:project:p1': ['credential:c2', 'credential:c1'] },
-					{ 'group:dataTable:project:p1': ['dataTable:t1'] },
+					'credential:c2',
+					'credential:c1',
+					'dataTable:t1',
 				],
 			},
 			{
-				'section:shared': [
-					{ 'group:subWorkflow': ['workflow:w9'] },
-					{ 'group:variable': ['variable:global:API_URL'] },
-					{ 'group:tag': ['tag:g1'] },
-				],
+				'section:shared': ['workflow:w9', 'variable:global:API_URL', 'tag:g1'],
 			},
 		]);
 	});
@@ -63,10 +60,8 @@ describe('promotion preview tree', () => {
 			'section:project:p1': 0,
 			'folder:f1': 1,
 			'workflow:w1': 2,
-			'group:credential:project:p1': 1,
 			'credential:c1': 1,
 			'section:shared': 0,
-			'group:tag': 1,
 			'tag:g1': 1,
 		});
 	});
@@ -90,10 +85,7 @@ describe('promotion preview tree', () => {
 		it('should show the changed project as the first row of its section', () => {
 			expect(outline(buildPreviewTree({ resources: [project, crmKey] }, labels))).toEqual([
 				{
-					'section:project:p1': [
-						'project:p1',
-						{ 'group:credential:project:p1': ['credential:c1'] },
-					],
+					'section:project:p1': ['project:p1', 'credential:c1'],
 				},
 			]);
 			expect(outline(buildPreviewTree({ resources: [project, folder] }, labels))).toEqual([
@@ -107,7 +99,7 @@ describe('promotion preview tree', () => {
 
 			expect(
 				outline(buildPreviewTree({ resources: [unchanged, unchangedFolder, crmKey] }, labels)),
-			).toEqual([{ 'section:project:p1': [{ 'group:credential:project:p1': ['credential:c1'] }] }]);
+			).toEqual([{ 'section:project:p1': ['credential:c1'] }]);
 			// The section heading names the unchanged project, so it gets no row of its own.
 			expect(outline(buildPreviewTree({ resources: [unchanged, folder] }, labels))).toEqual([
 				{ 'section:project:p1': ['folder:f1'] },
