@@ -66,6 +66,8 @@ interface BatchContext extends ConsumeSettings {
 	signal: AbortSignal;
 	/** Paces a re-delivery, unless teardown is already waiting. */
 	pauseBeforeRetry: () => Promise<void>;
+	/** The offset held back for a run in progress, per `topic:partition`. */
+	inProgressHoldBackOffsets: Map<string, string>;
 }
 
 // ---------------------------------------------------------------------------
@@ -146,6 +148,7 @@ export async function consumeTopic(
 		logger,
 		signal,
 		pauseBeforeRetry,
+		inProgressHoldBackOffsets: new Map(),
 	};
 
 	try {
@@ -244,7 +247,9 @@ async function processBatch(
 	context: BatchContext,
 ): Promise<void> {
 	const { batchSize, parseMessage, emit, logger, signal, pauseBeforeRetry } = context;
+	const { inProgressHoldBackOffsets } = context;
 	const { messages } = batch;
+	const partitionKey = `${batch.topic}:${batch.partition}`;
 
 	for (let i = 0; i < messages.length; i += batchSize) {
 		// Stop if the trigger is closing, the consumer stopped, or the partition
@@ -285,6 +290,20 @@ async function processBatch(
 						timestamp: chunk[0].timestamp,
 					})
 				: await emit(items);
+
+		if (verdict.heldBackInProgress) {
+			// Warn once per hold-back; the emitter logs each retry at debug.
+			if (inProgressHoldBackOffsets.get(partitionKey) !== chunk[0].offset) {
+				inProgressHoldBackOffsets.set(partitionKey, chunk[0].offset);
+				logger.warn('Kafka message is being processed by another execution, holding it back', {
+					topic: batch.topic,
+					partition: batch.partition,
+					offset: chunk[0].offset,
+				});
+			}
+			return;
+		}
+		inProgressHoldBackOffsets.delete(partitionKey);
 
 		if (!verdict.mayAdvance) {
 			logger.warn('Kafka chunk was not processed, leaving it unresolved');

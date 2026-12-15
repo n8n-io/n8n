@@ -442,7 +442,7 @@ describe('createDataEmitter', () => {
 				const { pending, deferred } = await emitWithKey(deduplicating(), controller.signal);
 				deferred.resolve({ kind: 'duplicate', outcome: 'in-progress' });
 
-				expect(await pending).toStrictEqual({ mayAdvance: false });
+				expect(await pending).toStrictEqual({ mayAdvance: false, heldBackInProgress: true });
 				expect(mockedSleep).toHaveBeenCalledWith(10_000, controller.signal);
 				expect(logger.debug).toHaveBeenCalled();
 				expect(logger.error).not.toHaveBeenCalled();
@@ -457,7 +457,7 @@ describe('createDataEmitter', () => {
 				const { pending, deferred } = await emitWithKey(deduplicating(), controller.signal);
 				deferred.resolve({ kind: 'duplicate', outcome: 'in-progress' });
 
-				expect(await pending).toStrictEqual({ mayAdvance: false });
+				expect(await pending).toStrictEqual({ mayAdvance: false, heldBackInProgress: true });
 				expect(mockedSleep).toHaveBeenCalledWith(10_000, controller.signal);
 			});
 		});

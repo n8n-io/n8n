@@ -330,6 +330,49 @@ describe('consumeTopic', () => {
 		});
 	});
 
+	describe('a message held back for a run in progress', () => {
+		const inProgress: OffsetVerdict = { mayAdvance: false, heldBackInProgress: true };
+
+		it('warns once while the same message is retried', async () => {
+			const { consumer } = await start();
+			emit.mockResolvedValue(inProgress);
+
+			await consumer.deliverBatch({ messages: messages('a') });
+			await consumer.deliverBatch({ messages: messages('a') });
+			await consumer.deliverBatch({ messages: messages('a') });
+
+			expect(logger.warn).toHaveBeenCalledTimes(1);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Kafka message is being processed by another execution, holding it back',
+				{ topic: 'test-topic', partition: 0, offset: '0' },
+			);
+			expect(consumer.payloadSpies.resolveOffset).not.toHaveBeenCalled();
+		});
+
+		it('warns again when a new hold-back starts after the message advanced', async () => {
+			const { consumer } = await start();
+			emit.mockResolvedValueOnce(inProgress);
+			emit.mockResolvedValueOnce({ mayAdvance: true });
+			emit.mockResolvedValueOnce(inProgress);
+
+			await consumer.deliverBatch({ messages: messages('a') });
+			await consumer.deliverBatch({ messages: messages('a') });
+			await consumer.deliverBatch({ messages: messages('a') });
+
+			expect(logger.warn).toHaveBeenCalledTimes(2);
+		});
+
+		it('tracks each partition separately', async () => {
+			const { consumer } = await start();
+			emit.mockResolvedValue(inProgress);
+
+			await consumer.deliverBatch({ messages: messages('a'), partition: 0 });
+			await consumer.deliverBatch({ messages: messages('a'), partition: 1 });
+
+			expect(logger.warn).toHaveBeenCalledTimes(2);
+		});
+	});
+
 	describe('interruptions', () => {
 		it.each([
 			['the partition was revoked', { isStale: true }],

@@ -26,6 +26,8 @@ export type ResolveOffsetMode = 'immediately' | 'onCompletion' | 'onSuccess' | '
 /** Whether the caller may advance past the chunk it just handed over. */
 export interface OffsetVerdict {
 	readonly mayAdvance: boolean;
+	/** Set when another execution is still running the same message. */
+	readonly heldBackInProgress?: boolean;
 }
 
 export type DataEmitter = (
@@ -69,6 +71,10 @@ export const DEFAULT_EXECUTION_TIMEOUT_SECONDS = 3600;
 // at compile time; the freeze covers callers outside this package's types.
 const ADVANCE: OffsetVerdict = Object.freeze({ mayAdvance: true });
 const HOLD_BACK: OffsetVerdict = Object.freeze({ mayAdvance: false });
+const HOLD_BACK_IN_PROGRESS: OffsetVerdict = Object.freeze({
+	mayAdvance: false,
+	heldBackInProgress: true,
+});
 
 const TERMINAL_STATUSES = ExecutionStatusList.filter(isTerminalExecutionStatus);
 
@@ -157,7 +163,7 @@ function createAwaitingEmitter(
 
 				await pauseBeforeRetry();
 				ctx.logger.debug('Kafka message is already being processed by another execution');
-				return HOLD_BACK;
+				return HOLD_BACK_IN_PROGRESS;
 			}
 
 			if (allowedStatuses && (!run || !allowedStatuses.includes(run.status))) {
