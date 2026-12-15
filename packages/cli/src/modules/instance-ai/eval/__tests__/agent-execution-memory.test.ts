@@ -13,6 +13,7 @@ import type { AgentEvaluationPreparation } from '@/modules/agents/evaluation/age
 import { EvalAgentExecutionService } from '../agent-execution.service';
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
 import { createLlmMockHandler } from '../mock-handler';
+import { asStreamingAgent } from './streaming-agent.fixture';
 
 vi.mock('@/modules/agents/evaluation/agent-evaluation.service', () => ({
 	AgentEvaluationService: class AgentEvaluationService {},
@@ -120,10 +121,9 @@ describe('EvalAgentExecutionService with memory', () => {
 		waitForBackgroundTasks = vi.fn().mockResolvedValue(undefined);
 		observers = [];
 		buildRuntime.mockImplementation(async () => ({
-			agent: {
+			agent: asStreamingAgent({
 				generate,
 				approve,
-				on: vi.fn(),
 				close,
 				waitForBackgroundTasks,
 				memoryTaskObserver: (
@@ -132,7 +132,7 @@ describe('EvalAgentExecutionService with memory', () => {
 				) => {
 					if (options?.includeEpisodic) observers.push(observer);
 				},
-			},
+			}),
 			runOptions: <T>(options: T) => options,
 		}));
 		agentEvaluation.pendingMemoryCandidateCount.mockResolvedValue(0);

@@ -12,6 +12,7 @@ import {
 	type JSONObject,
 	type MemoryTaskEvent,
 	type SideCallUsageReport,
+	type StreamResult,
 } from '@n8n/agents';
 import type {
 	AgentJsonConfig,
@@ -50,7 +51,8 @@ import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
 import { EvalAgentThreadStore, planThreadTurn, type EvalAgentThread } from './agent-eval-threads';
 import { createAgentModelTurnRecorder } from './agent-model-turn-recorder';
-import { evalAgentUsageOf, startAgentTurnClock } from './agent-turn-clock';
+import { createStreamTurnReader } from './agent-stream-turn';
+import { evalAgentUsageOf, startAgentTurnClock, type AgentTurnClock } from './agent-turn-clock';
 import { generateAgentScenarioSeed } from './agent-scenario-seed';
 import { EvalMockedCredentialsHelper } from './eval-mocked-credentials-helper';
 import { snapshotLedgerBody } from './ledger-snapshot';
@@ -1188,10 +1190,11 @@ export class EvalAgentExecutionService {
 		const clock = startAgentTurnClock(agent);
 		try {
 			const effectivePersistence = persistence ?? memoryTurn?.persistence;
-			run = await this.generateWithAutoApprovals(
+			run = await this.runWithAutoApprovals(
 				agent,
 				input,
 				approvals,
+				clock,
 				runOptions(
 					{
 						abortSignal: budgetSignal,
@@ -1320,11 +1323,15 @@ export class EvalAgentExecutionService {
 		return `${prefix}: ${message}`;
 	}
 
-	/** Run the turn, resuming each suspended approval as the policy says. */
-	private async generateWithAutoApprovals(
+	/**
+	 * Run the turn over the Agent's stream, as a chat does, and resume each
+	 * suspended approval as the policy says. The clock gets the first token.
+	 */
+	private async runWithAutoApprovals(
 		agent: RuntimeAgent,
 		input: AgentInput,
 		approvals: InstanceAiEvalAgentApprovalPolicy | undefined,
+		clock: AgentTurnClock,
 		options: {
 			abortSignal: AbortSignal;
 			maxIterations: number;
@@ -1342,10 +1349,13 @@ export class EvalAgentExecutionService {
 			}
 			usage = addInstanceAiEvalAgentUsage(usage, evalAgentUsageOf(segment.usage));
 		};
-		let result = await raceWithAbort(
-			async () => await agent.generate(input, options),
-			options.abortSignal,
-		);
+		const reader = createStreamTurnReader(agent);
+		const readSegment = async (start: () => Promise<StreamResult>) =>
+			await raceWithAbort(
+				async () => await reader.read(await start(), () => clock.markFirstToken()),
+				options.abortSignal,
+			);
+		let result = await readSegment(async () => await agent.stream(input, options));
 		collectToolCalls(result);
 		let decisions = 0;
 		while (decisions < MAX_AUTO_APPROVALS) {
@@ -1356,10 +1366,8 @@ export class EvalAgentExecutionService {
 			(deny ? deniedToolNames : autoApprovedToolNames).add(tool);
 			decisions++;
 			const resume = { runId: pending.runId, toolCallId: pending.toolCallId, ...options };
-			result = await raceWithAbort(
-				async () =>
-					deny ? await agent.deny('generate', resume) : await agent.approve('generate', resume),
-				options.abortSignal,
+			result = await readSegment(async () =>
+				deny ? await agent.deny('stream', resume) : await agent.approve('stream', resume),
 			);
 			collectToolCalls(result);
 		}

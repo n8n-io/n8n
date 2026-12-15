@@ -17,6 +17,7 @@ import { EvalAgentExecutionService } from '../agent-execution.service';
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
 import { createMcpMockFetch } from '../mcp-mock-fetch';
 import { createLlmMockHandler } from '../mock-handler';
+import { asStreamingAgent } from './streaming-agent.fixture';
 
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
@@ -138,7 +139,7 @@ describe('EvalAgentExecutionService background sub-agent jobs', () => {
 		agentEvaluation.runEvalWake.mockImplementation(async (_threadId, run) => await run());
 		generate = vi.fn();
 		buildRuntime.mockImplementation(async () => ({
-			agent: { generate, on: vi.fn(), close: vi.fn() },
+			agent: asStreamingAgent({ generate, close: vi.fn() }),
 			runOptions: <T>(options: T) => options,
 		}));
 	});
@@ -311,6 +312,9 @@ describe('EvalAgentExecutionService background sub-agent jobs', () => {
 			expect(result.turnTimings).toEqual([
 				{
 					startedAt: '2026-12-15T10:00:00.000Z',
+					// The first reply streams its delegation call at 1s.
+					firstTokenMs: 1_000,
+					firstToolCallMs: 1_000,
 					endMs: 7_000,
 					usage: { inputTokens: 400, outputTokens: 40, costUsd: expect.closeTo(0.3) },
 				},

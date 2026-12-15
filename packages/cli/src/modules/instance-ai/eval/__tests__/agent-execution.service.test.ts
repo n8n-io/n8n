@@ -3,6 +3,8 @@ import {
 	type Agent as RuntimeAgent,
 	type AgentEventData,
 	type GenerateResult,
+	type StreamChunk,
+	type StreamResult,
 } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import type { Logger, ModuleRegistry } from '@n8n/backend-common';
@@ -22,6 +24,7 @@ import { EvalAgentExecutionService, mcpUrlsMatch } from '../agent-execution.serv
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
 import { createMcpMockFetch } from '../mcp-mock-fetch';
 import { createLlmMockHandler } from '../mock-handler';
+import { asStreamingAgent, streamOfResult } from './streaming-agent.fixture';
 
 vi.mock('@/modules/agents/evaluation/agent-evaluation.service', () => ({
 	AgentEvaluationService: class AgentEvaluationService {},
@@ -49,12 +52,12 @@ function mockBuildRuntime() {
 			candidate.agent !== null
 		);
 	};
-	// The service listens to Agent events. An agent mock without `on` gets a no-op one.
-	const withEvents = (agent: object) => ({ on: vi.fn(), ...agent });
+	// The service streams the Agent: the fixture plays the mock's results back as streams.
+	const streaming = (agent: object) => asStreamingAgent(agent);
 	const wrap = (value: unknown) =>
 		isRuntime(value)
-			? { ...value, agent: withEvents(value.agent) }
-			: { agent: withEvents(value as object), runOptions: <T>(options: T) => options };
+			? { ...value, agent: streaming(value.agent) }
+			: { agent: streaming(value as object), runOptions: <T>(options: T) => options };
 	const wrapReturn = async (value: unknown) => wrap(value instanceof Promise ? await value : value);
 
 	const resolved = buildRuntime.mockResolvedValue.bind(buildRuntime);
@@ -753,6 +756,8 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 			expect(result.turnTimings).toEqual([
 				{
 					startedAt: '2026-12-15T10:00:00.000Z',
+					// The replayed stream sends its first chunk after generate() returned.
+					firstTokenMs: 1500,
 					firstToolCallMs: 400,
 					endMs: 1500,
 					usage: { inputTokens: 100, outputTokens: 40 },
@@ -813,6 +818,68 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 			const total = { inputTokens: 400, outputTokens: 40, costUsd: 0.75 };
 			expect(result.usage).toEqual(total);
 			expect(result.turnTimings?.[0].usage).toEqual(total);
+		});
+
+		it('streams the turn and records when the first token arrived', async () => {
+			const chunks: StreamChunk[] = [
+				{ type: 'start-step' },
+				{ type: 'text-delta', id: 't1', delta: 'All sorted!' },
+				{ type: 'finish', finishReason: 'stop', model: 'openai/gpt-5' },
+			];
+			const stream = vi.fn(async (): Promise<StreamResult> => {
+				const played = streamOfResult(makeGenerateResult({ toolCalls: [] }));
+				return {
+					...played,
+					// No read-ahead: the clock moves when the eval reads the chunk.
+					stream: new ReadableStream<StreamChunk>(
+						{
+							pull(controller) {
+								const chunk = chunks.shift();
+								if (!chunk) return controller.close();
+								if (chunk.type === 'text-delta') vi.setSystemTime(start + 350);
+								if (chunk.type === 'finish') vi.setSystemTime(start + 900);
+								controller.enqueue(chunk);
+							},
+						},
+						{ highWaterMark: 0 },
+					),
+				};
+			});
+			buildRuntime.mockResolvedValue({ stream, on: vi.fn(), close: vi.fn() });
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+			expect(stream).toHaveBeenCalledTimes(1);
+			expect(result.success).toBe(true);
+			expect(result.finalText).toBe('All sorted!');
+			expect(result.turnTimings).toEqual([
+				{ startedAt: '2026-12-15T10:00:00.000Z', firstTokenMs: 350, endMs: 900 },
+			]);
+		});
+
+		it('resumes an approval over the stream', async () => {
+			const suspended = makeGenerateResult({
+				pendingSuspend: [
+					{
+						runId: 'run-1',
+						toolCallId: 'tc-1',
+						toolName: 'Danger_Tool',
+						input: {},
+						suspendPayload: {},
+					},
+				],
+			});
+			const stream = vi.fn(async () => streamOfResult(suspended));
+			const approve = vi.fn(async () => streamOfResult(makeGenerateResult()));
+			buildRuntime.mockResolvedValue({ stream, approve, on: vi.fn(), close: vi.fn() });
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+			expect(approve).toHaveBeenCalledWith(
+				'stream',
+				expect.objectContaining({ runId: 'run-1', toolCallId: 'tc-1' }),
+			);
+			expect(result.success).toBe(true);
 		});
 
 		it('times a turn that failed', async () => {

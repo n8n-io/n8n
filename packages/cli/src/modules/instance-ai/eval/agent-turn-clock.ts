@@ -2,6 +2,8 @@ import { AgentEvent, type Agent as RuntimeAgent, type TokenUsage } from '@n8n/ag
 import type { InstanceAiEvalAgentTurnTiming, InstanceAiEvalAgentUsage } from '@n8n/api-types';
 
 export interface AgentTurnClock {
+	/** The Agent streamed its first token. Only the first call counts. */
+	markFirstToken(): void;
 	/** The turn's timing up to now. Later events do not change it. */
 	finish(usage?: InstanceAiEvalAgentUsage): InstanceAiEvalAgentTurnTiming;
 }
@@ -16,15 +18,20 @@ export function startAgentTurnClock(
 ): AgentTurnClock {
 	const startedAt = now();
 	let firstToolCallAt: number | undefined;
+	let firstTokenAt: number | undefined;
 	let finished = false;
 	agent.on(AgentEvent.ToolExecutionStart, () => {
 		if (!finished && firstToolCallAt === undefined) firstToolCallAt = now();
 	});
 	return {
+		markFirstToken() {
+			if (!finished && firstTokenAt === undefined) firstTokenAt = now();
+		},
 		finish(usage) {
 			finished = true;
 			return {
 				startedAt: new Date(startedAt).toISOString(),
+				...(firstTokenAt !== undefined ? { firstTokenMs: firstTokenAt - startedAt } : {}),
 				...(firstToolCallAt !== undefined ? { firstToolCallMs: firstToolCallAt - startedAt } : {}),
 				endMs: now() - startedAt,
 				...(usage ? { usage } : {}),

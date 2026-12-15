@@ -49,6 +49,17 @@ describe('startAgentTurnClock', () => {
 		expect(turn.finish()).toMatchObject({ firstToolCallMs: 300, endMs: 1200 });
 	});
 
+	it('records the first token, and only the first', () => {
+		const turn = startAgentTurnClock(eventSource(), clock);
+		now += 150;
+		turn.markFirstToken();
+		now += 50;
+		turn.markFirstToken();
+		now += 800;
+
+		expect(turn.finish()).toMatchObject({ firstTokenMs: 150, endMs: 1000 });
+	});
+
 	it('ignores tool calls after the turn finished', () => {
 		const agent = eventSource();
 		const turn = startAgentTurnClock(agent, clock);
