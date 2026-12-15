@@ -304,9 +304,9 @@ export function prepareAllDayRange(
 	const startDate = startDay.toISODate();
 	let endDate: string | null = DateTime.fromISO(end, { zone: timeZone }).startOf('day').toISODate();
 
-	// luxon reads a time with no date (for example 10, 10:30 or 1030Z) as that time today.
-	// Dates such as 202612 (December 2026) and 20261220 do not match.
-	if (useEnd && /^\d{2}(?!\d)|^\d{4}(\d{2})?[.,Z]/.test(end)) {
+	// luxon reads a time with no date (for example 10:30, 1230Z or 1230+0100) as that time today.
+	// To find these values, parse only the part before the T as a date.
+	if (useEnd && endDate && !DateTime.fromISO(`${end.split(/t/i, 1)[0]}T00`).isValid) {
 		endDate = null;
 	}
 
