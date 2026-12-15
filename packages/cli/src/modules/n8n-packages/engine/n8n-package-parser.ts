@@ -12,8 +12,6 @@ import {
 	type SerializedVariable,
 	serializedVariableSchema,
 	type SerializedWorkflow,
-	type SerializedWorkflowMetadata,
-	serializedWorkflowMetadataSchema,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { WorkflowEntity } from '@n8n/db';
@@ -42,12 +40,9 @@ import type { PreparedWorkflow } from '../entities/workflow/workflow-import.type
 import { derivePublishedState } from '../entities/workflow/workflow-published-state';
 import { WorkflowSerializer } from '../entities/workflow/workflow.serializer';
 import { assertUnseen } from '../io/directory/package-directory-inventory-reader';
-import {
-	agentMetadataFilePath,
-	entityFilePath,
-	workflowMetadataFilePath,
-} from '../io/manifest-entry';
+import { agentMetadataFilePath, entityFilePath } from '../io/manifest-entry';
 import type { PackageReader } from '../io/package-reader';
+import { readWorkflowMetadataFile } from '../io/workflow-metadata-file';
 import {
 	EXTENDED_FORMAT_VERSION,
 	FORMAT_VERSION,
@@ -394,7 +389,7 @@ export class N8nPackageParser {
 	): Promise<PreparedWorkflow> {
 		const path = entityFilePath('workflows', entry.target);
 		const wire = await this.readJson<SerializedWorkflow>(reader, path, 'workflow');
-		const metadata = await this.readWorkflowMetadata(reader, entry);
+		const metadata = await readWorkflowMetadataFile(reader, entry.target);
 
 		let entity: WorkflowEntity;
 		try {
@@ -422,30 +417,6 @@ export class N8nPackageParser {
 			// Read from `wire` only past `deserialize`, which is what validates it.
 			...(wire.tagIds !== undefined ? { tagIds: wire.tagIds } : {}),
 		};
-	}
-
-	private async readWorkflowMetadata(
-		reader: PackageReader,
-		entry: ManifestEntry,
-	): Promise<SerializedWorkflowMetadata> {
-		const path = workflowMetadataFilePath(entry.target);
-		const wire = await this.readJson(
-			reader,
-			path,
-			'workflow metadata',
-			`Package workflow metadata file is missing at ${path}. Export the package again from an instance that runs this version.`,
-		);
-
-		try {
-			return serializedWorkflowMetadataSchema.parse(wire);
-		} catch (cause) {
-			if (cause instanceof ZodError) {
-				throw new UserError(`Package workflow metadata file at ${path} failed schema validation.`, {
-					cause,
-				});
-			}
-			throw cause;
-		}
 	}
 
 	/** Drops groups that wouldn't survive the save path, so they can't fail the whole import. */

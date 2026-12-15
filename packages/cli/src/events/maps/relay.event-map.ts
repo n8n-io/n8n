@@ -1459,6 +1459,8 @@ export type RelayEventMap = ModuleEventMap & {
 		loginId: string;
 		/** The canonical URL of the resource that the token is for. */
 		resource: string;
+		/** The surface of the resource that the token is for. */
+		surface: SurfaceId;
 		scopes: string[];
 		clientIp: string;
 	};

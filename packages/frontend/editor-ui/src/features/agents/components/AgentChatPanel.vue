@@ -1447,7 +1447,7 @@ watch(
 	{ flush: 'pre' },
 );
 
-watch(isStreaming, (v) => emit('update:streaming', v));
+watch(isStreaming, (v) => emit('update:streaming', v), { immediate: true });
 
 // Only the builder test chat shows the card. The credits stop notice already
 // covers an empty balance, so the card only warns early.
@@ -2121,6 +2121,8 @@ defineExpose({
 		() => isStreaming.value || isSubmissionBlocked.value || hasOpenInteraction.value,
 	),
 	isLoadingHistory: computed(() => isLoadingHistory.value),
+	/** The background jobs of the thread. Empty while `backgroundJobsActive` is off. */
+	backgroundJobs: computed(() => backgroundJobs.value),
 });
 
 onMounted(() => {
