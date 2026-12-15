@@ -346,6 +346,7 @@ export class WorkflowExecutionService {
 		deduplicationKey?: string,
 		callerAwaitsOutcome: IWorkflowExecutionDataProcess['callerAwaitsOutcome'] = 'none',
 	): Promise<string | undefined> {
+		// Engine v2 keeps no control-plane execution row, so there is no row to commit with the lease check.
 		if (this.engineV2ActiveTriggers.handles(workflowData, mode)) {
 			return await this.runWorkflow(
 				workflowData,
