@@ -427,9 +427,24 @@ export async function ensurePersonalProjectId(): Promise<string | null> {
 	return projectsStore.personalProject?.id ?? null;
 }
 
-/** For a user in the rollout, hand-offs start their threads on the Assistant agent. */
+/**
+ * The project of a workflow that a thread about it binds to. Starting a thread needs
+ * read access to its project, and a workflow shared directly with a member stays in the
+ * owner's personal project. So prefer a project of the workflow that the user is a
+ * member of. Otherwise use the home project, which a global role can read.
+ */
+export function resolveWorkflowThreadProjectId(workflow: {
+	homeProject?: { id: string } | null;
+	sharedWithProjects?: ReadonlyArray<{ id: string }> | null;
+}): string | undefined {
+	const homeProjectId = workflow.homeProject?.id;
+	const projectIds = [homeProjectId, ...(workflow.sharedWithProjects ?? []).map(({ id }) => id)];
+	const { myProjects } = useProjectsStore();
+	return projectIds.find((id) => myProjects.some((project) => project.id === id)) ?? homeProjectId;
+}
+
 function isAssistantAgentLaunch(): boolean {
-	return useInstanceAiSettingsStore().newThreadsUseAssistantAgent;
+	return useInstanceAiSettingsStore().isAssistantAgentEnabled;
 }
 
 /**
@@ -931,5 +946,6 @@ export function useInstanceAiHandoff() {
 		openThreadWithDraft,
 		openThreadWithContext,
 		openThreadForDraft,
+		showOpenFailed,
 	};
 }

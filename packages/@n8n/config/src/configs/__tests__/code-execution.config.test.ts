@@ -26,6 +26,8 @@ describe('CodeExecutionConfig', () => {
 			apiKey: '',
 			scope: 'execution',
 			taskTimeoutSeconds: 60,
+			volumePublisherApiKey: '',
+			jsRuntimeVolumeUrl: '',
 		});
 	});
 
@@ -35,6 +37,8 @@ describe('CodeExecutionConfig', () => {
 		vi.stubEnv('N8N_CODE_SANDBOX_API_KEY', 'secret');
 		vi.stubEnv('N8N_CODE_SANDBOX_SCOPE', 'execution');
 		vi.stubEnv('N8N_CODE_SANDBOX_TASK_TIMEOUT_SECONDS', '300');
+		vi.stubEnv('N8N_CODE_SANDBOX_VOLUME_PUBLISHER_API_KEY', 'publisher-secret');
+		vi.stubEnv('N8N_CODE_SANDBOX_JS_RUNTIME_VOLUME_URL', 'file:///data/code-runtime.tar.gz');
 
 		const config = Container.get(CodeExecutionConfig);
 
@@ -44,6 +48,8 @@ describe('CodeExecutionConfig', () => {
 			apiKey: 'secret',
 			scope: 'execution',
 			taskTimeoutSeconds: 300,
+			volumePublisherApiKey: 'publisher-secret',
+			jsRuntimeVolumeUrl: 'file:///data/code-runtime.tar.gz',
 		});
 	});
 

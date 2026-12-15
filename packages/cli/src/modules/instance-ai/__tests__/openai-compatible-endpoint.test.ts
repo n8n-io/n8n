@@ -14,7 +14,7 @@ import { Container } from '@n8n/di';
 import { applyAgentThinking } from '@n8n/instance-ai';
 import { jsonParse } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { CredentialsOverwrites } from '@/credentials-overwrites';
@@ -162,6 +162,7 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 			modelUrl: '',
 			modelApiKey: '',
 			n8nSandboxServiceUrl: '',
+			permissions: '',
 		} as unknown as InstanceAiConfig,
 		deployment: { type: 'default' },
 	} as unknown as GlobalConfig;

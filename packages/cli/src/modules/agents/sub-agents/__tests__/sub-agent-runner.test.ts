@@ -8,6 +8,7 @@ import {
 	type BuiltAgent,
 	type BuiltTelemetry,
 	type CredentialProvider,
+	type SerializableAgentState,
 	type StreamChunk,
 	type StreamResult,
 	type ToolApprovalContext,
@@ -47,6 +48,7 @@ import type { AgentExecutionRepository } from '../../repositories/agent-executio
 import { SystemAgentRegistry } from '../../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../../system-agents/system-agent.types';
 import type { SystemAgentUsageRelay } from '../../system-agents/system-agent-usage-relay';
+import { readBackgroundSubAgentState } from '../../background/sub-agent-background-state';
 import { SubAgentRunner } from '../sub-agent-runner';
 import type {
 	ResolvedSubAgentRuntimeSource,
@@ -428,6 +430,27 @@ describe('SubAgentRunner', () => {
 		);
 	});
 
+	it('stores the generated title of the child thread while the run is live', async () => {
+		const result = await runner.run(spawnRequest, {
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'production',
+		});
+
+		const options = childAgent.stream.mock.calls[0][1];
+		await options?.onThreadTitle?.({ threadId: result.threadId, title: 'Research' });
+		expect(agentExecutionService.applyGeneratedTitle).toHaveBeenCalledWith(
+			expect.objectContaining({
+				projectId,
+				agentId: runtimeSource.source.sourceId,
+				threadId: result.threadId,
+			}),
+			'Research',
+			null,
+		);
+	});
+
 	it('uses the captured job pause signal without an ancestor lookup', async () => {
 		const shouldPause = vi.fn().mockResolvedValue(true);
 		await runner.run(spawnRequest, {
@@ -479,6 +502,7 @@ describe('SubAgentRunner', () => {
 			runtimeProfile: 'sub-agent',
 			parentAgentIdForDelegation: parentAgentId,
 			user: undefined,
+			parentThreadId: 'parent-thread-1',
 		});
 		expect(childAgent.close).toHaveBeenCalledTimes(1);
 		expect(childAgent.stream).toHaveBeenCalledWith(
@@ -937,6 +961,41 @@ describe('SubAgentRunner', () => {
 			);
 		});
 
+		it('runs the sub-agent for its user when the caller passes no ctx, as a background job does', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, context());
+
+			const requester = expect.objectContaining({ id: 'user-1' });
+			expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledWith(
+				expect.objectContaining({ ctx: { requester } }),
+			);
+			expect(childAgent.stream.mock.calls[0][1]?.hostContext).toEqual({ requester });
+		});
+
+		it('runs the sub-agent for its user when the ctx of the caller has no user', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, { ...context(), ctx: {} });
+
+			const requester = expect.objectContaining({ id: 'user-1' });
+			expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledWith(
+				expect.objectContaining({ ctx: { requester } }),
+			);
+			expect(childAgent.stream.mock.calls[0][1]?.hostContext).toEqual({ requester });
+		});
+
+		it('keeps the session approvals of the sub-agent in the thread of the system agent', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, { ...context(), rootSessionId: parentThreadId });
+
+			expect(toolApprovalService.createContext).toHaveBeenCalledWith(
+				expect.objectContaining({ threadId: parentThreadId, agentId: 'agent-1' }),
+				expect.anything(),
+			);
+		});
+
 		it('sends no usage telemetry of project agents for the run', async () => {
 			registerSystemAgent();
 
@@ -957,6 +1016,23 @@ describe('SubAgentRunner', () => {
 			expect(saved).toContain('Instance Helper');
 			expect(saved).not.toContain('host-key');
 			expect(saved).not.toContain('openai/gpt-4o');
+		});
+
+		it('saves the root session cap in the background configuration', async () => {
+			registerSystemAgent();
+			Container.set(AgentSpendLedger, mock<AgentSpendLedger>());
+
+			await runner.run(spawnRequest, {
+				...context(),
+				backgroundJobId: 'job-1',
+				rootSessionCapUsd: 2,
+			});
+
+			const hostMetadata = childAgent.stream.mock.calls[0][1]?.persistence?.hostMetadata;
+			const state = readBackgroundSubAgentState({
+				persistence: { hostMetadata },
+			} as SerializableAgentState);
+			expect(state?.rootSessionCapUsd).toBe(2);
 		});
 
 		it('asks for the model again when the run continues', async () => {
@@ -1017,10 +1093,17 @@ describe('SubAgentRunner', () => {
 		it('keeps the config model of a sub-agent of a project agent', async () => {
 			registerSystemAgent();
 
-			await runner.run(spawnRequest, { ...context(), parentAgentId });
+			await runner.run(spawnRequest, {
+				...context(),
+				parentAgentId,
+				rootSessionId: parentThreadId,
+			});
 
+			// Tool grant keys name no agent, so a project sub-agent keeps its grants in its own thread.
+			expect(toolApprovalService.createContext.mock.calls[0][0].threadId).not.toBe(parentThreadId);
 			expect(sourceResolver.resolveInstanceAgentForRuntime).not.toHaveBeenCalled();
 			expect(resolveSubAgentModel).not.toHaveBeenCalled();
+			expect(childAgent.stream.mock.calls[0][1]).not.toHaveProperty('hostContext');
 			expect(
 				reconstructionService.reconstructFromResolvedSource.mock.calls[0][0],
 			).not.toHaveProperty('model');

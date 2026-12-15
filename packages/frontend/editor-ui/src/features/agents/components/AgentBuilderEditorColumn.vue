@@ -10,7 +10,6 @@ import type {
 	KnowledgeFileContentDto,
 } from '@n8n/api-types';
 
-import { useTestButtonPrimaryColorExperiment } from '@/experiments/testButtonPrimaryColor/useTestButtonPrimaryColorExperiment';
 import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import { useAgentTriggerRedesignFlag } from '../composables/useAgentTriggerRedesignFlag';
@@ -21,10 +20,15 @@ import type {
 	AgentJsonVectorStoreConfig,
 	AgentResource,
 	AgentSkill,
+	AgentScheduleTestItem,
+	AgentScheduleTestTargets,
+	AgentTaskTestRequest,
 } from '../types';
+import { getAgentTasks } from '../composables/useAgentApi';
 import type { ToolOpenTarget, ToolPickerMode } from './AgentCapabilitiesSection.types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useIsCollectionsEnabled';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useCollectionsAvailability';
 import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composables/useAgentApprovalDestinationsEnabled';
 import { hitlConfigurationUpdates } from '../utils/hitlConfiguration';
 import type { AgentHitlContext } from './agent-hitl.types';
@@ -80,7 +84,6 @@ const props = defineProps<{
 	artifactMode?: boolean;
 	chatFirst?: boolean;
 	isPreviewOpen?: boolean;
-	hidePreviewButton?: boolean;
 	preventScroll?: boolean;
 	embeddedAiBuilding?: boolean;
 	/** No agent row exists yet, so agent-scoped endpoints would 404. */
@@ -112,10 +115,8 @@ provideAgentPersonalisation(
 const isKnowledgeAdvancedExpanded = ref(false);
 const isMemoryViewAll = ref(false);
 const isCollectionsEnabled = useIsCollectionsEnabled();
-// Collections link to a saved agent, and the full memory list replaces the Knowledge cards.
-const showCollectionsPanel = computed(
-	() => isCollectionsEnabled.value && !props.agentUnsaved && !isMemoryViewAll.value,
-);
+// The full memory list replaces the Knowledge cards.
+const showCollectionsPanel = computed(() => isCollectionsEnabled.value && !isMemoryViewAll.value);
 
 watch(
 	() => !!props.localConfig?.vectorStores?.length,
@@ -169,7 +170,7 @@ const emit = defineEmits<{
 	'toggle-mcp-access': [enabled: boolean];
 	'update:collect-traces': [enabled: boolean];
 	'tasks-changed': [];
-	'preview-task': [instructions: string];
+	'preview-task': [request: AgentTaskTestRequest];
 	'agent-changed': [];
 	'generate-eval-cases': [];
 	'open-preview': [source: 'primary' | 'icon'];
@@ -180,7 +181,6 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const agentTelemetry = useAgentTelemetry();
-const testButtonPrimaryColorExperiment = useTestButtonPrimaryColorExperiment();
 
 /**
  * Write access to the agent's human-review configurations for the guardrail
@@ -205,14 +205,75 @@ const guardrailApprovalContext: AgentHitlContext = {
 	ensureAgentPersisted: () => props.ensureAgentPersisted?.() ?? Promise.resolve(),
 };
 
-// AGENT-1437 scopes the treatment to the standalone agent page. The same
-// component also renders inside the Assistant artifact builder, which must
-// keep the existing outlined button.
-const showPrimaryColorTestButton = computed(
-	() => !props.artifactMode && testButtonPrimaryColorExperiment.isEnabled.value,
-);
 const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
 const isCapabilitiesSubSectionsEnabled = useAgentCapabilitiesSubSectionsFlag();
+
+// The saved schedules the Test agent button lists in its menu. The column loads them itself, so the
+// header menu is complete on any tab. The triggers section only reports a removal in progress.
+const rootStore = useRootStore();
+const scheduleTestItems = ref<AgentScheduleTestItem[]>([]);
+const scheduleRemoving = ref(false);
+// A task change is being applied, so the list may still hold a schedule that is gone.
+const scheduleRefreshing = ref(false);
+const scheduleTestTargets = computed<AgentScheduleTestTargets>(() => ({
+	schedules: scheduleTestItems.value,
+	removing: scheduleRemoving.value || scheduleRefreshing.value,
+}));
+
+// Each load takes a number. Only the newest load may apply its answer.
+let scheduleLoadGeneration = 0;
+
+async function loadScheduleTestItems() {
+	const generation = ++scheduleLoadGeneration;
+	const projectId = props.projectId;
+	const agentId = props.agentId;
+	if (props.agentUnsaved) {
+		scheduleTestItems.value = [];
+		scheduleRefreshing.value = false;
+		return;
+	}
+	try {
+		const tasks = await getAgentTasks(rootStore.restApiContext, projectId, agentId);
+		if (generation !== scheduleLoadGeneration) return;
+		scheduleTestItems.value = tasks.map(({ id, name, objective }) => ({ id, name, objective }));
+	} catch {
+		if (generation !== scheduleLoadGeneration) return;
+		// A list that could not be refreshed may hold schedules that are gone. The triggers
+		// section shows the load error.
+		scheduleTestItems.value = [];
+	}
+	scheduleRefreshing.value = false;
+}
+
+watch(
+	() => [props.projectId, props.agentId],
+	() => {
+		scheduleTestItems.value = [];
+		scheduleRemoving.value = false;
+		scheduleRefreshing.value = false;
+	},
+);
+
+watch(
+	() => [props.projectId, props.agentId, props.agentUnsaved, props.tasksReloadKey],
+	loadScheduleTestItems,
+	{ immediate: true },
+);
+
+// The section reports a removal ending, but not when it unmounts first, for example on a tab
+// switch during the delete. Clear the flag then, and reload what the delete left behind.
+function onTriggersSectionUnmounted() {
+	if (!scheduleRemoving.value) return;
+	scheduleRemoving.value = false;
+	scheduleRefreshing.value = true;
+	void loadScheduleTestItems();
+}
+
+function onTasksChanged() {
+	scheduleRefreshing.value = true;
+	void loadScheduleTestItems();
+	emit('tasks-changed');
+}
 
 const agentInfoPanel = ref<InstanceType<typeof AgentInfoPanel>>();
 const agentTriggersSection = ref<InstanceType<typeof AgentTriggersSection>>();
@@ -285,14 +346,17 @@ defineExpose({ onSetupTaskAction });
 							@action="emit('setup-task-action', $event)"
 						/>
 						<AgentTestButton
-							v-if="!props.hidePreviewButton && !isTriggerRedesignEnabled"
+							v-if="!isTriggerRedesignEnabled"
 							:disabled-reason="props.previewDisabledReason"
 							:is-runnable="props.agent?.isRunnable === true"
 							:is-preview-open="props.isPreviewOpen"
 							:validation-issues="props.configValidationIssues ?? []"
-							:variant="showPrimaryColorTestButton ? 'solid' : 'outline'"
+							:variant="props.artifactMode ? 'outline' : 'solid'"
+							:schedules="scheduleTestTargets.schedules"
+							:schedules-disabled="childrenDisabled || scheduleTestTargets.removing"
 							test-id="agent-header-preview-btn"
 							@open-preview="emit('open-preview', 'primary')"
+							@test-schedule="emit('preview-task', $event)"
 							@close-preview="emit('close-preview')"
 						/>
 					</div>
@@ -355,8 +419,11 @@ defineExpose({ onSetupTaskAction });
 								:is-runnable="props.agent?.isRunnable === true"
 								:is-preview-open="isTriggerRedesignEnabled && props.isPreviewOpen"
 								:validation-issues="props.configValidationIssues ?? []"
+								:schedules="scheduleTestTargets.schedules"
+								:schedules-disabled="childrenDisabled || scheduleTestTargets.removing"
 								test-id="agent-triggers-preview-chat-button"
 								@open-preview="emit('open-preview', 'icon')"
+								@test-schedule="emit('preview-task', $event)"
 								@close-preview="emit('close-preview')"
 							/>
 						</template>
@@ -387,8 +454,10 @@ defineExpose({ onSetupTaskAction });
 							@agent-changed="emit('agent-changed')"
 							@publish-agent="emit('publish-agent')"
 							@toggle-task="emit('toggle-task', $event)"
-							@tasks-changed="emit('tasks-changed')"
+							@tasks-changed="onTasksChanged"
 							@preview-task="emit('preview-task', $event)"
+							@update:test-targets="scheduleRemoving = $event.removing"
+							@vue:unmounted="onTriggersSectionUnmounted"
 						/>
 					</AgentPanel>
 
@@ -528,6 +597,8 @@ defineExpose({ onSetupTaskAction });
 						:project-id="projectId"
 						:agent-id="agentId"
 						:agent-name="localConfig?.name"
+						:agent-unsaved="agentUnsaved"
+						:ensure-agent-persisted="ensureAgentPersisted"
 						:disabled="childrenDisabled"
 					/>
 					<AgentMemoryEntriesPanel

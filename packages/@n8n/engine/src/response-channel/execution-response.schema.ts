@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { jsonValueSchema } from '../common';
 // Direct path, not the `../execution` barrel: the barrel pulls in the handlers,
