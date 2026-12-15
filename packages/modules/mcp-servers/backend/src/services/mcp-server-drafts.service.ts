@@ -12,7 +12,6 @@ import { McpServerToolRepository } from '../database/repositories/mcp-server-too
 import { McpServerVersionRepository } from '../database/repositories/mcp-server-version.repository';
 import { McpServerDraftChangedError } from '../errors/mcp-server-draft-changed.error';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
-import { McpServersConfig } from '../mcp-servers.config';
 
 /** The new draft that a save writes to. */
 export type McpServerDraft = { serverId: string; versionId: string; ctx: OperationContext };
@@ -30,16 +29,13 @@ export type McpServerDraftSaveResult<T> = {
 	server: McpServerRecord;
 	/** The server before the save, with the fields of the old draft. */
 	previous: McpServerRecord;
-	/** Whether the save also published the new draft. */
-	published: boolean;
 	result: T;
 };
 
 /**
  * Every builder change goes through a save: n8n writes a new version with no number, copies the
- * tools of the old draft, applies the change, and moves the draft pointer. While the setting
- * `previewAndPublish` is off, each save also publishes, so the server URL serves every change at
- * once.
+ * tools of the old draft, applies the change, and moves the draft pointer. Each save also
+ * publishes, so the server URL serves every change at once.
  */
 @Service()
 export class McpServerDraftsService {
@@ -47,16 +43,10 @@ export class McpServerDraftsService {
 		private readonly servers: McpServerRepository,
 		private readonly versions: McpServerVersionRepository,
 		private readonly tools: McpServerToolRepository,
-		private readonly config: McpServersConfig,
 		private readonly txRunner: TransactionRunner,
 	) {}
 
-	/** Whether each save also publishes. */
-	get publishesEachSave(): boolean {
-		return !this.config.previewAndPublish;
-	}
-
-	/** Writes the server and its first version. The version is published while the setting is off. */
+	/** Writes the server and its first version, and publishes that version. */
 	async create(row: NewMcpServer): Promise<McpServerRecord> {
 		return await this.txRunner.run({}, async (ctx) => {
 			const server = await this.servers.insert(row, ctx);
@@ -74,7 +64,7 @@ export class McpServerDraftsService {
 			if (!(await this.servers.moveDraft(server.id, null, version.id, ctx))) {
 				throw new McpServerNotFoundError();
 			}
-			if (this.publishesEachSave) await this.publish(server, version, row.createdById, ctx);
+			await this.publish(server, version, row.createdById, ctx);
 			return await this.read(server.projectId, server.id, ctx);
 		});
 	}
@@ -117,13 +107,8 @@ export class McpServerDraftsService {
 			if (!(await this.servers.moveDraft(serverId, previous.draftVersionId, version.id, ctx))) {
 				throw new McpServerDraftChangedError();
 			}
-			if (this.publishesEachSave) await this.publish(row, version, userId, ctx);
-			return {
-				server: await this.read(projectId, serverId, ctx),
-				previous,
-				published: this.publishesEachSave,
-				result,
-			};
+			await this.publish(row, version, userId, ctx);
+			return { server: await this.read(projectId, serverId, ctx), previous, result };
 		});
 	}
 

@@ -98,17 +98,13 @@ export class McpServersModule implements ModuleInterface {
 
 	/**
 	 * Settings exposed to the frontend under `/rest/module-settings`.
-	 * Shape: `{ 'mcp-servers': { enabled: boolean; previewAndPublish: boolean } }`.
+	 * Shape: `{ 'mcp-servers': { enabled: boolean } }`.
 	 */
 	async settings() {
 		const { McpServersSettingsService } = await import(
 			'./services/mcp-servers-settings.service.js'
 		);
-		const { McpServersConfig } = await import('./mcp-servers.config.js');
-		return {
-			enabled: Container.get(McpServersSettingsService).isEnabled(),
-			previewAndPublish: Container.get(McpServersConfig).previewAndPublish,
-		};
+		return { enabled: Container.get(McpServersSettingsService).isEnabled() };
 	}
 
 	async entities() {

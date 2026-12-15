@@ -24,7 +24,6 @@ export function fakeMcpServerDrafts() {
 		) => ({
 			server: mock<McpServerRecord>({ id: serverId, draftVersionId: FAKE_DRAFT_VERSION_ID }),
 			previous: mock<McpServerRecord>({ id: serverId }),
-			published: true,
 			result: apply
 				? await apply({ serverId, versionId: FAKE_DRAFT_VERSION_ID, ctx: {} })
 				: undefined,

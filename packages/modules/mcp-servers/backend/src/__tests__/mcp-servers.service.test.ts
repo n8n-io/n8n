@@ -49,14 +49,13 @@ function setup() {
 	const events = mock<EventService>();
 	const resources = mock<McpServerProtectedResource>();
 	const refreshTokens = mock<RefreshTokenPort>();
-	const drafts = mock<McpServerDraftsService>({ publishesEachSave: true });
+	const drafts = mock<McpServerDraftsService>();
 
 	servers.findInProject.mockResolvedValue(serverRow());
-	// Each save writes the changes to a new draft and publishes it, as with the setting off.
+	// Each save writes the changes to a new draft and publishes it.
 	drafts.save.mockImplementation(async (_projectId, _serverId, { changes = {} }, apply) => ({
 		server: serverRow(changes),
 		previous: serverRow(),
-		published: true,
 		result: apply
 			? await apply({ serverId: SERVER_ID, versionId: 'new-draft', ctx: {} })
 			: undefined,

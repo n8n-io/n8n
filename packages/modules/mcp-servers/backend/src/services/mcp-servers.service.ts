@@ -147,8 +147,8 @@ export class McpServersService {
 			];
 			if (!slugChanged && updatedFields.length === 0) return current;
 
-			// A URL change that goes live ends the connections of the old URL.
-			const endsConnections = slugChanged && this.drafts.publishesEachSave;
+			// A URL change goes live at once and ends the connections of the old URL.
+			const endsConnections = slugChanged;
 			const { server, result: connectionCount } = await this.drafts.save(
 				projectId,
 				serverId,

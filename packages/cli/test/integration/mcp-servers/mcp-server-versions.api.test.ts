@@ -73,7 +73,7 @@ beforeEach(async () => {
 	);
 });
 
-describe('Custom MCP server versions, with preview and publish off', () => {
+describe('Custom MCP server versions', () => {
 	it('publishes the first version when a server is created', async () => {
 		const created = await createServer();
 
