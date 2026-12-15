@@ -298,6 +298,58 @@ describe('nodes tools', () => {
 			]);
 		});
 
+		it('explains named restrictions without recommending blocked nodes', async () => {
+			const context = createMockContext();
+			const slack = {
+				name: 'n8n-nodes-base.slack',
+				displayName: 'Slack',
+				reason: 'Slack is blocked by a project policy',
+			};
+			context.nodeService.listRestrictedNodes = async () => [slack];
+			const tool = createSearchNodesTool(context);
+
+			expect(await executeTool(tool, { query: ' SLACK ' })).toEqual({
+				results: [],
+				totalResults: 0,
+				restrictedMatches: [slack],
+			});
+			expect(await executeTool(tool, { query: 'slac' })).not.toHaveProperty('restrictedMatches');
+			expect(await executeTool(tool, { categories: ['notification'] })).not.toHaveProperty(
+				'restrictedMatches',
+			);
+			expect(await executeTool(tool, { query: 'slack', scope: 'agent_tool' })).not.toHaveProperty(
+				'restrictedMatches',
+			);
+		});
+
+		it('keeps restricted matches separate from usable results in a batch', async () => {
+			const context = createMockContext();
+			const blocked = {
+				name: 'n8n-nodes-base.set',
+				displayName: 'Edit Fields',
+				reason: 'Blocked by an instance policy',
+			};
+			context.nodeService.listRestrictedNodes = async () => [blocked];
+			vi.mocked(context.nodeService.listSearchable).mockResolvedValue([
+				{
+					name: 'n8n-nodes-base.gmail',
+					displayName: 'Gmail',
+					description: '',
+					inputs: ['main'],
+					outputs: ['main'],
+					version: 1,
+				},
+			]);
+			const result = await executeTool(createSearchNodesTool(context), {
+				queries: ['gmail', 'Edit Fields', 'n8n-nodes-base.set'],
+			});
+			expect(result).toMatchObject({
+				results: [{ name: 'n8n-nodes-base.gmail' }],
+				totalResults: 1,
+				restrictedMatches: [blocked],
+			});
+		});
+
 		it('should return no search results when neither query nor connection type is provided', async () => {
 			const context = createMockContext();
 			(context.nodeService.listSearchable as Mock).mockResolvedValue([]);

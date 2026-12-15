@@ -1,7 +1,6 @@
 import { UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG } from '../../internal-messages';
 import { loadReplayedMessages, type AgentDbMessage, type BuiltMemory } from '@n8n/agents';
 import {
-	type InstanceAiThreadArtifactsContext,
 	INSTANCE_AI_APP_TARGETS_METADATA_KEY,
 	INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY,
 	INSTANCE_AI_PENDING_APP_TARGET_METADATA_KEY,
@@ -805,7 +804,6 @@ async function buildOpeningTurn(
 	memory: ReturnType<typeof createMemory>,
 	params: {
 		titledByRuntime?: boolean;
-		threadArtifacts?: InstanceAiThreadArtifactsContext;
 		contextAttachments?: unknown[];
 		message?: string;
 		fileAttachments?: unknown[];
@@ -822,7 +820,7 @@ async function buildOpeningTurn(
 		getPastConversationsSection: vi.fn(async () => undefined),
 	};
 	const environment = {
-		context: { nodeService: {}, ...params.context },
+		context: params.context ?? {},
 		memory,
 		taskStorage: { get: vi.fn(async () => undefined) },
 		conversationHistory,
@@ -846,7 +844,6 @@ async function buildOpeningTurn(
 			runId: 'run-1',
 			message: params.message ?? 'Send me a daily digest of new GitHub issues',
 			fileAttachments: (params.fileAttachments ?? []) as never,
-			threadArtifacts: params.threadArtifacts,
 			contextAttachments: (params.contextAttachments ?? []) as never,
 			...(params.titledByRuntime !== undefined ? { titledByRuntime: params.titledByRuntime } : {}),
 			...(params.handoffContext ? { handoffContext: params.handoffContext as never } : {}),
@@ -860,23 +857,6 @@ async function buildOpeningTurn(
 			conversationHistory.getPastConversationsSection.mock.calls.length > 0,
 	};
 }
-
-describe('AssistantTurnInputBuilder — node discovery', () => {
-	it('selects only the focused workflow for node policy checks', async () => {
-		const setWorkflowTarget = vi.fn();
-		await buildOpeningTurn(createMemory({}), {
-			context: { nodeService: { setWorkflowTarget } },
-			threadArtifacts: {
-				artifacts: [
-					{ type: 'workflow', id: 'first' },
-					{ type: 'workflow', id: 'second' },
-				],
-				activeId: 'second',
-			},
-		});
-		expect(setWorkflowTarget).toHaveBeenCalledWith('second');
-	});
-});
 
 describe('AssistantTurnInputBuilder — running background tasks', () => {
 	it('starts the message with the tasks that still run', async () => {

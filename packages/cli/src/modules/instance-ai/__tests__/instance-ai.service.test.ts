@@ -832,7 +832,7 @@ function stubInitialRunSurface(
 		readThreadProvenance: vi.fn(async () => ({})),
 		isRunDebugEnabled: vi.fn(() => false),
 		createExecutionEnvironment: vi.fn(async () => ({
-			context: { nodeService: {} },
+			context: {},
 			instanceContextEnabled,
 			nodeUsageEnabled: false,
 			memory: { getThread: vi.fn(async () => ({ title: 'Existing conversation' })) },
@@ -5722,7 +5722,7 @@ describe('InstanceAiService run input gates', () => {
 		const buildBlock = vi.fn().mockResolvedValue({ state: 'absent', reason: 'disabled' });
 		const environment = {
 			instanceContextEnabled: enabled,
-			context: { nodeService: {}, setupItemsEmitter: enabled ? {} : undefined },
+			context: { setupItemsEmitter: enabled ? {} : undefined },
 			memory: { getThread: vi.fn(async () => ({ title: 'Existing conversation' })) },
 			taskStorage: { get: vi.fn(async () => undefined) },
 			orchestrationContext: {},

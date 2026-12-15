@@ -4630,55 +4630,28 @@ export class InstanceAiAdapterService {
 		// Use the service-level cache instead of a per-adapter closure.
 		// This avoids each run retaining its own ~31 MB copy of node descriptions.
 		const getAllNodes = async () => await this.getNodesFromCache();
-		// A shared workflow saves under its owner's policy, not the thread project's policy.
-		const resolveOwner = async (workflowId: string) => {
-			const head = await this.workflowFinderService.findWorkflowHeadForUser(workflowId, user, [
-				'workflow:update',
-			]);
-			if (!head) return boundProjectId;
-			if (boundProjectId) {
-				const projects = await this.sharedWorkflowRepository.findProjectIds(workflowId);
-				if (!projects.includes(boundProjectId) || projects.length === 1) return boundProjectId;
-			}
-			return (
-				(await this.sharedWorkflowRepository.getWorkflowOwningProjectId(workflowId)) ??
-				boundProjectId
-			);
-		};
-		let targetWorkflowId: string | undefined;
-		let owner: Promise<string | undefined> | undefined;
-		const restrictions = new Map<string | undefined, Promise<ReadonlyMap<string, string>>>();
+		// Discovery uses the thread project. Reading a shared workflow does not mean we will edit it.
+		// Save checks the policy of the workflow owner.
+		let restrictions: Promise<ReadonlyMap<string, string>> | undefined;
 		const getRestrictions = async () => {
-			let projectId = boundProjectId;
-			if (targetWorkflowId) {
-				owner ??= resolveOwner(targetWorkflowId).catch((error: unknown) => {
-					this.logger.warn('Failed to resolve workflow owner for node search', {
-						error: ensureError(error).message,
-					});
-					return boundProjectId;
-				});
-				projectId = await owner;
-			}
-			const cached = restrictions.get(projectId);
-			if (cached) return await cached;
-			const pending = getAllNodes()
+			restrictions ??= getAllNodes()
 				.then(async (nodes) => {
 					const names = [...new Set(nodes.map((node) => node.name))];
 					return await Container.get(RestrictedNodeTypesProviderProxy).getNodeTypeRestrictions(
-						projectId ?? null,
+						boundProjectId ?? null,
 						names,
 					);
 				})
 				.catch((error: unknown) => {
-					// Save still enforces the policy. Retry a failed read on the next lookup.
-					restrictions.delete(projectId);
+					// Save still enforces the policy, so a failed read must not break node search.
+					// Drop the cached promise so the next lookup reads again.
+					restrictions = undefined;
 					this.logger.warn('Failed to read node type policies; node search is unfiltered', {
 						error: ensureError(error).message,
 					});
 					return new Map<string, string>();
 				});
-			restrictions.set(projectId, pending);
-			return await pending;
+			return await restrictions;
 		};
 		const getNodes = async () => {
 			const [nodes, blocked] = await Promise.all([getAllNodes(), getRestrictions()]);
@@ -4711,12 +4684,6 @@ export class InstanceAiAdapterService {
 		};
 
 		return {
-			setWorkflowTarget(workflowId) {
-				if (workflowId === targetWorkflowId) return;
-				targetWorkflowId = workflowId;
-				owner = undefined;
-			},
-
 			async listAvailable(options) {
 				const [nodes, gatewayConfig] = await Promise.all([
 					getNodes(),
@@ -4750,6 +4717,22 @@ export class InstanceAiAdapterService {
 				// gatewayCreditsOnly answers "which nodes support Gateway credits?" — keep only
 				// nodes the gateway covers (meta present).
 				return options?.gatewayCreditsOnly ? summaries.filter((s) => s.aiGateway) : summaries;
+			},
+
+			async listRestrictedNodes() {
+				const blocked = await getRestrictions();
+				if (!blocked.size) return [];
+
+				const disabled = new Set(getModuleDisabledNodeTypes(Container.get(ModuleRegistry)));
+				const seen = new Set<string>();
+				const restricted = [];
+				for (const { name, displayName } of await getAllNodes()) {
+					const reason = blocked.get(name);
+					if (!reason || disabled.has(name) || seen.has(name)) continue;
+					seen.add(name);
+					restricted.push({ name, displayName, reason });
+				}
+				return restricted;
 			},
 
 			async listSearchable() {

@@ -842,8 +842,6 @@ async function handleGetAsCode(
 			};
 		}
 
-		context.nodeService.setWorkflowTarget?.(input.workflowId);
-
 		// Without a workspace there is no file to write; the code stays inline and the
 		// conversation's view of the workflow still moves to the current version.
 		if (!context.workspace) {

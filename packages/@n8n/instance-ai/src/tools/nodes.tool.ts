@@ -609,6 +609,7 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 					'Use `categories` for curated workflow category recommendations, `query` or `queries` for service-specific discovery ' +
 					'(short service names like "Gmail" or "Slack", not full task phrases), `scope="agent_tool"` when finding executable *Tool ' +
 					'nodes for an n8n Agent, and `gatewayCreditsOnly=true` to list services covered by Gateway credits (no API key needed). ' +
+					'If a requested node appears in `restrictedMatches`, explain the restriction to the user. Do not use the blocked node. ' +
 					'After finding a node, read its parameter schema with `get_node_types`.',
 			)
 			.input(searchNodesInputSchema)
@@ -623,20 +624,23 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 					Boolean(input.connectionType) ||
 					Boolean(input.gatewayCreditsOnly);
 
-				const categoryNodeTypes = hasCategoryLookup
-					? await context.nodeService.listSearchable()
-					: undefined;
-				const categorySummary = categoryNodeTypes
+				const gatewayOnly = input.gatewayCreditsOnly && !input.connectionType;
+				const nameSearch = queryList.length > 0 && !input.connectionType && !gatewayOnly;
+				const [nodeTypes, restricted] = await Promise.all([
+					gatewayOnly && !hasCategoryLookup ? [] : context.nodeService.listSearchable(),
+					nameSearch ? context.nodeService.listRestrictedNodes?.() : undefined,
+				]);
+				const categorySummary = hasCategoryLookup
 					? await handleSuggested(
 							context,
 							input.categories ?? [],
-							buildCategoryNodeNameResolver(categoryNodeTypes, input.scope === 'agent_tool'),
+							buildCategoryNodeNameResolver(nodeTypes, input.scope === 'agent_tool'),
 						)
 					: undefined;
 
 				if (categorySummary && !hasSearchLookup) return categorySummary;
 
-				if (input.gatewayCreditsOnly && !input.connectionType) {
+				if (gatewayOnly) {
 					const queriesOrUndefined = queryList.length > 0 ? queryList : [undefined];
 					const batches = await Promise.all(
 						queriesOrUndefined.map(
@@ -661,7 +665,6 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 					};
 				}
 
-				const nodeTypes = categoryNodeTypes ?? (await context.nodeService.listSearchable());
 				const engine = getOrBuildSearchEngine(nodeTypes, searchEngineCache);
 				const nodeFilter = input.scope === 'agent_tool' ? isAgentToolNodeType : undefined;
 
@@ -697,9 +700,20 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 					return { results: [], totalResults: 0 };
 				}
 
+				const queries = new Set(queryList.map((query) => query.trim().toLowerCase()));
+				const restrictedMatches = restricted?.filter(({ name, displayName }) => {
+					if (nodeFilter && !nodeFilter(name)) return false;
+					const type = name.toLowerCase();
+					return (
+						queries.has(displayName.toLowerCase()) ||
+						queries.has(type) ||
+						queries.has(type.slice(type.lastIndexOf('.') + 1))
+					);
+				});
 				const enriched = await enrichSearchResults(context, [...matchedByName.values()], nodeTypes);
 				return {
 					...enriched,
+					...(restrictedMatches?.length ? { restrictedMatches } : {}),
 					...(categorySummary
 						? {
 								categoryResults: categorySummary.results,

@@ -314,10 +314,6 @@ export class AssistantTurnInputBuilder {
 			onInstanceContextInjection,
 			titledByRuntime = false,
 		} = params;
-		const activeWorkflow = threadArtifacts?.artifacts.find(
-			(artifact) => artifact.type === 'workflow' && artifact.id === threadArtifacts.activeId,
-		);
-		context.nodeService.setWorkflowTarget?.(activeWorkflow?.id);
 		let turnHadFileAttachments = false;
 
 		const enrichedMessage = await enrichMessageWithBackgroundTasks(

@@ -785,7 +785,6 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 			}
 
 			const targetWorkflowId = binding.workflowId;
-			context.nodeService.setWorkflowTarget?.(targetWorkflowId);
 			// Only the folder-enabled schema carries the field; the narrowing keeps the
 			// handler valid for both shapes without a cast.
 			// Blank or "/" names no folder: OpenAI's strict tool schemas make models fill every field.
