@@ -21,6 +21,8 @@ import {
 
 /** Most entries that each page keeps for each event type, so a long session does not grow without limit. */
 const MAX_PAGE_EVENT_ENTRIES = 1000;
+/** The notes kept for each thread until the agent reads them. Older notes are dropped. */
+const MAX_USER_NOTES = 5;
 
 /** A window that opened or closed, which was not reported to the agent yet. */
 export interface CloudBrowserWindowChange {
@@ -221,10 +223,15 @@ export class CloudBrowserSessionManager {
 
 	/**
 	 * Gives control of the thread's session back to the agent. The agent gets the user's note
-	 * before its next step, also when the session closed.
+	 * before its next step, also when the session closed. Only the last notes are kept.
 	 */
 	returnControlToAgent(threadId: string, note?: string) {
-		if (note) this.userNotes.set(threadId, [...(this.userNotes.get(threadId) ?? []), note]);
+		if (note) {
+			const notes = this.userNotes.get(threadId) ?? [];
+			notes.push(note);
+			if (notes.length > MAX_USER_NOTES) notes.shift();
+			this.userNotes.set(threadId, notes);
+		}
 		const connected = this.sessions.get(threadId);
 		if (!connected) return;
 		connected.sessionControl = AGENT_CONTROL;

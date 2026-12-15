@@ -503,6 +503,17 @@ describe('CloudBrowserSessionManager', () => {
 			expect(manager.isAgentWaitingForUser('thread-2')).toBe(false);
 		});
 
+		it('keeps only the last 5 notes of the user until the agent reads them', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+
+			for (const note of ['1', '2', '3', '4', '5', '6', '7']) {
+				manager.returnControlToAgent('thread-1', note);
+			}
+
+			expect(manager.drainUserNotes('thread-1')).toEqual(['3', '4', '5', '6', '7']);
+		});
+
 		it('drops the notes of the user when the run of the thread ends', async () => {
 			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
 			await manager.start(scope);
