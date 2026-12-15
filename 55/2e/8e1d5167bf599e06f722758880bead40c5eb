@@ -1,0 +1,41 @@
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_ec13910ebe4a55::t_38f1bde521487a 25,550,560,565,570
+packages/modules/promotions/frontend/src/promotionsSettings.api.ts
+  s_ec13910ebe4a55::t_38f1bde521487a 15,146,149,153
+packages/@n8n/api-types/src/dto/index.ts
+  s_ec13910ebe4a55::t_38f1bde521487a 941
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_ec13910ebe4a55::t_38f1bde521487a 502,505,512,521,538,567,587,603,656,669
+  s_ec13910ebe4a55::t_360159593defa1 26-27,513-516
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_ec13910ebe4a55::t_38f1bde521487a 203
+packages/@n8n/api-types/src/dto/promotions/promotion-environment.dto.ts
+  s_ec13910ebe4a55::t_38f1bde521487a 272
+packages/modules/promotions/frontend/src/promotionsSettings.api.test.ts
+  s_ec13910ebe4a55::t_38f1bde521487a 8,96,100
+packages/cli/src/public-api/v1/openapi.decorator-routes.generated.yml
+  ai_agent 404,406
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_ec13910ebe4a55::t_38f1bde521487a 19
+  s_ec13910ebe4a55::t_360159593defa1 1592-1594
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  s_ec13910ebe4a55::t_38f1bde521487a 6,43,159,161
+packages/cli/src/modules/promotions.ee/__tests__/project-apply-environment-link.integration.test.ts
+  s_ec13910ebe4a55::t_38f1bde521487a 96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "552e8e1d5167bf599e06f722758880bead40c5eb",
+  "prompts": {},
+  "sessions": {
+    "s_ec13910ebe4a55": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dac1219c-6b6e-4f4d-bd2e-b2f12d0c20c2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
