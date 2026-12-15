@@ -151,6 +151,18 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		expect(registry.removeTriggers).toHaveBeenCalledWith(workflowId, new Set([nodeId]));
 	});
 
+	it('fails the start and disarms when a trigger reports an error while arming', async () => {
+		const failure = new Error('connection lost');
+		registry.addTriggers.mockImplementation(async () => {
+			await contextOptions().onTriggerFailure({ error: failure } as never);
+		});
+
+		await expect(holder.hold(lease)).rejects.toBe(failure);
+
+		expect(lease.ready).not.toHaveBeenCalled();
+		expect(registry.removeTriggers).toHaveBeenCalledWith(workflowId, new Set([nodeId]));
+	});
+
 	it('throws before ready and removes nothing when arming fails', async () => {
 		registry.addTriggers.mockRejectedValue(new Error('arming failed'));
 
