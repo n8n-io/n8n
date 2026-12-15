@@ -1,15 +1,20 @@
 import type { ModelUsageRecord } from '@n8n/ai-utilities/model-usage';
-import type { Mock } from 'vitest';
 import type { Logger } from '@n8n/backend-common';
+import { QueryFailedError } from '@n8n/typeorm';
+import type { Mock } from 'vitest';
 
 import type {
 	ModelUsageRepository,
 	NewModelUsageRow,
 } from '../database/repositories/model-usage.repository';
 import { ModelUsageCollector } from '../model-usage-collector.service';
-import type { WorkflowPublishers } from '../workflow-publishers.service';
+import type { ExecutionPublishers } from '../execution-publishers.service';
 
 const FLUSH_INTERVAL_MS = 5_000;
+
+/** An error of the database for a value that it never accepts, such as a text too long for its column. */
+const refusedRowError = () =>
+	new QueryFailedError('INSERT', [], Object.assign(new Error('value too long'), { code: '22001' }));
 
 const record = (id: string, overrides: Partial<ModelUsageRecord> = {}): ModelUsageRecord => ({
 	id,
@@ -39,7 +44,7 @@ describe('ModelUsageCollector', () => {
 	let repository: {
 		insertIgnoringDuplicates: Mock<ModelUsageRepository['insertIgnoringDuplicates']>;
 	};
-	let workflowPublishers: { publishersOf: Mock<WorkflowPublishers['publishersOf']> };
+	let executionPublishers: { publishersOf: Mock<ExecutionPublishers['publishersOf']> };
 	let collector: ModelUsageCollector;
 	const logger = { warn: vi.fn(), error: vi.fn(), scoped: vi.fn() };
 	logger.scoped.mockReturnValue(logger);
@@ -51,11 +56,12 @@ describe('ModelUsageCollector', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
 		repository = { insertIgnoringDuplicates: vi.fn().mockResolvedValue(undefined) };
-		workflowPublishers = { publishersOf: vi.fn().mockResolvedValue(new Map()) };
+		executionPublishers = { publishersOf: vi.fn().mockResolvedValue(new Map()) };
 		logger.warn.mockClear();
+		logger.error.mockClear();
 		collector = new ModelUsageCollector(
 			repository as unknown as ModelUsageRepository,
-			workflowPublishers as unknown as WorkflowPublishers,
+			executionPublishers as unknown as ExecutionPublishers,
 			logger as unknown as Logger,
 		);
 		collector.start();
@@ -112,20 +118,20 @@ describe('ModelUsageCollector', () => {
 		expect(insertedRows()[0]).toMatchObject({ credentialId: null, managedBy: 'aiGateway' });
 	});
 
-	it('makes the workflow publisher accountable for a call without a user', async () => {
+	it('makes the publisher of its execution accountable for a call without a user', async () => {
 		const publisherId = '22222222-2222-4222-8222-222222222222';
-		workflowPublishers.publishersOf.mockResolvedValue(new Map([['wf-1', publisherId]]));
-		const withoutUser = (id: string, workflowId: string) => {
+		executionPublishers.publishersOf.mockResolvedValue(new Map([['101', publisherId]]));
+		const withoutUser = (id: string, executionId: string) => {
 			const base = record(id);
-			return record(id, { context: { ...base.context, workflowId, userId: undefined } });
+			return record(id, { context: { ...base.context, executionId, userId: undefined } });
 		};
 
 		collector.write(record('with-user'));
-		collector.write(withoutUser('published', 'wf-1'));
-		collector.write(withoutUser('not-published', 'wf-2'));
+		collector.write(withoutUser('published', '101'));
+		collector.write(withoutUser('not-published', '102'));
 		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
 
-		expect(workflowPublishers.publishersOf).toHaveBeenCalledWith(new Set(['wf-1', 'wf-2']));
+		expect(executionPublishers.publishersOf).toHaveBeenCalledWith(new Set(['101', '102']));
 		expect(
 			insertedRows().map(({ callId, userId, accountableUserId }) => ({
 				callId,
@@ -147,7 +153,7 @@ describe('ModelUsageCollector', () => {
 		collector.write(record('call-1'));
 		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
 
-		expect(workflowPublishers.publishersOf).not.toHaveBeenCalled();
+		expect(executionPublishers.publishersOf).not.toHaveBeenCalled();
 	});
 
 	it('writes a full batch at once, without waiting for the timer', async () => {
@@ -207,6 +213,51 @@ describe('ModelUsageCollector', () => {
 		expect(insertedRows().map((row) => row.callId)).toEqual(['call-1']);
 	});
 
+	it('drops and counts a row that the database refuses, and writes the other rows of its batch', async () => {
+		repository.insertIgnoringDuplicates.mockImplementation(async (rows) => {
+			if (rows.some((row) => row.callId === 'refused')) throw refusedRowError();
+		});
+		collector.write(record('call-1'));
+		collector.write(record('refused'));
+		collector.write(record('call-2'));
+
+		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+
+		expect(collector.malformedRecords).toBe(1);
+		const written = repository.insertIgnoringDuplicates.mock.calls
+			.map(([rows]) => rows.map((row) => row.callId))
+			.filter((callIds) => !callIds.includes('refused'));
+		expect(written).toEqual([['call-1'], ['call-2']]);
+		expect(logger.error).not.toHaveBeenCalled();
+	});
+
+	it('writes the rest of a batch later when the database fails while it writes the rows one by one', async () => {
+		repository.insertIgnoringDuplicates
+			.mockRejectedValueOnce(refusedRowError())
+			.mockRejectedValueOnce(refusedRowError())
+			.mockRejectedValueOnce(new Error('database down'))
+			.mockResolvedValue(undefined);
+		collector.write(record('refused'));
+		collector.write(record('call-1'));
+
+		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+		expect(collector.malformedRecords).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+		expect(repository.insertIgnoringDuplicates.mock.calls.at(-1)?.[0]).toEqual([
+			expect.objectContaining({ callId: 'call-1' }),
+		]);
+	});
+
+	it('logs a warning about records that cannot be stored at most once a minute', async () => {
+		collector.write(record('broken-1', { finishedAt: new Date('not a date') }));
+		collector.write(record('broken-2', { finishedAt: new Date('not a date') }));
+
+		expect(collector.malformedRecords).toBe(2);
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+	});
+
 	it('stores a record that traveled as JSON, with its dates as text', async () => {
 		// JSON turns dates into ISO text.
 		const traveled = {
@@ -246,5 +297,55 @@ describe('ModelUsageCollector', () => {
 		await collector.shutdown();
 
 		expect(repository.insertIgnoringDuplicates).toHaveBeenCalledTimes(2);
+	});
+
+	it('writes at shutdown also when a write that runs at that moment fails', async () => {
+		let failInsert: (error: Error) => void = () => {};
+		repository.insertIgnoringDuplicates
+			.mockImplementationOnce(
+				async () =>
+					await new Promise((_resolve, reject) => {
+						failInsert = reject;
+					}),
+			)
+			.mockResolvedValue(undefined);
+		collector.write(record('call-1'));
+		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+
+		const shutdown = collector.shutdown();
+		failInsert(new Error('database down'));
+		await shutdown;
+
+		expect(repository.insertIgnoringDuplicates).toHaveBeenCalledTimes(2);
+		expect(logger.warn).not.toHaveBeenCalledWith(
+			'Model usage records are not saved yet at shutdown',
+			expect.anything(),
+		);
+	});
+
+	it('makes an execution that ends after shutdown wait until its records are written', async () => {
+		await collector.writeBeforeExecutionEndsAtShutdown();
+		expect(repository.insertIgnoringDuplicates).not.toHaveBeenCalled();
+
+		await collector.shutdown();
+		let finishInsert: () => void = () => {};
+		repository.insertIgnoringDuplicates.mockImplementationOnce(
+			async () =>
+				await new Promise<void>((resolve) => {
+					finishInsert = resolve;
+				}),
+		);
+		collector.write(record('call-1'));
+
+		let executionEnded = false;
+		const executionEnd = collector.writeBeforeExecutionEndsAtShutdown().then(() => {
+			executionEnded = true;
+		});
+		await vi.advanceTimersByTimeAsync(0);
+		expect(executionEnded).toBe(false);
+
+		finishInsert();
+		await executionEnd;
+		expect(insertedRows().map((row) => row.callId)).toEqual(['call-1']);
 	});
 });

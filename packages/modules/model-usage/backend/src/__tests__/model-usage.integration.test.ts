@@ -1,6 +1,6 @@
 import { reportModelUsage, setModelUsageSink } from '@n8n/ai-utilities/model-usage';
 import { createWorkflowWithHistory, testDb, testModules } from '@n8n/backend-test-utils';
-import { UserRepository } from '@n8n/db';
+import { ExecutionRepository, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
@@ -17,6 +17,17 @@ describe('model usage capture', () => {
 		const users = Container.get(UserRepository);
 		return await users.save(users.create({ role: { slug: 'global:owner' } }));
 	};
+
+	const createExecution = async (workflowId: string, workflowVersionId: string) =>
+		await Container.get(ExecutionRepository).save({
+			finished: false,
+			mode: 'trigger',
+			status: 'running',
+			createdAt: new Date(),
+			startedAt: new Date(),
+			workflowId,
+			workflowVersionId,
+		});
 
 	/** Writes the buffer now, instead of waiting for the timer. */
 	const storedRows = async () => {
@@ -86,12 +97,13 @@ describe('model usage capture', () => {
 		]);
 	});
 
-	it('makes the workflow publisher accountable for a call of a run without a user', async () => {
+	it('makes the publisher of the version that a run without a user runs accountable for its calls', async () => {
 		const publisher = await createUser();
 		const workflow = await createWorkflowWithHistory({}, undefined, {
 			event: 'activated',
 			userId: publisher.id,
 		});
+		const execution = await createExecution(workflow.id, workflow.versionId);
 
 		reportModelUsage(
 			{
@@ -101,15 +113,39 @@ describe('model usage capture', () => {
 				outputTokens: 5,
 				finishedAt: new Date(),
 			},
-			{ callerType: 'node', workflowId: workflow.id, executionMode: 'trigger' },
+			{ callerType: 'node', workflowId: workflow.id, executionId: execution.id },
 		);
 
 		expect(await storedRows()).toEqual([
 			expect.objectContaining({
-				workflowId: workflow.id,
+				executionId: execution.id,
 				userId: null,
 				accountableUserId: publisher.id,
 			}),
+		]);
+	});
+
+	it('does not guess the publisher of a version that was never activated', async () => {
+		const otherVersionPublisher = await createUser();
+		const workflow = await createWorkflowWithHistory({}, undefined, {
+			event: 'activated',
+			userId: otherVersionPublisher.id,
+		});
+		const execution = await createExecution(workflow.id, 'never-activated-version');
+
+		reportModelUsage(
+			{
+				provider: 'openai',
+				model: 'gpt-4o',
+				inputTokens: 10,
+				outputTokens: 5,
+				finishedAt: new Date(),
+			},
+			{ callerType: 'node', workflowId: workflow.id, executionId: execution.id },
+		);
+
+		expect(await storedRows()).toEqual([
+			expect.objectContaining({ executionId: execution.id, accountableUserId: null }),
 		]);
 	});
 });

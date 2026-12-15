@@ -1,13 +1,15 @@
 import type { ModelUsageRecord, ModelUsageSink } from '@n8n/ai-utilities/model-usage';
 import { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
+import { OnLifecycleEvent } from '@n8n/decorators';
 import { Service } from '@n8n/di';
+import { QueryFailedError } from '@n8n/typeorm';
 
 import {
 	ModelUsageRepository,
 	type NewModelUsageRow,
 } from './database/repositories/model-usage.repository';
-import { WorkflowPublishers } from './workflow-publishers.service';
+import { ExecutionPublishers } from './execution-publishers.service';
 
 /** How often the buffer is written, and the first retry delay after a failed write. */
 const FLUSH_INTERVAL_MS = 5 * Time.seconds.toMilliseconds;
@@ -19,13 +21,16 @@ const FLUSH_SIZE = 500;
 const MAX_BACKOFF_MS = Time.minutes.toMilliseconds;
 
 /**
- * The most records that wait for the database, about 10 to 20 MB. While the database is down,
- * new records above it are dropped and counted, so that memory stays bounded.
+ * The most records that wait for the database, plus the batch that is written, about 10 to
+ * 20 MB. While the database is down, new records above it are dropped and counted, so that
+ * memory stays bounded.
  */
 const MAX_BUFFERED_RECORDS = 20_000;
 
-/** How often a warning about dropped records is logged at most. */
+/** How often each warning about dropped records is logged at most. */
 const DROP_WARNING_INTERVAL_MS = Time.minutes.toMilliseconds;
+
+type DropReason = 'dropped' | 'malformed';
 
 /** A date of a record. A record that traveled as JSON holds its dates as text. */
 function dateOf(value: Date | string | undefined) {
@@ -56,8 +61,8 @@ function toRow(record: ModelUsageRecord): NewModelUsageRow {
 		threadId: context.threadId ?? null,
 		projectId: context.projectId ?? null,
 		userId: context.userId ?? null,
-		// A call without a user, such as one of a production execution, gets the publisher of its
-		// workflow when it is written.
+		// A call without a user, such as one of a production execution on a worker, gets the
+		// publisher of its execution when it is written.
 		accountableUserId: context.userId ?? null,
 		credentialId: credential && 'id' in credential ? credential.id : null,
 		managedBy: credential && 'managedBy' in credential ? credential.managedBy : null,
@@ -72,6 +77,22 @@ function toRow(record: ModelUsageRecord): NewModelUsageRow {
 		// Pricing is a later step: until then, every call is stored without a price.
 		estimatedCostUsd: null,
 	};
+}
+
+/**
+ * Whether the database refuses a row for good, such as a value too long for its column. Writing
+ * it again fails again, so the row is dropped instead.
+ */
+function isRefusedRow(error: unknown) {
+	if (!(error instanceof QueryFailedError)) return false;
+	const driverError: unknown = error.driverError;
+	if (typeof driverError !== 'object' || driverError === null || !('code' in driverError)) {
+		return false;
+	}
+	const { code } = driverError;
+	if (typeof code !== 'string') return false;
+	// Postgres: data exceptions (class 22) and constraint violations (class 23). SQLite: constraints.
+	return code.startsWith('22') || code.startsWith('23') || code.startsWith('SQLITE_CONSTRAINT');
 }
 
 /**
@@ -99,11 +120,11 @@ export class ModelUsageCollector implements ModelUsageSink {
 
 	private malformed = 0;
 
-	private lastDropWarningAt = 0;
+	private readonly lastWarningAt: Record<DropReason, number> = { dropped: 0, malformed: 0 };
 
 	constructor(
 		private readonly repository: ModelUsageRepository,
-		private readonly workflowPublishers: WorkflowPublishers,
+		private readonly executionPublishers: ExecutionPublishers,
 		private readonly logger: Logger,
 	) {
 		this.logger = this.logger.scoped('model-usage');
@@ -114,7 +135,7 @@ export class ModelUsageCollector implements ModelUsageSink {
 		return this.dropped;
 	}
 
-	/** Records dropped because they could not become a row, since the process started. */
+	/** Records dropped because they cannot be stored, since the process started. */
 	get malformedRecords() {
 		return this.malformed;
 	}
@@ -132,8 +153,7 @@ export class ModelUsageCollector implements ModelUsageSink {
 		try {
 			row = toRow(record);
 		} catch (error) {
-			this.malformed++;
-			this.logger.warn('A model usage record cannot be stored, so it is dropped', { error });
+			this.dropMalformed(error);
 			return;
 		}
 		this.buffer.push(row);
@@ -155,6 +175,8 @@ export class ModelUsageCollector implements ModelUsageSink {
 	 */
 	async shutdown() {
 		this.writeAtOnce = true;
+		// A write that runs now can fail and set a retry delay: wait for it, then skip the delay.
+		if (this.flushing) await this.flushing;
 		this.retryAt = 0;
 		await this.flush();
 		if (this.buffer.length > 0) {
@@ -166,12 +188,20 @@ export class ModelUsageCollector implements ModelUsageSink {
 
 	private drop() {
 		this.dropped++;
-		if (Date.now() - this.lastDropWarningAt < DROP_WARNING_INTERVAL_MS) return;
-		this.lastDropWarningAt = Date.now();
-		this.logger.warn('Model usage records are dropped: too many wait for the database', {
-			buffered: this.buffer.length,
-			dropped: this.dropped,
-		});
+		this.warnAtMostEveryMinute(
+			'dropped',
+			'Model usage records are dropped: too many wait for the database',
+			{ buffered: this.buffer.length, dropped: this.dropped },
+		);
+	}
+
+	/**
+	 * After shutdown starts, an execution finishes only after its records are written: n8n waits
+	 * for the running executions before it closes the database.
+	 */
+	@OnLifecycleEvent('workflowExecuteAfter')
+	async writeBeforeExecutionEndsAtShutdown() {
+		if (this.writeAtOnce) await this.flush();
 	}
 
 	private async writeBuffer() {
@@ -184,31 +214,73 @@ export class ModelUsageCollector implements ModelUsageSink {
 				this.retryAt = 0;
 				this.backoffMs = FLUSH_INTERVAL_MS;
 			} catch (error) {
-				// The insert skips stored call IDs, so writing a partly written batch again is safe.
-				this.buffer.unshift(...batch);
-				this.retryAt = Date.now() + this.backoffMs;
-				this.backoffMs = Math.min(this.backoffMs * 2, MAX_BACKOFF_MS);
-				this.logger.error('Could not save model usage records, retrying later', {
-					error,
-					count: batch.length,
-				});
+				if (isRefusedRow(error)) await this.writeRowByRow(batch);
+				else this.retryLater(batch, error);
 			}
 		}
 	}
 
-	/** Makes the publisher of its workflow accountable for each call without a user. */
-	private async addPublishers(rows: NewModelUsageRow[]) {
-		const workflowIds = new Set<string>();
-		for (const row of rows) {
-			if (!row.accountableUserId && row.workflowId) workflowIds.add(row.workflowId);
-		}
-		if (workflowIds.size === 0) return;
-
-		const publishers = await this.workflowPublishers.publishersOf(workflowIds);
-		for (const row of rows) {
-			if (!row.accountableUserId && row.workflowId) {
-				row.accountableUserId = publishers.get(row.workflowId) ?? null;
+	/** Writes each row on its own, so that a row the database refuses does not hold back the others. */
+	private async writeRowByRow(rows: NewModelUsageRow[]) {
+		for (const [index, row] of rows.entries()) {
+			try {
+				await this.repository.insertIgnoringDuplicates([row], {});
+			} catch (error) {
+				if (!isRefusedRow(error)) {
+					this.retryLater(rows.slice(index), error);
+					return;
+				}
+				this.dropMalformed(error);
 			}
 		}
+	}
+
+	private retryLater(rows: NewModelUsageRow[], error: unknown) {
+		// The insert skips stored call IDs, so writing a partly written batch again is safe.
+		this.buffer.unshift(...rows);
+		this.retryAt = Date.now() + this.backoffMs;
+		this.backoffMs = Math.min(this.backoffMs * 2, MAX_BACKOFF_MS);
+		this.logger.error('Could not save model usage records, retrying later', {
+			error,
+			count: rows.length,
+		});
+	}
+
+	/** Makes the publisher of its execution accountable for each call without a user. */
+	private async addPublishers(rows: NewModelUsageRow[]) {
+		const executionIds = new Set<string>();
+		for (const row of rows) {
+			if (!row.accountableUserId && row.executionId) executionIds.add(row.executionId);
+		}
+		if (executionIds.size === 0) return;
+
+		const publishers = await this.executionPublishers.publishersOf(executionIds);
+		for (const row of rows) {
+			if (!row.accountableUserId && row.executionId) {
+				row.accountableUserId = publishers.get(row.executionId) ?? null;
+			}
+		}
+	}
+
+	private dropMalformed(error: unknown) {
+		this.malformed++;
+		this.warnAtMostEveryMinute(
+			'malformed',
+			'Model usage records cannot be stored, so they are dropped',
+			{
+				error,
+				malformed: this.malformed,
+			},
+		);
+	}
+
+	private warnAtMostEveryMinute(
+		reason: DropReason,
+		message: string,
+		metadata: Record<string, unknown>,
+	) {
+		if (Date.now() - this.lastWarningAt[reason] < DROP_WARNING_INTERVAL_MS) return;
+		this.lastWarningAt[reason] = Date.now();
+		this.logger.warn(message, metadata);
 	}
 }
