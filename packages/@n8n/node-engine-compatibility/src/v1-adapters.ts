@@ -53,6 +53,7 @@ import { fromStepInputs } from './io';
 import type {
 	AdditionalDataContext,
 	CreateExecuteContextParams,
+	StepData,
 	StepResumeMinters,
 	SubNode,
 	V1Execution,
@@ -293,6 +294,20 @@ export function toV1Node(
 // v1 orders the sub-nodes on one parent input by the key order of their sources in
 // `connections`. A sub-node of two parents has one key, so one key order must fit every
 // parent's list.
+export function toStepExecution(
+	stepData: StepData,
+	node: Pick<GraphNode, 'id' | 'name'>,
+	subNodes: SubNode[] | undefined,
+	iteration: number,
+): V1Execution {
+	const { graph, outputsByNode, outputSourcesByNode } = stepData;
+	return withSubNodes(
+		toV1Execution(graph, outputsByNode, node.id, iteration, outputSourcesByNode),
+		node.name,
+		subNodes,
+	);
+}
+
 export function withSubNodes(
 	execution: V1Execution,
 	parentName: string,

@@ -111,6 +111,8 @@ describe('isV1Action', () => {
 		[false, 'a non-string node name', { nodeName: undefined }],
 		[false, 'a type that is not a connection type', { type: 'not_a_connection' }],
 		[false, 'a non-object input', { input: 'query' }],
+		[false, 'a negative item index', { metadata: { itemIndex: -1 } }],
+		[false, 'a fractional item index', { metadata: { itemIndex: 1.5 } }],
 	])('returns %s for %s', (expected, _label, change) => {
 		expect(isV1Action({ ...action, ...change })).toBe(expected);
 	});

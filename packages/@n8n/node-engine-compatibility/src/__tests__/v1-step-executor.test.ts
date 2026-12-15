@@ -1,7 +1,10 @@
 import type {
+	ActionInput,
 	Continuation,
 	JsonObject,
 	JsonValue,
+	SpawnedStepAction,
+	StepExecutionRequest,
 	StepExecutionResult,
 	StepInputSources,
 	StepSlots,
@@ -18,6 +21,7 @@ import type {
 	IConnections,
 	IDataObject,
 	INodeType,
+	INodeTypes,
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
 import {
@@ -73,6 +77,7 @@ const converter = new V1WorkflowConverter();
 beforeEach(() => {
 	ReturnsEngineRequest.result = undefined;
 	ReturnsEngineRequest.received = [];
+	ReturnsEngineRequest.messages = [];
 });
 
 // The converter drops nodes the trigger cannot reach.
@@ -1693,10 +1698,10 @@ describe('actions of a node with tools', () => {
 		return await testStepExecutor(graph, { t: inputs }).execute(request);
 	};
 
-	const completed = (metadata: JsonObject, json: JsonObject) => ({
+	const completed = (action: JsonObject, json: JsonObject) => ({
 		nodeId: 'tool',
 		inputs: { kind: 'inputItem' as const, slot: 0, itemIndex: 0 },
-		metadata,
+		metadata: action,
 		outcome: { status: 'completed' as const, outputs: [[{ json }]] },
 	});
 
@@ -1950,4 +1955,551 @@ describe('actions of a node with tools', () => {
 			await expect(execution).rejects.toThrow(error);
 		},
 	);
+
+	describe('a tool step that runs a call of an agent', () => {
+		const manual = { id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' };
+		const agent = (id: string, name: string) => ({ id, name, type: 'test.returnsEngineRequest' });
+		const mainEdge = (node: string) => ({ main: [[{ node, type: 'main' as const, index: 0 }]] });
+
+		const graphWithTool = (
+			nodes: Array<{
+				id: string;
+				name: string;
+				type: string;
+				typeVersion?: number;
+				parameters?: IDataObject;
+			}>,
+			connections: IConnections,
+			agentNames: string[],
+			toolParameters: IDataObject,
+			toolType = 'test.echoParam',
+		) =>
+			converter.convert(
+				v1Workflow(
+					[
+						manual,
+						...nodes,
+						{ id: 'tool', name: 'Tool', type: toolType, parameters: toolParameters },
+					],
+					{
+						...connections,
+						Tool: {
+							ai_tool: [agentNames.map((node) => ({ node, type: 'ai_tool' as const, index: 0 }))],
+						},
+					},
+				),
+			);
+
+		const sharedToolGraph = (message: string, toolType?: string) =>
+			graphWithTool(
+				[
+					{ id: 'before', name: 'Before', type: 'test.echoParam' },
+					{ id: 'other', name: 'Other', type: 'test.echoParam' },
+					agent('agent', 'Agent'),
+					agent('otherAgent', 'Other Agent'),
+				],
+				{
+					Manual: {
+						main: [
+							[
+								{ node: 'Before', type: 'main', index: 0 },
+								{ node: 'Other', type: 'main', index: 0 },
+							],
+						],
+					},
+					Before: mainEdge('Agent'),
+					Other: mainEdge('Other Agent'),
+				},
+				['Agent', 'Other Agent'],
+				{ message },
+				toolType,
+			);
+		const beforeItems = items({ tag: 'before-0' }, { tag: 'before-1' });
+		const otherItems = items({ tag: 'other-0' });
+		const sharedToolOutputs = {
+			t: { 0: items({}) },
+			before: { 0: beforeItems },
+			other: { 0: otherItems },
+		};
+
+		const toolCallRequest = async ({
+			graph,
+			outputsByNode = sharedToolOutputs,
+			nodeTypes = testNodeTypes,
+			agentId = 'agent',
+			agentInputs = beforeItems,
+			agentInputSources,
+			itemIndex = 0,
+			args = { city: 'Berlin' },
+			iteration = 0,
+		}: {
+			graph: WorkflowGraph;
+			outputsByNode?: Record<string, Record<number, StepSlots>>;
+			nodeTypes?: INodeTypes;
+			agentId?: string;
+			agentInputs?: StepSlots;
+			agentInputSources?: StepInputSources;
+			itemIndex?: number;
+			args?: JsonObject;
+			iteration?: number;
+		}) => {
+			const executor = new V1StepExecutor({
+				nodeTypes,
+				additionalDataFactory: testAdditionalDataFactory,
+				resolveSubWorkflow: noSubWorkflows,
+				loadStepData: async () => await Promise.resolve({ graph, outputsByNode }),
+			});
+			const atIteration = (request: StepExecutionRequest): StepExecutionRequest => ({
+				...request,
+				context: { ...request.context, iteration },
+			});
+
+			ReturnsEngineRequest.result = {
+				actions: [toolCall('call-1', 'Tool', args, { itemIndex })],
+				metadata: {},
+			};
+			const agentRequest = atIteration(stepRequest(graph, agentId, agentInputs, agentInputSources));
+			const declared = await executor.execute(agentRequest);
+			const [action] = declared.actions?.actions ?? [];
+			if (!action) throw new Error('the agent declared no action');
+
+			const request: StepExecutionRequest = {
+				...atIteration(
+					stepRequest(graph, action.nodeId, ...referencedItem(agentRequest, action.inputs)),
+				),
+				action: { declaringNodeId: agentId, metadata: action.metadata },
+			};
+			return { executor, request };
+		};
+
+		// What the engine gives the tool step: the referenced item and its source.
+		const referencedItem = (
+			{ inputs, inputSources }: StepExecutionRequest,
+			{ slot, itemIndex }: ActionInput,
+		): [StepSlots, StepInputSources] => {
+			const slotItems = inputs[slot];
+			if (!Array.isArray(slotItems)) throw new Error(`the agent has no items in slot ${slot}`);
+			let start = 0;
+			for (const source of inputSources[slot] ?? []) {
+				if (itemIndex < start + source.itemCount) {
+					const offset = source.offset + itemIndex - start;
+					return [[[slotItems[itemIndex]]], [[{ ...source, offset, itemCount: 1 }]]];
+				}
+				start += source.itemCount;
+			}
+			return [[[slotItems[itemIndex]]], [[]]];
+		};
+
+		const callTool = async (options: Parameters<typeof toolCallRequest>[0]) => {
+			const { executor, request } = await toolCallRequest(options);
+			return await executor.execute(request);
+		};
+
+		const callToolInLoopPass = async (toolParameters: IDataObject, iteration: number) => {
+			const graph = graphWithTool(
+				[
+					{
+						id: 'loop',
+						name: 'Loop Over Items',
+						type: 'n8n-nodes-base.splitInBatches',
+						typeVersion: 3,
+					},
+					agent('agent', 'Agent'),
+				],
+				{
+					...manualTriggerTo('Loop Over Items'),
+					'Loop Over Items': { main: [[], [{ node: 'Agent', type: 'main', index: 0 }]] },
+					Agent: mainEdge('Loop Over Items'),
+				},
+				['Agent'],
+				toolParameters,
+			);
+			const passes: StepSlots[] = [
+				[[], [{ json: { id: 'a' }, pairedItem: { item: 0 } }]],
+				[[], [{ json: { id: 'b' }, pairedItem: { item: 1 } }]],
+			];
+			const outputsByNode = {
+				t: { 0: items({ id: 'a' }, { id: 'b' }) },
+				loop: Object.fromEntries(passes.slice(0, iteration + 1).entries()),
+				...(iteration > 0 ? { agent: { 0: items({ done: 'a' }) } } : {}),
+			};
+
+			return await callTool({
+				graph,
+				outputsByNode,
+				agentInputs: items({ id: ['a', 'b'][iteration] }),
+				agentInputSources: [
+					[{ nodeId: 'loop', outputIndex: 1, iteration, offset: 0, itemCount: 1 }],
+				],
+				iteration,
+			});
+		};
+
+		const message = (value: unknown) => ({ outputs: [[{ json: { message: value } }]] });
+
+		it('resolves $fromAI to the argument of the call', async () => {
+			const graph = sharedToolGraph("={{ $fromAI('city') }}");
+
+			const result = await callTool({ graph });
+
+			expect(result).toEqual(message('Berlin'));
+		});
+
+		it('resolves $fromAI to its default when only the agent item has the key', async () => {
+			const graph = sharedToolGraph("={{ $fromAI('tag', 'a tag', 'string', 'DEFAULT') }}");
+
+			const result = await callTool({ graph });
+
+			expect(result).toEqual(message('DEFAULT'));
+		});
+
+		it('resolves $json to the agent item merged with the arguments and the call id', async () => {
+			const graph = sharedToolGraph('={{ $json }}');
+
+			const result = await callTool({ graph, itemIndex: 1 });
+
+			expect(result).toEqual(message({ tag: 'before-1', city: 'Berlin', toolCallId: 'call-1' }));
+		});
+
+		it('resolves $(...).item of the node before the agent to the agent item that made the call', async () => {
+			const graph = sharedToolGraph("={{ $('Before').item.json.tag }}");
+
+			const result = await callTool({ graph, itemIndex: 1 });
+
+			expect(result).toEqual(message('before-1'));
+		});
+
+		it.each([
+			{
+				expression: "$('Before').item.json.tag",
+				agentId: 'agent',
+				agentInputs: beforeItems,
+				expected: 'before-0',
+			},
+			{
+				expression: "$('Other').item.json.tag",
+				agentId: 'otherAgent',
+				agentInputs: otherItems,
+				expected: 'other-0',
+			},
+			{
+				expression: '$prevNode.name',
+				agentId: 'agent',
+				agentInputs: beforeItems,
+				expected: 'Agent',
+			},
+			{
+				expression: '$prevNode.name',
+				agentId: 'otherAgent',
+				agentInputs: otherItems,
+				expected: 'Other Agent',
+			},
+		])(
+			'resolves $expression to $expected for a call of $agentId to a tool that two agents share',
+			async ({ expression, agentId, agentInputs, expected }) => {
+				const graph = sharedToolGraph(`={{ ${expression} }}`);
+
+				const result = await callTool({ graph, agentId, agentInputs });
+
+				expect(result).toEqual(message(expected));
+			},
+		);
+
+		it('fails $(...).item of the agent that made the call', async () => {
+			const graph = sharedToolGraph("={{ $('Agent').item.json }}");
+
+			const execution = callTool({ graph });
+
+			await expect(execution).rejects.toMatchObject({
+				message: 'Invalid expression',
+				context: { type: 'paired_item_no_connection' },
+			});
+		});
+
+		it.each([
+			[1, 0, 'a'],
+			[2, 1, 'b'],
+		])(
+			"resolves $('Loop Over Items').item to the item of loop pass %i for a call made in that pass",
+			async (_pass, iteration, id) => {
+				const result = await callToolInLoopPass(
+					{ message: "={{ $('Loop Over Items').item.json.id }}" },
+					iteration,
+				);
+
+				expect(result).toEqual(message(id));
+			},
+		);
+
+		it.each([
+			[1, 0],
+			[2, 1],
+		])('resolves $runIndex for a call made in loop pass %i to %i', async (_pass, iteration) => {
+			const result = await callToolInLoopPass({ message: '={{ $runIndex }}' }, iteration);
+
+			expect(result).toEqual(message(iteration));
+		});
+
+		it("resolves $('Agent').first() for a call made in loop pass 2 to the empty run of the agent in that pass, not to its pass 1", async () => {
+			const result = await callToolInLoopPass(
+				{ message: "={{ $('Agent').first()?.json.done ?? 'none' }}" },
+				1,
+			);
+
+			expect(result).toEqual(message('none'));
+		});
+
+		it('resolves $fromAI to the argument of a call made in loop pass 2', async () => {
+			const result = await callToolInLoopPass({ message: "={{ $fromAI('city') }}" }, 1);
+
+			expect(result).toEqual(message('Berlin'));
+		});
+
+		it('resolves $prevNode to the agent in its loop pass, on output 0, for a call made in loop pass 2', async () => {
+			const result = await callToolInLoopPass(
+				{
+					message:
+						'={{ { name: $prevNode.name, runIndex: $prevNode.runIndex, outputIndex: $prevNode.outputIndex } }}',
+				},
+				1,
+			);
+
+			expect(result).toEqual(message({ name: 'Agent', runIndex: 1, outputIndex: 0 }));
+		});
+
+		it('resolves $(...).item through the edge that fed the agent item that made the call, when two edges feed the agent', async () => {
+			const graph = graphWithTool(
+				[
+					{ id: 'a', name: 'A', type: 'test.echoParam' },
+					{ id: 'b', name: 'B', type: 'test.echoParam' },
+					agent('agent', 'Agent'),
+				],
+				{
+					Manual: {
+						main: [
+							[
+								{ node: 'A', type: 'main', index: 0 },
+								{ node: 'B', type: 'main', index: 0 },
+							],
+						],
+					},
+					A: mainEdge('Agent'),
+					B: mainEdge('Agent'),
+				},
+				['Agent'],
+				{ message: "={{ $('B').item.json.message }}" },
+			);
+
+			const result = await callTool({
+				graph,
+				outputsByNode: {
+					t: { 0: items({}) },
+					a: { 0: items({ message: 'from-A' }) },
+					b: { 0: items({ message: 'from-B' }) },
+				},
+				agentInputs: items({ message: 'from-A' }, { message: 'from-B' }),
+				agentInputSources: [
+					[
+						{ nodeId: 'a', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 },
+						{ nodeId: 'b', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 },
+					],
+				],
+				itemIndex: 1,
+			});
+
+			expect(result).toEqual(message('from-B'));
+		});
+
+		it('gives a tool step what the own model of the tool supplies', async () => {
+			const graph = graphWithTool(
+				[
+					{ id: 'before', name: 'Before', type: 'test.echoParam' },
+					agent('agent', 'Agent'),
+					{
+						id: 'toolModel',
+						name: 'ToolModel',
+						type: 'test.suppliesMessage',
+						parameters: { message: 'from-tool-model' },
+					},
+				],
+				{
+					...manualTriggerTo('Before'),
+					Before: mainEdge('Agent'),
+					ToolModel: {
+						ai_languageModel: [[{ node: 'Tool', type: 'ai_languageModel', index: 0 }]],
+					},
+				},
+				['Agent'],
+				{},
+				'test.readsSubNode',
+			);
+
+			const result = await callTool({ graph });
+
+			expect(result).toEqual({
+				outputs: [[{ json: { response: { message: 'from-tool-model' } } }]],
+			});
+		});
+
+		it('resolves its expressions on its second run, after its own actions, as on its first, and declares its own actions with a reference to its own input item', async () => {
+			const graph = graphWithTool(
+				[
+					{ id: 'before', name: 'Before', type: 'test.echoParam' },
+					agent('agent', 'Agent'),
+					{ id: 'inner', name: 'Inner', type: 'test.echoParam' },
+				],
+				{
+					...manualTriggerTo('Before'),
+					Before: mainEdge('Agent'),
+					Inner: { ai_tool: [[{ node: 'Tool', type: 'ai_tool', index: 0 }]] },
+				},
+				['Agent'],
+				{ message: "={{ $fromAI('city') }} {{ $runIndex }} {{ $('Before').item.json.tag }}" },
+				'test.returnsEngineRequest',
+			);
+			const { executor, request } = await toolCallRequest({ graph, itemIndex: 1 });
+
+			ReturnsEngineRequest.result = {
+				actions: [toolCall('call-2', 'Inner', { query: 'x' }, {})],
+				metadata: { turn: 1 },
+			};
+			const first = await executor.execute(request);
+			const [nested] = first.actions?.actions ?? [];
+			if (!first.actions || !nested) throw new Error('the tool declared no action');
+
+			ReturnsEngineRequest.result = [[{ json: { done: true } }]];
+			const second = await executor.execute({
+				...request,
+				continuation: [
+					{
+						payload: first.actions.payload,
+						actions: [
+							{ ...nested, outcome: { status: 'completed', outputs: [[{ json: { x: 1 } }]] } },
+						],
+					},
+				],
+			});
+
+			expect(nested).toMatchObject({
+				nodeId: 'inner',
+				inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
+			});
+			expect(second.actions).toBeUndefined();
+			expect(ReturnsEngineRequest.received[2]?.argument?.actionResponses).toHaveLength(1);
+			expect(ReturnsEngineRequest.messages.filter(({ node }) => node === 'Tool')).toEqual([
+				{ node: 'Tool', message: 'Berlin 0 before-1' },
+				{ node: 'Tool', message: 'Berlin 0 before-1' },
+			]);
+		});
+
+		it('resolves $fromAI to its default when only the agent item has the key, for a step that runs with a sub-execution resume', async () => {
+			const graph = graphWithTool(
+				[agent('agent', 'Agent')],
+				manualTriggerTo('Agent'),
+				['Agent'],
+				{ returnLastRunOnly: "={{ $fromAI('lastOnly', 'last run only', 'boolean', true) }}" },
+				EXECUTE_WORKFLOW_TYPE,
+			);
+			const nodeTypes: INodeTypes = {
+				...testNodeTypes,
+				getByNameAndVersion: (type, version) =>
+					testNodeTypes.getByNameAndVersion(
+						type === EXECUTE_WORKFLOW_TYPE ? 'test.echoesSubWorkflow' : type,
+						version,
+					),
+			};
+			const { executor, request } = await toolCallRequest({
+				graph,
+				outputsByNode: { t: { 0: items({}) } },
+				nodeTypes,
+				agentInputs: items({ lastOnly: false }),
+				args: {},
+			});
+			const resume = {
+				kind: 'subExecution' as const,
+				executionId: 'sub-1',
+				status: 'completed' as const,
+				result: [
+					{ nodeId: 'x', iteration: 0, outputs: [[{ json: { pass: 0 } }]] },
+					{ nodeId: 'x', iteration: 1, outputs: [[{ json: { pass: 1 } }]] },
+				],
+			};
+
+			const result = await executor.execute({ ...request, resume });
+
+			expect(result.outputs).toEqual([[{ json: { pass: 1 } }]]);
+		});
+
+		it.each<{
+			label: string;
+			action: SpawnedStepAction;
+			errorClass: typeof UnexpectedError | typeof MalformedStepConfigError;
+			error: string;
+		}>([
+			{
+				label: 'its metadata is not a tool call',
+				action: { declaringNodeId: 'agent', metadata: { itemIndex: 0 } },
+				errorClass: UnexpectedError,
+				error: 'The metadata of an action is not a v1 action',
+			},
+			{
+				label: 'its action has no metadata',
+				action: { declaringNodeId: 'agent', metadata: null },
+				errorClass: UnexpectedError,
+				error: 'The metadata of an action is not a v1 action',
+			},
+			{
+				label: 'the node that declared the call is not in the graph',
+				action: { declaringNodeId: 'ghost', metadata: toolCall('call-1', 'Tool', {}, {}) },
+				errorClass: UnexpectedError,
+				error: 'The node that declared a tool call is not in the graph',
+			},
+			{
+				label: 'the node that declared the call has no v1-node config',
+				action: { declaringNodeId: 't', metadata: toolCall('call-1', 'Tool', {}, {}) },
+				errorClass: MalformedStepConfigError,
+				error: 'Step "Manual" has a missing or malformed v1-node config',
+			},
+		])('fails the step when $label', async ({ action, errorClass, error }) => {
+			const graph = sharedToolGraph('={{ $json }}');
+
+			const execution = testStepExecutor(graph).execute({
+				...stepRequest(graph, 'tool', items({ city: 'Berlin' }), []),
+				action,
+			});
+
+			await expect(execution).rejects.toThrow(errorClass);
+			await expect(execution).rejects.toThrow(error);
+		});
+
+		it('points the output link of a tool at the agent item that made the call, through its source', async () => {
+			const graph = sharedToolGraph('', 'test.linksToInput');
+
+			const result = await callTool({ graph, itemIndex: 1 });
+
+			expect(result.outputs).toEqual([
+				[
+					{
+						json: { tag: 'before-1', city: 'Berlin', toolCallId: 'call-1' },
+						pairedItem: {
+							item: 1,
+							sourceOverwrite: {
+								previousNode: 'Before',
+								previousNodeOutput: 0,
+								previousNodeRun: 0,
+							},
+						},
+					},
+				],
+			]);
+		});
+
+		it('fails the step with the error of the tool node for a valid call', async () => {
+			const graph = sharedToolGraph('', 'test.alwaysFails');
+
+			const execution = callTool({ graph });
+
+			await expect(execution).rejects.toThrow('boom from node');
+		});
+	});
 });

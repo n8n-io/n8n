@@ -70,6 +70,12 @@ export function isV1Action(value: unknown): value is V1Action {
 		typeof value.id === 'string' &&
 		typeof value.nodeName === 'string' &&
 		isNodeConnectionType(value.type) &&
-		isRecord(value.input)
+		isRecord(value.input) &&
+		(!isRecord(value.metadata) ||
+			value.metadata.itemIndex === undefined ||
+			isIndex(value.metadata.itemIndex))
 	);
 }
+
+const isIndex = (value: unknown): value is number =>
+	typeof value === 'number' && Number.isInteger(value) && value >= 0;

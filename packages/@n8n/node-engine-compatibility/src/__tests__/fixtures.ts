@@ -284,11 +284,12 @@ export class ReturnsEngineRequest extends Node {
 		defaults: { name: 'Returns Engine Request' },
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
-		properties: [],
+		properties: [{ displayName: 'Message', name: 'message', type: 'string', default: '' }],
 	} as unknown as INodeTypeDescription;
 
 	static result?: EngineRequest | INodeExecutionData[][];
 	static received: Array<{ argument?: EngineResponse; onContext?: EngineResponse }> = [];
+	static messages: Array<{ node: string; message: unknown }> = [];
 
 	async execute(
 		context: IExecuteFunctions,
@@ -297,6 +298,10 @@ export class ReturnsEngineRequest extends Node {
 		ReturnsEngineRequest.received.push({
 			argument: response,
 			onContext: (context as ExecuteContext).subNodeExecutionResults,
+		});
+		ReturnsEngineRequest.messages.push({
+			node: context.getNode().name,
+			message: context.getNodeParameter('message', 0),
 		});
 		return await Promise.resolve(ReturnsEngineRequest.result ?? { actions: [], metadata: {} });
 	}
