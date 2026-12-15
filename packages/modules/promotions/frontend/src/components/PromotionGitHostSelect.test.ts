@@ -287,3 +287,148 @@ it('clears the previous results when a search fails', async () => {
 	expect(screen.getByRole('alert')).toHaveTextContent('GitLab is unavailable.');
 	expect(screen.queryByRole('option', { name: 'team/workflows' })).not.toBeInTheDocument();
 });
+
+// Regression tests for LIGO-1660: handle Branch search errors and empty state inline.
+describe('branch search inline errors and empty state (LIGO-1660)', () => {
+	function renderBranchSelect(modelValue = 'main') {
+		return renderSelect({
+			props: {
+				modelValue,
+				kind: 'branch',
+				repositoryId: 'team/workflows',
+				inputId: 'branch',
+			},
+		});
+	}
+
+	function getDropdown(input: HTMLElement): HTMLElement {
+		const controlsId = input.getAttribute('aria-controls');
+		const listbox = controlsId ? document.getElementById(controlsId) : null;
+		const dropdown = listbox?.closest<HTMLElement>('.el-select-dropdown') ?? listbox;
+		if (!dropdown) throw new Error('Expected branch dropdown to be rendered');
+		return dropdown;
+	}
+
+	it('blocks branch searches over 255 characters inline without sending a request and keeps the query', async () => {
+		const user = setupSearchUser();
+		const longQuery = 'a'.repeat(256);
+		renderBranchSelect();
+		await flushPromises();
+		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(1);
+
+		const input = screen.getByRole('combobox');
+		await user.click(input);
+		await user.clear(input);
+		await user.paste(longQuery);
+		await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
+		await flushPromises();
+
+		const dropdown = getDropdown(input);
+		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(1);
+		expect(input).toHaveValue(longQuery);
+		expect(within(dropdown).getByText('Search must be 255 characters or fewer.')).toBeVisible();
+		expect(
+			screen.queryAllByRole('alert').filter((alert) => !dropdown.contains(alert)),
+		).toHaveLength(0);
+	});
+
+	it('shows branch search request errors inline inside the dropdown with retry', async () => {
+		const user = setupSearchUser();
+		api.fetchPromotionBranches
+			.mockResolvedValueOnce({
+				data: [{ name: 'main', isDefault: true }],
+				nextCursor: null,
+			})
+			.mockRejectedValueOnce(new Error('GitLab is not available. Try again later.'))
+			.mockResolvedValueOnce({
+				data: [{ name: 'broken-fix', isDefault: false }],
+				nextCursor: null,
+			});
+
+		renderBranchSelect();
+		await flushPromises();
+
+		const input = screen.getByRole('combobox');
+		await user.click(input);
+		await user.clear(input);
+		await user.type(input, 'broken');
+		await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
+		await flushPromises();
+
+		const dropdown = getDropdown(input);
+		expect(within(dropdown).getByText("Couldn't load branches. Try again.")).toBeVisible();
+		expect(screen.queryByText('GitLab is not available. Try again later.')).not.toBeInTheDocument();
+		expect(
+			screen.queryAllByRole('alert').filter((alert) => !dropdown.contains(alert)),
+		).toHaveLength(0);
+
+		await user.click(within(dropdown).getByRole('button', { name: 'Retry' }));
+		await flushPromises();
+		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(3);
+		expect(within(dropdown).getByRole('option', { name: 'broken-fix' })).toBeInTheDocument();
+	});
+
+	it('truncates long queries in the search results hint with an ellipsis', async () => {
+		const user = setupSearchUser();
+		const longQuery = `feature/${'a'.repeat(192)}`;
+		api.fetchPromotionBranches
+			.mockResolvedValueOnce({
+				data: [{ name: 'main', isDefault: true }],
+				nextCursor: null,
+			})
+			.mockResolvedValueOnce({
+				data: [{ name: longQuery, isDefault: false }],
+				nextCursor: null,
+			});
+
+		renderBranchSelect();
+		await flushPromises();
+
+		const input = screen.getByRole('combobox');
+		await user.click(input);
+		await user.clear(input);
+		await user.paste(longQuery);
+		await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
+		await flushPromises();
+
+		const hints = screen.getAllByText(/Results for “/);
+		expect(hints.length).toBeGreaterThan(0);
+		for (const hint of hints) {
+			expect(hint.textContent).not.toContain(longQuery);
+			expect(hint.textContent).toMatch(/…|\.\.\./);
+		}
+	});
+
+	it('shows a one-line empty state inside the dropdown when a branch search returns no results', async () => {
+		const user = setupSearchUser();
+		api.fetchPromotionBranches
+			.mockResolvedValueOnce({
+				data: [{ name: 'main', isDefault: true }],
+				nextCursor: null,
+			})
+			.mockResolvedValueOnce({
+				data: [],
+				nextCursor: null,
+			});
+
+		renderBranchSelect();
+		await flushPromises();
+
+		const input = screen.getByRole('combobox');
+		await user.click(input);
+		await user.clear(input);
+		await user.type(input, 'dev');
+		await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
+		await flushPromises();
+
+		const dropdown = getDropdown(input);
+		expect(
+			within(dropdown).getByText(
+				"Couldn't find branches “dev”. Try another search or create a branch in GitLab.",
+			),
+		).toBeVisible();
+		expect(screen.queryByText(/Results for/)).not.toBeInTheDocument();
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+	});
+});
