@@ -1,0 +1,26 @@
+packages/@n8n/ai-gym-ts/src/__tests__/gym.test.ts
+  h_8a472ace01776f 113-115,121
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/graphql.test.ts
+  h_8a472ace01776f 1-197
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/provider.test.ts
+  h_8a472ace01776f 1-48
+packages/@n8n/ai-gym-ts/src/providers/linear/graphql.ts
+  h_8a472ace01776f 1-601
+packages/@n8n/ai-gym-ts/src/providers/linear/index.ts
+  h_8a472ace01776f 1-31
+packages/@n8n/ai-gym-ts/src/providers/linear/service.ts
+  h_8a472ace01776f 1-49
+packages/@n8n/ai-gym-ts/src/providers/registry.ts
+  h_8a472ace01776f 2,8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2a4a447a8a09eb070af50904a3f34360c7d4cbb0",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
