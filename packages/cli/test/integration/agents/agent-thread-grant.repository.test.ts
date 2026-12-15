@@ -114,4 +114,43 @@ describe('Agent thread grants', () => {
 		}
 		expect(await grants.findKeys('parent', {})).toEqual(new Set());
 	});
+
+	it('uses the supplied transaction for every query and rolls back writes on failure', async () => {
+		const project = await createTeamProject();
+		const agent = await createAgent({
+			id: randomUUID(),
+			name: 'Transaction Agent',
+			projectId: project.id,
+			integrations: [],
+			tools: {},
+		});
+		const threadId = randomUUID();
+		await threads.save(
+			threads.create({
+				id: threadId,
+				agentId: agent.id,
+				agentName: agent.name,
+				projectId: project.id,
+				accessScope: 'project',
+				ownerId: null,
+				parentThreadId: null,
+			}),
+		);
+		await grants.grant(threadId, 'tool:existing', {});
+		const failure = new Error('Roll back grant changes');
+
+		await expect(
+			Container.get(TransactionRunner).run({}, async (ctx) => {
+				await grants.grant(threadId, 'tool:pending', ctx);
+				await expect(grants.findKeys(threadId, ctx)).resolves.toEqual(
+					new Set(['tool:existing', 'tool:pending']),
+				);
+				await grants.revoke(threadId, 'tool:existing', ctx);
+				await expect(grants.findKeys(threadId, ctx)).resolves.toEqual(new Set(['tool:pending']));
+				throw failure;
+			}),
+		).rejects.toBe(failure);
+
+		await expect(grants.findKeys(threadId, {})).resolves.toEqual(new Set(['tool:existing']));
+	});
 });
