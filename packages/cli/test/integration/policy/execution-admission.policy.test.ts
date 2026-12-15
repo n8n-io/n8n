@@ -6,7 +6,10 @@
  */
 import { DynamicStructuredTool } from '@langchain/core/tools';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
-import { ExecutionLimitsService } from '@n8n/backend-module-execution-limits';
+import {
+	ExecutionLimitsService,
+	ExecutionLimitsSnapshot,
+} from '@n8n/backend-module-execution-limits';
 import { CacheService } from '@n8n/backend-services';
 import {
 	createActiveWorkflow,
@@ -38,6 +41,7 @@ import { PolicyCheck, PolicyCheckMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { McpServer, QueuedExecutionStrategy } from '@n8n/n8n-nodes-langchain/mcp/core';
 import { createDispatchReporter } from '@n8n/scheduler';
+import { DataSource } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { DirectoryLoader } from 'n8n-core';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
@@ -907,6 +911,18 @@ describe('live triggers', () => {
 
 		beforeEach(() => {
 			testServer.license.enable(LICENSE_FEATURES.EXECUTION_LIMITS);
+		});
+
+		afterAll(async () => {
+			const db = Container.get(DataSource);
+			const assignment = await db
+				.getRepository<{ scope: string; policyId: string }>('ExecutionLimitPolicyScopeAssignment')
+				.findOneBy({ scope: 'instance' });
+			if (!assignment) return;
+
+			// Deleting the policy also removes its scope assignment.
+			await db.getRepository('ExecutionLimitPolicy').delete({ id: assignment.policyId });
+			await Container.get(ExecutionLimitsSnapshot).reload();
 		});
 
 		test('refuses the next run after the ledger fold updates the cached usage', async () => {
