@@ -9,8 +9,14 @@ export const workflowTriggerLeaseKindDefinition = {
 	options: { leaseSeconds: 20, maxFailedStarts: null },
 } as const satisfies Pick<LeaseKind<LeaseTransaction>, 'name' | 'options'>;
 
+export function workflowTriggerLeaseKey(
+	row: Pick<WorkflowTriggerRegistrationRow, 'workflowId' | 'nodeId'>,
+): string {
+	return `${row.workflowId}:${row.nodeId}`;
+}
+
 export function workflowTriggerLeaseSpec(
 	row: Pick<WorkflowTriggerRegistrationRow, 'workflowId' | 'nodeId' | 'registrationId'>,
 ): LeaseSpec {
-	return { key: `${row.workflowId}:${row.nodeId}`, data: { registrationId: row.registrationId } };
+	return { key: workflowTriggerLeaseKey(row), data: { registrationId: row.registrationId } };
 }
