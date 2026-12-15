@@ -347,7 +347,7 @@ existing asset.
 The JS code runtime volume does not wait for npm or Docker publication. The
 `stage-code-runtime-js-volume` job builds `@n8n/code-runtime-js` from the release
 checkout one time. The two architecture builds use that build output. The
-release gets `code-runtime-n8n-js-<version>-<architecture>.tar.gz` and its
+release gets `n8n-code-runtime-js-<version>-<architecture>.tar.gz` and its
 `.sigstore.json` for `amd64` and `arm64`. n8n builds the download URL of this
 asset from its version and its CPU architecture, so the asset name is a public
 contract.
