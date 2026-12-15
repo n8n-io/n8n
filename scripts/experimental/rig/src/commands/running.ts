@@ -698,7 +698,10 @@ export const setupOwnerCommand = defineCommand({
 		});
 		const main = env.processes().find((component) => component.role === 'main');
 		const minLength = passwordMinLength(
-			main && resolveEnv(env.context(), main).env.N8N_PASSWORD_MIN_LENGTH,
+			main &&
+				// Without the owner, resolving does not save a hash of the old password.
+				resolveEnv(env.context({ topology: { ...env.topology, owner: false } }), main).env
+					.N8N_PASSWORD_MIN_LENGTH,
 		);
 		saveOwner(env.paths, credentials, minLength);
 		if (!env.definition.owner) saveTopology(env.paths.envYaml, { ...env.definition, owner: true });

@@ -207,7 +207,7 @@ describe('rig setup-owner', () => {
 	}, 30_000);
 
 	it('should refuse a password shorter than N8N_PASSWORD_MIN_LENGTH of the env layers', () => {
-		const { paths } = makeEnv('min');
+		const { paths } = makeEnv('min', { owner: true });
 		writeFileSync(paths.layerFile('shared'), 'N8N_PASSWORD_MIN_LENGTH=12\n');
 		const result = rig(['setup-owner', '--env', 'min', '--password', '--no-restart'], 'Piped123\n');
 
