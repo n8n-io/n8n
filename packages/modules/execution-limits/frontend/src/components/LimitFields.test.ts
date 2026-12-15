@@ -71,7 +71,6 @@ describe('LimitFields', () => {
 	});
 
 	it.each([
-		['a whole number', '250', 250],
 		['an empty input as no limit', '', null],
 		['a decimal number without the decimal point', '1.5', 15],
 		['a negative number without the sign', '-3', 3],

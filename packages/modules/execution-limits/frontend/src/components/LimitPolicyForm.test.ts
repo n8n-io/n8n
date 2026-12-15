@@ -10,17 +10,17 @@ const renderForm = createComponentRenderer(LimitPolicyForm);
 const monthlyLimit: LimitDraft = { periodUnit: 'month', maxExecutions: 300 };
 
 function render(
-	submit = vi.fn().mockResolvedValue(undefined),
 	{
-		value = monthlyLimit,
-		errors,
-		slots,
-	}: Pick<NonNullable<Parameters<typeof renderForm>[0]>, 'slots'> & {
+		submit = vi.fn().mockResolvedValue(undefined),
+		...props
+	}: {
 		value?: LimitDraft;
+		submit?: (draft: LimitDraft) => Promise<void>;
 		errors?: Partial<Record<keyof LimitDraft, string>>;
 	} = {},
+	slots?: Record<string, unknown>,
 ) {
-	return { submit, ...renderForm({ props: { value, submit, errors }, slots }) };
+	return { submit, ...renderForm({ props: { value: monthlyLimit, submit, ...props }, slots }) };
 }
 
 describe('LimitPolicyForm', () => {
@@ -61,7 +61,7 @@ describe('LimitPolicyForm', () => {
 					resolveSubmit = resolve;
 				}),
 		);
-		const { getByRole, queryByTestId, rerender } = render(submit);
+		const { getByRole, queryByTestId, rerender } = render({ submit });
 
 		await userEvent.click(getByRole('radio', { name: 'Weekly' }));
 		await userEvent.click(getByRole('button', { name: 'Save limits' }));
@@ -89,11 +89,12 @@ describe('LimitPolicyForm', () => {
 			'Weekly',
 			'week',
 		],
+		['a saved limit, after a period change', monthlyLimit, 'Weekly', 'week'],
 		['a saved limit, with only the number changed', monthlyLimit, undefined, 'month'],
 	] as const)(
 		'shows the save bar while the user types and saves the typed number on Cmd+S, from %s',
 		async (_case, value, period, periodUnit) => {
-			const { getByRole, getByText, submit } = render(undefined, { value });
+			const { getByRole, getByText, submit } = render({ value });
 
 			if (period) await userEvent.click(getByRole('radio', { name: period }));
 			const hardLimit = getByRole('spinbutton', { name: 'Hard limit' });
@@ -109,7 +110,7 @@ describe('LimitPolicyForm', () => {
 	);
 
 	it('keeps the field empty after the user removes a typed limit and a hard limit error arrives', async () => {
-		const { getByRole, queryByTestId, rerender } = render(undefined, {
+		const { getByRole, queryByTestId, rerender } = render({
 			value: { periodUnit: 'month', maxExecutions: null },
 		});
 		const hardLimit = getByRole('spinbutton', { name: 'Hard limit' });
@@ -125,7 +126,7 @@ describe('LimitPolicyForm', () => {
 
 	it('keeps the draft and the save bar when the save fails', async () => {
 		const submit = vi.fn().mockRejectedValue(new Error('Request failed'));
-		const { getByRole, getByText } = render(submit);
+		const { getByRole, getByText } = render({ submit });
 
 		await userEvent.click(getByRole('radio', { name: 'Weekly' }));
 		await userEvent.click(getByRole('button', { name: 'Save limits' }));
@@ -157,9 +158,9 @@ describe('LimitPolicyForm', () => {
 	});
 
 	it('renders the fields slot in place of the default fields', async () => {
-		const { getByRole, getByText, queryByRole, submit } = render(undefined, {
-			errors: { maxExecutions: 'Too high' },
-			slots: {
+		const { getByRole, getByText, queryByRole, submit } = render(
+			{ errors: { maxExecutions: 'Too high' } },
+			{
 				fields: ({
 					draft,
 					update,
@@ -173,7 +174,7 @@ describe('LimitPolicyForm', () => {
 						`Limit ${draft.maxExecutions}: ${errors.maxExecutions}`,
 					]),
 			},
-		});
+		);
 
 		expect(queryByRole('radiogroup', { name: 'Period' })).not.toBeInTheDocument();
 

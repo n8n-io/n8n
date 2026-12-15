@@ -3,6 +3,7 @@ import {
 	EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING,
 	EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD,
 	EXECUTION_LIMIT_PERIOD_UNITS,
+	executionLimitMaxExecutionsSchema,
 	type ExecutionLimitPeriodUnit,
 	type ExecutionLimitPolicyDto,
 } from '@n8n/api-types';
@@ -83,13 +84,9 @@ function setMaxExecutions(value: number | undefined) {
 
 function onHardLimitInput(event: Event) {
 	if (!(event.target instanceof HTMLInputElement)) return;
-	const typed = event.target.value === '' ? undefined : Number(event.target.value);
-	if (
-		typed === undefined ||
-		(Number.isInteger(typed) && typed >= 1 && typed <= EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING)
-	) {
-		setMaxExecutions(typed);
-	}
+	if (event.target.value === '') return setMaxExecutions(undefined);
+	const typed = executionLimitMaxExecutionsSchema.safeParse(Number(event.target.value));
+	if (typed.success) setMaxExecutions(typed.data);
 }
 </script>
 
