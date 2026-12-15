@@ -49,14 +49,24 @@ describe('LimitSummary', () => {
 		expect(getByTestId('limit-summary-icon')).toHaveAttribute('data-icon', 'play');
 	});
 
+	it('hides the short text from screen readers and reads the full text', () => {
+		const { getByText, getByTestId } = renderComponent({
+			props: { periodUnit: 'month', maxExecutions: 20000 },
+		});
+
+		expect(getByText('20k/mo').closest('[aria-hidden="true"]')).not.toBeNull();
+		expect(getByTestId('limit-summary')).toHaveAccessibleName('');
+		expect(getByTestId('limit-summary-label').closest('[aria-hidden="true"]')).toBeNull();
+	});
+
 	it.each([
 		[20000, 'month', '20,000 executions per month'],
 		[1500, 'week', '1,500 executions per week'],
 		[1, 'day', '1 execution per day'],
 	] as const)('labels %s per %s with the full text', (maxExecutions, periodUnit, name) => {
-		const { getByRole } = renderComponent({ props: { periodUnit, maxExecutions } });
+		const { getByTestId } = renderComponent({ props: { periodUnit, maxExecutions } });
 
-		expect(getByRole('img', { name })).toBeInTheDocument();
+		expect(getByTestId('limit-summary-label')).toHaveTextContent(name);
 	});
 
 	it('formats the digits in the locale and keeps the suffix of the design', () => {
@@ -65,11 +75,11 @@ describe('LimitSummary', () => {
 			setLanguage('en');
 		});
 
-		const { getByText, getByRole } = renderComponent({
+		const { getByText, getByTestId } = renderComponent({
 			props: { periodUnit: 'month', maxExecutions: 1500 },
 		});
 
 		expect(getByText('1,5k/mo')).toBeInTheDocument();
-		expect(getByRole('img', { name: '1.500 executions per month' })).toBeInTheDocument();
+		expect(getByTestId('limit-summary-label')).toHaveTextContent('1.500 executions per month');
 	});
 });

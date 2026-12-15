@@ -29,10 +29,7 @@ function formatCompactCount(value: number, locale: string): string {
 	}
 
 	const isThousands = value < 999_500;
-	const divisor = isThousands ? 1_000 : 1_000_000;
-	const decimals = value < divisor * 10 ? 1 : 0;
-	const step = divisor / 10 ** decimals;
-	const mantissa = Math.round(value / step) / 10 ** decimals;
+	const mantissa = value / (isThousands ? 1_000 : 1_000_000);
 
 	return i18n.baseText(
 		isThousands
@@ -40,7 +37,9 @@ function formatCompactCount(value: number, locale: string): string {
 			: 'executionLimits.limitSummary.millions',
 		{
 			interpolate: {
-				count: new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(mantissa),
+				count: new Intl.NumberFormat(locale, {
+					maximumFractionDigits: mantissa < 10 ? 1 : 0,
+				}).format(mantissa),
 			},
 		},
 	);
@@ -62,15 +61,12 @@ const text = computed(() => {
 </script>
 
 <template>
-	<span
-		v-if="text"
-		:class="$style.summary"
-		role="img"
-		:aria-label="text.label"
-		data-test-id="limit-summary"
-	>
-		<N8nIcon icon="play" size="small" data-test-id="limit-summary-icon" />
-		<N8nText size="small" color="text-dark">{{ text.short }}</N8nText>
+	<span v-if="text" :class="$style.summary" data-test-id="limit-summary">
+		<span :class="$style.label" data-test-id="limit-summary-label">{{ text.label }}</span>
+		<span :class="$style.short" aria-hidden="true">
+			<N8nIcon icon="play" size="small" color="text-light" data-test-id="limit-summary-icon" />
+			<N8nText size="small" color="text-dark">{{ text.short }}</N8nText>
+		</span>
 	</span>
 	<N8nText v-else size="small" color="text-dark" data-test-id="limit-summary">
 		{{ i18n.baseText('executionLimits.limitSummary.noLimit') }}
@@ -78,10 +74,22 @@ const text = computed(() => {
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/utils';
+
 .summary {
+	position: relative;
+	display: inline-flex;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+.label {
+	@include utils.utils-sr-only;
+}
+
+.short {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--4xs);
-	white-space: nowrap;
 }
 </style>
