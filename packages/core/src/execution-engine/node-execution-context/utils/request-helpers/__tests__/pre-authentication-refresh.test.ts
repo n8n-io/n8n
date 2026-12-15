@@ -106,6 +106,7 @@ describe('preAuthentication refresh with resolved HTTP errors', () => {
 			expect.anything(),
 			workflow,
 			node,
+			undefined,
 		);
 		first.done();
 		retry.done();

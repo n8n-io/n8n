@@ -11,6 +11,7 @@ import { OAuth2Api } from 'n8n-nodes-base/credentials/OAuth2Api.credentials';
 import { SalesforceJwtApi } from 'n8n-nodes-base/credentials/SalesforceJwtApi.credentials';
 import { WekanApi } from 'n8n-nodes-base/credentials/WekanApi.credentials';
 import type {
+	IAuthenticateContext,
 	IAuthenticateGeneric,
 	ICredentialDataDecryptedObject,
 	ICredentialsExpressionResolveValues,
@@ -1357,6 +1358,53 @@ describe('CredentialsHelper', () => {
 				expect(result).toEqual(testData.output);
 			});
 		}
+
+		test('gives a function-form authenticate the context as its third argument', async () => {
+			const context: IAuthenticateContext = {
+				getRuntimeCredential: vi.fn().mockResolvedValue('from-trigger'),
+				setRuntimeCredential: vi.fn().mockResolvedValue(undefined),
+			};
+			const credentialType = new (class TestRuntimeApi implements ICredentialType {
+				name = 'testRuntimeApi';
+
+				displayName = 'Test Runtime API';
+
+				properties: INodeProperties[] = [];
+
+				async authenticate(
+					_credentials: ICredentialDataDecryptedObject,
+					requestOptions: IHttpRequestOptions,
+					authenticateContext?: IAuthenticateContext,
+				): Promise<IHttpRequestOptions> {
+					const incoming = await authenticateContext?.getRuntimeCredential('incoming');
+					await authenticateContext?.setRuntimeCredential(
+						'exchanged',
+						`exchanged-${String(incoming)}`,
+					);
+					requestOptions.headers!.Authorization = `Bearer ${String(incoming)}`;
+					return requestOptions;
+				}
+			})();
+			mockNodesAndCredentials.getCredential.calledWith(credentialType.name).mockReturnValue({
+				type: credentialType,
+				sourcePath: '',
+			});
+
+			const result = await credentialsHelper.authenticate(
+				{},
+				credentialType.name,
+				deepCopy(incomingRequestOptions),
+				workflow,
+				node,
+				context,
+			);
+
+			expect(result.headers).toEqual({ Authorization: 'Bearer from-trigger' });
+			expect(context.setRuntimeCredential).toHaveBeenCalledWith(
+				'exchanged',
+				'exchanged-from-trigger',
+			);
+		});
 	});
 
 	describe('updateCredentialsOauthTokenData', () => {

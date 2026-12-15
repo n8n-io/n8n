@@ -11,30 +11,43 @@
  *     the test feeds its output directly via `nodeExecutionStack`.
  *   - `runtimeCredentialEcho` — calls `this.getRuntimeCredential(alias)` for a
  *     CSV list of aliases and emits one item per alias.
+ *   - `runtimeCredentialSet` — calls `this.setRuntimeCredential(alias, value)`.
+ *   - `runtimeCredentialRequest` — sends a request with the inline credential
+ *     type `testRuntimeCredentialApi`, whose `authenticate` reads and sets
+ *     runtime credentials.
  */
 
-import { ModuleRegistry } from '@n8n/backend-common';
+import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import { createWorkflow, testDb, testModules } from '@n8n/backend-test-utils';
 import { ExecutionRepository, type IWorkflowDb, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { ExecutionContextHookRegistry } from 'n8n-core';
+import { Cipher, ExecutionContextHookRegistry } from 'n8n-core';
 import type {
+	IAuthenticateContext,
+	ICredentialDataDecryptedObject,
+	ICredentialType,
 	IExecuteData,
 	IExecuteFunctions,
+	IHttpRequestOptions,
 	INode,
 	INodeExecutionData,
+	INodeProperties,
 	INodeType,
 	INodeTypeData,
 	IRunExecutionData,
 	ITriggerFunctions,
 	ITriggerResponse,
 } from 'n8n-workflow';
-import { createRunExecutionData, NodeConnectionTypes } from 'n8n-workflow';
+import { createRunExecutionData, NodeConnectionTypes, toSecureArtifacts } from 'n8n-workflow';
+import nock from 'nock';
 import { v4 as uuid } from 'uuid';
 
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { WorkflowRunner } from '@/workflow-runner';
 
+import { saveCredential } from '../shared/db/credentials';
 import { createOwner } from '../shared/db/users';
+import { LicenseMocker } from '../shared/license';
 import * as utils from '../shared/utils';
 
 // ---------------------------------------------------------------------------
@@ -106,9 +119,85 @@ const runtimeCredentialEcho: INodeType = {
 	},
 };
 
+const SET_NODE_TYPE = 'n8n-nodes-base.runtimeCredentialSet';
+const REQUEST_NODE_TYPE = 'n8n-nodes-base.runtimeCredentialRequest';
+const CREDENTIAL_TYPE = 'testRuntimeCredentialApi';
+const API_URL = 'https://api.runtime-credentials.test';
+
+const runtimeCredentialSet: INodeType = {
+	description: {
+		displayName: 'Runtime Credential Set',
+		name: 'runtimeCredentialSet',
+		group: ['transform'],
+		version: 1,
+		description: 'Sets a runtime credential and passes its input through',
+		defaults: { name: 'Set' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
+		properties: [
+			{ displayName: 'Alias', name: 'alias', type: 'string', default: '' },
+			{ displayName: 'Value', name: 'value', type: 'string', default: '' },
+		],
+	},
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		await this.setRuntimeCredential(
+			this.getNodeParameter('alias', 0) as string,
+			this.getNodeParameter('value', 0) as string,
+		);
+		return [this.getInputData()];
+	},
+};
+
+const runtimeCredentialRequest: INodeType = {
+	description: {
+		displayName: 'Runtime Credential Request',
+		name: 'runtimeCredentialRequest',
+		group: ['transform'],
+		version: 1,
+		description: 'Sends one request with the test credential',
+		defaults: { name: 'Request' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
+		credentials: [{ name: CREDENTIAL_TYPE, required: true }],
+		properties: [],
+	},
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		const response = await this.helpers.httpRequestWithAuthentication.call(this, CREDENTIAL_TYPE, {
+			url: `${API_URL}/items`,
+		});
+		return [[{ json: response }]];
+	},
+};
+
+/**
+ * Exchanges the value that the trigger rule `apiKey` stripped, keeps the result
+ * under the alias `exchangedToken`, and sends it as the bearer token.
+ */
+class TestRuntimeCredentialApi implements ICredentialType {
+	name = CREDENTIAL_TYPE;
+
+	displayName = 'Test Runtime Credential API';
+
+	properties: INodeProperties[] = [];
+
+	async authenticate(
+		_credentials: ICredentialDataDecryptedObject,
+		requestOptions: IHttpRequestOptions,
+		context?: IAuthenticateContext,
+	): Promise<IHttpRequestOptions> {
+		const [incoming] = (await context?.getRuntimeCredential('apiKey')) as string[];
+		const exchanged = `exchanged-${incoming}`;
+		await context?.setRuntimeCredential('exchangedToken', exchanged);
+		requestOptions.headers = { ...requestOptions.headers, Authorization: `Bearer ${exchanged}` };
+		return requestOptions;
+	}
+}
+
 const NODE_TYPES: INodeTypeData = {
 	[TRIGGER_NODE_TYPE]: { type: testSensitiveTrigger, sourcePath: '' },
 	[ECHO_NODE_TYPE]: { type: runtimeCredentialEcho, sourcePath: '' },
+	[SET_NODE_TYPE]: { type: runtimeCredentialSet, sourcePath: '' },
+	[REQUEST_NODE_TYPE]: { type: runtimeCredentialRequest, sourcePath: '' },
 };
 
 // ---------------------------------------------------------------------------
@@ -161,10 +250,34 @@ function buildWorkflow() {
 	};
 }
 
+type Step = Pick<INode, 'name' | 'type' | 'parameters' | 'credentials'>;
+
+/** Builds a workflow that runs the trigger and then the steps, one after the other. */
+function buildChain(steps: Step[]) {
+	const trigger: Step = { name: 'Trigger', type: TRIGGER_NODE_TYPE, parameters: {} };
+	const nodes = [trigger, ...steps].map((step, index) => ({
+		id: uuid(),
+		typeVersion: 1,
+		position: [index * 200, 0] as [number, number],
+		...step,
+	}));
+	const connections = Object.fromEntries(
+		nodes
+			.slice(0, -1)
+			.map((node, index) => [
+				node.name,
+				{ main: [[{ node: nodes[index + 1].name, type: NodeConnectionTypes.Main, index: 0 }]] },
+			]),
+	);
+
+	return { name: 'Runtime Credentials Integration', nodes, connections };
+}
+
 function buildExecutionData(triggerNode: INode): IRunExecutionData {
 	const startItem: IExecuteData = {
 		node: triggerNode,
-		data: { main: [[{ json: { ...TRIGGER_PAYLOAD } }]] },
+		// A deep copy, because the strip hook clears the matched fields in place.
+		data: { main: [[{ json: structuredClone(TRIGGER_PAYLOAD) }]] },
 		source: null,
 	};
 	return createRunExecutionData({
@@ -201,7 +314,12 @@ describe('runtime-credentials module — integration', () => {
 		await Container.get(ExecutionContextHookRegistry).init();
 
 		await utils.initNodeTypes(NODE_TYPES);
+		Container.get(LoadNodesAndCredentials).loaded.credentials = {
+			[CREDENTIAL_TYPE]: { type: new TestRuntimeCredentialApi(), sourcePath: '' },
+		};
 		await utils.initBinaryDataService();
+		// The read of a saved credential asks the license state.
+		new LicenseMocker().mockLicenseState(Container.get(LicenseState));
 
 		owner = await createOwner();
 		workflowRunner = Container.get(WorkflowRunner);
@@ -222,7 +340,7 @@ describe('runtime-credentials module — integration', () => {
 		const start = Date.now();
 		while (Date.now() - start < timeout) {
 			const execution = await executionRepository.findOneBy({ id: executionId });
-			if (execution?.finished) return;
+			if (execution?.finished || execution?.status === 'error') return;
 			await new Promise((r) => setTimeout(r, 50));
 		}
 		throw new Error(`Execution ${executionId} did not complete within ${timeout}ms`);
@@ -236,6 +354,87 @@ describe('runtime-credentials module — integration', () => {
 		if (!e) throw new Error(`Execution ${executionId} not found`);
 		return e;
 	}
+
+	async function runChain(steps: Step[]) {
+		const workflow = await createWorkflow(buildChain(steps) as Partial<IWorkflowDb>, owner);
+		const triggerNode = workflow.nodes.find((n) => n.name === 'Trigger') as INode;
+
+		const executionId = await workflowRunner.run(
+			{
+				workflowData: workflow,
+				userId: owner.id,
+				executionMode: 'webhook',
+				executionData: buildExecutionData(triggerNode),
+			},
+			true,
+		);
+
+		await waitForExecution(executionId);
+		return await loadExecution(executionId);
+	}
+
+	/** The value that the Echo node read for each alias. */
+	function echoedValues(execution: Awaited<ReturnType<typeof loadExecution>>) {
+		const items = execution.data.resultData.runData.Echo?.[0]?.data?.main?.[0] ?? [];
+		return Object.fromEntries(items.map((item) => [item.json.alias as string, item.json.value]));
+	}
+
+	it('lets a node set an alias that a later node reads, and keeps the value encrypted', async () => {
+		const execution = await runChain([
+			{ name: 'Set', type: SET_NODE_TYPE, parameters: { alias: 'manualToken', value: 'set-C' } },
+			{ name: 'Echo', type: ECHO_NODE_TYPE, parameters: { aliases: 'manualToken,apiKey' } },
+		]);
+
+		expect(execution.status).toBe('success');
+		expect(echoedValues(execution)).toEqual({ manualToken: 'set-C', apiKey: ['secret-A'] });
+
+		// The saved execution holds the set value, and only in the encrypted artifacts.
+		const secureArtifacts = execution.data.executionData?.runtimeData?.secureArtifacts as string;
+		expect(secureArtifacts).not.toContain('set-C');
+		expect(JSON.stringify(execution.data.resultData.runData.Set)).not.toContain('set-C');
+		const decrypted = toSecureArtifacts(await Container.get(Cipher).decryptV2(secureArtifacts));
+		expect(decrypted.artifacts).toEqual({
+			apiKey: ['secret-A'],
+			formPwd: ['pw-B'],
+			manualToken: 'set-C',
+		});
+	});
+
+	it('does not let a node replace a value that a trigger rule owns', async () => {
+		const execution = await runChain([
+			{ name: 'Set', type: SET_NODE_TYPE, parameters: { alias: 'apiKey', value: 'replaced' } },
+			{ name: 'Echo', type: ECHO_NODE_TYPE, parameters: { aliases: 'apiKey' } },
+		]);
+
+		expect(execution.status).toBe('error');
+		expect(execution.data.resultData.error?.message).toContain('is reserved for a trigger rule');
+	});
+
+	it('gives the authenticate method of a credential the runtime credentials', async () => {
+		const credential = await saveCredential(
+			{ name: 'Runtime API', type: CREDENTIAL_TYPE, data: {} },
+			{ user: owner, role: 'credential:owner' },
+		);
+		const api = nock(API_URL, { reqheaders: { authorization: 'Bearer exchanged-secret-A' } })
+			.get('/items')
+			.reply(200, { ok: true });
+
+		const execution = await runChain([
+			{
+				name: 'Request',
+				type: REQUEST_NODE_TYPE,
+				parameters: {},
+				credentials: { [CREDENTIAL_TYPE]: { id: credential.id, name: credential.name } },
+			},
+			{ name: 'Echo', type: ECHO_NODE_TYPE, parameters: { aliases: 'exchangedToken' } },
+		]);
+
+		expect(execution.status).toBe('success');
+		// `authenticate` read the stripped trigger value and sent the exchanged token.
+		expect(api.isDone()).toBe(true);
+		// A later node reads the alias that `authenticate` set.
+		expect(echoedValues(execution)).toEqual({ exchangedToken: 'exchanged-secret-A' });
+	});
 
 	it('strips configured fields from the trigger output and exposes them via getRuntimeCredential', async () => {
 		const workflow = await createWorkflow(buildWorkflow() as Partial<IWorkflowDb>, owner);

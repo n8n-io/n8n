@@ -32,6 +32,9 @@ const SecureArtifactsSchemaV1 = z.object({
 	 * array of leaves extracted from the trigger items that matched the
 	 * rule — one entry per item that produced a value. Aliases with no
 	 * matching items are omitted entirely.
+	 *
+	 * A node or a credential can also set a value under its own alias during
+	 * the execution. Such a value is stored as it was given, not as an array.
 	 */
 	artifacts: z.record(z.string(), JsonValueSchema),
 
