@@ -107,6 +107,19 @@ export { default as N8nInput } from './N8nInput';
 export { default as N8nInputLabel } from './N8nInputLabel';
 export { default as N8nInputNumber } from './N8nInputNumber';
 export type * from './N8nInputNumber/InputNumber.types';
+export { N8nItem, N8nItemGroup } from './N8nItem';
+export type {
+	ItemActionsVisibility,
+	ItemGroupDivider,
+	ItemGroupElement,
+	ItemGroupProps,
+	ItemGroupSlots,
+	ItemGroupVariant,
+	ItemOrientation,
+	ItemProps,
+	ItemSize,
+	ItemSlots,
+} from './N8nItem';
 export { default as N8nLink } from './N8nLink';
 export { N8nListbox, N8nListboxItem } from './N8nListbox';
 export type {
@@ -143,7 +156,6 @@ export type { SettingsRowButtonProps } from './N8nSettingsRowButton';
 export { default as N8nSettingsRowConfigure } from './N8nSettingsRowConfigure';
 export type { SettingsRowConfigureProps } from './N8nSettingsRowConfigure';
 export { default as N8nSettingsRowGroup } from './N8nSettingsRowGroup';
-export type { SettingsRowGroupProps } from './N8nSettingsRowGroup';
 export { default as N8nSettingsSaveBar } from './N8nSettingsSaveBar';
 export type { SettingsSaveBarProps } from './N8nSettingsSaveBar';
 export { default as N8nSettingsSection } from './N8nSettingsSection';
@@ -187,6 +199,21 @@ export type { SegmentControlProps, SegmentControlSize, SegmentOption } from './N
 export { default as N8nRoute } from './N8nRoute';
 export { default as N8nRecycleScroller } from './N8nRecycleScroller';
 export { default as N8nResizeWrapper } from './N8nResizeWrapper';
+export {
+	default as N8nVersionHistory,
+	isVersionHistoryGroup,
+	isVersionHistoryHeading,
+} from './VersionHistory';
+export type {
+	VersionHistoryActionPayload,
+	VersionHistoryEntry,
+	VersionHistoryGroup,
+	VersionHistoryHeading,
+	VersionHistoryItem,
+	VersionHistoryProps,
+	VersionHistoryStatus,
+	VersionHistoryTogglePayload,
+} from './VersionHistory';
 export { default as N8nSidebar } from './N8nSidebar';
 export type { SidebarProps, SidebarSide } from './N8nSidebar';
 export { default as N8nSpinner } from './N8nSpinner';
@@ -199,13 +226,7 @@ export { default as N8nSuggestedActions } from './N8nSuggestedActions';
 export { default as N8nSwitch } from './N8nSwitch';
 export { default as N8nSlider } from './N8nSlider';
 export type * from './N8nSlider/Slider.types';
-export {
-	N8nTabs,
-	N8nTabsContent,
-	N8nTabsList,
-	N8nTabsRoot,
-	N8nTabsTrigger,
-} from './N8nTabs';
+export { N8nTabs, N8nTabsContent, N8nTabsList, N8nTabsRoot, N8nTabsTrigger } from './N8nTabs';
 export type {
 	N8nTabsContentProps,
 	N8nTabsListProps,
@@ -241,6 +262,7 @@ export { default as N8nResizeObserver } from './ResizeObserver';
 export { N8nKeyboardShortcut } from './N8nKeyboardShortcut';
 export { default as N8nIconPicker } from './N8nIconPicker';
 export { default as N8nBreadcrumbs } from './N8nBreadcrumbs';
+export { default as N8nBreadcrumbsCurrentItem } from './N8nBreadcrumbs/BreadcrumbsCurrentItem.vue';
 export type { PathItem } from './N8nBreadcrumbs';
 export { default as N8nTableBase } from './TableBase';
 export { default as N8nTableHeaderControlsButton } from './TableHeaderControlsButton';

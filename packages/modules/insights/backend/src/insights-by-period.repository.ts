@@ -13,7 +13,7 @@ import type { SelectQueryBuilder } from '@n8n/typeorm';
 import { DataSource, LessThanOrEqual, Repository } from '@n8n/typeorm';
 import { DateTime } from 'luxon';
 import { UnexpectedError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	getDateRangesCommonTableExpressionQuery,

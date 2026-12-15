@@ -14,6 +14,7 @@ import {
 	type IMenuItem,
 } from '@n8n/design-system';
 import type { SettingsSectionGroup } from '@/app/composables/useSettingsItems';
+import { useBalanceBadgeVariant } from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
 
 import { useI18n } from '@n8n/i18n';
 
@@ -67,6 +68,8 @@ const settingsEntries = computed<SettingsMenuEntry[]>(() => {
 		.filter((child): child is IMenuItem => !isCustomMenuItem(child))
 		.map(toSettingsEntry);
 });
+
+const setSettingsItemRef = useBalanceBadgeVariant().trackExposureWhenLow();
 
 // A menu row is not a link, so the row's route is followed here.
 function handleSettingsSelect(key: string) {
@@ -131,6 +134,7 @@ function onLogout() {
 								<N8nDropdownMenuItem
 									v-for="entry in settingsEntries"
 									:key="entry.id"
+									:ref="(el) => setSettingsItemRef(entry.id, el)"
 									v-bind="entry"
 									@select="handleSettingsSelect"
 								>
@@ -140,7 +144,7 @@ function onLogout() {
 										<N8nBadge
 											v-if="row.data?.creditsTag"
 											size="xxsmall"
-											variant="success"
+											:variant="row.data.creditsTagVariant ?? 'success'"
 											:class="ui.class"
 										>
 											{{ row.data.creditsTag }}

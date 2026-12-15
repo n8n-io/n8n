@@ -35,6 +35,7 @@ import { randomUUID } from 'node:crypto';
 import { mock } from 'vitest-mock-extended';
 
 import { BadRequestError } from '@n8n/errors';
+import { PromotionEnvironment } from '@/modules/promotions.ee/database/entities/promotion-environment.entity';
 import { PromotionProvider } from '@/modules/promotions.ee/database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '@/modules/promotions.ee/database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '@/modules/promotions.ee/database/repositories/promotion-environment.repository';
@@ -67,6 +68,7 @@ describe('Promotions in Public API', () => {
 		modules: ['promotions'],
 	});
 	let owner: User;
+	const environmentRows = () => Container.get(DataSource).getRepository(PromotionEnvironment);
 	const providerRows = () => Container.get(DataSource).getRepository(PromotionProvider);
 
 	type Agent = ReturnType<typeof testServer.publicApiAgentFor>;
@@ -159,7 +161,7 @@ describe('Promotions in Public API', () => {
 		testServer.license.reset();
 		// Delete children before parents to satisfy the foreign keys.
 		await Container.get(PromotionEnvironmentProjectRepository).delete({});
-		await Container.get(PromotionEnvironmentRepository).delete({});
+		await environmentRows().delete({});
 		await providerRows().delete({});
 		await Container.get(SettingsRepository).upsertByKey(
 			'promotions.projectEnvironments',
@@ -238,7 +240,7 @@ describe('Promotions in Public API', () => {
 
 		const deleteResponse = await agent.delete(`/promotions/environments/${id}`);
 		expect(deleteResponse.status).toBe(204);
-		expect(await Container.get(PromotionEnvironmentRepository).findOneBy({ id })).toBeNull();
+		expect(await environmentRows().findOneBy({ id })).toBeNull();
 		// The provider outlives its environment.
 		expect(await providerRows().findOneBy({ id: providerId })).not.toBeNull();
 	});
@@ -1323,7 +1325,7 @@ describe('Promotions in Public API', () => {
 				expect(JSON.stringify(response.body)).not.toContain(payload.auth.password);
 				expect(decrypt).toHaveBeenCalledTimes(1);
 				expect(await providerRows().findOneBy({ id })).toEqual(stored);
-				expect(await Container.get(PromotionEnvironmentRepository).count()).toBe(0);
+				expect(await environmentRows().count()).toBe(0);
 				api.done();
 			} finally {
 				decrypt.mockRestore();
@@ -1824,7 +1826,7 @@ describe('Promotions in Public API', () => {
 			const repository = Container.get(PromotionEnvironmentRepository);
 			const storedRemote = { schemaVersion: 1, repositoryPath: project.path_with_namespace };
 			const remote = { ...storedRemote, remoteUrl: project.http_url_to_repo };
-			expect((await repository.findByIdWithProvider(id))?.remote).toEqual(storedRemote);
+			expect((await repository.findByIdWithProvider(id, {}))?.remote).toEqual(storedRemote);
 			const original = await agent.get(root);
 			expect(original.body.remote).toEqual(remote);
 			const listed = await agent.get('/promotions/environments').query({ providerId });
@@ -1853,7 +1855,7 @@ describe('Promotions in Public API', () => {
 			});
 			expect(after.body.settings).toEqual(original.body.settings);
 			expect((await agent.get(`${root}/projects`)).body.projectIds).toEqual([team.id]);
-			expect((await repository.findByIdWithProvider(id))?.remote).toEqual(storedRemote);
+			expect((await repository.findByIdWithProvider(id, {}))?.remote).toEqual(storedRemote);
 			expect(
 				(await Container.get(PromotionEnvironmentResolver).resolveForEnvironment(id)).remote,
 			).toEqual(expected);
@@ -1869,7 +1871,7 @@ describe('Promotions in Public API', () => {
 			expect(updated.status).toBe(200);
 			expect(updated.body.remote).toEqual({ ...remote, repositoryPath: 'platform/next' });
 			expect(
-				(await Container.get(PromotionEnvironmentRepository).findByIdWithProvider(id))?.remote,
+				(await Container.get(PromotionEnvironmentRepository).findByIdWithProvider(id, {}))?.remote,
 			).toEqual({ schemaVersion: 1, repositoryPath: 'platform/next' });
 			for (const remoteUrl of [
 				'',
@@ -1908,7 +1910,7 @@ describe('Promotions in Public API', () => {
 			expect(plain.status).toBe(200);
 			expect(plain.body.remote).toEqual(remote);
 			expect(
-				(await Container.get(PromotionEnvironmentRepository).findByIdWithProvider(id))?.remote,
+				(await Container.get(PromotionEnvironmentRepository).findByIdWithProvider(id, {}))?.remote,
 			).toEqual(remote);
 		});
 
@@ -1946,9 +1948,9 @@ describe('Promotions in Public API', () => {
 				(await Container.get(PromotionEnvironmentResolver).resolveForEnvironment(id)).remote,
 			).toEqual(remote);
 			expect((await agent.put(root).send({ name: 'Legacy rename' })).status).toBe(200);
-			expect((await repository.findByIdWithProvider(id))?.remote).toEqual(remote);
+			expect((await repository.findByIdWithProvider(id, {}))?.remote).toEqual(remote);
 			expect((await agent.put(root).send({ remote })).status).toBe(200);
-			expect((await repository.findByIdWithProvider(id))?.remote).toEqual({
+			expect((await repository.findByIdWithProvider(id, {}))?.remote).toEqual({
 				schemaVersion: 1,
 				repositoryPath: project.path_with_namespace,
 			});
@@ -2011,13 +2013,13 @@ describe('Promotions in Public API', () => {
 						.put(root)
 						.send({ name: 'Winning settings', providerId: plainProviderId });
 					expect(winner.status, JSON.stringify(winner.body)).toBe(200);
-					const stored = await repository.findByIdWithProvider(id);
+					const stored = await repository.findByIdWithProvider(id, {});
 					expect(stored?.remote).toEqual(winner.body.remote);
 					resume.resolve();
 					const stale = await pending;
 					expect(stale.status, JSON.stringify(stale.body)).toBe(409);
 					expect(stale.body.message).toContain('Reload');
-					expect(await repository.findByIdWithProvider(id)).toEqual(stored);
+					expect(await repository.findByIdWithProvider(id, {})).toEqual(stored);
 					const read = await agent.get(root);
 					expect(read.status).toBe(200);
 					expect(read.body).toEqual(winner.body);
@@ -2287,7 +2289,7 @@ describe('Promotions in Public API', () => {
 			});
 
 		expect(response.status).toBe(404);
-		expect(await Container.get(PromotionEnvironmentRepository).count()).toBe(0);
+		expect(await environmentRows().count()).toBe(0);
 	});
 
 	it('rejects a second instance environment for the same direction', async () => {
@@ -2308,7 +2310,7 @@ describe('Promotions in Public API', () => {
 		});
 
 		expect(response.status).toBe(409);
-		expect(await Container.get(PromotionEnvironmentRepository).count()).toBe(1);
+		expect(await environmentRows().count()).toBe(1);
 	});
 
 	it('stores nothing when the remote URL does not suit the provider', async () => {
@@ -2325,7 +2327,7 @@ describe('Promotions in Public API', () => {
 		});
 
 		expect(response.status).toBe(400);
-		expect(await Container.get(PromotionEnvironmentRepository).count()).toBe(0);
+		expect(await environmentRows().count()).toBe(0);
 	});
 
 	it.each([{ direction: 'promote' }, { scope: 'projects' }])(
@@ -2361,7 +2363,7 @@ describe('Promotions in Public API', () => {
 		});
 
 		expect(response.status).toBe(400);
-		expect(await Container.get(PromotionEnvironmentRepository).count()).toBe(0);
+		expect(await environmentRows().count()).toBe(0);
 	});
 
 	it('checks updated settings against the stored direction', async () => {
@@ -3295,13 +3297,6 @@ describe('Promotions in Public API', () => {
 						scope: { kind: 'global' },
 						consumers,
 					},
-					{
-						kind: 'credential',
-						code: 'missing-on-source',
-						id: 'credential2',
-						name: 'Old key',
-						consumers,
-					},
 				];
 				const confirmed = [
 					{
@@ -3555,13 +3550,6 @@ describe('Promotions in Public API', () => {
 						code: 'variable-shadowed',
 						name: 'API_URL',
 						scope: { kind: 'global' },
-						consumers,
-					},
-					{
-						kind: 'credential',
-						code: 'missing-on-source',
-						id: 'credential2',
-						name: 'Old key',
 						consumers,
 					},
 				];

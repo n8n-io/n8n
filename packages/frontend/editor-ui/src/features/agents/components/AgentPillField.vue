@@ -21,6 +21,7 @@ const props = withDefaults(
 		items: Array<DropdownMenuItemProps<string>>;
 		showItems?: boolean;
 		hideLabel?: boolean;
+		hideAdd?: boolean;
 		showAddLabel?: boolean;
 		pills: Array<{
 			value: string;
@@ -111,9 +112,9 @@ watch(
 					</span>
 				</AgentChipButton>
 			</div>
-			<slot v-if="$slots.add" name="add" />
+			<slot v-if="!hideAdd && $slots.add" name="add" />
 			<N8nDropdownMenu
-				v-else
+				v-else-if="!hideAdd"
 				v-model="open"
 				:items="items"
 				:disabled="disabled || !items.length"

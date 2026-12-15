@@ -4,7 +4,7 @@ import type { BuiltTool, CreateDelegateSubAgentToolOptions, ToolContext } from '
 import { INLINE_SUB_AGENT_ID } from '@n8n/agents';
 import { Tool } from '@n8n/agents/tool';
 import type { SubAgentSource } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { readReviewRequester } from '../approval/review-requester';
 import { resolveSandboxFileRefs } from '../agent-sandbox-files.service';

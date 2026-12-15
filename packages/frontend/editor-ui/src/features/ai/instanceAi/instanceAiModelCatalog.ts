@@ -77,9 +77,10 @@ export function getInstanceAiModelOptions(
 	catalog: InstanceAiModelCatalogResponse['models'] | null,
 	currentModel: string,
 ): InstanceAiModelOption[] {
-	// The catalog has no models of these providers
-	if (provider === 'custom' || provider === 'aws-bedrock') return [];
-	return getOptionsForProviders([provider], catalog, currentModel);
+	// A provider without a model list takes a typed model name
+	const catalogProvider = INSTANCE_AI_CATALOG_PROVIDERS.find((id) => id === provider);
+	if (!catalogProvider) return [];
+	return getOptionsForProviders([catalogProvider], catalog, currentModel);
 }
 
 export function getAllInstanceAiModelOptions(

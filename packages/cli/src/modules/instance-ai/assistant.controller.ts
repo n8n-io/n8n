@@ -60,8 +60,8 @@ export class AssistantController {
 
 	@Get('/preferences')
 	@GlobalScope('instanceAi:message')
-	async getUserPreferences(req: AuthenticatedRequest): Promise<InstanceAiApprovalPreferences> {
-		return await this.approvalModeService.getPreferences(req.user);
+	getUserPreferences(req: AuthenticatedRequest): InstanceAiApprovalPreferences {
+		return this.approvalModeService.getPreferences(req.user);
 	}
 
 	@Put('/preferences')
@@ -171,6 +171,10 @@ export class AssistantController {
 			},
 			async () => {
 				await this.moduleRegistry.refreshModuleSettings('agents');
+			},
+			// The knowledge settings carry whether the sandbox has a connection.
+			async () => {
+				await this.moduleRegistry.refreshModuleSettings('knowledge');
 			},
 		];
 		if (!settings.enabled || !settings.browserUseEnabled) {

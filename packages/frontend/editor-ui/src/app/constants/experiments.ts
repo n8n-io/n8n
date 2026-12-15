@@ -160,9 +160,6 @@ export const INSTANCE_AI_SETUP_PANEL_EXPERIMENT = createExperiment(INSTANCE_AI_S
 
 export const WORKFLOWS_IN_SKILLS_EXPERIMENT = createExperiment(WORKFLOWS_IN_SKILLS_FLAG);
 
-/** Boolean flag. New threads of the user run on the Assistant agent, if the instance runs it. */
-export const INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT = createExperiment('141_assistant_agent');
-
 /** Boolean flag. Shows the model training opt-out until the announcement goes out. */
 export const MODEL_TRAINING_OPT_OUT_EXPERIMENT = createExperiment('149_model_training_opt_out');
 
@@ -231,36 +228,9 @@ export const MCP_PREFERENCES_ENTRY_POINTS_EXPERIMENT = createExperiment(
 	},
 );
 
-export const TEST_BUTTON_PRIMARY_COLOR_EXPERIMENT = createExperiment(
-	'148_test_button_primary_color',
-);
-
 export const AGENTS_INVOCATION_STEP_EXPERIMENT = createExperiment('153_agents_invocation_step');
 
 export const AGENT_TEST_SCENARIOS_EXPERIMENT = createExperiment('156_agent_test_scenarios');
-export const AGENT_BUILDER_EXPERIMENT_COHORT = createExperiment(
-	'133_agent_builder_experiment_cohort',
-	{
-		outside: 'outside',
-		chatWidth: 'chat-width',
-		testToggle: 'test-toggle',
-	},
-);
-export const AGENT_BUILDER_CHAT_WIDTH_EXPERIMENT = createExperiment(
-	'134_agent_builder_chat_width',
-	{
-		control: 'control',
-		wide: 'wide',
-	},
-);
-export const AGENT_BUILDER_TEST_TOGGLE_EXPERIMENT = createExperiment(
-	'135_agent_builder_test_toggle',
-	{
-		control: 'control',
-		wide: 'toggle-wide',
-		current: 'toggle-current',
-	},
-);
 
 export const AGENT_SETUP_HEADER_EXPERIMENT = createExperiment('136_agent_setup_header');
 export const AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT = createExperiment(
@@ -315,6 +285,12 @@ export const BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT = createExperiment(
 export const ONBOARDING_BUILDS_PROMPT_EXPERIMENT = createExperiment('162_onboarding_builds_prompt');
 // EOF Experiment cleanup
 
+// Experiment cleanup (168_gateway_credits_top_up_nudges)
+export const GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT = createExperiment(
+	'168_gateway_credits_top_up_nudges',
+);
+// EOF Experiment cleanup
+
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
@@ -326,13 +302,12 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 // EOF Experiment cleanup
 
 export const EXPERIMENTS_TO_TRACK = [
+	GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.name,
 	AGENT_SETUP_HEADER_EXPERIMENT.name,
 	AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
 	AGENT_CAPABILITIES_SUBSECTIONS_EXPERIMENT.name,
 	CUSTOM_MCP_SERVERS_EXPERIMENT.name,
-	AGENT_BUILDER_CHAT_WIDTH_EXPERIMENT.name,
-	AGENT_BUILDER_TEST_TOGGLE_EXPERIMENT.name,
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	MCP_DISCOVERY_EXPERIMENT.name,
 	// EOF Experiment cleanup
@@ -377,13 +352,11 @@ export const EXPERIMENTS_TO_TRACK = [
 	INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
 	// EOF Experiment cleanup
 	WORKFLOWS_IN_SKILLS_EXPERIMENT.name,
-	INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT.name,
 	INSTANCE_AI_CLOUD_BROWSER_EXPERIMENT.name,
 	WORKFLOW_PREVIEWS_ABOVE_ASSISTANT_EXPERIMENT.name,
 	AGENTS_LIST_EMPTY_STATE_TEMPLATES_EXPERIMENT.name,
 	AGENTS_N8N_CHAT_EXPERIMENT.name,
 	QUICKJS_EXPRESSION_SHADOW_EXPERIMENT.name,
-	TEST_BUTTON_PRIMARY_COLOR_EXPERIMENT.name,
 	AGENTS_INVOCATION_STEP_EXPERIMENT.name,
 	AGENT_TEST_SCENARIOS_EXPERIMENT.name,
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)

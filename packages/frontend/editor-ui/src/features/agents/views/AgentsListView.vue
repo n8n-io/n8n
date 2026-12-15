@@ -645,6 +645,7 @@ onMounted(async () => {
 						:agent="data"
 						:show-folder-path="Boolean(filters.search)"
 						:project-id="data.projectId"
+						:show-ownership-badge="projectPages.isOverviewSubPage"
 						@select="onSelectAgent(data.id, data.projectId)"
 						@new-chat="onNewAgentChat"
 						@published="onAgentPublished"

@@ -17,6 +17,7 @@ import {
 	ExecutionStartHandler,
 	OrchestrationWorker,
 	ResumeRequestService,
+	RoundRecordedHandler,
 	StartExecutionService,
 	StepReadyHandler,
 	StepSettledHandler,
@@ -325,6 +326,12 @@ export function createEngineRuntime({
 	const sweepers: Array<ReconciliationSweeper | WaitSweeper | RetentionSweeper> = [];
 	// Only for the roles of this process: a consumer can hold a connection.
 	if (runs.has('orchestrator')) {
+		const roundHandler = new RoundRecordedHandler(
+			executionStore,
+			stepStore,
+			stepPublisher,
+			lifecycleEventPublisherFactory,
+		);
 		workers.push(
 			new OrchestrationWorker(
 				workQueueFactory.createConsumer('orchestration', {
@@ -348,7 +355,9 @@ export function createEngineRuntime({
 					cancelExecution,
 					logger,
 					errorWorkflowStarter,
+					roundHandler,
 				),
+				roundHandler,
 			),
 		);
 		// Not with the step worker: it repairs what a crashed step worker leaves behind.

@@ -13,6 +13,7 @@ import { InstanceSettings } from 'n8n-core';
 
 import { TarPackageReader } from '@/modules/n8n-packages/io/tar/tar-package-reader';
 import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
+import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import { createFolder } from '@test-integration/db/folders';
 
 import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/users';
@@ -253,7 +254,7 @@ describe('POST /n8n-packages/export', () => {
 
 		expect(response.statusCode).toBe(200);
 		const reader = new TarPackageReader(response.body, new PackageImportConfig());
-		const manifest = await reader.readManifest();
+		const manifest = packageManifestSchema.parse(await reader.readManifest());
 		expect(manifest.projects).toEqual([{ id, name: 'Equipo AI', target: `projects/${segment}` }]);
 		expect(manifest.workflows).toEqual([
 			{

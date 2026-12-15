@@ -9,6 +9,7 @@ import {
 	watch,
 	h,
 	onBeforeUnmount,
+	shallowRef,
 	useTemplateRef,
 } from 'vue';
 import { useEditorContext } from '@/app/composables/useEditorContext';
@@ -43,6 +44,7 @@ import type {
 import type {
 	CanvasNode,
 	CanvasNodeMoveEvent,
+	CanvasNodeOrGroup,
 	ConnectStartEvent,
 	GroupExpansionMode,
 	ViewportBoundaries,
@@ -155,7 +157,7 @@ import { useEvaluationsWizardSidepanelExperiment } from '@/experiments/evaluatio
 import EvaluationsCanvasInfoCard from '@/features/ai/evaluation.ee/components/EvaluationsCanvasInfoCard/EvaluationsCanvasInfoCard.vue';
 import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { useKeybindings } from '@/app/composables/useKeybindings';
-import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
+import { type CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
 import { useActivityDetection } from '@/app/composables/useActivityDetection';
 import { usePrefetchModals } from '@/app/composables/usePrefetchModals';
@@ -318,6 +320,8 @@ useKeybindings({
 
 const canvasRef = useTemplateRef('canvas');
 const isLoading = ref(true);
+// Selected nodes and groups of this canvas, for its own focus sidebar only
+const canvasSelectedNodes = shallowRef<CanvasNodeOrGroup[]>([]);
 const readOnlyNotification = ref<null | { visible: boolean }>(null);
 const fallbackNodes = ref<INodeUi[]>([]);
 
@@ -767,8 +771,8 @@ function onPinNodes(ids: string[], source: PinDataSource) {
 	void toggleNodesPinned(ids, source);
 }
 
-function onContextMenuAction(action: ContextMenuAction, nodeIds: string[]) {
-	canvasRef.value?.executeContextMenuAction(action, nodeIds);
+function onCanvasMenuAction(action: CanvasMenuAction, nodeIds: string[]) {
+	canvasRef.value?.executeCanvasMenuAction(action, nodeIds);
 }
 
 function addWorkflowSavedEventBindings() {
@@ -2182,6 +2186,7 @@ onBeforeUnmount(() => {
 			@update:logs:output-open="logsStore.toggleOutputOpen"
 			@update:has-range-selection="canvasStore.setHasRangeSelection"
 			@update:selected-group="canvasStore.setSelectedGroupId"
+			@update:selected-nodes="canvasSelectedNodes = $event"
 			@open:sub-workflow="onOpenSubWorkflow"
 			@click:node="onClickNode"
 			@click:node:add="onClickNodeAdd"
@@ -2363,7 +2368,8 @@ onBeforeUnmount(() => {
 				!isLoading && (experimentalNdvStore.isNdvInFocusPanelEnabled ? !isCanvasReadOnly : true)
 			"
 			:is-canvas-read-only="isCanvasReadOnly"
-			@context-menu-action="onContextMenuAction"
+			:selected-nodes="canvasSelectedNodes"
+			@canvas-menu-action="onCanvasMenuAction"
 		/>
 	</div>
 </template>

@@ -1,0 +1,182 @@
+---
+name: n8n:contract-probe
+description: >-
+  Builds, checks and publishes a contract probe on the node contract testing
+  instance: a scheduled workflow that calls one node operation against the real
+  vendor API, asserts the response shape and alerts the owning team when the
+  vendor changes something under the node. Use when the user asks to add a
+  probe, cover a node or an operation with contract tests, watch a vendor API
+  for drift, or wire a provider project into the alert chain. Needs a public
+  API key for the instance or its MCP server; the UI is the fallback.
+---
+
+# Contract probe
+
+A probe is not a unit test and not a CI job. It runs on the team's contract
+testing instance, off the merge path, with real credentials, forever. One
+node, one operation per probe. The guidance page in Notion ("Node contract
+testing: how to add probes for your nodes", EN&P Documents) names the
+instance, the Slack channel and the Linear ids; this skill holds the pattern.
+
+## Targets and access
+
+Three instances exist and the user names the one they mean; if they name
+none, ask. Before any build, say what access the target needs. If it is
+missing, stop and say where to get it. The user can then give access, or
+create the workflow by hand in the UI from the JSON you built:
+
+| Target | When | Access |
+| --- | --- | --- |
+| Local stack (`http://localhost:5678`) | the change is still on a branch | the local instance's API key (Settings, n8n API) or the UI |
+| Beta twin | the change is in a beta release; the authoring instance once Environments sync exists | its public API key (`X-N8N-API-KEY`) or its MCP server (Settings, MCP access on, a server entry in the agent's MCP config, OAuth on first use) |
+| Production | receives probes through the Environments pull when a beta becomes stable; authored by hand only until the sync exists | same as the twin |
+
+Both hosted instances alert into the same channel and the same tickets; the
+execution link in a ticket says which one fired. The guidance page names the
+instances and their project and credential ids.
+
+## Prerequisites
+
+- Access to the target as in the table above.
+
+The next two apply to the hosted instances only, not to the local stack:
+
+- A provider project on the instance that holds the credential for the node
+  (`Microsoft`, `Google`, `Relational engines`, ...). Credentials never live
+  in a personal project. No credential, no probe: ask the project owner.
+- The project's `Alerts: <provider>` error workflow. If it is missing, build
+  one from [reference.md](reference.md) before the first probe.
+
+## When a probe gets added
+
+There is no backlog of probe tickets. The agreement: whoever changes a node
+adds a probe for the operation they touched, if none exists. The probe runs
+in two places, in this order:
+
+1. **On the local stack, while the change is open.** The same workflow JSON on
+   the developer's own n8n (`http://localhost:5678`, public API or UI), with
+   a copy of the provider credential (values from the project owner, or a
+   dev app of your own; a local stack is personal by nature, so the
+   no-personal-project rule does not apply there), run by hand. It checks
+   the change against the real vendor before review. Keep the JSON with the
+   branch notes. A local probe never alerts anyone: leave
+   `settings.errorWorkflow` out, build no `Alerts:` workflow and no handler
+   copy, and add no Slack or Linear credential. A scheduled probe stays
+   unpublished. A red run stays in the local executions list, which is where
+   the developer reads it. A trigger probe is the one exception to
+   "unpublished", because a trigger only registers with the vendor when it is
+   published: start a tunnel (`cloudflared tunnel --url http://localhost:5678`
+   or ngrok), set `N8N_WEBHOOK_URL` to the tunnel URL before starting n8n so
+   the subscription registers with a public address, publish the trigger for
+   the delivery test, still without an error workflow, and unpublish it when
+   done so n8n deletes the vendor-side subscription. An own-app OAuth2
+   credential on the local stack uses the local or tunnel callback, not the
+   Cloud one.
+2. **On a hosted instance, after the change shipped.** A probe for behaviour
+   the instance's release does not have yet goes red there. Author on the
+   beta twin once the change is in a beta; production gets it through the
+   Environments pull at the stable release. Until that sync exists, author on
+   production once the stable release that carries the change is on it.
+
+Check the instance version before publishing: the About dialog, or the
+`versionCli` field of `/rest/settings` while logged in.
+
+## The rules
+
+1. One node, one operation per probe. Failure attribution must be unambiguous.
+2. Scheduled: reads every 30 min, writes every 2 h, triggers always on.
+   Offset the minute so one provider's probes do not fire together.
+3. The node under test has Retry On Fail (3 tries, 5 s) and Always Output
+   Data on. A vendor hiccup is not drift; an empty answer still runs the assert.
+4. Assert shape, not values: required fields and their types. New fields pass,
+   missing or retyped fields fail, an empty result fails.
+5. Minimal calls: `limit` 1 to 5, never "return all".
+6. Independent and contained: read probes read seed data only; write probes
+   create `probe-<workflow id>-<execution id>` entities and delete them in the
+   same run, teardown on both outputs; one `Sweep:` per project as backstop.
+7. The error workflow is the project's `Alerts: <provider>`. No error
+   workflow, no published probe. A `Repro:` stays unpublished and has none,
+   and so does every probe on the local stack.
+8. Build in the draft, publish when green. Manual runs never reach the error
+   workflow. A published red probe opens a ticket on its first scheduled run.
+9. No secrets in workflows. Credentials only through credential objects.
+10. Name: `Probe: <Provider> <Node> <resource> <operation>`. Other prefixes:
+    `Sweep:` (janitor), `Fixture:` (a listener a probe needs), `Capture:`
+    (records a real output once), `Repro:` (a known defect, unpublished, no
+    error workflow), `Setup:` and `Check:` (one-time, deleted after),
+    `Alerts:`. Never rename a published probe while its ticket is open: the
+    handler finds the ticket by the workflow name.
+
+## Probe kinds
+
+Read, chain (the write-surface exception to rule 1), unhappy, trigger plus check plus poke, token refresh, API without a node. What each one is and when it applies: [reference.md](reference.md), section "Probe kinds".
+
+## Steps
+
+1. Work out the targets from the node, do not ask for what you can infer:
+   the provider project is the provider in the node's name (`Microsoft
+   Outlook` lives in `Microsoft`), the credential is the one in that project
+   whose type the node declares (`list_credentials` with the project id, or
+   `GET /credentials/schema/{type}` plus the project's credential list), the
+   `Alerts:` workflow is the project's error workflow, and the operations
+   are the ones the branch diff touches when the user names none. A probe
+   without a vendor node (HTTP Request on a registry row or a raw API) carries
+   no provider, so take the project and the credential from the request. Ask
+   when the request does not name them, when two credentials match, or when
+   the project does not exist.
+2. Build the workflow JSON from the read, write or trigger template in
+   [reference.md](reference.md). Keep the Assert shape code as it is; only the
+   `required` map in the Config node changes.
+3. Create it: `POST /api/v1/workflows`, then
+   `PUT /api/v1/workflows/{id}/transfer` with `destinationProjectId`, then
+   move it into the subdomain folder. Set `settings.availableInMCP: true` if
+   you run it through MCP.
+4. Run it by hand until green: MCP `execute_workflow` with
+   `executionMode: "manual"`, or Execute workflow in the UI. Read the
+   execution and pin any shape surprise into `required`.
+5. Publish: `POST /api/v1/workflows/{id}/activate`. The schedule starts, the
+   error workflow is live.
+6. Add the node to the coverage matrix (section 6 of the "Enterprise nodes
+   list" page): project, credential, probe count, triage owner.
+
+A trigger probe needs three workflows: the trigger with a node that records
+each delivery, a check probe every 6 h that asserts the vendor-side
+subscription exists and has more than an hour left, and a poke that creates
+the event, waits, asserts the delivery was recorded and deletes the event.
+The check alone passes a subscription that never delivers. An instance
+restart can drop a subscription without any error.
+
+## What a failure does
+
+The project's `Alerts: <provider>` workflow (Error Trigger, Execute Workflow)
+calls the shared `Probe failure handler` with the project's Slack channel id,
+Linear team id, Linear state id and the error payload. The handler posts to the
+channel and keeps one open `[probe] <workflow name>: <error>` ticket per probe
+in the team's Backlog, label `probe`. Inside 6 h a repeat does nothing, after
+6 h it comments and posts again. The project owner triages within 2 working
+days: fix the node, fix the probe, or unpublish the probe and cancel the
+ticket. Leave `linearTeamId` empty in the adapter for Slack-only alerts while
+a project is in bring-up.
+
+## Seed data and shared tenants
+
+Seed data is created once by a `Setup:` workflow (deleted after) or by hand,
+named with the project's prefix, documented in the project, never modified by
+a probe. On a shared tenant the project owns its containers (a team, a site, a
+list, a mailbox folder) and touches nothing else: other people's tests run
+there too. Entities a write probe creates carry the run id, so a sweeper can
+tell them from seed data; a key without a run id is a bug in the probe.
+
+## When a probe finds something
+
+A red probe on its first green-by-hand run is usually a probe bug. A red probe
+after weeks of green is one of four things, and the ticket carries that
+checklist: vendor drift, our regression, a transient that survived three
+retries, or a broken probe. Confirmed drift or regression becomes a bug ticket
+with the execution as evidence; the probe stays published and red until the
+fix ships, or gets unpublished with a note. A vendor outage opens one ticket
+per probe (dedupe is per probe), cancel them together afterwards.
+
+## Gotchas
+
+The ones that cost a day each are listed in [reference.md](reference.md), section "Gotchas": credential type per node version, instance timezone, auto-upgrade dropping subscriptions, public API field rules, execution retention, Graph limits.

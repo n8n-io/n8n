@@ -63,6 +63,11 @@ export type DisplayGroup =
 			/** Review-failed callouts from every folded message, deduped by code and reason. */
 			guardrailNotices: NonNullable<AgentsChatMessage['guardrailNotices']>;
 			/**
+			 * Model-guardrail stop code from a folded message. A stop can land
+			 * on a tool-only message, and the chat shows the callout on the group.
+			 */
+			guardrailStopCode?: string;
+			/**
 			 * Trailing assistant message in the turn that carries text content.
 			 * Folding it into the same group keeps a single bubble per turn
 			 * (thinking → tools → interactives → final text).
@@ -217,6 +222,14 @@ function appendToolCalls(existing: ToolCall[], next: ToolCall[]): ToolCall[] {
 	return merged;
 }
 
+/** Keeps the first stop code. A turn records one model-guardrail stop. */
+function keepGuardrailStop(
+	current: string | undefined,
+	next: string | undefined,
+): string | undefined {
+	return current ?? next;
+}
+
 function appendBudgetNotices(
 	existing: NonNullable<AgentsChatMessage['budgetNotices']>,
 	next: AgentsChatMessage['budgetNotices'],
@@ -286,7 +299,8 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 				!getMessageThinkingSegments(message).length &&
 				!getMessageInteractives(message).length &&
 				!message.attachments?.length &&
-				!message.hostEvents?.length
+				!message.hostEvents?.length &&
+				!message.guardrailStopCode
 			)
 				continue;
 		}
@@ -306,6 +320,10 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 					last.guardrailNotices,
 					message.guardrailNotices,
 				);
+				last.guardrailStopCode = keepGuardrailStop(
+					last.guardrailStopCode,
+					message.guardrailStopCode,
+				);
 				last.awaitingInput = last.interactives.some((payload) => payload.resolvedAt === undefined);
 				last.executionId ??= message.executionId;
 				appendHostEvents(last, message);
@@ -321,6 +339,7 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 				interactives: getMessageInteractives(message),
 				budgetNotices: appendBudgetNotices([], message.budgetNotices),
 				guardrailNotices: appendGuardrailNotices([], message.guardrailNotices),
+				...(message.guardrailStopCode ? { guardrailStopCode: message.guardrailStopCode } : {}),
 				...(message.executionId ? { executionId: message.executionId } : {}),
 			};
 			appendHostEvents(group, message);
@@ -346,6 +365,10 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 				last.guardrailNotices = appendGuardrailNotices(
 					last.guardrailNotices,
 					message.guardrailNotices,
+				);
+				last.guardrailStopCode = keepGuardrailStop(
+					last.guardrailStopCode,
+					message.guardrailStopCode,
 				);
 				last.awaitingInput = last.interactives.some((payload) => payload.resolvedAt === undefined);
 				appendHostEvents(last, message);

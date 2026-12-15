@@ -663,6 +663,54 @@ describe('PromotionEnvironmentsService', () => {
 		});
 	});
 
+	describe('list', () => {
+		it('forwards offset, limit, and filter to the repository and returns environment summaries', async () => {
+			const env = environment();
+			const providerSummary = {
+				id: env.provider.id,
+				name: env.provider.name,
+				type: env.provider.type,
+				authType: env.provider.authType,
+				createdAt: env.provider.createdAt.toISOString(),
+				updatedAt: env.provider.updatedAt.toISOString(),
+			};
+			environmentRepository.listEnvironments.mockResolvedValueOnce({ count: 5, data: [env] });
+			linkRepository.findLinksByEnvironmentIds.mockResolvedValueOnce([
+				{ environmentId: env.id, projectId: 'proj-1', projectName: 'Core' },
+			]);
+			providersService.toSummary.mockReturnValueOnce(providerSummary);
+
+			const filter = {
+				scope: 'projects' as const,
+				direction: 'promote' as const,
+				providerId: 'prov1',
+			};
+			const result = await service.list(2, 10, filter);
+
+			expect(environmentRepository.listEnvironments).toHaveBeenCalledWith(
+				{ offset: 2, limit: 10, filter },
+				{},
+			);
+			expect(result).toEqual({
+				count: 5,
+				data: [
+					{
+						id: env.id,
+						name: env.name,
+						scope: env.scope,
+						remote: { schemaVersion: 1, remoteUrl: 'git@github.com:o/r.git' },
+						provider: providerSummary,
+						projects: [{ id: 'proj-1', name: 'Core' }],
+						direction: 'promote',
+						settings: env.settings,
+						createdAt: env.createdAt.toISOString(),
+						updatedAt: env.updatedAt.toISOString(),
+					},
+				],
+			});
+		});
+	});
+
 	describe('project links', () => {
 		const user = mock<User>({ id: 'u1' });
 

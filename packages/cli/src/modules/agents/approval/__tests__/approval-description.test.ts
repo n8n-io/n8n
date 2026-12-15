@@ -1,6 +1,6 @@
 import type { BuiltTool, InterruptibleToolContext } from '@n8n/agents';
 import { wrapToolForApproval } from '@n8n/agents/tool';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { buildApprovalArgs } from '../../execution-recorder';
 import { buildToolRegistry } from '../../tool-registry';

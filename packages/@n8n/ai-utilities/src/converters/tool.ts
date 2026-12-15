@@ -2,7 +2,7 @@ import type { FunctionDefinition } from '@langchain/core/language_models/base';
 import type * as LangchainChatModels from '@langchain/core/language_models/chat_models';
 import type * as LangchainTools from '@langchain/core/tools';
 import type { JSONSchema7 } from 'json-schema';
-import { ZodSchema, type ZodTypeAny } from 'zod';
+import { ZodSchema, type ZodTypeAny } from 'zod/v3';
 
 import { zodSchemaToJsonSchema } from '../json-schema';
 import type * as N8nTools from '../types/tool';
