@@ -47,8 +47,8 @@ function reason(
 	};
 }
 
-/** The codes whose text the editor has: `[code, kind, reason key, fix key]`. */
-const OWN_TEXT: Array<[Code, Kind, BaseTextKey, BaseTextKey]> = [
+/** The codes whose text the editor has: `[code, kind, reason key, optional fix key]`. */
+const OWN_TEXT: Array<[Code, Kind, BaseTextKey, BaseTextKey?]> = [
 	[
 		'REDACTION_POLICY',
 		'temporary',
@@ -229,30 +229,30 @@ const OWN_TEXT: Array<[Code, Kind, BaseTextKey, BaseTextKey]> = [
 		'engineV2Compatibility.reason.nodeReachedOnlyThroughDisabledNode',
 		'engineV2Compatibility.fix.nodeReachedOnlyThroughDisabledNode',
 	],
-];
-
-/** The codes whose `message` carries details that a fixed text can't hold. */
-const PACKAGE_MESSAGE: Code[] = [
-	'NESTED_LOOP',
-	'LOOP_EXITS_MID_BODY',
-	'LOOP_MULTIPLE_ENTRIES',
-	'LOOP_MULTIPLE_RETURNS',
-	'INPUT_SLOT_CONVERGENCE',
-	'NON_MAIN_CONNECTION',
-	'SPLIT_IN_BATCHES_VERSION',
+	['SPLIT_IN_BATCHES_VERSION', 'temporary', 'engineV2Compatibility.reason.splitInBatchesVersion'],
+	['NON_MAIN_CONNECTION', 'temporary', 'engineV2Compatibility.reason.nonMainConnection'],
+	['LOOP_MULTIPLE_ENTRIES', 'temporary', 'engineV2Compatibility.reason.loopMultipleEntries'],
+	['LOOP_MULTIPLE_RETURNS', 'temporary', 'engineV2Compatibility.reason.loopMultipleReturns'],
+	['NESTED_LOOP', 'temporary', 'engineV2Compatibility.reason.nestedLoop'],
+	['LOOP_EXITS_MID_BODY', 'temporary', 'engineV2Compatibility.reason.loopExitsMidBody'],
+	['INPUT_SLOT_CONVERGENCE', 'permanent', 'engineV2Compatibility.reason.inputSlotConvergence'],
 ];
 
 describe('EngineV2CompatibilityDialog', () => {
 	const i18n = useI18n();
 
 	it.each(OWN_TEXT)(
-		'shows what is not supported and how to fix it for %s (%s)',
+		'shows the reason and any available fix for %s (%s)',
 		async (code, kind, reasonKey, fixKey) => {
 			const { getAllByTestId } = await renderDialog([reason(code, kind)]);
 
 			const text = i18n.baseText(reasonKey);
-			const fix = i18n.baseText(fixKey);
 			expect(text).not.toBe(reasonKey);
+			if (!fixKey) {
+				expect(reasonTexts(getAllByTestId)).toEqual([text]);
+				return;
+			}
+			const fix = i18n.baseText(fixKey);
 			expect(fix).not.toBe(fixKey);
 			expect(reasonTexts(getAllByTestId)).toEqual([`${text}\n${fix}`]);
 		},
@@ -289,16 +289,6 @@ describe('EngineV2CompatibilityDialog', () => {
 
 		const [expression, invalid] = reasonTexts(getAllByTestId);
 		expect(expression).not.toBe(invalid);
-	});
-
-	it.each(PACKAGE_MESSAGE)('shows the package message for %s, with no fix line', async (code) => {
-		const message = 'Details only the package knows. Run this workflow on engine v1 for now.';
-		const { getAllByTestId, queryByTestId } = await renderDialog([
-			reason(code, 'temporary', { message }),
-		]);
-
-		expect(reasonTexts(getAllByTestId)).toEqual([message]);
-		expect(queryByTestId('engine-v2-compatibility-fix')).not.toBeInTheDocument();
 	});
 
 	it('shows the package message for an unknown code', async () => {

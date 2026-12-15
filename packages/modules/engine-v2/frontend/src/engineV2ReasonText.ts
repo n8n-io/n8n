@@ -6,16 +6,16 @@ import type {
 	EngineCompatibilityReasonKind,
 } from './engineV2Check';
 
-/** The editor's own text for a reason: what isn't supported, and how to fix it. */
+/** The editor's text for a reason and an optional fix. */
 interface ReasonKeys {
 	reason: BaseTextKey;
-	fix: BaseTextKey;
+	fix?: BaseTextKey;
 	/** The name that both texts put in `{setting}`. */
 	setting?: BaseTextKey;
 }
 
 /**
- * The editor's own text for a code: one pair of keys, one pair for each `kind` when the code has
+ * The editor's own text for a code: one set of keys, one set for each `kind` when the code has
  * more than one meaning, or `null` to show the package's `message`. Use `null` when the
  * `message` carries details that a fixed text can't hold, such as a second node name or a count.
  */
@@ -86,7 +86,7 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 		reason: 'engineV2Compatibility.reason.mergeModeExpression',
 		fix: 'engineV2Compatibility.fix.mergeModeExpression',
 	},
-	SPLIT_IN_BATCHES_VERSION: null,
+	SPLIT_IN_BATCHES_VERSION: { reason: 'engineV2Compatibility.reason.splitInBatchesVersion' },
 	SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA: unsupportedNodeSetting(
 		'nodeSettings.alwaysOutputData.displayName',
 	),
@@ -109,7 +109,7 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 			fix: 'engineV2Compatibility.fix.splitInBatchesBatchSize.invalid',
 		},
 	},
-	NON_MAIN_CONNECTION: null,
+	NON_MAIN_CONNECTION: { reason: 'engineV2Compatibility.reason.nonMainConnection' },
 	SUB_WORKFLOW_FOR_EACH_ITEM: {
 		reason: 'engineV2Compatibility.reason.subWorkflowForEachItem',
 		fix: 'engineV2Compatibility.fix.subWorkflowForEachItem',
@@ -127,11 +127,11 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 		reason: 'engineV2Compatibility.reason.loopEnteredMidBody',
 		fix: 'engineV2Compatibility.fix.loopEnteredMidBody',
 	},
-	LOOP_MULTIPLE_ENTRIES: null,
-	LOOP_MULTIPLE_RETURNS: null,
-	NESTED_LOOP: null,
-	LOOP_EXITS_MID_BODY: null,
-	INPUT_SLOT_CONVERGENCE: null,
+	LOOP_MULTIPLE_ENTRIES: { reason: 'engineV2Compatibility.reason.loopMultipleEntries' },
+	LOOP_MULTIPLE_RETURNS: { reason: 'engineV2Compatibility.reason.loopMultipleReturns' },
+	NESTED_LOOP: { reason: 'engineV2Compatibility.reason.nestedLoop' },
+	LOOP_EXITS_MID_BODY: { reason: 'engineV2Compatibility.reason.loopExitsMidBody' },
+	INPUT_SLOT_CONVERGENCE: { reason: 'engineV2Compatibility.reason.inputSlotConvergence' },
 	NODE_REACHED_ONLY_THROUGH_DISABLED_NODE: {
 		reason: 'engineV2Compatibility.reason.nodeReachedOnlyThroughDisabledNode',
 		fix: 'engineV2Compatibility.fix.nodeReachedOnlyThroughDisabledNode',
@@ -190,6 +190,6 @@ export function describeCompatibilityReason(reason: EngineCompatibilityReason): 
 	return {
 		nodeName: reason.nodeName,
 		text: i18n.baseText(keys.reason, options),
-		fix: i18n.baseText(keys.fix, options),
+		fix: keys.fix ? i18n.baseText(keys.fix, options) : undefined,
 	};
 }
