@@ -5,7 +5,7 @@ const RETENTION_DAYS_DEFAULT = 30;
 
 const RETENTION_DAYS_MIN = 1;
 
-/** About 100 years. A much larger value gives a cutoff that is not a valid date. */
+/** About 100 years: the highest retention that a user can set, which in practice keeps every call. */
 const RETENTION_DAYS_MAX = 36_500;
 
 const retentionDaysSchema = z.coerce.number().int().min(RETENTION_DAYS_MIN).max(RETENTION_DAYS_MAX);

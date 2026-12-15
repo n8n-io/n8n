@@ -25,7 +25,8 @@ column.
 
 The `model-usage-pruning` system task deletes calls older than the retention period. It runs every
 hour, once for the cluster, on a main and never on a worker. It deletes 1,000 rows at a time, so a
-big backlog never locks the table for long. Hourly runs keep each run small, because the table gets a row for each call.
+big backlog never locks the table for long. A run deletes batches until no old rows are left or the
+run is aborted. The table gets a row for each call, so hourly runs stop old rows from building up.
 
 ## Settings
 
