@@ -1,5 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type {
+	OperationContext,
+	Transaction,
 	TransactionRunner,
 	WorkflowRepository,
 	WorkflowTriggerRegistrationRow,
@@ -26,7 +28,7 @@ const row = (
 });
 
 describe('LeaseTriggerRegistrar', () => {
-	const ctx = { transaction: 'tx' };
+	const ctx: OperationContext = { trx: mock<Transaction>() };
 	let logger: ReturnType<typeof mock<Logger>>;
 	let policy: ReturnType<typeof mock<LeasedTriggerPolicy>>;
 	let txRunner: ReturnType<typeof mock<TransactionRunner>>;
@@ -40,7 +42,7 @@ describe('LeaseTriggerRegistrar', () => {
 		logger.scoped.mockReturnValue(logger);
 		policy = mock<LeasedTriggerPolicy>();
 		txRunner = mock<TransactionRunner>();
-		txRunner.run.mockImplementation(async (_ctx, fn) => await fn(ctx as never));
+		txRunner.run.mockImplementation(async (_ctx, fn) => await fn(ctx));
 		workflowRepository = mock<WorkflowRepository>();
 		repository = mock<WorkflowTriggerRegistrationRepository>();
 		leaseService = mock<DurableLeaseService>();
@@ -100,7 +102,7 @@ describe('LeaseTriggerRegistrar', () => {
 			let committed = false;
 			let committedAtAnnounce: boolean | undefined;
 			txRunner.run.mockImplementation(async (_ctx, fn) => {
-				const result = await fn(ctx as never);
+				const result = await fn(ctx);
 				committed = true;
 				return result;
 			});
@@ -143,7 +145,7 @@ describe('LeaseTriggerRegistrar', () => {
 			let committed = false;
 			let committedAtAnnounce: boolean | undefined;
 			txRunner.run.mockImplementation(async (_ctx, fn) => {
-				const result = await fn(ctx as never);
+				const result = await fn(ctx);
 				committed = true;
 				return result;
 			});
