@@ -1,4 +1,5 @@
 import { Logger } from '@n8n/backend-common';
+import { GlobalConfig } from '@n8n/config';
 import {
 	UserRepository,
 	WorkflowHistoryRepository,
@@ -28,8 +29,12 @@ export type LifecycleHookCall = {
 /** After this time, the next hook of the same workflow runs, and the slow hook keeps running. */
 export const LIFECYCLE_HOOK_TIMEOUT_MS = 30_000;
 
-/** Kept well below the default graceful shutdown timeout of 30s, which also covers the other handlers. */
+/**
+ * The longest shutdown wait for queued calls. The wait is also at most this share of
+ * the graceful shutdown timeout, which must also cover the other shutdown handlers.
+ */
 export const LIFECYCLE_HOOK_SHUTDOWN_WAIT_MS = 5_000;
+export const LIFECYCLE_HOOK_SHUTDOWN_BUDGET_RATIO = 0.2;
 
 /**
  * Runs the `workflow.afterActivate` and `workflow.afterDeactivate` external
@@ -67,6 +72,7 @@ export class PublicationLifecycleHooks {
 		private readonly userRepository: UserRepository,
 		private readonly outboxRepository: WorkflowPublicationOutboxRepository,
 		private readonly retryStateRepository: WorkflowPublicationRetryStateRepository,
+		private readonly globalConfig: GlobalConfig,
 	) {
 		this.logger = this.logger.scoped('workflow-publication');
 	}
@@ -191,9 +197,15 @@ export class PublicationLifecycleHooks {
 	async shutdown(): Promise<void> {
 		if (this.queues.size === 0) return;
 
+		const waitMs = Math.min(
+			LIFECYCLE_HOOK_SHUTDOWN_WAIT_MS,
+			this.globalConfig.generic.gracefulShutdownTimeout *
+				1000 *
+				LIFECYCLE_HOOK_SHUTDOWN_BUDGET_RATIO,
+		);
 		let timer: NodeJS.Timeout | undefined;
 		const timeout = new Promise<'timeout'>((resolve) => {
-			timer = setTimeout(() => resolve('timeout'), LIFECYCLE_HOOK_SHUTDOWN_WAIT_MS);
+			timer = setTimeout(() => resolve('timeout'), waitMs);
 		});
 		const outcome = await Promise.race([Promise.allSettled([...this.queues.values()]), timeout]);
 		clearTimeout(timer);

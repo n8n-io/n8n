@@ -231,6 +231,9 @@ export class PublicationStatusReporter {
 				ctx,
 			);
 			await this.updateRetryNote(record, error, ctx);
+			// The version is now live and workflow.afterActivate fired for it, so the
+			// retries of the failed triggers must not fire it again.
+			await this.retryStateRepository.unmarkFromUserRequest(record.workflowId, ctx);
 			await this.outboxRepository.markPartialSuccess(record.id, errorMessage, ctx);
 		});
 

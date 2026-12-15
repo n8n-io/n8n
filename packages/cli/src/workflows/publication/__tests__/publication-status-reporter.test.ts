@@ -1096,6 +1096,24 @@ describe('PublicationStatusReporter', () => {
 		expect(retryStateRepository.markFromUserRequest).not.toHaveBeenCalled();
 	});
 
+	// A retry of a failed user publish fired workflow.afterActivate on this partial result,
+	// so the later retries of the failed triggers must not fire it again.
+	test('partial retry clears the user-request mark on the retry note', async () => {
+		await reporter.report(makeRecord({ reason: 'reconcile' }), {
+			type: 'partial',
+			triggerStatuses: [
+				{ nodeId: 'ok', nodeName: 'Running', status: 'activated', triggerKind: 'in-memory' },
+				failedRow('persisted'),
+			],
+			error: unreachable(),
+		});
+
+		expect(retryStateRepository.unmarkFromUserRequest).toHaveBeenCalledWith(
+			'wf-1',
+			operationContext,
+		);
+	});
+
 	test('partial keeps a permanent failure suppressed', async () => {
 		await reporter.report(makeRecord(), {
 			type: 'partial',

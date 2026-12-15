@@ -1,4 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
+import type { GlobalConfig } from '@n8n/config';
 import { Person } from '@n8n/db';
 import type {
 	Role,
@@ -35,6 +36,7 @@ describe('PublicationLifecycleHooks', () => {
 	const userRepository = mock<UserRepository>();
 	const outboxRepository = mock<WorkflowPublicationOutboxRepository>();
 	const retryStateRepository = mock<WorkflowPublicationRetryStateRepository>();
+	const globalConfig = { generic: { gracefulShutdownTimeout: 30 } } as GlobalConfig;
 
 	const hooks = new PublicationLifecycleHooks(
 		logger,
@@ -46,6 +48,7 @@ describe('PublicationLifecycleHooks', () => {
 		userRepository,
 		outboxRepository,
 		retryStateRepository,
+		globalConfig,
 	);
 
 	const user = Object.assign(new Person(), {
@@ -438,6 +441,20 @@ describe('PublicationLifecycleHooks', () => {
 				'Lifecycle hooks did not finish before shutdown, the queued calls are lost',
 				{ workflowIds: expect.arrayContaining(['wf-b']) },
 			);
+		});
+
+		test('waits for less when the graceful shutdown timeout is short', async () => {
+			vi.useFakeTimers();
+			globalConfig.generic.gracefulShutdownTimeout = 1;
+			hooks.dispatch(makeCall('wf-c', async () => await new Promise<void>(() => {})));
+
+			let done = false;
+			const shutdown = hooks.shutdown().then(() => (done = true));
+			await vi.advanceTimersByTimeAsync(200);
+			await shutdown;
+
+			expect(done).toBe(true);
+			globalConfig.generic.gracefulShutdownTimeout = 30;
 		});
 	});
 });

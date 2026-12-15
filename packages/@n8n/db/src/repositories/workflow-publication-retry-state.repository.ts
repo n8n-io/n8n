@@ -74,6 +74,16 @@ export class WorkflowPublicationRetryStateRepository extends BaseRepository<Work
 		);
 	}
 
+	/** Records that a hook already reported the failed user request, so later retries do not report it again. */
+	async unmarkFromUserRequest(workflowId: string, ctx: OperationContext = {}): Promise<void> {
+		await this.managerFor(ctx).update(
+			WorkflowPublicationRetryState,
+			{ workflowId, fromUserRequest: true },
+			// `updatedAt` is the retry clock, so this must not move it.
+			{ fromUserRequest: false, updatedAt: () => '"updatedAt"' },
+		);
+	}
+
 	async suppressRetry(
 		workflowId: string,
 		targetVersionId: string,
