@@ -241,6 +241,27 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		expect(registry.removeTriggers).toHaveBeenCalledTimes(1);
 	});
 
+	it('disarms and returns at once when the lease signal is already aborted', async () => {
+		abort.abort();
+
+		await expect(holder.hold(lease)).resolves.toBeUndefined();
+
+		expect(registry.addTriggers).toHaveBeenCalledTimes(1);
+		expect(registry.removeTriggers).toHaveBeenCalledWith(workflowId, new Set([nodeId]));
+	});
+
+	it('releases the expression isolate when arming fails', async () => {
+		let releaseIsolate: ReturnType<typeof vi.spyOn> | undefined;
+		registry.addTriggers.mockImplementation(async (_id, armed) => {
+			releaseIsolate = vi.spyOn(armed.expression, 'releaseIsolate');
+			throw new Error('arming failed');
+		});
+
+		await expect(holder.hold(lease)).rejects.toThrow('arming failed');
+
+		expect(releaseIsolate).toHaveBeenCalledTimes(1);
+	});
+
 	it('disarms and rethrows when ready rejects after arming', async () => {
 		vi.mocked(lease.ready).mockRejectedValue(new Error('lease ended'));
 
