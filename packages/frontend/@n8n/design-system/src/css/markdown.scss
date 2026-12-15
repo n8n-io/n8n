@@ -362,11 +362,11 @@
 	/* The table does not clip its cells, so the header cells round their own outer corners. Else
 	   their background covers the rounded border of the table. */
 	thead tr:first-child > :first-child:not(:where(.not-prose, .not-prose *)) {
-		border-start-start-radius: calc(var(--n8n-markdown--radius) - 1px);
+		border-start-start-radius: calc(var(--n8n-markdown--radius) - var(--border-width));
 	}
 
 	thead tr:first-child > :last-child:not(:where(.not-prose, .not-prose *)) {
-		border-start-end-radius: calc(var(--n8n-markdown--radius) - 1px);
+		border-start-end-radius: calc(var(--n8n-markdown--radius) - var(--border-width));
 	}
 
 	thead th:not(:where(.not-prose, .not-prose *)) {

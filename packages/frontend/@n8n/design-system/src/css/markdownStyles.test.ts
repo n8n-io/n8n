@@ -40,9 +40,11 @@ describe('Markdown consumer style contracts', () => {
 	it('rounds the outer corners of the header cells, so they do not cover the table border', () => {
 		expect(
 			ruleBody('thead tr:first-child > :first-child:not(:where(.not-prose, .not-prose *))'),
-		).toContain('border-start-start-radius: calc(var(--n8n-markdown--radius) - 1px)');
+		).toContain(
+			'border-start-start-radius: calc(var(--n8n-markdown--radius) - var(--border-width))',
+		);
 		expect(
 			ruleBody('thead tr:first-child > :last-child:not(:where(.not-prose, .not-prose *))'),
-		).toContain('border-start-end-radius: calc(var(--n8n-markdown--radius) - 1px)');
+		).toContain('border-start-end-radius: calc(var(--n8n-markdown--radius) - var(--border-width))');
 	});
 });
