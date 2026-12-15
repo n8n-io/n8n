@@ -14,7 +14,7 @@ import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import TypeAccessDialog from '../instance-policy/access-dialog/TypeAccessDialog.vue';
@@ -27,11 +27,7 @@ import RestrictReviewDialog from '../policy-access/restrict-review/RestrictRevie
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { usePolicyAccess } from '../policy-access/usePolicyAccess';
 import { useTypeAccessDetails } from '../policy-access/useTypeAccessDetails';
-import {
-	deleteProjectPolicy,
-	fetchProjectPolicyByKind,
-	type ProjectPolicyByKind,
-} from '../type-availability-policies.api';
+import { deleteProjectPolicy } from '../type-availability-policies.api';
 import {
 	POLICIES_LANDING_VIEW,
 	POLICY_KINDS,
@@ -68,9 +64,14 @@ const projectName = computed(
 );
 const useAccessScope = () => useProjectTypeAccessScope(() => projectName.value);
 
-/** `null` until a read succeeds, which keeps the delete off. */
-const policies = shallowRef<ProjectPolicyByKind | null>(null);
 const deleting = ref(false);
+
+/** `null` until both kinds are loaded, which keeps the delete off. */
+const loadedPolicy = computed(() => {
+	const { node, credential } = store.policies;
+	const loaded = POLICY_KINDS.every((kind) => store.loadStates[kind] === 'loaded');
+	return loaded && node && credential ? { node, credential } : null;
+});
 
 const title = computed(() =>
 	project.value
@@ -87,7 +88,7 @@ const pageActions = computed<Array<ActionDropdownItem<'delete'>>>(() => {
 			label: i18n.baseText('typeAvailabilityPolicies.projectPolicy.delete.action'),
 			id: 'delete',
 			variant: 'destructive',
-			disabled: !hasPolicy || !policies.value || deleting.value,
+			disabled: !hasPolicy || !loadedPolicy.value || store.saving || deleting.value,
 			tooltip: hasPolicy
 				? undefined
 				: i18n.baseText('typeAvailabilityPolicies.projectPolicy.delete.noPolicy'),
@@ -120,22 +121,9 @@ const { activeTab, details, openDetails, closeDetails, onDialogCloseAutoFocus } 
 		telemetryScope: () => ({ scope: 'project', project_id: projectId.value }),
 	});
 
-async function loadPolicies() {
-	const readProjectId = projectId.value;
-	try {
-		const read = await fetchProjectPolicyByKind(rootStore.restApiContext, readProjectId);
-		if (isStillOn(readProjectId)) policies.value = read;
-	} catch (error) {
-		if (isStillOn(readProjectId)) {
-			toast.showError(error, i18n.baseText('typeAvailabilityPolicies.projectPolicy.loadError'));
-		}
-	}
-}
-
 function openProject() {
 	store.open(projectId.value);
 	void loadPolicy();
-	void loadPolicies();
 	for (const kind of manageableKinds.value) void store.loadUsage(kind);
 }
 
@@ -143,7 +131,6 @@ function openProject() {
 watch(projectId, () => {
 	// A review of the last project, open or still loading its counts, applies nothing.
 	restrictReview.cancelAll();
-	policies.value = null;
 	if (entryRouteName.value === POLICIES_LANDING_VIEW) openProject();
 });
 
@@ -170,7 +157,7 @@ function isStillOn(requestProjectId: string) {
 
 async function onDeletePolicy() {
 	const current = project.value;
-	const read = policies.value;
+	const read = loadedPolicy.value;
 	if (!current || !read) return;
 
 	const answer = await message.confirm(
@@ -222,10 +209,8 @@ function onDeleteError(error: unknown, deletedProjectId: string) {
 			message: i18n.baseText('typeAvailabilityPolicies.projectPolicy.delete.changed.message'),
 		});
 		if (!isStillOn(deletedProjectId)) return;
-		policies.value = null;
 		void load();
 		void loadPolicy();
-		void loadPolicies();
 		return;
 	}
 
