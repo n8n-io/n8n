@@ -2,6 +2,7 @@ packages/@n8n/n8n-node-codegen/src/__tests__/fixtures.ts
   s_9e80fef2a4132a::t_f3dea977cae527 19
 packages/@n8n/n8n-node-codegen/src/build-properties.ts
   s_9e80fef2a4132a::t_f3dea977cae527 287-289,297
+  s_9e80fef2a4132a::t_667a5c24a46ae9 273,290,293,300
 packages/@n8n/n8n-node-codegen/src/overrides.ts
   s_9e80fef2a4132a::t_465f844e04ad7e 6
   s_9e80fef2a4132a::t_f3dea977cae527 7,16
@@ -18,9 +19,11 @@ packages/@n8n/n8n-node-codegen/src/__tests__/build-properties.test.ts
 packages/@n8n/n8n-node-codegen/src/resolve-operations.ts
   s_9e80fef2a4132a::t_85184c9c8eaa3f 96
   s_9e80fef2a4132a::t_f3dea977cae527 81-95,97-100,117,199-201,204-207,216
+  s_9e80fef2a4132a::t_667a5c24a46ae9 106
 packages/@n8n/n8n-node-codegen/src/__tests__/resolve-operations.test.ts
   s_9e80fef2a4132a::t_9e36596182ee06 307,315-327,329-337
   s_9e80fef2a4132a::t_465f844e04ad7e 308-314
+  s_9e80fef2a4132a::t_8301a67777b308 328
 packages/nodes-base/nodes/N8n/v2/overrides.ts
   s_9e80fef2a4132a::t_42e147bb5b921b 16-25,33-35,38-41,73,75
 packages/nodes-base/nodes/N8n/v2/generated/aiPreference.generated.ts
