@@ -1052,7 +1052,9 @@ function inspectCredentialDestinations(
 ): { problems: string[]; destinations: RequiredCredentialDestination[] } {
 	const problems: string[] = [];
 	const byGrantKey = new Map<string, RequiredCredentialDestination>();
-	const nodeUrls = requestsForNodeUrls.map((request) => request.node.parameters?.url);
+	const nodeUrls = requestsForNodeUrls.map(
+		(request) => request.node.parameters?.baseUrl ?? request.node.parameters?.url,
+	);
 	for (const request of requests) {
 		if (
 			request.credentialType !== TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE ||
@@ -1579,7 +1581,9 @@ async function handleSetup(
 		// the workflow's own (action) endpoints as its probe testUrl. Checked against every
 		// analyzed node, not just the pending ones — narrowing it to what the card shows would
 		// let a skipped or out-of-scope node's endpoint through.
-		const nodeUrls = allSetupRequests.map((request) => request.node.parameters?.url);
+		const nodeUrls = allSetupRequests.map(
+			(request) => request.node.parameters?.baseUrl ?? request.node.parameters?.url,
+		);
 		const hintProblems = (input.credentialHints ?? []).flatMap((hint) =>
 			findSetupHintProblems(hint, { nodeUrls }).map((problem) =>
 				hint.nodeName ? `${hint.nodeName}: ${problem}` : problem,

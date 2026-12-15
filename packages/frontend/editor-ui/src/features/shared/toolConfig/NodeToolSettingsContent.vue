@@ -13,7 +13,9 @@
  * `ParameterInputFull`). The key name is historical — treat it as the
  * "node-as-tool config" marker; it applies equally to Chat Hub and Agents.
  */
+import { mapCurlParametersForNode } from '@/app/utils/curlImport.utils';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
+import { importCurlEventBus } from '@/app/event-bus';
 import { setParameterValue } from '@/app/utils/parameterUtils';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
@@ -28,7 +30,12 @@ import {
 	resetValuesOfChangedShape,
 } from '@/features/ndv/shared/ndv.utils';
 import { omitOperationOptions } from '@/features/shared/toolConfig/toolConfig.utils';
-import type { INodeUpdatePropertiesInformation, ITab, IUpdateInformation } from '@/Interface';
+import type {
+	CurlToJSONResponse,
+	INodeUpdatePropertiesInformation,
+	ITab,
+	IUpdateInformation,
+} from '@/Interface';
 import { N8nSpinner, N8nTabs, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import {
@@ -259,6 +266,35 @@ function makeUniqueName(baseName: string, existingNames: string[]): string {
 	return `${baseName} (${counter})`;
 }
 
+function handleImportCurlParameters(curlParameters: CurlToJSONResponse) {
+	if (!node.value) return;
+
+	const nodeType = nodeTypeDescription.value;
+	const mapped = mapCurlParametersForNode(curlParameters, node.value);
+	const parameters: INodeParameters = deepCopy(node.value.parameters);
+
+	for (const [key, value] of Object.entries(mapped)) {
+		const paramPath = key.startsWith('parameters.') ? key.slice('parameters.'.length) : key;
+		setParameterValue(parameters, paramPath, value);
+	}
+
+	const nextParameters = nodeType
+		? (NodeHelpers.getNodeParameters(
+				nodeType.properties,
+				parameters,
+				true,
+				false,
+				node.value,
+				nodeType,
+			) ?? parameters)
+		: parameters;
+
+	node.value = {
+		...node.value,
+		parameters: nextParameters,
+	};
+}
+
 function handleChangeParameter(updateData: IUpdateInformation) {
 	if (!node.value) return;
 
@@ -462,6 +498,8 @@ watch(
 );
 
 onMounted(async () => {
+	importCurlEventBus.on('setHttpNodeParameters', handleImportCurlParameters);
+
 	// Emit initial values
 	emit('update:valid', !!isValid.value);
 	if (node.value?.name) {
@@ -500,6 +538,8 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+	importCurlEventBus.off('setHttpNodeParameters', handleImportCurlParameters);
+
 	// Clear current project to avoid side effects
 	projectsStore.setCurrentProject(null);
 

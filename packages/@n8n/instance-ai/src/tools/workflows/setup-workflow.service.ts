@@ -398,7 +398,7 @@ async function filterTemplatedCredentialsByServiceHost(
 ): Promise<Array<{ id: string; name: string }>> {
 	if (candidates.length === 0) return candidates;
 	const parameters = node.parameters as Record<string, unknown> | undefined;
-	const nodeHost = extractServiceHost(parameters?.url);
+	const nodeHost = extractServiceHost(parameters?.baseUrl ?? parameters?.url);
 	const getHosts = context.credentialService.getTemplatedCredentialHosts?.bind(
 		context.credentialService,
 	);
@@ -883,8 +883,9 @@ export function applyCredentialHints(
 		const { nodeName: _nodeName, ...setupHint } = hint;
 		// The workflow node is the authority for service identity. The recipe's
 		// own destinations cannot establish or replace it.
-		const serviceHost = extractServiceHost(request.node.parameters?.url);
-		const serviceOrigin = extractServiceOrigin(request.node.parameters?.url);
+		const nodeUrl = request.node.parameters?.baseUrl ?? request.node.parameters?.url;
+		const serviceHost = extractServiceHost(nodeUrl);
+		const serviceOrigin = extractServiceOrigin(nodeUrl);
 		request.setupHint = {
 			...setupHint,
 			...(serviceHost ? { serviceHost } : {}),

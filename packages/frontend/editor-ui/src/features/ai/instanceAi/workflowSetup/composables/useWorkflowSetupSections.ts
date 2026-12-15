@@ -149,7 +149,7 @@ function buildCredentialMergeKey(
 
 	if (!isHttpRequestNodeType(req.node.type)) return credentialType;
 
-	const url = req.node.parameters?.url;
+	const url = req.node.parameters?.baseUrl ?? req.node.parameters?.url;
 	if (typeof url !== 'string') return `${credentialType}|http|none`;
 	if (isExpression(url)) return `${credentialType}|http|expr|${req.node.name}`;
 	return `${credentialType}|http|${url}`;

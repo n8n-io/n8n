@@ -8,8 +8,9 @@ import { AGENT_BUILDER_STANDALONE_KEY } from './agentBuilderInjectionKeys';
 
 import {
 	getAgentValidationIssueInterpolation,
+	isHttpRequestUrlValidationIssue,
 	resolveAgentValidationIssueMessageKey,
-} from '../utils/agentValidationIssueMessages';
+} from '@/features/agents/utils/agentValidationIssueMessages';
 import { isWarningIssue, skillWorkflowIdOfIssue } from '../utils/validationIssues';
 
 const props = withDefaults(
@@ -163,7 +164,7 @@ function isPreviewIssue(issue: AgentConfigValidationIssue): boolean {
 	if (isWarningIssue(issue) || skillWorkflowIdOfIssue(issue)) return false;
 
 	// Fixed URLs are required for publishing, but the draft preview can still run.
-	return !(issue.code === 'invalid_value' && issue.path.endsWith('.node.nodeParameters.url'));
+	return !isHttpRequestUrlValidationIssue(issue);
 }
 
 function capabilityLabel(issue: AgentConfigValidationIssue): string {
@@ -179,7 +180,8 @@ function previewPathKey(issue: AgentConfigValidationIssue): string | undefined {
 	if (
 		issue.capability.kind === 'tool' &&
 		issue.capability.toolType === 'node' &&
-		issue.path.endsWith('.node.nodeParameters.url')
+		(issue.path.endsWith('.node.nodeParameters.url') ||
+			issue.path.endsWith('.node.nodeParameters.baseUrl'))
 	) {
 		return `tool.node.url.${issue.code}`;
 	}

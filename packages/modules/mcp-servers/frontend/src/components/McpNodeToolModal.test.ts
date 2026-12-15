@@ -240,7 +240,7 @@ describe('McpNodeToolModal', () => {
 		const { findAllByTestId, findByTestId, getByTestId } = render();
 		await fireEvent.click((await findAllByTestId('row'))[1]);
 		await findByTestId('panel');
-		expect(panel.props.value.fromAiDisabledParameters).toEqual(['url']);
+		expect(panel.props.value.fromAiDisabledParameters).toEqual(['url', 'baseUrl']);
 		await fireEvent.click(getByTestId('make-valid'));
 		panel.node.value = {
 			...(panel.node.value as INode),

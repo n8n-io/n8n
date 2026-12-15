@@ -2226,4 +2226,65 @@ describe('HttpRequestV3', () => {
 			expect(executeFunctions.helpers.binaryToBuffer).not.toHaveBeenCalled();
 		});
 	});
+
+	describe('v4.6 tool baseUrl and path parameters', () => {
+		const visibleUrlParams = (typeVersion: number, isTool: boolean) => {
+			const nodeDesc = {
+				...node.description,
+				name: isTool ? 'httpRequestTool' : 'httpRequest',
+			};
+			return node.description.properties
+				.filter((p) => ['url', 'baseUrl', 'path'].includes(p.name))
+				.filter((p) => NodeHelpers.displayParameter({}, p, { typeVersion }, nodeDesc))
+				.map((p) => p.name);
+		};
+
+		it('shows url on v4.5 and on v4.6 non-tool, and shows baseUrl + path on v4.6 tool', () => {
+			expect(visibleUrlParams(4.5, false)).toEqual(['url']);
+			expect(visibleUrlParams(4.5, true)).toEqual(['url']);
+			expect(visibleUrlParams(4.6, false)).toEqual(['url']);
+			expect(visibleUrlParams(4.6, true)).toEqual(['baseUrl', 'path']);
+		});
+
+		it('marks baseUrl with noDataExpression and leaves path expression-capable', () => {
+			const baseUrlProp = node.description.properties.find((p) => p.name === 'baseUrl');
+			const pathProp = node.description.properties.find((p) => p.name === 'path');
+
+			expect(baseUrlProp?.noDataExpression).toBe(true);
+			expect(baseUrlProp?.required).toBe(true);
+			expect(pathProp?.noDataExpression).toBeFalsy();
+			expect(pathProp?.required).toBeFalsy();
+		});
+
+		it('combines baseUrl and path when executing v4.6 httpRequestTool', async () => {
+			(executeFunctions.getNode as Mock).mockReturnValue({
+				type: 'n8n-nodes-base.httpRequestTool',
+				typeVersion: 4.6,
+			});
+			(executeFunctions.getInputData as Mock).mockReturnValue([{ json: {} }]);
+			(executeFunctions.getNodeParameter as Mock).mockImplementation((param: string) => {
+				if (param === 'baseUrl') return 'https://api.example.com/api/v1';
+				if (param === 'path') return '/workflows/42/versions/2';
+				if (param === 'method') return 'GET';
+				if (param === 'authentication') return 'none';
+				if (param === 'options') return {};
+				if (param === 'options.pagination.pagination') return null;
+				return undefined;
+			});
+			(executeFunctions.helpers.request as Mock).mockResolvedValue({
+				statusCode: 200,
+				headers: { 'content-type': 'application/json' },
+				body: Buffer.from(JSON.stringify({ ok: true })),
+			});
+
+			const result = await node.execute.call(executeFunctions);
+
+			expect(executeFunctions.helpers.request).toHaveBeenCalledWith(
+				expect.objectContaining({
+					uri: 'https://api.example.com/api/v1/workflows/42/versions/2',
+				}),
+			);
+			expect(result).toEqual([[{ json: { ok: true }, pairedItem: { item: 0 } }]]);
+		});
+	});
 });

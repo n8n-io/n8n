@@ -137,6 +137,11 @@ describe('AgentValidationTooltip', () => {
 					path: 'tools.0.node.nodeParameters.url',
 					capability: { kind: 'tool', toolType: 'node', id: 'http_request', index: 0 },
 				},
+				{
+					code: 'invalid_value',
+					path: 'tools.1.node.nodeParameters.baseUrl',
+					capability: { kind: 'tool', toolType: 'node', id: 'http_request_v46', index: 1 },
+				},
 			],
 		});
 
