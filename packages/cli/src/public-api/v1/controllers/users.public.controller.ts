@@ -202,11 +202,11 @@ export class UsersPublicController {
 
 	@Patch('/:userId/locale')
 	@ApiHidden()
-	@ApiKeyScope('user:update')
-	@GlobalScope('user:update')
+	@ApiKeyScope('user:changeLocale')
+	@GlobalScope('user:changeLocale')
 	@ApiSummary("Preview: Change a user's language")
 	@ApiDescription(
-		"**Preview** — breaking changes may still occur without major version bump.\n\nSets the UI language of a user. Set `locale` to a language that the instance offers in its locales folder (`N8N_LOCALES_DIR`), or to `null` to show the instance's default language. A language that is not available is rejected with 400.",
+		"**Preview** — breaking changes may still occur without major version bump.\n\nSets the UI language of a user. Works only with `N8N_CANVAS_ONLY=true`. Set `locale` to a language that the instance offers in its locales folder (`N8N_LOCALES_DIR`), or to `null` to show the instance's default language. A language that is not available is rejected with 400.",
 	)
 	@ApiTags(tags)
 	@ApiResponse(204)

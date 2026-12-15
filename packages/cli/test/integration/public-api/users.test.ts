@@ -1,4 +1,4 @@
-import { EventService } from '@n8n/backend-services';
+import { EventService, RoleCacheService } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	createWorkflow,
@@ -7,7 +7,7 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
-import { GLOBAL_MEMBER_ROLE, ServiceAccountRepository, type User } from '@n8n/db';
+import { AuthRolesService, GLOBAL_MEMBER_ROLE, ServiceAccountRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,6 +20,7 @@ import { CHANGE_ROLE_ERROR_MESSAGES, UserService } from '@/services/user.service
 import { createCustomRoleWithScopeSlugs, createRole } from '@test-integration/db/roles';
 import {
 	addApiKey,
+	createAdminWithApiKey,
 	createMember,
 	createMemberWithApiKey,
 	createOwner,
@@ -560,7 +561,15 @@ describe('Users in Public API', () => {
 	describe('PATCH /users/:id/locale', () => {
 		let localesDir: string;
 
+		/** Re-runs the system role sync, as a restart does, and drops the role cache. */
+		const syncRoles = async () => {
+			await Container.get(AuthRolesService).init();
+			await Container.get(RoleCacheService).invalidateCache();
+		};
+
 		beforeAll(async () => {
+			Container.get(GlobalConfig).canvasOnly.enabled = true;
+			await syncRoles();
 			localesDir = mkdtempSync(path.join(tmpdir(), 'n8n-user-locale-test-'));
 			for (const code of ['de', 'pt-BR']) {
 				mkdirSync(path.join(localesDir, code));
@@ -573,8 +582,9 @@ describe('Users in Public API', () => {
 			Container.get(GlobalConfig).canvasOnly.enabled = true;
 		});
 
-		afterAll(() => {
+		afterAll(async () => {
 			Container.get(GlobalConfig).canvasOnly.enabled = false;
+			await syncRoles();
 			rmSync(localesDir, { recursive: true, force: true });
 		});
 
@@ -594,13 +604,29 @@ describe('Users in Public API', () => {
 
 		it('if canvas-only mode is off, should return 404 and keep the language', async () => {
 			Container.get(GlobalConfig).canvasOnly.enabled = false;
-			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
 			const member = await createMember();
 
 			const response = await changeLocale(owner, member.id, { locale: 'de' });
 
 			expect(response.status).toBe(404);
 			expect((await getUserById(member.id)).settings?.locale).toBeUndefined();
+		});
+
+		it('if canvas-only mode is off, should not give the owner role the scope', async () => {
+			Container.get(GlobalConfig).canvasOnly.enabled = false;
+			await syncRoles();
+			try {
+				const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+				const member = await createMember();
+
+				const response = await changeLocale(owner, member.id, { locale: 'de' });
+
+				expect(response.status).toBe(403);
+			} finally {
+				Container.get(GlobalConfig).canvasOnly.enabled = true;
+				await syncRoles();
+			}
 		});
 
 		it('if the API key is missing the scope, should reject', async () => {
@@ -614,7 +640,7 @@ describe('Users in Public API', () => {
 		});
 
 		it('if the role of the caller is missing the scope, should reject', async () => {
-			const member = await createMemberWithApiKey({ scopes: ['user:update'] });
+			const member = await createMemberWithApiKey({ scopes: ['user:changeLocale'] });
 			const secondMember = await createMember();
 
 			const response = await changeLocale(member, secondMember.id, { locale: 'de' });
@@ -624,7 +650,7 @@ describe('Users in Public API', () => {
 		});
 
 		it("should set a user's locale and return no body", async () => {
-			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
 			const member = await createMember();
 
 			const response = await changeLocale(owner, member.id, { locale: 'de' });
@@ -635,7 +661,7 @@ describe('Users in Public API', () => {
 		});
 
 		it('should store the canonical code of the locale', async () => {
-			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
 			const member = await createMember();
 
 			const response = await changeLocale(owner, member.id, { locale: 'pt-br' });
@@ -645,7 +671,7 @@ describe('Users in Public API', () => {
 		});
 
 		it("should clear a user's locale with null and keep the other settings", async () => {
-			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
 			const member = await createMember();
 			await Container.get(UserService).updateSettings(member.id, { userActivated: true });
 			await changeLocale(owner, member.id, { locale: 'de' });
@@ -657,7 +683,7 @@ describe('Users in Public API', () => {
 		});
 
 		it('should reject a locale that the instance does not offer', async () => {
-			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
 			const member = await createMember();
 			await changeLocale(owner, member.id, { locale: 'de' });
 
@@ -673,7 +699,7 @@ describe('Users in Public API', () => {
 			['a missing locale', {}],
 			['an unknown field', { locale: 'de', theme: 'dark' }],
 		])('should reject %s', async (_, body) => {
-			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
 			const member = await createMember();
 
 			const response = await changeLocale(owner, member.id, body);
@@ -683,7 +709,7 @@ describe('Users in Public API', () => {
 		});
 
 		it('if the id is not a valid UUID, should reject', async () => {
-			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
 
 			const response = await changeLocale(owner, 'not-an-id', { locale: 'de' });
 
@@ -692,7 +718,7 @@ describe('Users in Public API', () => {
 		});
 
 		it('if no user has the id, should return 404', async () => {
-			const owner = await createOwnerWithApiKey({ scopes: ['user:update'] });
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
 
 			const response = await changeLocale(owner, '00000000-0000-4000-8000-000000000000', {
 				locale: 'de',
@@ -701,15 +727,11 @@ describe('Users in Public API', () => {
 			expect(response.status).toBe(404);
 		});
 
-		it('should let a custom role with the scope set a locale', async () => {
-			const role = await createCustomRoleWithScopeSlugs(['user:update'], {
-				roleType: 'global',
-			});
-			const userManager = await createUser({ role });
-			userManager.apiKeys = [await addApiKey(userManager, { scopes: ['user:update'] })];
+		it('should let an admin set a locale', async () => {
+			const admin = await createAdminWithApiKey({ scopes: ['user:changeLocale'] });
 			const member = await createMember();
 
-			const response = await changeLocale(userManager, member.id, { locale: 'de' });
+			const response = await changeLocale(admin, member.id, { locale: 'de' });
 
 			expect(response.status).toBe(204);
 			expect((await getUserById(member.id)).settings?.locale).toBe('de');

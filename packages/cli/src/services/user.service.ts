@@ -151,6 +151,7 @@ export class UserService {
 		return account.settings;
 	}
 
+	/** User languages are a feature for OEM partners only. The partners maintain the translations. */
 	async changeLocale(userId: string, locale: string | null) {
 		if (!this.globalConfig.canvasOnly.enabled) throw new NotFoundError('Not Found');
 
