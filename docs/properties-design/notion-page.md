@@ -55,11 +55,12 @@ erDiagram
   }
 ```
 
-- **Storage:** workflows and Agents each have a value table with one `varchar` column, `value`. The column holds an option id or a user id, set by `type`. An option rename updates one row.
+- **Storage:** workflows and Agents each have a value table with one `varchar` column, `value`. It holds an option id or a user id, set by `type`. An option rename updates one row.
 - **Keys:** `property_definition.key` is lowercase, unique and immutable. An archived key blocks reuse until an admin unarchives it. `property_option.labelKey` enforces case-insensitive uniqueness.
 - **Cardinality:** each row holds one value. v1 limits `user` to one member in the service, so multi-user needs zero migration.
-- **Deletes:** the resource id uses `ON DELETE CASCADE`. `definitionId` uses `ON DELETE RESTRICT`. Options archive safely, and member deletion clears user values (see open decision 3). Reads join `user`, so the value of a missing user stays invisible.
+- **Deletes:** the resource id uses `ON DELETE CASCADE`. `definitionId` uses `ON DELETE RESTRICT`. Options archive safely, and member deletion clears user values (open decision 3). Reads join `user`, so a missing user's value stays invisible.
 - **Single-value replace:** no index limits single-value rows. The service deletes the old row and inserts the new row in one transaction. Part 2 gives the lock.
+- **Folders:** folders hold zero values, and the UI hides them during a property filter.
 
 ### API and permissions
 
@@ -73,20 +74,22 @@ erDiagram
 |`DELETE /properties/:id` (archive)|`property:delete`|yes|no|yes, no|
 |Write values or create option|`workflow:update` or `agent:update`|resource|resource|resource|
 
-- **Option creation:** one entry point, `PropertyOptionService.findOrCreate`, creates each inline option, so a future option-create permission gets one place. Admins edit options through `PATCH /properties/:id`.
+- **Option creation:** one service method creates each inline option, so a future option-create permission gets one place. Admins edit options through `PATCH /properties/:id`.
 - **Archived match:** a matched archived option stays archived. Resource writes return HTTP 400 with an unarchive hint. Imports follow the identity rules.
+- **Validation:** a write to an archived key, or to a key with the wrong `appliesTo`, returns HTTP 400. Part 2 has the list.
 - **Required rule:** the API rejects empty required properties when a request includes `properties` (open decision 7). Requests without `properties` skip required checks. Resources with empty required properties show "missing required".
+- **Versions:** values sit outside workflow versions. A properties-only write keeps `versionId` and stays outside the optimistic-lock checksum, and publish and rollback leave values intact.
 
 ### Package import
 
-Packages carry workflows and Agents, with the values inside each file. Definitions and options travel as package requirements. User values travel as emails, and their export is opt-in and off by default.
+Packages carry workflows and Agents, with the values inside each file. Definitions and options travel as package requirements. User values travel as emails; their export is opt-in and off by default.
 
 **Import rules (both identity options):**
 1. Apply definitions and options before resources, for applied (non-skipped) resources only.
 2. Imports only add options, so target options stay active.
 3. Missing definitions need `property:create`. A member import drops values for missing definitions and lists them.
 4. When an email matches zero users, the import drops that user value and lists it. A dropped value never clears a target value. When the import drops every value of a key, that key stays intact (open decision 8). Every import skips required checks and finishes.
-5. An update of an existing resource replaces each key present in `properties`. Omitted keys stay intact. A replace for each key keeps the values of a definition that exists only on the target.
+5. An update of an existing resource replaces each key present in `properties`. Omitted keys stay intact. A replace for each key keeps the values of a target-only definition.
 
 ### Identity across instances (open decision 1)
 
@@ -109,9 +112,9 @@ Inline option creation makes ids diverge on each instance, so Option A causes cl
 
 ### Relationship to tags
 
-Tags stay in `tag_entity`, `workflows_tags` and `agents_tags` (`#43324`) in v1. v1 copies zero tag rows and leaves tag endpoints, filters and telemetry unchanged.
+Tags stay in `tag_entity`, `workflows_tags` and `agents_tags` (`#43324`) in v1, which copies zero tag rows and leaves tag endpoints, filters and telemetry unchanged.
 
-**Departures from tag behaviour:**
+**Departures from tags:**
 - Option creation on import needs resource and import scopes only; tag creation needs instance-level `tag:create`.
 - Property usage counts include readable resources only; tag counts are instance-wide.
 - Members hold zero `property:create`, `property:update` or `property:delete` scopes, unlike `tag:create`.
@@ -138,7 +141,7 @@ The product lead decides each item.
 
 ## Part 2: Useful for AI implementation
 
-This part is a reference for the coding agent that builds the feature. It gives the location of each piece and the idiom to copy. Part 1 holds each rule. Each `file:line` citation was read on this branch.
+This part is a reference for the coding agent that builds the feature. It gives the location of each piece and the idiom to copy. Part 1 holds each rule. The line numbers matched the code at the time of writing. Confirm each line before you use it, because `master` moves.
 
 ### Where the code goes
 
@@ -146,6 +149,7 @@ This part is a reference for the coding agent that builds the feature. It gives 
 |---|---|
 |Module (Option B)|`packages/modules/custom-properties/backend` and `/frontend`. Guides: `docs/backend/how-to/build-a-backend-module.md`, `packages/@n8n/module-cli/frontend-module-guide.md`|
 |Names|Internal symbols use the `customProperty` prefix (for example `CustomPropertyDefinition`), because a bare `properties` name clashes with `INodeProperties`. Routes and payloads use `properties`|
+|Migrations|`packages/@n8n/db/src/migrations/` (`common/`, `postgresdb/`, `sqlite/`). Use the `n8n:db-migrations` skill|
 |Module load|Add a thunk to `packagedModules` (`packages/cli/src/modules/modules.manifest.ts:8`; `data-table` is at `:9`)|
 |Entities, migrations, `buildPropertyValueSubquery()`|`@n8n/db`. `AgentPropertyValue` keeps `agentId` as a plain column, like `AgentTagMapping` (`packages/@n8n/db/src/entities/agent-tag-mapping.ts:6`)|
 |Value tables|`workflow_property_value` and `agent_property_value` mirror `workflows_tags` and `agents_tags`. `workflowId` references `workflow_entity(id)`. `agentId` references `agents(id)`. `value` has no foreign key|
@@ -171,11 +175,15 @@ This part is a reference for the coding agent that builds the feature. It gives 
 |---|---|---|
 |Workflow write|`WorkflowService.update` (`packages/cli/src/workflows/workflow.service.ts:616-626`)|Runs outside a transaction today: `:624` calls `savePreparedUpdate` without a transaction context|
 |Agent write|`putConfig` (`packages/cli/src/modules/agents/agents-config.controller.ts:91-130`)|Runs outside a transaction today|
+|Workflow read|`getWorkflow` (`packages/cli/src/workflows/workflows.controller.ts:165-167`)|Add `properties` to the response|
+|Workflow list read|`WorkflowService.getMany` (`workflow.service.ts:326`), from `getAll` (`workflows.controller.ts:120-129`)|The batched value query goes after the rows load. `addUserScopes` at `workflow.service.ts:417-419` is the precedent for a step on the loaded rows|
+|Agent read|`get` (`packages/cli/src/modules/agents/agents.controller.ts:140-153`)|`agentResponseMapper.toAgentDto` builds the response (`:153`)|
+|Agent list read|`list` (`agents.controller.ts:92-108`) and the cross-project `list` (`packages/cli/src/modules/agents/agents-list.controller.ts:33-43`)|`toAgentListItem` maps each row. The batched value query goes before the map|
 |Public workflow write|`PUT /workflows/:workflowId` (`packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts:482`)| |
 |Route scope checks|`@ProjectScope('workflow:update')` (`workflows.controller.ts:246`), `@ProjectScope('agent:update')` (`agents-config.controller.ts:92`)|Both run through `userHasScopes` (`packages/cli/src/controller.registry.ts:323`)|
 |Workflow list filter|`WorkflowRepository.applyFilters` (`packages/@n8n/db/src/repositories/workflow.repository.ts:1764`)|Covers `getManyQuery` (`:1740`), `getManyQueryWithSharingSubquery` (`:1543`), the two UNION builders (`:982`, `:1346`) and the public API (`workflow-finder.service.ts:498-509`)|
 |Agent list filter|`AgentRepository.applyFilters` (`packages/cli/src/modules/agents/repositories/agent.repository.ts:496`)|The tag filter at `:518` is the precedent|
-|Folders|`FolderRepository.getManyQuery` (`packages/@n8n/db/src/repositories/folder.repository.ts:153`)|Folders hold zero values and ignore `properties`. The UI hides folders during a property filter (folder fetch condition at `WorkflowsView.vue:948-951`)|
+|Folders|`FolderRepository.getManyQuery` (`packages/@n8n/db/src/repositories/folder.repository.ts:153`)|The query ignores `properties`. The folder fetch condition of the UI is at `WorkflowsView.vue:948-951` (see Important aspects, data model, folders)|
 |Member deletion|`deleteUserOwnedModuleResources` (`packages/cli/src/services/ownership-transfer/ownership-transfer.service.ts:131`). The caller is `packages/cli/src/services/user.service.ts:814`. The route is `deleteUser` (`packages/cli/src/controllers/users.controller.ts:197`)|Calls `deleteAllForUser` of each handler. The transfer of open decision 3 goes through `deleteAllForUser`|
 |CLI resets|`user-management:reset` (`packages/cli/src/commands/user-management/reset.ts:38`), `ldap:reset` (`packages/cli/src/commands/ldap/reset.ts:126`)|Their rows stay invisible (see Important aspects, data model, deletes)|
 
@@ -185,7 +193,7 @@ This part is a reference for the coding agent that builds the feature. It gives 
 |---|---|---|
 |One transaction for the resource write and the property write|Wrap the two writes in `txRunner.run` in `WorkflowService.update` and in the Agent config update|`packages/cli/src/modules/instance-ai/workflow-suggestions/workflow-suggestion-actions.service.ts:174-184`. Line `:174` opens the transaction through `runInTransaction`, which calls `txRunner.run` (`packages/cli/src/modules/instance-ai/after-commit.ts:10-18`). Line `:182` passes `ctx` to `savePreparedUpdate`|
 |Insert an option, then find it|Insert with `.orIgnore()`, then query by `labelKey`. Throw on zero rows, because SQLite `INSERT OR IGNORE` ignores `NOT NULL` and `CHECK` failures|`packages/@n8n/db/src/repositories/settings.repository.ts:32-43`|
-|Row lock for single-value replace|Postgres locks the resource row (`SELECT ... FOR UPDATE`) and waits for the lock. SQLite serialises writes with zero lock|Postgres lock that waits: `packages/@n8n/db/src/repositories/settings.repository.ts:67-71` (`pessimistic_write`). SQLite reason: `packages/@n8n/db/src/repositories/lease.repository.ts:161`. Omit the `skip_locked` of `lease.repository.ts:163`, because a replace must wait|
+|Row lock for single-value replace|Postgres: lock the resource row with `setLock('pessimistic_write')` (`SELECT ... FOR UPDATE`). Do not use `skip_locked`, because the write must wait for the lock. SQLite serialises writes with zero lock|Postgres lock that waits: `packages/@n8n/db/src/repositories/settings.repository.ts:67-71` (`pessimistic_write`, Postgres only). SQLite reason: `packages/@n8n/db/src/repositories/lease.repository.ts:161`. Line `:163` of that file has `skip_locked`: leave it out|
 |Composed repositories|Each repository composes a file-private `BaseRepository`|`packages/cli/src/modules/inbound-auth-core/database/repositories/trusted-source.repository.ts:16`, `:65-66`|
 |Lazy import of the module|Import the module after `moduleRegistry.isActive(...)`|`packages/cli/src/permissions.ee/check-access.ts:169-174`|
 
@@ -265,10 +273,11 @@ The API rejects these values. The required rule is in Important aspects, API and
 
 ### Workflow versions
 
+The rule is in Important aspects, API and permissions. These lines support it.
+
 - `WorkflowService.update` bumps `versionId` only on `nodes`, `connections`, `nodeGroups` or versioned settings (`workflow.service.ts:750-773`).
-- A properties-only `PATCH` keeps `versionId` and updates `updatedAt` (`workflow.service.ts:818-819`).
-- A properties-only `PATCH` stays outside the checksum (`packages/workflow/src/workflow-checksum.ts:29-40`).
-- Publish and rollback leave values intact.
+- A properties-only `PATCH` updates `updatedAt` (`workflow.service.ts:818-819`).
+- The checksum fields are in `packages/workflow/src/workflow-checksum.ts:29-40`.
 
 ### Import mechanics
 
@@ -278,7 +287,8 @@ All paths are under `packages/cli/src/modules/n8n-packages/`.
 |---|---|
 |Workflow file with its values|`entities/workflow/` (`workflow.serializer.ts`, `workflow.exporter.ts`, `workflow-importer.ts`)|
 |Agent file with its values|`entities/agent/` (`agent.serializer.ts`, `agent.exporter.ts`, `agent-importer.ts`)|
-|Definitions and options|New requirements, exporter, extractor and importer. `entities/tag/` shows the four file kinds. `RequirementsExtractor` (`entities/requirements-extractor.ts:3`) takes a `WorkflowEntity` only. `AgentRequirementsExtractor` (`entities/agent/agent-requirements.extractor.ts:17`) is a separate class|
+|Definitions and options|New requirements, exporter, extractor and importer. `entities/tag/` shows the four file kinds. `RequirementsExtractor` (`entities/requirements-extractor.ts:3`) takes a `WorkflowEntity` only. `AgentRequirementsExtractor` (`entities/agent/agent-requirements.extractor.ts:17`) is a separate class and does not implement it|
+|Report of dropped values|`ImportResult` (`n8n-packages.types.ts:985`), built in `engine/import-result.ts`. Precedent: `ImportTagSummary.skipped` (`n8n-packages.types.ts:975`), filled by `toTagSummary` (`engine/import-result.ts:235-241`). Public shape: `packages/@n8n/api-types/src/dto/packages/import-result.dto.ts`|
 |Resource id|Matched resources keep their id (`entities/import-id-policy.ts`)|
 |Tags differ from properties|`tagIds` replaces the full set (`entities/workflow/workflow-importer.ts:359-400`)|
 
@@ -305,14 +315,15 @@ Copy only the place of the two tag checks. The tag importer blocks the import. O
 
 All paths are under `packages/@n8n/permissions/src/`. The scope table in Part 1 gives the roles.
 
-|File|Place|
-|---|---|
-|`constants.ee.ts:5`|`RESOURCES` (`tag` is at `:73`)|
-|`constants.ee.ts:138`|`API_KEY_RESOURCES` (`tag` is at `:153`)|
-|`roles/scopes/global-scopes.ee.ts:3`|`GLOBAL_OWNER_SCOPES`; the admin list copies it at `:234`|
-|`roles/scopes/global-scopes.ee.ts:236`|`GLOBAL_MEMBER_SCOPES`|
-|`roles/custom-role-scopes.ee.ts:91`|`GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS`. The `tag` group at `:198` is a precedent only: keep property scopes out of it|
-|`public-api-permissions.ee.ts:9`, `:141`|`OWNER_API_KEY_SCOPES` (the admin list copies it at `:139`) and `MEMBER_API_KEY_SCOPES`|
+|File|Place|What goes in|
+|---|---|---|
+|`constants.ee.ts:5`|`RESOURCES` (`tag` is at `:73`)|`property` with `create`, `read`, `update` and `delete`|
+|`constants.ee.ts:138`|`API_KEY_RESOURCES` (`tag` is at `:153`)|The same four operations|
+|`roles/scopes/global-scopes.ee.ts:3`|`GLOBAL_OWNER_SCOPES`; the admin list copies it at `:234`|The four `property:*` scopes|
+|`roles/scopes/global-scopes.ee.ts:236`|`GLOBAL_MEMBER_SCOPES`|`property:read` only|
+|`roles/custom-role-scopes.ee.ts:91`|`GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS`|Add a `property` group next to the `tag` group (`:198`)|
+|`public-api-permissions.ee.ts:9`|`OWNER_API_KEY_SCOPES`; the admin list copies it at `:139`|The four `property:*` scopes|
+|`public-api-permissions.ee.ts:141`|`MEMBER_API_KEY_SCOPES`|`property:read` only|
 
 ### Telemetry registration
 
@@ -321,6 +332,7 @@ Custom properties emit `@n8n/telemetry` events.
 1. Define the events in a domain file under `packages/@n8n/telemetry/src/events/`.
 2. Add the domain to `packages/@n8n/telemetry/src/telemetry-events.ts`.
 3. Import the event map type of the module in `packages/cli/src/events/maps/relay.event-map.ts` (`DataTableEventMap` at `:2` is the precedent).
+4. Add a handler in `packages/cli/src/events/relays/telemetry.event-relay.ts` that maps the module event to `TELEMETRY_EVENT`. The precedent is the map entry at `:452` and the handler at `:672-673`.
 
 ### Verify before you build
 
