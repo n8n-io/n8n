@@ -57,11 +57,19 @@ export function combineBaseUrlAndPath(node: INode, baseUrl: unknown, path: unkno
 
 	const basePrefix = base.pathname.replace(/\/+$/, '');
 	if (basePrefix) {
+		const decodedBasePrefix = new URL(
+			basePrefix.replace(/%2f|%5c/gi, '/'),
+			base.origin,
+		).pathname.replace(/\/+$/, '');
 		const decodedPathname = new URL(resolved.pathname.replace(/%2f|%5c/gi, '/'), base.origin)
 			.pathname;
-		const staysUnderPrefix = (p: string) => p === basePrefix || p.startsWith(`${basePrefix}/`);
+		const staysUnder = (pathname: string, prefix: string) =>
+			!prefix || pathname === prefix || pathname.startsWith(`${prefix}/`);
 
-		if (!staysUnderPrefix(resolved.pathname) || !staysUnderPrefix(decodedPathname)) {
+		if (
+			!staysUnder(resolved.pathname, basePrefix) ||
+			!staysUnder(decodedPathname, decodedBasePrefix)
+		) {
 			throw new NodeOperationError(node, 'Path cannot escape the Base URL path prefix');
 		}
 	}

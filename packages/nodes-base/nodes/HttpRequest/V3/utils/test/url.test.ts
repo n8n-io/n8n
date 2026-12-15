@@ -48,6 +48,11 @@ describe('combineBaseUrlAndPath', () => {
 			'https://api.example.com/api/v1/projects/group%2Frepo',
 		],
 		[
+			'https://gitlab.com/api/v4/projects/group%2Frepo',
+			'/issues',
+			'https://gitlab.com/api/v4/projects/group%2Frepo/issues',
+		],
+		[
 			'https://user:pass@api.example.com/v1',
 			'/items',
 			'https://user:pass@api.example.com/v1/items',
@@ -76,6 +81,12 @@ describe('combineBaseUrlAndPath', () => {
 			);
 		},
 	);
+
+	it('throws NodeOperationError when path escapes an encoded-slash base path prefix', () => {
+		expect(() =>
+			combineBaseUrlAndPath(node, 'https://gitlab.com/api/v4/projects/group%2Frepo', '/..%2Fother'),
+		).toThrow(NodeOperationError);
+	});
 
 	it.each([null, undefined, 123, '', '   ', 'ftp://example.com', 'not-a-url'])(
 		'throws NodeOperationError for invalid baseUrl %s',
