@@ -442,8 +442,6 @@ export class WorkflowExecutionService {
 			workflowData,
 			status: 'new',
 			workflowId: workflowData.id,
-			retryOf: runData.retryOf ?? undefined,
-			tracingContext: runData.tracingContext ?? null,
 			deduplicationKey,
 		};
 
