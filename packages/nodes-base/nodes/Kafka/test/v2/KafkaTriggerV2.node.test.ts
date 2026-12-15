@@ -11,6 +11,7 @@ import { DEFAULT_EXECUTION_TIMEOUT_SECONDS } from '../../v2/consumer';
 import { KafkaTriggerV2 } from '../../v2/KafkaTriggerV2.node';
 import {
 	explainManualRunGroupDenial,
+	isDeduplicatingVersion,
 	manualRunGroupId,
 	toConsumerOptions,
 	toEmitterOptions,
@@ -484,6 +485,28 @@ describe('toEmitterOptions', () => {
 			executionTimeoutSeconds: 60,
 			errorRetryDelay: 1234,
 		});
+	});
+});
+
+describe('isDeduplicatingVersion', () => {
+	it.each([
+		[2, false],
+		[2.1, true],
+		[3, true],
+	])('is decided for version %s as %s', (typeVersion, expected) => {
+		expect(isDeduplicatingVersion(typeVersion)).toBe(expected);
+	});
+});
+
+describe('toEmitterOptions deduplication', () => {
+	const scope = { workflowId: 'wf1', nodeId: 'node-1', groupId: 'orders-group' };
+
+	it('carries the scope when given', () => {
+		expect(toEmitterOptions({}, 'onSuccess', [], 60, scope).deduplication).toStrictEqual(scope);
+	});
+
+	it('leaves the key off when there is no scope', () => {
+		expect(toEmitterOptions({}, 'onSuccess', [], 60)).not.toHaveProperty('deduplication');
 	});
 });
 
@@ -1131,6 +1154,126 @@ describe('KafkaTriggerV2 Node', () => {
 			expect(error).toBeInstanceOf(TriggerCloseError);
 			expect((error as TriggerCloseError).cause).toBe(teardownError);
 			expect((error as TriggerCloseError).level).toBe('warning');
+		});
+	});
+
+	describe('deduplication keys', () => {
+		const dedupKey = 't1:wf1:node-1:kafka:orders-group:test-topic:0:42:1700000000000';
+
+		const startDeduplicating = async (
+			parameters: Record<string, unknown> = {},
+			typeVersion = 2.1,
+			mode: 'trigger' | 'manual' = 'trigger',
+		) =>
+			await testTriggerNode(new KafkaTriggerV2(baseDescription), {
+				mode,
+				node: {
+					id: 'node-1',
+					typeVersion,
+					parameters: {
+						topic: 'test-topic',
+						groupId: 'orders-group',
+						useSchemaRegistry: false,
+						resolveOffset: 'onSuccess',
+						options: { errorRetryDelay: 1 },
+						...parameters,
+					},
+				},
+				workflow: { id: 'wf1' },
+				credential,
+			});
+
+		const deliver = async (consumer: FakeConsumer) => {
+			const delivered = consumer.deliverBatch({
+				topic: 'test-topic',
+				messages: [{ value: Buffer.from('message'), offset: '42', timestamp: '1700000000000' }],
+			});
+			await new Promise((resolve) => setImmediate(resolve));
+			return delivered;
+		};
+
+		const settle = async (
+			emit: Awaited<ReturnType<typeof startTrigger>>['emit'],
+			callIndex: number,
+			value: unknown,
+		) => {
+			await vi.waitFor(() => expect(emit.mock.calls.length).toBeGreaterThan(callIndex));
+			(emit.mock.calls[callIndex][2] as { resolve: (value: unknown) => void }).resolve(value);
+		};
+
+		it('emits the key on version 2.1', async () => {
+			const { emit } = await startDeduplicating();
+			const consumer = await lastFakeConsumer();
+
+			const delivered = deliver(consumer);
+			await settle(emit, 0, mock<IRun>({ status: 'success' }));
+			await delivered;
+
+			expect(emit.mock.calls[0][3]).toMatchObject({ key: dedupKey });
+		});
+
+		it('emits no deduplication argument on version 2', async () => {
+			const { emit } = await startDeduplicating({}, 2);
+			const consumer = await lastFakeConsumer();
+
+			const delivered = deliver(consumer);
+			await settle(emit, 0, mock<IRun>({ status: 'success' }));
+			await delivered;
+
+			expect(emit.mock.calls[0]).toHaveLength(3);
+		});
+
+		it('emits no deduplication argument on a manual run of version 2.1', async () => {
+			const { emit, manualTriggerFunction } = await startDeduplicating(
+				{ resolveOffset: 'onCompletion' },
+				2.1,
+				'manual',
+			);
+			await manualTriggerFunction?.();
+			const consumer = await lastFakeConsumer();
+
+			await consumer.deliverBatch({
+				topic: 'test-topic',
+				messages: [{ value: Buffer.from('test') }],
+			});
+
+			expect(emit.mock.calls[0]).toHaveLength(1);
+		});
+
+		it('retries a failed run under the same key and resolves the offset on success', async () => {
+			const { emit } = await startDeduplicating();
+			const consumer = await lastFakeConsumer();
+
+			const first = deliver(consumer);
+			await settle(emit, 0, mock<IRun>({ status: 'error' }));
+			await first;
+
+			expect(consumer.payloadSpies.resolveOffset).not.toHaveBeenCalled();
+
+			const second = deliver(consumer);
+			await settle(emit, 1, mock<IRun>({ status: 'success' }));
+			await second;
+
+			expect(emit.mock.calls[1][3]).toMatchObject({ key: dedupKey });
+			expect(consumer.payloadSpies.resolveOffset).toHaveBeenCalledTimes(1);
+		});
+
+		it('holds back a run in progress and resolves the offset once it succeeds', async () => {
+			const { emit } = await startDeduplicating();
+			const consumer = await lastFakeConsumer();
+
+			const first = deliver(consumer);
+			await settle(emit, 0, { kind: 'duplicate', outcome: 'in-progress' });
+			await first;
+
+			expect(consumer.payloadSpies.resolveOffset).not.toHaveBeenCalled();
+
+			const second = deliver(consumer);
+			await settle(emit, 1, mock<IRun>({ status: 'success' }));
+			await second;
+
+			expect(emit.mock.calls[1][3]).toMatchObject({ key: dedupKey });
+			expect(consumer.payloadSpies.resolveOffset).toHaveBeenCalledTimes(1);
 		});
 	});
 });

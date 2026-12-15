@@ -209,8 +209,42 @@ describe('consumeTopic', () => {
 			await consumer.deliverBatch({ topic: 'orders', messages: messages('a', 'b', 'c') });
 
 			expect(emit).toHaveBeenCalledTimes(3);
-			expect(emit).toHaveBeenNthCalledWith(1, [{ json: { message: 'a', topic: 'orders' } }]);
-			expect(emit).toHaveBeenNthCalledWith(3, [{ json: { message: 'c', topic: 'orders' } }]);
+			expect(emit).toHaveBeenNthCalledWith(
+				1,
+				[{ json: { message: 'a', topic: 'orders' } }],
+				{ topic: 'orders', partition: 0, offset: '0', timestamp: '0' },
+			);
+			expect(emit).toHaveBeenNthCalledWith(
+				3,
+				[{ json: { message: 'c', topic: 'orders' } }],
+				{ topic: 'orders', partition: 0, offset: '2', timestamp: '0' },
+			);
+		});
+
+		it('passes the coordinates of the single message in a chunk', async () => {
+			const { consumer } = await start();
+
+			await consumer.deliverBatch({
+				topic: 'orders',
+				partition: 5,
+				messages: [{ value: Buffer.from('a'), offset: '42', timestamp: '1700000000000' }],
+			});
+
+			expect(emit.mock.calls[0][1]).toStrictEqual({
+				topic: 'orders',
+				partition: 5,
+				offset: '42',
+				timestamp: '1700000000000',
+			});
+		});
+
+		it('passes no coordinates for a chunk of several messages', async () => {
+			const { consumer } = await start({ batchSize: 2 });
+
+			await consumer.deliverBatch({ topic: 'orders', messages: messages('a', 'b') });
+
+			expect(emit).toHaveBeenCalledTimes(1);
+			expect(emit.mock.calls[0][1]).toBeUndefined();
 		});
 
 		it('groups messages into executions of the chosen batch size', async () => {
@@ -224,7 +258,11 @@ describe('consumeTopic', () => {
 				{ json: { message: 'b', topic: 'orders' } },
 			]);
 			// The trailing chunk is short rather than padded.
-			expect(emit).toHaveBeenNthCalledWith(2, [{ json: { message: 'c', topic: 'orders' } }]);
+			expect(emit).toHaveBeenNthCalledWith(
+				2,
+				[{ json: { message: 'c', topic: 'orders' } }],
+				{ topic: 'orders', partition: 0, offset: '2', timestamp: '0' },
+			);
 		});
 
 		it('parses every message with the batch topic', async () => {

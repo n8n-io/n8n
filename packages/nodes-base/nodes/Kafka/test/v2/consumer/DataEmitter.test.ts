@@ -1,7 +1,7 @@
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { sleep } from '@n8n/utils/sleep';
 import type { INode, INodeExecutionData, IRun, Logger } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import { ExecutionStatusList, isTerminalExecutionStatus, NodeOperationError } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -9,12 +9,30 @@ import {
 	type DataEmitterContext,
 	type DataEmitterOptions,
 } from '../../../v2/consumer/DataEmitter';
+import {
+	buildDeduplicationKey,
+	type DeduplicationScope,
+	type KafkaMessageCoordinates,
+} from '../../../v2/consumer/DeduplicationKey';
 
 vi.mock('@n8n/utils/sleep', () => ({ sleep: vi.fn(async () => {}) }));
 
 const ITEMS: INodeExecutionData[] = [{ json: { message: 'hello' } }];
 
 const mockedSleep = vi.mocked(sleep);
+
+const SCOPE: DeduplicationScope = { workflowId: 'wf1', nodeId: 'node-1', groupId: 'orders-group' };
+
+const COORDINATES: KafkaMessageCoordinates = {
+	topic: 'orders',
+	partition: 3,
+	offset: '42',
+	timestamp: '1700000000000',
+};
+
+const KEY = buildDeduplicationKey(SCOPE, COORDINATES);
+
+const TERMINAL_STATUSES = ExecutionStatusList.filter(isTerminalExecutionStatus);
 
 const run = (status: string) => mock<IRun>({ status: status as IRun['status'] });
 
@@ -238,6 +256,192 @@ describe('createDataEmitter', () => {
 			await emitAndFinish({ resolveOffsetMode: 'onSuccess', errorRetryDelay: NaN }, 'error');
 
 			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Retry Delay on Error'));
+		});
+	});
+
+	describe('deduplication', () => {
+		const deduplicating = (options: Partial<DataEmitterOptions> = {}): DataEmitterOptions => ({
+			resolveOffsetMode: 'onSuccess',
+			deduplication: SCOPE,
+			errorRetryDelay: 10_000,
+			...options,
+		});
+
+		const emitWithKey = async (options: DataEmitterOptions, signal?: AbortSignal) => {
+			const pending = build(options, signal)(ITEMS, COORDINATES);
+			await vi.waitFor(() => expect(emitSpy).toHaveBeenCalled());
+			const deferred = emitSpy.mock.calls[0][2] as { resolve: (value: unknown) => void };
+			return { pending, deferred };
+		};
+
+		describe('without a scope', () => {
+			it('emits with one argument on immediately', async () => {
+				await build({ resolveOffsetMode: 'immediately' })(ITEMS, COORDINATES);
+
+				expect(emitSpy.mock.calls[0]).toHaveLength(1);
+			});
+
+			it('emits with three arguments when awaiting', async () => {
+				const { pending, deferred } = await emitWithKey({ resolveOffsetMode: 'onSuccess' });
+				deferred.resolve(run('success'));
+				await pending;
+
+				expect(emitSpy.mock.calls[0]).toHaveLength(3);
+			});
+		});
+
+		describe('with a scope but no coordinates', () => {
+			it('emits without a deduplication argument when awaiting', async () => {
+				const pending = build(deduplicating())(ITEMS);
+				await vi.waitFor(() => expect(emitSpy).toHaveBeenCalled());
+				(emitSpy.mock.calls[0][2] as { resolve: (value: IRun) => void }).resolve(run('success'));
+				await pending;
+
+				expect(emitSpy.mock.calls[0]).toHaveLength(3);
+			});
+
+			it('emits without a deduplication argument on immediately', async () => {
+				await build(deduplicating({ resolveOffsetMode: 'immediately' }))(ITEMS);
+
+				expect(emitSpy.mock.calls[0]).toHaveLength(1);
+			});
+		});
+
+		describe('key', () => {
+			it('is built from the scope and the message coordinates', async () => {
+				const { pending, deferred } = await emitWithKey(deduplicating());
+				deferred.resolve(run('success'));
+				await pending;
+
+				expect(emitSpy.mock.calls[0][3]).toMatchObject({ key: KEY });
+			});
+		});
+
+		describe('accepted statuses', () => {
+			it('is success only on onSuccess', async () => {
+				const { pending, deferred } = await emitWithKey(deduplicating());
+				deferred.resolve(run('success'));
+				await pending;
+
+				expect(emitSpy).toHaveBeenCalledWith([ITEMS], undefined, expect.anything(), {
+					key: KEY,
+					windowSeconds: 3600,
+					acceptedStatuses: ['success'],
+				});
+			});
+
+			it('is the selected statuses on onStatus', async () => {
+				const { pending, deferred } = await emitWithKey(
+					deduplicating({
+						resolveOffsetMode: 'onStatus',
+						allowedStatuses: ['success', 'canceled'],
+					}),
+				);
+				deferred.resolve(run('success'));
+				await pending;
+
+				expect(emitSpy.mock.calls[0][3]).toMatchObject({
+					acceptedStatuses: ['success', 'canceled'],
+				});
+			});
+
+			it('is every terminal status on onCompletion', async () => {
+				const { pending, deferred } = await emitWithKey(
+					deduplicating({ resolveOffsetMode: 'onCompletion' }),
+				);
+				deferred.resolve(run('success'));
+				await pending;
+
+				expect(emitSpy.mock.calls[0][3]).toMatchObject({ acceptedStatuses: TERMINAL_STATUSES });
+			});
+
+			it('is every terminal status on immediately', async () => {
+				await build(deduplicating({ resolveOffsetMode: 'immediately' }))(ITEMS, COORDINATES);
+
+				expect(emitSpy.mock.calls[0][3]).toMatchObject({ acceptedStatuses: TERMINAL_STATUSES });
+			});
+		});
+
+		describe('window', () => {
+			it.each([
+				[120, 120],
+				[90.5, 91],
+				[undefined, 3600],
+				[0, 3600],
+				[-1, 3600],
+				[NaN, 3600],
+				[Infinity, 3600],
+				[2_160_000, 3600],
+			])('is derived from a workflow timeout of %s as %s seconds', async (timeout, expected) => {
+				const { pending, deferred } = await emitWithKey(
+					deduplicating({ executionTimeoutSeconds: timeout }),
+				);
+				deferred.resolve(run('success'));
+				await pending;
+
+				expect(emitSpy.mock.calls[0][3]).toMatchObject({ windowSeconds: expected });
+			});
+		});
+
+		describe('immediately', () => {
+			it('emits with the deduplication argument and advances', async () => {
+				const result = await build(deduplicating({ resolveOffsetMode: 'immediately' }))(
+					ITEMS,
+					COORDINATES,
+				);
+
+				expect(result).toStrictEqual({ mayAdvance: true });
+				expect(emitSpy).toHaveBeenCalledWith([ITEMS], undefined, undefined, {
+					key: KEY,
+					windowSeconds: 3600,
+					acceptedStatuses: TERMINAL_STATUSES,
+				});
+			});
+		});
+
+		describe('a duplicate of a succeeded run', () => {
+			it('advances without pausing or logging an error', async () => {
+				const { pending, deferred } = await emitWithKey(deduplicating());
+				deferred.resolve({ kind: 'duplicate', outcome: 'succeeded' });
+
+				expect(await pending).toStrictEqual({ mayAdvance: true });
+				expect(mockedSleep).not.toHaveBeenCalled();
+				expect(logger.error).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('a duplicate of a run in progress', () => {
+			it('holds back after the retry delay and logs at debug only', async () => {
+				const { pending, deferred } = await emitWithKey(deduplicating());
+				deferred.resolve({ kind: 'duplicate', outcome: 'in-progress' });
+
+				expect(await pending).toStrictEqual({ mayAdvance: false });
+				expect(mockedSleep).toHaveBeenCalledWith(10_000, expect.any(AbortSignal));
+				expect(logger.debug).toHaveBeenCalled();
+				expect(logger.error).not.toHaveBeenCalled();
+				expect(logger.warn).not.toHaveBeenCalled();
+			});
+
+			it('does not put the key in the log', async () => {
+				const { pending, deferred } = await emitWithKey(deduplicating());
+				deferred.resolve({ kind: 'duplicate', outcome: 'in-progress' });
+				await pending;
+
+				expect(JSON.stringify((logger.debug as ReturnType<typeof vi.fn>).mock.calls)).not.toContain(
+					KEY,
+				);
+			});
+
+			it('holds back when the trigger closes during the pause', async () => {
+				const controller = new AbortController();
+				mockedSleep.mockImplementationOnce(async () => {
+					controller.abort();
+				});
+				const { pending, deferred } = await emitWithKey(deduplicating(), controller.signal);
+				deferred.resolve({ kind: 'duplicate', outcome: 'in-progress' });
+
+				expect(await pending).toStrictEqual({ mayAdvance: false });
+			});
 		});
 	});
 });
