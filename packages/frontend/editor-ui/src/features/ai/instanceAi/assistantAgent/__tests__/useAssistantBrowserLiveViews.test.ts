@@ -235,7 +235,10 @@ describe('useAssistantBrowserLiveViews', () => {
 			'thread-1',
 			'job-1',
 		);
-		expect(views.get('job-1')).toEqual({ ...LIVE_VIEW, liveViewUrl: 'https://live.example.com/popup' });
+		expect(views.get('job-1')).toEqual({
+			...LIVE_VIEW,
+			liveViewUrl: 'https://live.example.com/popup',
+		});
 		expect(views.get('job-2')).toEqual({ ...LIVE_VIEW, windowId: 'job-2' });
 	});
 
