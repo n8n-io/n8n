@@ -6,10 +6,15 @@ export function findTriggerNode(graph: WorkflowGraph): GraphNode | undefined {
 }
 
 /**
- * Returns a function that labels a node id for user-facing messages: the
- * node's name in quotes, or the quoted id when no node has it. Node ids are
- * opaque to users, so messages must name the node.
+ * Labels a node id for user-facing messages: the node's name in quotes, or the
+ * quoted id when no node has it. Node ids are opaque to users, so messages
+ * must name the node. To label many nodes, use `createNodeLabeler`.
  */
+export function labelNode(graph: WorkflowGraph, nodeId: string): string {
+	return `"${graph.nodes.find((node) => node.id === nodeId)?.name ?? nodeId}"`;
+}
+
+/** Like `labelNode`, with one index of the graph for many labels. */
 export function createNodeLabeler(graph: WorkflowGraph): (nodeId: string) => string {
 	const namesById = new Map(graph.nodes.map((node) => [node.id, node.name]));
 	return (nodeId) => `"${namesById.get(nodeId) ?? nodeId}"`;

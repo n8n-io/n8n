@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { filterLlmMessages, isRuntimeToolCatalog } from '../../../sdk/message';
 import { Tool } from '../../../sdk/tool';

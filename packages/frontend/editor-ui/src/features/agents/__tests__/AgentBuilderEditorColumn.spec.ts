@@ -61,7 +61,9 @@ vi.mock('vue-router', async (importOriginal) => {
 	return { ...actual, useRoute: () => ({ params: {} }) };
 });
 
-vi.mock('@n8n/design-system', () => ({
+vi.mock('@n8n/design-system', async (importOriginal) => ({
+	N8nItem: (await importOriginal<typeof import('@n8n/design-system')>()).N8nItem,
+	N8nItemGroup: (await importOriginal<typeof import('@n8n/design-system')>()).N8nItemGroup,
 	N8nActionDropdown: {
 		template: '<div data-testid="stub-action-dropdown"><slot name="activator" /></div>',
 		props: ['items', 'placement'],
@@ -173,7 +175,7 @@ vi.mock('../components/AgentFilesPanel.vue', () => ({
 }));
 
 const collectionsEnabled = vi.hoisted(() => ({ value: false }));
-vi.mock('@/features/shared/knowledge/useIsCollectionsEnabled', async () => {
+vi.mock('@/features/shared/knowledge/useCollectionsAvailability', async () => {
 	const { computed } = await import('vue');
 	return { useIsCollectionsEnabled: () => computed(() => collectionsEnabled.value) };
 });

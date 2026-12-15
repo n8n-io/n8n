@@ -139,7 +139,6 @@
     "@1password/connect": "1.4.2",
     "@ai-sdk/anthropic": "catalog:",
     "@ai-sdk/openai-compatible": "catalog:",
-    "@asteasolutions/zod-to-openapi": "catalog:",
     "@aws-sdk/client-secrets-manager": "3.808.0",
     "@azure/identity": "catalog:",
     "@azure/keyvault-secrets": "4.8.0",
@@ -174,6 +173,7 @@
     "@n8n/backend-module-execution-limits": "workspace:*",
     "@n8n/backend-module-insights": "workspace:*",
     "@n8n/backend-module-mcp-servers": "workspace:*",
+    "@n8n/backend-module-model-usage": "workspace:*",
     "@n8n/backend-module-quick-connect": "workspace:*",
     "@n8n/backend-module-workflow-builder": "workspace:*",
     "@n8n/backend-network": "workspace:*",
@@ -315,7 +315,8 @@
     "yaml": "catalog:",
     "yargs-parser": "21.1.1",
     "zod": "catalog:",
-    "zod-to-json-schema": "catalog:"
+    "zod-to-json-schema": "catalog:",
+    "@asteasolutions/zod-to-openapi": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }
