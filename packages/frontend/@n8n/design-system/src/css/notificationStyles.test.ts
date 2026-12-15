@@ -25,21 +25,14 @@ describe('Notification styles', () => {
 		return container.querySelector<HTMLElement>('.el-notification__title')!;
 	}
 
-	it('capitalizes the first letter of a notification title', () => {
-		const title = renderNotification('el-notification content-toast');
+	it.each([
+		['el-notification content-toast', 'uppercase'],
+		['el-notification content-toast el-notification--keep-title-case', 'none'],
+	])('sets text-transform of the first title letter with "%s" to %s', (className, expected) => {
+		const title = renderNotification(className);
 
 		expect(
 			getPseudoElementProperty(title, themeStyle!.sheet!, FIRST_LETTER, 'text-transform'),
-		).toBe('uppercase');
-	});
-
-	it('keeps the case of the title with the keep-title-case modifier', () => {
-		const title = renderNotification(
-			'el-notification content-toast el-notification--keep-title-case',
-		);
-
-		expect(
-			getPseudoElementProperty(title, themeStyle!.sheet!, FIRST_LETTER, 'text-transform'),
-		).toBe('none');
+		).toBe(expected);
 	});
 });

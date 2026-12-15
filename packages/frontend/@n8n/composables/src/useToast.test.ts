@@ -364,14 +364,18 @@ describe('useToast', () => {
 	});
 
 	describe('keepTitleCase', () => {
+		let notifySpy: ReturnType<typeof createNotifySpy>;
+
+		beforeEach(() => {
+			notifySpy = createNotifySpy();
+			setNotify(notifySpy);
+		});
+
 		afterEach(() => {
 			setNotify(ElNotification);
 		});
 
 		it('adds the keep-title-case modifier and keeps the default class', () => {
-			const notifySpy = createNotifySpy();
-			setNotify(notifySpy);
-
 			useToast().showMessage({ message: 'Added', title: 'iOS team', keepTitleCase: true });
 
 			const options = notifySpy.mock.calls[0][0];
@@ -380,9 +384,6 @@ describe('useToast', () => {
 		});
 
 		it('adds the modifier to a class from the caller', () => {
-			const notifySpy = createNotifySpy();
-			setNotify(notifySpy);
-
 			useToast().showMessage({ message: 'Added', customClass: 'clickable', keepTitleCase: true });
 
 			expect(notifySpy).toHaveBeenCalledWith(
@@ -391,9 +392,6 @@ describe('useToast', () => {
 		});
 
 		it('keeps only the default class without the option', () => {
-			const notifySpy = createNotifySpy();
-			setNotify(notifySpy);
-
 			useToast().showMessage({ message: 'Added' });
 
 			expect(notifySpy).toHaveBeenCalledWith(
