@@ -159,7 +159,7 @@ describe('SystemAgentConversationService', () => {
 			Container.get(SystemAgentRegistry).register({
 				agentId,
 				name: 'Other agent',
-				visibility: 'public',
+				visibility: 'user',
 				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),
