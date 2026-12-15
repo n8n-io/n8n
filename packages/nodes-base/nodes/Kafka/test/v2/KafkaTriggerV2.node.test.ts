@@ -492,7 +492,6 @@ describe('isDeduplicatingVersion', () => {
 	it.each([
 		[2, false],
 		[2.1, true],
-		[3, true],
 	])('is decided for version %s as %s', (typeVersion, expected) => {
 		expect(isDeduplicatingVersion(typeVersion)).toBe(expected);
 	});

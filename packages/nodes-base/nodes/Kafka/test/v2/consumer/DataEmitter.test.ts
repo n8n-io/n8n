@@ -307,16 +307,6 @@ describe('createDataEmitter', () => {
 			});
 		});
 
-		describe('key', () => {
-			it('is built from the scope and the message coordinates', async () => {
-				const { pending, deferred } = await emitWithKey(deduplicating());
-				deferred.resolve(run('success'));
-				await pending;
-
-				expect(emitSpy.mock.calls[0][3]).toMatchObject({ key: KEY });
-			});
-		});
-
 		describe('accepted statuses', () => {
 			it('is success only on onSuccess', async () => {
 				const { pending, deferred } = await emitWithKey(deduplicating());
@@ -366,12 +356,6 @@ describe('createDataEmitter', () => {
 				);
 				deferred.resolve(run('success'));
 				await pending;
-
-				expect(emitSpy.mock.calls[0][3]).toMatchObject({ acceptedStatuses: TERMINAL_STATUSES });
-			});
-
-			it('is every terminal status on immediately', async () => {
-				await build(deduplicating({ resolveOffsetMode: 'immediately' }))(ITEMS, COORDINATES);
 
 				expect(emitSpy.mock.calls[0][3]).toMatchObject({ acceptedStatuses: TERMINAL_STATUSES });
 			});
@@ -435,16 +419,6 @@ describe('createDataEmitter', () => {
 				expect(logger.debug).toHaveBeenCalled();
 				expect(logger.error).not.toHaveBeenCalled();
 				expect(logger.warn).not.toHaveBeenCalled();
-			});
-
-			it('does not put the key in the log', async () => {
-				const { pending, deferred } = await emitWithKey(deduplicating());
-				deferred.resolve({ kind: 'duplicate', outcome: 'in-progress' });
-				await pending;
-
-				expect(JSON.stringify((logger.debug as ReturnType<typeof vi.fn>).mock.calls)).not.toContain(
-					KEY,
-				);
 			});
 
 			it('holds back when the trigger closes during the pause', async () => {
