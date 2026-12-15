@@ -1,0 +1,14 @@
+packages/nodes-base/nodes/HttpRequest/V3/Description.ts
+  h_7555c3ee6524cf 139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "6a36eebe090b0d1c4557ca3fa386e5e17b9c7d7a",
+  "prompts": {},
+  "humans": {
+    "h_7555c3ee6524cf": {
+      "author": "Eugene Molodkin <eugene@n8n.io>"
+    }
+  }
+}
