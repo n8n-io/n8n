@@ -5,7 +5,12 @@ import { fireEvent, waitFor } from '@testing-library/vue';
 import { ResponseError } from '@n8n/rest-api-client';
 
 import { createComponentRenderer } from '@/__tests__/render';
-import { mockedStore } from '@/__tests__/utils';
+import {
+	clickDropdownItem,
+	getDropdownItems,
+	getSelectedDropdownValue,
+	mockedStore,
+} from '@/__tests__/utils';
 import { useSkillsStore } from '../skills.store';
 import SkillSourceMoveDialog from './SkillSourceMoveDialog.vue';
 
@@ -129,7 +134,7 @@ it('links each existing skill in another tab and keeps selections when the user 
 	view.store.previewSourceMove.mockResolvedValue(clearPreview());
 	await fireEvent(window, new Event('focus'));
 	await waitFor(() => expect(view.getByTestId('source-move-submit')).toBeEnabled());
-	expect(view.getByTestId('source-move-scope')).toHaveTextContent('Target');
+	expect(await selectedDestination(view)).toBe('Target');
 	expect(view.getByTestId('source-move-credential')).toHaveTextContent('GitHub');
 });
 
@@ -174,7 +179,7 @@ it('refreshes blockers after a rejected submission without closing the dialog', 
 	view.store.previewSourceMove.mockResolvedValue(conflictPreview());
 	await userEvent.click(view.getByTestId('source-move-submit'));
 	expect(await view.findByTestId('source-move-name-conflicts')).toBeVisible();
-	expect(view.getByTestId('source-move-scope')).toHaveTextContent('Target');
+	expect(await selectedDestination(view)).toBe('Target');
 	expect(view.emitted('moved')).toBeUndefined();
 });
 
@@ -195,17 +200,32 @@ it('emits success only after the move completes', async () => {
 	expect(view.emitted('update:open')).toEqual([[false]]);
 });
 
+/** The label of the picked destination, read from the open picker. */
+async function selectedDestination(view: ReturnType<typeof setup>) {
+	const items = await getDropdownItems(view.getByTestId('project-sharing-select'));
+	return await getSelectedDropdownValue(items);
+}
+
+/** The labels the destination picker lists. It is the project picker of the skill dialog. */
+async function destinationLabels(view: Pick<ReturnType<typeof setup>, 'getByTestId'>) {
+	const items = await getDropdownItems(view.getByTestId('project-sharing-select'));
+	return [...items].map((item) => item.querySelector('p')?.textContent?.trim() ?? '');
+}
+
 async function select(view: ReturnType<typeof setup>, testId: string, label: string) {
+	if (testId === 'source-move-scope') {
+		const items = await getDropdownItems(view.getByTestId('project-sharing-select'));
+		const item = [...items].find((el) => el.querySelector('p')?.textContent?.trim() === label);
+		expect(item).toBeDefined();
+		await clickDropdownItem(item as Element);
+		return;
+	}
 	await userEvent.click(view.getByTestId(testId));
 	await userEvent.click(await view.findByRole('option', { name: label }));
 }
 
-it('names both select triggers and focuses them when their labels are clicked', async () => {
+it('names the credential select and focuses it when its label is clicked', async () => {
 	const view = setup();
-	const scope = view.getByTestId('source-move-scope');
-	expect(scope).toHaveAccessibleName('Destination');
-	await userEvent.click(view.getByText('Destination', { exact: true }));
-	expect(scope).toHaveFocus();
 	await select(view, 'source-move-scope', 'Target');
 	const credential = view.getByTestId('source-move-credential');
 	expect(credential).toHaveAccessibleName('GitHub credential');
@@ -246,7 +266,7 @@ it('keeps the blocker details returned by a rejected move without another reques
 	await userEvent.click(view.getByTestId('source-move-submit'));
 	expect(await view.findAllByTestId('source-move-existing-skill')).toHaveLength(2);
 	expect(view.store.previewSourceMove).toHaveBeenCalledTimes(1);
-	expect(view.getByTestId('source-move-scope')).toHaveTextContent('Target');
+	expect(await selectedDestination(view)).toBe('Target');
 	expect(view.getByTestId('source-move-submit')).toBeDisabled();
 });
 
@@ -303,11 +323,11 @@ it.each([
 		const pinia = createTestingPinia();
 		const view = render({ pinia, props: { source: currentSource } });
 		expect(view.getByTestId('skill-source-move-dialog')).toHaveTextContent(
-			`acme/skills" is currently in ${label}.`,
+			`acme/skills" is currently in ${label}, all synced skills will move with the source.`,
 		);
-		await userEvent.click(view.getByTestId('source-move-scope'));
-		expect(view.queryByRole('option', { name: label })).not.toBeInTheDocument();
-		expect(view.getByRole('option', { name: 'Target' })).toBeVisible();
+		const labels = await destinationLabels(view);
+		expect(labels).not.toContain(label);
+		expect(labels).toContain('Target');
 	},
 );
 

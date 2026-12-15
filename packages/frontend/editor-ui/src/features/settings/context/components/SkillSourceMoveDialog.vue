@@ -25,13 +25,13 @@ import {
 	N8nIcon,
 	N8nSelect2,
 	N8nText,
-	type SelectOptionBase,
 } from '@n8n/design-system';
 import { I18nT } from 'vue-i18n';
 
 import type { AgentSkillModalScopeOption } from '@/features/agents/components/AgentSkillModal.vue';
 import { useSkillsStore } from '../skills.store';
 import { parseScope, PROJECT_SCOPE_PREFIX, useSkillScopeDisplay } from '../skills.utils';
+import SkillScopePicker from './SkillScopePicker.vue';
 
 const props = defineProps<{
 	open: boolean;
@@ -53,25 +53,19 @@ const error = ref('');
 const credentialError = ref(false);
 const previewFetch = useLatestFetch();
 const credentialsFetch = useLatestFetch();
-const scopeLabelId = useId();
 const credentialLabelId = useId();
 const NONE = '__none__';
 
-const scopeItems = computed<SelectOptionBase[]>(() =>
-	props.scopeOptions
-		.filter(
-			(option) =>
-				option.value !==
-				(props.source.projectId ? `${PROJECT_SCOPE_PREFIX}${props.source.projectId}` : 'instance'),
-		)
-		.map((option) => ({
-			value: option.value,
-			label: option.label,
-			icon: { type: 'icon', value: option.icon },
-		})),
+/** Where the source can move. The scope it is in now is not a destination. */
+const destinationOptions = computed(() =>
+	props.scopeOptions.filter(
+		(option) =>
+			option.value !==
+			(props.source.projectId ? `${PROJECT_SCOPE_PREFIX}${props.source.projectId}` : 'instance'),
+	),
 );
 const destinationLabel = computed(
-	() => scopeItems.value.find(({ value }) => value === scope.value)?.label ?? scope.value,
+	() => destinationOptions.value.find(({ value }) => value === scope.value)?.label ?? scope.value,
 );
 /** The label of the scope the source is in now, for the move message. */
 const { scopeDisplay } = useSkillScopeDisplay();
@@ -232,31 +226,20 @@ function close(open: boolean) {
 					<template #scope>{{ currentScopeLabel }}</template>
 				</I18nT>
 			</N8nDialogDescription>
-			<N8nText size="small" color="text-light">{{
-				i18n.baseText('settings.context.skills.moveSource.description')
-			}}</N8nText>
-			<div :class="$style.field">
-				<label
-					:id="scopeLabelId"
-					:for="`${scopeLabelId}-select`"
-					@click.prevent="focusSelect(`${scopeLabelId}-select`)"
-				>
-					<N8nText :bold="true">{{
-						i18n.baseText('settings.context.skills.moveSource.destination.label')
-					}}</N8nText>
-				</label>
-				<N8nSelect2
-					:id="`${scopeLabelId}-select`"
-					:aria-labelledby="scopeLabelId"
-					:model-value="scope"
-					@update:model-value="scope = String($event ?? '')"
-					:items="scopeItems"
+			<div>
+				<N8nText color="text-dark">
+					{{ i18n.baseText('settings.context.skills.moveSource.destination.label') }}
+				</N8nText>
+				<SkillScopePicker
+					v-model="scope"
+					class="pt-2xs"
+					:scope-options="destinationOptions"
 					:disabled="moving"
 					:placeholder="i18n.baseText('settings.context.skills.moveSource.scope.placeholder')"
 					data-test-id="source-move-scope"
 				/>
 			</div>
-			<N8nText v-if="scopeItems.length === 0">{{
+			<N8nText v-if="destinationOptions.length === 0">{{
 				i18n.baseText('settings.context.skills.moveSource.noScopes')
 			}}</N8nText>
 			<template v-if="scope">

@@ -15,13 +15,7 @@ import {
 
 import type { AgentSkillModalScopeOption } from '@/features/agents/components/AgentSkillModal.vue';
 import { moveBlockedMessage } from '@/features/agents/utils/agentSkill';
-import ProjectSharing from '@/features/collaboration/projects/components/ProjectSharing.vue';
-import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import type {
-	ProjectListItem,
-	ProjectSharingData,
-} from '@/features/collaboration/projects/projects.types';
-import type { ProjectSearchFn } from '@/features/collaboration/projects/projects.utils';
+import SkillScopePicker from './SkillScopePicker.vue';
 
 const props = defineProps<{
 	open: boolean;
@@ -49,44 +43,7 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
-const projectsStore = useProjectsStore();
-const selected = ref<ProjectSharingData | null>(null);
-const destination = computed(() => selected.value?.id ?? '');
-
-/**
- * The picker lists projects, as the workflow move modal does. Each scope becomes a list
- * item with the scope value as its id. A project scope shows the project's own icon.
- * The user's own personal project is named as such, not by the user's name and email.
- */
-const destinationItems = computed<ProjectListItem[]>(() =>
-	props.scopeOptions.map((option) => {
-		const projectId = option.target?.projectId;
-		const isOwnPersonal = !!projectId && projectId === projectsStore.personalProject?.id;
-		const project = isOwnPersonal
-			? projectsStore.personalProject
-			: projectsStore.myProjects.find(({ id }) => id === projectId);
-		const now = `${Date.now()}`;
-		return {
-			id: option.value,
-			name: isOwnPersonal
-				? i18n.baseText('settings.context.skills.scope.personalProject')
-				: (project?.name ?? option.label),
-			type: project?.type ?? (projectId ? 'team' : 'public'),
-			icon: project?.icon ?? { type: 'icon', value: option.icon },
-			role: 'member',
-			createdAt: project?.createdAt ?? now,
-			updatedAt: project?.updatedAt ?? now,
-		};
-	}),
-);
-
-const searchDestinations: ProjectSearchFn = async (query) => {
-	const lowerQuery = query.toLowerCase();
-	const data = destinationItems.value.filter(
-		(item) => !query || (item.name?.toLowerCase().includes(lowerQuery) ?? false),
-	);
-	return { count: data.length, data };
-};
+const destination = ref('');
 
 const picked = computed(() =>
 	props.scopeOptions.find((option) => option.value === destination.value),
@@ -113,7 +70,7 @@ watch(
 	() => props.open,
 	(open) => {
 		// Each move starts at the scope list, so a re-open shows no stale choice.
-		if (open) selected.value = null;
+		if (open) destination.value = '';
 	},
 );
 
@@ -145,10 +102,10 @@ function move() {
 				<N8nText color="text-dark">
 					{{ i18n.baseText('settings.context.skills.moveSkill.destination.label') }}
 				</N8nText>
-				<ProjectSharing
-					v-model="selected"
+				<SkillScopePicker
+					v-model="destination"
 					class="pt-2xs"
-					:search-fn="searchDestinations"
+					:scope-options="scopeOptions"
 					:placeholder="i18n.baseText('settings.context.skills.moveSkill.placeholder')"
 					data-test-id="skill-move-scope"
 				/>
