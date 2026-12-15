@@ -12,7 +12,7 @@
  */
 
 import { Tool } from '@n8n/agents';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { InstanceAiListedFile, InstanceAiStoredFileReader } from '../../types';
 
