@@ -565,10 +565,9 @@ async function removeFile(fileId: string) {
 	gap: var(--spacing--4xs);
 }
 
-// Make sure the title does not move when the edit starts or ends.
-// At this font size, the small offset of the preview puts it lower than the input.
-.titleEdit :global([data-test-id='inline-edit-preview']) {
-	transform: none;
+// Keep the line height of the heading around the inline edit.
+.titleEdit {
+	--n8n-inline-text-edit--line-height: var(--line-height--xl);
 }
 
 .filePill {
