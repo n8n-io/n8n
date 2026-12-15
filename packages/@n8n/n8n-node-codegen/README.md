@@ -225,7 +225,8 @@ These changes are safe:
 - Mark an operation or a parameter as deprecated.
 - Add an optional parameter (but not `limit` next to `cursor`), or an enum value.
 - Add an operation to the node.
-- Add a variant as the last element of `z.discriminatedUnion`.
+- Add a variant as the last element of `z.discriminatedUnion`, if no old variant
+  gets a new required field.
 - Change the name or the order of a dropdown option. A saved workflow stores
   only the value.
 
