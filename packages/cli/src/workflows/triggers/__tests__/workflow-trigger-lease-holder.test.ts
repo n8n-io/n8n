@@ -253,13 +253,14 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		expect(registry.removeTriggers).toHaveBeenCalledTimes(1);
 	});
 
-	it('disarms and returns at once when the lease signal is already aborted', async () => {
+	it('returns without arming when the lease signal is already aborted', async () => {
 		abort.abort();
 
 		await expect(holder.hold(lease)).resolves.toBeUndefined();
 
-		expect(registry.addTriggers).toHaveBeenCalledTimes(1);
-		expect(registry.removeTriggers).toHaveBeenCalledWith(workflowId, new Set([nodeId]));
+		expect(registry.addTriggers).not.toHaveBeenCalled();
+		expect(lease.ready).not.toHaveBeenCalled();
+		expect(registry.removeTriggers).not.toHaveBeenCalled();
 	});
 
 	it('releases the expression isolate when arming fails', async () => {

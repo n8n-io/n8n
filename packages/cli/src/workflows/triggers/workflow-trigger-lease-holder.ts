@@ -110,6 +110,8 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 			settings: dbWorkflow.settings,
 		});
 
+		if (lease.signal.aborted) return;
+
 		await workflow.expression.acquireIsolate();
 		try {
 			await this.registry.addTriggers(
