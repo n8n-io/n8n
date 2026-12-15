@@ -40,21 +40,25 @@ erDiagram
     datetime archivedAt
   }
   workflow_property_value {
-    string definitionId PK,FK
-    string workflowId PK,FK
-    string value PK
+    string id PK
+    string definitionId FK
+    string workflowId FK
+    string optionId FK
+    string userId FK
   }
   agent_property_value {
-    string definitionId PK,FK
-    string agentId PK,FK
-    string value PK
+    string id PK
+    string definitionId FK
+    string agentId FK
+    string optionId FK
+    string userId FK
   }
 ```
 
-- **Storage:** workflows and Agents each have a value table with one `varchar` column, `value`. It holds an option id or a user id, set by `type`. An option rename updates one row.
+- **Storage:** workflows and Agents each have a value table with one typed column for each value kind: `optionId` and `userId`. The definition `type` selects the column, and a check constraint permits exactly one filled column in each row. Each typed column has a real foreign key. An option rename updates one row.
 - **Keys:** `property_definition.key` is lowercase, unique and immutable. An archived key blocks reuse until an admin unarchives it. `property_option.labelKey` enforces case-insensitive uniqueness.
 - **Cardinality:** each row holds one value. v1 limits `user` to one member in the service, so multi-user needs zero migration.
-- **Deletes:** the resource id uses `ON DELETE CASCADE`. `definitionId` uses `ON DELETE RESTRICT`. Options archive safely, and member deletion clears user values (open decision 3). Reads join `user`, so a missing user's value stays invisible.
+- **Deletes:** the resource id and `userId` use `ON DELETE CASCADE`. `definitionId` and `optionId` use `ON DELETE RESTRICT`. Options archive safely. Each user deletion clears the values of that user through the foreign key (open decision 3).
 - **Single-value replace:** no index limits single-value rows. The service deletes the old row and inserts the new row in one transaction. Part 2 gives the lock.
 - **Folders:** folders hold zero values, and the UI hides them during a property filter.
 
@@ -146,7 +150,7 @@ This part is a reference for the coding agent that builds the feature. It gives 
 |Migrations|`packages/@n8n/db/src/migrations/` (`common/`, `postgresdb/`, `sqlite/`). Use the `n8n:db-migrations` skill|
 |Module load|Add a thunk to `packagedModules` (`packages/cli/src/modules/modules.manifest.ts:8`; `data-table` is at `:9`)|
 |Entities, migrations, `buildPropertyValueSubquery()`|`@n8n/db`. `AgentPropertyValue` keeps `agentId` as a plain column, like `AgentTagMapping` (`packages/@n8n/db/src/entities/agent-tag-mapping.ts:6`)|
-|Value tables|`workflow_property_value` and `agent_property_value` mirror `workflows_tags` and `agents_tags`. `workflowId` references `workflow_entity(id)`. `agentId` references `agents(id)`. `value` has no foreign key|
+|Value tables|`workflow_property_value` and `agent_property_value` reference their resource like `workflows_tags` and `agents_tags`. `workflowId` references `workflow_entity(id)`. `agentId` references `agents(id)`. `optionId` references `property_option(id)`. `userId` is a `uuid` column that references `user(id)`, like `project_relation` (`packages/@n8n/db/src/migrations/common/1714133768519-CreateProject.ts:56`, `:66-70`). Each row has a surrogate `id` primary key, because a primary key rejects a nullable column. Add the check with `withCheck` (`packages/@n8n/db/src/migrations/dsl/table.ts:91`). The precedent is `packages/@n8n/db/src/migrations/common/1794906454000-CreateLeaseTables.ts:33`|
 |Type registry metadata|`@n8n/api-types`; the frontend imports it from there|
 |Scopes|`@n8n/permissions` (see Scope registration)|
 |Telemetry events|`@n8n/telemetry` (see Telemetry registration)|
@@ -159,7 +163,7 @@ This part is a reference for the coding agent that builds the feature. It gives 
 |`.n8np` packages|`cli` calls the module|`n8n-packages/entities/data-table/data-table-importer.ts:6-11`|
 |Public API|`cli` controller calls the module|`packages/cli/src/public-api/v1/controllers/data-tables.public.controller.ts:61`|
 |Telemetry|`cli` imports the event map type of the module|`packages/cli/src/events/maps/relay.event-map.ts:2`|
-|Member deletion|The module registers a handler in `OwnershipTransferHandlerRegistry` (`@n8n/backend-services`)|`packages/modules/data-table/backend/src/data-table.module.ts:19-24` registers `transferAll`. `packages/cli/src/modules/agents/register-user-deletion-handler.ts:20-29` registers `deleteAllForUser`|
+|Member deletion|Only for the transfer of open decision 3. The module registers a handler in `OwnershipTransferHandlerRegistry` (`@n8n/backend-services`)|`packages/modules/data-table/backend/src/data-table.module.ts:19-24` registers `transferAll`. `packages/cli/src/modules/agents/register-user-deletion-handler.ts:20-29` registers `deleteAllForUser`|
 |Admin settings page|The module descriptor mounts it (`settingsPages`)|`packages/modules/mcp-servers/frontend/src/mcp-servers.module.ts:119`|
 |Picker and filter components|`editor-ui` imports the module components|`packages/frontend/editor-ui/src/app/views/WorkflowsView.vue:61` imports `InsightsSummary`|
 
@@ -178,8 +182,8 @@ This part is a reference for the coding agent that builds the feature. It gives 
 |Workflow list filter|`WorkflowRepository.applyFilters` (`packages/@n8n/db/src/repositories/workflow.repository.ts:1764`)|Covers `getManyQuery` (`:1740`), `getManyQueryWithSharingSubquery` (`:1543`), the two UNION builders (`:982`, `:1346`) and the public API (`workflow-finder.service.ts:498-509`)|
 |Agent list filter|`AgentRepository.applyFilters` (`packages/cli/src/modules/agents/repositories/agent.repository.ts:496`)|The tag filter at `:518` is the precedent|
 |Folders|`FolderRepository.getManyQuery` (`packages/@n8n/db/src/repositories/folder.repository.ts:153`)|The query ignores `properties`. The folder fetch condition of the UI is at `WorkflowsView.vue:948-951` (see Important aspects, data model, folders)|
-|Member deletion|`deleteUserOwnedModuleResources` (`packages/cli/src/services/ownership-transfer/ownership-transfer.service.ts:131`). The caller is `packages/cli/src/services/user.service.ts:814`. The route is `deleteUser` (`packages/cli/src/controllers/users.controller.ts:197`)|Calls `deleteAllForUser` of each handler. The transfer of open decision 3 goes through `deleteAllForUser`|
-|CLI resets|`user-management:reset` (`packages/cli/src/commands/user-management/reset.ts:38`), `ldap:reset` (`packages/cli/src/commands/ldap/reset.ts:126`)|Their rows stay invisible (see Important aspects, data model, deletes)|
+|Member deletion|`deleteUserOwnedModuleResources` (`packages/cli/src/services/ownership-transfer/ownership-transfer.service.ts:131`). The caller is `packages/cli/src/services/user.service.ts:814`. The route is `deleteUser` (`packages/cli/src/controllers/users.controller.ts:197`)|Calls `deleteAllForUser` of each handler. v1 needs zero handler, because the `userId` foreign key clears the values. The transfer of open decision 3 goes through `deleteAllForUser`|
+|CLI resets|`user-management:reset` (`packages/cli/src/commands/user-management/reset.ts:38`), `ldap:reset` (`packages/cli/src/commands/ldap/reset.ts:126`)|Both commands delete user rows, so the `userId` foreign key clears their values (see Important aspects, data model, deletes)|
 
 ### Idioms to copy
 
@@ -214,31 +218,35 @@ type PropertyTypeSpec = {
 |`user`|`userId`|no (v1)|Active member|`eq`, `in`|`GET /rest/users`|
 
 - `owner` is a standard `user` property (`?properties[owner]=<userId>`).
-- After v1, free text reuses `value` (length cap, access-scoped values).
+- `valueKind` names the value column that a type fills.
+- After v1, free text adds a `text` column (length cap, access-scoped values).
 - After v1, number and date add a typed column, an index, a registry entry and a picker. They need a typed column because string ranges compare text.
 
 ### Indexes
 
-Each value table has two indexes.
+Each value table has a surrogate primary key and three indexes.
 
 |Table|Index|Purpose|
 |---|---|---|
-|Value tables|PK `(definitionId, value, <resourceId>)`|Filter and duplicates|
+|Value tables|Unique `(definitionId, optionId, <resourceId>)`|Filter and duplicates for option values|
+|Value tables|Unique `(definitionId, userId, <resourceId>)`|Filter and duplicates for user values|
 |Value tables|`(<resourceId>)`|Resource load|
 |`property_option`|Unique `(definitionId, labelKey)`|Unique labels|
+
+Postgres and SQLite treat `NULL` values as distinct in a unique index. Thus a user row never collides in the option index. The `userId` cascade scans the value table, because `userId` is the second column of its index. Add a `(userId)` index if user deletion becomes slow.
 
 ### Read, write and list filter
 
 [![Read and write paths](properties-design/read-write-paths.svg)](properties-design/read-write-paths.excalidraw)
 
 - **List read:** a list page loads resource values with one batched query.
-- **List filter:** `WorkflowRepository` and `AgentRepository` call `buildPropertyValueSubquery()`. It takes the value table for an `IN (subquery)`, joined by `AND` across keys.
-- **Multi-select `all`:** add `GROUP BY pv.<resourceId> HAVING COUNT(DISTINCT pv.value) = :valueCount`.
+- **List filter:** `WorkflowRepository` and `AgentRepository` call `buildPropertyValueSubquery()`. It takes the value table for an `IN (subquery)`, joined by `AND` across keys. The `valueKind` of the type selects the column.
+- **Multi-select `all`:** add `GROUP BY pv.<resourceId> HAVING COUNT(DISTINCT pv.optionId) = :valueCount`.
 
 ```sql
 workflow.id IN (
   SELECT pv.workflowId FROM workflow_property_value pv
-  WHERE pv.definitionId = :definitionId AND pv.value IN (:...values)
+  WHERE pv.definitionId = :definitionId AND pv.optionId IN (:...values)
 )
 ```
 
