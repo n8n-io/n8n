@@ -1231,6 +1231,66 @@ describe('AgentModelSelector', () => {
 			]);
 		});
 
+		it('disables a node whose credential type is restricted in the project', async () => {
+			restrictedCredentialTypes.value = { gatewayApi: 'project' };
+
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{ selectedModel: null, installedChatModels: [gatewayGroup] },
+			);
+
+			const item = getItems(wrapper).at(-1);
+			expect(item).toMatchObject({
+				id: groupId,
+				disabled: true,
+				data: {
+					restrictedLabel: 'Restricted in this project',
+					restriction: { name: 'gatewayApi', available: false, scope: 'project' },
+				},
+			});
+			expect(item?.children).toBeUndefined();
+		});
+
+		it('shows the restricted badge when the selected node has a restricted credential type', async () => {
+			restrictedCredentialTypes.value = { gatewayApi: 'instance' };
+
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{
+					selectedModel: null,
+					installedChatModels: [gatewayGroup],
+					selectedInstalledModel: {
+						nodeType: 'CUSTOM.gatewayChatModel',
+						model: 'mistral-small-4',
+						credentialId: 'gateway-cred',
+					},
+				},
+			);
+
+			expect(getDropdown(wrapper).props('restrictedLabel')).toBe('Restricted');
+		});
+
+		it('flags credentials missing for a saved node model whose credential is gone', async () => {
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{
+					selectedModel: null,
+					boundCredentialId: 'deleted-cred',
+					installedChatModels: [gatewayGroup],
+					selectedInstalledModel: {
+						nodeType: null,
+						model: 'mistral-small-4',
+						credentialId: 'deleted-cred',
+					},
+				},
+			);
+
+			expect(getDropdown(wrapper).props()).toMatchObject({
+				credentialsMissing: true,
+				selectedLabel: 'mistral-small-4',
+			});
+		});
+
 		it('emits the node, the model and the credential when a model is picked', async () => {
 			const wrapper = await mountSelector(
 				{ anthropic: null },

@@ -16,7 +16,7 @@ import { useToast } from '@n8n/composables/useToast';
 import { useAgentProjectId } from '../composables/useAgentProjectId';
 import { useUsersStore } from '@n8n/stores/users.store';
 import shared from '../styles/agent-panel.module.scss';
-import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
+import { AI_GATEWAY_MANAGED_TAG, type AgentCatalogModel } from '@n8n/api-types';
 import { useAgentModelCredentials } from '../composables/useAgentModelCredentials';
 import { useModelCatalog } from '../composables/useModelCatalog';
 import {
@@ -97,23 +97,24 @@ const selectedInstalledModel = computed<InstalledChatModelSelection | null>(() =
 	const parsed = parseModelString(modelToString(props.config?.model));
 	const credentialId = props.config?.credential;
 	if (parsed?.provider !== CHAT_MODEL_NODE_PROVIDER || !credentialId) return null;
-	const group = installedChatModels.groupOfCredential(credentialId);
-	return group ? { nodeType: group.nodeType, model: parsed.name, credentialId } : null;
+	const nodeType = installedChatModels.groupOfCredential(credentialId)?.nodeType ?? null;
+	return { nodeType, model: parsed.name, credentialId };
 });
 
 function onInstalledModelChange({ model, credentialId }: InstalledChatModelSelection) {
 	defaultModelHint.value = false;
+	const modelId = `${CHAT_MODEL_NODE_PROVIDER}/${model}`;
 	emit('update:config', {
-		model: `${CHAT_MODEL_NODE_PROVIDER}/${model}`,
+		model: modelId,
 		credential: credentialId,
+		// The node's model list has no reasoning flag, so reasoning stays as it is.
+		...settingsForModelChange(modelId, undefined),
 	});
 }
 
+/** Like for Ollama, the credential selects the model list, so a model pick saves it. */
 function onSelectInstalledCredential(nodeType: string, credentialId: string) {
 	installedChatModels.selectCredential(nodeType, credentialId);
-	if (selectedInstalledModel.value?.nodeType === nodeType) {
-		emit('update:config', { credential: credentialId });
-	}
 }
 
 const configProvider = computed<AgentModelProvider | null>(() => {
@@ -180,6 +181,25 @@ const selectedAgent = computed<AgentModelOption | null>(() => {
 	};
 });
 
+/** Removes the settings of the current model that the next model does not support. */
+function settingsForModelChange(
+	model: string,
+	supportsReasoning: AgentCatalogModel['reasoning'],
+): Partial<AgentJsonConfig> {
+	const capabilities = resolveModelCapabilities(model);
+	const webSearchChanges = normalizeWebSearchForModelChange(props.config, capabilities.webSearch);
+	const webSearchConfig =
+		'config' in webSearchChanges ? webSearchChanges.config : props.config?.config;
+	const promptCachingChanges = normalizePromptCachingForModelChange(
+		webSearchConfig,
+		capabilities.promptCaching,
+	);
+	const normalizedConfig =
+		'config' in promptCachingChanges ? promptCachingChanges.config : webSearchConfig;
+	const reasoningChanges = normalizeReasoningForModelChange(normalizedConfig, supportsReasoning);
+	return { ...webSearchChanges, ...promptCachingChanges, ...reasoningChanges };
+}
+
 function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' = 'user') {
 	const credentialId =
 		source === 'user'
@@ -191,18 +211,8 @@ function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' =
 	}
 	const modelName = sanitizeModelId(selection.provider, selection.model);
 	const model = `${selection.provider}/${modelName}`;
-	const capabilities = resolveModelCapabilities(model);
-	const webSearchChanges = normalizeWebSearchForModelChange(props.config, capabilities.webSearch);
-	const webSearchConfig =
-		'config' in webSearchChanges ? webSearchChanges.config : props.config?.config;
-	const promptCachingChanges = normalizePromptCachingForModelChange(
-		webSearchConfig,
-		capabilities.promptCaching,
-	);
-	const normalizedConfig =
-		'config' in promptCachingChanges ? promptCachingChanges.config : webSearchConfig;
-	const reasoningChanges = normalizeReasoningForModelChange(
-		normalizedConfig,
+	const settingsChanges = settingsForModelChange(
+		model,
 		getModelInfo(selection.provider, modelName, credentialId)?.reasoning,
 	);
 	// A default applied by the resolver surfaces a hint so the user knows they
@@ -217,9 +227,7 @@ function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' =
 		{
 			model,
 			credential: credentialId,
-			...webSearchChanges,
-			...promptCachingChanges,
-			...reasoningChanges,
+			...settingsChanges,
 		},
 		// A pending agent must not be persisted just because a default model was
 		// auto-applied — let the host apply it to the draft without autosaving.

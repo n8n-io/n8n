@@ -226,16 +226,19 @@ const isCredentialsMissing = computed(
 		credentials !== null &&
 		!isManagedCredentialBound.value &&
 		warnMissingCredentials &&
-		Boolean(selectedModel?.provider) &&
+		(Boolean(selectedModel?.provider) || selectedInstalledModel !== null) &&
 		!(boundCredentialId && credentialsStore.getCredentialById(boundCredentialId)),
+);
+
+const selectedInstalledGroup = computed(() =>
+	installedChatModels.find(({ nodeType }) => nodeType === selectedInstalledModel?.nodeType),
 );
 
 const selectedInstalledModelName = computed(() => {
 	if (!selectedInstalledModel) return undefined;
-	const group = installedChatModels.find(
-		({ nodeType }) => nodeType === selectedInstalledModel.nodeType,
+	const model = selectedInstalledGroup.value?.models.find(
+		({ id }) => id === selectedInstalledModel.model,
 	);
-	const model = group?.models.find(({ id }) => id === selectedInstalledModel.model);
 	return model?.name ?? selectedInstalledModel.model;
 });
 
@@ -303,8 +306,11 @@ const freeOpenAiCreditsDescription = computed(() =>
 	}),
 );
 
-function getProviderRestriction(provider: AgentModelProvider): CredentialTypeAvailability | null {
-	const restrictions = getProviderCredentialTypes(provider).map((credentialType) =>
+/** Set when every credential type is restricted, so no credential can run the models. */
+function getCredentialTypesRestriction(
+	credentialTypes: string[],
+): CredentialTypeAvailability | null {
+	const restrictions = credentialTypes.map((credentialType) =>
 		credentialTypeRestriction(credentialType),
 	);
 
@@ -313,11 +319,17 @@ function getProviderRestriction(provider: AgentModelProvider): CredentialTypeAva
 		: null;
 }
 
-const restrictedLabel = computed(() =>
-	selectedModel && getProviderRestriction(selectedModel.provider)
-		? i18n.baseText('agents.modelSelector.restricted')
-		: undefined,
-);
+function getProviderRestriction(provider: AgentModelProvider): CredentialTypeAvailability | null {
+	return getCredentialTypesRestriction(getProviderCredentialTypes(provider));
+}
+
+const restrictedLabel = computed(() => {
+	const isRestricted = selectedModel
+		? getProviderRestriction(selectedModel.provider) !== null
+		: selectedInstalledGroup.value !== undefined &&
+			getCredentialTypesRestriction(selectedInstalledGroup.value.credentialTypes) !== null;
+	return isRestricted ? i18n.baseText('agents.modelSelector.restricted') : undefined;
+});
 
 function restrictedCredentialsName(item: MenuItem): string {
 	return i18n.baseText('agents.modelSelector.restrictedCredentials', {
@@ -556,6 +568,21 @@ function installedToMenuItem(group: InstalledChatModelGroup): MenuItem {
 		.flatMap((type) => credentialsStore.getUsableCredentialByType(type))
 		.toSorted((a, b) => a.name.localeCompare(b.name));
 	const isSelectedGroup = selectedInstalledModel?.nodeType === group.nodeType;
+	const restriction = getCredentialTypesRestriction(group.credentialTypes);
+	if (restriction) {
+		return {
+			id: groupId,
+			label: group.displayName,
+			disabled: true,
+			data: {
+				groupId,
+				nodeType: group.nodeType,
+				credentialType,
+				restrictedLabel: i18n.baseText(SCOPE_LABEL_KEY[restriction.scope ?? 'instance']),
+				restriction,
+			},
+		};
+	}
 
 	const credentialItems = credentialOptions.map<MenuItem>((credential) => ({
 		id: buildMenuItemId(groupId, 'select', credential.id),
@@ -697,9 +724,7 @@ const menu = computed(() => {
 	}
 
 	// Like a selected provider, the node of the selected model is pinned to the top.
-	const selectedGroup = installedChatModels.find(
-		({ nodeType }) => nodeType === selectedInstalledModel?.nodeType,
-	);
+	const selectedGroup = selectedInstalledGroup.value;
 	if (selectedGroup) menuItems.push(installedToMenuItem(selectedGroup));
 	const otherGroups = installedChatModels.filter((group) => group !== selectedGroup);
 
@@ -981,7 +1006,7 @@ defineExpose({
 			<template #trigger-leading="{ ui }">
 				<ModelSelectorTriggerIcon
 					:credential-type-name="triggerCredentialTypeName"
-					:node-type-name="selectedInstalledModel?.nodeType"
+					:node-type-name="selectedInstalledModel?.nodeType ?? undefined"
 					:class="ui.class"
 				/>
 			</template>

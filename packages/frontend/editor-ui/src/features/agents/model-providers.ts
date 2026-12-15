@@ -92,7 +92,8 @@ export interface InstalledChatModelGroup {
 }
 
 export interface InstalledChatModelSelection {
-	nodeType: string;
+	/** `null` when the saved credential is gone, so its type cannot select the node. */
+	nodeType: string | null;
 	model: string;
 	credentialId: string;
 }

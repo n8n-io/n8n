@@ -71,16 +71,68 @@ describe('useInstalledChatModels', () => {
 		);
 	});
 
-	it('prefers the saved credential, then the one the user picked', async () => {
+	it('prefers the credential that the user picked, then the saved one', async () => {
 		const bound = ref<string | null>('cred-b');
 		const { groups, selectCredential } = useInstalledChatModels('project-1', bound);
 		await flushPromises();
 		expect(groups.value[0]?.credentialId).toBe('cred-b');
 
-		bound.value = 'openai-cred';
-		selectCredential('CUSTOM.gatewayChatModel', 'cred-b');
+		// The model list of the new credential shows before the user saves it with a model.
+		selectCredential('CUSTOM.gatewayChatModel', 'cred-a');
 		await flushPromises();
-		expect(groups.value[0]?.credentialId).toBe('cred-b');
+		expect(groups.value[0]?.credentialId).toBe('cred-a');
+		expect(getProviderModels).toHaveBeenLastCalledWith(
+			expect.anything(),
+			'project-1',
+			'community',
+			'cred-a',
+		);
+	});
+
+	it('loads the models again in the new project after a project switch', async () => {
+		const projectId = ref('project-1');
+		const { groups } = useInstalledChatModels(projectId, null);
+		await flushPromises();
+
+		getProviderModels.mockResolvedValue({
+			provider: 'community',
+			verified: true,
+			models: [{ id: 'project-2-model', name: 'Project 2 Model' }],
+		});
+		projectId.value = 'project-2';
+		await flushPromises();
+
+		expect(getProviderModels).toHaveBeenLastCalledWith(
+			expect.anything(),
+			'project-2',
+			'community',
+			'cred-a',
+		);
+		expect(groups.value[0]?.models).toEqual([{ id: 'project-2-model', name: 'Project 2 Model' }]);
+	});
+
+	it('ignores a model list that arrives after a project switch', async () => {
+		let resolveOldList: (value: unknown) => void = () => {};
+		getProviderModels.mockReturnValueOnce(new Promise((resolve) => (resolveOldList = resolve)));
+		const projectId = ref('project-1');
+		const { groups } = useInstalledChatModels(projectId, null);
+		await flushPromises();
+
+		getProviderModels.mockResolvedValue({
+			provider: 'community',
+			verified: true,
+			models: [{ id: 'project-2-model', name: 'Project 2 Model' }],
+		});
+		projectId.value = 'project-2';
+		await flushPromises();
+		resolveOldList({
+			provider: 'community',
+			verified: true,
+			models: [{ id: 'project-1-model', name: 'Project 1 Model' }],
+		});
+		await flushPromises();
+
+		expect(groups.value[0]?.models).toEqual([{ id: 'project-2-model', name: 'Project 2 Model' }]);
 	});
 
 	it('marks the models of a node as unavailable when the node cannot list them', async () => {

@@ -800,6 +800,34 @@ describe('AgentInfoPanel', () => {
 			]);
 		});
 
+		it('drops the settings that the previous model supported and a node model does not', async () => {
+			const wrapper = mountModelPanel({
+				name: 'Support agent',
+				model: 'anthropic/claude-sonnet-5-5',
+				credential: 'credential-1',
+				instructions: 'Help users.',
+				config: {
+					toolCallConcurrency: 2,
+					promptCaching: { enabled: true },
+					webSearch: { enabled: true, provider: 'native' },
+				},
+			});
+
+			wrapper.findComponent({ name: 'AgentModelSelector' }).vm.$emit('changeInstalled', {
+				nodeType: 'CUSTOM.gatewayChatModel',
+				model: 'mistral-small-4',
+				credentialId: 'gateway-cred',
+			});
+			await wrapper.vm.$nextTick();
+
+			const changes = wrapper.emitted('update:config')?.at(-1)?.[0] as Partial<AgentJsonConfig>;
+			expect(changes).toMatchObject({
+				model: 'community/mistral-small-4',
+				credential: 'gateway-cred',
+			});
+			expect(changes.config).toEqual({ toolCallConcurrency: 2, webSearch: { enabled: false } });
+		});
+
 		it('shows a saved community model as the selected model of its node', () => {
 			const wrapper = mountModelPanel(communityConfig);
 
@@ -814,7 +842,17 @@ describe('AgentInfoPanel', () => {
 			});
 		});
 
-		it('saves a new credential for the node that the agent runs', async () => {
+		it('keeps a saved community model selected when its credential is gone', () => {
+			const wrapper = mountModelPanel({ ...communityConfig, credential: 'deleted-cred' });
+
+			expect(selectorProps(wrapper).selectedInstalledModel).toEqual({
+				nodeType: null,
+				model: 'mistral-small-4',
+				credentialId: 'deleted-cred',
+			});
+		});
+
+		it('waits for a model before it saves a new credential of the node that the agent runs', async () => {
 			const wrapper = mountModelPanel(communityConfig);
 
 			wrapper
@@ -826,7 +864,8 @@ describe('AgentInfoPanel', () => {
 				'CUSTOM.gatewayChatModel',
 				'gateway-cred-2',
 			);
-			expect(wrapper.emitted('update:config')).toEqual([[{ credential: 'gateway-cred-2' }]]);
+			// The new credential can offer other models, so only a model pick saves it.
+			expect(wrapper.emitted('update:config')).toBeUndefined();
 		});
 	});
 });

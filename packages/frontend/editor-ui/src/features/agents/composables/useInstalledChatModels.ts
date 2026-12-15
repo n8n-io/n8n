@@ -33,6 +33,9 @@ export function useInstalledChatModels(
 	watch(
 		() => toValue(projectId),
 		async (id) => {
+			// Model lists and credentials belong to a project.
+			modelLists.value = {};
+			pickedCredentials.value = {};
 			if (!id) return;
 			const loaded = await getChatModelNodes(rootStore.restApiContext, id).catch(() => []);
 			// The user can switch projects while the request runs.
@@ -47,14 +50,18 @@ export function useInstalledChatModels(
 			.toSorted((a, b) => a.name.localeCompare(b.name));
 	}
 
-	/** The saved credential wins, then the one the user picked, then the first one. */
+	/**
+	 * The credential that the user picked wins, so its models show before the user saves it with
+	 * a model. Then the saved credential, then the first one.
+	 */
 	function credentialIdOf(node: AgentChatModelNode): string | null {
 		const usableIds = credentialsOf(node).map(({ id }) => id);
-		const candidates = [toValue(boundCredentialId), pickedCredentials.value[node.nodeType]];
+		const candidates = [pickedCredentials.value[node.nodeType], toValue(boundCredentialId)];
 		return candidates.find((id) => id && usableIds.includes(id)) ?? usableIds[0] ?? null;
 	}
 
 	async function loadModels(credentialId: string) {
+		const id = toValue(projectId);
 		modelLists.value = {
 			...modelLists.value,
 			[credentialId]: { models: [], isLoading: true, unavailable: false },
@@ -62,16 +69,18 @@ export function useInstalledChatModels(
 		try {
 			const response = await getProviderModels(
 				rootStore.restApiContext,
-				toValue(projectId),
+				id,
 				CHAT_MODEL_NODE_PROVIDER,
 				credentialId,
 			);
+			if (toValue(projectId) !== id) return;
 			const models = response.models.map(({ id, name }) => ({ id, name }));
 			modelLists.value = {
 				...modelLists.value,
 				[credentialId]: { models, isLoading: false, unavailable: response.unavailable === true },
 			};
 		} catch {
+			if (toValue(projectId) !== id) return;
 			modelLists.value = {
 				...modelLists.value,
 				[credentialId]: { models: [], isLoading: false, unavailable: true },
