@@ -29,7 +29,6 @@ import type { Project } from './project';
 import type { SharedCredentials } from './shared-credentials';
 import type { SharedWorkflow } from './shared-workflow';
 import type { TagEntity } from './tag-entity';
-import type { TriggerEventKeyClaim } from './trigger-event-key';
 import type { User, UserKind } from './user';
 import type { WorkflowEntity } from './workflow-entity';
 import type { WorkflowHistory } from './workflow-history';
@@ -198,10 +197,6 @@ export type CreateExecutionPayload = Omit<
 	| 'binaryDataSizeBytes'
 	| 'workflowVersionId'
 > & { startedAt?: Date };
-
-export type KeyedCreateExecutionPayload = CreateExecutionPayload & {
-	triggerEventKey: TriggerEventKeyClaim;
-};
 
 // Data in regular format with references
 export interface IExecutionDb extends IExecutionBase {

@@ -1,3 +1,5 @@
+import assert from 'node:assert';
+
 import { createWorkflow, testDb } from '@n8n/backend-test-utils';
 import { ExecutionsConfig } from '@n8n/config';
 import {
@@ -6,7 +8,6 @@ import {
 	ExecutionRepository,
 	TriggerEventKey,
 	TriggerEventKeyRepository,
-	type KeyedCreateExecutionPayload,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
@@ -14,6 +15,8 @@ import { createEmptyRunExecutionData, type ExecutionStatus } from 'n8n-workflow'
 
 import { type AdmittedRunContext, ExecutionPersistence } from '@/executions/execution-persistence';
 import { admissionFor } from '@test/admission';
+
+type TriggerEventKeyClaim = Parameters<TriggerEventKeyRepository['claim']>[0];
 
 describe('trigger event key write path', () => {
 	let executionPersistence: ExecutionPersistence;
@@ -33,27 +36,32 @@ describe('trigger event key write path', () => {
 
 	const dataCount = async () => await dataSource().getRepository(ExecutionData).count();
 
-	const keyedPayload = (
-		key: string,
-		claim: Partial<KeyedCreateExecutionPayload['triggerEventKey']> = {},
-	): KeyedCreateExecutionPayload => ({
+	const payload = () => ({
 		data: createEmptyRunExecutionData(),
 		workflowData: workflow,
-		mode: 'trigger',
+		mode: 'trigger' as const,
 		finished: false,
-		status: 'new',
+		status: 'new' as const,
 		workflowId: workflow.id,
-		triggerEventKey: { key, workflowId: workflow.id, windowSeconds: 600, ...claim },
 	});
 
-	const claimOwner = async (
-		key: string,
-		claim: Partial<KeyedCreateExecutionPayload['triggerEventKey']> = {},
-	) => {
-		const result = await executionPersistence.createForAdmittedRun(
-			keyedPayload(key, claim),
-			admitted,
+	const claimKey = async (key: string, claim: Partial<TriggerEventKeyClaim> = {}) =>
+		await Container.get(TriggerEventKeyRepository).claim(
+			{ key, workflowId: workflow.id, windowSeconds: 600, ...claim },
+			{},
 		);
+
+	const startRun = async (key: string, claim: Partial<TriggerEventKeyClaim> = {}) => {
+		const claimed = await claimKey(key, claim);
+		if (claimed.kind === 'duplicate') return claimed;
+		const executionId = await executionPersistence.createForAdmittedRun(payload(), admitted, {
+			triggerEventClaim: { key, claimId: claimed.claimId },
+		});
+		return { kind: 'created' as const, executionId };
+	};
+
+	const claimOwner = async (key: string, claim: Partial<TriggerEventKeyClaim> = {}) => {
+		const result = await startRun(key, claim);
 		if (result.kind !== 'created') throw new Error('expected the key to be claimed');
 		return result.executionId;
 	};
@@ -90,15 +98,9 @@ describe('trigger event key write path', () => {
 	});
 
 	describe('claim and create', () => {
-		it('creates one execution and one payload for two creates with the same key', async () => {
-			const first = await executionPersistence.createForAdmittedRun(
-				keyedPayload('key-1'),
-				admitted,
-			);
-			const second = await executionPersistence.createForAdmittedRun(
-				keyedPayload('key-1'),
-				admitted,
-			);
+		it('creates one execution and one payload for two starts with the same key', async () => {
+			const first = await startRun('key-1');
+			const second = await startRun('key-1');
 
 			expect(first).toEqual({ kind: 'created', executionId: expect.any(String) });
 			expect(second).toEqual({ kind: 'duplicate', outcome: 'in-progress' });
@@ -118,19 +120,40 @@ describe('trigger event key write path', () => {
 			expect(row?.deduplicationKey ?? null).toBeNull();
 		});
 
-		it('leaves no key row when the execution insert fails after the claim', async () => {
-			const failing = { ...keyedPayload('key-1'), workflowId: 'missing-workflow' };
+		it('keeps the claim pending when the execution insert rolls back', async () => {
+			const claimed = await claimKey('key-1');
+			assert(claimed.kind === 'claimed');
 
-			await expect(executionPersistence.createForAdmittedRun(failing, admitted)).rejects.toThrow();
+			await expect(
+				executionPersistence.createForAdmittedRun(payload(), admitted, {
+					triggerEventClaim: { key: 'key-1', claimId: claimed.claimId },
+					onInserted: async () => {
+						throw new Error('insert failed');
+					},
+				}),
+			).rejects.toThrow('insert failed');
 
-			expect(await keyRow('key-1')).toBeNull();
+			const row = await keyRow('key-1');
+			expect(row?.claimId).toBe(claimed.claimId);
+			expect(row?.executionId).toBeNull();
 			expect(await executionCount()).toBe(0);
-			expect(
-				await executionPersistence.createForAdmittedRun(keyedPayload('key-1'), admitted),
-			).toEqual({
-				kind: 'created',
-				executionId: expect.any(String),
+		});
+
+		it('creates the run without the key when another claim took the key', async () => {
+			const claimed = await claimKey('key-1');
+			assert(claimed.kind === 'claimed');
+			await dataSource()
+				.getRepository(TriggerEventKey)
+				.update({ key: 'key-1' }, { claimId: 'theirs' });
+
+			const executionId = await executionPersistence.createForAdmittedRun(payload(), admitted, {
+				triggerEventClaim: { key: 'key-1', claimId: claimed.claimId },
 			});
+
+			expect(await executionRow(executionId)).not.toBeNull();
+			const row = await keyRow('key-1');
+			expect(row?.claimId).toBe('theirs');
+			expect(row?.executionId).toBeNull();
 		});
 	});
 
@@ -139,9 +162,7 @@ describe('trigger event key write path', () => {
 			const ownerId = await claimOwner('key-1');
 			await finish(ownerId, 'success');
 
-			expect(
-				await executionPersistence.createForAdmittedRun(keyedPayload('key-1'), admitted),
-			).toEqual({
+			expect(await startRun('key-1')).toEqual({
 				kind: 'duplicate',
 				outcome: 'succeeded',
 			});
@@ -151,10 +172,7 @@ describe('trigger event key write path', () => {
 			const ownerId = await claimOwner('key-1');
 			await finish(ownerId, 'error');
 
-			const retry = await executionPersistence.createForAdmittedRun(
-				keyedPayload('key-1'),
-				admitted,
-			);
+			const retry = await startRun('key-1');
 
 			expect(retry).toEqual({ kind: 'created', executionId: expect.any(String) });
 			const row = await keyRow('key-1');
@@ -169,9 +187,7 @@ describe('trigger event key write path', () => {
 			const ownerId = await claimOwner('key-1');
 			await finish(ownerId, 'crashed');
 
-			expect(
-				await executionPersistence.createForAdmittedRun(keyedPayload('key-1'), admitted),
-			).toEqual({
+			expect(await startRun('key-1')).toEqual({
 				kind: 'created',
 				executionId: expect.any(String),
 			});
@@ -184,10 +200,7 @@ describe('trigger event key write path', () => {
 			await Container.get(ExecutionRepository).markAsCrashed(ownerId);
 
 			expect((await keyRow('key-1'))?.status ?? null).toBeNull();
-			const retry = await executionPersistence.createForAdmittedRun(
-				keyedPayload('key-1'),
-				admitted,
-			);
+			const retry = await startRun('key-1');
 
 			expect(retry).toEqual({ kind: 'created', executionId: expect.any(String) });
 			expect((await keyRow('key-1'))?.executionId).toBe(
@@ -206,9 +219,7 @@ describe('trigger event key write path', () => {
 				storedAt: 'db',
 			});
 
-			expect(
-				await executionPersistence.createForAdmittedRun(keyedPayload('key-1'), admitted),
-			).toEqual({
+			expect(await startRun('key-1')).toEqual({
 				kind: 'duplicate',
 				outcome: 'succeeded',
 			});
@@ -220,9 +231,7 @@ describe('trigger event key write path', () => {
 				.getRepository(TriggerEventKey)
 				.update({ key: 'key-1' }, { expiresAt: new Date(Date.now() - 60_000) });
 
-			expect(
-				await executionPersistence.createForAdmittedRun(keyedPayload('key-1'), admitted),
-			).toEqual({
+			expect(await startRun('key-1')).toEqual({
 				kind: 'created',
 				executionId: expect.any(String),
 			});
@@ -246,9 +255,7 @@ describe('trigger event key write path', () => {
 				const ownerId = await claimOwner('key-1', claim);
 				await finish(ownerId, 'canceled');
 
-				expect(
-					await executionPersistence.createForAdmittedRun(keyedPayload('key-1', claim), admitted),
-				).toEqual(expected);
+				expect(await startRun('key-1', claim)).toEqual(expected);
 			},
 		);
 	});

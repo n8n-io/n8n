@@ -2,7 +2,7 @@ import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { ExecutionsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
-import type { CreateExecutionPayload, IExecutionDb, KeyedCreateExecutionPayload } from '@n8n/db';
+import type { CreateExecutionPayload, IExecutionDb } from '@n8n/db';
 import { ExecutionRepository } from '@n8n/db';
 import type { PolicyCleared } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -25,7 +25,6 @@ import type PCancelable from 'p-cancelable';
 
 import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resuming.error';
 import { ExecutionNotFoundError } from '@/errors/execution-not-found-error';
-import { TriggerEventDuplicateError } from '@/errors/trigger-event-duplicate.error';
 import { UnsavedManualExecutionService } from '@/execution-lifecycle/unsaved-manual-execution.service';
 import { ExecutionCancelService } from '@/executions/execution-cancel.service';
 import {
@@ -88,27 +87,15 @@ export class ActiveExecutions {
 		executionData: IWorkflowExecutionDataProcess,
 		admission: PolicyCleared<'executionAdmission'>,
 		onInserted?: CreateExecutionOptions['onInserted'],
+		triggerEventClaim?: CreateExecutionOptions['triggerEventClaim'],
 	): Promise<string> {
-		const { triggerEventKey } = executionData;
 		return await this.add(executionData, {
-			insert: async (payload, options) => {
-				const ctx = { policyCleared: admission };
-				const createOptions = onInserted ? { ...options, onInserted } : options;
-				if (!triggerEventKey) {
-					return await this.executionPersistence.createForAdmittedRun(payload, ctx, createOptions);
-				}
-				const keyedPayload: KeyedCreateExecutionPayload = {
-					...payload,
-					triggerEventKey: { ...triggerEventKey, workflowId: payload.workflowId },
-				};
-				const created = await this.executionPersistence.createForAdmittedRun(
-					keyedPayload,
-					ctx,
-					createOptions,
-				);
-				if (created.kind === 'duplicate') throw new TriggerEventDuplicateError(created.outcome);
-				return created.executionId;
-			},
+			insert: async (payload, options) =>
+				await this.executionPersistence.createForAdmittedRun(
+					payload,
+					{ policyCleared: admission },
+					{ ...options, onInserted, triggerEventClaim },
+				),
 		});
 	}
 

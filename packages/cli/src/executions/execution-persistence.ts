@@ -1,4 +1,4 @@
-import { parseFlatted } from '@n8n/backend-common';
+import { Logger, parseFlatted } from '@n8n/backend-common';
 import {
 	EventService,
 	ExecutionLedger,
@@ -17,7 +17,6 @@ import { assertClearedFor, type PolicyCleared } from '@n8n/decorators';
 import { Time } from '@n8n/constants';
 import type {
 	CreateExecutionPayload,
-	KeyedCreateExecutionPayload,
 	EntityManager,
 	ExecutionDataStorageLocation,
 	ExecutionDeletionCriteria,
@@ -45,7 +44,6 @@ import type {
 	ExecutionStatus,
 	IRunExecutionData,
 	IRunExecutionDataAll,
-	TriggerEventDuplicateOutcome,
 	WorkflowExecuteMode,
 	WorkflowExecutionSource,
 } from 'n8n-workflow';
@@ -67,10 +65,6 @@ type DeletionTarget = ExecutionRef & { storedAt: ExecutionDataStorageLocation };
 
 type ReclaimedTombstone = DeletionTarget & { mode: WorkflowExecuteMode };
 
-type CreateKeyedResult =
-	| { kind: 'created'; executionId: string }
-	| { kind: 'duplicate'; outcome: TriggerEventDuplicateOutcome };
-
 export type CreateExecutionOptions = {
 	/** Who started the run. The execution row does not store it, so the ledger gets it here. */
 	source?: WorkflowExecutionSource;
@@ -88,16 +82,14 @@ export type CreateExecutionOptions = {
 	 * Without it, the work runs when the insert returns.
 	 */
 	deferUntilCommitted?: (task: () => Promise<void>) => void;
+	/** A trigger event key claimed for this run, which the insert gives to the new execution. */
+	triggerEventClaim?: { key: string; claimId: string };
 };
 
 /** A context that carries the admission token of the run. */
 export type AdmittedRunContext = OperationContext & {
 	policyCleared: PolicyCleared<'executionAdmission'>;
 };
-
-const isKeyedPayload = (
-	payload: CreateExecutionPayload | KeyedCreateExecutionPayload,
-): payload is KeyedCreateExecutionPayload => 'triggerEventKey' in payload;
 
 type InFlightExecutionOutcome = Pick<IExecutionResponse, 'status' | 'finished' | 'stoppedAt'>;
 
@@ -153,6 +145,7 @@ export class ExecutionPersistence {
 		private readonly executionLedger: ExecutionLedger,
 		private readonly triggerEventKeyRepository: TriggerEventKeyRepository,
 		private readonly txRunner: TransactionRunner,
+		private readonly logger: Logger,
 	) {}
 
 	/**
@@ -162,20 +155,10 @@ export class ExecutionPersistence {
 	 * @throws UnexpectedError when the token is missing or is for another workflow than the row.
 	 */
 	async createForAdmittedRun(
-		payload: KeyedCreateExecutionPayload,
-		ctx: AdmittedRunContext,
-		options?: CreateExecutionOptions,
-	): Promise<CreateKeyedResult>;
-	async createForAdmittedRun(
 		payload: CreateExecutionPayload,
 		ctx: AdmittedRunContext,
-		options?: CreateExecutionOptions,
-	): Promise<string>;
-	async createForAdmittedRun(
-		payload: CreateExecutionPayload | KeyedCreateExecutionPayload,
-		ctx: AdmittedRunContext,
 		options: CreateExecutionOptions = {},
-	): Promise<string | CreateKeyedResult> {
+	): Promise<string> {
 		// The token covers the row's workflow, so the snapshot must not name another one.
 		if (payload.workflowData.id !== payload.workflowId) {
 			throw new UnexpectedError('The workflow snapshot does not match the workflow of the run');
@@ -184,7 +167,6 @@ export class ExecutionPersistence {
 			type: 'workflow',
 			id: payload.workflowId,
 		});
-		if (isKeyedPayload(payload)) return await this.insertExecution(payload, ctx, options);
 		return await this.insertExecution(payload, ctx, options);
 	}
 
@@ -209,30 +191,11 @@ export class ExecutionPersistence {
 	 * else in it; with none, it gets a transaction of its own.
 	 */
 	private async insertExecution(
-		payload: KeyedCreateExecutionPayload,
-		ctx: OperationContext,
-		options: CreateExecutionOptions,
-	): Promise<CreateKeyedResult>;
-	private async insertExecution(
 		payload: CreateExecutionPayload,
 		ctx: OperationContext,
 		options: CreateExecutionOptions,
-	): Promise<string>;
-	private async insertExecution(
-		payload: CreateExecutionPayload | KeyedCreateExecutionPayload,
-		ctx: OperationContext,
-		options: CreateExecutionOptions,
-	): Promise<string | CreateKeyedResult> {
-		let claim: KeyedCreateExecutionPayload['triggerEventKey'] | undefined;
-		let unkeyed: CreateExecutionPayload;
-		if (isKeyedPayload(payload)) {
-			const { triggerEventKey, ...plain } = payload;
-			claim = triggerEventKey;
-			unkeyed = plain;
-		} else {
-			unkeyed = payload;
-		}
-		const { data: rawData, workflowData, ...rest } = unkeyed;
+	): Promise<string> {
+		const { data: rawData, workflowData, ...rest } = payload;
 		const { id } = workflowData;
 		const workflowSnapshot = toWorkflowSnapshot(workflowData);
 		const storedAt = this.storageConfig.modeTag;
@@ -244,16 +207,11 @@ export class ExecutionPersistence {
 			blobTarget: (ExecutionRef & { storedAt: BlobStorageLocation }) | null;
 		} = { blobTarget: null };
 		try {
-			const created = await this.executionRepository.runInTransaction(ctx, async (tx, c) => {
-				// Claim the key first, so that a duplicate writes no execution or data.
-				if (claim) {
-					const claimed = await this.triggerEventKeyRepository.claim(claim, c);
-					if (claimed.kind === 'duplicate') return claimed;
-				}
+			const executionId = await this.executionRepository.runInTransaction(ctx, async (tx, c) => {
 				reclaimedTombstone = await this.reclaimTombstone(tx, executionEntity.deduplicationKey);
 				const { identifiers } = await tx.insert(ExecutionEntity, executionEntity);
 				const executionId = String(identifiers[0].id);
-				if (claim) await this.triggerEventKeyRepository.setOwner(claim.key, executionId, c);
+				await this.attachTriggerEventClaim(options.triggerEventClaim, executionId, id, c);
 				await options.onInserted?.(executionId);
 				const ref = { workflowId: id, executionId };
 				if (storedAt !== 'db') failedCreate.blobTarget = { ...ref, storedAt };
@@ -298,9 +256,6 @@ export class ExecutionPersistence {
 				return executionId;
 			});
 
-			if (typeof created !== 'string') return { kind: 'duplicate', outcome: created.outcome };
-			const executionId = created;
-
 			// Clear the reclaimed tombstone's blob only now, once the replacement has
 			// committed (blob deletes are not transactional; see the method).
 			const deleteTombstoneData = async () =>
@@ -308,7 +263,7 @@ export class ExecutionPersistence {
 			if (options.deferUntilCommitted) options.deferUntilCommitted(deleteTombstoneData);
 			else await deleteTombstoneData();
 
-			return claim ? { kind: 'created', executionId } : executionId;
+			return executionId;
 		} catch (error) {
 			const failedTarget = failedCreate.blobTarget;
 			if (failedTarget) {
@@ -1283,6 +1238,23 @@ export class ExecutionPersistence {
 			...updatableColumns
 		} = execution;
 		return updatableColumns;
+	}
+
+	private async attachTriggerEventClaim(
+		claim: CreateExecutionOptions['triggerEventClaim'],
+		executionId: string,
+		workflowId: string | undefined,
+		ctx: OperationContext,
+	): Promise<void> {
+		if (!claim) return;
+		if (await this.triggerEventKeyRepository.attach(claim.key, claim.claimId, executionId, ctx)) {
+			return;
+		}
+		// The admission hook already counted this run, so it runs; it just holds no key.
+		this.logger.warn('Trigger event key claim expired before its execution started', {
+			executionId,
+			workflowId,
+		});
 	}
 
 	private async trackRead<T>(mode: ExecutionDataStorageLocation, op: () => Promise<T>): Promise<T> {

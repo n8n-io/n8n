@@ -233,50 +233,15 @@ describe('ActiveExecutions', () => {
 		);
 	});
 
-	describe('with a trigger event key', () => {
-		const triggerEventKey = { key: 't1:123:node-1:message:event-1', windowSeconds: 600 };
+	test('Should pass the trigger event claim to executionPersistence.createForAdmittedRun', async () => {
+		const triggerEventClaim = { key: 't1:123:node-1:message:event-1', claimId: 'claim-id' };
 
-		test('builds a keyed payload and leaves deduplicationKey unset', async () => {
-			executionPersistence.createForAdmittedRun.mockResolvedValue({
-				kind: 'created',
-				executionId: FAKE_EXECUTION_ID,
-			} as never);
+		await activeExecutions.addNewRun(executionData, admission, undefined, triggerEventClaim);
 
-			const executionId = await activeExecutions.addNewRun(
-				{ ...executionData, triggerEventKey },
-				admission,
-			);
-
-			expect(executionId).toBe(FAKE_EXECUTION_ID);
-			const payload = executionPersistence.createForAdmittedRun.mock.calls[0][0];
-			expect(payload).toEqual(
-				expect.objectContaining({ triggerEventKey: { ...triggerEventKey, workflowId: '123' } }),
-			);
-			expect(payload.deduplicationKey).toBeUndefined();
-		});
-
-		test.each(['in-progress', 'succeeded'] as const)(
-			'throws TriggerEventDuplicateError with outcome %s before reserving capacity',
-			async (outcome) => {
-				executionPersistence.createForAdmittedRun.mockResolvedValue({
-					kind: 'duplicate',
-					outcome,
-				} as never);
-
-				await expect(
-					activeExecutions.addNewRun(
-						{ ...executionData, executionMode: 'trigger', triggerEventKey },
-						admission,
-					),
-				).rejects.toMatchObject({
-					name: 'TriggerEventDuplicateError',
-					outcome,
-				});
-
-				expect(concurrencyControl.throttle).not.toHaveBeenCalled();
-				expect(executionRepository.setRunning).not.toHaveBeenCalled();
-				expect(activeExecutions.getActiveExecutions()).toHaveLength(0);
-			},
+		expect(executionPersistence.createForAdmittedRun).toHaveBeenCalledWith(
+			expect.not.objectContaining({ triggerEventKey: expect.anything() }),
+			{ policyCleared: admission },
+			expect.objectContaining({ triggerEventClaim }),
 		);
 	});
 

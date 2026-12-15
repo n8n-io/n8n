@@ -3394,6 +3394,7 @@ describe('executeWebhook manual chat history', () => {
 				engineV2Dispatcher,
 				mock(),
 				mock(),
+				mock(),
 			);
 			mockInstance(PoolConfigService).resolvePoolForExecution.mockResolvedValueOnce({
 				queueName: 'jobs',

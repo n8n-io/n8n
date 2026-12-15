@@ -4,7 +4,7 @@ import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { ExecutionsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
-import { ExecutionRepository } from '@n8n/db';
+import { ExecutionRepository, TriggerEventKeyRepository } from '@n8n/db';
 import type { IExecutionResponse } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -49,6 +49,7 @@ import { ActiveExecutions } from '@/active-executions';
 import { ExecutionNotFoundError } from '@/errors/execution-not-found-error';
 import { MaxStalledCountError } from '@/errors/max-stalled-count.error';
 import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
+import { TriggerEventDuplicateError } from '@/errors/trigger-event-duplicate.error';
 // `no-cycle` still reports a cycle here, but only through the dynamic import
 // in `execute-error-workflow`, which creates no evaluation-order edge.
 
@@ -137,6 +138,7 @@ export class WorkflowRunner {
 		private readonly engineV2Dispatcher: EngineV2Dispatcher,
 		private readonly workflowPreExecute: WorkflowPreExecute,
 		private readonly executionCrashService: ExecutionCrashService,
+		private readonly triggerEventKeyRepository: TriggerEventKeyRepository,
 	) {}
 
 	/** The process did error */
@@ -561,6 +563,8 @@ export class WorkflowRunner {
 		const { id: workflowId } = data.workflowData;
 		const onQueueWorker = runsOnQueueWorker(this.executionsConfig, data);
 		const inProcessLease = onQueueWorker ? undefined : await this.inProcessLeaseInQueueMode();
+		// Claimed before admission, so that a duplicate never reaches the `workflow.preExecute` hook.
+		const triggerEventClaim = existingExecution ? undefined : await this.claimTriggerEventKey(data);
 
 		let executionWorkflow: Workflow | undefined;
 		let executionId: string;
@@ -610,6 +614,7 @@ export class WorkflowRunner {
 					data,
 					prepared.admission,
 					inProcessLease?.acquire,
+					triggerEventClaim,
 				);
 			}
 
@@ -647,6 +652,7 @@ export class WorkflowRunner {
 			// heartbeat never settles, so clear it here.
 			heartbeat?.stop();
 			await inProcessLease?.release();
+			await this.releaseTriggerEventClaim(triggerEventClaim);
 			throw error;
 		}
 
@@ -728,6 +734,31 @@ export class WorkflowRunner {
 			return data.pinData ?? data.workflowData.pinData;
 		}
 		return undefined;
+	}
+
+	/** Claims the trigger event key of the run; throws `TriggerEventDuplicateError` when the event is a duplicate. */
+	private async claimTriggerEventKey(data: IWorkflowExecutionDataProcess) {
+		const { triggerEventKey } = data;
+		if (!triggerEventKey) return undefined;
+		const claimed = await this.triggerEventKeyRepository.claim(
+			{ ...triggerEventKey, workflowId: data.workflowData.id },
+			{},
+		);
+		if (claimed.kind === 'duplicate') throw new TriggerEventDuplicateError(claimed.outcome);
+		return { key: triggerEventKey.key, claimId: claimed.claimId };
+	}
+
+	/** Frees the key of a run that did not start, so that a redelivery of the event can start it. */
+	private async releaseTriggerEventClaim(claim: { key: string; claimId: string } | undefined) {
+		if (!claim) return;
+		try {
+			await this.triggerEventKeyRepository.release(claim.key, claim.claimId, {});
+		} catch (error) {
+			// The claim then expires on its own after its short timeout.
+			this.logger.error('Could not release a trigger event key claim', {
+				error: ensureError(error),
+			});
+		}
 	}
 
 	async prepareNewExecution(
