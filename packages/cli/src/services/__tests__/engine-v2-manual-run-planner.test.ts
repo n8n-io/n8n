@@ -1,4 +1,5 @@
 import { NotImplementedError } from '@n8n/errors';
+import { V1WorkflowConverter } from '@n8n/node-engine-compatibility';
 import type {
 	IConnections,
 	IDataObject,
@@ -93,6 +94,31 @@ function runData(
 
 const nodeNames = (plan: { workflow: IWorkflowBase }) => plan.workflow.nodes.map((n) => n.name);
 
+const AGENT = node('agent-uuid', 'Agent', '@n8n/n8n-nodes-langchain.agent');
+const TOOL = node('tool-uuid', 'Tool', 'n8n-nodes-base.httpRequestTool');
+const MODEL = node('model-uuid', 'Model', '@n8n/n8n-nodes-langchain.lmChatOpenAi');
+
+/** Trigger -> Agent -> A, with Tool on the agent's ai_tool input and Model on its ai_languageModel input. */
+function agentWorkflow(extraNodes: INode[] = []): IWorkflowBase {
+	const subNode = (from: INode, type: 'ai_tool' | 'ai_languageModel') => ({
+		[from.name]: { [type]: [[{ node: AGENT.name, type, index: 0 }]] },
+	});
+	return workflow({
+		nodes: [TRIGGER, AGENT, A, TOOL, MODEL, ...extraNodes],
+		connections: {
+			...chain([TRIGGER, AGENT], [AGENT, A]),
+			...subNode(TOOL, NodeConnectionTypes.AiTool),
+			...subNode(MODEL, NodeConnectionTypes.AiLanguageModel),
+			...Object.assign({}, ...extraNodes.map((n) => subNode(n, NodeConnectionTypes.AiTool))),
+		},
+	});
+}
+
+const convert = (plan: { workflow: IWorkflowBase; triggerName: string }) =>
+	new V1WorkflowConverter().convert(plan.workflow, plan.triggerName, {
+		allowNonTriggerRoot: true,
+	});
+
 describe('EngineV2ManualRunPlanner', () => {
 	const nodeTypes = mock<NodeTypes>();
 	let planner: EngineV2ManualRunPlanner;
@@ -128,6 +154,14 @@ describe('EngineV2ManualRunPlanner', () => {
 			{
 				name: 'a pinned non-trigger node',
 				data: { pinData: { [A.name]: [item({ pinned: true })] } },
+			},
+			{
+				name: 'only an AI tool pinned',
+				data: {
+					workflowData: agentWorkflow(),
+					triggerToStartFrom: { name: TRIGGER.name },
+					pinData: { [TOOL.name]: [item({ pinned: true })] },
+				},
 			},
 		])('is true for a manual run with $name', ({ data }) => {
 			expect(planner.applies(runData(data))).toBe(true);
@@ -327,6 +361,83 @@ describe('EngineV2ManualRunPlanner', () => {
 			);
 
 			expect(plan.triggerOutputs).toEqual([[item({ fired: true })]]);
+		});
+	});
+
+	describe('pinned nodes that the converted graph holds without edges', () => {
+		it('seeds a pinned AI tool with all its pinned items, pairing each item that has no paired item with item 0', () => {
+			const data = runData({
+				workflowData: agentWorkflow(),
+				triggerToStartFrom: { name: TRIGGER.name },
+				pinData: {
+					[TOOL.name]: [
+						item({ i: 0 }),
+						item({ i: 1 }),
+						{ json: { i: 2 }, pairedItem: { item: 5 } },
+					],
+				},
+			});
+			const plan = planner.plan(data);
+
+			expect(plan.seeded).toEqual([]);
+			expect(planner.seedPinnedNodesWithoutEdges(data.pinData, convert(plan))).toEqual([
+				{
+					nodeId: TOOL.id,
+					iteration: 0,
+					outputs: [
+						[
+							{ json: { i: 0 }, pairedItem: { item: 0 } },
+							{ json: { i: 1 }, pairedItem: { item: 0 } },
+							{ json: { i: 2 }, pairedItem: { item: 5 } },
+						],
+					],
+				},
+			]);
+		});
+
+		it('seeds no pinned node with edges, no pinned inline sub-node and no pinned disabled tool', () => {
+			const disabledTool = node('off-uuid', 'Disabled Tool', TOOL.type, { disabled: true });
+			const data = runData({
+				workflowData: agentWorkflow([disabledTool]),
+				triggerToStartFrom: { name: TRIGGER.name },
+				pinData: {
+					[A.name]: [item({ a: 1 })],
+					[MODEL.name]: [item({ m: 1 })],
+					[disabledTool.name]: [item({ d: 1 })],
+				},
+			});
+			const plan = planner.plan(data);
+
+			expect(plan.seeded).toEqual([
+				{ nodeId: A.id, iteration: 0, outputs: [[{ json: { a: 1 }, pairedItem: { item: 0 } }]] },
+			]);
+			expect(planner.seedPinnedNodesWithoutEdges(data.pinData, convert(plan))).toEqual([]);
+		});
+
+		it('seeds no pinned trigger without edges', () => {
+			const data = runData({
+				workflowData: workflow({ nodes: [TRIGGER], connections: {} }),
+				pinData: { [TRIGGER.name]: [item({ t: 1 })] },
+			});
+			const graph = convert({ workflow: data.workflowData, triggerName: TRIGGER.name });
+
+			expect(graph).toEqual({ nodes: [expect.objectContaining({ type: 'trigger' })], edges: [] });
+			expect(planner.seedPinnedNodesWithoutEdges(data.pinData, graph)).toEqual([]);
+		});
+
+		it('seeds an edge-less node named after an object property only from its own pin', () => {
+			const graph = convert({ workflow: agentWorkflow(), triggerName: TRIGGER.name });
+			const toolGraph = {
+				...graph,
+				nodes: graph.nodes.map((n) => (n.id === TOOL.id ? { ...n, name: 'constructor' } : n)),
+			};
+
+			expect(planner.seedPinnedNodesWithoutEdges({}, toolGraph)).toEqual([]);
+			expect(
+				planner.seedPinnedNodesWithoutEdges({ constructor: [item({ c: 1 })] }, toolGraph),
+			).toEqual([
+				{ nodeId: TOOL.id, iteration: 0, outputs: [[{ json: { c: 1 }, pairedItem: { item: 0 } }]] },
+			]);
 		});
 	});
 

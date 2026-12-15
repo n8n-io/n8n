@@ -40,6 +40,7 @@ import {
 import {
 	EngineV2ManualRunPlanner,
 	type ManualRunPlan,
+	type SeededNode,
 } from '@/services/engine-v2-manual-run-planner';
 import { EngineV2PayloadFiles } from '@/services/engine-v2-payload-files.service';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
@@ -260,6 +261,7 @@ export class EngineV2Dispatcher {
 
 		await this.credentialsPermissionChecker.check(workflowData.id, workflowData.nodes, data.userId);
 
+		const pinData = this.resolvePinData(data);
 		// A planned run may root at a non-trigger: v1 starts from the nearest node
 		// with run data when no trigger has any, and the plan supplies its outputs.
 		const payload = await toEngineWorkflowPayload({
@@ -268,10 +270,18 @@ export class EngineV2Dispatcher {
 			triggerName: trigger.name,
 			triggerOutputs: trigger.outputs,
 			allowNonTriggerRoot: plan !== undefined,
-			pinData: this.resolvePinData(data),
+			pinData,
 			nodeTypes: this.nodeTypes,
 		});
-		const seededSteps = await this.toSeededSteps(plan);
+		let seeded: SeededNode[] | undefined = plan?.seeded;
+		if (data.executionMode === 'manual') {
+			const withoutEdges = this.manualRunPlanner.seedPinnedNodesWithoutEdges(
+				pinData,
+				payload.graph,
+			);
+			if (withoutEdges.length > 0) seeded = [...(seeded ?? []), ...withoutEdges];
+		}
+		const seededSteps = await this.toSeededSteps(seeded);
 
 		const executionId = data.engineV2ExecutionId ?? createExecutionIdV2();
 		// A caller that minted the id is waiting on that exact run.
@@ -501,15 +511,15 @@ export class EngineV2Dispatcher {
 		return withoutNullSlots(main);
 	}
 
-	private async toSeededSteps(plan: ManualRunPlan | undefined): Promise<SeededSteps | undefined> {
-		if (!plan) return undefined;
+	private async toSeededSteps(seeded: SeededNode[] | undefined): Promise<SeededSteps | undefined> {
+		if (!seeded) return undefined;
 		// Lazily imported, as in `toEngineWorkflowPayload`.
 		const { toStepOutputs } = await import('@n8n/node-engine-compatibility');
 		// One entry per node, its passes in iteration order; the planner numbers
 		// them from 0 without gaps. A null prototype: a node id such as
 		// `constructor` must land on its own key.
 		const byNode: SeededSteps = Object.create(null);
-		for (const { nodeId, iteration, outputs } of plan.seeded) {
+		for (const { nodeId, iteration, outputs } of seeded) {
 			(byNode[nodeId] ??= [])[iteration] = toStepOutputs(outputs);
 		}
 		return byNode;
