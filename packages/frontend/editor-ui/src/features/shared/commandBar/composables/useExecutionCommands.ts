@@ -174,7 +174,7 @@ export function useExecutionCommands(): CommandGroup {
 				loadWorkflow,
 			);
 
-			const retryMessage = executionRetryMessage(retriedExecution.status);
+			const retryMessage = executionRetryMessage(retriedExecution);
 
 			if (retryMessage) {
 				toast.showMessage(retryMessage);

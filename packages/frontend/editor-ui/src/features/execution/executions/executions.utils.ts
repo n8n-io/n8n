@@ -256,9 +256,13 @@ export function getSelfHealingBadgeLabel(outcome: SelfHealingResultOutcome): str
 	);
 }
 
-export function executionRetryMessage(executionStatus: ExecutionStatus):
+export function executionRetryMessage({
+	status: executionStatus,
+	data,
+}: Pick<IExecutionResponse, 'status' | 'data'>):
 	| {
 			title: string;
+			message?: string;
 			type: 'error' | 'info' | 'success';
 	  }
 	| undefined {
@@ -298,8 +302,11 @@ export function executionRetryMessage(executionStatus: ExecutionStatus):
 	}
 
 	if (executionStatus === 'error') {
+		// The response has no run data when the user cannot read the workflow's executions.
+		const resultData = data?.resultData;
 		return {
 			title: i18n.baseText('executionsList.showMessage.retryError.title'),
+			...(resultData?.error && { message: getExecutionErrorMessage(resultData) }),
 			type: 'error',
 		};
 	}
