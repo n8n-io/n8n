@@ -247,9 +247,13 @@ const headers = computed<Array<TableHeader<KnowledgeCollectionDto>>>(() => [
 	min-width: 0;
 }
 
+// The cell keeps text on one line but cuts only its own text, so the name needs its own cut.
 .open {
 	align-self: flex-start;
 	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	padding: 0;
 	border: none;
 	background: none;
