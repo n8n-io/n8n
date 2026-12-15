@@ -1,11 +1,20 @@
+import { readFileSync } from 'node:fs';
 import { defineCommand } from 'citty';
 import pc from 'picocolors';
 
-import { requiredServices, sharedServices } from '../config/env-yaml';
+import { requiredServices, saveTopology, sharedServices } from '../config/env-yaml';
 import { displayPath } from '../config/paths';
 import { listEnvNames, RigEnv } from '../environment';
 import { RigError } from '../errors';
 import { LogFollower, tailLines } from '../runtime/logs';
+import { resolveEnv } from '../env/resolve';
+import {
+	DEFAULT_OWNER,
+	describeOwner,
+	ownerCredentials,
+	passwordMinLength,
+	saveOwner,
+} from '../runtime/owner';
 import { preflight } from '../runtime/preflight';
 import { type DependencyMode, Session } from '../runtime/session';
 import { openSplit, splitPanes, splitPlan } from '../runtime/split';
@@ -17,12 +26,14 @@ import type { Component } from '../topology/components';
 import { instanceLabel } from '../topology/slots';
 import { validateTopology } from '../topology/validate';
 import { PrefixPrinter, printError, table, ui } from '../ui/output';
+import { isInteractive, password } from '../ui/prompt';
 import { openUrl } from '../integrations/browser';
 import { stopEverything } from './lifecycle';
 import {
 	envArg,
 	loadEnv,
 	newSupervisor,
+	offerRestart,
 	parseAssignments,
 	positionals,
 	repeatedFlag,
@@ -490,6 +501,9 @@ export const statusCommand = defineCommand({
 			return;
 		}
 		printStatus(status);
+		if (env.topology.owner) {
+			console.log(pc.dim(`\nOwner: ${describeOwner(ownerCredentials(env.paths))}`));
+		}
 	},
 });
 
@@ -636,5 +650,62 @@ export const openCommand = defineCommand({
 		const url = publicUrl ?? env.editorUrl(args.target ?? 'main-1');
 		await openUrl(url);
 		ui.info(url);
+	},
+});
+
+/** Reads the owner password from one line of stdin, or a masked prompt. */
+async function readOwnerPassword(): Promise<string> {
+	if (!process.stdin.isTTY) return readFileSync(0, 'utf8').replace(/\r?\n$/, '');
+	if (!isInteractive()) {
+		throw new RigError('--password has no value.', 'Pipe the password to stdin.');
+	}
+	return await password('Owner password');
+}
+
+export const setupOwnerCommand = defineCommand({
+	meta: {
+		name: 'setup-owner',
+		description:
+			'Turn on the owner setup: the mains create the owner of n8n at start, so n8n skips its setup screen',
+	},
+	args: {
+		...envArg,
+		email: { type: 'string', description: 'Default: the saved value, or test@n8n.io' },
+		password: {
+			type: 'boolean',
+			description: `Enter the password at a prompt, or pipe it to stdin. Default: the saved value, or ${DEFAULT_OWNER.password}`,
+		},
+		'first-name': { type: 'string', description: 'Default: the saved value, or Test' },
+		'last-name': { type: 'string', description: 'Default: the saved value, or User' },
+		restart: {
+			type: 'boolean',
+			description: 'Restart affected components without a prompt. --no-restart skips it',
+		},
+	},
+	async run({ args }) {
+		if (positionals(args).length > 0) {
+			throw new RigError(
+				'rig does not take the owner password on the command line: the shell history and the process list would keep it.',
+				`Run \`${RIG} setup-owner --password\` and enter it, or pipe it to stdin.`,
+			);
+		}
+		const env = loadEnv(args.env);
+		const credentials = ownerCredentials(env.paths, {
+			email: args.email,
+			password: args.password ? await readOwnerPassword() : undefined,
+			firstName: args['first-name'],
+			lastName: args['last-name'],
+		});
+		const main = env.processes().find((component) => component.role === 'main');
+		const minLength = passwordMinLength(
+			main &&
+				// Without the owner, resolving does not save a hash of the old password.
+				resolveEnv(env.context({ topology: { ...env.topology, owner: false } }), main).env
+					.N8N_PASSWORD_MIN_LENGTH,
+		);
+		saveOwner(env.paths, credentials, minLength);
+		if (!env.definition.owner) saveTopology(env.paths.envYaml, { ...env.definition, owner: true });
+		ui.success(`Owner of ${env.name}: ${describeOwner(credentials)}`);
+		await offerRestart(env, 'main', args.restart);
 	},
 });
