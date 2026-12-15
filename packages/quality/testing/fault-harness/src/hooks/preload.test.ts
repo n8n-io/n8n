@@ -316,21 +316,22 @@ describe('preload', () => {
 	it('frees each of several concurrent pauses on one point with its own release', async () => {
 		arm('work');
 		let released = 0;
-		const release = JSON.stringify(join(controlDir, 'work.release.1'));
+		const secondCall = JSON.stringify(join(controlDir, 'second-call'));
 		const r = await finish(
 			start(
 				[{ ...service, point: 'work', method: 'work', once: false }],
 				`const fs = require('fs');
 				const first = s.work({ value: 1 });
-				while (!fs.existsSync(${release})) await new Promise((r) => setTimeout(r, 1));
+				while (!fs.existsSync(${secondCall})) await new Promise((r) => setTimeout(r, 1));
 				const second = s.work({ value: 2 });
 				await settle('first', () => first);
 				await settle('second', () => second);`,
 				{ FAULT_HARNESS_HOOK_POLL_MS: '300' },
 			),
 			(line) => {
-				if (parseHookLine(line)?.event === 'hit')
-					writeFileSync(join(controlDir, `work.release.${++released}`), '1');
+				if (parseHookLine(line)?.event !== 'hit') return;
+				writeFileSync(join(controlDir, `work.release.${++released}`), '1');
+				writeFileSync(join(controlDir, 'second-call'), '1');
 			},
 		);
 		expect(events(r.lines, 'hit')).toHaveLength(2);
