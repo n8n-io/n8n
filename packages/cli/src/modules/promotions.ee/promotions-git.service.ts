@@ -446,14 +446,32 @@ export class PromotionsGitService {
 
 	/**
 	 * Reset the checkout to the latest base branch before one promotion. Returns the commit it
-	 * reset to, so later reads of the base need no second fetch.
+	 * reset to, so later reads of the base need no second fetch. With `createBaseOnEmptyRemote`, a
+	 * remote with no refs at all first gets the base branch with one empty commit by that author.
 	 */
-	async prepareCheckoutForPromotion(operation: GitOperation): Promise<{ commitSha: string }> {
+	async prepareCheckoutForPromotion(
+		operation: GitOperation,
+		{
+			createBaseOnEmptyRemote,
+		}: { createBaseOnEmptyRemote?: { author: { name: string; email: string } } } = {},
+	): Promise<{ commitSha: string }> {
 		const { remoteUrl, credentials, paths, branchName, environmentId } = operation;
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				return await this.withGit(
-					{ remoteUrl, credentials, repoDir: paths.repositoryFolder, sshDir: paths.sshDir },
+					{
+						remoteUrl,
+						credentials,
+						repoDir: paths.repositoryFolder,
+						sshDir: paths.sshDir,
+						// Process-local identity, so a concurrent op can't change repo-wide config.
+						config: createBaseOnEmptyRemote
+							? [
+									`user.name=${createBaseOnEmptyRemote.author.name}`,
+									`user.email=${createBaseOnEmptyRemote.author.email}`,
+								]
+							: [],
+					},
 					async (git) => {
 						const branchRefs = await git.listRemote([
 							'--heads',
@@ -461,7 +479,23 @@ export class PromotionsGitService {
 							`refs/heads/${branchName}`,
 						]);
 						if (!branchRefs.trim()) {
-							throw new PromotionRemoteBranchMissingError(branchName);
+							// With other refs on the remote, n8n does not guess where the base branch starts.
+							if (!createBaseOnEmptyRemote || (await git.listRemote(['origin'])).trim()) {
+								throw new PromotionRemoteBranchMissingError(branchName);
+							}
+							// An empty tree, so a review diff shows the whole package as added.
+							await git.raw(['read-tree', '--empty']);
+							const tree = (await git.raw(['write-tree'])).trim();
+							const commit = (
+								await git.raw([
+									'commit-tree',
+									tree,
+									'-m',
+									'Create the base branch for n8n promotions',
+								])
+							).trim();
+							// Without force, so a base branch that appeared meanwhile is never overwritten.
+							await git.push('origin', `${commit}:refs/heads/${branchName}`);
 						}
 
 						await git.fetch(

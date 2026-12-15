@@ -292,7 +292,7 @@ export class PromotionsService {
 
 		const branchName = checkoutBranchName(input.config);
 		const credentials = await this.credentialsFor(input);
-		const target = await this.prepareTargetBranch(input, branchName, credentials);
+		const target = await this.prepareTargetBranch(input, branchName, credentials, actor);
 		const targetBranchName = target?.targetBranchName;
 		const { repositoryFolder } = this.workingDirectory.paths(input.environmentId);
 		const packageFolder = path.join(repositoryFolder, PACKAGE_SUBFOLDER);
@@ -664,7 +664,7 @@ export class PromotionsService {
 		const credentials = await this.credentialsFor(input);
 		// A branched environment resets the checkout to the latest base here, so the
 		// selection applies on top of it and pushes to a fresh promotion branch.
-		const targetBranchName = (await this.prepareTargetBranch(input, branchName, credentials))
+		const targetBranchName = (await this.prepareTargetBranch(input, branchName, credentials, actor))
 			?.targetBranchName;
 
 		const { repositoryFolder } = this.workingDirectory.paths(input.environmentId);
@@ -1876,6 +1876,7 @@ export class PromotionsService {
 		input: PromotionOperationInput,
 		branchName: string,
 		credentials: PromotionGitCredentials,
+		actor: User,
 	): Promise<{ targetBranchName?: string; baseCommitSha: string } | undefined> {
 		if (input.config.direction !== 'promote') return undefined;
 		const checkout = {
@@ -1897,7 +1898,9 @@ export class PromotionsService {
 		}
 		const targetBranchName = buildPromotionBranchName(new Date());
 		await this.gitService.validateBranchName(targetBranchName);
-		const { commitSha } = await this.gitService.prepareCheckoutForPromotion(checkout);
+		const { commitSha } = await this.gitService.prepareCheckoutForPromotion(checkout, {
+			createBaseOnEmptyRemote: { author: this.commitAuthor(actor) },
+		});
 		return { targetBranchName, baseCommitSha: commitSha };
 	}
 

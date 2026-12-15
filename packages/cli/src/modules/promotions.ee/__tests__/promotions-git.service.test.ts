@@ -874,7 +874,9 @@ describe('PromotionsGitService (git operations)', () => {
 			const error = await call().catch((e: unknown) => e);
 
 			expect(error).toBeInstanceOf(BadRequestError);
-			expect((error as Error).message).toBe('Remote branch does not exist: main');
+			expect((error as Error).message).toBe(
+				'Remote branch does not exist: main. Create the branch in the repository first, then try again.',
+			);
 			expect(mockGit.clone).not.toHaveBeenCalled();
 		});
 	});
