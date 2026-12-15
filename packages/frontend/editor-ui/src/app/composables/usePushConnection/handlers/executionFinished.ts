@@ -3,10 +3,10 @@ import type { IExecutionResponse } from '@/features/execution/executions/executi
 import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import { useRunWorkflow } from '@/app/composables/useRunWorkflow';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { useToast, type NotificationHandle } from '@n8n/composables/useToast';
+import { useToast } from '@n8n/composables/useToast';
 import { useWorkflowHelpers } from '@/app/composables/useWorkflowHelpers';
 import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
-import { WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants';
+import { CHAT_TRIGGER_NODE_TYPE, WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants';
 import { codeNodeEditorEventBus, globalLinkActionsEventBus } from '@/app/event-bus';
 import { useAITemplatesStarterCollectionStore } from '@/experiments/aiTemplatesStarterCollection/stores/aiTemplatesStarterCollection.store';
 import { useReadyToRunStore } from '@/features/workflows/readyToRun/stores/readyToRun.store';
@@ -25,6 +25,9 @@ import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/execu
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useBuilderStore } from '@/features/ai/assistant/builder.store';
 import { useLowBalanceRunToast } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceRunToast';
+import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
+import { useLogsStore } from '@/app/stores/logs.store';
+import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { useRunsOnGatewayCredits } from '@/experiments/gatewayCreditsTopUpNudges/composables/useRunsOnGatewayCredits';
 import {
 	WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS,
@@ -170,22 +173,27 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 	let successToastAlreadyShown = false;
 
 	if (data.status === 'success') {
-		const successToast = handleExecutionFinishedWithSuccessOrOther(
+		handleExecutionFinishedWithSuccessOrOther(
 			documentId,
 			data.status,
 			successToastAlreadyShown,
 			suppressExecutionSuccessToasts,
 		);
 		successToastAlreadyShown = true;
+	}
 
-		// Not awaited, so a slow wallet request does not hold back the run data.
-		// The low-balance toast replaces the success toast.
-		if (walletRefresh && !suppressExecutionSuccessToasts) {
-			const run = { executionId: data.executionId, workflowId: data.workflowId };
-			void walletRefresh.then(async () => {
-				if (await useLowBalanceRunToast().showIfLowBalance(run)) successToast?.close();
-			});
-		}
+	// Not awaited, so a slow wallet request does not hold back the run data.
+	if (walletRefresh) {
+		// Read the chat now: the user can close it while the wallet loads.
+		const canvasChatKey =
+			isCanvasChatOpen() && isChatTriggerRun(documentId) ? useLogsStore().chatSessionId : undefined;
+		const run = { executionId: data.executionId, workflowId: data.workflowId };
+		const isSuccess = data.status === 'success';
+		// A host that hides the result toasts gets no top-up toast either.
+		const showToast = isSuccess ? !suppressExecutionSuccessToasts : !suppressExecutionErrorToasts;
+		void walletRefresh.then(
+			async () => await showLowBalanceNudge(run, { canvasChatKey, isSuccess, showToast }),
+		);
 	}
 
 	const execution = await fetchExecutionData(data.executionId, documentId);
@@ -225,6 +233,47 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 	setRunExecutionData(execution, runExecutionData, documentId);
 
 	continueEvaluationLoop(execution, options);
+}
+
+/**
+ * A run from the canvas chat shows the low-balance card in the chat, once for each chat.
+ * The card also covers failed runs, because an empty balance stops the run. Other runs,
+ * and chat runs after the card, show the low-balance toast next to the result toast:
+ * after a successful run when the balance is low, and after a failed run when it is empty.
+ */
+async function showLowBalanceNudge(
+	run: { executionId: string; workflowId: string },
+	{
+		canvasChatKey,
+		isSuccess,
+		showToast,
+	}: { canvasChatKey?: string; isSuccess: boolean; showToast: boolean },
+) {
+	if (canvasChatKey !== undefined) {
+		const reply = { chatKey: canvasChatKey, usesGatewayCredits: true, workflowId: run.workflowId };
+		// A newer chat session keeps its own card.
+		const { checkAfterReply } = useLowBalanceChatNudge('canvas_chat', {
+			currentChatKey: () => useLogsStore().chatSessionId,
+		});
+		if (await checkAfterReply(reply, { refreshWallet: false })) return;
+	}
+
+	if (showToast) await useLowBalanceRunToast().showIfLowBalance(run, { emptyOnly: !isSuccess });
+}
+
+/** Whether the chat of the logs panel is open. The floating chat window replaces it when open. */
+function isCanvasChatOpen(): boolean {
+	return useLogsStore().isOpen && !useChatHubPanelStore().isOpen;
+}
+
+/** Whether the chat trigger started the run. */
+function isChatTriggerRun(documentId: WorkflowDocumentId): boolean {
+	const runData =
+		useWorkflowExecutionStateStore(documentId).activeExecution?.data?.resultData?.runData ?? {};
+	const workflowDocumentStore = useWorkflowDocumentStore(documentId);
+	return Object.keys(runData).some(
+		(nodeName) => workflowDocumentStore.getNodeByName(nodeName)?.type === CHAT_TRIGGER_NODE_TYPE,
+	);
 }
 
 /**
@@ -505,29 +554,28 @@ function handleExecutionFinishedSuccessfully(
 	message: string,
 	documentId: WorkflowDocumentId,
 	suppressToasts = false,
-): NotificationHandle | undefined {
+) {
 	const toast = useToast();
 
 	useDocumentTitle().setDocumentTitle(workflowName, 'IDLE');
 	useWorkflowExecutionStateStore(documentId).setActiveExecutionId(undefined);
-	if (suppressToasts) return undefined;
-	return toast.showMessage({
-		title: message,
-		type: 'success',
-	});
+	if (!suppressToasts) {
+		toast.showMessage({
+			title: message,
+			type: 'success',
+		});
+	}
 }
 
 /**
  * Handle the case when the workflow execution finished successfully.
- * Returns the success toast when it shows one.
  */
 export function handleExecutionFinishedWithSuccessOrOther(
 	documentId: WorkflowDocumentId,
 	executionStatus: ExecutionStatus,
 	successToastAlreadyShown: boolean,
 	suppressToasts = false,
-): NotificationHandle | undefined {
-	let successToast: NotificationHandle | undefined;
+) {
 	const toast = useToast();
 	const i18n = useI18n();
 	const nodeTypesStore = useNodeTypesStore();
@@ -569,7 +617,7 @@ export function handleExecutionFinishedWithSuccessOrOther(
 				});
 			}
 		} else if (!successToastAlreadyShown) {
-			successToast = handleExecutionFinishedSuccessfully(
+			handleExecutionFinishedSuccessfully(
 				workflowName,
 				i18n.baseText('pushConnection.nodeExecutedSuccessfully'),
 				documentId,
@@ -577,7 +625,7 @@ export function handleExecutionFinishedWithSuccessOrOther(
 			);
 		}
 	} else if (!successToastAlreadyShown) {
-		successToast = handleExecutionFinishedSuccessfully(
+		handleExecutionFinishedSuccessfully(
 			workflowName,
 			i18n.baseText('pushConnection.workflowExecutedSuccessfully'),
 			documentId,
@@ -590,8 +638,6 @@ export function handleExecutionFinishedWithSuccessOrOther(
 	if (executionStatus === 'success' && !successToastAlreadyShown) {
 		useBuilderStore().incrementManualExecutionStats('success');
 	}
-
-	return successToast;
 }
 
 export function setRunExecutionData(

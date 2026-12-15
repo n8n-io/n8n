@@ -110,9 +110,12 @@ export const STEP_KINDS = ['graph', 'spawned'] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 
 /**
- * A settled step has reached a terminal state: its status and outputs are
- * immutable, and it will never produce more data. Planning decisions are made
- * over settled predecessors only, so they hold no matter when they're computed.
+ * A settled step has stopped running, and its worker is done with it. Planning
+ * decisions are made over settled predecessors only, so they hold no matter
+ * when they're computed.
+ *
+ * Only the orchestrator decides what a `failed` step means for its execution,
+ * when it handles the step's settled event.
  */
 export const SETTLED_STEP_STATUSES = ['completed', 'failed', 'skipped', 'cancelled'] as const;
 
@@ -121,6 +124,14 @@ export type SettledStepStatus = (typeof SETTLED_STEP_STATUSES)[number];
 export function isSettledStatus(status: StepStatus): status is SettledStepStatus {
 	return (SETTLED_STEP_STATUSES as readonly StepStatus[]).includes(status);
 }
+
+/**
+ * The statuses that count towards completing an execution. For an execution to
+ * complete, all graph steps must eventually end up in one of these states.
+ * Failed graph steps either retry and end in one of these states, or fail the
+ * execution. A failed spawned step goes to its declaring step instead.
+ */
+export const FINISHED_STEP_STATUSES = ['completed', 'skipped'] as const;
 
 /**
  * The settled statuses that have a `step:settled` message on the orchestration
@@ -313,8 +324,8 @@ export type ResumeBinding = 'execution' | 'step';
 export type SubExecutionResult = Array<{ nodeId: string; iteration: number; outputs: StepSlots }>;
 
 /**
- * A sub-execution ended, so its awaiting parent step resumes. Unlike the
- * other causes, this one re-runs the node: the shim answers the node's
+ * A sub-execution ended, so its awaiting parent step resumes. Like a round
+ * resume, this one runs the node again: the shim answers the node's
  * `executeWorkflow` call from `result`, or throws `error`, instead of starting
  * a sub-execution again. A sub-execution that failed carries the error of the step that
  * failed it; a cancelled one carries an error that says so.
@@ -333,12 +344,15 @@ export type SubExecutionOutcome =
  * What ended a step's wait, recorded on the row when it resumed. A deadline
  * carries nothing: the declaration already holds the outputs to emit. A request
  * carries the outputs the node's resume path produced where the request
- * arrived, and the engine emits them unread. Neither runs node code; a sub-execution
- * resume does, see `SubExecutionResumeCause`.
+ * arrived, and the engine emits them unread. Neither runs node code. A
+ * sub-execution resume does, see `SubExecutionResumeCause`. A round resume does
+ * too: every action of `round` settled, and the node runs again with the
+ * continuation.
  */
 export type ResumeCause =
 	| { kind: 'deadline' }
 	| { kind: 'request'; outputs: StepSlots }
+	| { kind: 'round'; round: number }
 	| SubExecutionResumeCause;
 
 /**

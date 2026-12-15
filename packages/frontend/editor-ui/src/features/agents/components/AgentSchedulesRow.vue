@@ -245,4 +245,16 @@ defineExpose({ openAddSchedule });
 		line-height: var(--line-height--sm);
 	}
 }
+
+@container agent-editor (max-width: 25rem) {
+	.scheduleRow {
+		flex-direction: column;
+		gap: var(--spacing--xs);
+	}
+
+	.rowLabel {
+		flex-basis: auto;
+		line-height: var(--line-height--sm);
+	}
+}
 </style>

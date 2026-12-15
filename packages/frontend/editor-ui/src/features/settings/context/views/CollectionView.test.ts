@@ -371,6 +371,227 @@ describe('CollectionView', () => {
 		expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not upload a.pdf');
 	});
 
+	describe('files with a name that is in the collection', () => {
+		it('asks to replace a file uploaded on its own and swaps its pill for the new file', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf'), file('f2', 'Price list.pdf')] });
+			collectionsStore.replaceCollectionFile.mockResolvedValue(file('f3', 'Refund policy.txt'));
+			// A PDF is stored as text, so the text file has the same name for the agents.
+			const selected = selectedFile('Refund policy.txt');
+
+			await selectFiles([selected]);
+
+			expect(openAgentConfirmationModal).toHaveBeenCalledWith({
+				title: 'Replace "Refund policy.pdf"?',
+				description:
+					'This collection already has a file named "Refund policy.pdf". After replacing it, every agent that uses the collection will find the new file.',
+				confirmButtonText: 'Replace file',
+				cancelButtonText: 'Cancel',
+			});
+			await waitFor(() => expect(pillNames()).toEqual(['Price list.pdf', 'Refund policy.txt']));
+			expect(collectionsStore.replaceCollectionFile).toHaveBeenCalledWith(
+				'p1',
+				'c1',
+				'f1',
+				selected,
+			);
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+			expect(track).not.toHaveBeenCalled();
+		});
+
+		it('sends nothing when the user cancels the replace', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			openAgentConfirmationModal.mockResolvedValue(MODAL_CANCEL);
+
+			await selectFiles([selectedFile('Refund policy.pdf')]);
+			await flushPromises();
+
+			expect(collectionsStore.replaceCollectionFile).not.toHaveBeenCalled();
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+			expect(pillNames()).toEqual(['Refund policy.pdf']);
+		});
+
+		const notFound = () => new ResponseError('Knowledge file not found', { httpStatusCode: 404 });
+
+		it('uploads the file as a new file when another user deleted the replaced file', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf'), file('f2', 'Price list.pdf')] });
+			collectionsStore.replaceCollectionFile.mockRejectedValue(notFound());
+			collectionsStore.listCollectionFiles.mockResolvedValue({
+				count: 1,
+				totalSizeBytes: 1,
+				data: [file('f2', 'Price list.pdf')],
+			});
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f3', 'Refund policy.pdf')]);
+			const selected = selectedFile('Refund policy.pdf');
+
+			await selectFiles([selected]);
+
+			await waitFor(() => expect(pillNames()).toEqual(['Price list.pdf', 'Refund policy.pdf']));
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [selected]);
+			expect(openAgentConfirmationModal).toHaveBeenCalledTimes(1);
+			expect(showErrorMock).not.toHaveBeenCalled();
+		});
+
+		it('asks again and replaces the newer file when another user replaced the file first', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf'), file('f9', 'Price list.pdf')] });
+			collectionsStore.replaceCollectionFile
+				.mockRejectedValueOnce(notFound())
+				.mockResolvedValueOnce(file('f3', 'Refund policy.pdf'));
+			// The other user replaced the PDF with a text file, which is now at the end of the list.
+			collectionsStore.listCollectionFiles.mockResolvedValue({
+				count: 2,
+				totalSizeBytes: 2,
+				data: [file('f9', 'Price list.pdf'), file('f2', 'Refund policy.txt')],
+			});
+			const selected = selectedFile('Refund policy.pdf');
+
+			await selectFiles([selected]);
+
+			await waitFor(() =>
+				expect(collectionsStore.replaceCollectionFile).toHaveBeenLastCalledWith(
+					'p1',
+					'c1',
+					'f2',
+					selected,
+				),
+			);
+			expect(openAgentConfirmationModal).toHaveBeenCalledTimes(2);
+			expect(openAgentConfirmationModal).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					description: expect.stringContaining('"Refund policy.txt"'),
+				}),
+			);
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+			await waitFor(() => expect(pillNames()).toEqual(['Price list.pdf', 'Refund policy.pdf']));
+			expect(showErrorMock).not.toHaveBeenCalled();
+		});
+
+		it('shows the error and uploads nothing when the collection is gone', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			collectionsStore.replaceCollectionFile.mockRejectedValue(notFound());
+			const error = new ResponseError('Knowledge collection not found', { httpStatusCode: 404 });
+			collectionsStore.listCollectionFiles.mockRejectedValue(error);
+
+			await selectFiles([selectedFile('Refund policy.pdf')]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not replace Refund policy.pdf'),
+			);
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+		});
+
+		it('keeps the old pill and shows the server error when the replace fails', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			const error = new Error('Collection limit reached');
+			collectionsStore.replaceCollectionFile.mockRejectedValue(error);
+
+			await selectFiles([selectedFile('Refund policy.pdf')]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not replace Refund policy.pdf'),
+			);
+			expect(pillNames()).toEqual(['Refund policy.pdf']);
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+		});
+
+		it('does not count the replaced file against the total size limit', async () => {
+			await setup({ files: [file('f1', 'a.pdf', 6 * MB)] });
+			useSettingsStore().moduleSettings = {
+				knowledge: {
+					limits: { maxFileSizeBytes: 25 * MB, maxFilesPerUpload: 10, maxTotalSizeBytes: 10 * MB },
+				},
+			} as FrontendModuleSettings;
+			collectionsStore.replaceCollectionFile.mockResolvedValue(file('f2', 'a.pdf', 8 * MB));
+
+			await selectFiles([selectedFile('a.pdf', 8 * MB)]);
+
+			await waitFor(() => expect(collectionsStore.replaceCollectionFile).toHaveBeenCalled());
+			expect(showErrorMock).not.toHaveBeenCalled();
+		});
+
+		it('shows the size error and does not ask to replace a file that is too large', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+
+			await selectFiles([selectedFile('Refund policy.pdf', 25 * MB + 1)]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(
+					expect.objectContaining({ message: 'Refund policy.pdf is larger than 25 MB.' }),
+					'File too large',
+				),
+			);
+			expect(openAgentConfirmationModal).not.toHaveBeenCalled();
+			expect(collectionsStore.replaceCollectionFile).not.toHaveBeenCalled();
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+		});
+
+		it('skips a duplicate in a larger selection, says how to replace it, and uploads the rest', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'Price list.pdf')]);
+			const priceList = selectedFile('Price list.pdf');
+
+			await selectFiles([selectedFile('Refund policy.pdf'), priceList]);
+
+			await waitFor(() => expect(pillNames()).toEqual(['Refund policy.pdf', 'Price list.pdf']));
+			expect(openAgentConfirmationModal).not.toHaveBeenCalled();
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledTimes(1);
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [priceList]);
+			expect(showErrorMock).toHaveBeenCalledTimes(1);
+			expect(showErrorMock).toHaveBeenCalledWith(
+				expect.objectContaining({
+					message:
+						'This collection already has a file named "Refund policy.pdf". To replace it, upload the file on its own.',
+				}),
+				'1 file not uploaded',
+			);
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD,
+				{
+					stage: 'client',
+					collection_id: 'c1',
+					file_count: 1,
+					reason: 'duplicate_name',
+					push_ref: 'push-ref-1',
+				},
+			);
+		});
+
+		it('uploads nothing and names the files of the collection when the whole selection is in it', async () => {
+			await setup({ files: [file('f1', 'a.pdf'), file('f2', 'b.pdf')] });
+
+			// `b.txt` has the stored name of `b.pdf`, so the message names `b.pdf`.
+			await selectFiles([selectedFile('a.pdf'), selectedFile('b.txt')]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(
+					expect.objectContaining({
+						message:
+							'This collection already has files named "a.pdf", "b.pdf". To replace a file, upload it on its own.',
+					}),
+					'2 files not uploaded',
+				),
+			);
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+			expect(openAgentConfirmationModal).not.toHaveBeenCalled();
+		});
+
+		it('names a file of the collection once when two selected files match it', async () => {
+			await setup({ files: [file('f1', 'a.pdf')] });
+
+			await selectFiles([selectedFile('a.pdf'), selectedFile('a.txt')]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(
+					expect.objectContaining({
+						message:
+							'This collection already has a file named "a.pdf". To replace it, upload the file on its own.',
+					}),
+					'2 files not uploaded',
+				),
+			);
+		});
+	});
+
 	describe('checks before the upload', () => {
 		const setLimits = (maxTotalSizeBytes: number) => {
 			useSettingsStore().moduleSettings = {
