@@ -13,7 +13,13 @@ import { useInstanceAiConfiguration } from '../../composables/useInstanceAiConfi
 import { SANDBOX_PROVIDER_LABELS } from '../../constants';
 import { useInstanceAiSettingsStore } from '../../instanceAiSettings.store';
 
-const props = withDefaults(defineProps<{ disabled?: boolean }>(), { disabled: false });
+const props = withDefaults(
+	defineProps<{
+		/** The row sits under a "Code sandbox" section title, so its title names what is set. */
+		titled?: boolean;
+	}>(),
+	{ titled: false },
+);
 const emit = defineEmits<{ configure: []; enable: [] }>();
 
 const i18n = useI18n();
@@ -23,7 +29,7 @@ const { envManagedReason, isSandboxLockedOff: isLockedOff } = useEnvManagedSwitc
 const lockedReasonId = useId();
 /** Shown in place of the description while an env var keeps the sandbox off. */
 const lockedReason = computed(() =>
-	isLockedOff.value && !props.disabled ? envManagedReason('sandboxEnabled') : undefined,
+	isLockedOff.value ? envManagedReason('sandboxEnabled') : undefined,
 );
 
 const isEnvironmentManaged = computed(
@@ -32,12 +38,29 @@ const isEnvironmentManaged = computed(
 		!store.isCloudManaged &&
 		(store.settings?.sandboxEnvConfigured ?? false),
 );
+const providerLabel = computed(() =>
+	store.settings?.sandboxProvider === 'daytona'
+		? SANDBOX_PROVIDER_LABELS.daytona
+		: SANDBOX_PROVIDER_LABELS['n8n-sandbox'],
+);
+const sandboxTitle = computed(() => {
+	if (!props.titled) return i18n.baseText('settings.n8nAgent.sandbox.label');
+	if (!sandboxConfigured.value) {
+		// A saved or environment sandbox that is not on needs no new connection
+		const turnedOff = isLockedOff.value || isEnvironmentManaged.value || sandboxCredentialId.value;
+		return i18n.baseText(
+			turnedOff ? 'settings.n8nAgent.sandbox.off.title' : 'settings.n8nAgent.sandbox.missing.title',
+		);
+	}
+	if (isEnvironmentManaged.value) return i18n.baseText('settings.n8nAgent.sandbox.env.title');
+	if (sandboxCredentialId.value) return providerLabel.value;
+	return i18n.baseText('settings.n8nAgent.sandbox.label');
+});
 const sandboxValue = computed(() => {
 	if (isEnvironmentManaged.value) return i18n.baseText('instanceAi.onboarding.foundOnServer');
+	// A title with the provider leaves only the dialog to offer
 	if (sandboxCredentialId.value) {
-		return store.settings?.sandboxProvider === 'daytona'
-			? SANDBOX_PROVIDER_LABELS.daytona
-			: SANDBOX_PROVIDER_LABELS['n8n-sandbox'];
+		return props.titled ? i18n.baseText('generic.configure') : providerLabel.value;
 	}
 	return i18n.baseText('settings.n8nAgent.sandbox.env.value');
 });
@@ -46,20 +69,25 @@ const sandboxDescription = computed<{ key: BaseTextKey; warning: boolean }>(() =
 		return { key: 'settings.n8nAgent.sandbox.env.description', warning: false };
 	if (sandboxCredentialId.value)
 		return { key: 'settings.n8nAgent.sandbox.set.description', warning: false };
-	return { key: 'settings.n8nAgent.sandbox.missing.description', warning: !props.disabled };
+	return {
+		key: props.titled
+			? 'settings.n8nAgent.sandbox.missing.hint'
+			: 'settings.n8nAgent.sandbox.missing.description',
+		warning: true,
+	};
 });
 </script>
 
 <template>
 	<N8nSettingsRow
-		:title="i18n.baseText('settings.n8nAgent.sandbox.label')"
-		:clickable="!disabled && sandboxConfigured && !isEnvironmentManaged"
+		:title="sandboxTitle"
+		:clickable="sandboxConfigured && !isEnvironmentManaged"
 		data-test-id="n8n-agent-sandbox-row"
 		@click="emit('configure')"
 	>
 		<template #info>
-			<N8nText bold size="medium" color="text-dark">
-				{{ i18n.baseText('settings.n8nAgent.sandbox.label') }}
+			<N8nText bold size="medium" color="text-dark" data-test-id="n8n-agent-sandbox-title">
+				{{ sandboxTitle }}
 			</N8nText>
 			<N8nText
 				v-if="lockedReason"
@@ -74,7 +102,7 @@ const sandboxDescription = computed<{ key: BaseTextKey; warning: boolean }>(() =
 				{{ i18n.baseText(sandboxDescription.key) }}
 			</N8nText>
 		</template>
-		<template v-if="!disabled" #action>
+		<template #action>
 			<N8nTooltip
 				v-if="isEnvironmentManaged && !sandboxConfigured"
 				as-child

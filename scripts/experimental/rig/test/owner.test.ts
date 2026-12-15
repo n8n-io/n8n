@@ -102,7 +102,14 @@ describe('owner credentials', () => {
 
 describe('owner env', () => {
 	it('should give the owner env vars to the mains only', () => {
-		const env = makeEnv('mm', { db: 'postgres', queue: true, mains: 2, workers: 1, owner: true });
+		const env = makeEnv('mm', {
+			db: 'postgres',
+			queue: true,
+			mains: 2,
+			workers: 1,
+			webhooks: 1,
+			owner: true,
+		});
 
 		for (const main of ['main-1', 'main-2']) {
 			const vars = envOf(env, main);
@@ -115,10 +122,9 @@ describe('owner env', () => {
 			expect(compareSync('Test1234', vars.N8N_INSTANCE_OWNER_PASSWORD_HASH)).toBe(true);
 			expect(Object.keys(vars).filter((key) => key.startsWith('RIG_OWNER_'))).toEqual([]);
 		}
-		expect(Object.keys(envOf(env, 'worker-1')).some((key) => key.includes('OWNER'))).toBe(false);
-		expect(Object.keys(envOf(env, 'launcher@worker-1')).some((key) => key.includes('OWNER'))).toBe(
-			false,
-		);
+		for (const name of ['worker-1', 'webhook-1', 'launcher@worker-1']) {
+			expect(Object.keys(envOf(env, name)).some((key) => key.includes('OWNER'))).toBe(false);
+		}
 	});
 
 	it('should give no owner env vars when the setting is off', () => {

@@ -449,6 +449,12 @@ const knowledgeUploadClientFailureReason = z.enum([
 	'total_limit',
 ]);
 
+/** A collection also checks names before it sends the files. */
+const knowledgeCollectionUploadClientFailureReason = z.enum([
+	...knowledgeUploadClientFailureReason.options,
+	'duplicate_name',
+]);
+
 /** Upload checks that the server makes. `unknown` covers every other error. */
 const knowledgeUploadServerFailureReason = z.enum([
 	'file_type',
@@ -1750,6 +1756,10 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			collection_id: z.string(),
 			project_id: z.string(),
 			user_id: z.string(),
+			replaced: z
+				.boolean()
+				.optional()
+				.describe('The file replaced a file of the collection with the same name'),
 			file_count: z.number(),
 			total_bytes: z.number().describe('Sum of size_bytes for all files in the upload'),
 			files: z.array(knowledgeUploadedFile),
@@ -1758,13 +1768,13 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD: {
 		name: 'User failed knowledge collection upload',
 		description:
-			'A file upload to a knowledge collection was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and stored no files. When only some chosen files have a type that is not allowed or are too large, the editor reports a client file_type or file_size failure, one event for each reason, and still uploads the other files, so the same upload can also send "User uploaded knowledge collection files".',
+			'A file upload to a knowledge collection was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and stored no files. When only some chosen files have a type that is not allowed, are too large, or have the name of a file in the collection, the editor reports a client file_type, file_size or duplicate_name failure, one event for each reason, and still uploads the other files, so the same upload can also send "User uploaded knowledge collection files". A single chosen file with an existing name sends no failure: the editor asks the user to replace the file.',
 		properties: z.discriminatedUnion('stage', [
 			z.object({
 				stage: z.literal('client'),
 				collection_id: z.string(),
 				file_count: z.number().describe('Files rejected by the check'),
-				reason: knowledgeUploadClientFailureReason,
+				reason: knowledgeCollectionUploadClientFailureReason,
 				push_ref: pushRef,
 			}),
 			z.object({
