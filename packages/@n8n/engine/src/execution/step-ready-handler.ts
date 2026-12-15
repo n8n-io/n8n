@@ -3,6 +3,8 @@ import type {
 	ExternalDependencies,
 	IStepExecutor,
 	SubExecutionDeclaration,
+	StepExecutionContext,
+	StepExecutionRequest,
 	StepExecutionResult,
 	StepInputSources,
 } from '../dependencies';
@@ -29,7 +31,6 @@ import {
 	type ActionsDeclaration,
 	type Continuation,
 	type ResumeCause,
-	type SpawnedStepAction,
 	type SubExecutionResumeCause,
 	type StepError,
 	type StepKey,
@@ -70,15 +71,20 @@ type ReplayCause = Extract<ResumeCause, { kind: 'deadline' | 'request' }>;
 type Dispatch =
 	| { kind: 'replay'; cause: ReplayCause }
 	| { kind: 'batch' }
-	| {
+	| ({
 			kind: 'run';
 			executor: IStepExecutor;
-			inputs: StepSlots;
-			inputSources: StepInputSources;
 			subExecutionResult?: SubExecutionResumeCause;
 			continuation?: Continuation;
-			action?: SpawnedStepAction;
-	  };
+	  } & StepInputs);
+
+/**
+ * What a step runs on. Only a spawned step sets `declaringNodeId` and
+ * `actionContext`: the node of the step that declared its action, and the
+ * context of that action.
+ */
+type StepInputs = Pick<StepExecutionRequest, 'inputs' | 'inputSources'> &
+	Pick<StepExecutionContext, 'declaringNodeId' | 'actionContext'>;
 
 type StepRun =
 	| { kind: 'outputs'; outputs: StepSlots; outputSources: StepOutputSources | null }
@@ -103,7 +109,7 @@ type StepRun =
  *
  * A spawned step runs as a graph step does, with two differences: its input is
  * the item of the declaring step's inputs that its action names, and the
- * executor also gets the declaring node and the metadata of that action.
+ * executor also gets the declaring node and the context of that action.
  *
  * A step that cannot run — no executor, an input shape we don't support yet —
  * makes the handler throw, leaving the step `running` for reconciliation
@@ -482,7 +488,8 @@ export class StepReadyHandler {
 			inputSources,
 			subExecutionResult,
 			continuation,
-			action,
+			declaringNodeId,
+			actionContext,
 		}: Extract<Dispatch, { kind: 'run' }>,
 	): Promise<StepExecutionResult> {
 		// The slots are stored without inspection: which ones fired is the
@@ -498,7 +505,6 @@ export class StepReadyHandler {
 			// executor can use it to answer the sub-workflow call.
 			...(subExecutionResult ? { resume: subExecutionResult } : {}),
 			...(continuation ? { continuation } : {}),
-			...(action ? { action } : {}),
 			context: {
 				executionId: execution.id,
 				stepId: step.id,
@@ -507,6 +513,8 @@ export class StepReadyHandler {
 				iteration: step.iteration,
 				callerContext: execution.callerContext,
 				responseExpectation: execution.responseExpectation,
+				...(declaringNodeId !== undefined ? { declaringNodeId } : {}),
+				...(actionContext !== undefined ? { actionContext } : {}),
 			},
 			respond: createResponseEmitter(this.responseSender, execution),
 		});
@@ -555,16 +563,9 @@ export class StepReadyHandler {
 	/**
 	 * The step's inputs, and where the items of each slot came from. A graph step
 	 * reads them from its predecessors. A spawned step reads them through its
-	 * action, which also gives the declaring node and the action's metadata.
+	 * action.
 	 */
-	private async gatherInputs(
-		execution: ExecutionRecord,
-		step: StepRecord,
-	): Promise<{
-		inputs: StepSlots;
-		inputSources: StepInputSources;
-		action?: SpawnedStepAction;
-	}> {
+	private async gatherInputs(execution: ExecutionRecord, step: StepRecord): Promise<StepInputs> {
 		if (step.kind === 'spawned') {
 			return await this.spawnedInputs(step, execution);
 		} else {
@@ -581,11 +582,7 @@ export class StepReadyHandler {
 	private async spawnedInputs(
 		step: SpawnedStepRecord,
 		execution: ExecutionRecord,
-	): Promise<{
-		inputs: StepSlots;
-		inputSources: StepInputSources;
-		action: SpawnedStepAction;
-	}> {
+	): Promise<StepInputs> {
 		const where = `action ${step.position} of round ${step.round} of step ${step.declaringStepId}`;
 		const [stored, declaringStep] = await Promise.all([
 			this.stepStore.loadAction(step.declaringStepId, step.round, step.position),
@@ -617,7 +614,8 @@ export class StepReadyHandler {
 
 		return {
 			...input,
-			action: { declaringNodeId: declaringStep.nodeId, metadata: declaration.metadata },
+			declaringNodeId: declaringStep.nodeId,
+			actionContext: declaration.context,
 		};
 	}
 
@@ -629,7 +627,7 @@ export class StepReadyHandler {
 	private async graphInputs(
 		execution: ExecutionRecord,
 		step: GraphStepRecord,
-	): Promise<{ inputs: StepSlots; inputSources: StepInputSources }> {
+	): Promise<StepInputs> {
 		// These are all the edges that feed into the node this step runs.
 		const incomingEdges = execution.graph.edges.filter((edge) => edge.to === step.nodeId);
 		if (incomingEdges.length === 0) {

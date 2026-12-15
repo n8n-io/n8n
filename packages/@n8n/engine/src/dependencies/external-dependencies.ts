@@ -5,13 +5,13 @@ import type {
 	ItemSource,
 	SubExecutionResumeCause,
 	ExecutionMode,
-	SpawnedStepAction,
 	StepError,
 	StepSlots,
 	TriggerOutputs,
 	ExecutorWaitDeclaration,
 	WorkflowDocument,
 } from '../execution';
+import type { JsonValue } from '../common';
 import type { GraphNode, WorkflowGraph } from '../graph';
 import type { LifecycleEventCallback } from '../lifecycle-events';
 import type { ResponseEmitter, ResponseExpectation } from '../response-channel';
@@ -51,6 +51,13 @@ export interface StepExecutionContext {
 	 * decide whether a node may stream. The emitter in `respond` obeys it too.
 	 */
 	responseExpectation: ResponseExpectation;
+	/** Set for a spawned step: the node of the step that declared the action it runs. */
+	declaringNodeId?: string;
+	/**
+	 * Set for a spawned step: the context of the action it runs, as the
+	 * declaring step wrote it. The engine passes it on without reading it.
+	 */
+	actionContext?: JsonValue;
 }
 
 /**
@@ -81,12 +88,6 @@ export interface StepExecutionRequest {
 	resume?: SubExecutionResumeCause;
 	/** Set when the step continues after a round of actions. */
 	continuation?: Continuation;
-	/**
-	 * Set for a spawned step: the node that declared the action it runs, and the
-	 * metadata of that action as the declaring step wrote it. The engine passes
-	 * the metadata on without reading it.
-	 */
-	action?: SpawnedStepAction;
 }
 
 /**

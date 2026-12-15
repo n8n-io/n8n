@@ -33,11 +33,11 @@ const graph: WorkflowGraph = {
 
 const round: RoundRecord = {
 	actions: [
-		{ nodeId: 'tool', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 }, metadata: null },
+		{ nodeId: 'tool', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 }, context: null },
 		{
 			nodeId: 'search',
 			inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 },
-			metadata: { id: 'b' },
+			context: { id: 'b' },
 		},
 	],
 	payload: { messages: ['hi'] },

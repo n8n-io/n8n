@@ -18,9 +18,9 @@ const round: ActionsDeclaration = {
 		{
 			nodeId: 'tool-a',
 			inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
-			metadata: { id: 1 },
+			context: { id: 1 },
 		},
-		{ nodeId: 'tool-b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 }, metadata: null },
+		{ nodeId: 'tool-b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 }, context: null },
 	],
 	payload: { messages: ['hi'] },
 };

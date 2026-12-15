@@ -1842,8 +1842,8 @@ describe('StepReadyHandler sub-executions', () => {
 describe('StepReadyHandler actions', () => {
 	const actions: ActionsDeclaration = {
 		actions: [
-			{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 }, metadata: { id: 1 } },
-			{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 }, metadata: null },
+			{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 }, context: { id: 1 } },
+			{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 }, context: null },
 		],
 		payload: { messages: ['hi'] },
 	};
@@ -2006,12 +2006,12 @@ describe('StepReadyHandler continuations', () => {
 	const toolA: ActionDeclaration = {
 		nodeId: 'tool-a',
 		inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
-		metadata: { id: 1 },
+		context: { id: 1 },
 	};
 	const toolB: ActionDeclaration = {
 		nodeId: 'tool-b',
 		inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 },
-		metadata: null,
+		context: null,
 	};
 	const rounds: NumberedRoundRecord[] = [
 		{ round: 0, actions: [toolA, toolB], payload: { messages: ['hi'] } },
@@ -2138,11 +2138,11 @@ describe('StepReadyHandler spawned steps', () => {
 	const declaringStep = { ...stepRow('a', 'running'), iteration: 2 };
 	const triggerItems = [{ json: { n: 0 } }, { json: { n: 1 } }];
 	const triggerRow = { ...stepRow('trigger', 'completed', [triggerItems]), iteration: 2 };
-	const metadata = { call: { id: 'call-2', args: { q: [2] } }, itemIndex: 1 };
+	const actionContext = { call: { id: 'call-2', args: { q: [2] } }, itemIndex: 1 };
 	const round: RoundRecord = {
 		actions: [
-			{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 }, metadata: null },
-			{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 }, metadata },
+			{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 }, context: null },
+			{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 }, context: actionContext },
 		],
 		payload: { messages: ['hi'] },
 	};
@@ -2200,7 +2200,7 @@ describe('StepReadyHandler spawned steps', () => {
 		return { handler, stepStore, queue, executor };
 	}
 
-	it('runs the target node with the referenced input item of its declaring step at the loop pass of that step, the source of that item, the declaring node and the metadata of its action, and reports the outcome', async () => {
+	it('runs the target node with the referenced input item of its declaring step at the loop pass of that step, the source of that item, the declaring node and the context of its action, and reports the outcome', async () => {
 		const { handler, stepStore, queue, executor } = setup();
 
 		await handler.handle(spawnedEvent);
@@ -2215,8 +2215,12 @@ describe('StepReadyHandler spawned steps', () => {
 				node: { id: 'b', name: 'B', type: 'v1-node' },
 				inputs: [[{ json: { n: 1 } }]],
 				inputSources: [[triggerSource(1)]],
-				action: { declaringNodeId: 'a', metadata },
-				context: expect.objectContaining({ stepId: 'step-s', iteration: 2 }) as unknown,
+				context: expect.objectContaining({
+					stepId: 'step-s',
+					iteration: 2,
+					declaringNodeId: 'a',
+					actionContext,
+				}) as unknown,
 			}),
 		);
 		expect(stepStore.completeStep).toHaveBeenCalledExactlyOnceWith(
@@ -2243,7 +2247,11 @@ describe('StepReadyHandler spawned steps', () => {
 			predecessors: [cRow, triggerRow],
 			actions: [
 				round.actions[0],
-				{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 0, itemIndex: 2 }, metadata },
+				{
+					nodeId: 'b',
+					inputs: { kind: 'inputItem', slot: 0, itemIndex: 2 },
+					context: actionContext,
+				},
 			],
 		});
 
@@ -2283,12 +2291,15 @@ describe('StepReadyHandler spawned steps', () => {
 			expect.objectContaining({
 				inputs: [[{ json: { n: 1 } }]],
 				inputSources: [[triggerSource(1)]],
-				action: { declaringNodeId: 'b', metadata: null },
+				context: expect.objectContaining({
+					declaringNodeId: 'b',
+					actionContext: null,
+				}) as unknown,
 			}),
 		);
 	});
 
-	it('runs the target node with null metadata when its action has no metadata key', async () => {
+	it('runs the target node with a null action context when its action has no context key', async () => {
 		const { handler, executor } = setup({
 			actions: [
 				round.actions[0],
@@ -2301,7 +2312,10 @@ describe('StepReadyHandler spawned steps', () => {
 		expect(executor?.execute).toHaveBeenCalledWith(
 			expect.objectContaining({
 				inputs: [[{ json: { n: 0 } }]],
-				action: { declaringNodeId: 'a', metadata: null },
+				context: expect.objectContaining({
+					declaringNodeId: 'a',
+					actionContext: null,
+				}) as unknown,
 			}),
 		);
 	});
@@ -2334,7 +2348,7 @@ describe('StepReadyHandler spawned steps', () => {
 		expect(queue.publish).not.toHaveBeenCalled();
 	});
 
-	it('runs the node again with the inputs and metadata of its action and the sub-execution result when a sub-execution resume dispatches the step', async () => {
+	it('runs the node again with the inputs and context of its action and the sub-execution result when a sub-execution resume dispatches the step', async () => {
 		const cause = {
 			kind: 'subExecution' as const,
 			executionId: 'exec-sub',
@@ -2350,7 +2364,7 @@ describe('StepReadyHandler spawned steps', () => {
 		expect(executor?.execute).toHaveBeenCalledWith(
 			expect.objectContaining({
 				inputs: [[{ json: { n: 1 } }]],
-				action: { declaringNodeId: 'a', metadata },
+				context: expect.objectContaining({ declaringNodeId: 'a', actionContext }) as unknown,
 				resume: cause,
 			}),
 		);
@@ -2413,7 +2427,11 @@ describe('StepReadyHandler spawned steps', () => {
 			{
 				actions: [
 					round.actions[0],
-					{ nodeId: 'b', inputs: { kind: 'inputItem', slot: 1, itemIndex: 0 }, metadata },
+					{
+						nodeId: 'b',
+						inputs: { kind: 'inputItem', slot: 1, itemIndex: 0 },
+						context: actionContext,
+					},
 				],
 			},
 			'reads action 1 of round 0 of step step-a, whose input slot 1 of the declaring step has no item 0',

@@ -36,7 +36,6 @@ export type {
 	StepOutputSources,
 	StepStatus,
 	SeededSteps,
-	SpawnedStepAction,
 	TriggerOutputs,
 	WaitDeclaration,
 	WorkflowDocument,

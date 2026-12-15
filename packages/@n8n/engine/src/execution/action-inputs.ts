@@ -23,7 +23,7 @@ export function actionDeclaration(action: JsonValue): ActionDeclaration | undefi
 	return {
 		nodeId: action.nodeId,
 		inputs: { kind: 'inputItem', slot: inputs.slot, itemIndex: inputs.itemIndex },
-		metadata: action.metadata ?? null,
+		context: action.context ?? null,
 	};
 }
 

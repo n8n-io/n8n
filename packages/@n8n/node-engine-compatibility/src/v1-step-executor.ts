@@ -29,7 +29,12 @@ import {
 	UnsupportedWaitError,
 	VmExpressionEngineRequiredError,
 } from './errors';
-import { toActionsDeclaration, toEngineResponse, toolExpressionContext } from './engine-actions';
+import {
+	isSpawnedStep,
+	toActionsDeclaration,
+	toEngineResponse,
+	toolExpressionContext,
+} from './engine-actions';
 import { isEngineRequest, isV1NodeStepConfig } from './guards';
 import { fromStepInputs, toStepOutputs } from './io';
 import { convergingSlots, itemLinks, relinkOutputItems } from './item-links';
@@ -220,17 +225,9 @@ export class V1StepExecutor implements IStepExecutor {
 		node: INode,
 		stepConfig: V1NodeStepConfig,
 	): ExpressionContext {
+		if (isSpawnedStep(request)) return toolExpressionContext(request, stepData, node.name);
+
 		const { iteration } = request.context;
-		if (request.action) {
-			return toolExpressionContext(
-				stepData,
-				request.action,
-				request.inputs,
-				request.inputSources,
-				node.name,
-				iteration,
-			);
-		}
 
 		return {
 			execution: toStepExecution(stepData, node, stepConfig.subNodes, iteration),

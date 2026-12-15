@@ -209,7 +209,6 @@ export type {
 	ActionDeclaration,
 	ActionInput,
 	ActionOutcome,
-	SpawnedStepAction,
 	ActionsDeclaration,
 	Continuation,
 	ContinuationRound,

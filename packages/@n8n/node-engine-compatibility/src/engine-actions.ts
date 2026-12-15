@@ -4,9 +4,7 @@ import type {
 	ActionsDeclaration,
 	Continuation,
 	JsonValue,
-	SpawnedStepAction,
-	StepInputSources,
-	StepSlots,
+	StepExecutionRequest,
 } from '@n8n/engine';
 import type { EngineRequest, EngineResponse, INodeExecutionData, ITaskData } from 'n8n-workflow';
 import { jsonParse, jsonStringify, NodeConnectionTypes } from 'n8n-workflow';
@@ -44,7 +42,7 @@ export function toActionsDeclaration(
 		return {
 			nodeId: target.id,
 			inputs: { kind: 'inputItem', slot: 0, itemIndex: index },
-			metadata: toJsonValue(action),
+			context: toJsonValue(action),
 		};
 	});
 
@@ -71,21 +69,29 @@ export function toEngineResponse(continuation: Continuation): EngineResponse | u
 	if (!round) return undefined;
 
 	return {
-		actionResponses: round.actions.map(({ metadata, outcome }) => {
-			const action = toV1Action(metadata);
+		actionResponses: round.actions.map(({ context, outcome }) => {
+			const action = toV1Action(context);
 			return { action, data: toTaskData(action, outcome) };
 		}),
 		metadata: round.payload,
 	};
 }
 
-function toV1Action(metadata: JsonValue): V1Action {
-	if (!isV1Action(metadata)) {
-		throw new UnexpectedError('The metadata of an action is not a v1 action', {
-			extra: { metadata },
+function toV1Action(context: JsonValue): V1Action {
+	if (!isV1Action(context)) {
+		throw new UnexpectedError('The context of an action is not a v1 action', {
+			extra: { context },
 		});
 	}
-	return metadata;
+	return context;
+}
+
+type SpawnedStepRequest = StepExecutionRequest & {
+	context: { declaringNodeId: string };
+};
+
+export function isSpawnedStep(request: StepExecutionRequest): request is SpawnedStepRequest {
+	return request.context.declaringNodeId !== undefined;
 }
 
 /**
@@ -95,18 +101,17 @@ function toV1Action(metadata: JsonValue): V1Action {
  * tool arguments, and the tool's run holds the arguments for `$fromAI`.
  */
 export function toolExpressionContext(
+	request: SpawnedStepRequest,
 	stepData: StepData,
-	action: SpawnedStepAction,
-	inputs: StepSlots,
-	inputSources: StepInputSources,
 	toolName: string,
-	iteration: number,
 ): ExpressionContext {
-	const call = toV1Action(action.metadata);
-	const declaring = stepData.graph.nodes.find((node) => node.id === action.declaringNodeId);
+	const { inputs, inputSources } = request;
+	const { declaringNodeId, actionContext = null, iteration } = request.context;
+	const call = toV1Action(actionContext);
+	const declaring = stepData.graph.nodes.find((node) => node.id === declaringNodeId);
 	if (!declaring) {
 		throw new UnexpectedError('The node that declared a tool call is not in the graph', {
-			extra: { nodeId: action.declaringNodeId },
+			extra: { nodeId: declaringNodeId },
 		});
 	}
 	if (!isV1NodeStepConfig(declaring.config)) throw new MalformedStepConfigError(declaring.name);

@@ -3,7 +3,6 @@ import type {
 	Continuation,
 	JsonObject,
 	JsonValue,
-	SpawnedStepAction,
 	StepExecutionRequest,
 	StepExecutionResult,
 	StepInputSources,
@@ -1701,11 +1700,11 @@ describe('actions of a node with tools', () => {
 	const completed = (action: JsonObject, json: JsonObject) => ({
 		nodeId: 'tool',
 		inputs: { kind: 'inputItem' as const, slot: 0, itemIndex: 0 },
-		metadata: action,
+		context: action,
 		outcome: { status: 'completed' as const, outputs: [[{ json }]] },
 	});
 
-	it('declares one action for each tool call, with the target id from the tree, a reference to the agent item that made the call, the call as metadata, and the request metadata as payload', async () => {
+	it('declares one action for each tool call, with the target id from the tree, a reference to the agent item that made the call, the call as context, and the request metadata as payload', async () => {
 		const toolCallOfItem1 = toolCall(
 			'call-1',
 			'Tool',
@@ -1726,12 +1725,12 @@ describe('actions of a node with tools', () => {
 					{
 						nodeId: 'tool',
 						inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 },
-						metadata: toolCallOfItem1,
+						context: toolCallOfItem1,
 					},
 					{
 						nodeId: 'approval',
 						inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
-						metadata: callWithoutIndex,
+						context: callWithoutIndex,
 					},
 				],
 				payload: { history: [{ kwargs: { text: 'hi' } }] },
@@ -1903,7 +1902,7 @@ describe('actions of a node with tools', () => {
 					{
 						nodeId: 'tool',
 						inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
-						metadata: call,
+						context: call,
 						outcome: {
 							status: 'failed',
 							error: {
@@ -2063,11 +2062,16 @@ describe('actions of a node with tools', () => {
 			const [action] = declared.actions?.actions ?? [];
 			if (!action) throw new Error('the agent declared no action');
 
+			const toolRequest = atIteration(
+				stepRequest(graph, action.nodeId, ...referencedItem(agentRequest, action.inputs)),
+			);
 			const request: StepExecutionRequest = {
-				...atIteration(
-					stepRequest(graph, action.nodeId, ...referencedItem(agentRequest, action.inputs)),
-				),
-				action: { declaringNodeId: agentId, metadata: action.metadata },
+				...toolRequest,
+				context: {
+					...toolRequest.context,
+					declaringNodeId: agentId,
+					actionContext: action.context,
+				},
 			};
 			return { executor, request };
 		};
@@ -2432,40 +2436,41 @@ describe('actions of a node with tools', () => {
 
 		it.each<{
 			label: string;
-			action: SpawnedStepAction;
+			spawned: { declaringNodeId: string; actionContext: JsonValue };
 			errorClass: typeof UnexpectedError | typeof MalformedStepConfigError;
 			error: string;
 		}>([
 			{
-				label: 'its metadata is not a tool call',
-				action: { declaringNodeId: 'agent', metadata: { itemIndex: 0 } },
+				label: 'its context is not a tool call',
+				spawned: { declaringNodeId: 'agent', actionContext: { itemIndex: 0 } },
 				errorClass: UnexpectedError,
-				error: 'The metadata of an action is not a v1 action',
+				error: 'The context of an action is not a v1 action',
 			},
 			{
-				label: 'its action has no metadata',
-				action: { declaringNodeId: 'agent', metadata: null },
+				label: 'its action has no context',
+				spawned: { declaringNodeId: 'agent', actionContext: null },
 				errorClass: UnexpectedError,
-				error: 'The metadata of an action is not a v1 action',
+				error: 'The context of an action is not a v1 action',
 			},
 			{
 				label: 'the node that declared the call is not in the graph',
-				action: { declaringNodeId: 'ghost', metadata: toolCall('call-1', 'Tool', {}, {}) },
+				spawned: { declaringNodeId: 'ghost', actionContext: toolCall('call-1', 'Tool', {}, {}) },
 				errorClass: UnexpectedError,
 				error: 'The node that declared a tool call is not in the graph',
 			},
 			{
 				label: 'the node that declared the call has no v1-node config',
-				action: { declaringNodeId: 't', metadata: toolCall('call-1', 'Tool', {}, {}) },
+				spawned: { declaringNodeId: 't', actionContext: toolCall('call-1', 'Tool', {}, {}) },
 				errorClass: MalformedStepConfigError,
 				error: 'Step "Manual" has a missing or malformed v1-node config',
 			},
-		])('fails the step when $label', async ({ action, errorClass, error }) => {
+		])('fails the step when $label', async ({ spawned, errorClass, error }) => {
 			const graph = sharedToolGraph('={{ $json }}');
 
+			const request = stepRequest(graph, 'tool', items({ city: 'Berlin' }), []);
 			const execution = testStepExecutor(graph).execute({
-				...stepRequest(graph, 'tool', items({ city: 'Berlin' }), []),
-				action,
+				...request,
+				context: { ...request.context, ...spawned },
 			});
 
 			await expect(execution).rejects.toThrow(errorClass);

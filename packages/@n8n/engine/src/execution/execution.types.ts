@@ -273,12 +273,13 @@ export type ExecutorWaitDeclaration = Exclude<
 
 /**
  * One action of a round: a request to run the target node as a spawned step.
- * The engine does not read the metadata.
+ * The declaring step writes `context` for the spawned step, which gets it as
+ * `actionContext`, and for its own continuation. The engine does not read it.
  */
 export type ActionDeclaration = {
 	nodeId: string;
 	inputs: ActionInput;
-	metadata: JsonValue;
+	context: JsonValue;
 };
 
 /**
@@ -288,20 +289,13 @@ export type ActionDeclaration = {
  */
 export type ActionInput = { kind: 'inputItem'; slot: number; itemIndex: number };
 
-/** What a spawned step gets of the action it runs, besides its input. */
-export type SpawnedStepAction = {
-	/** The node of the step that declared the action. */
-	declaringNodeId: string;
-	metadata: JsonValue;
-};
-
 /**
  * A step's declaration that it needs actions to run before it continues. The
  * engine stores it as one round and suspends the step.
  * Outcomes of actions are later returned in the order of the declared actions.
- * The payload is passed back to the node in later rounds. Nodes can use this to
- * store additional context that is needed for their continuation. The engine
- * does not read it.
+ * The payload is passed back to the node in later rounds. Nodes can use it to
+ * store round state that is needed for their continuation. The engine does not
+ * read it.
  */
 export type ActionsDeclaration = {
 	actions: ActionDeclaration[];
