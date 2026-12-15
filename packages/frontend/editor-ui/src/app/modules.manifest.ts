@@ -14,6 +14,7 @@ import { LogStreamingModule } from '@n8n/frontend-module-log-streaming/log-strea
 import { TypeAvailabilityPoliciesModule } from '@n8n/frontend-module-type-availability-policies';
 import { AppsModule } from '@n8n/frontend-module-apps';
 import { EngineV2Module } from '@n8n/frontend-module-engine-v2';
+import { ExecutionLimitsModule } from '@n8n/frontend-module-execution-limits/execution-limits.module';
 import { HtmlDisplayModeModule } from '@n8n/frontend-module-html-display-mode';
 import { McpServersModule } from '@n8n/frontend-module-mcp-servers';
 import { ApiKeysModule } from '@n8n/frontend-module-api-keys/api-keys.module';
@@ -51,6 +52,7 @@ export const modules: FrontendModuleDescription[] = [
 	LogStreamingModule,
 	AppsModule,
 	EngineV2Module,
+	ExecutionLimitsModule,
 	HtmlDisplayModeModule,
 	McpServersModule,
 	ApiKeysModule,

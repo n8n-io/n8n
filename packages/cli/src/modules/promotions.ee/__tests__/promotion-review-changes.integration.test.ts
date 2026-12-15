@@ -40,6 +40,7 @@ import { saveCredential, shareCredentialWithProjects } from '@test-integration/d
 import { createOwner, createUserShell } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
+import { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
 import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
@@ -100,7 +101,7 @@ afterAll(async () => {
 beforeEach(async () => {
 	await Container.get(PromotionRunRepository).delete({});
 	await Container.get(PromotionReviewRepository).delete({});
-	await Container.get(PromotionEnvironmentRepository).delete({});
+	await Container.get(DataSource).getRepository(PromotionEnvironment).delete({});
 	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
 	await testDb.truncate([
@@ -145,14 +146,17 @@ beforeEach(async () => {
 	});
 
 	providerId = (await insertTokenProvider({ name: 'Reviews' })).id;
-	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-		name: 'Reviews',
-		scope: 'instance',
-		providerId,
-		remote: { schemaVersion: 1, remoteUrl: remoteFolder },
-		direction: 'promote',
-		settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
-	});
+	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+		{
+			name: 'Reviews',
+			scope: 'instance',
+			providerId,
+			remote: { schemaVersion: 1, remoteUrl: remoteFolder },
+			direction: 'promote',
+			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
+		},
+		{},
+	);
 	environmentId = environment.id;
 	await Container.get(PromotionsService).clone(environmentId, owner);
 });

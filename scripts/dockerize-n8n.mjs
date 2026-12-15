@@ -318,6 +318,25 @@ async function main() {
 	}
 
 	const buildDurationMs = Date.now() - startTime;
+	// CI prepares these once on the image builder and caches them with the archives.
+	if (
+		!usePodman &&
+		!tarballDir &&
+		!process.env.CI &&
+		imageNames.includes('n8nio/n8n:local') &&
+		process.env.N8N_TEST_DISABLE_TEMPLATE_DB !== '1' &&
+		!process.env.TEST_IMAGE_POSTGRES &&
+		!process.env.TEST_IMAGE_N8N &&
+		!process.env.N8N_DOCKER_IMAGE
+	) {
+		try {
+			await $({ verbose: true })`pnpm --filter n8n-containers stack:prepare`;
+		} catch {
+			echo(
+				chalk.yellow('Could not prepare stack templates. Stacks will run migrations on startup.'),
+			);
+		}
+	}
 
 	const images = [];
 	for (const imageName of imageNames) {

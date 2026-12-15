@@ -444,7 +444,10 @@ type PublishRollbackResult = {
 	rolledBackWorkflowIds: string[];
 	rollbackErrors: Array<{ workflowId: string; error: string }>;
 };
-type WorkflowActionSchema = z.ZodDiscriminatedUnionOption<'action'>;
+type WorkflowActionSchema = z.ZodObject<
+	{ action: z.ZodType } & z.core.$ZodShape,
+	z.core.$ZodObjectConfig
+>;
 
 export interface WorkflowsToolOptions {
 	allowedActions?: readonly WorkflowAction[];

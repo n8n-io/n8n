@@ -37,7 +37,11 @@ import {
 	resolveNativeToolDeferral,
 	supportsSplitSystemMessages,
 } from '../model/model-factory';
-import { applyNativeToolDeferral, type NativeToolDeferral } from '../model/native-tool-deferral';
+import {
+	applyNativeToolDeferral,
+	stripInactiveNativeToolSearches,
+	type NativeToolDeferral,
+} from '../model/native-tool-deferral';
 import { applyOpenRouterPromptCache } from '../model/openrouter-prompt-cache';
 import {
 	applyBedrockCachePoints,
@@ -296,9 +300,13 @@ export class RuntimeContextBuilder {
 			splitModelId(this.modelId).provider,
 			this.replayReasoningScope(),
 		);
+		const activeMessages = stripInactiveNativeToolSearches(messages, tools.searchToolName);
 		const preparedMessages =
-			this.nativeToolDeferral?.prepareMessages?.(messages, tools.aiTools, tools.searchToolName) ??
-			messages;
+			this.nativeToolDeferral?.prepareMessages?.(
+				activeMessages,
+				tools.aiTools,
+				tools.searchToolName,
+			) ?? activeMessages;
 		// Cache breakpoints apply to this call only. Do not change stored messages or tools.
 		const cached = applyRuntimeCacheBreakpoints({
 			system,
