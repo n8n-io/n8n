@@ -1,6 +1,7 @@
 import { GetNodeTypesByIdentifierRequestDto } from '@n8n/api-types';
+import { AuthenticatedRequest } from '@n8n/db';
 import { Body, Post, RestController } from '@n8n/decorators';
-import { Request } from 'express';
+import { Response } from 'express';
 import get from 'lodash/get';
 import type { INodeTypeDescription, INodeTypeNameVersion } from 'n8n-workflow';
 import { coerce } from 'semver';
@@ -36,11 +37,12 @@ export class NodeTypesController {
 	) {}
 
 	@Post('/')
-	async getNodeInfo(req: Request) {
+	async getNodeInfo(req: AuthenticatedRequest) {
 		const nodeInfos = get(req, 'body.nodeInfos', []) as INodeTypeNameVersion[];
+		const locale = this.localesService.resolveLocale(req.user.settings?.locale);
 
 		return await Promise.all(
-			nodeInfos.map(async ({ name, version }) => await this.getDescription(name, version)),
+			nodeInfos.map(async ({ name, version }) => await this.getDescription(name, version, locale)),
 		);
 	}
 
@@ -50,9 +52,12 @@ export class NodeTypesController {
 	 */
 	@Post('/by-identifier')
 	async getNodeTypesByIdentifier(
+		req: AuthenticatedRequest,
+		_res: Response,
 		@Body payload: GetNodeTypesByIdentifierRequestDto,
 	): Promise<INodeTypeDescription[]> {
 		const { identifiers = [] } = payload;
+		const locale = this.localesService.resolveLocale(req.user.settings?.locale);
 		const nodeTypes: INodeTypeDescription[] = [];
 
 		for (const identifier of identifiers) {
@@ -60,7 +65,7 @@ export class NodeTypesController {
 			if (!parsed) continue;
 
 			try {
-				nodeTypes.push(await this.getDescription(parsed.name, parsed.version));
+				nodeTypes.push(await this.getDescription(parsed.name, parsed.version, locale));
 			} catch {
 				// Skip node types that don't exist (may have been removed)
 			}
@@ -69,10 +74,12 @@ export class NodeTypesController {
 		return nodeTypes;
 	}
 
-	/** Returns the description in the language that the editor shows. */
-	private async getDescription(name: string, version: number): Promise<INodeTypeDescription> {
-		const locale = this.localesService.getDefaultLocale();
-
+	/** Returns the description in the language that the editor shows to the user. */
+	private async getDescription(
+		name: string,
+		version: number,
+		locale: string,
+	): Promise<INodeTypeDescription> {
 		// A language of the locales folder gets its text from the files of the operator. Each
 		// other language uses the translation files of the node package.
 		const translator = this.nodeTranslationsService.createTranslator(locale);

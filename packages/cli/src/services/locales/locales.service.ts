@@ -147,6 +147,15 @@ export class LocalesService {
 		return this.toAvailableCode(defaultLocale) ?? 'en';
 	}
 
+	/**
+	 * Returns the language that the editor shows to a user: the language of the user if it is
+	 * available, else the default locale.
+	 */
+	resolveLocale(userLocale: string | undefined): string {
+		const code = userLocale ? this.toAvailableCode(userLocale) : undefined;
+		return code ?? this.getDefaultLocale();
+	}
+
 	toAvailableCode(code: string): string | undefined {
 		const canonicalCode = toLocaleCode(code);
 		const isAvailable =

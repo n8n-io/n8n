@@ -70,9 +70,16 @@ async function showDefaultLocale(failedCode: string) {
 	loadedLocale = defaultLocale;
 }
 
-export async function applyLocale(userLocale?: string): Promise<void> {
+/**
+ * Returns the language that the editor shows: the language of the user if the instance offers
+ * it, else the default locale.
+ */
+export function resolveLocale(userLocale?: string): string {
 	const availableLocales = useSettingsStore().settings.availableLocales ?? [];
 	const isAvailable = availableLocales.some((locale) => locale.code === userLocale);
-	const code = userLocale && isAvailable ? userLocale : useRootStore().defaultLocale;
-	await loadUiCatalog(code);
+	return userLocale && isAvailable ? userLocale : useRootStore().defaultLocale;
+}
+
+export async function applyLocale(userLocale?: string): Promise<void> {
+	await loadUiCatalog(resolveLocale(userLocale));
 }

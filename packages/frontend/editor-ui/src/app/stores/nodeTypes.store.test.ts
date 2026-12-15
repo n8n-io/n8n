@@ -5,7 +5,8 @@ import type { INodeTypeDescription } from 'n8n-workflow';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import * as nodeTypesApi from '@n8n/rest-api-client/api/nodeTypes';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import type { CommunityNodeType } from '@n8n/api-types';
+import { useUsersStore } from '@n8n/stores/users.store';
+import type { CommunityNodeType, User } from '@n8n/api-types';
 
 const mocks = vi.hoisted(() => ({
 	rootStore: {
@@ -587,6 +588,25 @@ describe('useNodeTypesStore', () => {
 			await store.loadNodeTypesIfNotLoaded();
 
 			expect(nodeTypesApi.getNodeTypes).not.toHaveBeenCalled();
+		});
+
+		it('should load the node types again when a user of a different language signs in', async () => {
+			mocks.rootStore.defaultLocale = 'en';
+			vi.mocked(nodeTypesApi.getNodeTypes).mockResolvedValue([restNode]);
+			useSettingsStore().settings.availableLocales = [{ code: 'en' }, { code: 'fr' }];
+			const store = useNodeTypesStore();
+			await store.loadNodeTypesIfNotLoaded();
+
+			const usersStore = useUsersStore();
+			usersStore.addUsers([{ id: '1', settings: { locale: 'fr' } } as User]);
+			usersStore.currentUserId = '1';
+			await store.loadNodeTypesIfNotLoaded();
+			await store.loadNodeTypesIfNotLoaded();
+
+			expect(vi.mocked(nodeTypesApi.getNodeTypes).mock.calls).toEqual([
+				[mocks.rootStore.baseUrl, undefined],
+				[mocks.rootStore.baseUrl, 'fr'],
+			]);
 		});
 
 		it('should sync the data worker once for calls that start together', async () => {

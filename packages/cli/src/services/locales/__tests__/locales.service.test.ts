@@ -396,4 +396,22 @@ describe('LocalesService', () => {
 			expect(service.getDefaultLocale()).toBe('en');
 		});
 	});
+
+	describe('resolveLocale', () => {
+		it.each([
+			['an available language', 'es', 'es'],
+			['an available language in a different letter case', 'ES', 'es'],
+			['English', 'en', 'en'],
+			['a language that is not available', 'fr', 'de'],
+			['no language', undefined, 'de'],
+		])('for %s (%s) returns "%s"', async (_case, userLocale, expected) => {
+			mkdirSync(path.join(localesDir, 'de'));
+			mkdirSync(path.join(localesDir, 'es'));
+			const service = createService('de');
+
+			await service.loadFromDir(localesDir);
+
+			expect(service.resolveLocale(userLocale)).toBe(expected);
+		});
+	});
 });
