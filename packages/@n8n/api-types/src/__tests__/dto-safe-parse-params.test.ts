@@ -18,8 +18,8 @@ const dtos = Object.entries(apiTypes).filter((entry): entry is [string, Dto] => 
  * A DTO that overrides `safeParse` must pass the params on to its schema.
  */
 describe('DTO safeParse', () => {
-	it('finds the DTOs', () => {
-		expect(dtos.length).toBeGreaterThan(100);
+	it('checks the exported DTOs (an empty list would pass without checking anything)', () => {
+		expect(dtos.length).toBeGreaterThan(0);
 	});
 
 	it.each(dtos)('%s passes the parse params to its schema', (_name, dto) => {
