@@ -345,6 +345,21 @@ describe('createDataEmitter', () => {
 				});
 			});
 
+			it('drops selected statuses that are not execution statuses on onStatus', async () => {
+				const { pending, deferred } = await emitWithKey(
+					deduplicating({
+						resolveOffsetMode: 'onStatus',
+						allowedStatuses: ['success', 'bogus', 'canceled', ''],
+					}),
+				);
+				deferred.resolve(run('success'));
+				await pending;
+
+				expect(emitSpy.mock.calls[0][3]).toMatchObject({
+					acceptedStatuses: ['success', 'canceled'],
+				});
+			});
+
 			it('is every terminal status on onCompletion', async () => {
 				const { pending, deferred } = await emitWithKey(
 					deduplicating({ resolveOffsetMode: 'onCompletion' }),

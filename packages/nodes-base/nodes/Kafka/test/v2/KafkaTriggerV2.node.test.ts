@@ -1240,6 +1240,32 @@ describe('KafkaTriggerV2 Node', () => {
 			expect(emit.mock.calls[0]).toHaveLength(1);
 		});
 
+		it('emits no deduplication argument when the workflow has no id', async () => {
+			const { emit } = await testTriggerNode(new KafkaTriggerV2(baseDescription), {
+				mode: 'trigger',
+				node: {
+					id: 'node-1',
+					typeVersion: 2.1,
+					parameters: {
+						topic: 'test-topic',
+						groupId: 'orders-group',
+						useSchemaRegistry: false,
+						resolveOffset: 'onSuccess',
+						options: { errorRetryDelay: 1 },
+					},
+				},
+				workflow: {},
+				credential,
+			});
+			const consumer = await lastFakeConsumer();
+
+			const delivered = deliver(consumer);
+			await settle(emit, 0, mock<IRun>({ status: 'success' }));
+			await delivered;
+
+			expect(emit.mock.calls[0]).toHaveLength(3);
+		});
+
 		it('retries a failed run under the same key and resolves the offset on success', async () => {
 			const { emit } = await startDeduplicating();
 			const consumer = await lastFakeConsumer();
