@@ -1216,7 +1216,7 @@ describe('SkillSourceConnectDialog', () => {
 			await review(view);
 
 			expect(view.getByTestId('skill-source-also-connected')).toHaveTextContent(
-				'Also connected in Sales. Each scope gets its own skills and reviews.',
+				'Also connected in Sales. Each location gets its own skills and reviews.',
 			);
 		});
 
@@ -1482,7 +1482,7 @@ describe('SkillSourceConnectDialog', () => {
 			await userEvent.click(view.getByTestId('skill-source-import'));
 
 			expect(showErrorMock).toHaveBeenCalledWith(
-				new Error('This source is already connected in this scope.'),
+				new Error('This source is already connected in this location.'),
 				'Could not add the skills',
 			);
 			expect(view.emitted('update:open')).toBeUndefined();

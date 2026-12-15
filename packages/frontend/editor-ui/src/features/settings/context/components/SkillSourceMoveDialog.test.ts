@@ -296,7 +296,7 @@ it.each([
 		'global',
 		'acme/skills is already connected in Global. Resolve the duplicate source before moving this one.',
 	],
-	['scope', 'acme/skills is already connected in Target. Choose another scope.'],
+	['scope', 'acme/skills is already connected in Target. Choose another location.'],
 ] as const)('shows a duplicate in %s and blocks submission', async (where, message) => {
 	const view = setup();
 	view.store.previewSourceMove.mockResolvedValue({

@@ -105,7 +105,7 @@ it('offers no Move and explains when there is no destination', () => {
 	const view = setup({ scopeOptions: [] });
 	expect(
 		view.getByText(
-			'No other destinations are available. Ask an administrator for permission to create skills in another scope.',
+			'No other destinations are available. Ask an administrator for permission to create skills in another location.',
 		),
 	).toBeVisible();
 	expect(view.getByTestId('skill-move-submit')).toBeDisabled();

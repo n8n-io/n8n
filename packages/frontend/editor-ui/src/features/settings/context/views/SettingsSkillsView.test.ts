@@ -3050,7 +3050,7 @@ describe('SettingsSkillsView', () => {
 			it.each([
 				{
 					reason: 'credential_missing',
-					text: 'The credential of this source no longer exists, or this scope can no longer use it.',
+					text: 'The credential of this source no longer exists, or this location can no longer use it.',
 				},
 			])('shows the text of $reason when the check fails', async ({ reason, text }) => {
 				skillsStore.checkSource.mockRejectedValue(
