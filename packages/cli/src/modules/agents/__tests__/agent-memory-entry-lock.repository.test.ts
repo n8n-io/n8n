@@ -1,4 +1,5 @@
 import type { OperationContext, TransactionRunner } from '@n8n/db';
+import type { SelectQueryBuilder, UpdateQueryBuilder } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
 
 import { mockEntityManager } from '@test/mocking';
@@ -21,42 +22,43 @@ describe('AgentMemoryEntryLockRepository', () => {
 
 	describe('updateIfAvailable', () => {
 		const mockUpdateQueryBuilder = (affected: number | undefined) => {
-			const qb = {
-				update: vi.fn().mockReturnThis(),
-				set: vi.fn().mockReturnThis(),
-				where: vi.fn().mockReturnThis(),
-				andWhere: vi.fn().mockReturnThis(),
-				setParameters: vi.fn().mockReturnThis(),
-				execute: vi.fn().mockResolvedValue({ affected }),
-			};
-			entityManager.createQueryBuilder.mockReturnValueOnce(qb as never);
-			return qb;
+			const updateQb = mock<UpdateQueryBuilder<AgentMemoryEntryLockEntity>>();
+			updateQb.set.mockReturnValue(updateQb);
+			updateQb.where.mockReturnValue(updateQb);
+			updateQb.andWhere.mockReturnValue(updateQb);
+			updateQb.setParameters.mockReturnValue(updateQb);
+			updateQb.execute.mockResolvedValue({ affected, generatedMaps: [], raw: [] });
+
+			const qb = mock<SelectQueryBuilder<AgentMemoryEntryLockEntity>>();
+			qb.update.mockReturnValue(updateQb);
+			entityManager.createQueryBuilder.mockReturnValueOnce(qb);
+			return { qb, updateQb };
 		};
 
 		it('claims an existing lock for the same holder or an expired lease and returns true', async () => {
 			const heldUntil = new Date('2026-01-01T00:05:00.000Z');
 			const now = new Date('2026-01-01T00:00:00.000Z');
-			const qb = mockUpdateQueryBuilder(1);
+			const { qb, updateQb } = mockUpdateQueryBuilder(1);
 
 			await expect(
 				repository.updateIfAvailable('agent-1', 'resource-1', 'holder-1', heldUntil, now, ROOT),
 			).resolves.toBe(true);
 
 			expect(qb.update).toHaveBeenCalledWith(AgentMemoryEntryLockEntity);
-			expect(qb.set).toHaveBeenCalledWith({ holderId: 'holder-1', heldUntil });
-			expect(qb.where).toHaveBeenCalledWith('"agentId" = :agentId');
-			expect(qb.andWhere).toHaveBeenNthCalledWith(1, '"resourceId" = :resourceId');
-			expect(qb.andWhere).toHaveBeenNthCalledWith(
+			expect(updateQb.set).toHaveBeenCalledWith({ holderId: 'holder-1', heldUntil });
+			expect(updateQb.where).toHaveBeenCalledWith('"agentId" = :agentId');
+			expect(updateQb.andWhere).toHaveBeenNthCalledWith(1, '"resourceId" = :resourceId');
+			expect(updateQb.andWhere).toHaveBeenNthCalledWith(
 				2,
 				'("holderId" = :holderId OR "heldUntil" <= :now)',
 			);
-			expect(qb.setParameters).toHaveBeenCalledWith({
+			expect(updateQb.setParameters).toHaveBeenCalledWith({
 				agentId: 'agent-1',
 				resourceId: 'resource-1',
 				holderId: 'holder-1',
 				now,
 			});
-			expect(qb.execute).toHaveBeenCalledOnce();
+			expect(updateQb.execute).toHaveBeenCalledOnce();
 		});
 
 		it.each([0, undefined])(
