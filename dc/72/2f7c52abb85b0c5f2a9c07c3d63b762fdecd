@@ -1,0 +1,33 @@
+packages/cli/src/auth/__tests__/auth.service.test.ts
+  s_700a419120e6cd::t_5f5a7598a7620a 1172-1217,2259,2266-2281
+packages/cli/templates/form-shell.handlebars
+  s_700a419120e6cd::t_a0deaab4ec4403 539-549
+packages/cli/src/services/__tests__/session-cookie-auth.strategy.integration.test.ts
+  s_700a419120e6cd::t_5f5a7598a7620a 20,24-25,63,73-77
+  s_700a419120e6cd::t_133b1803b05be7 78-79
+packages/cli/src/__tests__/chat-shell.template.test.ts
+  s_700a419120e6cd::t_023c66685bfbb4 377-380
+  s_700a419120e6cd::t_5f5a7598a7620a 372-376
+packages/cli/templates/chat-shell.handlebars
+  s_700a419120e6cd::t_a0deaab4ec4403 762-772
+packages/cli/src/__tests__/form-shell.template.test.ts
+  s_700a419120e6cd::t_5f5a7598a7620a 149-150,155-157
+packages/cli/src/auth/auth.service.ts
+  s_700a419120e6cd::t_a0deaab4ec4403 575-577
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dc722f7c52abb85b0c5f2a9c07c3d63b762fdecd",
+  "prompts": {},
+  "sessions": {
+    "s_700a419120e6cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2aefa1d-e997-4ae9-a2a5-6d75b7d85035",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

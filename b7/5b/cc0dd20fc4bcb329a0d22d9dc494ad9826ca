@@ -1,0 +1,14 @@
+packages/frontend/editor-ui/src/features/settings/context/views/CollectionView.vue
+  h_f8b427917eda26 514,692-696
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b75bcc0dd20fc4bcb329a0d22d9dc494ad9826ca",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

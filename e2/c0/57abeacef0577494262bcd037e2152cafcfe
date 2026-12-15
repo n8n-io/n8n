@@ -1,0 +1,24 @@
+packages/modules/code-sandbox/backend/src/group-drain-batch.ts
+  s_551401f73f6248::t_be6d055cd71fa9 12
+  s_551401f73f6248::t_dfb9633e6a5143 1-11,13-33,42-43,45-77
+  s_551401f73f6248::t_30908f53ceb5a9 34-41
+  s_551401f73f6248::t_51524b573fd21b 44
+packages/modules/code-sandbox/backend/src/__tests__/group-drain-batch.test.ts
+  s_551401f73f6248::t_80e230eeaeb383 1-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e2c057abeacef0577494262bcd037e2152cafcfe",
+  "prompts": {},
+  "sessions": {
+    "s_551401f73f6248": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52f165d0-bdca-4cf5-9b83-11ca6900374e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
