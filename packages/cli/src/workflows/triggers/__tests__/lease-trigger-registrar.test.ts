@@ -93,7 +93,7 @@ describe('LeaseTriggerRegistrar', () => {
 	describe.each([
 		{
 			operation: 'register',
-			keys: ['wf:a', 'wf:b'],
+			keys: ['2:wf:a', '2:wf:b'],
 			run: async () => {
 				workflowRepository.findActiveVersionIds.mockResolvedValue(new Map([['wf', 'v1']]));
 				repository.upsertRegistrations.mockResolvedValue([row('wf', 'a'), row('wf', 'b')]);
@@ -102,7 +102,7 @@ describe('LeaseTriggerRegistrar', () => {
 		},
 		{
 			operation: 'deregister',
-			keys: ['wf:a'],
+			keys: ['2:wf:a'],
 			run: async () => {
 				repository.deleteRegistrations.mockResolvedValue([row('wf', 'a')]);
 				await registrar.deregister('wf', ['a']);
