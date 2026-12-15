@@ -118,11 +118,11 @@ function mountList(props: Record<string, unknown> = {}) {
 				N8nIcon: { template: '<span />' },
 				N8nText: { template: '<span><slot /></span>' },
 				N8nTooltip: { template: '<span><slot /><slot name="content" /></span>' },
-				N8nHoverCard: {
+				N8nPopover: {
 					props: ['open'],
 					emits: ['update:open'],
 					template:
-						'<span><slot name="trigger" /><slot v-if="open" name="content" :close="() => $emit(\'update:open\', false)" /></span>',
+						'<span><span @click="$emit(\'update:open\', !open)"><slot name="trigger" /></span><slot v-if="open" name="content" :close="() => $emit(\'update:open\', false)" /></span>',
 				},
 			},
 		},

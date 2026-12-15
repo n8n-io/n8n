@@ -5,7 +5,7 @@ import {
 	type AgentConfigValidationIssue,
 	type AgentJsonTaskConfig,
 } from '@n8n/api-types';
-import { N8nButton, N8nHoverCard, N8nIcon, N8nSwitch, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nPopover, N8nSwitch, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -321,13 +321,10 @@ defineExpose({ reloadTasks });
 						<N8nText :class="$style.stackLabel" size="medium" bold color="text-dark">
 							{{ i18n.baseText('agents.builder.triggers.workflow.from') }}
 						</N8nText>
-						<N8nHoverCard
+						<N8nPopover
 							v-model:open="isWorkflowCallersListOpen"
-							:open-delay="200"
-							:close-delay="100"
 							side="bottom"
 							align="start"
-							max-width="48rem"
 							max-height="15rem"
 							enable-scrolling
 						>
@@ -339,7 +336,6 @@ defineExpose({ reloadTasks });
 									aria-haspopup="true"
 									:aria-expanded="isWorkflowCallersListOpen"
 									data-testid="agent-triggers-workflow-stack"
-									@click="isWorkflowCallersListOpen = !isWorkflowCallersListOpen"
 								>
 									<N8nText size="medium" bold color="text-dark">
 										{{
@@ -381,7 +377,7 @@ defineExpose({ reloadTasks });
 									</li>
 								</ul>
 							</template>
-						</N8nHoverCard>
+						</N8nPopover>
 					</template>
 				</AgentTriggerListItem>
 			</li>
