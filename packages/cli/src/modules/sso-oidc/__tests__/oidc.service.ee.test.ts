@@ -556,7 +556,7 @@ describe('OidcService', () => {
 			],
 			[
 				'a write lock timeout',
-				new OperationalError('Timed out waiting for DbLock 1013 after 10000ms'),
+				new OperationalError('Timed out waiting for DbLock 1014 after 10000ms'),
 			],
 		])('saves the settings and logs the source write failure on %s', async (_, error) => {
 			store.saveSsoLogin.mockRejectedValue(error);

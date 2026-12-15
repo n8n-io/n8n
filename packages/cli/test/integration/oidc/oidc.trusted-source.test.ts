@@ -223,7 +223,7 @@ describe('OIDC settings as a trusted source', () => {
 
 	it('saves the settings without a source when the write lock times out', async () => {
 		vi.spyOn(Container.get(DbLockService), 'withLockContext').mockRejectedValueOnce(
-			new OperationalError('Timed out waiting for DbLock 1013 after 10000ms'),
+			new OperationalError('Timed out waiting for DbLock 1014 after 10000ms'),
 		);
 
 		await oidcService.updateConfig(settings({ clientId: 'other-client' }));

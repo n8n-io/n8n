@@ -158,7 +158,7 @@ export const OidcSsoLoginSchema = z.object({
 	enabled: z.boolean().default(false),
 	emailVerifiedRequired: z.boolean().optional(),
 	// As the admin entered it. Not `HttpsUrl`: the SSO page accepts an internal http IdP.
-	discoveryEndpoint: z.string().url(),
+	discoveryEndpoint: z.url(),
 	clientId: z.string().min(1),
 	// Plain text: the whole config document is encrypted at rest.
 	clientSecret: z.string().min(1),
@@ -334,14 +334,14 @@ export const apiTrustedSourceConfigSchema = trustedSourceConfigSchemaFor('admin'
 	(config, ctx) => {
 		if (config.surfaces['sso-login'] !== undefined) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: "surface 'sso-login' is set from the SSO settings, not the trusted-sources API",
 				path: ['surfaces', 'sso-login'],
 			});
 		}
 		if (config.version === 3 && config['sso-login'] !== undefined) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: "'sso-login' is set from the SSO settings, not the trusted-sources API",
 				path: ['sso-login'],
 			});
