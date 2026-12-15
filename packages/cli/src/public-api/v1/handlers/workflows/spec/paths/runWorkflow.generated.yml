@@ -47,6 +47,7 @@ requestBody:
             type: array
             items:
               type: string
+            maxItems: 10000
             description: Names of nodes that changed since the run data was made. n8n runs these nodes again and does not reuse their run data.
         required:
           - runData

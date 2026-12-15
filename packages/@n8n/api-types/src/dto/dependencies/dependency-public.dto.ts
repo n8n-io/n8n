@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { DependencyType } from '../../schemas/dependency.schema';
 import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const dependencyPublicTypes = [
 	'agent',
@@ -50,7 +51,7 @@ export class ListDependenciesQueryDto extends Z.class({
 }) {}
 
 export class DependencyListPublicDto extends Z.class({
-	data: z.array(dependencyPublicSchema),
+	data: z.array(dependencyPublicSchema).max(ARRAY_MAX_LENGTH),
 	nextCursor: z.string().nullable(),
 	inaccessibleCount: z.number().int().min(0).openapi({
 		description: 'The number of dependencies that you do not have access to. They are not listed.',

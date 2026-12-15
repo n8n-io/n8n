@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { Z } from '../../zod-class';
 import { booleanFromString } from '../../schemas/boolean-from-string';
 import { createTakeValidator, paginationSchema } from '../pagination/pagination.dto';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const USERS_LIST_SORT_OPTIONS = [
 	'firstName:asc',
@@ -28,11 +29,12 @@ const usersListSortByValidator = z
 			message: `sortBy must be one of: ${USERS_LIST_SORT_OPTIONS.join(', ')}`,
 		}),
 	)
+	.max(ARRAY_MAX_LENGTH)
 	.optional();
 
-const userSelectSchema = z.array(
-	z.enum(['id', 'firstName', 'lastName', 'email', 'disabled', 'mfaEnabled', 'role']),
-);
+const userSelectSchema = z
+	.array(z.enum(['id', 'firstName', 'lastName', 'email', 'disabled', 'mfaEnabled', 'role']))
+	.max(ARRAY_MAX_LENGTH);
 
 /**
  * Account status of a user in the users list.
@@ -44,7 +46,7 @@ export const USERS_LIST_STATUSES = ['active', 'deactivated'] as const;
 export type UsersListStatus = (typeof USERS_LIST_STATUSES)[number];
 
 const userFilterSchema = z.object({
-	ids: z.array(z.string()).optional(),
+	ids: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional(),
 	isOwner: z.boolean().optional(),
 	scope: z.enum(['nodeTypePolicy:manage', 'credentialTypePolicy:manage']).optional(),
 	firstName: z.string().optional(),
@@ -85,7 +87,7 @@ const filterValidatorSchema = z
 	})
 	.optional();
 
-const userExpandSchema = z.array(z.enum(['projectRelations']));
+const userExpandSchema = z.array(z.enum(['projectRelations'])).max(ARRAY_MAX_LENGTH);
 
 export class UsersListFilterDto extends Z.class({
 	...paginationSchema,

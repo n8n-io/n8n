@@ -48,6 +48,7 @@ requestBody:
               required:
                 - name
                 - type
+            maxItems: 10000
             description: Column definitions for the table
           projectId:
             type: string

@@ -1,6 +1,7 @@
 import '../openapi-extend';
 
 import { z } from 'zod';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 // in_progress: currently being published
 // published: all triggers activated
@@ -27,13 +28,15 @@ export const WorkflowPublicationStatusSchema = z.object({
 	// version being published right now; null unless status === 'in_progress',
 	// and null while an unpublish is in progress
 	pendingVersionId: z.string().nullable(),
-	triggers: z.array(
-		z.object({
-			nodeId: z.string(),
-			status: workflowPublicationTriggerStatusValueSchema,
-			errorMessage: z.string().nullable(),
-		}),
-	),
+	triggers: z
+		.array(
+			z.object({
+				nodeId: z.string(),
+				status: workflowPublicationTriggerStatusValueSchema,
+				errorMessage: z.string().nullable(),
+			}),
+		)
+		.max(ARRAY_MAX_LENGTH),
 });
 
 export type WorkflowPublicationStatus = z.infer<typeof WorkflowPublicationStatusSchema>;

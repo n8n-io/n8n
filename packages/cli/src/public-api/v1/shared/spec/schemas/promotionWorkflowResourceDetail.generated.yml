@@ -87,6 +87,7 @@ properties:
             - typeVersion
             - position
             - parameters
+        maxItems: 10000
       connections:
         type: object
         additionalProperties:
@@ -109,6 +110,8 @@ properties:
                   - node
                   - type
                   - index
+              maxItems: 10000
+            maxItems: 10000
       nodeGroups:
         type: array
         items:
@@ -125,12 +128,14 @@ properties:
               items:
                 type: string
                 minLength: 1
+              maxItems: 10000
             description:
               type: string
           required:
             - id
             - name
             - nodeIds
+        maxItems: 10000
       settings:
         type: object
         additionalProperties: {}
@@ -144,6 +149,7 @@ properties:
         items:
           type: string
           minLength: 1
+        maxItems: 10000
     required:
       - id
       - name
@@ -232,6 +238,7 @@ properties:
             - typeVersion
             - position
             - parameters
+        maxItems: 10000
       connections:
         type: object
         additionalProperties:
@@ -254,6 +261,8 @@ properties:
                   - node
                   - type
                   - index
+              maxItems: 10000
+            maxItems: 10000
       nodeGroups:
         type: array
         items:
@@ -270,12 +279,14 @@ properties:
               items:
                 type: string
                 minLength: 1
+              maxItems: 10000
             description:
               type: string
           required:
             - id
             - name
             - nodeIds
+        maxItems: 10000
       settings:
         type: object
         additionalProperties: {}
@@ -289,6 +300,7 @@ properties:
         items:
           type: string
           minLength: 1
+        maxItems: 10000
     required:
       - id
       - name

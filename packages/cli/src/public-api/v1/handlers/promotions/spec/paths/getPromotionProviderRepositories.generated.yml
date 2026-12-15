@@ -54,6 +54,7 @@ responses:
                   - fullPath
                   - remoteUrl
                   - defaultBranch
+              maxItems: 10000
             nextCursor:
               type: string
               nullable: true

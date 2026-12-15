@@ -6,6 +6,7 @@ import {
 } from './import-package-request.openapi';
 import { publicApiUploadedFileSchema } from '../../schemas/public-api-uploaded-file.schema';
 import { Z } from '../../zod-class';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const packageFileSchema = publicApiUploadedFileSchema.openapi(
 	importPackageRequestFieldDocs.package,
@@ -113,7 +114,7 @@ function preferenceIdArray() {
 			if (value === undefined || !value.trim()) return undefined;
 			return parseIdArray(value, ctx, 'Preference IDs must be a JSON array of UUIDs.');
 		})
-		.pipe(z.array(z.guid()).optional());
+		.pipe(z.array(z.guid()).max(ARRAY_MAX_LENGTH).optional());
 }
 
 export class ImportPackageRequestDto extends Z.class(
@@ -219,7 +220,7 @@ const SELECTED_WORKFLOW_IDS_ERROR_MESSAGE =
 const DELETED_WORKFLOW_IDS_ERROR_MESSAGE =
 	'deletedWorkflowIds must be a JSON array of non-empty strings, e.g. ["id1","id2"]';
 
-const idArraySchema = z.array(z.string().trim().min(1));
+const idArraySchema = z.array(z.string().trim().min(1)).max(ARRAY_MAX_LENGTH);
 
 function parseIdArray(value: string, ctx: z.RefinementCtx, errorMessage: string): string[] {
 	let parsed: unknown;

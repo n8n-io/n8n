@@ -22,3 +22,4 @@ items:
     - name
     - createdAt
     - updatedAt
+maxItems: 10000

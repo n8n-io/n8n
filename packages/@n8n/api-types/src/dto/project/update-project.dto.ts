@@ -8,6 +8,7 @@ import {
 	projectRelationSchema,
 } from '../../schemas/project.schema';
 import { Z } from '../../zod-class';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const updateProjectShape = {
 	name: projectNameSchema.optional(),
@@ -20,5 +21,5 @@ export class UpdateProjectDto extends Z.class(updateProjectShape) {}
 
 export class UpdateProjectWithRelationsDto extends Z.class({
 	...updateProjectShape,
-	relations: z.array(projectRelationSchema).optional(),
+	relations: z.array(projectRelationSchema).max(ARRAY_MAX_LENGTH).optional(),
 }) {}

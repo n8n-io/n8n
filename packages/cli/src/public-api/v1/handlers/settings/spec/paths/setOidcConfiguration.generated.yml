@@ -47,6 +47,7 @@ requestBody:
             type: array
             items:
               type: string
+            maxItems: 10000
             description: ACR values to include in the authorization request (acr_values parameter), in order of preference. Use an empty array when unused.
             example:
               - mfa

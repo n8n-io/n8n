@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { nodeTypeAvailabilityScopeSchema } from '../node-type-availability';
+import { ARRAY_MAX_LENGTH } from '../schemas/array-limits';
 
 /**
  * Capability areas an agent configuration issue can be attributed to. Mirrors
@@ -96,14 +97,14 @@ export const agentConfigValidationWarningSchema = z.object({
 	code: agentConfigValidationWarningCodeSchema,
 	capability: agentConfigValidationCapabilityRefSchema,
 	/** For `similar_skill_names`: the skill names that are hard to tell apart, at least two. */
-	names: z.array(z.string().min(1)).min(2),
+	names: z.array(z.string().min(1)).max(ARRAY_MAX_LENGTH).min(2),
 });
 export type AgentConfigValidationWarning = z.infer<typeof agentConfigValidationWarningSchema>;
 
 export const agentConfigValidationResponseSchema = z.object({
 	status: z.enum(['valid', 'invalid']),
-	issues: z.array(agentConfigValidationIssueSchema),
+	issues: z.array(agentConfigValidationIssueSchema).max(ARRAY_MAX_LENGTH),
 	/** Absent when there are no warnings. */
-	warnings: z.array(agentConfigValidationWarningSchema).optional(),
+	warnings: z.array(agentConfigValidationWarningSchema).max(ARRAY_MAX_LENGTH).optional(),
 });
 export type AgentConfigValidationResponse = z.infer<typeof agentConfigValidationResponseSchema>;

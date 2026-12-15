@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { objectGuardSchema } from '../../schemas/object-guard.schema';
 import { Z } from '../../zod-class';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const publicDestinationNodeSchema = z
 	.object({
@@ -19,7 +20,7 @@ const publicDestinationNodeSchema = z
 
 const publicRunDataSchema = objectGuardSchema<IRunData>();
 
-const publicDirtyNodeNamesSchema = z.array(z.string()).optional();
+const publicDirtyNodeNamesSchema = z.array(z.string()).max(ARRAY_MAX_LENGTH).optional();
 
 export const runWorkflowPublicSchema = z.object({
 	runData: publicRunDataSchema.openapi({

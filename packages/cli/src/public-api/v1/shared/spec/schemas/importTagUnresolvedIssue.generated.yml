@@ -34,6 +34,7 @@ properties:
     type: array
     items:
       $ref: packageRequirementConsumer.generated.yml
+    maxItems: 10000
     description: Package consumers that reference the source tag. This excludes skipped consumers and workflows attached to the contested target tag.
 required:
   - type

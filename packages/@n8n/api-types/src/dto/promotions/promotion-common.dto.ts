@@ -3,6 +3,7 @@ import '../../openapi-extend';
 import { z } from 'zod';
 
 import { n8nIdSchema } from '../../schemas/id.schema';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 /** Prefix for timestamped branches created when createBranchOnPromotion is enabled. */
 export const PROMOTION_BRANCH_PREFIX = 'n8n-promotion/';
@@ -38,6 +39,7 @@ export const promotionCommitMessageSchema = z
 export const promotionSelectedIdsSchema = (field: string) =>
 	z
 		.array(n8nIdSchema)
+		.max(ARRAY_MAX_LENGTH)
 		.refine((ids) => new Set(ids).size === ids.length, { message: `${field} contains duplicates` })
 		.optional();
 

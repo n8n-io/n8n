@@ -90,6 +90,7 @@ responses:
                         - index
                         - createdAt
                         - updatedAt
+                    maxItems: 10000
                     description: Column definitions
                   projectId:
                     type: string
@@ -113,6 +114,7 @@ responses:
                   - createdAt
                   - updatedAt
                   - sizeBytes
+              maxItems: 10000
             nextCursor:
               type: string
               nullable: true

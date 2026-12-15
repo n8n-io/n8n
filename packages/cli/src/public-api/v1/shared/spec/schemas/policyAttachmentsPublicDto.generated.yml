@@ -35,6 +35,7 @@ properties:
               - id
               - action
               - selector
+          maxItems: 10000
         priority:
           type: integer
         isFloor:
@@ -44,6 +45,7 @@ properties:
         - rules
         - priority
         - isFloor
+    maxItems: 10000
   version:
     type: integer
     minimum: 0

@@ -29,7 +29,7 @@ describe('Z.class', () => {
 });
 
 describe('Z.array', () => {
-	class TagIdDto extends Z.array(z.object({ id: z.string() })) {}
+	class TagIdDto extends Z.array(z.object({ id: z.string() }), { max: 100 }) {}
 
 	it('exposes an array-rooted schema, not an object', () => {
 		expect(TagIdDto.schema instanceof z.ZodArray).toBe(true);
@@ -45,6 +45,14 @@ describe('Z.array', () => {
 
 	it('parses an empty array', () => {
 		expect(TagIdDto.parse([])).toEqual([]);
+	});
+
+	it('rejects an array longer than max before it checks the elements', () => {
+		const result = TagIdDto.safeParse(Array.from({ length: 101 }, () => ({})));
+
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toHaveLength(1);
+		expect(result.error?.issues[0]).toMatchObject({ code: 'too_big', maximum: 100 });
 	});
 
 	it('rejects an invalid payload via the statics', () => {

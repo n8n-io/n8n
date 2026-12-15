@@ -8,6 +8,7 @@ import { publicApiCredentialResponseSchema } from '../../schemas/credential-resp
 import { n8nIdSchema } from '../../schemas/id.schema';
 import { readOnlyPublicSchema } from '../../schemas/read-only-public.schema';
 import { Z } from '../../zod-class';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const credentialSharedPublicSchema = z.object({
 	id: z.string(),
@@ -37,10 +38,10 @@ export class DeleteCredentialPublicDto extends Z.class(credentialDeletedPublicSc
 
 export const credentialListItemPublicSchema = credentialPublicSchema
 	.pick({ id: true, name: true, type: true, createdAt: true, updatedAt: true })
-	.extend({ shared: z.array(credentialSharedPublicSchema) });
+	.extend({ shared: z.array(credentialSharedPublicSchema).max(ARRAY_MAX_LENGTH) });
 
 export class CredentialListPublicDto extends Z.class({
-	data: z.array(credentialListItemPublicSchema),
+	data: z.array(credentialListItemPublicSchema).max(ARRAY_MAX_LENGTH),
 	nextCursor: z.string().nullable(),
 }) {}
 
@@ -156,12 +157,15 @@ export class CredentialSchemaPublicDto extends Z.class(
 				"JSON Schema fragment for each of the credential type's fields, keyed by field name.",
 			example: { apiKey: { type: 'string' }, domain: { type: 'string' } },
 		}),
-		required: z.array(z.string()).openapi({
-			description:
-				'Names of the fields that a request must include. A field with a default value is not listed.',
-			example: ['apiKey', 'domain'],
-		}),
-		allOf: z.array(z.unknown()).optional(),
+		required: z
+			.array(z.string())
+			.max(ARRAY_MAX_LENGTH)
+			.openapi({
+				description:
+					'Names of the fields that a request must include. A field with a default value is not listed.',
+				example: ['apiKey', 'domain'],
+			}),
+		allOf: z.array(z.unknown()).max(ARRAY_MAX_LENGTH).optional(),
 	},
 	{ strict: true },
 ) {}

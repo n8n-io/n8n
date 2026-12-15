@@ -37,6 +37,7 @@ import { NoEncryptionGuardrailDisableRule } from './no-encryption-guardrail-disa
 import { NoRawEnumRule } from './no-raw-enum.js';
 import { NoStaticRuntimeImportRule } from './no-static-runtime-import.js';
 import { RequireMacroVariableNameRule } from './require-macro-variable-name.js';
+import { RequireZodArrayMaxRule } from './require-zod-array-max.js';
 
 export const rules = {
 	'no-uncaught-json-parse': NoUncaughtJsonParseRule,
@@ -75,6 +76,7 @@ export const rules = {
 	'no-on-leader-takeover': NoOnLeaderTakeoverRule,
 	'no-encryption-guardrail-disable': NoEncryptionGuardrailDisableRule,
 	'no-raw-enum': NoRawEnumRule,
+	'require-zod-array-max': RequireZodArrayMaxRule,
 	'no-static-runtime-import': NoStaticRuntimeImportRule,
 	'require-macro-variable-name': RequireMacroVariableNameRule,
 } satisfies Record<string, AnyRuleModule>;

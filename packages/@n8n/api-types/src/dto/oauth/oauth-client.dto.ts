@@ -4,6 +4,7 @@ import { isoDateTime } from '../../schemas/iso-date-time.schema';
 import { MCP_CLIENT_CONNECTED_PERIODS, MCP_CLIENT_TYPE_FILTERS } from '../../schemas/mcp.schema';
 import { Z } from '../../zod-class';
 import { paginationSchema } from '../pagination/pagination.dto';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const oauthClientOwnerShape = z.object({
 	id: z.string(),
@@ -15,15 +16,15 @@ const oauthClientOwnerShape = z.object({
 const oauthClientShape = {
 	id: z.string(),
 	name: z.string(),
-	redirectUris: z.array(z.string()),
-	grantTypes: z.array(z.string()),
+	redirectUris: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+	grantTypes: z.array(z.string()).max(ARRAY_MAX_LENGTH),
 	tokenEndpointAuthMethod: z.string(),
 	createdAt: isoDateTime(), // Using string for date serialization over HTTP
 	updatedAt: isoDateTime(),
 	/** Unix ms when the user granted access on the consent screen. */
 	grantedAt: z.number(),
 	/** Scopes granted on the consent screen. */
-	scopes: z.array(z.string()),
+	scopes: z.array(z.string()).max(ARRAY_MAX_LENGTH),
 	/** ISO time of the last instance MCP or trigger request with this grant; `null` if never used. */
 	lastUsedAt: isoDateTime().nullable(),
 	/** Consent owner; present only when listing with ownership=all. */
@@ -56,15 +57,15 @@ export class ListOAuthClientsQueryDto extends Z.class({
  * DTO for listing OAuth clients response
  */
 export class ListOAuthClientsResponseDto extends Z.class({
-	data: z.array(z.object(oauthClientShape)),
+	data: z.array(z.object(oauthClientShape)).max(ARRAY_MAX_LENGTH),
 	/** Total rows matching the filters (across all pages) for the current ownership. */
 	count: z.number(),
 	/** Tool names each grantable scope unlocks on this instance, for the client details view. */
-	scopeTools: z.record(z.string(), z.array(z.string())).optional(),
+	scopeTools: z.record(z.string(), z.array(z.string()).max(ARRAY_MAX_LENGTH)).optional(),
 	/** Unfiltered per-ownership totals for the tab badges. `all` only for mcp:manage callers. */
 	totals: z.object({ mine: z.number(), all: z.number().optional() }),
 	/** Distinct consent owners for the "Connected by" filter; only for mcp:manage callers. */
-	owners: z.array(oauthClientOwnerShape).optional(),
+	owners: z.array(oauthClientOwnerShape).max(ARRAY_MAX_LENGTH).optional(),
 }) {}
 
 /**

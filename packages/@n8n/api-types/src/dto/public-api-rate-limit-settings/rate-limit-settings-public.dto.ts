@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { UpdatePublicApiRateLimitSettingsDto } from './update-public-api-rate-limit-settings.dto';
 import { Z } from '../../zod-class';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const fields = UpdatePublicApiRateLimitSettingsDto.schema.shape;
 
@@ -35,11 +36,14 @@ const settingsFields = {
 	}),
 };
 
-const envManagedFields = z.array(UpdatePublicApiRateLimitSettingsDto.schema.keyof()).openapi({
-	description:
-		'Fields controlled by environment variables, including _FILE variables. These fields return their effective values. A PUT can repeat these values but cannot change them.',
-	readOnly: true,
-});
+const envManagedFields = z
+	.array(UpdatePublicApiRateLimitSettingsDto.schema.keyof())
+	.max(ARRAY_MAX_LENGTH)
+	.openapi({
+		description:
+			'Fields controlled by environment variables, including _FILE variables. These fields return their effective values. A PUT can repeat these values but cannot change them.',
+		readOnly: true,
+	});
 
 export class RateLimitSettingsPublicDto extends Z.class({
 	...settingsFields,

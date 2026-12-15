@@ -33,6 +33,7 @@ requestBody:
               default: global:member
           required:
             - email
+        maxItems: 10000
 responses:
   '201':
     description: Operation successful.
@@ -77,6 +78,7 @@ responses:
                 description: The reason the invite failed for this user. Empty when the invite succeeded.
             required:
               - user
+          maxItems: 10000
   '400':
     $ref: ../../../../shared/spec/responses/badRequest.yml
   '401':

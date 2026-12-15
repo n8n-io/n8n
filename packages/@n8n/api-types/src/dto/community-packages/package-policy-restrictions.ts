@@ -3,6 +3,7 @@ import '../../openapi-extend';
 import { z } from 'zod';
 
 import { packagePolicyRestrictionsFieldDocs } from './community-package-public.openapi';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const restrictedPackageTypeSchema = z.object({
 	type: z.string().openapi(packagePolicyRestrictionsFieldDocs.type),
@@ -13,6 +14,7 @@ export const restrictedPackageTypeSchema = z.object({
 export const packagePolicyRestrictionsSchema = z.object({
 	nodeTypes: z
 		.array(restrictedPackageTypeSchema)
+		.max(ARRAY_MAX_LENGTH)
 		.openapi(packagePolicyRestrictionsFieldDocs.nodeTypes),
 });
 

@@ -10,6 +10,7 @@ import {
 	promotionCommitMessageSchema,
 	promotionSelectedIdsSchema,
 } from './promotion-common.dto';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 /**
  * A Promote always writes the project itself, so a request without workflows, folders and
@@ -43,7 +44,7 @@ export const PROMOTIONS_WORKFLOWS_MOVED_CROSS_PROJECT_CODE =
 
 export const promotionsWorkflowsMovedCrossProjectMetaSchema = z.object({
 	code: z.literal(PROMOTIONS_WORKFLOWS_MOVED_CROSS_PROJECT_CODE),
-	workflowIds: z.array(n8nIdSchema).min(1),
+	workflowIds: z.array(n8nIdSchema).max(ARRAY_MAX_LENGTH).min(1),
 });
 
 export type PromotionsWorkflowsMovedCrossProjectMeta = z.infer<

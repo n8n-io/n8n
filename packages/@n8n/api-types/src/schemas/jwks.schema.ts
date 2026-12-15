@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 const JWK_USES = ['enc', 'sig'] as const;
 
@@ -45,6 +46,6 @@ export type PublicJwk = z.infer<typeof PublicJwkSchema>;
 
 /** JWK Set response (RFC 7517 §5) served by the instance JWKS URI endpoint. */
 export const JwksResponseSchema = z.object({
-	keys: z.array(PublicJwkSchema),
+	keys: z.array(PublicJwkSchema).max(ARRAY_MAX_LENGTH),
 });
 export type JwksResponse = z.infer<typeof JwksResponseSchema>;

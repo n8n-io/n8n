@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { DataTableWriteToolAction } from '../builder-tool-names';
 import type { InstanceAiConfirmationSeverity } from './instance-ai.schema';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 /** Severity of each data table change. A batch card takes the highest severity of its changes. */
 export const DATA_TABLE_CHANGE_SEVERITY = {
@@ -34,18 +35,20 @@ const approvalFilesSchema = {
 
 const valuePreviewSchema = z.object({ column: z.string(), value: z.string().nullable() });
 const rowPreviewSchema = z.object({
-	values: z.array(valuePreviewSchema),
+	values: z.array(valuePreviewSchema).max(ARRAY_MAX_LENGTH),
 	remainingColumns: z.number().int().nonnegative(),
 });
 const filterPreviewSchema = z.object({
 	type: z.enum(['and', 'or']),
-	filters: z.array(
-		z.object({
-			columnName: z.string(),
-			condition: z.enum(['eq', 'neq', 'like', 'ilike', 'gt', 'gte', 'lt', 'lte']),
-			value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
-		}),
-	),
+	filters: z
+		.array(
+			z.object({
+				columnName: z.string(),
+				condition: z.enum(['eq', 'neq', 'like', 'ilike', 'gt', 'gte', 'lt', 'lte']),
+				value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
+			}),
+		)
+		.max(ARRAY_MAX_LENGTH),
 });
 
 const columnTypeSchema = z.enum(['string', 'number', 'boolean', 'date']);
@@ -86,7 +89,7 @@ const renameColumnDetails = z.object({
 const insertRowsDetails = z.object({
 	action: z.literal('insert-rows'),
 	count: z.number().int().nonnegative(),
-	rows: z.array(rowPreviewSchema),
+	rows: z.array(rowPreviewSchema).max(ARRAY_MAX_LENGTH),
 });
 const updateRowsDetails = z.object({
 	action: z.literal('update-rows'),
@@ -113,7 +116,9 @@ const dataTableDetailsVariants = [
 const dataTableChangeDetailsSchema = z.discriminatedUnion('action', [
 	z.object({
 		action: z.literal('create-table'),
-		columns: z.array(z.object({ name: z.string(), columnType: columnTypeSchema })),
+		columns: z
+			.array(z.object({ name: z.string(), columnType: columnTypeSchema }))
+			.max(ARRAY_MAX_LENGTH),
 	}),
 	...dataTableDetailsVariants,
 ]);
@@ -134,6 +139,7 @@ export const instanceAiApprovalDetailsSchema = z.discriminatedUnion('action', [
 					details: dataTableChangeDetailsSchema,
 				}),
 			)
+			.max(ARRAY_MAX_LENGTH)
 			.min(1),
 	}),
 	z.object({ action: z.literal('archive-workflow'), name: z.string(), id: z.string() }),
@@ -182,12 +188,12 @@ export const instanceAiApprovalDetailsSchema = z.discriminatedUnion('action', [
 			.object({
 				level: z.enum(['unproven', 'partial', 'failed', 'no-verdict']),
 				cause: z.string().optional(),
-				unprovenTargets: z.array(z.string()),
-				pendingTriggers: z.array(z.string()),
-				nodesNotReached: z.array(z.string()),
+				unprovenTargets: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+				pendingTriggers: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+				nodesNotReached: z.array(z.string()).max(ARRAY_MAX_LENGTH),
 				plannedNodeCount: z.number(),
-				simulatedNodes: z.array(z.string()),
-				pinnedNodes: z.array(z.string()),
+				simulatedNodes: z.array(z.string()).max(ARRAY_MAX_LENGTH),
+				pinnedNodes: z.array(z.string()).max(ARRAY_MAX_LENGTH),
 			})
 			.optional(),
 	}),

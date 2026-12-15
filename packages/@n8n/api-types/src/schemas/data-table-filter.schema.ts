@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { dataTableColumnNameSchema } from './data-table.schema';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 export const FilterConditionSchema = z.union([
 	z.literal('eq'),
@@ -27,7 +28,7 @@ export const dataTableFilterTypeSchema = z.union([z.literal('and'), z.literal('o
 
 export const dataTableFilterSchema = z.object({
 	type: dataTableFilterTypeSchema.prefault('and'),
-	filters: z.array(dataTableFilterRecordSchema).prefault([]),
+	filters: z.array(dataTableFilterRecordSchema).max(ARRAY_MAX_LENGTH).prefault([]),
 });
 
 export type DataTableFilter = z.infer<typeof dataTableFilterSchema>;

@@ -102,6 +102,7 @@ responses:
                           required:
                             - key
                             - value
+                        maxItems: 10000
                       creatorId:
                         type: string
                         nullable: true
@@ -130,6 +131,7 @@ responses:
                   - value
                   - type
                   - project
+              maxItems: 10000
             nextCursor:
               type: string
               nullable: true

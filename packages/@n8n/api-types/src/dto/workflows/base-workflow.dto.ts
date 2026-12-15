@@ -3,6 +3,7 @@ import type { IPinData, IConnections, INode, IWorkflowSettings } from 'n8n-workf
 import { z } from 'zod';
 
 import { invalidTypeError } from '../../utils/invalid-type-error';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const WORKFLOW_NAME_MAX_LENGTH = 128;
 
@@ -55,6 +56,7 @@ const customTelemetryTagsSchema = z
 	.array(customTelemetryTagSchema, {
 		error: invalidTypeError('Custom span attributes must be an array'),
 	})
+	.max(ARRAY_MAX_LENGTH)
 	.refine(
 		(tags) => {
 			const trimmedKeys = tags.map((tag) => tag.key.trim());
@@ -83,7 +85,7 @@ export const workflowMetaSchema = z.record(z.string(), z.unknown()).nullable();
 const workflowGroupSchema = z.object({
 	id: z.string().min(1),
 	name: z.string().min(1),
-	nodeIds: z.array(z.string().min(1)),
+	nodeIds: z.array(z.string().min(1)).max(ARRAY_MAX_LENGTH),
 	description: z
 		.string()
 		.max(GROUP_DESCRIPTION_MAX_LENGTH, {
@@ -92,7 +94,7 @@ const workflowGroupSchema = z.object({
 		.optional(),
 });
 
-export const workflowNodeGroupsSchema = z.array(workflowGroupSchema);
+export const workflowNodeGroupsSchema = z.array(workflowGroupSchema).max(ARRAY_MAX_LENGTH);
 
 /**
  * Base workflow shape containing fields shared between Create and Update DTOs.
@@ -125,7 +127,10 @@ export const baseWorkflowShape = {
 	// Tags
 	tags: z
 		// Accept either array of tag IDs (strings) or array of tag objects ({ id, name }) for backwards compatibility
-		.union([z.array(z.string()), z.array(z.object({ id: z.string(), name: z.string() }))])
+		.union([
+			z.array(z.string()).max(ARRAY_MAX_LENGTH),
+			z.array(z.object({ id: z.string(), name: z.string() })).max(ARRAY_MAX_LENGTH),
+		])
 		.transform((val): string[] => {
 			// If array of objects, extract just the ids
 			if (val.length > 0 && typeof val[0] === 'object' && 'id' in val[0]) {

@@ -90,9 +90,11 @@ properties:
               - id
               - name
           minItems: 1
+          maxItems: 10000
       required:
         - project
         - workflows
+    maxItems: 10000
     description: Workflows that use the dependency. Empty only for a selected credential that no workflow uses.
 required:
   - kind

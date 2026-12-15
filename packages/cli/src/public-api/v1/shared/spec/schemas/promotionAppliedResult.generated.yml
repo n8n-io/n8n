@@ -218,10 +218,12 @@ properties:
     type: array
     items:
       $ref: promotionApplyWarning.generated.yml
+    maxItems: 10000
   missingDependencies:
     type: array
     items:
       $ref: promotionMissingDependency.generated.yml
+    maxItems: 10000
     description: The confirmed missing dependencies. They are still missing on this instance.
 required:
   - environmentId

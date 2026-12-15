@@ -29,10 +29,12 @@ responses:
               type: array
               items:
                 $ref: ../../../../shared/spec/schemas/promotionMissingDependency.generated.yml
+              maxItems: 10000
             warnings:
               type: array
               items:
                 $ref: ../../../../shared/spec/schemas/promotionDependencyWarning.generated.yml
+              maxItems: 10000
             revision:
               type: string
               description: A hash of the two lists. It changes when one of them changes.

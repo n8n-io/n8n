@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Z } from '../zod-class';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 // `concurrency` is the optional number of evaluation test cases to run in
 // parallel for a single test run. Clamped 1–10 here as a hard upper bound;
@@ -22,7 +23,7 @@ const startTestRunPayloadShape = {
 	// Each TestCaseExecution.runIndex will equal the original dataset index so
 	// the frontend can map results back correctly. Omitting or passing an
 	// empty array runs all rows (unchanged behaviour).
-	rowIndices: z.array(z.number().int().min(0)).optional(),
+	rowIndices: z.array(z.number().int().min(0)).max(ARRAY_MAX_LENGTH).optional(),
 };
 
 export const startTestRunPayloadSchema = z.object(startTestRunPayloadShape);

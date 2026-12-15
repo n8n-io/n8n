@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Z } from '../zod-class';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 /**
  * AI insights for an evaluation collection — winner, regressions, and a
@@ -57,7 +58,7 @@ const suggestedNextSchema = z
 export const aiInsightsPayloadSchema = z
 	.object({
 		winner: winnerSchema,
-		regressions: z.array(regressionSchema),
+		regressions: z.array(regressionSchema).max(ARRAY_MAX_LENGTH),
 		suggestedNext: suggestedNextSchema,
 	})
 	.strict();

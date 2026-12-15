@@ -17,11 +17,13 @@ properties:
     type: array
     items:
       type: string
+    maxItems: 10000
     description: The unique variable names the import would create.
   usedBy:
     type: array
     items:
       $ref: packageRequirementConsumer.generated.yml
+    maxItems: 10000
     description: Package consumers that reference any of the listed variables.
 required:
   - type

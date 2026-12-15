@@ -319,6 +319,7 @@ properties:
         - name
         - createdAt
         - updatedAt
+    maxItems: 10000
   shared:
     type: array
     items:
@@ -380,6 +381,7 @@ properties:
                 required:
                   - key
                   - value
+              maxItems: 10000
             creatorId:
               type: string
               nullable: true
@@ -415,6 +417,7 @@ properties:
         - project
         - createdAt
         - updatedAt
+    maxItems: 10000
   activeVersion:
     type: object
     nullable: true
@@ -583,6 +586,7 @@ properties:
             - event
             - userId
             - createdAt
+        maxItems: 10000
     required:
       - versionId
       - workflowId

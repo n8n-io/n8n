@@ -29,6 +29,7 @@ import {
 import { nullableObjectGuardSchema } from '../../schemas/object-guard.schema';
 import { projectTypeSchema, type ProjectIcon } from '../../schemas/project.schema';
 import { Z } from '../../zod-class';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 /** `personal` is accepted next to a real id, so this cannot reuse `projectIdParamSchema`. */
 export const folderProjectIdParamSchema = z.string().openapi(folderProjectIdParamDocs);
@@ -61,10 +62,10 @@ export const folderPublicSchema = z.object({
 	updatedAt: isoDateTime().optional().openapi(folderFieldDocs.updatedAt),
 	homeProject: folderProjectPublicSchema.optional(),
 	parentFolder: folderParentPublicSchema.nullable().optional(),
-	tags: z.array(folderTagPublicSchema).optional(),
+	tags: z.array(folderTagPublicSchema).max(ARRAY_MAX_LENGTH).optional(),
 	workflowCount: z.number().optional().openapi(folderFieldDocs.workflowCount),
 	subFolderCount: z.number().optional().openapi(folderFieldDocs.subFolderCount),
-	path: z.array(z.string()).optional().openapi(folderFieldDocs.path),
+	path: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional().openapi(folderFieldDocs.path),
 });
 
 export type FolderPublic = z.infer<typeof folderPublicSchema>;
@@ -73,7 +74,7 @@ export class FolderPublicDto extends Z.class(folderPublicSchema.shape) {}
 
 export class FolderListPublicDto extends Z.class({
 	count: z.number().int().openapi(folderListFieldDocs.count),
-	data: z.array(folderPublicSchema),
+	data: z.array(folderPublicSchema).max(ARRAY_MAX_LENGTH),
 }) {}
 
 export class ListFoldersQueryPublicDto extends Z.class(

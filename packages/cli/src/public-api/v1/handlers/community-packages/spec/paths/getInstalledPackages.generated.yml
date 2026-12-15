@@ -41,6 +41,7 @@ responses:
                     latestVersion:
                       type: number
                   additionalProperties: {}
+                maxItems: 10000
                 description: Nodes included in this package
               createdAt:
                 type: string
@@ -60,6 +61,7 @@ responses:
               - installedNodes
               - createdAt
               - updatedAt
+          maxItems: 10000
   '400':
     $ref: ../../../../shared/spec/responses/badRequest.yml
   '401':

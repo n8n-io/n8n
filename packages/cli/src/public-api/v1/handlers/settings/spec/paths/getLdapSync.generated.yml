@@ -81,6 +81,7 @@ responses:
                   - error
                 description: LDAP synchronization history record.
                 additionalProperties: false
+              maxItems: 10000
             nextCursor:
               type: string
               nullable: true

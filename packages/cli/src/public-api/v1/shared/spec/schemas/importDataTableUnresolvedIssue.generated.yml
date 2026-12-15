@@ -26,6 +26,7 @@ properties:
     type: array
     items:
       type: string
+    maxItems: 10000
     description: 'For `schema-incompatible`: package columns absent from the target table.'
   typeMismatches:
     type: array
@@ -42,11 +43,13 @@ properties:
         - column
         - expectedType
         - actualType
+    maxItems: 10000
     description: 'For `schema-incompatible`: package columns whose target type differs.'
   extraColumns:
     type: array
     items:
       type: string
+    maxItems: 10000
     description: 'For `schema-incompatible` under the `fail` policy: target columns not in the package schema.'
   overwriteChanges:
     type: array
@@ -69,6 +72,7 @@ properties:
           rename-table: importDataTableRenameTableOperation.generated.yml
       description: A single change `dataTableSchemaConflictPolicy=overwrite` would make (or made) to a matched target table's schema. `destructive` operations remove the values in a column.
       type: object
+    maxItems: 10000
     description: 'For `schema-incompatible`: the changes `overwrite` would make to the target table.'
   missingScope:
     type: string
@@ -97,6 +101,7 @@ properties:
     type: array
     items:
       $ref: packageRequirementConsumer.generated.yml
+    maxItems: 10000
 required:
   - type
   - kind

@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { Z } from '../../zod-class';
 import { folderResourceTypeSchema } from '../../schemas/folder.schema';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 export const VALID_SELECT_FIELDS = [
 	'id',
@@ -35,7 +36,7 @@ export const filterSchema = z
 	.object({
 		parentFolderId: z.string().optional(),
 		name: z.string().optional(),
-		tags: z.array(z.string()).optional(),
+		tags: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional(),
 		excludeFolderIdAndDescendants: z.string().optional(),
 	})
 	.strict();
@@ -90,7 +91,7 @@ export const takeValidator = z
 	});
 
 // Select parameter validation
-const selectFieldsValidator = z.array(z.enum(VALID_SELECT_FIELDS));
+const selectFieldsValidator = z.array(z.enum(VALID_SELECT_FIELDS)).max(ARRAY_MAX_LENGTH);
 export const selectValidator = z
 	.string()
 	.optional()

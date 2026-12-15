@@ -47,6 +47,7 @@ responses:
                     type: array
                     items:
                       type: string
+                    maxItems: 10000
                   createdAt:
                     type: string
                     format: date-time
@@ -69,6 +70,7 @@ responses:
                   - createdAt
                   - updatedAt
                   - licensed
+              maxItems: 10000
             project:
               type: array
               items:
@@ -91,6 +93,7 @@ responses:
                     type: array
                     items:
                       type: string
+                    maxItems: 10000
                   createdAt:
                     type: string
                     format: date-time
@@ -113,6 +116,7 @@ responses:
                   - createdAt
                   - updatedAt
                   - licensed
+              maxItems: 10000
           required:
             - global
             - project

@@ -341,6 +341,7 @@ responses:
                   - name
                   - createdAt
                   - updatedAt
+              maxItems: 10000
             shared:
               type: array
               items:
@@ -402,6 +403,7 @@ responses:
                           required:
                             - key
                             - value
+                        maxItems: 10000
                       creatorId:
                         type: string
                         nullable: true
@@ -437,6 +439,7 @@ responses:
                   - project
                   - createdAt
                   - updatedAt
+              maxItems: 10000
             activeVersion:
               type: object
               nullable: true
@@ -605,6 +608,7 @@ responses:
                       - event
                       - userId
                       - createdAt
+                  maxItems: 10000
               required:
                 - versionId
                 - workflowId

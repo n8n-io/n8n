@@ -42,6 +42,7 @@ responses:
                   type: array
                   items:
                     type: string
+                  maxItems: 10000
                   description: The API key's active scopes
                 resources:
                   type: object
@@ -52,6 +53,7 @@ responses:
                         type: array
                         items:
                           type: string
+                        maxItems: 10000
                       endpoints:
                         type: array
                         items:
@@ -70,6 +72,7 @@ responses:
                             - method
                             - path
                             - operationId
+                        maxItems: 10000
                     required:
                       - operations
                       - endpoints
@@ -84,6 +87,7 @@ responses:
                         type: array
                         items:
                           type: string
+                        maxItems: 10000
                     required:
                       - description
                       - values

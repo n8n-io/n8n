@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const SamlLoginBindingSchema = z.enum(['redirect', 'post']);
 
@@ -39,7 +40,7 @@ export class SamlPreferencesAttributeMapping extends Z.class({
 	/** SAML attribute mapped to the n8n instance role. */
 	n8nInstanceRole: z.string().optional(),
 	/** Each element in the array is formatted like "<projectId>:<role>" */
-	n8nProjectRoles: z.array(z.string()).optional(),
+	n8nProjectRoles: z.array(z.string()).max(ARRAY_MAX_LENGTH).optional(),
 }) {}
 
 export class SamlPreferences extends Z.class({
@@ -95,7 +96,7 @@ export class UpdateSamlConfigurationDto extends Z.class({
 		userPrincipalName: z.string(),
 		emailVerified: z.string(),
 		n8nInstanceRole: z.string(),
-		n8nProjectRoles: z.array(z.string()),
+		n8nProjectRoles: z.array(z.string()).max(ARRAY_MAX_LENGTH),
 	}),
 	metadata: z.string(),
 	metadataUrl: z.string(),

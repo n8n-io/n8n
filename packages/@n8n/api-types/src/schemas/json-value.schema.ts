@@ -1,5 +1,6 @@
 import type { JsonValue } from 'n8n-workflow';
 import { z } from 'zod';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 /**
  * A recursive JSON value: primitives, arrays of JSON values, and string-keyed
@@ -17,6 +18,6 @@ export const jsonValueSchema = z.lazy(
 			z.boolean(),
 			z.null(),
 			z.record(z.string(), jsonValueSchema),
-			z.array(jsonValueSchema),
+			z.array(jsonValueSchema).max(ARRAY_MAX_LENGTH),
 		]),
 );
