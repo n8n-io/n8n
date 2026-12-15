@@ -890,28 +890,6 @@ export class AgentChatMessageDto extends Z.class(agentChatMessageShape) {
 }
 
 /**
-<<<<<<< HEAD
-=======
- * A message in the agent preview chat, the only surface with test runs. Same as
- * {@link AgentChatMessageDto}, but `mode` can be `test`. Validate via `parse`/`safeParse`,
- * for the same reason as `AgentChatMessageDto`.
- */
-export class AgentPreviewChatMessageDto extends Z.class(agentPreviewChatMessageShape) {
-	constructor(data: z.infer<typeof agentPreviewChatMessageSchema>) {
-		super(agentPreviewChatMessageSchema.parse(data));
-	}
-
-	static override safeParse(data: unknown, params?: DtoParseParams) {
-		return agentPreviewChatMessageSchema.safeParse(data, params);
-	}
-
-	static override parse(data: unknown) {
-		return agentPreviewChatMessageSchema.parse(data);
-	}
-}
-
-/**
->>>>>>> 0e0b5244e (fix(core): Stop parsing request input at the first type error (#47646))
  * The chat message of a system agent. Same as {@link AgentChatMessageDto},
  * but the session ID must be a lowercase UUID and the message has a maximum
  * length. Validate via `parse`/`safeParse`, for the same reason as
