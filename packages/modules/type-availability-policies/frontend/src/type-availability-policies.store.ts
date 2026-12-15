@@ -117,6 +117,10 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 				if (request !== latestRequest) return;
 
 				console.error('Failed to fetch available types for project', projectId, error);
+				// A failed refetch keeps the last answer, so a network error does not unlock known
+				// restrictions.
+				if (projectId === loadedProjectId.value) return;
+
 				restrictedNodeTypes.value = new Map();
 				restrictedCredentialTypes.value = new Map();
 				policyProject.value = null;

@@ -16,8 +16,10 @@ shell. It holds the answer for one project at a time, loaded from
 `/projects/:projectId/available-types` and `/projects/:projectId/available-credential-types`.
 The shell calls `reload()` after a community node install, because the server answers only for
 the node types it has loaded. When the module is off, either request fails, a request is in
-flight for a different project, or nothing has loaded yet, every lookup reports "available". The
-backend checks are the real gate, so the frontend never blocks on a missing answer.
+flight for a different project, or nothing has loaded yet, every lookup reports "available". A
+failed reload of the project that is already loaded keeps the last answer, so a network error does
+not unlock known restrictions. The backend checks are the real gate, so the frontend never blocks
+on a missing answer.
 
 A surface that lists, adds or configures node or credential types starts with
 `useTypeAvailability(projectId)`. It loads the project and returns `nodeTypeRestriction(type)` and
@@ -111,7 +113,10 @@ and on a cold tree turbo builds them first.
 `useNodeTypeRestriction(type)` turns the store answer into `isRestricted` and `restrictionScope`
 for one node type. `isNodeTypeRestricted(type)` is the plain predicate for a list of nodes. Both
 answer for the project the store holds. The shell reads restriction through these or through
-`useTypeAvailability`, and never through the store directly.
+`useTypeAvailability`, and never through the store directly. The NDV passes
+`useNodeTypeRestriction(type, { refresh: true })`, which reloads the project each time a node opens,
+unless a load is already in flight. The panel and the contact dialog then show the current answer
+after a policy change elsewhere.
 
 Pick the UX by what the surface does with the type:
 

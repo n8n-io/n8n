@@ -21,6 +21,7 @@ import {
 	defaultNodeDescriptions,
 	mockNodeTypeDescription,
 } from '@/__tests__/mocks';
+import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 import { computed, shallowRef } from 'vue';
 import { WorkflowDocumentStoreKey, WorkflowIdKey } from '@/app/constants/injectionKeys';
@@ -370,6 +371,17 @@ describe('NodeDetailsView', () => {
 			workflowId = store.workflow.id;
 			workflowDocumentStoreRef = store.workflowDocumentStoreRef;
 			mockRestrictedNodeTypes({ [SET_NODE_TYPE]: 'instance' });
+		});
+
+		test('reloads the policies when a node opens', async () => {
+			const reload = vi
+				.spyOn(useTypeAvailabilityPoliciesStore(), 'reload')
+				.mockResolvedValue(undefined);
+
+			const { getByTestId } = renderComponent({ activeNodeName: 'Set', stubs });
+
+			await waitFor(() => expect(getByTestId('ndv')).toBeInTheDocument());
+			expect(reload).toHaveBeenCalledTimes(1);
 		});
 
 		test('makes the output panel read-only', async () => {

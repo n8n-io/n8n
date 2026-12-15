@@ -75,7 +75,7 @@ const ndvStore = injectNDVStore();
 const externalHooks = useExternalHooks();
 const nodeHelpers = useNodeHelpers();
 const activeNode = computed(() => ndvStore.value.activeNode);
-const { isRestricted } = useNodeTypeRestriction(() => activeNode.value?.type);
+const { isRestricted } = useNodeTypeRestriction(() => activeNode.value?.type, { refresh: true });
 const pinnedData = usePinnedData(activeNode);
 
 // The AI Agent node's NDV data facade (referenced summary + inline editing).

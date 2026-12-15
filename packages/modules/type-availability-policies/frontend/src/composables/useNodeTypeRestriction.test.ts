@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ref } from 'vue';
+import { nextTick, ref } from 'vue';
 
 import {
 	describeAgentToolRestriction,
@@ -287,6 +287,54 @@ describe('useNodeTypeRestriction', () => {
 		const { restriction } = useNodeTypeRestriction(ref('n8n-nodes-base.slack'));
 
 		expect(restriction.value?.optInAvailable).toBe(true);
+	});
+
+	describe('refresh', () => {
+		function spyOnReload() {
+			return vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue(undefined);
+		}
+
+		it('reloads the policies each time a node type appears after none', async () => {
+			const reload = spyOnReload();
+			const nodeType = ref<string | null>(null);
+
+			useNodeTypeRestriction(nodeType, { refresh: true });
+			expect(reload).not.toHaveBeenCalled();
+
+			nodeType.value = 'n8n-nodes-base.slack';
+			await nextTick();
+			expect(reload).toHaveBeenCalledTimes(1);
+
+			nodeType.value = 'n8n-nodes-base.set';
+			await nextTick();
+			expect(reload).toHaveBeenCalledTimes(1);
+
+			nodeType.value = null;
+			await nextTick();
+			nodeType.value = 'n8n-nodes-base.slack';
+			await nextTick();
+			expect(reload).toHaveBeenCalledTimes(2);
+		});
+
+		it('does not replace a load that is still in flight', () => {
+			const reload = spyOnReload();
+			useTypeAvailabilityPoliciesStore().isLoading = true;
+
+			useNodeTypeRestriction(ref('n8n-nodes-base.slack'), { refresh: true });
+
+			expect(reload).not.toHaveBeenCalled();
+		});
+
+		it('does not reload without refresh', async () => {
+			const reload = spyOnReload();
+			const nodeType = ref<string | null>(null);
+
+			useNodeTypeRestriction(nodeType);
+			nodeType.value = 'n8n-nodes-base.slack';
+			await nextTick();
+
+			expect(reload).not.toHaveBeenCalled();
+		});
 	});
 });
 

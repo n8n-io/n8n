@@ -129,7 +129,7 @@ const description = computed(() =>
 
 watch(
 	open,
-	async (isOpen) => {
+	(isOpen) => {
 		if (!isOpen) return;
 		telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_CONTACT_ADMIN_DIALOG, {
 			kind: TELEMETRY_POLICY_KIND[kind],
@@ -137,7 +137,21 @@ watch(
 			source: telemetrySource,
 			restricted_type_count: typeNames.value.length,
 		});
-		if (audience === 'project') return;
+	},
+	{ immediate: true },
+);
+
+// The audience can change while the dialog is open, for example when a policy reload ends. So the
+// lookup also starts when the audience changes to instance, and a lookup in flight stops counting
+// when the audience changes back to project or the dialog closes.
+watch(
+	() => open.value && audience !== 'project',
+	async (needsInstanceAdmins) => {
+		if (!needsInstanceAdmins) {
+			lookupId++;
+			isLoading.value = false;
+			return;
+		}
 
 		// A reopen can start a second lookup before the first resolves; only the latest one ends loading.
 		const id = ++lookupId;
