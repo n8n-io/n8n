@@ -1,4 +1,8 @@
-import type { AiGatewayModelPrice, AiGatewayModelPricesResponse } from '@n8n/api-types';
+import type {
+	AiGatewayModelPrice,
+	AiGatewayModelPricesResponse,
+	AiModelPriceProvider,
+} from '@n8n/api-types';
 import type { INodeCredentialsDetails, INodeParameters } from 'n8n-workflow';
 
 /**
@@ -55,7 +59,7 @@ export const SUGGESTED_MODELS: SuggestedModel[] = [
 ];
 
 /** Chat model nodes whose model has a list price in models.dev, by their catalog provider. */
-const CATALOG_PROVIDER_BY_NODE_TYPE: Record<string, string> = {
+const CATALOG_PROVIDER_BY_NODE_TYPE: Record<string, AiModelPriceProvider> = {
 	'@n8n/n8n-nodes-langchain.lmChatOpenAi': 'openai',
 	'@n8n/n8n-nodes-langchain.lmChatAnthropic': 'anthropic',
 	'@n8n/n8n-nodes-langchain.lmChatGoogleGemini': 'google',

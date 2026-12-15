@@ -2,11 +2,37 @@ import { z } from 'zod';
 
 import { Z } from '../../zod-class';
 
-/** A model id in models.dev format: `<provider>/<model>`, for example `openai/gpt-4.1-mini`. */
+/**
+ * The models.dev providers whose list prices n8n compares with Gateway credits prices.
+ * n8n keeps only the prices of these providers in memory.
+ */
+export const AI_MODEL_PRICE_PROVIDERS = [
+	'openai',
+	'anthropic',
+	'google',
+	'mistral',
+	'deepseek',
+	'xai',
+	'groq',
+	'openrouter',
+] as const;
+
+export type AiModelPriceProvider = (typeof AI_MODEL_PRICE_PROVIDERS)[number];
+
+const priceProviders: ReadonlySet<string> = new Set(AI_MODEL_PRICE_PROVIDERS);
+
+export function isAiModelPriceProvider(value: string): value is AiModelPriceProvider {
+	return priceProviders.has(value);
+}
+
+/** A model id in models.dev format: `<provider>/<model>`, for example `openai/gpt-5.5`. */
 const catalogModelIdSchema = z
 	.string()
 	.regex(/^[a-z0-9-]+\/[A-Za-z0-9._:/-]+$/)
-	.max(200);
+	.max(200)
+	.refine((id) => isAiModelPriceProvider(id.slice(0, id.indexOf('/'))), {
+		message: 'Unsupported provider',
+	});
 
 export class AiGatewayModelPricesQueryDto extends Z.class({
 	/** Comma-separated model ids, at most 20. */

@@ -62,6 +62,9 @@ export {
 export { AiGatewayUsageQueryDto } from './ai/ai-gateway-usage-response.dto';
 export {
 	AiGatewayModelPricesQueryDto,
+	AI_MODEL_PRICE_PROVIDERS,
+	isAiModelPriceProvider,
+	type AiModelPriceProvider,
 	type AiGatewayModelPrice,
 	type AiGatewayModelPricesResponse,
 } from './ai/ai-gateway-model-prices.dto';

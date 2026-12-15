@@ -40,12 +40,20 @@ describe('AiModelPricesService', () => {
 	it('returns the price of each model, also deprecated ones, and null when it is not known', async () => {
 		respondWith(catalog);
 
-		const prices = await service.getPrices(['openai/gpt-4.1', 'openai/gpt-image-2', 'acme/x']);
+		const prices = await service.getPrices(['openai/gpt-4.1', 'openai/gpt-image-2', 'openai/x']);
 
 		expect(prices).toEqual({
 			'openai/gpt-4.1': { input: 2, output: 8 },
 			'openai/gpt-image-2': null,
-			'acme/x': null,
+			'openai/x': null,
+		});
+	});
+
+	it('keeps only the prices of the compared providers', async () => {
+		respondWith(catalog);
+
+		expect(await service.getPrices(['moonshotai/kimi-k2.6'])).toEqual({
+			'moonshotai/kimi-k2.6': null,
 		});
 	});
 
@@ -54,7 +62,7 @@ describe('AiModelPricesService', () => {
 
 		await Promise.all([
 			service.getPrices(['openai/gpt-4.1']),
-			service.getPrices(['moonshotai/kimi-k2.6']),
+			service.getPrices(['openai/gpt-image-2']),
 		]);
 		await service.getPrices(['openai/gpt-4.1']);
 

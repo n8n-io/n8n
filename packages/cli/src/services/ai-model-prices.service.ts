@@ -1,4 +1,8 @@
-import type { AiGatewayModelPrice, AiGatewayModelPricesResponse } from '@n8n/api-types';
+import {
+	isAiModelPriceProvider,
+	type AiGatewayModelPrice,
+	type AiGatewayModelPricesResponse,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import { Service } from '@n8n/di';
@@ -16,7 +20,8 @@ const FETCH_TIMEOUT_MS = 30 * 1000;
  * This reads the raw catalog and not the `@n8n/agents` catalog, because that one
  * removes deprecated models, and many workflows still use them.
  *
- * The catalog is large, so n8n keeps only the prices and refreshes them once a day.
+ * The catalog is large (about 7 MB), so n8n keeps only the prices of the providers
+ * in `AI_MODEL_PRICE_PROVIDERS`, and refreshes them once a day.
  */
 @Service()
 export class AiModelPricesService {
@@ -81,12 +86,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Keeps the input and output price of each model, by `provider/model` id. */
+/** Keeps the input and output price of each model of a compared provider, by `provider/model` id. */
 function toPriceMap(catalog: unknown): Map<string, AiGatewayModelPrice> {
 	const prices = new Map<string, AiGatewayModelPrice>();
 	if (!isRecord(catalog)) return prices;
 	for (const [provider, info] of Object.entries(catalog)) {
-		if (!isRecord(info) || !isRecord(info.models)) continue;
+		if (!isAiModelPriceProvider(provider) || !isRecord(info) || !isRecord(info.models)) continue;
 		for (const [model, details] of Object.entries(info.models)) {
 			const cost = isRecord(details) ? details.cost : undefined;
 			if (!isRecord(cost)) continue;
