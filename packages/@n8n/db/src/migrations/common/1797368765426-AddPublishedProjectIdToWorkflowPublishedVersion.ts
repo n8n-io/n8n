@@ -3,7 +3,7 @@ import type { MigrationContext, ReversibleMigration } from '../migration-types';
 const TABLE = 'workflow_published_version';
 const COLUMN = 'publishedProjectId';
 
-export class AddPublishedProjectIdToWorkflowPublishedVersion1797338228000
+export class AddPublishedProjectIdToWorkflowPublishedVersion1797368765426
 	implements ReversibleMigration
 {
 	/** A raw ADD COLUMN, because a SQLite table rebuild makes the stale CASCADE foreign keys win over the RESTRICT ones. */
