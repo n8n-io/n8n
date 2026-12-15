@@ -70,9 +70,11 @@ const fieldOf = (property: INodeProperties, place: Place): Field => ({
 	shownWhen: shownWhenOf(property),
 });
 
-const isHiddenBefore = ({ shownWhen }: Field, before: Operation) =>
+const knownValues = (name: string, base: Operation) => base.fields.get(name)?.values ?? [];
+
+const isHiddenBefore = ({ shownWhen }: Field, base: Operation) =>
 	Object.entries(shownWhen).some(([name, values]) => {
-		const known = before.fields.get(name)?.values ?? [];
+		const known = knownValues(name, base);
 		return (
 			values !== undefined && known.length > 0 && values.every((value) => !known.includes(value))
 		);
@@ -129,7 +131,26 @@ function contractOf(properties: INodeProperties[]): Contract {
 	};
 }
 
-function fieldBreaks(operationId: string, name: string, before: Field, after?: Field): string[] {
+const listValues = (values: unknown[]) => values.map((value) => JSON.stringify(value)).join(', ');
+
+function shownChanges(field: string, before: Field, after: Field, base: Operation): string[] {
+	const selectors = new Set([...Object.keys(before.shownWhen), ...Object.keys(after.shownWhen)]);
+	return [...selectors].flatMap((selector) => {
+		const known = knownValues(selector, base);
+		const wasShown = before.shownWhen[selector] ?? known;
+		const isShown = after.shownWhen[selector] ?? known;
+		const added = isShown.filter((value) => known.includes(value) && !wasShown.includes(value));
+		const removed = wasShown.filter((value) => known.includes(value) && !isShown.includes(value));
+		return [
+			...(added.length > 0 ? [`${field} is now shown for ${selector} ${listValues(added)}.`] : []),
+			...(removed.length > 0
+				? [`${field} is no longer shown for ${selector} ${listValues(removed)}.`]
+				: []),
+		];
+	});
+}
+
+function fieldBreaks(base: Operation, name: string, before: Field, after?: Field): string[] {
 	const field = `the field "${name}"`;
 	if (after === undefined) return [`${field} is gone.`];
 	if (before.place !== after.place) {
@@ -141,8 +162,11 @@ function fieldBreaks(operationId: string, name: string, before: Field, after?: F
 	const breaks: string[] = [];
 	if (before.place === 'the top level' && !isDeepStrictEqual(before.default, after.default)) {
 		breaks.push(
-			`${field} changed its default from ${JSON.stringify(before.default)} to ${JSON.stringify(after.default)}. To keep the old default, set ${operationId}.fields.${name}.default in overrides.ts. For a field from "*", copy the whole field there.`,
+			`${field} changed its default from ${JSON.stringify(before.default)} to ${JSON.stringify(after.default)}. To keep the old default, set ${base.operationId}.fields.${name}.default in overrides.ts. For a field from "*", copy the whole field there.`,
 		);
+	}
+	if (before.place === 'the top level') {
+		breaks.push(...shownChanges(field, before, after, base));
 	}
 	const lost = before.values.filter((value) => !after.values.includes(value));
 	if (lost.length > 0) {
@@ -159,7 +183,7 @@ function operationBreaks(before: Operation, after?: Operation): string[] {
 		? []
 		: ['the response format changed.'];
 	for (const [name, field] of before.fields) {
-		breaks.push(...fieldBreaks(before.operationId, name, field, after.fields.get(name)));
+		breaks.push(...fieldBreaks(before, name, field, after.fields.get(name)));
 	}
 	for (const [name, field] of after.fields) {
 		if (

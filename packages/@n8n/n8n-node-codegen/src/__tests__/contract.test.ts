@@ -180,6 +180,45 @@ describe('findBreakingChanges', () => {
 			expected: ['workflow / createDestination: the field "apiKey" is new at the top level.'],
 		},
 		{
+			when: 'a field of a variant becomes shown for an existing variant',
+			base: [
+				createDestination(
+					['webhook', 'sentry', 'datadog'],
+					[url, dsn, variantField('apiKey', ['datadog'])],
+				),
+			],
+			current: [
+				createDestination(
+					['webhook', 'sentry', 'datadog'],
+					[url, dsn, variantField('apiKey', ['sentry', 'datadog'])],
+				),
+			],
+			expected: [
+				'workflow / createDestination: the field "apiKey" is now shown for type "sentry".',
+			],
+		},
+		{
+			when: 'a field of a variant becomes shown for all variants',
+			base: [createDestination(['webhook', 'sentry'], [url, dsn])],
+			current: [
+				createDestination(
+					['webhook', 'sentry'],
+					[parameter('url', { location: 'body', required: true }), dsn],
+				),
+			],
+			expected: ['workflow / createDestination: the field "url" is now shown for type "sentry".'],
+		},
+		{
+			when: 'a field is no longer shown for an existing variant',
+			base: [
+				createDestination(['webhook', 'sentry'], [variantField('url', ['webhook', 'sentry'])]),
+			],
+			current: [createDestination(['webhook', 'sentry'], [url])],
+			expected: [
+				'workflow / createDestination: the field "url" is no longer shown for type "sentry".',
+			],
+		},
+		{
 			when: 'default: true moves to another operation',
 			base: [asDefault(getWorkflow()), row('getWorkflows')],
 			current: [getWorkflow(), asDefault(row('getWorkflows'))],
@@ -257,6 +296,16 @@ describe('findBreakingChanges', () => {
 				createDestination(
 					['webhook', 'sentry', 'datadog'],
 					[url, dsn, variantField('apiKey', ['datadog'])],
+				),
+			],
+		},
+		{
+			when: 'a field of a variant becomes shown for a new variant',
+			base: [createDestination(['webhook', 'sentry'], [url, dsn])],
+			current: [
+				createDestination(
+					['webhook', 'sentry', 'datadog'],
+					[variantField('url', ['webhook', 'datadog']), dsn],
 				),
 			],
 		},
