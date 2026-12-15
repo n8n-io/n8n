@@ -7,7 +7,7 @@ const table = 'knowledge_mcp_server_file';
  * AI clients. A project delete removes the rows through the cascade. The code
  * that deletes a server, a project or a user deletes the stored content.
  */
-export class CreateKnowledgeMcpServerFileTable1797003766353 implements ReversibleMigration {
+export class CreateKnowledgeMcpServerFileTable1797374097141 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, column } }: MigrationContext) {
 		await createTable(table)
 			.withColumns(
