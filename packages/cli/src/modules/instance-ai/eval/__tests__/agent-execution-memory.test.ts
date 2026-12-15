@@ -123,6 +123,7 @@ describe('EvalAgentExecutionService with memory', () => {
 			agent: {
 				generate,
 				approve,
+				on: vi.fn(),
 				close,
 				waitForBackgroundTasks,
 				memoryTaskObserver: (
@@ -228,6 +229,33 @@ describe('EvalAgentExecutionService with memory', () => {
 			runId: 'run-1',
 			persistence: { threadId: THREAD_A, resourceId: 'user-a' },
 		});
+	});
+
+	it('ends the turn timing before the background memory tasks settle', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		const start = Date.parse('2026-12-15T10:00:00.000Z');
+		vi.setSystemTime(start);
+		generate.mockImplementationOnce(async () => {
+			vi.setSystemTime(start + 800);
+			return reply('Noted.');
+		});
+		waitForBackgroundTasks.mockImplementation(async () => {
+			vi.setSystemTime(start + 9_000);
+		});
+
+		try {
+			const result = await buildService().executeWithLlmMock('agent-1', user, {
+				...turn(THREAD_A, 'user-a', 'Hi'),
+				awaitMemory: true,
+			});
+
+			expect(waitForBackgroundTasks).toHaveBeenCalled();
+			expect(result.turnTimings).toEqual([
+				expect.objectContaining({ startedAt: '2026-12-15T10:00:00.000Z', endMs: 800 }),
+			]);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('responds only after the background memory tasks of the turn settle with awaitMemory', async () => {

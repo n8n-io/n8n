@@ -138,7 +138,7 @@ describe('EvalAgentExecutionService background sub-agent jobs', () => {
 		agentEvaluation.runEvalWake.mockImplementation(async (_threadId, run) => await run());
 		generate = vi.fn();
 		buildRuntime.mockImplementation(async () => ({
-			agent: { generate, close: vi.fn() },
+			agent: { generate, on: vi.fn(), close: vi.fn() },
 			runOptions: <T>(options: T) => options,
 		}));
 	});
@@ -283,6 +283,41 @@ describe('EvalAgentExecutionService background sub-agent jobs', () => {
 		const result = await buildService().executeWithLlmMock('agent-1', user, singleShot);
 
 		expect(result.usage).toEqual({ inputTokens: 400, outputTokens: 40 });
+	});
+
+	it('times the turn and its wakes as one turn, from its start to the end of the last wake', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		const start = Date.parse('2026-12-15T10:00:00.000Z');
+		vi.setSystemTime(start);
+		agentEvaluation.evalBackgroundJobs
+			.mockImplementationOnce(async () => {
+				vi.setSystemTime(start + 5_000);
+				return SETTLED;
+			})
+			.mockResolvedValueOnce(NO_JOBS);
+		generate
+			.mockImplementationOnce(async () => {
+				vi.setSystemTime(start + 1_000);
+				return { ...delegated, usage: { promptTokens: 100, completionTokens: 10, cost: 0.1 } };
+			})
+			.mockImplementationOnce(async () => {
+				vi.setSystemTime(start + 7_000);
+				return { ...reported, usage: { promptTokens: 300, completionTokens: 30, cost: 0.2 } };
+			});
+
+		try {
+			const result = await buildService().executeWithLlmMock('agent-1', user, singleShot);
+
+			expect(result.turnTimings).toEqual([
+				{
+					startedAt: '2026-12-15T10:00:00.000Z',
+					endMs: 7_000,
+					usage: { inputTokens: 400, outputTokens: 40, costUsd: expect.closeTo(0.3) },
+				},
+			]);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('runs the wake turn as an active wake of the eval thread', async () => {

@@ -91,6 +91,15 @@ function memoryAfter(turn: number): InstanceAiEvalAgentMemoryState {
 	};
 }
 
+/** Turn n started n minutes after 10:00 and took n seconds. */
+function turnTiming(turn: number) {
+	return {
+		startedAt: `2026-12-15T10:0${String(turn)}:00.000Z`,
+		endMs: turn * 1000,
+		usage: { inputTokens: 100, outputTokens: 10, costUsd: 0.5 },
+	};
+}
+
 /** A client whose every turn reports memory and one title side call.
  *  `memoryOf(turn)` overrides a turn's memory; undefined = the read failed. */
 function memoryClient(
@@ -116,6 +125,8 @@ function memoryClient(
 						memoryConfig: { enabled: true, storage: 'n8n' },
 						...(memoryOf(calls.length) ? { memory: memoryOf(calls.length) } : {}),
 						sideCallUsage: [{ task: 'title', model: 'm', inputTokens: 10, outputTokens: 2 }],
+						usage: { inputTokens: 100, outputTokens: 10, costUsd: 0.5 },
+						turnTimings: [turnTiming(calls.length)],
 					};
 				},
 			),
@@ -226,6 +237,23 @@ describe('executeAgentScenario with memory', () => {
 		expect(context).toContain('observation after turn 3');
 		expect(context).not.toContain('entry after turn 1');
 		expect(context).toContain('embedding down');
+	});
+
+	it('keeps the timing of every turn in order and adds up the usage of the conversation', async () => {
+		const calls: ExecuteCall[] = [];
+
+		const result = await run(twoSessions, calls);
+
+		expect(result.agentEvalResult?.turnTimings).toEqual([
+			turnTiming(1),
+			turnTiming(2),
+			turnTiming(3),
+		]);
+		expect(result.agentEvalResult?.usage).toEqual({
+			inputTokens: 300,
+			outputTokens: 30,
+			costUsd: 1.5,
+		});
 	});
 
 	it('records the memory and side-call usage of the whole conversation on the run', async () => {

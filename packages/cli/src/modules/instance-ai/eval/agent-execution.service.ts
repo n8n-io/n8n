@@ -28,8 +28,10 @@ import type {
 	InstanceAiEvalAgentSideCallUsage,
 	InstanceAiEvalAgentApprovalPolicy,
 	InstanceAiEvalAgentBackgroundWake,
+	InstanceAiEvalAgentTurnTiming,
+	InstanceAiEvalAgentUsage,
 } from '@n8n/api-types';
-import { unwrapToolCatalogCall } from '@n8n/api-types';
+import { addInstanceAiEvalAgentUsage, unwrapToolCatalogCall } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import { ExecutionsConfig } from '@n8n/config';
@@ -48,6 +50,7 @@ import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
 import { EvalAgentThreadStore, planThreadTurn, type EvalAgentThread } from './agent-eval-threads';
 import { createAgentModelTurnRecorder } from './agent-model-turn-recorder';
+import { evalAgentUsageOf, startAgentTurnClock } from './agent-turn-clock';
 import { generateAgentScenarioSeed } from './agent-scenario-seed';
 import { EvalMockedCredentialsHelper } from './eval-mocked-credentials-helper';
 import { snapshotLedgerBody } from './ledger-snapshot';
@@ -138,6 +141,8 @@ interface AgentRunOutput {
 	deniedToolNames: Set<string>;
 	/** A tool call suspended and was resumed, so the turn ran in segments. */
 	resumed: boolean;
+	/** The usage of every segment of the turn. Each segment reports only its own. */
+	usage?: InstanceAiEvalAgentUsage;
 }
 
 type RuntimeInstrumentation = Parameters<AgentEvaluationPreparation['buildRuntime']>[0];
@@ -1179,6 +1184,8 @@ export class EvalAgentExecutionService {
 		if (memoryTurn) this.observeMemoryTasks(agent, memoryTurn);
 		let run: AgentRunOutput;
 		let memoryError: string | undefined;
+		let timing: InstanceAiEvalAgentTurnTiming | undefined;
+		const clock = startAgentTurnClock(agent);
 		try {
 			const effectivePersistence = persistence ?? memoryTurn?.persistence;
 			run = await this.generateWithAutoApprovals(
@@ -1197,25 +1204,27 @@ export class EvalAgentExecutionService {
 					{ sessionId: persistence?.threadId, agentId },
 				),
 			);
+			// Agent time ends here: the memory settle below is not part of the reply.
+			timing = clock.finish(run.usage);
 			// Same agent, before it is closed: the next request builds a new runtime.
 			if (memoryTurn) memoryError = await this.settleMemory(agent, memoryTurn, deadline);
 		} catch (error) {
 			// Flush so the failure result carries the recorded response bodies too.
 			await recorder.flush();
-			return {
-				output: this.errorResult(
-					this.runErrorMessage(error, budgetSignal, budgetMs, 'Agent run failed'),
-					seed,
-					skippedFeatures,
-					{ modelTurns: recorder.turns, toolLedger, credentialHelpers },
-				),
-			};
+			const failed = this.errorResult(
+				this.runErrorMessage(error, budgetSignal, budgetMs, 'Agent run failed'),
+				seed,
+				skippedFeatures,
+				{ modelTurns: recorder.turns, toolLedger, credentialHelpers },
+			);
+			return { output: { ...failed, turnTimings: [timing ?? clock.finish()] } };
 		} finally {
 			await recorder.flush();
 			if (budgetSignal.aborted) void this.closeRuntime(agent);
 			else await this.closeRuntime(agent);
 		}
 		const output = withTurnExtras(this.executionResult(run, preparation, seed, evidence), {
+			timing,
 			sideCalls,
 			memoryError,
 			// Only a turn with persistence used the memory config.
@@ -1318,10 +1327,12 @@ export class EvalAgentExecutionService {
 		const autoApprovedToolNames = new Set<string>();
 		const deniedToolNames = new Set<string>();
 		const segmentToolCalls: NonNullable<GenerateResult['toolCalls']> = [];
+		let usage: InstanceAiEvalAgentUsage | undefined;
 		const collectToolCalls = (segment: GenerateResult) => {
 			for (const entry of segment.toolCalls ?? []) {
 				if (!segmentToolCalls.includes(entry)) segmentToolCalls.push(entry);
 			}
+			usage = addInstanceAiEvalAgentUsage(usage, evalAgentUsageOf(segment.usage));
 		};
 		let result = await raceWithAbort(
 			async () => await agent.generate(input, options),
@@ -1350,11 +1361,12 @@ export class EvalAgentExecutionService {
 			autoApprovedToolNames,
 			deniedToolNames,
 			resumed: decisions > 0,
+			...(usage ? { usage } : {}),
 		};
 	}
 
 	private executionResult(
-		{ result, segmentToolCalls, autoApprovedToolNames, deniedToolNames }: AgentRunOutput,
+		{ result, segmentToolCalls, autoApprovedToolNames, deniedToolNames, usage }: AgentRunOutput,
 		preparation: AgentEvaluationPreparation,
 		seed: InstanceAiEvalAgentScenarioSeed,
 		{ recorder, toolLedger, credentialHelpers }: AgentRunEvidence,
@@ -1406,14 +1418,7 @@ export class EvalAgentExecutionService {
 			finishReason: result.finishReason,
 			toolCalls,
 			modelTurns: recorder.turns,
-			...(result.usage
-				? {
-						usage: {
-							inputTokens: result.usage.promptTokens,
-							outputTokens: result.usage.completionTokens,
-						},
-					}
-				: {}),
+			...(usage ? { usage } : {}),
 			seed,
 			skippedFeatures,
 			mockedCredentials: credentialHelpers.flatMap((helper) => helper.mockedCredentials),
@@ -1556,8 +1561,37 @@ function countInLastWake(
 	];
 }
 
-function sumTokens(a: number | undefined, b: number | undefined): number | undefined {
-	return a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0);
+/**
+ * A wake turn answers the same user turn, so its timing extends the turn's:
+ * the turn ends with the wake, and the wake's usage adds to the turn's.
+ */
+function extendTurnTiming(
+	turn: InstanceAiEvalAgentTurnTiming,
+	wake: InstanceAiEvalAgentTurnTiming,
+): InstanceAiEvalAgentTurnTiming {
+	const turnStart = Date.parse(turn.startedAt);
+	const wakeOffsetMs = Date.parse(wake.startedAt) - turnStart;
+	const usage = addInstanceAiEvalAgentUsage(turn.usage, wake.usage);
+	const firstToolCallMs =
+		turn.firstToolCallMs ??
+		(wake.firstToolCallMs !== undefined ? wakeOffsetMs + wake.firstToolCallMs : undefined);
+	return {
+		startedAt: turn.startedAt,
+		...(turn.firstTokenMs !== undefined ? { firstTokenMs: turn.firstTokenMs } : {}),
+		...(firstToolCallMs !== undefined ? { firstToolCallMs } : {}),
+		endMs: wakeOffsetMs + wake.endMs,
+		...(usage ? { usage } : {}),
+	};
+}
+
+function mergeWakeTimings(
+	turn: InstanceAiEvalAgentTurnTiming[] | undefined,
+	wake: InstanceAiEvalAgentTurnTiming[] | undefined,
+): InstanceAiEvalAgentTurnTiming[] | undefined {
+	const [turnTiming] = turn ?? [];
+	const [wakeTiming] = wake ?? [];
+	if (!turnTiming || !wakeTiming) return turn ?? wake;
+	return [extendTurnTiming(turnTiming, wakeTiming)];
 }
 
 /** The turn so far plus one wake turn: the wake's reply, and the calls and usage of both. */
@@ -1566,10 +1600,8 @@ function mergeWakeOutput(
 	wake: InstanceAiEvalAgentExecutionResult,
 ): InstanceAiEvalAgentExecutionResult {
 	const sideCallUsage = [...(turn.sideCallUsage ?? []), ...(wake.sideCallUsage ?? [])];
-	const usage = {
-		inputTokens: sumTokens(turn.usage?.inputTokens, wake.usage?.inputTokens),
-		outputTokens: sumTokens(turn.usage?.outputTokens, wake.usage?.outputTokens),
-	};
+	const usage = addInstanceAiEvalAgentUsage(turn.usage, wake.usage);
+	const turnTimings = mergeWakeTimings(turn.turnTimings, wake.turnTimings);
 	return {
 		...turn,
 		success: turn.success && wake.success,
@@ -1580,7 +1612,8 @@ function mergeWakeOutput(
 		toolCalls: [...turn.toolCalls, ...wake.toolCalls],
 		modelTurns: [...turn.modelTurns, ...wake.modelTurns],
 		mockedCredentials: [...turn.mockedCredentials, ...wake.mockedCredentials],
-		...(turn.usage || wake.usage ? { usage } : {}),
+		...(usage ? { usage } : {}),
+		...(turnTimings ? { turnTimings } : {}),
 		...(sideCallUsage.length > 0 ? { sideCallUsage } : {}),
 	};
 }
@@ -1614,10 +1647,12 @@ function unfinishedMemoryTasks(tasks: InstanceAiEvalAgentMemoryTask[]): string {
 function withTurnExtras(
 	output: InstanceAiEvalAgentExecutionResult,
 	{
+		timing,
 		sideCalls,
 		memoryError,
 		memoryConfig,
 	}: {
+		timing?: InstanceAiEvalAgentTurnTiming;
 		sideCalls: InstanceAiEvalAgentSideCallUsage[];
 		memoryError?: string;
 		memoryConfig?: AgentJsonConfig['memory'];
@@ -1625,6 +1660,7 @@ function withTurnExtras(
 ): InstanceAiEvalAgentExecutionResult {
 	return {
 		...output,
+		...(timing ? { turnTimings: [timing] } : {}),
 		...(memoryConfig ? { memoryConfig } : {}),
 		...(sideCalls.length > 0 ? { sideCallUsage: sideCalls } : {}),
 		...(memoryError ? { success: false, errors: [...output.errors, memoryError] } : {}),

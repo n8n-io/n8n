@@ -1,4 +1,9 @@
-import type { Agent as RuntimeAgent, GenerateResult } from '@n8n/agents';
+import {
+	AgentEvent,
+	type Agent as RuntimeAgent,
+	type AgentEventData,
+	type GenerateResult,
+} from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
@@ -44,8 +49,12 @@ function mockBuildRuntime() {
 			candidate.agent !== null
 		);
 	};
+	// The service listens to Agent events. An agent mock without `on` gets a no-op one.
+	const withEvents = (agent: object) => ({ on: vi.fn(), ...agent });
 	const wrap = (value: unknown) =>
-		isRuntime(value) ? value : { agent: value, runOptions: <T>(options: T) => options };
+		isRuntime(value)
+			? { ...value, agent: withEvents(value.agent) }
+			: { agent: withEvents(value as object), runOptions: <T>(options: T) => options };
 	const wrapReturn = async (value: unknown) => wrap(value instanceof Promise ? await value : value);
 
 	const resolved = buildRuntime.mockResolvedValue.bind(buildRuntime);
@@ -704,6 +713,121 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		// Pre-suspension segment calls are preserved alongside the approved one.
 		expect(result.toolCalls.find((call) => call.tool === 'Danger_Tool')).toMatchObject({
 			autoApproved: true,
+		});
+	});
+
+	describe('timing and usage', () => {
+		const start = Date.parse('2026-12-15T10:00:00.000Z');
+
+		beforeEach(() => {
+			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.setSystemTime(start);
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('records the time of the first tool call and of the end of the turn', async () => {
+			const handlers: Array<(data: AgentEventData) => void> = [];
+			const on = vi.fn((event: AgentEvent, handler: (data: AgentEventData) => void) => {
+				if (event === AgentEvent.ToolExecutionStart) handlers.push(handler);
+			});
+			const generate = vi.fn().mockImplementation(async () => {
+				vi.setSystemTime(start + 400);
+				for (const handler of handlers) {
+					handler({
+						type: AgentEvent.ToolExecutionStart,
+						toolCallId: 'tc-1',
+						toolName: 'Slack_Tool',
+						args: {},
+					});
+				}
+				vi.setSystemTime(start + 1500);
+				return makeGenerateResult();
+			});
+			buildRuntime.mockResolvedValue({ generate, on, close: vi.fn() });
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+			expect(result.turnTimings).toEqual([
+				{
+					startedAt: '2026-12-15T10:00:00.000Z',
+					firstToolCallMs: 400,
+					endMs: 1500,
+					usage: { inputTokens: 100, outputTokens: 40 },
+				},
+			]);
+		});
+
+		it('reports the cache split, reasoning tokens and cost of the turn', async () => {
+			const usage = {
+				promptTokens: 100,
+				completionTokens: 40,
+				totalTokens: 140,
+				cost: 0.003,
+				inputTokenDetails: { cacheRead: 70, cacheWrite: 20 },
+				outputTokenDetails: { reasoning: 8 },
+			};
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(makeGenerateResult({ usage })),
+				close: vi.fn(),
+			});
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+			expect(result.usage).toEqual({
+				inputTokens: 100,
+				outputTokens: 40,
+				cacheReadTokens: 70,
+				cacheWriteTokens: 20,
+				reasoningTokens: 8,
+				costUsd: 0.003,
+			});
+		});
+
+		it('adds the usage of every approval segment of the turn', async () => {
+			const suspended = makeGenerateResult({
+				usage: { promptTokens: 100, completionTokens: 10, totalTokens: 110, cost: 0.25 },
+				pendingSuspend: [
+					{
+						runId: 'run-1',
+						toolCallId: 'tc-1',
+						toolName: 'Danger_Tool',
+						input: {},
+						suspendPayload: {},
+					},
+				],
+			});
+			const finished = makeGenerateResult({
+				usage: { promptTokens: 300, completionTokens: 30, totalTokens: 330, cost: 0.5 },
+			});
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(suspended),
+				approve: vi.fn().mockResolvedValue(finished),
+				close: vi.fn(),
+			});
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+			const total = { inputTokens: 400, outputTokens: 40, costUsd: 0.75 };
+			expect(result.usage).toEqual(total);
+			expect(result.turnTimings?.[0].usage).toEqual(total);
+		});
+
+		it('times a turn that failed', async () => {
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockImplementation(async () => {
+					vi.setSystemTime(start + 250);
+					throw new Error('provider down');
+				}),
+				close: vi.fn(),
+			});
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+			expect(result.success).toBe(false);
+			expect(result.turnTimings).toEqual([{ startedAt: '2026-12-15T10:00:00.000Z', endMs: 250 }]);
 		});
 	});
 
