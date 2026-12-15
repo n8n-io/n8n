@@ -235,6 +235,10 @@ function readNodeVersion(
 	if (!version) {
 		return null;
 	}
+	// A spread that could not be resolved can set a `defaultVersion`, which wins over `version`
+	if (description.properties.some((property) => property.type === AST_NODE_TYPES.SpreadElement)) {
+		return { version: null };
+	}
 
 	const { value } = version;
 	const versions =
