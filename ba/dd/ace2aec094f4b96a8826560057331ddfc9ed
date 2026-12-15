@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/onboarding/InstanceAiOnboardingWizard.test.ts
+  s_31a86019c1f08b::t_f075751a4e6616 1488-1499,1501-1502,1504-1510
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "baddace2aec094f4b96a8826560057331ddfc9ed",
+  "prompts": {},
+  "sessions": {
+    "s_31a86019c1f08b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bb41ae0b-07ef-4349-aeac-eb559fea6b94",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}
