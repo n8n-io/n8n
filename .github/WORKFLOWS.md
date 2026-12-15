@@ -587,21 +587,30 @@ The label approves the head commit when both of these are true:
 - When someone without write access adds the label, it removes the label and
   posts the reason as one PR comment.
 - When someone removes the label, it re-runs `Visual tests`.
-- On a same-repo PR, a new push removes the label.
+- A new push removes the label.
+- If `Visual tests` is still running when the label changes, the handler waits
+  and re-runs it too, because the job may have read the old label.
+
+These writes happen on same-repo PRs only. A push that changes no visual input
+after a green run skips `Visual tests` (incremental CI), so the check stays
+green: its screenshots are the ones already checked or approved.
 
 **Fork PRs:** the `visual` filter has `forks: true`, so the check runs. On
 `pull_request` events, a fork PR's token is read-only, so the handler cannot
-re-run the job or remove the label. A maintainer re-runs the failed
-`Visual tests / Visual tests` job from the Checks tab after a valid person adds
-the label. A push does not remove the label either. The check rejects a label
-added before the last push, so after a push, a valid person removes the label
-and adds it again.
+re-run the job, remove the label or post a comment. After each label change, a
+maintainer re-runs the `Visual tests / Visual tests` job from the Checks tab:
+until then it shows the result of the old label. An invalid label stays on the
+PR, and the check rejects it. A push does not remove the label either. The
+check rejects a label added before the last push, so after a push, a valid
+person removes the label and adds it again.
 
 **Merge queue:** the `visual` filter runs on `pull_request` only, so the check
 does not run in the merge queue.
 
 **Inputs:** the filter leaves out `i18n/src`, `stores/src` and `chat/src`,
-because no screenshot loads them. `visual/visual-imports.test.mjs` fails when a
+because no screenshot depends on them: only `.storybook/preview.ts` installs the
+i18n plugin, and the design system reads its own locale. The filter includes
+`ci-pull-requests.yml`, which calls the check. `visual/visual-imports.test.mjs` fails when a
 design-system file starts to import one of them. The `Render screenshots` job
 runs it, so it runs on each PR that changes the design system.
 

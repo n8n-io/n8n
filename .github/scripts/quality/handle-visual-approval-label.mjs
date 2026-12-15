@@ -54,15 +54,9 @@ async function rerunVisualTests({ octokit, owner, repo, prNumber, headSha, sleep
 		appendStepSummary(`No \`${VISUAL_TESTS_CHECK}\` check run on ${headSha}. Nothing to re-run.`);
 		return;
 	}
-	if (checkRun.status !== 'completed') {
-		// The job reads the label when it runs, so it sees the change.
-		appendStepSummary(
-			`\`${VISUAL_TESTS_CHECK}\` is still running. It reads the label when it runs.`,
-		);
-		return;
-	}
-
-	// GitHub re-runs a job only after its whole workflow run has ended.
+	// GitHub re-runs a job only after its whole workflow run has ended. A gate
+	// that is still running may have read the label before the change, so it
+	// is re-run too.
 	// An Actions check run has the ID of its job.
 	const {
 		data: { run_id: runId },
@@ -107,7 +101,7 @@ export async function run({ octokit, owner, repo, event, sleep = wait }) {
 	const { action, pull_request: pr } = event;
 	if (pr.head.repo.full_name !== `${owner}/${repo}`) {
 		appendStepSummary(
-			`This is a fork PR, so this job cannot re-run checks or change labels. A maintainer re-runs the failed \`${VISUAL_TESTS_CHECK}\` job from the Checks tab.`,
+			`This is a fork PR, so this job cannot re-run checks or change labels. \`${VISUAL_TESTS_CHECK}\` still shows the result of the old label. A maintainer re-runs it from the Checks tab after each label change.`,
 		);
 		return;
 	}

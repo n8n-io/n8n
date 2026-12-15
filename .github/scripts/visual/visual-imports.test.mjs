@@ -11,7 +11,7 @@ const SOURCE_DIRS = [
 	'packages/frontend/@n8n/design-system/src',
 	'packages/frontend/@n8n/storybook/.storybook',
 ];
-/** Packages that the `visual` filter leaves out, because no screenshot loads them. */
+/** Packages that the `visual` filter leaves out, because no screenshot depends on them. */
 const LEFT_OUT = /['"`](@n8n\/(?:i18n|stores|chat))(?:\/[^'"`]*)?['"`]/;
 /** `preview.ts` installs the i18n plugin. The design system reads its own locale. */
 const ALLOWED = [
@@ -79,8 +79,9 @@ describe('visual filter', () => {
 		assert.equal(runsVisual('packages/frontend/@n8n/i18n/src/locales/en.json'), false);
 	});
 
-	it('runs for a change to a script that the job imports', () => {
+	it('runs for a change to a script that the job imports, or to its caller', () => {
 		assert.equal(runsVisual('.github/scripts/github-helpers.mjs'), true);
+		assert.equal(runsVisual('.github/workflows/ci-pull-requests.yml'), true);
 	});
 
 	it('runs for a design-system component, also on a fork PR', () => {

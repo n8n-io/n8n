@@ -204,13 +204,22 @@ describe('handle-visual-approval-label', () => {
 		assert.equal(removeLabel.mock.callCount(), 0);
 	});
 
-	it('does nothing while Visual tests is still running', async () => {
-		const octokit = fakeOctokit({ checkRun: { ...CHECK_RUN, status: 'in_progress' } });
+	it('waits while Visual tests is still running, then re-runs it', async () => {
+		const octokit = fakeOctokit({
+			checkRun: { ...CHECK_RUN, status: 'in_progress' },
+			runStatuses: ['in_progress', 'completed'],
+		});
 		await handle(octokit, pullRequestEvent('labeled'));
 
-		assert.equal(octokit.rest.actions.reRunJobForWorkflowRun.mock.callCount(), 0);
-		assert.equal(octokit.rest.actions.getWorkflowRun.mock.callCount(), 0);
-		assert.match(summaries(), /still running/);
+		assert.equal(sleep.mock.callCount(), 1);
+		assert.equal(octokit.rest.actions.reRunJobForWorkflowRun.mock.callCount(), 1);
+	});
+
+	it('tells a fork PR that a removed label needs a manual re-run', async () => {
+		const octokit = fakeOctokit();
+		await handle(octokit, pullRequestEvent('unlabeled', { fork: true }));
+
+		assert.match(summaries(), /still shows the result of the old label/);
 	});
 
 	it('writes nothing on a fork PR', async () => {
@@ -222,7 +231,7 @@ describe('handle-visual-approval-label', () => {
 		assert.equal(removeLabel.mock.callCount(), 0);
 		assert.equal(postOrUpdateComment.mock.callCount(), 0);
 		assert.equal(octokit.rest.actions.reRunJobForWorkflowRun.mock.callCount(), 0);
-		assert.match(summaries(), /re-runs the failed `Visual tests \/ Visual tests` job/);
+		assert.match(summaries(), /A maintainer re-runs it from the Checks tab/);
 	});
 
 	it('ignores other labels', async () => {

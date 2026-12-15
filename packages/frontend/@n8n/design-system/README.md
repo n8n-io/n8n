@@ -237,10 +237,15 @@ To approve the changed and new screenshots, a person with write access adds the
 `visual:approved` label. This can be the PR author. The `Visual tests / Visual tests` job then
 runs again in a few seconds and passes, and its summary names the approver. If the CI run is
 still going, the re-run starts when the run ends. If a person without write access adds the
-label, it is removed, and a PR comment gives the reason. The label approves only the current commit: a new push removes it,
-and the check fails again until someone adds it again. On a PR from a fork, a push does not
-remove the label. Remove it and add it again after each push. A maintainer must also run the
-failed `Visual tests / Visual tests` job again from the Checks tab.
+label, it is removed, and a PR comment gives the reason. The label approves only the current
+commit: a new push removes it. A later push that changes screenshots fails the check again until
+someone adds the label again. After a green run, a push that changes no visual input skips the
+check: the screenshots are the ones already approved.
+
+On a PR from a fork, nothing changes the label for you. A label from a person without write
+access stays, and the check rejects it. A push does not remove the label: remove it and add it
+again after each push. After each label change, a maintainer must run the
+`Visual tests / Visual tests` job again from the Checks tab.
 
 When you update `playwright` in the catalog, set `PLAYWRIGHT_IMAGE` in
 `@n8n/storybook/scripts/run-visual-tests.ts` to the same version and digest. Then make a new

@@ -138,6 +138,17 @@ describe('classify', () => {
 		assert.match(result.errors[0], /2 screenshots failed, but .* has 1 images/);
 	});
 
+	it('gives an error for unhandled errors beside changed screenshots', () => {
+		const result = classify({
+			headReport: report(failed('a', MISMATCH)),
+			headExitCode: 1,
+			headUnhandledErrors: true,
+			diffFiles: [`${BUTTON}/a-light-actual-chromium-linux.png`],
+		});
+		assert.equal(result.changed.length, 1);
+		assert.match(result.errors[0], /unhandled errors/);
+	});
+
 	it('passes a clean run', () => {
 		const result = classify({ headReport: report(), headExitCode: 0, diffFiles: [] });
 		assert.deepEqual(result, { changed: [], new: [], errors: [] });

@@ -281,8 +281,9 @@ filters:
     # The design-system visual tests (test-visual-reusable.yml). Fork-safe: the
     # job that runs PR code uses no secrets, and fork PRs need the check (D7).
     # i18n/src, stores/src and chat/src are left out on purpose: no screenshot
-    # loads them. visual-imports.test.mjs fails if a design-system file starts
-    # to import one of them.
+    # depends on them. Only .storybook/preview.ts installs the i18n plugin, and
+    # the design system reads its own locale. visual-imports.test.mjs fails if a
+    # design-system file starts to import one of them.
     forks: true
     repo: n8n-io/n8n
     paths:
@@ -294,6 +295,7 @@ filters:
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - .github/workflows/test-visual-reusable.yml
+      - .github/workflows/ci-pull-requests.yml
       - .github/scripts/visual/**
       - .github/scripts/github-helpers.mjs
       - .github/actions/setup-nodejs/**
