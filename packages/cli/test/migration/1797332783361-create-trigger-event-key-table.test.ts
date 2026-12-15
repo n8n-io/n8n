@@ -8,7 +8,7 @@ import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
-const migrationName = 'CreateTriggerEventKeyTable1797329805237';
+const migrationName = 'CreateTriggerEventKeyTable1797332783361';
 const tableName = 'trigger_event_key';
 
 describe('CreateTriggerEventKeyTable migration', () => {
