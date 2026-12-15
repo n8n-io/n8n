@@ -149,50 +149,54 @@ function save() {
 					@update:model-value="onAlertToggle"
 				/>
 			</div>
-		<div v-if="alertOn && hasAmount()" :class="$style.slider">
-			<N8nText size="small">
-				{{ alertPercentLabel }}
-			</N8nText>
-			<BudgetAlertSlider v-model="alertPercent" :disabled="disabled" :label="alertPercentLabel" />
-			<div :class="$style.reviewField">
-				<N8nText size="small" bold>
-					{{ i18n.baseText('agents.builder.budget.alert.review.label') }}
+			<div v-if="alertOn && hasAmount()" :class="$style.slider">
+				<N8nText size="small">
+					{{ alertPercentLabel }}
 				</N8nText>
-				<N8nSelect
-					v-if="approvalOptions.length > 0"
-					:model-value="alertConfigurationId"
-					size="small"
+				<BudgetAlertSlider
+					v-model="alertPercent"
 					:disabled="disabled"
-					:placeholder="i18n.baseText('agents.builder.budget.alert.review.placeholder')"
-					data-testid="agent-budget-alert-configuration"
-					@update:model-value="alertConfigurationId = $event ?? ''"
-				>
-					<N8nOption
-						v-for="option in approvalOptions"
-						:key="option.value"
-						:value="option.value"
-						:label="option.label"
-					/>
-				</N8nSelect>
-				<N8nText v-else size="small" :class="$style.hint">
-					{{ i18n.baseText('agents.builder.budget.alert.review.none') }}
-				</N8nText>
-				<N8nText size="small" :class="$style.hint">
-					{{ i18n.baseText('agents.builder.budget.alert.review.hint') }}
-				</N8nText>
-				<AgentApprovalDestinationMenu
-					v-if="approvalContext"
-					:context="approvalContext"
-					:project-id="projectId ?? ''"
-					:disabled="disabled"
-					workflow-only
-					:class="$style.addReview"
-					:label="i18n.baseText('agents.builder.budget.alert.review.add')"
-					data-testid="agent-budget-alert-configuration-add"
-					@select="addApprovalConfiguration"
+					:label="alertPercentLabel"
 				/>
+				<div :class="$style.reviewField">
+					<N8nText size="small" bold>
+						{{ i18n.baseText('agents.builder.budget.alert.review.label') }}
+					</N8nText>
+					<N8nSelect
+						v-if="approvalOptions.length > 0"
+						:model-value="alertConfigurationId"
+						size="small"
+						:disabled="disabled"
+						:placeholder="i18n.baseText('agents.builder.budget.alert.review.placeholder')"
+						data-testid="agent-budget-alert-configuration"
+						@update:model-value="alertConfigurationId = $event ?? ''"
+					>
+						<N8nOption
+							v-for="option in approvalOptions"
+							:key="option.value"
+							:value="option.value"
+							:label="option.label"
+						/>
+					</N8nSelect>
+					<N8nText v-else size="small" :class="$style.hint">
+						{{ i18n.baseText('agents.builder.budget.alert.review.none') }}
+					</N8nText>
+					<N8nText size="small" :class="$style.hint">
+						{{ i18n.baseText('agents.builder.budget.alert.review.hint') }}
+					</N8nText>
+					<AgentApprovalDestinationMenu
+						v-if="approvalContext"
+						:context="approvalContext"
+						:project-id="projectId ?? ''"
+						:disabled="disabled"
+						workflow-only
+						:class="$style.addReview"
+						:label="i18n.baseText('agents.builder.budget.alert.review.add')"
+						data-testid="agent-budget-alert-configuration-add"
+						@select="addApprovalConfiguration"
+					/>
+				</div>
 			</div>
-		</div>
 		</div>
 		<template #footerActions>
 			<N8nButton :disabled="disabled" data-testid="agent-budget-monthly-save" @click="save">

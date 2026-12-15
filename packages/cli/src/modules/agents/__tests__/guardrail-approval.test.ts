@@ -329,7 +329,10 @@ describe('ToolGuardrailApprovalService.routeBudgetAlert', () => {
 
 		expect(logger.warn).toHaveBeenCalledWith(
 			'A budget alert review request did not route: its configuration is unavailable',
-			expect.anything(),
+			expect.objectContaining({
+				agentId: 'agent-1',
+				reason: 'configuration_unavailable',
+			}),
 		);
 		expect(result).toEqual({ routed: false, reason: 'configuration_unavailable' });
 	});

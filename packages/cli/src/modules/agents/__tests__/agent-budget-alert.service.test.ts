@@ -196,13 +196,22 @@ describe('AgentBudgetAlertService', () => {
 		});
 	});
 
-	it('logs a warning when the review request does not route', async () => {
-		const { service, agentRepository, reviewService, logger } = makeService('default');
+	it('still sends the email when the review request does not route', async () => {
+		const { service, agentRepository, projectRepository, mailer, reviewService } =
+			makeService('cloud');
 		agentRepository.findBudgetAlertTarget.mockResolvedValue({
 			name: 'Support Agent',
 			projectId: 'project-1',
 		});
-		reviewService.routeBudgetAlert.mockResolvedValue({ routed: false, reason: 'configuration_unavailable' });
+		projectRepository.findCreatorContact.mockResolvedValue({
+			email: 'owner@example.com',
+			firstName: 'Ada',
+		});
+		mailer.agentBudgetAlert.mockResolvedValue({ emailSent: true });
+		reviewService.routeBudgetAlert.mockResolvedValue({
+			routed: false,
+			reason: 'configuration_unavailable',
+		});
 
 		service.notifyMonthlyThreshold({
 			...baseNotice,
@@ -212,10 +221,8 @@ describe('AgentBudgetAlertService', () => {
 		});
 
 		await vi.waitFor(() => {
-			expect(logger.warn).toHaveBeenCalledWith(
-				'A budget alert review request did not route',
-				expect.objectContaining({ agentId: 'agent-1', reason: 'configuration_unavailable' }),
-			);
+			expect(reviewService.routeBudgetAlert).toHaveBeenCalledOnce();
+			expect(mailer.agentBudgetAlert).toHaveBeenCalledOnce();
 		});
 	});
 });

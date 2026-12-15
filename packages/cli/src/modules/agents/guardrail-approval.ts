@@ -52,6 +52,15 @@ export type GuardrailRouteResult =
 	| { routed: true }
 	| { routed: false; reason: GuardrailRouteFailureReason };
 
+/** Figures the monthly budget alert sends to a review workflow. */
+interface BudgetAlertSummary {
+	agentId: string;
+	agentName: string;
+	monthlyBudgetUsd: number;
+	monthSpendUsd: number;
+	alertThresholdPercent: number;
+}
+
 const ROUTED: GuardrailRouteResult = { routed: true };
 
 function notRouted(reason: GuardrailRouteFailureReason): GuardrailRouteResult {
@@ -100,52 +109,13 @@ export class ToolGuardrailApprovalService {
 		ctx: GuardrailToolCallContext,
 		payload: GuardrailApprovalPayload,
 	): Promise<GuardrailRouteResult> {
-		if (!context) {
-			this.logger.warn(
-				'A guardrail approval request did not route: the run has no approval identity',
-				{
-					guardrailKind: guardrail.kind,
-				},
-			);
-			return notRouted('no_identity');
-		}
-		if (!(await isHumanReviewEnabled(this.config))) {
-			this.logger.warn(
-				'A guardrail approval request did not route: human approval is not enabled',
-				{
-					agentId: context.agentId,
-					guardrailKind: guardrail.kind,
-				},
-			);
-			return notRouted('review_disabled');
-		}
-		const configuration = context.configurations.find(
-			(entry) => entry.id === guardrail.approvalConfigurationId,
+		const resolved = await this.resolveWorkflowReview(
+			context,
+			guardrail.approvalConfigurationId,
+			'A guardrail approval request',
+			{ guardrailKind: guardrail.kind },
 		);
-		if (!configuration) {
-			this.logger.warn(
-				'A guardrail approval request did not route: its configuration is unavailable',
-				{
-					agentId: context.agentId,
-					guardrailKind: guardrail.kind,
-				},
-			);
-			return notRouted('configuration_unavailable');
-		}
-		if (configuration.method === 'channel') {
-			// The only channel delivery the HITL surface offers is a
-			// send-and-wait approval card, and its buttons only work for real
-			// approval jobs this path never creates — so a channel approval would
-			// deliver a card with dead buttons and leave the child execution
-			// waiting until timeout. A notify-only channel destination needs
-			// per-platform nodes from the approval owners; until then, routing
-			// skips the channel rather than sending a broken card.
-			this.logger.warn(
-				'A guardrail approval request did not route: channel approval destinations are not supported yet',
-				{ agentId: context.agentId, guardrailKind: guardrail.kind },
-			);
-			return notRouted('channel_unsupported');
-		}
+		if (!resolved.ok) return resolved.result;
 
 		const description = `Guardrail "${guardrail.name ?? guardrail.kind}" flagged a ${
 			payload.stage === 'before' ? 'tool input' : 'tool result'
@@ -153,17 +123,17 @@ export class ToolGuardrailApprovalService {
 		// The flagged value stays out when the calling workflow redacts its
 		// execution data, mirroring the argument-hiding rule of the tool-review path.
 		return await this.runReviewWorkflow(
-			context,
-			configuration,
+			resolved.context,
+			resolved.configuration,
 			{
 				requestId: `${ctx.runId}:${ctx.toolCallId}:${guardrail.id}`,
 				toolName: ctx.toolName,
 				description,
-				...(context.argumentsRedacted
+				...(resolved.context.argumentsRedacted
 					? { argumentsRedacted: true }
 					: { toolInput: payload.value }),
 			},
-			{ agentId: context.agentId, guardrailKind: guardrail.kind },
+			{ agentId: resolved.context.agentId, guardrailKind: guardrail.kind },
 			'A guardrail approval request',
 		);
 	}
@@ -177,19 +147,14 @@ export class ToolGuardrailApprovalService {
 	async routeBudgetAlert(
 		context: ToolGuardrailApprovalContext | undefined,
 		configurationId: string | undefined,
-		summary: {
-			agentId: string;
-			agentName: string;
-			monthlyBudgetUsd: number;
-			monthSpendUsd: number;
-			alertThresholdPercent: number;
-		},
+		summary: BudgetAlertSummary,
 	): Promise<GuardrailRouteResult> {
 		try {
 			return await this.startBudgetRouting(context, configurationId, summary);
 		} catch (error) {
 			this.logger.warn('A budget alert review request did not route', {
 				agentId: summary.agentId,
+				reason: 'error',
 				error: error instanceof Error ? error.message : String(error),
 			});
 			return notRouted('error');
@@ -199,64 +164,90 @@ export class ToolGuardrailApprovalService {
 	private async startBudgetRouting(
 		context: ToolGuardrailApprovalContext | undefined,
 		configurationId: string | undefined,
-		summary: {
-			agentId: string;
-			agentName: string;
-			monthlyBudgetUsd: number;
-			monthSpendUsd: number;
-			alertThresholdPercent: number;
-		},
+		summary: BudgetAlertSummary,
 	): Promise<GuardrailRouteResult> {
-		if (!context || configurationId === undefined) {
-			this.logger.warn(
-				'A budget alert review request did not route: the run has no approval identity',
-				{ agentId: summary.agentId },
-			);
-			return notRouted('no_identity');
-		}
-		if (!(await isHumanReviewEnabled(this.config))) {
-			this.logger.warn(
-				'A budget alert review request did not route: human approval is not enabled',
-				{ agentId: context.agentId },
-			);
-			return notRouted('review_disabled');
-		}
-		const configuration = context.configurations.find((entry) => entry.id === configurationId);
-		if (!configuration) {
-			this.logger.warn(
-				'A budget alert review request did not route: its configuration is unavailable',
-				{ agentId: context.agentId },
-			);
-			return notRouted('configuration_unavailable');
-		}
-		if (configuration.method === 'channel') {
-			// A channel destination has no notify-only delivery; see `startRouting`.
-			this.logger.warn(
-				'A budget alert review request did not route: channel approval destinations are not supported yet',
-				{ agentId: context.agentId },
-			);
-			return notRouted('channel_unsupported');
-		}
+		const resolved = await this.resolveWorkflowReview(
+			context,
+			configurationId,
+			'A budget alert review request',
+			{ agentId: summary.agentId },
+		);
+		if (!resolved.ok) return resolved.result;
+
 		const month = new Date().toISOString().slice(0, 7);
 		const description = `Monthly budget alert: ${summary.agentName} spent ${summary.monthSpendUsd.toFixed(2)} USD of ${summary.monthlyBudgetUsd.toFixed(2)} USD (${summary.alertThresholdPercent}% threshold)`;
 		return await this.runReviewWorkflow(
-			context,
-			configuration,
+			resolved.context,
+			resolved.configuration,
 			{
 				requestId: `budget-alert:${summary.agentId}:${month}`,
 				toolName: 'budget.alert',
 				description,
-				toolInput: {
-					agentId: summary.agentId,
-					agentName: summary.agentName,
-					monthlyBudgetUsd: summary.monthlyBudgetUsd,
-					monthSpendUsd: summary.monthSpendUsd,
-					alertThresholdPercent: summary.alertThresholdPercent,
-				},
+				toolInput: { ...summary },
 			},
-			{ agentId: context.agentId, budgetAlert: true },
+			{ agentId: resolved.context.agentId, budgetAlert: true },
 			'A budget alert review request',
 		);
+	}
+
+	/**
+	 * Resolves the workflow review configuration both callers share.
+	 * A missing run identity, a disabled review feature, a missing configuration,
+	 * or a channel destination stops the route. The warn carries the machine reason.
+	 */
+	private async resolveWorkflowReview(
+		context: ToolGuardrailApprovalContext | undefined,
+		configurationId: string | undefined,
+		logLabel: string,
+		logContext: Record<string, unknown>,
+	): Promise<
+		| {
+				ok: true;
+				context: ToolGuardrailApprovalContext;
+				configuration: Extract<AgentHitlConfiguration, { method: 'workflow' }>;
+		  }
+		| { ok: false; result: GuardrailRouteResult }
+	> {
+		const warn = (
+			detail: string,
+			reason: GuardrailRouteFailureReason,
+			extra?: Record<string, unknown>,
+		) => {
+			this.logger.warn(`${logLabel} did not route: ${detail}`, {
+				...logContext,
+				...extra,
+				reason,
+			});
+			return { ok: false as const, result: notRouted(reason) };
+		};
+
+		if (!context) return warn('the run has no approval identity', 'no_identity');
+		if (!(await isHumanReviewEnabled(this.config))) {
+			return warn('human approval is not enabled', 'review_disabled', {
+				agentId: context.agentId,
+			});
+		}
+		const configuration = context.configurations.find((entry) => entry.id === configurationId);
+		if (!configuration) {
+			return warn('its configuration is unavailable', 'configuration_unavailable', {
+				agentId: context.agentId,
+			});
+		}
+		if (configuration.method === 'channel') {
+			// The only channel delivery the HITL surface offers is a
+			// send-and-wait approval card, and its buttons only work for real
+			// approval jobs this path never creates. A channel approval would
+			// deliver a card with dead buttons and leave the child execution
+			// waiting until timeout. A notify-only channel destination needs
+			// per-platform nodes from the approval owners. Until then, routing
+			// skips the channel.
+			return warn(
+				'channel approval destinations are not supported yet',
+				'channel_unsupported',
+				{ agentId: context.agentId },
+			);
+		}
+		return { ok: true, context, configuration };
 	}
 
 	/**
@@ -284,7 +275,10 @@ export class ToolGuardrailApprovalService {
 			{ usePublishedVersion: context.published },
 		);
 		if (!workflow) {
-			this.logger.warn(`${logLabel} did not route: the approval workflow is unavailable`, logContext);
+			this.logger.warn(`${logLabel} did not route: the approval workflow is unavailable`, {
+				...logContext,
+				reason: 'workflow_unavailable',
+			});
 			return notRouted('workflow_unavailable');
 		}
 		const trigger = workflow.nodes.find(
@@ -293,7 +287,7 @@ export class ToolGuardrailApprovalService {
 		if (!trigger) {
 			this.logger.warn(
 				`${logLabel} did not route: the approval workflow has no Request from agent trigger`,
-				logContext,
+				{ ...logContext, reason: 'no_trigger' },
 			);
 			return notRouted('no_trigger');
 		}

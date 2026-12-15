@@ -53,11 +53,14 @@ export class AgentBudgetAlertService {
 
 	private async deliverMonthlyThreshold(notice: MonthlyBudgetAlertNotice): Promise<void> {
 		const wantsEmail = this.globalConfig.deployment.type === 'cloud' && this.mailer.isEmailSetUp;
-		const wantsReview =
-			notice.alertConfigurationId !== undefined &&
-			notice.approvalContext !== undefined &&
-			notice.monthlyBudgetUsd !== undefined;
-		if (!wantsEmail && !wantsReview) return;
+		const { alertConfigurationId, approvalContext, monthlyBudgetUsd } = notice;
+		const review =
+			alertConfigurationId !== undefined &&
+			approvalContext !== undefined &&
+			monthlyBudgetUsd !== undefined
+				? { alertConfigurationId, approvalContext, monthlyBudgetUsd }
+				: undefined;
+		if (!wantsEmail && !review) return;
 
 		const agent = await this.agentRepository.findBudgetAlertTarget(notice.agentId);
 		if (!agent) {
@@ -67,24 +70,19 @@ export class AgentBudgetAlertService {
 			return;
 		}
 
-		if (wantsReview) {
-			const result = await this.reviewService.routeBudgetAlert(
-				notice.approvalContext,
-				notice.alertConfigurationId,
+		if (review) {
+			// The approval service logs a failed route, including the reason.
+			await this.reviewService.routeBudgetAlert(
+				review.approvalContext,
+				review.alertConfigurationId,
 				{
 					agentId: notice.agentId,
 					agentName: agent.name,
-					monthlyBudgetUsd: notice.monthlyBudgetUsd as number,
+					monthlyBudgetUsd: review.monthlyBudgetUsd,
 					monthSpendUsd: notice.monthSpendUsd ?? 0,
 					alertThresholdPercent: notice.alertThresholdPercent,
 				},
 			);
-			if (!result.routed) {
-				this.logger.warn('A budget alert review request did not route', {
-					agentId: notice.agentId,
-					reason: result.reason,
-				});
-			}
 		}
 
 		if (wantsEmail) {

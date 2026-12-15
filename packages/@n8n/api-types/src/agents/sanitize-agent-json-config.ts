@@ -234,6 +234,18 @@ export function sanitizeAgentJsonConfig(raw: unknown): unknown {
 	return sanitized;
 }
 
+/** Id to method for the human-review configurations on a sanitized document. */
+function hitlMethodById(sanitized: Record<string, unknown>): Map<string, unknown> {
+	const methods = new Map<string, unknown>();
+	const configurations = sanitized.hitlConfigurations;
+	if (!Array.isArray(configurations)) return methods;
+	for (const entry of configurations) {
+		if (!isRecord(entry) || typeof entry.id !== 'string') continue;
+		methods.set(entry.id, entry.method);
+	}
+	return methods;
+}
+
 /**
  * Heal approval guardrails whose human-review configuration is gone: deleting a
  * configuration must not wedge every later save. A guardrail whose
@@ -248,14 +260,7 @@ function healApprovalGuardrailReferences(sanitized: Record<string, unknown>): vo
 	const guardrails = config.guardrails;
 	if (!isRecord(guardrails) || !Array.isArray(guardrails.tools)) return;
 
-	const configurations = new Map(
-		(Array.isArray(sanitized.hitlConfigurations) ? sanitized.hitlConfigurations : [])
-			.filter((entry) => isRecord(entry) && typeof entry.id === 'string')
-			.map((entry) => [
-				(entry as Record<string, unknown>).id as string,
-				(entry as Record<string, unknown>).method,
-			]),
-	);
+	const configurations = hitlMethodById(sanitized);
 
 	let healed = false;
 	const healedTools = guardrails.tools.map((tool) => {
@@ -292,14 +297,7 @@ function healBudgetAlertReference(sanitized: Record<string, unknown>): void {
 	const budget = guardrails.budget;
 	if (!isRecord(budget) || typeof budget.alertConfigurationId !== 'string') return;
 
-	const configurations = new Map(
-		(Array.isArray(sanitized.hitlConfigurations) ? sanitized.hitlConfigurations : [])
-			.filter((entry) => isRecord(entry) && typeof entry.id === 'string')
-			.map((entry) => [
-				(entry as Record<string, unknown>).id as string,
-				(entry as Record<string, unknown>).method,
-			]),
-	);
+	const configurations = hitlMethodById(sanitized);
 
 	const id = budget.alertConfigurationId;
 	if (configurations.has(id) && configurations.get(id) !== 'channel') return;
