@@ -294,15 +294,24 @@ export function prepareAllDayRange(
 		});
 	}
 
-	const startDay = DateTime.fromISO(start, { zone: timeZone }).startOf('day');
-	const startDate = startDay.toISODate();
-	let endDate = DateTime.fromISO(end, { zone: timeZone }).startOf('day').toISODate();
-
 	// Before node version 2.2, the node ignored the End of an all-day event (End = Start + 1 day).
 	// An End that is not valid still throws in these versions.
+	const useEnd = node.typeVersion >= 2.2;
+	const startDay = DateTime.fromISO(start, { zone: timeZone }).startOf('day');
+	const startDate = startDay.toISODate();
+	// An empty End gives Start + 1 day.
+	let endDate: string | null = end
+		? DateTime.fromISO(end, { zone: timeZone }).startOf('day').toISODate()
+		: startDate;
+
+	// luxon reads a time with no date (for example 10 or 10:30) as that time today.
+	if (useEnd && /^\d{2}(?!\d)/.test(end)) {
+		endDate = null;
+	}
+
 	// Compare the calendar dates, not the instants. Where midnight occurs two times
 	// (America/Havana, 2026-11-01), two startOf('day') values of the same date are different.
-	if (startDate && endDate && (node.typeVersion < 2.2 || endDate <= startDate)) {
+	if (startDate && endDate && (!useEnd || endDate <= startDate)) {
 		endDate = startDay.plus({ days: 1 }).toISODate();
 	}
 

@@ -14,6 +14,14 @@ import {
 import { prepareAllDayRange, prepareEventFields } from '../../helpers/utils';
 import { microsoftApiRequest } from '../../transport';
 
+const startDateTimeProperty: INodeProperties = {
+	displayName: 'Start',
+	name: 'startDateTime',
+	type: 'dateTime',
+	default: DateTime.now().toISO(),
+	required: true,
+};
+
 const endDateTimeProperty: INodeProperties = {
 	displayName: 'End',
 	name: 'endDateTime',
@@ -21,6 +29,11 @@ const endDateTimeProperty: INodeProperties = {
 	required: true,
 	default: DateTime.now().plus({ minutes: 30 }).toISO(),
 };
+
+// From version 2.2, Start and End have no default. A default is fixed when the server starts,
+// so a Start or End that the user does not set changes after each restart.
+const fromVersion22 = { show: { '@version': [{ _cnd: { gte: 2.2 } }] } };
+const beforeVersion22 = { show: { '@version': [{ _cnd: { lt: 2.2 } }] } };
 
 export const properties: INodeProperties[] = [
 	calendarRLC,
@@ -31,24 +44,14 @@ export const properties: INodeProperties[] = [
 		default: '',
 		required: true,
 	},
-	{
-		displayName: 'Start',
-		name: 'startDateTime',
-		type: 'dateTime',
-		default: DateTime.now().toISO(),
-		required: true,
-	},
+	{ ...startDateTimeProperty, displayOptions: beforeVersion22 },
+	{ ...startDateTimeProperty, default: '', displayOptions: fromVersion22 },
+	{ ...endDateTimeProperty, displayOptions: beforeVersion22 },
 	{
 		...endDateTimeProperty,
-		displayOptions: { show: { '@version': [{ _cnd: { lt: 2.2 } }] } },
-	},
-	{
-		...endDateTimeProperty,
-		// No default. A default is fixed when the server starts, so an End that the user does not
-		// set changes after each restart.
 		default: '',
 		description: allDayEndDescription,
-		displayOptions: { show: { '@version': [{ _cnd: { gte: 2.2 } }] } },
+		displayOptions: fromVersion22,
 	},
 	{
 		displayName: 'Additional Fields',

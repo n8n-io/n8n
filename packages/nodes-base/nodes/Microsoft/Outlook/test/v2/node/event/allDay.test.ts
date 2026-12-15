@@ -1,5 +1,11 @@
 import { mockDeep } from 'vitest-mock-extended';
-import type { IDataObject, IExecuteFunctions, INode, INodeProperties } from 'n8n-workflow';
+import type {
+	IDataObject,
+	IExecuteFunctions,
+	INode,
+	INodeParameters,
+	INodeProperties,
+} from 'n8n-workflow';
 import { NodeHelpers, NodeOperationError } from 'n8n-workflow';
 
 import {
@@ -71,6 +77,21 @@ describe('Microsoft Outlook V2 - event:create', () => {
 		},
 	);
 
+	it.each([2, 2.1])(
+		'should throw for an End that is not valid in version %s',
+		async (typeVersion) => {
+			const mockExecuteFunctions = mockExecute(
+				createParams('2026-12-20T09:30:00', 'not a date'),
+				typeVersion,
+			);
+
+			await expect(create.call(mockExecuteFunctions, 0)).rejects.toThrow(
+				'Start or End is not valid for an all-day event',
+			);
+			expect(mockExecuteFunctions.helpers.requestWithAuthentication).not.toHaveBeenCalled();
+		},
+	);
+
 	it.each([
 		['an empty Timezone', '', 'UTC'],
 		['a Timezone', 'Europe/Berlin', 'Europe/Berlin'],
@@ -110,6 +131,7 @@ describe('Microsoft Outlook V2 - event:create', () => {
 	it.each([
 		['on the same day', '2026-12-20T10:00:00', '2026-12-20T10:30:00'],
 		['on an earlier day', '2026-12-20T00:00:00', '2026-12-18T00:00:00'],
+		['empty', '2026-12-20T10:00:00', ''],
 	])('should end on the next day when End is %s', async (_, start, end) => {
 		const mockExecuteFunctions = mockExecute(createParams(start, end));
 
@@ -181,6 +203,21 @@ describe('Microsoft Outlook V2 - event:update', () => {
 				start: { dateTime: '2026-12-20T00:00:00', timeZone: 'Europe/Berlin' },
 				end: { dateTime: '2026-12-21T00:00:00', timeZone: 'Europe/Berlin' },
 			});
+		},
+	);
+
+	it.each([2, 2.1])(
+		'should throw for an End that is not valid in version %s',
+		async (typeVersion) => {
+			const mockExecuteFunctions = mockExecute(
+				updateParams({ isAllDay: true, start: '2026-12-20T09:30:00', end: 'not a date' }),
+				typeVersion,
+			);
+
+			await expect(update.call(mockExecuteFunctions, 0)).rejects.toThrow(
+				'Start or End is not valid for an all-day event',
+			);
+			expect(mockExecuteFunctions.helpers.requestWithAuthentication).not.toHaveBeenCalled();
 		},
 	);
 
@@ -256,39 +293,38 @@ describe('Microsoft Outlook V2 - event:update', () => {
 	);
 });
 
-describe('Microsoft Outlook V2 - event End field', () => {
-	const shown = (properties: INodeProperties[], name: string, typeVersion: number) =>
-		properties
-			.filter(
-				(property) =>
-					property.name === name &&
-					NodeHelpers.displayParameter(
-						{ resource: 'event', operation: 'create' },
-						property,
-						{ typeVersion },
-						null,
-					),
-			)
-			.map((property) => property.description);
+describe('Microsoft Outlook V2 - event Start and End fields', () => {
+	const updateFields = updateDescription.find((property) => property.name === 'additionalFields')
+		?.options as INodeProperties[];
 
-	it.each([
-		[2, undefined],
-		[2.1, undefined],
-		[2.2, allDayEndDescription],
-	])('should show one End field in version %s', (typeVersion, description) => {
-		const updateFields = updateDescription.find((property) => property.name === 'additionalFields')
-			?.options as INodeProperties[];
-
-		expect(shown(createDescription, 'endDateTime', typeVersion)).toEqual([description]);
-		expect(shown(updateFields, 'end', typeVersion)).toEqual([description]);
-	});
-
-	it('should have no End default in version 2.2', () => {
-		const end = createDescription.find(
+	const shown = (
+		properties: INodeProperties[],
+		name: string,
+		typeVersion: number,
+		values: INodeParameters = {},
+	) =>
+		properties.filter(
 			(property) =>
-				property.name === 'endDateTime' && property.description === allDayEndDescription,
+				property.name === name &&
+				NodeHelpers.displayParameter(values, property, { typeVersion }, null),
 		);
 
-		expect(end?.default).toBe('');
-	});
+	it.each([
+		[2, undefined, false],
+		[2.1, undefined, false],
+		[2.2, allDayEndDescription, true],
+	])(
+		'should show one Start and one End field in version %s',
+		(typeVersion, description, noDefault) => {
+			const createValues = { resource: 'event', operation: 'create' };
+			const starts = shown(createDescription, 'startDateTime', typeVersion, createValues);
+			const ends = shown(createDescription, 'endDateTime', typeVersion, createValues);
+			const updateEnds = shown(updateFields, 'end', typeVersion);
+
+			expect([starts.length, ends.length, updateEnds.length]).toEqual([1, 1, 1]);
+			expect([starts[0].required, ends[0].required]).toEqual([true, true]);
+			expect([starts[0].default === '', ends[0].default === '']).toEqual([noDefault, noDefault]);
+			expect([ends[0].description, updateEnds[0].description]).toEqual([description, description]);
+		},
+	);
 });
