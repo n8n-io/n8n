@@ -27,12 +27,15 @@ function textOfToolCalls(toolCalls: unknown): string {
 		.join('');
 }
 
-/** The tokens of a completion prompt: a text, a list of texts, or a list of token IDs. */
+/**
+ * The tokens of a completion prompt: a text, a list of token IDs, or a batch of either. Each
+ * prompt of a batch is counted on its own.
+ */
 function promptTokens(prompt: unknown, countTokens: TokenCounter): number {
 	if (typeof prompt === 'string') return countTokens(prompt);
 	if (!Array.isArray(prompt)) return 0;
 	if (prompt.every((part) => typeof part === 'number')) return prompt.length;
-	return countTokens(prompt.map((part) => asString(part) ?? '').join(''));
+	return prompt.reduce<number>((tokens, part) => tokens + promptTokens(part, countTokens), 0);
 }
 
 /** The input tokens of an OpenAI-format request: its messages, its prompt and its tools. */

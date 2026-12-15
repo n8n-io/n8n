@@ -13,11 +13,15 @@ interface TextReader {
 	result(): ParsedUsage | undefined;
 }
 
-/** Decodes the chunks for a text reader. A character can be split across two chunks. */
+/**
+ * Decodes the chunks for a text reader. A character can be split across two byte chunks, so the
+ * decoder holds its first bytes; a text chunk after them gets them first.
+ */
 function decoding(reader: TextReader): BodyReader {
 	const decoder = new StringDecoder('utf8');
 	return {
-		push: (chunk) => reader.push(typeof chunk === 'string' ? chunk : decoder.write(chunk)),
+		push: (chunk) =>
+			reader.push(typeof chunk === 'string' ? decoder.end() + chunk : decoder.write(chunk)),
 		get done() {
 			return reader.done;
 		},
@@ -70,6 +74,12 @@ function createLineReader({ readLine, readLargeLine, result }: LineHandlers): Bo
 	let largeLine: LargeJson | undefined;
 
 	const endLine = (rest: string) => {
+		// A whole line over the limit can also arrive in one chunk.
+		if (!largeLine && partialLine.length + rest.length > MAX_BUFFERED_SIZE) {
+			largeLine = createLargeJson();
+			largeLine.push(partialLine);
+			partialLine = '';
+		}
 		if (largeLine) {
 			largeLine.push(rest);
 			readLargeLine(largeLine);

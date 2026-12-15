@@ -17,6 +17,9 @@ export const USAGE_DEFAULTS = {
 /** A token count. A missing, negative or non-number value counts as 0. */
 const tokenCount = (value: unknown) => (typeof value === 'number' && value > 0 ? value : 0);
 
+/** Whether a usage block has a count. A block without any count, such as `{}`, is no usage. */
+const hasCount = (...values: unknown[]) => values.some((value) => typeof value === 'number');
+
 export const asString = (value: unknown) => (typeof value === 'string' ? value : undefined);
 
 export const asRecord = (value: unknown) => (isRecord(value) ? value : {});
@@ -25,6 +28,7 @@ export const asRecord = (value: unknown) => (isRecord(value) ? value : {});
 const anthropicMessage: UsageFormat = (body) => {
 	if (body.type !== 'message' || !isRecord(body.usage)) return undefined;
 	const { usage } = body;
+	if (!hasCount(usage.input_tokens, usage.output_tokens)) return undefined;
 	const cacheRead = tokenCount(usage.cache_read_input_tokens);
 	const cacheWrite = tokenCount(usage.cache_creation_input_tokens);
 	return {
@@ -83,6 +87,7 @@ const openAiResponses: UsageFormat = (body) => {
 const gemini: UsageFormat = (body) => {
 	if (!isRecord(body.usageMetadata)) return undefined;
 	const metadata = body.usageMetadata;
+	if (!hasCount(metadata.promptTokenCount, metadata.candidatesTokenCount)) return undefined;
 	const thoughts = tokenCount(metadata.thoughtsTokenCount);
 	return {
 		...USAGE_DEFAULTS,
@@ -164,6 +169,7 @@ const dashScope: UsageFormat = (body) => {
 const cohere: UsageFormat = (body) => {
 	if (!isRecord(body.usage) || !isRecord(body.usage.billed_units)) return undefined;
 	const billed = body.usage.billed_units;
+	if (!hasCount(billed.input_tokens, billed.output_tokens)) return undefined;
 	return {
 		...USAGE_DEFAULTS,
 		provider: 'cohere',

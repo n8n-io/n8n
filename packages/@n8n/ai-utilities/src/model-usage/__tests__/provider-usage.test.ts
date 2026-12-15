@@ -426,6 +426,14 @@ describe('parseProviderUsage', () => {
 		expect(parseProviderUsage(body)).toMatchObject({ inputTokens: 5 });
 	});
 
+	it.each([
+		['an Anthropic message', { type: 'message', usage: {} }],
+		['a Gemini response', { usageMetadata: {} }],
+		['a Cohere response', { usage: { billed_units: {} } }],
+	])('returns undefined for a usage block without any count in %s', (_name, body) => {
+		expect(parseProviderUsage(body)).toBeUndefined();
+	});
+
 	it('counts missing output tokens as 0, for example for embeddings', () => {
 		expect(
 			parseProviderUsage({ model: 'text-embedding-3-small', usage: { prompt_tokens: 8 } }),
@@ -704,6 +712,16 @@ describe('createUsageReader', () => {
 			).toMatchObject({ outputTokens: 2 + 1 });
 		});
 
+		it('counts each prompt of a batch on its own, also nested token IDs', () => {
+			const completion = sse({ id: 'cmpl-2', object: 'text_completion', choices: [{ text: '' }] });
+			const read = (prompt: unknown) =>
+				readInChunks(completion, 1_000_000, { requestBody: { prompt } })?.inputTokens;
+
+			// "ab" and "cd" are 1 token each at 4 characters per token; joined they would be 1.
+			expect(read(['ab', 'cd'])).toBe(2);
+			expect(read([[1, 2], [3]])).toBe(3);
+		});
+
 		it('does not count tokens when the request asks the stream to report its usage', () => {
 			const countTokens = vi.fn(words);
 
@@ -843,6 +861,26 @@ describe('createUsageReader', () => {
 			});
 		});
 
+		it('raises the counts of Claude on Bedrock to the invocation metrics when they are higher', () => {
+			const body = Buffer.concat([
+				invokeModelFrame({
+					type: 'message_start',
+					message: { id: 'msg_bdrk_3', usage: { input_tokens: 10, output_tokens: 1 } },
+				}),
+				// No message_delta: the output count of message_start is not the total.
+				invokeModelFrame({
+					type: 'message_stop',
+					'amazon-bedrock-invocationMetrics': { inputTokenCount: 10, outputTokenCount: 42 },
+				}),
+			]);
+
+			expect(parseProviderUsage(body)).toMatchObject({
+				providerResponseId: 'msg_bdrk_3',
+				inputTokens: 10,
+				outputTokens: 42,
+			});
+		});
+
 		it('keeps the usage read before a malformed frame', () => {
 			const broken = Buffer.alloc(16);
 			broken.writeUInt32BE(10, 0);
@@ -932,6 +970,64 @@ describe('createUsageReader', () => {
 		for (let i = 0; i < frame.length; i += 7) reader.push(new Uint8Array(frame.subarray(i, i + 7)));
 
 		expect(reader.result()).toMatchObject({ provider: 'aws-bedrock', inputTokens: 3 });
+	});
+
+	it.each([
+		[
+			'Alibaba Cloud DashScope, whose events repeat the running usage',
+			sse(
+				{
+					output: { text: 'Hel' },
+					usage: { input_tokens: 12, output_tokens: 1 },
+					request_id: 'req-1',
+				},
+				{
+					output: { text: 'lo' },
+					usage: { input_tokens: 12, output_tokens: 5 },
+					request_id: 'req-1',
+				},
+			),
+			{ provider: 'alibaba', providerResponseId: 'req-1', inputTokens: 12, outputTokens: 5 },
+		],
+		[
+			'an OpenAI Responses stream that ends failed, with the billed usage',
+			sse(
+				{ type: 'response.created', response: { id: 'resp_2', object: 'response', usage: null } },
+				{
+					type: 'response.failed',
+					response: {
+						id: 'resp_2',
+						object: 'response',
+						usage: { input_tokens: 30, output_tokens: 8 },
+					},
+				},
+			),
+			{ provider: 'openai', providerResponseId: 'resp_2', inputTokens: 30, outputTokens: 8 },
+		],
+	])('reads %s from random chunks', (_name, body, expected) => {
+		const whole = readInChunks(body, 1_000_000);
+
+		expect(whole).toMatchObject(expected);
+		for (const seed of [1, 2, 3]) expect(readInRandomChunks(body, seed)).toEqual(whole);
+	});
+
+	it('keeps text in order when a text chunk follows a byte chunk that ends in a character', () => {
+		const reader = createUsageReader();
+		// The first byte of "ü" ends the byte chunk; the decoder holds it.
+		reader.push(Buffer.concat([Buffer.from('data: {"id":"'), Buffer.from([0xc3])]));
+		reader.push('","usage":{"prompt_tokens":2,"completion_tokens":1}}\n\n');
+
+		// The held byte becomes a replacement character in its place, not after the line.
+		expect(reader.result()).toMatchObject({ providerResponseId: '\uFFFD', inputTokens: 2 });
+	});
+
+	it('does not parse a line over 1 MB that arrives in one chunk', () => {
+		const line = `data: ${JSON.stringify({ id: 'big', choices: [{ text: 'x'.repeat(1_100_000) }], usage: { prompt_tokens: 3, completion_tokens: 4 } })}\n\n`;
+		const parse = vi.spyOn(JSON, 'parse');
+
+		expect(readInChunks(line, line.length)).toMatchObject({ inputTokens: 3, outputTokens: 4 });
+		expect(parse.mock.calls.every(([text]) => String(text).length < 1_000_000)).toBe(true);
+		parse.mockRestore();
 	});
 
 	it('reads Anthropic SSE when a running total also raises input and cache counts', () => {
