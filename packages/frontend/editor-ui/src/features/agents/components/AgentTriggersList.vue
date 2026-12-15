@@ -11,6 +11,7 @@ import {
 	N8nIcon,
 	N8nListbox,
 	N8nListboxItem,
+	N8nScrollArea,
 	N8nSwitch,
 	N8nText,
 } from '@n8n/design-system';
@@ -116,6 +117,7 @@ const WORKFLOW_CALLERS_STACK_THRESHOLD = 3;
 
 const isWorkflowCallersListOpen = ref(false);
 const isWorkflowCallersListFocused = ref(false);
+const isWorkflowCallersListHovered = ref(false);
 /** Focus on the trigger after the list closes would open the hover card again. **/
 const suppressWorkflowCallersReopen = ref(false);
 const workflowCallersTrigger = useTemplateRef<HTMLButtonElement>('workflowCallersTrigger');
@@ -123,10 +125,10 @@ const workflowCallersList = useTemplateRef<HTMLElement>('workflowCallersList');
 
 /**
  * The hover card closes when the trigger loses focus or the pointer leaves.
- * Keep it open while focus is in the list, so keyboard users can move through it.
+ * Keep it open during keyboard navigation or while the pointer is over the list.
  */
 function onWorkflowCallersListOpenChange(open: boolean) {
-	if (!open && isWorkflowCallersListFocused.value) return;
+	if (!open && (isWorkflowCallersListFocused.value || isWorkflowCallersListHovered.value)) return;
 	if (open && suppressWorkflowCallersReopen.value) return;
 	isWorkflowCallersListOpen.value = open;
 }
@@ -149,12 +151,15 @@ function onWorkflowCallersListFocusOut(event: FocusEvent) {
 	const next = event.relatedTarget;
 	if (next instanceof Node && workflowCallersList.value?.contains(next)) return;
 	isWorkflowCallersListFocused.value = false;
+	// A click on the scrollbar or padding can move focus to the page.
+	const focusIsOnPage = !(next instanceof Element) || next === document.body;
+	if (focusIsOnPage && isWorkflowCallersListHovered.value) return;
 	isWorkflowCallersListOpen.value = false;
 }
 
 /** Closes the list. Focus goes back to the trigger when it was in the list. */
 function closeWorkflowCallersList() {
-	const hadFocus = isWorkflowCallersListFocused.value;
+	const hadFocus = workflowCallersList.value?.contains(document.activeElement);
 	isWorkflowCallersListFocused.value = false;
 	isWorkflowCallersListOpen.value = false;
 	if (!hadFocus) return;
@@ -404,8 +409,6 @@ defineExpose({ reloadTasks });
 							side="bottom"
 							align="start"
 							max-width="48rem"
-							max-height="15rem"
-							enable-scrolling
 							@update:open="onWorkflowCallersListOpenChange"
 						>
 							<template #trigger>
@@ -436,49 +439,57 @@ defineExpose({ reloadTasks });
 							<template #content>
 								<div
 									ref="workflowCallersList"
-									:class="$style.stackList"
 									data-testid="agent-triggers-workflow-stack-list"
+									@pointerenter="isWorkflowCallersListHovered = true"
+									@pointerleave="isWorkflowCallersListHovered = false"
+									@vue:unmounted="isWorkflowCallersListHovered = false"
 									@focusout="onWorkflowCallersListFocusOut"
 									@keydown.esc="closeWorkflowCallersList"
+									@keydown.tab.capture.stop="closeWorkflowCallersList"
 								>
-									<N8nListbox :label="i18n.baseText('agents.builder.triggers.workflow.from')">
-										<N8nListboxItem
-											v-for="workflowCaller in workflowCallers"
-											:key="workflowCaller.workflowId"
-											:value="workflowCaller.workflowId"
-											:class="[
-												$style.workflowRow,
-												{ [$style.deactivated]: !workflowCaller.published },
-											]"
-											:aria-description="workflowCallerDescription(workflowCaller)"
-											data-testid="agent-triggers-workflow"
-											@select="onWorkflowCallerSelect($event, workflowCaller)"
+									<N8nScrollArea max-height="15rem">
+										<N8nListbox
+											:class="$style.stackList"
+											:label="i18n.baseText('agents.builder.triggers.workflow.from')"
 										>
-											<template #leading>
-												<N8nIcon icon="workflow" :size="16" />
-											</template>
-											<!-- A real link, so pointer users can Cmd/Ctrl-click or middle-click. Keyboard opens it through select. -->
-											<a
-												:href="workflowCallerHref(workflowCaller)"
-												target="_blank"
-												rel="noopener"
-												tabindex="-1"
-												:class="$style.workflowLink"
+											<N8nListboxItem
+												v-for="workflowCaller in workflowCallers"
+												:key="workflowCaller.workflowId"
+												:value="workflowCaller.workflowId"
+												:class="[
+													$style.workflowRow,
+													{ [$style.deactivated]: !workflowCaller.published },
+												]"
+												:aria-description="workflowCallerDescription(workflowCaller)"
+												data-testid="agent-triggers-workflow"
+												@select="onWorkflowCallerSelect($event, workflowCaller)"
 											>
-												<N8nText size="medium" bold color="text-dark">
-													{{ workflowCaller.workflowName }}
-												</N8nText>
-											</a>
-											<template #trailing>
-												<N8nIcon
-													icon="square-arrow-out-up-right"
-													:size="14"
-													:class="$style.openIcon"
-													aria-hidden="true"
-												/>
-											</template>
-										</N8nListboxItem>
-									</N8nListbox>
+												<template #leading>
+													<N8nIcon icon="workflow" :size="16" />
+												</template>
+												<!-- A real link, so pointer users can Cmd/Ctrl-click or middle-click. Keyboard opens it through select. -->
+												<a
+													:href="workflowCallerHref(workflowCaller)"
+													target="_blank"
+													rel="noopener"
+													tabindex="-1"
+													:class="$style.workflowLink"
+												>
+													<N8nText size="medium" bold color="text-dark">
+														{{ workflowCaller.workflowName }}
+													</N8nText>
+												</a>
+												<template #trailing>
+													<N8nIcon
+														icon="square-arrow-out-up-right"
+														:size="14"
+														:class="$style.openIcon"
+														aria-hidden="true"
+													/>
+												</template>
+											</N8nListboxItem>
+										</N8nListbox>
+									</N8nScrollArea>
 								</div>
 							</template>
 						</N8nHoverCard>

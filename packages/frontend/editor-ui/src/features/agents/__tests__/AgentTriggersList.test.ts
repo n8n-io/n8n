@@ -4,6 +4,7 @@ import type {
 	AgentJsonTaskConfig,
 	AgentTaskDto,
 } from '@n8n/api-types';
+import { N8nHoverCard } from '@n8n/design-system';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -466,7 +467,6 @@ describe('AgentTriggersList', () => {
 			const listbox = wrapper.get('[role="listbox"]');
 			expect(listbox.element.contains(document.activeElement)).toBe(true);
 
-			await listbox.trigger('keydown', { key: 'ArrowDown' });
 			await listbox.trigger('keydown', { key: 'Enter' });
 			await flushPromises();
 
@@ -475,6 +475,70 @@ describe('AgentTriggersList', () => {
 			expect(document.activeElement).toBe(stack.element);
 			openSpy.mockRestore();
 		});
+
+		it('keeps the list open under the pointer when a row or the scroll area takes focus', async () => {
+			getAgentWorkflowCallersSpy.mockResolvedValue({
+				workflows: makeCallers(10),
+				inaccessibleCount: 0,
+			});
+			const wrapper = mountList();
+			await flushPromises();
+			const stack = wrapper.get('[data-testid="agent-triggers-workflow-stack"]');
+			(stack.element as HTMLElement).focus();
+			await stack.trigger('click');
+
+			const content = wrapper.get('[data-testid="agent-triggers-workflow-stack-list"]');
+			await content.trigger('pointerenter');
+			const row = content.get<HTMLElement>('[role="option"]');
+			row.element.focus();
+			const card = wrapper.getComponent(N8nHoverCard);
+			card.vm.$emit('update:open', false);
+			await flushPromises();
+			expect(stack.attributes('aria-expanded')).toBe('true');
+
+			const viewport = content.get<HTMLElement>('[data-reka-scroll-area-viewport]');
+			viewport.element.focus();
+			await flushPromises();
+			expect(document.activeElement).toBe(viewport.element);
+			expect(stack.attributes('aria-expanded')).toBe('true');
+
+			viewport.element.blur();
+			await flushPromises();
+			expect(stack.attributes('aria-expanded')).toBe('true');
+
+			await content.trigger('pointerleave');
+			card.vm.$emit('update:open', false);
+			await flushPromises();
+			expect(stack.attributes('aria-expanded')).toBe('false');
+		});
+
+		it.each([false, true])(
+			'resumes tab navigation from the trigger (shift: %s)',
+			async (shiftKey) => {
+				getAgentWorkflowCallersSpy.mockResolvedValue({
+					workflows: makeCallers(4),
+					inaccessibleCount: 0,
+				});
+				const wrapper = mountList();
+				await flushPromises();
+				const stack = wrapper.get('[data-testid="agent-triggers-workflow-stack"]');
+				await stack.trigger('keydown', { key: 'ArrowDown' });
+				await flushPromises();
+
+				const tab = new KeyboardEvent('keydown', {
+					key: 'Tab',
+					shiftKey,
+					bubbles: true,
+					cancelable: true,
+				});
+				document.activeElement?.dispatchEvent(tab);
+				await flushPromises();
+
+				expect(stack.attributes('aria-expanded')).toBe('false');
+				expect(document.activeElement).toBe(stack.element);
+				expect(tab.defaultPrevented).toBe(false);
+			},
+		);
 
 		it('shows the load error', async () => {
 			getAgentWorkflowCallersSpy.mockRejectedValue(new Error('Could not load'));
