@@ -838,6 +838,27 @@ describe('PUT /workflows/:workflowId/transfer with the publication service', () 
 		expect(owner.createdAt).toEqual(LONG_AGO);
 	});
 
+	test('a move to another folder in the same project removes an extra owner sharing row', async () => {
+		const folder = await createFolder(source, { name: 'Folder' });
+		const workflow = await createWorkflowWithHistory({ nodes: [triggerNode('a')] }, source);
+		const sharedWorkflowRepository = Container.get(SharedWorkflowRepository);
+		await sharedWorkflowRepository.insert({
+			workflowId: workflow.id,
+			projectId: target.id,
+			role: 'workflow:owner',
+		});
+
+		await move(workflow.id, {
+			destinationProjectId: source.id,
+			destinationParentFolderId: folder.id,
+		}).expect(200);
+
+		const sharings = await sharedWorkflowRepository.findBy({ workflowId: workflow.id });
+		expect(sharings.map(({ projectId, role }) => ({ projectId, role }))).toEqual([
+			{ projectId: source.id, role: 'workflow:owner' },
+		]);
+	});
+
 	test('a move to another folder in the same project writes no outbox record', async () => {
 		const folder = await createFolder(source, { name: 'Folder' });
 		const workflow = await armedWorkflowIn(source, [triggerNode('a')]);
