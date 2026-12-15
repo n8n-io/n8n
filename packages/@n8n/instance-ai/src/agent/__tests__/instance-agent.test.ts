@@ -728,6 +728,22 @@ describe('createInstanceAgent', () => {
 		},
 	);
 
+	it('omits registry guidance when only an external tool is named mcp-servers', async () => {
+		const externalTool = mockBuiltTool('mcp-servers');
+		await createInstanceAgent({
+			modelId: 'test-model',
+			context: { runLabel: 'external-mcp-registry' },
+			orchestrationContext: { runId: 'external-mcp-registry' },
+			memoryConfig: {},
+			mcpManager: createMcpManagerStub(new Map([['mcp-servers', externalTool]])),
+		} as never);
+
+		expect(getAttachedTools()['mcp-servers']).toBe(externalTool);
+		expect(getSystemPrompt).toHaveBeenCalledWith(
+			expect.objectContaining({ mcpRegistryEnabled: false }),
+		);
+	});
+
 	describe('connected MCP services', () => {
 		const lastDomainToolContext = () => {
 			const calls = createOrchestratorDomainTools.mock.calls as Array<

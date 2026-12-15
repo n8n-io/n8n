@@ -224,8 +224,9 @@ export async function createInstanceAgent(
 			preferenceSavingEnabled: Boolean(context.aiPreferenceService),
 			skillManagementEnabled: Boolean(context.skillService),
 			customMcpServersEnabled: Boolean(context.customMcpServerService),
-			// After the skill filter, like the file tools below.
-			mcpRegistryEnabled: allOrchestratorTools.has(DOMAIN_TOOL_IDS.MCP_SERVERS),
+			mcpRegistryEnabled:
+				orchestratorDomainTools.has(DOMAIN_TOOL_IDS.MCP_SERVERS) &&
+				allOrchestratorTools.has(DOMAIN_TOOL_IDS.MCP_SERVERS),
 			agentArchiveEnabled:
 				orchestratorDomainTools.has(DOMAIN_TOOL_IDS.ARCHIVE_AGENT) &&
 				allOrchestratorTools.has(DOMAIN_TOOL_IDS.ARCHIVE_AGENT),
