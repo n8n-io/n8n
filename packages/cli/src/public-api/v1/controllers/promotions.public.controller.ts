@@ -754,7 +754,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Read the content of resources in the whole-instance Apply preview')
 	@ApiDescription(
 		BETA_NOTE +
-			'Returns the content before and after the change for up to 50 resources of the whole-instance Apply preview. Send the `commitSha` and the resource `key` values from the preview. The branch side is read at that commit. The instance side is read now, so a `revision` that differs from the preview means the resource changed after the preview. A data table that a deleted project owns but no workflow uses has its current content as `before`. `missingKeys` lists requested resources that neither side holds anymore, and such credentials and variables, which have no content to show. Credential content holds expressions only. Variable values are left out, and `valueHidden` is true, unless the user has the variable:list scope.',
+			'Returns the content before and after the change for up to 50 resources of the whole-instance Apply preview. Send the `commitSha` and the resource `key` values from the preview. The branch side is read at that commit. The instance side is read now, so a `revision` that differs from the preview means the resource changed after the preview. A data table that a deleted project owns but no workflow uses has its current content as `before`. `missingKeys` lists requested resources that neither side holds anymore, such credentials and variables, which have no content to show, and credentials that the user cannot read. Credential content holds expressions only. Variable values are left out, and `valueHidden` is true, unless the user has the variable:list scope.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionResourceDetailsDto)

@@ -21,7 +21,7 @@ import type {
 import { NodeConnectionTypes, NodeOperationError, createRunExecutionData } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ExecuteContext } from '../../execute-context';
 import { SupplyDataContext } from '../../supply-data-context';

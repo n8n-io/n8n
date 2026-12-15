@@ -10,4 +10,8 @@ export interface LeaseMetrics {
 	recordClaims(kind: string, count: number): void;
 	recordSessionLost(kind: string): void;
 	recordFenceCheck(kind: string, result: 'held' | 'refused'): void;
+	recordSyncRound(kind: string, result: 'ok' | 'failed' | 'lock-busy'): void;
+	recordSyncRows(kind: string, rows: { inserted: number; revoked: number; removed: number }): void;
+	recordClaimToReady(kind: string, seconds: number): void;
+	recordHandover(kind: string, seconds: number): void;
 }

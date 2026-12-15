@@ -117,6 +117,17 @@ export function guardrailDefaultToolEvents(kind: AgentToolGuardrailKind): Guardr
 }
 
 /**
+ * A new guardrail checks both model events and the kind's default tool events.
+ * A single-stage tool kind stays on that one stage, so the save omits `stage`.
+ */
+export function guardrailCreateEvents(kind: AgentToolGuardrailKind): GuardrailRunEvent[] {
+	return [
+		...guardrailEventsForEntry(kind, 'model', undefined),
+		...guardrailEventsForEntry(kind, 'tool', undefined),
+	];
+}
+
+/**
  * A tool kind whose default scope is one stage cannot store both tool stages,
  * except workflow, which stores the pair as `stage: 'both'`.
  * Checking one of those boxes clears the other.

@@ -2,6 +2,7 @@ import '../../openapi-extend';
 
 import type { IConnections, INode, IWorkflowGroup } from 'n8n-workflow';
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	connectionsOpenApi,
@@ -57,8 +58,8 @@ export const sharedWorkflowPublicSchema = z.object({
 	workflowId: z.string(),
 	projectId: z.string(),
 	project: projectPublicSchema,
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 
 const workflowPublishHistoryPublicSchema = z.object({
@@ -67,7 +68,7 @@ const workflowPublishHistoryPublicSchema = z.object({
 	versionId: z.string().nullable(),
 	event: z.enum(['activated', 'deactivated']),
 	userId: z.string().nullable(),
-	createdAt: z.string().datetime(),
+	createdAt: isoDateTime(),
 });
 
 export const activeWorkflowVersionPublicSchema = z.object({
@@ -80,8 +81,8 @@ export const activeWorkflowVersionPublicSchema = z.object({
 	name: z.string().nullable(),
 	description: z.string().nullable(),
 	autosaved: z.boolean(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 	workflowPublishHistory: z.array(workflowPublishHistoryPublicSchema),
 });
 
@@ -91,8 +92,8 @@ export const workflowPublicSchema = z.object({
 	description: z.string().nullable(),
 	active: z.boolean().openapi(workflowActiveDeprecationDocs),
 	activeVersionId: z.string().nullable(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 	isArchived: z.boolean(),
 	versionId: z.string(),
 	versionCounter: z.number(),
@@ -116,8 +117,8 @@ export const workflowParentFolderPublicSchema = z.object({
 	id: z.string(),
 	name: z.string(),
 	parentFolderId: z.string().nullable(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 
 export const workflowParentFolderRefPublicSchema = workflowParentFolderPublicSchema.pick({

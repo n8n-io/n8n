@@ -1379,7 +1379,11 @@ export class EnterpriseWorkflowService {
 					);
 				} else {
 					// A concurrent publish share-locks the owner row, so a row deleted and inserted again makes it miss.
-					await trx.remove(workflow.shared.filter((s) => s.role !== 'workflow:owner'));
+					await trx.remove(
+						workflow.shared.filter(
+							(s) => !(s.role === 'workflow:owner' && s.projectId === destinationProject.id),
+						),
+					);
 				}
 			}
 		});
