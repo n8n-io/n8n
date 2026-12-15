@@ -378,7 +378,6 @@ describe('LogStreamingDestinationService', () => {
 			publisher.publishCommand.mockResolvedValue();
 
 			await service.addDestination(destination);
-			publisher.publishCommand.mockClear();
 			await service.removeDestination('webhook-1');
 
 			expect(destination.close).toHaveBeenCalled();
