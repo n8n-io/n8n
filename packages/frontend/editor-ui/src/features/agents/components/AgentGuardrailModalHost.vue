@@ -7,6 +7,7 @@ import type {
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { AgentJsonToolRef } from '../types';
+import type { GuardrailSavePayload } from '../utils/guardrails';
 import type { AgentHitlContext } from './agent-hitl.types';
 import AgentGuardrailModal from './AgentGuardrailModal.vue';
 
@@ -50,9 +51,17 @@ function close() {
 	props.data.onExit();
 }
 
-function onSave(guardrail: AgentToolGuardrailConfig) {
+function onSave(payload: GuardrailSavePayload) {
 	if (toValue(props.data.disabled)) return;
+	// This host edits the tool list a tool modal owns. A model entry from the
+	// same save is written by the agent guardrails section, not here.
 	const current = props.data.getGuardrails();
+	if (!payload.tool) {
+		if (!props.data.guardrail) return;
+		props.data.onUpdateGuardrails(current.filter((entry) => entry.id !== props.data.guardrail?.id));
+		return;
+	}
+	const guardrail = payload.tool;
 	const next = props.data.guardrail
 		? current.map((entry) => (entry.id === guardrail.id ? guardrail : entry))
 		: [...current, guardrail];

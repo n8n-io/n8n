@@ -4,6 +4,7 @@ import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { isEngineV2ExecutionId } from '@/features/execution/executions/executionEngine';
 import type { IRunDataDisplayMode } from '@/Interface';
 
 export interface IExecutionUIData {
@@ -72,6 +73,8 @@ export function useExecutionHelpers() {
 	}
 
 	function isExecutionRetriable(execution: ExecutionSummary): boolean {
+		if (isEngineV2ExecutionId(execution.id)) return false;
+
 		return ['crashed', 'error'].includes(execution.status) && !execution.retrySuccessId;
 	}
 

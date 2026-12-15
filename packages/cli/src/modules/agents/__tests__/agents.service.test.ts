@@ -1,4 +1,3 @@
-import type { AgentsConfig } from '@n8n/config';
 import type { FolderService } from '@/services/folder.service';
 import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
 import type { AgentServiceAccountService } from '@/modules/agents/agent-service-account.service';
@@ -34,6 +33,7 @@ import {
 	type ProjectRelationRepository,
 	type TagEntity,
 	type TransactionRunner,
+	type CredentialsRepository,
 	type User,
 	type WorkflowRepository,
 	type ProjectRepository,
@@ -136,6 +136,7 @@ function makeService() {
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			eventService,
 			// EOF Experiment cleanup
+			mock<CredentialsRepository>(),
 		),
 		skillVersionTelemetry,
 	);
@@ -198,7 +199,6 @@ function makeService() {
 		},
 	);
 	const logger = mockLogger();
-	const agentsConfig = mock<AgentsConfig>({ allowReportingTraces: false });
 	const service = new AgentsService(
 		logger,
 		agentRepository,
@@ -228,13 +228,11 @@ function makeService() {
 		folderService,
 		licenseState,
 		agentServiceAccount,
-		agentsConfig,
 		skillVersionTelemetry,
 	);
 
 	return {
 		service,
-		agentsConfig,
 		logger,
 		folderService,
 		licenseState,
@@ -409,12 +407,12 @@ describe('AgentsService', () => {
 	});
 
 	it.each([
-		['user', undefined, TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '3'],
-		['user', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '3'],
-		['builder', undefined, TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '3'],
-		['builder', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '3'],
-		['mcp', undefined, TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '2'],
-		['mcp', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '2'],
+		['user', undefined, TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '4'],
+		['user', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '4'],
+		['builder', undefined, TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '4'],
+		['builder', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '4'],
+		['mcp', undefined, TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '3'],
+		['mcp', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '3'],
 	] as const)(
 		'reports a committed %s creation with model %s',
 		async (createdBy, model, entry, version) => {
@@ -782,18 +780,6 @@ describe('AgentsService', () => {
 		expect(skillRefs.createDraftRefs).toHaveBeenCalledWith(saved, [], {}, null, expect.anything());
 	});
 
-	it('collects the traces of a new agent when the instance allows trace reporting', async () => {
-		const { service, agentRepository, agentsConfig } = makeService();
-		agentsConfig.allowReportingTraces = true;
-		mockCreateReturning(agentRepository, makeAgent());
-
-		await service.create(projectId, 'Support Agent', { actor });
-
-		expect(agentRepository.create).toHaveBeenCalledWith(
-			expect.objectContaining({ collectTraces: true }),
-		);
-	});
-
 	it('creates an agent with a resolved default model and credential', async () => {
 		const { service, agentRepository } = makeService();
 		const saved = makeAgent();
@@ -1118,7 +1104,7 @@ describe('AgentsService', () => {
 			expect(eventService.emit).toHaveBeenCalledWith('agent-saved', { agentId: saved.id });
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT,
-				expect.objectContaining({ event_version: '3', model: 'anthropic/claude-sonnet-5-5' }),
+				expect.objectContaining({ event_version: '4', model: 'anthropic/claude-sonnet-5-5' }),
 			);
 		});
 

@@ -26,6 +26,15 @@ const normalizeAudiences = (aud: unknown): string[] => {
 	return [];
 };
 
+// Claims that only an ID token or a logout token carries.
+const ID_TOKEN_CLAIMS = ['nonce', 'at_hash', 'c_hash', 's_hash', 'events'];
+
+const notAnAccessToken = (detail: string): Reject => ({
+	ok: false,
+	reason: 'not-an-access-token',
+	detail,
+});
+
 /** Verifies `Authorization: Bearer` JWTs against the JWKS discovered for an oauth2 source. */
 @Service()
 export class Oauth2BearerDriver extends AuthenticationDriver {
@@ -131,14 +140,21 @@ export class Oauth2BearerDriver extends AuthenticationDriver {
 			return this.reject(error);
 		}
 
-		const { typ } = token.header;
-		const allowedTokenTypes = authentication.allowedTokenTypes;
-		if (!typ || !allowedTokenTypes.includes(typ)) {
-			return { ok: false, reason: 'not-an-access-token' };
-		}
-
 		const payload =
 			typeof token.payload === 'object' && token.payload !== null ? token.payload : {};
+
+		const { typ } = token.header;
+		if (typ === undefined) {
+			// A source cached before this setting existed has no value, so only the explicit opt-in accepts.
+			if (authentication.missingTokenType !== 'accept-unless-id-token') {
+				return notAnAccessToken('token has no typ header');
+			}
+			// Without a header that proves an access token, the claims are the only signal.
+			const claim = ID_TOKEN_CLAIMS.find((name) => Object.hasOwn(payload, name));
+			if (claim) return notAnAccessToken(`token carries the ${claim} claim`);
+		} else if (!authentication.allowedTokenTypes.includes(typ)) {
+			return notAnAccessToken('typ is not allowed');
+		}
 
 		const { exp, iat } = payload;
 		if (typeof exp !== 'number' || typeof iat !== 'number') return { ok: false, reason: 'expired' };

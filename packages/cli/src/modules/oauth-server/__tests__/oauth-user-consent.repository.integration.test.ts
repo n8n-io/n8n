@@ -44,7 +44,7 @@ const saveGrantAt = async (grantedAt: Date, scope = ['workflow:read']) => {
 
 /** Revokes the grant like `deleteClient` does: its tokens and its consent. */
 const revokeGrant = async () => {
-	await accessTokens.delete({ userId: user.id, clientId });
+	await accessTokens.deleteByClientAndUser(clientId, user.id, {});
 	await consents.delete({ userId: user.id, clientId });
 };
 

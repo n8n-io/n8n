@@ -4,6 +4,7 @@ import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { registerToastNotifier } from '@/app/init/toastNotifier';
+import { applyLocale } from '@/app/init/uiCatalog';
 import { registerExperimentModals } from '@/app/modals.manifest';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -36,6 +37,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { h } from 'vue';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { useDataTableStore } from '@/features/core/dataTable/dataTable.store';
+import { useInboxStore } from '@n8n/frontend-module-inbox';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import { initializeExpressionEngine } from '@/app/init/expressionEngine';
@@ -131,6 +133,10 @@ export async function initializeCore() {
 	if (!settingsStore.isPreviewMode) {
 		await usersStore.initialize();
 	}
+
+	// Awaited, so the first page does not show English text first. Without a signed-in user,
+	// this is the default locale. Only canvas-only instances with a locales folder send a request.
+	await applyLocale(usersStore.currentUser?.settings?.locale);
 
 	// Expressions evaluate as soon as workflow data is displayed, so the engine must
 	// be in place before such a view renders. A page without a signed-in user shows
@@ -328,6 +334,8 @@ function registerAuthenticationHooks() {
 		// Before the settings request, so the QuickJS files download while the settings load.
 		preloadQuickJsExpressionShadow(user.featureFlags);
 		await loadFullSettings();
+		// The current user, because a sign-out during the request makes `user` stale.
+		await applyLocale(usersStore.currentUser?.settings?.locale);
 
 		// Start the expression engine now if the boot could not read the settings.
 		// Nothing evaluates an expression before login, so this is early enough.
@@ -382,6 +390,7 @@ function registerAuthenticationHooks() {
 		telemetry.reset();
 		RBACStore.setGlobalScopes([]);
 		favoritesStore.reset();
+		useInboxStore().reset();
 		clearSelfHealingStatusCache();
 		// So a soft-redirect re-login (no page reload) re-fetches per-user data.
 		authenticatedFeaturesInitialized = false;
