@@ -7,6 +7,7 @@ import { GlobalConfig } from '@n8n/config';
 import type { Person } from '@n8n/db';
 import { WebhookRepository, WorkflowHistoryRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import {
 	JwkSchema,
 	LocalAuthorizationServer,
@@ -36,7 +37,7 @@ import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source
 import { createOwner, createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
-import { RefreshTokenRepository } from '../database/repositories/oauth-refresh-token.repository';
+import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
 import { OAuthAuthorizationCodeService } from '../oauth-authorization-code.service';
 import { encodeRefreshGrant, OAuth2FlowService } from '../oauth-flow.service';
 import { OAuthServerService } from '../oauth-server.service';
@@ -924,7 +925,7 @@ describe('refresh', () => {
 		}
 
 		await expect(
-			Container.get(RefreshTokenRepository).countBy({ clientId: resourceUrl }),
+			Container.get(DataSource).getRepository(RefreshToken).countBy({ clientId: resourceUrl }),
 		).resolves.toBe(1);
 	});
 });

@@ -22,6 +22,14 @@ export const CREDENTIAL_TYPE_SUBJECT: TypeViolationSubject = {
 	label: 'Credential type',
 };
 
+export function typeViolationMessage(
+	subject: TypeViolationSubject,
+	verdict: ComposedTypeVerdict,
+): string {
+	const by = verdict.scope === 'instance' ? 'an instance policy' : 'a project policy';
+	return `${subject.label} "${verdict.name}" is blocked by ${by}`;
+}
+
 /** The message stays neutral about which project: the client names it from `projectId`. */
 export function toTypeViolation(
 	checkId: string,
@@ -29,12 +37,10 @@ export function toTypeViolation(
 	verdict: ComposedTypeVerdict,
 	projectId: string | null,
 ): PolicyViolation {
-	const by = verdict.scope === 'instance' ? 'an instance policy' : 'a project policy';
-
 	return {
 		kind: subject.kind,
 		checkId,
-		message: `${subject.label} "${verdict.name}" is blocked by ${by}`,
+		message: typeViolationMessage(subject, verdict),
 		subject: verdict.name,
 		subjectType: subject.subjectType,
 		scope: verdict.scope,

@@ -223,6 +223,12 @@ describe('GlobalExecutionsListItem', () => {
 				['fix-with-assistant', 'separator', 'retry-saved', 'retry-original', 'delete'],
 			],
 			[
+				'a failed Engine v2 execution',
+				{ id: '019a3b2c-4d5e-7f60-8a1b-2c3d4e5f6a7b' },
+				true,
+				['fix-with-assistant', 'separator', 'delete'],
+			],
+			[
 				'a failed execution that a retry fixed',
 				{ retrySuccessId: '456' },
 				true,

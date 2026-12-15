@@ -1,3 +1,4 @@
+import { useInboxStore } from '@n8n/frontend-module-inbox';
 import { mockedStore, SETTINGS_STORE_DEFAULT_STATE } from '@/__tests__/utils';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { initializeAuthenticatedFeatures, initializeCore, state } from '@/app/init';
@@ -33,7 +34,7 @@ import {
 	stopQuickJsExpressionShadow,
 } from '@/experiments/quickjsExpressionShadow/init';
 import { flushPromises } from '@vue/test-utils';
-import { setLanguage } from '@n8n/i18n';
+import { i18n, setLanguage } from '@n8n/i18n';
 
 const showMessage = vi.fn();
 const showToast = vi.fn();
@@ -255,31 +256,76 @@ describe('Init', () => {
 			expect(moduleInitializer.registerModuleRunDataDisplayModes).toHaveBeenCalledTimes(1);
 		});
 
-		it.each([
-			['de', 1],
-			['en', 0],
-		])(
-			'should request the UI catalog of the default locale "%s" %i time(s)',
-			async (defaultLocale, requestCount) => {
-				const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}'));
+		describe('locale', () => {
+			const fetchMock = vi.fn<typeof fetch>();
+
+			beforeEach(() => {
+				fetchMock.mockImplementation(async () => new Response('{}'));
 				vi.stubGlobal('fetch', fetchMock);
 				settingsStore.settings.availableLocales = [
-					{ code: 'en', uiCatalogUrl: 'locales/en.0000000000000000.json' },
+					{ code: 'en' },
 					{ code: 'de', uiCatalogUrl: 'locales/de.6fa8ce5ab2f85192.json' },
+					{ code: 'fr', uiCatalogUrl: 'locales/fr.0e5bd3f1d1a8c2b4.json' },
 				];
-				rootStore.defaultLocale = defaultLocale;
+				usersStore.registerLoginHook.mockReset();
+				usersStore.currentUser = null;
+			});
 
-				try {
+			afterEach(() => {
+				vi.unstubAllGlobals();
+				fetchMock.mockReset();
+				// The i18n instance is shared, so the locale would stay for the later tests.
+				setLanguage('en');
+				usersStore.currentUser = null;
+			});
+
+			const requestedUrls = () => fetchMock.mock.calls.map(([url]) => String(url));
+
+			it.each([
+				['de', 1],
+				['en', 0],
+			])(
+				'should request the UI catalog of the default locale "%s" %i time(s)',
+				async (defaultLocale, requestCount) => {
+					rootStore.defaultLocale = defaultLocale;
+
 					await initializeCore();
-				} finally {
-					vi.unstubAllGlobals();
-					// The i18n instance is shared, so the locale would stay for the later tests.
-					setLanguage('en');
-				}
 
-				expect(fetchMock).toHaveBeenCalledTimes(requestCount);
-			},
-		);
+					expect(fetchMock).toHaveBeenCalledTimes(requestCount);
+				},
+			);
+
+			it('should request only the UI catalog of the language of the signed-in user', async () => {
+				rootStore.defaultLocale = 'de';
+				usersStore.currentUser = mock<IUser>({ settings: { locale: 'fr' } });
+
+				await initializeCore();
+
+				expect(requestedUrls()).toEqual([expect.stringContaining('/locales/fr.')]);
+			});
+
+			it('should not show the language of a user who signed out while the settings loaded', async () => {
+				rootStore.defaultLocale = 'en';
+				await initializeCore();
+				const [loginHook] = usersStore.registerLoginHook.mock.calls[0];
+
+				await loginHook(mock<CurrentUserResponse>({ id: 'userId', settings: { locale: 'de' } }));
+
+				expect(i18n.locale).toBe('en');
+			});
+
+			it('should show the language of the user after sign-in', async () => {
+				rootStore.defaultLocale = 'en';
+				await initializeCore();
+				const [loginHook] = usersStore.registerLoginHook.mock.calls[0];
+
+				const settings = { locale: 'de' };
+				usersStore.currentUser = mock<IUser>({ id: 'userId', settings });
+				await loginHook(mock<CurrentUserResponse>({ id: 'userId', settings }));
+
+				expect(i18n.locale).toBe('de');
+			});
+		});
 
 		it('should start the expression engine from the settings payload', async () => {
 			await initializeCore();
@@ -354,6 +400,17 @@ describe('Init', () => {
 
 			expect(initializeExpressionEngine).toHaveBeenCalledTimes(2);
 			expect(initializeExpressionEngine).toHaveBeenLastCalledWith('quickjs');
+		});
+
+		it('resets the Inbox on logout before another user can sign in', async () => {
+			const inboxStore = mockedStore(useInboxStore);
+			await initializeCore();
+			inboxStore.reset.mockClear();
+			const logout = usersStore.registerLogoutHook.mock.calls[0][0];
+
+			await logout();
+
+			expect(inboxStore.reset).toHaveBeenCalledOnce();
 		});
 
 		it('should stop the expression shadow run on logout', async () => {

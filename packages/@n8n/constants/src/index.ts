@@ -62,6 +62,7 @@ export const LICENSE_FEATURES = {
 	WORKFLOW_REVIEWS: 'feat:workflowReviews',
 	WORKER_POOLS: 'feat:workerPools',
 	TRUSTED_SOURCE_MANAGE: 'feat:trustedSourceManage',
+	PUBLIC_API_WORKFLOW_RUN: 'feat:publicApiWorkflowRun',
 } as const;
 
 export const LICENSE_QUOTAS = {

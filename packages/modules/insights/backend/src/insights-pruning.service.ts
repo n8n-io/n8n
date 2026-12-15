@@ -35,7 +35,7 @@ export class InsightsPruningService {
 	/** Deletes insights data past the retention window. A failure propagates to the caller. */
 	async pruneInsights() {
 		this.logger.info('Pruning old insights data');
-		const result = await this.insightsByPeriodRepository.pruneOldData(this.pruningMaxAgeInDays);
+		const result = await this.insightsByPeriodRepository.pruneOldData(this.pruningMaxAgeInDays, {});
 		this.logger.debug(
 			'Deleted insights by period',
 			result.affected ? { count: result.affected } : {},
