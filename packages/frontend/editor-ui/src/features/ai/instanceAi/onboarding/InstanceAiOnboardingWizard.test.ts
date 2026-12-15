@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { setActivePinia } from 'pinia';
 
+import { useSettingsStore } from '@n8n/stores/settings.store';
+
 import { createComponentRenderer } from '@/__tests__/render';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
@@ -1483,6 +1485,24 @@ describe('InstanceAiOnboardingWizard', () => {
 		await waitFor(() => expect(emitted().advance).toEqual([[]]), { timeout: 2500 });
 	});
 
+	it('saves the Daytona sandbox of the AI proxy in settings without a verification message', async () => {
+		const { pinia, store } = setupStore();
+		useSettingsStore().moduleSettings = { 'instance-ai': { proxyEnabled: true } } as never;
+		const { emitted, findByTestId, getByTestId, queryByTestId } = renderWizard({
+			pinia,
+			props: { step: 'sandbox', editMode: true, surface: 'settings' },
+		});
+
+		await fireEvent.click(await findByTestId('assistant-sandbox-daytona'));
+		await fireEvent.click(getByTestId('n8n-agent-sandbox-dialog-save'));
+
+		await waitFor(() => expect(emitted().advance).toEqual([[]]));
+		expect(store.verifySandbox).not.toHaveBeenCalled();
+		expect(store.setField).toHaveBeenCalledWith('sandboxProvider', 'daytona');
+		expect(store.save).toHaveBeenCalledWith(false);
+		expect(queryByTestId('assistant-verification-success')).not.toBeInTheDocument();
+	});
+
 	it('leaves the existing-credential select empty for a read-only user with no assignment', async () => {
 		vi.mocked(hasPermission).mockImplementation(
 			(_types, options) => options?.rbac?.scope !== 'credential:manageInstance',
@@ -1528,9 +1548,9 @@ describe('InstanceAiOnboardingWizard', () => {
 		await waitFor(() => expect(emitted().advance).toEqual([[]]), { timeout: 2500 });
 	});
 
-	it('records disabled web search without calling verification', async () => {
+	it('records disabled web search and advances without a verification message', async () => {
 		const { pinia, store } = setupStore();
-		const { emitted, findByTestId, findByText, getByTestId } = renderWizard({
+		const { emitted, findByTestId, findByText, getByTestId, queryByTestId } = renderWizard({
 			pinia,
 			props: { step: 'search' },
 		});
@@ -1545,7 +1565,9 @@ describe('InstanceAiOnboardingWizard', () => {
 		expect(store.verifySearch).not.toHaveBeenCalled();
 		expect(store.setField).toHaveBeenCalledWith('searchDisabled', true);
 		expect(store.refreshCredentials).toHaveBeenCalled();
-		await waitFor(() => expect(emitted().advance).toEqual([[]]), { timeout: 2500 });
+		// No check ran, so the wizard advances before the 1.5 s success pause would end
+		await waitFor(() => expect(emitted().advance).toEqual([[]]));
+		expect(queryByTestId('assistant-verification-success')).not.toBeInTheDocument();
 	});
 
 	it('links Brave Search to its API key dashboard', async () => {
@@ -1563,7 +1585,7 @@ describe('InstanceAiOnboardingWizard', () => {
 
 	it('accepts environment-managed search without sending or saving credentials', async () => {
 		const { pinia, store } = setupStore({ searchEnvConfigured: true });
-		const { emitted, findByText, getByTestId } = renderWizard({
+		const { emitted, findByText, getByTestId, queryByTestId } = renderWizard({
 			pinia,
 			props: { step: 'search' },
 		});
@@ -1571,9 +1593,10 @@ describe('InstanceAiOnboardingWizard', () => {
 		expect(await findByText('instanceAi.onboarding.env.title')).toBeVisible();
 		await fireEvent.click(getByTestId('wizard-primary'));
 
-		await waitFor(() => expect(emitted().advance).toEqual([[]]), { timeout: 2500 });
+		await waitFor(() => expect(emitted().advance).toEqual([[]]));
 		expect(store.verifySearch).not.toHaveBeenCalled();
 		expect(store.save).not.toHaveBeenCalled();
+		expect(queryByTestId('assistant-verification-success')).not.toBeInTheDocument();
 	});
 
 	it.each([
