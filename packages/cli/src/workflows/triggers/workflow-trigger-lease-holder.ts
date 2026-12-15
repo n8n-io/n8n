@@ -13,6 +13,7 @@ import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-da
 import { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
 
 import { LeasedTriggerPolicy } from './leased-trigger-policy';
+import { parseWorkflowTriggerLeaseKey } from './workflow-trigger-lease-kind';
 import { NonWebhookTriggerRegistrar } from './non-webhook-trigger-registrar';
 import {
 	TriggerExecutionContextFactory,
@@ -37,15 +38,22 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 	}
 
 	async hold(lease: Lease<LeaseTransaction>): Promise<void> {
-		const registrationId = lease.data.registrationId;
-		if (typeof registrationId !== 'string') {
-			throw new UnexpectedError('Workflow trigger lease has no registration id');
+		const position = parseWorkflowTriggerLeaseKey(lease.key);
+		if (!position) {
+			throw new UnexpectedError('Workflow trigger lease key is malformed', {
+				extra: { key: lease.key },
+			});
 		}
 
-		const row = await this.repository.findByRegistrationId(registrationId);
+		const [row] = await this.repository.findByPositions([position]);
 		if (!row) {
 			throw new UnexpectedError('Workflow trigger registration no longer exists', {
-				extra: { registrationId },
+				extra: position,
+			});
+		}
+		if (row.registrationId !== lease.data.registrationId) {
+			throw new UnexpectedError('Workflow trigger registration was replaced', {
+				extra: position,
 			});
 		}
 		// The row's versionId is not read: a republish that leaves the node unchanged keeps it stale.
