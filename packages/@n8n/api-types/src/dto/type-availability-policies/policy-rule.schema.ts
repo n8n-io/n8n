@@ -11,6 +11,7 @@ import {
 	credentialTypePolicySelectorSchema,
 	nodeTypePolicySelectorSchema,
 } from './policy-selector.schema';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 /**
  * Zod counterpart of `PolicyAction` in `./policy-rule.types.ts`. The `satisfies` check
@@ -62,8 +63,11 @@ function ruleSchemasFor<Selector extends z.ZodType>(selector: Selector) {
 
 	return {
 		rule,
-		ruleList: z.array(rule).superRefine(rejectDuplicateRuleIds),
-		nonDelegatingRuleList: z.array(nonDelegatingRule).superRefine(rejectDuplicateRuleIds),
+		ruleList: z.array(rule).max(ARRAY_MAX_LENGTH).superRefine(rejectDuplicateRuleIds),
+		nonDelegatingRuleList: z
+			.array(nonDelegatingRule)
+			.max(ARRAY_MAX_LENGTH)
+			.superRefine(rejectDuplicateRuleIds),
 	};
 }
 

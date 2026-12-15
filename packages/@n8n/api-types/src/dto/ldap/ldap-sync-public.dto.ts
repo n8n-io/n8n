@@ -10,6 +10,7 @@ import {
 	ldapSyncHistoryFieldDocs,
 	ldapSyncHistoryListFieldDocs,
 } from './ldap-sync-public.openapi';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const ldapSyncHistoryFields = {
 	id: z.number().int().openapi(ldapSyncHistoryFieldDocs.id),
@@ -34,7 +35,7 @@ export class LdapSyncHistoryPublicDto extends Z.class(ldapSyncHistoryPublicSchem
 }
 
 const ldapSyncHistoryListPublicSchema = z.object({
-	data: z.array(ldapSyncHistoryPublicSchema),
+	data: z.array(ldapSyncHistoryPublicSchema).max(ARRAY_MAX_LENGTH),
 	nextCursor: z.string().nullable().openapi(ldapSyncHistoryListFieldDocs.nextCursor),
 });
 

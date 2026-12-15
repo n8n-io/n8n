@@ -10,6 +10,7 @@ import {
 } from './policy-rule.schema';
 import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
+import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 /**
  * Response shapes for the public policy routes, one set per policy `kind` because each kind
@@ -40,7 +41,7 @@ const ruleWarningSchema = z.discriminatedUnion('kind', [
 
 /** Plain rule arrays on purpose: a response never re-runs the duplicate-id refinement. */
 function publicSchemasFor<Rule extends z.ZodType>(rule: Rule) {
-	const rules = z.array(rule);
+	const rules = z.array(rule).max(ARRAY_MAX_LENGTH);
 
 	const effectivePolicy = z.object({
 		// `null` until the scope is first written; the scope then reports `version: 0`.
@@ -48,7 +49,7 @@ function publicSchemasFor<Rule extends z.ZodType>(rule: Rule) {
 		rules,
 		defaultAction: policyActionSchema,
 		version: z.number().int().nonnegative(),
-		warnings: z.array(ruleWarningSchema),
+		warnings: z.array(ruleWarningSchema).max(ARRAY_MAX_LENGTH),
 	});
 
 	const policyDocument = z.object({
@@ -72,10 +73,19 @@ function publicSchemasFor<Rule extends z.ZodType>(rule: Rule) {
 	return {
 		effective: effectivePolicy.shape,
 		document: policyDocument.shape,
-		documentWriteResult: { policy: policyDocument, warnings: z.array(ruleWarningSchema) },
-		documentList: { data: z.array(policyDocument), nextCursor: z.string().nullable() },
+		documentWriteResult: {
+			policy: policyDocument,
+			warnings: z.array(ruleWarningSchema).max(ARRAY_MAX_LENGTH),
+		},
+		documentList: {
+			data: z.array(policyDocument).max(ARRAY_MAX_LENGTH),
+			nextCursor: z.string().nullable(),
+		},
 		// The scope's version after a replace, which always bumps it.
-		attachments: { attachments: z.array(attachment), version: z.number().int().positive() },
+		attachments: {
+			attachments: z.array(attachment).max(ARRAY_MAX_LENGTH),
+			version: z.number().int().positive(),
+		},
 	};
 }
 

@@ -57,6 +57,7 @@ responses:
                         - id
                         - action
                         - selector
+                    maxItems: 10000
                   version:
                     type: integer
                     minimum: 0
@@ -77,6 +78,7 @@ responses:
                   - updatedBy
                   - createdAt
                   - updatedAt
+              maxItems: 10000
             nextCursor:
               type: string
               nullable: true

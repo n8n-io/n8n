@@ -31,6 +31,7 @@ requestBody:
                     - nodes
                     - filesystem
                     - instance
+                maxItems: 10000
 responses:
   '200':
     description: Operation successful.
@@ -78,6 +79,7 @@ responses:
                                   community: ../../../../shared/spec/schemas/auditCommunityNodeRiskLocation.generated.yml
                                   custom: ../../../../shared/spec/schemas/auditCustomNodeRiskLocation.generated.yml
                               type: object
+                            maxItems: 10000
                           settings:
                             type: object
                             additionalProperties: {}
@@ -85,10 +87,12 @@ responses:
                             type: array
                             items:
                               $ref: ../../../../shared/spec/schemas/auditVersion.generated.yml
+                            maxItems: 10000
                         required:
                           - title
                           - description
                           - recommendation
+                      maxItems: 10000
                   required:
                     - risk
                     - sections
@@ -140,6 +144,7 @@ responses:
                                   community: ../../../../shared/spec/schemas/auditCommunityNodeRiskLocation.generated.yml
                                   custom: ../../../../shared/spec/schemas/auditCustomNodeRiskLocation.generated.yml
                               type: object
+                            maxItems: 10000
                           settings:
                             type: object
                             additionalProperties: {}
@@ -147,10 +152,12 @@ responses:
                             type: array
                             items:
                               $ref: ../../../../shared/spec/schemas/auditVersion.generated.yml
+                            maxItems: 10000
                         required:
                           - title
                           - description
                           - recommendation
+                      maxItems: 10000
                   required:
                     - risk
                     - sections
@@ -205,6 +212,7 @@ responses:
                                   community: ../../../../shared/spec/schemas/auditCommunityNodeRiskLocation.generated.yml
                                   custom: ../../../../shared/spec/schemas/auditCustomNodeRiskLocation.generated.yml
                               type: object
+                            maxItems: 10000
                           settings:
                             type: object
                             additionalProperties: {}
@@ -212,10 +220,12 @@ responses:
                             type: array
                             items:
                               $ref: ../../../../shared/spec/schemas/auditVersion.generated.yml
+                            maxItems: 10000
                         required:
                           - title
                           - description
                           - recommendation
+                      maxItems: 10000
                   required:
                     - risk
                     - sections
@@ -270,6 +280,7 @@ responses:
                                   community: ../../../../shared/spec/schemas/auditCommunityNodeRiskLocation.generated.yml
                                   custom: ../../../../shared/spec/schemas/auditCustomNodeRiskLocation.generated.yml
                               type: object
+                            maxItems: 10000
                           settings:
                             type: object
                             additionalProperties: {}
@@ -277,10 +288,12 @@ responses:
                             type: array
                             items:
                               $ref: ../../../../shared/spec/schemas/auditVersion.generated.yml
+                            maxItems: 10000
                         required:
                           - title
                           - description
                           - recommendation
+                      maxItems: 10000
                   required:
                     - risk
                     - sections
@@ -332,6 +345,7 @@ responses:
                                   community: ../../../../shared/spec/schemas/auditCommunityNodeRiskLocation.generated.yml
                                   custom: ../../../../shared/spec/schemas/auditCustomNodeRiskLocation.generated.yml
                               type: object
+                            maxItems: 10000
                           settings:
                             type: object
                             additionalProperties: {}
@@ -339,10 +353,12 @@ responses:
                             type: array
                             items:
                               $ref: ../../../../shared/spec/schemas/auditVersion.generated.yml
+                            maxItems: 10000
                         required:
                           - title
                           - description
                           - recommendation
+                      maxItems: 10000
                   required:
                     - risk
                     - sections

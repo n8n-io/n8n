@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isoDateTime } from './iso-date-time.schema';
+import { ARRAY_MAX_LENGTH } from './array-limits';
 
 export const encryptionKeySchema = z.object({
 	id: z.string(),
@@ -12,7 +13,7 @@ export const encryptionKeySchema = z.object({
 
 export const encryptionKeysListSchema = z.object({
 	count: z.number(),
-	items: z.array(encryptionKeySchema),
+	items: z.array(encryptionKeySchema).max(ARRAY_MAX_LENGTH),
 });
 
 export type EncryptionKey = z.infer<typeof encryptionKeySchema>;

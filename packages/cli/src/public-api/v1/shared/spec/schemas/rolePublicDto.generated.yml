@@ -18,6 +18,7 @@ properties:
     type: array
     items:
       type: string
+    maxItems: 10000
   createdAt:
     type: string
     format: date-time

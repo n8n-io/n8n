@@ -27,6 +27,7 @@ export const communityPackagePublicSchema = z.object({
 	authorEmail: z.string().optional().openapi({ description: 'Package author email' }),
 	installedNodes: z
 		.array(installedNodePublicSchema)
+		.max(ARRAY_MAX_LENGTH)
 		.openapi({ description: 'Nodes included in this package' }),
 	createdAt: isoDateTime(),
 	updatedAt: isoDateTime(),
