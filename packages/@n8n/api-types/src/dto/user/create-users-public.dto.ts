@@ -3,10 +3,9 @@ import { z } from 'zod';
 
 import { invitedUserSchema } from '../invitation/invite-users-request.dto';
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 /** Request body of `POST /users`: one or more users to invite. */
-export class CreateUsersPublicDto extends Z.array(invitedUserSchema, { max: ARRAY_MAX_LENGTH }) {}
+export class CreateUsersPublicDto extends Z.array(invitedUserSchema) {}
 
 const invitedUserResultSchema = z.object({
 	user: z.object({
@@ -30,6 +29,4 @@ const invitedUserResultSchema = z.object({
 });
 
 /** Response body of `POST /users`: one result per requested invite, in the same order. */
-export class InvitedUsersPublicDto extends Z.array(invitedUserResultSchema, {
-	max: ARRAY_MAX_LENGTH,
-}) {}
+export class InvitedUsersPublicDto extends Z.array(invitedUserResultSchema) {}

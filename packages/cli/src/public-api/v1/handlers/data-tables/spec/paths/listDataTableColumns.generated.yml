@@ -62,7 +62,6 @@ responses:
               - createdAt
               - updatedAt
               - dataTableId
-          maxItems: 10000
   '401':
     $ref: ../../../../shared/spec/responses/unauthorized.yml
   '403':

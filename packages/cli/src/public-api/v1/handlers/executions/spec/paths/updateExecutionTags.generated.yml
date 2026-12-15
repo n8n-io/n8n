@@ -30,7 +30,6 @@ requestBody:
           required:
             - id
           additionalProperties: false
-        maxItems: 10000
 responses:
   '200':
     description: Operation successful.

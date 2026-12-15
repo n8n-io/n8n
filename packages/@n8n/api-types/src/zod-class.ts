@@ -74,17 +74,11 @@ export const Z = {
 	 * JSON array rather than an object. Same usage as `Z.class`:
 	 *
 	 * ```ts
-	 * export class TagIdsPublicDto extends Z.array(z.object({ id: z.string() }), { max: 1000 }) {}
+	 * export class TagIdsPublicDto extends Z.array(z.object({ id: z.string() })) {}
 	 * ```
-	 *
-	 * `max` is required. Zod checks the length before it parses the elements, so the limit stops an
-	 * oversized body early.
 	 */
-	array: <Item extends z.ZodType>(
-		itemSchema: Item,
-		{ max }: { max: number },
-	): ZodArrayClass<Array<z.infer<Item>>, Item> => {
-		const schema = z.array(itemSchema).max(max);
+	array: <Item extends z.ZodType>(itemSchema: Item): ZodArrayClass<Array<z.infer<Item>>, Item> => {
+		const schema = z.array(itemSchema);
 		type Output = Array<z.infer<Item>>;
 
 		const ArrayDtoClass = class {

@@ -34,7 +34,6 @@ import {
 	insertRowReturnType,
 } from '../../schemas/data-table.schema';
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const dataTableColumnPublicSchema = z.object({
 	id: z.string().openapi(dataTableColumnFieldDocs.id),
@@ -88,9 +87,7 @@ const dataTableListColumnPublicSchema = dataTableColumnPublicSchema.extend({
 
 export class DataTableColumnPublicDto extends Z.class(dataTableListColumnPublicSchema.shape) {}
 
-export class DataTableColumnListPublicDto extends Z.array(dataTableListColumnPublicSchema, {
-	max: ARRAY_MAX_LENGTH,
-}) {}
+export class DataTableColumnListPublicDto extends Z.array(dataTableListColumnPublicSchema) {}
 
 export class CreateDataTableColumnPublicDto extends Z.class({
 	name: dataTableColumnNameSchema.openapi(createDataTableColumnFieldDocs.name),

@@ -10,7 +10,6 @@ import {
 } from './community-package-public.openapi';
 import { packagePolicyRestrictionsSchema } from './package-policy-restrictions';
 import { Z } from '../../zod-class';
-import { ARRAY_MAX_LENGTH } from '../../schemas/array-limits';
 
 const installedNodePublicSchema = z
 	.object({
@@ -58,9 +57,7 @@ export class InstallCommunityPackageResponsePublicDto extends Z.class(
 	installCommunityPackageResponsePublicSchema.shape,
 ) {}
 
-export class CommunityPackageListPublicDto extends Z.array(communityPackagePublicSchema, {
-	max: ARRAY_MAX_LENGTH,
-}) {}
+export class CommunityPackageListPublicDto extends Z.array(communityPackagePublicSchema) {}
 
 export class ListCommunityPackagesQueryDto extends Z.class({}, { strict: true }) {}
 
