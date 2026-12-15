@@ -245,6 +245,11 @@ describe('WorkflowsView', () => {
 				false,
 				expect.any(Boolean),
 			);
+			expect(foldersStore.fetchTotalWorkflowsAndFoldersCount).toHaveBeenCalledWith(
+				expect.anything(),
+				undefined,
+				false,
+			);
 		});
 
 		it('should send proper API parameters for "Shared with you" page', async () => {
@@ -264,6 +269,12 @@ describe('WorkflowsView', () => {
 				expect.any(Object),
 				false, // No folders
 				true, // onlySharedWithMe = true
+			);
+			// The count must cover only shared workflows, or the archived hint shows by mistake
+			expect(foldersStore.fetchTotalWorkflowsAndFoldersCount).toHaveBeenCalledWith(
+				expect.anything(),
+				undefined,
+				true,
 			);
 		});
 	});
