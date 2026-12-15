@@ -5,10 +5,15 @@ import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks/credentials-permission-checker';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 
 import { BuilderModelLiveLookupService } from './builder/builder-model-live-lookup.service';
-import { LLM_PROVIDER_DEFAULTS, LLM_PROVIDER_PRIORITY } from './llm-provider-defaults';
+import {
+	LLM_PROVIDER_DEFAULTS,
+	LLM_PROVIDER_PRIORITY,
+	type LlmProviderDefault,
+} from './llm-provider-defaults';
 import { createAgentCredentialProvider } from './utils/agent-credential-provider';
 import { findVerifiedModelId } from './utils/provider-model-id';
 
@@ -27,6 +32,7 @@ export class AgentDefaultModelResolverService {
 		private readonly credentialsService: CredentialsService,
 		private readonly modelLookupService: BuilderModelLiveLookupService,
 		private readonly aiGatewayService: AiGatewayService,
+		private readonly credentialsPermissionChecker: CredentialsPermissionChecker,
 	) {}
 
 	/**
@@ -38,11 +44,10 @@ export class AgentDefaultModelResolverService {
 	 * or the default is not live — the caller keeps the agent as a draft.
 	 */
 	async resolve(user: User, projectId: string): Promise<AgentModelCredentialConfig | null> {
-		const credentials = await createAgentCredentialProvider(
-			this.credentialsService,
-			projectId,
+		const credentials = await this.credentialsPermissionChecker.filterUsableThroughOwnAccess(
 			user,
-		).list();
+			await createAgentCredentialProvider(this.credentialsService, projectId, user).list(),
+		);
 		// A provider without a default model (Microsoft Foundry) is never a new agent's default.
 		const supportedCredentials = credentials.filter(
 			(credential) =>
@@ -51,6 +56,8 @@ export class AgentDefaultModelResolverService {
 		);
 
 		if (supportedCredentials.length === 0) {
+			// Keep local-only setups from selecting a cloud model automatically.
+			if (credentials.some((credential) => credential.type === 'ollamaApi')) return null;
 			return await this.resolveManagedOpenAi(user, projectId);
 		}
 
@@ -92,7 +99,7 @@ export class AgentDefaultModelResolverService {
 
 	private findProviderDefault(
 		provider: string,
-	): { provider: string; defaultModel?: string; credentialType: string } | undefined {
+	): (LlmProviderDefault & { credentialType: string }) | undefined {
 		const entry = Object.entries(LLM_PROVIDER_DEFAULTS).find(
 			([, defaults]) => defaults.provider === provider,
 		);

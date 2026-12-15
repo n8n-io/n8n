@@ -1,26 +1,29 @@
 import { mock } from 'vitest-mock-extended';
 
-import { AgentKnowledgeSnapshotService } from '../agent-knowledge-snapshot.service';
+import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
 import type {
-	AgentFileRepository,
-	AgentKnowledgeTotals,
-} from '../repositories/agent-file.repository';
+	KnowledgeFileRepository,
+	KnowledgeFileTotals,
+} from '@/modules/knowledge/repositories/knowledge-file.repository';
+
+import { AgentKnowledgeSnapshotService } from '../agent-knowledge-snapshot.service';
 import type { AgentRepository, PublishedAgentVectorStores } from '../repositories/agent.repository';
 
 describe('AgentKnowledgeSnapshotService', () => {
 	function makeService(
 		pages: PublishedAgentVectorStores[][],
-		fileTotals: Record<string, AgentKnowledgeTotals> = {},
+		fileTotals: Record<string, KnowledgeFileTotals> = {},
+		{ isKnowledgeActive = true, collectionsFlag = true } = {},
 	) {
 		const agentRepository = mock<AgentRepository>();
-		const agentFileRepository = mock<AgentFileRepository>();
+		const knowledgeFileRepository = mock<KnowledgeFileRepository>();
 
 		for (const page of pages) {
 			agentRepository.findPublishedVectorStoreProvidersPage.mockResolvedValueOnce(page);
 		}
 
 		agentRepository.findPublishedVectorStoreProvidersPage.mockResolvedValue([]);
-		agentFileRepository.getKnowledgeTotalsByAgentIds.mockImplementation(
+		knowledgeFileRepository.getKnowledgeTotalsByAgentIds.mockImplementation(
 			async (agentIds) =>
 				new Map(
 					agentIds
@@ -30,8 +33,13 @@ describe('AgentKnowledgeSnapshotService', () => {
 		);
 
 		return {
-			service: new AgentKnowledgeSnapshotService(agentRepository, agentFileRepository),
+			service: new AgentKnowledgeSnapshotService(
+				agentRepository,
+				knowledgeFileRepository,
+				makeKnowledgeAvailabilityService({ isKnowledgeActive, collectionsFlag }),
+			),
 			agentRepository,
+			knowledgeFileRepository,
 		};
 	}
 
@@ -52,6 +60,7 @@ describe('AgentKnowledgeSnapshotService', () => {
 		);
 
 		await expect(service.collect()).resolves.toEqual({
+			collections_enabled: true,
 			published_agent_count: 4,
 			published_with_files_count: 2,
 			published_with_vector_stores_count: 2,
@@ -63,10 +72,40 @@ describe('AgentKnowledgeSnapshotService', () => {
 		});
 	});
 
+	it('counts no files and does not read the file totals when the knowledge module is inactive', async () => {
+		const { service, knowledgeFileRepository } = makeService(
+			[
+				[
+					{ agentId: 'files-only', vectorStoreProviders: [] },
+					{ agentId: 'both', vectorStoreProviders: ['pinecone'] },
+				],
+			],
+			{
+				'files-only': { fileCount: 2, totalBytes: 300 },
+				both: { fileCount: 1, totalBytes: 50 },
+			},
+			{ isKnowledgeActive: false },
+		);
+
+		await expect(service.collect()).resolves.toEqual({
+			collections_enabled: false,
+			published_agent_count: 2,
+			published_with_files_count: 0,
+			published_with_vector_stores_count: 1,
+			published_with_both_count: 0,
+			knowledge_file_count: 0,
+			knowledge_total_bytes: 0,
+			vector_store_count: 1,
+			vector_store_providers: { pinecone: 1 },
+		});
+		expect(knowledgeFileRepository.getKnowledgeTotalsByAgentIds).not.toHaveBeenCalled();
+	});
+
 	it('returns zero counts when no agent is published', async () => {
 		const { service } = makeService([]);
 
 		await expect(service.collect()).resolves.toEqual({
+			collections_enabled: true,
 			published_agent_count: 0,
 			published_with_files_count: 0,
 			published_with_vector_stores_count: 0,
@@ -76,6 +115,14 @@ describe('AgentKnowledgeSnapshotService', () => {
 			vector_store_count: 0,
 			vector_store_providers: {},
 		});
+	});
+
+	it.each([true, false])('follows the collections feature when it is %s', async (enabled) => {
+		const { service } = makeService([], {}, { collectionsFlag: enabled });
+
+		const snapshot = await service.collect();
+
+		expect(snapshot.collections_enabled).toBe(enabled);
 	});
 
 	it('reads the next page after a full page and counts the agents of all pages', async () => {

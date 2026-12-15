@@ -27,9 +27,10 @@ import {
 	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { ForbiddenError, NotFoundError } from '@n8n/errors';
+import { ForbiddenError, NotFoundError, OperationalError } from '@n8n/errors';
 import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { DateTime } from 'luxon';
+import { Readable } from 'node:stream';
 import type {
 	DataTableColumnJsType,
 	DataTableFilter,
@@ -48,7 +49,7 @@ import { DATA_TABLE_SYSTEM_COLUMN_TYPE_MAP, validateFieldType } from 'n8n-workfl
 import { DataTableColumn } from './data-table-column.entity';
 import { DataTableColumnRepository } from './data-table-column.repository';
 import { DataTableCsvImportService } from './data-table-csv-import.service';
-import { DataTableRowsRepository } from './data-table-rows.repository';
+import { DataTableRowsRepository, type CsvExportSnapshot } from './data-table-rows.repository';
 import { DataTableSizeValidator } from './data-table-size-validator.service';
 import type { DataTable } from './data-table.entity';
 import { DataTableRepository } from './data-table.repository';
@@ -59,6 +60,32 @@ import { DataTableNameConflictError } from './errors/data-table-name-conflict.er
 import { DataTableNotFoundError } from './errors/data-table-not-found.error';
 import { DataTableValidationError } from './errors/data-table-validation.error';
 import { normalizeRows } from './utils/sql-utils';
+
+// A fixed page size keeps memory bounded when rows are wide.
+const CSV_EXPORT_PAGE_ROWS = 100;
+
+// Rough storage of one row besides its values: row header, `id`, `createdAt`, `updatedAt`
+// and the primary key index entry. The real size depends on the database.
+// This is a conservative estimate to avoid exceeding the storage limit.
+const ESTIMATED_ROW_OVERHEAD_BYTES = 64;
+
+// A number, boolean or date takes at most 8 bytes. Strings use their real length.
+const ESTIMATED_FIXED_VALUE_BYTES = 8;
+
+function estimateValueSize(value: DataTableColumnJsType | undefined): number {
+	if (value === null || value === undefined) {
+		return 0;
+	}
+
+	return typeof value === 'string' ? Buffer.byteLength(value) : ESTIMATED_FIXED_VALUE_BYTES;
+}
+
+function estimateSingleRowSize(row: DataTableRow): number {
+	return Object.values(row).reduce<number>(
+		(total, value) => total + estimateValueSize(value),
+		ESTIMATED_ROW_OVERHEAD_BYTES,
+	);
+}
 
 @Service()
 export class DataTableService {
@@ -193,23 +220,25 @@ export class DataTableService {
 		);
 
 		if (dto.fileId) {
+			let claimedFileId: string | undefined;
 			try {
+				claimedFileId = await this.csvImportService.claimFile(dto.fileId);
 				const tableColumns = await this.getColumns(result.id, projectId);
-				const rows = await this.csvImportService.buildRowsForNewTable(
-					dto.fileId,
+				const rowBatches = await this.csvImportService.buildRowBatchesForNewTable(
+					claimedFileId,
 					dto.hasHeaders ?? true,
 					tableColumns,
 					dto.columns,
 				);
 
-				if (rows.length > 0) {
-					await this.insertRows(result.id, projectId, rows);
-				}
+				await this.insertRowBatches(result.id, projectId, rowBatches);
 			} catch (error) {
 				await this.deleteDataTable(result.id, projectId);
 				throw error;
 			} finally {
-				await this.csvImportService.cleanupFile(dto.fileId);
+				if (claimedFileId) {
+					await this.csvImportService.cleanupFile(claimedFileId);
+				}
 			}
 		}
 
@@ -254,22 +283,82 @@ export class DataTableService {
 		await this.validateDataTableSize();
 		await this.validateDataTableExists(dataTableId, projectId);
 
+		const claimedFileId = await this.csvImportService.claimFile(fileId);
 		try {
 			const tableColumns = await this.getColumns(dataTableId, projectId);
-			const { rows, systemColumnsIgnored } =
-				await this.csvImportService.validateAndBuildRowsForExistingTable(fileId, tableColumns);
+			const { rowBatches, systemColumnsIgnored } =
+				await this.csvImportService.validateAndBuildRowBatchesForExistingTable(
+					claimedFileId,
+					tableColumns,
+				);
 
-			if (rows.length > 0) {
-				await this.insertRows(dataTableId, projectId, rows);
-			}
+			const importedRowCount = await this.insertRowBatches(dataTableId, projectId, rowBatches);
 
 			return {
-				importedRowCount: rows.length,
+				importedRowCount,
 				systemColumnsIgnored,
 			};
 		} finally {
-			await this.csvImportService.cleanupFile(fileId);
+			await this.csvImportService.cleanupFile(claimedFileId);
 		}
+	}
+
+	/**
+	 * Inserts all batches in one transaction, so a failure leaves the table unchanged.
+	 * Stops before a batch would take the data tables over the storage limit.
+	 */
+	private async insertRowBatches(
+		dataTableId: string,
+		projectId: string,
+		rowBatches: AsyncIterable<DataTableRows>,
+	): Promise<number> {
+		await this.validateDataTableSize();
+		await this.validateDataTableExists(dataTableId, projectId);
+
+		const remainingBytes = await this.dataTableSizeValidator.getRemainingStorageBytes(
+			async () => await this.dataTableRepository.findDataTablesSize(),
+		);
+
+		const insertedRowCount = await this.transactionRunner.run({}, async (ctx) => {
+			const columns = await this.dataTableColumnRepository.getColumnsInContext(dataTableId, ctx);
+			let estimatedBytes = 0;
+			let insertedRows = 0;
+
+			for await (const rowsBatch of rowBatches) {
+				const transformedRows = this.validateAndTransformRows(rowsBatch, columns);
+
+				estimatedBytes += this.estimateRowsSize(transformedRows);
+				if (estimatedBytes > remainingBytes) {
+					throw new DataTableValidationError(
+						'Data table size limit exceeded: this file is too large for the remaining storage. No rows were imported.',
+					);
+				}
+
+				const result = await this.dataTableRowsRepository.insertRowsInContext(
+					dataTableId,
+					transformedRows,
+					columns,
+					'count',
+					ctx,
+				);
+
+				insertedRows += result.insertedRows;
+			}
+
+			return insertedRows;
+		});
+
+		if (insertedRowCount > 0) {
+			this.dataTableSizeValidator.reset();
+
+			await this.dataTableRepository.touchUpdatedAt(dataTableId);
+		}
+
+		return insertedRowCount;
+	}
+
+	private estimateRowsSize(rows: DataTableRows): number {
+		return rows.reduce((total, row) => total + estimateSingleRowSize(row), 0);
 	}
 
 	// Updates data table properties (currently limited to renaming)
@@ -1012,63 +1101,95 @@ export class DataTableService {
 		dataTableId: string,
 		projectId: string,
 		includeSystemColumns = true,
-	): Promise<{ csvContent: string; dataTableName: string }> {
+	): Promise<{ csvStream: Readable; dataTableName: string }> {
 		const dataTable = await this.validateDataTableExists(dataTableId, projectId);
-
-		const columns = await this.dataTableColumnRepository.getColumns(dataTableId);
-
-		const { data: rows } = await this.dataTableRowsRepository.getManyAndCount(
-			dataTableId,
-			{
-				skip: 0,
-			},
-			columns,
+		const { columns, snapshot } = await this.transactionRunner.run(
 			{},
+			async (ctx) => {
+				const startedAt = await this.dataTableRowsRepository.getDatabaseTime(ctx);
+				const columns = await this.dataTableColumnRepository.getColumnsInContext(dataTableId, ctx);
+				const maxId = await this.dataTableRowsRepository.getMaxId(dataTableId, ctx);
+				return { columns, snapshot: { maxId, startedAt } };
+			},
+			{ readOnly: true },
 		);
 
-		const csvContent = this.buildCsvContent(rows, columns, includeSystemColumns);
-
 		return {
-			csvContent,
+			csvStream: Readable.from(
+				this.streamCsvRows(dataTableId, columns, snapshot, includeSystemColumns),
+				{ objectMode: false, highWaterMark: 1 },
+			),
 			dataTableName: dataTable.name,
 		};
 	}
 
-	private buildCsvContent(
-		rows: DataTableRowReturn[],
+	private async *streamCsvRows(
+		dataTableId: string,
 		columns: DataTableColumn[],
-		includeSystemColumns = true,
-	): string {
+		snapshot: CsvExportSnapshot,
+		includeSystemColumns: boolean,
+	): AsyncGenerator<Buffer> {
 		const sortedColumns = [...columns].sort((a, b) => a.index - b.index);
-
 		const userHeaders = sortedColumns.map((col) => col.name);
 		const headers = includeSystemColumns
 			? ['id', ...userHeaders, 'createdAt', 'updatedAt']
 			: userHeaders;
+		yield Buffer.from(`\uFEFF${headers.map((header) => this.escapeCsvValue(header)).join(',')}`);
 
-		const csvRows: string[] = [headers.map((h) => this.escapeCsvValue(h)).join(',')];
+		let lastId = 0;
+		try {
+			while (lastId < snapshot.maxId) {
+				const page = await this.transactionRunner.run(
+					{},
+					async (ctx) =>
+						await this.dataTableRowsRepository.getRowsAfterId(
+							dataTableId,
+							lastId,
+							CSV_EXPORT_PAGE_ROWS,
+							snapshot,
+							columns,
+							ctx,
+						),
+					{ readOnly: true },
+				);
+				if (page.length === 0) break;
 
-		for (const row of rows) {
-			const values: string[] = [];
-
-			if (includeSystemColumns) {
-				values.push(this.escapeCsvValue(row.id));
+				const chunk = Buffer.from(
+					page
+						.map((row) => `\n${this.formatCsvRow(row, sortedColumns, includeSystemColumns)}`)
+						.join(''),
+				);
+				lastId = page[page.length - 1].id;
+				yield chunk;
 			}
+		} catch (error) {
+			// A failed export must reach the logs or Sentry, so it is reported as an error.
+			throw new OperationalError('Data table CSV export failed', {
+				cause: error,
+				level: 'error',
+				extra: { dataTableId, lastId },
+			});
+		}
+	}
 
-			for (const column of sortedColumns) {
-				const value = row[column.name];
-				values.push(this.escapeCsvValue(this.formatValueForCsv(value, column.type)));
-			}
+	private formatCsvRow(
+		row: DataTableRowReturn,
+		columns: DataTableColumn[],
+		includeSystemColumns: boolean,
+	): string {
+		const values: string[] = [];
+		if (includeSystemColumns) values.push(this.escapeCsvValue(row.id));
 
-			if (includeSystemColumns) {
-				values.push(this.escapeCsvValue(this.formatDateForCsv(row.createdAt)));
-				values.push(this.escapeCsvValue(this.formatDateForCsv(row.updatedAt)));
-			}
-
-			csvRows.push(values.join(','));
+		for (const column of columns) {
+			values.push(this.escapeCsvValue(this.formatValueForCsv(row[column.name], column.type)));
 		}
 
-		return csvRows.join('\n');
+		if (includeSystemColumns) {
+			values.push(this.escapeCsvValue(this.formatDateForCsv(row.createdAt)));
+			values.push(this.escapeCsvValue(this.formatDateForCsv(row.updatedAt)));
+		}
+
+		return values.join(',');
 	}
 
 	private formatValueForCsv(

@@ -14,6 +14,7 @@ import { DEBOUNCE_TIME } from '@/app/constants';
 import { usePagedN8nChatThreads } from '../usePagedN8nChatThreads';
 import { useAgentN8nChatThreadsStore } from '../n8nChatThreads.store';
 import { agentThreadActions } from '../mergeRecentChats';
+import { formatThreadTitle } from '../../utils/thread-title';
 import { AGENT_N8N_CHAT_HISTORY_PAGE_SIZE, AGENT_N8N_CHAT_VIEW } from '../../constants';
 
 const props = defineProps<{
@@ -30,6 +31,9 @@ const threadsStore = useAgentN8nChatThreadsStore();
 const NEW_CHAT_ITEM_ID = '__new-chat__';
 
 const open = ref(false);
+// The tooltip stays closed after the panel opens or closes (focus returns to the button, which
+// would reopen it) until the pointer re-enters or focus leaves the button.
+const tooltipHidden = ref(false);
 
 const currentThreadId = computed(() =>
 	typeof route.params.agentThreadId === 'string' ? route.params.agentThreadId : undefined,
@@ -64,6 +68,7 @@ function handleAction(action: string, itemId: string): void {
 
 function handleOpenChange(isOpen: boolean): void {
 	open.value = isOpen;
+	tooltipHidden.value = true;
 	// Reopening keeps the shown items and refreshes the first page in the background
 	// (replaced once it lands) — only a first-ever open has nothing to show meanwhile.
 	if (isOpen) {
@@ -98,7 +103,8 @@ const newChatItem: ChatHistoryItem = {
 const items = computed<ChatHistoryItem[]>(() =>
 	paged.items.value.map((thread) => ({
 		id: thread.id,
-		label: thread.title ?? i18n.baseText('commandBar.instanceAi.newThread'),
+		// Same fallback as the header and the other chat lists: title, first message, then a label.
+		label: formatThreadTitle(thread, i18n.baseText('commandBar.instanceAi.newThread')),
 		checked: thread.id === currentThreadId.value,
 		testId: 'agent-n8n-chat-history-item',
 		data: { updatedAt: thread.updatedAt, actions: threadActions },
@@ -146,7 +152,10 @@ const showLoadMore = computed(
 		<template #trigger>
 			<ChatHistoryDropdownTrigger
 				:title="props.title"
+				:hide-tooltip="tooltipHidden"
 				data-test-id="agent-n8n-chat-history-toggle"
+				@pointerenter="tooltipHidden = false"
+				@blur="tooltipHidden = false"
 			/>
 		</template>
 

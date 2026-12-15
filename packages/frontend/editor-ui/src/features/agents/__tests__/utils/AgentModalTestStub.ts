@@ -13,7 +13,6 @@ export const AgentModalTestStub = defineComponent({
 		showCancel: { type: Boolean, default: true },
 		cancelLabel: { type: String, default: undefined },
 		bodyFlush: { type: Boolean, default: false },
-		stableHeight: { type: Boolean, default: false },
 		fixedSize: { type: Boolean, default: false },
 		headerDividerTone: { type: String, default: 'default' },
 		busy: { type: Boolean, default: false },
@@ -60,6 +59,7 @@ export const AgentModalTestStub = defineComponent({
 					@click="$emit('update:open', false)"
 				/>
 			</header>
+			<div v-if="$slots.headerNotice" data-testid="agent-modal-header-notice"><slot name="headerNotice" /></div>
 			<div v-if="!trapFocus" data-testid="nested-credential-focus-scope" />
 			<main><slot /></main>
 			<aside v-if="$slots.sidePanel" data-testid="agent-modal-side-panel"><slot name="sidePanel" /></aside>
@@ -104,7 +104,6 @@ export const AgentModalMultiStepTestStub = defineComponent({
 		showCancel: { type: Boolean, default: true },
 		cancelLabel: { type: String, default: undefined },
 		bodyFlush: { type: Boolean, default: false },
-		stableHeight: { type: Boolean, default: false },
 		busy: { type: Boolean, default: false },
 		size: { type: String, default: '2xlarge' },
 		trapFocus: { type: Boolean, default: true },

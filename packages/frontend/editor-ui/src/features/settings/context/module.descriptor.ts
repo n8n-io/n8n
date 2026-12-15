@@ -1,17 +1,34 @@
 import { type FrontendModuleDescription } from '@n8n/frontend-module-sdk';
+import { RouterView } from 'vue-router';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { usePostHog, waitForFeatureFlagsWithTimeout } from '@/app/stores/posthog.store';
+import { useCollectionsAvailability } from '@/features/shared/knowledge/useCollectionsAvailability';
 
 import {
-	isContextEnabledOnceEvaluated,
-	isContextPreferencesEnabledOnceEvaluated,
+	canManageContextPreferences,
+	isContextPreferencesEnabled,
 	isContextSkillsEnabled,
 } from './context.utils';
 
 /**
+ * PostHog can still load the flags on a page reload, so wait for them before the check.
+ * With Agents off, no flag can turn collections on, so skip the wait.
+ */
+async function collectionsGuard() {
+	const availability = useCollectionsAvailability();
+	if (availability.value === 'unavailable' && useSettingsStore().isAgentsEnabled) {
+		await waitForFeatureFlagsWithTimeout(usePostHog(), 3000);
+	}
+	return availability.value === 'enabled' || { name: VIEWS.HOMEPAGE };
+}
+
+/**
  * No `custom` middleware: the initializer would gate the routes on a backend module,
- * which preferences do not have. The flag checks run in `beforeEnter`. The sidebar
- * entry stays with the shell, which hides module pages without a backend module.
+ * which preferences do not have. The preferences, skills and collections checks run in
+ * `beforeEnter`. The sidebar entry stays with the shell, which hides module pages without a
+ * backend module.
  */
 export const ContextModule: FrontendModuleDescription = {
 	id: 'context',
@@ -30,7 +47,6 @@ export const ContextModule: FrontendModuleDescription = {
 					pageCategory: 'settings',
 				},
 			},
-			beforeEnter: async () => (await isContextEnabledOnceEvaluated()) || { name: VIEWS.HOMEPAGE },
 		},
 		{
 			path: 'context/preferences',
@@ -42,8 +58,8 @@ export const ContextModule: FrontendModuleDescription = {
 					pageCategory: 'settings',
 				},
 			},
-			beforeEnter: async () =>
-				(await isContextPreferencesEnabledOnceEvaluated()) || { name: VIEWS.HOMEPAGE },
+			beforeEnter: () =>
+				isContextPreferencesEnabled() || canManageContextPreferences() || { name: VIEWS.HOMEPAGE },
 		},
 		{
 			path: 'context/skills',
@@ -56,6 +72,34 @@ export const ContextModule: FrontendModuleDescription = {
 				},
 			},
 			beforeEnter: () => isContextSkillsEnabled() || { name: VIEWS.HOMEPAGE },
+		},
+		{
+			path: 'context/collections',
+			component: RouterView,
+			meta: {
+				middleware: ['authenticated'],
+				telemetry: {
+					pageCategory: 'settings',
+				},
+			},
+			beforeEnter: collectionsGuard,
+			children: [
+				{
+					path: '',
+					name: VIEWS.SETTINGS_CONTEXT_COLLECTIONS,
+					component: async () => await import('./views/SettingsCollectionsView.vue'),
+				},
+				{
+					// Not `projectId`: the shell reads that param as the current project.
+					path: ':collectionProjectId/:collectionId',
+					name: VIEWS.KNOWLEDGE_COLLECTION,
+					props: (route) => ({
+						projectId: route.params.collectionProjectId,
+						collectionId: route.params.collectionId,
+					}),
+					component: async () => await import('./views/CollectionView.vue'),
+				},
+			],
 		},
 	],
 };

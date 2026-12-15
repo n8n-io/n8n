@@ -4,7 +4,7 @@ import {
 	type SerializableAgentState,
 } from '@n8n/agents';
 import { SUB_AGENT_TASK_DIFFICULTIES } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { isIntegrationMessageContext } from '../integrations/integration-message-context';
 import type { IntegrationMessageContext } from '../integrations/integration-tool-types';
@@ -33,7 +33,10 @@ const backgroundStateSchema = z.object({
 	resumeContext: z.object({ agentId: z.string().min(1), versionId: z.string().min(1).optional() }),
 	runtimeSnapshot: z.string().optional(),
 	difficulty: z.enum(SUB_AGENT_TASK_DIFFICULTIES).optional(),
+	/** Session cap of the root agent at the first run. */
+	rootSessionCapUsd: z.number().positive().optional(),
 	sharedWorkspace: z.boolean(),
+	sharedWorkspaceEgress: z.boolean().optional(),
 	messageContext: z.custom<IntegrationMessageContext>(isIntegrationMessageContext).nullable(),
 });
 

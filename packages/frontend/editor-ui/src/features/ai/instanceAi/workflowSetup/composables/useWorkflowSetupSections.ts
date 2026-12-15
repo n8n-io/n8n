@@ -24,7 +24,12 @@ export function useWorkflowSetupSections(
 			const credentialType = req.credentialType;
 			const hasParams = parameterNames.length > 0;
 			const mergeKey = buildCredentialMergeKey(req, credentialType);
-			const existingPrimary = mergeKey ? primaryByMergeKey.get(mergeKey) : undefined;
+			const boundCredentialKey = getSettledCredentialKey(req);
+			// A node bound to its own working credential joins only a section with that same
+			// credential, so a choice for another node never replaces it.
+			const lookupKey =
+				mergeKey && boundCredentialKey ? `${mergeKey}|bound|${boundCredentialKey}` : mergeKey;
+			const existingPrimary = lookupKey ? primaryByMergeKey.get(lookupKey) : undefined;
 
 			if (existingPrimary && !hasParams) {
 				existingPrimary.credentialTargetNodes.push({
@@ -63,10 +68,13 @@ export function useWorkflowSetupSections(
 				credentialTargetNodes: [{ id: req.node.id, name: req.node.name, type: req.node.type }],
 				...(req.setupHint ? { setupHint: req.setupHint } : {}),
 				...(req.preferNewCredential ? { preferNewCredential: true } : {}),
+				...(req.existingCredentials ? { existingCredentials: req.existingCredentials } : {}),
 			};
 
 			result.push(section);
-			if (mergeKey && !existingPrimary) primaryByMergeKey.set(mergeKey, section);
+			if (lookupKey && !existingPrimary) primaryByMergeKey.set(lookupKey, section);
+			// Nodes without a working credential join the first section of their type.
+			if (mergeKey && !primaryByMergeKey.has(mergeKey)) primaryByMergeKey.set(mergeKey, section);
 		}
 
 		return result;
@@ -113,6 +121,19 @@ function dropStaleResourceLocatorCache(
 		result = { ...result, [name]: rest };
 	}
 	return result;
+}
+
+/**
+ * Identify the working credential that is bound to the node, or return null when the
+ * slot still needs a credential. The server sets `credentialNeedsAction` when the bound
+ * id does not resolve, and a `preferNewCredential` request replaces the bound credential.
+ */
+function getSettledCredentialKey(req: InstanceAiWorkflowSetupNode): string | null {
+	if (!req.credentialType || req.credentialNeedsAction || req.preferNewCredential) return null;
+	const bound = req.node.credentials?.[req.credentialType];
+	if (!bound) return null;
+	if ('__aiGatewayManaged' in bound) return AI_GATEWAY_MANAGED_TAG;
+	return bound.id || null;
 }
 
 /**

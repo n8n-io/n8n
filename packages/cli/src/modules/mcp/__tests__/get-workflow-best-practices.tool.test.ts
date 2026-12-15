@@ -1,13 +1,13 @@
+import type { TelemetryProxy } from '@n8n/backend-services';
 import { User } from '@n8n/db';
 import {
 	bestPracticesRegistry,
 	TechniqueDescription,
 	WorkflowTechnique,
 } from '@n8n/workflow-sdk/prompts/best-practices';
+import { GROUPING_GUIDANCE } from '@n8n/workflow-sdk/prompts/sdk-reference';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-
-import type { Telemetry } from '@/telemetry';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import { createGetWorkflowBestPracticesTool } from '../tools/workflow-builder/get-workflow-best-practices.tool';
@@ -25,11 +25,11 @@ vi.mock('@n8n/ai-workflow-builder', () => ({
 
 describe('get-workflow-best-practices MCP tool', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
-	let telemetry: Mocked<Telemetry>;
+	let telemetry: Mocked<TelemetryProxy>;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		telemetry = mock<Telemetry>();
+		telemetry = mock<TelemetryProxy>();
 	});
 
 	const createTool = () => createGetWorkflowBestPracticesTool(user, telemetry);
@@ -139,13 +139,28 @@ describe('get-workflow-best-practices MCP tool', () => {
 	});
 
 	describe('node grouping guidance', () => {
-		test('appends a grouping guidance section to the technique list', async () => {
-			const result = await createTool().handler({ technique: 'list' }, {} as never);
+		test('includes grouping guidance in both text and structuredContent for technique="list"', async () => {
+			const result = await createTool().handler({ technique: 'list' });
 			const text = textOf(result);
+			const groupingGuidance = structuredOf(result)?.groupingGuidance;
 
 			expect(text).toContain('## Grouping');
 			expect(text).toMatch(/sub-workflow/i); // groups vs sub-workflows
 			expect(text).toMatch(/collapsed/i); // created collapsed by default
+
+			expect(groupingGuidance).toBe(GROUPING_GUIDANCE);
+			expect(groupingGuidance).toContain('## Grouping');
+			expect(groupingGuidance).toMatch(/sub-workflow/i);
+			expect(groupingGuidance).toMatch(/collapsed/i);
 		});
+
+		test.each([WorkflowTechnique.CHATBOT, WorkflowTechnique.MONITORING])(
+			'omits groupingGuidance from structuredContent for individual technique "%s"',
+			async (technique) => {
+				const result = await createTool().handler({ technique });
+
+				expect(structuredOf(result)?.groupingGuidance).toBeUndefined();
+			},
+		);
 	});
 });

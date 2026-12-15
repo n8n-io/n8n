@@ -3,6 +3,12 @@ import type { FrontendSettings } from '@n8n/api-types';
 export const defaultSettings: FrontendSettings = {
 	ai: {
 		allowSendingParameterValues: true,
+		allowModelTraining: true,
+		allowModelTrainingManagedByEnv: false,
+	},
+	aiPreferences: {
+		enabled: true,
+		managedByEnv: false,
 	},
 	inE2ETests: false,
 	databaseType: 'sqlite',
@@ -17,6 +23,7 @@ export const defaultSettings: FrontendSettings = {
 	unverifiedCommunityNodesEnabled: true,
 	communityNodesManagedByEnv: false,
 	defaultLocale: '',
+	availableLocales: [{ code: 'en' }],
 	endpointForm: '',
 	endpointFormTest: '',
 	endpointFormWaiting: '',
@@ -55,6 +62,7 @@ export const defaultSettings: FrontendSettings = {
 		},
 		customRoles: false,
 		personalSpacePolicy: false,
+		executionLimits: false,
 		dataRedaction: false,
 		otelCustomSpanAttributes: false,
 		workflowReviews: false,
@@ -75,7 +83,6 @@ export const defaultSettings: FrontendSettings = {
 	posthog: {
 		apiHost: '',
 		apiKey: '',
-		autocapture: false,
 		debug: false,
 		disableSessionRecording: false,
 		enabled: false,
@@ -136,7 +143,6 @@ export const defaultSettings: FrontendSettings = {
 	},
 	workflowCallerPolicyDefaultOption: 'any',
 	excludeNodes: [],
-	workflowTagsDisabled: false,
 	workflowsAutosaveDisabled: false,
 	workflowsGroupsWithTriggersEnabled: false,
 	workflowsGroupsWithManyBoundariesEnabled: false,
@@ -149,14 +155,11 @@ export const defaultSettings: FrontendSettings = {
 	banners: {
 		dismissed: [],
 	},
-	binaryDataMode: 'default',
+	binaryDataMode: 'filesystem',
 	previewMode: false,
 	mfa: {
 		enabled: false,
 		enforced: false,
-	},
-	askAi: {
-		enabled: false,
 	},
 	aiBuilder: {
 		enabled: false,
@@ -185,6 +188,9 @@ export const defaultSettings: FrontendSettings = {
 		enabled: false,
 	},
 	workerPools: {
+		enabled: false,
+	},
+	serviceAccounts: {
 		enabled: false,
 	},
 	collaboration: {

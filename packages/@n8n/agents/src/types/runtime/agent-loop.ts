@@ -66,6 +66,8 @@ export interface ModelCallContext {
 	providerOptions?: ProviderOptions;
 	outputSpec?: ReturnType<typeof Output.object>;
 	maxOutputTokens?: number;
+	/** The limit set on the agent, for the error when the model reaches it. */
+	outputLimit?: number;
 	onInputRejected?: (error: unknown) => Promise<void>;
 	/** Called when the model begins to stream a tool call's input. Must not throw. */
 	onToolInputStart?: (toolName: string) => void;
@@ -105,7 +107,6 @@ export interface RunServices {
 	readonly modelId: string;
 	applyCost(usage: TokenUsage | undefined): TokenUsage | undefined;
 	saveToMemory(list: AgentMessageList, options: RunCallOptions): Promise<void>;
-	maybeGenerateTitle(list: AgentMessageList, options: RunCallOptions): Promise<void>;
 	flushTelemetry(options: RunCallOptions): Promise<void>;
 	cleanupRun(): Promise<void>;
 	updateState(patch: Partial<SerializableAgentState>): void;
@@ -145,4 +146,19 @@ export interface RunOutputSink<TResult> {
 	finishSuspended(emission: SuspendEmission): Promise<TResult>;
 	/** Produce the terminal result when the run completes normally. */
 	finishComplete(emission: CompleteEmission): Promise<TResult>;
+	/**
+	 * Tell a streaming sink to hold the next turn's text output instead of
+	 * writing it through, so an after-model guardrail can block or redact it
+	 * before the user sees it. A non-streaming sink has nothing to hold, so the
+	 * method is optional.
+	 */
+	setModelOutputBuffering?(enabled: boolean): void;
+	/**
+	 * Release the buffered model output after the after-model check decided.
+	 * `allow` flushes the held text; `block` drops it; `redact` replaces it with
+	 * the redacted value. No-op on a sink that is not buffering.
+	 */
+	releaseBufferedModelOutput?(
+		outcome: { action: 'allow' } | { action: 'block' } | { action: 'redact'; value: unknown },
+	): Promise<void>;
 }

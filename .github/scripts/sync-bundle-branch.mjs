@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Keeps a bundle integration branch (`bundle/2.x`, `bundle/1.x` in n8n-io/n8n-private) in
+ * Keeps a bundle integration branch (`bundle/*` in n8n-io/n8n-private) in
  * sync with its base by MERGING the base into it.
  *
  * These branches are APPEND-ONLY: fix PRs target them, and rewriting a branch that receives
@@ -34,7 +34,7 @@
  * persisted by checkout. The bundle fetch and push use an explicit token URL. The public base
  * fetch is anonymous.
  *
- * Env: BUNDLE_BRANCH (e.g. bundle/2.x), BASE_BRANCH (e.g. master),
+ * Env: BUNDLE_BRANCH (e.g. bundle/3.x), BASE_BRANCH (e.g. master),
  *      GH_TOKEN (installation token with contents:write),
  *      GITHUB_REPOSITORY (owner/repo, auto-provided by Actions).
  * Requires git 2.38+ (`merge-tree --write-tree`).

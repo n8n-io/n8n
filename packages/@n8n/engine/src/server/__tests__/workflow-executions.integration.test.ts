@@ -23,7 +23,12 @@ import {
 	type ParentLink,
 } from '../../execution';
 import type { WorkflowGraph } from '../../graph';
-import type { OrchestrationMessage, StepMessage, WorkQueue } from '../../queue';
+import {
+	createInMemoryWorkQueueFactory,
+	type OrchestrationMessage,
+	type StepMessage,
+	type WorkQueuePublisher,
+} from '../../queue';
 import {
 	LifecycleEventPublisherFactory,
 	type LifecycleEventPublisher,
@@ -32,6 +37,7 @@ import { noopExecutionResponseSender, type ExecutionResponseSender } from '../..
 import { createEngineRuntime } from '../../runtime';
 import { startEngineServer } from '../../testing/start-engine-server';
 import type { SearchExecutionsResponse } from '../api.types';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 const sampleGraph: WorkflowGraph = {
 	nodes: [{ id: 'trigger', name: 'Manual Trigger', type: 'trigger', config: {} }],
@@ -122,6 +128,7 @@ describe('POST /api/workflow-executions/search (integration)', () => {
 				'mode',
 				'hostMode',
 				'parent',
+				'errorSource',
 				'createdAt',
 				'updatedAt',
 				'finishedAt',
@@ -149,6 +156,26 @@ describe('POST /api/workflow-executions/search (integration)', () => {
 			[detachedId, detached],
 			[awaitedId, awaited],
 		]);
+	});
+
+	it('filters sub-executions in or out by whether they have a parent', async () => {
+		const workflowId = generateId();
+		const topLevelId = await start(workflowId);
+		const subId = await startSubExecution({
+			executionId: topLevelId,
+			stepId: generateId(),
+			awaited: true,
+		});
+
+		const subs = await search({ workflowIds: 'all', hasParent: true }).expect(200);
+		const subIds = (subs.body as SearchExecutionsResponse).items.map((item) => item.id);
+		expect(subIds).toContain(subId);
+		expect(subIds).not.toContain(topLevelId);
+
+		const topLevel = await search({ workflowIds: 'all', hasParent: false }).expect(200);
+		const topLevelIds = (topLevel.body as SearchExecutionsResponse).items.map((item) => item.id);
+		expect(topLevelIds).toContain(topLevelId);
+		expect(topLevelIds).not.toContain(subId);
 	});
 
 	it('rejects a parent execution id that is not a uuid', async () => {
@@ -245,6 +272,8 @@ function subExecutionRecord(id: string, parent: ParentLink): NewExecutionRecord 
 		callerContext: { hostMode: 'integrated' },
 		responseExpectation: { kind: 'none' },
 		parent,
+		errorSource: null,
+		resolveErrorWorkflowOnFailure: false,
 	};
 }
 
@@ -267,8 +296,8 @@ const startBody = (overrides: Record<string, unknown> = {}) => ({
 
 let container: StartedPostgreSqlContainer;
 let dataSource: DataSource;
-let workQueue: WorkQueue<OrchestrationMessage>;
-let stepQueue: WorkQueue<StepMessage>;
+let workQueue: WorkQueuePublisher<OrchestrationMessage>;
+let stepQueue: WorkQueuePublisher<StepMessage>;
 let lifecycleEventPublisher: LifecycleEventPublisher;
 let responseSender: ExecutionResponseSender;
 let url: string;
@@ -284,8 +313,8 @@ beforeAll(async () => {
 }, 120_000);
 
 beforeEach(async () => {
-	workQueue = { publish: vi.fn(), start: vi.fn(), stop: vi.fn() };
-	stepQueue = { publish: vi.fn(), start: vi.fn(), stop: vi.fn() };
+	workQueue = fakeWorkQueuePublisher();
+	stepQueue = fakeWorkQueuePublisher();
 	lifecycleEventPublisher = { publish: vi.fn(), stop: vi.fn() };
 	responseSender = { send: vi.fn(), stop: vi.fn() };
 	const { executionStore, stepStore, executionViewStore } = createStores(dataSource);
@@ -811,6 +840,7 @@ describe('GET /api/workflow-executions/:id (integration)', () => {
 			graph: sampleGraph,
 			workflow: sampleWorkflow,
 			parent: null,
+			errorSource: null,
 			finishedAt: null,
 		});
 		expect(response.body).not.toHaveProperty('steps');
@@ -820,7 +850,7 @@ describe('GET /api/workflow-executions/:id (integration)', () => {
 	});
 
 	it('reports the parent link of a sub-execution', async () => {
-		const parent = { executionId: generateId(), stepId: generateId(), awaited: true };
+		const parent = { executionId: await createExecution(), stepId: generateId(), awaited: true };
 		const subExecutionId = await startSubExecution(parent);
 
 		const response = await request(url)
@@ -859,6 +889,7 @@ describe('GET /api/workflow-executions/:id (integration)', () => {
 			admittance: new AllowAllAdmittance(),
 			identityVerifier: new SharedSecretIdentityVerifier(secret),
 			responseSender: noopExecutionResponseSender,
+			workQueueFactory: createInMemoryWorkQueueFactory(),
 			externalDependencies: ({ executionStore }) => {
 				const finishExecution = executionStore.finishExecution.bind(executionStore);
 				vi.spyOn(executionStore, 'finishExecution').mockImplementation(async (id, status) => {
@@ -948,6 +979,140 @@ describe('GET /api/workflow-executions/:id (integration)', () => {
 	});
 });
 
+describe('GET /api/workflow-executions/:id/progress (integration)', () => {
+	async function createExecution(): Promise<string> {
+		const response = await request(url)
+			.post('/api/workflow-executions')
+			.set(authHeader())
+			.send(startBody({ callerContext: { hostMode: 'manual' }, mode: 'manual' }));
+		return (response.body as { executionId: string }).executionId;
+	}
+
+	async function createStep(step: Partial<WorkflowStepExecution>): Promise<string> {
+		const stepRepo = dataSource.getRepository(WorkflowStepExecution);
+		const { id } = await stepRepo.save(stepRepo.create({ iteration: 0, ...step }));
+		return id;
+	}
+
+	const getProgress = (executionId: string) =>
+		request(url).get(`/api/workflow-executions/${executionId}/progress`).set(authHeader());
+
+	it('reports where each step stands, without the graph, the workflow or a step payload', async () => {
+		const executionId = await createExecution();
+		const completed = await createStep({
+			executionId,
+			nodeId: 'a',
+			status: 'completed',
+			outputs: [[{ json: { secret: 'value' } }]],
+		});
+		const running = await createStep({ executionId, nodeId: 'b', status: 'running' });
+		const subExecutionId = await startSubExecution({
+			executionId,
+			stepId: running,
+			awaited: true,
+		});
+
+		const response = await getProgress(executionId);
+
+		expect(response.status).toBe(200);
+		const body = response.body as { createdAt: string; steps: Array<Record<string, unknown>> };
+		expect(body).toEqual({
+			id: executionId,
+			workflowId: 'wf-1',
+			status: 'queued',
+			createdAt: expect.any(String),
+			finishedAt: null,
+			steps: [
+				{
+					id: completed,
+					nodeId: 'a',
+					iteration: 0,
+					status: 'completed',
+					createdAt: expect.any(String),
+					updatedAt: expect.any(String),
+				},
+				{
+					id: running,
+					nodeId: 'b',
+					iteration: 0,
+					status: 'running',
+					createdAt: expect.any(String),
+					updatedAt: expect.any(String),
+				},
+			],
+			subExecutions: [{ executionId: subExecutionId, workflowId: 'wf-sub', stepId: running }],
+		});
+		expect(new Date(body.createdAt).toISOString()).toBe(body.createdAt);
+	});
+
+	it('does not report the error of a failed step', async () => {
+		const executionId = await createExecution();
+		await createStep({
+			executionId,
+			nodeId: 'failing',
+			status: 'failed',
+			error: { name: 'NodeOperationError', message: 'It broke' },
+		});
+
+		const response = await getProgress(executionId);
+
+		expect(response.status).toBe(200);
+		expect(JSON.stringify(response.body)).not.toContain('It broke');
+	});
+
+	it('returns 404 not_found for an unknown execution id', async () => {
+		const response = await getProgress('00000000-0000-0000-0000-000000000000');
+
+		expect(response.status).toBe(404);
+		expect(response.body).toEqual({ error: 'not_found' });
+	});
+
+	// The two reads build their steps in two queries. A new kind of step must
+	// reach both, or the editor shows other runs than the full read.
+	it('reports the same steps and sub-executions as the full read', async () => {
+		const executionId = await createExecution();
+		const loop = await createStep({ executionId, nodeId: 'loop', status: 'completed' });
+		await createStep({ executionId, nodeId: 'loop', iteration: 1, status: 'failed' });
+		for (const status of ['running', 'waiting', 'queued', 'skipped', 'cancelled'] as const) {
+			await createStep({ executionId, nodeId: status, status });
+		}
+		await createStep({
+			executionId,
+			nodeId: 'loop',
+			kind: 'spawned',
+			declaringStepId: loop,
+			round: 0,
+			position: 0,
+			status: 'completed',
+		});
+		await startSubExecution({ executionId, stepId: loop, awaited: true });
+
+		const progress = await getProgress(executionId).expect(200);
+		const full = await request(url)
+			.get(`/api/workflow-executions/${executionId}`)
+			.query({ includeSteps: 'true' })
+			.set(authHeader())
+			.expect(200);
+
+		type Body = { steps: Array<Record<string, unknown>>; subExecutions: unknown[] };
+		const { steps: fullSteps, subExecutions } = full.body as Body;
+		const progressBody = progress.body as Body;
+		// The graph steps only: neither read reports the spawned step yet (CET-1296).
+		expect(progressBody.steps).toHaveLength(7);
+		expect(progressBody.steps).toEqual(
+			fullSteps.map(({ id, nodeId, iteration, status, createdAt, updatedAt }) => ({
+				id,
+				nodeId,
+				iteration,
+				status,
+				createdAt,
+				updatedAt,
+			})),
+		);
+		expect(progressBody.subExecutions).toEqual(subExecutions);
+	});
+});
+
 describe('POST /api/workflow-executions/:id/cancel (integration)', () => {
 	const cancel = (id: string) =>
 		request(url).post(`/api/workflow-executions/${id}/cancel`).set(authHeader());
@@ -1022,6 +1187,44 @@ describe('POST /api/workflow-executions/:id/cancel (integration)', () => {
 			status: 'cancelled',
 			lastStep: null,
 		});
+	});
+
+	it('cancels the live sub-executions of the execution, and their sub-executions', async () => {
+		const executionId = await start();
+		const { executionStore } = createStores(dataSource);
+		const subExecution = generateId();
+		const subSubExecution = generateId();
+		const ended = generateId();
+		await executionStore.createExecution({
+			...subExecutionRecord(subExecution, { executionId, stepId: generateId(), awaited: false }),
+			status: 'running',
+			// Subscribed, like the parent, so the cascade announces each cancel.
+			lifecycleEventSubscription: { kind: 'all' },
+		});
+		await executionStore.createExecution({
+			...subExecutionRecord(subSubExecution, {
+				executionId: subExecution,
+				stepId: generateId(),
+				awaited: true,
+			}),
+			status: 'waiting',
+			lifecycleEventSubscription: { kind: 'all' },
+		});
+		await executionStore.createExecution({
+			...subExecutionRecord(ended, { executionId, stepId: generateId(), awaited: true }),
+			status: 'completed',
+		});
+
+		await cancel(executionId).expect(200);
+
+		const repo = dataSource.getRepository(WorkflowExecution);
+		for (const id of [executionId, subExecution, subSubExecution]) {
+			expect((await repo.findOneOrFail({ where: { id } })).status).toBe('cancelled');
+		}
+		expect((await repo.findOneOrFail({ where: { id: ended } })).status).toBe('completed');
+		expect(
+			vi.mocked(lifecycleEventPublisher.publish).mock.calls.map(([event]) => event.executionId),
+		).toEqual([executionId, subExecution, subSubExecution]);
 	});
 
 	it('resumes the parent step with a cancelled cause when a sub-execution is cancelled on its own', async () => {

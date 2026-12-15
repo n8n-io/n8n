@@ -1,11 +1,14 @@
+import { azurite, createAzuriteHelper } from './azurite';
 import { cadvisor } from './cadvisor';
 import { cloudflared } from './cloudflared';
 import { createEnginePostgresHelper, enginePostgres } from './engine-postgres';
+import { engineTaskRunner } from './engine-task-runner';
 import { gitea, createGiteaHelper } from './gitea';
 import { kafka, createKafkaHelper } from './kafka';
 import { kent, createKentHelper } from './kent';
 import { keycloak, createKeycloakHelper } from './keycloak';
 import { loadBalancer } from './load-balancer';
+import { liteLlm } from './litellm';
 import { localstack, createLocalStackHelper } from './localstack';
 import { mailpit, createMailpitHelper } from './mailpit';
 import { mysqlService } from './mysql';
@@ -15,7 +18,8 @@ import { createObservabilityHelper } from './observability';
 import { postgres, createPostgresHelper } from './postgres';
 import { postgresExporter } from './postgres-exporter';
 import { proxy, createProxyHelper } from './proxy';
-import { redis } from './redis';
+import { redis, createRedisHelper } from './redis';
+import { createRedisClusterHelper, redisCluster } from './redis-cluster';
 import { sandbox } from './sandbox';
 import { taskRunner } from './task-runner';
 import { tracing, createTracingHelper } from './tracing';
@@ -30,6 +34,7 @@ export const services: Record<ServiceName, Service<ServiceResult>> = {
 	postgres,
 	enginePostgres,
 	redis,
+	redisCluster,
 	mailpit,
 	gitea,
 	keycloak,
@@ -39,18 +44,21 @@ export const services: Record<ServiceName, Service<ServiceResult>> = {
 	tracing,
 	proxy,
 	taskRunner,
+	engineTaskRunner,
 	loadBalancer,
 	cloudflared,
 	ngrok,
 	kafka,
 	mysql: mysqlService,
 	localstack,
+	azurite,
 	vault,
 	kent,
 	postgresExporter,
 	cadvisor,
 	sandbox,
 	npmRegistry,
+	litellm: liteLlm,
 };
 
 export const helperFactories: Partial<HelperFactories> = {
@@ -62,9 +70,12 @@ export const helperFactories: Partial<HelperFactories> = {
 	observability: createObservabilityHelper,
 	tracing: createTracingHelper,
 	proxy: createProxyHelper,
+	redis: createRedisHelper,
 	kafka: createKafkaHelper,
 	localstack: createLocalStackHelper,
+	azurite: createAzuriteHelper,
 	vault: createVaultHelper,
 	kent: createKentHelper,
 	npmRegistry: createNpmRegistryHelper,
+	redisCluster: createRedisClusterHelper,
 };

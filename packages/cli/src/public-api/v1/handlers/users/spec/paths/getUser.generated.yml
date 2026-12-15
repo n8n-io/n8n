@@ -2,13 +2,16 @@ operationId: getUser
 tags:
   - User
 summary: Get user by ID/Email
-description: Retrieve a user from your instance. Only available for the instance owner.
+description: |-
+  Retrieve a user from your instance. Only available for the instance owner.
+
+  Requires the `user:read` API key scope.
 x-required-scope: user:read
 parameters:
   - schema:
       type: string
     required: true
-    description: The ID or email of the user.
+    description: The ID or email of the user
     name: userId
     in: path
   - schema:
@@ -49,8 +52,8 @@ responses:
               example: Doe
             isPending:
               type: boolean
-              description: Whether the user finished setting up their account in response to the invitation (true) or not (false).
               readOnly: true
+              description: Whether the user finished setting up their account in response to the invitation (true) or not (false).
             createdAt:
               type: string
               format: date-time
@@ -61,8 +64,8 @@ responses:
               readOnly: true
             mfaEnabled:
               type: boolean
-              description: Whether the user has multi-factor authentication (MFA/2FA) enabled.
               readOnly: true
+              description: Whether the user has multi-factor authentication (MFA/2FA) enabled.
               example: false
             role:
               type: string

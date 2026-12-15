@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import type { ChatHubExecutionEnd, ChatHubStreamError } from '@n8n/api-types';
 import { mockInstance, testDb, testModules, createActiveWorkflow } from '@n8n/backend-test-utils';
+import { PushProxy } from '@n8n/backend-services';
 import type { User, CredentialsEntity } from '@n8n/db';
 import { ExecutionRepository, SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -25,7 +26,6 @@ import { retryUntil } from '@test-integration/retry-until';
 import { ActiveExecutions } from '../../../active-executions';
 import { ChatExecutionManager } from '../../../chat/chat-execution-manager';
 import { ExecutionPersistence } from '../../../executions/execution-persistence';
-import { Push } from '../../../push';
 import { WorkflowExecutionService } from '../../../workflows/workflow-execution.service';
 import { ChatHubAgentRepository } from '../chat-hub-agent.repository';
 import { ChatHubExecutionWatcherService } from '../chat-hub-execution-watcher.service';
@@ -35,7 +35,7 @@ import { ChatHubSessionRepository } from '../chat-session.repository';
 
 mockInstance(BinaryDataService);
 mockInstance(WorkflowExecutionService);
-const mockPush = mockInstance(Push);
+const mockPush = mockInstance(PushProxy);
 mockPush.sendToUsers.mockReturnValue(undefined);
 const mockCipher = mockInstance(Cipher);
 mockCipher.encryptV2.mockResolvedValue('encrypted-metadata');
@@ -917,7 +917,7 @@ describe('chatHub', () => {
 			it('should respond and persist generated response chunks sent from workflow execution', async () => {
 				// First call: main message execution with stream
 				spyExecute.mockImplementationOnce(async (_user, workflowData, executionData, stream) => {
-					const executionId = await executionPersistence.create({
+					const executionId = await executionPersistence.createRecordWithoutRun({
 						finished: false,
 						mode: 'chat',
 						status: 'running',
@@ -987,7 +987,7 @@ describe('chatHub', () => {
 			it('should respond and persist an error chunk sent from workflow execution', async () => {
 				// First call: main message execution with stream
 				spyExecute.mockImplementationOnce(async (_user, workflowData, executionData, stream) => {
-					const executionId = await executionPersistence.create({
+					const executionId = await executionPersistence.createRecordWithoutRun({
 						finished: false,
 						mode: 'chat',
 						status: 'running',
@@ -1054,7 +1054,7 @@ describe('chatHub', () => {
 			it('should respond and persist an error set in the workflow execution', async () => {
 				// First call: main message execution with stream
 				spyExecute.mockImplementationOnce(async (_user, workflowData, executionData, stream) => {
-					const executionId = await executionPersistence.create({
+					const executionId = await executionPersistence.createRecordWithoutRun({
 						finished: false,
 						mode: 'chat',
 						status: 'running',
@@ -1239,7 +1239,7 @@ describe('chatHub', () => {
 			it('should not include the last human message in restored memory history', async () => {
 				// Step 1: Send a human message and get an AI response
 				spyExecute.mockImplementationOnce(async (_user, workflowData, executionData, stream) => {
-					const executionId = await executionPersistence.create({
+					const executionId = await executionPersistence.createRecordWithoutRun({
 						finished: false,
 						mode: 'chat',
 						status: 'running',
@@ -1301,7 +1301,7 @@ describe('chatHub', () => {
 				spyExecute.mockImplementationOnce(async (_user, workflowData, executionData, stream) => {
 					capturedWorkflowData = workflowData;
 
-					const executionId = await executionPersistence.create({
+					const executionId = await executionPersistence.createRecordWithoutRun({
 						finished: false,
 						mode: 'chat',
 						status: 'running',
@@ -1427,7 +1427,7 @@ describe('chatHub', () => {
 
 					// Mock the execution to return lastNode output
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -1484,6 +1484,7 @@ describe('chatHub', () => {
 								newStaticData: {},
 								executionId,
 								executedInThisProcess: true,
+								endedByThisSave: true,
 							});
 						});
 
@@ -1565,7 +1566,7 @@ describe('chatHub', () => {
 
 					// Mock the execution to return an error
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -1603,6 +1604,7 @@ describe('chatHub', () => {
 								newStaticData: {},
 								executionId,
 								executedInThisProcess: true,
+								endedByThisSave: true,
 							});
 						});
 
@@ -1680,7 +1682,7 @@ describe('chatHub', () => {
 
 					// Mock the execution to return text field instead of output
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -1736,6 +1738,7 @@ describe('chatHub', () => {
 								newStaticData: {},
 								executionId,
 								executedInThisProcess: true,
+								endedByThisSave: true,
 							});
 						});
 
@@ -1819,7 +1822,7 @@ describe('chatHub', () => {
 
 					// Mock initial execution - returns waiting status
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -1878,6 +1881,7 @@ describe('chatHub', () => {
 								newStaticData: {},
 								executionId,
 								executedInThisProcess: true,
+								endedByThisSave: false,
 							});
 						});
 
@@ -1935,6 +1939,7 @@ describe('chatHub', () => {
 								newStaticData: {},
 								executionId: capturedExecutionId,
 								executedInThisProcess: true,
+								endedByThisSave: true,
 							});
 						});
 					});
@@ -2013,7 +2018,7 @@ describe('chatHub', () => {
 
 					// Mock execution - returns waiting status
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -2070,6 +2075,7 @@ describe('chatHub', () => {
 								newStaticData: {},
 								executionId,
 								executedInThisProcess: true,
+								endedByThisSave: false,
 							});
 						});
 
@@ -2153,7 +2159,7 @@ describe('chatHub', () => {
 
 					// First message: workflow goes into waiting state
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -2212,6 +2218,7 @@ describe('chatHub', () => {
 								newStaticData: {},
 								executionId,
 								executedInThisProcess: true,
+								endedByThisSave: false,
 							});
 						});
 
@@ -2306,6 +2313,7 @@ describe('chatHub', () => {
 									newStaticData: {},
 									executionId: capturedExecutionId,
 									executedInThisProcess: true,
+									endedByThisSave: true,
 								});
 							});
 						});
@@ -2410,7 +2418,7 @@ describe('chatHub', () => {
 
 					// First message: workflow goes into waiting state
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -2458,6 +2466,7 @@ describe('chatHub', () => {
 								newStaticData: {},
 								executionId,
 								executedInThisProcess: true,
+								endedByThisSave: false,
 							});
 						});
 
@@ -2610,7 +2619,7 @@ describe('chatHub', () => {
 					);
 
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -2668,6 +2677,7 @@ describe('chatHub', () => {
 								newStaticData: {},
 								executionId,
 								executedInThisProcess: true,
+								endedByThisSave: false,
 							});
 						});
 
@@ -2747,7 +2757,7 @@ describe('chatHub', () => {
 					);
 
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -2804,6 +2814,7 @@ describe('chatHub', () => {
 								newStaticData: {},
 								executionId,
 								executedInThisProcess: true,
+								endedByThisSave: true,
 							});
 						});
 
@@ -2883,7 +2894,7 @@ describe('chatHub', () => {
 					);
 
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -2921,6 +2932,7 @@ describe('chatHub', () => {
 								newStaticData: {},
 								executionId,
 								executedInThisProcess: true,
+								endedByThisSave: true,
 							});
 						});
 
@@ -3000,7 +3012,7 @@ describe('chatHub', () => {
 					);
 
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -3038,6 +3050,7 @@ describe('chatHub', () => {
 								newStaticData: {},
 								executionId,
 								executedInThisProcess: true,
+								endedByThisSave: true,
 							});
 						});
 

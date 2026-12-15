@@ -4,6 +4,7 @@ import type { ModelMessage, Tool, ToolSet } from 'ai';
 import type { ModelConfig, NativeToolDeferralConfig } from '../../types/sdk/agent';
 import { loadAi } from './lazy-ai';
 import { hasAnthropicCacheControl, mergeProviderOptions } from './prompt-cache';
+import { tokenize } from '../tools/tool-search';
 
 type NativeToolDeferralProvider = 'openai' | 'anthropic';
 
@@ -74,6 +75,18 @@ export function eagerTools(tools: ToolSet): ToolSet {
 	);
 }
 
+/**
+ * Provider tool search reads a name such as `my-workflow-3` as one word, so a
+ * search for "My workflow 3" does not find it. Add the words of the name to
+ * the description, which the search splits into words.
+ */
+function searchableDescription(name: string, description: string | undefined) {
+	const tokens = tokenize(name);
+	if (tokens.length < 2) return description;
+	const words = tokens.join(' ');
+	return description ? `${description} (${words})` : `(${words})`;
+}
+
 export function deferLocalTools(
 	tools: ToolSet,
 	provider: NativeToolDeferralProvider,
@@ -94,6 +107,9 @@ export function deferLocalTools(
 		hasDeferredTools ||= deferLoading;
 		nativeTools[name] = {
 			...tool,
+			...(deferLoading && typeof tool.description !== 'function'
+				? { description: searchableDescription(name, tool.description) }
+				: {}),
 			providerOptions: mergeProviderOptions(tool.providerOptions, {
 				[provider]: { deferLoading },
 			}),
@@ -134,9 +150,9 @@ function adaptSearchTool(nativeTool: NativeSearchTool, configuredTool?: Provider
 		...('supportsDeferredResults' in nativeTool
 			? { supportsDeferredResults: nativeTool.supportsDeferredResults }
 			: {}),
+		...configuredTool,
 		inputSchema: jsonSchema<unknown>(input.jsonSchema, { validate: input.validate }),
 		outputSchema: jsonSchema<unknown>(output.jsonSchema, { validate: output.validate }),
-		...configuredTool,
 		isProviderExecuted: true,
 	};
 }
@@ -159,4 +175,50 @@ export function addNativeSearchTool(
 	while (name in tools) name = `${baseName}_${suffix++}`;
 	tools[name] = searchTool;
 	return { tools, searchToolName: name };
+}
+
+const NATIVE_TOOL_SEARCH_NAME_PATTERN =
+	/^(?:(?:anthropic|openai)\.tool_search(?:_[a-z0-9_]+)?|tool_search(?:_tool_(?:bm25|regex))?)$/;
+
+function isNativeToolSearchName(toolName: string): boolean {
+	return NATIVE_TOOL_SEARCH_NAME_PATTERN.test(toolName);
+}
+
+/**
+ * Strip provider-executed native tool-search calls and results from history when
+ * that search tool is no longer active (for example after switching from native
+ * deferral to tool-catalog mode, disabling deferral, or switching providers).
+ * Stored history is not mutated; only the outbound prompt messages are filtered.
+ */
+export function stripInactiveNativeToolSearches(
+	messages: ModelMessage[],
+	activeSearchToolName?: string,
+): ModelMessage[] {
+	return messages.flatMap<ModelMessage>((message) => {
+		if (message.role !== 'assistant' || typeof message.content === 'string') return [message];
+
+		const strippedCallIds = new Set<string>();
+		for (const part of message.content) {
+			if (
+				part.type === 'tool-call' &&
+				part.providerExecuted === true &&
+				isNativeToolSearchName(part.toolName) &&
+				part.toolName !== activeSearchToolName
+			) {
+				strippedCallIds.add(part.toolCallId);
+			}
+		}
+
+		const content = message.content.filter((part) => {
+			if (part.type === 'tool-call') return !strippedCallIds.has(part.toolCallId);
+			if (part.type === 'tool-result') {
+				if (strippedCallIds.has(part.toolCallId)) return false;
+				return !(isNativeToolSearchName(part.toolName) && part.toolName !== activeSearchToolName);
+			}
+			return true;
+		});
+
+		if (content.length === message.content.length) return [message];
+		return content.length > 0 ? [{ ...message, content }] : [];
+	});
 }

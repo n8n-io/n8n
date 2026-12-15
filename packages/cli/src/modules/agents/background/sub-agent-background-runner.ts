@@ -207,11 +207,18 @@ export class SubAgentBackgroundRunner {
 		}
 		const { metadata, scope } = approval;
 		const workspace = metadata.sharedWorkspace
-			? await this.workspaceService.getAgentWorkspace(
-					context.projectId,
-					job.parentAgentId,
-					scope.principalHash,
-				)
+			? metadata.sharedWorkspaceEgress !== undefined
+				? await this.workspaceService.getAgentWorkspace(
+						context.projectId,
+						job.parentAgentId,
+						scope.principalHash,
+						{ sandboxEgress: metadata.sharedWorkspaceEgress },
+					)
+				: await this.workspaceService.getAgentWorkspace(
+						context.projectId,
+						job.parentAgentId,
+						scope.principalHash,
+					)
 			: undefined;
 		const started = createDeferredPromise();
 		const controller = new AbortController();
@@ -245,6 +252,11 @@ export class SubAgentBackgroundRunner {
 						selfDelegationDifficulty: metadata.difficulty,
 						runtimeSnapshot: metadata.runtimeSnapshot,
 						parentWorkspaceHandle: workspace?.handle,
+						// Same root session as the first run and a paused resume: the run debits the parent
+						// thread, and a system agent keeps "for session" approvals there.
+						rootSessionId: job.parentThreadId,
+						rootSessionCapUsd: metadata.rootSessionCapUsd,
+						budgetForwarded: true,
 						beforeResume: async () => {
 							// The child thread is reserved here. Recheck the gate after admission.
 							const currentJob = await this.jobRepository.findById(job.id);
@@ -320,11 +332,18 @@ export class SubAgentBackgroundRunner {
 			return;
 		}
 		const workspace = metadata.sharedWorkspace
-			? await this.workspaceService.getAgentWorkspace(
-					context.projectId,
-					job.parentAgentId,
-					scope.principalHash,
-				)
+			? metadata.sharedWorkspaceEgress !== undefined
+				? await this.workspaceService.getAgentWorkspace(
+						context.projectId,
+						job.parentAgentId,
+						scope.principalHash,
+						{ sandboxEgress: metadata.sharedWorkspaceEgress },
+					)
+				: await this.workspaceService.getAgentWorkspace(
+						context.projectId,
+						job.parentAgentId,
+						scope.principalHash,
+					)
 			: undefined;
 		const controller = new AbortController();
 		const started = createDeferredPromise();

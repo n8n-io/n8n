@@ -30,7 +30,7 @@ const COLOR_FAMILIES: Record<TimelineColorKind, ColorFamily> = {
 	node: 'neutral',
 	workflow: 'pink',
 	'execution-error': 'red',
-	suspension: 'yellow',
+	suspension: 'purple',
 	'hitl-response': 'blue',
 	'background-task-signal': 'mint',
 	'background-task': 'mint',
@@ -39,6 +39,7 @@ const COLOR_FAMILIES: Record<TimelineColorKind, ColorFamily> = {
 	approved: 'green',
 	declined: 'neutral',
 	error: 'red',
+	guardrail: 'blue',
 };
 
 /** Event swatches use chart colors. Status swatches keep their status colors. */

@@ -1,7 +1,8 @@
 import { proxyFetch } from '@n8n/ai-utilities';
 import { DATABRICKS_PARTNER_USER_AGENT } from 'n8n-nodes-base/dist/nodes/Databricks/constants';
 import type { IExecuteFunctions, INode } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError, OperationalError } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError } from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
 import type { MockProxy } from 'vitest-mock-extended';
 import { mock } from 'vitest-mock-extended';
 
@@ -137,6 +138,19 @@ describe('createMlflowTransport', () => {
 				request({ method: 'GET', path: '/api/2.0/mlflow/experiments/get-by-name' }),
 			).rejects.toThrow('network down');
 		});
+
+		it.each(['ECONNREFUSED', 'ETIMEDOUT', '0', '999', '404.5'])(
+			'rethrows a NodeApiError when httpCode is not a valid HTTP status (%s)',
+			async (httpCode) => {
+				const error = new NodeApiError(ctx.getNode(), { code: httpCode });
+				mockHelpers.httpRequestWithAuthentication.mockRejectedValue(error);
+				const { request } = createMlflowTransport(ctx, credential);
+
+				await expect(
+					request({ method: 'GET', path: '/api/2.0/mlflow/experiments/get-by-name' }),
+				).rejects.toBe(error);
+			},
+		);
 
 		it('passes the credential domain allowlist through when the credential restricts domains', async () => {
 			const { request } = createMlflowTransport(ctx, {

@@ -13,6 +13,12 @@ import type { ImportContext } from '../../n8n-packages.types';
 export interface WorkflowImportContext extends ImportContext {
 	/** Tag ids the tag plan dropped; stripped from every workflow's `tagIds` before attaching. */
 	droppedTagIds: ReadonlySet<string>;
+	/**
+	 * The credentials that the import leaves unresolved: the source id, and the name on the
+	 * requirement row. A workflow keeps its reference to one of them while this instance holds no
+	 * credential with the id.
+	 */
+	unresolvedCredentials?: ReadonlyMap<string, string | undefined>;
 }
 
 export interface PreparedWorkflow {
@@ -90,6 +96,16 @@ export interface WorkflowArchiveForbidden {
 	transition: WorkflowArchiveTransition;
 }
 
+/** A workflow that the import must create or update, but the user's project role does not allow it. */
+export interface WorkflowWriteForbidden {
+	sourceWorkflowId: string;
+	/** On `update`: the matched workflow on this instance. */
+	existingWorkflowId?: string;
+	name: string;
+	projectId: string;
+	action: 'create' | 'update';
+}
+
 /**
  * The planned actions for a batch of workflows, plus any conflicts that abort
  * the import before anything is written.
@@ -101,6 +117,7 @@ export interface WorkflowImportPlan {
 	idConflicts: WorkflowIdConflict[];
 	folderConflicts: WorkflowFolderConflict[];
 	archiveForbidden: WorkflowArchiveForbidden[];
+	writeForbidden: WorkflowWriteForbidden[];
 }
 
 export interface WorkflowImportOutcome {

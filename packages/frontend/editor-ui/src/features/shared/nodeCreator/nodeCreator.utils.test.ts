@@ -57,9 +57,6 @@ import {
 	AI_CATEGORY_OTHER_TOOLS,
 	AI_CATEGORY_VECTOR_STORES,
 	AI_CATEGORY_HUMAN_IN_THE_LOOP,
-	AI_CATEGORY_MCP_NODES,
-	AI_CATEGORY_ROOT_NODES,
-	AI_SUBCATEGORY,
 	DEFAULT_SUBCATEGORY,
 	HITL_SUBCATEGORY,
 	HUMAN_IN_THE_LOOP_CATEGORY,
@@ -71,7 +68,7 @@ import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 
 vi.mock('@n8n/stores/settings.store', () => ({
-	useSettingsStore: vi.fn(() => ({ settings: {}, isAskAiEnabled: true })),
+	useSettingsStore: vi.fn(() => ({ settings: {} })),
 }));
 
 vi.mock('@/app/stores/aiGateway.store', async (importOriginal) => ({
@@ -779,35 +776,6 @@ describe('NodeCreator - utils', () => {
 		});
 	});
 
-	describe('finalizeItems - MCP registry tool isNew flag', () => {
-		const makeMcpNode = (subcategoriesAi: string[]) =>
-			mockNodeCreateElement(undefined, {
-				name: 'mcpRegistryNode',
-				codex: {
-					categories: ['AI'],
-					subcategories: { [AI_SUBCATEGORY]: subcategoriesAi },
-				},
-			});
-
-		it('should flag registry-generated MCP tools as new', () => {
-			const node = makeMcpNode([AI_CATEGORY_MCP_NODES]);
-			const [result] = finalizeItems([node]) as NodeCreateElement[];
-			expect(result.properties.isNew).toBe(true);
-		});
-
-		it('should not flag MCP nodes that are also Root Nodes (e.g. McpTrigger)', () => {
-			const node = makeMcpNode([AI_CATEGORY_ROOT_NODES, AI_CATEGORY_MCP_NODES]);
-			const [result] = finalizeItems([node]) as NodeCreateElement[];
-			expect(result.properties.isNew).toBeUndefined();
-		});
-
-		it('should not flag tools that are not in the MCP subcategory', () => {
-			const node = makeMcpNode(['Tools']);
-			const [result] = finalizeItems([node]) as NodeCreateElement[];
-			expect(result.properties.isNew).toBeUndefined();
-		});
-	});
-
 	describe('finalizeItems - Free credits badge (minNodeTypeVersion gate)', () => {
 		const makeGatewayNode = (name = 'gatewayNode') => mockNodeCreateElement(undefined, { name });
 
@@ -1198,7 +1166,6 @@ describe('NodeCreator - utils', () => {
 			versionSupported = true,
 		} = {}) => {
 			vi.mocked(useSettingsStore).mockReturnValue({
-				isAskAiEnabled: true,
 				isAiGatewayEnabled: gatewayEnabled,
 			} as unknown as ReturnType<typeof useSettingsStore>);
 			vi.mocked(useAiGatewayStore).mockReturnValue({
@@ -1326,7 +1293,6 @@ describe('NodeCreator - utils', () => {
 
 		beforeEach(() => {
 			vi.mocked(useSettingsStore).mockReturnValue({
-				isAskAiEnabled: true,
 				isAiGatewayEnabled: false,
 			} as unknown as ReturnType<typeof useSettingsStore>);
 		});

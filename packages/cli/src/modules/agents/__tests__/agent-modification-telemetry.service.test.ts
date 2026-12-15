@@ -1,16 +1,13 @@
 import type { AgentJsonVectorStoreConfig } from '@n8n/api-types';
-import type { EventService } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import type { EventService, TelemetryProxy } from '@n8n/backend-services';
+import type { CredentialsRepository, User } from '@n8n/db';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
-import type { Telemetry } from '@/telemetry';
+import { createKnowledgeTelemetryHmac } from '@/modules/knowledge/telemetry/helpers';
 
-import {
-	buildVectorStoreFingerprints,
-	createKnowledgeTelemetryHmac,
-} from '../agent-knowledge-telemetry';
+import { buildVectorStoreFingerprints } from '../agent-knowledge-telemetry';
 import {
 	AgentModificationTelemetryService,
 	type AgentModificationEvent,
@@ -98,11 +95,12 @@ describe('knowledge reuse telemetry', () => {
 		['builder', TELEMETRY_EVENT.AGENTS.BUILDER_MODIFIED_AGENT],
 		['mcp', TELEMETRY_EVENT.AGENTS.MCP_MODIFIED_AGENT],
 	] as const)('reports committed stores for %s with the acting user', (by, entry) => {
-		const telemetry = mock<Telemetry>();
+		const telemetry = mock<TelemetryProxy>();
 		const service = new AgentModificationTelemetryService(
 			telemetry,
 			instanceSettings,
 			mock<EventService>(),
+			mock<CredentialsRepository>(),
 		);
 		service.record(event({ by }));
 		service.record(event({ by, agent: mock<Agent>({ id: 'agent-2', integrations: [] }) }));
@@ -115,15 +113,19 @@ describe('knowledge reuse telemetry', () => {
 			});
 			expect(entry.properties.safeParse(payload).success).toBe(true);
 			expect(JSON.stringify(payload)).not.toContain('documents');
-			expect(JSON.stringify(payload)).not.toContain('credential');
+			expect(JSON.stringify(payload)).not.toContain('store-credential');
+			expect(JSON.stringify(payload)).not.toContain('embedding-credential');
 		}
 	});
 
 	it('reports an empty set after all stores are removed', () => {
-		const telemetry = mock<Telemetry>();
-		new AgentModificationTelemetryService(telemetry, instanceSettings, mock<EventService>()).record(
-			event({ config: null }),
-		);
+		const telemetry = mock<TelemetryProxy>();
+		new AgentModificationTelemetryService(
+			telemetry,
+			instanceSettings,
+			mock<EventService>(),
+			mock<CredentialsRepository>(),
+		).record(event({ config: null }));
 		expect(telemetry.track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
 			expect.objectContaining({ vector_store_fingerprints: [] }),
@@ -131,11 +133,12 @@ describe('knowledge reuse telemetry', () => {
 	});
 
 	it('omits fingerprints for unrelated changes and creation', () => {
-		const telemetry = mock<Telemetry>();
+		const telemetry = mock<TelemetryProxy>();
 		const service = new AgentModificationTelemetryService(
 			telemetry,
 			instanceSettings,
 			mock<EventService>(),
+			mock<CredentialsRepository>(),
 		);
 		service.record(event({ changedParts: ['instructions'] }));
 		service.recordCreation(event());
@@ -146,7 +149,7 @@ describe('knowledge reuse telemetry', () => {
 	});
 
 	it('sends the event without fingerprints when the fingerprints fail', () => {
-		const telemetry = mock<Telemetry>();
+		const telemetry = mock<TelemetryProxy>();
 		const brokenInstanceSettings = mock<InstanceSettings>();
 		Object.defineProperty(brokenInstanceSettings, 'hmacSignatureSecret', {
 			get: () => {
@@ -158,6 +161,7 @@ describe('knowledge reuse telemetry', () => {
 			telemetry,
 			brokenInstanceSettings,
 			mock<EventService>(),
+			mock<CredentialsRepository>(),
 		).record(event());
 
 		expect(telemetry.track).toHaveBeenCalledTimes(1);
@@ -167,10 +171,179 @@ describe('knowledge reuse telemetry', () => {
 	});
 
 	it('does not emit for an unchanged configuration', () => {
-		const telemetry = mock<Telemetry>();
-		new AgentModificationTelemetryService(telemetry, instanceSettings, mock<EventService>()).record(
-			event({ changedParts: [] }),
-		);
+		const telemetry = mock<TelemetryProxy>();
+		new AgentModificationTelemetryService(
+			telemetry,
+			instanceSettings,
+			mock<EventService>(),
+			mock<CredentialsRepository>(),
+		).record(event({ changedParts: [] }));
 		expect(telemetry.track).not.toHaveBeenCalled();
+	});
+});
+
+describe('draft skill pin telemetry', () => {
+	it('forwards zero and resolved draft skill pin counts on create and modify events, and omits them when absent', () => {
+		const telemetry = mock<TelemetryProxy>();
+		const service = new AgentModificationTelemetryService(
+			telemetry,
+			instanceSettings,
+			mock<EventService>(),
+			mock<CredentialsRepository>(),
+		);
+
+		service.recordCreation(
+			event({
+				config: { name: 'Agent', model: 'openai/gpt-4.1', instructions: 'Help' },
+				draftSkillPinState: {
+					draft_skill_count: 0,
+					draft_pinned_skill_count: 0,
+					draft_outdated_pinned_skill_count: 0,
+				},
+			}),
+		);
+		service.record(
+			event({
+				changedParts: ['skills'],
+				draftSkillPinState: {
+					draft_skill_count: 2,
+					draft_pinned_skill_count: 1,
+					draft_outdated_pinned_skill_count: 1,
+				},
+			}),
+		);
+		service.record(event({ changedParts: ['skills'] }));
+
+		expect(telemetry.track).toHaveBeenNthCalledWith(
+			1,
+			TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT,
+			expect.objectContaining({
+				draft_skill_count: 0,
+				draft_pinned_skill_count: 0,
+				draft_outdated_pinned_skill_count: 0,
+			}),
+		);
+		expect(telemetry.track).toHaveBeenNthCalledWith(
+			2,
+			TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
+			expect.objectContaining({
+				draft_skill_count: 2,
+				draft_pinned_skill_count: 1,
+				draft_outdated_pinned_skill_count: 1,
+			}),
+		);
+		const thirdPayload = telemetry.track.mock.calls[2][1];
+		expect(thirdPayload).not.toHaveProperty('draft_skill_count');
+		expect(thirdPayload).not.toHaveProperty('draft_pinned_skill_count');
+		expect(thirdPayload).not.toHaveProperty('draft_outdated_pinned_skill_count');
+	});
+});
+
+describe('agent graph on lifecycle events', () => {
+	const baseConfig = {
+		name: 'Agent',
+		instructions: 'Help',
+	};
+
+	it('uses the looked-up Azure credential type and does not look up a single-type provider', async () => {
+		const telemetry = mock<TelemetryProxy>();
+		const credentials = mock<CredentialsRepository>();
+		credentials.findTypeById.mockResolvedValue('azureEntraCognitiveServicesOAuth2Api');
+		const service = new AgentModificationTelemetryService(
+			telemetry,
+			instanceSettings,
+			mock<EventService>(),
+			credentials,
+		);
+
+		service.record(
+			event({
+				changedParts: ['model'],
+				config: {
+					...baseConfig,
+					model: 'anthropic/claude-sonnet-5-5',
+					credential: 'cred-anthropic',
+				},
+			}),
+		);
+		expect(credentials.findTypeById).not.toHaveBeenCalled();
+		expect(telemetry.track.mock.calls[0]?.[1]).toMatchObject({
+			agent_graph: {
+				model_credential: {
+					type: 'anthropicApi',
+					is_set: true,
+					ai_gateway_managed: false,
+				},
+			},
+		});
+
+		service.record(
+			event({
+				changedParts: ['credential'],
+				config: {
+					...baseConfig,
+					model: 'azure-openai/gpt-4o',
+					credential: 'cred-azure',
+				},
+			}),
+		);
+		await vi.waitFor(() => expect(telemetry.track).toHaveBeenCalledTimes(2));
+		expect(credentials.findTypeById).toHaveBeenCalledExactlyOnceWith('cred-azure');
+		const azurePayload = telemetry.track.mock.calls[1]?.[1];
+		expect(azurePayload).toMatchObject({
+			agent_graph: {
+				model_credential: {
+					type: 'azureEntraCognitiveServicesOAuth2Api',
+					is_set: true,
+					ai_gateway_managed: false,
+				},
+			},
+		});
+		expect(JSON.stringify(azurePayload)).not.toContain('cred-azure');
+		expect(JSON.stringify(azurePayload)).not.toContain('azureOpenAiApi');
+
+		service.record(
+			event({
+				changedParts: ['credential'],
+				config: { ...baseConfig, model: 'azure-openai/gpt-4o', credential: 'managed' },
+			}),
+		);
+		expect(credentials.findTypeById).toHaveBeenCalledTimes(1);
+		expect(telemetry.track.mock.calls[2]?.[1]).toMatchObject({
+			agent_graph: { model_credential: { is_set: true, ai_gateway_managed: true } },
+		});
+		expect(telemetry.track.mock.calls[2]?.[1]).not.toHaveProperty(
+			'agent_graph.model_credential.type',
+		);
+	});
+
+	it('omits a graph that would drop the event and still tracks', () => {
+		const telemetry = mock<TelemetryProxy>();
+		new AgentModificationTelemetryService(
+			telemetry,
+			instanceSettings,
+			mock<EventService>(),
+			mock<CredentialsRepository>(),
+		).record(
+			event({
+				changedParts: ['tools'],
+				config: {
+					...baseConfig,
+					model: 'openai/gpt-4.1',
+					tools: [
+						{
+							type: 'node',
+							name: 'Big',
+							node: { nodeType: 'n'.repeat(40_000), nodeTypeVersion: 1, nodeParameters: {} },
+						},
+					],
+				},
+			}),
+		);
+
+		expect(telemetry.track).toHaveBeenCalledTimes(1);
+		const payload = telemetry.track.mock.calls[0]?.[1];
+		expect(payload).toMatchObject({ user_id: 'user-1', event_version: '3' });
+		expect(payload).not.toHaveProperty('agent_graph');
 	});
 });

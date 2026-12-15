@@ -7,10 +7,10 @@ import { isObject } from '@/utils';
 import type { CredentialExportPolicy } from '../../n8n-packages.types';
 
 // oauthTokenData never travels, at any depth — tokens are secrets and the target must reconnect.
-const NEVER_EXPORTED_KEYS = new Set(['oauthTokenData']);
+export const NEVER_EXPORTED_KEYS = new Set(['oauthTokenData']);
 
 // Whether every leaf inside the value is an expression, so filtering strips nothing.
-function isExpressionOnly(value: unknown): boolean {
+export function isExpressionOnly(value: unknown): boolean {
 	if (typeof value === 'string') return containsExpression(value);
 	if (Array.isArray(value)) return value.length > 0 && value.every(isExpressionOnly);
 	if (isObject(value)) {
@@ -20,6 +20,19 @@ function isExpressionOnly(value: unknown): boolean {
 		return values.length > 0 && values.every(isExpressionOnly);
 	}
 	return false;
+}
+
+/** Removes the never-exported keys at any depth, so a package that carries one cannot restore it. */
+export function omitNeverExportedKeys<T>(value: T): T {
+	if (Array.isArray(value)) return value.map(omitNeverExportedKeys) as T;
+	if (isObject(value)) {
+		return Object.fromEntries(
+			Object.entries(value)
+				.filter(([key]) => !NEVER_EXPORTED_KEYS.has(key))
+				.map(([key, entry]) => [key, omitNeverExportedKeys(entry)]),
+		) as T;
+	}
+	return value;
 }
 
 function filterValue(value: unknown): SerializedCredentialDataValue | undefined {
@@ -42,6 +55,11 @@ function filterValue(value: unknown): SerializedCredentialDataValue | undefined 
 	return undefined;
 }
 
+/** The values of a credential payload that are expressions, at any depth. Settings and literals drop out. */
+export function keepExpressionValues(data: SerializedCredentialData): SerializedCredentialData {
+	return filterObject(data);
+}
+
 function filterObject(value: Record<string, unknown>): SerializedCredentialData {
 	const kept: SerializedCredentialData = {};
 	for (const [key, entry] of Object.entries(value)) {
@@ -52,20 +70,24 @@ function filterObject(value: Record<string, unknown>): SerializedCredentialData 
 	return kept;
 }
 
-/* eslint-disable @typescript-eslint/naming-convention -- API credential export policy keys */
+async function selectExpressions(
+	getDecryptedData: () => Promise<ICredentialDataDecryptedObject>,
+): Promise<SerializedCredentialData | undefined> {
+	const filtered = filterObject(await getDecryptedData());
+	return Object.keys(filtered).length > 0 ? filtered : undefined;
+}
+
 const SELECT_EXPORTED_DATA: Record<
 	CredentialExportPolicy,
 	(
 		getDecryptedData: () => Promise<ICredentialDataDecryptedObject>,
 	) => Promise<SerializedCredentialData | undefined>
 > = {
-	'expression-values-only': async (getDecryptedData) => {
-		const filtered = filterObject(await getDecryptedData());
-		return Object.keys(filtered).length > 0 ? filtered : undefined;
-	},
+	'expression-values-only': selectExpressions,
+	// The settings are added later, see `credential-file-shape.ts`.
+	'expressions-and-settings': selectExpressions,
 	'no-values': async () => undefined,
 };
-/* eslint-enable @typescript-eslint/naming-convention */
 
 /** Decides what of a credential's decrypted data travels in the package; `no-values` never decrypts. */
 export async function selectCredentialDataForExport(

@@ -9,8 +9,12 @@ export type {
 	GuardrailDecision,
 	GuardrailModelCallContext,
 	GuardrailModelCallSource,
+	GuardrailModelCallDecision,
+	GuardrailModelCallOutcome,
+	GuardrailNotice,
 	GuardrailStop,
 	GuardrailToolCallContext,
+	GuardrailToolCallOutcome,
 	GuardrailsOptions,
 	ModelGuardrail,
 	PiiDetectionType,
@@ -24,11 +28,14 @@ export type {
 	EvalRunResult,
 	EvalResults,
 	ToolContext,
+	ToolCallInterception,
+	ToolCallInterceptor,
 	ToolCancellationContext,
 	ToolExecutionContext,
 	ToolApprovalContext,
 	InterruptibleToolContext,
 	ToolSuspendOptions,
+	LegacyCallConverter,
 	CheckpointStore,
 	StreamChunk,
 	Provider,
@@ -43,6 +50,7 @@ export type {
 	ReasoningLevel,
 	SerializableAgentState,
 	AgentRunState,
+	MemoryClock,
 	MemoryConfig,
 	ObservationLogMemoryConfig,
 	MemoryDescriptor,
@@ -96,15 +104,24 @@ export type {
 	AgentExecutionCounter,
 	SideCallTask,
 	SideCallUsageReport,
+	ThreadTitleUpdate,
 	PersistedExecutionOptions,
 	AnthropicPromptCachingConfig,
 	OpenAIPromptCachingConfig,
 	PromptCachingConfig,
 	NativeToolDeferralConfig,
+	ToolDeferralConfig,
+	ToolDeferralMode,
 	BuiltTelemetry,
 	AttributeValue,
 	ObservationCursor,
+	ObservationResumeState,
+	BuiltObservationResumeStore,
 	ObservationalMemoryConfig,
+	ObservationWindowShares,
+	ObservationLogPlacement,
+	ObservationFailurePolicy,
+	ObservationReflectionMode,
 	BuiltObservationLogStore,
 	BuiltObservationLogTaskLockStore,
 	MemoryTaskUsageReport,
@@ -155,6 +172,7 @@ export {
 export {
 	APPROVAL_RESUME_SCHEMA,
 	APPROVAL_SUSPEND_SCHEMA,
+	APPROVAL_SUSPEND_SCHEMA_V4,
 	Tool,
 	wrapToolForApproval,
 	sanitizeToolName,
@@ -175,7 +193,11 @@ export {
 } from './sdk/vector-store-filter';
 export type { VectorFilterInput } from './sdk/vector-store-filter';
 export { Guardrail } from './sdk/guardrail';
-export { budgetMonthKey, createBudgetGuardrail } from './runtime/guardrails/budget-guardrail';
+export {
+	budgetMonthKey,
+	chargeModelSpend,
+	createBudgetGuardrail,
+} from './runtime/guardrails/budget-guardrail';
 export type {
 	BudgetGuardrailOptions,
 	SpendEntry,
@@ -208,12 +230,15 @@ export { deriveSubAgentTelemetry } from './runtime/telemetry/sub-agent-telemetry
 export { X_N8N_FUNCTION_ID_HEADER } from './runtime/telemetry/function-id';
 export { LangSmithTelemetry } from './integrations/langsmith';
 export type { LangSmithTelemetryConfig } from './integrations/langsmith';
-export { Agent } from './sdk/agent';
+export { Agent, BackgroundTasksTimeoutError } from './sdk/agent';
 export {
 	PROMPT_SIZE_BUCKET_THRESHOLDS,
 	withPromptSizeBreakdown,
 } from './runtime/loop/prompt-size-usage';
 export type {
+	ContextCueEntry,
+	ContextCueProvider,
+	ContextCueRequest,
 	VolatileInstructionsContext,
 	VolatileInstructionsProvider,
 } from './runtime/loop/agent-runtime';
@@ -237,7 +262,6 @@ export {
 	renderSkillCatalogPrompt,
 	RUNTIME_SKILL_TOOL_NAMES,
 	RUNTIME_SKILL_FILE_NAME,
-	RUNTIME_SKILL_LIFETIMES,
 	RUNTIME_SKILL_MAX_OUTPUT_BYTES,
 	RUNTIME_SKILL_LINKED_FILE_GROUPS,
 	RUNTIME_SKILL_NAME_PATTERN,
@@ -261,17 +285,12 @@ export type {
 	RuntimeSkillLoader,
 	RuntimeSkillLoadError,
 	RuntimeSkillMcpServerDependency,
-	RuntimeSkillLifetime,
 	RuntimeSkillPolicyContract,
 	RuntimeSkillReferenceContract,
 	RuntimeSkillReferenceLocation,
 	RuntimeSkillRegistry,
 	RuntimeSkillRegistryEntry,
 	RuntimeSkillSource,
-	RuntimeSkillContextUsage,
-	RuntimeSkillState,
-	RuntimeSkillStateScope,
-	RuntimeSkillStateStore,
 	RuntimeSkillValidationError,
 	RuntimeSkillValidationResult,
 } from './skills';
@@ -310,8 +329,26 @@ export type { HandlerExecutor } from './types/sdk/handler-executor';
 export {
 	filterLlmMessages,
 	getCreatedAt,
+	isHostInstruction,
 	isLlmMessage,
+	isRuntimeContextCue,
 } from './sdk/message';
+export {
+	createContextCueProvider,
+	parseAblatedContextCues,
+	whenSkillLoads,
+	whileSkillLoaded,
+} from './context-cues';
+export type {
+	ContextCue,
+	ContextCueMatch,
+	ContextCueProviderOptions,
+	ContextCueRetrievalMethod,
+	ContextCueRetrievalTrace,
+	ContextCueSet,
+	ContextCueSetPredicate,
+	ContextCueStepQuery,
+} from './context-cues';
 export { fetchProviderCatalog } from './sdk/catalog';
 export type {
 	ProviderCatalog,
@@ -335,14 +372,25 @@ export type {
 	VectorFilter,
 } from './types';
 
-export { createModel, mintAzureFoundryDeploymentsToken } from './runtime/model/model-factory';
+export {
+	createModel,
+	usesAnthropicSdkOutputLimit,
+	mintAzureFoundryDeploymentsToken,
+} from './runtime/model/model-factory';
 export type { FetchFn, EmbeddingProviderOptions } from './runtime/model/model-factory';
+export { createOpenAiConfigModel } from './runtime/model/openai-config-model';
 export {
 	hasAzureApiKey,
 	hasAzureEntraToken,
 	isAzureEntraCredential,
+	PROVIDER_CREDENTIAL_SCHEMAS,
 	type AzureOpenAiAuthFields,
 } from './runtime/model/provider-credentials';
+export {
+	isSupportedAgentProvider,
+	mapCredentialForProvider,
+	SUPPORTED_AGENT_PROVIDERS,
+} from './runtime/model/credential-field-mapping';
 export {
 	DEFAULT_SUB_AGENT_MAX_CHILDREN,
 	ROOT_SUB_AGENT_TASK_PATH,
@@ -382,10 +430,14 @@ export type {
 	SubAgentTaskDifficulty,
 } from './runtime/tools/delegate-sub-agent-tool';
 export { WRITE_TODOS_TOOL_NAME, createWriteTodosTool } from './runtime/tools/write-todos-tool';
+export { FIND_TOOLS_TOOL_NAME } from './runtime/tools/tool-catalog';
+export { READ_HISTORY_TOOL_NAME } from './runtime/memory/history-recall-tool';
 export { createPlannerTodosTool } from './runtime/tools/planner-todos-tool';
 export type { CreatePlannerTodosToolOptions } from './runtime/tools/planner-todos-tool';
 export type { CreateWriteTodosToolOptions } from './runtime/tools/write-todos-tool';
 export { isAttachmentValidationError } from './runtime/model/attachment-validation-error';
+export { PromptCacheParamsError } from './runtime/model/prompt-cache-params-error';
+export { OutputLimitReachedError } from './runtime/model/output-limit-reached-error';
 export { createEmbeddingModel } from './runtime/model/model-factory';
 export { generateTitleFromMessage } from './runtime/memory/title-generation';
 export {
@@ -439,7 +491,16 @@ export type {
 	MemoryLifecycleStatus,
 } from './runtime/memory/memory-lifecycle';
 export { loadReplayedMessages } from './runtime/memory/memory-orchestrator';
-export { prepareObservationLogBatchCursor } from './runtime/memory/observation-log-batch';
+export { settleAbandonedToolCallsInMemory } from './runtime/memory/strip-orphaned-tool-messages';
+export {
+	observationCursorPosition,
+	prepareObservationLogBatchCursor,
+} from './runtime/memory/observation-log-batch';
+export {
+	fromObservationResumeColumns,
+	toObservationResumeColumns,
+	type ObservationResumeColumns,
+} from './runtime/memory/observation-resume-columns';
 export {
 	parseObservationLogMarkdown,
 	renderObserverTranscript,
@@ -489,6 +550,9 @@ export type {
 	RunObservationLogReflectorResult,
 } from './runtime/memory/observation-log-reflector';
 export type {
+	MemoryTaskEvent,
+	MemoryTaskInfo,
+	MemoryTaskKind,
 	ScopedMemoryTaskDescriptor,
 	ScopedMemoryTaskError,
 	ScopedMemoryTaskEvent,
@@ -504,6 +568,7 @@ export { BaseFilesystem } from './workspace';
 export { BaseSandbox } from './workspace';
 export {
 	CORE_WORKSPACE_TOOL_NAMES,
+	WORKSPACE_TOOL_NAMES,
 	createScopedWorkspace,
 	createWorkspaceTools,
 	reconcileToolResultRuns,
@@ -544,5 +609,5 @@ export type {
 
 export type { JSONObject, JSONArray, JSONValue } from './types/utils/json';
 
-export { modelConfigToId } from './utils/model';
+export { getCatalogModelId, modelConfigToId } from './utils/model';
 export { isZodSchema, zodToJsonSchema } from './utils/zod';

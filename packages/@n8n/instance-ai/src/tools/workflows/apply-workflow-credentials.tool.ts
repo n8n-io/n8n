@@ -25,7 +25,9 @@ import { ORCHESTRATION_TOOL_IDS } from '../tool-ids';
 export const applyWorkflowCredentialsInputSchema = z.object({
 	workItemId: z.string().describe('The work item ID from the build (wi_XXXXXXXX)'),
 	workflowId: z.string().describe('The workflow ID to update'),
-	credentials: z.record(z.string()).describe('Map of credentialType → credentialId to apply'),
+	credentials: z
+		.record(z.string(), z.string())
+		.describe('Map of credentialType → credentialId to apply'),
 });
 
 export function createApplyWorkflowCredentialsTool(context: OrchestrationContext) {
@@ -57,6 +59,16 @@ export function createApplyWorkflowCredentialsTool(context: OrchestrationContext
 				};
 			}
 
+			// The mocked-node map is only meaningful for the workflow this build saved.
+			if (buildOutcome.workflowId !== input.workflowId) {
+				return {
+					success: false,
+					error:
+						`Work item ${input.workItemId} belongs to workflow ${buildOutcome.workflowId ?? '(none)'}, ` +
+						`but credentials were requested for workflow ${input.workflowId}.`,
+				};
+			}
+
 			const { mockedCredentialsByNode } = buildOutcome;
 			const { workflowService } = context.domainContext;
 
@@ -80,6 +92,9 @@ export function createApplyWorkflowCredentialsTool(context: OrchestrationContext
 				for (const credType of mockedTypes) {
 					const credId = input.credentials[credType];
 					if (!credId) continue;
+					// The build leaves a mocked slot empty. A filled slot is a real
+					// binding, for example one the user set after the build.
+					if (node.credentials?.[credType]) continue;
 
 					const resolved = await resolveCredentialForApply(credType, credId, context.domainContext);
 					if (!resolved.resolved) return { success: false, error: resolved.error };
@@ -120,12 +135,15 @@ export function createApplyWorkflowCredentialsTool(context: OrchestrationContext
 					buildOutcome,
 					workflow: json,
 					availableCredentials,
-					fallbackModelConfig: context.modelId,
+					model: context.modelId,
+					utilityModel: context.domainContext.utilityModelId,
 					modelFetch: context.modelFetch,
+					onHelperUsage: context.domainContext.onHelperUsage,
 				});
 				if (patch) {
 					await context.workflowTaskService.updateBuildOutcome(input.workItemId, {
 						...patch,
+						// oxlint-disable-next-line typescript/no-deprecated -- Clear saved legacy pin data after real credentials are applied.
 						verificationPinData: undefined,
 					});
 				}

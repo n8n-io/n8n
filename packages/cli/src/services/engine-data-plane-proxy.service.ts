@@ -1,11 +1,12 @@
 import { Service } from '@n8n/di';
 import type {
+	ExecutionProgressSnapshot,
 	ExecutionSnapshot,
 	ExecutionStatus,
 	FindLatestExecutionRequest,
 	ResolveStepRequest,
 	ResolveStepResponse,
-	ResumeTargetRequest,
+	ResumeLocateRequest,
 	ResumeTargetResponse,
 	StartExecutionRequest,
 	StartExecutionResult,
@@ -18,6 +19,12 @@ import type { ExecutionIdV2 } from '@/executions/execution-id';
 
 /** The engine refused the workflow before it saved an execution for it. */
 export class EngineRejectedWorkflowError extends UserError {}
+
+export class EngineV2UnavailableError extends UserError {
+	constructor() {
+		super('Engine v2 is not available. Enable the `engine-v2` module with N8N_ENABLED_MODULES.');
+	}
+}
 
 /** The engine did not admit the run, and saved no execution for it. */
 export class EngineDidNotAdmitError extends OperationalError {}
@@ -53,6 +60,7 @@ export type ResumeOutcome<T> =
  * runs in the same process, so this stays a network-shaped contract.
  */
 export interface EngineDataPlaneProvider {
+	/** One page of the executions that match `request`. */
 	searchExecutions(request: SearchExecutionsRequest): Promise<SearchExecutionsResponse>;
 
 	/**
@@ -77,6 +85,13 @@ export interface EngineDataPlaneProvider {
 		options?: { includeSteps?: boolean },
 	): Promise<ExecutionSnapshot | undefined>;
 
+	/**
+	 * Fetches the status of the execution, and the status and the timing of
+	 * each step. It returns no graph, no workflow and no step output.
+	 * `undefined` when the data plane holds no execution under that id.
+	 */
+	getExecutionProgress(id: ExecutionIdV2): Promise<ExecutionProgressSnapshot | undefined>;
+
 	/** `undefined` when the data plane holds no execution under that id. */
 	cancelExecution(id: ExecutionIdV2): Promise<CancelExecutionOutcome | undefined>;
 
@@ -85,16 +100,19 @@ export interface EngineDataPlaneProvider {
 	 * and the one step that accepts the request, or `null` when none does. The
 	 * data plane verifies the token; this plane forwards it unread.
 	 */
-	locateResumeTarget(
-		id: ExecutionIdV2,
-		request: ResumeTargetRequest,
-	): Promise<ResumeOutcome<ResumeTargetResponse>>;
+	locateResume(request: ResumeLocateRequest): Promise<ResumeOutcome<ResumeTargetResponse>>;
 
 	/** Phase two: ends the wait of one step with the output of the node's resume method. */
 	resolveStep(
 		stepId: string,
 		request: ResolveStepRequest,
 	): Promise<ResumeOutcome<ResolveStepResponse>>;
+
+	/**
+	 * The step id that an engine v2 approval callback names, or `undefined` for
+	 * any other reference. Does not verify the callback: `locateResume` does.
+	 */
+	readApprovalCallback(reference: string): string | undefined;
 }
 
 /**
@@ -131,9 +149,7 @@ export class EngineDataPlaneProxyService implements EngineDataPlaneProvider {
 
 	async startExecution(request: StartExecutionRequest): Promise<StartExecutionResult> {
 		if (!this.provider) {
-			throw new UserError(
-				'Engine v2 is not available. Enable the `engine-v2` module with N8N_ENABLED_MODULES.',
-			);
+			throw new EngineV2UnavailableError();
 		}
 
 		return await this.provider.startExecution(request);
@@ -149,6 +165,13 @@ export class EngineDataPlaneProxyService implements EngineDataPlaneProvider {
 		return await this.provider.getExecution(id, options);
 	}
 
+	/** As `getExecution`: no provider, no v2 execution to report on. */
+	async getExecutionProgress(id: ExecutionIdV2): Promise<ExecutionProgressSnapshot | undefined> {
+		if (!this.provider) return undefined;
+
+		return await this.provider.getExecutionProgress(id);
+	}
+
 	/** As `getExecution`: no provider, no v2 execution to cancel. */
 	async cancelExecution(id: ExecutionIdV2): Promise<CancelExecutionOutcome | undefined> {
 		if (!this.provider) return undefined;
@@ -157,13 +180,10 @@ export class EngineDataPlaneProxyService implements EngineDataPlaneProvider {
 	}
 
 	/** As `getExecution`: no provider, no v2 execution that could wait. */
-	async locateResumeTarget(
-		id: ExecutionIdV2,
-		request: ResumeTargetRequest,
-	): Promise<ResumeOutcome<ResumeTargetResponse>> {
+	async locateResume(request: ResumeLocateRequest): Promise<ResumeOutcome<ResumeTargetResponse>> {
 		if (!this.provider) return { ok: false, status: 404, error: 'not_found' };
 
-		return await this.provider.locateResumeTarget(id, request);
+		return await this.provider.locateResume(request);
 	}
 
 	/** As `getExecution`: no provider, no v2 execution that could wait. */
@@ -174,5 +194,10 @@ export class EngineDataPlaneProxyService implements EngineDataPlaneProvider {
 		if (!this.provider) return { ok: false, status: 404, error: 'not_found' };
 
 		return await this.provider.resolveStep(stepId, request);
+	}
+
+	/** No provider, no engine v2 callback. */
+	readApprovalCallback(reference: string): string | undefined {
+		return this.provider?.readApprovalCallback(reference);
 	}
 }

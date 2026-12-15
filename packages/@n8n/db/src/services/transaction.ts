@@ -1,13 +1,12 @@
 import type { EnforcementPoint, PolicyCleared } from '@n8n/decorators';
-import type { SecurityContext } from '@n8n/permissions';
+import type { Principal, SecurityContext } from '@n8n/permissions';
 
 /**
  * Transaction ports — the TypeORM-agnostic surface business logic depends on.
  *
  * No `@n8n/typeorm` import lives here on purpose: services thread these types around
  * without ever naming a driver type. The concrete driver handle is owned by the adapter
- * (`typeorm-transaction.ts`) and unwrapped only inside the repository layer
- * (`BaseRepository`).
+ * (`typeorm-transaction.ts`) and unwrapped only inside `@n8n/db`, by `entityManagerOf`.
  */
 
 export type IsolationLevel =
@@ -51,6 +50,11 @@ export interface OperationContext {
 	readonly trx?: Transaction;
 	readonly policyCleared?: PolicyCleared<EnforcementPoint>;
 	readonly security?: SecurityContext; // owner: the authentication edge
+	/**
+	 * The person who asked, when a run knows them. Not the authority of the run:
+	 * `security` is. Set by the agent runtime. Never use it for an access decision.
+	 */
+	readonly requester?: Principal; // owner: the agent runtime
 }
 
 export interface RunOptions {

@@ -8,10 +8,18 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
-import { CredentialsRepository, WorkflowRepository, type Project, type User } from '@n8n/db';
+import {
+	CredentialsRepository,
+	FolderRepository,
+	ProjectRepository,
+	WorkflowRepository,
+	type Project,
+	type User,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { ApiKeyScope } from '@n8n/permissions';
 import { InstanceSettings } from 'n8n-core';
+import { onTestFinished } from 'vitest';
 
 import { CredentialTypes } from '@/credential-types';
 import { CredentialsService } from '@/credentials/credentials.service';
@@ -20,11 +28,13 @@ import {
 	credentialRequirementsFromWorkflows,
 	githubCredentialPayload,
 	serializedCredential,
+	serializedFolder,
 	serializedProject,
 	serializedWorkflow,
 	serializedWorkflowWithCredential,
 	WIRE_VERSION_ID,
 } from '@/modules/n8n-packages/__tests__/fixtures/package-fixtures';
+import { PromotionSettingsService } from '@/modules/promotions.ee/promotion-settings.service';
 import { Telemetry } from '@/telemetry';
 import { WorkflowPublicationNotifier } from '@/workflows/publication/workflow-publication-notifier';
 
@@ -341,6 +351,31 @@ describe('POST /n8n-packages/import-selection', () => {
 		expect(emitSpy).not.toHaveBeenCalledWith('n8n-package-import-failed', expect.any(Object));
 	});
 
+	it.each([false, true])(
+		'checks workflow import access for a removal-only selection (granted: %s)',
+		async (granted) => {
+			const scopes: ApiKeyScope[] = ['skill:import', 'workflow:delete', 'project:update'];
+			if (granted) scopes.push('workflow:import');
+			const scopedOwner = await createOwnerWithApiKey({ scopes });
+			const project = await createTeamProject('P1', scopedOwner);
+			const workflow = await createWorkflow({ name: 'Selected workflow' }, project);
+			const tarBuffer = await buildProjectPackage(project.id);
+
+			const response = await testServer
+				.publicApiAgentFor(scopedOwner)
+				.post('/n8n-packages/import-selection')
+				.field('selectedProjectId', project.id)
+				.field('selectedWorkflowIds', JSON.stringify([]))
+				.field('deletedWorkflowIds', JSON.stringify([workflow.id]))
+				.attach('package', tarBuffer, 'import.n8np');
+
+			expect(response.statusCode).toBe(granted ? 200 : 403);
+			expect(await Container.get(WorkflowRepository).findOneBy({ id: workflow.id })).toMatchObject({
+				isArchived: granted,
+			});
+		},
+	);
+
 	it('rejects a non-multipart Content-Type', async () => {
 		const response = await authOwnerAgent
 			.post('/n8n-packages/import-selection')
@@ -495,7 +530,7 @@ describe('POST /n8n-packages/import-selection', () => {
 });
 
 describe('POST /n8n-packages/import-selection publishing and API key publish scopes', () => {
-	const selectionScopes: ApiKeyScope[] = ['project:create', 'project:update', 'workflow:import'];
+	const selectionScopes: ApiKeyScope[] = ['workflow:import'];
 	const scheduleTriggerNodes = [
 		{
 			id: 'schedule-trigger',
@@ -617,5 +652,133 @@ describe('POST /n8n-packages/import-selection publishing and API key publish sco
 		expect(await storedWorkflows()).toEqual([
 			expect.objectContaining({ id: target.id, activeVersionId: null }),
 		]);
+	});
+});
+
+describe('POST /n8n-packages/import-selection project and folder scopes', () => {
+	async function importSelectionWithScopes(
+		scopes: ApiKeyScope[],
+		projectId: string,
+		workflowId: string,
+		packageBuffer: Buffer,
+	) {
+		const user = await createOwnerWithApiKey({ scopes });
+		return await testServer
+			.publicApiAgentFor(user)
+			.post('/n8n-packages/import-selection')
+			.field('selectedProjectId', projectId)
+			.field('selectedWorkflowIds', JSON.stringify([workflowId]))
+			.attach('package', packageBuffer, 'import.n8np');
+	}
+
+	it('requires project:create only when the selected project does not exist', async () => {
+		const packageBuffer = await buildProjectPackage('NEW');
+
+		const denied = await importSelectionWithScopes(
+			['workflow:import'],
+			'NEW',
+			'WFA',
+			packageBuffer,
+		);
+		expect(denied.statusCode).toBe(403);
+		expect(await Container.get(ProjectRepository).findOneBy({ id: 'NEW' })).toBeNull();
+		expect(await Container.get(WorkflowRepository).count()).toBe(0);
+
+		const allowed = await importSelectionWithScopes(
+			['workflow:import', 'project:create'],
+			'NEW',
+			'WFA',
+			packageBuffer,
+		);
+		expect(allowed.statusCode, JSON.stringify(allowed.body)).toBe(200);
+		expect(await Container.get(ProjectRepository).findOneBy({ id: 'NEW' })).not.toBeNull();
+	});
+
+	it('still refuses a user who may not update the existing project', async () => {
+		// The editor may apply into the project. That must not let a package import update it.
+		const settings = Container.get(PromotionSettingsService);
+		onTestFinished(async () => {
+			await settings.update(owner, { whoCanApply: 'instanceAdmins' });
+		});
+		await settings.update(owner, { whoCanApply: 'projectAdminsAndEditors' });
+		const project = await createTeamProject('Target', owner);
+		const editor = await createMemberWithApiKey({ scopes: ['workflow:import'] });
+		await linkUserToProject(editor, project, 'project:editor');
+		const packageBuffer = await buildProjectPackage(project.id);
+
+		const response = await testServer
+			.publicApiAgentFor(editor)
+			.post('/n8n-packages/import-selection')
+			.field('selectedProjectId', project.id)
+			.field('selectedWorkflowIds', JSON.stringify(['WFA']))
+			.attach('package', packageBuffer, 'import.n8np');
+
+		expect(response.statusCode).toBe(403);
+		expect(response.body.message).toBe(
+			'You do not have permission to update the existing project "P1".',
+		);
+		expect(await Container.get(WorkflowRepository).count()).toBe(0);
+	});
+
+	it('requires folder:create only when the selection creates a folder', async () => {
+		const project = await createTeamProject('Target', owner);
+		const packageBuffer = await buildEntityPackageBuffer({
+			sourceId: 'http-selection-source',
+			projects: [
+				{ target: 'projects/p1', project: serializedProject({ id: project.id, name: 'P1' }) },
+			],
+			folders: [
+				{ target: 'projects/p1/folders/ops', folder: serializedFolder({ id: 'OPS', name: 'ops' }) },
+			],
+			workflows: [
+				{
+					target: 'projects/p1/workflows/wfa',
+					workflow: serializedWorkflow({ id: 'WFA', name: 'wfa' }),
+				},
+				{
+					target: 'projects/p1/folders/ops/workflows/wfb',
+					workflow: serializedWorkflow({ id: 'WFB', name: 'wfb' }),
+				},
+			],
+		});
+		const folders = Container.get(FolderRepository);
+		const workflows = Container.get(WorkflowRepository);
+
+		const rootWorkflow = await importSelectionWithScopes(
+			['workflow:import'],
+			project.id,
+			'WFA',
+			packageBuffer,
+		);
+		expect(rootWorkflow.statusCode, JSON.stringify(rootWorkflow.body)).toBe(200);
+		expect(await folders.count()).toBe(0);
+
+		const denied = await importSelectionWithScopes(
+			['workflow:import'],
+			project.id,
+			'WFB',
+			packageBuffer,
+		);
+		expect(denied.statusCode).toBe(403);
+		expect(await folders.count()).toBe(0);
+		expect(await workflows.findOneBy({ id: 'WFB' })).toBeNull();
+
+		const allowed = await importSelectionWithScopes(
+			['workflow:import', 'folder:create'],
+			project.id,
+			'WFB',
+			packageBuffer,
+		);
+		expect(allowed.statusCode, JSON.stringify(allowed.body)).toBe(200);
+		expect(await folders.findOneBy({ id: 'OPS' })).not.toBeNull();
+
+		// The folder exists now, so a new version of WFB needs no folder scope.
+		const reimport = await importSelectionWithScopes(
+			['workflow:import'],
+			project.id,
+			'WFB',
+			packageBuffer,
+		);
+		expect(reimport.statusCode, JSON.stringify(reimport.body)).toBe(200);
 	});
 });

@@ -1,4 +1,13 @@
 {
+	"workflowForm.choose": "Choose…",
+	"workflowForm.connectionFailed": "This chat app couldn't open the form.",
+	"workflowForm.failed": "The workflow failed.",
+	"workflowForm.loading": "Loading form",
+	"workflowForm.message": "I submitted the \"{title}\" form. Result: {result}",
+	"workflowForm.send": "Send",
+	"workflowForm.sending": "Sending…",
+	"workflowForm.sent": "Sent",
+	"workflowForm.sentDetail": "The workflow ran.",
 	"workflowPreview.ariaLabel.creating": "Creating workflow",
 	"workflowPreview.ariaLabel.preview": "Workflow preview",
 	"workflowPreview.ariaLabel.ready": "Workflow ready to open",

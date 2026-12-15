@@ -1,7 +1,15 @@
 import type { EpisodicScopeDecision, JSONObject, SerializableAgentState } from '@n8n/agents';
-import type { AgentMessageAuthor, AgentMessageIntegrationOrigin } from '@n8n/api-types';
+import type {
+	AgentBackgroundJobSignal,
+	AgentChatMode,
+	AgentMessageAuthor,
+	AgentMessageIntegrationOrigin,
+} from '@n8n/api-types';
 import type { Author } from 'chat';
-import type { BridgeExecutionContext } from '../integrations/agent-chat-integration';
+import type {
+	BridgeExecutionContext,
+	VerifiedSender,
+} from '../integrations/agent-chat-integration';
 
 import type {
 	IntegrationMessageContext,
@@ -30,8 +38,14 @@ export interface QueuedUserChatMessage extends QueuedMessageInput {
 	 * `origin.hidden`, stays out of the transcript and the pending list.
 	 */
 	hidden?: boolean;
+	/** The ended jobs that a hidden turn reports. The chat shows them as a step. */
+	backgroundJobSignal?: AgentBackgroundJobSignal;
 	/** Set only by the Stop service. This turn cannot accept steering. */
 	stopReportId?: string;
+	/** Preview chat only: `test` asks for a test run. Absent means live. */
+	mode?: AgentChatMode;
+	/** Preview only: the first turn of a schedule test. The new session is marked as a test of this task. */
+	taskId?: string;
 }
 
 /**
@@ -52,11 +66,28 @@ export interface QueuedIntegrationMessage extends QueuedMessageInput {
 	/** The channel's episodic ownership for this turn. Absent on work queued before channels resolved it: that work has no episodic memory. */
 	episodicScope?: EpisodicScopeDecision;
 	sender: Author;
+	/**
+	 * The sender identity for the access check when the queued turn runs.
+	 * `null`: the event had no individual user as its sender.
+	 */
+	verifiedSender?: VerifiedSender | null;
 	messageContext: IntegrationMessageContext;
 	contextConversation: SessionBinding;
 	forceBuffered?: boolean;
 	slackThreadContext?: BridgeExecutionContext['slackThreadContext'];
 }
+
+/**
+ * The sender identity for the access check before a queued integration turn
+ * runs. Turns queued without `verifiedSender` (older queue items) fall back to
+ * the adapter user ID only, never to a name.
+ */
+export const queuedAccessSender = (
+	payload: Pick<QueuedIntegrationMessage, 'sender' | 'verifiedSender'>,
+): VerifiedSender | undefined =>
+	payload.verifiedSender === undefined
+		? { userId: payload.sender.userId }
+		: (payload.verifiedSender ?? undefined);
 
 export type AgentQueuedMessage = QueuedUserChatMessage | QueuedIntegrationMessage;
 
@@ -67,6 +98,9 @@ export type AgentQueueDispatch =
 			kind: QueuedUserChatMessage['kind'];
 			options?: Record<string, unknown>;
 			stopReportId?: string;
+			/** Kept with the dispatch: losing it would run a requested test run live. */
+			mode?: QueuedUserChatMessage['mode'];
+			backgroundJobSignal?: QueuedUserChatMessage['backgroundJobSignal'];
 	  }
 	| (Omit<
 			QueuedIntegrationMessage,

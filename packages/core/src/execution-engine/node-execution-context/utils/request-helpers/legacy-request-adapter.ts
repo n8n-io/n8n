@@ -10,6 +10,9 @@ import type {
 	Workflow,
 } from 'n8n-workflow';
 
+import { answerWithRequestGuard } from './request-guard';
+import { addTraceHeaders } from './trace-headers';
+
 /**
  * @deprecated This is only used by legacy request helpers, that are also deprecated
  */
@@ -22,6 +25,15 @@ export async function proxyRequestToAxios(
 ): Promise<any> {
 	const configObject: IRequestOptions =
 		typeof uriOrObject === 'string' ? { uri: uriOrObject, ...options } : (uriOrObject ?? {});
+
+	if (additionalData && node) addTraceHeaders(configObject, additionalData, node);
+
+	// The guard of an agent test chat answers the request, or leaves it to the network.
+	const guarded = await answerWithRequestGuard(additionalData, node, {
+		library: 'legacy',
+		options: configObject,
+	});
+	if (guarded) return guarded.value;
 
 	const client = Container.get(OutboundHttp).requests();
 

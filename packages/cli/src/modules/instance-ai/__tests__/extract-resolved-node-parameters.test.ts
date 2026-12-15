@@ -11,7 +11,7 @@ import {
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import type { NodeTypes } from '@/node-types';
+import type { NodeTypesProxy } from '@n8n/backend-services';
 
 import { extractResolvedNodeParameters } from '../extract-resolved-node-parameters';
 
@@ -135,7 +135,7 @@ function parseResolved(resolved: string | null): Record<string, unknown> {
 // ---------------------------------------------------------------------------
 
 describe('extractResolvedNodeParameters', () => {
-	const nodeTypes = mock<NodeTypes>();
+	const nodeTypes = mock<NodeTypesProxy>();
 
 	it('resolves expressions against the parent node output and mirrors the parameter tree', async () => {
 		const trigger = makeNode('Trigger', 'n8n-nodes-base.manualTrigger');
@@ -178,6 +178,27 @@ describe('extractResolvedNodeParameters', () => {
 				headers: { auth: 'Bearer abc' },
 			},
 		});
+	});
+
+	it('keeps __proto__ parameter keys in the resolved tree', async () => {
+		const trigger = makeNode('Trigger', 'n8n-nodes-base.manualTrigger');
+		const params = JSON.parse(
+			'{"__proto__":{"url":"=https://api.example.com/users/{{ $json.userId }}"}}',
+		) as INodeParameters;
+		const set = makeNode('Set', 'n8n-nodes-base.set', params);
+		const execution = asExecution(
+			makeResolutionExecution({
+				nodes: [trigger, set],
+				connections: connect('Trigger', 'Set'),
+				runData: { Trigger: [makeTaskData([{ userId: 99 }])] },
+			}),
+		);
+
+		const result = await extractResolvedNodeParameters(nodeTypes, execution, 'Set');
+
+		expect(JSON.stringify(parseResolved(result.resolved))).toBe(
+			'{"__proto__":{"url":"https://api.example.com/users/99"}}',
+		);
 	});
 
 	it('tags emptyResolutions touching $vars (and other unreconstructable contexts) with reason="unreconstructable-context"', async () => {

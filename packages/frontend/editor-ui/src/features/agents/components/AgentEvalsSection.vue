@@ -8,7 +8,8 @@
  */
 import { computed, onMounted, ref, watch } from 'vue';
 import type { AgentEvalDraftCase } from '@n8n/api-types';
-import { N8nButton, N8nCallout, N8nIcon, N8nLoading, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 
@@ -288,7 +289,7 @@ watch(() => props.agentId, load);
 				size="large"
 				type="button"
 				icon="sparkles"
-				:disabled="disabled"
+				:disabled="disabled || agentUnsaved"
 				:loading="generating"
 				data-testid="agent-evals-generate-button"
 				@click="emit('generate')"

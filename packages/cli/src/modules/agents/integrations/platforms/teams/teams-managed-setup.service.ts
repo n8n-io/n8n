@@ -34,10 +34,10 @@ const DEFAULT_MANAGER_CREDENTIAL_NAME = 'Microsoft organization';
  * changed still holds a valid token, so it is reported as needing a reconnect
  * rather than being hidden -- the user keeps the credential and re-consents.
  *
- * Every entry must be one the credential actually asks for. A scope listed
- * here and not requested at sign-in can never be granted, so the reconnect it
- * demands would never clear and the setup would stay locked for everyone.
- * `teams-manager-token.service.test.ts` holds the three lists to each other.
+ * Every entry must be on the app registration, which the sign-in asks for
+ * through `.default`, and among the scopes the refresh asks for. A scope that
+ * is never granted keeps the reconnect from clearing, and the setup stays
+ * locked for everyone.
  */
 export const REQUIRED_MANAGER_SCOPES = [
 	'https://graph.microsoft.com/Application.ReadWrite.All',
@@ -121,14 +121,12 @@ export class TeamsManagedSetupService {
 	 * One prompt that approves everything n8n needs, across both Microsoft Graph
 	 * and Azure management.
 	 *
-	 * `/.default` asks for every permission on the app registration rather than a
-	 * list, which is what makes it span both APIs — a sign-in cannot, because a
-	 * code is redeemed for one resource at a time. An administrator does this once
-	 * per organisation and nobody sees a consent screen afterwards.
+	 * The sign-in asks for `/.default` too, but Entra prompts for it only on the
+	 * first consent. This prompt always asks, so it also approves what an earlier
+	 * Graph-only consent left out. An administrator does this once per
+	 * organization.
 	 *
-	 * The link serves a new sign-in, so it names the default app, like the sign-in does. The
-	 * setup shows it only while the sign-in is missing or must be redone. A connected
-	 * credential keeps the app that it stores.
+	 * It names the default app, not the one a connected sign-in may be bound to.
 	 */
 	async adminConsentUrl(): Promise<string | null> {
 		const overwrite = this.credentialsOverwrites.getOverwrites(TEAMS_MANAGER_CREDENTIAL_TYPE);

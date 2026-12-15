@@ -9,11 +9,11 @@ import {
 } from './memory-lifecycle';
 import { normalizeObservationLogReflection } from './observation-log-reflector';
 import { observationCursorsMatch, prepareObservationLogBatchCursor } from './observation-log-batch';
-import type { RuntimeSkillState, RuntimeSkillStateStore } from '../../skills/types';
 import type {
 	BuiltEpisodicMemoryCaptureStore,
 	BuiltEpisodicMemoryStore,
 	BuiltMemory,
+	MemoryClock,
 	EpisodicMemoryCaptureCandidate,
 	EpisodicMemoryEntry,
 	EpisodicMemoryEntrySource,
@@ -32,7 +32,7 @@ import type {
 	Thread,
 } from '../../types';
 import type { AgentDbMessage } from '../../types/sdk/message';
-import type { ObservationCursor } from '../../types/sdk/observation';
+import type { ObservationCursor, ObservationResumeState } from '../../types/sdk/observation';
 import type {
 	BuiltObservationLogStore,
 	BuiltObservationLogTaskLockStore,
@@ -94,23 +94,12 @@ export class InMemoryMemory
 	private threads = new Map<string, Thread>();
 
 	private messagesByThread = new Map<string, StoredMessage[]>();
-	private skillsByThread = new Map<string, Map<string, RuntimeSkillState>>();
-
-	readonly skillState: RuntimeSkillStateStore = {
-		load: async ({ threadId, resourceId, agentName }) =>
-			structuredClone(
-				this.skillsByThread.get(threadId)?.get(JSON.stringify([resourceId, agentName])),
-			),
-		save: async ({ threadId, resourceId, agentName }, state) => {
-			const states = this.skillsByThread.get(threadId) ?? new Map<string, RuntimeSkillState>();
-			states.set(JSON.stringify([resourceId, agentName]), structuredClone(state));
-			this.skillsByThread.set(threadId, states);
-		},
-	};
 
 	private observationLogByScope = new Map<string, ObservationLogEntry[]>();
 
 	private cursorsByScope = new Map<string, ObservationCursor>();
+
+	private resumeStateByScope = new Map<string, ObservationResumeState>();
 
 	private locksByScope = new Map<string, ObservationLogTaskLockHandle>();
 
@@ -121,6 +110,13 @@ export class InMemoryMemory
 	private episodicMemoryCaptureCandidates: EpisodicMemoryCaptureCandidate[] = [];
 
 	private episodicMemoryLocksByResource = new Map<string, EpisodicMemoryTaskLockHandle>();
+
+	private readonly now: MemoryClock;
+
+	/** `clock` dates what the store writes and is "now" for its locks. Default: the real clock. */
+	constructor(options: { clock?: MemoryClock } = {}) {
+		this.now = options.clock ?? (() => new Date());
+	}
 
 	readonly episodic: BuiltEpisodicMemoryCaptureStore['episodic'] = {
 		getEntriesByContentHashes: async (scope, contentHashes) => {
@@ -169,7 +165,7 @@ export class InMemoryMemory
 	// eslint-disable-next-line @typescript-eslint/require-await
 	async saveThread(thread: Omit<Thread, 'createdAt' | 'updatedAt'>): Promise<Thread> {
 		const existing = this.threads.get(thread.id);
-		const now = new Date();
+		const now = this.now();
 		const saved: Thread = {
 			...thread,
 			title: thread.title ?? existing?.title,
@@ -184,10 +180,10 @@ export class InMemoryMemory
 	// eslint-disable-next-line @typescript-eslint/require-await
 	async deleteThread(threadId: string): Promise<void> {
 		this.threads.delete(threadId);
-		this.skillsByThread.delete(threadId);
 		this.messagesByThread.delete(threadId);
 		this.observationLogByScope.delete(threadId);
 		this.cursorsByScope.delete(threadId);
+		this.resumeStateByScope.delete(threadId);
 		this.locksByScope.delete(threadId);
 		const affectedEntryIds = uniqueStrings(
 			this.episodicMemorySources
@@ -209,7 +205,7 @@ export class InMemoryMemory
 					affectedEntryIds.includes(memoryEntry.id) && !entriesWithSources.has(memoryEntry.id);
 				if (hasLostLastSource) {
 					markLifecycleDropped(memoryEntry);
-					memoryEntry.updatedAt = new Date();
+					memoryEntry.updatedAt = this.now();
 				}
 			}
 		}
@@ -286,7 +282,7 @@ export class InMemoryMemory
 		for (const candidate of this.episodicMemoryCaptureCandidates) {
 			if (candidate.sourceMessageId && idSet.has(candidate.sourceMessageId)) {
 				candidate.sourceMessageId = null;
-				candidate.updatedAt = new Date();
+				candidate.updatedAt = this.now();
 			}
 		}
 	}
@@ -330,7 +326,7 @@ export class InMemoryMemory
 	): Promise<ObservationLogEntry[]> {
 		const prepared = await Promise.all(
 			rows.map(async (row) => {
-				const createdAt = row.createdAt ?? new Date();
+				const createdAt = row.createdAt ?? this.now();
 				return {
 					observationScopeId: row.observationScopeId,
 					marker: row.marker,
@@ -484,6 +480,18 @@ export class InMemoryMemory
 		this.cursorsByScope.set(cursor.observationScopeId, cloneCursor(cursor));
 	}
 
+	// eslint-disable-next-line @typescript-eslint/require-await
+	async getResumeState(observationScopeId: string): Promise<ObservationResumeState | null> {
+		const state = this.resumeStateByScope.get(observationScopeId);
+		return state ? structuredClone(state) : null;
+	}
+
+	// eslint-disable-next-line @typescript-eslint/require-await
+	async saveResumeState(state: ObservationResumeState): Promise<void> {
+		if (!this.cursorsByScope.has(state.observationScopeId)) return;
+		this.resumeStateByScope.set(state.observationScopeId, structuredClone(state));
+	}
+
 	async acquireObservationLogTaskLock(
 		observationScopeId: string,
 		taskKind: ObservationLogTaskKind,
@@ -502,7 +510,7 @@ export class InMemoryMemory
 	): Promise<ObservationLogTaskLockHandle | null> {
 		const key = observationScopeId;
 		const existing = this.locksByScope.get(key);
-		const now = Date.now();
+		const now = this.now().getTime();
 		if (existing && existing.holderId !== opts.holderId && existing.heldUntil.getTime() > now) {
 			return null;
 		}
@@ -540,7 +548,7 @@ export class InMemoryMemory
 		);
 		if (existing) return cloneEpisodicMemoryCaptureCandidate(existing);
 
-		const now = new Date();
+		const now = this.now();
 		const { episodic: _episodic, ...candidateData } = candidate;
 		const row: EpisodicMemoryCaptureCandidate = {
 			...candidateData,
@@ -576,7 +584,7 @@ export class InMemoryMemory
 		for (const candidate of this.episodicMemoryCaptureCandidates) {
 			if (!idSet.has(candidate.id) || candidate.status !== 'pending') continue;
 			candidate.status = 'completed';
-			candidate.updatedAt = new Date();
+			candidate.updatedAt = this.now();
 		}
 	}
 
@@ -590,7 +598,7 @@ export class InMemoryMemory
 			if (!idSet.has(candidate.id) || candidate.status !== 'pending') continue;
 			candidate.attemptCount += 1;
 			if (candidate.attemptCount >= maxAttempts) candidate.status = 'failed';
-			candidate.updatedAt = new Date();
+			candidate.updatedAt = this.now();
 		}
 	}
 
@@ -598,7 +606,7 @@ export class InMemoryMemory
 	private async saveEpisodicMemoryEntries(
 		entries: NewEpisodicMemoryEntry[],
 	): Promise<EpisodicMemoryEntry[]> {
-		const now = new Date();
+		const now = this.now();
 		const saved: EpisodicMemoryEntry[] = [];
 		for (const entry of entries) {
 			const contentHash = entry.contentHash ?? hashEpisodicMemoryContent(entry.content);
@@ -656,7 +664,7 @@ export class InMemoryMemory
 				...provenance,
 				threadId: source.threadId,
 				evidenceText: source.evidenceText,
-				createdAt: source.createdAt ?? new Date(),
+				createdAt: source.createdAt ?? this.now(),
 			};
 			this.episodicMemorySources.push(row);
 			saved.push(cloneEpisodicMemorySource(row));
@@ -732,7 +740,7 @@ export class InMemoryMemory
 			sources.map((source) => ({ ...source, memoryEntryId: entry.id })),
 		);
 		entry.lastSeenAt = lastSeenAt;
-		entry.updatedAt = new Date();
+		entry.updatedAt = this.now();
 		return cloneEpisodicMemoryEntry(entry);
 	}
 
@@ -742,7 +750,7 @@ export class InMemoryMemory
 		for (const entry of this.episodicMemory) {
 			if (!idSet.has(entry.id) || entry.id === supersededBy) continue;
 			markLifecycleSuperseded(entry, supersededBy);
-			entry.updatedAt = new Date();
+			entry.updatedAt = this.now();
 		}
 	}
 
@@ -777,7 +785,7 @@ export class InMemoryMemory
 		for (const entry of this.episodicMemory) {
 			if (!normalized.drop.includes(entry.id)) continue;
 			markLifecycleDropped(entry);
-			entry.updatedAt = new Date();
+			entry.updatedAt = this.now();
 		}
 
 		const inserted: EpisodicMemoryEntry[] = [];
@@ -814,7 +822,7 @@ export class InMemoryMemory
 						memoryEntryId: replacementId,
 						threadId: source.threadId,
 						evidenceText: source.evidenceText,
-						createdAt: merge.entry.createdAt ?? new Date(),
+						createdAt: merge.entry.createdAt ?? this.now(),
 						...provenance,
 					},
 				];
@@ -832,7 +840,7 @@ export class InMemoryMemory
 		opts: { ttlMs: number; holderId: string },
 	): Promise<EpisodicMemoryTaskLockHandle | null> {
 		const existing = this.episodicMemoryLocksByResource.get(resourceId);
-		const now = Date.now();
+		const now = this.now().getTime();
 		if (existing && existing.holderId !== opts.holderId && existing.heldUntil.getTime() > now) {
 			return null;
 		}

@@ -59,6 +59,23 @@ export class CredentialAccessRepository extends BaseRepository<SharedCredentials
 		});
 	}
 
+	async findProjectCredentialsByIds(
+		credentialIds: string[],
+		includeSharedProject: boolean,
+		ctx: OperationContext = {},
+	): Promise<CredentialsEntity[]> {
+		const credentials: CredentialsEntity[] = [];
+		const manager = this.managerFor(ctx);
+		for (const chunk of chunkIds(credentialIds)) {
+			const rows = await manager.find(CredentialsEntity, {
+				where: { id: In(chunk), usageScope: 'project' },
+				relations: includeSharedProject ? { shared: { project: true } } : undefined,
+			});
+			credentials.push(...rows);
+		}
+		return credentials;
+	}
+
 	async findInstanceCredentialById(
 		credentialId: string,
 		ctx: OperationContext = {},
@@ -180,6 +197,34 @@ export class CredentialAccessRepository extends BaseRepository<SharedCredentials
 		return result;
 	}
 
+	/**
+	 * The ids among `credentialIds` that are shared with any team project
+	 * through one of `credentialRoles`. Answers the access question for a user
+	 * who is an implicit member of every team project.
+	 */
+	async findTeamProjectCredentialIds(
+		credentialIds: string[],
+		credentialRoles: string[],
+		ctx: OperationContext = {},
+	): Promise<Set<string>> {
+		const result = new Set<string>();
+		if (credentialRoles.length === 0) return result;
+		const manager = this.managerFor(ctx);
+		for (const chunk of chunkIds(credentialIds)) {
+			const rows = await manager.find(SharedCredentials, {
+				select: { credentialsId: true },
+				where: {
+					credentialsId: In(chunk),
+					credentials: { usageScope: 'project' },
+					role: In(credentialRoles),
+					project: { type: 'team' },
+				},
+			});
+			for (const row of rows) result.add(row.credentialsId);
+		}
+		return result;
+	}
+
 	async findGlobalProjectCredentialIds(
 		credentialIds: string[],
 		resolvableOnly: boolean,
@@ -206,23 +251,32 @@ export class CredentialAccessRepository extends BaseRepository<SharedCredentials
 		credentialIds: string[],
 		ctx: OperationContext = {},
 	): Promise<string[]> {
-		if (credentialIds.length === 0) return [];
-		const rows = await this.managerFor(ctx).find(CredentialsEntity, {
-			select: { id: true },
-			where: { id: In(credentialIds) },
-		});
-		return rows.map((row) => row.id);
+		const ids: string[] = [];
+		const manager = this.managerFor(ctx);
+		for (const chunk of chunkIds([...new Set(credentialIds)])) {
+			const rows = await manager.find(CredentialsEntity, {
+				select: { id: true },
+				where: { id: In(chunk) },
+			});
+			ids.push(...rows.map((row) => row.id));
+		}
+		return ids;
 	}
 
 	async findCredentialNames(
 		credentialIds: string[],
 		ctx: OperationContext = {},
 	): Promise<Array<Pick<CredentialsEntity, 'id' | 'name'>>> {
-		if (credentialIds.length === 0) return [];
-		return await this.managerFor(ctx).find(CredentialsEntity, {
-			select: { id: true, name: true },
-			where: { id: In(credentialIds) },
-		});
+		const credentials: Array<Pick<CredentialsEntity, 'id' | 'name'>> = [];
+		const manager = this.managerFor(ctx);
+		for (const chunk of chunkIds([...new Set(credentialIds)])) {
+			const rows = await manager.find(CredentialsEntity, {
+				select: { id: true, name: true },
+				where: { id: In(chunk) },
+			});
+			credentials.push(...rows);
+		}
+		return credentials;
 	}
 
 	async findOwnerProjectsByCredentialIds(

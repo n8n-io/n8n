@@ -80,6 +80,24 @@ describe('useAppBindings', () => {
 		);
 	});
 
+	it('applies binding loads in the order they started', async () => {
+		let resolveFirst: (value: AppBindingsResponse) => void = () => {};
+		vi.mocked(getAppBindings)
+			.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)))
+			.mockResolvedValueOnce(response('v2', []));
+		renderComposable();
+
+		const first = bindings.load();
+		const second = bindings.load();
+		resolveFirst({
+			...response('v1', []),
+			warnings: [{ key: 'submit', code: 'resource_unpublished', message: '' }],
+		});
+		await Promise.all([first, second]);
+
+		expect(bindings.warningsByKey.value.size).toBe(0);
+	});
+
 	it('shows an error and reloads the bindings when the draft changed', async () => {
 		vi.mocked(setAppBindings).mockRejectedValue(
 			new ResponseError('The app draft changed.', { httpStatusCode: 409 }),

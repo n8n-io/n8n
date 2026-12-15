@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineComponent, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue';
 import {
+	N8nSpinner,
 	N8nDialog,
 	N8nDialogBody,
 	N8nIcon,
@@ -13,6 +14,7 @@ import type { DialogSize, TabOptions } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { useDebounceFn } from '@vueuse/core';
 import { partitionLast } from '@n8n/utils/sort/partition-last';
+import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@/app/constants/durations';
 import ToolRow from './ToolRow.vue';
@@ -47,6 +49,11 @@ const props = withDefaults(
 		hideEmptyCategories?: boolean;
 		/** The rows have no leading icon, so the create row drops its icon slot to match. */
 		iconlessRows?: boolean;
+		/**
+		 * Keep "All" in the order of `items`. Without it, connected rows move to the top, so a row
+		 * that the user adds leaves its place and the list looks unchanged.
+		 */
+		keepItemOrder?: boolean;
 		title?: string;
 		searchPlaceholder?: string;
 		detailItem?: ToolConnectionItem | null;
@@ -90,6 +97,7 @@ const props = withDefaults(
 		persistentScrollbar: false,
 		hideEmptyCategories: false,
 		iconlessRows: false,
+		keepItemOrder: false,
 	},
 );
 
@@ -198,12 +206,7 @@ const hasActiveSearch = computed(() => normalizedSearchQuery.value.length > 0);
 const isGroupedSearch = computed(() => props.groupSearchResults && hasActiveSearch.value);
 
 function matchesQuery(item: ToolConnectionItem): boolean {
-	if (!normalizedSearchQuery.value) return true;
-	const query = normalizedSearchQuery.value.toLowerCase();
-	return (
-		item.title.toLowerCase().includes(query) ||
-		(item.description ?? '').toLowerCase().includes(query)
-	);
+	return matchesAllTerms(normalizedSearchQuery.value, [item.title, item.description]);
 }
 
 const hasConnectedTab = computed(() => props.categories.includes('connected'));
@@ -226,9 +229,39 @@ function isRestrictedItem(item: ToolConnectionItem): boolean {
 	return item.kind === 'node' && item.restriction !== undefined;
 }
 
+/** Node types that also have a row in the Gateway credits tab. */
+const gatewayNodeTypeNames = computed(
+	() =>
+		new Set(
+			props.items.flatMap((item) =>
+				item.kind === 'node' && categoryOf(item) === 'n8n-connect' ? [item.nodeTypeName] : [],
+			),
+		),
+);
+
+/**
+ * A gateway-eligible node has a second, plain row for users who bring their own
+ * credential. Its own tab keeps that row, but "All" shows the node only once.
+ */
+function isGatewayDuplicate(item: ToolConnectionItem): boolean {
+	return (
+		item.kind === 'node' &&
+		categoryOf(item) !== 'n8n-connect' &&
+		!hasToolConnection(item.status) &&
+		gatewayNodeTypeNames.value.has(item.nodeTypeName)
+	);
+}
+
 function itemsForCategory(category: ToolCategoryKey): ToolConnectionItem[] {
 	// Stable sort keeps each bucket in its original order (Array.sort is stable).
-	if (category === 'all') return [...props.items].sort((a, b) => allSortRank(a) - allSortRank(b));
+	if (category === 'all') {
+		const allItems = props.items.filter(
+			(item) => !isGatewayDuplicate(item) && categoryOf(item) !== 'recommended',
+		);
+		return props.keepItemOrder
+			? allItems
+			: allItems.sort((a, b) => allSortRank(a) - allSortRank(b));
+	}
 	if (category === 'connected') return props.items.filter((item) => hasToolConnection(item.status));
 	const categoryItems = props.items.filter(
 		(item) =>
@@ -319,6 +352,7 @@ const CATEGORY_I18N: Record<ToolCategoryKey, BaseTextKey> = {
 	project: 'tools.connection.categories.project',
 	global: 'tools.connection.categories.global',
 	data: 'tools.connection.categories.data',
+	recommended: 'tools.connection.categories.recommended',
 };
 
 function categoryLabel(category: ToolCategoryKey): string {
@@ -387,6 +421,8 @@ const showCreateAction = computed(
 		(props.createAction.category === undefined ||
 			props.createAction.category === activeCategory.value),
 );
+const tabsShown = computed(() => tabsVisible.value && !isGroupedSearch.value);
+const createRowFollowsSearch = computed(() => showCreateAction.value && !tabsShown.value);
 
 function openDetail(item: ToolConnectionItem) {
 	emit('open-detail', item);
@@ -420,7 +456,7 @@ function handleOpenChange(value: boolean) {
 				:aria-label="i18n.baseText('generic.loading')"
 				data-test-id="tools-connection-loading"
 			>
-				<N8nIcon icon="loader-circle" size="xlarge" spin />
+				<N8nSpinner type="dots" size="xlarge" />
 				<N8nText color="text-light">{{ i18n.baseText('generic.loading') }}</N8nText>
 			</div>
 		</component>
@@ -472,7 +508,7 @@ function handleOpenChange(value: boolean) {
 						:placeholder="searchPlaceholder"
 						clearable
 						data-test-id="tools-connection-search"
-						:class="$style.searchInput"
+						:class="[$style.searchInput, createRowFollowsSearch && $style.flushBelow]"
 					>
 						<template #prefix>
 							<N8nIcon icon="search" />
@@ -480,12 +516,12 @@ function handleOpenChange(value: boolean) {
 					</N8nInput>
 
 					<N8nTabs
-						v-if="tabsVisible && !isGroupedSearch"
+						v-if="tabsShown"
 						:model-value="activeCategory"
 						:options="tabOptions"
 						size="small"
-						variant="modern"
 						justified
+						show-border
 						:class="$style.tabs"
 						data-test-id="tools-connection-tabs"
 						@update:model-value="selectCategory"
@@ -494,18 +530,19 @@ function handleOpenChange(value: boolean) {
 					<button
 						v-if="showCreateAction && createAction"
 						type="button"
-						:class="[$style.createRow, iconlessRows && $style.createRowIconless]"
+						:class="[
+							$style.createRow,
+							iconlessRows && $style.createRowIconless,
+							createRowFollowsSearch && $style.flushAbove,
+						]"
 						:disabled="createActionLoading"
 						:aria-busy="createActionLoading"
 						:data-test-id="createAction.testId ?? 'tools-connection-create'"
 						@click="emit('create', activeCategory)"
 					>
 						<span :class="$style.createIcon" aria-hidden="true">
-							<N8nIcon
-								:icon="createActionLoading ? 'loader-circle' : 'plus'"
-								:size="20"
-								:spin="createActionLoading"
-							/>
+							<N8nSpinner v-if="createActionLoading" type="dots" size="xlarge" />
+							<N8nIcon v-else icon="plus" :size="20" />
 						</span>
 						<span :class="$style.createText">
 							<N8nText tag="span" bold>
@@ -519,7 +556,8 @@ function handleOpenChange(value: boolean) {
 
 					<div :class="$style.listWrapper">
 						<template v-if="isListEmpty">
-							<div :class="$style.empty" data-test-id="tools-connection-empty">
+							<slot v-if="$slots.empty && !hasActiveSearch" name="empty" />
+							<div v-else :class="$style.empty" data-test-id="tools-connection-empty">
 								<N8nText color="text-light">{{ resolvedEmptyMessage }}</N8nText>
 							</div>
 							<div v-if="isMcpCategory || showSuggestionFooter" :class="$style.suggestionRow">
@@ -551,8 +589,10 @@ function handleOpenChange(value: boolean) {
 									:connect-label="props.connectLabel?.(row.item)"
 									:connect-aria-label="props.connectAriaLabel?.(row.item)"
 									:connected-label="props.connectedLabel?.(row.item)"
+									:iconless="props.iconlessRows"
 									@open-detail="openDetail($event)"
 									@connect="emit('connect', $event)"
+									@disconnect="emit('disconnect', $event)"
 									@select-credential="
 										(item, authType, credentialId) =>
 											emit('select-credential', item, authType, credentialId)
@@ -560,7 +600,11 @@ function handleOpenChange(value: boolean) {
 									@credential-dropdown-open="emit('credential-dropdown-open', $event)"
 									@first-credential-connect="emit('first-credential-connect', $event)"
 									@new-credential-connect="emit('new-credential-connect', $event)"
-								/>
+								>
+									<template v-if="$slots['row-footer']" #footer>
+										<slot name="row-footer" :item="row.item" />
+									</template>
+								</ToolRow>
 								<div v-else :class="$style.suggestionRow">
 									<slot name="suggestion-footer" />
 								</div>
@@ -623,11 +667,10 @@ function handleOpenChange(value: boolean) {
 	margin-block-end: var(--spacing--sm);
 }
 
-// N8nTabs owns the tab styling, and the justified strip gives every tab an equal
-// slot, so it cannot overflow at this tab count; this only supplies the divider
-// and stops the strip shrinking.
+// N8nTabs owns the tab styling and divider, and the justified strip gives every
+// tab an equal slot, so it cannot overflow at this tab count; this only stops
+// the strip shrinking.
 .tabs {
-	border-bottom: 1px solid var(--border-color);
 	flex-shrink: 0;
 }
 
@@ -669,6 +712,15 @@ function handleOpenChange(value: boolean) {
 	align-items: center;
 	justify-content: center;
 	color: var(--color--primary);
+}
+
+// Directly under the search field, the two margins together leave too large a gap.
+.searchInput.flushBelow {
+	margin-block-end: 0;
+}
+
+.createRow.flushAbove {
+	margin-top: var(--spacing--xs);
 }
 
 .createRowIconless {

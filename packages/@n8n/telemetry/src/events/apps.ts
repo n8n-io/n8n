@@ -1,9 +1,10 @@
-import { appVisibilitySchema } from '@n8n/api-types';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
 
-const visibility = z.enum(appVisibilitySchema.options);
+// Apps used to be visible to their project or to the whole instance. Kept for the
+// warehouse history of the deprecated properties below.
+const legacyVisibility = z.enum(['project', 'instance']);
 
 const actorUserId = z
 	.string()
@@ -22,7 +23,10 @@ export const APPS_TELEMETRY = defineTelemetryEvents({
 				.string()
 				.optional()
 				.describe('The n8n Assistant thread that created the app. Absent outside the Assistant'),
-			visibility,
+			visibility: legacyVisibility
+				.optional()
+				.meta({ deprecated: true })
+				.describe('Deprecated: apps are visible only to their project. No longer emitted.'),
 		}),
 	},
 	USER_OPENED_APP_BUILDER: {
@@ -43,7 +47,10 @@ export const APPS_TELEMETRY = defineTelemetryEvents({
 			app_id: z.string(),
 			version_id: z.string(),
 			user_id: actorUserId,
-			access_level: visibility.describe('Who can open the published app'),
+			access_level: legacyVisibility
+				.optional()
+				.meta({ deprecated: true })
+				.describe('Deprecated: apps are visible only to their project. No longer emitted.'),
 			is_first_publish: z
 				.boolean()
 				.describe('True when the app had no published version before this publish'),
@@ -69,13 +76,15 @@ export const APPS_TELEMETRY = defineTelemetryEvents({
 	USER_CHANGED_APP_VISIBILITY: {
 		name: 'User changed app visibility',
 		description:
-			'A user changed who can open an app, in the publish dialog or through the API. Fires only when the value changes.',
-		properties: z.object({
-			app_id: z.string(),
-			user_id: actorUserId,
-			from: visibility,
-			to: visibility,
-		}),
+			'Deprecated: apps are visible only to their project, so this event is no longer emitted. A user changed who can open an app, in the publish dialog or through the API.',
+		properties: z
+			.object({
+				app_id: z.string(),
+				user_id: actorUserId,
+				from: legacyVisibility,
+				to: legacyVisibility,
+			})
+			.meta({ deprecated: true }),
 	},
 	APP_BUILD_FINISHED: {
 		name: 'App build finished',
@@ -92,7 +101,7 @@ export const APPS_TELEMETRY = defineTelemetryEvents({
 			change_source: z
 				.enum(['initial', 'chat', 'restore', 'retry', 'bindings'])
 				.describe(
-					"'initial' is the first version of the app, 'chat' a later change from the Assistant, 'bindings' a change of the resources the app can use",
+					"'initial' is the first version of the app with code, 'chat' a later change from the Assistant, 'bindings' a change of the resources the app can use. A bindings change before any code builds an empty scaffold, which is 'bindings', not 'initial'",
 				),
 			status: z.enum(['succeeded', 'failed']),
 			attempts: z.number().describe('Build attempts, including automatic retries'),
@@ -117,6 +126,15 @@ export const APPS_TELEMETRY = defineTelemetryEvents({
 			project_id: z.string(),
 			version_id: z.string().describe('The new draft version that holds the bindings'),
 			user_id: z.string(),
+			thread_id: z
+				.string()
+				.optional()
+				.describe('The n8n Assistant thread that made the change. Absent outside the Assistant'),
+			source: z
+				.enum(['assistant', 'user'])
+				.describe(
+					"'assistant' is a change from the n8n Assistant, 'user' a change in Configure mode or through the API",
+				),
 			workflow_count: z.number(),
 			data_table_count: z.number(),
 			agent_count: z.number(),

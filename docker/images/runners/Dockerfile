@@ -1,23 +1,25 @@
+# check=skip=InvalidDefaultArgInFrom
 ARG PNPM_VERSION=12.4.2
 
-# Each digest pins the multi-arch index of its tag. Change the tag and the digest together.
-# NODE_IMAGE matches BUILDER_IMAGE in docker/images/n8n/Dockerfile.
-ARG NODE_IMAGE=node:26.12.1-alpine3.24@sha256:40cd011b55415bc894e45b02fdd5a5dfde056921b7d23a64c74f80497af48797
-ARG PYTHON_IMAGE=python:3.13.18-alpine3.24@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8
-ARG ALPINE_IMAGE=alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
+# docker/docker-bake.hcl sets these. Build with `pnpm build:docker` or
+# `docker buildx bake`, not plain `docker build`.
+# NODE_IMAGE is the BUILDER_IMAGE of the n8n image.
+ARG NODE_IMAGE
+ARG PYTHON_IMAGE
+ARG ALPINE_IMAGE
 
 # ==============================================================================
 # STAGE 1: JavaScript runner (@n8n/task-runner) artifact from CI
 # ==============================================================================
-FROM ${NODE_IMAGE} AS javascript-runner-builder
-COPY ./dist/task-runner-javascript /app/task-runner-javascript
-
-WORKDIR /app/task-runner-javascript
-
+FROM ${NODE_IMAGE} AS node-alpine
 # Pin pnpm to the repo's packageManager version. `pnpm deploy` drops the
 # packageManager field from the deployed package.json, so nothing else here pins it.
 ARG PNPM_VERSION
 RUN npm i -g "pnpm@${PNPM_VERSION}"
+
+FROM node-alpine AS javascript-runner-builder
+COPY ./dist/task-runner-javascript /app/task-runner-javascript
+WORKDIR /app/task-runner-javascript
 
 # Remove `catalog` and `workspace` references from package.json to allow `pnpm add` in extended images
 RUN node -e "const pkg = require('./package.json'); \
@@ -95,7 +97,7 @@ RUN uv pip install . && rm -rf /app/task-runner-python/src
 # ==============================================================================
 FROM ${ALPINE_IMAGE} AS launcher-downloader
 ARG TARGETPLATFORM
-ARG LAUNCHER_VERSION=1.6.0
+ARG LAUNCHER_VERSION=1.6.2
 
 RUN set -e; \
     case "$TARGETPLATFORM" in \
@@ -113,14 +115,7 @@ RUN set -e; \
     cd / && rm -rf /launcher-temp
 
 # ==============================================================================
-# STAGE 4: Node alpine base for JS task runner
-# ==============================================================================
-FROM ${NODE_IMAGE} AS node-alpine
-ARG PNPM_VERSION
-RUN npm i -g "pnpm@${PNPM_VERSION}"
-
-# ==============================================================================
-# STAGE 5: Runtime
+# STAGE 4: Runtime
 # ==============================================================================
 FROM ${PYTHON_IMAGE} AS runtime
 ARG N8N_VERSION=snapshot
@@ -138,9 +133,10 @@ COPY --from=node-alpine /usr/local/bin/node /usr/local/bin/node
 
 # libstdc++ and libatomic are required by Node
 # libc6-compat is required by task-runner-launcher
+# uv installs extra Python packages, so the runtime does not need pip.
 RUN apk add --no-cache ca-certificates tini libstdc++ libatomic libc6-compat && \
     apk upgrade --no-cache && \
-    pip install --no-cache-dir "pip>=26.0" && \
+    python -m pip uninstall --yes pip && \
     apk del apk-tools
 
 # Bring pnpm over, to make the image easier to extend. pnpm 12 installs a

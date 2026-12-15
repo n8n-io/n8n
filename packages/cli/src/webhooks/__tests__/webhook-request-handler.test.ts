@@ -112,7 +112,7 @@ describe('WebhookRequestHandler', () => {
 				'Access-Control-Allow-Methods',
 				'OPTIONS, GET, PATCH',
 			);
-			expect(res.header).toHaveBeenCalledWith('Access-Control-Allow-Origin', 'https://example.com');
+			expect(res.header).toHaveBeenCalledWith('Access-Control-Allow-Origin', '*');
 			expect(res.header).toHaveBeenCalledWith('Access-Control-Max-Age', '300');
 		});
 
@@ -142,7 +142,8 @@ describe('WebhookRequestHandler', () => {
 				'Access-Control-Allow-Methods',
 				'OPTIONS, GET, PATCH',
 			);
-			expect(res.header).toHaveBeenCalledWith('Access-Control-Allow-Origin', randomOrigin);
+			expect(res.header).toHaveBeenCalledWith('Access-Control-Allow-Origin', '*');
+			expect(res.header).not.toHaveBeenCalledWith('Access-Control-Allow-Origin', randomOrigin);
 		});
 
 		it('should handle custom origin', async () => {
@@ -171,6 +172,176 @@ describe('WebhookRequestHandler', () => {
 				'OPTIONS, GET, PATCH',
 			);
 			expect(res.header).toHaveBeenCalledWith('Access-Control-Allow-Origin', 'https://test.com');
+		});
+
+		it('should match an origin listed with whitespace after the separator on a preflight', async () => {
+			const req = mock<WebhookRequest | WebhookOptionsRequest>({
+				path: '/',
+				method: 'OPTIONS',
+				headers: {
+					origin: 'https://b.com',
+					'access-control-request-method': 'GET',
+				},
+				params: { path: 'test' },
+			});
+			const res = mock<Response>();
+			res.status.mockReturnValue(res);
+
+			webhookManager.getWebhookMethods.mockResolvedValue(['GET']);
+			webhookManager.findAccessControlOptions.mockResolvedValue({
+				allowedOrigins: 'https://a.com, https://b.com',
+			});
+
+			await handler(req, res);
+
+			expect(res.header).toHaveBeenCalledWith('Access-Control-Allow-Origin', 'https://b.com');
+		});
+
+		it('should skip empty entries when picking the default origin', async () => {
+			const req = mock<WebhookRequest | WebhookOptionsRequest>({
+				path: '/',
+				method: 'OPTIONS',
+				headers: {
+					origin: 'https://x.com',
+					'access-control-request-method': 'GET',
+				},
+				params: { path: 'test' },
+			});
+			const res = mock<Response>();
+			res.status.mockReturnValue(res);
+
+			webhookManager.getWebhookMethods.mockResolvedValue(['GET']);
+			webhookManager.findAccessControlOptions.mockResolvedValue({
+				allowedOrigins: ',https://a.com',
+			});
+
+			await handler(req, res);
+
+			expect(res.header).toHaveBeenCalledWith('Access-Control-Allow-Origin', 'https://a.com');
+		});
+
+		it('should not set the allowed origin when the list has no entries', async () => {
+			const req = mock<WebhookRequest | WebhookOptionsRequest>({
+				path: '/',
+				method: 'OPTIONS',
+				headers: {
+					origin: 'https://x.com',
+					'access-control-request-method': 'GET',
+				},
+				params: { path: 'test' },
+			});
+			const res = mock<Response>();
+			res.status.mockReturnValue(res);
+
+			webhookManager.getWebhookMethods.mockResolvedValue(['GET']);
+			webhookManager.findAccessControlOptions.mockResolvedValue({
+				allowedOrigins: ' , ',
+			});
+
+			await handler(req, res);
+
+			expect(res.header.mock.calls.map(([name]) => name)).not.toContain(
+				'Access-Control-Allow-Origin',
+			);
+		});
+
+		it('should match an origin listed with whitespace after the separator on a regular request', async () => {
+			const req = mock<WebhookRequest>({
+				path: '/',
+				method: 'GET',
+				headers: { origin: 'https://b.com' },
+				params: { path: 'test' },
+			});
+			const res = mock<Response>();
+			res.status.mockReturnValue(res);
+			webhookManager.executeWebhook.mockResolvedValueOnce({ responseCode: 200, data: {} });
+			webhookManager.findAccessControlOptions.mockResolvedValue({
+				allowedOrigins: 'https://a.com, https://b.com',
+			});
+
+			await handler(req, res);
+
+			expect(res.header).toHaveBeenCalledWith('Access-Control-Allow-Origin', 'https://b.com');
+		});
+	});
+
+	describe('allowed origins', () => {
+		const requestMethods = ['OPTIONS', 'POST'] as const;
+
+		const sendRequest = async (
+			method: (typeof requestMethods)[number],
+			origin: string,
+			allowedOrigins?: string,
+		) => {
+			const req = mock<WebhookRequest | WebhookOptionsRequest>({
+				path: '/',
+				method,
+				headers: {
+					origin,
+					'access-control-request-method': method === 'OPTIONS' ? 'POST' : undefined,
+				},
+				params: { path: 'test' },
+			});
+			const res = mock<Response>();
+			res.status.mockReturnValue(res);
+
+			webhookManager.getWebhookMethods.mockResolvedValue(['POST']);
+			webhookManager.executeWebhook.mockResolvedValue({ responseCode: 200, data: {} });
+			webhookManager.findAccessControlOptions.mockResolvedValue(
+				allowedOrigins === undefined ? undefined : { allowedOrigins },
+			);
+
+			await handler(req, res);
+
+			return res;
+		};
+
+		const headerValues = (res: ReturnType<typeof mock<Response>>, name: string) =>
+			res.header.mock.calls.filter(([header]) => header === name).map(([, value]) => value);
+
+		describe.each(requestMethods)('for %s requests', (method) => {
+			it.each([
+				['is not set', undefined],
+				['is empty', ''],
+				['is *', '*'],
+				['is * with whitespace', ' * '],
+			])('should allow all origins with * when the setting %s', async (_, allowedOrigins) => {
+				for (const origin of ['https://example.com', 'null']) {
+					const res = await sendRequest(method, origin, allowedOrigins);
+
+					expect(headerValues(res, 'Access-Control-Allow-Origin')).toEqual(['*']);
+					expect(headerValues(res, 'Access-Control-Allow-Credentials')).toEqual([]);
+					expect(res.vary).not.toHaveBeenCalled();
+				}
+			});
+
+			it.each([
+				['a listed origin', 'https://a.com, https://b.com', 'https://b.com', 'https://b.com'],
+				['the only listed origin', 'https://a.com', 'https://a.com', 'https://a.com'],
+				['an unlisted origin', 'https://a.com, https://b.com', 'https://c.com', 'https://a.com'],
+				['the null origin', 'https://a.com, https://b.com', 'null', 'https://a.com'],
+				[
+					'the null origin when the list has a null entry',
+					'https://a.com, null',
+					'null',
+					'https://a.com',
+				],
+			])(
+				'should return the matching list entry for %s',
+				async (_, allowedOrigins, origin, expectedOrigin) => {
+					const res = await sendRequest(method, origin, allowedOrigins);
+
+					expect(headerValues(res, 'Access-Control-Allow-Origin')).toEqual([expectedOrigin]);
+					expect(res.vary).toHaveBeenCalledWith('Origin');
+				},
+			);
+
+			it('should not set the allowed origin when the list has only a null entry', async () => {
+				const res = await sendRequest(method, 'null', 'null');
+
+				expect(headerValues(res, 'Access-Control-Allow-Origin')).toEqual([]);
+				expect(res.vary).not.toHaveBeenCalled();
+			});
 		});
 	});
 

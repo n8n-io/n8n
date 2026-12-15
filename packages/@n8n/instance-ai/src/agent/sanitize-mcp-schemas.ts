@@ -17,7 +17,8 @@
 
 import type { BuiltTool } from '@n8n/agents';
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
+import { z as z4 } from 'zod';
 
 import type { ReportTruncation } from './sanitize-mcp-descriptions';
 import {
@@ -42,6 +43,9 @@ export const MCP_SCHEMA_MAX_UNION_OPTIONS = 100;
  * schema on mcp.notion.com (21,815 bytes, 2026-08-20).
  */
 export const MCP_SCHEMA_MAX_SERIALIZED_LENGTH = 65_536;
+
+/** A tool schema can be zod 4 (`zod`) or zod 3 (`zod/v3`), for example from mcp-browser. */
+type AnyZodSchema = z.ZodTypeAny | z4.ZodType;
 
 type McpSchemaLimitType =
 	| 'depth'
@@ -291,10 +295,25 @@ export function assertMcpJsonSchemaWithinLimits(
  */
 export function sanitizeZodType(
 	schema: z.ZodTypeAny,
+	strict?: boolean,
+	options?: SanitizeZodTypeOptions,
+): z.ZodTypeAny;
+export function sanitizeZodType(
+	schema: z4.ZodType,
+	strict?: boolean,
+	options?: SanitizeZodTypeOptions,
+): z4.ZodType;
+export function sanitizeZodType(
+	schema: AnyZodSchema,
+	strict?: boolean,
+	options?: SanitizeZodTypeOptions,
+): AnyZodSchema;
+export function sanitizeZodType(
+	schema: AnyZodSchema,
 	strict = false,
 	options: SanitizeZodTypeOptions = {},
-): z.ZodTypeAny {
-	return sanitizeZodTypeInner(schema, {
+): AnyZodSchema {
+	const context: SanitizeContext = {
 		strict,
 		reportTruncation: options.reportTruncation,
 		toolName: options.toolName,
@@ -305,7 +324,10 @@ export function sanitizeZodType(
 		maxObjectProperties: options.maxObjectProperties ?? MCP_SCHEMA_MAX_OBJECT_PROPERTIES,
 		maxUnionOptions: options.maxUnionOptions ?? MCP_SCHEMA_MAX_UNION_OPTIONS,
 		budget: options.budget ?? { nodes: 0 },
-	});
+	};
+	return schema instanceof z4.ZodType
+		? sanitizeZod4TypeInner(schema, context)
+		: sanitizeZodTypeInner(schema, context);
 }
 
 function createLimitError(
@@ -326,13 +348,18 @@ function createLimitError(
 	});
 }
 
+function zodTypeName(schema: AnyZodSchema): string {
+	const definition: unknown = schema instanceof z4.ZodType ? undefined : schema._def;
+	return isRecord(definition) && typeof definition.typeName === 'string'
+		? definition.typeName
+		: schema.constructor.name;
+}
+
 function createUnsupportedTypeError(
 	context: SanitizeContext,
-	schema: z.ZodTypeAny,
+	schema: AnyZodSchema | string,
 ): McpSchemaSanitizationError {
-	const definition = schema._def as { typeName?: unknown };
-	const zodType =
-		typeof definition.typeName === 'string' ? definition.typeName : schema.constructor.name;
+	const zodType = typeof schema === 'string' ? schema : zodTypeName(schema);
 	return new McpSchemaSanitizationError(`MCP schema contains unsupported Zod type ${zodType}`, {
 		toolName: context.toolName,
 		path: context.path,
@@ -376,7 +403,25 @@ function isSupportedLeafSchema(schema: z.ZodTypeAny): boolean {
 
 type SanitizeChild = (child: z.ZodTypeAny, path: string) => z.ZodTypeAny;
 
-type DiscriminatedFieldEntry = { action: string; description?: string; type: z.ZodTypeAny };
+type DiscriminatedFieldEntry<S = z.ZodTypeAny> = {
+	action: string;
+	description?: string;
+	type: S;
+	required: boolean;
+};
+
+/**
+ * Whether the model must send this field. Nullable counts as optional, because
+ * the sanitizer turns `T | null` into an optional `T` on the wire.
+ */
+function isRequiredField(type: z.ZodTypeAny): boolean {
+	try {
+		return !type.isOptional() && !type.isNullable();
+	} catch {
+		// A preprocess step can throw on undefined. Do not enforce what we cannot check.
+		return false;
+	}
+}
 
 /** Collect per-action and per-field metadata from a discriminated union's variants. */
 function collectDiscriminatedUnionMeta(
@@ -402,9 +447,12 @@ function collectDiscriminatedUnionMeta(
 		for (const [key, value] of Object.entries(variant.shape)) {
 			if (key === discriminator) continue;
 			if (!fieldMeta.has(key)) fieldMeta.set(key, []);
-			fieldMeta
-				.get(key)!
-				.push({ action: actionValue, description: value.description, type: value });
+			fieldMeta.get(key)!.push({
+				action: actionValue,
+				description: value.description,
+				type: value,
+				required: isRequiredField(value),
+			});
 		}
 	}
 
@@ -442,7 +490,45 @@ function assertNoEnumConflict(fieldName: string, entries: DiscriminatedFieldEntr
 	);
 }
 
-/** Build a single flattened, optional field for a merged discriminated union, merging descriptions. */
+const quoteActions = (actions: string[]) => actions.map((action) => `"${action}"`).join(', ');
+
+/**
+ * Hint for a field that only some actions use, or only some actions require.
+ * Names whichever side is shorter where it can, to keep the schema small.
+ */
+function buildActionHint(
+	entries: Array<DiscriminatedFieldEntry<unknown>>,
+	allActions: string[],
+	hasDescription: boolean,
+): string | undefined {
+	const used = entries.map((e) => e.action);
+	const required = entries.filter((e) => e.required).map((e) => e.action);
+	const optional = entries.filter((e) => !e.required).map((e) => e.action);
+	const excluded = allActions.filter((action) => !used.includes(action));
+	const inAllActions = excluded.length === 0;
+
+	if (required.length === 0) {
+		if (inAllActions) return undefined;
+		return excluded.length < used.length
+			? `Not for ${quoteActions(excluded)}`
+			: `${hasDescription ? 'For' : 'Only for'} ${quoteActions(used)}`;
+	}
+
+	if (optional.length === 0) {
+		return excluded.length < used.length
+			? `Required, not for ${quoteActions(excluded)}`
+			: `Required for ${quoteActions(used)}`;
+	}
+
+	const requiredHint = `Required for ${quoteActions(required)}`;
+	return inAllActions ? requiredHint : `${requiredHint}, optional for ${quoteActions(optional)}`;
+}
+
+/**
+ * Build a single flattened field for a merged discriminated union, merging descriptions.
+ * The field stays required on the wire only when every action requires it.
+ * For the other fields, `buildRequiredFieldCheck` enforces the per-action rule at parse time.
+ */
 function buildMergedDiscriminatedField(
 	fieldName: string,
 	entries: DiscriminatedFieldEntry[],
@@ -451,7 +537,10 @@ function buildMergedDiscriminatedField(
 	sanitizeChild: SanitizeChild,
 ): z.ZodTypeAny {
 	const fieldPath = `${context.path}.${fieldName}`;
-	const sanitizedField = sanitizeChild(entries[0].type, fieldPath).optional();
+	const requiredEverywhere =
+		entries.length === allActions.length && entries.every((e) => e.required);
+	const baseField = sanitizeChild(entries[0].type, fieldPath);
+	const sanitizedField = requiredEverywhere ? baseField : baseField.optional();
 
 	if (context.strict && entries.length > 1) {
 		assertNoEnumConflict(fieldName, entries);
@@ -472,28 +561,24 @@ function buildMergedDiscriminatedField(
 			);
 		}
 		// Non-strict: combine with action context for external MCP tools
-		const combined = withDesc.map((d) => `For "${d.action}": ${d.description}`).join('. ');
+		const markRequired = (d: DiscriminatedFieldEntry) =>
+			d.required && !requiredEverywhere ? ' (required)' : '';
+		const combined = withDesc
+			.map((d) => `For "${d.action}"${markRequired(d)}: ${d.description}`)
+			.join('. ');
 		return sanitizedField.describe(boundDescription(combined, context, fieldPath));
 	}
 
-	if (entries.length < allActions.length) {
-		// Field appears in a subset of variants. Annotate with an action hint so
-		// the model binds the (now-flattened-optional) field to the right actions
-		// and stops cross-mixing fields between sibling actions. Name whichever
-		// side is shorter: the actions that use the field, or the ones that don't.
-		const used = new Set(entries.map((e) => e.action));
-		const excluded = allActions.filter((action) => !used.has(action));
-		const quote = (actions: string[]) => actions.map((action) => `"${action}"`).join(', ');
-		const hint =
-			excluded.length < entries.length
-				? `Not for ${quote(excluded)}`
-				: `${withDesc[0]?.description ? 'For' : 'Only for'} ${quote([...used])}`;
-		const baseDesc = withDesc[0]?.description;
-		const merged = baseDesc ? `${hint}: ${baseDesc}` : hint;
-		return sanitizedField.describe(boundDescription(merged, context, fieldPath));
-	}
+	if (requiredEverywhere) return sanitizedField;
 
-	return sanitizedField;
+	// Every flattened field is optional on the wire. Annotate it with an action
+	// hint so the model binds it to the right actions, sends it where an action
+	// requires it, and stops cross-mixing fields between sibling actions.
+	const baseDesc = withDesc[0]?.description;
+	const hint = buildActionHint(entries, allActions, !!baseDesc);
+	if (!hint) return sanitizedField;
+	const merged = baseDesc ? `${hint}: ${baseDesc}` : hint;
+	return sanitizedField.describe(boundDescription(merged, context, fieldPath));
 }
 
 /**
@@ -556,7 +641,50 @@ function sanitizeDiscriminatedUnion(
 		);
 	}
 
-	return z.object(mergedShape);
+	return buildRequiredFieldCheck(z.object(mergedShape), discriminator, fieldMeta);
+}
+
+/**
+ * Flattening makes action-specific fields optional, so the flat object accepts a
+ * call that leaves out a field its action requires. Check this at parse time and
+ * name the action in the error, so the model can correct its call. A refinement
+ * does not change the JSON schema that the provider gets.
+ */
+function buildRequiredFieldCheck(
+	flattened: z.ZodObject<z.ZodRawShape>,
+	discriminator: string,
+	fieldMeta: Map<string, DiscriminatedFieldEntry[]>,
+): z.ZodTypeAny {
+	const requiredByAction = new Map<string, string[]>();
+	for (const [fieldName, entries] of fieldMeta) {
+		for (const entry of entries) {
+			if (!entry.required) continue;
+			const fields = requiredByAction.get(entry.action) ?? [];
+			fields.push(fieldName);
+			requiredByAction.set(entry.action, fields);
+		}
+	}
+	if (requiredByAction.size === 0) return flattened;
+
+	return flattened.superRefine((value, ctx) => {
+		const action: unknown = value[discriminator];
+		if (typeof action !== 'string') return;
+		for (const fieldName of requiredByAction.get(action) ?? []) {
+			if (value[fieldName] !== undefined) continue;
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: [fieldName],
+				message: `"${fieldName}" is required when ${discriminator} is "${action}"`,
+			});
+		}
+	});
+}
+
+/** The flattened object, with or without its required-field check. */
+function unwrapRequiredFieldCheck(schema: z.ZodTypeAny): z.ZodTypeAny {
+	return schema instanceof z.ZodEffects
+		? (schema as z.ZodEffects<z.ZodTypeAny>).innerType()
+		: schema;
 }
 
 /** Strip ZodNull members from a union, making the result optional if null was present. */
@@ -612,32 +740,32 @@ function boundDescription(description: string, context: SanitizeContext, path: s
  * own tool schemas, whose descriptions are trusted and can legitimately be
  * longer than the MCP cap.
  */
-function withSanitizedDescription(
-	source: z.ZodTypeAny,
-	sanitized: z.ZodTypeAny,
+function sanitizedDescriptionFor(
+	description: string | undefined,
+	sanitized: AnyZodSchema,
 	context: SanitizeContext,
-): z.ZodTypeAny {
-	if (context.strict) return sanitized;
-
-	const description = source.description;
-	if (description === undefined) return sanitized;
+): string | undefined {
+	if (context.strict) return undefined;
+	if (description === undefined) return undefined;
 
 	const safeDescription = sanitizeMcpDescription(description, MCP_SCHEMA_DESCRIPTION_MAX_LENGTH, {
 		toolName: context.toolName,
 		path: context.path,
 		report: context.reportTruncation,
 	});
-	if (safeDescription === sanitized.description) return sanitized;
+	if (safeDescription === sanitized.description) return undefined;
 	// Leaf types pass through untouched, so an empty result has to be written
 	// back — otherwise the invisible-only original survives on the schema.
-	return sanitized.describe(safeDescription);
+	return safeDescription;
 }
 
 function sanitizeZodTypeInner(schema: z.ZodTypeAny, context: SanitizeContext): z.ZodTypeAny {
-	return withSanitizedDescription(schema, sanitizeZodTypeNode(schema, context), context);
+	const sanitized = sanitizeZodTypeNode(schema, context);
+	const description = sanitizedDescriptionFor(schema.description, sanitized, context);
+	return description === undefined ? sanitized : sanitized.describe(description);
 }
 
-function sanitizeZodTypeNode(schema: z.ZodTypeAny, context: SanitizeContext): z.ZodTypeAny {
+function assertNodeWithinLimits(context: SanitizeContext): void {
 	if (context.depth > context.maxDepth) {
 		throw createLimitError(
 			context,
@@ -657,6 +785,10 @@ function sanitizeZodTypeNode(schema: z.ZodTypeAny, context: SanitizeContext): z.
 			context.budget.nodes,
 		);
 	}
+}
+
+function sanitizeZodTypeNode(schema: z.ZodTypeAny, context: SanitizeContext): z.ZodTypeAny {
+	assertNodeWithinLimits(context);
 
 	const sanitizeChild = (child: z.ZodTypeAny, path: string): z.ZodTypeAny =>
 		sanitizeZodTypeInner(child, {
@@ -804,14 +936,388 @@ function sanitizeZodTypeNode(schema: z.ZodTypeAny, context: SanitizeContext): z.
 	throw createUnsupportedTypeError(context, schema);
 }
 
+// The zod 4 walk below mirrors the zod 3 walk above. A sanitized schema must stay
+// on the zod of its source, because zod 3 and zod 4 schemas do not compose.
+
+type SanitizeZod4Child = (child: z4.core.$ZodType, path: string) => z4.ZodType;
+
+function isUnsupportedZod4Type(schema: z4.ZodType): boolean {
+	return (
+		schema instanceof z4.ZodMap ||
+		schema instanceof z4.ZodSet ||
+		schema instanceof z4.ZodPromise ||
+		schema instanceof z4.ZodFunction ||
+		schema instanceof z4.ZodIntersection ||
+		schema instanceof z4.ZodTuple ||
+		schema instanceof z4.ZodNaN ||
+		schema instanceof z4.ZodBigInt ||
+		schema instanceof z4.ZodUndefined ||
+		schema instanceof z4.ZodNever ||
+		schema instanceof z4.ZodVoid ||
+		schema instanceof z4.ZodSymbol
+	);
+}
+
+function isSupportedZod4LeafSchema(schema: z4.ZodType): boolean {
+	return (
+		schema instanceof z4.ZodString ||
+		schema instanceof z4.ZodStringFormat ||
+		schema instanceof z4.ZodNumber ||
+		schema instanceof z4.ZodBoolean ||
+		schema instanceof z4.ZodDate ||
+		schema instanceof z4.ZodAny ||
+		schema instanceof z4.ZodUnknown ||
+		schema instanceof z4.ZodLiteral ||
+		schema instanceof z4.ZodEnum
+	);
+}
+
+function unwrapZod4Optional(schema: z4.core.$ZodType): z4.core.$ZodType {
+	return schema instanceof z4.ZodOptional ? unwrapZod4Optional(schema.unwrap()) : schema;
+}
+
+function assertNoZod4EnumConflict(
+	fieldName: string,
+	entries: Array<DiscriminatedFieldEntry<z4.core.$ZodType>>,
+): void {
+	const enumEntries = entries.flatMap((e) => {
+		const raw = unwrapZod4Optional(e.type);
+		return raw instanceof z4.ZodEnum ? [{ action: e.action, values: raw.options.map(String) }] : [];
+	});
+	if (enumEntries.length <= 1) return;
+
+	const valueSets = enumEntries.map((e) => e.values.slice().sort().join(','));
+	if (new Set(valueSets).size <= 1) return;
+
+	const conflictDetails = enumEntries
+		.map((e) => `  Action "${e.action}": [${e.values.join(', ')}]`)
+		.join('\n');
+	throw new Error(
+		`Enum conflict for field "${fieldName}" in discriminated union:\n` +
+			`${conflictDetails}\n` +
+			'Harmonize enum values across all actions that share this field.',
+	);
+}
+
+function buildMergedZod4DiscriminatedField(
+	fieldName: string,
+	entries: Array<DiscriminatedFieldEntry<z4.core.$ZodType>>,
+	allActions: string[],
+	context: SanitizeContext,
+	sanitizeChild: SanitizeZod4Child,
+): z4.ZodType {
+	const fieldPath = `${context.path}.${fieldName}`;
+	const requiredEverywhere =
+		entries.length === allActions.length && entries.every((e) => e.required);
+	const baseField = sanitizeChild(entries[0].type, fieldPath);
+	const sanitizedField = requiredEverywhere ? baseField : baseField.optional();
+
+	if (context.strict && entries.length > 1) {
+		assertNoZod4EnumConflict(fieldName, entries);
+	}
+
+	const withDesc = entries.filter((e): e is typeof e & { description: string } => !!e.description);
+	const uniqueDescs = new Set(withDesc.map((d) => d.description));
+
+	if (uniqueDescs.size > 1) {
+		if (context.strict) {
+			const conflictDetails = withDesc
+				.map((d) => `  Action "${d.action}": "${d.description}"`)
+				.join('\n');
+			throw new Error(
+				`Description conflict for field "${fieldName}" in discriminated union:\n` +
+					`${conflictDetails}\n` +
+					'Harmonize to a single description across all actions that share this field.',
+			);
+		}
+		const markRequired = (d: DiscriminatedFieldEntry<z4.core.$ZodType>) =>
+			d.required && !requiredEverywhere ? ' (required)' : '';
+		const combined = withDesc
+			.map((d) => `For "${d.action}"${markRequired(d)}: ${d.description}`)
+			.join('. ');
+		return sanitizedField.describe(boundDescription(combined, context, fieldPath));
+	}
+
+	if (requiredEverywhere) return sanitizedField;
+
+	const baseDesc = withDesc[0]?.description;
+	const hint = buildActionHint(entries, allActions, !!baseDesc);
+	if (!hint) return sanitizedField;
+	const merged = baseDesc ? `${hint}: ${baseDesc}` : hint;
+	return sanitizedField.describe(boundDescription(merged, context, fieldPath));
+}
+
+function sanitizeZod4DiscriminatedUnion(
+	schema: z4.ZodDiscriminatedUnion,
+	context: SanitizeContext,
+	sanitizeChild: SanitizeZod4Child,
+): z4.ZodType {
+	const discriminator = schema.def.discriminator;
+	const variants: z4.ZodObject[] = [];
+	for (const option of schema.options) {
+		if (!(option instanceof z4.ZodObject)) {
+			throw createUnsupportedTypeError(context, option.constructor.name);
+		}
+		variants.push(option);
+	}
+	if (variants.length > context.maxUnionOptions) {
+		throw createLimitError(
+			context,
+			`MCP schema discriminated union exceeds maximum option count of ${context.maxUnionOptions}`,
+			'unionOptions',
+			context.maxUnionOptions,
+			variants.length,
+		);
+	}
+
+	const actionMeta: Array<{ value: string; description?: string }> = [];
+	const fieldMeta = new Map<string, Array<DiscriminatedFieldEntry<z4.core.$ZodType>>>();
+	for (const variant of variants) {
+		let actionValue = '';
+		for (const [key, value] of Object.entries(variant.shape)) {
+			if (key === discriminator && value instanceof z4.ZodLiteral) {
+				actionValue = String(value.value);
+				actionMeta.push({ value: actionValue, description: value.description });
+			}
+		}
+		for (const [key, value] of Object.entries(variant.shape)) {
+			if (key === discriminator) continue;
+			const entries = fieldMeta.get(key) ?? [];
+			entries.push({
+				action: actionValue,
+				description: zod4Description(value),
+				type: value,
+				required: isRequiredZod4Field(value),
+			});
+			fieldMeta.set(key, entries);
+		}
+	}
+
+	const mergedPropertyCount = fieldMeta.size + (actionMeta.length > 0 ? 1 : 0);
+	if (mergedPropertyCount > context.maxObjectProperties) {
+		throw createLimitError(
+			context,
+			`MCP schema object exceeds maximum property count of ${context.maxObjectProperties}`,
+			'objectProperties',
+			context.maxObjectProperties,
+			mergedPropertyCount,
+		);
+	}
+
+	const mergedShape: Record<string, z4.ZodType> = {};
+	if (actionMeta.length > 0) {
+		const actionDescParts = actionMeta.map((a) =>
+			a.description ? `"${a.value}": ${a.description}` : `"${a.value}"`,
+		);
+		mergedShape[discriminator] = z4
+			.enum(actionMeta.map((a) => a.value))
+			.describe(
+				boundDescription(actionDescParts.join(' | '), context, `${context.path}.${discriminator}`),
+			);
+	}
+	for (const [fieldName, entries] of fieldMeta) {
+		mergedShape[fieldName] = buildMergedZod4DiscriminatedField(
+			fieldName,
+			entries,
+			actionMeta.map((a) => a.value),
+			context,
+			sanitizeChild,
+		);
+	}
+
+	const requiredByAction = new Map<string, string[]>();
+	for (const [fieldName, entries] of fieldMeta) {
+		for (const entry of entries) {
+			if (!entry.required) continue;
+			const fields = requiredByAction.get(entry.action) ?? [];
+			fields.push(fieldName);
+			requiredByAction.set(entry.action, fields);
+		}
+	}
+	const flattened = z4.object(mergedShape);
+	if (requiredByAction.size === 0) return flattened;
+
+	// See buildRequiredFieldCheck.
+	return flattened.superRefine((value, ctx) => {
+		const action: unknown = value[discriminator];
+		if (typeof action !== 'string') return;
+		for (const fieldName of requiredByAction.get(action) ?? []) {
+			if (value[fieldName] !== undefined) continue;
+			ctx.addIssue({
+				code: 'custom',
+				path: [fieldName],
+				message: `"${fieldName}" is required when ${discriminator} is "${action}"`,
+			});
+		}
+	});
+}
+
+function sanitizeZod4Union(
+	schema: z4.ZodUnion,
+	context: SanitizeContext,
+	sanitizeChild: SanitizeZod4Child,
+): z4.ZodType {
+	const options = schema.options;
+	if (options.length > context.maxUnionOptions) {
+		throw createLimitError(
+			context,
+			`MCP schema union exceeds maximum option count of ${context.maxUnionOptions}`,
+			'unionOptions',
+			context.maxUnionOptions,
+			options.length,
+		);
+	}
+	const nonNull = options.filter((o) => !(o instanceof z4.ZodNull));
+	const hadNull = nonNull.length < options.length;
+	const sanitized = nonNull.map((o, index) => sanitizeChild(o, `${context.path}.union[${index}]`));
+
+	if (sanitized.length === 0) return z4.string().optional();
+	if (sanitized.length === 1) return hadNull ? sanitized[0].optional() : sanitized[0];
+	const union = z4.union(sanitized);
+	return hadNull ? union.optional() : union;
+}
+
+function sanitizeZod4TypeInner(schema: z4.ZodType, context: SanitizeContext): z4.ZodType {
+	const sanitized = sanitizeZod4TypeNode(schema, context);
+	const description = sanitizedDescriptionFor(schema.description, sanitized, context);
+	return description === undefined ? sanitized : sanitized.describe(description);
+}
+
+/** Description of a zod 4 schema that may come from a classic or a core API. */
+function zod4Description(schema: z4.core.$ZodType): string | undefined {
+	return z4.globalRegistry.get(schema)?.description;
+}
+
+function isRequiredZod4Field(type: z4.core.$ZodType): boolean {
+	try {
+		return !z4.safeParse(type, undefined).success && !z4.safeParse(type, null).success;
+	} catch {
+		// A preprocess step can throw on undefined. Do not enforce what we cannot check.
+		return false;
+	}
+}
+
+function sanitizeZod4TypeNode(schema: z4.ZodType, context: SanitizeContext): z4.ZodType {
+	assertNodeWithinLimits(context);
+
+	const sanitizeChild = (child: z4.core.$ZodType, path: string): z4.ZodType => {
+		const childContext = { ...context, path, depth: context.depth + 1 };
+		if (!(child instanceof z4.ZodType)) {
+			throw createUnsupportedTypeError(childContext, child.constructor.name);
+		}
+		return sanitizeZod4TypeInner(child, childContext);
+	};
+
+	if (schema instanceof z4.ZodNull) return z4.string().optional();
+
+	if (schema instanceof z4.ZodNullable) {
+		return sanitizeChild(schema.unwrap(), `${context.path}?`).optional();
+	}
+
+	// Check before ZodUnion: a zod 4 discriminated union is also a ZodUnion.
+	if (schema instanceof z4.ZodDiscriminatedUnion) {
+		return sanitizeZod4DiscriminatedUnion(schema, context, sanitizeChild);
+	}
+
+	if (schema instanceof z4.ZodUnion) return sanitizeZod4Union(schema, context, sanitizeChild);
+
+	if (schema instanceof z4.ZodObject) {
+		const entries = Object.entries(schema.shape);
+		if (entries.length > context.maxObjectProperties) {
+			throw createLimitError(
+				context,
+				`MCP schema object exceeds maximum property count of ${context.maxObjectProperties}`,
+				'objectProperties',
+				context.maxObjectProperties,
+				entries.length,
+			);
+		}
+		const newShape: Record<string, z4.ZodType> = {};
+		for (const [key, value] of entries) {
+			newShape[key] = sanitizeChild(value, `${context.path}.${key}`);
+		}
+		return z4.object(newShape);
+	}
+
+	if (schema instanceof z4.ZodLazy) return sanitizeChild(schema.unwrap(), `${context.path}.lazy`);
+
+	if (schema instanceof z4.ZodOptional) {
+		return sanitizeChild(schema.unwrap(), `${context.path}?`).optional();
+	}
+
+	if (schema instanceof z4.ZodArray)
+		return z4.array(sanitizeChild(schema.element, `${context.path}[]`));
+
+	if (schema instanceof z4.ZodDefault) {
+		return sanitizeChild(schema.unwrap(), `${context.path}.default`).default(
+			schema.def.defaultValue,
+		);
+	}
+
+	// zod 4's prefault is what zod 3 called default.
+	if (schema instanceof z4.ZodPrefault) {
+		return sanitizeChild(schema.unwrap(), `${context.path}.default`).prefault(
+			schema.def.defaultValue,
+		);
+	}
+
+	if (schema instanceof z4.ZodNonOptional) {
+		return sanitizeChild(schema.unwrap(), `${context.path}.nonoptional`).nonoptional();
+	}
+
+	if (schema instanceof z4.ZodRecord) {
+		return z4.record(z4.string(), sanitizeChild(schema.valueType, `${context.path}.*`));
+	}
+
+	// Transforms and preprocess steps are pipes with a ZodTransform on one side, which
+	// zod 3 modelled as ZodEffects. Keep only the data side, as the zod 3 walk does.
+	if (schema instanceof z4.ZodPipe) {
+		if (schema.out instanceof z4.ZodTransform) {
+			return sanitizeChild(schema.in, `${context.path}.effect`);
+		}
+		if (schema.in instanceof z4.ZodTransform) {
+			return sanitizeChild(schema.out, `${context.path}.effect`);
+		}
+		return z4.pipe(
+			sanitizeChild(schema.in, `${context.path}.pipeline.in`),
+			sanitizeChild(schema.out, `${context.path}.pipeline.out`),
+		);
+	}
+
+	if (schema instanceof z4.ZodReadonly) {
+		return sanitizeChild(schema.unwrap(), `${context.path}.readonly`);
+	}
+	if (schema instanceof z4.ZodCatch) {
+		return sanitizeChild(schema.unwrap(), `${context.path}.catch`);
+	}
+
+	// zod 3's z.custom() was a refined ZodAny, which the zod 3 walk turns into ZodAny.
+	if (schema instanceof z4.ZodCustom) return z4.any();
+
+	if (isUnsupportedZod4Type(schema)) throw createUnsupportedTypeError(context, schema);
+
+	if (isSupportedZod4LeafSchema(schema)) return schema;
+
+	throw createUnsupportedTypeError(context, schema);
+}
+
 /**
  * Ensure a tool's top-level inputSchema produces `type: "object"` in JSON Schema.
  * Anthropic requires all tool input_schema to have `type: "object"` at the root.
  * If the sanitized schema isn't an object type, fall back to z.record(z.unknown())
  * which accepts any object — same fallback used when schema conversion fails.
  */
-export function ensureTopLevelObject(schema: z.ZodTypeAny): z.ZodTypeAny {
-	if (schema instanceof z.ZodObject || schema instanceof z.ZodRecord) {
+export function ensureTopLevelObject(schema: z.ZodTypeAny): z.ZodTypeAny;
+export function ensureTopLevelObject(schema: z4.ZodType): z4.ZodType;
+export function ensureTopLevelObject(schema: AnyZodSchema): AnyZodSchema;
+export function ensureTopLevelObject(schema: AnyZodSchema): AnyZodSchema {
+	if (schema instanceof z4.ZodType) {
+		// A zod 4 refinement adds no wrapper, so the flattened object is the schema itself.
+		if (schema instanceof z4.ZodObject || schema instanceof z4.ZodRecord) return schema;
+		return z4.record(z4.string(), z4.unknown());
+	}
+	const objectSchema = unwrapRequiredFieldCheck(schema);
+	if (objectSchema instanceof z.ZodObject || objectSchema instanceof z.ZodRecord) {
 		return schema;
 	}
 	// Fallback: accept any object rather than sending a non-object schema that
@@ -831,7 +1337,7 @@ export function ensureTopLevelObject(schema: z.ZodTypeAny): z.ZodTypeAny {
  * Preserves the original TypeScript type via the generic parameter so that
  * `z.infer<typeof sanitizedSchema>` still produces the discriminated union type.
  */
-export function sanitizeInputSchema<T extends z.ZodTypeAny>(schema: T): T {
+export function sanitizeInputSchema<T extends AnyZodSchema>(schema: T): T {
 	return ensureTopLevelObject(sanitizeZodType(schema, true)) as T;
 }
 
@@ -869,7 +1375,7 @@ export function sanitizeMcpToolSchemas(
 		const budget = { nodes: 0 };
 		try {
 			if (inputSchema) {
-				if (inputSchema instanceof z.ZodType) {
+				if (inputSchema instanceof z4.ZodType || inputSchema instanceof z.ZodType) {
 					inputSchema = ensureTopLevelObject(
 						sanitizeZodType(inputSchema, false, {
 							reportTruncation,
@@ -899,7 +1405,7 @@ export function sanitizeMcpToolSchemas(
 				}
 			}
 			if (outputSchema) {
-				if (outputSchema instanceof z.ZodType) {
+				if (outputSchema instanceof z4.ZodType || outputSchema instanceof z.ZodType) {
 					outputSchema = sanitizeZodType(outputSchema, false, {
 						reportTruncation,
 						maxDepth: options.maxDepth,

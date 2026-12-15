@@ -28,7 +28,7 @@ import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { useLogsStore } from '@/app/stores/logs.store';
 import { isChatNode } from '@/app/utils/aiUtils';
-import type { ThreadRuntime } from '../instanceAi.store';
+import type { ArtifactThread } from '../artifactThread';
 import { getExecutionResultsByWorkflow } from '../canvasPreview.utils';
 
 export interface SetupPanelExecutionResult {
@@ -40,7 +40,7 @@ export interface SetupPanelExecutionResult {
 
 export function useSetupPanelExecution(options: {
 	workflowId: MaybeRefOrGetter<string | undefined>;
-	thread: Pick<ThreadRuntime, 'id' | 'messages' | 'sendMessage' | 'rememberManualExecution'>;
+	thread: Pick<ArtifactThread, 'id' | 'artifactTurns' | 'sendMessage' | 'rememberManualExecution'>;
 }) {
 	const rootStore = useRootStore();
 	const { getTelemetryPayload } = useInstanceAiSetupPanelExperiment();
@@ -106,13 +106,9 @@ export function useSetupPanelExecution(options: {
 				workflow_id: workflowId,
 				thread_id: options.thread.id,
 			};
-			let agentExecutionId: string | undefined;
-			for (const message of options.thread.messages) {
-				if (message.agentTree)
-					agentExecutionId =
-						getExecutionResultsByWorkflow(message.agentTree).get(workflowId)?.executionId ??
-						agentExecutionId;
-			}
+			const agentExecutionId = getExecutionResultsByWorkflow(options.thread.artifactTurns).get(
+				workflowId,
+			)?.executionId;
 			const completed = createDeferredPromise<
 				Omit<SetupPanelExecutionResult, 'notified'> | undefined
 			>();

@@ -24,6 +24,7 @@ import {
 	createMultiNodeWorkflowFixture,
 	createFailingWorkflowFixture,
 	createWaitWorkflowFixture,
+	createSubNodeWorkflowFixture,
 } from './support/otel-workflow-fixtures';
 import { ExecutionLevelTracer } from '../execution-level-tracer';
 import { OtelSettingsService } from '../otel-settings.service';
@@ -222,6 +223,37 @@ describe('OTEL Workflow Tracing Integration', () => {
 		expect(workflowSpan).toBeDefined();
 		expect(workflowSpan.spanContext().traceId).toBe(inboundTraceId);
 	});
+
+	it.each([
+		['supply data', 'n8n-nodes-base.subNodeCallerTestNode'],
+		['an engine request', 'n8n-nodes-base.engineRequestCallerTestNode'],
+	])(
+		'should nest the span of a sub-node that runs as %s under its caller',
+		async (_, callerType) => {
+			const project = await createTeamProject();
+			const workflow = await createWorkflow(createSubNodeWorkflowFixture(callerType), project);
+			const executionId = await executeWorkflow(workflowRunner, workflow, project.id);
+			await waitForExecution(executionRepository, executionId);
+
+			const spans = otel.getFinishedSpans();
+			const workflowSpan = spans.find((s) => s.name === 'workflow.execute')!;
+			const nodeSpan = (name: string) =>
+				spans.find((s) => s.name === 'node.execute' && s.attributes['n8n.node.name'] === name)!;
+			const workflowSpanId = workflowSpan.spanContext().spanId;
+
+			expect(nodeSpan('Sub-node').parentSpanContext?.spanId).toBe(
+				nodeSpan('Caller').spanContext().spanId,
+			);
+			expect(nodeSpan('Caller').parentSpanContext?.spanId).toBe(workflowSpanId);
+			expect(nodeSpan('Trigger').parentSpanContext?.spanId).toBe(workflowSpanId);
+			expect(
+				new Set(
+					['Trigger', 'Caller', 'Sub-node'].map((name) => nodeSpan(name).spanContext().traceId),
+				),
+			).toEqual(new Set([workflowSpan.spanContext().traceId]));
+			expect(nodeSpan('Sub-node').attributes['n8n.execution.id']).toBe(executionId);
+		},
+	);
 });
 
 describe('Caller baggage', () => {
@@ -469,7 +501,7 @@ describe('Custom Telemetry Tags', () => {
 		expect(helperB.attributes['n8n.node.custom.service']).toBeUndefined();
 	});
 
-	it('should attach workflow custom telemetry tags only to the workflow span', async () => {
+	it('should attach workflow custom telemetry tags to the workflow span and node spans', async () => {
 		const project = await createTeamProject();
 		const workflow = await createWorkflow(
 			{
@@ -498,8 +530,8 @@ describe('Custom Telemetry Tags', () => {
 		);
 		expect(workflowSpan.attributes['n8n.workflow.custom.retryCount']).toBe('3');
 		expect(workflowSpan.attributes['n8n.workflow.custom.isCritical']).toBe('true');
-		expect(nodeSpan.attributes['n8n.workflow.custom.environment']).toBeUndefined();
-		expect(nodeSpan.attributes['n8n.workflow.custom.workflowName']).toBeUndefined();
+		expect(nodeSpan.attributes['n8n.workflow.custom.environment']).toBe('production');
+		expect(nodeSpan.attributes['n8n.workflow.custom.workflowName']).toBe('Custom Tags Workflow');
 	});
 
 	it('should send tags under their own keys when the prefixes are empty', async () => {

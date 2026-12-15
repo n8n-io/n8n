@@ -7,12 +7,12 @@ import {
 	buildChatModelFailureGuidance,
 	collectChatModelRecoveryContext,
 	collectChatModelRelatedNodeNames,
+	computeChatModelFindings,
 	computeChatModelValidationIssues,
 	computeUnavailableLocatorIssues,
 	extractChatModelParameter,
 	extractResourceLocatorValue,
 	normalizeChatModelId,
-	suggestReplacementModels,
 } from '../chat-model-validation';
 
 vi.mock('@n8n/agents/catalog', () => ({
@@ -91,39 +91,18 @@ describe('chat-model-validation', () => {
 		expect(guidance).toContain('Prefer one of: "newer-model", "other-model"');
 	});
 
-	it('suggests replacements from the catalog by newest release date', () => {
-		const suggestions = suggestReplacementModels({
-			id: 'openai',
-			name: 'OpenAI',
-			deprecatedModelIds: [],
-			models: {
-				'older-model': {
-					id: 'older-model',
-					name: 'Older',
-					releaseDate: '2024-01-01',
-					toolCall: true,
-				},
-				'newer-model': {
-					id: 'newer-model',
-					name: 'Newer',
-					releaseDate: '2025-06-01',
-					toolCall: true,
-				},
-			},
-		});
-		expect(suggestions[0]).toBe('newer-model');
-	});
-
-	it('flags deprecated catalog models and temperature when the catalog forbids it', async () => {
+	it('reports deprecated catalog models as informational and temperature as an error', async () => {
 		getCachedCatalogMock.mockResolvedValue({
 			openai: {
 				id: 'openai',
 				name: 'OpenAI',
 				deprecatedModelIds: ['gpt-4o-mini'],
+				deprecatedModels: { 'gpt-4o-mini': { family: 'gpt-mini' } },
 				models: {
 					'gpt-5-mini': {
 						id: 'gpt-5-mini',
 						name: 'GPT-5 mini',
+						family: 'gpt-mini',
 						releaseDate: '2025-08-01',
 						temperature: false,
 						toolCall: true,
@@ -145,17 +124,25 @@ describe('chat-model-validation', () => {
 			},
 		});
 
-		const context = { ...createMockContext(), modelFetch: vi.fn<typeof fetch>() };
-		const openAiIssues = await computeChatModelValidationIssues(context, {
+		const context = {
+			...createMockContext(),
+			modelFetch: vi.fn<typeof fetch>(),
+			catalogFetch: vi.fn<typeof fetch>(),
+		};
+		const deprecatedNode = {
 			name: 'OpenAI Model',
 			type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
 			parameters: {
 				model: { __rl: true, mode: 'id', value: 'gpt-4o-mini' },
 			},
-		} as unknown as NodeJSON);
-		expect(getCachedCatalogMock).toHaveBeenCalledWith({ fetch: context.modelFetch });
-		expect(openAiIssues.model?.[0]).toContain('deprecated');
-		expect(openAiIssues.model?.[0]).toContain('gpt-5-mini');
+		} as unknown as NodeJSON;
+		const openAiFindings = await computeChatModelFindings(context, deprecatedNode);
+		expect(getCachedCatalogMock).toHaveBeenCalledWith({ fetch: context.catalogFetch });
+		expect(openAiFindings).toEqual([
+			expect.objectContaining({ parameterPath: 'model', severity: 'informational' }),
+		]);
+		expect(openAiFindings[0].message).toContain('gpt-5-mini');
+		expect(await computeChatModelValidationIssues(context, deprecatedNode)).toEqual({});
 
 		const temperatureIssues = await computeChatModelValidationIssues(context, {
 			name: 'OpenAI Model',
@@ -167,14 +154,92 @@ describe('chat-model-validation', () => {
 		} as unknown as NodeJSON);
 		expect(temperatureIssues.options?.[0]).toContain('temperature');
 
-		const geminiIssues = await computeChatModelValidationIssues(context, {
+		const geminiFindings = await computeChatModelFindings(context, {
 			name: 'Gemini Model',
 			type: '@n8n/n8n-nodes-langchain.lmChatGoogleGemini',
 			parameters: {
 				modelName: 'models/gemini-2.5-flash',
 			},
 		} as unknown as NodeJSON);
-		expect(geminiIssues.modelName?.[0]).toContain('deprecated');
+		expect(geminiFindings).toEqual([
+			expect.objectContaining({ parameterPath: 'modelName', severity: 'informational' }),
+		]);
+	});
+
+	describe('temperature on a reasoning model with a reasoning effort', () => {
+		// models.dev reports `temperature: true` for these models because they
+		// accept it with reasoning effort "none". The node never sends "none".
+		beforeEach(() => {
+			getCachedCatalogMock.mockResolvedValue({
+				openai: {
+					id: 'openai',
+					name: 'OpenAI',
+					deprecatedModelIds: ['gpt-5.1'],
+					deprecatedModels: {
+						'gpt-5.1': { family: 'gpt', reasoning: true, temperature: true },
+					},
+					models: {
+						'gpt-5.6-luna': {
+							id: 'gpt-5.6-luna',
+							name: 'GPT-5.6 Luna',
+							family: 'gpt-luna',
+							reasoning: true,
+							temperature: true,
+							toolCall: true,
+						},
+						'gpt-4.1': {
+							id: 'gpt-4.1',
+							name: 'GPT-4.1',
+							family: 'gpt',
+							reasoning: false,
+							temperature: true,
+							toolCall: true,
+						},
+					},
+				},
+			});
+		});
+
+		function openAiNode(model: string, options: Record<string, unknown>): NodeJSON {
+			return {
+				name: 'OpenAI Model',
+				type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+				typeVersion: 1.3,
+				parameters: { model: { __rl: true, mode: 'list', value: model }, options },
+			} as unknown as NodeJSON;
+		}
+
+		it.each(['gpt-5.6-luna', 'gpt-5.1'])(
+			'blocks temperature together with a reasoning effort on %s',
+			async (model) => {
+				const findings = await computeChatModelFindings(
+					createMockContext(),
+					openAiNode(model, { temperature: 0.3, reasoningEffort: 'low' }),
+				);
+
+				expect(findings).toContainEqual(
+					expect.objectContaining({ parameterPath: 'options', severity: 'error' }),
+				);
+			},
+		);
+
+		it('keeps temperature without a reasoning effort', async () => {
+			const findings = await computeChatModelFindings(
+				createMockContext(),
+				openAiNode('gpt-5.6-luna', { temperature: 0.3 }),
+			);
+
+			expect(findings).toEqual([]);
+		});
+
+		it('keeps temperature on a model without reasoning', async () => {
+			const findings = await computeChatModelFindings(
+				createMockContext(),
+				openAiNode('gpt-4.1', { temperature: 0.3, reasoningEffort: 'low' }),
+			);
+
+			expect(findings).toEqual([]);
+		});
 	});
 
 	it('does not flag models that are merely absent from the catalog', async () => {
@@ -250,22 +315,103 @@ describe('chat-model-validation', () => {
 		expect(message.length).toBeLessThan(400);
 	});
 
-	it('collects recovery context with per-node suggestions and gateway availability', async () => {
+	const recoveryCatalog = {
+		openai: {
+			id: 'openai',
+			name: 'OpenAI',
+			deprecatedModelIds: ['retired-nano'],
+			deprecatedModels: { 'retired-nano': { family: 'gpt-nano' } },
+			models: {
+				'older-model': {
+					id: 'older-model',
+					name: 'Older',
+					family: 'gpt-mini',
+					releaseDate: '2025-01-01',
+					toolCall: true,
+				},
+				'newer-model': {
+					id: 'newer-model',
+					name: 'Newer',
+					family: 'gpt-mini',
+					releaseDate: '2025-06-01',
+					toolCall: true,
+				},
+				'gpt-6.2-sol-healthcare': {
+					id: 'gpt-6.2-sol-healthcare',
+					name: 'GPT-6.2 Sol Healthcare',
+					family: 'gpt-sol',
+					releaseDate: '2026-11-24',
+					toolCall: true,
+				},
+			},
+		},
+	};
+
+	it('suggests no recovery models when no active model shares the family of the node model', async () => {
+		getCachedCatalogMock.mockResolvedValue(recoveryCatalog);
+		const context = { credentialService: {} } as unknown as InstanceAiContext;
+
+		const recovery = await collectChatModelRecoveryContext(
+			context,
+			[
+				{
+					name: 'OpenAI Chat Model',
+					type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+					parameters: { model: 'retired-nano' },
+				},
+			],
+			undefined,
+		);
+
+		expect(recovery.suggestionsByNodeName.size).toBe(0);
+	});
+
+	it('suggests the three newest tool-capable models of the same family, newest first', async () => {
+		const model = (id: string, releaseDate: string, toolCall = true) => ({
+			id,
+			name: id,
+			family: 'gpt-mini',
+			releaseDate,
+			toolCall,
+		});
 		getCachedCatalogMock.mockResolvedValue({
 			openai: {
 				id: 'openai',
 				name: 'OpenAI',
 				deprecatedModelIds: [],
 				models: {
-					'newer-model': {
-						id: 'newer-model',
-						name: 'Newer',
-						releaseDate: '2025-06-01',
-						toolCall: true,
-					},
+					'mini-2024': model('mini-2024', '2024-07-01'),
+					'mini-2025': model('mini-2025', '2025-08-01'),
+					'mini-2026-a': model('mini-2026-a', '2026-03-01'),
+					'mini-2026-b': model('mini-2026-b', '2026-06-01'),
+					'mini-audio': model('mini-audio', '2026-09-01', false),
+					'mini-2023': model('mini-2023', '2023-01-01'),
 				},
 			},
 		});
+		const context = { credentialService: {} } as unknown as InstanceAiContext;
+
+		const recovery = await collectChatModelRecoveryContext(
+			context,
+			[
+				{
+					name: 'OpenAI Chat Model',
+					type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+					parameters: { model: 'mini-2023' },
+				},
+			],
+			undefined,
+		);
+
+		expect(recovery.suggestionsByNodeName.get('OpenAI Chat Model')).toEqual([
+			'mini-2026-b',
+			'mini-2026-a',
+			'mini-2025',
+		]);
+	});
+
+	it('collects recovery context with per-node suggestions and gateway availability', async () => {
+		getCachedCatalogMock.mockResolvedValue(recoveryCatalog);
 		const isAiGatewayCredentialType = vi.fn().mockResolvedValue(true);
 		const context = {
 			credentialService: { isAiGatewayCredentialType },
@@ -274,7 +420,11 @@ describe('chat-model-validation', () => {
 		const recovery = await collectChatModelRecoveryContext(
 			context,
 			[
-				{ name: 'OpenAI Chat Model', type: '@n8n/n8n-nodes-langchain.lmChatOpenAi' },
+				{
+					name: 'OpenAI Chat Model',
+					type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+					parameters: { model: { __rl: true, mode: 'list', value: 'older-model' } },
+				},
 				{ name: 'AI Agent', type: '@n8n/n8n-nodes-langchain.agent' },
 			],
 			{

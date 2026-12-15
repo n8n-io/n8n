@@ -1,10 +1,17 @@
 import {
 	testDb,
-	mockInstance,
 	createActiveWorkflow,
+	createWorkflowWithHistory,
 	deleteWorkflowAndWebhooks,
 } from '@n8n/backend-test-utils';
-import { type IWorkflowDb, type User, type WorkflowEntity } from '@n8n/db';
+import {
+	type IWorkflowDb,
+	type User,
+	type WorkflowEntity,
+	WorkflowPublicationOutboxRepository,
+} from '@n8n/db';
+import { Container } from '@n8n/di';
+import { NoOp } from 'n8n-nodes-base/nodes/NoOp/NoOp.node';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import { Readable } from 'node:stream';
@@ -20,10 +27,17 @@ import { agent as testAgent } from 'supertest';
 
 import { createUser } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
-import { initActiveWorkflowManager } from './shared/utils';
+import {
+	buildDefaultNodes,
+	initActiveWorkflowManager,
+	initBinaryDataService,
+	initNodeTypes,
+} from './shared/utils';
 
-import { NodeTypes } from '@/node-types';
 import { WebhookServer } from '@/webhooks/webhook-server';
+import { WorkflowPublicationNotifier } from '@/workflows/publication/workflow-publication-notifier';
+import { WorkflowPublicationOutboxConsumer } from '@/workflows/publication/workflow-publication-outbox-consumer';
+import { WorkflowService } from '@/workflows/workflow.service';
 
 vi.unmock('node:fs');
 
@@ -116,20 +130,17 @@ class WebhookTestingNode implements INodeType {
 
 describe('Webhook API', () => {
 	const nodeInstance = new WebhookTestingNode();
+	const testingNodeType = `n8n-nodes-base.${nodeInstance.description.name}`;
 	const node: INode = {
 		id: 'webhook-node-1',
 		name: 'Webhook',
-		type: nodeInstance.description.name,
+		type: testingNodeType,
 		typeVersion: 1,
 		position: [0, 0],
 		parameters: {},
 		webhookId: '5ccef736-be16-4d10-b7fb-feed7a61ff22',
 	};
 	const workflowData = { active: true, nodes: [node] } as Partial<IWorkflowDb>;
-
-	const nodeTypes = mockInstance(NodeTypes);
-	nodeTypes.getByName.mockReturnValue(nodeInstance);
-	nodeTypes.getByNameAndVersion.mockReturnValue(nodeInstance);
 
 	let user: User;
 	let agent: SuperAgentTest;
@@ -140,6 +151,19 @@ describe('Webhook API', () => {
 		await testDb.init();
 		user = await createUser();
 
+		await initNodeTypes({
+			...buildDefaultNodes(),
+			[testingNodeType]: {
+				type: nodeInstance,
+				sourcePath: '',
+			},
+			'n8n-nodes-base.noOp': {
+				type: new NoOp(),
+				sourcePath: '',
+			},
+		});
+		await initBinaryDataService();
+
 		const server = new WebhookServer();
 		await server.start();
 		agent = testAgent(server.app);
@@ -149,7 +173,16 @@ describe('Webhook API', () => {
 		uploadedFilePaths.length = 0;
 		uploadedFileContents.length = 0;
 		multipartBehavior = 'respond';
-		await testDb.truncate(['WorkflowEntity']);
+		await testDb.truncate([
+			'ExecutionEntity',
+			'WorkflowPublishedVersion',
+			'WorkflowPublicationOutbox',
+			'WorkflowPublicationTriggerStatus',
+			'WorkflowPublicationRetryState',
+			'WorkflowPublishHistory',
+			'WorkflowEntity',
+			'WorkflowHistory',
+		]);
 		workflow = await createActiveWorkflow(workflowData, user);
 		activeWorkflowManager = await initActiveWorkflowManager();
 	});
@@ -212,6 +245,18 @@ describe('Webhook API', () => {
 			expect(response.body).toEqual({
 				contentType: 'application/x-www-form-urlencoded',
 				body: { x: '5', y: 'str', z: 'false' },
+			});
+		});
+
+		test('should handle form-urlencoded in a legacy charset', async () => {
+			const response = await agent
+				.post('/webhook/abcd')
+				.set('content-type', 'application/x-www-form-urlencoded; charset=ISO-8859-1')
+				.send('text=Gr%FC%DFe');
+			expect(response.statusCode).toEqual(200);
+			expect(response.body).toEqual({
+				contentType: 'application/x-www-form-urlencoded',
+				body: { text: 'Grüße' },
 			});
 		});
 
@@ -344,6 +389,127 @@ describe('Webhook API', () => {
 					},
 				},
 			});
+		});
+	});
+
+	describe('Pin data handling', () => {
+		test('should ignore pin data in production webhook executions', async () => {
+			const webhookPath = 'b0d79ddb-df2d-49b1-8555-9fa2b482608f';
+			const pinnedWorkflow = await createWorkflowWithHistory(
+				{
+					name: 'PinData Test',
+					active: false,
+					nodes: [
+						{
+							id: '0a60e507-7f34-41c0-a0f9-697d852033b6',
+							name: 'When clicking ‘Execute workflow’',
+							type: 'n8n-nodes-base.manualTrigger',
+							typeVersion: 1,
+							position: [780, 320],
+							parameters: {},
+						},
+						{
+							id: '66425ce3-450d-4aa6-a53b-a701ab89c2de',
+							name: 'Webhook',
+							type: 'n8n-nodes-base.webhook',
+							typeVersion: 1.1,
+							position: [780, 540],
+							webhookId: webhookPath,
+							parameters: {
+								path: webhookPath,
+								responseMode: 'lastNode',
+								options: {},
+							},
+						},
+						{
+							id: '3211b3c5-49e9-4694-8f86-7a5783bc653a',
+							name: 'Init Data',
+							type: 'n8n-nodes-base.set',
+							typeVersion: 3.2,
+							position: [1000, 320],
+							parameters: {
+								fields: {
+									values: [{ name: 'nodeData', stringValue: 'init' }],
+								},
+								include: 'none',
+								options: {},
+							},
+						},
+						{
+							id: '97b31120-4720-4632-9d35-356f345119f7',
+							name: 'Pin Data',
+							type: 'n8n-nodes-base.set',
+							typeVersion: 3.2,
+							position: [1240, 320],
+							parameters: {
+								fields: {
+									values: [{ name: 'nodeData', stringValue: 'pin' }],
+								},
+								options: {},
+							},
+						},
+						{
+							id: '1ee7be4f-7006-43bf-bb0c-29db3058a399',
+							name: 'End',
+							type: 'n8n-nodes-base.noOp',
+							typeVersion: 1,
+							position: [1460, 320],
+							parameters: {},
+						},
+					],
+					connections: {
+						'When clicking ‘Execute workflow’': {
+							main: [[{ node: 'Init Data', type: NodeConnectionTypes.Main, index: 0 }]],
+						},
+						Webhook: {
+							main: [[{ node: 'Init Data', type: NodeConnectionTypes.Main, index: 0 }]],
+						},
+						'Init Data': {
+							main: [[{ node: 'Pin Data', type: NodeConnectionTypes.Main, index: 0 }]],
+						},
+						'Pin Data': {
+							main: [[{ node: 'End', type: NodeConnectionTypes.Main, index: 0 }]],
+						},
+					},
+					pinData: {
+						'Pin Data': [{ json: { nodeData: 'pin-overwritten' } }],
+					},
+					settings: {
+						executionOrder: 'v1',
+					},
+				},
+				user,
+			);
+
+			// Drain the publication outbox deterministically instead of starting a background poll loop.
+			const requestDrainSpy = vi
+				.spyOn(Container.get(WorkflowPublicationNotifier), 'requestDrain')
+				.mockImplementation(() => {});
+
+			try {
+				await Container.get(WorkflowService).activateWorkflow(user, pinnedWorkflow.id, {
+					versionId: pinnedWorkflow.versionId,
+				});
+				const outboxRecord = await Container.get(
+					WorkflowPublicationOutboxRepository,
+				).claimNextPendingRecord();
+				if (!outboxRecord) {
+					throw new Error('Expected workflow publication outbox record to be enqueued');
+				}
+				await Container.get(WorkflowPublicationOutboxConsumer).processRecord(
+					outboxRecord,
+					new AbortController().signal,
+				);
+
+				const response = await agent.get(`/webhook/${webhookPath}`);
+
+				expect(response.statusCode).toBe(200);
+				expect(response.body).toEqual({ nodeData: 'pin' });
+			} finally {
+				requestDrainSpy.mockRestore();
+				await activeWorkflowManager?.remove(pinnedWorkflow.id);
+				await deleteWorkflowAndWebhooks(pinnedWorkflow.id);
+			}
 		});
 	});
 });

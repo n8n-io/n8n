@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createRuntimeSkillSource } from '../../skills/registry';
 import type { AgentRuntimeConfig } from '../../types/runtime/agent-runtime';
@@ -44,6 +44,15 @@ describe('activateSkillDependencyTools', () => {
 
 	it('returns the same config when no deferred tool is a skill dependency', () => {
 		const original = makeConfig({ skillSource, deferredTools: [makeTool('other')] });
+		expect(activateSkillDependencyTools(original)).toBe(original);
+	});
+
+	it('keeps skill dependencies in the tool catalog in tool catalog mode', () => {
+		const original = makeConfig({
+			skillSource,
+			toolDeferral: { mode: 'tool-catalog' },
+			deferredTools: [makeTool('search_models')],
+		});
 		expect(activateSkillDependencyTools(original)).toBe(original);
 	});
 

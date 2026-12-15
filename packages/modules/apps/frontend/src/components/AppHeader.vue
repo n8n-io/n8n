@@ -8,6 +8,7 @@ import {
 	N8nDropdownMenu,
 	N8nIcon,
 	N8nSegmentControl,
+	N8nTooltip,
 	type DropdownMenuItemProps,
 	type IconOrEmoji,
 	type PathItem,
@@ -37,6 +38,8 @@ const props = defineProps<{
 	projectId: string;
 	app: AppResponse | null;
 	publishableVersion: AppVersionResponse | null;
+	/** How many connections have a warning. Configure shows a dot while it is above zero. */
+	attentionCount: number;
 }>();
 
 const emit = defineEmits<{
@@ -56,9 +59,25 @@ const latestAppsFetch = useLatestFetch();
 const project = ref<Project | null>(null);
 const projectApps = ref<AppResponse[]>([]);
 
+const attentionText = computed(() =>
+	props.attentionCount > 0
+		? i18n.baseText('apps.detail.tabs.configureAttention', {
+				adjustToNumber: props.attentionCount,
+				interpolate: { count: String(props.attentionCount) },
+			})
+		: undefined,
+);
+
 const tabOptions = computed(() => [
 	{ value: 'preview' as const, label: i18n.baseText('apps.detail.tabs.preview') },
-	{ value: 'configure' as const, label: i18n.baseText('apps.detail.tabs.configure') },
+	{
+		value: 'configure' as const,
+		// The label is also the accessible name, so it includes the warning.
+		label: attentionText.value
+			? `${i18n.baseText('apps.detail.tabs.configure')}, ${attentionText.value}`
+			: i18n.baseText('apps.detail.tabs.configure'),
+		data: { text: i18n.baseText('apps.detail.tabs.configure') },
+	},
 ]);
 
 const appsRoute = computed(() => ({ name: PROJECT_APPS, params: { projectId: props.projectId } }));
@@ -167,14 +186,23 @@ watch(
 			:options="tabOptions"
 			:class="$style.center"
 			data-test-id="app-header-tabs"
-		/>
+		>
+			<template #option="option">
+				<N8nTooltip
+					v-if="option.value === 'configure' && attentionText"
+					:content="attentionText"
+					placement="bottom"
+				>
+					<span>
+						{{ option.data?.text }}
+						<span :class="$style.attentionDot" data-test-id="app-header-configure-attention" />
+					</span>
+				</N8nTooltip>
+				<template v-else>{{ option.data?.text ?? option.label }}</template>
+			</template>
+		</N8nSegmentControl>
 		<div :class="$style.right">
-			<AppSharePopover
-				v-if="app?.publishedUrl"
-				:app="app"
-				:url="app.publishedUrl"
-				@updated="emit('updated', $event)"
-			/>
+			<AppSharePopover v-if="app?.publishedUrl" :app="app" :url="app.publishedUrl" />
 			<AppPublishButton
 				v-if="app"
 				:app="app"
@@ -188,15 +216,15 @@ watch(
 
 <style lang="scss" module>
 .header {
-	display: grid;
-	grid-template-columns: 1fr auto 1fr;
+	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--2xs);
 	padding: var(--spacing--xs) var(--spacing--md) var(--spacing--xs) var(--spacing--xs);
 	background-color: var(--background--surface);
 	border-bottom: var(--border);
 	flex-shrink: 0;
-	height: var(--height--4xl);
+	min-height: var(--height--4xl);
 	container-type: inline-size;
 	container-name: app-header;
 }
@@ -219,11 +247,11 @@ watch(
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	min-width: 0;
 }
 
 .left {
-	grid-column: 1;
+	flex: 1 1 0;
+	min-width: min(100%, var(--spacing--3xl));
 	overflow: hidden;
 }
 
@@ -232,11 +260,12 @@ watch(
 }
 
 .center {
-	grid-column: 2;
+	flex: 0 0 auto;
 }
 
 .right {
-	grid-column: 3;
+	flex: 1 0 0;
+	min-width: max-content;
 	justify-content: flex-end;
 }
 
@@ -260,5 +289,17 @@ watch(
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+/* An 8px warning dot on the top right corner of the control. It is positioned against the
+   segment item, so the padding offset lines its right edge up with the edge of the control. */
+.attentionDot {
+	position: absolute;
+	top: calc(-1 * var(--spacing--4xs));
+	right: calc(-1 * var(--n8n-segment-control--padding));
+	width: var(--spacing--2xs);
+	height: var(--spacing--2xs);
+	border-radius: var(--radius--full);
+	background-color: var(--color--warning);
 }
 </style>

@@ -1,12 +1,11 @@
+import type { TelemetryProxy } from '@n8n/backend-services';
 import {
 	getConnectionTypes,
 	NodeConnectionTypes,
 	type INodeOutputConfiguration,
 	type NodeConnectionType,
+	type INodeTypes,
 } from 'n8n-workflow';
-
-import type { NodeTypes } from '@/node-types';
-import type { Telemetry } from '@/telemetry';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { UserCalledMCPToolEventPayload } from '../../mcp.types';
@@ -123,16 +122,16 @@ export function formatInvalidAiToolSourceMessage(violations: InvalidAiToolSource
 	return [
 		'Invalid connection: a node was wired as a tool to an agent, but its type does not produce an ai_tool output.',
 		...lines,
-		"Use a node whose type produces an 'ai_tool' output — typically any node with a 'Tool' suffix (e.g. '@n8n/n8n-nodes-langchain.toolCalculator', '@n8n/n8n-nodes-langchain.toolHttpRequest', or '@n8n/n8n-nodes-langchain.agentTool' for sub-agent calls).",
+		"Use a node whose type produces an 'ai_tool' output — typically any node with a 'Tool' suffix (e.g. '@n8n/n8n-nodes-langchain.toolCalculator', 'n8n-nodes-base.httpRequestTool', or '@n8n/n8n-nodes-langchain.agentTool' for sub-agent calls).",
 	].join(' ');
 }
 
 /**
- * Build a `NodeOutputsResolver` backed by the runtime NodeTypes registry.
+ * Build a `NodeOutputsResolver` backed by the runtime node types registry.
  * Falls back to `undefined` for unknown / dynamic / unloadable types so the
  * caller treats those as "can't prove invalid".
  */
-export function createNodeOutputsResolver(nodeTypes: NodeTypes): NodeOutputsResolver {
+export function createNodeOutputsResolver(nodeTypes: INodeTypes): NodeOutputsResolver {
 	return (type, version) => {
 		try {
 			const nodeType = nodeTypes.getByNameAndVersion(type, version);
@@ -156,10 +155,10 @@ export function createNodeOutputsResolver(nodeTypes: NodeTypes): NodeOutputsReso
  */
 export function buildInvalidAiToolSourceErrorResponse<T extends Record<string, unknown>>(
 	workflow: WorkflowForToolSourceCheck,
-	nodeTypes: NodeTypes,
+	nodeTypes: INodeTypes,
 	buildOutput: (errorMessage: string) => T,
 	telemetryPayload: UserCalledMCPToolEventPayload,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 ): {
 	content: Array<{ type: 'text'; text: string }>;
 	structuredContent: T;

@@ -2,9 +2,11 @@ import {
 	activeLifecycleState,
 	droppedLifecycleState,
 	estimateObservationTokens,
+	fromObservationResumeColumns,
 	normalizeObservationLogReflection,
 	rankEpisodicMemoryEntries,
 	supersededLifecycleState,
+	toObservationResumeColumns,
 	uniqueStrings,
 	type AgentDbMessage,
 	type BuiltEpisodicMemoryCaptureStore,
@@ -12,6 +14,7 @@ import {
 	type BuiltMemory,
 	type BuiltObservationLogStore,
 	type BuiltObservationLogTaskLockStore,
+	type BuiltObservationResumeStore,
 	type EpisodicMemoryCaptureCandidate,
 	type EpisodicMemoryEntry,
 	type EpisodicMemoryEntrySource,
@@ -21,6 +24,7 @@ import {
 	type EpisodicMemorySearchOptions,
 	type EpisodicMemoryStatus,
 	type EpisodicMemoryTaskLockHandle,
+	type MemoryClock,
 	type MemoryDescriptor,
 	type NewEpisodicMemoryCaptureCandidate,
 	type NewEpisodicMemoryEntry,
@@ -36,6 +40,7 @@ import {
 	type ObservationLogScope,
 	type ObservationLogTaskKind,
 	type ObservationLogTaskLockHandle,
+	type ObservationResumeState,
 	type RetrievedEpisodicMemoryEntry,
 	type Thread,
 } from '@n8n/agents';
@@ -122,7 +127,8 @@ export class N8nMemory {
 		return metadata;
 	}
 
-	getImplementation(agentId: string) {
+	/** `clock` dates memory, see `MemoryClock`. Default: the real clock. */
+	getImplementation(agentId: string, clock?: MemoryClock) {
 		return new N8nMemoryImpl(
 			agentId,
 			this.threadRepository,
@@ -136,6 +142,7 @@ export class N8nMemory {
 			this.memoryEntryLockRepository,
 			this.memoryEntrySourceRepository,
 			this.memoryScopeRepository,
+			clock,
 		);
 	}
 }
@@ -150,6 +157,7 @@ export class N8nMemoryImpl
 		BuiltMemory,
 		BuiltObservationLogStore,
 		BuiltObservationLogTaskLockStore,
+		BuiltObservationResumeStore,
 		BuiltEpisodicMemoryStore,
 		BuiltEpisodicMemoryCaptureStore
 {
@@ -166,6 +174,8 @@ export class N8nMemoryImpl
 		private readonly memoryEntryLockRepository: AgentMemoryEntryLockRepository,
 		private readonly memoryEntrySourceRepository: AgentMemoryEntrySourceRepository,
 		private readonly memoryScopeRepository: AgentMemoryScopeRepository,
+		/** Dates memory. Task locks keep the real clock: the database compares them with its time. */
+		private readonly clock?: MemoryClock,
 	) {}
 
 	readonly episodic: BuiltEpisodicMemoryCaptureStore['episodic'] = {
@@ -540,6 +550,7 @@ export class N8nMemoryImpl
 			lastObservedMessageId: entity.lastObservedMessageId,
 			lastObservedAt: entity.lastObservedAt,
 			updatedAt: entity.updatedAt,
+			...(entity.workingSet !== null && { workingSet: entity.workingSet }),
 		};
 	}
 
@@ -551,11 +562,35 @@ export class N8nMemoryImpl
 				lastObservedMessageId: cursor.lastObservedMessageId,
 				lastObservedAt: cursor.lastObservedAt,
 				updatedAt: cursor.updatedAt,
+				// Leave the stored working set alone when the caller did not write one.
+				...(cursor.workingSet !== undefined && { workingSet: cursor.workingSet }),
 			},
 			{
 				conflictPaths: ['agentId', 'observationScopeId'],
 				skipUpdateIfNoValuesChanged: false,
 			},
+		);
+	}
+
+	async getResumeState(observationScopeId: string): Promise<ObservationResumeState | null> {
+		const entity = await this.observationCursorRepository.findOneBy({
+			agentId: this.agentId,
+			observationScopeId,
+		});
+		return entity ? fromObservationResumeColumns(observationScopeId, entity) : null;
+	}
+
+	async saveResumeState(state: ObservationResumeState): Promise<void> {
+		const { observationScopeId } = state;
+		const entity = await this.observationCursorRepository.findOneBy({
+			agentId: this.agentId,
+			observationScopeId,
+		});
+		if (!entity) return;
+		// Keep updatedAt: the Observer commit matches the cursor row on it.
+		await this.observationCursorRepository.update(
+			{ agentId: this.agentId, observationScopeId, updatedAt: entity.updatedAt },
+			{ ...toObservationResumeColumns(state), updatedAt: entity.updatedAt },
 		);
 	}
 
@@ -643,6 +678,7 @@ export class N8nMemoryImpl
 				agentId: this.agentId,
 				...candidateData,
 				resourceId,
+				...(this.clock && { createdAt: this.clock() }),
 			},
 			{},
 		);
@@ -894,6 +930,7 @@ export class N8nMemoryImpl
 			episodicWriteScopeId(scope),
 			reflection,
 			{},
+			this.clock?.(),
 		);
 		return {
 			...applied,

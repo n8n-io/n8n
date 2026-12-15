@@ -1,4 +1,8 @@
-import type { ExecutionSnapshot, StartExecutionRequest } from '@n8n/engine';
+import type {
+	ExecutionSnapshot,
+	ExecutionProgressSnapshot,
+	StartExecutionRequest,
+} from '@n8n/engine';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -49,6 +53,20 @@ describe('EngineDataPlaneProxyService', () => {
 	it('reads no execution when no provider is registered', async () => {
 		// A read degrades to a miss; only a start is worth failing loudly.
 		await expect(proxy.getExecution(executionId)).resolves.toBeUndefined();
+	});
+
+	it('reads no execution status when no provider is registered', async () => {
+		await expect(proxy.getExecutionProgress(executionId)).resolves.toBeUndefined();
+	});
+
+	it('reads the execution status from the provider', async () => {
+		const provider = mock<EngineDataPlaneProvider>();
+		const status = mock<ExecutionProgressSnapshot>({ id: executionId });
+		provider.getExecutionProgress.mockResolvedValue(status);
+		proxy.registerProvider(provider);
+
+		await expect(proxy.getExecutionProgress(executionId)).resolves.toBe(status);
+		expect(provider.getExecutionProgress).toHaveBeenCalledWith(executionId);
 	});
 
 	it('returns an empty search without a provider', async () => {
@@ -129,7 +147,7 @@ describe('EngineDataPlaneProxyService resume requests', () => {
 	it('answers both phases as not found without a provider', async () => {
 		const proxy = new EngineDataPlaneProxyService();
 
-		await expect(proxy.locateResumeTarget(executionId, { token: 't' })).resolves.toEqual({
+		await expect(proxy.locateResume({ id: executionId, token: 't' })).resolves.toEqual({
 			ok: false,
 			status: 404,
 			error: 'not_found',
@@ -149,16 +167,28 @@ describe('EngineDataPlaneProxyService resume requests', () => {
 			ok: true as const,
 			value: { execution: mock<ExecutionSnapshot>(), target: null },
 		};
-		provider.locateResumeTarget.mockResolvedValue(located);
+		provider.locateResume.mockResolvedValue(located);
 		const resolved = { ok: true as const, value: { executionId, stepId: 'step-1' } };
 		provider.resolveStep.mockResolvedValue(resolved);
 
-		await expect(proxy.locateResumeTarget(executionId, { token: 't' })).resolves.toBe(located);
+		await expect(proxy.locateResume({ id: executionId, token: 't' })).resolves.toBe(located);
 		await expect(proxy.resolveStep('step-1', { token: 't', outputs: [[]] })).resolves.toBe(
 			resolved,
 		);
 
-		expect(provider.locateResumeTarget).toHaveBeenCalledWith(executionId, { token: 't' });
+		expect(provider.locateResume).toHaveBeenCalledWith({ id: executionId, token: 't' });
 		expect(provider.resolveStep).toHaveBeenCalledWith('step-1', { token: 't', outputs: [[]] });
+	});
+
+	it('reads an approval callback through the provider, and nothing without one', () => {
+		const provider = mock<EngineDataPlaneProvider>();
+		const proxy = new EngineDataPlaneProxyService();
+		expect(proxy.readApprovalCallback('callback')).toBeUndefined();
+
+		proxy.registerProvider(provider);
+		provider.readApprovalCallback.mockReturnValue('step-1');
+
+		expect(proxy.readApprovalCallback('callback')).toBe('step-1');
+		expect(provider.readApprovalCallback).toHaveBeenCalledWith('callback');
 	});
 });

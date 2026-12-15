@@ -10,7 +10,7 @@ import { jsonParse } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 import os from 'os';
 import { sep } from 'path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ActiveExecutions } from '@/active-executions';
 import { OwnershipService } from '@/services/ownership.service';
@@ -135,7 +135,7 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 	override needsExpressionEngine = true;
 
-	override needsTaskRunner = true;
+	override needsCodeExecution = true;
 
 	/**
 	 * Gracefully handles exit.
@@ -193,6 +193,7 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 		await super.init();
 		await this.initLicense();
 		await this.initPolicyEnforcement();
+		await this.initExecutionLedger();
 		await this.initCommunityPackages();
 		await this.initBinaryDataService();
 		await this.initDataDeduplicationService();

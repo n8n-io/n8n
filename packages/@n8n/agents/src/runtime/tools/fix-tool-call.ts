@@ -2,7 +2,11 @@ import type { ToolCall } from '@ai-sdk/provider-utils';
 import { isRecord } from '@n8n/utils/is-record';
 import type { InvalidToolInputError, NoSuchToolError, ToolCallRepairFunction, ToolSet } from 'ai';
 
-import { isResolvedByLegacyAction, resolveToolForCall } from './tool-adapter';
+import {
+	findDispatcherForCall,
+	isResolvedByLegacyAction,
+	resolveToolForCall,
+} from './tool-adapter';
 import type { BuiltTool } from '../../types';
 import { isZodSchema } from '../../utils/zod';
 
@@ -20,10 +24,19 @@ function withoutAction(input: unknown): unknown {
 	return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'action'));
 }
 
+/** A former name that the tool keeps for stored calls only. A new call must stay unknown. */
+function isResumeOnlyFormerName(tool: BuiltTool, toolName: string): boolean {
+	return tool.legacyResumeOnly !== undefined && tool.name !== toolName;
+}
+
 const isZodEmptyObject = (schema: unknown) => {
 	if (!isZodSchema(schema)) return false;
-	const typeName = (schema._def as { typeName?: string }).typeName;
-	const shape = 'shape' in schema && typeName === 'ZodObject' ? schema.shape : undefined;
+	// zod 4 names the type in `_zod.def.type`, zod 3 in `_def.typeName`.
+	const isObject =
+		'_zod' in schema
+			? schema._zod.def.type === 'object'
+			: (schema._def as { typeName?: string }).typeName === 'ZodObject';
+	const shape = 'shape' in schema && isObject ? schema.shape : undefined;
 	if (typeof shape === 'object' && shape !== null && Object.keys(shape).length === 0) {
 		return true;
 	}
@@ -44,8 +57,30 @@ export const fixToolCall = async (
 	toolMap: Map<string, BuiltTool>,
 	// eslint-disable-next-line @typescript-eslint/require-await
 ): ReturnType<ToolCallRepairFunction<NoInfer<ToolSet>>> => {
+	if (options.toolCall.providerExecuted) return null;
 	const tool = resolveToolForCall(toolMap, options.toolCall.toolName, options.toolCall.input);
-	if (!tool || options.toolCall.providerExecuted) return null;
+	if (tool && isResumeOnlyFormerName(tool, options.toolCall.toolName)) return null;
+	if (!tool) {
+		// A direct call to a tool from the tool catalog, by its name or a former name, for
+		// example after the model reads an older conversation. Run it through its dispatcher.
+		if (options.error.name !== 'AI_NoSuchToolError') return null;
+		const routed = findDispatcherForCall(
+			toolMap,
+			options.toolCall.toolName,
+			options.toolCall.input,
+		);
+		if (!routed) return null;
+		const target = routed.dispatcher.dispatch?.resolve(routed.input);
+		if (target && isResumeOnlyFormerName(target.tool, options.toolCall.toolName)) return null;
+		return {
+			type: 'tool-call' as const,
+			toolCallId: options.toolCall.toolCallId,
+			toolName: routed.dispatcher.name,
+			input: JSON.stringify(routed.input),
+			providerExecuted: false,
+			dynamic: options.toolCall.dynamic,
+		};
+	}
 
 	// The tool map also registers former tool names. A model can still call a
 	// tool by a former name, for example after it reads an older conversation.

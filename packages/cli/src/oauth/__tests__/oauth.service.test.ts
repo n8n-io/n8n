@@ -1,3 +1,4 @@
+import { OAUTH2_ERROR_CODES } from '@n8n/api-types';
 import { LockAcquisitionTimeoutError, LockService, Logger } from '@n8n/backend-common';
 import { OutboundHttp, SsrfProtectionService, type HttpRequestClient } from '@n8n/backend-network';
 import {
@@ -9,13 +10,12 @@ import {
 import { OAuthJweServiceProxy } from '@n8n/backend-services/auth';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { OAuth2CredentialData } from '@n8n/client-oauth2';
-import { AuthError as OAuth2AuthError } from '@n8n/client-oauth2';
+import { AuthError as OAuth2AuthError, ERROR_RESPONSES } from '@n8n/client-oauth2';
 import { GlobalConfig, SsrfProtectionConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import type { AuthenticatedRequest, CredentialsEntity, ICredentialsDb, User } from '@n8n/db';
 import { CredentialsRepository } from '@n8n/db';
 import type { Request, Response } from 'express';
-import type { Cipher } from 'n8n-core';
 import { Credentials } from 'n8n-core';
 import type {
 	IHttpRequestOptions,
@@ -34,6 +34,7 @@ import { OAuthBrowserBindingService } from '@/oauth/oauth-browser-binding.servic
 import {
 	InvalidTargetError,
 	InvalidOAuthUrlError,
+	isAuthorizationResponseIssuerValid,
 	OauthService,
 	OauthVersion,
 	shouldSkipAuthOnOAuthCallback,
@@ -90,7 +91,6 @@ describe('OauthService', () => {
 	const urlService = mockInstance(UrlService);
 	const globalConfig = mockInstance(GlobalConfig);
 	const externalHooks = mockInstance(ExternalHooks);
-	const cipher = mock<Cipher>();
 	const dynamicCredentialsProxy = mockInstance(DynamicCredentialsProxy);
 	const authService = mockInstance(AuthService);
 	const oauthJweServiceProxy = mockInstance(OAuthJweServiceProxy);
@@ -135,14 +135,6 @@ describe('OauthService', () => {
 			mock<HttpRequestClient>({ request: requestMock as unknown as HttpRequestClient['request'] }),
 		);
 
-		cipher.encryptV2.mockImplementation(async (data: string | object) => {
-			const plaintext = typeof data === 'string' ? data : JSON.stringify(data);
-			return Buffer.from(plaintext).toString('base64');
-		});
-		cipher.decryptV2.mockImplementation(async (data: string) => {
-			return Buffer.from(data, 'base64').toString();
-		});
-
 		service = new OauthService(
 			logger,
 			lockService,
@@ -152,7 +144,6 @@ describe('OauthService', () => {
 			urlService,
 			globalConfig,
 			externalHooks,
-			cipher,
 			dynamicCredentialsProxy,
 			authService,
 			oauthJweServiceProxy,
@@ -226,6 +217,36 @@ describe('OauthService', () => {
 			ssrfProtectionConfig.enabled = false;
 
 			expect(service.getSsrfBridge()).toBeUndefined();
+		});
+	});
+
+	describe('extractOAuthErrorDetails', () => {
+		it('should extract error code and description from an AuthError body', () => {
+			const error = new OAuth2AuthError('Client authentication failed', {
+				error: 'invalid_client',
+				error_description: 'The OAuth client was not found.',
+			});
+
+			expect(service.extractOAuthErrorDetails(error)).toEqual({
+				errorCode: 'invalid_client',
+				errorDescription: 'The OAuth client was not found.',
+			});
+		});
+
+		it('should omit empty or non-string fields on an AuthError body', () => {
+			const error = new OAuth2AuthError('request failed', {
+				error: '',
+				error_description: 123,
+			});
+
+			expect(service.extractOAuthErrorDetails(error)).toEqual({});
+		});
+
+		it('should return an empty object for non-AuthError instances or non-record bodies', () => {
+			expect(service.extractOAuthErrorDetails(new Error('boom'))).toEqual({});
+			expect(service.extractOAuthErrorDetails(new OAuth2AuthError('boom', 'not-a-record'))).toEqual(
+				{},
+			);
 		});
 	});
 
@@ -509,12 +530,10 @@ describe('OauthService', () => {
 		});
 
 		it('should encrypt and save data to repository', async () => {
-			const encryptedData = await cipher.encryptV2({ existing: 'data' });
-
 			const credential = mock<ICredentialsDb>({
 				id: '1',
 				type: 'test',
-				data: encryptedData,
+				data: 'encrypted-data',
 			});
 			const toUpdate = { clientId: 'new-id' };
 			const toDelete = ['oldField'];
@@ -528,12 +547,10 @@ describe('OauthService', () => {
 		});
 
 		it('should use empty array for toDelete when not provided', async () => {
-			const encryptedData = await cipher.encryptV2({ existing: 'data' });
-
 			const credential = mock<ICredentialsDb>({
 				id: '1',
 				type: 'test',
-				data: encryptedData,
+				data: 'encrypted-data',
 			});
 			const toUpdate = { clientId: 'new-id' };
 
@@ -601,9 +618,7 @@ describe('OauthService', () => {
 		it('does not embed the CSRF payload in the URL state', async () => {
 			const [, base64State] = await service.createCsrfState();
 
-			// The payload now lives server-side in the per-flow cache, so the state
-			// carries no encrypted blob and never touches the cipher.
-			expect(cipher.encryptV2).not.toHaveBeenCalled();
+			// The payload lives server-side in the per-flow cache.
 			const base64Decoded = JSON.parse(Buffer.from(base64State, 'base64').toString());
 			expect(base64Decoded.data).toBeUndefined();
 		});
@@ -626,10 +641,9 @@ describe('OauthService', () => {
 			const state = {
 				token: 'token',
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			const mockCredential = mock<CredentialsEntity>({ id: 'credential-id' });
 			credentialsFinderService.findCredentialForUser.mockResolvedValue(mockCredential);
 			const req = mock<AuthenticatedRequest>({
@@ -638,7 +652,7 @@ describe('OauthService', () => {
 
 			const [decodedState, credential] = await (service as any).decodeCsrfState(encodedState, req);
 
-			expect(cipher.decryptV2).toHaveBeenCalledWith('encrypted-data');
+			expect(cacheService.get).toHaveBeenCalledWith('oauth:flow:token');
 			expect(decodedState).toMatchObject({
 				token: 'token',
 				createdAt: timestamp,
@@ -655,48 +669,106 @@ describe('OauthService', () => {
 			);
 		});
 
-		it('reads the CSRF payload from the per-flow cache when the URL state carries no blob', async () => {
+		it('should read the state payload only from the server-side flow state', async () => {
 			const csrfData = {
 				cid: 'credential-id',
 				userId: 'user-id',
 				origin: 'static-credential' as const,
 			};
-			// New-style state: token + timestamp only, no encrypted `data` in the URL.
-			const state = { token: 'token', createdAt: timestamp };
+			const state = {
+				token: 'token',
+				createdAt: timestamp,
+				data: 'client-supplied-data',
+				cid: 'other-credential-id',
+				origin: 'dynamic-credential',
+			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
-			cacheService.get.mockResolvedValue({ csrfSecret: 'secret', stateData: csrfData });
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			const mockCredential = mock<CredentialsEntity>({ id: 'credential-id' });
 			credentialsFinderService.findCredentialForUser.mockResolvedValue(mockCredential);
 			const req = mock<AuthenticatedRequest>({
 				user: mock<User>({ id: 'user-id' }),
 			});
 
-			const [decodedState, credential] = await (service as any).decodeCsrfState(encodedState, req);
+			const [decodedState] = await (service as any).decodeCsrfState(encodedState, req);
 
-			// Payload came from the cache, so the cipher is never consulted.
-			expect(cipher.decryptV2).not.toHaveBeenCalled();
-			expect(cacheService.get).toHaveBeenCalledWith('oauth:flow:token');
-			expect(decodedState).toMatchObject({
+			expect(decodedState).toEqual({
 				token: 'token',
+				createdAt: timestamp,
 				cid: 'credential-id',
 				userId: 'user-id',
 				origin: 'static-credential',
 			});
-			expect(credential).toBe(mockCredential);
+			expect(credentialsFinderService.findCredentialForUser).toHaveBeenCalledWith(
+				'credential-id',
+				req.user,
+				['credential:update'],
+				{ includeInstanceCredentials: true },
+			);
 		});
 
-		it('should throw error when state format is invalid', async () => {
-			const invalidState = 'not-base64-json';
+		it('should reject a state with no server-side flow state even when it carries extra data', async () => {
+			const state = { token: 'token', createdAt: timestamp, data: 'client-supplied-data' };
+			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
+			cacheService.get.mockResolvedValue(undefined);
 			const req = mock<AuthenticatedRequest>({
 				user: mock<User>({ id: 'user-id' }),
 			});
 
-			await expect((service as any).decodeCsrfState(invalidState, req)).rejects.toThrow(
-				'Invalid state format',
-			);
+			const decoding = (service as any).decodeCsrfState(encodedState, req);
+			await expect(decoding).rejects.toThrow(BadRequestError);
+			await expect(decoding).rejects.toThrow('The OAuth callback state is invalid!');
 		});
 
-		it('should throw UnexpectedError when cid is missing', async () => {
+		it.each([
+			['is not base64 JSON', 'not-base64-json', undefined],
+			[
+				'is an object',
+				{ token: 'token' },
+				{ csrfSecret: 'csrf-secret', stateData: { cid: 'credential-id' } },
+			],
+			[
+				'is an array',
+				[Buffer.from(JSON.stringify({ token: 'token', createdAt: timestamp })).toString('base64')],
+				{ csrfSecret: 'csrf-secret', stateData: { cid: 'credential-id' } },
+			],
+			[
+				'is a JSON value that is not an object',
+				Buffer.from('"token"').toString('base64'),
+				undefined,
+			],
+			[
+				'has no token',
+				Buffer.from(JSON.stringify({ createdAt: timestamp })).toString('base64'),
+				{ csrfSecret: 'csrf-secret', stateData: { cid: 'credential-id' } },
+			],
+			[
+				'has no server-side flow state',
+				Buffer.from(JSON.stringify({ token: 'token', createdAt: timestamp })).toString('base64'),
+				undefined,
+			],
+			[
+				'has a server-side flow state without a payload',
+				Buffer.from(JSON.stringify({ token: 'token', createdAt: timestamp })).toString('base64'),
+				{ csrfSecret: 'csrf-secret' },
+			],
+			[
+				'has a server-side payload without a credential id',
+				Buffer.from(JSON.stringify({ token: 'token', createdAt: timestamp })).toString('base64'),
+				{ csrfSecret: 'csrf-secret', stateData: { userId: 'user-id' } },
+			],
+		])('should return the same error when the state %s', async (_, encodedState, flowState) => {
+			cacheService.get.mockResolvedValue(flowState);
+			const req = mock<AuthenticatedRequest>({
+				user: mock<User>({ id: 'user-id' }),
+			});
+
+			const decoding = (service as any).decodeCsrfState(encodedState, req);
+			await expect(decoding).rejects.toThrow(BadRequestError);
+			await expect(decoding).rejects.toThrow('The OAuth callback state is invalid!');
+		});
+
+		it('should throw BadRequestError when cid is missing', async () => {
 			const csrfData = {
 				userId: 'user-id',
 				origin: 'static-credential' as const,
@@ -704,20 +776,19 @@ describe('OauthService', () => {
 			const state = {
 				token: 'token',
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			const req = mock<AuthenticatedRequest>({
 				user: mock<User>({ id: 'user-id' }),
 			});
 
 			await expect((service as any).decodeCsrfState(encodedState, req)).rejects.toThrow(
-				UnexpectedError,
+				BadRequestError,
 			);
 		});
 
-		it('should throw UnexpectedError when token is missing', async () => {
+		it('should throw BadRequestError when token is missing', async () => {
 			const csrfData = {
 				cid: 'credential-id',
 				userId: 'user-id',
@@ -725,16 +796,15 @@ describe('OauthService', () => {
 			};
 			const state = {
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			const req = mock<AuthenticatedRequest>({
 				user: mock<User>({ id: 'user-id' }),
 			});
 
 			await expect((service as any).decodeCsrfState(encodedState, req)).rejects.toThrow(
-				UnexpectedError,
+				BadRequestError,
 			);
 		});
 
@@ -747,10 +817,9 @@ describe('OauthService', () => {
 			const state = {
 				token: 'token',
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			const req = mock<AuthenticatedRequest>({
 				user: mock<User>({ id: 'user-id' }),
 			});
@@ -770,10 +839,9 @@ describe('OauthService', () => {
 			const state = {
 				token: 'token',
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			const req = mock<AuthenticatedRequest>({
 				user: undefined,
 			});
@@ -790,10 +858,9 @@ describe('OauthService', () => {
 			const state = {
 				token: 'token',
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			const mockCredential = mock<CredentialsEntity>({ id: 'credential-id' });
 			credentialsRepository.findOneBy.mockResolvedValue(mockCredential as any);
 			const req = mock<AuthenticatedRequest>({
@@ -822,10 +889,9 @@ describe('OauthService', () => {
 			const state = {
 				token: 'token',
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			const req = mock<AuthenticatedRequest>({
 				user: mock<User>({ id: 'user-id' }),
 			});
@@ -845,10 +911,9 @@ describe('OauthService', () => {
 			const state = {
 				token: 'token',
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			const req = mock<AuthenticatedRequest>({
 				user: undefined,
 			});
@@ -868,10 +933,9 @@ describe('OauthService', () => {
 			const state = {
 				token: 'token',
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			const mockCredential = mock<CredentialsEntity>({ id: 'credential-id' });
 			credentialsRepository.findOneBy.mockResolvedValue(mockCredential as any);
 			const req = mock<AuthenticatedRequest>({
@@ -897,10 +961,9 @@ describe('OauthService', () => {
 			const state = {
 				token: 'token',
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			const req = mock<AuthenticatedRequest>({
 				user: mock<User>({ id: 'user-id' }),
 			});
@@ -919,10 +982,9 @@ describe('OauthService', () => {
 			const state = {
 				token: 'token',
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			const req = mock<AuthenticatedRequest>({
 				user: mock<User>({ id: 'user-id' }),
 			});
@@ -942,10 +1004,9 @@ describe('OauthService', () => {
 			const state = {
 				token: 'token',
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			const req = mock<AuthenticatedRequest>({
 				user: mock<User>({ id: 'user-id' }),
 			});
@@ -958,8 +1019,8 @@ describe('OauthService', () => {
 
 		describe('browser binding', () => {
 			const buildEncodedState = (csrfData: object) => {
-				const state = { token: 'token', createdAt: timestamp, data: 'encrypted-data' };
-				cipher.decryptV2.mockResolvedValueOnce(JSON.stringify(csrfData));
+				const state = { token: 'token', createdAt: timestamp };
+				cacheService.get.mockResolvedValueOnce({ csrfSecret: 'csrf-secret', stateData: csrfData });
 				return Buffer.from(JSON.stringify(state)).toString('base64');
 			};
 
@@ -1237,6 +1298,48 @@ describe('OauthService', () => {
 		});
 	});
 
+	describe('peekCallbackFlowState', () => {
+		it('reads the flow state of the state token without deleting it', async () => {
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret' });
+			const state = Buffer.from(JSON.stringify({ token: 'the-token' })).toString('base64');
+
+			await expect(service.peekCallbackFlowState(state)).resolves.toEqual({
+				csrfSecret: 'csrf-secret',
+			});
+			expect(cacheService.get).toHaveBeenCalledWith('oauth:flow:the-token');
+			expect(cacheService.delete).not.toHaveBeenCalled();
+		});
+
+		it.each([undefined, 'not-base64-json', Buffer.from('null').toString('base64')])(
+			'returns undefined for the state %s',
+			async (state) => {
+				await expect(service.peekCallbackFlowState(state)).resolves.toBeUndefined();
+				expect(cacheService.get).not.toHaveBeenCalled();
+			},
+		);
+	});
+
+	describe('isAuthorizationResponseIssuerValid', () => {
+		const issuer = 'https://auth.example.com';
+
+		it.each([
+			['iss matches', { issuer }, issuer, true],
+			['iss differs by a trailing slash', { issuer }, `${issuer}/`, false],
+			['iss differs', { issuer }, 'https://attacker.example', false],
+			['iss is absent and not required', { issuer }, undefined, true],
+			['iss is absent but required', { issuer, isIssuerParameterRequired: true }, undefined, false],
+			['iss is present but no issuer is recorded', {}, issuer, false],
+			['iss is absent and there is no flow state', undefined, undefined, false],
+		])('returns the correct result when %s', (_, flowState, iss, expected) => {
+			expect(
+				isAuthorizationResponseIssuerValid(
+					flowState && { csrfSecret: 'csrf-secret', ...flowState },
+					iss,
+				),
+			).toBe(expected);
+		});
+	});
+
 	describe('getCarriedOverTokenData', () => {
 		const tokens = { access_token: 'old', refresh_token: 'old-refresh' };
 
@@ -1312,7 +1415,6 @@ describe('OauthService', () => {
 			const state = {
 				token: stateToken,
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
 
@@ -1326,13 +1428,14 @@ describe('OauthService', () => {
 				user: mock<User>({ id: 'user-id' }),
 			});
 
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			credentialsFinderService.findCredentialForUser.mockResolvedValue(mockCredential);
 			vi.mocked(WorkflowExecuteAdditionalData.getBase).mockResolvedValue(mockAdditionalData);
 			credentialsHelper.getDecrypted.mockResolvedValue(mockDecryptedData);
 			credentialsHelper.applyDefaultsAndOverwrites.mockResolvedValue(mockOAuthCredentials);
 			cacheService.get.mockResolvedValue({
 				csrfSecret: 'csrf-secret',
+				stateData: csrfData,
 				codeVerifier: 'code-verifier',
 			});
 
@@ -1351,7 +1454,11 @@ describe('OauthService', () => {
 				origin: 'static-credential',
 			});
 			// Flow state read from cache and consumed (replay protection)
-			expect(result[4]).toEqual({ csrfSecret: 'csrf-secret', codeVerifier: 'code-verifier' });
+			expect(result[4]).toEqual({
+				csrfSecret: 'csrf-secret',
+				stateData: csrfData,
+				codeVerifier: 'code-verifier',
+			});
 			expect(cacheService.delete).toHaveBeenCalledWith(`oauth:flow:${stateToken}`);
 			// Names the user on a policy block while the credential is decrypted.
 			expect(WorkflowExecuteAdditionalData.getBase).toHaveBeenCalledWith({ userId: 'user-id' });
@@ -1369,7 +1476,6 @@ describe('OauthService', () => {
 			const state = {
 				token: stateToken,
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
 
@@ -1383,7 +1489,7 @@ describe('OauthService', () => {
 				user: mock<User>({ id: 'user-id' }),
 			});
 
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			credentialsFinderService.findCredentialForUser.mockResolvedValue(mockCredential);
 			vi.mocked(WorkflowExecuteAdditionalData.getBase).mockResolvedValue(mockAdditionalData);
 			credentialsHelper.getDecrypted.mockResolvedValue(mockDecryptedData);
@@ -1399,7 +1505,7 @@ describe('OauthService', () => {
 			const makeRequest = () => {
 				const token = new (require('csrf'))();
 				const stateToken = token.create('csrf-secret');
-				const state = { token: stateToken, createdAt: timestamp, data: 'encrypted-data' };
+				const state = { token: stateToken, createdAt: timestamp };
 				const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
 				const req = mock<OAuthRequest.OAuth2Credential.Callback>({
 					query: { state: encodedState },
@@ -1408,13 +1514,6 @@ describe('OauthService', () => {
 				const mockCredential = mock<CredentialsEntity>({ id: 'credential-id' });
 				const mockAdditionalData = mock<IWorkflowExecuteAdditionalData>();
 
-				cipher.decryptV2.mockResolvedValue(
-					JSON.stringify({
-						cid: 'credential-id',
-						userId: 'user-id',
-						origin: 'static-credential',
-					}),
-				);
 				credentialsFinderService.findCredentialForUser.mockResolvedValue(mockCredential);
 				vi.mocked(WorkflowExecuteAdditionalData.getBase).mockResolvedValue(mockAdditionalData);
 				credentialsHelper.getDecrypted.mockResolvedValue({ clientId: '' });
@@ -1422,10 +1521,19 @@ describe('OauthService', () => {
 
 				return { req, mockAdditionalData };
 			};
+			const stateData = {
+				cid: 'credential-id',
+				userId: 'user-id',
+				origin: 'static-credential',
+			};
 
 			it('should apply the managed version pinned in the flow state', async () => {
 				const { req, mockAdditionalData } = makeRequest();
-				cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', managedVersion: 2 });
+				cacheService.get.mockResolvedValue({
+					csrfSecret: 'csrf-secret',
+					stateData,
+					managedVersion: 2,
+				});
 				vi.spyOn(service as any, 'verifyCsrfState').mockReturnValue(true);
 
 				const result = await service.resolveCredential(req);
@@ -1464,10 +1572,9 @@ describe('OauthService', () => {
 			const state = {
 				token: 'token',
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 
 			const req = mock<OAuthRequest.OAuth2Credential.Callback>({
 				query: { state: encodedState },
@@ -1480,7 +1587,7 @@ describe('OauthService', () => {
 			await expect(service.resolveCredential(req)).rejects.toThrow('Credential not found');
 		});
 
-		it('should throw UnexpectedError when CSRF state is invalid', async () => {
+		it('should throw BadRequestError when CSRF state is invalid', async () => {
 			const csrfData = {
 				cid: 'credential-id',
 				userId: 'user-id',
@@ -1489,10 +1596,9 @@ describe('OauthService', () => {
 			const state = {
 				token: 'token',
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 
 			const mockCredential = mock<CredentialsEntity>({ id: 'credential-id' });
 			const mockDecryptedData = { csrfSecret: 'csrf-secret' };
@@ -1511,7 +1617,7 @@ describe('OauthService', () => {
 
 			vi.spyOn(service as any, 'verifyCsrfState').mockReturnValue(false);
 
-			await expect(service.resolveCredential(req)).rejects.toThrow(UnexpectedError);
+			await expect(service.resolveCredential(req)).rejects.toThrow(BadRequestError);
 			await expect(service.resolveCredential(req)).rejects.toThrow(
 				'The OAuth callback state is invalid!',
 			);
@@ -1529,7 +1635,6 @@ describe('OauthService', () => {
 			const state = {
 				token: stateToken,
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
 
@@ -1543,12 +1648,11 @@ describe('OauthService', () => {
 				user: mock<User>({ id: 'user-id' }),
 			});
 
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			credentialsRepository.findOneBy.mockResolvedValue(mockCredential);
 			vi.mocked(WorkflowExecuteAdditionalData.getBase).mockResolvedValue(mockAdditionalData);
 			credentialsHelper.getDecrypted.mockResolvedValue(mockDecryptedData);
 			credentialsHelper.applyDefaultsAndOverwrites.mockResolvedValue(mockOAuthCredentials);
-			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret' });
 
 			const verifySpy = vi.spyOn(service as any, 'verifyCsrfState').mockReturnValue(true);
 
@@ -1576,7 +1680,6 @@ describe('OauthService', () => {
 			const state = {
 				token: 'token',
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
 
@@ -1585,7 +1688,7 @@ describe('OauthService', () => {
 				user: mock<User>({ id: 'user-id' }),
 			});
 
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 
 			await expect(service.resolveCredential(req)).rejects.toThrow(AuthError);
 		});
@@ -1602,7 +1705,6 @@ describe('OauthService', () => {
 			const state = {
 				token: stateToken,
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
 
@@ -1616,12 +1718,11 @@ describe('OauthService', () => {
 				user: undefined, // External flow carries no n8n user
 			});
 
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			credentialsRepository.findOneBy.mockResolvedValue(mockCredential);
 			vi.mocked(WorkflowExecuteAdditionalData.getBase).mockResolvedValue(mockAdditionalData);
 			credentialsHelper.getDecrypted.mockResolvedValue(mockDecryptedData);
 			credentialsHelper.applyDefaultsAndOverwrites.mockResolvedValue(mockOAuthCredentials);
-			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret' });
 
 			const verifySpy = vi.spyOn(service as any, 'verifyCsrfState').mockReturnValue(true);
 
@@ -1655,7 +1756,6 @@ describe('OauthService', () => {
 			const state = {
 				token: stateToken,
 				createdAt: timestamp,
-				data: 'encrypted-data',
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
 
@@ -1666,7 +1766,7 @@ describe('OauthService', () => {
 				user: undefined,
 			});
 
-			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
+			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			credentialsRepository.findOneBy.mockResolvedValue(mockCredential);
 
 			await expect(service.resolveCredential(req)).rejects.toThrow('Unauthorized');
@@ -1797,6 +1897,49 @@ describe('OauthService', () => {
 			expect(res.render).toHaveBeenCalledWith('oauth-error-callback', {
 				error: { message, reason },
 			});
+		});
+
+		it('should include safe OAuth2 error code when passed explicitly', () => {
+			const res = mock<Response>();
+			const message = 'Client authentication failed';
+			const reason = 'Custom display reason';
+
+			service.renderCallbackError(res, message, reason, 'invalid_client');
+
+			expect(res.render).toHaveBeenCalledWith('oauth-error-callback', {
+				error: { message, reason, code: 'invalid_client' },
+			});
+		});
+
+		it('should not extract code from reason when code is not passed explicitly', () => {
+			const res = mock<Response>();
+			const message = 'Storage failed';
+			const reason = 'invalid_client: internal cause message';
+
+			service.renderCallbackError(res, message, reason);
+
+			expect(res.render).toHaveBeenCalledWith('oauth-error-callback', {
+				error: { message, reason },
+			});
+		});
+
+		it.each(['constructor', 'toString', 'unknown_code', 'invalid_client: suffix'])(
+			'should omit code when explicit code %s is not a known RFC 6749 error code',
+			(code) => {
+				const res = mock<Response>();
+				const message = 'Test error message';
+				const reason = 'Test reason';
+
+				service.renderCallbackError(res, message, reason, code);
+
+				expect(res.render).toHaveBeenCalledWith('oauth-error-callback', {
+					error: { message, reason },
+				});
+			},
+		);
+
+		it('should keep shared OAUTH2_ERROR_CODES aligned with client-oauth2 ERROR_RESPONSES', () => {
+			expect([...OAUTH2_ERROR_CODES].sort()).toEqual(Object.keys(ERROR_RESPONSES).sort());
 		});
 	});
 
@@ -2290,6 +2433,42 @@ describe('OauthService', () => {
 	});
 
 	describe('generateAOauth2AuthUri', () => {
+		it('should log only the credential ID and origin', async () => {
+			const { ClientOAuth2 } = await import('@n8n/client-oauth2');
+			vi.mocked(ClientOAuth2).mockImplementation(function () {
+				return {
+					code: {
+						getUri: vi.fn().mockReturnValue({ toString: () => 'https://example.domain/auth' }),
+					},
+				} as any;
+			});
+			const credential = mock<CredentialsEntity>({ id: '1', type: 'googleOAuth2Api' });
+			vi.spyOn(service, 'getNewConnectionCredentials').mockResolvedValue({
+				oauthCredentials: {
+					clientId: 'client_id',
+					clientSecret: 'client_secret',
+					authUrl: 'https://example.domain/oauth2/auth',
+					accessTokenUrl: 'https://example.domain/oauth2/token',
+					scope: 'openid',
+					grantType: 'authorizationCode',
+					authentication: 'header',
+				},
+			});
+			vi.spyOn(service, 'encryptAndSaveData').mockResolvedValue(undefined);
+
+			await service.generateAOauth2AuthUri(credential, {
+				cid: credential.id,
+				origin: 'static-credential',
+				userId: 'user-id',
+				authorizationHeader: 'Bearer test-value',
+			});
+
+			expect(logger.debug).toHaveBeenCalledWith('OAuth2 authorization url created for credential', {
+				credentialId: '1',
+				origin: 'static-credential',
+			});
+		});
+
 		it('should generate auth URI without dynamic client registration', async () => {
 			const { ClientOAuth2 } = await import('@n8n/client-oauth2');
 			const mockGetUri = vi.fn().mockReturnValue({
@@ -2579,6 +2758,7 @@ describe('OauthService', () => {
 			});
 			vi.mocked(httpClientMock.get).mockResolvedValue({
 				data: {
+					issuer: 'https://example.domain',
 					authorization_endpoint: 'https://example.domain/oauth2/auth',
 					token_endpoint: 'https://example.domain/oauth2/token',
 					registration_endpoint: 'https://example.domain/oauth2/register',
@@ -2586,6 +2766,7 @@ describe('OauthService', () => {
 					token_endpoint_auth_methods_supported: ['none', 'client_secret_basic'],
 					code_challenge_methods_supported: ['S256'],
 					scopes_supported: ['openid', 'profile'],
+					authorization_response_iss_parameter_supported: true,
 				},
 			} as any);
 
@@ -2612,6 +2793,8 @@ describe('OauthService', () => {
 			expect(httpClientMock.post).toHaveBeenCalledWith(
 				'https://example.domain/oauth2/register',
 				expect.objectContaining({
+					// The test instance runs on localhost.
+					application_type: 'native',
 					client_name: 'n8n',
 					grant_types: ['authorization_code', 'refresh_token'],
 				}),
@@ -2643,6 +2826,8 @@ describe('OauthService', () => {
 				expect.objectContaining({
 					csrfSecret: expect.any(String),
 					codeVerifier: 'code_verifier',
+					issuer: 'https://example.domain',
+					isIssuerParameterRequired: true,
 				}),
 				expect.any(Number),
 			);
@@ -2675,6 +2860,7 @@ describe('OauthService', () => {
 			});
 			vi.mocked(httpClientMock.get).mockResolvedValue({
 				data: {
+					issuer: 'https://example.domain',
 					authorization_endpoint: 'https://example.domain/oauth2/auth',
 					token_endpoint: 'https://example.domain/oauth2/token',
 					registration_endpoint: 'https://example.domain/oauth2/register',
@@ -2707,7 +2893,7 @@ describe('OauthService', () => {
 				oauthCredentials,
 			});
 			vi.mocked(httpClientMock.get).mockResolvedValue({
-				data: { invalid: 'metadata' },
+				data: { issuer: 'https://example.domain', invalid: 'metadata' },
 			} as any);
 
 			await expect(
@@ -2743,6 +2929,7 @@ describe('OauthService', () => {
 			});
 			vi.mocked(httpClientMock.get).mockResolvedValue({
 				data: {
+					issuer: 'https://example.domain',
 					authorization_endpoint: 'https://example.domain/oauth2/auth',
 					token_endpoint: 'https://example.domain/oauth2/token',
 					registration_endpoint: 'https://example.domain/oauth2/register',
@@ -2797,12 +2984,13 @@ describe('OauthService', () => {
 			});
 			vi.mocked(httpClientMock.get).mockResolvedValue({
 				data: {
+					issuer: 'https://example.domain',
 					authorization_endpoint: 'https://example.domain/oauth2/auth',
 					token_endpoint: 'https://example.domain/oauth2/token',
 					registration_endpoint: 'https://example.domain/oauth2/register',
 					grant_types_supported: ['authorization_code', 'refresh_token'],
 					token_endpoint_auth_methods_supported: ['client_secret_post'],
-					code_challenge_methods_supported: [],
+					code_challenge_methods_supported: ['S256'],
 				},
 			} as any);
 
@@ -3022,6 +3210,92 @@ describe('OauthService', () => {
 		});
 	});
 
+	describe('generateAOauth2AuthUri with DCR scopes', () => {
+		const registerWithScopes = async ({
+			supportsDynamicClientRegistration,
+		}: {
+			supportsDynamicClientRegistration: boolean;
+		}) => {
+			const { ClientOAuth2 } = await import('@n8n/client-oauth2');
+			vi.mocked(ClientOAuth2).mockImplementation(function () {
+				return {
+					code: { getUri: vi.fn().mockReturnValue({ toString: () => 'https://todoist.com/auth' }) },
+				} as any;
+			});
+			const pkceChallenge = await import('pkce-challenge');
+			vi.mocked(pkceChallenge.default).mockResolvedValue({
+				code_verifier: 'code_verifier',
+				code_challenge: 'code_challenge',
+			});
+			credentialsHelper.supportsDynamicClientRegistration.mockReturnValue(
+				supportsDynamicClientRegistration,
+			);
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{
+					displayName: 'Scope',
+					name: 'scope',
+					type: 'hidden',
+					default: 'data:read_write,data:delete',
+				},
+			]);
+
+			const credential = mock<CredentialsEntity>({ id: '1', type: 'todoistOAuth2Api' });
+			vi.spyOn(service, 'getNewConnectionCredentials').mockResolvedValue({
+				oauthCredentials: {
+					serverUrl: 'https://todoist.com',
+					useDynamicClientRegistration: true,
+				} as OAuth2CredentialData,
+			});
+			vi.mocked(httpClientMock.get).mockResolvedValue({
+				data: {
+					issuer: 'https://todoist.com',
+					authorization_endpoint: 'https://todoist.com/oauth/authorize',
+					token_endpoint: 'https://todoist.com/oauth/access_token',
+					registration_endpoint: 'https://todoist.com/oauth/register',
+					grant_types_supported: ['authorization_code', 'refresh_token'],
+					token_endpoint_auth_methods_supported: ['none'],
+					code_challenge_methods_supported: ['S256'],
+					scopes_supported: ['data:read', 'data:read_write', 'data:delete', 'project:delete'],
+				},
+			} as any);
+			vi.mocked(httpClientMock.post).mockResolvedValue({
+				data: { client_id: 'registered-client-id' },
+			} as any);
+			vi.spyOn(service, 'encryptAndSaveData').mockResolvedValue(undefined);
+
+			await service.generateAOauth2AuthUri(credential, {
+				cid: credential.id,
+				origin: 'static-credential',
+				userId: 'user-id',
+			});
+		};
+
+		it('requests the scope that a credential type with Automatic mode declares', async () => {
+			await registerWithScopes({ supportsDynamicClientRegistration: true });
+
+			expect(httpClientMock.post).toHaveBeenCalledWith(
+				'https://todoist.com/oauth/register',
+				expect.objectContaining({ scope: 'data:read_write data:delete' }),
+			);
+			expect(service.encryptAndSaveData).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ scope: 'data:read_write,data:delete' }),
+				expect.anything(),
+			);
+		});
+
+		it('requests the advertised scopes for other credential types, such as MCP', async () => {
+			await registerWithScopes({ supportsDynamicClientRegistration: false });
+
+			expect(httpClientMock.post).toHaveBeenCalledWith(
+				'https://todoist.com/oauth/register',
+				expect.objectContaining({
+					scope: 'data:read data:read_write data:delete project:delete',
+				}),
+			);
+		});
+	});
+
 	describe('generateAOauth2AuthUri with DCR and RFC 8414 compliance', () => {
 		it('should insert .well-known between host and path per RFC 8414', async () => {
 			const { ClientOAuth2 } = await import('@n8n/client-oauth2');
@@ -3048,6 +3322,7 @@ describe('OauthService', () => {
 			});
 			vi.mocked(httpClientMock.get).mockResolvedValue({
 				data: {
+					issuer: 'https://example.domain/issuer1',
 					authorization_endpoint: 'https://example.domain/issuer1/authorize',
 					token_endpoint: 'https://example.domain/issuer1/token',
 					registration_endpoint: 'https://example.domain/issuer1/register',
@@ -3105,6 +3380,7 @@ describe('OauthService', () => {
 			});
 			vi.mocked(httpClientMock.get).mockResolvedValue({
 				data: {
+					issuer: 'https://example.domain',
 					authorization_endpoint: 'https://example.domain/authorize',
 					token_endpoint: 'https://example.domain/token',
 					registration_endpoint: 'https://example.domain/register',
@@ -3160,6 +3436,7 @@ describe('OauthService', () => {
 			});
 			vi.mocked(httpClientMock.get).mockResolvedValue({
 				data: {
+					issuer: 'https://example.domain/issuer1',
 					authorization_endpoint: 'https://example.domain/authorize',
 					token_endpoint: 'https://example.domain/token',
 					registration_endpoint: 'https://example.domain/register',
@@ -3212,6 +3489,7 @@ describe('OauthService', () => {
 			});
 			vi.mocked(httpClientMock.get).mockResolvedValue({
 				data: {
+					issuer: 'https://oauth.example.com/tenant/auth/provider',
 					authorization_endpoint: 'https://oauth.example.com/tenant/auth/provider/authorize',
 					token_endpoint: 'https://oauth.example.com/tenant/auth/provider/token',
 					registration_endpoint: 'https://oauth.example.com/tenant/auth/provider/register',
@@ -3271,6 +3549,7 @@ describe('OauthService', () => {
 				.mockRejectedValueOnce(new Error('404 Not Found')) // RFC 8414
 				.mockResolvedValueOnce({
 					data: {
+						issuer: 'https://example.domain/issuer1',
 						authorization_endpoint: 'https://example.domain/issuer1/authorize',
 						token_endpoint: 'https://example.domain/issuer1/token',
 						registration_endpoint: 'https://example.domain/issuer1/register',
@@ -3337,6 +3616,7 @@ describe('OauthService', () => {
 				.mockRejectedValueOnce(new Error('404 Not Found')) // OpenID Connect path insertion
 				.mockResolvedValueOnce({
 					data: {
+						issuer: 'https://example.domain/issuer1',
 						authorization_endpoint: 'https://example.domain/issuer1/authorize',
 						token_endpoint: 'https://example.domain/issuer1/token',
 						registration_endpoint: 'https://example.domain/issuer1/register',
@@ -3406,6 +3686,7 @@ describe('OauthService', () => {
 				.mockRejectedValueOnce(new Error('401')) // OpenID Connect path appending
 				.mockResolvedValueOnce({
 					data: {
+						issuer: 'https://mcp.atlassian.com',
 						authorization_endpoint: 'https://mcp.atlassian.com/authorize',
 						token_endpoint: 'https://mcp.atlassian.com/token',
 						registration_endpoint: 'https://mcp.atlassian.com/register',
@@ -3516,6 +3797,7 @@ describe('OauthService', () => {
 				// Authorization server metadata discovery
 				.mockResolvedValueOnce({
 					data: {
+						issuer: 'https://auth.example.com',
 						authorization_endpoint: 'https://auth.example.com/authorize',
 						token_endpoint: 'https://auth.example.com/token',
 						registration_endpoint: 'https://auth.example.com/register',
@@ -3585,6 +3867,7 @@ describe('OauthService', () => {
 				// Fall back to direct authorization server discovery
 				.mockResolvedValueOnce({
 					data: {
+						issuer: 'https://example.domain/issuer1',
 						authorization_endpoint: 'https://example.domain/issuer1/authorize',
 						token_endpoint: 'https://example.domain/issuer1/token',
 						registration_endpoint: 'https://example.domain/issuer1/register',
@@ -3661,6 +3944,7 @@ describe('OauthService', () => {
 				// Fall back to direct authorization server discovery (200 succeeds)
 				.mockResolvedValueOnce({
 					data: {
+						issuer: 'https://example.domain/issuer1',
 						authorization_endpoint: 'https://example.domain/issuer1/authorize',
 						token_endpoint: 'https://example.domain/issuer1/token',
 						registration_endpoint: 'https://example.domain/issuer1/register',
@@ -3733,6 +4017,7 @@ describe('OauthService', () => {
 				// Authorization server metadata discovery
 				.mockResolvedValueOnce({
 					data: {
+						issuer: 'https://auth.smithery.ai/AnkitDigitalsherpa/weather_mcp',
 						authorization_endpoint:
 							'https://auth.smithery.ai/AnkitDigitalsherpa/weather_mcp/authorize',
 						token_endpoint: 'https://auth.smithery.ai/AnkitDigitalsherpa/weather_mcp/token',
@@ -3807,6 +4092,7 @@ describe('OauthService', () => {
 				// Authorization server metadata discovery (root-level)
 				.mockResolvedValueOnce({
 					data: {
+						issuer: 'https://mcp.notion.com',
 						authorization_endpoint: 'https://mcp.notion.com/authorize',
 						token_endpoint: 'https://mcp.notion.com/token',
 						registration_endpoint: 'https://mcp.notion.com/register',
@@ -3876,6 +4162,7 @@ describe('OauthService', () => {
 				// Fallback to authorization server discovery (RFC 8414 succeeds)
 				.mockResolvedValueOnce({
 					data: {
+						issuer: 'https://www.veed.io/api/v1/oauth2',
 						authorization_endpoint: 'https://www.veed.io/api/v1/oauth2/authorize',
 						token_endpoint: 'https://www.veed.io/api/v1/oauth2/token',
 						registration_endpoint: 'https://www.veed.io/api/v1/oauth2/register',
@@ -3976,6 +4263,7 @@ describe('OauthService', () => {
 				.mockRejectedValueOnce(new Error('404')) // protected resource root
 				.mockResolvedValueOnce({
 					data: {
+						issuer: 'https://login.commonroom.io',
 						authorization_endpoint: 'https://login.commonroom.io/authorize',
 						token_endpoint: 'https://login.commonroom.io/token',
 						registration_endpoint: 'https://login.commonroom.io/register',
@@ -4038,6 +4326,7 @@ describe('OauthService', () => {
 				.mockRejectedValueOnce(new Error('404')) // protected resource root
 				.mockResolvedValueOnce({
 					data: {
+						issuer: 'https://example.domain',
 						authorization_endpoint: 'https://example.domain/authorize',
 						token_endpoint: 'https://example.domain/token',
 						registration_endpoint: 'https://example.domain/register',
@@ -4099,6 +4388,7 @@ describe('OauthService', () => {
 		beforeEach(async () => {
 			vi.mocked(httpClientMock.get).mockResolvedValue({
 				data: {
+					issuer: 'https://example.domain',
 					authorization_endpoint: 'https://example.domain/oauth2/auth',
 					token_endpoint: 'https://example.domain/oauth2/token',
 					registration_endpoint: 'https://example.domain/oauth2/register',
@@ -4262,11 +4552,13 @@ describe('OauthService', () => {
 		const mockSuccessfulAuthorizationServerDiscovery = () => {
 			vi.mocked(httpClientMock.get).mockResolvedValueOnce({
 				data: {
+					issuer: 'https://auth.example.com',
 					authorization_endpoint: 'https://auth.example.com/oauth2/auth',
 					token_endpoint: 'https://auth.example.com/oauth2/token',
 					registration_endpoint: 'https://auth.example.com/oauth2/register',
 					grant_types_supported: ['authorization_code'],
 					token_endpoint_auth_methods_supported: ['client_secret_basic'],
+					code_challenge_methods_supported: ['S256'],
 					scopes_supported: ['openid'],
 				},
 			});
@@ -4387,12 +4679,13 @@ describe('OauthService', () => {
 
 		describe('registerClient', () => {
 			const makeMetadata = (overrides: Record<string, unknown> = {}) => ({
+				issuer: 'https://auth.example.com',
 				authorization_endpoint: 'https://auth.example.com/oauth2/auth',
 				token_endpoint: 'https://auth.example.com/oauth2/token',
 				registration_endpoint: 'https://auth.example.com/oauth2/register',
 				grant_types_supported: ['authorization_code'],
 				token_endpoint_auth_methods_supported: ['client_secret_basic'],
-				code_challenge_methods_supported: [],
+				code_challenge_methods_supported: ['S256'],
 				...overrides,
 			});
 
@@ -4458,13 +4751,6 @@ describe('OauthService', () => {
 				it.each([
 					['the flag is off', {}, () => (globalConfig.auth.oauthCimdEnabled = false)],
 					['the server does not support CIMD', { client_id_metadata_document_supported: false }],
-					[
-						'the server does not support S256 PKCE',
-						{
-							code_challenge_methods_supported: ['plain'],
-							token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
-						},
-					],
 					[
 						'the server does not support public clients',
 						{ token_endpoint_auth_methods_supported: ['client_secret_basic'] },
@@ -4550,7 +4836,9 @@ describe('OauthService', () => {
 
 				vi.mocked(httpClientMock.get)
 					.mockRejectedValueOnce(new Error('404'))
-					.mockResolvedValueOnce({ data: makeMetadata() });
+					.mockResolvedValueOnce({
+						data: makeMetadata({ issuer: 'https://auth.example.com/issuer' }),
+					});
 				vi.mocked(httpClientMock.post).mockResolvedValueOnce({
 					data: { client_id: 'registered-client-id' },
 				});
@@ -4591,6 +4879,91 @@ describe('OauthService', () => {
 				expect(toUpdate).not.toHaveProperty('clientSecret');
 				expect(toUpdate).not.toHaveProperty('scope');
 			});
+
+			it('should skip metadata whose issuer does not match the authorization server', async () => {
+				vi.mocked(httpClientMock.get)
+					.mockResolvedValueOnce({ data: makeMetadata({ issuer: 'https://attacker.example' }) })
+					.mockResolvedValueOnce({ data: makeMetadata({ issuer: 'https://auth.example.com/' }) });
+				vi.mocked(httpClientMock.post).mockResolvedValueOnce({
+					data: { client_id: 'registered-client-id' },
+				});
+
+				const metadata = await (service as any).registerClient(
+					makeDcrCredentials(),
+					'https://auth.example.com',
+					{},
+					[],
+				);
+
+				expect(httpClientMock.get).toHaveBeenNthCalledWith(
+					2,
+					'https://auth.example.com/.well-known/openid-configuration',
+					expect.any(Object),
+				);
+				// A terminating "/" does not change the well-known URL, so the issuer matches.
+				expect(metadata.issuer).toBe('https://auth.example.com/');
+			});
+
+			it.each(['https://attacker.example', 'https://auth.example.com/tenant', undefined])(
+				'should reject the metadata when the issuer is %s',
+				async (issuer) => {
+					vi.mocked(httpClientMock.get).mockResolvedValue({ data: makeMetadata({ issuer }) });
+
+					await expect(
+						(service as any).registerClient(
+							makeDcrCredentials(),
+							'https://auth.example.com',
+							{},
+							[],
+						),
+					).rejects.toThrow('does not match expected issuer https://auth.example.com');
+					expect(httpClientMock.post).not.toHaveBeenCalled();
+				},
+			);
+
+			it.each([
+				['https://n8n.example.com', 'web'],
+				['http://localhost:5678', 'native'],
+				['http://127.0.0.1:5678', 'native'],
+				['http://[::1]:5678', 'native'],
+			])('should register an instance on %s as a %s application', async (baseUrl, type) => {
+				urlService.getInstanceBaseUrl.mockReturnValue(baseUrl);
+				vi.mocked(httpClientMock.get).mockResolvedValueOnce({ data: makeMetadata() });
+				vi.mocked(httpClientMock.post).mockResolvedValueOnce({
+					data: { client_id: 'registered-client-id' },
+				});
+
+				await (service as any).registerClient(
+					makeDcrCredentials(),
+					'https://auth.example.com',
+					{},
+					[],
+				);
+
+				expect(httpClientMock.post).toHaveBeenCalledWith(
+					'https://auth.example.com/oauth2/register',
+					expect.objectContaining({ application_type: type }),
+				);
+			});
+
+			it.each([[undefined], [[]], [['plain']]])(
+				'should refuse to register when code_challenge_methods_supported is %o',
+				async (methods) => {
+					vi.mocked(httpClientMock.get).mockResolvedValueOnce({
+						data: makeMetadata({ code_challenge_methods_supported: methods }),
+					});
+
+					await expect(
+						(service as any).registerClient(
+							makeDcrCredentials(),
+							'https://auth.example.com',
+							{},
+							[],
+						),
+					).rejects.toThrow('does not support PKCE');
+					expect(httpClientMock.post).not.toHaveBeenCalled();
+				},
+			);
 
 			it.each([
 				['header', 'client_secret_basic'],
@@ -4699,35 +5072,6 @@ describe('OauthService', () => {
 					'https://auth.example.com/oauth2/register',
 					expect.objectContaining({
 						grant_types: ['client_credentials'],
-						token_endpoint_auth_method: 'client_secret_basic',
-					}),
-				);
-			});
-
-			it('should default authorization code flow to header authentication when the server omits token_endpoint_auth_methods_supported', async () => {
-				const oauthCredentials = makeDcrCredentials();
-				const toUpdate = {};
-
-				const metadata = makeMetadata({ grant_types_supported: ['authorization_code'] });
-				delete (metadata as Record<string, unknown>).token_endpoint_auth_methods_supported;
-				vi.mocked(httpClientMock.get).mockResolvedValueOnce({ data: metadata });
-				vi.mocked(httpClientMock.post).mockResolvedValueOnce({
-					data: { client_id: 'registered-client-id', client_secret: 'registered-secret' },
-				});
-
-				await (service as any).registerClient(
-					oauthCredentials,
-					'https://auth.example.com',
-					toUpdate,
-					[],
-				);
-
-				expect(oauthCredentials.grantType).toBe('authorizationCode');
-				expect(oauthCredentials.authentication).toBe('header');
-				expect(httpClientMock.post).toHaveBeenCalledWith(
-					'https://auth.example.com/oauth2/register',
-					expect.objectContaining({
-						grant_types: ['authorization_code', 'refresh_token'],
 						token_endpoint_auth_method: 'client_secret_basic',
 					}),
 				);
@@ -5076,11 +5420,13 @@ describe('OauthService', () => {
 			it('maps dynamic client registration to a POST carrying a JSON body', async () => {
 				httpClientMock.get.mockResolvedValueOnce({
 					data: {
+						issuer: 'https://as.example.com',
 						authorization_endpoint: 'https://as.example.com/authorize',
 						token_endpoint: 'https://as.example.com/token',
 						registration_endpoint: 'https://as.example.com/register',
 						grant_types_supported: ['authorization_code'],
 						token_endpoint_auth_methods_supported: ['client_secret_basic'],
+						code_challenge_methods_supported: ['S256'],
 					},
 				});
 				httpClientMock.post.mockResolvedValueOnce({
@@ -5328,6 +5674,7 @@ describe('OauthService', () => {
 				});
 				vi.mocked(httpClientMock.get).mockResolvedValueOnce({
 					data: {
+						issuer: 'https://auth.example.com',
 						authorization_endpoint: 'https://auth.example.com/oauth2/auth',
 						token_endpoint: 'https://auth.example.com/oauth2/token',
 						registration_endpoint: 'https://auth.example.com/oauth2/register',
@@ -5391,6 +5738,7 @@ describe('OauthService', () => {
 				});
 				vi.mocked(httpClientMock.get).mockResolvedValueOnce({
 					data: {
+						issuer: 'https://auth.example.com',
 						authorization_endpoint: 'https://auth.example.com/oauth2/auth',
 						token_endpoint: 'https://auth.example.com/oauth2/token',
 						registration_endpoint: 'https://auth.example.com/oauth2/register',
@@ -5535,6 +5883,138 @@ describe('OauthService', () => {
 					expect.any(Number),
 				);
 			});
+
+			describe('client registration telemetry', () => {
+				const baseMetadata = {
+					issuer: 'https://mcp.example.com/mcp',
+					authorization_endpoint: 'https://auth.example.com/oauth2/auth',
+					token_endpoint: 'https://auth.example.com/oauth2/token',
+					grant_types_supported: ['authorization_code'],
+					token_endpoint_auth_methods_supported: ['none'],
+					code_challenge_methods_supported: ['S256'],
+				};
+
+				const mockMetadata = (metadata: Record<string, unknown> | undefined) => {
+					vi.mocked(httpClientMock.get).mockImplementation(async (url: string) => {
+						if (metadata && url.includes('oauth-authorization-server')) return { data: metadata };
+						throw new Error('not found');
+					});
+					vi.mocked(httpClientMock.post).mockResolvedValue({
+						data: { client_id: 'registered-client-id' },
+					});
+				};
+
+				const generate = async () =>
+					await service.generateAOauth2AuthUri(credential, {
+						cid: credential.id,
+						origin: 'static-credential',
+						userId: 'user-id',
+					});
+
+				beforeEach(async () => {
+					const pkceChallenge = await import('pkce-challenge');
+					vi.mocked(pkceChallenge.default).mockResolvedValue({
+						code_verifier: 'code_verifier',
+						code_challenge: 'code_challenge',
+					});
+					vi.spyOn(service, 'getNewConnectionCredentials').mockResolvedValue({
+						oauthCredentials: makeDcrCredentials(),
+					});
+				});
+
+				it('should report a DCR registration', async () => {
+					mockMetadata({
+						...baseMetadata,
+						registration_endpoint: 'https://auth.example.com/oauth2/register',
+					});
+
+					await generate();
+
+					expect(eventService.emit).toHaveBeenCalledWith('oauth-client-registered', {
+						userId: 'user-id',
+						credentialId: '1',
+						credentialType: 'mcpOAuth2Api',
+						method: 'dcr',
+						success: true,
+						cimdEnabled: false,
+						serverSupportsCimd: false,
+						serverSupportsDcr: true,
+					});
+				});
+
+				it('should report a CIMD registration', async () => {
+					globalConfig.auth.oauthCimdEnabled = true;
+					urlService.getInstanceBaseUrl.mockReturnValue('https://n8n.example.com');
+					mockMetadata({ ...baseMetadata, client_id_metadata_document_supported: true });
+
+					await generate();
+
+					expect(httpClientMock.post).not.toHaveBeenCalled();
+					expect(eventService.emit).toHaveBeenCalledWith(
+						'oauth-client-registered',
+						expect.objectContaining({
+							method: 'cimd',
+							success: true,
+							cimdEnabled: true,
+							serverSupportsCimd: true,
+							serverSupportsDcr: false,
+						}),
+					);
+				});
+
+				it('should report a failure when the server supports neither CIMD nor DCR', async () => {
+					mockMetadata(baseMetadata);
+
+					await expect(generate()).rejects.toThrow(
+						'does not support automatic client registration',
+					);
+
+					expect(eventService.emit).toHaveBeenCalledWith(
+						'oauth-client-registered',
+						expect.objectContaining({
+							method: 'none_available',
+							success: false,
+							serverSupportsCimd: false,
+							serverSupportsDcr: false,
+						}),
+					);
+				});
+
+				it('should report a failure without a method when metadata discovery fails', async () => {
+					mockMetadata(undefined);
+
+					await expect(generate()).rejects.toThrow(
+						'Failed to discover OAuth2 authorization server metadata',
+					);
+
+					expect(eventService.emit).toHaveBeenCalledWith('oauth-client-registered', {
+						userId: 'user-id',
+						credentialId: '1',
+						credentialType: 'mcpOAuth2Api',
+						success: false,
+						cimdEnabled: false,
+					});
+				});
+
+				it('should not report when the credential does not use automatic registration', async () => {
+					vi.spyOn(service, 'getNewConnectionCredentials').mockResolvedValue({
+						oauthCredentials: makeDcrCredentials({
+							clientId: 'client-id',
+							authUrl: 'https://auth.example.com/oauth2/auth',
+							accessTokenUrl: 'https://auth.example.com/oauth2/token',
+							useDynamicClientRegistration: false,
+						}),
+					});
+					mockMetadata(undefined);
+
+					await generate();
+
+					expect(eventService.emit).not.toHaveBeenCalledWith(
+						'oauth-client-registered',
+						expect.anything(),
+					);
+				});
+			});
 		});
 
 		describe('scope discovery from protected-resource metadata', () => {
@@ -5560,7 +6040,7 @@ describe('OauthService', () => {
 			const mockAuthServerWithoutScopes = () => {
 				vi.mocked(httpClientMock.get).mockResolvedValueOnce({
 					data: {
-						issuer: 'https://auth.atlassian.com',
+						issuer: ATLASSIAN_AUTH_SERVER,
 						authorization_endpoint: 'https://auth.atlassian.com/authorize',
 						token_endpoint: 'https://auth.atlassian.com/oauth/token',
 						registration_endpoint: 'https://auth.atlassian.com/dcr/register',
@@ -5626,12 +6106,13 @@ describe('OauthService', () => {
 				mockProtectedResourceDiscovery(); // no scopes_supported on the resource
 				vi.mocked(httpClientMock.get).mockResolvedValueOnce({
 					data: {
-						issuer: 'https://auth.atlassian.com',
+						issuer: ATLASSIAN_AUTH_SERVER,
 						authorization_endpoint: 'https://auth.atlassian.com/authorize',
 						token_endpoint: 'https://auth.atlassian.com/oauth/token',
 						registration_endpoint: 'https://auth.atlassian.com/dcr/register',
 						grant_types_supported: ['authorization_code', 'refresh_token'],
 						token_endpoint_auth_methods_supported: ['client_secret_basic'],
+						code_challenge_methods_supported: ['S256'],
 						scopes_supported: ['openid', 'profile'],
 					},
 				});
@@ -5648,7 +6129,7 @@ describe('OauthService', () => {
 			const mockAuthServerWithScopes = (scopes: string[]) => {
 				vi.mocked(httpClientMock.get).mockResolvedValueOnce({
 					data: {
-						issuer: 'https://auth.atlassian.com',
+						issuer: ATLASSIAN_AUTH_SERVER,
 						authorization_endpoint: 'https://auth.atlassian.com/authorize',
 						token_endpoint: 'https://auth.atlassian.com/oauth/token',
 						registration_endpoint: 'https://auth.atlassian.com/dcr/register',
@@ -5734,6 +6215,36 @@ describe('OauthService', () => {
 	});
 
 	describe('generateAOauth1AuthUri', () => {
+		it('should log only the credential ID and origin', async () => {
+			const credential = mock<CredentialsEntity>({ id: '1', type: 'twitterOAuth1Api' });
+			vi.spyOn(service, 'getNewConnectionCredentials').mockResolvedValue({
+				oauthCredentials: {
+					consumerKey: 'consumer_key',
+					consumerSecret: 'consumer_secret',
+					requestTokenUrl: 'https://example.domain/oauth/request_token',
+					authUrl: 'https://example.domain/oauth/authorize',
+					accessTokenUrl: 'https://example.domain/oauth/access_token',
+					signatureMethod: 'HMAC-SHA1',
+				},
+			});
+			vi.mocked(httpClientMock.request).mockResolvedValue({
+				data: 'oauth_token=random-token&oauth_token_secret=random-secret',
+			});
+			vi.spyOn(service, 'encryptAndSaveData').mockResolvedValue(undefined);
+
+			await service.generateAOauth1AuthUri(credential, {
+				cid: credential.id,
+				origin: 'static-credential',
+				userId: 'user-id',
+				authorizationHeader: 'Bearer test-value',
+			});
+
+			expect(logger.debug).toHaveBeenCalledWith('OAuth1 authorization url created for credential', {
+				credentialId: '1',
+				origin: 'static-credential',
+			});
+		});
+
 		it('should generate auth URI for OAuth1 credential', async () => {
 			const credential = mock<CredentialsEntity>({ id: '1', type: 'twitterOAuth1Api' });
 			const oauthCredentials: OAuth1CredentialData = {

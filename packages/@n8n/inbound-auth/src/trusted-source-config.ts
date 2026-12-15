@@ -1,5 +1,5 @@
 import { GLOBAL_OWNER_ROLE_SLUG } from '@n8n/permissions';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 import { z } from 'zod';
 
 /**
@@ -31,7 +31,13 @@ export const RoleMappingRuleSchema = z.object({
 });
 export type RoleMappingRule = z.infer<typeof RoleMappingRuleSchema>;
 
-export const SurfaceIdSchema = z.enum(['public-api', 'instance-mcp', 'trigger', 'apps']);
+export const SurfaceIdSchema = z.enum([
+	'public-api',
+	'instance-mcp',
+	'trigger',
+	'apps',
+	'mcp-servers',
+]);
 export type SurfaceId = z.infer<typeof SurfaceIdSchema>;
 
 export const ManagedBySchema = z.enum(['system', 'admin']);
@@ -39,7 +45,6 @@ export type ManagedBy = z.infer<typeof ManagedBySchema>;
 
 // An admin-supplied endpoint is fetched server-side, so it must be https.
 export const HttpsUrl = z
-	.string()
 	.url()
 	.refine((url) => url.startsWith('https://'), { message: 'must be an https URL' });
 
@@ -56,17 +61,17 @@ export const Oauth2AuthenticationSchema = z.object({
 				tokenEndpoint: HttpsUrl.optional(),
 			}),
 		])
-		.default({ mode: 'auto' }),
+		.prefault({ mode: 'auto' }),
 	keys: z
 		.discriminatedUnion('kind', [
 			z.object({ kind: z.literal('jwks-uri') }),
 			z.object({ kind: z.literal('local-keystore') }),
 		])
-		.default({ kind: 'jwks-uri' }),
+		.prefault({ kind: 'jwks-uri' }),
 	// A union with one member, so introspection can be added later without a version bump.
 	verification: z
 		.discriminatedUnion('mode', [z.object({ mode: z.literal('jwt') })])
-		.default({ mode: 'jwt' }),
+		.prefault({ mode: 'jwt' }),
 	allowedTokenTypes: z.array(z.string().min(1)).min(1).default(['at+jwt', 'application/at+jwt']),
 	algorithms: z
 		.array(JwtAlgorithmSchema)
@@ -101,7 +106,7 @@ export const SurfaceSettingsSchema = z.object({
 	audiences: z.array(z.string().min(1)).min(1).optional(),
 });
 /** A key present means the source is accepted on that surface. Unregistered keys are rejected by zod. */
-export const SurfacesSchema = z.record(SurfaceIdSchema, SurfaceSettingsSchema);
+export const SurfacesSchema = z.partialRecord(SurfaceIdSchema, SurfaceSettingsSchema);
 export type TrustedSourceSurfaces = z.infer<typeof SurfacesSchema>;
 
 /**
@@ -132,12 +137,15 @@ export const RoleMappingSchema = z.object({
 });
 export type RoleMapping = z.infer<typeof RoleMappingSchema>;
 
-export const IdentitySchema = z.object({
+const IdentityV1Schema = z.object({
 	subject: z.enum(['n8n-user-id', 'binding']).default('binding'),
-	claimMapping: ClaimMappingSchema.default({}),
+	claimMapping: ClaimMappingSchema.prefault({}),
 	linkByEmail: z.enum(['off', 'verified-only', 'any']).default('verified-only'),
-	provision: z.object({ human: z.enum(['off', 'jit']).default('off') }).default({}),
-	roleMapping: RoleMappingSchema.default({}),
+	provision: z.object({ human: z.enum(['off', 'jit']).default('off') }).prefault({}),
+	roleMapping: RoleMappingSchema.prefault({}),
+});
+export const IdentitySchema = IdentityV1Schema.extend({
+	provision: z.object({ person: z.enum(['off', 'jit']).default('off') }).prefault({}),
 });
 export type TrustedSourceIdentity = z.infer<typeof IdentitySchema>;
 
@@ -146,14 +154,26 @@ export const TrustedSourceConfigV1Schema = z.object({
 	// No default: the authentication method is an explicit choice.
 	authentication: AuthenticationSchema,
 	surfaces: SurfacesSchema,
-	identity: IdentitySchema.default({}),
+	identity: IdentityV1Schema.prefault({}),
 });
 export type TrustedSourceConfigV1 = z.infer<typeof TrustedSourceConfigV1Schema>;
 export type TrustedSourceConfigV1Input = z.input<typeof TrustedSourceConfigV1Schema>;
+export const TrustedSourceConfigV2Schema = TrustedSourceConfigV1Schema.extend({
+	version: z.literal(2),
+	identity: IdentitySchema.prefault({}),
+});
+export type TrustedSourceConfigV2 = z.infer<typeof TrustedSourceConfigV2Schema>;
+export type TrustedSourceConfigV2Input = z.input<typeof TrustedSourceConfigV2Schema>;
+/** Same document as v2. The version marks system rows that have the `mcp-servers` surface. */
+export const TrustedSourceConfigV3Schema = TrustedSourceConfigV2Schema.extend({
+	version: z.literal(3),
+});
+export type TrustedSourceConfigV3 = z.infer<typeof TrustedSourceConfigV3Schema>;
+export type TrustedSourceConfigV3Input = z.input<typeof TrustedSourceConfigV3Schema>;
 export type TrustedSourceConfigInput = z.input<typeof TrustedSourceConfigSchema>;
 
-const ownerRoleIssue = (path: Array<string | number>): z.IssueData => ({
-	code: z.ZodIssueCode.custom,
+const ownerRoleIssue = (path: Array<string | number>) => ({
+	code: 'custom' as const,
 	message: 'provisioning never assigns the instance owner role',
 	path,
 });
@@ -168,9 +188,15 @@ const ownerRoleIssue = (path: Array<string | number>): z.IssueData => ({
  * has to stay a plain object, and the rules hold for every version anyway.
  */
 export const TrustedSourceConfigSchema = z
-	.discriminatedUnion('version', [TrustedSourceConfigV1Schema])
+	.discriminatedUnion('version', [
+		TrustedSourceConfigV1Schema,
+		TrustedSourceConfigV2Schema,
+		TrustedSourceConfigV3Schema,
+	])
 	.superRefine((config, ctx) => {
 		const { authentication, identity } = config;
+		const provisionPerson =
+			config.version === 1 ? config.identity.provision.human : config.identity.provision.person;
 		if (
 			authentication.discovery.mode === 'manual' &&
 			authentication.keys.kind === 'jwks-uri' &&
@@ -178,29 +204,29 @@ export const TrustedSourceConfigSchema = z
 			!authentication.discovery.metadataUrl
 		) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'manual discovery with jwks-uri keys requires jwksUri or metadataUrl',
 				path: ['authentication', 'discovery'],
 			});
 		}
 		// Without a lookup, provisioning would create a second user for an email that exists.
-		if (identity.provision.human === 'jit' && identity.linkByEmail === 'off') {
+		if (provisionPerson === 'jit' && identity.linkByEmail === 'off') {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'jit provisioning requires email linking',
 				path: ['identity', 'linkByEmail'],
 			});
 		}
-		if (identity.provision.human === 'jit' && identity.roleMapping.mode === 'off') {
+		if (provisionPerson === 'jit' && identity.roleMapping.mode === 'off') {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'jit provisioning requires a role-mapping mode',
 				path: ['identity', 'roleMapping', 'mode'],
 			});
 		}
 		if (identity.roleMapping.mode !== 'off' && !identity.roleMapping.fallbackInstanceRole) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'a role-mapping mode requires a fallback role',
 				path: ['identity', 'roleMapping', 'fallbackInstanceRole'],
 			});
@@ -213,7 +239,7 @@ export const TrustedSourceConfigSchema = z
 			if (rule.role === GLOBAL_OWNER_ROLE_SLUG) ctx.addIssue(ownerRoleIssue([...path, 'role']));
 			if (rule.projectId !== undefined) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'an instance role rule must not set projectId',
 					path: [...path, 'projectId'],
 				});
@@ -222,7 +248,7 @@ export const TrustedSourceConfigSchema = z
 		identity.roleMapping.projectRoleRules.forEach((rule, index) => {
 			if (rule.projectId === undefined) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'a project role rule requires projectId',
 					path: ['identity', 'roleMapping', 'projectRoleRules', index, 'projectId'],
 				});
@@ -240,7 +266,7 @@ export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 		if (managedBy === 'system') return;
 		if (config.identity.subject === 'n8n-user-id') {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: "identity.subject 'n8n-user-id' is only allowed on system-managed sources",
 				path: ['identity', 'subject'],
 			});
@@ -249,7 +275,7 @@ export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 		if (config.authentication.type === 'oauth2') {
 			if (config.authentication.keys.kind === 'local-keystore') {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message:
 						"authentication.keys.kind 'local-keystore' is only allowed on system-managed sources",
 					path: ['authentication', 'keys', 'kind'],
@@ -257,7 +283,7 @@ export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 			}
 			if (config.authentication.client?.kind === 'virtual') {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: "authentication.client.kind 'virtual' is only allowed on system-managed sources",
 					path: ['authentication', 'client', 'kind'],
 				});
@@ -265,20 +291,56 @@ export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 		}
 	});
 
-type ConfigMigration = (config: TrustedSourceConfig) => TrustedSourceConfig;
+/** What a step knows about the row besides its document. */
+export type ConfigMigrationContext = { managedBy: ManagedBy };
 
-/** One step per version, keyed by the version it migrates from. Empty until a v2 exists. */
-export const configMigrations: Record<number, ConfigMigration> = {};
+type ConfigMigration = (
+	config: TrustedSourceConfig,
+	context: ConfigMigrationContext,
+) => TrustedSourceConfig;
 
-const LATEST_VERSION = 1;
+/** One step per version, keyed by the version it migrates from. */
+export const configMigrations: Record<number, ConfigMigration> = {
+	// Renames `provision.human` to `provision.person`. It also adds the apps surface, which v1 system
+	// rows were seeded without. Admin sources keep their surfaces: an upgrade must not widen them.
+	1: (config, { managedBy }) => {
+		if (config.version !== 1) return config;
+		return {
+			...config,
+			version: 2,
+			surfaces:
+				managedBy === 'system'
+					? { ...config.surfaces, apps: config.surfaces.apps ?? {} }
+					: config.surfaces,
+			identity: {
+				...config.identity,
+				provision: { person: config.identity.provision.human },
+			},
+		};
+	},
+	// Adds the surface of custom MCP servers to system rows, as step 1 did for apps.
+	2: (config, { managedBy }) => {
+		if (config.version !== 2) return config;
+		return {
+			...config,
+			version: 3,
+			surfaces:
+				managedBy === 'system'
+					? { ...config.surfaces, 'mcp-servers': config.surfaces['mcp-servers'] ?? {} }
+					: config.surfaces,
+		};
+	},
+};
+
+export const LATEST_TRUSTED_SOURCE_CONFIG_VERSION = 3;
 
 export type TrustedSourceConfigLatest = Extract<
 	TrustedSourceConfig,
-	{ version: typeof LATEST_VERSION }
+	{ version: typeof LATEST_TRUSTED_SOURCE_CONFIG_VERSION }
 >;
 
 const isLatest = (config: TrustedSourceConfig): config is TrustedSourceConfigLatest =>
-	config.version === LATEST_VERSION;
+	config.version === LATEST_TRUSTED_SOURCE_CONFIG_VERSION;
 
 /**
  * Every throw here is a programming error, not bad input: the union parse already rejected
@@ -287,30 +349,23 @@ const isLatest = (config: TrustedSourceConfig): config is TrustedSourceConfigLat
  */
 export function migrateToLatest(
 	config: TrustedSourceConfig,
+	context: ConfigMigrationContext,
 	migrations: Readonly<Record<number, ConfigMigration>> = configMigrations,
 ): TrustedSourceConfigLatest {
 	let current: TrustedSourceConfig = config;
-	// A plain number, not `current.version`: comparing the discriminant would narrow `current` to
-	// `never` while the union has one member.
-	let version: number = current.version;
-	while (version !== LATEST_VERSION) {
-		const migrate: ConfigMigration | undefined = migrations[version];
+	while (!isLatest(current)) {
+		const from: number = current.version;
+		const migrate: ConfigMigration | undefined = migrations[from];
 		if (!migrate) {
-			throw new UnexpectedError(`No migration from trusted source config version ${version}`);
+			throw new UnexpectedError(`No migration from trusted source config version ${from}`);
 		}
-		current = migrate(current);
+		current = migrate(current, context);
 		// A step must advance the version, or the chain would never end.
-		if (current.version <= version) {
+		if (current.version <= from) {
 			throw new UnexpectedError(
-				`Migration from trusted source config version ${version} did not advance the version`,
+				`Migration from trusted source config version ${from} did not advance the version`,
 			);
 		}
-		version = current.version;
-	}
-	if (!isLatest(current)) {
-		throw new UnexpectedError(
-			'Migration chain did not reach the latest trusted source config version',
-		);
 	}
 	return current;
 }

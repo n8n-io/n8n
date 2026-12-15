@@ -2,14 +2,16 @@ import { DatabaseConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import { DataSource, QueryFailedError } from '@n8n/typeorm';
 import type { EntityManager } from '@n8n/typeorm';
-import { OperationalError } from 'n8n-workflow';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 
+import { DbLockUnavailableError } from './db-lock-unavailable.error';
 import type { OperationContext } from './transaction';
-import { TypeOrmTransaction } from './typeorm-transaction';
+import { TypeOrmTransaction, entityManagerOf } from './typeorm-transaction';
 
 /**
  * Centrally managed advisory lock IDs. Every Postgres advisory lock
  * used in the application MUST be registered here to prevent collisions.
+ * IDs 2000–2999 are reserved for `@n8n/engine`, which defines its locks in its own package.
  */
 export const enum DbLock {
 	AUTH_ROLES_SYNC = 1001,
@@ -23,6 +25,9 @@ export const enum DbLock {
 	INSIGHTS_COMPACTION = 1009,
 	/** Unscoped for quota reservations; scoped by app for storage mutations. */
 	APPS_STORAGE = 1010,
+	EXECUTION_LEDGER_FOLD = 1011,
+	SKILL_NAMES = 1012,
+	EXECUTION_LIMITS = 1013,
 	/** Reserved for integration tests — never use in production code */
 	TEST = 9999,
 }
@@ -157,25 +162,34 @@ export class DbLockService {
 				await tx.query('SET LOCAL lock_timeout = 0');
 				await tx.query('SET LOCAL idle_in_transaction_session_timeout = 0');
 			}
-			const lockKeys = options?.subKey === undefined ? [lockId] : [lockId, options.subKey];
-			try {
-				await tx.query(
-					lockKeys.length === 1
-						? 'SELECT pg_advisory_xact_lock($1)'
-						: 'SELECT pg_advisory_xact_lock($1, $2)',
-					lockKeys,
-				);
-			} catch (error) {
-				if (error instanceof QueryFailedError && error.message.includes('lock timeout')) {
-					throw new OperationalError(
-						`Timed out waiting for DbLock ${lockKeys.join(':')} after ${options?.timeoutMs}ms`,
-						{ cause: error },
-					);
-				}
-				throw error;
-			}
+			await this.acquirePostgresLock(tx, lockId, options);
 			return await fn(tx, { trx: new TypeOrmTransaction(tx) });
 		});
+	}
+
+	/**
+	 * Takes the lock inside the transaction of `ctx`. The lock stays until that transaction
+	 * commits or rolls back, also after this method returns.
+	 *
+	 * On SQLite this takes no in-process mutex: `sqlite-pooled` already runs write
+	 * transactions one at a time on its single write connection. A mutex taken inside the
+	 * transaction could deadlock with `withLock`, which takes the mutex before it opens a
+	 * transaction. As a result, on SQLite `tryWithLock` does not see a lock taken here and
+	 * does not fail fast: do not use it with a lock ID that this method takes.
+	 *
+	 * @throws {UnexpectedError} if `ctx` has no transaction, or a read-only one
+	 */
+	async lockInTransaction(lockId: DbLock, ctx: OperationContext): Promise<void> {
+		if (!ctx.trx) {
+			throw new UnexpectedError('DbLockService.lockInTransaction requires an active transaction');
+		}
+		if (ctx.trx.isReadOnly()) {
+			throw new UnexpectedError('Cannot acquire a lock inside a read-only transaction');
+		}
+		const tx = entityManagerOf(ctx.trx);
+		if (this.databaseConfig.type !== 'postgresdb') return;
+
+		await this.acquirePostgresLock(tx, lockId);
 	}
 
 	async withLockContext<T>(
@@ -194,7 +208,7 @@ export class DbLockService {
 	 * @param options.subKey - Optional int32 second lock key (Postgres two-int
 	 *   advisory lock form) to scope the lock, e.g. per entity. Scopes the SQLite
 	 *   in-process mutex the same way.
-	 * @throws {OperationalError} if the lock is already held by another process
+	 * @throws {DbLockUnavailableError} if the lock is already held by another process
 	 */
 	async tryWithLock<T>(
 		lockId: DbLock,
@@ -219,12 +233,51 @@ export class DbLockService {
 				lockKeys,
 			);
 			if (!result[0].pg_try_advisory_xact_lock) {
-				throw new OperationalError(
-					`DbLock ${lockKey(lockId, options?.subKey)} is already held by another process`,
-				);
+				throw new DbLockUnavailableError(lockKey(lockId, options?.subKey));
 			}
 			return await fn(tx);
 		});
+	}
+
+	/**
+	 * `tryWithLock`, but `fn` gets an `OperationContext` for repositories and `withSavepoint`.
+	 * @throws {DbLockUnavailableError} if the lock is already held by another process
+	 */
+	async tryWithLockContext<T>(
+		lockId: DbLock,
+		fn: (ctx: OperationContext) => Promise<T>,
+		options?: { subKey?: number },
+	): Promise<T> {
+		return await this.tryWithLock(
+			lockId,
+			async (tx) => await fn({ trx: new TypeOrmTransaction(tx) }),
+			options,
+		);
+	}
+
+	private async acquirePostgresLock(
+		tx: EntityManager,
+		lockId: DbLock,
+		options?: { subKey?: number; timeoutMs?: number },
+	): Promise<void> {
+		const lockKeys = options?.subKey === undefined ? [lockId] : [lockId, options.subKey];
+		try {
+			await tx.query(
+				lockKeys.length === 1
+					? 'SELECT pg_advisory_xact_lock($1)'
+					: 'SELECT pg_advisory_xact_lock($1, $2)',
+				lockKeys,
+			);
+		} catch (error) {
+			if (error instanceof QueryFailedError && error.message.includes('lock timeout')) {
+				// Without `timeoutMs`, a lock_timeout of the server stopped the wait.
+				const after = options?.timeoutMs === undefined ? '' : ` after ${options.timeoutMs}ms`;
+				throw new OperationalError(`Timed out waiting for DbLock ${lockKeys.join(':')}${after}`, {
+					cause: error,
+				});
+			}
+			throw error;
+		}
 	}
 
 	/**
@@ -284,7 +337,7 @@ export class DbLockService {
 	 * Try to acquire the in-process lock without blocking.
 	 * Returns a one-shot release function bound to this specific acquisition.
 	 *
-	 * @throws {OperationalError} if the lock is already held
+	 * @throws {DbLockUnavailableError} if the lock is already held
 	 */
 	private tryAcquireLock(lockId: number, subKey?: number): ReleaseFn {
 		const lockState = this.getOrCreateLockState(lockId, subKey);
@@ -295,9 +348,7 @@ export class DbLockService {
 			return this.createReleaseFn(lockState, token);
 		}
 
-		throw new OperationalError(
-			`DbLock ${lockKey(lockId, subKey)} is already held by another process`,
-		);
+		throw new DbLockUnavailableError(lockKey(lockId, subKey));
 	}
 
 	/**

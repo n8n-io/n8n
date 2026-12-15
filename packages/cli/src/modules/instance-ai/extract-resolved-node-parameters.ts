@@ -24,10 +24,10 @@ import {
 	Workflow,
 	createEmptyRunExecutionData,
 	HTTP_REQUEST_NODE_TYPE,
+	type INodeTypes,
 } from 'n8n-workflow';
 
 import { getExecutionRedaction } from '@/executions/execution-viewer-reader';
-import type { NodeTypes } from '@/node-types';
 
 /**
  * Maximum characters for a single resolved parameter leaf. Resolved parameter
@@ -228,7 +228,7 @@ function reconstructExecuteData(
  * stemming from variables that only exist during a live run (e.g. `$response`).
  */
 export async function extractResolvedNodeParameters(
-	nodeTypes: NodeTypes,
+	nodeTypes: INodeTypes,
 	execution: IExecutionResponse,
 	nodeName: string,
 	options?: { itemIndex?: number; runIndex?: number },
@@ -357,12 +357,9 @@ export async function extractResolvedNodeParameters(
 			return value.map((item, i) => walk(item, `${path}[${i}]`));
 		}
 		if (value !== null && typeof value === 'object') {
-			const out: Record<string, unknown> = {};
-			for (const [k, v] of Object.entries(value)) {
-				const childPath = path === '' ? k : `${path}.${k}`;
-				out[k] = walk(v, childPath);
-			}
-			return out;
+			return Object.fromEntries(
+				Object.entries(value).map(([k, v]) => [k, walk(v, path === '' ? k : `${path}.${k}`)]),
+			);
 		}
 		return value;
 	};

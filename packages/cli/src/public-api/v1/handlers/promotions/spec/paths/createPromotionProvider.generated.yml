@@ -1,9 +1,14 @@
 operationId: createPromotionProvider
 tags:
   - Promotions
-summary: Create a promotion provider
-description: Creates a provider and its authentication material. A Git host provider validates authenticated API access before it saves. For GitLab, the service uses n8n as the Git transport username. Its auth.username is optional. The service ignores any supplied username. Plain Git token authentication requires auth.username. An SSH provider returns the generated public key; add it to the remote as a deploy key.
-x-required-scope: promotions:create
+summary: 'Beta: Create a promotion provider'
+description: |-
+  **Beta** — breaking changes may still occur without major version bump.
+
+  Creates a provider and its authentication material. A Git host provider validates authenticated API access before it saves. For GitLab, the service uses n8n as the Git transport username. Its auth.username is optional. The service ignores any supplied username. Plain Git token authentication requires auth.username. An SSH provider returns the generated public key; add it to the remote as a deploy key.
+
+  Requires the `promotions:manageProviders` API key scope.
+x-required-scope: promotions:manageProviders
 parameters:
   - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
 requestBody:
@@ -24,38 +29,13 @@ requestBody:
               - gitlab
           auth:
             oneOf:
-              - type: object
-                properties:
-                  authType:
-                    type: string
-                    enum:
-                      - ssh-key
-                  keyType:
-                    type: string
-                    enum:
-                      - ed25519
-                      - rsa
-                    default: ed25519
-                required:
-                  - authType
-                additionalProperties: false
-              - type: object
-                properties:
-                  authType:
-                    type: string
-                    enum:
-                      - token
-                  username:
-                    type: string
-                    minLength: 1
-                    description: Required for plain Git token authentication. For GitLab, the service ignores this field and uses n8n for Git transport.
-                  password:
-                    type: string
-                    minLength: 1
-                required:
-                  - authType
-                  - password
-                additionalProperties: false
+              - $ref: ../../../../shared/spec/schemas/promotionGitSshKeyAuth.generated.yml
+              - $ref: ../../../../shared/spec/schemas/promotionGitTokenAuth.generated.yml
+            discriminator:
+              propertyName: authType
+              mapping:
+                ssh-key: ../../../../shared/spec/schemas/promotionGitSshKeyAuth.generated.yml
+                token: ../../../../shared/spec/schemas/promotionGitTokenAuth.generated.yml
             type: object
           config:
             type: object
