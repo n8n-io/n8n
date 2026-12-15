@@ -1,0 +1,23 @@
+packages/nodes-base/nodes/Microsoft/Outlook/v2/helpers/utils.ts
+  s_52196ed69fe970::t_772ea589b73c8c 2,12,281-310
+  s_52196ed69fe970::t_2fde07032d51fc 311-312
+packages/nodes-base/nodes/Microsoft/Outlook/test/v2/utils/utils.test.ts
+  s_52196ed69fe970::t_07c285e428bdae 8,431-510
+  s_52196ed69fe970::t_22ce5fdf580fbc 511
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bd5d77568042d99ab65a3c7261e24704840fb243",
+  "prompts": {},
+  "sessions": {
+    "s_52196ed69fe970": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ed318e88-11b9-422f-a500-b894b28b36eb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
