@@ -97,26 +97,18 @@ describe('LimitFields', () => {
 		expect(emitted('update:modelValue')).toEqual([[{ periodUnit: 'month', maxExecutions: null }]]);
 	});
 
-	it('shows the remove button while the user types, and empties the field on click', async () => {
-		const { getByRole, queryByRole, emitted } = render({
+	it('emits each valid number while the user types, without grouping until blur', async () => {
+		const { getByRole, emitted } = render({
 			modelValue: { periodUnit: 'month', maxExecutions: null },
 		});
 		const input = getByRole('spinbutton', { name: 'Hard limit' });
 
-		await userEvent.type(input, '250');
-		expect(emitted('update:modelValue')).toBeUndefined();
+		await userEvent.type(input, '1500');
 
-		await userEvent.click(getByRole('button', { name: 'Remove limit' }));
-
-		expect(input).toHaveValue('');
-		expect(input).toHaveFocus();
-		expect(queryByRole('button', { name: 'Remove limit' })).not.toBeInTheDocument();
-
-		await userEvent.tab();
-
-		expect(emitted('update:modelValue')?.at(-1)).toEqual([
-			{ periodUnit: 'month', maxExecutions: null },
-		]);
+		expect(input).toHaveValue('1500');
+		expect(
+			emitted<[LimitDraft]>('update:modelValue').map(([draft]) => draft.maxExecutions),
+		).toEqual([1, 15, 150, 1500]);
 	});
 
 	it('shows an empty input with the no limit placeholder, and the suffix only on focus, for no limit', async () => {

@@ -12,13 +12,15 @@ const monthlyLimit: LimitDraft = { periodUnit: 'month', maxExecutions: 300 };
 function render(
 	submit = vi.fn().mockResolvedValue(undefined),
 	{
+		value = monthlyLimit,
 		errors,
 		slots,
 	}: Pick<NonNullable<Parameters<typeof renderForm>[0]>, 'slots'> & {
+		value?: LimitDraft;
 		errors?: Partial<Record<keyof LimitDraft, string>>;
 	} = {},
 ) {
-	return { submit, ...renderForm({ props: { value: monthlyLimit, submit, errors }, slots }) };
+	return { submit, ...renderForm({ props: { value, submit, errors }, slots }) };
 }
 
 describe('LimitPolicyForm', () => {
@@ -67,6 +69,8 @@ describe('LimitPolicyForm', () => {
 		expect(submit).toHaveBeenCalledExactlyOnceWith({ periodUnit: 'week', maxExecutions: 70 });
 		expect(getByRole('button', { name: /Save limits/ })).toBeDisabled();
 		expect(getByRole('button', { name: 'Discard' })).toBeDisabled();
+		expect(getByRole('radio', { name: 'Monthly' })).toBeDisabled();
+		expect(getByRole('spinbutton', { name: 'Hard limit' })).toBeDisabled();
 
 		resolveSubmit();
 		await waitFor(() => expect(getByRole('button', { name: 'Save limits' })).toBeEnabled());
@@ -78,16 +82,45 @@ describe('LimitPolicyForm', () => {
 		expect(getByRole('radio', { name: 'Weekly' })).toBeChecked();
 	});
 
-	it('saves the typed hard limit when the user presses Cmd+S in the field', async () => {
-		const { getByRole, submit } = render();
+	it.each([
+		[
+			'no limit, after a period change',
+			{ periodUnit: 'month', maxExecutions: null },
+			'Weekly',
+			'week',
+		],
+		['a saved limit, with only the number changed', monthlyLimit, undefined, 'month'],
+	] as const)(
+		'shows the save bar while the user types and saves the typed number on Cmd+S, from %s',
+		async (_case, value, period, periodUnit) => {
+			const { getByRole, getByText, submit } = render(undefined, { value });
 
-		await userEvent.click(getByRole('radio', { name: 'Weekly' }));
+			if (period) await userEvent.click(getByRole('radio', { name: period }));
+			const hardLimit = getByRole('spinbutton', { name: 'Hard limit' });
+			await userEvent.clear(hardLimit);
+			await userEvent.type(hardLimit, '2500');
+			expect(hardLimit).toHaveValue('2500');
+			expect(getByText('Unsaved changes')).toBeInTheDocument();
+
+			await userEvent.keyboard('{Meta>}s{/Meta}');
+
+			expect(submit).toHaveBeenCalledExactlyOnceWith({ periodUnit, maxExecutions: 2500 });
+		},
+	);
+
+	it('keeps the field empty after the user removes a typed limit and a hard limit error arrives', async () => {
+		const { getByRole, queryByTestId, rerender } = render(undefined, {
+			value: { periodUnit: 'month', maxExecutions: null },
+		});
 		const hardLimit = getByRole('spinbutton', { name: 'Hard limit' });
-		await userEvent.clear(hardLimit);
-		await userEvent.type(hardLimit, '250');
-		await userEvent.keyboard('{Meta>}s{/Meta}');
 
-		expect(submit).toHaveBeenCalledExactlyOnceWith({ periodUnit: 'week', maxExecutions: 250 });
+		await userEvent.type(hardLimit, '250');
+		await userEvent.click(getByRole('button', { name: 'Remove limit' }));
+		await rerender({ errors: { maxExecutions: 'Too high' } });
+
+		expect(hardLimit).toHaveValue('');
+		expect(hardLimit).toHaveFocus();
+		expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument();
 	});
 
 	it('keeps the draft and the save bar when the save fails', async () => {

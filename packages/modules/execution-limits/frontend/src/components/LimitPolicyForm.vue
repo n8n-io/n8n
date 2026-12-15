@@ -62,7 +62,12 @@ async function save() {
 		<N8nSettingsSection :title="i18n.baseText('executionLimits.limitPolicyForm.section')">
 			<N8nSettingsRowGroup>
 				<slot name="fields" :draft="draft" :update="update" :errors="errors">
-					<LimitFields :model-value="draft" :errors="errors" @update:model-value="update" />
+					<LimitFields
+						:model-value="draft"
+						:errors="errors"
+						:disabled="isSaving"
+						@update:model-value="update"
+					/>
 				</slot>
 			</N8nSettingsRowGroup>
 		</N8nSettingsSection>

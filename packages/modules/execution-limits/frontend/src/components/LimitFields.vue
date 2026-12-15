@@ -75,9 +75,7 @@ function setPeriodUnit(periodUnit: ExecutionLimitPeriodUnit) {
 }
 
 const isHardLimitFocused = ref(false);
-const hasTypedHardLimit = ref(false);
 const hasLimit = computed(() => model.value.maxExecutions !== null);
-let hardLimitInput: HTMLInputElement | undefined;
 
 function setMaxExecutions(value: number | undefined) {
 	model.value = { ...model.value, maxExecutions: value ?? null };
@@ -85,19 +83,13 @@ function setMaxExecutions(value: number | undefined) {
 
 function onHardLimitInput(event: Event) {
 	if (!(event.target instanceof HTMLInputElement)) return;
-	hardLimitInput = event.target;
-	hasTypedHardLimit.value = event.target.value !== '';
-}
-
-function onHardLimitBlur() {
-	isHardLimitFocused.value = false;
-	hasTypedHardLimit.value = false;
-}
-
-function removeHardLimit() {
-	if (hardLimitInput) hardLimitInput.value = '';
-	hasTypedHardLimit.value = false;
-	setMaxExecutions(undefined);
+	const typed = event.target.value === '' ? undefined : Number(event.target.value);
+	if (
+		typed === undefined ||
+		(Number.isInteger(typed) && typed >= 1 && typed <= EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING)
+	) {
+		setMaxExecutions(typed);
+	}
 }
 </script>
 
@@ -141,7 +133,7 @@ function removeHardLimit() {
 						:max="EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING"
 						:precision="0"
 						:controls="false"
-						use-grouping
+						:use-grouping="!isHardLimitFocused"
 						align="end"
 						:placeholder="i18n.baseText('executionLimits.noLimit')"
 						:disabled="disabled"
@@ -150,7 +142,7 @@ function removeHardLimit() {
 						:aria-describedby="errors?.maxExecutions ? hardLimitErrorId : undefined"
 						@update:model-value="setMaxExecutions"
 						@focus="isHardLimitFocused = true"
-						@blur="onHardLimitBlur"
+						@blur="isHardLimitFocused = false"
 						@input="onHardLimitInput"
 					>
 						<template v-if="isHardLimitFocused || hasLimit" #suffix>
@@ -158,7 +150,7 @@ function removeHardLimit() {
 								{{ i18n.baseText(hardLimitSuffixKeys[model.periodUnit]) }}
 							</span>
 							<N8nTooltip
-								v-if="!disabled && (hasLimit || hasTypedHardLimit)"
+								v-if="!disabled && hasLimit"
 								:content="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
 								placement="top"
 							>
@@ -171,7 +163,7 @@ function removeHardLimit() {
 									:class="$style.removeButton"
 									:aria-label="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
 									@mousedown.prevent
-									@click="removeHardLimit"
+									@click="setMaxExecutions(undefined)"
 								/>
 							</N8nTooltip>
 						</template>
