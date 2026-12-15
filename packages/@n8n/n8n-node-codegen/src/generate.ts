@@ -45,6 +45,6 @@ export async function generate(config: GenerateConfig): Promise<GenerateResult> 
 		report: formatReport(rows),
 		errors,
 		properties,
-		files: renderNodeFiles(properties, resourceIds, path.basename(config.outputFile)),
+		files: renderNodeFiles(properties, resourceIds, path.basename(config.outputFile), inNode),
 	};
 }

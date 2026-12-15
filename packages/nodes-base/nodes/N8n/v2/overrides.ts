@@ -20,6 +20,7 @@ interface Overrides {
 				exclude?: string;
 				flatten?: string;
 				pagination?: 'offset';
+				eslintDisable?: string[];
 				fields?: Fields;
 				default?: true;
 		  }
@@ -149,12 +150,10 @@ export const overrides = {
 	listFolders: {
 		default: true,
 		pagination: 'offset',
+		eslintDisable: ['n8n-nodes-base/node-param-description-miscased-id'],
 		fields: {
 			take: { default: 100 },
-			select: {
-				description:
-					'JSON-encoded array of fields to include. Valid fields — name, createdAt, updatedAt, project, tags, parentFolder, workflowCount, subFolderCount, path.',
-			},
+			select: { placeholder: '["name","workflowCount"]' },
 		},
 	},
 

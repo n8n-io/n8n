@@ -179,6 +179,7 @@ export function resolveOperations(
 			exclude,
 			flatten,
 			pagination,
+			eslintDisable,
 			fields,
 			default: isDefault,
 		} = entries[operation.operationId] ?? {};
@@ -188,6 +189,7 @@ export function resolveOperations(
 			excludeReason: exclude,
 			isDefault: isDefault === true,
 			pagination,
+			eslintDisable,
 			fields: { ...shared?.fields, ...fields },
 		};
 	});

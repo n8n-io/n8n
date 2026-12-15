@@ -1,3 +1,4 @@
+/* eslint-disable n8n-nodes-base/node-param-description-miscased-id */
 import type { INodeProperties } from 'n8n-workflow';
 
 export const properties: INodeProperties[] = [
@@ -398,7 +399,8 @@ export const properties: INodeProperties[] = [
 				name: "select",
 				type: "string",
 				default: "",
-				description: "JSON-encoded array of fields to include. Valid fields — name, createdAt, updatedAt, project, tags, parentFolder, workflowCount, subFolderCount, path.",
+				description: "JSON-encoded array of fields to include. Valid fields — id, name, createdAt, updatedAt, project, tags, parentFolder, workflowCount, subFolderCount, path.",
+				placeholder: "[\"name\",\"workflowCount\"]",
 				routing: {
 					send: {
 						type: "query",

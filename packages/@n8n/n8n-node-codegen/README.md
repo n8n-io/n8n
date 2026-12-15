@@ -44,6 +44,8 @@ flowchart LR
     [Send one item of a list](#send-one-item-of-a-list).
   - `pagination: 'offset'`: the operation gets pages with `skip` and `take`.
     See [Get pages with an offset](#get-pages-with-an-offset).
+  - `eslintDisable`: the lint rules that the file of the resource turns off.
+    See [Turn off a lint rule](#turn-off-a-lint-rule).
   - `fields`: changes to the fields of the operation. See
     [Change a field](#change-a-field).
   - `default: true`: the operation is the default operation of its resource.
@@ -168,6 +170,18 @@ export const overrides = {
 - A resource locator on a path parameter gets the request URL, so that the URL
   mode sends the ID. An operation can have one resource locator in its path.
   The list mode needs its search method in `methods.listSearch` of the node.
+
+### Turn off a lint rule
+
+The node lint rules also check the texts from the spec. Some texts must break
+a rule. For example, the `select` field of `listFolders` names the field `id`,
+because the API accepts only `id`, but `node-param-description-miscased-id`
+asks for `ID`. With
+`eslintDisable: ['n8n-nodes-base/node-param-description-miscased-id']`, the
+generator puts `/* eslint-disable … */` at the top of the file of the resource.
+The comment has the rules of all operations of the resource, one time each. The
+generator never turns off a rule without an entry. Add an entry only when you
+cannot correct the text in the spec or with `fields`.
 
 ## Limits
 

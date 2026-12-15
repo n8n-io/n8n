@@ -356,8 +356,13 @@ export function buildProperties(
 const literalOf = (value: unknown) =>
 	JSON.stringify(value, null, '\t').replace(QUOTED_KEY, '$1$2:');
 
-function renderProperties(properties: INodeProperties[]): string {
-	return `${PROPERTIES_TYPE_IMPORT}\n\nexport const properties: INodeProperties[] = ${literalOf(properties)};\n`;
+const disabledRulesOf = (rows: OperationRow[]) =>
+	[...new Set(rows.flatMap((row) => row.eslintDisable ?? []))].sort();
+
+function renderProperties(properties: INodeProperties[], disabledRules: string[]): string {
+	const directive =
+		disabledRules.length > 0 ? `/* eslint-disable ${disabledRules.join(', ')} */\n` : '';
+	return `${directive}${PROPERTIES_TYPE_IMPORT}\n\nexport const properties: INodeProperties[] = ${literalOf(properties)};\n`;
 }
 
 const variableOf = (resourceId: string) => `${resourceId}Properties`;
@@ -387,6 +392,7 @@ export function renderNodeFiles(
 	properties: INodeProperties[],
 	resourceIds: string[],
 	entryFile: string,
+	rows: OperationRow[],
 ): Map<string, string> {
 	const ofResource = (id: string) =>
 		properties.filter((property) => resourcesOf(property)?.includes(id));
@@ -395,7 +401,10 @@ export function renderNodeFiles(
 		[entryFile, renderEntry(withoutResource, resourceIds)],
 		...resourceIds.map((id): [string, string] => [
 			`${id}.generated.ts`,
-			renderProperties(ofResource(id)),
+			renderProperties(
+				ofResource(id),
+				disabledRulesOf(rows.filter((row) => row.resource.id === id)),
+			),
 		]),
 	]);
 }

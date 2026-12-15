@@ -576,6 +576,7 @@ describe('renderNodeFiles', () => {
 		buildProperties([getTag], N8N_NODE_CONFIG.spec),
 		['agent', 'tag'],
 		'properties.generated.ts',
+		[getTag],
 	);
 
 	it('should write the entry file and a file for each given resource', () => {
@@ -590,5 +591,35 @@ describe('renderNodeFiles', () => {
 		expect(files.get('agent.generated.ts')).toBe(
 			"import type { INodeProperties } from 'n8n-workflow';\n\nexport const properties: INodeProperties[] = [];\n",
 		);
+	});
+
+	it('should disable the lint rules of the operations of a resource once at the top of its file', () => {
+		const rows: OperationRow[] = [
+			{
+				...getTag,
+				eslintDisable: [
+					'n8n-nodes-base/node-param-placeholder-miscased-id',
+					'n8n-nodes-base/node-param-description-miscased-id',
+				],
+			},
+			{
+				...row('deleteTag'),
+				resource: getTag.resource,
+				eslintDisable: ['n8n-nodes-base/node-param-description-miscased-id'],
+			},
+			row('getWorkflow'),
+		];
+		const firstLines = [
+			...renderNodeFiles(build(...rows), ['tag', 'workflow'], 'properties.generated.ts', rows),
+		].map(([name, text]) => [name, text.split('\n')[0]]);
+
+		expect(firstLines).toEqual([
+			['properties.generated.ts', "import type { INodeProperties } from 'n8n-workflow';"],
+			[
+				'tag.generated.ts',
+				'/* eslint-disable n8n-nodes-base/node-param-description-miscased-id, n8n-nodes-base/node-param-placeholder-miscased-id */',
+			],
+			['workflow.generated.ts', "import type { INodeProperties } from 'n8n-workflow';"],
+		]);
 	});
 });
