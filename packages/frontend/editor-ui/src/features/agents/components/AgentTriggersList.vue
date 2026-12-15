@@ -134,6 +134,8 @@ async function focusWorkflowCallersList(edge: 'first' | 'last') {
 	await nextTick();
 	const listbox = workflowCallersList.value?.querySelector<HTMLElement>('[role="listbox"]');
 	if (!listbox) return;
+	/** Set here, not on focusin: hover on a row also moves focus to it. **/
+	isWorkflowCallersListFocused.value = true;
 	listbox.focus();
 	if (edge === 'last') {
 		listbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
@@ -429,7 +431,6 @@ defineExpose({ reloadTasks });
 									ref="workflowCallersList"
 									:class="$style.stackList"
 									data-testid="agent-triggers-workflow-stack-list"
-									@focusin="isWorkflowCallersListFocused = true"
 									@focusout="onWorkflowCallersListFocusOut"
 									@keydown.esc="closeWorkflowCallersList"
 								>
