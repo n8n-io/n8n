@@ -1229,8 +1229,8 @@ n8n-cli promotion-environment remove-project env-3 proj-abc
 ```
 
 A project can have one environment for each direction. A new link needs an
-environment without a linked project. Links that existed before this rule stay.
-A direction without a project environment uses the default environment.
+environment without a linked project. A direction without a project environment
+uses the default environment.
 
 `add-project` with an Apply environment reads the repository of the environment.
 The repository must hold this project and no other project, else the link fails

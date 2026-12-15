@@ -360,8 +360,8 @@ Key points:
 - `connect` is optional. The other commands prepare the environment when they
   need it. Do not run `connect` before each command.
 - A project can have one environment for each direction. A new link needs an
-  environment without a linked project. Links that existed before this rule
-  stay. A direction without a project environment uses the default environment.
+  environment without a linked project. A direction without a project
+  environment uses the default environment.
 - `add-project` with an Apply environment links the project only when the
   repository of the environment holds this project and no other project.
 - `add-project` with a Promote environment commits the removal of the project
