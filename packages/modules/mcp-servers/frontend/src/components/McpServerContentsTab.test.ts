@@ -382,9 +382,9 @@ afterEach(() => {
 
 describe('McpServerContentsTab', () => {
 	describe('panels layout', () => {
-		it('renders Description, Capabilities, and Skills panels with the Tools, Workflows and Agents rows', async () => {
+		it('renders Description and one Capabilities panel with Tools, Skills, Workflows, and n8n Agents in order', async () => {
 			api.getMcpServer.mockResolvedValue(server([tool()], true, 'Use for campaign metrics.'));
-			const { findByTestId } = await render();
+			const { findByTestId, queryByTestId } = await render();
 
 			const descriptionPanel = await findByTestId('mcp-server-description-panel');
 			expect(descriptionPanel).toHaveTextContent('Description');
@@ -392,17 +392,42 @@ describe('McpServerContentsTab', () => {
 				'AI clients get this text as the instructions of the server.',
 			);
 
-			const capabilitiesPanel = await findByTestId('mcp-server-capabilities-panel');
-			expect(capabilitiesPanel).toHaveTextContent('Capabilities');
-			expect(capabilitiesPanel).toHaveTextContent('Each item is a tool that AI clients can call.');
-			expect(capabilitiesPanel).toHaveTextContent('Workflows');
-			expect(await findByTestId('mcp-server-row-agents')).toHaveTextContent('Add agent');
-			expect(await findByTestId('mcp-server-row-tools')).toHaveTextContent('Add tool');
+			expect(queryByTestId('mcp-server-skills-panel')).not.toBeInTheDocument();
 
-			const skillsPanel = await findByTestId('mcp-server-skills-panel');
-			expect(skillsPanel).toHaveTextContent('Skills');
-			expect(skillsPanel).toHaveTextContent('AI clients read skills as resources.');
-			expect(skillsPanel).not.toHaveTextContent('Skills reach clients');
+			const capabilitiesPanel = await findByTestId('mcp-server-capabilities-panel');
+			const group = capabilitiesPanel.querySelector('[data-divider="between"]');
+			expect(group).not.toBeNull();
+			const rows = Array.from(group!.children).filter((child) => child.hasAttribute('data-item'));
+			expect(rows.map((row) => row.getAttribute('data-test-id'))).toEqual([
+				'mcp-server-row-tools',
+				'mcp-server-row-skills',
+				'mcp-server-row-workflows',
+				'mcp-server-row-agents',
+			]);
+
+			expect(rows[0]).toHaveTextContent('Tools');
+			expect(rows[0]).toHaveTextContent('Nodes that AI clients can call as tools.');
+			expect(within(rows[0] as HTMLElement).getByTestId('mcp-server-add-tool')).toHaveTextContent(
+				/^Add$/,
+			);
+
+			expect(rows[1]).toHaveTextContent('Skills');
+			expect(rows[1]).toHaveTextContent('AI clients read skills as resources.');
+			expect(within(rows[1] as HTMLElement).getByTestId('mcp-server-add-skill')).toHaveTextContent(
+				/^Add$/,
+			);
+
+			expect(rows[2]).toHaveTextContent('Workflows');
+			expect(rows[2]).toHaveTextContent('Workflows that AI clients can run as tools.');
+			expect(within(rows[2] as HTMLElement).getByTestId('mcp-tool-chip')).toHaveTextContent(
+				'get_campaign_numbers',
+			);
+
+			expect(rows[3]).toHaveTextContent('n8n Agents');
+			expect(rows[3]).toHaveTextContent('Agents that AI clients can call as tools.');
+			expect(within(rows[3] as HTMLElement).getByTestId('mcp-server-add-agent')).toHaveTextContent(
+				/^Add$/,
+			);
 		});
 	});
 
@@ -2405,8 +2430,9 @@ describe('McpServerContentsTab', () => {
 			expect(skillsRow).toHaveTextContent('Brand voice');
 			expect(skillsRow).toHaveTextContent('Old rules');
 			expect(skillsRow).not.toHaveTextContent('get_campaign_numbers');
-			const capabilities = await findByTestId('mcp-server-capabilities-panel');
-			expect(capabilities).not.toHaveTextContent('Brand voice');
+			const workflowsRow = await findByTestId('mcp-server-row-workflows');
+			expect(workflowsRow).toHaveTextContent('get_campaign_numbers');
+			expect(workflowsRow).not.toHaveTextContent('Brand voice');
 		});
 
 		it('opens the read-only dialog of a skill with its text, files, and a link to the skill', async () => {
@@ -2440,13 +2466,13 @@ describe('McpServerContentsTab', () => {
 			expect(link).toHaveAttribute('target', '_blank');
 		});
 
-		it('hides the Skills panel while skills are off', async () => {
+		it('hides the Skills group while skills are off', async () => {
 			settings.isSkillsEnabled = false;
 			api.getMcpServer.mockResolvedValue(server([tool(), brandVoice]));
 			const { findByTestId, queryByTestId } = await render();
 
 			await findByTestId('mcp-server-capabilities-panel');
-			expect(queryByTestId('mcp-server-skills-panel')).not.toBeInTheDocument();
+			expect(queryByTestId('mcp-server-row-skills')).not.toBeInTheDocument();
 		});
 
 		it('shows the new name and description of a skill after a reload', async () => {
@@ -2632,7 +2658,7 @@ describe('McpServerContentsTab', () => {
 			api.getMcpServer.mockResolvedValue(server([tool(), brandVoice]));
 			api.getToolDetail.mockResolvedValue(skillDetail());
 			const { findByTestId } = await render({ path: `/${query}` });
-			await findByTestId('mcp-server-skills-panel');
+			await findByTestId('mcp-server-row-skills');
 			await flushPromisesAndTicks();
 
 			const dialog = screen.queryByTestId('mcp-skill-dialog');
@@ -2736,13 +2762,14 @@ describe('McpServerContentsTab', () => {
 		});
 	});
 
-	it('shows the "+ Add workflow" action in Capabilities for an empty server', async () => {
+	it('shows the "+ Add" action for Workflows in Capabilities for an empty server', async () => {
 		api.getMcpServer.mockResolvedValue(server([]));
 		const { findByTestId } = await render();
 
 		const capabilities = await findByTestId('mcp-server-capabilities-panel');
 		const addButton = within(capabilities).getByTestId('mcp-server-add-workflow');
-		expect(addButton).toHaveTextContent('Add workflow');
+		expect(addButton).toHaveTextContent(/^Add$/);
+		expect(addButton).toHaveAttribute('aria-label', 'Add workflow');
 	});
 
 	describe('the Assistant', () => {
@@ -2762,7 +2789,7 @@ describe('McpServerContentsTab', () => {
 			).not.toBeInTheDocument();
 			expect(
 				within(getByTestId('mcp-server-capabilities-panel')).getByTestId('mcp-server-add-workflow'),
-			).toHaveTextContent('Add workflow');
+			).toHaveTextContent(/^Add$/);
 
 			await userEvent.click(getByTestId('mcp-server-build-with-assistant-button'));
 
@@ -2967,13 +2994,13 @@ describe('McpServerContentsTab', () => {
 			return result;
 		}
 
-		it('shows the agent tools in the Agents row, and hides "Add agent" without the agent permissions', async () => {
+		it('shows the agent tools in the n8n Agents row, and hides "Add agent" without the agent permissions', async () => {
 			permissions.canAddAgents = false;
 			api.getMcpServer.mockResolvedValue(server([tool(), agentTool]));
 			const { findByTestId, queryByTestId } = await render();
 
 			const row = await findByTestId('mcp-server-row-agents');
-			expect(row).toHaveTextContent('Agents');
+			expect(row).toHaveTextContent('n8n Agents');
 			expect(within(row).getByTestId('mcp-tool-chip')).toHaveTextContent('write_post');
 			expect(queryByTestId('mcp-server-add-agent')).not.toBeInTheDocument();
 		});

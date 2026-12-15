@@ -115,6 +115,8 @@ export interface ProjectContext {
 	currentProject(): Project | null;
 	/** The project id of the route, else of the shown project. Reads reactive state. */
 	currentProjectId(): string | undefined;
+	/** The personal project of the current user, or null. Reads reactive state, so call it in a `computed`. */
+	personalProject?(): Project | null;
 	/** Shows a project that the server changed, for example after an Apply. */
 	setCurrentProject(project: Project): void;
 	/** Whether the license allows one more team project. Reads reactive state. */

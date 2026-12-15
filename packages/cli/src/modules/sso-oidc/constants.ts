@@ -22,3 +22,6 @@ export const OIDC_ID_TOKEN_PURPOSE = 'oidc-id-token';
  * sign-out degrades to a local (n8n-only) logout.
  */
 export const OIDC_ID_TOKEN_COOKIE_MAX_BYTES = 3800;
+
+/** The name of the trusted source the OIDC save creates when no source has the provider's issuer. */
+export const OIDC_TRUSTED_SOURCE_NAME = 'SSO (OIDC)';

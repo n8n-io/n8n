@@ -110,6 +110,7 @@ const projectPermissions = {
 const projectContext = {
 	currentProject: () => useProjectsStore().currentProject,
 	currentProjectId: () => useProjectsStore().currentProjectId,
+	personalProject: () => useProjectsStore().personalProject,
 	setCurrentProject: (project: Project) => useProjectsStore().setCurrentProject(project),
 	hasTeamProjectQuota: () => useProjectsStore().hasTeamProjectQuota,
 	getMyProjects: async () => await useProjectsStore().getMyProjects(),
