@@ -25,7 +25,10 @@ describe('buildDeduplicationKey', () => {
 	});
 
 	it('encodes separators and reserved characters in each part', () => {
-		const key = buildDeduplicationKey({ ...scope, groupId: 'g:1' }, { ...message, topic: 'a/b c%' });
+		const key = buildDeduplicationKey(
+			{ ...scope, groupId: 'g:1' },
+			{ ...message, topic: 'a/b c%' },
+		);
 
 		expect(key).toBe('t1:wf1:node-1:kafka:g%3A1:a%2Fb%20c%25:3:42:1700000000000');
 	});

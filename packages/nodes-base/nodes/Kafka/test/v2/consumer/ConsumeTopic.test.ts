@@ -209,16 +209,18 @@ describe('consumeTopic', () => {
 			await consumer.deliverBatch({ topic: 'orders', messages: messages('a', 'b', 'c') });
 
 			expect(emit).toHaveBeenCalledTimes(3);
-			expect(emit).toHaveBeenNthCalledWith(
-				1,
-				[{ json: { message: 'a', topic: 'orders' } }],
-				{ topic: 'orders', partition: 0, offset: '0', timestamp: '0' },
-			);
-			expect(emit).toHaveBeenNthCalledWith(
-				3,
-				[{ json: { message: 'c', topic: 'orders' } }],
-				{ topic: 'orders', partition: 0, offset: '2', timestamp: '0' },
-			);
+			expect(emit).toHaveBeenNthCalledWith(1, [{ json: { message: 'a', topic: 'orders' } }], {
+				topic: 'orders',
+				partition: 0,
+				offset: '0',
+				timestamp: '0',
+			});
+			expect(emit).toHaveBeenNthCalledWith(3, [{ json: { message: 'c', topic: 'orders' } }], {
+				topic: 'orders',
+				partition: 0,
+				offset: '2',
+				timestamp: '0',
+			});
 		});
 
 		it('passes the coordinates of the single message in a chunk', async () => {
@@ -258,11 +260,12 @@ describe('consumeTopic', () => {
 				{ json: { message: 'b', topic: 'orders' } },
 			]);
 			// The trailing chunk is short rather than padded.
-			expect(emit).toHaveBeenNthCalledWith(
-				2,
-				[{ json: { message: 'c', topic: 'orders' } }],
-				{ topic: 'orders', partition: 0, offset: '2', timestamp: '0' },
-			);
+			expect(emit).toHaveBeenNthCalledWith(2, [{ json: { message: 'c', topic: 'orders' } }], {
+				topic: 'orders',
+				partition: 0,
+				offset: '2',
+				timestamp: '0',
+			});
 		});
 
 		it('parses every message with the batch topic', async () => {
