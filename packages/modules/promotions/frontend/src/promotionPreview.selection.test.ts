@@ -7,7 +7,6 @@ import {
 	initialSelectionState,
 	resolveInclusion,
 	selectionCheck,
-	toggleContainer,
 	toggleSelection,
 	type SelectionState,
 } from './promotionPreview.selection';
@@ -109,7 +108,7 @@ describe('promotion preview selection', () => {
 		expect(inclusion.included).toEqual(new Set([reconciliation.key]));
 	});
 
-	it('should select a renamed folder with its workflows, and keep only the folder when its workflows are cleared', () => {
+	it('should toggle a renamed folder by itself, and lock it while a workflow inside it is selected', () => {
 		const renamedFolder = { ...payments, selectable: true };
 		const withFolder = buildSelectionGraph(
 			billingPreview({
@@ -120,24 +119,27 @@ describe('promotion preview selection', () => {
 			'promote',
 		);
 		const check = (selected: ReadonlySet<string>) =>
-			selectionCheck(withFolder, renamedFolder, {
+			selectionCheck(renamedFolder, {
 				selected,
 				inclusion: resolveInclusion(withFolder, selected),
 				disabled: new Set(),
 				locked: false,
 			});
 
+		// A selected workflow inside the folder needs the rename, so the folder is locked.
 		let state = selectedState(reconciliation.key);
-		expect(check(state.selected)).toMatchObject({ checked: false, indeterminate: true });
+		expect(check(state.selected)).toEqual({ checked: true, indeterminate: false, disabled: true });
+		expect(resolveInclusion(withFolder, state.selected).requiredBy.get(payments.key)).toEqual([
+			reconciliation.key,
+		]);
 
-		state = toggleContainer(state, withFolder, payments.key);
-		expect(state.selected).toEqual(new Set([payments.key, reconciliation.key, reminders.key]));
-		expect(check(state.selected)).toMatchObject({ checked: true, indeterminate: false });
-
-		state = toggleSelection(state, withFolder, reconciliation.key);
-		state = toggleSelection(state, withFolder, reminders.key);
+		// Without a workflow inside it, the folder toggles only itself.
+		state = toggleSelection(selectedState(), withFolder, payments.key);
 		expect(state.selected).toEqual(new Set([payments.key]));
-		expect(check(state.selected)).toMatchObject({ checked: false, indeterminate: true });
+		expect(check(state.selected)).toEqual({ checked: true, indeterminate: false, disabled: false });
+
+		state = toggleSelection(state, withFolder, payments.key);
+		expect(state.selected.size).toBe(0);
 	});
 
 	it('should include a renamed project with any selection, on Promote and on Apply', () => {
@@ -225,7 +227,7 @@ describe('promotion preview selection', () => {
 			expect(selected.has(formatCurrency.key)).toBe(false);
 			expect(selected.has(renamed.key)).toBe(true);
 			expect(
-				selectionCheck(withCredential, renamed, {
+				selectionCheck(renamed, {
 					selected,
 					inclusion: resolveInclusion(withCredential, selected),
 					disabled: new Set(),
@@ -250,7 +252,7 @@ describe('promotion preview selection', () => {
 		expect(applyPreview(clearSelection(), refreshed).state.selected.size).toBe(0);
 	});
 
-	it('should leave the project unchecked when only a credential of it is selected', () => {
+	it('should leave an unchanged project unchecked and read-only when a credential in it is selected', () => {
 		const preview = billingPreview();
 		const credential = resource({
 			key: 'credential:c9',
@@ -268,22 +270,13 @@ describe('promotion preview selection', () => {
 		const selected = new Set([credential.key]);
 
 		expect(
-			selectionCheck(withCredential, project, {
+			selectionCheck(project, {
 				selected,
 				inclusion: resolveInclusion(withCredential, selected),
 				disabled: new Set(),
 				locked: false,
 			}),
-		).toMatchObject({ checked: false, indeterminate: false });
-		// The project checkbox selects its workflows and folders, and leaves the credential as it is.
-		const toggled = toggleContainer(selectedState(), withCredential, 'project:p1');
-		expect(toggled.selected.has(credential.key)).toBe(false);
-		const toggledWithCredential = toggleContainer(
-			selectedState(credential.key),
-			withCredential,
-			'project:p1',
-		);
-		expect(toggledWithCredential.selected.has(credential.key)).toBe(true);
+		).toEqual({ checked: false, indeterminate: false, disabled: true });
 	});
 
 	it('should leave a blocked workflow out until its blockers are resolved, and never remove a selected one', () => {
@@ -292,10 +285,6 @@ describe('promotion preview selection', () => {
 		let { state } = applyPreview(initialSelectionState, graph, blocked);
 		expect(state.selected.has(kpiReport.key)).toBe(false);
 		expect(toggleSelection(state, graph, kpiReport.key, blocked)).toBe(state);
-		// The project counts only the workflows that users can add. A click adds the unchanged ones.
-		expect(toggleContainer(state, graph, 'project:p1', blocked).selected).toEqual(
-			new Set([reconciliation.key, reminders.key, formatCurrency.key]),
-		);
 
 		// The user created the missing credential, and the refreshed check has no blockers.
 		state = applyPreview(state, graph).state;
@@ -316,14 +305,14 @@ describe('promotion preview selection', () => {
 			disabled: new Set([kpiReport.key]),
 			locked: false,
 		};
-		expect(selectionCheck(graph, kpiReport, state)).toEqual({
+		expect(selectionCheck(kpiReport, state)).toEqual({
 			checked: true,
 			indeterminate: false,
 			disabled: false,
 		});
 
 		const locked = { ...state, locked: true };
-		expect(selectionCheck(graph, kpiReport, locked).disabled).toBe(true);
-		expect(selectionCheck(graph, payments, locked).disabled).toBe(true);
+		expect(selectionCheck(kpiReport, locked).disabled).toBe(true);
+		expect(selectionCheck(payments, locked).disabled).toBe(true);
 	});
 });

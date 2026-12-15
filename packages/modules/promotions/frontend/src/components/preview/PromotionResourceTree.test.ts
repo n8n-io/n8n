@@ -562,14 +562,44 @@ describe('PromotionResourceTree', () => {
 		});
 	});
 
-	it('should show a folder as partly selected and toggle the workflows inside it', async () => {
-		const { getAllByTestId, emitted } = render(['workflow:w1']);
+	it('should lock a renamed folder as required while a workflow inside it is selected', async () => {
+		const { getAllByTestId, findByTestId } = render(['workflow:w1']);
+		const folder = row(getAllByTestId, 'folder:f1');
 
-		const folder = row(getAllByTestId, 'folder:f1').getByRole('checkbox');
-		expect(folder).toHaveAttribute('data-state', 'indeterminate');
+		expect(folder.getByRole('checkbox')).toBeChecked();
+		expect(folder.getByRole('checkbox')).toBeDisabled();
+		// "Payment reminders" is in the folder too, but it is not selected.
+		await userEvent.hover(folder.getByTestId('promotion-preview-tree-required'));
+		expect(await findByTestId('tooltip-content')).toHaveTextContent(
+			'Required by Invoice reconciliation',
+		);
+	});
 
-		await userEvent.click(folder);
-		expect(emitted('toggleContainer')).toEqual([['folder:f1']]);
+	it('should toggle only the folder itself when users click its checkbox', async () => {
+		const selectableFolder = billingPreview({
+			resources: billingPreview().resources.map((r) =>
+				r.key === 'folder:f1' ? { ...r, selectable: true } : r,
+			),
+		});
+		const folderGraph = buildSelectionGraph(selectableFolder, 'promote');
+		const selected = new Set<string>();
+		const { getAllByTestId, emitted } = renderComponent({
+			pinia: createTestingPinia(),
+			props: {
+				tree: buildPreviewTree(selectableFolder, { shared: 'shared' }),
+				graph: folderGraph,
+				selected,
+				inclusion: resolveInclusion(folderGraph, selected),
+				disabled: new Set(),
+				locked: false,
+				direction: 'promote',
+				blockers: indexBlockers([]),
+			},
+		});
+
+		await userEvent.click(row(getAllByTestId, 'folder:f1').getByRole('checkbox'));
+
+		expect(emitted('toggle')).toEqual([['folder:f1']]);
 	});
 
 	describe('groups, hints and the summary', () => {
@@ -606,7 +636,7 @@ describe('PromotionResourceTree', () => {
 
 			expect(
 				group(getAllByTestId, 'section:project:p1').getByTestId('promotion-preview-group-total'),
-			).toHaveTextContent('(7)');
+			).toHaveTextContent('(8)');
 			expect(
 				group(getAllByTestId, 'section:shared').getByTestId('promotion-preview-group-total'),
 			).toHaveTextContent('(3)');
@@ -626,8 +656,8 @@ describe('PromotionResourceTree', () => {
 			await userEvent.click(project().getByTestId('promotion-preview-group-collapse'));
 
 			expect(keys()).toEqual(['workflow:w9', 'variable:global:API_URL', 'tag:g1']);
-			// "Invoice reconciliation" with its table, credential and tag: 3 of the 7 project changes.
-			expect(project().getByTestId('promotion-preview-group-total')).toHaveTextContent('(3/7)');
+			// "Invoice reconciliation" with its folder, table and credential: 4 of the 8 project rows.
+			expect(project().getByTestId('promotion-preview-group-total')).toHaveTextContent('(4/8)');
 			expect(project().getByTestId('promotion-preview-group-collapse')).toHaveAttribute(
 				'aria-expanded',
 				'false',
@@ -636,10 +666,10 @@ describe('PromotionResourceTree', () => {
 			await userEvent.click(project().getByTestId('promotion-preview-group-collapse'));
 
 			expect(keys()).toContain('workflow:w1');
-			expect(project().getByTestId('promotion-preview-group-total')).toHaveTextContent('(7)');
+			expect(project().getByTestId('promotion-preview-group-total')).toHaveTextContent('(8)');
 		});
 
-		it('should send the resources of the project when users click its heading checkbox', async () => {
+		it('should send every row of the project, its changed folder included, when users click its heading checkbox', async () => {
 			const { getAllByTestId, emitted } = render([]);
 
 			await userEvent.click(
@@ -649,6 +679,7 @@ describe('PromotionResourceTree', () => {
 			expect(emitted().toggleGroup).toEqual([
 				[
 					[
+						'folder:f1',
 						'workflow:w1',
 						'workflow:w2',
 						'workflow:w3',

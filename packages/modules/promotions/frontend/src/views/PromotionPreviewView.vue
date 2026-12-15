@@ -629,7 +629,6 @@ const treeResizer = useResizablePanel({
 						:selectable="!isInstance"
 						@show-blockers="showBlockers"
 						@toggle="selection.toggle"
-						@toggle-container="selection.toggleAllInside"
 						@toggle-group="selection.toggleGroup"
 						@select-all="selection.selectAll"
 						@clear="selection.clear"
@@ -682,7 +681,6 @@ const treeResizer = useResizablePanel({
 						@refresh="refresh"
 						@inspect="inspect"
 						@toggle="selection.toggle"
-						@toggle-container="selection.toggleAllInside"
 					/>
 				</section>
 			</div>

@@ -147,7 +147,7 @@ describe('promotion preview groups', () => {
 			const stripe = graph.resources.get('credential:c1')!;
 
 			expect(
-				selectionCheck(graph, stripe, { selected, inclusion, disabled: new Set(), locked: false }),
+				selectionCheck(stripe, { selected, inclusion, disabled: new Set(), locked: false }),
 			).toEqual({ checked: true, indeterminate: false, disabled: true });
 		});
 
@@ -158,7 +158,7 @@ describe('promotion preview groups', () => {
 			const stripe = graph.resources.get('credential:c1')!;
 
 			expect(
-				selectionCheck(graph, stripe, { selected, inclusion, disabled: new Set(), locked: false }),
+				selectionCheck(stripe, { selected, inclusion, disabled: new Set(), locked: false }),
 			).toEqual({ checked: true, indeterminate: false, disabled: false });
 		});
 	});

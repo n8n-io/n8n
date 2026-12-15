@@ -6,7 +6,6 @@ import {
 	initialSelectionState,
 	resolveInclusion,
 	selectAll,
-	toggleContainer,
 	toggleGroup,
 	toggleSelection,
 	type DisabledKeys,
@@ -66,8 +65,6 @@ export function usePromotionSelection(
 		dropped,
 		toggle: (key: ResourceKey) =>
 			update((current) => toggleSelection(selection.value, current, key, disabled.value)),
-		toggleAllInside: (containerKey: ResourceKey) =>
-			update((current) => toggleContainer(selection.value, current, containerKey, disabled.value)),
 		toggleGroup: (members: ResourceKey[]) =>
 			update((current) =>
 				toggleGroup(selection.value, current, inclusion.value, members, disabled.value),

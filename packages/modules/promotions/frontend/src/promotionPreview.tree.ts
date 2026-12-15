@@ -21,7 +21,7 @@ export type PreviewTreeItem = {
 	/** A section heading groups the resources of one project. */
 	kind: 'section' | 'resource';
 	children?: PreviewTreeItem[];
-	/** A section counts and toggles these resources. Projects and folders are left out. */
+	/** A section counts and toggles these resources. Unchanged projects and folders are left out. */
 	memberKeys?: ResourceKey[];
 	/** The folders that hold the resource, outermost first. Empty at the top of a project. */
 	path?: string[];
@@ -139,11 +139,11 @@ function projectKeyOf(
 }
 
 /**
- * A section heading counts and toggles the resources a user picks. Projects and folders follow the
- * resources inside them, so they are left out.
+ * What a section heading counts and toggles: every row of the section, the project's own change
+ * and the changed folders included.
  */
 const memberKeysOf = (members: PromotionResource[]) =>
-	members.filter((resource) => !isContainer(resource)).map(({ key }) => key);
+	members.filter((resource) => !isContainer(resource) || hasCard(resource)).map(({ key }) => key);
 
 /** The dependencies of a section, in type order and then by name. */
 function dependencyItems(members: PromotionResource[], project?: string): PreviewTreeItem[] {
@@ -199,7 +199,7 @@ function projectSection(
 		icon: resourceIcon('project'),
 		kind: 'section',
 		children,
-		memberKeys: memberKeysOf(members),
+		memberKeys: memberKeysOf([project, ...members]),
 	};
 }
 

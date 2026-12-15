@@ -11,7 +11,6 @@ import {
 	type ResourceKey,
 	type SelectionGraph,
 } from '../../promotionPreview.selection';
-import { isContainer } from '../../promotionPreview.tree';
 import PromotionChangeCard from './PromotionChangeCard.vue';
 
 const props = withDefaults(
@@ -40,21 +39,15 @@ const emit = defineEmits<{
 	refresh: [];
 	inspect: [key: ResourceKey];
 	toggle: [key: ResourceKey];
-	toggleContainer: [key: ResourceKey];
 }>();
 
 const check = (resource: PromotionResource) =>
-	selectionCheck(props.graph, resource, {
+	selectionCheck(resource, {
 		selected: props.selected,
 		inclusion: props.inclusion,
 		disabled: props.disabled,
 		locked: props.locked,
 	});
-
-function onToggle(resource: PromotionResource) {
-	if (isContainer(resource)) emit('toggleContainer', resource.key);
-	else emit('toggle', resource.key);
-}
 
 const list = ref<HTMLElement | null>(null);
 const resources = computed(() =>
@@ -95,7 +88,7 @@ defineExpose({ scrollToCard });
 			@activate-diff="activeWorkflow = resource.key"
 			@deactivate-diff="activeWorkflow = undefined"
 			@inspect="emit('inspect', $event)"
-			@toggle="onToggle(resource)"
+			@toggle="emit('toggle', resource.key)"
 			@retry="emit('retry', resource.key)"
 			@refresh="emit('refresh')"
 		/>

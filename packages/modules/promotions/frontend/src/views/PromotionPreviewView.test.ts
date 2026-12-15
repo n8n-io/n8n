@@ -471,27 +471,30 @@ describe('PromotionPreviewView', () => {
 		const cardCheckbox = (key: string) =>
 			card(getAllByTestId, key).getByTestId('promotion-preview-card-checkbox');
 		expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/\b3\b/);
-		// The default selection leaves out the unchanged "Payment reminders" (w2).
+		// The default selection leaves out the unchanged "Payment reminders" (w2). The selected
+		// workflow in the renamed folder locks the folder.
 		expect(cardCheckbox('workflow:w2')).not.toBeChecked();
-		expect(cardCheckbox('folder:f1')).toHaveAttribute('data-state', 'indeterminate');
+		expect(cardCheckbox('folder:f1')).toBeChecked();
+		expect(cardCheckbox('folder:f1')).toBeDisabled();
 
 		// An unchanged workflow does not count as a change.
 		await userEvent.click(cardCheckbox('workflow:w2'));
 		expect(treeRow(getAllByTestId, 'workflow:w2').getByRole('checkbox')).toBeChecked();
-		expect(cardCheckbox('folder:f1')).toBeChecked();
 		expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/\b3\b/);
 
-		// The folder card clears the workflows inside the folder, and the card stays open.
-		await userEvent.click(cardCheckbox('folder:f1'));
-		expect(cardToggle(getAllByTestId, 'folder:f1')).toHaveAttribute('aria-expanded', 'true');
-		expect(treeRow(getAllByTestId, 'workflow:w1').getByRole('checkbox')).not.toBeChecked();
-		expect(cardCheckbox('workflow:w2')).not.toBeChecked();
+		// The folder stays locked while one workflow inside it is selected.
+		await userEvent.click(treeRow(getAllByTestId, 'workflow:w1').getByRole('checkbox'));
+		expect(cardCheckbox('workflow:w1')).not.toBeChecked();
+		expect(cardCheckbox('folder:f1')).toBeChecked();
+		expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/\b2\b/);
+
+		await userEvent.click(cardCheckbox('workflow:w2'));
+		expect(cardCheckbox('folder:f1')).not.toBeChecked();
 		expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/\b1\b/);
 
 		await userEvent.click(treeRow(getAllByTestId, 'workflow:w1').getByRole('checkbox'));
 		expect(cardCheckbox('workflow:w1')).toBeChecked();
-		expect(cardCheckbox('folder:f1')).toHaveAttribute('data-state', 'indeterminate');
-		expect(cardCheckbox('workflow:w2')).not.toBeChecked();
+		expect(cardCheckbox('folder:f1')).toBeChecked();
 		expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/\b3\b/);
 
 		await promote(getByTestId);

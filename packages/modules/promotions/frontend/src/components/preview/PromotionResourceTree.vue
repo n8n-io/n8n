@@ -21,7 +21,7 @@ import {
 	type ResourceKey,
 	type SelectionGraph,
 } from '../../promotionPreview.selection';
-import { flattenPreviewTree, isContainer, type PreviewTreeItem } from '../../promotionPreview.tree';
+import { flattenPreviewTree, type PreviewTreeItem } from '../../promotionPreview.tree';
 
 const props = withDefaults(
 	defineProps<{
@@ -49,7 +49,6 @@ const props = withDefaults(
 
 const emit = defineEmits<{
 	toggle: [key: ResourceKey];
-	toggleContainer: [key: ResourceKey];
 	toggleGroup: [keys: ResourceKey[]];
 	selectAll: [];
 	clear: [];
@@ -146,7 +145,7 @@ const rows = computed(() => {
 				: undefined,
 			resource,
 			check: resource
-				? selectionCheck(props.graph, resource, {
+				? selectionCheck(resource, {
 						selected: props.selected,
 						inclusion: props.inclusion,
 						disabled: props.disabled,
@@ -180,11 +179,6 @@ const allState = computed(() => {
 	if (props.selected.size === 0) return 'unchecked';
 	return available.value.every((key) => props.selected.has(key)) ? 'checked' : 'indeterminate';
 });
-
-function onToggle(resource: PromotionResource) {
-	if (isContainer(resource)) emit('toggleContainer', resource.key);
-	else emit('toggle', resource.key);
-}
 </script>
 
 <template>
@@ -292,7 +286,7 @@ function onToggle(resource: PromotionResource) {
 						:disabled="check.disabled"
 						:aria-label="selectLabel(resource)"
 						data-test-id="promotion-preview-tree-checkbox"
-						@update:model-value="onToggle(resource)"
+						@update:model-value="emit('toggle', resource.key)"
 					/>
 					<button
 						type="button"
