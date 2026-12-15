@@ -254,7 +254,7 @@ const nonMainOutputsMappingFn = createEndpointMappingFn({
 /**
  * Vue Flow 2 draws an edge only between two handles. Vue Flow 1 also drew the edge of a port that
  * the node does not have, for example on a node of an unknown type, to the top or from the bottom
- * of the node. Each such port with a connection gets a handle without a size there.
+ * of the node. Each such port with a connection gets a handle without a width there.
  */
 const HANDLE_WITHOUT_PORT = {
 	[CanvasConnectionMode.Input]: { type: 'target', position: Position.Top },
@@ -525,10 +525,15 @@ onBeforeUnmount(() => {
 }
 
 .handleWithoutPort {
+	// Vue Flow snaps a new connection to the centre of the nearest handle, also when the handle
+	// cannot connect. The edge ends at the end of this handle that is on the node. This height
+	// keeps the centre further from the node than the distance at which Vue Flow looks for handles.
+	$height-beyond-snap-distance: 10000px;
+
 	width: 0;
-	height: 0;
+	height: $height-beyond-snap-distance;
 	min-width: 0;
-	min-height: 0;
 	border: 0;
+	transform: none;
 }
 </style>

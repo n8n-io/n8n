@@ -6,6 +6,7 @@ import type { n8nPage } from '../../../../../pages/n8nPage';
 const WORKFLOW_FIXTURE = 'Simple_chain_4nodes.json';
 const UNKNOWN_NODE_FIXTURE = 'Canvas-unknown-node-type-fixture.json';
 const AGENT_FIXTURE = 'Canvas-agent-unconnected-model-fixture.json';
+const MISSING_INPUT_FIXTURE = 'Canvas-missing-input-port-fixture.json';
 const GROUPS_FIXTURE = 'Canvas-node-groups-fixture.json';
 const GROUP_TITLE = 'Group 1';
 const DRAG_DISTANCE = 120;
@@ -22,6 +23,8 @@ const SUBPIXEL_OFFSET = 0.5;
 const INPUT_HANDLE_PART_ON_NODE = 0.75;
 /** The distance below an input of an agent node to a point on the line to its plus button. */
 const AGENT_INPUT_DROP_OFFSET = 30;
+/** A point on a node, as parts of its size, that is nearer to the top centre than to the main input. */
+const POINT_NEAR_TOP_CENTRE = { x: 0.4, y: 0.15 };
 
 type Point = { x: number; y: number };
 
@@ -125,6 +128,23 @@ test.describe(
 			await drag(n8n, from, { x: input.x, y: input.y + AGENT_INPUT_DROP_OFFSET });
 
 			await expect(n8n.canvas.connectionBetweenNodes('Chat Model', 'AI Agent')).toBeAttached();
+		});
+
+		test('should connect with a drop near the edge of an input that the node does not have', async ({
+			n8n,
+		}) => {
+			await n8n.start.fromImportedWorkflow(MISSING_INPUT_FIXTURE);
+			await n8n.canvas.clickZoomToFitButton();
+			await expect(n8n.canvas.connectionBetweenNodes('Manual', 'Target')).toBeAttached();
+			const from = await getCentre(n8n.canvas.getNodeOutputHandle('Source'));
+			const target = await getBox(n8n, 'Target');
+
+			await drag(n8n, from, {
+				x: target.x + target.width * POINT_NEAR_TOP_CENTRE.x,
+				y: target.y + target.height * POINT_NEAR_TOP_CENTRE.y,
+			});
+
+			await expect(n8n.canvas.connectionBetweenNodes('Source', 'Target')).toBeAttached();
 		});
 
 		test('should keep a group selected when a selection box covers its nodes again', async ({

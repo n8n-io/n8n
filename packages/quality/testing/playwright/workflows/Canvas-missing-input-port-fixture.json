@@ -1,0 +1,41 @@
+{
+	"nodes": [
+		{
+			"parameters": {},
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 0],
+			"id": "3c7e1f2a-5b6d-4c8e-9f0a-1b2c3d4e0001",
+			"name": "Manual"
+		},
+		{
+			"parameters": {
+				"options": {}
+			},
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.4,
+			"position": [0, 320],
+			"id": "3c7e1f2a-5b6d-4c8e-9f0a-1b2c3d4e0002",
+			"name": "Source"
+		},
+		{
+			"parameters": {
+				"options": {}
+			},
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.4,
+			"position": [440, 160],
+			"id": "3c7e1f2a-5b6d-4c8e-9f0a-1b2c3d4e0003",
+			"name": "Target"
+		}
+	],
+	"connections": {
+		"Manual": {
+			"main": [[{ "node": "Target", "type": "main", "index": 1 }]]
+		}
+	},
+	"pinData": {},
+	"meta": {
+		"instanceId": "test-instance"
+	}
+}
