@@ -7,6 +7,7 @@ import {
 } from '@n8n/db';
 import type { WorkflowTriggerRegistrationRow } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { UnexpectedError } from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { randomUUID } from 'node:crypto';
 import type { INode } from 'n8n-workflow';
@@ -54,11 +55,22 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 	}
 
 	async deregister(workflowId: string, nodeIds: string[]): Promise<void> {
-		const deleted = await this.txRunner.run(
+		await this.txRunner.run(
 			{},
 			async (ctx) => await this.repository.deleteRegistrations(workflowId, nodeIds, ctx),
 		);
-		await this.notifyChanged(deleted);
+		// Every requested node, deleted now or by an earlier attempt whose announcement failed.
+		const keys = [...new Set(nodeIds)].map((nodeId) =>
+			workflowTriggerLeaseKey({ workflowId, nodeId }),
+		);
+		if (keys.length === 0) return;
+		try {
+			await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
+		} catch (error) {
+			throw new UnexpectedError('Failed to announce removed workflow trigger leases', {
+				cause: error,
+			});
+		}
 	}
 
 	async registeredNodeIds(workflowId: string): Promise<Set<string>> {
