@@ -6,6 +6,7 @@ import {
 	type SerializableAgentState,
 	type StreamChunk,
 	type StreamResult,
+	type TokenUsage,
 } from '@n8n/agents';
 import { unwrapToolCatalogCall } from '@n8n/api-types';
 
@@ -31,8 +32,13 @@ const TOKEN_CHUNK_TYPES = new Set<StreamChunk['type']>([
 
 interface SegmentRead {
 	text: string;
+	/** Tool inputs by call id, kept over the turn: a resumed segment carries no `tool-call`. */
 	inputs: Map<string, unknown>;
+	/** Calls whose runtime execution has ended so far in this segment. */
+	executionEnded: Set<string>;
 	toolResults: ToolResultChunk[];
+	/** The latest usage report, for a segment whose finish has none. */
+	usage?: TokenUsage;
 	pendingSuspend: PendingSuspend[];
 	finish?: FinishChunk;
 	error?: unknown;
@@ -50,12 +56,13 @@ export interface StreamTurnReader {
  */
 export function createStreamTurnReader(agent: Pick<RuntimeAgent, 'on'>): StreamTurnReader {
 	const rawOutputs = new Map<string, unknown>();
+	const inputs = new Map<string, unknown>();
 	agent.on(AgentEvent.ToolExecutionEnd, (data) => {
 		if (data.type === AgentEvent.ToolExecutionEnd) rawOutputs.set(data.toolCallId, data.result);
 	});
 	return {
 		async read(streamed, onFirstToken) {
-			const segment = await readSegment(streamed.stream, onFirstToken);
+			const segment = await readSegment(streamed.stream, inputs, onFirstToken);
 			return segmentResult(streamed, segment, rawOutputs);
 		},
 	};
@@ -63,11 +70,13 @@ export function createStreamTurnReader(agent: Pick<RuntimeAgent, 'on'>): StreamT
 
 async function readSegment(
 	stream: ReadableStream<StreamChunk>,
+	inputs: Map<string, unknown>,
 	onFirstToken?: () => void,
 ): Promise<SegmentRead> {
 	const segment: SegmentRead = {
 		text: '',
-		inputs: new Map(),
+		inputs,
+		executionEnded: new Set(),
 		toolResults: [],
 		pendingSuspend: [],
 		hasError: false,
@@ -100,11 +109,18 @@ function addChunk(segment: SegmentRead, chunk: StreamChunk): void {
 		case 'tool-call':
 			segment.inputs.set(chunk.toolCallId, chunk.input);
 			break;
+		case 'tool-execution-end':
+			segment.executionEnded.add(chunk.toolCallId);
+			break;
 		case 'tool-result':
-			segment.toolResults.push(chunk);
+			if (isRuntimeResult(segment, chunk)) segment.toolResults.push(chunk);
 			break;
 		case 'tool-call-suspended':
+			segment.inputs.set(chunk.toolCallId, chunk.input);
 			segment.pendingSuspend.push(pendingSuspendOf(chunk));
+			break;
+		case 'usage':
+			segment.usage = chunk.usage;
 			break;
 		case 'error':
 			segment.error = chunk.error;
@@ -116,6 +132,15 @@ function addChunk(segment: SegmentRead, chunk: StreamChunk): void {
 		default:
 			break;
 	}
+}
+
+/**
+ * A failure the runtime reported after running the call. The model SDK reports
+ * a call it rejected (invalid input) before the runtime gets to it, and
+ * `generate()` does not report those.
+ */
+function isRuntimeResult(segment: SegmentRead, chunk: ToolResultChunk): boolean {
+	return chunk.isError !== true || segment.executionEnded.has(chunk.toolCallId);
 }
 
 function pendingSuspendOf(chunk: Extract<StreamChunk, { type: 'tool-call-suspended' }>) {
@@ -130,15 +155,15 @@ function pendingSuspendOf(chunk: Extract<StreamChunk, { type: 'tool-call-suspend
 }
 
 /**
- * The tool calls `generate()` reports: those the runtime ran, and those that
- * failed. A call with no tool event and no error ran inside the model
+ * The tool calls `generate()` reports: those the runtime ran, with their raw
+ * output or their error. A call with no tool event ran inside the model
  * provider (native web search), which `generate()` does not report.
  */
 function toolCallsOf(segment: SegmentRead, rawOutputs: Map<string, unknown>): ToolCallEntry[] {
 	return segment.toolResults.flatMap((chunk): ToolCallEntry[] => {
+		if (!rawOutputs.has(chunk.toolCallId)) return [];
 		const base = toolCallBase(chunk.toolName, segment.inputs.get(chunk.toolCallId));
 		if (chunk.isError) return [{ ...base, output: undefined, error: errorMessage(chunk.output) }];
-		if (!rawOutputs.has(chunk.toolCallId)) return [];
 		const output = rawOutputs.get(chunk.toolCallId);
 		return [{ ...base, output, ...(chunk.canceled ? { canceled: true } : {}) }];
 	});
@@ -175,11 +200,12 @@ function segmentResult(
 ): GenerateResult {
 	const { finish, pendingSuspend } = segment;
 	const toolCalls = toolCallsOf(segment, rawOutputs);
+	const usage = finish?.usage ?? segment.usage;
 	return {
 		runId: streamed.runId,
 		messages: messagesOf(streamed.getState(), segment.text),
 		...(finish?.finishReason !== undefined ? { finishReason: finish.finishReason } : {}),
-		...(finish?.usage !== undefined ? { usage: finish.usage } : {}),
+		...(usage !== undefined ? { usage } : {}),
 		...(finish?.model !== undefined ? { model: finish.model } : {}),
 		...(finish?.structuredOutput !== undefined
 			? { structuredOutput: finish.structuredOutput }

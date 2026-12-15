@@ -54,18 +54,18 @@ function toolChunks(result: GenerateResult, emit: Handler): StreamChunk[] {
 		const input = call.dispatchedTool
 			? { tool: call.dispatchedTool, arguments: call.input }
 			: call.input;
-		if (call.error === undefined) {
-			emit({ type: AgentEvent.ToolExecutionStart, toolCallId, toolName: call.tool, args: input });
-			emit({
-				type: AgentEvent.ToolExecutionEnd,
-				toolCallId,
-				toolName: call.tool,
-				result: call.output,
-				isError: false,
-			});
-		}
+		const isError = call.error !== undefined;
+		emit({ type: AgentEvent.ToolExecutionStart, toolCallId, toolName: call.tool, args: input });
+		emit({
+			type: AgentEvent.ToolExecutionEnd,
+			toolCallId,
+			toolName: call.tool,
+			result: isError ? new Error(call.error) : call.output,
+			isError,
+		});
 		return [
 			{ type: 'tool-call', toolCallId, toolName: call.tool, input },
+			{ type: 'tool-execution-end', toolCallId, toolName: call.tool, isError, endTime: 0 },
 			{
 				type: 'tool-result',
 				toolCallId,
@@ -86,6 +86,7 @@ function suspendChunks(result: GenerateResult): StreamChunk[] {
 		toolName: pending.toolName,
 		input: pending.input,
 		suspendPayload: pending.suspendPayload,
+		...(pending.resumeSchema !== undefined ? { resumeSchema: pending.resumeSchema } : {}),
 	}));
 }
 
@@ -100,6 +101,10 @@ export function streamOfResult(result: GenerateResult, emit: Handler = () => {})
 			finishReason: result.finishReason ?? 'stop',
 			...(result.usage ? { usage: result.usage } : {}),
 			...(result.model ? { model: result.model } : {}),
+			...(result.structuredOutput !== undefined
+				? { structuredOutput: result.structuredOutput }
+				: {}),
+			...(result.guardrail !== undefined ? { guardrail: result.guardrail } : {}),
 		},
 	];
 	const state = stateOf(result);
@@ -122,7 +127,7 @@ export function streamOfResult(result: GenerateResult, emit: Handler = () => {})
  * `generate` streams by itself and keeps its methods.
  */
 export function asStreamingAgent(agent: object) {
-	const handlers: Array<[AgentEvent, Handler]> = [];
+	const handlers: [AgentEvent, Handler][] = [];
 	const ownOn = methodOf(agent, 'on');
 	const on = (event: AgentEvent, handler: Handler) => {
 		handlers.push([event, handler]);

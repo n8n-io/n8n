@@ -71,6 +71,20 @@ function streamed(
 	};
 }
 
+function toolEnd(
+	toolCallId: string,
+	toolName: string,
+	result: unknown,
+	isError = false,
+): AgentEventData {
+	return { type: AgentEvent.ToolExecutionEnd, toolCallId, toolName, result, isError };
+}
+
+/** The chunk the stream carries when a tool's execution ends. */
+function executionEnd(toolCallId: string, toolName: string, isError = false): StreamChunk {
+	return { type: 'tool-execution-end', toolCallId, toolName, isError, endTime: 0 };
+}
+
 const usage = { promptTokens: 100, completionTokens: 40, totalTokens: 140, cost: 0.01 };
 const finish: StreamChunk = { type: 'finish', finishReason: 'stop', usage, model: 'openai/gpt-5' };
 
@@ -161,17 +175,20 @@ describe('createStreamTurnReader', () => {
 		]);
 	});
 
-	it('records a failed tool call with its error message', async () => {
-		const reader = createStreamTurnReader(eventSource());
+	it('records a tool call that failed when the runtime ran it, with its error message', async () => {
+		const agent = eventSource();
+		const reader = createStreamTurnReader(agent);
+		agent.emit(toolEnd('tc-1', 'Slack_Tool', new Error('channel not found'), true));
 
 		const result = await reader.read(
 			streamed([
 				{ type: 'tool-call', toolCallId: 'tc-1', toolName: 'Slack_Tool', input: {} },
+				executionEnd('tc-1', 'Slack_Tool', true),
 				{
 					type: 'tool-result',
 					toolCallId: 'tc-1',
 					toolName: 'Slack_Tool',
-					output: new Error('channel not found'),
+					output: 'channel not found',
 					isError: true,
 				},
 				finish,
@@ -180,6 +197,83 @@ describe('createStreamTurnReader', () => {
 
 		expect(result.toolCalls).toEqual([
 			{ tool: 'Slack_Tool', input: {}, output: undefined, error: 'channel not found' },
+		]);
+	});
+
+	it('leaves out a call the model SDK rejected before the runtime ran it', async () => {
+		const agent = eventSource();
+		const reader = createStreamTurnReader(agent);
+		agent.emit(toolEnd('tc-1', 'Slack_Tool', new Error('invalid input'), true));
+
+		const result = await reader.read(
+			streamed([
+				{
+					type: 'tool-result',
+					toolCallId: 'tc-1',
+					toolName: 'Slack_Tool',
+					output: new Error('invalid input'),
+					isError: true,
+				},
+				executionEnd('tc-1', 'Slack_Tool', true),
+				finish,
+			]),
+		);
+
+		expect(result.toolCalls).toBeUndefined();
+	});
+
+	it('leaves out a failed call of a tool the model provider ran itself', async () => {
+		const reader = createStreamTurnReader(eventSource());
+
+		const result = await reader.read(
+			streamed([
+				{ type: 'tool-call', toolCallId: 'ws-1', toolName: 'web_search', input: { query: 'ev' } },
+				executionEnd('ws-1', 'web_search', true),
+				{
+					type: 'tool-result',
+					toolCallId: 'ws-1',
+					toolName: 'web_search',
+					output: new Error('search failed'),
+					isError: true,
+				},
+				finish,
+			]),
+		);
+
+		expect(result.toolCalls).toBeUndefined();
+	});
+
+	it('records an approved call with the input it suspended with', async () => {
+		const agent = eventSource();
+		const reader = createStreamTurnReader(agent);
+		await reader.read(
+			streamed(
+				[
+					{
+						type: 'tool-call-suspended',
+						runId: 'run-1',
+						toolCallId: 'tc-1',
+						toolName: 'Danger_Tool',
+						input: { id: 1 },
+						suspendPayload: { type: 'approval' },
+					},
+					{ type: 'finish', finishReason: 'tool-calls', usage },
+				],
+				{ ...stateWith([]), status: 'suspended' },
+			),
+		);
+		agent.emit(toolEnd('tc-1', 'Danger_Tool', { deleted: 1 }));
+
+		const result = await reader.read(
+			streamed([
+				executionEnd('tc-1', 'Danger_Tool'),
+				{ type: 'tool-result', toolCallId: 'tc-1', toolName: 'Danger_Tool', output: 'deleted' },
+				finish,
+			]),
+		);
+
+		expect(result.toolCalls).toEqual([
+			{ tool: 'Danger_Tool', input: { id: 1 }, output: { deleted: 1 } },
 		]);
 	});
 
@@ -278,6 +372,31 @@ describe('createStreamTurnReader', () => {
 		expect(result.messages).toEqual([
 			{ role: 'assistant', content: [{ type: 'text', text: 'Working on' }] },
 		]);
+	});
+
+	it('keeps the usage reported before a failure when the finish has none', async () => {
+		const reader = createStreamTurnReader(eventSource());
+
+		const result = await reader.read(
+			streamed([
+				{ type: 'usage', usage, model: 'openai/gpt-5' },
+				{ type: 'error', error: new Error('provider down') },
+				{ type: 'finish', finishReason: 'error' },
+			]),
+		);
+
+		expect(result.usage).toEqual(usage);
+	});
+
+	it('takes the usage of the finish over an earlier usage report', async () => {
+		const reader = createStreamTurnReader(eventSource());
+		const early = { promptTokens: 1, completionTokens: 1, totalTokens: 2 };
+
+		const result = await reader.read(
+			streamed([{ type: 'usage', usage: early, model: 'openai/gpt-5' }, finish]),
+		);
+
+		expect(result.usage).toEqual(usage);
 	});
 
 	it('acknowledges an input boundary so the run goes on', async () => {
