@@ -91,20 +91,18 @@ describe('ByokModelSuggestion', () => {
 		);
 	}
 
-	it('suggests the strongest Kimi and Qwen models that cost at least 20% less', async () => {
+	it('suggests the strongest Kimi model that costs at least 20% less', async () => {
 		setVariant('variant');
 		renderComponent({ props: { node: openAiChatModel } });
 
-		expect(await screen.findByTestId('byok-model-suggestion-try-kimi')).toHaveTextContent(
-			'Try Kimi K2.6 · 51% less',
+		expect(await screen.findByTestId('byok-model-suggestion')).toHaveTextContent(
+			'Kimi K2.6 costs 51% less on Gateway credits',
 		);
-		expect(screen.getByTestId('byok-model-suggestion-try-qwen')).toHaveTextContent(
-			'Try Qwen 4 Max · 35% less',
-		);
+		expect(screen.getByTestId('byok-model-suggestion-try')).toHaveTextContent('Try it');
 		expect(getGatewayModelPrices).toHaveBeenCalledWith(expect.anything(), ['openai/gpt-4.1']);
 	});
 
-	it('suggests only the models that cost at least 20% less', async () => {
+	it('suggests Qwen when no Kimi model costs at least 20% less', async () => {
 		setVariant('variant');
 		const node = {
 			...openAiChatModel,
@@ -113,10 +111,9 @@ describe('ByokModelSuggestion', () => {
 		getGatewayModelPrices.mockResolvedValue({ 'openai/gpt-4.1-mini': { input: 0.4, output: 1.6 } });
 		renderComponent({ props: { node } });
 
-		expect(await screen.findByTestId('byok-model-suggestion-try-qwen')).toHaveTextContent(
-			'Try Qwen 3.8 Flash · 67% less',
+		expect(await screen.findByTestId('byok-model-suggestion')).toHaveTextContent(
+			'Qwen 3.8 Flash costs 67% less on Gateway credits',
 		);
-		expect(screen.queryByTestId('byok-model-suggestion-try-kimi')).not.toBeInTheDocument();
 	});
 
 	it('shows nothing when no model costs at least 20% less', async () => {
@@ -143,7 +140,7 @@ describe('ByokModelSuggestion', () => {
 		setVariant('variant');
 		renderComponent({ props: { node: openAiChatModel } });
 
-		await userEvent.click(await screen.findByTestId('byok-model-suggestion-try-kimi'));
+		await userEvent.click(await screen.findByTestId('byok-model-suggestion-try'));
 
 		expect(addNodesAndConnections).toHaveBeenCalledWith(
 			[
@@ -167,7 +164,7 @@ describe('ByokModelSuggestion', () => {
 		})) as never;
 		renderComponent({ props: { node: openAiChatModel } });
 
-		await userEvent.click(await screen.findByTestId('byok-model-suggestion-try-kimi'));
+		await userEvent.click(await screen.findByTestId('byok-model-suggestion-try'));
 		renderToastMessage();
 		const switchBack = screen.getByTestId('byok-model-suggestion-switch-back');
 		expect(switchBack).toHaveTextContent('Switch back to OpenAI');
@@ -193,7 +190,7 @@ describe('ByokModelSuggestion', () => {
 		setVariant('variant');
 		renderComponent({ props: { node: openAiChatModel } });
 
-		await userEvent.click(await screen.findByTestId('byok-model-suggestion-try-kimi'));
+		await userEvent.click(await screen.findByTestId('byok-model-suggestion-try'));
 		getNodeById.mockReturnValue(undefined);
 		renderToastMessage();
 		await userEvent.click(screen.getByTestId('byok-model-suggestion-switch-back'));

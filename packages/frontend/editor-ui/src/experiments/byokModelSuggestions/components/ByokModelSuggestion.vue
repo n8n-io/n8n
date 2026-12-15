@@ -1,8 +1,16 @@
 <script setup lang="ts">
-import { N8nButton, N8nCallout, N8nIcon, N8nLink, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nIcon,
+	N8nIconButton,
+	N8nLink,
+	N8nText,
+	N8nTooltip,
+} from '@n8n/design-system';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { computed, h, nextTick, watch } from 'vue';
+import { I18nT } from 'vue-i18n';
 import { deepCopy } from 'n8n-workflow';
 
 import type { AddedNode, INodeUi } from '@/Interface';
@@ -85,6 +93,9 @@ const offers = computed<ModelOffer[]>(() =>
 
 /** Whether the suggestion applies, regardless of the variant. */
 const isEligible = computed(() => offers.value.length > 0);
+
+/** The one model to show. Kimi comes first; Compare shows all options. */
+const bestOffer = computed<ModelOffer | undefined>(() => offers.value[0]);
 
 const canCompare = computed(() => !!instanceAiCapability.openWorkflow);
 
@@ -199,81 +210,82 @@ async function compareModels() {
 </script>
 
 <template>
-	<N8nCallout
-		v-if="isEligible && store.shouldShowSuggestion"
-		theme="secondary"
-		icon="sparkles"
-		:class="$style.callout"
+	<div
+		v-if="bestOffer && store.shouldShowSuggestion"
+		:class="$style.suggestion"
 		data-test-id="byok-model-suggestion"
 	>
-		<div :class="$style.content">
-			<N8nText bold size="small">
-				{{ i18n.baseText('experiments.byokModelSuggestions.title') }}
-			</N8nText>
-			<N8nText size="small">
+		<N8nIcon icon="sparkles" size="small" :class="$style.icon" />
+		<N8nText size="small" :class="$style.text">
+			<I18nT keypath="experiments.byokModelSuggestions.offer" scope="global">
+				<template #model>
+					<strong>{{ bestOffer.candidate.label }}</strong>
+				</template>
+				<template #savings>{{ bestOffer.savingsPercent }}</template>
+			</I18nT>
+		</N8nText>
+		<N8nTooltip placement="top">
+			<template #content>
 				{{
-					i18n.baseText('experiments.byokModelSuggestions.description', {
+					i18n.baseText('experiments.byokModelSuggestions.tooltip', {
 						interpolate: { model: currentModel ?? '' },
 					})
 				}}
-			</N8nText>
-			<div :class="$style.actions">
-				<N8nButton
-					v-for="offer in offers"
-					:key="offer.suggestion.nodeType"
-					variant="outline"
-					size="small"
-					:label="
-						i18n.baseText('experiments.byokModelSuggestions.tryModel', {
-							interpolate: {
-								model: offer.candidate.label,
-								savings: String(offer.savingsPercent),
-							},
-						})
-					"
-					:data-test-id="`byok-model-suggestion-try-${offer.suggestion.label.toLowerCase()}`"
-					data-attr="byok-model-suggestion-try"
-					@click="tryModel(offer)"
-				/>
-				<N8nButton
-					v-if="canCompare"
-					variant="ghost"
-					size="small"
-					:label="i18n.baseText('experiments.byokModelSuggestions.compare')"
-					data-test-id="byok-model-suggestion-compare"
-					data-attr="byok-model-suggestion-compare"
-					@click="compareModels"
-				/>
-			</div>
-		</div>
-		<template #trailingContent>
-			<N8nIcon
-				icon="x"
-				size="small"
-				class="clickable"
-				:title="i18n.baseText('experiments.byokModelSuggestions.dismiss')"
-				data-test-id="byok-model-suggestion-dismiss"
-				@click="store.dismiss(props.node.type)"
-			/>
-		</template>
-	</N8nCallout>
+			</template>
+			<N8nIcon icon="circle-help" size="small" :class="$style.muted" />
+		</N8nTooltip>
+		<N8nButton
+			variant="outline"
+			size="xsmall"
+			:label="i18n.baseText('experiments.byokModelSuggestions.tryIt')"
+			data-test-id="byok-model-suggestion-try"
+			data-attr="byok-model-suggestion-try"
+			@click="tryModel(bestOffer)"
+		/>
+		<N8nLink
+			v-if="canCompare"
+			size="small"
+			data-test-id="byok-model-suggestion-compare"
+			data-attr="byok-model-suggestion-compare"
+			@click="compareModels"
+		>
+			{{ i18n.baseText('experiments.byokModelSuggestions.compare') }}
+		</N8nLink>
+		<N8nIconButton
+			icon="x"
+			variant="ghost"
+			size="xsmall"
+			:aria-label="i18n.baseText('experiments.byokModelSuggestions.dismiss')"
+			data-test-id="byok-model-suggestion-dismiss"
+			@click="store.dismiss(props.node.type)"
+		/>
+	</div>
 </template>
 
 <style lang="scss" module>
-.callout {
-	margin-top: var(--spacing--sm);
-}
-
-.content {
+.suggestion {
 	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--4xs);
-}
-
-.actions {
-	display: flex;
-	flex-wrap: wrap;
+	align-items: center;
 	gap: var(--spacing--2xs);
-	margin-top: var(--spacing--3xs);
+	margin-top: var(--spacing--sm);
+	padding: var(--spacing--2xs) var(--spacing--xs);
+	border: var(--border);
+	border-radius: var(--radius);
+	background-color: var(--color--background--light-2);
+}
+
+.icon {
+	flex-shrink: 0;
+	color: var(--color--secondary);
+}
+
+.text {
+	flex: 1;
+	min-width: 0;
+}
+
+.muted {
+	flex-shrink: 0;
+	color: var(--color--text--tint-1);
 }
 </style>
