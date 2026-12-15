@@ -284,7 +284,6 @@ export const overrides = {
 	getWorkflowPublicationStatus: { exclude: 'Not reviewed yet' },
 	getWorkflowTags: { exclude: 'Not reviewed yet' },
 	getWorkflows: { default: true },
-	runWorkflow: { exclude: 'Not reviewed yet' },
 	transferWorkflow: { exclude: 'Not reviewed yet' },
 	unarchiveWorkflow: { exclude: 'Not reviewed yet' },
 	updateWorkflowTags: { exclude: 'Not reviewed yet' },
