@@ -115,8 +115,8 @@ export interface AgentProviderModelsResponse {
  * The credential type of the agent selects the node.
  * Response item of `GET /agents/v2/catalog/chat-model-nodes`.
  */
-export interface AgentChatModelNode {
+export type AgentChatModelNode = {
 	nodeType: string;
 	displayName: string;
 	credentialTypes: string[];
-}
+};
