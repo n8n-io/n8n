@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH } from '@n8n/api-types';
+import {
+	KNOWLEDGE_COLLECTION_DESCRIPTION_MAX_LENGTH,
+	KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH,
+} from '@n8n/api-types';
 import type {
 	KnowledgeCollectionAgentDto,
 	KnowledgeCollectionDto,
@@ -10,6 +13,7 @@ import {
 	N8nDropdownMenu,
 	N8nIconButton,
 	N8nInlineTextEdit,
+	N8nInlineTextareaEdit,
 	N8nSettingsLayout,
 	N8nText,
 } from '@n8n/design-system';
@@ -33,7 +37,6 @@ import ProjectCardBadge from '@/features/collaboration/projects/components/Proje
 import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
-import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
 import MoveCollectionDialog from '@/features/settings/context/components/MoveCollectionDialog.vue';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
@@ -78,11 +81,11 @@ const uploadDisabledReason = computed(() =>
 
 // The name edit gets the saved name, so a refused name stays in its text and the user can send it again.
 const nameEdit = useTemplateRef<InstanceType<typeof N8nInlineTextEdit>>('nameEdit');
-const renaming = ref(false);
+const descriptionEdit =
+	useTemplateRef<InstanceType<typeof N8nInlineTextareaEdit>>('descriptionEdit');
+/** True while a save of the name or the description runs. Both edits and the menu wait for it. */
+const saving = ref(false);
 const renameError = ref('');
-const modalOpen = ref(false);
-/** The collection that the description dialog edits. It stays set while the dialog closes. */
-const editingCollection = ref<KnowledgeCollectionDto | null>(null);
 const deletingCollection = ref<KnowledgeCollectionDto | null>(null);
 const movingCollection = ref<KnowledgeCollectionDto | null>(null);
 
@@ -100,6 +103,8 @@ const collectionActions = computed<Array<DropdownMenuItemProps<CollectionAction>
 		id: 'edit-description',
 		label: i18n.baseText('settings.context.collections.actions.editDescription'),
 		icon: { type: 'icon', value: 'square-pen' },
+		// The focus moves to the description edit. Back on the trigger, it would end the edit.
+		suppressCloseAutoFocus: true,
 	},
 	{
 		id: 'move',
@@ -155,8 +160,8 @@ watch(
 	() => [props.projectId, props.collectionId],
 	async ([projectId, collectionId]) => {
 		collection.value = null;
-		modalOpen.value = false;
-		editingCollection.value = null;
+		// A save of the previous collection must not lock the edits of this one.
+		saving.value = false;
 		deletingCollection.value = null;
 		movingCollection.value = null;
 		try {
@@ -196,7 +201,7 @@ async function onRename(name: string) {
 	}
 
 	const { projectId, collectionId } = props;
-	renaming.value = true;
+	saving.value = true;
 
 	try {
 		const updated = await collectionsStore.updateCollection(projectId, collectionId, { name });
@@ -229,7 +234,41 @@ async function onRename(name: string) {
 		nameEdit.value?.forceCancel();
 		renameError.value = '';
 	} finally {
-		renaming.value = false;
+		if (isCurrent(projectId, collectionId)) {
+			saving.value = false;
+		}
+	}
+}
+
+async function onDescriptionSave(description: string) {
+	if (!collection.value) {
+		return;
+	}
+
+	const { projectId, collectionId } = props;
+	saving.value = true;
+
+	try {
+		const updated = await collectionsStore.updateCollection(projectId, collectionId, {
+			description,
+		});
+		if (!isCurrent(projectId, collectionId)) {
+			return;
+		}
+
+		// Take only the description, so a rename that ends first keeps its name.
+		const latest = collection.value ?? updated;
+		collection.value = { ...latest, description: updated.description };
+	} catch (error) {
+		toast.showError(error, i18n.baseText('settings.context.collections.error.update'));
+		// A page that changed or closed has no description edit to put back.
+		if (isCurrent(projectId, collectionId)) {
+			descriptionEdit.value?.forceCancel();
+		}
+	} finally {
+		if (isCurrent(projectId, collectionId)) {
+			saving.value = false;
+		}
 	}
 }
 
@@ -242,24 +281,12 @@ function onAction(action: CollectionAction) {
 	if (action === 'rename') {
 		nameEdit.value?.forceFocus();
 	} else if (action === 'edit-description') {
-		editingCollection.value = current;
-		modalOpen.value = true;
+		descriptionEdit.value?.forceFocus();
 	} else if (action === 'move') {
 		movingCollection.value = current;
 	} else {
 		deletingCollection.value = current;
 	}
-}
-
-// The dialog stays mounted, so make sure a late save of another collection does not land here.
-// Take only the description, so a rename that ends first keeps its name.
-function onDescriptionSaved(saved: KnowledgeCollectionDto) {
-	const current = collection.value;
-	if (saved.id !== props.collectionId || !current) {
-		return;
-	}
-
-	collection.value = { ...current, description: saved.description };
 }
 
 function closeDeleteDialog() {
@@ -525,7 +552,7 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 							v-if="canEdit"
 							ref="nameEdit"
 							:model-value="collection.name"
-							:disabled="renaming"
+							:disabled="saving"
 							:max-length="KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH"
 							max-width="100%"
 							:placeholder="i18n.baseText('settings.context.collections.modal.name.label')"
@@ -549,7 +576,7 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 					<N8nDropdownMenu
 						v-if="canEdit"
 						:items="collectionActions"
-						:disabled="renaming"
+						:disabled="saving"
 						:modal="false"
 						placement="bottom-start"
 						data-test-id="collection-actions"
@@ -561,7 +588,7 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 								icon="ellipsis-vertical-12"
 								size="small"
 								icon-size="small"
-								:disabled="renaming"
+								:disabled="saving"
 								:aria-label="i18n.baseText('node.moreActions')"
 							/>
 						</template>
@@ -577,9 +604,26 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 				>
 					{{ renameError }}
 				</N8nText>
+				<!-- A user who cannot change the collection sees the description as plain text. -->
+				<N8nInlineTextareaEdit
+					v-if="canEdit"
+					ref="descriptionEdit"
+					:model-value="collection.description"
+					:disabled="saving"
+					:max-length="KNOWLEDGE_COLLECTION_DESCRIPTION_MAX_LENGTH"
+					:placeholder="
+						i18n.baseText('settings.context.collections.collection.descriptionPlaceholder')
+					"
+					:aria-label="i18n.baseText('settings.context.collections.modal.description.label')"
+					:hint="i18n.baseText('settings.context.collections.modal.description.hint')"
+					:class="$style.descriptionEdit"
+					data-test-id="collection-description"
+					@update:model-value="onDescriptionSave"
+				/>
 				<N8nText
-					v-if="collection.description"
+					v-else-if="collection.description"
 					color="text-light"
+					:class="$style.description"
 					data-test-id="collection-description"
 				>
 					{{ collection.description }}
@@ -631,12 +675,6 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 			</AgentPanel>
 		</div>
 
-		<CollectionModal
-			v-model:open="modalOpen"
-			:collection="editingCollection"
-			description-only
-			@saved="onDescriptionSaved"
-		/>
 		<DeleteCollectionDialog
 			v-if="deletingCollection"
 			:collection="deletingCollection"
@@ -690,6 +728,15 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 // Keep the line height of the heading around the inline edit.
 .titleEdit {
 	--n8n-inline-text-edit--line-height: var(--line-height--xl);
+}
+
+// Keep the line breaks of a saved description.
+.description {
+	white-space: pre-line;
+}
+
+.descriptionEdit {
+	color: var(--color--text--tint-1);
 }
 
 .pills {

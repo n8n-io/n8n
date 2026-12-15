@@ -1,0 +1,202 @@
+<script setup lang="ts">
+import { EditableArea, EditableInput, EditablePreview, EditableRoot } from 'reka-ui';
+import { ref, useId, useTemplateRef, watch } from 'vue';
+
+import N8nText from '../N8nText';
+
+/**
+ * A text of several lines, edited in place. Enter or a click outside saves,
+ * Shift+Enter adds a line break, and Esc cancels. The component emits
+ * `update:model-value` once for each saved edit, and never for an empty or unchanged text.
+ * `hint` shows under the text box while the user edits. `ariaLabel` names the text box.
+ */
+const props = defineProps<{
+	modelValue: string;
+	placeholder: string;
+	ariaLabel: string;
+	maxLength?: number;
+	disabled?: boolean;
+	hint?: string;
+}>();
+
+const emit = defineEmits<{
+	'update:model-value': [value: string];
+}>();
+
+const editableRoot = useTemplateRef('editableRoot');
+const hintId = useId();
+
+const draft = ref(props.modelValue);
+
+watch(
+	() => props.modelValue,
+	(value) => {
+		draft.value = value;
+	},
+);
+
+// reka starts an edit on focus also while disabled, so end it at once.
+function onStateChange(state: string) {
+	if (state === 'edit' && props.disabled) {
+		editableRoot.value?.cancel();
+		return;
+	}
+
+	if (state === 'cancel') {
+		draft.value = props.modelValue;
+	}
+}
+
+function onSubmit() {
+	const trimmed = draft.value.trim();
+	if (!trimmed || trimmed === props.modelValue) {
+		draft.value = props.modelValue;
+		return;
+	}
+
+	emit('update:model-value', trimmed);
+}
+
+// Make sure the Enter or Esc that confirms or drops a word of an IME keyboard does not save or cancel.
+// Make sure the Enter that saves does not add a line break to the text.
+function onKeydownCapture(event: KeyboardEvent) {
+	if (event.key !== 'Enter' && event.key !== 'Escape') {
+		return;
+	}
+
+	if (event.isComposing || event.keyCode === 229) {
+		event.stopPropagation();
+		return;
+	}
+
+	if (event.key === 'Enter' && !event.shiftKey && !event.metaKey) {
+		event.preventDefault();
+	}
+}
+
+function forceFocus() {
+	if (!props.disabled) {
+		editableRoot.value?.edit();
+	}
+}
+
+function forceCancel() {
+	editableRoot.value?.cancel();
+}
+
+defineExpose({ forceFocus, forceCancel });
+</script>
+
+<template>
+	<EditableRoot
+		ref="editableRoot"
+		v-slot="{ isEditing }"
+		v-model="draft"
+		:placeholder="placeholder"
+		:max-length="maxLength"
+		:disabled="disabled"
+		submit-mode="both"
+		select-on-focus
+		:class="$style.root"
+		@submit="onSubmit"
+		@update:state="onStateChange"
+	>
+		<EditableArea :class="$style.area" @keydown.capture="onKeydownCapture">
+			<EditablePreview :class="$style.preview" data-test-id="inline-textarea-edit-preview">
+				<template v-if="draft">{{ draft }}</template>
+				<span v-else :class="$style.placeholder">{{ placeholder }}</span>
+			</EditablePreview>
+			<EditableInput
+				as="textarea"
+				rows="2"
+				:aria-label="ariaLabel"
+				:aria-describedby="hint ? hintId : undefined"
+				:class="$style.input"
+				data-test-id="inline-textarea-edit-input"
+			/>
+		</EditableArea>
+		<N8nText
+			v-if="hint"
+			v-show="isEditing"
+			:id="hintId"
+			size="small"
+			color="text-light"
+			data-test-id="inline-textarea-edit-hint"
+		>
+			{{ hint }}
+		</N8nText>
+	</EditableRoot>
+</template>
+
+<style lang="scss" module>
+@use '../../css/mixins/focus';
+
+.root {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+}
+
+// The same hover and focus box as N8nInlineTextEdit.
+.area {
+	position: relative;
+	cursor: pointer;
+
+	&::after {
+		content: '';
+		position: absolute;
+		top: calc(var(--spacing--4xs) * -1);
+		left: calc(var(--spacing--3xs) * -1);
+		width: calc(100% + var(--spacing--xs));
+		height: calc(100% + var(--spacing--2xs));
+		border-radius: var(--radius);
+		box-shadow: inset 0 0 0 var(--border-width) var(--color--foreground);
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	&:hover::after {
+		opacity: 1;
+	}
+
+	&[data-focused] {
+		cursor: text;
+
+		&::after {
+			@include focus.focus-ring;
+			opacity: 1;
+		}
+	}
+
+	&[data-disabled] {
+		cursor: default;
+	}
+}
+
+// reka shows one part at a time with the `hidden` attribute, so `display` must not override it.
+// Keep the line breaks of a saved text.
+.preview:not([hidden]) {
+	display: block;
+	white-space: pre-line;
+}
+
+.placeholder {
+	color: var(--color--text--tint-2);
+}
+
+// The text box grows with its text, so the edit keeps the size of the preview.
+.input:not([hidden]) {
+	display: block;
+	width: 100%;
+	field-sizing: content;
+	min-height: 1lh;
+	padding: 0;
+	border: none;
+	outline: none;
+	resize: none;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	line-height: inherit;
+}
+</style>

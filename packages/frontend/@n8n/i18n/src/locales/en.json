@@ -5333,6 +5333,7 @@
 	"settings.context.collections.subtitle": "Reusable sets of knowledge for the agents in a project",
 	"settings.context.collections.description": "Reusable sets of knowledge for the agents in a project. Set it up once, change it in one place.",
 	"settings.context.collections.back": "Back to Context",
+	"settings.context.collections.collection.descriptionPlaceholder": "Add a description",
 	"settings.context.collections.collection.back": "Back to Collections",
 	"settings.context.collections.resourceTypeLabel": "collection",
 	"settings.context.collections.count": "None yet | {count} collection | {count} collections",
