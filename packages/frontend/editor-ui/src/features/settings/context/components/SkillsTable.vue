@@ -56,6 +56,8 @@ const props = defineProps<{
 	collapsedSources?: SkillListCollapsedSource[];
 	sourceRanges?: SkillListSourceRange[];
 	checkingSourceIds?: string[];
+	/** Source row navigated to programmatically, such as from View source or ?sourceId. */
+	focusedSourceId?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -73,6 +75,7 @@ const emit = defineEmits<{
 	replaceCredential: [source: SkillSourceListItem];
 	stopSyncing: [skill: SkillListItem];
 	delete: [skill: SkillListItem];
+	clearFocusedSource: [];
 	'update:options': [payload: TableOptions];
 }>();
 
@@ -288,6 +291,10 @@ function onGroupClick(_event: MouseEvent, { group }: { group: string }) {
 	toggleSource(group);
 }
 
+function onGroupBlur(sourceId: string) {
+	if (props.focusedSourceId === sourceId) emit('clearFocusedSource');
+}
+
 function onRowClick(_event: MouseEvent, payload: { item: SkillListItem }) {
 	emit('open', payload.item);
 }
@@ -364,8 +371,9 @@ const headers = computed<Array<TableHeader<SkillListItem>>>(() => [
 				<div
 					:id="`skill-source-${group}`"
 					tabindex="-1"
-					:class="$style.group"
+					:class="[$style.group, props.focusedSourceId === group && $style.groupFocused]"
 					data-test-id="skill-group-header"
+					@blur="onGroupBlur(group)"
 				>
 					<button
 						v-if="canFold(group)"
@@ -597,6 +605,8 @@ const headers = computed<Array<TableHeader<SkillListItem>>>(() => [
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/focus';
+
 .deleteAction:not([data-disabled]) {
 	:global(.n8n-text) {
 		color: var(--text-color--danger);
@@ -645,6 +655,20 @@ const headers = computed<Array<TableHeader<SkillListItem>>>(() => [
 	align-items: center;
 	gap: var(--spacing--2xs);
 	min-width: 0;
+	padding-block: var(--spacing--5xs);
+	padding-inline: var(--spacing--4xs);
+	border-radius: var(--radius);
+
+	&:focus-visible {
+		@include focus.focus-ring;
+		outline-offset: calc(-1 * var(--focus--border-width));
+	}
+}
+
+.groupFocused {
+	@include focus.focus-ring;
+	outline-offset: calc(-1 * var(--focus--border-width));
+	background-color: var(--background--info);
 }
 
 .groupLabel {

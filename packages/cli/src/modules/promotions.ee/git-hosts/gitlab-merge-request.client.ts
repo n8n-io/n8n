@@ -17,7 +17,7 @@ import {
 } from '@n8n/errors';
 import { errorChain } from '@n8n/utils/errors/error-chain';
 import type { IDataObject, IHttpRequestMethods } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { GitHostAccess } from './git-host.types';
 import {

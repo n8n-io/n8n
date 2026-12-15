@@ -8,6 +8,7 @@ import { useSkillsStore } from '@/features/settings/context/skills.store';
 import {
 	getLatestBuildResult,
 	getLatestWorkflowSetupResult,
+	getLatestWorkflowReadResult,
 	getLatestWorkflowUpdateResult,
 	getLatestDataTableResult,
 	getLatestDeletedDataTableIds,
@@ -714,6 +715,24 @@ export function useCanvasPreview({
 	// --- Auto-open canvas when AI creates/modifies a workflow ---
 
 	const workflowRefreshKey = ref(0);
+
+	// Show a saved workflow as soon as the agent reads it, before its first edit.
+	// Register this watcher before the build watcher: when both results arrive
+	// in one update, the build watcher runs last and its workflow stays on screen.
+	const latestReadResult = computed(
+		() => getLatestWorkflowReadResult(thread.artifactTurns) ?? null,
+	);
+
+	watch(
+		() => latestReadResult.value?.toolCallId,
+		(toolCallId) => {
+			if (!toolCallId || !latestReadResult.value) return;
+			if (thread.isHydratingThread) return;
+
+			showAgentArtifact(latestReadResult.value.workflowId);
+		},
+		{ flush: 'sync' },
+	);
 
 	const latestBuildResult = computed(() => getLatestBuildResult(thread.artifactTurns) ?? null);
 

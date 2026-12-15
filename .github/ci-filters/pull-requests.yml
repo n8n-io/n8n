@@ -43,6 +43,7 @@ groups:
     - '!.devcontainer/**'
     - '!scripts/**'
     - scripts/build-n8n.mjs
+    - scripts/production-closure.mjs
     - scripts/dockerize-n8n.mjs
     - scripts/smoke-n8n-image.mjs
     - scripts/scan-n8n-image.mjs
@@ -168,6 +169,7 @@ filters:
       - '**/esbuild.config.*'
       - '**/.npmignore'
       - scripts/build-n8n.mjs
+      - scripts/production-closure.mjs
       - .github/workflows/ci-pull-requests.yml
       - .github/actions/setup-nodejs/**
 
@@ -198,6 +200,7 @@ filters:
       - scripts/codespace-env.mjs
       - scripts/codespace-preview/**
       - scripts/format.mjs
+      - scripts/production-closure.mjs
       - scripts/i18n/**
       - scripts/licenses/**
       - scripts/mutation-health/**
@@ -216,6 +219,7 @@ filters:
       - .github/scripts/pnpm-lock.yaml
       - scripts/licenses/**
       - scripts/build-n8n.mjs
+      - scripts/production-closure.mjs
       - .github/actions/setup-nodejs/**
       - .github/workflows/ci-pull-requests.yml
       - .github/workflows/sbom-validation-callable.yml

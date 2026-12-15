@@ -13,6 +13,9 @@ on:
     types:
       - created
 
+permissions:
+  contents: read
+
 jobs:
   pr-policy:
     if: github.event_name != 'issue_comment'

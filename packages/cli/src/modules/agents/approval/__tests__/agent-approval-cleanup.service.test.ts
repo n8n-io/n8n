@@ -88,7 +88,7 @@ describe('cleanupAgent', () => {
 		const { service, jobs, checkpoints, background } = setup();
 		checkpoints.getStatus.mockResolvedValue({ status: 'expired' });
 		await service.cleanupAgent('agent', 'project', null);
-		expect(jobs.consumeSettledApprovals).toHaveBeenCalledWith(['job']);
+		expect(jobs.consumeSettledApprovals).toHaveBeenCalledWith(['job'], {});
 		expect(background.cancelForSession.mock.invocationCallOrder[0]).toBeLessThan(
 			jobs.consumeSettledApprovals.mock.invocationCallOrder[0],
 		);
@@ -139,7 +139,7 @@ describe('cleanupAgent', () => {
 		await service.cleanupAgent('agent', 'project', null);
 		expect(agentExecutions.existsRunningByThread).toHaveBeenCalledWith('thread');
 		expect(background.cancelForSession).toHaveBeenCalledWith('agent', 'thread');
-		expect(jobs.consumeSettledApprovals).toHaveBeenCalledWith(['job']);
+		expect(jobs.consumeSettledApprovals).toHaveBeenCalledWith(['job'], {});
 	});
 
 	it('waits while the parent run can still save a missing checkpoint', async () => {

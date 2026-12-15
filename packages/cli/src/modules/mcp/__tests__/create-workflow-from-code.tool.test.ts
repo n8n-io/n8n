@@ -242,6 +242,27 @@ describe('create-workflow-from-code MCP tool', () => {
 			);
 			expect(typeof tool.handler).toBe('function');
 		});
+
+		test('describes itself as the tool that validates and saves in one call', () => {
+			const { description } = createTool().config;
+
+			expect(description).toContain('Create a workflow in n8n from n8n Workflow SDK code.');
+			// The tool name comes from the mocked constants of this file.
+			expect(description).toContain(
+				'This tool validates the code before it saves, so do not call validate_workflow_code first.',
+			);
+			expect(description).not.toContain('has passed');
+			// Recovery: fix and call again, repair warnings with an update.
+			expect(description).toContain('fix the code, and call this tool again');
+			expect(description).toContain(
+				'If the response has warnings, repair them with update_workflow.',
+			);
+			// Unchanged guidance.
+			expect(description).toContain('resolve it via search_projects');
+			expect(description).toContain('resolve it via search_folders');
+			expect(description).toContain('pass their identifiers in skillsUsed');
+			expect(description).toContain('targetProject and targetFolder');
+		});
 	});
 
 	describe('inputSchema', () => {
@@ -703,7 +724,8 @@ describe('create-workflow-from-code MCP tool', () => {
 			const response = parseResult(result);
 			expect(response.hint).toContain('sdk_ref');
 			expect(response.hint).toContain('Workflow SDK reference');
-			expect(response.hint).toContain('validate_workflow_code until it returns valid=true');
+			expect(response.hint).toContain('Fix the code and call');
+			expect(response.hint).not.toContain('validate_workflow_code');
 			expect(response.hint).toContain('create_workflow_from_code again');
 		});
 

@@ -77,8 +77,7 @@ describe('Users in Public API', () => {
 
 			expect(response.status).toBe(400);
 			expect(response.body).toStrictEqual({
-				message:
-					"request/query/includeRole Invalid enum value. Expected 'true' | 'false', received 'not-a-boolean'",
+				message: 'request/query/includeRole Invalid option: expected one of "true"|"false"',
 			});
 		});
 
