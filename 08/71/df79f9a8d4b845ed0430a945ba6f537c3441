@@ -1,0 +1,18 @@
+packages/frontend/@n8n/design-system/AGENTS.md
+  h_f8b427917eda26 9
+packages/frontend/@n8n/design-system/REVIEW.md
+  h_f8b427917eda26 1-2
+packages/frontend/@n8n/design-system/specification/COMPONENT_API_SPEC_TEMPLATE.md
+  h_f8b427917eda26 4,13-33,35-36,38-48,51-52,54-55,60-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0871df79f9a8d4b845ed0430a945ba6f537c3441",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
