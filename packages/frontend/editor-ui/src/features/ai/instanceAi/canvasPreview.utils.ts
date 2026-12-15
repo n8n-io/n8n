@@ -151,6 +151,30 @@ export function getLatestWorkflowUpdateResult(
 	return findLatestInTurns(turns, getWorkflowUpdateResult);
 }
 
+/** Tools that read one saved workflow. A list or a search does not count. */
+const WORKFLOW_READ_TOOLS = new Set<string>([
+	WORKFLOW_BUILDER_TOOL_NAMES.GET_WORKFLOW,
+	WORKFLOW_BUILDER_TOOL_NAMES.GET_WORKFLOW_AS_CODE,
+]);
+
+function getWorkflowReadResult(tc: ArtifactToolCall): WorkflowSetupResult | undefined {
+	const toolName = resolveBuilderToolName(tc.toolName, tc.args?.action);
+	if (!WORKFLOW_READ_TOOLS.has(toolName) || tc.isLoading || !isRecord(tc.result)) {
+		return undefined;
+	}
+	// A failed read returns `error` or `found: false` and no `success` flag.
+	if (typeof tc.result.error === 'string' || tc.result.found === false) return undefined;
+	const workflowId = tc.args?.workflowId;
+	return typeof workflowId === 'string' ? { workflowId, toolCallId: tc.toolCallId } : undefined;
+}
+
+/** The workflowId (from args) and toolCallId of the latest successful read of one saved workflow. */
+export function getLatestWorkflowReadResult(
+	turns: readonly ArtifactTurn[],
+): WorkflowSetupResult | undefined {
+	return findLatestInTurns(turns, getWorkflowReadResult);
+}
+
 const WORKFLOW_LOCKING_TOOLS = new Set<string>([
 	WORKFLOW_BUILDER_TOOL_NAMES.BUILD_WORKFLOW,
 	REMOVED_BUILDER_TOOL_NAMES.BUILD_WORKFLOW_WITH_AGENT,
@@ -499,6 +523,32 @@ export function getAppArtifactFromToolCall(tc: ArtifactToolCall): AppArtifact | 
 	return { appId: id, name, projectId };
 }
 
+const APP_VERSION_TOOL_NAMES = new Set<string>([
+	SHARED_BUILDER_TOOL_NAMES.COMMIT_APP,
+	SHARED_BUILDER_TOOL_NAMES.BIND_APP_RESOURCE,
+	SHARED_BUILDER_TOOL_NAMES.UNBIND_APP_RESOURCE,
+]);
+
+export interface AppVersionWrite {
+	versionId: string;
+	baseVersionId: string | null | undefined;
+}
+
+export function getAppVersionWrites(turns: readonly ArtifactTurn[]): AppVersionWrite[] {
+	const writes: AppVersionWrite[] = [];
+	for (const tc of artifactToolCalls(turns)) {
+		if (!APP_VERSION_TOOL_NAMES.has(tc.toolName) || tc.isLoading) continue;
+		const result = unwrapUntrustedToolResult(tc.result);
+		if (!isRecord(result) || typeof result.versionId !== 'string') continue;
+		const base = result.baseVersionId;
+		writes.push({
+			versionId: result.versionId,
+			baseVersionId: typeof base === 'string' || base === null ? base : undefined,
+		});
+	}
+	return writes;
+}
+
 const APP_TARGET_TOOL_NAMES = new Set<string>([
 	SHARED_BUILDER_TOOL_NAMES.OPEN_APP,
 	SHARED_BUILDER_TOOL_NAMES.BIND_APP_RESOURCE,
@@ -520,11 +570,31 @@ export function isAppInLiveTurn(turns: readonly ArtifactTurn[], appId: string): 
 	);
 }
 
-/** The latest app that the assistant created or committed with the app tools. */
-export function getLatestAppArtifactResult(
+/** The app that a finished `open_app` call put into the workspace, unless it was open already. */
+function getOpenedAppId(tc: ArtifactToolCall): string | undefined {
+	if (tc.toolName !== SHARED_BUILDER_TOOL_NAMES.OPEN_APP || tc.isLoading) return undefined;
+	const result = unwrapUntrustedToolResult(tc.result);
+	if (!isRecord(result) || typeof result.path !== 'string' || result.alreadyOpen === true) {
+		return undefined;
+	}
+	return typeof tc.args.appId === 'string' ? tc.args.appId : undefined;
+}
+
+/**
+ * The latest app that the assistant opened or committed with the app tools. Its
+ * preview opens then, not on `create_app`, because the app has no build before.
+ */
+export function getLatestAppPreviewResult(
 	turns: readonly ArtifactTurn[],
-): ToolArtifactResult<AppArtifact> | undefined {
-	return getLatestToolArtifactResult(turns, getAppArtifactFromToolCall);
+): ToolArtifactResult<{ appId: string }> | undefined {
+	return getLatestToolArtifactResult(turns, (tc) => {
+		const appId =
+			getOpenedAppId(tc) ??
+			(tc.toolName === SHARED_BUILDER_TOOL_NAMES.COMMIT_APP
+				? getAppArtifactFromToolCall(tc)?.appId
+				: undefined);
+		return appId ? { appId } : undefined;
+	});
 }
 
 /** `DOMAIN_TOOL_IDS.CUSTOM_MCP_SERVERS` in `@n8n/instance-ai`, which the editor does not import. */

@@ -53,13 +53,16 @@ export async function insertTokenProvider({
 		username: promotionProviderTypeCapabilities[type].tokenUsername ?? username,
 		password,
 	};
-	return await Container.get(PromotionProviderRepository).insertProvider({
-		name,
-		type,
-		authType: 'token',
-		config,
-		auth: await Container.get(Cipher).encryptV2(JSON.stringify(credentials)),
-	});
+	return await Container.get(PromotionProviderRepository).insertProvider(
+		{
+			name,
+			type,
+			authType: 'token',
+			config,
+			auth: await Container.get(Cipher).encryptV2(JSON.stringify(credentials)),
+		},
+		{},
+	);
 }
 
 /** Stores a project-scope environment that team projects can link to. */

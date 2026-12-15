@@ -39,8 +39,8 @@ test.describe(
 				await n8n.start.fromNewProject();
 				const folderName = await n8n.workflows.addFolder();
 				await n8n.workflows.cards.openFolder(folderName);
-				await n8n.breadcrumbs.getFolderBreadcrumbsActionToggle().click();
-				await n8n.breadcrumbs.getActionToggleDropdown('delete').click();
+				await n8n.breadcrumbs.getFolderBreadcrumbsActions().click();
+				await n8n.breadcrumbs.getActionDropdownItem('delete').click();
 				await expect(n8n.workflows.cards.getFolder(folderName)).toBeHidden();
 			});
 
@@ -53,8 +53,8 @@ test.describe(
 					folder: folder.id,
 				});
 				await n8n.navigate.toFolder(folder.id, projectId);
-				await n8n.breadcrumbs.getFolderBreadcrumbsActionToggle().click();
-				await n8n.breadcrumbs.getActionToggleDropdown('delete').click();
+				await n8n.breadcrumbs.getFolderBreadcrumbsActions().click();
+				await n8n.breadcrumbs.getActionDropdownItem('delete').click();
 				await expect(n8n.workflows.deleteFolderModal()).toBeVisible();
 				await expect(n8n.workflows.deleteModalConfirmButton()).toBeDisabled();
 			});
@@ -169,8 +169,8 @@ test.describe(
 				const destinationFolder = await n8n.api.projects.createFolder(projectId);
 
 				await n8n.navigate.toFolder(sourceFolder.id, projectId);
-				await n8n.breadcrumbs.getFolderBreadcrumbsActionToggle().click();
-				await n8n.breadcrumbs.getActionToggleDropdown('move').click();
+				await n8n.breadcrumbs.getFolderBreadcrumbsActions().click();
+				await n8n.breadcrumbs.getActionDropdownItem('move').click();
 
 				await expect(n8n.workflows.moveFolderModal()).toBeVisible();
 				await n8n.workflows.moveFolderDropdown().click();
@@ -193,8 +193,8 @@ test.describe(
 				});
 
 				await n8n.navigate.toFolder(sourceFolder.id, projectId);
-				await n8n.breadcrumbs.getFolderBreadcrumbsActionToggle().click();
-				await n8n.breadcrumbs.getActionToggleDropdown('move').click();
+				await n8n.breadcrumbs.getFolderBreadcrumbsActions().click();
+				await n8n.breadcrumbs.getActionDropdownItem('move').click();
 
 				await expect(n8n.workflows.moveFolderModal()).toBeVisible();
 				await n8n.workflows.moveFolderDropdown().click();

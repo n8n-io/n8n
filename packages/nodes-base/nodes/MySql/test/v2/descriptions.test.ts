@@ -4,6 +4,56 @@ import { NodeHelpers } from 'n8n-workflow';
 import { optionsCollection } from '../../v2/actions/common.descriptions';
 import { versionDescription } from '../../v2/actions/versionDescription';
 
+describe('MySQL v2, Update and Upsert columns', () => {
+	const visibleParameters = (operation: string, typeVersion: number) => {
+		const parameters: INodeParameters = {
+			resource: 'database',
+			operation,
+			table: 'users',
+			dataMode: 'defineBelow',
+		};
+		return versionDescription.properties
+			.filter((property) =>
+				NodeHelpers.displayParameter(parameters, property, { typeVersion }, versionDescription),
+			)
+			.map((property) => property.name);
+	};
+
+	const legacyParameters = ['dataMode', 'columnToMatchOn', 'valueToMatchOn', 'valuesToSend'];
+
+	it.each(['update', 'upsert'])('should show the Columns resource mapper for %s at v2.7', (op) => {
+		const visible = visibleParameters(op, 2.7);
+
+		expect(visible).toContain('columns');
+		legacyParameters.forEach((name) => expect(visible).not.toContain(name));
+	});
+
+	it.each(['update', 'upsert'])('should keep Data Mode for %s at v2.6', (op) => {
+		const visible = visibleParameters(op, 2.6);
+
+		expect(visible).toEqual(expect.arrayContaining(legacyParameters));
+		expect(visible).not.toContain('columns');
+	});
+
+	it.each(['update', 'upsert'])('should load the %s columns with getMappingColumns', (op) => {
+		const columns = versionDescription.properties.find(
+			(property) =>
+				property.name === 'columns' && property.displayOptions?.show?.operation?.includes(op),
+		);
+
+		expect(columns?.typeOptions?.resourceMapper).toMatchObject({
+			resourceMapperMethod: 'getMappingColumns',
+			mode: op,
+			multiKeyMatch: false,
+			allowEmptyValues: true,
+		});
+	});
+
+	it('should keep Data Mode for insert at v2.7', () => {
+		expect(visibleParameters('insert', 2.7)).toContain('dataMode');
+	});
+});
+
 describe('MySQL v2, Load Rows With LOAD DATA option', () => {
 	const visibleOptions = (operation: string, options: INodeParameters, typeVersion = 2.5) =>
 		(optionsCollection.options as INodeProperties[])

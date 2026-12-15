@@ -11,7 +11,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
-import type { ExecutionStatus, INode, WorkflowExecuteMode } from 'n8n-workflow';
+import type { ExecutionStatus, IConnections, INode, WorkflowExecuteMode } from 'n8n-workflow';
 
 class WorkflowTable extends BaseRepository<WorkflowEntity> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -35,6 +35,7 @@ export type UnpublishedWorkflowRow = {
 	id: string;
 	name: string;
 	nodes: INode[];
+	connections: IConnections;
 	updatedAt: Date;
 	versionId: string;
 	pinData?: ISimplifiedPinData | null;
@@ -112,6 +113,8 @@ export class UnpublishedWorkflowsReminderRepository {
 				'workflow.id',
 				'workflow.name',
 				'workflow.nodes',
+				// Stryker disable next-line StringLiteral: covered by the integration tests.
+				'workflow.connections',
 				'workflow.updatedAt',
 				'workflow.versionId',
 				'workflow.pinData',

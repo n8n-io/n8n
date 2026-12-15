@@ -96,9 +96,26 @@ export class Freshdesk implements INodeType {
 			{
 				name: 'freshdeskApi',
 				required: true,
+				displayOptions: { show: { authentication: ['apiKey'] } },
+			},
+			{
+				name: 'freshdeskOAuth2Api',
+				required: true,
+				displayOptions: { show: { authentication: ['oAuth2'] } },
 			},
 		],
 		properties: [
+			{
+				displayName: 'Authentication',
+				name: 'authentication',
+				type: 'options',
+				options: [
+					{ name: 'API Key', value: 'apiKey' },
+					{ name: 'OAuth2', value: 'oAuth2' },
+				],
+				// Existing workflows have no value saved for this parameter, so they keep using the API key
+				default: 'apiKey',
+			},
 			{
 				displayName: 'Resource',
 				name: 'resource',

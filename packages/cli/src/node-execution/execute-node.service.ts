@@ -20,7 +20,7 @@ import type {
 import { v4 as uuid } from 'uuid';
 
 import { ActiveExecutions } from '@/active-executions';
-import { CredentialsFinderService } from '@n8n/backend-services';
+import { CredentialsFinderService, EventService } from '@n8n/backend-services';
 import { BadRequestError, BaseError, ForbiddenError } from '@n8n/errors';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import {
@@ -32,8 +32,11 @@ import {
 	findOwnAccessCredentialRefusal,
 } from '@/executions/pre-execution-checks';
 import { NodeTypes } from '@/node-types';
+import { OwnershipService } from '@/services/ownership.service';
+import { toUserLike } from '@/utils/to-user-like';
 import { WorkflowRunner } from '@/workflow-runner';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
+import { getWorkflowProjectDetailsSafe } from '@/workflows/utils';
 
 export const DEFAULT_EXECUTE_NODE_TIMEOUT_MS = 30_000;
 export const MAX_EXECUTE_NODE_TIMEOUT_MS = 600_000;
@@ -151,6 +154,8 @@ export class ExecuteNodeService {
 		private readonly executionPersistence: ExecutionPersistence,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
+		private readonly eventService: EventService,
+		private readonly ownershipService: OwnershipService,
 	) {}
 
 	async run(user: User, request: ExecuteNodeRequest): Promise<ExecuteNodeResult> {
@@ -336,6 +341,7 @@ export class ExecuteNodeService {
 			executionData,
 			userId: user.id,
 		});
+		await this.emitWorkflowExecuted(user, workflowData, executionId);
 
 		const timedOut = await this.waitForCompletion(executionId, timeoutMs);
 		if (timedOut) {
@@ -348,6 +354,27 @@ export class ExecuteNodeService {
 		return await this.extractResult(executionId, node.type, user, {
 			binaryDataAccess,
 			storeOutputFiles,
+		});
+	}
+
+	/**
+	 * Records the run in the audit log under the user. The Assistant is the only
+	 * caller. The temporary workflow is deleted after the run, but its name keeps
+	 * the node type in the event.
+	 */
+	private async emitWorkflowExecuted(user: User, workflow: WorkflowEntity, executionId: string) {
+		const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+			this.ownershipService,
+			workflow.id,
+		);
+		this.eventService.emit('workflow-executed', {
+			user: toUserLike(user),
+			workflowId: workflow.id,
+			workflowName: workflow.name,
+			executionId,
+			projectId,
+			projectName,
+			source: 'assistant',
 		});
 	}
 

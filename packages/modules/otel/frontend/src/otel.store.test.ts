@@ -35,11 +35,12 @@ const makeSettings = (overrides: Partial<OtelSettingsResponse> = {}): OtelSettin
 	injectOutbound: true,
 	productionExecutionsOnly: true,
 	envManagedFields: [],
+	samplerUsesSampleRate: true,
 	...overrides,
 });
 
 function extractSettings(r: OtelSettingsResponse) {
-	const { envManagedFields: _, ...settings } = r;
+	const { envManagedFields: _, samplerUsesSampleRate: __, ...settings } = r;
 	return settings;
 }
 
@@ -130,6 +131,15 @@ describe('useOtelStore', () => {
 
 			expect(store.settings).toEqual(extractSettings(remote));
 			expect(store.savedSettings).toEqual(extractSettings(remote));
+		});
+
+		it('keeps whether the sampler uses the sample rate', async () => {
+			fetchMock.mockResolvedValueOnce(makeSettings({ samplerUsesSampleRate: false }));
+
+			const store = useOtelStore();
+			await store.fetchSettings();
+
+			expect(store.samplerUsesSampleRate).toBe(false);
 		});
 
 		it('stores independent copies so mutations do not affect savedSettings', async () => {

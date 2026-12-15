@@ -1,7 +1,7 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { mock } from 'vitest-mock-extended';
 import type { JSONSchema7 } from 'json-schema';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { convertJsonSchemaToZod } from '@utils/schemaParsing';
 

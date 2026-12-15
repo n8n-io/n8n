@@ -220,10 +220,13 @@ export const ALLOWED_DOMAINS: ReadonlySet<string> = new Set([
  * Matches the exact domain or any subdomain of it
  * (e.g. `docs.redis.io` matches the `redis.io` entry).
  */
-export function isAllowedDomain(host: string): boolean {
-	if (ALLOWED_DOMAINS.has(host)) return true;
+export function isAllowedDomain(
+	host: string,
+	domains: ReadonlySet<string> = ALLOWED_DOMAINS,
+): boolean {
+	if (domains.has(host)) return true;
 
-	for (const domain of ALLOWED_DOMAINS) {
+	for (const domain of domains) {
 		if (host.endsWith(`.${domain}`)) return true;
 	}
 

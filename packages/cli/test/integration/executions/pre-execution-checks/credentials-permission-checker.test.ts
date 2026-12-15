@@ -1,6 +1,7 @@
 import {
 	createTeamProject,
 	getPersonalProject,
+	linkUserToProject,
 	randomCredentialPayload as randomCred,
 	testDb,
 	mockInstance,
@@ -275,6 +276,41 @@ describe('check()', () => {
 		await expect(
 			permissionChecker.check(workflowEntity.id, workflowEntity.nodes),
 		).rejects.toThrow();
+	});
+
+	describe('credential of a team project the acting user can only see', () => {
+		const setUp = async (role: 'project:viewer' | 'project:editor') => {
+			const teamProject = await createTeamProject('Shared', owner);
+			await linkUserToProject(member, teamProject, role);
+			const credential = await saveCredential(randomCred(), { project: teamProject });
+			const nodes: INode[] = [
+				{
+					id: uuid(),
+					name: 'Action Network',
+					type: 'n8n-nodes-base.actionNetwork',
+					parameters: {},
+					typeVersion: 1,
+					position: [0, 0],
+					credentials: { actionNetworkApi: { id: credential.id, name: credential.name } },
+				},
+			];
+			// The member's own personal workflow, so only the acting-user lookup applies.
+			const workflow = await createWorkflow(nodes, member);
+			ownershipService.getWorkflowProjectCached.mockResolvedValueOnce(memberPersonalProject);
+			return { workflow, nodes };
+		};
+
+		test('should deny a project viewer', async () => {
+			const { workflow, nodes } = await setUp('project:viewer');
+
+			await expect(permissionChecker.check(workflow.id, nodes, member.id)).rejects.toThrow();
+		});
+
+		test('should allow a project editor', async () => {
+			const { workflow, nodes } = await setUp('project:editor');
+
+			await expect(permissionChecker.check(workflow.id, nodes, member.id)).resolves.not.toThrow();
+		});
 	});
 
 	test('should allow all credentials if current user is instance owner', async () => {

@@ -1,5 +1,5 @@
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export interface Category {
 	category: string;

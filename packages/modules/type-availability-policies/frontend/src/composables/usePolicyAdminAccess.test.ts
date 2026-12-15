@@ -54,21 +54,23 @@ describe('usePolicyAdminAccess', () => {
 	});
 
 	it('ignores the policy scopes that a user holds only in a project', () => {
-		const { manageableKinds, canManagePolicies } = setup({
+		const { manageableKinds, canManagePolicies, canManageProjectPolicies } = setup({
 			projectScopes: ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'],
 		});
 
 		expect(manageableKinds.value).toEqual([]);
 		expect(canManagePolicies.value).toBe(false);
+		expect(canManageProjectPolicies.value).toBe(false);
 	});
 
 	it('gives nothing when the module is not active', () => {
-		const { canManagePolicies } = setup({
+		const { canManagePolicies, canManageProjectPolicies } = setup({
 			moduleActive: false,
 			globalScopes: ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'],
 		});
 
 		expect(canManagePolicies.value).toBe(false);
+		expect(canManageProjectPolicies.value).toBe(false);
 	});
 
 	it('lets a user with both global scopes manage project policies', () => {
@@ -100,5 +102,13 @@ describe('usePolicyAdminAccess', () => {
 		const { entryRouteName } = setup({ globalScopes: ['credentialTypePolicy:manage'] });
 
 		expect(entryRouteName.value).toBe(INSTANCE_POLICY_VIEW);
+	});
+
+	describe('project policies', () => {
+		it('hides project policies from a user who cannot manage policies', () => {
+			const { canManageProjectPolicies } = setup({});
+
+			expect(canManageProjectPolicies.value).toBe(false);
+		});
 	});
 });

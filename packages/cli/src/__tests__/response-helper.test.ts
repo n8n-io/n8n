@@ -7,9 +7,15 @@ import { mock } from 'vitest-mock-extended';
 
 import {
 	ConflictError,
+	ContentTooLargeError,
 	ForbiddenError,
 	InternalServerError,
+	LockedError,
 	NotFoundError,
+	NotImplementedError,
+	TooManyRequestsError,
+	UnprocessableRequestError,
+	UnsupportedMediaTypeError,
 	UserError,
 } from '@n8n/errors';
 import { LicenseEulaRequiredError } from '@/errors/response-errors/license-eula-required.error';
@@ -365,6 +371,19 @@ describe('reportError', () => {
 		expect(errorReporter.error).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		['409 ConflictError', new ConflictError('Conflict')],
+		['413 ContentTooLargeError', new ContentTooLargeError('Payload too large')],
+		['415 UnsupportedMediaTypeError', new UnsupportedMediaTypeError('Unsupported media type')],
+		['422 UnprocessableRequestError', new UnprocessableRequestError('Unprocessable entity')],
+		['423 LockedError', new LockedError('Locked')],
+		['429 TooManyRequestsError', new TooManyRequestsError('Too many requests')],
+	])('skips %s without calling ErrorReporter', (_label, error) => {
+		reportError(error);
+
+		expect(errorReporter.error).not.toHaveBeenCalled();
+	});
+
 	it('skips a client error that only duck-types ResponseError', () => {
 		reportError(
 			new PolicyViolationError([
@@ -396,8 +415,16 @@ describe('reportError', () => {
 		expect(errorReporter.error).not.toHaveBeenCalled();
 	});
 
-	it('reports a server error', () => {
+	it('reports a 500 InternalServerError', () => {
 		const error = new InternalServerError('Broken');
+
+		reportError(error);
+
+		expect(errorReporter.error).toHaveBeenCalledWith(error, undefined);
+	});
+
+	it('reports a 501 NotImplementedError', () => {
+		const error = new NotImplementedError('Not implemented');
 
 		reportError(error);
 

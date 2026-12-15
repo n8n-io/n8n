@@ -4,7 +4,7 @@ import type { CommandBarItem, CommandGroup } from '../types';
 import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
 import { useLocalStorage } from '@vueuse/core';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { IWorkflowDb } from '@/Interface';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -22,6 +22,7 @@ import {
 } from '@/features/agents/constants';
 import { listAgentsPageGlobal } from '@/features/agents/composables/useAgentApi';
 import type { AgentListItem } from '@/features/agents/agent.types';
+import { getNodeDisplayName } from '@/features/shared/commandBar/commandBar.utils';
 
 const MAX_RECENT_ITEMS = 5;
 const MAX_RECENT_WORKFLOWS_TO_DISPLAY = 5;
@@ -150,7 +151,7 @@ export function useRecentResources(): CommandGroup & {
 			return {
 				id: `recent-node-${workflowId}-${recentNode.nodeId}`,
 				title: node.name,
-				description: nodeType?.displayName,
+				description: nodeType ? getNodeDisplayName(nodeType) : undefined,
 				section: i18n.baseText('commandBar.sections.recent'),
 				icon: {
 					component: NodeIcon as Component,

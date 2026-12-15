@@ -367,6 +367,58 @@ describe('RoleService custom role scope whitelist', () => {
 			).rejects.toThrow('cleanup failed');
 
 			expect(roleCacheService.invalidateCache).toHaveBeenCalledOnce();
+			expect(roleCacheService.invalidateProjectOwnerCache).not.toHaveBeenCalled();
+		});
+
+		it('invalidates the project-owner cache after updating scopes on a global role', async () => {
+			const updatedGlobalRole = {
+				slug: 'global:custom-abc123',
+				roleType: 'global',
+				scopes: [{ slug: 'credential:read' }],
+			} as unknown as Role;
+			roleRepository.findBySlug.mockResolvedValueOnce({
+				slug: 'global:custom-abc123',
+				roleType: 'global',
+				scopes: [{ slug: 'credential:read' }, { slug: 'credential:use' }],
+			} as unknown as Role);
+			roleRepository.updateRole.mockResolvedValueOnce(updatedGlobalRole);
+
+			await roleService.updateCustomRole({
+				slug: 'global:custom-abc123',
+				newRole: { scopes: ['credential:read'] },
+				userId: 'admin-id',
+			});
+
+			expect(roleCacheService.invalidateProjectOwnerCache).toHaveBeenCalledOnce();
+			expect(transactionRunner.run.mock.invocationCallOrder[0]).toBeLessThan(
+				roleCacheService.invalidateProjectOwnerCache.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('does not invalidate the project-owner cache when updating only metadata on a global role', async () => {
+			roleRepository.updateRole.mockResolvedValueOnce({
+				slug: 'global:custom-abc123',
+				roleType: 'global',
+				scopes: [{ slug: 'credential:read' }],
+			} as unknown as Role);
+
+			await roleService.updateCustomRole({
+				slug: 'global:custom-abc123',
+				newRole: { displayName: 'Renamed Global Role', description: 'Updated description' },
+				userId: 'admin-id',
+			});
+
+			expect(roleCacheService.invalidateProjectOwnerCache).not.toHaveBeenCalled();
+		});
+
+		it('does not invalidate the project-owner cache after updating scopes on a project role', async () => {
+			await roleService.updateCustomRole({
+				slug: 'project:custom-abc123',
+				newRole: { scopes: ['workflow:read'] },
+				userId: 'admin-id',
+			});
+
+			expect(roleCacheService.invalidateProjectOwnerCache).not.toHaveBeenCalled();
 		});
 	});
 
@@ -486,6 +538,113 @@ describe('RoleService custom role scope whitelist', () => {
 			).rejects.toThrow('cleanup failed');
 
 			expect(roleCacheService.invalidateCache).toHaveBeenCalledOnce();
+			expect(roleCacheService.invalidateProjectOwnerCache).not.toHaveBeenCalled();
+		});
+
+		it('invalidates the project-owner cache when removing a global role with reassigned users', async () => {
+			const txCtx: OperationContext = { trx: mock<Transaction>() };
+			transactionRunner.run.mockImplementationOnce(async (_ctx, fn) => await fn(txCtx));
+
+			const customRole = {
+				slug: 'global:custom-abc123',
+				roleType: 'global',
+				systemRole: false,
+				scopes: [],
+			} as unknown as Role;
+			const targetRole = {
+				slug: 'global:member',
+				roleType: 'global',
+				systemRole: true,
+				scopes: [],
+			} as unknown as Role;
+
+			roleRepository.findBySlug.mockResolvedValueOnce(customRole).mockResolvedValueOnce(targetRole);
+			roleRepository.countUsersWithRole.mockResolvedValueOnce(2);
+			roleDeletionCheckProxy.findRoleDeletionBlockers.mockResolvedValueOnce([]);
+			roleRepository.findUserIdsWithRole.mockResolvedValueOnce(['user-1', 'user-2']);
+
+			await roleService.removeCustomRole({
+				slug: 'global:custom-abc123',
+				reassignRoleSlug: 'global:member',
+				userId: 'admin-id',
+			});
+
+			expect(roleCacheService.invalidateProjectOwnerCache).toHaveBeenCalledOnce();
+			expect(transactionRunner.run.mock.invocationCallOrder[0]).toBeLessThan(
+				roleCacheService.invalidateProjectOwnerCache.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('does not invalidate the project-owner cache when removing a project role', async () => {
+			const customRole = {
+				slug: 'project:custom-abc123',
+				roleType: 'project',
+				systemRole: false,
+				scopes: [],
+			} as unknown as Role;
+			const targetRole = {
+				slug: 'project:viewer',
+				roleType: 'project',
+				systemRole: true,
+				scopes: [],
+			} as unknown as Role;
+
+			roleRepository.findBySlug.mockResolvedValueOnce(customRole).mockResolvedValueOnce(targetRole);
+			roleRepository.countUsersWithRole.mockResolvedValueOnce(1);
+			roleDeletionCheckProxy.findRoleDeletionBlockers.mockResolvedValueOnce([]);
+			roleRepository.findUserIdsWithRole.mockResolvedValueOnce(['user-1']);
+
+			await roleService.removeCustomRole({
+				slug: 'project:custom-abc123',
+				reassignRoleSlug: 'project:viewer',
+				userId: 'admin-id',
+			});
+
+			expect(roleCacheService.invalidateProjectOwnerCache).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('addScopesToRole and removeScopesFromRole', () => {
+		it('invalidates the project-owner cache when adding scopes to a global role', async () => {
+			const globalRole = {
+				slug: 'global:custom-abc123',
+				roleType: 'global',
+				scopes: [],
+			} as unknown as Role;
+			roleRepository.findBySlug.mockResolvedValueOnce(globalRole);
+			scopeRepository.findByListOrFail.mockResolvedValueOnce([
+				{ slug: 'credential:use' },
+			] as unknown as DBScope[]);
+
+			await roleService.addScopesToRole('global:custom-abc123', ['credential:use']);
+
+			expect(roleCacheService.invalidateProjectOwnerCache).toHaveBeenCalledOnce();
+		});
+
+		it('invalidates the project-owner cache when removing scopes from a global role', async () => {
+			const globalRole = {
+				slug: 'global:custom-abc123',
+				roleType: 'global',
+				scopes: [{ slug: 'credential:use' }],
+			} as unknown as Role;
+			roleRepository.findBySlug.mockResolvedValueOnce(globalRole);
+
+			await roleService.removeScopesFromRole('global:custom-abc123', ['credential:use']);
+
+			expect(roleCacheService.invalidateProjectOwnerCache).toHaveBeenCalledOnce();
+		});
+
+		it('does not invalidate the project-owner cache when modifying scopes on a project role', async () => {
+			const projectRole = {
+				slug: 'project:admin',
+				roleType: 'project',
+				scopes: [{ slug: 'workflow:read' }],
+			} as unknown as Role;
+			roleRepository.findBySlug.mockResolvedValueOnce(projectRole);
+
+			await roleService.removeScopesFromRole('project:admin', ['workflow:read']);
+
+			expect(roleCacheService.invalidateProjectOwnerCache).not.toHaveBeenCalled();
 		});
 	});
 });

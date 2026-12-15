@@ -7,6 +7,7 @@ import { plannedChanges } from '../apply-preview';
 function planWith(
 	selected: SelectedCredentialPlan,
 	updates: SelectedCredentialPlan['updates'] = [],
+	forbidden: Array<{ sourceId: string; targetId: string; targetName: string }> = [],
 ): PackageImportPlan {
 	return {
 		projectPlan: { items: [] },
@@ -14,7 +15,7 @@ function planWith(
 			{
 				project: { id: 'p1' },
 				plan: {
-					credentialPlan: { successes: new Map(), updates, failures: [], selected },
+					credentialPlan: { successes: new Map(), updates, failures: [], forbidden, selected },
 					variablePlan: { matched: [] },
 					folderPlan: { items: [] },
 					tagPlan: { matched: [], creations: [], renames: [], reconciles: [] },
@@ -76,6 +77,20 @@ describe('the planned changes of selected credentials', () => {
 
 		expect(Object.fromEntries(changes)).toEqual({
 			'credential:c-used': { change: 'modified' },
+		});
+	});
+
+	it('keeps a credential that the user cannot update as unchanged', () => {
+		const changes = plannedChanges(
+			planWith(
+				{ missing: [], updates: [], unchanged: [] },
+				[],
+				[{ sourceId: 'c-locked', targetId: 'c-locked', targetName: 'Payroll' }],
+			),
+		);
+
+		expect(Object.fromEntries(changes)).toEqual({
+			'credential:c-locked': { change: 'unchanged' },
 		});
 	});
 });

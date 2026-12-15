@@ -482,13 +482,32 @@ describe('credentialConflictPolicy', () => {
 			await expectNothingWritten(credential);
 		});
 
-		it('overwrite blocks it also when the package would not change it', async () => {
+		it('overwrite imports the workflows when the package would not change it, and keeps the credential', async () => {
+			await importPackage({
+				user: member,
+				projectId: project.id,
+				credentialConflictPolicy: 'overwrite',
+				packageBuffer: await workflowPackage(credential, { name: 'GitHub' }),
+			});
+
+			expect(await Container.get(WorkflowRepository).count()).toBe(1);
+			const stored = await Container.get(CredentialsRepository).findOneByOrFail({
+				id: credential.id,
+			});
+			expect(stored.name).toBe(credential.name);
+			expect(stored.data).toBe(credential.data);
+		});
+
+		it('overwrite blocks it when the package carries expressions, which it cannot compare without decrypting', async () => {
 			const issues = await blockingIssuesOf(
 				importPackage({
 					user: member,
 					projectId: project.id,
 					credentialConflictPolicy: 'overwrite',
-					packageBuffer: await workflowPackage(credential, { name: 'GitHub' }),
+					packageBuffer: await workflowPackage(credential, {
+						name: 'GitHub',
+						data: { accessToken: EXPRESSION },
+					}),
 				}),
 				UnprocessableRequestError,
 			);

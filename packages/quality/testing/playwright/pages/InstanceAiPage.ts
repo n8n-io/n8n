@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, type Response } from '@playwright/test
 import { BasePage } from './BasePage';
 import { hoverToReveal } from '../utils/retry-utils';
 import { AgentChatEmptyState } from './components/agent-chat-empty-state';
+import { AgentChatTranscript } from './components/agent-chat-transcript';
 import { CredentialModal } from './components/CredentialModal';
 import { InstanceAiSidebar } from './components/InstanceAiSidebar';
 import { InstanceAiWorkflowSetup } from './components/InstanceAiWorkflowSetup';
@@ -12,6 +13,7 @@ export class InstanceAiPage extends BasePage {
 	readonly workflowSetup: InstanceAiWorkflowSetup;
 	readonly credentialModal: CredentialModal;
 	readonly agentChatEmptyState: AgentChatEmptyState;
+	readonly agentChatTranscript: AgentChatTranscript;
 
 	constructor(page: Page) {
 		super(page);
@@ -22,6 +24,9 @@ export class InstanceAiPage extends BasePage {
 		this.credentialModal = CredentialModal.fromPage(page);
 		this.agentChatEmptyState = new AgentChatEmptyState(
 			page.locator('[data-testid="agent-n8n-chat-empty-state"]'),
+		);
+		this.agentChatTranscript = new AgentChatTranscript(
+			page.getByRole('region', { name: 'Messages', exact: true }),
 		);
 	}
 
@@ -108,8 +113,9 @@ export class InstanceAiPage extends BasePage {
 		await this.page.goto(`/assistant/${threadId}`);
 	}
 
-	async gotoAgentChat(agentId: string): Promise<void> {
-		await this.page.goto(`/assistant/agents/${agentId}`);
+	async gotoAgentChat(agentId: string, threadId?: string): Promise<void> {
+		const path = `/assistant/agents/${agentId}`;
+		await this.page.goto(threadId ? `${path}/${threadId}` : path);
 	}
 
 	/** Thread id of the conversation currently open, read from the URL. */

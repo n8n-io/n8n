@@ -1,13 +1,42 @@
+import { isOAuth2ErrorCode, OAUTH2_ERROR_CODES, type OAuth2ErrorCode } from '@n8n/api-types';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
+import { isRecord } from '@n8n/utils/is-record';
 import { CREDENTIAL_EMPTY_VALUE } from 'n8n-workflow';
 import type { ICredentialsDecryptedResponse, ICredentialsResponse } from '../credentials.types';
+
+export { isOAuth2ErrorCode, OAUTH2_ERROR_CODES, type OAuth2ErrorCode };
 
 export const OAUTH_CALLBACK_SUCCESS = 'success';
 export const OAUTH_CALLBACK_ERROR = 'error';
 
-export type OAuthCallbackResult = typeof OAUTH_CALLBACK_SUCCESS | typeof OAUTH_CALLBACK_ERROR;
+const OAUTH_ERROR_REASON_KEYS = {
+	invalid_client: 'nodeCredentials.oauth.errorReason.appSetup',
+	unauthorized_client: 'nodeCredentials.oauth.errorReason.appSetup',
+	invalid_scope: 'nodeCredentials.oauth.errorReason.appSetup',
+	invalid_request: 'nodeCredentials.oauth.errorReason.appSetup',
+	unsupported_grant_type: 'nodeCredentials.oauth.errorReason.appSetup',
+	unsupported_response_type: 'nodeCredentials.oauth.errorReason.appSetup',
+	invalid_grant: 'nodeCredentials.oauth.errorReason.tryAgain',
+	server_error: 'nodeCredentials.oauth.errorReason.tryAgain',
+	temporarily_unavailable: 'nodeCredentials.oauth.errorReason.tryAgain',
+	access_denied: 'nodeCredentials.oauth.errorReason.permissionsNotApproved',
+} as const satisfies Record<OAuth2ErrorCode, BaseTextKey>;
 
-export type OAuthFlowOutcome = OAuthCallbackResult | 'aborted' | 'timeout';
+export function getOAuthCallbackErrorMessage(
+	errorCode: OAuth2ErrorCode | undefined,
+): string | undefined {
+	if (!errorCode) return undefined;
+	return useI18n().baseText(OAUTH_ERROR_REASON_KEYS[errorCode], {
+		interpolate: { errorCode },
+	});
+}
+
+export type OAuthCallbackResult =
+	| { status: typeof OAUTH_CALLBACK_SUCCESS }
+	| { status: typeof OAUTH_CALLBACK_ERROR; errorCode?: OAuth2ErrorCode };
+
+export type OAuthFlowOutcome = OAuthCallbackResult | { status: 'aborted' } | { status: 'timeout' };
 
 /** How long to wait for an OAuth flow to deliver a result before giving up. */
 export const OAUTH_FLOW_TIMEOUT = 5 * 60 * 1000;
@@ -59,6 +88,21 @@ export function getTrustedOAuthOrigins(editorBaseUrl: string): string[] {
 	return [...origins];
 }
 
+function parseOAuthCallbackPayload(data: unknown): OAuthCallbackResult | null {
+	if (data === OAUTH_CALLBACK_SUCCESS) {
+		return { status: OAUTH_CALLBACK_SUCCESS };
+	}
+	if (data === OAUTH_CALLBACK_ERROR) {
+		return { status: OAUTH_CALLBACK_ERROR };
+	}
+	if (isRecord(data) && data.status === OAUTH_CALLBACK_ERROR) {
+		return isOAuth2ErrorCode(data.errorCode)
+			? { status: OAUTH_CALLBACK_ERROR, errorCode: data.errorCode }
+			: { status: OAUTH_CALLBACK_ERROR };
+	}
+	return null;
+}
+
 /**
  * Validate an incoming `window` `message` event and return the OAuth result it
  * carries, or `null` when the event should be ignored (untrusted origin or an
@@ -69,9 +113,7 @@ export function parseOAuthCallbackMessage(
 	trustedOrigins: string[],
 ): OAuthCallbackResult | null {
 	if (!trustedOrigins.includes(event.origin)) return null;
-	if (event.data === OAUTH_CALLBACK_SUCCESS) return OAUTH_CALLBACK_SUCCESS;
-	if (event.data === OAUTH_CALLBACK_ERROR) return OAUTH_CALLBACK_ERROR;
-	return null;
+	return parseOAuthCallbackPayload(event.data);
 }
 
 /**
@@ -178,7 +220,7 @@ export async function waitForOAuthCallback({
 		}
 
 		function onChannelMessage(event: MessageEvent) {
-			settle(event.data === OAUTH_CALLBACK_SUCCESS ? OAUTH_CALLBACK_SUCCESS : OAUTH_CALLBACK_ERROR);
+			settle(parseOAuthCallbackPayload(event.data) ?? { status: OAUTH_CALLBACK_ERROR });
 		}
 
 		// Cross-origin embed fallback: the callback page also posts to the opener.
@@ -189,7 +231,7 @@ export async function waitForOAuthCallback({
 		}
 
 		function onAbort() {
-			settle('aborted');
+			settle({ status: 'aborted' });
 		}
 
 		async function verify() {
@@ -198,9 +240,9 @@ export async function waitForOAuthCallback({
 			try {
 				const connected = await verifyConnected();
 				if (connected) {
-					settle(OAUTH_CALLBACK_SUCCESS);
+					settle({ status: OAUTH_CALLBACK_SUCCESS });
 				} else {
-					if (abortOnPopupClose && popup.closed) settle('aborted');
+					if (abortOnPopupClose && popup.closed) settle({ status: 'aborted' });
 				}
 			} catch {
 				// Treat verification errors as "not connected yet" and keep waiting.
@@ -218,11 +260,11 @@ export async function waitForOAuthCallback({
 					void verify();
 				}, VERIFY_CONNECTED_INTERVAL);
 			} else if (abortOnPopupClose) {
-				settle('aborted');
+				settle({ status: 'aborted' });
 			}
 		}, POPUP_CLOSED_POLL_INTERVAL);
 
-		const timeoutTimer = setTimeout(() => settle('timeout'), timeoutMs);
+		const timeoutTimer = setTimeout(() => settle({ status: 'timeout' }), timeoutMs);
 
 		oauthChannel.addEventListener('message', onChannelMessage);
 		window.addEventListener('message', onWindowMessage);

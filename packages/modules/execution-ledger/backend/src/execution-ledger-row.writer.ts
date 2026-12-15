@@ -1,6 +1,7 @@
 import {
 	type ExecutionLedgerBacklogStats,
 	type ExecutionLedgerEndedFacts,
+	type ExecutionLedgerParkedRowCounts,
 	type ExecutionLedgerStartedFacts,
 	type ExecutionLedgerWriter,
 	type ExecutionLedgerWriteResult,
@@ -12,6 +13,7 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { ExecutionLedgerRepository } from './database/repositories/execution-ledger.repository';
 import { toEndedRow, toStartedRow } from './ledger-row.mapper';
+import { ExecutionLedgerParkedStatsService } from './parked/execution-ledger-parked-stats.service';
 
 /** Bound to the core `ExecutionLedger` service by the module. */
 @Service()
@@ -20,6 +22,7 @@ export class ExecutionLedgerRowWriter implements ExecutionLedgerWriter {
 		private readonly repository: ExecutionLedgerRepository,
 		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 		private readonly workflowProjectService: WorkflowProjectService,
+		private readonly parkedStats: ExecutionLedgerParkedStatsService,
 	) {}
 
 	async writeStarted(
@@ -42,6 +45,10 @@ export class ExecutionLedgerRowWriter implements ExecutionLedgerWriter {
 
 	async getBacklogStats(): Promise<ExecutionLedgerBacklogStats> {
 		return await this.repository.getBacklogStats();
+	}
+
+	async getParkedRowCounts(): Promise<ExecutionLedgerParkedRowCounts> {
+		return await this.parkedStats.getParkedRowCounts();
 	}
 
 	/** Null when the workflow has no owner project. An empty ID from a caller counts as none. */
