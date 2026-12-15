@@ -221,7 +221,7 @@ export class V1StepExecutor implements IStepExecutor {
 						nodeResult,
 						node.name,
 						stepConfig.subNodes ?? [],
-						fromStepInputs(request.inputs)[0] ?? [],
+						fromStepInputs(request.inputs)[0]?.length ?? 0,
 					),
 				};
 			}

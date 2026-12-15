@@ -5,6 +5,7 @@ import type {
 	ItemSource,
 	SubExecutionResumeCause,
 	ExecutionMode,
+	SpawnedStepAction,
 	StepError,
 	StepSlots,
 	TriggerOutputs,
@@ -80,6 +81,12 @@ export interface StepExecutionRequest {
 	resume?: SubExecutionResumeCause;
 	/** Set when the step continues after a round of actions. */
 	continuation?: Continuation;
+	/**
+	 * Set for a spawned step: the node that declared the action it runs, and the
+	 * metadata of that action as the declaring step wrote it. The engine passes
+	 * the metadata on without reading it.
+	 */
+	action?: SpawnedStepAction;
 }
 
 /**

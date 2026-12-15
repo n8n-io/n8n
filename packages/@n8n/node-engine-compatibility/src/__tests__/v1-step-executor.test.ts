@@ -35,6 +35,7 @@ import {
 	EngineRequestNotSupportedError,
 	InvalidWaitDateError,
 	MalformedStepConfigError,
+	UnknownActionItemError,
 	UnknownActionTargetError,
 	UnsupportedNodeTypeError,
 	UnsupportedStepTypeError,
@@ -1694,22 +1695,21 @@ describe('actions of a node with tools', () => {
 
 	const completed = (metadata: JsonObject, json: JsonObject) => ({
 		nodeId: 'tool',
-		inputs: { kind: 'raw' as const, value: [] },
+		inputs: { kind: 'inputItem' as const, slot: 0, itemIndex: 0 },
 		metadata,
 		outcome: { status: 'completed' as const, outputs: [[{ json }]] },
 	});
 
-	it('declares one action for each tool call, with the target id from the tree, the agent item merged with the arguments, and the request metadata as payload', async () => {
+	it('declares one action for each tool call, with the target id from the tree, a reference to the agent item that made the call, the call as metadata, and the request metadata as payload', async () => {
+		const toolCallOfItem1 = toolCall(
+			'call-1',
+			'Tool',
+			{ query: 'a', shared: 'from-arguments' },
+			{ itemIndex: 1, parentNodeName: 'Approval' },
+		);
+		const callWithoutIndex = toolCall('call-2', 'Approval', { query: 'b' }, {});
 		ReturnsEngineRequest.result = {
-			actions: [
-				toolCall(
-					'call-1',
-					'Tool',
-					{ query: 'a', shared: 'from-arguments' },
-					{ itemIndex: 1, parentNodeName: 'Approval' },
-				),
-				toolCall('call-2', 'Approval', { query: 'b' }, {}),
-			],
+			actions: [toolCallOfItem1, callWithoutIndex],
 			metadata: { history: [new Message('hi')], dropped: undefined },
 		};
 
@@ -1720,43 +1720,33 @@ describe('actions of a node with tools', () => {
 				actions: [
 					{
 						nodeId: 'tool',
-						inputs: {
-							kind: 'raw',
-							value: [
-								[
-									{
-										json: {
-											x: 'item-1',
-											shared: 'from-arguments',
-											query: 'a',
-											toolCallId: 'call-1',
-										},
-									},
-								],
-							],
-						},
-						metadata: toolCall(
-							'call-1',
-							'Tool',
-							{ query: 'a', shared: 'from-arguments' },
-							{ itemIndex: 1, parentNodeName: 'Approval' },
-						),
+						inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 },
+						metadata: toolCallOfItem1,
 					},
 					{
 						nodeId: 'approval',
-						inputs: {
-							kind: 'raw',
-							value: [
-								[{ json: { x: 'item-0', shared: 'from-item', query: 'b', toolCallId: 'call-2' } }],
-							],
-						},
-						metadata: toolCall('call-2', 'Approval', { query: 'b' }, {}),
+						inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
+						metadata: callWithoutIndex,
 					},
 				],
 				payload: { history: [{ kwargs: { text: 'hi' } }] },
 			},
 		});
 		expect(ReturnsEngineRequest.received).toEqual([{ argument: undefined, onContext: undefined }]);
+	});
+
+	it('fails the step when a tool call names an input item that the agent does not have', async () => {
+		ReturnsEngineRequest.result = {
+			actions: [toolCall('call-1', 'Tool', {}, { itemIndex: 2 })],
+			metadata: {},
+		};
+
+		const error: unknown = await runAgent().catch((e: unknown) => e);
+
+		expect(error).toBeInstanceOf(UnknownActionItemError);
+		expect((error as Error).message).toBe(
+			'Node "Agent" asked to run "Tool" for input item 2, but "Agent" has 2 input items.',
+		);
 	});
 
 	it.each([
@@ -1907,7 +1897,7 @@ describe('actions of a node with tools', () => {
 				actions: [
 					{
 						nodeId: 'tool',
-						inputs: { kind: 'raw', value: [] },
+						inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
 						metadata: call,
 						outcome: {
 							status: 'failed',

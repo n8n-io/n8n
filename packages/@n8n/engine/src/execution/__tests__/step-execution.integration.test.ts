@@ -1134,7 +1134,7 @@ describe('step execution (integration)', () => {
 	}
 
 	it.each(concurrencies)(
-		'runs a declaring step for two rounds of actions, gives it the continuation each time and runs its graph successor once (concurrency $step/$orchestration)',
+		'runs a declaring step for two rounds of actions, gives it the continuation each time, gives each spawned step the input item it references with its source, the declaring node and the metadata of its action, and runs its graph successor once (concurrency $step/$orchestration)',
 		async (concurrency) => {
 			/** `node-a` declares the actions. `tool-a` has a graph successor, which must not run. */
 			const agentGraph: WorkflowGraph = {
@@ -1151,11 +1151,12 @@ describe('step execution (integration)', () => {
 					{ from: 'node-a', to: 'after-a', outputIndex: 0, inputIndex: 0 },
 				],
 			};
-			const rawInput = (q: number) => (q === 0 ? [null] : [[{ json: { q } }]]);
+			const triggerItems = [0, 1, 2, 3].map((q) => ({ json: { q } }));
+			const metadataOf = (q: number) => ({ call: { id: `call-${q}`, args: [q] } });
 			const action = (nodeId: string, q: number) => ({
 				nodeId,
-				inputs: { kind: 'raw' as const, value: rawInput(q) },
-				metadata: q,
+				inputs: { kind: 'inputItem' as const, slot: 0, itemIndex: q },
+				metadata: metadataOf(q),
 			});
 			const rounds: ActionsDeclaration[] = [
 				{ actions: [action('tool-a', 1), action('tool-b', 0)], payload: { messages: ['hi'] } },
@@ -1185,10 +1186,14 @@ describe('step execution (integration)', () => {
 				},
 			};
 
-			const { executionId, execution, steps, events } = await runWorkflow(executor, [{}], {
-				graph: agentGraph,
-				concurrency,
-			});
+			const { executionId, execution, steps, events } = await runWorkflow(
+				executor,
+				[triggerItems],
+				{
+					graph: agentGraph,
+					concurrency,
+				},
+			);
 
 			expect(execution.status).toBe('completed');
 			const declaring = steps.filter(({ nodeId }) => nodeId === 'node-a');
@@ -1204,7 +1209,7 @@ describe('step execution (integration)', () => {
 
 			const answer = (nodeId: string, q: number) => ({
 				...action(nodeId, q),
-				outcome: { status: 'completed', outputs: [[{ json: { answer: rawInput(q) } }]] },
+				outcome: { status: 'completed', outputs: [[{ json: { answer: [[triggerItems[q]]] } }]] },
 			});
 			const firstRound = {
 				payload: { messages: ['hi'] },
@@ -1227,10 +1232,10 @@ describe('step execution (integration)', () => {
 					stepId: context.stepId,
 				})),
 			).toEqual([
-				{ inputs: [{}], continuation: undefined, stepId: declaring[0].id },
-				{ inputs: [{}], continuation: [firstRound], stepId: declaring[0].id },
+				{ inputs: [triggerItems], continuation: undefined, stepId: declaring[0].id },
+				{ inputs: [triggerItems], continuation: [firstRound], stepId: declaring[0].id },
 				{
-					inputs: [{}],
+					inputs: [triggerItems],
 					continuation: [
 						firstRound,
 						{ payload: 'second', actions: [answer('tool-a', 2), answer('tool-a', 3)] },
@@ -1250,12 +1255,34 @@ describe('step execution (integration)', () => {
 			]);
 			expect(spawned.every((step) => step.declaringStepId === declaring[0].id)).toBe(true);
 
-			// Each spawned step ran once, with the inputs of its action.
+			// Each spawned step ran once, with the item its action references.
 			const toolRuns = requests
 				.filter(({ node }) => node.id.startsWith('tool-'))
-				.map(({ context, inputs, inputSources }) => [context.stepId, inputs, inputSources]);
+				.map(({ context, inputs, inputSources, action: run }) => [
+					context.stepId,
+					inputs,
+					inputSources,
+					run,
+				]);
 			expect(toolRuns.sort()).toEqual(
-				spawned.map(({ id }, index) => [id, rawInput([1, 0, 2, 3][index]), [[]]]).sort(),
+				spawned
+					.map(({ id }, index) => {
+						const q = [1, 0, 2, 3][index];
+						const source = {
+							nodeId: 'trigger',
+							outputIndex: 0,
+							iteration: 0,
+							offset: q,
+							itemCount: 1,
+						};
+						return [
+							id,
+							[[triggerItems[q]]],
+							[[source]],
+							{ declaringNodeId: 'node-a', metadata: metadataOf(q) },
+						];
+					})
+					.sort(),
 			);
 
 			expect(requests.filter(({ node }) => node.id === 'after-a')).toEqual([
@@ -1298,7 +1325,7 @@ describe('step execution (integration)', () => {
 		]);
 	});
 
-	it('continues a spawned step that declares actions, and then its own declaring step', async () => {
+	it('continues a spawned step that declares actions, gives it the input item, the declaring node and the metadata of its action on both runs, and then continues its own declaring step', async () => {
 		const nestedGraph: WorkflowGraph = {
 			nodes: [
 				...graph.nodes,
@@ -1307,9 +1334,16 @@ describe('step execution (integration)', () => {
 			],
 			edges: graph.edges,
 		};
+		const metadataOf = (nodeId: string) => ({ call: { target: nodeId, args: [nodeId] } });
 		const declare = (nodeId: string, payload: string): StepExecutionResult => ({
 			actions: {
-				actions: [{ nodeId, inputs: { kind: 'raw', value: [] }, metadata: null }],
+				actions: [
+					{
+						nodeId,
+						inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
+						metadata: metadataOf(nodeId),
+					},
+				],
 				payload,
 			},
 		});
@@ -1325,9 +1359,20 @@ describe('step execution (integration)', () => {
 			},
 		};
 
-		const { execution, steps } = await runWorkflow(executor, [{}], { graph: nestedGraph });
+		const triggerItems = [{ json: { n: 0 } }];
+		const { execution, steps } = await runWorkflow(executor, [triggerItems], {
+			graph: nestedGraph,
+		});
 
 		expect(execution.status).toBe('completed');
+		const agentB = { declaringNodeId: 'node-a', metadata: metadataOf('agent-b') };
+		expect(requests.map(({ node, inputs, action }) => [node.id, inputs, action])).toEqual([
+			['node-a', [triggerItems], undefined],
+			['agent-b', [triggerItems], agentB],
+			['tool', [triggerItems], { declaringNodeId: 'agent-b', metadata: metadataOf('tool') }],
+			['agent-b', [triggerItems], agentB],
+			['node-a', [triggerItems], undefined],
+		]);
 		expect(requests.map(({ node, continuation }) => [node.id, continuation])).toEqual([
 			['node-a', undefined],
 			['agent-b', undefined],
@@ -1340,8 +1385,8 @@ describe('step execution (integration)', () => {
 						actions: [
 							{
 								nodeId: 'tool',
-								inputs: { kind: 'raw', value: [] },
-								metadata: null,
+								inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
+								metadata: metadataOf('tool'),
 								outcome: { status: 'completed', outputs: [[{ json: { from: 'tool' } }]] },
 							},
 						],
@@ -1356,8 +1401,8 @@ describe('step execution (integration)', () => {
 						actions: [
 							{
 								nodeId: 'agent-b',
-								inputs: { kind: 'raw', value: [] },
-								metadata: null,
+								inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 },
+								metadata: metadataOf('agent-b'),
 								outcome: { status: 'completed', outputs: [[{ json: { from: 'agent-b' } }]] },
 							},
 						],
@@ -1500,8 +1545,12 @@ describe('step execution (integration)', () => {
 			'two actions',
 			{
 				actions: [
-					{ nodeId: 'tool-a', inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] }, metadata: 1 },
-					{ nodeId: 'tool-b', inputs: { kind: 'raw', value: [null] }, metadata: { id: 'b' } },
+					{ nodeId: 'tool-a', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 }, metadata: 1 },
+					{
+						nodeId: 'tool-b',
+						inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 },
+						metadata: { id: 'b' },
+					},
 				],
 				payload: { messages: ['hi'] },
 			},
@@ -1538,8 +1587,12 @@ describe('step execution (integration)', () => {
 	describe('the orchestrator handler of a recorded round', () => {
 		const twoActions: ActionsDeclaration = {
 			actions: [
-				{ nodeId: 'tool-a', inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] }, metadata: 1 },
-				{ nodeId: 'tool-b', inputs: { kind: 'raw', value: [null] }, metadata: { id: 'b' } },
+				{ nodeId: 'tool-a', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 }, metadata: 1 },
+				{
+					nodeId: 'tool-b',
+					inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 },
+					metadata: { id: 'b' },
+				},
 			],
 			payload: { messages: ['hi'] },
 		};

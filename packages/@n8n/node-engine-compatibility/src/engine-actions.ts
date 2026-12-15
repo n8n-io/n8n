@@ -5,12 +5,12 @@ import type {
 	Continuation,
 	JsonValue,
 } from '@n8n/engine';
-import type { EngineRequest, EngineResponse, INodeExecutionData, ITaskData } from 'n8n-workflow';
+import type { EngineRequest, EngineResponse, ITaskData } from 'n8n-workflow';
 import { jsonParse, jsonStringify, NodeConnectionTypes } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 
-import { UnknownActionTargetError } from './errors';
+import { UnknownActionItemError, UnknownActionTargetError } from './errors';
 import { isV1Action } from './guards';
 import { fromStepInputs } from './io';
 import type { SubNode, V1Action } from './types';
@@ -20,20 +20,21 @@ export function toActionsDeclaration(
 	request: EngineRequest<unknown>,
 	nodeName: string,
 	subNodes: SubNode[],
-	agentItems: INodeExecutionData[],
+	itemCount: number,
 ): ActionsDeclaration {
 	const actions = request.actions.map((action): ActionDeclaration => {
 		const target = findTool(subNodes, action.nodeName);
 		if (!target) throw new UnknownActionTargetError(nodeName, action.nodeName);
 
 		const itemIndex = isRecord(action.metadata) ? action.metadata.itemIndex : undefined;
-		const agentItem = agentItems[typeof itemIndex === 'number' ? itemIndex : 0];
-		// As in engine v1, the tool arguments win over the fields of the agent item.
-		const json = { ...agentItem?.json, ...action.input, toolCallId: action.id };
+		const index = typeof itemIndex === 'number' ? itemIndex : 0;
+		if (index >= itemCount) {
+			throw new UnknownActionItemError(nodeName, action.nodeName, index, itemCount);
+		}
 
 		return {
 			nodeId: target.id,
-			inputs: { kind: 'raw', value: [[toJsonValue({ json })]] },
+			inputs: { kind: 'inputItem', slot: 0, itemIndex: index },
 			metadata: toJsonValue(action),
 		};
 	});

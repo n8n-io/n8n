@@ -33,8 +33,12 @@ const graph: WorkflowGraph = {
 
 const round: RoundRecord = {
 	actions: [
-		{ nodeId: 'tool', inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] }, metadata: null },
-		{ nodeId: 'search', inputs: { kind: 'raw', value: [null] }, metadata: { id: 'b' } },
+		{ nodeId: 'tool', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 }, metadata: null },
+		{
+			nodeId: 'search',
+			inputs: { kind: 'inputItem', slot: 0, itemIndex: 1 },
+			metadata: { id: 'b' },
+		},
 	],
 	payload: { messages: ['hi'] },
 };
@@ -360,8 +364,11 @@ describe('RoundRecordedHandler', () => {
 	});
 
 	it.each([
-		['names no target node', { inputs: { kind: 'raw', value: [] } }],
-		['names an empty target node', { nodeId: '', inputs: { kind: 'raw', value: [] } }],
+		['names no target node', { inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 } }],
+		[
+			'names an empty target node',
+			{ nodeId: '', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 } },
+		],
 	])('throws, creating nothing, when an action %s', async (_, action) => {
 		const stepStore = makeStepStore(
 			{},
@@ -387,7 +394,10 @@ describe('RoundRecordedHandler', () => {
 			{
 				loadRound: vi.fn().mockResolvedValue({
 					...round,
-					actions: [round.actions[0], { nodeId: 'ghost', inputs: { kind: 'raw', value: [] } }],
+					actions: [
+						round.actions[0],
+						{ nodeId: 'ghost', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 } },
+					],
 				}),
 			},
 		);

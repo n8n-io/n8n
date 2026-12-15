@@ -277,11 +277,21 @@ export type ExecutorWaitDeclaration = Exclude<
  */
 export type ActionDeclaration = {
 	nodeId: string;
-	/**
-	 * The inputs of the spawned step. `raw`: the action carries them itself.
-	 * Future kinds might hold a reference to the inputs of the declaring step.
-	 */
-	inputs: { kind: 'raw'; value: StepSlots };
+	inputs: ActionInput;
+	metadata: JsonValue;
+};
+
+/**
+ * The input of a spawned step. `inputItem`: item `itemIndex` of input slot
+ * `slot` of the declaring step. The engine reads that item and its source when
+ * the spawned step runs, so the round stores no copy of it.
+ */
+export type ActionInput = { kind: 'inputItem'; slot: number; itemIndex: number };
+
+/** What a spawned step gets of the action it runs, besides its input. */
+export type SpawnedStepAction = {
+	/** The node of the step that declared the action. */
+	declaringNodeId: string;
 	metadata: JsonValue;
 };
 

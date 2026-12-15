@@ -95,6 +95,14 @@ export class UnknownActionTargetError extends UnexpectedError {
 	}
 }
 
+export class UnknownActionItemError extends UnexpectedError {
+	constructor(nodeName: string, targetName: string, itemIndex: number, itemCount: number) {
+		super(
+			`Node "${nodeName}" asked to run "${targetName}" for input item ${itemIndex}, but "${nodeName}" has ${itemCount} input items.`,
+		);
+	}
+}
+
 /** A wait that engine v2 cannot end yet. */
 export class UnsupportedWaitError extends UserError {
 	constructor(nodeName: string, waitsFor: 'a sub-execution' | 'an approval') {

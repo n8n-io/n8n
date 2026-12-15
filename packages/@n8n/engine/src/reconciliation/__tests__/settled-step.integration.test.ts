@@ -241,7 +241,9 @@ describe('settled step with no message (integration)', () => {
 		await stepStore.acknowledgeSettledStep(stepIds.trigger);
 		await stepStore.claimStep(stepIds['node-a']);
 		await stepStore.recordRound(stepIds['node-a'], 1, {
-			actions: [{ nodeId: 'tool', inputs: { kind: 'raw', value: [[]] }, metadata: null }],
+			actions: [
+				{ nodeId: 'tool', inputs: { kind: 'inputItem', slot: 0, itemIndex: 0 }, context: null },
+			],
 			payload: 'round 0',
 		});
 		const [spawned] = await stepStore.createSpawnedSteps({
