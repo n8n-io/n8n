@@ -4,14 +4,14 @@ import { configure, screen, waitFor, within } from '@testing-library/vue';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createComponentRenderer } from '@/__tests__/render';
-import AgentModelPicker from '../components/model-picker/AgentModelPicker.vue';
+import AgentModelPicker from '@/features/agents/components/model-picker/AgentModelPicker.vue';
 import {
 	filterModels,
 	getPresets,
 	toPickerModels,
 	type ModelPickerModel,
-} from '../components/model-picker/modelPicker.utils';
-import type { AgentModelOption, AgentModelsByProvider } from '../model-providers';
+} from '@/features/agents/components/model-picker/modelPicker.utils';
+import type { AgentModelOption, AgentModelsByProvider } from '@/features/agents/model-providers';
 import { AI_GATEWAY_MANAGED_TAG, type AgentCatalogModel } from '@n8n/api-types';
 
 configure({ testIdAttribute: 'data-testid' });
