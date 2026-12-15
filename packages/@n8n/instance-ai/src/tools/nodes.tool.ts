@@ -704,10 +704,15 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 				const restrictedMatches = restricted?.filter(({ name, displayName }) => {
 					if (nodeFilter && !nodeFilter(name)) return false;
 					const type = name.toLowerCase();
+					const shortType = type.slice(type.lastIndexOf('.') + 1);
+					const label = displayName.toLowerCase();
+					if (queries.has(label) || queries.has(type) || queries.has(shortType)) return true;
+
+					// Agent searches use the service name without the generated tool suffix.
 					return (
-						queries.has(displayName.toLowerCase()) ||
-						queries.has(type) ||
-						queries.has(type.slice(type.lastIndexOf('.') + 1))
+						input.scope === 'agent_tool' &&
+						(queries.has(label.replace(/ tool$/, '')) ||
+							queries.has(shortType.replace(/tool$/, '')))
 					);
 				});
 				const enriched = await enrichSearchResults(context, [...matchedByName.values()], nodeTypes);

@@ -322,6 +322,27 @@ describe('nodes tools', () => {
 			);
 		});
 
+		it.each(['Google Sheets', 'googleSheets'])(
+			'only reports the blocked tool for %s in agent tool searches',
+			async (query) => {
+				const context = createMockContext();
+				const blocked = {
+					name: 'n8n-nodes-base.googleSheetsTool',
+					displayName: 'Google Sheets Tool',
+					reason: 'Blocked by a project policy',
+				};
+				context.nodeService.listRestrictedNodes = async () => [blocked];
+				const tool = createSearchNodesTool(context);
+
+				expect(await executeTool(tool, { query, scope: 'agent_tool' })).toEqual({
+					results: [],
+					totalResults: 0,
+					restrictedMatches: [blocked],
+				});
+				expect(await executeTool(tool, { query })).not.toHaveProperty('restrictedMatches');
+			},
+		);
+
 		it('keeps restricted matches separate from usable results in a batch', async () => {
 			const context = createMockContext();
 			const blocked = {
