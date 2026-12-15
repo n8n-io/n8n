@@ -32,8 +32,8 @@
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="795" y="655">@n8n/permissions</tspan><tspan x="795" y="675">property:* scopes</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1045" y="655">@n8n/api-types</tspan><tspan x="1045" y="675">DTOs · shared registry parts</tspan></text>
 <text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="550" y="102.875">imports components</tspan></text>
-<rect x="140" y="198.875" width="160" height="36.5" fill="#ffffff" opacity="0.9"/>
-<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="220" y="211.875">HTTP: workflow PATCH</tspan><tspan x="220" y="228.125">Agent PUT / GET</tspan></text>
+<rect x="115" y="198.875" width="210" height="36.5" fill="#ffffff" opacity="0.9"/>
+<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="220" y="211.875">HTTP: workflow GET, PATCH</tspan><tspan x="220" y="228.125">Agent GET, PUT /:agentId/config</tspan></text>
 <rect x="834.92" y="207" width="170.16000000000003" height="20.25" fill="#ffffff" opacity="0.9"/>
 <text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="920" y="220">HTTP: /rest/properties</tspan></text>
 <text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="550" y="322.875">imports services</tspan></text>
