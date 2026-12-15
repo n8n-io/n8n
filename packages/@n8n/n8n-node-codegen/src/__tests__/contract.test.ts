@@ -22,6 +22,9 @@ const node = (rows: OperationRow[], defaultResource = 'workflow') =>
 const variantField = (name: string, values: string[]) =>
 	parameter(name, { location: 'body', required: true, variantOf: { property: 'type', values } });
 
+const optionalVariantField = (name: string, values: string[]) =>
+	parameter(name, { location: 'body', variantOf: { property: 'type', values } });
+
 const createDestination = (types: string[], parameters: ApiParameter[]) =>
 	row('createDestination', {
 		method: 'POST',
@@ -219,6 +222,34 @@ describe('findBreakingChanges', () => {
 			],
 		},
 		{
+			when: 'an optional field is no longer shown for an existing variant',
+			base: [
+				createDestination(
+					['webhook', 'sentry'],
+					[
+						url,
+						dsn,
+						optionalVariantField('method', ['webhook', 'sentry']),
+						optionalVariantField('timeout', ['webhook']),
+					],
+				),
+			],
+			current: [
+				createDestination(
+					['webhook', 'sentry'],
+					[
+						url,
+						dsn,
+						optionalVariantField('method', ['webhook']),
+						optionalVariantField('timeout', ['webhook']),
+					],
+				),
+			],
+			expected: [
+				'workflow / createDestination: the field "method" is no longer shown for type "sentry".',
+			],
+		},
+		{
 			when: 'default: true moves to another operation',
 			base: [asDefault(getWorkflow()), row('getWorkflows')],
 			current: [getWorkflow(), asDefault(row('getWorkflows'))],
@@ -306,6 +337,21 @@ describe('findBreakingChanges', () => {
 				createDestination(
 					['webhook', 'sentry', 'datadog'],
 					[variantField('url', ['webhook', 'datadog']), dsn],
+				),
+			],
+		},
+		{
+			when: 'an optional field becomes shown for an existing variant',
+			base: [
+				createDestination(
+					['webhook', 'sentry'],
+					[url, dsn, optionalVariantField('method', ['webhook'])],
+				),
+			],
+			current: [
+				createDestination(
+					['webhook', 'sentry'],
+					[url, dsn, optionalVariantField('method', ['webhook', 'sentry'])],
 				),
 			],
 		},
