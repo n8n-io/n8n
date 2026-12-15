@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { optionalSkillTelemetry } from './skill-telemetry.schema';
 
-import { Z } from '../zod-class';
+import { Z, type DtoParseParams } from '../zod-class';
 import { booleanFromString } from '../schemas/boolean-from-string';
 import type { ProjectIcon } from '../schemas/project.schema';
 
@@ -515,8 +515,8 @@ export class AcceptSkillSourceUpdatesDto extends Z.class(acceptSkillSourceUpdate
 	constructor(data: z.infer<typeof acceptSkillSourceUpdatesSchema>) {
 		super(acceptSkillSourceUpdatesSchema.parse(data));
 	}
-	static override safeParse(data: unknown) {
-		return acceptSkillSourceUpdatesSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return acceptSkillSourceUpdatesSchema.safeParse(data, params);
 	}
 	static override parse(data: unknown) {
 		return acceptSkillSourceUpdatesSchema.parse(data);

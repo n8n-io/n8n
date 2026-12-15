@@ -143,7 +143,7 @@ export class ControllerRegistry {
 					else if (['body', 'query'].includes(arg.type)) {
 						const paramType = argTypes[index] as ZodClass;
 						if (paramType && 'safeParse' in paramType) {
-							const output = parseRequestInput(paramType.schema, req[arg.type]);
+							const output = parseRequestInput(paramType, req[arg.type]);
 							if (output.success) args.push(output.data);
 							else {
 								return res.status(400).json(output.error.issues[0]);

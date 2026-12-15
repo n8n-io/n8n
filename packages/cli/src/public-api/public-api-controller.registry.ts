@@ -186,7 +186,7 @@ export class PublicApiControllerRegistry {
 					const isBodyArg = arg.type === 'body' && bodyArg;
 					const input = isBodyArg ? bodyArg.handler.readInput(req) : req[arg.type];
 
-					const output = parseRequestInput(arg.dto.schema, input);
+					const output = parseRequestInput(arg.dto, input);
 					if (output.success) {
 						args.push(output.data);
 					} else {

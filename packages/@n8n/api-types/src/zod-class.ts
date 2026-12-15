@@ -1,9 +1,12 @@
 import { z } from 'zod';
 
+/** Options for `safeParse`. The request registries use them to stop at the first issue. */
+export type DtoParseParams = z.core.ParseContext<z.core.$ZodIssue>;
+
 export interface ZodClass<T = unknown, Shape extends z.ZodRawShape = z.ZodRawShape> {
 	new (data: T): T;
 	schema: z.ZodObject<Shape, z.core.$strip | z.core.$strict>;
-	safeParse(data: unknown): z.ZodSafeParseResult<T>;
+	safeParse(data: unknown, params?: DtoParseParams): z.ZodSafeParseResult<T>;
 	parse(data: unknown): T;
 	extend<U extends z.ZodRawShape>(shape: U): ZodClass<T & z.infer<z.ZodObject<U>>, Shape & U>;
 }
@@ -11,7 +14,7 @@ export interface ZodClass<T = unknown, Shape extends z.ZodRawShape = z.ZodRawSha
 export interface ZodArrayClass<T, Item extends z.ZodType = z.ZodType> {
 	new (data: T): T;
 	schema: z.ZodArray<Item>;
-	safeParse(data: unknown): z.ZodSafeParseResult<T>;
+	safeParse(data: unknown, params?: DtoParseParams): z.ZodSafeParseResult<T>;
 	parse(data: unknown): T;
 }
 
@@ -53,8 +56,8 @@ export const Z = {
 				Object.assign(this, parsed);
 			}
 
-			static safeParse(data: unknown) {
-				return schema.safeParse(data);
+			static safeParse(data: unknown, params?: DtoParseParams) {
+				return schema.safeParse(data, params);
 			}
 
 			static parse(data: unknown): Output {
@@ -88,8 +91,8 @@ export const Z = {
 				return schema.parse(data);
 			}
 
-			static safeParse(data: unknown) {
-				return schema.safeParse(data);
+			static safeParse(data: unknown, params?: DtoParseParams) {
+				return schema.safeParse(data, params);
 			}
 
 			static parse(data: unknown): Output {
