@@ -118,14 +118,14 @@ function mountList(props: Record<string, unknown> = {}) {
 				N8nIcon: { template: '<span />' },
 				N8nText: { template: '<span><slot /></span>' },
 				N8nTooltip: { template: '<span><slot /><slot name="content" /></span>' },
-				N8nPopover: {
+				N8nHoverCard: {
 					props: ['open'],
 					emits: ['update:open'],
-					template:
-						'<span><span @click="$emit(\'update:open\', !open)"><slot name="trigger" /></span><slot v-if="open" name="content" :close="() => $emit(\'update:open\', false)" /></span>',
+					template: '<span><slot name="trigger" /><slot v-if="open" name="content" /></span>',
 				},
 			},
 		},
+		attachTo: document.body,
 	});
 }
 
@@ -423,7 +423,7 @@ describe('AgentTriggersList', () => {
 			expect(wrapper.findAll('[data-testid="agent-triggers-workflow"]')).toHaveLength(0);
 		});
 
-		it('lists the stacked workflows when the count is clicked, and opens one on click', async () => {
+		it('lists the stacked workflows as links when the count is clicked', async () => {
 			getAgentWorkflowCallersSpy.mockResolvedValue({
 				workflows: makeCallers(4),
 				inaccessibleCount: 0,
@@ -431,7 +431,7 @@ describe('AgentTriggersList', () => {
 			const wrapper = mountList();
 			await flushPromises();
 
-			const stack = wrapper.find('[data-testid="agent-triggers-workflow-stack"]');
+			const stack = wrapper.get('[data-testid="agent-triggers-workflow-stack"]');
 			await stack.trigger('click');
 			expect(stack.attributes('aria-expanded')).toBe('true');
 
@@ -442,10 +442,38 @@ describe('AgentTriggersList', () => {
 				'Workflow 3',
 				'Workflow 4',
 			]);
-			expect(rows[2].attributes('href')).toBe('/workflow/wf-3');
-			await rows[2].trigger('click');
+			expect(rows[2].get('a').attributes()).toMatchObject({
+				href: '/workflow/wf-3',
+				target: '_blank',
+				rel: 'noopener',
+			});
+		});
 
+		it('moves focus into the stacked list on Down, and opens the workflow on Enter', async () => {
+			getAgentWorkflowCallersSpy.mockResolvedValue({
+				workflows: makeCallers(4),
+				inaccessibleCount: 0,
+			});
+			const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
+			const wrapper = mountList();
+			await flushPromises();
+
+			const stack = wrapper.get('[data-testid="agent-triggers-workflow-stack"]');
+			(stack.element as HTMLElement).focus();
+			await stack.trigger('keydown', { key: 'ArrowDown' });
+			await flushPromises();
+
+			const listbox = wrapper.get('[role="listbox"]');
+			expect(listbox.element.contains(document.activeElement)).toBe(true);
+
+			await listbox.trigger('keydown', { key: 'ArrowDown' });
+			await listbox.trigger('keydown', { key: 'Enter' });
+			await flushPromises();
+
+			expect(openSpy).toHaveBeenCalledWith('/workflow/wf-1', '_blank', 'noopener');
 			expect(stack.attributes('aria-expanded')).toBe('false');
+			expect(document.activeElement).toBe(stack.element);
+			openSpy.mockRestore();
 		});
 
 		it('shows the load error', async () => {

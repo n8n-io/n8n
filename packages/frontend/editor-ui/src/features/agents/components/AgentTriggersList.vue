@@ -5,9 +5,17 @@ import {
 	type AgentConfigValidationIssue,
 	type AgentJsonTaskConfig,
 } from '@n8n/api-types';
-import { N8nButton, N8nIcon, N8nPopover, N8nSwitch, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nHoverCard,
+	N8nIcon,
+	N8nListbox,
+	N8nListboxItem,
+	N8nSwitch,
+	N8nText,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref, useTemplateRef } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import AgentChatChip from './AgentChatChip.vue';
@@ -107,6 +115,64 @@ const {
 const WORKFLOW_CALLERS_STACK_THRESHOLD = 3;
 
 const isWorkflowCallersListOpen = ref(false);
+const isWorkflowCallersListFocused = ref(false);
+const workflowCallersTrigger = useTemplateRef<HTMLButtonElement>('workflowCallersTrigger');
+const workflowCallersList = useTemplateRef<HTMLElement>('workflowCallersList');
+
+/**
+ * The hover card closes when the trigger loses focus or the pointer leaves.
+ * Keep it open while focus is in the list, so keyboard users can move through it.
+ */
+function onWorkflowCallersListOpenChange(open: boolean) {
+	if (!open && isWorkflowCallersListFocused.value) return;
+	isWorkflowCallersListOpen.value = open;
+}
+
+/** Up and Down on the trigger move focus into the list, at the first or the last workflow. */
+async function focusWorkflowCallersList(edge: 'first' | 'last') {
+	isWorkflowCallersListOpen.value = true;
+	await nextTick();
+	const listbox = workflowCallersList.value?.querySelector<HTMLElement>('[role="listbox"]');
+	if (!listbox) return;
+	listbox.focus();
+	if (edge === 'last') {
+		listbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+	}
+}
+
+function onWorkflowCallersListFocusOut(event: FocusEvent) {
+	const next = event.relatedTarget;
+	if (next instanceof Node && workflowCallersList.value?.contains(next)) return;
+	isWorkflowCallersListFocused.value = false;
+	isWorkflowCallersListOpen.value = false;
+}
+
+/** Closes the list. Focus goes back to the trigger when it was in the list. */
+function closeWorkflowCallersList() {
+	const hadFocus = isWorkflowCallersListFocused.value;
+	isWorkflowCallersListFocused.value = false;
+	isWorkflowCallersListOpen.value = false;
+	if (hadFocus) workflowCallersTrigger.value?.focus();
+}
+
+/**
+ * A click on the link opens the workflow natively. Enter, Space and clicks
+ * outside the link open it here. The list keeps no selected value.
+ */
+function onWorkflowCallerSelect(event: Event, workflowCaller: AgentCallerWorkflow) {
+	event.preventDefault();
+	const detail: unknown = event instanceof CustomEvent ? event.detail : undefined;
+	const original =
+		detail && typeof detail === 'object' && 'originalEvent' in detail
+			? detail.originalEvent
+			: undefined;
+	const onLink =
+		original instanceof Event &&
+		original.target instanceof Element &&
+		original.target.closest('a') !== null;
+	if (!onLink) window.open(workflowCallerHref(workflowCaller), '_blank', 'noopener');
+	closeWorkflowCallersList();
+}
 
 const stackWorkflowCallers = computed(
 	() => workflowCallers.value.length > WORKFLOW_CALLERS_STACK_THRESHOLD,
@@ -324,21 +390,29 @@ defineExpose({ reloadTasks });
 						<N8nText :class="$style.stackLabel" size="medium" bold color="text-dark">
 							{{ i18n.baseText('agents.builder.triggers.workflow.from') }}
 						</N8nText>
-						<N8nPopover
-							v-model:open="isWorkflowCallersListOpen"
+						<N8nHoverCard
+							:open="isWorkflowCallersListOpen"
+							:open-delay="200"
+							:close-delay="100"
 							side="bottom"
 							align="start"
+							max-width="48rem"
 							max-height="15rem"
 							enable-scrolling
+							@update:open="onWorkflowCallersListOpenChange"
 						>
 							<template #trigger>
 								<!-- Raw button: an inline text trigger in the row title does not fit N8nButton sizing -->
 								<button
+									ref="workflowCallersTrigger"
 									type="button"
 									:class="$style.stackTrigger"
-									aria-haspopup="true"
+									aria-haspopup="listbox"
 									:aria-expanded="isWorkflowCallersListOpen"
 									data-testid="agent-triggers-workflow-stack"
+									@click="isWorkflowCallersListOpen = true"
+									@keydown.down.prevent="focusWorkflowCallersList('first')"
+									@keydown.up.prevent="focusWorkflowCallersList('last')"
 								>
 									<N8nText size="medium" bold color="text-dark">
 										{{
@@ -350,26 +424,44 @@ defineExpose({ reloadTasks });
 									</N8nText>
 								</button>
 							</template>
-							<template #content="{ close }">
-								<ul :class="$style.stackList" data-testid="agent-triggers-workflow-stack-list">
-									<li
-										v-for="workflowCaller in workflowCallers"
-										:key="workflowCaller.workflowId"
-										:class="$style.workflowRow"
-									>
-										<AgentTriggerListItem
-											icon="workflow"
-											:title="workflowCaller.workflowName"
-											:class="{ [$style.deactivated]: !workflowCaller.published }"
+							<template #content>
+								<div
+									ref="workflowCallersList"
+									:class="$style.stackList"
+									data-testid="agent-triggers-workflow-stack-list"
+									@focusin="isWorkflowCallersListFocused = true"
+									@focusout="onWorkflowCallersListFocusOut"
+									@keydown.esc="closeWorkflowCallersList"
+								>
+									<N8nListbox :label="i18n.baseText('agents.builder.triggers.workflow.from')">
+										<N8nListboxItem
+											v-for="workflowCaller in workflowCallers"
+											:key="workflowCaller.workflowId"
+											:value="workflowCaller.workflowId"
+											:class="[
+												$style.workflowRow,
+												{ [$style.deactivated]: !workflowCaller.published },
+											]"
 											:aria-description="workflowCallerDescription(workflowCaller)"
-											as="a"
-											:href="workflowCallerHref(workflowCaller)"
-											target="_blank"
-											rel="noopener"
 											data-testid="agent-triggers-workflow"
-											@click="close()"
+											@select="onWorkflowCallerSelect($event, workflowCaller)"
 										>
-											<template #end>
+											<template #leading>
+												<N8nIcon icon="workflow" :size="16" />
+											</template>
+											<!-- A real link, so pointer users can Cmd/Ctrl-click or middle-click. Keyboard opens it through select. -->
+											<a
+												:href="workflowCallerHref(workflowCaller)"
+												target="_blank"
+												rel="noopener"
+												tabindex="-1"
+												:class="$style.workflowLink"
+											>
+												<N8nText size="medium" bold color="text-dark">
+													{{ workflowCaller.workflowName }}
+												</N8nText>
+											</a>
+											<template #trailing>
 												<N8nIcon
 													icon="square-arrow-out-up-right"
 													:size="14"
@@ -377,11 +469,11 @@ defineExpose({ reloadTasks });
 													aria-hidden="true"
 												/>
 											</template>
-										</AgentTriggerListItem>
-									</li>
-								</ul>
+										</N8nListboxItem>
+									</N8nListbox>
+								</div>
 							</template>
-						</N8nPopover>
+						</N8nHoverCard>
 					</template>
 				</AgentTriggerListItem>
 			</li>
@@ -554,11 +646,19 @@ defineExpose({ reloadTasks });
 }
 
 .stackList {
-	list-style: none;
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--5xs);
 	padding: var(--spacing--4xs);
+
+	--n8n-listbox--gap: var(--spacing--5xs);
+
+	.deactivated {
+		opacity: 0.5;
+	}
+}
+
+.workflowLink {
+	min-width: 0;
+	color: inherit;
+	text-decoration: none;
 }
 
 /** Shows that the row opens in a new tab. Hidden until hover or keyboard focus. */
@@ -571,7 +671,8 @@ defineExpose({ reloadTasks });
 	opacity: 0;
 
 	.workflowRow:hover &,
-	.workflowRow:focus-within & {
+	.workflowRow:focus-within &,
+	.workflowRow[data-highlighted] & {
 		opacity: 1;
 	}
 }
