@@ -155,26 +155,46 @@ function isStillOn(requestProjectId: string) {
 	return projectId.value === requestProjectId;
 }
 
+/**
+ * Asks the admin to confirm the delete of the policy that the page holds. A save can end while
+ * the question is open. The admin then confirms again with the saved rule count. Returns `null`
+ * when the admin cancels or the policy is not loaded any more.
+ */
+async function confirmDeleteOf(projectName: string) {
+	let read = loadedPolicy.value;
+	while (read) {
+		const answer = await message.confirm(
+			i18n.baseText('typeAvailabilityPolicies.projectPolicy.delete.confirm.message', {
+				adjustToNumber: read.node.rules.length + read.credential.rules.length,
+				interpolate: { name: projectName },
+			}),
+			i18n.baseText('typeAvailabilityPolicies.projectPolicy.delete.confirm.title', {
+				interpolate: { name: projectName },
+			}),
+			{
+				confirmButtonText: i18n.baseText('typeAvailabilityPolicies.projectPolicy.delete.action'),
+				cancelButtonText: i18n.baseText('generic.cancel'),
+				type: 'warning',
+			},
+		);
+		if (answer !== 'confirm') return null;
+
+		const latest = loadedPolicy.value;
+		const unchanged =
+			latest?.node.version === read.node.version &&
+			latest.credential.version === read.credential.version;
+		if (unchanged) return read;
+		read = latest;
+	}
+	return null;
+}
+
 async function onDeletePolicy() {
 	const current = project.value;
-	const read = loadedPolicy.value;
-	if (!current || !read) return;
+	if (!current) return;
 
-	const answer = await message.confirm(
-		i18n.baseText('typeAvailabilityPolicies.projectPolicy.delete.confirm.message', {
-			adjustToNumber: read.node.rules.length + read.credential.rules.length,
-			interpolate: { name: current.name },
-		}),
-		i18n.baseText('typeAvailabilityPolicies.projectPolicy.delete.confirm.title', {
-			interpolate: { name: current.name },
-		}),
-		{
-			confirmButtonText: i18n.baseText('typeAvailabilityPolicies.projectPolicy.delete.action'),
-			cancelButtonText: i18n.baseText('generic.cancel'),
-			type: 'warning',
-		},
-	);
-	if (answer !== 'confirm') return;
+	const read = await confirmDeleteOf(current.name);
+	if (!read) return;
 
 	deleting.value = true;
 	try {

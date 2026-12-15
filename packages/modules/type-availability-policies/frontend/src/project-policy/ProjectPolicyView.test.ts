@@ -768,6 +768,43 @@ describe('ProjectPolicyView', () => {
 
 			await waitFor(() => expect(item).not.toHaveAttribute('data-disabled'));
 		});
+
+		it('asks again with the saved count when a save ends while the confirmation is open', async () => {
+			servePolicies(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 3));
+			savesAs(NODE_SAVED);
+			const view = renderWithScopes();
+			await view.findByText('Slack');
+			const firstAnswer = createDeferredPromise<'confirm'>();
+			mocks.confirm.mockReturnValueOnce(firstAnswer.promise).mockResolvedValue('confirm');
+			const item = await openDeleteItem(view);
+			await waitFor(() => expect(item).not.toHaveAttribute('data-disabled'));
+			await userEvent.click(item);
+			await waitFor(() => expect(mocks.confirm).toHaveBeenCalledTimes(1));
+
+			await restrictSlack(view);
+			await waitFor(() => expect(setByOf(view.getByTestId, SLACK)).toBe('This project'));
+			firstAnswer.resolve('confirm');
+
+			await waitFor(() => expect(mocks.push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW }));
+			expect(mocks.confirm).toHaveBeenCalledTimes(2);
+			expect(mocks.confirm).toHaveBeenNthCalledWith(
+				1,
+				"Security Engineering follows the instance policy again: its 3 rules are removed. This can't be undone.",
+				expect.any(String),
+				expect.any(Object),
+			);
+			expect(mocks.confirm).toHaveBeenNthCalledWith(
+				2,
+				"Security Engineering follows the instance policy again: its 4 rules are removed. This can't be undone.",
+				expect.any(String),
+				expect.any(Object),
+			);
+			expect(mocks.deleteProjectPolicy).toHaveBeenCalledTimes(1);
+			expect(mocks.deleteProjectPolicy).toHaveBeenCalledWith(expect.anything(), 'security', {
+				nodeTypesVersion: 2,
+				credentialTypesVersion: 1,
+			});
+		});
 	});
 
 	it('cancels the open review and each review that still loads when the admin leaves', async () => {
