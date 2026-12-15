@@ -300,6 +300,7 @@ export abstract class ICredentialsHelper {
 		requestOptions: IHttpRequestOptions | IRequestOptionsSimplified,
 		workflow?: Workflow,
 		node?: INode,
+		authenticateContext?: ICredentialAuthenticateContext,
 	): Promise<IHttpRequestOptions>;
 
 	abstract preAuthentication(
@@ -362,10 +363,26 @@ export interface IAuthenticateGeneric extends IAuthenticateBase {
 	properties: IRequestOptionsSimplifiedAuth;
 }
 
+/**
+ * Passed to a function `authenticate` when a node sends a request. Runtime credentials
+ * are only reachable here and in node code, never from expressions.
+ */
+export interface ICredentialAuthenticateContext {
+	workflowId: string | undefined;
+	nodeId: string;
+	nodeType: string;
+	executionId: string | undefined;
+	parentExecutionId: string | undefined;
+	getRuntimeCredential(alias: string): Promise<IDataObject[string] | undefined>;
+	setRuntimeCredential(alias: string, value: IDataObject[string]): Promise<void>;
+	httpRequest(requestOptions: IHttpRequestOptions): Promise<unknown>;
+}
+
 export type IAuthenticate =
 	| ((
 			credentials: ICredentialDataDecryptedObject,
 			requestOptions: IHttpRequestOptions,
+			context?: ICredentialAuthenticateContext,
 	  ) => Promise<IHttpRequestOptions>)
 	| IAuthenticateGeneric;
 
@@ -1410,6 +1427,7 @@ export type IExecuteFunctions = ExecuteFunctions.GetNodeParameterFn &
 		getNodeInputs(): INodeInputConfiguration[];
 		getNodeOutputs(): INodeOutputConfiguration[];
 		getRuntimeCredential(alias: string): Promise<IDataObject[string] | undefined>;
+		setRuntimeCredential(alias: string, value: IDataObject[string]): Promise<void>;
 		/**
 		 * Pauses the execution until `waitTill`.
 		 *
@@ -1486,6 +1504,7 @@ export interface IExecuteSingleFunctions extends BaseExecutionFunctions {
 		options?: IGetNodeParameterOptions,
 	): NodeParameterValueType | object;
 	getRuntimeCredential(alias: string): Promise<IDataObject[string] | undefined>;
+	setRuntimeCredential(alias: string, value: IDataObject[string]): Promise<void>;
 
 	helpers: RequestHelperFunctions &
 		BaseHelperFunctions &
@@ -4018,6 +4037,11 @@ export interface IWorkflowExecuteAdditionalData {
 		runExecutionData: IRunExecutionData,
 		alias: string,
 	): Promise<IDataObject[string] | undefined>;
+	setRuntimeCredential(
+		runExecutionData: IRunExecutionData,
+		alias: string,
+		value: IDataObject[string],
+	): Promise<void>;
 	/**
 	 * Backing implementations for the trigger identity pipeline exposed to nodes on
 	 * `IWebhookFunctions` (see the docs there). Optional here because they are only

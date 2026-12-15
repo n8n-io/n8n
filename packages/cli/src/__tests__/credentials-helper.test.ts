@@ -12,6 +12,7 @@ import { SalesforceJwtApi } from 'n8n-nodes-base/credentials/SalesforceJwtApi.cr
 import { WekanApi } from 'n8n-nodes-base/credentials/WekanApi.credentials';
 import type {
 	IAuthenticateGeneric,
+	ICredentialAuthenticateContext,
 	ICredentialDataDecryptedObject,
 	ICredentialsExpressionResolveValues,
 	ICredentialType,
@@ -1282,6 +1283,38 @@ describe('CredentialsHelper', () => {
 				expect(result).toEqual(testData.output);
 			});
 		}
+
+		test('passes the authenticate context to a function authenticate', async () => {
+			const authenticate = vi.fn(
+				async (_credentials: ICredentialDataDecryptedObject, options: IHttpRequestOptions) =>
+					options,
+			);
+			const credentialType = new (class ContextApi implements ICredentialType {
+				name = 'contextApi';
+
+				displayName = 'Context API';
+
+				properties: INodeProperties[] = [];
+
+				authenticate = authenticate;
+			})();
+			mockNodesAndCredentials.getCredential.calledWith(credentialType.name).mockReturnValue({
+				type: credentialType,
+				sourcePath: '',
+			});
+			const context = mock<ICredentialAuthenticateContext>({ nodeId: 'node-1' });
+
+			await credentialsHelper.authenticate(
+				{},
+				credentialType.name,
+				deepCopy(incomingRequestOptions),
+				workflow,
+				node,
+				context,
+			);
+
+			expect(authenticate).toHaveBeenCalledWith({}, incomingRequestOptions, context);
+		});
 	});
 
 	describe('updateCredentialsOauthTokenData', () => {

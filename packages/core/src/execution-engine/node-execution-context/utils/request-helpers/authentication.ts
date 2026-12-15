@@ -6,6 +6,7 @@ import { Container } from '@n8n/di';
 import type {
 	IAdditionalCredentialOptions,
 	IAllExecuteFunctions,
+	ICredentialAuthenticateContext,
 	ICredentialDataDecryptedObject,
 	IHttpRequestOptions,
 	INode,
@@ -18,6 +19,7 @@ import {
 	hasPolicyRefusalMarker,
 	NodeApiError,
 	NodeOperationError,
+	UserError,
 } from 'n8n-workflow';
 
 import {
@@ -26,6 +28,7 @@ import {
 	resolveEvalMockRequestUrl,
 } from '@/execution-engine/eval-mock-helpers';
 
+import { getManagedCredentialType } from '../managed-credential';
 import { proxyRequestToAxios } from './legacy-request-adapter';
 import {
 	hasSingleUseBody,
@@ -55,6 +58,41 @@ function shouldRetryAfterPreAuthentication(
 	}
 	if (status === 401 || options?.skipPreAuthenticationRetryWhileTokenIsFresh !== true) return true;
 	return !isTokenExpiryInFuture(credentials.n8n_expires_at);
+}
+
+/**
+ * Only the managed credential type gets the context. Any other credential with its own
+ * `authenticate` function could otherwise read the caller's runtime credentials.
+ */
+export function buildAuthenticateContext(
+	executeFunctions: IAllExecuteFunctions,
+	credentialsType: string,
+	workflow: Workflow,
+	node: INode,
+): ICredentialAuthenticateContext | undefined {
+	const managedType = getManagedCredentialType();
+	if (!managedType || credentialsType !== managedType) return undefined;
+
+	const runtimeCredentials =
+		'getRuntimeCredential' in executeFunctions && 'setRuntimeCredential' in executeFunctions
+			? executeFunctions
+			: undefined;
+
+	return {
+		workflowId: workflow.id,
+		nodeId: node.id,
+		nodeType: node.type,
+		executionId: executeFunctions.getExecutionId(),
+		parentExecutionId: executeFunctions.getExecutionContext()?.parentExecutionId,
+		getRuntimeCredential: async (alias) => await runtimeCredentials?.getRuntimeCredential(alias),
+		setRuntimeCredential: async (alias, value) => {
+			if (!runtimeCredentials) {
+				throw new UserError(`Node "${node.name}" cannot store runtime credentials`);
+			}
+			await runtimeCredentials.setRuntimeCredential(alias, value);
+		},
+		httpRequest: async (options) => await executeFunctions.helpers.httpRequest(options),
+	};
 }
 
 export async function httpRequestWithAuthentication(
@@ -142,6 +180,7 @@ export async function httpRequestWithAuthentication(
 			requestOptions,
 			workflow,
 			node,
+			buildAuthenticateContext(this, credentialsType, workflow, node),
 		);
 		requestSent = true;
 		return await Container.get(OutboundHttp).requests().request(requestOptions);
@@ -192,6 +231,7 @@ export async function httpRequestWithAuthentication(
 					requestOptions,
 					workflow,
 					node,
+					buildAuthenticateContext(this, credentialsType, workflow, node),
 				);
 				return await Container.get(OutboundHttp).requests().request(requestOptions);
 			} catch (error) {
@@ -289,6 +329,7 @@ export async function requestWithAuthentication(
 			requestOptions as IHttpRequestOptions,
 			workflow,
 			node,
+			buildAuthenticateContext(this, credentialsType, workflow, node),
 		);
 		requestSent = true;
 		// oxlint-disable-next-line typescript/no-deprecated
@@ -321,6 +362,7 @@ export async function requestWithAuthentication(
 						requestOptions as IHttpRequestOptions,
 						workflow,
 						node,
+						buildAuthenticateContext(this, credentialsType, workflow, node),
 					);
 					// oxlint-disable-next-line typescript/no-deprecated
 					return await proxyRequestToAxios(workflow, additionalData, node, requestOptions);

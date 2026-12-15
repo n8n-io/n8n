@@ -123,6 +123,7 @@ export class EngineAdditionalDataBuilder {
 			listAgents: unimplemented('Agents (listAgents)'),
 			getRunExecutionData: unimplemented('Reading another execution (getRunExecutionData)'),
 			getRuntimeCredential: unimplemented('Runtime credentials (getRuntimeCredential)'),
+			setRuntimeCredential: unimplemented('Runtime credentials (setRuntimeCredential)'),
 			setExecutionStatus: () => {
 				throw new UnimplementedError(
 					'Setting the execution status from a node (setExecutionStatus) is not supported on Engine v2 yet',
