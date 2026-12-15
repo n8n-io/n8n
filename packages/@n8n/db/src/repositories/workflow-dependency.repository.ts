@@ -14,7 +14,12 @@ import { MESSAGE_AN_AGENT_NODE_TYPE, MESSAGE_AN_AGENT_TOOL_NODE_TYPE } from 'n8n
 import { BaseRepository } from './base-repository';
 import { SharedWorkflowRepository } from './shared-workflow.repository';
 import type { User } from '../entities';
-import { WorkflowDependency, WorkflowEntity, WORKFLOW_DEPENDENCY_INDEX_VERSION } from '../entities';
+import {
+	SharedWorkflow,
+	WorkflowDependency,
+	WorkflowEntity,
+	WORKFLOW_DEPENDENCY_INDEX_VERSION,
+} from '../entities';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 
 /**
@@ -100,17 +105,25 @@ export class WorkflowDependencyRepository {
 
 	/**
 	 * Every non-archived workflow with a Message an Agent node that calls the agent,
-	 * one entry per workflow. Not filtered by project or access: the caller checks access.
+	 * one entry per workflow. Only workflows that the agent's project owns can run the agent,
+	 * so other workflows are skipped. Not filtered by access: the caller checks access.
 	 * `published` is true when the published version of the workflow calls the agent.
 	 */
 	async findWorkflowsCallingAgent(
 		agentId: string,
+		projectId: string,
 		ctx: OperationContext,
 	): Promise<Array<{ workflowId: string; workflowName: string; published: boolean }>> {
 		const rows = await this.table
 			.managerFor(ctx)
 			.createQueryBuilder(WorkflowDependency, 'dependency')
 			.innerJoin(WorkflowEntity, 'workflow', 'workflow.id = dependency.workflowId')
+			.innerJoin(
+				SharedWorkflow,
+				'shared',
+				'shared.workflowId = dependency.workflowId AND shared.role = :ownerRole AND shared.projectId = :projectId',
+				{ ownerRole: 'workflow:owner', projectId },
+			)
 			.select('dependency.workflowId', 'workflowId')
 			.addSelect('workflow.name', 'workflowName')
 			.addSelect('dependency.publishedVersionId', 'publishedVersionId')

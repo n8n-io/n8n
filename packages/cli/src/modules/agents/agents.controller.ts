@@ -156,7 +156,7 @@ export class AgentsController {
 		return await this.agentResponseMapper.toAgentDto(agent, req.params.projectId, req.user);
 	}
 
-	/** Workflows that call this agent and that the user can read. `projectId` scopes the agent, not the callers. */
+	/** Workflows of the agent's project that call this agent and that the user can read. */
 	@Get('/:agentId/workflows')
 	@ProjectScope('agent:read')
 	async listCallerWorkflows(
@@ -170,7 +170,11 @@ export class AgentsController {
 			throw new NotFoundError(`Agent "${agentId}" not found`);
 		}
 
-		return await this.workflowDependencyQueryService.getWorkflowsCallingAgent(req.user, agentId);
+		return await this.workflowDependencyQueryService.getWorkflowsCallingAgent(
+			req.user,
+			agentId,
+			req.params.projectId,
+		);
 	}
 
 	/** Capability metadata for the canvas node card (model + chip labels). */

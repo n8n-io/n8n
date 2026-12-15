@@ -53,7 +53,7 @@ describe('WorkflowDependencyQueryService', () => {
 			]);
 			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['wf-2']));
 
-			const result = await service.getWorkflowsCallingAgent(user, 'agent-1');
+			const result = await service.getWorkflowsCallingAgent(user, 'agent-1', 'project-1');
 
 			expect(result).toEqual({
 				workflows: [{ workflowId: 'wf-2', workflowName: 'Weekly digest', published: false }],
@@ -70,7 +70,7 @@ describe('WorkflowDependencyQueryService', () => {
 			]);
 			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
 
-			const result = await service.getWorkflowsCallingAgent(user, 'agent-1');
+			const result = await service.getWorkflowsCallingAgent(user, 'agent-1', 'project-1');
 
 			expect(result).toEqual({ workflows: [], inaccessibleCount: 4 });
 		});

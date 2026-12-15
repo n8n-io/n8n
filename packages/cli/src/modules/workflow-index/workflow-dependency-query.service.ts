@@ -632,14 +632,19 @@ export class WorkflowDependencyQueryService {
 	}
 
 	/**
-	 * Workflows that call the agent through a Message an Agent node, limited to the
-	 * workflows the user can read.
+	 * Workflows of the agent's project that call the agent through a Message an Agent
+	 * node, limited to the workflows the user can read.
 	 */
 	async getWorkflowsCallingAgent(
 		user: User,
 		agentId: string,
+		projectId: string,
 	): Promise<AgentCallerWorkflowsResponse> {
-		const callers = await this.dependencyRepository.findWorkflowsCallingAgent(agentId, {});
+		const callers = await this.dependencyRepository.findWorkflowsCallingAgent(
+			agentId,
+			projectId,
+			{},
+		);
 		const accessible = new Set(
 			await this.filterByAccess(
 				callers.map((caller) => caller.workflowId),

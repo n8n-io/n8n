@@ -415,6 +415,12 @@ describe('WorkflowDependencyRepository', () => {
 	});
 
 	describe('findWorkflowsCallingAgent()', () => {
+		let project: Project;
+
+		beforeEach(async () => {
+			project = await createTeamProject();
+		});
+
 		const messageAnAgentRow = (agentId?: string, nodeType = 'n8n-nodes-base.messageAnAgent') => ({
 			dependencyType: 'nodeType',
 			dependencyKey: nodeType,
@@ -440,29 +446,37 @@ describe('WorkflowDependencyRepository', () => {
 		};
 
 		it('should return each calling workflow once, sorted by name', async () => {
-			const published = await createActiveWorkflow({ name: 'Bravo', nodes: [] });
-			const draftOnly = await createWorkflow({ name: 'Alpha', versionId: 'v1', nodes: [] });
+			const published = await createActiveWorkflow({ name: 'Bravo', nodes: [] }, project);
+			const draftOnly = await createWorkflow(
+				{ name: 'Alpha', versionId: 'v1', nodes: [] },
+				project,
+			);
 			await addAgentCalls(published.id, null, ['agent-1', 'agent-1']);
 			await addAgentCalls(published.id, published.versionId, ['agent-1']);
 			await addAgentCalls(draftOnly.id, null, ['agent-1']);
 
-			expect(await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', {})).toEqual([
+			expect(
+				await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', project.id, {}),
+			).toEqual([
 				{ workflowId: draftOnly.id, workflowName: 'Alpha', published: false },
 				{ workflowId: published.id, workflowName: 'Bravo', published: true },
 			]);
 		});
 
 		it('should ignore published rows of a version that is not the current published version', async () => {
-			const workflow = await createActiveWorkflow({ name: 'Stale', nodes: [] });
+			const workflow = await createActiveWorkflow({ name: 'Stale', nodes: [] }, project);
 			await addAgentCalls(workflow.id, 'old-version', ['agent-1']);
 
-			expect(await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', {})).toEqual(
-				[],
-			);
+			expect(
+				await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', project.id, {}),
+			).toEqual([]);
 		});
 
 		it('should find calls from the Message an Agent tool node', async () => {
-			const workflow = await createWorkflow({ name: 'Tool caller', versionId: 'v1', nodes: [] });
+			const workflow = await createWorkflow(
+				{ name: 'Tool caller', versionId: 'v1', nodes: [] },
+				project,
+			);
 			const dependencies = new WorkflowDependencies(workflow.id, 1);
 			dependencies.add(messageAnAgentRow('agent-1', 'n8n-nodes-base.messageAnAgentTool'));
 			await workflowDependencyRepository.updateDependenciesForWorkflow(
@@ -471,22 +485,35 @@ describe('WorkflowDependencyRepository', () => {
 				{},
 			);
 
-			expect(await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', {})).toEqual([
-				{ workflowId: workflow.id, workflowName: 'Tool caller', published: false },
-			]);
+			expect(
+				await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', project.id, {}),
+			).toEqual([{ workflowId: workflow.id, workflowName: 'Tool caller', published: false }]);
+		});
+
+		it('should skip workflows that another project owns', async () => {
+			const otherProject = await createTeamProject();
+			const workflow = await createWorkflow({ versionId: 'v1', nodes: [] }, otherProject);
+			await addAgentCalls(workflow.id, null, ['agent-1']);
+
+			expect(
+				await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', project.id, {}),
+			).toEqual([]);
 		});
 
 		it('should skip archived workflows', async () => {
-			const archived = await createWorkflow({ versionId: 'v1', nodes: [], isArchived: true });
+			const archived = await createWorkflow(
+				{ versionId: 'v1', nodes: [], isArchived: true },
+				project,
+			);
 			await addAgentCalls(archived.id, null, ['agent-1']);
 
-			expect(await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', {})).toEqual(
-				[],
-			);
+			expect(
+				await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', project.id, {}),
+			).toEqual([]);
 		});
 
 		it('should skip other agents, rows without an agent and other node types', async () => {
-			const workflow = await createWorkflow({ versionId: 'v1', nodes: [] });
+			const workflow = await createWorkflow({ versionId: 'v1', nodes: [] }, project);
 			const dependencies = new WorkflowDependencies(workflow.id, 1);
 			dependencies.add(messageAnAgentRow('agent-2'));
 			dependencies.add(messageAnAgentRow());
@@ -506,9 +533,9 @@ describe('WorkflowDependencyRepository', () => {
 				{},
 			);
 
-			expect(await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', {})).toEqual(
-				[],
-			);
+			expect(
+				await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', project.id, {}),
+			).toEqual([]);
 		});
 	});
 
