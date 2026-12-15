@@ -117,13 +117,7 @@ export class AzureBlobService {
 					abortSignal: abortController.signal,
 				});
 
-				const body = response.readableStreamBody;
-				if (!body) throw new UnexpectedError('Received empty response body');
-				if (!(body instanceof Readable)) {
-					throw new UnexpectedError('Expected stream but received different type', {
-						extra: { bodyType: typeof body },
-					});
-				}
+				const body = this.toReadable(response.readableStreamBody);
 
 				const wrapper = new PassThrough();
 				let bodyFullyConsumed = false;
@@ -161,11 +155,7 @@ export class AzureBlobService {
 						abortSignal,
 						onProgress,
 					});
-					const body = response.readableStreamBody;
-					if (!(body instanceof Readable)) {
-						throw new UnexpectedError('Received empty response body');
-					}
-					return await streamToBuffer(body);
+					return await streamToBuffer(this.toReadable(response.readableStreamBody));
 				},
 			);
 		} catch (e) {
@@ -235,6 +225,16 @@ export class AzureBlobService {
 		} finally {
 			clearTimeout(timer);
 		}
+	}
+
+	private toReadable(body: NodeJS.ReadableStream | undefined): Readable {
+		if (!body) throw new UnexpectedError('Received empty response body');
+		if (!(body instanceof Readable)) {
+			throw new UnexpectedError('Expected stream but received different type', {
+				extra: { bodyType: typeof body },
+			});
+		}
+		return body;
 	}
 
 	private handleError(e: unknown): never {

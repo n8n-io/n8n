@@ -218,6 +218,15 @@ describe('AzureBlobService', () => {
 			);
 		});
 
+		it('should fail in buffer mode when the response body is not a stream', async () => {
+			mockBlockBlobClient.download.mockResolvedValue({ readableStreamBody: 'not a stream' });
+
+			await expect(service.get('blob-name', { mode: 'buffer' })).rejects.toMatchObject({
+				message: 'Expected stream but received different type',
+				extra: { bodyType: 'string' },
+			});
+		});
+
 		it('should return a readable stream in stream mode', async () => {
 			mockBlockBlobClient.download.mockResolvedValue({
 				readableStreamBody: Readable.from([Buffer.from('chunk')]),
@@ -294,6 +303,30 @@ describe('AzureBlobService', () => {
 
 				const result = service.get('blob-name', { mode: 'buffer' });
 				await vi.advanceTimersByTimeAsync(14_999);
+				expect(mockBlockBlobClient.download).toHaveBeenCalledTimes(1);
+
+				await vi.advanceTimersByTimeAsync(1);
+				expect((await result).toString()).toBe('hello');
+				expect(mockBlockBlobClient.download).toHaveBeenCalledTimes(2);
+			});
+
+			// The real SDK resolves `download()` when the headers arrive, so a real
+			// stall happens while the body is read.
+			it('should abort a body that stalls after the headers and retry once', async () => {
+				mockBlockBlobClient.download
+					.mockImplementationOnce(
+						async (_offset: number, _count: undefined, { abortSignal }: Options) => {
+							const body = new Readable({ read() {} });
+							abortSignal.addEventListener('abort', () =>
+								body.destroy(new Error('The operation was aborted.')),
+							);
+							return { readableStreamBody: body };
+						},
+					)
+					.mockResolvedValueOnce(downloadResponse('hello'));
+
+				const result = service.get('blob-name', { mode: 'buffer' });
+				await vi.advanceTimersByTimeAsync(9_999);
 				expect(mockBlockBlobClient.download).toHaveBeenCalledTimes(1);
 
 				await vi.advanceTimersByTimeAsync(1);

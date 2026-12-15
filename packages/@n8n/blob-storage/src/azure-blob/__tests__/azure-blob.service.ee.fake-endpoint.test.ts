@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mock } from 'vitest-mock-extended';
 
+import { AzureByteStore } from '../../azure-byte-store.ee';
 import type { AzureBlobConfig } from '../azure-blob.config';
 import { AzureBlobService } from '../azure-blob.service.ee';
 
@@ -14,7 +15,7 @@ const NEW_BLOB = '{"data":"new and longer"}';
 
 describe('AzureBlobService against a fake Blob endpoint', () => {
 	let server: Server;
-	let blob: Buffer;
+	let blob: Buffer | undefined;
 	let blobAfterFirstRequest: Buffer | undefined;
 
 	// Simulates a concurrent write that lands right after the first request.
@@ -35,6 +36,25 @@ describe('AzureBlobService against a fake Blob endpoint', () => {
 
 	beforeAll(async () => {
 		server = createServer((req, res) => {
+			if (!blob) {
+				// Azure sends the error code in a header, and an XML body only for a GET.
+				const errorBody =
+					req.method === 'GET'
+						? '<?xml version="1.0" encoding="utf-8"?><Error><Code>BlobNotFound</Code><Message>The specified blob does not exist.</Message></Error>'
+						: '';
+				res.writeHead(404, {
+					'x-ms-error-code': 'BlobNotFound',
+					'x-ms-version': '2025-11-05',
+					'x-ms-request-id': 'request-id',
+					'content-type': 'application/xml',
+					'content-length': Buffer.byteLength(errorBody),
+				});
+				res.end(errorBody);
+				return;
+			}
+
+			// The fixed code sends no HEAD. Keep this branch: `downloadToBuffer` reads the
+			// size with a HEAD first, so a regression to it makes the race test fail.
 			if (req.method === 'HEAD') {
 				res.writeHead(200, { ...headers(blob), 'content-length': blob.length });
 				res.end();
@@ -87,6 +107,15 @@ describe('AzureBlobService against a fake Blob endpoint', () => {
 			const result = await createService().get('bundle.json', { mode: 'buffer' });
 
 			expect(result.toString('utf-8')).toBe('{"data":"old"}');
+		});
+
+		it('reports a missing blob as not found', async () => {
+			blob = undefined;
+			blobAfterFirstRequest = undefined;
+
+			const store = new AzureByteStore(createService());
+
+			await expect(store.read('missing.json')).resolves.toBeNull();
 		});
 	});
 });
