@@ -19,10 +19,7 @@ import { useRouter } from 'vue-router';
 
 import ProjectPolicyIcon from '../components/ProjectPolicyIcon.vue';
 import { createProjectPolicy } from '../type-availability-policies.api';
-import {
-	KEEP_TITLE_CASE_TOAST_CLASS,
-	PROJECT_POLICY_VIEW,
-} from '../type-availability-policies.constants';
+import { PROJECT_POLICY_VIEW } from '../type-availability-policies.constants';
 
 const { projects, initialProjectId } = defineProps<{
 	projects: ProjectPolicySummary[];
@@ -81,7 +78,7 @@ async function onAdd() {
 			interpolate: { name: project.name },
 		}),
 		message: i18n.baseText('typeAvailabilityPolicies.addProjectPolicy.success.message'),
-		customClass: KEEP_TITLE_CASE_TOAST_CLASS,
+		keepTitleCase: true,
 	});
 	// An admin who closed the dialog while the add ran stays on this page.
 	if (!open.value) return;

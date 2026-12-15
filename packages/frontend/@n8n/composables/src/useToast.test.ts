@@ -363,6 +363,45 @@ describe('useToast', () => {
 		});
 	});
 
+	describe('keepTitleCase', () => {
+		afterEach(() => {
+			setNotify(ElNotification);
+		});
+
+		it('adds the keep-title-case modifier and keeps the default class', () => {
+			const notifySpy = createNotifySpy();
+			setNotify(notifySpy);
+
+			useToast().showMessage({ message: 'Added', title: 'iOS team', keepTitleCase: true });
+
+			const options = notifySpy.mock.calls[0][0];
+			expect(options.customClass).toBe('content-toast el-notification--keep-title-case');
+			expect(options).not.toHaveProperty('keepTitleCase');
+		});
+
+		it('adds the modifier to a class from the caller', () => {
+			const notifySpy = createNotifySpy();
+			setNotify(notifySpy);
+
+			useToast().showMessage({ message: 'Added', customClass: 'clickable', keepTitleCase: true });
+
+			expect(notifySpy).toHaveBeenCalledWith(
+				expect.objectContaining({ customClass: 'clickable el-notification--keep-title-case' }),
+			);
+		});
+
+		it('keeps only the default class without the option', () => {
+			const notifySpy = createNotifySpy();
+			setNotify(notifySpy);
+
+			useToast().showMessage({ message: 'Added' });
+
+			expect(notifySpy).toHaveBeenCalledWith(
+				expect.objectContaining({ customClass: 'content-toast' }),
+			);
+		});
+	});
+
 	describe('toast z-index', () => {
 		afterEach(() => {
 			// Restore the notifier registered at module load for later tests.

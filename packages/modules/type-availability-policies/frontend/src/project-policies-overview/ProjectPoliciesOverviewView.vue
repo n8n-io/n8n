@@ -27,7 +27,6 @@ import AddProjectPolicyDialog from '../policies-landing/AddProjectPolicyDialog.v
 import { deleteProjectPolicy } from '../type-availability-policies.api';
 import {
 	INSTANCE_POLICY_VIEW,
-	KEEP_TITLE_CASE_TOAST_CLASS,
 	POLICIES_LANDING_VIEW,
 	PROJECT_POLICY_VIEW,
 } from '../type-availability-policies.constants';
@@ -186,7 +185,7 @@ async function confirmDelete() {
 			message: pending.bulk
 				? t('typeAvailabilityPolicies.projectsOverview.bulk.successMessage')
 				: undefined,
-			customClass: KEEP_TITLE_CASE_TOAST_CLASS,
+			keepTitleCase: true,
 		});
 		// The table still shows the old list, so it must not look as if the policy is still there.
 		if (!reloaded) {

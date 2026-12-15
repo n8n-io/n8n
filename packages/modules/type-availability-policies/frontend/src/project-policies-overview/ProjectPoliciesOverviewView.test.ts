@@ -411,7 +411,7 @@ describe('ProjectPoliciesOverviewView', () => {
 				expect.objectContaining({
 					type: 'success',
 					title: 'Finance Automation policy deleted',
-					customClass: 'content-toast el-notification--keep-title-case',
+					keepTitleCase: true,
 				}),
 			),
 		);
@@ -437,7 +437,7 @@ describe('ProjectPoliciesOverviewView', () => {
 			expect(showMessage).toHaveBeenCalledWith({
 				type: 'success',
 				title: '2 project policies deleted',
-				customClass: 'content-toast el-notification--keep-title-case',
+				keepTitleCase: true,
 				message: 'The projects follow the instance policy again.',
 			}),
 		);
@@ -480,7 +480,7 @@ describe('ProjectPoliciesOverviewView', () => {
 			expect(showMessage).toHaveBeenCalledWith({
 				type: 'success',
 				title: '1 project policy deleted',
-				customClass: 'content-toast el-notification--keep-title-case',
+				keepTitleCase: true,
 				message: 'The projects follow the instance policy again.',
 			}),
 		);
