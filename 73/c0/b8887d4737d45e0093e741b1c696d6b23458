@@ -1,0 +1,32 @@
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/background/CanvasBackground.test.ts
+  s_d9e592db67e1bf::t_5c04737b9a82db 30-42
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasLayout.test.ts
+  s_d9e592db67e1bf::t_1b48faeee03fbf 1,272-300
+  s_d9e592db67e1bf::t_c85a4d00ef7e4d 301-302
+packages/frontend/editor-ui/src/features/workflows/canvas/components/WorkflowCanvas.test.ts
+  s_d9e592db67e1bf::t_5c04737b9a82db 143
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasTraversal.test.ts
+  s_d9e592db67e1bf::t_bdc46d33dfcdd8 191-212
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/SyncedWorkflowCanvas.test.ts
+  s_d9e592db67e1bf::t_ac3f9ea528de78 135-162,261-283
+packages/frontend/editor-ui/src/app/composables/useCanvasOperations.test.ts
+  s_d9e592db67e1bf::t_769d637ec43777 11391-11392
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNodeHover.test.ts
+  s_d9e592db67e1bf::t_2c835ea0b5da84 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "73c0b8887d4737d45e0093e741b1c696d6b23458",
+  "prompts": {},
+  "sessions": {
+    "s_d9e592db67e1bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c539e14-95a1-417b-9d46-4bb591154f9d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
