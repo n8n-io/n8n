@@ -1,7 +1,8 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { parse } from 'yaml';
 import {
 	loadTopology,
 	parseTopology,
@@ -36,6 +37,11 @@ describe('validateTopology', () => {
 			'Engine v2 in-process mode does not support queue mode',
 		],
 		[{ engine: 'in-process' }, 'Engine v2 needs Postgres'],
+		[{ webhooks: 1 }, 'Webhook processes need queue mode.'],
+		[
+			{ webhooks: 1, db: 'postgres', queue: true, engine: 'remote' },
+			'Engine v2 does not support webhook processes.',
+		],
 	])('should reject %j', (input, message) => {
 		const topology = parseTopology({ name: 'x', ...input });
 		expect(() => validateTopology(topology)).toThrow(RigError);
@@ -46,6 +52,12 @@ describe('validateTopology', () => {
 describe('parseTopology', () => {
 	it('should report the path of an invalid key', () => {
 		expect(() => parseTopology({ name: 'x', mains: 0 })).toThrow('Invalid env.yaml at "mains"');
+	});
+
+	it('should reject more webhook processes than the slot ports fit', () => {
+		expect(() => parseTopology({ name: 'x', webhooks: 3 })).toThrow(
+			'Invalid env.yaml at "webhooks"',
+		);
 	});
 
 	it('should reject unknown keys', () => {
@@ -62,7 +74,7 @@ describe('loadTopology', () => {
 
 	it('should load a file with unknown keys, warn once, and keep the keys on save', () => {
 		const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
-		const file = envYaml('name: x\nqueue: true\nowner: true\nservices:\n  mode: shared\n');
+		const file = envYaml('name: x\nqueue: true\nowner: true\nservices:\n  future: true\n');
 
 		const topology = loadTopology(file);
 		loadTopology(file);
@@ -70,13 +82,13 @@ describe('loadTopology', () => {
 		expect(topology.queue).toBe(true);
 		expect(topology).not.toHaveProperty('owner');
 		expect(warn).toHaveBeenCalledTimes(1);
-		expect(warn.mock.calls[0][0]).toContain('does not know: services.mode, owner');
+		expect(warn.mock.calls[0][0]).toContain('does not know: services.future, owner');
 
 		saveTopology(file, { ...topology, workers: 2 });
-		const saved = readFileSync(file, 'utf8');
-		expect(saved).toContain('owner: true');
-		expect(saved).toContain('mode: shared');
-		expect(saved).toContain('workers: 2');
+		const saved = parse(readFileSync(file, 'utf8'));
+		expect(saved).toMatchObject({ owner: true, services: { future: true }, workers: 2 });
+		expect(saved).not.toHaveProperty('services.mode');
+		expect(saved).not.toHaveProperty('webhooks');
 		warn.mockRestore();
 	});
 
@@ -97,6 +109,21 @@ describe('loadTopology', () => {
 		const file = envYaml('name: x\nmains: 0\nowner: true\n');
 
 		expect(() => loadTopology(file)).toThrow('Invalid');
+	});
+});
+
+describe('saveTopology', () => {
+	it.each([0, 2])('should write webhooks only when set, round-tripping %i', (webhooks) => {
+		const dir = mkdtempSync(join(tmpdir(), 'rig-env-yaml-'));
+		try {
+			const file = join(dir, 'env.yaml');
+			const topology = parseTopology({ name: 'x', db: 'postgres', queue: true, webhooks });
+			saveTopology(file, topology);
+			expect(readFileSync(file, 'utf8').includes('webhooks:')).toBe(webhooks > 0);
+			expect(loadTopology(file)).toEqual(topology);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
 
@@ -139,6 +166,28 @@ describe('components', () => {
 			['main-1'],
 			['main-2', 'worker-1', 'worker-2'],
 			['launcher@worker-1', 'launcher@worker-2'],
+		]);
+	});
+
+	it('should start webhook processes after main-1, on their own ports, without launchers', () => {
+		const topology = parseTopology({
+			name: 'wh',
+			...PRESETS['queue-webhook'].topology,
+			webhooks: 2,
+		});
+		const processes = processComponents(topology);
+		expect(processes.map((p) => [p.name, p.ports.http])).toEqual([
+			['main-1', 5678],
+			['worker-1', 5778],
+			['webhook-1', 5888],
+			['webhook-2', 5898],
+		]);
+		expect(portsOf(processes[2], topology)).toEqual([5888]);
+		const components = [...processes, ...launcherComponents(topology, processes, () => false)];
+		expect(startStages(components).map((stage) => stage.map((c) => c.name))).toEqual([
+			['main-1'],
+			['worker-1', 'webhook-1', 'webhook-2', 'launcher@main-1'],
+			['launcher@worker-1'],
 		]);
 	});
 

@@ -91,7 +91,6 @@ describe('execution start (integration)', () => {
 				{ cancelSubExecutions: vi.fn() } as unknown as CancelExecutionService,
 				{ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 				{ startAfterFailure: vi.fn() } as unknown as ErrorWorkflowStarter,
-				roundHandler,
 			),
 			roundHandler,
 		);
