@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia';
 
 import { AGENT_MODEL_PICKER_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
-import { useAgentModelPickerFlag } from '../composables/useAgentModelPickerFlag';
+import { useAgentModelPickerFlag } from '@/features/agents/composables/useAgentModelPickerFlag';
 
 describe('useAgentModelPickerFlag', () => {
 	beforeEach(() => {
