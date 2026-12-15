@@ -2,6 +2,7 @@ import { DefaultAzureCredential } from '@azure/identity';
 import type { ContainerClient } from '@azure/storage-blob';
 import { BlobServiceClient, StorageSharedKeyCredential } from '@azure/storage-blob';
 import { Logger } from '@n8n/backend-common';
+import { streamToBuffer } from '@n8n/backend-network';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { UnexpectedError, UserError } from '@n8n/errors';
@@ -153,8 +154,19 @@ export class AzureBlobService {
 				'download',
 				blobName,
 				STALL_TIMEOUT_MS,
-				async (abortSignal, onProgress) =>
-					await blockBlobClient.downloadToBuffer(0, undefined, { abortSignal, onProgress }),
+				async (abortSignal, onProgress) => {
+					// Read in one request. `downloadToBuffer` reads the size first and the bytes
+					// second, so a write between the two returns a cut-off blob.
+					const response = await blockBlobClient.download(0, undefined, {
+						abortSignal,
+						onProgress,
+					});
+					const body = response.readableStreamBody;
+					if (!(body instanceof Readable)) {
+						throw new UnexpectedError('Received empty response body');
+					}
+					return await streamToBuffer(body);
+				},
 			);
 		} catch (e) {
 			if (e instanceof UnexpectedError) throw e;
