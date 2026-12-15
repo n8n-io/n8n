@@ -483,6 +483,39 @@ describe('CloudBrowserSessionManager', () => {
 			expect(manager.markAgentWaitingForUser('thread-1')).toBe(true);
 		});
 
+		it('says that a call of the agent waits for the user, until the user gives control back', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			expect(manager.isAgentWaitingForUser('thread-1')).toBe(false);
+
+			// The user has control, but no call of the agent waits for them yet.
+			manager.giveControlToUser('thread-1', 'user-1');
+			expect(manager.isAgentWaitingForUser('thread-1')).toBe(false);
+
+			manager.markAgentWaitingForUser('thread-1');
+			expect(manager.isAgentWaitingForUser('thread-1')).toBe(true);
+
+			manager.returnControlToAgent('thread-1');
+			expect(manager.isAgentWaitingForUser('thread-1')).toBe(false);
+
+			manager.requestUserTakeover('thread-1');
+			expect(manager.isAgentWaitingForUser('thread-1')).toBe(true);
+			expect(manager.isAgentWaitingForUser('thread-2')).toBe(false);
+		});
+
+		it('drops the notes of the user when the run of the thread ends', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			await manager.start(scope);
+			manager.giveControlToUser('thread-1', 'user-1');
+			manager.returnControlToAgent('thread-1', 'Use the work account.');
+			manager.returnControlToAgent('thread-2', 'Use the other account.');
+
+			eventService.emit('agent-run-ended', { threadId: 'thread-1' });
+
+			expect(manager.drainUserNotes('thread-1')).toEqual([]);
+			expect(manager.drainUserNotes('thread-2')).toEqual(['Use the other account.']);
+		});
+
 		it('lets no other call wait when the agent asked the user to take over', async () => {
 			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
 			await manager.start(scope);

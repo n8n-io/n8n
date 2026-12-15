@@ -97,8 +97,11 @@ export class CloudBrowserSessionManager {
 		private readonly logger: Logger,
 		private readonly push: PushProxy,
 	) {
-		// No session outlives the run that it was opened for.
-		eventService.on('agent-run-ended', async ({ threadId }) => await this.release(threadId));
+		// No session outlives the run that it was opened for. Nothing reads its notes after it.
+		eventService.on('agent-run-ended', async ({ threadId }) => {
+			this.userNotes.delete(threadId);
+			await this.release(threadId);
+		});
 	}
 
 	/**
@@ -205,6 +208,15 @@ export class CloudBrowserSessionManager {
 		if (control?.controlledBy !== 'user' || control.agentWaitingForUser) return false;
 		control.agentWaitingForUser = true;
 		return true;
+	}
+
+	/**
+	 * Whether a call of the agent waits for the user. The job of that call can show as running
+	 * for a short time first, until the job is saved as suspended.
+	 */
+	isAgentWaitingForUser(threadId: string): boolean {
+		const control = this.sessions.get(threadId)?.sessionControl;
+		return control?.controlledBy === 'user' && control.agentWaitingForUser;
 	}
 
 	/**
