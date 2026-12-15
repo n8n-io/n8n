@@ -30,35 +30,27 @@ function hasCssRules(rule: CSSRule): rule is CSSGroupingRule {
 }
 
 /**
- * Read the last declaration of `property` for `element` plus one of `pseudoElements`,
- * for example `::first-letter`. Rules are compared in source order, not by specificity.
+ * Read the last `display` declaration for `element::-webkit-scrollbar`.
  * jsdom does not implement `getComputedStyle(element, pseudoElement)`.
  */
-export function getPseudoElementProperty(
-	element: HTMLElement,
-	sheet: CSSStyleSheet,
-	pseudoElements: string[],
-	property: string,
-): string {
-	let value = '';
-	const longestFirst = [...pseudoElements].sort((a, b) => b.length - a.length);
+export function getWebkitScrollbarDisplay(element: HTMLElement, sheet: CSSStyleSheet): string {
+	let display = '';
 
 	const visitRules = (rules: CSSRuleList) => {
 		for (const rule of rules) {
 			if (rule instanceof CSSStyleRule) {
-				const ruleValue = rule.style.getPropertyValue(property).trim();
-				if (!ruleValue) continue;
+				const ruleDisplay = rule.style.getPropertyValue('display').trim();
+				if (!ruleDisplay) continue;
 
 				for (const rawSelector of rule.selectorText.split(',')) {
 					const selector = rawSelector.trim();
-					const pseudoElement = longestFirst.find((suffix) => selector.endsWith(suffix));
-					if (!pseudoElement) continue;
-					const baseSelector = selector.slice(0, -pseudoElement.length).trim();
+					if (!selector.endsWith('::-webkit-scrollbar')) continue;
+					const baseSelector = selector.slice(0, -'::-webkit-scrollbar'.length).trim();
 					if (!baseSelector) continue;
 
 					try {
 						if (element.matches(baseSelector)) {
-							value = ruleValue;
+							display = ruleDisplay;
 						}
 					} catch {
 						// Ignore selectors unsupported by jsdom's selector engine.
@@ -71,12 +63,5 @@ export function getPseudoElementProperty(
 	};
 
 	visitRules(sheet.cssRules);
-	return value;
-}
-
-/**
- * Read the last `display` declaration for `element::-webkit-scrollbar`.
- */
-export function getWebkitScrollbarDisplay(element: HTMLElement, sheet: CSSStyleSheet): string {
-	return getPseudoElementProperty(element, sheet, ['::-webkit-scrollbar'], 'display');
+	return display;
 }
