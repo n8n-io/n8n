@@ -19,7 +19,7 @@ CREATE TABLE "oauth_refresh_tokens" ("token" varchar(255) PRIMARY KEY NOT NULL, 
 | consumedAt | bigint |  | true |  |  |  |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 | expiresAt | bigint |  | false |  |  |  |
-| familyId | varchar | (lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (random() & 3), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)))) | false |  |  |  |
+| familyId | varchar | (lower(hex(randomblob(4))) \|\| '-' \|\| lower(hex(randomblob(2))) \|\| '-4' \|\| substr(lower(hex(randomblob(2))), 2) \|\| '-' \|\| substr('89ab', 1 + (random() & 3), 1) \|\| substr(lower(hex(randomblob(2))), 2) \|\| '-' \|\| lower(hex(randomblob(6)))) | false |  |  |  |
 | resource | varchar |  | false |  |  |  |
 | scope | TEXT | '["tool:listWorkflows","tool:getWorkflowDetails"]' | false |  |  |  |
 | token | varchar(255) |  | false |  |  |  |

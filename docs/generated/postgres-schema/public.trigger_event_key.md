@@ -4,6 +4,7 @@
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
+| claimId | varchar(36) |  | true |  |  | Token of a claim that has no execution yet; null once an execution owns the key |
 | executionId | varchar(36) |  | true |  |  | Execution that owns the key; no foreign key, may hold a non-integer ID |
 | expiresAt | timestamp(3) with time zone |  | false |  |  | Expiry time on the database clock |
 | key | varchar(255) |  | false |  |  | Deduplication key of a trigger event |
@@ -37,6 +38,7 @@ erDiagram
 
 
 "public.trigger_event_key" {
+  varchar_36_ claimId
   varchar_36_ executionId
   timestamp_3__with_time_zone expiresAt
   varchar_255_ key

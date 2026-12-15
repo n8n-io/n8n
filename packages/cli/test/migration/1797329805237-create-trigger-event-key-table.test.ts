@@ -47,12 +47,13 @@ describe('CreateTriggerEventKeyTable migration', () => {
 			const varchar = /^(character varying|varchar)$/;
 			expect(column('key')).toMatchObject({ length: '255', isNullable: false });
 			expect(column('key')?.type).toMatch(varchar);
-			for (const name of ['workflowId', 'executionId']) {
+			for (const name of ['workflowId', 'executionId', 'claimId']) {
 				expect(column(name)?.type).toMatch(varchar);
 				expect(column(name)?.length).toBe('36');
 			}
 			expect(column('workflowId')?.isNullable).toBe(false);
 			expect(column('executionId')?.isNullable).toBe(true);
+			expect(column('claimId')?.isNullable).toBe(true);
 			expect(column('status')).toMatchObject({ length: '16', isNullable: true });
 			expect(column('status')?.type).toMatch(varchar);
 			expect(column('windowSeconds')?.type).toMatch(/^(integer|int)$/);

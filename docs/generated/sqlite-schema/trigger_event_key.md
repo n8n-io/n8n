@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "trigger_event_key" ("key" varchar(255) PRIMARY KEY NOT NULL, "workflowId" varchar(36) NOT NULL, "executionId" varchar(36), "status" varchar(16), "windowSeconds" integer NOT NULL, "expiresAt" datetime(3) NOT NULL, CONSTRAINT "CHK_trigger_event_key_status" CHECK ("status" IN ('canceled', 'crashed', 'error', 'success')))
+CREATE TABLE "trigger_event_key" ("key" varchar(255) PRIMARY KEY NOT NULL, "workflowId" varchar(36) NOT NULL, "executionId" varchar(36), "claimId" varchar(36), "status" varchar(16), "windowSeconds" integer NOT NULL, "expiresAt" datetime(3) NOT NULL, CONSTRAINT "CHK_trigger_event_key_status" CHECK ("status" IN ('canceled', 'crashed', 'error', 'success')))
 ```
 
 </details>
@@ -15,6 +15,7 @@ CREATE TABLE "trigger_event_key" ("key" varchar(255) PRIMARY KEY NOT NULL, "work
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
+| claimId | varchar(36) |  | true |  |  |  |
 | executionId | varchar(36) |  | true |  |  |  |
 | expiresAt | datetime(3) |  | false |  |  |  |
 | key | varchar(255) |  | false |  |  |  |
@@ -45,6 +46,7 @@ erDiagram
 
 
 "trigger_event_key" {
+  varchar_36_ claimId
   varchar_36_ executionId
   datetime_3_ expiresAt
   varchar_255_ key PK

@@ -186,7 +186,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [test_case_execution](test_case_execution.md) | 16 |  | table |
 | [test_run](test_run.md) | 16 |  | table |
 | [token_exchange_jti](token_exchange_jti.md) | 3 |  | table |
-| [trigger_event_key](trigger_event_key.md) | 6 |  | table |
+| [trigger_event_key](trigger_event_key.md) | 7 |  | table |
 | [trusted_key](trusted_key.md) | 4 |  | table |
 | [trusted_key_source](trusted_key_source.md) | 8 |  | table |
 | [trusted_source](trusted_source.md) | 16 |  | table |
@@ -2462,6 +2462,7 @@ erDiagram
   varchar_255_ jti PK
 }
 "trigger_event_key" {
+  varchar_36_ claimId
   varchar_36_ executionId
   datetime_3_ expiresAt
   varchar_255_ key PK

@@ -16,6 +16,9 @@ export class TriggerEventKey {
 	@Column({ type: 'varchar', length: 36, nullable: true })
 	executionId: string | null;
 
+	@Column({ type: 'varchar', length: 36, nullable: true })
+	claimId: string | null;
+
 	@Column({ type: 'varchar', length: 16, nullable: true })
 	status: ExecutionStatus | null;
 

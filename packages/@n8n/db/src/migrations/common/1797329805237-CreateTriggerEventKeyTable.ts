@@ -11,6 +11,9 @@ export class CreateTriggerEventKeyTable1797329805237 implements ReversibleMigrat
 			column('executionId')
 				.varchar(36)
 				.comment('Execution that owns the key; no foreign key, may hold a non-integer ID'),
+			column('claimId')
+				.varchar(36)
+				.comment('Token of a claim that has no execution yet; null once an execution owns the key'),
 			column('status')
 				.varchar(16)
 				.withEnumCheck(['canceled', 'crashed', 'error', 'success'])
