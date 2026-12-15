@@ -28,6 +28,7 @@ import { EXECUTION_METADATA_KEY } from '../types/agent-queued-message';
 import type { AgentExecutionStreamChunk } from '../types/agent-steering';
 import type { AgentTurnFinalizeOutcome } from '../types/agent-turn-outcome';
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
+import type { AgentChatSurface } from '../utils/agent-thread-access';
 
 it('ends a preview turn stopped during preparation without recording an error', async () => {
 	const executions = mock<AgentExecutionService>();
@@ -1057,14 +1058,20 @@ describe('run identity', () => {
 });
 
 describe('model usage call scope', () => {
-	it('runs the turn in a scope with the agent, thread, project, execution and user', async () => {
+	/** Runs one turn to its end and returns the model call context its model saw. */
+	async function modelCallContextOfTurn(chatSurface?: AgentChatSurface) {
 		const executions = mock<AgentExecutionService>();
 		executions.finalizeExecution.mockResolvedValue('exec-1');
 		executions.getAbortSignal.mockReturnValue(new AbortController().signal);
+		// A chat turn runs under the turn lock of its thread.
+		const chatExecutions = mock<AgentChatExecutionService>();
+		chatExecutions.withTurnLock.mockImplementation(
+			async (_threadId, action) => await action(new AbortController().signal),
+		);
 		const service = new AgentTurnExecutionService(
 			mock<Logger>(),
 			executions,
-			mock<AgentChatExecutionService>(),
+			chatExecutions,
 			mock<AgentMessageQueueService>(),
 			mock<AgentMessageSteeringService>(),
 			mock<AgentToolApprovalService>(),
@@ -1090,7 +1097,11 @@ describe('model usage call scope', () => {
 			type: 'start',
 			input: 'hello',
 			options: { abortSignal: new AbortController().signal },
-			recording: { ...context, telemetry: { userId: 'user-1' } },
+			recording: {
+				...context,
+				telemetry: { userId: 'user-1' },
+				access: { accessScope: 'user', ownerId: 'user-1' },
+			},
 		} as unknown as AgentTurnRequest;
 
 		for await (const _chunk of service.execute({
@@ -1099,15 +1110,30 @@ describe('model usage call scope', () => {
 			toolRegistry: new Map(),
 			mcpServerAttributions: new Map(),
 			context,
+			...(chatSurface ? { chatSurface } : {}),
 			prepare: async () => turn,
 		})) {
 			// Read the stream to the end.
 		}
+		return callContext;
+	}
 
-		expect(callContext).toEqual({
+	it('runs the turn in a scope with the agent, thread, project, execution and user', async () => {
+		expect(await modelCallContextOfTurn()).toEqual({
 			callerType: 'agent',
 			projectId: 'project-1',
 			agentId: 'agent-1',
+			threadId: 'thread-1',
+			executionId: 'exec-1',
+			userId: 'user-1',
+		});
+	});
+
+	it('records a turn of the system chat as an Assistant call, without an agent', async () => {
+		expect(await modelCallContextOfTurn('system')).toEqual({
+			callerType: 'instance-ai',
+			credential: { managedBy: 'assistant' },
+			projectId: 'project-1',
 			threadId: 'thread-1',
 			executionId: 'exec-1',
 			userId: 'user-1',

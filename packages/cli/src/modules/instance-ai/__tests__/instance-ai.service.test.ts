@@ -8076,7 +8076,12 @@ describe('InstanceAiService — model call context', () => {
 
 		service.startRun(fakeUser, 'thread-a', 'Hello');
 
-		expect(context).toEqual({ callerType: 'instance-ai', threadId: 'thread-a', userId: 'user-1' });
+		expect(context).toEqual({
+			callerType: 'instance-ai',
+			credential: { managedBy: 'assistant' },
+			threadId: 'thread-a',
+			userId: 'user-1',
+		});
 	});
 
 	it('gives a resumed run the project of the suspended run', () => {
@@ -8106,6 +8111,7 @@ describe('InstanceAiService — model call context', () => {
 		expect(service.processResumedStream).toHaveBeenCalledTimes(1);
 		expect(context).toEqual({
 			callerType: 'instance-ai',
+			credential: { managedBy: 'assistant' },
 			threadId: 'thread-a',
 			userId: 'user-1',
 			projectId: 'project-1',

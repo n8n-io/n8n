@@ -1827,9 +1827,20 @@ export class InstanceAiService {
 		this.trackInFlightExecution(run, { threadId, runId });
 	}
 
-	/** Records the model calls of a run for its thread and user. The project follows when it loads. */
+	/**
+	 * Records the model calls of a run for its thread and user. The project follows when it loads.
+	 * All calls of the Assistant carry `managedBy: 'assistant'`, however its model is set up.
+	 */
 	private runInModelCallScope<T>(user: User, threadId: string, run: () => T): T {
-		return runWithModelCallContext({ callerType: 'instance-ai', threadId, userId: user.id }, run);
+		return runWithModelCallContext(
+			{
+				callerType: 'instance-ai',
+				credential: { managedBy: 'assistant' },
+				threadId,
+				userId: user.id,
+			},
+			run,
+		);
 	}
 
 	/**
