@@ -20,6 +20,7 @@ defineSlots<{
 		draft: Readonly<T>;
 		update: (patch: Partial<T>) => void;
 		errors: Partial<Record<keyof T, string>>;
+		disabled: boolean;
 	}) => unknown;
 }>();
 
@@ -61,7 +62,7 @@ async function save() {
 	<div>
 		<N8nSettingsSection :title="i18n.baseText('executionLimits.limitPolicyForm.section')">
 			<N8nSettingsRowGroup>
-				<slot name="fields" :draft="draft" :update="update" :errors="errors">
+				<slot name="fields" :draft="draft" :update="update" :errors="errors" :disabled="isSaving">
 					<LimitFields
 						:model-value="draft"
 						:errors="errors"
