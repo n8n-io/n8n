@@ -4,6 +4,7 @@ import { loadTopology, MAX_SLOT } from '../config/env-yaml';
 import { type EnvPaths, envPaths, listEnvNames } from '../config/paths';
 import { RigError } from '../errors';
 import { envInstances, type Instance } from '../instances';
+import { RIG } from '../meta';
 import { liveState } from '../runtime/state';
 
 /** The instances of every environment. Environments with an invalid env.yaml do not count. */
@@ -53,7 +54,7 @@ export function freeSlot(exclude?: string): number {
 	if (slot !== undefined) return slot;
 	throw new RigError(
 		`All slots from 0 to ${MAX_SLOT} are in use.`,
-		'Set `slot` in env.yaml to share a slot with an environment that does not run at the same time.',
+		`Set \`slot\` in env.yaml to share a slot with an environment that does not run at the same time, or free the slots of instances whose checkout is gone with \`${RIG} prune\`.`,
 	);
 }
 

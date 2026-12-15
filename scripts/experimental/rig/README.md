@@ -105,6 +105,10 @@ env layers, the profiles, the license, and `secrets.env`, so they also share
   first instance uses the directory, the slot, and the container names of the
   environment, so environments from older versions of `rig` keep their data.
 - Each later checkout gets a new instance with a free slot at its first start.
+- A later instance keeps its id, slot, and data when its checkout is gone.
+  `rig prune` deletes these instances: it stops them, deletes their containers,
+  volumes, shared databases and keys, and directory, and frees their slots.
+  `--env <name>` limits it to one environment.
 - An environment with `source: repo:<path>` has one instance.
 - Commands act on the instance of the current checkout. `rig ls` lists the
   instances of each environment. `rig status` shows the instance and its
@@ -406,7 +410,8 @@ Each environment has a port slot (`slot` in `env.yaml`, default `0`).
 Environments with different slots run at the same time. The first
 [instance](#checkout) of an environment uses this slot. A later instance gets
 the lowest slot that no instance of any environment uses, at its first start.
-When no slot is free, the start fails.
+When no slot is free, the start fails. `rig prune` frees the slots of the
+instances whose checkout is gone.
 
 The slots go from `0` to `49`.
 
@@ -640,7 +645,7 @@ saves it in `secrets.backend` in the global config:
 
 | Command | Function |
 |---|---|
-| `create`, `ls`, `use`, `reset`, `destroy`, `clone` | Manage environments. `reset` deletes the data of the current instance. `destroy` deletes all instances. `clone` copies the configuration, not the instances |
+| `create`, `ls`, `use`, `reset`, `destroy`, `prune`, `clone` | Manage environments. `reset` deletes the data of the current instance. `destroy` deletes all instances. `prune` deletes the instances whose checkout is gone. `clone` copies the configuration, not the instances |
 | `up`, `run`, `stop`, `restart`, `status`, `logs`, `open` | Run components. `up --detach` and `run --detach` run them in the background. `status --format json` is for scripts |
 | `attach` | Show the logs and the status line of the running components. `q` detaches |
 | `panes` | Print the panes of `up --split` for another terminal multiplexer |
@@ -675,7 +680,7 @@ To select an environment, `rig` uses the first of these:
 | `~/.local/share/rig/envs/<name>/env.yaml` | Topology | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/env/*.env` | Env layers | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/secrets.env` | Generated and own secrets | `RIG_DATA_DIR` |
-| `~/.local/share/rig/envs/<name>/instances.json` | The checkout of each registered instance, and the slot of each later instance. The first instance uses the slot in `env.yaml`. A later instance whose checkout is gone keeps its id, without a slot, until the same checkout comes back | `RIG_DATA_DIR` |
+| `~/.local/share/rig/envs/<name>/instances.json` | The checkout of each registered instance, and the slot of each later instance. The first instance uses the slot in `env.yaml` | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/logs/` | One log file for each component of the first instance | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/data/` | User folders and binary data of the first instance | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/instances/<id>/` | `logs/`, `data/`, and the runtime state of a later instance | `RIG_DATA_DIR` |

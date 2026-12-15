@@ -1,7 +1,9 @@
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	realpathSync,
 	rmSync,
 	symlinkSync,
@@ -9,7 +11,10 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from 'citty';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { pruneCommand } from '../src/commands/lifecycle';
 
 import { MAX_SLOT, parseTopology, saveTopology, servicePort } from '../src/config/env-yaml';
 import { envsDir } from '../src/config/paths';
@@ -55,6 +60,21 @@ function goneInstance(): RigEnv {
 	gone.registerInstance();
 	rmSync(join(root, 'b'), { recursive: true });
 	return gone;
+}
+
+function fakeDocker(volumes = ''): string {
+	const bin = join(root, 'bin');
+	mkdirSync(bin, { recursive: true });
+	const log = join(bin, 'calls.log');
+	const file = join(bin, 'docker');
+	writeFileSync(
+		file,
+		`#!/bin/sh\necho "$@" >> "${log}"\ncase "$1" in\n  --version) echo docker;;\n  info) echo 9.9;;\n  volume) [ "$2" != ls ] || printf "${volumes}";;\nesac\n`,
+	);
+	chmodSync(file, 0o755);
+	vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+	vi.stubEnv('RIG_CONTAINER_RUNTIME', 'docker');
+	return log;
 }
 
 describe('instance ids', () => {
@@ -256,6 +276,65 @@ describe('instance slots', () => {
 		expect(() => env.requireSlot()).toThrow('No port slot is free for a new instance of web');
 		expect(() => env.editorUrl()).toThrow('No port slot is free for a new instance of web');
 		expect(readInstances(envPaths('web')).b).toBeUndefined();
+	});
+});
+
+describe('rig prune', () => {
+	it('should delete only the later instances whose checkout is gone and free their slots', async () => {
+		const gone = goneInstance();
+		const kept = loadIn(checkout('c'));
+		kept.registerInstance();
+		rmSync(join(root, 'a'), { recursive: true });
+
+		await runCommand(pruneCommand, { rawArgs: ['--yes'] });
+
+		expect(readInstances(envPaths('web'))).toEqual({
+			a: { checkout: join(root, 'a') },
+			c: { checkout: join(root, 'c'), slot: 2 },
+		});
+		expect(existsSync(gone.paths.instanceRoot)).toBe(false);
+		expect(existsSync(kept.paths.instanceRoot)).toBe(true);
+		expect(slotsInUse().get(1)).toBeUndefined();
+		const next = loadIn(checkout('d'));
+		next.registerInstance();
+		expect(next.topology.slot).toBe(1);
+	});
+
+	it('should remove the containers and volumes of a pruned instance', async () => {
+		const gone = goneInstance();
+		writeCompose(gone.instanceKey, gone.topology, gone.paths);
+		const log = fakeDocker();
+
+		await runCommand(pruneCommand, { rawArgs: ['--yes'] });
+
+		expect(readFileSync(log, 'utf8')).toContain(
+			`compose -p rig-web_b -f ${gone.paths.compose} down --remove-orphans --volumes`,
+		);
+		expect(readInstances(envPaths('web')).b).toBeUndefined();
+	});
+
+	it('should prune only the environment of --env', async () => {
+		goneInstance();
+		saveEnv('api');
+		loadIn(checkout('x'), 'api').registerInstance();
+		loadIn(checkout('y'), 'api').registerInstance();
+		rmSync(join(root, 'y'), { recursive: true });
+
+		await runCommand(pruneCommand, { rawArgs: ['--env', 'api', '--yes'] });
+
+		expect(readInstances(envPaths('api')).y).toBeUndefined();
+		expect(readInstances(envPaths('web')).b).toEqual({ checkout: join(root, 'b'), slot: 1 });
+	});
+
+	it('should refuse to prune without --yes when it cannot ask', async () => {
+		const gone = goneInstance();
+
+		await expect(runCommand(pruneCommand, { rawArgs: [] })).rejects.toThrow(
+			'Add --yes to confirm.',
+		);
+
+		expect(readInstances(envPaths('web')).b).toBeDefined();
+		expect(existsSync(gone.paths.instanceRoot)).toBe(true);
 	});
 });
 

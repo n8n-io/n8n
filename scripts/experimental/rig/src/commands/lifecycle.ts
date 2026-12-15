@@ -28,7 +28,7 @@ import { setInDotenv } from '../env/dotenv';
 import { setEnvValue } from '../env/secret-store';
 import { ensureSecrets } from '../env/secrets';
 import { RigError } from '../errors';
-import { allInstanceKeys } from '../instances';
+import { allInstanceKeys, removeInstance } from '../instances';
 import {
 	deleteSharedData,
 	removeDedicatedPostgresVolumes,
@@ -43,7 +43,7 @@ import { editFile } from '../integrations/editor';
 import { wizard } from './wizard';
 import { RIG } from '../meta';
 import { usesExternalRunners } from '../topology/components';
-import { parseSlot, slotsInUse } from '../topology/slots';
+import { instanceLabel, parseSlot, slotsInUse } from '../topology/slots';
 import { ensureContainerRuntime } from '../services/runtime';
 import { licenseForNewEnv, requireLicense } from '../licenses';
 
@@ -504,6 +504,53 @@ export const destroyCommand = defineCommand({
 		rmSync(env.paths.root, { recursive: true, force: true });
 		if (currentEnvName() === env.name) setCurrentEnv(undefined);
 		ui.success(`Deleted ${env.name}.`);
+	},
+});
+
+/** The later instances of an environment whose checkout no longer exists. */
+function goneInstances(name: string): RigEnv[] {
+	return new RigEnv(name, envPaths(name))
+		.instances()
+		.filter(
+			({ instance }) => !instance.primary && instance.checkout && !existsSync(instance.checkout),
+		);
+}
+
+export const pruneCommand = defineCommand({
+	meta: {
+		name: 'prune',
+		description: 'Delete the instances whose checkout is gone, with their containers and data',
+	},
+	args: {
+		env: { type: 'string', description: 'Only this environment', valueHint: 'name' },
+		yes: { type: 'boolean', alias: 'y', description: 'Do not ask for confirmation' },
+	},
+	async run({ args }) {
+		const names = args.env ? [selectEnvName(args.env)] : listEnvNames();
+		const gone = names.flatMap(goneInstances);
+		if (gone.length === 0) {
+			ui.info('No instance has a checkout that is gone.');
+			return;
+		}
+		for (const env of gone) {
+			ui.step(
+				`${instanceLabel(env.name, env.instance)}: ${displayPath(env.instance.checkout ?? '')}`,
+			);
+		}
+		if (!args.yes) {
+			if (!isInteractive()) throw new RigError('Add --yes to confirm.');
+			if (!(await confirm('Delete these instances and all their data?', false))) return;
+		}
+		for (const env of gone) {
+			const usedServices = existsSync(env.paths.compose);
+			await stopEverything(env);
+			await servicesDown(env.instanceKey, env.paths, { volumes: true });
+			if (usedServices) await removeDedicatedPostgresVolumes([env.instanceKey]);
+			if (existsSync(env.paths.sharedServicesMarker)) await deleteSharedData([env.instanceKey]);
+			rmSync(env.paths.instanceRoot, { recursive: true, force: true });
+			removeInstance(new EnvPaths(env.paths.root), env.instance.id ?? '');
+			ui.success(`Deleted ${instanceLabel(env.name, env.instance)}.`);
+		}
 	},
 });
 

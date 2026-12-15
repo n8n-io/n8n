@@ -252,3 +252,13 @@ export function registerInstance(
 		return { ...fresh, registered: true };
 	});
 }
+
+/** Removes a later instance from the registry of its environment. */
+export function removeInstance(paths: EnvPaths, id: string): void {
+	withInstancesLock(() => {
+		const registry = readInstances(paths);
+		if (registry[id]?.slot === undefined) return;
+		delete registry[id];
+		writeInstances(paths, registry);
+	});
+}

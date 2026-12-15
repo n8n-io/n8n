@@ -153,7 +153,7 @@ export class RigEnv {
 		if (this.instance.slot !== undefined) return;
 		throw new RigError(
 			`No port slot is free for a new instance of ${this.name} in ${displayPath(this.instance.checkout ?? '')}.`,
-			`All slots from 0 to ${MAX_SLOT} are in use. Destroy an environment that you do not need with \`${RIG} destroy <name>\`.`,
+			`All slots from 0 to ${MAX_SLOT} are in use. Delete the instances whose checkout is gone with \`${RIG} prune\`, or an environment that you do not need with \`${RIG} destroy <name>\`.`,
 		);
 	}
 
