@@ -133,4 +133,58 @@ describe('modelSuggestions', () => {
 			).map((offer) => offer.candidate.model),
 		).toEqual(['qwen3.8-flash']);
 	});
+
+	// The agreed mapping, with models.dev list prices and families from December 2026.
+	// The editor shows the first offer. "Compare" shows the others.
+	it.each([
+		['openai/gpt-6.3-astra', { input: 8, output: 40, family: 'gpt-astra' }, []],
+		['anthropic/claude-fable-5-2', { input: 8, output: 40, family: 'claude-fable' }, []],
+		['openai/gpt-6.2-sol', { input: 2, output: 10, family: 'gpt-sol' }, ['qwen4-max 43%']],
+		[
+			'anthropic/claude-sonnet-5-5',
+			{ input: 2, output: 10, family: 'claude-sonnet' },
+			['qwen4-max 43%'],
+		],
+		[
+			'anthropic/claude-opus-5-5',
+			{ input: 4, output: 20, family: 'claude-opus' },
+			['kimi-k3.1-pro 50%', 'qwen4-max 71%'],
+		],
+		[
+			'google/gemini-4-carbon',
+			{ input: 4, output: 20, family: 'gemini' },
+			['kimi-k3.1-pro 50%', 'qwen4-max 71%'],
+		],
+		[
+			'openai/gpt-5.5',
+			{ input: 5, output: 30, family: 'gpt' },
+			['kimi-k3.1-pro 64%', 'qwen4-max 80%'],
+		],
+		[
+			'openai/gpt-5.6',
+			{ input: 5, output: 30, family: 'gpt-sol' },
+			['kimi-k3.1-pro 64%', 'qwen4-max 80%'],
+		],
+		['google/gemini-4-hydrogen', { input: 1.5, output: 7.5, family: 'gemini' }, ['qwen4-max 25%']],
+		['xai/grok-4.7', { input: 2, output: 6, family: 'grok' }, ['qwen4-max 25%']],
+		[
+			'anthropic/claude-haiku-4-5',
+			{ input: 1, output: 5, family: 'claude-haiku' },
+			['qwen3.8-flash 88%'],
+		],
+		[
+			'google/gemini-3.8-flash',
+			{ input: 0.75, output: 3.75, family: 'gemini-flash' },
+			['qwen3.8-flash 84%'],
+		],
+		['openai/gpt-6-luna', { input: 0.1, output: 0.5, family: 'gpt-luna' }, []],
+		['anthropic/claude-haiku-5-5', { input: 0.1, output: 0.5, family: 'claude-haiku' }, []],
+		['openai/gpt-6.1-terra', { input: 1, output: 5, family: 'gpt-terra' }, []],
+	])('maps %s to %j', (id, price, expected) => {
+		expect(
+			getCheaperModelOffers([id], SUGGESTED_MODELS, { [id]: price }).map(
+				(offer) => `${offer.candidate.model} ${offer.savingsPercent}%`,
+			),
+		).toEqual(expected);
+	});
 });
