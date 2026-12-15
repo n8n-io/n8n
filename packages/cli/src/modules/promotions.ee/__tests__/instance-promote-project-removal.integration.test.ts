@@ -738,7 +738,7 @@ describe('Link checks on the target project environment and on open reviews', ()
 		const run = environmentLock.run.bind(environmentLock);
 		vi.spyOn(environmentLock, 'run').mockImplementation(async (environmentId, fn) => {
 			if (environmentId === ownPromote.id) {
-				await Container.get(PromotionEnvironmentRepository).delete({ id: ownPromote.id });
+				await Container.get(PromotionEnvironmentRepository).deleteEnvironment(ownPromote.id, {});
 			}
 			return await run(environmentId, fn);
 		});
@@ -766,8 +766,8 @@ describe('Link checks on the target project environment and on open reviews', ()
 		expect(deleteStatus).toBe(423);
 		expect(response.status, JSON.stringify(response.body)).toBe(200);
 		expect(
-			await Container.get(PromotionEnvironmentRepository).existsBy({ id: ownPromote.id }),
-		).toBe(true);
+			await Container.get(PromotionEnvironmentRepository).findExistingIds([ownPromote.id], {}),
+		).toEqual(new Set([ownPromote.id]));
 	});
 });
 
@@ -1106,8 +1106,8 @@ describe('Deleting a project environment with a linked project', () => {
 				`Orders has open promotion reviews in ${ownPromote.name}. Close them, then try again.`,
 			);
 			expect(
-				await Container.get(PromotionEnvironmentRepository).existsBy({ id: ownPromote.id }),
-			).toBe(true);
+				await Container.get(PromotionEnvironmentRepository).findExistingIds([ownPromote.id], {}),
+			).toEqual(new Set([ownPromote.id]));
 			expect(await linkRows()).toEqual(rows);
 			expect(state).toBe('open');
 			expect(promotionEvents()).toEqual([]);

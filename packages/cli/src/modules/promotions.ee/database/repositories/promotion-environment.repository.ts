@@ -100,7 +100,7 @@ export class PromotionEnvironmentRepository {
 	}
 
 	async lockEnvironmentForDelete(id: string, ctx: OperationContext): Promise<void> {
-		const manager = this.managerFor(ctx);
+		const manager = this.table.managerFor(ctx);
 		await manager.findOne(PromotionEnvironment, {
 			select: { id: true },
 			where: { id },
