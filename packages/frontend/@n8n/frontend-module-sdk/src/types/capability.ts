@@ -302,7 +302,10 @@ export interface SkillPicker {
 export interface SkillViewerOptions {
 	/** The ID of the saved skill. */
 	skillId: string;
-	/** Adds a remove action to the footer. The editor closes before it calls this. */
+	/**
+	 * Adds a remove action to the footer. The editor calls this and then closes. It does not
+	 * wait for the result.
+	 */
 	onRemove?: () => void | Promise<void>;
 	/** The label of the remove action. */
 	removeLabel?: string;
@@ -313,7 +316,10 @@ export interface SkillViewerOptions {
  * Skills hub and the agent builder use.
  */
 export interface SkillViewer {
-	/** Resolves `false` when the skill cannot load, so the caller can show a fallback. */
+	/**
+	 * Resolves `false` when the skill cannot load, so the caller can show a fallback. A call that
+	 * a newer call replaces opens nothing and resolves `true`.
+	 */
 	open(options: SkillViewerOptions): Promise<boolean>;
 }
 

@@ -9,9 +9,15 @@ import {
 
 import { useSaveSkillContent } from './useSaveSkillContent';
 
+/** The number of the newest call. A load that ends after a newer call opens nothing. */
+let newestRequest = 0;
+
 export type OpenSkillOptions = {
 	skillId: string;
-	/** Adds a remove action to the footer, for example "Remove" from an MCP server. */
+	/**
+	 * Adds a remove action to the footer, for example "Remove" from an MCP server. The editor calls
+	 * this and then closes. It does not wait for the result.
+	 */
 	onRemove?: () => void | Promise<void>;
 	/** The label of the remove action. */
 	removeLabel?: string;
@@ -23,19 +29,19 @@ export type OpenSkillOptions = {
  * Skills hub does. A user who can edit the skill saves its content here. The Skills hub keeps
  * the scope, availability and delete actions.
  *
- * Returns false when the skill cannot load, so the caller can show its own fallback.
+ * Returns false when the skill cannot load, so the caller can show its own fallback. A call that
+ * a newer call replaces opens nothing and returns true, because it needs no fallback.
  */
 export async function openSkill(options: OpenSkillOptions): Promise<boolean> {
 	const skillsStore = useSkillsStore();
 	const { scopeDisplay } = useSkillScopeDisplay();
 	const { saveSkillContent } = useSaveSkillContent();
 
-	let detail;
-	try {
-		detail = await skillsStore.fetchSkill(options.skillId);
-	} catch {
-		return false;
-	}
+	const request = ++newestRequest;
+	const detail = await skillsStore.fetchSkill(options.skillId).catch(() => undefined);
+	// Two quick clicks start two loads. The slower one must not open over the newer skill.
+	if (request !== newestRequest) return true;
+	if (!detail) return false;
 
 	const scopeValue =
 		detail.scope === 'project' && detail.projectId

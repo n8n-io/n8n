@@ -98,6 +98,42 @@ describe('openSkill', () => {
 		expect(uiStore.openModalWithData).not.toHaveBeenCalled();
 	});
 
+	it('opens only the newest skill when two loads overlap', async () => {
+		const uiStore = mockedStore(useUIStore);
+		let finishFirst: (value: SkillDetail) => void = () => {};
+		mockedStore(useSkillsStore)
+			.fetchSkill.mockImplementationOnce(
+				async () => await new Promise<SkillDetail>((resolve) => (finishFirst = resolve)),
+			)
+			.mockResolvedValueOnce(detail({ id: 'skill-2' }));
+
+		const first = openSkill({ skillId: 'skill-1' });
+		expect(await openSkill({ skillId: 'skill-2' })).toBe(true);
+		finishFirst(detail());
+
+		// The replaced call needs no fallback from the caller, so it does not resolve false.
+		expect(await first).toBe(true);
+		expect(uiStore.openModalWithData).toHaveBeenCalledTimes(1);
+		expect(uiStore.openModalWithData.mock.calls[0][0].data).toMatchObject({ skillId: 'skill-2' });
+	});
+
+	it('asks for no fallback when a replaced load fails', async () => {
+		const uiStore = mockedStore(useUIStore);
+		let failFirst: (error: Error) => void = () => {};
+		mockedStore(useSkillsStore)
+			.fetchSkill.mockImplementationOnce(
+				async () => await new Promise<SkillDetail>((_, reject) => (failFirst = reject)),
+			)
+			.mockResolvedValueOnce(detail({ id: 'skill-2' }));
+
+		const first = openSkill({ skillId: 'skill-1' });
+		await openSkill({ skillId: 'skill-2' });
+		failFirst(new Error('Forbidden'));
+
+		expect(await first).toBe(true);
+		expect(uiStore.openModalWithData).toHaveBeenCalledTimes(1);
+	});
+
 	it('adds the remove action of the caller with its label', async () => {
 		mockedStore(useSkillsStore).fetchSkill.mockResolvedValue(detail());
 		const onRemove = vi.fn();
