@@ -14,6 +14,7 @@ import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import type { INodeTypeDescription } from 'n8n-workflow';
+import { getActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
 
@@ -354,6 +355,12 @@ describe('ProjectPolicyView', () => {
 		// The save of the node scope that `policiesWith` serves.
 		const NODE_SAVED = { ...policy(2, [DENY_SLACK]), scopeId: 'node-scope' };
 
+		/** The policies after another admin deleted the project policy and added it again. */
+		const addedAgain = (policies: ReturnType<typeof policiesWith>) => ({
+			node: { ...policies.node, scopeId: 'node-scope-2' },
+			credential: { ...policies.credential, scopeId: 'credential-scope-2' },
+		});
+
 		/** Restricts Slack in the table and waits until the page shows the save. */
 		async function restrictSlack(view: ReturnType<typeof renderWithScopes>) {
 			await view.findByText('Slack');
@@ -673,6 +680,74 @@ describe('ProjectPolicyView', () => {
 			await waitFor(() =>
 				expect(mocks.deleteProjectPolicy).toHaveBeenLastCalledWith(expect.anything(), 'security', {
 					nodeTypesVersion: 5,
+					credentialTypesVersion: 1,
+				}),
+			);
+		});
+
+		it('counts the rules of a policy added again after the delete when the page opens again', async () => {
+			servePolicies(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 3));
+			savesAs(NODE_SAVED);
+			const view = renderWithScopes();
+			await restrictSlack(view);
+			await waitFor(() => expect(setByOf(view.getByTestId, SLACK)).toBe('This project'));
+			await confirmDelete(view);
+			await waitFor(() => expect(mocks.push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW }));
+			view.unmount();
+			servePolicies(
+				addedAgain(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 0)),
+			);
+
+			await confirmDelete(renderView({ pinia: getActivePinia() }));
+
+			expect(mocks.confirm).toHaveBeenLastCalledWith(
+				"Security Engineering follows the instance policy again. This can't be undone.",
+				expect.any(String),
+				expect.any(Object),
+			);
+			await waitFor(() =>
+				expect(mocks.deleteProjectPolicy).toHaveBeenLastCalledWith(expect.anything(), 'security', {
+					nodeTypesVersion: 1,
+					credentialTypesVersion: 1,
+				}),
+			);
+		});
+
+		it('deletes on the second try when another admin deleted the policy and added it again while the page was open', async () => {
+			servePolicies(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 3));
+			savesAs(NODE_SAVED);
+			mocks.deleteProjectPolicy.mockImplementationOnce(async () => {
+				servePolicies(
+					addedAgain(policiesWith({ nodeTypesVersion: 1, credentialTypesVersion: 1 }, 0, 2)),
+				);
+				throw new ResponseError('changed', { httpStatusCode: 409 });
+			});
+			const view = renderWithScopes();
+			await restrictSlack(view);
+			await waitFor(() => expect(setByOf(view.getByTestId, SLACK)).toBe('This project'));
+
+			await confirmDelete(view);
+
+			await waitFor(() =>
+				expect(mocks.showMessage).toHaveBeenCalledWith(
+					expect.objectContaining({ type: 'warning', title: 'The policy changed' }),
+				),
+			);
+			expect(mocks.deleteProjectPolicy).toHaveBeenCalledWith(expect.anything(), 'security', {
+				nodeTypesVersion: 2,
+				credentialTypesVersion: 1,
+			});
+
+			await confirmDelete(view);
+
+			expect(mocks.confirm).toHaveBeenLastCalledWith(
+				"Security Engineering follows the instance policy again: its 2 rules are removed. This can't be undone.",
+				expect.any(String),
+				expect.any(Object),
+			);
+			await waitFor(() =>
+				expect(mocks.deleteProjectPolicy).toHaveBeenLastCalledWith(expect.anything(), 'security', {
+					nodeTypesVersion: 1,
 					credentialTypesVersion: 1,
 				}),
 			);
