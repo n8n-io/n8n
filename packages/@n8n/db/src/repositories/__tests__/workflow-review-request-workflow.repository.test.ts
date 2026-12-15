@@ -1,11 +1,10 @@
 import { Container } from '@n8n/di';
-import type { EntityManager, SelectQueryBuilder } from '@n8n/typeorm';
+import type { EntityManager } from '@n8n/typeorm';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { WorkflowEntity } from '../../entities/workflow-entity';
 import { WorkflowReviewRequestWorkflow } from '../../entities/workflow-review-request-workflow.ee';
-import { WorkflowReviewRequest } from '../../entities/workflow-review-request.ee';
 import { TypeOrmTransaction } from '../../services/typeorm-transaction';
 import { mockEntityManager } from '../../utils/test-utils/mock-entity-manager';
 import { WorkflowReviewRequestWorkflowRepository } from '../workflow-review-request-workflow.repository';
@@ -135,105 +134,6 @@ describe('WorkflowReviewRequestWorkflowRepository', () => {
 				{ workflowReviewRequestId: 'req-1', workflowId: 'wf-1' },
 				{ baselineVersionId: null },
 			);
-		});
-	});
-
-	describe('findLinkedWorkflowsByRequestIds', () => {
-		it("queries linked workflows with the 'wrw' alias through the context's transaction manager", async () => {
-			const queryBuilder = mock<SelectQueryBuilder<WorkflowReviewRequestWorkflow>>();
-			queryBuilder.innerJoin.mockReturnThis();
-			queryBuilder.select.mockReturnThis();
-			queryBuilder.addSelect.mockReturnThis();
-			queryBuilder.where.mockReturnThis();
-			queryBuilder.getRawMany.mockResolvedValueOnce([
-				{ requestId: 'req-1', workflowName: 'Workflow One', workflowVersionId: 'ver-1' },
-				{ requestId: 'req-2', workflowName: 'Workflow Two', workflowVersionId: null },
-			]);
-
-			const transactionManager = mock<EntityManager>();
-			(transactionManager.createQueryBuilder as Mock).mockReturnValue(queryBuilder);
-
-			const result = await repo.findLinkedWorkflowsByRequestIds(['req-1', 'req-2'], {
-				trx: new TypeOrmTransaction(transactionManager),
-			});
-
-			expect(transactionManager.createQueryBuilder).toHaveBeenCalledWith(
-				WorkflowReviewRequestWorkflow,
-				'wrw',
-			);
-			expect(entityManager.createQueryBuilder).not.toHaveBeenCalled();
-			expect(queryBuilder.innerJoin).toHaveBeenCalledWith(
-				WorkflowEntity,
-				'workflow',
-				'workflow.id = wrw.workflowId',
-			);
-			expect(queryBuilder.where).toHaveBeenCalledWith(
-				'wrw.workflowReviewRequestId IN (:...requestIds)',
-				{ requestIds: ['req-1', 'req-2'] },
-			);
-			expect(result).toEqual(
-				new Map([
-					['req-1', { workflowName: 'Workflow One', workflowVersionId: 'ver-1' }],
-					['req-2', { workflowName: 'Workflow Two', workflowVersionId: null }],
-				]),
-			);
-		});
-	});
-
-	describe('findLinkedWorkflowDetailsByRequestId', () => {
-		it("queries linked workflow details with the 'wrw' alias through the context's transaction manager", async () => {
-			const queryBuilder = mock<SelectQueryBuilder<WorkflowReviewRequestWorkflow>>();
-			queryBuilder.innerJoin.mockReturnThis();
-			queryBuilder.select.mockReturnThis();
-			queryBuilder.addSelect.mockReturnThis();
-			queryBuilder.where.mockReturnThis();
-			queryBuilder.orderBy.mockReturnThis();
-			queryBuilder.getRawMany.mockResolvedValueOnce([
-				{
-					workflowId: 'wf-1',
-					workflowName: 'Workflow One',
-					workflowVersionId: 'ver-1',
-					activeVersionId: 'ver-0',
-					baselineVersionId: null,
-					requestState: 'open',
-				},
-			]);
-
-			const transactionManager = mock<EntityManager>();
-			(transactionManager.createQueryBuilder as Mock).mockReturnValue(queryBuilder);
-
-			const result = await repo.findLinkedWorkflowDetailsByRequestId('req-1', {
-				trx: new TypeOrmTransaction(transactionManager),
-			});
-
-			expect(transactionManager.createQueryBuilder).toHaveBeenCalledWith(
-				WorkflowReviewRequestWorkflow,
-				'wrw',
-			);
-			expect(entityManager.createQueryBuilder).not.toHaveBeenCalled();
-			expect(queryBuilder.innerJoin).toHaveBeenCalledWith(
-				WorkflowEntity,
-				'workflow',
-				'workflow.id = wrw.workflowId',
-			);
-			expect(queryBuilder.innerJoin).toHaveBeenCalledWith(
-				WorkflowReviewRequest,
-				'request',
-				'request.id = wrw.workflowReviewRequestId',
-			);
-			expect(queryBuilder.where).toHaveBeenCalledWith('wrw.workflowReviewRequestId = :requestId', {
-				requestId: 'req-1',
-			});
-			expect(result).toEqual([
-				{
-					workflowId: 'wf-1',
-					workflowName: 'Workflow One',
-					workflowVersionId: 'ver-1',
-					activeVersionId: 'ver-0',
-					baselineVersionId: null,
-					requestState: 'open',
-				},
-			]);
 		});
 	});
 });

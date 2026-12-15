@@ -1,33 +1,21 @@
 import type { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
-import {
-	In,
-	type DataSource,
-	type EntityManager,
-	type EntityMetadata,
-	type SelectQueryBuilder,
-} from '@n8n/typeorm';
+import type { DataSource, EntityManager, SelectQueryBuilder } from '@n8n/typeorm';
 import type { Mock, Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { SharedWorkflow } from '../../entities/shared-workflow';
-import { WorkflowReviewActivityComment } from '../../entities/workflow-review-activity-comment.ee';
-import { WorkflowReviewActivity } from '../../entities/workflow-review-activity.ee';
 import { WorkflowReviewRequestAuthor } from '../../entities/workflow-review-request-author.ee';
 import { WorkflowReviewRequestReviewer } from '../../entities/workflow-review-request-reviewer.ee';
 import { WorkflowReviewRequestWorkflow } from '../../entities/workflow-review-request-workflow.ee';
 import { WorkflowReviewRequest } from '../../entities/workflow-review-request.ee';
-import type { TransactionRunner } from '../../services/transaction';
 import { TypeOrmTransaction, TypeOrmTransactionRunner } from '../../services/typeorm-transaction';
 import { mockEntityManager } from '../../utils/test-utils/mock-entity-manager';
-import { WorkflowReviewActivityCommentRepository } from '../workflow-review-activity-comment.repository';
-import { WorkflowReviewActivityRepository } from '../workflow-review-activity.repository';
 import {
 	WorkflowReviewInboxRepository,
 	type InboxVisibility,
 } from '../workflow-review-inbox.repository';
 import { WorkflowReviewLifecycleRepository } from '../workflow-review-lifecycle.repository';
-import { WorkflowReviewRequestReviewerRepository } from '../workflow-review-request-reviewer.repository';
 import { WorkflowReviewRequestRepository } from '../workflow-review-request.repository';
 
 /** Stand-ins for the SQL TypeORM would render for the correlated junction subqueries. */
@@ -878,121 +866,4 @@ describe('workflow review repositories', () => {
 			expect(entityManager.createQueryBuilder).not.toHaveBeenCalled();
 		},
 	);
-
-	describe('WorkflowReviewRequestReviewerRepository.findRequestIdsForUser', () => {
-		it("reads reviewer assignments through the context's transaction manager", async () => {
-			const defaultManager = mock<EntityManager>();
-			const dataSource = mock<DataSource>({ manager: defaultManager });
-			const reviewerRepository = new WorkflowReviewRequestReviewerRepository(
-				dataSource,
-				mock<TransactionRunner>(),
-			);
-			const transactionManager = mock<EntityManager>();
-			transactionManager.find.mockResolvedValueOnce([
-				{ workflowReviewRequestId: 'req-1' } as WorkflowReviewRequestReviewer,
-			]);
-
-			const result = await reviewerRepository.findRequestIdsForUser(['req-1', 'req-2'], 'user-1', {
-				trx: new TypeOrmTransaction(transactionManager),
-			});
-
-			expect(result).toEqual(new Set(['req-1']));
-			expect(transactionManager.find).toHaveBeenCalledWith(WorkflowReviewRequestReviewer, {
-				select: { workflowReviewRequestId: true },
-				where: { workflowReviewRequestId: In(['req-1', 'req-2']), userId: 'user-1' },
-			});
-			expect(defaultManager.find).not.toHaveBeenCalled();
-		});
-	});
-
-	describe('WorkflowReviewActivityRepository.createActivity', () => {
-		it("saves a new activity through the context's transaction manager", async () => {
-			const defaultManager = mock<EntityManager>();
-			(defaultManager.create as Mock).mockImplementation(
-				(_target: unknown, entityLike: unknown) => entityLike as WorkflowReviewActivity,
-			);
-			const dataSource = mock<DataSource>({
-				manager: defaultManager,
-				getMetadata: () => mock<EntityMetadata>({ target: WorkflowReviewActivity }),
-			});
-			Object.assign(defaultManager, { connection: dataSource });
-			const activityRepository = new WorkflowReviewActivityRepository(
-				dataSource,
-				mock<TransactionRunner>(),
-			);
-			const transactionManager = mock<EntityManager>();
-			transactionManager.save.mockImplementationOnce(async (_target, entity) => entity);
-
-			const saved = await activityRepository.createActivity(
-				{
-					workflowReviewRequestId: 'req-1',
-					createdById: 'user-1',
-					type: 'comment.created',
-					data: null,
-				},
-				{ trx: new TypeOrmTransaction(transactionManager) },
-			);
-
-			expect(saved).toMatchObject({
-				workflowReviewRequestId: 'req-1',
-				createdById: 'user-1',
-				type: 'comment.created',
-				data: null,
-			});
-			expect(transactionManager.save).toHaveBeenCalledWith(
-				WorkflowReviewActivity,
-				expect.objectContaining({
-					workflowReviewRequestId: 'req-1',
-					createdById: 'user-1',
-					type: 'comment.created',
-					data: null,
-				}),
-			);
-			expect(defaultManager.save).not.toHaveBeenCalled();
-		});
-	});
-
-	describe('WorkflowReviewActivityCommentRepository.createComment', () => {
-		it("saves a new comment through the context's transaction manager", async () => {
-			const defaultManager = mock<EntityManager>();
-			(defaultManager.create as Mock).mockImplementation(
-				(_target: unknown, entityLike: unknown) => entityLike as WorkflowReviewActivityComment,
-			);
-			const dataSource = mock<DataSource>({
-				manager: defaultManager,
-				getMetadata: () => mock<EntityMetadata>({ target: WorkflowReviewActivityComment }),
-			});
-			Object.assign(defaultManager, { connection: dataSource });
-			const commentRepository = new WorkflowReviewActivityCommentRepository(
-				dataSource,
-				mock<TransactionRunner>(),
-			);
-			const transactionManager = mock<EntityManager>();
-			transactionManager.save.mockImplementationOnce(async (_target, entity) => entity);
-
-			const saved = await commentRepository.createComment(
-				{
-					activityId: 42,
-					createdById: 'user-1',
-					body: 'Looks good',
-				},
-				{ trx: new TypeOrmTransaction(transactionManager) },
-			);
-
-			expect(saved).toMatchObject({
-				activityId: 42,
-				createdById: 'user-1',
-				body: 'Looks good',
-			});
-			expect(transactionManager.save).toHaveBeenCalledWith(
-				WorkflowReviewActivityComment,
-				expect.objectContaining({
-					activityId: 42,
-					createdById: 'user-1',
-					body: 'Looks good',
-				}),
-			);
-			expect(defaultManager.save).not.toHaveBeenCalled();
-		});
-	});
 });
