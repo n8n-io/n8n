@@ -1,0 +1,23 @@
+packages/@n8n/instance-ai/src/tools/orchestration/verification/record-live-run.ts
+  s_29efda91605374::t_013f979fbebe01 30
+  s_29efda91605374::t_6c22e67dbab9a5 15,75
+  s_29efda91605374::t_abd00012f9f267 76
+packages/@n8n/instance-ai/src/tools/orchestration/verification/__tests__/record-live-run.test.ts
+  s_29efda91605374::t_3ef351235bec98 215-242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cb5c8096128d90a52a8f25f0d258a26bf4e0e183",
+  "prompts": {},
+  "sessions": {
+    "s_29efda91605374": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d3f63deb-2445-49b2-a29e-861db5c1ff95",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}
