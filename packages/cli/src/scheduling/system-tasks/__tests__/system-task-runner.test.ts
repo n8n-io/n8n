@@ -43,7 +43,6 @@ describe('SystemTaskRunner', () => {
 		durableScheduler.isActive.mockReturnValue(schedulerActive);
 		const errorReporter = mock<ErrorReporter>();
 		const jobRegistrar = mock<SystemTaskJobRegistrar>();
-		jobRegistrar.isProvisioned.mockResolvedValue(false);
 		const jobs = mock<ScheduledJobRepository>();
 		jobs.findPayloadsByOwnerIds.mockResolvedValue([]);
 		const systemTaskOwner = new SystemTaskScheduledJobOwner(jobs);
@@ -398,118 +397,6 @@ describe('SystemTaskRunner', () => {
 				expect.any(Error),
 				expect.objectContaining({ extra: { systemTask: 'dummy' } }),
 			);
-		});
-	});
-
-	describe('in-memory runs of a task provisioned elsewhere', () => {
-		it('skips the run when a durable job is stored for the task', async () => {
-			const { runner, metadata, jobRegistrar, logger } = setup();
-			dummy.target = {
-				scope: 'cluster',
-				scheduler: { retryOnFailure: true },
-				leaderTimer: { retryDelaySeconds: 1 },
-			};
-			jobRegistrar.isProvisioned.mockResolvedValue(true);
-			metadata.register(DummySystemTask);
-			await initRunner(runner);
-
-			await vi.advanceTimersByTimeAsync(2 * ONE_INTERVAL_MS);
-
-			expect(dummy.runCount).toBe(0);
-			expect(jobRegistrar.isProvisioned).toHaveBeenCalledTimes(2);
-			expect(jobRegistrar.isProvisioned).toHaveBeenCalledWith('dummy');
-			expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining('Skipped'), {
-				name: 'dummy',
-			});
-		});
-
-		it('skips a takeover run when a durable job is stored for the task', async () => {
-			const { runner, metadata, jobRegistrar } = setup();
-			dummy.target = {
-				scope: 'cluster',
-				scheduler: { retryOnFailure: true },
-				leaderTimer: { runOnTakeover: true },
-			};
-			jobRegistrar.isProvisioned.mockResolvedValue(true);
-			metadata.register(DummySystemTask);
-
-			await initRunner(runner);
-
-			expect(dummy.runCount).toBe(0);
-		});
-
-		it('runs when no durable job is stored for the task', async () => {
-			const { runner, metadata, jobRegistrar } = setup();
-			dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
-			jobRegistrar.isProvisioned.mockResolvedValue(false);
-			metadata.register(DummySystemTask);
-			await initRunner(runner);
-
-			await vi.advanceTimersByTimeAsync(ONE_INTERVAL_MS);
-
-			expect(dummy.runCount).toBe(1);
-		});
-
-		it('does not run a task whose store check settles after stepdown', async () => {
-			const { runner, metadata, jobRegistrar } = setup();
-			dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
-			let settleCheck!: (exists: boolean) => void;
-			jobRegistrar.isProvisioned.mockReturnValue(
-				new Promise<boolean>((resolve) => {
-					settleCheck = resolve;
-				}),
-			);
-			metadata.register(DummySystemTask);
-			await initRunner(runner);
-			await vi.advanceTimersByTimeAsync(ONE_INTERVAL_MS);
-
-			const stepdown = runner.stopLeaderTimers();
-			settleCheck(false);
-			await stepdown;
-
-			expect(dummy.runCount).toBe(0);
-		});
-
-		it('does not run a task whose store check settles after stepdown and takeover', async () => {
-			const { runner, metadata, jobRegistrar, eventService } = setup();
-			dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
-			let settleCheck!: (exists: boolean) => void;
-			jobRegistrar.isProvisioned.mockReturnValueOnce(
-				new Promise<boolean>((resolve) => {
-					settleCheck = resolve;
-				}),
-			);
-			jobRegistrar.isProvisioned.mockResolvedValue(false);
-			metadata.register(DummySystemTask);
-			await initRunner(runner);
-			await vi.advanceTimersByTimeAsync(ONE_INTERVAL_MS);
-
-			const stepdown = runner.stopLeaderTimers();
-			runner.startLeaderTimers();
-			settleCheck(false);
-			await stepdown;
-
-			expect(dummy.runCount).toBe(0);
-			expect(eventService.emit).toHaveBeenCalledWith('system-task-run-skipped', {
-				name: 'dummy',
-				reason: 'aborted',
-			});
-
-			await vi.advanceTimersByTimeAsync(ONE_INTERVAL_MS);
-
-			expect(dummy.runCount).toBe(1);
-		});
-
-		it('does not ask for a task that never runs durably', async () => {
-			const { runner, metadata, jobRegistrar } = setup();
-			jobRegistrar.isProvisioned.mockResolvedValue(true);
-			metadata.register(DummySystemTask);
-			await initRunner(runner);
-
-			await vi.advanceTimersByTimeAsync(ONE_INTERVAL_MS);
-
-			expect(dummy.runCount).toBe(1);
-			expect(jobRegistrar.isProvisioned).not.toHaveBeenCalled();
 		});
 	});
 
@@ -1241,45 +1128,6 @@ describe('SystemTaskRunner', () => {
 				['system-task-run-skipped', { name: 'dummy', reason: 'overlap' }],
 			]);
 			expect(emitted(eventService, 'system-task-run-started')).toHaveLength(1);
-		});
-
-		it('emits a run skipped for a durable job provisioned elsewhere, without starting it', async () => {
-			const { runner, metadata, jobRegistrar, eventService } = setup();
-			dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
-			jobRegistrar.isProvisioned.mockResolvedValue(true);
-			metadata.register(DummySystemTask);
-			await initRunner(runner);
-
-			await vi.advanceTimersByTimeAsync(ONE_INTERVAL_MS);
-
-			expect(eventService.emit).toHaveBeenCalledWith('system-task-run-skipped', {
-				name: 'dummy',
-				reason: 'provisioned_elsewhere',
-			});
-			expect(emitted(eventService, 'system-task-run-started')).toHaveLength(0);
-		});
-
-		it('emits a run skipped when its store check settles after stepdown', async () => {
-			const { runner, metadata, jobRegistrar, eventService } = setup();
-			dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
-			let settleCheck!: (exists: boolean) => void;
-			jobRegistrar.isProvisioned.mockReturnValue(
-				new Promise<boolean>((resolve) => {
-					settleCheck = resolve;
-				}),
-			);
-			metadata.register(DummySystemTask);
-			await initRunner(runner);
-			await vi.advanceTimersByTimeAsync(ONE_INTERVAL_MS);
-
-			const stepdown = runner.stopLeaderTimers();
-			settleCheck(false);
-			await stepdown;
-
-			expect(eventService.emit).toHaveBeenCalledWith('system-task-run-skipped', {
-				name: 'dummy',
-				reason: 'aborted',
-			});
 		});
 
 		it('emits a scheduling failure for a schedule it cannot plan', async () => {

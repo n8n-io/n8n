@@ -43,6 +43,9 @@ this. Two runs can overlap, or one occurrence can run again:
    occurrence again while attempts remain.
 2. A run ignores its `signal` after a timeout or a lease loss. It keeps going
    while the next run starts.
+3. One main runs the task on a leader timer and another main runs it on the
+   durable scheduler, for example during a rolling deploy. Each main runs the
+   occurrence.
 
 So write `run()` to tolerate a second run at the same time:
 
