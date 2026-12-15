@@ -145,7 +145,8 @@ const emit = defineEmits<{
 @use '@n8n/design-system/css/mixins/motion';
 
 .chip {
-	--agent-chip--background: light-dark(var(--background--surface), var(--background--subtle));
+	--agent-chip--base: light-dark(var(--background--surface), var(--background--subtle));
+	--agent-chip--background: var(--agent-chip--base);
 
 	display: inline-flex;
 	align-items: center;
@@ -172,8 +173,10 @@ const emit = defineEmits<{
 	position: relative;
 	overflow: hidden;
 	border-color: transparent;
+	// The hover color is translucent, so an opaque base keeps the border gradient out of the fill.
 	background:
 		linear-gradient(var(--agent-chip--background), var(--agent-chip--background)) padding-box,
+		linear-gradient(var(--agent-chip--base), var(--agent-chip--base)) padding-box,
 		var(--assistant--color--highlight-gradient) border-box;
 
 	// A light tint of the border gradient.
