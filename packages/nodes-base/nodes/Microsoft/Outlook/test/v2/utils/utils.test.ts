@@ -488,6 +488,8 @@ describe('Test MicrosoftOutlookV2, prepareAllDayRange', () => {
 		['2026-358', '2026-12-24'],
 		['2026-12-24T10:00:00.000+01:00[Europe/Berlin]', '2026-12-24'],
 		['202612', '2026-12-01'],
+		[DateTime.fromISO('2026-12-24T10:00:00', { zone: 'UTC' }) as unknown as string, '2026-12-24'],
+		[20261224 as unknown as string, '2026-12-24'],
 	])('should accept the End %s', (end, endDate) => {
 		expect(prepareAllDayRange(node, 0, '2026-11-20', end, 'UTC')).toEqual({
 			start: '2026-11-20T00:00:00',
