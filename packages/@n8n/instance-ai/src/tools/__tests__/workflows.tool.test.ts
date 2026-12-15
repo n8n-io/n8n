@@ -2278,6 +2278,28 @@ describe('workflows tool', () => {
 			expect(verificationDisclosure).toContain('NOT fully verified');
 			expect(verificationDisclosure).toContain('Send Email, Log Row');
 			expect(verificationDisclosure).toContain('Create Event');
+			expect((result as { guidance: string }).guidance).toContain('offer a live end-to-end test');
+		});
+
+		it('does not offer another live test when only the injected trigger input is unproven', async () => {
+			const context = contextWithClaim({
+				...partialClaim,
+				nodesNotReached: [],
+				simulatedNodes: [{ nodeName: 'Webhook', reason: 'Trigger output was injected test input' }],
+				liveTestRecommended: false,
+			});
+
+			const tool = createWorkflowToolRouter(context, 'full');
+			const result = await executeTool(tool, { action: 'publish', workflowId: 'wf1' }, {
+				suspend: vi.fn(),
+				resumeData: undefined,
+			} as never);
+
+			expect(context.workflowService.publish).not.toHaveBeenCalled();
+			expect(result).toMatchObject({ success: false, denied: true, reason: 'not_verified' });
+			const { guidance } = result as { guidance: string };
+			expect(guidance).toContain('Do not offer another live test');
+			expect(guidance).not.toContain('offer a live end-to-end test');
 		});
 
 		it('names the earlier version that passed a live test when the builder changed the workflow after it', async () => {

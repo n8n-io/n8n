@@ -1412,6 +1412,7 @@ async function resolveUnverifiedPublishDisclosure(
 ): Promise<
 	| {
 			message: string;
+			offerLiveTest: boolean;
 			details: NonNullable<
 				Extract<InstanceAiApprovalDetails, { action: 'publish-workflow' }>['verification']
 			>;
@@ -1437,6 +1438,7 @@ async function resolveUnverifiedPublishDisclosure(
 				message: changedSinceVerified
 					? `${message} ${describeEarlierVerifiedVersion(changedSinceVerified)}`
 					: message,
+				offerLiveTest: claim.liveTestRecommended,
 				details: {
 					level: claim.level,
 					unprovenTargets: claim.unprovenTargets,
@@ -1457,6 +1459,7 @@ async function resolveUnverifiedPublishDisclosure(
 				message:
 					'Verification ran but produced no verdict, so nothing about this workflow is proven.' +
 					(cause ? ` It reported: ${cause}` : ''),
+				offerLiveTest: true,
 				details: {
 					level: 'no-verdict',
 					cause,
@@ -1865,7 +1868,7 @@ async function handlePublish(
 			!hasSessionGrant(context, grantKey)) ||
 		unverifiedDisclosure !== undefined;
 
-	if (unverifiedDisclosure && input.acknowledgeUnverified !== true) {
+	if (verification && input.acknowledgeUnverified !== true) {
 		return {
 			success: false,
 			denied: true,
@@ -1873,8 +1876,11 @@ async function handlePublish(
 			verificationDisclosure: unverifiedDisclosure,
 			guidance:
 				`This workflow is not fully verified. ${unverifiedDisclosure} ` +
-				'Tell the user exactly this, and offer a live end-to-end test. Publish only if they still ' +
-				'ask for it, by calling publish again with `acknowledgeUnverified: true`.',
+				(verification.offerLiveTest
+					? 'Tell the user exactly this, and offer a live end-to-end test. '
+					: 'Tell the user exactly this. Do not offer another live test: it gives the trigger ' +
+						'test input again, so it cannot prove more. ') +
+				'Publish only if they still ask for it, by calling publish again with `acknowledgeUnverified: true`.',
 		};
 	}
 

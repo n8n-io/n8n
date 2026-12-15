@@ -15,12 +15,14 @@ import type { InstanceAiContext } from '../../../types';
 import type { VerificationClaim } from '../../../workflow-loop/workflow-loop-state';
 
 /**
- * Record a live run on the workflow's latest build outcome when it proves the
- * whole workflow. Returns the stored claim, or undefined when nothing changed.
+ * Record a live run on the workflow's latest build outcome when it proves more
+ * than the stored claim. Returns the stored claim, or undefined when nothing changed.
  *
- * Only a `verified` run is recorded: a live run can raise the verdict but never
- * lower it. A narrow or failed ad hoc run (one branch, injected trigger input,
- * saved pins) says less than the verification it would replace.
+ * A live run can raise the verdict but never lower it. A `verified` run is always
+ * recorded. A `partial` run is recorded only when its gaps are fewer than the
+ * stored gaps and are all in them: for example, a Webhook workflow whose writes
+ * ran for real and whose only gap is the injected trigger input. A narrow or
+ * failed ad hoc run (one branch, saved pins) says less than the claim it would replace.
  */
 export async function recordLiveRunVerification(args: {
 	context: InstanceAiContext;
@@ -60,7 +62,9 @@ export async function recordLiveRunVerification(args: {
 			plannedNodeCount: plan.length,
 			publishState: { activeVersionId: head.activeVersionId, draftVersionId: executedVersionId },
 		});
-		if (claim.level !== 'verified') return undefined;
+		if (claim.level !== 'verified' && !narrowsGaps(claim, outcome.verification?.claim)) {
+			return undefined;
+		}
 
 		const storedClaim = await workflowTaskService.recordVerification(outcome.workItemId, {
 			attempted: true,
@@ -90,4 +94,19 @@ export async function recordLiveRunVerification(args: {
 		});
 		return undefined;
 	}
+}
+
+function claimGaps(claim: VerificationClaim): Set<string> {
+	return new Set([
+		...claim.nodesNotReached,
+		...claim.simulatedNodes.map((node) => node.nodeName),
+		...claim.pinnedNodes,
+	]);
+}
+
+function narrowsGaps(live: VerificationClaim, stored: VerificationClaim | undefined): boolean {
+	if (live.level !== 'partial' || !stored) return false;
+	const liveGaps = claimGaps(live);
+	const storedGaps = claimGaps(stored);
+	return liveGaps.size < storedGaps.size && [...liveGaps].every((name) => storedGaps.has(name));
 }

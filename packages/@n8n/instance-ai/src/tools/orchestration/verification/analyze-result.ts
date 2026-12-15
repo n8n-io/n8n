@@ -32,7 +32,7 @@ export const WORKFLOW_PIN_SIMULATION_REASON =
 
 /** Disclosure for a trigger whose output the assistant injected instead of a real event. */
 export const INJECTED_TRIGGER_SIMULATION_REASON =
-	'Trigger output was injected test input, not a real event — run a live test to prove the trigger';
+	'Trigger output was injected test input, not a real event. Only a real event proves the trigger';
 
 /** Injected trigger output, deduplicated against the other simulation sources. */
 export function injectedTriggerSimulations(

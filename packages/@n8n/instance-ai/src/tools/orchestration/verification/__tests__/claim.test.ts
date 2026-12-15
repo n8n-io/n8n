@@ -1,4 +1,4 @@
-import type { VerificationAnalysis } from '../analyze-result';
+import { INJECTED_TRIGGER_SIMULATION_REASON, type VerificationAnalysis } from '../analyze-result';
 import { deriveVerificationClaim } from '../claim';
 
 function makeAnalysis(overrides: Partial<VerificationAnalysis> = {}): VerificationAnalysis {
@@ -48,6 +48,24 @@ describe('deriveVerificationClaim', () => {
 
 		expect(claim.level).toBe('partial');
 		expect(claim.publishReady).toBe(false);
+	});
+
+	it.each([
+		['the injected trigger input is the only gap', [], false],
+		['a write was also simulated', [{ nodeName: 'Send', reason: 'Sends a message' }], true],
+	])('recommends a live test only when it can prove more: %s', (_label, others, expected) => {
+		const claim = deriveVerificationClaim({
+			analysis: makeAnalysis({
+				reachedSimulatedNodes: [
+					{ nodeName: 'Trigger', reason: INJECTED_TRIGGER_SIMULATION_REASON },
+					...others,
+				],
+			}),
+			plannedNodeCount: 3,
+		});
+
+		expect(claim.level).toBe('partial');
+		expect(claim.liveTestRecommended).toBe(expected);
 	});
 
 	it('never claims verified for a pin-fed run', () => {

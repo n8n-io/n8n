@@ -1,5 +1,6 @@
 import type { InstanceAiContext } from '../../../../types';
 import type { WorkflowBuildOutcome } from '../../../../workflow-loop/workflow-loop-state';
+import { INJECTED_TRIGGER_SIMULATION_REASON } from '../analyze-result';
 import { recordLiveRunVerification } from '../record-live-run';
 import type { ExecutionRunResult } from '../types';
 import { emitWorkflowVerificationMetric } from '../verification-metric';
@@ -156,6 +157,35 @@ describe('recordLiveRunVerification', () => {
 
 		expect(claim).toBeUndefined();
 		expect(workflowTaskService.recordVerification).not.toHaveBeenCalled();
+	});
+
+	it('records a run that leaves fewer gaps than the stored claim', async () => {
+		// A Webhook workflow: the check simulated the write and injected the trigger input.
+		// The live run wrote for real, and only the injected trigger input is left.
+		const stored = makeOutcome();
+		const storedClaim = stored.verification?.claim;
+		if (!storedClaim) throw new Error('makeOutcome must store a claim');
+		storedClaim.simulatedNodes.push({
+			nodeName: 'Every Morning',
+			reason: INJECTED_TRIGGER_SIMULATION_REASON,
+		});
+		const { context, workflowTaskService } = createContext({ outcome: stored });
+
+		const claim = await recordLiveRunVerification({
+			context,
+			workflowId: 'wf_1',
+			result: makeRunResult({ injectedTriggerNodeName: 'Every Morning' }),
+		});
+
+		expect(claim).toMatchObject({
+			level: 'partial',
+			simulatedNodes: [{ nodeName: 'Every Morning', reason: INJECTED_TRIGGER_SIMULATION_REASON }],
+			liveTestRecommended: false,
+		});
+		expect(workflowTaskService.recordVerification).toHaveBeenCalledWith(
+			'wi_1',
+			expect.objectContaining({ executionId: 'exec-2', claim }),
+		);
 	});
 
 	it.each([
