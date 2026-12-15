@@ -213,7 +213,7 @@ defineExpose({ reloadTasks });
 <template>
 	<div :class="$style.container">
 		<ul :class="$style.list" data-testid="agent-triggers-list">
-			<li v-for="channel in props.channels" :key="channel.type">
+			<li v-for="channel in props.channels" :key="channel.type" :class="$style.channelRow">
 				<AgentChatChip
 					:enabled="isVariantC && channel.type === N8N_CHAT_INTEGRATION_TYPE"
 					:agent-id="props.agentId"
@@ -256,26 +256,29 @@ defineExpose({ reloadTasks });
 									data-testid="agent-triggers-chat-live"
 								/>
 							</template>
+							<!-- Keeps room for the switch, which sits outside the chip trigger -->
 							<template v-if="isN8nChat(channel)" #end>
-								<N8nSwitch
-									:model-value="channel.connected"
-									:disabled="props.disabled || props.removingChannel"
-									:aria-label="
-										i18n.baseText(
-											channel.connected
-												? 'agents.channels.n8nChat.makeUnavailable'
-												: 'agents.channels.n8nChat.makeAvailable',
-										)
-									"
-									data-testid="agent-triggers-channel-toggle"
-									@update:model-value="
-										emit('toggle-channel', { type: channel.type, enabled: $event })
-									"
-								/>
+								<span :class="$style.switchSpace" aria-hidden="true" />
 							</template>
 						</AgentTriggerListItem>
 					</template>
 				</AgentChatChip>
+				<!-- Outside the chip trigger, so focus and hover on the switch do not open the chip popover -->
+				<div v-if="isN8nChat(channel)" :class="$style.channelSwitch">
+					<N8nSwitch
+						:model-value="channel.connected"
+						:disabled="props.disabled || props.removingChannel"
+						:aria-label="
+							i18n.baseText(
+								channel.connected
+									? 'agents.channels.n8nChat.makeUnavailable'
+									: 'agents.channels.n8nChat.makeAvailable',
+							)
+						"
+						data-testid="agent-triggers-channel-toggle"
+						@update:model-value="emit('toggle-channel', { type: channel.type, enabled: $event })"
+					/>
+				</div>
 			</li>
 
 			<li v-for="task in taskRows" :key="task.id">
@@ -506,6 +509,26 @@ defineExpose({ reloadTasks });
 		--button--color: var(--text-color);
 		background-color: transparent;
 	}
+}
+
+.channelRow {
+	position: relative;
+	display: flex;
+}
+
+/** Same size as the switch, so the row text stops before it. */
+.switchSpace {
+	display: block;
+	inline-size: var(--spacing--xl);
+}
+
+/** Sits over the end of the row, at the place of the end slot. */
+.channelSwitch {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-end: var(--spacing--xs);
+	display: flex;
+	align-items: center;
 }
 
 .deactivated {
