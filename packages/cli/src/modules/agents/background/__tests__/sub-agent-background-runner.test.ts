@@ -329,6 +329,33 @@ describe('resumePaused', () => {
 		).rejects.toThrow(`This ${name} could not be resumed`);
 	});
 
+	it.each([
+		['approval', 'Approval expired'],
+		['userAction', 'User action expired'],
+	] as const)(
+		'refuses an answer to a %s after its deadline, before the sweep ends the job',
+		async (kind, message) => {
+			const { backgroundRunner, runner, jobService, jobRepository, context, suspension } =
+				prepare(true);
+			const waiting: AgentBackgroundJob = { ...job, status: 'suspended', pauseRequestId: null };
+			jobService.getOpenSuspension.mockResolvedValue({
+				...suspension,
+				kind,
+				token: 'token-1',
+				pending: { toolCallId: 'gate', suspended: true },
+				expiresAt: new Date(Date.now() - 1000),
+			} as NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>);
+
+			await expect(
+				backgroundRunner.resume(waiting, { token: 'token-1', resumeData: {} }, context),
+			).rejects.toThrow(message);
+
+			expect(jobRepository.resumeIfSuspended).not.toHaveBeenCalled();
+			expect(jobService.resume).not.toHaveBeenCalled();
+			expect(runner.resumeForeground).not.toHaveBeenCalled();
+		},
+	);
+
 	it('lets a stopped job wait again until its open suspension expires', async () => {
 		const { backgroundRunner, jobService, jobRepository, context, suspension } = prepare(true);
 		const expiresAt = new Date('2030-01-01T00:30:00Z');

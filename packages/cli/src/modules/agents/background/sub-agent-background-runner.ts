@@ -13,7 +13,11 @@ import {
 	SUB_AGENT_BACKGROUND_TIMEOUT_MS,
 	type BackgroundJobReceipt,
 } from './agent-background-job.service';
-import { couldNotResumeMessage, noLongerAvailableMessage } from './background-job-open-suspension';
+import {
+	couldNotResumeMessage,
+	expiredMessage,
+	noLongerAvailableMessage,
+} from './background-job-open-suspension';
 import type {
 	AgentBackgroundJobSettlement,
 	ExpectedBackgroundJobState,
@@ -209,6 +213,11 @@ export class SubAgentBackgroundRunner {
 			throw new UserError(
 				noLongerAvailableMessage(openSuspension ? openSuspension.kind : undefined),
 			);
+		}
+		// An expired job stays suspended until the next timeout sweep ends it. Do not resume it
+		// in that time: what it waited for can be gone, for example a closed browser session.
+		if (openSuspension.expiresAt.getTime() <= Date.now()) {
+			throw new UserError(expiredMessage(openSuspension.kind));
 		}
 		const { metadata, scope } = openSuspension;
 		const workspace = metadata.sharedWorkspace
