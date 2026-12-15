@@ -11,8 +11,10 @@ import type { CronExpression } from 'n8n-workflow';
  * Shared between the schedule REST endpoint and the JSON-config Zod schema so
  * both surfaces reject malformed crons with the same rule.
  */
-export function isValidCronExpression(expression: string): expression is CronExpression {
-	if (!validateCronExpression(expression).valid) return false;
+export function isValidCronExpression(
+	expression: string | null | undefined,
+): expression is CronExpression {
+	if (!expression || !validateCronExpression(expression).valid) return false;
 
 	try {
 		computeFirstRunAt(

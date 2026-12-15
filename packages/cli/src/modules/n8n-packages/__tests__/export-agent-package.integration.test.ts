@@ -173,6 +173,8 @@ beforeAll(async () => {
 				taskId,
 				enabled: false,
 				...task,
+				cronExpression: task.cronExpression ?? null,
+				runAt: task.runAt ? new Date(task.runAt) : null,
 				timezone: task.timezone ?? null,
 			})),
 		);

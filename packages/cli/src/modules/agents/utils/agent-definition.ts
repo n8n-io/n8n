@@ -1,4 +1,9 @@
-import type { AgentJsonConfig, AgentSkill, AgentTaskConfig } from '@n8n/api-types';
+import {
+	agentTaskSchema,
+	type AgentJsonConfig,
+	type AgentSkill,
+	type AgentTaskConfig,
+} from '@n8n/api-types';
 import type { OperationContext } from '@n8n/db';
 
 import type { AgentHistory } from '../entities/agent-history.entity';
@@ -75,7 +80,36 @@ export function getAgentDefinitionContent(
 	};
 }
 
-export function getAgentTaskBody(task: AgentTaskConfig) {
-	const { name, objective, cronExpression, timezone } = task;
-	return { name, objective, cronExpression, timezone: timezone ?? null };
+export interface AgentTaskBody {
+	name: string;
+	objective: string;
+	cronExpression: string | null;
+	timezone: string | null;
+	runAt?: string;
+}
+
+export function getAgentTaskBody(
+	task: Omit<AgentTaskConfig, 'runAt'> & { runAt?: string | Date | null },
+): AgentTaskBody {
+	const { name, objective, cronExpression, runAt, timezone } = task;
+	// Preserve the serialized shape of existing recurring definitions.
+	const body = {
+		name,
+		objective,
+		cronExpression: cronExpression ?? null,
+		timezone: timezone ?? null,
+	};
+	if (runAt === null || runAt === undefined) return body;
+	if (runAt instanceof Date) {
+		return {
+			...body,
+			runAt: Number.isFinite(runAt.getTime()) ? runAt.toISOString() : 'invalid',
+		};
+	}
+	return {
+		...body,
+		runAt: agentTaskSchema.shape.runAt.safeParse(runAt).success
+			? new Date(runAt).toISOString()
+			: runAt,
+	};
 }

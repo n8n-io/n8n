@@ -6,7 +6,11 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed } from 'vue';
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
 import type { AgentScheduleTestTargets, AgentTaskTestRequest } from '../types';
-import { describeSchedule, getNextScheduleOccurrence } from '../utils/scheduleBuilder';
+import {
+	describeSchedule,
+	formatOneTimeSchedule,
+	getNextScheduleOccurrence,
+} from '../utils/scheduleBuilder';
 import AgentChipButton from './AgentChipButton.vue';
 import AgentItemContextMenu from './AgentItemContextMenu.vue';
 
@@ -80,9 +84,11 @@ function testTask(task: AgentTaskRow) {
 
 function taskScheduleTooltip(task: AgentTaskRow): string {
 	const timezone = task.timezone ?? rootStore.timezone;
-	const description = getNextScheduleOccurrence(task.cronExpression, timezone)
-		? describeSchedule(task.cronExpression)
-		: null;
+	if (task.runAt) return formatOneTimeSchedule(task.runAt, timezone);
+	const description =
+		task.cronExpression && getNextScheduleOccurrence(task.cronExpression, timezone)
+			? describeSchedule(task.cronExpression)
+			: null;
 
 	if (!description) {
 		return i18n.baseText('agents.builder.tasks.schedule.invalidDescription' as BaseTextKey);

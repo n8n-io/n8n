@@ -144,6 +144,7 @@ erDiagram
   boolean enabled
   varchar_128_ name
   text objective
+  timestamp_3__with_time_zone runAt
   varchar_32_ taskId
   varchar_64_ timezone
   timestamp_3__with_time_zone updatedAt

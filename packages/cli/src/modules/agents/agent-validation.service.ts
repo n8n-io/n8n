@@ -732,7 +732,10 @@ export class AgentValidationService {
 				continue;
 			}
 			if (!ref.enabled) continue;
-			if (!agentTaskSchema.safeParse(task).success || !isValidCronExpression(task.cronExpression)) {
+			if (
+				!agentTaskSchema.safeParse(task).success ||
+				(!task.runAt && !isValidCronExpression(task.cronExpression))
+			) {
 				issues.push(issue('invalid_value', `tasks.${index}`, { kind: 'task', id: ref.id, index }));
 			}
 		}

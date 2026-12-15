@@ -49,6 +49,14 @@ Three kinds of **triggers** can start a published agent: chat integrations, the 
 
 The main starts the triggers of the published version, and asks the other mains to start their chat integrations. Then the main answers the editor.
 
+### One-time task schedules
+
+When you create a task at `POST /projects/:projectId/agents/v2/:agentId/tasks`, supply either a five-field `cronExpression` or a future `runAt`. Use an ISO 8601 timestamp with `Z` or a UTC offset. For example, `2026-12-25T14:00:00+01:00` with `timezone: "Europe/Berlin"` runs at `13:00 UTC`. The API returns the instant in UTC and keeps the IANA timezone for display. On PATCH, setting one schedule clears the other. Omit both fields to edit an expired task.
+
+Publish the agent to apply a new time or a change to the task's `enabled` flag. Deleting a one-time task or unpublishing the agent cancels the pending run. **Run now** uses the draft and does not consume the scheduled run.
+
+On startup and publication, n8n schedules only future instants. It does not catch up after downtime. A running scheduler can dispatch within the scheduler's misfire grace window (60 seconds by default). Before dispatch, the main records a unique claim for the agent, task and instant. A crash after this write can prevent execution, but no main retries the same instant. `GET .../tasks` returns `lastRunAt` for the latest one-time dispatch, not successful completion or manual runs. An expired time without a corresponding dispatch was missed. The task and its threads remain available.
+
 | Trigger | Where it runs |
 |---|---|
 | Chat integration | On every main, or only on the leader if the integration polls or keeps a connection open |

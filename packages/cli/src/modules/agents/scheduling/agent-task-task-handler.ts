@@ -10,7 +10,8 @@ import { AgentTaskJobRegistrar } from './agent-task-job-registrar';
 /**
  * Runs a due agent-task occurrence.
  *
- * The handoff is the start of the run. The handler takes the run lock, starts
+ * A one-time run uses a permanent claim, not a renewable lock.
+ * For recurring tasks, the handler takes the run lock, starts
  * the agent run in the background, and reports dispatched. The run lasts
  * minutes, far more than the lease of the occurrence, and nothing renews the
  * lease during the run. So the handler must not wait for the run. The
@@ -26,6 +27,7 @@ import { AgentTaskJobRegistrar } from './agent-task-job-registrar';
 @Service()
 export class AgentTaskTaskHandler implements TaskHandler {
 	readonly taskType = AGENT_TASK_TASK_TYPE;
+	private readonly startedAt = Date.now();
 
 	constructor(
 		private logger: Logger,
@@ -37,13 +39,20 @@ export class AgentTaskTaskHandler implements TaskHandler {
 
 	async execute(task: ClaimedTask, report: DispatchReporter): Promise<DispatchDecision> {
 		if (!isAgentTaskJobPayload(task.payload)) {
-			throw new UnexpectedError('Agent-task payload is missing agentId or taskId', {
+			throw new UnexpectedError('Invalid agent-task payload', {
 				extra: { taskId: task.id, jobId: task.jobId },
 			});
 		}
-		const { agentId, taskId } = task.payload;
+		const { agentId, taskId, runAt } = task.payload;
+		// The executor can claim a missed occurrence before startup removes its job.
+		if (runAt !== undefined && Date.parse(runAt) <= this.startedAt) {
+			return report.notDispatched();
+		}
 
-		const outcome = await this.agentTaskService.startScheduledRun(agentId, taskId);
+		const outcome =
+			runAt === undefined
+				? await this.agentTaskService.startScheduledRun(agentId, taskId)
+				: await this.agentTaskService.startScheduledRun(agentId, taskId, runAt);
 		if (outcome === 'stale') {
 			// The task no longer qualifies under the published config. The handler
 			// completes the occurrence without effect and reconciles again, so

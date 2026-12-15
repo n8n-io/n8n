@@ -1,5 +1,5 @@
 import { AGENT_TASK_CRON_EXPRESSION_MAX_LENGTH, AGENT_TASK_ID_MAX_LENGTH } from '@n8n/api-types';
-import { WithTimestamps } from '@n8n/db';
+import { DateTimeColumn, WithTimestamps } from '@n8n/db';
 import {
 	Column,
 	Entity,
@@ -12,7 +12,7 @@ import {
 
 import { Agent } from './agent.entity';
 
-/** A scheduled, recurring objective an agent runs on its own cron. */
+/** An objective that an agent runs on a schedule. */
 @Entity({ name: 'agent_task_definition' })
 export class AgentTask extends WithTimestamps {
 	@PrimaryColumn({
@@ -46,9 +46,17 @@ export class AgentTask extends WithTimestamps {
 	@Column({
 		type: 'varchar',
 		length: AGENT_TASK_CRON_EXPRESSION_MAX_LENGTH,
+		nullable: true,
 		comment: 'Cron schedule evaluated in the timezone of this task',
 	})
-	cronExpression: string;
+	cronExpression: string | null;
+
+	@DateTimeColumn({
+		precision: 3,
+		nullable: true,
+		comment: 'One-time schedule instant in UTC',
+	})
+	runAt: Date | null;
 
 	// Same shape as `scheduled_job.timezone`.
 	@Column({

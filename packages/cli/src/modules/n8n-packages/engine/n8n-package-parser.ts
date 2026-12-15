@@ -349,7 +349,7 @@ export class N8nPackageParser {
 			'@/modules/agents/integrations/cron-validation.js'
 		);
 		for (const [taskId, task] of Object.entries(tasks)) {
-			if (!isValidCronExpression(task.cronExpression)) {
+			if (!task.runAt && !isValidCronExpression(task.cronExpression)) {
 				throw new UserError(
 					`Package Agent "${agentId}" task "${taskId}" has an invalid cron expression.`,
 				);

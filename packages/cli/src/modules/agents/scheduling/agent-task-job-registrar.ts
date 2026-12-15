@@ -83,8 +83,11 @@ export class AgentTaskJobRegistrar {
 			: [];
 		const keptTaskIds = new Set<string>();
 		for (const snapshot of snapshots) {
-			const desired = this.desiredJobFor(agentId, snapshot);
+			const desired = await this.desiredJobFor(agentId, snapshot);
 			const payload: AgentTaskJobPayload = { agentId, taskId: snapshot.taskId };
+			if (snapshot.runAt !== null && Number.isFinite(snapshot.runAt.getTime())) {
+				payload.runAt = snapshot.runAt.toISOString();
+			}
 			await this.provisioner.provision({
 				owner: this.owner.member(agentId, snapshot.taskId),
 				taskType: AGENT_TASK_TASK_TYPE,
@@ -180,8 +183,47 @@ export class AgentTaskJobRegistrar {
 	 * timezone cannot be planned gives no job and a warning. The reconcile of
 	 * the agent does not fail, the same as in the in-memory registration path.
 	 */
-	private desiredJobFor(agentId: string, snapshot: AgentTaskSnapshot): DesiredJob | null {
-		const { taskId, cronExpression } = snapshot;
+	private async desiredJobFor(
+		agentId: string,
+		snapshot: AgentTaskSnapshot,
+	): Promise<DesiredJob | null> {
+		const { taskId, cronExpression, runAt } = snapshot;
+		if (runAt !== null) {
+			const fireAtMs = runAt instanceof Date ? runAt.getTime() : Date.parse(runAt);
+			if (!Number.isFinite(fireAtMs)) return null;
+			const fireAt = new Date(fireAtMs);
+			const name = agentTaskJobName(agentId, taskId);
+			const now = Date.now();
+			if (fireAtMs > now) {
+				return {
+					name,
+					schedule: { kind: 'one_off', fireAt },
+					firstRunAt: fireAt,
+				};
+			}
+
+			// Preserve an already-provisioned one-off job while its queued occurrence
+			// is within the misfire grace window. Never create a new job for a past instant.
+			const misfireGraceMs = this.globalConfig.scheduler.misfireGraceSeconds * 1000;
+			if (now - fireAtMs <= misfireGraceMs) {
+				const existing = await this.scheduledJobRepository.findManyByOwner(
+					this.scheduledJobRepository.manager,
+					this.owner.member(agentId, taskId),
+				);
+				const match = existing.find(
+					(job) =>
+						job.name === name && job.kind === 'one_off' && job.fireAt?.getTime() === fireAtMs,
+				);
+				if (match?.nextRunAt) {
+					return {
+						name,
+						schedule: { kind: 'one_off', fireAt },
+						firstRunAt: new Date(match.nextRunAt.getTime()),
+					};
+				}
+			}
+			return null;
+		}
 
 		// Also the type guard that narrows the stored string to a `CronExpression`.
 		if (!isValidCronExpression(cronExpression)) {

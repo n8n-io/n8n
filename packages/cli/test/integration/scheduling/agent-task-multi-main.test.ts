@@ -14,6 +14,7 @@ import { createAgent } from '@test-integration/db/agents';
 import { AgentTaskService } from '@/modules/agents/agent-task.service';
 import { AgentHistory } from '@/modules/agents/entities/agent-history.entity';
 import { AgentTaskSnapshotRepository } from '@/modules/agents/repositories/agent-task-snapshot.repository';
+import { AgentTaskRepository } from '@/modules/agents/repositories/agent-task.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AGENT_TASK_TASK_TYPE } from '@/modules/agents/scheduling/agent-task-job';
 import { AgentTaskJobRegistrar } from '@/modules/agents/scheduling/agent-task-job-registrar';
@@ -64,8 +65,7 @@ describe('agent tasks across two mains over one database', () => {
 		return scheduler;
 	};
 
-	/** A published agent with one task on the given cron. */
-	const publishAgentWithTask = async (cronExpression = '* * * * *') => {
+	const publishAgentWithTask = async (runAt: string | null = null) => {
 		const versionId = uuid();
 		// Task ids are capped at 32 characters.
 		const taskId = uuid().replaceAll('-', '');
@@ -86,15 +86,24 @@ describe('agent tasks across two mains over one database', () => {
 			schema: null,
 			tools: null,
 		});
+		const definition = {
+			name: 'Scheduled report',
+			objective: 'Report',
+			cronExpression: runAt === null ? '* * * * *' : null,
+			runAt: runAt === null ? null : new Date(runAt),
+			timezone: null,
+		};
+		await Container.get(AgentTaskRepository).insert({
+			id: taskId,
+			agentId: agent.id,
+			...definition,
+		});
 		await snapshotRepo.saveForVersion([
 			{
 				versionId,
 				taskId,
 				enabled: true,
-				name: 'Every minute',
-				objective: 'Report',
-				cronExpression,
-				timezone: null,
+				...definition,
 			},
 		]);
 		await agentRepo.update({ id: agent.id }, { activeVersionId: versionId });
@@ -157,6 +166,21 @@ describe('agent tasks across two mains over one database', () => {
 		});
 		expect(startScheduledRun).toHaveBeenCalledTimes(1);
 		expect(startScheduledRun).toHaveBeenCalledWith(agentId, taskId);
+	}, 15_000);
+
+	it('delivers the one-time schedule identity to only one main', async () => {
+		const runAt = new Date(Date.now() + 30_000).toISOString();
+		const { agentId, taskId } = await publishAgentWithTask(runAt);
+		const job = await provisionDueOccurrence(agentId);
+
+		await Promise.all([mainA.execute(), mainB.execute()]);
+
+		await retryUntil(async () => {
+			const occurrences = await taskRepo.findBy({ jobId: job.id });
+			expect(occurrences).toMatchObject([{ scheduledFor: new Date(runAt), status: 'succeeded' }]);
+		});
+		expect(startScheduledRun).toHaveBeenCalledTimes(1);
+		expect(startScheduledRun).toHaveBeenCalledWith(agentId, taskId, runAt);
 	}, 15_000);
 
 	it('removes the job of a task unpublished on another main once its occurrence fires stale', async () => {

@@ -1,5 +1,5 @@
 import type { AgentTaskDto, CreateAgentTaskDto, UpdateAgentTaskDto } from '@n8n/api-types';
-import { isValidTimeZone } from '@n8n/api-types';
+import { agentTaskSchema, isValidTimeZone } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { TransactionRunner, type User } from '@n8n/db';
@@ -36,6 +36,7 @@ import type { AgentTaskSnapshot } from './entities/agent-task-snapshot.entity';
 import { isValidCronExpression } from './integrations/cron-validation';
 import { AgentRepository } from './repositories/agent.repository';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
+import { getAgentTaskBody } from './utils/agent-definition';
 import { getAgentConfigHash } from './utils/agent-config-hash';
 import { composeJsonConfig } from './json-config/agent-config-composition';
 import type { AgentSkillRefs } from './json-config/agent-document';
@@ -59,16 +60,9 @@ const agentTaskScheduleGroup = (agentId: string): ScheduledTaskGroup => ({
 });
 
 /**
- * Owns an agent's scheduled tasks. Draft task bodies (name/objective/cron and
- * the timezone that cron is evaluated in — null meaning the instance timezone)
- * live in the `agent_task_definition` table; membership and the `enabled` flag live
- * in the agent config as `{ type: 'task', id, enabled }` refs (mirroring
- * skills). Scheduling is driven entirely by the PUBLISHED snapshot rows tied to
- * `activeVersionId`. `ScheduledTaskManager` registers a cron per enabled
- * snapshot row of a published agent (leader-only). Adding, removing, toggling,
- * or editing a task is a draft change that only affects scheduled runs once the
- * agent is (re)published — "republish to apply". Manual "Run now" deliberately
- * runs the live draft body instead.
+ * The published snapshot determines the schedule, body and enabled state.
+ * Deletion cancels one-time tasks immediately. Other changes take effect on
+ * publication. Manual runs use the draft and do not claim scheduled runs.
  */
 @Service()
 export class AgentTaskService {
@@ -95,7 +89,13 @@ export class AgentTaskService {
 
 	async list(agentId: string): Promise<AgentTaskDto[]> {
 		const tasks = await this.taskRepository.findByAgentId(agentId);
-		return tasks.map((task) => this.toDto(task));
+		const lastRuns = tasks.some((task) => task.runAt)
+			? await this.taskRepository.findLastRuns(agentId)
+			: undefined;
+		return tasks.map((task) => ({
+			...this.toDto(task),
+			lastRunAt: task.runAt ? (lastRuns?.get(task.id) ?? null) : null,
+		}));
 	}
 
 	async findImportIdOwners(taskIds: string[]): Promise<Array<Pick<AgentTask, 'id' | 'agentId'>>> {
@@ -155,7 +155,7 @@ export class AgentTaskService {
 			throw new BadRequestError('At least one task is required');
 		}
 
-		this.validateTasks(dtos);
+		for (const dto of dtos) this.validateTask(dto, true);
 		const agent = await getAgentOrThrow(this.agentRepository, agentId, projectId);
 		this.assertAgentHasConfig(agent.schema !== null);
 
@@ -167,13 +167,12 @@ export class AgentTaskService {
 				(agent.schema?.tasks ?? []).map((ref) => ref.id),
 			);
 			this.attachTaskRef(agent, taskId, dto.enabled ?? true);
+			const body = getAgentTaskBody(dto);
 			return this.taskRepository.create({
 				id: taskId,
 				agentId,
-				name: dto.name,
-				objective: dto.objective,
-				cronExpression: dto.cronExpression,
-				timezone: dto.timezone ?? null,
+				...body,
+				runAt: body.runAt !== undefined ? new Date(body.runAt) : null,
 			});
 		});
 
@@ -274,6 +273,19 @@ export class AgentTaskService {
 			context.pushRef,
 		);
 
+		// Unlike a recurring cron, a deleted one-time task must stop immediately.
+		if (agent.activeVersionId) {
+			const snapshot = await this.taskSnapshotRepository.findByVersionAndTaskId(
+				agent.activeVersionId,
+				taskId,
+			);
+			if (snapshot?.runAt) {
+				// The claim also checks for deletion if the scheduler is unavailable.
+				await this.requestReconcile(agentId).catch((error) =>
+					this.logger.warn('Failed to cancel a deleted task schedule', { agentId, taskId, error }),
+				);
+			}
+		}
 		this.logger.debug('[AgentTaskService] Deleted task', { agentId, taskId });
 	}
 
@@ -425,14 +437,31 @@ export class AgentTaskService {
 	}
 
 	private registerOrRefresh(agentId: string, snapshot: AgentTaskSnapshot): void {
-		const { taskId, cronExpression } = snapshot;
-		if (!isValidCronExpression(cronExpression)) {
-			this.logger.warn('[AgentTaskService] Skipping task with invalid cron', { taskId });
-			this.deregister(agentId, taskId);
+		const { taskId, cronExpression, runAt } = snapshot;
+		const runAtIso = runAt ? runAt.toISOString() : undefined;
+		this.deregister(agentId, taskId);
+		const onTick = () => {
+			void this.startScheduledRun(agentId, taskId, runAtIso).catch((error: unknown) => {
+				this.logger.error('[AgentTaskService] Scheduled task claim failed', {
+					taskId,
+					agentId,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			});
+		};
+		if (runAt) {
+			this.scheduledTaskManager.registerOnce(
+				agentTaskScheduleGroup(agentId),
+				taskId,
+				runAt,
+				onTick,
+			);
 			return;
 		}
-
-		this.deregister(agentId, taskId);
+		if (!isValidCronExpression(cronExpression)) {
+			this.logger.warn('[AgentTaskService] Skipping task with invalid cron', { taskId });
+			return;
+		}
 
 		const timezone = this.resolveTaskTimezone(snapshot.timezone, taskId);
 		const registered = this.scheduledTaskManager.register(
@@ -442,15 +471,7 @@ export class AgentTaskService {
 				expression: cronExpression,
 				timezone,
 			},
-			() => {
-				void this.startScheduledRun(agentId, taskId).catch((error: unknown) => {
-					this.logger.error('[AgentTaskService] Scheduled task lock failed', {
-						taskId,
-						agentId,
-						error: error instanceof Error ? error.message : String(error),
-					});
-				});
-			},
+			onTick,
 		);
 		if (!registered) return;
 
@@ -487,6 +508,7 @@ export class AgentTaskService {
 	async startScheduledRun(
 		agentId: string,
 		taskId: string,
+		runAt?: string,
 	): Promise<'started' | 'skipped-active' | 'skipped-disabled' | 'stale'> {
 		if (!(await this.settingsService.getEnabled())) return 'skipped-disabled';
 
@@ -503,6 +525,33 @@ export class AgentTaskService {
 			});
 			this.deregister(agentId, taskId);
 			return 'stale';
+		}
+
+		// A queued occurrence can outlive a switch between schedule types.
+		if (snapshot.runAt?.toISOString() !== runAt) return 'stale';
+		if (runAt !== undefined) {
+			const maxDelayMs = this.globalConfig.scheduler.misfireGraceSeconds * 1000;
+			const delay = Date.now() - Date.parse(runAt);
+			if (!(delay >= 0 && delay <= maxDelayMs)) {
+				this.logger.warn('[AgentTaskService] Skipping one-time task outside misfire grace window', {
+					taskId,
+					agentId,
+					runAt,
+					delayMs: delay,
+					maxDelayMs,
+				});
+				return 'stale';
+			}
+			// Commit before dispatch. Unlike a cron lock, this claim never expires.
+			const claimed = await this.taskRepository.claimOneTime(
+				agentId,
+				taskId,
+				runAt,
+				agent.activeVersionId,
+			);
+			if (!claimed) return 'stale';
+			void this.runScheduledTask(agent, snapshot);
+			return 'started';
 		}
 
 		const holderId = randomUUID();
@@ -698,16 +747,30 @@ export class AgentTaskService {
 		return task;
 	}
 
-	validateTasks(tasks: Array<{ cronExpression: string; timezone?: string | null }>): void {
-		for (const task of tasks) this.validateTask(task);
+	validateTasks(tasks: UpdateAgentTaskDto[]): void {
+		// Existing definitions can include expired tasks.
+		for (const task of tasks) this.validateTask(task, false);
 	}
 
 	assertAgentHasConfig(hasConfig: boolean): void {
 		if (!hasConfig) throw new BadRequestError('Agent has no config yet');
 	}
 
-	private validateTask(task: { cronExpression?: string; timezone?: string | null }): void {
-		if (task.cronExpression !== undefined) this.assertValidCron(task.cronExpression);
+	private validateTask(task: UpdateAgentTaskDto, requireFuture: boolean): void {
+		const cronExpression = task.cronExpression ?? null;
+		const runAt = task.runAt ?? null;
+		if ((cronExpression === null) === (runAt === null)) {
+			throw new BadRequestError('Provide exactly one of cronExpression or runAt.');
+		}
+		if (cronExpression !== null) this.assertValidCron(cronExpression);
+		if (runAt !== null) {
+			if (!agentTaskSchema.shape.runAt.safeParse(runAt).success) {
+				throw new BadRequestError('runAt must be an ISO 8601 timestamp with Z or a UTC offset.');
+			}
+			if (requireFuture && Date.parse(runAt) <= Date.now()) {
+				throw new BadRequestError('runAt must be in the future.');
+			}
+		}
 		this.assertValidTimezone(task.timezone);
 	}
 
@@ -736,6 +799,7 @@ export class AgentTaskService {
 			name: task.name,
 			objective: task.objective,
 			cronExpression: task.cronExpression,
+			runAt: task.runAt ? task.runAt.toISOString() : null,
 			timezone: task.timezone,
 			createdAt: task.createdAt.toISOString(),
 			updatedAt: task.updatedAt.toISOString(),
@@ -743,14 +807,19 @@ export class AgentTaskService {
 	}
 
 	private applyTaskUpdates(task: AgentTask, dto: UpdateAgentTaskDto): boolean {
-		this.validateTask(dto);
-		let changed = false;
-		if (dto.cronExpression !== undefined) {
-			if (dto.cronExpression !== task.cronExpression) {
-				task.cronExpression = dto.cronExpression;
-				changed = true;
-			}
-		}
+		// A supplied value replaces the other kind of schedule. Explicit null only
+		// clears that field. Validate the result, not the partial request.
+		const {
+			cronExpression = dto.runAt ? null : task.cronExpression,
+			runAt = dto.cronExpression ? null : (task.runAt?.toISOString() ?? null),
+		} = dto;
+		this.validateTask({ cronExpression, runAt, timezone: dto.timezone }, Boolean(dto.runAt));
+		const instant = runAt ? new Date(runAt) : null;
+		let changed =
+			cronExpression !== task.cronExpression ||
+			(instant?.getTime() ?? null) !== (task.runAt?.getTime() ?? null);
+		task.cronExpression = cronExpression;
+		task.runAt = instant;
 		// `null` resets to the instance timezone; omitting the field keeps the
 		// current one, so an older client can still update name/objective/cron.
 		if (dto.timezone !== undefined) {
@@ -775,11 +844,11 @@ export class AgentTaskService {
 	private async runScheduledTask(
 		agent: ProjectAgent,
 		snapshot: AgentTaskSnapshot,
-		lock: AgentTaskRunLockHandle,
+		lock?: AgentTaskRunLockHandle,
 	): Promise<void> {
 		const agentId = agent.id;
 		const taskId = snapshot.taskId;
-		const renewInterval = this.startTaskRunLockRenewal(lock);
+		const renewInterval = lock && this.startTaskRunLockRenewal(lock);
 		try {
 			await this.runTask(agent, snapshot);
 		} catch (error) {
@@ -790,13 +859,15 @@ export class AgentTaskService {
 			});
 		} finally {
 			clearInterval(renewInterval);
-			await this.taskRunLockRepository.release(lock).catch((error) => {
-				this.logger.warn('[AgentTaskService] Failed to release task run lock', {
-					taskId,
-					agentId,
-					error: error instanceof Error ? error.message : String(error),
+			if (lock) {
+				await this.taskRunLockRepository.release(lock).catch((error) => {
+					this.logger.warn('[AgentTaskService] Failed to release task run lock', {
+						taskId,
+						agentId,
+						error: error instanceof Error ? error.message : String(error),
+					});
 				});
-			});
+			}
 		}
 	}
 }

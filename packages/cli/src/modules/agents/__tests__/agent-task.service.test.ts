@@ -131,6 +131,7 @@ describe('AgentTaskService', () => {
 	const globalConfig = {
 		generic: { timezone: 'UTC' },
 		multiMainSetup: { enabled: false },
+		scheduler: { misfireGraceSeconds: 60 },
 	} as unknown as GlobalConfig;
 	let taskRepository: ReturnType<typeof mock<AgentTaskRepository>>;
 	let taskSnapshotRepository: ReturnType<typeof mock<AgentTaskSnapshotRepository>>;
@@ -213,6 +214,50 @@ describe('AgentTaskService', () => {
 	});
 
 	describe('create', () => {
+		it('stores the absolute instant and retains the display timezone', async () => {
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				Object.assign(makeAgent(), { projectId: PROJECT_ID }),
+			);
+			const task = await service.create(
+				AGENT_ID,
+				PROJECT_ID,
+				{
+					name: 'Report',
+					objective: 'Send',
+					enabled: true,
+					runAt: '2099-12-25T14:00:00+01:00',
+					timezone: 'Europe/Berlin',
+				},
+				telemetryContext,
+			);
+			expect(task).toMatchObject({
+				cronExpression: null,
+				runAt: '2099-12-25T13:00:00.000Z',
+				timezone: 'Europe/Berlin',
+			});
+		});
+
+		it.each([
+			[{}, 'exactly one'],
+			[{ runAt: '2099-01-01T00:00:00Z', cronExpression: '* * * * *' }, 'exactly one'],
+			[{ runAt: '2000-01-01T00:00:00Z' }, 'future'],
+			[{ runAt: 'not a date' }, 'ISO 8601'],
+		] as const)('rejects invalid create schedule %j', async (schedule, message) => {
+			await expect(
+				service.create(
+					AGENT_ID,
+					PROJECT_ID,
+					{
+						name: 'Report',
+						objective: 'Send',
+						enabled: true,
+						...schedule,
+					},
+					telemetryContext,
+				),
+			).rejects.toThrow(message);
+		});
+
 		it('creates the body and attaches a config ref enabled', async () => {
 			const agent = makeAgent({
 				schema: { name: 'a', model: 'm', instructions: 'i', tasks: [] },
@@ -233,6 +278,7 @@ describe('AgentTaskService', () => {
 
 			expect(dto.id).toMatch(/^task_/);
 			expect(dto.name).toBe('Daily');
+			expect(dto.runAt).toBeNull();
 			expect(taskRepository.create).toHaveBeenCalledWith(
 				expect.objectContaining({
 					id: expect.stringMatching(/^task_/),
@@ -470,6 +516,29 @@ describe('AgentTaskService', () => {
 			return task;
 		}
 
+		it('switches schedule types and preserves an expired date on a name change', async () => {
+			const task = arrangeUpdate({
+				runAt: new Date('2001-01-01T12:00:00.000Z'),
+				cronExpression: null,
+			});
+			const patch = async (dto: Parameters<AgentTaskService['update']>[3]) =>
+				await service.update(AGENT_ID, PROJECT_ID, task.id, dto, telemetryContext);
+			expect(await patch({ name: 'New' })).toMatchObject({
+				name: 'New',
+				runAt: '2001-01-01T12:00:00.000Z',
+			});
+			await expect(patch({ runAt: '2002-01-01T00:00:00Z' })).rejects.toThrow('future');
+			expect(await patch({ cronExpression: '0 9 * * *' })).toMatchObject({
+				runAt: null,
+				cronExpression: '0 9 * * *',
+			});
+			await expect(patch({ cronExpression: null })).rejects.toThrow('exactly one');
+			expect(await patch({ runAt: '2099-02-01T12:00:00Z' })).toMatchObject({
+				runAt: '2099-02-01T12:00:00.000Z',
+				cronExpression: null,
+			});
+		});
+
 		it('updates body fields without registering a cron (publish-driven)', async () => {
 			const task = arrangeUpdate({ timezone: 'Asia/Tokyo' });
 
@@ -679,6 +748,27 @@ describe('AgentTaskService', () => {
 	});
 
 	describe('registerEnabledForAgent', () => {
+		it('replaces a one-time timer on publish and cancels it on disable', async () => {
+			agentRepository.findOne.mockResolvedValue(publishedAgentWithTask());
+			const runAt = '2099-01-01T00:00:00.000Z';
+			taskSnapshotRepository.findEnabledByVersionId
+				.mockResolvedValueOnce([makeSnapshot({ cronExpression: null, runAt: new Date(runAt) })])
+				.mockResolvedValueOnce([]);
+			agentTaskScheduler.hasTarget.mockReturnValue(true);
+			agentTaskScheduler.getTargetIds.mockReturnValue(['task-1']);
+			await service.requestReconcile(AGENT_ID);
+			expect(agentTaskScheduler.deregisterTarget).toHaveBeenCalledWith(agentTaskGroup(), 'task-1');
+			expect(agentTaskScheduler.registerOnce).toHaveBeenCalledWith(
+				agentTaskGroup(),
+				'task-1',
+				new Date(runAt),
+				expect.any(Function),
+			);
+			await service.requestReconcile(AGENT_ID);
+			expect(agentTaskScheduler.deregisterTarget).toHaveBeenCalledTimes(2);
+			expect(agentTaskScheduler.registerOnce).toHaveBeenCalledTimes(1);
+		});
+
 		it('registers a cron job for each enabled published task snapshot', async () => {
 			(agentRepository.findOne as Mock).mockResolvedValue(publishedAgentWithTask());
 			(taskSnapshotRepository.findEnabledByVersionId as Mock).mockResolvedValue([makeSnapshot()]);
@@ -969,6 +1059,27 @@ describe('AgentTaskService', () => {
 			(agentRepository.findOne as Mock).mockResolvedValue(publishedAgentWithTask());
 			(taskSnapshotRepository.findByVersionAndTaskId as Mock).mockResolvedValue(snapshot);
 		};
+
+		it('rejects stale occurrences and starts only the winning one-time claim', async () => {
+			const runAt = new Date(Date.now() - 1000).toISOString();
+			arrangePublishedTask(makeSnapshot({ runAt: new Date(runAt), cronExpression: null }));
+			taskRepository.claimOneTime.mockResolvedValueOnce(true).mockResolvedValue(false);
+			(agentExecutionOrchestratorService.executeForTaskPublished as Mock).mockReturnValue(
+				emptyStream(),
+			);
+			await service.startScheduledRun(AGENT_ID, 'task-1');
+			await service.startScheduledRun(AGENT_ID, 'task-1', '2001-01-01T12:00:00.000Z');
+			expect(agentExecutionOrchestratorService.executeForTaskPublished).not.toHaveBeenCalled();
+			await service.startScheduledRun(AGENT_ID, 'task-1', runAt);
+			await service.startScheduledRun(AGENT_ID, 'task-1', runAt);
+			expect(
+				agentExecutionOrchestratorService.executeForTaskPublished,
+			).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					memory: expect.objectContaining({ threadId: expect.stringMatching(/^task-task-1-/) }),
+				}),
+			);
+		});
 
 		it('skips disabled ticks and runs the next enabled tick with the published objective', async () => {
 			arrangePublishedTask();

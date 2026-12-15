@@ -12,7 +12,11 @@ import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariant
 import AgentChatChip from './AgentChatChip.vue';
 import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggestedIcons.vue';
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
-import { describeSchedule, summarizeSchedule } from '../utils/scheduleBuilder';
+import {
+	describeSchedule,
+	formatOneTimeSchedule,
+	summarizeSchedule,
+} from '../utils/scheduleBuilder';
 import type { AgentTriggerChannelItem } from './AgentTriggersList.types';
 import type { AgentScheduleTestTargets, AgentTaskTestRequest } from '../types';
 
@@ -139,6 +143,8 @@ function channelReasons(channel: AgentTriggerChannelItem) {
 }
 
 function scheduleTitle(task: AgentTaskRow) {
+	if (task.runAt) return formatOneTimeSchedule(task.runAt, task.timezone ?? rootStore.timezone);
+	if (!task.cronExpression) return task.name;
 	const summary = summarizeSchedule(task.cronExpression);
 	if (summary) {
 		return i18n.baseText(summary.key, {
