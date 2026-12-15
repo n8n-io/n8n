@@ -27,6 +27,7 @@ import { AgentObservationEntity } from '../../entities/agent-observation.entity'
 import { AgentMemoryEntryLockRepository } from '../../repositories/agent-memory-entry-lock.repository';
 import { AgentMemoryEntryRepository } from '../../repositories/agent-memory-entry.repository';
 import { AgentMemoryScopeRepository } from '../../repositories/agent-memory-scope.repository';
+import { AgentObservationCursorRepository } from '../../repositories/agent-observation-cursor.repository';
 import { AgentObservationRepository } from '../../repositories/agent-observation.repository';
 import { AgentThreadRepository } from '../../repositories/agent-thread.repository';
 import { integrationMemoryResourceId } from '../../utils/agent-memory-scope';
@@ -1381,6 +1382,22 @@ describe('N8nMemoryImpl', () => {
 				lastModelId: null,
 			});
 
+			const cursorRepository = Container.get(AgentObservationCursorRepository);
+			await cursorRepository.updateResumeStateForScope(
+				agentId,
+				scopeId,
+				new Date(cursor.updatedAt.getTime() - 1),
+				{
+					resumeFromMessageId: 'stale-m1',
+					resumeFromAt: new Date('2026-05-12T09:00:00.000Z'),
+					resumeNotes: 'stale update',
+					lastRequestTokens: 999,
+					lastModelId: 'stale-model',
+				},
+				{},
+			);
+			expect(await memory.getResumeState(scopeId)).toEqual(resumeState);
+
 			const cleared: ObservationResumeState = {
 				observationScopeId: scopeId,
 				resumeFrom: null,
@@ -1498,6 +1515,44 @@ describe('N8nMemoryImpl', () => {
 					holderId: 'holder-2',
 				}),
 			).toBeNull();
+
+			const nextHeldUntil = new Date(claimed!.heldUntil.getTime() + 60_000);
+			expect(
+				await lockRepository.updateIfAvailable(
+					agentId,
+					scope.resourceId,
+					'holder-1',
+					nextHeldUntil,
+					new Date(claimed!.heldUntil.getTime() - 1),
+					{},
+				),
+			).toBe(false);
+			expect(
+				await lockRepository.updateIfAvailable(
+					agentId,
+					scope.resourceId,
+					'holder-1',
+					nextHeldUntil,
+					claimed!.heldUntil,
+					{},
+				),
+			).toBe(true);
+			expect(
+				await lockRepository.findByAgentResourceAndHolder(
+					agentId,
+					scope.resourceId,
+					'holder-2',
+					{},
+				),
+			).toBeNull();
+			expect(
+				await lockRepository.findByAgentResourceAndHolder(
+					agentId,
+					scope.resourceId,
+					'holder-1',
+					{},
+				),
+			).toMatchObject({ heldUntil: nextHeldUntil });
 		});
 
 		it('releases only the lock matching the bound agent, resource, and holder', async () => {
