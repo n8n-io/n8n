@@ -1075,7 +1075,7 @@ function handleSelectAction(params: INodeParameters) {
 			</N8nCallout>
 			<N8nCallout
 				v-if="restrictionHint"
-				theme="warning"
+				theme="info"
 				class="mt-xs"
 				data-test-id="node-restriction-hint-notice"
 			>

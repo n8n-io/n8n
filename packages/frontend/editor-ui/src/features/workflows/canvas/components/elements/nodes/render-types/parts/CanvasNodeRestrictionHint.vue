@@ -13,7 +13,7 @@ const i18n = useI18n();
 </script>
 
 <template>
-	<N8nTooltip :show-after="500" placement="bottom">
+	<N8nTooltip :show-after="500" placement="bottom" :content-class="$style.tooltip">
 		<template #content>
 			<TitledList :title="i18n.baseText('node.restrictionHint.title')" :items="items" />
 		</template>
@@ -22,6 +22,10 @@ const i18n = useI18n();
 </template>
 
 <style lang="scss" module>
+:global(.n8n-tooltip).tooltip {
+	max-width: 280px;
+}
+
 .hint {
 	color: var(--color--foreground--shade-2);
 }
