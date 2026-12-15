@@ -12775,6 +12775,8 @@
 	"promotions.preview.change.linked": "Linked",
 	"promotions.preview.select": "Select {name}",
 	"promotions.preview.selectContainer": "Select {name} and everything in it",
+	"promotions.preview.tree.search": "Search changes",
+	"promotions.preview.tree.search.empty": "No changes match your search",
 	"promotions.preview.tree.selectAll": "Select all",
 	"promotions.preview.tree.required": "Required",
 	"promotions.preview.tree.requiredBy": "Required by {names}",

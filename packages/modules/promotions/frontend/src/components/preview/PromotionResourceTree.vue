@@ -4,7 +4,15 @@ import type {
 	PromotionMissingDependency,
 	PromotionResource,
 } from '@n8n/api-types';
-import { N8nBadge, N8nButton, N8nCheckbox, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
+import {
+	N8nBadge,
+	N8nButton,
+	N8nCheckbox,
+	N8nIcon,
+	N8nInput,
+	N8nText,
+	N8nTooltip,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 
@@ -161,9 +169,23 @@ const rows = computed(() => {
 	});
 });
 
-const visibleRows = computed(() =>
-	rows.value.filter(({ section }) => section === undefined || !collapsed.value.has(section)),
-);
+/** Filters the rows by name. "Select all" and the section checkboxes still act on every row. */
+const search = ref('');
+const query = computed(() => search.value.trim().toLocaleLowerCase());
+
+const visibleRows = computed(() => {
+	if (!query.value) {
+		return rows.value.filter(
+			({ section }) => section === undefined || !collapsed.value.has(section),
+		);
+	}
+	// While users search, a match shows even in a collapsed section, under its heading.
+	const matches = rows.value.filter(
+		({ item }) => item.kind === 'resource' && item.label.toLocaleLowerCase().includes(query.value),
+	);
+	const sections = new Set(matches.map(({ section }) => section));
+	return rows.value.filter((row) => matches.includes(row) || sections.has(row.item.id));
+});
 
 /** A closed section with part of it selected shows how much, because its rows are hidden. */
 function groupTotal(id: string, { state, included, total }: GroupCheck): string {
@@ -183,6 +205,17 @@ const allState = computed(() => {
 
 <template>
 	<div :class="$style.tree" data-test-id="promotion-preview-tree">
+		<N8nInput
+			v-model="search"
+			size="small"
+			clearable
+			:placeholder="i18n.baseText('promotions.preview.tree.search')"
+			:aria-label="i18n.baseText('promotions.preview.tree.search')"
+			:class="$style.search"
+			data-test-id="promotion-preview-tree-search"
+		>
+			<template #prefix><N8nIcon icon="search" size="small" /></template>
+		</N8nInput>
 		<template v-if="selectable">
 			<div :class="$style.row">
 				<N8nCheckbox
@@ -405,6 +438,15 @@ const allState = computed(() => {
 				</li>
 			</template>
 		</ul>
+		<N8nText
+			v-if="query && visibleRows.length === 0"
+			step="xs"
+			color="text-light"
+			:class="$style.noMatch"
+			data-test-id="promotion-preview-tree-no-match"
+		>
+			{{ i18n.baseText('promotions.preview.tree.search.empty') }}
+		</N8nText>
 	</div>
 </template>
 
@@ -416,6 +458,15 @@ const allState = computed(() => {
 	min-height: 0;
 	overflow-y: auto;
 	padding: var(--spacing--xs) var(--spacing--2xs);
+}
+
+.search {
+	flex-shrink: 0;
+	margin-bottom: var(--spacing--2xs);
+}
+
+.noMatch {
+	padding: var(--spacing--2xs);
 }
 
 .list {

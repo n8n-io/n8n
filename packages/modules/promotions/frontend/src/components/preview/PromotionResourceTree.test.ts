@@ -150,6 +150,32 @@ describe('PromotionResourceTree', () => {
 		).toHaveTextContent('…/Daily/');
 	});
 
+	it('should filter the rows by name and keep the heading of each section with a match', async () => {
+		const { getByTestId, getByRole, queryAllByTestId, getAllByTestId } = render([]);
+		const keys = () =>
+			queryAllByTestId('promotion-preview-tree-row').map((element) => element.dataset.resourceKey);
+		const sections = () =>
+			queryAllByTestId('promotion-preview-tree-group').map((element) => element.dataset.groupId);
+
+		await userEvent.type(getByRole('textbox', { name: 'Search changes' }), 'PAY');
+
+		expect(keys()).toEqual(['folder:f1', 'workflow:w2']);
+		expect(sections()).toEqual(['section:project:p1']);
+		// The heading still counts every row of the project, not only the matches.
+		expect(
+			within(getAllByTestId('promotion-preview-tree-group')[0]).getByTestId(
+				'promotion-preview-group-total',
+			),
+		).toHaveTextContent('(8)');
+
+		await userEvent.clear(getByRole('textbox', { name: 'Search changes' }));
+		await userEvent.type(getByRole('textbox', { name: 'Search changes' }), 'zzz');
+		expect(keys()).toEqual([]);
+		expect(getByTestId('promotion-preview-tree-no-match')).toHaveTextContent(
+			'No changes match your search',
+		);
+	});
+
 	it('should count the resources that "Select all" can select', () => {
 		const { getByTestId } = render([]);
 
