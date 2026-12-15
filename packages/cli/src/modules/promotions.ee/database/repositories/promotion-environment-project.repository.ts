@@ -3,6 +3,7 @@ import {
 	BaseRepository,
 	isForeignKeyConstraintError,
 	isUniqueConstraintError,
+	type OperationContext,
 	Project,
 	TransactionRunner,
 } from '@n8n/db';
@@ -77,6 +78,22 @@ export class PromotionEnvironmentProjectRepository extends BaseRepository<Promot
 			where: { environmentId },
 			select: { projectId: true },
 			order: { projectId: 'ASC' },
+		});
+		return rows.map((row) => row.projectId);
+	}
+
+	async lockProjectIdsForEnvironmentDelete(
+		environmentId: string,
+		ctx: OperationContext,
+	): Promise<string[]> {
+		const manager = this.managerFor(ctx);
+		const rows = await manager.find(PromotionEnvironmentProject, {
+			select: { projectId: true },
+			where: { environmentId },
+			order: { projectId: 'ASC' },
+			// SQLite cannot lock rows.
+			lock:
+				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
 		});
 		return rows.map((row) => row.projectId);
 	}
