@@ -27,14 +27,17 @@ requestBody:
               - user
               - project
               - instance
+            description: 'Where the preference applies: `user` for one user, `project` for one project, or `instance` for all users'
           projectId:
             type: string
             nullable: true
             maxLength: 36
+            description: The ID of the project of the preference. The `project` scope needs it. Other scopes do not accept it.
           userId:
             type: string
             nullable: true
             format: uuid
+            description: The ID of the user of the preference. Use it only with the `user` scope. A create without it makes the preference for you. An update with the `user` scope needs it.
         required:
           - content
           - scope

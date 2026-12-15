@@ -13,6 +13,8 @@ const projectRoleField: Partial<INodeProperties> = {
 		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 };
 
+const aiPreferenceScopeField: Partial<INodeProperties> = { default: 'user' };
+
 interface Overrides {
 	'*'?: { fields: Fields };
 	[operationId: string]:
@@ -33,6 +35,7 @@ export const overrides = {
 	'*': {
 		fields: {
 			workflowId: workflowIdLocator,
+			aiPreferenceId: { displayName: 'AI Preference ID' },
 			idempotencyKey: {
 				hint: 'Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}',
 			},
@@ -54,11 +57,9 @@ export const overrides = {
 	unpublishAgent: { exclude: 'Not reviewed yet' },
 	updateAgent: { exclude: 'Not reviewed yet' },
 
-	createAiPreference: { exclude: 'Not reviewed yet' },
-	deleteAiPreference: { exclude: 'Not reviewed yet' },
-	getAiPreference: { exclude: 'Not reviewed yet' },
-	listAiPreferences: { exclude: 'Not reviewed yet' },
-	updateAiPreference: { exclude: 'Not reviewed yet' },
+	createAiPreference: { fields: { scope: aiPreferenceScopeField } },
+	listAiPreferences: { default: true, fields: { scope: aiPreferenceScopeField } },
+	updateAiPreference: { fields: { scope: aiPreferenceScopeField } },
 
 	generateAudit: {
 		default: true,

@@ -41,6 +41,10 @@ export const properties: INodeProperties[] = [
 		noDataExpression: true,
 		options: [
 			{
+				name: "AI Preference",
+				value: "aiPreference"
+			},
+			{
 				name: "Audit",
 				value: "audit"
 			},
