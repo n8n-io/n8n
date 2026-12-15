@@ -1485,23 +1485,29 @@ describe('InstanceAiOnboardingWizard', () => {
 		await waitFor(() => expect(emitted().advance).toEqual([[]]), { timeout: 2500 });
 	});
 
-	it('saves the Daytona sandbox of the AI proxy in settings without a verification message', async () => {
-		const { pinia, store } = setupStore();
-		useSettingsStore().moduleSettings = { 'instance-ai': { proxyEnabled: true } } as never;
-		const { emitted, findByTestId, getByTestId, queryByTestId } = renderWizard({
-			pinia,
-			props: { step: 'sandbox', editMode: true, surface: 'settings' },
-		});
+	it.each([
+		{ surface: 'settings' as const, editMode: true, saveTestId: 'n8n-agent-sandbox-dialog-save' },
+		{ surface: 'onboarding' as const, editMode: false, saveTestId: 'wizard-primary' },
+	])(
+		'saves the Daytona sandbox of the AI proxy on $surface without a verification message',
+		async ({ surface, editMode, saveTestId }) => {
+			const { pinia, store } = setupStore();
+			useSettingsStore().moduleSettings = { 'instance-ai': { proxyEnabled: true } } as never;
+			const { emitted, findByTestId, getByTestId, queryByTestId } = renderWizard({
+				pinia,
+				props: { step: 'sandbox', editMode, surface },
+			});
 
-		await fireEvent.click(await findByTestId('assistant-sandbox-daytona'));
-		await fireEvent.click(getByTestId('n8n-agent-sandbox-dialog-save'));
+			await fireEvent.click(await findByTestId('assistant-sandbox-daytona'));
+			await fireEvent.click(getByTestId(saveTestId));
 
-		await waitFor(() => expect(emitted().advance).toEqual([[]]));
-		expect(store.verifySandbox).not.toHaveBeenCalled();
-		expect(store.setField).toHaveBeenCalledWith('sandboxProvider', 'daytona');
-		expect(store.save).toHaveBeenCalledWith(false);
-		expect(queryByTestId('assistant-verification-success')).not.toBeInTheDocument();
-	});
+			await waitFor(() => expect(emitted().advance).toEqual([[]]));
+			expect(store.verifySandbox).not.toHaveBeenCalled();
+			expect(store.setField).toHaveBeenCalledWith('sandboxProvider', 'daytona');
+			expect(store.save).toHaveBeenCalledWith(false);
+			expect(queryByTestId('assistant-verification-success')).not.toBeInTheDocument();
+		},
+	);
 
 	it('leaves the existing-credential select empty for a read-only user with no assignment', async () => {
 		vi.mocked(hasPermission).mockImplementation(
