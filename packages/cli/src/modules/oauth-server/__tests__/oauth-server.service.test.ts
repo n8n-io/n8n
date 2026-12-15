@@ -22,7 +22,6 @@ import type { Mock, Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { AuthService } from '@/auth/auth.service';
-import type { PostHogClient } from '@/posthog';
 import { McpProtectedResource } from '@/modules/mcp/mcp-protected-resource';
 import type { McpConfig } from '@/modules/mcp/mcp.config';
 import type { McpSettingsService } from '@/modules/mcp/mcp.settings.service';
@@ -159,6 +158,24 @@ describe('OAuthServerService', () => {
 					logo_uri: undefined,
 					tos_uri: undefined,
 				});
+			});
+
+			it('does not return the client of a service account', async () => {
+				oauthClientRepository.findById.mockResolvedValue(
+					mock<OAuthClient>({
+						id: 'service-account-client',
+						name: 'Deploy bot',
+						redirectUris: [],
+						grantTypes: ['client_credentials'],
+						tokenEndpointAuthMethod: 'client_secret_basic',
+						clientSecret: null,
+						clientSecretExpiresAt: null,
+						isFirstParty: false,
+						serviceAccountId: 'service-account-1',
+					}),
+				);
+
+				expect(await service.clientsStore.getClient('service-account-client')).toBeUndefined();
 			});
 
 			it('should include client secret when present', async () => {
@@ -450,21 +467,112 @@ describe('OAuthServerService', () => {
 			});
 		});
 
-		describe('registered-client cap excludes first-party clients', () => {
-			it('counts only non-first-party clients for the limit check', async () => {
-				oauthClientRepository.countRegistered.mockResolvedValue(0);
+		describe('registered-client cap', () => {
+			const limit = 2;
+			const now = new Date('2026-11-24T12:00:00.000Z');
+			/** The session length (10 minutes) plus the 5-minute margin. */
+			const cutoff = new Date('2026-11-24T11:45:00.000Z');
+			let cappedService: OAuthServerService;
 
-				await service.isClientLimitReached();
-
-				expect(oauthClientRepository.countRegistered).toHaveBeenCalledWith({});
+			beforeEach(() => {
+				vi.useFakeTimers({ now, toFake: ['Date'] });
+				oauthClientRepository.countRegistered.mockReset();
+				oauthClientRepository.countRegisteredInUse.mockReset();
+				oauthClientRepository.deleteUnconsentedCreatedBefore.mockReset();
+				cappedService = new OAuthServerService(
+					logger,
+					mock<GlobalConfig>({ endpoints: { mcpMaxRegisteredClients: limit } }),
+					oauthSessionService,
+					oauthClientRepository,
+					tokenService,
+					authorizationCodeService,
+					userConsentRepository,
+					mock<ProtectedResourceRegistry>(),
+					mailer,
+					urlServiceMock,
+					eventService,
+					authService,
+					oauthConsentService,
+					grantService,
+				);
 			});
 
-			it('counts only non-first-party clients for the instance stats', async () => {
-				oauthClientRepository.countRegistered.mockResolvedValue(0);
+			afterEach(() => {
+				vi.useRealTimers();
+			});
 
-				await service.getInstanceClientStats();
+			it('has room below the cap without deleting any client', async () => {
+				oauthClientRepository.countRegistered.mockResolvedValue(limit - 1);
+
+				await expect(cappedService.hasRoomForNewClient()).resolves.toBe(true);
 
 				expect(oauthClientRepository.countRegistered).toHaveBeenCalledWith({});
+				expect(oauthClientRepository.deleteUnconsentedCreatedBefore).not.toHaveBeenCalled();
+			});
+
+			it('deletes clients that never received consent at the cap, then counts again', async () => {
+				oauthClientRepository.countRegistered
+					.mockResolvedValueOnce(limit)
+					.mockResolvedValueOnce(limit - 1);
+				oauthClientRepository.deleteUnconsentedCreatedBefore.mockResolvedValue(1);
+
+				await expect(cappedService.hasRoomForNewClient()).resolves.toBe(true);
+
+				expect(oauthClientRepository.deleteUnconsentedCreatedBefore).toHaveBeenCalledWith(
+					cutoff,
+					{},
+				);
+				expect(logger.info).toHaveBeenCalledWith(expect.any(String), { deleted: 1, limit });
+			});
+
+			it('has no room when no client can be deleted', async () => {
+				oauthClientRepository.countRegistered.mockResolvedValue(limit);
+				oauthClientRepository.deleteUnconsentedCreatedBefore.mockResolvedValue(0);
+
+				await expect(cappedService.hasRoomForNewClient()).resolves.toBe(false);
+
+				expect(logger.info).not.toHaveBeenCalled();
+			});
+
+			it('counts again after deleting nothing, because a concurrent request can free slots', async () => {
+				oauthClientRepository.countRegistered
+					.mockResolvedValueOnce(limit)
+					.mockResolvedValueOnce(limit - 1);
+				oauthClientRepository.deleteUnconsentedCreatedBefore.mockResolvedValue(0);
+
+				await expect(cappedService.hasRoomForNewClient()).resolves.toBe(true);
+			});
+
+			it('has no room when the deleted clients do not bring the count under the cap', async () => {
+				oauthClientRepository.countRegistered
+					.mockResolvedValueOnce(limit + 2)
+					.mockResolvedValueOnce(limit + 1);
+				oauthClientRepository.deleteUnconsentedCreatedBefore.mockResolvedValue(1);
+
+				await expect(cappedService.hasRoomForNewClient()).resolves.toBe(false);
+			});
+
+			it('has no room when deleting the clients fails', async () => {
+				const error = new Error('Database is locked');
+				oauthClientRepository.countRegistered.mockResolvedValue(limit);
+				oauthClientRepository.deleteUnconsentedCreatedBefore.mockRejectedValue(error);
+
+				await expect(cappedService.hasRoomForNewClient()).resolves.toBe(false);
+
+				expect(logger.error).toHaveBeenCalledWith(expect.any(String), { error });
+			});
+
+			it('leaves the clients that a registration would delete out of the instance stats', async () => {
+				oauthClientRepository.countRegisteredInUse.mockResolvedValue(limit - 1);
+
+				await expect(cappedService.getInstanceClientStats()).resolves.toEqual({
+					count: limit - 1,
+					limit,
+					atCapacity: false,
+				});
+
+				expect(oauthClientRepository.countRegisteredInUse).toHaveBeenCalledWith(cutoff, {});
+				expect(oauthClientRepository.countRegistered).not.toHaveBeenCalled();
 			});
 		});
 
@@ -1343,7 +1451,13 @@ describe('OAuthServerService', () => {
 				'https://example.com/callback',
 			);
 
-			expect(eventService.emit).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalledWith('mcp-oauth-completed', expect.anything());
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'token',
+				outcome: 'ok',
+				resourceUrl: formResourceUrl,
+				surface: 'trigger',
+			});
 		});
 
 		it('should handle authorization code exchange without redirect URI', async () => {
@@ -1583,6 +1697,7 @@ describe('OAuthServerService', () => {
 				'old-refresh-token',
 				'client-123',
 				'https://n8n.example.com/mcp-server/http',
+				expect.any(Function),
 			);
 			expect(result).toEqual(newTokens);
 		});
@@ -1613,6 +1728,7 @@ describe('OAuthServerService', () => {
 				'old-refresh-token',
 				'client-123',
 				undefined,
+				expect.any(Function),
 			);
 		});
 
@@ -1671,7 +1787,205 @@ describe('OAuthServerService', () => {
 				'old-refresh-token',
 				'client-123',
 				'https://n8n.example.com/mcp-server/http', // slash stripped
+				expect.any(Function),
 			);
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'refresh',
+				outcome: 'ok',
+				resourceUrl: 'https://n8n.example.com/mcp-server/http',
+			});
+		});
+
+		it('should record the granted resource of a refresh when the request names none', async () => {
+			urlServiceMock.getInstanceBaseUrl.mockReturnValue('https://n8n.example.com');
+			const client = {
+				client_id: 'client-123',
+				client_name: 'Test Client',
+				redirect_uris: ['https://example.com/callback'],
+				grant_types: ['refresh_token'],
+				token_endpoint_auth_method: 'none',
+				response_types: ['code'],
+				scope: 'read',
+				logo_uri: undefined,
+				tos_uri: undefined,
+			};
+
+			tokenService.validateAndRotateRefreshToken.mockImplementation(
+				async (_token, _clientId, _resource, onResourceResolved) => {
+					onResourceResolved?.('https://n8n.example.com/mcp-servers/sales-tools');
+					return {
+						access_token: 'new-access-token',
+						token_type: 'Bearer',
+						expires_in: 3600,
+						refresh_token: 'new-refresh-token',
+					};
+				},
+			);
+
+			await service.exchangeRefreshToken(client, 'old-refresh-token');
+
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'refresh',
+				outcome: 'ok',
+				resourceUrl: 'https://n8n.example.com/mcp-servers/sales-tools',
+			});
+		});
+
+		it('should record a failed refresh with its outcome and rethrow the error', async () => {
+			urlServiceMock.getInstanceBaseUrl.mockReturnValue('https://n8n.example.com');
+			const client = {
+				client_id: 'client-123',
+				client_name: 'Test Client',
+				redirect_uris: ['https://example.com/callback'],
+				grant_types: ['refresh_token'],
+				token_endpoint_auth_method: 'none',
+				response_types: ['code'],
+				scope: 'read',
+				logo_uri: undefined,
+				tos_uri: undefined,
+			};
+
+			await expect(
+				service.exchangeRefreshToken(
+					client,
+					'old-refresh-token',
+					undefined,
+					new URL('https://n8n.example.com/mcp-servers/deleted-server'),
+				),
+			).rejects.toThrow(InvalidTargetError);
+
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'refresh',
+				outcome: 'invalid_target',
+				resourceUrl: 'https://n8n.example.com/mcp-servers/deleted-server',
+			});
+		});
+	});
+
+	describe('OAuth flow steps', () => {
+		const client = {
+			client_id: 'client-123',
+			client_name: 'Test Client',
+			redirect_uris: ['https://example.com/callback'],
+			grant_types: ['authorization_code'],
+			token_endpoint_auth_method: 'none',
+			response_types: ['code'],
+			scope: 'read',
+			logo_uri: undefined,
+			tos_uri: undefined,
+		};
+		const params = {
+			redirectUri: 'https://example.com/callback',
+			codeChallenge: 'challenge-123',
+			resource: new URL(TEST_RESOURCE_URL),
+		};
+
+		function authorizeResponse() {
+			const res = mock<Response>();
+			res.status.mockReturnThis();
+			res.json.mockReturnThis();
+			return res;
+		}
+
+		it('records a started authorization as ok', async () => {
+			getAllowedRedirectUris.mockResolvedValue(['https://example.com/callback']);
+
+			await service.authorize(client, params, authorizeResponse());
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'oauth-flow-step',
+				expect.objectContaining({
+					step: 'authorize',
+					outcome: 'ok',
+					resourceUrl: TEST_RESOURCE_URL,
+				}),
+			);
+		});
+
+		it('records an unavailable resource', async () => {
+			isResourceAvailable.mockResolvedValue(false);
+
+			await service.authorize(client, params, authorizeResponse());
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'oauth-flow-step',
+				expect.objectContaining({ step: 'authorize', outcome: 'unavailable' }),
+			);
+		});
+
+		it('records a redirect URI that is not allowed', async () => {
+			getAllowedRedirectUris.mockResolvedValue(['https://other.example.com/callback']);
+
+			await service.authorize(client, params, authorizeResponse());
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'oauth-flow-step',
+				expect.objectContaining({ step: 'authorize', outcome: 'invalid_request' }),
+			);
+		});
+
+		it('records an unknown resource indicator', async () => {
+			const unknown = 'https://n8n.example.com/not-a-resource';
+
+			await service.authorize(
+				client,
+				{ ...params, resource: new URL(unknown) },
+				authorizeResponse(),
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'authorize',
+				outcome: 'invalid_target',
+				resourceUrl: unknown,
+			});
+		});
+
+		it('records an unknown authorization code and rethrows the error', async () => {
+			authorizationCodeService.findAuthorizationCode.mockResolvedValue(null);
+
+			await expect(
+				service.exchangeAuthorizationCode(
+					client,
+					'unknown-code',
+					undefined,
+					undefined,
+					new URL(TEST_RESOURCE_URL),
+				),
+			).rejects.toBeInstanceOf(InvalidGrantError);
+
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'token',
+				outcome: 'invalid_grant',
+				resourceUrl: TEST_RESOURCE_URL,
+			});
+		});
+
+		it('still returns the tokens when a listener of the step throws', async () => {
+			authorizationCodeService.findAuthorizationCode.mockResolvedValue({
+				userId: 'user-456',
+				clientId: 'client-123',
+				resource: TEST_RESOURCE_URL,
+				scope: ['workflow:read'],
+			} as AuthorizationCode);
+			tokenService.generateTokenPair.mockReturnValue({
+				accessToken: 'access-token-123',
+				refreshToken: 'refresh-token-456',
+				audience: TEST_RESOURCE_URL,
+			});
+			tokenService.saveTokenPair.mockResolvedValue();
+			tokenService.getAccessTokenExpirySeconds.mockReturnValue(3600);
+			authorizationCodeService.markAuthorizationCodeAsUsed.mockResolvedValue();
+			eventService.emit.mockImplementation((name) => {
+				if (name === 'oauth-flow-step') throw new Error('listener failed');
+				return true;
+			});
+
+			const result = await service.exchangeAuthorizationCode(client, 'auth-code-123');
+
+			expect(result.access_token).toBe('access-token-123');
+			expect(logger.warn).toHaveBeenCalledWith('Could not record an OAuth flow step', {
+				error: 'listener failed',
+			});
 		});
 	});
 
@@ -1726,6 +2040,36 @@ describe('OAuthServerService', () => {
 				lastName: null,
 				email: '',
 			});
+		});
+
+		it('leaves out the secret and the owner columns of a client', async () => {
+			const manager = Object.assign(new Person(), { id: 'owner-1', role: GLOBAL_OWNER_ROLE });
+			userConsentRepository.findConnectedClients.mockResolvedValue({
+				rows: [
+					{
+						userId: 'owner-1',
+						clientId: 'client-123',
+						grantedAt: 1000,
+						scope: [],
+						client: {
+							id: 'client-123',
+							name: 'Test Client',
+							clientSecret: 'secret',
+							clientSecretExpiresAt: 123,
+							serviceAccountId: null,
+						},
+						user: manager,
+					} as unknown as UserConsent,
+				],
+				total: 1,
+			});
+			userConsentRepository.countConnectedConsents.mockResolvedValue(1);
+
+			const result = await service.getAllClients(manager, {});
+
+			expect(result.clients).toEqual([
+				{ id: 'client-123', name: 'Test Client', grantedAt: 1000, scopes: [], lastUsedAt: null },
+			]);
 		});
 	});
 
@@ -1888,6 +2232,28 @@ describe('OAuthServerService', () => {
 			);
 
 			expect(oauthClientRepository.deleteIfUnused).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('revokeVirtualClients', () => {
+		it('passes the client IDs and the context to the repository', async () => {
+			const ctx = mock<OperationContext>();
+			const clientIds = ['https://sales.apps.example.com/_n8n/auth/app-1/callback'];
+			oauthClientRepository.removeVirtualClients.mockResolvedValue(1);
+
+			await service.revokeVirtualClients(clientIds, ctx);
+
+			expect(oauthClientRepository.removeVirtualClients).toHaveBeenCalledExactlyOnceWith(
+				clientIds,
+				ctx,
+			);
+		});
+
+		it('propagates a repository failure', async () => {
+			const error = new Error('Database unavailable');
+			oauthClientRepository.removeVirtualClients.mockRejectedValue(error);
+
+			await expect(service.revokeVirtualClients(['client'], {})).rejects.toBe(error);
 		});
 	});
 
@@ -2081,7 +2447,6 @@ describe('OAuthServerService', () => {
 				mock<GlobalConfig>(),
 				mock<ModuleRegistry>(),
 				mock<LicenseState>(),
-				mock<PostHogClient>(),
 			);
 			expect(mcpResource.getResourceUrl()).toBe('https://n8n-mcp.example.com/mcp-server/http');
 

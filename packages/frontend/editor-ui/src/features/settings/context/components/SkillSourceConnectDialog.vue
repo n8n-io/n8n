@@ -1,19 +1,23 @@
 <script lang="ts" setup>
-import type {
-	DiscoveredSkill,
-	SkillSourceConnectResponse,
-	SkillSourceCredentialOption,
-	SkillSourceDiscovery,
-	SkillSourceRepositoryOption,
+import {
+	isGitHubSkillSourceCredentialType,
+	type DiscoveredSkill,
+	type GitHubSkillSourceCredentialType,
+	type SkillSourceConnectResponse,
+	type SkillSourceCredentialOption,
+	type SkillSourceDiscovery,
+	type SkillSourceListItem,
+	type SkillSourceRepositoryOption,
+	type SkillTelemetryContext,
 } from '@n8n/api-types';
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
 	N8nCallout,
 	N8nCheckbox,
-	N8nCombobox2,
+	N8nCombobox,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -31,11 +35,23 @@ import { useUIStore } from '@/app/stores/ui.store';
 import type { AgentSkillModalScopeOption } from '@/features/agents/components/AgentSkillModal.vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
+import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
 
+import SkillSourceDialogHeader from './SkillSourceDialogHeader.vue';
 import SkillSourceReview from './SkillSourceReview.vue';
-import { useSkillsStore } from '../skills.store';
-import { isSelectableSkill, sourceLineOf } from '../skillSourceReview.utils';
-import { parseScope, useSkillSourceReasons } from '../skills.utils';
+import SkillScopeBadge from './SkillScopeBadge.vue';
+import { useSkillsStore } from '@/features/settings/context/skills.store';
+import {
+	isSelectableSkill,
+	resolveBlockedDuplicate,
+	sourceLineOf,
+} from '@/features/settings/context/skillSourceReview.utils';
+import {
+	toScopeItem,
+	parseScope,
+	useSkillSourceReasons,
+} from '@/features/settings/context/skills.utils';
 
 /** What the page needs to confirm an import: the answer, and the names it shows in the toast. */
 export type SkillSourceConnected = {
@@ -45,16 +61,27 @@ export type SkillSourceConnected = {
 	scopeLabel: string;
 };
 
+export type SkillSourcePreset = {
+	name: string;
+	description: string;
+	url: string;
+	location: string;
+};
+
 const props = defineProps<{
 	open: boolean;
 	/** The scopes where the user may create skills, as the create modal lists them. */
 	scopeOptions: AgentSkillModalScopeOption[];
+	/** A catalog entry keeps the import focused on one reviewed folder. */
+	preset?: SkillSourcePreset;
+	telemetryContext?: SkillTelemetryContext;
 }>();
 
 const emit = defineEmits<{
 	'update:open': [open: boolean];
 	connected: [result: SkillSourceConnected];
 	openSource: [sourceId: string];
+	reviewSource: [source: SkillSourceListItem];
 }>();
 
 /** A loose check only: the server reads the link and answers with the exact reason. */
@@ -62,14 +89,29 @@ const GITHUB_LINK = /^https?:\/\/(www\.)?github\.com\/[\w.-]+\/[\w.-]+([/?#].*)?
 /** A web link to another host, such as GitLab. */
 const OTHER_HOST_LINK = /^https?:\/\/(?!(www\.)?github\.com([/?#:]|$))[^\s/?#]+/i;
 
-/** A source reads a private repository with a token only, never with OAuth. */
-const TOKEN_CREDENTIAL_TYPES = ['githubApi', 'githubAppApi'] as const;
-type TokenCredentialType = (typeof TOKEN_CREDENTIAL_TYPES)[number];
+/** GitHub OAuth2 has a fixed scope with write access to the repositories of the account. */
+const OAUTH2_CREDENTIAL_TYPE: GitHubSkillSourceCredentialType = 'githubOAuth2Api';
 
-/** The options of the credential select that open the credential modal instead of picking. */
+/** The options of the credential select that create a credential instead of picking one. */
 const NEW_CREDENTIAL_PREFIX = '__new__:';
+const newCredentialValue = (type: GitHubSkillSourceCredentialType) =>
+	`${NEW_CREDENTIAL_PREFIX}${type}`;
+const NEW_OAUTH2_CREDENTIAL = newCredentialValue(OAUTH2_CREDENTIAL_TYPE);
 /** "None, the repository is public". The select needs a value for it. */
 const NO_CREDENTIAL = '__none__';
+
+/** What a value of the credential select asks for. */
+type CredentialSelectAction =
+	| { kind: 'none' }
+	| { kind: 'new'; type: GitHubSkillSourceCredentialType }
+	| { kind: 'pick'; id: string };
+
+function parseCredentialSelect(value: string): CredentialSelectAction {
+	if (value === NO_CREDENTIAL) return { kind: 'none' };
+	if (!value.startsWith(NEW_CREDENTIAL_PREFIX)) return { kind: 'pick', id: value };
+	const type = value.slice(NEW_CREDENTIAL_PREFIX.length);
+	return isGitHubSkillSourceCredentialType(type) ? { kind: 'new', type } : { kind: 'none' };
+}
 
 /** The repository field also takes a link. `github.com/…` without a protocol gets one. */
 function asLink(text: string): string | null {
@@ -89,8 +131,20 @@ const skillsStore = useSkillsStore();
 const { reasonText } = useSkillSourceReasons();
 const projectsStore = useProjectsStore();
 const uiStore = useUIStore();
+const credentialsStore = useCredentialsStore();
+const credentialOAuth = useCredentialOAuth();
 
 const step = ref<'repository' | 'review'>('repository');
+const dialogTitle = computed(() => {
+	if (!props.preset) return i18n.baseText('settings.context.skills.connect.title');
+	return i18n.baseText(
+		step.value === 'review'
+			? 'settings.context.skills.connect.catalog.review'
+			: 'settings.context.skills.connect.catalog.title',
+	);
+});
+const showCredential = ref(false);
+const credentialOptionsId = useId();
 const scope = ref('');
 const discovering = ref(false);
 const connecting = ref(false);
@@ -98,7 +152,12 @@ const linkError = ref('');
 const discovery = ref<SkillSourceDiscovery | null>(null);
 const selected = ref<string[]>([]);
 /** The link and credential that the shown discovery read, which connect sends again. */
-const discovered = ref<{ url: string; credentialId?: string } | null>(null);
+const discovered = ref<{
+	url: string;
+	credentialId?: string;
+	telemetry?: SkillTelemetryContext;
+} | null>(null);
+const EMPTY_DISCOVERY = { skills: [], truncated: false };
 
 /** `''` is "None, the repository is public". */
 const credentialId = ref('');
@@ -121,6 +180,12 @@ const reviewed = ref(false);
 let discoverRun = 0;
 let credentialsRun = 0;
 let repositoriesRun = 0;
+/** Counts the opens and closes, so a credential made for an earlier session is dropped. */
+let dialogSession = 0;
+/** A GitHub sign-in is open. The OAuth helper holds one at a time, so the select waits. */
+const signingIn = ref(false);
+/** Closing via View source moves focus to the source row instead of restoring dialog focus. */
+let openingSource = false;
 
 function resetRepositories() {
 	repositoriesRun += 1;
@@ -135,14 +200,38 @@ function keepRepositoryIn(list: SkillSourceRepositoryOption[]) {
 	if (!list.some((option) => repositoryKey(option) === repository.value)) repository.value = '';
 }
 
+/**
+ * The quick-connect check reads the credential types, which the settings page may not have.
+ * The credential select waits for them, so "Sign in with GitHub" never opens the form by mistake.
+ */
+const credentialTypesLoading = ref(false);
+async function loadCredentialTypes() {
+	credentialTypesLoading.value = true;
+	try {
+		await credentialsStore.fetchCredentialTypes(false);
+	} catch {
+		// Without the types, "Sign in with GitHub" opens the credential form instead.
+	} finally {
+		credentialTypesLoading.value = false;
+	}
+}
+
 watch(
 	() => props.open,
 	(open) => {
-		if (!open) return;
+		dialogSession += 1;
+		signingIn.value = false;
+		if (!open) {
+			// A GitHub sign-in that is still open belongs to this session, so it stops here.
+			credentialOAuth.cancelAuthorize();
+			return;
+		}
+		openingSource = false;
 		discoverRun += 1;
 		credentialsRun += 1;
 		discovering.value = false;
 		step.value = 'repository';
+		showCredential.value = false;
 		scope.value = props.scopeOptions[0]?.value ?? '';
 		linkError.value = '';
 		discovery.value = null;
@@ -152,18 +241,32 @@ watch(
 		credentials.value = [];
 		credentialsLoading.value = false;
 		createdCredential.value = null;
-		repository.value = '';
-		repositorySearch.value = '';
+		repository.value = props.preset?.url ?? '';
+		repositorySearch.value = props.preset?.url ?? '';
 		resetRepositories();
 		reviewed.value = false;
+	},
+	{ immediate: true },
+);
+
+watch(
+	() =>
+		props.open && (!props.preset || showCredential.value || !!credentialId.value) && scope.value,
+	(target, previous) => {
+		if (!target) return;
+		if (!previous) void loadCredentialTypes();
 		void loadCredentials();
 	},
 	{ immediate: true },
 );
 
+onBeforeUnmount(() => credentialOAuth.cancelAuthorize());
+
 // A new scope, credential or repository needs a new read, so the old answer and its
-// messages go.
+// messages go. Drop a read that is still in flight, so Next can submit the new link at once.
 watch([scope, credentialId, repository], () => {
+	discoverRun += 1;
+	discovering.value = false;
 	linkError.value = '';
 	discovery.value = null;
 });
@@ -171,13 +274,25 @@ watch([scope, credentialId, repository], () => {
 const selectedScope = computed(() =>
 	props.scopeOptions.find((option) => option.value === scope.value),
 );
+const scopeSkill = computed(() => {
+	const target = parseScope(scope.value);
+	return {
+		scope: target.scope,
+		projectId: target.projectId ?? null,
+		projectName: selectedScope.value?.label ?? null,
+		projectType: null,
+		projectIcon: selectedScope.value?.projectIcon ?? null,
+	};
+});
 
-const scopeItems = computed<SelectItem[]>(() =>
-	props.scopeOptions.map((option) => ({
-		value: option.value,
-		label: option.label,
-		icon: option.icon,
-	})),
+const scopeItems = computed(() => props.scopeOptions.map(toScopeItem));
+
+const scopeLabel = computed(() =>
+	i18n.baseText(
+		props.preset
+			? 'settings.context.skills.connect.catalog.scope'
+			: 'settings.context.skills.connect.scope.label',
+	),
 );
 
 const scopeHint = computed(() => {
@@ -248,16 +363,26 @@ const credentialItems = computed<SelectItem[]>(() => [
 		? [
 				{ type: 'separator' as const },
 				{
-					value: `${NEW_CREDENTIAL_PREFIX}githubApi`,
+					value: newCredentialValue('githubApi'),
 					label: i18n.baseText('settings.context.skills.connect.credential.new'),
 				},
 				{
-					value: `${NEW_CREDENTIAL_PREFIX}githubAppApi`,
+					value: newCredentialValue('githubAppApi'),
 					label: i18n.baseText('settings.context.skills.connect.credential.newApp'),
+				},
+				{
+					value: NEW_OAUTH2_CREDENTIAL,
+					label: i18n.baseText('settings.context.skills.connect.credential.newOAuth2'),
 				},
 			]
 		: []),
 ]);
+
+const oauth2Picked = computed(
+	() =>
+		credentials.value.find((credential) => credential.id === credentialId.value)?.type ===
+		OAUTH2_CREDENTIAL_TYPE,
+);
 
 /** Reads the credentials of the scope; `select` picks one, such as a credential just made. */
 async function loadCredentials(select?: string) {
@@ -284,6 +409,7 @@ async function loadCredentials(select?: string) {
 
 async function loadRepositories() {
 	resetRepositories();
+	if (props.preset) return;
 	const id = credentialId.value;
 	if (!id) {
 		keepRepositoryIn([]);
@@ -327,7 +453,11 @@ const repositoryItems = computed<ComboboxItem[]>(() => {
 	if (typed) links.add(typed);
 	if (!selectedRepository.value && asLink(repository.value)) links.add(repository.value);
 	return [
-		...[...links].map((link) => ({ value: link, label: link, icon: 'link' as const })),
+		...[...links].map((link) => ({
+			value: link,
+			label: link,
+			icon: { type: 'icon', value: 'link' },
+		})),
 		...repositories.value.map((option) => ({
 			value: repositoryKey(option),
 			label: repositoryKey(option),
@@ -372,51 +502,102 @@ function onScopeChange(value: string) {
 	// The credential and the repository stay when the new scope can use them.
 	scope.value = value;
 	createdCredential.value = null;
-	void loadCredentials();
 }
 
 const credentialModalOpen = computed(
 	() => uiStore.isModalActiveById?.[CREDENTIAL_EDIT_MODAL_KEY] ?? false,
 );
 
-function openCredentialModal(type: TokenCredentialType) {
+/** Where a credential made from this dialog goes, and what its success box says. */
+type NewCredentialTarget = {
+	projectId: string;
+	requestedScope: string;
+	scopeLabel: string;
+	session: number;
+};
+
+function newCredentialTarget(): NewCredentialTarget | null {
 	const project = credentialProject.value;
-	if (!project || !canCreateCredential.value) return;
+	if (!project || !canCreateCredential.value) return null;
 	const requestedScope = scope.value;
 	const scopeLabel =
 		parseScope(requestedScope).scope === 'instance'
 			? i18n.baseText('settings.context.skills.connect.credential.created.personal')
 			: (selectedScope.value?.label ?? '');
-	uiStore.openNewCredential(type, false, false, project.id, undefined, undefined, undefined, {
+	return { projectId: project.id, requestedScope, scopeLabel, session: dialogSession };
+}
+
+function openCredentialModal(type: GitHubSkillSourceCredentialType, target: NewCredentialTarget) {
+	uiStore.openNewCredential(type, false, false, target.projectId, undefined, undefined, undefined, {
 		hideAskAssistant: true,
 		appendToBody: true,
 		closeOnSave: true,
 		onCredentialCreated: (credential) => {
-			void onCredentialCreated(credential.id, requestedScope, scopeLabel);
+			void onCredentialCreated(credential.id, target);
 		},
 	});
 }
 
-async function onCredentialCreated(id: string, requestedScope: string, scopeLabel: string) {
-	// The user may have closed the dialog or picked another scope while the modal was open.
-	if (!props.open || step.value !== 'repository' || requestedScope !== scope.value) return;
+async function onCredentialCreated(id: string, target: NewCredentialTarget) {
+	// The user may have closed or reopened the dialog, or picked another scope, in the meantime.
+	if (
+		!props.open ||
+		target.session !== dialogSession ||
+		step.value !== 'repository' ||
+		target.requestedScope !== scope.value
+	) {
+		return;
+	}
 	await loadCredentials(id);
-	if (credentialId.value === id) createdCredential.value = { id, scopeLabel };
+	if (credentialId.value === id) createdCredential.value = { id, scopeLabel: target.scopeLabel };
+}
+
+/**
+ * With a managed GitHub OAuth2 app on the instance, n8n creates the credential and opens the
+ * GitHub sign-in at once, with no credential form. Call this in the select handler, so that the
+ * browser allows the popup.
+ */
+async function signInWithGitHub(target: NewCredentialTarget) {
+	if (signingIn.value) return;
+	signingIn.value = true;
+	try {
+		const credential = await credentialOAuth.createAndAuthorize(OAUTH2_CREDENTIAL_TYPE, undefined, {
+			projectId: target.projectId,
+		});
+		if (credential) await onCredentialCreated(credential.id, target);
+	} finally {
+		// A close or a new open already reset the flag for the next session.
+		if (target.session === dialogSession) signingIn.value = false;
+	}
+}
+
+function createCredential(type: GitHubSkillSourceCredentialType) {
+	const target = newCredentialTarget();
+	if (!target) return;
+	if (
+		type === OAUTH2_CREDENTIAL_TYPE &&
+		credentialOAuth.canOAuthCredentialQuickConnect(OAUTH2_CREDENTIAL_TYPE)
+	) {
+		void signInWithGitHub(target);
+	} else {
+		openCredentialModal(type, target);
+	}
 }
 
 function onCredentialSelect(value: string) {
-	if (value.startsWith(NEW_CREDENTIAL_PREFIX)) {
-		const type = TOKEN_CREDENTIAL_TYPES.find(
-			(known) => known === value.slice(NEW_CREDENTIAL_PREFIX.length),
-		);
-		if (type) openCredentialModal(type);
+	const action = parseCredentialSelect(value);
+	if (action.kind === 'new') {
+		createCredential(action.type);
 		return;
 	}
-	credentialId.value = value === NO_CREDENTIAL ? '' : value;
+	credentialId.value = action.kind === 'pick' ? action.id : '';
 	createdCredential.value = null;
 }
 
-const sourceLine = computed(() => (discovery.value ? sourceLineOf(discovery.value.source) : ''));
+const sourceLine = computed(() => {
+	if (discovery.value) return sourceLineOf(discovery.value.source);
+	return selectedRepository.value ? repositoryKey(selectedRepository.value) : repository.value;
+});
 
 const duplicate = computed(() => discovery.value?.duplicate ?? { kind: 'none' as const });
 
@@ -425,22 +606,70 @@ const duplicateSourceId = computed(() =>
 	duplicate.value.kind === 'blocked' ? duplicate.value.sourceId : null,
 );
 
+const catalogDuplicate = computed(() => {
+	const dup = duplicate.value;
+	if (!props.preset || dup.kind !== 'blocked') return;
+	const source = skillsStore.sources.find(({ id }) => id === dup.sourceId);
+	// A connected subfolder can block the import without containing the catalog skill.
+	if (dup.sourceId && (!source || source.path.startsWith(`${props.preset.location}/`))) return;
+
+	const reviewSource = source?.canReview && source.canImport ? source : undefined;
+	const scopeLabel =
+		dup.where === 'global'
+			? i18n.baseText('settings.context.skills.scope.instance')
+			: (selectedScope.value?.label ?? '');
+	return {
+		reviewSource,
+		message: i18n.baseText(
+			reviewSource
+				? 'settings.context.skills.connect.catalog.connected'
+				: 'settings.context.skills.connect.catalog.connectedAsk',
+			{ interpolate: { scope: scopeLabel } },
+		),
+	};
+});
+
 /** A repository that is already connected in Global or in the scope is an error of the field. */
 const duplicateError = computed(() => {
 	const dup = duplicate.value;
-	if (dup.kind !== 'blocked') return '';
-	const repo = sourceLine.value;
+	if (dup.kind !== 'blocked' || !discovery.value) return '';
+	const scope = selectedScope.value?.label ?? '';
+	const { overlap, existingLine } = resolveBlockedDuplicate(
+		dup,
+		discovery.value.source,
+		skillsStore.sources,
+	);
+	if (overlap) {
+		const repo = sourceLine.value;
+		if (existingLine) {
+			return dup.where === 'global'
+				? i18n.baseText('settings.context.skills.connect.duplicate.overlapGlobal', {
+						interpolate: { repo, existing: existingLine },
+					})
+				: i18n.baseText('settings.context.skills.connect.duplicate.overlapScope', {
+						interpolate: { repo, existing: existingLine, scope },
+					});
+		}
+		return dup.where === 'global'
+			? i18n.baseText('settings.context.skills.connect.duplicate.overlapGlobalUnknown', {
+					interpolate: { repo },
+				})
+			: i18n.baseText('settings.context.skills.connect.duplicate.overlapScopeUnknown', {
+					interpolate: { repo, scope },
+				});
+	}
+	const repo = existingLine ?? sourceLine.value;
 	return dup.where === 'global'
 		? i18n.baseText('settings.context.skills.connect.duplicate.global', {
 				interpolate: { repo },
 			})
 		: i18n.baseText('settings.context.skills.connect.duplicate.scope', {
-				interpolate: { repo, scope: selectedScope.value?.label ?? '' },
+				interpolate: { repo, scope },
 			});
 });
 
 const canGoNext = computed(
-	() => !!sourceUrl.value && !!scope.value && !discovering.value && !isBlocked.value,
+	() => !!sourceUrl.value && !!selectedScope.value && !discovering.value && !isBlocked.value,
 );
 
 // The picked skills that the review shows as needing review. A tick covers only these.
@@ -461,7 +690,8 @@ watch(needsReview, (needed) => {
 });
 
 const canImport = computed(
-	() => selected.value.length > 0 && (!needsReview.value || reviewed.value),
+	() =>
+		!!selectedScope.value && selected.value.length > 0 && (!needsReview.value || reviewed.value),
 );
 
 async function onNext() {
@@ -482,22 +712,44 @@ async function onNext() {
 		link === sourceUrl.value &&
 		requestedScope === scope.value &&
 		requestedCredential === credentialId.value;
-	const target = {
+	const target: NonNullable<typeof discovered.value> = {
 		url: link,
+		...(props.telemetryContext ? { telemetry: props.telemetryContext } : {}),
 		...(requestedCredential ? { credentialId: requestedCredential } : {}),
 	};
+	// Stay on this step until the answer arrives. A duplicate then shows here, with no review in between.
+	discovery.value = null;
+	discovered.value = null;
+	selected.value = [];
+	reviewed.value = false;
 	discovering.value = true;
 	try {
-		const result = await skillsStore.discoverSource({ ...target, ...parseScope(requestedScope) });
+		let result = await skillsStore.discoverSource({
+			...target,
+			...parseScope(requestedScope),
+		});
 		if (!isCurrent()) return;
+		if (props.preset) {
+			result = {
+				...result,
+				skills: result.skills.filter((skill) => skill.location === props.preset?.location),
+			};
+			if (result.skills.length === 0) {
+				linkError.value = reasonText('not_found');
+				return;
+			}
+		}
 		discovery.value = result;
 		discovered.value = target;
 		if (result.duplicate.kind === 'blocked') return;
+		step.value = 'review';
 		selected.value = result.skills.filter(isSelectableSkill).map((skill) => skill.key);
 		reviewed.value = false;
-		step.value = 'review';
 	} catch (error) {
-		if (isCurrent()) linkError.value = discoverErrorText(error, link);
+		if (isCurrent()) {
+			linkError.value = discoverErrorText(error, link);
+			step.value = 'repository';
+		}
 	} finally {
 		if (run === discoverRun) discovering.value = false;
 	}
@@ -583,12 +835,20 @@ function onOpenChange(open: boolean) {
 function onInteractOutside(event: Event) {
 	if (credentialModalOpen.value) event.preventDefault();
 }
+
+function onOpenExistingSource(sourceId: string) {
+	openingSource = true;
+	emit('openSource', sourceId);
+}
+
+function onCloseAutoFocus(event: Event) {
+	if (openingSource) event.preventDefault();
+}
 </script>
 
 <template>
 	<N8nDialog
 		:open="open"
-		:header="i18n.baseText('settings.context.skills.connect.title')"
 		:size="step === 'review' ? 'full' : 'xlarge'"
 		:container-class="step === 'review' ? $style.wide : undefined"
 		:trap-focus="!credentialModalOpen"
@@ -596,8 +856,32 @@ function onInteractOutside(event: Event) {
 		data-test-id="skill-source-connect-dialog"
 		@update:open="onOpenChange"
 		@interact-outside="onInteractOutside"
+		@close-auto-focus="onCloseAutoFocus"
 	>
+		<SkillSourceDialogHeader
+			:title="dialogTitle"
+			:source-line="step === 'review' ? sourceLine : undefined"
+		>
+			<template v-if="step === 'review'" #trailing>
+				<SkillScopeBadge :skill="scopeSkill" :label="selectedScope?.label" />
+			</template>
+		</SkillSourceDialogHeader>
 		<N8nDialogBody v-if="step === 'repository'" :class="$style.body">
+			<template v-if="preset">
+				<div :class="$style.catalogSelection" data-test-id="skill-source-catalog-selection">
+					<N8nText tag="h3" step="lg" bold>{{ preset.name }}</N8nText>
+					<N8nText size="medium" color="text-light">{{ preset.description }}</N8nText>
+				</div>
+				<N8nText color="text-base">
+					{{
+						i18n.baseText(
+							scopeOptions.length
+								? 'settings.context.skills.connect.catalog.description'
+								: 'settings.context.skills.catalog.noPermission',
+						)
+					}}
+				</N8nText>
+			</template>
 			<N8nCallout
 				v-if="createdCredential && createdCredential.id === credentialId"
 				theme="success"
@@ -609,13 +893,12 @@ function onInteractOutside(event: Event) {
 					})
 				}}
 			</N8nCallout>
-			<div :class="$style.field">
-				<N8nInputLabel
-					:label="i18n.baseText('settings.context.skills.connect.scope.label')"
-					color="text-dark"
-				>
+			<div v-if="scopeOptions.length" :class="$style.field">
+				<N8nInputLabel :label="scopeLabel" color="text-dark" input-name="skill-source-scope">
 					<N8nSelect2
+						id="skill-source-scope"
 						:model-value="scope"
+						:aria-label="scopeLabel"
 						:items="scopeItems"
 						size="large"
 						data-test-id="skill-source-scope-select"
@@ -626,7 +909,22 @@ function onInteractOutside(event: Event) {
 					{{ scopeHint }}
 				</N8nText>
 			</div>
-			<div :class="$style.field">
+			<N8nButton
+				v-if="preset && scopeOptions.length"
+				:class="$style.credentialToggle"
+				variant="ghost"
+				size="small"
+				:icon="showCredential ? 'chevron-down' : 'chevron-right'"
+				:label="i18n.baseText('settings.context.skills.connect.catalog.credential')"
+				:aria-expanded="showCredential"
+				:aria-controls="credentialOptionsId"
+				@click="showCredential = !showCredential"
+			/>
+			<div
+				v-show="scopeOptions.length && (!preset || showCredential)"
+				:id="credentialOptionsId"
+				:class="$style.field"
+			>
 				<N8nInputLabel
 					:label="i18n.baseText('settings.context.skills.connect.credential.label')"
 					color="text-dark"
@@ -635,21 +933,38 @@ function onInteractOutside(event: Event) {
 						:model-value="credentialId || NO_CREDENTIAL"
 						:items="credentialItems"
 						size="large"
-						:disabled="credentialsLoading"
+						:disabled="credentialsLoading || credentialTypesLoading || signingIn"
 						data-test-id="skill-source-credential-select"
 						@update:model-value="onCredentialSelect(String($event ?? ''))"
-					/>
+					>
+						<template #item-label="{ item }">
+							<span v-if="item.value === NEW_OAUTH2_CREDENTIAL" :class="$style.itemStack">
+								<span>{{ item.label }}</span>
+								<N8nText tag="span" size="small" color="warning">
+									{{ i18n.baseText('settings.context.skills.connect.credential.newOAuth2.note') }}
+								</N8nText>
+							</span>
+							<span v-else>{{ item.label }}</span>
+						</template>
+					</N8nSelect2>
 				</N8nInputLabel>
 				<N8nText size="small" color="text-light" data-test-id="skill-source-credential-hint">
 					{{ credentialHint }}
 				</N8nText>
+				<N8nCallout v-if="oauth2Picked" theme="warning" data-test-id="skill-source-oauth-warning">
+					{{ i18n.baseText('settings.context.skills.connect.credential.oauth2Warning') }}
+				</N8nCallout>
 			</div>
-			<div :class="$style.field">
+			<N8nCallout v-if="catalogDuplicate" theme="info" role="status">
+				{{ catalogDuplicate.message }}
+			</N8nCallout>
+			<div v-else-if="!preset || duplicateError" :class="$style.field">
 				<N8nInputLabel
+					v-if="!preset"
 					:label="i18n.baseText('settings.context.skills.connect.repository.label')"
 					color="text-dark"
 				>
-					<N8nCombobox2
+					<N8nCombobox
 						:model-value="repository || undefined"
 						:items="repositoryItems"
 						size="large"
@@ -670,7 +985,7 @@ function onInteractOutside(event: Event) {
 								:title="i18n.baseText('settings.context.skills.connect.repository.private')"
 							/>
 						</template>
-					</N8nCombobox2>
+					</N8nCombobox>
 				</N8nInputLabel>
 				<!-- The error takes the place of the hint, so the field shows one line under it. -->
 				<N8nText
@@ -686,14 +1001,14 @@ function onInteractOutside(event: Event) {
 						size="small"
 						:label="i18n.baseText('settings.context.skills.sources.view')"
 						data-test-id="skill-source-view-existing"
-						@click="emit('openSource', duplicateSourceId)"
+						@click="onOpenExistingSource(duplicateSourceId)"
 					/>
 				</N8nText>
-				<N8nText v-else size="small" color="text-light">
+				<N8nText v-else-if="!preset" size="small" color="text-light">
 					{{ i18n.baseText('settings.context.skills.connect.repository.hint') }}
 				</N8nText>
 				<N8nText
-					v-if="repositoriesTruncated"
+					v-if="!preset && repositoriesTruncated"
 					size="small"
 					color="text-light"
 					data-test-id="skill-source-repositories-truncated"
@@ -706,22 +1021,21 @@ function onInteractOutside(event: Event) {
 			</N8nCallout>
 		</N8nDialogBody>
 
-		<N8nDialogBody v-else-if="discovery" :class="$style.body">
-			<div :class="$style.source">
-				<N8nText bold data-test-id="skill-source-summary">{{ sourceLine }}</N8nText>
-				<N8nText
-					v-if="alsoConnected"
-					size="small"
-					color="text-light"
-					data-test-id="skill-source-also-connected"
-				>
-					{{ alsoConnected }}
-				</N8nText>
-			</div>
+		<N8nDialogBody v-else-if="step === 'review'" :class="$style.body">
+			<N8nText
+				v-if="alsoConnected"
+				size="small"
+				color="text-light"
+				data-test-id="skill-source-also-connected"
+			>
+				{{ alsoConnected }}
+			</N8nText>
 			<SkillSourceReview
 				v-model:selected="selected"
-				:discovery="discovery"
+				:discovery="discovery ?? EMPTY_DISCOVERY"
+				:loading="discovering"
 				:scope-label="selectedScope?.label ?? ''"
+				:project-id="scopeSkill.projectId"
 			/>
 		</N8nDialogBody>
 
@@ -734,14 +1048,15 @@ function onInteractOutside(event: Event) {
 				data-test-id="skill-source-back"
 				@click="onBack"
 			/>
+			<span :class="$style.spacer" />
 			<N8nCheckbox
 				v-if="step === 'review' && needsReview"
 				v-model="reviewed"
 				:label="i18n.baseText('settings.context.skills.connect.check.reviewed')"
 				data-test-id="skill-source-reviewed-warnings"
 			/>
-			<span :class="$style.spacer" />
 			<N8nButton
+				v-if="step === 'repository'"
 				variant="outline"
 				:label="i18n.baseText('generic.cancel')"
 				:disabled="connecting"
@@ -749,15 +1064,28 @@ function onInteractOutside(event: Event) {
 				@click="onOpenChange(false)"
 			/>
 			<N8nButton
-				v-if="step === 'repository'"
-				:label="i18n.baseText('generic.next')"
+				v-if="catalogDuplicate?.reviewSource"
+				:label="i18n.baseText('settings.context.skills.sources.reviewSkills')"
+				@click="emit('reviewSource', catalogDuplicate.reviewSource)"
+			/>
+			<N8nButton
+				v-else-if="step === 'repository' && !catalogDuplicate"
+				:label="
+					i18n.baseText(
+						preset
+							? discovering
+								? 'settings.context.skills.catalog.loading'
+								: 'settings.context.skills.connect.catalog.review'
+							: 'generic.next',
+					)
+				"
 				:disabled="!canGoNext"
 				:loading="discovering"
 				data-test-id="skill-source-next"
 				@click="onNext"
 			/>
 			<N8nButton
-				v-else
+				v-else-if="step === 'review'"
 				:label="importLabel"
 				:disabled="!canImport"
 				:loading="connecting"
@@ -773,6 +1101,10 @@ function onInteractOutside(event: Event) {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);
+
+	&:has(> .catalogSelection) {
+		--n8n-dialog-body--padding-block-end: var(--spacing--sm);
+	}
 }
 
 .field {
@@ -781,7 +1113,30 @@ function onInteractOutside(event: Event) {
 	gap: var(--spacing--4xs);
 }
 
-.source {
+.catalogSelection {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--spacing--2xs);
+	padding: var(--spacing--sm);
+	border: var(--border);
+	border-radius: var(--radius--xs);
+	background: var(--background--subtle);
+}
+
+.credentialToggle {
+	align-self: flex-start;
+	margin-inline-start: calc(-1 * var(--spacing--xs));
+	border-radius: var(--radius--xs);
+
+	/* An expanded disclosure is not a pressed action. */
+	&[aria-expanded='true']:not(:hover):not(:active) {
+		background-color: transparent;
+	}
+}
+
+/* The OAuth2 option has a second line for its note. */
+.itemStack {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--5xs);
@@ -789,6 +1144,8 @@ function onInteractOutside(event: Event) {
 
 .footer {
 	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--spacing--sm);
 }
 
 /* The review shows the skill list and the files side by side. */

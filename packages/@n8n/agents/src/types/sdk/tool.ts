@@ -1,15 +1,18 @@
 import type { JSONSchema7 } from 'json-schema';
-import type { ZodType } from 'zod';
+import type { ZodType } from 'zod/v3';
+import type { z as z4 } from 'zod';
 
 import type { AgentExecutionCounter } from './agent';
 import type { GuardrailNotice } from './guardrail';
 import type { McpToolAnnotations } from './mcp';
 import type { AgentMessage } from './message';
 import type { ApprovalResumePayload } from '../../sdk/tool';
-import type { RuntimeSkillLoader } from '../../skills/types';
 import type { AgentEventData } from '../runtime/event';
 import type { BuiltTelemetry } from '../telemetry';
 import type { JSONObject, JSONValue } from '../utils/json';
+
+/** A zod 3 schema, or a zod 4 schema from a package that has moved to zod 4. */
+export type AnyZodSchema = ZodType | z4.ZodType;
 
 export interface ToolApprovalContext {
 	readonly approvedKeys: ReadonlySet<string>;
@@ -21,14 +24,12 @@ export interface ToolApprovalContext {
 
 export interface ToolSuspendOptions {
 	/** Schema for data accepted when resuming this specific suspension. */
-	resumeSchema?: ZodType | JSONSchema7;
+	resumeSchema?: AnyZodSchema | JSONSchema7;
 	/** Private serializable state restored only to the tool on resume or cancellation. */
 	continuation?: JSONValue;
 }
 
 export interface ToolExecutionContext {
-	/** Load and retain instructions from this run's selected skill catalog. */
-	loadSkill?: RuntimeSkillLoader;
 	/** Agent run ID for the current execution. */
 	runId?: string;
 	/**
@@ -54,6 +55,8 @@ export interface ToolExecutionContext {
 	executionCounter?: AgentExecutionCounter;
 	/** Allowances loaded by the host for this thread and run. */
 	approvalContext?: ToolApprovalContext;
+	/** The opaque host value of the current run (`RunOptions.hostContext`). */
+	hostContext?: unknown;
 	/** Internal runtime hook used to retain cleanup ownership if abort wins the suspend race. */
 	onSuspend?: (payload: unknown, options?: ToolSuspendOptions) => void | Promise<void>;
 	/**
@@ -70,7 +73,6 @@ export interface ToolExecutionContext {
 }
 
 export interface ToolContext {
-	loadSkill?: ToolExecutionContext['loadSkill'];
 	/** AI SDK tool call ID for the current local tool execution. */
 	toolCallId?: string;
 	/** Exact model-facing name of the tool being executed. */
@@ -88,11 +90,38 @@ export interface ToolContext {
 	/** Aggregate execution counter for usage telemetry inherited from the current agent run. */
 	executionCounter?: ToolExecutionContext['executionCounter'];
 	approvalContext?: ToolExecutionContext['approvalContext'];
+	/** The opaque host value of the current run. Absent when the host passed none. */
+	hostContext?: unknown;
+	/** Short explanation supplied by the model for this approval request. */
+	approvalDescription?: string;
 	onGuardrailNotice?: (notice: GuardrailNotice) => void;
 }
 
+/** One tool call that a {@link ToolCallInterceptor} receives. */
+export interface ToolCallInterception {
+	/** The tool that runs. For a `call_tool` dispatch, this is the dispatched tool. */
+	tool: BuiltTool;
+	toolCallId: string;
+	input: unknown;
+	/** Aborts when the run stops. */
+	abortSignal?: AbortSignal;
+}
+
+/**
+ * Runs around every tool handler of a runtime, including MCP tools and the
+ * tools of inline sub-agents. Call `run` to execute the tool. Throw to fail the
+ * call without running it: the model receives the error as the tool result.
+ * `run` refuses to start once the run is aborted.
+ *
+ * A tool's `onCancellation` cleanup is not intercepted: it releases what the
+ * tool's own handler started, so it must run even when the call is guarded.
+ */
+export type ToolCallInterceptor = (
+	call: ToolCallInterception,
+	run: () => Promise<unknown>,
+) => Promise<unknown>;
+
 export interface InterruptibleToolContext<S = unknown, R = unknown> {
-	loadSkill?: ToolExecutionContext['loadSkill'];
 	/**
 	 * Suspend execution and send a payload to the consumer.
 	 * Must be used with `return await` — the branded return type signals
@@ -120,6 +149,10 @@ export interface InterruptibleToolContext<S = unknown, R = unknown> {
 	/** Aggregate execution counter for usage telemetry inherited from the current agent run. */
 	executionCounter?: ToolExecutionContext['executionCounter'];
 	approvalContext?: ToolExecutionContext['approvalContext'];
+	/** The opaque host value of the current run. Absent when the host passed none. */
+	hostContext?: unknown;
+	/** Short explanation supplied by the model for this approval request. */
+	approvalDescription?: string;
 	/** The payload this tool passed to `suspend()` when it suspended, restored from the checkpoint. Only set when the tool is being resumed. */
 	suspendPayload?: S;
 	/** Private continuation this tool passed to `suspend()`, restored from the checkpoint. */
@@ -140,6 +173,9 @@ export interface ToolCancellationContext extends ToolContext {
 	resumeSchema?: ToolSuspendOptions['resumeSchema'];
 }
 
+/** Turns the stored input of a call under a former tool name into the current tool's input. */
+export type LegacyCallConverter = (formerName: string, input: JSONValue) => JSONValue;
+
 export interface BuiltTool {
 	readonly name: string;
 	/**
@@ -155,6 +191,12 @@ export interface BuiltTool {
 	 * tool that now owns its action. Never exposed to the model.
 	 */
 	readonly legacyActions?: Readonly<Record<string, readonly string[]>>;
+	/**
+	 * Former names and former actions resolve only for a suspended call that
+	 * resumes, and `convert` turns its stored input into this tool's input. A
+	 * new model call under a former name fails as an unknown tool.
+	 */
+	readonly legacyResumeOnly?: { readonly convert: LegacyCallConverter };
 	readonly description: string;
 	/**
 	 * Behavioural directive paired with the tool, injected into the agent's
@@ -164,8 +206,8 @@ export interface BuiltTool {
 	 * than system instructions for usage decisions.
 	 */
 	readonly systemInstruction?: string;
-	readonly suspendSchema?: ZodType | JSONSchema7;
-	readonly resumeSchema?: ZodType | JSONSchema7;
+	readonly suspendSchema?: AnyZodSchema | JSONSchema7;
+	readonly resumeSchema?: AnyZodSchema | JSONSchema7;
 	readonly approval?: {
 		readonly required: boolean;
 		readonly conditional?: boolean;
@@ -210,8 +252,8 @@ export interface BuiltTool {
 	 * Input schema — either a Zod schema (SDK-defined tools) or a raw JSON Schema object
 	 * (MCP tools). Use `isZodSchema()` to distinguish between the two at runtime.
 	 */
-	readonly inputSchema?: ZodType | JSONSchema7;
-	readonly outputSchema?: ZodType | JSONSchema7;
+	readonly inputSchema?: AnyZodSchema | JSONSchema7;
+	readonly outputSchema?: AnyZodSchema | JSONSchema7;
 	/** True for tools sourced from an MCP server. */
 	readonly mcpTool?: boolean;
 	/** Name of the MCP server this tool belongs to. Set when mcpTool is true. */

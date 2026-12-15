@@ -20,9 +20,9 @@ import type { IFormBoxConfig } from '@/Interface';
 import {
 	INTERNAL_AUTH_QUERY_PARAM,
 	MFA_AUTHENTICATION_REQUIRED_ERROR_CODE,
-	VIEWS,
 	MFA_FORM,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { LoginRequestDto } from '@n8n/api-types';
 import {
 	SSO_ERROR_ACCESS_DENIED,
@@ -173,16 +173,22 @@ const onEmailPasswordSubmitted = async (form: EmailOrLdapLoginIdAndPassword) => 
 	await login(form);
 };
 
+const showLoginError = (error: unknown) => {
+	toast.clearAllStickyNotifications();
+	toast.showError(error, locale.baseText('auth.signin.error'));
+};
+
 const onSsoLogin = async () => {
 	// The user acted, so an error about the SSO URL must be visible even after a
 	// session-expiry redirect suppressed notifications.
 	notificationsStore.setNotificationsSuppressed(false);
+	toast.clearAllStickyNotifications();
 	ssoLoading.value = true;
 	try {
 		window.location.href = await ssoStore.getSsoLoginUrl(getSsoRedirectPath(route.query?.redirect));
 	} catch (error) {
 		ssoLoading.value = false;
-		toast.showError(error, locale.baseText('auth.signin.error'));
+		showLoginError(error);
 	}
 };
 
@@ -213,6 +219,7 @@ const getRedirectQueryParameter = () => {
 
 const login = async (form: LoginRequestDto) => {
 	notificationsStore.setNotificationsSuppressed(false);
+	toast.clearAllStickyNotifications();
 	ssoRequired.value = false;
 	try {
 		loading.value = true;
@@ -272,7 +279,7 @@ const login = async (form: LoginRequestDto) => {
 		}
 
 		if (!showMfaView.value) {
-			toast.showError(error, locale.baseText('auth.signin.error'));
+			showLoginError(error);
 			loading.value = false;
 			return;
 		}

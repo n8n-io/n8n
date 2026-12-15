@@ -538,7 +538,7 @@ describe('TrustedSourceIdentityService (integration)', () => {
 			'creates a user with a personal project and a jit binding from config v%s',
 			async (version) => {
 				const source = await seedSource(jit, 'admin', version);
-				expect(source.config.version).toBe(2);
+				expect(source.config.version).toBe(3);
 				expect(source.config.identity.provision).toEqual({ person: 'jit' });
 
 				const context = expectOk(
@@ -629,6 +629,21 @@ describe('TrustedSourceIdentityService (integration)', () => {
 			const source = await seedSource({
 				...jit,
 				roleMapping: { ...roleMapping, fallbackInstanceRole: 'global:nope' },
+			});
+
+			const result = await service.identify(
+				verified(source, { sub: 'bob', email: 'bob@example.com', email_verified: true }),
+			);
+
+			expect(rejectReason(result)).toBe('no-role');
+			expect(await people.findByEmail('bob@example.com')).toBeNull();
+			expect(await bindings.count()).toBe(0);
+		});
+
+		it('rejects with no-role when the fallback role is the agent role and writes nothing', async () => {
+			const source = await seedSource({
+				...jit,
+				roleMapping: { ...roleMapping, fallbackInstanceRole: 'global:agent' },
 			});
 
 			const result = await service.identify(

@@ -13,6 +13,7 @@ import { AgentChangePublisher } from '../agent-change-publisher.service';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import type { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import { AgentTaskService } from '../agent-task.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { AgentsSettingsService } from '../agents-settings.service';
@@ -167,6 +168,7 @@ describe('AgentTaskService', () => {
 				mock<EventService>(),
 				mock<AgentUpdateBroadcaster>(),
 				modificationTelemetry,
+				mock<AgentSkillVersionTelemetryService>(),
 			),
 			settingsService,
 			transactionRunner,
@@ -246,7 +248,9 @@ describe('AgentTaskService', () => {
 				{ type: 'task', id: expect.stringMatching(/^task_/), enabled: true },
 			]);
 			expect(taskRepository.saveDefinitions).toHaveBeenCalledTimes(1);
-			expect(agentRepository.saveDraftFenced).toHaveBeenCalledWith(agent, ctx, undefined);
+			expect(agentRepository.saveDraftFenced).toHaveBeenCalledWith(agent, ctx, undefined, {
+				allowArchivedUpdate: false,
+			});
 		});
 
 		it('rejects an invalid cron without creating', async () => {
@@ -379,7 +383,9 @@ describe('AgentTaskService', () => {
 				],
 				ctx,
 			);
-			expect(agentRepository.saveDraftFenced).toHaveBeenCalledWith(agent, ctx, undefined);
+			expect(agentRepository.saveDraftFenced).toHaveBeenCalledWith(agent, ctx, undefined, {
+				allowArchivedUpdate: false,
+			});
 			expect(configHash).toBe(getAgentConfigHash(composeStoredJsonConfig(agent)));
 		});
 
@@ -503,6 +509,24 @@ describe('AgentTaskService', () => {
 
 			expect(first).toMatchObject({ task: { name: 'Renamed task' }, changed: true });
 			expect(second).toMatchObject({ task: { name: 'Renamed task' }, changed: false });
+		});
+
+		it('gives the draft a new version when a task changes', async () => {
+			// The go live card shows task names and is re-asked when the draft version changes.
+			const task = makeTask();
+			const agent = makeAgent();
+			(taskRepository.findByIdAndAgentId as Mock).mockResolvedValue(task);
+			(agentRepository.findByIdAndProjectId as Mock).mockResolvedValue(agent);
+
+			await service.updateWithChange(
+				AGENT_ID,
+				PROJECT_ID,
+				'task-1',
+				{ name: 'Renamed task' },
+				telemetryContext,
+			);
+
+			expect(agent.versionId).not.toBe('ver-1');
 		});
 
 		it('moves the schedule to another timezone', async () => {
@@ -891,14 +915,22 @@ describe('AgentTaskService', () => {
 			);
 		});
 
-		it('registers no crons when durable scheduling is on, even for a broadcast from a legacy peer', async () => {
-			durableJobRegistrar.isEnabled.mockReturnValue(true);
+		it.each([
+			['leader', true],
+			['follower', false],
+		])(
+			'reconciles durable jobs without registering crons on a %s when durable scheduling is on',
+			async (_role, isLeader) => {
+				const peer = buildService(isLeader);
+				durableJobRegistrar.isEnabled.mockReturnValue(true);
 
-			await service.handleTasksChanged({ agentId: AGENT_ID });
+				await peer.handleTasksChanged({ agentId: AGENT_ID });
 
-			expect(agentTaskScheduler.register).not.toHaveBeenCalled();
-			expect(agentRepository.findOne).not.toHaveBeenCalled();
-		});
+				expect(durableJobRegistrar.reconcile).toHaveBeenCalledWith(AGENT_ID);
+				expect(agentTaskScheduler.register).not.toHaveBeenCalled();
+				expect(agentRepository.findOne).not.toHaveBeenCalled();
+			},
+		);
 	});
 
 	describe('deregisterAgentTasks', () => {
@@ -1183,6 +1215,16 @@ describe('AgentTaskService', () => {
 			);
 		});
 
+		it('rejects an archived agent before the run starts', async () => {
+			(taskRepository.findByIdAndAgentId as Mock).mockResolvedValue(makeTask());
+			(agentRepository.findOne as Mock).mockResolvedValue(makeAgent({ isArchived: true }));
+
+			await expect(service.runNow(AGENT_ID, 'task-1', requestingUser)).rejects.toThrow(
+				'Agent is archived. Restore the agent before running it.',
+			);
+			expect(agentExecutionOrchestratorService.executeForTaskNow).not.toHaveBeenCalled();
+		});
+
 		it('throws NotFoundError when the task does not exist', async () => {
 			(taskRepository.findByIdAndAgentId as Mock).mockResolvedValue(null);
 
@@ -1201,6 +1243,37 @@ describe('AgentTaskService', () => {
 			await new Promise((resolve) => setImmediate(resolve));
 
 			expect(taskRepository.update).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('buildTaskTestMessage', () => {
+		it('formats the given objective like a scheduled run, with the task timezone', async () => {
+			(taskRepository.findByIdAndAgentId as Mock).mockResolvedValue(
+				makeTask({ timezone: 'Europe/London' }),
+			);
+
+			const message = await service.buildTaskTestMessage(AGENT_ID, 'task-1', 'Summarize');
+
+			expect(taskRepository.findByIdAndAgentId).toHaveBeenCalledWith('task-1', AGENT_ID);
+			expect(message).toMatch(
+				/^Summarize\n\nCurrent date and time: .+ \(timezone: UTC\)\nThis task is scheduled in Europe\/London\.$/,
+			);
+		});
+
+		it('names no schedule timezone for a task that follows the instance timezone', async () => {
+			(taskRepository.findByIdAndAgentId as Mock).mockResolvedValue(makeTask({ timezone: null }));
+
+			const message = await service.buildTaskTestMessage(AGENT_ID, 'task-1', 'Summarize');
+
+			expect(message).not.toContain('This task is scheduled in');
+		});
+
+		it('throws NotFoundError for a task that is not on the agent', async () => {
+			(taskRepository.findByIdAndAgentId as Mock).mockResolvedValue(null);
+
+			await expect(service.buildTaskTestMessage(AGENT_ID, 'other', 'Objective')).rejects.toThrow(
+				NotFoundError,
+			);
 		});
 	});
 });

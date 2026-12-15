@@ -92,9 +92,8 @@ describe('prompt caching via Agent.promptCaching()', () => {
 
 describe('prompt caching via call-level providerOptions', () => {
 	it('second call with call-level cacheControl reports cacheRead tokens', async () => {
-		// Call-level cacheControl applies to the API request, not individual messages.
-		// For Anthropic, prompt caching at call level needs instruction-level cacheControl
-		// to mark which content to cache. This test verifies call-level options don't error.
+		// The runtime sends a call-level cacheControl as a marker on the last message.
+		// This test verifies call-level options don't error.
 		const agent = new Agent('cache-call-level-test')
 			.model('anthropic/claude-haiku-4-5')
 			.instructions(LONG_SYSTEM_PROMPT);
@@ -155,8 +154,8 @@ describe('prompt caching via stream', () => {
 describe('reasoning + cacheControl coexistence', () => {
 	it('both reasoning and prompt caching work simultaneously', async () => {
 		const agent = new Agent('thinking-cache-test')
-			.model('anthropic', 'claude-sonnet-4-5')
-			.reasoning('medium')
+			.model('anthropic', 'claude-sonnet-4-6')
+			.reasoning('high')
 			.instructions(LONG_SYSTEM_PROMPT, {
 				providerOptions: {
 					anthropic: { cacheControl: { type: 'ephemeral' } },
@@ -164,9 +163,10 @@ describe('reasoning + cacheControl coexistence', () => {
 			});
 
 		// First call — cache miss, but reasoning should work
-		const { stream: stream1 } = await agent.stream('What is 7 * 8?', {
-			persistence: { resourceId: 'user1', threadId: 'thread1' },
-		});
+		const { stream: stream1 } = await agent.stream(
+			'Find the smallest positive integer divisible by every integer from 1 through 17.',
+			{ persistence: { resourceId: 'user1', threadId: 'thread1' } },
+		);
 		const chunks1 = await collectStreamChunks(stream1);
 
 		// Should have reasoning chunks
@@ -174,9 +174,10 @@ describe('reasoning + cacheControl coexistence', () => {
 		expect(reasoningChunks.length).toBeGreaterThan(0);
 
 		// Second call — cache hit, reasoning should still work
-		const { stream: stream2 } = await agent.stream('What is 12 * 13?', {
-			persistence: { resourceId: 'user1', threadId: 'thread2' },
-		});
+		const { stream: stream2 } = await agent.stream(
+			'Find the smallest positive integer divisible by every integer from 1 through 19.',
+			{ persistence: { resourceId: 'user1', threadId: 'thread2' } },
+		);
 		const chunks2 = await collectStreamChunks(stream2);
 
 		// Should still have reasoning

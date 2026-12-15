@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 import { BasePage } from './BasePage';
 import { ClipboardHelper } from '../helpers/ClipboardHelper';
 import { NodeParameterHelper } from '../helpers/NodeParameterHelper';
-import { ActionToggle } from './components/ActionToggle';
+import { ActionDropdown } from './components/action-dropdown';
 import { CodeNodeEditor } from './components/CodeNodeEditor';
 import { InlineExpressionEditor } from './components/InlineExpressionEditor';
 import { NodeCreator } from './components/NodeCreator';
@@ -27,7 +27,7 @@ export class NodeDetailsViewPage extends BasePage {
 	readonly resourceLocator = new ResourceLocator(this.container);
 	readonly codeNodeEditor = new CodeNodeEditor(this.container);
 	readonly nodeCreator = new NodeCreator(this.page);
-	readonly actionToggle = new ActionToggle(this.page);
+	readonly actionDropdown = new ActionDropdown(this.page);
 
 	constructor(page: Page) {
 		super(page);
@@ -375,7 +375,7 @@ export class NodeDetailsViewPage extends BasePage {
 	}
 
 	getPlaceholderText(text: string) {
-		return this.page.getByText(text);
+		return this.container.getByText(text);
 	}
 
 	async setParameterDropdown(parameterName: string, optionText: string): Promise<void> {
@@ -393,7 +393,7 @@ export class NodeDetailsViewPage extends BasePage {
 	}
 
 	async setParameterSwitch(parameterName: string, enabled: boolean): Promise<void> {
-		const switchElement = this.getParameterInput(parameterName).locator('.el-switch');
+		const switchElement = this.getParameterInput(parameterName).locator('[role="switch"]');
 		const isCurrentlyEnabled = (await switchElement.getAttribute('aria-checked')) === 'true';
 		if (isCurrentlyEnabled !== enabled) {
 			await switchElement.click();
@@ -443,15 +443,15 @@ export class NodeDetailsViewPage extends BasePage {
 	}
 
 	getResourceMapperRemoveAllFieldsOption() {
-		return this.actionToggle.getAction('removeAllFields');
+		return this.actionDropdown.getAction('removeAllFields');
 	}
 
 	async refreshResourceMapperColumns() {
 		const selectColumn = this.getResourceMapperSelectColumn();
 		await selectColumn.hover();
-		await this.actionToggle.open(selectColumn);
-		await expect(this.actionToggle.getAction('refreshFieldList')).toBeVisible();
-		await this.actionToggle.getAction('refreshFieldList').click();
+		await this.actionDropdown.open(selectColumn);
+		await expect(this.actionDropdown.getAction('refreshFieldList')).toBeVisible();
+		await this.actionDropdown.getAction('refreshFieldList').click();
 	}
 
 	getAddValueButton() {
@@ -459,7 +459,7 @@ export class NodeDetailsViewPage extends BasePage {
 	}
 
 	getParameterSwitch(parameterName: string) {
-		return this.getParameterInput(parameterName).locator('.el-switch');
+		return this.getParameterInput(parameterName).locator('[role="switch"]');
 	}
 
 	getParameterTextInput(parameterName: string) {
@@ -563,7 +563,7 @@ export class NodeDetailsViewPage extends BasePage {
 	}
 
 	async checkParameterCheckboxInputByName(name: string): Promise<void> {
-		const checkbox = this.getParameterInput(name).locator('.el-switch.switch-input');
+		const checkbox = this.getParameterInput(name).locator('[role="switch"]');
 		await checkbox.click();
 	}
 
@@ -611,17 +611,35 @@ export class NodeDetailsViewPage extends BasePage {
 	}
 
 	async changeInputRunSelector(value: string) {
-		const selector = this.inputPanel.getRunSelector();
-		await selector.click();
-		await this.getVisiblePopoverOption(value).click();
+		await this.chooseRunSelectorOption(this.inputPanel.getRunSelector(), value);
 		await this.expectInputRunSelectorValue(value);
 	}
 
 	async changeOutputRunSelector(value: string) {
-		const selector = this.outputPanel.getRunSelector();
-		await selector.click();
-		await this.getVisiblePopoverOption(value).click();
+		await this.chooseRunSelectorOption(this.outputPanel.getRunSelector(), value);
 		await this.expectOutputRunSelectorValue(value);
+	}
+
+	// The select teleports this list outside the NDV.
+	// Callers pass part of the run label, for example "(2 items)".
+	// The option name is the full label, for example "2 of 2 (2 items)".
+	// A pointer click misses this option: the menu hides it before the click lands.
+	// The option stays mounted on this control's list. Send the click there.
+	private async chooseRunSelectorOption(selector: Locator, value: string) {
+		const input = selector.getByRole('combobox');
+		await expect(async () => {
+			const listId = await input.getAttribute('aria-controls');
+			if (!listId) {
+				throw new Error('Run selector list is missing');
+			}
+
+			const option = this.page.locator(`[id="${listId}"]`).getByRole('option', {
+				name: value,
+				includeHidden: true,
+			});
+			await option.dispatchEvent('click', {}, { timeout: 2_000 });
+			await expect(input).toHaveValue(containsValue(value), { timeout: 1_000 });
+		}).toPass({ timeout: 15_000 });
 	}
 
 	// Run-selector updates can land asynchronously (notably cross-panel via
@@ -652,7 +670,7 @@ export class NodeDetailsViewPage extends BasePage {
 
 	/**
 	 * Fullscreen code editor dialog.
-	 * The node details view is also a dialog, so this locator stays on the editor.
+	 * It teleports outside the NDV. The filter distinguishes it from the NDV dialog.
 	 */
 	getCodeEditorDialog() {
 		return this.page.getByRole('dialog').filter({
@@ -724,6 +742,17 @@ export class NodeDetailsViewPage extends BasePage {
 
 	getNodeNameContainer() {
 		return this.container.getByTestId('node-title-container');
+	}
+
+	/** The text input the node title turns into once you click it. */
+	getNodeNameInput(): Locator {
+		return this.getNodeNameContainer().getByTestId('inline-edit-input');
+	}
+
+	/** Clicks the node title and waits for its rename input to take focus. */
+	async focusNodeNameInput(): Promise<void> {
+		await this.getNodeNameContainer().getByTestId('inline-edit-preview').click();
+		await expect(this.getNodeNameInput()).toBeFocused();
 	}
 
 	async clickFloatingNodeByPosition(

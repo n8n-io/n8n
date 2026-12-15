@@ -1,7 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { DataSource, EntityManager } from '@n8n/typeorm';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
 import type { IsolationLevel, OperationContext, RunOptions } from './transaction';
 import { Transaction, TransactionRunner } from './transaction';
@@ -26,7 +26,7 @@ export class TypeOrmTransaction extends Transaction {
 
 /**
  * The single seam that unwraps a transaction handle. Internal to `@n8n/db`: not exported from
- * the package. Its callers are `BaseRepository.managerFor` and `withSavepoint`.
+ * the package, so only code inside `@n8n/db` calls it.
  */
 export function entityManagerOf(trx: Transaction): EntityManager {
 	if (!(trx instanceof TypeOrmTransaction)) {

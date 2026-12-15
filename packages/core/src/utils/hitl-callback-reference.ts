@@ -1,6 +1,6 @@
 import { APPROVAL_CALLBACK_PREFIX, decodeStepId } from '@n8n/utils/approval-callback';
 import { createHmac, timingSafeEqual } from 'crypto';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
 /** Prefix of an engine v1 callback reference. The Telegram Trigger keys its forwarding on it. */
 export const HITL_CALLBACK_PREFIX = 'nhitl1|';
@@ -85,15 +85,19 @@ export type ParsedHitlCallbackReference =
 	| ExecutionBoundHitlCallbackReference
 	| StepBoundHitlCallbackReference;
 
-function buildHmacInput(executionId: string, decision: HitlCallbackDecision): string {
-	return `n8n-hitl-callback:v1:${executionId}:${decision}`;
-}
+/** The truncated HMAC that `computeHmac` returns. */
+const HMAC_PATTERN = /^[0-9a-f]{32}$/;
 
-function computeHmac(executionId: string, decision: HitlCallbackDecision, secret: string): string {
+function computeHmac(
+	executionId: string,
+	waitId: string,
+	decision: HitlCallbackDecision,
+	secret: string,
+): string {
 	// 32 hex chars = 128 bits. Comfortably fits the 64-byte reference budget even
 	// for a long execution id, so there is no reason to settle for less.
 	return createHmac('sha256', secret)
-		.update(buildHmacInput(executionId, decision))
+		.update(`n8n-hitl-callback:v2:${executionId}:${waitId}:${decision}`)
 		.digest('hex')
 		.slice(0, 32);
 }
@@ -102,13 +106,16 @@ function computeHmac(executionId: string, decision: HitlCallbackDecision, secret
  * Builds a compact, HMAC-verified reference for a HITL approval decision, embedded in a
  * platform-native callback payload (e.g. Telegram's `callback_data`, capped at 64 bytes). It
  * carries only the execution id, decision, and a truncated HMAC, so it's platform-neutral.
+ * The HMAC also covers the id of the wait that sends the buttons, so the reference resumes
+ * only that wait. The wait id is not in the reference: it does not fit the 64-byte budget.
  */
 export function buildHitlCallbackReference(
 	executionId: string,
+	waitId: string,
 	decision: HitlCallbackDecision,
 	secret: string,
 ): string {
-	const hmac = computeHmac(executionId, decision, secret);
+	const hmac = computeHmac(executionId, waitId, decision, secret);
 	const reference = `${HITL_CALLBACK_PREFIX}${executionId}|${decision}|${hmac}`;
 	if (reference.length > 64) {
 		throw new UnexpectedError(
@@ -135,23 +142,25 @@ export function parseHitlCallbackReference(data: string): ParsedHitlCallbackRefe
 	if (!data.startsWith(HITL_CALLBACK_PREFIX)) return null;
 
 	const [executionId, decision, hmac] = data.slice(HITL_CALLBACK_PREFIX.length).split('|');
-	if (!executionId || !hmac || (decision !== 'a' && decision !== 'd')) return null;
+	if (!executionId || !HMAC_PATTERN.test(hmac ?? '') || (decision !== 'a' && decision !== 'd'))
+		return null;
 
 	return { kind: 'execution', executionId, decision, hmac };
 }
 
 /**
  * Verifies a parsed reference's HMAC against the instance secret, using a
- * timing-safe comparison. This is the only check needed to prove the reference
- * was minted by this instance; it says nothing about the caller's identity.
+ * timing-safe comparison. It proves that this instance minted the reference
+ * for the wait `waitId`; it says nothing about the caller's identity.
  * A step-bound reference never passes; the resume secret signs it.
  */
 export function verifyHitlCallbackReference(
 	parsed: ParsedHitlCallbackReference,
+	waitId: string,
 	secret: string,
 ): boolean {
 	if (parsed.kind !== 'execution') return false;
-	const expected = computeHmac(parsed.executionId, parsed.decision, secret);
+	const expected = computeHmac(parsed.executionId, waitId, parsed.decision, secret);
 	const expectedBuffer = Buffer.from(expected);
 	const providedBuffer = Buffer.from(parsed.hmac);
 

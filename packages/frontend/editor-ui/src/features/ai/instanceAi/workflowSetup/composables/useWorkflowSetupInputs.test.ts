@@ -1,9 +1,10 @@
 import { computed, nextTick, ref, type ComputedRef, type Ref } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AI_GATEWAY_MANAGED_TAG } from '../../constants';
-import { makeWorkflowSetupSection } from '../__tests__/factories';
+import { makeSetupRequest, makeWorkflowSetupSection } from '../__tests__/factories';
 import type { WorkflowSetupSection } from '../workflowSetup.types';
 import { useWorkflowSetupInputs } from './useWorkflowSetupInputs';
+import { useWorkflowSetupSections } from './useWorkflowSetupSections';
 
 interface TestCredential {
 	id: string;
@@ -581,6 +582,100 @@ describe('useWorkflowSetupInputs', () => {
 		// No credentials applied, and every node behind the section is reported as skipped.
 		expect(h.inputs.buildCompletedSetupPayload()).toEqual({
 			skippedNodes: ['Primary', 'Follower'],
+		});
+	});
+
+	describe('with sections built from setup requests of one credential type', () => {
+		function slackRequest(name: string, boundCredential?: { id: string; name: string }) {
+			return makeSetupRequest({
+				credentialType: 'slackApi',
+				existingCredentials: [
+					{ id: 'cred-1', name: 'Workspace A' },
+					{ id: 'cred-2', name: 'Workspace B' },
+				],
+				node: {
+					id: name,
+					name,
+					type: 'n8n-nodes-base.slack',
+					typeVersion: 2.3,
+					...(boundCredential ? { credentials: { slackApi: boundCredential } } : {}),
+				},
+			});
+		}
+
+		function setupFromRequests(requests: Array<ReturnType<typeof slackRequest>>) {
+			const { sections } = useWorkflowSetupSections(ref(requests));
+			const inputs = useWorkflowSetupInputs({ sections });
+			return { sections, inputs };
+		}
+
+		it('keeps the credential that each node has when the nodes have different credentials', () => {
+			const { inputs } = setupFromRequests([
+				slackRequest('A', { id: 'cred-1', name: 'Workspace A' }),
+				slackRequest('B', { id: 'cred-2', name: 'Workspace B' }),
+			]);
+
+			expect(inputs.buildCompletedSetupPayload().nodeCredentials).toEqual({
+				A: { slackApi: 'cred-1' },
+				B: { slackApi: 'cred-2' },
+			});
+		});
+
+		it('does not apply a choice for one node to a node with a different credential', () => {
+			const { sections, inputs } = setupFromRequests([
+				slackRequest('A', { id: 'cred-1', name: 'Workspace A' }),
+				slackRequest('B', { id: 'cred-2', name: 'Workspace B' }),
+			]);
+			addCredential({ id: 'cred-3', type: 'slackApi', name: 'Workspace C' });
+
+			inputs.setCredential(sections.value[0], 'cred-3');
+
+			expect(inputs.buildCompletedSetupPayload().nodeCredentials).toEqual({
+				A: { slackApi: 'cred-3' },
+				B: { slackApi: 'cred-2' },
+			});
+		});
+
+		it('asks once for nodes that have no credential and applies the choice to all of them', () => {
+			const { sections, inputs } = setupFromRequests([slackRequest('A'), slackRequest('B')]);
+			addCredential({ id: 'cred-1', type: 'slackApi', name: 'Workspace A' });
+
+			expect(sections.value).toHaveLength(1);
+			inputs.setCredential(sections.value[0], 'cred-1');
+
+			expect(inputs.buildCompletedSetupPayload().nodeCredentials).toEqual({
+				A: { slackApi: 'cred-1' },
+				B: { slackApi: 'cred-1' },
+			});
+		});
+
+		it('applies the credential of a node to the nodes of that type that have no credential', () => {
+			const { sections, inputs } = setupFromRequests([
+				slackRequest('A', { id: 'cred-1', name: 'Workspace A' }),
+				slackRequest('B'),
+			]);
+
+			expect(sections.value).toHaveLength(1);
+			expect(inputs.buildCompletedSetupPayload().nodeCredentials).toEqual({
+				A: { slackApi: 'cred-1' },
+				B: { slackApi: 'cred-1' },
+			});
+		});
+
+		it('merges a node whose credential still needs action into the section of its type', () => {
+			const { sections, inputs } = setupFromRequests([
+				slackRequest('A', { id: 'cred-1', name: 'Workspace A' }),
+				{
+					...slackRequest('B', { id: 'missing', name: 'Deleted' }),
+					credentialNeedsAction: true,
+				},
+			]);
+
+			expect(sections.value).toHaveLength(1);
+			expect(inputs.buildCompletedSetupPayload().nodeCredentials).toEqual({
+				A: { slackApi: 'cred-1' },
+				B: { slackApi: 'cred-1' },
+			});
 		});
 	});
 });

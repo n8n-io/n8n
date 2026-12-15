@@ -1,12 +1,11 @@
 import { Logger } from '@n8n/backend-common';
-import { binaryToBuffer } from '@n8n/backend-network';
 import { FsByteStore } from '@n8n/blob-storage';
 import { Service } from '@n8n/di';
 import jwt from 'jsonwebtoken';
 import type { StringValue as TimeUnitValue } from 'ms';
-import { BINARY_ENCODING, UnexpectedError } from 'n8n-workflow';
+import { BINARY_ENCODING } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 import type { INodeExecutionData, IBinaryData } from 'n8n-workflow';
-import { readFile, stat } from 'node:fs/promises';
 import prettyBytes from 'pretty-bytes';
 import type { Readable } from 'stream';
 
@@ -49,13 +48,18 @@ export class BinaryDataService {
 		// DB, S3, and Azure managers are set via `setManager()` from `cli`
 	}
 
-	createSignedToken(binaryData: IBinaryData, expiresIn: TimeUnitValue = '1 day') {
+	createSignedToken(
+		binaryData: IBinaryData,
+		expiresIn: TimeUnitValue = '1 day',
+		ownerWorkflowId?: string,
+	) {
 		if (!binaryData.id) {
-			throw new UnexpectedError('URL signing is not available in memory mode');
+			throw new UnexpectedError('URL signing is not available for inline binary data');
 		}
 
 		const signingPayload: BinaryData.SigningPayload = {
 			id: binaryData.id,
+			...(ownerWorkflowId && { workflowId: ownerWorkflowId }),
 		};
 
 		const { signingSecret } = this.config;
@@ -65,7 +69,7 @@ export class BinaryDataService {
 	validateSignedToken(token: string) {
 		const { signingSecret } = this.config;
 		const signedPayload = jwt.verify(token, signingSecret) as BinaryData.SigningPayload;
-		return signedPayload.id;
+		return signedPayload;
 	}
 
 	async copyBinaryFile(
@@ -73,16 +77,7 @@ export class BinaryDataService {
 		binaryData: IBinaryData,
 		filePath: string,
 	) {
-		const manager = this.managers[this.mode];
-
-		if (!manager) {
-			const { size } = await stat(filePath);
-			binaryData.fileSize = prettyBytes(size);
-			binaryData.bytes = size;
-			binaryData.data = await readFile(filePath, { encoding: BINARY_ENCODING });
-
-			return binaryData;
-		}
+		const manager = this.getManager(this.mode);
 
 		const metadata = {
 			fileName: binaryData.fileName,
@@ -104,16 +99,7 @@ export class BinaryDataService {
 		bufferOrStream: Buffer | Readable,
 		binaryData: IBinaryData,
 	) {
-		const manager = this.managers[this.mode];
-
-		if (!manager) {
-			const buffer = await binaryToBuffer(bufferOrStream);
-			binaryData.data = buffer.toString(BINARY_ENCODING);
-			binaryData.fileSize = prettyBytes(buffer.length);
-			binaryData.bytes = buffer.length;
-
-			return binaryData;
-		}
+		const manager = this.getManager(this.mode);
 
 		const metadata = {
 			fileName: binaryData.fileName,
@@ -220,6 +206,7 @@ export class BinaryDataService {
 	async duplicateBinaryData(
 		location: BinaryData.FileLocation,
 		inputData: Array<INodeExecutionData[] | null>,
+		options: BinaryData.DuplicateOptions = {},
 	) {
 		if (inputData && this.managers[this.mode]) {
 			const returnInputData = (inputData as INodeExecutionData[][]).map(
@@ -228,7 +215,7 @@ export class BinaryDataService {
 						return await Promise.all(
 							executionDataArray.map(async (executionData) => {
 								if (executionData.binary) {
-									return await this.duplicateBinaryDataInExecData(location, executionData);
+									return await this.duplicateBinaryDataInExecData(location, executionData, options);
 								}
 
 								return executionData;
@@ -265,6 +252,7 @@ export class BinaryDataService {
 	private async duplicateBinaryDataInExecData(
 		location: BinaryData.FileLocation,
 		executionData: INodeExecutionData,
+		{ shouldDuplicate }: BinaryData.DuplicateOptions,
 	) {
 		const manager = this.managers[this.mode];
 
@@ -278,6 +266,10 @@ export class BinaryDataService {
 				const binaryDataId = executionData.binary[key].id;
 				if (!binaryDataId) {
 					return { key, newId: undefined };
+				}
+
+				if (shouldDuplicate && !(await shouldDuplicate(binaryDataId))) {
+					return { key, newId: binaryDataId };
 				}
 
 				const [_mode, fileId] = binaryDataId.split(':');

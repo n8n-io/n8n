@@ -10,7 +10,8 @@ import type {
 	INodeTypeBaseDescription,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { BaseError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import { BaseError } from '@n8n/errors';
 
 import { capitalize } from '@utils/utilities';
 
@@ -53,9 +54,9 @@ export class SwitchV3 implements INodeType {
 			...baseDescription,
 			subtitle: `=mode: {{(${capitalize})($parameter["mode"])}}`,
 			version: [3, 3.1, 3.2, 3.3, 3.4, 3.5],
+			iconColor: 'green',
 			defaults: {
 				name: 'Switch',
-				color: '#506000',
 			},
 			inputs: [NodeConnectionTypes.Main],
 			outputs: `={{(${configuredOutputs})($parameter)}}`,

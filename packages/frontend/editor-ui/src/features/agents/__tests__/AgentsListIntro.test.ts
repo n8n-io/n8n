@@ -24,17 +24,28 @@ describe('AgentsListIntro', () => {
 		).toBeInTheDocument();
 	});
 
-	it('focuses the composer on mount and returns focus after it blurs', async () => {
+	it('focuses the composer on mount and allows focus to leave on blur or Tab', async () => {
+		const user = userEvent.setup();
 		const { getByRole } = renderComponent();
 		const composer = getByRole('textbox');
+		const createBlankButton = getByRole('button', { name: 'Create blank' });
+		const firstTemplateButton = getByRole('button', { name: /^Morning news brief/ });
 
 		await nextTick();
 		expect(composer).toHaveFocus();
 
-		composer.blur();
+		await user.tab();
 		await nextTick();
+		expect(firstTemplateButton).toHaveFocus();
+		expect(composer).not.toHaveFocus();
 
+		composer.focus();
 		expect(composer).toHaveFocus();
+
+		await user.tab({ shift: true });
+		await nextTick();
+		expect(createBlankButton).toHaveFocus();
+		expect(composer).not.toHaveFocus();
 	});
 
 	it('emits create-blank when Create blank is clicked', async () => {

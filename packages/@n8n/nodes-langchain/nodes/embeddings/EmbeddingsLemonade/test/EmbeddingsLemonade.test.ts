@@ -8,6 +8,7 @@ import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import type { INode, ISupplyDataFunctions, NodeEgressFilter } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 import { EmbeddingsLemonade } from '../EmbeddingsLemonade.node';
 
 vi.mock('@langchain/openai');
@@ -69,11 +70,12 @@ describe('EmbeddingsLemonade', () => {
 			await node.supplyData.call(ctx, 0);
 
 			expect(ctx.getCredentials).toHaveBeenCalledWith('lemonadeApi');
+			await expectFetchReachesBoundedFetch(MockedOpenAIEmbeddings, mockedAiClientFetch);
 			expect(MockedOpenAIEmbeddings).toHaveBeenCalledWith(
 				expect.objectContaining({
 					model: 'nomic-embed-text',
 					configuration: expect.objectContaining({
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
 						baseURL: 'http://localhost:8000/api/v1',
 					}),
 				}),

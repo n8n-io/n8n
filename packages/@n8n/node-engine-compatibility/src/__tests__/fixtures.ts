@@ -1,4 +1,10 @@
-import type { JsonObject, StepExecutionRequest, StepSlots, WorkflowGraph } from '@n8n/engine';
+import type {
+	JsonObject,
+	StepExecutionRequest,
+	StepInputSources,
+	StepSlots,
+	WorkflowGraph,
+} from '@n8n/engine';
 import { noopResponseEmitter } from '@n8n/engine';
 import type { ExecuteContext } from 'n8n-core';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
@@ -6,9 +12,15 @@ import { NoOp } from 'n8n-nodes-base/nodes/NoOp/NoOp.node';
 // The Wait node's source pulls in Webhook utils that fail this package's tsconfig, so it comes from dist.
 import { Wait } from 'n8n-nodes-base/dist/nodes/Wait/Wait.node';
 import type {
+	AINodeConnectionType,
 	CloseFunction,
+	EngineRequest,
+	EngineResponse,
+	ISupplyDataFunctions,
+	SupplyData,
 	IConnections,
 	IDataObject,
+	INode,
 	INodeCredentials,
 	IExecuteFunctions,
 	INodeExecutionData,
@@ -121,6 +133,24 @@ class NewStyleEcho extends Node {
 	}
 }
 
+class ReturnsNothing implements INodeType {
+	description = {
+		displayName: 'Returns Nothing',
+		name: 'returnsNothing',
+		group: ['transform'],
+		version: 1,
+		description: 'Emits no items whatever it receives',
+		defaults: { name: 'Returns Nothing' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
+		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(): Promise<INodeExecutionData[][]> {
+		return await Promise.resolve([[]]);
+	}
+}
+
 class TwoOutputs implements INodeType {
 	description = {
 		displayName: 'Two Outputs',
@@ -140,6 +170,61 @@ class TwoOutputs implements INodeType {
 			items,
 			items.map((item) => ({ json: { ...item.json, second: true } })),
 		]);
+	}
+}
+
+class SecondOutputOnly implements INodeType {
+	description = {
+		displayName: 'Second Output Only',
+		name: 'secondOutputOnly',
+		group: ['transform'],
+		version: 1,
+		description: 'Emits its input items on the second of two output slots',
+		defaults: { name: 'Second Output Only' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],
+		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		return await Promise.resolve([[], this.getInputData()]);
+	}
+}
+
+class TwoEmptyOutputs implements INodeType {
+	description = {
+		displayName: 'Two Empty Outputs',
+		name: 'twoEmptyOutputs',
+		group: ['transform'],
+		version: 1,
+		description: 'Emits no items on either of two output slots',
+		defaults: { name: 'Two Empty Outputs' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],
+		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(): Promise<INodeExecutionData[][]> {
+		return await Promise.resolve([[], []]);
+	}
+}
+
+class ReturnsUndeclaredSlot implements INodeType {
+	description = {
+		displayName: 'Returns Undeclared Slot',
+		name: 'returnsUndeclaredSlot',
+		group: ['transform'],
+		version: 1,
+		description:
+			'Declares one output, and returns its input items in a second slot, as Filter does',
+		defaults: { name: 'Returns Undeclared Slot' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
+		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		return await Promise.resolve([[], this.getInputData()]);
 	}
 }
 
@@ -189,7 +274,7 @@ class FailsWithFailingCleanup implements INodeType {
 	}
 }
 
-class ReturnsEngineRequest extends Node {
+export class ReturnsEngineRequest extends Node {
 	description = {
 		displayName: 'Returns Engine Request',
 		name: 'returnsEngineRequest',
@@ -202,11 +287,30 @@ class ReturnsEngineRequest extends Node {
 		properties: [],
 	} as unknown as INodeTypeDescription;
 
-	async execute(): Promise<INodeExecutionData[][]> {
-		return await Promise.resolve({
-			actions: [],
-			metadata: {},
-		} as unknown as INodeExecutionData[][]);
+	static result?: EngineRequest | INodeExecutionData[][];
+	static received: Array<{ argument?: EngineResponse; onContext?: EngineResponse }> = [];
+
+	async execute(
+		context: IExecuteFunctions,
+		response?: EngineResponse,
+	): Promise<INodeExecutionData[][] | EngineRequest> {
+		ReturnsEngineRequest.received.push({
+			argument: response,
+			onContext: (context as ExecuteContext).subNodeExecutionResults,
+		});
+		return await Promise.resolve(ReturnsEngineRequest.result ?? { actions: [], metadata: {} });
+	}
+}
+
+/** The AI Agent is a plain `INodeType`, so the shim calls its `execute` with `this` bound. */
+class ReturnsEngineRequestPlain implements INodeType {
+	description = {
+		...new ReturnsEngineRequest().description,
+		name: 'returnsEngineRequestPlain',
+	} as unknown as INodeType['description'];
+
+	async execute(this: IExecuteFunctions, response?: EngineResponse) {
+		return await new ReturnsEngineRequest().execute(this, response);
 	}
 }
 
@@ -448,17 +552,133 @@ class AsksForReply implements INodeType {
 	}
 }
 
+/** Returns its input with a fresh link per item, as Set does. */
+class LinksToInput implements INodeType {
+	description = {
+		displayName: 'Links To Input',
+		name: 'linksToInput',
+		group: ['transform'],
+		version: 1,
+		description: 'Passes items through, each linked to its input position',
+		defaults: { name: 'Links To Input' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
+		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		return await Promise.resolve([
+			this.getInputData().map((item, i) => ({ json: item.json, pairedItem: { item: i } })),
+		]);
+	}
+}
+
+/**
+ * Returns for each item what its sub-node of the type in `connectionType` supplies, as an
+ * AI Agent reads its model. As a sub-node, it supplies the same to its parent.
+ */
+class ReadsSubNode implements INodeType {
+	description = {
+		displayName: 'Reads Sub Node',
+		name: 'readsSubNode',
+		group: ['transform'],
+		version: 1,
+		description: 'Returns the response of its sub-node',
+		defaults: { name: 'Reads Sub Node' },
+		inputs: [
+			NodeConnectionTypes.Main,
+			{
+				type: NodeConnectionTypes.AiLanguageModel,
+				displayName: 'Model',
+				required: true,
+				maxConnections: 1,
+			},
+			{ type: NodeConnectionTypes.AiTool, displayName: 'Tool', required: false },
+		],
+		outputs: [NodeConnectionTypes.Main],
+		properties: [
+			{
+				displayName: 'Connection Type',
+				name: 'connectionType',
+				type: 'string',
+				default: NodeConnectionTypes.AiLanguageModel,
+			},
+		],
+	} as unknown as INodeType['description'];
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		const connectionType = this.getNodeParameter('connectionType', 0) as AINodeConnectionType;
+		const outputs: INodeExecutionData[] = [];
+		for (let itemIndex = 0; itemIndex < this.getInputData().length; itemIndex++) {
+			const response = (await this.getInputConnectionData(
+				connectionType,
+				itemIndex,
+			)) as IDataObject;
+			outputs.push({ json: { response } });
+		}
+		return [outputs];
+	}
+
+	async supplyData(this: ISupplyDataFunctions, itemIndex: number): Promise<SupplyData> {
+		const connectionType = this.getNodeParameter('connectionType', 0) as AINodeConnectionType;
+		return { response: await this.getInputConnectionData(connectionType, itemIndex) };
+	}
+}
+
+/**
+ * Supplies its `message` parameter, what its own optional model sub-node supplies,
+ * and its `testApi` credential when the node has one.
+ */
+export class SuppliesMessage implements INodeType {
+	static onSupply?: (node: INode) => CloseFunction | undefined;
+
+	description = {
+		displayName: 'Supplies Message',
+		name: 'suppliesMessage',
+		group: ['transform'],
+		version: 1,
+		description: 'Supplies a message to its parent node',
+		defaults: { name: 'Supplies Message' },
+		inputs: [{ type: NodeConnectionTypes.AiLanguageModel, maxConnections: 1, required: false }],
+		outputs: [NodeConnectionTypes.AiLanguageModel],
+		credentials: [{ name: 'testApi', required: false }],
+		properties: [{ displayName: 'Message', name: 'message', type: 'string', default: '' }],
+	} as unknown as INodeType['description'];
+
+	async supplyData(this: ISupplyDataFunctions, itemIndex: number): Promise<SupplyData> {
+		const closeFunction = SuppliesMessage.onSupply?.(this.getNode());
+		const response: IDataObject = { message: this.getNodeParameter('message', itemIndex) };
+		const nested = await this.getInputConnectionData(
+			NodeConnectionTypes.AiLanguageModel,
+			itemIndex,
+		);
+		if (nested !== undefined) response.nested = nested as IDataObject;
+		if (this.getNode().credentials?.testApi) {
+			response.credential = await this.getCredentials('testApi');
+		}
+		return { response, closeFunction };
+	}
+}
+
 const registry = new Map<string, INodeType>([
+	['test.readsSubNode', new ReadsSubNode()],
+	['test.suppliesMessage', new SuppliesMessage()],
 	['n8n-nodes-base.noOp', new NoOp()],
 	['test.echoParam', new EchoParam()],
+	['test.linksToInput', new LinksToInput()],
 	['test.alwaysFails', new AlwaysFails()],
 	['test.failsWithDescription', new FailsWithDescription()],
 	['test.noExecute', new NoExecute()],
 	['test.newStyleEcho', new NewStyleEcho() as unknown as INodeType],
 	['test.twoOutputs', new TwoOutputs()],
+	['test.secondOutputOnly', new SecondOutputOnly()],
+	['test.twoEmptyOutputs', new TwoEmptyOutputs()],
+	['test.returnsUndeclaredSlot', new ReturnsUndeclaredSlot()],
+	['test.returnsNothing', new ReturnsNothing()],
 	['test.succeedsWithFailingCleanup', new SucceedsWithFailingCleanup()],
 	['test.failsWithFailingCleanup', new FailsWithFailingCleanup()],
 	['test.returnsEngineRequest', new ReturnsEngineRequest() as unknown as INodeType],
+	['test.returnsEngineRequestPlain', new ReturnsEngineRequestPlain()],
 	['test.waitsUntil', new WaitsUntil()],
 	// The shim serves `executeWorkflow` for the Execute Sub-workflow node only, so the
 	// fixtures that call it stand in for that node by its type.
@@ -513,6 +733,11 @@ export const v1Workflow = (
 		typeVersion?: number;
 		parameters?: IDataObject;
 		credentials?: INodeCredentials;
+		onError?: INode['onError'];
+		disabled?: boolean;
+		retryOnFail?: boolean;
+		alwaysOutputData?: boolean;
+		executeOnce?: boolean;
 	}>,
 	connections: IConnections = {},
 ): IWorkflowBase =>
@@ -524,13 +749,31 @@ export const v1Workflow = (
 		connections,
 	}) as unknown as IWorkflowBase;
 
+/**
+ * A request for one step. Unless given, `inputSources` reports one source per
+ * slot, the first graph edge into it, with the slot's item count.
+ */
 export const stepRequest = (
 	graph: WorkflowGraph,
 	nodeId: string,
 	inputs: StepSlots,
+	inputSources: StepInputSources = inputs.map((slot, inputIndex) => {
+		const edge = graph.edges.find((e) => e.to === nodeId && e.inputIndex === inputIndex);
+		if (!edge || slot === null) return [];
+		return [
+			{
+				nodeId: edge.from,
+				outputIndex: edge.outputIndex,
+				iteration: 0,
+				offset: 0,
+				itemCount: Array.isArray(slot) ? slot.length : 1,
+			},
+		];
+	}),
 ): StepExecutionRequest => ({
 	node: graph.nodes.find((n) => n.id === nodeId)!,
 	inputs,
+	inputSources,
 	context: {
 		executionId: 'exec-1',
 		stepId: nodeId,

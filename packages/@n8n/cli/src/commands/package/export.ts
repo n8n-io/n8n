@@ -13,6 +13,8 @@ import type { ExportPackageCounts, ExportPackageResult } from '../../client';
  */
 function describeExport(counts: ExportPackageCounts): string {
 	const parts: string[] = [];
+	if (counts.preferences) parts.push(`${counts.preferences} Preference(s)`);
+	if (counts.skills) parts.push(`${counts.skills} skill(s)`);
 	if (counts.projects) parts.push(`${counts.projects} project(s)`);
 	if (counts.agents) parts.push(`${counts.agents} agent(s)`);
 	if (counts.workflows) parts.push(`${counts.workflows} workflow(s)`);
@@ -26,7 +28,7 @@ function describeExport(counts: ExportPackageCounts): string {
 
 export default class PackageExport extends BaseCommand {
 	static override description =
-		'Export Agents, workflows, folders, or projects as an n8n package (.n8np)';
+		'Export Agents, workflows, Skills, folders, or projects as an n8n package (.n8np)';
 
 	static override examples = [
 		'<%= config.bin %> package export --agent-id=reviewer --agent-id=helper --dependency-policy=include-in-package -o agents.n8np',
@@ -42,6 +44,25 @@ export default class PackageExport extends BaseCommand {
 
 	static override flags = {
 		...BaseCommand.baseFlags,
+		preferenceId: Flags.string({
+			description: 'Preference UUID to include. Personal Preferences must belong to you',
+			multiple: true,
+			aliases: ['preference-id'],
+		}),
+		includePreferences: Flags.option({
+			description: 'Include the Preferences of selected team or personal projects',
+			options: ['true', 'false'] as const,
+			aliases: ['include-preferences'],
+		})(),
+		skillId: Flags.string({
+			description: 'Skill ID to export (repeat for multiple)',
+			multiple: true,
+			aliases: ['skill-id'],
+		}),
+		includeSkills: Flags.boolean({
+			description: 'Include all Skills in the selected projects',
+			aliases: ['include-skills'],
+		}),
 		agentId: Flags.string({
 			description: 'Agent ID to include (repeat for multiple)',
 			multiple: true,
@@ -98,23 +119,24 @@ export default class PackageExport extends BaseCommand {
 		})(),
 		// No default: the key is only sent when set, so older servers that reject unknown fields keep working.
 		credentialExportPolicy: Flags.option({
-			options: ['expression-values-only', 'no-values'] as const,
+			options: ['expression-values-only', 'expressions-and-settings', 'no-values'] as const,
 			description:
-				'Whether expression values from credential data are bundled into the package; a literal value travels only when it decides whether a field with a bundled expression shows (default on the instance: expression-values-only)',
+				'Which credential data is bundled into the package: expressions only, expressions and settings such as toggles, dropdowns and numbers, or no values (default on the instance: expression-values-only)',
 			aliases: ['credential-export-policy'],
 		})(),
-		includeArchivedWorkflows: Flags.option({
+		includeArchived: Flags.option({
 			description:
-				'Whether folder and project exports include their archived workflows (workflows given by id always export)',
+				'Whether folder exports include archived workflows and project exports include archived workflows and agents (workflows and agents given by id always export)',
 			options: ['true', 'false'] as const,
 			default: 'false',
-			aliases: ['include-archived-workflows'],
+			aliases: ['include-archived'],
 		})(),
 	};
 
 	async run(): Promise<void> {
 		const { flags } = await this.parse(PackageExport);
 		const agentIds = flags.agentId ?? [];
+		const skillIds = flags.skillId ?? [];
 		const workflowIds = flags.workflowId ?? [];
 		const folderIds = flags.folderId ?? [];
 		const projectIds = flags.projectId ?? [];
@@ -123,15 +145,22 @@ export default class PackageExport extends BaseCommand {
 		const dependencyPolicy = flags.dependencyPolicy;
 		const versionPolicy = flags.versionPolicy;
 		const credentialExportPolicy = flags.credentialExportPolicy;
-		const includeArchivedWorkflows = flags.includeArchivedWorkflows === 'true';
+		const includeArchived = flags.includeArchived === 'true';
 
 		const hasLooseSelection = agentIds.length > 0 || workflowIds.length > 0 || folderIds.length > 0;
 		if (projectIds.length > 0 && hasLooseSelection) {
 			this.error('Provide either --agent-id/--workflow-id/--folder-id or --project-id, not both');
 		}
-		if (!hasLooseSelection && projectIds.length === 0) {
+		if (flags.includeSkills && !projectIds.length)
+			this.error('--include-skills requires --project-id');
+		if (
+			!hasLooseSelection &&
+			projectIds.length === 0 &&
+			skillIds.length === 0 &&
+			!flags.preferenceId?.length
+		) {
 			this.error(
-				'At least one --agent-id, --workflow-id, --folder-id, or --project-id is required',
+				'At least one --skill-id, --agent-id, --workflow-id, --folder-id, --project-id, or --preference-id is required',
 			);
 		}
 
@@ -143,23 +172,30 @@ export default class PackageExport extends BaseCommand {
 					projectIds.length > 0
 						? {
 								projectIds,
+								preferenceIds: flags.preferenceId,
+								includePreferences: flags.includePreferences === 'true' || undefined,
+								skillIds,
+								...(flags.includeSkills ? { includeSkills: true } : {}),
 								includeVariableValues,
 								includeTags,
 								dependencyPolicy,
 								versionPolicy,
 								credentialExportPolicy,
-								...(includeArchivedWorkflows ? { includeArchivedWorkflows } : {}),
+								...(includeArchived ? { includeArchived } : {}),
 							}
 						: {
 								...(agentIds.length > 0 ? { agentIds } : {}),
+								skillIds,
 								workflowIds,
 								folderIds,
+								preferenceIds: flags.preferenceId,
+								includePreferences: flags.includePreferences === 'true' || undefined,
 								includeVariableValues,
 								includeTags,
 								dependencyPolicy,
 								versionPolicy,
 								credentialExportPolicy,
-								...(includeArchivedWorkflows ? { includeArchivedWorkflows } : {}),
+								...(includeArchived ? { includeArchived } : {}),
 							},
 				);
 			} catch (error) {
@@ -176,6 +212,7 @@ export default class PackageExport extends BaseCommand {
 					: `${projectIds.length} project(s)`;
 				this.succeed(`Exported ${summary} to ${flags.output}`, flags, {
 					output: flags.output,
+					...(skillIds.length ? { skillIds } : {}),
 					projectIds,
 					...(counts ? { counts } : {}),
 				});
@@ -184,10 +221,12 @@ export default class PackageExport extends BaseCommand {
 
 			// Older servers omit counts; fall back to the requested id counts.
 			let summary = `${workflowIds.length} workflow(s) and ${folderIds.length} folder(s)`;
+			if (skillIds.length > 0) summary = `${skillIds.length} skill(s), ${summary}`;
 			if (agentIds.length > 0) summary = `${agentIds.length} agent(s), ${summary}`;
 			if (counts) summary = describeExport({ ...counts, agents: counts.agents ?? agentIds.length });
 			this.succeed(`Exported ${summary} to ${flags.output}`, flags, {
 				output: flags.output,
+				...(skillIds.length ? { skillIds } : {}),
 				...(agentIds.length > 0 ? { agentIds } : {}),
 				workflowIds,
 				folderIds,

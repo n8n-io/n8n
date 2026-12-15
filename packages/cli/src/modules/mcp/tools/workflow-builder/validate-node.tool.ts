@@ -1,7 +1,6 @@
+import type { TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import z from 'zod';
-
-import type { Telemetry } from '@/telemetry';
 
 import { CODE_BUILDER_VALIDATE_NODE_TOOL } from './constants';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
@@ -15,10 +14,10 @@ const nodeInputSchema = z.object({
 	type: z
 		.string()
 		.describe('Full node type, e.g. "n8n-nodes-base.set" or "@n8n/n8n-nodes-langchain.agent".'),
-	typeVersion: z.number().positive().default(1).describe('Node type version. Defaults to 1.'),
+	typeVersion: z.number().positive().prefault(1).describe('Node type version. Defaults to 1.'),
 	parameters: z
-		.record(z.unknown())
-		.default({})
+		.record(z.string(), z.unknown())
+		.prefault({})
 		.describe('Node parameters object — same shape as workflow JSON.'),
 	subnodes: z
 		.unknown()
@@ -79,12 +78,12 @@ const outputSchema = {
  */
 export const createValidateNodeTool = (
 	user: User,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 ): ToolDefinition<typeof inputSchema> => ({
 	name: CODE_BUILDER_VALIDATE_NODE_TOOL.toolName,
 	config: {
 		description:
-			"Validate a node's config the moment you write it — before assembling create_workflow_from_code or calling update_workflow. Read-only and needs no existing workflow, so use it freely while composing. Unlike the write tools (which validate only as they mutate), this returns isolated per-node, per-parameter errors with no graph noise, and can check several candidate configs in one call so you wire only the one that passes. For langchain tool subnodes (nodes wired via ai_tool), set isToolNode: true so the schema evaluates the correct displayOptions branch. Schema-level only — for connections, required inputs, triggers, and credentials use validate_workflow.",
+			'Optional check of node configs before update_workflow, or when you are unsure which of several parameter shapes is right. Not needed before create_workflow_from_code, which validates every node. Read-only and needs no existing workflow. Returns isolated per-node, per-parameter errors with no graph noise, and can check several candidate configs in one call so you wire only the one that passes. For langchain tool subnodes (nodes wired via ai_tool), set isToolNode: true so the schema evaluates the correct displayOptions branch. Schema-level only — for connections, required inputs, triggers, and credentials use validate_workflow.',
 		inputSchema,
 		outputSchema,
 		annotations: {

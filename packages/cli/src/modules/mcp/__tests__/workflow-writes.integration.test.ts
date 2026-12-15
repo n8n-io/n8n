@@ -1,4 +1,4 @@
-import { InstanceWriteAccessService } from '@n8n/backend-services';
+import { InstanceWriteAccessService, PostHogClient } from '@n8n/backend-services';
 import { createWorkflow, mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import { WorkflowRepository, type User } from '@n8n/db';
@@ -7,7 +7,6 @@ import { ErrorReporter } from 'n8n-core';
 
 import { CollaborationService } from '@/collaboration/collaboration.service';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
-import { PostHogClient } from '@/posthog';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { createOwner } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
@@ -103,4 +102,82 @@ describe('MCP workflow writes', () => {
 			expect.soft(body.result?.isError ?? false, JSON.stringify(body)).toBe(readOnly);
 		},
 	);
+
+	describe('pinned data', () => {
+		const callUpdateWorkflow = async (workflowId: string, operations: unknown[]) => {
+			const response = await testServer.restlessAgent
+				.post('/mcp-server/http')
+				.set('Authorization', `Bearer ${apiKey}`)
+				.set('Accept', 'application/json, text/event-stream')
+				.set('MCP-Protocol-Version', '2025-06-18')
+				.send({
+					jsonrpc: '2.0',
+					id: 1,
+					method: 'tools/call',
+					params: { name: 'update_workflow', arguments: { workflowId, operations } },
+				});
+
+			expect(response.status).toBe(200);
+			const message = response.text.split('\n').find((line: string) => line.startsWith('data: '));
+			const body = JSON.parse(message!.slice(6)) as {
+				result?: { isError?: boolean };
+				error?: unknown;
+			};
+			expect(body.error).toBeUndefined();
+			expect(body.result?.isError ?? false, JSON.stringify(body)).toBe(false);
+		};
+
+		const createFixtureWorkflow = async () =>
+			await createWorkflow(
+				{
+					name: 'Pinned workflow',
+					nodes: [
+						{
+							id: 'trigger',
+							name: 'Manual Trigger',
+							type: 'n8n-nodes-base.manualTrigger',
+							typeVersion: 1,
+							position: [0, 0],
+							parameters: {},
+						},
+						{
+							id: 'fixture',
+							name: 'Fixture',
+							type: 'n8n-nodes-base.set',
+							typeVersion: 3.4,
+							position: [200, 0],
+							parameters: {},
+						},
+					],
+					connections: {
+						'Manual Trigger': { main: [[{ node: 'Fixture', type: 'main', index: 0 }]] },
+					},
+					settings: { availableInMCP: true },
+				},
+				owner,
+			);
+
+		test('saves, moves on rename, and removes pinned data', async () => {
+			const workflow = await createFixtureWorkflow();
+			const workflowRepository = Container.get(WorkflowRepository);
+
+			await callUpdateWorkflow(workflow.id, [
+				{ type: 'setNodePinData', nodeName: 'Fixture', items: [{ id: 'fx-17' }] },
+			]);
+			let saved = await workflowRepository.findOneByOrFail({ id: workflow.id });
+			expect(saved.pinData).toEqual({ Fixture: [{ json: { id: 'fx-17' } }] });
+
+			await callUpdateWorkflow(workflow.id, [
+				{ type: 'renameNode', oldName: 'Fixture', newName: 'Fixture renamed' },
+			]);
+			saved = await workflowRepository.findOneByOrFail({ id: workflow.id });
+			expect(saved.pinData).toEqual({ 'Fixture renamed': [{ json: { id: 'fx-17' } }] });
+
+			await callUpdateWorkflow(workflow.id, [
+				{ type: 'removeNodePinData', nodeName: 'Fixture renamed' },
+			]);
+			saved = await workflowRepository.findOneByOrFail({ id: workflow.id });
+			expect(saved.pinData).toEqual({});
+		});
+	});
 });

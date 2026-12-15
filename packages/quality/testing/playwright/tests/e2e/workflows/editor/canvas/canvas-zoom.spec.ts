@@ -20,7 +20,7 @@ const ZOOM_TOLERANCE = 0.2; // Acceptable variance for floating-point zoom compa
 test.describe(
 	'Canvas Zoom Functionality',
 	{
-		annotation: [{ type: 'owner', description: 'Catalysts' }],
+		annotation: [{ type: 'owner', description: 'Core Application' }],
 	},
 	() => {
 		test.beforeEach(async ({ n8n }) => {
@@ -235,7 +235,7 @@ test.describe(
 
 			await n8n.canvas.nodeByName('n8n').hover();
 			await n8n.canvas.nodeOverflowButton('n8n').click();
-			await n8n.canvas.getContextMenuItem('open').click();
+			await n8n.canvas.getNodeMenuItem('open').click();
 
 			await expect(n8n.ndv.getNodeCredentialsEmptyState()).toBeVisible();
 		});

@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed, nextTick, onBeforeUnmount, provide, shallowRef, watch } from 'vue';
-import { N8nIcon } from '@n8n/design-system';
+import { N8nSpinner } from '@n8n/design-system';
 import NodeView from '@/app/views/NodeView.vue';
 import type { IWorkflowDb, INodeUi } from '@/Interface';
 import type { IWorkflowTemplate } from '@n8n/rest-api-client/api/templates';
@@ -24,6 +24,7 @@ import {
 } from '@/app/stores/workflowExecutionState.store';
 import { disposeNDVStore, useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 
 const props = withDefaults(
 	defineProps<{
@@ -40,6 +41,8 @@ const props = withDefaults(
 );
 
 const { normalizeWorkflowData } = useWorkflowNormalization();
+// Normalization fills the node default parameters only for node types in the store.
+const nodeTypes = useNodeTypesLoad();
 
 const documentStore = shallowRef<WorkflowDocumentStore | null>(null);
 
@@ -56,7 +59,6 @@ provide(
 		expandGroups: 'all',
 		aiAssistant: false,
 		aiBuilder: false,
-		askAi: false,
 		executionSuccessToasts: false,
 		executionErrorToasts: false,
 		showNodeIssues: props.showNodeIssues,
@@ -124,7 +126,14 @@ async function hydratePreview() {
 	canvasEventBus.emit('fitView');
 }
 
-watch(() => [props.documentId, props.workflow] as const, hydratePreview, { immediate: true });
+watch(
+	() => [props.documentId, props.workflow, nodeTypes.isLoading.value] as const,
+	([, , nodeTypesLoading]) => {
+		if (nodeTypesLoading) return;
+		void hydratePreview();
+	},
+	{ immediate: true },
+);
 
 onBeforeUnmount(() => {
 	disposePreviewStores();
@@ -137,7 +146,7 @@ const isReady = computed(() => documentStore.value !== null);
 	<div :class="$style.host" data-test-id="workflow-preview-host">
 		<NodeView v-if="isReady" />
 		<div v-else :class="$style.centerState">
-			<N8nIcon icon="loader-circle" :size="80" spin />
+			<N8nSpinner type="dots" :size="80" />
 		</div>
 	</div>
 </template>

@@ -2,7 +2,7 @@
 // CLI arguments for the first-build latency benchmark
 // ---------------------------------------------------------------------------
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 const runArgsSchema = z.object({
 	mode: z.literal('run'),

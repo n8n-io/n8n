@@ -12,6 +12,7 @@ import type {
 } from 'ai';
 
 import { getProviderQuirks, PROVIDER_QUIRKS } from './provider-quirks';
+import { markRuntimeMessage } from '../../sdk/message';
 import type { FinishReason } from '../../types';
 import type {
 	AgentMessage,
@@ -26,6 +27,7 @@ import type {
 	MessageContent,
 } from '../../types/sdk/message';
 import { isFileRefPart, toolOutputFileParts } from '../../types/sdk/message';
+import type { ReasoningReplayScope } from '../../types/sdk/provider';
 import type { JSONObject, JSONValue } from '../../types/utils/json';
 
 // Used across all message roles; AssistantContent omits user images and tool approval responses.
@@ -127,8 +129,11 @@ function hasReplayableReasoningProviderOptions(
 
 function isReasoningMergedByProvider(part: AiContentPart): boolean {
 	if (part.type !== 'reasoning') return false;
-	return Object.keys(part.providerOptions ?? {}).some(
-		(namespace) => getProviderQuirks(namespace).mergesAdjacentAssistantMessages === true,
+	const namespaces = Object.keys(part.providerOptions ?? {});
+	return Object.entries(PROVIDER_QUIRKS).some(
+		([provider, quirks]) =>
+			quirks.mergesAdjacentAssistantMessages === true &&
+			namespaces.includes(quirks.providerOptionsNamespace ?? provider),
 	);
 }
 
@@ -367,8 +372,15 @@ function toolCallToResultPart(
 	};
 }
 
-function replayableToolCallId(id: unknown, messageIndex: number, blockIndex: number): string {
-	if (typeof id === 'string' && /^[A-Za-z0-9_-]+$/.test(id)) return id;
+function replayableToolCallId(
+	id: unknown,
+	messageIndex: number,
+	blockIndex: number,
+	keepToolCallIds: boolean,
+): string {
+	if (typeof id === 'string' && id !== '' && (keepToolCallIds || /^[A-Za-z0-9_-]+$/.test(id))) {
+		return id;
+	}
 
 	// Keep stored IDs intact. Repair only the model request and its matching result.
 	const digest = createHash('sha256')
@@ -485,6 +497,7 @@ interface PositionedResult {
 function groupPositionedResults(
 	content: MessageContent[],
 	messageIndex: number,
+	keepToolCallIds: boolean,
 ): Map<number, ToolResultPart[]> {
 	const groups = new Map<number, PositionedResult[]>();
 	for (const [blockIndex, block] of content.entries()) {
@@ -492,7 +505,12 @@ function groupPositionedResults(
 		if (block.resultPosition === undefined) continue;
 
 		const slot = Math.min(Math.max(block.resultPosition, blockIndex + 1), content.length);
-		const toolCallId = replayableToolCallId(block.toolCallId, messageIndex, blockIndex);
+		const toolCallId = replayableToolCallId(
+			block.toolCallId,
+			messageIndex,
+			blockIndex,
+			keepToolCallIds,
+		);
 		const group = groups.get(slot) ?? [];
 		group.push({ part: toolCallToResultPart(block, toolCallId), order: block.resultOrder });
 		groups.set(slot, group);
@@ -533,10 +551,11 @@ function toAssistantAiMessages(
 	msg: Message,
 	messageIndex: number,
 	replayReasoningText: boolean,
+	keepToolCallIds: boolean,
 ): ModelMessage[] {
 	const assistantParts: AiContentPart[] = [];
 	const resultMessages: ModelMessage[] = [];
-	const positionedResults = groupPositionedResults(msg.content, messageIndex);
+	const positionedResults = groupPositionedResults(msg.content, messageIndex, keepToolCallIds);
 
 	for (const [blockIndex, block] of msg.content.entries()) {
 		assistantParts.push(...(positionedResults.get(blockIndex) ?? []));
@@ -548,7 +567,12 @@ function toAssistantAiMessages(
 		// Defense-in-depth: the strip step removes pending blocks first
 		if (!isSettledToolCall(block)) continue;
 
-		const toolCallId = replayableToolCallId(block.toolCallId, messageIndex, blockIndex);
+		const toolCallId = replayableToolCallId(
+			block.toolCallId,
+			messageIndex,
+			blockIndex,
+			keepToolCallIds,
+		);
 		assistantParts.push(toReplayedToolCallPart(block, toolCallId));
 		placeUnpositionedResult(block, toolCallId, assistantParts, resultMessages);
 	}
@@ -561,6 +585,15 @@ function toAssistantAiMessages(
 		...(msg.providerOptions && { providerOptions: msg.providerOptions }),
 	};
 	return [assistantMsg, ...resultMessages];
+}
+
+/** True when `filterLlmMessages` built this user message from a runtime custom message. */
+function isConvertedRuntimeMessage(msg: Message): boolean {
+	if (!('data' in msg)) return false;
+	const data = msg.data;
+	if (typeof data !== 'object' || data === null || !('type' in data)) return false;
+	const type = data.type;
+	return typeof type === 'string' && type.startsWith('n8n:');
 }
 
 /**
@@ -578,6 +611,7 @@ function toAiMessageList(
 	msg: Message,
 	messageIndex: number,
 	replayReasoningText = false,
+	keepToolCallIds: boolean,
 ): ModelMessage[] {
 	switch (msg.role) {
 		case 'system': {
@@ -594,11 +628,14 @@ function toAiMessageList(
 				.flatMap((block) => toUserAiContent(block))
 				.filter((p): p is TextPart | FilePart => p?.type === 'text' || p?.type === 'file');
 			const base: ModelMessage = { role: 'user', content: parts };
+			// Custom runtime messages are converted to user role before this step.
+			// Keep that origin so a guardrail does not read the reminder as user text.
+			if (isConvertedRuntimeMessage(msg)) markRuntimeMessage(base);
 			return [msg.providerOptions ? { ...base, providerOptions: msg.providerOptions } : base];
 		}
 
 		case 'assistant':
-			return toAssistantAiMessages(msg, messageIndex, replayReasoningText);
+			return toAssistantAiMessages(msg, messageIndex, replayReasoningText, keepToolCallIds);
 
 		case 'tool': {
 			// Legacy role: 'tool' messages (from old DB rows). Don't emit them.
@@ -614,15 +651,27 @@ function toAiMessageList(
  * Convert n8n Messages to AI SDK ModelMessages for passing to stream/generateText.
  * `providerId` is the provider the request targets; it enables replay quirks
  * that cannot be derived from the blocks themselves (see
- * `PROVIDER_QUIRKS[provider].replayReasoningText`).
+ * `PROVIDER_QUIRKS[provider].replayReasoningText` and `keepsToolCallIds`).
+ * For providers that replay reasoning text, `replayReasoning` widens the replay
+ * from the current tool chain to the whole conversation.
  */
-export function toAiMessages(messages: Message[], providerId?: string): ModelMessage[] {
+export function toAiMessages(
+	messages: Message[],
+	providerId?: string,
+	replayReasoning: ReasoningReplayScope = 'tool-chain',
+): ModelMessage[] {
 	const replayReasoningText =
 		providerId !== undefined && (getProviderQuirks(providerId).replayReasoningText ?? false);
-	// Text replay covers only the current tool chain: the messages after the last user message.
-	const lastUserIndex = messages.map((message) => message.role).lastIndexOf('user');
+	const keepToolCallIds =
+		providerId !== undefined && (getProviderQuirks(providerId).keepsToolCallIds ?? false);
+	// Text replay covers only the current tool chain (the messages after the last
+	// user message) unless the caller asked for the whole conversation.
+	const lastUserIndex =
+		replayReasoning === 'conversation'
+			? -1
+			: messages.map((message) => message.role).lastIndexOf('user');
 	const modelMessages = messages.flatMap((message, index) =>
-		toAiMessageList(message, index, replayReasoningText && index > lastUserIndex),
+		toAiMessageList(message, index, replayReasoningText && index > lastUserIndex, keepToolCallIds),
 	);
 	const result: ModelMessage[] = [];
 

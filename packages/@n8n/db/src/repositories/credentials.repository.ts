@@ -6,7 +6,7 @@ import { DataSource, ILike, In, IsNull, LessThan, Like, Not, QueryFailedError } 
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 
-import { UnexpectedError, UserError } from 'n8n-workflow';
+import { UnexpectedError, UserError } from '@n8n/errors';
 
 import {
 	CredentialsEntity,
@@ -122,6 +122,14 @@ export class CredentialsRepository extends BaseRepository<CredentialsEntity> {
 			where: { id: In(ids), usageScope: Not('project') },
 			select: ['id'],
 		});
+	}
+
+	async findTypeById(id: string): Promise<string | null> {
+		const row = await this.findOne({
+			where: { id },
+			select: ['type'],
+		});
+		return row?.type ?? null;
 	}
 
 	/** Id and name for each of the given credential ids. */

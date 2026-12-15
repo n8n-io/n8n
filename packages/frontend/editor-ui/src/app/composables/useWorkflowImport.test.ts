@@ -4,7 +4,7 @@ import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { useWorkflowImport } from './useWorkflowImport';
 import type { WorkflowDataUpdate } from '@n8n/rest-api-client/api/workflows';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 
 const mockResetWorkspace = vi.hoisted(() => vi.fn());
@@ -32,7 +32,8 @@ vi.mock('vue-router', async (importOriginal) => {
 	};
 });
 
-vi.mock('@/app/utils/nodeViewUtils', () => ({
+vi.mock('@/app/utils/nodeViewUtils', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/app/utils/nodeViewUtils')>()),
 	getNodesWithNormalizedPosition: vi.fn((nodes) => nodes),
 }));
 

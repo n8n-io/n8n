@@ -138,6 +138,7 @@ describe('resumePaused', () => {
 					sharedWorkspace: false,
 					messageContext: null,
 					runtimeSnapshot: 'saved-configuration',
+					rootSessionCapUsd: 2,
 				},
 				scope: {
 					projectId: 'project-1',
@@ -178,6 +179,7 @@ describe('resumePaused', () => {
 			'running',
 			expect.any(Date),
 			reservationTimeoutAt,
+			{},
 		);
 		expect(jobRepository.resumeIfPaused.mock.calls[0][3].getTime()).toBeGreaterThan(
 			Date.now() + SUB_AGENT_BACKGROUND_TIMEOUT_MS - 1000,
@@ -198,6 +200,30 @@ describe('resumePaused', () => {
 		expect(runner.resumePaused.mock.lastCall?.[1].abortSignal?.aborted).toBe(true);
 	});
 
+	it('forwards sharedWorkspaceEgress when re-acquiring the parent workspace on resumePaused', async () => {
+		const { backgroundRunner, runner, workspaceService, context, suspension } = prepare();
+		suspension.metadata.sharedWorkspace = true;
+		suspension.metadata.sharedWorkspaceEgress = true;
+		workspaceService.getAgentWorkspace.mockResolvedValue({
+			workspace: mock(),
+			handle: mock<AgentSandboxRuntime>({ egressEnabled: true }),
+		});
+		runner.resumePaused.mockImplementation(async (_request, runContext) => {
+			await runContext.onResumeClaimed?.();
+			return completedRunResult();
+		});
+
+		await backgroundRunner.resumePaused(job, context, reservationTimeoutAt);
+		await flushDetachedRun();
+
+		expect(workspaceService.getAgentWorkspace).toHaveBeenCalledWith(
+			context.projectId,
+			job.parentAgentId,
+			suspension.scope.principalHash,
+			{ sandboxEgress: true },
+		);
+	});
+
 	it('preserves a pending approval when a later stop rejects its resume', async () => {
 		const { backgroundRunner, runner, jobService, jobRepository, context, suspension } =
 			prepare(true);
@@ -215,6 +241,7 @@ describe('resumePaused', () => {
 			'suspended',
 			expect.any(Date),
 			reservationTimeoutAt,
+			{},
 		);
 		expect(jobService.notifyResumed).toHaveBeenCalledWith(job.id);
 		expect(runner.resumeForeground).not.toHaveBeenCalled();
@@ -266,6 +293,13 @@ describe('resumePaused', () => {
 		expect(runner.resumeForeground.mock.lastCall?.[1].planTask).toEqual({
 			planId: 'plan-1',
 			planTaskId: 'task-1',
+		});
+		// The approved run keeps "for session" answers and its budget in the parent thread.
+		// The caller passes no cap, so the run takes the cap saved at the first run.
+		expect(runner.resumeForeground.mock.lastCall?.[1]).toMatchObject({
+			rootSessionId: 'thread-1',
+			rootSessionCapUsd: 2,
+			budgetForwarded: true,
 		});
 	});
 

@@ -41,9 +41,10 @@ const bindingSource = (manifest, binding) => {
 const files = (name) => [
 	['package.json.template', 'package.json'],
 	['tsconfig.json.template', 'tsconfig.json'],
+	['tsconfig.vite.json.template', 'tsconfig.vite.json'],
 	['vite.config.ts.template', 'vite.config.ts'],
-	['eslint.config.mjs.template', 'eslint.config.mjs'],
 	['oxlint.config.mts.template', 'oxlint.config.mts'],
+	['vize-lint.config.mjs.template', 'vize-lint.config.mjs'],
 	['stylelint.config.mjs.template', 'stylelint.config.mjs'],
 	['biome.jsonc.template', 'biome.jsonc'],
 	['README.md.template', 'README.md'],

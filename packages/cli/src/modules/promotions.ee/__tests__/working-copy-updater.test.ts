@@ -27,6 +27,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
+import { serializedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill.schema';
 
 import type { BranchLayout } from '../branch-placement';
 import { PromotionsWorkflowsMovedCrossProjectError } from '../promotions-selective-push.error';
@@ -159,6 +160,12 @@ describe('WorkingCopyUpdater', () => {
 			expect(() => updater.validateSelection(selection())).not.toThrow();
 		});
 
+		it('rejects duplicate credential ids', () => {
+			expect(() => updater.validateSelection(selection({ credentialIds: ['c1', 'c1'] }))).toThrow(
+				'credentialIds contains duplicates',
+			);
+		});
+
 		it('rejects duplicate workflowIds', () => {
 			expect(() => updater.validateSelection(selection({ workflowIds: ['w1', 'w1'] }))).toThrow(
 				'workflowIds contains duplicates',
@@ -186,6 +193,15 @@ describe('WorkingCopyUpdater', () => {
 					selection({ workflowIds: ['w1', 'w2'] }),
 				),
 			).toThrow('The export does not match the selection (missing w2)');
+		});
+
+		it('rejects selected credentials the export did not write', () => {
+			expect(() =>
+				updater.assertStagingMatchesSelection(
+					makeManifest({ workflows: [] }),
+					selection({ credentialIds: ['c1'] }),
+				),
+			).toThrow('The export does not match the selection (missing c1)');
 		});
 
 		it('rejects extra workflows the export wrote', () => {
@@ -487,6 +503,63 @@ describe('WorkingCopyUpdater', () => {
 			expect(await readExported('projects/beta/workflows/w-moved/workflow.json')).toBe(
 				workflowFile('w-moved'),
 			);
+		});
+
+		it('keeps Agent folders, skills, and metadata when the project is renamed', async () => {
+			const agentFile = JSON.stringify({ id: 'a1', name: 'Agent' });
+			const metadata = JSON.stringify({ versionId: 'v1', publishedVersionId: 'v1' });
+			const agentFolder = JSON.stringify({ id: 'f1', name: 'Sales', resourceType: 'agent' });
+			const skill = serializedSkillSchema.parse({
+				id: 'skill_triage',
+				scope: 'project',
+				skill: {
+					name: 'Triage',
+					description: 'Triage support requests',
+					instructions: 'Read requests.',
+				},
+				frontmatter: null,
+			});
+			const skillFile = JSON.stringify(skill);
+			const renamed = { ...alpha, name: 'Renamed', target: 'projects/renamed' };
+			await apply(
+				{
+					manifest: makeManifest({
+						projects: [alpha],
+						folders: [folder('f1', 'Sales', 'sales')],
+						agents: [{ id: 'a1', name: 'Agent', target: 'projects/alpha/folders/sales/agents/a1' }],
+					}),
+					files: {
+						'projects/alpha/project.json': projectFile,
+						'projects/alpha/folders/sales/folder.json': agentFolder,
+						'projects/alpha/folders/sales/agents/a1/agent.json': agentFile,
+						'projects/alpha/folders/sales/agents/a1/agent-metadata.json': metadata,
+						'projects/alpha/skills/skill_triage/skill.json': skillFile,
+					},
+				},
+				{
+					manifest: makeManifest({
+						projects: [renamed],
+					}),
+					files: {
+						'projects/renamed/project.json': JSON.stringify({ id: alpha.id, name: renamed.name }),
+					},
+				},
+			);
+
+			expect(await readExported('projects/renamed/folders/sales/folder.json')).toBe(agentFolder);
+			expect(await readExported('projects/renamed/folders/sales/agents/a1/agent.json')).toBe(
+				agentFile,
+			);
+			expect(
+				await readExported('projects/renamed/folders/sales/agents/a1/agent-metadata.json'),
+			).toBe(metadata);
+			expect((await readWrittenManifest()).agents).toEqual([
+				{ id: 'a1', name: 'Agent', target: 'projects/renamed/folders/sales/agents/a1' },
+			]);
+			expect(await readExported('projects/renamed/skills/skill_triage/skill.json')).toBe(skillFile);
+			expect((await readWrittenManifest()).skills).toEqual([
+				{ id: skill.id, name: skill.skill.name, target: 'projects/renamed/skills/skill_triage' },
+			]);
 		});
 
 		it('renames the folder on the branch and rides unselected workflows along', async () => {
@@ -1336,6 +1409,53 @@ describe('WorkingCopyUpdater', () => {
 		});
 	});
 
+	describe('removeProjectFolder', () => {
+		it('refuses a folder named for the project ID that holds another project', async () => {
+			const other = JSON.stringify({ id: 'p2', name: 'Beta' });
+			await writeTree(exportFolder, {
+				'manifest.json': manifestFile(makeManifest()),
+				'projects/alpha-p1/project.json': other,
+			});
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				'"projects/alpha-p1" on the branch holds another project. Remove it and retry.',
+			);
+			expect(await readExported('projects/alpha-p1/project.json')).toBe(other);
+		});
+
+		it('refuses a folder named for the project ID that holds another project deeper down', async () => {
+			const nested = JSON.stringify({ id: 'p2', name: 'Beta' });
+			await writeTree(exportFolder, {
+				'manifest.json': manifestFile(makeManifest()),
+				'projects/alpha-p1/project.json': projectFile,
+				'projects/alpha-p1/sub/project.json': nested,
+			});
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				'"projects/alpha-p1/sub" on the branch holds another project. Remove it and retry.',
+			);
+			expect(await readExported('projects/alpha-p1/sub/project.json')).toBe(nested);
+		});
+
+		it('removes nothing when the check before the first write fails', async () => {
+			const manifest = manifestFile(
+				makeManifest({ projects: [{ ...alpha, target: 'projects/alpha-p1' }] }),
+			);
+			await writeTree(exportFolder, {
+				'manifest.json': manifest,
+				'projects/alpha-p1/project.json': projectFile,
+			});
+
+			await expect(
+				updater.removeProjectFolder(exportFolder, 'p1', () => {
+					throw new Error('lease lost');
+				}),
+			).rejects.toThrow('lease lost');
+			expect(await readExported('projects/alpha-p1/project.json')).toBe(projectFile);
+			expect(await readExported('manifest.json')).toBe(manifest);
+		});
+	});
+
 	describe('symbolic links on the branch', () => {
 		let outside: string;
 
@@ -1370,6 +1490,43 @@ describe('WorkingCopyUpdater', () => {
 			await expect(updater.readBranchLayout(exportFolder)).rejects.toThrow(
 				/"\." on the branch is a symbolic link/,
 			);
+		});
+
+		it('refuses a manifest that is a symbolic link', async () => {
+			await writeTree(outside, { 'manifest.json': manifestFile(makeManifest()) });
+			await writeTree(exportFolder, { 'projects/alpha-p1/project.json': projectFile });
+			await symlink(path.join(outside, 'manifest.json'), path.join(exportFolder, 'manifest.json'));
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				/"manifest.json" on the branch is a symbolic link/,
+			);
+			expect(await readFile(path.join(outside, 'manifest.json'), 'utf-8')).toBe(
+				manifestFile(makeManifest()),
+			);
+			expect(await readExported('projects/alpha-p1/project.json')).toBe(projectFile);
+		});
+
+		it('refuses a projects folder that is a symbolic link', async () => {
+			await writeTree(outside, { 'alpha-p1/project.json': projectFile });
+			await writeTree(exportFolder, { 'manifest.json': manifestFile(makeManifest()) });
+			await symlink(outside, path.join(exportFolder, 'projects'));
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				/"projects" on the branch is a symbolic link/,
+			);
+			expect(await readdir(path.join(outside, 'alpha-p1'))).toEqual(['project.json']);
+		});
+
+		it('refuses a project folder that is a symbolic link', async () => {
+			await writeTree(outside, { 'project.json': projectFile });
+			await writeTree(exportFolder, { 'manifest.json': manifestFile(makeManifest()) });
+			await mkdir(path.join(exportFolder, 'projects'));
+			await symlink(outside, path.join(exportFolder, 'projects/alpha-p1'));
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				/"projects\/alpha-p1" on the branch is a symbolic link/,
+			);
+			expect(await readdir(outside)).toEqual(['project.json']);
 		});
 
 		it('rejects a stale target whose parent is a symbolic link instead of deleting through it', async () => {

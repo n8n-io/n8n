@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { promotionProviderTypeCapabilities, type PromotionProviderType } from '@n8n/api-types';
+import {
+	PROMOTION_DISPLAY_NAME_MAX_LENGTH,
+	promotionProviderTypeCapabilities,
+	type PromotionProviderType,
+} from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
@@ -13,10 +17,9 @@ import {
 	N8nInput,
 	N8nInputLabel,
 	N8nNotice,
-	N8nOption,
-	N8nSelect,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, nextTick, onMounted, reactive, ref, useTemplateRef, watch } from 'vue';
@@ -33,6 +36,7 @@ import {
 	buildProviderCreatePayload,
 	buildProviderUpdatePayload,
 	emptyProviderForm,
+	isLikelyRepositoryUrl,
 	isSamePromotionHostUrl,
 	providerFormFrom,
 	type PromotionProviderChange,
@@ -42,6 +46,8 @@ import {
 const props = defineProps<{
 	open: boolean;
 	providerId?: string;
+	/** The environment that is being edited. It does not count as another user of the provider. */
+	environmentId?: string;
 	type?: PromotionProviderType;
 }>();
 
@@ -49,6 +55,8 @@ const emit = defineEmits<{
 	'update:open': [value: boolean];
 	saved: [change: PromotionProviderChange];
 }>();
+
+const NAME_ERROR_ID = 'promotion-provider-name-error';
 
 const i18n = useI18n();
 const toast = useToast();
@@ -97,8 +105,13 @@ const storedPublicKey = computed(() => {
 	return config && 'publicKey' in config ? config.publicKey : null;
 });
 
-const isInUse = computed(() => usedBy.value.length > 0);
-const usedByNames = computed(() => [...new Set(usedBy.value.map(({ name }) => name))].join(', '));
+const otherEnvironments = computed(() =>
+	usedBy.value.filter(({ id }) => id !== props.environmentId),
+);
+const isInUse = computed(() => otherEnvironments.value.length > 0);
+const usedByNames = computed(() =>
+	[...new Set(otherEnvironments.value.map(({ name }) => name))].join(', '),
+);
 
 const hasUsername = computed(() => form.username.trim().length > 0);
 const hasPassword = computed(() => form.password.length > 0);
@@ -124,10 +137,24 @@ const hasChanges = computed(() => {
 	return Object.keys(buildProviderUpdatePayload(form, current.value)).length > 0;
 });
 
+const nameError = computed(() =>
+	form.name.trim().length > PROMOTION_DISPLAY_NAME_MAX_LENGTH
+		? i18n.baseText('settings.promotions.provider.form.name.tooLong', {
+				interpolate: { max: String(PROMOTION_DISPLAY_NAME_MAX_LENGTH) },
+			})
+		: undefined,
+);
+
+const isBaseUrlRepositoryUrl = computed(
+	() => capabilities.value.hasHostApi && isLikelyRepositoryUrl(form.baseUrl),
+);
+
 const saveDisabledReason = computed(() => {
 	if (!form.name.trim()) return i18n.baseText('settings.promotions.provider.form.incomplete');
 	if (capabilities.value.hasHostApi && !form.baseUrl.trim())
 		return i18n.baseText('settings.promotions.provider.form.incomplete');
+	if (isBaseUrlRepositoryUrl.value)
+		return i18n.baseText('settings.promotions.provider.form.baseUrl.repositoryUrl');
 	if (areCredentialsIncomplete.value)
 		return i18n.baseText('settings.promotions.provider.form.credentials.required');
 	if (!hasChanges.value) return i18n.baseText('settings.promotions.provider.form.noChanges');
@@ -186,6 +213,10 @@ onMounted(async () => {
 
 async function submit() {
 	if (isSaveDisabled.value) return;
+	if (nameError.value) {
+		nameInput.value?.focus();
+		return;
+	}
 
 	const existing = current.value;
 	isSubmitting.value = true;
@@ -297,18 +328,17 @@ async function submit() {
 					data-test-id="promotion-provider-form-step"
 					@submit.prevent="submit"
 				>
-					<N8nNotice
+					<N8nText
 						v-if="isEdit && isInUse"
-						theme="warning"
+						color="text-base"
 						data-test-id="promotion-provider-in-use"
 					>
-						{{ i18n.baseText('settings.promotions.provider.inUse.warning') }}
 						{{
-							i18n.baseText('settings.promotions.provider.inUse.connections', {
+							i18n.baseText('settings.promotions.provider.inUse.description', {
 								interpolate: { names: usedByNames },
 							})
 						}}
-					</N8nNotice>
+					</N8nText>
 
 					<N8nInputLabel
 						input-name="promotion-provider-name"
@@ -319,15 +349,29 @@ async function submit() {
 							ref="nameInput"
 							v-model="form.name"
 							aria-required="true"
+							:aria-invalid="nameError ? 'true' : undefined"
+							:aria-describedby="nameError ? NAME_ERROR_ID : undefined"
 							:disabled="isLoading || isSubmitting"
 							data-test-id="promotion-provider-name-input"
 						/>
+						<N8nText
+							v-if="nameError"
+							:id="NAME_ERROR_ID"
+							size="small"
+							:class="$style.hint"
+							color="danger"
+							data-test-id="promotion-provider-name-error"
+						>
+							{{ nameError }}
+						</N8nText>
 					</N8nInputLabel>
 
 					<N8nInputLabel
 						v-if="capabilities.hasHostApi"
 						input-name="promotion-provider-base-url"
 						:label="i18n.baseText('settings.promotions.provider.form.baseUrl')"
+						:tooltip-text="i18n.baseText('settings.promotions.provider.form.baseUrl.tooltip')"
+						show-tooltip
 					>
 						<N8nInput
 							id="promotion-provider-base-url"
@@ -337,6 +381,15 @@ async function submit() {
 							:disabled="isLoading || isSubmitting"
 							data-test-id="promotion-provider-base-url-input"
 						/>
+						<N8nText
+							v-if="isBaseUrlRepositoryUrl"
+							size="small"
+							:class="$style.hint"
+							color="danger"
+							data-test-id="promotion-provider-base-url-error"
+						>
+							{{ i18n.baseText('settings.promotions.provider.form.baseUrl.repositoryUrl') }}
+						</N8nText>
 					</N8nInputLabel>
 
 					<N8nInputLabel
@@ -442,10 +495,26 @@ async function submit() {
 								:aria-required="!isEdit || hasHostUrlChange"
 								type="password"
 								autocomplete="new-password"
-								:placeholder="isEdit && !hasHostUrlChange ? '••••••••' : undefined"
+								:placeholder="isEdit && !hasHostUrlChange ? '••••••••••••' : undefined"
 								:disabled="isLoading || isSubmitting"
 								data-test-id="promotion-provider-password-input"
 							/>
+							<N8nText
+								v-if="isEdit && capabilities.hasHostApi && hasHostUrlChange"
+								size="small"
+								:class="$style.hint"
+								color="text-base"
+							>
+								{{ i18n.baseText('settings.promotions.provider.form.accessToken.urlChangeHint') }}
+							</N8nText>
+							<N8nText
+								v-if="capabilities.hasHostApi && !isEdit"
+								size="small"
+								:class="$style.hint"
+								color="text-base"
+							>
+								{{ i18n.baseText('settings.promotions.provider.form.accessToken.hint') }}
+							</N8nText>
 						</N8nInputLabel>
 
 						<N8nText
@@ -454,23 +523,6 @@ async function submit() {
 							color="danger"
 						>
 							{{ i18n.baseText('settings.promotions.provider.form.credentials.required') }}
-						</N8nText>
-
-						<N8nText
-							v-if="isEdit && (!capabilities.hasHostApi || hasHostUrlChange)"
-							size="small"
-							:color="capabilities.hasHostApi ? 'text-base' : 'text-light'"
-						>
-							{{
-								i18n.baseText(
-									capabilities.hasHostApi
-										? 'settings.promotions.provider.form.accessToken.urlChangeHint'
-										: 'settings.promotions.provider.form.credentials.keepHint',
-								)
-							}}
-						</N8nText>
-						<N8nText v-if="capabilities.hasHostApi" size="small" color="text-base">
-							{{ i18n.baseText('settings.promotions.provider.form.accessToken.hint') }}
 						</N8nText>
 					</template>
 

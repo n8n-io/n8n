@@ -1,13 +1,14 @@
 {
   "name": "@n8n/typescript-config",
-  "version": "1.12.0",
+  "version": "2.4.0",
   "type": "module",
   "files": [
     "tsconfig.backend.json",
     "tsconfig.build.json",
     "tsconfig.common.json",
     "tsconfig.frontend.json",
-    "tsconfig.frontend-module.json"
+    "tsconfig.frontend-module.json",
+    "tsconfig.frontend-module-vite.json"
   ],
   "exports": {
     "./tsconfig.backend.json": "./tsconfig.backend.json",

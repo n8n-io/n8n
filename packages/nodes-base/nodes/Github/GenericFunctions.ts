@@ -6,8 +6,90 @@ import type {
 	JsonObject,
 	IHttpRequestMethods,
 	IRequestOptions,
+	RequestPath,
+	WithRequestTarget,
 } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError } from 'n8n-workflow';
+import { deepCopy, NodeApiError, NodeOperationError, requestPath, requestUrl } from 'n8n-workflow';
+
+import { pullRequestCache } from './pull-request-cache';
+
+const PULL_REQUEST_ENDPOINT_REGEX = /^\/repos\/[^/]+\/[^/]+\/pulls(?:\/\d+)?$/;
+
+async function fetchPullRequestWithCache(
+	this: IHookFunctions | IExecuteFunctions | ILoadOptionsFunctions,
+	credentialType: string,
+	credentialId: string,
+	options: WithRequestTarget<IRequestOptions, 'uri'>,
+	resolveWithFullResponse: boolean,
+): Promise<unknown> {
+	const key = JSON.stringify([
+		credentialType,
+		credentialId,
+		options.uri.value,
+		options.qs,
+		options.headers,
+	]);
+	const cached = pullRequestCache.get(key);
+	if (cached) {
+		options.headers = { ...options.headers, 'If-None-Match': cached.etag };
+	}
+	options.resolveWithFullResponse = true;
+	options.acceptedStatusCodes = cached ? [304] : undefined;
+
+	const response: {
+		statusCode: number;
+		headers: IDataObject;
+		body: IDataObject | IDataObject[];
+	} = await this.helpers.requestWithAuthentication.call(this, credentialType, options);
+
+	if (response.statusCode === 304 && cached) {
+		// Prefer live 304 headers (e.g. updated Link pagination headers) and fall back to cached ones.
+		const liveHeaders = response.headers
+			? Object.fromEntries(
+					Object.entries(response.headers).filter(([, value]) => value !== undefined),
+				)
+			: {};
+		const nextEtag =
+			typeof liveHeaders.etag === 'string' && liveHeaders.etag.length > 0
+				? liveHeaders.etag
+				: cached.etag;
+		const mergedHeaders: IDataObject = {
+			...cached.headers,
+			...liveHeaders,
+			etag: nextEtag,
+		};
+
+		if (Object.keys(liveHeaders).length > 0) {
+			pullRequestCache.updateMetadata(key, cached, nextEtag, mergedHeaders);
+		}
+
+		if (!resolveWithFullResponse) {
+			return deepCopy(cached.body);
+		}
+
+		return deepCopy({
+			statusCode: 200,
+			headers: mergedHeaders,
+			body: cached.body,
+		});
+	}
+
+	if (
+		response.statusCode === 200 &&
+		typeof response.headers?.etag === 'string' &&
+		response.headers.etag.length > 0
+	) {
+		pullRequestCache.set(key, {
+			etag: response.headers.etag,
+			headers: response.headers,
+			body: response.body,
+		});
+	} else {
+		pullRequestCache.delete(key);
+	}
+
+	return resolveWithFullResponse ? response : response.body;
+}
 
 /**
  * Make an API request to Github
@@ -16,23 +98,11 @@ import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 export async function githubApiRequest(
 	this: IHookFunctions | IExecuteFunctions | ILoadOptionsFunctions,
 	method: IHttpRequestMethods,
-	endpoint: string,
+	endpoint: RequestPath,
 	body: object,
 	query?: IDataObject,
-	option: IDataObject = {},
+	option: Pick<IRequestOptions, 'headers' | 'json' | 'resolveWithFullResponse'> = {},
 ): Promise<any> {
-	const options: IRequestOptions = {
-		method,
-		body,
-		qs: query,
-		uri: '',
-		json: true,
-	};
-
-	if (Object.keys(option).length !== 0) {
-		Object.assign(options, option);
-	}
-
 	try {
 		const authenticationMethod = this.getNodeParameter(
 			'authentication',
@@ -42,26 +112,44 @@ export async function githubApiRequest(
 		let credentialType = '';
 
 		if (authenticationMethod === 'accessToken') {
-			const credentials = await this.getCredentials('githubApi');
 			credentialType = 'githubApi';
-
-			const baseUrl = credentials.server || 'https://api.github.com';
-			options.uri = `${baseUrl}${endpoint}`;
 		} else if (authenticationMethod === 'githubAppApi') {
-			const credentials = await this.getCredentials('githubAppApi');
 			credentialType = 'githubAppApi';
-
-			const baseUrl = credentials.server || 'https://api.github.com';
-			options.uri = `${baseUrl}${endpoint}`;
 		} else {
-			const credentials = await this.getCredentials('githubOAuth2Api');
 			credentialType = 'githubOAuth2Api';
-
-			const baseUrl = credentials.server || 'https://api.github.com';
-			options.uri = `${baseUrl}${endpoint}`;
 		}
 
-		return await this.helpers.requestWithAuthentication.call(this, credentialType, options);
+		const credentials = await this.getCredentials(credentialType);
+		const baseUrl = credentials.server || 'https://api.github.com';
+		const options: WithRequestTarget<IRequestOptions, 'uri'> = {
+			method,
+			body,
+			qs: query,
+			uri: requestUrl`${baseUrl}${endpoint}`,
+			json: true,
+		};
+
+		if (Object.keys(option).length !== 0) {
+			Object.assign(options, option);
+		}
+
+		const isPrRequest =
+			method === 'GET' &&
+			options.json !== false &&
+			PULL_REQUEST_ENDPOINT_REGEX.test(String(endpoint));
+		const credentialId = isPrRequest ? this.getNode().credentials?.[credentialType]?.id : undefined;
+
+		if (!credentialId) {
+			return await this.helpers.requestWithAuthentication.call(this, credentialType, options);
+		}
+
+		return await fetchPullRequestWithCache.call(
+			this,
+			credentialType,
+			credentialId,
+			options,
+			Boolean(option.resolveWithFullResponse),
+		);
 	} catch (error) {
 		throw new NodeApiError(this.getNode(), error as JsonObject);
 	}
@@ -84,7 +172,13 @@ export async function getFileSha(
 		query.ref = branch;
 	}
 
-	const getEndpoint = `/repos/${owner}/${repository}/contents/${encodeURI(filePath)}`;
+	const getEndpoint = filePath
+		.split('/')
+		.filter(Boolean)
+		.reduce(
+			(path, segment) => requestPath`${path}/${segment}`,
+			requestPath`/repos/${owner}/${repository}/contents`,
+		);
 	const responseData = await githubApiRequest.call(this, 'GET', getEndpoint, {}, query);
 
 	if (responseData.sha === undefined) {
@@ -96,7 +190,7 @@ export async function getFileSha(
 export async function githubApiRequestAllItems(
 	this: IHookFunctions | IExecuteFunctions,
 	method: IHttpRequestMethods,
-	endpoint: string,
+	endpoint: RequestPath,
 
 	body: any = {},
 	query: IDataObject = {},
@@ -194,7 +288,7 @@ export async function getRepositoryPublicKey(
 	owner: string,
 	repository: string,
 ): Promise<{ key_id: string; key: string }> {
-	const endpoint = `/repos/${owner}/${repository}/actions/secrets/public-key`;
+	const endpoint = requestPath`/repos/${owner}/${repository}/actions/secrets/public-key`;
 	const responseData = await githubApiRequest.call(this, 'GET', endpoint, {});
 
 	if (!responseData.key_id || !responseData.key) {

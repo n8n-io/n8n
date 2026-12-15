@@ -26,7 +26,7 @@ const toolDescriptorSchema = z
 		hasToMessage: z.boolean(),
 		requireApproval: z.boolean(),
 		outputTrust: z.literal('untrusted').nullish(),
-		providerOptions: z.record(z.unknown()).nullable(),
+		providerOptions: z.record(z.string(), z.unknown()).nullable(),
 	})
 	.strict() satisfies z.ZodType<ToolDescriptor>;
 
@@ -39,7 +39,7 @@ export const serializedAgentToolSchema = z
 
 export const serializedAgentTaskSchema = agentTaskSchema
 	.extend({
-		timezone: agentTaskSchema.shape.timezone.default(null),
+		timezone: agentTaskSchema.shape.timezone.prefault(null),
 	})
 	.strict();
 
@@ -49,6 +49,8 @@ export const serializedAgentSchema = z
 		name: z.string().min(1).max(128),
 		config: AgentJsonConfigSchema.nullable(),
 		availableInMCP: z.boolean(),
+		// Written only for an archived agent, so older n8n versions can import the other packages.
+		isArchived: z.boolean().optional(),
 		tools: z.record(customToolIdSchema, serializedAgentToolSchema),
 		tasks: z.record(taskIdSchema, serializedAgentTaskSchema),
 	})

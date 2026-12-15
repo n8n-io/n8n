@@ -1,7 +1,9 @@
-import type { SerializableAgentState } from '@n8n/agents';
+import type { JSONObject, SerializableAgentState } from '@n8n/agents';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { AgentsConfig } from '@n8n/config';
 import type { TransactionRunner } from '@n8n/db';
+import { Container } from '@n8n/di';
+import { AgentBackgroundJobService } from '../../background/agent-background-job.service';
 import type { AgentExecutionRepository } from '../../repositories/agent-execution.repository';
 import type { AgentExecutionThreadRepository } from '../../repositories/agent-execution-thread.repository';
 import type { AgentMessageQueueRepository } from '../../repositories/agent-message-queue.repository';
@@ -50,6 +52,71 @@ function makeService() {
 }
 
 describe('N8NCheckpointStorage', () => {
+	it('admits chat while one tool waits for background approval and keeps its checkpoint', async () => {
+		const { service, repository } = makeService();
+		const call = {
+			...suspendedState.pendingToolCalls['tc-1'],
+			suspended: true as const,
+			runId: 'run-1',
+			suspendPayload: { type: 'workflow_wait' },
+			resumeSchema: { type: 'object' as const },
+			continuation: {
+				__agentDecisionWorkflow: true,
+				executionId: 'child',
+				definitionHash: 'hash',
+				backgroundApproval: true,
+			},
+		};
+		const block = {
+			type: 'tool-call' as const,
+			state: 'pending' as const,
+			toolCallId: call.toolCallId,
+			toolName: call.toolName,
+			input: call.input,
+		};
+		const providerCall = {
+			...block,
+			state: 'resolved' as const,
+			toolCallId: 'search-1',
+			toolName: 'anthropic.tool_search',
+			providerExecuted: true,
+			output: [],
+		};
+		const message = { id: 'response', role: 'assistant' as const, content: [providerCall, block] };
+		const background = {
+			...suspendedState,
+			pendingToolCalls: { 'tc-1': call },
+			messageList: {
+				...suspendedState.messageList,
+				messages: [message],
+				responseIds: [message.id],
+			},
+		};
+		const row = mock<AgentCheckpoint>({ state: JSON.stringify(background) });
+		repository.findActiveForThread.mockResolvedValue([row]);
+
+		await expect(service.findSuspendedForThread('agent-1', 'thread-1')).resolves.toEqual(
+			background,
+		);
+		await expect(
+			service.findSuspendedForThread('agent-1', 'thread-1', {}, { includeBackground: false }),
+		).resolves.toBeNull();
+		await expect(service.findBackgroundApprovalToolCalls('agent-1', 'thread-1')).resolves.toEqual([
+			'tc-1',
+		]);
+
+		row.state = JSON.stringify({ ...background, status: 'running' });
+		await expect(service.findBackgroundApprovalToolCalls('agent-1', 'thread-1')).resolves.toEqual([
+			'tc-1',
+		]);
+
+		message.content.push({ ...block, toolCallId: 'tc-2' });
+		row.state = JSON.stringify(background);
+		await expect(
+			service.findSuspendedForThread('agent-1', 'thread-1', {}, { includeBackground: false }),
+		).resolves.toEqual(background);
+	});
+
 	it('creates new checkpoints with the storage agent as owner', async () => {
 		const { service, repository } = makeService();
 		const checkpoint = {
@@ -367,5 +434,86 @@ describe('N8NCheckpointStorage', () => {
 
 			await expect(service.findSuspendedForThread('agent-1', 'thread-target')).resolves.toBeNull();
 		});
+	});
+});
+
+describe('approval definition guard', () => {
+	afterEach(() => Container.reset());
+
+	function stateWith(continuation: JSONObject): SerializableAgentState {
+		return {
+			...suspendedState,
+			pendingToolCalls: {
+				call: {
+					toolCallId: 'call',
+					toolName: 'write',
+					input: {},
+					suspended: true,
+					suspendPayload: {},
+					resumeSchema: {},
+					runId: 'run-1',
+					continuation,
+				},
+			},
+		};
+	}
+
+	function setup(state: SerializableAgentState) {
+		const { service, repository } = makeService();
+		const jobs = mock<AgentBackgroundJobService>();
+		Container.set(AgentBackgroundJobService, jobs);
+		repository.findByRunIdAndAgentId.mockResolvedValue({
+			runId: 'run-1',
+			expired: false,
+			state: JSON.stringify(state),
+		} as AgentCheckpoint);
+		return { service, repository, jobs };
+	}
+
+	const decision = {
+		__agentDecisionWorkflow: true,
+		executionId: 'child',
+		definitionHash: 'original',
+	};
+
+	it('loads a pending decision when the definition is unchanged', async () => {
+		const state = stateWith(decision);
+		const { service, repository, jobs } = setup(state);
+
+		await expect(service.getStorage('agent-1', 'original').load('run-1')).resolves.toEqual(state);
+		expect(repository.expireByRunIdAndAgentId).not.toHaveBeenCalled();
+		expect(jobs.cancelApprovalByExecutionId).not.toHaveBeenCalled();
+	});
+
+	it('stops the approval and expires the checkpoint when the definition changed', async () => {
+		const { service, repository, jobs } = setup(stateWith(decision));
+
+		await expect(service.getStorage('agent-1', 'changed').load('run-1')).rejects.toThrow(
+			'configuration changed',
+		);
+		expect(jobs.cancelApprovalByExecutionId).toHaveBeenCalledWith('child', 'agent-1', 'run-1');
+		expect(repository.expireByRunIdAndAgentId).toHaveBeenCalledWith('run-1', 'agent-1');
+		const [cancelOrder] = jobs.cancelApprovalByExecutionId.mock.invocationCallOrder;
+		const [expireOrder] = repository.expireByRunIdAndAgentId.mock.invocationCallOrder;
+		expect(cancelOrder).toBeLessThan(expireOrder);
+	});
+
+	it('expires the checkpoint when the approval cannot be stopped', async () => {
+		const { service, repository, jobs } = setup(stateWith(decision));
+		jobs.cancelApprovalByExecutionId.mockRejectedValue(new Error('stop failed'));
+
+		await expect(service.getStorage('agent-1', 'changed').load('run-1')).rejects.toThrow(
+			'configuration changed',
+		);
+		expect(repository.expireByRunIdAndAgentId).toHaveBeenCalledWith('run-1', 'agent-1');
+	});
+
+	it('keeps a pending call that is not a decision workflow continuation', async () => {
+		const state = stateWith({ executionId: 'child', definitionHash: 'original' });
+		const { service, repository, jobs } = setup(state);
+
+		await expect(service.getStorage('agent-1', 'changed').load('run-1')).resolves.toEqual(state);
+		expect(repository.expireByRunIdAndAgentId).not.toHaveBeenCalled();
+		expect(jobs.cancelApprovalByExecutionId).not.toHaveBeenCalled();
 	});
 });
