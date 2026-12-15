@@ -471,22 +471,22 @@ export function shouldIgnoreCanvasShortcut(
 }
 
 /**
- * Returns where an edge ends on its target handle, in flow coordinates, as Vue Flow draws it.
- * Vue Flow 2 edges do not hold this position. Returns `undefined` when Vue Flow has not
+ * Returns where an edge starts or ends on a handle of a node, in flow coordinates, as Vue Flow
+ * draws it. Vue Flow 2 edges do not hold this position. Returns `undefined` when Vue Flow has not
  * measured the handle.
  */
-export function getEdgeTargetPosition(
-	edge: { targetHandle?: string | null },
-	targetNode: InternalNode | undefined,
+export function getHandleEdgePosition(
+	node: InternalNode | undefined,
+	handleId: string | null | undefined,
 ): XYPosition | undefined {
-	const handleBounds = targetNode?.internals.handleBounds;
+	const handleBounds = node?.internals.handleBounds;
 	const handle = [...(handleBounds?.target ?? []), ...(handleBounds?.source ?? [])].find(
-		({ id }) => id === edge.targetHandle,
+		({ id }) => id === handleId,
 	);
-	if (!targetNode || !handle) return undefined;
+	if (!node || !handle) return undefined;
 
-	const x = targetNode.internals.positionAbsolute.x + handle.x;
-	const y = targetNode.internals.positionAbsolute.y + handle.y;
+	const x = node.internals.positionAbsolute.x + handle.x;
+	const y = node.internals.positionAbsolute.y + handle.y;
 	switch (handle.position) {
 		case Position.Top:
 			return { x: x + handle.width / 2, y };

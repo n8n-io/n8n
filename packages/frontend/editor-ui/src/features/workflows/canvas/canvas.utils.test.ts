@@ -1,7 +1,7 @@
 import {
 	checkOverlap,
 	computeNodeDisplaySize,
-	getEdgeTargetPosition,
+	getHandleEdgePosition,
 	createCanvasConnectionHandleString,
 	createCanvasConnectionId,
 	createEmptyCanvasRenderData,
@@ -1325,7 +1325,7 @@ describe('nodeNeedsCredentialSetup', () => {
 	});
 });
 
-describe('getEdgeTargetPosition', () => {
+describe('getHandleEdgePosition', () => {
 	function internalNode(handlePosition: Position): InternalNode {
 		return {
 			id: 'target',
@@ -1362,15 +1362,11 @@ describe('getEdgeTargetPosition', () => {
 		[Position.Bottom, { x: 108, y: 260 }],
 		[Position.Right, { x: 116, y: 250 }],
 	])('should return the end of an edge at a %s target handle', (position, expected) => {
-		expect(
-			getEdgeTargetPosition({ targetHandle: 'inputs/main/0' }, internalNode(position)),
-		).toEqual(expected);
+		expect(getHandleEdgePosition(internalNode(position), 'inputs/main/0')).toEqual(expected);
 	});
 
 	it('should return undefined when the handle is not measured', () => {
-		expect(
-			getEdgeTargetPosition({ targetHandle: 'inputs/main/1' }, internalNode(Position.Left)),
-		).toBeUndefined();
-		expect(getEdgeTargetPosition({ targetHandle: 'inputs/main/0' }, undefined)).toBeUndefined();
+		expect(getHandleEdgePosition(internalNode(Position.Left), 'inputs/main/1')).toBeUndefined();
+		expect(getHandleEdgePosition(undefined, 'inputs/main/0')).toBeUndefined();
 	});
 });

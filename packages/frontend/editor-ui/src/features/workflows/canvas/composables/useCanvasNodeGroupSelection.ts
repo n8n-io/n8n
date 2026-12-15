@@ -187,7 +187,13 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 		}
 		// Rubber-band selection updates continuously while the box is drawn;
 		// reconcile once it settles so additions don't fight the box contents.
-		if (userSelectionActive.value) return;
+		if (userSelectionActive.value) {
+			// Vue Flow 2 clears the selection in the same step as it starts the box, so this watcher
+			// does not see the empty selection. Start from it, as with Vue Flow 1.
+			lastSelectedIds = new Set();
+			if (explicitlySelectedGroupIds.value.size > 0) explicitlySelectedGroupIds.value = new Set();
+			return;
+		}
 
 		const currentIds = selectedIds.value;
 		const added = [...currentIds].filter((id) => !lastSelectedIds.has(id));
