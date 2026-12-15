@@ -1,0 +1,143 @@
+import { WorkflowPublishedDataService } from '@n8n/backend-services';
+import { Logger } from '@n8n/backend-common';
+import type { LeaseTransaction } from '@n8n/backend-module-durable-leases';
+import { WorkflowTriggerRegistrationRepository } from '@n8n/db';
+import { Service } from '@n8n/di';
+import { UnexpectedError } from '@n8n/errors';
+import type { Lease, LeaseHandler } from '@n8n/leases';
+import { LeasedTriggerRegistry } from 'n8n-core';
+import { Workflow } from 'n8n-workflow';
+
+import { NodeTypes } from '@/node-types';
+import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
+import { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
+
+import { LeasedTriggerPolicy } from './leased-trigger-policy';
+import { NonWebhookTriggerRegistrar } from './non-webhook-trigger-registrar';
+import {
+	TriggerExecutionContextFactory,
+	type TriggerRunWorkflow,
+} from './trigger-execution-context.factory';
+
+@Service()
+export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction> {
+	constructor(
+		private readonly logger: Logger,
+		private readonly repository: WorkflowTriggerRegistrationRepository,
+		private readonly publishedDataService: WorkflowPublishedDataService,
+		private readonly policy: LeasedTriggerPolicy,
+		private readonly registry: LeasedTriggerRegistry,
+		private readonly registrar: NonWebhookTriggerRegistrar,
+		private readonly contextFactory: TriggerExecutionContextFactory,
+		private readonly workflowExecutionService: WorkflowExecutionService,
+		private readonly nodeTypes: NodeTypes,
+	) {
+		this.logger = this.logger.scoped('workflow-activation');
+	}
+
+	async hold(lease: Lease<LeaseTransaction>): Promise<void> {
+		const registrationId = lease.data.registrationId;
+		if (typeof registrationId !== 'string') {
+			throw new UnexpectedError('Workflow trigger lease has no registration id');
+		}
+
+		const row = await this.repository.findByRegistrationId(registrationId);
+		if (!row) {
+			throw new UnexpectedError('Workflow trigger registration no longer exists', {
+				extra: { registrationId },
+			});
+		}
+		const { workflowId, nodeId } = row;
+		const extra = { workflowId, nodeId };
+
+		const published = await this.publishedDataService.getPublishedWorkflowData(workflowId);
+		if (!published) {
+			throw new UnexpectedError('Workflow has no published version', { extra });
+		}
+		const { workflow: dbWorkflow, publishedVersion } = published;
+		dbWorkflow.nodes = publishedVersion.nodes;
+		dbWorkflow.connections = publishedVersion.connections;
+
+		const node = dbWorkflow.nodes.find((candidate) => candidate.id === nodeId);
+		if (!node) {
+			throw new UnexpectedError('Published version has no such trigger node', { extra });
+		}
+		if (node.disabled) {
+			throw new UnexpectedError('Trigger node is disabled in the published version', { extra });
+		}
+		if (!this.policy.isLeased(node)) {
+			throw new UnexpectedError('Trigger node is no longer a leased trigger', { extra });
+		}
+
+		const runWorkflow: TriggerRunWorkflow = async (...args) =>
+			await this.workflowExecutionService.runWorkflow(...args);
+
+		let failRuntime: (error: Error) => void = () => {};
+		const failed = new Promise<never>((_, reject) => {
+			failRuntime = reject;
+		});
+		failed.catch(() => {});
+
+		const additionalData = await WorkflowExecuteAdditionalData.getBase({
+			workflowId,
+			workflowSettings: dbWorkflow.settings,
+		});
+		const { getTriggerFunctions, getPollFunctions } = this.registrar.createRegistrationContext(
+			dbWorkflow,
+			{
+				activationMode: 'activate',
+				executionMode: 'trigger',
+				additionalData,
+				resolveWorkflowData: async () =>
+					await this.contextFactory.loadPublishedWorkflowData(workflowId),
+				onTriggerFailure: ({ error }) => failRuntime(error),
+				runWorkflow,
+			},
+		);
+
+		const workflow = new Workflow({
+			id: workflowId,
+			name: dbWorkflow.name,
+			nodes: dbWorkflow.nodes,
+			connections: dbWorkflow.connections,
+			active: true,
+			nodeTypes: this.nodeTypes,
+			staticData: dbWorkflow.staticData,
+			settings: dbWorkflow.settings,
+		});
+
+		await workflow.expression.acquireIsolate();
+		try {
+			await this.registry.addTriggers(
+				workflowId,
+				workflow,
+				[nodeId],
+				additionalData,
+				'trigger',
+				'activate',
+				getTriggerFunctions,
+				getPollFunctions,
+			);
+		} finally {
+			await workflow.expression.releaseIsolate();
+		}
+
+		try {
+			await lease.ready();
+			await Promise.race([this.aborted(lease.signal), failed]);
+		} finally {
+			try {
+				await this.registry.removeTriggers(workflowId, new Set([nodeId]));
+			} catch (error) {
+				this.logger.error('Failed to disarm a leased workflow trigger', { error, ...extra });
+			}
+		}
+	}
+
+	private async aborted(signal: AbortSignal): Promise<void> {
+		if (signal.aborted) return;
+		await new Promise<void>((resolve) => {
+			signal.addEventListener('abort', () => resolve(), { once: true });
+		});
+	}
+}
