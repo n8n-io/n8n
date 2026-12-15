@@ -284,7 +284,7 @@ describe('createDataEmitter', () => {
 				undefined,
 				1,
 			],
-		] satisfies [string, DataEmitterOptions, KafkaMessageCoordinates | undefined, number][])(
+		] satisfies Array<[string, DataEmitterOptions, KafkaMessageCoordinates | undefined, number]>)(
 			'emits without a deduplication argument %s',
 			async (_label, options, coordinates, argumentCount) => {
 				const pending = build(options)(ITEMS, coordinates);
@@ -326,7 +326,7 @@ describe('createDataEmitter', () => {
 				{ resolveOffsetMode: 'onCompletion' },
 				TERMINAL_STATUSES,
 			],
-		] satisfies [string, Partial<DataEmitterOptions>, string[]][])(
+		] satisfies Array<[string, Partial<DataEmitterOptions>, string[]]>)(
 			'accepts %s',
 			async (_label, options, acceptedStatuses) => {
 				const { pending, deferred } = await emitWithKey(deduplicating(options));
