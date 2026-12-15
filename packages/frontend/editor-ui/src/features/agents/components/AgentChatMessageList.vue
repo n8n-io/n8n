@@ -80,7 +80,7 @@ const standaloneBuilder = inject(AGENT_BUILDER_STANDALONE_KEY, false);
 
 const props = defineProps<{
 	messages: ChatMessage[];
-	messagingState: 'idle' | 'waitingFirstChunk' | 'receiving';
+	messagingState: 'idle' | 'waitingFirstChunk' | 'receiving' | 'checkingInput' | 'checkingOutput';
 	projectId?: string;
 	agentId?: string;
 	sessionId?: string;
@@ -160,6 +160,13 @@ function showsReferences(message: ChatMessage): boolean {
 }
 
 const i18n = useI18n();
+const modelCheckLabel = computed(() =>
+	i18n.baseText(
+		props.messagingState === 'checkingInput'
+			? 'agents.chat.guardrails.checkingInput'
+			: 'agents.chat.guardrails.checkingOutput',
+	),
+);
 const canSendToAssistant = computed(() =>
 	Boolean(props.canSendToAssistant && props.agentId && props.sessionId),
 );
@@ -1227,6 +1234,23 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 			</N8nChatMessage>
 		</div>
 		<div
+			v-else-if="
+				(messagingState === 'checkingInput' || messagingState === 'checkingOutput') &&
+				!tailSummaryId
+			"
+			:class="$style.message"
+		>
+			<div
+				:class="$style.modelCheckStatus"
+				role="status"
+				aria-live="polite"
+				data-testid="agent-chat-model-check-status"
+			>
+				<AiTypingIndicator :class="$style.typingIndicator" aria-hidden="true" />
+				<N8nText size="small" color="text-light">{{ modelCheckLabel }}</N8nText>
+			</div>
+		</div>
+		<div
 			v-else-if="messagingState === 'waitingFirstChunk' && !tailSummaryId"
 			:class="$style.message"
 		>
@@ -1406,5 +1430,11 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 	align-items: center;
 	height: calc(var(--font-size--sm) * var(--line-height--lg));
 	margin-block: var(--spacing--4xs);
+}
+
+.modelCheckStatus {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--xs);
 }
 </style>
