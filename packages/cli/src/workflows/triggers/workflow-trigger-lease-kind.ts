@@ -6,7 +6,7 @@ export const WORKFLOW_TRIGGER_LEASE_KIND = 'workflow-trigger';
 
 export const workflowTriggerLeaseKindDefinition = {
 	name: WORKFLOW_TRIGGER_LEASE_KIND,
-	options: { leaseSeconds: 20, maxFailedStarts: null },
+	options: { maxFailedStarts: null },
 } as const satisfies Pick<LeaseKind<LeaseTransaction>, 'name' | 'options'>;
 
 export function workflowTriggerLeaseKey(
