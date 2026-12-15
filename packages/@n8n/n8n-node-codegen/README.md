@@ -173,10 +173,12 @@ export const overrides = {
 
 ### Turn off a lint rule
 
-The node lint rules also check the texts from the spec. Some texts must break
-a rule. For example, the `select` field of `listFolders` names the field `id`,
-because the API accepts only `id`, but `node-param-description-miscased-id`
-asks for `ID`. With
+The node lint rules also check the texts from the spec and from `fields`. Some
+texts must break a rule. For example, the `select` field of `listFolders` takes
+the field names of the API, and `["id"]` returns only the ID. The text must
+name `id`, because the API does not accept `ID`.
+`node-param-description-miscased-id` rejects `id` in all forms, also in
+backticks, so no text in the spec or in `fields` can name this field. With
 `eslintDisable: ['n8n-nodes-base/node-param-description-miscased-id']`, the
 generator puts `/* eslint-disable … */` at the top of the file of the resource.
 The comment has the rules of all operations of the resource, one time each. The
@@ -291,7 +293,9 @@ The label applies to all later commits of the pull request.
   text, correct the text in the spec. For example, a description with one
   sentence must not end with a period, and `id` must be `ID`. If the text
   contains code, for example the field `id`, change the words around the code,
-  or give the node its own text in `fields`.
+  or give the node its own text in `fields`. When the text must name the code
+  and the rule rejects it in all forms, see
+  [Turn off a lint rule](#turn-off-a-lint-rule).
 
 ### Test version 2 locally
 
