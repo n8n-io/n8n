@@ -24,6 +24,7 @@ import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { NODE_CREATOR_SHORTCUT_COACHMARK_KEY } from '@/features/shared/nodeCreator/composables/useNodeCreatorShortcutCoachmark';
 import type { NodeCreatorOpenSource } from '@/Interface';
@@ -237,6 +238,7 @@ const { isMobileDevice, isTouchDevice, controlKeyCode } = useDeviceSupport();
 const usersStore = useUsersStore();
 const settingsStore = useSettingsStore();
 const nodeTypesStore = useNodeTypesStore();
+const workflowsListStore = useWorkflowsListStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 const message = useMessage();
 const toast = useToast();
@@ -718,6 +720,8 @@ async function onAddNodesToChat(
 		},
 		workflowName: doc.name,
 		workflowSnapshot: doc.getSnapshot(),
+		// A new workflow has an id before it is saved, so the id alone is not enough.
+		workflowSaved: !!workflowsListStore.getWorkflowById(doc.workflowId)?.id,
 		source,
 	});
 }

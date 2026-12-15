@@ -89,23 +89,30 @@ describe('WorkflowCanvasHostBody', () => {
 		expect(queryByText('Go to overview')).not.toBeInTheDocument();
 	});
 
-	it('marks a hand-off workflow as saved, so the header shows its saved-workflow actions', async () => {
-		loadFailure.value = undefined;
-		renderComponent({
-			pinia: createTestingPinia({ stubActions: false }),
-			props: {
-				initialWorkflow: {
-					id: 'wf-1',
-					name: 'Hand-off',
-					nodes: [],
-					connections: {},
-				} as unknown as IWorkflowDb,
-			},
-		});
-		await flushPromises();
+	it.each([
+		{ initialWorkflowSaved: true, expected: true },
+		{ initialWorkflowSaved: false, expected: undefined },
+	])(
+		'marks a hand-off workflow as saved only when the server has it (saved: $initialWorkflowSaved)',
+		async ({ initialWorkflowSaved, expected }) => {
+			loadFailure.value = undefined;
+			renderComponent({
+				pinia: createTestingPinia({ stubActions: false }),
+				props: {
+					initialWorkflow: {
+						id: 'wf-1',
+						name: 'Hand-off',
+						nodes: [],
+						connections: {},
+					} as unknown as IWorkflowDb,
+					initialWorkflowSaved,
+				},
+			});
+			await flushPromises();
 
-		expect(useWorkflowsStore().isWorkflowSaved['wf-1']).toBe(true);
-	});
+			expect(useWorkflowsStore().isWorkflowSaved['wf-1']).toBe(expected);
+		},
+	);
 
 	it('ignores a failed load of a workflow that is no longer open', async () => {
 		const { queryByTestId, emitted } = await renderHost({
