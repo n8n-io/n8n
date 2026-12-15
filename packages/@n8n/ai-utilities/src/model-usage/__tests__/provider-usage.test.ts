@@ -1,0 +1,306 @@
+import { createUsageReader, parseProviderUsage } from '../provider-usage';
+
+const sse = (...events: object[]) =>
+	events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n';
+
+const readInChunks = (body: string, size: number) => {
+	const reader = createUsageReader();
+	const bytes = Buffer.from(body, 'utf8');
+	for (let i = 0; i < bytes.length; i += size) reader.push(bytes.subarray(i, i + size));
+	return reader.result();
+};
+
+/** Cuts the body into chunks of random sizes. The seed keeps each run the same. */
+const readInRandomChunks = (body: string, seed: number) => {
+	let state = seed;
+	const nextSize = () => {
+		state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+		return 1 + (state % 97);
+	};
+	const reader = createUsageReader();
+	const bytes = Buffer.from(body, 'utf8');
+	for (let i = 0; i < bytes.length; ) {
+		const size = nextSize();
+		reader.push(bytes.subarray(i, i + size));
+		i += size;
+	}
+	return reader.result();
+};
+
+const noCache = { cacheWriteTokens: 0, cacheWriteLongTtlTokens: 0 };
+
+describe('parseProviderUsage', () => {
+	it('reads an OpenAI chat completion, with cached and reasoning tokens', () => {
+		expect(
+			parseProviderUsage({
+				id: 'chatcmpl-1',
+				model: 'o4-mini',
+				usage: {
+					prompt_tokens: 11,
+					completion_tokens: 7,
+					prompt_tokens_details: { cached_tokens: 3 },
+					completion_tokens_details: { reasoning_tokens: 5 },
+				},
+			}),
+		).toEqual({
+			provider: 'openai',
+			model: 'o4-mini',
+			providerResponseId: 'chatcmpl-1',
+			inputTokens: 11,
+			outputTokens: 7,
+			reasoningTokens: 5,
+			cacheReadTokens: 3,
+			...noCache,
+		});
+	});
+
+	it('reads an OpenAI Responses result, with cached and reasoning tokens', () => {
+		expect(
+			parseProviderUsage({
+				id: 'resp_1',
+				object: 'response',
+				model: 'gpt-5',
+				usage: {
+					input_tokens: 20,
+					output_tokens: 5,
+					input_tokens_details: { cached_tokens: 4 },
+					output_tokens_details: { reasoning_tokens: 2 },
+				},
+			}),
+		).toEqual({
+			provider: 'openai',
+			model: 'gpt-5',
+			providerResponseId: 'resp_1',
+			inputTokens: 20,
+			outputTokens: 5,
+			reasoningTokens: 2,
+			cacheReadTokens: 4,
+			...noCache,
+		});
+	});
+
+	it('reads an Anthropic message, with cache tokens counted as input and the one-hour cache apart', () => {
+		expect(
+			parseProviderUsage({
+				id: 'msg_1',
+				type: 'message',
+				model: 'claude-sonnet-4-5',
+				usage: {
+					input_tokens: 10,
+					output_tokens: 7,
+					cache_read_input_tokens: 100,
+					cache_creation_input_tokens: 20,
+					cache_creation: { ephemeral_5m_input_tokens: 15, ephemeral_1h_input_tokens: 5 },
+				},
+			}),
+		).toEqual({
+			provider: 'anthropic',
+			model: 'claude-sonnet-4-5',
+			providerResponseId: 'msg_1',
+			inputTokens: 130,
+			outputTokens: 7,
+			reasoningTokens: 0,
+			cacheReadTokens: 100,
+			cacheWriteTokens: 20,
+			cacheWriteLongTtlTokens: 5,
+		});
+	});
+
+	it('reads a Gemini response, with thinking counted as output and tool input as input', () => {
+		expect(
+			parseProviderUsage({
+				responseId: 'gem-1',
+				modelVersion: 'gemini-2.5-pro',
+				usageMetadata: {
+					promptTokenCount: 11,
+					toolUsePromptTokenCount: 4,
+					candidatesTokenCount: 7,
+					thoughtsTokenCount: 3,
+					cachedContentTokenCount: 6,
+				},
+			}),
+		).toEqual({
+			provider: 'google',
+			model: 'gemini-2.5-pro',
+			providerResponseId: 'gem-1',
+			inputTokens: 15,
+			outputTokens: 10,
+			reasoningTokens: 3,
+			cacheReadTokens: 6,
+			...noCache,
+		});
+	});
+
+	it('counts missing output tokens as 0, for example for embeddings', () => {
+		expect(
+			parseProviderUsage({ model: 'text-embedding-3-small', usage: { prompt_tokens: 8 } }),
+		).toMatchObject({ inputTokens: 8, outputTokens: 0 });
+	});
+
+	it('counts a negative or non-number count as 0', () => {
+		expect(
+			parseProviderUsage({
+				usage: {
+					prompt_tokens: 8,
+					completion_tokens: -3,
+					prompt_tokens_details: { cached_tokens: '2' },
+				},
+			}),
+		).toMatchObject({ inputTokens: 8, outputTokens: 0, cacheReadTokens: 0 });
+	});
+
+	it.each([
+		['a body without a known usage block', { model: 'x', result: 'ok' }],
+		['text that is not JSON', 'not json'],
+		['malformed JSON', '{"usage": {"prompt_tokens": 1'],
+		['a number', 42],
+		['null', null],
+		['undefined', undefined],
+		['an empty Buffer', Buffer.alloc(0)],
+	])('returns undefined for %s', (_name, body) => {
+		expect(parseProviderUsage(body)).toBeUndefined();
+	});
+
+	it('reads a JSON body given as a Buffer, and a Gemini JSON array stream', () => {
+		const body = Buffer.from(
+			JSON.stringify({ id: 'c', usage: { prompt_tokens: 1, completion_tokens: 2 } }),
+		);
+		expect(parseProviderUsage(body)).toMatchObject({ inputTokens: 1, outputTokens: 2 });
+		expect(
+			parseProviderUsage(
+				JSON.stringify([
+					{ usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 1 } },
+					{ usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 4 } },
+				]),
+			),
+		).toMatchObject({ inputTokens: 5, outputTokens: 4 });
+	});
+});
+
+describe('createUsageReader', () => {
+	const openAiChat = sse(
+		{
+			id: 'chatcmpl-1',
+			model: 'gpt-4o',
+			choices: [{ delta: { content: 'Grüße 👋' } }],
+			usage: null,
+		},
+		{
+			id: 'chatcmpl-1',
+			model: 'gpt-4o',
+			choices: [],
+			usage: { prompt_tokens: 11, completion_tokens: 7 },
+		},
+	);
+	const openAiResponses = sse(
+		{ type: 'response.created', response: { id: 'resp_1', object: 'response', usage: null } },
+		{ type: 'response.output_text.delta', delta: 'Hello' },
+		{
+			type: 'response.completed',
+			response: { id: 'resp_1', object: 'response', usage: { input_tokens: 3, output_tokens: 2 } },
+		},
+	);
+	const anthropic = sse(
+		{
+			type: 'message_start',
+			message: {
+				id: 'msg_1',
+				model: 'claude-sonnet-4-5',
+				usage: {
+					input_tokens: 11,
+					output_tokens: 1,
+					cache_creation_input_tokens: 8,
+					cache_creation: { ephemeral_1h_input_tokens: 8 },
+				},
+			},
+		},
+		{ type: 'content_block_delta', delta: { text: 'Hi' } },
+		{ type: 'message_delta', usage: { output_tokens: 7 } },
+	);
+	const gemini = sse(
+		{ responseId: 'g', usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 1 } },
+		{ responseId: 'g', usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 9 } },
+	);
+
+	it.each([
+		[
+			'OpenAI Chat',
+			openAiChat,
+			{ providerResponseId: 'chatcmpl-1', inputTokens: 11, outputTokens: 7 },
+		],
+		[
+			'OpenAI Responses',
+			openAiResponses,
+			{ providerResponseId: 'resp_1', inputTokens: 3, outputTokens: 2 },
+		],
+		[
+			'Anthropic, with the last output count as the total',
+			anthropic,
+			{ providerResponseId: 'msg_1', inputTokens: 19, outputTokens: 7, cacheWriteLongTtlTokens: 8 },
+		],
+		['Gemini, from the last frame with usage', gemini, { inputTokens: 5, outputTokens: 9 }],
+	])('reads %s from a stream cut into random chunks', (_name, body, expected) => {
+		const whole = readInChunks(body, 1_000_000);
+
+		expect(whole).toMatchObject(expected);
+		for (const seed of [1, 2, 3, 4, 5]) expect(readInRandomChunks(body, seed)).toEqual(whole);
+	});
+
+	it('reads Anthropic SSE when a running total also raises input and cache counts', () => {
+		const body = sse(
+			{
+				type: 'message_start',
+				message: { id: 'msg_1', model: 'claude-x', usage: { input_tokens: 11, output_tokens: 1 } },
+			},
+			{
+				type: 'message_delta',
+				usage: { input_tokens: 40, cache_read_input_tokens: 5, output_tokens: 9 },
+			},
+		);
+		expect(readInChunks(body, 1000)).toMatchObject({
+			inputTokens: 45,
+			cacheReadTokens: 5,
+			outputTokens: 9,
+		});
+	});
+
+	it('reads the billed usage of an OpenAI Responses stream that ends incomplete', () => {
+		const body = sse(
+			{ type: 'response.created', response: { id: 'resp_1', object: 'response', usage: null } },
+			{
+				type: 'response.incomplete',
+				response: {
+					id: 'resp_1',
+					object: 'response',
+					model: 'o4-mini',
+					usage: { input_tokens: 20, output_tokens: 4096 },
+				},
+			},
+		);
+		expect(readInChunks(body, 1000)).toMatchObject({ inputTokens: 20, outputTokens: 4096 });
+	});
+
+	it('skips one SSE line over 1 MB and still reads the usage after it', () => {
+		const image = `data: ${JSON.stringify({ image: 'x'.repeat(1_100_000) })}\n\n`;
+		const body =
+			image + sse({ id: 'c', choices: [], usage: { prompt_tokens: 3, completion_tokens: 2 } });
+		expect(readInChunks(body, 64_000)).toMatchObject({ inputTokens: 3, outputTokens: 2 });
+	});
+
+	it('stops at once on a body that is neither JSON nor SSE, such as audio', () => {
+		const reader = createUsageReader();
+		reader.push(Buffer.from([0xff, 0xfb, 0x90, 0x64, 0x00, 0x0f, 0x00, 0x00]));
+
+		expect(reader.isDone()).toBe(true);
+		expect(parseProviderUsage(Buffer.alloc(20_000_000, 0xff))).toBeUndefined();
+	});
+
+	it('gives up on a JSON body over 1 MB', () => {
+		const body = JSON.stringify({ usage: { prompt_tokens: 1 }, padding: 'x'.repeat(1_100_000) });
+		expect(readInChunks(body, 64_000)).toBeUndefined();
+	});
+
+	it('returns undefined for a stream with malformed lines and no usage', () => {
+		expect(readInChunks('data: {"broken\n\ndata: [DONE]\n\n', 7)).toBeUndefined();
+	});
+});
