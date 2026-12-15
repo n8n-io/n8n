@@ -2983,11 +2983,15 @@ describe('Execution Lifecycle Hooks', () => {
 				},
 			);
 
-			it.each(['subexecution', 'worker'] as const)(
+			it.each(['subexecution', 'regular', 'worker'] as const)(
 				'should keep the binary data ids of a waiting %s that has a parent',
 				async (hookType) => {
-					if (hookType === 'worker') {
-						lifecycleHooks = getLifecycleHooksForScalingWorker(
+					if (hookType !== 'subexecution') {
+						const createHooks =
+							hookType === 'worker'
+								? getLifecycleHooksForScalingWorker
+								: getLifecycleHooksForRegularMain;
+						lifecycleHooks = createHooks(
 							mock<IWorkflowExecutionDataProcess>({ executionMode: 'integrated', workflowData }),
 							executionId,
 						);
