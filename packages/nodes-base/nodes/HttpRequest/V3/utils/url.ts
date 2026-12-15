@@ -1,5 +1,24 @@
 import type { INode } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import { decodePathValue, NodeOperationError } from 'n8n-workflow';
+
+const PARENT_SEGMENT = /(^|[/\\])\.\.([/\\]|$)/;
+
+function hasParentTraversal(rawPath: string): boolean {
+	// Only inspect the path portion, leaving query and hash untouched.
+	let current = rawPath.split(/[?#]/, 1)[0];
+
+	for (let i = 0; i < 3; i++) {
+		if (PARENT_SEGMENT.test(current)) {
+			return true;
+		}
+
+		const decoded = decodePathValue(current);
+		if (decoded === current) break;
+		current = decoded;
+	}
+
+	return PARENT_SEGMENT.test(current);
+}
 
 export function combineBaseUrlAndPath(node: INode, baseUrl: unknown, path: unknown): string {
 	if (typeof baseUrl !== 'string') {
@@ -34,6 +53,13 @@ export function combineBaseUrlAndPath(node: INode, baseUrl: unknown, path: unkno
 		return trimmedBase;
 	}
 
+	if (hasParentTraversal(trimmedPath)) {
+		throw new NodeOperationError(
+			node,
+			`Invalid Path: ${trimmedPath}. Path cannot contain ".." segments.`,
+		);
+	}
+
 	let resolved: URL;
 	try {
 		if (trimmedPath.startsWith('?') || trimmedPath.startsWith('#')) {
@@ -56,22 +82,15 @@ export function combineBaseUrlAndPath(node: INode, baseUrl: unknown, path: unkno
 	}
 
 	const basePrefix = base.pathname.replace(/\/+$/, '');
-	if (basePrefix) {
-		const decodedBasePrefix = new URL(
-			basePrefix.replace(/%2f|%5c/gi, '/'),
-			base.origin,
-		).pathname.replace(/\/+$/, '');
-		const decodedPathname = new URL(resolved.pathname.replace(/%2f|%5c/gi, '/'), base.origin)
-			.pathname;
-		const staysUnder = (pathname: string, prefix: string) =>
-			!prefix || pathname === prefix || pathname.startsWith(`${prefix}/`);
-
-		if (
-			!staysUnder(resolved.pathname, basePrefix) ||
-			!staysUnder(decodedPathname, decodedBasePrefix)
-		) {
-			throw new NodeOperationError(node, 'Path cannot escape the Base URL path prefix');
-		}
+	if (
+		basePrefix &&
+		resolved.pathname !== basePrefix &&
+		!resolved.pathname.startsWith(`${basePrefix}/`)
+	) {
+		throw new NodeOperationError(
+			node,
+			`Invalid Path: ${trimmedPath}. Path must stay under the configured Base URL.`,
+		);
 	}
 
 	return resolved.href;

@@ -53,6 +53,12 @@ describe('combineBaseUrlAndPath', () => {
 			'https://gitlab.com/api/v4/projects/group%2Frepo/issues',
 		],
 		[
+			'https://api.example.com/v1',
+			'/files/report..pdf',
+			'https://api.example.com/v1/files/report..pdf',
+		],
+		['https://api.example.com/v1', '?q=../test', 'https://api.example.com/v1?q=../test'],
+		[
 			'https://user:pass@api.example.com/v1',
 			'/items',
 			'https://user:pass@api.example.com/v1/items',
@@ -73,16 +79,23 @@ describe('combineBaseUrlAndPath', () => {
 		expect(new URL(result).origin).toBe('https://api.example.com');
 	});
 
-	it.each(['/../../admin', '..%2F..%2Fadmin', '%2e%2e%5c%2e%2e%5cadmin'])(
-		'throws NodeOperationError when path %s resolves outside the base path prefix',
-		(path) => {
-			expect(() => combineBaseUrlAndPath(node, 'https://api.example.com/api/v1', path)).toThrow(
-				NodeOperationError,
-			);
-		},
-	);
+	it.each([
+		'/../../admin',
+		'/workflows/../admin',
+		'..%2F..%2Fadmin',
+		'%2e%2e%5c%2e%2e%5cadmin',
+		'%252e%252e%252fadmin',
+		'..%2F%ZZ',
+	])('throws NodeOperationError when path %s contains parent segments', (path) => {
+		expect(() => combineBaseUrlAndPath(node, 'https://api.example.com/api/v1', path)).toThrow(
+			NodeOperationError,
+		);
+		expect(() => combineBaseUrlAndPath(node, 'https://api.example.com', path)).toThrow(
+			NodeOperationError,
+		);
+	});
 
-	it('throws NodeOperationError when path escapes an encoded-slash base path prefix', () => {
+	it('throws NodeOperationError when path contains parent segments against an encoded-slash base URL', () => {
 		expect(() =>
 			combineBaseUrlAndPath(node, 'https://gitlab.com/api/v4/projects/group%2Frepo', '/..%2Fother'),
 		).toThrow(NodeOperationError);
