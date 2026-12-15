@@ -48,20 +48,18 @@ describe('GET /projects/:projectId/agents/v2/:agentId/workflows', () => {
 		);
 	}
 
-	it('returns the callers in any project that the user can read', async () => {
+	it("returns only the callers that the agent's project owns", async () => {
 		const owner = await createOwner();
 		const member = await createMember();
 		const agentProject = await createTeamProject('Agent project', owner);
 		const otherProject = await createTeamProject('Other project', owner);
-		const hiddenProject = await createTeamProject('Hidden project', owner);
 		await linkUserToProject(member, agentProject, 'project:editor');
 		await linkUserToProject(member, otherProject, 'project:viewer');
 		const agent = await createProjectAgent(agentProject.id);
 
 		const sameProject = await createWorkflow({ name: 'Alpha', nodes: [] }, agentProject);
 		const crossProject = await createWorkflow({ name: 'Bravo', nodes: [] }, otherProject);
-		const hidden = await createWorkflow({ name: 'Charlie', nodes: [] }, hiddenProject);
-		for (const workflow of [sameProject, crossProject, hidden]) {
+		for (const workflow of [sameProject, crossProject]) {
 			await indexAgentCall(workflow, agent.id);
 		}
 
@@ -71,15 +69,12 @@ describe('GET /projects/:projectId/agents/v2/:agentId/workflows', () => {
 			.expect(200);
 
 		expect(response.body.data).toEqual({
-			workflows: [
-				{ workflowId: sameProject.id, workflowName: 'Alpha', published: false },
-				{ workflowId: crossProject.id, workflowName: 'Bravo', published: false },
-			],
-			inaccessibleCount: 1,
+			workflows: [{ workflowId: sameProject.id, workflowName: 'Alpha', published: false }],
+			inaccessibleCount: 0,
 		});
 	});
 
-	it('counts the callers the user cannot access and does not return their names', async () => {
+	it('does not count or name the callers that another project owns', async () => {
 		const owner = await createOwner();
 		const member = await createMember();
 		const agentProject = await createTeamProject('Agent project', owner);
@@ -97,7 +92,7 @@ describe('GET /projects/:projectId/agents/v2/:agentId/workflows', () => {
 			.get(`/projects/${agentProject.id}/agents/v2/${agent.id}/workflows`)
 			.expect(200);
 
-		expect(response.body.data).toEqual({ workflows: [], inaccessibleCount: 4 });
+		expect(response.body.data).toEqual({ workflows: [], inaccessibleCount: 0 });
 		expect(JSON.stringify(response.body)).not.toContain('Secret');
 	});
 
