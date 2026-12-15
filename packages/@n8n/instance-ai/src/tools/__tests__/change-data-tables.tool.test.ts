@@ -10,6 +10,7 @@ import { zodToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import type { JSONValue } from '@n8n/utils/json/to-json-value';
 import { UnexpectedError, UserError } from '@n8n/errors';
 import { zodSchema } from 'ai';
+import { z as z3 } from 'zod/v3';
 import { z } from 'zod';
 
 import { executeTool, parseToolInput } from '../../__tests__/tool-test-utils';
@@ -158,7 +159,10 @@ describe('change_data_tables tool', () => {
 					properties: z.object({
 						changes: z.object({
 							items: z.object({
-								properties: z.record(z.object({ enum: z.array(z.string()).optional() })),
+								properties: z.record(
+									z.string(),
+									z.object({ enum: z.array(z.string()).optional() }),
+								),
 							}),
 						}),
 					}),
@@ -187,7 +191,7 @@ describe('change_data_tables tool', () => {
 
 	it('shows the model the same schema through the tool as the sanitized input schema', async () => {
 		const tool = createChangeDataTablesTool(createMockContext());
-		if (!(tool.inputSchema instanceof z.ZodType)) throw new Error('Expected a Zod input schema');
+		if (!(tool.inputSchema instanceof z3.ZodType)) throw new Error('Expected a Zod input schema');
 		const sanitized = sanitizeInputSchema(changeDataTablesInputSchema);
 
 		expect(await zodSchema(tool.inputSchema).jsonSchema).toEqual(

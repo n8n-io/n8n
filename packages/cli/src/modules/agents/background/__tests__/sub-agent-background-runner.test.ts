@@ -179,6 +179,7 @@ describe('resumePaused', () => {
 			'running',
 			expect.any(Date),
 			reservationTimeoutAt,
+			{},
 		);
 		expect(jobRepository.resumeIfPaused.mock.calls[0][3].getTime()).toBeGreaterThan(
 			Date.now() + SUB_AGENT_BACKGROUND_TIMEOUT_MS - 1000,
@@ -240,6 +241,7 @@ describe('resumePaused', () => {
 			'suspended',
 			expect.any(Date),
 			reservationTimeoutAt,
+			{},
 		);
 		expect(jobService.notifyResumed).toHaveBeenCalledWith(job.id);
 		expect(runner.resumeForeground).not.toHaveBeenCalled();

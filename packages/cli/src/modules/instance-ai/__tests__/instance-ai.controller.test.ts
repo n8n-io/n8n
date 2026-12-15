@@ -1,5 +1,5 @@
 import type { Mock } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 vi.mock('@n8n/instance-ai', () => {
 	return {

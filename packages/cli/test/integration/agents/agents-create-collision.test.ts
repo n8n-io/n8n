@@ -154,7 +154,7 @@ describe('AgentsService.create — client-minted id', () => {
 				: TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT;
 		expect(track).toHaveBeenCalledExactlyOnceWith(
 			event,
-			expect.objectContaining({ agent_id: id, event_version: '3' }),
+			expect.objectContaining({ agent_id: id, event_version: '4' }),
 		);
 	});
 

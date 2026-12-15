@@ -7,6 +7,6 @@ import { Z } from '../../zod-class';
 
 export class CreateFolderDto extends Z.class({
 	name: folderNameSchema,
-	resourceType: folderResourceTypeSchema.default('workflow'),
+	resourceType: folderResourceTypeSchema.prefault('workflow'),
 	parentFolderId: folderIdSchema.optional(),
 }) {}

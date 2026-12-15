@@ -936,7 +936,7 @@ export class AgentWorkflowExecutionService {
 				};
 			}
 			for (const executionId of snapshot?.approvalExecutionIds ?? []) {
-				await this.backgroundJobs.consumeApprovalJob(executionId);
+				await this.backgroundJobs.consumeApprovalJob(executionId, {});
 			}
 			return this.buildWorkflowResult({
 				run,

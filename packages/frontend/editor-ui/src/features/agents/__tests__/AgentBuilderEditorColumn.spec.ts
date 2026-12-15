@@ -170,7 +170,7 @@ vi.mock('../components/AgentFilesPanel.vue', () => ({
 }));
 
 const collectionsEnabled = vi.hoisted(() => ({ value: false }));
-vi.mock('@/features/shared/knowledge/useIsCollectionsEnabled', async () => {
+vi.mock('@/features/shared/knowledge/useCollectionsAvailability', async () => {
 	const { computed } = await import('vue');
 	return { useIsCollectionsEnabled: () => computed(() => collectionsEnabled.value) };
 });
