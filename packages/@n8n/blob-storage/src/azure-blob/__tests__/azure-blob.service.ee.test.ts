@@ -42,6 +42,16 @@ async function hangUntilAborted(_body: unknown, { abortSignal }: Options) {
 	});
 }
 
+// The real SDK resolves `download()` when the headers arrive, so a real
+// stall happens while the body is read.
+async function stalledBody(_offset: number, _count: undefined, { abortSignal }: Options) {
+	const body = new Readable({ read() {} });
+	abortSignal.addEventListener('abort', () =>
+		body.destroy(new Error('The operation was aborted.')),
+	);
+	return await Promise.resolve({ readableStreamBody: body });
+}
+
 describe('AzureBlobService', () => {
 	const logger = mock<Logger>();
 	const config = mock<AzureBlobConfig>({
@@ -312,19 +322,9 @@ describe('AzureBlobService', () => {
 				expect(mockBlockBlobClient.download).toHaveBeenCalledTimes(2);
 			});
 
-			// The real SDK resolves `download()` when the headers arrive, so a real
-			// stall happens while the body is read.
 			it('should abort a body that stalls after the headers and retry once', async () => {
 				mockBlockBlobClient.download
-					.mockImplementationOnce(
-						async (_offset: number, _count: undefined, { abortSignal }: Options) => {
-							const body = new Readable({ read() {} });
-							abortSignal.addEventListener('abort', () =>
-								body.destroy(new Error('The operation was aborted.')),
-							);
-							return { readableStreamBody: body };
-						},
-					)
+					.mockImplementationOnce(stalledBody)
 					.mockResolvedValueOnce(downloadResponse('hello'));
 
 				const result = service.get('blob-name', { mode: 'buffer' });
@@ -337,21 +337,11 @@ describe('AzureBlobService', () => {
 			});
 
 			it('should retry a stalled body when the HTTP body read timeout is shorter', async () => {
-				Container.set(
-					HttpRequestConfig,
-					Object.assign(new HttpRequestConfig(), { responseBodyReadTimeout: 5_000 }),
-				);
+				const originalConfig = Container.get(HttpRequestConfig);
+				Container.set(HttpRequestConfig, { ...originalConfig, responseBodyReadTimeout: 5_000 });
 				try {
 					mockBlockBlobClient.download
-						.mockImplementationOnce(
-							async (_offset: number, _count: undefined, { abortSignal }: Options) => {
-								const body = new Readable({ read() {} });
-								abortSignal.addEventListener('abort', () =>
-									body.destroy(new Error('The operation was aborted.')),
-								);
-								return { readableStreamBody: body };
-							},
-						)
+						.mockImplementationOnce(stalledBody)
 						.mockResolvedValueOnce(downloadResponse('hello'));
 
 					const result = service.get('blob-name', { mode: 'buffer' });
@@ -364,7 +354,7 @@ describe('AzureBlobService', () => {
 					expect(await settled).toBe('hello');
 					expect(mockBlockBlobClient.download).toHaveBeenCalledTimes(2);
 				} finally {
-					Container.set(HttpRequestConfig, new HttpRequestConfig());
+					Container.set(HttpRequestConfig, originalConfig);
 				}
 			});
 		});

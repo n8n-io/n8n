@@ -7,8 +7,7 @@ import { AzureByteStore } from '../../azure-byte-store.ee';
 import type { AzureBlobConfig } from '../azure-blob.config';
 import { AzureBlobService } from '../azure-blob.service.ee';
 
-// Uses the real Azure SDK against a local fake Blob endpoint. The other test
-// file mocks the SDK, so it cannot show how the SDK splits a read into requests.
+// Uses the real Azure SDK, because a mocked SDK cannot show how a read is split into requests.
 
 const OLD_BLOB = '{"data":"old"}';
 const NEW_BLOB = '{"data":"new and longer"}';
@@ -53,8 +52,7 @@ describe('AzureBlobService against a fake Blob endpoint', () => {
 				return;
 			}
 
-			// The fixed code sends no HEAD. Keep this branch: `downloadToBuffer` reads the
-			// size with a HEAD first, so a regression to it makes the race test fail.
+			// Keep: a return to the two-request read (HEAD first) must fail the race test.
 			if (req.method === 'HEAD') {
 				res.writeHead(200, { ...headers(blob), 'content-length': blob.length });
 				res.end();

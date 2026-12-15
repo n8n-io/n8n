@@ -149,14 +149,11 @@ export class AzureBlobService {
 				blobName,
 				STALL_TIMEOUT_MS,
 				async (abortSignal, onProgress) => {
-					// Read in one request. `downloadToBuffer` reads the size first and the bytes
-					// second, so a write between the two returns a cut-off blob.
 					const response = await blockBlobClient.download(0, undefined, {
 						abortSignal,
 						onProgress,
 					});
-					// The stall guard bounds idle time here, so turn off the body read timeout.
-					// A shorter body read timeout would fail the read without the retry.
+					// 0 turns off the body read timeout. The stall guard covers this read.
 					return await streamToBuffer(this.toReadable(response.readableStreamBody), 0);
 				},
 			);
