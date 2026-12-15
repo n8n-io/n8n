@@ -127,7 +127,13 @@ export const test = base.extend<ServiceAccountFixtures, ServiceAccountWorkerFixt
 	teamProject: async ({ api }, use) => {
 		// The viewer role is not in the license state that every test starts with.
 		await api.enableFeature('projectRole:viewer');
-		await use(await api.projects.createProject('Service account'));
+		const project = await api.projects.createProject('Service account');
+		await use(project);
+		// The delete also removes the workflows of the project. n8n refuses it while a
+		// workflow that the test unpublished is still in that step, so try again.
+		await expect(async () => await api.projects.deleteProject(project.id)).toPass({
+			timeout: 20_000,
+		});
 	},
 });
 
