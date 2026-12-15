@@ -3,7 +3,7 @@ import { cloudBrowserApprovalSchema, type CloudBrowserSessionClosedReason } from
 import type { Logger } from '@n8n/backend-common';
 import {
 	APPROVAL_RESUME_SCHEMA,
-	APPROVAL_SUSPEND_SCHEMA,
+	APPROVAL_SUSPEND_SCHEMA_V4,
 	type ApprovalResumePayload,
 	Tool,
 } from '@n8n/agents/tool';
@@ -11,7 +11,8 @@ import { OperationalError, UserError } from '@n8n/errors';
 import type { AffectedResource, CallToolResult } from '@n8n/mcp-browser';
 import type { JSONSchema7, JSONSchema7Definition } from 'json-schema';
 import { tmpdir } from 'node:os';
-import { z } from 'zod';
+import { z as z4 } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	safeErrorDetails,
@@ -127,10 +128,12 @@ const CLOSE_FIRST_WINDOW_MESSAGE =
  * The card of a browser tool. A tool suspends only to ask the user about a hostname. The
  * hostname is beside the approval fields, not in `args`: the chat shows `args` to the user as JSON.
  */
-const HOSTNAME_APPROVAL_SCHEMA = APPROVAL_SUSPEND_SCHEMA.extend(cloudBrowserApprovalSchema.shape);
+const HOSTNAME_APPROVAL_SCHEMA = APPROVAL_SUSPEND_SCHEMA_V4.extend(
+	cloudBrowserApprovalSchema.shape,
+);
 
 type BrowserToolRunContext = InterruptibleToolContext<
-	z.infer<typeof HOSTNAME_APPROVAL_SCHEMA>,
+	z4.infer<typeof HOSTNAME_APPROVAL_SCHEMA>,
 	ApprovalResumePayload
 >;
 

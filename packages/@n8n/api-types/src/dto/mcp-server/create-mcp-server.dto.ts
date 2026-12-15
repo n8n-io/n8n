@@ -9,7 +9,7 @@ export class CreateMcpServerDto extends Z.class(
 	{
 		name: mcpServerNameSchema,
 		slug: mcpServerSlugSchema,
-		description: mcpServerDescriptionSchema.default(''),
+		description: mcpServerDescriptionSchema.prefault(''),
 	},
 	{ strict: true },
 ) {}

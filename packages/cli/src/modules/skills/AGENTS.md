@@ -6,8 +6,9 @@ public exports are checked by the export-list test in `__tests__/index.test.ts`
 (`toEqual([...])`).
 
 - **Runtime gates:** enforce `SkillsGate` on every REST, MCP, Assistant, and
-  Skill Sync entry point before validation or source access, and enforce
-  `SkillSyncFlagGate` on all Skill Sync routes.
+  Skill Sync entry point before validation or source access. Use `SkillSyncGate`
+  for Skill Sync source operations. It requires both `SkillsGate` and the admin
+  Skill Sync switch to be on.
 - **Architecture:** split services by capability, never by caller. Add a
   contract only when implementations vary or a caller cannot import the other
   side; keep single implementations concrete.

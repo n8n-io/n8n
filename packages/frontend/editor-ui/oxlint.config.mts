@@ -1,4 +1,4 @@
-import { frontendConfig } from '@n8n/oxlint-config/frontend';
+import { frontendConfig, tournamentRootImport } from '@n8n/oxlint-config/frontend';
 import { defineConfig } from 'oxlint';
 
 /**
@@ -101,7 +101,10 @@ export default defineConfig({
 
 		'no-restricted-imports': [
 			'error',
-			{ patterns: [...extractedFeatures, scopesSelectorImport, prettierImport] },
+			{
+				paths: [tournamentRootImport],
+				patterns: [...extractedFeatures, scopesSelectorImport, prettierImport],
+			},
 		],
 
 		// Vite bundles everything this package imports and nothing resolves it from
@@ -134,6 +137,7 @@ export default defineConfig({
 				'no-restricted-imports': [
 					'error',
 					{
+						paths: [tournamentRootImport],
 						patterns: [
 							...extractedFeatures,
 							scopesSelectorImport,
@@ -179,6 +183,7 @@ export default defineConfig({
 				'no-restricted-imports': [
 					'error',
 					{
+						paths: [tournamentRootImport],
 						patterns: [
 							...extractedFeatures,
 							scopesSelectorImport,
@@ -202,7 +207,10 @@ export default defineConfig({
 			rules: {
 				'no-restricted-imports': [
 					'error',
-					{ patterns: [...extractedFeatures, scopesSelectorImport, prettierImport] },
+					{
+						paths: [tournamentRootImport],
+						patterns: [...extractedFeatures, scopesSelectorImport, prettierImport],
+					},
 				],
 			},
 		},
@@ -243,7 +251,21 @@ export default defineConfig({
 			rules: {
 				'no-restricted-imports': [
 					'error',
-					{ patterns: [...extractedFeatures, scopesSelectorImport] },
+					{
+						paths: [tournamentRootImport],
+						patterns: [...extractedFeatures, scopesSelectorImport],
+					},
+				],
+			},
+		},
+		{
+			// The only frontend file allowed to import the root entry point of
+			// `@n8n/tournament` (which holds the legacy function evaluator).
+			files: ['src/app/init/legacyExpressionEvaluator.ts'],
+			rules: {
+				'no-restricted-imports': [
+					'error',
+					{ patterns: [...extractedFeatures, scopesSelectorImport, prettierImport] },
 				],
 			},
 		},

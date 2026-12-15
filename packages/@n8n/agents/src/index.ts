@@ -172,6 +172,7 @@ export {
 export {
 	APPROVAL_RESUME_SCHEMA,
 	APPROVAL_SUSPEND_SCHEMA,
+	APPROVAL_SUSPEND_SCHEMA_V4,
 	Tool,
 	wrapToolForApproval,
 	sanitizeToolName,

@@ -5,7 +5,7 @@ import * as aiModule from 'ai';
 import { APICallError } from 'ai';
 import type { JSONSchema7 } from 'json-schema';
 import type { Mock, MockedFunction } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { InMemoryFilesystem } from '../../__tests__/workspace/test-utils';
 import { Agent } from '../../sdk/agent';
@@ -44,7 +44,7 @@ import { StreamSink } from '../loop/stream-sink';
 import { DEFAULT_EPISODIC_MEMORY_CAPTURE_TOOL_INSTRUCTION } from '../memory/episodic-memory-defaults';
 import { InMemoryMemory } from '../memory/memory-store';
 import { AgentEventBus } from '../state/event-bus';
-import { StaleResumeError } from '../state/run-state';
+import { RunStateManager, StaleResumeError } from '../state/run-state';
 import {
 	DELEGATE_SUB_AGENT_TOOL_NAME,
 	INLINE_DELEGATE_SUB_AGENT_TOOL_METADATA_KEY,
@@ -1645,6 +1645,64 @@ describe('AgentRuntime — execution counters', () => {
 		);
 	});
 
+	it('lets a resumed run use a deferred tool that was added while the run was suspended', async () => {
+		const runState = new RunStateManager();
+		const makeDeferredTool = (name: string): BuiltTool => ({
+			name,
+			description: `Run ${name}`,
+			inputSchema: z.object({ id: z.string() }),
+			handler: async (input) => await Promise.resolve({ tool: name, input }),
+		});
+		const makeRuntime = (deferredNames: string[]) =>
+			new AgentRuntime({
+				name: 'test',
+				model: 'openai/gpt-4o-mini',
+				instructions: 'You are a test assistant.',
+				tools: [makeInterruptibleTool()],
+				deferredTools: deferredNames.map(makeDeferredTool),
+				toolDeferral: { mode: 'tool-catalog' },
+				runState,
+			});
+
+		generateText.mockResolvedValueOnce(
+			makeGenerateWithToolCalls([
+				{ toolCallId: 'tc-1', toolName: 'approve', args: { question: 'connect?' } },
+			]),
+		);
+		const first = await makeRuntime(['get_cell']).generate('read my page');
+		const { runId, toolCallId } = first.pendingSuspend![0];
+
+		// The host builds the agent again on resume, with the tools of the new connection.
+		generateText
+			.mockResolvedValueOnce(
+				makeGenerateWithToolCalls([
+					{
+						toolCallId: 'tc-2',
+						toolName: 'call_tool',
+						args: { tool: 'notion_search', arguments: { id: 'page-1' } },
+					},
+				]),
+			)
+			.mockResolvedValueOnce(makeGenerateSuccess('done'));
+		const resumed = await makeRuntime(['get_cell', 'notion_search']).resume(
+			'generate',
+			{ approved: true },
+			{ runId, toolCallId },
+		);
+
+		const firstResumedCall = JSON.stringify(
+			(generateText.mock.calls[1][0] as { messages: unknown }).messages,
+		);
+		expect(firstResumedCall).toContain('The tool catalog changed');
+		expect(firstResumedCall).toContain('notion_search');
+		expect(resumed.error).toBeUndefined();
+		expect(resumed.toolCalls).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ output: { tool: 'notion_search', input: { id: 'page-1' } } }),
+			]),
+		);
+	});
+
 	it('emits resumed tool-result chunks under the real dispatched tool name for call_tool streams', async () => {
 		const runtime = new AgentRuntime({
 			name: 'test',
@@ -2353,6 +2411,7 @@ describe('AgentRuntime — guardrails', () => {
 			expect.objectContaining({ type: 'text-delta', id: 'text-1', delta: 'Hel' }),
 			expect.objectContaining({ type: 'text-delta', id: 'text-1', delta: 'lo' }),
 		]);
+		expect(chunks.filter((chunk) => chunk.type.includes('-check-'))).toEqual([]);
 	});
 
 	it('holds streamed text until a hook that checks output allows it', async () => {
@@ -2380,6 +2439,24 @@ describe('AgentRuntime — guardrails', () => {
 				id: 'guardrail-model-output',
 				delta: 'Hello',
 			}),
+		]);
+		expect(chunks.filter((chunk) => chunk.type.includes('-check-'))).toEqual([
+			expect.objectContaining({ type: 'model-output-check-start' }),
+			expect.objectContaining({ type: 'model-output-check-end' }),
+		]);
+	});
+
+	it('signals a before-model content check', async () => {
+		streamText.mockReturnValue(makeStreamSuccess('Done'));
+		const { runtime } = createRuntime();
+		const hook = makeGuardrail({ checksInput: true });
+
+		const { stream } = await runtime.stream('hi', { guardrails: guardrailsOption(hook) });
+		const chunks = await collectChunks(stream);
+
+		expect(chunks.filter((chunk) => chunk.type.includes('-check-'))).toEqual([
+			expect.objectContaining({ type: 'model-input-check-start' }),
+			expect.objectContaining({ type: 'model-input-check-end' }),
 		]);
 	});
 
@@ -10111,11 +10188,13 @@ describe('AgentRuntime — mid-run observation', () => {
 		expect(generateText).toHaveBeenCalledTimes(3);
 		expect(JSON.stringify(capturedCall(0).messages)).toContain('start work');
 
-		// After the first boundary's compaction the prompt is just the reminder,
-		// and the refreshed system prompt carries the observation.
+		// AST-2275: the model must see each result once, even if every step compacts.
 		const second = capturedCall(1);
-		// The turn's request stays visible after the swap.
-		expect(second.messages).toHaveLength(1);
+		expect(second.messages.map((message) => message.role)).toEqual(['user', 'assistant', 'tool']);
+		expect(JSON.stringify(second.messages)).toContain('tc-1');
+		const third = JSON.stringify(capturedCall(2).messages);
+		expect(third).not.toContain('tc-1');
+		expect(third).toContain('tc-2');
 		expect(JSON.stringify(second.messages)).toContain('start work');
 		expect(flattenInstructions(second.instructions)).toContain('Mid-run observation captured.');
 		expect(second.instructions).toHaveLength(2);
@@ -10131,7 +10210,28 @@ describe('AgentRuntime — mid-run observation', () => {
 		expect(await memory.getCursor('thread-1')).not.toBeNull();
 	});
 
-	it('persists full skill content on the load_skill result', async () => {
+	it('persists a compacted turn-ending result without counting it in the next request', async () => {
+		async function savedSize(output: string) {
+			const memory = new InMemoryMemory();
+			const runtime = buildMidRunRuntime(memory, {
+				tools: [{ ...makeStepTool(), handler: async () => output, endsTurn: () => true }],
+			});
+			generateText.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', 'do_step', { step: 1 }));
+			await runtime.generate('start work', { persistence: PERSISTENCE });
+			await runtime.dispose();
+
+			const messages = await memory.getMessages(PERSISTENCE.threadId);
+			expect(JSON.stringify(messages)).toContain(output);
+			const state = await memory.getResumeState(PERSISTENCE.threadId);
+			expect(state?.resumeFrom?.lastObservedMessageId).toBe(messages.at(-1)?.id);
+			expect(state?.lastRequestTokens).toBeGreaterThan(0);
+			return state?.lastRequestTokens;
+		}
+
+		expect(await savedSize('result '.repeat(1000))).toBe(await savedSize('result'));
+	});
+
+	it('shows the full load_skill result after compaction and persists it', async () => {
 		const instructions = 'Wait for a real execution before extending the workflow.';
 		const source = createRuntimeSkillSource([
 			{ id: 'builder', name: 'builder', description: 'Build workflows.', instructions },
@@ -10150,6 +10250,7 @@ describe('AgentRuntime — mid-run observation', () => {
 		await runtime.generate('Build it', { persistence: PERSISTENCE });
 		await runtime.dispose();
 
+		expect(JSON.stringify(capturedCall(1).messages)).toContain(instructions);
 		const messages = await memory.getMessages(PERSISTENCE.threadId);
 		const loads = messages
 			.flatMap((message) => (isLlmMessage(message) ? message.content : []))
@@ -10434,10 +10535,9 @@ describe('AgentRuntime — mid-run observation', () => {
 		await resumed.dispose();
 		await runtime.dispose();
 
-		// The first post-resume model call already sees the compacted window:
-		// the resumed tool results were observed before reaching the model.
+		// The first post-resume call needs the approval even when observation ran.
 		const resumeCall = capturedCall(1);
-		expect(resumeCall.messages).toHaveLength(1);
+		expect(JSON.stringify(resumeCall.messages)).toContain('tc-approve');
 		expect(JSON.stringify(resumeCall.messages)).toContain('start work');
 		expect(flattenInstructions(resumeCall.instructions)).toContain('Mid-run observation captured.');
 		expect(await memory.getCursor('thread-1')).not.toBeNull();
