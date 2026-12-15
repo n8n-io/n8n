@@ -1683,7 +1683,7 @@ export interface ITriggerFunctions
 	extends FunctionsBaseWithRequiredKeys<'getMode' | 'getActivationMode'> {
 	/**
 	 * Starts a run. With an options object as `deduplication`, the promises can resolve with a duplicate.
-	 * A string keeps its old meaning and promise types, so nodes can move to an options object one at a time.
+	 * A string is the execution deduplication key, and the promises then resolve only with the run's results.
 	 */
 	emit(
 		data: INodeExecutionData[][],
