@@ -1497,7 +1497,10 @@ describe('ExecutionRedactionService', () => {
 
 				expect(
 					credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser,
-				).toHaveBeenCalledWith(mockUser, ['cred-1'], { ignoreGlobalUseScope: true });
+				).toHaveBeenCalledWith(mockUser, ['cred-1'], {
+					ignoreGlobalUseScope: true,
+					excludeSeeOnlyRoles: false,
+				});
 				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
 				expect(context.enforceCredentialUsabilityRedaction).toBe(true);
 				expect(context.userCanReveal).toBe(false);
@@ -1637,7 +1640,7 @@ describe('ExecutionRedactionService', () => {
 			const [, calledIds, options] =
 				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mock.calls[0];
 			expect(new Set(calledIds)).toEqual(new Set(['cred-1', 'cred-2']));
-			expect(options).toEqual({ ignoreGlobalUseScope: true });
+			expect(options).toEqual({ ignoreGlobalUseScope: true, excludeSeeOnlyRoles: false });
 		});
 
 		it('asks for the viewer’s personal access, not an instance-wide scope, even for an owner', async () => {
@@ -1659,7 +1662,10 @@ describe('ExecutionRedactionService', () => {
 
 			expect(
 				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser,
-			).toHaveBeenCalledWith(mockUser, ['cred-1'], { ignoreGlobalUseScope: true });
+			).toHaveBeenCalledWith(mockUser, ['cred-1'], {
+				ignoreGlobalUseScope: true,
+				excludeSeeOnlyRoles: false,
+			});
 			expect(fullItemRedactionStrategy.apply).toHaveBeenCalledTimes(1);
 		});
 

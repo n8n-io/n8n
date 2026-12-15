@@ -28,6 +28,7 @@ import {
 	N8nTooltip,
 	type IconName,
 	N8nChatScrollArea,
+	N8nScrollArea,
 	type ChatInputTokenQueryEnd,
 	type ChatScrollAreaExposed,
 	type N8nChatInputTokenOptions,
@@ -50,7 +51,10 @@ import {
 	getProviderAttachmentCapabilities,
 	acceptedMimeTypesFromCapabilities,
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
+	AI_GATEWAY_MANAGED_TAG,
 } from '@n8n/api-types';
+import LowBalanceChatCard from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue';
+import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
@@ -1444,7 +1448,42 @@ watch(
 	{ flush: 'pre' },
 );
 
-watch(isStreaming, (v) => emit('update:streaming', v));
+watch(isStreaming, (v) => emit('update:streaming', v), { immediate: true });
+
+// Only the builder test chat shows the card. The credits stop notice already
+// covers an empty balance, so the card only warns early.
+const lowBalanceChatKey = () => props.continueSessionId ?? `new:${props.agentId}`;
+const lowBalanceNudge = useLowBalanceChatNudge('agent_chat', {
+	includeEmpty: false,
+	currentChatKey: lowBalanceChatKey,
+});
+const lowBalanceCard = computed(() =>
+	props.channel === 'chat' ? lowBalanceNudge.nudge.value : undefined,
+);
+// Loading a chat's history also turns streaming on and off. So only a chat in which
+// the server accepted a message from this panel gets the check after a stream ends.
+type LowBalanceReplyChat = { agentId: string; sessionId?: string };
+let openChatHasAcceptedMessage = false;
+function isOpenChat(chat: LowBalanceReplyChat) {
+	if (chat.agentId !== props.agentId) return false;
+	return chat.sessionId === undefined || chat.sessionId === props.continueSessionId;
+}
+watch(
+	() => [props.agentId, props.continueSessionId] as const,
+	([agentId], [previousAgentId, previousSessionId]) => {
+		// A new chat gets its session id from its first message. It stays the same chat.
+		if (agentId === previousAgentId && previousSessionId === undefined) return;
+		openChatHasAcceptedMessage = false;
+	},
+);
+watch(isStreaming, (streaming, wasStreaming) => {
+	if (streaming || !wasStreaming || props.channel !== 'chat') return;
+	if (!openChatHasAcceptedMessage) return;
+	void lowBalanceNudge.checkAfterReply({
+		chatKey: lowBalanceChatKey(),
+		usesGatewayCredits: props.agentConfig?.credential === AI_GATEWAY_MANAGED_TAG,
+	});
+});
 watch(
 	() => messages.value.find((message) => message.role === CHAT_MESSAGE_ROLE.USER)?.content,
 	(text) => emit('first-user-message', text),
@@ -1649,10 +1688,12 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 			ownedClientContext ? { ...hostClientContext, ...ownedClientContext } : hostClientContext,
 		);
 		const sentFiles = files.length > 0 ? files : undefined;
+		const sentChat = { agentId: props.agentId, sessionId: props.continueSessionId };
 		const onAccepted = (queueId?: string) => {
 			// Admission belongs to the originating request, even if its panel has since changed.
 			if (!accepted) notifyHostOnAcceptance?.();
 			accepted = true;
+			if (isOpenChat(sentChat)) openChatHasAcceptedMessage = true;
 			if (!isCurrentTarget()) return;
 			// The retry is the wallet re-check: drop the stale credits stop. A
 			// wallet still empty stops this run with a fresh notice.
@@ -2081,6 +2122,8 @@ defineExpose({
 		() => isStreaming.value || isSubmissionBlocked.value || hasOpenInteraction.value,
 	),
 	isLoadingHistory: computed(() => isLoadingHistory.value),
+	/** The background jobs of the thread. Empty while `backgroundJobsActive` is off. */
+	backgroundJobs: computed(() => backgroundJobs.value),
 });
 
 onMounted(() => {
@@ -2222,38 +2265,44 @@ onBeforeUnmount(() => {
 						@stop="stopTasks"
 					/>
 					<!-- Approvals in Test Run follow the same card flow: resume keeps the thread's SimulationSession so approved calls stay simulated. -->
-					<div ref="approvalCards" :class="$style.approvalCards" data-testid="agent-chat-approvals">
-						<ToolApprovalCard
-							v-if="pendingApproval"
-							:key="pendingApproval.toolCallId"
-							:input="pendingApproval.input"
-							:agent-name="agentConfig?.name"
-							:tools="agentConfig?.tools"
-							@submit="
-								resume({
-									runId: pendingApproval.runId,
-									toolCallId: pendingApproval.toolCallId,
-									resumeData: $event,
-								})
-							"
-						/>
-						<InteractiveCard
-							v-else-if="composerCard"
-							:key="composerCard.toolCallId"
-							:payload="composerCard"
-							@submit="resumeComposerCard"
-						/>
-						<ToolApprovalCard
-							v-else-if="backgroundApproval"
-							:key="`${backgroundApproval.id}:${backgroundApproval.approval.toolCallId}`"
-							:input="backgroundApproval.input"
-							:task-title="backgroundApproval.title"
-							:agent-name="agentConfig?.name"
-							:tools="agentConfig?.tools"
-							:disabled="pendingBackgroundResponses.has(backgroundApproval.approval.toolCallId)"
-							@submit="respondToBackgroundApproval(backgroundApproval.approval, $event)"
-						/>
-					</div>
+					<N8nScrollArea as-child edge-fade="y" max-height="60vh" :class="$style.approvalScroll">
+						<div
+							ref="approvalCards"
+							:class="$style.approvalCards"
+							data-testid="agent-chat-approvals"
+						>
+							<ToolApprovalCard
+								v-if="pendingApproval"
+								:key="pendingApproval.toolCallId"
+								:input="pendingApproval.input"
+								:agent-name="agentConfig?.name"
+								:tools="agentConfig?.tools"
+								@submit="
+									resume({
+										runId: pendingApproval.runId,
+										toolCallId: pendingApproval.toolCallId,
+										resumeData: $event,
+									})
+								"
+							/>
+							<InteractiveCard
+								v-else-if="composerCard"
+								:key="composerCard.toolCallId"
+								:payload="composerCard"
+								@submit="resumeComposerCard"
+							/>
+							<ToolApprovalCard
+								v-else-if="backgroundApproval"
+								:key="`${backgroundApproval.id}:${backgroundApproval.approval.toolCallId}`"
+								:input="backgroundApproval.input"
+								:task-title="backgroundApproval.title"
+								:agent-name="agentConfig?.name"
+								:tools="agentConfig?.tools"
+								:disabled="pendingBackgroundResponses.has(backgroundApproval.approval.toolCallId)"
+								@submit="respondToBackgroundApproval(backgroundApproval.approval, $event)"
+							/>
+						</div>
+					</N8nScrollArea>
 				</div>
 				<slot v-else-if="$slots['composer-replacement']" name="composer-replacement" />
 				<div v-else :class="$style.composer">
@@ -2519,6 +2568,7 @@ onBeforeUnmount(() => {
 				:project-id="projectId"
 				:agent-id="agentId"
 				:session-id="continueSessionId"
+				:reply-end-key="lowBalanceCard ? 'low-balance' : undefined"
 				:can-send-to-assistant="canSendToAssistant"
 				:dismissed-fix-tool-call-ids="dismissedFixToolCallIds"
 				:can-increase-budget="canIncreaseBudget"
@@ -2565,6 +2615,14 @@ onBeforeUnmount(() => {
 						@retry="stopTasks"
 					/>
 					<slot name="inline-offers" />
+				</template>
+				<template v-if="lowBalanceCard" #reply-end>
+					<LowBalanceChatCard
+						:nudge="lowBalanceCard"
+						subject="agent"
+						source="agent_chat"
+						@dismiss="lowBalanceNudge.dismiss"
+					/>
 				</template>
 			</AgentChatMessageList>
 			<template #input>
@@ -2678,8 +2736,18 @@ onBeforeUnmount(() => {
 	border-bottom-style: dashed;
 }
 
+.approvalScroll {
+	width: auto;
+	height: auto;
+	margin: calc(-1 * var(--spacing--4xs));
+}
+
 .approvalCards {
 	position: relative;
+	/* The padding keeps the card shadow visible in the scroll box. */
+	padding: var(--spacing--4xs);
+	/* Approval details scroll on their own. Keep room for the card header and up to 3 options. */
+	--approval-card--body--max-height: calc(60vh - var(--height--lg) * 6);
 }
 
 .backgroundJobList {

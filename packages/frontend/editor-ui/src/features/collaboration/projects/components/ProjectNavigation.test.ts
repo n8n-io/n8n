@@ -4,6 +4,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { waitFor } from '@testing-library/vue';
 import { AGENTS_N8N_CHAT_FLAG } from '@n8n/api-types';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { INBOX_VIEW, useInboxStore } from '@n8n/frontend-module-inbox';
 import { promotionEventBus } from '@n8n/frontend-module-promotions';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
@@ -170,6 +171,66 @@ describe('ProjectsNavigation', () => {
 			flag === AGENTS_N8N_CHAT_FLAG ? 'variant-a' : undefined,
 		);
 	}
+
+	describe('Inbox', () => {
+		beforeEach(() => {
+			projectsStore.teamProjectsLimit = -1;
+		});
+
+		it('shows the count on startup and removes it when the tab returns with no open items', async () => {
+			settingsStore.settings.inbox = { enabled: true, availableTypes: [], failedTypes: [] };
+			const inboxStore = mockedStore(useInboxStore);
+			inboxStore.fetchSummary
+				.mockImplementationOnce(async () => {
+					inboxStore.openCount = 4;
+				})
+				.mockImplementationOnce(async () => {
+					inboxStore.openCount = 0;
+				});
+
+			const { getByRole, getByText, queryByText } = renderComponent({
+				props: { collapsed: false },
+			});
+			const inbox = getByRole('menuitem', { name: 'Inbox (4)' });
+			expect(inbox).toContainElement(getByText('4'));
+
+			document.dispatchEvent(new Event('visibilitychange'));
+			await nextTick();
+			expect(inbox).toHaveAccessibleName('Inbox');
+			expect(queryByText('4')).not.toBeInTheDocument();
+			expect(queryByText('0')).not.toBeInTheDocument();
+			expect(inboxStore.refreshListAndSummary).not.toHaveBeenCalled();
+		});
+
+		it('leaves the Inbox list and counts unchanged on tab return inside Inbox', async () => {
+			settingsStore.settings.inbox = { enabled: true, availableTypes: [], failedTypes: [] };
+			const inboxStore = mockedStore(useInboxStore);
+			const router = createRouter({
+				history: createMemoryHistory(),
+				routes: [{ path: '/inbox', name: INBOX_VIEW, component: {} }],
+			});
+			await router.push('/inbox');
+			const renderInbox = createComponentRenderer(ProjectsNavigation, {
+				global: { plugins: [router] },
+			});
+
+			renderInbox({ props: { collapsed: false } });
+			document.dispatchEvent(new Event('visibilitychange'));
+
+			expect(inboxStore.refreshListAndSummary).not.toHaveBeenCalled();
+			expect(inboxStore.fetchSummary).not.toHaveBeenCalled();
+		});
+
+		it('does not show or refresh a disabled Inbox', () => {
+			settingsStore.settings.inbox = { enabled: false, availableTypes: [], failedTypes: [] };
+			const inboxStore = mockedStore(useInboxStore);
+			const { queryByTestId } = renderComponent({ props: { collapsed: false } });
+
+			document.dispatchEvent(new Event('visibilitychange'));
+			expect(queryByTestId('project-inbox-menu-item')).not.toBeInTheDocument();
+			expect(inboxStore.fetchSummary).not.toHaveBeenCalled();
+		});
+	});
 
 	it('should not throw an error', () => {
 		projectsStore.teamProjectsLimit = -1;

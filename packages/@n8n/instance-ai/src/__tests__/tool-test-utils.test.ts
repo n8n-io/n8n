@@ -1,5 +1,5 @@
 import type { BuiltTool } from '@n8n/agents';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { parseToolInput } from './tool-test-utils';
 

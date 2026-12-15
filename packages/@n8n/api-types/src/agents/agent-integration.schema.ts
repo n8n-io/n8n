@@ -21,10 +21,7 @@ const approval = AgentApprovalSchema.optional().describe(
 	'Channel actions that need approval before they run. Absent = no approval required',
 );
 
-const createCredIntegrationSchema = <
-	Value extends string,
-	Settings extends z.ZodTypeAny | z.ZodEffects<z.ZodTypeAny>,
->(
+const createCredIntegrationSchema = <Value extends string, Settings extends z.ZodType>(
 	typeName: Value,
 	settingsSchema: Settings,
 ) =>
@@ -35,10 +32,7 @@ const createCredIntegrationSchema = <
 		approval,
 	});
 
-const createDraftCredIntegrationSchema = <
-	Value extends string,
-	Settings extends z.ZodTypeAny | z.ZodEffects<z.ZodTypeAny>,
->(
+const createDraftCredIntegrationSchema = <Value extends string, Settings extends z.ZodType>(
 	typeName: Value,
 	settingsSchema: Settings,
 ) =>
@@ -48,6 +42,19 @@ const createDraftCredIntegrationSchema = <
 		settings: settingsSchema,
 		approval,
 	});
+
+export const AgentChatAccessEntrySchema = z
+	.object({
+		kind: z.enum(['conversation', 'identity']),
+		id: z.string().min(1).max(128),
+		name: z.string().min(1).max(256),
+	})
+	.strict();
+
+export type AgentChatAccessEntry = z.infer<typeof AgentChatAccessEntrySchema>;
+
+/** An unset list allows everyone. An empty list allows no one. */
+export const AgentChatAllowlistSchema = z.array(AgentChatAccessEntrySchema).optional();
 
 export const AGENT_TELEGRAM_ACCESS_MODES = ['private', 'public'] as const;
 
@@ -72,7 +79,7 @@ export const AgentTelegramSettingsSchema = z
 						'Enter a valid Telegram user ID (numbers only) or username (letters, numbers, underscores)',
 					),
 			)
-			.default([])
+			.prefault([])
 			.transform((items) => [...new Set(items)]),
 		sessionIdleTimeoutMinutes,
 	})
@@ -96,6 +103,7 @@ export const AgentSlackSettingsSchema = z
 		messagingExperience: z.enum(SLACK_MESSAGING_EXPERIENCES),
 		/** Require a mention in shared conversations. Unset keeps automatic thread replies. */
 		onlyRespondWhenMentioned: z.boolean().optional(),
+		chatAllowlist: AgentChatAllowlistSchema,
 		sessionIdleTimeoutMinutes,
 	})
 	.strict();
@@ -299,7 +307,7 @@ const draftCredentialIntegrations = [
 const n8nChatIntegration = z
 	.object({
 		type: z.literal('n8n_chat'),
-		credentialId: z.literal('').default(''),
+		credentialId: z.literal('').prefault(''),
 	})
 	.strict();
 

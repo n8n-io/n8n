@@ -2,7 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { fireEvent, render, waitFor } from '@testing-library/vue';
 import { shallowMount } from '@vue/test-utils';
 import { DropdownMenuContent } from 'reka-ui';
-import { defineComponent, ref, shallowRef, type Ref } from 'vue';
+import { computed, defineComponent, ref, shallowRef, type Ref } from 'vue';
 
 import type {
 	DropdownMenuExposed,
@@ -778,6 +778,240 @@ describe('N8nDropdownMenu', () => {
 		});
 	});
 
+	describe('paged async search', () => {
+		type IntersectionCallback = (
+			entries: Array<Pick<IntersectionObserverEntry, 'isIntersecting'>>,
+		) => void;
+
+		/** Reports the shared near-end state on observe(), like the browser API. */
+		class MockIntersectionObserver {
+			static instances: MockIntersectionObserver[] = [];
+			static nearEnd = false;
+
+			disconnected = false;
+
+			constructor(private readonly onIntersection: IntersectionCallback) {
+				MockIntersectionObserver.instances.push(this);
+			}
+
+			observe() {
+				this.report();
+			}
+
+			disconnect() {
+				this.disconnected = true;
+			}
+
+			report() {
+				this.onIntersection([{ isIntersecting: MockIntersectionObserver.nearEnd }]);
+			}
+		}
+
+		function setNearEnd(nearEnd: boolean) {
+			MockIntersectionObserver.nearEnd = nearEnd;
+			for (const observer of MockIntersectionObserver.instances) {
+				if (!observer.disconnected) observer.report();
+			}
+		}
+
+		const allUsers: DropdownMenuItemProps[] = Array.from({ length: 21 }, (_, index) => ({
+			id: `user-${index + 1}`,
+			label: `User ${index + 1}`,
+		}));
+
+		/** Host that loads one page of 20 matches for each request, like a server. */
+		function renderPagedSubMenu() {
+			const users = shallowRef<DropdownMenuItemProps[]>([]);
+			const hasMore = ref(false);
+			const loadMoreEvents: Array<string | undefined> = [];
+
+			function loadPage(term: string, offset: number) {
+				const matches = allUsers.filter((user) => user.label.includes(term));
+				return { items: matches.slice(offset, offset + 20), hasMore: offset + 20 < matches.length };
+			}
+
+			let term = '';
+			function handleSearch(searchTerm: string) {
+				term = searchTerm;
+				const page = loadPage(term, 0);
+				users.value = page.items;
+				hasMore.value = page.hasMore;
+			}
+
+			function handleLoadMore(itemId?: string) {
+				loadMoreEvents.push(itemId);
+				const page = loadPage(term, users.value.length);
+				users.value = [...users.value, ...page.items];
+				hasMore.value = page.hasMore;
+			}
+
+			const Host = defineComponent({
+				components: { DropdownMenu },
+				setup() {
+					const items = computed<DropdownMenuItemProps[]>(() => [
+						{
+							id: 'assign',
+							label: 'Assign to',
+							searchable: true,
+							hasMore: hasMore.value,
+							children: users.value,
+						},
+					]);
+					return { items, handleSearch, handleLoadMore };
+				},
+				template: `
+					<DropdownMenu
+						:items="items"
+						:model-value="true"
+						@search="handleSearch"
+						@load-more="handleLoadMore"
+					/>
+				`,
+			});
+
+			handleSearch('');
+			return { ...render(Host), loadMoreEvents };
+		}
+
+		beforeEach(() => {
+			MockIntersectionObserver.instances = [];
+			MockIntersectionObserver.nearEnd = false;
+			vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+		});
+
+		afterEach(() => {
+			vi.unstubAllGlobals();
+		});
+
+		it('should show a decorative loading row after the current items when hasMore is true', async () => {
+			const wrapper = render(DropdownMenu, {
+				props: { items: createItems(3), modelValue: true, searchable: true, hasMore: true },
+			});
+
+			const loadMore = await wrapper.findByTestId('dropdown-menu-load-more');
+			expect(loadMore).toHaveAttribute('aria-hidden', 'true');
+			expect(wrapper.getAllByRole('menuitem')).toHaveLength(3);
+			expect(wrapper.getAllByRole('menuitem').at(-1)?.compareDocumentPosition(loadMore)).toBe(
+				Node.DOCUMENT_POSITION_FOLLOWING,
+			);
+		});
+
+		it('should not show a loading row when hasMore is false or the first page is loading', async () => {
+			const wrapper = render(DropdownMenu, {
+				props: { items: createItems(3), modelValue: true, searchable: true },
+			});
+			await wrapper.findAllByRole('menuitem');
+			expect(wrapper.queryByTestId('dropdown-menu-load-more')).not.toBeInTheDocument();
+
+			await wrapper.rerender({ items: [], hasMore: true, loading: true });
+			expect(wrapper.queryByTestId('dropdown-menu-load-more')).not.toBeInTheDocument();
+		});
+
+		it('should emit load-more only when the end of the root list comes near', async () => {
+			const wrapper = render(DropdownMenu, {
+				props: { items: createItems(3), modelValue: true, searchable: true, hasMore: true },
+			});
+			await wrapper.findByTestId('dropdown-menu-load-more');
+			expect(wrapper.emitted('load-more')).toBeUndefined();
+
+			setNearEnd(true);
+			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
+		});
+
+		it('should request the next page when the end stays visible after a page is appended', async () => {
+			const wrapper = render(DropdownMenu, {
+				props: { items: createItems(3), modelValue: true, hasMore: true },
+			});
+			await wrapper.findByTestId('dropdown-menu-load-more');
+			setNearEnd(true);
+
+			await wrapper.rerender({ loadingMore: true });
+			await wrapper.rerender({ items: createItems(6) });
+
+			expect(wrapper.getAllByRole('menuitem')).toHaveLength(6);
+			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
+
+			await wrapper.rerender({ loadingMore: false });
+			expect(wrapper.emitted('load-more')).toEqual([[undefined], [undefined]]);
+		});
+
+		it('should retry a page that adds no items only after the end comes back into view', async () => {
+			const wrapper = render(DropdownMenu, {
+				props: { items: createItems(3), modelValue: true, hasMore: true },
+			});
+			await wrapper.findByTestId('dropdown-menu-load-more');
+
+			setNearEnd(true);
+			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
+
+			await wrapper.rerender({ loadingMore: true });
+			setNearEnd(false);
+			setNearEnd(true);
+			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
+
+			await wrapper.rerender({ loadingMore: false });
+			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
+
+			setNearEnd(false);
+			setNearEnd(true);
+			expect(wrapper.emitted('load-more')).toEqual([[undefined], [undefined]]);
+		});
+
+		it('should let the user reach every async search result in a searchable sub-menu', async () => {
+			const wrapper = renderPagedSubMenu();
+
+			await userEvent.hover(await wrapper.findByRole('menuitem', { name: 'Assign to' }));
+			await wrapper.findByRole('menuitem', { name: 'User 20' });
+			expect(wrapper.queryByRole('menuitem', { name: 'User 21' })).not.toBeInTheDocument();
+
+			setNearEnd(true);
+
+			expect(await wrapper.findByRole('menuitem', { name: 'User 21' })).toBeInTheDocument();
+			expect(wrapper.getByRole('menuitem', { name: 'User 1' })).toBeInTheDocument();
+			expect(wrapper.loadMoreEvents).toEqual(['assign']);
+			await waitFor(() => {
+				expect(wrapper.queryByTestId('dropdown-menu-load-more')).not.toBeInTheDocument();
+			});
+		});
+
+		it('should emit load-more with the item ID from a sub-menu that is not searchable', async () => {
+			const wrapper = render(DropdownMenu, {
+				props: {
+					items: [{ id: 'parent', label: 'Parent', hasMore: true, children: createItems(2) }],
+					modelValue: true,
+				},
+			});
+
+			await userEvent.hover(await wrapper.findByRole('menuitem', { name: 'Parent' }));
+			await wrapper.findByRole('menuitem', { name: 'Item 1' });
+			setNearEnd(true);
+
+			expect(wrapper.emitted('load-more')).toEqual([['parent']]);
+		});
+
+		it('should emit load-more with the ID of a nested sub-menu item', async () => {
+			const wrapper = render(DropdownMenu, {
+				props: {
+					items: [
+						{
+							id: 'parent',
+							label: 'Parent',
+							children: [{ id: 'child', label: 'Child', hasMore: true, children: createItems(2) }],
+						},
+					],
+					modelValue: true,
+				},
+			});
+
+			await userEvent.hover(await wrapper.findByRole('menuitem', { name: 'Parent' }));
+			await userEvent.hover(await wrapper.findByRole('menuitem', { name: 'Child' }));
+			await wrapper.findByRole('menuitem', { name: 'Item 1' });
+			setNearEnd(true);
+
+			expect(wrapper.emitted('load-more')).toEqual([['child']]);
+		});
+	});
+
 	describe('searchable', () => {
 		it('should render search input when searchable is true', async () => {
 			render(DropdownMenu, {
@@ -922,6 +1156,83 @@ describe('N8nDropdownMenu', () => {
 			});
 			// The header id is never emitted as a selection.
 			expect(wrapper.emitted('select')?.flat()).not.toContain('section');
+		});
+
+		describe('controls in item slots', () => {
+			function renderWithTrailingButtons() {
+				const onAction = vi.fn();
+				const onSelect = vi.fn();
+				render(
+					defineComponent({
+						components: { DropdownMenu },
+						setup: () => ({ items: createItems(2), onAction, onSelect }),
+						template: `
+							<DropdownMenu :items="items" :model-value="true" searchable @select="onSelect">
+								<template #item-trailing="{ item }">
+									<button type="button" @click.stop="onAction(item.id)">Action {{ item.id }}</button>
+								</template>
+							</DropdownMenu>
+						`,
+					}),
+				);
+				return { onAction, onSelect };
+			}
+
+			async function focusSearch() {
+				const search = await waitFor(() => {
+					const input = document.querySelector<HTMLElement>('input[type="text"]');
+					if (!input) throw new Error('Search input not found');
+					return input;
+				});
+				search.focus();
+				return search;
+			}
+
+			function getButton(name: string) {
+				const button = [...document.querySelectorAll('button')].find(
+					(element) => element.textContent === name,
+				);
+				if (!button) throw new Error(`${name} not found`);
+				return button;
+			}
+
+			it('moves focus between the search input and the controls with Tab and Shift+Tab', async () => {
+				renderWithTrailingButtons();
+				const search = await focusSearch();
+
+				await userEvent.tab();
+				expect(getButton('Action item-0')).toHaveFocus();
+				await userEvent.tab();
+				expect(getButton('Action item-1')).toHaveFocus();
+				await userEvent.tab({ shift: true });
+				await userEvent.tab({ shift: true });
+				expect(search).toHaveFocus();
+				expect(document.querySelector('[role="menu"]')).toBeInTheDocument();
+			});
+
+			it('activates the focused control with Enter and does not select the item', async () => {
+				const { onAction, onSelect } = renderWithTrailingButtons();
+				await focusSearch();
+
+				await userEvent.tab();
+				await userEvent.keyboard('{Enter}');
+
+				expect(onAction).toHaveBeenCalledWith('item-0');
+				expect(onSelect).not.toHaveBeenCalled();
+			});
+
+			it('closes the menu on Tab from the last control', async () => {
+				renderWithTrailingButtons();
+				await focusSearch();
+
+				await userEvent.tab();
+				await userEvent.tab();
+				await userEvent.tab();
+
+				await waitFor(() => {
+					expect(document.querySelector('[role="menu"]')).not.toBeInTheDocument();
+				});
+			});
 		});
 	});
 

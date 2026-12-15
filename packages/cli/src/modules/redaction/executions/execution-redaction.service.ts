@@ -379,6 +379,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	 * with no elevated scopes would be asked. The owner and admins are implicit
 	 * members of every team project, so credentials shared with a team project
 	 * count for them, and credentials that only a personal project holds do not.
+	 * See-only roles (project viewer) count too: seeing output is not using a credential.
 	 *
 	 * One exception follows the run check: in a workflow of their own personal
 	 * project, a viewer with an instance-wide `credential:use` may run any
@@ -533,7 +534,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 			await this.credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser(
 				user,
 				[...credentialIds],
-				options,
+				{ ...options, excludeSeeOnlyRoles: false },
 			);
 		return { inaccessible: new Set(inaccessible), deleted: new Set(deleted) };
 	}
