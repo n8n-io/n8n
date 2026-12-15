@@ -1,8 +1,5 @@
 <script setup lang="ts">
-import {
-	ALLOWED_AGENT_FILE_EXTENSIONS,
-	KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH,
-} from '@n8n/api-types';
+import { KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH } from '@n8n/api-types';
 import type {
 	KnowledgeCollectionAgentDto,
 	KnowledgeCollectionDto,
@@ -19,7 +16,7 @@ import {
 import type { DropdownMenuItemProps } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
-import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
@@ -27,10 +24,8 @@ import { MODAL_CONFIRM } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import AgentChipButton from '@/features/agents/components/AgentChipButton.vue';
 import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
-import AgentChipRow from '@/features/agents/components/AgentChipRow.vue';
-import AgentKnowledgeFileModal from '@/features/agents/components/AgentKnowledgeFileModal.vue';
+import AgentFilesPanel from '@/features/agents/components/AgentFilesPanel.vue';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
-import AgentRemovableChip from '@/features/agents/components/AgentRemovableChip.vue';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 import { useAgentConfirmationModal } from '@/features/agents/composables/useAgentConfirmationModal';
 import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
@@ -70,9 +65,8 @@ const { canChange } = useCollectionPermissions();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
 const sandboxConfigured = useIsKnowledgeSandboxConfigured();
 
-const files = ref<KnowledgeCollectionFileDto[]>([]);
-const viewedFile = ref<KnowledgeCollectionFileDto | null>(null);
-const viewerOpen = ref(false);
+// Every write replaces the whole list, so the files need no deep tracking.
+const files = shallowRef<KnowledgeCollectionFileDto[]>([]);
 const deletingFileId = ref<string | null>(null);
 const agents = ref<KnowledgeCollectionAgentDto[]>([]);
 const collection = ref<KnowledgeCollectionDto | null>(null);
@@ -81,7 +75,6 @@ const uploading = ref(false);
 const uploadDisabledReason = computed(() =>
 	sandboxConfigured.value ? undefined : i18n.baseText('settings.context.collections.needsSandbox'),
 );
-const fileInput = useTemplateRef<HTMLInputElement>('fileInput');
 
 // The name edit gets the saved name, so a refused name stays in its text and the user can send it again.
 const nameEdit = useTemplateRef<InstanceType<typeof N8nInlineTextEdit>>('nameEdit');
@@ -166,7 +159,6 @@ watch(
 		editingCollection.value = null;
 		deletingCollection.value = null;
 		movingCollection.value = null;
-		viewerOpen.value = false;
 		try {
 			const [loadedCollection, fileList, agentList] = await Promise.all([
 				collectionsStore.getCollection(projectId, collectionId),
@@ -302,17 +294,7 @@ async function onMoved(moved: KnowledgeCollectionDto) {
 	});
 }
 
-async function onFilesSelected(event: Event) {
-	const input = event.target;
-	if (!(input instanceof HTMLInputElement)) {
-		return;
-	}
-	const selectedFiles = Array.from(input.files ?? []);
-	input.value = '';
-	if (selectedFiles.length === 0) {
-		return;
-	}
-
+async function onFilesSelected(selectedFiles: File[]) {
 	const { newFiles, duplicates } = findDuplicateKnowledgeFiles(selectedFiles, files.value);
 	// Only a file uploaded on its own can replace a file. In a larger selection, duplicates are skipped.
 	const replacedFile = selectedFiles.length === 1 ? duplicates[0]?.existingFile : undefined;
@@ -482,11 +464,6 @@ async function retryAfterMissingFile(
 	}
 }
 
-function openFile(file: KnowledgeCollectionFileDto) {
-	viewedFile.value = file;
-	viewerOpen.value = true;
-}
-
 async function loadFileContent(file: KnowledgeFileSummary) {
 	return await collectionsStore.getCollectionFileContent(
 		props.projectId,
@@ -528,20 +505,6 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 		deletingFileId.value = null;
 	}
 }
-
-function onViewerDelete() {
-	if (viewedFile.value) {
-		void deleteFile(viewedFile.value);
-	}
-}
-
-// The viewer closes when its file leaves the list, after a delete from the viewer or from the menu.
-watch(files, (current) => {
-	const viewed = viewedFile.value;
-	if (viewed && !current.some((file) => file.id === viewed.id)) {
-		viewerOpen.value = false;
-	}
-});
 </script>
 
 <template>
@@ -627,47 +590,16 @@ watch(files, (current) => {
 				:header="i18n.baseText('settings.context.collections.contents.title')"
 				:description="i18n.baseText('settings.context.collections.contents.description')"
 			>
-				<!-- For a user who can change the collection, the upload button is the empty state. -->
-				<AgentChipRow
-					v-if="canEdit || files.length > 0"
-					:label="i18n.baseText('settings.context.collections.files.label')"
-					:item-count="files.length"
-					:add-label="i18n.baseText('agents.builder.files.upload')"
-					:disabled="uploading"
-					:add-disabled-reason="uploadDisabledReason"
-					:hide-add="!canEdit"
-					@add="fileInput?.click()"
-				>
-					<AgentRemovableChip
-						v-for="file in files"
-						:key="file.id"
-						icon="file"
-						:name="file.fileName"
-						:action-label="i18n.baseText('settings.context.collections.files.delete')"
-						:action-aria-label="
-							i18n.baseText('settings.context.collections.files.deleteNamed', {
-								interpolate: { name: file.fileName },
-							})
-						"
-						:removable="canEdit"
-						:class="$style.filePill"
-						data-test-id="collection-file-pill"
-						@open="openFile(file)"
-						@remove="deleteFile(file)"
-					/>
-				</AgentChipRow>
-				<N8nText v-else size="small" color="text-light" data-test-id="collection-files-empty">
-					{{ i18n.baseText('settings.context.collections.files.empty') }}
-				</N8nText>
-				<input
-					v-if="canEdit"
-					ref="fileInput"
-					type="file"
-					multiple
-					hidden
-					:accept="ALLOWED_AGENT_FILE_EXTENSIONS.join(',')"
-					data-test-id="collection-files-upload-input"
-					@change="onFilesSelected"
+				<AgentFilesPanel
+					:files="files"
+					:load-file-content="loadFileContent"
+					source="collection"
+					:read-only="!canEdit"
+					:upload-disabled-reason="uploadDisabledReason"
+					:uploading="uploading"
+					:deleting-file-id="deletingFileId"
+					@upload-files="onFilesSelected"
+					@delete-file="deleteFile"
 				/>
 			</AgentPanel>
 
@@ -718,15 +650,6 @@ watch(files, (current) => {
 			@close="closeMoveDialog"
 			@moved="onMoved"
 		/>
-		<AgentKnowledgeFileModal
-			v-model:open="viewerOpen"
-			:file="viewedFile"
-			:load-content="loadFileContent"
-			source="collection"
-			:can-delete="canEdit"
-			:deleting="viewedFile !== null && deletingFileId === viewedFile.id"
-			@delete="onViewerDelete"
-		/>
 	</N8nSettingsLayout>
 </template>
 
@@ -767,10 +690,6 @@ watch(files, (current) => {
 // Keep the line height of the heading around the inline edit.
 .titleEdit {
 	--n8n-inline-text-edit--line-height: var(--line-height--xl);
-}
-
-.filePill {
-	max-width: 100%;
 }
 
 .pills {
