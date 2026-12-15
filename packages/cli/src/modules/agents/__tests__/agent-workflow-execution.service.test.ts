@@ -365,7 +365,7 @@ describe('workflow approval continuation', () => {
 		);
 		expect(result.waiting).toBeUndefined();
 		expect(result.structuredOutput).toEqual({ approvedWorkDone: true });
-		expect(backgroundJobs.consumeApprovalJob).toHaveBeenCalledWith('decision-execution');
+		expect(backgroundJobs.consumeApprovalJob).toHaveBeenCalledWith('decision-execution', {});
 	});
 });
 

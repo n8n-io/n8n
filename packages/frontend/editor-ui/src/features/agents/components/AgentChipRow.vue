@@ -168,4 +168,16 @@ const emit = defineEmits<{
 		line-height: var(--line-height--sm);
 	}
 }
+
+@container agent-editor (max-width: 25rem) {
+	.row {
+		flex-direction: column;
+		gap: var(--spacing--xs);
+	}
+
+	.label {
+		flex-basis: auto;
+		line-height: var(--line-height--sm);
+	}
+}
 </style>

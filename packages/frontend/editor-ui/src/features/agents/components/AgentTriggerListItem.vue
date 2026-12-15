@@ -98,7 +98,7 @@ const elementAttrs = computed(() =>
 .hasEnd {
 	padding-inline-end: calc(
 		var(--spacing--xs) + var(--trigger-list-item--end-width, var(--spacing--xl)) +
-			var(--spacing--2xs)
+			var(--spacing--sm)
 	);
 }
 
@@ -156,14 +156,15 @@ a.main {
 .title,
 .source {
 	@include utils.utils-ellipsis;
-}
-
-.title {
 	min-width: 0;
 }
 
+.title {
+	flex-shrink: 1;
+}
+
 .source {
-	flex-shrink: 0;
+	flex-shrink: 2;
 }
 
 .invalid .title {
