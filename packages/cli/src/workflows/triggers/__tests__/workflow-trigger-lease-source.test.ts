@@ -13,8 +13,7 @@ const row = (workflowId: string, nodeId: string): WorkflowTriggerRegistrationRow
 	replicaCount: 1,
 });
 
-const encode = (position: [string, string]) =>
-	Buffer.from(JSON.stringify(position)).toString('base64url');
+const encode = (position: [string, string]) => JSON.stringify(position);
 
 describe('WorkflowTriggerLeaseSource', () => {
 	const repository = mock<WorkflowTriggerRegistrationRepository>();
@@ -80,9 +79,9 @@ describe('WorkflowTriggerLeaseSource', () => {
 		});
 
 		it.each([
-			['a non-array', Buffer.from('{}').toString('base64url')],
-			['a short array', Buffer.from('["a"]').toString('base64url')],
-			['non-string items', Buffer.from('["a",1]').toString('base64url')],
+			['a non-array', '{}'],
+			['a short array', '["a"]'],
+			['non-string items', '["a",1]'],
 		])('rejects a malformed cursor: %s', async (_, cursor) => {
 			await expect(source.pageDesired(cursor, 2)).rejects.toThrow(UnexpectedError);
 			expect(repository.pageAfter).not.toHaveBeenCalled();
