@@ -24,9 +24,9 @@ clear, when to stay silent, what never to say — lives once in
 A directory maps to one agent unless, like `testing/`, the policy is identical
 across domains — then it is one file listed in several agents' `file_paths`,
 never a copy per directory. `governance/` holds two different files instead,
-one per agent, because the backend enforcement check and the frontend picker
-check are not the same rule — only the directory is shared, not the content.
-Security and QA & DX deliberately don't link
+one per agent: the backend enforcement check and the frontend picker check
+differ, so only the directory is shared, not the content. Security and QA & DX
+deliberately don't link
 `testing/`: coverage nagging on a credential fix or a Dockerfile is noise those
 agents shouldn't be able to produce.
 
