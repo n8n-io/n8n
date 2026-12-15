@@ -7,6 +7,7 @@ import type {
 	NewModelUsageRow,
 } from '../database/repositories/model-usage.repository';
 import { ModelUsageCollector } from '../model-usage-collector.service';
+import type { WorkflowPublishers } from '../workflow-publishers.service';
 
 const FLUSH_INTERVAL_MS = 5_000;
 
@@ -38,6 +39,7 @@ describe('ModelUsageCollector', () => {
 	let repository: {
 		insertIgnoringDuplicates: Mock<ModelUsageRepository['insertIgnoringDuplicates']>;
 	};
+	let workflowPublishers: { publishersOf: Mock<WorkflowPublishers['publishersOf']> };
 	let collector: ModelUsageCollector;
 	const logger = { warn: vi.fn(), error: vi.fn(), scoped: vi.fn() };
 	logger.scoped.mockReturnValue(logger);
@@ -49,9 +51,11 @@ describe('ModelUsageCollector', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
 		repository = { insertIgnoringDuplicates: vi.fn().mockResolvedValue(undefined) };
+		workflowPublishers = { publishersOf: vi.fn().mockResolvedValue(new Map()) };
 		logger.warn.mockClear();
 		collector = new ModelUsageCollector(
 			repository as unknown as ModelUsageRepository,
+			workflowPublishers as unknown as WorkflowPublishers,
 			logger as unknown as Logger,
 		);
 		collector.start();
@@ -106,6 +110,44 @@ describe('ModelUsageCollector', () => {
 		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
 
 		expect(insertedRows()[0]).toMatchObject({ credentialId: null, managedBy: 'aiGateway' });
+	});
+
+	it('makes the workflow publisher accountable for a call without a user', async () => {
+		const publisherId = '22222222-2222-4222-8222-222222222222';
+		workflowPublishers.publishersOf.mockResolvedValue(new Map([['wf-1', publisherId]]));
+		const withoutUser = (id: string, workflowId: string) => {
+			const base = record(id);
+			return record(id, { context: { ...base.context, workflowId, userId: undefined } });
+		};
+
+		collector.write(record('with-user'));
+		collector.write(withoutUser('published', 'wf-1'));
+		collector.write(withoutUser('not-published', 'wf-2'));
+		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+
+		expect(workflowPublishers.publishersOf).toHaveBeenCalledWith(new Set(['wf-1', 'wf-2']));
+		expect(
+			insertedRows().map(({ callId, userId, accountableUserId }) => ({
+				callId,
+				userId,
+				accountableUserId,
+			})),
+		).toEqual([
+			{
+				callId: 'with-user',
+				userId: '11111111-1111-4111-8111-111111111111',
+				accountableUserId: '11111111-1111-4111-8111-111111111111',
+			},
+			{ callId: 'published', userId: null, accountableUserId: publisherId },
+			{ callId: 'not-published', userId: null, accountableUserId: null },
+		]);
+	});
+
+	it('does not look up publishers when every call has a user', async () => {
+		collector.write(record('call-1'));
+		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+
+		expect(workflowPublishers.publishersOf).not.toHaveBeenCalled();
 	});
 
 	it('writes a full batch at once, without waiting for the timer', async () => {

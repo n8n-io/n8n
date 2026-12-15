@@ -7,6 +7,7 @@ import {
 	ModelUsageRepository,
 	type NewModelUsageRow,
 } from './database/repositories/model-usage.repository';
+import { WorkflowPublishers } from './workflow-publishers.service';
 
 /** How often the buffer is written, and the first retry delay after a failed write. */
 const FLUSH_INTERVAL_MS = 5 * Time.seconds.toMilliseconds;
@@ -55,6 +56,8 @@ function toRow(record: ModelUsageRecord): NewModelUsageRow {
 		threadId: context.threadId ?? null,
 		projectId: context.projectId ?? null,
 		userId: context.userId ?? null,
+		// A call without a user, such as one of a production execution, gets the publisher of its
+		// workflow when it is written.
 		accountableUserId: context.userId ?? null,
 		credentialId: credential && 'id' in credential ? credential.id : null,
 		managedBy: credential && 'managedBy' in credential ? credential.managedBy : null,
@@ -100,6 +103,7 @@ export class ModelUsageCollector implements ModelUsageSink {
 
 	constructor(
 		private readonly repository: ModelUsageRepository,
+		private readonly workflowPublishers: WorkflowPublishers,
 		private readonly logger: Logger,
 	) {
 		this.logger = this.logger.scoped('model-usage');
@@ -175,6 +179,7 @@ export class ModelUsageCollector implements ModelUsageSink {
 		while (this.buffer.length > 0 && Date.now() >= this.retryAt) {
 			const batch = this.buffer.splice(0, FLUSH_SIZE);
 			try {
+				await this.addPublishers(batch);
 				await this.repository.insertIgnoringDuplicates(batch, {});
 				this.retryAt = 0;
 				this.backoffMs = FLUSH_INTERVAL_MS;
@@ -187,6 +192,22 @@ export class ModelUsageCollector implements ModelUsageSink {
 					error,
 					count: batch.length,
 				});
+			}
+		}
+	}
+
+	/** Makes the publisher of its workflow accountable for each call without a user. */
+	private async addPublishers(rows: NewModelUsageRow[]) {
+		const workflowIds = new Set<string>();
+		for (const row of rows) {
+			if (!row.accountableUserId && row.workflowId) workflowIds.add(row.workflowId);
+		}
+		if (workflowIds.size === 0) return;
+
+		const publishers = await this.workflowPublishers.publishersOf(workflowIds);
+		for (const row of rows) {
+			if (!row.accountableUserId && row.workflowId) {
+				row.accountableUserId = publishers.get(row.workflowId) ?? null;
 			}
 		}
 	}
