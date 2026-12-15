@@ -438,14 +438,17 @@ export async function sheetBinaryToArrayOfArraysInWorker(
 	} finally {
 		if (timer) clearTimeout(timer);
 		if (worker) {
-			// Wait for the worker isolate to finish shutting down before waking the
-			// next queued poll so two unpacked heaps never overlap, without blocking
-			// this caller's return or letting a terminate error mask the real outcome.
-			const terminated = worker.terminate().catch(() => {});
-			void terminated.finally(releaseRevisionWorkerSlot);
-		} else {
-			releaseRevisionWorkerSlot();
+			// Wait for the worker isolate to finish shutting down before releasing
+			// the slot and returning so two unpacked heaps never overlap and the
+			// worker heap is freed before the caller diffs rows, without letting a
+			// terminate error mask the real outcome.
+			try {
+				await worker.terminate();
+			} catch {
+				// Ignore termination errors so they never mask the parse outcome.
+			}
 		}
+		releaseRevisionWorkerSlot();
 	}
 }
 

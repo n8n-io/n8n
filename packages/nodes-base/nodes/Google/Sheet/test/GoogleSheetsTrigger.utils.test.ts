@@ -685,7 +685,6 @@ describe('GoogleSheetsTrigger.utils', () => {
 						['Ada', 36],
 					],
 				});
-				await new Promise((resolve) => setImmediate(resolve));
 			},
 		);
 
@@ -723,7 +722,6 @@ describe('GoogleSheetsTrigger.utils', () => {
 
 			createdWorkers[0].emit('message', { ok: true, rows: [['Name'], ['Ada']] });
 			await expect(parsePromise).resolves.toEqual({ status: 'parsed', rows: [['Name'], ['Ada']] });
-			await new Promise((resolve) => setImmediate(resolve));
 		});
 
 		it('should return busy when a queued parse waits more than half its budget before timing out in its worker', async () => {
@@ -772,7 +770,7 @@ describe('GoogleSheetsTrigger.utils', () => {
 				],
 			});
 
-			// Wait for terminate().finally(releaseRevisionWorkerSlot) to hand off the slot.
+			// Flush microtasks so the woken queued parse spawns its worker.
 			await vi.advanceTimersByTimeAsync(0);
 			expect(createdWorkers).toHaveLength(2);
 
@@ -965,6 +963,61 @@ describe('GoogleSheetsTrigger.utils', () => {
 			createdWorkers[3].emit('message', { ok: true, rows: [['4']] });
 			await expect(afterParse).resolves.toEqual({ status: 'parsed', rows: [['4']] });
 			await vi.advanceTimersByTimeAsync(0);
+		});
+
+		it('should wait for worker termination and release the slot before resolving', async () => {
+			let resolveTerminate!: (code: number) => void;
+			const createdWorkers: FakeRevisionWorker[] = [];
+			workerFactory.create = (_filename, options) => {
+				const fake = new FakeRevisionWorker(options);
+				if (createdWorkers.length === 0) {
+					fake.terminate.mockImplementation(
+						async () =>
+							await new Promise<number>((resolve) => {
+								resolveTerminate = resolve;
+							}),
+					);
+				}
+				createdWorkers.push(fake);
+				return fake as unknown as NodeWorker;
+			};
+
+			const workerBuffer = () => Buffer.alloc(MAX_INLINE_REVISION_FILE_SIZE_BYTES + 1);
+			let firstSettled = false;
+			const firstParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				workerBuffer(),
+				'Sheet1',
+				undefined,
+				5_000,
+			).then((result) => {
+				firstSettled = true;
+				return result;
+			});
+
+			await Promise.resolve();
+			expect(createdWorkers).toHaveLength(1);
+
+			createdWorkers[0].emit('message', { ok: true, rows: [['first']] });
+			await new Promise((resolve) => setImmediate(resolve));
+			expect(firstSettled).toBe(false);
+
+			resolveTerminate(0);
+			await expect(firstParse).resolves.toEqual({ status: 'parsed', rows: [['first']] });
+
+			// Immediately starting a second parse must acquire the slot without waiting.
+			const secondParse = sheetBinaryToArrayOfArraysInWorker(
+				node,
+				workerBuffer(),
+				'Sheet1',
+				undefined,
+				5_000,
+			);
+			await Promise.resolve();
+			expect(createdWorkers).toHaveLength(2);
+
+			createdWorkers[1].emit('message', { ok: true, rows: [['second']] });
+			await expect(secondParse).resolves.toEqual({ status: 'parsed', rows: [['second']] });
 		});
 	});
 
