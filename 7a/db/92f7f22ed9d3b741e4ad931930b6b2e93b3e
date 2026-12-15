@@ -1,0 +1,27 @@
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.service.test.ts
+  s_5a5865b409d794::t_871870a07f9752 13
+  s_5a5865b409d794::t_eacaeb12e161a1 1487,1492
+  s_5a5865b409d794::t_b5b8b1203a4369 1476-1486,1488-1491,1493-1495
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_5a5865b409d794::t_f87cb8af05b7ed 1377-1379,1784-1786
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  s_5a5865b409d794::t_f87cb8af05b7ed 456-462,503
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_5a5865b409d794::t_f87cb8af05b7ed 295,667-669,1881,1904-1907
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "7adb92f7f22ed9d3b741e4ad931930b6b2e93b3e",
+  "prompts": {},
+  "sessions": {
+    "s_5a5865b409d794": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "787f5d55-781c-465f-96d0-026c7f778cf4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
