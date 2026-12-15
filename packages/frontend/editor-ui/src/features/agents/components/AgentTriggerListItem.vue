@@ -83,7 +83,7 @@ const elementAttrs = computed(() =>
 	height: var(--height--md);
 	padding: 0 var(--spacing--xs);
 	border-radius: var(--radius);
-	text-align: left;
+	text-align: start;
 	user-select: none;
 	opacity: var(--trigger-list-item--opacity, 1);
 }
