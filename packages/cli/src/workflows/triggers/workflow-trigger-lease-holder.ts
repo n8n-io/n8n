@@ -72,9 +72,13 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 		const runWorkflow: TriggerRunWorkflow = async (...args) =>
 			await this.workflowExecutionService.runWorkflow(...args);
 
+		let firstFailure: Error | undefined;
 		let failRuntime: (error: Error) => void = () => {};
 		const failed = new Promise<never>((_, reject) => {
-			failRuntime = reject;
+			failRuntime = (error) => {
+				firstFailure ??= error;
+				reject(error);
+			};
 		});
 		failed.catch(() => {});
 
@@ -123,6 +127,7 @@ export class WorkflowTriggerLeaseHolder implements LeaseHandler<LeaseTransaction
 		}
 
 		try {
+			if (firstFailure) throw firstFailure;
 			await lease.ready();
 			await Promise.race([this.aborted(lease.signal), failed]);
 		} finally {
